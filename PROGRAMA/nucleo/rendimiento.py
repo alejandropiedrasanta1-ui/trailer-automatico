@@ -16,11 +16,19 @@ import os
 
 VRAM_MIN_GB = 10.0     # Gemma 4 E4B entero pide ~9 GB de video
 RAM_MIN_GB = 24.0
+RAM_MIN_MAC_GB = 16.0      # Mac: memoria unificada (la IA y el video comparten la RAM)
+WHISPER_GPU_MIN_GB = 3.5   # menos: la voz en el procesador (int8)
+CLIP_GPU_MIN_GB = 2.5      # menos: CLIP tambien en el procesador
 _hecho = {"aplicado": False, "perfil": None}
 
 
 def vram_gb():
-    """La memoria de video mas grande de una tarjeta NVIDIA (GB) o 0."""
+    """La memoria de video mas grande de una tarjeta NVIDIA (GB) o 0. TRAILER_VRAM_GB la finge (probar tarjetas chicas)."""
+    if os.environ.get("TRAILER_VRAM_GB"):
+        try:
+            return float(os.environ["TRAILER_VRAM_GB"])
+        except ValueError:
+            pass
     try:
         import equipo
         return max([m or 0 for n, m, _ in equipo.datos().get("gpus") or [] if "nvidia" in str(n).lower()] or [0])
@@ -44,8 +52,13 @@ def perfil():
             ram = float(equipo.datos().get("ram_gb") or 0)
         except Exception:
             ram = 0.0
-        v = vram_gb()
-        p = "liviano" if (v < VRAM_MIN_GB or (ram and ram < RAM_MIN_GB)) else "normal"
+        if os.name != "nt":
+            # (30-nov, revision) en Mac equipo.py no ve tarjetas (vram 0) y todo Mac salia «liviano». Apple Silicon
+            # comparte la memoria con el video: manda la RAM
+            p = "liviano" if (ram and ram < RAM_MIN_MAC_GB) else "normal"
+        else:
+            v = vram_gb()
+            p = "liviano" if (v < VRAM_MIN_GB or (ram and ram < RAM_MIN_GB)) else "normal"
     _hecho["perfil"] = p
     return p
 
@@ -54,14 +67,24 @@ def liviano():
     return perfil() == "liviano"
 
 
+def liviano_ya():
+    """Para el hilo de la ventana: True/False solo si el perfil YA se calculo (no lee el equipo ni el disco)."""
+    return _hecho["perfil"] == "liviano"
+
+
+ANIM_FPS_LIVIANO = 12      # (30-nov, MEDIDO con 4 nucleos: el astrolabio a 24 c/s + el cielo a 30 = 39-49 % en reposo)
+CIELO_FPS_LIVIANO = 15
+
+
 def aplicar(log=None):
     """En el modo liviano: sin Gemma (no cabe), la mitad de cuadros por toma, menos
     preguntas y archivos a la vez, y nucleos libres para que la PC se pueda seguir usando. Una vez por proceso."""
     if _hecho["aplicado"] or not liviano():
         return False
     _hecho["aplicado"] = True
-    nucleos = os.cpu_count() or 4
+    nucleos = nucleos_usables()
     hilos = max(1, nucleos // 4)
+    v = vram_gb()
     cambios = []
     try:
         import vision_ia
@@ -69,7 +92,7 @@ def aplicar(log=None):
         # alarma a los antivirus): en el liviano NO se carga; mira un modelo chico de Ollama si lo hay, y si no, el
         # analisis sigue con las IA chicas (caras, CLIP, emocion) y las medidas
         vision_ia._gemma["no"] = True
-        cambios.append("sin Gemma (no cabe en %.0f GB de video)" % vram_gb())
+        cambios.append("sin Gemma (pide ~9 GB de video)")
         vision_ia.INSTANTES_CADA_S = max(vision_ia.INSTANTES_CADA_S, 6.0)
         vision_ia.PARALELO = min(vision_ia.PARALELO, 2)
         vision_ia.TOMAS_A_LA_VEZ = vision_ia.PARALELO * 2
@@ -86,10 +109,144 @@ def aplicar(log=None):
         ia_tomas.HILOS = 1
         ia_tomas.PASO = max(ia_tomas.PASO, 4.0)
         ia_tomas.MAX_CUADROS = min(ia_tomas.MAX_CUADROS, 120)
+        ia_tomas.LOTE = 8                         # menos memoria de video por pedido
+        ia_tomas.CLIP_CPU = v < CLIP_GPU_MIN_GB
+        if ia_tomas.CLIP_CPU:                     # (30-nov, MEDIDO sin NVIDIA y 4 nucleos: 280 s vs 98 s con tarjeta)
+            ia_tomas.PASO = max(ia_tomas.PASO, 8.0)          # CLIP en el procesador: menos cuadros por toma
+            ia_tomas.MAX_CUADROS = min(ia_tomas.MAX_CUADROS, 60)
+            cambios.append("IA de las tomas en el procesador (un cuadro cada 8 s)")
     except Exception:
         pass
-    cambios.append("%d núcleo%s para el análisis" % (hilos, "" if hilos == 1 else "s"))
+    # (30-nov, la persona: «modelos más optimizados para tarjetas gráficas de menos de 5 GB») lo que queda en la tarjeta
+    # en el liviano: CLIP ViT-L/14 en float16 (~1,3 GB; no se cambia por uno chico: las huellas de las plantillas son de
+    # ese modelo) y Whisper turbo en int8_float16 (~1 GB en vez de ~2). Con menos de 3,5 GB, Whisper en el procesador;
+    # con menos de 2,5 GB, tambien CLIP. Sin NVIDIA todo va al procesador solo
+    try:
+        import voz_local
+        voz_local.GPU_TIPO = "int8_float16"
+        voz_local.SOLO_CPU = v < WHISPER_GPU_MIN_GB
+        cambios.append("voz %s" % ("en el procesador" if voz_local.SOLO_CPU else "en 8 bits (la mitad de memoria)"))
+    except Exception:
+        pass
+    try:
+        import analizar_material
+        analizar_material.VIDEOS_A_LA_VEZ = 2
+    except Exception:
+        pass
+    # (30-nov, MEDIDO en esta PC con 6 GB de video libres) el liviano analizaba en 2 min 17 s pero con el procesador al
+    # 100 % durante 85 s (6 videos a la vez, cada ffmpeg con todos los nucleos, todo en prioridad NORMAL) y un congelon
+    # de 1,5 s del escritorio. Ahora: 2 videos a la vez, las librerias con pocos hilos, y los procesos hijos y los hilos
+    # de trabajo POR DEBAJO de lo normal: el mouse, el teclado y la ventana siempre pasan primero
+    os.environ["OMP_NUM_THREADS"] = str(hilos)
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", str(hilos))
+    os.environ.setdefault("MKL_NUM_THREADS", str(hilos))
+    try:
+        import cv2
+        cv2.setNumThreads(hilos)
+    except Exception:
+        pass
+    _hijos_abajo()
+    _hilos_abajo()
+    cambios.append("%d núcleo%s para el análisis, 2 videos a la vez y todo por debajo de lo normal" % (
+        hilos, "" if hilos == 1 else "s"))
     if log:
-        log("Equipo liviano (video %.0f GB): modo liviano para no trabar la PC: %s; prioridad normal." % (
-            vram_gb(), ", ".join(cambios)))
+        log("Equipo liviano (video %.0f GB, %d núcleos): modo liviano para no trabar la PC: %s." % (v, nucleos, ", ".join(cambios)))
     return True
+
+
+def nucleos_usables():
+    """Los nucleos que este proceso puede usar (en Windows, segun su afinidad; os.cpu_count los cuenta todos)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            k = ctypes.WinDLL("kernel32")
+            k.GetCurrentProcess.restype = ctypes.c_void_p
+            proc, sis = ctypes.c_size_t(), ctypes.c_size_t()
+            if k.GetProcessAffinityMask(ctypes.c_void_p(k.GetCurrentProcess()), ctypes.byref(proc), ctypes.byref(sis)):
+                n = bin(proc.value).count("1")
+                if n:
+                    return n
+        except Exception:
+            pass
+    return getattr(os, "process_cpu_count", os.cpu_count)() or 4
+
+
+BAJO_NORMAL = 0x4000
+_CLASES = 0x40 | 0x4000 | 0x20 | 0x8000 | 0x80 | 0x100       # IDLE, BELOW, NORMAL, ABOVE, HIGH, REALTIME
+
+
+# Lo que SI se baja: los procesos pesados del programa (por el nombre del ejecutable) y el proceso aparte del armado o
+# del analisis (--trabajo). NUNCA DaVinci, el instalador de una actualizacion ni el programa reabierto (30-nov, revision:
+# el instalador nacia por debajo de lo normal y el programa que reabre lo heredaba toda la sesion, con su DaVinci).
+PESADOS = ("ffmpeg", "ffprobe", "python", "pythonw", "python3", "ollama", "llama-server", "earshot")
+
+
+def _es_pesado(args):
+    if isinstance(args, (str, bytes)):
+        texto = args.decode("utf-8", "replace") if isinstance(args, bytes) else args
+        lista = texto.strip().split('"')[1:2] if texto.strip().startswith('"') else texto.split()[:1]
+        lista = lista + texto.split()
+    else:
+        lista = [str(x) for x in (args or [])]
+    if not lista:
+        return False
+    prog = os.path.splitext(os.path.basename(lista[0].strip().strip('"')))[0].lower()
+    return prog in PESADOS or "--trabajo" in lista
+
+
+def _hijos_abajo():
+    """Los procesos pesados que lance el programa (ffmpeg, la IA, el armado aparte) nacen POR DEBAJO de lo normal, aunque
+    pidan otra prioridad: rutas.SIN_VENTANA trae «por encima de lo normal» (23-nov) y antes este parche lo respetaba, asi
+    que casi nada bajaba (30-nov, revision). Un solo lugar: subprocess.Popen (run y check_output pasan por el)."""
+    if os.name != "nt":
+        return
+    import subprocess
+    if getattr(subprocess.Popen, "_liviano", False):
+        return
+    original = subprocess.Popen.__init__
+
+    def init(self, args, *a, **k):
+        try:
+            if len(a) < 13 and _es_pesado(args):
+                fl = k.get("creationflags") or 0
+                k["creationflags"] = (fl & ~_CLASES) | BAJO_NORMAL
+        except Exception:
+            pass
+        original(self, args, *a, **k)
+
+    subprocess.Popen.__init__ = init
+    subprocess.Popen._liviano = True
+
+
+def bajar_hilo():
+    """El hilo que llama, por debajo de lo normal (Windows). Los hilos nuevos nacen normales: por eso los grupos de
+    hilos se bajan al nacer (_hilos_abajo)."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32")
+        k.GetCurrentThread.restype = ctypes.c_void_p
+        k.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        k.SetThreadPriority(k.GetCurrentThread(), -1)        # THREAD_PRIORITY_BELOW_NORMAL
+    except Exception:
+        pass
+
+
+def _hilos_abajo():
+    """Los hilos de los ThreadPoolExecutor (analisis, IA, caras) nacen por debajo de lo normal: el hilo de la ventana
+    (normal) les gana siempre y la ventana no se traba aunque el analisis corra en el mismo proceso."""
+    import concurrent.futures.thread as cft
+    if getattr(cft.ThreadPoolExecutor, "_liviano", False):
+        return
+    original = cft.ThreadPoolExecutor.__init__
+
+    def init(self, max_workers=None, thread_name_prefix="", initializer=None, initargs=()):
+        def ini(*args):
+            bajar_hilo()
+            if initializer:
+                initializer(*args)
+        original(self, max_workers, thread_name_prefix, ini, initargs)
+
+    cft.ThreadPoolExecutor.__init__ = init
+    cft.ThreadPoolExecutor._liviano = True

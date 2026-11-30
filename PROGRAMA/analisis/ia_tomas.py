@@ -39,6 +39,7 @@ LADO = 960                      # los cuadros se leen asi (las caras chicas sigu
 LADO_CLIP = 336                 # lo que viaja a CLIP (el lo deja en 224)
 HILOS = 3                       # videos a la vez (caras y el oido tambien usan la CPU)
 LOTE = 32                       # imagenes por pedido a CLIP
+CLIP_CPU = False                # (30-nov) modo liviano con tarjeta de menos de 2,5 GB: CLIP en el procesador
 EMO_MODELO = "enet_b0_8_best_vgaf.onnx"
 ESTETICA = "sac+logos+ava1-l14-linearMSE.pth"
 # HSEmotion (8 clases, AffectNet): Anger, Contempt, Disgust, Fear, Happiness, Neutral, Sadness, Surprise
@@ -140,8 +141,39 @@ def falta(d):
 
 
 # --------------------------------------------------------------------------------------------------- CLIP (GPU)
+_candado_arranque = threading.Lock()
+_candado_usos = threading.Lock()
+_usos = {"n": 0}
+
+
+def usar():
+    """(30-nov, revision) Alguien va a usar el motor CLIP (la IA de las tomas, la vista ligera): no se apaga hasta que
+    todos lo suelten. Antes la IA de las tomas lo apagaba al terminar mientras la vista ligera seguia revisando."""
+    with _candado_usos:
+        _usos["n"] += 1
+
+
+def soltar():
+    """Lo deja de usar quien llamo usar(); el ultimo lo apaga (suelta la GPU)."""
+    with _candado_usos:
+        _usos["n"] = max(0, _usos["n"] - 1)
+        ultimo = _usos["n"] == 0
+    if ultimo:
+        apagar()
+
+
 def _arrancar(log=None):
     """El motor de CLIP vivo (True) o None si no se puede (se reintenta a los 2 min)."""
+    p = _m["proc"]
+    if p is not None and p.poll() is None:
+        return True
+    # (30-nov) la vista ligera y la IA de las tomas lo piden a la vez: el segundo ESPERA a que el primero lo cargue
+    # (~10 s); antes salia «no se puede» y la toma quedaba sin revisar
+    with _candado_arranque:
+        return _arrancar_ya(log)
+
+
+def _arrancar_ya(log=None):
     p = _m["proc"]
     if p is not None and p.poll() is None:
         return True
@@ -161,7 +193,8 @@ def _arrancar(log=None):
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONIOENCODING="utf-8")
     try:
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
-                              "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())],
+                              "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
+                             + (["--cpu"] if CLIP_CPU else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
     except OSError:
@@ -187,6 +220,8 @@ def _arrancar(log=None):
             pass
         return False
     _m["proc"] = p
+    _m["probado"] = 0.0          # (30-nov, revision) los 2 min de espera son tras un FALLO; apagado a proposito, se
+    #                              puede volver a encender ya (antes la vista ligera quedaba sin CLIP hasta 2 min)
     import atexit
     atexit.register(apagar)
     return True

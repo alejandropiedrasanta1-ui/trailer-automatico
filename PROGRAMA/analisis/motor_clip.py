@@ -50,6 +50,7 @@ def main():
     ap.add_argument("--libs", default="")
     ap.add_argument("--estetica", default="")
     ap.add_argument("--padre", type=int, default=0)
+    ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
     a = ap.parse_args()
     if a.libs:
         sys.path.insert(0, a.libs)
@@ -59,7 +60,7 @@ def main():
     import torch
     from PIL import Image
     from transformers import CLIPModel, CLIPProcessor
-    disp = "cuda" if torch.cuda.is_available() else "cpu"
+    disp = "cuda" if torch.cuda.is_available() and not a.cpu else "cpu"
     tipo = torch.float16 if disp == "cuda" else torch.float32
     modelo = CLIPModel.from_pretrained(a.modelo, torch_dtype=tipo).to(disp).eval()
     proc = CLIPProcessor.from_pretrained(a.modelo)

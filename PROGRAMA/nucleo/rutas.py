@@ -711,7 +711,9 @@ def entorno_limpio():
     no arranque ('No module named encodings') y se cae a los 10 s (18-nov, 3 veces seguidas)."""
     env = {k: v for k, v in os.environ.items()
            if not (k.upper().startswith("PYTHON") or k.upper().startswith("_PYI") or k.upper().startswith("_MEIPASS")
-                   or k.upper() in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "TCL_LIBRARY", "TK_LIBRARY", "SSL_CERT_FILE"))}
+                   or k.upper() in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "TCL_LIBRARY", "TK_LIBRARY", "SSL_CERT_FILE",
+                                    # (30-nov) el modo liviano limita los hilos de NUESTRA IA; DaVinci (MKL/OpenMP) no
+                                    "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"))}
     base = getattr(sys, "_MEIPASS", None)
     if base and "PATH" in env:
         env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)

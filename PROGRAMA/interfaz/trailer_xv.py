@@ -711,11 +711,32 @@ def app():
 
         def run(self):
             try:
-                motor.preanalizar(lambda m: self.linea.emit(str(m)))
+                if not self._aparte():
+                    motor.preanalizar(lambda m: self.linea.emit(str(m)))
             except rutas.Detenido:
                 pass
             except Exception:
                 registro.error("Preanalisis: %s" % traceback.format_exc())
+
+        def _aparte(self):
+            """(30-nov, MEDIDO: con el análisis en un hilo de la ventana, 31 huecos de más de 50 ms y uno de 764 ms en
+            130 s: «va trabado» justo mientras la persona escribe el nombre) El análisis en SU proceso, como el armado.
+            True si se hizo (o no tocaba); False si no se pudo lanzar: va en este hilo, como antes."""
+            import trabajo_aparte
+            if os.environ.get("TRAILER_PREANALISIS") == "0":
+                return True
+            if not trabajo_aparte.disponible("analizar_aparte"):
+                return False
+            if not motor.CANDADO.acquire(timeout=1):
+                return True                              # el motor está ocupado: como motor.preanalizar, no hace nada
+            try:
+                hecho, motivo = trabajo_aparte.correr_y_esperar("analizar_aparte", {"pre": True},
+                                                                lambda m: self.linea.emit(str(m)))
+            finally:
+                motor.CANDADO.release()
+            if not hecho:
+                registro.info("Análisis aparte no disponible (%s): va en un hilo, como antes." % motivo)
+            return hecho
 
     class Copia(QThread):
         """Copia ordenada a 1 MATERIAL. Si es un evento nuevo, antes guarda aparte el material del anterior."""
@@ -989,6 +1010,12 @@ def app():
                 return
             # (1.9.12) «en uso» = con el foco y el raton movido hace poco (piezas.en_uso); quieta un rato, tambien a 10
             c = 0 if not ver else (30 if piezas.en_uso(self) else 10)
+            try:                                # (30-nov) PC humilde (modo liviano): el cielo a la mitad
+                import rendimiento
+                if rendimiento.liviano_ya():
+                    c = min(c, rendimiento.CIELO_FPS_LIVIANO if c > 10 else 5)
+            except Exception:
+                pass
             try:                                # (1.7.8) «menos movimiento» de Windows: el cielo quieto
                 import barra_qml
                 if barra_qml.movimiento_reducido():
@@ -1375,6 +1402,9 @@ def app():
             self._latido_registro.timeout.connect(registro.latido)
             self._latido_registro.start()
             QTimer.singleShot(8000, registro.vigilar_ventana)      # despues del arranque (que si tarda)
+            # (30-nov) el perfil (liviano/normal) se calcula en un hilo: la ventana solo lo lee ya hecho
+            QTimer.singleShot(300, lambda: __import__("threading").Thread(
+                target=lambda: __import__("rendimiento").perfil(), daemon=True).start())
             _tiempo("  escena")
 
             # (1.7.9, revision de pulido) el agarre para cambiar el tamaño, INVISIBLE en la esquina (sus puntitos se
@@ -2407,7 +2437,19 @@ def app():
         def _cargar_plantillas(self):
             def leer():
                 import plantilla_ref
-                return plantilla_ref.lista()
+                lista = plantilla_ref.lista()
+                # (30-nov, MEDIDO: 61 ms en el hilo de la ventana al abrir) las portadas se decodifican AQUI (QImage
+                # sirve fuera del hilo de la ventana); ella solo las convierte
+                from PySide6.QtGui import QImage
+                imgs = {}
+                for d in lista or []:
+                    ruta = os.path.join(d.get("carpeta", ""), "portada.jpg")
+                    if d.get("nombre") and os.path.exists(ruta):
+                        im = QImage(ruta)
+                        if not im.isNull():
+                            imgs[d["nombre"]] = im
+                leer.imgs = imgs
+                return lista
 
             def listo(res, error):
                 if error is None:
@@ -2432,7 +2474,7 @@ def app():
                                                       if n not in ocultas]
                     except Exception as ex:
                         registro.info("Plantillas a la vista: %s" % ex)
-                    self.plantillas.poner(res or [])
+                    self.plantillas.poner(res or [], getattr(leer, "imgs", None))
                     # (1.8.5, la persona: «son 4 plantillas que deben estar seleccionadas por default») mientras la
                     # persona no elija, TODAS marcadas (y guardadas: el motor las lee del estado)
                     elegidas = self.est.get("plantillas_ref") or []
@@ -2820,6 +2862,11 @@ def app():
                 if not motor.CANDADO.acquire(timeout=1):
                     raise RuntimeError("ya hay un trabajo en marcha")
                 try:
+                    import trabajo_aparte            # (30-nov) en su proceso: la ventana no se traba mientras analiza
+                    hecho, res = trabajo_aparte.correr_y_esperar("analizar_aparte", {}, log)
+                    if hecho:
+                        return res
+                    registro.info("Análisis aparte no disponible (%s): va en un hilo, como antes." % res)
                     return am.analizar(rutas.BASE, log=log)
                 finally:
                     motor.CANDADO.release()

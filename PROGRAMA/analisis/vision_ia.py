@@ -359,6 +359,13 @@ def _arrancar_gemma(log=None):
     """Enciende el servidor de Gemma 4 (si CineCaptions la tiene) y deja las preguntas yendo ahi. True si quedo."""
     if _gemma["no"]:
         return False
+    try:                        # (30-nov, revision) motor.calentar_ia() podia cargar Gemma (~9 GB) en un equipo liviano
+        import rendimiento      # antes de que el analisis la apagara
+        if rendimiento.liviano():
+            _gemma["no"] = True
+            return False
+    except Exception:
+        pass
     url = "http://127.0.0.1:%d" % PUERTO_GEMMA
     with _candado_propio:
         if _gemma["url"]:
@@ -785,6 +792,67 @@ def _ver_cuadro(nombre, img):
     return et, motivo
 
 
+# (30-nov, la persona: «que incluso con un modelo pequeño haga lo de un grande», «no necesitas un modelo que ocupe toda
+# la GPU y vaya lento») CASCADA: la vista ligera (vista_ligera.py: CLIP + caras, ~140 ms por cuadro) decide lo que
+# acierta tambien en eventos que no vio (de cabeza, techo, piso y los «sirve» seguros) y solo lo dudoso se le pregunta a
+# la IA grande (~0,8 s por cuadro; 10 s con la tarjeta ocupada). Sin la IA grande (modo liviano) decide ella sola: antes
+# no se revisaba nada. TRAILER_VISTA = cascada (de fabrica) | grande (solo Gemma, como antes) | ligera (solo la chica).
+MODO_VISTA = os.environ.get("TRAILER_VISTA", "cascada").strip().lower()
+CUENTA_VISTA = {"ligera": 0, "grande": 0}
+
+
+def _vista(log=None):
+    """(nombre de la IA grande o None, True si la vista ligera esta) segun MODO_VISTA."""
+    ligera = False
+    if MODO_VISTA != "grande":
+        try:
+            import vista_ligera
+            ligera = vista_ligera.disponible()
+        except Exception:
+            ligera = False
+    nombre = None if (MODO_VISTA == "ligera" and ligera) else modelo(log)
+    return nombre, ligera
+
+
+_cuenta_lock = threading.Lock()
+
+
+def _contar(quien):
+    with _cuenta_lock:
+        CUENTA_VISTA[quien] += 1
+
+
+def _ver_en_cascada(nombre, ligera, img):
+    """(etiquetas, motivo) de un cuadro. Con la IA grande, la ligera solo decide lo MALO que ve con seguridad (de
+    cabeza, techo, piso: no se usa, asi que sus etiquetas no importan); todo lo que puede servir lo mira la grande
+    (30-nov, revision: si la ligera daba los «sirve», esos cuadros perdian beso, anillos o sonrisa, que usa el armado).
+    Sin IA grande (modo liviano) decide la ligera todo."""
+    if ligera:
+        import vista_ligera
+        v = vista_ligera.juzgar(img)
+        if v and ((v["seguro"] and v["motivo"]) or not nombre):
+            _contar("ligera")
+            return v["etiquetas"], v["motivo"]
+    if nombre:
+        r = _ver_cuadro(nombre, img)
+        _contar("grande")
+        return r
+    return None
+
+
+def resumen_vista():
+    """«N cuadros con la vista ligera y M con la IA grande» (y pone la cuenta en cero) o ''."""
+    with _cuenta_lock:
+        l, g = CUENTA_VISTA["ligera"], CUENTA_VISTA["grande"]
+        CUENTA_VISTA["ligera"] = CUENTA_VISTA["grande"] = 0
+    if not l:
+        return ""
+    if not g:
+        return "Revisión cuadro por cuadro con la vista ligera (CLIP + caras; sin IA grande en este equipo): %d cuadros." % l
+    return "Revisión cuadro por cuadro: %d cuadros malos a la vista (de cabeza, techo, piso) los resolvió la vista " \
+           "ligera sin preguntar; %d los miró la IA grande." % (l, g)
+
+
 SIN_MIRAR = "medidas"         # motivo de un cuadro que la IA no miro (sirve = None: ni bueno ni malo)
 FALLO = "fallo"               # (1.8.0) la IA no contesto ese cuadro (sirve = None, igual que no mirado)
 FALLOS_TOPE = 0.10            # mas de 1 de cada 10 cuadros sin respuesta: la toma no se guarda como revisada
@@ -815,15 +883,15 @@ def instantes(ruta, dur, log=None, fuera=None, limite=None, dron=False, previos=
     5 en la XV del 8-nov): quedan como [segundo, [], None, "medidas"] para que el paso entre cuadros siga igual.
     limite: la parte mala desde la que la toma entera queda fuera (None: la toma ya esta fuera por las medidas, no importa).
     Los cuadros salen con ffmpeg aparte y la IA mira PARALELO a la vez, tambien dentro de una misma toma."""
-    nombre = modelo(log)
-    if not nombre or dur <= 0 or dur < INSTANTES_DESDE_S:
+    nombre, ligera = _vista(log)
+    if not (nombre or ligera) or dur <= 0 or dur < INSTANTES_DESDE_S:
         return None
     paso, tiempos = _tiempos(dur)
 
     def ver(cuadro):
         rutas.revisar_parada()                    # «Cancelar»: lo que quedaba en fila no se pregunta
         img = cuadro.result()
-        return _ver_cuadro(nombre, img) if img else None
+        return _ver_en_cascada(nombre, ligera, img) if img else None
     def pedir(t):
         return _pozo("modelo", PARALELO).submit(ver, cuadros(ruta, [t])[0])
 
@@ -883,16 +951,19 @@ def instantes(ruta, dur, log=None, fuera=None, limite=None, dron=False, previos=
 
 def revisar_foto(ruta, log=None):
     """(16-nov) La misma revision para una foto (o una captura de video): [[0, etiquetas, sirve, motivo]] o None."""
-    nombre = modelo(log)
-    if not nombre:
+    nombre, ligera = _vista(log)
+    if not (nombre or ligera):
         return None
     img = _foto(ruta)
     if not img:
         return None
     try:
-        et, motivo = _ver_cuadro(nombre, img)
+        r = _ver_en_cascada(nombre, ligera, img)
     except Exception:
         return None
+    if not r:
+        return None
+    et, motivo = r
     return [[0.0, et, not motivo, motivo]]
 
 

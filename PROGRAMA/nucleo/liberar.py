@@ -235,6 +235,12 @@ def cerrar_google_y_claude(log=print, espera_s=2.0):
 
 def prioridad(log=None):
     """Prioridad ALTA para el programa y sus motores (DaVinci, Ollama, ffmpeg) que ya esten abiertos."""
+    try:                                    # (30-nov, revision) el modo liviano se aplica SIEMPRE al empezar (tambien en
+        import rendimiento                  # Mac o con la prioridad alta apagada, que salen aqui abajo)
+        if rendimiento.liviano():
+            rendimiento.aplicar(log)
+    except Exception:
+        pass
     if os.name != "nt" or os.environ.get("TRAILER_PRIORIDAD") == "0":
         return []
     try:
@@ -268,13 +274,17 @@ def prioridad(log=None):
         crece = len(mios) > antes
     for pid, padre, exe in procs:
         if pid in mios and pid != os.getpid() and any(exe.startswith(m) for m in MOTORES):
+            if clase == BAJA and exe.startswith(("resolve", "fuscript")):
+                continue                                 # (30-nov, revision) en el liviano DaVinci no se baja: la
+            #                                              persona trabaja en el (solo lo pesado del programa)
             k, h = _abrir(pid, 0x0200)                   # PROCESS_SET_INFORMATION, solo de un proceso propio
             if h:
                 if k.SetPriorityClass(h, clase) and exe not in hechos:
                     hechos.append(exe)
                 k.CloseHandle(h)
     if log and hechos:
-        log("Prioridad alta: %s." % ", ".join(hechos))
+        log("%s: %s." % ("Prioridad alta" if clase == ALTA else "Por debajo de lo normal (modo liviano)",
+                         ", ".join(hechos)))
     return hechos
 
 

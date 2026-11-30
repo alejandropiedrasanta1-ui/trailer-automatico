@@ -1329,7 +1329,7 @@ class Planificador:
         mejor_ia = max([lo_que_vio(f) for f in cand] or [0])
         if mejor_ia > 0:
             cand = [f for f in cand if lo_que_vio(f) == mejor_ia]
-        elif any(f.get("ia") for f in cand) and not any(f.get("prota") for f in cand):
+        elif any((f.get("ia") or {}).get("v") for f in cand) and not any(f.get("prota") for f in cand):
             # (16-nov) la IA miro las fotos y en ninguna salen los novios ni la festejada (en la boda, en vertical solo
             # quedaba una mesa de botanas): la imagen final es el mejor plano de video (heroe)
             return None

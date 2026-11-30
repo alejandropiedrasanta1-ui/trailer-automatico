@@ -2435,18 +2435,34 @@ def guardar_tiempos(estimado, real):
         r = {k: round(float(v), 1) for k, v in (real or {}).items() if v}
         if not e or not r:
             return False
-        lista = leer_tiempos() + [{"cuando": time.strftime("%Y-%m-%d %H:%M"), "estimado": e, "real": r}]
+        lista = leer_tiempos() + [{"cuando": time.strftime("%Y-%m-%d %H:%M"), "estimado": e, "real": r,
+                                   "perfil": _perfil()}]
         am._guardar_json(_archivo_tiempos(), lista[-TIEMPOS_MAX:])
         return True
     except Exception:
         return False
 
 
+def _perfil():
+    try:
+        import rendimiento
+        return rendimiento.perfil()
+    except Exception:
+        return "normal"
+
+
 def factores_tiempo(lista=None):
     """{paso: factor}: la mediana de real/estimado de cada paso en los ultimos trabajos (solo donde el paso corrio de
     verdad: estimado >= 20 s y real >= 10 s), dentro de FACTOR_TIEMPO. Sin trabajos anteriores: {}."""
     por = {}
-    for t in (leer_tiempos() if lista is None else lista):
+    lista = leer_tiempos() if lista is None else lista
+    # (30-nov) el modo liviano (sin la IA grande, 2 videos a la vez) y el normal tardan muy distinto: se aprende de los
+    # trabajos del MISMO perfil si hay al menos 2 (los viejos, sin perfil, cuentan como «normal»)
+    mio = _perfil()
+    mismos = [t for t in lista if (t.get("perfil") or "normal") == mio]
+    if len(mismos) >= 2:
+        lista = mismos
+    for t in lista:
         for k, e in (t.get("estimado") or {}).items():
             r = (t.get("real") or {}).get(k)
             if e and r and e >= 20 and r >= 10:
@@ -2521,6 +2537,17 @@ def calentar_ia():
         except Exception:
             pass
     threading.Thread(target=correr, name="calentar_ia", daemon=True).start()
+
+
+def analizar_aparte(log, avance=None, pre=False):
+    """(30-nov) El análisis para el PROCESO APARTE (trabajo_aparte): el que arranca al soltar la carpeta (pre=True) y el
+    botón «Analizar» de Material. La ventana se queda el CANDADO mientras dura (aquí no se toma: es otro proceso).
+    Devuelve solo un resumen: todo queda guardado en disco y la ventana lo lee de ahí."""
+    if pre:
+        calentar_ia()
+        esperar_copias(log)
+    res = am.analizar(BASE, log=log) or {}
+    return {"items": len(res.get("items") or []), "fecha": str(res.get("fecha") or "")}
 
 
 def preanalizar(log=print):

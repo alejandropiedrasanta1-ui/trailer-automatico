@@ -1626,7 +1626,7 @@ def _leer_incrustados(cache, lista):
         except OSError:
             continue
         tengo = cache.get(k)
-        if tengo is not None and not tengo.get("error") and tengo.get("ia"):
+        if tengo is not None and not tengo.get("error") and (tengo.get("ia") or {}).get("v"):
             continue
         d = _leer_incrustado(r)
         if d and (tengo is None or tengo.get("error") or tengo.get("v", 0) < d.get("v", 0)
@@ -1794,7 +1794,7 @@ def _leer_fichas(cache):
             if not isinstance(v, dict) or v.get("error"):
                 continue
             if tengo is None or tengo.get("error") or tengo.get("v", 0) < v.get("v", 0) or \
-                    (not tengo.get("ia") and v.get("ia")):
+                    (not (tengo.get("ia") or {}).get("v") and (v.get("ia") or {}).get("v")):
                 cache[k] = v
                 n += 1
     return n
@@ -2020,8 +2020,44 @@ def _ver_con_ia(cache, lista, log):
               and not cache[_clave(r)].get("error")
               and (t == "foto" or cache[_clave(r)].get("dur", 0) >= vision_ia.INSTANTES_DESDE_S)
               and (cache[_clave(r)].get("ia") or {}).get("instantes_v", 0) < vision_ia.INSTANTES_V]
-    if not (falta or largos) or not vision_ia.modelo(log):
+    grande = vision_ia.modelo(log) if vision_ia.MODO_VISTA != "ligera" else None
+    ligera = False
+    try:                                         # (30-nov) la vista ligera (CLIP + caras aprendida de la IA grande)
+        import vista_ligera
+        ligera = vision_ia.MODO_VISTA != "grande" and vista_ligera.disponible()
+    except Exception:
+        pass
+    try:                                         # (30-nov, revision) liviano con un modelo de Ollama que no cabe en la
+        import rendimiento                       # tarjeta: no revisaba ni la grande (en_gpu) ni la ligera
+        if grande and ligera and rendimiento.liviano() and not vision_ia.en_gpu():
+            grande = None
+    except Exception:
+        pass
+    if grande:
+        # (30-nov, revision) lo que antes vio SOLO la vista ligera (sin IA grande) se vuelve a mirar ahora con la grande:
+        # su revision cuadro por cuadro y el momento que puso
+        vistos = {r for _, r in largos}
+        for t, r in lista:
+            d = cache.get(_clave(r))
+            if not d or d.get("error"):
+                continue
+            ia = d.get("ia") or {}
+            if ia.get("por") == "vista ligera":
+                for k in ("momento", "por", "p_momento"):
+                    ia.pop(k, None)
+            if ia.get("instantes_por") == "ligera" and r not in vistos and (t != "foto" or pocas_fotos):
+                largos.append((t, r))
+                vistos.add(r)
+    if not (falta or largos) or not (grande or ligera):
         return
+    if not grande:
+        # (30-nov) SIN la IA grande (modo liviano, tarjeta chica): antes no se revisaba NADA cuadro por cuadro (ni techo,
+        # ni de cabeza, ni sin caras). Ahora lo hace la vista ligera; la primera vista (escena, momento) queda para cuando
+        # haya IA grande (ia sin «v»), y el momento sale de lo aprendido (_momento_ligero, despues de la IA de las tomas)
+        for _, r in largos:
+            d = cache[_clave(r)]
+            d["ia"] = dict(d.get("ia") or {}, modelo=(d.get("ia") or {}).get("modelo") or "vista ligera")
+        return _instantes_con_ia(cache, largos, log, vision_ia, ligera_sola=True)
     if not falta:
         return _instantes_con_ia(cache, largos, log, vision_ia)
     import time
@@ -2171,7 +2207,8 @@ def _ia_tomas(cache, lista, log):
         except Exception as ex:
             log("Aviso: la IA de las tomas no pudo mirar (%s): el armado sigue sin ella." % ex)
         finally:
-            ia_tomas.apagar()
+            ia_tomas.soltar()                       # (30-nov) se apaga solo si la vista ligera ya no lo usa
+    ia_tomas.usar()
     hilo = threading.Thread(target=correr, daemon=True, name="ia_tomas")
     hilo.start()
     return hilo
@@ -2220,13 +2257,42 @@ def _saltados_por_mirar(cache, lista, vision_ia):
     return out
 
 
-def _instantes_con_ia(cache, largos, log, vision_ia, repaso=False):
+def _momento_ligero(cache, lista, log):
+    """(30-nov) Las tomas que la IA grande NO vio (modo liviano) toman el momento (MAQUILLAJE/IGLESIA/FIESTA) de la vista
+    ligera: el promedio de sus huellas CLIP con la cabeza aprendida de la IA grande, solo si esta segura (umbral 0,7;
+    medido 88 % con p >= 0,6). Queda en ia["momento"] con ia["por"] = "vista ligera" y SIN «v»: con IA grande, se
+    vuelve a mirar."""
+    import vista_ligera
+    import ia_tomas
+    faltan = [(t, r) for t, r in lista if _clave(r) in cache and not cache[_clave(r)].get("error")
+              and not (cache[_clave(r)].get("ia") or {}).get("v")
+              and (cache[_clave(r)].get("ia") or {}).get("momento") is None]
+    if not faltan or not vista_ligera.disponible() or any(
+            (cache[_clave(r)].get("ia") or {}).get("v") for _, r in lista if _clave(r) in cache):
+        return                                  # si la IA grande vio este evento, manda ella (y la hora)
+    hu = ia_tomas.leer_huellas()
+    n = 0
+    for t, r in faltan:
+        h = hu.get(ia_tomas._clave(r))
+        if not h:
+            continue
+        m, p = vista_ligera.momento(h[1])
+        if m:
+            d = cache[_clave(r)]
+            d["ia"] = dict(d.get("ia") or {}, momento=m, por="vista ligera", p_momento=round(p, 2))
+            n += 1
+    if n:
+        log("Vista ligera: el momento de %d de %d archivos (los que la IA grande no vio) por lo aprendido de ella." % (
+            n, len(faltan)))
+
+
+def _instantes_con_ia(cache, largos, log, vision_ia, repaso=False, ligera_sola=False):
     """(1.5.7) La IA mira cada toma cuadro por cuadro (uno cada 3 s): hacia donde apunta la camara, si esta de cabeza,
     si se ve la cara de la gente (la regla de la persona) y en que segundo esta cada momento clave."""
     largos = [(t, r) for t, r in largos if cache[_clave(r)].get("ia")]
     if not largos:
         return
-    if not vision_ia.en_gpu():                     # con DaVinci llenando la GPU iria 5-10 veces mas lento: despues
+    if not ligera_sola and not vision_ia.en_gpu():  # con DaVinci llenando la GPU iria 5-10 veces mas lento: despues
         log("La GPU está ocupada (DaVinci abierto): la revisión cuadro por cuadro de %d tomas se hace la próxima vez "
             "(cierra DaVinci antes de pulsar ▶ para que se haga ahora)." % len(largos))
         return
@@ -2276,13 +2342,36 @@ def _instantes_con_ia(cache, largos, log, vision_ia, repaso=False):
         limite = None if par[1] in accidentales else (
             PARTE_MALA_TOMA if d.get("dur", 0.0) <= TOMA_CORTA_S else PARTE_MALA_LARGA)
         previos = d["ia"].get("instantes") if d["ia"].get("instantes_v", 0) >= vision_ia.INSTANTES_V else None
+        if not ligera_sola and d["ia"].get("instantes_por") == "ligera":
+            previos = None                        # (30-nov) lo de la vista ligera no vale como «ya visto» por la grande
         return d, vision_ia.instantes(par[1], d.get("dur", 0.0), log, fuera.get(par[1]), limite, par[0] == "dron",
                                       previos, cuadro)
     # las largas primero: asi no queda una sola al final mientras las demas ya terminaron
     largos = sorted(largos, key=lambda p: -cache[_clave(p[1])].get("dur", 0.0))
+    usa_clip = False
+    try:                                          # (30-nov, revision) el motor CLIP es de la IA de las tomas Y de la
+        import ia_tomas                           # vista ligera: no se apaga mientras alguna lo use
+        ia_tomas.usar()
+        usa_clip = True
+    except Exception:
+        pass
+    try:
+        _instantes_en_pozo(cache, largos, una, log, vision_ia, repaso, ligera_sola, n_cuadros, t0)
+    finally:
+        if usa_clip:
+            ia_tomas.soltar()
+
+
+def _instantes_en_pozo(cache, largos, una, log, vision_ia, repaso, ligera_sola, n_cuadros, t0):
+    import time
+    n = 0
     with ThreadPoolExecutor(vision_ia.TOMAS_A_LA_VEZ) as ex:
         for n, (d, inst) in enumerate(ex.map(una, largos), 1):
             if inst is not None:
+                if ligera_sola:
+                    d["ia"]["instantes_por"] = "ligera"
+                else:
+                    d["ia"].pop("instantes_por", None)
                 d["ia"]["instantes"] = inst
                 d["ia"]["instantes_v"] = vision_ia.INSTANTES_V
                 if repaso:                           # (las personas ya se sabian: no hace falta volver)
@@ -2305,8 +2394,11 @@ def _instantes_con_ia(cache, largos, log, vision_ia, repaso=False):
         claves, sum(malos.values()),
         ", ".join("%s %d" % (vision_ia.MOTIVOS.get(k, k), v) for k, v in sorted(malos.items(), key=lambda kv: -kv[1]))
         or "ninguno"))
-    if cuadros:
+    if cuadros and not ligera_sola:
         vision_ia.aviso_memoria(log, (time.time() - t0) / len(cuadros))
+    r = vision_ia.resumen_vista()
+    if r:
+        log(r)
 
 
 def _en_orden(seq, prohibidos=()):
@@ -2394,7 +2486,7 @@ def _segun_lo_que_ve(items, fecha):
     resultado = [_en_orden(seq) for seq in secuencias]
     confirmados = any(m == "MAQUILLAJE" and (it.get("ia") or {}).get("momento") == "MAQUILLAJE"
                       for seq, ms in zip(secuencias, resultado) for it, m in zip(seq, ms))
-    if not confirmados and sum(1 for i in items if i.get("ia")) >= 0.6 * len(items):
+    if not confirmados and sum(1 for i in items if (i.get("ia") or {}).get("v")) >= 0.6 * len(items):
         resultado = [_en_orden(seq, ("MAQUILLAJE",)) for seq in secuencias]
     for seq, ms in zip(secuencias, resultado):
         for it, m in zip(seq, ms):
@@ -2493,10 +2585,16 @@ def _resumen_log(items, log):
             sum(1 for i in vids if i["tipo"] == "dron"), sum(i["dur"] for i in vids) / 60.0))
 
 
+VIDEOS_A_LA_VEZ = None        # (30-nov) el modo liviano lo baja a 2 (rendimiento.aplicar); None = segun los nucleos
+
+
 def analizar(base=DEF_BASE, log=print, hilos=4):
-    try:                                        # (30-nov) equipo chico: IA en 4 bits, menos cuadros y nucleos libres
+    try:                                        # (30-nov) equipo chico: sin Gemma, menos cuadros y nucleos libres
         import rendimiento
         rendimiento.aplicar(log)
+        if rendimiento.liviano():
+            rendimiento.bajar_hilo()            # este hilo de trabajo tambien, por debajo de la ventana
+            hilos = min(hilos, 2)
     except Exception:
         pass
     lista = listar(base)
@@ -2560,7 +2658,7 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
                 _incrustar(d)
         # los videos pesan: 3 a la vez, o mas si la PC tiene nucleos de sobra (hasta 6: el disco y el decodificador de
         # la GPU tambien tienen limite)
-        with ThreadPoolExecutor(max(3, min(6, (os.cpu_count() or 4) // 2))) as ex:
+        with ThreadPoolExecutor(VIDEOS_A_LA_VEZ or max(3, min(6, (os.cpu_count() or 4) // 2))) as ex:
             for r, d in ex.map(uno, videos):
                 cache[_clave(r)] = d
                 _incrustar(d)                    # cada video, en cuanto se analiza
@@ -2593,6 +2691,12 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         if ver_tomas.is_alive():
             log("La IA de las tomas termina de mirar...")
         ver_tomas.join()
+    try:                                        # (30-nov) sin la IA grande, el momento de cada toma por lo aprendido
+        _momento_ligero(cache, lista, log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudo estimar el momento con la vista ligera (%s)." % ex)
     if ver_caras is not None:
         if ver_caras["hilo"].is_alive():
             log("Terminando de reconocer a las personas...")

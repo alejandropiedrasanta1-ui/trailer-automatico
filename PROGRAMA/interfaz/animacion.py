@@ -141,6 +141,7 @@ class Pelicula(QObject):
         self._corre = threading.Event()
         self._corre.set()
         self._factor = 1.0                      # 0,5 con la ventana en segundo plano: a media velocidad, media CPU
+        self.saltar_cuadros = False             # (30-nov) True: con fps < 23, ffmpeg entrega menos cuadros (liviano)
         self._proc = None
         self.ruta = None
         self.tam = (0, 0)
@@ -213,6 +214,10 @@ class Pelicula(QObject):
             vf = ("[0:v]scale=%d:%d:force_original_aspect_ratio=increase:flags=bilinear,crop=%d:%d,format=bgra[o]"
                   % (w, h, w, h))
             fmt = QImage.Format_RGB32
+        if self.saltar_cuadros and fps < 23:
+            # (30-nov) modo liviano (lo pide el astrolabio): ffmpeg entrega menos cuadros y el ritmo sigue siendo el del
+            # video. Solo a pedido: un video leido a proposito mas lento (fps bajo = camara lenta) no se toca
+            vf = vf.replace("[0:v]", "[0:v]fps=%g," % fps, 1)
         cmd = [exe, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1"]
         if bucle:
             cmd += ["-stream_loop", "-1"]

@@ -363,7 +363,10 @@ def _voz_local(it, fps, log):
         import voz_local
         if not voz_local.disponible():
             return None
-        tr = voz_local.transcripcion(it["ruta"], fps, log, limite_s=max(120.0, float(it.get("dur") or 60) * 2))
+        # (30-nov, revision) en el procesador (modo liviano, tarjeta chica) Whisper va mas lento: 2x lo que dura la toma
+        # no alcanzaba y se apagaba y recargaba en cada toma
+        veces = 5.0 if getattr(voz_local, "SOLO_CPU", False) else 2.0
+        tr = voz_local.transcripcion(it["ruta"], fps, log, limite_s=max(120.0, float(it.get("dur") or 60) * veces))
         return tr if tr is not None and "segments" in tr else None
     except Exception:
         return None

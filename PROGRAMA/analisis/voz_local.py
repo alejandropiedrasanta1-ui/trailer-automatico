@@ -18,6 +18,8 @@ import time
 import rutas
 
 _m = {"proc": None, "probado": 0.0}
+GPU_TIPO = "float16"     # (30-nov) el modo liviano: "int8_float16" (la mitad de memoria de video) y SOLO_CPU con < 3,5 GB
+SOLO_CPU = False
 _candado = threading.Lock()
 
 
@@ -57,7 +59,7 @@ def _arrancar(log=None):
     env = dict(os.environ, HF_HUB_OFFLINE="1", PYTHONIOENCODING="utf-8")
     try:
         p = subprocess.Popen([_python(), rutas.codigo("motor_whisper.py"), "--modelo", _snapshot(),
-                              "--padre", str(os.getpid())],
+                              "--padre", str(os.getpid()), "--gpu-tipo", GPU_TIPO] + (["--solo-cpu"] if SOLO_CPU else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
                              text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
     except OSError:

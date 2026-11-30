@@ -29,7 +29,11 @@ import logging
 
 import rutas
 
-FUNCIONES = ("armar_todo", "renderizar_editado")     # lo único que se puede pedir al hijo
+# lo único que se puede pedir al hijo. (30-nov) «analizar_aparte»: el análisis que arranca al soltar la carpeta y el botón
+# «Analizar» de Material iban en un hilo de la ventana: MEDIDO (scratch liviano/gil_analisis.py, muestra de 43 archivos,
+# 130 s) el hilo de la ventana tuvo 31 huecos de más de 50 ms, 5 de más de 250 ms y uno de 764 ms (el análisis no suelta
+# el candado de Python mientras guarda, ordena o mide). En su proceso, la ventana ya no lo nota.
+FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte")
 ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
 
 
@@ -139,6 +143,45 @@ class Padre:
             pass
 
 
+def correr_y_esperar(nombre, op, log):
+    """Para un HILO de trabajo de la ventana (nunca el suyo): hace `nombre` en el proceso aparte, pasa sus líneas a
+    log() y devuelve (True, resultado). (False, motivo) si el proceso no se pudo lanzar: quien llama lo hace entonces
+    en su hilo, como antes. Cancelado (rutas.PARAR) lanza rutas.Detenido; si falla, RuntimeError con el motivo."""
+    if not disponible(nombre):
+        return False, "apagado (TRAILER_TRABAJO_APARTE=0)"
+    padre = Padre()
+    motivo = padre.lanzar(nombre, op)
+    if motivo is not None:
+        return False, motivo
+    import registro
+    try:
+        while True:
+            if rutas.PARAR.is_set():
+                padre.parar()
+            m = padre.recibir()
+            if m is None:
+                continue
+            que = m[0]
+            if que == "linea":
+                log(m[1])
+            elif que == "reg":
+                registro._log.log(m[1], m[2])
+            elif que == "fin":
+                return True, m[1]
+            elif que == "cancelado":
+                raise rutas.Detenido()
+            elif que == "fallo":
+                registro.error("Análisis aparte: %s" % m[2])
+                raise RuntimeError(m[1])
+            elif que == "cerrado":
+                if rutas.PARAR.is_set():
+                    raise rutas.Detenido()
+                raise RuntimeError("el proceso del análisis se cerró de golpe (código %s)" % (m[1],))
+    finally:
+        padre.cerrar()
+        padre.matar()
+
+
 # ==================================================================================================== el hijo
 class _AlCanal(logging.Handler):
     """Lo que el armado anota en el registro va a la ventana (ella lo escribe)."""
@@ -200,6 +243,20 @@ def hijo(direccion):
     threading.excepthook = lambda a: None if a.exc_type is SystemExit else gancho(a.exc_type, a.exc_value,
                                                                                    a.exc_traceback)
     _, nombre, op = conn.recv()
+    if nombre == "analizar_aparte" and os.name == "nt":
+        # (30-nov) el análisis corre mientras la persona usa la ventana (escribe el nombre, elige versiones): TODO este
+        # proceso y lo que lance (ffmpeg, la IA) por debajo de lo normal. Con el equipo libre tarda lo mismo; con la
+        # persona trabajando, ella pasa primero. (El armado sigue con su prioridad: liberar.prioridad.)
+        try:
+            import ctypes
+            k32 = ctypes.WinDLL("kernel32")
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            k32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+            k32.SetPriorityClass(k32.GetCurrentProcess(), 0x4000)      # BELOW_NORMAL_PRIORITY_CLASS
+            import rendimiento                   # y sus ffmpeg / IA tambien (rutas.SIN_VENTANA los subia sobre lo normal)
+            rendimiento._hijos_abajo()
+        except Exception:
+            pass
 
     def oir():                                       # «Cancelar» o la ventana cerrada: se para en el siguiente aviso
         while True:

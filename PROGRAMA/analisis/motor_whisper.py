@@ -45,6 +45,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--modelo", required=True)
     ap.add_argument("--padre", type=int, default=0)
+    # (30-nov, la persona: «modelos más optimizados para tarjetas gráficas de menos de 5 GB») int8_float16 = la mitad de
+    # memoria de video (~1 GB en vez de ~2) casi sin perder; --solo-cpu para tarjetas de menos de 3,5 GB
+    ap.add_argument("--gpu-tipo", default="float16")
+    ap.add_argument("--solo-cpu", action="store_true")
     a = ap.parse_args()
     if a.padre:
         threading.Thread(target=_vigilar_padre, args=(a.padre,), daemon=True).start()
@@ -68,7 +72,7 @@ def main():
             except Exception:
                 continue
         return None, "cpu"
-    modelo, disp = cargar((("cuda", "float16"), ("cpu", "int8")))
+    modelo, disp = cargar((("cpu", "int8"),) if a.solo_cpu else (("cuda", a.gpu_tipo), ("cuda", "float16"), ("cpu", "int8")))
     sal = sys.stdout
     sal.write(json.dumps({"listo": 1 if modelo else 0, "disp": disp}) + "\n")
     sal.flush()

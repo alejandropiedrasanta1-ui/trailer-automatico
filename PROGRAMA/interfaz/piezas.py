@@ -1543,7 +1543,15 @@ class Astrolabio(QWidget):
         if fundir and self._cuadro is not None:
             self._previo, self._t_cambio = self._cuadro, time.monotonic()
         w, h = self._tam_video()
-        if ruta and self._peli.reproducir(ruta, w, h, fps=24, bucle=bucle, alfa=True):
+        fps = 24
+        try:                                          # (30-nov) PC humilde (modo liviano): la mitad de cuadros
+            import rendimiento
+            if rendimiento.liviano_ya():
+                fps = rendimiento.ANIM_FPS_LIVIANO
+                self._peli.saltar_cuadros = True
+        except Exception:
+            pass
+        if ruta and self._peli.reproducir(ruta, w, h, fps=fps, bucle=bucle, alfa=True):
             self._sonando = clave
             return
         self._sonando = None                          # sin video: la imagen quieta

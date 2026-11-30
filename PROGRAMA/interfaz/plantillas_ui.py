@@ -43,11 +43,19 @@ class PlantillasRef(QWidget):
         self.CW, self.CH = px(210), px(373)     # 9:16
         self.setMinimumHeight(self.CH + px(110))
 
-    def poner(self, infos):
+    def poner(self, infos, imagenes=None):
+        """imagenes: {nombre: QImage} ya decodificadas en un hilo (30-nov: decodificar aqui eran 61 ms del hilo de la
+        ventana al abrir). Sin ellas, como antes."""
         self.infos = list(infos or [])
         for d in self.infos:
+            if d["nombre"] in self._portadas:
+                continue
+            im = (imagenes or {}).get(d["nombre"])
+            if im is not None:
+                self._portadas[d["nombre"]] = QPixmap.fromImage(im)
+                continue
             ruta = os.path.join(d.get("carpeta", ""), "portada.jpg")
-            if d["nombre"] not in self._portadas and os.path.exists(ruta):
+            if os.path.exists(ruta):
                 self._portadas[d["nombre"]] = QPixmap(ruta)
         self._t0 = time.monotonic()
         self._acomodar()
