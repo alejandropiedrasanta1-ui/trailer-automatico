@@ -20,7 +20,7 @@ import re
 import time
 
 from PySide6.QtCore import Qt, QPoint, QRectF, QPointF, QSize, Signal, QTimer, QVariantAnimation, QEasingCurve
-from PySide6.QtGui import (QColor, QPainter, QPen, QFont, QFontDatabase, QFontMetricsF, QIcon, QImage,
+from PySide6.QtGui import (QColor, QCursor, QPainter, QPen, QFont, QFontDatabase, QFontMetricsF, QIcon, QImage,
                            QLinearGradient, QPainterPath, QPixmap, QRadialGradient, QRegion)
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
@@ -42,6 +42,66 @@ ESCALA = 0.605                       # la ventana la cambia al cambiar de tamañ
 # (1.6.1, la persona: «no se ve fluido») las animaciones pintaban a 25-30 cuadros por segundo: ahora a 60. Todas
 # calculan su movimiento con el reloj (time), no por pasos, asi que solo cambia la suavidad, no la velocidad.
 CUADRO_MS = 16
+
+# (1.9.12, la persona: «si no hay ningún proceso no debería estar trabado»; MEDIDO con medir_fluidez.py reposo) EN USO =
+# la ventana tiene el foco y el raton se movio hace poco. Sin uso (la persona esta en DaVinci o dejo el programa
+# quieto) los adornos que se repiten descansan: las paginas QML dejan de renderizar 60 veces por segundo, el cielo y
+# el astrolabio van a media marcha. Al mover el raton vuelven (en menos de medio segundo). Se pregunta, no se
+# escucha: nada de filtros de eventos. TRAILER_REPOSO_S cambia la espera (pruebas).
+REPOSO_S = float(os.environ.get("TRAILER_REPOSO_S") or 20.0)
+_SIEMPRE_EN_USO = os.environ.get("TRAILER_EN_USO") == "1"
+_USO = {"pos": None, "t": time.monotonic(), "visto": 0.0, "vale": True}
+
+
+def tocar_uso():
+    """Algo paso (cambio de pagina, un clic): cuenta como uso aunque el raton no se mueva."""
+    _USO["t"] = time.monotonic()
+    _USO["visto"] = 0.0
+
+
+def en_uso(w):
+    """¿La ventana de w tiene el foco y se uso hace menos de REPOSO_S? (el raton se mira como mucho 5 veces/s)."""
+    if _SIEMPRE_EN_USO:                  # TRAILER_EN_USO=1 (pruebas): como si la persona estuviera siempre encima
+        return True
+    ahora = time.monotonic()
+    if ahora - _USO["visto"] > 0.2:
+        _USO["visto"] = ahora
+        try:
+            win = w.window()
+            activa = win.isActiveWindow() and not win.isMinimized()
+            pos = QCursor.pos()
+            if (pos.x(), pos.y()) != _USO["pos"]:
+                _USO["pos"] = (pos.x(), pos.y())
+                if activa:
+                    _USO["t"] = ahora
+            _USO["vale"] = activa and ahora - _USO["t"] < REPOSO_S
+        except RuntimeError:
+            _USO["vale"] = False
+    return _USO["vale"]
+
+
+def reloj_a_la_vista(cls):
+    """(1.9.12) El reloj de la pieza (self._reloj) corre SOLO mientras la pieza se ve: escondida (otra pestaña) no
+    despierta a Python 60 veces por segundo para preguntar «¿me veo?»."""
+    mostrar, esconder = cls.showEvent, cls.hideEvent
+
+    def showEvent(self, e):
+        mostrar(self, e)
+        r = getattr(self, "_reloj", None)
+        if r is not None and not r.isActive():
+            r.start()
+
+    def hideEvent(self, e):
+        esconder(self, e)
+        r = getattr(self, "_reloj", None)
+        if r is not None:
+            r.stop()
+        f = getattr(self, "_al_esconderse", None)
+        if f is not None:
+            f()
+
+    cls.showEvent, cls.hideEvent = showEvent, hideEvent
+    return cls
 
 
 def px(v):
@@ -672,6 +732,7 @@ def _suave(t):
     return t * t * (3 - 2 * t)
 
 
+@reloj_a_la_vista
 class Titulo(QWidget):
     """«Un clic y listo» como en la maqueta: blanco, y «listo» con un degradado dorado. setText acepta el
     <span ...>texto</span> de antes: lo de adentro va en oro. (1.6.0) Vivo: una luz cruza el oro cada pocos segundos
@@ -687,7 +748,6 @@ class Titulo(QWidget):
         self.setText(texto)
         self._reloj = QTimer(self, interval=CUADRO_MS)
         self._reloj.timeout.connect(self._tic)
-        self._reloj.start()
 
     def text(self):
         return self._texto
@@ -779,6 +839,7 @@ class Titulo(QWidget):
                 p.fillPath(camino, c)
 
 
+@reloj_a_la_vista
 class Adorno(QWidget):
     """Linea dorada con un rombo, a los lados del titulo (como en la maqueta). (1.6.0) Una luz la recorre hacia la
     derecha y el rombo destella al pasar (el mismo reloj que la luz del titulo)."""
@@ -791,7 +852,6 @@ class Adorno(QWidget):
         self.reescalar()
         self._reloj = QTimer(self, interval=CUADRO_MS)
         self._reloj.timeout.connect(self._tic)
-        self._reloj.start()
 
     def reescalar(self):
         self.setFixedSize(px(270), px(20) + px(24))
@@ -1378,6 +1438,7 @@ class Sala(QWidget):
         p.drawText(b.adjusted(px(84), 0, -px(30), 0), Qt.AlignVCenter | Qt.AlignLeft, "Empezar")
 
 
+@reloj_a_la_vista
 class Astrolabio(QWidget):
     """El boton GO de la maqueta, vivo: los videos de Higgsfield (recursos/animaciones, animacion.Pelicula) del
     astrolabio en reposo (bucle), despertando al empezar, trabajando (bucle, con el avance real encima: arco verde y
@@ -1414,9 +1475,12 @@ class Astrolabio(QWidget):
         self._onda, self._chispas = -1.0, []
         self._t_tam = QTimer(self, singleShot=True, interval=260)
         self._t_tam.timeout.connect(self._retomar)
-        self._reloj = QTimer(self)
+        self._reloj = QTimer(self, interval=CUADRO_MS)
         self._reloj.timeout.connect(self._tic)
-        self._reloj.start(CUADRO_MS)
+
+    def _al_esconderse(self):
+        if self._peli is not None:                    # (1.9.12) otra pestaña: el video (y su ffmpeg) en pausa ya
+            self._peli.pausar(True)
 
     # ---- la API de boton_go.BotonGo que usa la ventana
     def poner_estado(self, estado, centro=None, tono=None):
@@ -1522,8 +1586,12 @@ class Astrolabio(QWidget):
         self._t += dt
         ver = self.isVisible() and not self.window().isMinimized()
         if self._peli is not None:
-            self._peli.pausar(not ver)
-            self._peli.lento(not self.window().isActiveWindow())
+            # trabajando, siempre entera. En reposo: sin el foco (la persona esta en otro programa) el video se
+            # detiene en su cuadro (0 pintadas, ffmpeg dormido); con el foco pero quieta un rato, a media marcha
+            trab = self._trabajando() or self._sonando not in self.BUCLES
+            foco = self.window().isActiveWindow()
+            self._peli.pausar(not ver or not (trab or foco))
+            self._peli.lento(not (trab or en_uso(self)))
         if self._prog_visto < self._prog:
             self._prog_visto = min(self._prog, self._prog_visto + 0.2 * dt)
         if self._sonando is None:                     # sin video: el arco se ve mientras trabaja
@@ -1538,9 +1606,10 @@ class Astrolabio(QWidget):
         self._chispas = [c for c in self._chispas if ahora - c[4] < c[5]]
         self._par = not getattr(self, "_par", False)
         vivo = self._onda >= 0 or bool(self._chispas) or 0.01 < self._velo < 0.99 or self._previo is not None
-        # lo que se mueve de verdad (onda, chispas, cambios), a 60 por segundo; el halo en reposo, a 30 (el video
-        # del astrolabio es de 24 y pide sus propias pintadas)
-        if ver and (vivo or (self._par and (self._sonando is None or self.estado == "reposo"))):
+        # lo que se mueve de verdad (onda, chispas, cambios), a 60 por segundo. (1.9.12, MEDIDO: 55 pintadas/s en
+        # reposo, cada una atravesando cielo y pagina) el halo que respira ya no pide pintadas propias con el video
+        # puesto: sale con cada cuadro del video (24/s); solo sin video se pinta el, a 30 y con la ventana en uso
+        if ver and (vivo or (self._par and self._sonando is None and en_uso(self))):
             self.update()
 
     def enterEvent(self, e):
@@ -2093,6 +2162,7 @@ class Versiones(QFrame):
         self.l_eta.setText(html)
 
 
+@reloj_a_la_vista
 class Pila(QWidget):
     """Tres fotos en abanico (como la maqueta): la de adelante grande a la izquierda y dos detras, giradas."""
 
@@ -2102,15 +2172,33 @@ class Pila(QWidget):
         self._t_abre = -10.0                          # (1.6.0) al llegar las fotos se abren en abanico
         self._reloj = QTimer(self, interval=CUADRO_MS)       # y despues flotan suave, cada una a su ritmo
         self._reloj.timeout.connect(self._tic)
-        self._reloj.start()
+        self._t_pinto = 0.0
         self.reescalar()
 
+    FLOTAR_MS = 66      # (1.9.12, MEDIDO: 4 pilas a 60 por segundo = 221 pintadas/s y 59 % de un nucleo con Material
+    # quieto) flotar es lentisimo (3 px en 7 s): a 15 por segundo se ve igual; el abanico al abrirse si va a 60. Sin
+    # uso (en_uso) se quedan quietas.
+
     def _tic(self):
-        if self.isVisible() and not self.window().isMinimized():
+        if not self.isVisible() or self.window().isMinimized():
+            return
+        ahora = time.monotonic()
+        if ahora - self._t_abre < 0.8:
+            self.update()
+        elif ahora - self._t_pinto >= self.FLOTAR_MS / 1000.0 and en_uso(self):
+            self._t_pinto = ahora
             self.update()
 
+    k = 1.0             # (1.9.12) la ventana angosta la encoge para que Material no se corte (Ventana._ajustar_pilas)
+
+    def encoger(self, k):
+        k = max(0.3, min(1.0, float(k)))
+        if abs(k - self.k) > 0.004:
+            self.k = k
+            self.reescalar()
+
     def reescalar(self):
-        self.setFixedSize(px(340), px(178))
+        self.setFixedSize(max(8, int(px(340) * self.k)), max(8, int(px(178) * self.k)))
         self.update()
 
     def poner(self, pixmaps):
@@ -2160,6 +2248,7 @@ class Pila(QWidget):
         self._foto(p, fotos[0], W * 0.38, H * 0.50 + ondas[0] * px(2), fw, fh, -3 + ondas[0] * 0.6)
 
 
+@reloj_a_la_vista
 class BarraUso(QWidget):
     """Barra dorada (y gruesa, como la maqueta) de lo que ocupa la cache."""
 
@@ -2168,14 +2257,13 @@ class BarraUso(QWidget):
         self.frac = self._visto = 0.0                 # (1.6.0) la barra se llena suave y un brillo la recorre
         self._reloj = QTimer(self, interval=CUADRO_MS)
         self._reloj.timeout.connect(self._tic)
-        self._reloj.start()
         self.reescalar()
 
     def _tic(self):
         if not self.isVisible() or self.window().isMinimized():
             return
         self._visto += (self.frac - self._visto) * 0.05      # (a 60 por segundo)
-        if abs(self.frac - self._visto) > 0.001 or time.monotonic() % 5.0 < 1.3:
+        if abs(self.frac - self._visto) > 0.001 or (time.monotonic() % 5.0 < 1.3 and en_uso(self)):
             self.update()
 
     def reescalar(self):
@@ -2254,6 +2342,8 @@ class FondoPagina(QWidget):
             self._t_tam.start()
 
     def _video(self):
+        if self.img.isNull():                         # (26-nov) sin bodegon (la persona lo quito): tampoco su video
+            return
         ruta = animacion.ruta("bodegon.mp4")
         if not ruta:
             return
@@ -2293,6 +2383,7 @@ class FondoPagina(QWidget):
         p.drawPixmap(r.topLeft(), self._cache[1])
 
 
+@reloj_a_la_vista
 class VistaTitulo(QWidget):
     """La vista previa en vivo del titulo (Textos), como la maqueta: la foto de fondo y, a la derecha, el nombre en
     letra de los titulos (Great Vibes) en oro, el adorno y la frase en mayusculas espaciadas."""
@@ -2313,10 +2404,9 @@ class VistaTitulo(QWidget):
         self._base = None                             # (ancho, alto, dpr, QPixmap) la foto ya escalada
         self._reloj = QTimer(self, interval=33)
         self._reloj.timeout.connect(self._tic)
-        self._reloj.start()
 
     def _tic(self):
-        if self.isVisible() and not self.window().isMinimized():
+        if self.isVisible() and not self.window().isMinimized() and en_uso(self):
             self.update()
 
     def showEvent(self, e):

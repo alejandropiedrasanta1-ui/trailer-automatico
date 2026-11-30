@@ -49,12 +49,21 @@ def _version(texto):
 
 
 def _davinci():
-    """Las carpetas de cache de render de DaVinci que anoto el programa: [ruta]."""
+    """Las carpetas de cache de render de DaVinci: [ruta]. (26-nov, la persona: «cuando borre caché debe borrarlo todo...
+    borrar toda la caché sin dejar nada») Antes solo las de los proyectos que el programa anotó; ahora TODA la carpeta
+    de caché de DaVinci que el programa conoce (cada subcarpeta con nombre de identificador de proyecto, sea del
+    proyecto que sea): es caché de render, DaVinci la rehace sola cuando hace falta. Nada más de esa carpeta se toca."""
     out = []
     for loc, ids in (rutas.leer_config().get("cache_davinci") or {}).items():
-        for uid in ids or []:
+        vistos = set(ids or [])
+        try:
+            vistos.update(os.listdir(loc))
+        except OSError:
+            pass
+        for uid in sorted(vistos):
             p = os.path.join(loc, uid)
-            if re.fullmatch(r"[0-9a-fA-F-]{36}", uid) and os.path.isdir(p):
+            # las de cada proyecto y la de audio (ondas y audio ya procesado: DaVinci también la rehace)
+            if (re.fullmatch(r"[0-9a-fA-F-]{36}", uid) or uid.lower() == "audio") and os.path.isdir(p):
                 out.append(p)
     return out
 
@@ -148,8 +157,8 @@ def borrar(log=print, davinci_abierto=False, claves=None):
             x, y = _borrar(r)
             b += x
             f += y
-            if it["clave"] == "temporales" and os.path.isdir(r):
-                shutil.rmtree(r, ignore_errors=True)
+            if it["clave"] in ("temporales", "davinci") and os.path.isdir(r):
+                shutil.rmtree(r, ignore_errors=True)         # sin dejar la carpeta vacía
         libres += b
         fallas += f
         log("Borrar caché: %s, %s liberados%s." % (it["texto"], texto_tam(b),

@@ -93,7 +93,8 @@ Item {
         id: tarjeta
         anchors.centerIn: parent
         transform: Translate { id: baja; y: 0 }
-        width: Math.min(raiz.width - px(48), Math.max(px(820), Math.min(px(1180), filaBotones.implicitWidth + px(140))))
+        width: raiz.forma === "portadas" ? Math.min(raiz.width - px(48), px(1560))
+             : Math.min(raiz.width - px(48), Math.max(px(820), Math.min(px(1180), filaBotones.implicitWidth + px(140))))
         height: contenido.height + px(50) + px(58)
 
         // el resplandor dorado que respira alrededor
@@ -225,7 +226,8 @@ Item {
                 active: raiz.forma !== ""
                 visible: active
                 sourceComponent: raiz.forma === "trailer" ? formaTrailer : raiz.forma === "nombre" ? formaNombre
-                               : raiz.forma === "videos" ? formaVideos : null
+                               : raiz.forma === "videos" ? formaVideos
+                               : raiz.forma === "portadas" ? formaPortadas : null
             }
 
             Item { width: 1; height: px(22) }
@@ -397,6 +399,119 @@ Item {
                         text: "Valeria  ·  Ana y Luis"; color: Qt.rgba(1, 1, 1, 0.35)
                         font.family: raiz.familia; font.pixelSize: px(36) }
                 }
+            }
+        }
+    }
+
+    // (1.9.12, la persona, con una captura de 22 pastillas «Descarga 4», «Plantilla 9»...: «no entiendo esto») Portadas:
+    // cada plantilla con SU IMAGEN, su nombre y lo que dura; la que sale lleva marco verde y palomita, la que no, queda
+    // apagada. Arriba dice cuantas salen y deja marcar todas o ninguna. datos.videos = [[valor, nombre, portada (url),
+    // detalle]]; resultado.elegidos como en «videos».
+    Component {
+        id: formaPortadas
+        Column {
+            id: fp
+            spacing: px(18)
+            readonly property var lista: raiz.datos.videos || []
+            readonly property var eleg: raiz.resultado.elegidos || []
+            function poner(l) { var r = Object.assign({}, raiz.resultado); r.elegidos = l; raiz.resultado = r }
+            Item {
+                width: parent.width; height: px(64)
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width; radius: width / 2
+                        color: "#22C47E" }
+                    Text { anchors.verticalCenter: parent.verticalCenter; color: "white"
+                        text: fp.eleg.length === 0 ? "Ninguna sale todavía: toca las que quieras"
+                              : fp.eleg.length === 1 ? "Sale 1 plantilla (1 video más)"
+                              : "Salen " + fp.eleg.length + " de " + fp.lista.length + " (" + fp.eleg.length + " videos más)"
+                        font.family: raiz.familia; font.pixelSize: px(32); font.weight: Font.DemiBold }
+                }
+                Row {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: px(12)
+                    Pastilla { chica: true; texto: "Todas"; onClic: fp.poner(fp.lista.map(function(x) { return x[0] })) }
+                    Pastilla { chica: true; texto: "Ninguna"; onClic: fp.poner([]) }
+                }
+            }
+            Flickable {
+                id: rueda
+                width: parent.width
+                readonly property real sep: px(18)
+                readonly property int columnas: Math.max(3, Math.min(7, Math.floor((width + sep) / (px(176) + sep))))
+                readonly property real ancho: Math.floor((width - sep * (columnas - 1)) / columnas)
+                readonly property real altoCelda: ancho * 16 / 9 * 0.78 + px(84)
+                height: Math.min(rejilla.height, Math.max(altoCelda, Math.min(altoCelda * 2 + sep, raiz.height - px(840))))
+                contentWidth: width; contentHeight: rejilla.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                Flow {
+                    id: rejilla
+                    width: rueda.width; spacing: rueda.sep
+                    Repeater {
+                        model: fp.lista
+                        Item {
+                            id: celda
+                            readonly property bool marcada: fp.eleg.indexOf(modelData[0]) >= 0
+                            width: rueda.ancho; height: rueda.altoCelda
+                            scale: zc.pressed ? 0.97 : 1
+                            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                            Rectangle {
+                                id: foto
+                                width: parent.width; height: parent.height - px(84)
+                                radius: px(22); color: "#0C1A22"; clip: true
+                                border.width: celda.marcada ? px(5) : px(2)
+                                border.color: celda.marcada ? "#3BEE9F" : Qt.rgba(1, 1, 1, zc.containsMouse ? 0.45 : 0.16)
+                                Behavior on border.color { ColorAnimation { duration: 160 } }
+                                Image {
+                                    anchors.fill: parent; anchors.margins: parent.border.width
+                                    source: modelData[2] || ""; asynchronous: true; fillMode: Image.PreserveAspectCrop
+                                    sourceSize.width: 360
+                                    opacity: celda.marcada ? 1 : (zc.containsMouse ? 0.75 : 0.42)
+                                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                }
+                                Rectangle {          // la palomita de «sale»
+                                    x: parent.width - width - px(12); y: px(12)
+                                    width: px(46); height: width; radius: width / 2; color: "#3BEE9F"
+                                    scale: celda.marcada ? 1 : 0.4; opacity: celda.marcada ? 1 : 0
+                                    Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
+                                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                                    Image { anchors.centerIn: parent; width: parent.width * 0.6; height: width
+                                        source: "image://icono/palomita/04150D/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                                }
+                            }
+                            Text { y: foto.height + px(8); width: parent.width; horizontalAlignment: Text.AlignHCenter
+                                text: modelData[1]; elide: Text.ElideRight
+                                color: celda.marcada ? "white" : "#9DB0B6"
+                                font.family: raiz.familia; font.pixelSize: px(27); font.weight: Font.DemiBold }
+                            Text { y: foto.height + px(44); width: parent.width; horizontalAlignment: Text.AlignHCenter
+                                text: modelData[3] || ""          // («Sale · » delante no cabia: la palomita y el verde ya lo dicen)
+                                elide: Text.ElideRight
+                                color: celda.marcada ? "#3BEE9F" : "#73858B"
+                                font.family: raiz.familia; font.pixelSize: px(22) }
+                            MouseArea {
+                                id: zc; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    var l = fp.eleg.slice(); var i = l.indexOf(modelData[0])
+                                    if (i >= 0) l.splice(i, 1); else l.push(modelData[0])
+                                    fp.poner(l)
+                                }
+                            }
+                        }
+                    }
+                }
+                // la barra de la rueda, a la vista si hay mas abajo
+                Rectangle {
+                    visible: rueda.contentHeight > rueda.height + 1
+                    x: rueda.width - width; width: px(8); radius: width / 2; color: Qt.rgba(1, 1, 1, 0.35)
+                    y: rueda.contentY + rueda.contentY / Math.max(1, rueda.contentHeight) * rueda.height
+                    height: Math.max(px(40), rueda.height * rueda.height / Math.max(1, rueda.contentHeight))
+                }
+            }
+            Text {
+                visible: rueda.contentHeight > rueda.height + 1
+                width: parent.width; horizontalAlignment: Text.AlignHCenter
+                text: "Hay más abajo: usa la rueda"; color: "#73858B"
+                font.family: raiz.familia; font.pixelSize: px(22)
             }
         }
     }

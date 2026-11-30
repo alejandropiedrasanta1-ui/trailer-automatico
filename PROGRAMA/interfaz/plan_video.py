@@ -172,9 +172,18 @@ class PlanVideo(QWidget):
         planos = (d.get("planos") or {}).get(self.clave) or []
         w = self.width()
         if not d.get("versiones"):
+            # (1.9.12) el aviso de «vacío» al centro del hueco, con su icono (antes una linea suelta arriba)
+            alto = max(px(120), self.height())
+            lado = px(84)
+            cy = alto / 2.0 - px(34)
+            p.setOpacity(0.55)
+            p.drawPixmap(QRectF((w - lado) / 2.0, cy - lado / 2.0, lado, lado), piezas.icono("pelicula", "#E2B04F", lado),
+                         QRectF(piezas.icono("pelicula", "#E2B04F", lado).rect()))
+            p.setOpacity(1.0)
             p.setFont(self._fuente(26))
             p.setPen(TENUE)
-            p.drawText(QRectF(0, 0, w, px(120)), Qt.AlignCenter, "Cuando el material esté analizado, aquí verás qué entra a cada video.")
+            p.drawText(QRectF(0, cy + lado / 2.0 + px(10), w, px(60)), Qt.AlignHCenter | Qt.AlignTop,
+                       "Cuando el material esté analizado, aquí verás qué entra a cada video.")
             return
         texto = dict(d["versiones"]).get(self.clave, "")
         p.setFont(self._fuente(30, QFont.Bold))

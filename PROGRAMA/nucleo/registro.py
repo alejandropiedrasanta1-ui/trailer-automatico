@@ -9,6 +9,7 @@ Cualquier excepcion no atrapada (en la ventana o en un hilo) queda en el registr
 import os
 import re
 import sys
+import time
 import logging
 import threading
 import traceback
@@ -93,10 +94,37 @@ def archivos():
     return [p for p in [base] + ["%s.%d" % (base, i) for i in (1, 2, 3)] if os.path.isfile(p)]
 
 
-def entradas(max_bytes=2_500_000):
+def _marca_limpio():
+    return os.path.join(os.path.dirname(rutas.REGISTRO), "limpio.txt")
+
+
+def limpio_desde():
+    """«AAAA-MM-DD HH:MM:SS» de la ultima vez que la persona limpio el registro, o ""."""
+    try:
+        with open(_marca_limpio(), encoding="utf-8") as f:
+            return f.read().strip()[:19]
+    except OSError:
+        return ""
+
+
+def limpiar():
+    """(29-nov, la persona: «agrega un botón para limpiar registro, dejarlo limpio») Deja el registro limpio A LA
+    VISTA: guarda la hora en registro/limpio.txt y entradas() ya no da nada de antes (ni el popup ni el punto rojo). El
+    archivo registro.log NO se toca: lo de antes sigue ahi («Abrir carpeta») para averiguar un fallo viejo; el archivo
+    no crece sin fin (rota a 1 MB, 3 copias). Devuelve la marca."""
+    _log.info("Registro limpiado desde la ventana (lo anterior sigue en registro.log)")
+    marca = time.strftime("%Y-%m-%d %H:%M:%S")
+    with open(_marca_limpio(), "w", encoding="utf-8") as f:
+        f.write(marca)
+    return marca
+
+
+def entradas(max_bytes=2_500_000, todo=False):
     """Las anotaciones del registro, de la mas vieja a la mas nueva: {fecha, hora, nivel, texto, resto}. Las lineas
-    sueltas (una traza) van en «resto» de la de arriba. Lee de lo mas nuevo hacia atras hasta max_bytes."""
+    sueltas (una traza) van en «resto» de la de arriba. Lee de lo mas nuevo hacia atras hasta max_bytes. Solo lo de
+    DESPUES de la ultima limpieza (limpiar); todo=True = tambien lo anterior."""
     trozos, leido = [], 0
+    marca = "" if todo else limpio_desde()
     for p in archivos():
         try:
             with open(p, "rb") as f:
@@ -113,13 +141,20 @@ def entradas(max_bytes=2_500_000):
         leido += len(datos)
         if leido >= max_bytes:
             break
-    out = []
+    out, fuera, sesion = [], False, None
     for linea in "\n".join(trozos).splitlines():
         a = _CABEZA.match(linea)
         if a:
-            out.append({"fecha": a.group(1), "hora": a.group(2), "nivel": a.group(3), "texto": a.group(4),
-                        "resto": []})
-        elif out and linea.strip():
+            fuera = bool(marca) and "%s %s" % (a.group(1), a.group(2)) <= marca
+            e = {"fecha": a.group(1), "hora": a.group(2), "nivel": a.group(3), "texto": a.group(4), "resto": []}
+            if fuera:
+                if e["texto"].startswith("=== Trailer automatico"):
+                    sesion = e                   # la cabecera de la sesion en curso: su version va en cada tarjeta
+            else:
+                if sesion is not None and not out:
+                    out.append(sesion)
+                out.append(e)
+        elif out and linea.strip() and not fuera:
             out[-1]["resto"].append(linea)
     return out
 

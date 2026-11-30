@@ -66,6 +66,115 @@ if not CONGELADO:
             sys.path.append(_d)
 
 
+_PLANTILLAS_HUELLA = {"t": 0.0, "por_tam": {}}
+
+
+def _huella_inicio(ruta, n=262144):
+    import hashlib
+    with open(ruta, "rb") as f:
+        return hashlib.sha1(f.read(n)).hexdigest()
+
+
+def es_video_de_plantilla(ruta):
+    """(26-nov) ¿Ese archivo es el video de una PLANTILLA (el mismo que la «referencia» guardada de alguna, en
+    DATOS/plantillas_ref o en recursos/plantillas_ref)? Por tamaño y, si coincide, por sus primeros 256 KB: no importa
+    donde este ni como se llame. Las referencias se leen una vez cada 30 s (solo su tamaño). Ver analizar_material.listar."""
+    import time as _t
+    try:
+        tam = os.path.getsize(ruta)
+    except OSError:
+        return False
+    m = _PLANTILLAS_HUELLA
+    if _t.time() - m["t"] > 30.0:
+        por_tam, sabidas = {}, {}
+        for base in (os.path.join(DATOS, "plantillas_ref"), os.path.join(RECURSOS, "plantillas_ref")):
+            try:
+                nombres = os.listdir(base)
+            except OSError:
+                continue
+            for n in nombres:
+                try:
+                    for f in os.listdir(os.path.join(base, n)):
+                        if f.lower().startswith("referencia."):
+                            p = os.path.join(base, n, f)
+                            por_tam.setdefault(os.path.getsize(p), []).append(p)
+                        elif f.lower() == "origen.json":
+                            # (27-nov) la referencia de fabrica de «TRAILER PLANTILLA 2» es una copia LIGERA del video
+                            # (122 MB en vez de 316): el ORIGINAL ya no coincidia por tamaño y, soltado como material,
+                            # habria entrado como toma. origen.json = {"tam", "huella"} del video original
+                            import json
+                            with open(os.path.join(base, n, f), encoding="utf-8") as fo:
+                                o = json.load(fo)
+                            clave = "origen:" + os.path.join(base, n)
+                            por_tam.setdefault(int(o["tam"]), []).append(clave)
+                            sabidas[clave] = str(o["huella"])
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+        m["t"], m["por_tam"], m["huellas"] = _t.time(), por_tam, sabidas
+    refs = m["por_tam"].get(tam)
+    if not refs:
+        return False
+    try:
+        if os.path.normcase(os.path.abspath(ruta)) in {os.path.normcase(os.path.abspath(r)) for r in refs
+                                                       if not r.startswith("origen:")}:
+            return False                          # la referencia misma, en su carpeta de plantilla
+        h = _huella_inicio(ruta)
+        for r in refs:
+            if r not in m["huellas"]:
+                m["huellas"][r] = _huella_inicio(r)
+            if m["huellas"][r] == h:
+                return True
+    except OSError:
+        pass
+    return False
+
+
+_MESES_DV = {m: k for k, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov",
+                                          "dec"), 1)}
+
+
+def clip_al_dia(c, ruta):
+    """(26-nov, VISTO y REPRODUCIDO: tomas BOCA ABAJO en el video terminado) DaVinci guarda de cada clip del media pool
+    el giro, el largo y los metadatos del archivo que LEYÓ; si en esa ruta hoy hay OTRO video (otro evento con los
+    mismos nombres, «VIDEO VERTICAL 023 (FIESTA).MOV», o un renumerado), sigue aplicando el giro del viejo: el visor lo
+    enseña bien (usa el proxy) y el render, con el original, lo saca de cabeza. Se nota en «Date Modified» del clip
+    («Sat Nov 14 18:09:00 2026»), que no es la del archivo. Entonces DaVinci lo RELEE (ReplaceClip a la misma ruta,
+    0,1-0,3 s; probado: el render sale derecho). Devuelve True si lo tuvo que releer."""
+    import time
+    try:
+        t = (c.GetClipProperty("Date Modified") or "").split()
+        if len(t) != 5 or t[1].lower()[:3] not in _MESES_DV:
+            return False
+        h, mi, s = (int(v) for v in t[3].split(":"))
+        del_clip = time.mktime((int(t[4]), _MESES_DV[t[1].lower()[:3]], int(t[2]), h, mi, s, 0, 0, -1))
+        if abs(del_clip - os.path.getmtime(ruta)) <= 3.0:
+            return False
+        return bool(c.ReplaceClip(ruta))
+    except Exception:
+        return False
+
+
+def olvidar_guardado():
+    """(26-nov, MEDIDO en un armado con los metadatos encendidos: 1062 s; dos pasadas del analisis de 238 y 177 s con
+    todo «ya analizado») Al renombrar los archivos o escribirles metadatos cambia su clave «nombre|tamaño» y los .json
+    de datos/analisis se pasan a la clave nueva EN EL DISCO; pero los modulos que ya los habian leido (orientacion,
+    vertical, encuadre: «_cache») seguian con las claves viejas en memoria: no encontraban nada, volvian a medir cada
+    toma girada (cuadros + caras en 4 giros + preguntas a la IA de vista) y al guardar pisaban el archivo ya pasado
+    (en orientacion.json quedaban 3 entradas por toma, una por cada tamaño). Aqui se suelta esa memoria: la proxima
+    lectura sale del disco, ya con las claves nuevas. Devuelve cuantos modulos solto."""
+    n = 0
+    raiz = os.path.normcase(PROGRAMA)
+    for m in list(sys.modules.values()):
+        try:
+            c = getattr(m, "_cache", None)
+            if isinstance(c, dict) and c and os.path.normcase(getattr(m, "__file__", "") or "").startswith(raiz):
+                c.clear()
+                n += 1
+        except Exception:
+            pass
+    return n
+
+
 def codigo(nombre):
     """Ruta de un .py del programa: en su carpeta (codigo) o junto a todo lo demas (instalado)."""
     if not CONGELADO:
@@ -237,6 +346,58 @@ def nombre_linea(evento, etiqueta):
     return "%s - %s" % (evento, nombre_video(etiqueta))
 
 
+def es_plantilla(nombre_linea):
+    """True si esa línea (o etiqueta) es de una plantilla de referencia, se llame «PLANTILLA 3» o «DESCARGA 5» (las que
+    sube la persona llevan el nombre de su archivo): tiene su carpeta en plantillas_ref. UN solo sitio lo decide
+    (26-nov, VISTO: lineas_del_evento y plantillas_a_mp4 solo conocían «PLANTILLA …» y las «DESCARGA» de la persona se
+    quedaron sin su .drp editable y sin pasar a MP4)."""
+    import re
+    e = etiqueta_de(nombre_linea).upper()
+    if e.startswith("PLANTILLA"):
+        return True
+    if re.match(r"(VERTICAL )?\d+\s*MIN$", e):
+        return False
+    base_e = e[:-len(" HORIZONTAL")] if e.endswith(" HORIZONTAL") else e
+    try:
+        return any(os.path.isdir(os.path.join(d, "plantillas_ref", base_e)) for d in (DATOS, RECURSOS))
+    except Exception:
+        return False
+
+
+def es_video_plantilla(nombre_archivo):
+    """True si ese video terminado es de plantilla: «PLANTILLA 1 VERTICAL - 2026-11-15», «DESCARGA 5 VERTICAL - …»."""
+    import re
+    n = os.path.splitext(os.path.basename(str(nombre_archivo)))[0].upper()
+    # (26-nov) y los de hoy: «MI BODA 3», «ANA Y LUIS 3» (titulo_videos + el número de la plantilla)
+    return not n.startswith("VIDEO FINAL") and bool(
+        re.search(r" (VERTICAL|HORIZONTAL) - \d{4}-\d{2}-\d{2}$", n) or re.search(r"\S \d+$", n))
+
+
+TITULO_TIPO = {"xv": "MIS XV", "boda": "MI BODA", "bautizo": "MI BAUTIZO", "graduacion": "MI GRADUACION",
+               "cumpleanos": "MI CUMPLEAÑOS"}
+_TITULO = {"mt": None, "v": "MI EVENTO"}
+
+
+def titulo_videos():
+    """(26-nov, la persona: «los videos terminados deben decir MI BODA o el nombre de los novios, se lo pongo al
+    principio, o MIS XV o el nombre de la quinceañera, y un número 1, 2, 3, 4 por cada plantilla») El nombre que la
+    persona puso al empezar (estado «nombre_xv») o, si no puso, «MI BODA» / «MIS XV»... según el tipo de evento.
+    Se lee del estado solo cuando el archivo cambió."""
+    try:
+        mt = os.path.getmtime(ESTADO)
+        if mt != _TITULO["mt"]:
+            import json
+            with open(ESTADO, encoding="utf-8") as f:
+                est = json.load(f)
+            nombre = " ".join(str(est.get("nombre_xv") or "").split()).upper()
+            _TITULO["v"] = limpiar_nombre(nombre, "") or TITULO_TIPO.get(str(est.get("tipo_evento") or "xv").lower(),
+                                                                          "MI EVENTO")
+            _TITULO["mt"] = mt
+    except (OSError, ValueError):
+        pass
+    return _TITULO["v"]
+
+
 def nombre_video(nombre_linea):
     """Como se llama el video (y su plantilla .drp), para reconocerlo rapido (la persona, 2026-11-16):
     «XV ANA 2026-11-08 - 15min» -> «VIDEO FINAL 15 MIN»; «... - VERTICAL 1min» -> «VIDEO FINAL VERTICAL 1 MIN».
@@ -247,10 +408,16 @@ def nombre_video(nombre_linea):
     import time as _t
     etiqueta = etiqueta_de(nombre_linea)
     e = etiqueta.upper()
-    if e.startswith("PLANTILLA"):
+    # (26-nov, VISTO en un armado de la persona: sus plantillas se llamaban «DESCARGA 5»... y sus videos VERTICALES de
+    # 1080 x 1920 salieron como «VIDEO FINAL HORIZONTAL DESCARGA 5.mov») Una plantilla es la que tiene su carpeta en
+    # plantillas_ref (la de la persona o la de fabrica), se llame como se llame; la linea de una horizontal acaba en
+    # « HORIZONTAL» (armar_ref.armar) y la de una vertical no.
+    if es_plantilla(nombre_linea):
         f = re.search(r"\d{4}-\d{2}-\d{2}", str(nombre_linea))
         n = re.match(r"PLANTILLA\s*(\d+)", e)
-        base = ("PLANTILLA %s" % n.group(1)) if n else limpiar_nombre(e.replace(" HORIZONTAL", ""), "PLANTILLA")
+        if n:                                        # (26-nov) «MI BODA 3», «ANA Y LUIS 3»: titulo_videos + su número
+            return "%s %s" % (titulo_videos(), n.group(1))
+        base = limpiar_nombre(e.replace(" HORIZONTAL", ""), "PLANTILLA")
         return "%s %s - %s" % (base, "HORIZONTAL" if "HORIZONTAL" in e else "VERTICAL",
                                f.group(0) if f else _t.strftime("%Y-%m-%d"))
     vertical = e.startswith("VERTICAL")
@@ -278,7 +445,10 @@ elif CONGELADO:
     PROTEGIDOS = DATOS
 else:
     PROTEGIDOS = RECURSOS
-FUENTES_LICENCIA = ("FogtwoNo5.ttf",)
+# (26-nov, VISTO en un equipo recien instalado) el credito de la intro («UN FILM DE» / «CINEMA PRODUCTIONS», macro
+# MultiText de las plantillas) usa LEMON MILK Light y Bold; el programa no las traia y, sin ellas, Fusion no puede
+# procesar esa composicion: el render falla al 4 % en las dos lineas («No fue posible procesar la composición Fusion»).
+FUENTES_LICENCIA = ("FogtwoNo5.ttf", "LEMONMILK-Light.otf", "LEMONMILK-Bold.otf")
 
 
 def _con_archivos(d):

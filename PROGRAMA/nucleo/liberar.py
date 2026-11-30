@@ -25,9 +25,11 @@ PESADOS = (("pureraw", "DxO PureRAW"), ("photolab", "DxO PhotoLab"), ("photoshop
            ("adobe premiere pro.exe", "Premiere Pro"), ("afterfx.exe", "After Effects"),
            ("lightroom.exe", "Lightroom"), ("lightroomclassic", "Lightroom Classic"), ("topaz", "Topaz"),
            ("capture one", "Capture One"), ("cinecaptions", "CineCaptions"), ("obs64.exe", "OBS"),
-           ("chrome.exe", "Chrome"), ("msedge.exe", "Edge"), ("firefox.exe", "Firefox"), ("brave.exe", "Brave"),
-           ("opera.exe", "Opera"))
-NUNCA = ("resolve.exe", "explorer.exe", "ollama", "llama-server", "trailerautomatico", "python", "msedgewebview2")
+           ("retouch4me", "Retouch4me"))
+# (26-nov, la persona: «necesito que me deje abrir Google y poder trabajar... solo cierre cosas como Claude o DxO o
+# Retouch4me») Los NAVEGADORES ya no se cierran, ni al abrir ni al armar: se trabaja en Chrome mientras el programa arma.
+NUNCA = ("resolve.exe", "explorer.exe", "ollama", "llama-server", "trailerautomatico", "python", "msedgewebview2",
+         "claude", "chrome", "msedge", "firefox", "brave", "opera", "googledrive")
 ESPERA_S = 10.0
 
 
@@ -127,7 +129,14 @@ def cerrar(log=print, espera_s=ESPERA_S):
 # La persona (23-nov): «que cuando arranque cierre absolutamente todos los procesos Google - Claude... mejor que los
 # cierre, y se dé la prioridad». Aqui SI a la fuerza: Chrome deja procesos de fondo y Claude se va a la bandeja con la X.
 # Primero la X (Chrome guarda su sesion) y a los 2 s se termina lo que quede. Mismo interruptor: liberar_auto.
-FUERA_AL_ABRIR = (("chrome", "Chrome"), ("google", "Google"), ("claude", "Claude"))
+# (26-nov) Google YA NO: «cuando abra el programa necesito que me deje abrir Google y poder trabajar... solo cierre cosas
+# como Claude o DxO o Retouch4me, aplicaciones que no son útiles, que solo quitan procesos». Chrome y Google Drive se
+# quedan; fuera del todo van Claude, DxO (PureRAW, PhotoLab) y Retouch4me. (El estado sigue llamandose
+# cerrar_google_claude y las funciones tambien, para no perder el ajuste guardado.)
+# (26-nov, más tarde) Claude TAMPOCO: «que no se cierre Claude cuando lo abra y que me deje usar Google». Al abrir solo
+# salen DxO y Retouch4me; Claude y los navegadores no se tocan nunca (NUNCA).
+FUERA_AL_ABRIR = (("pureraw", "DxO PureRAW"), ("photolab", "DxO PhotoLab"), ("dxo", "DxO"),
+                  ("retouch4me", "Retouch4me"))
 MOTORES = ("resolve.exe", "fuscript", "ollama", "llama-server", "ffmpeg")      # reciben prioridad alta
 ALTA = 0x00000080                                # HIGH_PRIORITY_CLASS (nunca REALTIME: congela el equipo)
 

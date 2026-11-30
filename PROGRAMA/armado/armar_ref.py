@@ -73,8 +73,9 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     s.loader.exec_module(receta)
     g = receta._planes(analisis, tipo_evento, "vertical" if info.get("vertical", True) else "horizontal")
     fps = float(getattr(receta, "FPS", 24))
-    items = g["decisiones"](list(analisis.get("items") or []))
+    items = g["decisiones"](list(analisis.get("items") or []))    # (sin videos de plantilla: decisiones los saca)
     plan = g["Planificador"](items, fps)
+    plan.vids = [v for v in plan.vids if not v.get("ladeada")]     # (26-nov) las acostadas solo se enderezan en el video 16:9
     plan.usados = {}
     # (1.8.7) lo que ya salio en otra plantilla no esta libre (otra parte de la toma si) y su imagen cuenta como escena
     # ya vista: cada plantilla sale con tomas distintas
@@ -153,6 +154,62 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
             continue
         p = piezas[0]
         elegidas.append((p.get("item") or {}, float(p.get("ini") or 0.0), dur))
+    n_dron = _poner_dron(plan, elegidas, huecos, momento_de, fps)
+    # (1.9.10, VISTO en una plantilla de 5 tomas: 3 aéreas y la misma aérea de la fiesta DOS veces) En una plantilla
+    # ninguna toma (archivo) sale dos veces mientras haya otra buena, y aéreas solo las de _poner_dron (una por cada
+    # DRON_CADA_HUECOS huecos): las demás se cambian por una toma con gente de su momento. Repetir es lo último.
+    try:
+        tope_dron, vistas, aereas, cambiadas = max(1, len(huecos) // DRON_CADA_HUECOS), set(), 0, 0
+        for i, (it_e, ini_e, dur_e) in enumerate(list(elegidas)):
+            ruta_e, es_dron = it_e.get("ruta"), it_e.get("tipo") == "dron"
+            if ruta_e not in vistas and not (es_dron and aereas >= tope_dron):
+                vistas.add(ruta_e)
+                aereas += es_dron
+                continue
+            m = momento_de[i] if i < len(momento_de) else zonas[-1]
+            otra = None
+            for momentos in ([m], list(zonas), [m], list(zonas)):
+                try:
+                    piezas, _r = plan.zona(momentos, int(round(dur_e * fps)), (dur_e, dur_e * 1.0001), rng, True)
+                except Exception:
+                    piezas = []
+                otra = next((p for p in piezas if p.get("tipo") != "foto" and (p.get("item") or {}).get("tipo") != "dron"
+                             and (p.get("item") or {}).get("ruta") not in vistas), None)
+                if otra:
+                    break
+            if otra:
+                elegidas[i] = (otra["item"], float(otra.get("ini") or 0.0), dur_e)
+                vistas.add(otra["item"].get("ruta"))
+                cambiadas += 1
+            else:
+                vistas.add(ruta_e)
+                aereas += es_dron
+        if cambiadas:
+            log("  plantilla: %d toma%s repetida%s o aérea%s de más cambiada%s por otra del evento." % (
+                (cambiadas,) + (("", "", "", "") if cambiadas == 1 else ("s", "s", "s", "s"))))
+    except Exception as ex:
+        log("  plantilla: no se pudo quitar lo repetido (%s)" % ex)
+    try:                                             # (26-nov) que cada hueco muestre lo que muestra la referencia
+        parecidas = parecerse(plan, elegidas, huecos, momento_de, fps, rng)
+        if parecidas:
+            log("  plantilla: %d toma%s cambiada%s por otra que muestra lo mismo que la referencia (%s)." % (
+                len(parecidas), "" if len(parecidas) == 1 else "s", "" if len(parecidas) == 1 else "s",
+                "; ".join(parecidas[:4]) + ("…" if len(parecidas) > 4 else "")))
+    except Exception as ex:
+        log("  plantilla: no se pudo emparejar con la referencia (%s)" % ex)
+    elegir_tomas.fotos = {}
+    try:                                             # (1.9.10) 1 a 3 fotos del evento, solo si el evento trae fotos
+        elegir_tomas.fotos = _elegir_fotos(plan, elegidas, huecos, bool(info.get("vertical", True)))
+        if elegir_tomas.fotos:
+            log("  plantilla: %d foto%s del evento (%s)." % (
+                len(elegir_tomas.fotos), "" if len(elegir_tomas.fotos) == 1 else "s",
+                ", ".join(f.get("nombre") or "" for f in elegir_tomas.fotos.values())))
+    except Exception as ex:
+        log("  plantilla: sin fotos (%s)" % ex)
+    if n_dron:
+        log("  plantilla: %d toma%s aérea%s (abre el video%s)." % (
+            n_dron, "" if n_dron == 1 else "s", "" if n_dron == 1 else "s",
+            " y los cambios de momento" if n_dron > 1 else ""))
     elegidas = _orden_a_mano(elegidas, huecos, info["nombre"], log)
     for it_e, ini_e, dur_e in elegidas:                 # (1.8.7) para que las siguientes plantillas usen otras
         if it_e.get("ruta"):
@@ -172,6 +229,224 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     if con_g:
         return elegidas, final, g
     return elegidas, final
+
+
+# (26-nov, la persona: «el que analiza las plantillas, que lo analice bien cada detalle, que sea más inteligente»; antes:
+# «las plantillas no se acoplan a los cortes y TOMAS») plantilla_ref.tipos_de_plano (TIPOS 2) apunta en cada plano de la
+# referencia lo que la IA ve, con las mismas etiquetas con que describe las tomas del evento. Aquí, hueco por hueco, si
+# la toma elegida no muestra eso y hay otra BUENA de su mismo momento que sí, se cambia. Lo concreto pesa el doble que
+# «quién sale»; «exterior», «risas» y «bancas» no deciden nada.
+PESO_ETIQUETA = dict({e: 2.0 for e in ("anillos", "zapatos", "vestido", "traje", "maquillaje", "peinado", "pastel",
+                                       "brindis", "beso", "votos", "altar", "sacerdote", "cortejo", "primer_baile",
+                                       "baile", "dj", "comida", "mesa", "entrada", "dron", "detalle", "lagrimas")},
+                     **{e: 1.0 for e in ("novia", "novio", "festejada", "familia", "grupo", "niños")})
+PARECE_BASTA = 0.6                     # con esta parte de lo que pide la referencia, la toma ya se parece: no se toca
+PARECE_GANA = 1.0                      # la otra tiene que ganarle al menos por esto (una etiqueta de «quién sale»)
+PARECE_CANDIDATAS = 10                 # cuántos tramos buenos de ese largo se le piden al planificador para comparar
+PARECE_FUERA = 2.0                     # para traer una toma de OTRO momento del día tiene que ganar por algo concreto
+
+
+def _etiquetas_de(item):
+    et = set((item.get("ia") or {}).get("etiquetas") or [])
+    if item.get("tipo") == "dron":
+        et.add("dron")
+    return et
+
+
+def puntos_parecido(ref, item):
+    """Cuánto de lo que muestra el plano de la referencia (sus etiquetas) se ve también en la toma."""
+    et = _etiquetas_de(item)
+    return sum(PESO_ETIQUETA.get(e, 0.0) for e in set(ref) if e in et)
+
+
+def parecerse(plan, elegidas, huecos, momento_de, fps, rng):
+    """Cambia en su sitio las tomas de los huecos que no muestran lo que su plano de la referencia. Devuelve una linea
+    por cambio («hueco 3: anillos, detalle»). No toca las aéreas que puso _poner_dron ni repite una toma ya usada."""
+    hechos = []
+    vistas = {e[0].get("ruta") for e in elegidas}
+    for i, (it, ini, dur) in enumerate(list(elegidas)):
+        if i >= len(huecos):
+            break
+        ref = [e for e in huecos[i].get("etiquetas") or [] if PESO_ETIQUETA.get(e)]
+        if not ref or it.get("tipo") == "dron":
+            continue
+        tope = sum(PESO_ETIQUETA[e] for e in set(ref))
+        tiene = puntos_parecido(ref, it)
+        if tiene >= PARECE_BASTA * tope:
+            continue
+        m = momento_de[i] if i < len(momento_de) else None
+        if m is None:
+            continue
+        mejor, mejor_p, gana = None, tiene, PARECE_GANA
+        # primero en SU momento (el orden del dia se queda); si ahi no hay nada que lo muestre y la referencia pide algo
+        # concreto (anillos, pastel, vestido...), en los demas momentos, y solo si gana por algo concreto
+        otros = [z for z in ("MAQUILLAJE", "IGLESIA", "FIESTA") if z != m]
+        for momentos, pide in (([m], PARECE_GANA), (otros, PARECE_FUERA)):
+            if mejor is not None and mejor_p >= PARECE_BASTA * tope:
+                break
+            try:
+                piezas, _r = plan.zona(momentos, int(round(dur * fps * PARECE_CANDIDATAS)), (dur, dur * 1.0001), rng,
+                                       True)
+            except Exception:
+                piezas = []
+            for p in piezas:
+                item = p.get("item") or {}
+                if p.get("tipo") == "foto" or not item.get("ruta") or item["ruta"] in vistas:
+                    continue
+                if item.get("tipo") == "dron" and "dron" not in ref:
+                    continue
+                if p.get("dur_f", 0) < int(dur * fps) - 1:
+                    continue
+                pp = puntos_parecido(ref, item)
+                if pp > mejor_p and pp >= tiene + pide:
+                    mejor, mejor_p, gana = p, pp, pide
+        if mejor is not None and mejor_p >= tiene + gana:
+            vistas.discard(it.get("ruta"))
+            elegidas[i] = (mejor["item"], float(mejor.get("ini") or 0.0), dur)
+            vistas.add(mejor["item"]["ruta"])
+            hechos.append("hueco %d: %s" % (i + 1, ", ".join(sorted(set(ref) & _etiquetas_de(mejor["item"])))))
+    return hechos
+
+
+ACERCAR_CARA = {"cerca": 0.20, "medio": 0.11}   # (1.9.10) alto de la cara (parte del cuadro) que se busca en cada tipo
+ACERCAR_MAX = 1.6                      # lo más que se acerca una toma 4K en una línea de 1080 (nítido hasta 2,0)
+ACERCAR_HD = 1.12                      # una toma HD: casi nada (se vería blanda)
+ACERCAR_MIN = 1.06                     # por menos no vale la pena tocarla
+ACERCAR_CARA_Y = 0.40                  # dónde queda lo importante: un poco arriba del centro
+
+
+def _acercar(x, item, ini, dur, plano, ancho, alto, zs, ps, tipo_evento):
+    """(1.9.10, la persona: «las plantillas no se acoplan a los cortes y TOMAS»; visto: la referencia son detalles y
+    planos medios y salían planos abiertos) Acerca la toma VERTICAL del evento a lo que es ese plano en la referencia
+    (info plano «detalle» / «cerca» / «medio», plantilla_ref.tipos_de_plano), centrada en la persona principal (la
+    festejada si se reconoce; si no, la cara más grande): «cerca» y «medio» hasta que su cara mida ACERCAR_CARA;
+    «detalle» lo más que deja la toma, mirando al ramo y las manos (bajo la cara). Sin caras medidas no se toca (no se
+    sabe a dónde mirar). Zoom, Pan y Tilt del clip (PROBADO en DaVinci: Pan + mueve a la derecha y Tilt + hacia
+    arriba, en pixeles de la línea). Devuelve el zoom puesto (1.0 = nada)."""
+    if plano not in ("detalle", "cerca", "medio") or item.get("tipo") != "video" or item.get("horizontal", True) \
+            or item.get("ladeada") or _de_cabeza(item):
+        return 1.0
+    try:
+        import statistics
+        import vertical as vt
+        med = vt.medir(item, ini, dur, ps, tipo_evento, ia=False) or {}
+        filas = [f for f in med.get("caras") or [] if f]
+        if os.environ.get("TRAILER_DIAG_REF"):
+            print("   acercar %s %s: %d cuadros, %d con caras, %s" % (plano, item.get("nombre"), len(med.get("caras") or []),
+                  len(filas), [(c[0], c[3], c[4]) for f in filas[:3] for c in f[:2]]))
+        if not filas:
+            return 1.0
+        prin = [max(f, key=lambda c: (c[5], c[4])) for f in filas]
+        cx, cy, ca = (statistics.median(c[k] for c in prin) for k in (0, 3, 4))
+        if max(c[0] for c in prin) - min(c[0] for c in prin) > 0.25 or max(c[3] for c in prin) - min(c[3] for c in prin) > 0.25:
+            return 1.0                               # se mueve mucho por el cuadro: acercada se saldría
+        lado = min(float(item.get("ancho") or 0), float(item.get("alto") or 0))
+        zmax = (min(ACERCAR_MAX, lado / float(ancho)) if lado >= 1.5 * ancho else ACERCAR_HD) / max(1.0, zs)
+        if plano == "detalle":
+            z, oy = zmax, min(0.85, cy + 2.2 * ca)
+        else:
+            z, oy = ACERCAR_CARA[plano] / max(0.01, ca), min(0.85, cy + 0.6 * ca)
+        z = max(1.0, min(zmax, z))
+        if z < ACERCAR_MIN:
+            return 1.0
+        pan = (0.5 - cx) * ancho * z
+        tilt = (oy - ACERCAR_CARA_Y) * alto * z
+        tope_x, tope_y = (ancho * z - ancho) / 2.0, (alto * z - alto) / 2.0
+        x.SetProperty("ZoomX", z)
+        x.SetProperty("ZoomY", z)
+        x.SetProperty("Pan", round(max(-tope_x, min(tope_x, pan)), 1))
+        x.SetProperty("Tilt", round(max(-tope_y, min(tope_y, tilt)), 1))
+        return z
+    except Exception:
+        return 1.0
+
+
+VELO_TITULO_PLANTILLA = 0.18           # (1.9.10) velo oscuro detrás del título de la plantilla (en los tráilers 0,55:
+#                                        sobre una pared blanca se veía una mancha gris antes de que salieran las letras)
+FOTO_HUECO_S = (1.0, 3.6)              # (1.9.10) una foto va en un hueco de este largo (más corto no se ve; más largo aburre)
+
+
+def _elegir_fotos(plan, elegidas, huecos, vertical):
+    """(1.9.10, la persona: «si hay fotos agrega 1 o 3 fotos al video de plantillas... siempre que tengas fotos; si no
+    hay fotos no agregues») {número de hueco: foto} con 1 foto (plantilla de hasta 6 planos), 2 (hasta 14) o 3: las
+    mejores del evento (como la foto final de los tráilers: nítida, bien expuesta, sin quemar, la IA no la descartó;
+    primero los retratos de la persona festejada), del formato de la plantilla (en 9:16 solo verticales: una horizontal
+    se recortaría al centro), repartidas por el video, nunca en el primer plano (el título), ni en el último, ni sobre
+    una aérea, y cada plantilla con fotos distintas. Sin fotos que valgan: {}."""
+    fotos = [f for f in getattr(plan, "fotos", None) or [] if f.get("ruta") and f.get("nitidez") is not None
+             and f.get("quemado", 0.0) < 0.08 and 0.22 <= f.get("brillo", 0.5) <= 0.62
+             and (f.get("ia") or {}).get("util") is not False
+             and (not vertical or not f.get("horizontal", True))
+             # (VISTO al probar) las CAPTURAS que el programa saca del video para la intro NO son fotos del evento:
+             # «si no hay fotos no agregues fotos»
+             and not os.path.basename(f["ruta"]).upper().startswith("CAPTURA")
+             and os.path.normcase(os.path.abspath(rutas.CAPTURAS)) not in os.path.normcase(os.path.abspath(f["ruta"]))]
+    if not fotos:
+        return {}
+    usadas = _VARIEDAD.setdefault("fotos", set())
+    libres = [f for f in fotos if f["ruta"] not in usadas] or fotos
+    libres.sort(key=lambda f: (-(bool(f.get("prota")) and len(f.get("caras") or []) <= 3), -bool(f.get("prota")),
+                               -float(f.get("nitidez") or 0)))
+    sitios = [k for k in range(1, len(huecos) - 1) if k < len(elegidas)
+              and FOTO_HUECO_S[0] <= float(huecos[k]["dur"]) <= FOTO_HUECO_S[1]
+              and (elegidas[k][0] or {}).get("tipo") != "dron"]
+    cuantas = min(len(libres), len(sitios), 1 if len(huecos) <= 6 else 2 if len(huecos) <= 14 else 3)
+    if cuantas < 1:
+        return {}
+    out = {}
+    for j in range(cuantas):                         # repartidas: a 1/2; a 1/3 y 2/3; a 1/4, 1/2 y 3/4 del video
+        meta = len(huecos) * (j + 1) / float(cuantas + 1)
+        k = min((s for s in sitios if s not in out and s - 1 not in out and s + 1 not in out),
+                key=lambda s: abs(s - meta), default=None)
+        if k is None:
+            break
+        out[k] = libres[j]
+        usadas.add(libres[j]["ruta"])
+    return out
+
+
+DRON_HUECO_MIN_S = 1.2               # un hueco mas corto no deja ver una aerea
+DRON_CADA_HUECOS = 8                   # como mucho una aerea por cada tantos huecos (y al menos una si hay dron)
+
+
+def _poner_dron(plan, elegidas, huecos, momento_de, fps):
+    """(26-nov, la persona: «si te paso tomas de drone, también mételas en las plantillas para que todo vaya bonito»)
+    Las plantillas pedian las tomas por puntaje y el dron (sin gente) casi nunca ganaba. Si el evento trae dron, una
+    aerea ABRE la plantilla y otra entra en cada cambio de momento (maquillaje -> iglesia -> fiesta), con el mismo
+    planificador de los tráilers (Planificador.dron_clave: la mejor aerea libre de ese momento, sin despegue ni
+    aterrizaje, y la cuenta como usada). Como mucho una por cada DRON_CADA_HUECOS huecos; el hueco conserva su
+    duracion. Devuelve cuantas puso."""
+    try:
+        if not any(v.get("tipo") == "dron" for v in getattr(plan, "vids", [])):
+            return 0
+        tope = max(1, len(huecos) // DRON_CADA_HUECOS)
+        sitios = [0] + [i for i in range(1, len(huecos)) if momento_de[i] != momento_de[i - 1]]
+        n = 0
+        for i in sitios:
+            if n >= tope or i >= len(elegidas):
+                break
+            dur = float(huecos[i]["dur"])
+            if dur < DRON_HUECO_MIN_S or (elegidas[i][0] or {}).get("tipo") == "dron":
+                continue
+            lf = int(round(dur * fps))
+            p = None
+            for _intento in range(4):            # (1.9.10) una aérea en la que la IA no ve nada (pared, techo, cielo)
+                p = plan.dron_clave([momento_de[i]], lf) or (plan.dron_clave(None, lf) if i == 0 else None)
+                if not (p and p.get("item")):    # no abre ni separa momentos: se pide la siguiente mejor
+                    break
+                try:
+                    import encuadre
+                    if not encuadre.aereo_vacio(p["item"]["ruta"], float(p.get("ini") or 0.0) + dur / 2.0):
+                        break
+                except Exception:
+                    break
+                p = None
+            if p and p.get("item"):
+                elegidas[i] = (p["item"], float(p.get("ini") or 0.0), dur)
+                n += 1
+        return n
+    except Exception:
+        return 0
 
 
 def id_toma(item, ini):
@@ -486,7 +761,7 @@ def _de_cabeza(item):
         return False
 
 
-def _centrar_aereo(x, item, t, ancho, alto):
+def _centrar_aereo(x, item, t, ancho, alto, dur_s=0.0):
     """(1.8.7) Una toma de dron horizontal en la plantilla 9:16 llena la altura y solo se ve su franja del centro (un
     tercio del ancho): con la iglesia a un lado se veia el cielo o los techos (la persona, 20-nov: «hay tomas aéreas que
     no apuntan a nada... centra al objeto que se está grabando»). La IA local de vista (encuadre.sujeto_aereo) ubica lo
@@ -494,6 +769,8 @@ def _centrar_aereo(x, item, t, ancho, alto):
     try:
         import encuadre
         s = encuadre.sujeto_aereo(item["ruta"], t)
+        if not s and dur_s > 1.0:                 # (1.9.10) en el medio no vio nada claro: un poco antes y después
+            s = encuadre.sujeto_aereo(item["ruta"], t - dur_s * 0.3) or encuadre.sujeto_aereo(item["ruta"], t + dur_s * 0.3)
         if not s:
             return False
         w, h = float(item.get("ancho") or 16), float(item.get("alto") or 9)
@@ -502,7 +779,8 @@ def _centrar_aereo(x, item, t, ancho, alto):
         pan = max(-holgura, min(holgura, (0.5 - s[0]) * img_w))   # DaVinci: Pan = posicion X (derecha +)
         if abs(pan) < 0.03 * ancho:                       # ya estaba al centro
             return False
-        return bool(x.SetProperty("Pan", round(pan, 1)))
+        import vertical                                   # (26-nov) el Pan no va en pixeles de la linea: unidad_pan
+        return bool(x.SetProperty("Pan", round(pan / vertical.unidad_pan(w, h, ancho, alto), 1)))
     except Exception:
         return False
 
@@ -570,10 +848,71 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         mp.SetCurrentFolder(_carpeta(mp, root, "03 VIDEO"))
         for c in mp.ImportMedia(sorted(set(faltan))) or []:
             por_ruta[os.path.normcase(c.GetClipProperty("File Path") or "")] = c
+    # (1.9.10) un clip del pool que DaVinci leyó de OTRO video con este nombre (otro evento) sale BOCA ABAJO en el
+    # render: se relee antes de usarlo (rutas.clip_al_dia), una vez por armado
+    frescos, releidos = _POR_RUTA.setdefault("frescos", set()), 0
+    if _POR_RUTA.get("frescos_de") != marca:
+        frescos.clear()
+        _POR_RUTA["frescos_de"] = marca
+    for it, _a, _b in elegidas:
+        r_n = os.path.normcase(it.get("ruta") or "")
+        if r_n and r_n not in frescos and r_n in por_ruta:
+            frescos.add(r_n)
+            releidos += bool(rutas.clip_al_dia(por_ruta[r_n], it["ruta"]))
+    if releidos:
+        log("  plantilla: %d clips del media pool eran de otro video con el mismo nombre: releídos." % releidos)
     # 1) las tomas, cada una en su hueco
     puestos, pos_f, a_estabilizar, n_lentos, n_centradas = [], 0, [], 0, 0
+    n_cerca = 0
+    try:
+        import vertical as _vt_c
+        ps_cerca = _vt_c.protas(analisis.get("items") or [], tipo_evento)
+    except Exception:
+        ps_cerca = ()
     con_toma = []                                 # (clip, toma, segundo de origen, segundos de origen) para color y ruido
+    fotos_en, clips_foto = dict(getattr(elegir_tomas, "fotos", None) or {}), {}
+    if fotos_en:                                  # (1.9.10) las fotos del evento que van en la plantilla
+        try:
+            hay_f = {os.path.normcase(f["ruta"]) for f in fotos_en.values()}
+            falt_f = sorted(r for r in hay_f if r not in por_ruta)
+            if falt_f:
+                mp.SetCurrentFolder(_carpeta(mp, root, "04 FOTOS"))
+                for c_f in mp.ImportMedia([f["ruta"] for f in fotos_en.values() if os.path.normcase(f["ruta"]) in falt_f]) or []:
+                    por_ruta[os.path.normcase(c_f.GetClipProperty("File Path") or "")] = c_f
+            clips_foto = {k_f: por_ruta.get(os.path.normcase(f["ruta"])) for k_f, f in fotos_en.items()}
+        except Exception as ex:
+            log("  plantilla: no se pudieron traer las fotos (%s)" % ex)
+    n_fotos = 0
     for k, ((item, ini, dur), hueco) in enumerate(zip(elegidas, info["planos"])):
+        if clips_foto.get(k) is not None:
+            # una foto en la línea dura lo que dice DaVinci aunque se pida más: se pone seguida hasta llenar el hueco
+            largo_ff = int(round(float(hueco["fin"]) * fps)) - pos_f
+            hecho, primera = 0, None
+            while 2 <= largo_ff - hecho:
+                r_f = mp.AppendToTimeline([{"mediaPoolItem": clips_foto[k], "startFrame": 0, "endFrame": largo_ff - hecho,
+                                            "mediaType": 1, "trackIndex": PISTA_V, "recordFrame": st + pos_f + hecho}]) or []
+                if not r_f or r_f[0].GetDuration() < 1:
+                    break
+                if r_f[0].GetDuration() > largo_ff - hecho:      # más larga que lo que falta: se recorta
+                    r_f[0].SetRightOffset(r_f[0].GetRightOffset() + r_f[0].GetDuration() - (largo_ff - hecho))
+                try:
+                    if not r_f[0].SetProperties({"Scaling": resolve.SCALE_FILL}):
+                        r_f[0].SetProperty("Scaling", resolve.SCALE_FILL)
+                except Exception:
+                    pass
+                primera = primera or r_f[0]
+                hecho += r_f[0].GetDuration()
+            if primera is not None and hecho >= largo_ff - 1:
+                puestos.append((primera, hueco))
+                n_fotos += 1
+                pos_f += largo_ff
+                continue
+            if hecho:                                # no llenó el hueco: fuera lo puesto y va la toma de video
+                try:
+                    tl.DeleteClips([x_ for x_ in tl.GetItemListInTrack("video", PISTA_V) or []
+                                    if x_.GetStart() >= st + pos_f], False)
+                except Exception:
+                    pass
         c = por_ruta.get(os.path.normcase(item.get("ruta") or ""))
         largo_f = int(round(float(hueco["fin"]) * fps)) - pos_f
         if c is None or largo_f < 2:
@@ -608,7 +947,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 except Exception:
                     pass
             if alto > ancho and item.get("tipo") == "dron" and item.get("horizontal", True) and \
-                    _centrar_aereo(x, item, (a + b) / (2.0 * sfps), ancho, alto):
+                    _centrar_aereo(x, item, (a + b) / (2.0 * sfps), ancho, alto, (b - a) / sfps):
                 n_centradas += 1
             con_toma.append((x, item, a / sfps, (b - a) / sfps))
             zs = 1.0                              # lo que acerca el estabilizador (la franja se mide sin el)
@@ -630,7 +969,15 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                         pass
                 else:                             # se mueve: va en Fusion, detras del estabilizador (3b)
                     a_mover.append((x, cam, ini, zs, fr))
+            elif hueco.get("plano") and not lento and alto > ancho:   # (1.9.10) la toma vertical, tan cerca como la referencia
+                n_cerca += _acercar(x, item, a / sfps, (b - a) / sfps, hueco["plano"], ancho, alto, zs, ps_cerca,
+                                    tipo_evento) > 1.0
         pos_f += largo_f
+    if fotos_en:
+        log("  plantilla: %d de %d fotos puestas." % (n_fotos, len(fotos_en)))
+    if n_cerca:
+        log("  plantilla: %d toma%s acercada%s a la persona, como el plano de la referencia." % (
+            n_cerca, "" if n_cerca == 1 else "s", "" if n_cerca == 1 else "s"))
     # 2) el final con logo: la foto / el plano del final de siempre
     final_f = int(round(float(info.get("dur") or 0) * fps)) - pos_f
     if final_f > fps and final is not None:
@@ -702,6 +1049,17 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             if png is not None and g["nuevo_texto"](tl, mp, png, pt, int(TITULO_INI_S * fps), d, "TEXTO NOMBRE XV",
                                                       p1, "", False, fps):     # solo los nombres
                 titulo = p1
+                # (1.9.10, VISTO en la hoja de contacto: una MANCHA GRIS detrás de «Nuestra boda» mientras se escribe,
+                # sobre una pared blanca) el velo elíptico oscuro del título sale entero antes que las letras; en la
+                # plantilla va mucho más suave: la lectura la dan el halo y la sombra de la propia letra
+                try:
+                    for it_ in tl.GetItemListInTrack("video", pt) or []:
+                        comp_t = it_.GetFusionCompByIndex(1)
+                        velo_t = comp_t.FindTool("Velo") if comp_t else None
+                        if velo_t is not None:       # (VISTO en DaVinci) la mancha era el velo elíptico, no el halo
+                            velo_t.SetInput("TopLeftAlpha", VELO_TITULO_PLANTILLA)
+                except Exception:
+                    pass
                 y = _franja_sin_caras(elegidas, info, lentos, TITULO_INI_S, TITULO_INI_S + d / fps, log,
                                       {k: vt.centro_medio(c) for k, c in enumerate(cams) if c} if vt else None)
                 if y is not None and abs(y - 0.5) > 0.01:
@@ -710,7 +1068,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     except Exception as ex:
         log("  plantilla: sin título de nombres (%s)" % ex)
     # 4) como cambia de plano
-    fundidos = destellos = 0
+    fundidos = destellos = negros = 0
     cortes_destello = []
     for it, hueco in puestos[1:]:
         entra = hueco.get("entra")
@@ -732,8 +1090,29 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     break
             if hueco.get("luz") and con_destellos:     # (1.9.6) la luz entra DURANTE el fundido, como la referencia
                 cortes_destello.append(it.GetStart() - st)
+        elif entra == "negro" and con_fundidos:
+            # (1.9.10, la persona: «las plantillas aún no se acoplan a los cortes») la referencia baja a NEGRO y abre la
+            # toma nueva: «Dip To Color Dissolve» (PROBADO en DaVinci: negro en el corte), con lo que tarda en apagarse
+            # («sale») más lo que tarda en abrir («trans»); si el material no da para tanto, más corto
+            largo = int(round((float(hueco.get("sale") or 0) + float(hueco.get("trans") or 0)) * fps)) or FUNDIDO_F
+            hecho = False
+            for dur_t in dict.fromkeys((largo, max(6, largo // 2), 6)):
+                for al in ("center", "right", "left"):
+                    try:
+                        if it.AddTransition({"type": "Dip To Color Dissolve", "category": "simple", "position": "start",
+                                             "alignment": al, "duration": dur_t}):
+                            negros += 1
+                            hecho = True
+                            break
+                    except Exception:
+                        pass
+                if hecho:
+                    break
         elif entra == "destello" and con_destellos:     # apagado en Material: corte seco
             cortes_destello.append(it.GetStart() - st)
+    if con_destellos:                                # (1.9.10) los destellos que la referencia tiene DENTRO de una toma
+        for s_d in info.get("destellos") or []:
+            cortes_destello.append(int(round(float(s_d) * fps)))
     # (19-nov, la persona: «satura mucho en el inicio... solo un caption elegante, sin tanto brillo») el titulo va
     # SIN brillos y ningun destello lo tapa
     if titulo:
@@ -912,6 +1291,6 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         project.SetRenderSettings({"FormatWidth": 1920, "FormatHeight": 1080})     # Entrega vuelve a lo de siempre
     log("%s lista: %d planos con la musica de la plantilla, %d fundidos y %d destellos como ella, %d estabilizados, "
         "%d en cámara lenta, %d aéreas centradas, %d con color por toma, %d sin ruido, título «%s»%s (%.0f s)." % (
-            nombre, len(puestos), fundidos, destellos, n_est, n_lentos, n_centradas, n_color, n_ruido, titulo or "—",
+            nombre, len(puestos), fundidos + negros, destellos, n_est, n_lentos, n_centradas, n_color, n_ruido, titulo or "—",
             "" if en_cola else "; NO quedo en la cola de render", time.time() - t0))
     return nombre

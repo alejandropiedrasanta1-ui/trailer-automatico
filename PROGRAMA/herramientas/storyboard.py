@@ -40,7 +40,11 @@ def planear(version, formato="horizontal", evento="", tipo="xv"):
 
 
 def cuadro(it, t, texto, salida):
-    filtro = ("scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,"
+    # (26-nov) la hoja muestra la toma como saldra: de cabeza -> girada 180; acostada (ladeada) -> enderezada
+    giro = {180: "hflip,vflip,", 270: "transpose=1,", 90: "transpose=2,"}.get(it.get("ladeada") or it.get("girar") or 0, "")
+    if not giro and it.get("girar") is None and abs(int(float(it.get("rotacion") or 0))) % 360 == 180:
+        giro = "hflip,vflip,"
+    filtro = (giro + "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,"
               "drawtext=fontfile='%s':text='%s':x=3:y=3:fontsize=11:fontcolor=yellow:box=1:boxcolor=black@0.6"
               % (FUENTE, re.sub(r"[^A-Za-z0-9 .()]", " ", texto)))
     entrada = ["-i", it["ruta"]] if it["tipo"] == "foto" else ["-ss", "%.2f" % t, "-i", it["ruta"]]
@@ -82,9 +86,17 @@ def main():
             k += 1
             pos += p["dur_f"]
     cols = 6
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-framerate", "1", "-i", os.path.join(tmp, "%03d.jpg"), "-vf",
-                    "tile=%dx%d:color=black" % (cols, int(math.ceil(k / float(cols)))), "-frames:v", "1", o.salida],
-                   creationflags=rutas.SIN_VENTANA)
+    # (26-nov, VISTO con ffmpeg 9) la hoja se arma con Pillow: con el filtro tile de ffmpeg, la foto final llega en otro
+    # formato de color que los cuadros de video, ffmpeg rehacia el filtro y la hoja salia negra con solo el ultimo cuadro
+    from PIL import Image
+    hoja = Image.new("RGB", (320 * cols, 180 * int(math.ceil(k / float(cols)))))
+    for i in range(k):
+        try:
+            with Image.open(os.path.join(tmp, "%03d.jpg" % i)) as im:
+                hoja.paste(im.convert("RGB"), (320 * (i % cols), 180 * (i // cols)))
+        except OSError:
+            pass                                    # el cuadro no salio: su casilla queda negra
+    hoja.save(o.salida, quality=88)
     print("planos: %d -> %s" % (k, o.salida))
     return 0
 

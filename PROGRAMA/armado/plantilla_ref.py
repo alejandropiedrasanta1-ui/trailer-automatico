@@ -37,6 +37,12 @@ SALTO_SECO = 0.22              # cambio entre DOS cuadros vecinos: corte seco
 DESTELLO = 0.16                # el brillo sube esto sobre lo de alrededor: destello
 NEGRO = 0.09                   # brillo medio de un cuadro «negro con logo»
 FINAL_MIN_S = 1.5
+NEGRO_ALREDEDOR = 0.14         # (1.9.10) a los dos lados de un fundido a negro la imagen vuelve a tener esta luz
+NEGRO_SALE_MAX_S = 1.5         # lo más que dura apagarse / abrir en un fundido a negro
+MISMA_TOMA = 0.10              # distancia entre los cuadros limpios de antes y después de un destello: la misma toma
+#                                (MEDIDO en las 21 plantillas: misma toma 0,016 / 0,054 / 0,087; otra toma, de 0,121 arriba:
+#                                las novias de blanco de la PLANTILLA 4 se parecen mucho entre sí)
+DETECTOR = 2                   # versión del detector: una plantilla guardada con otra se vuelve a leer (lista)
 FORMA_PESO = 1.0               # peso del cambio de forma frente al de color
 FUNDIDO_MIN_S = 0.9            # un plano que entra en fundido dura al menos esto
 BN_CROMA = 0.012               # (1.9.6) color medio por debajo de esto: plano en blanco y negro
@@ -49,6 +55,14 @@ PARTE_LARGA_S = 3.5            # ...en partes de unos 3,5 s que entran en fundid
 
 def carpeta():
     return os.path.join(rutas.DATOS, "plantillas_ref")
+
+
+def carpeta_fabrica():
+    """(26-nov, la persona, con 10 videos: «todas son plantillas que deben venir por defecto») Las plantillas que
+    TRAE el programa: recursos/plantillas_ref/<nombre>/ (van dentro del instalador). Las que la persona agrega siguen
+    en DATOS/plantillas_ref; si una se llama igual que una de fabrica, manda la suya. Llevan musica con dueño: fuera de
+    git y de la actualizacion publica (.gitignore, construir.ps1), como recursos/audio."""
+    return os.path.join(rutas.RECURSOS, "plantillas_ref")
 
 
 def _nombre_limpio(n):
@@ -182,6 +196,91 @@ def detectar(ruta):
         exactos.append(f)
         formas.append(entra)
         ini = f
+    # (26-nov, la persona: «las plantillas aún no se acoplan bien a los cortes y tomas». MIRADO cuadro a cuadro en su
+    # «DESCARGA 2»: 5 tomas unidas con FUNDIDOS A NEGRO y dos destellos DENTRO de la primera; aquí salían 7 planos: el
+    # destello de 0,6 s como cambio de plano, un «fundido» inventado a mitad de la 4.ª toma (era su salida lenta a negro,
+    # 1,2 s) y cortes secos donde la referencia baja a negro.)
+    # 1) FUNDIDOS A NEGRO: el brillo baja hasta casi negro y vuelve a subir en menos de 1 s. El cambio de plano es el
+    #    cuadro más oscuro; «sale» = lo que tarda en apagarse la toma de antes, «trans» = lo que tarda en abrir la nueva.
+    negros, t = {}, 1
+    while t < util - 1:
+        if brillo[t] > NEGRO:
+            t += 1
+            continue
+        b = t
+        while b + 1 < util and brillo[b + 1] <= NEGRO:
+            b += 1
+        m = t + int(np.argmin(brillo[t:b + 1]))
+        # donde empieza a apagarse / termina de abrir: el último cuadro que aún tiene casi toda la luz de su lado
+        # (una bajada lenta trae cuadros iguales por el medio: «mientras baje» se quedaba corto, 0,3 s de 1,2)
+        # y el máximo del lado tampoco vale: un destello 1,3 s después se tomaba por «la luz de la toma» y el fundido
+        # se tragaba ese corte, PLANTILLA 2) Se camina mientras la luz siga subiendo, perdonando 2 cuadros iguales.
+        tope = int(NEGRO_SALE_MAX_S * fps)
+
+        def caminar(desde, paso):
+            j, quietos, ultimo = desde, 0, desde
+            while 0 < j + paso < util - 1 and abs(j + paso - m) <= tope:
+                if brillo[j + paso] - brillo[j] > 0.003:
+                    quietos, ultimo = 0, j + paso
+                else:
+                    quietos += 1
+                    if quietos > 2:
+                        break
+                j += paso
+            return ultimo
+        i0, i1 = caminar(t, -1), caminar(b, 1)
+        if (b - t) < fps and m > minimo and util - m > minimo \
+                and brillo[i0] >= NEGRO_ALREDEDOR and brillo[i1] >= NEGRO_ALREDEDOR:
+            negros[m] = (i0, i1)
+        t = b + 1
+    if negros:
+        pares = [(f, e) for f, e in zip(exactos, formas[1:])
+                 if not any(i0 - w <= f <= i1 + w for i0, i1 in negros.values())]
+        pares += [(m, "negro") for m in negros]
+        pares.sort()
+        exactos, formas = [f for f, _ in pares], ["inicio"] + [e for _, e in pares]
+    # 2) UN DESTELLO NO ES UN CORTE: si a los dos lados del destello se ve la MISMA toma (cuadros limpios, sin la luz),
+    #    el plano sigue; la luz queda apuntada en «destellos» para ponerla encima, a su segundo.
+    calido = getattr(_cuadros, "calido", np.zeros(n))
+    calido_fondo = np.array([np.median(calido[max(0, t - 3 * w):t + 3 * w + 1]) for t in range(n)])
+
+    def limpio(j):
+        return 0 <= j < util and abs(brillo[j] - fondo[j]) < 0.03 and brillo[j] > NEGRO \
+            and abs(calido[j] - calido_fondo[j]) < 0.03
+    sueltos, quedan = [], []
+    for k, f in enumerate(exactos):
+        entra = formas[k + 1]
+        tope_a = exactos[k - 1] if k else 0
+        tope_b = exactos[k + 1] if k + 1 < len(exactos) else util
+        a = next((j for j in range(f - 2, max(tope_a, f - int(1.2 * fps)), -1) if limpio(j)), None)
+        b = next((j for j in range(f + 2, min(tope_b, f + int(1.2 * fps))) if limpio(j)), None)
+        if os.environ.get("TRAILER_DIAG_REF") and a is not None and b is not None:
+            print("   diag %.2f s %s: antes %.2f despues %.2f pico %.2f distancia %.3f" % (
+                f / fps, entra, a / fps, b / fps, float((brillo[a:b + 1] - fondo[a:b + 1]).max()), float(dist(a, b))))
+        if entra != "negro" and a is not None and b is not None \
+                and float((brillo[a:b + 1] - fondo[a:b + 1]).max()) >= DESTELLO and float(dist(a, b)) < MISMA_TOMA:
+            # (VISTO en la PLANTILLA 2: corte seco y, 4 cuadros después, el destello ya dentro de la toma nueva; los dos
+            # cuadros limpios caían en la toma nueva y se perdían 7 cortes de verdad) si más lejos, a +-0,4 s, SÍ es
+            # otra toma, el corte existe: va en el cuadro donde cambia, y sigue entrando con destello
+            la = next((j for j in range(min(a, f - w), max(tope_a, f - int(1.6 * fps)), -1) if limpio(j)), None)
+            lb = next((j for j in range(max(b, f + w), min(tope_b, f + int(1.6 * fps))) if limpio(j)), None)
+            if la is not None and lb is not None and float(dist(la, lb)) >= UMBRAL:
+                total = float(dist(la, lb))
+                lado = range(la + 1, a + 1) if float(dist(la, a)) >= 0.5 * total else range(b, lb + 1)
+                ref = la if lado.start == la + 1 else b
+                f2 = next((j for j in lado if float(dist(ref, j)) >= 0.5 * total), f)
+                if f2 - tope_a >= minimo and tope_b - f2 >= minimo:
+                    quedan.append((f2, "destello"))
+                    continue
+            sueltos.append(a + int(np.argmax(brillo[a:b + 1] - fondo[a:b + 1])))
+            continue
+        quedan.append((f, entra))
+    exactos, formas = [f for f, _ in quedan], ["inicio"] + [e for _, e in quedan]
+    # los demás destellos que caen dentro de un plano (ni siquiera llegaron a contarse como corte)
+    for j in range(1, util - 1):
+        if brillo[j] - fondo[j] >= DESTELLO and brillo[j] >= brillo[j - 1] and brillo[j] > brillo[j + 1] \
+                and all(abs(j - f) > 0.3 * fps for f in exactos) and all(abs(j - s) > 0.3 * fps for s in sueltos):
+            sueltos.append(j)
     # (1.9.6, la persona: «las transiciones y destellos TAL CUAL como el video») en «denis y iris» la luz (blanca o
     # naranja) entra DURANTE el fundido: un pico de luz o de calidez que sube sobre lo de antes Y lo de despues
     # (un fundido de una toma oscura a una clara solo sube: no cuenta). Medido mirando los cuadros: 20,5 24,5 40,9 52,9
@@ -190,6 +289,11 @@ def detectar(ruta):
     luz_en, durs = {}, {}
     wl = max(2, int(round(0.6 * fps)))               # la luz se busca a +-0,6 s y se compara con 0,6-2,4 s antes/despues
     for f in exactos:
+        if f in negros:                              # fundido a negro: sus tiempos ya están medidos
+            luz_en[f] = False
+            durs[f] = min(TRANS_MAX_S, max(0.1, (negros[f][1] - f) / fps))
+            continue
+
         def pico(serie):
             antes = np.median(serie[max(0, f - 4 * wl):max(1, f - wl)])
             despues = np.median(serie[f + wl:f + 4 * wl + 1]) if f + wl < n else antes
@@ -218,6 +322,8 @@ def detectar(ruta):
                   "entra": (formas[k] if k < len(formas) else "corte") if j == 0 else "fundido"}
             if j == 0 and a in durs:
                 pl["trans"] = round(durs[a], 2)          # segundos del fundido del original
+                if a in negros:                          # lo que tarda en apagarse la toma de antes
+                    pl["sale"] = round(min(NEGRO_SALE_MAX_S, max(0.1, (a - negros[a][0]) / fps)), 2)
                 if luz_en.get(a) and pl["entra"] != "destello":
                     pl["luz"] = True                     # y entra con luz (destello encima del fundido)
             lista.append(pl)
@@ -248,17 +354,19 @@ def detectar(ruta):
             color_ref = None
     return {"dur": round(dur, 3), "fps": round(fps, 3), "ancho": ancho, "alto": alto, "vertical": alto > ancho,
             "con_audio": con_audio, "planos": lista, "final": round(final_f / fps, 2), "franjas": recorte,
+            "destellos": sorted(round(j / fps, 2) for j in sueltos), "detector": DETECTOR,
             "color_ref": color_ref}
 
 
-def importar(ruta, nombre=None, log=print, seccion=None):
+def importar(ruta, nombre=None, log=print, seccion=None, destino=None):
     """Convierte el video en plantilla (musica + cortes + portada). Devuelve el info.json guardado. seccion="trailer":
-    una plantilla del TRÁILER (se elige en Tráilers, no en Plantillas)."""
+    una plantilla del TRÁILER (se elige en Tráilers, no en Plantillas). destino: otra carpeta base (carpeta_fabrica()
+    para una que trae el programa; ahi «origen» es solo el nombre del archivo, no la ruta de quien la preparo)."""
     info = detectar(ruta)
     nombre = _nombre_limpio(nombre or ruta)
-    dest = os.path.join(carpeta(), nombre)
+    dest = os.path.join(destino or carpeta(), nombre)
     os.makedirs(dest, exist_ok=True)
-    info.update({"nombre": nombre, "origen": os.path.abspath(ruta)})
+    info.update({"nombre": nombre, "origen": os.path.basename(ruta) if destino else os.path.abspath(ruta)})
     if seccion:
         info["seccion"] = seccion
     if info["con_audio"]:
@@ -286,28 +394,282 @@ def importar(ruta, nombre=None, log=print, seccion=None):
     log("Plantilla «%s»: %.1f s, %d planos (%s)%s." % (
         nombre, info["dur"], len(info["planos"]),
         ", ".join("%d %s" % (sum(1 for p in info["planos"] if p["entra"] == e), e)
-                  for e in ("corte", "destello", "fundido") if any(p["entra"] == e for p in info["planos"])),
+                  for e in ("corte", "destello", "fundido", "negro") if any(p["entra"] == e for p in info["planos"])),
         "; final con logo de %.1f s" % info["final"] if info["final"] else ""))
     return info
+
+
+TIPOS = 3                      # versión de lo que se apunta de cada plano de la referencia (tipos_de_plano)
+IA_SIN_RESPUESTA = 3           # planos seguidos sin respuesta de la IA para dejar de preguntarle en esa lectura
+ETIQUETAS_GENTE = ("novia", "novio", "festejada", "familia", "grupo", "niños", "sacerdote", "risas", "lagrimas", "beso",
+                   "baile", "primer_baile", "cortejo", "votos", "brindis", "maquillaje", "peinado")
+CARA_CERCA = 0.16              # alto de la cara (parte del cuadro) desde el que el plano es «cerca»
+CARA_MEDIO = 0.07              # y desde el que es «medio»; más chica: «abierto»
+FORMATO_PLANO = {"type": "object", "properties": {"shot": {"type": "string", "enum": ["detail", "close", "medium",
+                                                                                     "wide", "aerial"]}},
+                 "required": ["shot"]}
+PROMPT_PLANO = ('This is a frame from a wedding video. What kind of shot is it? "detail": a close view of hands, rings, '
+                'a bouquet, shoes, a dress or an object, no full person; "close": a face or head and shoulders fills the '
+                'frame; "medium": a person from the waist up; "wide": full bodies, a group or the place; "aerial": from a '
+                'drone. Answer JSON: {"shot": "detail" | "close" | "medium" | "wide" | "aerial"}')
+PLANO_DE = {"detail": "detalle", "close": "cerca", "medium": "medio", "wide": "abierto", "aerial": "abierto"}
+
+
+def _prompt_plano2():
+    import vision_ia
+    return ("Eres editor de videos de bodas, quinceañeras y bautizos. Las imágenes son cuadros de UN mismo plano de un "
+            "video ya editado. Responde SOLO un JSON con estas claves:\n"
+            '"plano": "detalle" = manos, anillos, ramo, zapatos, vestido colgado u otro objeto de cerca, sin una persona '
+            'entera; "cerca" = una cara o cabeza y hombros llena la imagen; "medio" = una o dos personas de la cintura '
+            'para arriba; "abierto" = cuerpos enteros, un grupo o el lugar; "aereo" = desde un dron, muy alto.\n'
+            '"momento": "PREPARATIVOS" (maquillaje, peinado, vestido, traje, detalles antes de salir), "IGLESIA" '
+            '(ceremonia, altar, cortejo, salida), "FIESTA" (salón, baile, mesas, pastel, brindis) u "OTRO" (retratos de '
+            "la pareja o no se sabe).\n"
+            '"personas": cuántas PERSONAS se ven de verdad en la imagen: 0, 1, 2 o 3 (3 = tres o más). Decoración, '
+            "flores, mesas puestas, velas, letreros con nombres o iniciales, sillas vacías y un salón vacío son 0.\n"
+            '"escena": qué se ve, en 8 palabras o menos, en español.\n'
+            '"etiquetas": las palabras de esta lista que SE VEAN: %s. "novia", "novio", "festejada", "familia", "grupo" '
+            'y "niños" SOLO si esa persona se ve en la imagen (su nombre en un letrero no cuenta).'
+            % ", ".join(vision_ia.ETIQUETAS))
+
+
+def _formato_plano2():
+    import vision_ia
+    return {"type": "object", "properties": {
+        "plano": {"type": "string", "enum": ["detalle", "cerca", "medio", "abierto", "aereo"]},
+        "momento": {"type": "string", "enum": ["PREPARATIVOS", "IGLESIA", "FIESTA", "OTRO"]},
+        "personas": {"type": "integer", "minimum": 0, "maximum": 3},
+        "escena": {"type": "string"},
+        "etiquetas": {"type": "array", "items": {"type": "string", "enum": list(vision_ia.ETIQUETAS)}}},
+        "required": ["plano", "momento", "personas", "escena", "etiquetas"]}
+
+
+def _mirar_plano(ruta, pl):
+    """(TIPOS 2) Lo que la IA ve en ese plano de la referencia (3 cuadros: al 25, 50 y 75 %), o None."""
+    import vision_ia
+    modelo = vision_ia.modelo()
+    if not modelo:
+        return None
+    ini, dur = float(pl["ini"]), float(pl["dur"])
+    tiempos = [ini + dur * 0.5] if dur < 0.7 else [ini + dur * f for f in (0.25, 0.5, 0.75)]
+    imgs = []
+    for f in vision_ia.cuadros(ruta, tiempos):
+        try:
+            imgs.append(f.result())
+        except Exception:
+            pass
+    imgs = [x for x in imgs if x]
+    if not imgs:
+        return None
+    cuerpo = {"model": modelo, "stream": False, "format": _formato_plano2(), "keep_alive": "10m",
+              "options": {"temperature": 0, "num_predict": 160, "num_ctx": getattr(vision_ia, "NUM_CTX", 4096)},
+              "messages": [{"role": "user", "content": _prompt_plano2(), "images": imgs}]}
+    for intento in (0, 1):
+        try:
+            d = json.loads(vision_ia._pedir("/api/chat", cuerpo, timeout=240.0)["message"]["content"])
+            return d if isinstance(d, dict) else None
+        except (ValueError, KeyError, TypeError):
+            cuerpo["options"] = dict(cuerpo["options"], seed=7, temperature=0.2)      # respuesta rota: otra semilla
+        except Exception:
+            return None
+    return None
+
+
+def tipos_de_plano(info, ruta, log=print):
+    """(1.9.10, la persona: «las plantillas no se acoplan a los cortes y TOMAS»; visto: la referencia son detalles —
+    manos, ramo, anillos— y salían planos abiertos) Apunta en cada plano qué tan cerca está: «cerca» / «medio» /
+    «abierto» por el alto de la cara más grande (YuNet); sin caras, lo que diga la IA («detalle»...).
+    (TIPOS 2, 26-nov, la persona: «el que analiza las plantillas, que lo analice bien cada detalle, que sea más
+    inteligente») Ahora mira TRES cuadros de cada plano (25, 50 y 75 %; antes solo el del medio: un plano que empieza en
+    un detalle y sube a la cara se leía a medias) y le pregunta SIEMPRE a la IA qué se ve, con las MISMAS etiquetas con
+    que describe las tomas del evento (vision_ia.ETIQUETAS): pl["etiquetas"] (anillos, novia, baile...), pl["momento"]
+    (MAQUILLAJE / IGLESIA / FIESTA / OTRO), pl["que"] (la escena en pocas palabras), pl["gente"] (caras a la vez: 0, 1,
+    2, 3 = grupo) y pl["aerea"]. armar_ref.parecerse busca para cada hueco una toma del evento que muestre lo mismo."""
+    try:
+        import base64
+        import io
+        import caras
+        import orientacion
+        from PIL import Image
+    except Exception:
+        return 0
+    try:
+        import vision_ia
+        momentos = dict(vision_ia.MOMENTO)
+        validas = set(vision_ia.ETIQUETAS)
+    except Exception:
+        momentos, validas = {}, set()
+    n = 0
+    # (26-nov, VISTO leyendo la plantilla del tráiler con la gráfica llena —DaVinci reproduciendo y Retouch4me—: la IA no
+    # contestó en NINGUNO de los 77 planos, tardó 53 min y la plantilla quedó marcada como leída, sin etiquetas, para
+    # siempre) tres planos seguidos sin respuesta = la IA no está: no se le pregunta más y la lectura NO se da por buena
+    try:
+        hay_ia = bool(vision_ia.modelo())
+    except Exception:
+        hay_ia = False
+    sin_respuesta = 0
+    for pl in info.get("planos") or []:
+        if TIPOS >= 2:
+            ini, dur = float(pl["ini"]), float(pl["dur"])
+            alto, gente = 0.0, 0
+            for f in ((0.5,) if dur < 0.7 else (0.25, 0.5, 0.75)):
+                img = orientacion._cuadro(ruta, ini + dur * f)
+                if img is None:
+                    continue
+                try:
+                    cs = [c for c in (caras.detectar(img, 0.03) if caras.disponible() else []) if c[5] >= 0.6]
+                except Exception:
+                    cs = []
+                alto = max([alto] + [float(c[3]) / img.shape[0] for c in cs])
+                gente = max(gente, len(cs))
+            d = None
+            if hay_ia and sin_respuesta < IA_SIN_RESPUESTA:
+                try:
+                    d = _mirar_plano(ruta, pl)
+                except Exception:
+                    d = None
+                sin_respuesta = 0 if d else sin_respuesta + 1
+            visto = str((d or {}).get("plano") or "")
+            tipo = "cerca" if alto >= CARA_CERCA else "medio" if alto >= CARA_MEDIO else None
+            if tipo is None:
+                tipo = {"detalle": "detalle", "cerca": "cerca", "medio": "medio", "abierto": "abierto",
+                        "aereo": "abierto"}.get(visto) or ("abierto" if alto > 0 else None)
+            for k in ("plano", "etiquetas", "momento", "que", "gente", "aerea"):
+                pl.pop(k, None)
+            if tipo:
+                pl["plano"] = tipo
+                n += 1
+            pl["gente"] = min(3, gente)
+            if d:
+                et = [e for e in (str(x).strip().lower().replace(" ", "_") for x in d.get("etiquetas") or [])
+                      if e in validas]
+                if visto == "aereo" and "dron" not in et and "dron" in validas:
+                    et.append("dron")
+                if visto == "detalle" and "detalle" not in et and "detalle" in validas:
+                    et.append("detalle")
+                # (TIPOS 3, VISTO armando la PLANTILLA 1, un reel de DECORACIÓN sin nadie: la IA ponía «novia» y «novio»
+                # en 5 planos —el letrero con las iniciales— y el armado traía a la pareja) la IA cuenta las personas;
+                # si dice 0 y tampoco hay ninguna cara, las etiquetas de gente se quitan
+                try:
+                    personas = max(0, min(3, int(d.get("personas"))))
+                except (TypeError, ValueError):
+                    personas = None
+                if personas == 0 and gente == 0:
+                    et = [e for e in et if e not in ETIQUETAS_GENTE]
+                if personas is not None:
+                    gente = max(gente, personas)
+                    pl["gente"] = min(3, gente)
+                pl["etiquetas"] = et
+                pl["momento"] = momentos.get(str(d.get("momento") or "").strip().upper(), "OTRO")
+                pl["que"] = str(d.get("escena") or "")[:80]
+                if visto == "aereo":
+                    pl["aerea"] = True
+            continue
+        img = orientacion._cuadro(ruta, float(pl["ini"]) + float(pl["dur"]) * 0.5)
+        if img is None:
+            continue
+        try:
+            alto = max([float(c[3]) / img.shape[0] for c in (caras.detectar(img, 0.03) if caras.disponible() else [])
+                        if c[5] >= 0.6] or [0.0])
+        except Exception:
+            alto = 0.0
+        tipo = "cerca" if alto >= CARA_CERCA else "medio" if alto >= CARA_MEDIO else None
+        if tipo is None:
+            try:
+                import vision_ia
+                modelo = vision_ia.modelo()
+                if modelo:
+                    buf = io.BytesIO()
+                    Image.fromarray(img).save(buf, "JPEG", quality=88)
+                    cuerpo = {"model": modelo, "stream": False, "format": FORMATO_PLANO, "keep_alive": "10m",
+                              "options": {"temperature": 0, "num_predict": 30, "num_ctx": 4096},
+                              "messages": [{"role": "user", "content": PROMPT_PLANO,
+                                            "images": [base64.b64encode(buf.getvalue()).decode("ascii")]}]}
+                    d = json.loads(vision_ia._pedir("/api/chat", cuerpo, timeout=180.0)["message"]["content"])
+                    tipo = PLANO_DE.get(str(d.get("shot")))
+            except Exception:
+                tipo = None
+            if tipo is None and alto > 0:
+                tipo = "abierto"
+        if tipo:
+            pl["plano"] = tipo
+            n += 1
+    if TIPOS >= 2 and hay_ia and sin_respuesta >= IA_SIN_RESPUESTA and not any("etiquetas" in p for p in info["planos"]):
+        info.pop("tipos", None)                      # se vuelve a intentar la próxima vez (al_dia)
+        if log:
+            log("Aviso: la IA no contestó al leer la plantilla «%s» (¿la gráfica llena?); se leerá de nuevo la "
+                "próxima vez." % (info.get("nombre") or ""))
+    else:
+        info["tipos"] = TIPOS
+    if log:
+        log("Plantilla «%s»: planos %s." % (info.get("nombre") or "", " · ".join(
+            "%d %s" % (sum(1 for p in info["planos"] if p.get("plano") == t), t)
+            for t in ("detalle", "cerca", "medio", "abierto") if any(p.get("plano") == t for p in info["planos"])) or "sin medir"))
+        vistos = sum(1 for p in info["planos"] if "etiquetas" in p)
+        if vistos:
+            from collections import Counter
+            mas = Counter(e for p in info["planos"] for e in p.get("etiquetas") or []).most_common(6)
+            log("Plantilla «%s»: la IA vio %d de %d planos (%s)." % (
+                info.get("nombre") or "", vistos, len(info["planos"]), ", ".join("%s %d" % x for x in mas) or "sin etiquetas"))
+    return n
+
+
+def al_dia(info, log=print):
+    """(1.9.10) La plantilla leída con un detector anterior (sin fundidos a negro, con destellos contados como cortes)
+    se vuelve a leer de su «referencia» y se guarda; lo demás (nombre, sección, música, portada) no cambia. Devuelve
+    el info de hoy (el mismo si ya lo estaba o si no se puede releer)."""
+    if (info.get("detector") == DETECTOR and info.get("tipos") == TIPOS) or not info.get("carpeta"):
+        return info
+    try:
+        ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
+        if not ref:
+            return info
+        if info.get("detector") == DETECTOR:
+            nuevo = dict(info)
+        else:
+            nuevo = detectar(ref[0])
+            for k, v in info.items():
+                if k not in nuevo:
+                    nuevo[k] = v
+        if nuevo.get("tipos") != TIPOS:
+            tipos_de_plano(nuevo, ref[0], log)
+        try:
+            with open(os.path.join(info["carpeta"], "info.json"), "w", encoding="utf-8") as f:
+                json.dump({k: v for k, v in nuevo.items() if k not in ("carpeta", "fabrica")}, f, ensure_ascii=False,
+                          indent=1)
+        except OSError:
+            pass                                     # la de fábrica en una carpeta de solo lectura: vale en memoria
+        log("Plantilla «%s» leída de nuevo: %d planos (antes %d)." % (
+            info.get("nombre") or "", len(nuevo["planos"]), len(info.get("planos") or [])))
+        return nuevo
+    except Exception as ex:
+        log("Aviso: no se pudo volver a leer la plantilla «%s» (%s)." % (info.get("nombre") or "", ex))
+        return info
 
 
 def lista(todas=False):
     """[info] de las plantillas importadas, por nombre. (1.9.6) Las de Tráilers (info «seccion» = «trailer», p. ej. la
     PLANTILLA 2 del tráiler hecha de «denis y iris») no salen en la página Plantillas: solo con todas=True (el armado)."""
-    out = []
-    base = carpeta()
-    if not os.path.isdir(base):
-        return out
-    for n in sorted(os.listdir(base)):
-        try:
-            with open(os.path.join(base, n, "info.json"), encoding="utf-8") as f:
-                d = json.load(f)
-            d["carpeta"] = os.path.join(base, n)
-            if todas or d.get("seccion") != "trailer":
-                out.append(d)
-        except (OSError, ValueError):
-            pass
-    return out
+    por_nombre = {}
+    for base, fabrica in ((carpeta_fabrica(), True), (carpeta(), False)):     # las de la persona pisan a las de fabrica
+        if not os.path.isdir(base):
+            continue
+        for n in os.listdir(base):
+            try:
+                with open(os.path.join(base, n, "info.json"), encoding="utf-8") as f:
+                    d = json.load(f)
+                d["carpeta"] = os.path.join(base, n)
+                d["fabrica"] = fabrica
+                if todas or d.get("seccion") != "trailer":
+                    por_nombre[d.get("nombre") or n] = d
+            except (OSError, ValueError):
+                pass
+    return [por_nombre[n] for n in sorted(por_nombre, key=_orden_natural)]
+
+
+def _orden_natural(nombre):
+    """«PLANTILLA 2» antes que «PLANTILLA 10» (por letras, la 10 iba detras de la 1)."""
+    return [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", nombre)]
 
 
 if __name__ == "__main__":                      # python plantilla_ref.py video1.mov [video2.mov ...]: solo detectar

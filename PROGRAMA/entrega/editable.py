@@ -843,23 +843,42 @@ def _ordenar_pool(mp, mapa):
     Devuelve cuantos clips movio."""
     root = mp.GetRootFolder()
     carpetas = {(): root}
+    hijas = {}                                   # camino del padre -> {nombre: carpeta}
 
     def carpeta(camino):
+        # (26-nov, MEDIDO con el perfil: en el proyecto recien importado de cada video GetSubFolderList tardaba 83 ms
+        # y se pedia 44 veces, una por carpeta nueva = 3,7 s por video) las hijas de cada carpeta se leen UNA vez
         camino = tuple(camino)
         if camino not in carpetas:
             padre = carpeta(camino[:-1])
-            hija = next((s for s in padre.GetSubFolderList() or [] if s.GetName() == camino[-1]), None)
-            carpetas[camino] = hija or mp.AddSubFolder(padre, camino[-1])
+            if camino[:-1] not in hijas:
+                hijas[camino[:-1]] = {s.GetName(): s for s in (padre.GetSubFolderList() or [])} if padre is not None else {}
+            hija = hijas[camino[:-1]].get(camino[-1]) or (mp.AddSubFolder(padre, camino[-1]) if padre is not None else None)
+            hijas[camino[:-1]][camino[-1]] = hija
+            carpetas[camino] = hija
         return carpetas[camino]
     grupos, colores = {}, []
     efectos = next((c[0] for c, _ in mapa.values() if c and c[0].endswith("EFECTOS")), "06 EFECTOS")
+    # (26-nov, MEDIDO: GetClipProperty() en un clip recien importado tarda 54 ms, 6,1 s por video; GetName 0,5 ms) El
+    # clip de un archivo se llama como el archivo: si ese nombre es de UN solo archivo del mapa, ya se sabe cual es sin
+    # pedirle sus propiedades. Los demas (la linea, titulos, nombres repetidos) van por el camino de siempre.
+    por_nombre, repetidos = {}, set()
+    for ruta_m in mapa:
+        nom = os.path.basename(ruta_m)
+        if nom in por_nombre:
+            repetidos.add(nom)
+        por_nombre[nom] = ruta_m
     for c in root.GetClipList() or []:
         try:
-            # (MEDIDO) todas las propiedades de una vez: 51 clips en 0,08 s contra 0,5 s pidiendolas por separado
-            props = c.GetClipProperty() or {}
-            if (props.get("Type") or "").strip().lower() in LINEA_TIPOS:
-                continue                                  # la linea de tiempo se queda en la raiz
-            r = props.get("File Path") or ""
+            nom = os.path.normcase(c.GetName() or "")
+            if nom and nom in por_nombre and nom not in repetidos:
+                r = por_nombre[nom]
+            else:
+                # (MEDIDO) todas las propiedades de una vez: 51 clips en 0,08 s contra 0,5 s pidiendolas por separado
+                props = c.GetClipProperty() or {}
+                if (props.get("Type") or "").strip().lower() in LINEA_TIPOS:
+                    continue                              # la linea de tiempo se queda en la raiz
+                r = props.get("File Path") or ""
         except Exception:
             continue
         camino, color = mapa.get(os.path.normcase(r), ((), ""))

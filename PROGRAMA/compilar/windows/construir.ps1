@@ -57,8 +57,9 @@ with zipfile.ZipFile(zipr, 'w') as z:
         for f in fs:
             p = os.path.join(raiz, f)
             rel = os.path.relpath(p, app).replace(os.sep, '/')
-            if publico and ('/recursos/audio/' in '/' + rel or f == 'FogtwoNo5.ttf'
+            if publico and ('/recursos/audio/' in '/' + rel or f in ('FogtwoNo5.ttf', 'LEMONMILK-Light.otf', 'LEMONMILK-Bold.otf')
                             or ('/recursos/musica/' in '/' + rel and ' - ' in f)   # (1.8.7) canciones con derechos
+                            or '/recursos/plantillas_ref/' in '/' + rel       # (26-nov) plantillas de fabrica: su musica tiene dueño
                             or '/recursos/musica/TU MUSICA/' in '/' + rel):   # (1.8.9) Tu música
                 continue
             z.write(p, rel, zipfile.ZIP_STORED if f.lower().endswith(guardar) else zipfile.ZIP_DEFLATED)

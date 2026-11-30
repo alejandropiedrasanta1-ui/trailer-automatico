@@ -51,7 +51,7 @@ fi
 #   TRAILER_SIN_MUSICA=1: version PUBLICA para las actualizaciones (sin musica, SFX ni fuente con licencia; usa la ya instalada)
 if [ "${TRAILER_SIN_MUSICA:-0}" = 1 ]; then
     paso "Version publica (actualizaciones): sin musica, SFX ni fuente con licencia"
-    rm -rf "$PROG/recursos/audio"; rm -f "$PROG/recursos/fuentes/FogtwoNo5.ttf"
+    rm -rf "$PROG/recursos/audio"; rm -f "$PROG/recursos/fuentes/FogtwoNo5.ttf" "$PROG/recursos/fuentes/LEMONMILK-Light.otf" "$PROG/recursos/fuentes/LEMONMILK-Bold.otf"
     export TRAILER_SIN_MUSICA
 elif [ ! -d "$PROG/recursos/audio" ] || [ -z "$(ls -A "$PROG/recursos/audio" 2>/dev/null)" ]; then
     paso "Musica y SFX (cifrados)"

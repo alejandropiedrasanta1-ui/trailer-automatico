@@ -145,7 +145,18 @@ def frases_de(transcripcion, inicio_tc, fps, dur):
     return out
 
 
-def pasajes_de(transcripcion, inicio_tc, fps, dur):
+CORTO_MIN_S = 2.5           # (29-nov) «cortos»: habla seguida que no llega a pasaje; solo para el minimo garantizado
+CORTO_MIN_PALABRAS = 6
+
+
+def cortos_de(transcripcion, inicio_tc, fps, dur, pasajes):
+    """Lo hablado de corrido que NO llega a pasaje (>= CORTO_MIN_S y CORTO_MIN_PALABRAS): el respaldo de la voz original
+    cuando el interruptor esta encendido y no hay discursos (build_trailers.elegir_voces, VOZ_MINIMO)."""
+    return [c for c in pasajes_de(transcripcion, inicio_tc, fps, dur, CORTO_MIN_S, CORTO_MIN_PALABRAS)
+            if not any(c["ini"] < p["fin"] and c["fin"] > p["ini"] for p in pasajes)]
+
+
+def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=PASAJE_MIN_PALABRAS):
     """Los tramos donde alguien HABLA DE CORRIDO (la palabra del pastor, un brindis, un discurso), no frases sueltas ni
     voces del publico: oraciones seguidas (pausas de hasta PAUSA_PASAJE s) que juntas duran al menos PASAJE_MIN_S y
     traen PASAJE_MIN_PALABRAS palabras a ritmo de habla. Devuelve [{ini, fin, texto, tipo, puntaje, oraciones}] con
@@ -178,7 +189,7 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur):
         texto = " ".join(o[3] for o in g)
         normal = _normal(texto)
         palabras = re.findall(r"\w+", normal)
-        if b - a < PASAJE_MIN_S or len(palabras) < PASAJE_MIN_PALABRAS:
+        if b - a < min_s or len(palabras) < min_pal:
             continue
         ritmo = len(palabras) / (b - a)
         distintas = len(set(palabras)) / float(len(palabras))
@@ -313,6 +324,39 @@ def _esperar_transcripcion(project, clip, limite):
     return clip.GetTranscription() or {}
 
 
+TRANSCRIBIR_LARGA_S = 45.0      # s: una toma de fiesta «Music» asi de larga se transcribe igual (ahi van los discursos)
+
+
+def vale_transcribir(cat, sub, it):
+    """¿Se transcribe esta toma? cat/sub = Category/Subcategory de DaVinci ya normalizadas.
+    (27-nov, la persona: «el video de 30 no tiene audio original»; MEDIDO en el XV 21-nov: 18 tomas de la fiesta,
+    29 min, todas «Music» porque suena el DJ de fondo -> ninguna se transcribio y en 30 min entro UNA voz de 22 s.)
+    En la fiesta casi todo suena con musica: el brindis y las palabras de los papas tambien. Por eso «Music» ya no
+    descarta si DaVinci oyo dialogo ademas («Music / Dialogue») o si la toma es larga (los discursos se graban de
+    corrido). La letra de las canciones la sigue quitando elegir_voces (DISCURSO de fiesta con < 2 claves)."""
+    if any(x in cat for x in CLASES_DIALOGO) or any(x in sub for x in CLASES_DIALOGO):
+        return True
+    if not cat or it.get("momento") == "IGLESIA":
+        return True
+    if it.get("momento") == "FIESTA":
+        return "music" not in cat or float(it.get("dur") or 0.0) >= TRANSCRIBIR_LARGA_S
+    return False
+
+
+def _falta_transcribir(datos, it):
+    """Una toma ya en la cache que la regla de ahora SI transcribiria y nunca se transcribio (la cache de antes del
+    27-nov no trae «tr»: ahi solo se quedaron sin transcribir las «Music» de la fiesta)."""
+    cat, sub = _normal(datos.get("categoria")), _normal(datos.get("subcategoria"))
+    if datos.get("tr") == 1 or datos.get("frases") or datos.get("pasajes"):
+        # (29-nov) ya transcrita, pero la cache de antes no guardo los «cortos»: se repasa una vez (DaVinci conserva la
+        # transcripcion en el clip: no vuelve a transcribir)
+        return "cortos" not in datos and vale_transcribir(cat, sub, it)
+    if "tr" not in datos and not ("music" in cat and it.get("momento") == "FIESTA"
+                                  or any(x in sub for x in CLASES_DIALOGO)):
+        return False
+    return bool(cat) and vale_transcribir(cat, sub, it)
+
+
 def entender(resolve, project, pares, log=print, transcribir=True):
     """pares: [(MediaPoolItem, item del analisis)] de los videos con audio. Devuelve {clave: {categoria, frases}}
     y deja las frases clave como marcadores en el media pool. Lo ya hecho sale de la cache."""
@@ -323,7 +367,7 @@ def entender(resolve, project, pares, log=print, transcribir=True):
             k = _clave(it["ruta"])
         except OSError:
             continue
-        if k not in cache:
+        if k not in cache or transcribir and _falta_transcribir(cache[k], it):
             pendientes.append((k, c, it))
     if pendientes:
         pagina = None
@@ -348,8 +392,8 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                 except Exception:
                     pass
                 cat = _normal(datos["categoria"])
-                vale = transcribir and (any(x in cat for x in CLASES_DIALOGO) or it.get("momento") == "IGLESIA"
-                                        or not cat or it.get("momento") == "FIESTA" and "music" not in cat)
+                vale = transcribir and vale_transcribir(cat, _normal(datos["subcategoria"]), it)
+                datos["tr"] = 0                  # 1 = ya se transcribio (haya voz o no): no se repite
                 if vale:
                     try:
                         tr = c.GetTranscription() or {}
@@ -359,6 +403,8 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                         ini_tc = _tc_seg(c.GetClipProperty("Start TC"), fps) or 0.0
                         datos["frases"] = frases_de(tr, ini_tc, fps, it.get("dur", 0))
                         datos["pasajes"] = pasajes_de(tr, ini_tc, fps, it.get("dur", 0))
+                        datos["cortos"] = cortos_de(tr, ini_tc, fps, it.get("dur", 0), datos["pasajes"])
+                        datos["tr"] = 1
                     except Exception as ex:
                         log("  %s: no se pudo transcribir (%s)" % (it["nombre"], ex))
                 cache[k] = datos
@@ -642,6 +688,7 @@ def aplicar(items, cache=None):
         if d:
             it["frases"] = d.get("frases") or []
             it["pasajes"] = d.get("pasajes") or []
+            it["cortos"] = d.get("cortos") or []
             it["categoria_audio"] = d.get("categoria", "")
-            n += len(it["frases"]) + 1000 * len(it["pasajes"])
+            n += len(it["frases"]) + 1000 * len(it["pasajes"]) + 37 * len(it["cortos"])
     return n

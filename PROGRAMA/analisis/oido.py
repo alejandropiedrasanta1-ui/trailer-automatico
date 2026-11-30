@@ -29,7 +29,8 @@ PISO_AFINAR = 0.05              # (los umbrales de «se oye» van de 0,2 a 0,3)
 MIN_DUR_S = 2.0
 SIN_RESPUESTA_S = 900           # earshot callado 15 min (la 1a vez baja su modelo, 1 GB): se sigue sin el
 HILOS = max(2, min(8, (os.cpu_count() or 4) * 2 // 3))      # 12 hilos -> 8 (medido: 0,61 s por ventana; con 16, 0,80)
-INSTALAR = 'uv tool install "earshot @ git+https://github.com/Leonxlnx/earshot"'
+# (27-nov) con [listen]: la instalacion base de earshot NO trae torch y sin el no escucha nada (lo dice su propio error)
+INSTALAR = 'uv tool install --force "earshot[listen] @ git+https://github.com/Leonxlnx/earshot"'
 PAGINA = "https://github.com/Leonxlnx/earshot"
 
 # grupos de sonidos de AudioSet: vale el maximo de sus etiquetas
@@ -179,11 +180,23 @@ def carpeta_cache():
     return os.environ.get("EARSHOT_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "earshot")
 
 
+def _puede_escuchar(py):
+    """¿El Python de earshot trae torch? (sin el se cae al cargar el modelo de sonidos)"""
+    import glob
+    raiz = os.path.dirname(os.path.dirname(py))
+    return bool(glob.glob(os.path.join(raiz, "Lib", "site-packages", "torch"))
+                or glob.glob(os.path.join(raiz, "lib", "python*", "site-packages", "torch")))
+
+
 def estado():
     """(texto, listo) para Ajustes."""
-    if not python_earshot():
+    py = python_earshot()
+    if not py:
         return ("No está instalado (es opcional): con él, el programa escucha aplausos, vítores y risas en cada toma "
                 "para elegir mejor los momentos.", False)
+    if not os.environ.get("TRAILER_EARSHOT_PY") and not _puede_escuchar(py):
+        return ("Está instalado a medias (le falta su parte de escuchar): así no oye nada y el ambiente real del evento "
+                "no entra. Instálalo otra vez con el comando de «Cómo instalarlo».", False)
     hf = os.path.join(carpeta_cache(), "hf")
     bajado = os.path.isdir(hf) and any("ast-finetuned-audioset" in n for n in os.listdir(hf))
     if not bajado:
@@ -219,6 +232,10 @@ def _correr(trabajo, recibir, log, nombre):
             p = subprocess.Popen([py, "-I", script, tarea], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err,
                                  text=True, encoding="utf-8", errors="replace", creationflags=rutas.SIN_VENTANA,
                                  env=dict(os.environ, EARSHOT_THREADS=str(HILOS)))
+            try:
+                __import__("apagar").anotar(p.pid, "oído (earshot)")
+            except Exception:
+                pass
             parar = threading.Event()
 
             def vigia():
@@ -254,6 +271,20 @@ def _correr(trabajo, recibir, log, nombre):
         except OSError:
             pass
     return fin[0]
+
+
+def _motivo_fallo(nombre):
+    """« (motivo)» leido de lo ultimo que escribio el ayudante en earshot_<nombre>.log, o «»."""
+    try:
+        with open(os.path.join(rutas.DATOS, "oido", "earshot_%s.log" % nombre), encoding="utf-8", errors="replace") as f:
+            lineas = [x.strip() for x in f.read().splitlines() if x.strip()]
+    except OSError:
+        return ""
+    if not lineas:
+        return ""
+    if "needs torch" in lineas[-1] or "MissingExtra" in lineas[-1]:
+        return " (le falta su parte de escuchar: en una terminal, %s)" % INSTALAR
+    return " (%s)" % lineas[-1][:160]
 
 
 def falta(d):
@@ -306,6 +337,12 @@ def escuchar(tomas, log=print):
     tarea = {"grupos": GRUPOS, "ventana": VENTANA_S, "paso": PASO_S, "afinar": list(UMBRAL), "piso": PISO_AFINAR,
              "tomas": [d["ruta"] for d in sorted(tomas, key=lambda d: -d.get("dur", 0.0))]}
     _correr(tarea, recibir, log, "escuchar")
+    if not hechas[0]:
+        # (27-nov, MEDIDO en el XV 21-nov) earshot instalado sin torch se caia al cargar el modelo y aqui salia
+        # «escuchó 0 de 26 tomas: nada especial»: parecia que no habia aplausos y el ambiente real quedaba en cero
+        log("AVISO: el oído (earshot) no pudo escuchar ninguna de las %d tomas%s. Sin él no entra el ambiente real "
+            "(aplausos, gritos y risas del evento) bajo la música." % (len(tomas), _motivo_fallo("escuchar")))
+        return 0
     cuenta = {g: sum(1 for d in tomas if g in _oyo(d)) for g in UMBRAL}
     log("El oído escuchó %d de %d tomas en %.0f s: %s." % (
         hechas[0], len(tomas), time.time() - t0,

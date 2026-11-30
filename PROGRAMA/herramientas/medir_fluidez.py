@@ -7,7 +7,13 @@ de Python durante cada hueco (si no hay pila propia, es Qt pintando), los cuadro
 por fase. (1.9.0) Al final, «CONGELONES > 50 ms»: cada uno con lo que lo empezo > … > donde estaba. Medir con el
 equipo tranquilo (Get-Process ffmpeg): otro programa renderizando da congelones que no son de aqui.
 
-  python PROGRAMA/herramientas/medir_fluidez.py [recorrido|musica]      (abre la ventana ~40 s, con datos aparte)
+  python PROGRAMA/herramientas/medir_fluidez.py [recorrido|musica|reposo]   (abre la ventana ~40 s, con datos aparte)
+
+«reposo» (1.9.12, la persona: «si no hay ningún proceso no debería estar trabado»): cada pagina QUIETA 5 s (Inicio,
+Material, Tráilers, Plantillas, Ajustes, y el Inicio y Ajustes con la ventana maximizada): CPU de la ventana y de sus
+ffmpeg, cuadros por segundo e intervalo entre cuadros de cada pieza QML. Con TRAILER_MEDIR_PINTA=1 anota ademas QUIEN
+pinta (cada paintEvent por pieza y las veces que la ventana entera se vuelve a componer); ese filtro gasta CPU: los
+numeros de CPU se leen de la pasada sin el.
 
 Deja el informe en datos/fluidez/fluidez.txt (+ .json; con «musica», capturas del popup de canciones). La ventana se
 abre de verdad: no tocar el teclado mientras mide (un Enter cierra el popup).
@@ -19,7 +25,7 @@ import time
 import threading
 import collections
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, Qt, QObject, QEvent
 
 
 def _corta(pila):
@@ -27,6 +33,30 @@ def _corta(pila):
     for x in reversed(pila):
         out.append("%s:%d %s" % (os.path.basename(x.filename), x.lineno, x.name))
     return " <- ".join(out)
+
+
+class _Pinta(QObject):
+    """(1.9.12) Quien pinta: cada paintEvent por pieza (con su area) y cada recomposicion de la ventana entera."""
+
+    def __init__(self, guion):
+        super().__init__()
+        self.g = guion
+
+    def eventFilter(self, o, e):
+        t = e.type()
+        if t == QEvent.Paint:
+            g = self.g
+            try:
+                clave = "%s#%s" % (type(o).__name__, o.objectName())
+                r = e.rect()
+                g.pinta[g.fase][clave] += 1
+                g.area[g.fase][clave] += r.width() * r.height()
+            except Exception:
+                pass
+        elif t == QEvent.UpdateRequest:
+            g = self.g
+            g.pinta[g.fase]["(se compone) %s" % type(o).__name__] += 1
+        return False
 
 
 class Guion:
@@ -45,6 +75,13 @@ class Guion:
         self.cuadros = collections.defaultdict(list)
         self.main_id = threading.get_ident()
         self.vivo = True
+        self.foco = {}                                      # ¿tenia el foco la ventana al empezar la fase?
+        self.hijos = {"arranque": 0.0}                      # CPU (s) de los ffmpeg de las animaciones al empezar cada fase
+        self.pinta = collections.defaultdict(collections.Counter)
+        self.area = collections.defaultdict(collections.Counter)
+        if os.environ.get("TRAILER_MEDIR_PINTA") == "1":
+            self._filtro = _Pinta(self)
+            app.installEventFilter(self._filtro)
         self.reloj = QTimer()
         self.reloj.setTimerType(Qt.PreciseTimer)
         self.reloj.setInterval(4)
@@ -112,8 +149,30 @@ class Guion:
                                           Qt.DirectConnection)
 
     # ------------------------------------------------------------------ el recorrido
+    @staticmethod
+    def _cpu_hijos():
+        """Segundos de CPU gastados por los ffmpeg que decodifican las animaciones (los que siguen vivos)."""
+        if sys.platform != "win32":
+            return 0.0
+        try:
+            import ctypes
+            from ctypes import wintypes
+            import animacion
+            total = 0.0
+            for p in list(animacion._VIVAS):
+                c, e, k, u = (wintypes.FILETIME() for _ in range(4))
+                if ctypes.windll.kernel32.GetProcessTimes(wintypes.HANDLE(int(p._handle)), ctypes.byref(c),
+                                                          ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
+                    for x in (k, u):
+                        total += ((x.dwHighDateTime << 32) | x.dwLowDateTime) / 1e7
+            return total
+        except Exception:
+            return 0.0
+
     def _fase(self, nombre, accion=None):
         self.fase = nombre
+        self.hijos[nombre] = self._cpu_hijos()
+        self.foco[nombre] = bool(self.w.isActiveWindow())
         self.fases.append((nombre, time.perf_counter() - self.t0, time.process_time()))
         if accion:
             try:
@@ -192,7 +251,111 @@ class Guion:
             t += dur
             QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
+    def _programar_reposo(self):
+        """(1.9.12) Cada pagina quieta: 2,5 s para que acabe de entrar y 5 s de reposo que es lo que se mide."""
+        w = self.w
+        pasos = [(6.0, "Inicio reposo", None)]
+        for nombre in ("Material", "Tráilers", "Plantillas", "Ajustes"):
+            if nombre in w.tabs:
+                pasos += [(5.0 if len(pasos) == 1 else 5.0, "a " + nombre, lambda n=nombre: w._ir(n)),
+                          (2.5, nombre + " reposo", None)]
+        pasos += [(5.0, "maximizar", w.showMaximized), (3.0, "Ajustes max reposo", None),
+                  (5.0, "a Inicio max", lambda: w._ir("Inicio")), (2.5, "Inicio max reposo", None),
+                  (5.0, "restaurar", w.showNormal), (1.5, "fin", self._terminar)]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
+    def _programar_capturas(self):
+        """(1.9.12, «no es adaptable a diferentes pantallas») Foto de cada pagina con la ventana del tamaño pedido:
+        TRAILER_MEDIR_TAM = «1366x728» (o «inicial»: el que el programa elige solo; «max»: maximizada) y
+        TRAILER_MEDIR_ETIQUETA para el nombre. Otra escala de Windows se imita con QT_SCALE_FACTOR. Deja
+        cap_<etiqueta>_<pagina>.png (entera) y .jpg (reducida a 1200 de ancho) en la carpeta de fluidez."""
+        from PySide6.QtCore import Qt as _Qt
+        w = self.w
+        tam = os.environ.get("TRAILER_MEDIR_TAM") or "inicial"
+        eti = os.environ.get("TRAILER_MEDIR_ETIQUETA") or tam
+
+        def poner():
+            if tam == "max":
+                w.showMaximized()
+            elif tam != "inicial":
+                a, h = (int(v) for v in tam.lower().split("x"))
+                g = w.screen().availableGeometry()
+                w.setGeometry(g.x() + max(0, (g.width() - a) // 2), g.y() + max(0, (g.height() - h) // 2), a, h)
+
+        def foto(pagina):
+            g, s = w.geometry(), w.screen()
+            pm = w.grab()
+            base = os.path.join(self.salida, "cap_%s_%s" % (eti, pagina.replace("á", "a")))
+            pm.save(base + ".png")
+            pm.scaledToWidth(min(1200, pm.width()), _Qt.SmoothTransformation).save(base + ".jpg", "JPG", 88)
+            av = s.availableGeometry()
+            if os.environ.get("TRAILER_MEDIR_ANCHOS") == pagina:      # que pieza pide mas ancho del que hay
+                from PySide6.QtWidgets import QWidget as _W
+                pag = w.paginas.currentWidget()
+                dentro = pag.widget() if hasattr(pag, "widget") else pag
+                filas = ["ANCHOS %s: pagina %d, dentro %d (pide %d)" % (pagina, pag.width(), dentro.width(),
+                                                                         dentro.minimumSizeHint().width())]
+                for c in dentro.findChildren(_W):
+                    if c.isVisible() and c.minimumSizeHint().width() > 0.3 * pag.width():
+                        filas.append("   %s#%s pide %d, mide %d" % (type(c).__name__, c.objectName(),
+                                                                     c.minimumSizeHint().width(), c.width()))
+                self.fases.append(("ERROR (no es error) " + "  |  ".join(filas[:40]), 0, 0))
+            for i, pq in (getattr(w, "paginas_qml", None) or {}).items():      # ¿la pagina QML mide lo que pide?
+                if pq.widget.isVisible():
+                    # la pagina QML ENTERA (tambien lo que queda bajo la rueda)
+                    pq.widget.grab().save(base + "_entera.jpg", "JPG", 90)
+                    self.fases.append(("ERROR (no es error)    qml %s: alto %d, pide %d, escala %.3f, pagina %dx%d" % (
+                        pagina, pq.widget.height(), int(pq.raiz.property("implicitHeight")),
+                        float(pq.raiz.property("escala")), pq.widget.parentWidget().width(),
+                        pq.widget.parentWidget().height()), 0, 0))
+            self.fases.append(("ERROR (no es error) %s %s: ventana %dx%d en pantalla util %dx%d, dpr %.2f, ESCALA %.3f, "
+                               "cabe %s" % (eti, pagina, g.width(), g.height(), av.width(), av.height(),
+                                            w.devicePixelRatioF(), __import__("piezas").ESCALA,
+                                            av.contains(w.frameGeometry())), 0, 0))
+
+        pasos = [(4.0, "tamaño", poner)]
+        for nombre in ("Inicio", "Material", "Tráilers", "Plantillas", "Ajustes"):
+            if nombre in w.tabs:
+                pasos += [(2.2, "a " + nombre, lambda n=nombre: w._ir(n)), (2.2, "foto " + nombre, lambda n=nombre: foto(n))]
+        pasos += [(1.0, "fin", self._terminar)]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
+    def _programar_cuadro(self):
+        """(1.9.12) «cuadro»: abre el cuadro «¿Qué plantillas salen?» del Inicio y le saca foto (cap_cuadro_plantillas)."""
+        w = self.w
+
+        def foto():
+            w.grab().save(os.path.join(self.salida, "cap_cuadro_plantillas.png"))
+
+        def cerrar():
+            try:
+                w.popup_qml.raiz.cerrar(2)
+            except Exception:
+                self._cerrar_popup()
+        pasos = [(5.0, "abrir cuadro", lambda: QTimer.singleShot(0, w._plantillas_barra)), (2.0, "foto", foto),
+                 (0.5, "cerrar", cerrar), (1.5, "fin", self._terminar)]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
     def _programar(self):
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "cuadro":
+            return self._programar_cuadro()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "capturas":
+            return self._programar_capturas()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "inicio":      # solo el Inicio quieto (17 s)
+            for t, n, a in ((6.0, "Inicio reposo", None), (16.0, "fin", self._terminar)):
+                QTimer.singleShot(int(t * 1000), lambda n=n, a=a: self._fase(n, a))
+            return
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "reposo":
+            return self._programar_reposo()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "musica":
             return self._programar_musica()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "trailers":
@@ -235,6 +398,7 @@ class Guion:
         cpu_fin = time.process_time()
         lineas, datos = [], {"fases": []}
         fases = [f for f in self.fases if not f[0].startswith("ERROR")] + [("_", fin, cpu_fin)]
+        self.hijos["_"] = self._cpu_hijos()
         for f in self.fases:
             if f[0].startswith("ERROR"):
                 lineas.append(f[0])
@@ -254,8 +418,17 @@ class Guion:
             datos["fases"].append({"fase": n, "seg": round(b - a, 2), "huecos": len(hs), "max_ms": max(hs) if hs else 0,
                                    "huecos_50": sum(1 for h in hs if h > 50), "cpu": round(cpu), "qml": q,
                                    "pilas": pil})
-            lineas.append("%-16s %4.1fs cpu %3d%% | huecos %3d (>50ms %2d) max %6.1f ms" % (
-                n, b - a, cpu, len(hs), sum(1 for h in hs if h > 50), max(hs) if hs else 0))
+            sig = fases[[f[0] for f in fases].index(n) + 1][0]
+            cpu_h = 100.0 * max(0.0, self.hijos.get(sig, 0.0) - self.hijos.get(n, 0.0)) / max(b - a, 1e-3)
+            datos["fases"][-1]["cpu_ffmpeg"] = round(cpu_h)
+            lineas.append("%-18s %4.1fs cpu %3d%% (+ffmpeg %3d%%) | huecos %3d (>50ms %2d) max %6.1f ms%s" % (
+                n, b - a, cpu, cpu_h, len(hs), sum(1 for h in hs if h > 50), max(hs) if hs else 0,
+                "" if self.foco.get(n, True) else "  [sin foco]"))
+            if self.pinta.get(n):
+                datos["fases"][-1]["pinta"] = self.pinta[n].most_common(12)
+                for quien, k in self.pinta[n].most_common(8):
+                    lineas.append("     pinta %-44s %5.1f/s  %6d px por vez" % (
+                        quien[:44], k / max(b - a, 1e-3), self.area[n][quien] // max(1, k)))
             for nom, (c, fps, p50, p95, mx) in sorted(q.items()):
                 lineas.append("     qml %-16s %4d cuadros %3d/s  intervalo p50 %5.1f p95 %5.1f max %6.1f ms" % (
                     nom, c, fps, p50, p95, mx))

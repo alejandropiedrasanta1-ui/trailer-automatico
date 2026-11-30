@@ -219,12 +219,18 @@ class VistaRegistro(QWidget):
         self.b_copiar.setToolTip("Copia lo que se ve en esta pestaña (para pegarlo en un mensaje)")
         self.b_carpeta = QPushButton("Abrir carpeta", objectName="vreg_b")
         self.b_carpeta.setToolTip("La carpeta donde está registro.log")
-        for b, icono in ((self.b_copiar, "copiar"), (self.b_carpeta, "carpeta")):
+        # (29-nov, la persona: «agrega un botón para limpiar registro, dejarlo limpio») registro.limpiar: el popup y
+        # el punto rojo quedan en cero; registro.log no se borra (lo de antes sigue en «Abrir carpeta»)
+        self.b_limpiar = QPushButton("Limpiar registro", objectName="vreg_b")
+        self.b_limpiar.setToolTip("Deja el registro limpio: quita de aquí los errores y avisos de antes "
+                                  "(el archivo registro.log se conserva)")
+        for b, icono in ((self.b_copiar, "copiar"), (self.b_carpeta, "carpeta"), (self.b_limpiar, "papelera")):
             b.setCursor(Qt.PointingHandCursor)
             b.setIcon(piezas.qicono(icono, "#F2F6F7", px(30)))
             b.setIconSize(QSize(px(30), px(30)))
             abajo.addWidget(b)
         self.b_copiar.clicked.connect(self._copiar)
+        self.b_limpiar.clicked.connect(self._limpiar)
         self.b_carpeta.clicked.connect(lambda: rutas.abrir(os.path.dirname(rutas.REGISTRO)))
         abajo.addStretch(1)
         v.addLayout(abajo)
@@ -492,6 +498,29 @@ class VistaRegistro(QWidget):
         b.setIcon(piezas.qicono("check", VERDE, px(30)))
         QTimer.singleShot(1800, b, lambda: (b.setText("Copiar todo"),
                                             b.setIcon(piezas.qicono("copiar", "#F2F6F7", px(30)))))
+
+    def _limpiar(self):
+        """Limpia el registro a la vista (registro.limpiar, en un hilo) y lo vuelve a leer: la página que se ve se
+        apaga en foto sobre la lista vacía."""
+        if self._leyendo or not self.b_limpiar.isEnabled():
+            return
+        self.b_limpiar.setEnabled(False)
+
+        def listo(_marca, error):
+            b = self.b_limpiar
+            if error is not None:
+                b.setEnabled(True)
+                self.l_estado.setText("No pude limpiar el registro: %s" % error)
+                return
+            if self.isVisible():
+                self._fundido.lanzar(self.pila.currentWidget().grab(), self.pila.geometry())
+            self.visto = time.strftime("%Y-%m-%d %H:%M:%S")
+            self._pedir()
+            b.setText("Limpio")
+            b.setIcon(piezas.qicono("check", VERDE, px(30)))
+            QTimer.singleShot(1800, b, lambda: (b.setText("Limpiar registro"), b.setEnabled(True),
+                                                b.setIcon(piezas.qicono("papelera", "#F2F6F7", px(30)))))
+        qt_kit.correr_en_hilo(self, registro.limpiar, listo)
 
     def _copiar_uno(self, x, b):
         QGuiApplication.clipboard().setText(como_texto(x))

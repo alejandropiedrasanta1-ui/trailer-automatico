@@ -71,6 +71,146 @@ def _cerrar_a_la_fuerza(log=print):
         return False
 
 
+def _registro_davinci():
+    if os.name == "nt":
+        return os.path.join(os.environ.get("APPDATA", ""), "Blackmagic Design", "DaVinci Resolve", "Support", "logs",
+                            "davinci_resolve.log")
+    return os.path.expanduser("~/Library/Application Support/Blackmagic Design/DaVinci Resolve/logs/davinci_resolve.log")
+
+
+def _motivo_fallo(desde, ruta=None):
+    """(lo que DaVinci dice del render que fallo, [fuentes que le faltan]) leido del final de SU registro, solo lo
+    escrito despues de `desde` (time.time() al empezar el render). ("", []) si no dice nada o no se puede leer.
+    En el registro: «Render Error: error message: ..., error string: <motivo>» y «Texto 2 : Could not find font:
+    LEMON MILK: Light» (una linea por cuadro: se cuentan una vez)."""
+    import re
+    import datetime
+    motivo, fuentes = "", []
+    try:
+        ruta = ruta or _registro_davinci()
+        with open(ruta, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 400000))
+            lineas = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return motivo, fuentes
+    limite = datetime.datetime.fromtimestamp(desde - 5.0)
+    for l in lineas:
+        m = re.search(r"\| (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ \| (.*)$", l)
+        if not m:
+            continue
+        try:
+            if datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S") < limite:
+                continue
+        except ValueError:
+            continue
+        texto = m.group(2)
+        f = re.search(r"Could not find font: (.+)$", texto)
+        if f:
+            nombre = " ".join(x.strip() for x in f.group(1).split(":") if x.strip())
+            if nombre not in fuentes:
+                fuentes.append(nombre)
+        e = re.search(r"Render Error:.*error string: (.+)$", texto)
+        if e:
+            motivo = e.group(1).strip()
+    return motivo, fuentes
+
+
+_ES_VIDEO = (".mov", ".mp4", ".m4v", ".mxf", ".mts", ".avi", ".mkv", ".braw", ".insv", ".lrv")
+
+
+def _clip_en(tl, cuadro):
+    """El clip de material que se VE en ese cuadro de la línea: el de la pista de video más alta que no sea un título,
+    un generador ni una capa de luz (modo de fusión distinto de Normal)."""
+    for pista in range(int(tl.GetTrackCount("video") or 0), 0, -1):
+        for it in tl.GetItemListInTrack("video", pista) or []:
+            if not (it.GetStart() <= cuadro < it.GetEnd()):
+                continue
+            try:
+                mpi = it.GetMediaPoolItem()
+                if mpi is None or int(it.GetProperty("CompositeMode") or 0) != 0:
+                    continue
+                # (PROBADO en DaVinci) el PNG del texto de la plantilla («TEXTO PLANTILLA») también es un clip con
+                # material y modo Normal: solo vale un VIDEO
+                if not (mpi.GetClipProperty("File Path") or "").lower().endswith(_ES_VIDEO):
+                    continue
+            except Exception:
+                continue
+            return it
+    return None
+
+
+def _girar_180(it, volver=None):
+    """Gira el clip media vuelta (o lo deja en `volver`). Devuelve el ángulo que tenía."""
+    antes = float(it.GetProperty("RotationAngle") or 0.0)
+    nuevo = antes + 180.0 if volver is None else volver
+    while nuevo > 180.0:
+        nuevo -= 360.0
+    while nuevo <= -180.0:
+        nuevo += 360.0
+    it.SetProperty("RotationAngle", nuevo)
+    return antes
+
+
+def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, terminar, evento):
+    """Gira en la línea las tomas que el video terminado enseña boca abajo y renderiza otra vez SOLO esos videos."""
+    por_linea ={j["TimelineName"]: j for j in jobs}
+    for nombre, tramos in list(al_reves.items()):
+        j, ruta = por_linea.get(nombre), rutas_v.get(nombre)
+        if not j or not ruta or not any(g == 180 for _, _, g in tramos):
+            continue
+        girados = []
+        with motor.CANDADO:
+            r = motor.conectar_resolve(log)
+            p = r.GetProjectManager().GetCurrentProject()
+            tl = next((p.GetTimelineByIndex(i) for i in range(1, p.GetTimelineCount() + 1)
+                       if p.GetTimelineByIndex(i).GetName() == nombre), None)
+            if tl is None:
+                continue
+            p.SetCurrentTimeline(tl)                  # los cambios de clips, solo en la línea activa
+            time.sleep(1.0)
+            fps = float(tl.GetSetting("timelineFrameRate") or 30.0)
+            inicio = int(j.get("MarkIn") or 0) or tl.GetStartFrame()
+            vistos = set()
+            for a, b, g in tramos:
+                if g != 180:
+                    continue
+                it = _clip_en(tl, inicio + int(round((a + b) / 2.0 * fps)))
+                if it is None or (it.GetStart(), it.GetName()) in vistos:
+                    continue
+                vistos.add((it.GetStart(), it.GetName()))
+                girados.append((it, _girar_180(it), a))
+                log("TOMA AL REVÉS: giro «%s» (%d:%02d) en %s y renderizo ese video otra vez." % (
+                    it.GetName(), int(a // 60), int(a % 60), nombre))
+            if not girados:
+                continue
+            r.OpenPage("deliver")
+            if not correr([j["JobId"]]):
+                log("AVISO: la toma ya está girada en la línea de %s, pero DaVinci no empezó el render: pulsa "
+                    "«Renderizar lo editado»." % nombre)
+                continue
+        revisar_imagen.pop(nombre, None)
+        al_reves.pop(nombre, None)
+        terminar(nombre, ruta)                        # masteriza y revisa de nuevo (vuelve a llenar al_reves[nombre])
+        siguen = [t for t in al_reves.get(nombre, []) if t[2] == 180]
+        mal = [(it, antes) for it, antes, a in girados if any(x <= a + 1.0 and a <= y + 1.0 for x, y, _ in siguen)]
+        if mal:                                       # girada sigue «al revés»: la medida falló; vuelve a como estaba
+            with motor.CANDADO:
+                r = motor.conectar_resolve(log)
+                for it, antes in mal:
+                    _girar_180(it, antes)
+                log("AVISO: %s sigue viéndose al revés después de girarla: la dejo como estaba y queda marcada." % nombre)
+                r.OpenPage("deliver")
+                correr([j["JobId"]])
+            terminar(nombre, ruta)
+        else:
+            log("%s: toma al revés corregida." % nombre)
+    with motor.CANDADO:                               # DaVinci vuelve a quedar en Edición con la línea del evento
+        r = motor.conectar_resolve(log)
+        motor.dejar_editable(r, r.GetProjectManager().GetCurrentProject(), evento,
+                             [motor.rutas.etiqueta_de(j["TimelineName"]) for j in jobs])
+
+
 def renderizar(log=print, evento=None, progreso=None, solo=None):
     """Renderiza los trabajos en cola del evento. progreso(pct, texto) es opcional. Devuelve [(timeline, ok, ruta)].
     solo: ["3min", "VERTICAL 1min", ...] = solo esas versiones, por su etiqueta (lo que va tras « - » en el nombre de
@@ -122,7 +262,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         # el masterizado de todos. La revision con la IA de vista va despues del render (usa la tarjeta).
         import masterizar
         from concurrent.futures import ThreadPoolExecutor
-        revisar, revisar_audio, revisar_imagen = {}, {}, {}
+        revisar, revisar_audio, revisar_imagen, al_reves = {}, {}, {}, {}
         post, en_post = ThreadPoolExecutor(1), {}
 
         def terminar(nombre, ruta):
@@ -134,6 +274,14 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                     revisar_imagen[nombre] = [s for s, _, _ in cortes]
             except Exception as ex:
                 log("Aviso: no se pudo revisar la imagen de %s (%s)" % (os.path.basename(ruta), ex))
+            try:                                         # (1.9.10) tomas boca abajo o de lado en el video YA terminado
+                import orientacion
+                giradas = orientacion.revisar_video(ruta, log)
+                if giradas:
+                    revisar_imagen[nombre] = sorted(set(revisar_imagen.get(nombre, []) + [a for a, _, _ in giradas]))
+                    al_reves[nombre] = giradas
+            except Exception as ex:
+                log("Aviso: no se pudo revisar si hay tomas al revés en %s (%s)" % (os.path.basename(ruta), ex))
             try:                                         # (1.5.9) el oido: clics sueltos, huecos y saturacion
                 import oido
                 seg = oido.revisar_audio(ruta, log)
@@ -225,15 +373,34 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         # ningun ajuste; cerrando y abriendo DaVinci vuelve a funcionar. Por eso: NUNCA se cambia de codificador desde
         # el programa; si el render falla se reintenta y, si sigue, se reinicia DaVinci y se renderiza otra vez.
         mal = fallados()
-        if mal:
-            log("El render falló en %d de %d (%s): reintento en unos segundos…" % (
-                len(mal), len(jobs), ", ".join(motor.rutas.etiqueta_de(j["TimelineName"]) for j in mal)))
+        # (26-nov, VISTO en un equipo recien instalado) los 2 trabajos «Failed 4 %» y NO era el codificador: a DaVinci
+        # le faltaba la fuente del credito de la intro (LEMON MILK Light) y Fusion no podia procesar esa composicion.
+        # El programa reintento, reinicio DaVinci y volvio a fallar (110 s perdidos) diciendo «el codificador no
+        # responde». Ahora se LEE el motivo en el registro de DaVinci: si falta una fuente se instala (las del programa)
+        # y se va directo a reiniciar DaVinci (solo ve las fuentes nuevas al abrir); reintentar igual no arregla nada.
+        motivo, faltan_fuentes = _motivo_fallo(t0) if mal else ("", [])
+        puestas = 0
+        if mal and faltan_fuentes:
+            log("El render falló porque a DaVinci le falta una fuente de los títulos: %s." % ", ".join(faltan_fuentes))
+            try:
+                puestas = motor.instalar_fuentes(log)
+            except Exception:
+                puestas = 0
+            if not puestas:
+                log("AVISO: esa fuente no viene con el programa: instálala en el equipo y pulsa «Renderizar lo editado».")
+        elif mal:
+            log("El render falló en %d de %d (%s)%s: reintento en unos segundos…" % (
+                len(mal), len(jobs), ", ".join(motor.rutas.etiqueta_de(j["TimelineName"]) for j in mal),
+                " — DaVinci dice: %s" % motivo if motivo else ""))
             time.sleep(10)
             correr([j["JobId"] for j in mal])
             mal = fallados()
-        if mal:
-            log("El codificador de video de DaVinci no responde: cierro y abro DaVinci y renderizo otra vez "
-                "(el proyecto queda guardado)…")
+        if mal and faltan_fuentes and not puestas:
+            pass                                      # reiniciar no pone la fuente: se informa abajo como «Failed»
+        elif mal:
+            log("%s: cierro y abro DaVinci y renderizo otra vez (el proyecto queda guardado)…" % (
+                "DaVinci tiene que abrir de nuevo para ver la fuente" if faltan_fuentes
+                else "El codificador de video de DaVinci no responde"))
             nombres = {j["TimelineName"] for j in mal}
             try:
                 _reiniciar_davinci(r, p, log)
@@ -275,6 +442,16 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             en_post[nombre].result()
         except Exception as ex:
             log("Aviso: no se pudo terminar %s (%s)" % (os.path.basename(ruta), ex))
+    # (1.9.10, la persona: «hay tomas verticales que se ponen boca abajo... que nunca pase») Lo que el video YA terminado
+    # enseña boca abajo se gira en la línea y ese video se renderiza otra vez, sin preguntar. Si después de girarlo
+    # sigue saliendo al revés (la medida se equivocó), se deja como estaba. De lado (90) no se toca: solo se marca.
+    if any(g == 180 for t in al_reves.values() for _, _, g in t) and not motor.rutas.PARAR.is_set():
+        try:
+            _corregir_al_reves(log, jobs, {n_: ru_ for n_, ok_, ru_ in res if ok_}, al_reves, revisar_imagen, correr, terminar, evento)
+        except motor.rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("Aviso: no pude girar sola la toma al revés (%s): queda marcada en la línea." % ex)
     post.shutdown(wait=True)
     hechos = [(nombre, ruta) for nombre, ok, ruta in res if ok]
     if hechos:

@@ -124,6 +124,103 @@ def _por_ia(img):
         return None
 
 
+REVISAR_CUADROS_MAX = 420        # cuadros que se miran de un video terminado, como mucho (el de 30 min: uno cada 4,3 s)
+REVISAR_FUERTE = 3.0             # veces FUERZA_CUADRO para que UN solo cuadro girado ya cuente (videos largos)
+
+
+def revisar_video(ruta, log=None):
+    """(26-nov, ERROR GRAVE visto por la persona: «hay tomas verticales que se ponen al revés, boca abajo... que nunca
+    pase») En su plantilla «DESCARGA 2» una toma (VIDEO VERTICAL 023, derecha en el archivo y con la orientacion medida
+    en 0) salio GIRADA 180 en el video, y la revision final no miro ni un cuadro («0 cuadros de 9 videos»: se fia de
+    lo analizado). Aqui se mira el VIDEO YA HECHO, que es lo que ve el cliente: un cuadro por segundo (o hasta
+    REVISAR_CUADROS_MAX), las caras en los 4 giros con la IA propia (YuNet, sin tarjeta), y se devuelven los tramos
+    [(desde_s, hasta_s, giro)] donde las caras se ven giradas (180 = boca abajo; 90 / 270 = de lado). Un tramo vale
+    con 2 cuadros seguidos que digan lo mismo, o con uno solo si la evidencia es fuerte. [] si todo esta derecho."""
+    import numpy as np
+    try:
+        j = json.loads(subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
+             "-of", "json", ruta], capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA).stdout)
+        w0, h0 = int(j["streams"][0]["width"]), int(j["streams"][0]["height"])
+        dur = float(j["format"]["duration"])
+    except Exception:
+        return []
+    if dur <= 0 or not w0 or not h0:
+        return []
+    paso = max(1.0, dur / float(REVISAR_CUADROS_MAX))
+    k = 480.0 / max(w0, h0)
+    w, h = max(2, int(w0 * k) // 2 * 2), max(2, int(h0 * k) // 2 * 2)
+    try:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", ruta, "-vf",
+                            "fps=1/%.4f,scale=%d:%d" % (paso, w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                           capture_output=True, timeout=1800, creationflags=rutas.SIN_VENTANA)
+    except Exception:
+        return []
+    n = len(r.stdout) // (w * h * 3)
+    if n < 1:
+        return []
+    cuadros = np.frombuffer(r.stdout[:n * w * h * 3], np.uint8).reshape(n, h, w, 3)
+    votos = []                                    # (giro | None, fuerza del ganador)
+    for img in cuadros:
+        f = [_fuerza(np.ascontiguousarray(np.rot90(img, q))) for q in range(4)]
+        orden = sorted(range(4), key=lambda q: -f[q])
+        if f[orden[0]] >= FUERZA_CUADRO and f[orden[0]] >= VENTAJA * max(f[orden[1]], 0.5):
+            votos.append((orden[0] * 90, f[orden[0]]))
+        else:
+            votos.append((None, 0.0))
+    tramos, i = [], 0
+    while i < n:
+        g = votos[i][0]
+        if not g:
+            i += 1
+            continue
+        j2 = i
+        while j2 + 1 < n and votos[j2 + 1][0] == g:
+            j2 += 1
+        fuerte = max(v[1] for v in votos[i:j2 + 1]) >= REVISAR_FUERTE * FUERZA_CUADRO
+        vale = j2 > i
+        if not vale and fuerte:
+            # (probado con los 9 videos de la persona) un solo cuadro «girado» puede ser una cara falsa en un destello o
+            # un fundido: se confirma con otros dos cuadros a 0,4 s; tienen que decir lo mismo los dos
+            otros = 0
+            for dt in (-0.4, 0.4):
+                img2 = _cuadro(ruta, max(0.0, i * paso + dt))
+                if img2 is None:
+                    continue
+                f2 = [_fuerza(np.ascontiguousarray(np.rot90(img2, q))) for q in range(4)]
+                o2 = sorted(range(4), key=lambda q: -f2[q])
+                if f2[o2[0]] >= FUERZA_CUADRO and f2[o2[0]] >= VENTAJA * max(f2[o2[1]], 0.5) and o2[0] * 90 == g:
+                    otros += 1
+            # boca abajo: una toma de 1 s entre fundidos solo deja un cuadro limpio más (DESCARGA 1, 0:45, real);
+            # de lado: caras chicas y suaves bajo un texto dieron un «90» falso (VERTICAL 1 MIN, 0:16): piden los dos
+            vale = otros >= (1 if g == 180 else 2)
+        if vale:
+            tramos.append((round(i * paso, 1), round((j2 + 1) * paso, 1), g))
+        i = j2 + 1
+    if tramos and log:
+        log("AVISO: TOMA AL REVÉS en %s: %s. Quedan marcadas en la línea para girarlas." % (
+            os.path.basename(ruta), "; ".join("%s del %d:%02d al %d:%02d" % (
+                "boca abajo" if g == 180 else "de lado", int(a // 60), int(a % 60), int(b // 60), int(b % 60))
+                for a, b, g in tramos[:6])))
+    return tramos
+
+
+GIRO_UNANIME = 4                 # cuadros con caras, TODOS girados igual: vale sin que la IA lo confirme
+
+
+def _unanime(res):
+    """(26-nov, VISTO en la boda del 14-nov) Tomas del celular grabadas de lado (VERTICAL 018, 019 y 024: 4 y 5 cuadros
+    de 5 con las caras a 270, ninguno derecho) quedaban sin giro porque la IA de vista no lo confirmo; con Qwen3-VL las
+    sacaba despues la revision cuadro a cuadro («de cabeza»), pero Gemma 4 no ve lo de lado (44 cuadros de una toma:
+    «estorbo») y habrian entrado. Si GIRO_UNANIME cuadros o mas votan el MISMO giro y ninguno vota otra cosa, las caras
+    bastan. (Los falsos de antes —ramo, zapatos, maquillaje— tenian 1 o 2 votos.) True si cambio la medida."""
+    votos = res.get("votos") or []
+    if res.get("girar") is None and len(votos) >= GIRO_UNANIME and votos[0] and len(set(votos)) == 1:
+        res.update(girar=votos[0], como="caras (todas)")
+        return True
+    return False
+
+
 def medir(ruta, dur, usar_ia=True):
     """{"girar", "como", "fuerza"} de la toma (ver arriba). Lo medido queda guardado."""
     import numpy as np
@@ -131,6 +228,8 @@ def medir(ruta, dur, usar_ia=True):
     with _candado:
         c = _leer()
         if k and k in c:
+            if _unanime(c[k]):                        # medida de antes que la IA no confirmo: las caras bastan
+                _guardar()
             return c[k]
     dur = float(dur or 0.0)
     tiempos = [dur * (i + 0.5) / CUADROS for i in range(CUADROS)] if dur > 1.0 else [0.0]
@@ -155,7 +254,8 @@ def medir(ruta, dur, usar_ia=True):
         elif gana and votos.count(gana) >= GIRO_VOTOS and votos.count(gana) > len(votos) / 2.0:
             if not usar_ia:
                 res.update(girar=gana, como="caras")
-            else:                                     # la IA de vista tiene que ver lo mismo en los cuadros con caras
+            elif not _unanime(res):                   # (26-nov) todas las caras igual: ni se le pregunta a la IA
+                # la IA de vista tiene que ver lo mismo en los cuadros con caras
                 ia = [g for g in (_por_ia(img) for img in imgs[:3]) if g is not None]
                 if ia.count(gana) >= 2:
                     res.update(girar=gana, como="caras+ia")

@@ -1,7 +1,7 @@
 // (1.7, parte 4) Pagina Ajustes: Video, Voz y ruido arriba; Rendimiento (23-nov), Inteligencia y Programa (con la cache) abajo (como la maqueta).
 // Python (PaginaQML) pone d = {interruptores: [{clave, texto, si}], voz: [{clave, texto, si}], ruido, ia: {texto, ok,
 // boton}, oido: {...}, cache: {texto, frac}, version, act} y hace accion("interruptor"|"voz"|"ruido"|"instalar_ia"|
-// "instalar_oido"|"borrar_cache"|"buscar", valor).
+// "instalar_oido"|"borrar_cache"|"buscar"|"licencia", valor).
 import QtQuick
 
 Item {
@@ -203,7 +203,20 @@ Item {
             id: prog
             escala: raiz.escala; familia: raiz.familia; titulo: "Programa"; icono: "engrane"
             width: raiz.col6 * 2 + raiz.sep; height: fila2.height
-            Text { text: raiz.d.version || ""; color: "#F1F5F6"; font.family: raiz.familia; font.pixelSize: px(34) }
+            // (1.9.19) la version y, a la derecha, el enlace a la licencia (ver la clave, desactivar este equipo)
+            Item {
+                width: parent.width; height: ver.height
+                Text { id: ver; width: parent.width - lic.width - px(16); elide: Text.ElideRight
+                    text: raiz.d.version || ""; color: "#F1F5F6"; font.family: raiz.familia; font.pixelSize: px(34) }
+                Text { id: lic; anchors.right: parent.right; anchors.verticalCenter: ver.verticalCenter
+                    text: "Licencia"; color: zl.containsMouse ? "#6CF2B4" : "#3BEE9F"
+                    font.family: raiz.familia; font.pixelSize: px(28); font.weight: Font.Bold
+                    font.underline: zl.containsMouse; scale: zl.pressed ? 0.96 : 1
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    MouseArea { id: zl; anchors.fill: parent; anchors.margins: -px(10); hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor; onClicked: raiz.accion("licencia", 0) } }
+            }
             Text { visible: (raiz.d.act || "") !== ""; width: parent.width; wrapMode: Text.WordWrap
                 text: raiz.d.act || ""; color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(28) }
             // (1.7.9) sin aviso de actualizacion, el mismo hueco que la barra de Disco: los dos botones a la misma altura
@@ -276,7 +289,8 @@ Item {
             x: px(66); anchors.verticalCenter: parent.verticalCenter
             width: parent.width - px(66) - px(24)
             spacing: px(6)
-        Text { width: parent.width; elide: Text.ElideRight
+        // (1.9.12) en dos renglones si no cabe (antes «Oído · no instalado (o…»)
+        Text { width: parent.width; elide: Text.ElideRight; wrapMode: Text.WordWrap; maximumLineCount: 2
             text: e.dato.texto || ""; color: "#F1F5F6"; font.family: raiz.familia; font.pixelSize: px(32) }
         Text {
             id: enlace

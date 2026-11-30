@@ -100,13 +100,22 @@ _gasto = {"s": 0.0, "lentas": 0, "apagada": False, "preguntas": 0}
 def preparar(presupuesto=IA_PRESUPUESTO_S, log=None):
     """Antes de medir un armado: la IA de vista en la GPU y con varias preguntas a la vez si se puede
     (vision_ia.en_gpu enciende el servidor propio), y el presupuesto de tiempo de IA de nuevo."""
-    _gasto.update({"s": 0.0, "lentas": 0, "apagada": False, "preguntas": 0, "tope": float(presupuesto)})
+    # (26-nov) la IA ya NO se carga aqui: en un rearmado todas las franjas estan guardadas y cargar 9 GB en la tarjeta
+    # (17 s) no servia de nada. Se comprueba (y se carga) en la PRIMERA pregunta de verdad: _ia_lista().
+    _gasto.update({"s": 0.0, "lentas": 0, "apagada": False, "preguntas": 0, "tope": float(presupuesto),
+                   "por_ver": True, "log": log})
+
+
+def _ia_lista():
+    """La IA de vista en la GPU, comprobado una vez por armado y solo cuando hace falta preguntarle."""
+    if not _gasto.pop("por_ver", False):
+        return
     try:
         import vision_ia
         if vision_ia.modelo() and not vision_ia.en_gpu():
             _gasto["apagada"] = True              # en el procesador: 5-10 veces mas lenta; con las caras alcanza
-            if log:
-                log("  9:16: la IA de vista no cabe en la tarjeta (DaVinci la ocupa): se encuadra con las caras.")
+            if _gasto.get("log"):
+                _gasto["log"]("  9:16: la IA de vista no cabe en la tarjeta (DaVinci la ocupa): se encuadra con las caras.")
     except Exception:
         pass
 
@@ -235,6 +244,7 @@ def _ia(img, tipo):
     """Donde esta la festejada (o lo principal, si ella no sale) segun la IA de vista: [encontrada 0/1, x0, x1, y0, y1]
     (de 0 a 1), [0] si no hay nada que ubicar, o None si no hay IA (no se guarda: se mira la proxima vez)."""
     import time
+    _ia_lista()
     if _gasto["apagada"] or _gasto["s"] > _gasto.get("tope", IA_PRESUPUESTO_S):
         return None
     t0 = time.time()
@@ -540,7 +550,22 @@ def pan_para(c, w, h, ancho=1080, alto=1920, zoom=1.0, zs=1.0):
     img_w = alto * (w / float(h)) * max(1.0, zoom)
     pan = (0.5 - c) * zs * img_w
     tope = max(0.0, (img_w - ancho) / 2.0)
-    return round(max(-tope, min(tope, pan)), 1)
+    return round(max(-tope, min(tope, pan)) / unidad_pan(w, h, ancho, alto), 1)
+
+
+def unidad_pan(w, h, ancho=1080, alto=1920):
+    """Pixeles de la linea que mueve UNA unidad del «Pan» de DaVinci en una toma w x h que LLENA una linea ancho x alto.
+    (26-nov, MEDIDO en DaVinci 21.2 moviendo un plano y mirando el cuadro con get_image: un 16:9 en una linea 1080x1920
+    con Pan 300 sigue llenando, con 500 deja 411 px en negro y con 727 desaparece.) El Pan NO va en pixeles de la linea:
+    va en los de la toma «ajustada» (la que cabria entera, 1080 de ancho) y DaVinci lo multiplica por lo que la agranda
+    para llenar: (1920 / 1080) x (16 / 9) = 3,16. El programa lo ponia en pixeles y, con lo importante a un lado, el
+    plano salia del cuadro: el VERTICAL de 1 min de prueba quedo con 5 tramos en negro y franjas angostas. En una linea
+    horizontal con tomas horizontales da 1 (no cambia nada). Si otra version de DaVinci lo tomara en pixeles, el plano
+    se correria de menos (lo importante menos al centro), nunca descubriria el borde."""
+    w, h = max(float(w), float(h)), min(float(w), float(h))
+    if not (w and h and ancho and alto):
+        return 1.0
+    return max(1.0, (float(alto) * w / h) / float(ancho)) if float(alto) > float(ancho) else 1.0
 
 
 def aplicar_camino(x, cam, fps_linea, ini, vel=1.0, zs=1.0, zoom=1.0, fr=None, log=None):

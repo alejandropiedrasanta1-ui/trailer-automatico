@@ -39,10 +39,17 @@ FORMATO_AEREO = {"type": "object", "properties": {
     "label": {"type": "string"},
     "bbox_2d": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}},
     "required": ["label", "bbox_2d"]}
-PROMPT_AEREO = ('Locate the main subject of this drone shot of a wedding or quinceañera (the church, the venue or house, '
-                'the group of people, the couple or their car). If there is only sky, ground, roofs or trees, use the '
+# (26-nov, la persona: «hay tomas aéreas que no enfocan bien a lo principal, es un grave error») antes pedía «la
+# iglesia, el salón o la casa, el grupo, los novios»: con gente en el cuadro elegía el edificio entero (caja de casi todo
+# el ancho = «nada que centrar») y la franja 9:16 se quedaba en una pared. Ahora LA GENTE primero, y el edificio solo si
+# no se ve a nadie; y se guarda aparte cuando no hay nada (aereo_vacio) para no usar esa aérea.
+PROMPT_AEREO = ('This is a drone shot of a wedding or quinceañera. Locate the MAIN subject, in this order of priority: '
+                '1) the couple, the bride or the celebrated girl; 2) the group of people or guests, the tables or the '
+                'dance floor; 3) only if no people are visible, the church or venue building, or their car. Draw the '
+                'box tightly around that subject only. If there is only sky, ground, roofs, walls or trees, use the '
                 'label "nothing". Output JSON: {"label": "...", "bbox_2d": [x1, y1, x2, y2]} with coordinates from 0 '
                 'to 1000.')
+TIPO_AEREO = "aereo2"             # clave de la memoria (la de la pregunta de antes, «aereo», ya no se lee)
 NADA = ("nothing", "sky", "ground", "roof", "trees", "tree")
 
 
@@ -120,11 +127,11 @@ def cara(ruta, t):
 
 def sujeto_aereo(ruta, t):
     """(cx, cy) de 0 a 1 de lo importante de una toma de dron en el segundo t, o None (nada claro o sin IA)."""
-    k = _clave("aereo", ruta, t)
+    k = _clave(TIPO_AEREO, ruta, t)
     with _candado:
         c = _leer()
         if k and k in c:
-            return c[k]
+            return c[k] if isinstance(c[k], list) else None
     res = None
     try:
         import base64
@@ -141,7 +148,9 @@ def sujeto_aereo(ruta, t):
             d = json.loads(vision_ia._pedir("/api/chat", cuerpo, timeout=120.0)["message"]["content"])
             caja = [float(x) for x in (d.get("bbox_2d") or [])][:4]
             etiqueta = str(d.get("label") or "").lower()
-            if len(caja) == 4 and not any(n in etiqueta for n in NADA):
+            if any(n in etiqueta for n in NADA) or len(caja) != 4:
+                res = "nada"                                         # la IA no ve nada que valga en esa aérea
+            else:
                 x1, y1, x2, y2 = caja
                 ancho, alto = (x2 - x1) / 1000.0, (y2 - y1) / 1000.0
                 if 0.0 < ancho < 0.9 and 0.0 < alto <= 1.0:          # ocupa casi todo: no hay nada que centrar
@@ -152,7 +161,15 @@ def sujeto_aereo(ruta, t):
         if k:
             _leer()[k] = res
             _guardar()
-    return res
+    return res if isinstance(res, list) else None
+
+
+def aereo_vacio(ruta, t):
+    """True si la IA ya miró esa aérea en el segundo t y no vio nada que valga (cielo, piso, techos, una pared)."""
+    sujeto_aereo(ruta, t)
+    k = _clave(TIPO_AEREO, ruta, t)
+    with _candado:
+        return bool(k) and _leer().get(k) == "nada"
 
 
 PROMPT_HABLA = ('Locate the person who is speaking in this frame of a wedding or quinceañera (the one talking, holding '

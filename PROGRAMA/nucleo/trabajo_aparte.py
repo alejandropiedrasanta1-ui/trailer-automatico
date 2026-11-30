@@ -1,0 +1,242 @@
+# -*- coding: utf-8 -*-
+"""
+trabajo_aparte.py - El armado (y «Renderizar lo editado») en SU PROPIO PROCESO, no en un hilo de la ventana.
+
+La persona (29-nov): «haz pruebas y mejora la respuesta con DaVinci Resolve para todo y para el armado, sin lag ni
+trabones». MEDIDO (scratchpad gil_davinci.py, solo lectura): la API de DaVinci no suelta el candado de Python (GIL)
+mientras contesta; con un hilo haciendo llamadas, otro que late cada 2 ms pasaba de responder en 2,5 ms a 15,8 ms de
+media, con 127 esperas de más de 20 ms en 12 s y picos de 106 ms. El armado hace ~36.000 llamadas: la ventana temblaba
+todo el armado. En otro proceso, DaVinci ya no puede frenar a la ventana (y si DaVinci tumba al Python del armado, la
+ventana sigue viva y lo cuenta).
+
+    Padre (lo usa trailer_xv.Trabajo): lanzar(funcion, op) y luego recibir() en un bucle; parar(); matar().
+    Hijo: TrailerAutomatico.exe --trabajo <dirección>  (o python trailer_xv.py --trabajo <dirección>) -> hijo().
+
+Mensajes (tuplas por multiprocessing.connection, con clave): el hijo manda ("linea", texto), ("avance", pct, texto),
+("reg", nivel, texto) —todo lo que el armado anota en el registro: lo escribe la ventana, un solo escritor y el
+punto rojo cuenta—, ("fin", resultado), ("fallo", texto, traza) o ("cancelado",). La ventana manda ("parar",).
+TRAILER_TRABAJO_APARTE=0: como antes, en un hilo.
+"""
+import os
+import sys
+import time
+import json
+import pickle
+import secrets
+import threading
+import subprocess
+import logging
+
+import rutas
+
+FUNCIONES = ("armar_todo", "renderizar_editado")     # lo único que se puede pedir al hijo
+ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
+
+
+def disponible(funcion):
+    nombre = getattr(funcion, "__name__", funcion) if funcion is not None else "armar_todo"
+    return os.environ.get("TRAILER_TRABAJO_APARTE", "1") != "0" and nombre in FUNCIONES
+
+
+def _direccion():
+    nombre = "trailer-trabajo-%d-%s" % (os.getpid(), secrets.token_hex(4))
+    if rutas.ES_WIN:
+        return r"\\.\pipe\%s" % nombre
+    import tempfile
+    return os.path.join(tempfile.gettempdir(), nombre + ".sock")
+
+
+# ==================================================================================================== la ventana
+class Padre:
+    def __init__(self):
+        self.proc = None
+        self.conn = None
+        self._parado = False
+
+    def lanzar(self, funcion, op):
+        """Lanza el hijo y se conecta con él. Devuelve None si todo bien, o el motivo si no se pudo."""
+        from multiprocessing.connection import Client
+        nombre = getattr(funcion, "__name__", funcion) if funcion is not None else "armar_todo"
+        try:
+            pickle.dumps(op)
+        except Exception as ex:
+            return "las opciones no se pueden pasar al proceso del armado (%s)" % ex
+        direccion, clave = _direccion(), secrets.token_hex(16)
+        cmd = self._cmd(direccion)
+        import apagar
+        env = dict(os.environ, TRAILER_TRABAJO_CLAVE=clave, TRAILER_DATOS=rutas.DATOS, PYTHONIOENCODING="utf-8",
+                   TRAILER_DUENO=str(apagar.dueno()))     # lo que arranque el armado se va con la ventana
+        try:
+            self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, creationflags=rutas.SIN_VENTANA, env=env)
+        except OSError as ex:
+            return "no se pudo lanzar el proceso del armado (%s)" % ex
+        apagar.anotar(self.proc.pid, "armado aparte")
+        t0 = time.time()
+        while True:                                  # el hijo abre su puerta al arrancar: se llama hasta que conteste
+            try:
+                self.conn = Client(direccion, authkey=clave.encode("ascii"))
+                break
+            except (FileNotFoundError, ConnectionRefusedError, OSError):
+                if self.proc.poll() is not None:
+                    return "el proceso del armado se cerró al arrancar (código %s)" % self.proc.returncode
+                if time.time() - t0 > ESPERA_CONECTAR_S:
+                    self.matar()
+                    return "el proceso del armado no contestó en %d s" % ESPERA_CONECTAR_S
+                time.sleep(0.1)
+        self.conn.send(("hacer", nombre, op))
+        return None
+
+    @staticmethod
+    def _cmd(direccion):
+        if getattr(sys, "frozen", False):
+            return [sys.executable, "--trabajo", direccion]
+        return [sys.executable, os.path.join(rutas.PROGRAMA, "interfaz", "trailer_xv.py"), "--trabajo", direccion]
+
+    def recibir(self, espera=0.25):
+        """Un mensaje del hijo, None si no llegó nada en `espera`, o ("cerrado", código) si el hijo ya no está."""
+        try:
+            if self.conn.poll(espera):
+                return self.conn.recv()
+        except (EOFError, OSError, BrokenPipeError):
+            pass
+        else:
+            if self.proc.poll() is None:
+                return None
+        try:
+            codigo = self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            codigo = None
+        return ("cerrado", codigo)
+
+    def parar(self):
+        if self._parado or self.conn is None:
+            return
+        self._parado = True
+        try:
+            self.conn.send(("parar",))
+        except (OSError, BrokenPipeError, EOFError):
+            pass
+
+    def matar(self):
+        """El armado y lo que él arrancó (vigía, oído, IA, ffmpeg)."""
+        p = self.proc
+        if p is not None and p.poll() is None:
+            try:
+                import apagar
+                apagar.matar_arbol(p.pid)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+
+    def cerrar(self):
+        try:
+            if self.conn is not None:
+                self.conn.close()
+        except Exception:
+            pass
+
+
+# ==================================================================================================== el hijo
+class _AlCanal(logging.Handler):
+    """Lo que el armado anota en el registro va a la ventana (ella lo escribe)."""
+
+    def __init__(self, enviar):
+        super().__init__()
+        self.enviar = enviar
+
+    def emit(self, record):
+        try:
+            self.enviar(("reg", record.levelno, record.getMessage()))
+        except Exception:
+            pass
+
+
+def hijo(direccion):
+    """El proceso del armado: espera a la ventana, hace lo pedido y le cuenta todo. Devuelve el código de salida."""
+    from multiprocessing.connection import Listener
+    clave = os.environ.get("TRAILER_TRABAJO_CLAVE", "").encode("ascii")
+    if not clave:
+        return 3
+    try:
+        import faulthandler                          # si DaVinci tumba este Python, queda la pila (fallo_nativo.log)
+        os.makedirs(os.path.dirname(rutas.REGISTRO), exist_ok=True)
+        faulthandler.enable(open(os.path.join(os.path.dirname(rutas.REGISTRO), "fallo_nativo.log"), "a",
+                                 encoding="utf-8"), all_threads=True)
+    except Exception:
+        pass
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    listener = Listener(direccion, authkey=clave)
+    vigia = threading.Timer(ESPERA_CONECTAR_S, lambda: os._exit(4))     # la ventana no vino: nadie espera esto
+    vigia.daemon = True
+    vigia.start()
+    conn = listener.accept()
+    vigia.cancel()
+    candado = threading.Lock()
+
+    def enviar(m):
+        with candado:
+            try:
+                conn.send(m)
+            except (pickle.PicklingError, TypeError, AttributeError):
+                if m and m[0] == "fin":              # un resultado raro: como texto
+                    conn.send(("fin", json.loads(json.dumps(m[1], default=str))))
+                else:
+                    raise
+
+    import registro
+    registro._log.handlers[:] = [_AlCanal(enviar)]
+    registro._log.setLevel(logging.INFO)
+
+    def gancho(tipo, valor, tb):
+        import traceback
+        registro.error("Error no atrapado (armado):\n%s" % "".join(traceback.format_exception(tipo, valor, tb)))
+    sys.excepthook = gancho
+    threading.excepthook = lambda a: None if a.exc_type is SystemExit else gancho(a.exc_type, a.exc_value,
+                                                                                   a.exc_traceback)
+    _, nombre, op = conn.recv()
+
+    def oir():                                       # «Cancelar» o la ventana cerrada: se para en el siguiente aviso
+        while True:
+            try:
+                m = conn.recv()
+            except (EOFError, OSError):
+                rutas.PARAR.set()
+                return
+            if m and m[0] == "parar":
+                rutas.PARAR.set()
+    threading.Thread(target=oir, name="oir_ventana", daemon=True).start()
+
+    principal = threading.current_thread()
+
+    def log(m):
+        if rutas.PARAR.is_set() and threading.current_thread() is principal:
+            raise rutas.Detenido()
+        enviar(("linea", str(m)))
+
+    def avance(p, t):
+        enviar(("avance", int(p), str(t)))
+
+    import traceback
+    import motor
+    try:
+        if nombre not in FUNCIONES:
+            raise RuntimeError("trabajo desconocido: %s" % nombre)
+        res = getattr(motor, nombre)(log, avance, **op)
+        enviar(("fin", res))
+    except rutas.Detenido:
+        enviar(("cancelado",))
+    except BaseException as ex:                      # (un SystemExit dentro de build_trailers tambien se cuenta)
+        texto = str(ex) if isinstance(ex, Exception) else "el armado se detuvo (%s)" % ex.__class__.__name__
+        enviar(("fallo", texto, traceback.format_exc()))
+    try:
+        time.sleep(0.2)                              # que el último mensaje salga antes de cerrar
+        conn.close()
+    except Exception:
+        pass
+    return 0

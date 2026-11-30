@@ -96,3 +96,17 @@ $subir = @($exe) + @($dmgs.Values) + @($json)
 gh release create "v$ver" --repo $REPO_VERSIONES --title "Tráiler automático $ver" --notes $Notas --latest @subir
 if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el release" }
 Paso "Publicada: https://github.com/$REPO_VERSIONES/releases/tag/v$ver (los programas instalados la toman en menos de 4 h)"
+
+# (1.9.19) Correo a cada cliente con licencia: «salió la versión X». La clave de admin de la web (ADMIN_CLAVE de pagos/config.php)
+# va en ~/TrailerAutomatico_claves/admin_web.txt (NUNCA en el repo). Sin ese archivo, solo se avisa en el programa.
+$adminWeb = "$HOME\TrailerAutomatico_claves\admin_web.txt"
+if (Test-Path $adminWeb) {
+    Paso "Correo de la versión nueva a los clientes"
+    try {
+        $r = Invoke-RestMethod -Method Post -Uri "https://cinemaproductions.shop/pagos/avisar_version.php" -TimeoutSec 120 `
+            -Body @{ admin = (Get-Content $adminWeb -Raw).Trim(); version = $ver; notas = $Notas }
+        Write-Host "  Correos enviados: $($r.enviados) (ya avisados: $($r.ya_avisados))"
+    } catch { Write-Warning "No se pudo mandar el correo de la versión nueva: $_" }
+} else {
+    Write-Host "  (sin ${adminWeb}: no se manda correo; el programa la anuncia solo)"
+}

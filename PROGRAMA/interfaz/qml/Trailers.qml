@@ -18,7 +18,9 @@ Item {
     // las listas solo se renuevan si cambian (si no, el Repeater rehace las tarjetas y repite su entrada)
     property var estilosL: []
     property var introsL: []
+    property var propiasL: []
     onDChanged: {
+        if (JSON.stringify(d.propias || []) !== JSON.stringify(propiasL)) propiasL = d.propias || []
         if (JSON.stringify(d.estilos || []) !== JSON.stringify(estilosL)) estilosL = d.estilos || []
         if (JSON.stringify(d.intros || []) !== JSON.stringify(introsL)) introsL = d.intros || []
         carrusel.alDato()
@@ -113,6 +115,77 @@ Item {
                         cursorShape: tarjetaP.hay ? Qt.PointingHandCursor : Qt.ArrowCursor
                         onClicked: if (tarjetaP.hay && !tarjetaP.elegida) raiz.accion("plantilla", tarjetaP.n) }
                 }
+            }
+        }
+
+        // ---------------------------------------------------------------- (26-nov) TUS plantillas de tráiler
+        // La persona: «en la página de Tráiler deja un apartado donde pueda subir mi plantilla y ya tú la armas
+        // directamente». d.propias = [{nombre, dur, planos, portada, marcada}]; accion("plantilla_propia", nombre) la
+        // marca o desmarca; accion("agregar_plantilla", 0) abre el selector de videos. Tambien se puede SOLTAR un video.
+        Item { width: col.width; height: px(84)
+            Seccion { anchors.verticalCenter: parent.verticalCenter; texto: "Tus plantillas de tráiler"; icono: "claqueta" } }
+        Text { width: col.width; wrapMode: Text.WordWrap; color: "#9DB0B6"
+            text: "Sube un video horizontal (un tráiler que te guste): el programa detecta sus cortes y arma tus tomas con "
+                  + "su música. Las marcadas se arman junto con lo demás."
+            font.family: raiz.familia; font.pixelSize: px(26) }
+        Flow {
+            id: filaPropias
+            width: col.width; spacing: px(22)
+            readonly property real ancho: Math.max(px(360), (col.width - spacing * 3) / 4)
+            Repeater {
+                model: raiz.propiasL
+                Rectangle {
+                    id: tarjetaT
+                    readonly property bool marcada: !!modelData.marcada
+                    width: filaPropias.ancho; height: width * 9 / 16 + px(86); radius: px(24)
+                    color: marcada ? Qt.rgba(0.17, 0.82, 0.55, 0.16) : (zonaT.containsMouse ? Qt.rgba(1, 1, 1, 0.07)
+                                                                                          : Qt.rgba(1, 1, 1, 0.04))
+                    border.width: marcada ? px(4) : px(2)
+                    border.color: marcada ? "#3BEE9F" : Qt.rgba(0.85, 0.69, 0.36, 0.45)
+                    scale: zonaT.pressed ? 0.98 : 1
+                    property bool lista: false                 // entra fundiendose
+                    opacity: lista ? 1 : 0
+                    Component.onCompleted: lista = true
+                    Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                    Behavior on color { ColorAnimation { duration: 220 } }
+                    Behavior on border.color { ColorAnimation { duration: 220 } }
+                    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Rectangle {
+                        id: marcoT
+                        x: px(10); y: px(10); width: parent.width - px(20); height: width * 9 / 16
+                        radius: px(16); color: "#101418"; clip: true
+                        Image { anchors.fill: parent; source: modelData.portada || ""; asynchronous: true
+                            fillMode: Image.PreserveAspectCrop; sourceSize.width: 640 }
+                    }
+                    Text { x: px(20); y: marcoT.y + marcoT.height + px(8); width: parent.width - px(40)
+                        text: modelData.titulo || modelData.nombre; color: "white"; elide: Text.ElideRight
+                        font.family: raiz.familia; font.pixelSize: px(28); font.weight: Font.Bold }
+                    Text { x: px(20); y: marcoT.y + marcoT.height + px(44); width: parent.width - px(40)
+                        text: modelData.detalle || ""; color: tarjetaT.marcada ? "#3BEE9F" : "#9DB0B6"
+                        elide: Text.ElideRight; font.family: raiz.familia; font.pixelSize: px(22) }
+                    MouseArea { id: zonaT; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: raiz.accion("plantilla_propia", modelData.nombre) }
+                }
+            }
+            Rectangle {
+                id: masT
+                width: filaPropias.ancho; height: width * 9 / 16 + px(86); radius: px(24)
+                color: zonaM.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.03)
+                border.width: px(2); border.color: Qt.rgba(0.85, 0.69, 0.36, 0.55)
+                scale: zonaM.pressed ? 0.98 : 1
+                Behavior on color { ColorAnimation { duration: 220 } }
+                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Column {
+                    anchors.centerIn: parent; spacing: px(10)
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "+"; color: "#E2B04F"
+                        font.family: raiz.familia; font.pixelSize: px(84); font.weight: Font.Light }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Subir mi plantilla"; color: "white"
+                        font.family: raiz.familia; font.pixelSize: px(30); font.weight: Font.Bold }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "o suelta aquí el video"
+                        color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(22) }
+                }
+                MouseArea { id: zonaM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: raiz.accion("agregar_plantilla", 0) }
             }
         }
 
@@ -251,6 +324,12 @@ Item {
         }
     }
 
+    // (26-nov) soltar un video en la pagina = subirlo como plantilla de tráiler
+    DropArea {
+        anchors.fill: parent
+        onDropped: (drop) => { if (drop.hasUrls) { raiz.soltado(drop.urls); drop.accept() } }
+    }
+
     component Seccion: Row {
         property string texto: ""
         property string icono: ""
@@ -324,7 +403,8 @@ Item {
                         color: p.dato[2] }
                     Rectangle { x: parent.width * 0.5 - width / 2; y: parent.height * 0.18; width: px(10); height: parent.height * 0.12
                         radius: width / 2; color: Qt.rgba(1, 1, 1, 0.6) }
-                    RotationAnimation on rotation { running: raiz.activa && (p.elegida && p.visible) && (typeof quieto === "undefined" || !quieto); loops: Animation.Infinite
+                    // (1.9.12) en reposo se DETIENE donde va (paused) y sigue desde ahi: antes volvia a empezar de un salto
+                    RotationAnimation on rotation { running: (p.elegida && p.visible) && (typeof quieto === "undefined" || !quieto); paused: running && !raiz.activa; loops: Animation.Infinite
                         from: 0; to: 360; duration: 14000 }
                 }
                 // el icono grande del estilo

@@ -20,6 +20,7 @@ Item {
     property string plantillasDetalle: ""
     property bool trailerOn: true
     property string trailerDetalle: ""
+    property bool activa: true      // (1.9.12) barra_qml la pone: ventana en uso (piezas.en_uso); sin uso, sin destello
     signal nombreClic()
     signal plantillasClic()
     signal trailerClic()
@@ -133,30 +134,31 @@ Item {
                 encima: zona.containsMouse
                 apretado: zona.pressed
             }
-            Item {
+            // (1.9.12, MEDIDO: mientras cruzaba, la barra se renderizaba ~150 veces por segundo y la ventana entera se
+            // componia otras tantas) el destello era una franja recortada con una capa y su mascara (MultiEffect): cada
+            // cuadro la capa pedia otro. Ahora es UNA pastilla cuyo degradado se mueve: la recorta su propio radio,
+            // sin capas. Por fraccion (f), no por pixeles, y se desvanece al entrar y al salir.
+            Rectangle {
+                id: destello
                 anchors.fill: parent
-                layer.enabled: pastillaT.visible
-                layer.effect: MultiEffect { maskEnabled: true; maskSource: mascaraT }
-                Rectangle {
-                    width: pastillaT.height * 0.9; height: pastillaT.height * 2.2
-                    y: -pastillaT.height * 0.6
-                    rotation: 18
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0) }
-                        GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.38) }
-                        GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-                    }
-                    SequentialAnimation on x {
-                        running: seg.verde && seg.visible && (typeof quieto === "undefined" || !quieto)   // (1.8.4)
-                        loops: Animation.Infinite
-                        NumberAnimation { from: -pastillaT.height * 1.5; to: pastillaT.width + pastillaT.height; duration: 1400; easing.type: Easing.InOutQuad }
-                        PauseAnimation { duration: 2600 }
-                    }
+                radius: height / 2
+                property real f: 0
+                readonly property real k: Math.max(0, Math.min(1, Math.min(f, 1 - f) / 0.16))
+                visible: k > 0.01
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: Math.max(0, destello.f - 0.16); color: Qt.rgba(1, 1, 1, 0) }
+                    GradientStop { position: Math.max(0.001, Math.min(0.999, destello.f)); color: Qt.rgba(1, 1, 1, 0.34 * destello.k) }
+                    GradientStop { position: Math.min(1, destello.f + 0.16); color: Qt.rgba(1, 1, 1, 0) }
                 }
+                SequentialAnimation on f {
+                    running: raiz.activa && seg.verde && seg.visible && (typeof quieto === "undefined" || !quieto)   // (1.8.4)
+                    loops: Animation.Infinite
+                    NumberAnimation { from: 0; to: 1; duration: 1400; easing.type: Easing.InOutQuad }
+                    PauseAnimation { duration: 2600 }
+                }
+                onVisibleChanged: if (!visible && !raiz.activa) f = 0
             }
-            Item { id: mascaraT; anchors.fill: parent; layer.enabled: pastillaT.visible; visible: false
-                Rectangle { anchors.fill: parent; radius: height / 2 } }
         }
 
         // el foco de luz que sigue al raton

@@ -158,7 +158,20 @@ def listar(base):
                         vistos.add(clave)
                 except OSError:
                     pass
+    # (26-nov, ERROR GRAVE visto por la persona: «en las plantillas todavía salen tomas de las plantillas originales...
+    # nunca debe pasar eso») Tres de los videos de plantilla que bajo (descarga.mp4...) quedaron tambien dentro de
+    # 1 MATERIAL/VIDEOS: el programa los tomo como tomas del evento y salieron en los videos terminados. El video de una
+    # plantilla (el mismo archivo que la «referencia» de cualquier plantilla, de la persona o de fabrica) NUNCA es
+    # material: se saca aqui, donde nace la lista, este donde este y se llame como se llame. El archivo no se toca.
+    fuera = [r for _, r in out if rutas.es_video_de_plantilla(r)]
+    listar.de_plantilla = fuera
+    if fuera:
+        sacar = set(fuera)
+        out = [(t, r) for t, r in out if r not in sacar]
     return out
+
+
+listar.de_plantilla = []
 
 
 def no_compatibles(base=None):
@@ -1389,6 +1402,7 @@ def clasificar(items, base, log=print):
                                   datetime.timedelta(minutes=x)).isoformat(timespec="seconds")
                     it["momento"] = m
                     it["por"] = "contenido"
+    avisos += _sonido_desmentido(items)
     _segun_lo_que_ve(items, fecha)
     # excepciones a mano, descartes, zonas inutiles y videos largos que cruzan de un momento a otro
     for it in items:
@@ -1419,7 +1433,14 @@ def clasificar(items, base, log=print):
     # cabeza, gente sin cabeza o sin ninguna cara), la toma entera; si sirve una parte, el armado usa solo esa parte
     def _razon(it):
         ia = it.get("ia") or {}
-        if ia.get("util") is False:
+        # (26-nov) a la grabada con el celular acostado la IA la vio de lado y por eso dijo «no sirve» (el corte del
+        # pastel, el baile): enderezada si sirve; la sigue pudiendo sacar la revision cuadro a cuadro por otros motivos
+        # (26-nov, VISTO en un armado de la persona: «VIDEO VERTICAL 007 (Dron sobre paisaje al atardecer)» fuera por
+        # «no sirve») una AEREA no lleva gente y la IA la daba por inutil («no se ve a nadie»): si la IA misma dice que
+        # es de dron (su etiqueta «dron» o su descripcion), no se saca por eso, aunque el archivo no venga de un dron
+        aerea = it.get("tipo") == "dron" or "dron" in (ia.get("etiquetas") or []) or \
+            any(x in str(ia.get("escena") or "").lower() for x in ("dron", "aére", "aere", "desde el aire"))
+        if ia.get("util") is False and not it.get("ladeada") and not aerea:
             return ia.get("escena", "")
         try:
             import vision_ia
@@ -1450,11 +1471,19 @@ def clasificar(items, base, log=print):
                     if len(x) > 3 and x[2] is False and x[3] == "de_cabeza":
                         x[2] = True
             elif it["girar"] in (90, 270):
-                it["descartar"], it["por_descarte"] = True, "grabada de lado (el celular marcó mal la rotación)"
+                # (26-nov, la persona: «veo tomas que pones en vertical y son horizontales») son tomas grabadas con el
+                # celular ACOSTADO que el archivo marca como verticales: antes quedaban fuera; ahora se enderezan en la
+                # linea horizontal (build_trailers.vestir_verticales: giro + llenar el cuadro) y solo quedan fuera del
+                # 9:16 y de las plantillas. Sus cuadros «de cabeza» del analisis valen (la IA la vio acostada).
+                it["ladeada"] = it["girar"]
+                for x in (it.get("ia") or {}).get("instantes") or []:
+                    if len(x) > 3 and x[2] is False and x[3] == "de_cabeza":
+                        x[2] = True
                 ladeadas.append(it["nombre"])
         if ladeadas:
-            avisos.append("%d tomas grabadas de lado quedan fuera (el celular marcó mal la rotación): %s" % (
-                len(ladeadas), ", ".join(ladeadas[:4]) + ("…" if len(ladeadas) > 4 else "")))
+            avisos.append("%d tomas grabadas con el celular acostado (el archivo las marca verticales): se enderezan y "
+                          "entran como horizontales: %s" % (
+                              len(ladeadas), ", ".join(ladeadas[:4]) + ("…" if len(ladeadas) > 4 else "")))
     except Exception as ex:
         log("Aviso: no se pudo mirar la orientación de las tomas (%s)" % ex)
     hdr = [it for it in items if it.get("hdr")]
@@ -1692,6 +1721,7 @@ def _metadatos_visibles(cache, items, log, fecha=None):
                     os.replace(p + ".tmp", p)
         except Exception:
             pass
+        rutas.olvidar_guardado()                 # (26-nov) y lo que ya estaba leido en memoria, con las claves viejas
         try:                                     # el proxy lleva en su nombre la huella de nombre + tamaño
             for ruta, antes, ahora in cambios:
                 for viejo in (rutas.ruta_proxy(ruta, antes), rutas.ruta_proxy_vieja(ruta, antes)):
@@ -2247,6 +2277,37 @@ def _en_orden(seq, prohibidos=()):
     return [MOMENTOS[k] for k in out]
 
 
+SONIDO_CONTRA = 3           # tomas que la IA vio en otro momento para dudar de una hora sacada por el sonido
+
+
+def _sonido_desmentido(items):
+    """(26-nov, VISTO en la boda del 14-nov) Una camara puesta en hora por el SONIDO (_sincronizar_por_audio) con un
+    desfase falso: 2 coincidencias casuales la dejaron 2 h 17 min tarde, y 4 tomas en las que la IA ve maquillaje y el
+    vestido cayeron en plena misa; el orden del dia las paso a IGLESIA y entraron al capitulo de la ceremonia. (La
+    prueba: «el novio entrega el ramo» en esa camara a las 14:57 y en el iPhone a las 12:39.)
+    Si con esa hora el orden del dia contradice a la IA en SONIDO_CONTRA tomas o mas de la camara, y en su propio orden
+    (el de su reloj, que corre bien aunque marque otra fecha) contradice al menos SONIDO_CONTRA menos, la hora del
+    sonido no vale: la camara vuelve a «dudoso» y _segun_lo_que_ve la reparte por lo que se ve, en su orden."""
+    avisos = []
+    por_sonido = [i for i in items if i.get("reloj") == "audio" and i["tipo"] != "foto"]
+    for camara, g in _grupos(por_sonido).items():
+        if sum(1 for i in g if (i.get("ia") or {}).get("momento") in MOMENTOS) < SONIDO_CONTRA:
+            continue
+        suyas = {id(i) for i in g}
+
+        def contra(seq):
+            return sum(1 for it, m in zip(seq, _en_orden(seq)) if id(it) in suyas
+                       and (it.get("ia") or {}).get("momento") in MOMENTOS and it["ia"]["momento"] != m)
+        juntas = contra(sorted([i for i in items if i.get("reloj") != "dudoso"], key=lambda i: i["hora"]))
+        sola = contra(sorted(g, key=lambda i: (i.get("hora_camara") or i["hora"], i["nombre"])))
+        if juntas >= SONIDO_CONTRA and juntas - sola >= SONIDO_CONTRA:
+            for i in g:
+                i["reloj"] = "dudoso"
+            avisos.append("%s: la hora que saqué por el sonido no cuadra con lo que se ve (%d tomas quedaban en otro "
+                          "momento): la ordené por lo que se ve." % (camara, juntas))
+    return avisos
+
+
 def _segun_lo_que_ve(items, fecha):
     """(1.5.7) Lo que ve la IA local manda sobre la hora y el color (que siempre repartian tres momentos, aunque el evento
     no tuviera maquillaje). Las tomas que la IA no sabe (OTRO) y tienen el reloj dudoso toman el momento de sus vecinas.
@@ -2368,6 +2429,12 @@ def _resumen_log(items, log):
 
 def analizar(base=DEF_BASE, log=print, hilos=4):
     lista = listar(base)
+    if listar.de_plantilla:
+        log("AVISO: %d video%s de PLANTILLA entre el material (%s): no se usa%s como toma%s del evento. Un video de "
+            "plantilla se sube en Plantillas o en Tráilers, no en el material." % (
+                len(listar.de_plantilla), "" if len(listar.de_plantilla) == 1 else "s",
+                ", ".join(os.path.basename(r) for r in listar.de_plantilla[:4]),
+                "" if len(listar.de_plantilla) == 1 else "n", "" if len(listar.de_plantilla) == 1 else "s"))
     if not lista:
         log("No hay material: suelta la carpeta del evento (fotos JPG y videos).")
         return {"fecha": None, "items": [], "huella": "", "clasificacion": {}, "avisos": [], "camaras": []}

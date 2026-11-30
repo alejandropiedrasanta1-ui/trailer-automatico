@@ -11,7 +11,7 @@ Los iconos son los mismos de la ventana (piezas.icono) por un proveedor de image
 import os
 import sys
 
-from PySide6.QtCore import Qt, QUrl, QTimer
+from PySide6.QtCore import Qt, QUrl, QTimer, QPoint
 
 import rutas
 import piezas
@@ -102,6 +102,18 @@ class BarraQML:
         self.raiz.plantillasClic.connect(al_plantillas)
         self.raiz.trailerClic.connect(al_trailer)
         self.reescalar()
+        # (1.9.12) el destello que cruza los botones verdes solo con la ventana en uso (piezas.en_uso)
+        self.t = QTimer(self.widget, interval=500)
+        self.t.timeout.connect(self._uso)
+        self.t.start()
+
+    def _uso(self):
+        try:
+            v = self.widget.isVisible() and piezas.en_uso(self.widget)
+            if bool(self.raiz.property("activa")) != v:
+                self.raiz.setProperty("activa", v)
+        except Exception:
+            pass
 
     def reescalar(self):
         px = piezas.px
@@ -396,6 +408,7 @@ class PaginaQML:
         if soltar is not None:
             self.raiz.soltado.connect(lambda urls: soltar([QUrl(u).toLocalFile() for u in urls]))
         self._ultimo = None
+        self.k, self.encaja, self._c = 1.0, False, None    # encajar(): cuánto se encogió; _c = alto / escala
         self.raiz.implicitHeightChanged.connect(self._alto)
         self.t = QTimer(self.widget, interval=400)
         self.t.timeout.connect(self.sincronizar)
@@ -417,8 +430,11 @@ class PaginaQML:
         # sus animaciones infinitas (vinilo, puntos, brillos) corrian 60 veces por segundo en las 4 pestañas
         vis = self.widget.isVisible()
         try:
-            if self.raiz.property("activa") is not None and bool(self.raiz.property("activa")) != vis:
-                self.raiz.setProperty("activa", vis)
+            # (1.9.12, MEDIDO: Ajustes y Tráilers renderizaban 62 veces por segundo sin que nadie los tocara) los
+            # adornos que se repiten, solo con la ventana EN USO (con el foco y el raton movido hace poco)
+            viva = vis and piezas.en_uso(self.widget)
+            if self.raiz.property("activa") is not None and bool(self.raiz.property("activa")) != viva:
+                self.raiz.setProperty("activa", viva)
         except Exception:
             pass
         if not forzar and not vis:
@@ -433,6 +449,10 @@ class PaginaQML:
         if forzar or txt != self._ultimo:
             self._ultimo = txt
             self.raiz.setProperty("d", d)
+            # (29-nov) con datos nuevos el contenido puede crecer sin que el QML avise de su alto (_alto_real)
+            QTimer.singleShot(0, self._alto)
+            if self.encaja:
+                QTimer.singleShot(30, self.encajar)
 
     def entrar(self, dx=0):
         """dx: (1.7.8) +1 la pagina entra desde la derecha (pestaña de mas adelante), -1 desde la izquierda."""
@@ -441,9 +461,30 @@ class PaginaQML:
         self.sincronizar(forzar=True)
         self.raiz.entrar(dx)
         QTimer.singleShot(0, self._alto)
+        if self.encaja:
+            QTimer.singleShot(0, self.encajar)
+
+    def _alto_real(self):
+        """El alto que la página necesita. (29-nov, MEDIDO en Ajustes con la ventana maximizada en 3440 x 1440: su
+        implicitHeight decía 960 —el de antes de que «Rendimiento» recibiera sus filas— y las dos filas de tarjetas
+        medían 1034 + el margen: Qt no volvía a calcularlo y la fila de abajo salía cortada aunque sobrara sitio) Lo
+        que diga el QML o, si su contenido llega más abajo, hasta donde llega más el margen de abajo."""
+        h = float(self.raiz.property("implicitHeight") or 1)
+        if not self.encaja:
+            # solo en las páginas que encajan (Ajustes: dos filas y nada más). En Tráilers y Plantillas hay piezas
+            # que llenan toda la página (soltar archivos): su fondo ES el alto y la página crecería en cada vuelta
+            return max(1, int(h))
+        try:
+            cr = self.raiz.childrenRect()
+            fondo = cr.y() + cr.height()
+            if fondo > h - 1:
+                h = fondo + round(40 * piezas.ESCALA * self.k)
+        except Exception:
+            pass
+        return max(1, int(h))
 
     def _alto(self):
-        h = max(1, int(self.raiz.property("implicitHeight")))
+        h = self._alto_real()
         q = self.widget
         if q.isVisible() and q.height() == h:      # (como TrabajoQML) que rehaga su lienzo si cambio escondido
             q.setFixedHeight(h + 1)
@@ -458,5 +499,75 @@ class PaginaQML:
             self._escala_vieja = True
             return
         self._escala_vieja = False
-        self.raiz.setProperty("escala", piezas.ESCALA)
+        if self.encaja and self.widget.isVisible():
+            k = self._k_justo()                      # de una vez con la escala nueva: un solo reacomodo
+            if k is not None:
+                self.k = k
+        self._poner_escala()
         self._alto()
+        if self.encaja:
+            self._repasar_luego(3)
+
+    ENCAJE_MIN = 0.70                              # lo más que se encoge una página para caber a lo alto
+
+    def _poner_escala(self):
+        import time
+        self._t_escala = time.monotonic()
+        self.raiz.setProperty("escala", piezas.ESCALA * self.k)
+
+    def _k_justo(self):
+        """Cuánto hay que encoger la página para que quepa a lo alto en su zona (1 = nada), o None si no se sabe.
+        El alto de la página es proporcional a su escala: se mide UNA vez con la página asentada (alto / escala) y con
+        eso se calcula el k de cualquier ventana sin reacomodar para probar. (MEDIDO al maximizar: probar y volver a
+        medir hasta asentarse eran hasta 8 reacomodos seguidos y un congelón de 216 ms.)"""
+        import time
+        q = self.widget
+        zona = q.parentWidget()
+        while zona is not None and not hasattr(zona, "viewport"):
+            zona = zona.parentWidget()
+        if zona is None or zona.widget() is None:
+            return None
+        e = float(self.raiz.property("escala") or 0)
+        # recién cambiada la escala el QML aún no se reacomodó: vale la medida guardada
+        if e > 0 and (self._c is None or time.monotonic() - getattr(self, "_t_escala", 0.0) > 0.15):
+            self._c = self._alto_real() / e
+        if not self._c:
+            return None
+        # lo que hay encima del QML en su página (márgenes) y un respiro abajo no se encogen
+        arriba = max(0, q.mapTo(zona.widget(), QPoint(0, 0)).y())
+        hay = zona.viewport().height() - arriba - round(24 * piezas.ESCALA) - 2
+        return max(self.ENCAJE_MIN, min(1.0, hay / (self._c * piezas.ESCALA)))
+
+    def encajar(self):
+        """(29-nov, la persona, con la ventana maximizada en 3440 x 1440: «se corta, mejora la adaptabilidad en mis
+        monitores y en diferentes pantallas»; Ajustes tiene dos filas de tarjetas y, donde manda el ALTO de la ventana
+        —pantallas anchas—, la de abajo quedaba cortada) Una página con encaja = True se encoge lo justo (hasta
+        ENCAJE_MIN) para verse ENTERA en su zona; si ni así cabe, se desplaza como siempre. Con sitio vuelve a 1."""
+        if not self.encaja or not self.widget.isVisible():
+            return
+        k = self._k_justo()
+        if k is not None and abs(k - self.k) > 0.012:
+            self.k = k
+            self._poner_escala()
+            self._repasar_luego(max(0, getattr(self, "_repasos", 3) - 1))
+        else:
+            self._alto()
+
+    def _repasar_luego(self, quedan):
+        """El QML se reacomoda en su cuadro siguiente: hasta entonces su alto es el de ANTES (visto en 1366 x 728:
+        la página quedaba 138 px más alta que su contenido). Un repaso 220 ms después pone el alto de verdad y, si
+        la cuenta no salió exacta (los textos que se parten en dos renglones no encogen en proporción), afina; como
+        mucho `quedan` veces, separadas, nunca seguidas."""
+        self._repasos = quedan
+        if getattr(self, "_repaso", False):
+            return
+        self._repaso = True
+        QTimer.singleShot(220, self._repasar)
+
+    def _repasar(self):
+        self._repaso = False
+        if not self.widget.isVisible():
+            return
+        self._alto()
+        if self._repasos > 0:
+            self.encajar()

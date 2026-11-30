@@ -258,6 +258,10 @@ def _arrancar():
             _vivo["proc"] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                              stderr=subprocess.DEVNULL, creationflags=rutas.SIN_VENTANA,
                                              env=dict(os.environ, TRAILER_DATOS=rutas.DATOS))
+            try:
+                __import__("apagar").anotar(_vivo["proc"].pid, "vigía de DaVinci")
+            except Exception:
+                pass
         except OSError:
             _vivo["proc"] = None
 

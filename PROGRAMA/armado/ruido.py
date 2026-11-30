@@ -41,12 +41,64 @@ UMBRALES = (5.0, 9.0, 16.0, 28.0)
 LUMA_MEDIOS = 0.32                          # tope de la limpieza de luz fuera de las sombras (19-nov: 0,40 -> 0,32, mas textura de piel y pelo; con la nitidez, mismo grano)
 # (19-nov, la persona: «un poco de nitidez») realce de bordes por nivel: (fuerza, umbral del ruido que queda). Mas en las
 # tomas limpias, casi nada en las ruidosas (ahi realzaria el grano). TOPE: lo maximo que mueve un pixel (sin halos).
-NITIDEZ = {1: (0.55, 0.004), 2: (0.45, 0.005), 3: (0.32, 0.007), 4: (0.20, 0.010), 5: (0.10, 0.014)}
+# (26-nov, la persona: «mejora la nitidez... resultados más bonitos») un 30 % más de realce en las tomas limpias y con
+# poco ruido, algo más en las medias, y el tope un poco más alto; en las muy ruidosas casi igual (realzaría el grano).
+# Antes: {1: 0.55, 2: 0.45, 3: 0.32, 4: 0.20, 5: 0.10}, tope 0,035.
+# (26-nov, noche, la persona: «quita la nitidez, ya que Ultra Sharpen es mejor; si no, el monte o cosas así se ven muy
+# falso») el realce de bordes del DCTL queda en CERO en todos los niveles: la nitidez la pone el UltraSharpen de DaVinci
+# (nitidez_davinci). Lo de la tarde (0,72 / 0,58 / 0,38 / 0,22 / 0,10, tope 0,045) hacía el follaje artificial.
+# (26-nov, más tarde, la persona tras ver la muestra: «quita el UltraSharpen y solo deja la nitidez en 15») la nitidez
+# vuelve a ser la del programa, suave: 0,15 en todos los niveles (0,10 en el de más ruido, como antes, para no marcar
+# el grano); el UltraSharpen queda APAGADO (TRAILER_ULTRA=1 lo enciende para probar).
+NITIDEZ = {1: (0.15, 0.004), 2: (0.15, 0.005), 3: (0.15, 0.007), 4: (0.15, 0.010), 5: (0.10, 0.014)}
 TOPE_NITIDEZ = 0.035
+# UltraSharpen de DaVinci Studio (ResolveFX). DaVinci 21 deja AÑADIR un efecto a un clip por la API
+# (TimelineItem.AddEffect("ofx", id), ids en Resolve.GetEffectsList) pero NO cambiar sus valores: entra con los de
+# fábrica. El id va en el idioma de DaVinci («Resolve FX/ResolveFX – Nitidez/UltraSharpen»): se busca por el nombre.
+ULTRA_SHARPEN = os.environ.get("TRAILER_ULTRA", "0") == "1"      # apagado de fábrica: la persona no lo quiere
+ULTRA_NOMBRES = ("ultrasharpen", "ultra sharpen")
+_ULTRA = {"id": None, "buscado": False}
+
+
+def buscar_ultra(resolve=None):
+    """El id del UltraSharpen en este DaVinci (None si no lo trae: versión gratuita o anterior a la 21)."""
+    if _ULTRA["buscado"]:
+        return _ULTRA["id"]
+    try:
+        if resolve is None:
+            import DaVinciResolveScript as dvr
+            resolve = dvr.scriptapp("Resolve")
+        for e in resolve.GetEffectsList("video") or []:
+            if e.get("category") == "ofx" and str(e.get("name") or "").strip().lower() in ULTRA_NOMBRES:
+                _ULTRA["id"] = e.get("id")
+                break
+        _ULTRA["buscado"] = True
+    except Exception:
+        pass                                     # sin conexión todavía: se busca otra vez en el próximo clip
+    return _ULTRA["id"]
+
+
+def nitidez_davinci(item):
+    """Pone el UltraSharpen de DaVinci en el clip de video (una sola vez). True si quedó puesto."""
+    if not ULTRA_SHARPEN:
+        return False
+    try:
+        if not es_video(item):
+            return False
+        ide = buscar_ultra()
+        if not ide:
+            return False
+        for e in item.GetEffects("ofx") or []:
+            if str((e.GetInfo() or {}).get("name") or "").strip().lower() in ULTRA_NOMBRES:
+                return True
+        return item.AddEffect("ofx", ide) is not None
+    except Exception:
+        return False
 NIVEL_SIN_MEDIDA = 2                        # si un video no se pudo medir
 DRX_DESDE = 3                               # (1.9.3) el ajuste de DaVinci guardado, desde «ruido medio» (N3)
 # (1.9.6, «como la foto del evento, con esa claridad y nitidez») las variantes «nítidas» (plantilla del tráiler)
-NITIDO_X, NITIDO_TOPE_X, CLARIDAD_NITIDO = 1.8, 1.6, 0.45
+NITIDO_X, NITIDO_TOPE_X, CLARIDAD_NITIDO = 1.0, 1.0, 0.45   # (26-nov) la nitidez ya no se multiplica en las plantillas
+#                                                             (era 1,8 y 1,6): 0,15 en todo, como pidió la persona
 NITIDO_POR_NIVEL = {1: 1.0, 2: 0.85, 3: 0.6, 4: 0.35, 5: 0.2}     # cuanto de lo «nítido» en cada nivel de ruido
 # (1.9.6, «mejora quitar el ruido») en las tomas con ruido alto / muy alto (GoPro de noche) los medios tonos se limpian
 # mas (LUMA_MEDIOS 0,32 dejaba el grano en la ropa oscura y las paredes); en las limpias, igual que antes
@@ -358,6 +410,7 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False):
     g = item.GetNodeGraph()
     if g is None:
         return None
+    nitidez_davinci(item)                        # (1.9.11) la nitidez: el UltraSharpen de DaVinci, no la del DCTL
     # (1.9.3) el ruido de DaVinci (temporal: el mas limpio y el mas caro de renderizar) solo donde hace falta, en las
     # tomas medidas con ruido medio o mas; las limpias siguen con el DCTL del programa (liviano)
     if drx and int(intensidad) > 0 and nivel_para(medida, intensidad) >= DRX_DESDE:

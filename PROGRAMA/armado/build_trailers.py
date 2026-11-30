@@ -264,7 +264,8 @@ PESO_HORIZONTAL_V_HD = 0.3
 def peso_formato(v):
     """Lo que vale una toma por su forma en el formato que se arma (1 = la del formato)."""
     if not VERTICAL:
-        return 1.0 if v.get("horizontal", True) else PESO_VERTICAL
+        # (26-nov) la grabada con el celular acostado (ladeada) ES horizontal: se endereza y llena el cuadro
+        return 1.0 if v.get("horizontal", True) or v.get("ladeada") else PESO_VERTICAL
     if not v.get("horizontal", True):
         return 1.0
     corto = min(float(v.get("ancho") or 1920), float(v.get("alto") or 1080))
@@ -296,7 +297,9 @@ DESPLAZO_LIMITES = (-0.04, 0.02)  # cuanto baja unos negros lechosos
 BLANCOS_LIMITES = (0.96, 1.04)    # cuanto mueve cada canal al quitar una dominante
 SAT_OBJETIVO = 0.36               # respaldo; lo normal es la saturacion tipica del propio evento (objetivo_de_saturacion)
 SAT_OBJETIVO_LIMITES = (0.28, 0.38)
-SAT_LIMITES = (0.90, 1.00)        # cuanto puede bajar la saturacion de una toma; nunca sube (1.8.7: 0,85 dejaba todo
+VIVEZA = 1.10                     # (26-nov) color un poco más vivo en todas las tomas (1.0 = como de cámara)
+SAT_TOPE_VIVO = 1.12              # y lo más que puede subir la saturación de una toma
+SAT_LIMITES = (0.90, 1.00)       # cuanto puede bajar la saturacion de una toma; nunca sube (1.8.7: 0,85 dejaba todo
                                   # gris, -18 % medido; lo muy vivo, LED y flores, ya lo calma el DCTL)
 LUZ_OSCURA = 0.30                 # (1.8.7) toma oscura (la fiesta de noche): si la pendiente no puede aclararla (trae
 POTENCIA_OSCURA = 0.88            # luces quemadas), la gamma levanta los medios hasta esto sin mover el blanco
@@ -535,6 +538,12 @@ def decisiones(items):
     """(18-nov, «Qué entra al video» de Material) Lo que la persona decidio a mano manda sobre el analisis: las tomas
     de «No la uses» (estado tomas_no) quedan fuera y las de «Úsala de todos modos» (tomas_si) vuelven a entrar aunque
     el analisis las hubiera descartado enteras (sus tramos malos siguen sin usarse)."""
+    # (1.9.10, VISTO al probar una plantilla) un análisis guardado antes de la regla «plantilla ≠ material» aún trae
+    # el video de una plantilla como toma: no entra en NINGÚN armado (tráilers y plantillas pasan por aquí)
+    try:
+        items = [i for i in items if not (i.get("ruta") and rutas.es_video_de_plantilla(i["ruta"]))]
+    except Exception:
+        pass
     try:
         est = _modulo("motor").leer_estado()
         no = {str(n).upper() for n in est.get("tomas_no") or []}
@@ -584,8 +593,8 @@ class Planificador:
             # (19-nov, la persona: «testea con tomas aéreas de dron... si es vertical, vertical») y el dron, recortado
             # al centro: un vuelo 4K llena el 9:16 de sobra (1215 x 2160) y el paisaje aguanta el recorte;
             # (1.9.1) y lo horizontal, por la franja de lo importante (pesa menos: peso_formato)
-            self.vids = [i for i in validos if not i.get("horizontal", True) or i["tipo"] == "dron"
-                         or HORIZONTAL_EN_VERTICAL]
+            self.vids = [i for i in validos if (not i.get("horizontal", True) or i["tipo"] == "dron"
+                                                or HORIZONTAL_EN_VERTICAL) and not i.get("ladeada")]   # (26-nov) acostadas: solo en 16:9
             fotos_v = [i for i in fotos if not i.get("horizontal", True)]
             if len(fotos_v) > len(INTRO_CORTES):         # alcanzan para la intro y el final
                 fotos = fotos_v
@@ -1859,6 +1868,10 @@ def cdl_para(pieza, objetivo, sat_objetivo=None, fps=24.0):
     # saturacion medida: la toma mas viva que lo tipico del evento (luces LED, flores) baja hacia eso (raiz =
     # correccion suave). NUNCA se sube: el color de camara ya viene terminado y la persona lo ve chillon.
     saturacion = _lim(((sat_objetivo or SAT_OBJETIVO) / sat) ** 0.5, *SAT_LIMITES) if sat > 0.02 else 1.0
+    # (26-nov, la persona: «colores más vivos... resultados más bonitos») encima de eso, un poco más de color en TODAS
+    # las tomas (VIVEZA): la que venía apagada sube un 10 %, la chillona (que arriba bajó a 0,90) queda como de cámara.
+    # Cambia la regla de antes («nunca se sube»): lo pidió ella; el tope evita lo chillón.
+    saturacion = min(SAT_TOPE_VIVO, saturacion * VIVEZA)
     pend = [s * g for g in gan]
     return {"NodeIndex": "1", "Slope": "%.4f %.4f %.4f" % tuple(pend), "Offset": "%.4f %.4f %.4f" % (o, o, o),
             "Power": "%.4f %.4f %.4f" % (potencia, potencia, potencia), "Saturation": "%.3f" % saturacion}
@@ -2314,6 +2327,35 @@ def _efecto_relleno():
     return None
 
 
+GIRO_LADEADA = {90: 90.0, 270: -90.0}        # it["ladeada"] (grados antihorarios para verla derecha) -> RotationAngle
+
+
+def enderezar(p, x):
+    """(26-nov) Una toma grabada con el celular ACOSTADO que el archivo marca como vertical (it['ladeada'] = 90 | 270,
+    analisis/orientacion.py): DaVinci la ve como un clip vertical con la imagen acostada. Se ajusta entera al alto de
+    la linea (Scaling = FIT: 607 x 1080 en 1920 x 1080), se gira y se agranda alto/ancho de la linea x largo/corto de
+    la toma (16/9 x ... = lo justo para llenar el cuadro, sin recortar nada en un 16:9). Sin acercar ni estabilizar
+    (como los verticales vestidos). True si quedo."""
+    it = p["item"]
+    tl_w, tl_h = 16.0, 9.0                       # solo se llama en la linea horizontal
+    try:
+        w, h = float(it.get("ancho") or 16), float(it.get("alto") or 9)
+        largo, corto = max(w, h), min(w, h)
+        # ajustada al alto mide (tl_h * corto / largo) x tl_h; girada, tl_h x (tl_h * corto / largo): para llenar
+        z = max(tl_w / tl_h, tl_h / (tl_h * corto / largo))
+        if not x.SetProperty("Scaling", resolve.SCALE_FIT):
+            x.SetProperties({"Scaling": resolve.SCALE_FIT})
+        ok = bool(x.SetProperty("RotationAngle", GIRO_LADEADA.get(int(it["ladeada"]), 0.0)))
+        ok = bool(x.SetProperty("ZoomX", z) and x.SetProperty("ZoomY", z)) and ok
+        p["vestido"] = p["enderezado"] = True
+        p["estabilizar"] = False
+        p.pop("zoom", None)
+        p.pop("encuadre", None)
+        return ok
+    except Exception:
+        return False
+
+
 def vestir_verticales(puestos):
     """Lo grabado en vertical dentro de la linea horizontal entra ENTERO (ajustado al alto: no se le corta la cabeza
     ni los pies a nadie) y los lados se llenan con su propia imagen ampliada y desenfocada (ResolveFX Blanking Fill),
@@ -2322,6 +2364,9 @@ def vestir_verticales(puestos):
     efecto, n = None, 0
     for p, x in puestos:
         if p["item"].get("horizontal", True):
+            continue
+        if p["tipo"] != "foto" and p["item"].get("ladeada"):
+            enderezar(p, x)
             continue
         if efecto is None:
             efecto = _efecto_relleno() or ""
@@ -2990,9 +3035,100 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
                          "oraciones": ors, "papel": papel, "momento_voz": mom})
         tiempo[zona] = tiempo.get(zona, 0.0) + (b - a)
         tiempo_esc[esc] = tiempo_esc.get(esc, 0.0) + (b - a)
+    minimo = min(n, VOZ_MINIMO.get(sufijo, 1))
+    if len(elegidas) < minimo:                   # (29-nov) interruptor encendido = SIEMPRE algo de voz, si la hay
+        for _, it, tipo, a, b, zona, ors, texto in _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir):
+            if len(elegidas) >= minimo:
+                break
+            z = de_zona[zona]
+            cabe = VOZ_PARTE_RESPALDO * (z[2] - z[1]) / float(fps) - tiempo.get(zona, 0.0)
+            if b - a > cabe:                     # no cabe entero: hasta la ultima oracion que cabe
+                enteras = [o[1] for o in ors if o[1] - a <= cabe]
+                b = enteras[-1] if enteras else a + cabe
+                ors = [o for o in ors if o[1] <= b + 0.05]
+                texto = " ".join(str(o[3]) for o in ors if len(o) > 3).strip() or texto
+            if b - a < VOZ_RESPALDO_MIN_S:
+                continue
+            if any(e["item"] is it and a < e["fin"] + 6.0 and b > e["ini"] - 6.0 for e in elegidas):
+                continue
+            elegidas.append({"item": it, "ini": a, "fin": b, "zona": zona, "tipo": tipo, "texto": texto,
+                             "oraciones": ors, "papel": "historia", "momento_voz": zona, "respaldo": True})
+            tiempo[zona] = tiempo.get(zona, 0.0) + (b - a)
     pesos_papel = {"apertura": 0, "historia": 1, "cierre": 2}
     elegidas.sort(key=lambda e: (ZONAS.index(e["zona"]), pesos_papel[e["papel"]], _hora(e["item"], e["ini"])))
     return elegidas
+
+
+# (29-nov, la persona, con «Voz original» encendida: «si activo esto de verdad debe poner fragmentos de la voz original
+# de un momento importante en los videos») MEDIDO en el XV 21-nov: un solo pasaje «de corrido» en todo el evento -> una
+# voz por version y, sin ese pasaje, ninguna y sin avisar. Con el interruptor encendido cada version lleva al menos
+# VOZ_MINIMO voces: si los discursos de corrido no alcanzan, entra lo mejor que haya de un momento importante.
+VOZ_MINIMO = {"1min": 1, "3min": 2, "15min": 3, "30min": 4}
+VOZ_PARTE_RESPALDO = 0.8      # una voz de respaldo puede llenar hasta esta parte de su capitulo (la normal: VOZ_PARTE_ZONA)
+VOZ_RESPALDO_MIN_S = 2.0      # s minimos de una voz de respaldo
+OIDO_HABLA = 0.6              # (0-1 del oido) desde aqui «alguien habla»...
+OIDO_MUSICA = 0.35            # ...y la musica por debajo de esto (si no, es una cancion)
+ETIQUETAS_HABLA = ("sacerdote", "votos", "brindis")       # la IA local vio a alguien que habla a los demas
+
+
+def _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir=()):
+    """Lo mejor que hay cuando no alcanzan los pasajes de corrido, de mas a menos fiable:
+      1) pasajes que las reglas normales dejaron fuera (su momento no tiene capitulo, o no cabian enteros);
+      2) «cortos»: habla seguida que no llega a pasaje (escenas_ia.cortos_de);
+      3) frases clave sueltas (votos, «los declaro», brindis, felicidades...);
+      4) sin transcripcion: donde el oido oye HABLA sin musica en una toma en que la IA vio a quien habla.
+    NUNCA la letra de una cancion: en una toma que DaVinci clasifico como musica solo vale lo que trae palabras de
+    discurso (claves) o es un brindis/votos/pastor; y del oido, solo con la musica baja.
+    Devuelve [(puntaje, item, tipo, ini, fin, zona, oraciones, texto)] de mejor a peor."""
+    cand = []
+    lo = min(lo, 3.0)
+    for it in items:
+        if it.get("tipo") != "video" or it.get("descartar") or it.get("nombre") in excluir:
+            continue
+        musica = "music" in str(it.get("categoria_audio") or "").lower()
+
+        def zona_de(t):
+            mom = Planificador.momento_en(it, t)
+            return mom if mom in de_zona else primera if mom == "MAQUILLAJE" else None
+
+        for peso, grupo in ((1.0, it.get("pasajes") or []), (0.7, it.get("cortos") or [])):
+            for pa in grupo:
+                zona = zona_de((pa["ini"] + pa["fin"]) / 2.0)
+                if zona is None:
+                    continue
+                if pa["tipo"] == "DISCURSO" and pa.get("claves", 0) < (2 if musica else 1):
+                    continue                     # letra de cancion o charla sin nada que decir
+                for a, b, pal in _trozos(pa, min(lo, pa["fin"] - pa["ini"]), hi)[:2]:
+                    ors = [o for o in pa.get("oraciones") or [] if o[0] >= a - 0.05 and o[1] <= b + 0.05]
+                    texto = " ".join(str(o[3]) for o in ors if len(o) > 3).strip() or pa.get("texto") or ""
+                    cand.append((peso * pa.get("puntaje", 0.5), it, pa["tipo"], a, b, zona, ors, texto))
+        for fr in it.get("frases") or []:
+            zona = zona_de(fr["ini"])
+            if zona is None or not 1.2 <= fr["fin"] - fr["ini"] <= 9.0:
+                continue
+            if musica and fr["tipo"] in ("AMOR", "DISCURSO", "XV"):
+                continue                         # «te amo», «para siempre», «felicidades»: tambien lo dicen las canciones
+            cand.append((0.6 * fr.get("puntaje", 0.5), it, fr["tipo"], fr["ini"], fr["fin"], zona, [],
+                         fr.get("texto") or ""))
+        o = it.get("oido") or {}
+        paso, ven = float(o.get("paso") or 0.0), float(o.get("ventana") or 0.0)
+        etiquetas = (it.get("ia") or {}).get("etiquetas") or []
+        if paso and not it.get("pasajes") and not it.get("cortos") and any(e in etiquetas for e in ETIQUETAS_HABLA):
+            habla, mus = o.get("habla") or [], o.get("musica") or []
+            k = 0
+            while k < len(habla):                # tramos seguidos de ventanas con habla y sin musica
+                j = k
+                while j < len(habla) and habla[j] >= OIDO_HABLA and (mus[j] if j < len(mus) else 0.0) <= OIDO_MUSICA:
+                    j += 1
+                if j > k:
+                    a = k * paso + (ven - paso) / 2.0 if k else 0.0
+                    b = min(float(it.get("dur") or 0.0), (j - 1) * paso + ven, a + hi)
+                    zona = zona_de((a + b) / 2.0)
+                    if zona is not None and b - a >= lo:
+                        cand.append((0.4 * sum(habla[k:j]) / (j - k), it, "HABLA", a, b, zona, [], ""))
+                k = max(j, k + 1)
+    cand.sort(key=lambda c: -c[0])
+    return cand
 
 
 def _inicios(piezas, z0):
@@ -4659,6 +4795,9 @@ def sanear_pool(mp, pool, items):
         c = pool.get(os.path.normcase(i["ruta"]))
         if c is None or i["tipo"] == "foto" or not i.get("dur"):
             continue
+        if rutas.clip_al_dia(c, i["ruta"]):          # (1.9.10) era el video de OTRO evento con este nombre: releído
+            n += 1
+            continue
         try:
             cuadros, fps_c = float(c.GetClipProperty("Frames") or 0), float(c.GetClipProperty("FPS") or 0)
         except Exception:
@@ -5120,6 +5259,14 @@ def main():
                                       zonas, plan, fps)
         except Exception as ex:
             aviso("%s: no se pudo elegir la voz (%s)" % (nombre, ex))
+        if voz_activa(ver["sufijo"]) and VOCES.get(ver["sufijo"], 1) > 0:      # (29-nov) nunca en silencio
+            con_pos = [v for v in voces_plan if v.get("pos") is not None]
+            de_resp = sum(1 for v in con_pos if v.get("respaldo"))
+            if not con_pos:
+                aviso("%s: no encontré a nadie hablando en el material: el video sale sin voz original." % nombre)
+            elif de_resp or len(con_pos) < min(VOCES.get(ver["sufijo"], 1), VOZ_MINIMO.get(ver["sufijo"], 1)):
+                print("%s: voz original: %d fragmento%s (%d de respaldo): en el material no hay más discursos de "
+                      "corrido que se entiendan." % (nombre, len(con_pos), "" if len(con_pos) == 1 else "s", de_resp))
         marcar_acercados(zonas)
         try:                                     # (1.8.7) quien habla, enfocado; las aereas, centradas en lo importante
             n_c, n_a = enfocar(zonas, fps)

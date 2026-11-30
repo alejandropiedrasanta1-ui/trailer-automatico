@@ -135,6 +135,10 @@ def _pedir_uno(camino, cuerpo=None, timeout=5.0, base=None):
         # el servidor propio se cayo (conexion rechazada): se sigue con el de siempre
         if propio and isinstance(getattr(ex, "reason", None), ConnectionError) and _propio["url"] == propio:
             _propio["url"] = None
+            if propio == _gemma["url"]:              # se cayo el de Gemma: se elige modelo otra vez (Ollama no la tiene)
+                _gemma["url"] = None
+                _estado["modelo"], _estado["probado"] = None, 0.0
+                raise
             return _pedir_uno(camino, cuerpo, timeout)
         raise
 
@@ -161,9 +165,12 @@ def _apagar_propio():
     p, _propio["proc"], _propio["url"] = _propio["proc"], None, None
     if p is not None:
         try:
-            p.kill()
-        except OSError:
-            pass
+            __import__("apagar").matar_arbol(p.pid)   # (29-nov) con su hijo, el que tiene el modelo en la tarjeta
+        except Exception:
+            try:
+                p.kill()
+            except OSError:
+                pass
 
 
 _candado_propio = threading.Lock()
@@ -250,8 +257,13 @@ def _popen_ajeno(args, env=None):
         except Exception:
             kernel = None
     try:
-        return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                                creationflags=rutas.SIN_VENTANA, env=env)
+        p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                             creationflags=rutas.SIN_VENTANA, env=env)
+        try:                                     # (29-nov) se va con el programa al cerrarlo (apagar.todo)
+            __import__("apagar").anotar(p.pid, "IA: " + os.path.basename(str(args[0])))
+        except Exception:
+            pass
+        return p
     finally:
         if kernel is not None:
             try:
@@ -279,11 +291,124 @@ def _arrancar_ollama():
     return False
 
 
+# (26-nov, la persona: «usa los modelos que tengo instalado de cinecaptions») CineCaptions ya trae una IA que ve:
+# Gemma 4 E4B (15 GB en la cache de Hugging Face) y un Python con torch + CUDA (motor_qwen). Si estan, el programa NO
+# pide Ollama ni baja otro modelo: arranca servidor_gemma.py con ESE Python (aqui no hay torch) y le pregunta igual que
+# a Ollama (misma API), asi que describir / instante / encuadre / vertical / orientacion no cambian. Va primero que
+# Ollama; TRAILER_GEMMA=0 lo apaga y TRAILER_VISION_MODELO=<modelo de Ollama> fuerza el otro.
+# MEDIDO (RTX 5070 Ti): carga 17 s, 9,0 GB de memoria de video, y atiende UNA pregunta a la vez (ver mapa id=analisis).
+PUERTO_GEMMA = int(os.environ.get("TRAILER_GEMMA_PUERTO", "11440"))
+MODELO_GEMMA = "gemma-4-e4b-it:cinecaptions"
+_gemma = {"url": None, "proc": None, "probado": 0.0, "no": os.environ.get("TRAILER_GEMMA") == "0"}
+
+
+def gemma_cinecaptions():
+    """(el Python del motor de CineCaptions, la carpeta de Gemma 4 E4B ya descargada) o None si falta algo."""
+    if rutas.ES_MAC:
+        py = os.path.expanduser("~/Library/Application Support/CineCaptions/motor_qwen/python/bin/python3.14")
+    else:
+        py = os.path.join(os.environ.get("LOCALAPPDATA", ""), "CineCaptions", "motor_qwen", "python", "python.exe")
+    if not os.path.exists(py):
+        return None
+    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+        os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+    snaps = os.path.join(hub, "models--google--gemma-4-E4B-it", "snapshots")
+    try:
+        carpetas = sorted((os.path.join(snaps, d) for d in os.listdir(snaps)), key=os.path.getmtime, reverse=True)
+    except OSError:
+        return None
+    for c in carpetas:
+        if all(os.path.exists(os.path.join(c, f)) for f in ("model.safetensors", "config.json", "tokenizer.json")):
+            return py, c
+    return None
+
+
+def _libs_gemma(py, log=None):
+    """La carpeta con Pillow para el servidor de Gemma (al motor de CineCaptions le falta, y CineCaptions no se toca):
+    se instala UNA vez, con el pip de ese Python, en los datos del programa. None si no se pudo."""
+    libs = os.path.join(rutas.DATOS, "ia_gemma", "libs")
+    if os.path.isdir(os.path.join(libs, "PIL")):
+        return libs
+    if log:
+        log("IA local: preparando Gemma 4 de CineCaptions (una sola vez)…")
+    try:
+        os.makedirs(libs, exist_ok=True)
+        subprocess.run([py, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-deps",
+                        "--target", libs, "Pillow"], capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return libs if os.path.isdir(os.path.join(libs, "PIL")) else None
+
+
+def _apagar_gemma():
+    p, _gemma["proc"] = _gemma["proc"], None
+    if _propio["url"] == _gemma["url"]:
+        _propio["url"] = None
+    _gemma["url"] = None
+    if p is not None:
+        try:
+            __import__("apagar").matar_arbol(p.pid)   # (29-nov) con su hijo, el que tiene el modelo en la tarjeta
+        except Exception:
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+
+def _arrancar_gemma(log=None):
+    """Enciende el servidor de Gemma 4 (si CineCaptions la tiene) y deja las preguntas yendo ahi. True si quedo."""
+    if _gemma["no"]:
+        return False
+    url = "http://127.0.0.1:%d" % PUERTO_GEMMA
+    with _candado_propio:
+        if _gemma["url"]:
+            return True
+        if time.time() - _gemma["probado"] < 120:
+            return False
+        _gemma["probado"] = time.time()
+
+        def vivo():
+            try:
+                return str(_pedir_uno("/api/version", timeout=1.0, base=url).get("version") or "").startswith("gemma")
+            except Exception:
+                return False
+        if not vivo():
+            hay = gemma_cinecaptions()
+            if not hay:
+                return False
+            py, snap = hay
+            libs = _libs_gemma(py, log)
+            if not libs:
+                return False
+            try:
+                _gemma["proc"] = _popen_ajeno([py, rutas.codigo("servidor_gemma.py"), "--puerto", str(PUERTO_GEMMA),
+                                               "--modelo", snap, "--libs", libs, "--padre", str(os.getpid())])
+            except OSError:
+                return False
+            import atexit
+            atexit.register(_apagar_gemma)
+            for _ in range(40):
+                time.sleep(0.5)
+                if vivo() or _gemma["proc"].poll() is not None:
+                    break
+            if not vivo():
+                _apagar_gemma()
+                return False
+        _gemma["url"] = _propio["url"] = url
+        return True
+
+
 def modelo(log=None):
-    """El mejor modelo de vision instalado en Ollama, o None (sin Ollama o sin modelo que vea)."""
+    """El modelo que ve las tomas: Gemma 4 de CineCaptions si esta; si no, el mejor de vision instalado en Ollama; o
+    None (sin ninguno de los dos)."""
     if _estado["modelo"] or time.time() - _estado["probado"] < 60:
         return _estado["modelo"]
     _estado["probado"] = time.time()
+    if os.environ.get("TRAILER_VISION_MODELO") in (None, "", MODELO_GEMMA) and _arrancar_gemma(log):
+        _estado["modelo"] = MODELO_GEMMA
+        if log:
+            log("IA local para ver las tomas: Gemma 4 E4B (la de CineCaptions)")
+        return _estado["modelo"]
     try:
         tags = _pedir("/api/tags", timeout=1.5)
     except Exception:
@@ -380,6 +505,9 @@ def aviso_memoria(log, s_por_cuadro=None):
                 " y ".join(abiertos) if abiertos else "los programas que usen la tarjeta"))
 
 
+TARJETA_LLENA = 0.92             # parte de la memoria de video ocupada desde la que Gemma ya no «cabe»
+
+
 def en_gpu(minimo=0.8):
     """¿El modelo cabe en la GPU? (cargado, con al menos `minimo` de su tamaño en la memoria de video). Con DaVinci
     abierto la GPU puede estar casi llena: el modelo queda en el procesador y cada consulta tarda 5-10 veces mas."""
@@ -409,6 +537,13 @@ def en_gpu(minimo=0.8):
             _propio["no"] = True
             time.sleep(2.0)
             p = parte()
+        if p >= minimo and nombre == MODELO_GEMMA:
+            # (26-nov) el servidor de Gemma no sabe si Windows le esta intercambiando la memoria de video (siempre dice
+            # que cabe): con la tarjeta por encima de TARJETA_LLENA (DaVinci + Gemma) va varias veces mas lenta
+            # (VISTO: el 9:16 paso de 16 a 125 s). Se dice que NO cabe y cada cual hace lo suyo sin IA (caras, despues).
+            m = memoria_video()
+            if m and m[1] and m[0] / m[1] > TARJETA_LLENA:
+                return False
         return p >= minimo
     except Exception:
         pass
@@ -420,7 +555,7 @@ def soltar_gpu(log=None):
     memoria de video se lleno, el de 15 min tardo el doble y el de 30 min se pego en 6 % dos veces) Descarga de la
     memoria de video los modelos cargados en Ollama (el servidor propio y el de siempre) antes de renderizar."""
     n = 0
-    for base in {URL, "http://127.0.0.1:%d" % PUERTO_PROPIO}:
+    for base in {URL, "http://127.0.0.1:%d" % PUERTO_PROPIO, "http://127.0.0.1:%d" % PUERTO_GEMMA}:
         try:
             for m in _pedir_uno("/api/ps", timeout=3.0, base=base).get("models") or []:
                 nombre = m.get("name") or m.get("model")
@@ -448,6 +583,9 @@ def estado():
     _estado["probado"] = 0.0
     _estado["modelo"] = None
     m = modelo()
+    if m == MODELO_GEMMA:
+        return ("Lista: Gemma 4 E4B (la de CineCaptions). Ve cada toma: iglesia, fiesta, preparativos, los momentos "
+                "clave y lo que no sirve.", None)
     if m:
         return ("Lista: %s (Ollama). Ve cada toma: iglesia, fiesta, preparativos, los momentos clave y lo que no sirve."
                 % m, None)

@@ -202,6 +202,9 @@ def titulo_cancion(nombre):
     return base or nombre
 
 
+FILAS_AL_ABRIR = 7             # filas de canciones que se crean al abrir el cuadro (las demás, después)
+
+
 class CancionesEstilo(QWidget):
     """(1.8.9, la persona: «si escojo el estilo de música me sale el pop up, pero si agrego otra canción o cambio
     alguna, que se pueda; ya te di las carpetas de música pero no lo veo ahí aún») El popup de un estilo de música:
@@ -325,24 +328,49 @@ class CancionesEstilo(QWidget):
         lay.addWidget(QLabel("En este estilo  ·  %d canciones" % len(activas), objectName="seccion"))
         foco = None
         orden = {"apertura": 0, "romantica": 1, "fiesta": 2, "epica": 3}
-        for p in sorted(pistas, key=lambda x: (x["quitada"], orden.get(x["papel"], 9), titulo_cancion(x["nombre"]))):
+
+        def hacer(p):
             sub = PAPEL_TXT.get(p["papel"], "")
             if p["propia"]:
                 sub += "  ·  agregada por ti"
             if p.get("volvio"):
                 sub += "  ·  vuelve: es la única de su parte"
             if p["quitada"]:
-                fila = self._fila(titulo_cancion(p["nombre"]), "Quitada  ·  " + sub, p["ruta"],
+                return self._fila(titulo_cancion(p["nombre"]), "Quitada  ·  " + sub, p["ruta"],
                                   [("Volver a poner", "accion", lambda _=False, n=p["nombre"]: self._devolver(n))],
                                   estado="quitada")
-            else:
-                fila = self._fila(titulo_cancion(p["nombre"]), sub, p["ruta"],
-                                  [("Cambiar", "accion", lambda _=False, x=p: self._modo_cambio(x)),
-                                   ("Quitar", "accion", lambda _=False, x=p: self._quitar(x))],
-                                  estado="cambiando" if self._cambiando and self._cambiando["ruta"] == p["ruta"] else "")
+            return self._fila(titulo_cancion(p["nombre"]), sub, p["ruta"],
+                              [("Cambiar", "accion", lambda _=False, x=p: self._modo_cambio(x)),
+                               ("Quitar", "accion", lambda _=False, x=p: self._quitar(x))],
+                              estado="cambiando" if self._cambiando and self._cambiando["ruta"] == p["ruta"] else "")
+
+        # (29-nov, MEDIDO: abrir este cuadro congelaba la ventana ~110 ms; 36 eran crear TODAS las filas y otros 45
+        # vestirlas y fotografiarlas para la entrada) al abrir solo se crean las que se ven; las demás llegan de dos en
+        # dos por cuadro con el cuadro ya a la vista. Al rehacer la lista con algo que enfocar, todas de una vez.
+        self._gen = getattr(self, "_gen", 0) + 1
+        ordenadas = sorted(pistas, key=lambda x: (x["quitada"], orden.get(x["papel"], 9), titulo_cancion(x["nombre"])))
+        ahora = len(ordenadas) if (enfocar or self.isVisible()) else FILAS_AL_ABRIR
+        for p in ordenadas[:ahora]:
+            fila = hacer(p)
             if enfocar and p["ruta"] == enfocar:
                 foco = fila
             lay.addWidget(fila)
+        resto, sitio, gen = ordenadas[ahora:], [lay.count()], self._gen
+
+        def gotear():
+            if gen != self._gen or not resto:
+                return
+            try:
+                for _ in range(2):
+                    if resto:
+                        lay.insertWidget(sitio[0], hacer(resto.pop(0)))
+                        sitio[0] += 1
+            except RuntimeError:                       # el cuadro se cerró a medias: la lista ya no existe
+                return
+            if resto:
+                QTimer.singleShot(piezas.CUADRO_MS, cuerpo, gotear)
+        if resto:
+            QTimer.singleShot(320, cuerpo, gotear)     # (cuando el cuadro ya entró: 240 ms)
         bib = self.mp.biblioteca()
         if bib:
             lay.addWidget(QLabel("Tu música  ·  tus carpetas, ya dentro del programa", objectName="seccion"))

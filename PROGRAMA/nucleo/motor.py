@@ -532,6 +532,7 @@ def migrar_claves(hechos):
                 am._guardar_json(ruta, j2)
             except Exception:
                 pass
+    rutas.olvidar_guardado()                    # (26-nov) lo que los modulos tenian en memoria quedo con las claves viejas
     return total[0]
 
 
@@ -1015,6 +1016,28 @@ def resolve_abierto():
         return r.returncode == 0
     except Exception:
         return False
+
+
+def cerrar_davinci(log=print, espera_s=90):
+    """(26-nov, la persona: «cuando borre caché debe... cerrar DaVinci automáticamente y borrar toda la caché») Guarda el
+    proyecto abierto (nunca «Untitled Project»: saca un cuadro y la API se cuelga) y cierra DaVinci; si se queda
+    preguntando por sus tareas, a los 45 s se termina (ya está guardado). Nunca mientras renderiza. Va en un hilo, no
+    en el de la ventana. True si DaVinci quedó cerrado (o ya lo estaba)."""
+    if not resolve_abierto():
+        return True
+    try:
+        import renderizar
+        with CANDADO:
+            r = conectar_resolve(log, quedarse=True)
+            p = r.GetProjectManager().GetCurrentProject()
+            if p is not None and p.IsRenderingInProgress():
+                log("DaVinci está renderizando: no lo cierro.")
+                return False
+            log("Cierro DaVinci para borrar su caché (el proyecto queda guardado).")
+            renderizar._reiniciar_davinci(r, p, log, espera_s)
+    except Exception as ex:
+        log("Aviso: no pude cerrar DaVinci (%s)" % ex)
+    return not resolve_abierto()
 
 
 def estado_davinci():
@@ -1818,7 +1841,7 @@ def lineas_del_evento(project, evento):
         n = t.GetName() or ""
         if evento and n.startswith(evento + " - ") and _etiqueta(n) in orden:
             res.append((orden[_etiqueta(n)], t))
-        elif evento and n.startswith(evento + " - PLANTILLA "):     # (18-nov) las de plantilla de referencia, al final
+        elif evento and n.startswith(evento + " - ") and rutas.es_plantilla(n):   # las de plantilla, al final
             res.append((100 + len(res), t))
     return [t for _, t in sorted(res, key=lambda x: x[0])]
 
@@ -1866,6 +1889,49 @@ def dejar_editable(resolve, project, evento, etiquetas=None):
         return lineas[0].GetName()
     except Exception:
         return None
+
+
+VISTA_VERTICAL, VISTA_HORIZONTAL = "TRAILER VERTICAL", "TRAILER HORIZONTAL"
+
+
+def vista_davinci(resolve, tl, log=print):
+    """(26-nov, la persona: «si son plantillas verticales activar la vista en vertical, así se ve mejor para cuando
+    haya que retocar algo en la plantilla editable») Al abrir el proyecto de un video para retocarlo, DaVinci queda con
+    la vista que le va: la línea 9:16 con la disposición vertical (visor alto) y la 16:9 con la de siempre. La API no
+    tiene un interruptor de «vista vertical»: solo carga disposiciones GUARDADAS (Resolve.LoadLayoutPreset). La vertical
+    («TRAILER VERTICAL») se guardó de la vista vertical de la persona y viaja con el programa (recursos/davinci/
+    TRAILER VERTICAL.preset: se importa si falta); la de siempre («TRAILER HORIZONTAL») se guarda sola, de como esté
+    DaVinci, la primera vez que se va a cambiar a la vertical. Nunca rompe nada: si algo falla, DaVinci queda igual."""
+    try:
+        if tl is None:
+            return False
+        vertical = int(tl.GetSetting("timelineResolutionHeight") or 0) > int(tl.GetSetting("timelineResolutionWidth") or 0)
+        hay = resolve.GetLayoutPresetList() or []
+        _VISTA["puesta"] = leer_estado().get("vista_davinci")    # se recuerda entre una apertura del programa y otra
+        if vertical:
+            if VISTA_VERTICAL not in hay:
+                archivo = os.path.join(rutas.RECURSOS, "davinci", VISTA_VERTICAL + ".preset")
+                if not (os.path.exists(archivo) and resolve.ImportLayoutPreset(archivo, VISTA_VERTICAL)):
+                    return False
+            if _VISTA.get("puesta") != VISTA_VERTICAL and VISTA_HORIZONTAL not in hay:
+                resolve.SaveLayoutPreset(VISTA_HORIZONTAL)       # como está ahora = la de siempre, para volver
+            ok = bool(resolve.LoadLayoutPreset(VISTA_VERTICAL))
+        else:
+            if VISTA_HORIZONTAL not in hay or _VISTA.get("puesta") != VISTA_VERTICAL:
+                return False                                     # nunca se cambió a vertical: ya está en la de siempre
+            ok = bool(resolve.LoadLayoutPreset(VISTA_HORIZONTAL))
+        if ok:
+            _VISTA["puesta"] = VISTA_VERTICAL if vertical else VISTA_HORIZONTAL
+            est_v = leer_estado()
+            est_v["vista_davinci"] = _VISTA["puesta"]
+            guardar_estado(est_v)
+            log("DaVinci con la vista %s." % ("vertical (9:16)" if vertical else "de siempre"))
+        return ok
+    except Exception:
+        return False
+
+
+_VISTA = {}
 
 
 def traer_davinci_al_frente():
@@ -2020,7 +2086,7 @@ def videos_editables(evento):
     def orden(n):
         m = re.search(r"(\d+)", n)
         k = int(m.group(1)) if m else 0
-        return (2 if n.upper().startswith("PLANTILLA") else 1 if "VERTICAL" in n.upper() else 0, k, n)
+        return (2 if n.upper().startswith("PLANTILLA") or rutas.es_video_plantilla(n) else 1 if "VERTICAL" in n.upper() else 0, k, n)
     return sorted(nombres, key=orden)
 
 
@@ -2115,6 +2181,7 @@ def abrir_proyecto_video(resolve, evento, video, log=print, marcar=True):
             tl.SetName("%s - %s" % (evento, video))           # sin el nombre, el render no la encuentra
         p.SetCurrentTimeline(tl)
     resolve.OpenPage("edit")
+    vista_davinci(resolve, tl, log)
     est = leer_estado()
     marcas = (est.get("marcas_ia") or {}).pop(tl.GetName(), None) if tl is not None else None
     if marcas:                                # (19-nov) los rojos «REVISAR (IA)» llegaron despues de hacer el proyecto
@@ -2211,6 +2278,9 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
     la persona haya retocado a mano), SIN volver a armar; masteriza el audio y actualiza la plantilla editable.
     videos: (19-nov) los que la persona eligio en la ventana, cada uno desde su proyecto (None = los apuntados).
     Devuelve lo mismo que armar_todo."""
+    import licencia                         # (1.9.19) sin licencia activa en esta computadora no se renderiza
+    licencia.exigir()
+
     def paso(pct, texto):
         if avance:
             avance(pct, texto)
@@ -2435,6 +2505,17 @@ def calentar_ia():
     se miden los videos: cuando el analisis llega a la IA, no espera a que el modelo se cargue."""
     def correr():
         try:
+            # (26-nov, la persona: «si pesa 10 GB que ocupa la GPU y no es necesario, optimiza») MEDIDO: el modelo son
+            # 9 GB de memoria de video (Gemma 4: 7,35 GB sus capas + 1,25 la tabla de palabras + 0,3 la vista; no se
+            # puede achicar sin cuantizar) y se cargaba en CADA armado, aunque todo el material ya estuviera analizado:
+            # con DaVinci abierto la tarjeta de 16 GB quedaba llena (15,7) para nada. Solo se adelanta si hay videos
+            # por analizar; si despues algo pregunta (un encuadre nuevo, la revision final), se carga en ese momento.
+            faltan, total = am.cuantos_faltan(BASE)
+            if total and not faltan:
+                return
+        except Exception:
+            pass
+        try:
             import vision_ia
             vision_ia.en_gpu()
         except Exception:
@@ -2528,6 +2609,16 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
             log("Material analizado y ordenado para las plantillas (%.0f s)." % (time.time() - t0))
             return {"evento": ev, "versiones": [], "material": resumen, "seco": False}
         log("== Conectando con DaVinci Resolve ==")
+        # (26-nov, la persona, viendo la tarjeta en 15,7 de 16,3 GB mientras armaba: «las IAs locales ocupan demasiado...
+        # va trabado... solo ocupa el espacio por ocuparlo») El analisis termino: la IA local (9 GB) sale de la tarjeta
+        # ANTES de que DaVinci arme. Si el armado le pregunta algo (un encuadre nuevo), se carga en ese momento (17 s) y
+        # se vuelve a ir sola al minuto y medio sin preguntas (servidor_gemma.REPOSO_S).
+        if not seco:
+            try:
+                import vision_ia
+                vision_ia.soltar_gpu(log)
+            except Exception:
+                pass
         instalar_fuentes(log)
         resolve = conectar_resolve(log)
         reenlazar(resolve.GetProjectManager().GetCurrentProject(), log)
@@ -2573,7 +2664,7 @@ def plantillas_a_mp4(videos, log=print):
     import subprocess
     out = []
     for n, ok, r in videos:
-        if ok and r and r.lower().endswith(".mov") and os.path.basename(r).upper().startswith("PLANTILLA "):
+        if ok and r and r.lower().endswith(".mov") and rutas.es_video_plantilla(r):
             mp4 = os.path.splitext(r)[0] + ".mp4"
             # (19-nov, visto) al rearmar, el MP4 de antes podia estar abierto (reproductor, revision): se escribe
             # aparte y se cambia al final, con reintentos
@@ -2627,6 +2718,10 @@ def armar_plantillas_ref(evento, tipo_evento, log=print):
     elegidas = [n for n in est_.get("plantillas_ref") or []]
     if plantilla_trailer() == 2:             # (1.9.6) Tráilers > Plantilla 2: el tráiler como «denis y iris»
         elegidas.insert(0, PLANTILLA_TRAILER_2)
+    # (26-nov) Tráilers > «Tus plantillas de tráiler»: las que la persona subio y dejo marcadas (plantillas_trailer)
+    for n in est_.get("plantillas_trailer") or []:
+        if n not in elegidas:
+            elegidas.append(n)
     if not elegidas or not evento:
         return []
     import plantilla_ref
@@ -2660,6 +2755,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print):
                 # EVENTO TERMINADO - <evento>/VIDEO TERMINADO/PLANTILLA 1 VERTICAL - 2026-11-15.mp4 (y su .drp en
                 # PLANTILLAS DE LOS VIDEOS, como los demas: preparar_edicion)
                 destino = rutas.videos_terminados(evento)
+                infos[n] = plantilla_ref.al_dia(infos[n], log)      # (1.9.10) leída con el detector de hoy
                 etiquetas.append(rutas.etiqueta_de(armar_ref.armar(
                     r, p, infos[n], evento, analisis, destino, tipo_evento, log,
                     nombre_archivo="VIDEO FINAL PLANTILLA 2" if n == PLANTILLA_TRAILER_2 else None,   # (1.9.6)
@@ -2675,6 +2771,8 @@ def armar_plantillas_ref(evento, tipo_evento, log=print):
 def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, **op):
     """(18-nov) _armar_todo con el vigia de DaVinci: si DaVinci se congela (no responde y no hace nada 15 s) el vigia
     lo cierra y se arma otra vez desde el principio (el analisis ya esta guardado: solo se repite lo de DaVinci)."""
+    import licencia                         # (1.9.19) sin licencia activa en esta computadora no se arma nada
+    licencia.exigir()
     import vigia_davinci
     try:                                    # (18-nov) programas pesados fuera (con la X, nunca a la fuerza): la IA y el
         import liberar                      # render iban hasta 4 veces mas lentos con la memoria de video llena
@@ -2703,7 +2801,8 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     if trailer_2:
         horizontal = False
         log("Tráiler con la Plantilla 2 (como «denis y iris»: su música, cortes, fundidos y franjas de cine).")
-    solo_ref = not horizontal and not vertical and (bool(leer_estado().get("plantillas_ref")) or trailer_2)
+    solo_ref = not horizontal and not vertical and (bool(leer_estado().get("plantillas_ref")) or trailer_2
+                                                   or bool(leer_estado().get("plantillas_trailer")))
     pases = [] if solo_ref else ([("horizontal", op.get("solo"))] if horizontal or not vertical else [])
     if vertical:
         pases.append(("vertical", [v for v in VERSIONES if v in vertical]))
@@ -2744,6 +2843,8 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
             pedidas += [_etiqueta(v["timeline"]).split(" ")[-1] for v in rep["versiones"]]
             if formato == "vertical":            # versiones que se quedaron sin armar por falta de video vertical
                 avisos += [a for a in rep.get("avisos") or [] if "no se arma" in a]
+            # (29-nov) «Voz original» encendida y nadie habla en el material: se dice al terminar, no solo en el registro
+            avisos += [a for a in rep.get("avisos") or [] if "sin voz original" in a and a not in avisos]
             # (1.5.7, la persona: «si hay videos verticales, automáticamente activas las plantillas verticales de un
             # minuto») aunque no se haya pedido el formato vertical
             if formato == "horizontal" and auto_vertical and not any(f == "vertical" and "1min" in (s or [])

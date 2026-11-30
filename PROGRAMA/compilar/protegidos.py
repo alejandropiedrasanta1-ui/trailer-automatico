@@ -16,7 +16,7 @@ PROG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RECURSOS = os.path.join(PROG, "recursos")
 SALIDA = os.path.join(PROG, "recursos_protegidos")
 CLAVE_LOCAL = os.path.join(PROG, "datos", "clave_recursos.txt")
-FUENTES_CON_LICENCIA = ("FogtwoNo5.ttf",)
+FUENTES_CON_LICENCIA = ("FogtwoNo5.ttf", "LEMONMILK-Light.otf", "LEMONMILK-Bold.otf")      # = rutas.FUENTES_LICENCIA
 TROZO = 90 * 1024 * 1024
 
 
