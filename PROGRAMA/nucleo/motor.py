@@ -2711,12 +2711,32 @@ def plantilla_trailer():
         return 1
 
 
-def armar_plantillas_ref(evento, tipo_evento, log=print):
+NOMBRE_TRES_MIN = "VIDEO FINAL 3 MIN"
+
+
+def tres_como_referencia():
+    """(30-nov, la persona, con «denis y iris»: «te paso la referencia para el armado profesional, necesito esto para
+    los armados de 3 minutos») El tráiler de 3 min se arma COMO la referencia (armar_ref con la Plantilla 2: su música,
+    sus 77 cortes, fundidos, destellos y franjas de cine; las tomas por lo que muestra y se ve cada plano) en vez de la
+    plantilla «TRAILER XV - 3min» de DaVinci. De fábrica sí (estado «tres_min_referencia»); solo si la Plantilla 2 está."""
+    if leer_estado().get("tres_min_referencia", True) is False:
+        return False
+    try:
+        import plantilla_ref
+        return any(p["nombre"] == PLANTILLA_TRAILER_2 for p in plantilla_ref.lista(todas=True))
+    except Exception:
+        return False
+
+
+def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
     """(18-nov) Las plantillas de referencia elegidas en Material (estado plantillas_ref): una linea por cada una
-    (armar_ref.armar), con su render en cola. Devuelve sus etiquetas («PLANTILLA 1»...) para renderizar."""
+    (armar_ref.armar), con su render en cola. Devuelve sus etiquetas («PLANTILLA 1»...) para renderizar.
+    (30-nov) tres_min: el tráiler de 3 min con la Plantilla 2 (tres_como_referencia), como «VIDEO FINAL 3 MIN»."""
     est_ = leer_estado()
     elegidas = [n for n in est_.get("plantillas_ref") or []]
-    if plantilla_trailer() == 2:             # (1.9.6) Tráilers > Plantilla 2: el tráiler como «denis y iris»
+    if plantilla_trailer() == 2 or tres_min:  # (1.9.6) Tráilers > Plantilla 2: el tráiler como «denis y iris»
+        if PLANTILLA_TRAILER_2 in elegidas:
+            elegidas.remove(PLANTILLA_TRAILER_2)
         elegidas.insert(0, PLANTILLA_TRAILER_2)
     # (26-nov) Tráilers > «Tus plantillas de tráiler»: las que la persona subio y dejo marcadas (plantillas_trailer)
     for n in est_.get("plantillas_trailer") or []:
@@ -2758,7 +2778,8 @@ def armar_plantillas_ref(evento, tipo_evento, log=print):
                 infos[n] = plantilla_ref.al_dia(infos[n], log)      # (1.9.10) leída con el detector de hoy
                 etiquetas.append(rutas.etiqueta_de(armar_ref.armar(
                     r, p, infos[n], evento, analisis, destino, tipo_evento, log,
-                    nombre_archivo="VIDEO FINAL PLANTILLA 2" if n == PLANTILLA_TRAILER_2 else None,   # (1.9.6)
+                    nombre_archivo=(NOMBRE_TRES_MIN if tres_min else "VIDEO FINAL PLANTILLA 2")
+                    if n == PLANTILLA_TRAILER_2 else None,   # (1.9.6; 30-nov: el de 3 min)
                     nombre_xv=est_.get("nombre_xv") or "", frase=est_.get("frase") or "",
                     con_texto=est_.get("plantillas_texto", True) is not False,
                     con_destellos=est_.get("plantillas_destellos", True) is not False,
@@ -2798,10 +2819,22 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     # referencia elegidas: solo se arman esas (antes salian tambien las 4 versiones del programa)
     rutas._armado_id = time.time()           # (23-nov) un solo respaldo del proyecto por armado (build_trailers)
     trailer_2 = plantilla_trailer() == 2     # (1.9.6) Tráilers > Plantilla 2: ese tráiler EN LUGAR de 1/3/15/30 min
+    tres_min = False
     if trailer_2:
         horizontal = False
         log("Tráiler con la Plantilla 2 (como «denis y iris»: su música, cortes, fundidos y franjas de cine).")
-    solo_ref = not horizontal and not vertical and (bool(leer_estado().get("plantillas_ref")) or trailer_2
+    elif horizontal and tres_como_referencia():
+        # (30-nov) el de 3 min sale como la referencia profesional; las demas versiones, con sus plantillas de DaVinci
+        quiero = list(op.get("solo") or VERSIONES)
+        if "3min" in quiero:
+            tres_min = True
+            quiero.remove("3min")
+            op["solo"] = quiero
+            if not quiero:
+                horizontal = False
+            log("El tráiler de 3 min se arma como la referencia profesional («denis y iris»: su música, cortes, "
+                "fundidos y franjas de cine).")
+    solo_ref = not horizontal and not vertical and (bool(leer_estado().get("plantillas_ref")) or trailer_2 or tres_min
                                                    or bool(leer_estado().get("plantillas_trailer")))
     pases = [] if solo_ref else ([("horizontal", op.get("solo"))] if horizontal or not vertical else [])
     if vertical:
@@ -2860,7 +2893,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                 raise RuntimeError("No hay material para armar las plantillas.")
             evento = rep.get("evento")
             paso(20, "Armando las plantillas")
-        etiquetas += armar_plantillas_ref(evento, op.get("tipo_evento", "xv"), log)      # (18-nov) las de Material
+        etiquetas += armar_plantillas_ref(evento, op.get("tipo_evento", "xv"), log, tres_min=tres_min)  # (18-nov)
         salida = {"evento": evento, "videos": [], "carpeta": rutas.carpeta_terminado(evento) if evento else rutas.SALIDA,
                   "avisos": avisos}
         if not render:

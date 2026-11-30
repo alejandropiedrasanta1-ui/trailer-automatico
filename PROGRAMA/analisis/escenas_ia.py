@@ -357,6 +357,18 @@ def _falta_transcribir(datos, it):
     return bool(cat) and vale_transcribir(cat, sub, it)
 
 
+def _voz_local(it, fps, log):
+    """(30-nov) La transcripcion con Whisper de CineCaptions (voz_local) o None (sin el, o si fallo)."""
+    try:
+        import voz_local
+        if not voz_local.disponible():
+            return None
+        tr = voz_local.transcripcion(it["ruta"], fps, log, limite_s=max(120.0, float(it.get("dur") or 60) * 2))
+        return tr if tr is not None and "segments" in tr else None
+    except Exception:
+        return None
+
+
 def entender(resolve, project, pares, log=print, transcribir=True):
     """pares: [(MediaPoolItem, item del analisis)] de los videos con audio. Devuelve {clave: {categoria, frases}}
     y deja las frases clave como marcadores en el media pool. Lo ya hecho sale de la cache."""
@@ -396,11 +408,17 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                 datos["tr"] = 0                  # 1 = ya se transcribio (haya voz o no): no se repite
                 if vale:
                     try:
-                        tr = c.GetTranscription() or {}
-                        if not tr.get("segments") and c.TranscribeAudio():
-                            tr = _esperar_transcripcion(project, c, max(30.0, it.get("dur", 30) * 1.5))
                         fps = float(c.GetClipProperty("FPS") or it.get("fps") or 30)
-                        ini_tc = _tc_seg(c.GetClipProperty("Start TC"), fps) or 0.0
+                        # (30-nov) primero Whisper large-v3-turbo de CineCaptions en la GPU (voz_local: tiempos desde
+                        # 0, palabra por palabra); si no esta o falla, la transcripcion de DaVinci como antes
+                        tr = _voz_local(it, fps, log)
+                        if tr is not None:
+                            ini_tc = 0.0
+                        else:
+                            tr = c.GetTranscription() or {}
+                            if not tr.get("segments") and c.TranscribeAudio():
+                                tr = _esperar_transcripcion(project, c, max(30.0, it.get("dur", 30) * 1.5))
+                            ini_tc = _tc_seg(c.GetClipProperty("Start TC"), fps) or 0.0
                         datos["frases"] = frases_de(tr, ini_tc, fps, it.get("dur", 0))
                         datos["pasajes"] = pasajes_de(tr, ini_tc, fps, it.get("dur", 0))
                         datos["cortos"] = cortos_de(tr, ini_tc, fps, it.get("dur", 0), datos["pasajes"])
@@ -420,6 +438,11 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                     log("  %d/%d escuchados (%.0f s)" % (n, len(pendientes), time.time() - t0))
         finally:
             _guardar_cache(cache)
+            try:
+                import voz_local
+                voz_local.apagar()                 # suelta la GPU antes de que DaVinci arme
+            except Exception:
+                pass
             try:
                 if pagina and pagina != "media":
                     resolve.OpenPage(pagina)

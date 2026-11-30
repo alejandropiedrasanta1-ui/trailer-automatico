@@ -850,12 +850,23 @@ TELEFONOS = ("APPLE", "IPHONE", "SAMSUNG", "GOOGLE", "PIXEL", "XIAOMI", "REDMI",
              "VIVO", "HONOR")
 
 
+# (30-nov, boda 14-nov ZONA 11) el nombre que pone la camara de un celular Android: VID_20261114_101425.mp4,
+# IMG_20261114_101425.jpg, PXL_..., 20261114_101425.mp4 (Samsung). La hora la escribe el telefono con su reloj de red
+NOMBRE_TELEFONO = re.compile(r"^(?:VID|IMG|PXL|MVIMG|VID_IMG)?_?(20\d{6})_(\d{6})", re.I)
+
+
 def _conf(g):
     """Que tan confiable es el reloj de esa camara. (18-nov) Las fotos de un telefono (EXIF Apple, Samsung...) valen
-    como sus videos: su reloj se pone en hora solo por la red."""
+    como sus videos: su reloj se pone en hora solo por la red.
+    (30-nov, VISTO en la boda del 14-nov ZONA 11: 88 videos «VID_20261114_101425» de un Android sin marca en los
+    metadatos valian 1 —«nombre», como cualquier camara— y la Canon, 12 h atrasada, decidio el dia: el evento salio el
+    13-nov, el celular quedo «dudoso», sus horas se inventaron por lo que se ve y la ceremonia —al aire libre— quedo en
+    la FIESTA) La hora en el nombre de un celular (NOMBRE_TELEFONO) es la de su reloj de red: vale como un iPhone."""
     def una(i):
         c = CONFIANZA.get(i.get("origen_hora"), 0)
         if c == CONFIANZA["exif"] and any(t in str(i.get("camara") or "").upper() for t in TELEFONOS):
+            c = CONFIANZA["iphone"]
+        if i.get("origen_hora") == "nombre" and NOMBRE_TELEFONO.match(str(i.get("nombre_original") or i.get("nombre") or "")):
             c = CONFIANZA["iphone"]
         return c
     return max(una(i) for i in g)
@@ -2111,6 +2122,37 @@ def _oir(cache, lista, log):
     return hilo
 
 
+def _ia_tomas(cache, lista, log):
+    """(30-nov) Belleza (CLIP + LAION), momentos clave por texto y emocion en las caras (HSEmotion) de cada toma y
+    foto, en un hilo (ia_tomas.py). Queda en el cache («ia_tomas»). Sin los modelos no hace nada."""
+    try:
+        import ia_tomas
+        if not ia_tomas.disponible():
+            return None
+    except Exception:
+        return None
+    pares = [(cache[_clave(r)], dict(cache[_clave(r)], ruta=r, tipo=t)) for t, r in lista
+             if _clave(r) in cache and ia_tomas.falta(cache[_clave(r)])]
+    if not pares:
+        return None
+
+    def correr():
+        try:
+            ia_tomas.analizar([c for _, c in pares], log)
+            for d, c in pares:
+                if c.get("ia_tomas"):
+                    d["ia_tomas"] = c["ia_tomas"]
+        except rutas.Detenido:
+            pass
+        except Exception as ex:
+            log("Aviso: la IA de las tomas no pudo mirar (%s): el armado sigue sin ella." % ex)
+        finally:
+            ia_tomas.apagar()
+    hilo = threading.Thread(target=correr, daemon=True, name="ia_tomas")
+    hilo.start()
+    return hilo
+
+
 AVISAR_CADA_S = 6.0           # (23-nov) las cuentas largas (IA, revision) dicen por donde van al menos cada tanto
 MEDIDAS_V = 3                 # (23-nov) version de las medidas que deciden que cuadros NO se le preguntan a la IA
 
@@ -2506,6 +2548,7 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         log("Aviso: no se pudo medir el ruido en el análisis (%s)" % ex)
     ver_caras = _caras(cache, lista, log)       # (18-nov) las personas, con la IA propia, a la vez que lo demas
     oir = _oir(cache, lista, log)               # (1.5.9) el oido (CPU) escucha mientras la IA local (GPU) mira
+    ver_tomas = _ia_tomas(cache, lista, log)    # (30-nov) belleza, momentos clave y emocion (CLIP + HSEmotion)
     _ver_con_ia(cache, lista, log)
     try:                                        # (1.6.0) ojos abiertos en las candidatas a la foto final y la intro
         _miradas_con_ia(cache, lista, log)
@@ -2517,6 +2560,10 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         if oir.is_alive():
             log("El oído termina de escuchar...")
         oir.join()
+    if ver_tomas:
+        if ver_tomas.is_alive():
+            log("La IA de las tomas termina de mirar...")
+        ver_tomas.join()
     if ver_caras is not None:
         if ver_caras["hilo"].is_alive():
             log("Terminando de reconocer a las personas...")

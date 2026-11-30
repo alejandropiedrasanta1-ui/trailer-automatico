@@ -614,12 +614,90 @@ def tipos_de_plano(info, ruta, log=print):
     return n
 
 
+CLIP_V = 1        # (30-nov) version de las huellas de CLIP de cada plano (info["clip"])
+
+
+def huellas_clip(info, ruta, log=print):
+    """(30-nov, la persona: «mejora el análisis de plantillas nuevas») La huella de CLIP de cada plano de la referencia
+    (promedio de 3 cuadros, int8 en base64: pl["clip"]) y su belleza (pl["nota"], LAION): armar_ref.parecerse busca la
+    toma del evento que SE VE parecida, no solo la que tiene las mismas etiquetas. Con el CLIP de CineCaptions
+    (ia_tomas); sin el, nada. Devuelve cuantos planos leyo."""
+    try:
+        import base64
+        import numpy as np
+        import ia_tomas
+        import orientacion
+    except Exception:
+        return 0
+    if not ia_tomas.con_clip() or not ia_tomas._arrancar(log):
+        return 0
+    n = 0
+    for pl in info.get("planos") or []:
+        ini, dur = float(pl["ini"]), float(pl["dur"])
+        imgs = [orientacion._cuadro(ruta, ini + dur * f) for f in ((0.5,) if dur < 0.7 else (0.25, 0.5, 0.75))]
+        imgs = [i for i in imgs if i is not None]
+        if not imgs:
+            continue
+        hs, notas = ia_tomas._clip(imgs)
+        if hs is None:
+            continue
+        m = hs.mean(axis=0)
+        m = m / max(1e-6, float(np.linalg.norm(m)))
+        q = np.clip(np.round(m * 127.0 / max(1e-6, float(np.abs(m).max()))), -127, 127).astype(np.int8)
+        pl["clip"] = base64.b64encode(q.tobytes()).decode("ascii")
+        ns = [x for x in notas if x is not None]
+        if ns:
+            pl["nota"] = round(sum(ns) / len(ns), 2)
+        n += 1
+    if n:
+        info["clip"] = CLIP_V
+        if log:
+            log("Plantilla «%s»: huella de imagen (CLIP) de %d planos." % (info.get("nombre") or "", n))
+    return n
+
+
+def clip_de(pl):
+    """La huella de CLIP de un plano (vector de largo 1) o None."""
+    if not pl.get("clip"):
+        return None
+    try:
+        import base64
+        import numpy as np
+        v = np.frombuffer(base64.b64decode(pl["clip"]), np.int8).astype(np.float32)
+        return v / max(1e-6, float(np.linalg.norm(v)))
+    except Exception:
+        return None
+
+
+def _guardar_info(info):
+    try:
+        with open(os.path.join(info["carpeta"], "info.json"), "w", encoding="utf-8") as f:
+            json.dump({k: v for k, v in info.items() if k not in ("carpeta", "fabrica")}, f, ensure_ascii=False,
+                      indent=1)
+    except OSError:
+        pass                                         # la de fábrica en una carpeta de solo lectura: vale en memoria
+
+
+def _con_clip(info, log):
+    """(30-nov) Las huellas de CLIP, si faltan (una vez; quedan en el info.json)."""
+    if info.get("clip") == CLIP_V or not info.get("carpeta"):
+        return info
+    try:
+        ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
+        if ref and huellas_clip(info, ref[0], log):
+            _guardar_info(info)
+    except Exception as ex:
+        if log:
+            log("Aviso: no se pudo sacar la huella de imagen de la plantilla «%s» (%s)." % (info.get("nombre") or "", ex))
+    return info
+
+
 def al_dia(info, log=print):
     """(1.9.10) La plantilla leída con un detector anterior (sin fundidos a negro, con destellos contados como cortes)
     se vuelve a leer de su «referencia» y se guarda; lo demás (nombre, sección, música, portada) no cambia. Devuelve
-    el info de hoy (el mismo si ya lo estaba o si no se puede releer)."""
+    el info de hoy (el mismo si ya lo estaba o si no se puede releer). (30-nov) Y con la huella de CLIP de cada plano."""
     if (info.get("detector") == DETECTOR and info.get("tipos") == TIPOS) or not info.get("carpeta"):
-        return info
+        return _con_clip(info, log)
     try:
         ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
         if not ref:
@@ -641,7 +719,9 @@ def al_dia(info, log=print):
             pass                                     # la de fábrica en una carpeta de solo lectura: vale en memoria
         log("Plantilla «%s» leída de nuevo: %d planos (antes %d)." % (
             info.get("nombre") or "", len(nuevo["planos"]), len(info.get("planos") or [])))
-        return nuevo
+        nuevo.pop("clip", None)                      # los planos cambiaron: sus huellas se sacan de nuevo
+        nuevo["carpeta"] = info["carpeta"]
+        return _con_clip(nuevo, log)
     except Exception as ex:
         log("Aviso: no se pudo volver a leer la plantilla «%s» (%s)." % (info.get("nombre") or "", ex))
         return info

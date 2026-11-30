@@ -197,6 +197,13 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                 "; ".join(parecidas[:4]) + ("…" if len(parecidas) > 4 else "")))
     except Exception as ex:
         log("  plantilla: no se pudo emparejar con la referencia (%s)" % ex)
+    try:                                             # (30-nov) que no se vea lo mismo varias veces seguidas (CLIP)
+        n_var = variar(plan, elegidas, huecos, momento_de, fps, rng)
+        if n_var:
+            log("  plantilla: %d toma%s cambiada%s por otra que se ve distinta a las de al lado." % (
+                n_var, "" if n_var == 1 else "s", "" if n_var == 1 else "s"))
+    except Exception as ex:
+        log("  plantilla: no se pudo variar por imagen (%s)" % ex)
     elegir_tomas.fotos = {}
     try:                                             # (1.9.10) 1 a 3 fotos del evento, solo si el evento trae fotos
         elegir_tomas.fotos = _elegir_fotos(plan, elegidas, huecos, bool(info.get("vertical", True)))
@@ -259,19 +266,95 @@ def puntos_parecido(ref, item):
     return sum(PESO_ETIQUETA.get(e, 0.0) for e in set(ref) if e in et)
 
 
+# (30-nov, la persona: «mejora el análisis de plantillas nuevas» y «el armado profesional» con «denis y iris») Además
+# de las etiquetas, cuánto SE VE parecida la toma al plano de la referencia: coseno de las huellas de CLIP (plano:
+# plantilla_ref.huellas_clip; toma: ia_tomas, Planificador.clip_en). Medido entre cuadros: la misma escena 0,85 o más,
+# el mismo tipo de plano (un detalle de manos, un plano abierto de pista) 0,65-0,8, nada que ver 0,4-0,5.
+PARECE_CLIP = 2.0                      # puntos (como una etiqueta concreta) si se parece del todo
+PARECE_CLIP_DESDE = 0.55               # coseno desde el que empieza a contar ...
+PARECE_CLIP_HASTA = 0.85               # ... y desde el que vale PARECE_CLIP entero
+
+
+def _puntos_clip(hc, plan, item, ini, dur):
+    if hc is None or plan is None or not hasattr(plan, "clip_en"):
+        return 0.0
+    h = plan.clip_en(item, float(ini or 0.0) + dur / 2.0)
+    if h is None:
+        return 0.0
+    s = float(h @ hc)
+    return PARECE_CLIP * max(0.0, min(1.0, (s - PARECE_CLIP_DESDE) / (PARECE_CLIP_HASTA - PARECE_CLIP_DESDE)))
+
+
+VARIEDAD_CLIP = 0.88                   # (30-nov) dos tomas «se ven igual» desde este coseno de CLIP...
+VARIEDAD_VENTANA = 3                   # ... contra las de los huecos de antes
+
+
+def variar(plan, elegidas, huecos, momento_de, fps, rng):
+    """(30-nov, VISTO en el de 3 min de la boda 14-nov ZONA 11 con la Plantilla 2: el vestido colgado en ~10 de los
+    primeros 20 huecos —9 clips distintos del celular, todos del mismo vestido—) Una toma que se ve casi igual a las de
+    los VARIEDAD_VENTANA huecos de antes se cambia por otra de su momento que se vea distinta y que se parezca lo mas
+    posible a su plano de la referencia. Devuelve cuantas cambio."""
+    import plantilla_ref
+    if plan is None or not hasattr(plan, "clip_en"):
+        return 0
+    vistas = {e[0].get("ruta") for e in elegidas}
+
+    def huella(e):
+        return plan.clip_en(e[0], float(e[1] or 0.0) + e[2] / 2.0)
+    hs = [huella(e) for e in elegidas]
+    n = 0
+    for i, (it, ini, dur) in enumerate(list(elegidas)):
+        cerca = [h for h in hs[max(0, i - VARIEDAD_VENTANA):i] if h is not None]
+        if hs[i] is None or not cerca or it.get("tipo") == "dron" or \
+                max(float(hs[i] @ o) for o in cerca) < VARIEDAD_CLIP:
+            continue
+        m = momento_de[i] if i < len(momento_de) else None
+        ref = [e for e in (huecos[i].get("etiquetas") if i < len(huecos) else None) or [] if PESO_ETIQUETA.get(e)]
+        hc = plantilla_ref.clip_de(huecos[i]) if i < len(huecos) else None
+        try:
+            piezas, _r = plan.zona([m] if m else ["MAQUILLAJE", "IGLESIA", "FIESTA"],
+                                   int(round(dur * fps * PARECE_CANDIDATAS)), (dur, dur * 1.0001), rng, True)
+        except Exception:
+            piezas = []
+        mejor = None
+        for p in piezas:
+            item = p.get("item") or {}
+            if p.get("tipo") == "foto" or not item.get("ruta") or item["ruta"] in vistas or item.get("tipo") == "dron":
+                continue
+            if p.get("dur_f", 0) < int(dur * fps) - 1:
+                continue
+            hp = plan.clip_en(item, float(p.get("ini") or 0.0) + dur / 2.0)
+            if hp is None or max(float(hp @ o) for o in cerca) >= VARIEDAD_CLIP:
+                continue
+            sc = puntos_parecido(ref, item) + _puntos_clip(hc, plan, item, p.get("ini"), dur)
+            if mejor is None or sc > mejor[0]:
+                mejor = (sc, p, hp)
+        if mejor is None:
+            continue
+        vistas.discard(it.get("ruta"))
+        elegidas[i] = (mejor[1]["item"], float(mejor[1].get("ini") or 0.0), dur)
+        vistas.add(mejor[1]["item"]["ruta"])
+        hs[i] = mejor[2]
+        n += 1
+    return n
+
+
 def parecerse(plan, elegidas, huecos, momento_de, fps, rng):
     """Cambia en su sitio las tomas de los huecos que no muestran lo que su plano de la referencia. Devuelve una linea
-    por cambio («hueco 3: anillos, detalle»). No toca las aéreas que puso _poner_dron ni repite una toma ya usada."""
+    por cambio («hueco 3: anillos, detalle»). No toca las aéreas que puso _poner_dron ni repite una toma ya usada.
+    (30-nov) Con huellas de CLIP, tambien por lo que SE VE (_puntos_clip), aunque el plano no tenga etiquetas."""
+    import plantilla_ref
     hechos = []
     vistas = {e[0].get("ruta") for e in elegidas}
     for i, (it, ini, dur) in enumerate(list(elegidas)):
         if i >= len(huecos):
             break
         ref = [e for e in huecos[i].get("etiquetas") or [] if PESO_ETIQUETA.get(e)]
-        if not ref or it.get("tipo") == "dron":
+        hc = plantilla_ref.clip_de(huecos[i])
+        if (not ref and hc is None) or it.get("tipo") == "dron":
             continue
-        tope = sum(PESO_ETIQUETA[e] for e in set(ref))
-        tiene = puntos_parecido(ref, it)
+        tope = sum(PESO_ETIQUETA[e] for e in set(ref)) + (PARECE_CLIP if hc is not None else 0.0)
+        tiene = puntos_parecido(ref, it) + _puntos_clip(hc, plan, it, ini, dur)
         if tiene >= PARECE_BASTA * tope:
             continue
         m = momento_de[i] if i < len(momento_de) else None
@@ -297,14 +380,15 @@ def parecerse(plan, elegidas, huecos, momento_de, fps, rng):
                     continue
                 if p.get("dur_f", 0) < int(dur * fps) - 1:
                     continue
-                pp = puntos_parecido(ref, item)
+                pp = puntos_parecido(ref, item) + _puntos_clip(hc, plan, item, p.get("ini"), dur)
                 if pp > mejor_p and pp >= tiene + pide:
                     mejor, mejor_p, gana = p, pp, pide
         if mejor is not None and mejor_p >= tiene + gana:
             vistas.discard(it.get("ruta"))
             elegidas[i] = (mejor["item"], float(mejor.get("ini") or 0.0), dur)
             vistas.add(mejor["item"]["ruta"])
-            hechos.append("hueco %d: %s" % (i + 1, ", ".join(sorted(set(ref) & _etiquetas_de(mejor["item"])))))
+            hechos.append("hueco %d: %s" % (i + 1, ", ".join(sorted(set(ref) & _etiquetas_de(mejor["item"])))
+                                            or "se ve parecida"))
     return hechos
 
 
