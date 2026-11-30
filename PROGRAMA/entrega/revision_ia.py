@@ -153,13 +153,46 @@ def _otro_cuadro(tramos, t):
     return None
 
 
-def _al_reves(ruta, t):
+class _Cuadros:
+    """(30-nov, MEDIDO en el de 3 min: cada cuadro se sacaba DOS veces, 0,38 s para la IA y 0,33 s para «al revés»)
+    Un solo ffmpeg por cuadro (640 px, como orientacion) y de ahi la imagen de 448 para la IA."""
+
+    def __init__(self):
+        import threading
+        self._d, self._lock = {}, threading.Lock()
+
+    def rgb(self, ruta, t):
+        k = (ruta, round(t, 1))
+        with self._lock:
+            if k in self._d:
+                return self._d[k]
+        import orientacion as ori
+        img = ori._cuadro(ruta, t)
+        with self._lock:
+            self._d[k] = img
+        return img
+
+    def jpg64(self, ruta, t, lado=448):
+        img = self.rgb(ruta, t)
+        if img is None:
+            return None
+        import io
+        import base64
+        from PIL import Image
+        im = Image.fromarray(img)
+        im.thumbnail((lado, lado))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=85)
+        return base64.b64encode(b.getvalue()).decode()
+
+
+def _al_reves(ruta, t, cuadros=None):
     """(1.8.7) ¿El cuadro t del video TERMINADO se ve girado (de cabeza o de lado)? Las caras (YuNet) se ven derechas
     claramente mejor en otra rotacion y la IA de vista lo confirma (orientacion.py)."""
     try:
         import numpy as np
         import orientacion as ori
-        img = ori._cuadro(ruta, t)
+        img = cuadros.rgb(ruta, t) if cuadros is not None else ori._cuadro(ruta, t)
         if img is None:
             return False
         f = [ori._fuerza(np.ascontiguousarray(np.rot90(img, q))) for q in range(4)]
@@ -208,9 +241,11 @@ def revisar_varios(rutas_, log=print, vistos=None):
             t += paso
         cuantos[ruta] = n
 
+    cuadros = _Cuadros()
+
     def uno(par):                       # (16-nov) la misma regla que al analizar: techo, de cabeza, gente sin cara...
         ruta, t = par
-        img = vision_ia._cuadro(ruta, t, 448)
+        img = cuadros.jpg64(ruta, t, 448)
         if not img:
             return ruta, t, ""
         try:
@@ -241,10 +276,21 @@ def revisar_varios(rutas_, log=print, vistos=None):
     # (1.8.7, la persona: «verifica que no haya tomas al revés, que la IA reconozca eso») en TODOS los cuadros (tambien
     # los ya vistos al analizar: lo girado lo hace DaVinci, no la toma), caras en las 4 rotaciones y, si parece girado,
     # la IA de vista lo confirma
-    with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
-        for ruta, t, girado in ex.map(lambda par: par + (_al_reves(*par),), todos):
+    # (30-nov) esta pasada es ffmpeg + caras (procesador): mas a la vez que las preguntas a la IA (en liviano, igual)
+    a_la_vez = vision_ia.PARALELO
+    try:
+        import rendimiento
+        if not rendimiento.liviano():
+            a_la_vez = max(a_la_vez, min(8, (os.cpu_count() or 4) // 2))
+    except Exception:
+        pass
+    t_giro = time.time()
+    with ThreadPoolExecutor(a_la_vez) as ex:
+        for ruta, t, girado in ex.map(lambda par: par + (_al_reves(par[0], par[1], cuadros),), todos):
             if girado and not any(abs(t - x) < 0.5 for x, _ in malos[ruta]):
                 malos[ruta].append((t, "al_reves"))
+    log("Revision con IA: tomas al revés buscadas en %d cuadros en %.0f s (%d a la vez)." % (
+        len(todos), time.time() - t_giro, a_la_vez))
     for r in rutas_:
         malos[r].sort()
     out = {}

@@ -87,7 +87,7 @@ Item {
                     readonly property int n: parseInt(modelData[0])
                     readonly property bool elegida: (raiz.d.plantilla || 1) === n
                     readonly property bool hay: n === 1 || !!raiz.d.plantilla2
-                    width: filaPlantilla.ancho; height: px(150); radius: px(28)
+                    width: filaPlantilla.ancho; height: px(160); radius: px(28)
                     opacity: hay ? 1 : 0.4
                     color: elegida ? Qt.rgba(0.17, 0.82, 0.55, 0.16) : (zonaP.containsMouse ? Qt.rgba(1, 1, 1, 0.07)
                                                                                            : Qt.rgba(1, 1, 1, 0.04))
@@ -97,23 +97,58 @@ Item {
                     Behavior on color { ColorAnimation { duration: 220 } }
                     Behavior on border.color { ColorAnimation { duration: 220 } }
                     Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    // (30-nov, la persona: «la vista previa igual que Plantilla 1»; eligio «tarjeta con imagen y ▶»)
+                    // d.vistas[n] = {portada, video}: la portada en 16:9 y un ▶ que abre su video (accion «ver_plantilla»)
+                    readonly property var vista: (raiz.d.vistas || {})[modelData[0]] || ({})
+                    readonly property bool conPortada: !!vista.portada
                     Row {
-                        anchors.verticalCenter: parent.verticalCenter; x: px(36); spacing: px(26)
-                        Image { anchors.verticalCenter: parent.verticalCenter; width: px(58); height: width
-                            source: "image://icono/" + modelData[3] + "/" + (tarjetaP.elegida ? "3BEE9F" : "E2B04F") + "/" + width
-                            sourceSize: Qt.size(width * 4, height * 4) }
+                        anchors.verticalCenter: parent.verticalCenter; x: px(18); spacing: px(24)
+                        Item {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: tarjetaP.conPortada ? height * 16 / 9 : px(58); height: tarjetaP.conPortada ? tarjetaP.height - px(30) : px(58)
+                            Image { anchors.centerIn: parent; visible: !tarjetaP.conPortada; width: px(58); height: width
+                                source: "image://icono/" + modelData[3] + "/" + (tarjetaP.elegida ? "3BEE9F" : "E2B04F") + "/" + width
+                                sourceSize: Qt.size(width * 4, height * 4) }
+                            Rectangle {
+                                id: marcoP
+                                anchors.fill: parent; visible: tarjetaP.conPortada; radius: px(16); clip: true; color: "#0B0F12"
+                                layer.enabled: visible; layer.smooth: true
+                                Image { id: portadaP; anchors.fill: parent; source: tarjetaP.vista.portada || ""; asynchronous: true
+                                    fillMode: Image.PreserveAspectCrop; sourceSize.width: width * 2
+                                    opacity: status === Image.Ready ? 1 : 0
+                                    Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } }
+                            }
+                        }
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
                             Text { text: modelData[1]; color: "white"; font.family: raiz.familia; font.pixelSize: px(38)
                                 font.weight: Font.Bold }
                             Text { text: tarjetaP.hay ? modelData[2] : "Falta importar el video de referencia"
-                                color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(24)
-                                width: tarjetaP.width - px(160); elide: Text.ElideRight }
+                                color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(24); wrapMode: Text.WordWrap
+                                maximumLineCount: 2; elide: Text.ElideRight
+                                width: tarjetaP.width - (tarjetaP.conPortada ? (tarjetaP.height - px(30)) * 16 / 9 : px(58))
+                                       - px(18 + 24 + 36) - (verP.visible ? verP.width + px(24) : 0) }
                         }
                     }
                     MouseArea { id: zonaP; anchors.fill: parent; hoverEnabled: true
                         cursorShape: tarjetaP.hay ? Qt.PointingHandCursor : Qt.ArrowCursor
                         onClicked: if (tarjetaP.hay && !tarjetaP.elegida) raiz.accion("plantilla", tarjetaP.n) }
+                    // ▶ ver su video (como el de las intros: vidrio verde)
+                    Rectangle {
+                        id: verP
+                        anchors.verticalCenter: parent.verticalCenter; x: parent.width - width - px(26)
+                        width: px(72); height: width; radius: width / 2; color: "transparent"
+                        visible: opacity > 0
+                        opacity: tarjetaP.vista.video ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                        Vidrio { anchors.fill: parent; radio: parent.radius; tinte: "#22C47E"; tinteA: 0.85; brillo: "#22C47E"; brilloA: 0.55; filo: 1.0; encima: zonaVer.containsMouse; apretado: zonaVer.pressed }
+                        scale: zonaVer.pressed ? 0.9 : (zonaVer.containsMouse ? 1.06 : 1)
+                        Behavior on scale { NumberAnimation { duration: zonaVer.pressed ? 90 : 260; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
+                        Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: px(3); width: px(32); height: width
+                            source: "image://icono/play/04150D/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                        MouseArea { id: zonaVer; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: raiz.accion("ver_plantilla", tarjetaP.n) }
+                    }
                 }
             }
         }

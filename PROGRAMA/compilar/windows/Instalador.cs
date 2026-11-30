@@ -230,6 +230,26 @@ static class Instalador
         catch { return null; }
     }
 
+    /// <summary>(30-nov) Mueve de «desde» a «hacia» cada archivo que la version nueva NO trae (misma ruta relativa).</summary>
+    static int DevolverRecursos(string desde, string hacia)
+    {
+        int n = 0;
+        foreach (string f in Directory.GetFiles(desde, "*", SearchOption.AllDirectories))
+        {
+            string rel = f.Substring(desde.Length).TrimStart('\\', '/');
+            string d = Path.Combine(hacia, rel);
+            if (File.Exists(d)) continue;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(d));
+                File.Move(f, d);
+                n++;
+            }
+            catch (Exception) { }
+        }
+        return n;
+    }
+
     public static string Instalar(IVista v)
     {
         int paso = 0;
@@ -243,6 +263,23 @@ static class Instalador
             int cerrados = CerrarPrograma();
             if (cerrados > 0) L(v, "Se cerró el programa abierto (" + cerrados + ").");
             string interno = Path.Combine(Destino, "_internal");
+            // (30-nov) la actualizacion PUBLICA no trae lo que tiene dueño (musica, SFX, fuentes con licencia, plantillas de
+            // fabrica como la Plantilla 2): antes se borraba _internal entero y el programa actualizado se quedaba sin
+            // ellos (sin la fuente del credito el render fallaba en 4 %). Se guardan los recursos de antes y, despues de
+            // copiar la version nueva, vuelve todo lo que ella no trae (lo nuevo nunca se pisa).
+            string previos = Path.Combine(Destino, "_recursos_previos");
+            string recursosViejos = Path.Combine(interno, "recursos");
+            try
+            {
+                if (Directory.Exists(recursosViejos))
+                {
+                    if (Directory.Exists(previos))       // una instalacion anterior se corto: se junta, no se borra nada
+                        DevolverRecursos(recursosViejos, previos);
+                    else
+                        Directory.Move(recursosViejos, previos);
+                }
+            }
+            catch (Exception) { }
             if (Directory.Exists(interno))
             {
                 // (1.8.5) el llama-server de Ollama que abrio una version anterior tenia tomadas sus DLL
@@ -285,6 +322,12 @@ static class Instalador
                     int pct = (int)(100 * hecho / Math.Max(1, total));
                     if (pct != ultimo) { ultimo = pct; P(v, 1, EstadoPaso.EnCurso, pct); }
                 }
+            }
+            if (Directory.Exists(previos))
+            {
+                int devueltos = DevolverRecursos(previos, Path.Combine(Destino, "_internal", "recursos"));
+                if (devueltos > 0) L(v, "Música, efectos, fuentes y plantillas que ya tenías: " + devueltos + " archivos conservados.");
+                try { Directory.Delete(previos, true); } catch { }
             }
             P(v, 1, EstadoPaso.Hecho, -1);
 

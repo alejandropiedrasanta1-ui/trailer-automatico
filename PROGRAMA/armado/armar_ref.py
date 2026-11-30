@@ -1834,6 +1834,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     project.SetRenderSettings({"SelectAllFrames": False, "MarkIn": st, "MarkOut": st + total - 1, "TargetDir": salida,
                                "CustomName": nombre_archivo or rutas.nombre_video(nombre), "FormatWidth": ancho,
                                "FormatHeight": alto})
+    try:                                   # (30-nov) la misma calidad de entrega que las versiones (build_trailers)
+        if not project.SetRenderSettings({"VideoQuality": 18000}):
+            log("  plantilla: DaVinci no aceptó la calidad de 18 Mb/s: va con la automática.")
+    except Exception:
+        pass
     en_cola = bool(project.AddRenderJob())
     if info.get("vertical", True):
         project.SetRenderSettings({"FormatWidth": 1920, "FormatHeight": 1080})     # Entrega vuelve a lo de siempre

@@ -682,6 +682,67 @@ def _leer_foto(ruta):
         return None
 
 
+class VistaVideo(QWidget):
+    """(30-nov, la persona: la Plantilla 2 «tiene que tener la vista previa igual que Plantilla 1»; eligio «tarjeta con
+    imagen y ▶») Un pedazo del video de una plantilla del tráiler, en 16:9, con su sonido. El video lo decodifica
+    ffmpeg en su hilo (animacion.Pelicula, como el astrolabio): la ventana solo pinta el ultimo cuadro."""
+    SEGUNDOS = 30.0
+
+    def __init__(self, video, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(px(900), px(510))
+        self._video, self._img, self._arranco = video, None, False
+        import animacion
+        self._peli = animacion.Pelicula(self._cuadro, None, self)
+        self._reloj = QTimer(self, interval=120)
+        self._reloj.timeout.connect(self._tic)
+        self._reloj.start()
+
+    def _caja(self):
+        r = QRectF(self.rect())
+        w = min(r.width(), r.height() * 16.0 / 9.0)
+        return QRectF(r.center().x() - w / 2, r.center().y() - w * 9 / 32.0, w, w * 9 / 16.0)
+
+    def _tic(self):
+        # arranca cuando el popup ya entro (su tarjeta va en foto mientras entra: Popup._congelar), imagen y sonido juntos
+        if self._arranco or not self.isVisible() or not self.updatesEnabled():
+            return
+        self._arranco = True
+        c, dpr = self._caja(), self.devicePixelRatioF()
+        if self._peli.reproducir(self._video, c.width() * dpr, c.height() * dpr, fps=24, bucle=True):
+            sonar(self._video, 0.0, self.SEGUNDOS)
+
+    def _cuadro(self, img, _datos):
+        self._img = img
+        self.update()
+
+    def hideEvent(self, e):
+        self._reloj.stop()
+        self._peli.detener()
+        callar()
+        super().hideEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        caja = self._caja()
+        marco = QPainterPath()
+        marco.addRoundedRect(caja, px(18), px(18))
+        p.setClipPath(marco)
+        p.fillRect(caja, QColor("#0B0F12"))
+        if self._img is not None:
+            p.drawImage(caja, self._img)
+        else:                                       # mientras arranca: un brillo que pasa
+            t = (time.monotonic() % 1.6) / 1.6
+            g = QLinearGradient(caja.left() + caja.width() * (t * 2 - 0.5), 0,
+                                caja.left() + caja.width() * (t * 2), 0)
+            g.setColorAt(0, QColor(255, 255, 255, 0))
+            g.setColorAt(0.5, QColor(255, 255, 255, 22))
+            g.setColorAt(1, QColor(255, 255, 255, 0))
+            p.fillRect(caja, g)
+            self.update()
+
+
 class VistaIntro(QWidget):
     """El ejemplo de una intro: las 8 fotos entrando con su ritmo (cortes en cuadros a 24 por segundo), el impacto y un
     momento del «video»; se repite. Con su efecto de sonido en cada vuelta si se puede."""

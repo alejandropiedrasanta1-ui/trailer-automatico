@@ -1797,7 +1797,71 @@ def app():
                     # (1.9.6) Plantilla 1 (la de siempre) o 2 (como «denis y iris»; solo si esta importada)
                     "plantilla": 2 if self.est.get("plantilla_trailer") == 2 else 1,
                     "plantilla2": self._hay_plantilla_2(),
+                    # (30-nov) la portada de cada tarjeta y si tiene video para ver con ▶ (se buscan en un hilo)
+                    "vistas": {str(k): {"portada": v[0], "video": bool(v[1])}
+                               for k, v in self._vistas_plantillas().items()},
                     "propias": self._plantillas_trailer()}
+
+        def _vistas_plantillas(self):
+            """{1|2: (url de la portada, ruta del video)} de las tarjetas Plantilla 1 y 2. (30-nov, la persona: «tiene
+            que tener la vista previa igual que Plantilla 1», eligio «tarjeta con imagen y ▶») Plantilla 2: la portada
+            y el video de «denis y iris» (su carpeta de fabrica o la de DATOS). Plantilla 1: el ultimo video terminado
+            con ese estilo (1, 15 o 30 min horizontal) y un cuadro suyo. Se buscan en un hilo; hasta entonces, {}."""
+            if getattr(self, "_vistas_p", None) is None:
+                self._vistas_p = {}
+                import threading
+                threading.Thread(target=self._buscar_vistas_plantillas, daemon=True, name="vistas").start()
+            return self._vistas_p
+
+        def _buscar_vistas_plantillas(self):
+            import glob
+            import subprocess
+            from PySide6.QtCore import QUrl
+            out = {}
+            try:
+                import plantilla_ref
+                for base in (plantilla_ref.carpeta(), plantilla_ref.carpeta_fabrica()):
+                    d = os.path.join(base, motor.PLANTILLA_TRAILER_2)
+                    if os.path.isfile(os.path.join(d, "info.json")):
+                        vid = next((os.path.join(d, f) for f in sorted(os.listdir(d)) if f.startswith("referencia.")), "")
+                        por = os.path.join(d, "portada.jpg")
+                        ant = out.get(2)
+                        out[2] = ((QUrl.fromLocalFile(por).toString() if os.path.isfile(por) else (ant or ("",))[0]),
+                                  vid)
+                        if vid:                          # la que tiene el video manda; si no, se sigue buscando
+                            break
+            except Exception as ex:
+                registro.info("Vista de la Plantilla 2: %s" % ex)
+            try:
+                videos = [v for v in glob.glob(os.path.join(rutas.SALIDA, "EVENTO TERMINADO - *", "VIDEO TERMINADO",
+                                                            "VIDEO FINAL*.mov"))
+                          if re.search(r"VIDEO FINAL (HORIZONTAL )?(1|15|30) MIN\.mov$", v, re.I)]
+                if videos:
+                    vid = max(videos, key=os.path.getmtime)
+                    jpg = os.path.join(rutas.DATOS, "vistas", "plantilla1.jpg")
+                    if not os.path.isfile(jpg) or os.path.getmtime(jpg) < os.path.getmtime(vid):
+                        os.makedirs(os.path.dirname(jpg), exist_ok=True)
+                        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "9", "-i", vid, "-frames:v", "1", "-vf",
+                                        "scale=640:-2", jpg], capture_output=True, timeout=60,
+                                       creationflags=rutas.SIN_VENTANA)
+                    out[1] = (QUrl.fromLocalFile(jpg).toString() + "?%d" % int(os.path.getmtime(jpg))
+                              if os.path.isfile(jpg) else "", vid)
+            except Exception as ex:
+                registro.info("Vista de la Plantilla 1: %s" % ex)
+            self._vistas_p = out
+
+        def _ver_plantilla(self, n):
+            """▶ en la tarjeta Plantilla 1 / 2: su video en un popup (vistas_ajustes.VistaVideo)."""
+            v = (getattr(self, "_vistas_p", None) or {}).get(int(n))
+            if not v or not v[1] or not os.path.isfile(v[1]):
+                self._avisar("Esa plantilla todavía no tiene un video para ver.", "warn")
+                return
+            import vistas_ajustes
+            textos = {1: "La de siempre: los tráilers de 1, 3, 15 y 30 min (tu último video con este estilo).",
+                      2: "Como «Denis e Iris»: 2:55 de cine, su música, sus cortes y sus fundidos."}
+            vista = vistas_ajustes.VistaVideo(v[1])
+            piezas.preguntar(self, "Plantilla %d" % int(n), textos.get(int(n), ""), ("Cerrar",), "info", 0,
+                             contenido=vista)
 
         def _plantillas_trailer(self):
             """(26-nov, la persona: «en la página de Tráiler deja un apartado donde pueda subir mi plantilla y ya tú la
@@ -1900,6 +1964,7 @@ def app():
                     "ver_intro": lambda i: self._ver_intro(int(i)),
                     "speed_ramp": lambda si: self._speed_ramp(bool(si)),
                     "plantilla": lambda n: self._plantilla_trailer(int(n)),
+                    "ver_plantilla": lambda n: self._ver_plantilla(int(n)),
                     "plantilla_propia": lambda n: self._marcar_plantilla_trailer(str(n)),
                     "agregar_plantilla": lambda _v: self._elegir_plantilla_trailer()}
 

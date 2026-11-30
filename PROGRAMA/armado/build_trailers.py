@@ -3070,6 +3070,31 @@ def _zoom_rapido(item, dur):
             pass
 
 
+def _tiembla(p, fps):
+    """(30-nov, MEDIDO en el video final de 30 min de la boda: los 14 segundos que MAS temblaban eran planos de 3 a 14 s
+    sin estabilizador —la voz original, los ambientes con aplausos, la escena continua— porque se agregan DESPUES del
+    reparto que marca «estabilizar») Un plano de video que tiembla en su tramo, aunque no venga marcado. Mismos limites
+    del reparto; nunca lo que se eligio sin tocar (rampa, intro, dron, de cabeza, estabilizar False a proposito)."""
+    if p.get("tipo") in ("foto", "dron") or "estabilizar" in p or p.get("rampa_id") or p.get("intro") \
+            or p.get("vestido") or p.get("enderezado"):
+        return False
+    it = p.get("item") or {}
+    try:
+        if de_cabeza(it):
+            return False
+    except Exception:
+        pass
+    serie = it.get("temblor") or []
+    if not serie:
+        return False
+    a = float(p.get("ini", 0.0))
+    l = p["dur_f"] / float(fps) * p.get("vel", 1.0)
+    i0 = min(len(serie) - 1, max(0, int(a / PASO_CALIDAD)))
+    i1 = min(len(serie), max(i0 + 1, int(math.ceil((a + l) / PASO_CALIDAD))))
+    m = sum(serie[i0:i1]) / float(i1 - i0)
+    return UMBRAL_TEMBLOR <= m <= TEMBLOR_ESTABILIZAR_MAX
+
+
 def estabilizar(puestos, fps=24, limite_s=None):
     """(16-nov) Estabilizador PROPIO (estabilizar.py) en los planos que tiemblan: mide el movimiento del tramo, quita
     solo el temblor (los paneos quedan), acerca lo minimo (hasta estabilizar.ZOOM_MAX) y lo pone como un Transform de
@@ -3082,8 +3107,8 @@ def estabilizar(puestos, fps=24, limite_s=None):
     except Exception as ex:
         aviso("No se pudo cargar el estabilizador (%s)" % ex)
         return 0
-    orden = [(p, x) for p, x in puestos if p.get("estabilizar") and p["tipo"] != "foto" and not p.get("vestido")
-             and not _lento_de_verdad(p)]
+    orden = [(p, x) for p, x in puestos if (p.get("estabilizar") or _tiembla(p, fps)) and p["tipo"] != "foto"
+             and not p.get("vestido") and not _lento_de_verdad(p)]
     if not orden:
         return 0
     t0 = time.time()
@@ -4738,6 +4763,7 @@ ESCRITURA_S = (1.2, 2.2)                                  # s en que el texto se
 TEXTOS_LARGOS = {"capitulo": 7.5, "frase": 9.0, "gracias": 8.5, "separacion": 30.0}
 TEXTO_PLANTILLA_S = 6.0                                   # hasta aqui se alargan titulo y actos (lo que el titulo de)
 LARGO_DESDE_SEG = 600                                     # versiones de 10 min o mas: las de 15 y 30
+CALIDAD_KBPS = 18000      # (30-nov) Kb/s de la entrega 1080p (antes la automatica, ~9,5 Mb/s); en 4K, el cuadruple
 TRAS_CORTE_S = 0.3                                        # el texto entra un poco despues del corte, no con el
 
 
@@ -5049,6 +5075,39 @@ def carpeta_raiz(mp, root, clave, crear=True):
     return mp.AddSubFolder(root, CARPETAS_RAIZ.get(clave, clave)) if crear else None
 
 
+def _clip_viejo(c, ruta, item):
+    """(30-nov) True si el clip del media pool ya NO es el archivo que hoy tiene esa ruta. Pasa al renombrar el material
+    en su sitio entre un armado y otro: «FOTO 243» era antes otra foto; DaVinci guarda la imagen y el tamaño de cuando la
+    importo y la de ahora salia metida en ese marco (VISTO en la boda: un niño acostado en el de 30 min; 89 de 247 clips
+    asi). Fotos: tamaño y fecha de la foto (EXIF) contra lo que guardo DaVinci; videos: tamaño y duracion."""
+    try:
+        res = (c.GetClipProperty("Resolution") or "").lower()
+        if "x" not in res:
+            return False
+        cw, ch = [int(x) for x in res.split("x")[:2]]
+        ext = os.path.splitext(ruta)[1].lower()
+        if ext in (".jpg", ".jpeg", ".png", ".tif", ".tiff"):
+            from PIL import Image
+            with Image.open(ruta) as im:
+                w, h = im.size
+                fecha = (im.getexif().get_ifd(0x8769) or {}).get(36867) or im.getexif().get(306)
+            if (cw, ch) != (w, h):
+                return True
+            dav = (c.GetClipProperty("Date Recorded") or "").strip()
+            return bool(fecha and dav and str(fecha).strip()[:19] != dav[:19])
+        if item.get("tipo") in ("video", "dron"):
+            w, h = item.get("ancho") or item.get("w"), item.get("alto") or item.get("h")
+            if w and h and {cw, ch} != {int(w), int(h)}:
+                return True
+            fps = float(c.GetClipProperty("FPS") or 0)
+            frames = float(c.GetClipProperty("Frames") or 0)
+            dur = float(item.get("dur") or 0)
+            return bool(fps and frames and dur and abs(frames / fps - dur) > 1.0)
+    except Exception:
+        return False
+    return False
+
+
 def lotes_sin_secuencia(fotos, tam=100):
     """Resolve junta en UNA «secuencia de imagenes» las fotos con numeros seguidos (IMG_1001.JPG, IMG_1002.JPG...: los
     nombres que pone la camara) cuando entran en la misma llamada, y entonces ninguna sirve para la intro. Repartidas por
@@ -5101,6 +5160,7 @@ def organizar_pool(mp, root, evento, items):
 
     def a_davinci(r):
         return fd.derecha(r) if fd is not None else r
+    refrescados = [0]
 
     def recorrer(f):
         for c in f.GetClipList() or []:
@@ -5145,9 +5205,16 @@ def organizar_pool(mp, root, evento, items):
                         if not mp.ImportMedia(faltan[j:j + 100]):
                             mp.ImportMedia([{"FilePath": r} for r in faltan[j:j + 100]])
                 color = COLORES.get(mom, "Brown")
+                por_ruta = {os.path.normcase(a_davinci(i["ruta"])): i for i in grupo_sel}
                 for c in dest.GetClipList() or []:
                     r = c.GetClipProperty("File Path")
                     if r:
+                        i_r = por_ruta.get(os.path.normcase(r))
+                        if i_r is not None and _clip_viejo(c, r, i_r):
+                            # (30-nov, VISTO en la boda: «tiene fotos al revés») el nombre ahora es OTRO archivo
+                            # (renombrado en su sitio): DaVinci seguia con la foto de antes y su tamaño. Se vuelve a leer
+                            if c.ReplaceClip(r):
+                                refrescados[0] += 1
                         if fd is not None and top == "FOTOS":
                             orig = fd.original_de(r)
                             if orig == r and os.path.normcase(a_davinci(r)) != os.path.normcase(r):
@@ -5170,6 +5237,9 @@ def organizar_pool(mp, root, evento, items):
             vaciar_viejas(ev)
         if top == "DRON" and f and not (f.GetClipList() or []) and not (f.GetSubFolderList() or []):
             mp.DeleteFolders([f])
+    if refrescados[0]:
+        print("Media pool: %d clips eran de otro archivo con el mismo nombre (material renombrado): vueltos a leer."
+              % refrescados[0])
     return pool
 
 
@@ -5974,6 +6044,17 @@ def main():
                     w0, h0 = (tam_v[0], tam_v[1]) if tam_v else (1920, 1080)
                     ajustes.update({"FormatWidth": w0 * 2, "FormatHeight": h0 * 2})
                 project.SetRenderSettings(ajustes)
+                # (30-nov, la persona: «se ve de muy baja calidad, exporta a la máxima calidad y nitidez sin que pese
+                # o que sea tardado») MEDIDO con NVENC H.265 1080p en una toma de la ceremonia: la calidad automatica
+                # salia a 9,5 Mb/s (SSIM 0,954); a 18 Mb/s 0,970 con el mismo tiempo de render y 1,9 veces el peso.
+                # Aparte: si DaVinci no la acepta (otro codificador), el render sigue con la de siempre
+                try:
+                    kbps = CALIDAD_KBPS * (4 if k4 else 1)
+                    if not project.SetRenderSettings({"VideoQuality": kbps}):
+                        aviso("DaVinci no aceptó la calidad de %d Mb/s para %s: va con la automática." % (
+                            kbps // 1000, nombre))
+                except Exception:
+                    pass
                 info["render_en_cola"] = bool(project.AddRenderJob())
                 if tam_v or k4:                  # la pagina Entrega vuelve al tamano horizontal de siempre
                     project.SetRenderSettings({"FormatWidth": 1920, "FormatHeight": 1080})
