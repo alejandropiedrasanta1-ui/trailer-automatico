@@ -193,13 +193,10 @@ def notificar(texto, titulo="Tráiler automático"):
             _como_usuario(["/usr/bin/osascript", "-e", 'display notification %s with title %s'
                            % (json.dumps(texto), json.dumps(titulo))])
         elif rutas.ES_WIN:
-            ps = ("Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing;"
-                  "$n = New-Object System.Windows.Forms.NotifyIcon;"
-                  "try { $n.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon(%s) } catch { $n.Icon = [System.Drawing.SystemIcons]::Information };"
-                  "$n.Visible = $true; $n.ShowBalloonTip(9000, %s, %s, 'Info'); Start-Sleep -Seconds 10; $n.Dispose()"
-                  % (_ps(sys.executable), _ps(titulo), _ps(texto)))
-            subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
-                             creationflags=SIN_VENTANA, close_fds=True)
+            # (30-nov, un usuario con Kaspersky: lo marco como troyano y le BORRO archivos) un PowerShell OCULTO lanzado
+            # por una tarea programada es lo que hace el malware: ya no. El aviso queda anotado y el programa lo dice
+            # al abrirse (la version nueva ya instalada se ve en Ajustes)
+            _log("aviso (sin notificacion de Windows): %s" % texto)
     except Exception as ex:
         _log("no se pudo avisar: %s" % ex)
 

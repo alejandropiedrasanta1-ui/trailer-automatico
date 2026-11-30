@@ -3597,17 +3597,44 @@ def app():
                 self.l_act.setText("Buscando…")
             avance = {"t": ""}
 
+            # (30-nov, la persona: «verifica que si hay actualización salte un pop up avisando y le dé clic y se descargue
+            # y se instale solo») primero solo se mira si hay version nueva (rapido); si la hay, el POPUP pregunta:
+            # «Actualizar ahora» la baja (con su avance) y la instala sola al terminar; «Más tarde» la baja igual y se
+            # instala al cerrar, como antes
             def trabajo():
-                r = act.comprobar()
-                if r["estado"] == "nueva" and rutas.CONGELADO:
-                    def prog(h, t):
-                        avance["t"] = "Bajando la versión %s… %d %%" % (r["version"], 100 * h // t) if t else \
-                            "Bajando la versión %s… %.0f MB" % (r["version"], h / 1e6)
-                    r["ruta"] = act.descargar(r["archivo"], prog)
-                return r
+                return act.comprobar()
             self.t_bajar = QTimer(self)
-            self.t_bajar.timeout.connect(lambda: self.l_act.setText(avance["t"]) if avance["t"] else None)
+            self.t_bajar.timeout.connect(lambda: self._avance_bajada(avance))
             self.t_bajar.start(500)
+
+            def bajar(r, ahora):
+                """Baja la version r en un hilo; al terminar, la instala ya (ahora) o la deja para el cierre."""
+                self._buscando = True
+
+                def prog(h, t):
+                    avance["t"] = "Bajando la versión %s… %d %%" % (r["version"], 100 * h // t) if t else \
+                        "Bajando la versión %s… %.0f MB" % (r["version"], h / 1e6)
+
+                def fin(ruta, error):
+                    self._buscando = False
+                    self.t_bajar.stop()
+                    avance["t"] = ""
+                    if error is not None or not ruta:
+                        self.l_act.setText("No se pudo bajar la versión nueva: %s" % str(error)[:120])
+                        self._avisar("No se pudo bajar la versión %s: se intenta otra vez más tarde." % r["version"],
+                                     "warn")
+                        return
+                    self.actualizacion = {"version": r["version"], "ruta": ruta}
+                    self.b_actualizar.show()
+                    if ahora:
+                        self._instalar_ahora()
+                    else:
+                        self.l_act.setText("Versión %s lista: se instala sola al cerrar el programa. %s"
+                                           % (r["version"], (r.get("notas") or "").split("\n")[0][:160]))
+                        self._avisar("La versión %s ya está lista: se instala al cerrar el programa (o pulsa "
+                                     "«Instalar ahora»)." % r["version"])
+                self.t_bajar.start(500)
+                qt_kit.correr_en_hilo(self, lambda: act.descargar(r["archivo"], prog), fin)
 
             def listo(r, error):
                 self._buscando = False
@@ -3626,15 +3653,44 @@ def app():
                     self.l_act.setText("Actualizaciones: %s" % r.get("mensaje", ""))
                     if manual:
                         self._avisar("Actualizaciones: %s" % r.get("mensaje", ""), "warn")
-                elif r.get("ruta"):
-                    self.actualizacion = {"version": r["version"], "ruta": r["ruta"]}
-                    self.l_act.setText("Versión %s lista: se instala sola al cerrar el programa. %s"
-                                       % (r["version"], (r.get("notas") or "").split("\n")[0][:160]))
-                    self._avisar("Hay una versión nueva (%s) lista: se instala al cerrar el programa." % r["version"])
-                    self.b_actualizar.show()
+                elif rutas.CONGELADO or os.environ.get("TRAILER_PROBAR_POPUP_ACT") == "1":
+                    if getattr(self, "popup_abierto", None) is not None:      # otro aviso a la vista: despues
+                        self._buscando = True
+                        QTimer.singleShot(3000, lambda: listo(r, None))
+                        return
+                    notas = (r.get("notas") or "").strip()
+                    self.l_act.setText("Hay una versión nueva: %s." % r["version"])
+                    # (30-nov, VISTO probando: el popup salio detras de Chrome y nadie lo veia) la ventana al frente y,
+                    # si Windows no deja robar el foco, su icono parpadea en la barra de tareas
+                    try:
+                        if self.isMinimized():
+                            self.showNormal()
+                        self.raise_()
+                        self.activateWindow()
+                        QApplication.alert(self, 0)
+                    except Exception:
+                        pass
+                    registro.info("Actualizacion %s: aviso a la vista" % r["version"])
+                    eleccion = self._popup(
+                        "Ya salió Tráiler automático %s (tienes la %s).%s\n\n«Actualizar ahora» la baja y la instala "
+                        "sola: el programa se cierra y se vuelve a abrir ya actualizado." % (
+                            r["version"], rutas.version(), ("\n\nLo nuevo: " + notas[:400]) if notas else ""),
+                        ("Actualizar ahora", "Más tarde"), "info", "Hay una versión nueva")
+                    registro.info("Actualizacion %s: la persona eligio %s" % (
+                        r["version"], "actualizar ahora" if eleccion == 0 else "mas tarde"))
+                    if rutas.CONGELADO:
+                        bajar(r, eleccion == 0)
                 else:
                     self.l_act.setText("Hay una versión nueva (%s) (en el código no se instala)." % r["version"])
             qt_kit.correr_en_hilo(self, trabajo, listo)
+
+        def _avance_bajada(self, avance):
+            """(30-nov) El avance de la descarga, a la vista (en Ajustes y, si va a instalar ya, en el aviso)."""
+            if avance.get("t"):
+                self.l_act.setText(avance["t"])
+                if getattr(self, "_ultimo_aviso_bajada", 0) < time.time() - 4:
+                    self._ultimo_aviso_bajada = time.time()
+                    self._avisar(avance["t"])
 
         def _lanzar_instalacion(self, reabrir):
             import actualizaciones as act
@@ -4089,6 +4145,7 @@ def app():
             if os.environ.get("TRAILER_PRUEBA_ARRASTRE"):                # en la prueba: sin internet ni tareas del sistema
                 return
             QTimer.singleShot(2500, self._comprobar_licencia)            # (1.9.19) licencia: al abrir y cada 12 h
+            QTimer.singleShot(12000, self._aviso_antivirus)              # (30-nov) guia de la excepcion del antivirus
             self.t_lic = QTimer(self)
             self.t_lic.timeout.connect(self._comprobar_licencia)
             self.t_lic.start(12 * 3600 * 1000)
@@ -4422,7 +4479,20 @@ def app():
         # ---- (1.9.19) licencia: claves TA- de cinemaproductions.shop (nucleo/licencia.py). Red y disco, en hilos.
         def _comprobar_licencia(self):
             """Al abrir y cada 12 h: verifica la licencia en un hilo; si no vale, pide la clave."""
-            import licencia
+            try:
+                import licencia
+            except PermissionError as ex:
+                # (30-nov, un usuario con Kaspersky) el antivirus no deja leer los archivos del programa: se explica
+                # (una vez por sesion) en vez de un «Error no atrapado» cada 12 h
+                registro.error("Licencia: el antivirus bloqueó los archivos del programa (%s)" % ex)
+                if not getattr(self, "_aviso_antivirus", False):
+                    self._aviso_antivirus = True
+                    QTimer.singleShot(1500, lambda: self._popup(
+                        "Tu antivirus está bloqueando los archivos de Tráiler automático y no se puede comprobar la "
+                        "licencia.\n\nAgrega una excepción en el antivirus (por ejemplo Kaspersky) para la carpeta del "
+                        "programa:\n%s\n\ny vuelve a abrirlo." % os.path.dirname(sys.executable),
+                        ("Entendido",), "aviso", "El antivirus bloquea el programa"))
+                return
 
             def listo(r, e):
                 if e is not None or r is None:
@@ -4433,6 +4503,80 @@ def app():
                 if not r.ok:
                     QTimer.singleShot(600, lambda: self._pedir_licencia(r.mensaje))
             qt_kit.correr_en_hilo(self, lambda: licencia.seguro(licencia.comprobar), listo, baja=True)
+
+        # (30-nov, la persona: «puede salir un pop up de permisos...?» -> un popup GUIADO) Un antivirus de terceros (un
+        # usuario con Kaspersky: lo marco como troyano por comportamiento y le borro archivos) no se puede saltar desde el
+        # programa: la persona tiene que agregar la excepcion. Si hay uno activo, al abrir sale una vez con los pasos de
+        # ESE antivirus, la carpeta lista para copiar y un boton para abrirla. «Ya lo hice» no vuelve a salir.
+        PASOS_ANTIVIRUS = {
+            "Kaspersky": "Abre Kaspersky › Configuración (el engrane) › Seguridad › Amenazas y exclusiones › Administrar "
+                         "exclusiones › Agregar. Pega la carpeta y marca «Todos los componentes». Si ya borró algo: "
+                         "Kaspersky › Más herramientas › Cuarentena › Restaurar.",
+            "Avast": "Abre Avast › Menú › Configuración › General › Excepciones › Agregar excepción y pega la carpeta.",
+            "AVG": "Abre AVG › Menú › Configuración › General › Excepciones › Agregar excepción y pega la carpeta.",
+            "ESET": "Abre ESET › Configuración › Configuración avanzada › Motor de detección › Exclusiones › Editar › "
+                    "Agregar y pega la carpeta.",
+            "Bitdefender": "Abre Bitdefender › Protección › Antivirus › Abrir › Configuración › Administrar excepciones "
+                           "› Agregar una excepción y pega la carpeta.",
+            "Norton": "Abre Norton › Configuración › Antivirus › Análisis y riesgos › Exclusiones › Configurar y pega la "
+                      "carpeta.",
+            "McAfee": "Abre McAfee › Mi protección › Análisis en tiempo real › Archivos excluidos › Agregar archivo/carpeta.",
+        }
+
+        def _aviso_antivirus(self):
+            """Una vez por antivirus (estado «antivirus_excepcion»): los pasos para agregar la carpeta del programa."""
+            if not (rutas.CONGELADO or os.environ.get("TRAILER_PROBAR_ANTIVIRUS") == "1") or not rutas.ES_WIN:
+                return
+            if getattr(self, "popup_abierto", None) is not None or self.trabajo is not None:
+                QTimer.singleShot(20000, self._aviso_antivirus)          # otro aviso o armando: despues
+                return
+
+            def ver():
+                import equipo
+                avs = [a for a in equipo.antivirus() if a != "Microsoft Defender"]
+                return avs or (["Kaspersky"] if os.environ.get("TRAILER_PROBAR_ANTIVIRUS") == "1" else [])
+
+            def listo(avs, error):
+                if error is not None or not avs:
+                    return
+                est = motor.leer_estado()
+                hechos = set(est.get("antivirus_excepcion") or [])
+                falta = [a for a in avs if a not in hechos]
+                if not falta:
+                    return
+                av = falta[0]
+                carpeta = os.path.dirname(sys.executable) if rutas.CONGELADO else rutas.PROGRAMA
+                pasos = self.PASOS_ANTIVIRUS.get(av, "Abre %s y busca «Exclusiones» o «Excepciones»; agrega la "
+                                                      "carpeta del programa." % av)
+                registro.info("Antivirus %s activo: se muestran los pasos de la excepcion" % av)
+                try:                                    # al frente (o el icono parpadea): si no, queda detras de todo
+                    if self.isMinimized():
+                        self.showNormal()
+                    self.raise_()
+                    self.activateWindow()
+                    QApplication.alert(self, 0)
+                except Exception:
+                    pass
+                r = self._popup(
+                    "Tienes %s. Algunos antivirus confunden a Tráiler automático con un virus (porque analiza tus videos "
+                    "y lanza DaVinci y ffmpeg) y pueden bloquearlo, hacerlo ir lento o borrar sus archivos.\n\n"
+                    "Agrega esta carpeta a las excepciones de %s:\n%s\n\n%s\n\n(Los nombres pueden variar un poco según "
+                    "la versión de tu antivirus.)" % (av, av, carpeta, pasos),
+                    ("Copiar la carpeta y abrirla", "Ya lo hice", "Recordármelo después"), "aviso",
+                    "Tu antivirus puede bloquear el programa")
+                if r == 0:
+                    QApplication.clipboard().setText(carpeta)
+                    try:
+                        os.startfile(carpeta)
+                    except OSError:
+                        pass
+                    self._avisar("Carpeta copiada: pégala en las exclusiones de %s." % av)
+                elif r == 1:
+                    est = motor.leer_estado()
+                    est["antivirus_excepcion"] = sorted(set(est.get("antivirus_excepcion") or []) | {av})
+                    motor.guardar_estado(est)
+                    registro.info("Antivirus %s: la persona dice que agrego la excepcion" % av)
+            qt_kit.correr_en_hilo(self, ver, listo, baja=True)
 
         def _pedir_licencia(self, motivo=""):
             """Popup con el campo de la clave: Activar (en un hilo), Comprar o Ahora no."""

@@ -97,16 +97,25 @@ gh release create "v$ver" --repo $REPO_VERSIONES --title "Tráiler automático $
 if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el release" }
 Paso "Publicada: https://github.com/$REPO_VERSIONES/releases/tag/v$ver (los programas instalados la toman en menos de 4 h)"
 
-# (1.9.19) Correo a cada cliente con licencia: «salió la versión X». La clave de admin de la web (ADMIN_CLAVE de pagos/config.php)
-# va en ~/TrailerAutomatico_claves/admin_web.txt (NUNCA en el repo). Sin ese archivo, solo se avisa en el programa.
-$adminWeb = "$HOME\TrailerAutomatico_claves\admin_web.txt"
-if (Test-Path $adminWeb) {
+# (1.9.19) Correo a cada cliente con licencia: «salió la versión X». NUNCA en el repo.
+# (30-nov) La clave es la UNIFICADA de la app de ventas (CineCaptions_claves\admin_ventas.txt: el servidor guarda su huella
+# en pagos/admin_clave.php); admin_web.txt (el ADMIN_CLAVE viejo) solo si esa no esta. Con admin_web.txt el servidor
+# contestaba siempre 404 «ok: false» y nunca salio un correo.
+$adminWeb = @("$HOME\CineCaptions_claves\admin_ventas.txt", "$HOME\TrailerAutomatico_claves\admin_web.txt") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($adminWeb) {
     Paso "Correo de la versión nueva a los clientes"
-    try {
-        $r = Invoke-RestMethod -Method Post -Uri "https://cinemaproductions.shop/pagos/avisar_version.php" -TimeoutSec 120 `
-            -Body @{ admin = (Get-Content $adminWeb -Raw).Trim(); version = $ver; notas = $Notas }
-        Write-Host "  Correos enviados: $($r.enviados) (ya avisados: $($r.ya_avisados))"
-    } catch { Write-Warning "No se pudo mandar el correo de la versión nueva: $_" }
+    $r = Invoke-WebRequest -Method Post -Uri "https://cinemaproductions.shop/pagos/avisar_version.php" -TimeoutSec 120 `
+        -Body @{ admin = (Get-Content $adminWeb -Raw).Trim(); version = $ver; notas = $Notas } -SkipHttpErrorCheck
+    $j = try { $r.Content | ConvertFrom-Json } catch { $null }
+    if ($r.StatusCode -eq 200 -and $j.ok) {
+        Write-Host "  Correos enviados: $($j.enviados) (ya avisados: $($j.ya_avisados))"
+    } elseif ($r.StatusCode -eq 404) {
+        Write-Warning "El servidor no aceptó la clave de administrador (HTTP 404): revisa que pagos/avisar_version.php del servidor sea el nuevo (acepta la clave de la app de ventas)"
+    } else {
+        Write-Warning "No se pudo mandar el correo de la versión nueva (HTTP $($r.StatusCode)): $($r.Content)"
+    }
 } else {
+    $adminWeb = "$HOME\CineCaptions_claves\admin_ventas.txt"
     Write-Host "  (sin ${adminWeb}: no se manda correo; el programa la anuncia solo)"
 }

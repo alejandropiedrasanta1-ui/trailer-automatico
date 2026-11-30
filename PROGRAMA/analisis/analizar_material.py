@@ -2494,6 +2494,11 @@ def _resumen_log(items, log):
 
 
 def analizar(base=DEF_BASE, log=print, hilos=4):
+    try:                                        # (30-nov) equipo chico: IA en 4 bits, menos cuadros y nucleos libres
+        import rendimiento
+        rendimiento.aplicar(log)
+    except Exception:
+        pass
     lista = listar(base)
     if listar.de_plantilla:
         log("AVISO: %d video%s de PLANTILLA entre el material (%s): no se usa%s como toma%s del evento. Un video de "

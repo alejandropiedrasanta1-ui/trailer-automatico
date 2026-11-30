@@ -79,6 +79,10 @@ with open(VERSION_EXE, "w", encoding="utf-8") as f:
                   StringStruct("ProductVersion", VER)])]),
               VarFileInfo([VarStruct("Translation", [0x0C0A, 1200])])])))
 
+# (30-nov, un usuario con Kaspersky: «Permission denied: TrailerAutomatico.exe» al importar licencia, que solo va
+# compilada DENTRO del archivo de modulos) con el archivo pegado al .exe, cada import tardio LEE el propio .exe y el
+# antivirus que lo marco se lo niega. append_pkg=False: los modulos van al lado (TrailerAutomatico.pkg) y el .exe es
+# solo el lanzador (mas chico: tambien menos sospechoso para los antivirus)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="TrailerAutomatico", console=False, upx=False,
-          icon=ICONO if os.path.exists(ICONO) else None, version=VERSION_EXE)
+          icon=ICONO if os.path.exists(ICONO) else None, version=VERSION_EXE, append_pkg=False)
 coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="TrailerAutomatico")

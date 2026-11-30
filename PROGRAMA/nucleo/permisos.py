@@ -116,16 +116,10 @@ def _cfa():
     """True si el Acceso controlado a carpetas esta apagado o deja pasar al programa; None si no se puede leer."""
     import winreg
     activo = _reg(winreg.HKEY_LOCAL_MACHINE, CFA, "EnableControlledFolderAccess")
-    if activo is None:                           # (sin administrador el registro no se lee) Defender lo dice igual
-        try:
-            r = subprocess.run(["powershell", "-NoProfile", "-Command",
-                                "(Get-MpPreference -ErrorAction Stop).EnableControlledFolderAccess"],
-                               capture_output=True, text=True, timeout=20, creationflags=SIN_VENTANA)
-            activo = int(r.stdout.strip()) if r.stdout.strip().isdigit() else None
-        except Exception:
-            activo = None
     if activo is None:
-        return None
+        # (30-nov, antivirus) antes se le preguntaba a Defender con un PowerShell OCULTO al abrir: los antivirus lo ven
+        # como malware (un usuario con Kaspersky). Sin el registro, decide la prueba de escribir
+        return _escribir()[0]
     if int(activo) == 0:
         return True
     permitidos = _reg_nombres(winreg.HKEY_LOCAL_MACHINE, CFA + r"\AllowedApplications")

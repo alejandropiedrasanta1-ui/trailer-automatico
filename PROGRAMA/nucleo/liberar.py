@@ -139,6 +139,7 @@ FUERA_AL_ABRIR = (("pureraw", "DxO PureRAW"), ("photolab", "DxO PhotoLab"), ("dx
                   ("retouch4me", "Retouch4me"))
 MOTORES = ("resolve.exe", "fuscript", "ollama", "llama-server", "ffmpeg")      # reciben prioridad alta
 ALTA = 0x00000080                                # HIGH_PRIORITY_CLASS (nunca REALTIME: congela el equipo)
+BAJA = 0x00004000                                # BELOW_NORMAL_PRIORITY_CLASS: el modo liviano (rendimiento.py)
 
 
 def _procesos():
@@ -246,7 +247,16 @@ def prioridad(log=None):
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.GetCurrentProcess.restype = ctypes.c_void_p
     k32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    hechos = ["el programa"] if k32.SetPriorityClass(k32.GetCurrentProcess(), ALTA) else []
+    # (30-nov, un usuario: «laguea toda su PC y ni el mouse ni el teclado puede usar») en un equipo liviano NADA va en
+    # prioridad alta: el programa normal y sus procesos pesados (ffmpeg, la IA) por DEBAJO de lo normal
+    clase = ALTA
+    try:
+        import rendimiento
+        if rendimiento.liviano():
+            clase = BAJA
+    except Exception:
+        pass
+    hechos = ["el programa"] if clase == ALTA and k32.SetPriorityClass(k32.GetCurrentProcess(), ALTA) else []
     # (30-nov, antivirus) ya NO se abren procesos ajenos (DaVinci, Ollama) para cambiarles la prioridad: abrir otro
     # programa con permiso de modificarlo es de lo que vigilan los antivirus por comportamiento. Solo los procesos que
     # lanzo ESTE programa (ffmpeg, el vigia, sus motores), que son suyos
@@ -260,7 +270,7 @@ def prioridad(log=None):
         if pid in mios and pid != os.getpid() and any(exe.startswith(m) for m in MOTORES):
             k, h = _abrir(pid, 0x0200)                   # PROCESS_SET_INFORMATION, solo de un proceso propio
             if h:
-                if k.SetPriorityClass(h, ALTA) and exe not in hechos:
+                if k.SetPriorityClass(h, clase) and exe not in hechos:
                     hechos.append(exe)
                 k.CloseHandle(h)
     if log and hechos:
