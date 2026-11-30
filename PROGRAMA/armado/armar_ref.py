@@ -15,6 +15,7 @@ musica y su forma de cambiar de plano; las tomas, las del evento.
   4. COLOR: la misma correccion por plano (DCTL) y el look suave del 1 min, en un grupo «PLANTILLA».
   5. RENDER en cola como las demas (VIDEO FINAL PLANTILLA N.mov): renderizar.py lo saca y lo masteriza a -14 LUFS.
 """
+import json
 import os
 import re
 import time
@@ -34,6 +35,7 @@ LENTO_VEL = 0.5                        # camara lenta al 50 % con Speed Warp
 LENTO_MIN_S = 1.4                      # solo en huecos largos (en uno corto no se nota y se pierde el ritmo)
 DESTELLO_OPACIDAD = 60.0               # % de los destellos blancos en las plantillas
 DESTELLO_CALIDO_OPACIDAD = 90.0        # (1.9.6) la luz calida de «denis y iris» se ve como en la referencia
+DESTELLO_CALCADO_OPACIDAD = 45.0       # (30-nov) con la referencia calcada (su luz ya medida: 90 era el doble)
 LENTO_PARTE = 0.25                     # como mucho 1 de cada 4 planos, los mas firmes
 _POR_RUTA = {}                         # (1.9.3) {ruta: clip} del media pool, uno por armado (rutas._armado_id)
 
@@ -197,8 +199,15 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                 "; ".join(parecidas[:4]) + ("…" if len(parecidas) > 4 else "")))
     except Exception as ex:
         log("  plantilla: no se pudo emparejar con la referencia (%s)" % ex)
+    calcados = set()
+    try:                                             # (30-nov) cada plano, el instante del evento que más se le parece
+        calcados = calcar(plan, elegidas, huecos, fps, log, info)
+    except Exception as ex:
+        log("  plantilla: no se pudo calcar la referencia (%s)" % ex)
+    # (30-nov) que planos son la MISMA escena que la referencia (su color se calca: armar, look_ref.escribir_lut_pares)
+    elegir_tomas.calcados = {round(float(huecos[i]["ini"]), 2) for i in calcados if i < len(huecos)}
     try:                                             # (30-nov) que no se vea lo mismo varias veces seguidas (CLIP)
-        n_var = variar(plan, elegidas, huecos, momento_de, fps, rng)
+        n_var = variar(plan, elegidas, huecos, momento_de, fps, rng, calcados)
         if n_var:
             log("  plantilla: %d toma%s cambiada%s por otra que se ve distinta a las de al lado." % (
                 n_var, "" if n_var == 1 else "s", "" if n_var == 1 else "s"))
@@ -206,7 +215,9 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
         log("  plantilla: no se pudo variar por imagen (%s)" % ex)
     elegir_tomas.fotos = {}
     try:                                             # (1.9.10) 1 a 3 fotos del evento, solo si el evento trae fotos
-        elegir_tomas.fotos = _elegir_fotos(plan, elegidas, huecos, bool(info.get("vertical", True)))
+        # (30-nov) calcada la referencia, las fotos son las que ELLA tiene (calcar.fotos), no 3 repartidas
+        elegir_tomas.fotos = dict(calcar.fotos) if len(calcados) >= 0.5 * len(huecos) else \
+            _elegir_fotos(plan, elegidas, huecos, bool(info.get("vertical", True)))
         if elegir_tomas.fotos:
             log("  plantilla: %d foto%s del evento (%s)." % (
                 len(elegir_tomas.fotos), "" if len(elegir_tomas.fotos) == 1 else "s",
@@ -285,11 +296,265 @@ def _puntos_clip(hc, plan, item, ini, dur):
     return PARECE_CLIP * max(0.0, min(1.0, (s - PARECE_CLIP_DESDE) / (PARECE_CLIP_HASTA - PARECE_CLIP_DESDE)))
 
 
+CALCAR_MIN = 0.72                      # (30-nov) coseno de CLIP desde el que un instante del evento «es» ese plano
+CALCAR_MEJORA = 0.03                   # y cuanto tiene que ganarle a la toma que ya estaba
+CALCAR_SEPARACION = 0.6                # s entre dos usos de la misma toma
+CALCAR_FINO_S = 2.5                    # (30-nov, 2.a vuelta) alrededor del mejor cuadro cada 2 s se busca a 4 c/s...
+CALCAR_FINO_FPS = 4.0
+CALCAR_FINO_PASO = 0.25                # ...el inicio exacto, de 0,25 en 0,25 s
+CALCAR_CANDIDATAS = 4                  # tomas candidatas por plano que se miran fino
+CALCAR_FOTO = 0.85                     # una foto del evento entra en vez del video si se parece al menos esto...
+CALCAR_FOTO_GANA = 0.03                # ...y le gana al mejor video por esto
+
+
+def _ref_huellas(ref_video, huecos, franjas, alto_ref, log=print):
+    """Huellas de CLIP de 3 instantes (20, 50 y 80 %) de cada plano de la referencia, sin las franjas de cine."""
+    import numpy as np
+    import ia_tomas
+    import orientacion
+    m_fr = re.match(r"crop=\d+:(\d+):\d+:(\d+)", str(franjas or ""))
+    out = {}
+    for i, h in enumerate(huecos):
+        ini, dur = float(h["ini"]), float(h["dur"])
+        ims = []
+        for f in CALCAR_PUNTOS:
+            im = orientacion._cuadro(ref_video, ini + dur * f)
+            if im is None:
+                break
+            if m_fr:
+                hh = im.shape[0]
+                y0 = int(round(int(m_fr.group(2)) / float(alto_ref) * hh))
+                im = im[y0:y0 + int(round(int(m_fr.group(1)) / float(alto_ref) * hh))]
+            ims.append(np.ascontiguousarray(im))
+        if len(ims) == len(CALCAR_PUNTOS):
+            hs, _ = ia_tomas._clip(ims)
+            if hs is not None:
+                out[i] = hs
+    return out
+
+
+def calcar(plan, elegidas, huecos, fps, log=print, info=None):
+    """(30-nov, la persona con «denis y iris»: «pule más, por el ejemplo no es igual al resultado: las tomas, la intro,
+    los SFX, las transiciones, la calidad». VISTO plano a plano: los cortes, fundidos y blanco y negro caían en su sitio,
+    pero las TOMAS no: la referencia abre con los anillos, la mesa y el maquillaje y salía el vestido; 41 de 77 planos
+    de la fiesta) Para cada plano de la referencia, el INSTANTE del evento que más se le parece por la imagen (huellas
+    de CLIP cada 2 s de cada toma, ia_tomas) dentro de lo que se ve bien (plan.utiles). Primero los planos con el
+    parecido más claro; la misma toma puede volver (la referencia también repite), nunca el mismo tramo. Solo cambia si
+    el parecido pasa CALCAR_MIN y le gana a lo que había. Devuelve el conjunto de huecos calcados.
+    (30-nov, 2.a vuelta, la persona: «compara frame a frame hasta lograr exactamente igual». MEDIDO cuadro a cuadro: con
+    la busqueda cada 2 s, parecido medio 0,78 y solo 8 de 77 planos >= 0,90) Ahora: (1) las 4 tomas candidatas por el
+    cuadro cada 2 s; (2) en cada una, cuadros a 4 c/s alrededor y el INICIO exacto (de 0,25 en 0,25 s) con el que sus
+    cuadros al 20, 50 y 80 % del plano se parecen a los de la referencia; (3) dentro de toda la toma, no solo de lo que
+    el filtro de calidad dejo (si el editor lo uso, vale); (4) las fotos del evento tambien: si una se parece mas que
+    cualquier video, va la foto (elegir_tomas.fotos_calcadas)."""
+    import numpy as np
+    calcar.fotos, calcar.vel, calcar.rampa = {}, {}, {}
+    try:
+        import ia_tomas
+        hs = ia_tomas.leer_huellas()
+    except Exception:
+        return set()
+    if not hs or plan is None or not ia_tomas.con_clip() or not ia_tomas._arrancar(log):
+        return set()
+    ref_v = [os.path.join(info.get("carpeta") or "", f) for f in os.listdir(info.get("carpeta") or ".")
+             if f.lower().startswith("referencia.")] if info and info.get("carpeta") else []
+    if not ref_v:
+        return set()
+
+    def clave(r):
+        try:
+            return "%s|%d" % (os.path.basename(r), os.path.getsize(r))
+        except OSError:
+            return None
+    tomas, prohibido = [], {}
+    for v in plan.vids:
+        k = clave(v["ruta"]) if v.get("tipo") == "video" else None
+        if k in hs and len(hs[k][0]):
+            tomas.append((v, np.asarray(hs[k][0], np.float32), hs[k][1]))
+            # (30-nov, la persona: «REGLA DE ORO: ninguna toma torcida o foto») aunque se busque fuera del filtro de
+            # calidad, NUNCA un instante que la IA vio de cabeza, al revés, al piso, al techo o tapado (±1,5 s)
+            prohibido[v["ruta"]] = [(float(x[0]) - CALCAR_PROHIBIDO_S, float(x[0]) + CALCAR_PROHIBIDO_S)
+                                    for x in (v.get("ia") or {}).get("instantes") or []
+                                    if len(x) > 3 and x[2] is False and x[3] in CALCAR_MOTIVOS_PROHIBIDOS]
+    fotos = []
+    for f in getattr(plan, "fotos", None) or []:
+        k = clave(f["ruta"])
+        if k in hs and len(hs[k][0]):
+            fotos.append((f, hs[k][1][0]))
+    if not tomas:
+        return set()
+    n = min(len(huecos), len(elegidas))
+    t0 = time.time()
+    # (30-nov) lo calcado se guarda (5 min de CLIP): con las mismas tomas, la misma referencia y los mismos ajustes, se
+    # reusa tal cual en el siguiente armado
+    import hashlib
+    firma = hashlib.sha1(json.dumps([sorted(clave(v["ruta"]) or "" for v, _, _ in tomas),
+                                     sorted(clave(f["ruta"]) or "" for f, _ in fotos),
+                                     [(round(float(h["ini"]), 2), round(float(h["dur"]), 2)) for h in huecos[:n]],
+                                     clave(ref_v[0]), CALCAR_PUNTOS, [str(x) for x in CALCAR_FORMAS], CALCAR_MIN,
+                                     CALCAR_FOTO, CALCAR_MOTIVOS_PROHIBIDOS, CALCAR_V]).encode("utf-8")).hexdigest()
+    ruta_c = os.path.join(rutas.ANALISIS, "calcar.json")
+    try:
+        with open(ruta_c, encoding="utf-8") as fh:
+            guardado = json.load(fh)
+    except Exception:
+        guardado = {}
+    previo = (guardado.get(info.get("nombre") or "") or {})
+    if previo.get("firma") == firma:
+        por_clave = {clave(v["ruta"]): v for v, _, _ in tomas}
+        por_clave_f = {clave(f["ruta"]): f for f, _ in fotos}
+        calcados, sims = set(), []
+        for i_s, r in (previo.get("res") or {}).items():
+            i = int(i_s)
+            if i >= n:
+                continue
+            if r[0] == "foto" and r[1] in por_clave_f:
+                calcar.fotos[i] = por_clave_f[r[1]]
+            elif r[0] != "foto" and r[0] in por_clave:
+                v, x, forma = por_clave[r[0]], float(r[1]), r[2]
+                dur = elegidas[i][2]
+                if isinstance(forma, list):
+                    calcar.rampa[i] = float(forma[1])
+                    elegidas[i] = (v, x, dur)
+                elif float(forma) < 1.0:
+                    calcar.vel[i] = float(forma)
+                    elegidas[i] = (v, max(0.0, x - dur * (1.0 - float(forma)) / 2.0), dur)
+                else:
+                    calcar.vel[i] = 1.0
+                    elegidas[i] = (v, x, dur)
+            else:
+                continue
+            calcados.add(i)
+            sims.append(float(r[-1]))
+        if log and sims:
+            log("  plantilla: %d planos calcados de la referencia (guardados del armado anterior; parecido medio %.2f)."
+                % (len(sims), sum(sims) / len(sims)))
+        return calcados
+    res_g = {}
+    R = _ref_huellas(ref_v[0], huecos[:n], info.get("franjas"), info.get("alto") or 1080, log)
+    refs = [(i, R[i]) for i in range(n) if i in R and elegidas[i][0].get("tipo") != "dron"]
+    mejores = []
+    for i, r3 in refs:
+        hm = r3.mean(0)
+        hm = hm / max(1e-6, float(np.linalg.norm(hm)))
+        top = max(float((m @ hm).max()) for _, _, m in tomas)
+        mejores.append((top, i, r3, hm))
+    mejores.sort(key=lambda x: -x[0])
+    usados = {}
+    calcados, sims, fotos_puestas = set(), [], set()
+    cache = {}
+
+    def fino(v, t, dur):
+        """El mejor inicio (parecido, x) de la toma v cerca del segundo t para un plano de dur s."""
+        a0 = max(MARGEN_CALCAR, t - CALCAR_FINO_S - dur / 2.0)
+        a1 = min(float(v.get("dur") or 0.0) - MARGEN_CALCAR, t + CALCAR_FINO_S + dur / 2.0)
+        if a1 - a0 < dur:
+            return None
+        k = (v["ruta"], round(a0, 2), round(a1, 2))
+        if k not in cache:
+            cs = ia_tomas.cuadros_tramo(v["ruta"], a0, a1, CALCAR_FINO_FPS)
+            hs_, _ = ia_tomas._clip([c[1] for c in cs]) if cs else (None, None)
+            cache[k] = (np.array([c[0] for c in cs]), hs_) if hs_ is not None else None
+        return cache[k]
+    for top, i, r3, hm in mejores:
+        if top < CALCAR_MIN:
+            continue
+        it0, ini0, dur = elegidas[i]
+        cand = []
+        for v, ts, m in tomas:
+            s = m @ hm
+            j = int(np.argmax(s))
+            cand.append((float(s[j]), v, float(ts[j])))
+        cand.sort(key=lambda c: -c[0])
+        mejor = None
+        for s0, v, t in cand[:CALCAR_CANDIDATAS]:
+            if s0 < CALCAR_MIN:
+                break
+            f = fino(v, t, dur)
+            if f is None:
+                continue
+            tt, H = f
+            # (30-nov, la persona: «tiene speed ramp en algunas tomas y cámara lenta: mira tal cual como se hace»)
+            # cada forma de velocidad: normal, lenta entera, o rampa (normal hasta la fraccion fr y luego lenta)
+            for forma in CALCAR_FORMAS:
+                def fuente(q, fm=forma):          # segundo de la toma (desde x) que se ve en la parte q del plano
+                    if fm == 1.0:
+                        return q * dur
+                    if fm == LENTO_VEL:
+                        return q * dur * LENTO_VEL
+                    fr = fm[1]
+                    return q * dur if q <= fr else fr * dur + (q - fr) * dur * LENTO_VEL
+                span = fuente(1.0)
+                x = tt[0]
+                while x + span <= tt[-1] + 1e-6:
+                    if all(x + span + CALCAR_SEPARACION <= u0 or x >= u1 + CALCAR_SEPARACION
+                           for u0, u1 in usados.get(v["ruta"], [])) and \
+                            all(x + span <= p0 or x >= p1 for p0, p1 in prohibido.get(v["ruta"], [])):
+                        idx = [int(np.argmin(np.abs(tt - (x + fuente(q))))) for q in CALCAR_PUNTOS]
+                        s = float(np.mean([H[idx[q]] @ r3[q] for q in range(len(CALCAR_PUNTOS))]))
+                        s -= 0.0 if forma == 1.0 else CALCAR_LENTO_CASTIGO if forma == LENTO_VEL else CALCAR_RAMPA_CASTIGO
+                        if mejor is None or s > mejor[0]:
+                            mejor = (s, v, x, forma)
+                    x += CALCAR_FINO_PASO
+        # una foto del evento que se parezca mas
+        fmejor = max(((float(hf @ hm), f) for f, hf in fotos if f["ruta"] not in fotos_puestas),
+                     key=lambda c: c[0], default=None)
+        if fmejor and fmejor[0] >= CALCAR_FOTO and (mejor is None or fmejor[0] > mejor[0] + CALCAR_FOTO_GANA):
+            calcar.fotos[i] = fmejor[1]
+            fotos_puestas.add(fmejor[1]["ruta"])
+            calcados.add(i)
+            sims.append(fmejor[0])
+            res_g[str(i)] = ["foto", clave(fmejor[1]["ruta"]), round(fmejor[0], 4)]
+            continue
+        if mejor is None or mejor[0] < CALCAR_MIN:
+            continue
+        s, v, x, forma = mejor
+        if isinstance(forma, tuple):             # rampa: normal hasta fr y luego lenta (dos clips en armar)
+            calcar.rampa[i] = forma[1]
+            ini_e, span = float(x), forma[1] * dur + (1 - forma[1]) * dur * LENTO_VEL
+        elif forma < 1.0:
+            # en lento, armar empieza la fuente en ini + hueco * (1 - vel) / 2: ini para que lo que se ve empiece en x
+            calcar.vel[i] = forma
+            ini_e, span = max(0.0, float(x) - dur * (1.0 - forma) / 2.0), dur * forma
+        else:
+            calcar.vel[i] = 1.0
+            ini_e, span = float(x), dur
+        elegidas[i] = (v, ini_e, dur)
+        usados.setdefault(v["ruta"], []).append((float(x), float(x) + span))
+        calcados.add(i)
+        sims.append(s)
+        res_g[str(i)] = [clave(v["ruta"]), round(float(x), 3), list(forma) if isinstance(forma, tuple) else forma,
+                         round(s, 4)]
+    try:                                         # para el siguiente armado
+        guardado[info.get("nombre") or ""] = {"firma": firma, "res": res_g}
+        os.makedirs(rutas.ANALISIS, exist_ok=True)
+        with open(ruta_c + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(guardado, fh)
+        os.replace(ruta_c + ".tmp", ruta_c)
+    except Exception:
+        pass
+    if log and sims:
+        log("  plantilla: %d planos calcados de la referencia cuadro a cuadro (%d fotos; parecido medio %.2f; %.0f s)."
+            % (len(sims), len(calcar.fotos), sum(sims) / len(sims), time.time() - t0))
+    return calcados
+
+
+calcar.fotos, calcar.vel, calcar.rampa = {}, {}, {}
+CALCAR_PUNTOS = (0.1, 0.3, 0.5, 0.7, 0.9)     # partes del plano que se comparan (5: se ve donde cambia la velocidad)
+CALCAR_FORMAS = (1.0, 0.5, ("rampa", 0.35), ("rampa", 0.5), ("rampa", 0.65))
+CALCAR_RAMPA_CASTIGO = 0.015           # una rampa tiene que parecerse algo mas que la velocidad normal
+CALCAR_V = 1                           # sube si cambia como se calca: lo guardado en calcar.json deja de valer
+CALCAR_PROHIBIDO_S = 1.5
+CALCAR_MOTIVOS_PROHIBIDOS = ("de_cabeza", "al_reves", "piso", "techo", "tapado", "equipo", "nada")
+CALCAR_LENTO_CASTIGO = 0.01           # el lento tiene que parecerse algo mas que el normal para elegirse
+MARGEN_CALCAR = 0.3                   # s del principio y el final de cada toma que no se usan (arranque de la camara)
+
+
 VARIEDAD_CLIP = 0.88                   # (30-nov) dos tomas «se ven igual» desde este coseno de CLIP...
 VARIEDAD_VENTANA = 3                   # ... contra las de los huecos de antes
 
 
-def variar(plan, elegidas, huecos, momento_de, fps, rng):
+def variar(plan, elegidas, huecos, momento_de, fps, rng, fijos=()):
     """(30-nov, VISTO en el de 3 min de la boda 14-nov ZONA 11 con la Plantilla 2: el vestido colgado en ~10 de los
     primeros 20 huecos —9 clips distintos del celular, todos del mismo vestido—) Una toma que se ve casi igual a las de
     los VARIEDAD_VENTANA huecos de antes se cambia por otra de su momento que se vea distinta y que se parezca lo mas
@@ -305,7 +570,7 @@ def variar(plan, elegidas, huecos, momento_de, fps, rng):
     n = 0
     for i, (it, ini, dur) in enumerate(list(elegidas)):
         cerca = [h for h in hs[max(0, i - VARIEDAD_VENTANA):i] if h is not None]
-        if hs[i] is None or not cerca or it.get("tipo") == "dron" or \
+        if i in fijos or hs[i] is None or not cerca or it.get("tipo") == "dron" or \
                 max(float(hs[i] @ o) for o in cerca) < VARIEDAD_CLIP:
             continue
         m = momento_de[i] if i < len(momento_de) else None
@@ -882,6 +1147,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     t_med = time.time()
     est, medidas = _medir_temblor(elegidas, info, log)
     lentos = _elegir_lentos(elegidas, info, medidas)
+    vel_c = getattr(calcar, "vel", None) or {}
+    if len(vel_c) >= 0.5 * len(elegidas):          # (30-nov) calcada: lento donde lo tiene la referencia
+        lentos = {k for k, v_ in vel_c.items() if v_ < 1.0 and k < len(elegidas)}
     log("  plantilla: temblor medido en %d tomas (%.0f s); %d en cámara lenta." % (
         sum(1 for m in medidas if m), time.time() - t_med, len(lentos)))
     vt, cams = _medir_vertical(elegidas, info, lentos, analisis, tipo_evento, log)     # (1.9.1) horizontal en 9:16
@@ -947,6 +1215,18 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         log("  plantilla: %d clips del media pool eran de otro video con el mismo nombre: releídos." % releidos)
     # 1) las tomas, cada una en su hueco
     puestos, pos_f, a_estabilizar, n_lentos, n_centradas = [], 0, [], 0, 0
+    n_rampas = 0
+    extra_hueco = []                              # (30-nov) la 2.a parte de un speed ramp tambien es de su hueco
+    calc_set = getattr(elegir_tomas, "calcados", None) or set()
+    rampas_c = dict(getattr(calcar, "rampa", None) or {}) if calc_set else {}
+    # (30-nov) el plano que no se calco (otra boda) lleva el speed ramp que midio la referencia (plantilla_ref.velocidades)
+    vel_cc = getattr(calcar, "vel", None) or {}
+    for k_r, ((it_r, _i, _d), h_r) in enumerate(zip(elegidas, info["planos"])):
+        # y el calcado al que CLIP no le vio diferencia de velocidad (forma normal) pero la referencia si la tiene
+        # medida por su movimiento (el CLIP de 5 cuadros casi no distingue una rampa de un plano normal)
+        if h_r.get("rampa") and k_r not in rampas_c and k_r not in lentos and (it_r or {}).get("tipo") == "video" and \
+                (round(float(h_r.get("ini", -1)), 2) not in calc_set or vel_cc.get(k_r) == 1.0):
+            rampas_c[k_r] = float(h_r["rampa"])
     n_cerca = 0
     try:
         import vertical as _vt_c
@@ -955,15 +1235,25 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         ps_cerca = ()
     con_toma = []                                 # (clip, toma, segundo de origen, segundos de origen) para color y ruido
     fotos_en, clips_foto = dict(getattr(elegir_tomas, "fotos", None) or {}), {}
+    # (30-nov, «hay tomas al revés») las fotos verticales guardadas de lado van como copia derecha (fotos_derechas)
+    try:
+        import fotos_derechas as fd
+        fd.preparar([f["ruta"] for f in fotos_en.values()] +
+                    ([final["item"]["ruta"]] if final is not None and (final.get("item") or {}).get("tipo") == "foto"
+                     else []), log)
+        derecha = fd.derecha
+    except Exception:
+        derecha = lambda r: r
     if fotos_en:                                  # (1.9.10) las fotos del evento que van en la plantilla
         try:
-            hay_f = {os.path.normcase(f["ruta"]) for f in fotos_en.values()}
+            hay_f = {os.path.normcase(derecha(f["ruta"])) for f in fotos_en.values()}
             falt_f = sorted(r for r in hay_f if r not in por_ruta)
             if falt_f:
                 mp.SetCurrentFolder(_carpeta(mp, root, "04 FOTOS"))
-                for c_f in mp.ImportMedia([f["ruta"] for f in fotos_en.values() if os.path.normcase(f["ruta"]) in falt_f]) or []:
+                for c_f in mp.ImportMedia([derecha(f["ruta"]) for f in fotos_en.values()
+                                           if os.path.normcase(derecha(f["ruta"])) in falt_f]) or []:
                     por_ruta[os.path.normcase(c_f.GetClipProperty("File Path") or "")] = c_f
-            clips_foto = {k_f: por_ruta.get(os.path.normcase(f["ruta"])) for k_f, f in fotos_en.items()}
+            clips_foto = {k_f: por_ruta.get(os.path.normcase(derecha(f["ruta"]))) for k_f, f in fotos_en.items()}
         except Exception as ex:
             log("  plantilla: no se pudieron traer las fotos (%s)" % ex)
     n_fotos = 0
@@ -1003,6 +1293,46 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             pos_f += max(0, largo_f)
             continue
         sfps = float(c.GetClipProperty("FPS") or fps)
+        fr_rampa = rampas_c.get(k)
+        if fr_rampa and largo_f >= 2 * fps * 0.4:
+            # (30-nov, la persona: «tiene speed ramp en algunas tomas: mira tal cual como se hace») como la referencia:
+            # velocidad normal hasta fr_rampa del hueco y luego camara lenta, sin corte en la toma (dos clips seguidos,
+            # el segundo empieza donde acaba el primero; SetSpeed no hace curvas)
+            d1 = int(round(largo_f * fr_rampa))
+            d2 = largo_f - d1
+            a1 = int(ini * sfps)
+            b1 = a1 + int(round(d1 * sfps / fps))
+            b2 = b1 + int(round(d2 * sfps / fps))
+            r1 = mp.AppendToTimeline([{"mediaPoolItem": c, "startFrame": a1, "endFrame": b1, "mediaType": 1,
+                                       "trackIndex": PISTA_V, "recordFrame": st + pos_f}]) or []
+            r2 = mp.AppendToTimeline([{"mediaPoolItem": c, "startFrame": b1, "endFrame": b2, "mediaType": 1,
+                                       "trackIndex": PISTA_V, "recordFrame": st + pos_f + d1}]) or [] if r1 else []
+            if r1 and r2:
+                for x_ in (r1[0], r2[0]):
+                    try:
+                        if not x_.SetProperties({"Scaling": resolve.SCALE_FILL}):
+                            x_.SetProperty("Scaling", resolve.SCALE_FILL)
+                        if _de_cabeza(item):
+                            x_.SetProperty("RotationAngle", 180.0)
+                    except Exception:
+                        pass
+                puestos.append((r1[0], hueco))
+                extra_hueco.append((r2[0], hueco))
+                con_toma.append((r1[0], item, a1 / sfps, (b1 - a1) / sfps))
+                con_toma.append((r2[0], item, b1 / sfps, (b2 - b1) / sfps * LENTO_VEL))
+                if _poner_lento(resolve, r2[0]):
+                    n_rampas += 1
+                if est is not None and medidas[k]:       # (30-nov) las dos partes, cada una a su velocidad
+                    a_estabilizar.append((r1[0], medidas[k], a1 / sfps, 1.0))
+                    a_estabilizar.append((r2[0], medidas[k], b1 / sfps, LENTO_VEL))
+                pos_f += largo_f
+                continue
+            for r_ in (r1, r2):                       # no entraron los dos: fuera y va como siempre
+                if r_:
+                    try:
+                        tl.DeleteClips([r_[0]], False)
+                    except Exception:
+                        pass
         lento = k in lentos
         if lento:
             # (19-nov, probado) SetSpeed conserva el largo en la linea y usa menos fuente desde el inicio (con la
@@ -1033,14 +1363,19 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             if alto > ancho and item.get("tipo") == "dron" and item.get("horizontal", True) and \
                     _centrar_aereo(x, item, (a + b) / (2.0 * sfps), ancho, alto, (b - a) / sfps):
                 n_centradas += 1
-            con_toma.append((x, item, a / sfps, (b - a) / sfps))
+            # (30-nov) en lento se ve la MITAD de la fuente: el cuadro del medio (color, ruido) es el de esa mitad
+            con_toma.append((x, item, a / sfps, (b - a) / sfps * (LENTO_VEL if lento else 1.0)))
             zs = 1.0                              # lo que acerca el estabilizador (la franja se mide sin el)
             if lento and _poner_lento(resolve, x):
                 n_lentos += 1
                 if x.GetDuration() != largo_f:          # el hueco exacto: ni se come el siguiente ni deja negro
                     log("  plantilla: plano lento %d quedó de %d cuadros (hueco %d)." % (k + 1, x.GetDuration(), largo_f))
+                # (30-nov, la persona: «mejora la estabilidad») el lento tambien, a su velocidad (antes iba sin
+                # estabilizar: justo los planos largos y emotivos)
+                if est is not None and medidas[k]:
+                    a_estabilizar.append((x, medidas[k], a / sfps, LENTO_VEL))
             elif est is not None and medidas[k]:
-                a_estabilizar.append((x, medidas[k], ini))
+                a_estabilizar.append((x, medidas[k], ini, 1.0))
                 zs = float(medidas[k].get("zoom") or 1.0)
             cam = cams[k] if vt is not None else None
             if cam:                               # (1.9.1) la toma horizontal: la franja de lo importante
@@ -1053,10 +1388,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                         pass
                 else:                             # se mueve: va en Fusion, detras del estabilizador (3b)
                     a_mover.append((x, cam, ini, zs, fr))
-            elif hueco.get("plano") and not lento and alto > ancho:   # (1.9.10) la toma vertical, tan cerca como la referencia
+            elif hueco.get("plano") and not lento and alto > ancho and \
+                    round(float(hueco.get("ini", -1)), 2) not in (getattr(elegir_tomas, "calcados", None) or set()):
+                # (1.9.10) la toma vertical, tan cerca como la referencia (30-nov: no en un plano calcado: ya es ese)
                 n_cerca += _acercar(x, item, a / sfps, (b - a) / sfps, hueco["plano"], ancho, alto, zs, ps_cerca,
                                     tipo_evento) > 1.0
         pos_f += largo_f
+    if rampas_c:
+        log("  plantilla: %d de %d speed ramps como la referencia (normal y luego cámara lenta)." % (n_rampas, len(rampas_c)))
     if fotos_en:
         log("  plantilla: %d de %d fotos puestas." % (n_fotos, len(fotos_en)))
     if n_cerca:
@@ -1065,9 +1404,12 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # 2) el final con logo: la foto / el plano del final de siempre
     final_f = int(round(float(info.get("dur") or 0) * fps)) - pos_f
     if final_f > fps and final is not None:
-        c = por_ruta.get(os.path.normcase((final.get("item") or {}).get("ruta") or ""))
-        if c is None and (final.get("item") or {}).get("ruta"):
-            r_imp = mp.ImportMedia([final["item"]["ruta"]]) or []
+        r_fin = (final.get("item") or {}).get("ruta") or ""
+        if r_fin and (final.get("item") or {}).get("tipo") == "foto":
+            r_fin = derecha(r_fin)                 # (30-nov) la foto final de lado, derecha
+        c = por_ruta.get(os.path.normcase(r_fin))
+        if c is None and r_fin:
+            r_imp = mp.ImportMedia([r_fin]) or []
             c = r_imp[0] if r_imp else None
         if c is not None:
             es_foto = (final.get("item") or {}).get("tipo") == "foto"
@@ -1104,9 +1446,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                                   "trackIndex": PISTA_A, "recordFrame": st}])
     # 3b) estabilizador propio (ANTES del primer render del clip: DaVinci reusa lo ya renderizado)
     n_est = 0
-    for x, c, ini in a_estabilizar:
+    for x, c, ini, vel_e in a_estabilizar:
         try:
-            if est.aplicar(x, c, fps, ini, log=log):
+            if est.aplicar(x, c, fps, ini, vel=vel_e, log=log):
                 n_est += 1
         except Exception:
             pass
@@ -1121,8 +1463,26 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         log("  plantilla: %d de %d tomas siguen a la persona en el 9:16." % (n_mov, len(a_mover)))
     # 3c) el titulo con los nombres al inicio (encima de todo; los brillos de overlays lo buscan por su nombre)
     titulo = ""
+    t_tit = TITULO_INI_S
     try:
         p1, p2 = _textos(g, tipo_evento, nombre_xv, frase, analisis)
+        # (30-nov) donde la referencia tiene texto de edicion (plantilla_ref.textos_de_la_referencia), ahi va el titulo
+        grupos_t = []
+        # el titulo es el texto que mas veces aparece (los nombres); los demas pueden ser letreros que la IA leyo
+        from collections import Counter as _C
+        cuenta_t = _C(str(p_.get("titulo")).strip().lower() for p_ in info.get("planos") or [] if p_.get("titulo"))
+        el_titulo = cuenta_t.most_common(1)[0][0] if cuenta_t else None
+        for pl_t in info.get("planos") or []:
+            if not pl_t.get("titulo") or str(pl_t["titulo"]).strip().lower() != el_titulo:
+                continue
+            a_t, b_t = float(pl_t["ini"]), float(pl_t["ini"]) + float(pl_t["dur"])
+            if grupos_t and a_t - grupos_t[-1][1] < 0.1:
+                grupos_t[-1][1] = b_t
+            else:
+                grupos_t.append([a_t, b_t, pl_t["titulo"]])
+        calc_t = getattr(elegir_tomas, "calcados", None) or set()
+        if grupos_t and not nombre_xv and len(calc_t) >= 0.5 * len(info.get("planos") or []):
+            p1 = grupos_t[0][2]                   # la referencia es de ESTE evento: su texto tal cual
         if p1 and con_texto:
             tl.AddTrack("video")
             pt = tl.GetTrackCount("video")
@@ -1130,9 +1490,18 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             png = g["png_texto"](mp, root, bool(info.get("vertical", True)))
             total_s = float(info.get("dur") or 0)
             d = int(min(TITULO_MAX_S, max(2.0, total_s * TITULO_PARTE)) * fps)
-            if png is not None and g["nuevo_texto"](tl, mp, png, pt, int(TITULO_INI_S * fps), d, "TEXTO NOMBRE XV",
+            if grupos_t:
+                t_tit = grupos_t[0][0]
+                d = max(int(1.5 * fps), int((grupos_t[0][1] - grupos_t[0][0]) * fps))
+            if png is not None and g["nuevo_texto"](tl, mp, png, pt, int(t_tit * fps), d, "TEXTO NOMBRE XV",
                                                       p1, "", False, fps):     # solo los nombres
                 titulo = p1
+                for a_t, b_t, _tx in grupos_t[1:3]:   # y las otras veces que la referencia lo vuelve a poner
+                    try:
+                        g["nuevo_texto"](tl, mp, png, pt, int(a_t * fps), max(int(1.5 * fps), int((b_t - a_t) * fps)),
+                                         "TEXTO NOMBRE XV", p1, "", False, fps)
+                    except Exception:
+                        pass
                 # (1.9.10, VISTO en la hoja de contacto: una MANCHA GRIS detrás de «Nuestra boda» mientras se escribe,
                 # sobre una pared blanca) el velo elíptico oscuro del título sale entero antes que las letras; en la
                 # plantilla va mucho más suave: la lectura la dan el halo y la sombra de la propia letra
@@ -1144,7 +1513,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                             velo_t.SetInput("TopLeftAlpha", VELO_TITULO_PLANTILLA)
                 except Exception:
                     pass
-                y = _franja_sin_caras(elegidas, info, lentos, TITULO_INI_S, TITULO_INI_S + d / fps, log,
+                y = _franja_sin_caras(elegidas, info, lentos, t_tit, t_tit + d / fps, log,
                                       {k: vt.centro_medio(c) for k, c in enumerate(cams) if c} if vt else None)
                 if y is not None and abs(y - 0.5) > 0.01:
                     for it_ in tl.GetItemListInTrack("video", pt) or []:
@@ -1200,8 +1569,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # (19-nov, la persona: «satura mucho en el inicio... solo un caption elegante, sin tanto brillo») el titulo va
     # SIN brillos y ningun destello lo tapa
     if titulo:
-        fin_titulo = int((TITULO_INI_S + TITULO_MAX_S) * fps) + int(0.5 * fps)
-        cortes_destello = [c for c in cortes_destello if c > fin_titulo]
+        fin_titulo = int((t_tit + TITULO_MAX_S) * fps) + int(0.5 * fps)
+        # (30-nov) el titulo ya no va siempre al empezar: solo se quitan los destellos que caen ENCIMA de el
+        cortes_destello = [c for c in cortes_destello if c > fin_titulo or c < int(t_tit * fps) - int(0.3 * fps)]
         for it_ in tl.GetItemListInTrack("video", tl.GetTrackCount("video")) or []:
             if (it_.GetName() or "").upper().startswith("TEXTO NOMBRE"):
                 it_.SetName("TEXTO PLANTILLA")          # overlays.poner busca «TEXTO NOMBRE» para los brillos
@@ -1219,7 +1589,12 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 if (tl.GetTrackName("video", v) or "").strip().upper() == overlays.PISTA:
                     for it_ in tl.GetItemListInTrack("video", v) or []:
                         try:
-                            it_.SetProperty("Opacity", DESTELLO_CALIDO_OPACIDAD if calido else DESTELLO_OPACIDAD)
+                            # (30-nov) calcada la referencia, su luz va mas suave: MEDIDO con 90 %, los planos con
+                            # destello salian 5,2 mas claros y mas amarillos que la referencia (los demas, 1,4)
+                            calc_o = len(getattr(elegir_tomas, "calcados", None) or ()) >= \
+                                0.5 * len(info.get("planos") or [])
+                            it_.SetProperty("Opacity", DESTELLO_CALCADO_OPACIDAD if calc_o else
+                                            DESTELLO_CALIDO_OPACIDAD if calido else DESTELLO_OPACIDAD)
                         except Exception:
                             pass
         except Exception as ex:
@@ -1230,6 +1605,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # balance con los grises; la saturacion SOLO baja, nunca pasa la de camara)
     n_ruido = n_color = n_bn = 0
     look_ref_lut, look_bn_lut, imgs = None, None, {}
+    lut_calcada = bn_calcada = False              # (30-nov) las LUT aprendidas de planos iguales (sin base ni CDL)
+    es_calcado = lambda x_: False
     try:
         import ruido as rd
         import motor
@@ -1272,16 +1649,27 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     vigilados[k] = f
         except Exception as ex:
             log("  plantilla: color sin medir (%s); va el calculado." % ex)
-        hueco_de = {id(it): h for it, h in puestos}
+        hueco_de = {id(it): h for it, h in puestos + extra_hueco}
+        calc_c = getattr(elegir_tomas, "calcados", None) or set()
+        hay_calco = len(calc_c) >= 0.5 * len(info.get("planos") or [])
+
+        def es_calcado(x_):
+            return hay_calco and round(float((hueco_de.get(id(x_)) or {}).get("ini", -1)), 2) in calc_c
         for x, it_, a_s, d_s in con_toma:
             if it_.get("tipo") == "foto":
                 continue
             try:
                 # (1.9.6) la plantilla del tráiler: filtro «nítido» (mas nitidez y claridad, como las fotos del evento)
+                # (30-nov) el calcado SIN el filtro «nítido» (claridad: subia los medios; medido: luz +2,8 y el blanco y
+                # negro +6,8 sobre la referencia, que ya trae su acabado)
                 if rd.aplicar(x, intensidad, medidas.get(os.path.normcase(it_.get("ruta") or "")), drx,
-                              nitido=bool(info.get("color_ref"))) is not None:
+                              nitido=bool(info.get("color_ref")) and not es_calcado(x)) is not None:
                     n_ruido += 1
                 cdl = cdls.get(id(x))
+                if es_calcado(x):
+                    # (30-nov, «el color exactamente igual») el plano calcado va LIMPIO: sin CDL ni la base DCTL; todo
+                    # el color lo pone la LUT aprendida de la toma ORIGINAL contra la referencia (lo mismo que se midio)
+                    cdl = {"NodeIndex": "1", "Slope": "1 1 1", "Offset": "0 0 0", "Power": "1 1 1", "Saturation": "1"}
                 if (hueco_de.get(id(x)) or {}).get("bn"):     # (1.9.6) en blanco y negro como la referencia
                     cdl = dict(cdl or {"NodeIndex": "1", "Slope": "1 1 1", "Offset": "0 0 0", "Power": "1 1 1"},
                                Saturation="0")
@@ -1319,8 +1707,62 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     look_bn_lut = "MCP/" + nombre_bn
                     log("  plantilla: blanco y negro de cine (luz %.0f -> %.0f, contraste %.0f -> %.0f, neutro)." % (
                         ev_bn["media"][0], ref_bn["media"][0], ev_bn["desv"][0], ref_bn["desv"][0]))
-                if ev:
-                    nombre_lut = "REF_%s.cube" % re.sub(r"[^\w]+", "_", "%s %s" % (info.get("nombre"), evento)).strip("_")
+                # (30-nov, la persona: «mira el color final del video de referencia, aplícalo tal cual, son las mismas
+                # tomas») los planos calcados (la MISMA escena) dan pares toma / referencia: la LUT se aprende de ellos
+                calc = getattr(elegir_tomas, "calcados", None) or set()
+                pares, pares_bn = [], []
+                ref_v = [os.path.join(info.get("carpeta") or "", f) for f in os.listdir(info.get("carpeta") or ".")
+                         if f.lower().startswith("referencia.")] if info.get("carpeta") else []
+                if calc and ref_v:
+                    import color_guardia
+                    m_fr = re.match(r"crop=\d+:(\d+):\d+:(\d+)", str(info.get("franjas") or ""))
+                    alto_ref = float(info.get("alto") or 1080)
+                    des_ref = [float(s_) for s_ in info.get("destellos") or []]
+                    for x, it_, a_s, d_s in con_toma:
+                        h = hueco_de.get(id(x)) or {}
+                        if round(float(h.get("ini", -1)), 2) not in calc:
+                            continue
+                        # (30-nov, MEDIDO: en los planos con destello el render salia 5,4 mas claro y el blanco y negro
+                        # 10,9) la luz de la referencia viene HORNEADA en su imagen y la plantilla pone la suya encima:
+                        # esos planos no ensenan el color (si no, la luz se cuenta dos veces)
+                        a_h, b_h = float(h.get("ini", 0)), float(h.get("ini", 0)) + float(h.get("dur", 0))
+                        if h.get("luz") or h.get("entra") == "destello" or any(a_h <= s_ <= b_h for s_ in des_ref):
+                            continue
+                        src = imgs.get((it_.get("ruta"), round(a_s + d_s / 2.0, 1)))
+                        ref = color_guardia.cuadro(ref_v[0], float(h["ini"]) + float(h["dur"]) / 2.0)
+                        if src is None or ref is None:
+                            continue
+                        if m_fr:                       # sin las franjas de cine de la referencia
+                            hh = ref.shape[0]
+                            y0 = int(round(int(m_fr.group(2)) / alto_ref * hh))
+                            y1 = y0 + int(round(int(m_fr.group(1)) / alto_ref * hh))
+                            ref = ref[y0:y1]
+                        # la toma ORIGINAL (el plano calcado va sin CDL ni base: es_calcado)
+                        if h.get("bn"):                # (30-nov) el blanco y negro tambien, de sus planos iguales
+                            pares_bn.append((look_ref.aplicar_cdl(src, {"Saturation": "0"}), ref))
+                        else:
+                            pares.append((src, ref))
+                if len(pares_bn) >= look_ref.PARES_MIN:
+                    nombre_bn = "REF_%s_BN.cube" % re.sub(r"[^\w]+", "_", "%s %s" % (info.get("nombre"), evento)).strip("_")
+                    cb = look_ref.escribir_lut_pares(pares_bn, os.path.join(rutas.DIR_LUT_MCP, nombre_bn))
+                    if cb:
+                        look_bn_lut = "MCP/" + nombre_bn
+                        bn_calcada = True
+                        log("  plantilla: blanco y negro de la referencia TAL CUAL, de %d planos iguales (luz %.0f -> %.0f)."
+                            % (cb["pares"], cb["luz"][0], cb["luz"][1]))
+                nombre_lut = "REF_%s.cube" % re.sub(r"[^\w]+", "_", "%s %s" % (info.get("nombre"), evento)).strip("_")
+                calcado = look_ref.escribir_lut_pares(pares, os.path.join(rutas.DIR_LUT_MCP, nombre_lut)) if pares else None
+                if calcado:
+                    project.RefreshLUTList()
+                    look_ref_lut = "MCP/" + nombre_lut
+                    lut_calcada = True
+                    log("  plantilla: color de la referencia TAL CUAL, aprendido de %d planos iguales (luz %.0f -> %.0f, "
+                        "saturación x%.2f, tono sombras/medios/luces %s)." % (
+                            calcado["pares"], calcado["luz"][0], calcado["luz"][1], calcado["croma"], calcado["tono"]))
+                elif ev:
+                    # sin planos iguales: el de la referencia por sus medidas (antes, el de las fotos del evento)
+                    if info.get("color_ref"):
+                        meta, de_que = info["color_ref"], "la referencia"
                     look_ref.escribir_lut(ev, meta, os.path.join(rutas.DIR_LUT_MCP, nombre_lut))
                     project.RefreshLUTList()
                     look_ref_lut = "MCP/" + nombre_lut
@@ -1356,8 +1798,30 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             grupo_bn.GetPostClipNodeGraph().SetLUT(1, look_bn_lut)
             grupo_bn.GetPreClipNodeGraph().SetNodeLabel(1, "1 BASE (TODAS LAS TOMAS)")
             grupo_bn.GetPostClipNodeGraph().SetNodeLabel(1, "3 BLANCO Y NEGRO DE LA REFERENCIA")
-        for it, h in puestos:
-            it.AssignToColorGroup(grupo_bn if grupo_bn is not None and h.get("bn") else grupo)
+        # (30-nov, «el color exactamente igual») los planos calcados, en grupos SIN la base DCTL: la toma original entra
+        # directo a la LUT aprendida contra la referencia (es lo que se midio)
+        def grupo_limpio(nombre_gl, lut, etiqueta):
+            gl = next((g_ for g_ in project.GetColorGroupsList() or [] if g_.GetName() == nombre_gl), None) or \
+                project.AddColorGroup(nombre_gl)
+            gl.GetPostClipNodeGraph().SetLUT(1, lut)
+            gl.GetPostClipNodeGraph().SetNodeLabel(1, etiqueta)
+            return gl
+        grupo_c = grupo_limpio(nombre_g + " CALCADA", look_ref_lut, "COLOR DE LA REFERENCIA (CALCADO)") \
+            if lut_calcada else None
+        grupo_cbn = grupo_limpio(nombre_g + " CALCADA BN", look_bn_lut, "BLANCO Y NEGRO DE LA REFERENCIA (CALCADO)") \
+            if bn_calcada else None
+        n_calc = 0
+        for it, h in puestos + extra_hueco:
+            if es_calcado(it) and h.get("bn") and grupo_cbn is not None:
+                it.AssignToColorGroup(grupo_cbn)
+                n_calc += 1
+            elif es_calcado(it) and not h.get("bn") and grupo_c is not None:
+                it.AssignToColorGroup(grupo_c)
+                n_calc += 1
+            else:
+                it.AssignToColorGroup(grupo_bn if grupo_bn is not None and h.get("bn") else grupo)
+        if n_calc:
+            log("  plantilla: %d planos con el color calcado de la referencia (sin base ni CDL)." % n_calc)
     except Exception as ex:
         log("  plantilla: color sin grupo (%s)" % ex)
     # 6) render en cola, como las demas lineas

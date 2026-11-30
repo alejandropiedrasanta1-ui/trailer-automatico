@@ -656,6 +656,113 @@ def huellas_clip(info, ruta, log=print):
     return n
 
 
+TEXTOS_V = 1                   # (30-nov) version de los textos leidos en la referencia (info["textos"])
+PROMPT_TEXTO = (
+    "Este cuadro es de un video de boda o quince años YA EDITADO. ¿Tiene un TÍTULO o TEXTO PUESTO EN LA EDICIÓN encima "
+    "de la imagen (letras añadidas, por ejemplo los nombres de la pareja en letra elegante, una frase, una fecha)? NO "
+    "cuentan los letreros, carteles, pizarras o letras que están FÍSICAMENTE en el lugar (un letrero «LOVE», «Encuentra "
+    "tu mesa», un cartel de bienvenida). Responde SOLO un JSON: {\"titulo\": true o false, \"dice\": \"el texto tal "
+    "cual\" o \"\"}.")
+FORMATO_TEXTO = {"type": "object", "properties": {"titulo": {"type": "boolean"}, "dice": {"type": "string"}},
+                 "required": ["titulo", "dice"]}
+
+
+def textos_de_la_referencia(info, ruta, log=print):
+    """(30-nov, la persona: «compara frame a frame hasta lograr exactamente igual»; VISTO: la referencia pone «Denis &
+    Iris» en el plano 4 (7,7 s) y al final (planos 74-76); el armado lo ponia siempre al empezar) La IA lee en el cuadro
+    del medio de cada plano si hay un texto PUESTO EN LA EDICION y que dice: pl["titulo"]. armar_ref pone el titulo
+    en esos planos. Devuelve cuantos planos llevan texto (None si la IA no esta)."""
+    import vision_ia
+    modelo = vision_ia.modelo()
+    if not modelo:
+        return None
+    n, sin = 0, 0
+    for pl in info.get("planos") or []:
+        pl.pop("titulo", None)
+        if sin >= IA_SIN_RESPUESTA:
+            return None
+        imgs = []
+        for f in vision_ia.cuadros(ruta, [float(pl["ini"]) + float(pl["dur"]) * 0.5]):
+            try:
+                imgs.append(f.result())
+            except Exception:
+                pass
+        imgs = [x for x in imgs if x]
+        if not imgs:
+            continue
+        cuerpo = {"model": modelo, "stream": False, "format": FORMATO_TEXTO, "keep_alive": "10m",
+                  "options": {"temperature": 0, "num_predict": 60, "num_ctx": getattr(vision_ia, "NUM_CTX", 4096)},
+                  "messages": [{"role": "user", "content": PROMPT_TEXTO, "images": imgs}]}
+        try:
+            d = json.loads(vision_ia._pedir("/api/chat", cuerpo, timeout=240.0)["message"]["content"])
+            sin = 0
+        except Exception:
+            sin += 1
+            continue
+        dice = str((d or {}).get("dice") or "").strip()
+        if (d or {}).get("titulo") is True and 2 <= len(dice) <= 60:
+            pl["titulo"] = dice
+            n += 1
+    info["textos"] = TEXTOS_V
+    if log:
+        vistos = [p["titulo"] for p in info.get("planos") or [] if p.get("titulo")]
+        log("Plantilla «%s»: texto de edición en %d planos%s." % (
+            info.get("nombre") or "", n, (" («%s»)" % vistos[0]) if vistos else ""))
+    return n
+
+
+VEL_V = 1                      # (30-nov) version de la velocidad medida de cada plano (info["vel"])
+RAMPA_CAIDA = 2.8              # el movimiento cae esto o mas a mitad del plano: speed ramp (normal -> camara lenta)
+RAMPA_MOV_MIN = 1.5            # y antes se movia al menos esto (diferencia media entre cuadros, 0-255)
+RAMPA_BORDE_S = 0.25           # sin contar lo pegado a los cortes (los fundidos tambien cambian el movimiento)
+
+
+def velocidades(info, ruta, log=print):
+    """(30-nov, la persona: «tiene speed ramp en algunas tomas y cámara lenta... mira tal cual como se hace»; «mejora el
+    análisis de videos de referencia, más crítico, más profesional») Donde la referencia hace SPEED RAMP: el movimiento
+    entre cuadros cae de golpe a mitad del plano (normal -> lento). MEDIDO en «denis y iris»: 3, 9, 20, 28, 51, 62, 73
+    caen de 3-11 a 0,6-3,5. Apunta pl["rampa"] = parte del plano en que empieza lo lento. Devuelve cuantos."""
+    import numpy as np
+    m_fr = re.match(r"crop=(\d+):(\d+):(\d+):(\d+)", str(info.get("franjas") or ""))
+    filtro = "crop=iw:ih*%s/%s:0:ih*%s/%s," % (m_fr.group(2), info.get("alto") or 1080, m_fr.group(4),
+                                             info.get("alto") or 1080) if m_fr else ""
+    W, H = 96, 54
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", ruta, "-vf", filtro + "scale=%d:%d,format=gray" % (W, H),
+                            "-f", "rawvideo", "-"], capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+        v = np.frombuffer(r.stdout, np.uint8)
+        v = v[: (len(v) // (W * H)) * W * H].reshape(-1, H, W).astype(np.float32)
+    except Exception:
+        return 0
+    if len(v) < 10:
+        return 0
+    fps = len(v) / max(0.1, float(info.get("dur") or len(v) / 30.0))
+    dif = np.abs(np.diff(v, axis=0)).mean(axis=(1, 2))
+    n = 0
+    for pl in info.get("planos") or []:
+        pl.pop("rampa", None)
+        a = int((float(pl["ini"]) + RAMPA_BORDE_S) * fps)
+        b = int((float(pl["ini"]) + float(pl["dur"]) - RAMPA_BORDE_S) * fps)
+        d = dif[a:b]
+        if len(d) < 12 or pl.get("entra") == "negro":
+            continue
+        # el corte en dos que mas separa «se movia» de «casi quieto»
+        mejor = None
+        for j in range(len(d) // 4, 3 * len(d) // 4):
+            antes, despues = float(np.median(d[:j])), float(np.median(d[j:]))
+            if antes >= RAMPA_MOV_MIN and antes / max(0.05, despues) >= RAMPA_CAIDA:
+                caida = antes / max(0.05, despues)
+                if mejor is None or caida > mejor[0]:
+                    mejor = (caida, j)
+        if mejor:
+            pl["rampa"] = round((RAMPA_BORDE_S + mejor[1] / fps) / float(pl["dur"]), 2)
+            n += 1
+    info["vel"] = VEL_V
+    if log:
+        log("Plantilla «%s»: %d speed ramps (normal -> cámara lenta) medidos en la referencia." % (info.get("nombre") or "", n))
+    return n
+
+
 def clip_de(pl):
     """La huella de CLIP de un plano (vector de largo 1) o None."""
     if not pl.get("clip"):
@@ -679,12 +786,21 @@ def _guardar_info(info):
 
 
 def _con_clip(info, log):
-    """(30-nov) Las huellas de CLIP, si faltan (una vez; quedan en el info.json)."""
-    if info.get("clip") == CLIP_V or not info.get("carpeta"):
+    """(30-nov) Las huellas de CLIP y la velocidad de cada plano, si faltan (una vez; quedan en el info.json)."""
+    if (info.get("clip") == CLIP_V and info.get("vel") == VEL_V and info.get("textos") == TEXTOS_V) \
+            or not info.get("carpeta"):
         return info
     try:
         ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
-        if ref and huellas_clip(info, ref[0], log):
+        cambio = False
+        if ref and info.get("textos") != TEXTOS_V and textos_de_la_referencia(info, ref[0], log) is not None:
+            cambio = True
+        if ref and info.get("vel") != VEL_V:
+            velocidades(info, ref[0], log)
+            cambio = True
+        if ref and info.get("clip") != CLIP_V and huellas_clip(info, ref[0], log):
+            cambio = True
+        if cambio:
             _guardar_info(info)
     except Exception as ex:
         if log:

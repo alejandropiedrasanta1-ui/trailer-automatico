@@ -98,6 +98,61 @@ def escribir_lut(ev, ref, ruta, lado=LADO):
     return ruta
 
 
+PARES_MIN = 6                      # (30-nov) pares toma / referencia desde los que se calca el color
+BANDAS_L = (20.0, 52.0, 85.0)      # sombras, medios y luces: el tono de cada una (el «split toning» del look)
+CROMA_K = (0.5, 1.8)
+
+
+def escribir_lut_pares(pares, ruta, lado=LADO, max_px=600000):
+    """(30-nov, la persona con «denis y iris»: «mira el color final del video de referencia, aplícalo tal cual, son las
+    mismas tomas») La LUT que lleva las tomas del evento (con su CDL) al color FINAL de la referencia, aprendida de los
+    MISMOS planos: [(imagen del evento, imagen de la referencia)] RGB 0-1. La luz con la curva exacta (cuantiles), la
+    saturacion por la dispersion del color y el tono por separado en sombras, medios y luces. Devuelve un resumen o
+    None si no alcanza."""
+    if len(pares) < PARES_MIN:
+        return None
+    def junta(ims):
+        px = []
+        for im in ims:
+            a = np.asarray(im, np.float32).reshape(-1, 3)
+            paso = max(1, len(a) // max(1, max_px // len(ims)))
+            px.append(a[::paso])
+        lab = a_lab(np.concatenate(px))
+        return lab[(lab[:, 0] > 2) & (lab[:, 0] < 99.5)]
+    s, r = junta([p[0] for p in pares]), junta([p[1] for p in pares])
+    if len(s) < 1000 or len(r) < 1000:
+        return None
+    q = np.linspace(0, 100, 101)
+    qs, qr = np.percentile(s[:, 0], q), np.percentile(r[:, 0], q)
+    qs = np.maximum.accumulate(qs + np.arange(len(qs)) * 1e-6)
+    k = float(np.clip(np.sqrt((r[:, 1:] ** 2).sum(1).mean() / max(1e-6, (s[:, 1:] ** 2).sum(1).mean())), *CROMA_K))
+    lr = np.interp(s[:, 0], qs, qr)                     # la luz de cada pixel del evento ya llevada a la referencia
+    offs = []
+    for c in BANDAS_L:
+        ws = np.exp(-((lr - c) / 15.0) ** 2)
+        wr = np.exp(-((r[:, 0] - c) / 15.0) ** 2)
+        ms = (s[:, 1:] * ws[:, None]).sum(0) / max(1e-6, ws.sum())
+        mr = (r[:, 1:] * wr[:, None]).sum(0) / max(1e-6, wr.sum())
+        offs.append(mr - k * ms)
+    offs = np.array(offs)
+    g = np.linspace(0.0, 1.0, lado)
+    b, gg, rr = np.meshgrid(g, g, g, indexing="ij")
+    rgb = np.stack([rr, gg, b], -1).reshape(-1, 3)
+    lab = a_lab(rgb)
+    out = lab.copy()
+    out[:, 0] = np.interp(lab[:, 0], qs, qr)
+    for c in (0, 1):
+        out[:, 1 + c] = k * lab[:, 1 + c] + np.interp(out[:, 0], BANDAS_L, offs[:, c])
+    res = np.clip(a_rgb(out), 0.0, 1.0)
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    with open(ruta + ".tmp", "w", encoding="ascii") as f:
+        f.write("TITLE \"%s\"\nLUT_3D_SIZE %d\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n" % (os.path.basename(ruta), lado))
+        f.write("\n".join("%.6f %.6f %.6f" % tuple(v) for v in res) + "\n")
+    os.replace(ruta + ".tmp", ruta)
+    return {"pares": len(pares), "luz": (round(float(np.median(s[:, 0])), 1), round(float(np.median(r[:, 0])), 1)),
+            "croma": round(k, 2), "tono": [[round(float(v), 1) for v in o] for o in offs]}
+
+
 FOTOS_MUESTRA = 36
 
 

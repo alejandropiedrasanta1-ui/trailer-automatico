@@ -348,6 +348,34 @@ def _cuadros(item):
     return [], paso
 
 
+def cuadros_tramo(ruta, a, b, fps=4.0, lado=LADO_CLIP):
+    """(30-nov, para calcar una referencia al cuadro) [(t, RGB)] del tramo [a, b] de un video, fps cuadros por segundo."""
+    import numpy as np
+    from PIL import Image
+    try:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", "%.3f" % max(0.0, a), "-t",
+                            "%.3f" % max(0.1, b - a), "-i", ruta, "-an", "-vf",
+                            "fps=%g,scale=%d:%d:force_original_aspect_ratio=decrease" % (fps, lado, lado),
+                            "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
+                           capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    datos, out, i = r.stdout or b"", [], 0
+    while True:
+        s = datos.find(b"\xff\xd8", i)
+        if s < 0:
+            break
+        e = datos.find(b"\xff\xd9\xff\xd8", s)
+        e = len(datos) if e < 0 else e + 2
+        try:
+            out.append((round(max(0.0, a) + len(out) / float(fps), 3),
+                        np.asarray(Image.open(io.BytesIO(datos[s:e])).convert("RGB"))))
+        except Exception:
+            pass
+        i = e
+    return out
+
+
 # --------------------------------------------------------------------------------------------------- huellas
 def _huellas_ruta():
     return os.path.join(rutas.ANALISIS, "huellas_tomas.json")

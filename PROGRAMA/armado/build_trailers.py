@@ -3264,8 +3264,11 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
             minimo = max(2, n // 2)              # si eligio muy pocas, se completa con las de mas puntaje que la IA
             notas = g.get("notas") or []         # no descarto (nota NOTA_RELLENO o mas: se entienden)
             if len(orden) < minimo:
+                # (30-nov, la persona con el de 30 min de la boda 14-nov ZONA 11: «no escucho la voz de nadie en
+                # original»: la IA aprobo 2 de 7 frases -> 4 voces, 85 s en 30 min y 15 min seguidos sin nadie
+                # hablando) en los largos entra todo lo que se entiende (VOZ_NOTA_LARGO), en el orden de la IA
                 orden += [i for i in range(len(pool)) if i not in orden and i < len(notas)
-                          and notas[i] >= 4][:minimo - len(orden)]
+                          and notas[i] >= VOZ_NOTA_LARGO][:minimo - len(orden)]
         else:                                    # sin IA: abre la mas emotiva y corta, cierra la mejor de la fiesta
             ap = next((i for i, c in enumerate(pool) if c[4] - c[3] <= 15.0 and c[2] in ("VOTOS", "DECLARACION", "AMOR")),
                       None)
@@ -3343,7 +3346,9 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
 # de un momento importante en los videos») MEDIDO en el XV 21-nov: un solo pasaje «de corrido» en todo el evento -> una
 # voz por version y, sin ese pasaje, ninguna y sin avisar. Con el interruptor encendido cada version lleva al menos
 # VOZ_MINIMO voces: si los discursos de corrido no alcanzan, entra lo mejor que haya de un momento importante.
-VOZ_MINIMO = {"1min": 1, "3min": 2, "15min": 3, "30min": 4}
+VOZ_MINIMO = {"1min": 1, "3min": 2, "15min": 5, "30min": 9}      # (30-nov: 15 3 -> 5, 30 4 -> 9)
+VOZ_NOTA_LARGO = 2            # (30-nov) nota de la IA editora (0-10) desde la que una frase que se entiende entra en los
+#                               largos para llegar al minimo (antes 4: en la boda 14-nov quedaban 2 de 7)
 VOZ_PARTE_RESPALDO = 0.8      # una voz de respaldo puede llenar hasta esta parte de su capitulo (la normal: VOZ_PARTE_ZONA)
 VOZ_RESPALDO_MIN_S = 2.0      # s minimos de una voz de respaldo
 OIDO_HABLA = 0.6              # (0-1 del oido) desde aqui «alguien habla»...
@@ -5083,6 +5088,19 @@ def organizar_pool(mp, root, evento, items):
         return mp.AddSubFolder(padre, nombre) if crear else None
 
     existentes = {}
+    # (30-nov, la persona: «hay tomas al revés») las fotos verticales guardadas de lado (EXIF Orientation): DaVinci no
+    # lee ese giro; se importa una copia derecha (fotos_derechas) y el pool sigue respondiendo por la ruta original
+    try:
+        fd = _modulo("fotos_derechas")
+        n_g = fd.preparar([i["ruta"] for i in items if i["tipo"] == "foto"], print)
+        if n_g:
+            print("%d fotos verticales guardadas de lado: van derechas a DaVinci." % n_g)
+    except Exception as ex:
+        aviso("No se pudieron enderezar las fotos de lado (%s)" % ex)
+        fd = None
+
+    def a_davinci(r):
+        return fd.derecha(r) if fd is not None else r
 
     def recorrer(f):
         for c in f.GetClipList() or []:
@@ -5113,11 +5131,12 @@ def organizar_pool(mp, root, evento, items):
                 por_destino.setdefault(fuente(i) if top == "VIDEO" else "", []).append(i)
             for nombre_dest, grupo_sel in sorted(por_destino.items()):
                 dest = sub(carpeta_mom, nombre_dest) if nombre_dest else carpeta_mom
-                mover = [existentes[k][0] for k in (os.path.normcase(i["ruta"]) for i in grupo_sel)
+                mover = [existentes[k][0] for k in (os.path.normcase(a_davinci(i["ruta"])) for i in grupo_sel)
                          if k in existentes and existentes[k][1].GetUniqueId() != dest.GetUniqueId()]
                 if mover:
                     mp.MoveClips(mover, dest)
-                faltan = [i["ruta"] for i in grupo_sel if os.path.normcase(i["ruta"]) not in existentes]
+                faltan = [a_davinci(i["ruta"]) for i in grupo_sel
+                          if os.path.normcase(a_davinci(i["ruta"])) not in existentes]
                 mp.SetCurrentFolder(dest)
                 if top == "FOTOS":
                     importar_fotos(mp, dest, faltan)
@@ -5129,6 +5148,11 @@ def organizar_pool(mp, root, evento, items):
                 for c in dest.GetClipList() or []:
                     r = c.GetClipProperty("File Path")
                     if r:
+                        if fd is not None and top == "FOTOS":
+                            orig = fd.original_de(r)
+                            if orig == r and os.path.normcase(a_davinci(r)) != os.path.normcase(r):
+                                continue                 # la foto de lado importada antes: ya va la copia derecha
+                            r = orig
                         pool[os.path.normcase(r)] = c
                         # (19-nov, medido) SetClipColor tarda 65 ms aunque ya tenga ese color (GetClipColor 0,1 ms):
                         # con 450 clips eran ~30 s en cada armado

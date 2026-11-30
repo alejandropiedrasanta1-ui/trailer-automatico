@@ -1459,7 +1459,12 @@ def clasificar(items, base, log=print):
             if it["tipo"] == "foto" and parte >= 1.0:          # foto o captura que no cumple la regla
                 return vision_ia.MOTIVOS.get(motivo, motivo)
             limite = PARTE_MALA_TOMA if it.get("dur", 0) <= TOMA_CORTA_S else PARTE_MALA_LARGA
-            if parte >= limite and len(ia.get("instantes") or []) >= 2:
+            # (30-nov, boda 14-nov ZONA 11: «VID_20261114_123951», el niño con los anillos, fuera entera por «de cabeza
+            # o ladeada en el 60 %»: los primeros 9 s son perfectos —el editor de la referencia los uso— y luego el
+            # celular se voltea) si queda un tramo BUENO seguido de TRAMO_BUENO_S, la toma se queda: lo malo ya queda
+            # fuera tramo a tramo (receta.tramos_fuera / Planificador.ia_tramos)
+            if parte >= limite and len(ia.get("instantes") or []) >= 2 and \
+                    _tramo_bueno_s(ia, it["tipo"] == "dron", vision_ia) < TRAMO_BUENO_S:
                 return "%s en el %.0f%%" % (vision_ia.MOTIVOS.get(motivo, motivo), 100 * parte)
         except Exception:
             pass
@@ -1978,6 +1983,25 @@ PARTE_MALA_TOMA = 0.5      # si en la revision cuadro por cuadro no sirve esta p
 PARTE_MALA_LARGA = 0.8     # en las tomas largas (mas de TOMA_CORTA_S) solo si casi toda es mala: lo bueno de una
 TOMA_CORTA_S = 30.0        # ceremonia de 7 min se usa aunque la mitad sea de espaldas (el armado usa solo los tramos buenos)
 PARTE_IA_MAX = 0.6         # la IA no deja fuera mas de esta parte de los archivos (si no, solo los peores)
+TRAMO_BUENO_S = 4.0        # (30-nov) una toma con un tramo bueno seguido de esto no se descarta entera
+
+
+def _tramo_bueno_s(ia, dron, vision_ia):
+    """(30-nov) Segundos del tramo mas largo de la toma en que la IA no vio nada malo (instantes seguidos buenos)."""
+    inst = sorted((x for x in (ia or {}).get("instantes") or [] if len(x) >= 3), key=lambda x: float(x[0]))
+    if len(inst) < 2:
+        return 0.0
+    paso = min((float(b[0]) - float(a[0]) for a, b in zip(inst, inst[1:]) if float(b[0]) > float(a[0])), default=3.0)
+    mejor, ini = 0.0, None
+    for x in inst + [None]:
+        malo = x is None or vision_ia.cuadro_malo(x, dron)
+        if not malo and ini is None:
+            ini = float(x[0])
+        elif malo and ini is not None:
+            fin = float(x[0]) if x is not None else float(inst[-1][0]) + paso
+            mejor = max(mejor, fin - ini)
+            ini = None
+    return mejor
 
 
 def _ver_con_ia(cache, lista, log):
