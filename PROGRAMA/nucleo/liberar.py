@@ -221,17 +221,14 @@ def cerrar_google_y_claude(log=print, espera_s=2.0):
     t0 = time.time()
     while time.time() - t0 < espera_s and de_google_y_claude():
         time.sleep(0.25)
-    quedan, no = de_google_y_claude(), 0
-    for l in quedan.values():
-        for pid in l:
-            k32, h = _abrir(pid, 0x0001)                 # PROCESS_TERMINATE
-            if not h:
-                no += 1                                  # de otro usuario o del sistema (servicio de Google)
-                continue
-            k32.TerminateProcess(h, 1)
-            k32.CloseHandle(h)
+    # (30-nov, un usuario con Kaspersky: «Trojan.Win32.Generic» por COMPORTAMIENTO; la persona: «previene que los
+    # antivirus salten alarmas») terminar a la fuerza procesos de OTROS programas es lo que hace un troyano: solo se
+    # les pide cerrar con la X; lo que siga abierto se queda (y se avisa)
+    quedan = de_google_y_claude()
+    no = sum(len(l) for l in quedan.values())
     log("Cerrados para ir más rápido: %s (%d procesos%s)." % (
-        ", ".join(sorted(abiertos)), len(todos) - no, "; %d del sistema siguen" % no if no else ""))
+        ", ".join(sorted(abiertos)), len(todos) - no,
+        "; siguen abiertos %s: ciérralos tú para que el armado vaya más rápido" % ", ".join(sorted(quedan)) if no else ""))
     return len(todos) - no
 
 
@@ -250,9 +247,18 @@ def prioridad(log=None):
     k32.GetCurrentProcess.restype = ctypes.c_void_p
     k32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
     hechos = ["el programa"] if k32.SetPriorityClass(k32.GetCurrentProcess(), ALTA) else []
-    for pid, _, exe in _procesos():
-        if pid != os.getpid() and any(exe.startswith(m) for m in MOTORES):
-            k, h = _abrir(pid, 0x0200)                   # PROCESS_SET_INFORMATION
+    # (30-nov, antivirus) ya NO se abren procesos ajenos (DaVinci, Ollama) para cambiarles la prioridad: abrir otro
+    # programa con permiso de modificarlo es de lo que vigilan los antivirus por comportamiento. Solo los procesos que
+    # lanzo ESTE programa (ffmpeg, el vigia, sus motores), que son suyos
+    procs = _procesos()
+    mios, crece = {os.getpid()}, True
+    while crece:                                         # hijos, nietos... (ffmpeg pasa a veces por un lanzador)
+        antes = len(mios)
+        mios |= {pid for pid, padre, _ in procs if padre in mios}
+        crece = len(mios) > antes
+    for pid, padre, exe in procs:
+        if pid in mios and pid != os.getpid() and any(exe.startswith(m) for m in MOTORES):
+            k, h = _abrir(pid, 0x0200)                   # PROCESS_SET_INFORMATION, solo de un proceso propio
             if h:
                 if k.SetPriorityClass(h, ALTA) and exe not in hechos:
                     hechos.append(exe)

@@ -66,6 +66,18 @@ def como_texto(x):
     return "\n".join(partes)
 
 
+def _con_equipo(texto):
+    """(30-nov, la persona: «mejora los reportes de log con más detalles del equipo y la versión que tiene») Lo copiado
+    lleva arriba la version del programa, Windows, procesador, RAM, video, DaVinci, antivirus y disco (equipo.py: el
+    registro de Windows y la lista de procesos, unos ms; lo fijo ya quedo leido al abrir)."""
+    try:
+        import equipo
+        cabeza = equipo.texto(True)
+    except Exception as ex:
+        cabeza = "Equipo: no se pudo leer (%s)" % ex
+    return "=== REPORTE ===\n%s\n=== REGISTRO ===\n%s" % (cabeza, texto)
+
+
 def _hoja():
     return """
     QWidget#vreg, QWidget#vreg_lista, QWidget#vreg_vacio {{ background: transparent; }}
@@ -483,13 +495,13 @@ class VistaRegistro(QWidget):
 
     # ---------------------------------------------------------------- copiar
     def texto(self):
-        """Lo que se ve, como texto (para pegarlo en un mensaje)."""
+        """Lo que se ve, como texto (para pegarlo en un mensaje). (30-nov) Con el equipo y la version arriba."""
         if self.datos is None:
             return ""
         i = max(0, self.seg.actual())
         if i == 2:
-            return self.datos[2]
-        return "\n".join(como_texto(x) for x in self.datos[i][:MAX_TARJETAS])
+            return _con_equipo(self.datos[2])
+        return _con_equipo("\n".join(como_texto(x) for x in self.datos[i][:MAX_TARJETAS]))
 
     def _copiar(self):
         QGuiApplication.clipboard().setText(self.texto())
@@ -523,7 +535,7 @@ class VistaRegistro(QWidget):
         qt_kit.correr_en_hilo(self, registro.limpiar, listo)
 
     def _copiar_uno(self, x, b):
-        QGuiApplication.clipboard().setText(como_texto(x))
+        QGuiApplication.clipboard().setText(_con_equipo(como_texto(x)))
         self._hecho(b, True, "Copiado")
         QTimer.singleShot(1600, b, lambda: self._hecho(b, False, "Copiar"))
 

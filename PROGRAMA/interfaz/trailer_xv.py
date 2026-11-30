@@ -1369,6 +1369,12 @@ def app():
             self._reloj_registro = QTimer(self, interval=3000)
             self._reloj_registro.timeout.connect(self._error_nuevo)
             self._reloj_registro.start()
+            # (30-nov, un usuario: «va trabado») el latido de la ventana: si se congela, el registro dice en que estaba
+            registro.latido()
+            self._latido_registro = QTimer(self, interval=500)
+            self._latido_registro.timeout.connect(registro.latido)
+            self._latido_registro.start()
+            QTimer.singleShot(8000, registro.vigilar_ventana)      # despues del arranque (que si tarda)
             _tiempo("  escena")
 
             # (1.7.9, revision de pulido) el agarre para cambiar el tamaño, INVISIBLE en la esquina (sus puntitos se

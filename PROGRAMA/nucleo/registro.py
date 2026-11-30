@@ -56,6 +56,62 @@ def preparar():
               "instalado" if rutas.CONGELADO else "codigo", sys.version.split()[0], sys.platform)
     _log.info("Carpeta de trabajo: %s | datos: %s", rutas.BASE, rutas.DATOS)
 
+    def equipo_al_registro():                # (30-nov) el equipo en cada sesion (en un hilo: no frena el arranque)
+        try:
+            import equipo
+            _log.info("Equipo:\n%s", equipo.texto(False))
+        except Exception as ex:
+            _log.info("Equipo: no se pudo leer (%s)", ex)
+    threading.Thread(target=equipo_al_registro, daemon=True, name="equipo").start()
+
+
+# ------------------------------------------------------------- (30-nov) «va trabado»: cuando la ventana se congela
+# Un usuario reporto que el programa «va trabado» y el registro no decia nada. La ventana llama latido() cada medio
+# segundo (QTimer); un hilo vigila y, si pasan VENTANA_TRABADA_S sin latido, anota EN QUE estaba la ventana (su pila),
+# la RAM libre y los antivirus que corren; al volver, cuanto duro. Sin consolas ni procesos nuevos.
+VENTANA_TRABADA_S = 3.0
+_LATIDO = {"t": None, "desde": None, "vigia": None}
+
+
+def latido():
+    _LATIDO["t"] = time.monotonic()
+
+
+def vigilar_ventana(umbral=VENTANA_TRABADA_S):
+    """Arranca (una vez) el vigia de la ventana. Llamar desde la ventana, despues de empezar a latir."""
+    if _LATIDO["vigia"] is not None:
+        return
+    principal = threading.main_thread().ident
+
+    def bucle():
+        while True:
+            time.sleep(0.5)
+            t = _LATIDO["t"]
+            if t is None:
+                continue
+            lleva = time.monotonic() - t
+            if lleva >= umbral and _LATIDO["desde"] is None:
+                _LATIDO["desde"] = t
+                try:
+                    marco = sys._current_frames().get(principal)
+                    pila = "".join(traceback.format_stack(marco)[-14:]) if marco is not None else "(sin pila)"
+                except Exception:
+                    pila = "(sin pila)"
+                extra = ""
+                try:
+                    import equipo
+                    d = equipo.datos(True)
+                    extra = " RAM libre %s GB; antivirus: %s." % (d.get("ram_libre_gb"),
+                                                                 ", ".join(d.get("antivirus") or []) or "ninguno")
+                except Exception:
+                    pass
+                _log.warning("La ventana se trabó (más de %.0f s sin responder).%s Estaba en:\n%s", lleva, extra, pila)
+            elif lleva < umbral and _LATIDO["desde"] is not None:
+                _log.warning("La ventana volvió a responder tras %.1f s trabada.", max(0.0, t - _LATIDO["desde"]))
+                _LATIDO["desde"] = None
+    _LATIDO["vigia"] = threading.Thread(target=bucle, daemon=True, name="vigia_ventana")
+    _LATIDO["vigia"].start()
+
 
 def info(msg):
     _log.info(str(msg))
@@ -160,11 +216,16 @@ def entradas(max_bytes=2_500_000, todo=False):
 
 
 # lo que suele salir y que quiere decir, en palabras de la persona
-_EXPLICA = (("se trabó", "DaVinci dejó de responder y el programa lo cerró para no quedarse esperando."),
+_EXPLICA = (("La ventana se trabó", "La ventana dejó de responder unos segundos; en el detalle está en qué estaba."),
+            ("se trabó", "DaVinci dejó de responder y el programa lo cerró para no quedarse esperando."),
             ("se cerró solo", "DaVinci se cerró de golpe mientras trabajaba."),
             ("biblioteca de proyectos", "DaVinci no encontró la carpeta donde guarda sus proyectos."),
             ("No pude conectar con DaVinci", "Revisa que DaVinci esté abierto y con «Scripting externo = Local»."),
             ("'NoneType' object is not callable", "DaVinci se cerró o no respondía cuando el programa le habló."),
+            # (30-nov, un usuario con Kaspersky: «Permission denied: TrailerAutomatico.exe») el antivirus bloquea al
+            # propio programa: lo mas comun cuando sale sobre el .exe
+            ("TrailerAutomatico.exe", "El antivirus o Windows bloqueó al propio programa. Agrega una excepción para "
+             "la carpeta del programa en tu antivirus (por ejemplo Kaspersky) y vuelve a abrirlo."),
             ("WinError 32", "Otro programa tenía abierto un archivo."),
             ("WinError 5", "Windows no dejó escribir un archivo: otro programa (o el antivirus) lo tenía tomado."),
             ("PermissionError", "Windows no dejó tocar un archivo: otro programa lo tenía tomado."),
