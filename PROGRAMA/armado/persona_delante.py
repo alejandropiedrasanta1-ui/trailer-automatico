@@ -11,7 +11,8 @@ persona_delante.py - El TITULO DETRAS DE LA PERSONA (lo que se hace a mano con l
 Como el recorte sale de la misma imagen que tiene debajo, no hay diferencia de color ni de encuadre.
 
 Solo se pone si en el centro del cuadro (donde va el texto) hay persona de verdad: entre el 4 % y el 70 %.
-Estado «texto_detras» (Ajustes) o TRAILER_TEXTO_DETRAS=1. Si algo falla, el titulo queda como siempre.
+(1-dic) APAGADO: la persona ya no lo quiere. Solo TRAILER_TEXTO_DETRAS=1 lo enciende (pruebas). Si algo falla, el
+titulo queda como siempre.
 
     python PROGRAMA/armado/persona_delante.py        prueba: lo aplica a la linea abierta en DaVinci
 """
@@ -30,13 +31,9 @@ MIN_CENTRO, MAX_CENTRO = 0.04, 0.70
 
 
 def activo():
-    if os.environ.get("TRAILER_TEXTO_DETRAS") is not None:
-        return os.environ["TRAILER_TEXTO_DETRAS"] == "1"
-    try:
-        import motor
-        return motor.leer_estado().get("texto_detras", True) is not False
-    except Exception:
-        return True
+    # (1-dic, la persona: «ya no pongas título detrás de la persona») APAGADO siempre: el recorte iba encima SIN el ruido
+    # quitado (UltraNR en el nodo 1 de las tomas) y se notaba. Solo TRAILER_TEXTO_DETRAS=1 lo enciende para probar.
+    return os.environ.get("TRAILER_TEXTO_DETRAS") == "1"
 
 
 def carpeta():

@@ -7,7 +7,13 @@ Habla por lineas JSON (stdin -> stdout):
     {"imgs": ["<jpeg en base64>", ...]}  ->  {"emb": ["<768 float16 en base64>", ...], "nota": [1-10, ...]}
                                              (huella de cada imagen, largo 1, y su belleza segun LAION)
     {"textos": ["a bride ...", ...]}      ->  {"emb": [...]}                               (huella de cada texto, largo 1)
+    {"textos2": ["a bride ...", ...]}     ->  {"emb": [...], "escala", "sesgo"}  (1.9.28) con SigLIP 2 (--siglip)
+    {"voces": ["<audio 16 kHz float32 en base64>", ...]} -> {"emb": [...]}  (1.9.28) huella de voz de cada trozo con
+                                             WavLM x-vector (--wavlm; se carga la primera vez que se pide)
     {"fin": 1}                            ->  se apaga (y suelta la GPU)
+(1.9.28) Con --siglip <snapshot> carga tambien SigLIP 2 (google/siglip2-base-patch16-224, Apache 2.0) y cada pedido de
+«imgs» devuelve ademas "emb2" (su huella de cada imagen): los momentos clave y la calidad salen de SigLIP 2, que entiende
+mejor el texto (probabilidad propia por frase: sigmoide(escala x coseno + sesgo)).
 Se apaga solo si el programa que lo arranco ya no existe (--padre).
 
     python motor_clip.py --modelo <carpeta del snapshot> --libs <carpeta con PIL> --padre <pid>
@@ -44,12 +50,25 @@ def _vigilar_padre(pid):
             os._exit(0)
 
 
+def _tensor(f):
+    """transformers nuevos devuelven una salida con pooler_output en vez del tensor."""
+    import torch
+    if f is None or torch.is_tensor(f):
+        return f
+    for campo in ("image_embeds", "text_embeds", "pooler_output"):
+        if getattr(f, campo, None) is not None:
+            return getattr(f, campo)
+    return f
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--modelo", required=True)
     ap.add_argument("--libs", default="")
     ap.add_argument("--estetica", default="")
     ap.add_argument("--padre", type=int, default=0)
+    ap.add_argument("--siglip", default="")
+    ap.add_argument("--wavlm", default="")
     ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
     a = ap.parse_args()
     if a.libs:
@@ -71,8 +90,17 @@ def main():
         sd = torch.load(a.estetica, map_location="cpu")
         capas = [(sd["layers.%d.weight" % k].float().to(disp), sd["layers.%d.bias" % k].float().to(disp))
                  for k in (0, 2, 4, 6, 7)]
+    voz = {"m": None, "fe": None}
+    sig = sig_proc = None
+    if a.siglip and os.path.isdir(a.siglip):
+        try:
+            from transformers import AutoModel, AutoProcessor
+            sig = AutoModel.from_pretrained(a.siglip, torch_dtype=tipo).to(disp).eval()
+            sig_proc = AutoProcessor.from_pretrained(a.siglip)
+        except Exception:
+            sig = sig_proc = None
     sal = sys.stdout
-    sal.write(json.dumps({"listo": 1, "disp": disp}) + "\n")
+    sal.write(json.dumps({"listo": 1, "disp": disp, "siglip": sig is not None}) + "\n")
     sal.flush()
 
     def a64(t):
@@ -88,20 +116,43 @@ def main():
             break
         try:
             with torch.inference_mode():
-                if p.get("imgs"):
+                f2 = None
+                if p.get("voces") is not None:
+                    if voz["m"] is None:
+                        from transformers import AutoFeatureExtractor, WavLMForXVector
+                        voz["fe"] = AutoFeatureExtractor.from_pretrained(a.wavlm)
+                        voz["m"] = WavLMForXVector.from_pretrained(a.wavlm).to(disp).eval()
+                    embs = []
+                    for x in p["voces"]:
+                        au = np.frombuffer(base64.b64decode(x), np.float32)
+                        ent = voz["fe"](au, sampling_rate=16000, return_tensors="pt")
+                        embs.append(voz["m"](**{k: v.to(disp) for k, v in ent.items()}).embeddings[0])
+                    f = torch.stack(embs)
+                elif p.get("textos2") is not None:
+                    if sig is None:
+                        raise RuntimeError("sin SigLIP")
+                    ent = sig_proc(text=[t.lower() for t in p["textos2"]], return_tensors="pt",
+                                   padding="max_length", max_length=64, truncation=True)
+                    f = sig.get_text_features(**{k: v.to(disp) for k, v in ent.items()})
+                elif p.get("imgs"):
                     ims = [Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB") for x in p["imgs"]]
                     ent = proc(images=ims, return_tensors="pt")
                     f = modelo.get_image_features(pixel_values=ent["pixel_values"].to(disp, tipo))
+                    if sig is not None:
+                        e2 = sig_proc(images=ims, return_tensors="pt")
+                        f2 = sig.get_image_features(**{k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp))
+                                                       for k, v in e2.items()})
                 else:
                     ent = proc(text=p.get("textos") or [""], return_tensors="pt", padding=True, truncation=True)
                     f = modelo.get_text_features(input_ids=ent["input_ids"].to(disp),
                                                  attention_mask=ent["attention_mask"].to(disp))
-                if not torch.is_tensor(f):                       # transformers nuevos: una salida con pooler_output
-                    for campo in ("image_embeds", "text_embeds", "pooler_output"):
-                        if getattr(f, campo, None) is not None:
-                            f = getattr(f, campo)
-                            break
+                f, f2 = _tensor(f), _tensor(f2)
             res = {"emb": a64(f)}
+            if f2 is not None:
+                res["emb2"] = a64(f2)
+            if p.get("textos2") is not None:
+                res["escala"] = float(sig.logit_scale.exp().float().cpu())
+                res["sesgo"] = float(sig.logit_bias.float().cpu())
             if p.get("imgs") and capas:
                 x = f.float()
                 x = x / x.norm(dim=-1, keepdim=True).clamp(min=1e-6)

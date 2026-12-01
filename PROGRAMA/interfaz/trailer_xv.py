@@ -999,10 +999,44 @@ def app():
                 self._nebulosa = q
                 self.TITILAN = 0                    # las estrellas ya titilan en el shader
                 self._cuadros_nebulosa = None
+                self._poner_fotos(q.rootObject())
                 self.update()
             except Exception as ex:
                 registro.info("La nebulosa no cargó (queda el cielo quieto): %s" % ex)
                 self._nebulosa = False
+
+        _en_inicio = True
+
+        def _poner_fotos(self, raiz_qml):
+            """(1.9.29, la persona eligio la propuesta 5 del Inicio: «fondo animado y fotos de boda de internet bonitas…
+            bodas y xv») El mosaico de fotos del Inicio (qml/Nebulosa.qml): recursos/inicio_fotos (Unsplash, licencia
+            libre; CREDITOS.txt), en otro orden cada vez que se abre. TRAILER_FOTOS_INICIO=0 lo apaga."""
+            if os.environ.get("TRAILER_FOTOS_INICIO") == "0":
+                return
+            try:
+                from PySide6.QtCore import QUrl
+                carpeta = os.path.join(rutas.RECURSOS, "inicio_fotos")
+                fotos = [QUrl.fromLocalFile(os.path.join(carpeta, f)).toString()
+                         for f in sorted(os.listdir(carpeta)) if f.lower().endswith(".jpg")]
+                random.shuffle(fotos)
+                vineta = os.path.join(rutas.RECURSOS, "inicio_vineta.png")
+                raiz_qml.setProperty("vineta", QUrl.fromLocalFile(vineta).toString() if os.path.isfile(vineta) else "")
+                raiz_qml.setProperty("fotos", fotos)
+                paginas = getattr(self.window(), "paginas", None)
+                if paginas is not None:
+                    self._en_inicio = paginas.currentIndex() == 0
+                raiz_qml.setProperty("enInicio", self._en_inicio)
+            except Exception as ex:
+                registro.info("Fotos del Inicio: %s" % ex)
+
+        def mosaico(self, en_inicio):
+            """El mosaico de fotos se ve (fundido) solo en el Inicio."""
+            self._en_inicio = bool(en_inicio)
+            if self._nebulosa:
+                try:
+                    self._nebulosa.rootObject().setProperty("enInicio", self._en_inicio)
+                except Exception:
+                    pass
 
         def _ritmo_nebulosa(self, ver):
             """30 cuadros con la ventana en uso, 10 sin foco (ahi suele estar DaVinci usando la tarjeta), 0 minimizada."""
@@ -1010,12 +1044,20 @@ def app():
                 return
             # (1.9.12) «en uso» = con el foco y el raton movido hace poco (piezas.en_uso); quieta un rato, tambien a 10
             c = 0 if not ver else (30 if piezas.en_uso(self) else 10)
+            liviano = False
             try:                                # (30-nov) PC humilde (modo liviano): el cielo a la mitad
                 import rendimiento
                 if rendimiento.liviano_ya():
+                    liviano = True
                     c = min(c, rendimiento.CIELO_FPS_LIVIANO if c > 10 else 5)
             except Exception:
                 pass
+            if liviano != getattr(self, "_fotos_quietas", None):     # (1.9.29) y el mosaico de fotos, quieto
+                self._fotos_quietas = liviano
+                try:
+                    self._nebulosa.rootObject().setProperty("fotosQuietas", liviano)
+                except Exception:
+                    pass
             try:                                # (1.7.8) «menos movimiento» de Windows: el cielo quieto
                 import barra_qml
                 if barra_qml.movimiento_reducido():
@@ -1274,8 +1316,11 @@ def app():
             self.grupo_tabs = QButtonGroup(self)
             self.tabs = {}
             # el numero de cada pestaña es el de su pagina (self.paginas); el orden a la vista va aparte
+            # (1.9.28, la persona: «que sea mejor horizontal y vertical en nombre de páginas») lo que se VE dice el
+            # formato: «Tráilers» es lo horizontal y «Plantillas» lo vertical (por dentro siguen con su nombre)
+            a_la_vista = {"Tráilers": "Horizontal", "Plantillas": "Vertical"}
             for i, txt in enumerate(("Inicio", "Material", "Textos", "Ajustes", "Tráilers", "Plantillas")):
-                b = QPushButton(txt, objectName="tab", checkable=True)
+                b = QPushButton(a_la_vista.get(txt, txt), objectName="tab", checkable=True)
                 b.setCursor(Qt.PointingHandCursor)
                 self.grupo_tabs.addButton(b, i)
                 self.tabs[txt] = b
@@ -1628,6 +1673,7 @@ def app():
             fila_p.addWidget(self.panel_trabajo, 10)
             fila_p.addStretch(1)
             v.addLayout(fila_p)
+            self._v_inicio, self._fila_p = v, fila_p       # (1-dic) trabajando, la fila crece a toda la pagina
             self.panel_trabajo.hide()
             v.addSpacing(8)
             self._ver_formato(0)
@@ -1864,6 +1910,37 @@ def app():
             piezas.preguntar(self, "Plantilla %d" % int(n), textos.get(int(n), ""), ("Cerrar",), "info", 0,
                              contenido=vista)
 
+        def _ver_plantilla_ref(self, nombre):
+            """(1-dic, 1.9.29, la persona: «con doble clic reproduce la plantilla vertical o horizontal») Su video
+            (referencia.*) en un popup (vistas_ajustes.VistaVideo, el mismo del ▶ de Plantilla 1 / 2). Buscarlo son
+            unos info.json chicos y un listdir: en un hilo igual."""
+            def buscar():
+                import plantilla_ref
+                for d in plantilla_ref.lista(todas=True):
+                    if d.get("nombre") != nombre:
+                        continue
+                    base = d.get("carpeta") or ""
+                    for f in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+                        if f.lower().startswith("referencia."):
+                            return os.path.join(base, f), d
+                    return None, d
+                return None, None
+
+            def listo(r, error):
+                ruta, d = r if error is None and r else (None, None)
+                if not ruta:
+                    self._avisar("No encuentro el video de «%s»." % nombre.title(), "warn")
+                    return
+                import vistas_ajustes
+                vertical = bool(d.get("vertical")) or int(d.get("alto") or 0) > int(d.get("ancho") or 0)
+                texto = "%s · %d planos · %d s" % ("Vertical 9:16" if vertical else "Horizontal 16:9",
+                                                   len(d.get("planos") or []), int(round(float(d.get("dur") or 0))))
+                bonito = re.sub(r"Xv", "XV", nombre.title())
+                piezas.preguntar(self, bonito, texto, ("Cerrar",), "info", 0,
+                                 contenido=vistas_ajustes.VistaVideo(ruta, vertical=vertical,
+                                                                     segundos=float(d.get("dur") or 0) or None))
+            qt_kit.correr_en_hilo(self, buscar, listo, baja=True)
+
         def _plantillas_trailer(self, seccion="trailer"):
             """(26-nov, la persona: «en la página de Tráiler deja un apartado donde pueda subir mi plantilla y ya tú la
             armas») Las plantillas de TRÁILER que subio la persona (info «seccion» = «trailer»; la «Plantilla 2» va en
@@ -1926,7 +2003,84 @@ def app():
             else:
                 self._avisar("Para una plantilla de tráiler suelta un video.", "warn")
 
+        def _hacer_preparar(self, archivos, seccion, aviso):
+            """Prepara las plantillas en el proceso aparte (o, si no se puede, en este hilo). Devuelve sus nombres."""
+            import plantilla_ref
+            import trabajo_aparte
+            hecho, res = trabajo_aparte.correr_y_esperar(
+                "preparar_plantilla", {"archivos": list(archivos), "seccion": seccion}, registro.info, avance=aviso)
+            if hecho:
+                return res
+            registro.info("Preparar plantilla aparte no disponible (%s): va en un hilo." % res)
+            return [plantilla_ref.preparar(a, seccion=seccion, avance=aviso, log=registro.info)["nombre"]
+                    for a in archivos]
+
         def _preparar_plantillas(self, archivos, seccion, listo):
+            """(1-dic, 1.9.28, la persona: «cuando suelto una plantilla de muestra, que tenga animación de que la está
+            analizando y lista para usar en mi proyecto, ya sea vertical u horizontal») El popup QML con la forma
+            «preparando» (Popup.qml): la plantilla en SU formato, con sus propios cuadros pasando bajo un escaner, sus
+            cortes apareciendo y los pasos; al terminar, el sello «Lista para tu proyecto» y se cierra solo. Si el
+            popup QML esta ocupado, el de widgets de siempre (_preparar_plantillas_widgets)."""
+            qml = getattr(self, "popup_qml", None)
+            if qml is None or qml.abierto() or not archivos:
+                return self._preparar_plantillas_widgets(archivos, seccion, listo)
+            import vistas_ajustes
+            import plantilla_ref
+            puente = vistas_ajustes.PuenteAvance()
+            self._puente_plantilla = puente               # vive mientras dure
+            estado = {"pasos": list(plantilla_ref.PASOS_PREPARAR), "actual": 0, "detalle": "", "fin": False,
+                      "error": "", "cuadros": [], "vertical": False,
+                      "nombre": os.path.splitext(os.path.basename(archivos[0]))[0]}
+            abierto = {"si": True}
+
+            def enviar():
+                if abierto["si"]:
+                    qml.raiz.setProperty("datos", dict(estado))
+
+            def paso(i, texto):
+                estado["actual"] = max(estado["actual"], min(int(i), len(estado["pasos"]) - 1))
+                estado["detalle"] = texto or ""
+                enviar()
+            puente.paso.connect(paso)
+
+            def cuadros():                                 # sus cuadros (en orden) y si es vertical, en un hilo
+                import miniaturas
+                from PySide6.QtCore import QUrl
+                from PySide6.QtGui import QImageReader
+                ruta = archivos[0]
+                dur = miniaturas._duracion(ruta) or 10.0
+                jpgs = [miniaturas.hacer(ruta, "video", dur * f) for f in (0.08, 0.22, 0.36, 0.5, 0.64, 0.78, 0.92)]
+                jpgs = [j for j in jpgs if j]
+                tam = QImageReader(jpgs[0]).size() if jpgs else None
+                vertical = bool(tam is not None and tam.height() > tam.width())
+                return [QUrl.fromLocalFile(j).toString() for j in jpgs], vertical
+
+            def con_cuadros(res, error):
+                if error is None and res:
+                    estado["cuadros"], estado["vertical"] = res
+                    enviar()
+            qt_kit.correr_en_hilo(self, cuadros, con_cuadros, baja=True)
+
+            def fin(res, error):
+                estado["fin"] = True
+                estado["actual"] = len(estado["pasos"]) - 1
+                estado["error"] = "" if error is None else ("No se pudo: %s" % str(error)[:110])
+                enviar()
+                if abierto["si"]:                          # el sello se ve y el popup se cierra solo
+                    QTimer.singleShot(1900 if error is None else 4500,
+                                      lambda: qml.raiz.cerrar(0) if abierto["si"] else None)
+                listo(res, error)
+            qt_kit.correr_en_hilo(self, lambda: self._hacer_preparar(archivos, seccion,
+                                                                     lambda p, t: puente.paso.emit(int(p), str(t))), fin)
+            n = len(archivos)
+            try:
+                qml.preguntar("Preparando tu plantilla" if n == 1 else "Preparando %d plantillas" % n,
+                              "Leo sus cortes, cada plano con la IA, sus textos y velocidades: al armar, empieza directo.",
+                              ("Seguir en segundo plano",), "info", 0, None, "preparando", dict(estado))
+            finally:
+                abierto["si"] = False
+
+        def _preparar_plantillas_widgets(self, archivos, seccion, listo):
             """(30-nov, la persona: «mejor análisis cuando suba una plantilla y la animación de como preparando la
             plantilla, y ya tenga listo el armado») Todo el análisis de la plantilla (cortes, la IA en cada plano,
             textos, velocidades, huellas de CLIP) al subirla, en el proceso aparte (la ventana no se traba), con sus
@@ -2013,6 +2167,7 @@ def app():
                     "speed_ramp": lambda si: self._speed_ramp(bool(si)),
                     "plantilla": lambda n: self._plantilla_trailer(int(n)),
                     "ver_plantilla": lambda n: self._ver_plantilla(int(n)),
+                    "ver_propia": lambda n: self._ver_plantilla_ref(str(n)),
                     "plantilla_propia": lambda n: self._marcar_plantilla_trailer(str(n)),
                     "agregar_plantilla": lambda _v: self._elegir_plantilla_trailer(),
                     "plantilla_larga": lambda n: self._marcar_plantilla_trailer(str(n), "plantillas_largas"),
@@ -2051,9 +2206,14 @@ def app():
                 lista.append({"nombre": i.get("nombre", ""), "dur": round(float(i.get("dur") or 0), 1),
                               "planos": len(i.get("planos") or []),
                               "portada": QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else ""})
+            cuenta = getattr(self, "_pl_cuenta", None) or {}
             return {"lista": lista, "marcadas": sorted(self.plantillas.marcadas),
                     "opciones": [{"clave": k, "texto": self.PLANTILLAS_OPCIONES.get(k, k), "si": ch.isChecked()}
-                                 for k, ch in self.ch_pl.items()]}
+                                 for k, ch in self.ch_pl.items()],
+                    # (1-dic, 1.9.29) el boton XV | Boda: cual se ve y cuantas hay de cada una
+                    "categoria": motor.categoria_plantillas(self.est),
+                    "categorias": [{"clave": c, "texto": t, "n": int(cuenta.get(c, 0))}
+                                   for c, t in (("boda", "Boda"), ("xv", "XV años"))]}
 
         def _acciones_plantillas(self):
             def marcar(nombre):
@@ -2062,7 +2222,18 @@ def app():
                 self._plantillas_elegidas(sorted(marcadas))
             return {"marcar": marcar,
                     "opcion": lambda v: self.ch_pl[v["clave"]].setChecked(bool(v["si"])),
-                    "agregar": lambda _v: self._elegir_plantilla()}
+                    "agregar": lambda _v: self._elegir_plantilla(),
+                    "categoria": lambda v: self._categoria_plantillas(str(v)),
+                    "ver": lambda v: self._ver_plantilla_ref(str(v))}
+
+        def _categoria_plantillas(self, cat):
+            """(1-dic, 1.9.29, la persona: «un botón de XV o boda») Cambia la categoria de la pagina Vertical: se ven
+            (y salen al armar) solo sus plantillas. Se guarda ya (estado «plantillas_categoria»)."""
+            if cat not in ("boda", "xv") or cat == motor.categoria_plantillas(self.est):
+                return
+            self._guardar_clave("plantillas_categoria", cat)
+            self._cargar_plantillas()
+            self._avisar("Plantillas de %s: al armar salen las que marques aquí." % ("XV años" if cat == "xv" else "boda"))
 
         def _soltar_plantillas(self, archivos):
             import plantillas_ui
@@ -2076,14 +2247,19 @@ def app():
             ia, oido = self.l_ia.text(), self.l_oido.text()
             return {"interruptores": [{"clave": k, "texto": t, "si": ch.isChecked()} for k, t, ch in (
                         ("render", "Renderizar al terminar", self.ch_render), ("igualar", "Igualar luz y color", self.ch_igualar),
+                        ("ruido", "Quitar ruido", self.ch_ruido),
+                        ("nitidez", "Nitidez", self.ch_nitidez),
                         ("vert", "Usar videos verticales", self.ch_vert),
                         ("datos", "Etiquetas y estrellas en los archivos", self.ch_datos),
                         ("4k", "Entregar en 4K", self.ch_4k),
-                        ("proxies", "Proxies para editar", self.ch_proxies))],
+                        ("proxies", "Proxies para editar", self.ch_proxies),
+                        ("cache", "Caché de render para editar", self.ch_cache))],
                     # (23-nov) su tarjeta «Rendimiento» (icono rayo): lo que el programa cierra y la prioridad
                     "rendimiento": [{"clave": k, "texto": t, "nota": n, "si": ch.isChecked()} for k, t, n, ch in (
-                        ("google", "Sin Google ni Claude", "se cierran al abrir", self.ch_google),
-                        ("prioridad", "Prioridad alta", "programa, DaVinci e IA", self.ch_prioridad),
+                        # (1.9.28, la persona: «no está funcionando nada») los textos dicen lo que de verdad hace
+                        # cada uno: Google y Claude NUNCA se cierran (liberar.NUNCA); la prioridad es solo de lo propio
+                        ("google", "Cerrar DxO y Retouch4me", "al abrir el programa", self.ch_google),
+                        ("prioridad", "Prioridad alta", "el programa, ffmpeg y sus IA", self.ch_prioridad),
                         ("liberar", "Cerrar lo pesado", "Photoshop y otros, al armar", self.ch_liberar))],
                     "proxies_ruta": rutas.carpeta_proxies() if self.ch_proxies.isChecked() else "",
                     # (19-nov) el ruido de DaVinci (temporal, el que mas limpia), a la vista: antes solo en el menu
@@ -2094,14 +2270,17 @@ def app():
                     "ia": {"texto": ia, "ok": "Lista" in ia, "boton": "" if self.b_ia.isHidden() else self.b_ia.text()},
                     "oido": {"texto": oido, "ok": "Listo" in oido,
                              "boton": "" if self.b_oido.isHidden() else self.b_oido.text()},
-                    "cache": {"texto": self.l_cache.text(), "frac": round(float(self.barra_cache.frac), 3)},
+                    "cache": {"texto": self.l_cache.text(), "frac": round(float(self.barra_cache.frac), 3),
+                              "borrando": bool(getattr(self, "_borrando_cache", False))},
                     "version": self.l_version.text(), "act": "" if self.l_act.isHidden() else self.l_act.text(),
                     "buscando": not self.b_buscar.isEnabled(),
                     "licencia": getattr(self, "_lic_resumen", "") or "Licencia"}          # (1.8.4) el boton de vidrio, «ocupado»
 
         def _acciones_ajustes(self):
             ch = {"render": self.ch_render, "igualar": self.ch_igualar, "vert": self.ch_vert, "liberar": self.ch_liberar,
-                  "proxies": self.ch_proxies, "google": self.ch_google, "prioridad": self.ch_prioridad,
+                  "proxies": self.ch_proxies, "cache": self.ch_cache, "ruido": self.ch_ruido, "nitidez": self.ch_nitidez,
+                  "google": self.ch_google,
+                  "prioridad": self.ch_prioridad,
                   "datos": self.ch_datos, "4k": self.ch_4k}
 
             def abrir_proxies(_v):
@@ -2128,8 +2307,12 @@ def app():
             qml = getattr(self, "popup_qml", None)
             if qml is not None and not qml.abierto():  # (1.7) en QML: el formato y sus duraciones, en pastillas
                 vacio_ok = bool(self.plantillas.marcadas)      # (1.8.5) con plantillas, el tráiler puede quedar fuera
+                # (1-dic, la persona: «que lo muestre el programa a la hora de armar») debajo de cada duracion, lo que
+                # pesara el video terminado (motor.gb_video: medido con el preajuste de entrega; x3,2 en 4K)
                 datos = {"formato": max(0, self.seg_formato.actual()), "h": self._versiones(), "v": self._versiones_v(),
-                         "versiones": [[k, VERSION_TEXTO[k]] for k in motor.VERSIONES], "vacio_ok": vacio_ok}
+                         "versiones": [[k, VERSION_TEXTO[k], motor.texto_peso(self._gb_video(k)),
+                                        motor.texto_peso(self._gb_video(k, vertical=True))]
+                                       for k in motor.VERSIONES], "vacio_ok": vacio_ok}
                 r, res = qml.preguntar(titulo, texto, botones, "info", 0, None, "trailer", datos)
                 if r == 0:
                     for pills, quiero in ((self.pills, res.get("h") or []), (self.pills_v, res.get("v") or [])):
@@ -2175,7 +2358,7 @@ def app():
             hay = [_cuantos(c.get(t, 0), t) for t in ("foto", "video", "dron") if c.get(t)]
             texto = "Falta " + " y ".join(falta) if falta else " · ".join(hay) if hay else "Todavía no hay material"
             if self.l_eta.text():
-                texto += "  ·  " + self.l_eta.text().lower()
+                texto += "  ·  " + self.l_eta.text()[:1].lower() + self.l_eta.text()[1:]   # «… GB» en mayusculas
             texto += "\nMarca horizontal, vertical o los dos. Para empezar, toca el centro o «Empezar»."
             self._elegir_videos("¿Qué tráiler sale?", texto, ("Listo", "Cancelar"))
             self._refrescar_barra()
@@ -2237,13 +2420,14 @@ def app():
             marcadas = sorted(getattr(self.plantillas, "marcadas", None) or [])
             if not h and not v and not marcadas:
                 h = list(motor.VERSIONES)                  # lo mismo que hace _guardar: sin nada, el tráiler
-            tr = "Horizontal y vertical" if h and v else "Horizontal" if h else "Vertical" if v else ""
-            if h and v:
-                pass                                       # «Horizontal y vertical» ya llena el renglon
-            elif tr and len(h) + len(v) > 1:
-                tr += " · %d videos" % (len(h) + len(v))
-            elif tr:
-                tr += " · " + VERSION_TEXTO[(h or v)[0]]
+            # (1.9.28) el boton ya se llama «Horizontal»: debajo, que duraciones salen (y si va tambien en vertical)
+            def duraciones(vs):
+                t = [VERSION_TEXTO.get(x, x).replace(" min", "") for x in vs]
+                return (", ".join(t[:-1]) + " y " + t[-1] if len(t) > 1 else t[0]) + " min" if t else ""
+            if h:
+                tr = duraciones(h) + (" · y vertical" if v else "")
+            else:
+                tr = "Solo vertical · " + duraciones(v) if v else ""
             barra.poner_eleccion(marcadas, tr)
 
         def _editar_nombre(self):
@@ -2589,6 +2773,13 @@ def app():
                                                       if n not in ocultas]
                     except Exception as ex:
                         registro.info("Plantillas a la vista: %s" % ex)
+                    # (1-dic, 1.9.29, la persona: «en la página vertical un botón de XV o boda») solo las de la
+                    # categoria elegida (plantilla_ref.categoria; sin decirlo, de boda)
+                    import plantilla_ref
+                    cat = motor.categoria_plantillas(self.est)
+                    self._pl_cuenta = {c: sum(1 for i in res or [] if plantilla_ref.categoria(i) == c)
+                                       for c in plantilla_ref.CATEGORIAS}
+                    todas, res = list(res or []), [i for i in res or [] if plantilla_ref.categoria(i) == cat]
                     self.plantillas.poner(res or [], getattr(leer, "imgs", None))
                     # (1.8.5, la persona: «son 4 plantillas que deben estar seleccionadas por default») mientras la
                     # persona no elija, TODAS marcadas (y guardadas: el motor las lee del estado)
@@ -2596,7 +2787,7 @@ def app():
                     try:
                         est = motor.leer_estado()
                         if not est.get("plantillas_ref_persona"):
-                            elegidas = [i.get("nombre") for i in res or [] if i.get("nombre")]
+                            elegidas = [i.get("nombre") for i in todas if i.get("nombre")]   # de las dos categorias
                             if sorted(est.get("plantillas_ref") or []) != sorted(elegidas):
                                 est["plantillas_ref"] = list(elegidas)
                                 motor.guardar_estado(est)
@@ -2637,6 +2828,13 @@ def app():
                     self._avisar("No se pudo convertir en plantilla: %s" % error, "warn")
                     return
                 self._avisar("Lista%s: %s." % ("" if len(res) == 1 else "s", ", ".join(n.title() for n in res)))
+                try:                                   # (1-dic, 1.9.29) entra en la categoria que se esta viendo
+                    import plantilla_ref
+                    cat = motor.categoria_plantillas(self.est)
+                    for n in res or []:
+                        plantilla_ref.poner_categoria(n, cat)
+                except Exception as ex:
+                    registro.info("No se puso la categoria de la plantilla nueva: %s" % ex)
                 try:                                   # (1.8.5) la que se agrega sale marcada
                     est = motor.leer_estado()
                     est["plantillas_ref"] = sorted(set(est.get("plantillas_ref") or []) | set(res))
@@ -3259,8 +3457,13 @@ def app():
             self.ch_igualar = piezas.Interruptor("")
             self.ch_igualar.setChecked(self.est.get("igualar", True))
             self.ch_igualar.setToolTip("Igualar luz y balance de blancos de cada toma.")
+            # (1.9.28, PROBADO con un recorrido de la ventana: estos tres se veian cambiar pero no se guardaban hasta el
+            # proximo armado; al cerrar el programa volvian) se guardan al momento, como los demas
+            for _ch, _clave in ((self.ch_render, "renderizar"), (self.ch_igualar, "igualar")):
+                _ch.toggled.connect(lambda si, k=_clave: self._guardar_clave(k, bool(si)))
             self.ch_vert = piezas.Interruptor("")
             self.ch_vert.setChecked(bool(self.est.get("usar_verticales", True)))
+            self.ch_vert.toggled.connect(lambda si: self._guardar_clave("usar_verticales", bool(si)))
             self.ch_vert.setToolTip("Encendido (lo normal), el video horizontal acepta videos horizontales y verticales: "
                                     "los verticales entran recortados para llenar la pantalla y DaVinci reencuadra "
                                     "siguiendo a la persona. Apagado, quedan fuera del horizontal (siguen en el media "
@@ -3293,6 +3496,14 @@ def app():
                                        "van todas (de cualquier evento o plantilla) en tu carpeta Videos, en «%s». "
                                        "Apagado, no se hacen: DaVinci usa los originales." % rutas.NOMBRE_PROXIES)
             self.ch_proxies.toggled.connect(self._cambio_proxies)
+            # (1.9.28, la persona: «agrega la opción de activar o desactivar el caché de los videos») la cache de render
+            # de DaVinci en los proyectos para editar (rutas.cache_activa, editable.cache)
+            self.ch_cache = piezas.Interruptor("")
+            self.ch_cache.setChecked(rutas.cache_activa())
+            self.ch_cache.setToolTip("DaVinci guarda en disco lo ya calculado (ruido, color, efectos) para que la edición "
+                                     "vaya fluida. Ocupa varios GB por evento; apagado no se guarda (se borra con "
+                                     "«Borrar caché»).")
+            self.ch_cache.toggled.connect(self._cambio_cache)
             # (24-nov, la persona: «mejora los metadatos a los archivos originales») lo que el analisis entiende de cada
             # foto y video, escrito en el archivo: a la vista y con su interruptor (antes solo el estado, sin boton)
             self.ch_datos = piezas.Interruptor("")
@@ -3317,7 +3528,8 @@ def app():
                             ("Cerrar programas pesados al armar", self.ch_liberar),
                             ("Cerrar DxO y Retouch4me al abrir", self.ch_google),
                             ("Prioridad alta", self.ch_prioridad),
-                            ("Proxies para editar", self.ch_proxies)):
+                            ("Proxies para editar", self.ch_proxies),
+                            ("Caché de render para editar", self.ch_cache)):
                 fila = QHBoxLayout()
                 l = QLabel(txt, objectName="fila_aj")
                 l.setToolTip(ch.toolTip())
@@ -3340,6 +3552,39 @@ def app():
             self.s_ruido.setMinimumWidth(px(160))
             fila_r.addWidget(self.s_ruido, 1)
             fila_r.addWidget(self.l_ruido)
+            # (1.9.28, la persona: «quitar ruido quiero que sea como los demás botones de encendido o apagado») un
+            # interruptor: encendido, la fuerza que tenia (o 100); apagado, 0. Con el ruido de DaVinci guardado o el de
+            # fabrica (ruido.drx_activo) se aplica solo en cada proyecto
+            self._ruido_on = self.s_ruido.value() or 100
+            self.ch_ruido = piezas.Interruptor("")
+            self.ch_ruido.setChecked(self.s_ruido.value() > 0)
+            self.ch_ruido.setToolTip("Quita el ruido de cada toma, de día y de noche, en todos los videos.")
+
+            def _ruido_si(si):
+                if not si and self.s_ruido.value() > 0:
+                    self._ruido_on = self.s_ruido.value()
+                self.s_ruido.setValue(self._ruido_on if si else 0)
+                valor = self.s_ruido.value()
+                self.est["ruido"] = valor
+
+                def hacer():
+                    d = motor.leer_estado()
+                    d["ruido"] = valor
+                    motor.guardar_estado(d)
+                qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
+                self._avisar("Quitar ruido %s: vale desde el próximo armado." % ("encendido" if si else "apagado"))
+            self.ch_ruido.toggled.connect(_ruido_si)
+            # (1-dic, la persona: «crea en ajustes el botón de nitidez… el segundo paso para mejorar la calidad») despues
+            # de quitar el ruido (UltraNR), la nitidez de cada toma (ruido.nitidez_activa). Apagado: ninguna toma la lleva
+            self.ch_nitidez = piezas.Interruptor("")
+            self.ch_nitidez.setChecked(bool(self.est.get("nitidez", True)))
+            self.ch_nitidez.setToolTip("Después de quitar el ruido, da nitidez a cada toma (sin halos ni grano). "
+                                       "Apagado, ninguna toma lleva nitidez.")
+
+            def _nitidez_si(si):
+                self._guardar_clave("nitidez", bool(si))
+                self._avisar("Nitidez %s: vale desde el próximo armado." % ("encendida" if si else "apagada"))
+            self.ch_nitidez.toggled.connect(_nitidez_si)
             # --- Musica: el estilo y la intro (lo unico de Ajustes que queda a la vista)
             ts, ls = piezas.tarjeta("Música", "nota")
             ls.addSpacing(px(20))
@@ -3394,10 +3639,11 @@ def app():
             ls.addSpacing(px(14))
             l_int = QLabel("Intro", objectName="sub_aj")
             l_int.setToolTip("Cómo entran las 8 fotos del principio antes de que arranque el video: «Zoom» cada foto se "
-                             "aleja suave y parejo, con cortes cada vez más seguidos; «Rampa» pareja, «Acelera» de lenta a rápida, «Frena» "
+                             "aleja suave y parejo, con cortes cada vez más seguidos; «Destello» un destello dorado en cada corte y una "
+                             "luz que cruza; «B/N a color» fotos en blanco y negro y el video entra a color; «Rampa» pareja, «Acelera» de lenta a rápida, «Frena» "
                              "ráfaga que se detiene, «Latido» de dos en dos. Cada una lleva su efecto de sonido y la "
                              "música entra con el impacto.")
-            self.intros = ["zoom", "rampa", "acelera", "frena", "latido"]
+            self.intros = ["zoom", "destello", "byn", "rampa", "acelera", "frena", "latido"]   # (1.9.28) +2
             # (1.9.0, la persona: «crea una intro rapid zoom» y que quede POR DEFECTO) una sola vez: la elegida pasa a
             # «Zoom» (se guardaba sola con la música, asi que no se sabe si «Rampa» la eligio ella); luego manda ella
             if not self.est.get("intro_zoom_defecto"):
@@ -3409,7 +3655,8 @@ def app():
                 except Exception as ex:
                     registro.info("No se guardó la intro por defecto: %s" % ex)
             quiero_i = str(self.est.get("intro_tipo", "zoom")).lower()
-            self.seg_intro = piezas.Segmentado([n.capitalize() for n in self.intros],
+            nombres_i = {"byn": "B/N a color"}          # = build_trailers.INTRO_NOMBRES
+            self.seg_intro = piezas.Segmentado([nombres_i.get(n, n.capitalize()) for n in self.intros],
                                                self.intros.index(quiero_i) if quiero_i in self.intros else 0)
             self.seg_intro.cambio.connect(lambda _i: self._guardar_musica())
             fila_seg(l_int, self.seg_intro)
@@ -3527,9 +3774,38 @@ def app():
                 if si and clave != "liberar_auto":
                     import liberar
                     if clave == "prioridad_alta":
-                        liberar.prioridad(registro.info)
-                    else:
-                        liberar.cerrar_google_y_claude(registro.info)
+                        return ("prioridad", liberar.prioridad(registro.info))
+                    return ("cerrar", liberar.cerrar_google_y_claude(registro.info))
+                return None
+
+            # (1.9.28, la persona: «no está funcionando nada»: al moverlos no pasaba nada a la vista) cada uno dice
+            # lo que hizo
+            def listo(r, error):
+                if error is not None:
+                    self._avisar("No se pudo guardar el ajuste: %s" % error, "error")
+                    return
+                if clave == "liberar_auto":
+                    self._avisar("Al armar, se %s los programas pesados (Photoshop, Lightroom…)." % (
+                        "cerrarán con la X" if si else "dejan abiertos"))
+                elif clave == "prioridad_alta":
+                    self._avisar("Prioridad alta %s para el programa y lo que él abre (ffmpeg, sus IA)." % (
+                        "puesta" if si else "apagada: desde la próxima vez"))
+                elif si:
+                    n = (r or ("", 0))[1] or 0
+                    self._avisar("DxO y Retouch4me se cierran al abrir%s." % (
+                        ": cerré %d ahora" % n if n else " (ahora no había ninguno abierto)"))
+                else:
+                    self._avisar("Al abrir ya no se cierra nada.")
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
+        def _guardar_clave(self, clave, valor):
+            """(1.9.28) Guarda un ajuste en el estado ya (en un hilo: el disco no frena la ventana)."""
+            self.est[clave] = valor
+
+            def hacer():
+                d = motor.leer_estado()
+                d[clave] = valor
+                motor.guardar_estado(d)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
         def _cambio_4k(self, si):
@@ -3540,6 +3816,10 @@ def app():
                 motor.guardar_estado(d)
             self.est["entrega_4k"] = bool(si)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
+            try:
+                self._sub_material()                     # (1-dic) el peso de los videos junto a la hora cambia x3,2
+            except Exception:
+                pass
 
         def _cambio_datos(self, si):
             """(24-nov) Ajustes > «Etiquetas y estrellas en los archivos»: se guarda ya (estado «metadatos_visibles»,
@@ -3562,6 +3842,13 @@ def app():
             os.makedirs(rutas.carpeta_proxies(), exist_ok=True)
             self._avisar("Proxies encendidos: van todos en %s." % rutas.carpeta_proxies())
             self._mudar_proxies()
+
+        def _cambio_cache(self, si):
+            """(1.9.28) Ajustes > «Caché de render para editar»: se guarda ya (vale para los próximos proyectos)."""
+            c = rutas.leer_config()
+            c["cache_render"] = bool(si)
+            rutas.guardar_config(c)
+            self._avisar("Caché de render %s: vale desde el próximo armado." % ("encendida" if si else "apagada"))
 
         def _mudar_proxies(self):
             """Los proxies de antes (por dentro) a la carpeta de Videos, en un hilo (son GB: otro disco = copiar)."""
@@ -3918,9 +4205,22 @@ def app():
             if self.trabajo is not None or self.copia is not None:
                 self._avisar("Espera a que termine lo que está haciendo.", "warn")
                 return
+            # (1-dic, 1.9.29, la persona: «cuando borro la caché no me deja y no se actualiza»; VISTO en su registro:
+            # cerrar DaVinci tardo casi 2 min sin nada en pantalla, volvio a pulsar y corrieron CUATRO borrados a la vez,
+            # pisandose: cada uno conto decenas de miles de archivos «en uso») uno solo a la vez, con aviso al momento,
+            # «Borrando…» en el enlace y la medida de nuevo al terminar
+            if getattr(self, "_borrando_cache", False):
+                self._avisar("Ya estoy borrando la caché: espera a que termine.", "warn")
+                return
+            self._borrando_cache = True
             import limpieza
 
+            def soltar():
+                self._borrando_cache = False
+                self._medir_cache()
+
             def fin(r, error):
+                soltar()
                 if error is not None or not r:
                     self._avisar("No se pudo borrar la caché: %s" % error, "error")
                     return
@@ -3931,14 +4231,15 @@ def app():
                 if fallas:
                     texto += " %d archivos en uso quedaron." % fallas
                 self._avisar(texto, "ok")
-                self._medir_cache()                      # (1.6.0) la barra de la tarjeta Disco
 
             def listo(r, error):
                 if error is not None or not r:
+                    soltar()
                     self._avisar("No se pudo revisar la caché: %s" % error, "error")
                     return
                 items, abierto = r
                 if not items:
+                    soltar()
                     self._avisar("No hay caché que borrar: el disco ya está limpio.", "ok")
                     return
                 lineas, total = [], 0
@@ -3952,11 +4253,17 @@ def app():
                        "No se borra tu material, los videos terminados, las plantillas de DaVinci, las capturas de "
                        "la intro ni los nombres originales." % ("\n".join(lineas), limpieza.texto_tam(total)))
                 if not self._si(msg, "Borrar caché", "Cancelar", titulo="¿Borrar la caché?"):
+                    soltar()
                     return
+                self.l_cache.setText("Borrando la caché…")
+                self._avisar("Borrando la caché%s: sigue trabajando, te aviso al terminar." % (
+                    " (primero cierro DaVinci guardando el proyecto: puede tardar un par de minutos)" if abierto else ""))
+
                 def todo():                                  # en su hilo: cerrar DaVinci tarda y usa su API
                     sigue = abierto and not motor.cerrar_davinci(registro.info)
                     return limpieza.borrar(registro.info, davinci_abierto=sigue)
                 qt_kit.correr_en_hilo(self, todo, fin)
+            self.l_cache.setText("Revisando la caché…")
             qt_kit.correr_en_hilo(self, lambda: (limpieza.que_hay(), motor.resolve_abierto()), listo)
 
         def _abrir_terminado(self):
@@ -4082,6 +4389,34 @@ def app():
                                       (self.b_trailer, "#B8FFE0", "izq")):
                 animacion.brillo_al_pasar(b, color, r, abierto)
 
+        def _tipo_texto(self):
+            return self.c_tipo.currentText() if hasattr(self, "c_tipo") else \
+                dict(TIPOS).get(self.est.get("tipo_evento", "xv"), "XV años")
+
+        _titulo_sala = False
+
+        def _titulo_espera(self, espera):
+            """(1.9.29, la persona eligio la propuesta 5 del Inicio: el mosaico de fotos y, con el material soltado, el
+            nombre del evento en grande) En la sala de espera el titulo es el nombre (el que se escribio; si no, el de
+            la carpeta soltada); al salir de la espera vuelve «Un clic y listo». Mientras se mira el material o se arma,
+            el titulo es de ellos: aqui no se toca."""
+            if self.trabajo is not None or self.flujo is not None:
+                self._titulo_sala = False
+                return
+            if espera:
+                nombre = self.e_nombre.text().strip() if hasattr(self, "e_nombre") else self.est.get("nombre_xv", "")
+                if not nombre and self._carpetas:
+                    nombre = os.path.basename(str(self._carpetas[0]).rstrip("\\/"))
+                if nombre:
+                    # (piezas.Titulo pinta el texto tal cual: sin «&amp;»; solo fuera los < > de las etiquetas)
+                    corto = nombre if len(nombre) <= 30 else nombre[:29].rstrip() + "…"
+                    self.titulo.setText(corto.replace("<", "").replace(">", ""))
+                    self._titulo_sala = True
+                    return
+            if self._titulo_sala:
+                self._titulo_sala = False
+                self.titulo.setText(TITULO_INICIO)
+
         def _sub(self, texto, tipo=""):
             self.sub.setText(texto)
             repulir(self.sub, tipo=tipo)
@@ -4089,9 +4424,10 @@ def app():
             self.sub.setVisible(bool(texto) and self.trabajo is None and not self.panel_trabajo.isVisible())
 
         def _pintar_evento(self, *_):
-            tipo = self.c_tipo.currentText() if hasattr(self, "c_tipo") else \
-                dict(TIPOS).get(self.est.get("tipo_evento", "xv"), "XV años")
+            tipo = self._tipo_texto()
             nombre = self.e_nombre.text().strip() if hasattr(self, "e_nombre") else self.est.get("nombre_xv", "")
+            if self._titulo_sala:                                     # (1.9.29) el nombre nuevo, en el titulo de la sala
+                self._titulo_espera(True)
             self.chip_evento.setText(("   %s" % (("%s · %s" % (tipo, nombre)) if nombre else "Pon los nombres"))
                                      .replace("&", "&&"))
             if hasattr(self, "b_nombre"):                             # (19-nov) la barra: solo el nombre
@@ -4151,6 +4487,14 @@ def app():
             except Exception:
                 return None
 
+        def _gb_video(self, version, vertical=False):
+            """(1-dic) GB del video terminado de esa duracion, con «Entregar en 4K» y el 3 min de la referencia (solo el
+            horizontal se arma como la referencia: el vertical pesa como los demas)."""
+            ch = getattr(self, "ch_4k", None)
+            cuatro_k = ch.isChecked() if ch is not None else bool(self.est.get("entrega_4k", False))
+            return motor.gb_video(version, cuatro_k,
+                                  not vertical and self.est.get("tres_min_referencia", True) is not False)
+
         def _versiones(self):
             """Versiones elegidas del formato horizontal."""
             return [v for v, b in self.pills.items() if b.isChecked()]
@@ -4185,17 +4529,24 @@ def app():
                                                "Vertical " + vv if vv else "Elige los videos"))
             if hasattr(self, "l_eta"):
                 s = self._estimar() if self.trabajo is None else None
-                self.l_eta.setText("Listo a las %s" % time.strftime("%H:%M", time.localtime(time.time() + s)) if s else "")
+                # (1-dic, la persona: «muéstralo a la hora de armar») junto a la hora, lo que pesaran los videos elegidos
+                gb = (sum(self._gb_video(v) for v in self._versiones()) +
+                      sum(self._gb_video(v, vertical=True) for v in self._versiones_v())) if s else 0.0
+                self.l_eta.setText(("Listo a las %s" % time.strftime("%H:%M", time.localtime(time.time() + s)) +
+                                    ("  ·  %s" % motor.texto_peso(gb) if gb else "")) if s else "")
             # (1.6.1) la sala de espera: las carpetas flotando y «Empezar», mientras no este trabajando ni mirando otra
             espera = self._en_espera and self.trabajo is None and self.copia is None
             if hasattr(self, "sala"):
                 self.sala.poner(self._carpetas if espera else [])
+            self._titulo_espera(espera)
             if self.trabajo is not None or self.flujo is not None:
                 return
             n = len(self._carpetas)
             if m["ok"] and n and self._en_espera:
-                self._sub("%s  ·  suelta otra o pulsa Empezar" % (
-                    "1 carpeta lista" if n == 1 else "%d carpetas listas" % n), "ok")
+                # (1.9.29, propuesta 5 del Inicio) «Sala de espera · 9 fotos · 87 videos · 1 dron · Boda · …»
+                hay = [_cuantos(c.get(t, 0), t) for t in ("foto", "video", "dron") if c.get(t)]
+                self._sub("  ·  ".join(["Sala de espera", " · ".join(hay), self._tipo_texto(),
+                                        "suelta otra o pulsa Empezar"]), "ok")
             elif m["ok"]:
                 self._sub("")
             else:
@@ -5129,6 +5480,10 @@ def app():
                 self.versiones.poner(vers[0], "armando", "En cola")
             self.panel_trabajo.show()
             if self.trabajo_qml is not None:          # (1.7) en QML aparecen solos (un efecto de Qt no le llega)
+                self.trabajo_qml.poner_final("")
+                self.trabajo_qml.poner_progreso(0.0)
+                self._pagina_trabajo(True)            # (1-dic) el armado ocupa toda la pagina
+                self._fotos_trabajo()
                 self.trabajo_qml.entrar()
             else:
                 import animacion
@@ -5211,9 +5566,62 @@ def app():
             self.pasos_go[clave] = estado
             self.escena.paso(clave, estado)
 
+        def _pagina_trabajo(self, si):
+            """(1-dic, la persona: «si va por el armado, que sea toda la página de ese armado con animaciones y
+            procesos») Trabajando, la pantalla de trabajo (QML) ocupa todo el Inicio: sin el astrolabio ni el titulo
+            grande (el orbe, el titulo del paso y el escenario van dentro de Trabajo.qml). Al terminar, todo vuelve."""
+            t = self.trabajo_qml
+            if t is None:
+                return
+            self.hueco_boton.setVisible(not si)
+            self.titulo.setVisible(not si)
+            if si:
+                self.sub.hide()
+            t.pagina(si)
+            self.panel_trabajo.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding if si else QSizePolicy.Preferred)
+            try:
+                self._v_inicio.setStretchFactor(self._fila_p, 1 if si else 0)
+            except Exception:
+                pass
+
+        def _fotos_trabajo(self):
+            """(1-dic) Miniaturas reales del material para las escenas del armado (en un hilo: disco y ffmpeg). Del
+            analisis si ya hay; si es el primer armado, de los archivos (fotos primero: salen al instante)."""
+            import miniaturas
+
+            def hacer():
+                import json
+                items = []
+                try:
+                    with open(os.path.join(rutas.ANALISIS, "material.json"), encoding="utf-8") as f:
+                        items = [(i["ruta"], i["tipo"]) for i in json.load(f).get("items") or []
+                                 if i.get("ruta") and not i.get("descartar")]
+                except Exception:
+                    pass
+                if not items:
+                    import analizar_material
+                    items = [(r, t) for t, r in analizar_material.listar(motor.BASE)]
+                fotos = [x for x in items if x[1] == "foto"]
+                videos = [x for x in items if x[1] != "foto"]
+                elegidos = []
+                for grupo, n in ((fotos, 10), (videos, 14)):
+                    if grupo:
+                        paso = max(1, len(grupo) // n)
+                        elegidos += grupo[::paso][:n]
+                res = miniaturas.varias([(r, t, None) for r, t in elegidos], hilos=2)
+                orden = [res[r] for r, _ in elegidos if r in res]
+                return orden[::2] + orden[1::2]           # fotos y videos mezclados
+
+            def listo(res, error):
+                if error is None and res and self.trabajo_qml is not None:
+                    self.trabajo_qml.poner_fotos(res)
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
         def _poner_prog(self, f):
             f = max(self._prog, min(0.99, f))
             self._prog = f
+            if self.trabajo_qml is not None:
+                self.trabajo_qml.poner_progreso(f)
             self.boton.poner_progreso(f)
             self.escena.progreso(f)
             self._poner_eta(f)
@@ -5448,6 +5856,7 @@ def app():
             """Termino el trabajo (o la escena guardo sus etiquetas): vuelve el panel de abajo."""
             if self.boton.estado != "trabajando" and self.trabajo is None:
                 self.panel_trabajo.hide()
+                self._pagina_trabajo(False)            # (1-dic) vuelven el astrolabio y el titulo
                 for a in self.adornos:
                     a.show()
                 self.titulo.tam = 100
@@ -5562,6 +5971,7 @@ def app():
 
         def _pagina(self, i):
             en_inicio = i == 0
+            self.cielo.mosaico(en_inicio)            # (1.9.29) el mosaico de fotos de bodas y XV, solo en el Inicio
             # (1.6.0, la maqueta) la escena de particulas ya no se ve: el astrolabio es la imagen de Higgsfield
             self.escena.setVisible(False)
             self.escena.activar(False)
@@ -5692,6 +6102,10 @@ def app():
             self.versiones.poner_eta("Terminado a las <b>%s</b>  ·  <span style='color:%s;'>tardó %s</span>" % (
                 time.strftime("%H:%M"), TENUE, progreso.duracion(time.time() - getattr(self, "_t_trabajo", time.time()))))
             self._estado("Todo listo" if bien else "Revisa los videos", "ok" if bien else "warn")
+            if self.trabajo_qml is not None:           # (1-dic) el escenario termina con su palomita
+                self.trabajo_qml.poner_progreso(1.0)
+                self.trabajo_qml.poner_final("ok" if bien else "aviso",
+                                             "" if bien else "%d de %d videos salieron" % (len(ok), len(videos)))
 
             def cerrar():
                 self.escena.terminar(bien, "ok" if bien else "aviso")
@@ -5752,6 +6166,9 @@ def app():
                     f.poner("error", "Cancelado" if texto == CANCELADO else "Se detuvo")
             self.versiones.b_cancelar.setEnabled(False)
             self._ultimo_fallo = texto
+            if self.trabajo_qml is not None:           # (1-dic) el escenario termina con la cruz
+                self.trabajo_qml.poner_final("error", "Cancelado: lo ya armado sigue en DaVinci" if texto == CANCELADO
+                                             else "Se detuvo: %s" % str(texto)[:90])
             self.titulo.setText(TITULO_INICIO)
             if texto == CANCELADO:                     # (1.6.0) lo pidio la persona: no es un error
                 self.escena.terminar(False, "aviso")
@@ -5870,7 +6287,8 @@ def app():
             """Doble clic en un tipo de Intro: las 8 fotos entrando con ese ritmo y su sonido (vistas_ajustes.VistaIntro)."""
             import vistas_ajustes
             ritmos = {"rampa": [5] * 8, "acelera": [9, 7, 6, 5, 4, 4, 3, 2], "frena": [2, 3, 4, 4, 5, 6, 7, 9],
-                      "latido": [7, 3, 7, 3, 7, 3, 7, 3], "zoom": [7, 6, 5, 5, 5, 4, 4, 4]}  # = build_trailers.INTROS
+                      "latido": [7, 3, 7, 3, 7, 3, 7, 3], "zoom": [7, 6, 5, 5, 5, 4, 4, 4],
+                      "destello": [7, 6, 5, 5, 5, 4, 4, 4], "byn": [9, 7, 6, 5, 4, 4, 3, 2]}  # = build_trailers.INTROS
             tipo = self.intros[n] if 0 <= n < len(self.intros) else "zoom"
             fotos = []
             try:
@@ -5884,17 +6302,25 @@ def app():
             if not fotos:
                 fondo = os.path.join(rutas.RECURSOS, "fondo_titulo.jpg")
                 fotos = [fondo] if os.path.isfile(fondo) else []
-            nombre = "XV_RAMPA%s.wav" % ("" if tipo == "rampa" else "_" + tipo.upper())
+            # (1.9.28) Destello suena con el del «zoom» y B/N con el de «acelera» (mismo ritmo: sfx.RAMPAS)
+            nombre = "XV_RAMPA%s.wav" % ("" if tipo == "rampa" else "_" + {"destello": "zoom", "byn": "acelera"}.get(
+                tipo, tipo).upper())
             # (1.9.0) la del «zoom» lleva un riser con licencia: esta en rutas.AUDIO; si falta, la de siempre (como el armado)
             sfx = next((r for r in (os.path.join(rutas.AUDIO, nombre), os.path.join(rutas.RECURSOS, "sfx", nombre),
                                     os.path.join(rutas.RECURSOS, "sfx", "XV_RAMPA.wav")) if os.path.isfile(r)), None)
-            vista = vistas_ajustes.VistaIntro(ritmos.get(tipo, ritmos["zoom"]), fotos, sfx, zoom=(tipo == "zoom"))
+            vista = vistas_ajustes.VistaIntro(ritmos.get(tipo, ritmos["zoom"]), fotos, sfx, zoom=(tipo == "zoom"),
+                                              estilo=tipo if tipo in ("destello", "byn") else None)
             textos = {"rampa": "Pareja: una foto cada 5 cuadros.", "acelera": "Empieza lenta y se dispara hasta el impacto.",
                       "frena": "Ráfaga que se va deteniendo en la última foto.", "latido": "De dos en dos, como un corazón.",
                       "zoom": "Cada foto se aleja suave y parejo, los cortes se aceleran y el sonido sube hasta que "
-                              "entra la música."}
+                              "entra la música.",
+                      "destello": "Cada foto se aleja suave con un destello dorado en el corte y una luz cálida que "
+                                  "cruza; el video entra con un destello blanco.",
+                      "byn": "Las fotos en blanco y negro, con golpe de zoom y cada vez más rápidas; el video entra "
+                             "a color."}
             try:
-                piezas.preguntar(self, "Intro: %s" % tipo.capitalize(), textos.get(tipo, ""), ("Cerrar",), "info", 0,
+                piezas.preguntar(self, "Intro: %s" % {"byn": "B/N a color"}.get(tipo, tipo.capitalize()),
+                                 textos.get(tipo, ""), ("Cerrar",), "info", 0,
                                  contenido=vista)
             finally:
                 vistas_ajustes.callar()

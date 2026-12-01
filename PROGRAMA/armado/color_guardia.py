@@ -29,10 +29,12 @@ ANCHO = 240                               # (240x135: las medidas salen iguales 
 QUEMADO, APLASTADO = 0.98, 0.02
 PASOS = (1.0, 0.7, 0.45, 0.2, 0.0)       # cuanto del CDL se deja al suavizar
 # limites (contra la TOMA original, y para quemado contra la cadena sin CDL: el look ya suaviza las altas)
-MAS_QUEMADO = 0.8                        # % de pixeles quemados que el CDL puede sumar (1.8.7: 0,3; MEDIDO en el de
+MAS_QUEMADO = 0.3                        # (1.9.28: 0,8 -> 0,3, «que no queme los blancos») % de pixeles quemados que el CDL puede sumar (1.8.7: 0,3; MEDIDO en el de
                                          # 15 min: casi todos los avisos eran 0,31-0,35 %, brillitos; los de verdad 2-5 %)
 MAS_NEGROS = 1.5                         # % de negros aplastados que puede sumar
-SAT_TOPE = 1.06                          # color relativo p95 del final contra la toma (1.8.7: 1,0; MEDIDO: quitar una
+# (1.9.28, la persona: «colores más vívidos»; con VIVEZA 1,18 y este tope en 1,06, el de 30 min de la boda 14-nov
+# suavizaba 140 de 253 planos por «satura»: deshacia el color vivo) 1,06 -> 1,20, acompaña a build_trailers.VIVEZA
+SAT_TOPE = 1.12                          # (1.9.28: 1,20 -> 1,12 con VIVEZA 1,10; caras saturadas) color relativo p95 del final contra la toma (1.8.7: 1,0; MEDIDO: quitar una
                                          # dominante sube el color un 4 % en la mediana y el guardia deshacia la
                                          # correccion en 24 de 145 planos; los casos de +16-20 % se siguen frenando)
 SAT_MARGEN = 0.004
@@ -70,7 +72,9 @@ def _pre(img):
         v = (v - k["NEGROS"]) / (1 - k["NEGROS"])
         v = k["PIVOTE"] + (v - k["PIVOTE"]) * k["CONTRASTE"]
         rod = k["RODILLA"]
-        v = np.where(v > rod, rod + (1 - rod) * np.tanh((v - rod) / (1 - rod)), v)
+        # (1.9.28) la misma curva que el DCTL: t + t^2 - t^3 (el 1,0 sale 1,0; con tanh el blanco quedaba en 0,967)
+        t = np.minimum((v - rod) / (1 - rod), 1.0)
+        v = np.where(v > rod, rod + (1 - rod) * (t + t * t - t * t * t), v)
         return np.clip(v, 0, 1)
 
     def esc(a, b, x):

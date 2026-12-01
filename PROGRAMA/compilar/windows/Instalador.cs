@@ -92,6 +92,11 @@ static class Instalador
     public static string Destino = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", APP);
     public static bool Escritorio = true, NoAbrir = false;
+    // (1.9.29) /vista: la ventana con un avance simulado, SIN instalar nada (para probar el diseño);
+    // /captura=<png> /en=<segundos>: guarda la ventana en esa imagen a los N segundos y se cierra
+    public static bool Vista = false;
+    public static string Captura = null;
+    public static double CapturaEn = 3;
 
     [STAThread]
     static int Main(string[] args)
@@ -104,6 +109,9 @@ static class Instalador
             else if (x == "/desinstalar") desinstalar = true;
             else if (x == "/sinescritorio") Escritorio = false;
             else if (x == "/noabrir") NoAbrir = true;
+            else if (x == "/vista") { Vista = true; NoAbrir = true; }
+            else if (x.StartsWith("/captura=")) Captura = a.Substring(9).Trim('"');
+            else if (x.StartsWith("/en=")) { double d; if (double.TryParse(a.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d)) CapturaEn = d; }
             else if (x.StartsWith("/dir=")) Destino = a.Substring(5).Trim('"');
         }
         if (desinstalar && Path.GetFileName(Assembly.GetExecutingAssembly().Location).ToLowerInvariant() == "desinstalar.exe")
@@ -549,15 +557,15 @@ class Ventana : Form, IVista
     readonly bool desinstalar;
     readonly List<Paso> pasos;
     float esc = 1f;
-    const int AltoBanner = 236, AnchoBase = 880, AltoBase = 580, ExtraDetalles = 230;
+    const int AnchoBase = 880, AltoBase = 580, ExtraDetalles = 230;
     bool trabajando, terminado, error, detalles;
-    Banner banner;
+    Pelicula banner;          // (1.9.29) «como el inicio de una película» (propuesta 10 de 10)
     BotonCirculo bMin, bCer;
     Panel cuerpo, sep;
     ListaPasos lista;
     Label lblEstado, lblPct, lblInfo, lblFirma;
     BarraModerna barra;
-    BotonPildora boton;
+    BotonFino boton;          // (1.9.29) pastilla de contorno blanco (la persona: «en vez de verde, blanco; más elegante»)
     LinkLabel lnkDetalles;
     PictureBox picMarca;
     RichTextBox log;
@@ -586,6 +594,18 @@ class Ventana : Form, IVista
             Activate();
             Entrar();
             if (!desinstalar) Empezar();          // doble clic = instala solo
+            if (Instalador.Captura != null)
+            {
+                System.Windows.Forms.Timer tc = new System.Windows.Forms.Timer();
+                tc.Interval = (int)(Instalador.CapturaEn * 1000);
+                tc.Tick += delegate
+                {
+                    tc.Stop();
+                    try { using (Bitmap bm = new Bitmap(Width, Height)) { DrawToBitmap(bm, new Rectangle(0, 0, Width, Height)); bm.Save(Instalador.Captura); } } catch { }
+                    trabajando = false; Close();
+                };
+                tc.Start();
+            }
         };
     }
 
@@ -598,98 +618,76 @@ class Ventana : Form, IVista
 
     void Armar()
     {
-        banner = new Banner();
+        // (1.9.29, la persona eligio la propuesta 10 de 10 para el instalador: «como el inicio de una pelicula») Toda la
+        // ventana es la PELICULA: franjas negras arriba y abajo, una foto de boda de fondo, «CINEMA PRODUCTIONS
+        // PRESENTA · TRÁILER AUTOMÁTICO · VERSIÓN x», una tira de 7 fotogramas que se van llenando de color con el
+        // avance, el paso que corre y el porcentaje; abajo «Ver detalles», la nota y el boton. Los detalles (el registro)
+        // salen debajo, como antes.
+        banner = new Pelicula();
         banner.Esc = esc;
         banner.Dock = DockStyle.Top;
-        banner.Height = E(AltoBanner);
-        banner.Imagen = Recurso("banner.jpg");
+        banner.Height = E(AltoBase);
+        banner.Fondo = Recurso("peli_fondo.jpg");
         banner.Logo = Recurso("logo.png");
-        banner.CapaRunas = Recurso("astro_runas.png");
-        banner.CapaEngr = Recurso("astro_engr.png");
-        banner.CapaFili = Recurso("astro_fili.png");
-        banner.CapaNucleo = Recurso("astro_nucleo.png");
-        banner.Titulo = desinstalar ? "Desinstalar" : "Instalar " + Instalador.NOMBRE;
-        banner.Frase = "Tu evento hecho tráiler en DaVinci Resolve";
-        banner.Ficha = desinstalar ? "tus carpetas de trabajo y tus videos no se tocan"
-                                   : "v" + Instalador.VERSION + "  ·  todo incluido  ·  no necesita Python";
+        List<Image> cuadros = new List<Image>();
+        for (int k = 1; k <= 7; k++) { Image im = Recurso("peli_" + k + ".jpg"); if (im != null) cuadros.Add(im); }
+        banner.Cuadros = cuadros.ToArray();
+        banner.Desinstalar = desinstalar;
+        banner.Version = Instalador.VERSION;
+        banner.Nota = desinstalar ? "Tus eventos terminados y tu material no se tocan"
+                                  : "Solo para tu usuario · sin administrador · tu material no se toca";
+        banner.Pasos = pasos;
         banner.MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Dibujo.Arrastrar(this); };
         Controls.Add(banner);
 
-        bMin = Circulo("", Color.FromArgb(109, 157, 240));
+        bMin = Circulo("\uE921", Color.FromArgb(205, 212, 216));       // (1.9.29) sin rojo ni verde: gris claro
         bMin.Click += delegate { WindowState = FormWindowState.Minimized; };
-        bCer = Circulo("", Color.FromArgb(240, 101, 92));
+        bCer = Circulo("\uE8BB", Color.FromArgb(205, 212, 216));
         bCer.Click += delegate { Close(); };
 
+        // debajo de la pelicula: el registro (solo con «Ver detalles»)
         cuerpo = new Panel();
-        cuerpo.BackColor = Tema.Fondo;
-        cuerpo.Size = new Size(E(AnchoBase), E(AltoBase - AltoBanner));
+        cuerpo.BackColor = Tema.FondoLog;
+        cuerpo.Size = new Size(E(AnchoBase), E(ExtraDetalles));
         Controls.Add(cuerpo);
         cuerpo.BringToFront();
 
-        lista = new ListaPasos();
-        lista.Esc = esc;
-        lista.Pasos = pasos;
-        lista.SetBounds(E(36), E(16), E(372), E(30 + 32 * pasos.Count));
-        cuerpo.Controls.Add(lista);
+        // lo de antes que el resto del codigo aun nombra (no se ve: lo dice la pelicula)
+        lista = new ListaPasos(); lista.Pasos = pasos; lista.Visible = false; cuerpo.Controls.Add(lista);
+        sep = new Panel(); sep.Visible = false; cuerpo.Controls.Add(sep);
+        lblEstado = Etiqueta("", 9f, false, Color.White); lblEstado.Visible = false;
+        lblPct = Etiqueta("", 9f, false, Color.White); lblPct.Visible = false;
+        lblInfo = Etiqueta(TextoInfo(), 9f, false, Color.White); lblInfo.Visible = false;
+        lblFirma = Etiqueta("", 9f, false, Color.White); lblFirma.Visible = false;
+        barra = new BarraModerna(); barra.Visible = false; cuerpo.Controls.Add(barra);
 
-        sep = new Panel();
-        sep.BackColor = Tema.Linea;
-        sep.SetBounds(E(424), E(18), Math.Max(1, E(1)), E(290));
-        cuerpo.Controls.Add(sep);
-
-        lblEstado = Etiqueta(desinstalar ? "Listo para desinstalar" : "Preparando la instalación...", 14f, true, Color.White);
-        lblEstado.SetBounds(E(450), E(24), E(300), E(44));
-        lblEstado.AutoEllipsis = true;
-        lblPct = Etiqueta("", 20f, true, Tema.Cian);
-        lblPct.TextAlign = ContentAlignment.MiddleRight;
-        lblPct.SetBounds(E(752), E(20), E(100), E(46));
-        barra = new BarraModerna();
-        barra.SetBounds(E(452), E(76), E(396), E(14));
-        cuerpo.Controls.Add(barra);
-        lblInfo = Etiqueta(TextoInfo(), 9.5f, false, Tema.Suave);
-        lblInfo.SetBounds(E(450), E(100), E(400), E(96));
-
-        boton = new BotonPildora();
+        boton = new BotonFino();
+        boton.Esc = esc;
         boton.Text = desinstalar ? "DESINSTALAR" : "INSTALAR";
-        if (desinstalar) boton.Colores(Color.FromArgb(226, 92, 80), Color.FromArgb(150, 44, 60));
-        boton.SetBounds(E(452), E(211), E(398), E(56));
+        boton.SetBounds(E(AnchoBase - 40 - 220), E(AltoBase - 70 + 14), E(220), E(42));
         boton.Click += delegate
         {
             if (!boton.Enabled) return;
-            if (terminado && !error) { if (!desinstalar) Instalador.Abrir(); Close(); }
+            if (terminado && !error) { if (!desinstalar && !Instalador.Vista) Instalador.Abrir(); Close(); }
             else if (terminado && error) { Empezar(); }
             else Empezar();
         };
-        cuerpo.Controls.Add(boton);
+        banner.Controls.Add(boton);
 
-        lnkDetalles = Enlace("Ver detalles", E(452), E(284));
+        lnkDetalles = new LinkLabel();
+        lnkDetalles.Text = "Ver detalles";
+        lnkDetalles.LinkColor = Color.FromArgb(222, 230, 232);
+        lnkDetalles.ActiveLinkColor = Color.White;
+        lnkDetalles.LinkBehavior = LinkBehavior.AlwaysUnderline;
+        lnkDetalles.Font = new Font("Segoe UI", 10f);
+        lnkDetalles.BackColor = Color.Black;
+        lnkDetalles.AutoSize = true;
+        lnkDetalles.Location = new Point(E(40), E(AltoBase - 70 + 24));
         lnkDetalles.LinkClicked += delegate { AlternarDetalles(); };
-
-        Image marca = Recurso("marca.png");
-        lblFirma = Etiqueta(Instalador.NOMBRE, 9f, false, Color.FromArgb(78, 96, 126));
-        lblFirma.SetBounds(E(40), E(314), E(118), E(20));
-        if (marca != null)
-        {
-            int altoM = E(15), anchoM = (int)Math.Round(altoM * (double)marca.Width / marca.Height);
-            Bitmap tenue = new Bitmap(anchoM, altoM);
-            using (Graphics g = Graphics.FromImage(tenue))
-            using (ImageAttributes ia = new ImageAttributes())
-            {
-                ColorMatrix cm = new ColorMatrix();
-                cm.Matrix33 = 0.62f;
-                ia.SetColorMatrix(cm);
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(marca, new Rectangle(0, 0, anchoM, altoM), 0, 0, marca.Width, marca.Height, GraphicsUnit.Pixel, ia);
-            }
-            picMarca = new PictureBox();
-            picMarca.Image = tenue;
-            picMarca.BackColor = Tema.Fondo;
-            picMarca.SetBounds(E(40) + E(124), E(317), anchoM, altoM);
-            cuerpo.Controls.Add(picMarca);
-        }
+        banner.Controls.Add(lnkDetalles);
 
         log = new RichTextBox();
-        log.SetBounds(E(36), E(344), E(812), E(ExtraDetalles - 16));
+        log.SetBounds(E(24), E(10), E(AnchoBase - 48), E(ExtraDetalles - 22));
         log.ReadOnly = true;
         log.BackColor = Tema.FondoLog;
         log.ForeColor = Color.FromArgb(170, 190, 210);
@@ -717,7 +715,7 @@ class Ventana : Form, IVista
         BotonCirculo b = new BotonCirculo();
         b.Glifo = glifo;
         b.Tono = tono;
-        b.Size = new Size(E(34), E(34));
+        b.Size = new Size(E(30), E(30));
         banner.Controls.Add(b);
         return b;
     }
@@ -750,9 +748,9 @@ class Ventana : Form, IVista
 
     void Centrar()
     {
-        int x = ClientSize.Width - E(2 * 42 + 14);
-        foreach (BotonCirculo b in new BotonCirculo[] { bMin, bCer }) { b.Location = new Point(x, E(14)); x += E(42); }
-        cuerpo.Left = Math.Max(0, (ClientSize.Width - cuerpo.Width) / 2);
+        int x = ClientSize.Width - E(2 * 38 + 16);
+        foreach (BotonCirculo b in new BotonCirculo[] { bMin, bCer }) { b.Location = new Point(x, E(20)); x += E(38); }
+        cuerpo.Left = 0;
         cuerpo.Top = banner.Height;
         using (GraphicsPath p = Dibujo.Redondeado(new RectangleF(0, 0, Width, Height), E(18))) Region = new Region(p);
         Invalidate();
@@ -762,7 +760,7 @@ class Ventana : Form, IVista
     {
         base.OnPaint(e);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (Pen pen = new Pen(Color.FromArgb(48, 80, 130), 2))
+        using (Pen pen = new Pen(Color.FromArgb(46, 60, 58), 2))
         using (GraphicsPath p = Dibujo.Redondeado(new RectangleF(1, 1, Width - 2, Height - 2), E(18)))
             e.Graphics.DrawPath(pen, p);
     }
@@ -771,7 +769,6 @@ class Ventana : Form, IVista
     {
         detalles = !detalles;
         log.Visible = detalles;
-        cuerpo.Height = E(AltoBase - AltoBanner + (detalles ? ExtraDetalles : 0));
         ClientSize = new Size(ClientSize.Width, E(AltoBase + (detalles ? ExtraDetalles : 0)));
         lnkDetalles.Text = detalles ? "Ocultar detalles" : "Ver detalles";
         Rectangle area = Screen.FromControl(this).WorkingArea;
@@ -794,16 +791,32 @@ class Ventana : Form, IVista
         terminado = error = false;
         foreach (Paso p in pasos) { p.Estado = EstadoPaso.Pendiente; p.Progreso = -1; }
         boton.Enabled = false;
-        boton.Text = desinstalar ? "DESINSTALANDO..." : "INSTALANDO...";
+        boton.Lleno = false;
+        boton.Text = desinstalar ? "DESINSTALANDO…" : "INSTALANDO…";
         banner.Estado = 1;
         lblPct.Text = "0 %";
         Thread hilo = new Thread(delegate ()
         {
-            string res = desinstalar ? Instalador.Desinstalar(this) : Instalador.Instalar(this);
+            string res = Instalador.Vista ? Simular() : desinstalar ? Instalador.Desinstalar(this) : Instalador.Instalar(this);
             BeginInvoke((MethodInvoker)delegate { Terminar(res); });
         });
         hilo.IsBackground = true;
         hilo.Start();
+    }
+
+    // (1.9.29) /vista: el mismo recorrido de pasos con pausas, sin tocar nada del equipo
+    string Simular()
+    {
+        Log("Vista del instalador: no se instala nada.");
+        for (int i = 0; i < pasos.Count; i++)
+        {
+            PasoCambiado(i, EstadoPaso.EnCurso, 0);
+            int n = (int)Math.Max(4, pasos[i].Peso * 6);
+            for (int k = 1; k <= n; k++) { Thread.Sleep(250); PasoCambiado(i, EstadoPaso.EnCurso, k * 100 / n); }
+            PasoCambiado(i, EstadoPaso.Hecho, 100);
+            Log(pasos[i].Titulo + ": listo.");
+        }
+        return null;
     }
 
     void Terminar(string res)
@@ -817,6 +830,9 @@ class Ventana : Form, IVista
         barra.Valor = error ? barra.Valor : 1.0;
         lblPct.Text = error ? "" : "100 %";
         boton.Enabled = true;
+        boton.Lleno = !error;
+        banner.Fraccion = error ? banner.Fraccion : 1.0;
+        banner.TextoError = error ? res : null;
         if (error)
         {
             lblEstado.Text = "No se pudo terminar";
@@ -826,10 +842,10 @@ class Ventana : Form, IVista
         }
         else if (desinstalar)
         {
+            banner.TextoFinal = "Desinstalado. Tus carpetas de trabajo y tus videos siguen intactos";
             lblEstado.Text = "Desinstalado";
             lblInfo.Text = Instalador.NOMBRE + " se quitó. Tus carpetas de trabajo y tus videos siguen intactos.";
             boton.Text = "CERRAR";
-            boton.Colores(Tema.Acento, Tema.Cian);
         }
         else
         {
@@ -837,11 +853,13 @@ class Ventana : Form, IVista
             lblInfo.Text = avisos ? "Se instaló, pero algo quedó con aviso: mira «Ver detalles»."
                                   : "Ya está en el Escritorio y en el menú Inicio. Abre el programa, sube tu material y pulsa el botón del centro.";
             boton.Text = "ABRIR";
+            banner.TextoFinal = avisos ? "¡Listo, con avisos! Mira «Ver detalles»" : "¡Listo! Ya está en el Escritorio y en el menú Inicio";
             if (Instalador.NoAbrir) boton.Text = "CERRAR";
             else
             {   // la persona: "cuando se termine de instalar se abre automaticamente y se cierra el instalador"
                 lblInfo.Text = (avisos ? "Se instaló con avisos (el programa te los muestra). " : "") +
                                "Abriendo " + Instalador.NOMBRE + "...";
+                banner.TextoFinal = "¡Listo! Abriendo " + Instalador.NOMBRE + "…";
                 // sin esperas: el programa se abre YA y esta ventana se queda hasta que la suya se ve (asi no hay un
                 // momento con la pantalla vacia); con avisos, un instante mas para poder leerlos
                 bool conAvisos = avisos;
@@ -881,7 +899,8 @@ class Ventana : Form, IVista
         double f = total > 0 ? hecho / total : 0;
         barra.Valor = f;
         lblPct.Text = ((int)Math.Round(f * 100)) + " %";
-        lista.Invalidate();
+        banner.Fraccion = f;                       // la pelicula lo sigue sola, pareja (su reloj repinta solo lo que cambia)
+        if (estado == EstadoPaso.EnCurso) banner.PasoActual = i;
     }
 
     public void Log(string texto)
@@ -1109,6 +1128,294 @@ class BotonCirculo : Control
             sf.LineAlignment = StringAlignment.Center;
             g.DrawString(gl, f, b, new RectangleF(0, 1, Width, Height), sf);
         }
+    }
+}
+
+
+/// (1.9.29) «Como el inicio de una pelicula» (la persona eligio la propuesta 10 de 10): franjas negras, la foto de fondo,
+/// «CINEMA PRODUCTIONS PRESENTA», el titulo espaciado, la version, la tira de 7 fotogramas que se llenan de color con el
+/// avance (cada uno con un fundido; el que sigue late en blanco), el paso que corre con su porcentaje y una linea fina de
+/// avance que sube PAREJO (no a saltos). Todo en blanco (la persona: «en vez de verde, blanco; más elegante»).
+/// FLUIDEZ (la persona: «se ve trabada»): lo quieto (foto, velo, titulos, la tira vacia, las franjas) se pinta UNA vez en
+/// una imagen; cada cuadro (30 por segundo) solo repinta la tira y la linea de avance. La foto ya no se acerca: en GDI+ el
+/// acercamiento lento saltaba de pixel en pixel. Las fotos y el fondo van en el .exe (banner/peli_*.jpg; Unsplash).
+class Pelicula : Control
+{
+    public Image Fondo, Logo;
+    public Image[] Cuadros = new Image[0];
+    Image[] grises;
+    public float Esc = 1f;
+    public bool Desinstalar;
+    public string Version = "", Nota = "", TextoFinal = null, TextoError = null;
+    public List<Paso> Pasos;
+    public int PasoActual = 0;
+    int estado;
+    public int Estado { get { return estado; } set { estado = value; if (value == 1) { TextoFinal = null; TextoError = null; } Invalidate(); } }
+    double fraccion, mostrado;
+    public double Fraccion { get { return fraccion; } set { fraccion = Math.Max(0, Math.Min(1, value)); } }
+    readonly System.Windows.Forms.Timer reloj;
+    readonly Stopwatch reloj_t = Stopwatch.StartNew();
+    double tAntes;
+    Bitmap fijo;                                   // lo quieto, ya pintado
+    readonly double[] llenoDesde = new double[16];   // cuando empezo a llenarse cada fotograma (para su fundido)
+
+    public Pelicula()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
+                 ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Black;
+        for (int i = 0; i < llenoDesde.Length; i++) llenoDesde[i] = -1;
+        reloj = new System.Windows.Forms.Timer();
+        reloj.Interval = 16;
+        reloj.Tick += delegate { Tic(); };
+        reloj.Start();
+    }
+
+    float E(float v) { return v * Esc; }
+    double Ahora() { return reloj_t.Elapsed.TotalSeconds; }
+    RectangleF ZonaTira() { return new RectangleF(E(40), E(262), Width - E(80), E(124)); }
+    RectangleF ZonaAvance() { return new RectangleF(0, E(400), Width, E(56)); }
+
+    void Tic()
+    {
+        Form f = FindForm();
+        if (!Visible || f == null || f.WindowState == FormWindowState.Minimized) return;
+        double t = Ahora(), dt = Math.Min(0.1, t - tAntes);
+        tAntes = t;
+        double meta = TextoFinal != null && TextoError == null ? 1.0 : fraccion;
+        double antes = mostrado;
+        mostrado += (meta - mostrado) * Math.Min(1, dt * 4.0);
+        if (Math.Abs(meta - mostrado) < 0.0004) mostrado = meta;
+        // solo lo que se mueve: la tira (late el fotograma que sigue y se funden los que se llenan) y el avance
+        Rectangle tira = Rectangle.Ceiling(ZonaTira());
+        tira.Inflate(4, 4);
+        Invalidate(tira);
+        if (Math.Abs(antes - mostrado) > 1e-6 || ((int)(t * 2)) != ((int)((t - dt) * 2))) Invalidate(Rectangle.Ceiling(ZonaAvance()));
+    }
+
+    protected override void OnResize(EventArgs e) { if (fijo != null) { fijo.Dispose(); fijo = null; } base.OnResize(e); }
+
+    Image Gris(Image im)
+    {
+        Bitmap b = new Bitmap(im.Width, im.Height);
+        using (Graphics g = Graphics.FromImage(b))
+        using (ImageAttributes ia = new ImageAttributes())
+        {
+            float l = 0.33f;
+            ColorMatrix cm = new ColorMatrix(new float[][] {
+                new float[] { 0.30f * l, 0.30f * l, 0.30f * l, 0, 0 },
+                new float[] { 0.59f * l, 0.59f * l, 0.59f * l, 0, 0 },
+                new float[] { 0.11f * l, 0.11f * l, 0.11f * l, 0, 0 },
+                new float[] { 0, 0, 0, 1, 0 },
+                new float[] { 0, 0, 0, 0, 1 } });
+            ia.SetColorMatrix(cm);
+            g.DrawImage(im, new Rectangle(0, 0, im.Width, im.Height), 0, 0, im.Width, im.Height, GraphicsUnit.Pixel, ia);
+        }
+        return b;
+    }
+
+    static void Cubrir(Graphics g, Image im, RectangleF r, ImageAttributes ia)
+    {
+        float s = Math.Max(r.Width / im.Width, r.Height / im.Height);
+        float w = im.Width * s, h = im.Height * s;
+        float sw = r.Width / s, sh = r.Height / s;                  // el pedazo de la imagen que se ve (centrado)
+        float sx = (im.Width - sw) / 2, sy = (im.Height - sh) / 2;
+        Rectangle dst = Rectangle.Round(r);
+        if (ia == null) g.DrawImage(im, dst, sx, sy, sw, sh, GraphicsUnit.Pixel);
+        else g.DrawImage(im, dst, sx, sy, sw, sh, GraphicsUnit.Pixel, ia);
+    }
+
+    // texto con letras separadas (el «tracking» de los titulos de cine), centrado en cx
+    public static void Espaciado(Graphics g, string t, Font f, Brush b, float cx, float y, float sep)
+    {
+        StringFormat sf = StringFormat.GenericTypographic;
+        float[] w = new float[t.Length];
+        float total = 0, hueco = g.MeasureString("n", f, PointF.Empty, sf).Width * 0.6f;
+        for (int i = 0; i < t.Length; i++)
+        {
+            w[i] = t[i] == ' ' ? hueco : g.MeasureString(t[i].ToString(), f, PointF.Empty, sf).Width;
+            total += w[i] + (i < t.Length - 1 ? sep : 0);
+        }
+        float x = cx - total / 2;
+        for (int i = 0; i < t.Length; i++) { if (t[i] != ' ') g.DrawString(t[i].ToString(), f, b, x, y, sf); x += w[i] + sep; }
+    }
+
+    // ---- lo quieto: una vez por tamaño
+    void PintarFijo()
+    {
+        fijo = new Bitmap(Math.Max(1, Width), Math.Max(1, Height));
+        using (Graphics g = Graphics.FromImage(fijo))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            float W = Width, H = Height, barraAlta = E(70);
+            g.Clear(Color.Black);
+            RectangleF cine = new RectangleF(0, barraAlta, W, H - 2 * barraAlta);
+            if (Fondo != null) Cubrir(g, Fondo, cine, null);
+            using (SolidBrush velo = new SolidBrush(Color.FromArgb(120, 0, 0, 0))) g.FillRectangle(velo, cine);
+            using (LinearGradientBrush pie = new LinearGradientBrush(new RectangleF(0, cine.Y + cine.Height * 0.35f - 1, W, cine.Height * 0.65f + 2),
+                   Color.FromArgb(0, 0, 0, 0), Color.FromArgb(235, 0, 0, 0), 90f))
+                g.FillRectangle(pie, 0, cine.Y + cine.Height * 0.35f, W, cine.Height * 0.65f);
+            g.FillRectangle(Brushes.Black, 0, 0, W, barraAlta);
+            g.FillRectangle(Brushes.Black, 0, H - barraAlta, W, barraAlta);
+
+            if (Logo != null) g.DrawImage(Logo, E(26), E(20), E(30), E(30));
+            using (Font f = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(200, 210, 215)))
+                g.DrawString((Desinstalar ? "Desinstalar " : "Instalar ") + Instalador.NOMBRE, f, b, E(64), E(26));
+            using (Font f1 = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+            using (SolidBrush oro = new SolidBrush(Color.FromArgb(226, 176, 79)))
+                Espaciado(g, "CINEMA PRODUCTIONS PRESENTA", f1, oro, W / 2, E(116), E(6));
+            using (Font f2 = new Font("Segoe UI Light", 30f))
+            using (SolidBrush bl = new SolidBrush(Color.White))
+                Espaciado(g, Desinstalar ? "DESINSTALAR" : "TRÁILER AUTOMÁTICO", f2, bl, W / 2, E(138), E(8));
+            using (Font f3 = new Font("Segoe UI", 9f))
+            using (SolidBrush gr = new SolidBrush(Color.FromArgb(175, 190, 195)))
+                Espaciado(g, Desinstalar ? "TRÁILER AUTOMÁTICO" : "VERSIÓN " + Version, f3, gr, W / 2, E(206), E(3));
+
+            RectangleF tira = ZonaTira();
+            using (GraphicsPath p = Dibujo.Redondeado(tira, E(8)))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(20, 20, 20))) g.FillPath(b, p);
+            using (SolidBrush hoyo = new SolidBrush(Color.FromArgb(4, 4, 4)))
+                for (float x = tira.X + E(14); x < tira.Right - E(14); x += E(21))
+                {
+                    using (GraphicsPath h1 = Dibujo.Redondeado(new RectangleF(x, tira.Y + E(7), E(10), E(7)), E(2))) g.FillPath(hoyo, h1);
+                    using (GraphicsPath h2 = Dibujo.Redondeado(new RectangleF(x, tira.Bottom - E(14), E(10), E(7)), E(2))) g.FillPath(hoyo, h2);
+                }
+            using (Font f = new Font("Segoe UI", 8.5f))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(140, 155, 160)))
+            {
+                StringFormat sf = new StringFormat(); sf.Alignment = StringAlignment.Center; sf.LineAlignment = StringAlignment.Center;
+                g.DrawString(Nota, f, b, new RectangleF(E(170), H - barraAlta, W - E(170) - E(280), barraAlta), sf);
+            }
+        }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (fijo == null || fijo.Width != Width || fijo.Height != Height) { if (fijo != null) fijo.Dispose(); PintarFijo(); }
+        Graphics g = e.Graphics;
+        g.DrawImage(fijo, e.ClipRectangle, e.ClipRectangle, GraphicsUnit.Pixel);     // solo el pedazo que se repinta
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        float W = Width;
+        double t = Ahora();
+
+        // los fotogramas: se llenan de color con el avance (fundido de medio segundo); el que sigue late en blanco
+        RectangleF tira = ZonaTira();
+        if (e.ClipRectangle.IntersectsWith(Rectangle.Ceiling(tira)))
+        {
+            int n = Math.Max(1, Cuadros.Length);
+            if (grises == null && Cuadros.Length > 0) { grises = new Image[Cuadros.Length]; for (int i = 0; i < Cuadros.Length; i++) grises[i] = Gris(Cuadros[i]); }
+            bool listo = TextoFinal != null && TextoError == null;
+            int llenos = listo ? n : (int)Math.Floor(mostrado * n + 1e-6);
+            float hueco = E(8), cw = (tira.Width - E(36) - hueco * (n - 1)) / n, ch = E(78);
+            for (int i = 0; i < Cuadros.Length; i++)
+            {
+                RectangleF r = new RectangleF(tira.X + E(18) + i * (cw + hueco), tira.Y + (tira.Height - ch) / 2, cw, ch);
+                if (i < llenos && llenoDesde[i] < 0) llenoDesde[i] = t;
+                if (i >= llenos) llenoDesde[i] = -1;
+                double a = llenoDesde[i] < 0 ? 0 : Math.Min(1, (t - llenoDesde[i]) / 0.5);
+                a = a * a * (3 - 2 * a);
+                using (GraphicsPath p = Dibujo.Redondeado(r, E(5)))
+                {
+                    Region antes = g.Clip;
+                    g.SetClip(p, CombineMode.Intersect);
+                    Cubrir(g, grises[i], r, null);
+                    if (a > 0)
+                    {
+                        if (a >= 1) Cubrir(g, Cuadros[i], r, null);
+                        else using (ImageAttributes ia = new ImageAttributes())
+                        {
+                            ColorMatrix cm = new ColorMatrix(); cm.Matrix33 = (float)a; ia.SetColorMatrix(cm);
+                            Cubrir(g, Cuadros[i], r, ia);
+                        }
+                    }
+                    g.Clip = antes;
+                    if (i == llenos && !listo && TextoError == null)
+                    {
+                        int al = (int)(120 + 120 * (0.5 + 0.5 * Math.Sin(t * 3.2)));
+                        using (Pen pen = new Pen(Color.FromArgb(al, 255, 255, 255), E(1.6f))) g.DrawPath(pen, p);
+                    }
+                }
+            }
+        }
+
+        // el paso que corre, el porcentaje (parejo) y la linea fina de avance
+        RectangleF zona = ZonaAvance();
+        if (e.ClipRectangle.IntersectsWith(Rectangle.Ceiling(zona)))
+        {
+            string texto;
+            Color colTexto = Color.White;
+            if (TextoError != null) { texto = "No se pudo terminar: mira «Ver detalles» y pulsa REINTENTAR"; colTexto = Tema.Error; }
+            else if (TextoFinal != null) texto = TextoFinal;
+            else if (Pasos != null && PasoActual < Pasos.Count)
+                texto = Pasos[PasoActual].Accion.TrimEnd('.', '…') + "  ·  escena " + (PasoActual + 1) + " de " + Pasos.Count;
+            else texto = "Preparando…";
+            float yTexto = E(410);
+            using (Font f = new Font("Segoe UI", 11.5f, TextoFinal != null ? FontStyle.Bold : FontStyle.Regular))
+            using (SolidBrush b = new SolidBrush(colTexto))
+                g.DrawString(texto, f, b, E(40), yTexto);
+            if (TextoError == null)
+                using (Font f = new Font("Segoe UI Light", 15f))
+                using (SolidBrush b = new SolidBrush(Color.White))
+                {
+                    string pc = ((int)Math.Round(mostrado * 100)) + " %";
+                    SizeF sz = g.MeasureString(pc, f);
+                    g.DrawString(pc, f, b, W - E(40) - sz.Width, yTexto - E(4));
+                }
+            RectangleF linea = new RectangleF(E(40), E(446), W - E(80), E(3));
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) g.FillRectangle(b, linea);
+            using (SolidBrush b = new SolidBrush(TextoError != null ? Tema.Error : Color.FromArgb(235, 255, 255, 255)))
+                g.FillRectangle(b, linea.X, linea.Y, linea.Width * (float)mostrado, linea.Height);
+        }
+    }
+
+    protected override void Dispose(bool disposing) { if (disposing) { reloj.Dispose(); if (fijo != null) fijo.Dispose(); } base.Dispose(disposing); }
+}
+
+/// (1.9.29, la persona: «en vez de verde, blanco; todo más elegante») El boton del instalador: pastilla de contorno blanco fino y
+/// texto espaciado; al pasar, un velo blanco; «Lleno» (ya instalado) = blanca llena con el texto negro.
+class BotonFino : Control
+{
+    bool hover, abajo;
+    bool lleno;
+    public float Esc = 1f;
+    public bool Lleno { get { return lleno; } set { lleno = value; Invalidate(); } }
+    public BotonFino()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
+                 ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Black;
+        Cursor = Cursors.Hand;
+        Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+    }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = abajo = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { abajo = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { abajo = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Cursor = Enabled ? Cursors.Hand : Cursors.Default; Invalidate(); base.OnEnabledChanged(e); }
+    protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(BackColor);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        float m = abajo ? 2.5f : 1f;
+        RectangleF r = new RectangleF(m, m, Width - 2 * m - 1, Height - 2 * m - 1);
+        bool activo = Enabled;
+        using (GraphicsPath p = Dibujo.Redondeado(r, r.Height / 2))
+        {
+            int fondo = lleno ? (hover ? 255 : 238) : (activo && hover ? 40 : 8);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(fondo, 255, 255, 255))) g.FillPath(b, p);
+            if (!lleno) using (Pen pen = new Pen(Color.FromArgb(activo ? 215 : 150, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+        }
+        Color c = lleno ? Color.FromArgb(10, 10, 10) : Color.FromArgb(activo ? 255 : 210, 255, 255, 255);
+        using (SolidBrush b = new SolidBrush(c))
+            Pelicula.Espaciado(g, Text, Font, b, Width / 2f, (Height - Font.GetHeight(g)) / 2f + 1, 2.2f * Esc);
     }
 }
 

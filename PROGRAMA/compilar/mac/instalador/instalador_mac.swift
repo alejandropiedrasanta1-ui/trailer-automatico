@@ -198,8 +198,13 @@ final class Modelo: ObservableObject {
 // ---------------------------------------------------------------------------------------------------------------- banner
 struct Recursos {
     let banner, runas, engr, fili, nucleo, logo, marca: NSImage?
+    // (1.9.29) la pelicula: la foto de fondo y los 7 fotogramas (banner/peli_*.jpg, los mismos de Windows)
+    let fondo: NSImage?
+    let cuadros: [NSImage]
     init(_ dir: String) {
         func img(_ n: String) -> NSImage? { return NSImage(contentsOfFile: dir + "/" + n) }
+        fondo = img("peli_fondo.jpg")
+        cuadros = (1...7).compactMap { img("peli_\($0).jpg") }
         banner = img("banner.jpg")
         runas = img("astro_runas.png")
         engr = img("astro_engr.png")
@@ -600,14 +605,156 @@ struct VistaInstalador: View {
     var borde: Color { m.fase == 2 ? OK_C.opacity(0.5) : (m.fase == 3 ? ERROR_C.opacity(0.55) : LINEA) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Banner(m: m, r: r, escena: escena, titulo: titulo, ficha: ficha)
-            Cuerpo(m: m, r: r, verRegistro: verRegistro, cerrar: cerrar)
-        }
+        // (1.9.29, la persona eligio para el instalador la propuesta 10 de 10, «como el inicio de una pelicula», y pidio
+        // «hazlo igual para mac»: la misma de Windows. El banner y el cuerpo de antes quedan abajo, sin usarse.)
+        Pelicula(m: m, r: r, verRegistro: verRegistro, cerrar: cerrar)
         .frame(width: ANCHO, height: ALTO)
         .background(FONDO)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(borde, lineWidth: 1))
+    }
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------- pelicula
+/// (1.9.29) «Como el inicio de una pelicula», igual que en Windows (Instalador.cs, clase Pelicula): franjas negras arriba y
+/// abajo, la foto de fondo que se acerca muy despacio, «CINEMA PRODUCTIONS PRESENTA», el titulo espaciado y la version, la
+/// tira de 7 fotogramas que se llenan de color con el avance (el que sigue late en verde), el paso que corre con su
+/// porcentaje, una linea fina de avance y, en la franja de abajo, «Ver registro», la nota y el boton.
+struct Pelicula: View {
+    @ObservedObject var m: Modelo
+    let r: Recursos
+    let verRegistro: () -> Void
+    let cerrar: () -> Void
+    @State private var entra = false
+    let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+    let franja: CGFloat = 70
+
+    var pct: String { m.fase == 3 ? "" : "\(Int((m.mostrado * 100).rounded())) %" }
+
+    var lineaTexto: String {
+        if m.fase == 3 { return "No se pudo terminar: pulsa «Ver registro» y envíanoslo si se repite" }
+        if m.fase == 2 { return m.titulo + " Ya está en Aplicaciones y en el Dock" }
+        let i = m.pasos.firstIndex { $0.estado == .enCurso } ?? m.pasos.filter { $0.estado == .hecho || $0.estado == .aviso }.count
+        if i >= m.pasos.count { return "Preparando…" }
+        var a = m.pasos[i].accion
+        while a.hasSuffix("…") || a.hasSuffix(".") { a.removeLast() }
+        return a + "  ·  escena \(i + 1) de \(m.pasos.count)"
+    }
+
+    var body: some View {
+        // (la persona: «se ve trabada») lo quieto queda fuera del reloj: solo la tira y el avance se recalculan cada cuadro
+        ZStack(alignment: .topLeading) {
+                Color.black
+                escena().frame(width: ANCHO, height: ALTO - 2 * franja).offset(y: franja)
+                // la franja de arriba: el logo y el nombre del instalador
+                HStack(spacing: 10) {
+                    if let l = r.logo { Image(nsImage: l).resizable().interpolation(.high).frame(width: 30, height: 30) }
+                    Text("Instalar " + NOMBRE).font(.system(size: 13, weight: .bold)).foregroundColor(Color(200, 210, 215))
+                }
+                .offset(x: 26, y: 20)
+                // los titulos
+                Text("CINEMA PRODUCTIONS PRESENTA").font(.system(size: 11.5, weight: .bold)).tracking(6)
+                    .foregroundColor(Color(226, 176, 79))
+                    .frame(width: ANCHO).offset(y: 114)
+                    .modifier(Entrada(entra: entra, retraso: 0))
+                Text("TRÁILER AUTOMÁTICO").font(.system(size: 40, weight: .light)).tracking(8).foregroundColor(.white)
+                    .frame(width: ANCHO).offset(y: 136)
+                    .modifier(Entrada(entra: entra, retraso: 0.15))
+                Text("VERSIÓN " + version).font(.system(size: 12)).tracking(3).foregroundColor(Color(175, 190, 195))
+                    .frame(width: ANCHO).offset(y: 204)
+                    .modifier(Entrada(entra: entra, retraso: 0.3))
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
+                    tira(ctx.date.timeIntervalSinceReferenceDate)
+                }
+                .frame(width: ANCHO - 80, height: 124).offset(x: 40, y: 262)
+                // el paso que corre y el porcentaje, con la linea fina de avance
+                HStack(alignment: .firstTextBaseline) {
+                    Text(lineaTexto)
+                        .font(.system(size: 15.5, weight: m.fase == 2 ? .bold : .regular))
+                        .foregroundColor(m.fase == 3 ? ERROR_C : .white)
+                        .lineLimit(1).truncationMode(.tail)
+                    Spacer()
+                    Text(pct).font(.system(size: 19, weight: .light)).monospacedDigit().foregroundColor(.white)
+                }
+                .frame(width: ANCHO - 80).offset(x: 40, y: 408)
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color.white.opacity(40.0 / 255))
+                    Rectangle().fill(m.fase == 3 ? ERROR_C : Color.white.opacity(0.92))
+                        .frame(width: (ANCHO - 80) * CGFloat(max(0, min(1, m.mostrado))))
+                }
+                .frame(width: ANCHO - 80, height: 3).offset(x: 40, y: 446)
+                // la franja de abajo: «Ver registro», la nota y el boton
+                Button(action: verRegistro) {
+                    Text("Ver registro").font(.system(size: 13)).foregroundColor(Color.white.opacity(0.85)).underline()
+                }
+                .buttonStyle(.plain)
+                .offset(x: 40, y: ALTO - franja + 25)
+                Text("Solo para tu usuario · tu material no se toca")
+                    .font(.system(size: 11.5)).foregroundColor(Color(140, 155, 160))
+                    .frame(width: ANCHO - 170 - 280).offset(x: 170, y: ALTO - franja + 27)
+                boton(0).frame(width: 220, height: 42).offset(x: ANCHO - 40 - 220, y: ALTO - franja + 14)
+        }
+        .frame(width: ANCHO, height: ALTO, alignment: .topLeading)
+        .onAppear { entra = true }
+    }
+
+    // la escena: la foto que se acerca muy despacio, oscurecida y con el pie en negro
+    func escena() -> some View {
+        ZStack {
+            if let f = r.fondo {
+                Image(nsImage: f).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(width: ANCHO, height: ALTO - 2 * franja).clipped()
+            }
+            Color.black.opacity(120.0 / 255)
+            LinearGradient(stops: [Gradient.Stop(color: Color.black.opacity(0), location: 0.35),
+                                   Gradient.Stop(color: Color.black.opacity(235.0 / 255), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .clipped()
+    }
+
+    // la tira de pelicula: 7 fotogramas que se llenan de color con el avance; el que sigue late en verde
+    func tira(_ t: Double) -> some View {
+        let n = max(1, r.cuadros.count)
+        let llenos = m.fase == 2 ? n : Int(floor(m.mostrado * Double(n) + 1e-6))
+        let hoyos = HStack(spacing: 11) {
+            ForEach(0..<36, id: \.self) { _ in RoundedRectangle(cornerRadius: 2).fill(Color(4, 4, 4)).frame(width: 10, height: 7) }
+        }
+        return ZStack {
+            RoundedRectangle(cornerRadius: 8).fill(Color(20, 20, 20))
+            VStack(spacing: 0) { hoyos; Spacer(); hoyos }.padding(.vertical, 7)
+            HStack(spacing: 8) {
+                ForEach(0..<r.cuadros.count, id: \.self) { i in
+                    Color.clear.frame(height: 78)
+                        .overlay(Image(nsImage: r.cuadros[i]).resizable().interpolation(.high).scaledToFill()
+                                    .saturation(i < llenos ? 1 : 0).brightness(i < llenos ? 0 : -0.45)
+                                    .animation(.easeInOut(duration: 0.5), value: i < llenos))
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5)
+                                    .stroke(Color.white.opacity(i == llenos && m.fase == 1 ? 0.5 + 0.45 * sin(t * 3.2) : 0), lineWidth: 1.6))
+                }
+            }
+            .padding(.horizontal, 18)
+        }
+    }
+
+    // el boton: aqui la instalacion empieza sola; dice lo que pasa (y en un error, CERRAR)
+    func boton(_ t: Double) -> some View {
+        let activo = m.fase == 3
+        let texto = m.fase == 1 ? "INSTALANDO…" : (m.fase == 2 ? "ABRIENDO…" : "CERRAR")
+        // (la persona: «en vez de verde, blanco; todo mas elegante») pastilla de contorno blanco fino; lista, blanca llena
+        let lleno = m.fase == 2
+        return Button(action: { if activo { cerrar() } }) {
+            ZStack {
+                Capsule().fill(Color.white.opacity(lleno ? 0.95 : 0.04))
+                Capsule().stroke(Color.white.opacity(lleno ? 0 : 0.75), lineWidth: 1)
+                Text(texto).font(.system(size: 13, weight: .semibold)).tracking(2)
+                    .foregroundColor(lleno ? Color.black : Color.white.opacity(m.fase == 1 ? 0.85 : 1))
+            }
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(activo)
     }
 }
 

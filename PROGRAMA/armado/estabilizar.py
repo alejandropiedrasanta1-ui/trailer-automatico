@@ -228,7 +228,14 @@ def _puntos(cuadros):
             fallan.append(k - 1)
             p0 = None
             continue
-        out[k - 1] = (M[0, 2], M[1, 2], math.atan2(M[1, 0], M[0, 0]))
+        # (1.9.28, MEDIDO con temblor conocido sobre 7 tomas firmes de la boda) el desplazamiento de M es desde la
+        # ESQUINA (0, 0); las tejas (_ajustar) y el Transform de Fusion giran desde el CENTRO. Asi, en las tomas que se
+        # ladean, cada grado metia ~4 px (de 384) de vaiven falso: error 1,45 px/cuadro contra 0,24 al pasarlo al centro
+        # (= lo que mide RAFT, la IA de flujo optico, que no mejoro a los puntos y tarda 2-3 s por cuadro sin GPU)
+        cy0, cx0 = (a.shape[0] - 1) / 2.0, (a.shape[1] - 1) / 2.0
+        tx = M[0, 0] * cx0 + M[0, 1] * cy0 + M[0, 2] - cx0
+        ty = M[1, 0] * cx0 + M[1, 1] * cy0 + M[1, 2] - cy0
+        out[k - 1] = (tx, ty, math.atan2(M[1, 0], M[0, 0]))
         # los puntos que siguen sirviendo pasan al cuadro siguiente (no se buscan de nuevo cada vez)
         p0 = p1[ok][dentro.ravel() == 1].reshape(-1, 1, 2) if dentro is not None else None
     return out, fallan
@@ -341,7 +348,7 @@ def temblor(mov, fps):
     return float(np.mean(np.hypot(np.diff(x - _suavizar(x, s)), np.diff(y - _suavizar(y, s)))))
 
 
-VERSION = 4                  # (19-nov: 4, mas firme y zoom 1,18 en 4K; 3, siguiendo puntos; 2, los girados no se median) sube si cambia la cuenta: lo guardado deja de valer
+VERSION = 5                  # (1.9.28: 5, el desplazamiento de los puntos desde el centro; 19-nov: 4, mas firme y zoom 1,18 en 4K; 3, siguiendo puntos; 2, los girados no se median) sube si cambia la cuenta: lo guardado deja de valer
 _guardado = {"datos": None, "sucio": False}
 _candado = __import__("threading").Lock()
 
@@ -509,10 +516,30 @@ def aplicar(item, corr, fps_linea, ini, vel=None, log=None):
         # los ~180 planos del de 15 min, el puente con DaVinci se cayo sin aviso
         for entrada, keys in ((camino.X, kx), (camino.Y, ky), (tr.Angle, ka)):
             entrada.GetConnectedOutput().GetTool().SetKeyFrames(keys, True)
-        return True
     except Exception as ex:
         if log:
             log("Aviso: no se pudo poner el estabilizador (%s)" % ex)
         return False
     finally:
         comp.Unlock()
+    return _hacer_suyo(item, log)
+
+
+def _hacer_suyo(item, log=None):
+    """(1.9.28) Lo armado por script en un comp NO llega al render (MEDIDO en 1.9.0 con la intro: el comp queda «no
+    modificado» y DaVinci renderiza el vacio; ni un Transform fijo a 3x se veia, en foto ni en video). Exportarlo y
+    volver a importarlo lo hace suyo (como build_trailers._intro_comp). El estabilizador NO lo hacia: en el video de
+    1 min de la boda 14-nov, con «4 estabilizados», el temblor medido del render era el de las tomas sin tocar."""
+    import tempfile
+    ruta = os.path.join(tempfile.gettempdir(), "trailer_estab_%d_%d.comp" % (os.getpid(), id(item) % 100000))
+    try:
+        if not item.ExportFusionComp(ruta, 1) or item.ImportFusionComp(ruta) is None:
+            if log:
+                log("Aviso: DaVinci no tomó el estabilizador de un plano.")
+            return False
+        return True
+    finally:
+        try:
+            os.remove(ruta)                       # (el .comp temporal es nuestro, no material)
+        except OSError:
+            pass

@@ -21,7 +21,7 @@ import tempfile
 import threading
 import subprocess
 
-from PySide6.QtCore import Qt, QRectF, QTimer, QSize
+from PySide6.QtCore import Qt, QRectF, QTimer, QSize, QPointF
 from PySide6.QtGui import QColor, QPainter, QPen, QFont, QPainterPath, QImageReader, QLinearGradient, QRadialGradient
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 
@@ -814,9 +814,12 @@ class VistaVideo(QWidget):
     ffmpeg en su hilo (animacion.Pelicula, como el astrolabio): la ventana solo pinta el ultimo cuadro."""
     SEGUNDOS = 30.0
 
-    def __init__(self, video, parent=None):
+    def __init__(self, video, parent=None, vertical=False, segundos=None):
         super().__init__(parent)
-        self.setMinimumSize(px(900), px(510))
+        # (1-dic, 1.9.29, doble clic en una plantilla) la vertical en 9:16 y todo su sonido (segundos = lo que dura)
+        self._prop = 9.0 / 16.0 if vertical else 16.0 / 9.0
+        self.setMinimumSize(px(420), px(746)) if vertical else self.setMinimumSize(px(900), px(510))
+        self._segundos = float(segundos) if segundos else self.SEGUNDOS
         self._video, self._img, self._arranco = video, None, False
         import animacion
         self._peli = animacion.Pelicula(self._cuadro, None, self)
@@ -826,8 +829,9 @@ class VistaVideo(QWidget):
 
     def _caja(self):
         r = QRectF(self.rect())
-        w = min(r.width(), r.height() * 16.0 / 9.0)
-        return QRectF(r.center().x() - w / 2, r.center().y() - w * 9 / 32.0, w, w * 9 / 16.0)
+        w = min(r.width(), r.height() * self._prop)
+        h = w / self._prop
+        return QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h)
 
     def _tic(self):
         # arranca cuando el popup ya entro (su tarjeta va en foto mientras entra: Popup._congelar), imagen y sonido juntos
@@ -836,7 +840,7 @@ class VistaVideo(QWidget):
         self._arranco = True
         c, dpr = self._caja(), self.devicePixelRatioF()
         if self._peli.reproducir(self._video, c.width() * dpr, c.height() * dpr, fps=24, bucle=True):
-            sonar(self._video, 0.0, self.SEGUNDOS)
+            sonar(self._video, 0.0, self._segundos)
 
     def _cuadro(self, img, _datos):
         self._img = img
@@ -875,11 +879,12 @@ class VistaIntro(QWidget):
     FPS = 24.0
     PAUSA_S = 1.6                # lo que se queda la ultima imagen (el «video») antes de repetir
 
-    def __init__(self, cortes, fotos, sfx=None, parent=None, zoom=False):
+    def __init__(self, cortes, fotos, sfx=None, parent=None, zoom=False, estilo=None):
         super().__init__(parent)
         self.cortes = [max(1, int(c)) for c in cortes]
         self.sfx = sfx if sfx and os.path.isfile(sfx) else None
         self.zoom = zoom                             # (1.9.0) la intro «Zoom»: cada foto se aleja parejo
+        self.estilo = estilo                         # (1.9.28) «destello» o «byn» (build_trailers._intro_comp)
         self.setMinimumSize(px(900), px(590))        # el cuadro 16:9 + la tira del ritmo y sus letras
         # (1.9.0, la persona: «la intro está fatal»; MEDIDO con sus fotos) leer las 9 fotos aqui congelaba la ventana
         # 0,55 s al abrir. Se leen en otro hilo (QImageReader suelta el candado de Python) y quedan guardadas: la
@@ -910,6 +915,11 @@ class VistaIntro(QWidget):
 
     def _poner(self):
         self._fotos = [_FOTOS_INTRO[r] for r in self._rutas if _FOTOS_INTRO.get(r) is not None]
+        if self.estilo == "byn":                     # las 8 de la intro en gris; la ultima (el «video») a color
+            from PySide6.QtGui import QImage
+            n = len(self.cortes)
+            self._fotos = [img.convertToFormat(QImage.Format_Grayscale8) if i < n else img
+                           for i, img in enumerate(self._fotos)]
         self._listo = True
 
     def _dur(self):
@@ -976,7 +986,33 @@ class VistaIntro(QWidget):
                 tw, th = pm.width() * base * z, pm.height() * base * z
                 p.setOpacity(alfa)
                 p.drawImage(QRectF(c.x() - tw / 2, c.y() - th / 2, tw, th), pm, QRectF(pm.rect()))
-            if self.zoom and not en_video:
+            if self.estilo and not en_video:
+                # (1.9.28) como build_trailers._tamano_intro: «destello» se aleja suave de 1,09; «byn» golpe de zoom
+                i = f - ini
+                if self.estilo == "destello":
+                    z = 1.0 + 0.09 * (1.0 - min(1.0, (i + 1.0) / (self.cortes[k] + 3.0))) ** 3
+                else:
+                    z = 1.0 + 0.06 * (1.0 - min(1.0, i / 3.0)) ** 3 + 0.004 * i
+                dibujar(z)
+                p.setOpacity(1.0)
+                borde = QRadialGradient(c, max(cuadro.width(), cuadro.height()) * 0.62)
+                borde.setColorAt(0.55, QColor(0, 0, 0, 0))
+                borde.setColorAt(1.0, QColor(0, 0, 0, 72))
+                p.fillRect(cuadro, borde)
+                if self.estilo == "destello":         # destello calido en el corte y la luz que cruza
+                    d = (0.55, 0.22, 0.07)[int(i)] if i < 3 else 0.0
+                    if d:
+                        p.fillRect(cuadro, QColor(255, 219, 158, int(255 * d)))
+                    cx = cuadro.left() + cuadro.width() * (-0.3 + 1.6 * f / float(sum(self.cortes)))
+                    luz = QRadialGradient(QPointF(cx, cuadro.top() + cuadro.height() * 0.25), cuadro.width() * 0.3)
+                    luz.setColorAt(0.0, QColor(255, 178, 90, 60))
+                    luz.setColorAt(1.0, QColor(255, 178, 90, 0))
+                    p.fillRect(cuadro, luz)
+                else:                                  # golpe de luz blanca en cada corte
+                    d = (0.35, 0.12)[int(i)] if i < 2 else 0.0
+                    if d:
+                        p.fillRect(cuadro, QColor(255, 255, 255, int(255 * d)))
+            elif self.zoom and not en_video:
                 # (1.9.0, la «Continuo» que eligio la persona) como en el armado (build_trailers._zoom_rapido): de
                 # 1 + 0,045 x sus cuadros a su encuadre, parejo; una estela corta (obturador de 180°: medio cuadro de
                 # movimiento) y la viñeta fija
@@ -999,7 +1035,7 @@ class VistaIntro(QWidget):
             p.setOpacity(1.0)
         else:
             p.fillRect(cuadro, QColor.fromHsv((k * 37) % 360, 120, 110))
-        if self._listo and not self.zoom and not en_video and u < 0.35:  # el destello de cada corte (el zoom: seco)
+        if self._listo and not self.zoom and not self.estilo and not en_video and u < 0.35:  # el destello de cada corte (el zoom: seco)
             p.fillRect(cuadro, QColor(255, 255, 255, int(150 * (1.0 - u / 0.35))))
         if self._listo and en_video and (f - ini) < 5:                   # el impacto: donde entra la musica
             p.fillRect(cuadro, QColor(255, 255, 255, int(220 * (1.0 - (f - ini) / 5.0))))

@@ -69,7 +69,14 @@ INTROS = {"rampa": [5] * 8,                      # pareja: una foto cada 5 cuadr
           # (1.9.0, la persona: «crea una intro rapid zoom», referencia «Efecto de alejamiento rápido en DaVinci
           # Resolve», 0-6 s; eligio «8 fotos que aceleran» y que sea la de por defecto) cada foto se aleja a velocidad
           # pareja (zoom_rapido: un Transform de Fusion con desenfoque de movimiento), cortes cada vez mas seguidos
-          "zoom": [7, 6, 5, 5, 5, 4, 4, 4]}
+          "zoom": [7, 6, 5, 5, 5, 4, 4, 4],
+          # (1.9.28, la persona eligio 2 de 5 propuestas con fotos de la boda del 14-nov) «Destello dorado»: cada foto
+          # se aleja suave de 1,09 con un destello calido en cada corte y una luz que cruza; «B/N a color»: fotos en
+          # blanco y negro con grano y golpe de zoom que se aceleran, y el video entra A COLOR con un destello blanco.
+          # Lo de cada foto va en su comp (_intro_comp); los destellos, en un overlay sobre la intro (overlays.intro)
+          "destello": [7, 6, 5, 5, 5, 4, 4, 4],
+          "byn": [9, 7, 6, 5, 4, 4, 3, 2]}
+INTRO_NOMBRES = {"byn": "B/N a color"}    # el nombre en la ventana (si no, la clave con mayuscula)
 INTRO_TIPO = "zoom"
 try:
     import motor as _motor_intro
@@ -78,6 +85,7 @@ try:
 except Exception:
     pass
 INTRO_ZOOM = INTRO_TIPO == "zoom"
+INTRO_FUSION = INTRO_TIPO in ("zoom", "destello", "byn")     # las que llevan un comp en cada foto (_intro_comp)
 # (1.9.1, la persona: «agrega la opción en Tráiler de speed ramp»; eligio «en los videos» y «pocas, en momentos clave»)
 # Interruptor «Speed ramp» de la pagina Tráilers (estado «speed_ramp», de fabrica apagado). TRAILER_SPEED_RAMP=0/1 lo
 # fuerza (pruebas). Ver marcar_rampas.
@@ -116,7 +124,7 @@ UMBRAL_TEMBLOR = 0.35         # temblor medio (px en 192 de ancho) para pasar el
 TEMBLOR_ESTABILIZAR_MAX = 2.5  # (16-nov) y solo si tiembla poco: con mas, el estabilizador de Resolve recorta y deforma
 #                               la toma («no apuntan a nada, tal vez el error es al estabilizarlo»); las que tiemblan mas
 #                               de TEMBLOR_MAX ya no entran y entre medio pierden mucho puntaje (PESO_TEMBLOR)
-PESO_TEMBLOR = 0.6            # cuanto baja el puntaje de un medio segundo que tiembla (las tomas firmes ganan)
+PESO_TEMBLOR = 0.7            # (1.9.28: 0,6 -> 0,7, «tomas que tambalean») cuanto baja el puntaje de un medio segundo que tiembla (las tomas firmes ganan)
 LENTOS = {"1min": 3, "3min": 6, "15min": 24, "30min": 40}    # planos en camara lenta por version (1.8.7: 12/18 -> 24/40 en
 #                               los largos; la persona: «aplica técnicas de cámara lenta»)
 # (1.8.7) LENTO NATURAL en los videos largos: las tomas grabadas a 48 c/s o mas se ven al 40 % sin inventar cuadros (como
@@ -183,7 +191,7 @@ FOCO_ABS_BIEN = 0.9           # desde aqui no resta puntaje
 QUEMADO_MAX = 0.20            # parte de la imagen con las luces reventadas desde la que la toma no se usa
 QUEMADO_SUAVE = 0.02          # desde aqui ya resta puntaje: se prefiere otra toma del mismo momento
 BARRIDO_MAX = 4.5             # px por cuadro (192 de ancho, 10 c/s): la camara barre y no se ve nada (antes 8, luego 6)
-TEMBLOR_MAX = 2.6             # temblor que ni el estabilizador arregla (antes 5: la camara principal tiene 1,6 tipico y
+TEMBLOR_MAX = 2.6             # (1.9.28: probado 1,8 -> el de 30 min de la boda 14-nov paso de 27 a 125 planos repetidos; con el estabilizador ya llegando al render, 2,6) temblor que ni el estabilizador arregla (antes 5: la camara principal tiene 1,6 tipico y
 #                               3 en una de cada cuatro tomas; con 5 entraba lo que el estabilizador deformaba)
 FOCO_DRON = 0.65              # el dron, contra SU enfoque tipico: por debajo va borroso (movido al girar o acelerar)
 BARRIDO_DRON = 3.2            # y barre mas despacio que una camara en mano: desde aqui es una pasada borrosa
@@ -232,6 +240,16 @@ MAX_USOS_ESCENA = 2
 # - lo MISMO desde otra camara (huellas de CLIP con coseno >= CLIP_MISMA) pesa CLIP_CASTIGO menos
 ESTETICA_RANGO = (3.8, 6.0)
 ESTETICA_PESO = 0.24
+# (1.9.28) la calidad de SigLIP 2 (0-1, ia_tomas «cal») solo RESTA: desde CAL_BIEN no cambia nada; en 0, x(1 - CAL_PESO).
+# MEDIDO en el de 1 min de la boda 14-nov: cuando tambien PREMIABA (x0,9-1,1) salieron 48 de 60 s de decoracion (vestido
+# colgado, letreros, sillas): lo quieto y nitido le gusta mas que la gente
+CAL_PESO, CAL_BIEN = 0.30, 0.60
+# (1.9.28, la persona: «los estás entregando muy genéricos»; MEDIDO en el de 1 min de la boda 14-nov: 43 de 60 s de sillas
+# vacias, el arco, letreros y el vestido colgado) lo que NO es de personas (ia_tomas «gente», CLIP) pesa menos: sin
+# nadie x GENTE_MIN; desde GENTE_BIEN de personas, x1. Los detalles siguen entrando, pero no le ganan a la gente
+GENTE_MIN, GENTE_BIEN = 0.55, 0.6
+if os.environ.get("TRAILER_GENTE_MIN"):                     # (pruebas) TRAILER_GENTE_MIN=1 lo apaga
+    GENTE_MIN = float(os.environ["TRAILER_GENTE_MIN"])
 EMO_CARAS_MIN = 0.35
 CLIP_CLAVE_EMO = 0.8
 CLIP_MISMA = 0.94
@@ -246,6 +264,9 @@ CLIP_CASTIGO = 0.15
 VARIEDAD_CLIP = 0.88          # (30-nov) coseno de CLIP desde el que dos planos «se ven igual» (el mismo vestido colgado
 #                               desde otro clip; las mismas sillas del altar)
 VARIEDAD_VENTANA = 3          # contra cuantos planos de antes se compara
+# (1.9.28) y cuantas veces puede salir el MISMO sujeto (CLIP >= VARIEDAD_CLIP) en toda la version
+SUJETO_MAX = {"1min": 2, "3min": 3, "15min": 4, "30min": 6}
+SUJETO_MAX_DEFECTO = 4
 DISTINTO_IGUAL = 0.25         # al repartir el tiempo, una toma que se ve igual a otra del momento cuenta esta parte
 COBERTURA_ESCALA_S = 600.0   # a 10 min de la voz una foto vale 1/e de una del mismo instante
 COBERTURA_LEJOS_S = 1800.0    # mas lejos que esto no es «ese momento»
@@ -270,6 +291,8 @@ LARGO_DESDE_S = 3.0
 ESCENA_PAUSA_S = 180.0
 ESCENA_MAX_PARTE = 0.40
 FOTO_RELLENO_S = (3.0, 4.5)   # s que dura cada foto de relleno
+FOTO_RELLENO_LARGO_S = 9.0    # (1.9.28) y si no alcanzan las fotos, UNA por hueco (los del de 30 min son de 8,5 s; con su
+#                               movimiento lento) antes de repetir un video
 # 30 c/s en una linea de 24: Resolve tira 1 de cada 5 cuadros y el movimiento salta. Al 80 % se ven TODOS los
 # cuadros (lento suave, sin saltos). Solo en los planos sin voz sincronizada.
 CONFORMAR_30_A_24 = True
@@ -323,26 +346,34 @@ def etiqueta(ver):
 # Igualacion automatica por plano (CDL en el nodo del clip): exposicion, negros, balance de blancos, saturacion
 IGUALAR = globals().get("IGUALAR", True)
 # Las tomas ya vienen en Rec.709 (color terminado de camara): la correccion por plano solo EMPAREJA, con poco margen.
-FUERZA_EXPOSICION = 0.4           # 0 = no toca, 1 = iguala del todo a la luz tipica del momento
-FUERZA_BLANCOS = 0.4              # cuanto corrige la dominante de color de los grises
-LUZ_OBJETIVO = (0.30, 0.50)       # limites de la luz tipica de cada momento
-PENDIENTE_LIMITES = (0.92, 1.18)  # cuanto puede oscurecer o aclarar una toma (1.8.7: 1,12; las de noche quedaban oscuras)
+FUERZA_EXPOSICION = 0.55          # 0 = no toca, 1 = iguala del todo (1.9.28: 0,4 -> 0,55; MEDIDO en el de 1 min de la boda
+#                                   14-nov: la luz L* de un plano al otro iba de 28 a 57)
+FUERZA_BLANCOS = 0.55             # cuanto corrige la dominante de color de los grises (1.9.28: 0,4 -> 0,55; el tono
+#                                   saltaba de verdoso a magenta entre planos: a* de -11 a +7)
+LUZ_OBJETIVO = (0.30, 0.54)       # limites de la luz tipica de cada momento (1.9.28: 0,50 -> 0,54)
+PENDIENTE_LIMITES = (0.92, 1.10)  # (1.9.28: 1,18 -> 1,10: el vestido blanco se quemaba)  # cuanto puede oscurecer o aclarar una toma (1.8.7: 1,12; las de noche quedaban oscuras)
 # (1.8.7, la persona: «pule el color grading») MEDIDO en el de 15 min de NUESTRA BODA con medir_color.py: el final quedaba
 # mas oscuro que la toma (medios 0,394 -> 0,370; 7 planos OSCURO) y 24 % mas gris (DCTL 0,93 + CDL + look). La luz de
 # cada momento apunta un poco por encima de su mediana (boda luminosa) y la saturacion base sube a 0,98 (nunca pasa
 # de la de camara: lo muy vivo lo sigue calmando el DCTL).
-LUZ_MAS = 0.02
+LUZ_MAS = 0.025                   # (1.9.28, 1-dic, la persona: «hay tomas como si tuviera neblina o saturado en caras… que el color no queme los blancos») 0,045 -> 0,025: con mas luz objetivo, las tomas oscuras que no se podian aclarar sin quemar recibian gamma en las sombras (neblina). Antes: (1.9.28: 0,02 -> 0,045, la persona: «colores más bonitos, más vívidos»; el de 1 min
+#                                   salia con L* medio 38: oscuro para una boda)
 NEGRO_LECHOSO = 0.08              # desde aqui el negro se considera lavado y se limpia (antes 0.05: tocaba de mas)
-DESPLAZO_LIMITES = (-0.04, 0.02)  # cuanto baja unos negros lechosos
+# (1.9.28, la persona: «tomas como si tuviera neblina»; MEDIDO: el dron de la boda 14-nov trae el negro (p1) en 19-36 de
+# 255 —bruma de la camara— y el final seguia en 28-30: con -0,04 no alcanzaba) hasta -0,09 y NUNCA se levantan los negros
+DESPLAZO_LIMITES = (-0.09, 0.0)   # cuanto baja unos negros lechosos
+NEBLINA_ANCLA = 0.95              # (1.9.28) el blanco que no se mueve al quitar la neblina (cdl_para)
+NEBLINA_PENDIENTE_MAX = 1.15      # y lo mas que estira desde ahi hacia abajo
 BLANCOS_LIMITES = (0.96, 1.04)    # cuanto mueve cada canal al quitar una dominante
 SAT_OBJETIVO = 0.36               # respaldo; lo normal es la saturacion tipica del propio evento (objetivo_de_saturacion)
 SAT_OBJETIVO_LIMITES = (0.28, 0.38)
-VIVEZA = 1.10                     # (26-nov) color un poco más vivo en todas las tomas (1.0 = como de cámara)
-SAT_TOPE_VIVO = 1.12              # y lo más que puede subir la saturación de una toma
+VIVEZA = 1.0                      # (1.9.28, 1-dic: la persona eligio la propuesta «2 NATURAL LIMPIO»: sin viveza ni look) era 1,10; (1.9.28, «saturado en caras»: 1,18 -> 1,10, lo del 26-nov) (26-nov) color un poco más vivo en todas las tomas (1.0 = como de cámara); (1.9.28,
+#                                   «colores más bonitos, más vívidos») 1,10 -> 1,18
+SAT_TOPE_VIVO = 1.14              # y lo más que puede subir la saturación de una toma (1.9.28: 1,12 -> 1,22 -> 1,14, caras saturadas)
 SAT_LIMITES = (0.90, 1.00)       # cuanto puede bajar la saturacion de una toma; nunca sube (1.8.7: 0,85 dejaba todo
                                   # gris, -18 % medido; lo muy vivo, LED y flores, ya lo calma el DCTL)
 LUZ_OSCURA = 0.30                 # (1.8.7) toma oscura (la fiesta de noche): si la pendiente no puede aclararla (trae
-POTENCIA_OSCURA = 0.88            # luces quemadas), la gamma levanta los medios hasta esto sin mover el blanco
+POTENCIA_OSCURA = 0.94            # luces quemadas), la gamma levanta los medios hasta esto sin mover el blanco (1.9.28: 0,88 -> 0,94, levantaba las sombras: neblina)
 POTENCIA_MAX = 1.22               # cuanto puede bajar los medios (gamma) una toma sobreexpuesta, sin tocar el blanco
 FUERZA_QUEMADA = 0.75             # fuerza de la exposicion cuando la toma viene con las luces reventadas de camara
 FUENTE_TITULO, FUENTE_SUB = "Great Vibes", "Montserrat"
@@ -357,7 +388,8 @@ CARPETAS_MOMENTO = {"MAQUILLAJE": "01 MAQUILLAJE", "IGLESIA": "02 IGLESIA", "FIE
 DCTL_RUIDO = "MCP/XV_REDUCCION_RUIDO.dctl"
 DCTL_COLOR = "MCP/XV_CORRECCION_COLOR.dctl"
 DIR_LUT = rutas.DIR_LUT
-ACTIVAR_LUT = True
+ACTIVAR_LUT = False               # (1.9.28, 1-dic, propuesta «2 NATURAL LIMPIO» elegida por la persona) sin look: el nodo
+                                  # POST-CLIP del grupo queda APAGADO (preparar_grupo); True = el _REC709 de LOOK_REC709
 LOOK_REC709 = {"1min": "MCP/XV_1min_CINE_TEAL_ORANGE_REC709.cube", "3min": "MCP/XV_3min_ROMANTICO_CALIDO_REC709.cube",
                "15min": "MCP/XV_15min_FILM_KODAK_REC709.cube", "30min": "MCP/XV_30min_NATURAL_SUAVE_REC709.cube"}
 ACTIVAR_SIEMPRE = ["MULTITEXT"]   # titulos de la plantilla que se activan aunque esten apagados (firma)
@@ -1053,7 +1085,18 @@ class Planificador:
         notas, paso = it.get("nota") or [], it.get("paso") or 0.0
         if not notas or paso <= 0:
             return [1.0] * n
-        return [self.nota_bella(notas[min(len(notas) - 1, int(i * PASO_CALIDAD / paso))]) for i in range(n)]
+        cal = it.get("cal") or []                # (1.9.28) calidad que vio SigLIP 2 (0-1): nitida, bien expuesta...
+        gente = it.get("gente") or []            # (1.9.28) cuanto del cuadro es de personas (CLIP)
+        out = []
+        for i in range(n):
+            j = min(len(notas) - 1, int(i * PASO_CALIDAD / paso))
+            f = self.nota_bella(notas[j])
+            if j < len(gente) and v.get("tipo") != "dron":
+                f *= GENTE_MIN + (1.0 - GENTE_MIN) * _lim(gente[j] / GENTE_BIEN, 0.0, 1.0)
+            if j < len(cal):                     # solo RESTA: premiar lo nitido llenaba el de 1 min de decoracion
+                f *= 1.0 - CAL_PESO * _lim((CAL_BIEN - cal[j]) / CAL_BIEN, 0.0, 1.0)
+            out.append(f)
+        return out
 
     def clip_en(self, v, t):
         """(30-nov) La huella de CLIP de la toma en el segundo t (la del cuadro mas cercano) o None."""
@@ -1114,11 +1157,19 @@ class Planificador:
         SE VE casi igual (CLIP >= VARIEDAD_CLIP) a alguno de los VARIEDAD_VENTANA de antes se cambia por una foto o toma
         de ese momento, cercana en la hora, que se vea distinta (cobertura con `evitar`). Devuelve cuantos cambio."""
         n, prev = 0, []
+        todas = getattr(self, "huellas_version", None)
+        if todas is None:
+            todas = self.huellas_version = []
+        tope = getattr(self, "sujeto_max", SUJETO_MAX_DEFECTO)
         for k, p in enumerate(piezas):
             h = self.clip_pieza(p)
             cerca = prev[-VARIEDAD_VENTANA:]
-            if h is not None and cerca and not self._protegida(p) and \
-                    max(float(h @ o) for o in cerca) >= VARIEDAD_CLIP:
+            # (1.9.28, VISTO en el de 15 min de la boda 14-nov: el vestido colgado ~18 veces en los primeros 4,5 min, 9
+            # clips distintos que se ven igual) ademas de los de al lado, el MISMO sujeto en toda la version: tope
+            iguales = [o for o in todas if float(h @ o) >= VARIEDAD_CLIP] if h is not None else []
+            if h is not None and not self._protegida(p) and (
+                    (cerca and max(float(h @ o) for o in cerca) >= VARIEDAD_CLIP) or len(iguales) >= tope):
+                cerca = cerca + iguales[-8:]
                 nueva = None
                 for foto in ((p["tipo"] != "foto"), (p["tipo"] == "foto")):     # primero lo otro (foto <-> video)
                     nueva = self.cobertura(p.get("momento"), p.get("orden"), None, p["dur_f"], foto=foto, evitar=cerca)
@@ -1131,6 +1182,7 @@ class Planificador:
                     n += 1
             if h is not None:
                 prev.append(h)
+                todas.append(h)
         return n
 
     def cobertura(self, momento, hora, ref, dur_f, foto=True, evitar=None):
@@ -1693,6 +1745,14 @@ class Planificador:
             sobran = self._alargar(piezas, sobran, filtro, hi * LARGO_X, (lo + hi) / 2.0)
         if sobran:                              # (1.8.7) antes que pasar de 2 veces una toma: fotos (en todas las
             sobran = self._rellenar_fotos(sobran, piezas, filtro or momentos)          # versiones), las de ese
+            # (1.9.28, MEDIDO en el de 30 min de la boda 14-nov: en la FIESTA faltaban 106 fotos para 53 huecos de 8,5 s,
+            # habia 76 y los 15 huecos que sobraron fueron el MISMO tramo del pastel 13 veces) si no alcanzan, cada foto
+            # dura mas (FOTO_RELLENO_LARGO_S) y luego vuelven fotos ya vistas en otro capitulo: antes que repetir video
+            if sobran:
+                sobran = self._rellenar_fotos(sobran, piezas, filtro or momentos, hi_s=FOTO_RELLENO_LARGO_S)
+            if sobran:
+                sobran = self._rellenar_fotos(sobran, piezas, filtro or momentos, hi_s=FOTO_RELLENO_LARGO_S,
+                                              reusar=True)
             # (30-nov, boda 14-nov ZONA 11, de 30 min: 20 fotos de la fiesta y 23 de la ceremonia en el capitulo del
             # MAQUILLAJE; 39 de la fiesta en la ceremonia, y la FIESTA se quedo sin ninguna) las fotos de OTRO momento
             # rompen la historia: solo en el resumen (que mezcla todo el dia), nunca en un capitulo
@@ -1822,19 +1882,31 @@ class Planificador:
                 faltan.append(lf)
         return faltan
 
-    def _rellenar_fotos(self, largos, piezas, momentos):
+    def _rellenar_fotos(self, largos, piezas, momentos, hi_s=None, reusar=False):
         """Fotos del mismo momento (nitidas, sin quemar, sin repetir) para lo que falta: cada hueco se llena con
-        fotos de 3 a 4,5 s. Devuelve los largos que siguen sin llenar."""
+        fotos de 3 a 4,5 s. Devuelve los largos que siguen sin llenar. (1.9.28) hi_s: hasta cuanto dura cada foto;
+        reusar: tambien las ya usadas en OTRO capitulo (nunca dos veces en este)."""
         fps = self.fps
         lo, hi = (int(round(x * fps)) for x in FOTO_RELLENO_S)
-        tramos = []
-        for lf in largos:                       # un hueco largo son varias fotos
-            k = max(1, int(math.ceil(lf / float(hi))))
-            base = lf // k
-            tramos.append([base + (1 if i < lf - base * k else 0) for i in range(k)])
-        cand = [f for f in self.fotos if f["ruta"] not in self.fotos_usadas
+        if hi_s:
+            hi = int(round(hi_s * fps))
+        en_zona = {p["item"]["ruta"] for p in piezas if p.get("tipo") == "foto"}
+        cand = [f for f in self.fotos if (f["ruta"] not in self.fotos_usadas or (reusar and f["ruta"] not in en_zona))
                 and (not momentos or f.get("momento") in momentos)
                 and f.get("quemado", 0.0) < 0.12 and f.get("brillo", 0.5) >= BRILLO_MIN_INTRO]
+
+        def partir(h):
+            out = []
+            for lf in largos:                   # un hueco largo son varias fotos
+                k = max(1, int(math.ceil(lf / float(h))))
+                base = lf // k
+                out.append([base + (1 if i < lf - base * k else 0) for i in range(k)])
+            return out
+        tramos = partir(hi)
+        # (1.9.28) si no alcanzan para todos los huecos, menos fotos por hueco y mas largas (hasta FOTO_RELLENO_LARGO_S):
+        # antes se gastaban 2 por hueco en los primeros y los ultimos se llenaban repitiendo un video
+        if sum(len(t) for t in tramos) > len(cand):
+            tramos = partir(max(hi, int(round(FOTO_RELLENO_LARGO_S * fps))))
         pedidas = sum(len(t) for t in tramos)
         con_gente = [f for f in cand if f.get("caras")]          # fotos con alguien de frente antes que detalles
         if len(con_gente) >= pedidas:
@@ -1844,6 +1916,10 @@ class Planificador:
             corte = nit[int(len(nit) * 0.3)]
             cand = [f for f in cand if f.get("nitidez") is None or f["nitidez"] >= corte]
         sel = espaciadas(cand, pedidas)
+        if os.environ.get("TRAILER_DEPURAR_RELLENO"):
+            print("DEPURAR relleno fotos: momentos=%s huecos=%s pedidas=%d cand=%d sel=%d usadas=%d" % (
+                momentos, [round(sum(t) / float(fps), 1) for t in tramos], pedidas, len(cand), len(sel),
+                len(self.fotos_usadas)))
         faltan = []
         for t in tramos:
             if len(sel) < len(t) or min(t) < lo // 2:
@@ -2041,8 +2117,10 @@ class Planificador:
         return None
 
 
-def al_ritmo(piezas, z0, z1, golpes, fps, lo):
-    """Mueve cada corte al golpe de musica mas cercano (sin acortar demasiado ningun plano)."""
+def al_ritmo(piezas, z0, z1, golpes, fps, lo, compases=()):
+    """Mueve cada corte al golpe de musica mas cercano (sin acortar demasiado ningun plano). (1.9.28) compases: los
+    inicios de compas (el «uno», Beat This!): si hay uno casi tan cerca como el golpe, se corta ahi (COMPAS_VENTAJA)."""
+    uno = set(compases or ())
     if not golpes or len(piezas) < 2:
         return 0
     bordes, pos = [], z0
@@ -2057,7 +2135,7 @@ def al_ritmo(piezas, z0, z1, golpes, fps, lo):
         mejor = None
         for g in golpes[max(0, j - 2): j + 2]:
             if abs(g - b) <= tol and g - prev >= minimo and z1 - g >= minimo:
-                if mejor is None or abs(g - b) < abs(mejor - b):
+                if mejor is None or _lejos_golpe(g, b, uno) < _lejos_golpe(mejor, b, uno):
                     mejor = g
         nb = max(mejor if mejor is not None else b, prev + minimo)
         movidos += mejor is not None
@@ -2078,6 +2156,13 @@ def al_ritmo(piezas, z0, z1, golpes, fps, lo):
     return movidos
 
 
+COMPAS_VENTAJA = 0.6      # (1.9.28) un corte en el «uno» del compas cuenta como si estuviera a 0,6 de su distancia
+
+
+def _lejos_golpe(g, b, uno):
+    return abs(g - b) * (COMPAS_VENTAJA if g in uno else 1.0)
+
+
 def _lim(x, a, b):
     return max(a, min(b, x))
 
@@ -2085,6 +2170,27 @@ def _lim(x, a, b):
 def _mediana(xs):
     xs = sorted(xs)
     return xs[len(xs) // 2] if xs else 0.0
+
+
+def plano_blando(plan, p, fps):
+    """(1-dic, la persona: «que se enfoque bien, que no haya tomas borrosas») ¿El tramo que usa este plano esta UN POCO
+    blando? Su enfoque (vista «nit», cada medio segundo) contra el tipico de la mejor camara o de la suya (el mismo
+    foco_ev de Planificador.vista): por debajo de FOCO_ABS_BIEN lleva la nitidez fuerte (ruido.NITIDEZ_ARCHIVO_FUERTE);
+    lo que baja de FOCO_ABS_MIN ya quedo fuera al elegir. Dron y fotos: no (la media)."""
+    try:
+        v = p["item"]
+        if p.get("tipo", v.get("tipo")) != "video" or v.get("tipo") != "video":
+            return False
+        nit = (v.get("vista") or {}).get("nit") or []
+        ref = (plan._ref_camara.get(plan._camara(v)) or plan._ref_evento) if plan is not None else 0.0
+        if not nit or not ref:
+            return False
+        a = int(float(p.get("ini") or 0.0) / PASO_CALIDAD)
+        b = a + max(1, int(round(p["dur_f"] / float(fps) * float(p.get("vel") or 1.0) / PASO_CALIDAD)))
+        tramo = [x for x in nit[a:b] if x > 0] or [x for x in nit if x > 0]
+        return bool(tramo) and _mediana(tramo) / ref < FOCO_ABS_BIEN
+    except Exception:
+        return False
 
 
 def _cuadro_malo(x, dron=False):
@@ -2154,13 +2260,20 @@ def cdl_para(pieza, objetivo, sat_objetivo=None, fps=24.0):
         potencia = _lim(math.log(max(meta, 0.02)) / math.log(luz), 1.0, POTENCIA_MAX)
         s = 1.0
         o = _lim(0.03 - negro, *DESPLAZO_LIMITES) if negro > NEGRO_LECHOSO else 0.0
+    elif negro > NEGRO_LECHOSO:
+        # (1.9.28, «neblina»; MEDIDO: el dron de la boda 14-nov trae negro 0,141 y luz 0,457; con «negro->0,03 y
+        # luz->meta» la pendiente pedia 1,42, el tope la dejaba en 1,10 y el negro casi no bajaba) QUITANEBLINA: el negro
+        # baja a 0,03 con el blanco ANCLADO (NEBLINA_ANCLA no se mueve: no quema) y la gamma lleva los medios a su meta
+        s = _lim((NEBLINA_ANCLA - 0.03) / max(0.05, NEBLINA_ANCLA - negro), 1.0, NEBLINA_PENDIENTE_MAX)
+        o = _lim(NEBLINA_ANCLA * (1.0 - s), *DESPLAZO_LIMITES)
+        s = 1.0 - o / NEBLINA_ANCLA                    # si el desplazo topo, la pendiente se ajusta: el blanco no se mueve
+        medio = luz * s + o
+        if 0.03 < medio < 0.98 and meta > 0.03:
+            potencia = _lim(math.log(min(meta, 0.95)) / math.log(medio), POTENCIA_OSCURA, POTENCIA_MAX)
     else:
-        if negro > NEGRO_LECHOSO:                      # negros lechosos: mapea negro->0.03 y luz->meta
-            s = (meta - 0.03) / max(0.05, luz - negro)
-        else:
-            s = meta / max(0.02, luz)
+        s = meta / max(0.02, luz)
         # si ya trae luces al tope no se aclara: se quemaria mas
-        tope = 1.0 + (PENDIENTE_LIMITES[1] - 1.0) * max(0.0, 1.0 - quem / 0.03)
+        tope = 1.0 + (PENDIENTE_LIMITES[1] - 1.0) * max(0.0, 1.0 - quem / 0.01)     # (1.9.28: /0,03 -> /0,01)
         quiere = s
         s = _lim(s, PENDIENTE_LIMITES[0], tope)
         o = _lim(meta - luz * s, *DESPLAZO_LIMITES) if negro > NEGRO_LECHOSO else 0.0
@@ -3027,28 +3140,53 @@ def enfoque_cine(puestos):
     return n
 
 
-def zoom_rapido(puestos):
+def zoom_rapido(puestos, tipo=None):
     """(1.9.0, la persona: «la intro está fatal» y «crea una intro rapid zoom»; referencia: «Efecto de alejamiento
     rápido en DaVinci Resolve», 0-6 s; de 5 propuestas eligio la «Continuo») Cada foto de la intro se ALEJA a
     velocidad pareja (ZOOM_INTRO_VEL por cuadro, de 1 + VEL x cuadros hasta su encuadre) con el desenfoque de
     movimiento del propio Transform (obturador ZOOM_INTRO_OBTURADOR) y una viñeta fija (ZOOM_INTRO_BORDES); como los
     cortes van 7-6-5-5-5-4-4-4, se siente que acelera sin tirones. Un Transform de Fusion («ZOOM_RAPIDO», un keyframe
-    por cuadro, como el estabilizador: va ANTES del primer render del clip). Devuelve cuantas fotos quedaron."""
+    por cuadro, como el estabilizador: va ANTES del primer render del clip). (1.9.28) Con tipo «destello» o «byn» el
+    mismo comp lleva su movimiento y su look (_intro_comp). Devuelve cuantas fotos quedaron."""
+    tipo = tipo or INTRO_TIPO
     n = 0
     for p, x in puestos:
         if p.get("intro") and p["tipo"] == "foto":
             try:
-                n += bool(_zoom_rapido(x, int(p["dur_f"])))
+                n += bool(_intro_comp(x, int(p["dur_f"]), tipo))
             except Exception as ex:
-                aviso("Zoom rápido de la intro: %s" % ex)
+                aviso("Intro (%s) en una foto: %s" % (tipo, ex))
     return n
 
 
+def _sale(u):
+    u = min(1.0, max(0.0, u))
+    return 1.0 - (1.0 - u) ** 3
+
+
+def _tamano_intro(tipo, f, dur):
+    """El acercamiento de una foto de la intro en su cuadro f (0 = el primero), como en las propuestas que eligio la
+    persona (datos/pruebas/propuestas_intros_2)."""
+    if tipo == "destello":                    # se aleja suave de 1,09 a su encuadre (frena al final)
+        return 1.0 + 0.09 * (1.0 - _sale((f + 1.0) / (dur + 3.0)))
+    if tipo == "byn":                         # golpe de zoom al entrar (3 cuadros) y luego empuja despacio
+        f = max(0.0, f)
+        return 1.0 + 0.06 * (1.0 - _sale(f / 3.0)) + 0.004 * f
+    ini = 1.0 + ZOOM_INTRO_VEL * dur          # «zoom»: lineal, la misma velocidad en todas las fotos
+    u = min(1.0, max(0.0, f / float(dur)))
+    return ini + (1.0 - ini) * u
+
+
 def _zoom_rapido(item, dur):
+    return _intro_comp(item, dur, "zoom")
+
+
+def _intro_comp(item, dur, tipo="zoom"):
     comp = item.GetFusionCompByIndex(1) if item.GetFusionCompCount() else None
     comp = comp or item.AddFusionComp()
     if comp is None:
         return False
+    bordes = ZOOM_INTRO_BORDES if tipo == "zoom" else 0.28
     comp.Lock()
     try:
         mi, mo = comp.FindTool("MediaIn1"), comp.FindTool("MediaOut1")
@@ -3062,10 +3200,30 @@ def _zoom_rapido(item, dur):
             antes = mo.Input.GetConnectedOutput()
             tr.ConnectInput("Input", antes.GetTool() if antes is not None else mi)
         tr.SetInput("MotionBlur", 1)              # el desenfoque del zoom: de su propio movimiento
-        tr.SetInput("Quality", 8)
+        tr.SetInput("Quality", 8 if tipo == "zoom" else 5)
         tr.SetInput("ShutterAngle", float(ZOOM_INTRO_OBTURADOR))
         ultimo, oscuro = tr, comp.FindTool("ZOOM_OSCURO")
-        if nuevo and ZOOM_INTRO_BORDES > 0:       # la viñeta: una elipse suave e invertida oscurece los bordes
+        if nuevo and tipo == "byn":               # (1.9.28) blanco y negro con un poco mas de contraste y grano
+            try:
+                bn = comp.AddTool("BrightnessContrast", -32768, -32768)
+                bn.SetAttrs({"TOOLS_Name": "INTRO_BN"})
+                bn.ConnectInput("Input", tr)
+                bn.SetInput("Saturation", 0.0)
+                bn.SetInput("Contrast", 0.12)
+                ultimo = bn
+                gr = comp.AddTool("FilmGrain", -32768, -32768)
+                if gr is not None:
+                    gr.SetAttrs({"TOOLS_Name": "INTRO_GRANO"})
+                    gr.ConnectInput("Input", bn)
+                    for k, v in (("Monochrome", 1), ("Strength", 0.12), ("Size", 1.4)):
+                        try:
+                            gr.SetInput(k, v)
+                        except Exception:
+                            pass
+                    ultimo = gr
+            except Exception as ex:
+                aviso("Intro B/N: el blanco y negro no se pudo poner (%s)" % ex)
+        if nuevo and bordes > 0:                  # la viñeta: una elipse suave e invertida oscurece los bordes
             try:
                 el = comp.FindTool("ZOOM_BORDE") or comp.AddTool("EllipseMask", -32768, -32768)
                 el.SetAttrs({"TOOLS_Name": "ZOOM_BORDE"})
@@ -3075,7 +3233,7 @@ def _zoom_rapido(item, dur):
                 el.SetInput("Invert", 1)
                 oscuro = comp.FindTool("ZOOM_OSCURO") or comp.AddTool("BrightnessContrast", -32768, -32768)
                 oscuro.SetAttrs({"TOOLS_Name": "ZOOM_OSCURO"})
-                oscuro.ConnectInput("Input", tr)
+                oscuro.ConnectInput("Input", ultimo)
                 oscuro.ConnectInput("EffectMask", el)
                 ultimo = oscuro
             except Exception:
@@ -3085,15 +3243,11 @@ def _zoom_rapido(item, dur):
         # el cuadro 0 del comp es el primero del clip en la linea (como en estabilizar.aplicar); keys de -1 a dur+1:
         # el desenfoque de movimiento mira medio cuadro antes y despues de cada uno
         f0 = int((comp.GetAttrs() or {}).get("COMPN_RenderStart", 0) or 0)
-        ini = 1.0 + ZOOM_INTRO_VEL * dur
-        ks = {}
-        for f in range(-1, dur + 2):
-            u = min(1.0, max(0.0, f / float(dur)))
-            ks[f0 + f] = {1: ini + (1.0 - ini) * u}          # lineal: la misma velocidad en todas las fotos
+        ks = {f0 + f: {1: _tamano_intro(tipo, f, dur)} for f in range(-1, dur + 2)}
         tr.Size = comp.BezierSpline()
         tr.Size.GetConnectedOutput().GetTool().SetKeyFrames(ks, True)
         if oscuro is not None:
-            oscuro.SetInput("Gain", 1.0 - ZOOM_INTRO_BORDES)
+            oscuro.SetInput("Gain", 1.0 - bordes)
     finally:
         comp.Unlock()
     # (1.9.0, MEDIDO en DaVinci 21.2, proyecto «PRUEBA ZOOM») lo armado por script en un comp NO llega al render: el comp
@@ -3103,7 +3257,7 @@ def _zoom_rapido(item, dur):
     ruta = os.path.join(tempfile.gettempdir(), "trailer_zoom_%d_%d.comp" % (os.getpid(), id(item) % 100000))
     try:
         if not item.ExportFusionComp(ruta, 1) or item.ImportFusionComp(ruta) is None:
-            aviso("Zoom rápido: DaVinci no tomó el comp de una foto (queda quieta).")
+            aviso("Intro: DaVinci no tomó el comp de una foto (queda quieta).")
             return False
         return True
     finally:
@@ -4813,7 +4967,7 @@ ESCRITURA_S = (1.2, 2.2)                                  # s en que el texto se
 TEXTOS_LARGOS = {"capitulo": 7.5, "frase": 9.0, "gracias": 8.5, "separacion": 30.0}
 TEXTO_PLANTILLA_S = 6.0                                   # hasta aqui se alargan titulo y actos (lo que el titulo de)
 LARGO_DESDE_SEG = 600                                     # versiones de 10 min o mas: las de 15 y 30
-CALIDAD_KBPS = 18000      # (30-nov) Kb/s de la entrega 1080p (antes la automatica, ~9,5 Mb/s); en 4K, el cuadruple
+CALIDAD_KBPS = 25000      # (1.9.28) YA NO SE USA: VideoQuality por la API no funciona en DaVinci 21.2; la calidad la pone el preajuste (entrega/preajuste.py, 25 Mb/s)
 TRAS_CORTE_S = 0.3                                        # el texto entra un poco despues del corte, no con el
 
 
@@ -4890,6 +5044,56 @@ def nuevo_texto(tl, mp, png, pt, ini, dur, nombre, p1, p2, frase, fps):
     except Exception:
         pass
     return ok
+
+
+# (1.9.28, 1-dic, la persona: «verifica que los captions no estén montados uno encima del otro y que estén bien espaciados
+# de tiempo, ya que muy seguidos y muchos»). MEDIDO en el de 1 min de la boda 14-nov: 8 textos en 60 s y 6 en los primeros
+# 21 s (el bloque de la intro de la plantilla, 0-13 s, y 2,7 s despues el nombre del programa). Separacion minima entre
+# el FINAL de un texto y el inicio del siguiente; el bloque de la plantilla (titulos seguidos a menos de 1,5 s) cuenta
+# como uno. Si un texto del programa queda mas pegado, se apaga (la tarjeta final nunca).
+SEPARACION_TEXTOS_S = {"1min": 8.0, "3min": 10.0, "15min": 30.0, "30min": 30.0}
+
+
+def espaciar_textos(tl, ver, fps):
+    """Apaga los textos del PROGRAMA (pista TEXTOS: nombre, actos, capitulos, frases, gracias) que empiezan a menos de
+    SEPARACION_TEXTOS_S del final del texto anterior (de la plantilla o del programa) o que lo pisan. Sin nombres
+    escritos (NOMBRE_XV vacio), el «TEXTO NOMBRE» repite el titulo de la plantilla: fuera. Devuelve cuantos apago."""
+    st = tl.GetStartFrame()
+    minimo = int(SEPARACION_TEXTOS_S.get(ver.get("sufijo"), 10.0) * fps)
+    items = []
+    for t in range(1, tl.GetTrackCount("video") + 1):
+        pista_n = (tl.GetTrackName("video", t) or "").strip().upper()
+        if pista_n not in (PISTA_TEXTOS, "TITULOS"):
+            continue
+        for it in tl.GetItemListInTrack("video", t) or []:
+            n = (it.GetName() or "").upper()
+            if "FUNDIDO" in n or "VELO" in n or "TRANSIC" in n or "DISSOLVE" in n:
+                continue
+            items.append((it.GetStart() - st, it.GetEnd() - st, pista_n, n, it))
+    items.sort(key=lambda x: x[0])
+    apagados, fin_prev = 0, None
+    for a, b, pista_n, n, it in items:
+        del_programa = pista_n == PISTA_TEXTOS and n.startswith("TEXTO") and not n.startswith("TEXTO FINAL")
+        apagar = False
+        if del_programa and n.startswith("TEXTO NOMBRE") and not NOMBRE_XV:
+            apagar = True
+        elif del_programa and n.startswith("TEXTO NOMBRE"):
+            apagar = False                       # con los nombres escritos, el nombre siempre queda
+        elif del_programa and fin_prev is not None and a - fin_prev < minimo:
+            apagar = True
+        if apagar:
+            try:
+                if it.SetClipEnabled(False):
+                    apagados += 1
+                    continue
+            except Exception:
+                pass
+        if fin_prev is None or b > fin_prev:
+            fin_prev = b
+    if apagados:
+        print("Textos: %d apagados por quedar pegados o repetidos (minimo %.0f s entre uno y otro)." % (
+            apagados, minimo / float(fps)))
+    return apagados
 
 
 def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
@@ -5145,6 +5349,9 @@ def preparar_grupo(grupo, ver=None):
                     nombre_look = re.sub(r"^XV_\w+?min_|_REC709\.cube$", "", os.path.basename(look)).replace("_", " ")
                     post.SetNodeLabel(1, "3 LOOK %s (SIN QUEMAR NI SATURAR)" % nombre_look)
             post.SetNodeEnabled(1, True)
+        else:                       # (1.9.28) natural limpio: el look que traiga el grupo (plantilla, eventos viejos) apagado
+            post.SetNodeLabel(1, "3 LOOK APAGADO (NATURAL LIMPIO)")
+            post.SetNodeEnabled(1, False)
     except Exception as ex:
         aviso("Grupo %s: no se pudo preparar el color (%s)" % (grupo.GetName(), ex))
 
@@ -5497,9 +5704,14 @@ def main():
                 except Exception as ex:
                     aviso("%s: no se pudo leer el ritmo (%s)" % (ver["sufijo"], ex))
             plan.poner_estorbo_duro(ver["seg"] <= ESTORBO_DURO_HASTA_S)
+            # (1.9.28, MEDIDO en la boda 14-nov: armando 1, 15 y 30 min juntos, el de 30 repetia 119 planos; solo, 25) las
+            # fotos ya usadas no pasan de una version a otra: cada version elige de TODO el material
+            plan.fotos_usadas = set()
             intro = plan.intro(k)
             plan.usados = {}                     # cada version elige de TODO el material: la larga no se queda con las sobras
             plan.usos, plan.escenas, plan.repetidos = {}, [], 0      # (1.8.7) tope de 2 por toma y por escena
+            plan.huellas_version = []            # (1.9.28) lo que ya se vio en esta version (variar_por_imagen)
+            plan.sujeto_max = SUJETO_MAX.get(ver["sufijo"], SUJETO_MAX_DEFECTO)
             zonas, info_z, al_golpe = [], {}, 0
             capacidad = {m: plan.capacidad_f(m, ver["corte"]) for m in ZONAS}
             bruto = {m: plan.material_f(m) for m in ZONAS}          # (1.9.1) todo el material bueno de cada momento
@@ -5566,16 +5778,25 @@ def main():
                             plan.usados = con_u
                             plan.usos, plan.escenas, plan.repetidos = con_c
                     lo = ver["corte"][0]
-                try:                             # (30-nov) que no se vea lo mismo tres veces seguidas (CLIP); no en el
-                    # resumen de los largos: sus fotos y tomas no se gastan y las que pusiera aqui faltarian luego
-                    n_var = 0 if nombre == "APERTURA" and ver["seg"] > 180 else plan.variar_por_imagen(piezas)
+                try:                             # (30-nov) que no se vea lo mismo tres veces seguidas (CLIP)
+                    # (1.9.28, VISTO en el de 30 min de la boda 14-nov: el resumen del principio con el vestido colgado y
+                    # las sillas vacias una y otra vez) tambien en el resumen de los largos: lo que use se devuelve al
+                    # terminarlo (usados, usos y fotos_usadas vuelven a como estaban), asi que no falta luego
+                    resumen_largo = nombre == "APERTURA" and ver["seg"] > 180
+                    if resumen_largo:            # lo que cambie aqui no se gasta: se devuelve como en el resumen
+                        guardado = ({k: list(v) for k, v in plan.usados.items()}, dict(plan.usos), list(plan.escenas),
+                                    set(plan.fotos_usadas))
+                    n_var = plan.variar_por_imagen(piezas)
+                    if resumen_largo:
+                        plan.usados, plan.usos, plan.escenas, plan.fotos_usadas = guardado
                     if n_var:
                         print("%s %s: %d planos cambiados por otros del momento que se ven distintos."
                               % (ver["sufijo"], nombre, n_var))
                 except Exception as ex:
                     aviso("%s %s: no se pudo variar por imagen (%s)" % (ver["sufijo"], nombre, ex))
                 multicam = plan.multicamara(piezas)
-                al_golpe += al_ritmo(piezas, z0, z1, golpes, fps, lo)
+                al_golpe += al_ritmo(piezas, z0, z1, golpes, fps, lo,
+                                     (ritmo.ULTIMO.get("compases") if ritmo else None) or ())
                 zonas.append((nombre, z0, z1, piezas))
                 info_z[nombre] = {"seg": round((z1 - z0) / float(fps), 1),
                                   "videos": sum(1 for p in piezas if p["tipo"] != "foto"),
@@ -5705,8 +5926,9 @@ def main():
     ruidos = {}                                  # ruta -> ruido medido (el mismo proceso para cualquier video)
     drx_ruido = rd.drx_activo(ruido_n)           # el ruido de DaVinci que la persona dejo guardado (o None)
     if drx_ruido:
-        print("Ruido: el ajuste de DaVinci guardado (temporal) en las tomas con ruido medio o más; las limpias, el filtro "
-              "del programa.")
+        print("Ruido: el ajuste de DaVinci guardado (UltraNR + temporal) en TODAS las tomas de video.")
+    elif ruido_n <= 0:
+        print("Ruido: «Quitar ruido» apagado, ninguna toma lleva reducción de ruido.")
     try:
         rt = _modulo("ruido_tomas")
     except Exception as ex:
@@ -5949,11 +6171,21 @@ def main():
                 col = COLORES.get((p.get("momento") or p["item"].get("momento")), "Brown")
                 if x.GetClipColor() != col:          # (19-nov) 65 ms aunque ya lo tenga
                     x.SetClipColor(col)
-                if grupo:
+                # (1.9.28, la persona: «a las fotos no les pongas nada… nada de color, ya están bien editadas») las fotos
+                # NO van al grupo de color (su PRE-CLIP corrige y su POST-CLIP pone el look): quedan como vienen
+                if p["tipo"] == "foto":
+                    try:
+                        x.RemoveFromColorGroup()
+                    except Exception:
+                        pass
+                elif grupo:
                     x.AssignToColorGroup(grupo)
                 if p["tipo"] != "foto":
                     medida = ruidos.get(os.path.normcase(p["item"]["ruta"]))
-                    nv = rd.aplicar(x, ruido_n, medida, drx_ruido)
+                    blanda = plano_blando(plan, p, fps)
+                    if blanda:
+                        info["nitidez_fuerte"] = info.get("nitidez_fuerte", 0) + 1
+                    nv = rd.aplicar(x, ruido_n, medida, drx_ruido, blanda=blanda)
                     if nv is not None:
                         niveles_ruido[nv] = niveles_ruido.get(nv, 0) + 1
                     if nv == "davinci" and not IGUALAR:  # el grado guardado trae el color del clip donde se capturo
@@ -5991,8 +6223,8 @@ def main():
                 info["horizontales_9_16"] = adaptar_vertical(puestos, fps, items)
             except Exception as ex:
                 aviso("%s: no se pudo encuadrar lo horizontal en 9:16 (%s); queda al centro." % (nombre, ex))
-        if INTRO_ZOOM:                                  # (1.9.0) la intro «Zoom» (Continuo): cada foto se aleja parejo
-            info["intro_zoom"] = zoom_rapido(puestos)
+        if INTRO_FUSION:                                # (1.9.0) la intro «Zoom» (Continuo): cada foto se aleja parejo
+            info["intro_zoom"] = zoom_rapido(puestos)   # (1.9.28) y las de Destello y B/N, su comp por foto
         if ENFOQUE_CINE:
             info["enfoque_cine"] = enfoque_cine(puestos)
         info["acercados"] = acercar(puestos)
@@ -6018,6 +6250,10 @@ def main():
                                                   for v in voces_plan or [] if v.get("pos") is not None])
         except Exception as ex:
             aviso("%s: no se pudieron poner los textos nuevos (%s)" % (nombre, ex))
+        try:                                     # (1.9.28) ningun texto encima de otro ni pegado al anterior
+            info["textos_espaciados"] = espaciar_textos(tl, ver, fps)
+        except Exception as ex:
+            aviso("%s: no se pudieron espaciar los textos (%s)" % (nombre, ex))
         try:                                     # (1.6.0) los titulos de los capitulos para YouTube (capitulos.py)
             _modulo("capitulos").guardar_titulos(
                 nombre, " · ".join(x for x in (NOMBRE_XV, FRASE or perfil.get("titulo", "")) if x) or "Inicio",
@@ -6050,13 +6286,23 @@ def main():
             dir_ov = next((x for x in efe_ov.GetSubFolderList() or [] if x.GetName() == "OVERLAYS"), None) or \
                 mp.AddSubFolder(efe_ov, "OVERLAYS")
             cambios_ov = [z[1] for z in zonas if z[0] in ZONAS][1:]
+            ocupar_ov = []
+            if INTRO_TIPO in ("destello", "byn"):        # (1.9.28) los destellos de esa intro, sobre sus fotos
+                ini_intro = [x.GetStart() - tl.GetStartFrame() for p, x in puestos if p.get("intro")]
+                if ini_intro and _modulo("overlays").intro(resolve, tl, mp, dir_ov, INTRO_TIPO, VERTICAL,
+                                                           min(ini_intro), print):
+                    info["intro_destellos"] = True
+                    ocupar_ov.append((min(ini_intro), min(ini_intro) + 48))
             info["overlays"] = _modulo("overlays").poner(resolve, tl, mp, dir_ov, fps, TIPO_EVENTO, VERTICAL,
-                                                         cambios_ov, print)
+                                                         cambios_ov, print, ocupar=ocupar_ov)
             mp.SetCurrentFolder(dir_tl)
         except Exception as ex:
             aviso("%s: no se pudieron poner los overlays de luz (%s)" % (nombre, ex))
+        amb_mod = None
         try:                                     # (17-nov) los gritos, aplausos y risas DE VERDAD de ese plano, bajo la musica
-            info["ambiente"] = _modulo("ambiente").poner(tl, mp, pool, puestos, fps, print, evitar=tramos_voz)
+            amb_mod = _modulo("ambiente")
+            info["ambiente"] = amb_mod.poner(tl, mp, pool, puestos, fps, print, evitar=tramos_voz,
+                                             con_habla=ver["seg"] >= 600)    # (1.9.28) sonido natural
         except Exception as ex:
             aviso("%s: no se pudo poner el ambiente real (%s)" % (nombre, ex))
         try:                                     # (18-nov) SFX de emocion donde la IA vio el beso, el pastel, los anillos...
@@ -6107,7 +6353,8 @@ def main():
         except Exception as ex:
             aviso("%s: no se pudo nivelar el sonido (%s)" % (nombre, ex))
         try:                                     # la musica baja debajo de cada voz
-            info["musica_bajada"] = bajar_musica(tl, mp, voces, fps)
+            natural = [(x, y, None) for x, y in (amb_mod.ULTIMOS.get("habla") if amb_mod else None) or []]
+            info["musica_bajada"] = bajar_musica(tl, mp, list(voces) + natural, fps)
         except Exception as ex:
             aviso("%s: no se pudo bajar la musica bajo la voz (%s)" % (nombre, ex))
 
@@ -6134,18 +6381,14 @@ def main():
                 if k4:
                     w0, h0 = (tam_v[0], tam_v[1]) if tam_v else (1920, 1080)
                     ajustes.update({"FormatWidth": w0 * 2, "FormatHeight": h0 * 2})
+                # (1.9.28) el preajuste de entrega (H.265 Main10, 25 Mb/s VBR; entrega/preajuste.py) ANTES de los
+                # ajustes de esta linea: VideoQuality por la API no funciona en DaVinci 21.2
+                info["preajuste"] = _modulo("preajuste").poner(resolve, project, k4, aviso)
                 project.SetRenderSettings(ajustes)
                 # (30-nov, la persona: «se ve de muy baja calidad, exporta a la máxima calidad y nitidez sin que pese
                 # o que sea tardado») MEDIDO con NVENC H.265 1080p en una toma de la ceremonia: la calidad automatica
                 # salia a 9,5 Mb/s (SSIM 0,954); a 18 Mb/s 0,970 con el mismo tiempo de render y 1,9 veces el peso.
                 # Aparte: si DaVinci no la acepta (otro codificador), el render sigue con la de siempre
-                try:
-                    kbps = CALIDAD_KBPS * (4 if k4 else 1)
-                    if not project.SetRenderSettings({"VideoQuality": kbps}):
-                        aviso("DaVinci no aceptó la calidad de %d Mb/s para %s: va con la automática." % (
-                            kbps // 1000, nombre))
-                except Exception:
-                    pass
                 info["render_en_cola"] = bool(project.AddRenderJob())
                 if tam_v or k4:                  # la pagina Entrega vuelve al tamano horizontal de siempre
                     project.SetRenderSettings({"FormatWidth": 1920, "FormatHeight": 1080})
@@ -6168,6 +6411,8 @@ def main():
             print("   voz: %s" % v)
         if info.get("ruido"):
             print("   ruido quitado segun cada toma: %s" % info["ruido"])
+        if info.get("nitidez_fuerte") and rd.nitidez_activa():
+            print("   nitidez fuerte en %d planos un poco blandos (los demas, la media)" % info["nitidez_fuerte"])
     pm.SaveProject()
 
 

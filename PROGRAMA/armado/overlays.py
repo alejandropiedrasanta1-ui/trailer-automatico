@@ -19,6 +19,7 @@ import rutas
 CARPETA = os.path.join(rutas.RECURSOS, "overlays")
 PISTA = "LUZ"
 DESTELLO_F, BRILLOS_F = 30, 96            # cuadros de cada overlay (24 por segundo)
+DESTELLO_OPACIDAD = 55.0                  # (1.9.28) % del destello de los cambios de momento (era 100)
 
 
 def activos():
@@ -39,9 +40,56 @@ def _archivo(tipo, efecto, vertical):
     return None
 
 
-def poner(resolve, tl, mp, carpeta_mp, fps, tipo, vertical, cambios, log=print, calido=False):
+def _pista_luz(tl):
+    pista = next((t for t in range(1, tl.GetTrackCount("video") + 1)
+                  if (tl.GetTrackName("video", t) or "").strip().upper() == PISTA), None)
+    if pista is None:
+        if not tl.AddTrack("video"):
+            return None
+        pista = tl.GetTrackCount("video")
+        tl.SetTrackName("video", pista, PISTA)
+    return pista
+
+
+def _clip(mp, carpeta_mp, ruta):
+    hay = {os.path.normcase(c.GetClipProperty("File Path") or ""): c for c in carpeta_mp.GetClipList() or []}
+    if os.path.normcase(ruta) not in hay:
+        mp.SetCurrentFolder(carpeta_mp)
+        for c in mp.ImportMedia([ruta]) or []:
+            hay[os.path.normcase(c.GetClipProperty("File Path") or "")] = c
+    return hay.get(os.path.normcase(ruta))
+
+
+def intro(resolve, tl, mp, carpeta_mp, tipo_intro, vertical, ini_f=0, log=print):
+    """(1.9.28) Los destellos de las intros «destello» y «byn» (INTRO_<TIPO>_<H|V>.mp4, hacer_overlays.intro) en la
+    pista LUZ, en «Pantalla», desde el primer cuadro de la intro (ini_f, desde el inicio de la linea). Es parte de la
+    intro: va aunque los overlays esten apagados. Devuelve True si quedo."""
+    ruta = os.path.join(CARPETA, "INTRO_%s_%s.mp4" % (str(tipo_intro).upper(), "V" if vertical else "H"))
+    if not os.path.exists(ruta):
+        return False
+    clip = _clip(mp, carpeta_mp, ruta)
+    pista = _pista_luz(tl) if clip is not None else None
+    if pista is None:
+        return False
+    try:
+        largo = int(clip.GetClipProperty("Frames") or 48)
+    except (TypeError, ValueError):
+        largo = 48
+    nuevo = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": 0, "endFrame": largo, "mediaType": 1,
+                                  "trackIndex": pista, "recordFrame": tl.GetStartFrame() + int(ini_f)}]) or []
+    if not nuevo:
+        return False
+    try:
+        nuevo[0].SetProperty("CompositeMode", resolve.COMPOSITE_SCREEN)
+    except Exception:
+        pass
+    log("Intro «%s»: destellos puestos sobre las fotos." % tipo_intro)
+    return True
+
+
+def poner(resolve, tl, mp, carpeta_mp, fps, tipo, vertical, cambios, log=print, calido=False, ocupar=(), largos=None):
     """cambios: cuadros (desde el inicio de la linea) donde empieza cada momento nuevo (sin el primero).
-    calido=True: (1.9.6, «denis y iris») el destello es una mancha de LUZ CALIDA que cruza (LUZ_CALIDA_H/V), uno de
+    ocupar: [(ini_f, fin_f)] ya usados en la pista (la intro). calido=True: (1.9.6, «denis y iris») el destello es una mancha de LUZ CALIDA que cruza (LUZ_CALIDA_H/V), uno de
     cada dos volteado para que entre por el otro lado, en vez de la raya de lente. Devuelve [(efecto, segundo)]."""
     if not activos():
         return []
@@ -59,17 +107,15 @@ def poner(resolve, tl, mp, carpeta_mp, fps, tipo, vertical, cambios, log=print, 
     clips = {e: hay.get(os.path.normcase(r)) for e, r in rutas_ov.items() if r}
     if not any(clips.values()):
         return []
-    pista = next((t for t in range(1, tl.GetTrackCount("video") + 1)
-                  if (tl.GetTrackName("video", t) or "").strip().upper() == PISTA), None)
+    pista = _pista_luz(tl)
     if pista is None:
-        if not tl.AddTrack("video"):
-            return []
-        pista = tl.GetTrackCount("video")
-        tl.SetTrackName("video", pista, PISTA)
+        return []
     st, fin = tl.GetStartFrame(), tl.GetEndFrame()
     pedidos = []
     if clips.get("DESTELLO") is not None:
-        pedidos += [("DESTELLO", int(c) - DESTELLO_F // 2, DESTELLO_F) for c in cambios]
+        # (1.9.29) largos = {cuadro: cuadros}: lo que dura CADA destello de la referencia (edicion_ref.medir_destellos)
+        pedidos += [("DESTELLO", int(c) - int((largos or {}).get(c, DESTELLO_F)) // 2,
+                     int((largos or {}).get(c, DESTELLO_F))) for c in cambios]
     if clips.get("BRILLOS") is not None:
         for v in range(1, tl.GetTrackCount("video") + 1):
             for it in tl.GetItemListInTrack("video", v) or []:
@@ -80,18 +126,32 @@ def poner(resolve, tl, mp, carpeta_mp, fps, tipo, vertical, cambios, log=print, 
     for efecto, ini, largo in sorted(pedidos, key=lambda p: p[1]):
         ini = max(0, ini)
         largo = min(largo, fin - st - ini)
-        if largo < 8 or any(ini < b and ini + largo > a for a, b in ocupado):      # no se enciman en la pista
+        if largo < (4 if largos else 8) or any(ini < b and ini + largo > a for a, b in ocupado + list(ocupar)):  # no se enciman
             continue
         nuevo = mp.AppendToTimeline([{"mediaPoolItem": clips[efecto], "startFrame": 0, "endFrame": largo,
                                       "mediaType": 1, "trackIndex": pista, "recordFrame": st + ini}]) or []
         if not nuevo:
             continue
+        # (1.9.30, MEDIDO en la XV 1: con el MEDIO del clip la luz entraba de golpe y se veía como un corte 0,15 s
+        # antes del de verdad) un destello corto va ACELERADO: sube y baja entero en lo que dura (DaVinci conserva el
+        # largo en la línea y usa más clip desde su inicio, como build_trailers.poner_rapido)
+        if efecto == "DESTELLO" and largo < DESTELLO_F:
+            try:
+                if nuevo[0].SetSpeed({"Percentage": round(DESTELLO_F * 100.0 / largo, 2), "PitchCorrection": False,
+                                      "StretchKeyframesToFit": False, "RippleTimeline": False}):
+                    nuevo[0].SetProperty("RetimeProcess", resolve.RETIME_FRAME_BLEND)
+            except Exception:
+                pass
         try:
             nuevo[0].SetProperty("CompositeMode", resolve.COMPOSITE_SCREEN)
             if efecto == "BRILLOS":
                 nuevo[0].SetProperty("Opacity", 85.0)
-            elif calido and sum(1 for e, _s in puestos if e == "DESTELLO") % 2:
-                nuevo[0].SetProperty("FlipX", True)          # entra por la derecha
+            else:
+                # (1.9.28, VISTO en el de 15 min de la boda 14-nov: el destello del cambio de capitulo dejaba el cuadro
+                # casi blanco y a los 8:47 tapaba EL BESO) a media fuerza: la imagen se ve a traves
+                nuevo[0].SetProperty("Opacity", DESTELLO_OPACIDAD)
+                if calido and sum(1 for e, _s in puestos if e == "DESTELLO") % 2:
+                    nuevo[0].SetProperty("FlipX", True)      # entra por la derecha
         except Exception:
             pass
         ocupado.append((ini, ini + largo))

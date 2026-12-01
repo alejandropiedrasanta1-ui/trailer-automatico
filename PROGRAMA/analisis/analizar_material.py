@@ -2099,6 +2099,7 @@ def _ver_con_ia(cache, lista, log):
 
 
 MIRADAS_MAX = 20                 # (1.6.0) fotos que la IA revisa por la mirada (las candidatas a la final y la intro)
+MIRADAS_MP_MAX = 150             # (1.9.28) y con MediaPipe (gestos.py), que es rapido y no usa la GPU
 
 
 def _miradas_con_ia(cache, lista, log):
@@ -2115,7 +2116,34 @@ def _miradas_con_ia(cache, lista, log):
     cand = [(d, r) for d, r in fotos if d.get("nitidez") is not None and d.get("quemado", 0.0) < 0.08
             and 0.22 <= d.get("brillo", 0.5) <= 0.62 and (d.get("ia") or {}).get("util") is not False]
     gente = [(d, r) for d, r in cand if set((d.get("ia") or {}).get("etiquetas") or []) & {"novia", "novio", "festejada"}]
-    cand = sorted(gente or cand, key=lambda p: -p[0]["nitidez"])[:MIRADAS_MAX]
+    cand = sorted(gente or cand, key=lambda p: -p[0]["nitidez"])
+    # (1.9.28) con MediaPipe (gestos.py, CPU, 0,4 s por foto) se revisan muchas mas y sin la IA grande. MEDIDO en 20 fotos
+    # de la boda 14-nov: coincide con la IA grande en 48 de 60 respuestas y en la FOTO 254 vio bien unos ojos cerrados
+    # que la IA grande dio por abiertos
+    try:
+        import gestos
+        con_mp = gestos.disponible()
+    except Exception:
+        con_mp = False
+    if con_mp:
+        falta = [(d, r) for d, r in cand[:MIRADAS_MP_MAX] if (d.get("mirada") or {}).get("fuente") != "mediapipe"]
+        if falta:
+            import time
+            t0 = time.time()
+
+            def una_mp(par):
+                rutas.revisar_parada()
+                return par[0], gestos.mirada_foto(par[1])
+            cerrados = 0
+            with ThreadPoolExecutor(3) as ex:
+                for d, m in ex.map(una_mp, falta):
+                    if m:
+                        d["mirada"] = m
+                        cerrados += m.get("ojos") == "cerrados"
+            log("Ojos, sonrisa y mirada en %d fotos candidatas (MediaPipe, %.0f s): %d con los ojos cerrados quedan fuera "
+                "de la imagen final y la intro." % (len(falta), time.time() - t0, cerrados))
+        return
+    cand = cand[:MIRADAS_MAX]
     falta = [(d, r) for d, r in cand if (d.get("mirada") or {}).get("v", 0) < vision_ia.MIRADA_V]
     if not falta or not vision_ia.modelo(log):
         return

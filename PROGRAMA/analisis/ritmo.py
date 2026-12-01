@@ -10,6 +10,9 @@ import os
 import json
 
 MIN_TRAMO = 5.0          # segundos: tramos mas cortos (risers, SFX) no se analizan
+# (1.9.28) lo ultimo que leyo golpes(): los INICIOS DE COMPAS (cuadros de la linea) y las subidas de la cancion, para
+# que el armado prefiera cortar en el «uno» del compas (build_trailers.al_ritmo)
+ULTIMO = {"compases": [], "subidas": []}
 
 
 def tramos_musica(tl, fps):
@@ -143,11 +146,37 @@ def golpes(tl, fps, base, log=print, tramos=None):
                     cache["|".join([os.path.basename(partes[0].replace("\\", "/"))] + partes[1:])] = v
         except Exception:
             pass
-    tiempos = []
+    tiempos, compases, subidas = [], [], []
     nuevos = False
+    try:
+        import musica_ia
+        con_ia = musica_ia.disponible()
+    except Exception:
+        musica_ia, con_ia = None, False
     for ruta, src, ini, dur in tramos:
         clave = "%s|%s|%s" % (os.path.basename(ruta), src, dur)
         bpm = _bpm_propio(ruta)
+        if con_ia:
+            # (1.9.28) Beat This! (musica_ia): MEDIDO en 12 pistas propias con su tempo anotado, la IA acerto las 12
+            # (y los compases de 4); el buscador de siempre se fue a 129 en una de 96 y a 161 en una de 80
+            clave_ia = "ia1|%s|%d|%s|%s" % (os.path.basename(ruta), os.path.getsize(ruta), src, dur)
+            if clave_ia not in cache:
+                try:
+                    r = musica_ia.analizar(ruta, src, dur)
+                    if r and len(r["golpes"]) >= 8:
+                        cache[clave_ia] = r
+                        nuevos = True
+                        log("Ritmo con IA: %d golpes, %d compases y %d partes en %s" % (
+                            len(r["golpes"]), len(r["compases"]), len(r["partes"]), os.path.basename(ruta)[:40]))
+                except Exception as ex:
+                    log("Aviso: la IA del ritmo no pudo con %s (%s): va el de siempre" % (os.path.basename(ruta), ex))
+            r = cache.get(clave_ia)
+            if isinstance(r, dict) and r.get("golpes"):
+                tiempos += [ini + x for x in r["golpes"] if x < dur]
+                compases += [ini + x for x in r.get("compases") or [] if x < dur]
+                if r.get("subida") is not None and r["subida"] < dur:
+                    subidas.append(ini + r["subida"])
+                continue
         if bpm:                                 # pista propia: clave con su estilo y tamaño (se llaman igual en cada uno)
             clave = "rejilla|%s/%s|%d|%s|%s" % (os.path.basename(os.path.dirname(ruta)), os.path.basename(ruta),
                                                 os.path.getsize(ruta), src, dur)
@@ -184,4 +213,6 @@ def golpes(tl, fps, base, log=print, tramos=None):
         fr = int(round(t * fps))
         if not frames or fr - frames[-1] >= int(0.15 * fps):
             frames.append(fr)
+    ULTIMO["compases"] = sorted({int(round(t * fps)) for t in compases})
+    ULTIMO["subidas"] = sorted(int(round(t * fps)) for t in subidas)
     return frames

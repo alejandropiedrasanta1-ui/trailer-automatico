@@ -27,6 +27,12 @@ FUNDIDO_F = 10                         # cuadros del Cross Dissolve
 MARGEN_S = 0.4                         # material de sobra a cada lado de la toma (para el fundido)
 DCTL_COLOR = "MCP/XV_CORRECCION_COLOR.dctl"
 LOOK = "MCP/XV_1min_CINE_TEAL_ORANGE_REC709.cube"
+
+
+def _look_local(g):
+    """El look que el guardian de color simula: ninguno con build_trailers.ACTIVAR_LUT apagado (1.9.28, natural
+    limpio). `g` = las globales de build_trailers."""
+    return os.path.join(rutas.PROGRAMA, "dctl", os.path.basename(LOOK)) if g.get("ACTIVAR_LUT", True) else None
 GRUPO = "PLANTILLA"
 # (19-nov, la persona: «agrégales al inicio el texto de los nombres... mejora la estabilidad... un poco de cámara lenta
 # para algunas tomas, no todo tan rápido»)
@@ -1494,6 +1500,17 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         calc_t = getattr(elegir_tomas, "calcados", None) or set()
         if grupos_t and not nombre_xv and len(calc_t) >= 0.5 * len(info.get("planos") or []):
             p1 = grupos_t[0][2]                   # la referencia es de ESTE evento: su texto tal cual
+        # (1-dic, 1.9.29, la persona: «analiza los captions y las transiciones para replicarlas igual») con sus
+        # captions medidos línea por línea (edicion_ref): ELLOS, en su sitio, su color, su franja, su letra y su tiempo,
+        # en vez del título del programa; si una línea es un nombre, va el del evento
+        if info.get("captions") and con_texto:
+            import edicion_ref
+            efe_c = _carpeta(mp, root, "06 EFECTOS")
+            n_cap = edicion_ref.poner_captions(tl, mp, _carpeta(mp, efe_c, "CAPTIONS"), info, fps,
+                                               nombre_xv or p1 or "", log)
+            if n_cap:
+                titulo = "captions de la referencia (%d líneas)" % n_cap
+                p1 = ""                            # el título del programa ya no va
         if p1 and con_texto:
             tl.AddTrack("video")
             pt = tl.GetTrackCount("video")
@@ -1577,9 +1594,19 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     if con_destellos:                                # (1.9.10) los destellos que la referencia tiene DENTRO de una toma
         for s_d in info.get("destellos") or []:
             cortes_destello.append(int(round(float(s_d) * fps)))
+        # (1-dic, 1.9.29) los BLANCOS como flash blanco (edicion_ref.medir_destellos); los demás, la luz de siempre
+        try:
+            import edicion_ref
+            efe_f = _carpeta(mp, root, "06 EFECTOS")
+            blancos = edicion_ref.poner_flashes(tl, mp, _carpeta(mp, efe_f, "CAPTIONS"), info, fps, log)
+            if blancos:
+                cortes_destello = [c for c in cortes_destello
+                                   if all(abs(c - int(round(b_ * fps))) > int(0.4 * fps) for b_ in blancos)]
+        except Exception as ex:
+            log("  plantilla: flashes blancos no puestos (%s)" % ex)
     # (19-nov, la persona: «satura mucho en el inicio... solo un caption elegante, sin tanto brillo») el titulo va
     # SIN brillos y ningun destello lo tapa
-    if titulo:
+    if titulo and not titulo.startswith("captions de la referencia"):   # (1.9.29) con captions: los destellos, como ella
         fin_titulo = int((t_tit + TITULO_MAX_S) * fps) + int(0.5 * fps)
         # (30-nov) el titulo ya no va siempre al empezar: solo se quitan los destellos que caen ENCIMA de el
         cortes_destello = [c for c in cortes_destello if c > fin_titulo or c < int(t_tit * fps) - int(0.3 * fps)]
@@ -1593,8 +1620,17 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             dir_ov = _carpeta(mp, efe, "OVERLAYS")
             # (1.9.6) la referencia con luz en los fundidos («denis y iris»): luz calida que cruza, no la raya de lente
             calido = any(p.get("luz") for p in info.get("planos") or [])
+            # (1-dic, 1.9.29, «pule más el análisis de los cortes»; MEDIDO en la XV 1: sus destellos duran 0,1-0,3 s y
+            # la luz puesta duraba 1,2 s) cada uno con lo que dura en la referencia (x2,5: sube y baja) y su fuerza
+            medidos = [d for d in info.get("destellos_color") or [] if d.get("color") != "blanco"]
+            largos, fuerzas = {}, {}
+            for c in cortes_destello:
+                m_d = min(medidos, key=lambda d: abs(float(d["t"]) * fps - c), default=None)
+                if m_d is not None and abs(float(m_d["t"]) * fps - c) < 0.35 * fps:
+                    largos[c] = max(5, int(round(float(m_d["dur"]) * 2.5 * fps)))
+                    fuerzas[c] = float(m_d.get("fuerza") or 0)
             destellos = sum(1 for e, _s in overlays.poner(resolve, tl, mp, dir_ov, fps, tipo_evento, info.get("vertical", True),
-                                           cortes_destello, log, calido=calido) if e == "DESTELLO")
+                                           cortes_destello, log, calido=calido, largos=largos or None) if e == "DESTELLO")
             # (19-nov, la persona: «sin tanto brillo») los destellos de la plantilla, mas suaves que en las versiones
             for v in range(1, tl.GetTrackCount("video") + 1):
                 if (tl.GetTrackName("video", v) or "").strip().upper() == overlays.PISTA:
@@ -1604,8 +1640,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                             # destello salian 5,2 mas claros y mas amarillos que la referencia (los demas, 1,4)
                             calc_o = len(getattr(elegir_tomas, "calcados", None) or ()) >= \
                                 0.5 * len(info.get("planos") or [])
-                            it_.SetProperty("Opacity", DESTELLO_CALCADO_OPACIDAD if calc_o else
-                                            DESTELLO_CALIDO_OPACIDAD if calido else DESTELLO_OPACIDAD)
+                            op = (DESTELLO_CALCADO_OPACIDAD if calc_o else
+                                  DESTELLO_CALIDO_OPACIDAD if calido else DESTELLO_OPACIDAD)
+                            if fuerzas:                  # (1.9.29) con la fuerza medida de SU destello
+                                medio = (it_.GetStart() + it_.GetEnd()) / 2.0 - st
+                                c_d = min(fuerzas, key=lambda c: abs(c - medio))
+                                if abs(c_d - medio) < 0.5 * fps and fuerzas[c_d] > 0:
+                                    op = max(35.0, min(100.0, 30.0 + fuerzas[c_d] * 220.0))
+                            it_.SetProperty("Opacity", op)
                         except Exception:
                             pass
         except Exception as ex:
@@ -1654,7 +1696,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                         for x, it_, a_s, d_s in con_toma if id(x) in cdls}
             for k, (c, f, _t) in color_guardia.vigilar_varios(
                     {k: v for k, v in trabajos.items() if v[1] is not None},
-                    os.path.join(rutas.PROGRAMA, "dctl", os.path.basename(LOOK))).items():
+                    _look_local(g)).items():
                 cdls[k] = c
                 if f:
                     vigilados[k] = f
@@ -1795,9 +1837,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             project.AddColorGroup(nombre_g)
         pre, post = grupo.GetPreClipNodeGraph(), grupo.GetPostClipNodeGraph()
         pre.SetLUT(1, DCTL_COLOR)
-        post.SetLUT(1, look_ref_lut or LOOK)
         pre.SetNodeLabel(1, "1 BASE (TODAS LAS TOMAS)")         # (1.8.2) como las versiones: el orden de la cadena
-        post.SetNodeLabel(1, "3 COLOR DE LA REFERENCIA" if look_ref_lut else "3 LOOK CINE TEAL ORANGE (SIN QUEMAR NI SATURAR)")
+        if look_ref_lut or g.get("ACTIVAR_LUT", True):
+            post.SetLUT(1, look_ref_lut or LOOK)
+            post.SetNodeLabel(1, "3 COLOR DE LA REFERENCIA" if look_ref_lut else "3 LOOK CINE TEAL ORANGE (SIN QUEMAR NI SATURAR)")
+            post.SetNodeEnabled(1, True)
+        else:                       # (1.9.28, propuesta «2 NATURAL LIMPIO»: sin look) como las versiones
+            post.SetNodeLabel(1, "3 LOOK APAGADO (NATURAL LIMPIO)")
+            post.SetNodeEnabled(1, False)
         if n_bn:
             log("  plantilla: %d planos en blanco y negro como la referencia." % n_bn)
         grupo_bn = None
@@ -1822,7 +1869,17 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         grupo_cbn = grupo_limpio(nombre_g + " CALCADA BN", look_bn_lut, "BLANCO Y NEGRO DE LA REFERENCIA (CALCADO)") \
             if bn_calcada else None
         n_calc = 0
+
+        def es_foto(it):                 # (1.9.28, la persona: «a las fotos no les pongas nada de color»)
+            try:
+                mpi = it.GetMediaPoolItem()
+                return os.path.splitext(mpi.GetClipProperty("File Path") or "")[1].lower() in (
+                    ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".webp")
+            except Exception:
+                return False
         for it, h in puestos + extra_hueco:
+            if es_foto(it):
+                continue
             if es_calcado(it) and h.get("bn") and grupo_cbn is not None:
                 it.AssignToColorGroup(grupo_cbn)
                 n_calc += 1
@@ -1842,14 +1899,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     for job in project.GetRenderJobList() or []:
         if job.get("TimelineName") == nombre:
             project.DeleteRenderJob(job.get("JobId"))
+    try:                                   # (1.9.28) el preajuste de entrega, como las versiones (entrega/preajuste.py)
+        import preajuste
+        preajuste.poner(resolve, project, False, log)
+    except Exception:
+        pass
     project.SetRenderSettings({"SelectAllFrames": False, "MarkIn": st, "MarkOut": st + total - 1, "TargetDir": salida,
                                "CustomName": nombre_archivo or rutas.nombre_video(nombre), "FormatWidth": ancho,
                                "FormatHeight": alto})
-    try:                                   # (30-nov) la misma calidad de entrega que las versiones (build_trailers)
-        if not project.SetRenderSettings({"VideoQuality": 18000}):
-            log("  plantilla: DaVinci no aceptó la calidad de 18 Mb/s: va con la automática.")
-    except Exception:
-        pass
     en_cola = bool(project.AddRenderJob())
     if info.get("vertical", True):
         project.SetRenderSettings({"FormatWidth": 1920, "FormatHeight": 1080})     # Entrega vuelve a lo de siempre

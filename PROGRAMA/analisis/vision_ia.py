@@ -364,6 +364,12 @@ def _arrancar_gemma(log=None):
         if rendimiento.liviano():
             _gemma["no"] = True
             return False
+        ok, motivo = rendimiento.ia_grande()     # (1.9.28) IAs chicas por defecto: Gemma solo con tarjeta grande y libre
+        if not ok:
+            antes, _gemma["motivo"] = _gemma.get("motivo"), motivo
+            if log and antes != motivo:
+                log("Sin IA grande (%s): ven las tomas las IAs chicas (vista ligera, caras, CLIP)." % motivo)
+            return False
     except Exception:
         pass
     url = "http://127.0.0.1:%d" % PUERTO_GEMMA
@@ -449,6 +455,15 @@ def modelo(log=None):
         return (next((k for k, p in enumerate(PREFERIDOS) if p in bajo), len(PREFERIDOS)), "instruct" not in bajo,
                 -float(tam.group(1)) if tam else 0.0, n)
     ven.sort(key=orden)
+    try:                        # (1.9.28) sin sitio para la IA grande, de Ollama solo los chicos (4b o menos)
+        import rendimiento
+        if not rendimiento.ia_grande()[0]:
+            def chico(n):
+                t = re.search(r":(\d+(?:\.\d+)?)b", n.lower())
+                return bool(t) and float(t.group(1)) <= 4.0
+            ven = [n for n in ven if chico(n)]
+    except Exception:
+        pass
     _estado["modelo"] = ven[0] if ven else None
     if log and _estado["modelo"]:
         log("IA local para ver las tomas: %s (Ollama)" % _estado["modelo"])

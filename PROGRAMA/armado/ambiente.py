@@ -16,6 +16,14 @@ PISTA = "EXTRA AUDIO 1"
 MINIMO = 0.45                   # cuanto tiene que oirse (0-1 del oido) para que entre
 VOLUMEN_DB = -7.0
 PESOS = {"vitores": 1.0, "aplausos": 1.0, "risas": 0.85}
+# (1.9.28, la persona: «los videos largos tienen que tener voz… que no solo se escuche la música y pasen las tomas y
+# aburre») SONIDO NATURAL en los de 15/30: el plano donde el oido oye a la gente HABLAR (charla, risas, lo que se dicen)
+# suena con su propio audio, por encima, y la musica baja debajo (build_trailers.bajar_musica). Como en las peliculas de
+# boda: la musica respira y se oye el momento. Lo largo y de corrido sigue siendo la «voz original».
+HABLA_MIN = 0.55
+VOLUMEN_HABLA_DB = -1.0
+HABLA_MIN_S = 1.6
+ULTIMOS = {"habla": []}          # [(inicio, fin)] en cuadros de la linea de los planos con sonido natural puestos
 
 
 def activo():
@@ -28,8 +36,8 @@ def activo():
         return True
 
 
-def fuerza(item, ini_s, dur_s):
-    """(0-1, que se oye) en el tramo [ini_s, ini_s + dur_s] de la toma, segun el oido."""
+def fuerza(item, ini_s, dur_s, con_habla=False):
+    """(0-1, que se oye) en el tramo [ini_s, ini_s + dur_s] de la toma, segun el oido. con_habla: tambien la charla."""
     o = item.get("oido") or {}
     paso, ven = float(o.get("paso") or 4.0), float(o.get("ventana") or 8.0)
     mejor, que = 0.0, ""
@@ -40,12 +48,15 @@ def fuerza(item, ini_s, dur_s):
                 mejor, que = v * peso, g
     habla = max([v for k, v in enumerate(o.get("habla") or []) if k * paso < ini_s + dur_s and k * paso + ven > ini_s]
                 or [0.0])
+    if con_habla and habla >= HABLA_MIN and habla * 0.9 > mejor:
+        return habla * 0.9, "habla"
     return (0.0, "") if habla > 0.8 and mejor < 0.7 else (mejor, que)
 
 
-def poner(tl, mp, pool, puestos, fps, log=print, evitar=()):
+def poner(tl, mp, pool, puestos, fps, log=print, evitar=(), con_habla=False):
     """puestos: [(pieza del plan, clip de la linea)]. Devuelve [(que, segundo)] de lo que puso. evitar (1.8.7): los
     tramos de la voz original [(ini, fin)] en cuadros desde el inicio de la linea: ahi no va (taparia lo que dicen)."""
+    ULTIMOS["habla"] = []
     if not activo():
         return []
     pista = next((t for t in range(1, tl.GetTrackCount("audio") + 1)
@@ -70,15 +81,15 @@ def poner(tl, mp, pool, puestos, fps, log=print, evitar=()):
         if p.get("vel", 1.0) < 0.75:
             continue
         dur_s = p.get("dur_f", 0) / float(fps)
-        f, que = fuerza(item, float(p.get("ini") or 0.0), dur_s)
-        if f >= MINIMO and dur_s >= 0.8:
+        f, que = fuerza(item, float(p.get("ini") or 0.0), dur_s, con_habla)
+        if f >= MINIMO and dur_s >= (HABLA_MIN_S if que == "habla" else 0.8):
             cand.append((f, que, p, it))
     if not cand:
         log("  ambiente real: %d planos de video, %d con datos del oído, ninguno con aplausos, gritos o risas claros."
             % (vistos, con_oido))
         return []
     total_s = (tl.GetEndFrame() - st) / float(fps)
-    tope = max(4, int(total_s / (8.0 if total_s <= 200 else 20.0)))
+    tope = max(4, int(total_s / (8.0 if total_s <= 200 else (12.0 if con_habla else 20.0))))
     tl.SetTrackLock("audio", pista, False)
     hechos, ocupado = [], []
     for f, que, p, it in sorted(cand, key=lambda c: -c[0]):
@@ -99,13 +110,15 @@ def poner(tl, mp, pool, puestos, fps, log=print, evitar=()):
                                           "mediaType": 2, "trackIndex": pista, "recordFrame": a}]) or []
             if not nuevo:
                 continue
-            nuevo[0].SetProperty("AudioVolume", VOLUMEN_DB)
+            nuevo[0].SetProperty("AudioVolume", VOLUMEN_HABLA_DB if que == "habla" else VOLUMEN_DB)
             fund = int(min(8, (b - a) // 3))
             nuevo[0].SetFades({"FadeIn": fund, "FadeOut": fund})
         except Exception:
             continue
         ocupado.append((a, b))
         hechos.append((que, round((a - st) / float(fps), 1)))
+        if que == "habla":
+            ULTIMOS["habla"].append((a, b))
     if not hechos:
         log("  ambiente real: %d planos con emoción, pero DaVinci no dejó poner ninguno en «%s»." % (len(cand), PISTA))
     if hechos:

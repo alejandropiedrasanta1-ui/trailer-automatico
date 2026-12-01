@@ -140,6 +140,38 @@ def _clip_en(tl, cuadro):
     return None
 
 
+def _puede_venir_al_reves(it):
+    """(1.9.28) ¿Este clip puede verse al reves sin culpa del armado? Si el archivo trae rotacion de 180 (celular de
+    cabeza) o el analisis de lo que se ve dijo 180. Si no se puede saber, True (como antes)."""
+    try:
+        mpi = it.GetMediaPoolItem()
+        ruta = mpi.GetClipProperty("File Path") if mpi else ""
+        if not ruta or not os.path.isfile(ruta):
+            return True
+        import json as _json
+        import subprocess as _sp
+        r = _sp.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                     "stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
+                    capture_output=True, text=True, timeout=30, creationflags=getattr(motor.rutas, "SIN_VENTANA", 0))
+        j = _json.loads(r.stdout or "{}")
+        for st in j.get("streams") or []:
+            for sd in st.get("side_data_list") or []:
+                if abs(int(float(sd.get("rotation") or 0))) % 360 == 180:
+                    return True
+            if abs(int(float((st.get("tags") or {}).get("rotate") or 0))) % 360 == 180:
+                return True
+        try:
+            import analizar_material as am
+            for x in am.leer_ultimo().get("items") or []:
+                if os.path.normcase(x.get("ruta") or "") == os.path.normcase(ruta):
+                    return x.get("girar") == 180
+        except Exception:
+            pass
+        return False
+    except Exception:
+        return True
+
+
 def _girar_180(it, volver=None):
     """Gira el clip media vuelta (o lo deja en `volver`). Devuelve el ángulo que tenía."""
     antes = float(it.GetProperty("RotationAngle") or 0.0)
@@ -178,8 +210,20 @@ def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, ter
                 it = _clip_en(tl, inicio + int(round((a + b) / 2.0 * fps)))
                 if it is None or (it.GetStart(), it.GetName()) in vistos:
                     continue
+                if not _puede_venir_al_reves(it):
+                    # (1.9.28, MEDIDO en la boda 14-nov: el pastel con muñequitos de VIDEO 087 salio «boca abajo» en el
+                    # 1 y el 30 min, se giro y quedo DE CABEZA; el archivo esta derecho de principio a fin) solo se gira
+                    # lo que PUEDE venir al reves: el celular que marca -180 (DaVinci no lo aplica) o lo que el
+                    # analisis midio girado. Lo demas, solo el aviso
+                    vistos.add((it.GetStart(), it.GetName()))
+                    log("Aviso: %s parece al revés en %d:%02d pero el archivo está derecho: no lo giro (revísalo)." % (
+                        it.GetName(), int(a // 60), int(a % 60)))
+                    continue
                 vistos.add((it.GetStart(), it.GetName()))
-                girados.append((it, _girar_180(it), a))
+                # (1.9.28) el TRAMO entero del plano en segundos del video: para saber despues si sigue marcado
+                p0 = (it.GetStart() - inicio) / fps
+                p1 = (it.GetEnd() - inicio) / fps
+                girados.append((it, _girar_180(it), (p0, p1)))
                 log("TOMA AL REVÉS: giro «%s» (%d:%02d) en %s y renderizo ese video otra vez." % (
                     it.GetName(), int(a // 60), int(a % 60), nombre))
             if not girados:
@@ -193,7 +237,12 @@ def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, ter
         al_reves.pop(nombre, None)
         terminar(nombre, ruta)                        # masteriza y revisa de nuevo (vuelve a llenar al_reves[nombre])
         siguen = [t for t in al_reves.get(nombre, []) if t[2] == 180]
-        mal = [(it, antes) for it, antes, a in girados if any(x <= a + 1.0 and a <= y + 1.0 for x, y, _ in siguen)]
+        # (1.9.28, MEDIDO en el de 30 min de la boda 14-nov: el pastel con figuritas con cara salio «boca abajo» 23:38-23:42,
+        # se giro, y despues salio marcado 23:42-23:47, el MISMO plano; como solo se miraba ±1 s del primer aviso, quedo
+        # girado y de cabeza en el video) si DESPUES del giro algo de ese plano sigue marcado, la medida no es de fiar:
+        # vuelve a como estaba
+        mal = [(it, antes) for it, antes, (p0, p1) in girados
+               if any(x <= p1 + 0.5 and p0 - 0.5 <= y for x, y, _ in siguen)]
         if mal:                                       # girada sigue «al revés»: la medida falló; vuelve a como estaba
             with motor.CANDADO:
                 r = motor.conectar_resolve(log)

@@ -2,6 +2,7 @@
 // mismo para Plantilla», como el carrusel de Tráilers) Las portadas 9:16 en CARRUSEL: la del centro es la que se mira
 // (clic en una de los lados, arrastrar o la rueda) y debajo dice su nombre, sus planos y «Usar en el tráiler» / «Usada».
 // Se pueden usar VARIAS (cada una sale como un video mas): las usadas llevan su palomita aunque esten a un lado.
+// (1.9.29) Ahora en ABANICO (propuesta 6), con el nombre, «En uso» y «Vista previa» arriba y las opciones abajo.
 // Soltar un video encima = convertirlo en plantilla. Python (PaginaQML) pone d = {lista: [{nombre, portada, dur,
 // planos}], marcadas, opciones: [{clave, texto, si}]} y hace accion("marcar"|"opcion"|"agregar").
 import QtQuick
@@ -40,6 +41,15 @@ Item {
     readonly property var marcadas: d.marcadas || []
     function usada(i) { return i >= 0 && i < lista.length && marcadas.indexOf(lista[i].nombre) >= 0 }
     function nombreBonito(n) { return (n || "").replace(/_/g, " ") }
+    // (1.9.29) «PLANTILLA 1» -> «Plantilla 1» (solo si viene todo en mayusculas; «Boda de Ana» queda igual)
+    function nombreTitulo(n) { var t = nombreBonito(n)
+        return t === t.toUpperCase() ? t.toLowerCase().replace(/(^|\s)\S/g, function (m) { return m.toUpperCase() }) : t }
+    // (1.9.29, abanico) el ritmo por cortes por segundo y las opciones en corto, con su icono
+    function ritmo(p) { var c = (p.planos || 0) / Math.max(1, p.dur || 0)
+        return c > 0.75 ? "ritmo rápido" : (c > 0.45 ? "ritmo medio" : "ritmo tranquilo") }
+    function iconoOpcion(k) { return k === "plantillas_texto" ? "texto" : (k === "plantillas_destellos" ? "brillo" : "video") }
+    function textoOpcion(o) { return ({ "plantillas_texto": "Título", "plantillas_destellos": "Destellos",
+                                        "plantillas_fundidos": "Transiciones" })[o.clave] || o.texto }
     implicitHeight: col.implicitHeight + px(30)
 
     Column {
@@ -47,43 +57,99 @@ Item {
         width: Math.min(parent.width - px(120), px(1700))
         anchors.horizontalCenter: parent.horizontalCenter
         y: px(24)
-        spacing: px(12)
+        spacing: px(14)
+        // la plantilla del frente del abanico
+        readonly property var actual: raiz.lista[carrusel.currentIndex] || ({})
 
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Plantillas de video"; color: "white"
-            font.family: raiz.familia; font.pixelSize: px(72); font.weight: Font.Bold }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; color: "#9DB0B6"
-            text: raiz.lista.length
-                  ? "Opcional: cada plantilla que uses sale como un video más, con sus cortes y su música."
-                  : "Opcional: suelta aquí un Reel, TikTok o CapCut y sale un video más con sus cortes y su música."
-            font.family: raiz.familia; font.pixelSize: px(30) }
-        // el rotulo, las opciones y «Agregar plantilla»
+        // arriba: XV | Boda a la izquierda, el rotulo al centro y cuantas se usan a la derecha
         Item {
-            width: col.width; height: agregar.height
-            Seccion { anchors.verticalCenter: parent.verticalCenter; texto: "Tus plantillas"; icono: "pelicula" }
-            Boton {
-                id: agregar
-                anchors.right: parent.right
-                escala: raiz.escala; familia: raiz.familia
-                texto: "Agregar plantilla"; icono: "carpeta"; principal: true
-                onClic: raiz.accion("agregar", 0)
-            }
-        }
-        Flow {
-            width: col.width
-            spacing: px(40)
-            visible: raiz.lista.length > 0          // (auditoria) sin plantillas, las opciones aun no sirven
-            Repeater {
-                model: raiz.opcionesL
+            width: col.width; height: px(70)
+            Rectangle {
+                id: cats
+                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                readonly property var lista: raiz.d.categorias || []
+                readonly property int cual: Math.max(0, lista.map(function (c) { return c.clave }).indexOf(raiz.d.categoria || "boda"))
+                readonly property real anchoP: px(210)
+                width: lista.length * anchoP + px(12); height: px(66)
+                visible: lista.length > 1
+                radius: height / 2
+                color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.14)
+                Rectangle {
+                    x: px(6) + cats.cual * cats.anchoP; y: px(6)
+                    width: cats.anchoP; height: parent.height - px(12); radius: height / 2
+                    Behavior on x { NumberAnimation { duration: 320; easing.type: Easing.OutQuint } }
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#3BEE9F" }
+                        GradientStop { position: 1; color: "#1FA971" }
+                    }
+                }
                 Row {
-                    spacing: px(18)
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.texto; color: "#F1F5F6"
-                        font.family: raiz.familia; font.pixelSize: px(32) }
-                    Interruptor { anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala; si: modelData.si
-                        onCambiado: (si) => raiz.accion("opcion", { "clave": modelData.clave, "si": si }) }
+                    x: px(6); anchors.verticalCenter: parent.verticalCenter
+                    Repeater {
+                        model: cats.lista
+                        Item {
+                            width: cats.anchoP; height: cats.height - px(12)
+                            readonly property bool sel: index === cats.cual
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData.texto + (modelData.n ? "  " + modelData.n : "")
+                                color: parent.sel ? "#04150D" : (zonaCat.containsMouse ? "#FFFFFF" : "#C9D6DA")
+                                font.family: raiz.familia; font.pixelSize: px(28)
+                                font.weight: parent.sel ? Font.Bold : Font.DemiBold
+                                Behavior on color { ColorAnimation { duration: 200 } }
+                            }
+                            MouseArea { id: zonaCat; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: raiz.accion("categoria", modelData.clave) }
+                        }
+                    }
                 }
             }
-            Text { text: "Todo apagado: la plantilla tal cual."; color: "#9DB0B6"
-                font.family: raiz.familia; font.pixelSize: px(28); height: px(52); verticalAlignment: Text.AlignVCenter }
+            Text { anchors.centerIn: parent; text: "Videos verticales"; color: "#E2B04F"
+                font.family: raiz.familia; font.pixelSize: px(28); font.weight: Font.DemiBold
+                font.capitalization: Font.AllUppercase; font.letterSpacing: px(8) }
+            Rectangle {
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                visible: raiz.marcadas.length > 0
+                height: px(56); width: filaUso.implicitWidth + px(40); radius: height / 2
+                color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.08); border.width: 1; border.color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.35)
+                Row { id: filaUso; anchors.centerIn: parent; spacing: px(10)
+                    Image { anchors.verticalCenter: parent.verticalCenter; width: px(28); height: width
+                        source: "image://icono/palomita/3BEE9F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; color: "#3BEE9F"
+                        text: raiz.marcadas.length + " en uso"; font.family: raiz.familia; font.pixelSize: px(27); font.weight: Font.DemiBold } }
+            }
+        }
+
+        // la del frente: su nombre grande, lo que dura, sus planos, su ritmo y sus dos botones
+        Text {
+            visible: raiz.lista.length > 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(implicitWidth, col.width * 0.8); elide: Text.ElideRight
+            text: raiz.nombreTitulo(col.actual.nombre); color: "white"
+            font.family: raiz.familia; font.pixelSize: px(80); font.weight: Font.Bold; font.capitalization: Font.Capitalize
+        }
+        Text {
+            visible: raiz.lista.length > 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: Math.round(col.actual.dur || 0) + " s · " + (col.actual.planos || 0) + " planos · " + raiz.ritmo(col.actual)
+            color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(32)
+        }
+        Row {
+            visible: raiz.lista.length > 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: px(20)
+            Boton {
+                escala: raiz.escala; familia: raiz.familia
+                principal: raiz.usada(carrusel.currentIndex)
+                icono: raiz.usada(carrusel.currentIndex) ? "palomita" : "check"
+                texto: raiz.usada(carrusel.currentIndex) ? "En uso" : "Usar en el video"
+                onClic: raiz.accion("marcar", col.actual.nombre || "")
+            }
+            Boton {
+                escala: raiz.escala; familia: raiz.familia
+                icono: "play"; texto: "Vista previa"
+                onClic: raiz.accion("ver", col.actual.nombre || "")
+            }
         }
 
         // ---------------------------------------------------------------- sin plantillas: la invitacion a soltar
@@ -122,110 +188,104 @@ Item {
             }
         }
 
-        // ---------------------------------------------------------------- el carrusel de portadas 9:16
-        // (1.8.5, la persona: «el slider más grande») portadas de 350 x 622 (antes 290 x 516; mas grandes ya no cabe
-        // la pagina en la ventana de 1240 x 860 y salia barra de desplazamiento) y las de los lados
-        // mas presentes; las flechas del teclado ya llegan (el carrusel toma el foco al tocarlo o al entrar)
+        // ---------------------------------------------------------------- el ABANICO de portadas 9:16
+        // (1-dic, 1.9.29, la persona eligio la propuesta 6 «Abanico» de 10) las portadas abiertas como cartas en un
+        // arco: la del frente arriba, derecha y grande; las demas bajan, se inclinan hacia afuera y se oscurecen.
+        // Mismo manejo que el carrusel de antes: clic en una de los lados, arrastrar, la rueda o las flechas.
         PathView {
             id: carrusel
             objectName: "carrusel"
             visible: raiz.lista.length > 0
-            width: col.width; height: visible ? px(650) : 0
+            width: col.width; height: visible ? px(690) : 0
             focus: true
             activeFocusOnTab: true
             model: raiz.lista
-            // (1.8.5) siempre un numero impar a la vista: con 4, la del centro y una a cada lado (con 4 a la vista
-            // quedaba chueco: dos a la izquierda, una a la derecha)
-            pathItemCount: count >= 5 ? 5 : (count === 4 ? 3 : Math.max(1, count))
+            // siempre impar a la vista (la del frente al centro); con pocas, el arco se encoge para no separarlas
+            pathItemCount: count >= 7 ? 7 : (count === 2 ? 2 : Math.max(1, count % 2 ? count : count - 1))
             preferredHighlightBegin: 0.5; preferredHighlightEnd: 0.5
             highlightRangeMode: PathView.StrictlyEnforceRange
-            highlightMoveDuration: 320
+            highlightMoveDuration: 420
             interactive: count > 1
             function ir(i) { forceActiveFocus(); if (i >= 0 && i < count && i !== currentIndex) currentIndex = i }
             Keys.onLeftPressed: ir((currentIndex - 1 + count) % count)
             Keys.onRightPressed: ir((currentIndex + 1) % count)
-            // (1.8.5) Enter o espacio: usar / dejar la del centro
             Keys.onReturnPressed: raiz.accion("marcar", (raiz.lista[currentIndex] || {}).nombre || "")
             Keys.onEnterPressed: raiz.accion("marcar", (raiz.lista[currentIndex] || {}).nombre || "")
             Keys.onSpacePressed: raiz.accion("marcar", (raiz.lista[currentIndex] || {}).nombre || "")
 
-            // (1.8.5) con 3 a la vista, el camino mas corto: las de los lados junto a la del centro (no en las orillas)
-            readonly property real orilla: pathItemCount >= 5 ? 0 : width * 0.16
+            readonly property real alto: px(500)                     // la portada del frente (281 x 500)
+            readonly property real k: Math.min(1, pathItemCount / 7)  // con menos portadas, menos arco
+            readonly property real medio: (width / 2 - px(60)) * k
+            readonly property real yC: alto / 2 + px(20)
+            readonly property real yE: yC + px(175) * k
+            readonly property real giro: 18 * k
             path: Path {
-                startX: carrusel.orilla; startY: carrusel.height / 2
-                PathAttribute { name: "esc"; value: 0.70 }
-                PathAttribute { name: "opa"; value: 0.42 }
+                startX: carrusel.width / 2 - carrusel.medio; startY: carrusel.yE
+                PathAttribute { name: "esc"; value: 0.84 }
+                PathAttribute { name: "giro"; value: -carrusel.giro }
+                PathAttribute { name: "osc"; value: 0.55 }
                 PathAttribute { name: "capa"; value: 0 }
-                PathLine { x: carrusel.width / 2; y: carrusel.height / 2 }
+                PathQuad { x: carrusel.width / 2; y: carrusel.yC
+                    controlX: carrusel.width / 2 - carrusel.medio * 0.46; controlY: carrusel.yC }
                 PathAttribute { name: "esc"; value: 1.0 }
-                PathAttribute { name: "opa"; value: 1.0 }
+                PathAttribute { name: "giro"; value: 0 }
+                PathAttribute { name: "osc"; value: 0 }
                 PathAttribute { name: "capa"; value: 10 }
-                PathLine { x: carrusel.width - carrusel.orilla; y: carrusel.height / 2 }
-                PathAttribute { name: "esc"; value: 0.70 }
-                PathAttribute { name: "opa"; value: 0.42 }
+                PathQuad { x: carrusel.width / 2 + carrusel.medio; y: carrusel.yE
+                    controlX: carrusel.width / 2 + carrusel.medio * 0.46; controlY: carrusel.yC }
+                PathAttribute { name: "esc"; value: 0.84 }
+                PathAttribute { name: "giro"; value: carrusel.giro }
+                PathAttribute { name: "osc"; value: 0.55 }
                 PathAttribute { name: "capa"; value: 0 }
             }
             delegate: Portada {
                 dato: modelData
+                width: Math.round(carrusel.alto * 9 / 16); height: carrusel.alto
                 centro: PathView.isCurrentItem
                 usada: raiz.marcadas.indexOf(modelData.nombre) >= 0
                 scale: PathView.esc === undefined ? 1 : PathView.esc
-                opacity: PathView.opa === undefined ? 1 : PathView.opa
+                rotation: PathView.giro === undefined ? 0 : PathView.giro
+                oscuro: PathView.osc === undefined ? 0 : PathView.osc
                 z: PathView.capa === undefined ? 0 : PathView.capa
                 onTocar: { carrusel.forceActiveFocus(); if (centro) raiz.accion("marcar", modelData.nombre); else carrusel.ir(index) }
             }
         }
 
-        // lo de la del centro: nombre, planos y usarla o dejarla
-        Item {
-            visible: raiz.lista.length > 0
-            id: infoCentro
-            width: col.width; height: visible ? px(120) : 0
-            readonly property var actual: raiz.lista[carrusel.currentIndex] || ({})
-            Column {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: px(8)
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: px(26)
-                    Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        Text { text: raiz.nombreBonito(infoCentro.actual.nombre); color: "white"
-                            font.family: raiz.familia; font.pixelSize: px(40); font.weight: Font.Bold
-                            font.capitalization: Font.Capitalize; elide: Text.ElideRight; width: Math.min(implicitWidth, col.width * 0.5) }
-                        Text { text: (infoCentro.actual.planos || 0) + " planos · "
-                                     + Math.round(infoCentro.actual.dur || 0) + " s"
-                            color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(28) }
-                    }
-                    Boton {
-                        anchors.verticalCenter: parent.verticalCenter
-                        escala: raiz.escala; familia: raiz.familia
-                        principal: raiz.usada(carrusel.currentIndex)
-                        icono: raiz.usada(carrusel.currentIndex) ? "palomita" : "check"
-                        texto: raiz.usada(carrusel.currentIndex) ? "Usada en el tráiler" : "Usar en el tráiler"
-                        onClic: raiz.accion("marcar", (raiz.lista[carrusel.currentIndex] || {}).nombre || "")
+        // abajo, en pastillas: las opciones (para todas las plantillas) y «Agregar plantilla»
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: px(16)
+            Repeater {
+                model: raiz.lista.length > 0 ? raiz.opcionesL : []      // sin plantillas las opciones aun no sirven
+                Rectangle {
+                    height: px(68); width: filaO.implicitWidth + px(44); radius: height / 2
+                    color: Qt.rgba(1, 1, 1, 0.05); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+                    Row { id: filaO; anchors.centerIn: parent; spacing: px(14)
+                        Image { anchors.verticalCenter: parent.verticalCenter; width: px(30); height: width
+                            source: "image://icono/" + raiz.iconoOpcion(modelData.clave) + "/9DB0B6/" + width
+                            sourceSize: Qt.size(width * 4, height * 4) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: raiz.textoOpcion(modelData)
+                            color: "#E5ECEE"; font.family: raiz.familia; font.pixelSize: px(28) }
+                        Interruptor { anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala * 0.72; si: modelData.si
+                            onCambiado: (si) => raiz.accion("opcion", { "clave": modelData.clave, "si": si }) }
                     }
                 }
             }
-        }
-
-        // los puntos: donde esta la del centro (y en verde las usadas)
-        Row {
-            visible: raiz.lista.length > 1
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: px(12)
-            Repeater {
-                model: carrusel.count
-                Rectangle {
-                    height: px(12); radius: height / 2
-                    width: index === carrusel.currentIndex ? px(44) : px(12)
-                    color: index === carrusel.currentIndex ? "#3BEE9F"
-                         : (raiz.usada(index) ? Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.55) : Qt.rgba(1, 1, 1, 0.25))
-                    Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                    Behavior on color { ColorAnimation { duration: 220 } }
-                    MouseArea { anchors.fill: parent; anchors.margins: -px(8); cursorShape: Qt.PointingHandCursor
-                        onClicked: carrusel.ir(index) }
-                }
+            Rectangle {
+                id: agregar
+                height: px(68); width: filaA.implicitWidth + px(48); radius: height / 2
+                color: zonaA.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05)
+                Behavior on color { ColorAnimation { duration: 160 } }
+                border.width: 1; border.color: Qt.rgba(1, 1, 1, zonaA.containsMouse ? 0.22 : 0.10)
+                scale: zonaA.pressed ? 0.96 : 1
+                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Row { id: filaA; anchors.centerIn: parent; spacing: px(12)
+                    Image { anchors.verticalCenter: parent.verticalCenter; width: px(30); height: width
+                        source: "image://icono/carpeta/F1F5F6/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Agregar plantilla"; color: "#F1F5F6"
+                        font.family: raiz.familia; font.pixelSize: px(28); font.weight: Font.DemiBold } }
+                MouseArea { id: zonaA; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: raiz.accion("agregar", 0) }
             }
         }
     }
@@ -279,6 +339,7 @@ Item {
         property var dato: ({})
         property bool centro: false
         property bool usada: false
+        property real oscuro: 0          // (1.9.29) las del abanico se oscurecen hacia las orillas
         signal tocar()
         width: px(350); height: px(622)
         HoverHandler { id: hvP }
@@ -337,6 +398,7 @@ Item {
                         GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.16) }
                         GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) } }
                 }
+                Rectangle { anchors.fill: parent; color: "black"; opacity: c.oscuro }
                 // sin portada: el icono
                 Image {
                     visible: !c.dato.portada
@@ -353,7 +415,7 @@ Item {
                     anchors.bottom: parent.bottom; anchors.bottomMargin: px(22)
                     text: raiz.nombreBonito(c.dato.nombre); elide: Text.ElideRight; color: "white"
                     font.family: raiz.familia; font.pixelSize: px(30); font.weight: Font.DemiBold; font.capitalization: Font.Capitalize
-                    opacity: c.centro ? 0 : 1              // en la del centro el nombre va debajo, en grande
+                    visible: false                         // (1.9.29, abanico) el nombre va arriba, en grande
                     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 }
             }
@@ -369,6 +431,8 @@ Item {
                     source: "image://icono/palomita/04150D/" + width; sourceSize: Qt.size(width * 4, height * 4) }
             }
         }
-        MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: c.tocar() }
+        // (1-dic, 1.9.29, la persona: «con doble clic reproduce la plantilla») doble clic = su video en un popup
+        MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: c.tocar()
+            onDoubleClicked: raiz.accion("ver", c.dato.nombre) }
     }
 }

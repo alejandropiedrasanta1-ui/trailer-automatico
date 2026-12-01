@@ -50,7 +50,7 @@ LUMA_MEDIOS = 0.32                          # tope de la limpieza de luz fuera d
 # (26-nov, más tarde, la persona tras ver la muestra: «quita el UltraSharpen y solo deja la nitidez en 15») la nitidez
 # vuelve a ser la del programa, suave: 0,15 en todos los niveles (0,10 en el de más ruido, como antes, para no marcar
 # el grano); el UltraSharpen queda APAGADO (TRAILER_ULTRA=1 lo enciende para probar).
-NITIDEZ = {1: (0.15, 0.004), 2: (0.15, 0.005), 3: (0.15, 0.007), 4: (0.15, 0.010), 5: (0.10, 0.014)}
+NITIDEZ = {1: (0.22, 0.004), 2: (0.20, 0.005), 3: (0.18, 0.007), 4: (0.15, 0.010), 5: (0.10, 0.014)}   # (1.9.28: 0,15 -> 0,22/0,20/0,18 en las limpias, «más nitidez»; las ruidosas igual)
 TOPE_NITIDEZ = 0.035
 # UltraSharpen de DaVinci Studio (ResolveFX). DaVinci 21 deja AÑADIR un efecto a un clip por la API
 # (TimelineItem.AddEffect("ofx", id), ids en Resolve.GetEffectsList) pero NO cambiar sus valores: entra con los de
@@ -95,7 +95,12 @@ def nitidez_davinci(item):
     except Exception:
         return False
 NIVEL_SIN_MEDIDA = 2                        # si un video no se pudo medir
-DRX_DESDE = 3                               # (1.9.3) el ajuste de DaVinci guardado, desde «ruido medio» (N3)
+# (1.9.3) el ajuste de DaVinci guardado, desde «ruido medio» (N3); (1.9.28, la persona: «solo en tomas ruidosas»)
+# desde «ruido alto» (N4): en la boda del 14-nov N3 era el 29 % de las tomas y el temporal casi duplica el render;
+# N4-N5 son el 3 % (GoPro/celular de noche). Las de N1-N3 llevan el DCTL del programa (liviano).
+# (1.9.28, mas tarde, la persona: «que tenga reducción de ruido a cada toma, no importa si es de día o de noche») EN
+# TODAS: el ajuste de DaVinci desde N1. El render tarda mas (el temporal casi lo duplica).
+DRX_DESDE = 1
 # (1.9.6, «como la foto del evento, con esa claridad y nitidez») las variantes «nítidas» (plantilla del tráiler)
 NITIDO_X, NITIDO_TOPE_X, CLARIDAD_NITIDO = 1.0, 1.0, 0.45   # (26-nov) la nitidez ya no se multiplica en las plantillas
 #                                                             (era 1,8 y 1,6): 0,15 en todo, como pidió la persona
@@ -113,9 +118,44 @@ def ruta_resolve(n, nitido=False):
     return "MCP/" + archivo(n, nitido) if int(n) > 0 else RUTA_RESOLVE
 
 
+# (1.9.28, 1-dic) el ajuste DE FABRICA que viaja con el programa (si la persona no guardo el suyo, va este): SOLO un
+# nodo con la reduccion de ruido de DaVinci que eligio la persona en la toma mas ruidosa de la boda 14-nov (VIDEO 069).
+# (1-dic, tarde, la persona: «aunque tarde más no importa… debe quedar hermosamente bien; para todos los videos y
+# plantillas, este es el primer nodo») con ULTRANR: temporal 4 cuadros, Mejor calidad, rango Amplia, Lum/Crom 12,4,
+# Mov 50, Combinar 2,2; espacial UltraNR (IA) con su perfil de ruido analizado (Lum 12,1 / Crom 9,6), Combinar 2,0.
+# Medido en la 069: ruido 2,44 -> 0,86 con el mismo detalle y menos grano en las texturas; el render tarda ~2,6x.
+# (Los de antes, sin UltraNR y el del clip 089, quedan en datos/ruido_davinci/anteriores.)
+# «Quitar ruido» ENCENDIDO = este nodo en TODAS las tomas de video (horizontal, vertical 9:16, plantillas, de dia y de
+# noche); APAGADO = ninguna toma lleva reduccion de ruido (ni la de DaVinci ni la del DCTL).
+RUTA_DRX_FABRICA = os.path.join(rutas.RECURSOS, "ruido", "ruido_fabrica.drx")
+
+
+HERRAMIENTAS_NITIDEZ = ("desenfoque", "blur", "nitidez", "sharpen", "ultrasharpen", "enfoque")
+
+
+def drx_trae_nitidez(drx):
+    """(1.9.28) True si el ajuste de DaVinci guardado trae su propia nitidez (lo dice su .json: las herramientas del
+    nodo al capturarlo)."""
+    import json
+    try:
+        with open(os.path.splitext(drx)[0] + ".json", encoding="utf-8") as f:
+            info = json.load(f)
+    except Exception:
+        return False
+    if "nitidez" in info:
+        return bool(info["nitidez"])
+    return any(any(k in str(t).lower() for k in HERRAMIENTAS_NITIDEZ) for t in info.get("herramientas") or [])
+
+
 def drx_activo(intensidad=DEFECTO):
-    """Ruta del ajuste de ruido de DaVinci guardado, o None si no hay o si «Quitar ruido» esta en 0."""
-    return RUTA_DRX if int(intensidad) > 0 and os.path.isfile(RUTA_DRX) else None
+    """Ruta del ajuste de ruido de DaVinci guardado (el de la persona o, si no hay, el de fabrica con UltraNR), o None
+    si no hay ninguno o si «Quitar ruido» esta en 0."""
+    if int(intensidad) <= 0:
+        return None
+    for r in (RUTA_DRX, RUTA_DRX_FABRICA):
+        if os.path.isfile(r):
+            return r
+    return None
 
 
 def estado_davinci():
@@ -379,12 +419,135 @@ def fuente(n, nitido=False):
     return texto
 
 
+# ------------------------------------------------------------------------------------------------ NITIDEZ (2.º paso)
+# (1-dic, la persona: «crea en ajustes el botón de nitidez… en base a la reducción de ruido que ya se hizo, empieza
+# desde esa base para crear nitidez… que se enfoque bien») Ajustes > «Nitidez» (estado «nitidez», encendido de
+# fabrica; TRAILER_NITIDEZ=0/1 manda para probar). Va en el LUT del nodo 1, DESPUES de UltraNR (DaVinci aplica el LUT
+# tras su reduccion de ruido en el mismo nodo). Solo la luz; el detalle fino que no pasa de UMBRAL (grano) no sube;
+# lo ya muy contrastado sube poco (RODILLA: follaje); nunca pasa del min/max de sus 3x3 vecinos mas HALO (sin halos);
+# la mitad en la piel y menos en las sombras.
+# MEDIDO sobre UltraNR (boda 14-nov, 069/018/074, mismos cuadros; ruido Immerkaer x1000, detalle p99 del gradiente,
+# halo = sobreimpulso x1000 junto a los bordes): elegida la «media» = detalle +7/+12/+12 %, zonas lisas 0,62/0,42/0,53
+# (el original 1,81/0,71/0,85), halo 0,11/0,84/1,16. UltraSharpen de fabrica: detalle +30 % pero halo 4,2-5,2 y grano
+# de vuelta; «Más nítido» de DaVinci: halo 5,8 y lisas 1,23; «Nitidez de bordes» +0 % con halo 1,8; «Atenuación y
+# nitidez» suaviza (-3 %); «Destaque de textura» de fabrica no cambia nada. La «fuerte» (CANT 1,40): +11/+18/+17 % con
+# halo 0,24/1,56/2,16 y el grano de las lisas como el original.
+NITIDEZ_ARCHIVO = "XV_NITIDEZ.dctl"
+NITIDEZ_ARCHIVO_CLARIDAD = "XV_NITIDEZ_CLARIDAD.dctl"     # plantillas «nítidas»: la misma + la claridad de 1.9.6
+NITIDEZ_VALORES = {"CANT": 0.95, "SIGMA": 1.0, "UMBRAL": 0.004, "HALO": 0.12, "PIEL": 0.55, "RODILLA": 0.06}
+# (1-dic, la persona: «que se enfoque bien, que no haya tomas borrosas» -> «sí») los planos UN POCO BLANDOS (enfoque del
+# tramo entre FOCO_ABS_MIN y FOCO_ABS_BIEN del tipico de la mejor camara: build_trailers.plano_blando; los de menos ya
+# quedan fuera) llevan la «fuerte»: medida sobre UltraNR +11/+18/+17 % de detalle, halo 0,24-2,2 (el doble que la media,
+# aun la mitad que UltraSharpen); en una toma nitida subia el grano de las lisas al del original, por eso solo en las
+# blandas, donde hay menos detalle fino que exagerar.
+NITIDEZ_ARCHIVO_FUERTE = "XV_NITIDEZ_FUERTE.dctl"
+NITIDEZ_VALORES_FUERTE = dict(NITIDEZ_VALORES, CANT=1.40, RODILLA=0.07)
+_NIT_CACHE = {"t": 0.0, "v": True}
+
+
+def nitidez_activa():
+    """¿Va la nitidez? (Ajustes > «Nitidez»; leido del estado como mucho cada 10 s)."""
+    import time
+    if os.environ.get("TRAILER_NITIDEZ") in ("0", "1"):
+        return os.environ["TRAILER_NITIDEZ"] == "1"
+    if time.time() - _NIT_CACHE["t"] > 10:
+        try:
+            import motor
+            _NIT_CACHE["v"] = motor.leer_estado().get("nitidez", True) is not False
+        except Exception:
+            _NIT_CACHE["v"] = True
+        _NIT_CACHE["t"] = time.time()
+    return _NIT_CACHE["v"]
+
+
+def ruta_nitidez(claridad=False, blanda=False):
+    if blanda and not claridad:
+        return "MCP/" + NITIDEZ_ARCHIVO_FUERTE
+    return "MCP/" + (NITIDEZ_ARCHIVO_CLARIDAD if claridad else NITIDEZ_ARCHIVO)
+
+
+NITIDEZ_PLANTILLA = r"""// XV - NITIDEZ (segundo paso, despues de quitar el ruido): solo luz, sin halos, sin realzar el grano
+__CONSTANT__ float CANT = @CANT@f;      // fuerza del realce
+__CONSTANT__ float SIGMA = @SIGMA@f;    // radio (px de la linea)
+__CONSTANT__ float UMBRAL = @UMBRAL@f;  // por debajo: grano, no se realza
+__CONSTANT__ float HALO = @HALO@f;      // cuanto puede pasar del min/max de sus vecinos (fraccion del rango)
+__CONSTANT__ float PIEL = @PIEL@f;      // fuerza en la piel
+__CONSTANT__ float RODILLA = @RODILLA@f;// el detalle grande (follaje, bordes duros) sube poco
+__CONSTANT__ float CLARIDAD = @CLARIDAD@f;
+
+__DEVICE__ float lum(float r, float g, float b) { return 0.2126f * r + 0.7152f * g + 0.0722f * b; }
+
+__DEVICE__ float3 transform(int p_Width, int p_Height, int p_X, int p_Y, __TEXTURE__ p_TexR, __TEXTURE__ p_TexG, __TEXTURE__ p_TexB)
+{
+    float r0 = _tex2D(p_TexR, p_X, p_Y);
+    float g0 = _tex2D(p_TexG, p_X, p_Y);
+    float b0 = _tex2D(p_TexB, p_X, p_Y);
+    float y0 = lum(r0, g0, b0);
+    float s = 0.0f, w = 0.0f, mn = y0, mx = y0;
+    float inv = 1.0f / (2.0f * SIGMA * SIGMA);
+    for (int dy = -2; dy <= 2; dy++)
+    {
+        for (int dx = -2; dx <= 2; dx++)
+        {
+            int x = p_X + dx; int y = p_Y + dy;
+            x = x < 0 ? 0 : (x >= p_Width ? p_Width - 1 : x);
+            y = y < 0 ? 0 : (y >= p_Height ? p_Height - 1 : y);
+            float yy = lum(_tex2D(p_TexR, x, y), _tex2D(p_TexG, x, y), _tex2D(p_TexB, x, y));
+            float wk = _expf(-(float)(dx * dx + dy * dy) * inv);
+            s += wk * yy; w += wk;
+            if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) { mn = _fminf(mn, yy); mx = _fmaxf(mx, yy); }
+        }
+    }
+    float d = y0 - s / w;
+    float a = _fabs(d);
+    float dc = d * _saturatef((a - UMBRAL) / UMBRAL);
+    dc = dc / (1.0f + _fabs(dc) / RODILLA);
+    float mxc = _fmaxf(r0, _fmaxf(g0, b0)), mnc = _fminf(r0, _fminf(g0, b0));
+    float sat = (mxc - mnc) / _fmaxf(mxc, 1e-4f);
+    float piel = (r0 > g0 && g0 > b0) ? _saturatef(1.0f - _fabs(sat - 0.33f) / 0.22f) * _saturatef((y0 - 0.12f) / 0.10f) : 0.0f;
+    float sombra = _saturatef((0.18f - y0) / 0.12f);
+    float k = CANT * (1.0f - (1.0f - PIEL) * piel) * (1.0f - 0.6f * sombra);
+    float yf = y0 + k * dc;
+    float m = HALO * (mx - mn) + 0.002f;
+    yf = _clampf(yf, mn - m, mx + m);
+    if (CLARIDAD > 0.0f)
+    {
+        int rr = p_Width > 2600 ? 24 : 12;
+        float sl = 0.0f;
+        for (int q = 0; q < 8; q++)
+        {
+            float ang = 0.785398f * (float)q;
+            int xa = p_X + (int)(rr * _cosf(ang));
+            int ya = p_Y + (int)(rr * _sinf(ang));
+            xa = xa < 0 ? 0 : (xa >= p_Width ? p_Width - 1 : xa);
+            ya = ya < 0 ? 0 : (ya >= p_Height ? p_Height - 1 : ya);
+            sl += lum(_tex2D(p_TexR, xa, ya), _tex2D(p_TexG, xa, ya), _tex2D(p_TexB, xa, ya));
+        }
+        float medio = _saturatef(1.0f - _fabs(yf - 0.45f) / 0.35f);
+        yf = yf + _clampf(CLARIDAD * medio * (yf - sl / 8.0f), -0.06f, 0.06f);
+    }
+    float dl = yf - y0;
+    return make_float3(r0 + dl, g0 + dl, b0 + dl);
+}
+"""
+
+
+def fuente_nitidez(claridad=0.0, valores=None):
+    t = NITIDEZ_PLANTILLA.replace("@CLARIDAD@", "%.3f" % claridad)
+    for k, v in (valores or NITIDEZ_VALORES).items():
+        t = t.replace("@%s@" % k, "%.4f" % v)
+    return t
+
+
 def escribir(intensidad, copia_en=None):
     """Escribe los DCTL de los 5 niveles (y el de siempre) en la carpeta de LUTs de Resolve, y una copia opcional.
     Devuelve la ruta del de siempre."""
     textos = {archivo(n): fuente(n) for n in NIVELES}
     textos.update({archivo(n, True): fuente(n, True) for n in NIVELES})      # (1.9.6) las «nítidas»
     textos[archivo(0)] = TRANSPARENTE                            # cuando el ruido lo quita DaVinci (ajuste guardado)
+    textos[NITIDEZ_ARCHIVO] = fuente_nitidez()                   # (1-dic) el 2.º paso, tras UltraNR
+    textos[NITIDEZ_ARCHIVO_FUERTE] = fuente_nitidez(0.0, NITIDEZ_VALORES_FUERTE)   # los planos un poco blandos
+    textos[NITIDEZ_ARCHIVO_CLARIDAD] = fuente_nitidez(CLARIDAD_NITIDO * NITIDO_POR_NIVEL[1])
     textos[ARCHIVO] = fuente(nivel_para(None, intensidad))       # lineas de versiones anteriores: nivel 2 +- el control
     for d in [DIR_LUT_MCP] + ([copia_en] if copia_en else []):
         os.makedirs(d, exist_ok=True)
@@ -402,7 +565,7 @@ def es_video(item):
     return not ruta.endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".heic", ".webp"))
 
 
-def aplicar(item, intensidad, medida=None, drx=None, nitido=False):
+def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False):
     """Pone la reduccion de ruido de un clip. Devuelve como quedo: "davinci", el nivel (0 a 5) o None si no se pudo.
     Con `drx` (el ajuste de DaVinci guardado) se aplica ese grado y el DCTL del nodo 1 queda transparente; si DaVinci
     no lo acepta, el clip sigue con el filtro del programa. El nodo 1 lleva tambien la igualacion de color (CDL), que
@@ -410,18 +573,33 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False):
     g = item.GetNodeGraph()
     if g is None:
         return None
-    nitidez_davinci(item)                        # (1.9.11) la nitidez: el UltraSharpen de DaVinci, no la del DCTL
-    # (1.9.3) el ruido de DaVinci (temporal: el mas limpio y el mas caro de renderizar) solo donde hace falta, en las
-    # tomas medidas con ruido medio o mas; las limpias siguen con el DCTL del programa (liviano)
-    if drx and int(intensidad) > 0 and nivel_para(medida, intensidad) >= DRX_DESDE:
+    nit = nitidez_activa()
+    if int(intensidad) <= 0:
+        # (1-dic, la persona: «si desactivo ese botón ya no quita el ruido en ninguna toma») APAGADO: el nodo 1 sin
+        # reduccion, sin el ajuste de DaVinci; solo la nitidez si su boton esta encendido
+        ok = g.SetLUT(1, ruta_nitidez(nitido, blanda) if nit else "MCP/" + archivo(0))
+        g.SetNodeLabel(1, "2 BALANCE Y EXPOSICION (SIN QUITAR RUIDO%s)" % (
+            (", CON NITIDEZ FUERTE" if blanda and not nitido else ", CON NITIDEZ") if nit else ""))
+        g.SetNodeEnabled(1, True)
+        return 0 if ok else None
+    if nit:
+        nitidez_davinci(item)                    # (1.9.11) el UltraSharpen de DaVinci: apagado de fabrica (TRAILER_ULTRA)
+    # (1.9.3) el ruido de DaVinci solo en las tomas con ruido medio o mas; (1-dic) DRX_DESDE = 1: en TODAS las tomas de
+    # video, con el ajuste guardado (UltraNR de fabrica)
+    if drx and nivel_para(medida, intensidad) >= DRX_DESDE:
         try:
             aplicado = g.ApplyGradeFromDRX(drx, 0)
         except Exception:
             aplicado = False
         if aplicado:
             g = item.GetNodeGraph() or g
-            g.SetLUT(1, "MCP/" + archivo(0))
-            g.SetNodeLabel(1, ETIQUETA_DAVINCI)
+            # (1-dic) SEGUNDO PASO, la nitidez, en el LUT del MISMO nodo: DaVinci lo aplica DESPUES de su reduccion de
+            # ruido (medido: un damero de 1 px puesto por DCTL sale intacto con UltraNR + temporal), o sea sobre la
+            # imagen ya limpia. Con el boton «Nitidez» apagado, o si el ajuste guardado YA trae nitidez de DaVinci,
+            # transparente: nunca dos nitideces juntas
+            g.SetLUT(1, ruta_nitidez(nitido, blanda) if nit and not drx_trae_nitidez(drx) else "MCP/" + archivo(0))
+            g.SetNodeLabel(1, ETIQUETA_DAVINCI + ((" + NITIDEZ FUERTE" if blanda and not nitido else " + NITIDEZ")
+                                                  if nit else ""))
             g.SetNodeEnabled(1, True)
             return "davinci"
     n = nivel_para(medida, intensidad)

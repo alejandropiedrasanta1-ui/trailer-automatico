@@ -36,6 +36,66 @@ def vram_gb():
         return 0.0
 
 
+# (1.9.28, la persona: «que aprovechen la máquina al máximo con IAs pequeñas, no una grande que solo ocupe espacio y
+# rendimiento») las IAs chicas (vista ligera = CLIP + YuNet, caras, emocion, Whisper) van siempre; la grande (Gemma 4,
+# ~9 GB de video) SOLO con tarjeta de GRANDE_MIN_GB o mas y GRANDE_LIBRE_GB libres al empezar (con DaVinci abierto la
+# tarjeta suele estar llena y Gemma se desbordaba a la RAM: 5-10 veces mas lenta y la PC trabada).
+GRANDE_MIN_GB = 12.0
+GRANDE_LIBRE_GB = 10.0
+
+
+def vram_libre_gb():
+    """Memoria de video LIBRE ahora (GB) de la NVIDIA con mas libre, por NVML (sin abrir procesos); None si no se sabe."""
+    if os.environ.get("TRAILER_VRAM_LIBRE_GB"):
+        try:
+            return float(os.environ["TRAILER_VRAM_LIBRE_GB"])
+        except ValueError:
+            pass
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        class _Mem(ctypes.Structure):
+            _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
+        nv = ctypes.WinDLL(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvml.dll"))
+        if nv.nvmlInit_v2() != 0:
+            return None
+        try:
+            n = ctypes.c_uint(0)
+            if nv.nvmlDeviceGetCount_v2(ctypes.byref(n)) != 0:
+                return None
+            libre = []
+            for i in range(n.value):
+                h, m = ctypes.c_void_p(), _Mem()
+                if nv.nvmlDeviceGetHandleByIndex_v2(i, ctypes.byref(h)) == 0 and \
+                        nv.nvmlDeviceGetMemoryInfo(h, ctypes.byref(m)) == 0:
+                    libre.append(m.free / 1024.0 ** 3)
+            return max(libre) if libre else None
+        finally:
+            nv.nvmlShutdown()
+    except Exception:
+        return None
+
+
+def ia_grande():
+    """(1.9.28) ¿Se puede cargar la IA grande (Gemma 4)? -> (bool, motivo). TRAILER_IA_GRANDE=1|0 lo fuerza."""
+    f = os.environ.get("TRAILER_IA_GRANDE", "").strip()
+    if f in ("0", "1"):
+        return f == "1", "forzado"
+    if liviano():
+        return False, "equipo liviano"
+    if os.name != "nt":
+        return True, "Mac"
+    v = vram_gb()
+    if v < GRANDE_MIN_GB:
+        return False, "tarjeta de %.0f GB (pide %.0f)" % (v, GRANDE_MIN_GB)
+    libre = vram_libre_gb()
+    if libre is not None and libre < GRANDE_LIBRE_GB:
+        return False, "solo %.1f GB de video libres (DaVinci u otro programa la usa)" % libre
+    return True, "%.0f GB de video" % v
+
+
 def perfil():
     if _hecho["perfil"]:
         return _hecho["perfil"]

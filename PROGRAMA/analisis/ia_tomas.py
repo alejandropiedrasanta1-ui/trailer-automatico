@@ -82,6 +82,20 @@ FRASES = (
     (None, "a photo of a person talking"),
     (None, "a photo of a photographer holding a camera"),
 )
+# (1.9.28) GENTE: cuanto de cada cuadro es de PERSONAS (CLIP, suave contra cosas sin nadie). MEDIDO en el de 1 min de la
+# boda 14-nov: 43-48 de 60 s eran sillas vacias, el arco, letreros, el vestido colgado (lo quieto y nitido gana al
+# puntaje); un video de evento cuenta lo que hace la GENTE
+GENTE_SI = ("a photo of people at a wedding or party", "a photo of a bride", "a close-up photo of a person's face",
+            "a photo of a couple", "a photo of guests dancing or celebrating", "a photo of a person getting ready")
+GENTE_NO = ("a photo of empty chairs", "a photo of decorations without people", "a photo of a dress hanging",
+            "a photo of a sign or a picture frame", "a photo of a cake or a table without people",
+            "a photo of plants, flowers or a garden without people", "a photo of an empty room or venue")
+# (1.9.28) CALIDAD con SigLIP 2 (como CLIP-IQA: cada cuadro contra pares de frases buena / mala; DOVER, que lo hace con
+# una red propia, tiene licencia solo para uso no comercial): 0-1 por cuadro en res["cal"]
+CALIDAD = (("a sharp, in focus, high quality photo", "a blurry, out of focus, low quality photo"),
+           ("a well exposed photo with nice light", "a dark, underexposed or overexposed photo"),
+           ("a clean, clear photo", "a grainy, noisy photo"),
+           ("a well framed, beautiful photo", "a badly framed photo of nothing in particular"))
 MOMENTOS = (("MAQUILLAJE", "a photo of a woman getting ready, makeup and hair styling"),
             ("IGLESIA", "a photo of a religious ceremony inside a church"),
             ("FIESTA", "a photo of a reception party with guests, music and dancing"))
@@ -118,6 +132,47 @@ def _clip_snapshot():
     return None
 
 
+def _siglip_snapshot():
+    """(1.9.28) SigLIP 2 en la cache de Hugging Face (google/siglip2-base-patch16-224, 1,5 GB) o None."""
+    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+        os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+    snaps = os.path.join(hub, "models--google--siglip2-base-patch16-224", "snapshots")
+    try:
+        carpetas = sorted((os.path.join(snaps, d) for d in os.listdir(snaps)), key=os.path.getmtime, reverse=True)
+    except OSError:
+        return None
+    for c in carpetas:
+        if all(os.path.exists(os.path.join(c, f)) for f in ("model.safetensors", "config.json")):
+            return c
+    return None
+
+
+def _snapshot_hf(repo, archivos):
+    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+        os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+    snaps = os.path.join(hub, repo, "snapshots")
+    try:
+        carpetas = sorted((os.path.join(snaps, d) for d in os.listdir(snaps)), key=os.path.getmtime, reverse=True)
+    except OSError:
+        return None
+    return next((c for c in carpetas if all(os.path.exists(os.path.join(c, f)) for f in archivos)), None)
+
+
+def con_voces():
+    """(1.9.28) Huella de voz (WavLM x-vector, hablantes.py) disponible."""
+    return bool(_python() and _clip_snapshot()
+                and _snapshot_hf("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")))
+
+
+def huellas_voz(audios):
+    """(1.9.28) Huella de voz (largo 1) de cada trozo de audio (float32 16 kHz) o None."""
+    import numpy as np
+    if not audios or not _arrancar(None):
+        return None
+    r = _pedir({"voces": [base64.b64encode(np.asarray(a, np.float32).tobytes()).decode("ascii") for a in audios]})
+    return _vectores(r["emb"]) if r else None
+
+
 def con_clip():
     return bool(_python() and _clip_snapshot())
 
@@ -137,7 +192,14 @@ def disponible():
 
 def falta(d):
     x = d.get("ia_tomas") or {}
-    return not d.get("error") and x.get("v") != VERSION
+    if d.get("error"):
+        return False
+    if x.get("v") != VERSION:
+        return True
+    # (1.9.28) sin «gente» (de CLIP) o mirado sin SigLIP 2 y ahora esta: se vuelve a mirar
+    if "gente" not in x and con_clip():
+        return True
+    return not x.get("sig") and os.environ.get("TRAILER_SIGLIP") != "0" and _siglip_snapshot() is not None         and con_clip()
 
 
 # --------------------------------------------------------------------------------------------------- CLIP (GPU)
@@ -192,9 +254,12 @@ def _arrancar_ya(log=None):
         return False
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONIOENCODING="utf-8")
     try:
+        sig = _siglip_snapshot() if os.environ.get("TRAILER_SIGLIP") != "0" else None
+        wav = _snapshot_hf("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json"))
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
                               "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
-                             + (["--cpu"] if CLIP_CPU else []),
+                             + (["--cpu"] if CLIP_CPU else []) + (["--siglip", sig] if sig else [])
+                             + (["--wavlm", wav] if wav else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
     except OSError:
@@ -210,7 +275,9 @@ def _arrancar_ya(log=None):
     h.start()
     h.join(180)                                             # cargar CLIP L/14: ~10 s (la primera vez del disco, mas)
     try:
-        ok = json.loads(r.get("linea") or "{}").get("listo")
+        listo = json.loads(r.get("linea") or "{}")
+        ok = listo.get("listo")
+        _m["siglip"] = bool(listo.get("siglip"))
     except ValueError:
         ok = False
     if not ok:
@@ -262,6 +329,25 @@ def _vectores(lista64):
     return np.stack([np.frombuffer(base64.b64decode(x), np.float16).astype(np.float32) for x in lista64])
 
 
+def _textos_gente():
+    if _m.get("gente") is None:
+        r = _pedir({"textos": list(GENTE_SI) + list(GENTE_NO)})
+        if not r:
+            return None
+        _m["gente"] = _vectores(r["emb"])
+    return _m["gente"]
+
+
+def gente_de(hs):
+    """0-1 por huella de CLIP: cuanto es de personas (contra lo mismo sin nadie)."""
+    import numpy as np
+    t = _textos_gente()
+    if t is None or hs is None:
+        return None
+    pr = _suave(hs @ t.T)
+    return pr[:, :len(GENTE_SI)].sum(axis=1)
+
+
 def _textos():
     if _m["textos"] is None:
         r = _pedir({"textos": [f for _, f in FRASES]})
@@ -272,8 +358,22 @@ def _textos():
     return _m["textos"], _m["momentos"]
 
 
-def _clip(imgs):
-    """(huellas N x 768, notas N) de imagenes RGB (arrays) o (None, None)."""
+def _textos_siglip():
+    """(1.9.28) {"frases", "momentos", "calidad": [(buena, mala)], "escala", "sesgo"} de SigLIP 2 o None."""
+    if _m.get("sig_textos") is None and _m.get("siglip"):
+        r = _pedir({"textos2": [f for _, f in FRASES] + [f for _, f in MOMENTOS] +
+                    [x for par in CALIDAD for x in par]})
+        if r:
+            v = _vectores(r["emb"])
+            a, b = len(FRASES), len(FRASES) + len(MOMENTOS)
+            _m["sig_textos"] = {"frases": v[:a], "momentos": v[a:b], "calidad": v[b:], "escala": r["escala"],
+                                "sesgo": r["sesgo"]}
+    return _m.get("sig_textos")
+
+
+def _clip(imgs, con_sig=None):
+    """(huellas N x 768, notas N) de imagenes RGB (arrays) o (None, None). con_sig: una lista donde quedan las huellas
+    de SigLIP 2 (si esta cargado)."""
     import numpy as np
     from PIL import Image
     hs, ns = [], []
@@ -291,6 +391,8 @@ def _clip(imgs):
             return None, None
         hs.append(_vectores(r["emb"]))
         ns.extend(r.get("nota") or [None] * len(lote))
+        if con_sig is not None and r.get("emb2"):
+            con_sig.append(_vectores(r["emb2"]))
     return (np.concatenate(hs) if hs else None), ns
 
 
@@ -479,9 +581,23 @@ def mirar(d, clip=True, emo=True):
     res["emo"] = [round(e, 3) if e is not None else 0.0 for e in emos]
     hs = None
     if clip:
-        hs, notas = _clip([img for _, img in cuadros])
+        sigs = []
+        hs, notas = _clip([img for _, img in cuadros], sigs)
+        st = _textos_siglip() if sigs else None
+        if hs is not None and st is not None and sum(len(x) for x in sigs) == len(cuadros):
+            # (1.9.28) SigLIP 2, solo la CALIDAD (pares buena / mala). MEDIDO en 256 cuadros de la boda 14-nov: lo peor
+            # fue piso, barridos y desenfoque; lo mejor, detalles nitidos (correlacion con LAION 0,16: mide otra cosa).
+            # Los momentos clave siguen con CLIP: con SigLIP, en 6 cuadros revisados a ojo, CLIP acerto 3 y SigLIP 1
+            sg = np.concatenate(sigs)
+            cal = sg @ st["calidad"].T * st["escala"]
+            dif = cal[:, 0::2] - cal[:, 1::2]
+            res["cal"] = [round(float(x), 3) for x in (1.0 / (1.0 + np.exp(-dif))).mean(axis=1)]
+            res["sig"] = 1
         if hs is not None:
             res["nota"] = [round(n, 2) if n is not None else None for n in notas]
+            g = gente_de(hs)
+            if g is not None:
+                res["gente"] = [round(float(x), 3) for x in g]
             txt, mom = _textos()
             if txt is not None:
                 pr = _suave(hs @ txt.T)

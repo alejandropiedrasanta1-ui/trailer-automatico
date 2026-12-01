@@ -100,7 +100,9 @@ def _leer_imagen(ruta):
         clave = None
     if clave and clave in _LECTURAS:
         return _LECTURAS[clave]
-    filtro = ("[0:v]split=2[a][b];[a]fps=1,scale=480:-2,signalstats,metadata=mode=print:file=-[s];"
+    # (1.9.28) format=yuv420p: la entrega ahora es de 10 bits (entrega/preajuste.py) y signalstats mide en la escala
+    # del video (0-1023): sin esto la saturacion y la luz salian 4 veces mas altas y avisaba «ALTA» sin motivo
+    filtro = ("[0:v]split=2[a][b];[a]fps=1,scale=480:-2,format=yuv420p,signalstats,metadata=mode=print:file=-[s];"
               "[b]scale=320:-2,blackdetect=d=%.2f:pic_th=0.98:pix_th=0.06,freezedetect=n=0.003:d=%.2f[c]"
               % (NEGRO_MIN_S, CONGELADO_MIN_S))
     r = None

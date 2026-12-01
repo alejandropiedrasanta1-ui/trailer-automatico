@@ -667,18 +667,22 @@ def recordar_cache(project):
 
 
 def cache(project, log=print):
-    """Usar los proxies cuando hay + cache de render inteligente y automatica."""
+    """Usar los proxies cuando hay + cache de render inteligente y automatica. (1.9.28) Con «Caché de render para
+    editar» apagado (rutas.cache_activa), el proyecto queda SIN cache de render (no ocupa disco)."""
     recordar_cache(project)
     hechos = []
-    for k, v in (("perfProxyMediaMode", "1"), ("perfRenderCacheMode", "smart"), ("perfAutoRenderCacheEnable", "1"),
-                 ("perfAutoRenderCacheAfterTime", "5"), ("perfAutoRenderCacheTransition", "1"),
-                 ("perfAutoRenderCacheComposite", "1"), ("perfAutoRenderCacheFuEffect", "1")):
+    con_cache = rutas.cache_activa()
+    ajustes = (("perfProxyMediaMode", "1"), ("perfRenderCacheMode", "smart"), ("perfAutoRenderCacheEnable", "1"),
+               ("perfAutoRenderCacheAfterTime", "5"), ("perfAutoRenderCacheTransition", "1"),
+               ("perfAutoRenderCacheComposite", "1"), ("perfAutoRenderCacheFuEffect", "1")) if con_cache else         (("perfProxyMediaMode", "1"), ("perfRenderCacheMode", "none"), ("perfAutoRenderCacheEnable", "0"))
+    for k, v in ajustes:
         try:
             if project.SetSetting(k, v):
                 hechos.append(k)
         except Exception:
             pass
-    log("Proyecto listo para editar: proxies cuando hay y cache de render automatica (%d ajustes)." % len(hechos))
+    log("Proyecto listo para editar: proxies cuando hay y %s (%d ajustes)." % (
+        "cache de render automatica" if con_cache else "SIN cache de render (apagada en Ajustes)", len(hechos)))
     return len(hechos)
 
 

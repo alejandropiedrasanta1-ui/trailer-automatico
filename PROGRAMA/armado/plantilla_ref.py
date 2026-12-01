@@ -429,8 +429,20 @@ def preparar(ruta, seccion=None, avance=None, log=print, nombre=None):
     if not ref:
         paso(5)
         return info
+    import edicion_ref
     for i, hacer in ((1, lambda: info.get("tipos") == TIPOS or tipos_de_plano(info, ref[0], log)),
                      (2, lambda: info.get("textos") == TEXTOS_V or textos_de_la_referencia(info, ref[0], log)),
+                     # (1-dic, 1.9.29, «analiza los captions y las transiciones para replicarlas igual») cada linea
+                     # de sus captions y el color de sus destellos (edicion_ref)
+                     (2, lambda: info.get("captions_v") == edicion_ref.CAPTIONS_V
+                      or edicion_ref.medir_captions(info, ref[0], log)),
+                     (2, lambda: info.get("destellos_v") == edicion_ref.DESTELLOS_V
+                      or edicion_ref.medir_destellos(info, ref[0], log)),
+                     (2, lambda: info.get("fundidos_v") == edicion_ref.FUNDIDOS_V
+                      or edicion_ref.medir_fundidos(info, ref[0], log)),
+                     # (1.9.30, «replícalos tal cual») cada caption recortado de la referencia con su animación
+                     (2, lambda: info.get("recorte_v") == edicion_ref.RECORTE_V
+                      or edicion_ref.recortar_captions(info, ref[0], log)),
                      (3, lambda: info.get("vel") == VEL_V or velocidades(info, ref[0], log)),
                      (4, lambda: info.get("clip") == CLIP_V or huellas_clip(info, ref[0], log))):
         paso(i)
@@ -861,7 +873,7 @@ def al_dia(info, log=print):
     se vuelve a leer de su «referencia» y se guarda; lo demás (nombre, sección, música, portada) no cambia. Devuelve
     el info de hoy (el mismo si ya lo estaba o si no se puede releer). (30-nov) Y con la huella de CLIP de cada plano."""
     if (info.get("detector") == DETECTOR and info.get("tipos") == TIPOS) or not info.get("carpeta"):
-        return _con_clip(info, log)
+        return _con_edicion(_con_clip(info, log), log)
     try:
         ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
         if not ref:
@@ -885,10 +897,39 @@ def al_dia(info, log=print):
             info.get("nombre") or "", len(nuevo["planos"]), len(info.get("planos") or [])))
         nuevo.pop("clip", None)                      # los planos cambiaron: sus huellas se sacan de nuevo
         nuevo["carpeta"] = info["carpeta"]
-        return _con_clip(nuevo, log)
+        return _con_edicion(_con_clip(nuevo, log), log)
     except Exception as ex:
         log("Aviso: no se pudo volver a leer la plantilla «%s» (%s)." % (info.get("nombre") or "", ex))
         return info
+
+
+def _con_edicion(info, log=print):
+    """(1-dic, 1.9.29) Sus captions línea por línea y el color de sus destellos (edicion_ref), si faltan: las
+    plantillas preparadas antes se ponen al día al armar, una vez (se guarda)."""
+    try:
+        import edicion_ref
+        if info.get("captions_v") == edicion_ref.CAPTIONS_V and info.get("destellos_v") == edicion_ref.DESTELLOS_V and \
+                info.get("fundidos_v") == edicion_ref.FUNDIDOS_V and info.get("recorte_v") == edicion_ref.RECORTE_V:
+            return info
+        base = info.get("carpeta") or ""
+        ref = [os.path.join(base, f) for f in os.listdir(base) if f.lower().startswith("referencia.")]             if os.path.isdir(base) else []
+        if not ref:
+            return info
+        if info.get("captions_v") != edicion_ref.CAPTIONS_V:
+            if any(p.get("titulo") for p in info.get("planos") or []):
+                edicion_ref.medir_captions(info, ref[0], log)
+            else:
+                info["captions"], info["captions_v"] = [], edicion_ref.CAPTIONS_V
+        if info.get("destellos_v") != edicion_ref.DESTELLOS_V:
+            edicion_ref.medir_destellos(info, ref[0], log)
+        if info.get("fundidos_v") != edicion_ref.FUNDIDOS_V:
+            edicion_ref.medir_fundidos(info, ref[0], log)
+        if info.get("recorte_v") != edicion_ref.RECORTE_V:
+            edicion_ref.recortar_captions(info, ref[0], log)
+        _guardar_info(info)
+    except Exception as ex:
+        log("Aviso: plantilla «%s»: captions y destellos sin medir (%s)." % (info.get("nombre") or "", ex))
+    return info
 
 
 def lista(todas=False):
@@ -909,6 +950,35 @@ def lista(todas=False):
             except (OSError, ValueError):
                 pass
     return [por_nombre[n] for n in sorted(por_nombre, key=_orden_natural)]
+
+
+# (1-dic, 1.9.29, la persona: «en la página vertical un botón de XV o boda; la de XV solo es 1, el resto es de bodas»)
+# cada plantilla vertical es de una categoria (info «categoria»); sin decirlo, de boda. La pagina muestra las de la
+# categoria elegida (estado «plantillas_categoria», motor.categoria_plantillas) y el armado solo usa esas.
+CATEGORIAS = ("boda", "xv")
+
+
+def categoria(info):
+    c = str((info or {}).get("categoria") or "").strip().lower()
+    return c if c in CATEGORIAS else "boda"
+
+
+def poner_categoria(nombre, cat):
+    """Guarda la categoria de una plantilla de la persona (DATOS/plantillas_ref/<nombre>/info.json). True si quedo."""
+    if cat not in CATEGORIAS:
+        return False
+    ruta = os.path.join(carpeta(), nombre, "info.json")
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            d = json.load(f)
+        d["categoria"] = cat
+        tmp = ruta + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, ruta)
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def _orden_natural(nombre):

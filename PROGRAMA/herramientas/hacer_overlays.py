@@ -8,6 +8,7 @@ internet y sin gastar creditos. Son video sobre NEGRO: en la linea van en una pi
 
     DESTELLO  1,25 s  una banda de luz cruza el cuadro y lo llena en el centro: tapa el corte entre dos momentos
     BRILLOS   4 s     polvo de luz que sube y titila: para el titulo con el nombre y la tarjeta final
+    INTRO_DESTELLO / INTRO_BYN  2 s  (1.9.28) los destellos de esas intros, al ritmo de sus 8 fotos (intro)
 
 Un juego por tipo de evento (el color) y por formato (H 16:9, V 9:16):
     XV: dorado con rosa      BODA: blanco calido      (los demas tipos usan el de XV)
@@ -76,6 +77,47 @@ def brillos(w, h, luz, acento, rng):
         yield np.clip(cuadro * env, 0, 1)
 
 
+# (1.9.28) los destellos de las intros «destello» y «byn» (build_trailers.INTROS), sobre las 8 fotos y los primeros
+# cuadros del video: van en la pista LUZ en «Pantalla» desde el primer cuadro de la intro (overlays.intro). El ritmo es
+# el de la intro: si cambia alla, cambia aqui.
+INTRO_RITMOS = {"DESTELLO": (7, 6, 5, 5, 5, 4, 4, 4), "BYN": (9, 7, 6, 5, 4, 4, 3, 2)}
+INTRO_F = 48                                                      # 40 de fotos + 8 del video
+
+
+def intro(w, h, efecto):
+    """DESTELLO: destello calido en cada corte (0,55 / 0,22 / 0,07) y una luz calida que cruza toda la intro de
+    izquierda a derecha; al entrar el video, destello blanco que se apaga en 6 cuadros. BYN: en cada corte un golpe
+    de luz blanca (0,35 / 0,12) y al entrar el video (a color) el destello blanco. Sobre negro: en «Pantalla» la
+    imagen queda img + luz x (1 - img)."""
+    ritmo = INTRO_RITMOS[efecto]
+    inicios, t = [], 0
+    for n in ritmo:
+        inicios.append(t)
+        t += n
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    oro = np.array([1.0, 0.86, 0.62], np.float32)
+    calida = np.array([1.0, 0.7, 0.35], np.float32)
+    blanco = np.ones(3, np.float32)
+    for f in range(INTRO_F):
+        cuadro = np.zeros((h, w, 3), np.float32)
+        if f < t:
+            i = f - max(a for a in inicios if a <= f)                  # cuadros desde el ultimo corte
+            if efecto == "DESTELLO":
+                d = (0.55, 0.22, 0.07)[i] if i < 3 else 0.0
+                cuadro += d * oro
+                cx = -0.3 + 1.6 * f / float(t)
+                luz = np.exp(-(((x / w - cx) / 0.22) ** 2 + ((y / h - 0.25) / 0.6) ** 2))[..., None]
+                cuadro = 1 - (1 - cuadro) * (1 - 0.22 * luz * calida)
+            else:
+                d = (0.35, 0.12)[i] if i < 2 else 0.0
+                cuadro += d * blanco
+        else:
+            i = f - t
+            seq = (0.85, 0.55, 0.3, 0.15, 0.06, 0.02) if efecto == "DESTELLO" else (0.85, 0.45, 0.2, 0.08)
+            cuadro += (seq[i] if i < len(seq) else 0.0) * blanco
+        yield np.clip(cuadro, 0, 1)
+
+
 def guardar(nombre, w, h, cuadros):
     os.makedirs(DESTINO, exist_ok=True)
     ruta = os.path.join(DESTINO, nombre + ".mp4")
@@ -99,6 +141,11 @@ def main():
                 nombre = "%s_%s_%s" % (tipo, efecto, fmt)
                 ruta, n = guardar(nombre, w, h, fn(w, h, luz, acento, np.random.default_rng(len(nombre) * 7 + n_semilla(nombre))))
                 print("%-22s %3d cuadros  %5.0f KB" % (nombre + ".mp4", n, os.path.getsize(ruta) / 1024.0))
+    for efecto in INTRO_RITMOS:
+        for fmt, (w, h) in FORMATOS.items():
+            nombre = "INTRO_%s_%s" % (efecto, fmt)
+            ruta, n = guardar(nombre, w, h, intro(w, h, efecto))
+            print("%-22s %3d cuadros  %5.0f KB" % (nombre + ".mp4", n, os.path.getsize(ruta) / 1024.0))
 
 
 def n_semilla(nombre):

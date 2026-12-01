@@ -273,7 +273,38 @@ class TrabajoQML:
         """(23-nov) Desde cuando trabaja (segundos de la epoca): el pie cuenta «Lleva 12:34». None/0 = ya no."""
         self.raiz.setProperty("inicio", float(t) * 1000.0 if t else 0.0)
 
+    # (1-dic, la persona: «que sea toda la página de ese armado con animaciones y procesos») la pagina entera: el orbe
+    # con el avance de todo, el escenario de cada paso con las miniaturas reales y el final con su palomita
+    def poner_progreso(self, f):
+        f = max(0.0, min(1.0, float(f or 0.0)))
+        if abs(float(self.raiz.property("progreso") or 0.0) - f) >= 0.002:
+            self.raiz.setProperty("progreso", f)
+
+    def poner_fotos(self, rutas_jpg):
+        """Miniaturas del material (rutas de .jpg) para las escenas; [] = tarjetas de color."""
+        self.raiz.setProperty("fotos", [QUrl.fromLocalFile(r).toString() for r in rutas_jpg or []])
+
+    def poner_final(self, estado, texto=""):
+        """«ok», «aviso», «error» o "" (trabajando)."""
+        self.raiz.setProperty("finalTexto", texto or "")
+        self.raiz.setProperty("final", estado or "")
+
+    def pagina(self, si):
+        """Trabajando, la pieza ocupa toda la pagina (crece con ella); si no, su alto de siempre."""
+        from PySide6.QtWidgets import QSizePolicy
+        self._pagina = bool(si)
+        q = self.widget
+        if si:
+            q.setMinimumHeight(0)
+            q.setMaximumHeight(16777215)
+            q.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        else:
+            q.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+            self._alto()
+
     def _alto(self):
+        if getattr(self, "_pagina", False):
+            return
         # (medido: si cambia de alto mientras esta escondido, QQuickWidget sigue pintando en el lienzo de antes y
         # todo sale estirado) ya a la vista, se le cambia el alto de nuevo para que rehaga su lienzo
         h = int(self.raiz.property("implicitHeight")) + 2

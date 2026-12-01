@@ -61,14 +61,14 @@ Item {
         Rectangle { width: 1; height: raiz.height; color: Qt.rgba(140 / 255, 215 / 255, 200 / 255, 0.30) }
         Segmento {
             width: raiz.width * 0.28 - 1; height: raiz.height
-            lado: "medio"; texto: "Plantillas"; iconoNombre: "claqueta"
+            lado: "medio"; texto: "Vertical"; iconoNombre: "claqueta"
             verde: raiz.plantillasOn; detalle: raiz.plantillasDetalle
             onClic: raiz.plantillasClic()
         }
         Rectangle { width: 1; height: raiz.height; color: Qt.rgba(140 / 255, 215 / 255, 200 / 255, 0.30) }
         Segmento {
             width: raiz.width * 0.28 - 1; height: raiz.height
-            lado: "der"; texto: "Tráiler"; iconoNombre: "play"
+            lado: "der"; texto: "Horizontal"; iconoNombre: "play"
             verde: raiz.trailerOn; detalle: raiz.trailerDetalle
             onClic: raiz.trailerClic()
         }

@@ -94,6 +94,7 @@ Item {
         anchors.centerIn: parent
         transform: Translate { id: baja; y: 0 }
         width: raiz.forma === "portadas" ? Math.min(raiz.width - px(48), px(1560))
+             : raiz.forma === "preparando" ? Math.min(raiz.width - px(48), px(1260))
              : Math.min(raiz.width - px(48), Math.max(px(820), Math.min(px(1180), filaBotones.implicitWidth + px(140))))
         height: contenido.height + px(50) + px(58)
 
@@ -227,7 +228,8 @@ Item {
                 visible: active
                 sourceComponent: raiz.forma === "trailer" ? formaTrailer : raiz.forma === "nombre" ? formaNombre
                                : raiz.forma === "videos" ? formaVideos
-                               : raiz.forma === "portadas" ? formaPortadas : null
+                               : raiz.forma === "portadas" ? formaPortadas
+                               : raiz.forma === "preparando" ? formaPreparando : null
             }
 
             Item { width: 1; height: px(22) }
@@ -310,6 +312,219 @@ Item {
         MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: p.clic() }
     }
 
+    // (1-dic, 1.9.28, la persona: «cuando suelto una plantilla de muestra, que tenga animación de que la está
+    // analizando y que queda lista para usar en mi proyecto, ya sea vertical u horizontal») La plantilla en SU formato
+    // (9:16 o 16:9) con sus propios cuadros pasando y un escaner encima; debajo sus cortes van apareciendo en una mini
+    // linea de tiempo; a un lado los pasos (plantilla_ref.PASOS_PREPARAR). Al terminar el marco se pone verde con el
+    // sello «Lista para tu proyecto». datos = {pasos, actual, detalle, fin, error, cuadros: [url], vertical, nombre}
+    Component {
+        id: formaPreparando
+        Item {
+            id: fp
+            readonly property var d: raiz.datos || ({})
+            readonly property bool vertical: d.vertical === true
+            readonly property bool fin: d.fin === true
+            readonly property bool mal: (d.error || "") !== ""
+            readonly property var cuadros: d.cuadros || []
+            readonly property int nPasos: (d.pasos || []).length
+            readonly property int actual: d.actual || 0
+            readonly property bool vivo: raiz.abierto && !raiz._quieto
+            readonly property real altoVista: px(520)
+            readonly property real anchoVista: vertical ? altoVista * 9 / 16 : px(600)
+            readonly property real altoMarco: vertical ? altoVista : anchoVista * 9 / 16
+            width: parent.width
+            height: Math.max(altoMarco + px(110), columnaPasos.height + px(20))
+            // el cuadro que se ve: pasan uno tras otro
+            property int cual: 0
+            Timer { interval: 650; repeat: true; running: fp.vivo && fp.cuadros.length > 1 && !fp.fin
+                onTriggered: fp.cual = (fp.cual + 1) % fp.cuadros.length }
+            property real barrido: 0
+            NumberAnimation on barrido { running: fp.vivo && !fp.fin; loops: Animation.Infinite; from: 0; to: 1; duration: 1800
+                easing.type: Easing.InOutSine }
+
+            // ---- la plantilla en su formato
+            Item {
+                id: vista
+                x: (parent.width - (vista.width + px(56) + columnaPasos.width)) / 2
+                width: fp.anchoVista; height: fp.altoMarco + px(90)
+                Rectangle {
+                    id: marco
+                    width: fp.anchoVista; height: fp.altoMarco
+                    radius: px(26); clip: true
+                    color: "#0B1A1E"
+                    border.width: px(4)
+                    border.color: fp.mal ? "#E5534B" : fp.fin ? "#3BEE9F" : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.8)
+                    Behavior on border.color { ColorAnimation { duration: 400 } }
+                    Repeater {
+                        model: fp.cuadros.length
+                        Image {
+                            anchors.fill: parent; anchors.margins: px(4)
+                            source: fp.cuadros[index]
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            sourceSize.width: px(640)
+                            opacity: index === fp.cual ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                        }
+                    }
+                    // sin cuadros todavia: el formato
+                    Text {
+                        anchors.centerIn: parent
+                        visible: fp.cuadros.length === 0
+                        text: fp.vertical ? "9:16" : "16:9"
+                        color: Qt.rgba(1, 1, 1, 0.35); font.family: raiz.familia; font.pixelSize: px(60); font.weight: Font.Bold
+                    }
+                    // el escaner baja (vertical) o cruza (horizontal)
+                    Rectangle {
+                        visible: !fp.fin
+                        readonly property bool baja: fp.vertical
+                        width: baja ? parent.width : px(120)
+                        height: baja ? px(120) : parent.height
+                        x: baja ? 0 : fp.barrido * (parent.width + width) - width
+                        y: baja ? fp.barrido * (parent.height + height) - height : 0
+                        gradient: Gradient {
+                            orientation: fp.vertical ? Gradient.Vertical : Gradient.Horizontal
+                            GradientStop { position: 0; color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0) }
+                            GradientStop { position: 0.5; color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.30) }
+                            GradientStop { position: 1; color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0) }
+                        }
+                    }
+                    // al terminar: un velo y el sello
+                    Rectangle {
+                        anchors.fill: parent
+                        color: fp.mal ? Qt.rgba(229 / 255, 83 / 255, 75 / 255, 0.25) : Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.22)
+                        opacity: fp.fin ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 450 } }
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: px(150); height: width; radius: width / 2
+                        color: fp.mal ? "#E5534B" : "#22C47E"
+                        scale: fp.fin ? 1 : 0
+                        Behavior on scale { NumberAnimation { duration: 480; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
+                        Image { anchors.centerIn: parent; width: parent.width * 0.56; height: width
+                            source: fp.mal ? "image://icono/x/FFFFFF/" + Math.round(width) : "image://icono/check/FFFFFF/" + Math.round(width)
+                            sourceSize: Qt.size(width * 4, height * 4) }
+                    }
+                }
+                // esquinas doradas del visor
+                Repeater {
+                    model: 4
+                    Item {
+                        readonly property bool der: index % 2 === 1
+                        readonly property bool baj: index > 1
+                        x: der ? marco.width - width + px(10) : -px(10); y: baj ? marco.height - height + px(10) : -px(10)
+                        width: px(40); height: width
+                        opacity: fp.fin ? 0 : 1
+                        Behavior on opacity { NumberAnimation { duration: 300 } }
+                        Rectangle { x: parent.der ? parent.width - width : 0; y: parent.baj ? parent.height - height : 0
+                            width: parent.width; height: px(5); radius: height / 2; color: "#E2B04F" }
+                        Rectangle { x: parent.der ? parent.width - width : 0; y: parent.baj ? parent.height - height : 0
+                            width: px(5); height: parent.height; radius: width / 2; color: "#E2B04F" }
+                    }
+                }
+                // la mini linea de tiempo: los cortes van apareciendo
+                Item {
+                    id: cortes
+                    y: marco.height + px(28)
+                    width: marco.width; height: px(36)
+                    readonly property real visto: fp.fin ? 1 : Math.min(1, (fp.actual + fp.barrido) / Math.max(1, fp.nPasos - 1))
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: px(8); radius: height / 2
+                        color: Qt.rgba(1, 1, 1, 0.12) }
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * cortes.visto; height: px(8); radius: height / 2
+                        color: fp.fin ? "#3BEE9F" : "#E2B04F" }
+                    Repeater {
+                        model: 16
+                        Rectangle {
+                            readonly property real fx: (index + 0.5) / 16 + 0.018 * Math.sin(index * 2.3)
+                            x: fx * cortes.width - width / 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: px(4); height: px(30); radius: width / 2
+                            color: "#F7FAFA"
+                            scale: fx <= cortes.visto ? 1 : 0
+                            Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2 } }
+                        }
+                    }
+                }
+            }
+
+            // ---- los pasos
+            Column {
+                id: columnaPasos
+                x: vista.x + vista.width + px(56)
+                width: px(500)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: px(18)
+                Row {
+                    spacing: px(14)
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: textoFormato.implicitWidth + px(34); height: px(50); radius: height / 2
+                        color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.18)
+                        border.width: 1; border.color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.6)
+                        Text { id: textoFormato; anchors.centerIn: parent
+                            text: fp.vertical ? "Vertical 9:16" : "Horizontal 16:9"
+                            color: "#F3D58C"; font.family: raiz.familia; font.pixelSize: px(26); font.weight: Font.DemiBold }
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: columnaPasos.width - textoFormato.implicitWidth - px(60); elide: Text.ElideRight
+                        readonly property string n: fp.d.nombre || ""
+                        text: n ? n.charAt(0) + n.slice(1).toLowerCase() : ""
+                        color: "#B9C6C9"; font.family: raiz.familia; font.pixelSize: px(26)
+                    }
+                }
+                Repeater {
+                    model: fp.nPasos
+                    Item {
+                        id: filaP
+                        readonly property bool hecho: index < fp.actual || (fp.fin && !fp.mal)
+                        readonly property bool ahora: index === fp.actual && !hecho
+                        width: columnaPasos.width; height: px(56)
+                        opacity: hecho || ahora ? 1 : 0.5
+                        Behavior on opacity { NumberAnimation { duration: 300 } }
+                        onHechoChanged: if (hecho && !raiz._quieto) popBola.restart()
+                        Rectangle {
+                            id: bola
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: px(40); height: width; radius: width / 2
+                            color: filaP.hecho ? "#22C47E" : filaP.ahora && fp.mal ? "#5A1E1E" : "transparent"
+                            border.width: filaP.hecho ? 0 : px(4)
+                            border.color: filaP.ahora ? Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.35) : Qt.rgba(150 / 255, 165 / 255, 175 / 255, 0.5)
+                            Behavior on color { ColorAnimation { duration: 300 } }
+                            SequentialAnimation on scale { id: popBola; running: false
+                                NumberAnimation { to: 1.25; duration: 140; easing.type: Easing.OutQuad }
+                                NumberAnimation { to: 1.0; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+                            Image { anchors.centerIn: parent; visible: filaP.hecho; width: parent.width * 0.62; height: width
+                                source: "image://icono/check/FFFFFF/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) }
+                            Shape {
+                                anchors.fill: parent
+                                visible: filaP.ahora && !fp.mal
+                                RotationAnimation on rotation { running: filaP.ahora && fp.vivo; loops: Animation.Infinite; from: 0; to: 360; duration: 1100 }
+                                ShapePath { strokeColor: "#E2B04F"; strokeWidth: px(4); fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                                    PathAngleArc { centerX: bola.width / 2; centerY: bola.height / 2; radiusX: bola.width / 2 - px(2); radiusY: bola.width / 2 - px(2)
+                                        startAngle: 0; sweepAngle: 100 } }
+                            }
+                        }
+                        Text {
+                            x: bola.width + px(20); anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - x; elide: Text.ElideRight
+                            text: (fp.d.pasos || [])[index] || ""
+                            color: filaP.ahora ? "#F3D58C" : filaP.hecho ? "#E6EEF0" : "#9DB0B6"
+                            font.family: raiz.familia; font.pixelSize: px(30); font.weight: filaP.ahora ? Font.DemiBold : Font.Normal
+                        }
+                    }
+                }
+                Text {
+                    width: columnaPasos.width; elide: Text.ElideRight
+                    text: fp.mal ? fp.d.error : fp.fin ? "Lista para tu proyecto " + (fp.vertical ? "vertical" : "horizontal") : (fp.d.detalle || "")
+                    color: fp.mal ? "#FF8A80" : fp.fin ? "#4ADE9A" : "#B9C6C9"
+                    font.family: raiz.familia; font.pixelSize: px(28); font.weight: fp.fin ? Font.DemiBold : Font.Normal
+                }
+            }
+        }
+    }
+
     // Tráiler: (1.8.5, la persona: «horizontal o vertical o ambos») las dos filas a la vista, cada una con sus
     // duraciones; se pueden marcar en las dos. datos.vacio_ok: con plantillas elegidas se puede dejar sin tráiler.
     Component {
@@ -338,21 +553,34 @@ Item {
                         spacing: px(12)
                         Repeater {
                             model: raiz.datos.versiones || []
-                            Pastilla {
-                                chica: true
-                                width: px(176)          // las cuatro caben dentro de la tarjeta
-                                texto: modelData[1]
-                                marcada: (raiz.resultado[filaF.lista] || []).indexOf(modelData[0]) >= 0
-                                onClic: {
-                                    var r = Object.assign({}, raiz.resultado)   /* una copia: el mismo objeto no avisa del cambio */
-                                    var lista = filaF.lista
-                                    var l = (r[lista] || []).slice()
-                                    var i = l.indexOf(modelData[0])
-                                    var total = l.length + ((r[lista === "h" ? "v" : "h"] || []).length)
-                                    if (i >= 0) { if (raiz.datos.vacio_ok || total > 1) l.splice(i, 1) }
-                                    else l.push(modelData[0])
-                                    r[lista] = l
-                                    raiz.resultado = r
+                            // (1-dic, la persona: «que lo muestre el programa a la hora de armar») debajo de cada
+                            // duracion, lo que pesara el video terminado (motor.gb_video)
+                            Column {
+                                spacing: px(6)
+                                Pastilla {
+                                    chica: true
+                                    width: px(176)          // las cuatro caben dentro de la tarjeta
+                                    texto: modelData[1]
+                                    marcada: (raiz.resultado[filaF.lista] || []).indexOf(modelData[0]) >= 0
+                                    onClic: {
+                                        var r = Object.assign({}, raiz.resultado)   /* una copia: el mismo objeto no avisa del cambio */
+                                        var lista = filaF.lista
+                                        var l = (r[lista] || []).slice()
+                                        var i = l.indexOf(modelData[0])
+                                        var total = l.length + ((r[lista === "h" ? "v" : "h"] || []).length)
+                                        if (i >= 0) { if (raiz.datos.vacio_ok || total > 1) l.splice(i, 1) }
+                                        else l.push(modelData[0])
+                                        r[lista] = l
+                                        raiz.resultado = r
+                                    }
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    visible: modelData.length > 2
+                                    text: (filaF.lista === "v" && modelData.length > 3) ? modelData[3]
+                                          : modelData.length > 2 ? modelData[2] : ""
+                                    color: "#9DB0B6"
+                                    font.family: raiz.familia; font.pixelSize: px(24)
                                 }
                             }
                         }

@@ -100,7 +100,27 @@ class SinDormir:
             pass
 
 
-GB_POR_VERSION = {"1min": 0.1, "3min": 0.25, "15min": 1.1, "30min": 2.2}     # MOV H.265 medido: ~71 MB por minuto
+# (1-dic, la persona: «que lo muestre el programa a la hora de armar… ya que sabes que siempre va a sacar ese
+# resultado») lo que pesa cada video al salir con el preajuste de entrega (entrega/preajuste.py: H.265 1080p a
+# 25 000 kb/s VBR + AAC 320). MEDIDO en la boda 14-nov zona 11: 1 min 181 MB, 3 min 338 MB (2:55, armado como la
+# referencia: el VBR baja a 16 Mb/s), 15 min 2,77 GB y 30 min 5,53 GB (25,3-25,8 Mb/s). El 3 min de la plantilla de
+# DaVinci (sin la referencia) va como los demas, ~185 MB/min. Vertical 9:16: los mismos pixeles, lo mismo. En 4K
+# (80 000 kb/s) MEDIDO x3,16 (16 s de dron 4K y la 069: 26,7 -> 84,4 Mb/s). Antes: 0,1/0,25/1,1/2,2 GB (~71 MB/min,
+# de cuando DaVinci sacaba ~9,6 Mb/s) y x2,5 en 4K: el chequeo de espacio se quedaba corto.
+GB_POR_VERSION = {"1min": 0.181, "3min": 0.338, "15min": 2.77, "30min": 5.53}
+GB_3MIN_PLANTILLA = 0.555
+FACTOR_4K = 3.2
+
+
+def gb_video(version, cuatro_k=False, tres_referencia=True):
+    """GB que pesa un video terminado de esa duracion (sin leer el disco: el estado lo pasa quien llama)."""
+    gb = GB_3MIN_PLANTILLA if version == "3min" and not tres_referencia else GB_POR_VERSION.get(version, 5.53)
+    return gb * (FACTOR_4K if cuatro_k else 1.0)
+
+
+def texto_peso(gb):
+    """0,181 -> «180 MB»; 2,77 -> «2,8 GB»."""
+    return ("%d MB" % max(10, int(round(gb * 1000.0, -1)))) if gb < 0.995 else ("%.1f GB" % gb).replace(".", ",")
 
 
 def espacio_para_render(versiones):
@@ -110,8 +130,9 @@ def espacio_para_render(versiones):
     while d and not os.path.isdir(d):
         d = os.path.dirname(d)
     libre = shutil.disk_usage(d or rutas.BASE).free / 1e9
-    k = 2.5 if leer_estado().get("entrega_4k") else 1.0      # (1.9.3, medido) en 4K H.265 pesa ~2,1 veces
-    return libre, sum(GB_POR_VERSION.get(v, 2.2) for v in versiones or VERSIONES) * 2 * k + 1.0
+    est = leer_estado()
+    return libre, sum(gb_video(v, bool(est.get("entrega_4k")), est.get("tres_min_referencia", True) is not False)
+                      for v in versiones or VERSIONES) * 2 + 1.0
 
 
 def esperar_copias(log, max_s=180):
@@ -2040,6 +2061,12 @@ def encolar_render(project, tl, evento):
         w, h = 1920, 1080
     if h > w:
         ajustes.update({"FormatWidth": w, "FormatHeight": h})
+    try:                                         # (1.9.28) el preajuste de entrega (entrega/preajuste.py)
+        import preajuste
+        r = _conexion_viva() or _dvr().scriptapp("Resolve")
+        preajuste.poner(r, project, bool(leer_estado().get("entrega_4k")))
+    except Exception:
+        pass
     project.SetRenderSettings(ajustes)
     ok = bool(project.AddRenderJob())
     if h > w:                                    # la pagina Entrega vuelve al tamano horizontal de siempre
@@ -2797,6 +2824,16 @@ def tres_como_referencia():
         return False
 
 
+def categoria_plantillas(est=None):
+    """(1-dic, 1.9.29) La categoria de plantillas verticales elegida en su pagina («boda» o «xv»); sin elegir, la del
+    tipo de evento (XV años -> «xv»; lo demas, «boda»)."""
+    est = est if est is not None else leer_estado()
+    c = str(est.get("plantillas_categoria") or "").lower()
+    if c in ("boda", "xv"):
+        return c
+    return "xv" if est.get("tipo_evento") == "xv" else "boda"
+
+
 def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
     """(18-nov) Las plantillas de referencia elegidas en Material (estado plantillas_ref): una linea por cada una
     (armar_ref.armar), con su render en cola. Devuelve sus etiquetas («PLANTILLA 1»...) para renderizar.
@@ -2820,6 +2857,16 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
     except Exception:
         pass
     infos = {p["nombre"]: p for p in plantilla_ref.lista(todas=True)}
+    # (1-dic, 1.9.29) de las verticales marcadas, solo las de la categoria elegida en su pagina (XV o Boda)
+    cat = categoria_plantillas(est_)
+    verticales = set(est_.get("plantillas_ref") or [])
+    fuera = [n for n in elegidas if n in verticales and n in infos and plantilla_ref.categoria(infos[n]) != cat]
+    if fuera:
+        log("Plantillas de %s: no salen las de la otra categoría (%s)." % ("XV años" if cat == "xv" else "boda",
+                                                                        ", ".join(fuera)))
+        elegidas = [n for n in elegidas if n not in fuera]
+        if not elegidas:
+            return []
     # (19-nov, visto en la Plantilla 1: un plano de suelo y sillas) am.leer_ultimo() es el RESUMEN de la ventana: sin la
     # «vista» de cada medio segundo el planificador no aplicaba NINGUN filtro por tramo (enfoque, temblor, lo que vio
     # la IA): las 45 tomas de la boda salian sin medidas. El analisis completo, como el resto del armado.

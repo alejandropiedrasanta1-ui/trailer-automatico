@@ -31,7 +31,10 @@ import time
 
 import rutas
 
-CONGELADO_S = float(os.environ.get("TRAILER_CONGELADO_S", 15))
+# (1.9.28: 15 -> 40 s; MEDIDO: al cargar o guardar un proyecto grande —las plantillas .drp, abrir el del primer video—
+# la ventana no contesta mas de 15 s con poco procesador (disco) y el vigia cerraba DaVinci sin estar trabado. El cuelgue
+# de verdad del 18-nov duro 10 min: a los 40 s se corta igual)
+CONGELADO_S = float(os.environ.get("TRAILER_CONGELADO_S", 40))
 TOPE_S = 60.0
 CPU_QUIETO = 0.25        # menos de un cuarto de nucleo de media = no esta haciendo nada (el cuelgue del 18-nov: 0,16)
 ARRANQUE_S = 60.0        # DaVinci contesta a los 15-37 s de abrir (medido 4 veces el 18-nov)
@@ -312,10 +315,17 @@ def reintentar(fn, nombre, veces=3, log=print, tope=TOPE_S):
     """fn() dentro de vigilar(nombre); si DaVinci se traba, lo intenta otra vez (fn debe volver a conectar:
     motor.conectar_resolve abre DaVinci de nuevo). Devuelve lo que devuelva fn."""
     for k in range(1, veces + 1):
+        hecho = {}
         try:
             with vigilar(nombre, tope, log):
-                return fn()
+                hecho["r"] = fn()
+            return hecho["r"]
         except Trabado as ex:
+            # (1.9.28, MEDIDO en la boda 14-nov: «Terminado: 7 de 7 videos» y en el MISMO segundo el vigia cerro DaVinci
+            # —abria el proyecto para editar— y se rearmaba TODO otra vez) si lo pedido ya habia terminado, no se repite
+            if "r" in hecho:
+                log("VIGIA: %s al terminar; lo hecho queda (no se repite)." % ex)
+                return hecho["r"]
             if k == veces:
                 raise
             log("VIGIA: %s. Intento %d de %d..." % (ex, k + 1, veces))

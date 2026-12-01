@@ -129,6 +129,20 @@ def transcripcion(ruta, fps, log=None, limite_s=None):
             return None
     if "segmentos" not in j:
         return None
-    return {"segments": [{"start": _tc(s["ini"], fps), "end": _tc(s["fin"], fps), "text": s["texto"],
-                          "words": [{"start": _tc(a, fps), "end": _tc(b, fps), "text": w} for a, b, w in s["palabras"]]}
-                         for s in j["segmentos"]]}
+    # (1.9.28) quien habla en cada frase (hablantes.py, huella de voz WavLM): pasajes_de se queda con UNA voz
+    voces = None
+    if os.environ.get("TRAILER_HABLANTES") != "0":
+        try:
+            import hablantes
+            voces = hablantes.etiquetar(ruta, j["segmentos"])
+        except Exception as ex:
+            if log:
+                log("Aviso: no se pudo separar quién habla en %s (%s)" % (os.path.basename(ruta), str(ex)[:80]))
+    out = []
+    for n, s in enumerate(j["segmentos"]):
+        seg = {"start": _tc(s["ini"], fps), "end": _tc(s["fin"], fps), "text": s["texto"],
+               "words": [{"start": _tc(a, fps), "end": _tc(b, fps), "text": w} for a, b, w in s["palabras"]]}
+        if voces:
+            seg["speaker"] = voces[n]
+        out.append(seg)
+    return {"segments": out}
