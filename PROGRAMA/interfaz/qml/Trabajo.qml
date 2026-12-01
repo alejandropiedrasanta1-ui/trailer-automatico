@@ -38,7 +38,7 @@ Item {
     }
     Timer {
         interval: 1000; repeat: true; triggeredOnStart: true
-        running: raiz.inicio > 0 && raiz.visible
+        running: raiz.visible
         onTriggered: raiz.ahoraMs = Date.now()
     }
 
@@ -106,9 +106,13 @@ Item {
         NumberAnimation { target: abajo; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
     }
 
-    // un reloj comun para las escenas: 0 -> 1 cada 6 s (cada escena lo usa a su ritmo)
-    property real t: 0
-    NumberAnimation on t { running: raiz.vivo; loops: Animation.Infinite; from: 0; to: 1; duration: 6000 }
+    // (1.9.33, la persona: «no es un análisis de verdad… se siente muy lagueado y trabado») NADA corre sin fin: la
+    // pantalla de trabajo ocupa casi toda la ventana y cualquier animacion infinita la hacia redibujar entera 60 veces
+    // por segundo mientras el analisis usaba la maquina. Ahora todo se mueve con el AVANCE REAL (pct del paso, el % del
+    // render) y con transiciones cortas; lo unico que late es este reloj, una vez por segundo.
+    readonly property real t: (ahoraMs % 6000) / 6000
+    // el avance del paso que corre (0-1) o -1 si no hay cuenta
+    readonly property real pctActivo: pasoActivo && pasoActivo.pct !== undefined && pasoActivo.pct >= 0 ? pasoActivo.pct : -1
 
     // ================================================================== CABEZA: orbe, titulo, ahora, reloj, cancelar
     Item {
@@ -132,16 +136,9 @@ Item {
                 width: parent.width * 0.74; height: width; radius: width / 2
                 gradient: Gradient {
                     GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0.30) }
-                    GradientStop { position: 1; color: Qt.rgba(8 / 255, 30 / 255, 26 / 255, 0.85) }
+                    GradientStop { position: 1; color: Qt.rgba(14 / 255, 15 / 255, 16 / 255, 0.85) }
                 }
                 border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
-                property real pulso: 1
-                scale: pulso
-                SequentialAnimation on pulso {
-                    running: raiz.vivo && raiz.final === ""; loops: Animation.Infinite
-                    NumberAnimation { to: 1.04; duration: 1100; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 0.98; duration: 1100; easing.type: Easing.InOutSine }
-                }
             }
             // la pista y el arco del avance
             Shape {
@@ -169,13 +166,12 @@ Item {
                 y: orbe.height / 2 + rr * Math.sin(ang) - height / 2
                 color: "#FFF4D6"
                 visible: raiz.final === ""
-                opacity: 0.85 + 0.15 * Math.sin(raiz.t * Math.PI * 12)
             }
             // los puntos de fuera giran despacio
             Item {
                 anchors.fill: parent
-                RotationAnimation on rotation { running: raiz.vivo && raiz.final === ""; loops: Animation.Infinite
-                    from: 0; to: 360; duration: 24000 }
+                rotation: orbe.visto * 360        // los puntos giran con el avance (no solos)
+                Behavior on rotation { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
                 Repeater {
                     model: 24
                     Rectangle {
@@ -213,7 +209,7 @@ Item {
                 id: titulo
                 width: parent.width; elide: Text.ElideRight
                 text: raiz.tituloAhora
-                color: raiz.final === "error" ? "#FF8A80" : raiz.final !== "" ? "#4ADE9A" : "#F7FAFA"
+                color: raiz.final === "error" ? "#FF8A80" : "#F7FAFA"
                 font.family: raiz.familia; font.pixelSize: px(66); font.weight: Font.Bold
                 onTextChanged: if (!raiz.quieto_) cambiaTitulo.restart()
                 transform: Translate { id: tituloY; y: 0 }
@@ -232,11 +228,6 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: px(14); height: width; radius: width / 2
                     color: raiz.oro
-                    SequentialAnimation on opacity {
-                        running: raiz.vivo && raiz.inicio > 0; loops: Animation.Infinite
-                        NumberAnimation { to: 0.25; duration: 700; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutSine }
-                    }
                 }
                 Text {
                     width: Math.min(implicitWidth, textos.width - px(40)); elide: Text.ElideRight
@@ -330,10 +321,8 @@ Item {
                             GradientStop { position: 0; color: Qt.rgba(1, 0.95, 0.8, 0) }
                             GradientStop { position: 0.5; color: Qt.rgba(1, 0.95, 0.8, 0.95) }
                             GradientStop { position: 1; color: Qt.rgba(1, 0.95, 0.8, 0) } }
-                        property real f: 0
-                        x: -px(15) + f * parent.width
-                        NumberAnimation on f { running: parent.visible && raiz.vivo; loops: Animation.Infinite
-                            from: 0; to: 1; duration: 1400; easing.type: Easing.InOutSine }
+                        // (1.9.33) quieta, en la punta del tramo: llega al paso que corre
+                        x: parent.width - px(15)
                     }
                 }
             }
@@ -352,20 +341,14 @@ Item {
                         Behavior on color { ColorAnimation { duration: 300; easing.type: Easing.OutCubic } }
                         opacity: paso.e === "activo" ? 0.22 : paso.e === "hecho" ? 0.14 : 0
                         Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-                        property real pulso: 1
-                        scale: paso.e === "activo" && !raiz.quieto_ ? pulso : 1
-                        Behavior on scale { enabled: paso.e !== "activo"; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                        SequentialAnimation on pulso {
-                            running: paso.e === "activo" && raiz.vivo; loops: Animation.Infinite
-                            NumberAnimation { to: 1.15; duration: 780; easing.type: Easing.InOutSine }
-                            NumberAnimation { to: 0.92; duration: 780; easing.type: Easing.InOutSine }
-                        }
+                        scale: paso.e === "activo" ? 1.08 : 1
+                        Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
                     }
                     Rectangle {
                         id: onda
                         width: filaPasos.r * 2; height: width; radius: width / 2
                         x: (paso.width - width) / 2; y: filaPasos.r + px(4) - height / 2
-                        color: "transparent"; border.color: "#36F0A0"; border.width: px(4)
+                        color: "transparent"; border.color: "#FFFFFF"; border.width: px(4)
                         opacity: 0
                         ParallelAnimation {
                             id: ondaAnim
@@ -403,13 +386,13 @@ Item {
                             text: "!"; color: "#FF8A80"; font.family: raiz.familia; font.pixelSize: px(30); font.bold: true
                         }
                     }
-                    Shape {                   // el arco que gira alrededor del activo
-                        opacity: paso.e === "activo" ? 1 : 0
+                    Shape {                   // el arco alrededor del activo (sin cuenta); quieto
+                        opacity: paso.e === "activo" && model.pct < 0 ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                         visible: opacity > 0.01
                         width: filaPasos.r * 2.8; height: width
                         x: (paso.width - width) / 2; y: filaPasos.r + px(4) - height / 2
-                        RotationAnimation on rotation { running: paso.e === "activo" && raiz.vivo; loops: Animation.Infinite; from: 0; to: 360; duration: 1600 }
+                        rotation: -40
                         ShapePath {
                             strokeColor: Qt.rgba(1, 0.92, 0.7, 0.9); strokeWidth: px(3); fillColor: "transparent"
                             capStyle: ShapePath.RoundCap
@@ -498,8 +481,8 @@ Item {
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 0.10)
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(18 / 255, 40 / 255, 46 / 255, 0.78) }
-            GradientStop { position: 1; color: Qt.rgba(6 / 255, 18 / 255, 22 / 255, 0.86) }
+            GradientStop { position: 0; color: Qt.rgba(20 / 255, 21 / 255, 22 / 255, 0.80) }
+            GradientStop { position: 1; color: Qt.rgba(10 / 255, 11 / 255, 12 / 255, 0.88) }
         }
         // el nombre de la escena y su detalle, abajo a la izquierda
         Text {
@@ -537,7 +520,7 @@ Item {
         property int i: 0
         radius: raiz.px(14)
         clip: true
-        color: Qt.darker(raiz.momentos[i % raiz.momentos.length], 2.6)
+        color: "#1A1C1E"
         border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
         Rectangle {
             anchors.fill: parent; visible: !foto.visible
@@ -557,56 +540,47 @@ Item {
         }
     }
 
-    // ---- ANALIZAR: una rejilla de tomas y un escaner que la recorre; lo ya visto queda palomeado
+    // ---- ANALIZAR: TU material (miniaturas reales de lo soltado, en Python _fotos_trabajo); lo ya revisado queda
+    // palomeado segun el avance REAL del paso («37 de 90»), y la franja de luz se queda donde va el analisis
     component EscenaTomas: Escena {
         id: es
         readonly property int cols: 8
         readonly property int filas: Math.max(1, Math.min(3, Math.floor((height - raiz.px(110)) / raiz.px(170))))
+        readonly property int n: cols * filas
         readonly property real hueco: raiz.px(16)
         readonly property real tw: (width - raiz.px(72) - (cols - 1) * hueco) / cols
         readonly property real th: Math.min(tw * 9 / 16, (height - raiz.px(110) - (filas - 1) * hueco) / filas)
-        property real f: 0
-        NumberAnimation on f { running: es.corre; loops: Animation.Infinite; from: -0.1; to: 1.15; duration: 3600; easing.type: Easing.InOutSine }
+        // cuantas van: el avance real (sin cuenta: ninguna palomeada)
+        readonly property real hechas: raiz.pctActivo >= 0 ? raiz.pctActivo * n : 0
         Item {
             id: rej
             x: raiz.px(36); y: (es.height - height) / 2 - raiz.px(20)
             width: es.width - raiz.px(72); height: es.filas * es.th + (es.filas - 1) * es.hueco
             Repeater {
-                model: es.cols * es.filas
+                model: es.n
                 Toma {
-                    i: index * 3 + Math.floor(index / es.cols)
-                    readonly property int c: index % es.cols
-                    readonly property bool vista: es.f * rej.width > x + width / 2
-                    x: c * (es.tw + es.hueco); y: Math.floor(index / es.cols) * (es.th + es.hueco)
+                    i: index
+                    readonly property bool vista: index < Math.floor(es.hechas)
+                    readonly property bool ahora: raiz.pctActivo >= 0 && index === Math.floor(es.hechas)
+                    x: (index % es.cols) * (es.tw + es.hueco); y: Math.floor(index / es.cols) * (es.th + es.hueco)
                     width: es.tw; height: es.th
-                    border.width: vista ? raiz.px(3) : 1
-                    border.color: vista ? raiz.verdeVivo : Qt.rgba(1, 1, 1, 0.10)
-                    scale: vista ? 1 : 0.94
-                    opacity: vista ? 1 : 0.55
-                    Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
+                    border.width: ahora ? raiz.px(3) : (vista ? raiz.px(2) : 1)
+                    border.color: ahora ? raiz.oro : (vista ? Qt.rgba(1, 1, 1, 0.75) : Qt.rgba(1, 1, 1, 0.10))
+                    scale: ahora ? 1.04 : (vista ? 1 : 0.96)
+                    opacity: vista || ahora ? 1 : 0.5
+                    Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
                     Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                    z: ahora ? 2 : 1
                     Rectangle {
                         anchors.right: parent.right; anchors.top: parent.top; anchors.margins: raiz.px(8)
                         width: raiz.px(30); height: width; radius: width / 2
-                        color: raiz.verde
+                        color: "#F4F5F5"
                         scale: parent.vista ? 1 : 0
                         Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
                         Image { anchors.centerIn: parent; width: parent.width * 0.64; height: width
-                            source: "image://icono/check/FFFFFF/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) }
+                            source: "image://icono/check/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) }
                     }
                 }
-            }
-            // el escaner: una franja de luz que pasa
-            Rectangle {
-                x: es.f * rej.width - width / 2
-                y: -raiz.px(18); height: rej.height + raiz.px(36)
-                width: raiz.px(140)
-                gradient: Gradient { orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
-                    GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.22) }
-                    GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) } }
-                Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: raiz.px(3); height: parent.height
-                    color: Qt.rgba(160 / 255, 1, 210 / 255, 0.9) }
             }
         }
     }
@@ -620,7 +594,7 @@ Item {
         readonly property real tw: (width - raiz.px(72) - (cols - 1) * hueco) / cols
         readonly property real th: Math.max(raiz.px(50), Math.min(tw * 9 / 16, (height - raiz.px(200)) / 2 - hueco))
         property int cual: 0
-        Timer { interval: 900; repeat: true; running: ei.corre; onTriggered: ei.cual = (ei.cual * 7 + 5) % (ei.cols * 2) }
+        Timer { interval: 2500; repeat: true; running: ei.corre; onTriggered: ei.cual = (ei.cual * 7 + 5) % (ei.cols * 2) }
         Item {
             id: rejIA
             x: raiz.px(36); y: raiz.px(34)
@@ -683,7 +657,9 @@ Item {
                     readonly property real fase: index * 0.37
                     width: raiz.px(8); radius: width / 2
                     anchors.verticalCenter: parent.verticalCenter
-                    height: raiz.px(10) + raiz.px(70) * Math.abs(Math.sin(raiz.t * Math.PI * 14 + fase) * Math.sin(raiz.t * Math.PI * 4 + fase * 0.5))
+                    // (1.9.33) solo cambia con la escena a la vista (una animacion, aunque sea de algo escondido, hace
+                    // redibujar toda la pantalla de trabajo)
+                    height: !ei.corre ? raiz.px(10) : raiz.px(10) + raiz.px(70) * Math.abs(Math.sin(raiz.t * Math.PI * 14 + fase) * Math.sin(raiz.t * Math.PI * 4 + fase * 0.5))
                     color: index % 9 === 0 ? raiz.oro : Qt.rgba(1, 1, 1, 0.75)
                 }
             }
@@ -702,10 +678,8 @@ Item {
         function anchoClip(i) { return 0.045 + ((i * 37) % 11) / 11 * 0.07 }
         function inicioClip(i) { var s = 0; for (var k = 0; k < i; k++) s += anchoClip(k); return s }
         readonly property real total: inicioClip(nClips)
-        property real f: 0
-        SequentialAnimation on f { running: ea.corre; loops: Animation.Infinite
-            NumberAnimation { from: 0; to: 1; duration: 5200; easing.type: Easing.Linear }
-            PauseAnimation { duration: 900 } }
+        property real f: raiz.pctActivo >= 0 ? raiz.pctActivo : 0.35
+        Behavior on f { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
         Item {
             id: linea
             x: ea.izq; y: raiz.px(60)
@@ -791,8 +765,9 @@ Item {
         id: er
         readonly property real cuadro: Math.min(raiz.px(250), (height - raiz.px(120)) * 16 / 9 * 0.55)
         readonly property real alto: cuadro * 9 / 16
-        property real f: 0
-        NumberAnimation on f { running: er.corre; loops: Animation.Infinite; from: 0; to: 1; duration: 2400 }
+        // la cinta corre lo que avanza el render (un cuadro por cada 4 %)
+        property real f: (raiz.versionRender ? (raiz.versionRender.pct || 0) : 0) * 25
+        Behavior on f { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
         Item {
             id: cinta
             x: raiz.px(36); width: er.width * 0.62 - raiz.px(36)
@@ -805,7 +780,7 @@ Item {
                 model: 2
                 Row {
                     y: index === 0 ? raiz.px(8) : cinta.height - raiz.px(20)
-                    x: -er.f * raiz.px(44)
+                    x: -(er.f % 1) * raiz.px(44)
                     spacing: raiz.px(22)
                     Repeater { model: Math.ceil(cinta.width / raiz.px(44)) + 2
                         Rectangle { width: raiz.px(22); height: raiz.px(12); radius: raiz.px(3); color: Qt.rgba(1, 1, 1, 0.22) } }
@@ -813,7 +788,7 @@ Item {
             }
             Row {
                 y: raiz.px(28)
-                x: -er.f * (er.cuadro + raiz.px(14))
+                x: -(er.f % 1) * (er.cuadro + raiz.px(14))
                 spacing: raiz.px(14)
                 Repeater {
                     model: Math.ceil(cinta.width / (er.cuadro + raiz.px(14))) + 2
@@ -827,7 +802,7 @@ Item {
                 color: "transparent"; radius: raiz.px(10)
                 border.width: raiz.px(4); border.color: raiz.verdeVivo
                 Rectangle { anchors.fill: parent; anchors.margins: raiz.px(4); radius: parent.radius
-                    color: Qt.rgba(1, 1, 1, 0.10 + 0.06 * Math.sin(raiz.t * Math.PI * 20)) }
+                    color: Qt.rgba(1, 1, 1, 0.12) }
             }
         }
         Column {
@@ -865,7 +840,9 @@ Item {
                         Rectangle { anchors.fill: parent; radius: raiz.px(10); color: Qt.rgba(1, 1, 1, 0.06) }
                         Rectangle {
                             anchors.bottom: parent.bottom; width: parent.width; radius: raiz.px(10)
-                            height: parent.height * (0.55 + 0.33 * Math.abs(Math.sin(raiz.t * Math.PI * (index ? 17 : 13) + index)))
+                            // (1.9.33) suben con el avance real del paso y quedan donde -14 LUFS
+                            height: parent.height * (0.45 + 0.33 * Math.max(0, raiz.pctActivo) + (index ? 0.02 : 0))
+                            Behavior on height { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
                             gradient: Gradient {
                                 GradientStop { position: 0; color: "#E5534B" }
                                 GradientStop { position: 0.18; color: "#E2B04F" }
@@ -884,7 +861,8 @@ Item {
                 width: Math.min(raiz.px(560), em.width * 0.5, (em.height - raiz.px(40)) / 0.78); height: width * 0.78
                 readonly property real cy: width * 0.52
                 anchors.verticalCenter: parent.verticalCenter
-                property real aguja: -22 + 8 * (1 - Math.exp(-raiz.t * 9)) + 0.4 * Math.sin(raiz.t * Math.PI * 22)
+                property real aguja: raiz.pctActivo >= 0 ? -24 + 10 * raiz.pctActivo : -14
+                Behavior on aguja { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
                 readonly property real ang: 180 + (aguja + 30) / 30 * 180     // -30 LUFS a la izquierda, 0 a la derecha
                 Shape {
                     anchors.fill: parent
@@ -919,10 +897,7 @@ Item {
         readonly property real hueco: raiz.px(10)
         readonly property real tw: (width - raiz.px(72) - (cols - 1) * hueco) / cols
         readonly property real th: Math.min(tw * 9 / 16, (height - raiz.px(110) - (filas - 1) * hueco) / filas)
-        property real f: 0
-        SequentialAnimation on f { running: ev.corre; loops: Animation.Infinite
-            NumberAnimation { from: 0; to: 1; duration: 4200 }
-            PauseAnimation { duration: 700 } }
+        property real f: raiz.pctActivo >= 0 ? raiz.pctActivo : 0
         Item {
             x: raiz.px(36); y: (ev.height - height) / 2 - raiz.px(20)
             width: ev.width - raiz.px(72); height: ev.filas * ev.th + (ev.filas - 1) * ev.hueco
@@ -960,7 +935,7 @@ Item {
                 property real s: 0
                 scale: 1 + s * 1.6
                 opacity: (1 - s) * 0.7
-                SequentialAnimation on s { running: ef.corre; loops: Animation.Infinite
+                SequentialAnimation on s { running: ef.corre; loops: 1
                     PauseAnimation { duration: index * 700 }
                     NumberAnimation { from: 0; to: 1; duration: 2100; easing.type: Easing.OutCubic } }
             }
@@ -1007,8 +982,8 @@ Item {
                       : e === "error" ? Qt.rgba(229 / 255, 83 / 255, 75 / 255, 0.6) : Qt.rgba(1, 1, 1, 0.10)
         Behavior on border.color { ColorAnimation { duration: 300 } }
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(20 / 255, 44 / 255, 50 / 255, 0.88) }
-            GradientStop { position: 1; color: Qt.rgba(8 / 255, 22 / 255, 28 / 255, 0.90) }
+            GradientStop { position: 0; color: Qt.rgba(20 / 255, 21 / 255, 22 / 255, 0.88) }
+            GradientStop { position: 1; color: Qt.rgba(11 / 255, 12 / 255, 13 / 255, 0.90) }
         }
         // entra con su turno
         opacity: 0
@@ -1033,8 +1008,8 @@ Item {
             x: raiz.px(26); y: tv.height * 0.5
             width: tv.width - raiz.px(52); elide: Text.ElideRight
             textFormat: Text.StyledText
-            readonly property string colorEstado: (tv.e === "listo" || tv.e === "armada") ? "#4ADE9A" : tv.e === "error" ? "#FF8A80"
-                                                  : tv.e === "armando" ? "#E2B04F" : tv.e === "render" ? "#FFFFFF" : "#8FB3C4"
+            readonly property string colorEstado: (tv.e === "listo" || tv.e === "armada") ? "#FFFFFF" : tv.e === "error" ? "#FF8A80"
+                                                  : tv.e === "armando" ? "#E2B04F" : tv.e === "render" ? "#FFFFFF" : "#9DA9AD"
             function contar(s) { return (s || "").replace(/(\d+)(\s*%)/, function(m, n, sp) { return Math.round(tv.visto * 100) + sp }) }
             text: "<font color='" + colorEstado + "'>" + (tv.e === "render" ? "<b>" + contar(tv.dato.texto) + "</b>" : (tv.dato.texto || ""))
                   + "</font>" + (tv.e === "render" && tv.dato.detalle ? "  ·  <font color='#8FB3C4'>" + tv.dato.detalle + "</font>" : "")
@@ -1054,7 +1029,7 @@ Item {
                 width: Math.max(height, parent.width * tv.visto)
                 readonly property bool oro: tv.e === "armando"
                 gradient: Gradient { orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: llena.oro ? "#C9952E" : "#16B06E" }
+                    GradientStop { position: 0; color: llena.oro ? "#C9952E" : "#C9D2D5" }
                     GradientStop { position: 1; color: llena.oro ? "#F6D27A" : "#FFFFFF" } }
                 Rectangle {
                     visible: tv.corriendo
@@ -1063,9 +1038,7 @@ Item {
                         GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
                         GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.5) }
                         GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) } }
-                    property real f: 0
-                    x: -width + f * (llena.width + 2 * width)
-                    NumberAnimation on f { running: parent.visible && raiz.vivo; loops: Animation.Infinite; from: 0; to: 1; duration: 1800 }
+                    x: llena.width - width        // (1.9.33) quieta, en la punta de lo hecho
                 }
             }
             Rectangle {               // «Armando…» sin porcentaje: una luz dorada que va y viene
@@ -1075,11 +1048,7 @@ Item {
                     GradientStop { position: 0; color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0) }
                     GradientStop { position: 0.5; color: Qt.rgba(246 / 255, 210 / 255, 122 / 255, 0.9) }
                     GradientStop { position: 1; color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0) } }
-                property real f: 0
-                x: f * barra.width * 0.74
-                SequentialAnimation on f { running: parent.visible && raiz.vivo; loops: Animation.Infinite
-                    NumberAnimation { from: 0; to: 1; duration: 1300; easing.type: Easing.InOutSine }
-                    NumberAnimation { from: 1; to: 0; duration: 1300; easing.type: Easing.InOutSine } }
+                x: 0                          // (1.9.33) quieta
             }
         }
         // la palomita con rebote; el error, una cruz roja

@@ -1375,6 +1375,7 @@ def app():
             self.b_log.setIcon(piezas.qicono("punto", TENUE, piezas.px(24)))
             self.b_log.setToolTip("Ver lo que va haciendo")
             barra.addWidget(self.b_log)
+            self.b_log.hide()                          # (1.9.33) la pastilla de estado ya no se ve (_estado)
             barra.addSpacing(6)
             ctrls = QFrame(objectName="ventanita")
             hc = QHBoxLayout(ctrls)
@@ -4379,10 +4380,9 @@ def app():
             color = {"ok": ESMERALDA.name(), "warn": AMBAR, "error": ROJO, "oro": "#D9A441"}.get(tipo, TENUE)
             self.b_log.setText(texto)
             # (19-nov, la persona: «que no abrume») con todo en orden y quieto no se ve: solo trabajando o con avisos
-            oculta = tipo == "ok" and texto == "Todo listo"
-            if oculta and self.b_log.isChecked():
-                self.b_log.setChecked(False)          # el registro abierto se cierra con ella (si no, sin boton)
-            self.b_log.setVisible(not oculta)
+            # (1.9.33, 1-dic, la persona sobre la pastilla «● Trabajando»: «elimina esto») ya NO se ve nunca: el estado
+            # lo cuenta la pantalla de trabajo y el registro se abre desde el menu del logo («Ver lo que va haciendo»)
+            self.b_log.setVisible(False)
             self._estado_vivo = (color, tipo)          # (1.6.0) el punto late (mas rapido trabajando)
             self._latir_estado()
             repulir(self.b_log, tipo=tipo)
@@ -5611,6 +5611,9 @@ def app():
                 return
             self.hueco_boton.setVisible(not si)
             self.titulo.setVisible(not si)
+            self._trabajando_pag = bool(si)          # (1.9.33) trabajando, el mosaico de atras se esconde (fondo quieto)
+            if hasattr(self, "cielo"):
+                self.cielo.mosaico(not si and getattr(self, "_en_pag_inicio", True))
             if si:
                 self.sub.hide()
             t.pagina(si)
@@ -5627,16 +5630,18 @@ def app():
 
             def hacer():
                 import json
-                items = []
+                import analizar_material
+                # (1.9.33, la persona: «no es un análisis de verdad: los videos y fotos que cargué no salen aquí») SIEMPRE
+                # el material de ESTE evento (las carpetas soltadas, donde están); antes se leia material.json, que
+                # puede ser del evento anterior. Del analisis solo se toma lo que descarto
+                items = [(r, t) for t, r in analizar_material.listar(motor.BASE)]
                 try:
                     with open(os.path.join(rutas.ANALISIS, "material.json"), encoding="utf-8") as f:
-                        items = [(i["ruta"], i["tipo"]) for i in json.load(f).get("items") or []
-                                 if i.get("ruta") and not i.get("descartar")]
+                        fuera = {os.path.normcase(i["ruta"]) for i in json.load(f).get("items") or []
+                                 if i.get("ruta") and i.get("descartar")}
+                    items = [x for x in items if os.path.normcase(x[0]) not in fuera] or items
                 except Exception:
                     pass
-                if not items:
-                    import analizar_material
-                    items = [(r, t) for t, r in analizar_material.listar(motor.BASE)]
                 fotos = [x for x in items if x[1] == "foto"]
                 videos = [x for x in items if x[1] != "foto"]
                 elegidos = []
@@ -6009,7 +6014,10 @@ def app():
 
         def _pagina(self, i):
             en_inicio = i == 0
-            self.cielo.mosaico(en_inicio)            # (1.9.29) el mosaico de fotos de bodas y XV, solo en el Inicio
+            self._en_pag_inicio = en_inicio
+            # (1.9.29) el mosaico de fotos de bodas y XV, solo en el Inicio; (1.9.33) y NO mientras trabaja (la persona:
+            # «se siente muy lagueado y trabado»: el mosaico se movia detras de la pantalla de trabajo)
+            self.cielo.mosaico(en_inicio and not getattr(self, "_trabajando_pag", False))
             # (1.6.0, la maqueta) la escena de particulas ya no se ve: el astrolabio es la imagen de Higgsfield
             self.escena.setVisible(False)
             self.escena.activar(False)
