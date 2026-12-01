@@ -75,9 +75,10 @@ Item {
     // lo que dice la portada de cada cosa que se puede mirar
     function dato(k) {
         var v = d.vistas || {}
-        if (k === "p1") return { titulo: "Plantilla 1", hay: true, usada: (d.plantilla || 1) === 1, portada: (v["1"] || {}).portada || "",
+        // (1.9.33) la Plantilla 1 / 2 se puede apagar (d.base false): entonces solo salen tus plantillas marcadas
+        if (k === "p1") return { titulo: "Plantilla 1", hay: true, usada: (d.plantilla || 1) === 1 && d.base !== false, portada: (v["1"] || {}).portada || "",
             video: !!(v["1"] || {}).video, detalle: "La de siempre: 1, 3, 15 y 30 min, con sus capítulos, sus frases y la foto final." }
-        if (k === "p2") return { titulo: "Plantilla 2", hay: !!d.plantilla2, usada: d.plantilla === 2, portada: (v["2"] || {}).portada || "",
+        if (k === "p2") return { titulo: "Plantilla 2", hay: !!d.plantilla2, usada: d.plantilla === 2 && d.base !== false, portada: (v["2"] || {}).portada || "",
             video: !!(v["2"] || {}).video, detalle: d.plantilla2 ? "Como «Denis e Iris»: 2:55 de cine, con su música y sus fundidos."
                                                                   : "Falta importar el video de referencia." }
         var t = k.indexOf("t:") === 0 ? buscar(propiasL, k.slice(2)) : (k.indexOf("l:") === 0 ? buscar(largasL, k.slice(2)) : null)
@@ -86,7 +87,8 @@ Item {
                  detalle: (k[0] === "t" ? "Tu plantilla de tráiler · " : "Tu plantilla larga · ") + (t.detalle || "") }
     }
     function usar(k) {
-        if (k === "p1" || k === "p2") { var n = parseInt(k[1]); if (dato(k).hay && (d.plantilla || 1) !== n) accion("plantilla", n) }
+        // (1.9.33, la persona: «no puedo desactivar la plantilla 1») pulsar la que esta en uso la apaga
+        if (k === "p1" || k === "p2") { var n = parseInt(k[1]); if (dato(k).hay) accion("plantilla", n) }
         else if (k.indexOf("t:") === 0) accion("plantilla_propia", k.slice(2))
         else if (k.indexOf("l:") === 0) accion("plantilla_larga", k.slice(2))
     }
@@ -162,8 +164,11 @@ Item {
         spacing: px(12)
         transform: Translate { id: deslizP }
         Seccion { texto: "Plantilla del tráiler"; icono: "claqueta" }
-        Text { width: parent.width; text: (raiz.actual.titulo || "").toUpperCase(); color: "white"; elide: Text.ElideRight
-            font.family: raiz.familia; font.pixelSize: px(124); font.weight: Font.Light; font.letterSpacing: px(10) }
+        // (1.9.33) un nombre largo se achica hasta caber (antes salia «PLANTILLA H…»)
+        Text { width: parent.width; height: px(150); text: (raiz.actual.titulo || "").toUpperCase(); color: "white"
+            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; maximumLineCount: 1
+            fontSizeMode: Text.HorizontalFit; minimumPixelSize: px(56)
+            font.family: raiz.familia; font.pixelSize: px(124); font.weight: Font.Light; font.letterSpacing: px(8) }
         Text { width: parent.width; text: raiz.actual.detalle || ""; color: "#C9D2D5"; wrapMode: Text.WordWrap
             maximumLineCount: 2; elide: Text.ElideRight; font.family: raiz.familia; font.pixelSize: px(29) }
         Item { width: 1; height: px(22) }

@@ -1874,6 +1874,7 @@ def app():
                     "speed_ramp": bool(self.est.get("speed_ramp", False)),
                     # (1.9.6) Plantilla 1 (la de siempre) o 2 (como «denis y iris»; solo si esta importada)
                     "plantilla": 2 if self.est.get("plantilla_trailer") == 2 else 1,
+                    "base": self.est.get("plantilla_base", True) is not False,   # (1.9.33) la Plantilla 1/2 se puede apagar
                     "plantilla2": self._hay_plantilla_2(),
                     # (30-nov) la portada de cada tarjeta y si tiene video para ver con ▶ (se buscan en un hilo)
                     "vistas": {str(k): {"portada": v[0], "video": bool(v[1])}
@@ -2008,6 +2009,9 @@ def app():
             est = motor.leer_estado()
             marcadas = set(est.get(clave) or []) ^ {str(nombre)}
             est[clave] = self.est[clave] = sorted(marcadas)
+            if est.get("plantilla_base", True) is False and not (est.get("plantillas_trailer") or est.get("plantillas_largas")
+                                                                 or est.get("plantillas_ref")):
+                est["plantilla_base"] = self.est["plantilla_base"] = True   # (1.9.33) sin ninguna: vuelve la de siempre
             motor.guardar_estado(est)
             self._avisar("Listo: «%s» %s." % (str(nombre).title(), "se arma con lo demás" if nombre in marcadas
                                               else "ya no se arma"))
@@ -2213,8 +2217,23 @@ def app():
                     return
 
         def _plantilla_trailer(self, n):
-            """(1.9.6) Tráilers > Plantilla 1 / 2: estado «plantilla_trailer» (lo lee motor.plantilla_trailer)."""
+            """(1.9.6) Tráilers > Plantilla 1 / 2: estado «plantilla_trailer» (lo lee motor.plantilla_trailer).
+            (1.9.33, la persona: «no puedo desactivar la plantilla 1») pulsar la que ya esta en uso la APAGA (estado
+            «plantilla_base» False: motor.base_apagada), si hay otra plantilla marcada; pulsarla otra vez la enciende."""
             est = motor.leer_estado()
+            actual = 2 if est.get("plantilla_trailer") == 2 else 1
+            encendida = est.get("plantilla_base", True) is not False
+            if n == actual or not encendida:
+                if n == actual and encendida:
+                    if not (est.get("plantillas_trailer") or est.get("plantillas_largas") or est.get("plantillas_ref")):
+                        self._avisar("Marca primero otra plantilla: sin ninguna no hay tráiler que armar.", "warn")
+                        return
+                    est["plantilla_base"] = self.est["plantilla_base"] = False
+                    motor.guardar_estado(est)
+                    self._avisar("Listo: la Plantilla %d ya no se arma; solo tus plantillas marcadas." % actual)
+                    self._refrescar_barra()
+                    return
+                est["plantilla_base"] = self.est["plantilla_base"] = True
             est["plantilla_trailer"] = self.est["plantilla_trailer"] = 2 if n == 2 else 1
             motor.guardar_estado(est)                # (PaginaQML._accion vuelve a leer la pagina despues del clic)
             self._avisar("Listo: %s." % ("Plantilla 2, un tráiler de 2:55 como «Denis e Iris»" if n == 2

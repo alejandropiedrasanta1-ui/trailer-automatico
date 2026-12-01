@@ -2807,6 +2807,16 @@ def plantilla_trailer():
         return 1
 
 
+def base_apagada():
+    """(1.9.33, la persona: «no puedo desactivar la plantilla 1») Tráilers: la Plantilla 1 / 2 (los tráilers de
+    siempre) se apaga con estado «plantilla_base» = False, pero SOLO cuenta si hay otra plantilla marcada (de tráiler,
+    larga o de referencia): sin ninguna, se arma la de siempre."""
+    est = leer_estado()
+    if est.get("plantilla_base", True) is not False:
+        return False
+    return bool(est.get("plantillas_trailer") or est.get("plantillas_largas") or est.get("plantillas_ref"))
+
+
 NOMBRE_TRES_MIN = "VIDEO FINAL 3 MIN"
 
 
@@ -2936,7 +2946,12 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     rutas._armado_id = time.time()           # (23-nov) un solo respaldo del proyecto por armado (build_trailers)
     trailer_2 = plantilla_trailer() == 2     # (1.9.6) Tráilers > Plantilla 2: ese tráiler EN LUGAR de 1/3/15/30 min
     tres_min = False
-    if trailer_2:
+    if base_apagada():
+        # (1.9.33, la persona: «no puedo desactivar la plantilla 1») la Plantilla 1 (o 2) apagada en Tráilers: solo
+        # salen sus plantillas propias marcadas (y lo vertical)
+        trailer_2 = horizontal = False
+        log("Sin la Plantilla 1 ni la 2: solo tus plantillas marcadas.")
+    elif trailer_2:
         horizontal = False
         log("Tráiler con la Plantilla 2 (como «denis y iris»: su música, cortes, fundidos y franjas de cine).")
     elif horizontal and tres_como_referencia():

@@ -39,7 +39,7 @@ if (-not (Test-Path $exe)) { throw "No esta $exe" }
 $dmgs = @{}
 if (-not $SinMac) {
     $listos = Get-ChildItem $pub -Filter "Actualizar_Trailer_automatico_Mac_*_$ver.dmg" -ErrorAction SilentlyContinue
-    if ($SinCompilar -and $listos.Count -eq 2) {
+    if ($SinCompilar -and $listos.Count -ge 1) {
         Paso "Mac: reuso los .dmg ya bajados"
     } else {
         Paso "Mac: compilando los .dmg publicos en GitHub (unos 20 min)"
@@ -68,7 +68,8 @@ if (-not $SinMac) {
         Get-ChildItem $tmp -Recurse -Filter "Actualizar_*_$ver.dmg" | Move-Item -Destination $pub -Force
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
-    foreach ($a in @(@("mac_arm64", "AppleSilicon"), @("mac_x86_64", "Intel"))) {
+    # (1.9.32) SOLO Apple Silicon (nada de Intel: CLAUDE.md); antes pedia tambien el de Intel y fallaba sin el
+    foreach ($a in @(,@("mac_arm64", "AppleSilicon"))) {
         $d = Join-Path $pub "Actualizar_Trailer_automatico_Mac_$($a[1])_$ver.dmg"
         if (-not (Test-Path $d)) { throw "Falta $d" }
         $dmgs[$a[0]] = $d
