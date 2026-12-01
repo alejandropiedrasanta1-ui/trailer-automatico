@@ -192,6 +192,11 @@ OSCURA_MAX = 0.07             # luz media con la que ya no se ve nada
 TORCIDA = (25, 0.20, 0.16)    # giro minimo, pico minimo y eje maximo: camara ladeada o apuntando al piso
 ENFOQUE_CAIDA = 0.40           # el enfoque cae a esta parte del de 2 s alrededor: desenfoque momentaneo o tiron
 BORDE_MALO = 0.5              # s que se evitan a cada lado de un tramo malo (la camara aun se esta acomodando)
+# (30-nov) el arranque y la parada de cada toma (Planificador.vista): fuera hasta que la camara esta firme
+ARRANQUE_PAN, ARRANQUE_TEMBLOR = 1.6, 1.3    # firme: barrido y temblor de cada medio segundo hasta esto
+ARRANQUE_FIRME_S = 1.5        # s seguidos firmes desde los que la toma «ya graba bien»
+ARRANQUE_MAX_S, PARADA_MAX_S = 6.0, 3.0      # como mucho se quita esto al principio y al final (una toma movida
+#                                              entera no se pierde por esta regla)
 VIDEO_ACCIDENTAL = 0.15       # si sirve menos de esta parte del video, el video entero fue un accidente
 PARECIDAS = 10                # bits de diferencia (de 64) con los que dos imagenes son el mismo encuadre
 TOPE_MISMO_ENCUADRE = 0.15    # parte de los planos de una zona que puede venir del mismo video o encuadre (antes 0,22)
@@ -802,6 +807,31 @@ class Planificador:
                 fp = 1.0 - 0.4 * _lim((p - 3.0) / (BARRIDO_MAX - 3.0), 0.0, 1.0)
                 ft = 1.0 - PESO_TEMBLOR * _lim((t - 0.5) / (TEMBLOR_MAX - 0.5), 0.0, 1.0)     # (1.5.7) firme gana
                 factor.append(fq * ff * fp * ft)
+        if not dron and not v.get("forzada") and malo:
+            # (30-nov, la persona: «al principio del video, grabando un anillo, solo me estoy acomodando y después ya
+            # grabo bien y fluido; sin embargo usas los primeros segundos que no eran») MEDIDO en la boda 14-nov: en casi
+            # todas las tomas los primeros 1-2,5 s llevan barrido 2-4 y temblor 2-11 y luego se asientan (< 1), pero
+            # solo el primer medio segundo pasaba de los limites de «malo». El ARRANQUE (y la parada) queda fuera hasta
+            # que la camara esta firme ARRANQUE_FIRME_S seguidos
+            n_m = len(malo)
+
+            def firme(i):
+                p = math.hypot(pan[i][0], pan[i][1]) if i < len(pan) else 0.0
+                t = tem[i] if i < len(tem) else 0.0
+                return p <= ARRANQUE_PAN and t <= ARRANQUE_TEMBLOR and not malo[i]
+            seg = max(1, int(round(ARRANQUE_FIRME_S / PASO_CALIDAD)))
+
+            def hasta_firme(orden, tope):
+                for k, i in enumerate(orden[:int(tope / PASO_CALIDAD)]):
+                    if all(firme(j) for j in orden[k:k + seg]) and len(orden[k:k + seg]) == seg:
+                        return k
+                return None
+            k = hasta_firme(list(range(n_m)), ARRANQUE_MAX_S)
+            for i in range(k if k is not None else 0):
+                malo[i], factor[i] = True, 0.0
+            k = hasta_firme(list(range(n_m - 1, -1, -1)), PARADA_MAX_S)
+            for i in range(n_m - 1, n_m - 1 - (k if k is not None else 0), -1):
+                malo[i], factor[i] = True, 0.0
         if ia_malo and len(malo) * PASO_CALIDAD < float(v.get("dur") or 0.0):
             # (19-nov) sin las medidas de cada medio segundo (vino solo el resumen) lo que vio la IA quedaba SIN
             # aplicar: sus cuadros malos cuentan igual hasta el final de la toma
@@ -2377,6 +2407,16 @@ def colocar(mp, secuencia, pool, fps):
             else:
                 s = int(round((p["ini"] + d / float(fps) * (1.0 - vel) / 2.0) * vf))
             n = max(1, int(math.ceil(d * vf / float(fps) - 1e-6)))
+            # (30-nov, VISTO en el de 30 min de la boda: «pantallazos negros»: un hueco de 4 cuadros en 13:39) si el
+            # plano pide cuadros despues del final de la toma, DaVinci lo corta y queda negro: se corre hacia atras lo
+            # justo (hasta medio segundo; nunca donde se le ve hablar: perderia la sincronia con su voz)
+            if not p.get("sincro"):
+                try:
+                    tot = int(float(c.GetClipProperty("Frames") or 0))
+                except Exception:
+                    tot = 0
+                if tot and s + n > tot and s + n - tot <= int(vf * 0.5) + 1:
+                    s = max(0, tot - n)
             lote.append(({"mediaPoolItem": c, "startFrame": s, "endFrame": s + n - 1,
                           "mediaType": 1, "trackIndex": pista, "recordFrame": pos}, p))
             if len(lote) >= 60:
@@ -2918,13 +2958,16 @@ def sfx_propios(mp, root):
     mismo nombre en los dos, manda ese. Por el nombre EXACTO: buscar_clip busca un pedazo y «XV_RAMPA» podia dar
     XV_RAMPA_ZOOM."""
     wavs = {}
-    for carpeta, solo_xv in ((os.path.join(rutas.RECURSOS, "sfx"), False), (rutas.AUDIO, True)):
+    # (30-nov, la persona: los SFX «pocos o repetidos, suenan baratos») y los que la persona ponga en DATOS/sfx (sus
+    # whoosh, impactos, risers con licencia): no van en el programa publico, se usan tal cual y se turnan
+    for carpeta, solo_xv in ((os.path.join(rutas.RECURSOS, "sfx"), False), (rutas.AUDIO, True),
+                             (os.path.join(rutas.DATOS, "sfx"), False)):
         try:
             nombres = sorted(os.listdir(carpeta))
         except OSError:
             continue
         for f in nombres:
-            if f.lower().endswith(".wav") and (not solo_xv or f.upper().startswith("XV_")):
+            if f.lower().endswith((".wav", ".mp3", ".aif", ".aiff")) and (not solo_xv or f.upper().startswith("XV_")):
                 wavs[os.path.splitext(f)[0]] = os.path.join(carpeta, f)
     if not wavs:
         return {}
@@ -3294,6 +3337,13 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
                 # hablando) en los largos entra todo lo que se entiende (VOZ_NOTA_LARGO), en el orden de la IA
                 orden += [i for i in range(len(pool)) if i not in orden and i < len(notas)
                           and notas[i] >= VOZ_NOTA_LARGO][:minimo - len(orden)]
+            # (30-nov, la persona: «la voz original sale muy poco». VISTO en la boda 14-nov: los votos («Prometo
+            # buscar a Dios contigo...», el pasaje con mas puntaje del evento) no entraron porque la IA aprobo 2 de 7)
+            # en los largos los votos de una boda entran SIEMPRE, justo despues de la apertura y el cierre
+            votos = [i for i, c in enumerate(pool) if c[2] in TIPOS_VOZ and i not in orden]
+            if votos:
+                pos = sum(1 for i in orden if papeles.get(i) in ("apertura", "cierre"))
+                orden[pos:pos] = votos
         else:                                    # sin IA: abre la mas emotiva y corta, cierra la mejor de la fiesta
             ap = next((i for i, c in enumerate(pool) if c[4] - c[3] <= 15.0 and c[2] in ("VOTOS", "DECLARACION", "AMOR")),
                       None)
@@ -4943,9 +4993,45 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
 WHOOSH_INTRO_S = 15.0         # (1.8.7) hasta aqui llega el bloque de intro de la plantilla (sus whoosh se quedan)
 
 
-def whooshes(tl, mp, zonas, fps, clip, sobrio=False):
-    if clip is None:
+_PICOS = {}
+
+
+def _pico_s(clip):
+    """(30-nov, la persona: los SFX «fuera de tiempo») El segundo del archivo donde el whoosh suena mas fuerte (su
+    «pasada»): se pone para que ESE punto caiga en el corte. Antes entraba siempre 0,8 s antes, fuera donde fuera su
+    pico. None si no se puede medir."""
+    try:
+        ruta = clip.GetClipProperty("File Path") or ""
+    except Exception:
+        return None
+    if ruta in _PICOS:
+        return _PICOS[ruta]
+    pico = None
+    try:
+        import subprocess
+        import numpy as np
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", ruta, "-t", "8", "-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
+                           capture_output=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+        a = np.frombuffer(r.stdout, np.float32)
+        if len(a) > 800:
+            ven = 400                                   # 50 ms
+            env = np.sqrt(np.convolve(a * a, np.ones(ven) / ven, "same"))
+            pico = round(float(np.argmax(env)) / 8000.0, 2)
+    except Exception:
+        pico = None
+    _PICOS[ruta] = pico
+    return pico
+
+
+def whooshes(tl, mp, zonas, fps, clip, sobrio=False, extra=()):
+    """Un whoosh en cada cambio de capitulo. (30-nov, la persona: los SFX «se oyen poco, pocos o repetidos, fuera de
+    tiempo, suenan baratos») Se turnan todos los whoosh que haya (el de siempre y los de DATOS/sfx: sfx_propios) y el
+    PICO de cada uno cae justo en el corte (_pico_s)."""
+    clips = [c for c in [clip] + list(extra or []) if c is not None]
+    clips = [c for k, c in enumerate(clips) if c not in clips[:k]]
+    if not clips:
         return 0
+    clip = clips[0]
     st = tl.GetStartFrame()
     pa = pista(tl, "audio", PISTA_WHOOSH, 7)
     tl.SetTrackLock("audio", pa, False)
@@ -4956,12 +5042,15 @@ def whooshes(tl, mp, zonas, fps, clip, sobrio=False):
         if viejos:
             tl.DeleteClips(viejos, False)
     ocupado = [(x.GetStart(), x.GetEnd()) for x in tl.GetItemListInTrack("audio", pa) or []]
-    dur = int(2.5 * fps)
     n = 0
     for nombre, z0, _, _ in zonas:
         if nombre == "APERTURA":
             continue
-        f = st + z0 - int(0.8 * fps)
+        clip = clips[n % len(clips)]
+        pico = _pico_s(clip)
+        pico = 0.8 if pico is None or not (0.1 <= pico <= 4.0) else pico
+        dur = int((pico + 1.6) * fps)
+        f = st + z0 - int(round(pico * fps))
         if any(a < f + dur and f < b for a, b in ocupado):
             continue
         nuevo = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": 0, "endFrame": dur - 1, "mediaType": 2,
@@ -5936,7 +6025,9 @@ def main():
                  for z, v in (perfil.get("capitulos") or {}).items()})
         except Exception as ex:
             aviso("%s: no se pudieron guardar los capitulos (%s)" % (nombre, ex))
-        info["whoosh"] = whooshes(tl, mp, zonas, fps, whoosh, ver["seg"] >= LARGO_DESDE_SEG)
+        info["whoosh"] = whooshes(tl, mp, zonas, fps, whoosh, ver["seg"] >= LARGO_DESDE_SEG,
+                                  extra=[c for k, c in sorted((propios or {}).items())
+                                         if re.search(r"whoosh|woosh|swoosh|transici", k, re.I)])
         # (1.8.0, auditoria) donde va la voz original (pastor, brindis): los SFX no la tapan
         tramos_voz = [(v["pos"], v["pos"] + int(round((v["fin"] - v["ini"]) * fps)))
                       for v in voces_plan or [] if v.get("pos") is not None]

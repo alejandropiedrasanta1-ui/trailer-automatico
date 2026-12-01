@@ -399,6 +399,54 @@ def importar(ruta, nombre=None, log=print, seccion=None, destino=None):
     return info
 
 
+LARGO_DESDE_S = 300.0          # (30-nov) una plantilla de mas de 5 min es de las de 15 a 30 min (seccion «largo»)
+PASOS_PREPARAR = ("Cortes, fundidos y franjas de cine", "Cómo es cada plano (la IA)", "Textos que trae",
+                  "Cámara lenta y speed ramp", "Huella de imagen de cada plano", "Lista para armar")
+
+
+def preparar(ruta, seccion=None, avance=None, log=print, nombre=None):
+    """(30-nov, la persona: «necesito mejor análisis cuando suba una plantilla y haga la animación de como preparando la
+    plantilla y ya tenga lista el armado para empezar a armarlo en DaVinci») Al SUBIR una plantilla se hace todo lo que
+    antes se dejaba para el armado (tipo de cada plano con la IA, textos, velocidades y huella de CLIP de cada plano):
+    el armado empieza directo. avance(paso, texto): el paso de PASOS_PREPARAR que empieza. Devuelve el info.json."""
+    def paso(i):
+        if avance:
+            try:
+                avance(i, PASOS_PREPARAR[i])
+            except Exception:
+                pass
+    paso(0)
+    info = importar(ruta, nombre=nombre, log=log, seccion=seccion)
+    info["carpeta"] = os.path.join(carpeta(), info["nombre"])
+    if seccion in ("trailer", "largo"):
+        # (30-nov, la persona: «las plantillas de tráilers son para armados de 1 a 3 minutos; crea otra sección de
+        # plantillas de 15 a 30 minutos») la duración decide la sección, se suba donde se suba
+        s = "largo" if float(info.get("dur") or 0.0) > LARGO_DESDE_S else "trailer"
+        if s != info.get("seccion"):
+            info["seccion"] = s
+            _guardar_info(info)
+    ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
+    if not ref:
+        paso(5)
+        return info
+    for i, hacer in ((1, lambda: info.get("tipos") == TIPOS or tipos_de_plano(info, ref[0], log)),
+                     (2, lambda: info.get("textos") == TEXTOS_V or textos_de_la_referencia(info, ref[0], log)),
+                     (3, lambda: info.get("vel") == VEL_V or velocidades(info, ref[0], log)),
+                     (4, lambda: info.get("clip") == CLIP_V or huellas_clip(info, ref[0], log))):
+        paso(i)
+        try:
+            hacer()
+        except Exception as ex:                      # un paso que falla no tira la plantilla: el armado lo reintenta
+            log("Aviso: plantilla «%s», paso «%s»: %s" % (info["nombre"], PASOS_PREPARAR[i], ex))
+        _guardar_info(info)
+    paso(5)
+    log("Plantilla «%s» lista para armar: %d planos, tipos %s, huellas de imagen %s, velocidades %s, textos %s." % (
+        info["nombre"], len(info.get("planos") or []), "sí" if info.get("tipos") == TIPOS else "no",
+        "sí" if info.get("clip") == CLIP_V else "no", "sí" if info.get("vel") == VEL_V else "no",
+        "sí" if info.get("textos") == TEXTOS_V else "no"))
+    return info
+
+
 TIPOS = 3                      # versión de lo que se apunta de cada plano de la referencia (tipos_de_plano)
 IA_SIN_RESPUESTA = 3           # planos seguidos sin respuesta de la IA para dejar de preguntarle en esa lectura
 ETIQUETAS_GENTE = ("novia", "novio", "festejada", "familia", "grupo", "niños", "sacerdote", "risas", "lagrimas", "beso",
@@ -856,7 +904,7 @@ def lista(todas=False):
                     d = json.load(f)
                 d["carpeta"] = os.path.join(base, n)
                 d["fabrica"] = fabrica
-                if todas or d.get("seccion") != "trailer":
+                if todas or d.get("seccion") not in ("trailer", "largo"):
                     por_nombre[d.get("nombre") or n] = d
             except (OSError, ValueError):
                 pass

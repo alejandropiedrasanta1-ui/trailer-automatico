@@ -1800,7 +1800,8 @@ def app():
                     # (30-nov) la portada de cada tarjeta y si tiene video para ver con ▶ (se buscan en un hilo)
                     "vistas": {str(k): {"portada": v[0], "video": bool(v[1])}
                                for k, v in self._vistas_plantillas().items()},
-                    "propias": self._plantillas_trailer()}
+                    "propias": self._plantillas_trailer(),
+                    "largas": self._plantillas_trailer("largo")}
 
         def _vistas_plantillas(self):
             """{1|2: (url de la portada, ruta del video)} de las tarjetas Plantilla 1 y 2. (30-nov, la persona: «tiene
@@ -1863,23 +1864,26 @@ def app():
             piezas.preguntar(self, "Plantilla %d" % int(n), textos.get(int(n), ""), ("Cerrar",), "info", 0,
                              contenido=vista)
 
-        def _plantillas_trailer(self):
+        def _plantillas_trailer(self, seccion="trailer"):
             """(26-nov, la persona: «en la página de Tráiler deja un apartado donde pueda subir mi plantilla y ya tú la
             armas») Las plantillas de TRÁILER que subio la persona (info «seccion» = «trailer»; la «Plantilla 2» va en
             su tarjeta de arriba), con las marcadas (estado «plantillas_trailer»: las arma motor.armar_plantillas_ref).
-            Se leen una vez y otra vez al subir una (son unos info.json chicos)."""
+            Se leen una vez y otra vez al subir una (son unos info.json chicos). (30-nov, la persona: «las plantillas de
+            tráilers son para armados de 1 a 3 minutos; crea otra sección de plantillas de 15 a 30 minutos») seccion
+            «largo»: las de 15 a 30 min (estado «plantillas_largas»)."""
             from PySide6.QtCore import QUrl
             if getattr(self, "_propias_t", None) is None:
                 try:
                     import plantilla_ref
                     self._propias_t = [i for i in plantilla_ref.lista(todas=True)
-                                       if i.get("seccion") == "trailer" and i.get("nombre") != motor.PLANTILLA_TRAILER_2]
+                                       if i.get("seccion") in ("trailer", "largo")
+                                       and i.get("nombre") != motor.PLANTILLA_TRAILER_2]
                 except Exception as ex:
                     registro.info("Plantillas de tráiler: %s" % ex)
                     self._propias_t = []
-            marcadas = set(self.est.get("plantillas_trailer") or [])
+            marcadas = set(self.est.get("plantillas_largas" if seccion == "largo" else "plantillas_trailer") or [])
             out = []
-            for i in self._propias_t:
+            for i in [x for x in self._propias_t if x.get("seccion") == seccion]:
                 portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
                 dur = float(i.get("dur") or 0)
                 out.append({"nombre": i.get("nombre", ""), "titulo": str(i.get("nombre", "")).title(),
@@ -1891,10 +1895,10 @@ def app():
                             "marcada": i.get("nombre") in marcadas})
             return out
 
-        def _marcar_plantilla_trailer(self, nombre):
+        def _marcar_plantilla_trailer(self, nombre, clave="plantillas_trailer"):
             est = motor.leer_estado()
-            marcadas = set(est.get("plantillas_trailer") or []) ^ {str(nombre)}
-            est["plantillas_trailer"] = self.est["plantillas_trailer"] = sorted(marcadas)
+            marcadas = set(est.get(clave) or []) ^ {str(nombre)}
+            est[clave] = self.est[clave] = sorted(marcadas)
             motor.guardar_estado(est)
             self._avisar("Listo: «%s» %s." % (str(nombre).title(), "se arma con lo demás" if nombre in marcadas
                                               else "ya no se arma"))
@@ -1907,6 +1911,13 @@ def app():
             if archivos:
                 self._subir_plantillas_trailer(archivos)
 
+        def _elegir_plantilla_larga(self):
+            archivos, _ = QFileDialog.getOpenFileNames(self, "Video largo (15 a 30 min) para convertir en plantilla",
+                                                       os.path.expanduser("~"),
+                                                       "Videos (*.mov *.mp4 *.m4v *.mkv *.avi *.webm)")
+            if archivos:
+                self._subir_plantillas_trailer(archivos)          # la duracion decide la seccion (plantilla_ref)
+
         def _soltar_plantillas_trailer(self, archivos):
             import plantillas_ui
             videos = [a for a in archivos if a.lower().endswith(plantillas_ui.VIDEO_EXT)]
@@ -1915,36 +1926,73 @@ def app():
             else:
                 self._avisar("Para una plantilla de tráiler suelta un video.", "warn")
 
-        def _subir_plantillas_trailer(self, archivos):
-            """Convierte los videos en plantillas de tráiler (cortes, música y portada) en un hilo; salen marcadas."""
-            self._avisar("Convirtiendo %d video%s en plantilla de tráiler..." % (
-                len(archivos), "" if len(archivos) == 1 else "s"))
+        def _preparar_plantillas(self, archivos, seccion, listo):
+            """(30-nov, la persona: «mejor análisis cuando suba una plantilla y la animación de como preparando la
+            plantilla, y ya tenga listo el armado») Todo el análisis de la plantilla (cortes, la IA en cada plano,
+            textos, velocidades, huellas de CLIP) al subirla, en el proceso aparte (la ventana no se traba), con sus
+            pasos animados en un popup (vistas_ajustes.VistaPreparando). listo(nombres, error) como antes."""
+            import vistas_ajustes
+            import plantilla_ref
+            vista = vistas_ajustes.VistaPreparando(plantilla_ref.PASOS_PREPARAR)
+            puente = vistas_ajustes.PuenteAvance()
+            puente.paso.connect(vista.poner)
+            self._puente_plantilla = puente               # vive mientras dure
 
             def hacer():
-                import plantilla_ref
-                return [plantilla_ref.importar(a, log=registro.info, seccion="trailer")["nombre"] for a in archivos]
+                import trabajo_aparte
+                aviso = lambda p, t: puente.paso.emit(int(p), str(t))           # noqa: E731
+                hecho, res = trabajo_aparte.correr_y_esperar(
+                    "preparar_plantilla", {"archivos": list(archivos), "seccion": seccion}, registro.info, avance=aviso)
+                if hecho:
+                    return res
+                registro.info("Preparar plantilla aparte no disponible (%s): va en un hilo." % res)
+                return [plantilla_ref.preparar(a, seccion=seccion, avance=aviso, log=registro.info)["nombre"]
+                        for a in archivos]
+
+            def fin(res, error):
+                try:
+                    vista.terminar(error is None, "" if error is None else str(error)[:120])
+                except RuntimeError:
+                    pass                                   # el popup ya se cerro («Seguir en segundo plano»)
+                listo(res, error)
+            qt_kit.correr_en_hilo(self, hacer, fin)
+            n = len(archivos)
+            piezas.preguntar(self, "Preparando tu plantilla" if n == 1 else "Preparando %d plantillas" % n,
+                             "Leo sus cortes, cada plano con la IA, sus textos y velocidades: al armar, empieza directo.",
+                             ("Seguir en segundo plano",), "info", 0, contenido=vista)
+
+        def _subir_plantillas_trailer(self, archivos):
+            """Convierte los videos en plantillas de tráiler (cortes, música y portada) en un hilo; salen marcadas."""
 
             def listo(res, error):
                 if error is not None:
                     self._avisar("No se pudo convertir en plantilla: %s" % error, "warn")
                     return
+                largas = []
                 try:
+                    import plantilla_ref
+                    secc = {i.get("nombre"): i.get("seccion") for i in plantilla_ref.lista(todas=True)}
+                    largas = [n for n in res if secc.get(n) == "largo"]
                     est = motor.leer_estado()
-                    est["plantillas_trailer"] = sorted(set(est.get("plantillas_trailer") or []) | set(res))
-                    self.est["plantillas_trailer"] = est["plantillas_trailer"]
+                    for clave, nombres in (("plantillas_trailer", [n for n in res if n not in largas]),
+                                           ("plantillas_largas", largas)):
+                        if nombres:
+                            est[clave] = sorted(set(est.get(clave) or []) | set(nombres))
+                            self.est[clave] = est[clave]
                     motor.guardar_estado(est)
                 except Exception as ex:
                     registro.info("No se marco la plantilla de tráiler nueva: %s" % ex)
                 self._propias_t = None
-                self._avisar("Lista%s: %s. Se arma%s con lo demás." % (
-                    "" if len(res) == 1 else "s", ", ".join(n.title() for n in res), "" if len(res) == 1 else "n"))
+                self._avisar("Lista%s: %s. Se arma%s con lo demás%s." % (
+                    "" if len(res) == 1 else "s", ", ".join(n.title() for n in res), "" if len(res) == 1 else "n",
+                    " (va en «Plantillas de 15 a 30 minutos»: dura más de 5 min)" if largas else ""))
                 for p in (getattr(self, "paginas_qml", None) or {}).values():      # la tarjeta nueva, a la vista
                     try:
                         p.sincronizar()
                     except Exception:
                         pass
                 self._refrescar_barra()
-            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+            self._preparar_plantillas(archivos, "trailer", listo)
 
         def _hay_plantilla_2(self):
             """Si la plantilla 2 del tráiler está (su info.json; sin leer nada pesado). (26-nov, la persona: «deja esta
@@ -1966,7 +2014,9 @@ def app():
                     "plantilla": lambda n: self._plantilla_trailer(int(n)),
                     "ver_plantilla": lambda n: self._ver_plantilla(int(n)),
                     "plantilla_propia": lambda n: self._marcar_plantilla_trailer(str(n)),
-                    "agregar_plantilla": lambda _v: self._elegir_plantilla_trailer()}
+                    "agregar_plantilla": lambda _v: self._elegir_plantilla_trailer(),
+                    "plantilla_larga": lambda n: self._marcar_plantilla_trailer(str(n), "plantillas_largas"),
+                    "agregar_larga": lambda _v: self._elegir_plantilla_larga()}
 
         def _paginas_accion(self, nombre, valor):
             """(1.9.6, para medir_fluidez) Hace una accion de una pagina QML como si se pulsara en ella."""
@@ -2580,12 +2630,7 @@ def app():
                 self._importar_plantillas(archivos)
 
         def _importar_plantillas(self, archivos):
-            """Convierte los videos en plantillas (cortes, musica y portada) en un hilo."""
-            self._avisar("Convirtiendo %d video%s en plantilla..." % (len(archivos), "" if len(archivos) == 1 else "s"))
-
-            def hacer():
-                import plantilla_ref
-                return [plantilla_ref.importar(a, log=registro.info)["nombre"] for a in archivos]
+            """Convierte los videos en plantillas LISTAS para armar (_preparar_plantillas: con sus pasos animados)."""
 
             def listo(res, error):
                 if error is not None:
@@ -2600,7 +2645,7 @@ def app():
                 except Exception as ex:
                     registro.info("No se marco la plantilla nueva: %s" % ex)
                 self._cargar_plantillas()
-            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+            self._preparar_plantillas(archivos, None, listo)
 
         def _tomas_cambiadas(self):
             """El slider «Cuántas tomas»: al estado (build_trailers.factor_planos) y el plan se rehace."""

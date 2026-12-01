@@ -347,6 +347,18 @@ def _falta_transcribir(datos, it):
     """Una toma ya en la cache que la regla de ahora SI transcribiria y nunca se transcribio (la cache de antes del
     27-nov no trae «tr»: ahi solo se quedaron sin transcribir las «Music» de la fiesta)."""
     cat, sub = _normal(datos.get("categoria")), _normal(datos.get("subcategoria"))
+    if datos.get("tr") == 1 and not (datos.get("frases") or datos.get("pasajes") or datos.get("cortos")) \
+            and datos.get("motor") != "whisper":
+        # (30-nov, la persona: «el video de voz original sale muy poco, debe haber más tomas con audio útil». MEDIDO
+        # en la boda 14-nov: Whisper oye 345 s de habla en 15 tomas —el maestro de ceremonias 83 s, el pastor 49 s—
+        # pero la transcripcion vieja de DaVinci habia dejado 95 de 96 «transcritas» SIN nada y no se repetian)
+        # vacia y no fue Whisper: se vuelve a escuchar una vez con Whisper (en la GPU, segundos por toma)
+        try:
+            import voz_local
+            if voz_local.disponible():
+                return vale_transcribir(cat, sub, it)
+        except Exception:
+            pass
     if datos.get("tr") == 1 or datos.get("frases") or datos.get("pasajes"):
         # (29-nov) ya transcrita, pero la cache de antes no guardo los «cortos»: se repasa una vez (DaVinci conserva la
         # transcripcion en el clip: no vuelve a transcribir)
@@ -417,6 +429,7 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                         tr = _voz_local(it, fps, log)
                         if tr is not None:
                             ini_tc = 0.0
+                            datos["motor"] = "whisper"
                         else:
                             tr = c.GetTranscription() or {}
                             if not tr.get("segments") and c.TranscribeAudio():

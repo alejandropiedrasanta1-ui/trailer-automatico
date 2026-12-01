@@ -19,8 +19,9 @@ import json
 import subprocess
 
 # (1.5.7, la persona: «mejora los sfx») los efectos acompañan, no tapan la musica: 2-3 dB mas bajos que antes
-OBJETIVOS = [("MUSICA", -18.0), ("WHOOSH", -24.0), ("CAMPANAS", -25.0), ("GRITO", -26.0),
-             ("CHISPA", -27.0), ("PUBLICO", -27.0), ("SFX", -26.5), ("VOZ", -10.0)]
+# (30-nov, la persona: los SFX «se oyen poco») 3-4 dB mas arriba, siempre bajo la musica (-18): se sienten sin tapar
+OBJETIVOS = [("MUSICA", -18.0), ("WHOOSH", -20.5), ("CAMPANAS", -22.0), ("GRITO", -23.0),
+             ("CHISPA", -23.5), ("PUBLICO", -24.0), ("SFX", -22.5), ("VOZ", -10.0)]
 # VOZ: se mide el audio de camara ENTERO (voz + ambiente), y despues el aislamiento de voz de Resolve le quita el
 # ambiente: con -15 la voz quedaba unos 6 dB por debajo de la musica de alrededor (medido en el video final).
 GANANCIA = (-18.0, 12.0)        # dB maximos que se baja / sube un clip

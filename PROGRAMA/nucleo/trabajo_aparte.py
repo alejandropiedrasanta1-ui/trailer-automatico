@@ -33,7 +33,7 @@ import rutas
 # «Analizar» de Material iban en un hilo de la ventana: MEDIDO (scratch liviano/gil_analisis.py, muestra de 43 archivos,
 # 130 s) el hilo de la ventana tuvo 31 huecos de más de 50 ms, 5 de más de 250 ms y uno de 764 ms (el análisis no suelta
 # el candado de Python mientras guarda, ordena o mide). En su proceso, la ventana ya no lo nota.
-FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte")
+FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla")
 ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
 
 
@@ -143,7 +143,7 @@ class Padre:
             pass
 
 
-def correr_y_esperar(nombre, op, log):
+def correr_y_esperar(nombre, op, log, avance=None):
     """Para un HILO de trabajo de la ventana (nunca el suyo): hace `nombre` en el proceso aparte, pasa sus líneas a
     log() y devuelve (True, resultado). (False, motivo) si el proceso no se pudo lanzar: quien llama lo hace entonces
     en su hilo, como antes. Cancelado (rutas.PARAR) lanza rutas.Detenido; si falla, RuntimeError con el motivo."""
@@ -164,6 +164,9 @@ def correr_y_esperar(nombre, op, log):
             que = m[0]
             if que == "linea":
                 log(m[1])
+            elif que == "avance":
+                if avance is not None:
+                    avance(m[1], m[2])
             elif que == "reg":
                 registro._log.log(m[1], m[2])
             elif que == "fin":

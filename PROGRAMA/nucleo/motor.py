@@ -926,7 +926,7 @@ def chequeo():
     res.append(("Dron", True, "%d tomas" % c["dron"] if c["dron"] else "sin tomas de dron (opcional)"))
     ff = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
     res.append(("ffmpeg", ff, "listo" if ff else "falta ffmpeg"))
-    dv = os.path.exists(rutas.SCRIPT_LIB) and os.path.isdir(rutas.SCRIPT_API)
+    dv = os.path.exists(rutas.SCRIPT_LIB)            # (30-nov) la carpeta Modules ya no hace falta (motor._dvr)
     res.append(("DaVinci Resolve", dv, "instalado" if dv else "no encuentro DaVinci Resolve Studio"))
     pl = os.path.exists(rutas.PLANTILLAS_DRP)
     res.append(("Plantillas", pl, "listas" if pl else "falta %s" % os.path.basename(rutas.PLANTILLAS_DRP)))
@@ -966,9 +966,19 @@ def resumen_material():
         return {}
 
 
+def _carpetas_davinci():
+    return rutas.carpetas_davinci()
+
+
 def _dvr():
     api = os.environ.get("RESOLVE_SCRIPT_API") or rutas.SCRIPT_API
     lib = os.environ.get("RESOLVE_SCRIPT_LIB") or rutas.SCRIPT_LIB
+    if not os.path.exists(lib):
+        for d in _carpetas_davinci():
+            cand = os.path.join(d, "fusionscript.dll")
+            if os.path.isfile(cand):
+                lib = cand
+                break
     os.environ["RESOLVE_SCRIPT_API"], os.environ["RESOLVE_SCRIPT_LIB"] = api, lib
     if rutas.CONGELADO:
         # Desde el .exe: fusionscript busca python3.dll en PYTHON3HOME y sus DLL en la carpeta de Resolve
@@ -979,16 +989,32 @@ def _dvr():
             except Exception:
                 pass
     mods = os.path.join(api, "Modules")
-    if not os.path.exists(lib) or not os.path.isdir(mods):
+    if not os.path.exists(lib):
+        try:
+            import registro
+            registro.info("DaVinci: no esta fusionscript en %s ni en %s." % (lib, ", ".join(_carpetas_davinci()) or "-"))
+        except Exception:
+            pass
         raise RuntimeError("No encuentro DaVinci Resolve Studio en esta computadora. Instálalo (la versión Studio: la "
                            "gratuita no deja que otros programas la controlen), ábrelo una vez y vuelve a pulsar ▶.")
-    if mods not in sys.path:
+    if os.path.isdir(mods) and mods not in sys.path:
         sys.path.append(mods)
     try:
         import DaVinciResolveScript
     except ImportError as ex:
-        raise RuntimeError("DaVinci Resolve está instalado pero no se pudo cargar su conexión (%s). Reinstala DaVinci "
-                           "Resolve Studio o actualízalo." % ex)
+        # (30-nov) sin la carpeta Modules (otra instalacion o una version que no la trae), lo mismo que hace
+        # DaVinciResolveScript.py: cargar fusionscript directamente
+        try:
+            import importlib.machinery
+            import importlib.util
+            cargador = importlib.machinery.ExtensionFileLoader("fusionscript", lib)
+            spec = importlib.util.spec_from_file_location("fusionscript", lib, loader=cargador)
+            DaVinciResolveScript = importlib.util.module_from_spec(spec)
+            cargador.exec_module(DaVinciResolveScript)
+            sys.modules["DaVinciResolveScript"] = DaVinciResolveScript
+        except Exception as ex2:
+            raise RuntimeError("DaVinci Resolve está instalado pero no se pudo cargar su conexión (%s / %s). Reinstala "
+                               "DaVinci Resolve Studio o actualízalo." % (ex, ex2))
     if os.environ.get("TRAILER_PERFIL_DV") == "1":     # (23-nov) medir cada llamada a DaVinci: herramientas/perfil_davinci.py
         try:
             import perfil_davinci
@@ -2539,6 +2565,19 @@ def calentar_ia():
     threading.Thread(target=correr, name="calentar_ia", daemon=True).start()
 
 
+def preparar_plantilla(log, avance=None, archivos=(), seccion=None):
+    """(30-nov) Para el proceso aparte (trabajo_aparte): convierte los videos en plantillas LISTAS para armar
+    (plantilla_ref.preparar: tambien la IA, los textos, las velocidades y las huellas de CLIP). Devuelve los nombres."""
+    import plantilla_ref
+    out = []
+    for k, a in enumerate(archivos):
+        def av(p, t, k=k):
+            if avance:
+                avance(p, ("%s (%d de %d)" % (t, k + 1, len(archivos))) if len(archivos) > 1 else t)
+        out.append(plantilla_ref.preparar(a, seccion=seccion, avance=av, log=log)["nombre"])
+    return out
+
+
 def analizar_aparte(log, avance=None, pre=False):
     """(30-nov) El análisis para el PROCESO APARTE (trabajo_aparte): el que arranca al soltar la carpeta (pre=True) y el
     botón «Analizar» de Material. La ventana se queda el CANDADO mientras dura (aquí no se toma: es otro proceso).
@@ -2766,7 +2805,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
             elegidas.remove(PLANTILLA_TRAILER_2)
         elegidas.insert(0, PLANTILLA_TRAILER_2)
     # (26-nov) Tráilers > «Tus plantillas de tráiler»: las que la persona subio y dejo marcadas (plantillas_trailer)
-    for n in est_.get("plantillas_trailer") or []:
+    for n in (est_.get("plantillas_trailer") or []) + (est_.get("plantillas_largas") or []):   # (30-nov) y las de 15-30 min
         if n not in elegidas:
             elegidas.append(n)
     if not elegidas or not evento:
@@ -2862,7 +2901,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
             log("El tráiler de 3 min se arma como la referencia profesional («denis y iris»: su música, cortes, "
                 "fundidos y franjas de cine).")
     solo_ref = not horizontal and not vertical and (bool(leer_estado().get("plantillas_ref")) or trailer_2 or tres_min
-                                                   or bool(leer_estado().get("plantillas_trailer")))
+                                                   or bool(leer_estado().get("plantillas_trailer")) or bool(leer_estado().get("plantillas_largas")))
     pases = [] if solo_ref else ([("horizontal", op.get("solo"))] if horizontal or not vertical else [])
     if vertical:
         pases.append(("vertical", [v for v in VERSIONES if v in vertical]))

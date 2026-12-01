@@ -529,6 +529,57 @@ else:
     SCRIPT_LIB = "/opt/resolve/libs/Fusion/fusionscript.so"
     DIR_LUT = "/opt/resolve/LUT"
     RESOLVE_APP = "/opt/resolve/bin/resolve"
+def carpetas_davinci():
+    """(30-nov, REPORTE de un cliente con DaVinci 21.2 instalado: «No encuentro DaVinci Resolve Studio en esta
+    computadora») Donde puede estar DaVinci en Windows ademas de la ruta de siempre: la carpeta que Windows guarda al
+    instalarlo (InstallLocation en «Programas») y Program Files de otros discos."""
+    out = []
+    if not ES_WIN:
+        return out
+    try:
+        import winreg
+        for raiz in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            for base in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                         r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"):
+                try:
+                    k = winreg.OpenKey(raiz, base)
+                except OSError:
+                    continue
+                with k:
+                    i = 0
+                    while True:
+                        try:
+                            sub = winreg.EnumKey(k, i)
+                        except OSError:
+                            break
+                        i += 1
+                        try:
+                            with winreg.OpenKey(k, sub) as s:
+                                nombre = str(winreg.QueryValueEx(s, "DisplayName")[0] or "").lower()
+                                if "davinci resolve" not in nombre or any(
+                                        x in nombre for x in ("renderer", "panels", "project server", "keyboard")):
+                                    continue
+                                loc = str(winreg.QueryValueEx(s, "InstallLocation")[0] or "").rstrip("\\/")
+                        except OSError:
+                            continue
+                        if loc and loc not in out:
+                            out.append(loc)
+    except Exception:
+        pass
+    for letra in "CDEFGH":
+        for pf in ("Program Files", "Program Files (x86)"):
+            d = r"%s:\%s\Blackmagic Design\DaVinci Resolve" % (letra, pf)
+            if d not in out and os.path.isdir(d):
+                out.append(d)
+    return out
+
+
+if ES_WIN and not os.path.exists(SCRIPT_LIB) and not os.environ.get("RESOLVE_SCRIPT_LIB"):
+    for _d in carpetas_davinci():
+        if os.path.isfile(os.path.join(_d, "fusionscript.dll")):
+            SCRIPT_LIB = os.path.join(_d, "fusionscript.dll")
+            RESOLVE_APP = os.path.join(_d, "Resolve.exe")
+            break
 DIR_LUT_MCP = os.path.join(DIR_LUT, "MCP")
 
 # ffmpeg que trae el programa instalado (si no, el del sistema)

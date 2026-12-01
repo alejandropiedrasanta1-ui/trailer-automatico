@@ -156,10 +156,25 @@ def medidas(ruta):
 def catalogo(tipo=None):
     """{papel: [rutas]} de las pistas del estilo elegido (por una palabra del nombre del archivo), con lo que la
     persona agrego o quito en el popup de canciones (pistas)."""
-    estilo = estilo_elegido(tipo) if os.environ.get("TRAILER_MUSICA", "").lower() != "plantilla" else ""
+    if os.environ.get("TRAILER_MUSICA", "").lower() == "plantilla":
+        return {}
+    estilo = estilo_elegido(tipo)
     cat = {}
     if not estilo:
-        return cat
+        # (30-nov, la persona: «déjalas por defecto para las intros; arma intros chileras con esas canciones los primeros
+        # segundos y ya arrancas con el video») con la musica de la plantilla, la INTRO igual es la que la persona agrego
+        # al estilo del tipo de evento (DATOS/musica/<estilo>/01 INTRO - ...); el resto queda como en la plantilla
+        if tipo is None:
+            try:
+                import motor
+                tipo = motor.leer_estado().get("tipo_evento", "xv")
+            except Exception:
+                tipo = "xv"
+        q = POR_TIPO.get(str(tipo or "xv").lower(), "EMOTIVO")
+        del_tipo = next((n for n in estilos() if q in n.upper()), "")
+        intros = [p["ruta"] for p in (pistas(del_tipo) if del_tipo else [])
+                  if p["propia"] and p["papel"] == "apertura"]
+        return {"apertura": intros} if intros else cat
     for p in pistas(estilo):
         if not p["quitada"]:
             cat.setdefault(p["papel"], []).append(p["ruta"])

@@ -369,6 +369,8 @@ def calcar(plan, elegidas, huecos, fps, log=print, info=None):
     tomas, prohibido = [], {}
     for v in plan.vids:
         k = clave(v["ruta"]) if v.get("tipo") == "video" else None
+        if v.get("nombre") in (getattr(plan, "accidentales", None) or []):
+            continue                             # (30-nov) grabada por accidente: el armado ya la deja fuera entera
         if k in hs and len(hs[k][0]):
             tomas.append((v, np.asarray(hs[k][0], np.float32), hs[k][1]))
             # (30-nov, la persona: «REGLA DE ORO: ninguna toma torcida o foto») aunque se busque fuera del filtro de
@@ -376,6 +378,14 @@ def calcar(plan, elegidas, huecos, fps, log=print, info=None):
             prohibido[v["ruta"]] = [(float(x[0]) - CALCAR_PROHIBIDO_S, float(x[0]) + CALCAR_PROHIBIDO_S)
                                     for x in (v.get("ia") or {}).get("instantes") or []
                                     if len(x) > 3 and x[2] is False and x[3] in CALCAR_MOTIVOS_PROHIBIDOS]
+            # (30-nov, la persona viendo la Plantilla 2: «sigues agarrando tomas malas: se ven los tambaleos y cuando
+            # apunto arriba y abajo») se buscaba en TODA la toma: tambien en lo que las medidas dejan fuera (temblor,
+            # barrido al subir o bajar la camara, desenfocado, quemado, a oscuras). Ahora eso tampoco: las mismas cuentas
+            # del armado (Planificador.vista)
+            try:
+                prohibido[v["ruta"]] += [(float(a), float(b)) for a, b in plan.vista(v)[0]]
+            except Exception:
+                pass
     fotos = []
     for f in getattr(plan, "fotos", None) or []:
         k = clave(f["ruta"])
@@ -543,7 +553,8 @@ calcar.fotos, calcar.vel, calcar.rampa = {}, {}, {}
 CALCAR_PUNTOS = (0.1, 0.3, 0.5, 0.7, 0.9)     # partes del plano que se comparan (5: se ve donde cambia la velocidad)
 CALCAR_FORMAS = (1.0, 0.5, ("rampa", 0.35), ("rampa", 0.5), ("rampa", 0.65))
 CALCAR_RAMPA_CASTIGO = 0.015           # una rampa tiene que parecerse algo mas que la velocidad normal
-CALCAR_V = 1                           # sube si cambia como se calca: lo guardado en calcar.json deja de valer
+CALCAR_V = 2                           # sube si cambia como se calca: lo guardado en calcar.json deja de valer
+#                                        (2, 30-nov: fuera tambien lo que las medidas descartan: temblor, barrido...)
 CALCAR_PROHIBIDO_S = 1.5
 CALCAR_MOTIVOS_PROHIBIDOS = ("de_cabeza", "al_reves", "piso", "techo", "tapado", "equipo", "nada")
 CALCAR_LENTO_CASTIGO = 0.01           # el lento tiene que parecerse algo mas que el normal para elegirse

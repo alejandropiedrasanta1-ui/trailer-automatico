@@ -19,8 +19,10 @@ Item {
     property var estilosL: []
     property var introsL: []
     property var propiasL: []
+    property var largasL: []
     onDChanged: {
         if (JSON.stringify(d.propias || []) !== JSON.stringify(propiasL)) propiasL = d.propias || []
+        if (JSON.stringify(d.largas || []) !== JSON.stringify(largasL)) largasL = d.largas || []
         if (JSON.stringify(d.estilos || []) !== JSON.stringify(estilosL)) estilosL = d.estilos || []
         if (JSON.stringify(d.intros || []) !== JSON.stringify(introsL)) introsL = d.intros || []
         carrusel.alDato()
@@ -158,10 +160,10 @@ Item {
         // directamente». d.propias = [{nombre, dur, planos, portada, marcada}]; accion("plantilla_propia", nombre) la
         // marca o desmarca; accion("agregar_plantilla", 0) abre el selector de videos. Tambien se puede SOLTAR un video.
         Item { width: col.width; height: px(84)
-            Seccion { anchors.verticalCenter: parent.verticalCenter; texto: "Tus plantillas de tráiler"; icono: "claqueta" } }
+            Seccion { anchors.verticalCenter: parent.verticalCenter; texto: "Tus plantillas de tráiler · 1 a 3 min"; icono: "claqueta" } }
         Text { width: col.width; wrapMode: Text.WordWrap; color: "#9DB0B6"
-            text: "Sube un video horizontal (un tráiler que te guste): el programa detecta sus cortes y arma tus tomas con "
-                  + "su música. Las marcadas se arman junto con lo demás."
+            text: "Sube un tráiler de 1 a 3 minutos que te guste: el programa lo analiza entero (cortes, cada plano, "
+                  + "textos, cámara lenta) y arma tus tomas con su música. Las marcadas se arman junto con lo demás."
             font.family: raiz.familia; font.pixelSize: px(26) }
         Flow {
             id: filaPropias
@@ -221,6 +223,76 @@ Item {
                 }
                 MouseArea { id: zonaM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: raiz.accion("agregar_plantilla", 0) }
+            }
+        }
+
+        // ---------------------------------------------------------------- (30-nov) plantillas de 15 a 30 minutos
+        // La persona: «las plantillas de tráilers son para armados de 1 a 3 minutos; crea otra sección de plantillas de
+        // 15 a 30 minutos». d.largas = [{nombre, detalle, portada, marcada}]; accion("plantilla_larga", nombre) marca;
+        // accion("agregar_larga", 0) sube (la duracion decide la seccion)
+        Item { width: col.width; height: px(84)
+            Seccion { anchors.verticalCenter: parent.verticalCenter; texto: "Plantillas de 15 a 30 minutos"; icono: "pelicula" } }
+        Text { width: col.width; wrapMode: Text.WordWrap; color: "#9DB0B6"
+            text: "Sube un video largo de 15 a 30 minutos editado como te gusta: se arma uno igual con tus tomas, su "
+                  + "ritmo y su música. Las marcadas se arman junto con lo demás."
+            font.family: raiz.familia; font.pixelSize: px(26) }
+        Flow {
+            id: filaLargas
+            width: col.width; spacing: px(22)
+            readonly property real ancho: Math.max(px(360), (col.width - spacing * 3) / 4)
+            Repeater {
+                model: raiz.largasL
+                Rectangle {
+                    id: tarjetaL
+                    readonly property bool marcada: !!modelData.marcada
+                    width: filaLargas.ancho; height: width * 9 / 16 + px(86); radius: px(24)
+                    color: marcada ? Qt.rgba(0.17, 0.82, 0.55, 0.16) : (zonaL.containsMouse ? Qt.rgba(1, 1, 1, 0.07)
+                                                                                          : Qt.rgba(1, 1, 1, 0.04))
+                    border.width: marcada ? px(4) : px(2)
+                    border.color: marcada ? "#3BEE9F" : Qt.rgba(0.85, 0.69, 0.36, 0.45)
+                    scale: zonaL.pressed ? 0.98 : 1
+                    property bool lista: false
+                    opacity: lista ? 1 : 0
+                    Component.onCompleted: lista = true
+                    Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                    Behavior on color { ColorAnimation { duration: 220 } }
+                    Behavior on border.color { ColorAnimation { duration: 220 } }
+                    Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    Rectangle {
+                        id: marcoL
+                        x: px(10); y: px(10); width: parent.width - px(20); height: width * 9 / 16
+                        radius: px(16); color: "#101418"; clip: true
+                        Image { anchors.fill: parent; source: modelData.portada || ""; asynchronous: true
+                            fillMode: Image.PreserveAspectCrop; sourceSize.width: 640 }
+                    }
+                    Text { x: px(20); y: marcoL.y + marcoL.height + px(8); width: parent.width - px(40)
+                        text: modelData.titulo || modelData.nombre; color: "white"; elide: Text.ElideRight
+                        font.family: raiz.familia; font.pixelSize: px(28); font.weight: Font.Bold }
+                    Text { x: px(20); y: marcoL.y + marcoL.height + px(44); width: parent.width - px(40)
+                        text: modelData.detalle || ""; color: tarjetaL.marcada ? "#3BEE9F" : "#9DB0B6"
+                        elide: Text.ElideRight; font.family: raiz.familia; font.pixelSize: px(22) }
+                    MouseArea { id: zonaL; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: raiz.accion("plantilla_larga", modelData.nombre) }
+                }
+            }
+            Rectangle {
+                width: filaLargas.ancho; height: width * 9 / 16 + px(86); radius: px(24)
+                color: zonaML.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.03)
+                border.width: px(2); border.color: Qt.rgba(0.85, 0.69, 0.36, 0.55)
+                scale: zonaML.pressed ? 0.98 : 1
+                Behavior on color { ColorAnimation { duration: 220 } }
+                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Column {
+                    anchors.centerIn: parent; spacing: px(10)
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "+"; color: "#E2B04F"
+                        font.family: raiz.familia; font.pixelSize: px(84); font.weight: Font.Light }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Subir plantilla larga"; color: "white"
+                        font.family: raiz.familia; font.pixelSize: px(30); font.weight: Font.Bold }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "un video de 15 a 30 min"
+                        color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(22) }
+                }
+                MouseArea { id: zonaML; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: raiz.accion("agregar_larga", 0) }
             }
         }
 

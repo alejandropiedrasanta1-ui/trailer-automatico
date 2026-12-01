@@ -682,6 +682,132 @@ def _leer_foto(ruta):
         return None
 
 
+from PySide6.QtCore import QObject, Signal
+
+
+class PuenteAvance(QObject):
+    """El avance que llega de otro hilo (o del proceso aparte) pasa a la ventana por aqui (señal en cola)."""
+    paso = Signal(int, str)
+
+
+class VistaPreparando(QWidget):  # noqa: E302
+    """(30-nov, la persona: «haga la animación de como preparando la plantilla y ya tenga lista el armado») Los pasos
+    de plantilla_ref.PASOS_PREPARAR: los hechos con su marca, el de ahora con un arco que gira y una barra que avanza
+    con un brillo. Al terminar se marca todo y el popup se cierra solo."""
+
+    def __init__(self, pasos, parent=None):
+        super().__init__(parent)
+        self.pasos = list(pasos)
+        self.actual, self.detalle, self.fin, self.error = 0, "", False, ""
+        self._t0 = time.monotonic()
+        self._barra = 0.0
+        self.setMinimumSize(px(760), px(80) + px(62) * len(self.pasos))
+        self._reloj = QTimer(self, interval=piezas.CUADRO_MS)
+        self._reloj.timeout.connect(self._tic)
+        self._reloj.start()
+
+    def poner(self, i, texto=""):
+        self.actual = max(self.actual, min(int(i), len(self.pasos) - 1))
+        self.detalle = texto or ""
+        self.update()
+
+    def terminar(self, ok=True, texto=""):
+        self.fin, self.error = True, ("" if ok else (texto or "no se pudo"))
+        self.actual = len(self.pasos) - 1
+        self.detalle = texto
+        self.update()
+        QTimer.singleShot(1400 if ok else 4000, self._cerrar_popup)
+
+    def _cerrar_popup(self):
+        w = self.parentWidget()
+        while w is not None and not hasattr(w, "_cerrar"):
+            w = w.parentWidget()
+        if w is not None:
+            try:
+                w._cerrar(0)
+            except Exception:
+                pass
+
+    def _tic(self):
+        if not self.isVisible():
+            return
+        meta = (self.actual + (1.0 if self.fin else 0.35)) / float(len(self.pasos))
+        self._barra += (meta - self._barra) * 0.08
+        self.update()
+
+    def hideEvent(self, e):
+        self._reloj.stop()
+        super().hideEvent(e)
+
+    def showEvent(self, e):
+        self._reloj.start()
+        super().showEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing)
+        verde, oro, tenue = QColor("#3BEE9F"), QColor("#E2B04F"), QColor("#9DB0B6")
+        t = time.monotonic() - self._t0
+        y = px(10)
+        f = QFont(self.font())
+        f.setPixelSize(px(26))
+        for i, nombre in enumerate(self.pasos):
+            hecho = i < self.actual or self.fin and not self.error
+            ahora = i == self.actual and not hecho
+            cx, cy, r = px(30), y + px(24), px(15)
+            if hecho:
+                p.setPen(Qt.NoPen)
+                p.setBrush(verde)
+                p.drawEllipse(QRectF(cx - r, cy - r, 2 * r, 2 * r))
+                marca = QPainterPath()
+                marca.moveTo(cx - r * 0.45, cy)
+                marca.lineTo(cx - r * 0.1, cy + r * 0.38)
+                marca.lineTo(cx + r * 0.5, cy - r * 0.35)
+                p.setPen(QPen(QColor("#04150D"), px(3.2), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.setBrush(Qt.NoBrush)
+                p.drawPath(marca)
+            elif ahora:
+                p.setPen(QPen(QColor(226, 176, 79, 60), px(3.5)))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(QRectF(cx - r, cy - r, 2 * r, 2 * r))
+                p.setPen(QPen(oro, px(3.5), Qt.SolidLine, Qt.RoundCap))
+                p.drawArc(QRectF(cx - r, cy - r, 2 * r, 2 * r), int(-t * 360 * 16) % (360 * 16), 100 * 16)
+            else:
+                p.setPen(QPen(QColor(157, 176, 182, 90), px(2.5)))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(QRectF(cx - r, cy - r, 2 * r, 2 * r))
+            f.setBold(ahora)
+            p.setFont(f)
+            p.setPen(QColor("white") if (hecho or ahora) else tenue)
+            p.drawText(QRectF(px(64), y, self.width() - px(70), px(48)), Qt.AlignVCenter | Qt.AlignLeft, nombre)
+            y += px(62)
+        # la barra con su brillo que pasa
+        caja = QRectF(px(8), y + px(10), self.width() - px(16), px(14))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 18))
+        p.drawRoundedRect(caja, px(7), px(7))
+        lleno = QRectF(caja.left(), caja.top(), caja.width() * max(0.02, min(1.0, self._barra)), caja.height())
+        g = QLinearGradient(lleno.left(), 0, lleno.right(), 0)
+        g.setColorAt(0, QColor("#22C47E"))
+        g.setColorAt(1, verde if not self.error else QColor("#E36B5B"))
+        p.setBrush(g)
+        p.drawRoundedRect(lleno, px(7), px(7))
+        x = lleno.left() + ((t * 0.6) % 1.0) * lleno.width()
+        b = QLinearGradient(x - px(60), 0, x + px(60), 0)
+        b.setColorAt(0, QColor(255, 255, 255, 0))
+        b.setColorAt(0.5, QColor(255, 255, 255, 90))
+        b.setColorAt(1, QColor(255, 255, 255, 0))
+        p.setBrush(b)
+        p.drawRoundedRect(lleno, px(7), px(7))
+        if self.error or self.detalle and self.detalle not in self.pasos:
+            f.setBold(False)
+            f.setPixelSize(px(22))
+            p.setFont(f)
+            p.setPen(QColor("#E36B5B") if self.error else tenue)
+            p.drawText(QRectF(px(8), caja.bottom() + px(6), self.width() - px(16), px(36)),
+                       Qt.AlignLeft | Qt.AlignVCenter, self.error or self.detalle)
+
+
 class VistaVideo(QWidget):
     """(30-nov, la persona: la Plantilla 2 «tiene que tener la vista previa igual que Plantilla 1»; eligio «tarjeta con
     imagen y ▶») Un pedazo del video de una plantilla del tráiler, en 16:9, con su sonido. El video lo decodifica
