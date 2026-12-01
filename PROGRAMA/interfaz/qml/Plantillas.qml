@@ -348,12 +348,22 @@ Item {
             id: incl
             anchors.fill: parent
             // (1.7.8) se inclina hacia el raton (perspectiva) y vuelve suave al salir
-            property real _ry: hvP.hovered && !_quieto ? (hvP.point.position.x / Math.max(1, width) - 0.5) * -14 : 0
-            property real _rx: hvP.hovered && !_quieto ? (hvP.point.position.y / Math.max(1, height) - 0.5) * 10 : 0
+            // (1.9.33, la persona: «al pasar el mouse en las plantillas verticales que se mueva con el mouse») mas
+            // marcado y siguiendo al raton: se inclina mas, se corre un poco hacia el y la foto de dentro se mueve al
+            // reves (profundidad). Solo mientras el raton esta encima; al salir vuelve con un resorte.
+            readonly property real _mx: hvP.hovered && !_quieto ? hvP.point.position.x / Math.max(1, width) - 0.5 : 0   // -0,5 a 0,5
+            readonly property real _my: hvP.hovered && !_quieto ? hvP.point.position.y / Math.max(1, height) - 0.5 : 0
+            property real _ry: _mx * -22
+            property real _rx: _my * 16
+            property real _dx: _mx * px(26)
+            property real _dy: _my * px(18)
             readonly property bool _quieto: typeof quieto !== "undefined" && quieto
-            Behavior on _ry { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-            Behavior on _rx { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            Behavior on _ry { NumberAnimation { duration: hvP.hovered ? 120 : 420; easing.type: hvP.hovered ? Easing.OutCubic : Easing.OutBack; easing.overshoot: 1.4 } }
+            Behavior on _rx { NumberAnimation { duration: hvP.hovered ? 120 : 420; easing.type: hvP.hovered ? Easing.OutCubic : Easing.OutBack; easing.overshoot: 1.4 } }
+            Behavior on _dx { NumberAnimation { duration: hvP.hovered ? 120 : 420; easing.type: Easing.OutCubic } }
+            Behavior on _dy { NumberAnimation { duration: hvP.hovered ? 120 : 420; easing.type: Easing.OutCubic } }
             transform: [
+                Translate { x: incl._dx; y: incl._dy },
                 // (1.8.0) con el id: dentro de Rotation `_ry` a secas no existe (no se inclinaba nunca)
                 Rotation { origin.x: incl.width / 2; origin.y: incl.height / 2; axis { x: 0; y: 1; z: 0 } angle: incl._ry },
                 Rotation { origin.x: incl.width / 2; origin.y: incl.height / 2; axis { x: 1; y: 0; z: 0 } angle: incl._rx }
@@ -381,9 +391,13 @@ Item {
                     source: c.dato.portada || ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    // la del centro se acerca muy despacio (como si corriera el video)
-                    scale: c.centro && !incl._quieto ? 1.06 : 1     // (1.8.5) con movimiento reducido, quieta
-                    Behavior on scale { NumberAnimation { duration: 6000; easing.type: Easing.InOutSine } }
+                    // la del centro se acerca muy despacio (como si corriera el video); con el raton encima, un poco mas
+                    // para que la foto pueda moverse al reves sin que se vean las orillas
+                    scale: hvP.hovered && !incl._quieto ? 1.12 : (c.centro && !incl._quieto ? 1.06 : 1)     // (1.8.5) con movimiento reducido, quieta
+                    Behavior on scale { NumberAnimation { duration: hvP.hovered ? 300 : 6000; easing.type: Easing.InOutSine } }
+                    transform: Translate { x: -incl._mx * c.width * 0.08; y: -incl._my * c.height * 0.06
+                        Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } } }
                 }
                 // (1.7.8) el reflejo que cruza la portada siguiendo al cursor
                 Rectangle {
