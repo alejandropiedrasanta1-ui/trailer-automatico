@@ -466,7 +466,7 @@ Item {
         }
         // el globo con su descripcion
         Rectangle {
-            visible: opacity > 0; opacity: o.encima && o.pista !== "" ? 1 : 0
+            visible: false   // (1.9.33, la persona: «no me gusta que al pasar el mouse salga información»)
             Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             anchors.horizontalCenter: parent.horizontalCenter; y: -height - px(12); z: 50
             width: globo.implicitWidth + px(28); height: globo.implicitHeight + px(16); radius: px(12)

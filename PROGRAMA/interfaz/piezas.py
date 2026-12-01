@@ -27,6 +27,15 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLa
 
 import animacion
 
+# (1.9.33, 1-dic, la persona: «no me gusta que al pasar el mouse en cualquier cosa salga información») NINGUN globo de
+# ayuda al pasar el raton: todo setToolTip del programa queda vacio (uno solo aqui, sin filtros de eventos globales).
+# TRAILER_GLOBOS=1 los trae de vuelta.
+if os.environ.get("TRAILER_GLOBOS") != "1":
+    _poner_globo = QWidget.setToolTip
+    QWidget.setToolTip = lambda self, _texto: _poner_globo(self, "")
+    from PySide6.QtWidgets import QToolTip as _QToolTip      # y los que se muestran a mano (linea_dia, plan_video)
+    _QToolTip.showText = staticmethod(lambda *_a, **_k: None)
+
 ORO = "#E2B04F"
 ORO_CLARO = "#F6E3B4"
 ESMERALDA = "#F2F4F5"          # (1.9.32: el acento verde pasa a blanco, como el instalador)
