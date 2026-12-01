@@ -566,20 +566,167 @@ def carpetas_davinci():
                             out.append(loc)
     except Exception:
         pass
-    for letra in "CDEFGH":
-        for pf in ("Program Files", "Program Files (x86)"):
-            d = r"%s:\%s\Blackmagic Design\DaVinci Resolve" % (letra, pf)
+    # (1.9.27, el mismo cliente con 1.9.26 instalado en Z:) el instalador de DaVinci (MSI) deja InstallLocation VACIO:
+    # la carpeta de verdad la dicen el Resolve abierto, el «abrir con» de los .drp y la de cualquier disco
+    for d in _davinci_abierto() + _davinci_por_drp():
+        if d and d not in out:
+            out.append(d)
+    for letra in _discos():
+        for sub in (r"Program Files\Blackmagic Design\DaVinci Resolve",
+                    r"Program Files (x86)\Blackmagic Design\DaVinci Resolve",
+                    r"Blackmagic Design\DaVinci Resolve", r"DaVinci Resolve", r"DaVinci Resolve Studio",
+                    r"Programas\Blackmagic Design\DaVinci Resolve", r"Program Files\DaVinci Resolve"):
+            d = r"%s:\%s" % (letra, sub)
             if d not in out and os.path.isdir(d):
                 out.append(d)
     return out
 
 
-if ES_WIN and not os.path.exists(SCRIPT_LIB) and not os.environ.get("RESOLVE_SCRIPT_LIB"):
-    for _d in carpetas_davinci():
-        if os.path.isfile(os.path.join(_d, "fusionscript.dll")):
-            SCRIPT_LIB = os.path.join(_d, "fusionscript.dll")
-            RESOLVE_APP = os.path.join(_d, "Resolve.exe")
-            break
+def _discos():
+    """Las letras de los discos fijos (C primero)."""
+    try:
+        import ctypes
+        mapa = ctypes.windll.kernel32.GetLogicalDrives()
+        letras = [chr(65 + i) for i in range(26) if mapa >> i & 1]
+        fijos = [x for x in letras if ctypes.windll.kernel32.GetDriveTypeW("%s:\\" % x) == 3]       # solo fijos (uno de red caido congela)
+        return sorted(fijos, key=lambda x: (x != "C", x))
+    except Exception:
+        return list("CDEFGH")
+
+
+def _davinci_por_drp():
+    """La carpeta de Resolve.exe segun Windows abre los .drp / .drt (HKCR\\ResolveDrpFile\\shell\\open\\command)."""
+    out = []
+    try:
+        import winreg
+        for clave in (r"ResolveDrpFile\shell\open\command", r"ResolveTimelineFile\shell\open\command",
+                      r"ResolveDrpFile\DefaultIcon", r"Applications\Resolve.exe\shell\open\command"):
+            try:
+                v = str(winreg.QueryValue(winreg.HKEY_CLASSES_ROOT, clave) or "")
+            except OSError:
+                continue
+            m = __import__("re").search(r'"?([^"]*?resolve\.exe)', v, __import__("re").I)
+            if m:
+                d = os.path.dirname(m.group(1).strip())
+                if d and d not in out:
+                    out.append(d)
+    except Exception:
+        pass
+    return out
+
+
+def _davinci_abierto():
+    """La carpeta del Resolve.exe abierto (Toolhelp + QueryFullProcessImageNameW: sin lanzar nada)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Entrada(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", wintypes.WCHAR * 260)]
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        k32.Process32FirstW.argtypes = k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entrada)]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                   ctypes.POINTER(wintypes.DWORD)]
+        foto = k32.CreateToolhelp32Snapshot(0x2, 0)
+        if not foto or foto == wintypes.HANDLE(-1).value:
+            return []
+        pids, e = [], Entrada()
+        e.dwSize = ctypes.sizeof(Entrada)
+        try:
+            sigue = k32.Process32FirstW(foto, ctypes.byref(e))
+            while sigue:
+                if e.szExeFile.lower() == "resolve.exe":
+                    pids.append(int(e.th32ProcessID))
+                sigue = k32.Process32NextW(foto, ctypes.byref(e))
+        finally:
+            k32.CloseHandle(foto)
+        out = []
+        for pid in pids:
+            h = k32.OpenProcess(0x1000, False, pid)             # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                continue
+            try:
+                buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+                if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                    d = os.path.dirname(buf.value)
+                    if d not in out:
+                        out.append(d)
+            finally:
+                k32.CloseHandle(h)
+        return out
+    except Exception:
+        return []
+
+
+_DAVINCI_RECORDADO = os.path.join(DATOS, "davinci_carpeta.txt")
+
+
+def buscar_davinci():
+    """(1.9.27) La fusionscript.dll que sirve, en este orden: RESOLVE_SCRIPT_LIB (si existe), la ruta de siempre, la
+    carpeta que se recordo la vez anterior y carpetas_davinci(). Deja SCRIPT_LIB y RESOLVE_APP apuntando ahi (para
+    conectar Y para abrir DaVinci) y recuerda la carpeta si no es la de siempre. '' si no hay."""
+    global SCRIPT_LIB, RESOLVE_APP
+    if not ES_WIN:
+        return SCRIPT_LIB if os.path.exists(SCRIPT_LIB) else ""
+    cand = []
+    env = os.environ.get("RESOLVE_SCRIPT_LIB", "")
+    if env:
+        cand.append(os.path.dirname(env))
+    cand.append(os.path.dirname(SCRIPT_LIB))
+    try:
+        with open(_DAVINCI_RECORDADO, encoding="utf-8") as f:
+            cand.append(f.read().strip())
+    except Exception:
+        pass
+    vistos = set()
+
+    def probar(d):
+        k = os.path.normcase(d or "")
+        if not d or k in vistos:
+            return ""
+        vistos.add(k)
+        return os.path.join(d, "fusionscript.dll") if os.path.isfile(os.path.join(d, "fusionscript.dll")) else ""
+
+    lib = next((x for x in map(probar, cand) if x), "")
+    if not lib:
+        lib = next((x for x in map(probar, carpetas_davinci()) if x), "")
+    if lib:
+        d = os.path.dirname(lib)
+        SCRIPT_LIB = lib
+        if os.path.isfile(os.path.join(d, "Resolve.exe")):
+            RESOLVE_APP = os.path.join(d, "Resolve.exe")
+        if os.path.normcase(d) != os.path.normcase(r"C:\Program Files\Blackmagic Design\DaVinci Resolve"):
+            try:
+                os.makedirs(DATOS, exist_ok=True)
+                with open(_DAVINCI_RECORDADO, "w", encoding="utf-8") as f:
+                    f.write(d)
+            except Exception:
+                pass
+    return lib
+
+
+if ES_WIN and os.environ.get("TRAILER_PROBAR_DAVINCI_EN"):
+    # prueba: DaVinci instalado SOLO en esa carpeta (p. ej. un enlace a la de verdad), como el cliente de Z:
+    _PRUEBA_DV = os.environ["TRAILER_PROBAR_DAVINCI_EN"]
+    SCRIPT_LIB = os.path.join(_PRUEBA_DV, "no_esta", "fusionscript.dll")
+    RESOLVE_APP = os.path.join(_PRUEBA_DV, "no_esta", "Resolve.exe")
+    _carpetas_reales = carpetas_davinci
+
+    def carpetas_davinci():
+        sistema = os.path.normcase(r"C:\Program Files\Blackmagic Design\DaVinci Resolve")
+        return [_PRUEBA_DV] + [d for d in _carpetas_reales() if os.path.normcase(d) != sistema]
+if ES_WIN and not os.path.exists(SCRIPT_LIB):
+    try:
+        buscar_davinci()
+    except Exception:
+        pass
 DIR_LUT_MCP = os.path.join(DIR_LUT, "MCP")
 
 # ffmpeg que trae el programa instalado (si no, el del sistema)

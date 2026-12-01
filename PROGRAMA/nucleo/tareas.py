@@ -176,6 +176,26 @@ def verificar(est):
     return not fallas
 
 
+def probar_davinci(est):
+    """(1.9.27) --tarea davinci: donde esta DaVinci, si carga su conexion y si contesta (DaVinci ya abierto; no lo abre
+    ni toca ningun proyecto). Para el cliente al que no le conectaba y para probar el .exe compilado."""
+    import motor
+    est.progreso(10, "Buscando DaVinci")
+    lib = rutas.buscar_davinci()
+    est.progreso(30, "fusionscript: %s · abrir: %s" % (lib or "NO", rutas.RESOLVE_APP))
+    if not lib:
+        est.fin(False, "No encuentro fusionscript.dll en: %s" % (", ".join(rutas.carpetas_davinci()) or "-"))
+        return False
+    dvr = motor._dvr()
+    est.progreso(60, "Conexion cargada; DaVinci abierto: %s" % motor.resolve_abierto())
+    r = dvr.scriptapp("Resolve")
+    if r is None or r.GetProjectManager() is None:
+        est.fin(False, "DaVinci no contesta (¿abierto? ¿Preferencias > Sistema > General > Scripting externo = Local?)")
+        return False
+    est.fin(True, "DaVinci %s contesta · %s" % (r.GetVersionString(), os.path.dirname(lib)))
+    return True
+
+
 def _probar_firma():
     """La verificacion Ed25519 del programa funciona (si fallara, no aceptaria ninguna actualizacion)."""
     import firma_ed25519
@@ -212,6 +232,8 @@ def correr(nombre, archivo):
             instalar(est)
         elif nombre == "verificar":
             return 0 if verificar(est) else 1
+        elif nombre == "davinci":
+            return 0 if probar_davinci(est) else 1
         else:
             est.fin(False, "Tarea desconocida: %s" % nombre)
             return 2

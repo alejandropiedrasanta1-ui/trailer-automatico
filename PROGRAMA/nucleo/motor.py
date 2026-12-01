@@ -926,7 +926,7 @@ def chequeo():
     res.append(("Dron", True, "%d tomas" % c["dron"] if c["dron"] else "sin tomas de dron (opcional)"))
     ff = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
     res.append(("ffmpeg", ff, "listo" if ff else "falta ffmpeg"))
-    dv = os.path.exists(rutas.SCRIPT_LIB)            # (30-nov) la carpeta Modules ya no hace falta (motor._dvr)
+    dv = os.path.exists(rutas.SCRIPT_LIB) or bool(rutas.buscar_davinci())   # (1.9.27) tambien en otra carpeta
     res.append(("DaVinci Resolve", dv, "instalado" if dv else "no encuentro DaVinci Resolve Studio"))
     pl = os.path.exists(rutas.PLANTILLAS_DRP)
     res.append(("Plantillas", pl, "listas" if pl else "falta %s" % os.path.basename(rutas.PLANTILLAS_DRP)))
@@ -974,12 +974,12 @@ def _dvr():
     api = os.environ.get("RESOLVE_SCRIPT_API") or rutas.SCRIPT_API
     lib = os.environ.get("RESOLVE_SCRIPT_LIB") or rutas.SCRIPT_LIB
     if not os.path.exists(lib):
-        for d in _carpetas_davinci():
-            cand = os.path.join(d, "fusionscript.dll")
-            if os.path.isfile(cand):
-                lib = cand
-                break
-    os.environ["RESOLVE_SCRIPT_API"], os.environ["RESOLVE_SCRIPT_LIB"] = api, lib
+        # (1.9.27) la ruta de siempre, la recordada, la del DaVinci abierto, la de los .drp y todos los discos; deja
+        # tambien rutas.RESOLVE_APP ahi para poder ABRIRLO (antes se encontraba pero se abria el de C:)
+        lib = rutas.buscar_davinci() or lib
+    if os.path.exists(lib):
+        os.environ["RESOLVE_SCRIPT_LIB"] = lib
+    os.environ["RESOLVE_SCRIPT_API"] = api
     if rutas.CONGELADO:
         # Desde el .exe: fusionscript busca python3.dll en PYTHON3HOME y sus DLL en la carpeta de Resolve
         os.environ.setdefault("PYTHON3HOME", rutas.PROGRAMA)
@@ -990,13 +990,16 @@ def _dvr():
                 pass
     mods = os.path.join(api, "Modules")
     if not os.path.exists(lib):
+        donde = ", ".join(_carpetas_davinci()) or "ninguna carpeta de DaVinci"
         try:
             import registro
-            registro.info("DaVinci: no esta fusionscript en %s ni en %s." % (lib, ", ".join(_carpetas_davinci()) or "-"))
+            registro.info("DaVinci: no esta fusionscript en %s ni en %s." % (lib, donde))
         except Exception:
             pass
-        raise RuntimeError("No encuentro DaVinci Resolve Studio en esta computadora. Instálalo (la versión Studio: la "
-                           "gratuita no deja que otros programas la controlen), ábrelo una vez y vuelve a pulsar ▶.")
+        # (1.9.27) el detalle va en el mensaje: el REPORTE solo trae el error, no la linea de antes
+        raise RuntimeError("No encuentro DaVinci Resolve Studio en esta computadora. Ábrelo y vuelve a pulsar ▶ (debe "
+                           "ser la versión Studio: la gratuita no deja que otros programas la controlen).\n"
+                           "[busqué fusionscript.dll en: %s; %s]" % (os.path.dirname(lib), donde))
     if os.path.isdir(mods) and mods not in sys.path:
         sys.path.append(mods)
     try:
