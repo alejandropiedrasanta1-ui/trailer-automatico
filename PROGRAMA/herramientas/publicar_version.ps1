@@ -44,7 +44,9 @@ if (-not $SinMac) {
     } else {
         Paso "Mac: compilando los .dmg publicos en GitHub (unos 20 min)"
         $sha = (git -C $base rev-parse HEAD).Trim()
-        gh workflow run "Instaladores Mac" --repo $REPO_CODIGO -f publico=true | Out-Null
+        # (1.9.32) en la rama de trabajo: sin --ref corria en main (otro codigo) y no se encontraba por su sha
+        $rama = (git -C $base rev-parse --abbrev-ref HEAD).Trim()
+        gh workflow run "Instaladores Mac" --repo $REPO_CODIGO --ref $rama -f publico=true | Out-Null
         $id = $null
         for ($i = 0; $i -lt 30 -and -not $id; $i++) {
             Start-Sleep 5
