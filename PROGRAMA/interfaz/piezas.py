@@ -29,7 +29,7 @@ import animacion
 
 ORO = "#E2B04F"
 ORO_CLARO = "#F6E3B4"
-ESMERALDA = "#22C47E"
+ESMERALDA = "#F2F4F5"          # (1.9.32: el acento verde pasa a blanco, como el instalador)
 VERDE_TXT = "#2BD388"
 TEXTO = "#EEF4F5"
 TENUE = "#8FA3A8"
@@ -351,6 +351,19 @@ def _mascara(tipo):
     return _MASCARAS[tipo]
 
 
+def precargar_mascaras():
+    """(1.9.32, MEDIDO: leer cada PNG de 256 px al pedir su primer icono frenaba la ventana al armar las paginas) En un
+    hilo al abrir: todas las mascaras quedan leidas (QImage se puede leer fuera del hilo de la ventana; el QPixmap no)."""
+    try:
+        import rutas
+        for d in (os.path.join(rutas.RECURSOS, "iconos", "lucide"), os.path.join(rutas.RECURSOS, "iconos")):
+            for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+                if f.endswith(".png"):
+                    _mascara(f[:-4])
+    except Exception:
+        pass
+
+
 def _de_mascara(m, color, lado, k):
     """El icono de Higgsfield del color pedido, con un degradado apenas perceptible (mas claro arriba, como el oro
     de la maqueta)."""
@@ -429,8 +442,8 @@ def punto_latido(color, lado, f):
 
 def _degradado_verde(r):
     g = QLinearGradient(r.topLeft(), r.bottomLeft())
-    g.setColorAt(0.0, QColor("#2BD08C"))
-    g.setColorAt(1.0, QColor("#118A57"))
+    g.setColorAt(0.0, QColor("#FFFFFF"))          # (1.9.32) blanco (antes verde)
+    g.setColorAt(1.0, QColor("#D8DEE1"))
     return g
 
 
@@ -1070,9 +1083,9 @@ class Popup(QWidget):
             "color: #FFFFFF; background: rgba(255,255,255,0.04); border: %dpx solid rgba(217,177,92,0.75); }"
             "QPushButton:hover { background: rgba(217,177,92,0.16); border-color: #F1CB7A; }"
             "QPushButton:focus { border-color: #F6E3B4; }"
-            "QPushButton#si { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #2BD08C, stop:1 #118A57); "
+            "QPushButton#si { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #FFFFFF, stop:1 #DDE2E4); color: #0B0F10; "
             "border: %dpx solid rgba(255,255,255,0.28); font-weight: 800; }"
-            "QPushButton#si:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #3BE3A0, stop:1 #16A068); }"
+            "QPushButton#si:hover { background: #FFFFFF; color: #000000; }"
             % (max(1, px(3)), px(64), px(66), px(34), px(46), px(54), px(92), px(34), max(1, px(2)), max(1, px(2))))
         v = QVBoxLayout(self.tarjeta)
         v.setContentsMargins(px(70), px(50), px(70), px(58))
@@ -1286,92 +1299,145 @@ def preguntar(ventana, titulo, texto="", botones=("Entendido",), tipo="info", pr
 
 class Sala(QWidget):
     """(1.6.1, la persona: «que queden flotando las carpetas que arrastre y que salga el botón Empezar») La sala de
-    espera del Inicio: una tarjeta de vidrio por cada carpeta soltada, flotando despacio, y el botón «Empezar».
-    Solo pinta mientras se ve. Señal empezar al pulsar el botón."""
-    empezar = Signal()
-    MAX = 4                                    # tarjetas a la vista; las demas se cuentan en «+N»
+    espera del Inicio.
+    (1.9.32, 1-dic, la persona eligio la propuesta 3 de 10, «Fichas con su cuenta»: «elegantes y modernas, no tan IA»)
+    Una FICHA plana por carpeta soltada: arriba su nombre en versalitas con el icono de lo que trae (video, fotos o
+    dron) y abajo, en grande y fino, cuanto trae («87 videos»); al final una ficha punteada «+» para sumar otra
+    carpeta (señal agregar). «Empezar» ya no esta aqui: va en la barra (BarraInicio.qml, conEmpezar). Las cuentas
+    las hace un hilo (nada de disco en la ventana). Entra escalonada (fundido y un poco de subida) y luego queda quieta:
+    solo repinta al pasar el raton por la ficha «+»."""
+    empezar = Signal()                         # (ya no se emite: «Empezar» esta en la barra)
+    agregar = Signal()
+    MAX = 4                                    # fichas a la vista; las demas se cuentan en «+N más»
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.carpetas = []
-        self._cajas = []                       # [(x, ancho, texto)] de cada tarjeta, sin el vaiven
-        self._boton = QRectF()
+        self.carpetas = []                     # nombres
+        self._rutas = []
+        self._cuentas = {}                     # ruta -> {"foto": n, "video": n, "dron": n} (None: contando)
+        self._cajas = []                       # [(QRectF, clase, i)]  clase: «ficha» | «resto» | «mas»
+        self._mas = QRectF()
         self._encima = self._apretado = False
-        self._t0 = time.time()
+        self._f = 1.0                          # la entrada: 0 -> 1
         self.setMouseTracking(True)
+        self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=520,
+                                       easingCurve=QEasingCurve(QEasingCurve.Linear))
+        self._anim.valueChanged.connect(self._paso)
         self.reescalar()
-        self._reloj = QTimer(self, interval=CUADRO_MS)
-        self._reloj.timeout.connect(self._tic)
 
     def reescalar(self):
-        self.setFixedHeight(px(132))
+        self.setFixedHeight(px(176))
         self._medir()
 
     def poner(self, carpetas):
         """Las carpetas (rutas) en espera; vacio la esconde."""
-        nombres = [os.path.basename(str(c).rstrip("\\/")) or str(c) for c in carpetas]
+        rutas_c = [str(c) for c in carpetas]
+        nombres = [os.path.basename(r.rstrip("\\/")) or r for r in rutas_c]
+        nuevas = [r for r in rutas_c if r not in self._cuentas]
         if nombres != self.carpetas:
-            self.carpetas = nombres
+            self.carpetas, self._rutas = nombres, rutas_c
             self._medir()
+            if nombres:
+                self._f = 0.0
+                self._anim.stop()
+                self._anim.start()
         self.setVisible(bool(nombres))
-        if nombres and not self._reloj.isActive():
-            self._reloj.start()
-        elif not nombres:
-            self._reloj.stop()
+        if nuevas:
+            self._contar(nuevas)
 
-    def _fuente(self, negrita=False):
+    def _contar(self, rutas_c):
+        """Cuanto trae cada carpeta (fotos JPG, videos y dron, como analizar_material.tipo_de_archivo), en un hilo."""
+        for r in rutas_c:
+            self._cuentas[r] = None
+
+        def trabajo():
+            import analizar_material
+            res = {}
+            for r in rutas_c:
+                c = {"foto": 0, "video": 0, "dron": 0}
+                for raiz, _dirs, archivos in os.walk(r):
+                    for a in archivos:
+                        t = analizar_material.tipo_de_archivo(os.path.join(raiz, a))
+                        if t:
+                            c[t] += 1
+                res[r] = c
+            return res
+
+        def listo(res, error):
+            if res:
+                self._cuentas.update(res)
+                self.update()
+
+        import qt_kit
+        qt_kit.correr_en_hilo(self, trabajo, listo, baja=True)
+
+    def _fuente(self, tam, peso=QFont.Normal, espacio=0.0):
         f = QFont(self.font())
-        f.setPixelSize(px(30))
-        f.setWeight(QFont.DemiBold if negrita else QFont.Medium)
+        f.setPixelSize(px(tam))
+        f.setWeight(peso)
+        if espacio:
+            f.setLetterSpacing(QFont.AbsoluteSpacing, px(espacio))
         return f
 
     def _medir(self):
-        fm = QFontMetricsF(self._fuente())
-        vistos = self.carpetas[:self.MAX]
-        resto = len(self.carpetas) - len(vistos)
-        textos = [fm.elidedText(n, Qt.ElideMiddle, px(330)) for n in vistos] + (["+%d más" % resto] if resto > 0 else [])
-        anchos = [fm.horizontalAdvance(t) + (px(118) if i < len(vistos) else px(56)) for i, t in enumerate(textos)]
-        ancho_b = QFontMetricsF(self._fuente(True)).horizontalAdvance("Empezar") + px(150)
-        hueco = px(22)
-        total = sum(anchos) + hueco * len(anchos) + px(20) + ancho_b
+        vistos = min(len(self.carpetas), self.MAX)
+        resto = len(self.carpetas) - vistos
+        w, h, hueco = px(340), px(148), px(22)
+        anchos = ([(w, "ficha", i) for i in range(vistos)] + ([(px(150), "resto", 0)] if resto > 0 else [])
+                  + [(h, "mas", 0)])
+        total = sum(a for a, _, _ in anchos) + hueco * (len(anchos) - 1)
         x = max(px(8), (self.width() - total) / 2.0)
+        y = (self.height() - h) / 2.0
         self._cajas = []
-        for a, t in zip(anchos, textos):
-            self._cajas.append((x, a, t))
+        for a, clase, i in anchos:
+            r = QRectF(x, y, a, h)
+            self._cajas.append((r, clase, i))
+            if clase == "mas":
+                self._mas = r
             x += a + hueco
-        alto_b = px(92)
-        self._boton = QRectF(x + px(20), (self.height() - alto_b) / 2.0, ancho_b, alto_b)
         self.update()
 
     def resizeEvent(self, e):
         self._medir()
 
-    def _tic(self):
-        if self.isVisible() and not self.window().isMinimized():
-            self.update()
+    def _paso(self, v):
+        self._f = float(v)
+        self.update()
+
+    def _cuenta_texto(self, ruta):
+        c = self._cuentas.get(ruta)
+        if c is None:
+            return "…", "carpeta"
+        partes = sorted(((n, t) for t, n in c.items() if n), reverse=True)
+        if not partes:
+            return "Nada que sirva", "carpeta"
+        nombres = {"foto": ("foto", "fotos"), "video": ("video", "videos"), "dron": ("dron", "dron")}
+        txt = " · ".join("%d %s" % (n, nombres[t][0 if n == 1 else 1]) for n, t in partes[:2])
+        return txt, partes[0][1]
 
     def mouseMoveEvent(self, e):
-        encima = self._boton.contains(e.position())
+        encima = self._mas.contains(e.position())
         if encima != self._encima:
             self._encima = encima
             self.setCursor(Qt.PointingHandCursor if encima else Qt.ArrowCursor)
-            self.update()
+            self.update(self._mas.adjusted(-4, -4, 4, 4).toAlignedRect())
 
     def leaveEvent(self, e):
-        self._encima = self._apretado = False
-        self.unsetCursor()
-        self.update()
+        if self._encima or self._apretado:
+            self._encima = self._apretado = False
+            self.unsetCursor()
+            self.update()
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.LeftButton and self._boton.contains(e.position()):
+        if e.button() == Qt.LeftButton and self._mas.contains(e.position()):
             self._apretado = True
-            self.update()
+            self.update(self._mas.adjusted(-4, -4, 4, 4).toAlignedRect())
 
     def mouseReleaseEvent(self, e):
-        if self._apretado and self._boton.contains(e.position()):
+        if self._apretado and self._mas.contains(e.position()):
             self._apretado = False
             self.update()
-            self.empezar.emit()
+            QTimer.singleShot(0, self.agregar.emit)     # el dialogo, despues del clic
         self._apretado = False
 
     def paintEvent(self, _):
@@ -1379,63 +1445,53 @@ class Sala(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        t = time.time() - self._t0
-        alto = px(84)
-        p.setFont(self._fuente())
-        vistos = min(len(self.carpetas), self.MAX)
-        for i, (x, ancho, texto) in enumerate(self._cajas):
-            dy = math.sin(t * 1.5 + i * 1.1) * px(8)                    # cada tarjeta flota a su ritmo
-            r = QRectF(x, (self.height() - alto) / 2.0 + dy, ancho, alto)
-            sombra = QRadialGradient(QPointF(r.center().x(), r.bottom() + px(14) - dy * 0.6), ancho * 0.5)
-            sombra.setColorAt(0.0, QColor(0, 0, 0, 70))
-            sombra.setColorAt(1.0, QColor(0, 0, 0, 0))
-            p.setPen(Qt.NoPen)
-            p.setBrush(sombra)
-            p.drawEllipse(QPointF(r.center().x(), r.bottom() + px(12) - dy * 0.6), ancho * 0.5, px(12))
-            vidrio = QLinearGradient(r.topLeft(), r.bottomLeft())
-            vidrio.setColorAt(0.0, QColor(40, 62, 66, 235))
-            vidrio.setColorAt(1.0, QColor(18, 34, 38, 235))
-            p.setBrush(vidrio)
-            borde = QColor(ORO)
-            borde.setAlpha(150 + int(60 * math.sin(t * 1.5 + i * 1.1)))
-            p.setPen(QPen(borde, max(1.0, px(2))))
-            p.drawRoundedRect(r, px(22), px(22))
-            p.setPen(QColor(TEXTO))
-            if i < vistos:
-                lado = px(40)
-                p.drawPixmap(QPointF(r.left() + px(26), r.center().y() - lado / 2.0), icono("carpeta", ORO, lado))
-                p.drawText(r.adjusted(px(84), 0, -px(22), 0), Qt.AlignVCenter | Qt.AlignLeft, texto)
-            else:
-                p.drawText(r, Qt.AlignCenter, texto)
-        # el boton Empezar: verde, con un halo que respira
-        b = QRectF(self._boton)
-        if self._apretado:
-            b.adjust(px(2), px(2), -px(2), -px(2))
-        pulso = 0.5 + 0.5 * math.sin(t * 2.4)
-        halo = QColor(ESMERALDA)
-        halo.setAlpha(int((70 if self._encima else 36) + 40 * pulso))
-        p.setPen(QPen(halo, px(10)))
-        p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(b.adjusted(-px(3), -px(3), px(3), px(3)), b.height() / 2.0 + px(3), b.height() / 2.0 + px(3))
-        g = _degradado_verde(b)
-        if self._encima:
-            g.setColorAt(0.0, QColor("#3BE3A0"))
-        p.setPen(QPen(QColor(255, 255, 255, 70), max(1.0, px(2))))
-        p.setBrush(g)
-        p.drawRoundedRect(b, b.height() / 2.0, b.height() / 2.0)
-        lado = px(34)
-        tri = QPainterPath()                                             # el triangulo, dibujado (sin simbolos de fuente)
-        cx, cy = b.left() + px(52), b.center().y()
-        tri.moveTo(cx - lado * 0.36, cy - lado * 0.48)
-        tri.lineTo(cx + lado * 0.50, cy)
-        tri.lineTo(cx - lado * 0.36, cy + lado * 0.48)
-        tri.closeSubpath()
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawPath(tri)
-        p.setPen(QColor("#FFFFFF"))
-        p.setFont(self._fuente(True))
-        p.drawText(b.adjusted(px(84), 0, -px(30), 0), Qt.AlignVCenter | Qt.AlignLeft, "Empezar")
+        n = len(self._cajas)
+        for k, (r0, clase, i) in enumerate(self._cajas):
+            # entrada escalonada: cada ficha empieza un poco despues y sube mientras aparece
+            f = max(0.0, min(1.0, self._f * (1 + 0.35 * (n - 1)) - 0.35 * k))
+            f = 1 - (1 - f) ** 3
+            if f <= 0:
+                continue
+            p.setOpacity(f)
+            r = r0.translated(0, (1 - f) * px(12))
+            if clase == "mas":
+                if self._apretado:
+                    r = r.adjusted(px(3), px(3), -px(3), -px(3))
+                if self._encima:
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(QColor(255, 255, 255, 14))
+                    p.drawRoundedRect(r, px(26), px(26))
+                p.setPen(QPen(QColor(255, 255, 255, 110 if self._encima else 64), max(1.0, px(2)), Qt.DashLine))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), px(26), px(26))
+                c, m = r.center(), px(20)
+                p.setPen(QPen(QColor("#C9D2D5" if self._encima else "#9DA9AD"), max(1.0, px(3)), Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(c.x() - m, c.y()), QPointF(c.x() + m, c.y()))
+                p.drawLine(QPointF(c.x(), c.y() - m), QPointF(c.x(), c.y() + m))
+                continue
+            p.setPen(QPen(QColor(255, 255, 255, 24), 1))
+            p.setBrush(QColor(16, 17, 18, 168))
+            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), px(26), px(26))
+            if clase == "resto":
+                p.setPen(QColor("#C9D2D5"))
+                p.setFont(self._fuente(30, QFont.Light))
+                p.drawText(r, Qt.AlignCenter, "+%d más" % (len(self.carpetas) - self.MAX))
+                continue
+            texto, tipo = self._cuenta_texto(self._rutas[i])
+            icono_t = tipo if tipo in ("foto", "video", "dron") else "carpeta"
+            lado = px(28)
+            p.drawPixmap(QPointF(r.left() + px(28), r.top() + px(26)), icono(icono_t, ORO, lado))
+            p.setPen(QColor("#9DA9AD"))
+            p.setFont(self._fuente(21, QFont.DemiBold, 2.4))
+            fm = QFontMetricsF(p.font())
+            nombre = fm.elidedText(self.carpetas[i].upper(), Qt.ElideMiddle, r.width() - px(100))
+            p.drawText(QRectF(r.left() + px(70), r.top() + px(22), r.width() - px(90), px(36)),
+                       Qt.AlignVCenter | Qt.AlignLeft, nombre)
+            p.setPen(QColor("#F1F5F6"))
+            p.setFont(self._fuente(44, QFont.Light))
+            fm = QFontMetricsF(p.font())
+            p.drawText(QRectF(r.left() + px(28), r.bottom() - px(84), r.width() - px(50), px(64)),
+                       Qt.AlignVCenter | Qt.AlignLeft, fm.elidedText(texto, Qt.ElideRight, r.width() - px(50)))
 
 
 @reloj_a_la_vista
@@ -2082,8 +2138,8 @@ class _FilaVersion(QWidget):
         elif llena > 0:
             lr = QRectF(barra.left(), barra.top(), max(barra.height(), barra.width() * llena), barra.height())
             g = QLinearGradient(lr.topLeft(), lr.bottomLeft())
-            g.setColorAt(0.0, QColor("#3BEE9F"))
-            g.setColorAt(1.0, QColor("#16B06E"))
+            g.setColorAt(0.0, QColor("#FFFFFF"))
+            g.setColorAt(1.0, QColor("#CDD3D6"))
             p.setBrush(g)
             p.drawRoundedRect(lr, lr.height() / 2, lr.height() / 2)
             if self.estado in ("render", "armando"):   # un brillo recorre lo ya hecho
@@ -2664,22 +2720,6 @@ class GotaPestanas(QWidget):
         radio = r.height() / 2.0
         camino = QPainterPath()
         camino.addRoundedRect(r, radio, radio)
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())          # la gota: brillo arriba, verde hondo abajo
-        g.setColorAt(0.00, QColor("#8CF5C6"))
-        g.setColorAt(0.18, QColor("#4FE0A0"))
-        g.setColorAt(0.55, QColor("#22C47E"))
-        g.setColorAt(1.00, QColor("#139A62"))
-        p.fillPath(camino, g)
-        brillo = QPainterPath()                                     # el reflejo curvo de la lente
-        rb = QRectF(r.left() + radio * 0.6, r.top() + 2, r.width() - radio * 1.2, r.height() * 0.38)
-        brillo.addRoundedRect(rb, rb.height() / 2.0, rb.height() / 2.0)
-        gb = QLinearGradient(rb.topLeft(), rb.bottomLeft())
-        gb.setColorAt(0.0, QColor(255, 255, 255, 105))
-        gb.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p.fillPath(brillo, gb)
-        filo = QLinearGradient(r.topLeft(), r.bottomLeft())         # el filo de luz: fuerte arriba, vuelve abajo
-        filo.setColorAt(0.0, QColor(255, 255, 255, 240))
-        filo.setColorAt(0.4, QColor(255, 255, 255, 60))
-        filo.setColorAt(1.0, QColor(210, 255, 232, 170))
-        p.setPen(QPen(filo, 1.3))
-        p.drawPath(camino)
+        # (1.9.32, la persona eligio la «Pastilla blanca mate»: «elegantes y modernas, no tan IA») plana: sin
+        # degradado, sin reflejo y sin filo de luz
+        p.fillPath(camino, QColor("#F4F5F5"))

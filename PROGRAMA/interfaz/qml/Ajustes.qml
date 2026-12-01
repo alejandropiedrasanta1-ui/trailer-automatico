@@ -98,7 +98,7 @@ Item {
             Medidor {
                 width: medidores.ancho; retraso: 50
                 titulo: "Licencia"; icono: "check"; valor: raiz.lic[0]; detalle: raiz.lic[1]
-                valorColor: raiz.lic[0] === "Activa" ? "#3BEE9F" : (raiz.lic[0] === "Sin licencia" ? "#F2B84B" : "white")
+                valorColor: raiz.lic[0] === "Activa" ? "#FFFFFF" : (raiz.lic[0] === "Sin licencia" ? "#F2B84B" : "white")
                 onClic: raiz.accion("licencia", 0)
             }
             Medidor {
@@ -144,7 +144,7 @@ Item {
                         property bool v: modelData.si
                         width: tv.implicitWidth + px(48); height: px(62); radius: height / 2
                         color: "transparent"      // (1.7.8) vidrio liquido
-                        Vidrio { anchors.fill: parent; radio: parent.radius; tinte: pv.v ? "#22C47E" : "white"; tinteA: pv.v ? 0.85 : 0.05; brillo: "#22C47E"; brilloA: pv.v ? 0.35 : 0; filo: pv.v ? 1.0 : 0.7; encima: zv.containsMouse; apretado: zv.pressed }
+                        Vidrio { anchors.fill: parent; radio: parent.radius; tinte: pv.v ? "#FFFFFF" : "white"; tinteA: pv.v ? 0.85 : 0.05; brillo: "#FFFFFF"; brilloA: pv.v ? 0.35 : 0; filo: pv.v ? 1.0 : 0.7; encima: zv.containsMouse; apretado: zv.pressed }
                         scale: zv.pressed ? 0.95 : 1
                         Behavior on scale { NumberAnimation { duration: zv.pressed ? 90 : 300; easing.type: zv.pressed || (typeof quieto !== "undefined" && quieto) ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
                         // (1.7.8, auditoria) texto oscuro sobre verde y el mismo peso: la pastilla no cambia de ancho
@@ -178,7 +178,7 @@ Item {
         property string titulo: ""
         property string icono: ""
         property string valor: ""
-        property color valorColor: "#3BEE9F"
+        property color valorColor: "#FFFFFF"
         property string detalle: ""
         property color detalleColor: "#9DB0B6"
         property string enlace: ""
@@ -226,7 +226,7 @@ Item {
             id: lnk
             visible: md.enlace !== ""
             anchors.right: parent.right; anchors.rightMargin: px(30); y: px(156)
-            text: md.enlace; color: zl.containsMouse ? "#6CF2B4" : "#3BEE9F"
+            text: md.enlace; color: zl.containsMouse ? "#E2B04F" : "#FFFFFF"
             font.family: raiz.familia; font.pixelSize: px(25); font.weight: Font.Bold; font.underline: zl.containsMouse
             Behavior on color { ColorAnimation { duration: 150 } }
             scale: zl.pressed ? 0.95 : 1
@@ -245,7 +245,7 @@ Item {
         color: zonaF.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(14 / 255, 24 / 255, 26 / 255, 0.55)
         Behavior on color { ColorAnimation { duration: 180 } }
         border.width: 1
-        border.color: f.encendida ? Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.32) : Qt.rgba(1, 1, 1, 0.07)
+        border.color: f.encendida ? Qt.rgba(1, 1, 1, 0.32) : Qt.rgba(1, 1, 1, 0.07)
         Behavior on border.color { ColorAnimation { duration: 220 } }
         scale: zonaF.pressed ? 0.985 : 1
         Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
@@ -257,10 +257,10 @@ Item {
             id: caja
             x: px(22); anchors.verticalCenter: parent.verticalCenter
             width: px(58); height: width; radius: px(16)
-            color: f.encendida ? Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+            color: f.encendida ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
             Behavior on color { ColorAnimation { duration: 220 } }
             Image { anchors.centerIn: parent; width: px(32); height: width
-                source: "image://icono/" + (raiz.iconos[f.dato.clave] || "engrane") + "/" + (f.encendida ? "3BEE9F" : "9DB0B6") + "/" + width
+                source: "image://icono/" + (raiz.iconos[f.dato.clave] || "engrane") + "/" + (f.encendida ? "FFFFFF" : "9DB0B6") + "/" + width
                 sourceSize: Qt.size(width * 4, height * 4) }
         }
         Column {
@@ -275,7 +275,7 @@ Item {
                 // los proxies: con ellos encendidos, «Abrir» lleva a su carpeta
                 readonly property bool conAbrir: f.dato.clave === "proxies" && f.encendida && (raiz.d.proxies_ruta || "") !== ""
                 textFormat: Text.StyledText
-                text: raiz.textoAyuda(f.dato) + (conAbrir ? "  ·  <font color='" + (za.containsMouse ? "#6CF2B4" : "#3BEE9F") + "'><b>Abrir</b></font>" : "")
+                text: raiz.textoAyuda(f.dato) + (conAbrir ? "  ·  <font color='" + (za.containsMouse ? "#E2B04F" : "#FFFFFF") + "'><b>Abrir</b></font>" : "")
                 MouseArea { id: za; anchors.fill: parent; enabled: parent.conAbrir; hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor; onClicked: raiz.accion("abrir_proxies", 0) }
             }

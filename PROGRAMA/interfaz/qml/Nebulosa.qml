@@ -18,8 +18,21 @@ Item {
     property string vineta: ""
     property bool enInicio: false
     property bool fotosQuietas: false
+    // (1.9.32) sin la nebulosa: debajo del mosaico, la misma foto desenfocada que pinta la ventana (fondo_app.jpg)
+    property bool conNebulosa: false
+    property string fondo: ""
+
+    Image {
+        anchors.fill: parent
+        visible: !raiz.conNebulosa && raiz.fondo !== ""
+        source: raiz.fondo
+        fillMode: Image.PreserveAspectCrop
+        smooth: true
+    }
+    Rectangle { anchors.fill: parent; visible: !raiz.conNebulosa && raiz.fondo === ""; color: "#06090A" }
 
     ShaderEffect {
+        visible: raiz.conNebulosa
         anchors.fill: parent
         property real t: raiz.tiempo
         property real aspecto: raiz.height > 0 ? raiz.width / raiz.height : 1.6
@@ -28,13 +41,16 @@ Item {
     }
 
     // ---------------------------------------------------------------- el mosaico de fotos del Inicio
+    // (1.9.32, la persona: «va trabado y al arrancar no carga rápido») «fotos» son 8 COLUMNAS ya armadas y oscurecidas
+    // (herramientas/hacer_mosaico.py -> recursos/inicio_mosaico): 8 texturas en vez de 66 fotos y sin el velo negro
+    // sobre toda la ventana; Python las pone un rato despues de abrir (el Inicio sale primero, quieto).
     Item {
         id: mosaico
         anchors.fill: parent
         opacity: raiz.enInicio && raiz.fotos.length > 0 ? 1 : 0
         visible: opacity > 0.005
-        Behavior on opacity { NumberAnimation { duration: 900; easing.type: Easing.InOutCubic } }
-        readonly property int columnas: Math.max(7, Math.min(11, Math.round(width / 170)))
+        Behavior on opacity { NumberAnimation { duration: 1400; easing.type: Easing.InOutSine } }
+        readonly property int columnas: Math.max(1, raiz.fotos.length)
         readonly property real hueco: Math.max(8, Math.round(width * 0.009))
         // el tiempo del mosaico: quieto en modo liviano (y con «menos movimiento» el reloj ya no corre)
         property real t: 0
@@ -47,48 +63,39 @@ Item {
             rotation: -7
             readonly property real anchoCol: (width - mosaico.hueco * (mosaico.columnas - 1)) / mosaico.columnas
             Repeater {
-                model: mosaico.columnas
+                model: raiz.fotos
                 Item {
                     id: col
                     readonly property int c: index
+                    readonly property string url: modelData
                     x: c * (lienzo.anchoCol + mosaico.hueco)
                     width: lienzo.anchoCol; height: lienzo.height
-                    // sus fotos: una de cada «columnas», empezando en la suya (cada columna, otras fotos)
-                    readonly property var mias: {
-                        var r = [], n = raiz.fotos.length
-                        for (var i = c; i < n; i += mosaico.columnas) r.push(raiz.fotos[i])
-                        for (var j = 0; r.length < 4 && n > 0; j++) r.push(raiz.fotos[(c * 5 + j * 3) % n])
-                        return r
-                    }
-                    // las pares suben y las nones bajan, cada una a su paso (px por segundo)
-                    readonly property real paso: lienzo.height * (0.010 + 0.004 * (c % 3))
+                    // las pares suben y las nones bajan, cada una a su paso (px por segundo), muy despacio
+                    readonly property real paso: lienzo.height * (0.008 + 0.003 * (c % 3))
                     readonly property bool baja: c % 2 === 1
-                    // una vuelta = la lista una vez (va dos veces seguidas: el corte no se ve)
-                    readonly property real vuelta: (pila.implicitHeight + mosaico.hueco) / 2
+                    // una vuelta = la columna una vez (va tres veces seguidas: el corte no se ve aunque sea corta)
+                    readonly property real vuelta: tira.height
                     readonly property real recorrido: vuelta > 0 ? (mosaico.t * paso + c * 211) % vuelta : 0
                     Column {
-                        id: pila
-                        spacing: mosaico.hueco
                         y: col.baja ? col.recorrido - col.vuelta : -col.recorrido
                         Repeater {
-                            model: col.mias.concat(col.mias)
+                            model: 3
                             Image {
                                 width: lienzo.anchoCol
-                                height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : Math.round(width * 1.25)
-                                source: modelData
+                                height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : lienzo.height
+                                source: col.url
                                 asynchronous: true
-                                fillMode: Image.PreserveAspectCrop
                                 smooth: true
                                 opacity: status === Image.Ready ? 1 : 0
-                                Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
                             }
                         }
                     }
+                    // (todas las copias miden lo mismo: la primera da la vuelta)
+                    Image { id: tira; visible: false; width: lienzo.anchoCol; source: col.url; asynchronous: true
+                        height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : 0 }
                 }
             }
         }
-        // oscurecido parejo (las fotos acompañan, no compiten) y la viñeta del centro (astrolabio y textos)
-        Rectangle { anchors.fill: parent; color: Qt.rgba(3 / 255, 8 / 255, 9 / 255, 0.56) }
         Image {
             visible: raiz.vineta !== ""
             source: raiz.vineta

@@ -122,7 +122,8 @@ def _tiempo(que):
 PORTADA = False         # (1.6.0) el cuadro de arranque (nativo en Windows, de Qt en la Mac): quitado a pedido
 # (29-nov, MEDIDO: 4-6 congelones de 50-70 ms seguidos en el primer segundo: crear cada pieza QML cuesta eso y con 40 ms
 # entre una y otra el astrolabio, que está despertando, casi no pintaba) más aire entre pasos: se mueve entre ellos
-PASO_QML_MS = 130
+PASO_QML_MS = 350        # (1.9.32: 130 -> 350, con la ventana atendiendo entre pieza y pieza)
+PRIMERA_QML_MS = 4000    # (1.9.32) la primera pieza QML despues de la barra: con el Inicio ya quieto
 
 
 def _portada_nativa():
@@ -237,7 +238,7 @@ def app():
     import piezas                                  # (1.6.0) las piezas del diseño nuevo (Higgsfield, 17-nov)
     _tiempo("PySide6 importado")
 
-    ESMERALDA = QColor("#22C47E")
+    ESMERALDA = QColor("#F2F4F5")     # (1.9.32) el acento, blanco
     TEXTO, TENUE, AMBAR, ROJO = "#EAF2F0", "#8FA3A8", "#F2B84B", "#F07A6A"
     # ---- fuentes (medido el 2026-11-16 en una PC con 628 familias; todo esto era «tiempo de carga» al abrir)
     #  1. La primera vez que Qt mide un texto arma la lista de fuentes de la PC: 0,2 s.
@@ -331,7 +332,7 @@ def app():
     QPushButton#tab { background: transparent; border: 1px solid transparent; border-radius: 16px; padding: 8px 18px;
                       color: %(m)s; font-weight: 600; }
     QPushButton#tab:hover { color: %(t)s; background: rgba(255,255,255,0.05); }
-    QPushButton#tab:checked { background: #22C47E; color: #04150D; }
+    QPushButton#tab:checked { background: #F2F4F5; color: #04150D; }
     QPushButton#icono { background: rgba(14, 30, 38, 0.82); border: 1px solid rgba(34,196,126,0.45);
                         border-radius: 12px; font-size: 24px; padding: 0 0 3px 0; }
     QPushButton#icono:hover, QPushButton#icono:checked { background: rgba(34,196,126,0.18); }
@@ -346,18 +347,18 @@ def app():
     QFrame#aviso { border-radius: 10px; border: 1px solid rgba(34,196,126,0.40); background: rgba(10, 40, 30, 0.72); }
     QFrame#aviso[tipo="warn"] { border-color: rgba(242,184,75,0.55); background: rgba(48, 36, 10, 0.78); }
     QFrame#aviso[tipo="error"] { border-color: rgba(240,122,106,0.6); background: rgba(52, 18, 16, 0.78); }
-    QLabel#aviso_i { background: #22C47E; color: #04150D; border-radius: 9px; font-weight: 800; font-size: 11px; }
+    QLabel#aviso_i { background: #F2F4F5; color: #04150D; border-radius: 9px; font-weight: 800; font-size: 11px; }
     QLabel#aviso_i[tipo="warn"] { background: #F2B84B; }
     QLabel#aviso_i[tipo="error"] { background: #F07A6A; }
     QLabel#hora { color: %(m)s; }
     QLabel#titulo { font-size: 40px; font-weight: 800; letter-spacing: 0.5px; }
     QLabel#sub { color: #EBCB8F; font-weight: 500; font-size: 15px; }
-    QLabel#sub[tipo="ok"] { color: #7CF2C0; }
+    QLabel#sub[tipo="ok"] { color: #C9D2D5; }   /* (1.9.32) sin verde: gris claro, como la pastilla blanca mate */
     QLabel#sub[tipo="error"] { color: #F07A6A; }
     QPushButton#pill { background: rgba(14, 30, 38, 0.80); border: 1px solid rgba(255,255,255,0.14);
                        border-radius: 12px; padding: 8px 16px; font-weight: 700; color: %(m)s; }
-    QPushButton#pill:hover { color: %(t)s; border-color: #22C47E; }
-    QPushButton#pill:checked { background: rgba(34,196,126,0.30); color: #B9FFE0; border-color: #22C47E; }
+    QPushButton#pill:hover { color: %(t)s; border-color: #FFFFFF; }
+    QPushButton#pill:checked { background: rgba(255,255,255,0.14); color: #FFFFFF; border-color: #FFFFFF; }
     QPushButton#pill:disabled { color: rgba(143,163,168,0.5); }
     QPushButton#chip { background: rgba(14, 30, 38, 0.80); border: 1px solid rgba(255,255,255,0.26);
                        border-radius: 9px; padding: 8px 18px; color: #F1F5F6; font-weight: 500; }
@@ -372,7 +373,7 @@ def app():
     QLabel#etq { color: %(m)s; font-weight: 600; letter-spacing: 1px; font-size: 12px; }
     QLabel#estado_c { color: #7CF2C0; font-weight: 600; }
     QLabel#estado_c[estado="falta"] { color: #F2B84B; }
-    QPushButton#boton { background: #22C47E; color: #04150D; border: 1px solid #22C47E; border-radius: 10px; padding: 9px 16px;
+    QPushButton#boton { background: #F2F4F5; color: #04150D; border: 1px solid #F2F4F5; border-radius: 10px; padding: 9px 16px;
                         font-weight: 700; }
     QPushButton#boton:hover { background: #45E3A0; }
     QPushButton#borde { background: transparent; border: 1px solid rgba(255,255,255,0.14); border-radius: 10px;
@@ -380,17 +381,17 @@ def app():
     QPushButton#borde:hover { background: rgba(255,255,255,0.06); }
     QLineEdit, QComboBox { background: rgba(4, 14, 20, 0.85); border: 1px solid rgba(255,255,255,0.12);
                            border-radius: 10px; padding: 10px 12px; font-weight: 600; }
-    QLineEdit:focus, QComboBox:focus { border-color: #22C47E; }
+    QLineEdit:focus, QComboBox:focus { border-color: #F2F4F5; }
     QComboBox::drop-down { border: none; width: 26px; }
     QComboBox QAbstractItemView { background: #0E1E26; border: 1px solid rgba(255,255,255,0.12); outline: none;
                                   selection-background-color: rgba(34,196,126,0.25); selection-color: %(t)s; }
     QCheckBox { spacing: 10px; }
     QCheckBox::indicator { width: 20px; height: 20px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2);
                            background: rgba(4,14,20,0.85); }
-    QCheckBox::indicator:checked { background: #22C47E; border-color: #22C47E; }
+    QCheckBox::indicator:checked { background: #F2F4F5; border-color: #F2F4F5; }
     QSlider::groove:horizontal { height: 6px; background: rgba(255,255,255,0.10); border-radius: 3px; }
-    QSlider::sub-page:horizontal { background: #22C47E; border-radius: 3px; }
-    QSlider::handle:horizontal { background: white; border: 2px solid #22C47E; width: 14px; margin: -6px 0;
+    QSlider::sub-page:horizontal { background: #F2F4F5; border-radius: 3px; }
+    QSlider::handle:horizontal { background: white; border: 2px solid #F2F4F5; width: 14px; margin: -6px 0;
                                  border-radius: 9px; }
     QPlainTextEdit { background: rgba(4, 12, 18, 0.88); border: 1px solid rgba(255,255,255,0.08);
                      border-radius: 14px; padding: 8px; font-family: %(mono)s;
@@ -408,12 +409,12 @@ def app():
     QFrame#hoja[modo="soltar"] { border: 2px dashed rgba(34,196,126,0.95); background: rgba(8, 32, 27, 0.94); }
     QLabel#hoja_titulo { font-size: 24px; font-weight: 800; }
     QLabel#hoja_texto { color: #B8C7CB; font-size: 15px; }
-    QLabel#hoja_icono { color: #22C47E; font-size: 44px; font-weight: 800; }
+    QLabel#hoja_icono { color: #F2F4F5; font-size: 44px; font-weight: 800; }
     QMessageBox, QDialog { background: #0E1E26; }
     QMessageBox QPushButton, QDialog QPushButton { background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.16);
                                                    border-radius: 10px; padding: 8px 16px; font-weight: 600; min-width: 84px; }
     QMessageBox QPushButton:hover, QDialog QPushButton:hover { background: rgba(255,255,255,0.13); }
-    QMessageBox QPushButton:default, QDialog QPushButton:default { background: #22C47E; color: #04150D; border-color: #22C47E; }
+    QMessageBox QPushButton:default, QDialog QPushButton:default { background: #F2F4F5; color: #04150D; border-color: #F2F4F5; }
     QLabel#marca { font-size: 16px; font-weight: 800; letter-spacing: 1.5px; color: #FFFFFF; }
     QPushButton#estado { background: rgba(14, 30, 38, 0.82); border: 1px solid rgba(34,196,126,0.40); border-radius: 15px;
                          padding: 6px 14px 6px 10px; font-weight: 600; font-size: 13px; }
@@ -460,22 +461,23 @@ def app():
         # (1.7.8, auditoria) el verde de la marca, vivo, con el texto de la pestaña activa OSCURO (blanco era ~2,3:1)
         # (1.7.8, la persona: «botones Liquid Glass») vidrio en QSS: luz arriba (degradado), filo mas brillante arriba
         # que abajo y la pestaña activa como una gota de vidrio verde (brillo arriba, verde profundo abajo)
-        verde = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #8CF5C6, stop:0.18 #4FE0A0, stop:0.55 #22C47E, "
-                 "stop:1 #139A62)")
+        # (1.9.32, «elegante como el instalador») el «verde» de los elegidos ahora es BLANCO con el texto oscuro
+        verde = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #FFFFFF, stop:0.18 #F7F9FA, stop:0.55 #E9EDEF, "
+                 "stop:1 #C9D0D3)")
         vidrio = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.13), stop:0.45 rgba(14,30,36,0.80), "
                   "stop:1 rgba(10,22,28,0.84))")
         return """
     QLabel#marca {{ font-size: {a}px; font-weight: 600; letter-spacing: 1px; color: #FFFFFF; }}
-    QFrame#nav {{ background: {vidrio}; border: 1px solid rgba(255, 255, 255, 0.22);
-                 border-top-color: rgba(255, 255, 255, 0.55); border-bottom-color: rgba(255, 255, 255, 0.30);
+    /* (1.9.32, 1-dic, la persona eligio la 2 de 10 «Pastilla blanca mate»: «elegantes y modernas, no tan IA») sin
+       vidrio ni brillos: el contenedor apenas marcado y la activa, una pastilla blanca PLANA (piezas.GotaPestanas) */
+    QFrame#nav {{ background: rgba(16, 17, 18, 0.62); border: 1px solid rgba(255, 255, 255, 0.09);
                  border-radius: {nav_r}px; }}
-    QPushButton#tab {{ font-size: {b}px; font-weight: 500; color: #DCE6E8; padding: {tab_v}px {tab_h}px;
+    QPushButton#tab {{ font-size: {b}px; font-weight: 500; color: #B7C1C4; padding: {tab_v}px {tab_h}px;
                       border-radius: {tab_r}px; border: 1px solid transparent; }}
-    QPushButton#tab:hover {{ background: rgba(255,255,255,0.08); color: #FFFFFF; border-color: rgba(255,255,255,0.14);
-                            border-top-color: rgba(255,255,255,0.35); }}
+    QPushButton#tab:hover {{ background: rgba(255,255,255,0.06); color: #FFFFFF; }}
     QPushButton#tab:checked {{ background: transparent; color: #FFFFFF; border: 1px solid transparent;
                               font-weight: 600; }}
-    QPushButton#tab:checked[llego="true"] {{ color: #04150D; }}
+    QPushButton#tab:checked[llego="true"] {{ color: #0B0D0E; }}
     QPushButton#tab:checked:hover {{ background: transparent; border-color: transparent; }}
     QPushButton#estado {{ font-size: {c}px; font-weight: 500; padding: {e_v}px {e_h}px; border-radius: {e_r}px;
                          background: {vidrio}; border: 1px solid rgba(34, 196, 126, 0.75);
@@ -510,18 +512,18 @@ def app():
                  border-radius: {seg_r}px; }}
     QPushButton#segb {{ font-size: {g}px; font-weight: 400; color: #E3EBED; padding: {sb_v}px {sb_h}px;
                        border-radius: {sb_r}px; border: 1px solid transparent; background: transparent; }}
-    QPushButton#segb:checked {{ background: {verde}; color: #FFFFFF; border: 1px solid rgba(120, 245, 180, 0.7); }}
-    QPushButton#segb:disabled:checked {{ background: {verde}; color: #FFFFFF; }}
+    QPushButton#segb:checked {{ background: {verde}; color: #0B0F10; border: 1px solid rgba(255, 255, 255, 0.9); }}
+    QPushButton#segb:disabled:checked {{ background: {verde}; color: #0B0F10; }}
     QPushButton#pill {{ font-size: {g}px; font-weight: 400; color: #E3EBED; padding: {pl_v}px {pl_h}px;
                        border-radius: {pl_r}px; background: rgba(255,255,255,0.035);
                        border: 1px solid rgba(255,255,255,0.20); }}
     QPushButton#pill:hover {{ border-color: rgba(120, 230, 180, 0.7); color: #FFFFFF; }}
-    QPushButton#pill:checked {{ background: {verde}; color: #FFFFFF; border: 1px solid #44D894; }}
+    QPushButton#pill:checked {{ background: {verde}; color: #0B0F10; border: 1px solid #FFFFFF; }}
     QLabel#eta {{ font-size: {g}px; font-weight: 400; color: #F1F5F6; }}
     QLabel#titulo_pag {{ font-size: {h1}px; font-weight: 700; }}
-    QPushButton#boton_verde {{ font-size: {g}px; font-weight: 500; color: #FFFFFF; padding: {bv_v}px {bv_h}px;
-                              border-radius: {bv_r}px; background: {verde}; border: 1px solid #44D894; }}
-    QPushButton#boton_verde:hover {{ background: #2BD08C; }}
+    QPushButton#boton_verde {{ font-size: {g}px; font-weight: 600; color: #0B0F10; padding: {bv_v}px {bv_h}px;
+                              border-radius: {bv_r}px; background: {verde}; border: 1px solid #FFFFFF; }}
+    QPushButton#boton_verde:hover {{ background: #FFFFFF; }}
     QFrame#stat {{ background: rgba(14, 32, 40, 0.80); border: 1px solid rgba(160, 205, 210, 0.22);
                   border-radius: {st_r}px; }}
     QFrame#stat[estado="falta"] {{ border-color: rgba(242,184,75,0.75); }}
@@ -543,12 +545,12 @@ def app():
                             border-radius: {pt_r}px; background: rgba(255,255,255,0.03);
                             border: 1px solid rgba(255,255,255,0.20); }}
     QPushButton#pill_tipo:hover, QPushButton#pill_vista:hover {{ background: rgba(255,255,255,0.08); }}
-    QPushButton#pill_tipo:checked {{ background: {verde}; color: #FFFFFF; border: 1px solid #44D894;
+    QPushButton#pill_tipo:checked {{ background: {verde}; color: #0B0F10; border: 1px solid #FFFFFF;
                                     font-weight: 600; }}
     QPushButton#pill_vista {{ font-size: {pv}px; font-weight: 500; color: #E3EBED; padding: {pv_v}px {pv_h}px;
                              border-radius: {pv_r}px; background: rgba(255,255,255,0.03);
                              border: 1px solid rgba(255,255,255,0.20); }}
-    QPushButton#pill_vista:checked {{ background: {verde}; color: #FFFFFF; border: 1px solid #44D894;
+    QPushButton#pill_vista:checked {{ background: {verde}; color: #0B0F10; border: 1px solid #FFFFFF;
                                      font-weight: 600; }}
     QLabel#nota_t {{ font-size: {nt}px; color: #9DB0B6; }}
     QFrame#tarjeta {{ background: rgba(13, 30, 38, 0.93); border: 1px solid rgba(160, 210, 210, 0.24);
@@ -568,8 +570,8 @@ def app():
     QPushButton#cancelar:hover {{ background: rgba(255,255,255,0.08); }}
     QLabel#eta_t {{ font-size: {g}px; color: #F1F5F6; }}
     QSlider::groove:horizontal {{ height: {sl_g}px; background: rgba(140, 160, 170, 0.35); border-radius: {sl_gr}px; }}
-    QSlider::sub-page:horizontal {{ background: #22C47E; border-radius: {sl_gr}px; }}
-    QSlider::handle:horizontal {{ background: #FFFFFF; border: {sl_b}px solid #22C47E; width: {sl_h}px;
+    QSlider::sub-page:horizontal {{ background: #F2F4F5; border-radius: {sl_gr}px; }}
+    QSlider::handle:horizontal {{ background: #FFFFFF; border: {sl_b}px solid #9DB0B6; width: {sl_h}px;
                                  margin: -{sl_m}px 0; border-radius: {sl_hr}px; }}
     QSlider::handle:horizontal:hover {{ border-color: #6CF2B4; }}
     QSlider::handle:horizontal:pressed {{ background: #DFFFF0; border-color: #6CF2B4; }}
@@ -837,7 +839,7 @@ def app():
             p.setRenderHint(QPainter.Antialiasing)
             h, w = 24.0, 44.0
             y = (self.height() - h) / 2
-            apagado, encendido = QColor(255, 255, 255, 38), QColor("#22C47E")
+            apagado, encendido = QColor(255, 255, 255, 38), QColor("#EEF1F2")
             t = self._x
             mezcla = QColor(int(apagado.red() + (encendido.red() - apagado.red()) * t),
                             int(apagado.green() + (encendido.green() - apagado.green()) * t),
@@ -971,7 +973,7 @@ def app():
         # por segundo, con todo lo de encima: eso frenaba botones, paginas y el astrolabio. Ahora el cielo es la imagen
         # quieta y solo titilan unas estrellas, repintando nada mas sus pocos pixeles. VIDEO = True lo trae de vuelta.
         VIDEO = False
-        TITILAN = 26
+        TITILAN = 0              # (1.9.32) con la foto de fondo, sin estrellas que titilan (antes 26)
 
         _nebulosa = None
 
@@ -980,7 +982,11 @@ def app():
             video) DEBAJO de todo. No repinta la ventana de widgets (lo de encima no se vuelve a pintar): solo la tarjeta
             mezcla la imagen. Va un rato despues de abrir. Si Qt Quick o el shader fallan, queda la imagen quieta.
             TRAILER_NEBULOSA=0 la apaga."""
-            if self._nebulosa is not None or os.environ.get("TRAILER_NEBULOSA") == "0":
+            # (1.9.32, la persona: «el fondo de la app es el problema»; eligio la foto desenfocada QUIETA, y luego: «la
+            # página de inicio déjale el mosaico que tenía antes») la tarjeta queda SOLO para el mosaico del Inicio, sobre
+            # la misma foto desenfocada (fondo_app.jpg), y se esconde en las demas paginas (ahi la foto la pinta Cielo,
+            # quieta). Sin el shader de la nebulosa (TRAILER_NEBULOSA=1 lo trae); TRAILER_FOTOS_INICIO=0 apaga todo.
+            if self._nebulosa is not None or os.environ.get("TRAILER_FOTOS_INICIO") == "0":
                 return
             try:
                 from PySide6.QtQuickWidgets import QQuickWidget
@@ -995,11 +1001,16 @@ def app():
                     raise RuntimeError("; ".join(e.toString() for e in q.errors()) or "sin raiz")
                 q.setGeometry(self.rect())
                 q.lower()
-                q.show()
+                raiz_q = q.rootObject()
+                raiz_q.setProperty("conNebulosa", os.environ.get("TRAILER_NEBULOSA") == "1")
+                fondo = os.path.join(rutas.RECURSOS, "fondo_app.jpg")
+                if os.path.isfile(fondo):
+                    raiz_q.setProperty("fondo", QUrl.fromLocalFile(fondo).toString())
                 self._nebulosa = q
                 self.TITILAN = 0                    # las estrellas ya titilan en el shader
                 self._cuadros_nebulosa = None
-                self._poner_fotos(q.rootObject())
+                self._poner_fotos(raiz_q)
+                q.setVisible(self._en_inicio or os.environ.get("TRAILER_NEBULOSA") == "1")
                 self.update()
             except Exception as ex:
                 registro.info("La nebulosa no cargó (queda el cielo quieto): %s" % ex)
@@ -1015,13 +1026,16 @@ def app():
                 return
             try:
                 from PySide6.QtCore import QUrl
-                carpeta = os.path.join(rutas.RECURSOS, "inicio_fotos")
+                # (1.9.32, la persona: «va trabado y al arrancar no carga rápido») 8 columnas ya armadas
+                # (herramientas/hacer_mosaico.py) en otro orden cada vez, y un rato DESPUES de abrir: el Inicio sale
+                # primero y el mosaico entra fundiendose cuando la ventana ya esta quieta
+                carpeta = os.path.join(rutas.RECURSOS, "inicio_mosaico")
                 fotos = [QUrl.fromLocalFile(os.path.join(carpeta, f)).toString()
                          for f in sorted(os.listdir(carpeta)) if f.lower().endswith(".jpg")]
                 random.shuffle(fotos)
                 vineta = os.path.join(rutas.RECURSOS, "inicio_vineta.png")
                 raiz_qml.setProperty("vineta", QUrl.fromLocalFile(vineta).toString() if os.path.isfile(vineta) else "")
-                raiz_qml.setProperty("fotos", fotos)
+                QTimer.singleShot(2500, lambda: raiz_qml.setProperty("fotos", fotos))
                 paginas = getattr(self.window(), "paginas", None)
                 if paginas is not None:
                     self._en_inicio = paginas.currentIndex() == 0
@@ -1030,10 +1044,13 @@ def app():
                 registro.info("Fotos del Inicio: %s" % ex)
 
         def mosaico(self, en_inicio):
-            """El mosaico de fotos se ve (fundido) solo en el Inicio."""
+            """El mosaico de fotos se ve (fundido) solo en el Inicio. (1.9.32) Fuera del Inicio la tarjeta se ESCONDE (no
+            pinta ni gasta: la foto de fondo la pinta Cielo, quieta)."""
             self._en_inicio = bool(en_inicio)
             if self._nebulosa:
                 try:
+                    if os.environ.get("TRAILER_NEBULOSA") != "1":
+                        self._nebulosa.setVisible(self._en_inicio)
                     self._nebulosa.rootObject().setProperty("enInicio", self._en_inicio)
                 except Exception:
                     pass
@@ -1044,6 +1061,8 @@ def app():
                 return
             # (1.9.12) «en uso» = con el foco y el raton movido hace poco (piezas.en_uso); quieta un rato, tambien a 10
             c = 0 if not ver else (30 if piezas.en_uso(self) else 10)
+            if not self._en_inicio and os.environ.get("TRAILER_NEBULOSA") != "1":
+                c = 0                           # (1.9.32) fuera del Inicio la tarjeta esta escondida: su reloj, quieto
             liviano = False
             try:                                # (30-nov) PC humilde (modo liviano): el cielo a la mitad
                 import rendimiento
@@ -1159,7 +1178,11 @@ def app():
             img = getattr(self, "_img_cielo", None)
             if img is None:
                 from PySide6.QtGui import QImage
-                ruta = os.path.join(rutas.RECURSOS, "cielo.jpg")
+                # (1.9.32, la persona eligio entre 10 fondos el «negro con luz suave al centro»: recursos/fondo_app.jpg,
+                # negro difuminado con un gris carbon muy leve en el medio, QUIETO; sin el, el cielo de antes)
+                ruta = os.path.join(rutas.RECURSOS, "fondo_app.jpg")
+                if not os.path.isfile(ruta):
+                    ruta = os.path.join(rutas.RECURSOS, "cielo.jpg")
                 self._img_cielo = img = QImage(ruta) if os.path.isfile(ruta) else QImage()
             if not img.isNull():
                 esc = max(w / img.width(), h / img.height())
@@ -1538,6 +1561,7 @@ def app():
             # (1.6.1) la sala de espera: las carpetas soltadas flotando y el boton «Empezar» (piezas.Sala)
             self.sala = piezas.Sala()
             self.sala.empezar.connect(lambda: self._play())
+            self.sala.agregar.connect(self._agregar_carpeta)      # (1.9.32) la ficha «+»: sumar otra carpeta
             self.sala.hide()
             v.addWidget(self.sala)
             v.addSpacing(4)
@@ -1693,7 +1717,8 @@ def app():
                     return
                 # (1.8.5) Plantillas elige las de la pagina Plantillas (antes abria los proyectos de DaVinci, que
                 # siguen en «Editar en DaVinci» / «Renderizar lo editado»)
-                self.barra_qml = barra_qml.BarraQML(self.dock, self._editar_nombre, self._plantillas_barra, self._trailer)
+                self.barra_qml = barra_qml.BarraQML(self.dock, self._editar_nombre, self._plantillas_barra, self._trailer,
+                                                    lambda: self._play())
                 self._refrescar_barra()
                 f1 = self._f1_barra
                 for b in (self.b_nombre, self.b_plantillas, self.b_trailer):
@@ -1711,7 +1736,10 @@ def app():
             # vuelta (la pantalla de trabajo, los popups y cada pagina), con la ventana atendiendo entre una y otra
             self._pasos_qml = [self._trabajo_a_qml, self._popup_a_qml] + [
                 (lambda i=i: self._pagina_a_qml(i)) for i in (4, 5, 3)]
-            QTimer.singleShot(PASO_QML_MS, self._siguiente_qml)
+            # (1.9.32, la persona: «al arrancar no carga rápido la página de inicio»; MEDIDO: cada pieza congela 150-350 ms
+            # y en los 2 primeros segundos se juntaban 2 s de congelones mientras el Inicio aparecia) las demas paginas
+            # se arman cuando el Inicio ya esta quieto; si se toca una pestaña antes, esa se arma al tocarla
+            QTimer.singleShot(PRIMERA_QML_MS, self._siguiente_qml)
 
         def _siguiente_qml(self):
             if getattr(self, "_pasos_qml", None):
@@ -1727,6 +1755,9 @@ def app():
             de tamaño que tienen pendientes. Aqui se les dan antes, en reposo, de a trozos (~6 ms por vuelta), en el
             mismo orden que Qt; asi el popup abre sin esperar. OJO: grab() de una pieza ESCONDIDA no sirve para esto:
             Qt re-acomoda la ventana entera y la pinta (la escena GO oculta armaba sus texturas: 160-220 ms)."""
+            if time.perf_counter() - _T_ARRANQUE < 7.0:     # (1.9.32) no mientras el Inicio aparece: despues, en reposo
+                QTimer.singleShot(1500, self._preparar_fotos)
+                return
             self._trozos_foto = [w for w in self.findChildren(QWidget) if not w.isWindow()]
             QTimer.singleShot(0, self._foto_trozo)
 
@@ -2958,7 +2989,7 @@ def app():
             self.chips_estado = {}
             fila_e.setSpacing(px(24))
             for clave in ("medido", "ia", "oido"):
-                ch = piezas.Chip("", "check_lleno", "#22C47E", nombre="chip_ok", lado=36)
+                ch = piezas.Chip("", "check_lleno", "#F2F4F5", nombre="chip_ok", lado=36)
                 ch.setCursor(Qt.ArrowCursor)
                 ch.setProperty("tipo", "ok")
                 ch.hide()
@@ -3965,9 +3996,13 @@ def app():
 
         # ============================================================== IA local (1.5.7)
         def _revisar_ia(self):
-            """En un hilo: ¿hay IA local que vea las tomas? (Ollama con un modelo de vision)."""
-            import vision_ia
-            qt_kit.correr_en_hilo(self, vision_ia.estado, self._pintar_ia, baja=True)
+            """En un hilo: ¿hay IA local que vea las tomas? (Ollama con un modelo de vision). (1.9.32, MEDIDO: importar
+            vision_ia en el hilo de la ventana traia urllib, http, email y ssl: congelaba ~0,4 s al abrir) se importa
+            dentro del hilo."""
+            def estado():
+                import vision_ia
+                return vision_ia.estado()
+            qt_kit.correr_en_hilo(self, estado, self._pintar_ia, baja=True)
 
         def _pintar_ia(self, r, error):
             if error is not None or not r:
@@ -4538,15 +4573,16 @@ def app():
             espera = self._en_espera and self.trabajo is None and self.copia is None
             if hasattr(self, "sala"):
                 self.sala.poner(self._carpetas if espera else [])
+            if getattr(self, "barra_qml", None) is not None:      # (1.9.32) «Empezar» va en la barra
+                self.barra_qml.poner_empezar(bool(espera and self._carpetas))
             self._titulo_espera(espera)
             if self.trabajo is not None or self.flujo is not None:
                 return
             n = len(self._carpetas)
             if m["ok"] and n and self._en_espera:
                 # (1.9.29, propuesta 5 del Inicio) «Sala de espera · 9 fotos · 87 videos · 1 dron · Boda · …»
-                hay = [_cuantos(c.get(t, 0), t) for t in ("foto", "video", "dron") if c.get(t)]
-                self._sub("  ·  ".join(["Sala de espera", " · ".join(hay), self._tipo_texto(),
-                                        "suelta otra o pulsa Empezar"]), "ok")
+                # (1.9.32, propuesta 3 de la sala) las cuentas van en las fichas de cada carpeta (piezas.Sala)
+                self._sub("  ·  ".join(x for x in ["Sala de espera", self._tipo_texto(), "suelta otra carpeta o pulsa Empezar"] if x), "ok")
             elif m["ok"]:
                 self._sub("")
             else:
@@ -4736,7 +4772,7 @@ def app():
 
         def _ver_davinci(self):
             if self.trabajo is not None:
-                self.punto.setStyleSheet("color:#22C47E; font-size:16px; padding: 0 10px;")
+                self.punto.setStyleSheet("color:#F2F4F5; font-size:16px; padding: 0 10px;")
                 return
             if getattr(self, "dv", None) is not None and self.dv.isRunning():
                 return
@@ -4748,7 +4784,7 @@ def app():
             if r is None:
                 return
             ok, proyecto = r
-            self.punto.setStyleSheet("color:%s; font-size:16px; padding: 0 10px;" % ("#22C47E" if ok else AMBAR))
+            self.punto.setStyleSheet("color:%s; font-size:16px; padding: 0 10px;" % ("#F2F4F5" if ok else AMBAR))
             self.punto.setToolTip("DaVinci Resolve abierto%s" % (" · " + proyecto if proyecto else "") if ok else
                                   "DaVinci Resolve cerrado: ▶ lo abre solo")
 
@@ -5305,7 +5341,7 @@ def app():
                 "QPushButton { font-size: %dpx; font-weight: 500; color: #E3EBED; padding: %dpx %dpx;"
                 " background: rgba(255,255,255,0.04); border: 1px solid rgba(226,176,79,0.45); border-radius: %dpx; }"
                 "QPushButton:hover { background: rgba(255,255,255,0.10); }"
-                "QPushButton:checked { background: #1FA971; color: #FFFFFF; border: 1px solid #44D894; }"
+                "QPushButton:checked { background: #F2F4F5; color: #0B0F10; border: 1px solid #FFFFFF; }"
                 % (px(26), px(14), px(26), px(30)))
             grupo = QButtonGroup(elegir)
             grupo.setExclusive(not varios)
@@ -5941,6 +5977,8 @@ def app():
             for p in (getattr(self, "paginas_qml", None) or {}).values():
                 if p.encaja:
                     QTimer.singleShot(0, p.encajar)     # (29-nov) a lo alto: barra_qml.PaginaQML.encajar
+                else:
+                    QTimer.singleShot(0, p._alto)       # (1.9.32) Tráilers llena el alto que se ve (altoZona)
             lay = getattr(self, "_aj_lay", None)
             if lay is not None:
                 lado = 3 if self.width() < 1150 else 10
@@ -6479,6 +6517,8 @@ def app():
     # Inicio y de las paginas (0,1 s de puro Python). Despues el estilo ya pide fuentes y esperaria igual.
     try:
         import escena_go, linea_dia, piezas, animacion  # noqa: F401   (1.6.0: boton_go ya no se usa)
+        # (1.9.32) las mascaras de los iconos, leidas en su hilo mientras se arma la ventana
+        threading.Thread(target=piezas.precargar_mascaras, name="iconos", daemon=True).start()
     except Exception:
         pass
     _tiempo("modulos de la escena")

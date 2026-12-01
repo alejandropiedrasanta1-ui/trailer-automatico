@@ -1,10 +1,11 @@
-// (1.7, la persona: «QML / Qt Quick por partes») La barra del Inicio: el nombre | Plantillas | Tráiler.
-// La pinta la tarjeta grafica: el foco de luz que sigue al raton, el brillo que cruza el boton verde y el resorte al
-// apretar van a 60 por segundo sin repintar la ventana. Python (barra_qml.py) pone nombre, tam y radio, y escucha las
-// señales nombreClic / plantillasClic / trailerClic.
+// (1.7, la persona: «QML / Qt Quick por partes») La barra del Inicio: el nombre | Vertical | Horizontal.
+// Python (barra_qml.py) pone nombre, tam y radio, y escucha las señales nombreClic / plantillasClic / trailerClic /
+// empezarClic.
+// (1.9.32, 1-dic, la persona eligio la propuesta 3 de 10 de la sala de espera, «Fichas con su cuenta»: «elegantes y
+// modernas, no tan IA») Una pastilla oscura y plana: a la izquierda el nombre; a la derecha Vertical y Horizontal como
+// pastillas de contorno (encendidas: contorno blanco y lo que llevan; apagadas: tenues) y, en la sala de espera,
+// «Empezar» blanco mate (conEmpezar). Sin vidrio, sin destellos y sin el foco que seguia al raton.
 import QtQuick
-import QtQuick.Shapes
-import QtQuick.Effects
 
 Item {
     id: raiz
@@ -12,18 +13,23 @@ Item {
     property string ayudaNombre: ""
     property string familia: "Segoe UI"
     property int tam: 18            // letra (px de piezas.px(36))
-    property int radio: 20          // esquinas (dock_r)
+    property int radio: 20          // (ya no se usa: la barra es una pastilla entera)
     property int icono: 23
-    // (1.8.5, la persona: «puedo seleccionar los dos, plantillas y tráiler») cada uno se ENCIENDE (vidrio verde)
-    // cuando esta elegido y dice debajo que lleva; para empezar: el centro o «Empezar»
+    // (1.8.5, la persona: «puedo seleccionar los dos, plantillas y tráiler») cada uno se ENCIENDE cuando esta elegido
+    // y dice que lleva
     property bool plantillasOn: false
     property string plantillasDetalle: ""
     property bool trailerOn: true
     property string trailerDetalle: ""
-    property bool activa: true      // (1.9.12) barra_qml la pone: ventana en uso (piezas.en_uso); sin uso, sin destello
+    property bool conEmpezar: false // (1.9.32) en la sala de espera: «Empezar» dentro de la barra
+    property bool activa: true      // (1.9.12) barra_qml la pone: ventana en uso
     signal nombreClic()
     signal plantillasClic()
     signal trailerClic()
+    signal empezarClic()
+
+    readonly property bool _quieto: typeof quieto !== "undefined" && quieto
+    readonly property int alto: Math.round(height * 0.74)       // las pastillas de dentro
 
     // entra subiendo y aclarandose
     opacity: 0
@@ -31,205 +37,126 @@ Item {
     Component.onCompleted: entrada.start()
     ParallelAnimation {
         id: entrada
-        NumberAnimation { target: raiz; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }   // (1.8.4) 420 -> 240
+        NumberAnimation { target: raiz; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
         NumberAnimation { target: subir; property: "y"; to: 0; duration: 320; easing.type: Easing.OutQuint }
     }
 
-    // el vidrio de la barra (igual al panel de antes: degradado verde noche y filo claro)
     Rectangle {
         id: fondo
         anchors.fill: parent
-        radius: raiz.radio
-        border.width: 1
-        border.color: Qt.rgba(140 / 255, 215 / 255, 200 / 255, 0.38)
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(24 / 255, 56 / 255, 60 / 255, 0.92) }
-            GradientStop { position: 1.0; color: Qt.rgba(10 / 255, 28 / 255, 34 / 255, 0.92) }
-        }
+        radius: height / 2
+        color: Qt.rgba(16 / 255, 17 / 255, 18 / 255, 0.62)
+        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.09)
     }
-    // (1.7.8, Liquid Glass) el mismo color de siempre, con la luz y el filo del cristal encima
-    // (1.8.4) sin la luz que sigue al raton: la barra ya tiene su foco y un disco desenfocado de su tamaño era caro
-    Vidrio { anchors.fill: parent; radio: raiz.radio; tinteA: 0; filo: 0.7; luz: false }
 
-    Row {
-        anchors.fill: parent
-        Segmento {
-            width: raiz.width * 0.44; height: raiz.height
-            lado: "izq"; texto: raiz.nombre; iconoNombre: "lapiz"; alinear: "izq"
-            onClic: raiz.nombreClic()
+    // ---------------------------------------------------------------- el nombre
+    Item {
+        id: zonaNombre
+        anchors.left: parent.left; anchors.right: botones.left; anchors.rightMargin: raiz.tam
+        height: parent.height
+        readonly property bool invita: raiz.nombre.indexOf("Pon ") === 0
+        Rectangle {
+            anchors.fill: parent; anchors.margins: Math.round(raiz.height * 0.13); radius: height / 2
+            color: "white"; opacity: zN.containsMouse ? 0.05 : 0
+            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         }
-        Rectangle { width: 1; height: raiz.height; color: Qt.rgba(140 / 255, 215 / 255, 200 / 255, 0.30) }
-        Segmento {
-            width: raiz.width * 0.28 - 1; height: raiz.height
-            lado: "medio"; texto: "Vertical"; iconoNombre: "claqueta"
-            verde: raiz.plantillasOn; detalle: raiz.plantillasDetalle
+        Row {
+            x: raiz.tam * 1.6; anchors.verticalCenter: parent.verticalCenter
+            spacing: raiz.tam * 0.7
+            scale: zN.pressed ? 0.97 : 1
+            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Image { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.8; height: width
+                source: "image://icono/lapiz/E2B04F/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: raiz.nombre
+                color: zonaNombre.invita ? "#8E9A9E" : "#F1F5F6"
+                font.family: raiz.familia; font.pixelSize: raiz.tam
+                font.weight: zonaNombre.invita ? Font.Normal : Font.DemiBold
+                elide: Text.ElideRight
+                width: Math.min(implicitWidth, zonaNombre.width - raiz.tam * 4)
+            }
+        }
+        MouseArea { id: zN; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: raiz.nombreClic() }
+    }
+
+    // ---------------------------------------------------------------- Vertical, Horizontal y Empezar
+    Row {
+        id: botones
+        anchors.right: parent.right; anchors.rightMargin: Math.round((raiz.height - raiz.alto) / 2)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Math.round(raiz.tam * 0.45)
+        Pastilla {
+            texto: "Vertical"; iconoNombre: "claqueta"
+            encendida: raiz.plantillasOn; detalle: raiz.plantillasDetalle
             onClic: raiz.plantillasClic()
         }
-        Rectangle { width: 1; height: raiz.height; color: Qt.rgba(140 / 255, 215 / 255, 200 / 255, 0.30) }
-        Segmento {
-            width: raiz.width * 0.28 - 1; height: raiz.height
-            lado: "der"; texto: "Horizontal"; iconoNombre: "play"
-            verde: raiz.trailerOn; detalle: raiz.trailerDetalle
+        Pastilla {
+            texto: "Horizontal"; iconoNombre: "play"
+            encendida: raiz.trailerOn; detalle: raiz.trailerDetalle
             onClic: raiz.trailerClic()
+        }
+        // «Empezar»: entra abriendose a lo ancho (y se va cerrandose) cuando hay sala de espera
+        Item {
+            id: hueco
+            height: raiz.alto
+            width: raiz.conEmpezar ? empezar.implicitWidth : 0
+            visible: width > 1
+            clip: true
+            Behavior on width { NumberAnimation { duration: raiz._quieto ? 0 : 320; easing.type: Easing.OutCubic } }
+            Rectangle {
+                id: empezar
+                implicitWidth: filaE.implicitWidth + raiz.tam * 2.6
+                width: implicitWidth; height: parent.height; radius: height / 2
+                color: zE.containsMouse ? "#FFFFFF" : "#F4F5F5"
+                opacity: raiz.conEmpezar ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                scale: zE.pressed ? 0.96 : 1
+                Behavior on scale { NumberAnimation { duration: zE.pressed ? 90 : 260; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
+                Row {
+                    id: filaE
+                    anchors.centerIn: parent; spacing: raiz.tam * 0.55
+                    Image { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.62; height: width
+                        source: "image://icono/play/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Empezar"; color: "#0B0D0E"
+                        font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 1.02); font.weight: Font.DemiBold }
+                }
+                MouseArea { id: zE; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: raiz.empezarClic() }
+            }
         }
     }
 
-    component Segmento: Item {
-        id: seg
-        property string lado: "medio"
+    // ------------------------------------------------------------------ una pastilla de formato (encendida o no)
+    component Pastilla: Rectangle {
+        id: p
         property string texto: ""
         property string iconoNombre: ""
-        property string iconoColor: seg.verde ? "04150D" : (seg.lado === "izq" ? "EBCB8F" : "EEF3F4")   // (1.7.8) oscuro en verde: se lee
-        property string detalle: ""         // (1.8.5) lo elegido, chiquito debajo del titulo
-        property string alinear: "centro"
-        property bool verde: false
+        property string detalle: ""
+        property bool encendida: false
         signal clic()
-        clip: true
-
-        // la forma: las esquinas redondas solo hacia afuera de la barra (lo de dentro sigue en el vecino)
-        Item {
-            id: forma
-            x: seg.lado === "izq" ? 0 : -raiz.radio
-            width: seg.width + (seg.lado === "medio" ? 2 * raiz.radio : raiz.radio)
-            height: seg.height
-
-            Rectangle {      // el verde del Tráiler (1.7.8: ahora es la pastilla de vidrio de abajo)
-                anchors.fill: parent
-                anchors.margins: 1
-                radius: raiz.radio - 1
-                visible: false
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: zona.containsMouse ? "#4FE6A1" : "#44D894" }
-                    GradientStop { position: 1.0; color: zona.containsMouse ? "#22B97A" : "#1FA971" }
-                }
-            }
-            Rectangle {      // al pasar el raton: el segmento se aclara suave
-                anchors.fill: parent
-                anchors.margins: 1
-                radius: raiz.radio - 1
-                color: "white"
-                opacity: zona.containsMouse ? (seg.verde ? 0.0 : 0.045) : 0.0
-                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-            }
-        }
-
-        // (1.7.8, Liquid Glass) el Tráiler: una pastilla de VIDRIO verde dentro de la barra, con su resplandor y el
-        // destello que la cruza cada pocos segundos (recortado a la pastilla)
-        Item {
-            id: pastillaT
-            // (1.8.5) se enciende y se apaga con un resorte (antes estaba siempre)
-            opacity: seg.verde ? 1 : 0
-            scale: seg.verde ? 1 : 0.9
-            visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-            Behavior on scale { NumberAnimation { duration: 340; easing.type: (typeof quieto !== "undefined" && quieto) ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 1.8 } }
-            anchors.fill: parent
-            anchors.margins: Math.round(seg.height * 0.11)
-            Vidrio {
-                anchors.fill: parent
-                radio: height / 2
-                tinte: "#22C47E"; tinteA: 0.86
-                brillo: "#22C47E"; brilloA: 0.55
-                filo: 1.0
-                encima: zona.containsMouse
-                apretado: zona.pressed
-            }
-            // (1.9.12, MEDIDO: mientras cruzaba, la barra se renderizaba ~150 veces por segundo y la ventana entera se
-            // componia otras tantas) el destello era una franja recortada con una capa y su mascara (MultiEffect): cada
-            // cuadro la capa pedia otro. Ahora es UNA pastilla cuyo degradado se mueve: la recorta su propio radio,
-            // sin capas. Por fraccion (f), no por pixeles, y se desvanece al entrar y al salir.
-            Rectangle {
-                id: destello
-                anchors.fill: parent
-                radius: height / 2
-                property real f: 0
-                readonly property real k: Math.max(0, Math.min(1, Math.min(f, 1 - f) / 0.16))
-                visible: k > 0.01
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: Math.max(0, destello.f - 0.16); color: Qt.rgba(1, 1, 1, 0) }
-                    GradientStop { position: Math.max(0.001, Math.min(0.999, destello.f)); color: Qt.rgba(1, 1, 1, 0.34 * destello.k) }
-                    GradientStop { position: Math.min(1, destello.f + 0.16); color: Qt.rgba(1, 1, 1, 0) }
-                }
-                SequentialAnimation on f {
-                    running: raiz.activa && seg.verde && seg.visible && (typeof quieto === "undefined" || !quieto)   // (1.8.4)
-                    loops: Animation.Infinite
-                    NumberAnimation { from: 0; to: 1; duration: 1400; easing.type: Easing.InOutQuad }
-                    PauseAnimation { duration: 2600 }
-                }
-                onVisibleChanged: if (!visible && !raiz.activa) f = 0
-            }
-        }
-
-        // el foco de luz que sigue al raton
-        Shape {
-            anchors.fill: parent
-            opacity: zona.containsMouse ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-            ShapePath {
-                strokeWidth: 0
-                fillGradient: RadialGradient {
-                    centerX: zona.mouseX; centerY: zona.mouseY
-                    focalX: zona.mouseX; focalY: zona.mouseY
-                    centerRadius: seg.height * 1.6; focalRadius: 0
-                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, seg.verde ? 0.20 : 0.10) }
-                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-                }
-                PathRectangle { x: 0; y: 0; width: seg.width; height: seg.height }
-            }
-        }
-
+        height: raiz.alto
+        width: fila.implicitWidth + raiz.tam * 2.2
+        radius: height / 2
+        color: zona.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : (p.encendida ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
+        Behavior on color { ColorAnimation { duration: 200 } }
+        border.width: 1
+        border.color: p.encendida ? Qt.rgba(1, 1, 1, 0.62) : Qt.rgba(1, 1, 1, zona.containsMouse ? 0.22 : 0.10)
+        Behavior on border.color { ColorAnimation { duration: 220 } }
+        scale: zona.pressed ? 0.96 : 1
+        Behavior on scale { NumberAnimation { duration: zona.pressed ? 90 : 260; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
         Row {
-            id: contenido
-            spacing: raiz.tam * 0.7
-            anchors.verticalCenter: parent.verticalCenter
-            x: seg.alinear === "izq" ? raiz.tam * 2 : (seg.width - width) / 2
-            scale: zona.pressed ? 0.96 : 1.0
-            Behavior on scale { NumberAnimation { duration: zona.pressed ? 90 : 300; easing.type: zona.pressed || (typeof quieto !== "undefined" && quieto) ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
-            Image {
-                anchors.verticalCenter: parent.verticalCenter
-                width: raiz.icono; height: raiz.icono
-                source: "image://icono/" + seg.iconoNombre + "/" + seg.iconoColor + "/" + raiz.icono
-                sourceSize: Qt.size(raiz.icono * 4, raiz.icono * 4)
-                smooth: true
-                // el icono da un pasito al pasar el raton
-                transform: Translate { x: zona.containsMouse ? (seg.verde ? 3 : 0) : 0
-                    Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } } }
-            }
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: raiz.tam * 0.05
-                Text {
-                    text: seg.texto
-                    // (1.7.8, auditoria) en verde, texto oscuro; «Pon el nombre» vacio se ve como invitacion (apagado),
-                    // y ya puesto, como dato
-                    readonly property bool invita: seg.lado === "izq" && seg.texto.indexOf("Pon ") === 0
-                    color: seg.verde ? "#04150D" : (invita ? "#8FA3A8" : "#F1F5F6")
-                    Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                    font.family: raiz.familia; font.pixelSize: raiz.tam
-                    font.weight: seg.verde || (seg.lado === "izq" && !invita) ? Font.DemiBold : Font.Normal
-                    elide: Text.ElideRight
-                    width: Math.min(implicitWidth, seg.width - raiz.icono - raiz.tam * 4)
-                }
-                Text {           // (1.8.5) lo elegido: «2 plantillas», «Horizontal y vertical»
-                    visible: seg.detalle !== ""
-                    text: seg.detalle
-                    color: seg.verde ? "#0B3A24" : "#9DB0B6"
-                    Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                    font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.66)
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                    width: Math.min(implicitWidth, seg.width - raiz.icono - raiz.tam * 4)
-                }
-            }
+            id: fila
+            anchors.centerIn: parent; spacing: raiz.tam * 0.55
+            Image { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.62; height: width
+                opacity: p.encendida ? 1 : 0.55
+                source: "image://icono/" + p.iconoNombre + "/F1F5F6/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: p.texto
+                color: p.encendida ? "#FFFFFF" : "#8E9A9E"
+                Behavior on color { ColorAnimation { duration: 200 } }
+                font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.92); font.weight: p.encendida ? Font.DemiBold : Font.Normal }
+            Text { anchors.verticalCenter: parent.verticalCenter; visible: p.encendida && p.detalle !== ""; text: p.detalle
+                color: "#9DA9AD"; font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.66) }
         }
-
-        MouseArea {
-            id: zona
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: seg.clic()
-        }
+        MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: p.clic() }
     }
 }

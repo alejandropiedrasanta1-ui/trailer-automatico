@@ -95,12 +95,14 @@ def _pieza_qml(archivo, padre, proveedores=None):
 class BarraQML:
     """La barra del Inicio. Se usa como un widget (self.widget) y avisa con sus señales (callbacks)."""
 
-    def __init__(self, padre, al_nombre, al_plantillas, al_trailer):
+    def __init__(self, padre, al_nombre, al_plantillas, al_trailer, al_empezar=None):
         self.widget = _pieza_qml("BarraInicio.qml", padre)
         self.raiz = self.widget.rootObject()
         self.raiz.nombreClic.connect(al_nombre)
         self.raiz.plantillasClic.connect(al_plantillas)
         self.raiz.trailerClic.connect(al_trailer)
+        if al_empezar is not None:              # (1.9.32) «Empezar» de la sala de espera, dentro de la barra
+            self.raiz.empezarClic.connect(lambda: QTimer.singleShot(0, al_empezar))
         self.reescalar()
         # (1.9.12) el destello que cruza los botones verdes solo con la ventana en uso (piezas.en_uso)
         self.t = QTimer(self.widget, interval=500)
@@ -125,6 +127,11 @@ class BarraQML:
     def poner_nombre(self, texto, ayuda=""):
         self.raiz.setProperty("nombre", texto)
         self.widget.setToolTip(ayuda)
+
+    def poner_empezar(self, si):
+        """(1.9.32) En la sala de espera la barra lleva «Empezar» (propuesta 3, «Fichas con su cuenta»)."""
+        if bool(self.raiz.property("conEmpezar")) != bool(si):
+            self.raiz.setProperty("conEmpezar", bool(si))
 
     def poner_eleccion(self, plantillas, trailer):
         """(1.8.5) Lo que va a salir: plantillas = [nombres], trailer = texto («Horizontal y vertical») o "" si no."""
@@ -514,7 +521,26 @@ class PaginaQML:
             pass
         return max(1, int(h))
 
+    def _zona_alto(self):
+        """(1.9.32) Lo que se ve de la página a lo alto (su zona con barra de desplazamiento, menos lo de encima), o
+        None. Tráilers (la foto a toda la página) lo usa para llenarla: la propiedad `altoZona` del QML."""
+        q = self.widget
+        zona = q.parentWidget()
+        while zona is not None and not hasattr(zona, "viewport"):
+            zona = zona.parentWidget()
+        if zona is None or zona.widget() is None:
+            return None
+        # lo que la página pone además del QML (márgenes, espacios: MEDIDO, 24 px de un espaciador abajo que con
+        # «-2» a secas sacaba la barra de desplazamiento): su alto mínimo menos el del QML (el mínimo no depende del
+        # alto de ahora de la zona, así que no se encoge en cada vuelta)
+        resto = max(0, zona.widget().minimumSizeHint().height() - q.height())
+        return max(0, zona.viewport().height() - resto - 1)
+
     def _alto(self):
+        if self.raiz.property("altoZona") is not None:
+            z = self._zona_alto()
+            if z is not None and int(self.raiz.property("altoZona") or 0) != z:
+                self.raiz.setProperty("altoZona", z)
         h = self._alto_real()
         q = self.widget
         if q.isVisible() and q.height() == h:      # (como TrabajoQML) que rehaga su lienzo si cambio escondido

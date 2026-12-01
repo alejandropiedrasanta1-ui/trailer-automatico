@@ -39,7 +39,7 @@ Item {
     Rectangle {
         anchors.fill: parent; anchors.margins: -b.px(6)
         radius: height / 2; color: "transparent"
-        border.width: b.px(3); border.color: "#9FE1CB"
+        border.width: b.px(3); border.color: "#FFFFFF"
         opacity: b.activeFocus && !zona.containsPress && b._teclado ? 0.9 : 0
         Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
     }
@@ -49,9 +49,9 @@ Item {
     Vidrio {
         anchors.fill: parent
         radio: height / 2
-        tinte: b.principal ? "#22C47E" : "white"
-        tinteA: b.principal ? 0.80 : 0.07
-        brillo: "#22C47E"; brilloA: b.principal ? 0.45 : 0
+        tinte: b.principal ? "#FFFFFF" : "white"
+        tinteA: b.principal ? 0.94 : 0.07
+        brillo: "#FFFFFF"; brilloA: b.principal ? 0.45 : 0
         filo: b.principal ? 1.0 : 0.8
         encima: zona.containsMouse
         apretado: zona.pressed

@@ -2,9 +2,11 @@
 // en carrusel: la del centro es la elegida (clic en una de los lados, arrastrar o la rueda del raton), con su ▶ para
 // oirla; un disco gira despacio solo en la elegida. La intro, en pastillas con sus 8 fotos latiendo a su ritmo.
 // (1.9.29) Ahora «Portada grande con filas» (propuesta 10): ver el comentario de `foco`.
+// (1.9.32) Y sobre el fondo negro, «Foto completa y barra abajo» (propuesta 8 de 10): ver `foto`.
 // Python (PaginaQML) pone d = {estilos, estilo, intros, intro, speed_ramp} y hace accion("estilo"|"oir"|"intro"|
 // "ver_intro", i) o accion("speed_ramp", si).
 import QtQuick
+import QtQuick.Effects
 
 Item {
     id: raiz
@@ -39,7 +41,10 @@ Item {
         NumberAnimation { target: baja; property: "y"; to: 0; duration: 280; easing.type: Easing.OutQuint }
         NumberAnimation { target: baja; property: "x"; to: 0; duration: 300; easing.type: Easing.OutQuint } }
 
-    implicitHeight: col.implicitHeight + px(60)
+    implicitHeight: altoZona > 0 ? alto : alto + px(10)
+    property int altoZona: 0             // (1.9.32) lo que se ve de la pagina, de Python (PaginaQML._alto)
+    readonly property int alto: Math.max(px(860), altoZona)
+    readonly property int margen: Math.max(px(70), Math.round((width - px(1700)) / 2))
 
     // icono, descripcion y los dos colores de la portada de cada estilo
     readonly property var info: ({
@@ -96,181 +101,220 @@ Item {
         return r
     }
 
-    Column {
-        id: col
-        width: Math.min(parent.width - px(120), px(1700))
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: px(30)
-        spacing: px(14)
+    // (1.9.32, 1-dic, la persona: «la página de tráiler se ve fea con el nuevo fondo», eligio la propuesta 8 «Foto
+    // completa y barra abajo») La portada de lo que se mira ocupa TODA la página y se funde con el negro de la
+    // ventana (una máscara: arriba y abajo se desvanece y a la izquierda, detrás de los textos, casi no se ve); a la
+    // izquierda el nombre en grande y fino, sus botones; a la derecha, la tira de las demás plantillas; abajo una barra
+    // de vidrio oscuro con dos filas: la música y la intro (con el speed ramp). Todo quieto: nada repinta solo.
+    readonly property var actual: dato(focoVivo)
+    property string _mirada: focoVivo
+    on_MiradaChanged: entrada.restart()
+    ParallelAnimation { id: entrada
+        NumberAnimation { target: foto; property: "opacity"; from: 0.2; to: 1; duration: 420; easing.type: Easing.OutCubic }
+        NumberAnimation { target: textosP; property: "opacity"; from: 0; to: 1; duration: 300; easing.type: Easing.OutCubic }
+        NumberAnimation { target: deslizP; property: "x"; from: -px(24); to: 0; duration: 380; easing.type: Easing.OutQuint } }
 
-        // ---------------------------------------------------------------- la portada grande
-        Rectangle {
-            id: portada
-            width: col.width; height: Math.round(col.width * 0.35)
-            radius: px(40); clip: true; color: "#0B1417"
-            border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
-            readonly property var actual: raiz.dato(raiz.focoVivo)
-            // al cambiar lo que se mira, la foto y los textos entran de nuevo (fundido y un poco de desliz)
-            property string _mirada: raiz.focoVivo
-            on_MiradaChanged: entrada.restart()
-            ParallelAnimation { id: entrada
-                NumberAnimation { target: fondoP; property: "opacity"; from: 0.25; to: 1; duration: 380; easing.type: Easing.OutCubic }
-                NumberAnimation { target: textosP; property: "opacity"; from: 0; to: 1; duration: 300; easing.type: Easing.OutCubic }
-                NumberAnimation { target: deslizP; property: "x"; from: -px(24); to: 0; duration: 380; easing.type: Easing.OutQuint } }
-            Image { id: fondoP; anchors.fill: parent; source: portada.actual.portada || ""; asynchronous: true
+    // ---------------------------------------------------------------- la foto, fundida con el fondo
+    // (medido: con umbral 0 la mascara deja TODO a la vista; con 0,5 y 1 el alfa pasa suave, en S, de 0 a 1)
+    // alfa = vertical × horizontal: la foto enmascarada a lo ancho, dentro de otra enmascarada a lo alto (dos
+    // degradados quietos; se recomponen solo cuando cambia la foto o el tamaño)
+    Item {
+        id: foto
+        width: raiz.width; height: raiz.alto
+        layer.enabled: true
+        layer.effect: MultiEffect { maskEnabled: true; maskSource: mascaraV; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+        Item {
+            anchors.fill: parent
+            layer.enabled: true
+            layer.effect: MultiEffect { maskEnabled: true; maskSource: mascaraH; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+            Image { id: fondoP; anchors.fill: parent; source: raiz.actual.portada || ""; asynchronous: true
                 fillMode: Image.PreserveAspectCrop; sourceSize.width: 1920 }
-            Image { anchors.right: parent.right; anchors.rightMargin: px(120); anchors.verticalCenter: parent.verticalCenter
-                visible: !portada.actual.portada; width: px(220); height: width; opacity: 0.25
-                source: "image://icono/claqueta/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-            Rectangle { anchors.fill: parent
-                gradient: Gradient { orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: Qt.rgba(4 / 255, 9 / 255, 10 / 255, 0.94) }
-                    GradientStop { position: 0.40; color: Qt.rgba(4 / 255, 9 / 255, 10 / 255, 0.62) }
-                    GradientStop { position: 0.72; color: Qt.rgba(4 / 255, 9 / 255, 10 / 255, 0) } } }
+        }
+    }
+    Rectangle {
+        id: mascaraV
+        width: foto.width; height: foto.height; visible: false; layer.enabled: true
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0) }
+            GradientStop { position: 0.14; color: Qt.rgba(1, 1, 1, 1) }
+            GradientStop { position: 0.58; color: Qt.rgba(1, 1, 1, 1) }
+            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) } }
+    }
+    Rectangle {
+        id: mascaraH
+        width: foto.width; height: foto.height; visible: false; layer.enabled: true
+        gradient: Gradient { orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0) }
+            GradientStop { position: 0.05; color: Qt.rgba(1, 1, 1, 0.30) }
+            GradientStop { position: 0.40; color: Qt.rgba(1, 1, 1, 0.50) }
+            GradientStop { position: 0.72; color: Qt.rgba(1, 1, 1, 0.95) }
+            GradientStop { position: 0.96; color: Qt.rgba(1, 1, 1, 0.95) }
+            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) } }
+    }
+    Image { x: raiz.width - raiz.margen - width - px(80); y: px(200)
+        visible: !raiz.actual.portada; width: px(260); height: width; opacity: 0.18
+        source: "image://icono/claqueta/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+
+    // ---------------------------------------------------------------- el nombre y sus botones
+    Column {
+        id: textosP
+        x: raiz.margen; y: px(150); width: Math.min(px(980), raiz.width * 0.55)
+        spacing: px(12)
+        transform: Translate { id: deslizP }
+        Seccion { texto: "Plantilla del tráiler"; icono: "claqueta" }
+        Text { width: parent.width; text: (raiz.actual.titulo || "").toUpperCase(); color: "white"; elide: Text.ElideRight
+            font.family: raiz.familia; font.pixelSize: px(124); font.weight: Font.Light; font.letterSpacing: px(10) }
+        Text { width: parent.width; text: raiz.actual.detalle || ""; color: "#C9D2D5"; wrapMode: Text.WordWrap
+            maximumLineCount: 2; elide: Text.ElideRight; font.family: raiz.familia; font.pixelSize: px(29) }
+        Item { width: 1; height: px(22) }
+        Row {
+            spacing: px(18)
+            Boton { escala: raiz.escala; familia: raiz.familia; activo: !!raiz.actual.hay
+                principal: !!raiz.actual.usada
+                icono: raiz.actual.usada ? "palomita" : "check"
+                texto: raiz.actual.usada ? "En uso" : "Usar esta plantilla"
+                onClic: raiz.usar(raiz.focoVivo) }
+            Boton { escala: raiz.escala; familia: raiz.familia; visible: !!raiz.actual.video
+                icono: "play"; texto: "Ver ejemplo"; onClic: raiz.ver(raiz.focoVivo) }
+        }
+        Item { width: 1; height: px(26) }
+        // (1.9.1, la persona: «agrega la opción en Tráiler de speed ramp»)
+        Row {
+            spacing: px(16)
+            Image { anchors.verticalCenter: parent.verticalCenter; width: px(30); height: width
+                source: "image://icono/rayo/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
             Column {
-                id: textosP
-                x: px(64); y: px(58); width: parent.width * 0.46
-                spacing: px(10)
-                transform: Translate { id: deslizP }
-                Seccion { texto: "Plantilla del tráiler"; icono: "claqueta" }
-                Text { width: parent.width; text: portada.actual.titulo || ""; color: "white"; elide: Text.ElideRight
-                    font.family: raiz.familia; font.pixelSize: px(96); font.weight: Font.Bold }
-                Text { width: parent.width; text: portada.actual.detalle || ""; color: "#D5DDE0"; wrapMode: Text.WordWrap
-                    maximumLineCount: 2; elide: Text.ElideRight; font.family: raiz.familia; font.pixelSize: px(30) }
-                Item { width: 1; height: px(14) }
-                Row {
-                    spacing: px(18)
-                    Boton { escala: raiz.escala; familia: raiz.familia; activo: !!portada.actual.hay
-                        principal: !!portada.actual.usada
-                        icono: portada.actual.usada ? "palomita" : "check"
-                        texto: portada.actual.usada ? "En uso" : "Usar esta plantilla"
-                        onClic: raiz.usar(raiz.focoVivo) }
-                    Boton { escala: raiz.escala; familia: raiz.familia; visible: !!portada.actual.video
-                        icono: "play"; texto: "Ver ejemplo"; onClic: raiz.ver(raiz.focoVivo) }
-                }
+                anchors.verticalCenter: parent.verticalCenter
+                Text { text: "Speed ramp"; color: "white"; font.family: raiz.familia; font.pixelSize: px(26); font.weight: Font.DemiBold }
+                Text { text: "Rápido y cámara lenta en tomas de acción"; color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(21) }
             }
-            // abajo a la derecha: las miniaturas para mirar las demas y subir las tuyas
-            Rectangle {
-                id: tira
-                anchors.right: parent.right; anchors.bottom: parent.bottom
-                anchors.rightMargin: px(36); anchors.bottomMargin: px(32)
-                width: Math.min(filaMini.implicitWidth + px(36), parent.width * 0.62); height: filaMini.implicitHeight + px(32)
-                radius: px(28); color: Qt.rgba(4 / 255, 9 / 255, 10 / 255, 0.62)
-                border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.08)
+            Item { width: px(10); height: 1 }
+            Interruptor { anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala; si: !!raiz.d.speed_ramp
+                onCambiado: (si) => raiz.accion("speed_ramp", si) }
+        }
+    }
+
+    // ---------------------------------------------------------------- a la derecha: las demas y subir las tuyas
+    Flickable {
+        id: tira
+        anchors.right: parent.right; anchors.rightMargin: raiz.margen
+        anchors.bottom: barra.top; anchors.bottomMargin: px(34)
+        width: Math.min(filaMini.implicitWidth, raiz.width - 2 * raiz.margen - textosP.width * 0.4); height: filaMini.implicitHeight
+        contentWidth: filaMini.implicitWidth; clip: true
+        flickableDirection: Flickable.HorizontalFlick; interactive: contentWidth > width
+        Row {
+            id: filaMini
+            spacing: px(18)
+            Repeater {
+                model: raiz.miniaturas
+                Mini { clave: modelData }
+            }
+            Subir { texto: "Tráiler\n1 a 3 min"; onClic: raiz.accion("agregar_plantilla", 0) }
+            Subir { texto: "Largo\n15 a 30 min"; onClic: raiz.accion("agregar_larga", 0) }
+        }
+    }
+
+    // ---------------------------------------------------------------- abajo: la barra de vidrio oscuro
+    Rectangle {
+        id: barra
+        x: raiz.margen; width: raiz.width - 2 * raiz.margen
+        y: raiz.alto - height - px(36); height: filas.implicitHeight + px(56)
+        radius: px(40); color: Qt.rgba(5 / 255, 6 / 255, 7 / 255, 0.74)
+        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12)
+        Column {
+            id: filas
+            x: px(40); y: px(28); width: parent.width - px(80)
+            spacing: px(18)
+            // la musica
+            Item {
+                width: parent.width; height: px(60)
+                Text { id: rotM; anchors.verticalCenter: parent.verticalCenter; text: "MÚSICA"; color: "#E2B04F"; width: px(150)
+                    font.family: raiz.familia; font.pixelSize: px(21); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
                 Flickable {
-                    anchors.fill: parent; anchors.margins: px(16)
-                    contentWidth: filaMini.implicitWidth; clip: true
-                    flickableDirection: Flickable.HorizontalFlick; interactive: contentWidth > width
-                    Row {
-                        id: filaMini
-                        spacing: px(18)
-                        Repeater {
-                            model: raiz.miniaturas
-                            Mini { clave: modelData }
+                    x: rotM.width; y: -px(30); height: parent.height + px(30) + px(4)
+                    width: parent.width - rotM.width - escuchar.width - px(20)
+                    contentWidth: filaM.implicitWidth; clip: contentWidth > width; interactive: contentWidth > width
+                    flickableDirection: Flickable.HorizontalFlick
+                Row {
+                    id: filaM
+                    y: px(30); height: px(60); spacing: px(12)
+                    Repeater {
+                        model: raiz.estilosL
+                        Chip {
+                            readonly property var info: raiz.info[modelData.toLowerCase()] || ["nota", "", "#2BD08C", "#0B4A3B"]
+                            elegida: raiz.d.estilo === index
+                            texto: modelData; icono: info[0]; pista: info[1]
+                            retraso: index * 30
+                            onElegir: raiz.accion("estilo", index)
+                            onDoble: raiz.accion("oir", index)
                         }
-                        Subir { texto: "Tráiler\n1 a 3 min"; onClic: raiz.accion("agregar_plantilla", 0) }
-                        Subir { texto: "Largo\n15 a 30 min"; onClic: raiz.accion("agregar_larga", 0) }
                     }
                 }
-            }
-        }
-
-        // ---------------------------------------------------------------- la musica, en pastillas
-        Item {
-            width: col.width; height: px(74)
-            Seccion { anchors.verticalCenter: parent.verticalCenter; texto: "Música"; icono: "nota" }
-            Row {
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
-                Text { anchors.verticalCenter: parent.verticalCenter; color: "#9DB0B6"; text: "Escuchar sus canciones"
-                    font.family: raiz.familia; font.pixelSize: px(26) }
-                Redondo { anchors.verticalCenter: parent.verticalCenter; onClic: raiz.accion("oir", Math.max(0, raiz.d.estilo || 0)) }
-            }
-        }
-        Flow {
-            width: col.width; spacing: px(16)
-            Repeater {
-                model: raiz.estilosL
-                Pastilla {
-                    readonly property var info: raiz.info[modelData.toLowerCase()] || ["nota", "", "#2BD08C", "#0B4A3B"]
-                    elegida: raiz.d.estilo === index
-                    texto: modelData
-                    pista: info[1]
-                    retraso: index * 30
-                    onElegir: raiz.accion("estilo", index)
-                    onDoble: raiz.accion("oir", index)
-                    // la tapa: el degradado y el icono del estilo
-                    Rectangle {
-                        parent: contenido
-                        width: px(54); height: width; radius: width / 2
-                        gradient: Gradient { GradientStop { position: 0; color: info[2] } GradientStop { position: 1; color: info[3] } }
-                        Image { anchors.centerIn: parent; width: px(28); height: width
-                            source: "image://icono/" + info[0] + "/FFFFFF/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-                    }
+                }
+                Row {
+                    id: escuchar
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
+                    Text { anchors.verticalCenter: parent.verticalCenter; color: "#9DB0B6"; text: "Escuchar"
+                        font.family: raiz.familia; font.pixelSize: px(23) }
+                    Redondo { anchors.verticalCenter: parent.verticalCenter; onClic: raiz.accion("oir", Math.max(0, raiz.d.estilo || 0)) }
                 }
             }
-        }
-
-        // ---------------------------------------------------------------- la intro, en pastillas, y el speed ramp
-        Item {
-            width: col.width; height: px(84)
-            Seccion { anchors.verticalCenter: parent.verticalCenter; texto: "Intro"; icono: "brillo" }
-            // (1.9.1, la persona: «agrega la opción en Tráiler de speed ramp») a la derecha del rotulo
-            Row {
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                spacing: px(16)
-                Image { anchors.verticalCenter: parent.verticalCenter; width: px(32); height: width
-                    source: "image://icono/rayo/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    Text { text: "Speed ramp"; color: "white"; font.family: raiz.familia; font.pixelSize: px(28); font.weight: Font.DemiBold }
-                    Text { text: "Rápido y cámara lenta en tomas de acción"; color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(21) }
-                }
-                Interruptor { anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala; si: !!raiz.d.speed_ramp
-                    onCambiado: (si) => raiz.accion("speed_ramp", si) }
-            }
-        }
-        Flow {
-            width: col.width; spacing: px(16)
-            Repeater {
-                model: raiz.introsL
-                Pastilla {
-                    id: pi
-                    readonly property string clave: modelData.toLowerCase()
-                    readonly property var ritmo: raiz.ritmos[clave] || [5, 5, 5, 5, 5, 5, 5, 5]
-                    elegida: raiz.d.intro === index
-                    texto: modelData
-                    pista: raiz.textosIntro[clave] || ""
-                    retraso: index * 30
-                    conVer: true
-                    onElegir: raiz.accion("intro", index)
-                    onDoble: raiz.accion("ver_intro", index)
-                    onVer: raiz.accion("ver_intro", index)
-                    // las 8 fotos de la intro como barritas a su ritmo; la que «suena» se ilumina (en la elegida o al pasar)
-                    Row {
-                        id: barrasI
-                        parent: contenido
-                        spacing: px(2)
-                        property int foco: 0
-                        Repeater {
-                            model: 8
-                            Rectangle {
-                                width: Math.max(px(3), px(44) * (pi.ritmo[index] || 5) / 40); height: px(24); radius: px(3)
-                                anchors.verticalCenter: parent.verticalCenter
-                                color: index === barrasI.foco && (pi.elegida || pi.encima) ? (pi.elegida ? "#3BEE9F" : "#E2B04F")
-                                       : (pi.elegida ? Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.45) : Qt.rgba(1, 1, 1, 0.22))
+            Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.08) }
+            // la intro y el speed ramp
+            Item {
+                width: parent.width; height: px(60)
+                Text { id: rotI; anchors.verticalCenter: parent.verticalCenter; text: "INTRO"; color: "#E2B04F"; width: px(150)
+                    font.family: raiz.familia; font.pixelSize: px(21); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
+                Flickable {
+                    x: rotI.width; y: -px(30); height: parent.height + px(30) + px(4)
+                    width: parent.width - rotI.width
+                    contentWidth: filaI.implicitWidth; clip: contentWidth > width; interactive: contentWidth > width
+                    flickableDirection: Flickable.HorizontalFlick
+                Row {
+                    id: filaI
+                    y: px(30); height: px(60); spacing: px(12)
+                    Repeater {
+                        model: raiz.introsL
+                        Chip {
+                            id: pi
+                            readonly property string clave: modelData.toLowerCase()
+                            readonly property var ritmo: raiz.ritmos[clave] || [5, 5, 5, 5, 5, 5, 5, 5]
+                            elegida: raiz.d.intro === index
+                            texto: modelData
+                            pista: raiz.textosIntro[clave] || ""
+                            retraso: 180 + index * 30
+                            conVer: true
+                            onElegir: raiz.accion("intro", index)
+                            onDoble: raiz.accion("ver_intro", index)
+                            onVer: raiz.accion("ver_intro", index)
+                            // las 8 fotos de la intro como barritas a su ritmo; la que «suena» se ilumina
+                            Row {
+                                id: barrasI
+                                parent: pi.contenido
+                                spacing: px(2)
+                                property int foco: 0
+                                Repeater {
+                                    model: 8
+                                    Rectangle {
+                                        width: Math.max(px(3), px(34) * (pi.ritmo[index] || 5) / 40); height: px(18); radius: px(2)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: index === barrasI.foco && (pi.elegida || pi.encima) ? (pi.elegida ? "#0B0F10" : "#E2B04F")
+                                               : (pi.elegida ? Qt.rgba(11 / 255, 15 / 255, 16 / 255, 0.40) : Qt.rgba(1, 1, 1, 0.25))
+                                    }
+                                }
+                                Timer {
+                                    running: raiz.activa && pi.visible && (pi.elegida || pi.encima)
+                                    repeat: true
+                                    interval: Math.max(60, (pi.ritmo[barrasI.foco] || 5) * 1000 / 24 * 2)
+                                    onTriggered: barrasI.foco = (barrasI.foco + 1) % 8
+                                }
                             }
                         }
-                        Timer {
-                            running: raiz.activa && pi.visible && (pi.elegida || pi.encima)
-                            repeat: true
-                            interval: Math.max(60, (pi.ritmo[barrasI.foco] || 5) * 1000 / 24 * 2)
-                            onTriggered: barrasI.foco = (barrasI.foco + 1) % 8
-                        }
                     }
+                }
                 }
             }
         }
-        Item { width: 1; height: px(10) }
     }
 
     // (26-nov) soltar un video en la pagina = subirlo como plantilla de tráiler
@@ -303,7 +347,7 @@ Item {
             id: marcoM
             width: parent.width; height: px(112); radius: px(16); color: "#101418"; clip: true
             border.width: m.dat.usada ? px(4) : (m.mirada ? px(3) : 1)
-            border.color: m.dat.usada ? "#3BEE9F" : (m.mirada ? "white" : Qt.rgba(1, 1, 1, 0.20))
+            border.color: m.dat.usada ? "#FFFFFF" : (m.mirada ? "white" : Qt.rgba(1, 1, 1, 0.20))
             Behavior on border.color { ColorAnimation { duration: 200 } }
             Image { anchors.fill: parent; anchors.margins: parent.border.width; source: m.dat.portada || ""; asynchronous: true
                 fillMode: Image.PreserveAspectCrop; sourceSize.width: 400 }
@@ -313,7 +357,7 @@ Item {
             Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         }
         Text { y: px(118); width: parent.width; text: m.dat.titulo || ""; elide: Text.ElideRight
-            color: m.dat.usada ? "#3BEE9F" : (m.mirada ? "white" : "#C9D6DA")
+            color: m.dat.usada ? "#FFFFFF" : (m.mirada ? "white" : "#C9D6DA")
             font.family: raiz.familia; font.pixelSize: px(22); font.weight: m.mirada ? Font.DemiBold : Font.Normal }
         MouseArea { id: zonaMi; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
             onClicked: raiz.foco = m.clave
@@ -347,7 +391,7 @@ Item {
         id: rd
         signal clic()
         width: px(64); height: width; radius: width / 2; color: "transparent"
-        Vidrio { anchors.fill: parent; radio: parent.radius; tinte: "#22C47E"; tinteA: 0.85; brillo: "#22C47E"; brilloA: 0.55; filo: 1.0; encima: zonaRd.containsMouse; apretado: zonaRd.pressed }
+        Vidrio { anchors.fill: parent; radio: parent.radius; tinte: "#FFFFFF"; tinteA: 0.85; brillo: "#FFFFFF"; brilloA: 0.55; filo: 1.0; encima: zonaRd.containsMouse; apretado: zonaRd.pressed }
         scale: zonaRd.pressed ? 0.9 : (zonaRd.containsMouse ? 1.06 : 1)
         Behavior on scale { NumberAnimation { duration: zonaRd.pressed ? 90 : 260; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
         Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: px(2); width: px(28); height: width
@@ -355,12 +399,13 @@ Item {
         MouseArea { id: zonaRd; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rd.clic() }
     }
 
-    // ------------------------------------------------------------------ (1.9.29) una pastilla de musica o de intro
-    // `contenido` recibe lo de adelante (la tapa del estilo o las barritas de la intro); el nombre va detras y el
-    // texto de ayuda sale como globo al pasar el raton. Clic = elegir, doble clic = oir / ver.
-    component Pastilla: Item {
+    // ------------------------------------------------------------------ (1.9.32) una ficha de musica o de intro
+    // Chica, de la barra de abajo: la elegida, blanca con letra oscura (como el instalador). `contenido` recibe lo de
+    // adelante (las barritas de la intro); el texto de ayuda sale como globo encima. Clic = elegir, doble = oir / ver.
+    component Chip: Item {
         id: o
         property string texto: ""
+        property string icono: ""
         property string pista: ""
         property bool elegida: false
         property bool conVer: false
@@ -370,14 +415,14 @@ Item {
         signal elegir()
         signal doble()
         signal ver()
-        width: fila.implicitWidth + px(34); height: px(76)
+        width: fila.implicitWidth + px(40); height: px(58)
         // entra escalonada cada vez que se muestra la pagina
         opacity: 0
         Component.onCompleted: aparece.start()
         transform: Translate { id: subeO; y: 0 }
         Connections { target: raiz; function onEntro() {
             var q = typeof quieto !== "undefined" && quieto
-            o.opacity = 0; subeO.y = q ? 0 : px(10); aparece.restart() } }
+            o.opacity = 0; subeO.y = q ? 0 : px(8); aparece.restart() } }
         SequentialAnimation { id: aparece
             PauseAnimation { duration: o.retraso }
             ParallelAnimation {
@@ -385,47 +430,49 @@ Item {
                 NumberAnimation { target: subeO; property: "y"; to: 0; duration: 260; easing.type: Easing.OutQuint } } }
         Rectangle {
             anchors.fill: parent; radius: height / 2
-            color: o.elegida ? Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.13) : (o.encima ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04))
+            color: o.elegida ? "#F4F6F7" : (o.encima ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.03))
             Behavior on color { ColorAnimation { duration: 180 } }
-            border.width: o.elegida ? px(3) : 1
-            border.color: o.elegida ? "#3BEE9F" : Qt.rgba(1, 1, 1, o.encima ? 0.25 : 0.10)
-            Behavior on border.color { ColorAnimation { duration: 180 } }
-            scale: zonaO.pressed ? 0.96 : 1
+            border.width: o.elegida ? 0 : 1
+            border.color: Qt.rgba(1, 1, 1, o.encima ? 0.28 : 0.13)
+            scale: zonaO.pressed ? 0.95 : 1
             Behavior on scale { NumberAnimation { duration: zonaO.pressed ? 90 : 260; easing.type: zonaO.pressed ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.0 } }
         }
         Row {
             id: fila
-            anchors.verticalCenter: parent.verticalCenter; x: px(12)
-            spacing: px(12)
+            anchors.verticalCenter: parent.verticalCenter; x: px(20)
+            spacing: px(10)
+            Image { anchors.verticalCenter: parent.verticalCenter; visible: o.icono !== ""; width: px(22); height: width
+                source: o.icono === "" ? "" : "image://icono/" + o.icono + "/" + (o.elegida ? "0B0F10" : "C9D2D5") + "/" + width
+                sourceSize: Qt.size(width * 4, height * 4) }
             Item { id: frente; anchors.verticalCenter: parent.verticalCenter
                 width: childrenRect.width; height: childrenRect.height }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: o.texto; color: o.elegida ? "white" : "#D5DDE0"
-                font.family: raiz.familia; font.pixelSize: px(27); font.weight: o.elegida ? Font.DemiBold : Font.Normal }
-            Item { width: o.conVer && o.elegida ? px(40) : px(4); height: 1
+            Text { anchors.verticalCenter: parent.verticalCenter; text: o.texto; color: o.elegida ? "#0B0F10" : "#D5DDE0"
+                font.family: raiz.familia; font.pixelSize: px(23); font.weight: o.elegida ? Font.DemiBold : Font.Normal }
+            Item { width: o.conVer && o.elegida ? px(34) : 0; height: 1
                 Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } } }
         }
         MouseArea { id: zonaO; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
             onClicked: o.elegir(); onDoubleClicked: o.doble() }
         // ▶ ver (la intro elegida)
         Rectangle {
-            x: parent.width - width - px(12); anchors.verticalCenter: parent.verticalCenter
-            width: px(44); height: width; radius: width / 2; color: zonaV.containsMouse ? "#3BEE9F" : Qt.rgba(1, 1, 1, 0.10)
+            x: parent.width - width - px(10); anchors.verticalCenter: parent.verticalCenter
+            width: px(38); height: width; radius: width / 2; color: zonaV.containsMouse ? "#0B0F10" : Qt.rgba(11 / 255, 15 / 255, 16 / 255, 0.12)
             Behavior on color { ColorAnimation { duration: 150 } }
             visible: opacity > 0; opacity: o.conVer && o.elegida ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-            Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: px(2); width: px(20); height: width
-                source: "image://icono/play/" + (zonaV.containsMouse ? "04150D" : "FFFFFF") + "/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+            Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: px(2); width: px(17); height: width
+                source: "image://icono/play/" + (zonaV.containsMouse ? "FFFFFF" : "0B0F10") + "/" + width; sourceSize: Qt.size(width * 4, height * 4) }
             MouseArea { id: zonaV; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: o.ver() }
         }
         // el globo con su descripcion
         Rectangle {
             visible: opacity > 0; opacity: o.encima && o.pista !== "" ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            anchors.horizontalCenter: parent.horizontalCenter; y: -height - px(10); z: 50
+            anchors.horizontalCenter: parent.horizontalCenter; y: -height - px(12); z: 50
             width: globo.implicitWidth + px(28); height: globo.implicitHeight + px(16); radius: px(12)
-            color: "#0E1B1F"; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.14)
+            color: "#0B0C0D"; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.14)
             Text { id: globo; anchors.centerIn: parent; text: o.pista; color: "#D5DDE0"
-                font.family: raiz.familia; font.pixelSize: px(22) }
+                font.family: raiz.familia; font.pixelSize: px(21) }
         }
     }
 }

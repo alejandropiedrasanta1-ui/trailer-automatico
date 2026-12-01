@@ -556,7 +556,7 @@ def _puro(rgb):
     return min(rgb) >= 236 or (max(rgb) - min(rgb) >= 100 and max(rgb) >= 150)
 
 
-def _afinar_sin_ia(cuadros, ts, i_lleno, linea):
+def _afinar_sin_ia(cuadros, ts, i_lleno, linea, techo=None):
     """(1.9.30, MEDIDO en la PLANTILLA HORIZONTAL 1: «MI QUINCEAÑERO: Damaris» entra con un fundido lento y _afinar no
     hallaba su salto) La línea que vieron los píxeles, sin buscar cuándo aparece: alrededor del momento lleno, los
     píxeles QUIETOS de su caja; de sus colores (k-means de 3) el puro con más píxeles es la letra."""
@@ -567,6 +567,8 @@ def _afinar_sin_ia(cuadros, ts, i_lleno, linea):
     al = y2 - y1
     X1, X2 = int(max(0.0, x1 - 0.01) * W), int(min(1.0, x2 + 0.01) * W)
     Y1, Y2 = int(max(0.0, y1 - al * 0.2) * H), int(min(1.0, y2 + al * 0.2) * H)
+    if techo is not None:                          # no se come la línea de arriba («MI QUINCEAÑERO:» sobre «Damaris»)
+        Y1 = max(Y1, int(techo * H) + 1)
     if X2 - X1 < 8 or Y2 - Y1 < 4:
         return None
     ven = cuadros[max(0, i_lleno - 4):min(n, i_lleno + 5), Y1:Y2, X1:X2].astype(np.float32)
@@ -673,34 +675,110 @@ def _grupos_sin_ia(info, ruta):
             for a, b, cs, fuerte, _f in grupos]
 
 
-def _juntar(pix, ia):
-    """Las líneas de los píxeles con el texto que lee la IA: a cada una, la línea de la IA que cae a su altura; si
-    caen dos o más (MEDIDO: «MI QUINCEAÑERO:» y «Damaris» salían en una caja), se parte a la altura de cada una. Las
-    de la IA que ningún píxel vio, se agregan como de la IA."""
-    out, usadas = [], set()
-    for p in pix:
-        x1, y1, x2, y2 = p["caja"]
-        ms = []
-        for k, l in enumerate(ia):
-            try:
-                a1, b1, a2, b2 = [float(v) for v in l["caja"]]
-            except (KeyError, TypeError, ValueError):
+def _cortes_por_filas(img, caja, m):
+    """Dónde partir una caja en m líneas: las m-1 filas con menos tinta de color puro (lejos de los bordes y entre
+    sí). En fracciones del cuadro."""
+    import numpy as np
+    H, W = img.shape[:2]
+    x1, y1, x2, y2 = caja
+    Y1, Y2, X1, X2 = int(y1 * H), int(round(y2 * H)), int(x1 * W), int(round(x2 * W))
+    reg = img[Y1:Y2, X1:X2].astype(np.int16)
+    if reg.shape[0] < 3 * m or reg.shape[1] < 4:
+        return [y1 + (y2 - y1) * (i + 1) / m for i in range(m - 1)]
+    puro = (reg.min(-1) >= 225) | ((reg.max(-1) - reg.min(-1) >= 90) & (reg.max(-1) >= 150))
+    prof = np.convolve(puro.mean(1), np.ones(3) / 3.0, mode="same")
+    n = len(prof)
+    cortes = []
+    for _ in range(m - 1):
+        mejor = None
+        for r in range(int(n * 0.12), int(n * 0.88)):
+            if any(abs(r - c) < n * 0.15 for c in cortes):
                 continue
-            sv = min(y2, b2) - max(y1, b1)
-            if sv > 0.3 * min(y2 - y1, b2 - b1) and min(x2, a2) - max(x1, a1) > 0:
-                ms.append((b1, b2, k, l))
-        ms.sort(key=lambda m: m[0])
+            if mejor is None or prof[r] < prof[mejor]:
+                mejor = r
+        if mejor is None:
+            break
+        cortes.append(mejor)
+    return sorted(y1 + (c + 0.5) / float(n) * (y2 - y1) for c in cortes)
+
+
+def _juntar(pix, ia, img=None):
+    """Las líneas de los píxeles con el texto que lee la IA. MEDIDO en la XV 1: las alturas de la IA vienen corridas
+    (le tocaba «TUS 15» a la línea amarilla), así que sus cajas se llevan antes al rango que cubren los píxeles del
+    grupo (de arriba de la primera a abajo de la última, en alto y en ancho). A cada línea de los píxeles, la de la IA
+    que cae a su altura; si caen dos o más (MEDIDO en la HORIZONTAL 1: «MI QUINCEAÑERO:» y «Damaris» en una caja), se
+    parte entre ellas."""
+    cajas = []
+    for l in ia:
+        try:
+            cajas.append(([float(v) for v in l["caja"]], l))
+        except (KeyError, TypeError, ValueError):
+            pass
+    if not pix or not cajas:
+        return [dict(p, texto="") for p in pix]
+    P = [min(p["caja"][0] for p in pix), min(p["caja"][1] for p in pix),
+         max(p["caja"][2] for p in pix), max(p["caja"][3] for p in pix)]
+    I = [min(c[0] for c, _l in cajas), min(c[1] for c, _l in cajas),
+         max(c[2] for c, _l in cajas), max(c[3] for c, _l in cajas)]
+
+    def llevar(v, eje):
+        a, b, c, d = (I[eje], I[eje + 2], P[eje], P[eje + 2])
+        return c + (v - a) * (d - c) / (b - a) if b - a > 1e-6 else v
+    ia_n = [([llevar(c[0], 0), llevar(c[1], 1), llevar(c[2], 0), llevar(c[3], 1)], l) for c, l in cajas]
+    # cada línea de la IA va a UNA caja de los píxeles: la de centro más cerca en alto (MEDIDO en la XV 1: «TUS 15»
+    # caía también en la caja de «LA FIESTA DE» y la partía)
+    de = {}
+    for k, ((a1, b1, a2, b2), l) in enumerate(ia_n):
+        cy = (b1 + b2) / 2.0
+        cerca = [(abs(cy - (p["caja"][1] + p["caja"][3]) / 2.0), j) for j, p in enumerate(pix)
+                 if p["caja"][1] - 0.25 * (p["caja"][3] - p["caja"][1]) <= cy <= p["caja"][3] + 0.25 * (p["caja"][3] - p["caja"][1])
+                 and min(p["caja"][2], a2) - max(p["caja"][0], a1) > 0]
+        if cerca:
+            de.setdefault(min(cerca)[1], []).append(k)
+    out = []
+    for j, p in enumerate(pix):
+        x1, y1, x2, y2 = p["caja"]
+        ms = [(ia_n[k][0][1], ia_n[k][0][3], ia_n[k][1]) for k in sorted(de.get(j, []))]
         if not ms:
             out.append(dict(p, texto=""))
             continue
-        for i, (b1, b2, k, l) in enumerate(ms):
-            usadas.add(k)
+        # (MEDIDO en la HORIZONTAL 1: la IA leía «MI QUINCEAÑERO:» y «Damaris» bien, pero la caja de «Damaris» le
+        # salía de arriba abajo del cuadro) se parte por las filas con menos tinta, y las líneas van en su ORDEN
+        partes = _cortes_por_filas(img, p["caja"], len(ms)) if img is not None and len(ms) > 1 else None
+        for i, (b1, b2, l) in enumerate(ms):
             arriba = y1 if i == 0 else max(y1, (ms[i - 1][1] + b1) / 2.0)
             abajo = y2 if i == len(ms) - 1 else min(y2, (b2 + ms[i + 1][0]) / 2.0)
+            if partes and len(partes) == len(ms) - 1:
+                arriba = y1 if i == 0 else partes[i - 1]
+                abajo = y2 if i == len(ms) - 1 else partes[i]
             out.append(dict(p, caja=[x1, arriba, x2, abajo], texto=str(l.get("texto") or "").strip(),
                             estilo=l.get("estilo") or "normal", nombre=bool(l.get("nombre"))))
-    out += [l for k, l in enumerate(ia) if k not in usadas]
     return sorted(out, key=lambda l: float(l["caja"][1]))
+
+
+def _leer_texto(ruta, info, cap):
+    """(1.9.30, sin la IA grande) El texto de una línea con el lector local (analisis/ocr_local.py, PP-OCRv5): en dos
+    momentos de su vida, sobre la imagen tal cual y sobre sus letras limpias (negro sobre blanco); gana la lectura más
+    segura. (texto, confianza)."""
+    import ocr_local
+    if not ocr_local.disponible():
+        return "", 0.0
+    W, H = _tamano(info, 1080)
+    x1, y1, x2, y2 = cap["caja"]
+    a = 0.15 * (y2 - y1)
+    mejor = ("", 0.0)
+    for fr in (0.85, 0.6):
+        t = float(cap["ini"]) + (float(cap["fin"]) - float(cap["ini"])) * fr
+        cu, _ts = _leer(ruta, t, t + 0.05, 30, W, H)
+        if cu is None:
+            continue
+        reg = cu[0][max(0, int((y1 - a) * H)):int((y2 + a) * H), max(0, int((x1 - 0.02) * W)):int((x2 + 0.02) * W)]
+        if reg.size == 0:
+            continue
+        for lectura in (ocr_local.leer(reg), ocr_local.leer_mascara(_alfa(reg, _hex(cap["color"])))):
+            if lectura[0] and lectura[1] > mejor[1]:
+                mejor = lectura
+    return mejor
 
 
 IA_PLANTILLA_LIBRE_GB = 9.3                         # Gemma 4 E4B: MEDIDO 9,0 GB (vision_ia)
@@ -766,18 +844,29 @@ def medir_captions(info, ruta, log=print):
         if sin_ia:                                  # en el plano donde más texto se vio
             fa, fb = sin_ia[0]["lleno"]
             t_lleno = fa + (fb - fa) * 0.75
-        if sin_ia and sin_ia[0].get("_leer"):        # las de los píxeles, con lo que lee la IA
-            pedidas = _juntar(sin_ia, _preguntar(ruta, t_lleno) or [])
-        else:
-            pedidas = sin_ia if sin_ia is not None else _preguntar(ruta, t_lleno)
-        if not pedidas:
-            continue
         W, H = _tamano(info, 540)
         t0, t1 = max(0.0, a - MARGEN_S), min(dur or b + MARGEN_S, b + MARGEN_S)
         cuadros, ts = _leer(ruta, t0, t1, FPS_MEDIR, W, H)
         if cuadros is None or len(ts) < 4:
             continue
         i_lleno = min(range(len(ts)), key=lambda i: abs(ts[i] - t_lleno))
+        if sin_ia and sin_ia[0].get("_leer"):        # las de los píxeles, con lo que lee la IA
+            # (MEDIDO en la HORIZONTAL 1: una vez leía «MI QUINCEAÑERO:» y «Damaris», otra solo «Damaris») se le
+            # pregunta en dos momentos y se junta lo que lea
+            leidas = list(_preguntar(ruta, t_lleno) or [])
+            fa, fb = sin_ia[0]["lleno"]
+            vistas = {"".join(ch for ch in str(l.get("texto") or "").lower() if ch.isalnum()) for l in leidas}
+            for l in _preguntar(ruta, fa + (fb - fa) * 0.5) or []:
+                clave = "".join(ch for ch in str(l.get("texto") or "").lower() if ch.isalnum())
+                if clave and clave not in vistas:
+                    vistas.add(clave)
+                    leidas.append(l)
+            leidas.sort(key=lambda l: (float(l["caja"][1]) + float(l["caja"][3])) / 2.0 if l.get("caja") else 0.0)
+            pedidas = _juntar(sin_ia, leidas, cuadros[i_lleno])
+        else:
+            pedidas = sin_ia if sin_ia is not None else _preguntar(ruta, t_lleno)
+        if not pedidas:
+            continue
         pedidas.sort(key=lambda x: float(x["caja"][1]))
         techo = sobre = None
         for i_ln, ln in enumerate(pedidas):
@@ -794,7 +883,7 @@ def medir_captions(info, ruta, log=print):
                     cap = None
                     for fr in (0.75, 0.6, 0.45, 0.3, 0.9):
                         i2 = min(range(len(ts)), key=lambda i: abs(ts[i] - (fa + (fb - fa) * fr)))
-                        cap = _afinar_sin_ia(cuadros, ts, i2, ln)
+                        cap = _afinar_sin_ia(cuadros, ts, i2, ln, techo)
                         if cap is not None:
                             break
             if cap is not None:
@@ -817,6 +906,35 @@ def medir_captions(info, ruta, log=print):
                 tt = (aparece, b, 0.0, 0.0, False)
             elif tt[4] and aparece < tt[0]:   # parpadea: entra desde el primer salto (MEDIDO «TUS 15»: 4,4 s, no 5,6)
                 tt = (aparece, tt[1], 0.0, tt[3], True)
+            if not cap.get("texto"):
+                # (1.9.30) sin la IA grande la lee el lector local: el texto y si es el NOMBRE (se cambia por el del
+                # evento; sin esto se copiaba «Damaris» tal cual)
+                cap["ini"], cap["fin"] = round(tt[0], 3), round(tt[1], 3)
+                try:
+                    import ocr_local
+                    texto, conf = _leer_texto(ruta, info, cap)
+                    if texto and conf >= 0.6:
+                        cap["texto"], cap["nombre"], cap["texto_ocr"] = texto, ocr_local.es_nombre(texto), round(conf, 2)
+                    # (MEDIDO en la HORIZONTAL 1, sin IA: «MI QUINCEAÑERO:» y «Damaris» en UNA caja, leída «Damaris»:
+                    # como nombre se perdía la frase) un nombre en una caja alta se prueba partido en dos
+                    if cap.get("nombre") and (cap["caja"][3] - cap["caja"][1]) > 0.06:
+                        corte = _cortes_por_filas(cuadros[i_lleno], cap["caja"], 2)
+                        if len(corte) == 1:
+                            arriba = dict(cap, caja=[cap["caja"][0], cap["caja"][1], cap["caja"][2], corte[0]])
+                            abajo = dict(cap, caja=[cap["caja"][0], corte[0], cap["caja"][2], cap["caja"][3]])
+                            ta, ca = _leer_texto(ruta, info, arriba)
+                            tb, cb = _leer_texto(ruta, info, abajo)
+                            if ta and tb and ca >= 0.6 and cb >= 0.6 and not ocr_local.es_nombre(ta)                                     and ocr_local.es_nombre(tb):
+                                arriba.update(texto=ta, nombre=False, texto_ocr=round(ca, 2), forma=_forma(
+                                    cuadros[i_lleno], arriba["caja"], cap["color"], 0, 0, W, H))
+                                abajo.update(texto=tb, nombre=True, texto_ocr=round(cb, 2), forma=_forma(
+                                    cuadros[i_lleno], abajo["caja"], cap["color"], 0, 0, W, H))
+                                arriba["ini"], arriba["fin"], arriba["entra"], arriba["sale"], arriba["parpadeo"] =                                     round(tt[0], 3), round(tt[1], 3), tt[2], tt[3], tt[4]
+                                arriba.pop("_aparece", None)
+                                lineas.append(arriba)
+                                cap = abajo
+                except Exception:
+                    pass
             cap["ini"], cap["fin"], cap["entra"], cap["sale"], cap["parpadeo"] =                 round(tt[0], 3), round(tt[1], 3), tt[2], tt[3], tt[4]
             cap.pop("_aparece", None)
             lineas.append(cap)
@@ -826,7 +944,8 @@ def medir_captions(info, ruta, log=print):
         i = max(0.0, min(c1[2], c2[2]) - max(c1[0], c2[0])) * max(0.0, min(c1[3], c2[3]) - max(c1[1], c2[1]))
         return i / max(1e-6, (c1[2] - c1[0]) * (c1[3] - c1[1]))
     lineas = [c for c in lineas if not any(
-        o is not c and dentro(c["caja"], o["caja"]) > 0.7 and abs(float(o["ini"]) - float(c["ini"])) < 0.6 and
+        o is not c and (not c.get("texto") or not o.get("texto") or c["texto"] == o["texto"]) and
+        dentro(c["caja"], o["caja"]) > 0.7 and abs(float(o["ini"]) - float(c["ini"])) < 0.6 and
         (o["caja"][2] - o["caja"][0]) * (o["caja"][3] - o["caja"][1]) > (c["caja"][2] - c["caja"][0]) * (c["caja"][3] - c["caja"][1])
         for o in lineas)]
     if forzada:                                     # la tarjeta vuelve a DaVinci
@@ -1270,8 +1389,9 @@ def recortar_captions(info, ruta, log=print):
             continue
         try:
             cajas = [cap["caja"]] + ([cap["caja_fondo"]] if cap.get("caja_fondo") else [])
-            x1 = min(c[0] for c in cajas) - 0.03
-            x2 = max(c[2] for c in cajas) + 0.03
+            # (MEDIDO en la HORIZONTAL 1: «MI QUINCEAÑERO:» abre el espacio entre letras al entrar) margen a los lados
+            x1 = min(c[0] for c in cajas) - 0.08
+            x2 = max(c[2] for c in cajas) + 0.08
             alto_l = max(c[3] - c[1] for c in cajas)
             y1 = min(c[1] for c in cajas) - alto_l * 0.35
             y2 = max(c[3] for c in cajas) + alto_l * 0.35

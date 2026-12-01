@@ -243,8 +243,18 @@ NOMBRE_PROXIES = "PROXIES TRAILER AUTOMATICO"
 PROXIES_VIEJOS = os.path.join(BASE, "PROXIES")      # donde iban antes (por dentro): se mudan a la de Videos
 
 
+_VIDEOS = []
+
+
 def carpeta_videos():
-    """La carpeta Videos del usuario (Windows: la de verdad, aunque este en otro disco u OneDrive; Mac: Peliculas)."""
+    """La carpeta Videos del usuario (Windows: la de verdad, aunque este en otro disco u OneDrive; Mac: Peliculas).
+    (1.9.32, MEDIDO: la primera llamada a SHGetKnownFolderPath frenaba la ventana ~0,2 s al armar Ajustes) se busca una vez."""
+    if not _VIDEOS:
+        _VIDEOS.append(_buscar_videos())
+    return _VIDEOS[0]
+
+
+def _buscar_videos():
     if ES_MAC:
         return os.path.join(os.path.expanduser("~"), "Movies")
     if ES_WIN:

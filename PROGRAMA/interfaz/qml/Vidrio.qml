@@ -2,7 +2,7 @@
 // botones de vidrio estilo Apple) El fondo de VIDRIO de un boton: cuerpo translucido (deja ver la nebulosa), luz que
 // entra arriba y se junta abajo (el grosor del cristal), un filo de luz brillante arriba y abajo, resplandor de color
 // en los principales y, al apretar, se oscurece y se hunde. Va DEBAJO del texto y el icono de cada boton.
-// Uso: Vidrio { anchors.fill: parent; radio: height / 2; tinte: "#22C47E"; tinteA: 0.82; brillo: "#22C47E"; ... }
+// Uso: Vidrio { anchors.fill: parent; radio: height / 2; tinte: "#FFFFFF"; tinteA: 0.82; brillo: "#FFFFFF"; ... }
 import QtQuick
 import QtQuick.Effects
 
@@ -25,7 +25,7 @@ Item {
         anchors.fill: parent; source: halo
         visible: opacity > 0.001                  // (1.8.4) se apaga fundiendose, no de golpe
         blurEnabled: true; blur: 1.0; blurMax: 40; autoPaddingEnabled: true
-        opacity: Math.min(1, v.brilloA * (v.encima ? 1.35 : 1) * (v.apretado ? 0.7 : 1))
+        opacity: Math.min(1, 0.25 * v.brilloA * (v.encima ? 1.35 : 1) * (v.apretado ? 0.7 : 1))   // (1.9.32) blanco y suave
         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     }
     // el cuerpo: color del cristal + luz interior (el degradado ya queda dentro de las esquinas redondas)

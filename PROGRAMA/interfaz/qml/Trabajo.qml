@@ -56,8 +56,8 @@ Item {
     onVersionesChanged: _sync(mVers, versiones, { "etq": "", "estado": "cola", "texto": "", "pct": 0.0, "detalle": "" })
 
     readonly property color oro: "#E2B04F"
-    readonly property color verde: "#22C47E"
-    readonly property color verdeVivo: "#3BEE9F"
+    readonly property color verde: "#FFFFFF"
+    readonly property color verdeVivo: "#FFFFFF"
     readonly property color tenue: "#9DB0B6"
     // los colores de cada momento (como el media pool): maquillaje morado, iglesia verde, fiesta rosa
     readonly property var momentos: ["#9B7BF2", "#2FBF71", "#E46FA8", "#E2B04F"]
@@ -131,7 +131,7 @@ Item {
                 anchors.centerIn: parent
                 width: parent.width * 0.74; height: width; radius: width / 2
                 gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.rgba(34 / 255, 196 / 255, 126 / 255, 0.30) }
+                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0.30) }
                     GradientStop { position: 1; color: Qt.rgba(8 / 255, 30 / 255, 26 / 255, 0.85) }
                 }
                 border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
@@ -602,9 +602,9 @@ Item {
                 y: -raiz.px(18); height: rej.height + raiz.px(36)
                 width: raiz.px(140)
                 gradient: Gradient { orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0) }
-                    GradientStop { position: 0.5; color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.22) }
-                    GradientStop { position: 1; color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0) } }
+                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
+                    GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.22) }
+                    GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) } }
                 Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: raiz.px(3); height: parent.height
                     color: Qt.rgba(160 / 255, 1, 210 / 255, 0.9) }
             }
@@ -684,7 +684,7 @@ Item {
                     width: raiz.px(8); radius: width / 2
                     anchors.verticalCenter: parent.verticalCenter
                     height: raiz.px(10) + raiz.px(70) * Math.abs(Math.sin(raiz.t * Math.PI * 14 + fase) * Math.sin(raiz.t * Math.PI * 4 + fase * 0.5))
-                    color: index % 9 === 0 ? raiz.oro : Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.75)
+                    color: index % 9 === 0 ? raiz.oro : Qt.rgba(1, 1, 1, 0.75)
                 }
             }
         }
@@ -770,7 +770,7 @@ Item {
                         width: raiz.px(6); radius: width / 2
                         anchors.verticalCenter: parent.verticalCenter
                         height: xx < ea.f * 1.05 ? (parent.height * (0.25 + 0.75 * Math.abs(Math.sin(index * 0.61) * Math.cos(index * 0.23)))) : raiz.px(3)
-                        color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, xx < ea.f * 1.05 ? 0.8 : 0.2)
+                        color: Qt.rgba(1, 1, 1, xx < ea.f * 1.05 ? 0.8 : 0.2)
                         Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
                     }
                 }
@@ -827,7 +827,7 @@ Item {
                 color: "transparent"; radius: raiz.px(10)
                 border.width: raiz.px(4); border.color: raiz.verdeVivo
                 Rectangle { anchors.fill: parent; anchors.margins: raiz.px(4); radius: parent.radius
-                    color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.10 + 0.06 * Math.sin(raiz.t * Math.PI * 20)) }
+                    color: Qt.rgba(1, 1, 1, 0.10 + 0.06 * Math.sin(raiz.t * Math.PI * 20)) }
             }
         }
         Column {
@@ -1003,7 +1003,7 @@ Item {
         radius: raiz.px(24)
         border.width: corriendo ? raiz.px(2) : 1
         border.color: corriendo ? Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.55)
-                      : (e === "listo" || e === "armada") ? Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.45)
+                      : (e === "listo" || e === "armada") ? Qt.rgba(1, 1, 1, 0.45)
                       : e === "error" ? Qt.rgba(229 / 255, 83 / 255, 75 / 255, 0.6) : Qt.rgba(1, 1, 1, 0.10)
         Behavior on border.color { ColorAnimation { duration: 300 } }
         gradient: Gradient {
@@ -1055,7 +1055,7 @@ Item {
                 readonly property bool oro: tv.e === "armando"
                 gradient: Gradient { orientation: Gradient.Horizontal
                     GradientStop { position: 0; color: llena.oro ? "#C9952E" : "#16B06E" }
-                    GradientStop { position: 1; color: llena.oro ? "#F6D27A" : "#3BEE9F" } }
+                    GradientStop { position: 1; color: llena.oro ? "#F6D27A" : "#FFFFFF" } }
                 Rectangle {
                     visible: tv.corriendo
                     width: Math.max(parent.height * 4, parent.width * 0.25); height: parent.height

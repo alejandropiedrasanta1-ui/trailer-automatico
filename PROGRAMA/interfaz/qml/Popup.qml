@@ -23,8 +23,8 @@ Item {
     signal respuesta(int boton, string json)
     function px(v) { return Math.round(v * escala) }
 
-    readonly property var colorTipo: ({ "aviso": "F2B84B", "pregunta": "E2B04F", "info": "22C47E", "error": "E5534B", "ok": "22C47E" })
-    readonly property string colorEmblema: colorTipo[tipo] || "22C47E"
+    readonly property var colorTipo: ({ "aviso": "F2B84B", "pregunta": "E2B04F", "info": "FFFFFF", "error": "E5534B", "ok": "FFFFFF" })
+    readonly property string colorEmblema: colorTipo[tipo] || "FFFFFF"
 
     // el resultado de la forma (lo llenan los formularios)
     property var resultado: ({})
@@ -264,7 +264,7 @@ Item {
         scale: zona.pressed ? 0.96 : 1
         Behavior on scale { NumberAnimation { duration: zona.pressed ? 90 : 300; easing.type: zona.pressed || (typeof quieto !== "undefined" && quieto) ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
         color: "transparent"          // (1.7.9: sin clip: recortaba el resplandor en rectangulo) (1.7.8) vidrio liquido: verde el principal y las marcadas, claro los demas
-        Vidrio { anchors.fill: parent; radio: parent.radius; tinte: (p.principal || p.marcada) ? "#22C47E" : "white"; tinteA: (p.principal || p.marcada) ? 0.85 : 0.06; brillo: "#22C47E"; brilloA: p.principal ? 0.5 : (p.marcada ? 0.3 : 0); filo: (p.principal || p.marcada) ? 1.0 : 0.8; encima: zona.containsMouse; apretado: zona.pressed }
+        Vidrio { anchors.fill: parent; radio: parent.radius; tinte: (p.principal || p.marcada) ? "#FFFFFF" : "white"; tinteA: (p.principal || p.marcada) ? 0.85 : 0.06; brillo: "#FFFFFF"; brilloA: p.principal ? 0.5 : (p.marcada ? 0.3 : 0); filo: (p.principal || p.marcada) ? 1.0 : 0.8; encima: zona.containsMouse; apretado: zona.pressed }
         Gradient {
             id: verdeG
             GradientStop { position: 0; color: zona.containsMouse ? "#3BE3A0" : "#2BD08C" }
@@ -353,7 +353,7 @@ Item {
                     radius: px(26); clip: true
                     color: "#0B1A1E"
                     border.width: px(4)
-                    border.color: fp.mal ? "#E5534B" : fp.fin ? "#3BEE9F" : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.8)
+                    border.color: fp.mal ? "#E5534B" : fp.fin ? "#FFFFFF" : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.8)
                     Behavior on border.color { ColorAnimation { duration: 400 } }
                     Repeater {
                         model: fp.cuadros.length
@@ -384,22 +384,22 @@ Item {
                         y: baja ? fp.barrido * (parent.height + height) - height : 0
                         gradient: Gradient {
                             orientation: fp.vertical ? Gradient.Vertical : Gradient.Horizontal
-                            GradientStop { position: 0; color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0) }
-                            GradientStop { position: 0.5; color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.30) }
-                            GradientStop { position: 1; color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0) }
+                            GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
+                            GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.30) }
+                            GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) }
                         }
                     }
                     // al terminar: un velo y el sello
                     Rectangle {
                         anchors.fill: parent
-                        color: fp.mal ? Qt.rgba(229 / 255, 83 / 255, 75 / 255, 0.25) : Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.22)
+                        color: fp.mal ? Qt.rgba(229 / 255, 83 / 255, 75 / 255, 0.25) : Qt.rgba(1, 1, 1, 0.22)
                         opacity: fp.fin ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 450 } }
                     }
                     Rectangle {
                         anchors.centerIn: parent
                         width: px(150); height: width; radius: width / 2
-                        color: fp.mal ? "#E5534B" : "#22C47E"
+                        color: fp.mal ? "#E5534B" : "#FFFFFF"
                         scale: fp.fin ? 1 : 0
                         Behavior on scale { NumberAnimation { duration: 480; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
                         Image { anchors.centerIn: parent; width: parent.width * 0.56; height: width
@@ -432,7 +432,7 @@ Item {
                     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: px(8); radius: height / 2
                         color: Qt.rgba(1, 1, 1, 0.12) }
                     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * cortes.visto; height: px(8); radius: height / 2
-                        color: fp.fin ? "#3BEE9F" : "#E2B04F" }
+                        color: fp.fin ? "#FFFFFF" : "#E2B04F" }
                     Repeater {
                         model: 16
                         Rectangle {
@@ -488,7 +488,7 @@ Item {
                             id: bola
                             anchors.verticalCenter: parent.verticalCenter
                             width: px(40); height: width; radius: width / 2
-                            color: filaP.hecho ? "#22C47E" : filaP.ahora && fp.mal ? "#5A1E1E" : "transparent"
+                            color: filaP.hecho ? "#FFFFFF" : filaP.ahora && fp.mal ? "#5A1E1E" : "transparent"
                             border.width: filaP.hecho ? 0 : px(4)
                             border.color: filaP.ahora ? Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.35) : Qt.rgba(150 / 255, 165 / 255, 175 / 255, 0.5)
                             Behavior on color { ColorAnimation { duration: 300 } }
@@ -542,7 +542,7 @@ Item {
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: px(14)
-                        Text { text: modelData[1]; color: filaF.cuantas ? "#3BEE9F" : "white"
+                        Text { text: modelData[1]; color: filaF.cuantas ? "#FFFFFF" : "white"
                             Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
                             font.family: raiz.familia; font.pixelSize: px(32); font.weight: Font.Bold }
                         Text { anchors.baseline: parent.children[0].baseline; text: "· " + modelData[2]; color: "#9DB0B6"
@@ -616,7 +616,7 @@ Item {
                     anchors.fill: parent; anchors.leftMargin: px(30); anchors.rightMargin: px(30)
                     verticalAlignment: TextInput.AlignVCenter
                     text: raiz.datos.nombre || ""
-                    color: "white"; selectionColor: "#1FA971"
+                    color: "white"; selectionColor: "#E6EAEC"
                     font.family: raiz.familia; font.pixelSize: px(36)
                     clip: true
                     onTextEdited: { var r = Object.assign({}, raiz.resultado)   /* una copia: el mismo objeto no avisa del cambio y la pastilla no se marcaba */; r.nombre = text; raiz.resultado = r }
@@ -648,7 +648,7 @@ Item {
                 Row {
                     anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
                     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width; radius: width / 2
-                        color: "#22C47E" }
+                        color: "#FFFFFF" }
                     Text { anchors.verticalCenter: parent.verticalCenter; color: "white"
                         text: fp.eleg.length === 0 ? "Ninguna sale todavía: toca las que quieras"
                               : fp.eleg.length === 1 ? "Sale 1 plantilla (1 video más)"
@@ -688,7 +688,7 @@ Item {
                                 width: parent.width; height: parent.height - px(84)
                                 radius: px(22); color: "#0C1A22"; clip: true
                                 border.width: celda.marcada ? px(5) : px(2)
-                                border.color: celda.marcada ? "#3BEE9F" : Qt.rgba(1, 1, 1, zc.containsMouse ? 0.45 : 0.16)
+                                border.color: celda.marcada ? "#FFFFFF" : Qt.rgba(1, 1, 1, zc.containsMouse ? 0.45 : 0.16)
                                 Behavior on border.color { ColorAnimation { duration: 160 } }
                                 Image {
                                     anchors.fill: parent; anchors.margins: parent.border.width
@@ -699,7 +699,7 @@ Item {
                                 }
                                 Rectangle {          // la palomita de «sale»
                                     x: parent.width - width - px(12); y: px(12)
-                                    width: px(46); height: width; radius: width / 2; color: "#3BEE9F"
+                                    width: px(46); height: width; radius: width / 2; color: "#FFFFFF"
                                     scale: celda.marcada ? 1 : 0.4; opacity: celda.marcada ? 1 : 0
                                     Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
                                     Behavior on opacity { NumberAnimation { duration: 140 } }
@@ -714,7 +714,7 @@ Item {
                             Text { y: foto.height + px(44); width: parent.width; horizontalAlignment: Text.AlignHCenter
                                 text: modelData[3] || ""          // («Sale · » delante no cabia: la palomita y el verde ya lo dicen)
                                 elide: Text.ElideRight
-                                color: celda.marcada ? "#3BEE9F" : "#73858B"
+                                color: celda.marcada ? "#FFFFFF" : "#73858B"
                                 font.family: raiz.familia; font.pixelSize: px(22) }
                             MouseArea {
                                 id: zc; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor

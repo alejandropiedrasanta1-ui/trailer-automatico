@@ -79,8 +79,8 @@ Item {
                     width: cats.anchoP; height: parent.height - px(12); radius: height / 2
                     Behavior on x { NumberAnimation { duration: 320; easing.type: Easing.OutQuint } }
                     gradient: Gradient {
-                        GradientStop { position: 0; color: "#3BEE9F" }
-                        GradientStop { position: 1; color: "#1FA971" }
+                        GradientStop { position: 0; color: "#FFFFFF" }
+                        GradientStop { position: 1; color: "#E6EAEC" }
                     }
                 }
                 Row {
@@ -111,11 +111,11 @@ Item {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 visible: raiz.marcadas.length > 0
                 height: px(56); width: filaUso.implicitWidth + px(40); radius: height / 2
-                color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.08); border.width: 1; border.color: Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.35)
+                color: Qt.rgba(1, 1, 1, 0.08); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.35)
                 Row { id: filaUso; anchors.centerIn: parent; spacing: px(10)
                     Image { anchors.verticalCenter: parent.verticalCenter; width: px(28); height: width
-                        source: "image://icono/palomita/3BEE9F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-                    Text { anchors.verticalCenter: parent.verticalCenter; color: "#3BEE9F"
+                        source: "image://icono/palomita/FFFFFF/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; color: "#FFFFFF"
                         text: raiz.marcadas.length + " en uso"; font.family: raiz.familia; font.pixelSize: px(27); font.weight: Font.DemiBold } }
             }
         }
@@ -157,9 +157,9 @@ Item {
             id: zonaVacia
             visible: raiz.lista.length === 0
             width: col.width; height: px(520)
-            radius: px(32); color: soltar.containsDrag ? Qt.rgba(59 / 255, 238 / 255, 159 / 255, 0.06) : Qt.rgba(1, 1, 1, 0.02)
+            radius: px(32); color: soltar.containsDrag ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.02)
             Behavior on color { ColorAnimation { duration: 220 } }
-            border.width: px(3); border.color: soltar.containsDrag ? "#3BEE9F" : Qt.rgba(1, 1, 1, 0.10 + 0.08 * zonaVacia.resp)
+            border.width: px(3); border.color: soltar.containsDrag ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.10 + 0.08 * zonaVacia.resp)
             Behavior on border.color { ColorAnimation { duration: 200 } }
             // (1.8.4) el borde respira despacio mientras espera; al arrastrar un video encima, la zona crece con resorte
             readonly property bool _quieto: typeof quieto !== "undefined" && quieto
@@ -173,7 +173,7 @@ Item {
                 anchors.centerIn: parent
                 spacing: px(22)
                 Image { anchors.horizontalCenter: parent.horizontalCenter; width: px(100); height: width
-                    source: "image://icono/pelicula/" + (soltar.containsDrag ? "3BEE9F" : "9DB0B6") + "/" + width
+                    source: "image://icono/pelicula/" + (soltar.containsDrag ? "FFFFFF" : "9DB0B6") + "/" + width
                     sourceSize: Qt.size(width * 4, height * 4)
                     // (1.8.4) flota con Translate: animar «y» dentro de una Column choca con la Column (se quedaba quieta)
                     transform: Translate { id: flota; y: 0 }
@@ -314,8 +314,8 @@ Item {
     }
     Rectangle {
         anchors.fill: parent; anchors.margins: px(30)
-        radius: px(40); color: Qt.rgba(34 / 255, 196 / 255, 126 / 255, 0.10)
-        border.width: px(4); border.color: "#3BEE9F"
+        radius: px(40); color: Qt.rgba(1, 1, 1, 0.10)
+        border.width: px(4); border.color: "#FFFFFF"
         opacity: soltar.containsDrag ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         Text { anchors.centerIn: parent; text: "Suelta para convertirlo en plantilla"; color: "white"
@@ -365,7 +365,7 @@ Item {
 
             // el halo de la del centro (verde si se usa, dorado si solo se mira)
             Rectangle { anchors.fill: parent; anchors.margins: -px(14); radius: px(40); color: "transparent"
-                border.width: px(14); border.color: c.usada ? "#22C47E" : "#E2B04F"
+                border.width: px(14); border.color: c.usada ? "#FFFFFF" : "#E2B04F"
                 opacity: c.centro ? 0.20 : 0; Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } } }
 
             Rectangle {
@@ -374,7 +374,7 @@ Item {
                 color: "#0B1A1F"
                 clip: true
                 border.width: c.usada ? px(5) : (c.centro ? px(3) : 1)
-                border.color: c.usada ? "#3BEE9F" : (c.centro ? "#E2B04F" : Qt.rgba(1, 1, 1, 0.16))
+                border.color: c.usada ? "#FFFFFF" : (c.centro ? "#E2B04F" : Qt.rgba(1, 1, 1, 0.16))
                 Behavior on border.color { ColorAnimation { duration: 200 } }
                 Image {
                     anchors.fill: parent; anchors.margins: parent.border.width
@@ -423,7 +423,7 @@ Item {
             Rectangle {
                 x: parent.width - width - px(18); y: px(18)
                 width: px(52); height: width; radius: width / 2
-                color: "#22C47E"; border.width: px(3); border.color: "#04150D"
+                color: "#FFFFFF"; border.width: px(3); border.color: "#04150D"
                 scale: c.usada ? 1 : 0.6; opacity: c.usada ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
                 Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }

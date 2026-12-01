@@ -42,8 +42,9 @@ NEGRO_SALE_MAX_S = 1.5         # lo más que dura apagarse / abrir en un fundido
 MISMA_TOMA = 0.10              # distancia entre los cuadros limpios de antes y después de un destello: la misma toma
 #                                (MEDIDO en las 21 plantillas: misma toma 0,016 / 0,054 / 0,087; otra toma, de 0,121 arriba:
 #                                las novias de blanco de la PLANTILLA 4 se parecen mucho entre sí)
-DETECTOR = 2                   # versión del detector: una plantilla guardada con otra se vuelve a leer (lista)
+DETECTOR = 3                   # versión del detector: una plantilla guardada con otra se vuelve a leer (lista)
 FORMA_PESO = 1.0               # peso del cambio de forma frente al de color
+IA_CORTE = 0.6                 # (1.9.30) probabilidad de TransNetV2 desde la que un corte suyo se agrega
 FUNDIDO_MIN_S = 0.9            # un plano que entra en fundido dura al menos esto
 BN_CROMA = 0.012               # (1.9.6) color medio por debajo de esto: plano en blanco y negro
 LUZ_DESTELLO = 0.11            # (1.9.6) pico de brillo (0-1) en un cambio de plano: entra con luz
@@ -237,6 +238,43 @@ def detectar(ruta):
         pares = [(f, e) for f, e in zip(exactos, formas[1:])
                  if not any(i0 - w <= f <= i1 + w for i0, i1 in negros.values())]
         pares += [(m, "negro") for m in negros]
+        pares.sort()
+        exactos, formas = [f for f, _ in pares], ["inicio"] + [e for _, e in pares]
+    # 1b) (1.9.30, la persona: «pule más el análisis de los cortes»; con TransNetV2, analisis/cortes_ia.py) la IA de
+    #    cortes. MIRADO cuadro a cuadro: en la XV 1 se escapaban cortes rápidos (1,57 y 17,7 s) y en DESCARGA 1 dos
+    #    fundidos cruzados (23,8 y 30,8 s); y un «fundido» de 13,1 s era el mismo plano (la IA: 0). Se agregan sus
+    #    cortes seguros (>= IA_CORTE) lejos de los que hay y que no son la salida a negro, y se quitan los fundidos de
+    #    los píxeles que la IA no ve para nada.
+    pr = None
+    try:
+        import cortes_ia
+        pr = cortes_ia.probabilidades(ruta, fps) if cortes_ia.disponible() else None
+    except Exception:
+        pr = None
+    if pr is not None:
+        p1, pm = [np.concatenate([a[:n], np.zeros(max(0, n - len(a)))]) for a in pr]
+        pares = []
+        for f, e in zip(exactos, formas[1:]):
+            zona = slice(max(0, f - w), min(n, f + w + 1))
+            # (MEDIDO: el falso de DESCARGA 1 a 13,1 s daba 0,000/0,002; uno real de la XV 1, 0,039/0,071, y otro
+            # falso, 0,016/0,057: solo se quita lo que la IA ve en CERO)
+            if e == "fundido" and float(p1[zona].max()) < 0.01 and float(pm[zona].max()) < 0.02:
+                continue                             # un fundido que no es (el mismo plano)
+            pares.append((f, e))
+        for t in range(1, n - 1):
+            if p1[t] < IA_CORTE or p1[t] < p1[t - 1] or p1[t] < p1[t + 1]:
+                continue
+            f = t + 1                                # la IA marca el último cuadro del plano que sale
+            if f < minimo or util - f < minimo or any(abs(f - g) <= w + 2 for g, _e in pares):
+                continue
+            if any(abs(f - g) < minimo for g, _e in pares):
+                continue
+            if float(brillo[f:min(util, f + int(0.6 * fps))].min(initial=1.0)) <= NEGRO:
+                continue                             # la salida a negro del final, no otro plano
+            if float(brillo[max(0, f - int(0.8 * fps)):f].min(initial=1.0)) <= NEGRO:
+                continue                             # (XV 1, 3,73 s) la entrada desde negro del mismo plano
+            run = int((pm[max(0, t - 6):t + 7] > 0.5).sum())
+            pares.append((f, "fundido" if run >= 3 else "corte"))
         pares.sort()
         exactos, formas = [f for f, _ in pares], ["inicio"] + [e for _, e in pares]
     # 2) UN DESTELLO NO ES UN CORTE: si a los dos lados del destello se ve la MISMA toma (cuadros limpios, sin la luz),
@@ -882,11 +920,18 @@ def al_dia(info, log=print):
             nuevo = dict(info)
         else:
             nuevo = detectar(ref[0])
-            for k, v in info.items():
+            # (1.9.30) lo medido POR PLANO se mide otra vez con los planos nuevos
+            viejo = {k: v for k, v in info.items() if k not in ("vel", "destellos_v", "fundidos_v", "textos")}
+            for k, v in viejo.items():
                 if k not in nuevo:
                     nuevo[k] = v
         if nuevo.get("tipos") != TIPOS:
             tipos_de_plano(nuevo, ref[0], log)
+        if nuevo.get("vel") != VEL_V:
+            try:
+                velocidades(nuevo, ref[0], log)
+            except Exception:
+                pass
         try:
             with open(os.path.join(info["carpeta"], "info.json"), "w", encoding="utf-8") as f:
                 json.dump({k: v for k, v in nuevo.items() if k not in ("carpeta", "fabrica")}, f, ensure_ascii=False,
@@ -916,10 +961,8 @@ def _con_edicion(info, log=print):
         if not ref:
             return info
         if info.get("captions_v") != edicion_ref.CAPTIONS_V:
-            if any(p.get("titulo") for p in info.get("planos") or []):
-                edicion_ref.medir_captions(info, ref[0], log)
-            else:
-                info["captions"], info["captions_v"] = [], edicion_ref.CAPTIONS_V
+            # (1.9.30) siempre: sin títulos marcados por la IA, los captions salen de los píxeles
+            edicion_ref.medir_captions(info, ref[0], log)
         if info.get("destellos_v") != edicion_ref.DESTELLOS_V:
             edicion_ref.medir_destellos(info, ref[0], log)
         if info.get("fundidos_v") != edicion_ref.FUNDIDOS_V:

@@ -1657,6 +1657,10 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # CDL por plano de build_trailers.cdl_para (exposicion hacia la luz de su momento con topes, negros limpios,
     # balance con los grises; la saturacion SOLO baja, nunca pasa la de camara)
     n_ruido = n_color = n_bn = 0
+    # (1-dic, 1.9.31, la persona: «NO apliques color a las plantillas VERTICALES, solo si hay tomas de blanco y negro; y
+    # lo de ruido siempre activado si en Ajustes está activado») vertical: ni CDL, ni base DCTL, ni look, ni la LUT de
+    # la referencia, ni el filtro «nítido»; solo el blanco y negro de sus planos así. El ruido y la nitidez, como Ajustes
+    sin_color = bool(info.get("vertical", True))
     look_ref_lut, look_bn_lut, imgs = None, None, {}
     lut_calcada = bn_calcada = False              # (30-nov) las LUT aprendidas de planos iguales (sin base ni CDL)
     es_calcado = lambda x_: False
@@ -1682,7 +1686,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         # (1.8.2) la MISMA revision de color que las versiones (color_guardia): cada plano medido con forma de onda y
         # vectorscopio antes de ponerle su CDL; si quema, aplasta negros, satura o tiñe, se suaviza
         cdls, vigilados = {}, {}
-        for x, it_, a_s, d_s in con_toma:
+        for x, it_, a_s, d_s in ([] if sin_color else con_toma):
             if it_.get("tipo") != "foto":
                 c0 = g["cdl_para"]({"item": it_, "tipo": it_.get("tipo"), "ini": a_s, "dur_f": d_s * 24.0},
                                    objetivos.get(it_.get("momento"), 0.42), sat_evento)
@@ -1716,10 +1720,13 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 # (30-nov) el calcado SIN el filtro «nítido» (claridad: subia los medios; medido: luz +2,8 y el blanco y
                 # negro +6,8 sobre la referencia, que ya trae su acabado)
                 if rd.aplicar(x, intensidad, medidas.get(os.path.normcase(it_.get("ruta") or "")), drx,
-                              nitido=bool(info.get("color_ref")) and not es_calcado(x)) is not None:
+                              nitido=bool(info.get("color_ref")) and not es_calcado(x) and not sin_color) is not None:
                     n_ruido += 1
+            except Exception as ex:
+                log("  plantilla: ruido no puesto en un plano (%s)" % ex)
+            try:
                 cdl = cdls.get(id(x))
-                if es_calcado(x):
+                if es_calcado(x) and not sin_color:
                     # (30-nov, «el color exactamente igual») el plano calcado va LIMPIO: sin CDL ni la base DCTL; todo
                     # el color lo pone la LUT aprendida de la toma ORIGINAL contra la referencia (lo mismo que se midio)
                     cdl = {"NodeIndex": "1", "Slope": "1 1 1", "Offset": "0 0 0", "Power": "1 1 1", "Saturation": "1"}
@@ -1733,19 +1740,19 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 pass
         # (1.9.6, «pule más, no es igual al ejemplo») el COLOR de la referencia: una LUT que lleva la luz, el contraste
         # y el tono de estas tomas (con su CDL) a los de la referencia (look_ref), en el grupo de ESTA plantilla
-        if info.get("color_ref"):
+        if info.get("color_ref") or sin_color:
             try:
                 import look_ref
                 fotos = [look_ref.aplicar_cdl(imgs[(it_.get("ruta"), round(a_s + d_s / 2.0, 1))], cdls.get(id(x)) or {})
                          for x, it_, a_s, d_s in con_toma
                          if imgs.get((it_.get("ruta"), round(a_s + d_s / 2.0, 1))) is not None
                          and not (hueco_de.get(id(x)) or {}).get("bn")]
-                ev = look_ref.estadisticas(fotos)
+                ev = look_ref.estadisticas(fotos) if not sin_color else None
                 # (1.9.6, la persona: «mejora el color COMO LA FOTO DEL EVENTO, con esa claridad y nitidez») el
                 # objetivo son las FOTOS de este evento (editadas, claras y limpias); si no hay, el de la referencia
                 meta, de_que = look_ref.de_fotos(analisis.get("items") or []), "las fotos del evento"
                 if not meta:
-                    meta, de_que = info["color_ref"], "la referencia"
+                    meta, de_que = info.get("color_ref"), "la referencia"
                 # (1.9.6, la persona: «mejora el blanco y negro») los planos en blanco y negro con SU LUT: neutra, con la
                 # luz y el contraste de los de la referencia (antes: CDL sin color + la LUT de color = gris plano teñido)
                 fotos_bn = [look_ref.aplicar_cdl(imgs[(it_.get("ruta"), round(a_s + d_s / 2.0, 1))], cdls.get(id(x)) or {})
@@ -1754,7 +1761,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                             and (hueco_de.get(id(x)) or {}).get("bn")]
                 ev_bn = look_ref.estadisticas(fotos_bn) if fotos_bn else None
                 if ev_bn:
-                    ref_bn = info["color_ref"].get("bn") or {"media": [40.0, 0, 0], "desv": [26.0, 0, 0]}
+                    ref_bn = (info.get("color_ref") or {}).get("bn") or {"media": [40.0, 0, 0], "desv": [26.0, 0, 0]}
                     nombre_bn = "REF_%s_BN.cube" % re.sub(r"[^\w]+", "_", "%s %s" % (info.get("nombre"), evento)).strip("_")
                     look_ref.escribir_lut_bn(ev_bn, ref_bn, os.path.join(rutas.DIR_LUT_MCP, nombre_bn))
                     look_bn_lut = "MCP/" + nombre_bn
@@ -1804,7 +1811,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                         log("  plantilla: blanco y negro de la referencia TAL CUAL, de %d planos iguales (luz %.0f -> %.0f)."
                             % (cb["pares"], cb["luz"][0], cb["luz"][1]))
                 nombre_lut = "REF_%s.cube" % re.sub(r"[^\w]+", "_", "%s %s" % (info.get("nombre"), evento)).strip("_")
-                calcado = look_ref.escribir_lut_pares(pares, os.path.join(rutas.DIR_LUT_MCP, nombre_lut)) if pares else None
+                calcado = look_ref.escribir_lut_pares(pares, os.path.join(rutas.DIR_LUT_MCP, nombre_lut))                     if pares and not sin_color else None
                 if calcado:
                     project.RefreshLUTList()
                     look_ref_lut = "MCP/" + nombre_lut
@@ -1833,12 +1840,19 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         # (1.9.6) con el color de la referencia, un grupo PROPIO de esta plantilla y evento (el grupo «PLANTILLA» lo
         # comparten todas las lineas de plantilla del proyecto: cambiarle el look cambiaria las de Reels)
         nombre_g = GRUPO if not look_ref_lut else "%s %s - %s" % (GRUPO, info.get("nombre"), evento)
+        if sin_color:                       # (1.9.31) su propio grupo, sin base ni look («PLANTILLA» lo comparten)
+            nombre_g = GRUPO + " VERTICAL SIN COLOR"
         grupo = next((g for g in project.GetColorGroupsList() or [] if g.GetName() == nombre_g), None) or \
             project.AddColorGroup(nombre_g)
         pre, post = grupo.GetPreClipNodeGraph(), grupo.GetPostClipNodeGraph()
-        pre.SetLUT(1, DCTL_COLOR)
-        pre.SetNodeLabel(1, "1 BASE (TODAS LAS TOMAS)")         # (1.8.2) como las versiones: el orden de la cadena
-        if look_ref_lut or g.get("ACTIVAR_LUT", True):
+        if not sin_color:
+            pre.SetLUT(1, DCTL_COLOR)
+            pre.SetNodeLabel(1, "1 BASE (TODAS LAS TOMAS)")     # (1.8.2) como las versiones: el orden de la cadena
+        if sin_color:
+            pre.SetNodeLabel(1, "1 SIN COLOR (PLANTILLA VERTICAL)")
+            post.SetNodeLabel(1, "3 SIN LOOK (PLANTILLA VERTICAL)")
+            post.SetNodeEnabled(1, False)
+        elif look_ref_lut or g.get("ACTIVAR_LUT", True):
             post.SetLUT(1, look_ref_lut or LOOK)
             post.SetNodeLabel(1, "3 COLOR DE LA REFERENCIA" if look_ref_lut else "3 LOOK CINE TEAL ORANGE (SIN QUEMAR NI SATURAR)")
             post.SetNodeEnabled(1, True)
@@ -1852,9 +1866,10 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             nombre_bn = nombre_g + " BN"
             grupo_bn = next((g for g in project.GetColorGroupsList() or [] if g.GetName() == nombre_bn), None) or \
                 project.AddColorGroup(nombre_bn)
-            grupo_bn.GetPreClipNodeGraph().SetLUT(1, DCTL_COLOR)
+            if not sin_color:
+                grupo_bn.GetPreClipNodeGraph().SetLUT(1, DCTL_COLOR)
+                grupo_bn.GetPreClipNodeGraph().SetNodeLabel(1, "1 BASE (TODAS LAS TOMAS)")
             grupo_bn.GetPostClipNodeGraph().SetLUT(1, look_bn_lut)
-            grupo_bn.GetPreClipNodeGraph().SetNodeLabel(1, "1 BASE (TODAS LAS TOMAS)")
             grupo_bn.GetPostClipNodeGraph().SetNodeLabel(1, "3 BLANCO Y NEGRO DE LA REFERENCIA")
         # (30-nov, «el color exactamente igual») los planos calcados, en grupos SIN la base DCTL: la toma original entra
         # directo a la LUT aprendida contra la referencia (es lo que se midio)

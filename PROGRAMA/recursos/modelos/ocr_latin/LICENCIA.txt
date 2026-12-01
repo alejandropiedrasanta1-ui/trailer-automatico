@@ -1,0 +1,1 @@
+PP-OCRv5 latin mobile rec (PaddlePaddle), ONNX de https://huggingface.co/monkt/paddleocr-onnx (languages/latin). Licencia Apache 2.0.
