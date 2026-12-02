@@ -150,11 +150,25 @@ def revisar_video(ruta, log=None):
     paso = max(1.0, dur / float(REVISAR_CUADROS_MAX))
     k = 480.0 / max(w0, h0)
     w, h = max(2, int(w0 * k) // 2 * 2), max(2, int(h0 * k) // 2 * 2)
-    try:
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", ruta, "-vf",
-                            "fps=1/%.4f,scale=%d:%d" % (paso, w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                           capture_output=True, timeout=1800, creationflags=rutas.SIN_VENTANA)
-    except Exception:
+    # (1.9.34, la persona: «sigue puliendo los tiempos»; MEDIDO en el 15 min del XV 21-nov, 1080p H.265: decodificar
+    # TODO para quedarse con 1 cuadro por segundo tardaba 111 s; con la tarjeta (-hwaccel auto: CUDA, D3D11 o
+    # VideoToolbox) y solo los cuadros clave (DaVinci pone uno por segundo), 2,8 s y los mismos 420 cuadros). Si no se
+    # puede, como antes.
+    r = None
+    # solo los cuadros clave cuando se mira uno cada 2 s o mas (los largos): con uno por segundo perdian cuadros
+    # (PROBADO con un tramo girado a proposito de 10 s: con claves no salia, decodificando todo si)
+    claves = (["-hwaccel", "auto", "-skip_frame", "nokey"], ["-skip_frame", "nokey"]) if paso >= 2.0 else ()
+    for acel in claves + (["-hwaccel", "auto"], []):
+        try:
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + acel + ["-i", ruta, "-vf",
+                                "fps=1/%.4f,scale=%d:%d" % (paso, w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                               capture_output=True, timeout=1800, creationflags=rutas.SIN_VENTANA)
+        except Exception:
+            r = None
+            continue
+        if r.returncode == 0 and len(r.stdout) >= w * h * 3 * max(1, int(0.8 * min(dur / paso, REVISAR_CUADROS_MAX))):
+            break
+    if r is None:
         return []
     n = len(r.stdout) // (w * h * 3)
     if n < 1:
@@ -162,7 +176,13 @@ def revisar_video(ruta, log=None):
     cuadros = np.frombuffer(r.stdout[:n * w * h * 3], np.uint8).reshape(n, h, w, 3)
     votos = []                                    # (giro | None, fuerza del ganador)
     for img in cuadros:
-        f = [_fuerza(np.ascontiguousarray(np.rot90(img, q))) for q in range(4)]
+        # (1.9.34) con caras DERECHAS muy claras el cuadro esta derecho: no hace falta mirar los otros 3 giros (eran
+        # 3/4 del tiempo de esta revision)
+        f0 = _fuerza(np.ascontiguousarray(img))
+        if f0 >= FUERZA_CUADRO * VENTAJA * 2:
+            votos.append((None, 0.0))
+            continue
+        f = [f0] + [_fuerza(np.ascontiguousarray(np.rot90(img, q))) for q in range(1, 4)]
         orden = sorted(range(4), key=lambda q: -f[q])
         if f[orden[0]] >= FUERZA_CUADRO and f[orden[0]] >= VENTAJA * max(f[orden[1]], 0.5):
             votos.append((orden[0] * 90, f[orden[0]]))
