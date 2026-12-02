@@ -1331,7 +1331,7 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
             return None
         if it.GetDuration() != dur_f:
             try:
-                it.SetRightOffset(it.GetRightOffset() + it.GetDuration() - dur_f)
+                it.SetRightOffset((it.GetRightOffset() or 0) + it.GetDuration() - dur_f)
             except Exception:
                 pass
         if fades:
@@ -1653,7 +1653,7 @@ def poner_flashes(tl, mp, carpeta_mp, info, fps, log=print):
             it = n[0]
             if it.GetDuration() != dur_f:
                 try:
-                    it.SetRightOffset(it.GetRightOffset() + it.GetDuration() - dur_f)
+                    it.SetRightOffset((it.GetRightOffset() or 0) + it.GetDuration() - dur_f)
                 except Exception:
                     pass
             try:

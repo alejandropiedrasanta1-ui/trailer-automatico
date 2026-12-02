@@ -1993,7 +1993,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 if not r_f or r_f[0].GetDuration() < 1:
                     break
                 if r_f[0].GetDuration() > largo_ff - hecho:      # más larga que lo que falta: se recorta
-                    r_f[0].SetRightOffset(r_f[0].GetRightOffset() + r_f[0].GetDuration() - (largo_ff - hecho))
+                    r_f[0].SetRightOffset((r_f[0].GetRightOffset() or 0) + r_f[0].GetDuration() - (largo_ff - hecho))
                 try:
                     if not r_f[0].SetProperties({"Scaling": resolve.SCALE_FILL}):
                         r_f[0].SetProperty("Scaling", resolve.SCALE_FILL)

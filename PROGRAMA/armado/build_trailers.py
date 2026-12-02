@@ -3096,7 +3096,7 @@ def colocar(mp, secuencia, pool, fps):
 
     def ajustar(x, d):
         if x.GetDuration() != d:
-            x.SetRightOffset(x.GetDuration() + x.GetRightOffset() - d)
+            x.SetRightOffset(x.GetDuration() + _der(x) - d)
 
     def vaciar():
         if lote:
@@ -3527,7 +3527,7 @@ def velos_plantilla(tl, mp, png, fps, intro_f=0):
         if it is None:
             continue
         if it.GetDuration() != b - a:
-            it.SetRightOffset(it.GetRightOffset() + it.GetDuration() - (b - a))
+            it.SetRightOffset(_der(it) + it.GetDuration() - (b - a))
         try:
             it.SetName("VELO PLANTILLA")
         except Exception:
@@ -5160,8 +5160,8 @@ def cruces_de_musica(tl, mp, fps):
             falta = hasta - (a.GetEnd() - int(round(cola * fps)))
             if falta > int(0.5 * fps):
                 if cola <= 0.75:                                     # le queda cancion: se alarga
-                    extra = int(min(falta + int(CRUCE_SALE_S * fps * 0.5), max(0, a.GetRightOffset())))
-                    if extra > 0 and a.SetRightOffset(a.GetRightOffset() - extra):
+                    extra = int(min(falta + int(CRUCE_SALE_S * fps * 0.5), max(0, _der(a))))
+                    if extra > 0 and a.SetRightOffset(_der(a) - extra):
                         cola = _final_de_cancion(a, fps)
                         falta = hasta - (a.GetEnd() - int(round(cola * fps)))
                 if falta > int(0.5 * fps):                           # se acabo: entera mas tarde
@@ -5174,8 +5174,8 @@ def cruces_de_musica(tl, mp, fps):
                 b.SetFades({"FadeIn": int(min(CRUCE_ENTRA_S, 1.5) * fps), "FadeOut": int(fb.get("FadeOut", 0))})
                 n += 1
                 continue
-            extra = int(min(CRUCE_CANCIONES_S * fps, max(0, a.GetRightOffset())))
-            if cola <= 0.75 and extra > 0 and a.SetRightOffset(a.GetRightOffset() - extra):
+            extra = int(min(CRUCE_CANCIONES_S * fps, max(0, _der(a))))
+            if cola <= 0.75 and extra > 0 and a.SetRightOffset(_der(a) - extra):
                 cruce = a.GetEnd() - b.GetStart()
             if cruce < fps:                      # ni asi se cruzan: se quedan como estaban
                 continue
@@ -5275,6 +5275,16 @@ def bajar_musica(tl, mp, tramos, fps, db=MUSICA_BAJO_VOZ):
                     pass
             n += 1
     return n
+
+
+def _der(x):
+    """GetRightOffset() sin vacío. (2-dic, MEDIDO en un armado de la persona: un título de Fusion devuelve None y el
+    armado se caía en titulos() con «'>' not supported between NoneType and int» en los dos intentos.)"""
+    try:
+        v = x.GetRightOffset()
+    except Exception:
+        v = None
+    return int(v) if v is not None else 0
 
 
 def pista(tl, tipo, nombre, defecto):
@@ -5559,9 +5569,9 @@ def _alargar_texto(it, quiero, hasta):
     """(1.8.7) Alarga un texto de la plantilla hasta `quiero` cuadros (y no mas alla de `hasta`) con lo que su titulo
     da de si (su largo de fuente: 5,2 s en las plantillas; SetRightOffset, medido)."""
     try:
-        d = min(quiero, hasta, it.GetDuration() + max(0, it.GetRightOffset()))
+        d = min(quiero, hasta, it.GetDuration() + max(0, _der(it)))
         if d > it.GetDuration():
-            it.SetRightOffset(it.GetDuration() + it.GetRightOffset() - d)
+            it.SetRightOffset(it.GetDuration() + _der(it) - d)
     except Exception:
         pass
 
@@ -5589,9 +5599,9 @@ def titulos(tl, ver, fps, fecha_txt, perfil, anio):
         elif n.startswith("TEXTO FINAL"):
             p1, p2 = nombre, fmt(FECHA_LUGAR) or fecha_txt
             d = min(int(6 * fps), total_f - rel - int(0.5 * fps),        # tarjeta final de hasta 6 s
-                    it.GetDuration() + max(0, it.GetRightOffset()))      # (lo que el titulo permita alargar)
+                    it.GetDuration() + max(0, _der(it)))      # (lo que el titulo permita alargar)
             if d > it.GetDuration():
-                it.SetRightOffset(it.GetDuration() + it.GetRightOffset() - d)
+                it.SetRightOffset(it.GetDuration() + _der(it) - d)
         elif n.startswith("TEXTO ACTO"):
             etiqueta = ([e for f, e in actos if f <= rel + fps] or [""])[-1]
             clave = next((k for k in ORDEN_ACTOS if k in etiqueta and k in perfil["actos"]), None)
@@ -5801,7 +5811,7 @@ def nuevo_texto(tl, mp, png, pt, ini, dur, nombre, p1, p2, frase, fps):
     if it is None:
         return False
     if it.GetDuration() != dur:              # las imagenes entran con duracion fija: se ajusta
-        it.SetRightOffset(it.GetRightOffset() + it.GetDuration() - dur)
+        it.SetRightOffset(_der(it) + it.GetDuration() - dur)
     try:
         it.SetName(nombre)
     except Exception:
