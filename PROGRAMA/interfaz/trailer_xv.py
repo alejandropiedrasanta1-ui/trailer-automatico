@@ -344,12 +344,20 @@ def app():
     QPushButton#cerrar:hover { background: #C42B1C; color: white; }
     QPushButton#cerrar { background: transparent; border: 1px solid transparent; border-radius: 10px; color: %(m)s;
                          padding: 0 0 2px 0; font-size: 21px; }
-    QFrame#aviso { border-radius: 10px; border: 1px solid rgba(34,196,126,0.40); background: rgba(10, 40, 30, 0.72); }
-    QFrame#aviso[tipo="warn"] { border-color: rgba(242,184,75,0.55); background: rgba(48, 36, 10, 0.78); }
-    QFrame#aviso[tipo="error"] { border-color: rgba(240,122,106,0.6); background: rgba(52, 18, 16, 0.78); }
-    QLabel#aviso_i { background: #F2F4F5; color: #04150D; border-radius: 9px; font-weight: 800; font-size: 11px; }
+    /* (1.9.42, la persona: «pule eso acorde a los colores») el aviso, en el negro y dorado del programa */
+    QFrame#aviso { border-radius: 14px; border: 1px solid rgba(226,176,79,0.42);
+                   background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 rgba(44,36,20,0.94), stop:0.35 rgba(22,21,19,0.94),
+                   stop:1 rgba(16,16,17,0.94)); }
+    QFrame#aviso[tipo="warn"] { border-color: rgba(242,184,75,0.75);
+                   background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 rgba(70,50,12,0.95), stop:0.4 rgba(30,25,15,0.95),
+                   stop:1 rgba(18,17,16,0.95)); }
+    QFrame#aviso[tipo="error"] { border-color: rgba(240,122,106,0.7);
+                   background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 rgba(70,22,18,0.95), stop:0.4 rgba(30,18,17,0.95),
+                   stop:1 rgba(18,16,16,0.95)); }
+    QLabel#aviso_i { background: #E2B04F; color: #1A1407; border-radius: 10px; font-weight: 800; font-size: 12px; }
     QLabel#aviso_i[tipo="warn"] { background: #F2B84B; }
-    QLabel#aviso_i[tipo="error"] { background: #F07A6A; }
+    QLabel#aviso_i[tipo="error"] { background: #F07A6A; color: #2A0A06; }
+    QLabel#aviso_t { color: #F2EEE6; font-size: 14px; }
     QLabel#hora { color: %(m)s; }
     QLabel#titulo { font-size: 40px; font-weight: 800; letter-spacing: 0.5px; }
     QLabel#sub { color: #EBCB8F; font-weight: 500; font-size: 15px; }
@@ -404,11 +412,13 @@ def app():
     QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
     QAbstractScrollArea::corner { background: transparent; border: none; }
     QToolTip { background: #0E1E26; color: %(t)s; border: 1px solid rgba(255,255,255,0.12); padding: 6px 8px; }
-    QFrame#hoja { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(16,52,48,248), stop:0.45 rgba(9,30,32,250),
-                  stop:1 rgba(7,22,26,252)); border: 2px solid #D9B15C; border-radius: 30px; }
-    QFrame#hoja[modo="soltar"] { border: 2px dashed rgba(34,196,126,0.95); background: rgba(8, 32, 27, 0.94); }
+    QFrame#hoja { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(30,29,27,250), stop:0.5 rgba(19,19,20,251),
+                  stop:1 rgba(12,12,13,252)); border: 2px solid #D9B15C; border-radius: 30px; }
+    /* (1.9.42, la persona: «igual al arrastrar algo») el «Suelta aquí», dorado como el resto */
+    QFrame#hoja[modo="soltar"] { border: 2px dashed rgba(226,176,79,0.9);
+                  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(40,33,20,0.95), stop:1 rgba(14,14,15,0.96)); }
     QLabel#hoja_titulo { font-size: 24px; font-weight: 800; }
-    QLabel#hoja_texto { color: #B8C7CB; font-size: 15px; }
+    QLabel#hoja_texto { color: #C9C3B8; font-size: 15px; }
     QLabel#hoja_icono { color: #F2F4F5; font-size: 44px; font-weight: 800; }
     QMessageBox, QDialog { background: #0E1E26; }
     QMessageBox QPushButton, QDialog QPushButton { background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.16);
@@ -857,6 +867,56 @@ def app():
                        self.text())
 
     # ------------------------------------------------------------------ hoja sobre la ventana
+    class IconoSoltar(QWidget):
+        """(1.9.42) El icono del «Suelta aquí»: un círculo dorado con la carpeta y una flecha que baja y entra en ella,
+        con su halo que respira. Solo se pinta este cuadrito (no la ventana) y solo mientras se ve, a 60 c/s por tiempo."""
+        LADO = 104
+
+        def __init__(self, padre=None):
+            super().__init__(padre)
+            self.setFixedSize(self.LADO, self.LADO)
+            self._t0 = time.time()
+            self._reloj = QTimer(self)
+            self._reloj.setInterval(piezas.CUADRO_MS)
+            self._reloj.timeout.connect(self.update)
+
+        def showEvent(self, e):
+            self._t0 = time.time()
+            self._reloj.start()
+            super().showEvent(e)
+
+        def hideEvent(self, e):
+            self._reloj.stop()
+            super().hideEvent(e)
+
+        def paintEvent(self, _):
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            t = ((time.time() - self._t0) % 1.6) / 1.6
+            L = float(self.LADO)
+            halo = 0.5 + 0.5 * math.sin(t * 2 * math.pi)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(226, 176, 79, int(28 + 42 * halo)))
+            p.drawEllipse(QRectF(0, 0, L, L))
+            p.setBrush(QColor("#E2B04F"))
+            m = L * 0.12
+            p.drawEllipse(QRectF(m, m, L - 2 * m, L - 2 * m))
+            lado = L * 0.40
+            pm = piezas.icono("carpeta", "#1A1407", lado)
+            p.drawPixmap(QRectF((L - lado) / 2, L * 0.44, lado, lado), pm, QRectF(pm.rect()))
+            # la flecha: baja de arriba hasta la carpeta y se apaga al entrar
+            baja = min(1.0, t / 0.75)
+            y = L * 0.22 + L * 0.16 * (1 - (1 - baja) ** 3)
+            alfa = int(255 * (1.0 if t < 0.6 else max(0.0, 1 - (t - 0.6) / 0.25)))
+            pen = QPen(QColor(26, 20, 7, alfa), max(2.0, L * 0.05))
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            cx = L / 2
+            p.drawLine(QPointF(cx, y - L * 0.12), QPointF(cx, y + L * 0.06))
+            p.drawLine(QPointF(cx - L * 0.07, y - L * 0.01), QPointF(cx, y + L * 0.06))
+            p.drawLine(QPointF(cx + L * 0.07, y - L * 0.01), QPointF(cx, y + L * 0.06))
+
     class Hoja(QWidget):
         """Fondo oscurecido + tarjeta al centro, sobre toda la ventana: «suelta aqui», preguntas, datos del evento y la
         cuenta atras. Sin cuadros de dialogo del sistema."""
@@ -881,6 +941,7 @@ def app():
             v.setSpacing(12)
             self.icono = QLabel("", objectName="hoja_icono")
             self.icono.setAlignment(Qt.AlignCenter)
+            self.icono_soltar = IconoSoltar()            # (1.9.42) el del «Suelta aquí», dibujado y animado
             self.titulo = QLabel("", objectName="hoja_titulo")
             self.titulo.setAlignment(Qt.AlignCenter)
             self.titulo.setWordWrap(True)
@@ -890,6 +951,8 @@ def app():
             self.zona = QVBoxLayout()
             self.fila_b = QHBoxLayout()
             self.fila_b.setSpacing(10)
+            v.addWidget(self.icono_soltar, 0, Qt.AlignHCenter)
+            self.icono_soltar.hide()
             for x in (self.icono, self.titulo, self.texto):
                 v.addWidget(x)
             v.addLayout(self.zona)
@@ -899,8 +962,9 @@ def app():
 
         def mostrar(self, modo, titulo, texto="", botones=(), contenido=None, icono=""):
             self.modo = modo
-            self.icono.setText(icono)
-            self.icono.setVisible(bool(icono))
+            self.icono_soltar.setVisible(modo == "soltar")
+            self.icono.setText("" if modo == "soltar" else icono)
+            self.icono.setVisible(bool(icono) and modo != "soltar")
             self.titulo.setText(titulo)
             self.texto.setText(texto)
             self.texto.setVisible(bool(texto))
@@ -1529,9 +1593,9 @@ def app():
             ha = QHBoxLayout(self.aviso)
             ha.setContentsMargins(12, 8, 14, 8)
             self.aviso_i = QLabel("i", objectName="aviso_i")
-            self.aviso_i.setFixedSize(18, 18)
+            self.aviso_i.setFixedSize(20, 20)
             self.aviso_i.setAlignment(Qt.AlignCenter)
-            self.aviso_t = QLabel("Revisando…")
+            self.aviso_t = QLabel("Revisando…", objectName="aviso_t")
             self.aviso_h = QLabel(time.strftime("%H:%M:%S"), objectName="hora")
             ha.addWidget(self.aviso_i)
             ha.addWidget(self.aviso_t, 1)
