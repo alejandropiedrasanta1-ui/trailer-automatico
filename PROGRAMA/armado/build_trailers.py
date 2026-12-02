@@ -498,6 +498,16 @@ EDITABLE = True                   # deja la linea de cada video (.drt) en EVENTO
 EVENTO = globals().get("EVENTO") or None
 SOLO = globals().get("SOLO") or None
 REHACER = globals().get("REHACER", True)
+# (2-dic, la persona: «que continúe donde se quedó exactamente: si ya hizo un armado, pasa al siguiente») cada versión
+# que este armado deja lista queda guardada en DaVinci y anotada (motor: armado_en_curso.json, «versiones»); al
+# continuar un armado cortado (programa cerrado, DaVinci caído, PC apagada) esas versiones NO se rehacen: sigue la
+# siguiente. Solo con «Continuar» (motor._CONTINUA): un armado nuevo las rehace todas.
+try:
+    import motor as _motor_c
+    YA_HECHAS = set((_motor_c.leer_pendiente() or {}).get("versiones") or []) \
+        if _motor_c._CONTINUA.get("activo") and not globals().get("DRY_RUN") else set()
+except Exception:
+    _motor_c, YA_HECHAS = None, set()
 DRY_RUN = globals().get("DRY_RUN", False)
 NOMBRE_XV = globals().get("NOMBRE_XV") or ""
 FRASE = globals().get("FRASE") or ""
@@ -6911,6 +6921,9 @@ def main():
 
     for (ver, tpl, intro, zonas), info in zip(planes, reporte["versiones"]):
         nombre = info["timeline"]
+        if nombre in YA_HECHAS and nombre in tls:    # (2-dic) armada antes del corte: sigue la siguiente
+            print("%s ya estaba armada antes del corte: sigue la siguiente versión." % nombre)
+            continue
         # (1.5.7) la misma version con el nombre de antes («BODA - 1min»): se reemplaza igual (y no quedan dos)
         for vieja in [n for n in tls if n != nombre and n.startswith(evento + " - ")
                       and rutas.etiqueta_de(n) == rutas.etiqueta_de(nombre)]:
@@ -7379,6 +7392,12 @@ def main():
             print("   ruido quitado segun cada toma: %s" % info["ruido"])
         if info.get("nitidez_fuerte") and rd.nitidez_activa():
             print("   nitidez fuerte en %d planos un poco blandos (los demas, la media)" % info["nitidez_fuerte"])
+        if _motor_c is not None and not DRY_RUN:     # (2-dic) guardada en DaVinci y anotada: un corte ya no la pierde
+            try:
+                pm.SaveProject()
+                _motor_c._anotar_en("versiones", nombre)
+            except Exception as ex:
+                aviso("%s: no se pudo anotar como lista (%s)" % (nombre, ex))
     pm.SaveProject()
 
 
