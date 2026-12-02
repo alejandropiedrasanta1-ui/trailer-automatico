@@ -341,21 +341,19 @@ class VistaRegistro(QWidget):
         abajo.setSpacing(px(18))
         self.b_copiar = QPushButton("Copiar este armado", objectName="vreg_b")
         self.b_copiar.setToolTip("Copia todo lo de este armado, con el equipo y la versión (para pegarlo en un mensaje)")
-        self.b_carpeta = QPushButton("Abrir carpeta", objectName="vreg_b")
-        self.b_carpeta.setToolTip("La carpeta donde está registro.log")
         # (29-nov, la persona: «agrega un botón para limpiar registro, dejarlo limpio») registro.limpiar: el popup y
         # el punto rojo quedan en cero; registro.log no se borra (lo de antes sigue en «Abrir carpeta»)
         self.b_limpiar = QPushButton("Limpiar registro", objectName="vreg_b")
         self.b_limpiar.setToolTip("Deja el registro limpio: quita de aquí lo de antes (el archivo registro.log se "
                                   "conserva)")
-        for b, icono in ((self.b_copiar, "copiar"), (self.b_carpeta, "carpeta"), (self.b_limpiar, "papelera")):
+        # (1.9.43, la persona: «elimina esto») sin «Abrir carpeta»
+        for b, icono in ((self.b_copiar, "copiar"), (self.b_limpiar, "papelera")):
             b.setCursor(Qt.PointingHandCursor)
             b.setIcon(piezas.qicono(icono, "#F2F6F7", px(28)))
             b.setIconSize(QSize(px(28), px(28)))
             abajo.addWidget(b)
         self.b_copiar.clicked.connect(self._copiar)
         self.b_limpiar.clicked.connect(self._limpiar)
-        self.b_carpeta.clicked.connect(lambda: rutas.abrir(os.path.dirname(rutas.REGISTRO)))
         abajo.addStretch(1)
         v.addLayout(abajo)
         self._vigia = QTimer(self, interval=3000)    # ¿un error nuevo con esto abierto? (la cuenta, sin disco)
@@ -549,7 +547,7 @@ class VistaRegistro(QWidget):
         while self._cola:
             x = self._cola.pop(0)
             if isinstance(x, int):                   # el final: cuantos mas viejos quedaron fuera
-                fin = QLabel("… y %d más antiguos: están en «Abrir carpeta» (registro.log)" % x, objectName="vreg_t")
+                fin = QLabel("… y %d más antiguos (están en registro.log)" % x, objectName="vreg_t")
                 fin.setAlignment(Qt.AlignHCenter)
                 self.lista.insertWidget(self.lista.count() - 1, fin)
                 continue

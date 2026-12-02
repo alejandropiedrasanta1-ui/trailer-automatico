@@ -330,6 +330,15 @@ def reintentar(fn, nombre, veces=3, log=print, tope=TOPE_S):
                 raise
             log("VIGIA: %s. Intento %d de %d..." % (ex, k + 1, veces))
             time.sleep(3)
+        except (TypeError, AttributeError) as ex:
+            # (1.9.43, VISTO el 2-dic: DaVinci se cerró de golpe al pasar del armado al render —sin aviso del vigia— y
+            # el armado acabo en «'NoneType' object is not callable») con la conexion caida los metodos de DaVinci son
+            # None: se abre otra vez y se sigue; lo ya hecho no se repite (motor: armado_en_curso.json)
+            if "NoneType" not in str(ex) or k == veces:
+                raise
+            log("DaVinci se cerró o dejó de responder (%s): lo abro otra vez y sigo donde iba. Intento %d de %d..."
+                % (ex, k + 1, veces))
+            time.sleep(5)
 
 
 if __name__ == "__main__":
