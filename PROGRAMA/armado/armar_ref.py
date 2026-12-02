@@ -1345,6 +1345,12 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         if r_n and r_n not in frescos and r_n in por_ruta:
             frescos.add(r_n)
             releidos += bool(rutas.clip_al_dia(por_ruta[r_n], it["ruta"]))
+            if it.get("hdr") == "HLG":             # (1-dic) video HDR del iPhone: entra convertido a Rec.709 (hdr.py)
+                try:
+                    import hdr
+                    hdr.entrada(por_ruta[r_n], it)
+                except Exception as ex:
+                    log("  plantilla: no se pudo poner la conversión HDR (%s)" % ex)
     if releidos:
         log("  plantilla: %d clips del media pool eran de otro video con el mismo nombre: releídos." % releidos)
     # 1) las tomas, cada una en su hueco
@@ -1940,6 +1946,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     # sin planos iguales: el de la referencia por sus medidas (antes, el de las fotos del evento)
                     if info.get("color_ref"):
                         meta, de_que = info["color_ref"], "la referencia"
+                    # (1-dic, la persona: «a veces me colocas muy verde los videos o magentas… que el color no lo
+                    # arruines») de OTRA boda solo se lleva la luz y el contraste: el tono (a/b) y el color quedan los
+                    # del evento (si no, la toma se teñia hacia el verde o el magenta de la referencia)
+                    meta = {"media": [meta["media"][0], ev["media"][1], ev["media"][2]],
+                            "desv": [meta["desv"][0], ev["desv"][1], ev["desv"][2]]}
                     look_ref.escribir_lut(ev, meta, os.path.join(rutas.DIR_LUT_MCP, nombre_lut))
                     project.RefreshLUTList()
                     look_ref_lut = "MCP/" + nombre_lut

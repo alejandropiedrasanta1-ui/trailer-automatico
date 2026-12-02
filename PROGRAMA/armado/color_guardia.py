@@ -171,12 +171,23 @@ def _guardado(ruta, t):
         return None
 
 
+def _hlg(ruta):
+    """(1-dic) True si el video es HDR HLG y hay LUT para convertirlo (hdr.py)."""
+    try:
+        import hdr
+        return hdr.hay_lut() and hdr.es_hlg(ruta)
+    except Exception:
+        return False
+
+
 def _archivo_cuadro(ruta, t):
     """(23-nov) Donde queda guardado el cuadro que ffmpeg saco para medir el color: junto a los de la IA
     (datos/analisis/cuadros/color; «Borrar caché» los quita). Clave: nombre + tamaño + milisegundo + ancho."""
     import hashlib
     try:
         k = "%s|%d|%.3f|%d" % (os.path.basename(ruta), os.path.getsize(ruta), max(0.0, t), ANCHO)
+        if _hlg(ruta):
+            k += "|709"                          # (1-dic) el cuadro HDR se guarda convertido: el viejo (plano) no sirve
     except OSError:
         return None
     return os.path.join(rutas.ANALISIS, "cuadros", "color", hashlib.sha1(k.encode("utf-8")).hexdigest()[:20] + ".png")
@@ -184,7 +195,10 @@ def _archivo_cuadro(ruta, t):
 
 def cuadro(ruta, t):
     import numpy as np
-    img = _guardado(ruta, t)
+    # (1-dic) un video HDR (HLG) se mide como entra a DaVinci: convertido a Rec.709 con el mismo LUT (hdr.py); el
+    # cuadro de la IA es el plano sin convertir y no sirve
+    hlg = _hlg(ruta)
+    img = None if hlg else _guardado(ruta, t)
     if img is not None:
         return img
     # (23-nov, MEDIDO en DaVinci real: sacar estos cuadros era lo mas largo de rearmar, 12-14 s de reloj por version
@@ -199,10 +213,12 @@ def cuadro(ruta, t):
                 return a.astype(np.float32) / 255.0
         except Exception:
             pass
+    vf = __import__("hdr").filtro(ANCHO) if hlg else "scale=%d:-2:flags=area,format=rgb24" % ANCHO
     try:
         r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", "%.3f" % max(0.0, t), "-i", ruta,
-                            "-frames:v", "1", "-vf", "scale=%d:-2:flags=area,format=rgb24" % ANCHO, "-f", "rawvideo",
-                            "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                            "-frames:v", "1", "-vf", vf, "-f", "rawvideo",
+                            "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA,
+                           cwd=__import__("hdr").CARPETA if hlg else None)
     except Exception:
         return None
     b = r.stdout

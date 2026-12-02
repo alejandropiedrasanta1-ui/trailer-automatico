@@ -404,7 +404,20 @@ def _solo_temblor(ruta, dur):
     return _temblor_de(np.concatenate(desp) if desp else [])
 
 
-def _medir_video(ruta, dur, con_audio=True, vertical=False):
+def _hdr():
+    import hdr
+    return hdr
+
+
+def _hdr_lut():
+    """(1-dic) True si se pueden convertir los videos HLG (esta el LUT de hdr.py)."""
+    try:
+        return _hdr().hay_lut()
+    except Exception:
+        return False
+
+
+def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False):
     """UNA sola lectura del video (a 10 cuadros por segundo, 192x108): temblor con todos los cuadros; calidad, color
     y tramos negros con uno de cada 5 (cada 0,5 s); y el audio. Lee por bloques: no se llena la memoria aunque el
     video dure una hora.
@@ -413,13 +426,17 @@ def _medir_video(ruta, dur, con_audio=True, vertical=False):
     W, H = (108, 192) if vertical else (192, 108)
     tam = W * H * 3
     tmp = None
+    # (1-dic) hlg: video HDR del iPhone, medido como entra a DaVinci (convertido a Rec.709 con el LUT de hdr.py)
+    vf = "fps=%d,%s" % (FPS_TEMBLOR, _hdr().filtro(W, H, "bilinear")) if hlg else \
+        "fps=%d,scale=%d:%d,format=rgb24" % (FPS_TEMBLOR, W, H)
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y", "-hwaccel", "auto", "-i", ruta,
-           "-map", "0:v:0", "-vf", "fps=%d,scale=%d:%d,format=rgb24" % (FPS_TEMBLOR, W, H), "-f", "rawvideo", "pipe:1"]
+           "-map", "0:v:0", "-vf", vf, "-f", "rawvideo", "pipe:1"]
     if con_audio:
         fd, tmp = tempfile.mkstemp(suffix=".pcm")
         os.close(fd)
         cmd += ["-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", tmp]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA,
+                         cwd=_hdr().CARPETA if hlg else None)
     reloj = threading.Timer(max(900.0, dur * 3.0), p.kill)           # si ffmpeg se cuelga, no se cuelga el programa
     reloj.start()
     nit, bri, mov, color, negro = [], [], [], [], []
@@ -626,8 +643,8 @@ def _info_video(ruta):
         modelo = codificador
     if modelo:
         d["camara"] = modelo[:40]
-    # (1.9.3) video HDR (iPhone y celulares nuevos graban HLG / Dolby Vision de fabrica): el programa arma en Rec.709 y
-    # todavia no lo convierte; se avisa (_clasificar) para que se sepa por que se ve lavado
+    # (1.9.3) video HDR (iPhone y celulares nuevos graban HLG / Dolby Vision de fabrica). (1-dic) El HLG entra convertido
+    # a Rec.709 (hdr.py: Input LUT en DaVinci y medido convertido); el PQ todavia no: se avisa (_clasificar)
     hdr = {"arib-std-b67": "HLG", "smpte2084": "PQ"}.get(str(v.get("color_transfer") or "").lower())
     if hdr:
         d["hdr"] = hdr
@@ -655,10 +672,13 @@ def _analizar_archivo(tipo, ruta, previo=None):
             raise ValueError("no se pudo leer la duración (¿archivo incompleto?)")
         if np is not None:
             vertical = d.get("horizontal") is False
-            # (1.8.2) un vertical medido aplastado (antes) se mide otra vez; lo demas de antes se reusa
+            # (1.8.2) un vertical medido aplastado (antes) se mide otra vez; lo demas de antes se reusa. (1-dic) Y un
+            # HDR medido sin convertir (plano): la imagen se mide otra vez, ya convertida a Rec.709 (hdr.py)
+            hlg = d.get("hdr") == "HLG" and _hdr_lut()
             if previo and previo.get("calidad") is not None and previo.get("color") is not None \
                     and (previo.get("vista") or {}).get("capa") is not None \
-                    and not (vertical and not previo.get("medida_vertical")):
+                    and not (vertical and not previo.get("medida_vertical")) \
+                    and not (hlg and not previo.get("en709")):
                 d["vista"] = previo["vista"]
                 for k in ("calidad", "color", "oscuros"):
                     d[k] = previo.get(k) or []
@@ -666,9 +686,11 @@ def _analizar_archivo(tipo, ruta, previo=None):
                     (_solo_audio(ruta, d["dur"]) if d["audio_pista"] else [])
                 d["temblor"] = previo["temblor"] if previo.get("temblor") is not None else _solo_temblor(ruta, d["dur"])
             else:
-                d.update(_medir_video(ruta, d["dur"], d["audio_pista"], vertical))
+                d.update(_medir_video(ruta, d["dur"], d["audio_pista"], vertical, hlg))
             if vertical:
                 d["medida_vertical"] = True
+            if hlg:
+                d["en709"] = True
         else:
             d.update({"calidad": [], "color": [], "oscuros": [], "audio": [], "temblor": [], "vista": {}})
     if d["hora"] is None:
@@ -1740,7 +1762,9 @@ def clasificar(items, base, log=print):
                               len(ladeadas), ", ".join(ladeadas[:4]) + ("…" if len(ladeadas) > 4 else "")))
     except Exception as ex:
         log("Aviso: no se pudo mirar la orientación de las tomas (%s)" % ex)
-    hdr = [it for it in items if it.get("hdr")]
+    # (1-dic) el HLG (iPhone) ya entra convertido a Rec.709 (hdr.py): solo se avisa lo que no se convierte (PQ / Dolby
+    # Vision, o el HLG si faltara el LUT)
+    hdr = [it for it in items if it.get("hdr") and not (it["hdr"] == "HLG" and _hdr_lut())]
     if hdr:
         avisos.append("%d video%s en HDR (%s): el programa arma en color normal (Rec.709) y todavía no los convierte, "
                       "pueden verse lavados. Para la mejor calidad, graba sin HDR (iPhone: Ajustes > Cámara > Grabar "
@@ -2981,7 +3005,10 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
     faltan = [(t, r) for t, r in lista if cache.get(_clave(r), {}).get("v", 1) < VERSION or cache[_clave(r)].get("error")
               # (1.8.2) los verticales medidos aplastados (192x108): solo se vuelve a medir la imagen
               or (t != "foto" and cache[_clave(r)].get("horizontal") is False
-                  and not cache[_clave(r)].get("medida_vertical"))]
+                  and not cache[_clave(r)].get("medida_vertical"))
+              # (1-dic) los HDR medidos sin convertir: se mide otra vez la imagen, ya convertida a Rec.709 (hdr.py)
+              or (t != "foto" and cache[_clave(r)].get("hdr") == "HLG" and not cache[_clave(r)].get("en709")
+                  and _hdr_lut())]
     if not faltan:
         # (18-nov, la persona: «si ya están analizados, que diga videos ya analizados y ya va a ser más rápido para
         # aplicar las plantillas») se dice claro, y el armado pasa directo a las plantillas

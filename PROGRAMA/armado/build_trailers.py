@@ -410,7 +410,10 @@ IGUALAR = globals().get("IGUALAR", True)
 # Las tomas ya vienen en Rec.709 (color terminado de camara): la correccion por plano solo EMPAREJA, con poco margen.
 FUERZA_EXPOSICION = 0.55          # 0 = no toca, 1 = iguala del todo (1.9.28: 0,4 -> 0,55; MEDIDO en el de 1 min de la boda
 #                                   14-nov: la luz L* de un plano al otro iba de 28 a 57)
-FUERZA_BLANCOS = 0.55             # cuanto corrige la dominante de color de los grises (1.9.28: 0,4 -> 0,55; el tono
+FUERZA_BLANCOS = 0.0              # (1-dic, la persona: «a veces me colocas muy verde los videos o magentas… que el color
+#                                   no lo arruines»; MEDIDO en el XV 21-nov: el balance por toma metia hasta 3,8 % de verde
+#                                   o magenta, 21 de 189 tramos > 2 %, sobre todo en la pista con luces) APAGADO: el tono
+#                                   queda el de la camara. Antes: cuanto corrige la dominante de color de los grises (1.9.28: 0,4 -> 0,55; el tono
 #                                   saltaba de verdoso a magenta entre planos: a* de -11 a +7)
 LUZ_OBJETIVO = (0.30, 0.54)       # limites de la luz tipica de cada momento (1.9.28: 0,50 -> 0,54)
 PENDIENTE_LIMITES = (0.92, 1.10)  # (1.9.28: 1,18 -> 1,10: el vestido blanco se quemaba)  # cuanto puede oscurecer o aclarar una toma (1.8.7: 1,12; las de noche quedaban oscuras)
@@ -429,10 +432,11 @@ NEBLINA_PENDIENTE_MAX = 1.15      # y lo mas que estira desde ahi hacia abajo
 BLANCOS_LIMITES = (0.96, 1.04)    # cuanto mueve cada canal al quitar una dominante
 SAT_OBJETIVO = 0.36               # respaldo; lo normal es la saturacion tipica del propio evento (objetivo_de_saturacion)
 SAT_OBJETIVO_LIMITES = (0.28, 0.38)
-VIVEZA = 1.0                      # (1.9.28, 1-dic: la persona eligio la propuesta «2 NATURAL LIMPIO»: sin viveza ni look) era 1,10; (1.9.28, «saturado en caras»: 1,18 -> 1,10, lo del 26-nov) (26-nov) color un poco más vivo en todas las tomas (1.0 = como de cámara); (1.9.28,
+VIVEZA = 1.05                     # (1-dic, la persona: «solo un poco de saturación, sin tantas cosas») +5 % parejo en todas
+#                                   las tomas (el guardian cuida caras y quemados). Antes 1,0: (1.9.28, 1-dic: la persona eligio la propuesta «2 NATURAL LIMPIO»: sin viveza ni look) era 1,10; (1.9.28, «saturado en caras»: 1,18 -> 1,10, lo del 26-nov) (26-nov) color un poco más vivo en todas las tomas (1.0 = como de cámara); (1.9.28,
 #                                   «colores más bonitos, más vívidos») 1,10 -> 1,18
 SAT_TOPE_VIVO = 1.14              # y lo más que puede subir la saturación de una toma (1.9.28: 1,12 -> 1,22 -> 1,14, caras saturadas)
-SAT_LIMITES = (0.90, 1.00)       # cuanto puede bajar la saturacion de una toma; nunca sube (1.8.7: 0,85 dejaba todo
+SAT_LIMITES = (1.00, 1.00)       # (1-dic, «sin tantas cosas») ya no se baja por toma: queda VIVEZA parejo. Antes 0,90-1,00: cuanto puede bajar la saturacion de una toma; nunca sube (1.8.7: 0,85 dejaba todo
                                   # gris, -18 % medido; lo muy vivo, LED y flores, ya lo calma el DCTL)
 LUZ_OSCURA = 0.30                 # (1.8.7) toma oscura (la fiesta de noche): si la pendiente no puede aclararla (trae
 POTENCIA_OSCURA = 0.94            # luces quemadas), la gamma levanta los medios hasta esto sin mover el blanco (1.9.28: 0,88 -> 0,94, levantaba las sombras: neblina)
@@ -6472,6 +6476,16 @@ def main():
     except Exception as ex:
         aviso("No se pudo revisar el largo de los clips del media pool (%s)" % ex)
     print("Media pool: %d archivos en carpetas MAQUILLAJE / IGLESIA / FIESTA con colores" % len(pool))
+    # (1-dic, la persona eligio la conversion «suave») los videos HDR (HLG del iPhone) entran convertidos a Rec.709:
+    # Input LUT del clip, antes de todo el color (hdr.py; el analisis ya los midio convertidos)
+    try:
+        _hdr = _modulo("hdr")
+        n_hdr = sum(1 for i in items if i["tipo"] != "foto" and i.get("hdr") == "HLG"
+                    and _hdr.entrada(pool.get(os.path.normcase(i["ruta"])), i))
+        if n_hdr:
+            print("HDR: %d videos HLG entran convertidos a Rec.709 (LUT de entrada %s)" % (n_hdr, _hdr.LUT))
+    except Exception as ex:
+        aviso("No se pudo poner la conversión de los videos HDR (%s)" % ex)
     try:
         n_meta = metadatos_davinci(pool, items)
         if n_meta:
