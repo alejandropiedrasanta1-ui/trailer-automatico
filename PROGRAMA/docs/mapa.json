@@ -61,7 +61,11 @@
    "go",
    "armar todo",
    "flujo",
-   "boton"
+   "boton",
+   "continuar",
+   "a medias",
+   "apagon",
+   "se quedo"
   ],
   "archivos": [
    "PROGRAMA/nucleo/motor.py",
@@ -79,14 +83,19 @@
    "estimar_segundos",
    "texto_tiempo",
    "_poner_eta",
-   "_estimar"
+   "_estimar",
+   "leer_pendiente",
+   "_ofrecer_continuar",
+   "marcar_renderizado",
+   "olvidar_pendiente"
   ],
   "notas": [
    "armar() ejecuta build_trailers.py con exec y globals (EVENTO, SOLO, NOMBRE_XV, TIPO_EVENTO, RUIDO, IGUALAR...).",
    "CLI: --todo (arma+render), --una-vez (solo arma), --seco (plan), --tarea instalar|verificar <txt>.",
    "Antes de renderizar: espacio en disco (~71 MB/min x2); la PC no se suspende mientras trabaja; espera copias en curso.",
    "(1.5.7) Tiempo estimado: motor.estimar_segundos (boda 7-nov ~60 min) al soltar y mientras trabaja (_poner_eta mezcla lo calculado con lo real).",
-   "(1.9.6, 24-nov, la persona: «esta plantilla es del TRÁILER: Plantilla 1 la que haces actualmente y Plantilla 2») Tráilers > PLANTILLA (Trailers.qml, d.plantilla / d.plantilla2, accion «plantilla»; trailer_xv._plantilla_trailer) guarda estado «plantilla_trailer» 1 | 2. motor.plantilla_trailer() da 2 solo si existe la plantilla «TRAILER PLANTILLA 2» (plantillas_ref con info «seccion»: «trailer»; plantilla_ref.lista() la esconde de la pagina Plantillas, lista(todas=True) la ve). Con 2: _armar_todo pone horizontal=False (NO salen 1/3/15/30 min) y armar_plantillas_ref la arma primero (armar_ref, horizontal 1920x1080 a 50 c/s, su musica, sus fundidos y franjas). El vertical 1 min y las plantillas de Reels elegidas siguen igual. medir_fluidez.py trailers: fotos trailers_1/2."
+   "(1.9.6, 24-nov, la persona: «esta plantilla es del TRÁILER: Plantilla 1 la que haces actualmente y Plantilla 2») Tráilers > PLANTILLA (Trailers.qml, d.plantilla / d.plantilla2, accion «plantilla»; trailer_xv._plantilla_trailer) guarda estado «plantilla_trailer» 1 | 2. motor.plantilla_trailer() da 2 solo si existe la plantilla «TRAILER PLANTILLA 2» (plantillas_ref con info «seccion»: «trailer»; plantilla_ref.lista() la esconde de la pagina Plantillas, lista(todas=True) la ve). Con 2: _armar_todo pone horizontal=False (NO salen 1/3/15/30 min) y armar_plantillas_ref la arma primero (armar_ref, horizontal 1920x1080 a 50 c/s, su musica, sus fundidos y franjas). El vertical 1 min y las plantillas de Reels elegidas siguen igual. medir_fluidez.py trailers: fotos trailers_1/2.",
+   "CONTINUAR DONDE SE QUEDO (1.9.40): armar_todo anota en armado_en_curso.json (junto al estado; motor.PENDIENTE, _anotar/_anotar_en) los pases armados («horizontal 1min,3min»), las plantillas (con SaveProject tras cada una) y cada video que sale del render (renderizar.terminar -> marcar_renderizado). Si se cierra el programa, DaVinci o se apaga la PC, al abrir _ofrecer_continuar pregunta y arranca con continuar=True: _CONTINUA evita rehacer el proyecto del evento, se saltan pases y plantillas hechos y se renderiza solo lo que falta (_ya_renderizados). El vigia tambien continua. Al terminar bien queda vacio (olvidar_pendiente). Prueba sin DaVinci: scratch prueba_continuar.py (armar/render simulados)."
   ],
   "detalle": "El boton GO hace todo: analizar, armar en DaVinci, renderizar, masterizar, abrir carpeta"
  },
@@ -1069,7 +1078,8 @@
    "quemado",
    "gamma"
   ],
-  "archivos": ["PROGRAMA/armado/drx_nodos.py", 
+  "archivos": [
+   "PROGRAMA/armado/drx_nodos.py",
    "PROGRAMA/armado/build_trailers.py",
    "PROGRAMA/armado/ruido.py",
    "PROGRAMA/dctl",
@@ -2122,7 +2132,8 @@
    "rvm",
    "onnx"
   ],
-  "archivos": ["PROGRAMA/armado/packs.py", 
+  "archivos": [
+   "PROGRAMA/armado/packs.py",
    "PROGRAMA/armado/overlays.py",
    "PROGRAMA/herramientas/hacer_overlays.py",
    "PROGRAMA/armado/recorte.py",
