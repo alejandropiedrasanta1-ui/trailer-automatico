@@ -1196,7 +1196,9 @@
   ],
   "archivos": [
    "PROGRAMA/armado/build_trailers.py",
-   "PROGRAMA/config/perfiles_evento.json"
+   "PROGRAMA/config/perfiles_evento.json",
+   "PROGRAMA/armado/edicion_ref.py",
+   "PROGRAMA/armado/armar_ref.py"
   ],
   "simbolos": [
    "disenar_titulo",
@@ -1209,7 +1211,13 @@
    "legibilidad_plantilla",
    "_alargar_texto",
    "TEXTOS_LARGOS",
-   "espaciar_textos"
+   "espaciar_textos",
+   "bloques_nombre",
+   "fuente_del_nombre",
+   "poner_captions",
+   "_entrada_y_final",
+   "_cierre_con_ella",
+   "_oscuro_en"
   ],
   "notas": [
    "NUNCA InsertFusionTitleIntoTimeline: inserta en V1 con ripple. Textos nuevos = PNG transparente + AddFusionComp.",
@@ -1221,7 +1229,8 @@
    "(1.5.7) DUR_CAPITULO/FRASE/GRACIAS 5/6/6,5 s, SEPARACION_TEXTOS 4, frases repartidas despues del capitulo y TRAS_CORTE_S.",
    "1.8.7 (la persona: «que los captions no salgan muy rápido entre cada uno y animaciones más fluidas»): DUR_CAPITULO/FRASE/GRACIAS 6 / 7,5 / 7,5 s, SEPARACION_TEXTOS 12 s, CADA_FRASE 15 min 150 s y 30 min 200 s, FUNDIDO_TEXTO 1,0 / 1,2 s, escritura ESCRITURA_S 0,9-1,6 s (antes 8-22 cuadros) y las frases nunca encima de la voz original (textos_extra(evitar=voces)).",
    "(1.8.7, 22-nov, MEDIDO en NUESTRA BODA) El titulo y los «actos» de la plantilla duraban 3 s (se leian menos de 1 s), un acto entraba 18 s despues del capitulo y «gracias» 12 s antes de la tarjeta final. En los largos (LARGO_DESDE_SEG): TEXTOS_LARGOS (frase 9, capitulo 7,5, gracias 8,5, separacion 30 s); _alargar_texto lleva titulo y actos a lo que da su titulo (SetRightOffset: 5,2 s); textos_extra.quitar_actos quita el acto pegado a un capitulo. ESCRITURA_S 1,2-2,2 s y FUNDIDO_TEXTO 1,2/1,5 s.",
-   "TEXTOS ESPACIADOS (1.9.28, 1-dic, la persona: «que los captions no estén montados uno encima del otro y bien espaciados, muy seguidos y muchos»). MEDIDO en el de 1 min de la boda 14-nov: 8 textos en 60 s, 6 en los primeros 21 s (bloque de la intro de la plantilla 0-13,3 s y el TEXTO NOMBRE del programa a los 16 s). espaciar_textos (despues de textos_extra): apaga (SetClipEnabled False) los textos del programa que empiezan a menos de SEPARACION_TEXTOS_S (1 min 8, 3 min 10, 15/30 min 30 s) del final del anterior (plantilla o programa) o lo pisan; sin nombres escritos el TEXTO NOMBRE repite el titulo de la plantilla («NUESTRA BODA») y se apaga; con nombres escritos el nombre siempre queda; la tarjeta final nunca. En el de 15 min el resto ya iba cada 60-130 s."
+   "TEXTOS ESPACIADOS (1.9.28, 1-dic, la persona: «que los captions no estén montados uno encima del otro y bien espaciados, muy seguidos y muchos»). MEDIDO en el de 1 min de la boda 14-nov: 8 textos en 60 s, 6 en los primeros 21 s (bloque de la intro de la plantilla 0-13,3 s y el TEXTO NOMBRE del programa a los 16 s). espaciar_textos (despues de textos_extra): apaga (SetClipEnabled False) los textos del programa que empiezan a menos de SEPARACION_TEXTOS_S (1 min 8, 3 min 10, 15/30 min 30 s) del final del anterior (plantilla o programa) o lo pisan; sin nombres escritos el TEXTO NOMBRE repite el titulo de la plantilla («NUESTRA BODA») y se apaga; con nombres escritos el nombre siempre queda; la tarjeta final nunca. En el de 15 min el resto ya iba cada 60-130 s.",
+   "INICIO, FINAL Y CAPTIONS DE LAS PLANTILLAS (2-dic, la persona: «pule más el inicio y el final y los captions»; «aprovecha los plugins de mWedding»). VISTO en la Plantilla 3 (hoja de contacto contra la referencia): (1) encima de «Mis XV años» quedaban el arco y la tilde de la «D» de «Damaris» y «MI Q…» cortado: la línea que acompaña al nombre iba como RECORTE de la referencia y su caja pisa el nombre de la otra persona; (2) el nombre salía en una letra distinta en cada bloque (elegida por la proporción de su caja); (3) blanco sobre gente y luces no se leía. Ahora edicion_ref.poner_captions: el BLOQUE del nombre (bloques_nombre: el nombre y lo que lo acompaña a la vez y pegado) va con poner_nombre = el título del pack «nombres» con su velo (armar_ref: g['nuevo_texto'] con «TEXTO NOMBRE XV»; DATOS_PACK con nombre, fecha y frase); sin pack, el nombre con UNA sola letra (fuente_del_nombre: la que mejor iguala la forma del nombre original; en la HORIZONTAL 3, KaushanScript) y lo que lo acompaña como texto, nunca recorte; con el título genérico (sin nombre: nombre_real=False) «MI QUINCEAÑERO:» no va. Cada PNG de línea lleva SOMBRA 0,45 (la tinta desenfocada debajo, no la herramienta Shadow). Inicio y final (armar_ref._entrada_y_final): fundido desde negro 0,7 s si la referencia empieza a oscuras (_oscuro_en), fundido al negro 1,2 s al terminar, la foto final con Scaling FILL (la 3:2 salía con barras) y la TARJETA FINAL del pack («TEXTO FINAL»: mWedding 2 Date 02 / Lower3rd 05) sobre ella; _cierre_con_ella: el último plano antes de la foto final, la festejada en SU momento (VISTO: la ceremonia al final de la fiesta). Probado sin DaVinci (scratch nombre_nuevo.jpg, depurar_cierre.py); FALTA verlo armado: el título y la tarjeta del pack."
   ],
   "detalle": "Titulos Fusion (script + subtitulo + velo), capitulos, frases, gracias y tarjeta final abajo (PNG transparente en V3); velo bajo los titulos de la plantilla"
  },

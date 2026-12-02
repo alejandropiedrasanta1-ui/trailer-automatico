@@ -254,6 +254,11 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                 % (n_emo, "" if n_emo == 1 else "s", "" if n_emo == 1 else "s", e_antes, e_ahora))
     except Exception as ex:
         log("  plantilla: no se pudo buscar lo más emotivo (%s)" % ex)
+    try:                                             # (2-dic, «pule el final») el último plano, de la festejada
+        if _cierre_con_ella(plan, elegidas, huecos, momento_de, calcados):
+            log("  plantilla: el último plano antes de la foto final es de la festejada.")
+    except Exception as ex:
+        log("  plantilla: no se pudo cerrar con la festejada (%s)" % ex)
     elegir_tomas.fotos = {}
     try:                                             # (1.9.10) 1 a 3 fotos del evento, solo si el evento trae fotos
         # (30-nov) calcada la referencia, las fotos son las que ELLA tiene (calcar.fotos), no 3 repartidas
@@ -1749,6 +1754,113 @@ def _fin_natural(ruta):
         return 0.0
 
 
+# ---- (2-dic, la persona: «pule más el inicio y el final y los captions»; «aprovecha los plugins de mWedding») ----------
+# VISTO en su Plantilla 3 contra la referencia: empezaba de golpe (la referencia entra desde negro), acababa en una foto con
+# barras negras quieta 4,5 s sin cierre (la referencia se apaga al negro) y el último plano era gente con zancos en vez de
+# la festejada. Ahora: entra desde negro si la referencia empieza a oscuras; el último plano es de ella; la foto final
+# llena el cuadro, lleva la TARJETA FINAL del pack (fecha y nombre) y se apaga al negro.
+ENTRADA_NEGRO_S = 0.7
+SALIDA_NEGRO_S = 1.2
+
+
+def _oscuro_en(ruta, t):
+    """¿El cuadro de ruta en el segundo t es casi negro (luz media < 0,08)?"""
+    import subprocess
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.2f" % max(0.0, t), "-i", ruta, "-frames:v", "1", "-vf",
+                            "scale=64:36,format=gray", "-f", "rawvideo", "-"], capture_output=True, timeout=60,
+                           creationflags=rutas.SIN_VENTANA)
+        b = r.stdout
+        return bool(b) and sum(b) / float(len(b)) / 255.0 < 0.08
+    except Exception:
+        return False
+
+
+def _entrada_y_final(tl, mp, root, g, info, fps, st, final_desde, con_texto, nombre_xv, frase, tipo_evento, analisis,
+                     log=print):
+    """Fundido desde negro al empezar (si la referencia empieza a oscuras), la tarjeta final del pack sobre la foto
+    final y el fundido al negro al terminar."""
+    v1 = sorted([x for x in tl.GetItemListInTrack("video", PISTA_V) or [] if x.GetMediaPoolItem()],
+                key=lambda x: x.GetStart())
+    if not v1:
+        return
+    ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
+    hechos = []
+    if ref and _oscuro_en(ref[0], 0.05):
+        try:
+            if v1[0].SetFades({"FadeIn": int(ENTRADA_NEGRO_S * fps), "FadeOut": 0}):
+                hechos.append("entra desde negro")
+        except Exception:
+            pass
+    ult = v1[-1]
+    try:
+        sale = min(int(SALIDA_NEGRO_S * fps), max(2, ult.GetDuration() - 2))
+        if ult.SetFades({"FadeIn": 0, "FadeOut": sale}):
+            hechos.append("se apaga al negro")
+    except Exception:
+        pass
+    if final_desde is not None and con_texto and _hay_pack():
+        fin_f = int(round(float(info.get("dur") or 0) * fps))
+        dur_t = fin_f - final_desde - int(0.3 * fps)
+        if dur_t >= int(2.0 * fps):
+            p1, p2 = _textos(g, tipo_evento, nombre_xv, frase, analisis)
+            tl.AddTrack("video")
+            pt = tl.GetTrackCount("video")
+            tl.SetTrackName("video", pt, "TARJETA FINAL")
+            png = g["png_texto"](mp, root, bool(info.get("vertical", True)))
+            if png is not None and g["nuevo_texto"](tl, mp, png, pt, final_desde + int(0.2 * fps), dur_t,
+                                                    "TEXTO FINAL", nombre_xv or p1 or "", p2, False, fps):
+                hechos.append("tarjeta final del pack")
+    if hechos:
+        log("  plantilla: %s." % ", ".join(hechos))
+
+
+def _cierre_con_ella(plan, elegidas, huecos, momento_de, fijos=()):
+    """El último plano antes de la foto final: la festejada (prota), lo más emotivo de su momento (_emocion_tramo),
+    con gente y sin repetir lo ya usado de esa toma. True si lo cambió."""
+    if plan is None or not elegidas:
+        return False
+    i = len(elegidas) - 1
+    it, ini, dur = elegidas[i]
+    if i in fijos or it.get("tipo") in ("foto", "dron") or i >= len(huecos) or _hueco_detalle(huecos[i]):
+        return False
+    m = momento_de[i] if i < len(momento_de) else None
+    usados = {}
+    for j, e in enumerate(elegidas):
+        if j != i and e[0].get("ruta"):
+            usados.setdefault(e[0]["ruta"], []).append(float(e[1] or 0.0))
+    actual = _emocion_tramo(plan, it, ini, dur) + (1.0 if it.get("prota") else 0.0)
+    try:                                          # una toma de otro momento del día no cierra (VISTO: la ceremonia
+        if m and plan.momento_en(it, ini + dur / 2.0) != m:            # al final de la fiesta): cualquiera
+            actual = 0.0                                                # de ella en su momento gana
+    except Exception:
+        pass
+    mejor = None
+    for v in getattr(plan, "vids", None) or []:
+        if not v.get("prota") or v.get("tipo") == "dron" or v.get("ladeada") or not v.get("ruta"):
+            continue
+        if m and not (v.get("momento") == m or any(mm == m for _a, _b, mm in v.get("tramos") or [])):
+            continue
+        try:
+            buenos = plan.utiles(v, [m] if m else None)
+        except Exception:
+            continue
+        for a_u, b_u in buenos:
+            t = a_u
+            while t + dur <= b_u:
+                if all(abs(t - u) >= OTRA_PARTE_S for u in usados.get(v["ruta"], [])):
+                    gente = _gente(v, t, dur)
+                    if gente is None or gente >= EMOCION_GENTE:
+                        sc = _emocion_tramo(plan, v, t, dur) + 1.0
+                        if sc > actual and (mejor is None or sc > mejor[0]):
+                            mejor = (sc, v, t)
+                t += EMOCION_PASO_S
+    if mejor is None:
+        return False
+    elegidas[i] = (mejor[1], mejor[2], dur)
+    return True
+
+
 def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", log=print, nombre_archivo=None,
           nombre_xv="", frase="", con_texto=True, con_destellos=True, con_fundidos=True):
     """Arma la linea de la plantilla y deja su render en cola. Devuelve el nombre de la linea."""
@@ -2032,6 +2144,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             n_cerca, "" if n_cerca == 1 else "s", "" if n_cerca == 1 else "s"))
     # 2) el final con logo: la foto / el plano del final de siempre
     final_f = int(round(float(info.get("dur") or 0) * fps)) - pos_f
+    final_desde = pos_f if (final_f > fps and final is not None) else None
     if final_f > fps and final is not None:
         r_fin = (final.get("item") or {}).get("ruta") or ""
         if r_fin and (final.get("item") or {}).get("tipo") == "foto":
@@ -2052,6 +2165,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                                               "recordFrame": st + pos_f + hecho}]) or []
                     if not r or r[0].GetDuration() < 1:
                         break
+                    try:                           # (2-dic, VISTO: la foto 3:2 salía con barras negras a los lados)
+                        if not r[0].SetProperties({"Scaling": resolve.SCALE_FILL}):
+                            r[0].SetProperty("Scaling", resolve.SCALE_FILL)
+                    except Exception:
+                        pass
                     primero = primero or r[0]
                     hecho += r[0].GetDuration()
                     puestos.append((r[0], {"entra": "fundido" if r[0] is primero else "corte"}))
@@ -2093,6 +2211,13 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     t_tit = TITULO_INI_S
     try:
         p1, p2 = _textos(g, tipo_evento, nombre_xv, frase, analisis)
+        try:                                      # (2-dic) los títulos del pack con el nombre, la fecha y la frase
+            perfil_p = g["cargar_perfil"](tipo_evento) or {}
+            g["DATOS_PACK"].update(nombres=nombre_xv or p1 or "", fecha=str(analisis.get("fecha") or "")[:10] or None,
+                                   lugar="", subtitulo=(perfil_p.get("frase") or "").replace("{nombre}",
+                                                                                             nombre_xv).strip())
+        except Exception:
+            pass
         # (30-nov) donde la referencia tiene texto de edicion (plantilla_ref.textos_de_la_referencia), ahi va el titulo
         grupos_t = []
         # el titulo es el texto que mas veces aparece (los nombres); los demas pueden ser letreros que la IA leyo
@@ -2131,9 +2256,19 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                         vistas |= g["claves_pieza"]({"item": it_c, "tipo": it_c.get("tipo"), "ini": a0_c,
                                                      "dur_f": d0_c * fps}, fps)
                 return g["frase_para"]([texto_c], set(), vistas) is not None
+            # (2-dic, «pule los captions; aprovecha los plugins de mWedding») el bloque del nombre (el nombre y lo que lo
+            # acompaña) con el título del pack, con su velo: nada de recortes de la referencia sobre el nombre nuevo
+            png_n = g["png_texto"](mp, root, bool(info.get("vertical", True))) if _hay_pack() else None
+
+            def poner_nombre(ini_n, dur_n, pt_n):
+                if png_n is None:
+                    return False
+                return bool(g["nuevo_texto"](tl, mp, png_n, pt_n, ini_n, dur_n, "TEXTO NOMBRE XV",
+                                             nombre_xv or p1 or "", p2 if nombre_xv else "", False, fps))
             n_cap = edicion_ref.poner_captions(tl, mp, _carpeta(mp, efe_c, "CAPTIONS"), info, fps,
                                                nombre_xv or p1 or "", log,
-                                               encaja=encaja if "frase_para" in g else None)
+                                               encaja=encaja if "frase_para" in g else None,
+                                               nombre_real=bool(nombre_xv), poner_nombre=poner_nombre)
             if n_cap:
                 titulo = "captions de la referencia (%d líneas)" % n_cap
                 p1 = ""                            # el título del programa ya no va
@@ -2245,6 +2380,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     destellos += 1
                 continue
             cortes_destello.append(it.GetStart() - st)
+    try:
+        _entrada_y_final(tl, mp, root, g, info, fps, st, final_desde, con_texto, nombre_xv, frase, tipo_evento, analisis,
+                         log)
+    except Exception as ex:
+        log("  plantilla: sin fundidos de entrada y salida (%s)" % ex)
     if con_destellos and not _hay_pack():            # (1.9.10) los destellos que la referencia tiene DENTRO de una toma
         #                                              (1.9.39: con el pack, ni overlays ni flashes viejos)
         for s_d in info.get("destellos") or []:

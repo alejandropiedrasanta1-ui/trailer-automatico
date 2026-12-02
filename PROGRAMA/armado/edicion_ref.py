@@ -1153,9 +1153,14 @@ def _mejor_fuente(texto, estilo, bw, bh, forma=None):
     return (mejor[1], mejor[2]) if mejor else ("Montserrat-SemiBold.ttf", bh)
 
 
+SOMBRA = 0.45                  # (2-dic, «pule los captions») lo oscuro de la sombra suave detrás de cada línea: se lee
+#                                sobre cualquier toma (en la Plantilla 3, blanco sobre gente y luces no se leía). Es la
+#                                tinta desenfocada en el PNG, NO la herramienta Shadow de Fusion
+
+
 def png_linea(cap, ancho, alto, texto=None, fuente=None):
     """El PNG transparente (ancho x alto) con la línea en su sitio. Devuelve su ruta (en DATOS/textos/captions)."""
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFilter
     texto = texto or cap["texto"]
     x1, y1, x2, y2 = cap["caja"]
     bw, bh = (x2 - x1) * ancho, (y2 - y1) * alto
@@ -1169,7 +1174,7 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
     else:
         nombre, tam = _mejor_fuente(texto, cap.get("estilo") or "normal", bw, bh,
                                     cap.get("forma") if texto == cap.get("texto") else None)
-    clave = hashlib.md5(json.dumps([4, cap, ancho, alto, texto, nombre, round(tam, 1)], sort_keys=True,
+    clave = hashlib.md5(json.dumps([5, SOMBRA, cap, ancho, alto, texto, nombre, round(tam, 1)], sort_keys=True,
                                    ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
     carpeta = os.path.join(rutas.DATOS, "textos", "captions")
     os.makedirs(carpeta, exist_ok=True)
@@ -1177,10 +1182,13 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
     if os.path.isfile(ruta):
         return ruta
     img = Image.new("RGBA", (int(ancho), int(alto)), (0, 0, 0, 0))
-    dib = ImageDraw.Draw(img)
-    if cap.get("fondo") and cap.get("caja_fondo"):
+    con_fondo = bool(cap.get("fondo") and cap.get("caja_fondo"))
+    if con_fondo:
         fx1, fy1, fx2, fy2 = cap["caja_fondo"]
-        dib.rectangle([fx1 * ancho, fy1 * alto, fx2 * ancho, fy2 * alto], fill=_hex(cap["fondo"], (0, 0, 0)) + (255,))
+        ImageDraw.Draw(img).rectangle([fx1 * ancho, fy1 * alto, fx2 * ancho, fy2 * alto],
+                                      fill=_hex(cap["fondo"], (0, 0, 0)) + (255,))
+    capa = Image.new("RGBA", (int(ancho), int(alto)), (0, 0, 0, 0))     # las letras, aparte (para su sombra)
+    dib = ImageDraw.Draw(capa)
     f = _fuente(nombre, tam)
     x0, y0, w, h = _medida(f, texto)
     cx, cy = (x1 + x2) / 2.0 * ancho, (y1 + y2) / 2.0 * alto
@@ -1203,17 +1211,69 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
             x += aw + extra
     else:
         dib.text((cx - w / 2.0 - x0, cy - h / 2.0 - y0), texto, font=f, fill=color)
+    if SOMBRA > 0 and not con_fondo:             # la sombra suave: la tinta, oscura y desenfocada, debajo
+        a = capa.getchannel("A").filter(ImageFilter.GaussianBlur(max(2.0, tam * 0.12)))
+        a = a.point(lambda v: int(min(255, v * 1.6) * SOMBRA))
+        sombra = Image.new("RGBA", capa.size, (0, 0, 0, 0))
+        sombra.putalpha(a)
+        img = Image.alpha_composite(img, sombra)
+    img = Image.alpha_composite(img, capa)
     img.save(ruta)
     return ruta
 
 
-def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, encaja=None):
+def bloques_nombre(caps):
+    """(2-dic) {id(línea): número de bloque} de las líneas que van con un NOMBRE: la del nombre y las que la acompañan
+    (a la vez en pantalla y pegadas arriba o abajo, como «MI QUINCEAÑERO:» encima de «Damaris»)."""
+    bloque, k = {}, 0
+    for n in [c for c in caps if c.get("nombre")]:
+        if id(n) in bloque:
+            continue
+        bloque[id(n)] = k
+        a0, a1 = float(n["ini"]), float(n["fin"])
+        y0, y1 = float(n["caja"][1]), float(n["caja"][3])
+        for c in caps:
+            if c is n or id(c) in bloque:
+                continue
+            b0, b1 = float(c["ini"]), float(c["fin"])
+            junto = min(a1, b1) - max(a0, b0) >= 0.5 * min(a1 - a0, b1 - b0)
+            cerca = float(c["caja"][1]) <= y1 + 0.1 and float(c["caja"][3]) >= y0 - 0.1
+            if junto and cerca:
+                bloque[id(c)] = k
+        k += 1
+    return bloque
+
+
+def fuente_del_nombre(caps):
+    """(2-dic, VISTO en la Plantilla 3: el nombre salía en una letra distinta en cada bloque) la fuente que mejor iguala
+    las letras del nombre ORIGINAL de la referencia (su forma medida): la misma para todos los nombres. O None."""
+    for c in caps:
+        if c.get("nombre") and c.get("forma") and c.get("texto"):
+            x1, y1, x2, y2 = c["caja"]
+            try:
+                return _mejor_fuente(c["texto"], c.get("estilo") or "cursiva", (x2 - x1) * 1920.0, (y2 - y1) * 1080.0,
+                                     c["forma"])[0]
+            except Exception:
+                return None
+    return None
+
+
+def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, encaja=None, nombre_real=True,
+                   poner_nombre=None):
     """Los captions de la referencia en la pista CAPTIONS (encima de todo). Devuelve cuántas líneas quedaron.
     (1.9.41, la persona: «dices "mi primer vals" y muestras un pastel») encaja(texto, ini_s, fin_s): False = esa línea
-    nombra un momento que NO se ve en las tomas de este evento puestas debajo: no va (ni su recorte)."""
+    nombra un momento que NO se ve en las tomas de este evento puestas debajo: no va (ni su recorte).
+    (2-dic, «pule los captions; aprovecha los plugins de mWedding») el BLOQUE del nombre (bloques_nombre) va entero con
+    poner_nombre(cuadro, duración, pista) —el título del pack, con su velo— si se da y quedó; si no, el nombre con una
+    sola letra (fuente_del_nombre) y lo que lo acompaña como texto: NUNCA el recorte de la referencia (arrastraba trazos
+    del nombre de la otra persona: el arco de la «D» de «Damaris» sobre «Mis XV años»). nombre_real=False (el título
+    genérico «Mis XV años»): lo que acompaña al nombre («MI QUINCEAÑERO:») no va."""
     caps = info.get("captions") or []
     if not caps:
         return 0
+    bloque = bloques_nombre(caps) if nombre_evento else {}
+    fuente_n = fuente_del_nombre(caps) if bloque else None
+    hechos_bloque = set()
     try:
         ancho, alto = int(tl.GetSetting("timelineResolutionWidth")), int(tl.GetSetting("timelineResolutionHeight"))
     except Exception:
@@ -1284,6 +1344,23 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
     mp.SetCurrentFolder(carpeta_mp)
     recortados = 0
     for cap in sorted(caps, key=lambda c: float(c["ini"])):
+        b = bloque.get(id(cap))
+        if b is not None and poner_nombre is not None:
+            if b in hechos_bloque:
+                continue
+            del_b = [c for c in caps if bloque.get(id(c)) == b]
+            ini_b = int(round(min(float(c["ini"]) for c in del_b) * fps))
+            fin_b = max(ini_b + 2, int(round(max(float(c["fin"]) for c in del_b) * fps)))
+            try:
+                if poner_nombre(ini_b, fin_b - ini_b, pista_para(ini_b, fin_b)):
+                    hechos_bloque.add(b)
+                    hechos += 1
+                    continue
+            except Exception as ex:
+                log("  título del nombre no puesto con el pack (%s): va como texto." % ex)
+            poner_nombre = None                   # no quedó: este y los demás bloques, como texto
+        if b is not None and not cap.get("nombre") and not nombre_real:
+            continue                              # «MI QUINCEAÑERO:» encima de «Mis XV años»: sobra
         texto = nombre_evento if cap.get("nombre") and nombre_evento else cap["texto"]
         if encaja is not None and not cap.get("nombre") and cap.get("texto"):
             try:
@@ -1297,7 +1374,7 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
         pt = pista_para(ini_f, fin_f)
         try:
             # (1.9.30, «replícalos tal cual») si no lleva el nombre del evento, el recorte de la propia referencia
-            if cap.get("recorte") and not (cap.get("nombre") and nombre_evento):
+            if cap.get("recorte") and not (cap.get("nombre") and nombre_evento) and b is None:
                 if poner_secuencia(cap, pt) is not None:
                     hechos += 1
                     recortados += 1
@@ -1313,7 +1390,8 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
                         ini_f += PARPADEO_F
             fades = {"FadeIn": int(round(float(cap.get("entra") or 0) * fps)) if not cap.get("parpadeo") else 0,
                      "FadeOut": int(round(float(cap.get("sale") or 0) * fps))}
-            if poner_png(png_linea(cap, ancho, alto, texto), ini_f, fin_f - ini_f, fades, pt) is not None:
+            fu = fuente_n if (cap.get("nombre") and nombre_evento and fuente_n) else None
+            if poner_png(png_linea(cap, ancho, alto, texto, fu), ini_f, fin_f - ini_f, fades, pt) is not None:
                 hechos += 1
         except Exception as ex:
             log("  caption «%s» no se puso: %s" % (cap.get("texto"), ex))
