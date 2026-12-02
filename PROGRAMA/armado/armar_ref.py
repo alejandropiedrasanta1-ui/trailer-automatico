@@ -2113,7 +2113,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     except Exception:
         pass
     project.SetRenderSettings({"SelectAllFrames": False, "MarkIn": st, "MarkOut": st + total - 1, "TargetDir": salida,
-                               "CustomName": nombre_archivo or rutas.nombre_video(nombre), "FormatWidth": ancho,
+                               "CustomName": nombre_archivo or rutas.nombre_entrega(nombre, float(info.get("dur") or 0) / 60.0),  # 1.9.41
+                               "FormatWidth": ancho,
                                "FormatHeight": alto})
     en_cola = bool(project.AddRenderJob())
     if info.get("vertical", True):

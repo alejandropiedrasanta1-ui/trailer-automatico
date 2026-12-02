@@ -385,6 +385,8 @@ def es_video_plantilla(nombre_archivo):
     """True si ese video terminado es de plantilla: «PLANTILLA 1 VERTICAL - 2026-11-15», «DESCARGA 5 VERTICAL - …»."""
     import re
     n = os.path.splitext(os.path.basename(str(nombre_archivo)))[0].upper()
+    if n.startswith(("TRAILER FINAL ", "VIDEO LARGO ")):    # (1.9.41) los de las versiones del programa
+        return False
     # (26-nov) y los de hoy: «MI BODA 3», «ANA Y LUIS 3» (titulo_videos + el número de la plantilla)
     return not n.startswith("VIDEO FINAL") and bool(
         re.search(r" (VERTICAL|HORIZONTAL) - \d{4}-\d{2}-\d{2}$", n) or re.search(r"\S \d+$", n))
@@ -413,6 +415,63 @@ def titulo_videos():
     except (OSError, ValueError):
         pass
     return _TITULO["v"]
+
+
+LARGO_DESDE_MIN = 10      # (1.9.41) de 10 min en adelante es «VIDEO LARGO»; menos, «TRAILER FINAL»
+_ENTREGA = {"mt": None, "v": {}}
+
+
+def _versiones_entrega():
+    try:
+        mt = os.path.getmtime(ESTADO)
+        if mt != _ENTREGA["mt"]:
+            import json
+            with open(ESTADO, encoding="utf-8") as f:
+                _ENTREGA["v"] = json.load(f).get("versiones_entrega") or {}
+            _ENTREGA["mt"] = mt
+    except (OSError, ValueError):
+        pass
+    return _ENTREGA["v"]
+
+
+def nombre_entrega(nombre_linea, minutos=None):
+    """(1.9.41, la persona: «al guardar el video debería decir TRAILER FINAL con el nombre de la festejada y si no le
+    pongo nombre dirá TRAILER FINAL MI BODA o MIS XV, sin importar si es de 1, 3 o 5 minutos; de 10 a 40 minutos, VIDEO
+    LARGO con el nombre o con MI BODA / MIS XV») El nombre del ARCHIVO del video (las lineas de DaVinci y los .drp
+    siguen con nombre_video). «… - 3min» -> «TRAILER FINAL ANA»; «… - 15min» -> «VIDEO LARGO ANA»; «… - VERTICAL 1min»
+    -> «TRAILER FINAL ANA VERTICAL»; una plantilla (minutos = lo que dura) igual. Si en el mismo armado salen dos del
+    mismo tipo (1 y 3 min, o una version y una plantilla), cada uno lleva lo suyo para no pisarse:
+    «TRAILER FINAL ANA (1 MIN)», «TRAILER FINAL ANA (PLANTILLA 1)»."""
+    import re
+    e = etiqueta_de(nombre_linea).upper()
+    plantilla = es_plantilla(nombre_linea)
+    ve = _versiones_entrega()
+    pls = [x for x in ve.get("plantillas") or [] if isinstance(x, dict)]
+    if plantilla:
+        base_p = e[:-len(" HORIZONTAL")] if e.endswith(" HORIZONTAL") else e
+        vertical = not e.endswith(" HORIZONTAL")
+        mio = next((x for x in pls if str(x.get("n", "")).upper() == base_p), None)
+        if minutos is None:
+            minutos = 30 if (mio or {}).get("largo") else 3
+        sufijo = base_p
+    else:
+        m = re.search(r"(\d+)\s*MIN", e)
+        if not m:
+            return nombre_video(nombre_linea)
+        minutos = int(m.group(1))
+        vertical = e.startswith("VERTICAL")
+        sufijo = "%d MIN" % minutos
+    largo = float(minutos) >= LARGO_DESDE_MIN
+    nombre = "%s %s%s" % ("VIDEO LARGO" if largo else "TRAILER FINAL", titulo_videos(), " VERTICAL" if vertical else "")
+
+    def mins(v):
+        x = re.search(r"(\d+)", str(v))
+        return int(x.group(1)) if x else 0
+    iguales = len({v for v in ve.get("vertical" if vertical else "horizontal") or [] if (mins(v) >= LARGO_DESDE_MIN) == largo})
+    iguales += sum(1 for x in pls if bool(x.get("vertical")) == vertical and bool(x.get("largo")) == largo)
+    if iguales > 1:
+        nombre += " (%s)" % sufijo
+    return limpiar_nombre(nombre, "TRAILER FINAL")
 
 
 def nombre_video(nombre_linea):

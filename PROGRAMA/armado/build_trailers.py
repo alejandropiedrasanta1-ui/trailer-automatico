@@ -5709,6 +5709,69 @@ def espaciar_textos(tl, ver, fps):
     return apagados
 
 
+# (1.9.41, la persona: «hay captions con incoherencias: dices "mi primer vals" y muestras un pastel») Una frase que
+# NOMBRA un momento solo va sobre planos donde se ve ese momento (lo que vieron CLIP/X-CLIP y la IA local, o el momento
+# en vivo de la pieza) y nunca sobre un plano que se ve claramente como OTRO momento (el pastel); las generales, con todo.
+FRASE_MOMENTO = ((r"\bvals\b", {"vals", "primer baile", "primer_baile"}),
+                 (r"\bbail", {"vals", "primer baile", "primer_baile", "baile"}),
+                 (r"\bpastel\b", {"pastel"}), (r"\bbrindis\b", {"brindis"}), (r"\banillo", {"anillos"}),
+                 (r"\bbes[oa]", {"beso"}), (r"\babraz", {"abrazo"}), (r"\bvotos\b", {"votos"}),
+                 (r"lagrim|\bllor", {"llanto", "lagrimas"}), (r"\baplau", {"aplausos"}))
+CLAVES_CONCRETAS = {"vals", "primer baile", "primer_baile", "baile", "pastel", "brindis", "anillos", "beso", "votos"}
+
+
+def _sin_tildes(s):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", str(s).lower()) if unicodedata.category(c) != "Mn")
+
+
+def claves_pieza(p, fps):
+    """(1.9.41) Los momentos que se ven en ese plano: claves de CLIP/X-CLIP (ia_tomas) y de la IA local (ia.instantes)
+    en el tramo usado de la toma (±1 s), y la clave del momento en vivo. En una foto, las de la foto entera."""
+    it = p.get("item") or {}
+    out = set()
+    if p.get("clave_vivo"):
+        out.add(str(p["clave_vivo"]).lower())
+    if p.get("tipo") == "foto" or p.get("ini") is None:
+        a, b = -1e9, 1e9
+    else:
+        a = float(p.get("ini") or 0.0) - 1.0
+        b = float(p.get("ini") or 0.0) + p.get("dur_f", 0) / float(fps or 30) + 1.0
+    for x in (it.get("ia_tomas") or {}).get("clave") or []:
+        try:
+            if a <= float(x[0]) <= b and float(x[2]) >= 0.65:
+                out.add(str(x[1]).lower())
+        except (TypeError, ValueError, IndexError):
+            pass
+    for x in (it.get("ia") or {}).get("instantes") or []:
+        try:
+            if a <= float(x[0]) <= b and x[2] is not False:
+                out |= {str(e).lower() for e in x[1] or []}
+        except (TypeError, ValueError, IndexError):
+            pass
+    return out
+
+
+def frase_para(lista, usadas, vistas):
+    """(1.9.41) La primera frase sin usar que va con lo que se ve (vistas = claves de los planos de debajo): las que
+    nombran un momento («Mi primer vals»), solo sobre ese momento y no sobre otro (el pastel); las generales, donde
+    sea. None si ninguna encaja (mejor sin frase que una que contradice la imagen)."""
+    concretas = {v for v in vistas if v in CLAVES_CONCRETAS}
+    for f in lista:
+        if f in usadas:
+            continue
+        pide = set()
+        for patron, claves in FRASE_MOMENTO:
+            if re.search(patron, _sin_tildes(f)):
+                pide |= claves
+        if pide:
+            if vistas & pide and not (concretas - pide):
+                return f
+            continue
+        return f                                 # una frase general («Una noche para recordar») va con todo
+    return None
+
+
 def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
     """Capitulo al empezar cada momento, frases repartidas dentro de cada momento (mas en las versiones
     largas) y 'gracias' antes de la tarjeta final (3 min o mas). Nunca encima de otro texto. evitar (1.8.7): los tramos
@@ -5802,14 +5865,25 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
         k = 0
         # (1.5.7) repartidas en lo que queda del momento DESPUES de su capitulo (antes podian quedar pegadas a el)
         u0 = z0 + int(dur_cap * fps) + m if nombre in caps else z0
+        ini_z = _inicios(piezas or [], z0)
+        usadas = set()
         for j in range(cuantas):
             centro = u0 + (j + 0.5) * (z1 - u0) / float(cuantas)
             for desv in sorted(range(-int((z1 - u0) / (2.0 * (cuantas + 1))), int((z1 - u0) / (2.0 * (cuantas + 1))) + 1,
                                      max(1, fps // 2)), key=abs):
                 a = al_corte(centro + desv - d / 2) + int(TRAS_CORTE_S * fps)
                 if u0 <= a and a + d <= z1 - fps and libre(a, a + d, sin_voz=True):
-                    if nuevo_texto(tl, mp, png, pt, a, d, "TEXTO FRASE %s %d" % (nombre, k + 1), lista[k], "", True, fps):
+                    # (1.9.41) la frase, segun lo que se ve debajo: «Mi primer vals» solo sobre el vals
+                    vistas = set()
+                    for p, i0 in zip(piezas or [], ini_z):
+                        if i0 < a + d and i0 + p.get("dur_f", 0) > a:
+                            vistas |= claves_pieza(p, fps)
+                    texto = frase_para(lista, usadas, vistas)
+                    if texto is None:
+                        continue                 # aqui no encaja ninguna: se prueba un poco mas alla
+                    if nuevo_texto(tl, mp, png, pt, a, d, "TEXTO FRASE %s %d" % (nombre, k + 1), texto, "", True, fps):
                         ocupado.append((a, a + d))
+                        usadas.add(texto)
                         n += 1
                         k += 1
                     break
@@ -7067,7 +7141,7 @@ def main():
                     if job.get("TimelineName") == nombre:
                         project.DeleteRenderJob(job.get("JobId"))
                 ajustes = {"SelectAllFrames": False, "MarkIn": st, "MarkOut": st + total_f - 1,
-                           "TargetDir": salida, "CustomName": rutas.nombre_video(nombre)}     # «VIDEO FINAL 1 MIN»
+                           "TargetDir": salida, "CustomName": rutas.nombre_entrega(nombre)}   # (1.9.41) «TRAILER FINAL ANA»
                 if tam_v:                        # el archivo sale en 9:16, del tamano de la linea
                     ajustes.update({"FormatWidth": tam_v[0], "FormatHeight": tam_v[1]})
                 # (1.9.3, Ajustes > «Entregar en 4K», MEDIDO: el mismo tiempo de render, 6,7 veces el peso y mas

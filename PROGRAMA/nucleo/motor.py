@@ -254,6 +254,15 @@ def _ya_renderizados(pend):
     return out
 
 
+def _entrega_vertical(version):
+    """(1.9.41) El VERTICAL que se suma solo tambien cuenta para el nombre de los archivos (rutas.nombre_entrega)."""
+    est = leer_estado()
+    ve = est.setdefault("versiones_entrega", {})
+    if version not in (ve.get("vertical") or []):
+        ve["vertical"] = list(ve.get("vertical") or []) + [version]
+        guardar_estado(est)
+
+
 def _guardar_proyecto(log=print):
     """Guarda el proyecto de DaVinci abierto (el del evento) para que lo armado sobreviva a un apagón."""
     try:
@@ -2317,7 +2326,7 @@ def encolar_render(project, tl, evento):
             project.DeleteRenderJob(job.get("JobId"))
     project.SetCurrentTimeline(tl)
     time.sleep(0.5)
-    ajustes = {"SelectAllFrames": True, "TargetDir": salida, "CustomName": rutas.nombre_video(nombre)}
+    ajustes = {"SelectAllFrames": True, "TargetDir": salida, "CustomName": rutas.nombre_entrega(nombre)}
     try:
         marcas = (tl.GetMarkInOut() or {}).get("video") or {}
         ini, fin = tl.GetStartFrame(), tl.GetEndFrame() - 1
@@ -2535,10 +2544,15 @@ def abrir_proyecto_video(resolve, evento, video, log=print, marcar=True):
     return p, tl
 
 
-def abrir_al_terminar(evento, log=print):
+def abrir_al_terminar(evento, log=print, solo=None):
     """(19-nov) Al entregar, DaVinci NO queda en EVENTOS CINEMA con las lineas de todos los eventos: queda en el
-    proyecto propio del primer video (el mas corto), con su unica linea en Edicion. Nunca rompe la entrega."""
+    proyecto propio del primer video (el mas corto), con su unica linea en Edicion. Nunca rompe la entrega.
+    (1.9.41, VISTO el 1-dic: se armo solo «HORIZONTAL 3» y DaVinci quedo en el «VIDEO FINAL HORIZONTAL 3 MIN» del 27-nov,
+    con los nodos viejos: la persona creyo que no se habia quitado el ruido) solo = las lineas de ESTE armado."""
     videos = videos_editables(evento)
+    if solo:
+        de_ahora = {rutas.nombre_video(t) for t in solo}
+        videos = [v for v in videos if v in de_ahora] or []
     if not videos or not os.path.exists(os.path.join(rutas.plantillas_evento(evento), videos[0] + ".drp")):
         return None                           # sin su .drp (fallo hacerlo): no se rehace aqui, se queda como esta
     try:
@@ -3045,7 +3059,7 @@ def plantillas_a_mp4(videos, log=print):
     import subprocess
     out = []
     for n, ok, r in videos:
-        if ok and r and r.lower().endswith(".mov") and rutas.es_video_plantilla(r):
+        if ok and r and r.lower().endswith(".mov") and (rutas.es_plantilla(n) or rutas.es_video_plantilla(r)):   # 1.9.41
             mp4 = os.path.splitext(r)[0] + ".mp4"
             # (19-nov, visto) al rearmar, el MP4 de antes podia estar abierto (reproductor, revision): se escribe
             # aparte y se cambia al final, con reintentos
@@ -3102,7 +3116,7 @@ def base_apagada():
     return bool(est.get("plantillas_trailer") or est.get("plantillas_largas") or est.get("plantillas_ref"))
 
 
-NOMBRE_TRES_MIN = "VIDEO FINAL 3 MIN"
+NOMBRE_TRES_MIN = "VIDEO FINAL 3 MIN"     # (1.9.41) ya no: el archivo sale como rutas.nombre_entrega
 
 
 def tres_como_referencia():
@@ -3234,6 +3248,17 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
     except (OSError, ValueError):
         analisis = am.leer_ultimo()
     log("== Plantillas: %s ==" % ", ".join(elegidas))
+    try:                                     # (1.9.41) para el nombre de cada archivo (rutas.nombre_entrega)
+        est_e = leer_estado()
+        ve = est_e.setdefault("versiones_entrega", {})
+        largas = set(est_.get("plantillas_largas") or [])
+        ve["plantillas"] = [{"n": n, "vertical": bool((infos.get(n) or {}).get("vertical", True)),
+                             "largo": n in largas or float((infos.get(n) or {}).get("dur") or 0) >= 60 * rutas.LARGO_DESDE_MIN}
+                            for n in elegidas if n in infos
+                            and not (n == PLANTILLA_TRAILER_2 and (tres_min or plantilla_trailer() == 2))]
+        guardar_estado(est_e)
+    except Exception as ex:
+        log("Aviso: nombres de las plantillas sin contar (%s)" % ex)
     etiquetas = []
     usar_proyecto_evento(evento)             # (1.9.39) en el proyecto del evento, con las versiones
     with CANDADO:
@@ -3261,7 +3286,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                     p = r.GetProjectManager().GetCurrentProject()
                 etiquetas.append(rutas.etiqueta_de(armar_ref.armar(
                     r, p, infos[n], evento, analisis, destino, tipo_evento, log,
-                    nombre_archivo=(NOMBRE_TRES_MIN if tres_min else "VIDEO FINAL PLANTILLA 2")
+                    nombre_archivo=rutas.nombre_entrega("%s - 3min" % evento)    # (1.9.41) «TRAILER FINAL ANA»
                     if n == PLANTILLA_TRAILER_2 else None,   # (1.9.6; 30-nov: el de 3 min)
                     nombre_xv=est_.get("nombre_xv") or "", frase=est_.get("frase") or "",
                     con_texto=est_.get("plantillas_texto", True) is not False,
@@ -3371,6 +3396,11 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     est = leer_estado()                      # (19-nov) se rearma: las lineas cambian y los proyectos por video viejos
     est.update({"editando": [], "editando_evento": None, "proyecto_video": None,      # ya no valen hasta el render
                 "marcas_ia": {}})
+    # (1.9.41) que versiones salen en este armado: si hay dos del mismo tipo (1 y 3 min), su archivo lleva la duracion
+    # (rutas.nombre_entrega: «TRAILER FINAL ANA (1 MIN)»); si hay una sola, solo «TRAILER FINAL ANA»
+    hz = [] if not any(f == "horizontal" for f, _ in pases) else list(op.get("solo") or VERSIONES)
+    est["versiones_entrega"] = {"horizontal": hz + (["3min"] if (tres_min or trailer_2) and "3min" not in hz else []),
+                                "vertical": [v for v in VERSIONES if v in (vertical or [])]}
     if est.get("terminado") and est.get("terminado") == est.get("evento"):
         est["terminado"] = ""                # «Editar» / «Renderizar lo editado» vuelven cuando salgan los videos
     guardar_estado(est)
@@ -3393,6 +3423,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                     if any(i.get("tipo") == "video" and not i.get("horizontal", True) and not i.get("descartar")
                            for i in am.leer_ultimo().get("items") or []):
                         pases.append(("vertical", ["1min"]))
+                        _entrega_vertical("1min")
                 continue
             if formato == "vertical":
                 log("== Formato vertical (9:16): lo vertical y lo horizontal recortado a lo importante ==")
@@ -3433,6 +3464,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                 if verticales:
                     log("Hay %d videos verticales: se arma tambien el VERTICAL 1 min." % len(verticales))
                     pases.append(("vertical", ["1min"]))
+                    _entrega_vertical("1min")
         if solo_ref:                             # (1.8.2) solo plantillas: el analisis y el evento, sin versiones
             rep = armar(log, **dict(op, solo=None, formato="horizontal", solo_analisis=True))
             if not rep:
@@ -3472,7 +3504,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         paso(97, "Proxies y plantillas para editar")
         preparar_edicion(evento, log, solo=[v[0] for v in salida["videos"] or []])
         renderizar.poner_revision_ia(log, paso)      # (18-nov) la IA reviso mientras se hacian las plantillas
-        abrir_al_terminar(evento, log)               # (19-nov) solo el proyecto del primer video, nada mas abierto
+        abrir_al_terminar(evento, log, solo=[v[0] for v in salida["videos"] or []])   # (1.9.41) de ESTE armado
         paso(100, "Listo")
         ok = [v for v in salida["videos"] if v[1]]
         log("== Terminado: %d de %d videos ==" % (len(ok), len(salida["videos"])))

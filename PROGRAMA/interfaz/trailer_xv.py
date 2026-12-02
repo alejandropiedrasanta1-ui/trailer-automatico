@@ -2049,8 +2049,10 @@ def app():
                 registro.info("Vista de la Plantilla 2: %s" % ex)
             try:
                 videos = [v for v in glob.glob(os.path.join(rutas.SALIDA, "EVENTO TERMINADO - *", "VIDEO TERMINADO",
-                                                            "VIDEO FINAL*.mov"))
-                          if re.search(r"VIDEO FINAL (HORIZONTAL )?(1|15|30) MIN\.mov$", v, re.I)]
+                                                            "*.mov"))
+                          if re.search(r"VIDEO FINAL (HORIZONTAL )?(1|15|30) MIN\.mov$", v, re.I)
+                          or (re.search(r"[\\/](TRAILER FINAL|VIDEO LARGO) [^\\/]*\.mov$", v, re.I)  # (1.9.41)
+                              and "VERTICAL" not in os.path.basename(v).upper())]
                 if videos:
                     vid = max(videos, key=os.path.getmtime)
                     jpg = os.path.join(rutas.DATOS, "vistas", "plantilla1.jpg")
