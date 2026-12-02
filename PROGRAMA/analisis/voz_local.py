@@ -23,26 +23,14 @@ SOLO_CPU = False
 _candado = threading.Lock()
 
 
+# (1-dic) Primero lo PROPIO (DATOS/ia/motor_voz y modelos/whisper, que el programa baja solo: ia_propia) y despues lo
+# de CineCaptions (motor_compat y la cache de Hugging Face)
 def _python():
-    if rutas.ES_MAC:
-        py = os.path.expanduser("~/Library/Application Support/CineCaptions/motor_compat/python/bin/python3.14")
-    else:
-        py = os.path.join(os.environ.get("LOCALAPPDATA", ""), "CineCaptions", "motor_compat", "python", "python.exe")
-    return py if os.path.exists(py) else None
+    return __import__("ia_propia").python_voz()
 
 
 def _snapshot():
-    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
-        os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
-    snaps = os.path.join(hub, "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", "snapshots")
-    try:
-        carpetas = sorted((os.path.join(snaps, d) for d in os.listdir(snaps)), key=os.path.getmtime, reverse=True)
-    except OSError:
-        return None
-    for c in carpetas:
-        if all(os.path.exists(os.path.join(c, f)) for f in ("model.bin", "config.json", "tokenizer.json")):
-            return c
-    return None
+    return __import__("ia_propia").modelo("whisper")
 
 
 def disponible():
@@ -79,7 +67,7 @@ def _arrancar(log=None):
             pass
         return False
     if log:
-        log("Voz: transcribiendo con Whisper (el de CineCaptions) en vez de DaVinci.")
+        log("Voz: transcribiendo con Whisper (%s) en vez de DaVinci." % __import__("ia_propia").origen(_python()))
     _m["proc"] = p
     import atexit
     atexit.register(apagar)

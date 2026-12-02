@@ -13,7 +13,7 @@ propios = [f for g in GRUPOS for f in glob.glob(os.path.join(PROG, g, "*.py"))]
 # los modulos tambien van como .py: build_trailers.py se ejecuta desde su archivo y carga los demas por ruta
 # (1.9.19) la licencia NO va como .py suelto (solo compilada dentro del programa): nadie la edita al lado del .exe
 datas = [(f, ".") for f in propios if os.path.basename(f) != "licencia.py"]
-for x in ("perfiles_evento.json", "version.txt", "LEEME.txt"):
+for x in ("perfiles_evento.json", "version.txt", "LEEME.txt", "ia.json"):     # ia.json: las IA que se bajan solas (ia_propia)
     datas.append((os.path.join(PROG, "config", x), "."))
 # (1.7) las piezas en QML (interfaz/qml) van junto a todo, en qml/
 datas.append((os.path.join(PROG, "interfaz", "qml"), "qml"))

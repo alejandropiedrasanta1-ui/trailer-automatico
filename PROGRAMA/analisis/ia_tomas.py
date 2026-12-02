@@ -110,58 +110,28 @@ def _modelo(nombre):
     return os.path.join(rutas.RECURSOS, "modelos", nombre)
 
 
+# (1-dic) Primero lo PROPIO (DATOS/ia: el motor y los modelos que el programa baja solo, ia_propia) y despues lo de
+# CineCaptions (motor_qwen y la cache de Hugging Face)
 def _python():
-    if rutas.ES_MAC:
-        py = os.path.expanduser("~/Library/Application Support/CineCaptions/motor_qwen/python/bin/python3.14")
-    else:
-        py = os.path.join(os.environ.get("LOCALAPPDATA", ""), "CineCaptions", "motor_qwen", "python", "python.exe")
-    return py if os.path.exists(py) else None
+    return __import__("ia_propia").python_torch()
 
 
 def _clip_snapshot():
-    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
-        os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
-    snaps = os.path.join(hub, "models--openai--clip-vit-large-patch14", "snapshots")
-    try:
-        carpetas = sorted((os.path.join(snaps, d) for d in os.listdir(snaps)), key=os.path.getmtime, reverse=True)
-    except OSError:
-        return None
-    for c in carpetas:
-        if all(os.path.exists(os.path.join(c, f)) for f in ("model.safetensors", "config.json", "tokenizer.json")):
-            return c
-    return None
+    return __import__("ia_propia").modelo("clip")
 
 
 def _siglip_snapshot():
-    """(1.9.28) SigLIP 2 en la cache de Hugging Face (google/siglip2-base-patch16-224, 1,5 GB) o None."""
-    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
-        os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
-    snaps = os.path.join(hub, "models--google--siglip2-base-patch16-224", "snapshots")
-    try:
-        carpetas = sorted((os.path.join(snaps, d) for d in os.listdir(snaps)), key=os.path.getmtime, reverse=True)
-    except OSError:
-        return None
-    for c in carpetas:
-        if all(os.path.exists(os.path.join(c, f)) for f in ("model.safetensors", "config.json")):
-            return c
-    return None
+    """(1.9.28) SigLIP 2 (google/siglip2-base-patch16-224, 1,5 GB) o None."""
+    return __import__("ia_propia").modelo("siglip")
 
 
-def _snapshot_hf(repo, archivos):
-    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
-        os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
-    snaps = os.path.join(hub, repo, "snapshots")
-    try:
-        carpetas = sorted((os.path.join(snaps, d) for d in os.listdir(snaps)), key=os.path.getmtime, reverse=True)
-    except OSError:
-        return None
-    return next((c for c in carpetas if all(os.path.exists(os.path.join(c, f)) for f in archivos)), None)
+def _wavlm_snapshot():
+    return __import__("ia_propia").modelo("wavlm")
 
 
 def con_voces():
     """(1.9.28) Huella de voz (WavLM x-vector, hablantes.py) disponible."""
-    return bool(_python() and _clip_snapshot()
-                and _snapshot_hf("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")))
+    return bool(_python() and _clip_snapshot() and _wavlm_snapshot())
 
 
 def huellas_voz(audios):
@@ -250,12 +220,12 @@ def _arrancar_ya(log=None):
         libs = vision_ia._libs_gemma(py, log)               # la misma carpeta con Pillow que usa Gemma
     except Exception:
         libs = None
-    if not libs:
+    if libs is None:
         return False
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONIOENCODING="utf-8")
     try:
         sig = _siglip_snapshot() if os.environ.get("TRAILER_SIGLIP") != "0" else None
-        wav = _snapshot_hf("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json"))
+        wav = _wavlm_snapshot()
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
                               "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
                              + (["--cpu"] if CLIP_CPU else []) + (["--siglip", sig] if sig else [])

@@ -53,6 +53,7 @@ App PySide6 (Python 3.14; versión en `PROGRAMA/config/version.txt`) que arma tr
 - **analisis-seguro**: Análisis que no se pierde: metadatos, guardado, flujo NTFS, buscar.py
 - **permisos**: Popup de permisos al abrir (Windows y Mac)
 - **licencia**: Licencia: claves TA- de cinemaproductions.shop (activar, verificar firmado, 2 equipos, 7 días sin internet)
+- **ia-descarga**: IA grandes por defecto: el programa baja solo su motor Python y los modelos (Gemma 4, CLIP, SigLIP 2, WavLM, Whisper) a DATOS/ia
 - **ia-tomas**: IA de las tomas: belleza CLIP+LAION, momentos clave por texto, emoción en caras (HSEmotion), voz con Whisper
 <!-- MAPA:FIN -->
 

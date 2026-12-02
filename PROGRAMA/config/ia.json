@@ -1,0 +1,423 @@
+{
+ "version": 1,
+ "base": "https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/download/ia-1/",
+ "paquetes": [
+  {
+   "id": "motor",
+   "que": "Motor de IA (Python + PyTorch)",
+   "carpeta": "motor",
+   "licencia": "PSF, BSD (PyTorch), Apache-2.0 (transformers), MIT (faster-whisper); NVIDIA CUDA runtime redistribuible (ruedas de PyTorch)",
+   "variantes": {
+    "win-cuda": {
+     "archivo": "motor-win-cuda.zip",
+     "formato": "zip",
+     "tam": 2195489681,
+     "sha256": "475b46335b72cc5986facbe85ce101d2778823f168c788a8c04653d000b87fdf",
+     "fuentes": [
+      {
+       "partes": [
+        {
+         "url": "motor-win-cuda.zip.p00",
+         "tam": 1992294400,
+         "sha256": "953ea515db956408c42931ed7d861b0612ffa208f063756fa8768ba58d81ac55"
+        },
+        {
+         "url": "motor-win-cuda.zip.p01",
+         "tam": 203195281,
+         "sha256": "5abce6f8e283852f0990d90bee7ec83e42789732b8081a720ae59c64102a5088"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "motor_voz",
+   "que": "Motor de la voz (Python + faster-whisper)",
+   "carpeta": "motor_voz",
+   "licencia": "PSF, BSD (PyTorch), Apache-2.0 (transformers), MIT (faster-whisper); NVIDIA CUDA runtime redistribuible (ruedas de PyTorch)",
+   "variantes": {
+    "win-cuda": {
+     "archivo": "motor_voz-win-cuda.zip",
+     "formato": "zip",
+     "tam": 131026278,
+     "sha256": "b37fc7669680e04a39b337751391f31f90b6d3fdc346cff272980b1886845a89",
+     "fuentes": [
+      {
+       "partes": [
+        {
+         "url": "motor_voz-win-cuda.zip.p00",
+         "tam": 131026278,
+         "sha256": "b37fc7669680e04a39b337751391f31f90b6d3fdc346cff272980b1886845a89"
+        }
+       ]
+      }
+     ]
+    },
+    "win-cpu": {
+     "archivo": "motor_voz-win-cuda.zip",
+     "formato": "zip",
+     "tam": 131026278,
+     "sha256": "b37fc7669680e04a39b337751391f31f90b6d3fdc346cff272980b1886845a89",
+     "fuentes": [
+      {
+       "partes": [
+        {
+         "url": "motor_voz-win-cuda.zip.p00",
+         "tam": 131026278,
+         "sha256": "b37fc7669680e04a39b337751391f31f90b6d3fdc346cff272980b1886845a89"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "clip",
+   "que": "CLIP L/14 (belleza y momentos)",
+   "requiere": "motor",
+   "licencia": "MIT",
+   "origen": "https://huggingface.co/openai/clip-vit-large-patch14 (revision 32bd64288804d66eefd0ccbe215aa642df71cc41)",
+   "archivos": [
+    {
+     "nombre": "config.json",
+     "tam": 4519,
+     "sha256": "8a09b467700c58138c29d53c605b34ebc69beaadd13274a8a2af8ad2c2f4032a",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "merges.txt",
+     "tam": 524619,
+     "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/merges.txt"
+      }
+     ]
+    },
+    {
+     "nombre": "model.safetensors",
+     "tam": 1710540580,
+     "sha256": "a2bf730a0c7debf160f7a6b50b3aaf3703e7e88ac73de7a314903141db026dcb",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "preprocessor_config.json",
+     "tam": 316,
+     "sha256": "910e70b3956ac9879ebc90b22fb3bc8a75b6a0677814500101a4c072bd7857bd",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/preprocessor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "special_tokens_map.json",
+     "tam": 389,
+     "sha256": "f8c0d6c39aee3f8431078ef6646567b0aba7f2246e9c54b8b99d55c22b707cbf",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/special_tokens_map.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 2224003,
+     "sha256": "a83e0809aa4c3af7208b2df632a7a69668c6d48775b3c3fe4e1b1199d1f8b8f4",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer_config.json",
+     "tam": 905,
+     "sha256": "deef455e52fa5e8151e339add0582e4235f066009601360999d3a9cda83b1129",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/tokenizer_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "vocab.json",
+     "tam": 961143,
+     "sha256": "3f0c4f7d2086b61b38487075278ea9ed04edb53a03cbb045b86c27190fa8fb69",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/vocab.json"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "siglip",
+   "que": "SigLIP 2 (momentos)",
+   "requiere": "motor",
+   "licencia": "Apache-2.0",
+   "origen": "https://huggingface.co/google/siglip2-base-patch16-224 (revision 75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2)",
+   "archivos": [
+    {
+     "nombre": "config.json",
+     "tam": 253,
+     "sha256": "fe8b5fe6d5734360678fd71c11c21e1ea3364bd8598d34295d9206335973ffd7",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "model.safetensors",
+     "tam": 1500800904,
+     "sha256": "612923381c76ec5a9bed335d1c48827e3f2e506ac31b044b63b2031fadee6a0b",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "preprocessor_config.json",
+     "tam": 394,
+     "sha256": "9b36b57ebaf20f09bf4c22100ccc21877ea6bfe5aead0c00c59f8af8ccefacfc",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/preprocessor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "special_tokens_map.json",
+     "tam": 636,
+     "sha256": "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/special_tokens_map.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 34363039,
+     "sha256": "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.model",
+     "tam": 4241003,
+     "sha256": "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/tokenizer.model"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer_config.json",
+     "tam": 47164,
+     "sha256": "14afe629fe4959b9e0d51e1852b8d9f7ad074f90a1a7125a4fcdd17f06e78fc8",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/tokenizer_config.json"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "wavlm",
+   "que": "WavLM (huella de voz)",
+   "requiere": "motor",
+   "licencia": "MIT",
+   "origen": "https://huggingface.co/microsoft/wavlm-base-plus-sv (revision feb593a6c23c1cc3d9510425c29b0a14d2b07b1e)",
+   "archivos": [
+    {
+     "nombre": "config.json",
+     "tam": 58639,
+     "sha256": "c6ac8c0ce55b18d4612677931036fe5ce78093e87361c552a173f00a0bb07514",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/microsoft/wavlm-base-plus-sv/resolve/feb593a6c23c1cc3d9510425c29b0a14d2b07b1e/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "preprocessor_config.json",
+     "tam": 215,
+     "sha256": "99272fe8ccfab114b68b478681ea47ee3a1ce62bb788cb92dd6e4f69fb1f1da2",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/microsoft/wavlm-base-plus-sv/resolve/feb593a6c23c1cc3d9510425c29b0a14d2b07b1e/preprocessor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "pytorch_model.bin",
+     "tam": 404547053,
+     "sha256": "e906bce2fa42fb497a1d1a9ecf81548adb7e03b12a5644e32d2f42f0d6500fad",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/microsoft/wavlm-base-plus-sv/resolve/feb593a6c23c1cc3d9510425c29b0a14d2b07b1e/pytorch_model.bin"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "whisper",
+   "que": "Whisper large-v3-turbo (la voz)",
+   "requiere": "motor_voz",
+   "licencia": "MIT",
+   "origen": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo (revision 0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf)",
+   "archivos": [
+    {
+     "nombre": "config.json",
+     "tam": 2263,
+     "sha256": "b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "model.bin",
+     "tam": 1617884929,
+     "sha256": "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/model.bin"
+      }
+     ]
+    },
+    {
+     "nombre": "preprocessor_config.json",
+     "tam": 340,
+     "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/preprocessor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 2710337,
+     "sha256": "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "vocabulary.json",
+     "tam": 1068114,
+     "sha256": "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/vocabulary.json"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "gemma",
+   "que": "Gemma 4 E4B (la IA que ve las tomas)",
+   "requiere": "motor",
+   "licencia": "Apache-2.0",
+   "origen": "https://huggingface.co/google/gemma-4-E4B-it (revision 4ecc2ba63bcac23ba4a767fc87025b1450f84c9c)",
+   "archivos": [
+    {
+     "nombre": "chat_template.jinja",
+     "tam": 18569,
+     "sha256": "0a2c8073c878ab1da004bee933a998606537bbb62016310352c7285c3f01c5b5",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E4B-it/resolve/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/chat_template.jinja"
+      }
+     ]
+    },
+    {
+     "nombre": "config.json",
+     "tam": 5145,
+     "sha256": "33b10c02df3c2e8536cf323d29d53262aaa2f4d11dbe19bc729373fbe90295d4",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E4B-it/resolve/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "generation_config.json",
+     "tam": 208,
+     "sha256": "d4226bbe3117d2d253ba4609720ba82c6c4ce4627a9a6ae05387c78983ac03de",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E4B-it/resolve/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/generation_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "model.safetensors",
+     "tam": 15992595884,
+     "sha256": "cfbd3d2f1cd71bd471c37fe2bf8546d5028d41e5736f64e1ca6c6b8893125503",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E4B-it/resolve/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "processor_config.json",
+     "tam": 1689,
+     "sha256": "32bdf45d2ad4cc29a0822ddd157a182de76644f0419a6228d151495256e9813c",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E4B-it/resolve/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/processor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 32156428,
+     "sha256": "91d9cf86906f78e197021fda88214d448e5c120665d0243a8e776e046986c6bc",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E4B-it/resolve/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer_config.json",
+     "tam": 3082,
+     "sha256": "9f4fec4b1dc6ecddf8f4a92e9caea5971c0e67d81309f3f9066a2bee8c362633",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E4B-it/resolve/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/tokenizer_config.json"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

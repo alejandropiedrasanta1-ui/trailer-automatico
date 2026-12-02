@@ -1,0 +1,45 @@
+# Tráiler automático · CINEMA PRODUCTIONS
+# (1-dic) Arma los MOTORES de las IA grandes (Python 3.14 + PyTorch / faster-whisper) que el programa baja solo
+# (PROGRAMA/nucleo/ia_propia.py), en las maquinas de GitHub (red rapida; la Mac, en una Mac de verdad). Solo Windows y
+# Mac Apple Silicon. NO publica: deja en "Artifacts" las piezas (< 2 GB) y el ia.json de cada una. Despues, en la PC:
+#   python PROGRAMA/compilar/ia/preparar_ia.py juntar <ia.json de cada artifact>
+#   python PROGRAMA/compilar/ia/preparar_ia.py publicar --piezas <carpeta con todas las piezas>   (muestra el comando)
+# Actions > "Motores de IA" > Run workflow.
+name: Motores de IA
+on:
+  workflow_dispatch:
+jobs:
+  motor:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variante: win-cuda
+            runner: windows-latest
+            voz: true
+          - variante: win-cpu
+            runner: windows-latest
+            voz: false
+          - variante: mac-arm64
+            runner: macos-15
+            voz: true
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Motor de IA (torch)
+        run: python PROGRAMA/compilar/ia/preparar_ia.py motor ${{ matrix.variante }} --piezas piezas
+      - name: Motor de la voz (faster-whisper)
+        if: ${{ matrix.voz }}
+        run: python PROGRAMA/compilar/ia/preparar_ia.py motor ${{ matrix.variante }} --voz --piezas piezas
+      - name: Manifiesto de esta variante
+        run: python -c "import shutil; shutil.copy('PROGRAMA/config/ia.json', 'piezas/ia-${{ matrix.variante }}.json')"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: motor-${{ matrix.variante }}
+          path: piezas
+          retention-days: 7
+          compression-level: 0

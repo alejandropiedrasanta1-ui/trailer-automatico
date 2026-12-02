@@ -303,29 +303,19 @@ _gemma = {"url": None, "proc": None, "probado": 0.0, "no": os.environ.get("TRAIL
 
 
 def gemma_cinecaptions():
-    """(el Python del motor de CineCaptions, la carpeta de Gemma 4 E4B ya descargada) o None si falta algo."""
-    if rutas.ES_MAC:
-        py = os.path.expanduser("~/Library/Application Support/CineCaptions/motor_qwen/python/bin/python3.14")
-    else:
-        py = os.path.join(os.environ.get("LOCALAPPDATA", ""), "CineCaptions", "motor_qwen", "python", "python.exe")
-    if not os.path.exists(py):
-        return None
-    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
-        os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
-    snaps = os.path.join(hub, "models--google--gemma-4-E4B-it", "snapshots")
-    try:
-        carpetas = sorted((os.path.join(snaps, d) for d in os.listdir(snaps)), key=os.path.getmtime, reverse=True)
-    except OSError:
-        return None
-    for c in carpetas:
-        if all(os.path.exists(os.path.join(c, f)) for f in ("model.safetensors", "config.json", "tokenizer.json")):
-            return py, c
-    return None
+    """(el Python con torch, la carpeta de Gemma 4 E4B) o None si falta algo. (1-dic) Primero lo PROPIO (DATOS/ia, lo
+    que el programa baja solo: ia_propia) y despues lo de CineCaptions (motor_qwen y la cache de Hugging Face)."""
+    import ia_propia
+    py, snap = ia_propia.python_torch(), ia_propia.modelo("gemma")
+    return (py, snap) if py and snap else None
 
 
 def _libs_gemma(py, log=None):
     """La carpeta con Pillow para el servidor de Gemma (al motor de CineCaptions le falta, y CineCaptions no se toca):
-    se instala UNA vez, con el pip de ese Python, en los datos del programa. None si no se pudo."""
+    se instala UNA vez, con el pip de ese Python, en los datos del programa. None si no se pudo. El motor propio (DATOS/ia)
+    ya trae Pillow: "" (sin carpeta extra)."""
+    if __import__("ia_propia").es_propio(py):
+        return ""
     libs = os.path.join(rutas.DATOS, "ia_gemma", "libs")
     if os.path.isdir(os.path.join(libs, "PIL")):
         return libs
@@ -391,7 +381,7 @@ def _arrancar_gemma(log=None):
                 return False
             py, snap = hay
             libs = _libs_gemma(py, log)
-            if not libs:
+            if libs is None:
                 return False
             try:
                 _gemma["proc"] = _popen_ajeno([py, rutas.codigo("servidor_gemma.py"), "--puerto", str(PUERTO_GEMMA),
@@ -420,7 +410,8 @@ def modelo(log=None):
     if os.environ.get("TRAILER_VISION_MODELO") in (None, "", MODELO_GEMMA) and _arrancar_gemma(log):
         _estado["modelo"] = MODELO_GEMMA
         if log:
-            log("IA local para ver las tomas: Gemma 4 E4B (la de CineCaptions)")
+            log("IA local para ver las tomas: Gemma 4 E4B (%s)" % __import__("ia_propia").origen(
+                (gemma_cinecaptions() or ("",))[0]))
         return _estado["modelo"]
     try:
         tags = _pedir("/api/tags", timeout=1.5)
