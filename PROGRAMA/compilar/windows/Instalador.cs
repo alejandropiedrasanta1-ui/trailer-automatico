@@ -268,6 +268,48 @@ static class Instalador
 
     /// <summary>(1.9.44) Borra una carpeta de trabajo del instalador si esta; si no se puede, se queda (la proxima
     /// instalacion lo intenta otra vez).</summary>
+    // (2-dic) La version nueva (carpeta «desde», ya entera) encima de la instalada, archivo por archivo, cuando la carpeta
+    // no se puede cambiar entera (DaVinci tiene abiertos sonidos del programa). Primero se mira TODO: un archivo ocupado
+    // que no cambio (mismo tamaño) se deja; si uno ocupado cambio, no se copia nada y devuelve el motivo. null = hecho.
+    static string CopiarEncima(string desde, string hacia, IVista v)
+    {
+        List<string[]> pares = new List<string[]>();
+        List<string> mal = new List<string>();
+        int dejados = 0;
+        foreach (string x in Directory.GetFiles(desde, "*", SearchOption.AllDirectories))
+        {
+            string rel = x.Substring(desde.Length).TrimStart('\\', '/');
+            int corte = rel.IndexOfAny(new char[] { '\\', '/' });
+            string primero = corte < 0 ? rel : rel.Substring(0, corte);
+            if (primero.EndsWith(".x"))                // lo que la vuelta atras aparto con «.x»
+                rel = primero.Substring(0, primero.Length - 2) + rel.Substring(primero.Length);
+            string d = Path.Combine(hacia, rel);
+            if (File.Exists(d))
+            {
+                bool ocupado = false;
+                try { using (FileStream s = File.Open(d, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
+                catch { ocupado = true; }
+                if (ocupado)
+                {
+                    if (new FileInfo(d).Length == new FileInfo(x).Length) { dejados++; continue; }
+                    if (mal.Count < 3) mal.Add(rel);
+                    else if (mal.Count == 3) mal.Add("…");
+                    continue;
+                }
+            }
+            pares.Add(new string[] { x, d });
+        }
+        if (mal.Count > 0)
+            return "archivos ocupados que cambiaron: " + string.Join(", ", mal.ToArray());
+        foreach (string[] p in pares)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(p[1]));
+            File.Copy(p[0], p[1], true);
+        }
+        L(v, string.Format("Copiados encima {0} archivos; {1} abiertos en DaVinci, sin cambios, se dejaron.", pares.Count, dejados));
+        return null;
+    }
+
     static void Borrar(string carpeta)
     {
         try { if (Directory.Exists(carpeta)) Directory.Delete(carpeta, true); } catch { }
@@ -359,6 +401,7 @@ static class Instalador
             if (cerrados2 > 0) L(v, "Se cerró el programa abierto (" + cerrados2 + ").");
             Directory.CreateDirectory(vieja);
             List<string> cambiados = new List<string>();
+            bool encima = false;
             try
             {
                 foreach (string x in Directory.GetFileSystemEntries(nueva))
@@ -381,12 +424,28 @@ static class Instalador
                         try { Mover(antes, actual); } catch { }
                     }
                 }
+                // (2-dic, VISTO: con DaVinci abierto en el proyecto de un evento, sus sonidos del programa
+                // —_internal\recursos\audio, 22 archivos— quedan abiertos y la carpeta no se puede mover: la instalación
+                // fallaba siempre) se copia ENCIMA, archivo por archivo. Antes se comprueba todo: lo que DaVinci tiene
+                // abierto y no cambió se deja; si algo ocupado SÍ cambió, no se toca nada (sigue la anterior entera).
+                string falla = CopiarEncima(nueva, Destino, v);
+                if (falla != null)
+                {
+                    Borrar(nueva);
+                    try { if (Directory.GetFileSystemEntries(vieja).Length == 0) Directory.Delete(vieja); } catch { }
+                    throw new Exception("No se pudo cambiar a la versión nueva (" + ex.Message + "; " + falla + "). La " +
+                                        "versión anterior sigue instalada: cierra Tráiler automático y DaVinci Resolve y vuelve a instalar.");
+                }
+                encima = true;
+            }
+            if (encima)
+            {
+                L(v, "Versión nueva copiada encima de la anterior (DaVinci tenía abiertos archivos del programa).");
                 Borrar(nueva);
                 try { if (Directory.GetFileSystemEntries(vieja).Length == 0) Directory.Delete(vieja); } catch { }
-                throw new Exception("No se pudo cambiar a la versión nueva (" + ex.Message + "). La versión anterior " +
-                                    "sigue instalada: cierra Tráiler automático y vuelve a instalar.");
             }
-            L(v, "Versión anterior cambiada por la nueva.");
+            else
+                L(v, "Versión anterior cambiada por la nueva.");
             string previos = Path.Combine(Destino, "_recursos_previos");      // (de un instalador anterior cortado)
             int devueltos = 0;
             if (Directory.Exists(previos)) devueltos += DevolverRecursos(previos, Path.Combine(interno, "recursos"));

@@ -4478,6 +4478,32 @@ def adaptar_vertical(puestos, fps, items):
     return fijas, siguen
 
 
+def aereas_antes(planes, fps):
+    """(2-dic, MEDIDO: casi 3 min de la línea de 15 min con la IA mirando las aéreas mientras DaVinci ocupaba la tarjeta)
+    En el plan previo —sin DaVinci, con la tarjeta libre— la IA mira lo importante de cada plano de dron planeado; en el
+    armado enfocar() ya lo encuentra en la memoria de encuadre (vale lo visto a menos de 1 s). Devuelve cuántos miró."""
+    try:
+        enc = _modulo("encuadre")
+    except Exception:
+        return 0
+    t0, n = time.time(), 0
+    for _ver, _tpl, _intro, zonas in planes:
+        for _nombre, _z0, _z1, piezas in zonas:
+            for p in piezas:
+                it = p.get("item") or {}
+                if p.get("tipo") != "dron" or not it.get("ruta"):
+                    continue
+                try:
+                    enc.sujeto_aereo(it["ruta"], float(p.get("ini") or 0.0) + p["dur_f"] / (2.0 * fps))
+                    n += 1
+                except Exception:
+                    pass
+    if n and time.time() - t0 >= 2.0:
+        print("Aéreas: lo importante de %d planos de dron, visto antes de abrir DaVinci (%s)." % (
+            n, _min_seg(time.time() - t0)))
+    return n
+
+
 def enfocar(zonas, fps):
     """(1.8.7) El encuadre de quien habla (su cara, con la IA de caras: algo acercado la primera vez, mas cerca la
     segunda) y de las aereas (lo importante al centro, con la IA de vista). Pone p['encuadre'] = (zoom, pan, tilt);
@@ -6822,6 +6848,8 @@ def main():
     if plan.accidentales:
         reporte["accidentales"] = plan.accidentales
     if DRY_RUN:
+        if globals().get("SIN_RESOLVE") and not globals().get("SOLO_DEFINIR"):
+            aereas_antes(planes, fps)            # (2-dic) el plan previo: la IA mira las aéreas antes de abrir DaVinci
         return
 
     # ---------- respaldo ----------

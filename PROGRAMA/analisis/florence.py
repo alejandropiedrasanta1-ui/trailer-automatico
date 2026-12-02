@@ -127,6 +127,7 @@ def describir(pares, log=print):
 
 
 TRADUCIR_MAX = 120
+TRADUCIR_INTENTOS = 2
 
 
 def primera_oracion(texto):
@@ -144,7 +145,11 @@ def traducir(pares, log=print):
         import ia_local
     except Exception:
         return 0
-    pend = [d for d, _r in pares if (d.get("florence") or {}).get("en") and not d["florence"].get("es")]
+    # (2-dic, MEDIDO con el material ya analizado: 23 s de CADA armado en 16 frases que nunca quedaban traducidas —con la
+    # IA de vista cargada a la vez, Qwen3 no contestaba bien— y se volvían a pedir la vez siguiente) una frase que falló 2
+    # veces ya no se pide en cada armado (queda en inglés), y un lote que falla entero corta los demás de esta vez
+    pend = [d for d, _r in pares if (d.get("florence") or {}).get("en") and not d["florence"].get("es")
+            and int(d["florence"].get("es_intentos") or 0) < TRADUCIR_INTENTOS]
     if not pend or not ia_local.disponible():
         return 0
     # (1-dic, MEDIDO: 47 s cada 8 frases enteras, 34 min para 343 fotos) solo la PRIMERA oración (lo que se ve; el resto
@@ -156,10 +161,16 @@ def traducir(pares, log=print):
         for a in range(0, len(pend), 32):
             rutas.revisar_parada()
             lote = pend[a:a + 32]
+            bien = 0
             for d, t in zip(lote, ia_local.traducir([primera_oracion(d["florence"]["en"]) for d in lote], log)):
                 if t:
                     d["florence"] = dict(d["florence"], es=t)
                     n += 1
+                    bien += 1
+                else:
+                    d["florence"] = dict(d["florence"], es_intentos=int(d["florence"].get("es_intentos") or 0) + 1)
+            if not bien:
+                break
     finally:
         ia_local.soltar()
     if n and log:

@@ -51,6 +51,32 @@ PROMPT_AEREO = ('This is a drone shot of a wedding or quinceañera. Locate the M
                 'to 1000.')
 TIPO_AEREO = "aereo2"             # clave de la memoria (la de la pregunta de antes, «aereo», ya no se lee)
 NADA = ("nothing", "sky", "ground", "roof", "trees", "tree")
+# (2-dic, MEDIDO en una XV: UNA toma de dron con 125 preguntas guardadas, cada armado la cortaba en instantes nuevos
+# —los cortes al ritmo mueven el centro del plano décimas— y por cada uno la IA, con DaVinci abierto, tardaba de 4 s a
+# minutos: casi 3 min de la línea de 15 min «pensando») lo importante de una aérea no se mueve en un segundo: se pregunta
+# en el segundo entero más cercano y vale lo ya visto a AEREO_CERCA_S
+AEREO_PASO_S = 1.0
+AEREO_CERCA_S = 1.0
+HABLA_CERCA_S = 0.5               # quien habla o el sacerdote: su cara no cambia de sitio en medio segundo
+
+
+def _cercano(tipo, ruta, t, cerca):
+    """Lo ya guardado de ese archivo a menos de «cerca» segundos de t (el más cercano), o None si no hay."""
+    try:
+        pref = "%s|%s|%d|" % (tipo, os.path.basename(ruta), os.path.getsize(ruta))
+    except OSError:
+        return None
+    mejor, dist = None, cerca + 1e-6
+    with _candado:
+        for k, v in _leer().items():
+            if k.startswith(pref):
+                try:
+                    d = abs(float(k[len(pref):]) - float(t))
+                except ValueError:
+                    continue
+                if d <= dist:
+                    mejor, dist = k, d
+    return mejor
 
 
 def _leer():
@@ -127,7 +153,10 @@ def cara(ruta, t):
 
 def sujeto_aereo(ruta, t):
     """(cx, cy) de 0 a 1 de lo importante de una toma de dron en el segundo t, o None (nada claro o sin IA)."""
-    k = _clave(TIPO_AEREO, ruta, t)
+    k = _cercano(TIPO_AEREO, ruta, t, AEREO_CERCA_S)        # (2-dic) lo ya visto a menos de 1 s vale
+    if k is None:
+        t = round(float(t) / AEREO_PASO_S) * AEREO_PASO_S
+        k = _clave(TIPO_AEREO, ruta, t)
     with _candado:
         c = _leer()
         if k and k in c:
@@ -167,7 +196,7 @@ def sujeto_aereo(ruta, t):
 def aereo_vacio(ruta, t):
     """True si la IA ya miró esa aérea en el segundo t y no vio nada que valga (cielo, piso, techos, una pared)."""
     sujeto_aereo(ruta, t)
-    k = _clave(TIPO_AEREO, ruta, t)
+    k = _cercano(TIPO_AEREO, ruta, t, AEREO_CERCA_S) or _clave(TIPO_AEREO, ruta, t)
     with _candado:
         return bool(k) and _leer().get(k) == "nada"
 
@@ -264,7 +293,7 @@ def el_sacerdote(ruta, t):
     """(1.8.7) La cara del sacerdote (la voz de la ceremonia: el sermon, la bendicion de los anillos). Con el movimiento
     de la boca, en la entrega de anillos ganaba el novio; la IA de vista lo reconoce por la ropa (alba, estola) y la IA de
     caras da su cara dentro de esa caja. (cx, cy, alto) de 0 a 1, o None."""
-    k = _clave("cura2", ruta, t)
+    k = _cercano("cura2", ruta, t, HABLA_CERCA_S) or _clave("cura2", ruta, t)     # (2-dic) lo visto a < 0,5 s
     with _candado:
         c = _leer()
         if k and k in c:
@@ -326,7 +355,7 @@ def quien_habla(ruta, t):
     grande del cuadro se centraba al padrino mientras hablaba el sacerdote, y la IA de vista sola, con un cuadro, no
     sabia quien bendecia. Primero la boca que se mueve (_por_la_boca); si no esta clara, la IA de vista con una cara
     dentro de su caja (_por_la_ia)."""
-    k = _clave("habla5", ruta, t)
+    k = _cercano("habla5", ruta, t, HABLA_CERCA_S) or _clave("habla5", ruta, t)   # (2-dic) lo visto a < 0,5 s
     with _candado:
         c = _leer()
         if k and k in c:
