@@ -1268,6 +1268,14 @@ def _centrar_aereo(x, item, t, ancho, alto, dur_s=0.0):
         return False
 
 
+def _hay_pack():
+    try:
+        import packs
+        return packs.instalado()
+    except Exception:
+        return False
+
+
 def _transicion_pack(item, rol, dur):
     """(1.9.39, la persona: «ya no uses transiciones genéricas, usa esas») la transicion del pack de efectos (packs.py,
     mWedding) para ese rol; False sin pack o si DaVinci no la acepta (entonces va la de siempre)."""
@@ -1702,6 +1710,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     fundidos += 1
                     hecho, rol = True, "suave"
                     break
+                if _hay_pack():                        # (1.9.39) con el pack, nunca la generica
+                    continue
                 for al in ("center", "right", "left"):
                     try:
                         if it.AddTransition({"type": "Cross Dissolve", "category": "simple", "position": "start",
@@ -1727,6 +1737,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     negros += 1
                     hecho = True
                     break
+                if _hay_pack():                        # (1.9.39) con el pack, nunca la generica
+                    continue
                 for al in ("center", "right", "left"):
                     try:
                         if it.AddTransition({"type": "Dip To Color Dissolve", "category": "simple", "position": "start",
@@ -1739,8 +1751,13 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 if hecho:
                     break
         elif entra == "destello" and con_destellos:     # apagado en Material: corte seco
+            if _hay_pack():                  # (1.9.39) el destello del corte = el Brighten del pack (corto), no el overlay
+                if _transicion_pack(it, "luz", max(6, int(round(float(hueco.get("trans") or 0.3) * fps)))):
+                    destellos += 1
+                continue
             cortes_destello.append(it.GetStart() - st)
-    if con_destellos:                                # (1.9.10) los destellos que la referencia tiene DENTRO de una toma
+    if con_destellos and not _hay_pack():            # (1.9.10) los destellos que la referencia tiene DENTRO de una toma
+        #                                              (1.9.39: con el pack, ni overlays ni flashes viejos)
         for s_d in info.get("destellos") or []:
             cortes_destello.append(int(round(float(s_d) * fps)))
         # (1-dic, 1.9.29) los BLANCOS como flash blanco (edicion_ref.medir_destellos); los demás, la luz de siempre

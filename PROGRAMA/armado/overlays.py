@@ -22,8 +22,18 @@ DESTELLO_F, BRILLOS_F = 30, 96            # cuadros de cada overlay (24 por segu
 DESTELLO_OPACIDAD = 55.0                  # (1.9.28) % del destello de los cambios de momento (era 100)
 
 
+def con_pack():
+    """(1.9.39, la persona: «ya no uses ninguna de las transiciones u overlays viejos, usa solo estos») con el pack de
+    efectos instalado (packs.py) los overlays propios no van: la luz la ponen sus transiciones."""
+    try:
+        import packs
+        return packs.instalado()
+    except Exception:
+        return False
+
+
 def activos():
-    if os.environ.get("TRAILER_OVERLAYS", "") == "0" or not os.path.isdir(CARPETA):
+    if os.environ.get("TRAILER_OVERLAYS", "") == "0" or not os.path.isdir(CARPETA) or con_pack():
         return False
     try:
         import motor
@@ -65,7 +75,7 @@ def intro(resolve, tl, mp, carpeta_mp, tipo_intro, vertical, ini_f=0, log=print)
     pista LUZ, en «Pantalla», desde el primer cuadro de la intro (ini_f, desde el inicio de la linea). Es parte de la
     intro: va aunque los overlays esten apagados. Devuelve True si quedo."""
     ruta = os.path.join(CARPETA, "INTRO_%s_%s.mp4" % (str(tipo_intro).upper(), "V" if vertical else "H"))
-    if not os.path.exists(ruta):
+    if not os.path.exists(ruta) or con_pack():          # (1.9.39) con el pack, sin los destellos viejos
         return False
     clip = _clip(mp, carpeta_mp, ruta)
     pista = _pista_luz(tl) if clip is not None else None

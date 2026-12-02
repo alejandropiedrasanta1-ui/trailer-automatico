@@ -5145,8 +5145,10 @@ def _packs():
 def poner_transicion(item, tipo, dur, posicion, alineaciones=("center", "right", "left"), rol=None):
     try:
         pk = _packs()
-        if pk is not None and pk.poner(item, rol or ROL_PACK.get(tipo, "suave"), dur, posicion, alineaciones):
-            return True
+        if pk is not None and pk.instalado():
+            # (1.9.39, «ya no uses ninguna de las transiciones viejas, usa solo estas») con el pack: SOLO la suya; si
+            # DaVinci no la acepta, False (el que llama reintenta; si no, corte seco), nunca la generica
+            return bool(pk.poner(item, rol or ROL_PACK.get(tipo, "suave"), dur, posicion, alineaciones))
     except Exception:
         pass
     for al in alineaciones:
