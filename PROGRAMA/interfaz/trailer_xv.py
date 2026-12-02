@@ -49,6 +49,7 @@ ETAPAS_VISTA = [("Analizando", "analizar"), ("Revisando el material", "analizar"
                 ("Proxies y plantillas", "revisar")]
 TITULO_INICIO = "Un clic y <span style='color:#D9A441;'>listo</span>"
 CANCELADO = "Cancelado"
+CANCELAR_S = 3                   # (2-dic) «Cancelar»: segundos para que el armado se pare solo; después se corta
 
 
 def _cuantos(n, tipo):
@@ -174,7 +175,7 @@ def _portada_nativa():
         return None
 
 
-def _traer_la_abierta():
+def _traer_la_abierta(pid_dueno=None):
     """El programa ya esta abierto y se le dio doble clic otra vez: en vez de un cuadro «ya esta abierto», se trae
     al frente la ventana que hay (Windows; en la Mac lo hace el sistema solo). True si la encontro."""
     if not rutas.ES_WIN:
@@ -188,7 +189,8 @@ def _traer_la_abierta():
         def ver(h, _):
             pid = wintypes.DWORD()
             u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-            if pid.value != yo and u.IsWindowVisible(h):
+            # (2-dic) si se sabe quién tiene el candado, solo SU ventana (otra copia del programa con otros datos no)
+            if pid.value != yo and u.IsWindowVisible(h) and (not pid_dueno or pid.value == pid_dueno):
                 t = ctypes.create_unicode_buffer(120)
                 u.GetWindowTextW(h, t, 120)
                 if t.value == TITULO_APP:
@@ -203,6 +205,53 @@ def _traer_la_abierta():
         return True
     except Exception:
         return False
+
+
+def _esperar_candado(candado, qapp, espera_s=15.0):
+    """(2-dic) El candado lo tiene un programa anterior sin ventana visible. Espera a que se cierre solo (un cierre con
+    armado tarda hasta ~11 s: CANCELAR_S + 8) y, si sigue sin ventana, lo termina: es ESTE programa (su .exe o su
+    Python), nunca otro. True si el candado quedó para esta ventana; False si apareció la ventana de antes (al frente)."""
+    import time as _t
+    t0 = _t.time()
+    while _t.time() - t0 < espera_s:
+        if candado.tryLock(400):
+            return True
+        if _traer_la_abierta(_dueno_candado(candado)):
+            return False
+        qapp.processEvents()
+    pid = _dueno_candado(candado)
+    if pid and pid != os.getpid() and rutas.ES_WIN:
+        try:
+            import apagar
+            exe = (apagar._procesos().get(int(pid), (0, ""))[1] or "").lower()
+            if exe.startswith(("trailerautomatico", "python", "pythonw")):
+                apagar.matar_arbol(int(pid))
+                try:
+                    import registro
+                    registro.info("Al abrir: el programa anterior (pid %d) seguía abierto sin ventana %.0f s: lo cerré."
+                                  % (int(pid), _t.time() - t0))
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    for _ in range(20):
+        candado.removeStaleLockFile()
+        if candado.tryLock(250):
+            return True
+        if _traer_la_abierta(_dueno_candado(candado)):
+            return False
+    return False
+
+
+def _dueno_candado(candado):
+    """El pid del programa que tiene el candado (0 si no se sabe)."""
+    try:
+        r = candado.getLockInfo()               # PySide6: (pid, equipo, programa); otras versiones: (ok, pid, ...)
+        if len(r) >= 4:
+            return int(r[1]) if r[0] else 0
+        return int(r[0] or 0)
+    except Exception:
+        return 0
 
 
 def _quitar_portada(v):
@@ -6503,7 +6552,25 @@ def app():
             rutas.PARAR.set()
             self.versiones.b_cancelar.setEnabled(False)
             self.versiones.b_cancelar.setText("Cancelando…")
-            self._sub("Cancelando: termina lo que está haciendo en este momento…")
+            self._sub("Cancelando…")
+            # (2-dic, la persona: «al cancelar el trabajo no lo cancela de inmediato») el armado se paraba recién en su
+            # siguiente paso (minutos en una llamada larga a DaVinci, ffmpeg o la IA): 3 s para pararse solo y, si no,
+            # se corta su proceso y el render de DaVinci se detiene. Lo armado queda en DaVinci.
+            QTimer.singleShot(CANCELAR_S * 1000, self._cortar_trabajo)
+
+        def _cortar_trabajo(self):
+            """(2-dic) El armado no se detuvo solo en CANCELAR_S: su proceso (y lo que abrió: ffmpeg, la IA, el vigía)
+            se termina y, en un hilo, se detiene el render de DaVinci. DaVinci no se cierra."""
+            t = self.trabajo
+            if t is None or not t.isRunning():
+                return
+            registro.info("Cancelar: el armado no se detuvo en %d s; lo corto ya (lo armado queda en DaVinci)."
+                          % CANCELAR_S)
+            try:
+                t.matar()
+            except Exception:
+                pass
+            qt_kit.correr_en_hilo(self, lambda: motor.parar_render(registro.info), lambda r, e: None, baja=True)
 
         # ---- la escena: geometria y barra de abajo
         def _geo_escena(self):
@@ -7087,7 +7154,10 @@ def app():
                 rutas.PARAR.set()
                 self._sub("Cerrando: detengo DaVinci…")
                 self.trabajo.finished.connect(self.close)
-                QTimer.singleShot(30000, self._cerrar_ya)
+                # (2-dic) como «Cancelar»: 3 s para pararse solo y luego se corta (antes hasta 30 s con el programa
+                # escondido: al volver a abrirlo salía «El programa ya está abierto» y ninguna ventana)
+                QTimer.singleShot(CANCELAR_S * 1000, self._cortar_trabajo)
+                QTimer.singleShot(CANCELAR_S * 1000 + 8000, self._cerrar_ya)
                 # (29-nov, la persona: «sigue teniendo problemas al cerrar») la ventana se va YA; el armado se
                 # detiene por detrás (lo de DaVinci queda bien) y el programa sale solo al terminar (o a los 30 s)
                 self._escondida_al_cerrar = True
@@ -7131,7 +7201,7 @@ def app():
             """El trabajo no se detuvo en 30 s (DaVinci no contesta): se guarda lo de la ventana y se sale."""
             if self.trabajo is None or not self.trabajo.isRunning():
                 return
-            registro.info("Cierre: el trabajo no se detuvo en 30 s; salgo igual.")
+            registro.info("Cierre: el trabajo no se detuvo; salgo igual.")
             try:
                 self.trabajo.matar()                 # (29-nov) el armado va en su propio proceso: no queda suelto
             except Exception:
@@ -7245,12 +7315,20 @@ def app():
     candado = QLockFile(os.path.join(rutas.DATOS, "programa.lock"))
     candado.setStaleLockTime(0)
     if not candado.tryLock(200):                           # una sola ventana abierta a la vez
-        _quitar_portada(nativa)
-        if portada is not None:
-            portada.close()
-        if not _traer_la_abierta():                        # ya esta abierto: esa ventana, al frente y sin cuadros
-            QMessageBox.information(None, TITULO_APP, "El programa ya está abierto.")
-        return 0
+        if _traer_la_abierta(_dueno_candado(candado)):                            # ya esta abierto: esa ventana, al frente y sin cuadros
+            _quitar_portada(nativa)
+            if portada is not None:
+                portada.close()
+            return 0
+        # (2-dic, la persona: «sigue teniendo problema la interfaz con pop up de ventanas viejas y no salen las nuevas»)
+        # el programa de antes sigue vivo SIN ventana: se está cerrando (con un armado, deteniéndolo) o se quedó
+        # colgado. Antes salía el cuadro viejo de Windows «El programa ya está abierto» y no se abría nada. Ahora se
+        # espera a que termine de cerrarse y, si sigue ahí sin ventana, se cierra ESE (es este mismo programa) y se abre.
+        if not _esperar_candado(candado, qapp):
+            _quitar_portada(nativa)
+            if portada is not None:
+                portada.close()
+            return 0
     if portada is not None:
         try:
             portada.showMessage("Abriendo %s…" % TITULO_APP, Qt.AlignHCenter | Qt.AlignBottom, QColor(TENUE))

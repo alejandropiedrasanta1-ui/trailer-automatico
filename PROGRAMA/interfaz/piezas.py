@@ -1196,6 +1196,8 @@ class Popup(QWidget):
             b.setMinimumWidth(max(px(250), int(QFontMetricsF(f).horizontalAdvance(b.text())) + px(54) * 2 + px(16)))
             ancho += b.minimumWidth()
         self.tarjeta.setMaximumWidth(max(px(1180), ancho))
+        if lleno:                                   # (2-dic, la persona: «no está bien posicionado») la vista «Cine»
+            self.tarjeta.setMaximumWidth(16777215)  # es más ancha que px(1180): se recortaba por la derecha
         self._destello = _Destello(self.botones[primario]) if 0 <= primario < len(self.botones) else None
         # (1.6.1, la persona: «créales las animaciones, no quiero nada estático») entra subiendo y aclarandose, sale
         # desvaneciendose; abierto, el filo dorado respira, una luz recorre el aro del emblema y el boton verde brilla

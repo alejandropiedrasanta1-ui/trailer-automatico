@@ -1339,6 +1339,29 @@ def _sin_titulo(nombre):
     return not n or n.startswith(("untitled project", "proyecto sin t", "sin titulo", "sin título"))
 
 
+def parar_render(log=print):
+    """(2-dic, la persona: «al cancelar el trabajo no lo cancela de inmediato») «Cancelar» corta el proceso del armado a
+    los pocos segundos (trailer_xv._cortar_trabajo): si DaVinci seguía renderizando, el render se detiene aquí. Sin
+    abrir DaVinci ni cambiar de proyecto. True si había un render y se detuvo."""
+    if not resolve_abierto():
+        return False
+    try:
+        r = _dvr().scriptapp("Resolve")
+        pm = r.GetProjectManager() if r is not None else None
+        p = pm.GetCurrentProject() if pm is not None else None
+        if p is None or not p.IsRenderingInProgress():
+            return False
+        for _ in range(4):                       # con la tarjeta llena la primera orden no siempre llega
+            p.StopRendering()
+            time.sleep(1.0)
+            if not p.IsRenderingInProgress():
+                break
+        log("Render detenido en DaVinci (Cancelar).")
+        return True
+    except Exception:
+        return False
+
+
 def resolve_abierto():
     """True si el proceso de DaVinci Resolve esta corriendo (sin tocar su API: nunca se cuelga)."""
     try:

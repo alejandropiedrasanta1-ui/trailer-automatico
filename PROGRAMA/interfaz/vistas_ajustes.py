@@ -905,6 +905,8 @@ class VistaCine(QWidget):
         self._t0, self._off, self._ultima = 0.0, 0.0, 0.0
         self._encima = None
         self._zonas = {}
+        self._arrastre = None                        # (2-dic) el segundo bajo el mouse mientras se arrastra la barra
+        self._barra_x = (0.0, 1.0)
         import animacion
         self._peli = animacion.Pelicula(self._cuadro, None, self)
         self._reloj = QTimer(self, interval=120)
@@ -915,6 +917,8 @@ class VistaCine(QWidget):
 
     # ---------------------------------------------------------------- el video y el sonido
     def _pos(self):
+        if self._arrastre is not None:
+            return self._arrastre
         if not self._arranco:
             return 0.0
         if self._pausa:
@@ -957,6 +961,32 @@ class VistaCine(QWidget):
             callar()
         self.update()
 
+    def _seg_en(self, x):
+        """El segundo del video que corresponde a esa x de la barra."""
+        x0, x1 = self._barra_x
+        return max(0.0, min(self._dur - 0.05, (x - x0) / max(1.0, x1 - x0) * self._dur))
+
+    def _ir_a(self, seg):
+        """(2-dic, la persona: «no puedo adelantarlo con el mouse») salta a ese segundo: la imagen (ffmpeg desde ahí)
+        y el sonido; si estaba en pausa, sigue andando desde ahí."""
+        if not self._arranco:
+            return
+        seg = max(0.0, min(self._dur - 0.05, float(seg)))
+        self._off, self._t0, self._ultima = seg, time.monotonic(), seg
+        self._pausa = False
+        dpr = self.devicePixelRatioF()
+        self._peli.reproducir(self._video, self.width() * dpr, self.height() * dpr, fps=24, bucle=True, desde=seg)
+        sonar(self._video, seg, self._dur - seg)
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self._arrastre is not None and e.button() == Qt.LeftButton:
+            seg, self._arrastre = self._arrastre, None
+            self._ir_a(seg)
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
     def hideEvent(self, e):
         self._reloj.stop()
         self._peli.detener()
@@ -972,6 +1002,10 @@ class VistaCine(QWidget):
             w._cerrar(0)
 
     def mouseMoveEvent(self, e):
+        if self._arrastre is not None:               # arrastrando la bolita: se ve el segundo, se salta al soltar
+            self._arrastre = self._seg_en(e.position().x())
+            self.update(self._zonas.get("barra_zona", self.rect()).toRect())
+            return
         antes = self._encima
         self._encima = next((k for k, r in self._zonas.items() if k != "barra_zona" and r.contains(e.position())), None)
         self.setCursor(Qt.PointingHandCursor if self._encima else Qt.ArrowCursor)
@@ -988,6 +1022,9 @@ class VistaCine(QWidget):
         k = next((k for k, r in self._zonas.items() if k != "barra_zona" and r.contains(e.position())), None)
         if k in ("x", "cerrar"):
             self._cerrar()
+        elif k == "barra" and self._arranco:         # (2-dic) clic o arrastre en la barra del tiempo
+            self._arrastre = self._seg_en(e.position().x())
+            self.update(self._zonas.get("barra_zona", self.rect()).toRect())
         elif k == "pausa" or k is None:
             self._alternar_pausa()
         elif k == "usar" and self._usar is not None:
@@ -1127,6 +1164,8 @@ class VistaCine(QWidget):
         p.setPen(QColor("#B9B3A9"))
         p.drawText(QRectF(x1 + px(20), cy - px(20), tw + px(4), px(40)), Qt.AlignVCenter | Qt.AlignLeft, tiempo)
         self._zonas["barra_zona"] = QRectF(0, cy - px(30), W, px(60))
+        self._zonas["barra"] = QRectF(x0 - px(12), cy - px(24), x1 - x0 + px(24), px(48))   # (2-dic) donde se adelanta
+        self._barra_x = (x0, x1)
         # el nombre y lo que trae
         fi = QFont(self.font())
         fi.setPixelSize(px(27))

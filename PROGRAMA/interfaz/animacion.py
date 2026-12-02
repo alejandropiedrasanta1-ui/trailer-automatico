@@ -150,8 +150,9 @@ class Pelicula(QObject):
         _PELIS.add(self)
 
     # ---- desde la ventana
-    def reproducir(self, ruta, ancho, alto, fps=24.0, bucle=True, alfa=False):
-        """True si arranco (hace falta ffmpeg y el video)."""
+    def reproducir(self, ruta, ancho, alto, fps=24.0, bucle=True, alfa=False, desde=0.0):
+        """True si arranco (hace falta ffmpeg y el video). desde: (2-dic) el segundo donde empieza (adelantar en la
+        vista de una plantilla); al dar la vuelta, el bucle sigue desde el principio."""
         self.detener()
         if "ffmpeg" not in _EXE:                 # (1.8.9) buscarlo en el PATH tardaba en cada video (al estirar la ventana)
             _EXE["ffmpeg"] = shutil.which("ffmpeg")
@@ -161,7 +162,8 @@ class Pelicula(QObject):
             return False
         self.ruta, self.tam = ruta, (ancho, alto)
         gen = self._gen
-        threading.Thread(target=self._correr, args=(gen, exe, ruta, ancho, alto, float(fps), bucle, alfa),
+        threading.Thread(target=self._correr, args=(gen, exe, ruta, ancho, alto, float(fps), bucle, alfa,
+                                                    max(0.0, float(desde or 0.0))),
                          daemon=True, name="pelicula").start()
         return True
 
@@ -208,7 +210,7 @@ class Pelicula(QObject):
             self._al_terminar()
 
     # ---- en su hilo
-    def _correr(self, gen, exe, ruta, w, h, fps, bucle, alfa):
+    def _correr(self, gen, exe, ruta, w, h, fps, bucle, alfa, desde=0.0):
         if alfa:        # color arriba y mascara abajo: se escalan juntos y se unen (Qt premultiplica al pintar)
             # (1.9.37, la persona: «las animaciones deben correr sin trabones») el cuadro sale YA premultiplicado
             # (premultiply): con ARGB32 a secas Qt lo convertia en CADA pintada del astrolabio (24 veces por segundo)
@@ -228,6 +230,8 @@ class Pelicula(QObject):
         cmd = [exe, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1", "-hwaccel", "auto"]
         if bucle:
             cmd += ["-stream_loop", "-1"]
+        if desde > 0.05:
+            cmd += ["-ss", "%.2f" % desde]
         cmd += ["-i", ruta, "-an", "-filter_complex", vf, "-map", "[o]", "-f", "rawvideo", "-pix_fmt", "bgra",
                 "pipe:1"]
         n = w * h * 4
