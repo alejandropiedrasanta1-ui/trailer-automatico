@@ -6258,6 +6258,7 @@ def app():
             if self.trabajo_qml is not None:
                 self.trabajo_qml.poner_inicio(self._t_trabajo)
                 self.trabajo_qml.poner_ahora("Empezando…")
+            self._callar_avisos()                      # (2-dic) un trabajo nuevo: el error de antes ya no se repite
             self.trabajo = Trabajo(op, funcion)
             self.trabajo.linea.connect(self._linea)
             self.trabajo.avance.connect(self._avance)
@@ -6986,6 +6987,7 @@ def app():
             self.versiones.poner_eta("Terminado a las <b>%s</b>  ·  <span style='color:%s;'>tardó %s</span>" % (
                 time.strftime("%H:%M"), TENUE, progreso.duracion(time.time() - getattr(self, "_t_trabajo", time.time()))))
             self._estado("Todo listo" if bien else "Revisa los videos", "ok" if bien else "warn")
+            self._aviso_sonoro("ok" if bien else "error")       # (2-dic) «pling… proyecto terminado» o el error
             if self.trabajo_qml is not None:           # (1-dic) el escenario termina con su palomita
                 self.trabajo_qml.poner_progreso(1.0)
                 self.trabajo_qml.poner_final("ok" if bien else "aviso",
@@ -7068,6 +7070,40 @@ def app():
             self._avisar("Error: %s · el detalle, en el icono del registro (junto a minimizar)" % texto, "error")
             self.b_log.setChecked(True)
             self._error_nuevo()                       # (23-nov) el punto rojo, ya (no a los 3 s)
+            self._aviso_sonoro("error")                # (2-dic) «dun dun… por favor, revisa un error», cada 5 min
+
+        def _aviso_sonoro(self, tipo):
+            """(2-dic, la persona: «un sonido de error… al máximo… si no se escucha, cada 5 minutos… una voz: por favor,
+            revisar un error; y al terminar: proyecto terminado») Suena ya (avisos_sonoros, en su hilo, con el volumen
+            del equipo sin silencio y al máximo). Un error se repite cada 5 min hasta que la persona lo atiende: el
+            aviso «Entendido» de la ventana, o un trabajo nuevo."""
+            import avisos_sonoros
+            self._callar_avisos()
+            avisos_sonoros.sonar(tipo)
+            if tipo != "error":
+                return
+            t = QTimer(self)
+            t.setInterval(avisos_sonoros.REPETIR_ERROR_S * 1000)
+            t.timeout.connect(lambda: avisos_sonoros.sonar("error"))
+            t.start()
+            self._repetir_error = t
+            texto = getattr(self, "_ultimo_fallo", "") or "Algunos videos no salieron."
+
+            def preguntar():
+                if getattr(self, "_repetir_error", None) is not t:
+                    return                         # ya lo atendio (o empezo otro trabajo)
+                self._popup("Hubo un error\n\n%s\n\nEl detalle está en el icono del registro (junto a minimizar). "
+                            "El aviso se repite cada 5 minutos hasta que pulses «Entendido»." % texto,
+                            ("Entendido",), "error")
+                self._callar_avisos()
+            QTimer.singleShot(400, preguntar)
+
+        def _callar_avisos(self):
+            t = getattr(self, "_repetir_error", None)
+            self._repetir_error = None
+            if t is not None:
+                t.stop()
+                t.deleteLater()
 
         def _liberar(self):
             self.trabajo = None

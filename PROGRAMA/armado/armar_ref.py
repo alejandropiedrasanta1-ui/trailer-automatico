@@ -1546,12 +1546,16 @@ def _musica_que_falta(info, tipo_evento, log=print):
     import plantilla_ref
     hasta = plantilla_ref.musica_hasta(info, log)
     dur = float(info.get("dur") or 0.0)
-    cancion = plantilla_ref.cancion_completa(info)
+    cancion = plantilla_ref.cancion_completa(info, log)
     if cancion:
         al = plantilla_ref.alinear_cancion(info, cancion, log)
+        if al and os.path.basename(cancion) == plantilla_ref.ALARGADA:
+            log("  plantilla: su música venía cortada a los %d s: suena la MISMA canción alargada con ella misma hasta "
+                "el final (sin otra canción)." % int(hasta or 0))
         if al:
-            log("  plantilla: suena su canción completa («%s», desde %d:%02d) en lugar de la de la referencia." % (
-                os.path.basename(cancion), al["ini"] // 60, al["ini"] % 60))
+            if os.path.basename(cancion) != plantilla_ref.ALARGADA:
+                log("  plantilla: suena su canción completa («%s», desde %d:%02d) en lugar de la de la referencia." % (
+                    os.path.basename(cancion), al["ini"] // 60, al["ini"] % 60))
             return {"hasta": hasta or dur, "completa": (cancion, float(al["ini"])), "canciones": []}
         log("Aviso: plantilla «%s»: «%s» no es la misma grabación que su música (parecido %.2f): no se usa." % (
             info.get("nombre"), os.path.basename(cancion), float((info.get("cancion_alineada") or {}).get("parecido")

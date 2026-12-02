@@ -631,8 +631,14 @@ ALINEAR_HZ = 50                 # envolvente del sonido cada 20 ms
 ALINEAR_MIN = 0.7               # parecido desde el que es la misma grabación (MEDIDO: la misma 0,999; otra canción 0,48)
 
 
-def cancion_completa(info):
-    """El archivo de audio que la persona dejó en la carpeta de la plantilla (no musica.m4a ni la referencia), o None."""
+ALARGADA = "_alargada.wav"        # (2-dic) la de la plantilla alargada con ella misma (alargar_cancion)
+
+
+def cancion_completa(info, log=None):
+    """El archivo de audio que la persona dejó en la carpeta de la plantilla (no musica.m4a ni la referencia) o, si no
+    dejó ninguno y su música viene cortada, la misma canción ALARGADA con ella misma hasta el final (2-dic, la persona:
+    «corrígelo para siempre… no pongas otra canción: si la plantilla tiene esa canción, la rellenas con esa canción»).
+    Se hace una vez y queda en la carpeta (ALARGADA); la de la persona siempre manda. None si no hay."""
     c = info.get("carpeta") or ""
     try:
         archivos = sorted(os.listdir(c))
@@ -640,8 +646,28 @@ def cancion_completa(info):
         return None
     for f in archivos:
         n = f.lower()
-        if n.endswith(AUDIO_EXT) and n != "musica.m4a" and not n.startswith("referencia."):
+        if n.endswith(AUDIO_EXT) and n != "musica.m4a" and not n.startswith("referencia.") and n != ALARGADA:
             return os.path.join(c, f)
+    if not musica_cortada(info):
+        return None
+    hasta, dur = float(info.get("musica_hasta") or 0.0), float(info.get("dur") or 0.0)
+    musica, salida = os.path.join(c, "musica.m4a"), os.path.join(c, ALARGADA)
+    try:
+        if os.path.isfile(salida) and os.path.getmtime(salida) >= os.path.getmtime(musica) \
+                and info.get("alargada_de") == [os.path.getsize(musica), round(dur, 2)]:
+            return salida
+        import alargar_cancion
+        if alargar_cancion.alargar(musica, hasta, dur, salida, log or (lambda *_: None)):
+            info["alargada_de"] = [os.path.getsize(musica), round(dur, 2)]
+            info.pop("cancion_alineada", None)       # la alineación de antes era de otro archivo
+            try:
+                _guardar_info(info)
+            except Exception:
+                pass
+            return salida
+    except Exception as ex:
+        if log:
+            log("Aviso: no se pudo alargar la música de la plantilla «%s» (%s)." % (info.get("nombre"), ex))
     return None
 
 

@@ -1,0 +1,48 @@
+"""avisos_sonoros.py - (2-dic) Lo que se OYE al terminar o al fallar un trabajo, para saberlo sin mirar la pantalla.
+
+La persona: «pon un sonido de error que hace dun dun… sube al máximo el volumen… y cuando termine un pling, un sonido de
+felicidad, se logró… si no se escucha, cada 5 minutos… mejor una voz que diga "por favor, revisar un error"… "proyecto
+terminado"». recursos/avisos: AVISO_ERROR.wav («dun dun» + la voz) y AVISO_TERMINADO.wav («pling» + la voz), hechos con
+herramientas/hacer_avisos.py (sonidos propios + la voz de Windows en español). Antes de sonar, el volumen general sin
+silencio y al máximo (volumen.py). Todo en su propio hilo: la ventana solo da la orden.
+TRAILER_AVISOS=0 los calla (pruebas)."""
+import os
+import sys
+import threading
+
+import rutas
+
+ERROR, TERMINADO = "AVISO_ERROR.wav", "AVISO_TERMINADO.wav"
+REPETIR_ERROR_S = 300           # el error se repite cada 5 min hasta que la persona lo atiende
+
+
+def ruta(nombre):
+    return os.path.join(rutas.RECURSOS, "avisos", nombre)
+
+
+def sonar(tipo):
+    """tipo «error» o «ok»: suena el aviso en su hilo, con el volumen al máximo. No espera."""
+    if os.environ.get("TRAILER_AVISOS") == "0":
+        return
+    threading.Thread(target=_tocar, args=(ERROR if tipo == "error" else TERMINADO,), daemon=True,
+                     name="aviso sonoro").start()
+
+
+def _tocar(nombre):
+    r = ruta(nombre)
+    if not os.path.isfile(r):
+        return
+    try:
+        import volumen
+        volumen.al_maximo()
+    except Exception:
+        pass
+    try:
+        if os.name == "nt":
+            import winsound
+            winsound.PlaySound(r, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+        elif sys.platform == "darwin":
+            import subprocess
+            subprocess.run(["afplay", r], capture_output=True, timeout=30)
+    except Exception:
+        pass
