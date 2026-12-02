@@ -1043,6 +1043,12 @@ def app():
             except Exception as ex:
                 registro.info("Fotos del Inicio: %s" % ex)
 
+        def trabajando(self, si):
+            """(1.9.33, la persona: «que tenga el mismo fondo que en la página de Inicio») trabajando, el mosaico se ve
+            detras de la pantalla de trabajo pero QUIETO (sin reloj): una sola pintada, nada que trabe."""
+            self._trabajando = bool(si)
+            self._ritmo_nebulosa(self.isVisible() and not self.window().isMinimized())
+
         def mosaico(self, en_inicio):
             """El mosaico de fotos se ve (fundido) solo en el Inicio. (1.9.32) Fuera del Inicio la tarjeta se ESCONDE (no
             pinta ni gasta: la foto de fondo la pinta Cielo, quieta)."""
@@ -1063,6 +1069,8 @@ def app():
             c = 0 if not ver else (30 if piezas.en_uso(self) else 10)
             if not self._en_inicio and os.environ.get("TRAILER_NEBULOSA") != "1":
                 c = 0                           # (1.9.32) fuera del Inicio la tarjeta esta escondida: su reloj, quieto
+            if getattr(self, "_trabajando", False):
+                c = 0                           # (1.9.33) trabajando: el mosaico se ve, pero QUIETO (no repinta)
             liviano = False
             try:                                # (30-nov) PC humilde (modo liviano): el cielo a la mitad
                 import rendimiento
@@ -1071,10 +1079,11 @@ def app():
                     c = min(c, rendimiento.CIELO_FPS_LIVIANO if c > 10 else 5)
             except Exception:
                 pass
-            if liviano != getattr(self, "_fotos_quietas", None):     # (1.9.29) y el mosaico de fotos, quieto
-                self._fotos_quietas = liviano
+            quietas = liviano or getattr(self, "_trabajando", False)
+            if quietas != getattr(self, "_fotos_quietas", None):     # (1.9.29) y el mosaico de fotos, quieto
+                self._fotos_quietas = quietas
                 try:
-                    self._nebulosa.rootObject().setProperty("fotosQuietas", liviano)
+                    self._nebulosa.rootObject().setProperty("fotosQuietas", quietas)
                 except Exception:
                     pass
             try:                                # (1.7.8) «menos movimiento» de Windows: el cielo quieto
@@ -5630,9 +5639,8 @@ def app():
                 return
             self.hueco_boton.setVisible(not si)
             self.titulo.setVisible(not si)
-            self._trabajando_pag = bool(si)          # (1.9.33) trabajando, el mosaico de atras se esconde (fondo quieto)
-            if hasattr(self, "cielo"):
-                self.cielo.mosaico(not si and getattr(self, "_en_pag_inicio", True))
+            if hasattr(self, "cielo"):                # (1.9.33) trabajando, el mosaico de atras se queda QUIETO
+                self.cielo.trabajando(si)
             if si:
                 self.sub.hide()
             t.pagina(si)
@@ -6036,7 +6044,7 @@ def app():
             self._en_pag_inicio = en_inicio
             # (1.9.29) el mosaico de fotos de bodas y XV, solo en el Inicio; (1.9.33) y NO mientras trabaja (la persona:
             # «se siente muy lagueado y trabado»: el mosaico se movia detras de la pantalla de trabajo)
-            self.cielo.mosaico(en_inicio and not getattr(self, "_trabajando_pag", False))
+            self.cielo.mosaico(en_inicio)
             # (1.6.0, la maqueta) la escena de particulas ya no se ve: el astrolabio es la imagen de Higgsfield
             self.escena.setVisible(False)
             self.escena.activar(False)

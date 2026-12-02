@@ -6,6 +6,7 @@
 // Soltar un video encima = convertirlo en plantilla. Python (PaginaQML) pone d = {lista: [{nombre, portada, dur,
 // planos}], marcadas, opciones: [{clave, texto, si}]} y hace accion("marcar"|"opcion"|"agregar").
 import QtQuick
+import QtQuick.Effects
 
 Item {
     id: raiz
@@ -196,7 +197,7 @@ Item {
             id: carrusel
             objectName: "carrusel"
             visible: raiz.lista.length > 0
-            width: col.width; height: visible ? px(690) : 0
+            width: col.width; height: visible ? px(880) : 0
             focus: true
             activeFocusOnTab: true
             model: raiz.lista
@@ -213,7 +214,7 @@ Item {
             Keys.onEnterPressed: raiz.accion("marcar", (raiz.lista[currentIndex] || {}).nombre || "")
             Keys.onSpacePressed: raiz.accion("marcar", (raiz.lista[currentIndex] || {}).nombre || "")
 
-            readonly property real alto: px(500)                     // la portada del frente (281 x 500)
+            readonly property real alto: px(660)                     // la portada del frente (371 x 660); (1.9.33) mas grande
             readonly property real k: Math.min(1, pathItemCount / 7)  // con menos portadas, menos arco
             readonly property real medio: (width / 2 - px(60)) * k
             readonly property real yC: alto / 2 + px(20)
@@ -334,6 +335,10 @@ Item {
     }
 
     // ------------------------------------------------------------------ una plantilla: portada 9:16
+    // (1.9.33, la persona: «que NO se mueva con el mouse; más grande, con los bordes bien hechos y con animación al
+    // seleccionarlo») Quieta bajo el raton (solo sube un poco la de los lados). La foto va recortada con las esquinas
+    // REDONDAS de verdad (mascara: el clip de QML recorta en cuadrado y las esquinas de la foto se salian del borde) y el
+    // borde es una linea limpia por encima. Al elegirla: un pequeño salto, un aro que se abre y la palomita que rebota.
     component Portada: Item {
         id: c
         property var dato: ({})
@@ -342,107 +347,88 @@ Item {
         property real oscuro: 0          // (1.9.29) las del abanico se oscurecen hacia las orillas
         signal tocar()
         width: px(350); height: px(622)
-        HoverHandler { id: hvP }
+        readonly property bool _quieto: typeof quieto !== "undefined" && quieto
+        readonly property real radio: px(30)
+
+        // al elegirla (no al abrir la pagina): salto, aro y palomita
+        property bool _lista: false
+        Component.onCompleted: _lista = true
+        onUsadaChanged: if (_lista && !_quieto) { if (usada) elegida.restart(); else soltada.restart() }
+        SequentialAnimation { id: elegida
+            NumberAnimation { target: cuerpo; property: "scale"; to: 1.06; duration: 140; easing.type: Easing.OutQuad }
+            NumberAnimation { target: cuerpo; property: "scale"; to: 1.0; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
+        SequentialAnimation { id: soltada
+            NumberAnimation { target: cuerpo; property: "scale"; to: 0.96; duration: 120; easing.type: Easing.OutQuad }
+            NumberAnimation { target: cuerpo; property: "scale"; to: 1.0; duration: 300; easing.type: Easing.OutCubic } }
 
         Item {
-            id: incl
+            id: cuerpo
             anchors.fill: parent
-            // (1.7.8) se inclina hacia el raton (perspectiva) y vuelve suave al salir
-            // (1.9.33, la persona: «al pasar el mouse en las plantillas verticales que se mueva con el mouse») mas
-            // marcado y siguiendo al raton: se inclina mas, se corre un poco hacia el y la foto de dentro se mueve al
-            // reves (profundidad). Solo mientras el raton esta encima; al salir vuelve con un resorte.
-            // (1.9.33, la persona: «quiero que NO se mueva con el mouse, quítalo») quieta: sin inclinarse ni seguir al raton
-            readonly property real _mx: 0
-            readonly property real _my: 0
-            property real _ry: _mx * -22
-            property real _rx: _my * 16
-            property real _dx: _mx * px(26)
-            property real _dy: _my * px(18)
-            readonly property bool _quieto: typeof quieto !== "undefined" && quieto
-            Behavior on _ry { NumberAnimation { duration: hvP.hovered ? 120 : 420; easing.type: hvP.hovered ? Easing.OutCubic : Easing.OutBack; easing.overshoot: 1.4 } }
-            Behavior on _rx { NumberAnimation { duration: hvP.hovered ? 120 : 420; easing.type: hvP.hovered ? Easing.OutCubic : Easing.OutBack; easing.overshoot: 1.4 } }
-            Behavior on _dx { NumberAnimation { duration: hvP.hovered ? 120 : 420; easing.type: Easing.OutCubic } }
-            Behavior on _dy { NumberAnimation { duration: hvP.hovered ? 120 : 420; easing.type: Easing.OutCubic } }
-            transform: [
-                Translate { x: incl._dx; y: incl._dy },
-                // (1.8.0) con el id: dentro de Rotation `_ry` a secas no existe (no se inclinaba nunca)
-                Rotation { origin.x: incl.width / 2; origin.y: incl.height / 2; axis { x: 0; y: 1; z: 0 } angle: incl._ry },
-                Rotation { origin.x: incl.width / 2; origin.y: incl.height / 2; axis { x: 1; y: 0; z: 0 } angle: incl._rx }
-            ]
-            y: zona.containsMouse && !c.centro ? -px(8) : 0
-            Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            scale: zona.pressed ? 0.98 : 1
-            Behavior on scale { NumberAnimation { duration: zona.pressed ? 90 : 300; easing.type: zona.pressed || (typeof quieto !== "undefined" && quieto) ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
+            y: zona.containsMouse && !c.centro ? -px(10) : 0
+            Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
-            // el halo de la del centro (verde si se usa, dorado si solo se mira)
-            Rectangle { anchors.fill: parent; anchors.margins: -px(14); radius: px(40); color: "transparent"
-                border.width: px(14); border.color: c.usada ? "#FFFFFF" : "#E2B04F"
-                opacity: c.centro ? 0.20 : 0; Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } } }
+            // la sombra suave debajo
+            Rectangle { anchors.fill: parent; anchors.margins: -px(2); anchors.topMargin: px(16)
+                radius: c.radio + px(4); color: "black"; opacity: c.centro ? 0.45 : 0.25 }
 
+            // el aro que se abre al elegirla
             Rectangle {
+                id: aro
+                anchors.centerIn: parent
+                width: parent.width; height: parent.height; radius: c.radio
+                color: "transparent"; border.width: px(3); border.color: "#FFFFFF"
+                opacity: 0
+                ParallelAnimation { id: abre
+                    NumberAnimation { target: aro; property: "scale"; from: 1.0; to: 1.10; duration: 620; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: aro; property: "opacity"; from: 0.85; to: 0; duration: 620; easing.type: Easing.OutQuad } }
+                Connections { target: elegida; function onStarted() { abre.restart() } }
+            }
+
+            // la foto, con las esquinas redondas de verdad
+            Item {
+                id: foto
                 anchors.fill: parent
-                radius: px(28)
-                color: "#0B1A1F"
-                clip: true
-                border.width: c.usada ? px(5) : (c.centro ? px(3) : 1)
-                border.color: c.usada ? "#FFFFFF" : (c.centro ? "#E2B04F" : Qt.rgba(1, 1, 1, 0.16))
-                Behavior on border.color { ColorAnimation { duration: 200 } }
+                layer.enabled: true
+                layer.effect: MultiEffect { maskEnabled: true; maskSource: forma }
+                Rectangle { anchors.fill: parent; color: "#121416" }
                 Image {
-                    anchors.fill: parent; anchors.margins: parent.border.width
+                    anchors.fill: parent
                     source: c.dato.portada || ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    // la del centro se acerca muy despacio (como si corriera el video); con el raton encima, un poco mas
-                    // para que la foto pueda moverse al reves sin que se vean las orillas
-                    scale: c.centro && !incl._quieto ? 1.06 : 1     // (1.8.5) con movimiento reducido, quieta
-                    Behavior on scale { NumberAnimation { duration: hvP.hovered ? 300 : 6000; easing.type: Easing.InOutSine } }
-                    transform: Translate { x: -incl._mx * c.width * 0.08; y: -incl._my * c.height * 0.06
-                        Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                        Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } } }
+                    // la del centro se acerca muy despacio (como si corriera el video)
+                    scale: c.centro && !c._quieto ? 1.05 : 1
+                    Behavior on scale { NumberAnimation { duration: 6000; easing.type: Easing.InOutSine } }
                 }
-                // (1.7.8) el reflejo que cruza la portada siguiendo al cursor
-                Rectangle {
-                    width: parent.width * 0.5; height: parent.height * 2
-                    y: -parent.height * 0.5; rotation: 22
-                    x: (hvP.hovered ? hvP.point.position.x : -parent.width) - width / 2
-                    Behavior on x { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                    opacity: 0                    // (1.9.33) el reflejo que seguia al raton, quitado
-                    gradient: Gradient { orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0) }
-                        GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.16) }
-                        GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) } }
-                }
-                Rectangle { anchors.fill: parent; color: "black"; opacity: c.oscuro }
-                // sin portada: el icono
-                Image {
+                Image {                      // sin portada: el icono
                     visible: !c.dato.portada
                     anchors.centerIn: parent; width: px(90); height: width
                     source: "image://icono/pelicula/9DB0B6/" + width; sourceSize: Qt.size(width * 4, height * 4)
                 }
-                Rectangle {
-                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                    height: parent.height * 0.35
-                    gradient: Gradient { GradientStop { position: 0; color: "transparent" } GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.7) } }
-                }
-                Text {
-                    x: px(24); width: parent.width - px(48)
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: px(22)
-                    text: raiz.nombreBonito(c.dato.nombre); elide: Text.ElideRight; color: "white"
-                    font.family: raiz.familia; font.pixelSize: px(30); font.weight: Font.DemiBold; font.capitalization: Font.Capitalize
-                    visible: false                         // (1.9.29, abanico) el nombre va arriba, en grande
-                    Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                }
             }
+            // las de los lados, mas oscuras (fuera de la mascara: dentro de la capa no se refrescaba)
+            Rectangle { anchors.fill: parent; radius: c.radio; antialiasing: true; color: "black"; opacity: c.oscuro }
+            Item { id: forma; anchors.fill: parent; layer.enabled: true; visible: false
+                Rectangle { anchors.fill: parent; radius: c.radio; antialiasing: true } }
+
+            // el borde: una linea limpia encima (blanca si se usa, dorada si solo se mira, tenue en las demas)
+            Rectangle {
+                anchors.fill: parent; radius: c.radio; color: "transparent"; antialiasing: true
+                border.width: c.usada ? px(4) : (c.centro ? px(3) : 1)
+                border.color: c.usada ? "#FFFFFF" : (c.centro ? "#E2B04F" : Qt.rgba(1, 1, 1, 0.16))
+                Behavior on border.color { ColorAnimation { duration: 220 } }
+            }
+
             // la palomita de las usadas (tambien a los lados)
             Rectangle {
-                x: parent.width - width - px(18); y: px(18)
-                width: px(52); height: width; radius: width / 2
-                color: "#FFFFFF"; border.width: px(3); border.color: "#04150D"
-                scale: c.usada ? 1 : 0.6; opacity: c.usada ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+                x: parent.width - width - px(20); y: px(20)
+                width: px(54); height: width; radius: width / 2
+                color: "#FFFFFF"
+                scale: c.usada ? 1 : 0.4; opacity: c.usada ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                Behavior on scale { NumberAnimation { duration: 380; easing.type: Easing.OutBack; easing.overshoot: 2.6 } }
                 Image { anchors.centerIn: parent; width: px(32); height: width
-                    source: "image://icono/palomita/04150D/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                    source: "image://icono/palomita/0B0D0E/" + width; sourceSize: Qt.size(width * 4, height * 4) }
             }
         }
         // (1-dic, 1.9.29, la persona: «con doble clic reproduce la plantilla») doble clic = su video en un popup
