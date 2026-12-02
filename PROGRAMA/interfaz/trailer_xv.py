@@ -39,14 +39,18 @@ PASOS_GO = [("timeline", "Revisar material"), ("voz", "Abrir DaVinci"), ("ia", "
             ("diseno", "Armar versiones"), ("sfx", "Renderizar"), ("resolve", "Audio final")]
 PESO_GO = [("timeline", 0.04), ("voz", 0.08), ("ia", 0.05), ("diseno", 0.27), ("sfx", 0.51), ("resolve", 0.05)]
 # (1.6.0, el diseño de Higgsfield) los pasos que ve la persona mientras trabaja, en una fila
-PASOS_VISTA = [("analizar", "Analizar"), ("ia", "IA y oído"), ("armar", "Armar"), ("render", "Renderizar"),
-               ("master", "Masterizar"), ("revisar", "Revisar")]
+# (2-dic, la persona: «esto para qué es si ya está renderizado… renderizar debería ser el último paso») «Revisar» es la
+# revisión ANTES del render (revision_previa: cada plano con su archivo e imagen); lo que se mira del video ya hecho
+# (imagen, tomas al revés, audio, la IA) va dentro de «Masterizar», el ajuste final del audio
+PASOS_VISTA = [("analizar", "Analizar"), ("ia", "IA y oído"), ("armar", "Armar"), ("revisar", "Revisar"),
+               ("render", "Renderizar"), ("master", "Masterizar")]
 # texto del registro (o del avance) -> paso de la fila que empieza
 ETAPAS_VISTA = [("Analizando", "analizar"), ("Revisando el material", "analizar"), ("Viendo cada toma con la IA", "ia"),
                 ("La IA local revisa", "ia"), ("El oído (earshot) escucha", "ia"), ("Conectando con DaVinci", "armar"),
-                ("Armando timelines", "armar"), ("Renderizando", "render"), ("Masterizando", "master"),
-                ("Audio masterizado", "master"), ("Escuchando el audio", "revisar"), ("Revisando con IA", "revisar"),
-                ("Proxies y plantillas", "revisar")]
+                ("Armando timelines", "armar"), ("== Plantillas:", "armar"), ("Revisión antes del render", "revisar"),
+                ("Revisando antes del render", "revisar"), ("Renderizando", "render"), ("Masterizando", "master"),
+                ("Audio masterizado", "master"), ("Escuchando el audio", "master"), ("Revisando con IA", "master"),
+                ("Proxies y plantillas", "master")]
 TITULO_INICIO = "Un clic y <span style='color:#D9A441;'>listo</span>"
 CANCELADO = "Cancelado"
 CANCELAR_S = 3                   # (2-dic) «Cancelar»: segundos para que el armado se pare solo; después se corta

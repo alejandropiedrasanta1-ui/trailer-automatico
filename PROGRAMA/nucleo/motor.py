@@ -2771,9 +2771,10 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
         dur = sum(SEGUNDOS.get(v, 60) for v in versiones) + sum(SEGUNDOS.get(v, 60) for v in verticales)
         n = len(versiones) + len(verticales)
         p["render"] = dur * RENDER_POR_S + n * RENDER_POR_VIDEO
-        p["master"] = n * 10
-        # revision con IA, proxies y plantillas de DaVinci (.drp): 216 s con 2 videos y 57 tomas
-        p["revisar"] = dur * 0.05 + n * 45 + n_videos * 1.5 + gb * 8.0 * parte_nueva
+        # (2-dic) «Masterizar» lleva tambien lo de despues del render: revision con IA, proxies y plantillas de DaVinci
+        # (.drp): 216 s con 2 videos y 57 tomas. «Revisar» es la revision ANTES del render: ~10 s por linea (MEDIDO)
+        p["master"] = n * 10 + dur * 0.05 + n * 45 + n_videos * 1.5 + gb * 8.0 * parte_nueva
+        p["revisar"] = 5.0 + n * 10.0
     if aprendido:                                # lo que de verdad tardaron los ultimos trabajos en esta computadora
         f = factores_tiempo()
         p = {k: v * f.get(k, 1.0) for k, v in p.items()}

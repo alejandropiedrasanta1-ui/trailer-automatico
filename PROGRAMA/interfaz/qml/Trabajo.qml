@@ -93,15 +93,15 @@ Item {
     }
     readonly property var titulos: ({ "analizar": "Mirando tu material", "ia": "La IA revisa cada toma",
                                       "armar": "Armando en DaVinci", "render": "Renderizando tus videos",
-                                      "master": "Masterizando el audio", "revisar": "Revisión final" })
+                                      "master": "Audio final y comprobación", "revisar": "Revisando antes del render" })
     // (1.9.38, la persona pidio «que cada paso diga qué hace») lo que hace el paso, en una linea, bajo el titulo
     readonly property var explica: ({
         "analizar": "Ordena el día por la hora de cada toma y deja fuera lo desenfocado, quemado o movido",
         "ia": "Busca los momentos clave, las emociones y quién habla; elige la cámara lenta y la intro",
         "armar": "Arma cada versión en DaVinci: capítulos, cortes al ritmo, títulos, color y foto final",
         "render": "DaVinci exporta cada video en MOV H.265",
-        "master": "Lleva el volumen de cada video a -14 LUFS (YouTube e Instagram)",
-        "revisar": "Revisa imagen, audio y tomas al revés del video terminado" })
+        "master": "Deja cada video a -14 LUFS y comprueba imagen, audio y tomas al revés del video ya hecho",
+        "revisar": "Mira cada plano en DaVinci: que tenga su archivo y su imagen, nada en negro ni sin enlazar" })
     readonly property int numeroPaso: {
         for (var i = 0; i < pasos.length; i++) if (pasos[i].estado === "activo") return i + 1
         return 0

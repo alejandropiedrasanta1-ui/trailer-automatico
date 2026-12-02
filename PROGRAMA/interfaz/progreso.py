@@ -441,7 +441,12 @@ class Progreso:
         if c == "render" and self.render > 0:
             return self.render, True
         if c == "master" and self.master:
-            return min(1.0, self.master / float(self.n_vers)), True
+            # (2-dic) «Masterizar» lleva también la comprobación del video ya hecho (la IA, proxies, plantillas): el
+            # audio de todos es la mitad; lo demás avanza con el tiempo estimado, sin llegar al 100 % antes de terminar
+            f = 0.5 * min(1.0, self.master / float(self.n_vers))
+            if self.master >= self.n_vers:
+                f = 0.5 + 0.45 * self._f_tiempo(c, t)
+            return f, True
         return self._f_tiempo(c, t), False
 
     def _resto(self, c, t):
