@@ -351,8 +351,9 @@ Item {
             // (1.9.33, la persona: «al pasar el mouse en las plantillas verticales que se mueva con el mouse») mas
             // marcado y siguiendo al raton: se inclina mas, se corre un poco hacia el y la foto de dentro se mueve al
             // reves (profundidad). Solo mientras el raton esta encima; al salir vuelve con un resorte.
-            readonly property real _mx: hvP.hovered && !_quieto ? hvP.point.position.x / Math.max(1, width) - 0.5 : 0   // -0,5 a 0,5
-            readonly property real _my: hvP.hovered && !_quieto ? hvP.point.position.y / Math.max(1, height) - 0.5 : 0
+            // (1.9.33, la persona: «quiero que NO se mueva con el mouse, quítalo») quieta: sin inclinarse ni seguir al raton
+            readonly property real _mx: 0
+            readonly property real _my: 0
             property real _ry: _mx * -22
             property real _rx: _my * 16
             property real _dx: _mx * px(26)
@@ -393,7 +394,7 @@ Item {
                     asynchronous: true
                     // la del centro se acerca muy despacio (como si corriera el video); con el raton encima, un poco mas
                     // para que la foto pueda moverse al reves sin que se vean las orillas
-                    scale: hvP.hovered && !incl._quieto ? 1.12 : (c.centro && !incl._quieto ? 1.06 : 1)     // (1.8.5) con movimiento reducido, quieta
+                    scale: c.centro && !incl._quieto ? 1.06 : 1     // (1.8.5) con movimiento reducido, quieta
                     Behavior on scale { NumberAnimation { duration: hvP.hovered ? 300 : 6000; easing.type: Easing.InOutSine } }
                     transform: Translate { x: -incl._mx * c.width * 0.08; y: -incl._my * c.height * 0.06
                         Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
@@ -405,8 +406,7 @@ Item {
                     y: -parent.height * 0.5; rotation: 22
                     x: (hvP.hovered ? hvP.point.position.x : -parent.width) - width / 2
                     Behavior on x { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                    opacity: hvP.hovered ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    opacity: 0                    // (1.9.33) el reflejo que seguia al raton, quitado
                     gradient: Gradient { orientation: Gradient.Horizontal
                         GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0) }
                         GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.16) }
