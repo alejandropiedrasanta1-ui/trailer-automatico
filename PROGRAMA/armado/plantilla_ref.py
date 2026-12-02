@@ -622,6 +622,82 @@ def musica_cortada(info):
     return h is not None and float(h) < float(info.get("dur") or 0.0) - MUSICA_CORTADA_S
 
 
+# (2-dic, la persona: «¿puedes buscar la canción completa en mejor calidad?» —la de su Plantilla 3 es «Die With A Smile»,
+# cortada por TikTok a los 61 s—) la canción con derechos NO se baja de ningún lado: si la persona deja su copia (comprada
+# o suya) en la carpeta de la plantilla, cualquier archivo de audio que no sea musica.m4a, el programa la alinea con lo que
+# suena en la referencia y la usa ENTERA en su lugar (armar_ref._musica_que_falta). Nunca va al repositorio.
+AUDIO_EXT = (".mp3", ".m4a", ".wav", ".flac", ".aac", ".ogg", ".opus", ".wma")
+ALINEAR_HZ = 50                 # envolvente del sonido cada 20 ms
+ALINEAR_MIN = 0.7               # parecido desde el que es la misma grabación (MEDIDO: la misma 0,999; otra canción 0,48)
+
+
+def cancion_completa(info):
+    """El archivo de audio que la persona dejó en la carpeta de la plantilla (no musica.m4a ni la referencia), o None."""
+    c = info.get("carpeta") or ""
+    try:
+        archivos = sorted(os.listdir(c))
+    except OSError:
+        return None
+    for f in archivos:
+        n = f.lower()
+        if n.endswith(AUDIO_EXT) and n != "musica.m4a" and not n.startswith("referencia."):
+            return os.path.join(c, f)
+    return None
+
+
+def _envolvente_audio(ruta, ini=0.0, dur=None):
+    """log-RMS normalizado cada 1/ALINEAR_HZ s (numpy) de [ini, ini + dur], o None."""
+    import numpy as np
+    sr = 8000
+    cmd = ["ffmpeg", "-v", "error", "-ss", "%.3f" % max(0.0, ini)] + (["-t", "%.3f" % dur] if dur else []) + \
+          ["-i", ruta, "-vn", "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"]
+    a = np.frombuffer(subprocess.run(cmd, capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA).stdout,
+                      np.float32)
+    paso = sr // ALINEAR_HZ
+    n = len(a) // paso
+    if n < ALINEAR_HZ * 4:
+        return None
+    e = np.log(np.sqrt((a[:n * paso].reshape(n, paso).astype(np.float64) ** 2).mean(1)) + 1e-6)
+    return (e - e.mean()) / (e.std() + 1e-9)
+
+
+def alinear_cancion(info, cancion, log=None):
+    """{"ini": segundo de la canción que suena en el 0 de la plantilla, "parecido"} o None si no es la misma grabación.
+    Se compara la envolvente de lo que suena en la referencia (musica.m4a, hasta musica_hasta) con la canción entera.
+    Queda en su info («cancion_alineada», con el archivo y su tamaño)."""
+    import numpy as np
+    clave = [os.path.basename(cancion), os.path.getsize(cancion)]
+    guardado = info.get("cancion_alineada") or {}
+    if guardado.get("de") == clave:
+        return guardado if guardado.get("ini") is not None else None
+    musica = os.path.join(info.get("carpeta") or "", "musica.m4a")
+    hasta = musica_hasta(info) or float(info.get("dur") or 0.0)
+    res = {"de": clave, "ini": None, "parecido": 0.0}
+    try:
+        a = _envolvente_audio(musica, 0.0, max(8.0, min(hasta, 90.0)))
+        b = _envolvente_audio(cancion)
+        if a is not None and b is not None and len(b) > len(a):
+            n = len(a)
+            acum, acum2 = np.concatenate([[0.0], np.cumsum(b)]), np.concatenate([[0.0], np.cumsum(b * b)])
+            suma, suma2 = acum[n:] - acum[:-n], acum2[n:] - acum2[:-n]
+            var = np.maximum(suma2 / n - (suma / n) ** 2, 1e-9)
+            corr = (np.correlate(b, a, mode="valid") / n - (suma / n) * a.mean()) / (np.sqrt(var) * (a.std() + 1e-9))
+            k = int(np.argmax(corr))
+            res["parecido"] = round(float(corr[k]), 3)
+            if corr[k] >= ALINEAR_MIN:
+                res["ini"] = round(k / float(ALINEAR_HZ), 2)
+    except Exception as ex:
+        if log:
+            log("Aviso: no se pudo comparar «%s» con la música de la plantilla (%s)." % (os.path.basename(cancion), ex))
+        return None
+    info["cancion_alineada"] = res
+    try:
+        _guardar_info(info)
+    except Exception:
+        pass
+    return res if res["ini"] is not None else None
+
+
 LARGO_DESDE_S = 300.0          # (30-nov) una plantilla de mas de 5 min es de las de 15 a 30 min (seccion «largo»)
 PASOS_PREPARAR = ("Cortes, fundidos y franjas de cine", "Cómo es cada plano (la IA)", "Textos que trae",
                   "Cámara lenta y speed ramp", "Huella de imagen de cada plano", "Lista para armar")

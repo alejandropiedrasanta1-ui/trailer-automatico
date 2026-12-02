@@ -1536,10 +1536,21 @@ def _cadena(hueco_s, pistas):
 
 def _musica_que_falta(info, tipo_evento, log=print):
     """None si la música de la plantilla llega al final; si no {"hasta": s, "papel", "canciones": [(ruta, ini, fin,
-    segundo de la línea)]}."""
+    segundo de la línea)]}. (2-dic) Si la persona dejó la canción COMPLETA en la carpeta de la plantilla y es la misma
+    grabación: {"hasta", "completa": (ruta, segundo de la canción en el 0 de la plantilla)}, aunque no esté cortada."""
     import plantilla_ref
     hasta = plantilla_ref.musica_hasta(info, log)
     dur = float(info.get("dur") or 0.0)
+    cancion = plantilla_ref.cancion_completa(info)
+    if cancion:
+        al = plantilla_ref.alinear_cancion(info, cancion, log)
+        if al:
+            log("  plantilla: suena su canción completa («%s», desde %d:%02d) en lugar de la de la referencia." % (
+                os.path.basename(cancion), al["ini"] // 60, al["ini"] % 60))
+            return {"hasta": hasta or dur, "completa": (cancion, float(al["ini"])), "canciones": []}
+        log("Aviso: plantilla «%s»: «%s» no es la misma grabación que su música (parecido %.2f): no se usa." % (
+            info.get("nombre"), os.path.basename(cancion), float((info.get("cancion_alineada") or {}).get("parecido")
+                                                                 or 0.0)))
     if hasta is None or hasta >= dur - plantilla_ref.MUSICA_CORTADA_S:
         return None
     try:
@@ -1628,7 +1639,29 @@ def _poner_musica(mp, tl, root, info, falta, st, fps, log=print):
     if not m:
         return 0
     dur_f = int(round(float(info.get("dur") or 0) * fps))
-    if not falta:                                    # suena entera: como siempre
+    if falta and falta.get("completa"):              # (2-dic) la canción completa que dejó la persona, entera
+        ruta_c, ini_c = falta["completa"]
+        c = mp.ImportMedia([ruta_c]) or []
+        if c:
+            a_f = int(round(ini_c * fps))
+            r = mp.AppendToTimeline([{"mediaPoolItem": c[0], "startFrame": a_f, "endFrame": a_f + dur_f, "mediaType": 2,
+                                      "trackIndex": PISTA_A, "recordFrame": st}]) or []
+            if r:
+                try:
+                    import mezcla
+                    ref_l = mezcla.medir_lufs(musica, 0.0, min(60.0, float(falta["hasta"] or 60.0)))
+                    med = mezcla.medir_lufs(ruta_c, ini_c, min(60.0, float(falta["hasta"] or 60.0)))
+                    if ref_l is not None and med is not None:
+                        r[0].SetProperty("AudioVolume", round(max(mezcla.GANANCIA[0], min(mezcla.GANANCIA[1],
+                                                                                            ref_l - med)), 1))
+                    if _fin_natural_de(ruta_c) > ini_c + dur_f / fps + 1.0:      # la canción sigue: se apaga
+                        r[0].SetFades({"FadeIn": 0, "FadeOut": int(2.0 * fps)})
+                except Exception:
+                    pass
+                return 1
+        log("  plantilla: no se pudo poner la canción completa: va la de la referencia.")
+        falta = None if not plantilla_ref_cortada(info) else falta
+    if not falta or falta.get("completa"):           # suena entera: como siempre
         mp.AppendToTimeline([{"mediaPoolItem": m[0], "startFrame": 0, "endFrame": dur_f, "mediaType": 2,
                               "trackIndex": PISTA_A, "recordFrame": st}])
         return 1
@@ -1691,6 +1724,23 @@ def _poner_musica(mp, tl, root, info, falta, st, fps, log=print):
     return puestos
 
 
+def plantilla_ref_cortada(info):
+    try:
+        import plantilla_ref
+        return plantilla_ref.musica_cortada(info)
+    except Exception:
+        return False
+
+
+def _fin_natural_de(ruta):
+    """Hasta dónde suena un archivo cualquiera (s)."""
+    try:
+        import plantilla_ref
+        return float(plantilla_ref.fin_de_musica(ruta) or 0.0)
+    except Exception:
+        return 0.0
+
+
 def _fin_natural(ruta):
     try:
         import musica_propia
@@ -1711,8 +1761,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     falta_musica = None
     try:                                          # (2-dic) la música de la plantilla que se corta (TikTok): sigue otra
         falta_musica = _musica_que_falta(info, tipo_evento, log)
-        if falta_musica:                          # y los cortes de esa parte, a su ritmo (antes de elegir las tomas)
-            info = _cortes_al_golpe(info, falta_musica, fps, log)
+        if falta_musica and not falta_musica.get("completa"):   # y los cortes de esa parte, a su ritmo (antes de
+            info = _cortes_al_golpe(info, falta_musica, fps, log)  # elegir las tomas); con la canción completa, los suyos
     except Exception as ex:
         log("  plantilla: no se pudo completar la música (%s)" % ex)
         falta_musica = None
