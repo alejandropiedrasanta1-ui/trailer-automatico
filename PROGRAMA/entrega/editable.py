@@ -976,7 +976,8 @@ def _por_drt(resolve, evento, lineas, log=print):
             nombre = "%s - %s" % (carpeta, video)
             t0 = time.time()
             try:
-                with vigia_davinci.vigilar("plantilla de %s" % video, tope=120):
+                # (2-dic) tope 90 s: MEDIDAS del 19-nov al 1-dic, 6-16 s cada una (la de 30 min con 307 clips, 15 s)
+                with vigia_davinci.vigilar("plantilla de %s" % video, tope=90):
                     for viejo in [n for n in pm.GetProjectListInCurrentFolder() or [] if n.startswith(nombre + " (")]:
                         _borrar_proyecto(pm, viejo)
                     if not _borrar_proyecto(pm, nombre):

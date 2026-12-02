@@ -3011,6 +3011,15 @@ def colocar(mp, secuencia, pool, fps):
             else:
                 s = int(round((p["ini"] + d / float(fps) * (1.0 - vel) / 2.0) * vf))
             n = max(1, int(math.ceil(d * vf / float(fps) - 1e-6)))
+            # (1.9.46) el tramo rescatado (Motion Deblur de DaVinci: motor.rescatar_movidas): si el plano cae dentro,
+            # va la copia nitida, que empieza en el segundo «a» de la toma
+            resc = (p.get("item") or {}).get("rescate")
+            if resc:
+                c2 = pool.get(os.path.normcase(resc.get("ruta") or ""))
+                a_r, b_r = int(round(float(resc["a"]) * vf)), int(round(float(resc["b"]) * vf))
+                if c2 is not None and a_r <= s and s + n <= b_r:
+                    c, s = c2, s - a_r
+                    p["rescatada"] = True
             # (30-nov, VISTO en el de 30 min de la boda: «pantallazos negros»: un hueco de 4 cuadros en 13:39) si el
             # plano pide cuadros despues del final de la toma, DaVinci lo corta y queda negro: se corre hacia atras lo
             # justo (hasta medio segundo; nunca donde se le ve hablar: perderia la sincronia con su voz)
@@ -6664,6 +6673,15 @@ def main():
     sat_evento = objetivo_de_saturacion(items)
     reporte["luz_objetivo"] = {k: round(v, 3) for k, v in objetivos.items()}
     pool = organizar_pool(mp, root, evento, items)
+    for it_r in items:                           # (1.9.46) las tomas rescatadas (Motion Deblur), al pool
+        resc = it_r.get("rescate")
+        if resc and resc.get("ruta") and os.path.normcase(resc["ruta"]) not in pool and os.path.isfile(resc["ruta"]):
+            try:
+                nuevo_r = mp.ImportMedia([resc["ruta"]]) or []
+                if nuevo_r:
+                    pool[os.path.normcase(resc["ruta"])] = nuevo_r[0]
+            except Exception:
+                pass
     try:
         viejos_pool = sanear_pool(mp, pool, items)
         if viejos_pool:

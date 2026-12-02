@@ -175,9 +175,10 @@ def _vive(pid):
         return False
 
 
-def cerrar(motivo=""):
+def cerrar(motivo="", callado=False):
     """Cierra DaVinci a la fuerza (la llamada bloqueada de la API se suelta). True si quedo cerrado."""
-    _registrar("VIGIA: %s: cierro DaVinci para que no se quede trabado." % (motivo or "DaVinci no responde"))
+    if not callado:
+        _registrar("VIGIA: %s: cierro DaVinci para que no se quede trabado." % (motivo or "DaVinci no responde"))
     try:
         if os.name == "nt":
             subprocess.run(["taskkill", "/IM", "Resolve.exe", "/F"], capture_output=True, timeout=30,
@@ -199,6 +200,7 @@ def principal(padre):
     """El bucle del proceso vigia (python vigia_davinci.py --vigia <pid> o TrailerAutomatico.exe --vigia <pid>)."""
     colgada_desde = cpu_antes = t_antes = None
     avisado = 0.0
+    cerrando = {}                                         # culpable -> desde cuando se intenta cerrar
     while _vive(padre):
         time.sleep(MIRAR_S)
         secs = (_leer(SECCIONES, {}) or {}).get("secciones") or {}
@@ -243,7 +245,12 @@ def principal(padre):
             if culpable is not None:
                 matadas[culpable] = motivo
             _escribir(MATADAS, matadas)
-            cerrar(motivo)
+            # (2-dic, MEDIDO el 1-dic: DaVinci tardo 3 min en irse y el registro dijo «cierro DaVinci» 16 veces, una
+            # cada 13 s) se anota una vez; si no se va, se sigue intentando en silencio y se dice cuanto tardo
+            primera = culpable not in cerrando
+            cerrando.setdefault(culpable, ahora)
+            if cerrar(motivo, callado=not primera) and not primera:
+                _registrar("VIGIA: DaVinci por fin se cerró (tardó %.0f s en soltarse)." % (time.time() - cerrando[culpable]))
             colgada_desde = None
 
 

@@ -2603,6 +2603,7 @@ def app():
                         ("vert", "Usar videos verticales", self.ch_vert),
                         ("datos", "Etiquetas y estrellas en los archivos", self.ch_datos),
                         ("4k", "Entregar en 4K", self.ch_4k),
+                        ("rescate", "Rescatar tomas movidas", self.ch_rescate),
                         ("proxies", "Proxies para editar", self.ch_proxies),
                         ("cache", "Caché de render para editar", self.ch_cache))],
                     # (23-nov) su tarjeta «Rendimiento» (icono rayo): lo que el programa cierra y la prioridad
@@ -2632,7 +2633,7 @@ def app():
                   "proxies": self.ch_proxies, "cache": self.ch_cache, "ruido": self.ch_ruido, "nitidez": self.ch_nitidez,
                   "google": self.ch_google,
                   "prioridad": self.ch_prioridad,
-                  "datos": self.ch_datos, "4k": self.ch_4k}
+                  "datos": self.ch_datos, "4k": self.ch_4k, "rescate": self.ch_rescate}
 
             def abrir_proxies(_v):
                 os.makedirs(rutas.carpeta_proxies(), exist_ok=True)
@@ -3907,6 +3908,13 @@ def app():
                                   "YouTube. El render tarda como una vez y media y el video pesa el doble (~150 MB por "
                                   "minuto). Para WhatsApp e Instagram no hace falta. Las plantillas de redes siguen en HD.")
             self.ch_4k.toggled.connect(self._cambio_4k)
+            # (1.9.46, la persona: «aplica todo» de DaVinci 21.2.1) Motion Deblur en los momentos clave movidos
+            self.ch_rescate = piezas.Interruptor("")
+            self.ch_rescate.setChecked(self.est.get("rescatar_movidas", True) is not False)
+            self.ch_rescate.setToolTip("Encendido, si un momento clave (vals, pastel, brindis, beso…) salió movido, "
+                                       "DaVinci lo rescata con Motion Deblur antes de armar (más nítido, nunca toca el "
+                                       "original). Como mucho 2 momentos de 5 s: unos 2-3 min cada uno, una sola vez.")
+            self.ch_rescate.toggled.connect(self._cambio_rescate)
             lv.setSpacing(px(16))
             for txt, ch in (("Renderizar al terminar", self.ch_render), ("Igualar luz y color", self.ch_igualar),
                             ("Usar videos verticales", self.ch_vert),
@@ -4195,6 +4203,15 @@ def app():
                 motor.guardar_estado(d)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
+        def _cambio_rescate(self, si):
+            """(1.9.46) Ajustes > «Rescatar tomas movidas»: estado «rescatar_movidas» (motor.rescatar_movidas)."""
+            def hacer():
+                d = motor.leer_estado()
+                d["rescatar_movidas"] = bool(si)
+                motor.guardar_estado(d)
+            self.est["rescatar_movidas"] = bool(si)
+            qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
+
         def _cambio_4k(self, si):
             """(1.9.3) Ajustes > «Entregar en 4K»: estado «entrega_4k» (lo lee build_trailers al encolar el render)."""
             def hacer():
@@ -4251,7 +4268,14 @@ def app():
                 el, infos, _ = motor._plantillas_a_armar(motor.leer_estado(), motor.tres_como_referencia())
                 if all(plantilla_ref.esta_al_dia(infos[n]) for n in el if n in infos):
                     return 0                            # nada que hacer: ni se lanza el proceso
-                hecho, res = trabajo_aparte.correr_y_esperar("plantillas_al_dia", {}, registro.info)
+                # (2-dic, MEDIDO: el ▶ llegó 1 s después de lanzarla y releyó la PLANTILLA 2 durante TODO el render del
+                # de 3 min, 416 s, compitiendo por la tarjeta) si empieza un armado, se para: el armado la prepara solo
+                try:
+                    hecho, res = trabajo_aparte.correr_y_esperar("plantillas_al_dia", {}, registro.info,
+                                                                 seguir=lambda: self.trabajo is None)
+                except rutas.Detenido:
+                    registro.info("Puesta al día de las plantillas en pausa: empezó un armado.")
+                    return 0
                 return res if hecho else 0
 
             def listo(n, error):

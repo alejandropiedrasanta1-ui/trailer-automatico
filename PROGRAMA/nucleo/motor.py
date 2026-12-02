@@ -3027,6 +3027,11 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
             usar_proyecto_evento(_nombre_evento(evento, previo, analisis, tipo_evento), desde_cero=True)
         resolve = conectar_resolve(log)
         reenlazar(resolve.GetProjectManager().GetCurrentProject(), log)
+        if not seco:
+            try:                              # (1.9.46) los momentos clave movidos, con Motion Deblur (21.2.1)
+                rescatar_movidas(resolve, analisis, log)
+            except Exception as ex:
+                log("Aviso: no se pudieron rescatar tomas movidas (%s)" % ex)
         log("== %s ==" % ("Plan (prueba en seco)" if seco else "Armando timelines"))
         ruta = rutas.codigo("build_trailers.py")
         g = {"__name__": "build_trailers", "resolve": resolve, "BASE": BASE, "ANALISIS": analisis,
@@ -3060,6 +3065,143 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
                                [_etiqueta(v["timeline"]) for v in rep["versiones"]])
         log("Listo en %.0f s." % (time.time() - t0))
         return rep
+
+
+# (1.9.46, la persona: «aplica todo» de lo nuevo de DaVinci 21.2.1) Rescatar tomas movidas: el momento clave (vals,
+# pastel, brindis, beso, anillos…) que salió movido o fuera de foco y que el armado dejaría fuera se pasa por Motion
+# Deblur de DaVinci (MediaPoolItem.RemoveMotionBlur) SOLO en sus segundos clave. MEDIDO el 2-dic: +11 % de nitidez de
+# media (+20 % en el cuadro más movido) y LENTO: 5 min 12 s para 11 s de 1080p. Por eso: como mucho RESCATES_MAX
+# tramos de RESCATE_S, cada uno una vez (rescates.json), y solo si de verdad queda más nítido. Ajustes: «rescatar_movidas».
+RESCATES_MAX = 2
+RESCATE_S = 5.0
+RESCATE_MEJORA = 0.05            # si no queda al menos un 5 % más nítido, no se usa
+CLAVES_RESCATE = {"vals", "primer baile", "baile", "pastel", "brindis", "beso", "anillos", "bendicion", "abrazo", "llanto"}
+
+
+def _nitidez_cuadro(ruta, t):
+    """Varianza del laplaciano de un cuadro (960 px de ancho), o None."""
+    try:
+        import io
+        import numpy as np
+        from PIL import Image
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.2f" % max(0.0, t), "-i", ruta, "-frames:v", "1", "-vf",
+                            "scale=960:-2", "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True, timeout=60,
+                           creationflags=rutas.SIN_VENTANA)
+        a = np.asarray(Image.open(io.BytesIO(r.stdout)).convert("L"), np.float32)
+        lap = a[1:-1, 1:-1] * 4 - a[:-2, 1:-1] - a[2:, 1:-1] - a[1:-1, :-2] - a[1:-1, 2:]
+        return float(lap.var())
+    except Exception:
+        return None
+
+
+def _candidatos_rescate(items):
+    """[(puntos, item, segundo clave, clave)] momentos clave que se ven movidos (nitidez local < 60 % de la de esa
+    toma), de mas a menos importantes."""
+    out = []
+    for v in items:
+        if v.get("tipo") != "video" or v.get("descartar") or v.get("rescate"):
+            continue
+        nit = (v.get("vista") or {}).get("nit") or []
+        if len(nit) < 8:
+            continue
+        orden = sorted(nit)
+        med = orden[len(orden) // 2]
+        for x in (v.get("ia_tomas") or {}).get("clave") or []:
+            try:
+                t, clave, p = float(x[0]), str(x[1]).lower(), float(x[2])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if clave not in CLAVES_RESCATE or p < 0.65:
+                continue
+            i = int(t / 0.5)
+            cerca = nit[max(0, i - 2):i + 3]
+            if cerca and med > 0 and sum(cerca) / len(cerca) < 0.6 * med:
+                out.append((p, v, t, clave))
+    out.sort(key=lambda z: -z[0])
+    elegidos, usadas = [], set()
+    for z in out:
+        if z[1]["ruta"] not in usadas:
+            usadas.add(z[1]["ruta"])
+            elegidos.append(z)
+    return elegidos
+
+
+def rescatar_movidas(resolve, analisis, log=print):
+    """Rescata con Motion Deblur hasta RESCATES_MAX momentos clave movidos y deja en cada toma
+    item["rescate"] = {a, b, ruta}: build_trailers usa esa copia nítida en esos segundos (y la vista ya no los deja
+    fuera por desenfoque). Nunca toca el archivo original. Devuelve cuántos rescató."""
+    if leer_estado().get("rescatar_movidas", True) is False or os.environ.get("TRAILER_RESCATE") == "0":
+        return 0
+    items = (analisis or {}).get("items") or []
+    cand = _candidatos_rescate(items)
+    if not cand:
+        return 0
+    cache_ruta = os.path.join(rutas.ANALISIS, "rescates.json")
+    try:
+        with open(cache_ruta, encoding="utf-8") as f:
+            cache = json.load(f)
+    except Exception:
+        cache = {}
+    p = resolve.GetProjectManager().GetCurrentProject()
+    mp = p.GetMediaPool()
+    hechos = 0
+    for puntos, v, t, clave in cand[:RESCATES_MAX]:
+        dur = float(v.get("dur") or 0)
+        a = max(0.0, t - RESCATE_S / 2.0)
+        b = min(dur, a + RESCATE_S)
+        llave = "%s|%.1f|%.1f" % (v["ruta"], a, b)
+        ruta_n = (cache.get(llave) or {}).get("ruta")
+        if not (ruta_n and os.path.isfile(ruta_n)):
+            if cache.get(llave, {}).get("sin_mejora"):
+                continue
+            t0 = time.time()
+            log("Rescatando %s (%s, %d:%02d): Motion Deblur de DaVinci, unos %d min…" % (
+                os.path.basename(v["ruta"]), clave, int(t) // 60, int(t) % 60, max(1, round(RESCATE_S * 28 / 60.0))))
+            try:
+                imp = mp.ImportMedia([v["ruta"]]) or []
+                mpi = imp[0] if imp else None
+                fps_v = float(mpi.GetClipProperty("FPS") or v.get("fps") or 30) if mpi else 30.0
+                if mpi is None or not mpi.SetMarkInOut(int(a * fps_v), int(b * fps_v)):
+                    continue
+                nuevo = mpi.RemoveMotionBlur({"Format": "mov", "Codec": "H265", "UseMarkInMarkOut": True,
+                                              "UseExtremeMode": False})
+                try:
+                    mpi.ClearMarkInOut()
+                except Exception:
+                    pass
+                ruta_n = nuevo.GetClipProperty("File Path") if nuevo is not None else ""
+                try:                          # del media pool fuera (los archivos se quedan): el armado los ordena
+                    mp.DeleteClips([x for x in (mpi, nuevo) if x is not None])
+                except Exception:
+                    pass
+            except Exception as ex:
+                log("Aviso: Motion Deblur no se pudo usar (%s)" % ex)
+                return hechos
+            if not (ruta_n and os.path.isfile(ruta_n)):
+                continue
+            n0, n1 = _nitidez_cuadro(v["ruta"], t), _nitidez_cuadro(ruta_n, t - a)
+            mejora = (n1 / n0 - 1.0) if (n0 and n1) else 0.0
+            if mejora < RESCATE_MEJORA:
+                log("  sin mejora clara (%+.0f %%): queda la toma de siempre." % (mejora * 100))
+                cache[llave] = {"sin_mejora": True}
+                continue
+            cache[llave] = {"ruta": ruta_n, "mejora": round(mejora, 3)}
+            log("  rescatada en %.0f s: %+.0f %% más nítida." % (time.time() - t0, mejora * 100))
+        v["rescate"] = {"a": round(a, 2), "b": round(b, 2), "ruta": ruta_n}
+        nit = (v.get("vista") or {}).get("nit") or []
+        if nit:
+            med = sorted(nit)[len(nit) // 2]
+            for i in range(int(a / 0.5), min(len(nit), int(b / 0.5) + 1)):
+                nit[i] = max(nit[i], med)               # ya no se deja fuera por movido en esos segundos
+        hechos += 1
+    try:
+        with open(cache_ruta, "w", encoding="utf-8") as f:
+            json.dump(cache, f)
+    except OSError:
+        pass
+    if hechos:
+        log("Tomas movidas rescatadas con Motion Deblur: %d." % hechos)
+    return hechos
 
 
 def _nombre_evento(evento, previo, analisis, tipo_evento):

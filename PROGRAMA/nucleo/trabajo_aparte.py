@@ -143,10 +143,11 @@ class Padre:
             pass
 
 
-def correr_y_esperar(nombre, op, log, avance=None):
+def correr_y_esperar(nombre, op, log, avance=None, seguir=None):
     """Para un HILO de trabajo de la ventana (nunca el suyo): hace `nombre` en el proceso aparte, pasa sus líneas a
     log() y devuelve (True, resultado). (False, motivo) si el proceso no se pudo lanzar: quien llama lo hace entonces
-    en su hilo, como antes. Cancelado (rutas.PARAR) lanza rutas.Detenido; si falla, RuntimeError con el motivo."""
+    en su hilo, como antes. Cancelado (rutas.PARAR) lanza rutas.Detenido; si falla, RuntimeError con el motivo.
+    seguir: (2-dic) si devuelve False, se le pide parar al proceso (sin tocar rutas.PARAR, que es del armado)."""
     if not disponible(nombre):
         return False, "apagado (TRAILER_TRABAJO_APARTE=0)"
     padre = Padre()
@@ -156,7 +157,7 @@ def correr_y_esperar(nombre, op, log, avance=None):
     import registro
     try:
         while True:
-            if rutas.PARAR.is_set():
+            if rutas.PARAR.is_set() or (seguir is not None and not seguir()):
                 padre.parar()
             m = padre.recibir()
             if m is None:
@@ -177,7 +178,7 @@ def correr_y_esperar(nombre, op, log, avance=None):
                 registro.error("Análisis aparte: %s" % m[2])
                 raise RuntimeError(m[1])
             elif que == "cerrado":
-                if rutas.PARAR.is_set():
+                if rutas.PARAR.is_set() or padre._parado:
                     raise rutas.Detenido()
                 raise RuntimeError("el proceso del análisis se cerró de golpe (código %s)" % (m[1],))
     finally:
@@ -246,7 +247,8 @@ def hijo(direccion):
     threading.excepthook = lambda a: None if a.exc_type is SystemExit else gancho(a.exc_type, a.exc_value,
                                                                                    a.exc_traceback)
     _, nombre, op = conn.recv()
-    if nombre == "analizar_aparte" and os.name == "nt":
+    # (2-dic) la puesta al día de las plantillas al abrir, igual: es de fondo y no debe frenar a la persona ni al render
+    if nombre in ("analizar_aparte", "plantillas_al_dia") and os.name == "nt":
         # (30-nov) el análisis corre mientras la persona usa la ventana (escribe el nombre, elige versiones): TODO este
         # proceso y lo que lance (ffmpeg, la IA) por debajo de lo normal. Con el equipo libre tarda lo mismo; con la
         # persona trabajando, ella pasa primero. (El armado sigue con su prioridad: liberar.prioridad.)

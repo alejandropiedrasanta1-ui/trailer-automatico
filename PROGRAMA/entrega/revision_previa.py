@@ -18,7 +18,7 @@ import time
 
 import rutas
 
-MAX_CUADROS = 120                # por línea: los de 15/30 min tienen cientos de planos (se reparten parejo)
+MAX_CUADROS = 60                 # por línea (un cuadro por video distinto; si hay más, se reparten parejo)
 LADO = 160                       # cada cuadro se pide así de chico: solo se mide su luz y su color
 NEGRO_LUZ = 10                   # luz media (0-255) por debajo de esto, y casi sin variación: negro
 NEGRO_VARIA = 6
@@ -63,19 +63,43 @@ def _medir(datos):
 
 
 def _planos(timeline):
-    """[(cuadro de la línea, nombre)] el centro de cada plano de video de la pista 1 (la imagen de fondo)."""
+    """[(cuadro de la línea, nombre)] UN cuadro por cada video distinto de la pista 1 (en la mitad del primer plano que
+    lo usa). (MEDIDO el 2-dic: DaVinci tarda 0,34 s por cuadro, también en hoja: uno por plano eran 26 s en una línea de
+    75 planos; uno por video, ~9 s) Lo que puede salir negro en un plano suelto se mira aparte, sin cuadros
+    (_fuera_del_video)."""
     st = timeline.GetStartFrame()
-    out = []
+    out, vistos = [], set()
     for it in timeline.GetItemListInTrack("video", 1) or []:
         r = _ruta_media(it)
-        if not r or _es_texto(r):
+        if not r or _es_texto(r) or r in vistos:
             continue
         a, b = it.GetStart() - st, it.GetEnd() - st
         if b - a >= 3:
+            vistos.add(r)
             out.append((int(a + (b - a) // 2), it.GetName() or os.path.basename(r)))
     if len(out) > MAX_CUADROS:
         paso = len(out) / float(MAX_CUADROS)
         out = [out[int(k * paso)] for k in range(MAX_CUADROS)]
+    return out
+
+
+def _fuera_del_video(timeline):
+    """[(cuadro, motivo, nombre)] de los planos que piden más de lo que dura su video (esa parte sale en negro): se
+    compara el final del tramo usado con los cuadros del archivo, sin pedirle imagen a DaVinci."""
+    st = timeline.GetStartFrame()
+    out = []
+    for pista in range(1, (timeline.GetTrackCount("video") or 0) + 1):
+        for it in timeline.GetItemListInTrack("video", pista) or []:
+            r = _ruta_media(it)
+            if not r or _es_texto(r) or r.lower().endswith((".jpg", ".jpeg")):
+                continue
+            try:
+                total = int(it.GetMediaPoolItem().GetClipProperty("Frames") or 0)
+                fin = int(it.GetSourceEndFrame())
+            except Exception:
+                continue
+            if total and fin > total + 1:
+                out.append((int(it.GetStart() - st), "se sale del video (negro al final)", it.GetName() or ""))
     return out
 
 
@@ -93,6 +117,7 @@ def revisar_linea(resolve, project, timeline, log=print):
         st = timeline.GetStartFrame()
         malos += [(int(it.GetStart() - st), "sin archivo: %s" % os.path.basename(r), it.GetName() or "")
                   for it, r in sin_enlazar(timeline)]
+    malos += _fuera_del_video(timeline)
     try:
         project.SetCurrentTimeline(timeline)
     except Exception:

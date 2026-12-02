@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import rutas
 
@@ -1005,12 +1006,16 @@ def _al_dia_fabrica(nombre):
 
 def _guardar_info(info):
     datos = {k: v for k, v in info.items() if k not in ("carpeta", "fabrica")}
-    try:
-        with open(os.path.join(info["carpeta"], "info.json"), "w", encoding="utf-8") as f:
-            json.dump(datos, f, ensure_ascii=False, indent=1)
-        return
-    except OSError:
-        pass
+    # (2-dic, «mejora la rapidez del armado»; MEDIDO: tras CADA actualización la PLANTILLA 2 se releía 5 min durante el
+    # render) instalado, la carpeta de fábrica SÍ se puede escribir (está en AppData\Local\Programs) y lo leído quedaba
+    # ahí: la siguiente versión la pisaba con la vieja. Instalado, lo de fábrica va siempre aparte, en DATOS.
+    if not (info.get("fabrica") and getattr(sys, "frozen", False)):
+        try:
+            with open(os.path.join(info["carpeta"], "info.json"), "w", encoding="utf-8") as f:
+                json.dump(datos, f, ensure_ascii=False, indent=1)
+            return
+        except OSError:
+            pass
     try:                                             # la de fábrica en una carpeta de solo lectura: aparte, en DATOS
         ruta = _al_dia_fabrica(info.get("nombre") or os.path.basename(info["carpeta"]))
         os.makedirs(os.path.dirname(ruta), exist_ok=True)
@@ -1304,8 +1309,7 @@ def _con_grises(info, log=print):
         if not ref:
             return info
         n = marcar_grises(info, ref[0], log)
-        with open(os.path.join(info["carpeta"], "info.json"), "w", encoding="utf-8") as f:
-            json.dump({k: v for k, v in info.items() if k not in ("carpeta", "fabrica")}, f, ensure_ascii=False, indent=1)
+        _guardar_info(info)                          # (2-dic) instalado, la de fábrica aparte (no la pisa la versión nueva)
         if n:
             log("Plantilla «%s»: %d fundidos pasan por gris (van con la transición de desaturar del pack)."
                 % (info.get("nombre") or "", n))
@@ -1347,12 +1351,8 @@ def al_dia(info, log=print):
                 velocidades(nuevo, ref[0], log)
             except Exception:
                 pass
-        try:
-            with open(os.path.join(info["carpeta"], "info.json"), "w", encoding="utf-8") as f:
-                json.dump({k: v for k, v in nuevo.items() if k not in ("carpeta", "fabrica")}, f, ensure_ascii=False,
-                          indent=1)
-        except OSError:
-            pass                                     # la de fábrica en una carpeta de solo lectura: vale en memoria
+        # (2-dic) por _guardar_info: instalado, la de fábrica va aparte en DATOS (la versión nueva no la pisa)
+        _guardar_info(dict(nuevo, carpeta=info["carpeta"], fabrica=info.get("fabrica")))
         log("Plantilla «%s» leída de nuevo: %d planos (antes %d)." % (
             info.get("nombre") or "", len(nuevo["planos"]), len(info.get("planos") or [])))
         nuevo.pop("clip", None)                      # los planos cambiaron: sus huellas se sacan de nuevo
@@ -1404,9 +1404,16 @@ def lista(todas=False):
                 if fabrica:                          # (1-dic) lo leído de ella en este equipo, si es más nuevo
                     try:
                         aparte = _al_dia_fabrica(d.get("nombre") or n)
-                        if os.path.getmtime(aparte) >= os.path.getmtime(os.path.join(base, n, "info.json")):
+                        if os.path.exists(aparte):
                             with open(aparte, encoding="utf-8") as f:
-                                d = json.load(f)
+                                a = json.load(f)
+                            # (2-dic) al actualizar, el archivo de fábrica queda con fecha de HOY aunque sea el viejo:
+                            # manda el que está al día con los detectores de esta versión; si los dos, el más nuevo
+                            ok_a = esta_al_dia(dict(a, carpeta=os.path.join(base, n)))
+                            ok_f = esta_al_dia(dict(d, carpeta=os.path.join(base, n)))
+                            if (ok_a and not ok_f) or (ok_a == ok_f and os.path.getmtime(aparte) >=
+                                                       os.path.getmtime(os.path.join(base, n, "info.json"))):
+                                d = a
                     except (OSError, ValueError):
                         pass
                 d["carpeta"] = os.path.join(base, n)

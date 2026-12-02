@@ -1708,14 +1708,23 @@
    "hablante",
    "people",
    "smart reframe",
-   "verticales"
+   "verticales",
+   "motion deblur",
+   "removemotionblur",
+   "exportframe",
+   "analyzeaudiolevels",
+   "sincronizar camaras"
   ],
   "archivos": [
    "PROGRAMA/analisis/escenas_ia.py",
    "PROGRAMA/armado/build_trailers.py",
    "PROGRAMA/armado/indexar.py",
    "PROGRAMA/armado/estabilizar.py",
-   "PROGRAMA/armado/profundidad.py"
+   "PROGRAMA/armado/profundidad.py",
+   "PROGRAMA/entrega/revision_previa.py",
+   "PROGRAMA/armado/mezcla.py",
+   "PROGRAMA/analisis/sincro_audio.py",
+   "PROGRAMA/nucleo/motor.py"
   ],
   "simbolos": [
    "TIPOS_VOZ",
@@ -1748,7 +1757,12 @@
    "movimiento",
    "zoom_para",
    "zoom_max",
-   "enfoque_cine"
+   "enfoque_cine",
+   "revision_previa.revisar",
+   "voces_davinci",
+   "sincro_audio.ajustar",
+   "rescatar_movidas",
+   "_candidatos_rescate"
   ],
   "notas": [
    "TranscribeAudio y PerformAudioClassification devuelven False si Resolve no esta en la pagina MEDIOS (entender la abre y vuelve).",
@@ -1769,7 +1783,8 @@
    "(16-nov) Estabilizador PROPIO (estabilizar.py): correlacion de fase en 12 tejas, camino suavizado, zoom minimo (ZOOM_MAX 1,08) y Transform de Fusion «ESTABILIZADOR» con un keyframe por cuadro; reemplaza a TimelineItem.Stabilize(). El script «Stabilize Tracker Transform» es manual y su licencia no deja incluirlo.",
    "(19-nov) Mas firme: SUAVES_S empieza en 1,6 s y zoom_max(ruta) deja hasta ZOOM_MAX_4K 1,18 en tomas de 4K (ancho >= ANCHO_4K; al bajar a HD no pierde nitidez), 1,08 en HD. Temblor que queda: 17 % -> 4 % (8 tomas reales). VERSION 4 recalcula lo guardado.",
    "(19-nov, MEDIDO) TRAMPA: tras cerrar y abrir el proyecto, TimelineItem.GetFusionCompCount() da 0 y Fusion no muestra el comp por script, pero el ESTABILIZADOR SIGUE (un x1,5 de prueba se ve igual tras reabrir; el render de hoy, con el DCTL cambiado, igual al entregado). No contar estabilizados con la API despues de reabrir.",
-   "(16-nov) Magic Mask: sus puntos solo se ponen a mano (no automatizable). Depth Map de Fusion no se renderiza en un comp de clip (DaVinci 21.2): profundidad.py queda apagado (ENFOQUE_CINE False). Los comps se ponen ANTES del primer render (DaVinci reusa lo renderizado)."
+   "(16-nov) Magic Mask: sus puntos solo se ponen a mano (no automatizable). Depth Map de Fusion no se renderiza en un comp de clip (DaVinci 21.2): profundidad.py queda apagado (ENFOQUE_CINE False). Los comps se ponen ANTES del primer render (DaVinci reusa lo renderizado).",
+   "DAVINCI 21.2.1 (2-dic, 1.9.46; la persona eligió las 4 novedades): (1) REVISIÓN ANTES DEL RENDER (entrega/revision_previa.py, motor._armar_todo antes de renderizar): por cada línea un cuadro por medio único (MAX_CUADROS 60) con Timeline.ExportFrame (~0,34 s/cuadro): sin archivo, «Media Offline» o negro -> reenlaza y marca en morado; hoja ExportThumbnails (máx. 48) en REVISAR/<línea> (antes del render).jpg; 26 -> 9 s. (2) VOCES NIVELADAS EN DAVINCI (mezcla.voces_davinci, tras nivelar): TimelineItem.AnalyzeAudioLevels cuenta el volumen del clip y SU aislamiento de voz (no el de la pista; MEDIDO): solo las voces aisladas en el clip van a VOZ_DAVINCI -16 LUFS (±0,7). (3) OTRA CÁMARA POR EL AUDIO (analisis/sincro_audio.ajustar, en build_trailers._otra_camara): envolvente log-RMS cada 10 ms a 4000 Hz, ±5 s, correlación ≥ 0,35; caché sincro.json; probado: corrige 3-3,5 s exactos. (4) RESCATAR TOMAS MOVIDAS (motor.rescatar_movidas, tras reenlazar; interruptor Ajustes «Rescatar movidas», estado rescatar_movidas, de fábrica encendido; TRAILER_RESCATE=0): hasta RESCATES_MAX 2 tramos de RESCATE_S 5 s de un momento clave (CLAVES_RESCATE, ≥ 0,65) con nitidez < 0,6 de la mediana; MediaPoolItem.RemoveMotionBlur con SetMarkInOut (MOV H265, sin Extreme): MEDIDO 312 s por 11 s en 1080p y +11 % de nitidez; vale si mejora ≥ 5 % (RESCATE_MEJORA); caché rescates.json; it[\"rescate\"] = {a, b, ruta} y build_trailers.colocar usa el clip rescatado si el plano cae dentro. En el XV 21-nov: 0 candidatos (no suma tiempo). Sigue sin haber AddNode."
   ],
   "detalle": "IA de Resolve Studio: personas (IntelliSearch con caras -> quien es la festejada), quien habla y pasajes de voz (transcripcion), Speed Warp, estabilizar, Smart Reframe"
  },
@@ -1931,7 +1946,8 @@
    "PROGRAMA/nucleo/rendimiento.py",
    "PROGRAMA/analisis/voz_local.py",
    "PROGRAMA/interfaz/animacion.py",
-   "PROGRAMA/nucleo/trabajo_aparte.py"
+   "PROGRAMA/nucleo/trabajo_aparte.py",
+   "PROGRAMA/armado/plantilla_ref.py"
   ],
   "simbolos": [
    "estimar_segundos",
@@ -1953,7 +1969,11 @@
    "guardar_tiempos",
    "Progreso",
    "humano",
-   "progreso.falta"
+   "progreso.falta",
+   "liberar.cerrar",
+   "correr_y_esperar",
+   "_guardar_info",
+   "vigia_davinci.principal"
   ],
   "notas": [
    "(26-nov) AL ABRIR YA NO SE CIERRA GOOGLE (la persona: «necesito que me deje abrir Google y poder trabajar... solo cierre cosas como Claude o DxO o Retouch4me, aplicaciones que no son útiles»): liberar.FUERA_AL_ABRIR = Claude, DxO (PureRAW, PhotoLab) y Retouch4me, a la fuerza como antes (la X y a los 2 s terminado); Chrome y Google Drive se quedan. liberar.PESADOS (al pulsar ▶, con la X) tampoco trae ya ningun navegador y suma Retouch4me. El estado sigue siendo cerrar_google_claude y las funciones cerrar_google_y_claude / de_google_y_claude (no se renombraron para no perder el ajuste guardado); en Ajustes el interruptor dice «Cerrar Claude, DxO y Retouch4me al abrir». Probado en seco con Chrome (22 procesos), Claude y PureRAW abiertos: python PROGRAMA/nucleo/liberar.py lista solo Claude y DxO.",
@@ -2016,7 +2036,8 @@
    "DONDE SE FUE EL TIEMPO (armado del XV 21-nov, 1-dic, 63 min): analisis 0:40 (ya analizado), abrir DaVinci 1:00, armar el 15 min 3:50, PLANTILLAS 38 min (releer «TRAILER PLANTILLA 2» con los detectores nuevos 34 min + «HORIZONTAL 1» 2,5 min; y ninguna se armo: DaVinci ya no contestaba), reabrir DaVinci 0:35, render 9:12, masterizar 0:48, revisar imagen y audio 2:17, el .drp del 15 min trabado 5:20 (el vigia intento cerrar DaVinci) y reabrirlo 1:00. El video en si: ~18 min. Arreglo: motor.plantillas_al_dia en segundo plano al abrir (trabajo_aparte «plantillas_al_dia», 45 s despues) + preparar_plantillas antes de DaVinci + reconexion. Script: tiempos por etapa leyendo el registro (huecos de > 45 s).",
    "(1-dic) ANALIZAR SIN NADA NUEVO: 13-40 s -> 4 s por armado (XV 21-nov, 370 archivos ya analizados, medido 3 vueltas seguidas). Era: (1) los metadatos se reescribian en cada armado (56-364 archivos, 22 s): la parte PLANTILLAS sale de un plan de prueba que cambia un poco en cada vuelta y vision_ia.parte_mala elegia el motivo de un empate por el orden de un set (cambia en cada ejecucion). Ahora la receta va guardada en analisis/metadatos_huellas.json con una llave (analizar_material._llave_receta: material, momentos, ajustes RECETA_ESTADO y version del codigo; SIN el tamaño de los archivos) y cada archivo con [tamaño, fecha, huella de lo escrito] (_huella_campos): lo que no cambio ni se abre; receta 5,7 s -> 0. (2) gestos: si MediaPipe no puede con una foto se guarda igual («fallo»), para no reintentar. (3) ia_tomas.soltar apaga CLIP sin esperar (apagar(esperar=False): la espera de 5 s va en otro hilo). Queda: _ver_con_ia 2,2 s y guardar los .json 2 s (material.json 4 MB y las fichas).",
    "REVISION «TOMA AL REVÉS» DEL VIDEO TERMINADO 111 s -> 17 s (1.9.34, «sigue puliendo los tiempos»; MEDIDO en el 15 min del XV 21-nov): orientacion.revisar_video decodificaba TODO el video para 1 cuadro cada 2,1 s. Ahora -hwaccel auto (CUDA/D3D11/VideoToolbox) y, si mira uno cada 2 s o mas, solo los cuadros clave (DaVinci pone uno por segundo: 905 en 900 s) = 2,8 s de lectura; con 1 cuadro por segundo decodifica todo en la tarjeta (con claves se perdio un tramo girado de prueba). Y si el cuadro tiene caras DERECHAS muy claras (>= FUERZA_CUADRO x VENTAJA x 2) no se miran los otros 3 giros. Probado: scratch girado.mp4 (10 s boca abajo) sigue saliendo 0:16-0:18. Otros medidos: revisar_audio 5 s; verificar_imagen 25 s (ya con -hwaccel auto: negro y congelado necesitan todos los cuadros); en el analisis de cada armado con material ya analizado, 40 s (metadatos visibles 22 s, gestos 16 s, apagar la IA 14 s: lo toma la sesion de metadatos).",
-   "REVISIONES A LA VEZ (1.9.38, 1-dic, «más rápido»): renderizar.terminar masteriza y luego corre imagen+cortes, orientacion.revisar_video y oido.revisar_audio a la vez (3 hilos; modo liviano en fila). MEDIDO en el 15 min de la boda 14-nov: en fila 77 s; la mas lenta ~48 s. oido.revisar_audio tarda 3,6 s (los 108 s del registro del 1-dic eran el al reves de 1.9.33, ya en 17-25 s). Pendiente sin reproducir: el .drp por video del 15 min se colgo en 1.9.33 (tras 38 min de plantillas) y el vigia no logro cerrar DaVinci en 3 min (taskkill repetido)."
+   "REVISIONES A LA VEZ (1.9.38, 1-dic, «más rápido»): renderizar.terminar masteriza y luego corre imagen+cortes, orientacion.revisar_video y oido.revisar_audio a la vez (3 hilos; modo liviano en fila). MEDIDO en el 15 min de la boda 14-nov: en fila 77 s; la mas lenta ~48 s. oido.revisar_audio tarda 3,6 s (los 108 s del registro del 1-dic eran el al reves de 1.9.33, ya en 17-25 s). Pendiente sin reproducir: el .drp por video del 15 min se colgo en 1.9.33 (tras 38 min de plantillas) y el vigia no logro cerrar DaVinci en 3 min (taskkill repetido).",
+   "RAPIDEZ 2-dic (1.9.46, «aplica todo y mejora la rapidez de respuesta y armado»), MEDIDO en el registro: (1) cada ▶ esperaba 10-12 s a DxO PureRAW, que vive en la bandeja SIN ventana (la X no le llega): liberar.cerrar y cerrar_google_y_claude solo esperan a los que tienen ventana (0,2 s) y avisan de lo que queda en la bandeja; (2) la puesta al día de plantillas de fondo (_plantillas_al_dia_fondo, 45 s tras abrir) arrancó 1 s antes del ▶ y releyó la PLANTILLA 2 durante TODO el render del de 3 min (416 s): ahora va por debajo de lo normal y se para si empieza un armado (trabajo_aparte.correr_y_esperar(seguir=)); (3) la causa de esas relecturas: instalado, plantilla_ref._guardar_info escribía lo de fábrica en _internal (AppData/Local/Programs se puede escribir) y la versión nueva lo pisaba con el viejo -> 5 min tras cada actualización. Instalado va SIEMPRE aparte (DATOS/plantillas_ref_fabrica) y lista() prefiere la que está al día con los detectores (la de fábrica queda con fecha nueva al instalar). La PLANTILLA 2 de recursos se releyó en el código (detector 3) para que el instalador la lleve al día; (4) el vigía anotaba «cierro DaVinci» cada 13 s (16 veces, DaVinci tardó 3 min en soltarse): una vez y luego «por fin se cerró (tardó N s)»; tope de la plantilla por video 120 -> 90 s (miden 6-16 s). Lo de 1.9.34-1.9.38 (revisión IA 348 s, al revés 111 s, revisiones a la vez) ya estaba: el 15 min del 1-dic corrió con 1.9.33."
   ],
   "detalle": "Cuanto tarda cada etapa y donde se va el tiempo (medido); como ver el avance sin leer el registro (avance.py); que ya se acelero y que no sirve intentar"
  },

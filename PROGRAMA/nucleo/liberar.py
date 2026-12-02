@@ -107,22 +107,31 @@ def cerrar(log=print, espera_s=ESPERA_S):
     total_mb = sum(d["mb"] for d in abiertos.values())
     log("Liberando memoria para armar: cierro %s (%.1f GB de RAM)..." % (
         ", ".join(sorted(abiertos)), total_mb / 1024.0))
-    for d in abiertos.values():
-        for h in _ventanas(d["pids"]):
+    # (2-dic, «mejora la rapidez»; MEDIDO: cada ▶ esperaba 10-12 s a DxO PureRAW, que vive en la bandeja SIN ventana:
+    # la X no le llega y nunca se cerraba) solo se espera a los que tenian ventana a la que pulsarle la X
+    sin_ventana = []
+    for n, d in abiertos.items():
+        ventanas = _ventanas(d["pids"])
+        for h in ventanas:
             u32.PostMessageW(h, 0x0010, 0, 0)            # WM_CLOSE: como pulsar la X (puede pedir guardar)
+        if not ventanas:
+            sin_ventana.append(n)
     t0 = time.time()
-    siguen = dict(abiertos)
+    siguen = {n: d for n, d in abiertos.items() if n not in sin_ventana}
     while siguen and time.time() - t0 < espera_s:
-        time.sleep(1.0)
+        time.sleep(0.5)
         ahora = pesados()
         siguen = {n: d for n, d in siguen.items() if n in ahora}
-    cerrados = sorted(n for n in abiertos if n not in siguen)
+    cerrados = sorted(n for n in abiertos if n not in siguen and n not in sin_ventana)
     if cerrados:
         log("Cerrados para ir más rápido: %s." % ", ".join(cerrados))
     if siguen:
         log("AVISO: siguen abiertos %s (quizá piden guardar algo): ciérralos tú para que la IA vaya más rápida."
             % ", ".join(sorted(siguen)))
-    return cerrados, sorted(siguen)
+    if sin_ventana:
+        log("AVISO: %s sigue abierto en segundo plano (en la bandeja, junto al reloj): ciérralo desde ahí para que la "
+            "IA vaya más rápida." % ", ".join(sorted(sin_ventana)))
+    return cerrados, sorted(siguen) + sorted(sin_ventana)
 
 
 # ---- (23-nov) AL ABRIR: Google y Claude fuera del todo, y prioridad alta -------------------------------------------
@@ -217,14 +226,17 @@ def cerrar_google_y_claude(log=print, espera_s=2.0):
     import ctypes
     u32 = ctypes.windll.user32
     todos = [p for l in abiertos.values() for p in l]
-    for h in _ventanas(todos):
+    ventanas = _ventanas(todos)
+    for h in ventanas:
         u32.PostMessageW(h, 0x0010, 0, 0)
     t0 = time.time()
-    while time.time() - t0 < espera_s and de_google_y_claude():
-        time.sleep(0.25)
+    while ventanas and time.time() - t0 < espera_s and de_google_y_claude():   # (2-dic) sin ventana, la X no llega:
+        time.sleep(0.25)                                                       # no se espera
     # (30-nov, un usuario con Kaspersky: «Trojan.Win32.Generic» por COMPORTAMIENTO; la persona: «previene que los
     # antivirus salten alarmas») terminar a la fuerza procesos de OTROS programas es lo que hace un troyano: solo se
     # les pide cerrar con la X; lo que siga abierto se queda (y se avisa)
+    if not ventanas:                             # solo en la bandeja: nada que decir aqui (cerrar() ya lo avisa al armar)
+        return 0
     quedan = de_google_y_claude()
     no = sum(len(l) for l in quedan.values())
     log("Cerrados para ir más rápido: %s (%d procesos%s)." % (
