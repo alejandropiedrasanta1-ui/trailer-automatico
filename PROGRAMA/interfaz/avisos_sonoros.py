@@ -4,7 +4,7 @@ La persona: «pon un sonido de error que hace dun dun… sube al máximo el volu
 felicidad, se logró… si no se escucha, cada 5 minutos… mejor una voz que diga "por favor, revisar un error"… "proyecto
 terminado"». recursos/avisos: AVISO_ERROR.wav («dun dun» + la voz) y AVISO_TERMINADO.wav («pling» + la voz), hechos con
 herramientas/hacer_avisos.py (sonidos propios + la voz de Windows en español). Antes de sonar, el volumen general sin
-silencio y al máximo (volumen.py). Todo en su propio hilo: la ventana solo da la orden.
+silencio y en VOLUMEN_AVISO (30 %, volumen.py). Todo en su propio hilo: la ventana solo da la orden.
 TRAILER_AVISOS=0 los calla (pruebas)."""
 import os
 import sys
@@ -14,6 +14,9 @@ import rutas
 
 ERROR, TERMINADO = "AVISO_ERROR.wav", "AVISO_TERMINADO.wav"
 REPETIR_ERROR_S = 300           # el error se repite cada 5 min hasta que la persona lo atiende
+# (2-dic, la persona, después de oírlos al 100 %: «pon el volumen al 30 % de cada notificación o aviso del programa»)
+# el volumen del equipo, sin silencio, se pone en este nivel para cada aviso
+VOLUMEN_AVISO = 0.30
 
 
 def ruta(nombre):
@@ -34,7 +37,7 @@ def _tocar(nombre):
         return
     try:
         import volumen
-        volumen.al_maximo()
+        volumen.al_maximo(VOLUMEN_AVISO)
     except Exception:
         pass
     try:

@@ -7075,7 +7075,7 @@ def app():
         def _aviso_sonoro(self, tipo):
             """(2-dic, la persona: «un sonido de error… al máximo… si no se escucha, cada 5 minutos… una voz: por favor,
             revisar un error; y al terminar: proyecto terminado») Suena ya (avisos_sonoros, en su hilo, con el volumen
-            del equipo sin silencio y al máximo). Un error se repite cada 5 min hasta que la persona lo atiende: el
+            del equipo sin silencio y al 30 %). Un error se repite cada 5 min hasta que la persona lo atiende: el
             aviso «Entendido» de la ventana, o un trabajo nuevo."""
             import avisos_sonoros
             self._callar_avisos()
