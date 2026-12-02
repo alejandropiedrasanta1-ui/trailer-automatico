@@ -3510,6 +3510,7 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
         import liberar                      # render iban hasta 4 veces mas lentos con la memoria de video llena
         liberar.cerrar(log)
         liberar.al_abrir(log)               # (23-nov) Google y Claude fuera del todo + prioridad alta a los motores
+        liberar.seguir_prioridad()          # (2-dic) y lo que se abra despues (ffmpeg, IA, DaVinci), cada 20 s
     except Exception as ex:
         log("Aviso: no se pudieron cerrar los programas pesados (%s)" % ex)
     try:
@@ -3518,6 +3519,11 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
             tope=None)
     finally:
         _CONTINUA["activo"] = False
+        try:
+            import liberar
+            liberar.parar_prioridad()
+        except Exception:
+            pass
     olvidar_pendiente()                      # (1.9.40) termino bien: nada queda a medias
     return res
 

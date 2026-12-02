@@ -68,12 +68,12 @@ Item {
         "proxies": "En Videos › PROXIES", "cache": "DaVinci fluido al retocar",
         "rescate": "Motion Deblur en lo clave" })
     // en la ficha, los nombres largos en corto (el de Python sigue igual)
-    readonly property var corto: ({ "datos": "Etiquetas y estrellas", "cache": "Caché de render", "google": "Cerrar DxO y Retouch",
+    readonly property var corto: ({ "datos": "Etiquetas y estrellas", "cache": "Caché de render",
                                     "rescate": "Rescatar movidas" })
     readonly property var iconos: ({
         "igualar": "pincel", "ruido": "onda", "nitidez": "brillo", "vert": "claqueta",
         "datos": "lapiz", "4k": "max", "proxies": "pelicula", "cache": "disco",
-        "google": "cancelar", "prioridad": "rayo", "liberar": "x", "rescate": "brillo" })
+        "liberar": "x", "rescate": "brillo" })
     function textoAyuda(m) {
         if (m.clave === "4k") return m.si ? "3840 × 2160 a 80 Mbps" : "Hoy: 1080p H.265 a 25 Mbps"
         if (m.nota) return m.nota.charAt(0).toUpperCase() + m.nota.slice(1)

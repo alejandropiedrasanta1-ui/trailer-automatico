@@ -35,7 +35,8 @@ ESPERA_S = 10.0
 
 
 def activo(clave="liberar_auto"):
-    """Ajustes > Rendimiento: liberar_auto (pesados al armar), cerrar_google_claude (al abrir), prioridad_alta."""
+    """Ajustes > Rendimiento: liberar_auto (pesados al armar). (DxO y Retouch4me, _dxo_activo, y la prioridad alta:
+    siempre, sin interruptor desde el 2-dic.)"""
     if os.name != "nt" or os.environ.get("TRAILER_LIBERAR") == "0":
         return False
     try:
@@ -127,11 +128,10 @@ def cerrar(log=print, espera_s=ESPERA_S):
     # (2-dic, la persona: «que cierre por completo») DxO y Retouch4me que sigan vivos (en la bandeja o sin hacer caso a
     # la X) se terminan; los demás (Photoshop, Premiere...) pueden tener trabajo sin guardar: solo se avisa
     forzados = []
-    if activo("cerrar_google_claude"):
+    if _dxo_activo() and any(n in _FORZABLES for n in list(siguen) + sin_ventana):
+        cerrar_google_y_claude(lambda m: None, espera_s=0.0)     # todos sus procesos (también los hijos)
         quedan = pesados()
-        for n in [n for n in list(siguen) + sin_ventana if n in _FORZABLES and n in quedan]:
-            if _terminar(quedan[n]["pids"]):
-                forzados.append(n)
+        forzados = [n for n in list(siguen) + sin_ventana if n in _FORZABLES and n not in quedan]
         siguen = {n: d for n, d in siguen.items() if n not in forzados}
         sin_ventana = [n for n in sin_ventana if n not in forzados]
     cerrados = sorted(n for n in abiertos if (n not in siguen and n not in sin_ventana) or n in forzados)
@@ -224,6 +224,7 @@ def _abrir(pid, permiso):
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
     k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
     k32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.GetPriorityClass.argtypes = [wintypes.HANDLE]
     return k32, k32.OpenProcess(permiso, False, pid)
 
 
@@ -237,22 +238,67 @@ def _mis_padres(procs):
     return vistos
 
 
+# (2-dic, la persona: «que de verdad cierre todos sus procesos») DxO PureRAW 6 deja vivos PureRAWv6.exe (en la bandeja,
+# arranca con Windows: «--run-in-tray»), PureRAWv6_saver.exe, QtWebEngineProcess.exe y crashpad_handler.exe; Retouch4me,
+# sus «Retouch4me *.exe» y elevate.exe. Dos de esos nombres los usan también Chrome y otros: por eso se reconocen por
+# la CARPETA donde están instalados (y por ser hijos de uno de ellos), nunca solo por el nombre.
+CARPETAS_FUERA = (("\\dxo\\", "DxO"), ("\\retouch4me", "Retouch4me"))
+
+
+def _ruta_exe(pid):
+    """La ruta del .exe de un proceso (en minúsculas), o "" (solo consulta: PROCESS_QUERY_LIMITED_INFORMATION)."""
+    import ctypes
+    from ctypes import wintypes
+    k32, h = _abrir(pid, 0x1000)
+    if not h:
+        return ""
+    try:
+        k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                   ctypes.POINTER(wintypes.DWORD)]
+        buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        return buf.value.lower() if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
+    finally:
+        k32.CloseHandle(h)
+
+
 def de_google_y_claude():
-    """{nombre: [pids]} de los procesos de Google y Claude abiertos (sin los que abrieron este programa)."""
+    """{nombre: [pids]} de TODOS los procesos de DxO y Retouch4me (por nombre, por su carpeta y sus hijos), sin los
+    que abrieron este programa. (Se sigue llamando así para no perder el nombre de siempre.)"""
     if os.name != "nt":
         return {}
     procs = _procesos()
     mios, out = _mis_padres(procs), {}
+    de = {}
     for pid, _, exe in procs:
+        if pid in mios or not pid:
+            continue
         nombre = next((n for clave, n in FUERA_AL_ABRIR if exe.startswith(clave)), None)
-        if nombre and pid not in mios:
-            out.setdefault(nombre, []).append(pid)
+        if not nombre and any(exe.startswith(x) for x in ("qtwebengine", "crashpad", "elevate")):
+            ruta = _ruta_exe(pid)
+            nombre = next((n for clave, n in CARPETAS_FUERA if clave in ruta), None)
+        if nombre:
+            de[pid] = nombre
+    crece = True
+    while crece:                                     # los hijos (y nietos) de uno de ellos, también
+        crece = False
+        for pid, padre, exe in procs:
+            if pid not in de and padre in de and pid not in mios and not any(exe.startswith(x) for x in NUNCA):
+                de[pid] = de[padre]
+                crece = True
+    for pid, nombre in de.items():
+        out.setdefault(nombre, []).append(pid)
     return out
 
 
+def _dxo_activo():
+    """(2-dic, la persona: «dejarlo activo siempre y elimínalo») sin interruptor: siempre en Windows. Solo
+    TRAILER_LIBERAR=0 (para probar sin cerrar nada) lo apaga."""
+    return os.name == "nt" and os.environ.get("TRAILER_LIBERAR") != "0"
+
+
 def cerrar_google_y_claude(log=print, espera_s=2.0):
-    """Cierra TODOS los procesos de Google y Claude: la X primero y, lo que quede, terminado. Devuelve cuantos."""
-    if not activo("cerrar_google_claude"):
+    """Cierra TODOS los procesos de DxO y Retouch4me: la X primero y, lo que quede, terminado. Devuelve cuantos."""
+    if not _dxo_activo():
         return 0
     abiertos = de_google_y_claude()
     if not abiertos:
@@ -278,34 +324,36 @@ def cerrar_google_y_claude(log=print, espera_s=2.0):
             time.sleep(0.1)
     quedan = de_google_y_claude()
     no = sum(len(l) for l in quedan.values())
-    log("Cerrados para ir más rápido: %s (%d procesos%s)." % (
+    log("Cerrados del todo para ir más rápido: %s (%d procesos%s)." % (
         ", ".join(sorted(abiertos)), len(todos) - no,
-        "; siguen abiertos %s: ciérralos tú para que el armado vaya más rápido" % ", ".join(sorted(quedan)) if no else ""))
+        "; no se dejaron cerrar %s (¿abiertos como administrador?)" % ", ".join(sorted(quedan)) if no else ""))
     return len(todos) - no
 
 
+DAVINCI = ("resolve.exe", "fuscript")            # (2-dic) DaVinci, aunque no lo haya abierto el programa
+PROPIOS = MOTORES + ("python", "trailerautomatico", "motor_", "servidor_")   # lo que abre el programa: sus IAs y ffmpeg
+_seguir = {"hilo": None, "hasta": 0.0}
+
+
 def prioridad(log=None):
-    """Prioridad ALTA para el programa y sus motores (DaVinci, Ollama, ffmpeg) que ya esten abiertos."""
+    """Prioridad ALTA para el programa, DaVinci y todo lo que el programa abre (ffmpeg, sus IA). Devuelve lo subido.
+    (2-dic, la persona: «dejalo activo siempre y que de verdad funcione y elimina ese botón») Sin interruptor: siempre.
+    Antes solo subía al programa («Prioridad alta: el programa.»): DaVinci quedaba en Normal (30-nov, por el antivirus)
+    y ffmpeg y las IA que se abrían DESPUÉS de empezar se quedaban en «por encima de lo normal». Ahora DaVinci también y,
+    mientras dura el armado, se repasa cada 20 s (seguir_prioridad). Un equipo liviano (rendimiento.liviano: el usuario
+    con la RTX 4050 que no podía ni mover el mouse) sigue con todo por DEBAJO de lo normal."""
     try:                                    # (30-nov, revision) el modo liviano se aplica SIEMPRE al empezar (tambien en
-        import rendimiento                  # Mac o con la prioridad alta apagada, que salen aqui abajo)
+        import rendimiento                  # Mac, que sale aqui abajo)
         if rendimiento.liviano():
             rendimiento.aplicar(log)
     except Exception:
         pass
     if os.name != "nt" or os.environ.get("TRAILER_PRIORIDAD") == "0":
         return []
-    try:
-        import motor
-        if motor.leer_estado().get("prioridad_alta", True) is False:
-            return []
-    except Exception:
-        pass
     import ctypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.GetCurrentProcess.restype = ctypes.c_void_p
     k32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    # (30-nov, un usuario: «laguea toda su PC y ni el mouse ni el teclado puede usar») en un equipo liviano NADA va en
-    # prioridad alta: el programa normal y sus procesos pesados (ffmpeg, la IA) por DEBAJO de lo normal
     clase = ALTA
     try:
         import rendimiento
@@ -314,9 +362,6 @@ def prioridad(log=None):
     except Exception:
         pass
     hechos = ["el programa"] if clase == ALTA and k32.SetPriorityClass(k32.GetCurrentProcess(), ALTA) else []
-    # (30-nov, antivirus) ya NO se abren procesos ajenos (DaVinci, Ollama) para cambiarles la prioridad: abrir otro
-    # programa con permiso de modificarlo es de lo que vigilan los antivirus por comportamiento. Solo los procesos que
-    # lanzo ESTE programa (ffmpeg, el vigia, sus motores), que son suyos
     procs = _procesos()
     mios, crece = {os.getpid()}, True
     while crece:                                         # hijos, nietos... (ffmpeg pasa a veces por un lanzador)
@@ -324,19 +369,52 @@ def prioridad(log=None):
         mios |= {pid for pid, padre, _ in procs if padre in mios}
         crece = len(mios) > antes
     for pid, padre, exe in procs:
-        if pid in mios and pid != os.getpid() and any(exe.startswith(m) for m in MOTORES):
-            if clase == BAJA and exe.startswith(("resolve", "fuscript")):
-                continue                                 # (30-nov, revision) en el liviano DaVinci no se baja: la
-            #                                              persona trabaja en el (solo lo pesado del programa)
-            k, h = _abrir(pid, 0x0200)                   # PROCESS_SET_INFORMATION, solo de un proceso propio
-            if h:
-                if k.SetPriorityClass(h, clase) and exe not in hechos:
+        if pid == os.getpid():
+            continue
+        es_davinci = exe.startswith(DAVINCI)
+        if not (es_davinci or (pid in mios and exe.startswith(PROPIOS))):
+            continue
+        if clase == BAJA and es_davinci:
+            continue                                     # (30-nov) en el liviano DaVinci no se baja: la persona
+        #                                                  trabaja en el (solo lo pesado del programa)
+        k, h = _abrir(pid, 0x0200 | 0x1000)              # PROCESS_SET_INFORMATION + consultar
+        if h:
+            try:
+                # el registro dice todo lo que queda en esa prioridad (también lo que ya lo estaba)
+                if (k.GetPriorityClass(h) == clase or k.SetPriorityClass(h, clase)) and exe not in hechos:
                     hechos.append(exe)
+            finally:
                 k.CloseHandle(h)
     if log and hechos:
         log("%s: %s." % ("Prioridad alta" if clase == ALTA else "Por debajo de lo normal (modo liviano)",
                          ", ".join(hechos)))
     return hechos
+
+
+def seguir_prioridad(segundos=6 * 3600):
+    """(2-dic) Mientras dura el armado, cada 20 s: lo que se abrió después (ffmpeg, las IA, DaVinci reabierto) también
+    va en prioridad alta. Un hilo por proceso; parar_prioridad() lo apaga."""
+    _seguir["hasta"] = time.time() + segundos
+    h = _seguir["hilo"]
+    if h is not None and h.is_alive():
+        return
+    import threading
+
+    def correr():
+        while time.time() < _seguir["hasta"]:
+            time.sleep(20)
+            if time.time() >= _seguir["hasta"]:
+                break
+            try:
+                prioridad(None)
+            except Exception:
+                pass
+    _seguir["hilo"] = threading.Thread(target=correr, name="prioridad", daemon=True)
+    _seguir["hilo"].start()
+
+
+def parar_prioridad():
+    _seguir["hasta"] = 0.0
 
 
 def al_abrir(log=print):

@@ -2610,9 +2610,9 @@ def app():
                     "rendimiento": [{"clave": k, "texto": t, "nota": n, "si": ch.isChecked()} for k, t, n, ch in (
                         # (1.9.28, la persona: «no está funcionando nada») los textos dicen lo que de verdad hace
                         # cada uno: Google y Claude NUNCA se cierran (liberar.NUNCA); la prioridad es solo de lo propio
-                        ("google", "Cerrar DxO y Retouch4me", "al abrir el programa", self.ch_google),
-                        ("prioridad", "Prioridad alta", "el programa, ffmpeg y sus IA", self.ch_prioridad),
-                        ("liberar", "Cerrar lo pesado", "Photoshop y otros, al armar", self.ch_liberar))],
+                        # (2-dic, la persona: «dejalo activo siempre… y elimina ese botón») «Cerrar DxO y Retouch» y
+                        # «Prioridad alta» ya no están: los dos, siempre (liberar._dxo_activo, liberar.prioridad)
+                        ("liberar", "Cerrar lo pesado", "Photoshop y otros, al armar", self.ch_liberar),)],
                     "proxies_ruta": rutas.carpeta_proxies() if self.ch_proxies.isChecked() else "",
                     # (19-nov) el ruido de DaVinci (temporal, el que mas limpia), a la vista: antes solo en el menu
                     "ruido_dv": {"texto": self.l_ruido_dv.text(), "hay": not self.b_ruido_quitar.isHidden(),
@@ -2631,8 +2631,6 @@ def app():
         def _acciones_ajustes(self):
             ch = {"igualar": self.ch_igualar, "vert": self.ch_vert, "liberar": self.ch_liberar,
                   "proxies": self.ch_proxies, "cache": self.ch_cache, "ruido": self.ch_ruido, "nitidez": self.ch_nitidez,
-                  "google": self.ch_google,
-                  "prioridad": self.ch_prioridad,
                   "datos": self.ch_datos, "4k": self.ch_4k, "rescate": self.ch_rescate}
 
             def abrir_proxies(_v):
@@ -3866,17 +3864,18 @@ def app():
                                        "veces más rápida. Nunca toca Windows ni DaVinci.")
             # (23-nov, la persona: «que cuando arranque cierre absolutamente todos los procesos Google - Claude... y se
             # dé la prioridad») sus dos interruptores, en la tarjeta «Rendimiento»; se guardan al tocarlos
+            # (2-dic, la persona: «dejalo activo siempre y elimina ese botón») los dos, siempre encendidos y fuera de
+            # Ajustes: quedan aqui solo por dentro
             self.ch_google = piezas.Interruptor("")
-            self.ch_google.setChecked(self.est.get("cerrar_google_claude", True) is not False)
+            self.ch_google.setChecked(True)
             self.ch_google.setToolTip("Al abrir el programa y al armar cierra del todo DxO y Retouch4me "
                                       "(también lo que dejan en segundo plano): su memoria y la tarjeta quedan "
                                       "para el video. Claude y Google Chrome no se cierran: puedes seguir "
                                       "trabajando en ellos.")
             self.ch_prioridad = piezas.Interruptor("")
-            self.ch_prioridad.setChecked(self.est.get("prioridad_alta", True) is not False)
+            self.ch_prioridad.setChecked(True)
             self.ch_prioridad.setToolTip("Windows atiende primero al programa, a DaVinci, a la IA (Ollama) y a ffmpeg.")
-            for clave, ch in (("cerrar_google_claude", self.ch_google), ("prioridad_alta", self.ch_prioridad),
-                              ("liberar_auto", self.ch_liberar)):
+            for clave, ch in (("liberar_auto", self.ch_liberar),):
                 ch.toggled.connect(lambda si, k=clave: self._cambio_rendimiento(k, si))
             # (19-nov, la persona) los proxies para editar: si o no; si, todos en Videos/PROXIES TRAILER AUTOMATICO
             self.ch_proxies = piezas.Interruptor("")
@@ -3922,8 +3921,6 @@ def app():
                             ("Etiquetas y estrellas en los archivos", self.ch_datos),
                             ("Entregar en 4K", self.ch_4k),
                             ("Cerrar programas pesados al armar", self.ch_liberar),
-                            ("Cerrar DxO y Retouch4me al abrir", self.ch_google),
-                            ("Prioridad alta", self.ch_prioridad),
                             ("Proxies para editar", self.ch_proxies),
                             ("Caché de render para editar", self.ch_cache)):
                 fila = QHBoxLayout()
@@ -5776,8 +5773,7 @@ def app():
                       "voz": {k: ch.isChecked() for k, ch in self.ch_voz.items()},
                       "usar_verticales": self.ch_vert.isChecked(), "musica_estilo": self._estilo_musica(),
                       "liberar_auto": self.ch_liberar.isChecked(),
-                      "cerrar_google_claude": self.ch_google.isChecked(),
-                      "prioridad_alta": self.ch_prioridad.isChecked(),
+                      "cerrar_google_claude": True, "prioridad_alta": True,
                       "metadatos_visibles": self.ch_datos.isChecked(),
                       "entrega_4k": self.ch_4k.isChecked(),
                       "intro_tipo": self._intro_tipo()})
