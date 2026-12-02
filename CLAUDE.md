@@ -57,6 +57,7 @@ App PySide6 (Python 3.14; versión en `PROGRAMA/config/version.txt`) que arma tr
 - **ia-tomas**: IA de las tomas: belleza CLIP+LAION, momentos clave por texto, emoción en caras (HSEmotion), voz con Whisper
 - **pack**: Pack de efectos de la persona (PROGRAMA/plugins): mWedding (transiciones, títulos, intros, luces) y overlays verticales con sonido
 - **apis**: Con qué habla el programa: DaVinci (scripting y Fusion), ffmpeg, IA locales por puerto, licencia y actualizaciones
+- **api-mcp**: API local y MCP: Claude Code, otra IA u otro programa controlan el programa (estado, armar, ajustes, plantillas)
 <!-- MAPA:FIN -->
 
 ## Reglas que no se rompen
