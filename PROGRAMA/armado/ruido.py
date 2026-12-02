@@ -34,6 +34,11 @@ NOMBRES = {0: "apagada", 1: "limpia", 2: "poco ruido", 3: "ruido medio", 4: "rui
 DIR_DAVINCI = os.path.join(rutas.DATOS, "ruido_davinci")
 RUTA_DRX = os.path.join(DIR_DAVINCI, "ruido.drx")
 RUTA_DRX_INFO = os.path.join(DIR_DAVINCI, "ruido.json")
+# (2-dic, la persona: «puse otro nodo, el nodo 2 es de nitidez [UltraSharpen (IA) 0,209], analízalo y aplícalo a todos los
+# videos») el NODO 2 de la persona, aparte del ruido: cada toma de video lleva el nodo 1 de siempre (el ruido, con
+# «Quitar ruido») y en el 2 este, tal cual (drx_nodos copia su nodo 2). capturar_nodo2() lo guarda del clip de DaVinci.
+RUTA_NODO2 = os.path.join(DIR_DAVINCI, "nodo2.drx")
+RUTA_NODO2_INFO = os.path.join(DIR_DAVINCI, "nodo2.json")
 ETIQUETA_DAVINCI = "RUIDO DE DAVINCI"
 # medida de ruido_tomas x1000 -> de N1 a N5. Con ruido puesto a proposito: 0.8/255 da 5 a 6; 1.5/255, 9 a 11;
 # 3.1/255, 16 a 20; 5.6/255, 28 a 36. Una toma limpia da de 2.5 a 3.6.
@@ -234,6 +239,138 @@ def capturar_de_resolve(resolve, log=print):
     log("Ajuste de ruido de DaVinci guardado del clip %s (%s)." % (info["clip"], ", ".join(info["de_ruido"]) or
                                                                   "sin reducción de ruido a la vista"))
     return estado_davinci()
+
+
+def _exportar_grado(resolve, nombre):
+    """El grado del clip bajo el cursor de DaVinci, exportado a un .drx en DIR_DAVINCI/captura. (ruta, item, linea)."""
+    import glob
+    import shutil
+    p = resolve.GetProjectManager().GetCurrentProject()
+    tl = p.GetCurrentTimeline() if p else None
+    if tl is None:
+        raise RuntimeError("Abre en DaVinci la línea de tiempo del clip.")
+    item = tl.GetCurrentVideoItem()
+    if item is None or not es_video(item):
+        raise RuntimeError("Pon el cursor de DaVinci sobre el clip de video.")
+    alb = p.GetGallery().GetCurrentStillAlbum()
+    still = tl.GrabStill()
+    if not still or alb is None:
+        raise RuntimeError("DaVinci no dejó capturar ese clip: abre la página Color sobre él y vuelve a intentar.")
+    tmp = os.path.join(DIR_DAVINCI, "captura")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp, exist_ok=True)
+    try:
+        ok = alb.ExportStills([still], tmp, nombre, "drx")
+    finally:
+        try:
+            alb.DeleteStills([still])                # la captura no se queda en la galeria de la persona
+        except Exception:
+            pass
+    drx = sorted(glob.glob(os.path.join(tmp, "*.drx")), key=os.path.getmtime)
+    if not ok or not drx:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RuntimeError("DaVinci no pudo guardar el ajuste de ese clip.")
+    return drx[-1], item, tl
+
+
+def capturar_nodo2(resolve, log=print):
+    """(2-dic) Guarda el NODO 2 del clip bajo el cursor (la nitidez de la persona: UltraSharpen) para ponerlo en todas
+    las tomas de video. Devuelve el info guardado. RuntimeError con un mensaje claro si no se puede."""
+    import json
+    import shutil
+    import time
+    g = None
+    p = resolve.GetProjectManager().GetCurrentProject()
+    tl = p.GetCurrentTimeline() if p else None
+    item = tl.GetCurrentVideoItem() if tl else None
+    if item is not None:
+        g = item.GetNodeGraph()
+    if g is None or int(g.GetNumNodes() or 0) < 2:
+        raise RuntimeError("Pon el cursor de DaVinci sobre el clip que tiene tu nodo 2.")
+    etiqueta = str(g.GetNodeLabel(2) or "").strip() or "2 NITIDEZ"
+    herramientas = [str(t) for t in (g.GetToolsInNode(2) or [])]
+    ruta, item, tl = _exportar_grado(resolve, "nodo2")
+    os.makedirs(DIR_DAVINCI, exist_ok=True)
+    os.replace(ruta, RUTA_NODO2)
+    shutil.rmtree(os.path.join(DIR_DAVINCI, "captura"), ignore_errors=True)
+    info = {"fecha": time.strftime("%Y-%m-%d %H:%M"), "clip": item.GetName(), "linea": tl.GetName(),
+            "etiqueta": etiqueta, "herramientas": herramientas}
+    with open(RUTA_NODO2_INFO, "w", encoding="utf-8") as f:
+        json.dump(info, f, ensure_ascii=False, indent=1)
+    log("Nodo 2 guardado del clip %s: «%s» (%s); va en todas las tomas de video." % (
+        info["clip"], etiqueta, ", ".join(herramientas) or "vacío"))
+    return info
+
+
+def nodo2_persona():
+    """El .drx con el nodo 2 de la persona (capturar_nodo2), o None. TRAILER_NODO2=0 lo apaga."""
+    if os.environ.get("TRAILER_NODO2") == "0":
+        return None
+    try:
+        import drx_nodos
+        return RUTA_NODO2 if os.path.isfile(RUTA_NODO2) and drx_nodos.cuantos(RUTA_NODO2) >= 2 else None
+    except Exception:
+        return None
+
+
+def _etiqueta_nodo2(drx_color):
+    """La etiqueta del nodo 2: la de la persona si es su nodo 2 guardado; si no, «2 COLOR»."""
+    if drx_color and os.path.normcase(drx_color) == os.path.normcase(RUTA_NODO2):
+        try:
+            import json
+            with open(RUTA_NODO2_INFO, encoding="utf-8") as f:
+                return str(json.load(f).get("etiqueta") or "2 NITIDEZ")
+        except Exception:
+            return "2 NITIDEZ"
+    return ETIQUETA_NODO2
+
+
+def aplicar_nodo2_linea(timeline, log=print):
+    """(2-dic, «aplícalo a todos los videos») En una línea ya armada: cada toma de video con su nodo 2 vacío recibe el
+    nodo 2 de la persona. La API no agrega nodos: se pone el grado entero (drx_nodos), con el nodo 1 de siempre (el
+    ruido de DaVinci guardado si lo tenía, o vacío) y su LUT y etiqueta como estaban. Devuelve cuántas tomas cambió."""
+    n2 = nodo2_persona()
+    if not n2 or timeline is None:
+        return 0
+    import drx_nodos
+    hechos, sin = 0, 0
+    por_ruido = {}
+    for t in range(1, timeline.GetTrackCount("video") + 1):
+        for it in timeline.GetItemListInTrack("video", t) or []:
+            if not es_video(it):
+                continue
+            g = it.GetNodeGraph()
+            if g is None or int(g.GetNumNodes() or 0) < 1:
+                continue
+            if int(g.GetNumNodes() or 0) >= 2 and list(g.GetToolsInNode(2) or []):
+                continue                             # su nodo 2 ya trae algo (su nitidez o un color): no se toca
+            herr1 = [str(x) for x in (g.GetToolsInNode(1) or [])]
+            con_ruido = any(es_de_ruido(x) for x in herr1)
+            if con_ruido not in por_ruido:
+                por_ruido[con_ruido] = drx_nodos.para(drx_activo() if con_ruido else None, n2)
+            d2 = por_ruido[con_ruido]
+            try:
+                lut1 = g.GetLUT(1) or ""
+            except Exception:
+                lut1 = ""
+            etiqueta1 = g.GetNodeLabel(1) or ""
+            try:
+                ok = bool(d2) and it.GetNodeGraph().ApplyGradeFromDRX(d2, 0)
+            except Exception:
+                ok = False
+            if not ok:
+                sin += 1
+                continue
+            g = it.GetNodeGraph()
+            if lut1:
+                g.SetLUT(1, lut1)                    # el LUT que tenía el nodo 1 (el filtro del programa), igual
+            if etiqueta1:
+                g.SetNodeLabel(1, etiqueta1)
+            g.SetNodeLabel(2, _etiqueta_nodo2(n2))
+            g.SetNodeEnabled(2, True)
+            hechos += 1
+    log("Nodo 2 de la persona puesto en %d tomas de video%s." % (hechos, " (%d no se dejaron)" % sin if sin else ""))
+    return hechos
 
 
 def nivel(intensidad):
@@ -597,7 +734,7 @@ def _dos_nodos(item, drx_ruido=None, drx_color=None):
         g = item.GetNodeGraph()
         if g is None or int(g.GetNumNodes() or 0) < 2:
             return None
-        g.SetNodeLabel(2, ETIQUETA_NODO2)
+        g.SetNodeLabel(2, _etiqueta_nodo2(drx_color))
         g.SetNodeEnabled(2, True)
         return g
     except Exception:
@@ -622,10 +759,11 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False)
         return None
     nit = nitidez_activa()
     persona = _grado_persona()
+    n2 = nodo2_persona()                         # (2-dic) su nodo 2 (la nitidez UltraSharpen), en todas las tomas
     if int(intensidad) <= 0:
         # (1-dic, la persona: «si desactivo ese botón ya no quita el ruido en ninguna toma») APAGADO: el nodo 1 sin
         # reduccion, sin el ajuste de DaVinci; solo la nitidez si su boton esta encendido (y su nodo 2, si lo guardo)
-        g2 = _dos_nodos(item, None, persona)
+        g2 = _dos_nodos(item, None, n2 or persona)
         g = g2 or g
         # (1.9.39) sin nitidez y con los dos nodos nuevos: el nodo 1 sin ningun LUT (ni el transparente)
         ok = g.SetLUT(1, ruta_nitidez(nitido, blanda)) if nit else (True if g2 else g.SetLUT(1, "MCP/" + archivo(0)))
@@ -645,7 +783,7 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False)
     # (1.9.3) el ruido de DaVinci solo en las tomas con ruido medio o mas; (1-dic) DRX_DESDE = 1: en TODAS las tomas de
     # video, con el ajuste guardado (UltraNR de fabrica)
     if drx and nivel_para(medida, intensidad) >= DRX_DESDE:
-        g2 = _dos_nodos(item, drx)
+        g2 = _dos_nodos(item, drx, n2)
         aplicado = g2 is not None
         if not aplicado:
             try:
@@ -667,7 +805,7 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False)
             g.SetNodeEnabled(1, True)
             return "davinci"
     n = nivel_para(medida, intensidad)
-    g = _dos_nodos(item) or g
+    g = _dos_nodos(item, None, n2) or g
     ok = g.SetLUT(1, ruta_resolve(n, nitido))
     g.SetNodeLabel(1, (ETIQUETA_NODO1 if nit else "1 RUIDO") + (" N%d" % n if n else ""))
     g.SetNodeEnabled(1, True)

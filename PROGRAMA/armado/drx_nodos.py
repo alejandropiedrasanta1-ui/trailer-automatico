@@ -18,6 +18,8 @@ import rutas
 PLANTILLA = os.path.join(rutas.RECURSOS, "ruido", "dos_nodos.drx")
 VACIO_9 = bytes.fromhex("12050304050612")        # campo 9 de un nodo sin nada: {2: 03 04 05 06 12}
 CARPETA = os.path.join(rutas.DATOS, "ruido_davinci", "dos_nodos")
+# (2-dic) los .drx hechos antes de esto copiaban mal el nodo 2 de la persona (sin su OFX): se rehacen
+_HECHO_DESDE = 1796201960.0
 
 
 # --- protobuf sin esquema: [(campo, tipo, valor)], valor = int, bytes o lista (mensaje) ----------------------------
@@ -154,7 +156,10 @@ def hacer(salida, ruido_drx=None, color_drx=None):
     None si no se pudo."""
     try:
         from compression import zstd
-        texto = open(PLANTILLA, encoding="utf-8").read()
+        # (2-dic, PROBADO en DaVinci: el nodo 2 de la persona con UltraSharpen (IA) llegaba VACÍO) un efecto OFX no va en
+        # el campo 9 del nodo: con un nodo 2 de la persona, la base es SU .drx entero (su nodo 2 intacto, con todo lo
+        # que trae) y solo el nodo 1 cambia al ruido de este armado
+        texto = open(color_drx if color_drx else PLANTILLA, encoding="utf-8").read()
         a, z, pb = _cuerpo(texto)
         hace = _hace_nodo1(ruido_drx) if ruido_drx else VACIO_9
         if ruido_drx and not hace:
@@ -166,11 +171,6 @@ def hacer(salida, ruido_drx=None, color_drx=None):
         if len(idx) != 2:
             return None
         grafo[idx[0]][2] = _poner_9(grafo[idx[0]][2], hace)
-        if color_drx:
-            color = _hace_nodo(color_drx, 1)
-            if not color:
-                return None
-            grafo[idx[1]][2] = _poner_9(grafo[idx[1]][2], color)
         afuera[k1][2] = _escribir(grafo)
         nuevo = b"\x81" + zstd.compress(_escribir(afuera))
         os.makedirs(os.path.dirname(salida), exist_ok=True)
@@ -200,6 +200,6 @@ def para(ruido_drx=None, color_drx=None):
     except OSError:
         return None
     salida = os.path.join(CARPETA, nombre)
-    if os.path.isfile(salida) and os.path.getmtime(salida) >= os.path.getmtime(PLANTILLA):
+    if os.path.isfile(salida) and os.path.getmtime(salida) >= max(os.path.getmtime(PLANTILLA), _HECHO_DESDE):
         return salida
     return hacer(salida, ruido_drx, color_drx)
