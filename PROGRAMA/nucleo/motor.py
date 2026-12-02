@@ -119,10 +119,24 @@ def _abrir_proyecto_evento(pm, log):
     if not nombre:
         return None
     nuevo = bool(_PROYECTO_EVENTO["rehacer"])
-    pm.GotoRootFolder()
-    if carpeta not in (pm.GetFolderListInCurrentFolder() or []):
-        pm.CreateFolder(carpeta)
-    if not pm.OpenFolder(carpeta):
+    # (1.9.45, VISTO el 2-dic: DaVinci recien abierto contesto a los 20 s pero su Administrador de proyectos aun no
+    # habia cargado: no abrio la carpeta del evento —que si existia— y ImportProject fallo en la raiz: «DaVinci no
+    # pudo crear el proyecto») se espera a que liste sus carpetas y proyectos, y la carpeta se reintenta
+    abierta = False
+    t0 = time.time()
+    while True:
+        pm.GotoRootFolder()
+        carpetas = pm.GetFolderListInCurrentFolder() or []
+        proyectos = pm.GetProjectListInCurrentFolder() or []
+        if carpeta not in carpetas and (carpetas or proyectos or time.time() - t0 > 20):
+            pm.CreateFolder(carpeta)
+        if pm.OpenFolder(carpeta):
+            abierta = True
+            break
+        if time.time() - t0 > 30:
+            break
+        time.sleep(2)
+    if not abierta:
         log("AVISO: DaVinci no abrió la carpeta «%s»; el proyecto del evento va en la raíz." % carpeta)
         pm.GotoRootFolder()
     existe = nombre in (pm.GetProjectListInCurrentFolder() or [])
@@ -140,8 +154,15 @@ def _abrir_proyecto_evento(pm, log):
             raise RuntimeError("Faltan las plantillas del programa (%s)." % rutas.PLANTILLAS_DRP)
         log("Proyecto nuevo de DaVinci para %s: desde cero, solo con las plantillas y el material de este evento."
             % nombre)
-        if not pm.ImportProject(rutas.PLANTILLAS_DRP, nombre):
-            raise RuntimeError("DaVinci no pudo crear el proyecto de %s." % nombre)
+        for intento in range(4):                 # (1.9.45) recien abierto, la primera puede fallar
+            if pm.ImportProject(rutas.PLANTILLAS_DRP, nombre):
+                break
+            if nombre in (pm.GetProjectListInCurrentFolder() or []):
+                break                            # entro aunque dijo que no
+            if intento == 3:
+                raise RuntimeError("DaVinci no pudo crear el proyecto de %s." % nombre)
+            log("DaVinci aún no deja crear el proyecto de %s: lo intento otra vez en unos segundos…" % nombre)
+            time.sleep(4)
     p = pm.LoadProject(nombre)
     if p is None:                            # recien importado, a veces tarda en aparecer
         for _ in range(5):
