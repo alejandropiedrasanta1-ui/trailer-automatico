@@ -29,11 +29,19 @@ from concurrent.futures import ThreadPoolExecutor
 
 import rutas
 
-VERSION = 1
+# (1-dic, la persona: «usa las IAs [de uso no comercial], el programa va a correr solo en esta PC») ArcFace de InsightFace
+# (w600k_r50, buffalo_l: licencia NO comercial) en DATOS/ia_local/modelos, solo en ESTA PC: huellas de 512 en vez de las
+# 128 de SFace (MIT), que es lo que va en el instalador. Las huellas de un modelo y otro no se mezclan (VERSION, DIM).
+ARCFACE = os.path.join(rutas.DATOS, "ia_local", "modelos", "w600k_r50.onnx")
+CON_ARCFACE = os.environ.get("TRAILER_ARCFACE") != "0" and os.path.isfile(ARCFACE)
+VERSION = 2 if CON_ARCFACE else 1
+DIM = 512 if CON_ARCFACE else 128
 LADO = 640                       # YuNet mira la imagen en 640 x 640 (se rellena con negro lo que falte)
 PUNTAJE_MIN = 0.80               # confianza minima de que es una cara
 ALTO_MIN = 0.045                 # la cara debe medir al menos esto del alto de la imagen (las del fondo no dicen nada)
 MISMA = 0.42                     # parecido (coseno) desde el que dos huellas son la misma persona (SFace: 0,363)
+if CON_ARCFACE:
+    MISMA = MISMA_ARCFACE = 0.40     # ArcFace (MEDIDO en el XV 21-nov, ver la nota del mapa: tema analisis)
 CUADROS_VIDEO = 6                # cuadros que se miran de cada video (repartidos)
 HILOS = max(2, min(8, (os.cpu_count() or 4) - 2))
 PLANTILLA = ((38.2946, 51.6963), (73.5318, 51.5014), (56.0252, 71.7366), (41.5493, 92.3655), (70.7299, 92.2041))
@@ -62,7 +70,8 @@ def _sesion(nombre):
             op = ort.SessionOptions()
             op.log_severity_level = 3
             op.intra_op_num_threads = 1          # el paralelo va por archivos (HILOS), no dentro de cada cara
-            _ses[nombre] = ort.InferenceSession(_ruta(nombre), op, providers=["CPUExecutionProvider"])
+            _ses[nombre] = ort.InferenceSession(nombre if os.path.isabs(nombre) else _ruta(nombre), op,
+                                                providers=["CPUExecutionProvider"])
         return _ses[nombre]
 
 
@@ -146,7 +155,11 @@ def huella(img, puntos):
     inv = np.linalg.inv(np.vstack([m, [0, 0, 1]]))[:2]           # PIL pide la inversa (de la cara a la imagen)
     cara = fuente.transform((112, 112), Image.AFFINE, tuple(inv.reshape(-1)), Image.BICUBIC)
     x = np.asarray(cara, np.float32).transpose(2, 0, 1)[None]    # RGB, 0-255
-    v = _sesion("face_recognition_sface_2021dec.onnx").run(None, {"data": x})[0][0]
+    if CON_ARCFACE:                                              # ArcFace: RGB de -1 a 1
+        ses = _sesion(ARCFACE)
+        v = ses.run(None, {ses.get_inputs()[0].name: (x - 127.5) / 127.5})[0][0]
+    else:
+        v = _sesion("face_recognition_sface_2021dec.onnx").run(None, {"data": x})[0][0]
     return v / max(1e-9, float(np.linalg.norm(v)))
 
 
@@ -298,9 +311,15 @@ def leer():
     try:
         with open(_archivo(), encoding="utf-8") as f:
             j = json.load(f)
-        return dict(viajero, **(j.get("huellas", {}) if j.get("version") == VERSION else {}))
+        return dict(_del_modelo(viajero), **(j.get("huellas", {}) if j.get("version") == VERSION else {}))
     except Exception:
-        return viajero
+        return _del_modelo(viajero)
+
+
+def _del_modelo(huellas):
+    """Solo las huellas del modelo de ahora (SFace 128 / ArcFace 512): la copia que viaja con el material no dice cual."""
+    return {k: v for k, v in (huellas or {}).items()
+            if isinstance(v, list) and (not v or (isinstance(v[0], list) and len(v[0]) == DIM))}
 
 
 def guardar_personas(items, personas):

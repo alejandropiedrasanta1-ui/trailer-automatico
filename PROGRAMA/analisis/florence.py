@@ -126,6 +126,47 @@ def describir(pares, log=print):
     return hechas
 
 
+TRADUCIR_MAX = 120
+
+
+def primera_oracion(texto):
+    """«The image shows a cake on a table. In the background...» -> «The image shows a cake on a table.»"""
+    t = " ".join(str(texto or "").split())
+    i = t.find(". ")
+    return t[:i + 1] if i > 0 else t
+
+
+def traducir(pares, log=print):
+    """(1-dic) La descripcion en español (d["florence"]["es"]) con Qwen3 1,7B de las IAs de ESTA PC (ia_local), para las
+    que aun no la tienen. Sin ellas, nada (queda la frase en ingles). Devuelve cuantas tradujo."""
+    import time
+    try:
+        import ia_local
+    except Exception:
+        return 0
+    pend = [d for d, _r in pares if (d.get("florence") or {}).get("en") and not d["florence"].get("es")]
+    if not pend or not ia_local.disponible():
+        return 0
+    # (1-dic, MEDIDO: 47 s cada 8 frases enteras, 34 min para 343 fotos) solo la PRIMERA oración (lo que se ve; el resto
+    # es el fondo) y como mucho TRADUCIR_MAX por análisis: lo que falta sigue en el próximo
+    pend = pend[:TRADUCIR_MAX]
+    t0, n = time.time(), 0
+    ia_local.usar()
+    try:
+        for a in range(0, len(pend), 32):
+            rutas.revisar_parada()
+            lote = pend[a:a + 32]
+            for d, t in zip(lote, ia_local.traducir([primera_oracion(d["florence"]["en"]) for d in lote], log)):
+                if t:
+                    d["florence"] = dict(d["florence"], es=t)
+                    n += 1
+    finally:
+        ia_local.soltar()
+    if n and log:
+        log("Qwen3 tradujo al español %d descripciones de fotos en %.0f s." % (n, time.time() - t0))
+    return n
+
+
 def etiquetas(texto, tipo=None):
     """Las etiquetas en español de una descripcion de Florence-2 (sin repetir, en el orden de VOCABULARIO)."""
     t = str(texto or "").lower()

@@ -288,6 +288,68 @@ def _ia(img, tipo):
     return [int(bool(d.get("found"))), round(x0, 4), round(x1, 4), round(y0, 4), round(y1, 4)]
 
 
+# (1-dic, la persona: «aplica todo» de las IAs locales) Sin la IA grande (lo normal con DaVinci abierto) la franja 9:16
+# solo veia CARAS: la festejada de espaldas, lejos o con la cara tapada se perdia. Con las IAs de esta PC (ia_local, solo
+# aqui): YOLO11 encuentra los CUERPOS, CLIP elige cual es ella (QUIEN_CLIP) y SAM 2.1 la sigue cuadro a cuadro; cada
+# cuadro queda como una caja de la IA ([1, x0, x1, y0, y1]) y lo demas sigue igual (_caja_en, camino).
+QUIEN_CLIP = {"xv": "a photo of a girl wearing a big ball gown", "boda": "a photo of a bride in a white wedding dress",
+              "bautizo": "a photo of a baby in white clothes", "graduacion": "a photo of a graduate in a cap and gown",
+              "cumpleanos": "a photo of the person being celebrated"}
+QUIEN_OTRO = "a photo of a guest at a party"
+QUIEN_MIN = 0.6                  # CLIP: la persona elegida tiene que parecerse a QUIEN_CLIP al menos esto (contra un invitado)
+
+
+def _ia_local(cuadros, i, tipo, res):
+    """[[segundo, [1, x0, x1, y0, y1]] por cuadro] de la festejada seguida con SAM 2.1, o None si no hay IAs locales o
+    no se la encuentra. La elegida: la persona que tiene la cara reconocida por SFace en ese cuadro; si no, la que CLIP
+    vea mas como ella (QUIEN_CLIP contra QUIEN_OTRO)."""
+    try:
+        import ia_local
+        if not ia_local.disponible():
+            return None
+        import numpy as np
+        ia_local.usar()
+        try:
+            gente = (ia_local.personas([cuadros[i][1]]) or [None])[0]
+            if not gente:
+                return None
+            gente = [g for g in gente if (g[2] - g[0]) * (g[3] - g[1]) >= 0.01]
+            prota = [c for c in (res.get("caras") or [[]] * (i + 1))[i] if c[5]]
+            elegida = None
+            if prota:                                  # la cara de ella cae dentro de su cuerpo
+                cx, cy = prota[0][0], prota[0][3]
+                dentro = [g for g in gente if g[0] <= cx <= g[2] and g[1] <= cy <= g[3]]
+                elegida = min(dentro, key=lambda g: (g[2] - g[0]) * (g[3] - g[1])) if dentro else None
+            if elegida is None and gente:
+                import ia_tomas
+                if not ia_tomas._arrancar(None):
+                    return None
+                h, w = cuadros[i][1].shape[:2]
+                recortes = [cuadros[i][1][int(g[1] * h):max(int(g[1] * h) + 2, int(g[3] * h)),
+                                          int(g[0] * w):max(int(g[0] * w) + 2, int(g[2] * w))] for g in gente]
+                hs, _n = ia_tomas._clip(recortes)
+                r = ia_tomas._pedir({"textos": [QUIEN_CLIP.get(tipo, QUIEN_CLIP["xv"]), QUIEN_OTRO]})
+                if hs is None or not r:
+                    return None
+                tx = ia_tomas._vectores(r["emb"])
+                pr = ia_tomas._suave(hs @ tx.T)[:, 0]
+                k = int(np.argmax(pr))
+                if float(pr[k]) < QUIEN_MIN:
+                    return None
+                elegida = gente[k]
+            if elegida is None:
+                return None
+            cajas = ia_local.seguir([img for _, img in cuadros], elegida[:4], i)
+        finally:
+            ia_local.soltar()
+        if not cajas:
+            return None
+        out = [[round(float(t), 3), [1, c[0], c[2], c[1], c[3]]] for (t, _), c in zip(cuadros, cajas) if c]
+        return out or None
+    except Exception:
+        return None
+
+
 def _seguir_prota(res):
     """Marca como de la festejada su cara en cada cuadro: en el cuadro que miro la IA, la cara que cae en la mitad de
     arriba de su caja (no la de quien esta delante del vestido); de ahi, cuadro a cuadro hacia los dos lados, la cara
@@ -371,7 +433,13 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
             i = len(cuadros) // 2                     # una pregunta, a la mitad; _seguir_prota hace el resto
             caja = _ia(cuadros[i][1], tipo)
             if caja is None:
-                sin_ia = True                         # sin IA (o sin tiempo): lo de las caras y no se guarda
+                # (1-dic) sin la IA grande: las IAs de esta PC (ia_local) la buscan y la siguen todo el tramo
+                seguidas = _ia_local(cuadros, i, tipo, res)
+                if seguidas:
+                    res["ia"].extend(seguidas)
+                    _seguir_prota(res)
+                else:
+                    sin_ia = True                     # sin IA (o sin tiempo): lo de las caras y no se guarda
             else:
                 res["ia"].append([round(cuadros[i][0], 3), caja])
                 _seguir_prota(res)

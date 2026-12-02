@@ -9,7 +9,10 @@ ICONO = os.path.join(PROG, "compilar", "icono", "icono.ico")
 
 # el codigo va en carpetas (nucleo, analisis, armado, entrega, interfaz); en el .exe / .app queda todo junto
 GRUPOS = ("nucleo", "analisis", "armado", "entrega", "interfaz")
-propios = [f for g in GRUPOS for f in glob.glob(os.path.join(PROG, g, "*.py"))]
+propios = [f for g in GRUPOS for f in glob.glob(os.path.join(PROG, g, "*.py"))
+           # (1-dic, la persona: «será solo para este PC, ya no lo pones en el instalador») las IAs de uso no
+           # comercial / AGPL de esta PC (DATOS/ia_local) no viajan: sin estos dos, el programa hace lo de siempre
+           if os.path.basename(f) not in ("ia_local.py", "motor_local.py")]
 # los modulos tambien van como .py: build_trailers.py se ejecuta desde su archivo y carga los demas por ruta
 # (1.9.19) la licencia NO va como .py suelto (solo compilada dentro del programa): nadie la edita al lado del .exe
 datas = [(f, ".") for f in propios if os.path.basename(f) != "licencia.py"]

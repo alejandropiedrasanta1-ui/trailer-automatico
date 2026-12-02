@@ -3077,7 +3077,9 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         ver_tomas.join()
     try:                                        # (1-dic) que se ve en cada foto (Florence-2): una vez, queda en el cache
         import florence
-        florence.describir([(cache[_clave(r)], r) for t, r in lista if t == "foto" and _clave(r) in cache], log)
+        fotos_f = [(cache[_clave(r)], r) for t, r in lista if t == "foto" and _clave(r) in cache]
+        florence.describir(fotos_f, log)
+        florence.traducir(fotos_f, log)              # (1-dic) al español con Qwen3, si estan las IAs de esta PC
     except rutas.Detenido:
         raise
     except Exception as ex:

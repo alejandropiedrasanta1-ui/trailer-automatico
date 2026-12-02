@@ -309,6 +309,7 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     cont.extend(clip_partes)
     # (1-dic) lo que vio Florence-2 (florence.py), si Gemma no la miro: la frase en ingles y etiquetas en español
     flo = str((item.get("florence") or {}).get("en") or "").strip()
+    flo_es = str((item.get("florence") or {}).get("es") or "").strip()      # (1-dic) traducida con Qwen3
     et_f = []
     if flo and not escena:
         try:
@@ -360,7 +361,8 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     ajustes = [x for x in (("color " + receta["color"]) if receta.get("color") else "",
                            ("reducción de ruido " + receta["ruido"]) if receta.get("ruido") else "") if x]
     grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("CONTENIDO", " · ".join(cont)),
-              ("SE VE (IA, en inglés)", flo if flo and not escena else ""),
+              ("SE VE (IA)", flo_es if flo_es and not escena else ""),
+              ("SE VE (IA, en inglés)", flo if flo and not flo_es and not escena else ""),
               ("SE VE", ", ".join(et_f)),
               ("PLANTILLAS", receta.get("usos") or ""), ("AJUSTES SUGERIDOS", "; ".join(ajustes)), ("IMAGEN", imagen),
               ("SONIDO", sonido), ("PERSONAS", "; ".join(personas)), ("TÉCNICO", ", ".join(tec))]
