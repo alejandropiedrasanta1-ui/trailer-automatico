@@ -168,7 +168,7 @@ def hacer(salida, ruido_drx=None, color_drx=None):
         k1 = next(k for k, c in enumerate(afuera) if c[0] == 1 and c[1] == 2)
         grafo = _leer(afuera[k1][2])
         _, idx = _nodos(grafo)
-        if len(idx) != 2:
+        if len(idx) < 2:                          # (2-dic) su grado puede traer 3 nodos (ruido, nitidez, color)
             return None
         grafo[idx[0]][2] = _poner_9(grafo[idx[0]][2], hace)
         afuera[k1][2] = _escribir(grafo)

@@ -1,0 +1,77 @@
+// XV - NODO 3 «3 COLOR» (2-dic, la persona, viendo la muestra antes/después: «cuida de que no tenga tomas quemadas o caras
+// muy quemadas, mejora un poco más el color, un poco más de saturación, y las plantas o colores verdes un poco más de
+// realce» y «aplica un poco de contraste»)
+// Va en el nodo 3 de cada toma de video, junto a la corrección de luz de esa toma (CDL del mismo nodo: exposición hacia la
+// luz típica de su momento y +10 % de color). Aquí, para todas igual:
+//   - los VERDES (plantas, también el verde amarillento bajo luz cálida) un 35 % más vivos;
+//   - la PIEL se queda en +2 % de color (las caras no se suben de color);
+//   - un poco de CONTRASTE (curva en S con el centro en el tono medio de los eventos: no oscurece las tomas de noche);
+//   - un HOMBRO en las altas luces: lo que se acerca al blanco se dobla suave y nada nuevo queda quemado.
+// Medido en 7 tomas del XV 21-nov (herramienta de muestra del 2-dic): 0 % quemado; plantas de color 36 a 43; piel de 55 a 58.
+
+__CONSTANT__ float VERDES = 0.35f;       // +35 % de saturación en los verdes
+__CONSTANT__ float PIEL_SAT = 1.02f;     // la piel queda en +2 % de color
+__CONSTANT__ float VIVEZA = 1.10f;       // el +10 % que ya pone el CDL (la piel lo devuelve a PIEL_SAT)
+__CONSTANT__ float CONTRASTE = 0.22f;    // curva en S (0 = nada)
+__CONSTANT__ float PIVOTE = 0.38f;       // el tono medio que la curva no mueve
+__CONSTANT__ float HOMBRO = 0.82f;       // desde aquí las luces se doblan hacia el blanco
+
+__DEVICE__ float ventana(float h, float a, float b, float borde)
+{
+    float sube = _saturatef((h - (a - borde)) / borde);
+    float baja = _saturatef(((b + borde) - h) / borde);
+    return _fminf(sube, baja);
+}
+
+__DEVICE__ float curva(float x)
+{
+    x = _saturatef(x);
+    float t = x < PIVOTE ? x / (2.0f * PIVOTE) : 0.5f + (x - PIVOTE) / (2.0f * (1.0f - PIVOTE));
+    t = t + CONTRASTE * (t * t * (3.0f - 2.0f * t) - t);
+    return t < 0.5f ? t * 2.0f * PIVOTE : PIVOTE + (t - 0.5f) * 2.0f * (1.0f - PIVOTE);
+}
+
+__DEVICE__ float3 transform(int p_Width, int p_Height, int p_X, int p_Y, float p_R, float p_G, float p_B)
+{
+    float r = _fmaxf(p_R, 0.0f);
+    float g = _fmaxf(p_G, 0.0f);
+    float b = _fmaxf(p_B, 0.0f);
+    float mx = _fmaxf(r, _fmaxf(g, b));
+    float mn = _fminf(r, _fminf(g, b));
+    float c = mx - mn + 1e-6f;
+    float h;
+    if (mx == r)
+        h = _fmod((g - b) / c, 6.0f);
+    else if (mx == g)
+        h = (b - r) / c + 2.0f;
+    else
+        h = (r - g) / c + 4.0f;
+    if (h < 0.0f)
+        h += 6.0f;
+    h *= 60.0f;
+    float s = c / (mx + 1e-6f);
+    float colorido = _saturatef((s - 0.06f) / 0.10f);
+    float wv = ventana(h, 58.0f, 165.0f, 15.0f) * colorido;
+    float wp = ventana(h, 8.0f, 45.0f, 12.0f) * colorido;
+    float k = (1.0f + VERDES * wv) * (1.0f - wp * (1.0f - PIEL_SAT / VIVEZA));
+    float l = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+    r = l + k * (r - l);
+    g = l + k * (g - l);
+    b = l + k * (b - l);
+    // el contraste en la luz: el color no cambia
+    float lo = _fmaxf(0.2126f * r + 0.7152f * g + 0.0722f * b, 1e-4f);
+    float f = curva(lo) / lo;
+    r *= f;
+    g *= f;
+    b *= f;
+    float m = _fmaxf(r, _fmaxf(g, b));
+    if (m > HOMBRO)
+    {
+        float m2 = HOMBRO + (1.0f - HOMBRO) * (1.0f - _expf(-(m - HOMBRO) / (1.0f - HOMBRO)));
+        float q = m2 / m;
+        r *= q;
+        g *= q;
+        b *= q;
+    }
+    return make_float3(_saturatef(r), _saturatef(g), _saturatef(b));
+}

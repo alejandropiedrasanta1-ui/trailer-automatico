@@ -3937,6 +3937,7 @@ def app():
             # proximo armado; al cerrar el programa volvian) se guardan al momento, como los demas
             for _ch, _clave in ((self.ch_igualar, "igualar"),):
                 _ch.toggled.connect(lambda si, k=_clave: self._guardar_clave(k, bool(si)))
+            self.ch_igualar.toggled.connect(self._igualar_en_davinci)
             self.ch_vert = piezas.Interruptor("")
             self.ch_vert.setChecked(bool(self.est.get("usar_verticales", True)))
             self.ch_vert.toggled.connect(lambda si: self._guardar_clave("usar_verticales", bool(si)))
@@ -4313,6 +4314,27 @@ def app():
                         ": cerré %d ahora" % n if n else " (ahora no había ninguno abierto)"))
                 else:
                     self._avisar("Al abrir ya no se cierra nada.")
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
+        def _igualar_en_davinci(self, si):
+            """(2-dic) «Igualar luz y color» = el nodo 3 «3 COLOR»: además de los armados, se prende o se apaga ya en la
+            línea abierta de DaVinci (en un hilo; nunca con un armado corriendo)."""
+            if self.trabajo is not None:
+                return
+
+            def hacer():
+                if not motor.resolve_abierto():
+                    return None
+                import ruido
+                r = motor._dvr().scriptapp("Resolve")
+                p = r.GetProjectManager().GetCurrentProject() if r else None
+                tl = p.GetCurrentTimeline() if p else None
+                return ruido.encender_nodo3_linea(tl, bool(si), registro.info) if tl else None
+
+            def listo(n, error):
+                extra = "" if error is not None or n is None else " (en la línea abierta de DaVinci: %d tomas)" % n
+                self._avisar("Igualar luz y color %s: el nodo 3 %s en cada toma%s." % (
+                    "encendido" if si else "apagado", "va" if si else "no va", extra))
             qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
 
         def _guardar_clave(self, clave, valor):

@@ -419,6 +419,29 @@ def encender_nodo2_linea(timeline, si, log=print):
     return hechos
 
 
+def encender_nodo3_linea(timeline, si, log=print):
+    """(2-dic) Ajustes «Igualar luz y color» = el nodo 3 «3 COLOR»: en la línea abierta se prende o se apaga en cada toma
+    de video que lo tiene (no se borra). Devuelve cuántas tomas cambió."""
+    if timeline is None:
+        return 0
+    hechos = 0
+    for t in range(1, timeline.GetTrackCount("video") + 1):
+        for it in timeline.GetItemListInTrack("video", t) or []:
+            if not es_video(it):
+                continue
+            g = it.GetNodeGraph()
+            try:
+                if g is None or int(g.GetNumNodes() or 0) < 3:
+                    continue
+                if bool(g.GetNodeEnabled(3)) != bool(si):
+                    g.SetNodeEnabled(3, bool(si))
+                    hechos += 1
+            except Exception:
+                pass
+    log("Igualar luz y color (nodo 3) %s en %d tomas de la línea abierta." % ("encendido" if si else "apagado", hechos))
+    return hechos
+
+
 def encender_nodo1_linea(timeline, si, log=print):
     """(2-dic, la persona: «y este [Quitar ruido] al nodo 1») En la línea abierta: el nodo 1 de cada toma de video con la
     reducción de ruido de DaVinci se prende o se apaga (no se borra). Devuelve cuántas tomas cambió."""
@@ -813,11 +836,63 @@ def _dos_nodos(item, drx_ruido=None, drx_color=None):
 
 
 def nodo_color(item):
-    """En que nodo va el color del clip: el 2 si tiene dos («2 COLOR»), si no el 1 (como antes)."""
+    """En que nodo va el color del clip: el 3 si tiene tres (2-dic: «3 COLOR» de la persona, después de su nitidez), el
+    2 si tiene dos («2 COLOR»), si no el 1 (como antes)."""
     try:
-        return 2 if int(item.GetNodeGraph().GetNumNodes() or 0) >= 2 else 1
+        n = int(item.GetNodeGraph().GetNumNodes() or 0)
+        return 3 if n >= 3 else 2 if n >= 2 else 1
     except Exception:
         return 1
+
+
+# (2-dic, la persona: «nodo 3 COLOR» para «Igualar luz y color»; viendo los renders: suave (+5→+10 % de color) casi no
+# se notaba —«sigue sin aplicarse»— y quedó la FUERTE en su línea) la receta del nodo 3: el DCTL de dctl/ (verdes, piel
+# cuidada, contraste y hombro en las luces) y la fuerza de la corrección por toma (build_trailers la lee).
+# TRAILER_NODO3=suave|fuerte la cambia; el estado «color_nodo3» también.
+RECETAS_NODO3 = {
+    "suave": {"dctl": "XV_COLOR_NODO3.dctl", "VIVEZA": 1.10, "SAT_TOPE_VIVO": 1.14, "FUERZA_EXPOSICION": 0.55,
+              "PENDIENTE_LIMITES": (0.92, 1.10)},
+    "fuerte": {"dctl": "XV_COLOR_NODO3_FUERTE.dctl", "VIVEZA": 1.25, "SAT_TOPE_VIVO": 1.30, "FUERZA_EXPOSICION": 0.85,
+               "PENDIENTE_LIMITES": (0.88, 1.20)},
+}
+
+
+def receta_nodo3():
+    nombre = os.environ.get("TRAILER_NODO3", "")
+    if nombre not in RECETAS_NODO3:
+        try:
+            import motor
+            nombre = str(motor.leer_estado().get("color_nodo3") or "fuerte")
+        except Exception:
+            nombre = "fuerte"
+    return RECETAS_NODO3.get(nombre, RECETAS_NODO3["fuerte"])
+
+
+def tiene_nodo3():
+    """¿Los nodos guardados de la persona traen el nodo 3 (el color)?"""
+    try:
+        import drx_nodos
+        return os.path.isfile(RUTA_NODO2) and drx_nodos.cuantos(RUTA_NODO2) >= 3
+    except Exception:
+        return False
+
+
+def asegurar_dctl_nodo3(project=None):
+    """Copia los DCTL del nodo 3 a la carpeta de LUT de DaVinci si faltan o cambiaron y refresca su lista. Devuelve la
+    ruta para SetLUT («MCP/…»)."""
+    import shutil
+    receta = receta_nodo3()
+    for f in ("XV_COLOR_NODO3.dctl", "XV_COLOR_NODO3_FUERTE.dctl"):
+        o, d = os.path.join(rutas.DCTL, f), os.path.join(rutas.DIR_LUT_MCP, f)
+        try:
+            if os.path.isfile(o) and (not os.path.isfile(d) or os.path.getsize(d) != os.path.getsize(o)):
+                os.makedirs(rutas.DIR_LUT_MCP, exist_ok=True)
+                shutil.copy2(o, d)
+                if project is not None:
+                    project.RefreshLUTList()
+        except Exception:
+            pass
+    return "MCP/" + receta["dctl"]
 
 
 def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False):

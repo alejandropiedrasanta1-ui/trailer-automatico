@@ -424,7 +424,14 @@ def etiqueta(ver):
 # de los videos HDR del iPhone (Input LUT del clip: no es color, es pasarlos a Rec.709). TRAILER_COLOR=1 lo vuelve a poner.
 SIN_COLOR = os.environ.get("TRAILER_COLOR", "") != "1"
 # Igualacion automatica por plano (CDL en el nodo 2 «COLOR» del clip): exposicion, negros, balance de blancos, saturacion
-IGUALAR = globals().get("IGUALAR", True) and not SIN_COLOR
+# (2-dic, la persona eligió «Nodo 3 COLOR») con sus nodos guardados de 3 (ruido, nitidez, color), «Igualar luz y color» va
+# en ese nodo 3 aunque el resto del color siga apagado (SIN_COLOR): la corrección de luz de cada toma y el DCTL de la receta
+try:
+    import ruido as _rd_nodo3
+    NODO3 = _rd_nodo3.tiene_nodo3()
+except Exception:
+    NODO3 = False
+IGUALAR = globals().get("IGUALAR", True) and (not SIN_COLOR or NODO3)
 # Las tomas ya vienen en Rec.709 (color terminado de camara): la correccion por plano solo EMPAREJA, con poco margen.
 FUERZA_EXPOSICION = 0.55          # 0 = no toca, 1 = iguala del todo (1.9.28: 0,4 -> 0,55; MEDIDO en el de 1 min de la boda
 #                                   14-nov: la luz L* de un plano al otro iba de 28 a 57)
@@ -454,6 +461,13 @@ VIVEZA = 1.05                     # (1-dic, la persona: «solo un poco de satura
 #                                   las tomas (el guardian cuida caras y quemados). Antes 1,0: (1.9.28, 1-dic: la persona eligio la propuesta «2 NATURAL LIMPIO»: sin viveza ni look) era 1,10; (1.9.28, «saturado en caras»: 1,18 -> 1,10, lo del 26-nov) (26-nov) color un poco más vivo en todas las tomas (1.0 = como de cámara); (1.9.28,
 #                                   «colores más bonitos, más vívidos») 1,10 -> 1,18
 SAT_TOPE_VIVO = 1.14              # y lo más que puede subir la saturación de una toma (1.9.28: 1,12 -> 1,22 -> 1,14, caras saturadas)
+if NODO3 and SIN_COLOR:            # (2-dic) la fuerza de la receta del nodo 3 (ruido.RECETAS_NODO3: suave o fuerte)
+    try:
+        _rec = _rd_nodo3.receta_nodo3()
+        VIVEZA, SAT_TOPE_VIVO = _rec["VIVEZA"], _rec["SAT_TOPE_VIVO"]
+        FUERZA_EXPOSICION, PENDIENTE_LIMITES = _rec["FUERZA_EXPOSICION"], _rec["PENDIENTE_LIMITES"]
+    except Exception:
+        pass
 SAT_LIMITES = (1.00, 1.00)       # (1-dic, «sin tantas cosas») ya no se baja por toma: queda VIVEZA parejo. Antes 0,90-1,00: cuanto puede bajar la saturacion de una toma; nunca sube (1.8.7: 0,85 dejaba todo
                                   # gris, -18 % medido; lo muy vivo, LED y flores, ya lo calma el DCTL)
 LUZ_OSCURA = 0.30                 # (1.8.7) toma oscura (la fiesta de noche): si la pendiente no puede aclararla (trae
@@ -7108,10 +7122,16 @@ def main():
                                 vigilados[f_] = vigilados.get(f_, 0) + 1
                             if fallas:
                                 vigilados["suavizados"] = vigilados.get("suavizados", 0) + 1
-                        if cdl:                  # (1.9.39) en el nodo «2 COLOR» (el 1 es el del ruido)
-                            cdl = dict(cdl, NodeIndex=str(rd.nodo_color(x)))
+                        if cdl:                  # (1.9.39) en el nodo «2 COLOR» (el 1 es el del ruido); (2-dic) o en
+                            cdl = dict(cdl, NodeIndex=str(rd.nodo_color(x)))     # el «3 COLOR» de la persona
                         if cdl and x.SetCDL(cdl):
                             info["igualados"] = info.get("igualados", 0) + 1
+                        if NODO3 and rd.nodo_color(x) == 3:
+                            # (2-dic) y el DCTL de la receta (verdes, piel cuidada, contraste, luces protegidas)
+                            if "dctl_nodo3" not in info:
+                                info["dctl_nodo3"] = rd.asegurar_dctl_nodo3(
+                                    resolve.GetProjectManager().GetCurrentProject())
+                            x.GetNodeGraph().SetLUT(3, info["dctl_nodo3"])
             except Exception:
                 pass
         if grupo:
