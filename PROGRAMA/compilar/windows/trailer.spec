@@ -38,7 +38,7 @@ a = Analysis(
     datas=datas,
     # onnxruntime: el recorte de persona (armado/recorte.py, modelo RVM en recursos/modelos)
     hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "winreg", "logging.handlers", "faulthandler",
-                             "onnxruntime", "winsound", "tempfile", "cv2"],      # winsound: oir canciones e intros (Ajustes)
+                             "onnxruntime", "winsound", "tempfile", "cv2", "compression.zstd"],      # winsound: oir canciones e intros (Ajustes)
     # (1.6.2) onnxruntime arrastraba torch entero (el instalador paso de 560 MB a 1,1 GB): el recorte solo usa la sesion
     excludes=["torch", "torchvision", "torchaudio", "transformers", "sympy", "onnx", "tensorboard", "tensorflow",
               "onnxruntime.transformers", "onnxruntime.quantization", "onnxruntime.training", "onnxruntime.tools",

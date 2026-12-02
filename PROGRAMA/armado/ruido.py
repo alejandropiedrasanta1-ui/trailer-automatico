@@ -565,48 +565,99 @@ def es_video(item):
     return not ruta.endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".heic", ".webp"))
 
 
+ETIQUETA_NODO1, ETIQUETA_NODO2 = "1 RUIDO Y NITIDEZ", "2 COLOR"
+
+
+def _grado_persona():
+    """(1.9.39, la persona: «¿puedo configurar el nodo y así se queda para cualquier video, y igual el nodo 2?») El
+    grado guardado en Ajustes («Guardar el del clip actual») si trae DOS nodos o mas: es la configuracion completa de
+    la persona (nodo 1 ruido y nitidez, nodo 2 su color) y va TAL CUAL a cada toma de video."""
+    try:
+        import drx_nodos
+        return RUTA_DRX if os.path.isfile(RUTA_DRX) and drx_nodos.cuantos(RUTA_DRX) >= 2 else None
+    except Exception:
+        return None
+
+
+def _dos_nodos(item, drx_ruido=None, drx_color=None):
+    """(1.9.39, la persona: «quiero que en color sea 2 nodos: uno del ruido y la nitidez y el otro de color») Pone al clip
+    el grado de dos nodos (drx_nodos.py): el ruido de `drx_ruido` (o ninguno) en el 1 y el nodo 2 vacio o el de la
+    persona. Devuelve el grafo nuevo, o None si no se pudo (sigue con un nodo, como antes)."""
+    try:
+        import drx_nodos
+        d2 = drx_nodos.para(drx_ruido, drx_color)
+        if not d2 or not item.GetNodeGraph().ApplyGradeFromDRX(d2, 0):
+            return None
+        g = item.GetNodeGraph()
+        if g is None or int(g.GetNumNodes() or 0) < 2:
+            return None
+        g.SetNodeLabel(2, ETIQUETA_NODO2)
+        g.SetNodeEnabled(2, True)
+        return g
+    except Exception:
+        return None
+
+
+def nodo_color(item):
+    """En que nodo va el color del clip: el 2 si tiene dos («2 COLOR»), si no el 1 (como antes)."""
+    try:
+        return 2 if int(item.GetNodeGraph().GetNumNodes() or 0) >= 2 else 1
+    except Exception:
+        return 1
+
+
 def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False):
-    """Pone la reduccion de ruido de un clip. Devuelve como quedo: "davinci", el nivel (0 a 5) o None si no se pudo.
-    Con `drx` (el ajuste de DaVinci guardado) se aplica ese grado y el DCTL del nodo 1 queda transparente; si DaVinci
-    no lo acepta, el clip sigue con el filtro del programa. El nodo 1 lleva tambien la igualacion de color (CDL), que
-    el armado vuelve a poner despues: el grado guardado trae la del clip donde se capturo."""
+    """Pone la reduccion de ruido de un clip. Devuelve como quedo: "persona" (su grado de dos nodos tal cual),
+    "davinci", el nivel (0 a 5) o None si no se pudo. (1.9.39) El clip queda en DOS nodos: «1 RUIDO Y NITIDEZ» (el
+    ajuste de DaVinci guardado o el filtro del programa, y la nitidez en su LUT) y «2 COLOR» (vacio: el color, si lo
+    hay, lo pone el armado ahi). Si los dos nodos no se pueden poner, como antes: todo en el nodo 1."""
     g = item.GetNodeGraph()
     if g is None:
         return None
     nit = nitidez_activa()
+    persona = _grado_persona()
     if int(intensidad) <= 0:
         # (1-dic, la persona: «si desactivo ese botón ya no quita el ruido en ninguna toma») APAGADO: el nodo 1 sin
-        # reduccion, sin el ajuste de DaVinci; solo la nitidez si su boton esta encendido
+        # reduccion, sin el ajuste de DaVinci; solo la nitidez si su boton esta encendido (y su nodo 2, si lo guardo)
+        g = _dos_nodos(item, None, persona) or g
         ok = g.SetLUT(1, ruta_nitidez(nitido, blanda) if nit else "MCP/" + archivo(0))
-        g.SetNodeLabel(1, "2 BALANCE Y EXPOSICION (SIN QUITAR RUIDO%s)" % (
-            (", CON NITIDEZ FUERTE" if blanda and not nitido else ", CON NITIDEZ") if nit else ""))
+        g.SetNodeLabel(1, "1 SIN QUITAR RUIDO" + ((" + NITIDEZ FUERTE" if blanda and not nitido else " + NITIDEZ")
+                                                   if nit else ""))
         g.SetNodeEnabled(1, True)
         return 0 if ok else None
+    if persona:
+        # su configuracion completa, tal cual: ni la nitidez del programa ni su color se tocan
+        try:
+            if g.ApplyGradeFromDRX(persona, 0):
+                return "persona"
+        except Exception:
+            pass
     if nit:
         nitidez_davinci(item)                    # (1.9.11) el UltraSharpen de DaVinci: apagado de fabrica (TRAILER_ULTRA)
     # (1.9.3) el ruido de DaVinci solo en las tomas con ruido medio o mas; (1-dic) DRX_DESDE = 1: en TODAS las tomas de
     # video, con el ajuste guardado (UltraNR de fabrica)
     if drx and nivel_para(medida, intensidad) >= DRX_DESDE:
-        try:
-            aplicado = g.ApplyGradeFromDRX(drx, 0)
-        except Exception:
-            aplicado = False
+        g2 = _dos_nodos(item, drx)
+        aplicado = g2 is not None
+        if not aplicado:
+            try:
+                aplicado = g.ApplyGradeFromDRX(drx, 0)
+            except Exception:
+                aplicado = False
         if aplicado:
-            g = item.GetNodeGraph() or g
+            g = g2 or item.GetNodeGraph() or g
             # (1-dic) SEGUNDO PASO, la nitidez, en el LUT del MISMO nodo: DaVinci lo aplica DESPUES de su reduccion de
             # ruido (medido: un damero de 1 px puesto por DCTL sale intacto con UltraNR + temporal), o sea sobre la
             # imagen ya limpia. Con el boton «Nitidez» apagado, o si el ajuste guardado YA trae nitidez de DaVinci,
             # transparente: nunca dos nitideces juntas
             g.SetLUT(1, ruta_nitidez(nitido, blanda) if nit and not drx_trae_nitidez(drx) else "MCP/" + archivo(0))
-            g.SetNodeLabel(1, ETIQUETA_DAVINCI + ((" + NITIDEZ FUERTE" if blanda and not nitido else " + NITIDEZ")
-                                                  if nit else ""))
+            g.SetNodeLabel(1, ETIQUETA_NODO1 + (" FUERTE" if nit and blanda and not nitido else ""))
             g.SetNodeEnabled(1, True)
             return "davinci"
     n = nivel_para(medida, intensidad)
+    g = _dos_nodos(item) or g
     ok = g.SetLUT(1, ruta_resolve(n, nitido))
-    # (1.8.1) el nombre dice el ORDEN de la cadena: 1 base del grupo -> 2 este nodo (balance/exposicion del CDL y el
-    # ruido de la toma) -> 3 look del grupo
-    g.SetNodeLabel(1, "2 BALANCE Y EXPOSICION + RUIDO" + (" N%d" % n if n else ""))
+    g.SetNodeLabel(1, ETIQUETA_NODO1 + (" N%d" % n if n else ""))
     g.SetNodeEnabled(1, True)
     return n if ok else None
 

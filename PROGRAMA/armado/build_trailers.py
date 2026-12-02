@@ -405,8 +405,13 @@ VERTICAL_MATERIAL_MIN = 1.0       # video que sirve en 9:16 (1.9.1: vertical + h
 def etiqueta(ver):
     """Como se llama la version en la linea y en el archivo: «1min» o «VERTICAL 1min»."""
     return ("%s %s" % (ETIQUETA_VERTICAL, ver["sufijo"])) if VERTICAL else ver["sufijo"]
-# Igualacion automatica por plano (CDL en el nodo del clip): exposicion, negros, balance de blancos, saturacion
-IGUALAR = globals().get("IGUALAR", True)
+# (1.9.39, 1-dic, la persona: «ahorita no uses LUT ni nada de color grading») SIN COLOR: cada toma de video en DOS nodos
+# (drx_nodos.py: «1 RUIDO Y NITIDEZ» y «2 COLOR» vacio), sin CDL por toma, sin la base DCTL ni el look del grupo, sin el
+# color ni el blanco y negro de la referencia en las plantillas. Queda: el ruido y la nitidez de Ajustes y la conversion
+# de los videos HDR del iPhone (Input LUT del clip: no es color, es pasarlos a Rec.709). TRAILER_COLOR=1 lo vuelve a poner.
+SIN_COLOR = os.environ.get("TRAILER_COLOR", "") != "1"
+# Igualacion automatica por plano (CDL en el nodo 2 «COLOR» del clip): exposicion, negros, balance de blancos, saturacion
+IGUALAR = globals().get("IGUALAR", True) and not SIN_COLOR
 # Las tomas ya vienen en Rec.709 (color terminado de camara): la correccion por plano solo EMPAREJA, con poco margen.
 FUERZA_EXPOSICION = 0.55          # 0 = no toca, 1 = iguala del todo (1.9.28: 0,4 -> 0,55; MEDIDO en el de 1 min de la boda
 #                                   14-nov: la luz L* de un plano al otro iba de 28 a 57)
@@ -5862,6 +5867,12 @@ def preparar_grupo(grupo, ver=None):
     look entero les sube demasiado el contraste y la saturacion."""
     try:
         pre, post = grupo.GetPreClipNodeGraph(), grupo.GetPostClipNodeGraph()
+        if SIN_COLOR:               # (1.9.39) sin base ni look: los dos nodos del grupo, apagados
+            pre.SetNodeLabel(1, "SIN COLOR")
+            pre.SetNodeEnabled(1, False)
+            post.SetNodeLabel(1, "SIN LOOK")
+            post.SetNodeEnabled(1, False)
+            return
         pre.SetLUT(1, DCTL_COLOR)
         pre.SetNodeLabel(1, "1 BASE (TODAS LAS TOMAS)")         # (1.8.1) numerados en el orden de la cadena
         pre.SetNodeEnabled(1, True)
@@ -6749,10 +6760,12 @@ def main():
                     nv = rd.aplicar(x, ruido_n, medida, drx_ruido, blanda=blanda)
                     if nv is not None:
                         niveles_ruido[nv] = niveles_ruido.get(nv, 0) + 1
-                    if nv == "davinci" and not IGUALAR:  # el grado guardado trae el color del clip donde se capturo
+                    # el grado guardado de UN nodo trae el color del clip donde se capturo (con los dos nodos de
+                    # drx_nodos solo va su reduccion de ruido: nada que limpiar)
+                    if nv == "davinci" and not IGUALAR and rd.nodo_color(x) == 1:
                         x.SetCDL({"NodeIndex": "1", "Slope": "1.0 1.0 1.0", "Offset": "0.0 0.0 0.0",
                                   "Power": "1.0 1.0 1.0", "Saturation": "1.0"})
-                    if IGUALAR:
+                    if IGUALAR and nv != "persona":     # (1.9.39) su grado de dos nodos: su color no se toca
                         cdl = cdl_para(p, objetivos.get((p.get("momento") or p["item"].get("momento")), 0.42), sat_evento,
                                        fps)
                         if cdl and id(p) in vigilados_cdl:
@@ -6762,6 +6775,8 @@ def main():
                                 vigilados[f_] = vigilados.get(f_, 0) + 1
                             if fallas:
                                 vigilados["suavizados"] = vigilados.get("suavizados", 0) + 1
+                        if cdl:                  # (1.9.39) en el nodo «2 COLOR» (el 1 es el del ruido)
+                            cdl = dict(cdl, NodeIndex=str(rd.nodo_color(x)))
                         if cdl and x.SetCDL(cdl):
                             info["igualados"] = info.get("igualados", 0) + 1
             except Exception:

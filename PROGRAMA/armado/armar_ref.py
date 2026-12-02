@@ -1783,7 +1783,10 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # (1-dic, 1.9.31, la persona: «NO apliques color a las plantillas VERTICALES, solo si hay tomas de blanco y negro; y
     # lo de ruido siempre activado si en Ajustes está activado») vertical: ni CDL, ni base DCTL, ni look, ni la LUT de
     # la referencia, ni el filtro «nítido»; solo el blanco y negro de sus planos así. El ruido y la nitidez, como Ajustes
-    sin_color = bool(info.get("vertical", True))
+    # (1.9.39, 1-dic, la persona: «ahorita no uses LUT ni nada de color grading») build_trailers.SIN_COLOR: ninguna
+    # plantilla lleva color (ni CDL, ni base, ni look, ni el color o el blanco y negro de la referencia)
+    nada_color = bool(g.get("SIN_COLOR"))
+    sin_color = bool(info.get("vertical", True)) or nada_color
     look_ref_lut, look_bn_lut, imgs = None, None, {}
     lut_calcada = bn_calcada = False              # (30-nov) las LUT aprendidas de planos iguales (sin base ni CDL)
     es_calcado = lambda x_: False
@@ -1842,11 +1845,15 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 # (1.9.6) la plantilla del tráiler: filtro «nítido» (mas nitidez y claridad, como las fotos del evento)
                 # (30-nov) el calcado SIN el filtro «nítido» (claridad: subia los medios; medido: luz +2,8 y el blanco y
                 # negro +6,8 sobre la referencia, que ya trae su acabado)
-                if rd.aplicar(x, intensidad, medidas.get(os.path.normcase(it_.get("ruta") or "")), drx,
-                              nitido=bool(info.get("color_ref")) and not es_calcado(x) and not sin_color) is not None:
+                nv = rd.aplicar(x, intensidad, medidas.get(os.path.normcase(it_.get("ruta") or "")), drx,
+                                nitido=bool(info.get("color_ref")) and not es_calcado(x) and not sin_color)
+                if nv is not None:
                     n_ruido += 1
             except Exception as ex:
+                nv = None
                 log("  plantilla: ruido no puesto en un plano (%s)" % ex)
+            if nv == "persona" or nada_color:      # (1.9.39) su grado de dos nodos o sin color: nada encima
+                continue
             try:
                 cdl = cdls.get(id(x))
                 if es_calcado(x) and not sin_color:
@@ -1857,13 +1864,15 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     cdl = dict(cdl or {"NodeIndex": "1", "Slope": "1 1 1", "Offset": "0 0 0", "Power": "1 1 1"},
                                Saturation="0")
                     n_bn += 1
+                if cdl:                               # (1.9.39) en el nodo «2 COLOR» (el 1 es el del ruido)
+                    cdl = dict(cdl, NodeIndex=str(rd.nodo_color(x)))
                 if cdl and x.SetCDL(cdl):
                     n_color += 1
             except Exception:
                 pass
         # (1.9.6, «pule más, no es igual al ejemplo») el COLOR de la referencia: una LUT que lleva la luz, el contraste
         # y el tono de estas tomas (con su CDL) a los de la referencia (look_ref), en el grupo de ESTA plantilla
-        if info.get("color_ref") or sin_color:
+        if (info.get("color_ref") or sin_color) and not nada_color:
             try:
                 import look_ref
                 fotos = [look_ref.aplicar_cdl(imgs[(it_.get("ruta"), round(a_s + d_s / 2.0, 1))], cdls.get(id(x)) or {})
@@ -1969,7 +1978,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         # comparten todas las lineas de plantilla del proyecto: cambiarle el look cambiaria las de Reels)
         nombre_g = GRUPO if not look_ref_lut else "%s %s - %s" % (GRUPO, info.get("nombre"), evento)
         if sin_color:                       # (1.9.31) su propio grupo, sin base ni look («PLANTILLA» lo comparten)
-            nombre_g = GRUPO + " VERTICAL SIN COLOR"
+            nombre_g = GRUPO + (" SIN COLOR" if nada_color else " VERTICAL SIN COLOR")
         grupo = next((g for g in project.GetColorGroupsList() or [] if g.GetName() == nombre_g), None) or \
             project.AddColorGroup(nombre_g)
         pre, post = grupo.GetPreClipNodeGraph(), grupo.GetPostClipNodeGraph()
@@ -1977,8 +1986,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             pre.SetLUT(1, DCTL_COLOR)
             pre.SetNodeLabel(1, "1 BASE (TODAS LAS TOMAS)")     # (1.8.2) como las versiones: el orden de la cadena
         if sin_color:
-            pre.SetNodeLabel(1, "1 SIN COLOR (PLANTILLA VERTICAL)")
-            post.SetNodeLabel(1, "3 SIN LOOK (PLANTILLA VERTICAL)")
+            pre.SetNodeLabel(1, "SIN COLOR" if nada_color else "1 SIN COLOR (PLANTILLA VERTICAL)")
+            pre.SetNodeEnabled(1, False)
+            post.SetNodeLabel(1, "SIN LOOK" if nada_color else "3 SIN LOOK (PLANTILLA VERTICAL)")
             post.SetNodeEnabled(1, False)
         elif look_ref_lut or g.get("ACTIVAR_LUT", True):
             post.SetLUT(1, look_ref_lut or LOOK)
