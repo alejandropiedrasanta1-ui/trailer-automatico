@@ -1858,7 +1858,7 @@ RECETA_ESTADO = ("tipo_evento", "ruido", "igualar", "usar_verticales", "plantill
                  "plantilla_trailer", "intro_tipo", "voz", "musica_estilo")
 
 
-def _llave_receta(items, fecha, tipo):
+def _llave_receta(items, fecha, tipo, mod=None):
     import hashlib
     try:
         import motor
@@ -1866,12 +1866,24 @@ def _llave_receta(items, fecha, tipo):
     except Exception:
         est = {}
     codigo = []
-    for f in ("receta.py", "build_trailers.py", "metadatos.py"):
+    for f in ("receta.py", "build_trailers.py", "metadatos.py", "armar_ref.py", "plantilla_ref.py"):
         try:
             st = os.stat(rutas.codigo(f))
             codigo.append([f, st.st_size, int(st.st_mtime)])
         except Exception:
             codigo.append([f, None, None])
+    plantillas = []
+    try:                                         # (1-dic) y como estan leidas las plantillas de referencia elegidas
+        plantillas = [[n, info.get("detector"), info.get("tipos"), info.get("chico"), len(info.get("planos") or [])]
+                      for n, info in mod.plantillas_elegidas()] if mod is not None else []
+    except Exception:
+        plantillas = []
+    codigo.append(["armar_ref.py", plantillas])
+    try:                                         # lo que el ultimo armado eligio en ellas (armar_ref.anotar_usos)
+        with open(os.path.join(rutas.ANALISIS, "usos_plantillas.json"), "rb") as f:
+            codigo.append(["usos_plantillas", hashlib.sha1(f.read()).hexdigest()])
+    except OSError:
+        pass
     datos = [fecha, tipo, codigo, {k: est.get(k) for k in RECETA_ESTADO},
              sorted([os.path.normcase(i.get("ruta") or ""), i.get("momento"), bool(i.get("descartar")),
                      i.get("hora"), round(float(i.get("dur") or 0), 2)] for i in items)]
@@ -1916,7 +1928,7 @@ def _metadatos_visibles(cache, items, log, fecha=None):
     recetas = {}
     try:                                         # en que plantilla y minuto iria cada toma, su color y su ruido
         mod, tipo = _receta()
-        llave = _llave_receta(items, fecha, tipo)
+        llave = _llave_receta(items, fecha, tipo, mod)
         if huellas.get("llave") == llave and isinstance(huellas.get("receta"), dict):
             recetas = huellas["receta"]          # (1-dic) lo mismo que la vez pasada: ni se recalcula
         else:

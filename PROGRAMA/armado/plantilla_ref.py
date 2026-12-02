@@ -588,7 +588,9 @@ def preparar(ruta, seccion=None, avance=None, log=print, nombre=None):
                      (2, lambda: info.get("recorte_v") == edicion_ref.RECORTE_V
                       or edicion_ref.recortar_captions(info, ref[0], log)),
                      (3, lambda: info.get("vel") == VEL_V or velocidades(info, ref[0], log)),
-                     (4, lambda: info.get("clip") == CLIP_V or huellas_clip(info, ref[0], log))):
+                     (4, lambda: info.get("clip") == CLIP_V or huellas_clip(info, ref[0], log)),
+                     # (1-dic) lo que se ve en cada plano con las IAs chicas (sin Gemma) y la estructura
+                     (1, lambda: info.get("chico") == CHICO_V or describir_chico(info, ref[0], log))):
         paso(i)
         try:
             hacer()
@@ -980,13 +982,220 @@ def clip_de(pl):
         return None
 
 
+def _al_dia_fabrica(nombre):
+    """(1-dic, la persona: «que a la hora de armar no analice 2 veces») Donde queda lo leído de una plantilla de FÁBRICA
+    cuando su carpeta es de solo lectura (instalado en Archivos de programa): antes no se guardaba y se volvía a leer
+    en CADA armado. lista() lo usa en lugar del info.json de fábrica."""
+    return os.path.join(rutas.DATOS, "plantillas_ref_fabrica", nombre, "info.json")
+
+
 def _guardar_info(info):
+    datos = {k: v for k, v in info.items() if k not in ("carpeta", "fabrica")}
     try:
         with open(os.path.join(info["carpeta"], "info.json"), "w", encoding="utf-8") as f:
-            json.dump({k: v for k, v in info.items() if k not in ("carpeta", "fabrica")}, f, ensure_ascii=False,
-                      indent=1)
+            json.dump(datos, f, ensure_ascii=False, indent=1)
+        return
     except OSError:
-        pass                                         # la de fábrica en una carpeta de solo lectura: vale en memoria
+        pass
+    try:                                             # la de fábrica en una carpeta de solo lectura: aparte, en DATOS
+        ruta = _al_dia_fabrica(info.get("nombre") or os.path.basename(info["carpeta"]))
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(ruta, "w", encoding="utf-8") as f:
+            json.dump(datos, f, ensure_ascii=False, indent=1)
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------------------- lo que se ve, con las IAs chicas
+# (1-dic, la persona: «mejora el análisis de las plantillas: analiza las que ya tengo y detecta cómo están armadas, por
+# ejemplo al principio es baile y luego fiesta; así con los metadatos sabes qué toma debería ir ahí») Gemma solo corre
+# con la tarjeta libre (IAS CHICAS POR DEFECTO): de 22 plantillas, 15 no tenían NADA de lo que se ve en sus planos (la
+# PLANTILLA XV 1, 0 de 25) y el armado repartía maquillaje -> iglesia -> fiesta solo por la POSICIÓN del plano. Ahora
+# cada plano sin descripción la saca de CLIP (momento por texto, momentos clave, gente) y Florence-2 (qué se ve), en
+# el mismo motor que las tomas del evento; y de ahí la ESTRUCTURA de la plantilla (estructura()), que armar_ref usa.
+CHICO_V = 1
+CLAVE_A_ETIQUETA = {"vals": "baile", "primer baile": "primer_baile", "beso": "beso", "anillos": "anillos",
+                    "pastel": "pastel", "brindis": "brindis", "llanto": "lagrimas", "bendicion": "sacerdote"}
+FLORENCE_A_ETIQUETA = {"pastel": "pastel", "anillos": "anillos", "zapatos": "zapatos", "vestido": "vestido",
+                       "sacerdote": "sacerdote", "iglesia": "altar", "maquillaje": "maquillaje", "peinado": "peinado",
+                       "beso": "beso", "brindis": "brindis", "baile": "baile", "mesas": "mesa", "grupo": "grupo",
+                       "niños": "niños", "festejada": "festejada", "novia": "novia", "aérea": "dron",
+                       "jardín": "exterior"}
+MOMENTO_SEGURO = 0.5            # CLIP: desde esta probabilidad el plano es de ese momento; si no, «OTRO»
+
+
+def _chico_disponible():
+    try:
+        import ia_tomas
+        return ia_tomas.con_clip() and not ia_tomas.CLIP_CPU and os.environ.get("TRAILER_IA_TOMAS") != "0"
+    except Exception:
+        return False
+
+
+def describir_chico(info, ruta, log=print):
+    """Lo que se ve en cada plano que la IA grande no describió: pl["momento"], pl["etiquetas"] (las de vision_ia),
+    pl["clave"] (momentos clave de CLIP), pl["que"] (en español) y pl["que_en"] (Florence-2), pl["visto_por"] =
+    «chico». Lo que ya vio Gemma no se toca. Al final, la estructura. Devuelve cuántos planos describió."""
+    import numpy as np
+    import ia_tomas
+    import orientacion
+    planos = info.get("planos") or []
+    if not _chico_disponible():
+        return 0
+    faltan = [pl for pl in planos if not pl.get("momento") or pl.get("visto_por") == "chico"]
+    tipo = categoria(info)
+    n = 0
+    if faltan:
+        cuadros, de_plano = [], []
+        for k, pl in enumerate(faltan):
+            ini, dur = float(pl["ini"]), float(pl["dur"])
+            for f in ((0.5,) if dur < 0.7 else (0.25, 0.5, 0.75)):
+                img = orientacion._cuadro(ruta, ini + dur * f)
+                if img is not None:
+                    cuadros.append(img)
+                    de_plano.append(k)
+        if not cuadros:
+            return 0
+        medios = {}
+        for j, k in enumerate(de_plano):
+            medios.setdefault(k, []).append(j)
+        medio = {k: js[len(js) // 2] for k, js in medios.items()}
+        frases = {}
+        ia_tomas.usar()
+        try:
+            if not ia_tomas._arrancar(log):
+                return 0
+            hs, _notas = ia_tomas._clip(cuadros)
+            txt, mom = ia_tomas._textos()
+            gente = ia_tomas.gente_de(hs)
+            try:                                     # el cuadro del medio de cada plano, a Florence-2
+                import florence
+                if florence.disponible():
+                    import io
+                    import base64
+                    from PIL import Image
+                    orden = sorted(medio)
+                    for a in range(0, len(orden), florence.LOTE):
+                        imgs = []
+                        for k in orden[a:a + florence.LOTE]:
+                            im = Image.fromarray(cuadros[medio[k]])
+                            im.thumbnail((florence.LADO, florence.LADO))
+                            b = io.BytesIO()
+                            im.save(b, "JPEG", quality=90)
+                            imgs.append(base64.b64encode(b.getvalue()).decode("ascii"))
+                        r = ia_tomas._pedir({"florence": imgs}) or {}
+                        for k, t in zip(orden[a:a + florence.LOTE], r.get("textos") or []):
+                            frases[k] = " ".join(str(t or "").split())
+            except Exception:
+                pass
+        finally:
+            ia_tomas.soltar()
+        if hs is None or txt is None:
+            return 0
+        pm, pf = ia_tomas._suave(hs @ mom.T), ia_tomas._suave(hs @ txt.T)
+        for k, pl in enumerate(faltan):
+            js = medios.get(k) or []
+            if not js:
+                continue
+            p = pm[js].mean(axis=0)
+            m = int(np.argmax(p))
+            claves = []
+            for j in js:
+                c = int(np.argmax(pf[j]))
+                if ia_tomas.FRASES[c][0] and pf[j, c] >= ia_tomas.CLAVE_MIN and ia_tomas.FRASES[c][0] not in claves:
+                    claves.append(ia_tomas.FRASES[c][0])
+            g = float(np.mean(gente[js])) if gente is not None else None
+            et = [CLAVE_A_ETIQUETA[c] for c in claves if c in CLAVE_A_ETIQUETA]
+            es = []
+            if k in frases:
+                try:
+                    import florence
+                    es = florence.etiquetas(frases[k], tipo)
+                except Exception:
+                    es = []
+            et += [FLORENCE_A_ETIQUETA[e] for e in es if e in FLORENCE_A_ETIQUETA]
+            if g is not None and g < 0.3 and not pl.get("gente"):
+                et.append("detalle")
+            pl["momento"] = ia_tomas.MOMENTOS[m][0] if float(p[m]) >= MOMENTO_SEGURO else "OTRO"
+            pl["etiquetas"] = list(dict.fromkeys(et))
+            pl["clave"] = claves
+            pl["que"] = ", ".join(es[:4])
+            if k in frases:
+                pl["que_en"] = frases[k][:200]
+            if g is not None:
+                pl["gente_clip"] = round(g, 2)
+            pl["visto_por"] = "chico"
+            n += 1
+    info["estructura"] = estructura(info)
+    info["chico"] = CHICO_V
+    if log:
+        log("Plantilla «%s»: %d planos descritos con las IAs chicas; estructura: %s." % (
+            info.get("nombre") or "", n, resumen_estructura(info) or "sin saber"))
+    return n
+
+
+def estructura(info):
+    """Cómo está armada la plantilla: [{"desde", "hasta", "momento", "que"}] (segundos). El momento de cada plano se
+    suaviza con sus vecinos (5 planos, por duración; «OTRO» no vota) y los planos seguidos del mismo momento forman un
+    tramo; «que» = los momentos clave y etiquetas que más se ven en él (baile, pastel, anillos...). Cada plano queda con
+    pl["momento_tramo"]. [] si casi nada está descrito."""
+    planos = info.get("planos") or []
+    vistos = [p for p in planos if p.get("momento") in ("MAQUILLAJE", "IGLESIA", "FIESTA")]
+    if not planos or len(vistos) < max(2, 0.5 * len(planos)):
+        for p in planos:
+            p.pop("momento_tramo", None)
+        return []
+    suav = []
+    for i in range(len(planos)):
+        votos = {}
+        for j in range(max(0, i - 2), min(len(planos), i + 3)):
+            m = planos[j].get("momento")
+            if m in ("MAQUILLAJE", "IGLESIA", "FIESTA"):
+                votos[m] = votos.get(m, 0.0) + float(planos[j].get("dur") or 0) * (1.5 if j == i else 1.0)
+        suav.append(max(votos, key=votos.get) if votos else None)
+    for i in range(len(suav)):                       # los que nadie votó: el de antes (o el de después)
+        if suav[i] is None:
+            suav[i] = next((suav[j] for j in range(i - 1, -1, -1) if suav[j]), None) or \
+                next((suav[j] for j in range(i + 1, len(suav)) if suav[j]), "FIESTA")
+    tramos = []
+    for p, m in zip(planos, suav):
+        p["momento_tramo"] = m
+        if tramos and tramos[-1]["momento"] == m:
+            tramos[-1]["hasta"] = float(p["fin"])
+            tramos[-1]["_p"].append(p)
+        else:
+            tramos.append({"desde": float(p["ini"]), "hasta": float(p["fin"]), "momento": m, "_p": [p]})
+    for t in tramos:
+        cuenta = {}
+        for p in t.pop("_p"):
+            for e in list(p.get("clave") or []) + list(p.get("etiquetas") or []):
+                if e not in ("grupo", "exterior", "festejada", "novia", "novio", "niños", "familia"):
+                    cuenta[e] = cuenta.get(e, 0) + 1
+        t["que"] = [e for e, _ in sorted(cuenta.items(), key=lambda x: -x[1])[:3]]
+        t["desde"], t["hasta"] = round(t["desde"], 2), round(t["hasta"], 2)
+    return tramos
+
+
+def resumen_estructura(info):
+    """«0-8 s maquillaje (peinado) > 8-29 s fiesta (baile, pastel)»."""
+    return " > ".join("%d-%d s %s%s" % (t["desde"], t["hasta"], t["momento"].lower(),
+                                        " (%s)" % ", ".join(t["que"]) if t.get("que") else "")
+                      for t in info.get("estructura") or [])
+
+
+def _con_chico(info, log=print):
+    """(1-dic) Lo que se ve en cada plano y la estructura, si faltan (una vez; queda guardado)."""
+    if info.get("chico") == CHICO_V or not info.get("carpeta") or not _chico_disponible():
+        return info
+    try:
+        ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
+        if ref:
+            describir_chico(info, ref[0], log)
+            _guardar_info(info)
+    except Exception as ex:
+        if log:
+            log("Aviso: no se pudo ver qué muestra cada plano de la plantilla «%s» (%s)." % (info.get("nombre") or "", ex))
+    return info
 
 
 def _con_clip(info, log):
@@ -1020,6 +1229,8 @@ def esta_al_dia(info):
         return False
     if info.get("clip") != CLIP_V or info.get("vel") != VEL_V or info.get("textos") != TEXTOS_V:
         return False
+    if info.get("chico") != CHICO_V and _chico_disponible():
+        return False
     try:
         import edicion_ref
         return (info.get("captions_v") == edicion_ref.CAPTIONS_V and info.get("destellos_v") == edicion_ref.DESTELLOS_V
@@ -1033,7 +1244,7 @@ def al_dia(info, log=print):
     se vuelve a leer de su «referencia» y se guarda; lo demás (nombre, sección, música, portada) no cambia. Devuelve
     el info de hoy (el mismo si ya lo estaba o si no se puede releer). (30-nov) Y con la huella de CLIP de cada plano."""
     if (info.get("detector") == DETECTOR and info.get("tipos") == TIPOS) or not info.get("carpeta"):
-        return _con_edicion(_con_clip(info, log), log)
+        return _con_chico(_con_edicion(_con_clip(info, log), log), log)
     try:
         ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
         if not ref:
@@ -1042,13 +1253,20 @@ def al_dia(info, log=print):
             nuevo = dict(info)
         else:
             nuevo = detectar(ref[0])
-            # (1.9.30) lo medido POR PLANO se mide otra vez con los planos nuevos
-            viejo = {k: v for k, v in info.items() if k not in ("vel", "destellos_v", "fundidos_v", "textos")}
+            # (1.9.30) lo medido POR PLANO se mide otra vez con los planos nuevos. (1-dic) «tipos», «clip», «chico» y
+            # la estructura también: la PLANTILLA XV 1 quedó con «tipos» 3 y ninguno de sus 25 planos descrito
+            viejo = {k: v for k, v in info.items() if k not in ("vel", "destellos_v", "fundidos_v", "textos", "tipos",
+                                                                "clip", "chico", "estructura")}
             for k, v in viejo.items():
                 if k not in nuevo:
                     nuevo[k] = v
         if nuevo.get("tipos") != TIPOS:
             tipos_de_plano(nuevo, ref[0], log)
+        if nuevo.get("chico") != CHICO_V:
+            try:
+                describir_chico(nuevo, ref[0], log)
+            except Exception:
+                pass
         if nuevo.get("vel") != VEL_V:
             try:
                 velocidades(nuevo, ref[0], log)
@@ -1064,7 +1282,7 @@ def al_dia(info, log=print):
             info.get("nombre") or "", len(nuevo["planos"]), len(info.get("planos") or [])))
         nuevo.pop("clip", None)                      # los planos cambiaron: sus huellas se sacan de nuevo
         nuevo["carpeta"] = info["carpeta"]
-        return _con_edicion(_con_clip(nuevo, log), log)
+        return _con_chico(_con_edicion(_con_clip(nuevo, log), log), log)
     except Exception as ex:
         log("Aviso: no se pudo volver a leer la plantilla «%s» (%s)." % (info.get("nombre") or "", ex))
         return info
@@ -1108,6 +1326,14 @@ def lista(todas=False):
             try:
                 with open(os.path.join(base, n, "info.json"), encoding="utf-8") as f:
                     d = json.load(f)
+                if fabrica:                          # (1-dic) lo leído de ella en este equipo, si es más nuevo
+                    try:
+                        aparte = _al_dia_fabrica(d.get("nombre") or n)
+                        if os.path.getmtime(aparte) >= os.path.getmtime(os.path.join(base, n, "info.json")):
+                            with open(aparte, encoding="utf-8") as f:
+                                d = json.load(f)
+                    except (OSError, ValueError):
+                        pass
                 d["carpeta"] = os.path.join(base, n)
                 d["fabrica"] = fabrica
                 if todas or d.get("seccion") not in ("trailer", "largo"):

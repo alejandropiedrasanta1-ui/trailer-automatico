@@ -257,6 +257,12 @@ def calcular(analisis, tipo_evento="xv"):
                     usos.setdefault(os.path.normcase(p["item"]["ruta"]), {}).setdefault(nombre, []).append(
                         (pos / FPS, p.get("ini")))
                     pos += p.get("dur_f", 0)
+    # (1-dic, la persona: «con los metadatos sabes qué toma debería ir ahí») y en las plantillas de referencia elegidas
+    # (las de la persona y las de fábrica: armar_ref.elegir_tomas, sin DaVinci), con su estructura
+    try:
+        usos_ref(analisis, tipo_evento, usos)
+    except Exception:
+        pass
     out = {}
     try:
         import ruido_tomas
@@ -283,3 +289,30 @@ def calcular(analisis, tipo_evento="xv"):
                   "color": _color(g0, it, objetivos, sat_evento) if g0 is not None else "",
                   "ruido": _ruido(it, medidas, intensidad)}
     return out
+
+
+def plantillas_elegidas():
+    """[(nombre, info)] de las plantillas de referencia que salen en el armado (motor._plantillas_a_armar)."""
+    import motor
+    elegidas, infos, _ = motor._plantillas_a_armar(motor.leer_estado(), motor.tres_como_referencia())
+    return [(n, infos[n]) for n in elegidas if n in infos and infos[n].get("planos")]
+
+
+def usos_ref(analisis, tipo_evento, usos):
+    """Suma a usos {ruta: {plantilla: [(segundo de la plantilla, desde de la toma)]}} lo que el ULTIMO armado eligio
+    en cada plantilla de referencia que sigue elegida (armar_ref.anotar_usos). Devuelve cuantas plantillas."""
+    import rutas
+    try:
+        with open(os.path.join(rutas.ANALISIS, "usos_plantillas.json"), encoding="utf-8") as f:
+            todo = json.load(f)
+    except (OSError, ValueError):
+        return 0
+    vivas = {os.path.normcase(it.get("ruta") or "") for it in analisis.get("items") or []}
+    n = 0
+    for nombre, _info in plantillas_elegidas():
+        for ruta, t, ini, *_ in todo.get(nombre) or []:
+            k = os.path.normcase(ruta or "")
+            if k in vivas:
+                usos.setdefault(k, {}).setdefault(nombre, []).append((float(t), float(ini)))
+        n += nombre in todo
+    return n

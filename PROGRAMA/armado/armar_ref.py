@@ -118,6 +118,14 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                 elegido = m
                 break
         momento_de.append(elegido)
+    # (1-dic, la persona: «detecta cómo están armadas, por ejemplo al principio es baile y luego fiesta») si la plantilla
+    # trae su ESTRUCTURA (plantilla_ref.estructura: lo que se ve en cada plano), cada hueco va a SU momento; el reparto
+    # por posición de arriba queda para las que no se saben. Un momento sin tomas buenas toma el más cercano del día.
+    por_estructura = _momentos_de_estructura(huecos, zonas)
+    if por_estructura:
+        momento_de = por_estructura
+        log("Plantilla «%s»: cada hueco a su momento según cómo está armada (%s)." % (
+            info.get("nombre") or "", _resumen_estructura(info)))
     rng = random.Random(4242 + sum(ord(ch) for ch in str(info.get("nombre") or "")))    # (1.8.7) otra por plantilla
     # (19-nov, visto: 6 tomas distintas en 20 huecos) hueco por hueco el planificador no sabe que tomas ya puso: se le
     # pide la ZONA ENTERA de cada momento (su manera de variar), con planos al menos tan largos como el hueco mas largo,
@@ -147,7 +155,7 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
         dur = float(h["dur"])
         piezas = []
         anterior = elegidas[-1][0].get("nombre") if elegidas else None
-        for momentos in ([m], list(zonas)):          # su momento; si no alcanza (o repite la de antes), cualquiera
+        for momentos in _de_a_uno(m, zonas):         # su momento; si no, (1-dic) el más cercano del día primero
             try:
                 piezas, reusos = plan.zona(momentos, int(round(dur * fps)), (dur, dur * 1.0001), rng, True)
             except Exception:
@@ -168,29 +176,46 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     # DRON_CADA_HUECOS huecos): las demás se cambian por una toma con gente de su momento. Repetir es lo último.
     try:
         tope_dron, vistas, aereas, cambiadas = max(1, len(huecos) // DRON_CADA_HUECOS), set(), 0, 0
+        inis = {}                                    # (1-dic) ruta -> segundos ya usados de esa toma
+
+        def otra_parte(p):
+            """(1-dic) Con la estructura de la plantilla: otra parte (lejos de lo ya usado) de una toma de SU momento,
+            usada una sola vez, antes que una toma de otro momento (MAX_USOS_TOMA 2, «otra parte libre de una toma»)."""
+            it_p = p.get("item") or {}
+            usados = inis.get(it_p.get("ruta")) or []
+            return (por_estructura and p.get("tipo") != "foto" and it_p.get("tipo") != "dron" and len(usados) == 1
+                    and all(abs(float(p.get("ini") or 0.0) - u) >= OTRA_PARTE_S for u in usados))
         for i, (it_e, ini_e, dur_e) in enumerate(list(elegidas)):
             ruta_e, es_dron = it_e.get("ruta"), it_e.get("tipo") == "dron"
             if ruta_e not in vistas and not (es_dron and aereas >= tope_dron):
                 vistas.add(ruta_e)
+                inis.setdefault(ruta_e, []).append(float(ini_e))
                 aereas += es_dron
                 continue
             m = momento_de[i] if i < len(momento_de) else zonas[-1]
             otra = None
-            for momentos in ([m], list(zonas), [m], list(zonas)):
+            for momentos in _de_a_uno(m, zonas) * 2:
+                # (1-dic) de SU momento, con la estructura, varios candidatos: para hallar otra parte de una toma
+                cuantos = PARECE_CANDIDATAS if (por_estructura and momentos == [m]) else 1
                 try:
-                    piezas, _r = plan.zona(momentos, int(round(dur_e * fps)), (dur_e, dur_e * 1.0001), rng, True)
+                    piezas, _r = plan.zona(momentos, int(round(dur_e * fps * cuantos)), (dur_e, dur_e * 1.0001), rng,
+                                           True)
                 except Exception:
                     piezas = []
                 otra = next((p for p in piezas if p.get("tipo") != "foto" and (p.get("item") or {}).get("tipo") != "dron"
                              and (p.get("item") or {}).get("ruta") not in vistas), None)
+                if otra is None and momentos == [m]:
+                    otra = next((p for p in piezas if otra_parte(p)), None)
                 if otra:
                     break
             if otra:
                 elegidas[i] = (otra["item"], float(otra.get("ini") or 0.0), dur_e)
                 vistas.add(otra["item"].get("ruta"))
+                inis.setdefault(otra["item"].get("ruta"), []).append(float(otra.get("ini") or 0.0))
                 cambiadas += 1
             else:
                 vistas.add(ruta_e)
+                inis.setdefault(ruta_e, []).append(float(ini_e))
                 aereas += es_dron
         if cambiadas:
             log("  plantilla: %d toma%s repetida%s o aérea%s de más cambiada%s por otra del evento." % (
@@ -250,9 +275,38 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     log("  plantilla: %d huecos, %d con un tramo bueno de su largo (%d tomas distintas): %s." % (
         len(huecos), len(elegidas), len({e[0].get("nombre") for e in elegidas}),
         " · ".join("%s %d" % (m.lower(), momento_de.count(m)) for m in zonas)))
+    anotar_usos(info, huecos, elegidas)
     if con_g:
         return elegidas, final, g
     return elegidas, final
+
+
+USOS_PLANTILLAS = "usos_plantillas.json"
+
+
+def anotar_usos(info, huecos, elegidas):
+    """(1-dic, la persona: «con los metadatos sabes qué toma debería ir ahí») Lo que el armado eligió para cada hueco de
+    esta plantilla queda en DATOS/analisis/usos_plantillas.json ({plantilla: [[ruta, segundo de la plantilla, desde de
+    la toma, lo que muestra el plano]]}); los metadatos de cada toma lo dicen («PLANTILLA XV 1 en 0:13 (desde 0:02 de la
+    toma)»: receta.usos_ref). Calcularlo aparte, sin DaVinci, costaba 227 s por 3 plantillas."""
+    try:
+        import rutas
+        ruta = os.path.join(rutas.ANALISIS, USOS_PLANTILLAS)
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                todo = json.load(f)
+        except (OSError, ValueError):
+            todo = {}
+        todo[str(info.get("nombre") or "?")] = [
+            [it.get("ruta"), round(float(h.get("ini") or 0.0), 2), round(float(ini or 0.0), 2),
+             h.get("que") or ", ".join((h.get("etiquetas") or [])[:2])]
+            for (it, ini, _d), h in zip(elegidas, huecos) if it and it.get("ruta")]
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(todo, f, ensure_ascii=False)
+        os.replace(ruta + ".tmp", ruta)
+    except Exception:
+        pass
 
 
 # (26-nov, la persona: «el que analiza las plantillas, que lo analice bien cada detalle, que sea más inteligente»; antes:
@@ -270,10 +324,73 @@ PARECE_CANDIDATAS = 10                 # cuántos tramos buenos de ese largo se 
 PARECE_FUERA = 2.0                     # para traer una toma de OTRO momento del día tiene que ganar por algo concreto
 
 
+ORDEN_DIA = ("MAQUILLAJE", "IGLESIA", "FIESTA")
+def _cercanos(m, zonas):
+    """(1-dic) Los momentos con tomas, del más cercano en el día al más lejano (sin m primero si no está): en una
+    plantilla de baile, cuando la fiesta no alcanza, antes la iglesia (o la recepción) que el maquillaje. Antes era
+    «cualquiera» en el orden del día, y el maquillaje entraba primero."""
+    if m not in ORDEN_DIA:
+        return list(zonas)
+    i = ORDEN_DIA.index(m)
+    return sorted(zonas, key=lambda z: (abs(ORDEN_DIA.index(z) - i), -ORDEN_DIA.index(z)))
+
+
+def _de_a_uno(m, zonas):
+    """[[m], [el más cercano], ...]: plan.zona elige lo mejor de TODOS los momentos que recibe; de a uno, manda el orden."""
+    return [[m]] + [[z] for z in _cercanos(m, zonas) if z != m]
+
+
+OTRA_PARTE_S = 10.0             # (1-dic) otra parte de la misma toma: al menos así de lejos de la ya usada
+
+
+def _momentos_de_estructura(huecos, zonas):
+    """[momento por hueco] desde pl["momento_tramo"] de la plantilla, o None si no la trae (o casi no)."""
+    ms = [h.get("momento_tramo") for h in huecos]
+    if not huecos or sum(1 for m in ms if m in ORDEN_DIA) < 0.8 * len(huecos):
+        return None
+    out = []
+    for m in ms:
+        if m not in ORDEN_DIA:
+            m = out[-1] if out else "FIESTA"
+        if m not in zonas:                            # sin tomas buenas de ese momento: el más cercano que sí tiene
+            i = ORDEN_DIA.index(m)
+            m = min(zonas, key=lambda z: (abs(ORDEN_DIA.index(z) - i), -ORDEN_DIA.index(z)))
+        out.append(m)
+    return out
+
+
+def _resumen_estructura(info):
+    try:
+        import plantilla_ref
+        return plantilla_ref.resumen_estructura(info) or "sin saber"
+    except Exception:
+        return "?"
+
+
+# (1-dic) lo que mostraban CLIP (momentos clave) y Florence-2 (qué se ve) de cada foto y toma también cuenta para
+# parecerse al plano de la referencia: las fotos de un evento grande no pasan por Gemma y no tenían NINGUNA etiqueta
+CLAVE_ETIQUETA = {"vals": "baile", "baile": "baile", "primer baile": "primer_baile", "beso": "beso",
+                  "anillos": "anillos", "pastel": "pastel", "brindis": "brindis", "llanto": "lagrimas",
+                  "bendicion": "sacerdote"}
+
+
 def _etiquetas_de(item):
     et = set((item.get("ia") or {}).get("etiquetas") or [])
     if item.get("tipo") == "dron":
         et.add("dron")
+    for x in (item.get("ia_tomas") or {}).get("clave") or []:
+        if len(x) > 1 and x[1] in CLAVE_ETIQUETA:
+            et.add(CLAVE_ETIQUETA[x[1]])
+    flo = (item.get("florence") or {}).get("en")
+    if flo and not (item.get("ia") or {}).get("escena"):
+        try:
+            import florence
+            import plantilla_ref
+            for e in florence.etiquetas(flo):
+                if e in plantilla_ref.FLORENCE_A_ETIQUETA:
+                    et.add(plantilla_ref.FLORENCE_A_ETIQUETA[e])
+        except Exception:
+            pass
     return et
 
 
