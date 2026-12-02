@@ -4571,6 +4571,12 @@ def enfocar(zonas, fps):
                         n_a += 1
             except Exception:
                 continue
+    try:                                     # (2-dic) lo que no se preguntó a la IA por su tope de tiempo (encuadre)
+        if enc.saltados():
+            print("   encuadre: %d planos sin preguntar a la IA (tope de %.0f s por versión): quedan abiertos." % (
+                enc.saltados(), enc.IA_TOPE_S))
+    except Exception:
+        pass
     return n_c, n_a
 
 

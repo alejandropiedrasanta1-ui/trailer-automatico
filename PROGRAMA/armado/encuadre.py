@@ -58,6 +58,31 @@ NADA = ("nothing", "sky", "ground", "roof", "trees", "tree")
 AEREO_PASO_S = 1.0
 AEREO_CERCA_S = 1.0
 HABLA_CERCA_S = 0.5               # quien habla o el sacerdote: su cara no cambia de sitio en medio segundo
+# (2-dic, MEDIDO en un armado de la persona: la línea de 15 min pasó 2 min 21 s «encuadrando a quien habla» —la IA de
+# vista, con DaVinci ocupando la tarjeta, tarda de 4 s a más de 30 por pregunta— y el resto de la línea, segundos; la
+# persona: «sí, acelérala») como mucho IA_TOPE_S de IA por versión (este módulo se carga de nuevo en cada una:
+# build_trailers._modulo): pasado el tope, quien habla se busca solo por la boca (< 1 s) y, si no se sabe, el plano
+# queda abierto, como siempre. Lo que no se preguntó no se guarda: otro armado lo pregunta.
+IA_TOPE_S = 15.0
+_IA = {"gastado": 0.0, "saltados": 0}
+
+
+def _ia_con_tope(fn, *args):
+    """fn (una pregunta a la IA) si queda tiempo de IA en esta versión; si no, False (= «sin IA», no se guarda)."""
+    import time
+    if _IA["gastado"] >= IA_TOPE_S:
+        _IA["saltados"] += 1
+        return False
+    t0 = time.time()
+    try:
+        return fn(*args)
+    finally:
+        _IA["gastado"] += time.time() - t0
+
+
+def saltados():
+    """Cuántas preguntas a la IA se saltaron en esta versión por el tope."""
+    return _IA["saltados"]
 
 
 def _cercano(tipo, ruta, t, cerca):
@@ -162,6 +187,11 @@ def sujeto_aereo(ruta, t):
         if k and k in c:
             return c[k] if isinstance(c[k], list) else None
     res = None
+    if _IA["gastado"] >= IA_TOPE_S:          # (2-dic) sin tiempo de IA en esta versión: al centro, sin guardar
+        _IA["saltados"] += 1
+        return None
+    import time as _t
+    t_ia = _t.time()
     try:
         import base64
         import vision_ia
@@ -186,6 +216,8 @@ def sujeto_aereo(ruta, t):
                     res = [round((x1 + x2) / 2000.0, 3), round((y1 + y2) / 2000.0, 3)]
     except Exception:
         return None                      # sin IA o fallo: no se guarda (se mira otra vez la proxima)
+    finally:
+        _IA["gastado"] += _t.time() - t_ia
     with _candado:
         if k:
             _leer()[k] = res
@@ -299,7 +331,7 @@ def el_sacerdote(ruta, t):
         if k and k in c:
             return c[k]
     try:
-        res = _por_la_ia(ruta, t, PROMPT_CURA)
+        res = _ia_con_tope(_por_la_ia, ruta, t, PROMPT_CURA)
         if res is False:
             return None
     except Exception:
@@ -363,7 +395,7 @@ def quien_habla(ruta, t):
     try:
         res = _por_la_boca(ruta, t)
         if res is None:
-            res = _por_la_ia(ruta, t)
+            res = _ia_con_tope(_por_la_ia, ruta, t)
             if res is False:             # sin IA de vista: no se guarda (se mira otra vez la proxima)
                 return None
     except Exception:
