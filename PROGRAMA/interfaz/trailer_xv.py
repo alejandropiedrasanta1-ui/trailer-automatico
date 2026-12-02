@@ -3762,6 +3762,17 @@ def app():
             self.e_frase.setPlaceholderText("Vacío = la del tipo de evento")
             self.e_fecha = QLineEdit(self.est.get("fecha_lugar", ""))
             self.e_fecha.setPlaceholderText("Vacío = la fecha del material")
+            # (2-dic, la persona: «siempre se borra el nombre del evento… no recuerda nada») el nombre, la frase, la
+            # tarjeta y el tipo se guardaban SOLO al pulsar ▶: si el programa se cerraba antes (o lo cerraba una
+            # actualización) se perdían. Ahora se guardan al escribir (1 s después de la última tecla, en un hilo)
+            self._reloj_datos = QTimer(self)
+            self._reloj_datos.setSingleShot(True)
+            self._reloj_datos.setInterval(1000)
+            self._reloj_datos.timeout.connect(self._guardar_datos_evento)
+            for _w in (self.e_nombre, self.e_frase, self.e_fecha):
+                _w.textChanged.connect(lambda *_: self._reloj_datos.start())
+                _w.editingFinished.connect(self._guardar_datos_evento)
+            self.c_tipo.currentIndexChanged.connect(lambda *_: self._reloj_datos.start())
             for etq, wid in (("Nombres", self.e_nombre), ("Frase bajo el nombre", self.e_frase),
                              ("Tarjeta final", self.e_fecha)):
                 l = QLabel(etq, objectName="etq_campo")
@@ -4376,6 +4387,20 @@ def app():
             def hacer():
                 d = motor.leer_estado()
                 d[clave] = valor
+                motor.guardar_estado(d)
+            qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
+
+        def _guardar_datos_evento(self):
+            """(2-dic) Nombre, frase, tarjeta final y tipo del evento al estado ya (en un hilo), sin esperar a ▶."""
+            datos = {"nombre_xv": self.e_nombre.text().strip(), "frase": self.e_frase.text().strip(),
+                     "fecha_lugar": self.e_fecha.text().strip(), "tipo_evento": self.c_tipo.currentData()}
+            if all(self.est.get(k) == v for k, v in datos.items()):
+                return
+            self.est.update(datos)
+
+            def hacer():
+                d = motor.leer_estado()
+                d.update(datos)
                 motor.guardar_estado(d)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
@@ -5529,7 +5554,28 @@ def app():
             # (1.5.7, la persona: «se vuelva a arrastrar otra carpeta, solo la unes al análisis») sin preguntar: se une al
             # evento que hay; si ese ya está terminado (con su EVENTO TERMINADO), lo soltado empieza uno nuevo y el
             # material del anterior se guarda por dentro (no se borra nada)
-            self._copiar(archivos, tipo, examen, (ev_nombre or terminado) if tipo is None and terminado else None)
+            anterior = (ev_nombre or terminado) if tipo is None and terminado else None
+            # (2-dic, la persona: «siempre se borra el nombre del evento y se pierde el material, no recuerda nada»)
+            # volver a soltar las MISMAS carpetas de un evento ya terminado (para armarlo otra vez) no es un evento
+            # nuevo: su nombre y su material se quedan
+            if anterior and self._mismo_material(archivos):
+                registro.info("Se soltó otra vez el material de «%s»: sigue siendo ese evento." % anterior)
+                anterior = None
+            self._copiar(archivos, tipo, examen, anterior)
+
+        def _mismo_material(self, archivos):
+            """¿Todo lo soltado es (o está dentro de) las carpetas del evento actual, o las contiene?"""
+            try:
+                actuales = [os.path.normcase(os.path.abspath(c)) for c in motor.leer_estado().get("carpetas") or []]
+            except Exception:
+                return False
+            if not actuales or not archivos:
+                return False
+            for a in archivos:
+                n = os.path.normcase(os.path.abspath(a))
+                if not any(n == c or n.startswith(c + os.sep) or c.startswith(n + os.sep) for c in actuales):
+                    return False
+            return True
 
         def _copiar(self, archivos, tipo, examen, anterior):
             self.hoja.ocultar()
@@ -6290,6 +6336,15 @@ def app():
                 # VERTICAL 1 min automatico entra cuando el armado lo anuncia (_versiones_vista)
                 hay = {i.get("nombre") for i in getattr(self.plantillas, "infos", [])}
                 vers += [n for n in sorted(self.plantillas.marcadas) if n in hay]
+                # (2-dic, la persona: «supuestamente me va a entregar 3 y solo veo 2») las plantillas HORIZONTALES que
+                # salen (la Horizontal 3, la Plantilla 2 como video de más) también tienen su fila: su línea en DaVinci
+                # se llama «<NOMBRE> HORIZONTAL» (así la encuentran «lista» y el render)
+                est_v = self.est
+                if est_v.get("plantilla_base", True) is not False:
+                    pl_h = list(est_v.get("plantillas_trailer") or []) + list(est_v.get("plantillas_largas") or [])
+                    if est_v.get("plantilla2_extra") is True and self._hay_plantilla_2():
+                        pl_h.insert(0, motor.PLANTILLA_TRAILER_2)
+                    vers += ["%s HORIZONTAL" % str(n).upper() for n in pl_h if "%s HORIZONTAL" % str(n).upper() not in vers]
             elif op.get("videos"):                   # (19-nov) solo los videos elegidos (los demas no salen en rojo)
                 vers = [motor.rutas.etiqueta_de("%s - %s" % (op["evento"], v)) for v in op["videos"]]
             else:                                    # renderizar lo editado: las lineas del evento (estado de AHORA)

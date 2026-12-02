@@ -123,6 +123,7 @@ Item {
     function nombreVersion(etq) {
         etq = etq || ""
         if (/\dmin$/.test(etq)) return etq.replace("min", " min").replace("VERTICAL", "Vertical")
+        etq = etq.replace(/ HORIZONTAL$/, "")      // (2-dic) la fila de una plantilla horizontal: «Horizontal 3»
         return etq.charAt(0) + etq.slice(1).toLowerCase()
     }
 
