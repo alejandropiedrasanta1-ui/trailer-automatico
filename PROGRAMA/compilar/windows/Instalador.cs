@@ -218,8 +218,13 @@ static class Instalador
     }
 
     // ------------------------------------------------------------------ instalar
+    // (1.9.44) TRAILER_INSTALADOR_PRUEBA=1: instala solo en la carpeta /dir= (sin cerrar el programa de verdad, sin
+    // accesos, sin registro de Windows ni la tarea del programa): para probar la copia y el cambio de version
+    static readonly bool PRUEBA = Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_PRUEBA") == "1";
+
     static int CerrarPrograma()
     {
+        if (PRUEBA) return 0;
         int n = 0;
         foreach (Process p in Process.GetProcessesByName(APP))
         {
@@ -236,6 +241,36 @@ static class Instalador
                 return k == null ? null : k.GetValue("DisplayVersion") as string;
         }
         catch { return null; }
+    }
+
+    /// <summary>(1.9.44) Mueve un archivo o carpeta (en el mismo disco: al instante). Si algo lo tiene tomado (el
+    /// llama-server de Ollama que abrio una version anterior, o el programa recien abierto), lo cierra y reintenta.</summary>
+    static void Mover(string desde, string hacia)
+    {
+        for (int k = 0; ; k++)
+        {
+            try
+            {
+                if (Directory.Exists(desde)) Directory.Move(desde, hacia); else File.Move(desde, hacia);
+                return;
+            }
+            catch (Exception)
+            {
+                if (k >= 3) throw;
+                CerrarPrograma();
+                if (!PRUEBA)
+                    foreach (Process q in Process.GetProcessesByName("llama-server"))
+                        try { q.Kill(); q.WaitForExit(4000); } catch { }
+                System.Threading.Thread.Sleep(900 * (k + 1));
+            }
+        }
+    }
+
+    /// <summary>(1.9.44) Borra una carpeta de trabajo del instalador si esta; si no se puede, se queda (la proxima
+    /// instalacion lo intenta otra vez).</summary>
+    static void Borrar(string carpeta)
+    {
+        try { if (Directory.Exists(carpeta)) Directory.Delete(carpeta, true); } catch { }
     }
 
     /// <summary>(30-nov) Mueve de «desde» a «hacia» cada archivo que la version nueva NO trae (misma ruta relativa).</summary>
@@ -271,42 +306,30 @@ static class Instalador
             int cerrados = CerrarPrograma();
             if (cerrados > 0) L(v, "Se cerró el programa abierto (" + cerrados + ").");
             string interno = Path.Combine(Destino, "_internal");
-            // (30-nov) la actualizacion PUBLICA no trae lo que tiene dueño (musica, SFX, fuentes con licencia, plantillas de
-            // fabrica como la Plantilla 2): antes se borraba _internal entero y el programa actualizado se quedaba sin
-            // ellos (sin la fuente del credito el render fallaba en 4 %). Se guardan los recursos de antes y, despues de
-            // copiar la version nueva, vuelve todo lo que ella no trae (lo nuevo nunca se pisa).
-            string previos = Path.Combine(Destino, "_recursos_previos");
-            string recursosViejos = Path.Combine(interno, "recursos");
-            try
-            {
-                if (Directory.Exists(recursosViejos))
-                {
-                    if (Directory.Exists(previos))       // una instalacion anterior se corto: se junta, no se borra nada
-                        DevolverRecursos(recursosViejos, previos);
-                    else
-                        Directory.Move(recursosViejos, previos);
-                }
-            }
-            catch (Exception) { }
-            if (Directory.Exists(interno))
-            {
-                // (1.8.5) el llama-server de Ollama que abrio una version anterior tenia tomadas sus DLL
-                // (msvcp140...): sin esto el borrado fallaba y la instalacion quedaba a medias
-                try { Directory.Delete(interno, true); }
-                catch (Exception)
-                {
-                    foreach (Process q in Process.GetProcessesByName("llama-server"))
-                        try { q.Kill(); q.WaitForExit(4000); } catch { }
-                    System.Threading.Thread.Sleep(800);
-                    Directory.Delete(interno, true);
-                }
-                L(v, "Versión anterior quitada.");
-            }
+            // (1.9.44, VISTO el 2-dic: una instalacion fallo a media copia —el programa se abrio mientras tanto— y dejo
+            // _internal con 2 archivos: «Failed to import encodings module») la version nueva se copia ENTERA a una
+            // carpeta aparte (_nueva) y solo al final se cambia por la anterior, que mientras tanto sigue intacta; si el
+            // cambio falla, vuelve la anterior. Los recursos que la nueva no trae (musica, SFX, fuentes y plantillas con
+            // dueño: la actualizacion publica no los lleva) pasan de la anterior a la nueva despues del cambio.
+            string nueva = Path.Combine(Destino, "_nueva");
+            string vieja = Path.Combine(Destino, "_anterior");
             Directory.CreateDirectory(Destino);
+            if (Directory.Exists(vieja) && !Directory.Exists(interno) && Directory.Exists(Path.Combine(vieja, "_internal")))
+            {
+                // una instalacion anterior se corto en pleno cambio: la version de antes vuelve a su sitio
+                foreach (string x in Directory.GetFileSystemEntries(vieja))
+                {
+                    string a = Path.Combine(Destino, Path.GetFileName(x));
+                    if (!File.Exists(a) && !Directory.Exists(a)) try { Mover(x, a); } catch { }
+                }
+            }
+            Borrar(nueva);
+            Borrar(vieja);
             P(v, 0, EstadoPaso.Hecho, -1);
 
             paso = 1;
             P(v, 1, EstadoPaso.EnCurso, 0);
+            Directory.CreateDirectory(nueva);
             using (FileStream f = File.OpenRead(ArchivoCarga))
             using (ZipArchive z = new ZipArchive(new Trozo(f, c[0], c[1]), ZipArchiveMode.Read))
             {
@@ -317,8 +340,8 @@ static class Instalador
                 int ultimo = -1;
                 foreach (ZipArchiveEntry e in z.Entries)
                 {
-                    string destino = Path.GetFullPath(Path.Combine(Destino, e.FullName));
-                    if (!destino.StartsWith(Path.GetFullPath(Destino), StringComparison.OrdinalIgnoreCase)) continue;
+                    string destino = Path.GetFullPath(Path.Combine(nueva, e.FullName));
+                    if (!destino.StartsWith(Path.GetFullPath(nueva), StringComparison.OrdinalIgnoreCase)) continue;
                     if (e.FullName.EndsWith("/")) { Directory.CreateDirectory(destino); continue; }
                     Directory.CreateDirectory(Path.GetDirectoryName(destino));
                     using (Stream o = e.Open())
@@ -328,15 +351,51 @@ static class Instalador
                         while ((n = o.Read(buf, 0, buf.Length)) > 0) { w.Write(buf, 0, n); hecho += n; }
                     }
                     int pct = (int)(100 * hecho / Math.Max(1, total));
-                    if (pct != ultimo) { ultimo = pct; P(v, 1, EstadoPaso.EnCurso, pct); }
+                    if (pct != ultimo) { ultimo = Math.Min(pct, 99); P(v, 1, EstadoPaso.EnCurso, ultimo); }
                 }
             }
-            if (Directory.Exists(previos))
+            // el cambio: lo de antes a _anterior y lo nuevo a su sitio, pieza por pieza; si algo falla, vuelta atras
+            int cerrados2 = CerrarPrograma();
+            if (cerrados2 > 0) L(v, "Se cerró el programa abierto (" + cerrados2 + ").");
+            Directory.CreateDirectory(vieja);
+            List<string> cambiados = new List<string>();
+            try
             {
-                int devueltos = DevolverRecursos(previos, Path.Combine(Destino, "_internal", "recursos"));
-                if (devueltos > 0) L(v, "Música, efectos, fuentes y plantillas que ya tenías: " + devueltos + " archivos conservados.");
-                try { Directory.Delete(previos, true); } catch { }
+                foreach (string x in Directory.GetFileSystemEntries(nueva))
+                {
+                    string nombre = Path.GetFileName(x);
+                    string actual = Path.Combine(Destino, nombre);
+                    cambiados.Add(nombre);
+                    if (File.Exists(actual) || Directory.Exists(actual)) Mover(actual, Path.Combine(vieja, nombre));
+                    Mover(x, actual);
+                }
             }
+            catch (Exception ex)
+            {
+                for (int k = cambiados.Count - 1; k >= 0; k--)
+                {
+                    string actual = Path.Combine(Destino, cambiados[k]), antes = Path.Combine(vieja, cambiados[k]);
+                    if (File.Exists(antes) || Directory.Exists(antes))
+                    {
+                        try { if (File.Exists(actual) || Directory.Exists(actual)) Mover(actual, Path.Combine(nueva, cambiados[k] + ".x")); } catch { }
+                        try { Mover(antes, actual); } catch { }
+                    }
+                }
+                Borrar(nueva);
+                try { if (Directory.GetFileSystemEntries(vieja).Length == 0) Directory.Delete(vieja); } catch { }
+                throw new Exception("No se pudo cambiar a la versión nueva (" + ex.Message + "). La versión anterior " +
+                                    "sigue instalada: cierra Tráiler automático y vuelve a instalar.");
+            }
+            L(v, "Versión anterior cambiada por la nueva.");
+            string previos = Path.Combine(Destino, "_recursos_previos");      // (de un instalador anterior cortado)
+            int devueltos = 0;
+            if (Directory.Exists(previos)) devueltos += DevolverRecursos(previos, Path.Combine(interno, "recursos"));
+            string recursosViejos = Path.Combine(vieja, "_internal", "recursos");
+            if (Directory.Exists(recursosViejos)) devueltos += DevolverRecursos(recursosViejos, Path.Combine(interno, "recursos"));
+            if (devueltos > 0) L(v, "Música, efectos, fuentes y plantillas que ya tenías: " + devueltos + " archivos conservados.");
+            Borrar(previos);
+            Borrar(vieja);
+            Borrar(nueva);
             P(v, 1, EstadoPaso.Hecho, -1);
 
             paso = 2;
@@ -355,6 +414,7 @@ static class Instalador
                 }
             }
             string exe = Path.Combine(Destino, EXE);
+            if (PRUEBA) { L(v, "PRUEBA: sin accesos, registro ni tarea."); return null; }
             Acceso(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), NOMBRE + ".lnk"), exe);
             if (Escritorio)
                 Acceso(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), NOMBRE + ".lnk"), exe);
@@ -524,6 +584,8 @@ static class Instalador
             P(v, 1, EstadoPaso.Hecho, -1);
             P(v, 2, EstadoPaso.EnCurso, -1);
             try { Directory.Delete(Path.Combine(Destino, "_internal"), true); } catch { }
+            Borrar(Path.Combine(Destino, "_nueva"));            // (1.9.44) restos de una instalacion cortada
+            Borrar(Path.Combine(Destino, "_anterior"));
             try { File.Delete(Path.Combine(Destino, EXE)); } catch { }
             // la carpeta (y este mismo Desinstalar.exe) se borran al cerrar
             ProcessStartInfo si = new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"" + Destino + "\"");
