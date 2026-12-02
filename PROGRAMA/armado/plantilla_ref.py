@@ -66,6 +66,106 @@ def carpeta_fabrica():
     return os.path.join(rutas.RECURSOS, "plantillas_ref")
 
 
+# (1.9.35, 1-dic, la persona: «renombra bien las plantillas horizontales y verticales» —eligio «por tipo y numero»— y
+# «cualquier ejemplo que se suba se renombra por el que sigue») Verticales: «BODA n» / «XV n» segun su categoria;
+# horizontales: «HORIZONTAL n» desde el 3 (la 1 es la automatica —los tráilers de siempre— y la 2, «Denis e Iris»:
+# su carpeta sigue llamandose TRAILER PLANTILLA 2 y la ventana la muestra como «Horizontal 2»). Las 14 de fabrica
+# «PLANTILLA k» pasan a «BODA k» (su carpeta en recursos se renombro; renombrar_todas lleva lo de la persona y su estado).
+FABRICA_VIEJA = {"PLANTILLA %d" % k: "BODA %d" % k for k in range(1, 15)}
+_NOMBRE_TIPO = re.compile(r"^(BODA|XV|HORIZONTAL) (\d+)$")
+HORIZONTAL_DESDE = 3
+NOMBRE_TRAILER_2 = "TRAILER PLANTILLA 2"
+
+
+def _usados(prefijo):
+    ns = []
+    for base in (carpeta(), carpeta_fabrica()):
+        try:
+            nombres = os.listdir(base)
+        except OSError:
+            continue
+        for n in nombres:
+            m = _NOMBRE_TIPO.match(n)
+            if m and m.group(1) == prefijo:
+                ns.append(int(m.group(2)))
+    if prefijo == "BODA":
+        ns.append(len(FABRICA_VIEJA))           # las 14 de fabrica, aunque aun tengan su nombre viejo
+    return ns
+
+
+def siguiente_nombre(horizontal, cat="boda"):
+    """El nombre que sigue: «HORIZONTAL 4», «BODA 22», «XV 2»..."""
+    pref = "HORIZONTAL" if horizontal else ("XV" if cat == "xv" else "BODA")
+    return "%s %d" % (pref, max(_usados(pref) + [HORIZONTAL_DESDE - 1 if horizontal else 0]) + 1)
+
+
+def _categoria_elegida():
+    """La categoria elegida en la pagina Vertical (estado «plantillas_categoria»); sin elegir, «boda»."""
+    try:
+        with open(rutas.ESTADO, encoding="utf-8") as f:
+            c = str(json.load(f).get("plantillas_categoria") or "").lower()
+        return c if c in CATEGORIAS else "boda"
+    except Exception:
+        return "boda"
+
+
+def renombrar_todas(log=print):
+    """(1.9.35) Las plantillas de la persona con nombre viejo («DESCARGA 4», «PLANTILLA XV 1», «PLANTILLA HORIZONTAL
+    1») pasan a «BODA n» / «XV n» / «HORIZONTAL n» (carpeta e info.json), y lo marcado en el estado se lleva al nombre
+    nuevo. Nada se borra. Se puede llamar siempre: lo ya renombrado no se toca. Devuelve {viejo: nuevo}."""
+    base = carpeta()
+    mapa = dict(FABRICA_VIEJA)
+    cambios = {}
+    try:
+        nombres = sorted(os.listdir(base), key=_orden_natural) if os.path.isdir(base) else []
+    except OSError:
+        nombres = []
+    for n in nombres:
+        if _NOMBRE_TIPO.match(n) or n == NOMBRE_TRAILER_2:
+            continue
+        ruta_i = os.path.join(base, n, "info.json")
+        try:
+            with open(ruta_i, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if n in FABRICA_VIEJA:
+            nuevo = FABRICA_VIEJA[n]
+        else:
+            horizontal = d.get("seccion") in ("trailer", "largo") or not d.get("vertical", True)
+            nuevo = siguiente_nombre(horizontal, categoria(d))
+        if os.path.exists(os.path.join(base, nuevo)):
+            continue
+        try:
+            os.rename(os.path.join(base, n), os.path.join(base, nuevo))
+            d["nombre"] = nuevo
+            with open(os.path.join(base, nuevo, "info.json"), "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, indent=1)
+            mapa[n] = cambios[n] = nuevo
+        except OSError as ex:
+            log("Aviso: no se pudo renombrar la plantilla «%s» (%s)" % (n, ex))
+    try:                                         # lo marcado, con el nombre nuevo
+        with open(rutas.ESTADO, encoding="utf-8") as f:
+            est = json.load(f)
+        cambio = False
+        for k in ("plantillas_ref", "plantillas_trailer", "plantillas_largas"):
+            v = est.get(k)
+            if isinstance(v, list):
+                nv = [mapa.get(x, x) for x in v]
+                if nv != v:
+                    est[k], cambio = nv, True
+        if cambio:
+            tmp = rutas.ESTADO + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(est, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, rutas.ESTADO)
+    except Exception:
+        pass
+    if cambios:
+        log("Plantillas renombradas: %s." % ", ".join("%s -> %s" % (a, b) for a, b in cambios.items()))
+    return cambios
+
+
 def _nombre_limpio(n):
     n = re.sub(r"[^\w\- ]+", "", os.path.splitext(os.path.basename(n))[0]).strip().upper()
     return re.sub(r"\s+", " ", n) or "PLANTILLA"
@@ -401,6 +501,12 @@ def importar(ruta, nombre=None, log=print, seccion=None, destino=None):
     una plantilla del TRÁILER (se elige en Tráilers, no en Plantillas). destino: otra carpeta base (carpeta_fabrica()
     para una que trae el programa; ahi «origen» es solo el nombre del archivo, no la ruta de quien la preparo)."""
     info = detectar(ruta)
+    if nombre is None and destino is None:       # (1.9.35) la que se sube toma el numero que sigue de su tipo
+        horizontal = seccion in ("trailer", "largo") or not info.get("vertical", True)
+        cat = _categoria_elegida()
+        nombre = siguiente_nombre(horizontal, cat)
+        if not horizontal:
+            info["categoria"] = cat
     nombre = _nombre_limpio(nombre or ruta)
     dest = os.path.join(destino or carpeta(), nombre)
     os.makedirs(dest, exist_ok=True)
@@ -1008,6 +1114,9 @@ def lista(todas=False):
                     por_nombre[d.get("nombre") or n] = d
             except (OSError, ValueError):
                 pass
+    for viejo, nuevo in FABRICA_VIEJA.items():   # (1.9.35) una de fabrica vieja que quedo junto a la renombrada
+        if viejo in por_nombre and nuevo in por_nombre:
+            del por_nombre[viejo]
     return [por_nombre[n] for n in sorted(por_nombre, key=_orden_natural)]
 
 

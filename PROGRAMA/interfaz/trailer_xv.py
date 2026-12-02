@@ -2332,7 +2332,7 @@ def app():
             filas, pl = [], []
             if self._hay_plantilla_2():
                 v = (self._vistas_plantillas().get(2) or (None, None))
-                filas.append(["p2", "Plantilla 2 · «Denis e Iris»", dur_txt(175.0), v[0] or ""])
+                filas.append(["p2", "Horizontal 2 · «Denis e Iris»", dur_txt(175.0), v[0] or ""])
                 if self.est.get("plantilla_trailer") == 2:
                     pl.append("p2")
             for pref, seccion, clave_est in (("t", "trailer", "plantillas_trailer"), ("l", "largo", "plantillas_largas")):
@@ -2421,14 +2421,14 @@ def app():
                         return
                     est["plantilla_base"] = self.est["plantilla_base"] = False
                     motor.guardar_estado(est)
-                    self._avisar("Listo: la Plantilla %d ya no se arma; solo tus plantillas marcadas." % actual)
+                    self._avisar("Listo: la Horizontal %d ya no se arma; solo tus plantillas marcadas." % actual)
                     self._refrescar_barra()
                     return
                 est["plantilla_base"] = self.est["plantilla_base"] = True
             est["plantilla_trailer"] = self.est["plantilla_trailer"] = 2 if n == 2 else 1
             motor.guardar_estado(est)                # (PaginaQML._accion vuelve a leer la pagina despues del clic)
-            self._avisar("Listo: %s." % ("Plantilla 2, un tráiler de 2:55 como «Denis e Iris»" if n == 2
-                                         else "Plantilla 1, los tráilers de 1, 3, 15 y 30 min"))
+            self._avisar("Listo: %s." % ("Horizontal 2, un tráiler de 2:55 como «Denis e Iris»" if n == 2
+                                         else "Horizontal 1, los tráilers de 1, 3, 15 y 30 min"))
 
         def _speed_ramp(self, si):
             """(1.9.1, la persona: «agrega la opción en Tráiler de speed ramp») Lo lee build_trailers (SPEED_RAMP)."""
@@ -6886,6 +6886,11 @@ def main():
                 registro.info("Datos de la version anterior traidos: %d" % n)
         except Exception as ex:
             registro.error("No se pudieron traer los datos anteriores: %s" % ex)
+    try:                                                    # (1.9.35) plantillas por tipo y numero (una vez)
+        import plantilla_ref
+        plantilla_ref.renombrar_todas(registro.info)
+    except Exception as ex:
+        registro.info("No se pudieron renombrar las plantillas: %s" % ex)
     if any(a in args for a in ("--todo", "--una-vez", "--seco")):
         cli(args)
     else:
