@@ -341,6 +341,125 @@
    ]
   },
   {
+   "id": "florence",
+   "que": "Florence-2 (qué se ve en cada foto)",
+   "requiere": "motor",
+   "licencia": "MIT",
+   "origen": "https://huggingface.co/florence-community/Florence-2-base (revision 00921df66db728a9ceb750f5eca43e5c203a2051)",
+   "archivos": [
+    {
+     "nombre": "added_tokens.json",
+     "tam": 22430,
+     "sha256": "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/added_tokens.json"
+      }
+     ]
+    },
+    {
+     "nombre": "config.json",
+     "tam": 2387,
+     "sha256": "2a4dfe9885d183da121f239ada734bd700ee6908b650a7a25ab32eb104fe1d7a",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "generation_config.json",
+     "tam": 292,
+     "sha256": "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/generation_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "merges.txt",
+     "tam": 456318,
+     "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/merges.txt"
+      }
+     ]
+    },
+    {
+     "nombre": "model.safetensors",
+     "tam": 463178864,
+     "sha256": "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "preprocessor_config.json",
+     "tam": 603,
+     "sha256": "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/preprocessor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "processor_config.json",
+     "tam": 2264,
+     "sha256": "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/processor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "special_tokens_map.json",
+     "tam": 146627,
+     "sha256": "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/special_tokens_map.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 3748144,
+     "sha256": "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer_config.json",
+     "tam": 197922,
+     "sha256": "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "vocab.json",
+     "tam": 798293,
+     "sha256": "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/vocab.json"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "gemma",
    "que": "Gemma 4 E4B (la IA que ve las tomas)",
    "requiere": "motor",

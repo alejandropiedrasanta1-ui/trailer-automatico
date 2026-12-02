@@ -54,6 +54,7 @@ MODELOS = [
     ("siglip", "google/siglip2-base-patch16-224", "SigLIP 2 (momentos)", "motor", "Apache-2.0"),
     ("wavlm", "microsoft/wavlm-base-plus-sv", "WavLM (huella de voz)", "motor", "MIT"),
     ("whisper", "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "Whisper large-v3-turbo (la voz)", "motor_voz", "MIT"),
+    ("florence", "florence-community/Florence-2-base", "Florence-2 (qué se ve en cada foto)", "motor", "MIT"),
     ("gemma", "google/gemma-4-E4B-it", "Gemma 4 E4B (la IA que ve las tomas)", "motor", "Apache-2.0"),
 ]
 SOBRAN = {"README.md", ".gitattributes"}

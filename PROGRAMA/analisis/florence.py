@@ -42,6 +42,11 @@ NOVIA = r"\bbride\b|newlywed"
 
 
 def _snapshot():
+    try:                                # (1-dic) primero lo propio (DATOS/ia, lo baja el programa: ia_propia)
+        import ia_propia
+        return ia_propia.modelo("florence")
+    except ImportError:
+        pass
     hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
         os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
     snaps = os.path.join(hub, REPO, "snapshots")
