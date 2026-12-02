@@ -218,8 +218,18 @@ def _leer_ventana():
     v = _SERVIDOR["ventana"]
     res = getattr(v, "resultado", None) or {}
     trabajando = v.trabajo is not None
+    # (2-dic, VISTO por Claude Code: «Trabajando…» y 6,6 % sin decir en qué paso iba) el paso de la fila, lo que hace
+    # ahora y la hora de fin, como en la ventana (progreso.Progreso, ya calculado por _refrescar_avance: aquí solo se
+    # lee). El progreso va por tiempo estimado de cada paso: el render pesa mucho, por eso armando aún va bajo.
+    pg = getattr(v, "_progreso", None) if trabajando else None
+    activo = pg.activo() if pg is not None else None
+    resto = getattr(v, "_resto", None) if pg is not None else None
     return {"trabajando": trabajando,
             "progreso": round(float(getattr(v, "_prog", 0.0) or 0.0), 3) if trabajando else None,
+            "paso": (getattr(pg, "nombres", None) or {}).get(activo, activo) if activo else None,
+            "ahora": (getattr(pg, "ahora", "") or "") if pg is not None else "",
+            "falta_min": int(round(resto / 60.0)) if resto is not None else None,
+            "listo_a_las": time.strftime("%H:%M", time.localtime(time.time() + resto)) if resto is not None else None,
             "titulo": v.titulo.text() if hasattr(v, "titulo") else "",
             "esperando_a_la_persona": getattr(v, "popup_abierto", None) is not None,
             "material_listo": bool((getattr(v, "material", None) or {}).get("ok")),
@@ -247,9 +257,11 @@ def estado():
     est = motor.leer_estado()
     pend = motor.leer_pendiente() or {}
     lineas = [l for l in _ultimas_lineas(30) if l[:4].isdigit()]
+    # (2-dic) «a_medias» = lo que «continuar» puede seguir; con un armado corriendo, lo anotado es ESE armado (su
+    # etapa se anota al terminar cada pase: decía «analizando el material» con DaVinci ya armando) y no se ofrece
     d.update({"programa": "Tráiler automático", "version": _version(), "evento": est.get("evento"),
               "a_medias": ({"etapa": pend.get("etapa"), "evento": pend.get("evento"), "cuando": pend.get("cuando")}
-                           if pend.get("op") else None),
+                           if pend.get("op") and not d.get("trabajando") else None),
               "ultima_linea": lineas[-1][20:].strip() if lineas else ""})
     return d
 
@@ -376,8 +388,10 @@ def videos():
 
 # --------------------------------------------------------------------------------------------------- MCP (tools)
 HERRAMIENTAS = [
-    {"name": "estado", "description": "Qué está haciendo Tráiler automático: si trabaja, el paso, el evento, si hay un "
-     "armado a medias, el último error y los videos del último armado.",
+    {"name": "estado", "description": "Qué está haciendo Tráiler automático: si trabaja, el paso (Analizar, IA y oído, "
+     "Armar, Revisar, Renderizar, Masterizar), lo que hace ahora, el progreso (0-1, por el tiempo estimado de cada "
+     "paso: el render pesa mucho), la hora de fin, el evento, si hay un armado a medias para continuar, el último "
+     "error y los videos del último armado.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "armar", "description": "Empieza el armado (como pulsar ▶) con el material ya cargado: analiza, arma en "
      "DaVinci Resolve y renderiza. Sin argumentos usa lo elegido en la ventana.",

@@ -171,6 +171,7 @@ class Progreso:
         estimados: {clave: segundos}; versiones: lo que se arma (cuenta «Armar», el render y el masterizado);
         videos_nuevos: los videos sin analizar (al analizar, una foto tarda 0,02 s y un video ~5 s: cuentan ellos)."""
         self.pasos = [c for c, _ in pasos]
+        self.nombres = dict(pasos)    # (2-dic) clave -> nombre de la fila («Armar»): lo dice «estado» de la API
         self.etapas = list(etapas)
         self.est = {c: float((estimados or {}).get(c) or 0.0) for c in self.pasos}
         self.n_vers = max(1, len(versiones))
