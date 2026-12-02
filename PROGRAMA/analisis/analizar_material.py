@@ -2348,6 +2348,42 @@ def _tramo_bueno_s(ia, dron, vision_ia):
     return mejor
 
 
+class _Detalle:
+    """(2-dic) La cuenta de las IAs del detalle (Florence-2, Qwen3, X-CLIP) en UNA sola: «La IA mira el detalle de cada
+    toma: N archivos» al empezar, «  IA detalle k/N  ARCHIVO: lo que vio» por cada uno (a lo sumo cada AVISO_S, y el
+    ultimo siempre) y «La IA miró el detalle de k archivos en X s» al final. Lo leen progreso.py (pista «detalle», paso
+    «IA y oído») y trailer_xv._evento_trabajo (la escena de la IA con esa toma)."""
+    AVISO_S = 0.8
+
+    def __init__(self, log):
+        self.log, self.total, self.n, self.t0, self.ultimo = log, 0, 0, 0.0, 0.0
+
+    def empezar(self, total):
+        import time
+        self.total, self.t0 = int(total or 0), time.time()
+        if self.total:
+            self.log("La IA mira el detalle de cada toma: %d archivos (lo que se ve en cada foto y lo que pasa en cada "
+                     "video)" % self.total)
+
+    def uno(self, ruta, texto="", fin_lote=False):
+        import time
+        if not self.total:
+            return
+        self.n += 1
+        if self.n > self.total:                  # se calculó de menos: la cuenta crece, nunca pasa del 100 %
+            self.total = self.n
+        ahora = time.time()
+        if ahora - self.ultimo >= self.AVISO_S or self.n == self.total or fin_lote:
+            self.ultimo = ahora
+            self.log("  IA detalle %d/%d  %s: %s" % (self.n, self.total, os.path.basename(str(ruta)),
+                                                     " ".join(str(texto or "").split())[:120]))
+
+    def terminar(self):
+        import time
+        if self.total:
+            self.log("La IA miró el detalle de %d archivos en %.0f s." % (self.n, time.time() - self.t0))
+
+
 def _ver_con_ia(cache, lista, log):
     """(1.5.7) Lo que VE la IA local en cada toma (vision_ia, Qwen3-VL en Ollama): momento, escena, etiquetas y si sirve.
     Una vez por archivo (queda en el cache, «ia»). Sin IA local no hace nada."""
@@ -3078,22 +3114,39 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         if ver_tomas.is_alive():
             log("La IA de las tomas termina de mirar...")
         ver_tomas.join()
+    # (2-dic, la persona: «no sé qué está haciendo ni tiene animación de análisis… incoherencia con los tiempos»; VISTO:
+    # Florence-2 131 s + Qwen3 171 s + X-CLIP sin decir nada hasta terminar, la pantalla en «Analizar · Revisando»,
+    # «este paso: menos de 1 min» y el armado callado 3 min) estas IAs avisan al empezar cuántos archivos van a mirar y
+    # cada uno que miran («  IA detalle 12/490  FOTO 003.JPG: Florence-2 · novia, vestido»): la pantalla muestra esa
+    # toma con lo que vio, el paso «IA y oído» lleva la cuenta y el tiempo sale de su ritmo real
+    fotos_f = [(cache[_clave(r)], r) for t, r in lista if t == "foto" and _clave(r) in cache]
+    videos_a = [(cache[_clave(r)], r) for t, r in lista if t != "foto" and _clave(r) in cache]
+    detalle = _Detalle(log)
+    try:
+        import florence
+        import acciones
+        n_f = len([1 for d, _r in fotos_f if florence.falta(d)]) if florence.disponible() else 0
+        n_t = florence.por_traducir(fotos_f, n_f)
+        n_a = len([1 for d, _r in videos_a if acciones.falta(d)]) if acciones.disponible() else 0
+        detalle.empezar(n_f + n_t + n_a)
+    except Exception:
+        pass
     try:                                        # (1-dic) que se ve en cada foto (Florence-2): una vez, queda en el cache
         import florence
-        fotos_f = [(cache[_clave(r)], r) for t, r in lista if t == "foto" and _clave(r) in cache]
-        florence.describir(fotos_f, log)
-        florence.traducir(fotos_f, log)              # (1-dic) al español con Qwen3, si estan las IAs de esta PC
+        florence.describir(fotos_f, log, avisar=detalle.uno)
+        florence.traducir(fotos_f, log, avisar=detalle.uno)   # (1-dic) al español con Qwen3, si estan las IAs de esta PC
     except rutas.Detenido:
         raise
     except Exception as ex:
         log("Aviso: Florence-2 no pudo describir las fotos (%s)." % ex)
     try:                                        # (1-dic) que pasa en cada tramo de los videos (X-CLIP): una vez
         import acciones
-        acciones.analizar([(cache[_clave(r)], r) for t, r in lista if t != "foto" and _clave(r) in cache], log)
+        acciones.analizar(videos_a, log, avisar=detalle.uno)
     except rutas.Detenido:
         raise
     except Exception as ex:
         log("Aviso: X-CLIP no pudo mirar las acciones de los videos (%s)." % ex)
+    detalle.terminar()
     try:                                        # (30-nov) sin la IA grande, el momento de cada toma por lo aprendido
         _momento_ligero(cache, lista, log)
     except rutas.Detenido:

@@ -778,7 +778,8 @@ Item {
         readonly property real tw: (width - raiz.px(72) - (cols - 1) * hueco) / cols
         readonly property real th: Math.min(tw * 9 / 16, (height - raiz.px(110) - arriba - (filas - 1) * hueco) / filas)
         // cuantas van: el avance real (sin cuenta: ninguna palomeada; con el día ya contado, todas)
-        readonly property real hechas: mo ? n : (raiz.pctActivo >= 0 ? raiz.pctActivo * n : 0)
+        readonly property real hechas: mo ? n : (raiz.eventos.analiza ? raiz.eventos.analiza.n / Math.max(1, raiz.eventos.analiza.total) * n
+                                                 : raiz.pctActivo >= 0 ? raiz.pctActivo * n : 0)
         Row {
             id: dia
             x: raiz.px(36); y: raiz.px(30)
@@ -834,6 +835,25 @@ Item {
                 }
             }
         }
+        // (2-dic) el archivo que el análisis revisa de verdad, con su cuenta; entra con un pequeño salto al cambiar
+        readonly property var an: raiz.eventos.analiza || null
+        Row {
+            z: 3
+            visible: !!es.an
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom; anchors.bottomMargin: raiz.px(24)
+            spacing: raiz.px(14)
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: raiz.px(14); height: width; radius: width / 2
+                color: raiz.oro }
+            Text {
+                id: archivoAn
+                text: es.an ? "Revisando " + es.an.archivo + "  ·  " + es.an.n + " de " + es.an.total : ""
+                color: "#F1F5F6"; font.family: raiz.familia; font.pixelSize: raiz.px(28); font.weight: Font.DemiBold
+                onTextChanged: if (!raiz.quieto_) saltoAn.restart()
+                transform: Translate { id: anY; y: 0 }
+                NumberAnimation { id: saltoAn; target: anY; property: "y"; from: raiz.px(8); to: 0; duration: 260; easing.type: Easing.OutCubic }
+            }
+        }
         Item {
             id: rej
             x: raiz.px(36); y: es.arriba + (es.height - es.arriba - height) / 2 - raiz.px(20)
@@ -875,13 +895,29 @@ Item {
         readonly property var ia: raiz.eventos.ia || null
         // la miniatura de esa toma si está en la muestra; si no, la que toca por su número
         readonly property string foto: ia ? (raiz.fotoDe(ia.archivo) || (raiz.fotos.length ? raiz.fotos[ia.n % raiz.fotos.length] : "")) : ""
+        // (2-dic, la persona: «que tenga animación de lo que realmente está haciendo por cada material») cada archivo
+        // que la IA termina de mirar baja a una tira con lo que vio (las 6 últimas; entra desde la izquierda y las demás
+        // se corren). Sale de las líneas reales «IA n/N ARCHIVO: …» / «IA detalle n/N …»: nada inventado
+        ListModel { id: historial }
+        property string _ultimoArchivo: ""
+        onIaChanged: {
+            if (!ia || !ia.archivo || ia.archivo === _ultimoArchivo) return
+            _ultimoArchivo = ia.archivo
+            historial.insert(0, { "foto": ei.foto, "archivo": ia.archivo, "texto": ia.texto || "" })
+            while (historial.count > 6) historial.remove(historial.count - 1)
+        }
+        // lo que ocupa la tira abajo (con la ventana baja, la foto se achica para que nada se tape)
+        readonly property real altoTira: historial.count ? tira.height + raiz.px(40) : 0
         Row {
             anchors.centerIn: parent
-            anchors.verticalCenterOffset: -raiz.px(10)
+            anchors.verticalCenterOffset: -ei.altoTira / 2 - raiz.px(10)
+            Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
             spacing: raiz.px(48)
             Rectangle {
                 id: marcoIA
-                width: Math.min(raiz.px(620), ei.width * 0.46); height: Math.round(width * 9 / 16)
+                width: Math.max(raiz.px(200), Math.min(raiz.px(620), ei.width * 0.46, (ei.height - ei.altoTira - raiz.px(60)) * 16 / 9))
+                height: Math.round(width * 9 / 16)
+                Behavior on width { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
                 radius: raiz.px(20); clip: true; color: "#141516"
                 border.width: raiz.px(3); border.color: raiz.oro
                 Image { id: imgIA; anchors.fill: parent; anchors.margins: raiz.px(3); fillMode: Image.PreserveAspectCrop
@@ -904,7 +940,19 @@ Item {
                 }
                 // cada toma nueva entra con un pequeño destello (solo cuando cambia de verdad)
                 Rectangle { id: flashIA; anchors.fill: parent; color: "white"; opacity: 0; radius: parent.radius }
-                Connections { target: ei; function onFotoChanged() { if (!raiz.quieto_) pulsoIA.restart() } }
+                // el barrido: una luz baja por la toma nueva una vez (la IA «la lee»), por fraccion del alto
+                property real barre: 0
+                Rectangle {
+                    visible: marcoIA.barre > 0.001 && marcoIA.barre < 0.999
+                    width: parent.width; height: Math.max(raiz.px(40), parent.height * 0.22)
+                    y: -height + marcoIA.barre * (parent.height + height)
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0) }
+                        GradientStop { position: 0.85; color: Qt.rgba(246 / 255, 210 / 255, 122 / 255, 0.30) }
+                        GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0.85) } }
+                }
+                NumberAnimation { id: barrido; target: marcoIA; property: "barre"; from: 0; to: 1; duration: 650; easing.type: Easing.InOutCubic }
+                Connections { target: ei; function onFotoChanged() { if (!raiz.quieto_) { pulsoIA.restart(); barrido.restart() } } }
                 NumberAnimation { id: pulsoIA; target: flashIA; property: "opacity"; from: 0.25; to: 0; duration: 420; easing.type: Easing.OutCubic }
             }
             Column {
@@ -917,7 +965,7 @@ Item {
                 Text { width: parent.width; elide: Text.ElideMiddle
                     text: ei.ia ? ei.ia.archivo : (raiz.ahora || "")
                     color: "#F7FAFA"; font.family: raiz.familia; font.pixelSize: raiz.px(40); font.weight: Font.Bold }
-                Text { width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
+                Text { width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                     visible: !!ei.ia && !!ei.ia.texto
                     text: ei.ia ? "«" + ei.ia.texto + "»" : ""
                     color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: raiz.px(30); font.italic: true }
@@ -929,6 +977,43 @@ Item {
                         width: ei.ia ? parent.width * Math.min(1, ei.ia.n / Math.max(1, ei.ia.total)) : 0
                         Behavior on width { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } } }
                 }
+            }
+        }
+        // la tira de lo ya mirado
+        ListView {
+            id: tira
+            anchors.bottom: parent.bottom; anchors.bottomMargin: raiz.px(64)
+            anchors.horizontalCenter: parent.horizontalCenter
+            readonly property real anchoT: ei.height < raiz.px(560) ? raiz.px(170) : raiz.px(230)
+            width: Math.min(ei.width - raiz.px(72), 6 * anchoT + 5 * raiz.px(16))
+            height: Math.round(anchoT * 9 / 16) + raiz.px(34)
+            orientation: ListView.Horizontal
+            spacing: raiz.px(16)
+            interactive: false
+            clip: true
+            model: historial
+            add: Transition { ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 320; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.85; to: 1; duration: 380; easing.type: Easing.OutBack; easing.overshoot: 1.6 } } }
+            displaced: Transition { NumberAnimation { property: "x"; duration: 380; easing.type: Easing.OutCubic } }
+            remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 200 } }
+            delegate: Column {
+                width: tira.anchoT
+                spacing: raiz.px(8)
+                Rectangle {
+                    width: parent.width; height: Math.round(width * 9 / 16); radius: raiz.px(12); clip: true
+                    color: "#141516"; border.width: 1; border.color: index === 0 ? raiz.oro : Qt.rgba(1, 1, 1, 0.14)
+                    Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectCrop; asynchronous: true
+                        sourceSize.width: 320; source: model.foto }
+                    Rectangle {               // la palomita: ya la miró
+                        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: raiz.px(6)
+                        width: raiz.px(26); height: width; radius: width / 2; color: "#F4F5F5"
+                        Image { anchors.centerIn: parent; width: parent.width * 0.64; height: width
+                            source: "image://icono/check/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) }
+                    }
+                }
+                Text { width: parent.width; elide: Text.ElideRight; text: model.texto || model.archivo
+                    color: index === 0 ? "#F3D58C" : "#9DB0B6"; font.family: raiz.familia; font.pixelSize: raiz.px(19) }
             }
         }
     }

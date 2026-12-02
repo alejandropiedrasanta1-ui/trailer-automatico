@@ -27,15 +27,16 @@ EST_VERTICAL_SOLO = 150.0     # el vertical de 1 min que se agrega solo (23-nov,
 EST_PLANTILLA = 26.0          # cada plantilla de referencia (23-nov, medido: 4 en 104 s)
 DUR_DEFECTO = 180.0           # s de video de una version sin duracion conocida (una plantilla)
 _CUENTA = re.compile(r"^\s*(\d+)/(\d+)\s+(\S.*)$")                                   # «  605/654  DSC_4998.MP4»
-_PISTA = re.compile(r"^\s*(personas|IA revisión|IA|oído)\s+(\d+)/(\d+)\b\s*(.*)$")   # «  IA 10/57  X.MP4: ...»
+_PISTA = re.compile(r"^\s*(personas|IA revisión|IA detalle|IA|oído)\s+(\d+)/(\d+)\b\s*(.*)$")   # «  IA 10/57  X.MP4: ...»
 _LISTA = re.compile(r"^(.*?) lista: \d+ (?:clips|planos)")                         # «... 1 MIN lista: 58 clips»
 _RENDER = re.compile(r"^\s*(?:\d+ s\s+)?(.+?) (\w+) (\d+)%\s*$")                   # «  95 s  1min Rendering 45%»
 _ESTADOS_RENDER = ("Rendering", "Complete", "Ready", "Queued", "Failed", "Cancelled")
 _FIN_JOB = re.compile(r"^(.+?): (Complete|Failed|Cancelled)\s")                    # «… 3 MIN: Complete  C:\…»
 _VIDEO = re.compile(r"\.(mp4|mov|mxf|m4v|avi|mts|m2ts|mkv|insv|lrv|3gp|webm)\b", re.I)
 # «IA y oído»: tres pistas a la vez; lo que pesa cada una (medido 23-nov, boda de 654 archivos: 265 / 850 / 713 s)
-PESO_PISTA = {"personas": 1.0, "vista": 2.5, "oido": 2.0}
-_NOMBRE_PISTA = {"personas": "personas", "IA": "ia", "IA revisión": "revision", "oído": "oido"}
+# (2-dic) «detalle»: Florence-2 + Qwen3 + X-CLIP (analizar_material._Detalle; medido 2-dic, boda de 394 fotos: 302 s)
+PESO_PISTA = {"personas": 1.0, "vista": 2.5, "oido": 2.0, "detalle": 1.5}
+_NOMBRE_PISTA = {"personas": "personas", "IA": "ia", "IA revisión": "revision", "IA detalle": "detalle", "oído": "oido"}
 
 
 def duracion(s):
@@ -370,6 +371,8 @@ class Progreso:
                                                                else ""))
         elif "ia" in p and not p["ia"]["fin"]:
             partes.append("La IA mira cada toma" + cuenta(p["ia"]))
+        if "detalle" in p and not p["detalle"]["fin"]:
+            partes.append("La IA describe cada foto y video" + cuenta(p["detalle"]))
         for clave, nombre in (("personas", "personas"), ("oido", "oído")):
             if clave in p and not p[clave]["fin"]:
                 partes.append(nombre + cuenta(p[clave]))
@@ -396,12 +399,14 @@ class Progreso:
         for empieza, nombre, total in (("Reconociendo a las personas", "personas", None),
                                        ("Viendo cada toma con la IA", "ia", r"(\d+) archivos"),
                                        ("La IA local revisa cada toma", "revision", None),
+                                       ("La IA mira el detalle de cada toma", "detalle", r"(\d+) archivos"),
                                        ("El oído (earshot) escucha", "oido", r"escucha (\d+) tomas")):
             if m.startswith(empieza):
                 self._pista(nombre, t, 0, _num(m, total) if total else None)
                 pista = True
         for termina, nombre in (("Personas reconocidas", "personas"), ("La IA local vio", "ia"),
-                                ("La IA local revisó", "revision"), ("El oído escuchó", "oido")):
+                                ("La IA local revisó", "revision"), ("El oído escuchó", "oido"),
+                                ("La IA miró el detalle", "detalle")):
             if m.startswith(termina):
                 self._pista(nombre, t, fin=True)
                 pista = True
@@ -558,6 +563,8 @@ class Progreso:
             partes.append(("vista", 0.33 * fi + (0.67 * fr("revision") if "revision" in p else 0.0)))
         if "oido" in p:
             partes.append(("oido", fr("oido")))
+        if "detalle" in p:
+            partes.append(("detalle", fr("detalle")))
         return sum(PESO_PISTA[k] * v for k, v in partes) / sum(PESO_PISTA[k] for k, _ in partes)
 
     def _sub(self, c, t):

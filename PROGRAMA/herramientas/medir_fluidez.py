@@ -362,6 +362,66 @@ class Guion:
             t += dur
             QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
+    def _programar_analisis(self):
+        """(2-dic, la persona: «no sé qué está haciendo ni tiene animación de análisis… incoherencia con los tiempos») El
+        principio de un armado SIMULADO en la ventana real (sin DaVinci ni el hilo del armado): el análisis revisa 40
+        archivos y la IA del detalle (Florence-2 / Qwen3 / X-CLIP) mira 30, con las mismas líneas que escriben
+        analizar_material.py y _Detalle. Capturas analisis_*.png y el texto de cada paso en analisis.txt."""
+        from PySide6.QtCore import QThread
+        w = self.w
+        notas = []
+        fotos = ["FOTO %03d (FIESTA).JPG" % i for i in range(1, 41)]
+
+        def arrancar():
+            w._ir("Inicio")
+            antes = QThread.start
+            QThread.start = lambda *a, **k: None
+            try:
+                w._arrancar_vista({"evento": "PRUEBA ANALISIS"}, True, "Prueba del análisis")
+            finally:
+                QThread.start = antes
+            w._linea("Revisando el material")
+
+        def cuenta(k):
+            return lambda: w._linea("  %d/40  %s" % (k, fotos[k - 1]))
+
+        def detalle(k):
+            que = ("Ve: novia, vestido, ramo" if k <= 18 else "La novia sonríe junto al pastel"
+                   if k <= 24 else "Pasa: bailar, abrazar")
+            return lambda: w._linea("  IA detalle %d/30  %s: %s" % (k, fotos[k - 1], que))
+
+        def anotar(nombre):
+            def f():
+                t = getattr(w, "trabajo_qml", None)
+                if t is None:
+                    return
+                r = t.raiz
+                act = next((p for p in (r.property("pasos") or []) if p.get("estado") == "activo"), {})
+                notas.append("%-14s paso=%s detalle=%r resta=%s pct=%s | total %.0f%% | %s" % (
+                    nombre, act.get("clave"), act.get("detalle"), act.get("resta"), act.get("pct"),
+                    100 * float(r.property("progreso") or 0), r.property("eta")))
+                self._grab("analisis_" + nombre)
+            return f
+
+        pasos = [(4.0, "Inicio quieto", None), (1.0, "arranca", arrancar)]
+        for k in range(1, 41, 3):
+            pasos.append((0.25, "revisa %d" % k, cuenta(k)))
+        pasos += [(0.3, "revisa 40", cuenta(40)), (0.6, "foto revisa", anotar("revisa"))]
+        pasos.append((0.4, "detalle empieza", lambda: w._linea(
+            "La IA mira el detalle de cada toma: 30 archivos (lo que se ve en cada foto y lo que pasa en cada video)")))
+        for k in range(1, 31):
+            pasos.append((0.35, "detalle %d" % k, detalle(k)))
+            if k in (6, 20):
+                pasos.append((0.7, "foto detalle %d" % k, anotar("detalle_%d" % k)))
+        pasos += [(0.4, "detalle termina", lambda: w._linea("La IA miró el detalle de 30 archivos en 12 s.")),
+                  (1.0, "foto fin detalle", anotar("fin_detalle")),
+                  (1.0, "fin", lambda: (open(os.path.join(self.salida, "analisis.txt"), "w", encoding="utf-8").write(
+                      "\n".join(notas)), self._terminar()))]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
     def _programar_reposo(self):
         """(1.9.12) Cada pagina quieta: 2,5 s para que acabe de entrar y 5 s de reposo que es lo que se mide."""
         w = self.w
@@ -473,6 +533,8 @@ class Guion:
             return self._programar_trailers()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "trabajo":
             return self._programar_trabajo()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "analisis":
+            return self._programar_analisis()
         w = self.w
         g0 = w.geometry()
         pasos = [

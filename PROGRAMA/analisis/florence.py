@@ -85,8 +85,9 @@ def _jpg(ruta):
     return base64.b64encode(b.getvalue()).decode("ascii")
 
 
-def describir(pares, log=print):
-    """pares: [(entrada del cache, ruta)] de fotos. Pone d["florence"] en cada una. Devuelve cuantas describio."""
+def describir(pares, log=print, avisar=None):
+    """pares: [(entrada del cache, ruta)] de fotos. Pone d["florence"] en cada una. Devuelve cuantas describio.
+    (2-dic) avisar(ruta, texto): cada foto descrita, para la pantalla de trabajo (analizar_material._Detalle)."""
     import time
     import ia_tomas
     pares = [(d, r) for d, r in pares if falta(d)]
@@ -100,11 +101,12 @@ def describir(pares, log=print):
         for i in range(0, len(pares), LOTE):
             rutas.revisar_parada()
             lote = pares[i:i + LOTE]
-            imgs, ok = [], []
+            imgs, ok, rs = [], [], []
             for d, r in lote:
                 try:
                     imgs.append(_jpg(r))
                     ok.append(d)
+                    rs.append(r)
                 except Exception:
                     continue
             if not imgs:
@@ -116,9 +118,13 @@ def describir(pares, log=print):
                     log("Aviso: Florence-2 no respondió (%s): las fotos quedan sin descripción." % res.get("error", "?"))
                     return hechas
                 continue
-            for d, t in zip(ok, textos):
+            for d, t, r in zip(ok, textos, rs):
                 d["florence"] = {"v": VERSION, "en": " ".join(str(t or "").split())}
                 hechas += 1
+                if avisar:                       # (el ultimo del lote siempre se cuenta en pantalla)
+                    et = etiquetas(d["florence"]["en"])
+                    avisar(r, "Ve: " + (", ".join(et[:4]) if et else primera_oracion(d["florence"]["en"])),
+                           r is rs[-1])
     finally:
         ia_tomas.soltar()
     if hechas:
@@ -137,7 +143,21 @@ def primera_oracion(texto):
     return t[:i + 1] if i > 0 else t
 
 
-def traducir(pares, log=print):
+def por_traducir(pares, nuevas=0):
+    """(2-dic) Cuantas frases pediria traducir() ahora (con `nuevas` fotos que se van a describir antes): para la cuenta
+    de la pantalla de trabajo. 0 sin las IAs de esta PC."""
+    try:
+        import ia_local
+        if not ia_local.disponible():
+            return 0
+    except Exception:
+        return 0
+    ya = len([1 for d, _r in pares if (d.get("florence") or {}).get("en") and not d["florence"].get("es")
+              and int(d["florence"].get("es_intentos") or 0) < TRADUCIR_INTENTOS])
+    return min(TRADUCIR_MAX, ya + int(nuevas or 0))
+
+
+def traducir(pares, log=print, avisar=None):
     """(1-dic) La descripcion en español (d["florence"]["es"]) con Qwen3 1,7B de las IAs de ESTA PC (ia_local), para las
     que aun no la tienen. Sin ellas, nada (queda la frase en ingles). Devuelve cuantas tradujo."""
     import time
@@ -148,7 +168,7 @@ def traducir(pares, log=print):
     # (2-dic, MEDIDO con el material ya analizado: 23 s de CADA armado en 16 frases que nunca quedaban traducidas —con la
     # IA de vista cargada a la vez, Qwen3 no contestaba bien— y se volvían a pedir la vez siguiente) una frase que falló 2
     # veces ya no se pide en cada armado (queda en inglés), y un lote que falla entero corta los demás de esta vez
-    pend = [d for d, _r in pares if (d.get("florence") or {}).get("en") and not d["florence"].get("es")
+    pend = [(d, _r) for d, _r in pares if (d.get("florence") or {}).get("en") and not d["florence"].get("es")
             and int(d["florence"].get("es_intentos") or 0) < TRADUCIR_INTENTOS]
     if not pend or not ia_local.disponible():
         return 0
@@ -162,11 +182,13 @@ def traducir(pares, log=print):
             rutas.revisar_parada()
             lote = pend[a:a + 32]
             bien = 0
-            for d, t in zip(lote, ia_local.traducir([primera_oracion(d["florence"]["en"]) for d in lote], log)):
+            for (d, r), t in zip(lote, ia_local.traducir([primera_oracion(d["florence"]["en"]) for d, _r in lote], log)):
                 if t:
                     d["florence"] = dict(d["florence"], es=t)
                     n += 1
                     bien += 1
+                    if avisar:
+                        avisar(r, str(t), r is lote[-1][1])
                 else:
                     d["florence"] = dict(d["florence"], es_intentos=int(d["florence"].get("es_intentos") or 0) + 1)
             if not bien:

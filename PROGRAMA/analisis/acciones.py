@@ -100,7 +100,7 @@ def _ventanas(ruta, dur):
     return out
 
 
-def analizar(pares, log=print):
+def analizar(pares, log=print, avisar=None):
     """pares: [(entrada del cache, ruta)] de videos. Pone d["acciones"]. Devuelve cuantos miro."""
     import time
     import ia_tomas
@@ -132,6 +132,12 @@ def analizar(pares, log=print):
                     top.append([round(t, 2), ACCIONES[k][0], round(float(pr[k]), 3)])
             d["acciones"] = {"v": VERSION, "paso": VENTANA_S, "top": top}
             hechos += 1
+            if avisar:                               # (2-dic) la pantalla de trabajo: este video y lo que más pasa
+                cuenta = {}
+                for _t, que, _p in top:
+                    cuenta[que] = cuenta.get(que, 0) + 1
+                avisar(r, "Pasa: " + ", ".join(k for k, _v in sorted(cuenta.items(), key=lambda x: -x[1])[:3]),
+                       True)
     finally:
         ia_tomas.soltar()
     if hechos:

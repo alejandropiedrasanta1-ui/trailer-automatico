@@ -46,7 +46,7 @@ PASOS_VISTA = [("analizar", "Analizar"), ("ia", "IA y oído"), ("armar", "Armar"
                ("render", "Renderizar"), ("master", "Masterizar")]
 # texto del registro (o del avance) -> paso de la fila que empieza
 ETAPAS_VISTA = [("Analizando", "analizar"), ("Revisando el material", "analizar"), ("Viendo cada toma con la IA", "ia"),
-                ("La IA local revisa", "ia"), ("El oído (earshot) escucha", "ia"), ("Conectando con DaVinci", "armar"),
+                ("La IA local revisa", "ia"), ("El oído (earshot) escucha", "ia"), ("La IA mira el detalle", "ia"), ("Conectando con DaVinci", "armar"),
                 ("Armando timelines", "armar"), ("== Plantillas:", "armar"), ("Revisión antes del render", "revisar"),
                 ("Revisando antes del render", "revisar"), ("Renderizando", "render"), ("Masterizando", "master"),
                 ("Audio masterizado", "master"), ("Escuchando el audio", "master"), ("Revisando con IA", "master"),
@@ -6858,10 +6858,15 @@ def app():
                 ev = self._eventos = {"armadas": [], "revisiones": []}
             s = str(m).strip()
             cambio = False
-            a = re.match(r"^IA (\d+)/(\d+)\s+(.+?): (.*)$", s)
+            a = re.match(r"^IA (?:detalle )?(\d+)/(\d+)\s+(.+?): (.*)$", s)
             if a:
                 ev["ia"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": a.group(3),
                             "texto": a.group(4)[:140]}
+                cambio = True
+            # (2-dic, la persona: «no sé qué está haciendo») el archivo que el análisis revisa ahora («  12/65  X.MP4»)
+            a = None if cambio else re.match(r"^(\d+)/(\d+)\s+(\S.*)$", s)
+            if a and int(a.group(2)) > 0:
+                ev["analiza"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": a.group(3).strip()[:80]}
                 cambio = True
             a = re.search(r"(?:VIDEO FINAL (HORIZONTAL |VERTICAL )?(\d+) MIN|(\S.*?)) lista: (\d+) (?:clips|planos)", s)
             if a and not cambio:
@@ -6927,6 +6932,10 @@ def app():
             (r"VIDEO FINAL (?:HORIZONTAL |(VERTICAL ))?(\d+) MIN ya estaba armada antes del corte", "check",
              lambda m: "%s min%s ya estaba armado" % (m[1], " vertical" if m[0] else "")),
             (r"^La plantilla «(.+?)» ya estaba armada antes del corte", "check", lambda m: "%s ya estaba armada" % m[0]),
+            (r"^La IA mira el detalle de cada toma: (\d+) archivos", "lente",
+             lambda m: "La IA describe %s fotos y videos" % m[0]),
+            (r"^La IA miró el detalle de (\d+) archivos en (\d+) s", "check",
+             lambda m: "La IA describió %s archivos en %s" % (m[0], "%d min" % max(1, round(int(m[1]) / 60.0)))),
             (r"^Recuperé el análisis de (\d+) archivos", "check", lambda m: "Ya conocía tus %s archivos: no los vuelvo a analizar" % m[0]),
             (r"^Material YA ANALIZADO: (\d+) videos y (\d+) fotos", "video", lambda m: "%s videos y %s fotos listos para armar" % m),
             (r"^Personas reconocidas en (\d+) archivos.*?: (\d+) personas distintas", "corazon",
@@ -6978,6 +6987,16 @@ def app():
             quieto = time.time() - max(getattr(self, "_ultima_senal", 0.0), getattr(t, "ultima", 0.0))
             if quieto < SIN_SENAL_S or getattr(self, "_reinicio_auto", False):
                 return
+            # (2-dic, VISTO 13:31: con Florence-2, Qwen3 y CLIP mirando las fotos el armado no escribió nada 3 min, el
+            # vigía lo dio por «esperando a DaVinci», cerró DaVinci y lo reinició) si el proceso del armado o lo que
+            # lanzó (las IA, ffmpeg) sigue gastando procesador o disco, está TRABAJANDO: no se corta
+            if self._armado_trabaja(t):
+                self._ultima_senal = time.time()
+                if not getattr(self, "_dicho_callado", False):
+                    self._dicho_callado = True
+                    registro.info("El armado lleva %d min sin escribir pero sigue trabajando (procesador o disco de "
+                                  "sus IA): no se corta." % (quieto // 60))
+                return
             n = getattr(self, "_reinicios_auto", 0)
             if n >= REINICIOS_AUTO:
                 return
@@ -7001,6 +7020,35 @@ def app():
             def listo(*_):
                 self._cerrando_dv = False
             qt_kit.correr_en_hilo(self, cerrar, listo)
+
+        def _armado_trabaja(self, t):
+            """(2-dic) ¿El proceso del armado y sus hijos (IA, ffmpeg) gastaron procesador o disco desde la última
+            mirada? Mira cada SIN_SENAL_S (en la ventana: Toolhelp y GetProcessTimes, sin consolas)."""
+            try:
+                padre = getattr(t, "padre", None)
+                pid = padre.proc.pid if padre is not None and padre.proc is not None else None
+                if not pid:
+                    return False
+                import apagar
+                import vigilante
+                procs = apagar._procesos()
+                arbol, nuevos = {pid}, [pid]
+                while nuevos:
+                    nuevos = [q for q, (pp, _exe) in procs.items() if pp in arbol and q not in arbol]
+                    arbol.update(nuevos)
+                ahora = {}
+                for q in arbol:
+                    cpu, io = vigilante.actividad(q)
+                    ahora[q] = (cpu or 0.0, io or 0)
+                previo = getattr(self, "_act_armado", None)      # (pid del armado, medida): solo del MISMO armado
+                antes = previo[1] if previo and previo[0] == pid else {}
+                self._act_armado = (pid, ahora)
+                cpu_d = sum(max(0.0, c - antes.get(q, (c, i))[0]) for q, (c, i) in ahora.items())
+                io_d = sum(max(0, i - antes.get(q, (c, i))[1]) for q, (c, i) in ahora.items())
+                # (sin mirada anterior, la primera vez cuenta lo gastado desde que nació el proceso: no se corta)
+                return not antes or cpu_d >= 2.0 or io_d >= 8 * 1024 * 1024
+            except Exception:
+                return False
 
         def _continuar_auto(self):
             """Tras un reinicio por falta de señales: el mismo armado, donde se quedó (motor.leer_pendiente)."""
