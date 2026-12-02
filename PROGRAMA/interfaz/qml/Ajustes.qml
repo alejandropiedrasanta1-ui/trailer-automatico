@@ -62,7 +62,7 @@ Item {
     readonly property string cacheValor: { var m = /([\d.,]+\s*[KMGT]?B)/i.exec((d.cache || {}).texto || ""); return m ? m[1] : "…" }
     // lo que hace cada interruptor, en una linea (los de Rendimiento traen su nota de Python)
     readonly property var ayuda: ({
-        "render": "Sale el video sin abrir DaVinci", "igualar": "Color natural limpio en cada toma",
+        "igualar": "Color natural limpio en cada toma",
         "ruido": "UltraNR en todas las tomas", "nitidez": "Media; fuerte en tomas blandas",
         "vert": "Los del celular entran al horizontal", "datos": "Momento y calidad en el archivo",
         "proxies": "En Videos › PROXIES", "cache": "DaVinci fluido al retocar",
@@ -71,7 +71,7 @@ Item {
     readonly property var corto: ({ "datos": "Etiquetas y estrellas", "cache": "Caché de render", "google": "Cerrar DxO y Retouch",
                                     "rescate": "Rescatar movidas" })
     readonly property var iconos: ({
-        "render": "play", "igualar": "pincel", "ruido": "onda", "nitidez": "brillo", "vert": "claqueta",
+        "igualar": "pincel", "ruido": "onda", "nitidez": "brillo", "vert": "claqueta",
         "datos": "lapiz", "4k": "max", "proxies": "pelicula", "cache": "disco",
         "google": "cancelar", "prioridad": "rayo", "liberar": "x", "rescate": "brillo" })
     function textoAyuda(m) {

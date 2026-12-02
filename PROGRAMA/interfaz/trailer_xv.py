@@ -2597,7 +2597,7 @@ def app():
         def _datos_ajustes(self):
             ia, oido = self.l_ia.text(), self.l_oido.text()
             return {"interruptores": [{"clave": k, "texto": t, "si": ch.isChecked()} for k, t, ch in (
-                        ("render", "Renderizar al terminar", self.ch_render), ("igualar", "Igualar luz y color", self.ch_igualar),
+                        ("igualar", "Igualar luz y color", self.ch_igualar),
                         ("ruido", "Quitar ruido", self.ch_ruido),
                         ("nitidez", "Nitidez", self.ch_nitidez),
                         ("vert", "Usar videos verticales", self.ch_vert),
@@ -2629,7 +2629,7 @@ def app():
                     "licencia": getattr(self, "_lic_resumen", "") or "Licencia"}          # (1.8.4) el boton de vidrio, «ocupado»
 
         def _acciones_ajustes(self):
-            ch = {"render": self.ch_render, "igualar": self.ch_igualar, "vert": self.ch_vert, "liberar": self.ch_liberar,
+            ch = {"igualar": self.ch_igualar, "vert": self.ch_vert, "liberar": self.ch_liberar,
                   "proxies": self.ch_proxies, "cache": self.ch_cache, "ruido": self.ch_ruido, "nitidez": self.ch_nitidez,
                   "google": self.ch_google,
                   "prioridad": self.ch_prioridad,
@@ -3839,15 +3839,16 @@ def app():
             # «Más opciones»): Video y Voz arriba, del mismo alto; las tres de abajo iguales y alineadas
             # --- Video
             tv, lv = piezas.tarjeta("Video", "video")
+            # (2-dic, la persona: «dejarlo activo siempre y elimínalo») siempre se renderiza al terminar: ya no hay
+            # interruptor en Ajustes (este queda solo por dentro, siempre encendido; un «no» guardado antes no vale)
             self.ch_render = piezas.Interruptor("")
-            self.ch_render.setChecked(self.est.get("renderizar", True))
-            self.ch_render.setToolTip("Apagado, solo arma las timelines en DaVinci (sin sacar los videos).")
+            self.ch_render.setChecked(True)
             self.ch_igualar = piezas.Interruptor("")
             self.ch_igualar.setChecked(self.est.get("igualar", True))
             self.ch_igualar.setToolTip("Igualar luz y balance de blancos de cada toma.")
             # (1.9.28, PROBADO con un recorrido de la ventana: estos tres se veian cambiar pero no se guardaban hasta el
             # proximo armado; al cerrar el programa volvian) se guardan al momento, como los demas
-            for _ch, _clave in ((self.ch_render, "renderizar"), (self.ch_igualar, "igualar")):
+            for _ch, _clave in ((self.ch_igualar, "igualar"),):
                 _ch.toggled.connect(lambda si, k=_clave: self._guardar_clave(k, bool(si)))
             self.ch_vert = piezas.Interruptor("")
             self.ch_vert.setChecked(bool(self.est.get("usar_verticales", True)))
@@ -3916,7 +3917,7 @@ def app():
                                        "original). Como mucho 2 momentos de 5 s: unos 2-3 min cada uno, una sola vez.")
             self.ch_rescate.toggled.connect(self._cambio_rescate)
             lv.setSpacing(px(16))
-            for txt, ch in (("Renderizar al terminar", self.ch_render), ("Igualar luz y color", self.ch_igualar),
+            for txt, ch in (("Igualar luz y color", self.ch_igualar),
                             ("Usar videos verticales", self.ch_vert),
                             ("Etiquetas y estrellas en los archivos", self.ch_datos),
                             ("Entregar en 4K", self.ch_4k),
@@ -5770,7 +5771,7 @@ def app():
             d.update({"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip(),
                       "frase": self.e_frase.text().strip(), "fecha_lugar": self.e_fecha.text().strip(),
                       "versiones": versiones, "versiones_vertical": verticales, "ruido": self.s_ruido.value(),
-                      "igualar": self.ch_igualar.isChecked(), "renderizar": self.ch_render.isChecked(),
+                      "igualar": self.ch_igualar.isChecked(), "renderizar": True,
                       "armar_al_soltar": self.ch_auto.isChecked(),
                       "voz": {k: ch.isChecked() for k, ch in self.ch_voz.items()},
                       "usar_verticales": self.ch_vert.isChecked(), "musica_estilo": self._estilo_musica(),
