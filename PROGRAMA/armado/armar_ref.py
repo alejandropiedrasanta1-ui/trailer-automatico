@@ -1655,8 +1655,24 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         if info.get("captions") and con_texto:
             import edicion_ref
             efe_c = _carpeta(mp, root, "06 EFECTOS")
+            st_c = tl.GetStartFrame()
+
+            def encaja(texto_c, a_c, b_c):
+                """(1.9.41) «Mi primer vals» de la referencia solo si debajo, en ESTE evento, se ve el vals."""
+                vistas = set()
+                for x_c, it_c, a0_c, d0_c in con_toma:
+                    try:
+                        xs = (x_c.GetStart() - st_c) / float(fps)
+                        xe = xs + x_c.GetDuration() / float(fps)
+                    except Exception:
+                        continue
+                    if xs < b_c and xe > a_c:
+                        vistas |= g["claves_pieza"]({"item": it_c, "tipo": it_c.get("tipo"), "ini": a0_c,
+                                                     "dur_f": d0_c * fps}, fps)
+                return g["frase_para"]([texto_c], set(), vistas) is not None
             n_cap = edicion_ref.poner_captions(tl, mp, _carpeta(mp, efe_c, "CAPTIONS"), info, fps,
-                                               nombre_xv or p1 or "", log)
+                                               nombre_xv or p1 or "", log,
+                                               encaja=encaja if "frase_para" in g else None)
             if n_cap:
                 titulo = "captions de la referencia (%d líneas)" % n_cap
                 p1 = ""                            # el título del programa ya no va

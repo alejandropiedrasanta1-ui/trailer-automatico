@@ -1207,8 +1207,10 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
     return ruta
 
 
-def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print):
-    """Los captions de la referencia en la pista CAPTIONS (encima de todo). Devuelve cuántas líneas quedaron."""
+def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, encaja=None):
+    """Los captions de la referencia en la pista CAPTIONS (encima de todo). Devuelve cuántas líneas quedaron.
+    (1.9.41, la persona: «dices "mi primer vals" y muestras un pastel») encaja(texto, ini_s, fin_s): False = esa línea
+    nombra un momento que NO se ve en las tomas de este evento puestas debajo: no va (ni su recorte)."""
     caps = info.get("captions") or []
     if not caps:
         return 0
@@ -1283,6 +1285,13 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print):
     recortados = 0
     for cap in sorted(caps, key=lambda c: float(c["ini"])):
         texto = nombre_evento if cap.get("nombre") and nombre_evento else cap["texto"]
+        if encaja is not None and not cap.get("nombre") and cap.get("texto"):
+            try:
+                if not encaja(str(cap["texto"]), float(cap["ini"]), float(cap["fin"])):
+                    log("  caption «%s» fuera: lo que se ve debajo es otro momento." % cap["texto"])
+                    continue
+            except Exception:
+                pass
         ini_f = int(round(float(cap["ini"]) * fps))
         fin_f = max(ini_f + 2, int(round(float(cap["fin"]) * fps)))
         pt = pista_para(ini_f, fin_f)
