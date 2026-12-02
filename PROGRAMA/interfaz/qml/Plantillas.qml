@@ -114,7 +114,32 @@ Item {
             Text { anchors.centerIn: parent; text: "Videos verticales"; color: "#E2B04F"
                 font.family: raiz.familia; font.pixelSize: px(28); font.weight: Font.DemiBold
                 font.capitalization: Font.AllUppercase; font.letterSpacing: px(8) }
+            // (1.9.42, la persona: «en vertical agrega la opción de seleccionar todo o deseleccionar») a la izquierda
+            // de «N en uso»: marca todas las de esta categoría, o las quita si ya están todas
             Rectangle {
+                id: todasB
+                readonly property bool todas: raiz.lista.length > 0 && raiz.lista.every(function (c) { return raiz.marcadas.indexOf(c.nombre) >= 0 })
+                anchors.right: usoB.visible ? usoB.left : parent.right; anchors.rightMargin: usoB.visible ? px(14) : 0
+                anchors.verticalCenter: parent.verticalCenter
+                visible: raiz.lista.length > 1
+                height: px(56); width: filaTodas.implicitWidth + px(44); radius: height / 2
+                color: zTodas.containsMouse ? Qt.rgba(0.89, 0.69, 0.31, 0.18) : Qt.rgba(1, 1, 1, 0.05)
+                border.width: 1; border.color: zTodas.containsMouse ? "#E2B04F" : Qt.rgba(1, 1, 1, 0.22)
+                Behavior on color { ColorAnimation { duration: 180 } }
+                Behavior on border.color { ColorAnimation { duration: 180 } }
+                scale: zTodas.pressed ? 0.95 : 1
+                Behavior on scale { NumberAnimation { duration: zTodas.pressed ? 80 : 260; easing.type: zTodas.pressed ? Easing.OutQuad : Easing.OutBack } }
+                Row { id: filaTodas; anchors.centerIn: parent; spacing: px(10)
+                    Image { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width
+                        source: "image://icono/" + (todasB.todas ? "x" : "check") + "/FFFFFF/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; color: "#FFFFFF"
+                        text: todasB.todas ? "Quitar todas" : "Seleccionar todas"
+                        font.family: raiz.familia; font.pixelSize: px(26); font.weight: Font.DemiBold } }
+                MouseArea { id: zTodas; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: raiz.accion("todas", !todasB.todas) }
+            }
+            Rectangle {
+                id: usoB
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 visible: raiz.marcadas.length > 0
                 height: px(56); width: filaUso.implicitWidth + px(40); radius: height / 2

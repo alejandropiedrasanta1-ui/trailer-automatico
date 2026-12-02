@@ -664,42 +664,122 @@ Item {
         }
     }
 
-    // Nombre: el tipo de evento y el nombre
+    // Nombre: el tipo de evento y el nombre. (1.9.42, la persona: «solo deja boda o XV años, mejora más la interfaz»)
+    // dos tarjetas grandes (icono, nombre y para quién), el campo con su rótulo según el tipo y cómo se llamará el video
     Component {
         id: formaNombre
         Column {
-            spacing: px(26)
-            Flow {
+            id: fn
+            spacing: px(22)
+            readonly property var claves: raiz.datos.claves || ["xv", "boda"]
+            readonly property string clave: claves[raiz.resultado.tipo_i || 0] || "xv"
+            readonly property var info: ({
+                "xv": { "icono": "brillo", "sub": "La quinceañera", "rotulo": "Nombre de la quinceañera",
+                        "ejemplo": "Valeria", "sin": "MIS XV" },
+                "boda": { "icono": "anillo", "sub": "Los novios", "rotulo": "Nombres de los novios",
+                          "ejemplo": "Ana y Luis", "sin": "MI BODA" } })
+            readonly property var yo: info[clave] || info["xv"]
+            readonly property int cuantos: Math.max(1, (raiz.datos.tipos || []).length)
+            Row {
                 width: parent.width
-                spacing: px(12)
+                spacing: px(18)
                 Repeater {
                     model: raiz.datos.tipos || []
-                    Pastilla { chica: true; texto: modelData; marcada: raiz.resultado.tipo_i === index
-                        onClic: { var r = Object.assign({}, raiz.resultado)   /* una copia: el mismo objeto no avisa del cambio y la pastilla no se marcaba */; r.tipo_i = index; raiz.resultado = r } }
+                    Rectangle {
+                        id: tt
+                        readonly property bool marcada: (raiz.resultado.tipo_i || 0) === index
+                        readonly property var su: fn.info[fn.claves[index]] || fn.info["xv"]
+                        width: (fn.width - px(18) * (fn.cuantos - 1)) / fn.cuantos
+                        height: px(168); radius: px(30)
+                        color: marcada ? Qt.rgba(0.89, 0.69, 0.31, zt.containsMouse ? 0.20 : 0.15)
+                                       : Qt.rgba(1, 1, 1, zt.containsMouse ? 0.08 : 0.04)
+                        border.width: marcada ? px(3) : Math.max(1, px(2))
+                        border.color: marcada ? "#E2B04F" : Qt.rgba(1, 1, 1, zt.containsMouse ? 0.28 : 0.14)
+                        Behavior on color { ColorAnimation { duration: 200 } }
+                        Behavior on border.color { ColorAnimation { duration: 200 } }
+                        scale: zt.pressed ? 0.97 : 1
+                        Behavior on scale { NumberAnimation { duration: zt.pressed ? 90 : 280; easing.type: zt.pressed ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 1.6 } }
+                        Rectangle {           // el círculo del icono
+                            id: circ
+                            x: px(28); anchors.verticalCenter: parent.verticalCenter
+                            width: px(92); height: width; radius: width / 2
+                            color: tt.marcada ? "#E2B04F" : Qt.rgba(1, 1, 1, 0.08)
+                            Behavior on color { ColorAnimation { duration: 200 } }
+                            Image { anchors.centerIn: parent; width: px(50); height: width; smooth: true
+                                source: "image://icono/" + tt.su.icono + "/" + (tt.marcada ? "1A1407" : "FFFFFF") + "/" + Math.round(width)
+                                sourceSize: Qt.size(width * 2, height * 2) }
+                        }
+                        Column {
+                            anchors.left: circ.right; anchors.leftMargin: px(24)
+                            anchors.right: parent.right; anchors.rightMargin: px(20)
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: px(4)
+                            Text { text: modelData; color: "white"; font.family: raiz.familia; font.pixelSize: px(40)
+                                font.weight: Font.Bold; elide: Text.ElideRight; width: parent.width }
+                            Text { text: tt.su.sub; color: Qt.rgba(1, 1, 1, tt.marcada ? 0.78 : 0.5)
+                                font.family: raiz.familia; font.pixelSize: px(26); elide: Text.ElideRight; width: parent.width }
+                        }
+                        Rectangle {           // la palomita de la elegida
+                            anchors.right: parent.right; anchors.top: parent.top
+                            anchors.rightMargin: px(16); anchors.topMargin: px(16)
+                            width: px(38); height: width; radius: width / 2
+                            color: "#E2B04F"
+                            opacity: tt.marcada ? 1 : 0
+                            scale: tt.marcada ? 1 : 0.4
+                            Behavior on opacity { NumberAnimation { duration: 180 } }
+                            Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
+                            Image { anchors.centerIn: parent; width: px(22); height: width
+                                source: "image://icono/palomita/1A1407/" + Math.round(width); sourceSize: Qt.size(width * 3, height * 3) }
+                        }
+                        MouseArea {
+                            id: zt
+                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: { var r = Object.assign({}, raiz.resultado); r.tipo_i = index; raiz.resultado = r }
+                        }
+                    }
                 }
+            }
+            Text {
+                text: fn.yo.rotulo
+                color: Qt.rgba(1, 1, 1, 0.62); font.family: raiz.familia; font.pixelSize: px(26)
+                leftPadding: px(8)
             }
             Rectangle {
                 width: parent.width; height: px(96)
                 radius: px(28)
-                color: Qt.rgba(1, 1, 1, 0.04)
+                color: Qt.rgba(1, 1, 1, campo.activeFocus ? 0.06 : 0.04)
                 border.width: Math.max(1, px(2))
-                border.color: campo.activeFocus ? "#44D894" : Qt.rgba(1, 1, 1, 0.18)
+                border.color: campo.activeFocus ? "#E2B04F" : Qt.rgba(1, 1, 1, 0.18)
                 Behavior on border.color { ColorAnimation { duration: 180 } }
+                Behavior on color { ColorAnimation { duration: 180 } }
                 TextInput {
                     id: campo
                     anchors.fill: parent; anchors.leftMargin: px(30); anchors.rightMargin: px(30)
                     verticalAlignment: TextInput.AlignVCenter
                     text: raiz.datos.nombre || ""
-                    color: "white"; selectionColor: "#E6EAEC"
+                    color: "white"; selectionColor: "#E2B04F"; selectedTextColor: "#1A1407"
                     font.family: raiz.familia; font.pixelSize: px(36)
                     clip: true
-                    onTextEdited: { var r = Object.assign({}, raiz.resultado)   /* una copia: el mismo objeto no avisa del cambio y la pastilla no se marcaba */; r.nombre = text; raiz.resultado = r }
+                    onTextEdited: { var r = Object.assign({}, raiz.resultado)   /* una copia: el mismo objeto no avisa del cambio */; r.nombre = text; raiz.resultado = r }
                     Keys.onReturnPressed: raiz.cerrar(raiz.primario)
                     Keys.onEscapePressed: raiz.cerrar(raiz.esc)
                     Component.onCompleted: forceActiveFocus()
                     Text { visible: !campo.text; anchors.verticalCenter: parent.verticalCenter
-                        text: "Valeria  ·  Ana y Luis"; color: Qt.rgba(1, 1, 1, 0.35)
+                        text: "Por ejemplo: " + fn.yo.ejemplo; color: Qt.rgba(1, 1, 1, 0.35)
                         font.family: raiz.familia; font.pixelSize: px(36) }
+                }
+            }
+            Row {                 // cómo se llamará el video (rutas.nombre_entrega)
+                spacing: px(12); leftPadding: px(8)
+                Image { anchors.verticalCenter: parent.verticalCenter; width: px(30); height: width
+                    source: "image://icono/pelicula/E2B04F/" + Math.round(width); sourceSize: Qt.size(width * 2, height * 2) }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    readonly property string n: String(raiz.resultado.nombre || "").replace(/\s+/g, " ").trim().toUpperCase()
+                    text: "Tu video se llamará  <b>TRAILER FINAL " + (n || fn.yo.sin) + "</b>"
+                    textFormat: Text.StyledText
+                    color: Qt.rgba(1, 1, 1, 0.7); font.family: raiz.familia; font.pixelSize: px(25)
+                    width: fn.width - px(60); elide: Text.ElideRight
                 }
             }
         }

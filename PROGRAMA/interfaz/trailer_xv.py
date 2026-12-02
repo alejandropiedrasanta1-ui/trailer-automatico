@@ -31,8 +31,8 @@ import registro  # noqa: E402
 import motor  # noqa: E402
 
 TITULO_APP = "Tráiler automático"
-TIPOS = [("xv", "XV años"), ("boda", "Boda"), ("bautizo", "Bautizo"), ("graduacion", "Graduación"),
-         ("cumpleanos", "Cumpleaños")]
+# (1.9.42, la persona: «solo deja boda o XV años») los demas perfiles siguen en perfiles_evento.json, sin mostrarse
+TIPOS = [("xv", "XV años"), ("boda", "Boda")]
 VERSION_TEXTO = {"1min": "1 min", "3min": "3 min", "15min": "15 min", "30min": "30 min"}
 # Las fases del boton GO (las claves son las de la escena de CineCaptions: cada una enciende una pieza del astrolabio)
 PASOS_GO = [("timeline", "Revisar material"), ("voz", "Abrir DaVinci"), ("ia", "Plan y ritmo"),
@@ -2464,7 +2464,14 @@ def app():
                 marcadas = set(self.plantillas.marcadas) ^ {nombre}
                 self.plantillas.elegidas(sorted(marcadas))
                 self._plantillas_elegidas(sorted(marcadas))
+            def todas(si):
+                """(1.9.42) Seleccionar / quitar todas las de la categoria que se ve (las de la otra no se tocan)."""
+                vistas = {i.get("nombre", "") for i in self.plantillas.infos}
+                marcadas = (set(self.plantillas.marcadas) | vistas) if si else (set(self.plantillas.marcadas) - vistas)
+                self.plantillas.elegidas(sorted(marcadas))
+                self._plantillas_elegidas(sorted(marcadas))
             return {"marcar": marcar,
+                    "todas": lambda v: todas(bool(v)),
                     "opcion": lambda v: self.ch_pl[v["clave"]].setChecked(bool(v["si"])),
                     "agregar": lambda _v: self._elegir_plantilla(),
                     "categoria": lambda v: self._categoria_plantillas(str(v)),
@@ -2714,9 +2721,9 @@ def app():
             """El nombre del XV o de los novios (y de qué es el evento). «Evento nuevo» deja el programa en blanco."""
             qml = getattr(self, "popup_qml", None)
             if qml is not None and not qml.abierto():      # (1.7) en QML: el tipo en pastillas y el nombre
-                r, res = qml.preguntar("¿De quién es el evento?", "El nombre sale en los títulos del video.",
+                r, res = qml.preguntar("¿De quién es el evento?", "Su nombre sale en los títulos y en el nombre del video.",
                                        ("Guardar", "Evento nuevo", "Cancelar"), "info", 0, 2, "nombre",
-                                       {"tipos": [t for _, t in TIPOS], "tipo_i": self.c_tipo.currentIndex(),
+                                       {"tipos": [t for _, t in TIPOS], "claves": [c for c, _ in TIPOS], "tipo_i": max(0, self.c_tipo.currentIndex()),
                                         "nombre": self.e_nombre.text()})
                 self._nombre_elegido(r, res.get("tipo_i", self.c_tipo.currentIndex()), res.get("nombre", ""))
                 return
