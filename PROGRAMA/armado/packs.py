@@ -98,6 +98,77 @@ def setting(categoria, nombre):
     return None
 
 
+# (1.9.39, la persona: «aprovecha todo el pack, desde los iconos hasta los títulos, y Date para las fechas») el papel de
+# cada titulo del pack (sus textos son entradas del macro: ranuras()). Fuera: los que usan Roboto (solo Light en la PC)
+TITULOS = {
+    "nombres": ["mWedding Title 01", "mWedding Title 08", "mWedding Title 13", "mWedding Title 04", "mWedding Title 06"],
+    "fecha": ["mWedding 2 Date 01", "mWedding 2 Date 02"],
+    "capitulo": ["mWedding 2 Title 03", "mWedding 2 Title 07", "mWedding 2 Title 04"],
+    "frase": ["mWedding 2 Description 01", "mWedding 2 Description 02"],
+    "quien_habla": ["mWedding Lower3rd 04", "mWedding Lower3rd 06", "mWedding Lower3rd 05", "mWedding Lower3rd 10"],
+    "gracias": ["mWedding 2 Title 06", "mWedding Title 07", "mWedding Title 14"],
+    "firma": ["mWedding 2 Logo"],
+    "icono": ["mWedding Add-on %02d" % k for k in range(1, 11)],
+}
+INTROS = ["mWedding 2 Intro %02d" % k for k in range(1, 8)]     # efectos: van sobre la primera toma (AddEffect)
+
+
+def ranuras(nombre):
+    """Las entradas de TEXTO del macro (InputN que llevan al Text de un Follower o al StyledText de un Text+), en orden."""
+    t = setting("Titles", nombre) or ""
+    return [i for i, _op, _s in re.findall(r'(Input\d+)\s*=\s*InstanceInput\s*\{\s*SourceOp\s*=\s*"([^"]+)",\s*'
+                                            r'Source\s*=\s*"(Text|StyledText)"', t)]
+
+
+def titulo(rol):
+    """El titulo del pack para ese papel (alterna), o None sin pack."""
+    if not instalado():
+        return None
+    hay = set(nombres("Titles"))
+    lista = [n for n in TITULOS.get(rol) or [] if n in hay]
+    if not lista:
+        return None
+    k = _VUELTA.get("t_" + rol, 0)
+    _VUELTA["t_" + rol] = k + 1
+    return lista[k % len(lista)]
+
+
+def pegar_titulo(comp, nombre, textos):
+    """Pega el macro del titulo en el comp de Fusion del clip (el del PNG transparente: NUNCA InsertFusionTitleInto-
+    Timeline, que mete el titulo en V1 empujando todo), lo conecta a la salida y le pone los textos en sus ranuras.
+    Devuelve el macro o None."""
+    texto = setting("Titles", nombre)
+    if not texto or comp is None:
+        return None
+    try:
+        antes = set(comp.GetToolList(False).values()) if comp.GetToolList(False) else set()
+        lua = "comp:Paste(bmd.readstring([==[%s]==]))" % texto
+        comp.Lock()
+        comp.Execute(lua)
+        despues = list((comp.GetToolList(False) or {}).values())
+        nuevo = [t for t in despues if t not in antes]
+        macro = next((t for t in nuevo if t.GetAttrs().get("TOOLS_RegID") in ("MacroOperator", "GroupOperator")),
+                     nuevo[0] if nuevo else None)
+        if macro is None:
+            comp.Unlock()
+            return None
+        for ranura, valor in zip(ranuras(nombre), textos):
+            if valor:
+                macro.SetInput(ranura, str(valor))
+        salida = comp.FindToolByID("MediaOut") or next(
+            (t for t in despues if t.GetAttrs().get("TOOLS_RegID") == "MediaOut"), None)
+        if salida is not None:
+            salida.ConnectInput("Input", macro)
+        comp.Unlock()
+        return macro
+    except Exception:
+        try:
+            comp.Unlock()
+        except Exception:
+            pass
+        return None
+
+
 _VUELTA = {}
 
 
