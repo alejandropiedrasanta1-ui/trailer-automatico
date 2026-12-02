@@ -1251,6 +1251,111 @@ def _auto_clip(items, fecha):
     return [["MAQUILLAJE", "00:00"], ["IGLESIA", _hhmm(inicios[0])], ["FIESTA", _hhmm(inicios[1])]]
 
 
+# (1-dic, la persona: «aplica todo») MOMENTOS QUE PASAN UNA VEZ. CLIP marcaba «vals» en 39 archivos del XV 21-nov; mirados
+# 18, solo los de 19:54-19:57 eran el vals: los demas, retratos, el baile sorpresa y la hora loca (y el armado les ponia
+# el titulo «El vals»). Cada uno queda en su tramo mas denso (UNICOS: minutos); fuera de el, el vals y el primer baile
+# pasan a «baile» (sigue siendo show de baile para el armado) y lo demas se quita. Lo quitado queda en «clave_fuera».
+UNICOS = {"vals": (15, "baile"), "primer baile": (15, "baile"), "pastel": (20, None), "bendicion": (45, None),
+          "anillos": (30, None)}
+
+
+def _claves_unicas(items):
+    """Deja cada momento clave que pasa una vez en su tramo mas denso del dia (contando archivos, con su probabilidad).
+    Cambia it["ia_tomas"] por una copia (el cache no se toca). Devuelve {clave: (desde, hasta)} en minutos del dia."""
+    def minuto(it, t):
+        try:
+            dt = datetime.datetime.fromisoformat(it["hora"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return dt.hour * 60 + dt.minute + dt.second / 60.0 + (dt.date().toordinal() * 1440) + float(t or 0) / 60.0
+    tramos = {}
+    for clave, (ancho, _otra) in UNICOS.items():
+        golpes = []                                   # (minuto, prob, item)
+        for it in items:
+            if it.get("reloj") == "dudoso":
+                continue
+            mejor = {}
+            for x in (it.get("ia_tomas") or {}).get("clave") or []:
+                if len(x) > 2 and x[1] == clave:
+                    m = minuto(it, x[0])
+                    if m is not None and float(x[2] or 0) > mejor.get("p", -1):
+                        mejor = {"m": m, "p": float(x[2] or 0)}
+            if mejor:
+                golpes.append((mejor["m"], mejor["p"], it))
+        if len({id(g[2]) for g in golpes}) < 3:
+            continue                                  # dos o menos: no hay de donde elegir
+        golpes.sort(key=lambda g: g[0])
+        mejor, j, suma = None, 0, 0.0
+        for i in range(len(golpes)):                  # ventana deslizante de «ancho» minutos
+            suma += golpes[i][1]
+            while golpes[i][0] - golpes[j][0] > ancho:
+                suma -= golpes[j][1]
+                j += 1
+            if mejor is None or suma > mejor[0] + 1e-9:
+                mejor = (suma, golpes[j][0], golpes[i][0])
+        _, desde, hasta = mejor
+        tramos[clave] = (desde, hasta)
+    if not tramos:
+        return tramos
+    for it in items:
+        t = it.get("ia_tomas") or {}
+        cl = t.get("clave") or []
+        if not any(len(x) > 1 and x[1] in tramos for x in cl):
+            continue
+        nuevas, fuera = [], list(t.get("clave_fuera") or [])
+        for x in cl:
+            if len(x) > 1 and x[1] in tramos:
+                m = minuto(it, x[0])
+                desde, hasta = tramos[x[1]]
+                if m is not None and not (desde - 2 <= m <= hasta + 2):
+                    fuera.append(list(x))
+                    otra = UNICOS[x[1]][1]
+                    if otra:
+                        nuevas.append([x[0], otra] + list(x[2:]))
+                    continue
+            nuevas.append(x)
+        it["ia_tomas"] = dict(t, clave=nuevas, clave_fuera=fuera)
+    return tramos
+
+
+# (1-dic, la persona: «aplica todo») DETALLES QUE NO SON «GENTE SIN CABEZA». En el XV 21-nov quedaron fuera enteras dos
+# tomas de los preparativos: el vestido colgado con ella de espaldas (CLIP: gente 0,01-0,13) y el peinado con la corona
+# (Gemma: «detalle»). La regla de las caras es para la GENTE; un detalle (vestido, corona, zapatos, anillos) no la lleva.
+DETALLE_GENTE = 0.3                         # CLIP «gente» por debajo de esto: el cuadro es un detalle, no una persona
+DETALLE_MOTIVOS = ("sin_cabeza", "sin_cara")
+
+
+def _detalles(items):
+    """Los instantes que la IA dio por malos SOLO por la regla de las caras («sin cabeza», «sin cara») y que son un
+    detalle pasan a buenos (motivo «detalle»): si CLIP no ve gente en ese cuadro, o si Gemma vio la toma como «detalle»
+    de los PREPARATIVOS. Cambia it["ia"] por una copia (el cache no se toca). Devuelve cuantos instantes cambio."""
+    n = 0
+    for it in items:
+        ia = it.get("ia") or {}
+        inst = ia.get("instantes") or []
+        if it.get("tipo") == "dron" or not inst:
+            continue
+        t = it.get("ia_tomas") or {}
+        gente, paso = t.get("gente") or [], float(t.get("paso") or 0)
+        prepara = "detalle" in (ia.get("etiquetas") or []) and it.get("momento") == "MAQUILLAJE"
+        nuevo, cambio = [], 0
+        for x in inst:
+            if len(x) > 3 and x[2] is False and x[3] in DETALLE_MOTIVOS:
+                g = None
+                if gente:
+                    j = min(len(gente) - 1, int(round(float(x[0]) / paso))) if paso else 0
+                    g = gente[j] if isinstance(gente[j], (int, float)) else None
+                if prepara or (g is not None and g < DETALLE_GENTE):
+                    nuevo.append([x[0], x[1], True, "detalle"] + list(x[4:]))
+                    cambio += 1
+                    continue
+            nuevo.append(x)
+        if cambio:
+            it["ia"] = dict(ia, instantes=nuevo)
+            n += cambio
+    return n
+
+
 def _auto_contenido(items, fecha):
     """El dia en orden se reparte en MAQUILLAJE -> IGLESIA -> FIESTA segun la luz y el color de cada toma (lo mismo que
     ordena las camaras sin hora) y cada corte se lleva al hueco mas grande que tenga cerca: el traslado a la iglesia o
@@ -1434,6 +1539,7 @@ def clasificar(items, base, log=print):
             log("La clasificación guardada era de otro evento (%s): empiezo una nueva." % cfg.get("fecha"))
             cfg = {}
     fecha, avisos = _relojes_basicos(items, cfg.get("ajuste_horas"))
+    _claves_unicas(items)                            # (1-dic) el vals, el pastel, la bendicion: una vez
     z = _normalizador(items)
     inicios = _inicios_validos(cfg) if cfg.get("fecha") == fecha.isoformat() else None
     if cfg.get("fecha") == fecha.isoformat() and cfg.get("momentos") and inicios is None:
@@ -1451,6 +1557,7 @@ def clasificar(items, base, log=print):
         inicios = _inicios_validos({"momentos": _auto([i for i in items if i["reloj"] != "dudoso"] or items, fecha)})
     avisos += _alinear_horas(items, fecha, inicios, z)
     avisos += _sincronizar_por_audio(items)          # (1.5.7) la hora real de una camara con el reloj mal, por el sonido
+    _claves_unicas(items)                            # (1-dic) con las camaras ya en hora
     confiables = [i for i in items if i["reloj"] != "dudoso"]
     if nuevo:                                            # con las camaras ya en hora, los huecos del dia salen mejor
         antes = cfg.get("momentos") if cfg.get("fecha") == fecha.isoformat() else None
@@ -1595,6 +1702,7 @@ def clasificar(items, base, log=print):
                       "pueden verse lavados. Para la mejor calidad, graba sin HDR (iPhone: Ajustes > Cámara > Grabar "
                       "video > Video HDR apagado)." % (len(hdr), "s" if len(hdr) > 1 else "",
                                                      ", ".join(sorted({it["hdr"] for it in hdr}))))
+    _detalles(items)                                 # (1-dic) un detalle no es «gente sin cabeza»
     inutiles = [(it, _razon(it)) for it in items if it["nombre"].upper() not in excep]
     inutiles = [(it, r) for it, r in inutiles if r is not None]
     if len(inutiles) > PARTE_IA_MAX * len(items):      # si dijera que casi nada sirve: solo las peores
@@ -2252,7 +2360,11 @@ def _ver_con_ia(cache, lista, log):
 
 
 MIRADAS_MAX = 20                 # (1.6.0) fotos que la IA revisa por la mirada (las candidatas a la final y la intro)
-MIRADAS_MP_MAX = 150             # (1.9.28) y con MediaPipe (gestos.py), que es rapido y no usa la GPU
+# (1.9.28) y con MediaPipe (gestos.py), que es rapido y no usa la GPU. (1-dic, «aplica todo») antes 150 candidatas: en el
+# XV 21-nov quedaban 193 fotos sin revisar (y en las 150, 18 con los ojos cerrados). Ahora TODAS las fotos: las
+# candidatas primero y luego el resto (sin cara, MediaPipe no hace nada). MEDIDO: 193 mas en 19 s, una sola vez, y 8 mas
+# con los ojos cerrados (26). El modo liviano lo deja en 150 (rendimiento.aplicar)
+MIRADAS_MP_MAX = 2000
 
 
 def _miradas_con_ia(cache, lista, log):
@@ -2279,7 +2391,12 @@ def _miradas_con_ia(cache, lista, log):
     except Exception:
         con_mp = False
     if con_mp:
-        falta = [(d, r) for d, r in cand[:MIRADAS_MP_MAX] if (d.get("mirada") or {}).get("fuente") != "mediapipe"]
+        # las candidatas primero (las de siempre), luego las demas fotos (las caras no viven en el cache: sin cara,
+        # gestos.mirada_foto devuelve «no_se_ve» enseguida)
+        vistos = {id(d) for d, _ in cand}
+        resto = sorted(((d, r) for d, r in fotos if id(d) not in vistos), key=lambda p: -(p[0].get("nitidez") or 0))
+        falta = [(d, r) for d, r in (cand + resto)[:MIRADAS_MP_MAX]
+                 if (d.get("mirada") or {}).get("fuente") != "mediapipe"]
         if falta:
             import time
             t0 = time.time()

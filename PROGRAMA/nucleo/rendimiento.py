@@ -191,6 +191,7 @@ def aplicar(log=None):
     try:
         import analizar_material
         analizar_material.VIDEOS_A_LA_VEZ = 2
+        analizar_material.MIRADAS_MP_MAX = 150      # (1-dic) ojos cerrados: solo las candidatas, como antes
     except Exception:
         pass
     # (30-nov, MEDIDO en esta PC con 6 GB de video libres) el liviano analizaba en 2 min 17 s pero con el procesador al
