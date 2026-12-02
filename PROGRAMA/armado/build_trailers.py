@@ -3760,7 +3760,8 @@ def sfx_propios(mp, root):
     return res
 
 
-ESTAB_PARALELO = 8           # planos que se miden a la vez (ffmpeg con la GPU + numpy; DaVinci no se toca mientras)
+ESTAB_MAX_S = 20.0           # (2-dic) planos más largos no se estabilizan (keyframe por cuadro: Fusion se ahogaba)
+ESTAB_PARALELO = 8          # planos que se miden a la vez (ffmpeg con la GPU + numpy; DaVinci no se toca mientras)
 #                              (18-nov, medido: 4 a la vez con el procesador 1,0 s por plano; 8 con la tarjeta, ~0,45)
 
 
@@ -3956,8 +3957,12 @@ def estabilizar(puestos, fps=24, limite_s=None):
     except Exception as ex:
         aviso("No se pudo cargar el estabilizador (%s)" % ex)
         return 0
+    # (2-dic, VISTO 3 veces en la línea de 30 min: DaVinci «sin responder» en este paso hasta que el vigía lo cerraba;
+    # esa línea lleva momentos en vivo ENTEROS de hasta 7 min y el Transform lleva un keyframe por cuadro: ~11.000 por
+    # curva en un plano así, y Fusion se ahogaba. La de 3 min, 11 planos cortos en 5 s) solo planos de hasta
+    # ESTAB_MAX_S: lo largo (un discurso, un baile entero) queda como se grabó
     orden = [(p, x) for p, x in puestos if (p.get("estabilizar") or _tiembla(p, fps)) and p["tipo"] != "foto"
-             and not p.get("vestido") and not _lento_de_verdad(p)]
+             and not p.get("vestido") and not _lento_de_verdad(p) and p["dur_f"] / float(fps) <= ESTAB_MAX_S]
     if not orden:
         return 0
     t0 = time.time()
