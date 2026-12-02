@@ -49,6 +49,20 @@ Item {
     // (1.7.8) las filas se ACTUALIZAN en su sitio (ListModel.set): con la lista directa todo se rehacia y nada se animaba
     ListModel { id: mPasos }
     ListModel { id: mVers }
+    // (1.9.43, la persona: «que tenga animaciones o análisis reales de lo que realmente está haciendo») «Lo que hace
+    // ahora»: cada hecho real del armado (trailer_xv.FEED) entra arriba deslizándose; los de antes bajan
+    ListModel { id: mFeed }
+    property int _ultimoFeed: 0
+    onEventosChanged: {
+        var f = (eventos && eventos.feed) || []
+        if (!f.length) { if (mFeed.count) mFeed.clear(); _ultimoFeed = 0; return }
+        var nuevos = f.filter(function (x) { return x.id > raiz._ultimoFeed })
+        for (var k = nuevos.length - 1; k >= 0; k--)
+            mFeed.insert(0, { "fid": nuevos[k].id, "icono": nuevos[k].icono, "texto": nuevos[k].texto, "hora": nuevos[k].hora })
+        if (nuevos.length) _ultimoFeed = nuevos[0].id
+        while (mFeed.count > 7) mFeed.remove(mFeed.count - 1)
+    }
+    readonly property bool conFeed: final === "" && mFeed.count > 0
     function _norm(o, campos) { var r = {}; for (var k in campos) r[k] = (o && o[k] !== undefined && o[k] !== null) ? o[k] : campos[k]; return r }
     function _sync(m, l, campos) {
         l = l || []
@@ -529,13 +543,89 @@ Item {
             style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.35)
         }
 
-        EscenaTomas { anchors.fill: parent; clave: "analizar" }
-        EscenaIA { anchors.fill: parent; clave: "ia" }
-        EscenaArmar { anchors.fill: parent; clave: "armar" }
-        EscenaRender { anchors.fill: parent; clave: "render" }
-        EscenaMaster { anchors.fill: parent; clave: "master" }
-        EscenaRevisar { anchors.fill: parent; clave: "revisar" }
+        property real anchoFeed: raiz.conFeed ? Math.min(raiz.px(560), width * 0.32) : 0
+        Behavior on anchoFeed { NumberAnimation { duration: 520; easing.type: Easing.OutQuint } }
+        Item {
+            id: escenario
+            width: parent.width - centro.anchoFeed; height: parent.height
+            EscenaTomas { anchors.fill: parent; clave: "analizar" }
+            EscenaIA { anchors.fill: parent; clave: "ia" }
+            EscenaArmar { anchors.fill: parent; clave: "armar" }
+            EscenaRender { anchors.fill: parent; clave: "render" }
+            EscenaMaster { anchors.fill: parent; clave: "master" }
+            EscenaRevisar { anchors.fill: parent; clave: "revisar" }
+        }
         EscenaFinal { anchors.fill: parent; clave: "final" }
+        FeedVivo {
+            x: escenario.width; width: centro.anchoFeed; height: parent.height
+            opacity: raiz.conFeed ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 400 } }
+        }
+    }
+
+    // ------------------------------------------------------------------ «Lo que hace ahora» (1.9.43)
+    component FeedVivo: Item {
+        id: fv
+        clip: true
+        Rectangle { x: 0; y: raiz.px(30); width: 1; height: parent.height - raiz.px(60); color: Qt.rgba(1, 1, 1, 0.08) }
+        Row {
+            x: raiz.px(30); y: raiz.px(32); spacing: raiz.px(12)
+            Rectangle {                          // el punto que late: esta trabajando
+                anchors.verticalCenter: parent.verticalCenter
+                width: raiz.px(12); height: width; radius: width / 2; color: raiz.oro
+                SequentialAnimation on opacity { running: raiz.vivo && raiz.conFeed; loops: Animation.Infinite
+                    NumberAnimation { to: 0.25; duration: 700; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine } }
+            }
+            Text { text: "LO QUE HACE AHORA"; color: raiz.oro; font.family: raiz.familia; font.pixelSize: raiz.px(21)
+                font.weight: Font.Bold; font.letterSpacing: raiz.px(4) }
+        }
+        ListView {
+            id: lista
+            x: raiz.px(24); y: raiz.px(84); width: parent.width - raiz.px(48); height: parent.height - raiz.px(110)
+            model: mFeed
+            spacing: raiz.px(12)
+            interactive: false
+            add: Transition { ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 380; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "x"; from: raiz.px(60); to: 0; duration: 480; easing.type: Easing.OutQuint } } }
+            addDisplaced: Transition { NumberAnimation { properties: "y"; duration: 420; easing.type: Easing.OutCubic } }
+            removeDisplaced: Transition { NumberAnimation { properties: "y"; duration: 300 } }
+            delegate: Rectangle {
+                width: lista.width
+                height: filaF.implicitHeight + raiz.px(28)
+                radius: raiz.px(18)
+                readonly property bool primero: index === 0
+                color: primero ? Qt.rgba(0.89, 0.69, 0.31, 0.12) : Qt.rgba(1, 1, 1, 0.035)
+                border.width: 1; border.color: primero ? Qt.rgba(0.89, 0.69, 0.31, 0.55) : Qt.rgba(1, 1, 1, 0.07)
+                opacity: 1 - Math.min(0.55, index * 0.09)
+                Behavior on color { ColorAnimation { duration: 400 } }
+                Behavior on border.color { ColorAnimation { duration: 400 } }
+                Row {
+                    id: filaF
+                    x: raiz.px(16); anchors.verticalCenter: parent.verticalCenter
+                    spacing: raiz.px(14)
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: raiz.px(46); height: width; radius: width / 2
+                        color: primero ? raiz.oro : Qt.rgba(1, 1, 1, 0.08)
+                        Behavior on color { ColorAnimation { duration: 400 } }
+                        Image { anchors.centerIn: parent; width: parent.width * 0.56; height: width; smooth: true
+                            source: "image://icono/" + model.icono + "/" + (primero ? "1A1407" : "E2B04F") + "/" + Math.round(width)
+                            sourceSize: Qt.size(width * 3, height * 3) }
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: lista.width - raiz.px(16) * 2 - raiz.px(46) - raiz.px(14) - horaF.width - raiz.px(10)
+                        text: model.texto; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
+                        color: primero ? "#FFFFFF" : "#D9D4CA"; font.family: raiz.familia; font.pixelSize: raiz.px(25)
+                        font.weight: primero ? Font.DemiBold : Font.Normal
+                    }
+                    Text { id: horaF; anchors.verticalCenter: parent.verticalCenter; text: model.hora
+                        color: "#8C877E"; font.family: raiz.familia; font.pixelSize: raiz.px(20) }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ piezas de las escenas
@@ -580,17 +670,76 @@ Item {
     // palomeado segun el avance REAL del paso («37 de 90»), y la franja de luz se queda donde va el analisis
     component EscenaTomas: Escena {
         id: es
-        readonly property int cols: 8
-        readonly property int filas: Math.max(1, Math.min(3, Math.floor((height - raiz.px(110)) / raiz.px(170))))
+        readonly property int cols: raiz.conFeed ? 6 : 8
+        // (1.9.43) tu día por momentos, cuando el análisis lo cuenta («MAQUILLAJE 48 fotos | 8 videos…»)
+        readonly property var mo: raiz.eventos.momentos || null
+        property real arriba: mo ? raiz.px(190) : 0
+        Behavior on arriba { NumberAnimation { duration: 520; easing.type: Easing.OutQuint } }
+        readonly property int filas: Math.max(1, Math.min(3, Math.floor((height - raiz.px(110) - arriba) / raiz.px(170))))
         readonly property int n: cols * filas
         readonly property real hueco: raiz.px(16)
         readonly property real tw: (width - raiz.px(72) - (cols - 1) * hueco) / cols
-        readonly property real th: Math.min(tw * 9 / 16, (height - raiz.px(110) - (filas - 1) * hueco) / filas)
-        // cuantas van: el avance real (sin cuenta: ninguna palomeada)
-        readonly property real hechas: raiz.pctActivo >= 0 ? raiz.pctActivo * n : 0
+        readonly property real th: Math.min(tw * 9 / 16, (height - raiz.px(110) - arriba - (filas - 1) * hueco) / filas)
+        // cuantas van: el avance real (sin cuenta: ninguna palomeada; con el día ya contado, todas)
+        readonly property real hechas: mo ? n : (raiz.pctActivo >= 0 ? raiz.pctActivo * n : 0)
+        Row {
+            id: dia
+            x: raiz.px(36); y: raiz.px(30)
+            width: es.width - raiz.px(72)
+            spacing: raiz.px(18)
+            visible: !!es.mo
+            opacity: es.mo ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 500 } }
+            readonly property var claves: ["MAQUILLAJE", "IGLESIA", "FIESTA"].filter(function (k) { return es.mo && es.mo[k] })
+            readonly property real totalMin: claves.reduce(function (a, k) { return a + (es.mo[k].min || 0) }, 0)
+            Repeater {
+                model: dia.claves
+                Rectangle {
+                    id: tm
+                    readonly property var d: es.mo[modelData]
+                    readonly property color tono: ({ "MAQUILLAJE": "#B48CF2", "IGLESIA": "#4FD39A", "FIESTA": "#F28CB8" })[modelData]
+                    readonly property string hora: (raiz.eventos.horas || {})[modelData] || ""
+                    width: (dia.width - dia.spacing * (dia.claves.length - 1)) / Math.max(1, dia.claves.length)
+                    height: raiz.px(150); radius: raiz.px(20)
+                    color: Qt.rgba(1, 1, 1, 0.04); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.09)
+                    // entra escalonada y los números cuentan hasta lo real
+                    property real k: 0
+                    Component.onCompleted: entraTm.start()
+                    SequentialAnimation { id: entraTm
+                        PauseAnimation { duration: index * 140 }
+                        NumberAnimation { target: tm; property: "k"; from: 0; to: 1; duration: 900; easing.type: Easing.OutCubic } }
+                    opacity: Math.min(1, k * 2)
+                    transform: Translate { y: (1 - Math.min(1, tm.k * 1.6)) * raiz.px(24) }
+                    Row {
+                        x: raiz.px(22); y: raiz.px(20); spacing: raiz.px(12)
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: raiz.px(14); height: width; radius: width / 2; color: tm.tono }
+                        Text { text: modelData.charAt(0) + modelData.slice(1).toLowerCase(); color: "#FFFFFF"
+                            font.family: raiz.familia; font.pixelSize: raiz.px(28); font.weight: Font.Bold }
+                        Text { anchors.verticalCenter: parent.verticalCenter; visible: tm.hora !== ""; text: "desde " + tm.hora
+                            color: "#9C978E"; font.family: raiz.familia; font.pixelSize: raiz.px(21) }
+                    }
+                    Text {
+                        x: raiz.px(22); y: raiz.px(62)
+                        text: Math.round(tm.d.fotos * tm.k) + " fotos  ·  " + Math.round(tm.d.videos * tm.k) + " videos" +
+                              (tm.d.dron ? "  ·  " + tm.d.dron + " dron" : "")
+                        color: "#D9D4CA"; font.family: raiz.familia; font.pixelSize: raiz.px(24)
+                    }
+                    // cuánto video tiene ese momento, comparado con todo el día
+                    Rectangle {
+                        x: raiz.px(22); y: tm.height - raiz.px(36); width: tm.width - raiz.px(44); height: raiz.px(8)
+                        radius: height / 2; color: Qt.rgba(1, 1, 1, 0.08)
+                        Rectangle { height: parent.height; radius: height / 2; color: tm.tono
+                            width: parent.width * tm.k * (dia.totalMin > 0 ? tm.d.min / dia.totalMin : 0) }
+                    }
+                    Text { anchors.right: parent.right; anchors.rightMargin: raiz.px(22); y: tm.height - raiz.px(66)
+                        text: (tm.d.min * tm.k).toFixed(1).replace(".", ",") + " min de video"
+                        color: "#9C978E"; font.family: raiz.familia; font.pixelSize: raiz.px(20) }
+                }
+            }
+        }
         Item {
             id: rej
-            x: raiz.px(36); y: (es.height - height) / 2 - raiz.px(20)
+            x: raiz.px(36); y: es.arriba + (es.height - es.arriba - height) / 2 - raiz.px(20)
             width: es.width - raiz.px(72); height: es.filas * es.th + (es.filas - 1) * es.hueco
             Repeater {
                 model: es.n

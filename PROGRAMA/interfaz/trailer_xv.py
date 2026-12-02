@@ -6362,8 +6362,69 @@ def app():
                     ev["revisiones"] = (ev["revisiones"] + [{"texto": texto[:110], "ok": bool(bien)}])[-7:]
                     cambio = True
                     break
+            # (1.9.43, la persona: «la página de armado pule más, que tenga animaciones o análisis reales de lo que
+            # realmente está haciendo, más interactivo») tu día por momentos, las horas y «Lo que hace ahora»
+            a = re.match(r"^(MAQUILLAJE|IGLESIA|FIESTA)\s+(\d+) fotos \|\s*(\d+) videos \(\s*(\d+) dron\) \|\s*([\d.]+) min", s)
+            if a:
+                ev.setdefault("momentos", {})[a.group(1)] = {"fotos": int(a.group(2)), "videos": int(a.group(3)),
+                                                            "dron": int(a.group(4)), "min": float(a.group(5))}
+                cambio = True
+            a = re.match(r"^Clasificaci[oó]n automatica creada.*?\):\s*(.+)$", s)
+            if a:
+                ev["horas"] = dict((k, v) for k, v in re.findall(r"(MAQUILLAJE|IGLESIA|FIESTA) (\d{1,2}:\d{2})", a.group(1)))
+                cambio = True
+            dicho = self._feed_de(s)
+            if dicho:
+                ev["n_feed"] = ev.get("n_feed", 0) + 1
+                icono, texto = dicho
+                ev["feed"] = ([{"id": ev["n_feed"], "icono": icono, "texto": texto, "hora": time.strftime("%H:%M")}]
+                              + ev.get("feed", []))[:8]
+                cambio = True
             if cambio:
                 t.poner_eventos(ev)
+
+        # (1.9.43) lo que se cuenta en «Lo que hace ahora»: (patron, icono, como se dice). Solo hechos reales del armado
+        FEED = (
+            (r"^Recuperé el análisis de (\d+) archivos", "check", lambda m: "Ya conocía tus %s archivos: no los vuelvo a analizar" % m[0]),
+            (r"^Material YA ANALIZADO: (\d+) videos y (\d+) fotos", "video", lambda m: "%s videos y %s fotos listos para armar" % m),
+            (r"^Personas reconocidas en (\d+) archivos.*?: (\d+) personas distintas", "corazon",
+             lambda m: "Reconocí %s personas en %s archivos" % (m[1], m[0])),
+            (r"^Clasificaci[oó]n automatica creada.*?\):\s*(.+)$", "reloj", lambda m: "Ordené tu día: " + " · ".join("%s %s" % (k.lower(), h) for k, h in
+                                                       re.findall(r"(MAQUILLAJE|IGLESIA|FIESTA) (\d{1,2}:\d{2})", m[0]))),
+            (r"La IA local dejó fuera (\d+) tomas que no sirven: (.+?\.\w{2,4}) \((.+?)\)", "x",
+             lambda m: "Dejé fuera %s: %s" % (m[1], m[2])),
+            (r"^Midiendo el ruido de (\d+) videos", "onda", lambda m: "Midiendo el ruido de %s videos" % m[0]),
+            (r"^Liberando memoria para armar: cierro (.+?) \(", "refrescar", lambda m: "Cerré %s para ir más rápido" % m[0]),
+            (r"^(1min|3min|15min|30min): APERTURA (\d+), MAQUILLAJE (\d+), IGLESIA (\d+), FIESTA (\d+)", "pelicula",
+             lambda m: "Plan de %s min: %d planos" % (m[0].replace("min", ""), sum(int(x) for x in m[1:]))),
+            (r"^Proyecto nuevo de DaVinci para (.+?):", "claqueta", lambda m: "Proyecto nuevo en DaVinci: %s" % m[0]),
+            (r"plantilla: (\d+) tomas repetidas o aéreas de más cambiadas", "refrescar",
+             lambda m: "Cambié %s tomas repetidas por otras de tu evento" % m[0]),
+            (r"plantilla: (\d+) huecos, .*?\((\d+) tomas distintas\)", "pelicula",
+             lambda m: "Llené %s huecos de la plantilla con %s tomas distintas" % m),
+            (r"plantilla: temblor medido en (\d+) tomas.*?; (\d+) en cámara lenta", "onda",
+             lambda m: "%s tomas estabilizadas · %s en cámara lenta" % m),
+            (r"plantilla: (\d+) de \d+ speed ramps", "brillo", lambda m: "%s speed ramps como la referencia" % m[0]),
+            (r"plantilla: (\d+) líneas de caption", "texto", lambda m: "%s textos como la referencia" % m[0]),
+            (r"^(?:.+ - )?(.+?) lista: (\d+) (?:clips|planos)", "check", lambda m: "%s armada: %s planos" % (re.sub(r" Horizontal$", "", m[0].title()), m[1])),
+            (r"^Renderizando (\d+) timelines?", "pelicula", lambda m: "Renderizando %s video%s" % (m[0], "" if m[0] == "1" else "s")),
+            (r"^Fin del render en (\d+) s", "check", lambda m: "Render listo en %d min" % max(1, round(int(m[0]) / 60.0))),
+            (r"^Audio masterizado: .*?ahora ([-\d.]+) LUFS", "onda", lambda m: "Audio nivelado a %s LUFS" % m[0]),
+            (r"^LISTO: (.+?)\.(?:mov|mp4) ya está terminado", "check", lambda m: "Terminado: %s" % m[0]),
+            (r"^Revision con IA de .*?: nada fuera de lugar", "check", lambda m: "La IA revisó el video: todo en su sitio"),
+            (r"^DaVinci se cerró o dejó de responder", "refrescar", lambda m: "DaVinci se cerró: lo abrí otra vez y sigo"),
+        )
+
+        def _feed_de(self, s):
+            """(icono, texto) de una linea del armado para «Lo que hace ahora», o None."""
+            for patron, icono, decir in self.FEED:
+                a = re.search(patron, s)
+                if a:
+                    try:
+                        return icono, decir(a.groups())[:120]
+                    except Exception:
+                        return None
+            return None
 
         def _linea(self, m):
             self.registro.appendPlainText(m)
