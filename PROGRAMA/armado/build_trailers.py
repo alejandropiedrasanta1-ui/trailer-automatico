@@ -6513,6 +6513,34 @@ def sanear_pool(mp, pool, items):
 
 
 # ------------------------------------------------------------------ todo junto
+# (2-dic, la persona: «se queda pensando y no hace nada… que sea más realista de lo que está haciendo exactamente»)
+# Cada paso de cada versión se anota con lo que tardó (si pasa de FASE_MIN_S) y, mientras dura, el hilo «fases» avisa
+# cada FASE_AVISO_S en qué está: el registro y la ventana dicen QUÉ espera, no solo «DaVinci tarda en responder».
+FASE_MIN_S, FASE_AVISO_S = 4.0, 30.0
+_FASE = {"nombre": "", "t0": 0.0, "version": "", "avisado": 0.0, "fin": False, "tiempos": []}
+
+
+def fase(texto, version=None):
+    ahora = time.time()
+    if _FASE["nombre"]:
+        dur = ahora - _FASE["t0"]
+        _FASE["tiempos"].append((_FASE["version"], _FASE["nombre"], round(dur, 1)))
+        if dur >= FASE_MIN_S:
+            print("   %s: %s en %s." % (_FASE["version"], _FASE["nombre"], _min_seg(dur)))
+    if version is not None:
+        _FASE["version"] = rutas.nombre_video(version) if version else ""
+    _FASE.update(nombre=texto, t0=ahora, avisado=ahora)
+
+
+def _vigilar_fases():
+    while not _FASE["fin"]:
+        time.sleep(2.0)
+        n = _FASE["nombre"]
+        if n and not _FASE["fin"] and time.time() - _FASE["avisado"] >= FASE_AVISO_S:
+            _FASE["avisado"] = time.time()
+            print("   %s: sigue %s (%s)…" % (_FASE["version"], n, _min_seg(time.time() - _FASE["t0"])))
+
+
 def main():
     pm = resolve.GetProjectManager()
     project = pm.GetCurrentProject()
@@ -6995,6 +7023,7 @@ def main():
             if viejos:
                 tl.DeleteClips(viejos, False)
 
+        fase("eligiendo la voz original y los momentos en vivo", nombre)
         voces_plan = []
         try:                                    # la voz original (pastor, brindis, discursos): donde va cada una
             elegidas_v = elegir_voces(items, ver["sufijo"], zonas, fps, plan.accidentales)
@@ -7042,6 +7071,7 @@ def main():
             elif de_resp or len(con_pos) < min(VOCES.get(ver["sufijo"], 1), VOZ_MINIMO.get(ver["sufijo"], 1)):
                 print("%s: voz original: %d fragmento%s (%d de respaldo): en el material no hay más discursos de "
                       "corrido que se entiendan." % (nombre, len(con_pos), "" if len(con_pos) == 1 else "s", de_resp))
+        fase("encuadrando a quien habla y las aéreas")
         marcar_acercados(zonas)
         try:                                     # (1.8.7) quien habla, enfocado; las aereas, centradas en lo importante
             n_c, n_a = enfocar(zonas, fps)
@@ -7064,11 +7094,13 @@ def main():
                         secuencia.append((pf, pos + off, q))
                 pos += p["dur_f"]
         secuencia.sort(key=lambda t: t[1])
+        fase("poniendo %d planos en la línea de DaVinci" % len(secuencia))
         puestos = colocar(mp, secuencia, pool, fps)
         info["clips"] = len(puestos)
         if len(puestos) < len(secuencia):
             aviso("%s: se pidieron %d clips y se colocaron %d." % (nombre, len(secuencia), len(puestos)))
 
+        fase("midiendo el ruido y el color de cada plano")
         grupo = grupos.get(ver["grupo"])
         try:                                    # ruido de cada video de esta version (cada video se mide una sola vez)
             sin_medir = [(p["item"]["ruta"], p["item"].get("dur")) for p, _ in puestos
@@ -7103,6 +7135,7 @@ def main():
             except Exception as ex:
                 guardia = None
                 aviso("%s: no se pudo medir el color de los planos (%s); va el color calculado." % (nombre, ex))
+        fase("poniendo ruido, nitidez y color en %d planos" % len(puestos))
         for p, x in puestos:                    # llenar cuadro, color del momento, grupo, ruido e igualacion
             try:                                # fotos 3:2 o videos 4:3 llenan el 16:9 sin franjas negras
                 if not x.SetProperties({"Scaling": resolve.SCALE_FILL}):
@@ -7169,12 +7202,14 @@ def main():
         info["fotos_relleno"] = sum(1 for p, _ in puestos if p.get("relleno"))
         if not VERTICAL:                                # lo vertical, entero y con los lados llenos
             info["verticales_enteros"] = vestir_verticales(puestos)
+        fase("estabilizando las tomas que tiemblan")
         info["estabilizados"] = estabilizar(puestos, fps)
         if VERTICAL:                                    # (1.9.1) lo horizontal en 9:16: la franja de lo importante
             try:
                 info["horizontales_9_16"] = adaptar_vertical(puestos, fps, items)
             except Exception as ex:
                 aviso("%s: no se pudo encuadrar lo horizontal en 9:16 (%s); queda al centro." % (nombre, ex))
+        fase("intro, acercamientos y transiciones")
         if INTRO_FUSION:                                # (1.9.0) la intro «Zoom» (Continuo): cada foto se aleja parejo
             info["intro_zoom"] = zoom_rapido(puestos)   # (1.9.28) y las de Destello y B/N, su comp por foto
         if ENFOQUE_CINE:
@@ -7186,6 +7221,7 @@ def main():
         DATOS_PACK.update(nombres=NOMBRE_XV or perfil.get("titulo", "").replace("{nombre}", "").strip(), fecha=f,
                           lugar=(FECHA_LUGAR.split("·")[-1].strip() if "·" in FECHA_LUGAR else FECHA_LUGAR),
                           subtitulo=(perfil.get("frase") or "").replace("{nombre}", NOMBRE_XV).strip())
+        fase("poniendo los títulos y textos")
         info["titulos"] = titulos(tl, ver, fps, fecha_txt, perfil, f.year)
         info["textos_plantilla"] = textos_plantilla(tl, perfil)
         if VERTICAL:                                    # los titulos de la plantilla, enteros dentro del 9:16
@@ -7216,6 +7252,7 @@ def main():
                  for z, v in (perfil.get("capitulos") or {}).items()})
         except Exception as ex:
             aviso("%s: no se pudieron guardar los capitulos (%s)" % (nombre, ex))
+        fase("capítulos listos; whoosh, efectos de sonido y luces")
         info["whoosh"] = whooshes(tl, mp, zonas, fps, whoosh, ver["seg"] >= LARGO_DESDE_SEG,
                                   extra=[c for k, c in sorted((propios or {}).items())
                                          if re.search(r"whoosh|woosh|swoosh|transici", k, re.I)])
@@ -7281,6 +7318,7 @@ def main():
                                                      propios, print, evitar=tramos_voz)
         except Exception as ex:
             aviso("%s: no se pudieron poner los SFX de emoción (%s)" % (nombre, ex))
+        fase("el nombre detrás de la persona")
         try:                                     # (17-nov) el nombre DETRAS de la persona (recorte local, sin Mascara
             pd_mod = _modulo("persona_delante")  # Magica): solo si tapa una parte de las letras; en 9:16 aun no
             if pd_mod.activo() and not VERTICAL:
@@ -7296,6 +7334,7 @@ def main():
         except Exception as ex:
             aviso("%s: no se pudo poner el texto detrás de la persona (%s)" % (nombre, ex))
         voces = []
+        fase("voces y mezcla del sonido")
         try:                                     # la palabra del pastor, brindis y discursos sobre la musica
             voces = poner_voces(tl, mp, pool, voces_plan, fps)
             info["voces"] = ["%s%s %.0f s%s%s «%s»" % ("" if v.get("papel", "historia") == "historia"
@@ -7337,6 +7376,7 @@ def main():
         except Exception as ex:
             aviso("%s: no se pudo bajar la musica bajo la voz (%s)" % (nombre, ex))
 
+        fase("dejando el render en cola y la plantilla editable")
         total_f = int(ver["seg"] * fps)
         tl.SetMarkInOut(st, st + total_f - 1, "all")
         if ENCOLAR_RENDER:
@@ -7392,6 +7432,7 @@ def main():
             print("   ruido quitado segun cada toma: %s" % info["ruido"])
         if info.get("nitidez_fuerte") and rd.nitidez_activa():
             print("   nitidez fuerte en %d planos un poco blandos (los demas, la media)" % info["nitidez_fuerte"])
+        fase("guardando el proyecto")
         if _motor_c is not None and not DRY_RUN:     # (2-dic) guardada en DaVinci y anotada: un corte ya no la pierde
             try:
                 pm.SaveProject()
@@ -7402,5 +7443,12 @@ def main():
 
 
 if not globals().get("SOLO_DEFINIR"):     # (18-nov) receta.tramos_fuera usa las cuentas (Planificador.vista) sin armar nada
-    main()
+    if not DRY_RUN:
+        import threading as _th_fases
+        _th_fases.Thread(target=_vigilar_fases, daemon=True, name="fases").start()
+    try:
+        main()
+    finally:
+        fase("")                              # el ultimo paso anotado y el hilo se calla
+        _FASE["fin"] = True
 result = reporte
