@@ -5,7 +5,7 @@ el armado y el análisis de las plantillas nuevas y actuales; tiene hasta intros
 usa esas, ni captions feos, usa esos») Los packs de efectos de DaVinci que la persona tiene (MotionVFX mWedding y
 mWedding 2: transiciones, titulos y efectos de Fusion en .drfx), instalados en la carpeta de plantillas de Fusion de
 DaVinci (%APPDATA%/Blackmagic Design/DaVinci Resolve/Support/Fusion/Templates). LICENCIA de la persona: viven en
-E:/.../PLUGINS (en .gitignore), nunca van al repositorio ni a los instaladores; en otra PC sin el pack todo sigue con
+PROGRAMA/plugins (en .gitignore), nunca van al repositorio ni a los instaladores; en otra PC sin el pack todo sigue con
 lo de siempre (Cross Dissolve, los PNG propios).
 
 Transiciones (Timeline item AddTransition, categoria «fusion», el nombre del .setting):
@@ -439,8 +439,10 @@ def carpetas_packs():
     """Donde viven los packs de video de la persona (PLUGINS: fuera del repo). TRAILER_PACKS_DIR, DATOS/packs (en el
     programa instalado, un enlace a PLUGINS) y, desde el codigo, la carpeta PLUGINS al lado de PROGRAMA."""
     import rutas
+    # (1.9.40) la carpeta vive en PROGRAMA/plugins (la raiz solo lleva PROGRAMA y 3 INSTALADORES); PLUGINS en la raiz,
+    # por si queda de antes
     out = [os.environ.get("TRAILER_PACKS_DIR") or "", os.path.join(rutas.DATOS, "packs"),
-           os.path.join(os.path.dirname(rutas.PROGRAMA), "PLUGINS")]
+           os.path.join(rutas.PROGRAMA, "plugins"), os.path.join(os.path.dirname(rutas.PROGRAMA), "PLUGINS")]
     return [c for c in out if c and os.path.isdir(c)]
 
 
