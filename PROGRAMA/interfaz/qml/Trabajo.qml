@@ -32,6 +32,7 @@ Item {
     property string final: ""         // "" trabajando · "ok" · "aviso" · "error"
     property string finalTexto: ""
     signal cancelarClic()
+    signal abrirArchivo(string ruta)  // (1.9.38) la hoja REVISAR: la abre Python con el visor de fotos
     function px(v) { return Math.round(v * escala) }
     readonly property bool quieto_: typeof quieto !== "undefined" && quieto
     readonly property bool vivo: raiz.visible && !quieto_
@@ -79,6 +80,28 @@ Item {
     readonly property var titulos: ({ "analizar": "Mirando tu material", "ia": "La IA revisa cada toma",
                                       "armar": "Armando en DaVinci", "render": "Renderizando tus videos",
                                       "master": "Masterizando el audio", "revisar": "Revisión final" })
+    // (1.9.38, la persona pidio «que cada paso diga qué hace») lo que hace el paso, en una linea, bajo el titulo
+    readonly property var explica: ({
+        "analizar": "Ordena el día por la hora de cada toma y deja fuera lo desenfocado, quemado o movido",
+        "ia": "Busca los momentos clave, las emociones y quién habla; elige la cámara lenta y la intro",
+        "armar": "Arma cada versión en DaVinci: capítulos, cortes al ritmo, títulos, color y foto final",
+        "render": "DaVinci exporta cada video en MOV H.265",
+        "master": "Lleva el volumen de cada video a -14 LUFS (YouTube e Instagram)",
+        "revisar": "Revisa imagen, audio y tomas al revés del video terminado" })
+    readonly property int numeroPaso: {
+        for (var i = 0; i < pasos.length; i++) if (pasos[i].estado === "activo") return i + 1
+        return 0
+    }
+    readonly property string queHace: final !== "" || numeroPaso === 0 ? ""
+        : "Paso " + numeroPaso + " de " + pasos.length + "  ·  " + (explica[escena] || "")
+    // cuanto le falta al paso que corre, por su avance REAL (pct) y lo que lleva; sin avance medible, nada
+    readonly property string faltaPaso: {
+        if (final !== "" || !pasoActivo || !(pasoActivo.desde > 0)) return ""
+        var p = pasoActivo.pct
+        if (p === undefined || p < 0.05 || p >= 1) return ""
+        var resta = (ahoraMs - pasoActivo.desde) * (1 - p) / p / 60000
+        return resta < 1 ? "este paso: menos de 1 min" : "este paso: faltan ~" + Math.round(resta) + " min"
+    }
     readonly property string tituloAhora: final === "ok" ? "¡Tus videos están listos!"
                                           : final === "aviso" ? "Listo, revisa los videos"
                                           : final === "error" ? (finalTexto || "Se detuvo")
@@ -222,6 +245,15 @@ Item {
                     NumberAnimation { target: tituloY; property: "y"; from: raiz.px(16); to: 0; duration: 380; easing.type: Easing.OutQuint }
                 }
             }
+            Text {
+                id: queHace
+                visible: text !== ""
+                width: parent.width; elide: Text.ElideRight
+                text: raiz.queHace
+                color: raiz.tenue; font.family: raiz.familia; font.pixelSize: px(28)
+                onTextChanged: if (!raiz.quieto_) entraQue.restart()
+                NumberAnimation on opacity { id: entraQue; running: false; from: 0; to: 1; duration: 320; easing.type: Easing.OutCubic }
+            }
             Row {
                 spacing: px(16)
                 opacity: raiz.ahora && raiz.final === "" ? 1 : 0
@@ -255,6 +287,7 @@ Item {
                     // «Lleva 12:34 · Listo a las 21:05 · 8,8 GB»: el reloj cuenta cada segundo
                     text: (raiz.inicio > 0 ? "Lleva <b>" + raiz.reloj(raiz.ahoraMs - raiz.inicio) + "</b>"
                            + (raiz.eta ? "  ·  " : "") : "") + raiz.eta
+                           + (raiz.faltaPaso ? "  ·  " + raiz.faltaPaso : "")
                     textFormat: Text.RichText
                     color: "#F1F5F6"; font.family: raiz.familia; font.pixelSize: px(32)
                 }
@@ -842,6 +875,7 @@ Item {
                         font.family: raiz.familia; font.pixelSize: raiz.px(28) }
                 }
             }
+            HojasRevisar { anchors.horizontalCenter: parent.horizontalCenter; alto: Math.min(raiz.px(240), ev.height * 0.3) }
         }
     }
 
@@ -885,6 +919,42 @@ Item {
             text: raiz.final === "ok" ? "Con audio a -14 LUFS, en tu carpeta del evento" : raiz.finalTexto
             width: ef.width - raiz.px(80); horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
             color: "#DDE6E8"; font.family: raiz.familia; font.pixelSize: raiz.px(32)
+        }
+        HojasRevisar { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom
+            anchors.bottomMargin: raiz.px(28); alto: Math.min(raiz.px(200), ef.height * 0.24) }
+    }
+
+    // (1.9.38, «revisión final más estricta») la hoja con el cuadro de cada aviso de la IA (revision_ia.hoja_revisar),
+    // por video: se abre con un clic. Solo si la IA encontró algo.
+    component HojasRevisar: Row {
+        id: hr
+        property real alto: raiz.px(220)
+        readonly property var hojas: raiz.eventos.hojas || []
+        visible: hojas.length > 0
+        spacing: raiz.px(24)
+        Repeater {
+            model: hr.hojas
+            Column {
+                id: hoja
+                spacing: raiz.px(8)
+                opacity: 0
+                Component.onCompleted: entraH.start()
+                NumberAnimation { id: entraH; target: hoja; property: "opacity"; to: 1; duration: 360; easing.type: Easing.OutCubic }
+                Rectangle {
+                    width: Math.round(hr.alto * 16 / 9); height: hr.alto; radius: raiz.px(14); clip: true
+                    color: "#141516"; border.width: raiz.px(2)
+                    border.color: zonaH.containsMouse ? "#F4F5F5" : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.85)
+                    Image { anchors.fill: parent; anchors.margins: raiz.px(6); fillMode: Image.PreserveAspectFit
+                        source: modelData.url; asynchronous: true; sourceSize.width: 960 }
+                    MouseArea { id: zonaH; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: raiz.abrirArchivo(modelData.ruta) }
+                }
+                Text { width: Math.round(hr.alto * 16 / 9); elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
+                    text: modelData.n + (modelData.n === 1 ? " cosa para revisar" : " cosas para revisar") + "  ·  clic para ver"
+                    color: "#F3D58C"; font.family: raiz.familia; font.pixelSize: raiz.px(24); font.weight: Font.DemiBold }
+                Text { width: Math.round(hr.alto * 16 / 9); elide: Text.ElideMiddle; horizontalAlignment: Text.AlignHCenter
+                    text: modelData.video; color: raiz.tenue; font.family: raiz.familia; font.pixelSize: raiz.px(22) }
+            }
         }
     }
 

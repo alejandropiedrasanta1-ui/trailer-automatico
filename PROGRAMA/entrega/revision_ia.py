@@ -204,6 +204,51 @@ def _al_reves(ruta, t, cuadros=None):
         return False
 
 
+CARPETA_REVISAR = "REVISAR"
+HOJA_REVISAR_MAX = 24
+
+
+def hoja_revisar(ruta, malos, cuadros, log=print):
+    """(1.9.38, la persona eligio «revisión final más estricta»: «que te enseñe con miniaturas lo que encontró») Una hoja
+    con el cuadro de cada aviso del video terminado, su minuto y el motivo, en EVENTO TERMINADO - <evento>/REVISAR/
+    <video>.jpg: se ve en un vistazo qué cambiar, sin buscar los marcadores en DaVinci. Sin avisos, la hoja vieja se
+    quita (es nuestra, del render anterior). Nunca frena la entrega."""
+    try:
+        import vision_ia
+        carpeta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ruta))), CARPETA_REVISAR)
+        salida = os.path.join(carpeta, os.path.splitext(os.path.basename(ruta))[0] + ".jpg")
+        if not malos:
+            if os.path.isfile(salida):
+                os.remove(salida)
+            return None
+        from PIL import Image, ImageDraw, ImageFont
+        ancho, alto, col = 480, 270, 4
+        lista = malos[:HOJA_REVISAR_MAX]
+        filas = (len(lista) + col - 1) // col
+        hoja = Image.new("RGB", (col * ancho, filas * (alto + 44)), (14, 15, 16))
+        try:
+            letra = ImageFont.truetype("segoeui.ttf", 22)
+        except Exception:
+            letra = ImageFont.load_default()
+        d = ImageDraw.Draw(hoja)
+        for i, (t, motivo) in enumerate(lista):
+            x, y = (i % col) * ancho, (i // col) * (alto + 44)
+            img = cuadros.rgb(ruta, t)
+            if img is not None:
+                im = Image.fromarray(img)
+                im.thumbnail((ancho - 8, alto - 8))
+                hoja.paste(im, (x + (ancho - im.width) // 2, y + 4 + (alto - 8 - im.height) // 2))
+            texto = "%d:%02d  %s" % (t // 60, t % 60, vision_ia.MOTIVOS.get(motivo, motivo))
+            d.text((x + 10, y + alto + 8), texto, fill=(242, 184, 75), font=letra)
+        os.makedirs(carpeta, exist_ok=True)
+        hoja.save(salida, quality=86)
+        log("Hoja REVISAR: %s (%d avisos con su cuadro)" % (salida, len(lista)))
+        return salida
+    except Exception as ex:
+        log("Aviso: no se pudo hacer la hoja REVISAR de %s (%s)" % (os.path.basename(ruta), ex))
+        return None
+
+
 def revisar(ruta, log=print):
     """[segundos] del video final donde la IA local ve algo que no deberia ir; None si no hay IA local."""
     return revisar_varios([ruta], log).get(ruta)
@@ -247,9 +292,13 @@ def revisar_varios(rutas_, log=print, vistos=None):
     # (1.9.34, «sigue puliendo los tiempos»; MEDIDO en el XV 21-nov: «0 cuadros de 1 videos en 348 s») si todo ya se vio
     # al analizar no hay nada que preguntarle a la IA: ni se carga en la tarjeta (en_gpu la cargaba y, con DaVinci
     # llenando la GPU, la volvia a cargar: 5 min para nada). Solo si hay preguntas se mira si cabe en la GPU.
-    pedidos, cuantos, saltados, todos = repartir(CUADROS_MAX)
+    # (1.9.38) «maximo» vivia solo dentro de repartir y el resumen del final lo usaba: NameError al terminar y se
+    # perdian TODAS las marcas de la revision (desde 1.9.34). Ahora la muestra usada queda aqui.
+    maximo = CUADROS_MAX
+    pedidos, cuantos, saltados, todos = repartir(maximo)
     if pedidos and not vision_ia.en_gpu():
-        pedidos, cuantos, saltados, todos = repartir(CUADROS_SIN_GPU)   # DaVinci llenando la GPU: una muestra
+        maximo = CUADROS_SIN_GPU                                         # DaVinci llenando la GPU: una muestra
+        pedidos, cuantos, saltados, todos = repartir(maximo)
 
     cuadros = _Cuadros()
 
@@ -303,6 +352,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
         len(todos), time.time() - t_giro, a_la_vez))
     for r in rutas_:
         malos[r].sort()
+        hoja_revisar(r, malos[r], cuadros, log)
     out = {}
     for ruta in rutas_:
         m = malos[ruta]

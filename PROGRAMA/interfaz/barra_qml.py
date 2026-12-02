@@ -12,6 +12,7 @@ import os
 import sys
 
 from PySide6.QtCore import Qt, QUrl, QTimer, QPoint
+from PySide6.QtGui import QDesktopServices
 
 import rutas
 import piezas
@@ -269,6 +270,9 @@ class TrabajoQML:
         self.widget = _pieza_qml("Trabajo.qml", padre)
         self.raiz = self.widget.rootObject()
         self.raiz.cancelarClic.connect(al_cancelar)
+        # (1.9.38) la hoja REVISAR se abre con el visor de fotos de la PC (ShellExecute: no espera a que se cierre)
+        self.raiz.abrirArchivo.connect(
+            lambda ruta: QDesktopServices.openUrl(QUrl.fromLocalFile(ruta)) if ruta and os.path.isfile(ruta) else None)
         self.pasos = PasosQML(self, pasos, getattr(previo_pasos, "estado", None))
         self.versiones = VersionesQML(self)
         if previo_versiones is not None and previo_versiones.filas:     # lo que ya mostraba la de widgets

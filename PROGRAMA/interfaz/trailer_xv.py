@@ -6170,8 +6170,17 @@ def app():
             if a:
                 ev["master"] = {"archivo": a.group(1), "antes": float(a.group(2)), "ahora": float(a.group(3))}
                 cambio = True
+            # (1.9.38) la hoja con el cuadro de cada aviso de la IA (revision_ia.hoja_revisar): se ve en la pantalla
+            a = re.match(r"^Hoja REVISAR: (.+?\.jpg) \((\d+) avisos", s)
+            if a and os.path.isfile(a.group(1)):
+                from PySide6.QtCore import QUrl
+                ev["hojas"] = ([h for h in ev.get("hojas", []) if h["ruta"] != a.group(1)]
+                               + [{"ruta": a.group(1), "url": QUrl.fromLocalFile(a.group(1)).toString(),
+                                   "video": os.path.splitext(os.path.basename(a.group(1)))[0],
+                                   "n": int(a.group(2))}])[-4:]
+                cambio = True
             for empieza, ok in (("Imagen ", None), ("Audio de ", None), ("Revision con IA de ", None),
-                                ("AVISO: TOMA AL REV", False), ("LISTO: ", True)):
+                                ("REVISAR (IA) ", False), ("AVISO: TOMA AL REV", False), ("LISTO: ", True)):
                 if s.startswith(empieza):
                     if ok is not None:
                         bien = ok
