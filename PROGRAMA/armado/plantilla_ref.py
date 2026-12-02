@@ -63,8 +63,14 @@ def carpeta_fabrica():
     """(26-nov, la persona, con 10 videos: «todas son plantillas que deben venir por defecto») Las plantillas que
     TRAE el programa: recursos/plantillas_ref/<nombre>/ (van dentro del instalador). Las que la persona agrega siguen
     en DATOS/plantillas_ref; si una se llama igual que una de fabrica, manda la suya. Llevan musica con dueño: fuera de
-    git y de la actualizacion publica (.gitignore, construir.ps1), como recursos/audio."""
-    return os.path.join(rutas.RECURSOS, "plantillas_ref")
+    git y de la actualizacion publica (.gitignore, construir.ps1), como recursos/audio; en Mac van cifradas
+    (protegidos.py, paquete «plantillas») y el .dmg completo las guarda tambien en rutas.PROTEGIDOS (2-dic): despues de
+    una actualizacion publica, que cambia la app entera, se leen de ahi."""
+    propia = os.path.join(rutas.RECURSOS, "plantillas_ref")
+    if rutas._con_archivos(propia):
+        return propia
+    aparte = os.path.join(rutas.PROTEGIDOS, "plantillas_ref")
+    return aparte if rutas._con_archivos(aparte) else propia
 
 
 # (1.9.35, 1-dic, la persona: «renombra bien las plantillas horizontales y verticales» —eligio «por tipo y numero»— y

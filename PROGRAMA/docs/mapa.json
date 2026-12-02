@@ -1797,7 +1797,11 @@
    "_reemplazar_app",
    "servicio_mac",
    "app_de_paso",
-   "_instalar_mac"
+   "_instalar_mac",
+   "protegidos._plantillas",
+   "protegidos._fuentes",
+   "plantilla_ref.carpeta_fabrica",
+   "rutas.guardar_protegidos"
   ],
   "notas": [
    "construir_mac.sh: venv -> ffmpeg estatico (martin-riedl) -> PyInstaller BUNDLE -> autoprueba -> «Instalar Trailer automatico.app» (swiftc + la app dentro de Resources) -> dmgbuild -D modo=instalador.",
@@ -1805,7 +1809,8 @@
    "Desde Windows: pwsh -File PROGRAMA/compilar/mac/construir_desde_windows.ps1 (lanza mac.yml, baja los .dmg a 3 INSTALADORES/Mac y las capturas a datos/capturas_mac).",
    "La ventana: instalar --demo | --demo-error; registro en ~/Library/Application Support/TrailerAutomatico/registro/instalador_mac.log.",
    "La mezcla de fiesta (>100 MB) va partida *.parte01.. para GitHub; construir_mac.sh la une.",
-   "(1.9.29, «hazlo igual para mac») instalador_mac.swift: struct Pelicula, el mismo diseño blanco que Windows (Recursos.fondo/cuadros = peli_*.jpg, que construir_mac.sh copia a Resources); VistaInstalador la usa en vez de Banner+Cuerpo (siguen en el archivo). Lo quieto fuera del TimelineView; solo la tira late. SIN COMPILAR desde Windows: se prueba con --demo al armar el .dmg en GitHub (mac.yml)."
+   "(1.9.29, «hazlo igual para mac») instalador_mac.swift: struct Pelicula, el mismo diseño blanco que Windows (Recursos.fondo/cuadros = peli_*.jpg, que construir_mac.sh copia a Resources); VistaInstalador la usa en vez de Banner+Cuerpo (siguen en el archivo). Lo quieto fuera del TimelineView; solo la tira late. SIN COMPILAR desde Windows: se prueba con --demo al armar el .dmg en GitHub (mac.yml).",
+   "(2-dic) PLANTILLAS DE FABRICA EN EL .DMG DE MAC (la persona: «agrégalas»): protegidos.py tiene 3 paquetes cifrados en recursos_protegidos/ —protegidos (audio, FogtwoNo5, canciones con dueño), fuentes (LEMON MILK, sin ellas el render falla al 4 %; antes FALTABAN en el Mac) y plantillas (recursos/plantillas_ref, 169 archivos, 196 MB en 3 partes)—; huellas.json evita volver a cifrar lo que no cambio (cada cifrado suma cientos de MB a git: el repo publico ya pesa 1,2 GB). construir_mac.sh los descifra para el .dmg completo; el publico no los lleva (como Windows). Instalado, tareas.instalar -> rutas.guardar_protegidos copia las plantillas a /Users/Shared/TrailerAutomatico/plantillas_ref (la actualizacion publica cambia la app entera con ditto) y plantilla_ref.carpeta_fabrica las lee de ahi si la app no las trae; rutas.es_video_de_plantilla tambien mira ahi. PROBADO: descifrado = original (232 archivos) y simulacion de instalar + actualizar (scratch simular_mac_plantillas.py). Falta verlo en una Mac real."
   ],
   "detalle": "Mac: .dmg de «Doble clic para instalar» como CineSlide: ventana nativa (Swift) igual a la de Windows que copia a Aplicaciones sin contrasena, Dock, primer arranque, abre y expulsa; se compila desde Windows en GitHub Actions"
  },
@@ -2932,7 +2937,8 @@
    "**Afinar el vigía**: las líneas «VIGIA: DaVinci no contestó N s y volvió solo» del registro dicen si NO_RESPONDE_S 20 s / DISCO_S 90 s cortan de más; y «El armado lleva N min sin dar señales» si SIN_SENAL_S 180 s salta en falso.",
    "**Sin ver en DaVinci**: speed ramp (estado speed_ramp, apagado de fábrica) y seguir a la persona en 9:16 (vertical.SEGUIR, TRAILER_SEGUIR=1).",
    "**1.9.54 solo instalada en esta PC**: sin publicar (actualizaciones firmadas) ni Mac: solo cuando la persona lo pida.",
-   "**Firmar el .exe**: pendiente comprar el certificado (lo que más ayuda con los antivirus)."
+   "**Firmar el .exe**: pendiente comprar el certificado (lo que más ayuda con los antivirus).",
+   "**Plantillas de fábrica en Mac**: van en el .dmg COMPLETO desde el próximo que se compile (construir_desde_windows.ps1); falta probarlo en una Mac real y que los Mac ya instalados las reciban (solo las trae el instalador completo, como en Windows)."
   ]
  }
 ]

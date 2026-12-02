@@ -55,7 +55,7 @@ def instalar(est):
     rutas.crear_carpetas()                         # por dentro (1.5.7): a la vista solo los EVENTO TERMINADO
     notas = []
     n_a = rutas.pasar_adentro(notas.append)        # lo que habia a la vista en la carpeta de trabajo de antes
-    est.progreso(20, "Guardando la musica y los SFX aparte")
+    est.progreso(20, "Guardando la musica, los SFX y las plantillas aparte")
     n_p = rutas.guardar_protegidos(lambda m: None)
     est.progreso(35, "Instalando las fuentes de los titulos")
     n_f = motor.instalar_fuentes(lambda m: None)

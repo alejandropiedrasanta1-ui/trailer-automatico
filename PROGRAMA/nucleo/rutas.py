@@ -87,7 +87,8 @@ def es_video_de_plantilla(ruta):
     m = _PLANTILLAS_HUELLA
     if _t.time() - m["t"] > 30.0:
         por_tam, sabidas = {}, {}
-        for base in (os.path.join(DATOS, "plantillas_ref"), os.path.join(RECURSOS, "plantillas_ref")):
+        for base in (os.path.join(DATOS, "plantillas_ref"), os.path.join(RECURSOS, "plantillas_ref"),
+                     os.path.join(PROTEGIDOS, "plantillas_ref")):    # (2-dic) Mac: las de fabrica guardadas aparte
             try:
                 nombres = os.listdir(base)
             except OSError:
@@ -566,8 +567,28 @@ def guardar_protegidos(log=print):
                     n += 1
                 except OSError as ex:
                     log("No pude guardar %s: %s" % (f, ex))
+    # (2-dic) Mac: las plantillas de fabrica que trae el .dmg completo tambien van aparte: la actualizacion publica
+    # cambia la app entera (ditto) y no las trae (su musica tiene dueño). En Windows el instalador ya pasa de la version
+    # vieja a la nueva lo que esta no trae (Instalador.cs), asi que no se copian (serian 186 MB repetidos)
+    origen = os.path.join(RECURSOS, "plantillas_ref")
+    if ES_MAC and os.path.isdir(origen):
+        destino = os.path.join(PROTEGIDOS, "plantillas_ref")
+        for raiz, _c, fs in os.walk(origen):
+            for f in fs:
+                if f.startswith(".") or f.lower() == "desktop.ini":
+                    continue
+                o = os.path.join(raiz, f)
+                d = os.path.join(destino, os.path.relpath(o, origen))
+                if os.path.exists(d) and os.path.getsize(d) == os.path.getsize(o):
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(d), exist_ok=True)
+                    shutil.copy2(o, d)
+                    n += 1
+                except OSError as ex:
+                    log("No pude guardar la plantilla %s: %s" % (f, ex))
     if n:
-        log("Música, SFX y fuente guardadas aparte (%d archivos): las actualizaciones no las tocan." % n)
+        log("Música, SFX, fuente y plantillas guardadas aparte (%d archivos): las actualizaciones no las tocan." % n)
     return n
 DCTL = os.path.join(PROGRAMA, "dctl")
 
