@@ -221,7 +221,7 @@ def soltar():
         _usos["n"] = max(0, _usos["n"] - 1)
         ultimo = _usos["n"] == 0
     if ultimo:
-        apagar()
+        apagar(esperar=False)
 
 
 def _arrancar(log=None):
@@ -294,20 +294,36 @@ def _arrancar_ya(log=None):
     return True
 
 
-def apagar():
-    """Suelta la GPU (antes de que DaVinci arme y renderice)."""
+def apagar(esperar=True):
+    """Suelta la GPU (antes de que DaVinci arme y renderice). (1-dic, sesion principal: «ia_tomas.soltar 13,9 s
+    esperando que la IA se apague» en cada armado) esperar=False: se le pide que termine y la espera (hasta 5 s, luego
+    se cierra a la fuerza: es un proceso NUESTRO) va en otro hilo; el armado sigue. Lo que suelta la memoria de video
+    tarda menos que planear y abrir DaVinci."""
     p, _m["proc"] = _m["proc"], None
     if p is None:
         return
+
+    def fin():
+        try:
+            p.wait(5)
+        except Exception:
+            try:
+                p.kill()
+            except OSError:
+                pass
     try:
         p.stdin.write('{"fin": 1}\n')
         p.stdin.flush()
-        p.wait(5)
     except Exception:
         try:
             p.kill()
         except OSError:
             pass
+        return
+    if esperar:
+        fin()
+    else:
+        threading.Thread(target=fin, daemon=True, name="ia_tomas_apagar").start()
 
 
 def _pedir(carga):

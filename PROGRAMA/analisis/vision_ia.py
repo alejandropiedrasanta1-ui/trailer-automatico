@@ -1010,7 +1010,9 @@ def parte_mala(ia, dron=False):
     malos = [x[3] if len(x) > 3 else "" for x in inst if cuadro_malo(x, dron)]
     if not malos:
         return 0.0, ""
-    comun = max(set(malos), key=malos.count)
+    # (1-dic) con un empate, el orden de un set cambia en cada ejecucion: el motivo saltaba («gente sin cabeza» <->
+    # «algo pegado al lente») y los metadatos de esa toma se reescribian en cada armado. Primero el que sale antes.
+    comun = max(sorted(set(malos), key=malos.index), key=malos.count)
     return len(malos) / float(len(inst)), comun
 
 

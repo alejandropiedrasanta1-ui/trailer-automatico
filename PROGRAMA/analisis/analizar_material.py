@@ -1739,6 +1739,42 @@ def _receta():
     return mod, tipo
 
 
+# (1-dic, sesion principal: «analizar tarda 40 s cada armado aunque no haya nada nuevo») MEDIDO en el XV 21-nov con el
+# material ya analizado: _metadatos_visibles 22 s porque la parte «PLANTILLAS» sale de un plan de prueba que cambia un
+# poco en cada vuelta («VERTICAL 3 MIN en 0:00» <-> «0:00, 0:33»): el comentario cambiaba y se reescribian 56-364
+# archivos (y la receta costaba 5,7 s). Ahora la receta se guarda con una LLAVE (lo que la decide, sin el tamaño de los
+# archivos, que cambia al escribirles los metadatos) y cada archivo con su huella (tamaño, fecha, lo escrito): lo que
+# no cambio ni se relee.
+HUELLAS_META = "metadatos_huellas.json"
+RECETA_ESTADO = ("tipo_evento", "ruido", "igualar", "usar_verticales", "plantillas_ref", "plantillas_trailer",
+                 "plantilla_trailer", "intro_tipo", "voz", "musica_estilo")
+
+
+def _llave_receta(items, fecha, tipo):
+    import hashlib
+    try:
+        import motor
+        est = motor.leer_estado()
+    except Exception:
+        est = {}
+    codigo = []
+    for f in ("receta.py", "build_trailers.py", "metadatos.py"):
+        try:
+            st = os.stat(rutas.codigo(f))
+            codigo.append([f, st.st_size, int(st.st_mtime)])
+        except Exception:
+            codigo.append([f, None, None])
+    datos = [fecha, tipo, codigo, {k: est.get(k) for k in RECETA_ESTADO},
+             sorted([os.path.normcase(i.get("ruta") or ""), i.get("momento"), bool(i.get("descartar")),
+                     i.get("hora"), round(float(i.get("dur") or 0), 2)] for i in items)]
+    return hashlib.sha1(json.dumps(datos, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _huella_campos(campos):
+    import hashlib
+    return hashlib.sha1(json.dumps(campos, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:20]
+
+
 def _metadatos_visibles(cache, items, log, fecha=None):
     """(18-nov, la persona: «no hay metadatos en los videos y deberían estar») Lo que se entiende de cada VIDEO queda
     escrito dentro del archivo original como etiquetas normales (titulo y comentario que se ven en Propiedades >
@@ -1762,10 +1798,22 @@ def _metadatos_visibles(cache, items, log, fecha=None):
         voces, personas = escenas_ia.leer_cache() or {}, escenas_ia.leer_personas() or {}
     except Exception:
         pass
+    ruta_h = os.path.join(rutas.ANALISIS, HUELLAS_META)
+    try:
+        with open(ruta_h, encoding="utf-8") as f:
+            huellas = json.load(f)
+    except Exception:
+        huellas = {}
+    archivos_h = dict(huellas.get("archivos") or {})
     recetas = {}
     try:                                         # en que plantilla y minuto iria cada toma, su color y su ruido
         mod, tipo = _receta()
-        recetas = mod.calcular({"items": items, "fecha": fecha}, tipo) if fecha else {}
+        llave = _llave_receta(items, fecha, tipo)
+        if huellas.get("llave") == llave and isinstance(huellas.get("receta"), dict):
+            recetas = huellas["receta"]          # (1-dic) lo mismo que la vez pasada: ni se recalcula
+        else:
+            recetas = mod.calcular({"items": items, "fecha": fecha}, tipo) if fecha else {}
+            huellas = {"llave": llave, "receta": recetas}
     except Exception as ex:
         log("Aviso: no se pudo calcular la receta de las tomas para los metadatos (%s)" % ex)
     # (24-nov) la nitidez tipica de cada camara (videos) y de las fotos del evento: contra eso se nombra el enfoque y
@@ -1794,14 +1842,22 @@ def _metadatos_visibles(cache, items, log, fecha=None):
                 "nit": refs.get((it.get("camara") or "?", it.get("ancho"), it.get("tipo")))}
             ref.update(ref_ia.get("foto" if it.get("tipo") == "foto" else "video") or {})
             campos = metadatos.campos_de(it, voces.get(k), personas.get(k), recetas.get(os.path.normcase(ruta)), ref)
+            hc = _huella_campos(campos)
+            st = os.stat(ruta)
+            nc = os.path.normcase(ruta)
+            if archivos_h.get(nc) == [st.st_size, st.st_mtime_ns, hc]:
+                continue                         # (1-dic) ya lo lleva y el archivo no cambio: ni se abre
             ya = metadatos.leer(ruta)
             if metadatos.al_dia(ruta, campos, ya):   # (ya lo lleva: titulo, comentario, etiquetas y estrellas)
+                archivos_h[nc] = [st.st_size, st.st_mtime_ns, hc]
                 continue
-            antes = os.stat(ruta).st_size
+            antes = st.st_size
             if not metadatos.escribir(ruta, campos):
                 continue
             hechos += 1
-            ahora = os.stat(ruta).st_size
+            st = os.stat(ruta)
+            archivos_h[nc] = [st.st_size, st.st_mtime_ns, hc]
+            ahora = st.st_size
             if ahora != antes:
                 cambios.append((ruta, antes, ahora))
         except Exception:
@@ -1838,6 +1894,11 @@ def _metadatos_visibles(cache, items, log, fecha=None):
                         break
         except Exception:
             pass
+    try:
+        huellas["archivos"] = archivos_h
+        _guardar_json(ruta_h, huellas, indent=None)
+    except Exception:
+        pass
     if hechos or fallos:
         log("Metadatos escritos dentro de %d fotos y videos (título, comentarios y etiquetas: se ven en Propiedades > Detalles)%s."
             % (hechos, "; %d no se pudieron abrir para escribir (se intenta la próxima vez)" % fallos if fallos else ""))
@@ -2229,9 +2290,12 @@ def _miradas_con_ia(cache, lista, log):
             cerrados = 0
             with ThreadPoolExecutor(3) as ex:
                 for d, m in ex.map(una_mp, falta):
-                    if m:
-                        d["mirada"] = m
-                        cerrados += m.get("ojos") == "cerrados"
+                    # (1-dic) si MediaPipe no pudo con la foto tambien se guarda: antes quedaba sin «mirada» y se
+                    # volvia a intentar en cada armado (la sesion principal midio 16 s de gestos por armado)
+                    m = m or {"v": getattr(gestos, "MIRADA_V", 1), "ojos": "no_se_ve", "sonrie": False, "mira": False,
+                              "fuente": "mediapipe", "fallo": True}
+                    d["mirada"] = m
+                    cerrados += m.get("ojos") == "cerrados"
             log("Ojos, sonrisa y mirada en %d fotos candidatas (MediaPipe, %.0f s): %d con los ojos cerrados quedan fuera "
                 "de la imagen final y la intro." % (len(falta), time.time() - t0, cerrados))
         return
