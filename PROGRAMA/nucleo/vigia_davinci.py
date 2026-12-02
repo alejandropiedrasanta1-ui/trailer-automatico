@@ -39,6 +39,11 @@ TOPE_S = 60.0
 CPU_QUIETO = 0.25        # menos de un cuarto de nucleo de media = no esta haciendo nada (el cuelgue del 18-nov: 0,16)
 ARRANQUE_S = 60.0        # DaVinci contesta a los 15-37 s de abrir (medido 4 veces el 18-nov)
 MIRAR_S = 1.0
+# (2-dic, MEDIDO dos veces ese día: la ventana de DaVinci «no responde» 20 min armando la línea de 30 min y 10 min armando
+# la Plantilla 2, con procesador y tarjeta trabajando —ese «ocupado» no acababa nunca— y la persona: «se queda pensando
+# y no hace nada») aunque use procesador, OCUPADO_MAX_S seguidos sin contestar = trabado: se cierra y el armado continúa
+# donde iba (lo ya armado queda). Lo de verdad largo (guardar, cargar un proyecto) no pasa de 1-2 min.
+OCUPADO_MAX_S = float(os.environ.get("TRAILER_OCUPADO_MAX_S", 360))
 
 CARPETA = os.path.join(rutas.DATOS, "vigia")
 SECCIONES = os.path.join(CARPETA, "secciones.json")
@@ -199,6 +204,7 @@ def cerrar(motivo="", callado=False):
 def principal(padre):
     """El bucle del proceso vigia (python vigia_davinci.py --vigia <pid> o TrailerAutomatico.exe --vigia <pid>)."""
     colgada_desde = cpu_antes = t_antes = None
+    sin_contestar = None                                  # (2-dic) desde cuándo no contesta, aunque trabaje
     avisado = 0.0
     cerrando = {}                                         # culpable -> desde cuando se intenta cerrar
     while _vive(padre):
@@ -223,8 +229,13 @@ def principal(padre):
         cpu, edad = _tiempos(pids[0]) if pids else (None, None)
         if not motivo and pids and not (edad is not None and edad < ARRANQUE_S):
             if _ventana_colgada(pids[0]):
+                if sin_contestar is None:
+                    sin_contestar = ahora
                 if colgada_desde is None:
                     colgada_desde, cpu_antes, t_antes = ahora, cpu, ahora
+                elif ahora - sin_contestar >= OCUPADO_MAX_S:
+                    motivo = ("DaVinci lleva %.0f min sin responder aunque usa el procesador (%s): se da por trabado"
+                              % ((ahora - sin_contestar) / 60.0, nombres))
                 elif ahora - colgada_desde >= CONGELADO_S:
                     quieto = cpu is None or cpu_antes is None or \
                         (cpu - cpu_antes) / max(0.1, ahora - t_antes) < CPU_QUIETO
@@ -237,10 +248,11 @@ def principal(padre):
                             avisado = ahora
                         colgada_desde, cpu_antes, t_antes = ahora, cpu, ahora
             else:
-                colgada_desde = None
+                colgada_desde = sin_contestar = None
         else:
-            colgada_desde = None
+            colgada_desde = sin_contestar = None
         if motivo:
+            sin_contestar = None
             matadas = _leer(MATADAS, {}) or {}
             if culpable is not None:
                 matadas[culpable] = motivo

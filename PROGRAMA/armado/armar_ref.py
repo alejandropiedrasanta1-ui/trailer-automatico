@@ -47,6 +47,17 @@ LENTO_PARTE = 0.25                     # como mucho 1 de cada 4 planos, los mas 
 _POR_RUTA = {}                         # (1.9.3) {ruta: clip} del media pool, uno por armado (rutas._armado_id)
 
 
+def _clips_vivos(clips):
+    """(2-dic, MEDIDO en una prueba real: DaVinci se cerró armando la Plantilla 2, se volvió a abrir y los 3 reintentos
+    fallaron con «'NoneType' object is not callable»: los clips guardados en _POR_RUTA eran del DaVinci de antes) ¿Los
+    clips guardados siguen siendo de ESTE DaVinci? Se pregunta a uno (barato)."""
+    try:
+        c = next(iter((clips or {}).values()), None)
+        return c is not None and c.GetName() is not None
+    except Exception:
+        return False
+
+
 def _clips(carpeta):
     out = list(carpeta.GetClipList() or [])
     for sub in carpeta.GetSubFolderList() or []:
@@ -1913,7 +1924,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # los clips del evento que hacen falta (ya estan en el media pool; si no, se importan)
     # (1.9.3, MEDIDO: el pool entero en cada plantilla, 3 s de GetClipProperty al rearmar) un recorrido por armado
     marca = (project.GetName(), getattr(rutas, "_armado_id", None))
-    if marca[1] and _POR_RUTA.get("marca") == marca:
+    if marca[1] and _POR_RUTA.get("marca") == marca and _clips_vivos(_POR_RUTA.get("clips")):
         por_ruta = _POR_RUTA["clips"]
     else:
         por_ruta = {os.path.normcase(c.GetClipProperty("File Path") or ""): c for c in _clips(root)}

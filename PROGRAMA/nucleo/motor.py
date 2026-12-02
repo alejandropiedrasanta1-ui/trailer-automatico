@@ -3487,6 +3487,8 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                 infos[n] = plantilla_ref.al_dia(infos[n], log)      # (1.9.10) leída con el detector de hoy
                 # (1.9.33) DaVinci pudo cerrarse o dejar de responder mientras tanto: se vuelve a conectar
                 if intento > 1 or not _resolve_vivo(r, p):
+                    if intento > 1:              # (2-dic) tras un fallo, conexión NUEVA (la de antes era del DaVinci caído)
+                        _CONEXION["r"] = None
                     r = conectar_resolve(log)
                     p = r.GetProjectManager().GetCurrentProject()
                 etiquetas.append(rutas.etiqueta_de(armar_ref.armar(
