@@ -2263,6 +2263,56 @@ def app():
                 self._refrescar_barra()
             self._preparar_plantillas(archivos, "trailer", listo)
 
+        def _datos_modo_horizontal(self):
+            """(1.9.33, la persona: «en horizontales ya tiene la opción de editar en automático, que selecciono el tipo,
+            o editar con plantilla, que ya depende el tiempo de la plantilla seleccionada») Lo del popup de Horizontal:
+            {"plantillas": [[clave, titulo, «3:34 · 640 MB», portada]], "modo": "auto"|"plantilla", "pl": [claves]}.
+            Claves: «p2» (la Plantilla 2, como «Denis e Iris»), «t:<nombre>» (tus plantillas de tráiler) y «l:<nombre>»
+            (las largas). El peso: el de 1 min horizontal por lo que dura."""
+            from PySide6.QtCore import QUrl
+            self._plantillas_trailer()                   # lee tus plantillas si aun no (unos info.json chicos)
+            por_s = self._gb_video("1min") / 60.0
+            dur_txt = lambda d: "%d:%02d · %s" % (int(d // 60), int(d % 60), motor.texto_peso(por_s * d))
+            filas, pl = [], []
+            if self._hay_plantilla_2():
+                v = (self._vistas_plantillas().get(2) or (None, None))
+                filas.append(["p2", "Plantilla 2 · «Denis e Iris»", dur_txt(175.0), v[0] or ""])
+                if self.est.get("plantilla_trailer") == 2:
+                    pl.append("p2")
+            for pref, seccion, clave_est in (("t", "trailer", "plantillas_trailer"), ("l", "largo", "plantillas_largas")):
+                marcadas = set(self.est.get(clave_est) or [])
+                for i in [x for x in (getattr(self, "_propias_t", None) or []) if x.get("seccion") == seccion]:
+                    n = i.get("nombre", "")
+                    portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
+                    filas.append(["%s:%s" % (pref, n), str(n).title(), dur_txt(float(i.get("dur") or 0)),
+                                  QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else ""])
+                    if n in marcadas:
+                        pl.append("%s:%s" % (pref, n))
+            base = self.est.get("plantilla_base", True) is not False
+            modo = "plantilla" if pl and (not base or self.est.get("plantilla_trailer") == 2) else "auto"
+            if not pl and filas:
+                pl = [filas[0][0]]                       # al pasar a «Con plantilla», ya una elegida
+            return {"plantillas": filas, "modo": modo, "pl": pl}
+
+        def _poner_modo_horizontal(self, modo, pl):
+            """(1.9.33) Guarda lo elegido en el popup de Horizontal. «auto»: la Plantilla 1 (el programa edita a las
+            duraciones marcadas), sin plantillas propias. «plantilla»: solo las elegidas (la Plantilla 2 en lugar de las
+            duraciones; tus plantillas con la base apagada: motor.base_apagada)."""
+            est = motor.leer_estado()
+            if modo == "plantilla" and pl:
+                propias = [c[2:] for c in pl if c.startswith("t:")]
+                largas = [c[2:] for c in pl if c.startswith("l:")]
+                est["plantilla_trailer"] = 2 if "p2" in pl else 1
+                est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
+                est["plantilla_base"] = "p2" in pl or not (propias or largas)
+            else:
+                est["plantilla_trailer"], est["plantilla_base"] = 1, True
+                est["plantillas_trailer"], est["plantillas_largas"] = [], []
+            for k in ("plantilla_trailer", "plantillas_trailer", "plantillas_largas", "plantilla_base"):
+                self.est[k] = est[k]
+            motor.guardar_estado(est)
+            self._refrescar_barra()
+
         def _hay_plantilla_2(self):
             """Si la plantilla 2 del tráiler está (su info.json; sin leer nada pesado). (26-nov, la persona: «deja esta
             [denis y iris] por default»: salía «Falta importar el video de referencia» en el programa instalado) viene
@@ -2444,7 +2494,11 @@ def app():
                          "versiones": [[k, VERSION_TEXTO[k], motor.texto_peso(self._gb_video(k)),
                                         motor.texto_peso(self._gb_video(k, vertical=True))]
                                        for k in motor.VERSIONES], "vacio_ok": vacio_ok}
+                if solo == "h":                          # (1.9.33) «Automático» o «Con plantilla»
+                    datos.update(self._datos_modo_horizontal())
                 r, res = qml.preguntar(titulo, texto, botones, "info", 0, None, "trailer", datos)
+                if r == 0 and solo == "h" and datos.get("plantillas"):
+                    self._poner_modo_horizontal(res.get("modo") or "auto", res.get("pl") or [])
                 if r == 0:
                     for pills, quiero in ((self.pills, res.get("h") or []), (self.pills_v, res.get("v") or [])):
                         for k, b in pills.items():

@@ -532,6 +532,75 @@ Item {
         id: formaTrailer
         Column {
             spacing: px(30)
+            // (1.9.33, la persona: «en horizontales ya tiene la opción de editar en automático, que selecciono el tipo, o
+            // editar con plantilla, que ya depende el tiempo de la plantilla seleccionada») con datos.plantillas, arriba
+            // los dos modos: «Automático» (las duraciones) o «Con plantilla» (tus plantillas, con lo que duran y pesan)
+            Row {
+                visible: (raiz.datos.plantillas || []).length > 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: px(14)
+                Repeater {
+                    model: [["auto", "Automático"], ["plantilla", "Con plantilla"]]
+                    Pastilla { chica: true; width: px(280); texto: modelData[1]
+                        marcada: (raiz.resultado.modo || "auto") === modelData[0]
+                        onClic: { var r = Object.assign({}, raiz.resultado); r.modo = modelData[0]; raiz.resultado = r } }
+                }
+            }
+            Text {
+                visible: (raiz.datos.plantillas || []).length > 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: (raiz.resultado.modo || "auto") === "plantilla" ? "Sale como tu plantilla: su duración, sus cortes y su música."
+                                                                      : "El programa edita solo, a la duración que marques."
+                color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(25)
+            }
+            // las plantillas (modo «Con plantilla»): portada, nombre, lo que dura y lo que pesa; se marcan una o varias
+            Flow {
+                visible: (raiz.resultado.modo || "auto") === "plantilla"
+                width: Math.min(px(980), (px(300) + px(16)) * Math.max(1, (raiz.datos.plantillas || []).length))
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: px(16)
+                Repeater {
+                    model: raiz.datos.plantillas || []
+                    Rectangle {
+                        id: tp
+                        readonly property bool marcada: (raiz.resultado.pl || []).indexOf(modelData[0]) >= 0
+                        width: px(300); height: px(268); radius: px(22)
+                        color: Qt.rgba(1, 1, 1, zp.containsMouse ? 0.07 : 0.04)
+                        border.width: marcada ? px(3) : 1
+                        border.color: marcada ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.12)
+                        Behavior on border.color { ColorAnimation { duration: 180 } }
+                        scale: zp.pressed ? 0.97 : 1
+                        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Rectangle {
+                            id: miniT
+                            x: px(14); y: px(14); width: parent.width - px(28); height: Math.round(width * 9 / 16)
+                            radius: px(12); color: "#161718"; clip: true
+                            Image { anchors.fill: parent; source: modelData[3] || ""; fillMode: Image.PreserveAspectCrop
+                                asynchronous: true; sourceSize.width: 480 }
+                        }
+                        Rectangle {
+                            x: parent.width - width - px(22); y: px(22); width: px(40); height: width; radius: width / 2
+                            color: "#FFFFFF"; scale: tp.marcada ? 1 : 0
+                            Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
+                            Image { anchors.centerIn: parent; width: px(24); height: width
+                                source: "image://icono/palomita/0B0D0E/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                        }
+                        Text { x: px(16); y: miniT.y + miniT.height + px(12); width: parent.width - px(32); elide: Text.ElideRight
+                            text: modelData[1]; color: "#FFFFFF"
+                            font.family: raiz.familia; font.pixelSize: px(26); font.weight: Font.DemiBold }
+                        Text { x: px(16); y: miniT.y + miniT.height + px(48); width: parent.width - px(32); elide: Text.ElideRight
+                            text: modelData[2]; color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(23) }
+                        MouseArea { id: zp; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                var r = Object.assign({}, raiz.resultado)
+                                var l = (r.pl || []).slice(), i = l.indexOf(modelData[0])
+                                if (i >= 0) { if (l.length > 1) l.splice(i, 1) } else l.push(modelData[0])
+                                r.pl = l
+                                raiz.resultado = r
+                            } }
+                    }
+                }
+            }
             Repeater {
                 // (1.9.33, la persona: «aquí solo deben salir las horizontales, lo que dura y el peso que va a tener»)
                 // datos.solo = "h" o "v": solo esa fila
@@ -539,6 +608,7 @@ Item {
                     function (f) { return !raiz.datos.solo || f[0] === raiz.datos.solo })
                 Column {
                     id: filaF
+                    visible: (raiz.resultado.modo || "auto") !== "plantilla"
                     readonly property string lista: modelData[0]
                     readonly property int cuantas: (raiz.resultado[lista] || []).length
                     anchors.horizontalCenter: parent.horizontalCenter
