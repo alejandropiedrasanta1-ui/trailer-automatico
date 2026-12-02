@@ -211,6 +211,25 @@ def _traer_la_abierta(pid_dueno=None):
         return False
 
 
+def _escala_al_abrir():
+    """(2-dic) La escala que tendrá la ventana al abrir: su tamaño (Ventana._tam_inicial: 86 % del alto útil de la
+    pantalla —94 % en una baja— con la proporción de la maqueta) entre la maqueta de 2048 x 1300 (Ventana._escalar).
+    None si no se sabe (queda la de fábrica y se re-escala como antes)."""
+    try:
+        from PySide6.QtGui import QGuiApplication
+        av = QGuiApplication.primaryScreen().availableGeometry()
+    except Exception:
+        return None
+    if av.width() < 200 or av.height() < 200:
+        ancho, alto = 1240, 860
+    else:
+        min_a, min_h = min(880, av.width()), min(580, av.height())
+        baja = av.height() < 900
+        alto = max(min_h, int(av.height() * (0.94 if baja else 0.86)))
+        ancho = max(min_a, min(int(alto * (1.58 if baja else 1.44)), int(av.width() * 0.92)))
+    return max(0.42, min(1.3, min(ancho / 2048.0, alto / 1300.0)))
+
+
 def _esperar_candado(candado, qapp, espera_s=15.0):
     """(2-dic) El candado lo tiene un programa anterior sin ventana visible. Espera a que se cierre solo (un cierre con
     armado tarda hasta ~11 s: CANCELAR_S + 8) y, si sigue sin ventana, lo termina: es ESTE programa (su .exe o su
@@ -1887,6 +1906,19 @@ def app():
             # (1.7) la barra en QML entra un momento despues de abrir (_barra_a_qml): crearla cuesta ~0,5 s
             self.barra_qml = None
             self._f1_barra = f1
+            # (2-dic, la persona: «sigue saliendo la interfaz vieja… unos segundos y luego vuelve a la nueva»; VISTO en
+            # la grabación de la ventana: los 0,25-0,7 s primeros se veía esta barra vieja, azul verdosa) si la de QML va
+            # a entrar, la de siempre no se ve (guarda su sitio: nada salta) y el panel queda sin fondo; si la de QML no
+            # carga, _barra_a_qml la vuelve a mostrar
+            self._barra_vieja_oculta = os.environ.get("TRAILER_QML") != "0" and os.path.isfile(
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "qml", "BarraInicio.qml"))                 if not getattr(sys, "frozen", False) else os.environ.get("TRAILER_QML") != "0"
+            if self._barra_vieja_oculta:
+                for b in (self.b_nombre, self.b_plantillas, self.b_trailer):
+                    pol = b.sizePolicy()
+                    pol.setRetainSizeWhenHidden(True)
+                    b.setSizePolicy(pol)
+                    b.hide()
+                self.dock.setStyleSheet("QFrame#dock { background: transparent; border: none; }")
             dv.addLayout(f1)
             # las piezas de antes siguen (las llenan _pintar_evento y _sub_material) pero ya no se ven
             self.chips_mat = {}
@@ -1976,7 +2008,7 @@ def app():
             try:
                 import barra_qml
                 if not barra_qml.disponible():
-                    return
+                    raise RuntimeError("Qt Quick no está")
                 barra_qml.motor_qml()
                 _tiempo("barra QML: motor listo")
                 # (1.8.5) Plantillas elige las de la pagina Plantillas (antes abria los proyectos de DaVinci, que
@@ -1996,6 +2028,10 @@ def app():
                 registro.info("La barra en QML no cargó (quedan los botones de siempre): %s" % ex)
                 self.barra_qml = None
             if self.barra_qml is None:
+                if getattr(self, "_barra_vieja_oculta", False):      # (2-dic) sin QML: vuelven los de siempre
+                    for b in (self.b_nombre, self.b_plantillas, self.b_trailer):
+                        b.show()
+                    self.dock.setStyleSheet("")
                 return
             # (1.8.9, MEDIDO) todo junto congelaba la ventana 0,4 s justo al abrir: el resto va por partes, una en cada
             # vuelta (la pantalla de trabajo, los popups y cada pagina), con la ventana atendiendo entre una y otra
@@ -4829,6 +4865,13 @@ def app():
             # (1.7.8, auditoria de animaciones) una pagina QML entra sola (entrar(): fundido y subida en la tarjeta):
             # con la foto encima se veian DOS fundidos a la vez y el de la foto repintaba toda la zona con el procesador
             if i in (getattr(self, "paginas_qml", None) or {}):
+                # (2-dic, VISTO en la grabación de la ventana: «interfaz vieja unos segundos») mientras la página entra
+                # (fundido, aún sin su alto) se veía la barra de desplazamiento de siempre, una raya blanca a la
+                # derecha: no se ve hasta que termina de entrar; después, solo si la página no cabe
+                sa = self.paginas.widget(i)
+                if isinstance(sa, QScrollArea):
+                    sa.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+                    QTimer.singleShot(450, lambda sa=sa: sa.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded))
                 self.paginas.setCurrentIndex(i)
                 return
             foto = self.paginas.currentWidget().grab() if self.isVisible() and not self.isMinimized() else None
@@ -7314,7 +7357,11 @@ def app():
     _tiempo("portada visible")
     qapp.setApplicationName(TITULO_APP)
     qapp.setStyle("Fusion")
-    qapp.setStyleSheet(estilo_completo())
+    # (2-dic, la persona: «sigue saliendo la interfaz vieja… unos segundos y luego vuelve a la nueva… bugs visuales»;
+    # VISTO grabando la ventana al abrir: nacía con la escala de fábrica 0,605 y a los ~300 ms se re-escalaba a su
+    # tamaño real —0,77 en su pantalla—: la ventana quedaba sin pintar ~100 ms (un cuadro gris) y todo saltaba de
+    # sitio) la escala sale ANTES de crear nada, con la misma cuenta que Ventana._tam_inicial y _escalar
+    qapp.setStyleSheet(estilo_completo(_escala_al_abrir()))
     _tiempo("estilos")
     candado = QLockFile(os.path.join(rutas.DATOS, "programa.lock"))
     candado.setStaleLockTime(0)

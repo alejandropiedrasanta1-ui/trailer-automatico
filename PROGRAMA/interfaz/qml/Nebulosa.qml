@@ -24,7 +24,10 @@ Item {
     property int listas: 0
     readonly property bool fotosListas: fotos.length > 0 && listas >= fotos.length
     property bool yaVisto: false
-    onFotosListasChanged: if (fotosListas) yaVisto = true
+    // (2-dic, MEDIDO grabando la ventana: al aparecer, la luz bajaba de 45 a 30 y tardaba 0,5 s en volver) yaVisto
+    // encendía el fundido en el MISMO cambio que pone la opacidad a 1: el mosaico entraba fundiéndose desde oscuro en
+    // vez de aparecer de golpe encima de la misma foto. Ahora el fundido se enciende justo después
+    onFotosListasChanged: if (fotosListas) Qt.callLater(function () { raiz.yaVisto = true })
     // (1.9.32) sin la nebulosa: debajo del mosaico, la misma foto desenfocada que pinta la ventana (fondo_app.jpg)
     property bool conNebulosa: false
     property string fondo: ""
