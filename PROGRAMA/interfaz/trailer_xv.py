@@ -1818,6 +1818,8 @@ def app():
             # y en los 2 primeros segundos se juntaban 2 s de congelones mientras el Inicio aparecia) las demas paginas
             # se arman cuando el Inicio ya esta quieto; si se toca una pestaña antes, esa se arma al tocarla
             QTimer.singleShot(PRIMERA_QML_MS, self._siguiente_qml)
+            # (1.9.33) proxies o cache de render apagados: lo que quedo de ellos se borra, con el programa ya quieto
+            QTimer.singleShot(25000, lambda: self._limpiar_apagados(callado=True))
 
         def _siguiente_qml(self):
             if getattr(self, "_pasos_qml", None):
@@ -2428,7 +2430,7 @@ def app():
 
         def _elegir_videos(self, titulo="¿Qué videos salen?",
                            texto="Horizontal para pantalla y YouTube; vertical para el celular. Marca las duraciones.",
-                           botones=("Listo",)):
+                           botones=("Listo",), solo=None):
             """(19-nov) El formato y las duraciones, en un popup (antes, una fila fija en el Inicio). Devuelve el boton."""
             if self.trabajo is not None:
                 return None
@@ -2438,6 +2440,7 @@ def app():
                 # (1-dic, la persona: «que lo muestre el programa a la hora de armar») debajo de cada duracion, lo que
                 # pesara el video terminado (motor.gb_video: medido con el preajuste de entrega; x3,2 en 4K)
                 datos = {"formato": max(0, self.seg_formato.actual()), "h": self._versiones(), "v": self._versiones_v(),
+                         "solo": solo,
                          "versiones": [[k, VERSION_TEXTO[k], motor.texto_peso(self._gb_video(k)),
                                         motor.texto_peso(self._gb_video(k, vertical=True))]
                                        for k in motor.VERSIONES], "vacio_ok": vacio_ok}
@@ -2479,16 +2482,11 @@ def app():
             if self.trabajo is not None:
                 self.b_log.setChecked(True)
                 return
+            # (1.9.33, la persona: «aquí solo deben salir las horizontales y el tiempo que dura y el peso que va a
+            # tener») solo la fila horizontal (lo vertical va en su boton), sin el texto del material
             self._sub_material()
-            m = self.material
-            c = m["cuenta"]
-            falta = [_cuantos(n, t) for t, n in dict(m["faltan"]).items() if n]
-            hay = [_cuantos(c.get(t, 0), t) for t in ("foto", "video", "dron") if c.get(t)]
-            texto = "Falta " + " y ".join(falta) if falta else " · ".join(hay) if hay else "Todavía no hay material"
-            if self.l_eta.text():
-                texto += "  ·  " + self.l_eta.text()[:1].lower() + self.l_eta.text()[1:]   # «… GB» en mayusculas
-            texto += "\nMarca horizontal, vertical o los dos. Para empezar, toca el centro o «Empezar»."
-            self._elegir_videos("¿Qué tráiler sale?", texto, ("Listo", "Cancelar"))
+            self._elegir_videos("¿Qué tráiler horizontal sale?", "Cada uno con lo que dura y lo que va a pesar.",
+                                ("Listo", "Cancelar"), solo="h")
             self._refrescar_barra()
 
         def _plantillas_barra(self):
@@ -2510,8 +2508,8 @@ def app():
             nombres = [i.get("nombre", "") for i in infos if i.get("nombre")]
             etiquetas = {n: n.title() for n in nombres}
             titulo = "¿Qué plantillas salen?"
-            texto = ("Cada plantilla en verde sale como un video más, con sus cortes y su música. "
-                     "Toca una para ponerla o quitarla.")
+            # (1.9.33, la persona: «igual para vertical»: lo que dura y lo que va a pesar)
+            texto = "Cada una con lo que dura y lo que va a pesar. Toca una para ponerla o quitarla."
             qml = getattr(self, "popup_qml", None)
             if qml is not None and not qml.abierto():
                 # (1.9.12, la persona, con la captura de 22 pastillas sin imagen: «no entiendo esto») cada plantilla
@@ -2524,7 +2522,8 @@ def app():
                         continue
                     portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
                     filas.append([n, etiquetas[n], QUrl.fromLocalFile(portada).toString() if os.path.exists(portada)
-                                  else "", "%.0f s · %d planos" % (i.get("dur", 0), len(i.get("planos") or []))])
+                                  else "", "%.0f s · %s" % (i.get("dur", 0), motor.texto_peso(
+                                      self._gb_video("1min", vertical=True) * float(i.get("dur", 0) or 0) / 60.0))])
                 r, res = qml.preguntar(titulo, texto, ("Listo", "Agregar otra", "Cancelar"), "pregunta", 0, None,
                                        "portadas", {"videos": filas, "varios": True,
                                                     "elegidos": [n for n in nombres if n in self.plantillas.marcadas]})
@@ -3966,6 +3965,7 @@ def app():
             rutas.guardar_config(c)
             if not si:
                 self._avisar("Proxies apagados: DaVinci editará con los videos originales.")
+                self._limpiar_apagados()             # (1.9.33) y los que habia se borran
                 return
             os.makedirs(rutas.carpeta_proxies(), exist_ok=True)
             self._avisar("Proxies encendidos: van todos en %s." % rutas.carpeta_proxies())
@@ -3977,6 +3977,30 @@ def app():
             c["cache_render"] = bool(si)
             rutas.guardar_config(c)
             self._avisar("Caché de render %s: vale desde el próximo armado." % ("encendida" if si else "apagada"))
+            if not si:
+                self._limpiar_apagados()             # (1.9.33) y la que habia se borra
+
+        def _limpiar_apagados(self, callado=False):
+            """(1.9.33, la persona: «si esto está desactivado no debería haber caché») Con «Proxies para editar» o
+            «Caché de render» apagados, lo que quedo de ellos se borra (en un hilo): los proxies de la carpeta Videos y
+            la caché de render de DaVinci (esta solo con DaVinci cerrado: nunca se cierra a la fuerza). Tambien al abrir."""
+            if self.trabajo is not None or getattr(self, "_borrando_cache", False):
+                return
+            claves = ([] if rutas.proxies_activos() else ["proxies"]) + ([] if rutas.cache_activa() else ["davinci"])
+            if not claves:
+                return
+            import limpieza
+            self._borrando_cache = True
+
+            def todo():
+                return limpieza.borrar(registro.info, davinci_abierto=motor.resolve_abierto(), claves=claves)
+
+            def fin(r, error):
+                self._borrando_cache = False
+                self._medir_cache()
+                if error is None and r and r[0] > 0 and not callado:
+                    self._avisar("Caché de lo apagado borrada: %s liberados." % limpieza.texto_tam(r[0]), "ok")
+            qt_kit.correr_en_hilo(self, todo, fin, baja=True)
 
         def _mudar_proxies(self):
             """Los proxies de antes (por dentro) a la carpeta de Videos, en un hilo (son GB: otro disco = copiar)."""
@@ -5791,7 +5815,9 @@ def app():
                 return
             e = pg.estado()
             activo = e["activo"]
-            if activo and self.pasos.estado.get(activo) == "pendiente":
+            if hasattr(self.pasos, "poner_estados"):     # (1.9.33) la fila = el avance real, paso por paso
+                self.pasos.poner_estados({c: d.get("estado") for c, d in e["pasos"].items()})
+            elif activo and self.pasos.estado.get(activo) == "pendiente":
                 self.pasos.poner(activo, "activo")       # los de antes quedan hechos
             self.pasos.poner_detalles({c: {k: d[k] for k in ("detalle", "tiempo", "pct", "desde")}
                                        for c, d in e["pasos"].items()})

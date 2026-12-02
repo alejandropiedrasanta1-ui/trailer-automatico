@@ -2844,6 +2844,52 @@ def categoria_plantillas(est=None):
     return "xv" if est.get("tipo_evento") == "xv" else "boda"
 
 
+def preparar_plantillas(log=print, tres_min=False):
+    """(1.9.33, la persona: «tarda mucho… ya armó el video y dice que está analizando»; MEDIDO: tras armar el de 15 min,
+    la «TRAILER PLANTILLA 2» se releyó 34 min con los detectores nuevos —textos con la IA grande y DaVinci abierto—,
+    DaVinci se quedó esperando y luego no respondía: «'NoneType' object is not callable») Las plantillas que van a
+    salir se ponen al día (plantilla_ref.al_dia) ANTES de conectar con DaVinci, como paso propio que se ve; al armar
+    ya estan al dia (al_dia no hace nada). Lo leido se guarda en su info.json: solo la primera vez tarda."""
+    try:
+        elegidas, infos, _fuera = _plantillas_a_armar(leer_estado(), tres_min)
+    except Exception as ex:
+        log("Aviso: no se pudieron preparar las plantillas (%s)" % ex)
+        return
+    import plantilla_ref
+    pendientes = [n for n in elegidas if n in infos and not plantilla_ref.esta_al_dia(infos[n])]
+    if not pendientes:
+        return
+    log("== Preparando las plantillas ==")
+    for k, n in enumerate(pendientes, 1):
+        rutas.revisar_parada()
+        log("Preparando la plantilla «%s» (%d de %d): sus cortes, textos y color con los detectores nuevos…"
+            % (n, k, len(pendientes)))
+        t0 = time.time()
+        try:
+            plantilla_ref.al_dia(infos[n], log)
+        except Exception as ex:
+            log("Aviso: plantilla «%s» sin poner al día (%s)" % (n, ex))
+        log("  plantilla «%s» lista para armar en %d s." % (n, time.time() - t0))
+
+
+def _plantillas_a_armar(est_, tres_min=False):
+    """Las plantillas que salen en este armado: ([nombres], {nombre: info}, [las de la otra categoria])."""
+    import plantilla_ref
+    elegidas = [n for n in est_.get("plantillas_ref") or []]
+    if plantilla_trailer() == 2 or tres_min:
+        if PLANTILLA_TRAILER_2 in elegidas:
+            elegidas.remove(PLANTILLA_TRAILER_2)
+        elegidas.insert(0, PLANTILLA_TRAILER_2)
+    for n in (est_.get("plantillas_trailer") or []) + (est_.get("plantillas_largas") or []):
+        if n not in elegidas:
+            elegidas.append(n)
+    infos = {p["nombre"]: p for p in plantilla_ref.lista(todas=True)}
+    cat = categoria_plantillas(est_)
+    verticales = set(est_.get("plantillas_ref") or [])
+    fuera = [n for n in elegidas if n in verticales and n in infos and plantilla_ref.categoria(infos[n]) != cat]
+    return [n for n in elegidas if n not in fuera], infos, fuera
+
+
 def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
     """(18-nov) Las plantillas de referencia elegidas en Material (estado plantillas_ref): una linea por cada una
     (armar_ref.armar), con su render en cola. Devuelve sus etiquetas («PLANTILLA 1»...) para renderizar.
@@ -2895,13 +2941,18 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
             if n not in infos:
                 log("AVISO: la plantilla «%s» ya no está; se salta." % n)
                 continue
-            try:
+            for intento in (1, 2):
+              try:
                 # (19-nov, la persona: «todas las plantillas tienen que estar en esa misma carpeta para no perder el
                 # orden... plantilla 1, plantilla 2... con las fechas»): junto a los demas videos del evento,
                 # EVENTO TERMINADO - <evento>/VIDEO TERMINADO/PLANTILLA 1 VERTICAL - 2026-11-15.mp4 (y su .drp en
                 # PLANTILLAS DE LOS VIDEOS, como los demas: preparar_edicion)
                 destino = rutas.videos_terminados(evento)
                 infos[n] = plantilla_ref.al_dia(infos[n], log)      # (1.9.10) leída con el detector de hoy
+                # (1.9.33) DaVinci pudo cerrarse o dejar de responder mientras tanto: se vuelve a conectar
+                if intento == 2 or not _resolve_vivo(r, p):
+                    r = conectar_resolve(log)
+                    p = r.GetProjectManager().GetCurrentProject()
                 etiquetas.append(rutas.etiqueta_de(armar_ref.armar(
                     r, p, infos[n], evento, analisis, destino, tipo_evento, log,
                     nombre_archivo=(NOMBRE_TRES_MIN if tres_min else "VIDEO FINAL PLANTILLA 2")
@@ -2910,9 +2961,23 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
                     con_texto=est_.get("plantillas_texto", True) is not False,
                     con_destellos=est_.get("plantillas_destellos", True) is not False,
                     con_fundidos=est_.get("plantillas_fundidos", True) is not False)))
-            except Exception as ex:
+                break
+              except Exception as ex:
+                # (1.9.33) «'NoneType' object is not callable» = DaVinci ya no contestaba: otra vez, conectando de nuevo
+                if intento == 1 and "NoneType" in str(ex):
+                    log("DaVinci dejó de responder armando «%s»: me conecto de nuevo y lo intento otra vez." % n)
+                    continue
                 log("AVISO: no se pudo armar la plantilla «%s» (%s)" % (n, ex))
+                break
     return etiquetas
+
+
+def _resolve_vivo(r, p):
+    """(1.9.33) ¿DaVinci sigue contestando? (con la conexion caida sus metodos son None)."""
+    try:
+        return p is not None and callable(getattr(p, "GetName", None)) and p.GetName() is not None
+    except Exception:
+        return False
 
 
 def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, **op):
@@ -2978,6 +3043,8 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         est["terminado"] = ""                # «Editar» / «Renderizar lo editado» vuelven cuando salgan los videos
     guardar_estado(est)
     with SinDormir():                        # una suspension a media render deja el trabajo colgado
+        paso(2, "Preparando las plantillas")
+        preparar_plantillas(log, tres_min=tres_min)          # (1.9.33) antes de DaVinci, no en pleno armado
         paso(3, "Revisando el material")
         evento, etiquetas, pedidas, avisos = None, [], [], []
         for n, (formato, solo) in enumerate(pases):

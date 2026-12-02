@@ -188,6 +188,17 @@ class PasosQML:
     def activo(self):
         return next((c for c, _ in self.pasos if self.estado[c] == "activo"), None)
 
+    def poner_estados(self, estados):
+        """(1.9.33, la persona: «ya armó el video y dice que está analizando») la fila COPIA el estado de cada paso del
+        avance real (progreso.Progreso: la unica fuente); un error ya marcado no se pisa. Solo manda si cambio algo."""
+        cambio = False
+        for c, e in (estados or {}).items():
+            if c in self.estado and e and self.estado[c] != e and self.estado[c] != "error":
+                self.estado[c] = e
+                cambio = True
+        if cambio:
+            self._enviar()
+
 
 class _FilaQML:
     def __init__(self, padre, etiqueta):

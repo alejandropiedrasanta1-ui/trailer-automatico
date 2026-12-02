@@ -906,6 +906,22 @@ def _con_clip(info, log):
     return info
 
 
+def esta_al_dia(info):
+    """(1.9.33) ¿La plantilla ya esta leida con los detectores de hoy? (si si, al_dia no hace nada: es instantaneo)."""
+    if not info.get("carpeta"):
+        return True
+    if info.get("detector") != DETECTOR or info.get("tipos") != TIPOS:
+        return False
+    if info.get("clip") != CLIP_V or info.get("vel") != VEL_V or info.get("textos") != TEXTOS_V:
+        return False
+    try:
+        import edicion_ref
+        return (info.get("captions_v") == edicion_ref.CAPTIONS_V and info.get("destellos_v") == edicion_ref.DESTELLOS_V
+                and info.get("fundidos_v") == edicion_ref.FUNDIDOS_V and info.get("recorte_v") == edicion_ref.RECORTE_V)
+    except Exception:
+        return True
+
+
 def al_dia(info, log=print):
     """(1.9.10) La plantilla leída con un detector anterior (sin fundidos a negro, con destellos contados como cortes)
     se vuelve a leer de su «referencia» y se guarda; lo demás (nombre, sección, música, portada) no cambia. Devuelve

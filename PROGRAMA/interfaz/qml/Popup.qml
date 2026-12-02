@@ -75,7 +75,7 @@ Item {
         id: velo
         anchors.fill: parent
         Image { anchors.fill: parent; source: raiz.fondo; smooth: true; cache: false }
-        Rectangle { anchors.fill: parent; color: Qt.rgba(2 / 255, 10 / 255, 12 / 255, 0.65) }
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.62) }
         MouseArea { anchors.fill: parent; hoverEnabled: true }      // lo de atras no recibe clics
     }
 
@@ -122,9 +122,10 @@ Item {
             border.width: Math.max(1, px(3))
             border.color: "#D9B15C"
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(16 / 255, 52 / 255, 48 / 255, 0.97) }
-                GradientStop { position: 0.45; color: Qt.rgba(9 / 255, 30 / 255, 32 / 255, 0.98) }
-                GradientStop { position: 1.0; color: Qt.rgba(7 / 255, 22 / 255, 26 / 255, 0.99) }
+                // (1.9.33) negro neutro, como el resto (antes verde azulado)
+                GradientStop { position: 0.0; color: Qt.rgba(26 / 255, 27 / 255, 28 / 255, 0.98) }
+                GradientStop { position: 0.45; color: Qt.rgba(16 / 255, 17 / 255, 18 / 255, 0.98) }
+                GradientStop { position: 1.0; color: Qt.rgba(11 / 255, 12 / 255, 13 / 255, 0.99) }
             }
         }
 
@@ -351,7 +352,7 @@ Item {
                     id: marco
                     width: fp.anchoVista; height: fp.altoMarco
                     radius: px(26); clip: true
-                    color: "#0B1A1E"
+                    color: "#111213"
                     border.width: px(4)
                     border.color: fp.mal ? "#E5534B" : fp.fin ? "#FFFFFF" : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.8)
                     Behavior on border.color { ColorAnimation { duration: 400 } }
@@ -532,7 +533,10 @@ Item {
         Column {
             spacing: px(30)
             Repeater {
-                model: [["h", "Horizontal", "pantalla y YouTube"], ["v", "Vertical", "celular, 9:16"]]
+                // (1.9.33, la persona: «aquí solo deben salir las horizontales, lo que dura y el peso que va a tener»)
+                // datos.solo = "h" o "v": solo esa fila
+                model: [["h", "Horizontal", "pantalla y YouTube"], ["v", "Vertical", "celular, 9:16"]].filter(
+                    function (f) { return !raiz.datos.solo || f[0] === raiz.datos.solo })
                 Column {
                     id: filaF
                     readonly property string lista: modelData[0]

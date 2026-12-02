@@ -100,6 +100,8 @@ _FRASES = (
     ("Ambiente real", "{v} · sonido"), ("SFX", "{v} · sonido"), ("texto detrás", "{v} · títulos"),
     ("ruido quitado", "{v} · limpiando el ruido"),
     ("== Formato vertical", "Armando el vertical"), ("== Plantillas", "Armando tus plantillas"),
+    ("== Preparando las plantillas", "Preparando tus plantillas"), ("Preparando la plantilla", None),
+    ("DaVinci dejó de responder", "DaVinci no respondía: me conecto de nuevo"),
     ("Renderizando ", "Renderizando"), ("== Renderizando", "Renderizando"), ("Memoria de video libre", "Renderizando"),
     ("== Masterizando", "Dejando el audio listo"), ("Audio masterizado", "Audio listo"),
     ("Imagen ", "Revisando la imagen"), ("Audio de ", "Revisando el audio"), ("Escuchando el audio", "Revisando el audio"),
@@ -111,7 +113,11 @@ _FRASES = (
 _CALLADAS = ("Carpeta de trabajo", "Instalacion", "Metadatos escritos", "Midiendo", "Aviso", "AVISO", "VIGIA", "Zonas",
              "Lo que DaVinci", "Renombrados", "Prioridad", "Con el video que hay", "Hay ", "▶", "[preanalisis]",
              "MAQUILLAJE ", "IGLESIA ", "FIESTA ", "Formato vertical", "La IA local", "El oído escuchó", "plantilla:",
-             "1min", "3min", "15min", "30min", "VERTICAL ", "Orden del media pool", "DaVinci quedó", "== Terminado")
+             "1min", "3min", "15min", "30min", "VERTICAL ", "Orden del media pool", "DaVinci quedó", "== Terminado",
+             # (1.9.33, la persona: «los procesos de cada paso… son muy falsos») lo interno no se muestra como si fuera
+             # lo que hace: avisos de la ventana, la IA que se eligio, detalles del armado y las lecturas de plantillas
+             "La ventana", "IA local para", "nitidez", "Plantilla «", "Ritmo con IA", "Voz:", "Música propia",
+             "Ruido:", "Licencia", "Tarea de", "Liberando", "Registro limpiado", "Plantillas de ")
 
 
 def humano(m, v=""):
@@ -140,6 +146,9 @@ def humano(m, v=""):
     a = re.match(r"^proxies (enlazados )?(\d+)/(\d+)", s)
     if a:
         return "%s proxies · %s de %s" % ("Enlazando" if a.group(1) else "Haciendo", a.group(2), a.group(3))
+    a = re.match(r"^Preparando la plantilla «(.+?)» \((\d+) de (\d+)\)", s)
+    if a:                                            # (1.9.33) «Preparando la plantilla X · 1 de 2»
+        return "Preparando «%s» · %s de %s" % (a.group(1).title(), a.group(2), a.group(3))
     for empieza, frase in _FRASES:
         if s.startswith(empieza):
             if not frase:
