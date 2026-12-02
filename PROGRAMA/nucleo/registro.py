@@ -272,6 +272,107 @@ def juntar(lista):
     return out
 
 
+_EVENTO_RE = (re.compile(r"EVENTO TERMINADO - ([^\\/]+?)[\\/]"),
+              re.compile(r"^Renderizando \d+ timelines?: (.+?) - "),
+              re.compile(r"^(.+?) - [^:]*? lista: "),
+              re.compile(r"Proyecto nuevo de DaVinci para (.+?):"))
+_HITOS = ("== ", "LISTO:", "Renderizando ", "Fin del render", "En MP4:", "Audio masterizado:", "Revision con IA de ",
+          "Imagen ", "Hay ", "No se pudo terminar", "Cancelado por la persona", "Personas reconocidas",
+          "DaVinci quedó", "En DaVinci queda", "Proyecto nuevo de DaVinci")
+
+
+def _segundos(e):
+    try:
+        return time.mktime(time.strptime("%s %s" % (e["fecha"], e["hora"]), "%Y-%m-%d %H:%M:%S"))
+    except (ValueError, KeyError):
+        return 0.0
+
+
+def armados(lista=None):
+    """(1.9.42, la persona eligio la propuesta 5 del registro, «Por armado») Las anotaciones separadas por armado, de
+    lo mas nuevo a lo mas viejo: [{tipo: armado|otro, ini, fin (fecha y hora), evento, resultado: ok|parcial|fallo|
+    cancelado|cortado|en curso|"", videos: (bien, total) o None, etapas: {analizar, armar, render} en segundos,
+    entradas: [las suyas], hitos: [lo importante, como tarjetas], errores: [...], avisos: [...]}]. Un armado empieza
+    con «▶ pulsado» (o «== Analizando material ==» / «== Continúa…») y acaba en «== Terminado», «No se pudo terminar»
+    o «Cancelado por la persona»; si el programa se vuelve a abrir antes, quedo «cortado». Lo de fuera de un armado va
+    en grupos «otro» (solo si tienen errores o avisos, o es lo ultimo)."""
+    lista = entradas() if lista is None else lista
+    grupos, g = [], None
+
+    def nuevo(tipo, e):
+        return {"tipo": tipo, "e": [e], "fin_tipo": None}
+    for e in lista:
+        t = e["texto"].strip()
+        empieza = (t.startswith("▶ pulsado") or t.startswith("== Continúa el armado")
+                   or (t.startswith("== Analizando material") and (g is None or g["tipo"] != "armado" or g["fin_tipo"])))
+        if g is not None and g["tipo"] == "armado" and not g["fin_tipo"] and (
+                t.startswith("=== Trailer automatico") or _segundos(e) - _segundos(g["e"][-1]) > 1800):
+            g["fin_tipo"] = "cortado"                # se volvio a abrir el programa, o media hora sin nada: se corto
+        if empieza and not (g is not None and g["tipo"] == "armado" and not g["fin_tipo"]
+                            and _segundos(e) - _segundos(g["e"][0]) < 120 and not any(
+                                x["texto"].strip().startswith("== Conectando") for x in g["e"])):
+            g = nuevo("armado", e)
+            grupos.append(g)
+            continue
+        if g is None or (g["tipo"] == "armado" and g["fin_tipo"]):
+            g = nuevo("otro", e)
+            grupos.append(g)
+            continue
+        g["e"].append(e)
+        if g["tipo"] == "armado":
+            if t.startswith("== Terminado"):
+                g["fin_tipo"] = "terminado"
+            elif t.startswith("No se pudo terminar"):
+                g["fin_tipo"] = "fallo"
+            elif t.startswith("Cancelado por la persona"):
+                g["fin_tipo"] = "cancelado"
+    out = []
+    for k, g in enumerate(grupos):
+        es = g["e"]
+        ea = errores_y_avisos(es)
+        d = {"tipo": g["tipo"], "ini": "%s %s" % (es[0]["fecha"], es[0]["hora"]),
+             "fin": "%s %s" % (es[-1]["fecha"], es[-1]["hora"]), "entradas": es, "evento": "", "videos": None,
+             "errores": juntar([x for x in ea if x["tipo"] == "error"]),
+             "avisos": juntar([x for x in ea if x["tipo"] == "aviso"]), "etapas": {}, "resultado": ""}
+        if g["tipo"] == "otro" and not (d["errores"] or d["avisos"]) and k != len(grupos) - 1:
+            continue
+        hitos, marcas = [], {}
+        for e in es:
+            t = e["texto"].strip()
+            if not d["evento"]:
+                for r in _EVENTO_RE:
+                    m = r.search(t)
+                    if m and len(m.group(1)) < 60:
+                        d["evento"] = m.group(1).strip()
+                        break
+            m = re.match(r"== Terminado: (\d+) de (\d+) videos", t)
+            if m:
+                d["videos"] = (int(m.group(1)), int(m.group(2)))
+            for clave, pre in (("armar", ("== Conectando con DaVinci", "== Plantillas:", "== Armando")),
+                               ("render", ("Renderizando ",)), ("fin_render", ("Fin del render",))):
+                if t.startswith(pre) and clave not in marcas:
+                    marcas[clave] = _segundos(e)
+            if e["nivel"] == "INFO" and (t.startswith(_HITOS) or " lista: " in t) and not t.startswith(("Renderizando 1 timelines", "Imagen ")) \
+                    and not re.match(r"^\s*\d+ s ", t):
+                hitos.append({"fecha": e["fecha"], "hora": e["hora"], "titulo": corto(t.strip("= ").strip()),
+                              "tipo": "listo" if t.startswith(("LISTO:", "== Terminado", "En MP4:")) else "hito"})
+        if g["tipo"] == "armado":
+            t0, t1 = _segundos(es[0]), _segundos(es[-1])
+            a, r = marcas.get("armar"), marcas.get("render")
+            d["etapas"] = {"analizar": max(0.0, (a or r or t1) - t0), "armar": max(0.0, (r or t1) - (a or r or t1)),
+                           "render": max(0.0, t1 - r) if r else 0.0}
+            fin = g["fin_tipo"]
+            if fin == "terminado":
+                bien, total = d["videos"] or (0, 0)
+                d["resultado"] = "ok" if total and bien == total else ("parcial" if bien else "fallo")
+            else:
+                d["resultado"] = fin or ("en curso" if k == len(grupos) - 1 else "cortado")
+        d["hitos"] = hitos if g["tipo"] == "armado" else []     # fuera de un armado: solo sus avisos y errores
+        out.append(d)
+    out.reverse()
+    return out
+
+
 def errores_y_avisos(lista=None):
     """[{tipo: error|aviso, fecha, hora, titulo, explica, detalle, sesion}] de lo mas nuevo a lo mas viejo. Error =
     ERROR (con su traza en «detalle») o «No se pudo terminar» (que se junta con la traza de ese mismo momento);

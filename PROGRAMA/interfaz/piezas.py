@@ -1134,8 +1134,9 @@ class Popup(QWidget):
         fuera.addLayout(fila)
         fuera.addStretch(1)
         self.tarjeta.setStyleSheet(
-            "QFrame#popup { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(16,52,48,248), "
-            "stop:0.45 rgba(9,30,32,250), stop:1 rgba(7,22,26,252)); border: %dpx solid #D9B15C; border-radius: %dpx; }"
+            # (1.9.42) negro y dorado, como el popup de QML y el resto (antes verde azulado)
+            "QFrame#popup { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(30,29,27,250), "
+            "stop:0.5 rgba(19,19,20,251), stop:1 rgba(12,12,13,252)); border: %dpx solid #D9B15C; border-radius: %dpx; }"
             "QLabel { background: transparent; border: none; }"
             "QLabel#pt { color: #FFFFFF; font-size: %dpx; font-weight: 800; }"
             "QLabel#px { color: #B9C6C9; font-size: %dpx; }"

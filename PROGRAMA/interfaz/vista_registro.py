@@ -6,25 +6,26 @@ La persona (23-nov): «necesito un icono de registro a la par del icono minimiza
 registro de errores». Ese dia el armado acabo en «DaVinci se trabó en armado» y no sabia que habia pasado: la traza
 estaba en registro.log, que no se ve desde la ventana.
 
-Va dentro del popup de siempre, en compacto (piezas.preguntar(compacto=True): sin emblema, la cabecera es de aqui y la
-lista se queda con el alto): Errores | Avisos | Todo. Las tarjetas van por dia («Hoy», «Ayer», «19 nov»), cada una
-con su hora, lo que vio la persona (registro.corto: sin rutas kilometricas), que quiere decir (registro._EXPLICA) y
-la traza plegada («Ver detalle» se abre creciendo; se crea al pedirla). Los seguidos iguales van en una sola con
-«N veces · desde HH:MM» (registro.juntar). Lo nuevo desde la ultima vez que se miro lleva «Nuevo». «Copiar» de cada
-tarjeta deja ESE error en el portapapeles; el de abajo, todo lo que se ve. «Abrir carpeta», la del registro.
+(1.9.42, la persona eligio la propuesta 5, «Por armado») A la izquierda, cada ARMADO (cuando, de que evento y como
+salio: verde bien, ambar a medias/cancelado/cortado, rojo fallo) y los ratos fuera de un armado que dejaron avisos; a
+la derecha, el elegido: su evento, cuanto tardo, la barra de sus etapas (analisis, armado, render) y lo que paso,
+de lo mas nuevo a lo mas viejo, con Todo | Avisos | Errores arriba (registro.armados). Los avisos y errores llevan
+su hora, que quiere decir (registro._EXPLICA) y la traza plegada («Ver detalle» se abre creciendo). «Copiar este
+armado» deja todas sus lineas en el portapapeles con el equipo y la version arriba.
 
-Fluidez: el archivo se lee en un hilo (registro.entradas: ~10 ms con 2,5 MB); las tarjetas entran por tandas de
-5 ms por cuadro; al cambiar de pestaña la pagina que se va se apaga en foto (_Fundido: una pintada de un pixmap,
+Fluidez: el archivo se lee en un hilo (registro.armados: ~25 ms con 2,5 MB); las tarjetas entran por tandas de 5 ms
+por cuadro; al cambiar de armado o de filtro la lista que se va se apaga en foto (_Fundido: una pintada de un pixmap,
 sin efectos de opacidad). Abierto, mira cada 3 s la cuenta de errores (sin disco) y se vuelve a leer si hay uno nuevo.
+Colores: negro y dorado del programa.
 """
 import math
 import os
 import time
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QGuiApplication, QPainter
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout,
+                               QWidget)
 
 import piezas
 import qt_kit
@@ -33,13 +34,15 @@ import rutas
 
 px = piezas.px
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
-MAX_TARJETAS = 80           # por pestaña, lo mas nuevo (mas y se nota al abrir)
-TODO_LINEAS = 600           # «Todo»: las ultimas anotaciones del archivo
-POR_TROZO = 8               # tarjetas (y cabeceras de dia) por trozo de la lista (_trozo)
-POR_CUADRO = 2             # tarjetas por cuadro (medido: cada una son ~4 ms entre crearla, vestirla y colocarla)
+MAX_TARJETAS = 80           # por armado, lo mas nuevo (mas y se nota al abrir)
+MAX_ARMADOS = 40            # en la columna de la izquierda
+POR_CUADRO = 2              # tarjetas por cuadro (medido: cada una son ~4 ms entre crearla, vestirla y colocarla)
 TANDA_S = 0.005             # y nunca mas de esto creando (piezas.CUADRO_MS = 16 ms)
-ROJO, AMBAR, TENUE, ORO, VERDE = "#FF6B60", "#F2B84B", "#9DB0B6", "#E2B04F", "#3BE3A0"
-NOTAS = ("Lo más nuevo, arriba", "Lo más nuevo, arriba", "Lo más nuevo, abajo")
+ROJO, AMBAR, TENUE, ORO, VERDE, GRIS = "#F07A6A", "#F2B84B", "#9C978E", "#E2B04F", "#4FD39A", "#8E99A3"
+COLOR_RESULTADO = {"ok": VERDE, "parcial": AMBAR, "fallo": ROJO, "cancelado": AMBAR, "cortado": AMBAR,
+                   "en curso": ORO, "": GRIS}
+TEXTO_RESULTADO = {"cancelado": "cancelado", "cortado": "se cortó", "fallo": "falló", "en curso": "en curso"}
+FILTROS = ("Todo", "Avisos", "Errores")
 
 
 def dia(fecha):
@@ -52,6 +55,16 @@ def dia(fecha):
         return "%d %s" % (int(fecha[8:10]), MESES[int(fecha[5:7]) - 1])
     except (ValueError, IndexError):
         return fecha
+
+
+def duracion(s):
+    """«26 min», «1 h 05 min», «40 s»."""
+    s = int(round(s or 0))
+    if s < 60:
+        return "%d s" % s
+    if s < 3600:
+        return "%d min" % round(s / 60.0)
+    return "%d h %02d min" % (s // 3600, (s % 3600) // 60)
 
 
 def como_texto(x):
@@ -80,34 +93,48 @@ def _con_equipo(texto):
 
 def _hoja():
     return """
-    QWidget#vreg, QWidget#vreg_lista, QWidget#vreg_vacio {{ background: transparent; }}
+    QWidget#vreg, QWidget#vreg_lista, QWidget#vreg_vacio, QWidget#vreg_izq {{ background: transparent; }}
     QScrollArea {{ background: transparent; border: none; }}
+    QScrollBar:vertical {{ background: transparent; width: {sb}px; margin: 0px; }}
+    QScrollBar::handle:vertical {{ background: rgba(226,176,79,0.35); border-radius: {sb2}px; min-height: {sbm}px; }}
+    QScrollBar::handle:vertical:hover {{ background: rgba(226,176,79,0.6); }}
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
     QLabel#vreg_titulo {{ color: #FFFFFF; font-size: {f_titulo}px; font-weight: 800; }}
-    QFrame#vregcaja {{ background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.18);
+    QFrame#vregcaja {{ background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.16);
                       border-radius: {r_seg}px; }}
-    QPushButton#vregseg {{ font-size: {f_seg}px; font-weight: 500; color: #E3EBED; min-height: 0px;
+    QPushButton#vregseg {{ font-size: {f_seg}px; font-weight: 500; color: #E8E3DA; min-height: 0px;
                           padding: {p_v}px {p_h}px; border-radius: {r_b}px; border: 1px solid transparent;
                           background: transparent; }}
     QPushButton#vregseg:hover {{ background: rgba(255,255,255,0.05); }}
-    QPushButton#vregseg:checked {{ background: #1FA971; color: #FFFFFF; border: 1px solid rgba(120,245,180,0.7); }}
-    QFrame#vreg_card {{ background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.10);
+    QPushButton#vregseg:checked {{ background: {oro}; color: #1A1407; font-weight: 700; border: 1px solid {oro}; }}
+    QLabel#vreg_sec {{ color: {oro}; font-size: {f_mini}px; font-weight: 700; letter-spacing: {esp}px; }}
+    QFrame#vreg_arm {{ border-radius: {r_card}px; background: rgba(255,255,255,0.03);
+                      border: 1px solid rgba(255,255,255,0.07); }}
+    QFrame#vreg_arm:hover {{ background: rgba(255,255,255,0.06); }}
+    QFrame#vreg_arm[sel="true"] {{ background: rgba(226,176,79,0.14); border: {b_sel}px solid {oro}; }}
+    QLabel#vreg_arm_t {{ color: #FFFFFF; font-size: {f_arm}px; font-weight: 700; }}
+    QLabel#vreg_arm_s {{ color: {tenue}; font-size: {f_mini}px; }}
+    QLabel#vreg_ev {{ color: #FFFFFF; font-size: {f_ev}px; font-weight: 800; }}
+    QFrame#vreg_card {{ background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08);
                        border-radius: {r_card}px; }}
-    QFrame#vreg_card[tipo="error"] {{ border-color: rgba(255,107,96,0.42); }}
-    QLabel#vreg_dia {{ color: {oro}; font-size: {f_mini}px; font-weight: 700; padding: {p_dia}px 0px 0px {p_n}px; }}
+    QFrame#vreg_card[tipo="error"] {{ border-color: rgba(240,122,106,0.45); }}
+    QFrame#vreg_card[tipo="aviso"] {{ border-color: rgba(242,184,75,0.30); }}
     QLabel#vreg_hora {{ color: {tenue}; font-size: {f_chico}px; }}
-    QLabel#vreg_nuevo {{ color: #FFFFFF; background: rgba(255,90,79,0.85); font-size: {f_mini}px; font-weight: 700;
+    QLabel#vreg_nuevo {{ color: #FFFFFF; background: rgba(240,90,79,0.85); font-size: {f_mini}px; font-weight: 700;
                         padding: 0px {p_n}px; border-radius: {r_n}px; }}
-    QLabel#vreg_veces {{ color: #E3EBED; background: rgba(255,255,255,0.08); font-size: {f_mini}px; font-weight: 600;
+    QLabel#vreg_veces {{ color: #E8E3DA; background: rgba(255,255,255,0.08); font-size: {f_mini}px; font-weight: 600;
                         padding: 0px {p_n}px; border-radius: {r_n}px; }}
     QLabel#vreg_tit {{ color: #FFFFFF; font-size: {f_tit}px; font-weight: 600; }}
-    QLabel#vreg_exp {{ color: #B9C6C9; font-size: {f_chico}px; }}
+    QLabel#vreg_hito {{ color: #E8E3DA; font-size: {f_tit}px; }}
+    QLabel#vreg_exp {{ color: #C9C3B8; font-size: {f_chico}px; }}
     QLabel#vreg_t {{ color: {tenue}; font-size: {f_chico}px; }}
-    QLabel#vreg_vacio_t {{ color: #E3EBED; font-size: {f_tit}px; font-weight: 600; }}
+    QLabel#vreg_vacio_t {{ color: #E8E3DA; font-size: {f_tit}px; font-weight: 600; }}
     QPushButton#vreg_mas {{ background: transparent; border: none; color: {oro}; font-size: {f_chico}px;
                            font-weight: 600; padding: 0px; min-height: 0px; text-align: left; }}
     QPushButton#vreg_mas:hover {{ color: #F6D27A; }}
     QPushButton#vreg_mas[hecho="true"] {{ color: {verde}; }}
-    QPlainTextEdit#vreg_det, QPlainTextEdit#vreg_todo {{ background: rgba(2,10,14,0.85); color: #C9D4D7;
+    QPlainTextEdit#vreg_det {{ background: rgba(6,6,7,0.9); color: #D2CCC2;
                            border: 1px solid rgba(255,255,255,0.08); border-radius: {r_det}px; font-size: {f_det}px;
                            padding: {p_det}px; }}
     QPushButton#vreg_b {{ font-size: {f_b}px; font-weight: 600; color: #FFFFFF; min-height: {h_b}px; padding: 0px {p_b}px;
@@ -115,15 +142,15 @@ def _hoja():
                          border: 1px solid rgba(217,177,92,0.75); }}
     QPushButton#vreg_b:hover {{ background: rgba(217,177,92,0.16); border-color: #F1CB7A; }}
     QPushButton#vreg_b:pressed {{ background: rgba(217,177,92,0.26); }}
-    """.format(f_titulo=px(52), r_seg=px(30), f_seg=px(30), p_v=px(10), p_h=px(30), r_b=px(24), r_card=px(24),
-               tenue=TENUE, oro=ORO, verde=VERDE, f_chico=px(26), f_mini=px(21), p_n=px(10), r_n=px(12), p_dia=px(8),
-               f_tit=px(30), r_det=px(16), f_det=px(24), p_det=px(10), f_b=px(28), h_b=px(62), p_b=px(34),
-               r_bb=px(31))
+    """.format(f_titulo=px(52), r_seg=px(30), f_seg=px(27), p_v=px(8), p_h=px(26), r_b=px(24), r_card=px(22),
+               tenue=TENUE, oro=ORO, verde=VERDE, f_chico=px(24), f_mini=px(21), p_n=px(10), r_n=px(12),
+               f_tit=px(27), r_det=px(16), f_det=px(22), p_det=px(10), f_b=px(26), h_b=px(60), p_b=px(30),
+               r_bb=px(30), esp=px(4), sb=max(6, px(12)), sb2=max(3, px(6)), sbm=px(60), b_sel=max(1, px(3)), f_arm=px(25), f_ev=px(42))
 
 
 class _Fundido(QWidget):
-    """(animacion de cambio de pestaña) La pagina que se va, en foto, apagandose sobre la que llega: una pintada de
-    un pixmap por cuadro (nada de QGraphicsOpacityEffect: repinta la lista entera)."""
+    """(animacion de cambio) La lista que se va, en foto, apagandose sobre la que llega: una pintada de un pixmap por
+    cuadro (nada de QGraphicsOpacityEffect: repinta la lista entera)."""
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -159,94 +186,178 @@ class _Fundido(QWidget):
         p.drawPixmap(0, 0, self._pm)
 
 
+class _Etapas(QWidget):
+    """La barra de las etapas del armado (analisis gris, armado dorado, render verde), que crece al elegirlo."""
+    COLORES = (("analizar", "#8E99A3"), ("armar", ORO), ("render", VERDE))
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(px(14))
+        self.partes, self._k = {}, 1.0
+        self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=420,
+                                       easingCurve=QEasingCurve.OutCubic)
+        self._anim.valueChanged.connect(lambda v: (setattr(self, "_k", float(v)), self.update()))
+
+    def poner(self, partes):
+        self.partes = dict(partes or {})
+        self._anim.stop()
+        self._k = 0.0
+        self._anim.start()
+
+    def paintEvent(self, _):
+        total = sum(self.partes.get(k, 0) for k, _ in self.COLORES)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = self.height() / 2.0
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 18))
+        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), r, r)
+        if total <= 0:
+            return
+        ancho, x = self.width() * self._k, 0.0
+        p.setClipRect(QRectF(0, 0, ancho, self.height()))
+        for k, c in self.COLORES:
+            w = self.width() * self.partes.get(k, 0) / total
+            if w > 0:
+                p.setBrush(QColor(c))
+                p.drawRoundedRect(QRectF(x, 0, w, self.height()), r, r)
+                x += w
+
+
+class _Armado(QFrame):
+    """Un armado de la columna de la izquierda: se elige con un clic (el borde dorado aparece suave)."""
+
+    def __init__(self, al_clic):
+        super().__init__(objectName="vreg_arm")
+        self.al_clic = al_clic
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover)
+
+    def marcar(self, si):
+        self.setProperty("sel", bool(si))
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.al_clic()
+        e.accept()
+
+
 class VistaRegistro(QWidget):
-    """El contenido del popup del registro. visto = «fecha hora» de la ultima vez que se miro (lo de despues: Nuevo)."""
+    """El contenido del popup del registro. visto = «fecha hora» de la ultima vez que se miro (lo de despues: Nuevo).
+    pestana = el filtro con que abre (0 Todo, 1 Avisos, 2 Errores)."""
 
     def __init__(self, ventana, pestana=0, visto=""):
         super().__init__()
         self.setObjectName("vreg")
         self.setStyleSheet(_hoja())
         self.visto = visto or ""
-        self.datos = None                            # (errores, avisos, todo)
-        self.llenas = set()
+        self.datos = None                            # registro.armados()
+        self.sel = 0                                 # el armado elegido (indice en datos)
         self._cola = []
         self._sueltas = []                           # tarjetas recien puestas, aun sin su alto fijo (_fijar)
-        self._abierto = [None, None]                 # la columna del trozo que se esta llenando en cada lista
-        self._dia = [None, None]                     # el ultimo dia con cabecera en cada lista
         self._leyendo = False
         self._n = registro.errores()
         self._goteo = QTimer(self, interval=piezas.CUADRO_MS)
         self._goteo.timeout.connect(self._gotear)
+        alto = max(px(380), min(px(860), ventana.height() - px(560)))
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(px(18))
-        # --- cabecera: icono, «Registro» y como va
+        v.setSpacing(px(22))
+        # --- cabecera: icono, «Registro», como va y el filtro
         cab = QHBoxLayout()
         cab.setSpacing(px(18))
         ic = QLabel()
         ic.setPixmap(piezas.icono("registro", ORO, px(52)))
         cab.addWidget(ic)
         cab.addWidget(QLabel("Registro", objectName="vreg_titulo"))
-        cab.addStretch(1)
+        cab.addSpacing(px(10))
         self.l_estado = QLabel("Leyendo el registro…", objectName="vreg_t")
         cab.addWidget(self.l_estado)
+        cab.addStretch(1)
+        self.seg = piezas.Segmentado(list(FILTROS), max(0, min(2, pestana)), nombre="vregseg", caja="vregcaja")
+        self.seg.cambio.connect(self._filtro)
+        cab.addWidget(self.seg)
         v.addLayout(cab)
-        # --- pestañas
-        arriba = QHBoxLayout()
-        self.seg = piezas.Segmentado(["Errores", "Avisos", "Todo"], pestana, nombre="vregseg", caja="vregcaja")
-        self.seg.cambio.connect(self._ver)
-        arriba.addWidget(self.seg)
-        arriba.addStretch(1)
-        self.l_nota = QLabel(NOTAS[pestana], objectName="vreg_t")
-        arriba.addWidget(self.l_nota)
-        v.addLayout(arriba)
-        # --- las tres paginas
-        self.pila = QStackedWidget()
-        # (fijo: el popup hace la foto de su entrada con este tamaño y no salta al llegar las tarjetas)
-        self.pila.setFixedSize(px(1060), max(px(300), min(px(820), ventana.height() - px(600))))
-        self.listas, self.areas = [], []
-        for _ in range(2):
-            sa = QScrollArea()
-            sa.setWidgetResizable(True)
-            sa.setFrameShape(QFrame.NoFrame)
-            sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-            caja = QWidget(objectName="vreg_lista")
-            lv = QVBoxLayout(caja)
-            lv.setContentsMargins(0, 0, px(14), 0)
-            lv.setSpacing(px(14))
-            lv.addStretch(1)
-            sa.setWidget(caja)
-            self.pila.addWidget(sa)
-            self.listas.append(lv)
-            self.areas.append(sa)
-        self.todo = QPlainTextEdit(objectName="vreg_todo")
-        self.todo.setReadOnly(True)
-        self.pila.addWidget(self.todo)
-        v.addWidget(self.pila)
+        # --- cuerpo: armados | lo que paso en el elegido
+        cuerpo = QHBoxLayout()
+        cuerpo.setSpacing(px(26))
+        izq = QWidget(objectName="vreg_izq")
+        izq.setFixedSize(px(360), alto)
+        li = QVBoxLayout(izq)
+        li.setContentsMargins(0, 0, 0, 0)
+        li.setSpacing(px(14))
+        li.addWidget(QLabel("ARMADOS", objectName="vreg_sec"))
+        self.sa_izq = QScrollArea()
+        self.sa_izq.setWidgetResizable(True)
+        self.sa_izq.setFrameShape(QFrame.NoFrame)
+        self.sa_izq.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        caja_i = QWidget(objectName="vreg_lista")
+        self.lista_izq = QVBoxLayout(caja_i)
+        self.lista_izq.setContentsMargins(0, 0, px(10), 0)
+        self.lista_izq.setSpacing(px(10))
+        self.lista_izq.addStretch(1)
+        self.sa_izq.setWidget(caja_i)
+        li.addWidget(self.sa_izq, 1)
+        cuerpo.addWidget(izq)
+        raya = QFrame()
+        raya.setFixedWidth(1)
+        raya.setStyleSheet("background: rgba(255,255,255,0.08);")
+        cuerpo.addWidget(raya)
+        der = QWidget(objectName="vreg_izq")
+        der.setFixedSize(px(860), alto)
+        ld = QVBoxLayout(der)
+        ld.setContentsMargins(0, 0, 0, 0)
+        ld.setSpacing(px(10))
+        fila_ev = QHBoxLayout()
+        self.l_ev = QLabel("", objectName="vreg_ev")
+        fila_ev.addWidget(self.l_ev, 1)
+        self.l_meta = QLabel("", objectName="vreg_t")
+        fila_ev.addWidget(self.l_meta, 0, Qt.AlignBottom)
+        ld.addLayout(fila_ev)
+        self.etapas = _Etapas()
+        ld.addWidget(self.etapas)
+        self.l_etapas = QLabel("", objectName="vreg_t")
+        ld.addWidget(self.l_etapas)
+        ld.addSpacing(px(6))
+        self.sa = QScrollArea()
+        self.sa.setWidgetResizable(True)
+        self.sa.setFrameShape(QFrame.NoFrame)
+        self.sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        caja = QWidget(objectName="vreg_lista")
+        self.lista = QVBoxLayout(caja)
+        self.lista.setContentsMargins(0, 0, px(14), 0)
+        self.lista.setSpacing(px(12))
+        self.lista.addStretch(1)
+        self.sa.setWidget(caja)
+        ld.addWidget(self.sa, 1)
+        cuerpo.addWidget(der)
+        v.addLayout(cuerpo)
         self._fundido = _Fundido(self)
+        self.botones_arm = []
         # --- abajo
         abajo = QHBoxLayout()
-        abajo.setSpacing(px(20))
-        self.b_copiar = QPushButton("Copiar todo", objectName="vreg_b")
-        self.b_copiar.setToolTip("Copia lo que se ve en esta pestaña (para pegarlo en un mensaje)")
+        abajo.setSpacing(px(18))
+        self.b_copiar = QPushButton("Copiar este armado", objectName="vreg_b")
+        self.b_copiar.setToolTip("Copia todo lo de este armado, con el equipo y la versión (para pegarlo en un mensaje)")
         self.b_carpeta = QPushButton("Abrir carpeta", objectName="vreg_b")
         self.b_carpeta.setToolTip("La carpeta donde está registro.log")
         # (29-nov, la persona: «agrega un botón para limpiar registro, dejarlo limpio») registro.limpiar: el popup y
         # el punto rojo quedan en cero; registro.log no se borra (lo de antes sigue en «Abrir carpeta»)
         self.b_limpiar = QPushButton("Limpiar registro", objectName="vreg_b")
-        self.b_limpiar.setToolTip("Deja el registro limpio: quita de aquí los errores y avisos de antes "
-                                  "(el archivo registro.log se conserva)")
+        self.b_limpiar.setToolTip("Deja el registro limpio: quita de aquí lo de antes (el archivo registro.log se "
+                                  "conserva)")
         for b, icono in ((self.b_copiar, "copiar"), (self.b_carpeta, "carpeta"), (self.b_limpiar, "papelera")):
             b.setCursor(Qt.PointingHandCursor)
-            b.setIcon(piezas.qicono(icono, "#F2F6F7", px(30)))
-            b.setIconSize(QSize(px(30), px(30)))
+            b.setIcon(piezas.qicono(icono, "#F2F6F7", px(28)))
+            b.setIconSize(QSize(px(28), px(28)))
             abajo.addWidget(b)
         self.b_copiar.clicked.connect(self._copiar)
         self.b_limpiar.clicked.connect(self._limpiar)
         self.b_carpeta.clicked.connect(lambda: rutas.abrir(os.path.dirname(rutas.REGISTRO)))
         abajo.addStretch(1)
         v.addLayout(abajo)
-        self.pila.setCurrentIndex(pestana)
         self._vigia = QTimer(self, interval=3000)    # ¿un error nuevo con esto abierto? (la cuenta, sin disco)
         self._vigia.timeout.connect(self._hay_nuevo)
         self._vigia.start()
@@ -258,35 +369,20 @@ class VistaRegistro(QWidget):
             return
         self._leyendo = True
         self._n = registro.errores()
-        qt_kit.correr_en_hilo(self, self._leer, self._leido)
-
-    @staticmethod
-    def _leer():
-        ent = registro.entradas()
-        lista = registro.juntar(registro.errores_y_avisos(ent))
-        todo = []
-        for e in ent[-TODO_LINEAS:]:
-            todo.append("%s %s  %-7s %s" % (e["fecha"][5:], e["hora"], e["nivel"], e["texto"].strip()))
-            todo.extend("        " + l for l in e["resto"])
-        return ([x for x in lista if x["tipo"] == "error"], [x for x in lista if x["tipo"] == "aviso"],
-                "\n".join(todo))
+        qt_kit.correr_en_hilo(self, registro.armados, self._leido)
 
     def _leido(self, res, error):
         self._leyendo = False
         if error is not None or res is None:
             self.l_estado.setText("No pude leer el registro: %s" % (error or "vacío"))
             return
-        if self.datos is not None:                   # se volvio a leer (llego un error con esto abierto)
-            self._vaciar()
-        self.datos = res
-        errores, avisos, _ = res
-        for i, (nombre, lista) in enumerate((("Errores", errores), ("Avisos", avisos))):
-            self.seg.botones[i].setText("%s · %d" % (nombre, len(lista)) if lista else nombre)
-        nuevos = sum(1 for x in errores if self._es_nuevo(x))
+        self.datos = res[:MAX_ARMADOS]
+        nuevos = sum(1 for d in self.datos for x in d["errores"] if self._es_nuevo(x))
         self.l_estado.setText(("%d error%s nuevo%s" % (nuevos, "" if nuevos == 1 else "es", "" if nuevos == 1 else "s"))
                               if nuevos else "Leído a las %s" % time.strftime("%H:%M"))
         self.l_estado.setStyleSheet("color: %s; font-weight: 600;" % ROJO if nuevos else "")
-        self._llenar(self.seg.actual())
+        self._poner_armados()
+        self._elegir(0, sin_fundido=True)
 
     def _hay_nuevo(self):
         if registro.errores() != self._n and self.isVisible():
@@ -295,56 +391,152 @@ class VistaRegistro(QWidget):
     def _es_nuevo(self, x):
         return bool(self.visto) and "%s %s" % (x["fecha"], x["hora"]) > self.visto
 
+    # ---------------------------------------------------------------- la columna de armados
+    def _poner_armados(self):
+        while self.lista_izq.count() > 1:            # (queda el muelle del final)
+            w = self.lista_izq.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        self.botones_arm = []
+        for k, d in enumerate(self.datos or []):
+            b = _Armado(lambda k=k: self._elegir(k))
+            lv = QVBoxLayout(b)
+            lv.setContentsMargins(px(20), px(14), px(16), px(14))
+            lv.setSpacing(px(2))
+            fila = QHBoxLayout()
+            fila.setSpacing(px(10))
+            punto = QLabel()
+            punto.setPixmap(piezas.icono("punto", self._color(d), px(16)))
+            fila.addWidget(punto)
+            fecha, hora = d["ini"].split(" ")
+            t = QLabel("%s %s" % (dia(fecha), hora[:5]), objectName="vreg_arm_t")
+            fila.addWidget(t, 1)
+            lv.addLayout(fila)
+            s = QLabel(self._resumen(d), objectName="vreg_arm_s")
+            s.setContentsMargins(px(26), 0, 0, 0)
+            lv.addWidget(s)
+            for w in (punto, t, s):
+                w.setAttribute(Qt.WA_TransparentForMouseEvents)
+            b.setFixedHeight(max(px(86), lv.sizeHint().height()))
+            self.lista_izq.insertWidget(self.lista_izq.count() - 1, b)
+            self.botones_arm.append(b)
+        if not self.datos:
+            self.l_ev.setText("Nada todavía")
+            self.l_meta.setText("")
+            self.lista.insertWidget(0, self._vacio())
+
+    @staticmethod
+    def _color(d):
+        if d["tipo"] != "armado":
+            return ROJO if d["errores"] else (AMBAR if d["avisos"] else GRIS)
+        return COLOR_RESULTADO.get(d["resultado"], GRIS)
+
+    @staticmethod
+    def _resumen(d):
+        """La segunda linea del armado: «XV 2026-11-21 · 1 video», «· cancelado», «Fuera de un armado · 3 avisos»."""
+        if d["tipo"] != "armado":
+            n_e, n_a = len(d["errores"]), len(d["avisos"])
+            cuenta = ", ".join(x for x in ("%d error%s" % (n_e, "" if n_e == 1 else "es") if n_e else "",
+                                           "%d aviso%s" % (n_a, "" if n_a == 1 else "s") if n_a else "") if x)
+            return "Fuera de un armado" + (" · " + cuenta if cuenta else "")
+        partes = [d["evento"] or "Armado"]
+        if d["resultado"] in TEXTO_RESULTADO:
+            partes.append(TEXTO_RESULTADO[d["resultado"]])
+        elif d["videos"]:
+            bien, total = d["videos"]
+            partes.append("%d video%s" % (total, "" if total == 1 else "s") if bien == total
+                          else "%d de %d videos" % (bien, total))
+        return " · ".join(partes)
+
+    def _elegir(self, k, sin_fundido=False):
+        if not self.datos:
+            return
+        k = max(0, min(k, len(self.datos) - 1))
+        for i, b in enumerate(self.botones_arm):
+            b.marcar(i == k)
+        if not sin_fundido and self.isVisible():
+            self._fundido.lanzar(self.sa.grab(), self.sa.geometry().translated(self.sa.parentWidget().pos()))
+        self.sel = k
+        d = self.datos[k]
+        for i, (nombre, lista) in enumerate((("Avisos", d["avisos"]), ("Errores", d["errores"])), 1):
+            self.seg.botones[i].setText("%s · %d" % (nombre, len(lista)) if lista else nombre)
+        fecha, hora = d["ini"].split(" ")
+        if d["tipo"] == "armado":
+            self.l_ev.setText(d["evento"] or "Armado")
+            total = sum(d["etapas"].values())
+            meta = [duracion(total)]
+            if d["videos"]:
+                meta.append("%d de %d videos" % d["videos"] if d["videos"][0] != d["videos"][1]
+                            else "%d video%s" % (d["videos"][1], "" if d["videos"][1] == 1 else "s"))
+            elif d["resultado"] in TEXTO_RESULTADO:
+                meta.append(TEXTO_RESULTADO[d["resultado"]])
+            self.l_meta.setText(" · ".join(meta))
+            self.etapas.show()
+            self.etapas.poner(d["etapas"])
+            e = d["etapas"]
+            self.l_etapas.setText("análisis %s   ·   armado %s   ·   render %s" % (
+                duracion(e.get("analizar")), duracion(e.get("armar")), duracion(e.get("render"))))
+            self.l_etapas.show()
+        else:
+            self.l_ev.setText("Fuera de un armado")
+            self.l_meta.setText("%s %s" % (dia(fecha), hora[:5]))
+            self.etapas.hide()
+            self.l_etapas.hide()
+        self._llenar()
+
+    def _filtro(self, _i):
+        if self.datos:
+            if self.isVisible():
+                self._fundido.lanzar(self.sa.grab(), self.sa.geometry().translated(self.sa.parentWidget().pos()))
+            self._llenar()
+
+    # ---------------------------------------------------------------- lo que paso en el elegido
     def _vaciar(self):
         self._goteo.stop()
         self._cola, self._sueltas = [], []
-        self.llenas.clear()
-        self._dia, self._abierto = [None, None], [None, None]
-        for lv in self.listas:
-            while lv.count() > 1:                    # (queda el muelle del final)
-                w = lv.takeAt(0).widget()
-                if w is not None:
-                    w.hide()
-                    w.deleteLater()
+        while self.lista.count() > 1:                # (queda el muelle del final)
+            w = self.lista.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
 
-    # ---------------------------------------------------------------- mostrar
-    def _ver(self, i):
-        """Cambio de pestaña: la pagina que se va se apaga en foto sobre la que llega."""
-        i = max(0, i)
-        if i != self.pila.currentIndex() and self.isVisible():
-            self._fundido.lanzar(self.pila.currentWidget().grab(), self.pila.geometry())
-        self.pila.setCurrentIndex(i)
-        self.l_nota.setText(NOTAS[i])
-        self._llenar(i)
+    def _que_se_ve(self):
+        """Lo del armado elegido segun el filtro, de lo mas nuevo a lo mas viejo."""
+        d = self.datos[self.sel]
+        f = max(0, self.seg.actual())
+        if f == 1:
+            return d["avisos"]
+        if f == 2:
+            return d["errores"]
+        todo = list(d["errores"]) + list(d["avisos"]) + [dict(h, tipo="hito" if h["tipo"] != "listo" else "listo")
+                                                         for h in d["hitos"]]
+        return sorted(todo, key=lambda x: (x["fecha"], x["hora"]), reverse=True)
 
-    def _llenar(self, i):
-        if self.datos is None or i in self.llenas:
-            return
-        self.llenas.add(i)
-        if i == 2:
-            self.todo.setPlainText(self.datos[2])
-            self.todo.verticalScrollBar().setValue(self.todo.verticalScrollBar().maximum())
-            return
-        lista = self.datos[i][:MAX_TARJETAS]
+    def _llenar(self):
+        self._vaciar()
+        lista = self._que_se_ve()
         if not lista:
-            self.listas[i].insertWidget(0, self._vacio(i))
+            self.lista.insertWidget(0, self._vacio())
             return
-        self._cola.extend((i, x) for x in lista)
-        if len(self.datos[i]) > MAX_TARJETAS:        # lo que no cabe aqui sigue en «Todo» y en el archivo
-            self._cola.append((i, len(self.datos[i]) - MAX_TARJETAS))
+        self._cola = list(lista[:MAX_TARJETAS])
+        if len(lista) > MAX_TARJETAS:                # lo que no cabe aqui sigue en el archivo
+            self._cola.append(len(lista) - MAX_TARJETAS)
         self._goteo.start()
+        self.sa.verticalScrollBar().setValue(0)
 
-    def _vacio(self, i):
+    def _vacio(self):
+        f = max(0, self.seg.actual())
         w = QWidget(objectName="vreg_vacio")
-        w.setMinimumHeight(self.pila.height() - px(40))
+        w.setMinimumHeight(px(300))
         l = QVBoxLayout(w)
         l.setSpacing(px(14))
         l.addStretch(1)
         ic = QLabel()
-        ic.setPixmap(piezas.icono("check", VERDE, px(84)))
+        ic.setPixmap(piezas.icono("check", VERDE, px(80)))
         l.addWidget(ic, 0, Qt.AlignHCenter)
-        l.addWidget(QLabel("Sin errores guardados" if i == 0 else "Sin avisos guardados", objectName="vreg_vacio_t"),
-                    0, Qt.AlignHCenter)
+        l.addWidget(QLabel(("Sin errores" if f == 2 else "Sin avisos" if f == 1 else "Nada anotado") +
+                           (" en este armado" if self.datos else ""), objectName="vreg_vacio_t"), 0, Qt.AlignHCenter)
         l.addWidget(QLabel("Si algo falla, aquí queda qué pasó y a qué hora.", objectName="vreg_t"), 0,
                     Qt.AlignHCenter)
         l.addStretch(1)
@@ -355,66 +547,63 @@ class VistaRegistro(QWidget):
         t0, n = time.perf_counter(), 0
         self._fijar()
         while self._cola:
-            i, x = self._cola.pop(0)
-            lv = self._trozo(i)
+            x = self._cola.pop(0)
             if isinstance(x, int):                   # el final: cuantos mas viejos quedaron fuera
                 fin = QLabel("… y %d más antiguos: están en «Abrir carpeta» (registro.log)" % x, objectName="vreg_t")
                 fin.setAlignment(Qt.AlignHCenter)
-                lv.insertWidget(lv.count() - 1, fin)
+                self.lista.insertWidget(self.lista.count() - 1, fin)
                 continue
-            if x["fecha"] != self._dia[i]:
-                self._dia[i] = x["fecha"]
-                lv.insertWidget(lv.count() - 1, QLabel(dia(x["fecha"]).upper(), objectName="vreg_dia"))
-            f = self._tarjeta(x)
-            lv.insertWidget(lv.count() - 1, f)
-            f.ensurePolished()                       # (medido) lo caro es vestirla con la hoja: aqui, dentro de la
-            self._sueltas.append(f)                  # tanda, y no todas juntas al pintar
+            f = self._tarjeta(x) if x["tipo"] in ("error", "aviso") else self._hito(x)
+            self.lista.insertWidget(self.lista.count() - 1, f)
+            f.ensurePolished()
+            self._sueltas.append(f)
             n += 1
             if n >= POR_CUADRO or time.perf_counter() - t0 > TANDA_S:
                 return
         if not self._sueltas:
             self._goteo.stop()
 
-    def _trozo(self, i):
-        """Donde va la tarjeta que sigue: las listas van en trozos de POR_TROZO (cada uno, una caja con su columna).
-        (medido: en UNA columna cada tarjeta nueva hacia recolocar todas las de antes, ~0,3 ms por tarjeta: 25-30 ms
-        con 80; asi solo se recoloca el trozo abierto)"""
-        lv = self._abierto[i]
-        if lv is None or lv.count() - 1 >= POR_TROZO:
-            caja = QWidget(objectName="vreg_lista")
-            lv = QVBoxLayout(caja)
-            lv.setContentsMargins(0, 0, 0, 0)
-            lv.setSpacing(px(14))
-            lv.addStretch(1)
-            fuera = self.listas[i]
-            fuera.insertWidget(fuera.count() - 1, caja)
-            self._abierto[i] = lv
-        return lv
-
     def _fijar(self):
-        """(medido: cada tanda volvia a medir el alto de TODAS las tarjetas, con su texto partido en renglones:
-        16-29 ms con 80) La tarjeta ya colocada se queda con su alto; «Ver detalle» se lo devuelve (_detalle)."""
+        """La tarjeta ya colocada se queda con su alto (no se vuelve a medir con cada tanda); «Ver detalle» se lo
+        devuelve (_detalle)."""
         quedan = []
         for f in self._sueltas:
             if f.isVisible() and f.height() > 0 and f.height() == f.heightForWidth(f.width()):
                 f.setFixedHeight(f.height())
-            elif len(quedan) < 400:                  # (en una pestaña que no se ve: cuando se vea)
+            elif len(quedan) < 400:
                 quedan.append(f)
         self._sueltas = quedan
+
+    def _hito(self, x):
+        """Una linea de lo que paso (un paso del armado, un video listo): punto, texto y hora."""
+        f = QFrame(objectName="vreg_card")
+        l = QHBoxLayout(f)
+        l.setContentsMargins(px(22), px(14), px(22), px(14))
+        l.setSpacing(px(14))
+        punto = QLabel()
+        punto.setPixmap(piezas.icono("punto", VERDE if x["tipo"] == "listo" else ORO, px(14)))
+        l.addWidget(punto, 0, Qt.AlignTop)
+        t = QLabel(x["titulo"], objectName="vreg_hito")
+        t.setWordWrap(True)
+        t.setTextFormat(Qt.PlainText)
+        l.addWidget(t, 1)
+        l.addWidget(QLabel(x["hora"][:5], objectName="vreg_hora"), 0, Qt.AlignTop)
+        return f
 
     def _tarjeta(self, x):
         f = QFrame(objectName="vreg_card")
         f.setProperty("tipo", x["tipo"])
         f.det = None                                 # la traza se crea al pedirla (un QPlainTextEdit pesa)
         l = QVBoxLayout(f)
-        l.setContentsMargins(px(26), px(16), px(26), px(18))
+        l.setContentsMargins(px(22), px(14), px(22), px(16))
         l.setSpacing(px(6))
         cab = QHBoxLayout()
         cab.setSpacing(px(12))
         punto = QLabel()
-        punto.setPixmap(piezas.icono("punto", ROJO if x["tipo"] == "error" else AMBAR, px(18)))
+        punto.setPixmap(piezas.icono("punto", ROJO if x["tipo"] == "error" else AMBAR, px(16)))
         cab.addWidget(punto)
-        cab.addWidget(QLabel(x["hora"][:5], objectName="vreg_hora"))
+        cab.addWidget(QLabel(("Error" if x["tipo"] == "error" else "Aviso") + " · " + x["hora"][:5],
+                             objectName="vreg_hora"))
         if self._es_nuevo(x):
             cab.addWidget(QLabel("Nuevo", objectName="vreg_nuevo"))
         if x.get("veces", 1) > 1:
@@ -424,8 +613,6 @@ class VistaRegistro(QWidget):
         if version:
             cab.addWidget(QLabel("versión %s" % version, objectName="vreg_hora"))
         l.addLayout(cab)
-        # (medido: 80 titulos «seleccionables» = un documento de texto cada uno y huecos de 50-78 ms al llenar la
-        # lista; sin eso, 12-23. Para llevarse el texto esta «Copiar»)
         t = QLabel(x["titulo"], objectName="vreg_tit")
         t.setWordWrap(True)
         t.setTextFormat(Qt.PlainText)
@@ -455,7 +642,7 @@ class VistaRegistro(QWidget):
         """Lo que mide la traza ya partida en renglones (hasta 360): el documento no lo sabe hasta que se pinta."""
         d.ensurePolished()
         fm = d.fontMetrics()
-        ancho = max(px(200), self.pila.width() - px(14) - 2 * px(26) - 2 * px(10) - px(34))
+        ancho = max(px(200), self.sa.width() - px(14) - 2 * px(22) - 2 * px(10) - px(34))
         renglones = sum(max(1, int(math.ceil(fm.horizontalAdvance(r) * 1.12 / ancho))) for r in texto.split("\n"))
         return min(px(380), (renglones + 1) * fm.lineSpacing() + 2 * px(10) + px(16))
 
@@ -483,37 +670,36 @@ class VistaRegistro(QWidget):
         a.setEndValue(d.alto if abrir else 0)
         a.setEasingCurve(QEasingCurve.OutCubic if abrir else QEasingCurve.InCubic)
         if abrir:                                    # al acabar de abrirse, que se vea entera (sin salirse por abajo)
-            a.finished.connect(lambda f=f: self._a_la_vista(f))
+            a.finished.connect(lambda f=f: self.sa.ensureWidgetVisible(f, 0, px(14)))
         else:
             a.finished.connect(d.hide)
         a.start(a.DeletionPolicy.DeleteWhenStopped)
 
-    def _a_la_vista(self, f):
-        sa = self.pila.currentWidget()
-        if isinstance(sa, QScrollArea):
-            sa.ensureWidgetVisible(f, 0, px(14))
-
     # ---------------------------------------------------------------- copiar
     def texto(self):
-        """Lo que se ve, como texto (para pegarlo en un mensaje). (30-nov) Con el equipo y la version arriba."""
-        if self.datos is None:
+        """Todo lo del armado elegido, como texto (para pegarlo en un mensaje), con el equipo y la version arriba."""
+        if not self.datos:
             return ""
-        i = max(0, self.seg.actual())
-        if i == 2:
-            return _con_equipo(self.datos[2])
-        return _con_equipo("\n".join(como_texto(x) for x in self.datos[i][:MAX_TARJETAS]))
+        d = self.datos[self.sel]
+        lineas = []
+        for e in d["entradas"]:
+            lineas.append("%s %s  %-7s %s" % (e["fecha"][5:], e["hora"], e["nivel"], e["texto"].strip()))
+            lineas.extend("        " + l for l in e["resto"])
+        cabeza = "%s · %s" % (d["evento"] or ("Armado" if d["tipo"] == "armado" else "Fuera de un armado"),
+                              self._resumen(d))
+        return _con_equipo(cabeza + "\n" + "\n".join(lineas))
 
     def _copiar(self):
         QGuiApplication.clipboard().setText(self.texto())
         b = self.b_copiar
         b.setText("Copiado")
-        b.setIcon(piezas.qicono("check", VERDE, px(30)))
-        QTimer.singleShot(1800, b, lambda: (b.setText("Copiar todo"),
-                                            b.setIcon(piezas.qicono("copiar", "#F2F6F7", px(30)))))
+        b.setIcon(piezas.qicono("check", VERDE, px(28)))
+        QTimer.singleShot(1800, b, lambda: (b.setText("Copiar este armado"),
+                                            b.setIcon(piezas.qicono("copiar", "#F2F6F7", px(28)))))
 
     def _limpiar(self):
-        """Limpia el registro a la vista (registro.limpiar, en un hilo) y lo vuelve a leer: la página que se ve se
-        apaga en foto sobre la lista vacía."""
+        """Limpia el registro a la vista (registro.limpiar, en un hilo) y lo vuelve a leer: lo que se ve se apaga en
+        foto sobre la lista vacía."""
         if self._leyendo or not self.b_limpiar.isEnabled():
             return
         self.b_limpiar.setEnabled(False)
@@ -525,13 +711,13 @@ class VistaRegistro(QWidget):
                 self.l_estado.setText("No pude limpiar el registro: %s" % error)
                 return
             if self.isVisible():
-                self._fundido.lanzar(self.pila.currentWidget().grab(), self.pila.geometry())
+                self._fundido.lanzar(self.sa.grab(), self.sa.geometry().translated(self.sa.parentWidget().pos()))
             self.visto = time.strftime("%Y-%m-%d %H:%M:%S")
             self._pedir()
             b.setText("Limpio")
-            b.setIcon(piezas.qicono("check", VERDE, px(30)))
+            b.setIcon(piezas.qicono("check", VERDE, px(28)))
             QTimer.singleShot(1800, b, lambda: (b.setText("Limpiar registro"), b.setEnabled(True),
-                                                b.setIcon(piezas.qicono("papelera", "#F2F6F7", px(30)))))
+                                                b.setIcon(piezas.qicono("papelera", "#F2F6F7", px(28)))))
         qt_kit.correr_en_hilo(self, registro.limpiar, listo)
 
     def _copiar_uno(self, x, b):
