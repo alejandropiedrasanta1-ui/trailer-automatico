@@ -10,7 +10,8 @@ Como, sin perder nada:
   - Solo una LISTA de programas pesados conocidos (PESADOS): editores de foto/video que no se usan aqui, navegadores y
     CineCaptions (abierto a mitad de un armado tumba a DaVinci). Nunca Windows, DaVinci, Ollama ni el propio programa.
   - Se cierran COMO SI SE PULSARA LA X (WM_CLOSE a sus ventanas): cada uno puede pedir guardar. Nunca a la fuerza: el que
-    no se cierra en ESPERA_S se queda y se dice en el registro.
+    no se cierra en ESPERA_S se queda y se dice en el registro. (2-dic) Salvo DxO y Retouch4me (_FORZABLES): la persona
+    pidió que se cierren por completo (DxO PureRAW vive en la bandeja y no hace caso a la X).
   - Estado «liberar_auto» (por defecto si). TRAILER_LIBERAR=0 lo apaga.
 Solo Windows (en la Mac no hace nada).
 """
@@ -96,7 +97,8 @@ def _ventanas(pids):
 
 
 def cerrar(log=print, espera_s=ESPERA_S):
-    """Cierra (con la X, nunca a la fuerza) los programas pesados abiertos. Devuelve (cerrados, siguen)."""
+    """Cierra con la X los programas pesados abiertos; DxO y Retouch4me, si siguen vivos, del todo (2-dic). Devuelve
+    (cerrados, siguen)."""
     if not activo():
         return [], []
     abiertos = pesados()
@@ -122,7 +124,17 @@ def cerrar(log=print, espera_s=ESPERA_S):
         time.sleep(0.5)
         ahora = pesados()
         siguen = {n: d for n, d in siguen.items() if n in ahora}
-    cerrados = sorted(n for n in abiertos if n not in siguen and n not in sin_ventana)
+    # (2-dic, la persona: «que cierre por completo») DxO y Retouch4me que sigan vivos (en la bandeja o sin hacer caso a
+    # la X) se terminan; los demás (Photoshop, Premiere...) pueden tener trabajo sin guardar: solo se avisa
+    forzados = []
+    if activo("cerrar_google_claude"):
+        quedan = pesados()
+        for n in [n for n in list(siguen) + sin_ventana if n in _FORZABLES and n in quedan]:
+            if _terminar(quedan[n]["pids"]):
+                forzados.append(n)
+        siguen = {n: d for n, d in siguen.items() if n not in forzados}
+        sin_ventana = [n for n in sin_ventana if n not in forzados]
+    cerrados = sorted(n for n in abiertos if (n not in siguen and n not in sin_ventana) or n in forzados)
     if cerrados:
         log("Cerrados para ir más rápido: %s." % ", ".join(cerrados))
     if siguen:
@@ -146,6 +158,28 @@ def cerrar(log=print, espera_s=ESPERA_S):
 # salen DxO y Retouch4me; Claude y los navegadores no se tocan nunca (NUNCA).
 FUERA_AL_ABRIR = (("pureraw", "DxO PureRAW"), ("photolab", "DxO PhotoLab"), ("dxo", "DxO"),
                   ("retouch4me", "Retouch4me"))
+# (2-dic, la persona, viendo «DxO PureRAW sigue abierto en segundo plano»: «que cierre por completo») DxO PureRAW 6 vive
+# en la bandeja: su ventana principal está oculta y ni la X ni el aviso de cierre de Windows (WM_QUERYENDSESSION /
+# WM_ENDSESSION con ENDSESSION_CLOSEAPP) lo cierran (PROBADO). Solo ESTOS (lo que la persona pidió cerrar; Ajustes
+# «Cerrar DxO y Retouch») se terminan si siguen vivos tras la X. Ella eligió esto sabiendo que un antivirus por
+# comportamiento puede volver a quejarse (30-nov, Kaspersky); nada más se termina a la fuerza.
+_FORZABLES = {n for _, n in FUERA_AL_ABRIR}
+
+
+def _terminar(pids):
+    """Termina esos procesos (solo DxO y Retouch4me: _FORZABLES). Devuelve cuántos se fueron."""
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    n = 0
+    for pid in pids:
+        h = k32.OpenProcess(0x0001, False, int(pid))         # PROCESS_TERMINATE, solo ese
+        if h:
+            n += bool(k32.TerminateProcess(h, 0))
+            k32.CloseHandle(h)
+    return n
 MOTORES = ("resolve.exe", "fuscript", "ollama", "llama-server", "ffmpeg")      # reciben prioridad alta
 ALTA = 0x00000080                                # HIGH_PRIORITY_CLASS (nunca REALTIME: congela el equipo)
 BAJA = 0x00004000                                # BELOW_NORMAL_PRIORITY_CLASS: el modo liviano (rendimiento.py)
@@ -234,9 +268,14 @@ def cerrar_google_y_claude(log=print, espera_s=2.0):
         time.sleep(0.25)                                                       # no se espera
     # (30-nov, un usuario con Kaspersky: «Trojan.Win32.Generic» por COMPORTAMIENTO; la persona: «previene que los
     # antivirus salten alarmas») terminar a la fuerza procesos de OTROS programas es lo que hace un troyano: solo se
-    # les pide cerrar con la X; lo que siga abierto se queda (y se avisa)
-    if not ventanas:                             # solo en la bandeja: nada que decir aqui (cerrar() ya lo avisa al armar)
-        return 0
+    # les pide cerrar con la X. (2-dic, la persona: «que cierre por completo») EXCEPTO DxO y Retouch4me (esta lista,
+    # _FORZABLES): lo que de ellos siga vivo tras la X (DxO PureRAW en la bandeja no le hace caso) se termina.
+    quedan = de_google_y_claude()
+    if quedan:
+        _terminar([p for l in quedan.values() for p in l])
+        t1 = time.time()
+        while time.time() - t1 < 2.0 and de_google_y_claude():
+            time.sleep(0.1)
     quedan = de_google_y_claude()
     no = sum(len(l) for l in quedan.values())
     log("Cerrados para ir más rápido: %s (%d procesos%s)." % (
