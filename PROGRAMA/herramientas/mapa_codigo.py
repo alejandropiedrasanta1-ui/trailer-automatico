@@ -17,6 +17,7 @@ Uso:  python PROGRAMA/herramientas/mapa_codigo.py mapa color   |   mapa id=color
 """
 import ast
 import json
+import os
 import re
 import sys
 import unicodedata
@@ -26,7 +27,7 @@ RAIZ = Path(__file__).resolve().parent.parent             # PROGRAMA (esto esta 
 BASE = RAIZ.parent
 MAPA = RAIZ / "docs" / "mapa.json"
 CLAUDE = BASE / "CLAUDE.md"
-SALTAR = {"datos", "__pycache__", "recursos", "recursos_protegidos"}
+SALTAR = {"datos", "__pycache__", "recursos", "recursos_protegidos", "respaldo_pc", "plugins", "claves_privadas"}  # (1.9.40) el respaldo y los packs no son codigo
 INICIO, FIN = "<!-- MAPA:INICIO (lo escribe PROGRAMA/herramientas/mapa_codigo.py generar) -->", "<!-- MAPA:FIN -->"
 
 
@@ -35,9 +36,12 @@ def _norm(t):
 
 
 def _archivos():
-    for p in sorted(RAIZ.rglob("*.py")):
-        if not SALTAR.intersection(p.relative_to(RAIZ).parts[:-1]):
-            yield p
+    """Los .py del programa SIN entrar en SALTAR (1.9.40: rglob recorria los 47 GB del respaldo antes de descartarlo)."""
+    out = []
+    for raiz, dirs, archivos in os.walk(RAIZ):
+        dirs[:] = [d for d in dirs if d not in SALTAR and not d.startswith(".")]
+        out += [Path(raiz) / f for f in archivos if f.endswith(".py")]
+    return sorted(out)
 
 
 def indice():
