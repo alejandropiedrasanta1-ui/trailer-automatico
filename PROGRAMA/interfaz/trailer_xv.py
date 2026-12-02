@@ -1056,7 +1056,8 @@ def app():
                 from PySide6.QtQuickWidgets import QQuickWidget
                 from PySide6.QtCore import QUrl
                 import barra_qml
-                q = QQuickWidget(self)
+                _tiempo("mosaico QML: empieza")
+                q = QQuickWidget(barra_qml.motor_qml(), self)      # (1.9.45) el motor QML compartido
                 q.setResizeMode(QQuickWidget.SizeRootObjectToView)
                 q.setAttribute(Qt.WA_TransparentForMouseEvents, True)
                 q.setFocusPolicy(Qt.NoFocus)
@@ -1073,7 +1074,9 @@ def app():
                 self._nebulosa = q
                 self.TITILAN = 0                    # las estrellas ya titilan en el shader
                 self._cuadros_nebulosa = None
+                _tiempo("mosaico QML: creado")
                 self._poner_fotos(raiz_q)
+                _tiempo("mosaico QML: fotos puestas")
                 # (1.9.33, la persona: «el inicio siempre inicia de negro y luego se pone el collage») la tarjeta se
                 # muestra cuando sus columnas YA cargaron (fotosListas); hasta entonces la ventana pinta la foto del
                 # mosaico (_foto_mosaico), asi que nunca se ve negro
@@ -1916,10 +1919,13 @@ def app():
             se quedan esos."""
             if self.barra_qml is not None:
                 return
+            _tiempo("barra QML: empieza")
             try:
                 import barra_qml
                 if not barra_qml.disponible():
                     return
+                barra_qml.motor_qml()
+                _tiempo("barra QML: motor listo")
                 # (1.8.5) Plantillas elige las de la pagina Plantillas (antes abria los proyectos de DaVinci, que
                 # siguen en «Editar en DaVinci» / «Renderizar lo editado»)
                 self.barra_qml = barra_qml.BarraQML(self.dock, self._editar_nombre, self._plantillas_barra, self._trailer,
@@ -1932,6 +1938,7 @@ def app():
                 f1.addWidget(self.barra_qml.widget, 1)
                 self.dock.setStyleSheet("QFrame#dock { background: transparent; border: none; }")
                 self._pintar_evento()
+                _tiempo("barra QML: puesta")
             except Exception as ex:
                 registro.info("La barra en QML no cargó (quedan los botones de siempre): %s" % ex)
                 self.barra_qml = None
@@ -7164,7 +7171,15 @@ def app():
     import threading
     preparar_fuentes = calentar_fuentes()
     if preparar_fuentes:                                    # la lista de fuentes de la PC, ya, en su hilo
-        threading.Thread(target=preparar_fuentes, args=("I",), name="fuentes", daemon=True).start()
+        # (1.9.45, la persona: «al iniciar se queda trabado unos segundos»; MEDIDO: preparar las fuentes de reserva
+        # («✓») con la ventana YA a la vista la dejaba parada 0,55-0,6 s —el hilo tiene la base de fuentes de Qt y la
+        # ventana espera para pintar sus letras—) van en el MISMO hilo, seguidas de la lista, mientras la ventana se
+        # arma: lo que espera la ventana ahi no se ve
+        def _fuentes():
+            preparar_fuentes("I")
+            if os.environ.get("TRAILER_RESERVA") != "0":
+                preparar_fuentes("✓")
+        threading.Thread(target=_fuentes, name="fuentes", daemon=True).start()
     # Mientras esa lista se arma (0,2 s), aqui se hace lo que no necesita letras: cargar el codigo de la escena de
     # Inicio y de las paginas (0,1 s de puro Python). Despues el estilo ya pide fuentes y esperaria igual.
     try:
@@ -7231,9 +7246,6 @@ def app():
     if portada is not None:
         portada.finish(win)
     _tiempo("primer cuadro pintado")
-    if preparar_fuentes:                                    # con la ventana ya a la vista: las fuentes de reserva
-        QTimer.singleShot(120, lambda: threading.Thread(target=preparar_fuentes, args=("✓",), name="fuentes de reserva",
-                                                        daemon=True).start())
     if os.environ.get("TRAILER_MEDIR_FLUIDEZ"):            # (1.8.9) herramientas/medir_fluidez.py: huecos y cuadros
         import medir_fluidez
         win._medidor = medir_fluidez.Guion(win, qapp, None, os.environ["TRAILER_MEDIR_FLUIDEZ"])

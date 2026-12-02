@@ -1243,9 +1243,9 @@ def chequeo():
     except Exception:
         lut = False
     res.append(("Color y ruido", lut, "carpeta de LUT lista" if lut else "sin permiso en la carpeta de LUT"))
-    try:
-        import numpy  # noqa: F401
-        lib = True
+    try:                                     # (1.9.45, MEDIDO: importar numpy aqui, al abrir, tenia el candado de
+        import importlib.util                # Python casi 1 s y la ventana se trababa) solo se mira que este
+        lib = importlib.util.find_spec("numpy") is not None
     except Exception:
         lib = False
     res.append(("Ritmo de la musica", lib, "listo" if lib else "falta numpy"))

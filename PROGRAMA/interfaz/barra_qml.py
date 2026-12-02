@@ -75,13 +75,33 @@ def movimiento_reducido():
     return _QUIETO[0]
 
 
+_MOTOR = {"e": None, "prov": set()}
+
+
+def motor_qml():
+    """(1.9.45, la persona: «al iniciar se queda trabado unos segundos»; MEDIDO: 0,67 s parada la ventana al crear la
+    barra, y otros 0,1-0,2 s con cada pieza) cada QQuickWidget creaba SU motor QML y cada motor volvia a cargar Qt
+    Quick (sus modulos, tipos e imagenes). Ahora todas las piezas (barra, mosaico, trabajo, popup y paginas) comparten
+    UNO: lo caro se paga una vez."""
+    if _MOTOR["e"] is None:
+        from PySide6.QtQml import QQmlEngine
+        from PySide6.QtWidgets import QApplication
+        e = QQmlEngine(QApplication.instance())
+        e.rootContext().setContextProperty("quieto", movimiento_reducido())
+        e.addImageProvider("icono", _proveedor())
+        _MOTOR["e"] = e
+        _MOTOR["prov"].add("icono")
+    return _MOTOR["e"]
+
+
 def _pieza_qml(archivo, padre, proveedores=None):
     from PySide6.QtQuickWidgets import QQuickWidget
-    q = QQuickWidget(padre)
-    q.rootContext().setContextProperty("quieto", movimiento_reducido())
-    q.engine().addImageProvider("icono", _proveedor())
+    motor = motor_qml()
+    q = QQuickWidget(motor, padre)
     for nombre, prov in (proveedores or {}).items():
-        q.engine().addImageProvider(nombre, prov)
+        if nombre not in _MOTOR["prov"]:         # (un proveedor por nombre en el motor compartido)
+            motor.addImageProvider(nombre, prov)
+            _MOTOR["prov"].add(nombre)
     q.setResizeMode(QQuickWidget.SizeRootObjectToView)
     q.setAttribute(Qt.WA_AlwaysStackOnTop, True)     # transparente sobre el cielo de la ventana
     q.setClearColor(Qt.transparent)
