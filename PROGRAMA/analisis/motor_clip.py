@@ -92,6 +92,31 @@ def main():
                  for k in (0, 2, 4, 6, 7)]
     voz = {"m": None, "fe": None}
     flo = {"m": None, "p": None}
+    xc = {"m": None, "p": None, "textos": None, "emb": None}
+
+    def acciones(ventanas, textos):
+        """(1-dic) X-CLIP (acciones.py): [[prob por texto]] de cada ventana de 8 cuadros (jpg b64). Se carga la 1.a vez."""
+        if xc["m"] is None:
+            import glob
+            from transformers import XCLIPModel, XCLIPProcessor
+            hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+                os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+            snaps = sorted(glob.glob(os.path.join(hub, "models--microsoft--xclip-base-patch32", "snapshots", "*")),
+                           key=os.path.getmtime, reverse=True)
+            if not snaps:
+                raise RuntimeError("sin X-CLIP")
+            xc["m"] = XCLIPModel.from_pretrained(snaps[0], dtype=tipo).to(disp).eval()
+            xc["p"] = XCLIPProcessor.from_pretrained(snaps[0])
+        if xc["textos"] != textos:
+            ent = xc["p"](text=textos, return_tensors="pt", padding=True)
+            xc["textos"], xc["ent"] = textos, {k: v.to(disp) for k, v in ent.items()}
+        out = []
+        for v in ventanas:
+            cuadros = [np.asarray(Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB")) for x in v]
+            pv = xc["p"](videos=[cuadros], return_tensors="pt")["pixel_values"].to(disp, tipo)
+            r = xc["m"](pixel_values=pv, **xc["ent"])
+            out.append([round(float(x), 4) for x in r.logits_per_video.softmax(dim=-1)[0].float().cpu()])
+        return out
 
     def florence(imgs):
         """(1-dic) Florence-2 (florence.py): que se ve en cada foto, en ingles. Se carga la primera vez (1,4 s)."""
@@ -134,6 +159,15 @@ def main():
             continue
         if p.get("fin"):
             break
+        if p.get("xclip") is not None:
+            try:
+                with torch.inference_mode():
+                    res = {"probs": acciones(p["xclip"], p.get("textos") or [])}
+            except Exception as ex:
+                res = {"error": str(ex)[:300]}
+            sal.write(json.dumps(res) + "\n")
+            sal.flush()
+            continue
         if p.get("florence") is not None:
             try:
                 with torch.inference_mode():

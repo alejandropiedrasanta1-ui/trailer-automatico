@@ -1259,6 +1259,49 @@ UNICOS = {"vals": (15, "baile"), "primer baile": (15, "baile"), "pastel": (20, N
           "anillos": (30, None)}
 
 
+# (1-dic, «aplica todo» de las IAs locales) X-CLIP (acciones.py) mira 4 s seguidos de cada video. MEDIDO en los 27 del
+# XV 21-nov: acierta el maquillaje, la bendicion (VIDEO 011) y el pastel (VIDEO 023), pero llama «vals» al dron y a la
+# recepcion y «brindis» a la hora loca con los brazos arriba. Por eso solo QUITA un momento clave de CLIP cuando ve algo
+# claramente distinto en esa ventana (NO_ES) y solo AGREGA los que distingue bien (SUMA, desde ACCION_MIN).
+ACCION_NO_ES = ("maquillaje", "nada", "posar", "caminar")
+ACCION_SUMA = {"pastel": "pastel", "bendicion": "bendicion"}
+ACCION_MIN = 0.4
+ACCION_VALIDA = ("vals", "primer baile", "pastel", "brindis", "beso", "abrazo", "bendicion")
+
+
+def _claves_con_acciones(items):
+    """Los momentos clave de CLIP de cada VIDEO contra lo que vio X-CLIP en esa ventana de 4 s (d["acciones"]): fuera
+    si ahi X-CLIP ve otra cosa clara (ACCION_NO_ES, con 0,5 o mas); y los de ACCION_SUMA que CLIP no marco, se suman.
+    Cambia it["ia_tomas"] por una copia. Devuelve (quitados, sumados)."""
+    quitados = sumados = 0
+    for it in items:
+        top = (it.get("acciones") or {}).get("top") or []
+        if it.get("tipo") == "foto" or not top:
+            continue
+        paso = float((it.get("acciones") or {}).get("paso") or 4.0)
+
+        def ventana(t):
+            return next((x for x in top if x[0] <= t < x[0] + paso), None)
+        t = it.get("ia_tomas") or {}
+        nuevas, fuera = [], list(t.get("clave_fuera") or [])
+        for x in t.get("clave") or []:
+            w = ventana(float(x[0] or 0)) if len(x) > 1 and x[1] in ACCION_VALIDA else None
+            if w and w[1] in ACCION_NO_ES and float(w[2]) >= 0.5:
+                fuera.append(list(x) + ["x-clip: %s" % w[1]])
+                quitados += 1
+            else:
+                nuevas.append(x)
+        for w in top:
+            clave = ACCION_SUMA.get(w[1])
+            if clave and float(w[2]) >= ACCION_MIN and not any(
+                    len(x) > 1 and x[1] == clave and abs(float(x[0] or 0) - w[0]) <= paso for x in nuevas):
+                nuevas.append([w[0] + paso / 2, clave, float(w[2]), "x-clip"])
+                sumados += 1
+        if len(nuevas) != len(t.get("clave") or []) or fuera != list(t.get("clave_fuera") or []):
+            it["ia_tomas"] = dict(t, clave=nuevas, clave_fuera=fuera)
+    return quitados, sumados
+
+
 def _claves_unicas(items):
     """Deja cada momento clave que pasa una vez en su tramo mas denso del dia (contando archivos, con su probabilidad).
     Cambia it["ia_tomas"] por una copia (el cache no se toca). Devuelve {clave: (desde, hasta)} en minutos del dia."""
@@ -1539,6 +1582,7 @@ def clasificar(items, base, log=print):
             log("La clasificación guardada era de otro evento (%s): empiezo una nueva." % cfg.get("fecha"))
             cfg = {}
     fecha, avisos = _relojes_basicos(items, cfg.get("ajuste_horas"))
+    _claves_con_acciones(items)                      # (1-dic) X-CLIP confirma o quita lo de CLIP en los videos
     _claves_unicas(items)                            # (1-dic) el vals, el pastel, la bendicion: una vez
     z = _normalizador(items)
     inicios = _inicios_validos(cfg) if cfg.get("fecha") == fecha.isoformat() else None
@@ -3011,6 +3055,13 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         raise
     except Exception as ex:
         log("Aviso: Florence-2 no pudo describir las fotos (%s)." % ex)
+    try:                                        # (1-dic) que pasa en cada tramo de los videos (X-CLIP): una vez
+        import acciones
+        acciones.analizar([(cache[_clave(r)], r) for t, r in lista if t != "foto" and _clave(r) in cache], log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: X-CLIP no pudo mirar las acciones de los videos (%s)." % ex)
     try:                                        # (30-nov) sin la IA grande, el momento de cada toma por lo aprendido
         _momento_ligero(cache, lista, log)
     except rutas.Detenido:
