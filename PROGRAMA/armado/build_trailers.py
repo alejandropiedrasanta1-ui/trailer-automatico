@@ -327,9 +327,20 @@ RESUMEN_LARGO_S = 90.0
 # (propuesta 1: «capítulos con su historia en orden real») cada momento en vivo abre con su titulo corto
 TITULO_VIVO = {"entrada": "La entrada", "vals": "El vals", "votos": "Los votos", "anillos": "Los anillos",
                "brindis": "El brindis", "pastel": "El pastel", "sorpresa": "El baile sorpresa",
-               "discurso": "Unas palabras", "baile": "A bailar"}
+               "discurso": "Unas palabras", "baile": "A bailar", "mensajes": "Mensajes para ti"}
 TITULO_VIVO_BODA = {"vals": "El primer baile"}
-TITULO_VIVO_S = 5.0        # (propuesta 7) el resumen del principio de 15/30, como mucho esto (antes 2-4 min)
+TITULO_VIVO_S = 5.0
+# lo que se oye (la transcripcion: escenas_ia, it["pasajes"]) tambien dice que momento es
+PASAJE_CLAVE = {"PASTOR": "discurso", "DISCURSO": "discurso", "BRINDIS": "brindis", "VOTOS": "votos",
+                "DECLARACION": "votos"}
+# (propuesta 6: «mensajes a la cámara») lo que alguien le dice a la festejada o a los novios («felicidades, te
+# queremos...»): en la FIESTA de 15/30 van juntos, en un bloque, con su voz y sin nada encima. (cuantos, parte del
+# capitulo como mucho)
+MENSAJES = {"15min": (3, 0.10), "30min": (6, 0.12)}
+MENSAJE_PALABRAS = r"felicidad|felicito|feliz (cumple|quince|dia|aniversario)|te queremos|te quiero|te amo|" \
+    r"que dios te bendiga|bendicion(es)? para|mis mejores deseos|te deseo|les deseo|mucho(s)? exito|" \
+    r"princesa|estamos (muy )?orgullosos|disfruta(lo)?|que sean (muy )?felices"
+MENSAJE_S = (6.0, 60.0)        # (propuesta 7) el resumen del principio de 15/30, como mucho esto (antes 2-4 min)
 FOTOS_PARTE_LARGO = 0.10      # en 15/30 las fotos llenan como mucho esta parte de un capitulo (acento, no presentacion)
 FOTOS_PARTE_RESUMEN = 0.25    # y del resumen del principio (planos cortos de todo el dia: alguna foto mas)
 FOTO_VALE_LARGO = 0.15        # en 15/30 una foto cuenta esto en el reparto de los capitulos (antes, como video)
@@ -1706,6 +1717,47 @@ class Planificador:
         h = [x for x in (o.get("habla") or [])[i0:i1] if isinstance(x, (int, float))]
         return sum(h) / len(h) if h else 0.0
 
+    def _mensajes(self, vz, momentos, dur_f):
+        """(1.9.34, propuesta 6) Los mensajes a la camara de la FIESTA: lo que la transcripcion oye que alguien le dice
+        a la festejada o a los novios (MENSAJE_PALABRAS), completos, con su voz, sin nada encima, JUNTOS en un bloque
+        (todos a la hora del primero: al ordenar el capitulo quedan seguidos)."""
+        n_max, parte = MENSAJES.get(self.sufijo, (0, 0.0))
+        if n_max <= 0:
+            return []
+        import re as _re
+        fps, lo, hi = self.fps, MENSAJE_S[0], MENSAJE_S[1]
+        cand = []
+        for v in vz:
+            if v.get("tipo") != "video" or v.get("audio_pista") is False:
+                continue
+            tramos = self._tramos_vivo(v, momentos)
+            for pa in v.get("pasajes") or []:
+                a, b = max(0.0, pa["ini"] - 0.4), pa["fin"] + 0.6
+                if not (lo <= b - a <= hi) or not _re.search(MENSAJE_PALABRAS, str(pa.get("texto") or "").lower()):
+                    continue
+                if not any(x <= a and b <= y for x, y in tramos):     # ya usado o se ve mal
+                    continue
+                cand.append((float(pa.get("puntaje") or 1.0), v, a, b - a))
+        cand.sort(key=lambda c: -c[0])
+        piezas, puesto, tope = [], 0, int(dur_f * parte)
+        for _, v, a, l in cand:
+            lf = int(l * fps)
+            if len(piezas) >= n_max or puesto + lf > tope:
+                continue
+            if any(p["item"] is v and abs(p["ini"] - a) < l for p in piezas):
+                continue
+            p = self._pieza(v, a, lf)
+            p.update({"en_vivo": True, "sincro": True, "show": True, "mensaje": True, "clave_vivo": ""})
+            piezas.append(p)
+            puesto += lf
+        if piezas:                                 # el bloque: a la hora del primero, en el orden en que se dijeron
+            piezas.sort(key=lambda p: p["orden"])
+            h0 = piezas[0]["orden"]
+            for k, p in enumerate(piezas):
+                p["orden"] = h0 + datetime.timedelta(microseconds=k + 1)
+            piezas[0]["clave_vivo"] = "mensajes"
+        return piezas
+
     def _es_show(self, v, a, l):
         """(1.9.34) El tramo [a, a + l] de la toma es un show de baile (vals, coreografia, baile sorpresa): lo que vio la
         IA ahi, o el oido oye mas musica que voz. Va limpio: sin tomas ni fotos encima."""
@@ -1826,6 +1878,8 @@ class Planificador:
             niv = [x for x in (v.get("audio") or []) if isinstance(x, (int, float))]
             paso_a = float(v.get("dur") or 0.0) / max(1, len(niv)) if niv else 0.0
             claves = [(t, k) for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or [])]
+            claves += [((pa["ini"] + pa["fin"]) / 2.0, PASAJE_CLAVE[pa.get("tipo")]) for pa in v.get("pasajes") or []
+                       if pa.get("tipo") in PASAJE_CLAVE]
             for a, b in self._tramos_vivo(v, momentos):
                 if b - a < mn:
                     continue
@@ -1908,6 +1962,8 @@ class Planificador:
         vivos = []
         if con_fotos and len(momentos) == 1 and lo >= LARGO_DESDE_S and self.es_largo():
             vivos = self._en_vivo([v for v in vz if v.get("tipo") != "dron"], filtro, dur_f)
+            if momentos[0] == "FIESTA":          # (propuesta 6) y los mensajes a la camara, en un bloque
+                vivos += self._mensajes([v for v in vz if v.get("tipo") != "dron"], filtro, dur_f)
         cortes, rest = [], dur_f - sum(p["dur_f"] for p in vivos)
         while rest > 0:
             c = int(round(rng.uniform(lo, hi) * fps))
@@ -5595,6 +5651,7 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
     cada = next(s for hasta, s in CADA_FRASE if ver["seg"] <= hasta)
     marcas = {(mk.get("name") or "").strip().upper(): int(f) for f, mk in (tl.GetMarkers() or {}).items()}
     cierre = marcas.get("CIERRE", int(ver["seg"] * fps) - 6 * fps)
+    titulos_puestos = set()                      # (1.9.34) el titulo de cada momento, una sola vez por version
     for nombre, z0, z1, piezas in zonas:
         if nombre not in ZONAS:
             continue
@@ -5618,14 +5675,16 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
             ini_p = _inicios(piezas, z0)
             for k_p, p in enumerate(piezas):
                 c = p.get("clave_vivo") if p.get("en_vivo") else ""
-                if not c:
+                if not c or c in titulos_puestos:
                     continue
                 titulo = (TITULO_VIVO_BODA.get(c) if TIPO_EVENTO == "boda" else None) or TITULO_VIVO.get(c)
                 d_t = int(TITULO_VIVO_S * fps)
-                a_t = ini_p[k_p] + int(0.5 * fps) if p.get("show") else ini_p[k_p] - d_t - int(0.3 * fps)
-                if titulo and a_t > z0 and a_t + d_t < z1 - fps and libre(a_t, a_t + d_t, sin_voz=not p.get("show")):
+                encima = p.get("show") and not p.get("mensaje")      # un show: sobre su inicio; si se habla, antes
+                a_t = ini_p[k_p] + int(0.5 * fps) if encima else ini_p[k_p] - d_t - int(0.3 * fps)
+                if titulo and a_t > z0 and a_t + d_t < z1 - fps and libre(a_t, a_t + d_t, sin_voz=not encima):
                     if nuevo_texto(tl, mp, png, pt, a_t, d_t, "TEXTO MOMENTO " + c.upper(), titulo, "", False, fps):
                         ocupado.append((a_t, a_t + d_t))
+                        titulos_puestos.add(c)
                         n += 1
         lista = frases.get(nombre) or []
         cuantas = min(len(lista), int((z1 - z0) / float(cada * fps) + 0.5))

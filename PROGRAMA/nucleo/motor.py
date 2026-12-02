@@ -10,6 +10,7 @@ motor.py - Motor del programa "Trailer XV automatico" (sin interfaz).
 
 Habla con DaVinci por su API de scripting (la misma que usa el MCP de Resolve), todo en local.
 """
+import math
 import os
 import re
 import sys
@@ -53,6 +54,50 @@ def leer_estado():
 
 def guardar_estado(d):
     am._guardar_json(ESTADO, d)            # escritura segura: si se corta la luz, el estado anterior queda entero
+
+
+HOJA_DESDE_S = 600.0         # (1.9.34) solo los videos de 10 min o mas (15 y 30)
+HOJA_CUADROS = 240           # como mucho estos cuadros por hoja (8 por fila)
+# la fuente de los tiempos (sin ella drawtext busca fontconfig y ffmpeg se cae en Windows)
+HOJA_FUENTE = "C\\:/Windows/Fonts/arial.ttf" if os.name == "nt" else "/System/Library/Fonts/Supplemental/Arial.ttf"
+
+
+def hojas_de_contacto(evento, videos, log=print):
+    """(1.9.34, propuesta 10 elegida: «hoja de contacto automática») Al terminar, de cada video largo una hoja con un
+    cuadro cada pocos segundos (EVENTO TERMINADO - <evento>/HOJAS DE CONTACTO/<video>.jpg): se revisa en un minuto sin ver
+    los 30. Solo los cuadros clave (rapido: no decodifica todo el video). Nunca frena la entrega."""
+    import subprocess
+    try:
+        carpeta = os.path.join(rutas.carpeta_terminado(evento), "HOJAS DE CONTACTO")
+    except Exception:
+        return 0
+    n = 0
+    for v in videos or []:
+        ruta = v[2] if len(v) > 2 and v[1] else None
+        if not ruta or not os.path.isfile(ruta):
+            continue
+        try:
+            d = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
+                               capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+            dur = float((d.stdout or "0").strip() or 0)
+            if dur < HOJA_DESDE_S:
+                continue
+            paso = max(5.0, dur / HOJA_CUADROS)
+            filas = int(math.ceil(dur / paso / 8.0))
+            os.makedirs(carpeta, exist_ok=True)
+            salida = os.path.join(carpeta, os.path.splitext(os.path.basename(ruta))[0] + ".jpg")
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-skip_frame", "nokey", "-i", ruta, "-vf",
+                            "fps=1/%.3f,scale=320:-2,drawtext=fontfile='%s':text='%%{pts\\:hms}':x=4:y=4:fontsize=14:"
+                            "fontcolor=white:box=1:boxcolor=black@0.5,tile=8x%d" % (paso, HOJA_FUENTE, filas),
+                            "-frames:v", "1", "-q:v", "4", salida],
+                           capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
+            if os.path.isfile(salida):
+                n += 1
+        except Exception as ex:
+            log("Aviso: no se pudo hacer la hoja de contacto de %s (%s)" % (os.path.basename(ruta), ex))
+    if n:
+        log("Hojas de contacto de los videos largos: %s" % carpeta)
+    return n
 
 
 def marcar_terminado(evento, videos):
@@ -3125,6 +3170,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
             log, evento, lambda pct, texto: paso(45 + int(pct * 0.5), texto), etiquetas)
         salida["videos"] = plantillas_a_mp4(salida["videos"], log)      # (19-nov) las de plantilla, en MP4
         marcar_terminado(evento, salida["videos"])
+        hojas_de_contacto(evento, salida["videos"], log)                # (1.9.34) los largos, para revisarlos de un vistazo
         paso(97, "Proxies y plantillas para editar")
         preparar_edicion(evento, log, solo=[v[0] for v in salida["videos"] or []])
         renderizar.poner_revision_ia(log, paso)      # (18-nov) la IA reviso mientras se hacian las plantillas
