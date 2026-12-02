@@ -2661,19 +2661,54 @@ def app():
             barra = getattr(self, "barra_qml", None)
             if barra is None:
                 return
-            h, v = self._versiones(), self._versiones_v()
+            h, pls = self._horizontal_sale()
+            v = self._versiones_v()
+            if pls and getattr(self, "_propias_t", None) is None and not getattr(self, "_leyendo_propias", False):
+                self._leyendo_propias = True              # lo que dura cada plantilla: sus info.json, en un hilo
+
+                def leer():
+                    import plantilla_ref
+                    return [i for i in plantilla_ref.lista(todas=True) if i.get("seccion") in ("trailer", "largo")
+                            and i.get("nombre") != motor.PLANTILLA_TRAILER_2]
+
+                def listo(r, e):
+                    self._leyendo_propias = False
+                    if not e and getattr(self, "_propias_t", None) is None:
+                        self._propias_t = r or []
+                        self._refrescar_barra()
+                qt_kit.correr_en_hilo(self, leer, listo, baja=True)
             marcadas = sorted(getattr(self.plantillas, "marcadas", None) or [])
-            if not h and not v and not marcadas:
+            if not h and not pls and not v and not marcadas:
                 h = list(motor.VERSIONES)                  # lo mismo que hace _guardar: sin nada, el tráiler
             # (1.9.28) el boton ya se llama «Horizontal»: debajo, que duraciones salen (y si va tambien en vertical)
             def duraciones(vs):
                 t = [VERSION_TEXTO.get(x, x).replace(" min", "") for x in vs]
                 return (", ".join(t[:-1]) + " y " + t[-1] if len(t) > 1 else t[0]) + " min" if t else ""
-            if h:
-                tr = duraciones(h) + (" · y vertical" if v else "")
+            # (1.9.41, la persona: «seleccioné la plantilla 3 y sin embargo dice 1 minuto») con plantilla, su nombre y
+            # lo que dura, como lo va a armar el motor
+            partes = ([duraciones(h)] if h else []) + [
+                t + (" · %d:%02d" % (int(sg // 60), int(sg % 60)) if sg else "") for t, sg in pls]
+            if partes:
+                tr = " + ".join(partes) + (" · y vertical" if v else "")
             else:
                 tr = "Solo vertical · " + duraciones(v) if v else ""
             barra.poner_eleccion(marcadas, tr)
+
+        def _horizontal_sale(self):
+            """(1.9.41) Lo que sale en Horizontal, igual que motor._armar_todo: (duraciones del programa, [(plantilla,
+            segundos)]). Con plantilla (base apagada) no salen las duraciones; con la Horizontal 2, solo ella."""
+            est = self.est
+            propias = list(est.get("plantillas_trailer") or []) + list(est.get("plantillas_largas") or [])
+            base = est.get("plantilla_base", True) is not False or not (propias or est.get("plantillas_ref"))
+            dur = {i.get("nombre"): float(i.get("dur") or 0) for i in (getattr(self, "_propias_t", None) or [])}
+            vers, pls = [], []
+            if base:
+                if est.get("plantilla_trailer") == 2 and self._hay_plantilla_2():
+                    pls.append(("Horizontal 2", 175.0))
+                else:
+                    vers = self._versiones()
+            pls += [(str(n).title(), dur.get(n)) for n in propias]
+            return vers, pls
 
         def _editar_nombre(self):
             """El nombre del XV o de los novios (y de qué es el evento). «Evento nuevo» deja el programa en blanco."""
@@ -4798,7 +4833,8 @@ def app():
             return [v for v, b in self.pills_v.items() if b.isChecked()]
 
         def _texto_versiones(self):
-            h = ", ".join(VERSION_TEXTO[v] for v in self._versiones())
+            vs, pls = self._horizontal_sale()             # (1.9.41) con plantilla: su nombre, no «1 min»
+            h = ", ".join([VERSION_TEXTO[v] for v in vs] + [t for t, _ in pls])
             vv = ", ".join(VERSION_TEXTO[v] for v in self._versiones_v())
             return h + (((" · " if h else "") + "vertical " + vv) if vv else "")
 
@@ -5868,7 +5904,7 @@ def app():
             self.pasos.reiniciar()
             self.pasos.poner("analizar", "activo")
             if funcion is None:
-                vers = self._versiones() + ["VERTICAL " + x for x in self._versiones_v()]
+                vers = self._horizontal_sale()[0] + ["VERTICAL " + x for x in self._versiones_v()]   # (1.9.41)
                 # (19-nov, prueba real: salian 6 videos y solo se veia «1 min») tambien las plantillas marcadas; el
                 # VERTICAL 1 min automatico entra cuando el armado lo anuncia (_versiones_vista)
                 hay = {i.get("nombre") for i in getattr(self.plantillas, "infos", [])}
