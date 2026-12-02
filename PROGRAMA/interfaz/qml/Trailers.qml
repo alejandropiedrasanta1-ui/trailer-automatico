@@ -108,13 +108,19 @@ Item {
     // ventana (una máscara: arriba y abajo se desvanece y a la izquierda, detrás de los textos, casi no se ve); a la
     // izquierda el nombre en grande y fino, sus botones; a la derecha, la tira de las demás plantillas; abajo una barra
     // de vidrio oscuro con dos filas: la música y la intro (con el speed ramp). Todo quieto: nada repinta solo.
+    // (1.9.34, 1-dic, la persona eligio la propuesta 5 de 10 «Cartel de cine centrado»: «que abarque también hasta
+    // arriba, se verá más bonito») La portada de lo que se mira la pinta la VENTANA entera, detras de las pestañas
+    // (Python: accion «mirando» -> Cielo.poner_portada); aqui, centrado como un cartel: el nombre grande y fino, sus
+    // datos, «En uso / Ver ejemplo», el speed ramp y, abajo al centro, la tira de tus plantillas.
     readonly property var actual: dato(focoVivo)
     property string _mirada: focoVivo
     on_MiradaChanged: entrada.restart()
+    readonly property string _portada: actual.portada || ""
+    on_PortadaChanged: accion("mirando", _portada)
+    Component.onCompleted: accion("mirando", _portada)
     ParallelAnimation { id: entrada
-        NumberAnimation { target: foto; property: "opacity"; from: 0.2; to: 1; duration: 420; easing.type: Easing.OutCubic }
         NumberAnimation { target: textosP; property: "opacity"; from: 0; to: 1; duration: 300; easing.type: Easing.OutCubic }
-        NumberAnimation { target: deslizP; property: "x"; from: -px(24); to: 0; duration: 380; easing.type: Easing.OutQuint } }
+        NumberAnimation { target: deslizP; property: "y"; from: px(14); to: 0; duration: 380; easing.type: Easing.OutQuint } }
 
     // ---------------------------------------------------------------- la foto, fundida con el fondo
     // (medido: con umbral 0 la mascara deja TODO a la vista; con 0,5 y 1 el alfa pasa suave, en S, de 0 a 1)
@@ -122,6 +128,7 @@ Item {
     // degradados quietos; se recomponen solo cuando cambia la foto o el tamaño)
     Item {
         id: foto
+        visible: false                      // (1.9.34) la foto la pinta la ventana, hasta arriba
         width: raiz.width; height: raiz.alto
         layer.enabled: true
         layer.effect: MultiEffect { maskEnabled: true; maskSource: mascaraV; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
@@ -153,26 +160,33 @@ Item {
             GradientStop { position: 0.96; color: Qt.rgba(1, 1, 1, 0.95) }
             GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) } }
     }
-    Image { x: raiz.width - raiz.margen - width - px(80); y: px(200)
+    Image { anchors.horizontalCenter: parent.horizontalCenter; y: px(40)
         visible: !raiz.actual.portada; width: px(260); height: width; opacity: 0.18
         source: "image://icono/claqueta/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
 
-    // ---------------------------------------------------------------- el nombre y sus botones
+    // ---------------------------------------------------------------- el cartel, centrado
     Column {
         id: textosP
-        x: raiz.margen; y: px(150); width: Math.min(px(980), raiz.width * 0.55)
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(px(70), (raiz.alto - tira.height - px(110) - height) / 2)
+        width: Math.min(raiz.width - 2 * raiz.margen, px(1500))
         spacing: px(12)
         transform: Translate { id: deslizP }
-        Seccion { texto: "Plantilla del tráiler"; icono: "claqueta" }
-        // (1.9.33) un nombre largo se achica hasta caber (antes salia «PLANTILLA H…»)
-        Text { width: parent.width; height: px(150); text: (raiz.actual.titulo || "").toUpperCase(); color: "white"
-            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; maximumLineCount: 1
-            fontSizeMode: Text.HorizontalFit; minimumPixelSize: px(56)
-            font.family: raiz.familia; font.pixelSize: px(124); font.weight: Font.Light; font.letterSpacing: px(8) }
-        Text { width: parent.width; text: raiz.actual.detalle || ""; color: "#C9D2D5"; wrapMode: Text.WordWrap
-            maximumLineCount: 2; elide: Text.ElideRight; font.family: raiz.familia; font.pixelSize: px(29) }
-        Item { width: 1; height: px(22) }
         Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            Seccion { texto: "Plantilla del tráiler"; icono: "claqueta" }
+        }
+        // un nombre largo se achica hasta caber
+        Text { width: parent.width; height: px(160); text: (raiz.actual.titulo || "").toUpperCase(); color: "white"
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+            maximumLineCount: 1; fontSizeMode: Text.HorizontalFit; minimumPixelSize: px(56)
+            font.family: raiz.familia; font.pixelSize: px(140); font.weight: Font.Light; font.letterSpacing: px(14) }
+        Text { width: parent.width; text: raiz.actual.detalle || ""; color: "#C9D2D5"; wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+            maximumLineCount: 2; elide: Text.ElideRight; font.family: raiz.familia; font.pixelSize: px(29) }
+        Item { width: 1; height: px(26) }
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
             spacing: px(18)
             Boton { escala: raiz.escala; familia: raiz.familia; activo: !!raiz.actual.hay
                 principal: !!raiz.actual.usada
@@ -182,29 +196,29 @@ Item {
             Boton { escala: raiz.escala; familia: raiz.familia; visible: !!raiz.actual.video
                 icono: "play"; texto: "Ver ejemplo"; onClic: raiz.ver(raiz.focoVivo) }
         }
-        Item { width: 1; height: px(26) }
+        Item { width: 1; height: px(22) }
         // (1.9.1, la persona: «agrega la opción en Tráiler de speed ramp»)
         Row {
-            spacing: px(16)
-            Image { anchors.verticalCenter: parent.verticalCenter; width: px(30); height: width
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: px(14)
+            Image { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width
                 source: "image://icono/rayo/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-                Text { text: "Speed ramp"; color: "white"; font.family: raiz.familia; font.pixelSize: px(26); font.weight: Font.DemiBold }
-                Text { text: "Rápido y cámara lenta en tomas de acción"; color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(21) }
-            }
-            Item { width: px(10); height: 1 }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "Speed ramp"; color: "#D5DDE0"
+                font.family: raiz.familia; font.pixelSize: px(24) }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "· rápido y cámara lenta en tomas de acción"; color: "#9DB0B6"
+                font.family: raiz.familia; font.pixelSize: px(21) }
+            Item { width: px(6); height: 1 }
             Interruptor { anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala; si: !!raiz.d.speed_ramp
                 onCambiado: (si) => raiz.accion("speed_ramp", si) }
         }
     }
 
-    // ---------------------------------------------------------------- a la derecha: las demas y subir las tuyas
+    // ---------------------------------------------------------------- abajo al centro: tus plantillas y subir
     Flickable {
         id: tira
-        anchors.right: parent.right; anchors.rightMargin: raiz.margen
-        anchors.bottom: barra.visible ? barra.top : parent.bottom; anchors.bottomMargin: barra.visible ? px(34) : px(70)
-        width: Math.min(filaMini.implicitWidth, raiz.width - 2 * raiz.margen - textosP.width * 0.4); height: filaMini.implicitHeight
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: px(64)
+        width: Math.min(filaMini.implicitWidth, raiz.width - 2 * raiz.margen); height: filaMini.implicitHeight
         contentWidth: filaMini.implicitWidth; clip: true
         flickableDirection: Flickable.HorizontalFlick; interactive: contentWidth > width
         Row {
@@ -214,8 +228,10 @@ Item {
                 model: raiz.miniaturas
                 Mini { clave: modelData }
             }
-            Subir { texto: "Tráiler\n1 a 3 min"; onClic: raiz.accion("agregar_plantilla", 0) }
-            Subir { texto: "Largo\n15 a 30 min"; onClic: raiz.accion("agregar_larga", 0) }
+            Subir { texto: "Tráiler
+1 a 3 min"; onClic: raiz.accion("agregar_plantilla", 0) }
+            Subir { texto: "Largo
+15 a 30 min"; onClic: raiz.accion("agregar_larga", 0) }
         }
     }
 

@@ -1216,6 +1216,57 @@ def app():
                 self._t_tam.start()
 
         _mosaico_pm = None
+        _en_horizontal = False
+        _portada_ruta = ""
+        _portada_pm = None
+
+        def horizontal(self, si):
+            """(1.9.34, la persona eligio el «Cartel de cine centrado»: «que abarque también hasta arriba») en la pagina
+            Horizontal la ventana entera lleva de fondo la portada de la plantilla que se mira (poner_portada)."""
+            if bool(si) != self._en_horizontal:
+                self._en_horizontal = bool(si)
+                self.update()
+
+        def poner_portada(self, ruta):
+            ruta = ruta if ruta and os.path.isfile(ruta) else ""
+            if ruta != self._portada_ruta:
+                self._portada_ruta, self._portada_pm = ruta, None
+                if self._en_horizontal:
+                    self.update()
+
+        def _foto_portada(self, w, h, escala):
+            """La portada a toda la ventana, oscurecida para leer encima (mas arriba, por las pestañas, y abajo se funde
+            con el negro). Una vez por tamaño y portada."""
+            if not self._portada_ruta:
+                return None
+            if self._portada_pm is not None and self._portada_pm[:3] == (w, h, escala):
+                return self._portada_pm[3]
+            from PySide6.QtGui import QImage
+            img = QImage(self._portada_ruta)
+            if img.isNull():
+                return None
+            pm = QPixmap(max(1, int(w * escala)), max(1, int(h * escala)))
+            pm.setDevicePixelRatio(escala)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            esc = max(w / img.width(), h / img.height())
+            tw, th = img.width() * esc, img.height() * esc
+            p.drawImage(QRectF((w - tw) / 2, (h - th) / 2, tw, th), img)
+            p.fillRect(QRectF(0, 0, w, h), QColor(6, 7, 8, 128))
+            g = QLinearGradient(0, 0, 0, h)
+            g.setColorAt(0.0, QColor(6, 7, 8, 150))
+            g.setColorAt(0.16, QColor(6, 7, 8, 40))
+            g.setColorAt(0.55, QColor(6, 7, 8, 30))
+            g.setColorAt(0.82, QColor(6, 7, 8, 170))
+            g.setColorAt(1.0, QColor(6, 7, 8, 245))
+            p.fillRect(QRectF(0, 0, w, h), g)
+            r = QRadialGradient(QPointF(w / 2.0, h * 0.42), max(w, h) * 0.62)
+            r.setColorAt(0.0, QColor(0, 0, 0, 0))
+            r.setColorAt(1.0, QColor(0, 0, 0, 150))
+            p.fillRect(QRectF(0, 0, w, h), r)
+            p.end()
+            self._portada_pm = (w, h, escala, pm)
+            return pm
 
         def _foto_mosaico(self, w, h, escala):
             """(1.9.33) La foto del mosaico del Inicio (la ultima que se vio; la primera vez, la de fabrica), a toda la
@@ -1289,6 +1340,8 @@ def app():
                     p.setOpacity(1.0)
                 else:
                     p.drawImage(donde, img)
+            elif self._en_horizontal and self._foto_portada(w, h, escala) is not None:
+                p.drawPixmap(0, 0, self._foto_portada(w, h, escala))     # (1.9.34) Horizontal: su portada hasta arriba
             elif self._en_inicio and self._foto_mosaico(w, h, escala) is not None:
                 p.drawPixmap(0, 0, self._foto_mosaico(w, h, escala))     # (1.9.33) al abrir: ya el collage, no negro
             else:
@@ -2333,6 +2386,7 @@ def app():
                     "oir": lambda i: self._ver_canciones(int(i)),
                     "ver_intro": lambda i: self._ver_intro(int(i)),
                     "speed_ramp": lambda si: self._speed_ramp(bool(si)),
+                    "mirando": self._mirando_portada,
                     "plantilla": lambda n: self._plantilla_trailer(int(n)),
                     "ver_plantilla": lambda n: self._ver_plantilla(int(n)),
                     "ver_propia": lambda n: self._ver_plantilla_ref(str(n)),
@@ -2340,6 +2394,11 @@ def app():
                     "agregar_plantilla": lambda _v: self._elegir_plantilla_trailer(),
                     "plantilla_larga": lambda n: self._marcar_plantilla_trailer(str(n), "plantillas_largas"),
                     "agregar_larga": lambda _v: self._elegir_plantilla_larga()}
+
+        def _mirando_portada(self, url):
+            """(1.9.34) La portada que se mira en Horizontal: de fondo en toda la ventana (Cielo.poner_portada)."""
+            from PySide6.QtCore import QUrl
+            self.cielo.poner_portada(QUrl(str(url)).toLocalFile() if url else "")
 
         def _paginas_accion(self, nombre, valor):
             """(1.9.6, para medir_fluidez) Hace una accion de una pagina QML como si se pulsara en ella."""
@@ -6216,6 +6275,7 @@ def app():
             # (1.9.29) el mosaico de fotos de bodas y XV, solo en el Inicio; (1.9.33) y NO mientras trabaja (la persona:
             # «se siente muy lagueado y trabado»: el mosaico se movia detras de la pantalla de trabajo)
             self.cielo.mosaico(en_inicio)
+            self.cielo.horizontal(i == 4)            # (1.9.34) Horizontal: su portada de fondo, hasta arriba
             # (1.6.0, la maqueta) la escena de particulas ya no se ve: el astrolabio es la imagen de Higgsfield
             self.escena.setVisible(False)
             self.escena.activar(False)
