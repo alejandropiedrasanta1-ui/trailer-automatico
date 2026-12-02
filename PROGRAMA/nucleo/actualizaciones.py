@@ -21,7 +21,6 @@ Nada de esto corre en el hilo de la ventana.
 """
 import os
 import re
-import sys
 import ssl
 import json
 import time
@@ -39,6 +38,10 @@ URL_MANIFIESTO = "https://github.com/AlejandroPiedrasanta/trailer-automatico-rel
 CLAVES_FIRMA = {
     "be15d909": "e5ff9690acd6b4422fe1e0f80508d36a84c449ce543c6d1ea36f27db80470896",   # principal
     "c79bddb9": "6d69a94562f6b49e5b44ffd00b2b7d40cb9361b293e3b18952a6b51502438870",   # reserva
+    # (1.9.19, 29-nov) las privadas de arriba se perdieron (no estaban en esta PC): llaves nuevas. Desde esta version se
+    # firma con estas; los programas de antes de la 1.9.19 no las conocen y tienen que instalar la 1.9.19 a mano una vez.
+    "d02b9e47": "fc88c4f6a4b184f806e97c91dff94bb7e73e2994c1afcabca17c500069e27eb0",   # principal 2
+    "71e23587": "e34555054887b95bc51ea9f6e9a6935ce584bbec7e77f44c87768ff92eb3a52f",   # reserva 2
 }
 PEDIDOS_MAC = "/Users/Shared/TrailerAutomatico/pedidos"          # el servicio de root vigila esta carpeta
 SERVICIO_MAC = "/Library/LaunchDaemons/com.cinemaproductions.trailerautomatico.actualizar.plist"

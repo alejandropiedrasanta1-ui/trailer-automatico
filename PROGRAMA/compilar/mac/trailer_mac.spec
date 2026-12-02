@@ -10,12 +10,18 @@ VERSION = os.environ.get("TRAILER_VERSION", "1.0.0")
 
 # el codigo va en carpetas (nucleo, analisis, armado, entrega, interfaz); en el .exe / .app queda todo junto
 GRUPOS = ("nucleo", "analisis", "armado", "entrega", "interfaz")
-propios = [f for g in GRUPOS for f in glob.glob(os.path.join(PROG, g, "*.py"))]
-datas = [(f, ".") for f in propios]
-for x in ("perfiles_evento.json", "version.txt", "LEEME.txt"):
+propios = [f for g in GRUPOS for f in glob.glob(os.path.join(PROG, g, "*.py"))
+           # (1-dic, la persona: «será solo para este PC, ya no lo pones en el instalador») las IAs de uso no
+           # comercial / AGPL de esta PC (DATOS/ia_local) no viajan: sin estos dos, el programa hace lo de siempre
+           if os.path.basename(f) not in ("ia_local.py", "motor_local.py")]
+# (1.9.19) la licencia NO va como .py suelto (solo compilada dentro del programa): nadie la edita al lado del .exe
+datas = [(f, ".") for f in propios if os.path.basename(f) != "licencia.py"]
+for x in ("perfiles_evento.json", "version.txt", "LEEME.txt", "ia.json"):     # ia.json: las IA que se bajan solas (ia_propia)
     datas.append((os.path.join(PROG, "config", x), "."))
 # el desinstalador va DENTRO de la app (el disco solo trae la app y el enlace a Aplicaciones)
 datas.append((os.path.join(PROG, "compilar", "mac", "Desinstalar.command"), "."))
+# (1.7) las piezas en QML (interfaz/qml) van junto a todo, en qml/
+datas.append((os.path.join(PROG, "interfaz", "qml"), "qml"))
 for carpeta in ("recursos", "dctl"):
     ruta = os.path.join(PROG, carpeta)
     if not os.path.isdir(ruta):
@@ -31,14 +37,19 @@ a = Analysis(
     [os.path.join(PROG, "interfaz", "trailer_xv.py")],
     pathex=[os.path.join(PROG, g) for g in GRUPOS],
     datas=datas,
-    hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "logging.handlers", "faulthandler"],
-    excludes=["librosa", "numba", "llvmlite", "scipy", "sklearn", "matplotlib", "pandas", "tkinter", "IPython",
-              "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtQuickWidgets", "PySide6.QtNetwork", "PySide6.QtOpenGL",
+    hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "logging.handlers", "faulthandler", "onnxruntime"],
+    excludes=["torch", "torchvision", "torchaudio", "transformers", "sympy", "onnx", "tensorboard", "tensorflow",
+              "onnxruntime.transformers", "onnxruntime.quantization", "onnxruntime.training", "onnxruntime.tools",
+              "librosa", "numba", "llvmlite", "scipy", "sklearn", "matplotlib", "pandas", "tkinter", "IPython",
+              # (1.7) QtQml, QtQuick, QtQuickWidgets, QtNetwork y QtOpenGL SI van: la barra del Inicio es QML (barra_qml.py)
               "PySide6.QtOpenGLWidgets", "PySide6.QtPdf", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
               "PySide6.QtMultimedia", "PySide6.Qt3DCore", "PySide6.QtCharts", "PySide6.QtDataVisualization",
               "PySide6.QtSql", "PySide6.QtTest", "PySide6.QtBluetooth", "PySide6.QtPositioning", "PySide6.QtSvg"],
 )
 a.datas = [d for d in a.datas if not d[0].replace("\\", "/").lower().startswith("pyside6/translations")]
+a.datas = [d for d in a.datas if "/.cf/" not in d[0].replace("\\", "/") and not d[0].lower().endswith("desktop.ini")]
+a.datas = [d for d in a.datas if "/musica/xv/" not in d[0].replace("\\", "/").lower()
+           and "/musica/_descartadas/" not in d[0].replace("\\", "/").lower()]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="TrailerAutomatico", console=False, upx=False,
           argv_emulation=False)

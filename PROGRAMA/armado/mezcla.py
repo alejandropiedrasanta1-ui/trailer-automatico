@@ -18,8 +18,10 @@ import re
 import json
 import subprocess
 
-OBJETIVOS = [("MUSICA", -18.0), ("WHOOSH", -22.0), ("CAMPANAS", -23.0), ("GRITO", -23.0),
-             ("CHISPA", -24.0), ("PUBLICO", -25.0), ("SFX", -24.0), ("VOZ", -10.0)]
+# (1.5.7, la persona: «mejora los sfx») los efectos acompañan, no tapan la musica: 2-3 dB mas bajos que antes
+# (30-nov, la persona: los SFX «se oyen poco») 3-4 dB mas arriba, siempre bajo la musica (-18): se sienten sin tapar
+OBJETIVOS = [("MUSICA", -18.0), ("WHOOSH", -20.5), ("CAMPANAS", -22.0), ("GRITO", -23.0),
+             ("CHISPA", -23.5), ("PUBLICO", -24.0), ("SFX", -22.5), ("VOZ", -10.0)]
 # VOZ: se mide el audio de camara ENTERO (voz + ambiente), y despues el aislamiento de voz de Resolve le quita el
 # ambiente: con -15 la voz quedaba unos 6 dB por debajo de la musica de alrededor (medido en el video final).
 GANANCIA = (-18.0, 12.0)        # dB maximos que se baja / sube un clip
@@ -101,3 +103,66 @@ def nivelar(tl, fps, base, log=print):
     with open(cache_ruta, "w", encoding="utf-8") as f:
         json.dump(cache, f)
     return n
+
+
+# (1.9.46, la persona eligio «Voces niveladas en DaVinci» de lo nuevo de 21.2.1) DaVinci mide cada clip de la linea
+# (TimelineItem.AnalyzeAudioLevels): ya con el aislamiento de voz puesto, que ffmpeg no puede medir (por eso la VOZ iba
+# a -10 «en crudo», a ojo). Cada voz queda en VOZ_DAVINCI y, todas parejas, entre ellas a menos de 1 dB.
+VOZ_DAVINCI = -16.0             # LUFS de la voz ya aislada: 2 dB sobre la musica (-18)
+TOLERANCIA_DB = 0.7
+
+
+def _modo_loudness(tl):
+    """El modo de medida de DaVinci por sonoridad (ITU / EBU), no los de pico."""
+    try:
+        modos = tl.GetNormalizeAudioModes() or []
+    except Exception:
+        return None
+    for clave in ("1770", "EBU", "R128", "ATSC", "Loud"):
+        m = next((x for x in modos if clave.lower() in x.lower() and "peak" not in x.lower()), None)
+        if m:
+            return m
+    return next((x for x in modos if "peak" not in x.lower()), None)
+
+
+def voces_davinci(tl, log=print):
+    """Lleva cada clip de las pistas VOZ a VOZ_DAVINCI medido por DaVinci (despues de nivelar). Devuelve cuantas
+    voces ajusto, o None si esta version de DaVinci no mide (antes de 21.2.1): entonces queda lo de nivelar()."""
+    modo = _modo_loudness(tl)
+    if not modo:
+        return None
+    hechas = 0
+    for t in range(1, tl.GetTrackCount("audio") + 1):
+        if "VOZ" not in (tl.GetTrackName("audio", t) or "").upper():
+            continue
+        for it in tl.GetItemListInTrack("audio", t) or []:
+            # (MEDIDO el 2-dic en 21.2.1: AnalyzeAudioLevels cuenta el volumen del clip y SU aislamiento de voz —la
+            # musica bajo 7,5 LUFS aislada en el clip—, pero NO el de la pista) solo las voces aisladas en el clip:
+            # las demas siguen con lo de nivelar() (medido en crudo, con su objetivo pensado para eso)
+            try:
+                if not (it.GetVoiceIsolationState() or {}).get("isEnabled"):
+                    continue
+            except Exception:
+                continue
+            try:
+                med = (it.AnalyzeAudioLevels(modo) or {}).get("Integrated")
+            except Exception:
+                return None if hechas == 0 else hechas
+            if med is None or med <= -60:
+                continue
+            falta = VOZ_DAVINCI - float(med)
+            if abs(falta) < TOLERANCIA_DB:
+                continue
+            try:
+                vol = float(it.GetProperty("AudioVolume") or 0.0)
+            except Exception:
+                vol = 0.0
+            g = round(max(GANANCIA[0], min(GANANCIA[1], vol + falta)), 1)
+            try:
+                ok = it.SetProperties({"AudioVolume": g}) or it.SetProperty("AudioVolume", g)
+            except Exception:
+                ok = False
+            hechas += bool(ok)
+    if hechas:
+        log("Voces medidas por DaVinci (ya aisladas) y llevadas a %.0f LUFS: %d." % (VOZ_DAVINCI, hechas))
+    return hechas

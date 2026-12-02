@@ -1,0 +1,438 @@
+# -*- coding: utf-8 -*-
+"""
+liberar.py - (18-nov) Al pulsar ▶, cierra solos los programas pesados que le quitan memoria y tarjeta al armado.
+
+La persona (18-nov): «cuando arranca el programa cierra todos los procesos que consumen RAM o que pueden limitar el
+rendimiento... automáticamente». MEDIDO ese dia: con DxO PureRAW, DaVinci y Chrome llenando la memoria de video (15,7 de
+16,3 GB) la IA iba 4 veces mas lenta (3,1 s por cuadro en vez de 0,8).
+
+Como, sin perder nada:
+  - Solo una LISTA de programas pesados conocidos (PESADOS): editores de foto/video que no se usan aqui, navegadores y
+    CineCaptions (abierto a mitad de un armado tumba a DaVinci). Nunca Windows, DaVinci, Ollama ni el propio programa.
+  - Se cierran COMO SI SE PULSARA LA X (WM_CLOSE a sus ventanas): cada uno puede pedir guardar. Nunca a la fuerza: el que
+    no se cierra en ESPERA_S se queda y se dice en el registro. (2-dic) Salvo DxO y Retouch4me (_FORZABLES): la persona
+    pidió que se cierren por completo (DxO PureRAW vive en la bandeja y no hace caso a la X).
+  - Estado «liberar_auto» (por defecto si). TRAILER_LIBERAR=0 lo apaga.
+Solo Windows (en la Mac no hace nada).
+"""
+import os
+import subprocess
+import time
+
+import rutas
+
+# (nombre del .exe en minusculas o su comienzo, nombre para la persona)
+PESADOS = (("pureraw", "DxO PureRAW"), ("photolab", "DxO PhotoLab"), ("photoshop.exe", "Photoshop"),
+           ("adobe premiere pro.exe", "Premiere Pro"), ("afterfx.exe", "After Effects"),
+           ("lightroom.exe", "Lightroom"), ("lightroomclassic", "Lightroom Classic"), ("topaz", "Topaz"),
+           ("capture one", "Capture One"), ("cinecaptions", "CineCaptions"), ("obs64.exe", "OBS"),
+           ("retouch4me", "Retouch4me"))
+# (26-nov, la persona: «necesito que me deje abrir Google y poder trabajar... solo cierre cosas como Claude o DxO o
+# Retouch4me») Los NAVEGADORES ya no se cierran, ni al abrir ni al armar: se trabaja en Chrome mientras el programa arma.
+NUNCA = ("resolve.exe", "explorer.exe", "ollama", "llama-server", "trailerautomatico", "python", "msedgewebview2",
+         "claude", "chrome", "msedge", "firefox", "brave", "opera", "googledrive")
+ESPERA_S = 10.0
+
+
+def activo(clave="liberar_auto"):
+    """Ajustes > Rendimiento: liberar_auto (pesados al armar). (DxO y Retouch4me, _dxo_activo, y la prioridad alta:
+    siempre, sin interruptor desde el 2-dic.)"""
+    if os.name != "nt" or os.environ.get("TRAILER_LIBERAR") == "0":
+        return False
+    try:
+        import motor
+        return motor.leer_estado().get(clave, True) is not False
+    except Exception:
+        return True
+
+
+def pesados():
+    """{nombre para la persona: {"pids": [...], "mb": RAM total}} de los programas de PESADOS abiertos."""
+    if os.name != "nt":
+        return {}
+    try:
+        r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=15,
+                           creationflags=rutas.SIN_VENTANA)
+    except Exception:
+        return {}
+    out = {}
+    for l in r.stdout.splitlines():
+        p = [x.strip('"') for x in l.split('","')]
+        if len(p) < 5 or not p[1].isdigit():
+            continue
+        exe = p[0].lower()
+        if any(exe.startswith(n) for n in NUNCA) or int(p[1]) == os.getpid():
+            continue
+        nombre = next((amigable for clave, amigable in PESADOS if exe.startswith(clave)), None)
+        if not nombre:
+            continue
+        try:
+            mb = int("".join(ch for ch in p[4] if ch.isdigit()) or 0) / 1024.0
+        except ValueError:
+            mb = 0.0
+        d = out.setdefault(nombre, {"pids": [], "mb": 0.0})
+        d["pids"].append(int(p[1]))
+        d["mb"] += mb
+    return out
+
+
+def _ventanas(pids):
+    """Ventanas principales visibles de esos procesos."""
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.windll.user32
+    pids, hallada = set(pids), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def cada(hwnd, _):
+        p = wintypes.DWORD()
+        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
+        if p.value in pids and u32.IsWindowVisible(hwnd) and not u32.GetWindow(hwnd, 4):
+            hallada.append(hwnd)
+        return True
+    try:
+        u32.EnumWindows(cada, 0)
+    except Exception:
+        pass
+    return hallada
+
+
+def cerrar(log=print, espera_s=ESPERA_S):
+    """Cierra con la X los programas pesados abiertos; DxO y Retouch4me, si siguen vivos, del todo (2-dic). Devuelve
+    (cerrados, siguen)."""
+    if not activo():
+        return [], []
+    abiertos = pesados()
+    if not abiertos:
+        return [], []
+    import ctypes
+    u32 = ctypes.windll.user32
+    total_mb = sum(d["mb"] for d in abiertos.values())
+    log("Liberando memoria para armar: cierro %s (%.1f GB de RAM)..." % (
+        ", ".join(sorted(abiertos)), total_mb / 1024.0))
+    # (2-dic, «mejora la rapidez»; MEDIDO: cada ▶ esperaba 10-12 s a DxO PureRAW, que vive en la bandeja SIN ventana:
+    # la X no le llega y nunca se cerraba) solo se espera a los que tenian ventana a la que pulsarle la X
+    sin_ventana = []
+    for n, d in abiertos.items():
+        ventanas = _ventanas(d["pids"])
+        for h in ventanas:
+            u32.PostMessageW(h, 0x0010, 0, 0)            # WM_CLOSE: como pulsar la X (puede pedir guardar)
+        if not ventanas:
+            sin_ventana.append(n)
+    t0 = time.time()
+    siguen = {n: d for n, d in abiertos.items() if n not in sin_ventana}
+    while siguen and time.time() - t0 < espera_s:
+        time.sleep(0.5)
+        ahora = pesados()
+        siguen = {n: d for n, d in siguen.items() if n in ahora}
+    # (2-dic, la persona: «que cierre por completo») DxO y Retouch4me que sigan vivos (en la bandeja o sin hacer caso a
+    # la X) se terminan; los demás (Photoshop, Premiere...) pueden tener trabajo sin guardar: solo se avisa
+    forzados = []
+    if _dxo_activo() and any(n in _FORZABLES for n in list(siguen) + sin_ventana):
+        cerrar_google_y_claude(lambda m: None, espera_s=0.0)     # todos sus procesos (también los hijos)
+        quedan = pesados()
+        forzados = [n for n in list(siguen) + sin_ventana if n in _FORZABLES and n not in quedan]
+        siguen = {n: d for n, d in siguen.items() if n not in forzados}
+        sin_ventana = [n for n in sin_ventana if n not in forzados]
+    cerrados = sorted(n for n in abiertos if (n not in siguen and n not in sin_ventana) or n in forzados)
+    if cerrados:
+        log("Cerrados para ir más rápido: %s." % ", ".join(cerrados))
+    if siguen:
+        log("AVISO: siguen abiertos %s (quizá piden guardar algo): ciérralos tú para que la IA vaya más rápida."
+            % ", ".join(sorted(siguen)))
+    if sin_ventana:
+        log("AVISO: %s sigue abierto en segundo plano (en la bandeja, junto al reloj): ciérralo desde ahí para que la "
+            "IA vaya más rápida." % ", ".join(sorted(sin_ventana)))
+    return cerrados, sorted(siguen) + sorted(sin_ventana)
+
+
+# ---- (23-nov) AL ABRIR: Google y Claude fuera del todo, y prioridad alta -------------------------------------------
+# La persona (23-nov): «que cuando arranque cierre absolutamente todos los procesos Google - Claude... mejor que los
+# cierre, y se dé la prioridad». Aqui SI a la fuerza: Chrome deja procesos de fondo y Claude se va a la bandeja con la X.
+# Primero la X (Chrome guarda su sesion) y a los 2 s se termina lo que quede. Mismo interruptor: liberar_auto.
+# (26-nov) Google YA NO: «cuando abra el programa necesito que me deje abrir Google y poder trabajar... solo cierre cosas
+# como Claude o DxO o Retouch4me, aplicaciones que no son útiles, que solo quitan procesos». Chrome y Google Drive se
+# quedan; fuera del todo van Claude, DxO (PureRAW, PhotoLab) y Retouch4me. (El estado sigue llamandose
+# cerrar_google_claude y las funciones tambien, para no perder el ajuste guardado.)
+# (26-nov, más tarde) Claude TAMPOCO: «que no se cierre Claude cuando lo abra y que me deje usar Google». Al abrir solo
+# salen DxO y Retouch4me; Claude y los navegadores no se tocan nunca (NUNCA).
+FUERA_AL_ABRIR = (("pureraw", "DxO PureRAW"), ("photolab", "DxO PhotoLab"), ("dxo", "DxO"),
+                  ("retouch4me", "Retouch4me"))
+# (2-dic, la persona, viendo «DxO PureRAW sigue abierto en segundo plano»: «que cierre por completo») DxO PureRAW 6 vive
+# en la bandeja: su ventana principal está oculta y ni la X ni el aviso de cierre de Windows (WM_QUERYENDSESSION /
+# WM_ENDSESSION con ENDSESSION_CLOSEAPP) lo cierran (PROBADO). Solo ESTOS (lo que la persona pidió cerrar; Ajustes
+# «Cerrar DxO y Retouch») se terminan si siguen vivos tras la X. Ella eligió esto sabiendo que un antivirus por
+# comportamiento puede volver a quejarse (30-nov, Kaspersky); nada más se termina a la fuerza.
+_FORZABLES = {n for _, n in FUERA_AL_ABRIR}
+
+
+def _terminar(pids):
+    """Termina esos procesos (solo DxO y Retouch4me: _FORZABLES). Devuelve cuántos se fueron."""
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    n = 0
+    for pid in pids:
+        h = k32.OpenProcess(0x0001, False, int(pid))         # PROCESS_TERMINATE, solo ese
+        if h:
+            n += bool(k32.TerminateProcess(h, 0))
+            k32.CloseHandle(h)
+    return n
+MOTORES = ("resolve.exe", "fuscript", "ollama", "llama-server", "ffmpeg")      # reciben prioridad alta
+ALTA = 0x00000080                                # HIGH_PRIORITY_CLASS (nunca REALTIME: congela el equipo)
+BAJA = 0x00004000                                # BELOW_NORMAL_PRIORITY_CLASS: el modo liviano (rendimiento.py)
+
+
+def _procesos():
+    """[(pid, padre, exe en minusculas)] de todo lo abierto (Toolhelp: 2 ms, sin lanzar tasklist)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entrada(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", wintypes.WCHAR * 260)]
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.Process32FirstW.argtypes = k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entrada)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    foto = k32.CreateToolhelp32Snapshot(0x2, 0)
+    if not foto or foto == wintypes.HANDLE(-1).value:
+        return []
+    out, e = [], Entrada()
+    e.dwSize = ctypes.sizeof(Entrada)
+    try:
+        sigue = k32.Process32FirstW(foto, ctypes.byref(e))
+        while sigue:
+            out.append((int(e.th32ProcessID), int(e.th32ParentProcessID), e.szExeFile.lower()))
+            sigue = k32.Process32NextW(foto, ctypes.byref(e))
+    finally:
+        k32.CloseHandle(foto)
+    return out
+
+
+def _abrir(pid, permiso):
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.GetPriorityClass.argtypes = [wintypes.HANDLE]
+    return k32, k32.OpenProcess(permiso, False, pid)
+
+
+def _mis_padres(procs):
+    """El programa y quien lo abrio (si se abrio desde Claude o Chrome, matarlos lo cerraria a el)."""
+    padre = {p: pp for p, pp, _ in procs}
+    yo, vistos = os.getpid(), set()
+    while yo and yo not in vistos:
+        vistos.add(yo)
+        yo = padre.get(yo)
+    return vistos
+
+
+# (2-dic, la persona: «que de verdad cierre todos sus procesos») DxO PureRAW 6 deja vivos PureRAWv6.exe (en la bandeja,
+# arranca con Windows: «--run-in-tray»), PureRAWv6_saver.exe, QtWebEngineProcess.exe y crashpad_handler.exe; Retouch4me,
+# sus «Retouch4me *.exe» y elevate.exe. Dos de esos nombres los usan también Chrome y otros: por eso se reconocen por
+# la CARPETA donde están instalados (y por ser hijos de uno de ellos), nunca solo por el nombre.
+CARPETAS_FUERA = (("\\dxo\\", "DxO"), ("\\retouch4me", "Retouch4me"))
+
+
+def _ruta_exe(pid):
+    """La ruta del .exe de un proceso (en minúsculas), o "" (solo consulta: PROCESS_QUERY_LIMITED_INFORMATION)."""
+    import ctypes
+    from ctypes import wintypes
+    k32, h = _abrir(pid, 0x1000)
+    if not h:
+        return ""
+    try:
+        k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                   ctypes.POINTER(wintypes.DWORD)]
+        buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        return buf.value.lower() if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
+    finally:
+        k32.CloseHandle(h)
+
+
+def de_google_y_claude():
+    """{nombre: [pids]} de TODOS los procesos de DxO y Retouch4me (por nombre, por su carpeta y sus hijos), sin los
+    que abrieron este programa. (Se sigue llamando así para no perder el nombre de siempre.)"""
+    if os.name != "nt":
+        return {}
+    procs = _procesos()
+    mios, out = _mis_padres(procs), {}
+    de = {}
+    for pid, _, exe in procs:
+        if pid in mios or not pid:
+            continue
+        nombre = next((n for clave, n in FUERA_AL_ABRIR if exe.startswith(clave)), None)
+        if not nombre and any(exe.startswith(x) for x in ("qtwebengine", "crashpad", "elevate")):
+            ruta = _ruta_exe(pid)
+            nombre = next((n for clave, n in CARPETAS_FUERA if clave in ruta), None)
+        if nombre:
+            de[pid] = nombre
+    crece = True
+    while crece:                                     # los hijos (y nietos) de uno de ellos, también
+        crece = False
+        for pid, padre, exe in procs:
+            if pid not in de and padre in de and pid not in mios and not any(exe.startswith(x) for x in NUNCA):
+                de[pid] = de[padre]
+                crece = True
+    for pid, nombre in de.items():
+        out.setdefault(nombre, []).append(pid)
+    return out
+
+
+def _dxo_activo():
+    """(2-dic, la persona: «dejarlo activo siempre y elimínalo») sin interruptor: siempre en Windows. Solo
+    TRAILER_LIBERAR=0 (para probar sin cerrar nada) lo apaga."""
+    return os.name == "nt" and os.environ.get("TRAILER_LIBERAR") != "0"
+
+
+def cerrar_google_y_claude(log=print, espera_s=2.0):
+    """Cierra TODOS los procesos de DxO y Retouch4me: la X primero y, lo que quede, terminado. Devuelve cuantos."""
+    if not _dxo_activo():
+        return 0
+    abiertos = de_google_y_claude()
+    if not abiertos:
+        return 0
+    import ctypes
+    u32 = ctypes.windll.user32
+    todos = [p for l in abiertos.values() for p in l]
+    ventanas = _ventanas(todos)
+    for h in ventanas:
+        u32.PostMessageW(h, 0x0010, 0, 0)
+    t0 = time.time()
+    while ventanas and time.time() - t0 < espera_s and de_google_y_claude():   # (2-dic) sin ventana, la X no llega:
+        time.sleep(0.25)                                                       # no se espera
+    # (30-nov, un usuario con Kaspersky: «Trojan.Win32.Generic» por COMPORTAMIENTO; la persona: «previene que los
+    # antivirus salten alarmas») terminar a la fuerza procesos de OTROS programas es lo que hace un troyano: solo se
+    # les pide cerrar con la X. (2-dic, la persona: «que cierre por completo») EXCEPTO DxO y Retouch4me (esta lista,
+    # _FORZABLES): lo que de ellos siga vivo tras la X (DxO PureRAW en la bandeja no le hace caso) se termina.
+    quedan = de_google_y_claude()
+    if quedan:
+        _terminar([p for l in quedan.values() for p in l])
+        t1 = time.time()
+        while time.time() - t1 < 2.0 and de_google_y_claude():
+            time.sleep(0.1)
+    quedan = de_google_y_claude()
+    no = sum(len(l) for l in quedan.values())
+    log("Cerrados del todo para ir más rápido: %s (%d procesos%s)." % (
+        ", ".join(sorted(abiertos)), len(todos) - no,
+        "; no se dejaron cerrar %s (¿abiertos como administrador?)" % ", ".join(sorted(quedan)) if no else ""))
+    return len(todos) - no
+
+
+DAVINCI = ("resolve.exe", "fuscript")            # (2-dic) DaVinci, aunque no lo haya abierto el programa
+PROPIOS = MOTORES + ("python", "trailerautomatico", "motor_", "servidor_")   # lo que abre el programa: sus IAs y ffmpeg
+_seguir = {"hilo": None, "hasta": 0.0}
+
+
+def prioridad(log=None):
+    """Prioridad ALTA para el programa, DaVinci y todo lo que el programa abre (ffmpeg, sus IA). Devuelve lo subido.
+    (2-dic, la persona: «dejalo activo siempre y que de verdad funcione y elimina ese botón») Sin interruptor: siempre.
+    Antes solo subía al programa («Prioridad alta: el programa.»): DaVinci quedaba en Normal (30-nov, por el antivirus)
+    y ffmpeg y las IA que se abrían DESPUÉS de empezar se quedaban en «por encima de lo normal». Ahora DaVinci también y,
+    mientras dura el armado, se repasa cada 20 s (seguir_prioridad). Un equipo liviano (rendimiento.liviano: el usuario
+    con la RTX 4050 que no podía ni mover el mouse) sigue con todo por DEBAJO de lo normal."""
+    try:                                    # (30-nov, revision) el modo liviano se aplica SIEMPRE al empezar (tambien en
+        import rendimiento                  # Mac, que sale aqui abajo)
+        if rendimiento.liviano():
+            rendimiento.aplicar(log)
+    except Exception:
+        pass
+    if os.name != "nt" or os.environ.get("TRAILER_PRIORIDAD") == "0":
+        return []
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentProcess.restype = ctypes.c_void_p
+    k32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    clase = ALTA
+    try:
+        import rendimiento
+        if rendimiento.liviano():
+            clase = BAJA
+    except Exception:
+        pass
+    hechos = ["el programa"] if clase == ALTA and k32.SetPriorityClass(k32.GetCurrentProcess(), ALTA) else []
+    procs = _procesos()
+    mios, crece = {os.getpid()}, True
+    while crece:                                         # hijos, nietos... (ffmpeg pasa a veces por un lanzador)
+        antes = len(mios)
+        mios |= {pid for pid, padre, _ in procs if padre in mios}
+        crece = len(mios) > antes
+    for pid, padre, exe in procs:
+        if pid == os.getpid():
+            continue
+        es_davinci = exe.startswith(DAVINCI)
+        if not (es_davinci or (pid in mios and exe.startswith(PROPIOS))):
+            continue
+        if clase == BAJA and es_davinci:
+            continue                                     # (30-nov) en el liviano DaVinci no se baja: la persona
+        #                                                  trabaja en el (solo lo pesado del programa)
+        k, h = _abrir(pid, 0x0200 | 0x1000)              # PROCESS_SET_INFORMATION + consultar
+        if h:
+            try:
+                # el registro dice todo lo que queda en esa prioridad (también lo que ya lo estaba)
+                if (k.GetPriorityClass(h) == clase or k.SetPriorityClass(h, clase)) and exe not in hechos:
+                    hechos.append(exe)
+            finally:
+                k.CloseHandle(h)
+    if log and hechos:
+        log("%s: %s." % ("Prioridad alta" if clase == ALTA else "Por debajo de lo normal (modo liviano)",
+                         ", ".join(hechos)))
+    return hechos
+
+
+def seguir_prioridad(segundos=6 * 3600):
+    """(2-dic) Mientras dura el armado, cada 20 s: lo que se abrió después (ffmpeg, las IA, DaVinci reabierto) también
+    va en prioridad alta. Un hilo por proceso; parar_prioridad() lo apaga."""
+    _seguir["hasta"] = time.time() + segundos
+    h = _seguir["hilo"]
+    if h is not None and h.is_alive():
+        return
+    import threading
+
+    def correr():
+        while time.time() < _seguir["hasta"]:
+            time.sleep(20)
+            if time.time() >= _seguir["hasta"]:
+                break
+            try:
+                prioridad(None)
+            except Exception:
+                pass
+    _seguir["hilo"] = threading.Thread(target=correr, name="prioridad", daemon=True)
+    _seguir["hilo"].start()
+
+
+def parar_prioridad():
+    _seguir["hasta"] = 0.0
+
+
+def al_abrir(log=print):
+    """Al abrir el programa y al empezar a armar (en un hilo, nunca en el de la ventana)."""
+    n = 0
+    try:
+        n = cerrar_google_y_claude(log)
+    except Exception as ex:
+        log("Aviso: no se pudo cerrar Google/Claude (%s)" % ex)
+    try:
+        prioridad(log)
+    except Exception as ex:
+        log("Aviso: no se pudo subir la prioridad (%s)" % ex)
+    return n
+
+
+if __name__ == "__main__":                       # python liberar.py: que cerraria (sin cerrar nada)
+    for n, d in sorted(pesados().items()):
+        print("%-20s %d procesos  %.0f MB" % (n, len(d["pids"]), d["mb"]))
+    for n, l in sorted(de_google_y_claude().items()):
+        print("%-20s %d procesos  (al abrir, a la fuerza)" % (n, len(l)))

@@ -51,7 +51,7 @@ fi
 #   TRAILER_SIN_MUSICA=1: version PUBLICA para las actualizaciones (sin musica, SFX ni fuente con licencia; usa la ya instalada)
 if [ "${TRAILER_SIN_MUSICA:-0}" = 1 ]; then
     paso "Version publica (actualizaciones): sin musica, SFX ni fuente con licencia"
-    rm -rf "$PROG/recursos/audio"; rm -f "$PROG/recursos/fuentes/FogtwoNo5.ttf"
+    rm -rf "$PROG/recursos/audio"; rm -f "$PROG/recursos/fuentes/FogtwoNo5.ttf" "$PROG/recursos/fuentes/LEMONMILK-Light.otf" "$PROG/recursos/fuentes/LEMONMILK-Bold.otf"
     export TRAILER_SIN_MUSICA
 elif [ ! -d "$PROG/recursos/audio" ] || [ -z "$(ls -A "$PROG/recursos/audio" 2>/dev/null)" ]; then
     paso "Musica y SFX (cifrados)"
@@ -140,7 +140,9 @@ if [ "$MODO" = instalador ]; then
     # siempre. Sin --keepParent: el zip trae Contents/..., y «ditto -x -k zip X.app» deja la app en X.app
     ditto -c -k --zlibCompressionLevel 0 "$APP" "$INST/Contents/Resources/TrailerAutomatico.zip" \
         || falla "No pude comprimir el programa para el instalador"
-    for f in banner.jpg astro_runas.png astro_engr.png astro_fili.png astro_nucleo.png marca.png; do
+    # (1.9.29) + la pelicula del instalador (peli_fondo y los 7 fotogramas, los mismos de Windows)
+    for f in banner.jpg astro_runas.png astro_engr.png astro_fili.png astro_nucleo.png marca.png \
+             peli_fondo.jpg peli_1.jpg peli_2.jpg peli_3.jpg peli_4.jpg peli_5.jpg peli_6.jpg peli_7.jpg; do
         cp "$COMPILAR/windows/banner/$f" "$INST/Contents/Resources/" || falla "Falta $f del banner"
     done
     cp "$COMPILAR/icono/icono.png" "$INST/Contents/Resources/logo.png"

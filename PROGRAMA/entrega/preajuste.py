@@ -1,0 +1,70 @@
+# -*- coding: utf-8 -*-
+"""
+preajuste.py - (1.9.28, 1-dic, la persona: «Full HD 1080p, siempre H.265, 20-35 Mbps, VBR»; «deja el preajuste… para
+que siempre lo escojas, pero hazlo todo tú») El preajuste de render de DaVinci con el que sale TODO video.
+
+MEDIDO en DaVinci 21.2: SetRenderSettings({"VideoQuality": ...}) devuelve False con CUALQUIER valor (25000, "Best",
+"High", 0; H.265 NVIDIA o no, mov o mp4): por eso los videos salian a la calidad automatica, ~9,6 Mb/s, aunque el
+programa pedia 18. Lo que SI funciona: un preajuste exportado (resolve.ExportRenderPreset) con h264_datarate (tambien
+manda en H.265) y h264_passes editados, importado (resolve.ImportRenderPreset) y cargado (LoadRenderPreset):
+4 s de la toma 069 salen H.265 Main 10, 10 bits, 1920x1080 a 22,2 Mb/s (objetivo 25, VBR; con el automatico, 10,7).
+
+    recursos/render/TRAILER AUTOMATICO 1080p.xml   H.265 NVIDIA, Main10, 1920x1080, 25 000 kb/s, 2 pasadas, AAC 320
+    recursos/render/TRAILER AUTOMATICO 4K.xml      lo mismo en 3840x2160 a 80 000 kb/s (Ajustes > «Entregar en 4K»)
+
+Si el preajuste ya existe en DaVinci se usa el que hay (la persona puede retocarlo en Entrega y guardarlo con el mismo
+nombre): solo se importa si falta.
+"""
+import os
+
+import rutas
+
+NOMBRE = "TRAILER AUTOMATICO 1080p"
+NOMBRE_4K = "TRAILER AUTOMATICO 4K"
+
+
+def _formato_bien(project):
+    """¿El render quedo en un VIDEO (mov o mp4)? (con el preajuste dañado quedaba «dpx»: imagenes sueltas)."""
+    try:
+        return str((project.GetCurrentRenderFormatAndCodec() or {}).get("format") or "").lower() in ("mov", "mp4")
+    except Exception:
+        return True
+
+
+def poner(resolve, project, cuatro_k=False, log=None):
+    """Elige el preajuste de entrega en la pagina Entrega del proyecto. True si quedo puesto."""
+    nombre = NOMBRE_4K if cuatro_k else NOMBRE
+    try:
+        if nombre not in (project.GetRenderPresetList() or []):
+            ruta = os.path.join(rutas.RECURSOS, "render", nombre + ".xml")
+            if not os.path.isfile(ruta) or not resolve.ImportRenderPreset(ruta):
+                if log:
+                    log("Aviso: no se pudo importar el preajuste de render «%s»: va con la calidad de DaVinci." % nombre)
+                return False
+        ok = bool(project.LoadRenderPreset(nombre))
+        # (1-dic, 1.9.29, VISTO: tras reiniciar DaVinci el preajuste guardado cargaba DPX y el armado dejo 875 imagenes
+        # sueltas en VIDEO TERMINADO) se mira el formato que quedo: si no es mov/mp4, el preajuste de DaVinci se borra y
+        # se importa otra vez del XML (PROBADO: vuelve a salir MOV H.265); si aun asi no, MOV H.265 a mano
+        if not _formato_bien(project):
+            ruta = os.path.join(rutas.RECURSOS, "render", nombre + ".xml")
+            try:
+                project.DeleteRenderPreset(nombre)
+            except Exception:
+                pass
+            ok = bool(os.path.isfile(ruta) and resolve.ImportRenderPreset(ruta) and project.LoadRenderPreset(nombre))
+            if not _formato_bien(project):
+                ok = False
+                for codec in ("H265_NVIDIA", "H265"):
+                    if project.SetCurrentRenderFormatAndCodec("mov", codec):
+                        break
+                if log:
+                    log("Aviso: el preajuste «%s» no cargaba un video; va MOV H.265 con la calidad de DaVinci." % nombre)
+            elif log:
+                log("El preajuste de render «%s» estaba dañado en DaVinci: importado de nuevo." % nombre)
+        if not ok and log:
+            log("Aviso: DaVinci no cargó el preajuste de render «%s»." % nombre)
+        return ok
+    except Exception as ex:
+        if log:
+            log("Aviso: preajuste de render «%s»: %s" % (nombre, ex))
+        return False

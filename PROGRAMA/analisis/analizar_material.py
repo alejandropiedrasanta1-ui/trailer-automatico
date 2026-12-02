@@ -36,9 +36,25 @@ import rutas
 
 DEF_BASE = rutas.BASE
 CARPETAS = rutas.CARPETAS             # {"foto": .../1 MATERIAL/FOTOS, "video": .../VIDEOS, "dron": .../DRON}
-EXT = {"foto": {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".heic", ".webp"},
+# (1.5.7, la persona: «solo imágenes JPG; las demás no las tomes en cuenta»): RAW, DNG, PNG, HEIC... ni se usan ni se tocan
+EXT = {"foto": {".jpg", ".jpeg"},
        "video": {".mp4", ".mov", ".mkv", ".avi", ".mxf", ".m4v", ".mts", ".m2ts", ".wmv"}}
 EXT["dron"] = EXT["video"]
+CARPETAS_DRON = ("dron", "drone", "aereo", "aéreo", "aerea", "aérea", "mavic")
+
+
+def tipo_de_archivo(ruta):
+    """'foto', 'video' o 'dron' segun la extension. Dron: archivos DJI_ o «DRON ...» (ya renombrados) o dentro de una
+    carpeta llamada DRON, Drone, Aereo, Mavic... None si no sirve."""
+    ext = os.path.splitext(ruta)[1].lower()
+    if ext in EXT["foto"]:
+        return "foto"
+    if ext in EXT["video"]:
+        if os.path.basename(ruta).upper().startswith(("DJI_", "DJI-", "DRON ")):
+            return "dron"
+        carpeta = os.path.basename(os.path.dirname(ruta)).lower()
+        return "dron" if any(p in carpeta for p in CARPETAS_DRON) else "video"
+    return None
 MOMENTOS = ["MAQUILLAJE", "IGLESIA", "FIESTA"]
 ARCHIVO_CLASIF = os.path.basename(rutas.CLASIFICACION)
 SIN_VENTANA = rutas.SIN_VENTANA        # que ffmpeg no abra ventanas negras
@@ -123,7 +139,39 @@ def listar(base):
                         out.append((tipo, ruta))
                 except OSError:
                     pass
+    # (1.5.7) las carpetas del evento DONDE ESTAN (soltadas: no se copian) y las capturas de la intro
+    vistos = {os.path.normcase(os.path.abspath(r)) for _, r in out}
+    for raiz in rutas.fuentes():
+        for r, dirs, fs in os.walk(raiz):
+            dirs[:] = sorted(d for d in dirs if not d.startswith((".", "$")) and d.lower() != "anteriores")
+            for f in sorted(fs):
+                if f.startswith(("~", ".")):
+                    continue
+                ruta = os.path.join(r, f)
+                tipo = tipo_de_archivo(ruta)
+                clave = os.path.normcase(os.path.abspath(ruta))
+                if tipo is None or clave in vistos:
+                    continue
+                try:
+                    if os.path.getsize(ruta) > 0:
+                        out.append((tipo, ruta))
+                        vistos.add(clave)
+                except OSError:
+                    pass
+    # (26-nov, ERROR GRAVE visto por la persona: «en las plantillas todavía salen tomas de las plantillas originales...
+    # nunca debe pasar eso») Tres de los videos de plantilla que bajo (descarga.mp4...) quedaron tambien dentro de
+    # 1 MATERIAL/VIDEOS: el programa los tomo como tomas del evento y salieron en los videos terminados. El video de una
+    # plantilla (el mismo archivo que la «referencia» de cualquier plantilla, de la persona o de fabrica) NUNCA es
+    # material: se saca aqui, donde nace la lista, este donde este y se llame como se llame. El archivo no se toca.
+    fuera = [r for _, r in out if rutas.es_video_de_plantilla(r)]
+    listar.de_plantilla = fuera
+    if fuera:
+        sacar = set(fuera)
+        out = [(t, r) for t, r in out if r not in sacar]
     return out
+
+
+listar.de_plantilla = []
 
 
 def no_compatibles(base=None):
@@ -151,7 +199,11 @@ def huella(base):
     for tipo, ruta in listar(base):
         try:
             st = os.stat(ruta)
-            h.append("%s|%d|%d" % (os.path.relpath(ruta, base), st.st_size, int(st.st_mtime)))
+            try:
+                rel = os.path.relpath(ruta, base)
+            except ValueError:                    # carpeta del evento en otro disco (D:\BODA...)
+                rel = ruta
+            h.append("%s|%d|%d" % (rel, st.st_size, int(st.st_mtime)))
         except OSError:
             pass
     return "\n".join(h)
@@ -199,12 +251,15 @@ def _vista_cuadros(f, g, lap):
     res = {"nit": (lap.reshape(n, -1).var(axis=1) * 1000.0).round(3).tolist(),
            "con": g.reshape(n, -1).std(axis=1).round(3).tolist(),
            "quem": _quemado(f).round(3).tolist(), "eje": [], "giro": [], "pico": [], "hash": [], "capa": []}
-    rejilla = (f.reshape(n, 3, 36, 4, 48, 3).mean(axis=(2, 4)) * 255.0).round().astype(np.uint8)
+    alto, ancho = g.shape[1], g.shape[2]         # (1.8.2) 108x192 horizontal o 192x108 vertical
+    rh, rw = alto // 3, ancho // 4               # rejilla de 3 x 4 (en 108x192: 36 x 48, como siempre)
+    rejilla = (f[:, :3 * rh, :4 * rw].reshape(n, 3, rh, 4, rw, 3).mean(axis=(2, 4)) * 255.0).round().astype(np.uint8)
     gx = g[:, 1:-1, 2:] - g[:, 1:-1, :-2]
     gy = g[:, 2:, 1:-1] - g[:, :-2, 1:-1]
     fuerza = gx * gx + gy * gy
     cajon = np.minimum(8, (np.degrees(np.arctan2(gy, gx)) % 90.0 // 10).astype(np.int64))    # 9 cajones de 10 grados
-    chico = g[:, :104, :189].reshape(n, 8, 13, 9, 21).mean(axis=(2, 4))
+    bh, bw = alto // 8, ancho // 9               # huella 8 x 9 (en 108x192: bloques de 13 x 21, como siempre)
+    chico = g[:, :8 * bh, :9 * bw].reshape(n, 8, bh, 9, bw).mean(axis=(2, 4))
     bits = chico[:, :, 1:] > chico[:, :, :-1]
     for k in range(n):
         h = np.bincount(cajon[k].ravel(), weights=fuerza[k].ravel(), minlength=9)
@@ -349,20 +404,39 @@ def _solo_temblor(ruta, dur):
     return _temblor_de(np.concatenate(desp) if desp else [])
 
 
-def _medir_video(ruta, dur, con_audio=True):
+def _hdr():
+    import hdr
+    return hdr
+
+
+def _hdr_lut():
+    """(1-dic) True si se pueden convertir los videos HLG (esta el LUT de hdr.py)."""
+    try:
+        return _hdr().hay_lut()
+    except Exception:
+        return False
+
+
+def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False):
     """UNA sola lectura del video (a 10 cuadros por segundo, 192x108): temblor con todos los cuadros; calidad, color
     y tramos negros con uno de cada 5 (cada 0,5 s); y el audio. Lee por bloques: no se llena la memoria aunque el
-    video dure una hora."""
-    W, H = 192, 108
+    video dure una hora.
+    (1.8.2, auditoria) vertical: 108x192. Antes un video de celular en vertical (1080x1920) se medía APLASTADO a
+    192x108: los bordes salian inclinados (eje / giro: una toma derecha podia contar como torcida) y la nitidez mal."""
+    W, H = (108, 192) if vertical else (192, 108)
     tam = W * H * 3
     tmp = None
+    # (1-dic) hlg: video HDR del iPhone, medido como entra a DaVinci (convertido a Rec.709 con el LUT de hdr.py)
+    vf = "fps=%d,%s" % (FPS_TEMBLOR, _hdr().filtro(W, H, "bilinear")) if hlg else \
+        "fps=%d,scale=%d:%d,format=rgb24" % (FPS_TEMBLOR, W, H)
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y", "-hwaccel", "auto", "-i", ruta,
-           "-map", "0:v:0", "-vf", "fps=%d,scale=%d:%d,format=rgb24" % (FPS_TEMBLOR, W, H), "-f", "rawvideo", "pipe:1"]
+           "-map", "0:v:0", "-vf", vf, "-f", "rawvideo", "pipe:1"]
     if con_audio:
         fd, tmp = tempfile.mkstemp(suffix=".pcm")
         os.close(fd)
         cmd += ["-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", tmp]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA,
+                         cwd=_hdr().CARPETA if hlg else None)
     reloj = threading.Timer(max(900.0, dur * 3.0), p.kill)           # si ffmpeg se cuelga, no se cuelga el programa
     reloj.start()
     nit, bri, mov, color, negro = [], [], [], [], []
@@ -414,6 +488,8 @@ def _medir_video(ruta, dur, con_audio=True):
                 pass
         return _medir_video(ruta, dur, False)
     todo_desp = np.concatenate(desp) if desp else []
+    # (1.8.2) sin escalar: 1080x1920 a 108x192 tiene la MISMA densidad que 1920x1080 a 192x108 (10 px reales por px en
+    # los dos ejes), asi que el temblor y el barrido quedan en las mismas unidades que los horizontales
     vista["pan"] = _barrido_de(todo_desp)
     res = {"calidad": [], "color": color, "oscuros": _tramos_negros(negro),
            "temblor": _temblor_de(todo_desp), "vista": vista}
@@ -567,6 +643,11 @@ def _info_video(ruta):
         modelo = codificador
     if modelo:
         d["camara"] = modelo[:40]
+    # (1.9.3) video HDR (iPhone y celulares nuevos graban HLG / Dolby Vision de fabrica). (1-dic) El HLG entra convertido
+    # a Rec.709 (hdr.py: Input LUT en DaVinci y medido convertido); el PQ todavia no: se avisa (_clasificar)
+    hdr = {"arib-std-b67": "HLG", "smpte2084": "PQ"}.get(str(v.get("color_transfer") or "").lower())
+    if hdr:
+        d["hdr"] = hdr
     # dron aunque el archivo se haya renombrado o este en VIDEOS: DJI lo escribe en el archivo (no las camaras de mano
     # de DJI: Osmo, Pocket, Action, Ronin)
     if codificador.upper().startswith("DJI"):
@@ -590,8 +671,14 @@ def _analizar_archivo(tipo, ruta, previo=None):
         if d["dur"] <= 0:
             raise ValueError("no se pudo leer la duración (¿archivo incompleto?)")
         if np is not None:
+            vertical = d.get("horizontal") is False
+            # (1.8.2) un vertical medido aplastado (antes) se mide otra vez; lo demas de antes se reusa. (1-dic) Y un
+            # HDR medido sin convertir (plano): la imagen se mide otra vez, ya convertida a Rec.709 (hdr.py)
+            hlg = d.get("hdr") == "HLG" and _hdr_lut()
             if previo and previo.get("calidad") is not None and previo.get("color") is not None \
-                    and (previo.get("vista") or {}).get("capa") is not None:
+                    and (previo.get("vista") or {}).get("capa") is not None \
+                    and not (vertical and not previo.get("medida_vertical")) \
+                    and not (hlg and not previo.get("en709")):
                 d["vista"] = previo["vista"]
                 for k in ("calidad", "color", "oscuros"):
                     d[k] = previo.get(k) or []
@@ -599,7 +686,11 @@ def _analizar_archivo(tipo, ruta, previo=None):
                     (_solo_audio(ruta, d["dur"]) if d["audio_pista"] else [])
                 d["temblor"] = previo["temblor"] if previo.get("temblor") is not None else _solo_temblor(ruta, d["dur"])
             else:
-                d.update(_medir_video(ruta, d["dur"], d["audio_pista"]))
+                d.update(_medir_video(ruta, d["dur"], d["audio_pista"], vertical, hlg))
+            if vertical:
+                d["medida_vertical"] = True
+            if hlg:
+                d["en709"] = True
         else:
             d.update({"calidad": [], "color": [], "oscuros": [], "audio": [], "temblor": [], "vista": {}})
     if d["hora"] is None:
@@ -619,7 +710,8 @@ def _jornada(dt):
 
 
 def _camara(it):
-    pref = re.match(r"[A-Za-z]+", it["nombre"])
+    # (1.5.7) el prefijo del nombre ORIGINAL («C0001», «IMG_1246»): renombrados, todos empiezan con «VIDEO»
+    pref = re.match(r"[A-Za-z]+", it.get("nombre_original") or it["nombre"])
     nombre = it.get("camara") or (pref.group(0).upper() if pref else "?")
     tipo = {"foto": "fotos", "video": "videos", "dron": "dron"}[it["tipo"]]
     return "%s · %s%s" % (nombre, tipo, " · sin hora" if it.get("origen_hora") == "archivo" else "")
@@ -638,6 +730,7 @@ def _relojes_basicos(items, ajuste_manual):
         it["hora_camara"] = it.get("hora_camara") or it["hora"]
         it["hora"] = it["hora_camara"]
         it["reloj"] = "ok"
+        it.pop("otro_dia", None)
         for pref, horas in (ajuste_manual or {}).items():
             if it["nombre"].upper().startswith(str(pref).upper()):
                 try:
@@ -658,10 +751,18 @@ def _relojes_basicos(items, ajuste_manual):
     # 2) dia del evento: lo deciden las camaras mas confiables (iPhone, DJI, EXIF)
     peso = {3: 4.0, 2: 2.0, 1: 1.0, 0: 0.3}
     votos = Counter()
+    # (18-nov, boda Cindy & Dereck) 230 fotos de una Sony A7 III con el reloj en 2018 le ganaban por numero a los 44
+    # videos de un iPhone 17 Pro Max con la fecha real, y el evento salio «BODA 2018-12-03». Un telefono (o un dron, que
+    # toma la hora del telefono) se pone en hora solo por la red: si hay uno, el dia lo deciden solo esos.
+    en_hora = {k for k, g in grupos.items() if _conf(g) >= 3 and any(i["reloj"] != "dudoso" for i in g)}
+    # (1.9.3, boda de JUTIAPA, armado de prueba) solo votaba el dron: 4 aereas de OTRA fiesta (18-nov) contra 3 del
+    # dia (14-nov) y el evento quedo el 18; las 596 fotos y 50 videos del 14 salieron «no es el día del evento». Los
+    # relojes de red dicen QUE DIAS pueden ser; entre esos, votan todas las camaras (la Sony en 2018 sigue sin contar)
+    posibles = {_jornada(_dt(i)) for k in en_hora for i in grupos[k] if i["reloj"] != "dudoso"}
     for k, g in grupos.items():
         c = _conf(g)
         for i in g:
-            if i["reloj"] != "dudoso":
+            if i["reloj"] != "dudoso" and (not posibles or _jornada(_dt(i)) in posibles):
                 votos[_jornada(_dt(i))] += peso[c]
     if not votos:
         for i in items:
@@ -687,7 +788,8 @@ def _relojes_basicos(items, ajuste_manual):
             m = (t - base).total_seconds() / 60.0
             j = bisect.bisect_left(refmin, m - 20)
             cubre += j < len(refmin) and refmin[j] <= m + 20
-        if len(fuera) >= 3 and len(refmin) >= 8 and cubre >= 0.8 * len(fuera):
+        # (1.9.3) un telefono o un dron toman la fecha de la red: no «se les puso mal»; lo de otro dia es de otro dia
+        if k not in en_hora and len(fuera) >= 3 and len(refmin) >= 8 and cubre >= 0.8 * len(fuera):
             for i, t in zip(fuera, nuevas):
                 i["hora"] = t.isoformat(timespec="seconds")
                 i["reloj"] = "corregido"
@@ -696,7 +798,7 @@ def _relojes_basicos(items, ajuste_manual):
             continue
         # 3b) reloj sin poner (otra fecha Y otra hora) pero que corre bien: sus tomas guardan las pausas reales del dia.
         #     Si hay UN corrimiento con el que caen donde trabajaron las demas camaras, se usa.
-        corrido = _reloj_corrido([_dt(i) for i in fuera], refmin, base)
+        corrido = None if k in en_hora else _reloj_corrido([_dt(i) for i in fuera], refmin, base)
         if corrido is not None:
             for i in fuera:
                 i["hora"] = (_dt(i) + corrido).isoformat(timespec="seconds")
@@ -704,10 +806,23 @@ def _relojes_basicos(items, ajuste_manual):
             avisos.append("%s: el reloj estaba sin poner (marcaba %s) pero corre bien: alineé sus %d archivos con las "
                           "demás cámaras." % (k, d.isoformat(), len(fuera)))
             continue
+        # (1.9.3, boda de JUTIAPA: 4 aereas del 18-nov, de OTRA fiesta, entraron al de 15 min) un telefono o un dron
+        # toman la hora de la red: si dicen que se grabo DESPUES del dia del evento, es de otro evento -> fuera (lo de
+        # antes, una sesion previa, se queda). En Material, «Úsala de todos modos» lo vuelve a meter.
+        despues = [i for i in fuera if k in en_hora and _jornada(_dt(i)) > dia]
         for i in fuera:
             i["reloj"] = "dudoso"
-        avisos.append("%s: %d archivo%s con fecha %s (no es el día del evento): los ordené por contenido."
-                      % (k, len(fuera), "s" if len(fuera) > 1 else "", d.isoformat()))
+        for i in despues:
+            i["otro_dia"] = _jornada(_dt(i)).isoformat()
+        if despues:
+            avisos.append("%s: %d archivo%s grabado%s el %s, DESPUÉS del evento (es de otro evento): queda%s fuera."
+                          % (k, len(despues), "s" if len(despues) > 1 else "", "s" if len(despues) > 1 else "",
+                             max(_jornada(_dt(i)) for i in despues).isoformat(), "n" if len(despues) > 1 else ""))
+        quedan = [i for i in fuera if i not in despues]
+        if quedan:
+            d = Counter(_jornada(_dt(i)) for i in quedan).most_common(1)[0][0]
+            avisos.append("%s: %d archivo%s con fecha %s (no es el día del evento): los ordené por contenido."
+                          % (k, len(quedan), "s" if len(quedan) > 1 else "", d.isoformat()))
     return dia, avisos
 
 
@@ -753,8 +868,30 @@ def _grupos(items):
     return g
 
 
+TELEFONOS = ("APPLE", "IPHONE", "SAMSUNG", "GOOGLE", "PIXEL", "XIAOMI", "REDMI", "HUAWEI", "MOTOROLA", "ONEPLUS", "OPPO",
+             "VIVO", "HONOR")
+
+
+# (30-nov, boda 14-nov ZONA 11) el nombre que pone la camara de un celular Android: VID_20261114_101425.mp4,
+# IMG_20261114_101425.jpg, PXL_..., 20261114_101425.mp4 (Samsung). La hora la escribe el telefono con su reloj de red
+NOMBRE_TELEFONO = re.compile(r"^(?:VID|IMG|PXL|MVIMG|VID_IMG)?_?(20\d{6})_(\d{6})", re.I)
+
+
 def _conf(g):
-    return max(CONFIANZA.get(i.get("origen_hora"), 0) for i in g)
+    """Que tan confiable es el reloj de esa camara. (18-nov) Las fotos de un telefono (EXIF Apple, Samsung...) valen
+    como sus videos: su reloj se pone en hora solo por la red.
+    (30-nov, VISTO en la boda del 14-nov ZONA 11: 88 videos «VID_20261114_101425» de un Android sin marca en los
+    metadatos valian 1 —«nombre», como cualquier camara— y la Canon, 12 h atrasada, decidio el dia: el evento salio el
+    13-nov, el celular quedo «dudoso», sus horas se inventaron por lo que se ve y la ceremonia —al aire libre— quedo en
+    la FIESTA) La hora en el nombre de un celular (NOMBRE_TELEFONO) es la de su reloj de red: vale como un iPhone."""
+    def una(i):
+        c = CONFIANZA.get(i.get("origen_hora"), 0)
+        if c == CONFIANZA["exif"] and any(t in str(i.get("camara") or "").upper() for t in TELEFONOS):
+            c = CONFIANZA["iphone"]
+        if i.get("origen_hora") == "nombre" and NOMBRE_TELEFONO.match(str(i.get("nombre_original") or i.get("nombre") or "")):
+            c = CONFIANZA["iphone"]
+        return c
+    return max(una(i) for i in g)
 
 
 def _momento_por_hora(minuto, inicios):
@@ -1011,10 +1148,277 @@ def _auto(items, fecha):
     """Propone la hora de inicio de IGLESIA y FIESTA: por lo que se VE (luz y color de cada toma, en orden) afinado con
     los huecos del dia; si no hay suficiente material medido, solo con los huecos."""
     try:
+        por_ia = _auto_ia(items, fecha)
+    except Exception:
+        por_ia = None
+    if por_ia:
+        return por_ia
+    try:                                                 # (1-dic) lo que ve CLIP en cada foto y toma
+        por_clip = _auto_clip(items, fecha)
+    except Exception:
+        por_clip = None
+    if por_clip:
+        return por_clip
+    try:
         por_contenido = _auto_contenido(items, fecha)
     except Exception:
         por_contenido = None
     return por_contenido or _auto_huecos(items, fecha)
+
+
+IA_CORTES_MIN = 3             # videos de cada momento (con hora fiable y momento visto por la IA) para cortar por la IA
+
+
+def _auto_ia(items, fecha):
+    """(1.9.3, boda de JUTIAPA, armado de prueba) Los cortes por luz y color dejaban IGLESIA a las 17:26 y FIESTA a las
+    21:10 (el salon blanco y bien iluminado «parece iglesia») cuando la IA veia, en orden perfecto, MAQUILLAJE hasta
+    las 15:14, la ceremonia de 15:53 a 16:39 y la fiesta desde las 17:32: el cortejo y los votos caian en MAQUILLAJE y
+    el primer baile en IGLESIA. Con al menos IA_CORTES_MIN videos de cada momento (hora fiable), los dos cortes son los
+    que dejan menos videos en el momento equivocado (el dia va MAQUILLAJE -> IGLESIA -> FIESTA); cada momento empieza
+    un minuto antes de su primer video. Si no hay con que, None (lo de siempre)."""
+    vs = sorted((_min(i["hora"], fecha), str((i.get("ia") or {}).get("momento") or "").upper()) for i in items
+                if i.get("tipo") != "foto" and i.get("reloj") in ("ok", "corregido", "manual"))
+    vs = [(m, x) for m, x in vs if x in ("MAQUILLAJE", "IGLESIA", "FIESTA")]
+    if any(sum(1 for _, x in vs if x == mom) < IA_CORTES_MIN for mom in ("MAQUILLAJE", "IGLESIA", "FIESTA")):
+        return None
+    n = len(vs)
+    # errores si [0, a) es MAQUILLAJE, [a, b) IGLESIA y [b, n) FIESTA (sumas acumuladas: O(n^2))
+    acum = {mom: [0] for mom in ("MAQUILLAJE", "IGLESIA", "FIESTA")}
+    for _, x in vs:
+        for mom in acum:
+            acum[mom].append(acum[mom][-1] + (x == mom))
+    mejor = None
+    for a in range(1, n):
+        for b in range(a + 1, n):
+            buenos = acum["MAQUILLAJE"][a] + (acum["IGLESIA"][b] - acum["IGLESIA"][a]) + \
+                (acum["FIESTA"][n] - acum["FIESTA"][b])
+            if mejor is None or buenos > mejor[0]:
+                mejor = (buenos, a, b)
+    if mejor is None or mejor[0] < 0.8 * n:            # la IA no cuenta un dia en orden: que decidan los de siempre
+        return None
+    _, a, b = mejor
+    ini_i, ini_f = vs[a][0] - 1, vs[b][0] - 1
+    if ini_f - ini_i < 10:
+        return None
+    return [["MAQUILLAJE", "00:00"], ["IGLESIA", _hhmm(ini_i)], ["FIESTA", _hhmm(ini_f)]]
+
+
+# (1-dic, XV 21-nov, «mejora el análisis») Con 1 solo video que Gemma viera como ceremonia, _auto_ia no cortaba y la luz y
+# el color dejaban IGLESIA a las 15:16 (la maquillaban hasta las 17:13) y FIESTA a las 17:57: la bendicion del sacerdote
+# (18:39-19:25, en el jardin) caia en FIESTA y 50 fotos maquillandose en IGLESIA. CLIP (ia_tomas «mom» y los momentos
+# clave) mira TODAS las fotos y tomas: con eso, el dia se reparte en orden por lo que se ve en cada archivo.
+CLIP_CEREMONIA = ("bendicion", "anillos")       # momentos clave que solo pasan en la ceremonia
+CLIP_MIN = 30                                   # archivos con hora fiable y lo que ve CLIP
+CLIP_PISO = 0.08                                # CLIP dice 1,0 a menudo: nadie decide solo
+CLIP_GEMMA = 3.0                                # lo que Gemma vio en un video pesa como 3
+CLIP_LLEGADA = 0.7                              # lo festivo antes de la ceremonia, dentro de IGLESIA
+
+
+def _prob_clip(it):
+    """{momento: prob} de un archivo por lo que ve CLIP (la media de sus cuadros, ia_tomas «mom»), o None. Un momento
+    clave de ceremonia (bendicion, anillos) lo deja en IGLESIA aunque sea en un jardin o un salon; lo que vio Gemma en
+    un video suma."""
+    t = it.get("ia_tomas") or {}
+    mom = t.get("mom") or {}
+    if not all(isinstance(mom.get(m), (int, float)) for m in MOMENTOS):
+        return None
+    p = {m: CLIP_PISO + (1 - 3 * CLIP_PISO) * float(mom[m]) for m in MOMENTOS}
+    if any(len(x) > 1 and x[1] in CLIP_CEREMONIA for x in t.get("clave") or []):
+        p = {m: (0.9 if m == "IGLESIA" else 0.05) for m in MOMENTOS}
+    g = str((it.get("ia") or {}).get("momento") or "").upper()
+    if g in p:
+        p[g] *= CLIP_GEMMA
+    s = sum(p.values())
+    return {m: v / s for m, v in p.items()}
+
+
+def _auto_clip(items, fecha):
+    """Los dos cortes del dia por lo que ve CLIP en cada foto y toma con hora fiable (programacion dinamica en orden
+    MAQUILLAJE -> IGLESIA -> FIESTA, _cortes_en_orden). Hace falta una ceremonia que se vea: al menos 2 archivos que
+    CLIP o Gemma vean como IGLESIA dentro de ese tramo. Cada momento empieza en el minuto de su primer archivo.
+    Medido en el XV 21-nov (370 archivos, la verdad mirada foto por foto): 275 de 350 en su momento -> 349 de 350.
+    None si no hay con que (sin la IA de las tomas: lo de siempre)."""
+    seq = sorted((i for i in items if i.get("reloj") in ("ok", "corregido", "manual", "audio")), key=lambda i: i["hora"])
+    probs = {}
+    for i in seq:
+        p = _prob_clip(i)
+        if p:
+            probs[id(i)] = p
+    seq = [i for i in seq if id(i) in probs]
+    if len(seq) < CLIP_MIN:
+        return None
+    # la llegada de los invitados, los retratos con la familia y el cortejo en un jardin «parecen fiesta» y van ANTES de
+    # la ceremonia: dentro del tramo de IGLESIA cuentan a CLIP_LLEGADA de lo que valdrian en FIESTA (sin eso, con la
+    # ceremonia en el mismo lugar que la recepcion, la IGLESIA quedaba vacia). Lo que parece maquillaje, no.
+    blando = {k: dict(p, IGLESIA=max(p["IGLESIA"], CLIP_LLEGADA * p["FIESTA"])) for k, p in probs.items()}
+    moms = _cortes_en_orden(seq, blando, 0.0)
+    if "IGLESIA" not in moms or "FIESTA" not in moms or moms[0] != "MAQUILLAJE":
+        return None
+    igl = [i for i, m in zip(seq, moms) if m == "IGLESIA"]
+    vistos = sum(1 for i in igl if max(probs[id(i)], key=probs[id(i)].get) == "IGLESIA")
+    if vistos < 2:
+        return None
+    mins = [_min(i["hora"], fecha) for i in seq]
+    inicios = []
+    for m in ("IGLESIA", "FIESTA"):
+        k = moms.index(m)
+        if k == 0:
+            return None
+        # el minuto del primero de este momento; si el ultimo del anterior cae en ese mismo minuto, el siguiente (la
+        # hora se guarda en HH:MM: un corte «un minuto antes» se llevaba la bendicion de las 19:22 a FIESTA)
+        c = math.floor(mins[k])
+        inicios.append(c if c > mins[k - 1] else math.ceil(mins[k - 1] + 1e-6))
+    if inicios[1] - inicios[0] < 10:
+        return None
+    return [["MAQUILLAJE", "00:00"], ["IGLESIA", _hhmm(inicios[0])], ["FIESTA", _hhmm(inicios[1])]]
+
+
+# (1-dic, la persona: «aplica todo») MOMENTOS QUE PASAN UNA VEZ. CLIP marcaba «vals» en 39 archivos del XV 21-nov; mirados
+# 18, solo los de 19:54-19:57 eran el vals: los demas, retratos, el baile sorpresa y la hora loca (y el armado les ponia
+# el titulo «El vals»). Cada uno queda en su tramo mas denso (UNICOS: minutos); fuera de el, el vals y el primer baile
+# pasan a «baile» (sigue siendo show de baile para el armado) y lo demas se quita. Lo quitado queda en «clave_fuera».
+UNICOS = {"vals": (15, "baile"), "primer baile": (15, "baile"), "pastel": (20, None), "bendicion": (45, None),
+          "anillos": (30, None)}
+
+
+# (1-dic, «aplica todo» de las IAs locales) X-CLIP (acciones.py) mira 4 s seguidos de cada video. MEDIDO en los 27 del
+# XV 21-nov: acierta el maquillaje, la bendicion (VIDEO 011) y el pastel (VIDEO 023), pero llama «vals» al dron y a la
+# recepcion y «brindis» a la hora loca con los brazos arriba. Por eso solo QUITA un momento clave de CLIP cuando ve algo
+# claramente distinto en esa ventana (NO_ES) y solo AGREGA los que distingue bien (SUMA, desde ACCION_MIN).
+ACCION_NO_ES = ("maquillaje", "nada", "posar", "caminar")
+ACCION_SUMA = {"pastel": "pastel", "bendicion": "bendicion"}
+ACCION_MIN = 0.4
+ACCION_VALIDA = ("vals", "primer baile", "pastel", "brindis", "beso", "abrazo", "bendicion")
+
+
+def _claves_con_acciones(items):
+    """Los momentos clave de CLIP de cada VIDEO contra lo que vio X-CLIP en esa ventana de 4 s (d["acciones"]): fuera
+    si ahi X-CLIP ve otra cosa clara (ACCION_NO_ES, con 0,5 o mas); y los de ACCION_SUMA que CLIP no marco, se suman.
+    Cambia it["ia_tomas"] por una copia. Devuelve (quitados, sumados)."""
+    quitados = sumados = 0
+    for it in items:
+        top = (it.get("acciones") or {}).get("top") or []
+        if it.get("tipo") == "foto" or not top:
+            continue
+        paso = float((it.get("acciones") or {}).get("paso") or 4.0)
+
+        def ventana(t):
+            return next((x for x in top if x[0] <= t < x[0] + paso), None)
+        t = it.get("ia_tomas") or {}
+        nuevas, fuera = [], list(t.get("clave_fuera") or [])
+        for x in t.get("clave") or []:
+            w = ventana(float(x[0] or 0)) if len(x) > 1 and x[1] in ACCION_VALIDA else None
+            if w and w[1] in ACCION_NO_ES and float(w[2]) >= 0.5:
+                fuera.append(list(x) + ["x-clip: %s" % w[1]])
+                quitados += 1
+            else:
+                nuevas.append(x)
+        for w in top:
+            clave = ACCION_SUMA.get(w[1])
+            if clave and float(w[2]) >= ACCION_MIN and not any(
+                    len(x) > 1 and x[1] == clave and abs(float(x[0] or 0) - w[0]) <= paso for x in nuevas):
+                nuevas.append([w[0] + paso / 2, clave, float(w[2]), "x-clip"])
+                sumados += 1
+        if len(nuevas) != len(t.get("clave") or []) or fuera != list(t.get("clave_fuera") or []):
+            it["ia_tomas"] = dict(t, clave=nuevas, clave_fuera=fuera)
+    return quitados, sumados
+
+
+def _claves_unicas(items):
+    """Deja cada momento clave que pasa una vez en su tramo mas denso del dia (contando archivos, con su probabilidad).
+    Cambia it["ia_tomas"] por una copia (el cache no se toca). Devuelve {clave: (desde, hasta)} en minutos del dia."""
+    def minuto(it, t):
+        try:
+            dt = datetime.datetime.fromisoformat(it["hora"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return dt.hour * 60 + dt.minute + dt.second / 60.0 + (dt.date().toordinal() * 1440) + float(t or 0) / 60.0
+    tramos = {}
+    for clave, (ancho, _otra) in UNICOS.items():
+        golpes = []                                   # (minuto, prob, item)
+        for it in items:
+            if it.get("reloj") == "dudoso":
+                continue
+            mejor = {}
+            for x in (it.get("ia_tomas") or {}).get("clave") or []:
+                if len(x) > 2 and x[1] == clave:
+                    m = minuto(it, x[0])
+                    if m is not None and float(x[2] or 0) > mejor.get("p", -1):
+                        mejor = {"m": m, "p": float(x[2] or 0)}
+            if mejor:
+                golpes.append((mejor["m"], mejor["p"], it))
+        if len({id(g[2]) for g in golpes}) < 3:
+            continue                                  # dos o menos: no hay de donde elegir
+        golpes.sort(key=lambda g: g[0])
+        mejor, j, suma = None, 0, 0.0
+        for i in range(len(golpes)):                  # ventana deslizante de «ancho» minutos
+            suma += golpes[i][1]
+            while golpes[i][0] - golpes[j][0] > ancho:
+                suma -= golpes[j][1]
+                j += 1
+            if mejor is None or suma > mejor[0] + 1e-9:
+                mejor = (suma, golpes[j][0], golpes[i][0])
+        _, desde, hasta = mejor
+        tramos[clave] = (desde, hasta)
+    if not tramos:
+        return tramos
+    for it in items:
+        t = it.get("ia_tomas") or {}
+        cl = t.get("clave") or []
+        if not any(len(x) > 1 and x[1] in tramos for x in cl):
+            continue
+        nuevas, fuera = [], list(t.get("clave_fuera") or [])
+        for x in cl:
+            if len(x) > 1 and x[1] in tramos:
+                m = minuto(it, x[0])
+                desde, hasta = tramos[x[1]]
+                if m is not None and not (desde - 2 <= m <= hasta + 2):
+                    fuera.append(list(x))
+                    otra = UNICOS[x[1]][1]
+                    if otra:
+                        nuevas.append([x[0], otra] + list(x[2:]))
+                    continue
+            nuevas.append(x)
+        it["ia_tomas"] = dict(t, clave=nuevas, clave_fuera=fuera)
+    return tramos
+
+
+# (1-dic, la persona: «aplica todo») DETALLES QUE NO SON «GENTE SIN CABEZA». En el XV 21-nov quedaron fuera enteras dos
+# tomas de los preparativos: el vestido colgado con ella de espaldas (CLIP: gente 0,01-0,13) y el peinado con la corona
+# (Gemma: «detalle»). La regla de las caras es para la GENTE; un detalle (vestido, corona, zapatos, anillos) no la lleva.
+DETALLE_GENTE = 0.3                         # CLIP «gente» por debajo de esto: el cuadro es un detalle, no una persona
+DETALLE_MOTIVOS = ("sin_cabeza", "sin_cara")
+
+
+def _detalles(items):
+    """Los instantes que la IA dio por malos SOLO por la regla de las caras («sin cabeza», «sin cara») y que son un
+    detalle pasan a buenos (motivo «detalle»): si CLIP no ve gente en ese cuadro, o si Gemma vio la toma como «detalle»
+    de los PREPARATIVOS. Cambia it["ia"] por una copia (el cache no se toca). Devuelve cuantos instantes cambio."""
+    n = 0
+    for it in items:
+        ia = it.get("ia") or {}
+        inst = ia.get("instantes") or []
+        if it.get("tipo") == "dron" or not inst:
+            continue
+        t = it.get("ia_tomas") or {}
+        gente, paso = t.get("gente") or [], float(t.get("paso") or 0)
+        prepara = "detalle" in (ia.get("etiquetas") or []) and it.get("momento") == "MAQUILLAJE"
+        nuevo, cambio = [], 0
+        for x in inst:
+            if len(x) > 3 and x[2] is False and x[3] in DETALLE_MOTIVOS:
+                g = None
+                if gente:
+                    j = min(len(gente) - 1, int(round(float(x[0]) / paso))) if paso else 0
+                    g = gente[j] if isinstance(gente[j], (int, float)) else None
+                if prepara or (g is not None and g < DETALLE_GENTE):
+                    nuevo.append([x[0], x[1], True, "detalle"] + list(x[4:]))
+                    cambio += 1
+                    continue
+            nuevo.append(x)
+        if cambio:
+            it["ia"] = dict(ia, instantes=nuevo)
+            n += cambio
+    return n
 
 
 def _auto_contenido(items, fecha):
@@ -1125,7 +1529,17 @@ def _guardar_json(ruta, datos, indent=2):
     tmp = ruta + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(datos, f, ensure_ascii=False, indent=indent)
-    os.replace(tmp, ruta)
+    # (19-nov, prueba real: ▶ a los 4 s de abrir) si otro hilo lo esta leyendo justo, Windows no deja reemplazarlo
+    # («[WinError 5] Acceso denegado») y el armado se caia: se reintenta un momento
+    import time
+    for vez in range(40):
+        try:
+            os.replace(tmp, ruta)
+            return
+        except PermissionError:
+            if vez == 39:
+                raise
+            time.sleep(0.05)
 
 
 def leer_clasificacion():
@@ -1155,6 +1569,17 @@ def guardar_momentos(inicios):
     _guardar_json(rutas.CLASIFICACION, cfg)
 
 
+def guardar_excepcion(nombre, momento):
+    """(1.6.0) En la Linea del dia se arrastro una toma a otro carril: queda como excepcion a mano
+    (CLASIFICACION «archivos» = {archivo: MOMENTO}; el analisis la marca «por: manual»)."""
+    cfg = leer_clasificacion()
+    arch = dict(cfg.get("archivos") or {})
+    arch[nombre] = momento
+    cfg["archivos"] = arch
+    cfg["revisado"] = True
+    _guardar_json(rutas.CLASIFICACION, cfg)
+
+
 def clasificar(items, base, log=print):
     """Relojes -> dia del evento -> horas corridas -> momentos por hora -> los dudosos por contenido y en el orden
     de su camara -> tramos de los videos largos que cruzan de un momento a otro."""
@@ -1179,16 +1604,29 @@ def clasificar(items, base, log=print):
             log("La clasificación guardada era de otro evento (%s): empiezo una nueva." % cfg.get("fecha"))
             cfg = {}
     fecha, avisos = _relojes_basicos(items, cfg.get("ajuste_horas"))
+    _claves_con_acciones(items)                      # (1-dic) X-CLIP confirma o quita lo de CLIP en los videos
+    _claves_unicas(items)                            # (1-dic) el vals, el pastel, la bendicion: una vez
     z = _normalizador(items)
     inicios = _inicios_validos(cfg) if cfg.get("fecha") == fecha.isoformat() else None
     if cfg.get("fecha") == fecha.isoformat() and cfg.get("momentos") and inicios is None:
         log("Aviso: las horas de los momentos en %s no se entienden; las vuelvo a calcular." % ARCHIVO_CLASIF)
-    nuevo = inicios is None
+    # (1-dic) los cortes que nadie movio a mano se vuelven a calcular si ya hay lo que ve CLIP (_auto_clip): el XV 21-nov
+    # seguia con la IGLESIA a las 15:16 guardada en el primer analisis. Sin CLIP, lo guardado no se toca.
+    recalcular = False
+    if inicios is not None and not cfg.get("revisado"):
+        try:
+            recalcular = _auto_clip([i for i in items if i["reloj"] != "dudoso"] or items, fecha) is not None
+        except Exception:
+            recalcular = False
+    nuevo = inicios is None or recalcular
     if nuevo:
         inicios = _inicios_validos({"momentos": _auto([i for i in items if i["reloj"] != "dudoso"] or items, fecha)})
     avisos += _alinear_horas(items, fecha, inicios, z)
+    avisos += _sincronizar_por_audio(items)          # (1.5.7) la hora real de una camara con el reloj mal, por el sonido
+    _claves_unicas(items)                            # (1-dic) con las camaras ya en hora
     confiables = [i for i in items if i["reloj"] != "dudoso"]
     if nuevo:                                            # con las camaras ya en hora, los huecos del dia salen mejor
+        antes = cfg.get("momentos") if cfg.get("fecha") == fecha.isoformat() else None
         cfg = {"fecha": fecha.isoformat(), "revisado": False,
                "momentos": _auto(confiables or items, fecha),
                "archivos": cfg.get("archivos") or {}, "descartar": cfg.get("descartar") or [],
@@ -1201,7 +1639,9 @@ def clasificar(items, base, log=print):
                         "Pon revisado=true cuando lo corrijas a mano."}
         _guardar_json(rutas.CLASIFICACION, cfg)
         inicios = _inicios_validos(cfg)
-        log("Clasificacion automatica creada en %s (revisala si algo cae en el momento equivocado)." % ARCHIVO_CLASIF)
+        if antes != cfg["momentos"]:
+            log("Clasificacion automatica %s en %s (revisala si algo cae en el momento equivocado): %s." % (
+                "rehecha" if antes else "creada", ARCHIVO_CLASIF, ", ".join("%s %s" % (m, h) for m, h in cfg["momentos"][1:])))
     excep = {str(k).upper(): str(v).upper() for k, v in (cfg.get("archivos") or {}).items()
              if str(v).upper() in MOMENTOS}
     fuera = {str(x).upper() for x in cfg.get("descartar") or []}
@@ -1233,13 +1673,15 @@ def clasificar(items, base, log=print):
                                   datetime.timedelta(minutes=x)).isoformat(timespec="seconds")
                     it["momento"] = m
                     it["por"] = "contenido"
+    avisos += _sonido_desmentido(items)
+    _segun_lo_que_ve(items, fecha)
     # excepciones a mano, descartes, zonas inutiles y videos largos que cruzan de un momento a otro
     for it in items:
         n = it["nombre"].upper()
         it.pop("tramos", None)
         if n in excep:
             it["momento"], it["por"] = excep[n], "manual"
-        elif it["tipo"] != "foto" and it["reloj"] != "dudoso" and it.get("dur", 0) > 20:
+        elif it["tipo"] != "foto" and it["reloj"] != "dudoso" and it.get("dur", 0) > 20 and it.get("por") != "ia":
             m0 = _min(it["hora"], fecha)
             m1 = m0 + it["dur"] / 60.0
             cortes = [(ini, nom) for ini, nom in inicios if m0 < ini < m1]
@@ -1252,8 +1694,99 @@ def clasificar(items, base, log=print):
                 tramos.append([a, round(it["dur"], 2), mom])
                 it["tramos"] = [t for t in tramos if t[1] - t[0] >= 2.0]
         it["descartar"] = n in fuera
+        if it.get("otro_dia") and n not in excep:        # (1.9.3) grabada despues del evento: de otro evento
+            it["descartar"], it["por_descarte"] = True, "grabada otro día (%s), después del evento" % it["otro_dia"]
         if n in inutil:
             it["oscuros"] = (it.get("oscuros") or []) + inutil[n]
+    # (1.5.7) lo que la IA local ve que no sirve (el piso, la pantalla de una camara, borrosa...) queda fuera del montaje
+    # (el archivo no se toca). Si dijera que casi nada sirve, no se le hace caso.
+    # (1.5.7, 16-nov) y si en la revision cuadro por cuadro la mayor parte de la toma no sirve (apunta al techo, de
+    # cabeza, gente sin cabeza o sin ninguna cara), la toma entera; si sirve una parte, el armado usa solo esa parte
+    def _razon(it):
+        ia = it.get("ia") or {}
+        # (26-nov) a la grabada con el celular acostado la IA la vio de lado y por eso dijo «no sirve» (el corte del
+        # pastel, el baile): enderezada si sirve; la sigue pudiendo sacar la revision cuadro a cuadro por otros motivos
+        # (26-nov, VISTO en un armado de la persona: «VIDEO VERTICAL 007 (Dron sobre paisaje al atardecer)» fuera por
+        # «no sirve») una AEREA no lleva gente y la IA la daba por inutil («no se ve a nadie»): si la IA misma dice que
+        # es de dron (su etiqueta «dron» o su descripcion), no se saca por eso, aunque el archivo no venga de un dron
+        aerea = it.get("tipo") == "dron" or "dron" in (ia.get("etiquetas") or []) or \
+            any(x in str(ia.get("escena") or "").lower() for x in ("dron", "aére", "aere", "desde el aire"))
+        if ia.get("util") is False and not it.get("ladeada") and not aerea:
+            return ia.get("escena", "")
+        try:
+            import vision_ia
+            parte, motivo = vision_ia.parte_mala(ia, dron=it["tipo"] == "dron")
+            if it["tipo"] == "foto" and parte >= 1.0:          # foto o captura que no cumple la regla
+                return vision_ia.MOTIVOS.get(motivo, motivo)
+            limite = PARTE_MALA_TOMA if it.get("dur", 0) <= TOMA_CORTA_S else PARTE_MALA_LARGA
+            # (30-nov, boda 14-nov ZONA 11: «VID_20261114_123951», el niño con los anillos, fuera entera por «de cabeza
+            # o ladeada en el 60 %»: los primeros 9 s son perfectos —el editor de la referencia los uso— y luego el
+            # celular se voltea) si queda un tramo BUENO seguido de TRAMO_BUENO_S, la toma se queda: lo malo ya queda
+            # fuera tramo a tramo (receta.tramos_fuera / Planificador.ia_tramos)
+            if parte >= limite and len(ia.get("instantes") or []) >= 2 and \
+                    _tramo_bueno_s(ia, it["tipo"] == "dron", vision_ia) < TRAMO_BUENO_S:
+                return "%s en el %.0f%%" % (vision_ia.MOTIVOS.get(motivo, motivo), 100 * parte)
+        except Exception:
+            pass
+        return None
+    # (1.8.7, la persona: «verifica que no haya tomas al revés, ya vi algunas, que la IA reconozca eso») MEDIDO en
+    # NUESTRA BODA: el celular marca mal la rotacion. La orientacion de VERDAD de cada toma con rotacion la dice lo que
+    # se ve (orientacion.py: caras en las 4 rotaciones + IA de vista): de cabeza -> build_trailers la gira 180 y sus
+    # cuadros «de cabeza» del analisis valen; de lado -> fuera (con su motivo); derecha -> no se gira aunque el archivo
+    # diga -180.
+    try:
+        import orientacion
+        ladeadas = []
+        for it in items:
+            if it.get("tipo") != "video" or int(float(it.get("rotacion") or 0)) % 360 == 0:
+                continue
+            o = orientacion.medir(it["ruta"], it.get("dur"))
+            it["girar"] = o.get("girar")
+            if it["girar"] == 180:
+                for x in (it.get("ia") or {}).get("instantes") or []:
+                    if len(x) > 3 and x[2] is False and x[3] == "de_cabeza":
+                        x[2] = True
+            elif it["girar"] in (90, 270):
+                # (26-nov, la persona: «veo tomas que pones en vertical y son horizontales») son tomas grabadas con el
+                # celular ACOSTADO que el archivo marca como verticales: antes quedaban fuera; ahora se enderezan en la
+                # linea horizontal (build_trailers.vestir_verticales: giro + llenar el cuadro) y solo quedan fuera del
+                # 9:16 y de las plantillas. Sus cuadros «de cabeza» del analisis valen (la IA la vio acostada).
+                it["ladeada"] = it["girar"]
+                for x in (it.get("ia") or {}).get("instantes") or []:
+                    if len(x) > 3 and x[2] is False and x[3] == "de_cabeza":
+                        x[2] = True
+                ladeadas.append(it["nombre"])
+        if ladeadas:
+            avisos.append("%d tomas grabadas con el celular acostado (el archivo las marca verticales): se enderezan y "
+                          "entran como horizontales: %s" % (
+                              len(ladeadas), ", ".join(ladeadas[:4]) + ("…" if len(ladeadas) > 4 else "")))
+    except Exception as ex:
+        log("Aviso: no se pudo mirar la orientación de las tomas (%s)" % ex)
+    # (1-dic) el HLG (iPhone) ya entra convertido a Rec.709 (hdr.py): solo se avisa lo que no se convierte (PQ / Dolby
+    # Vision, o el HLG si faltara el LUT)
+    hdr = [it for it in items if it.get("hdr") and not (it["hdr"] == "HLG" and _hdr_lut())]
+    if hdr:
+        avisos.append("%d video%s en HDR (%s): el programa arma en color normal (Rec.709) y todavía no los convierte, "
+                      "pueden verse lavados. Para la mejor calidad, graba sin HDR (iPhone: Ajustes > Cámara > Grabar "
+                      "video > Video HDR apagado)." % (len(hdr), "s" if len(hdr) > 1 else "",
+                                                     ", ".join(sorted({it["hdr"] for it in hdr}))))
+    _detalles(items)                                 # (1-dic) un detalle no es «gente sin cabeza»
+    inutiles = [(it, _razon(it)) for it in items if it["nombre"].upper() not in excep]
+    inutiles = [(it, r) for it, r in inutiles if r is not None]
+    if len(inutiles) > PARTE_IA_MAX * len(items):      # si dijera que casi nada sirve: solo las peores
+        try:
+            import vision_ia
+            inutiles.sort(key=lambda p: -(1.0 if (p[0].get("ia") or {}).get("util") is False
+                                          else vision_ia.parte_mala(p[0].get("ia"), p[0]["tipo"] == "dron")[0]))
+        except Exception:
+            pass
+        inutiles = inutiles[:int(PARTE_IA_MAX * len(items))]
+    if inutiles:
+        for it, r in inutiles:
+            it["descartar"], it["por_descarte"] = True, "ia: %s" % r
+        avisos.append("La IA local dejó fuera %d tomas que no sirven: %s" % (
+            len(inutiles), ", ".join("%s (%s)" % (i["nombre"], r) for i, r in inutiles[:4])
+            + ("…" if len(inutiles) > 4 else "")))
     cfg["_avisos"], cfg["_camaras"] = avisos, _resumen_camaras(items)
     for a in avisos:
         log("Aviso: " + a)
@@ -1274,13 +1807,1117 @@ def _leer_cache():
         with open(_cache_ruta(), encoding="utf-8") as f:
             cache = json.load(f).get("cache", {})
     except Exception:
-        return {}
+        cache = {}
     viejo = {}                          # cache de versiones anteriores: "ruta completa|tamano|fecha"
     for k, v in cache.items():
         partes = k.split("|")
         nueva = "%s|%s" % (re.split(r"[\\/]", partes[0])[-1], partes[1]) if len(partes) == 3 else k
         viejo[nueva] = v
+    try:                                # (17-nov) lo que se alcanzo a analizar antes de un corte (punto de guardado)
+        if os.path.getmtime(_parcial_ruta()) > (os.path.getmtime(_cache_ruta()) if os.path.exists(_cache_ruta()) else 0):
+            with open(_parcial_ruta(), encoding="utf-8") as f:
+                viejo.update(json.load(f).get("cache", {}))
+    except Exception:
+        pass
     return viejo
+
+
+# ---- (17-nov, la persona: «por si se borra la caché del programa o se cierra inesperadamente y no tenga que analizar»)
+# Antes el analisis se guardaba UNA vez, al final: si el programa se cerraba a los 50 minutos, se perdia todo.
+#  - Punto de guardado: cada minuto, lo analizado hasta ahi (datos/analisis/material_parcial.json).
+#  - Ficha junto al material: al terminar, cada carpeta del evento se lleva su analisis en «.trailer/analisis.json»
+#    (carpeta oculta). Si se borra la cache del programa, se reinstala o se abre el evento en otra PC, se lee de ahi.
+FICHA = os.path.join(".trailer", "analisis.json")
+_ult_punto = [0.0]
+
+
+def _parcial_ruta():
+    return os.path.join(rutas.ANALISIS, "material_parcial.json")
+
+
+def _punto_de_guardado(cache, ya=False):
+    import time
+    if not ya and time.time() - _ult_punto[0] < 60.0:
+        return
+    _ult_punto[0] = time.time()
+    try:                                # otro hilo (el oido) puede estar escribiendo: si choca, se guarda en el siguiente
+        _guardar_json(_parcial_ruta(), {"version": VERSION, "cache": dict(cache)}, indent=None)
+    except Exception:
+        pass
+
+
+# ---- (17-nov, la persona: «cada video analizado, de una vez incrusta los metadatos») INCRUSTADO en el archivo, al
+# momento: el analisis de cada toma va en un flujo aparte del MISMO archivo («video.mp4:trailer», flujo alterno de NTFS).
+# No toca ni un byte del video ni de la foto (ni su tamaño ni su fecha, que se restaura): reescribir un MP4 para meterle
+# metadatos por dentro pondria en riesgo el original. Viaja con el archivo al moverlo o renombrarlo en discos NTFS; al
+# copiarlo a exFAT, a una Mac o a la nube se pierde, y ahi queda la ficha de la carpeta («.trailer/analisis.json»).
+FLUJO = ":trailer"
+
+
+def _incrustar(d):
+    """Deja en el archivo lo que se sabe de el. Solo Windows/NTFS; si no se puede, no pasa nada."""
+    ruta = (d or {}).get("ruta")
+    if os.name != "nt" or not ruta or d.get("error"):
+        return False
+    try:
+        st = os.stat(ruta)
+        with open(ruta + FLUJO, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.utime(ruta, ns=(st.st_atime_ns, st.st_mtime_ns))      # la fecha del archivo es la hora de la camara: intacta
+        return True
+    except Exception:
+        return False
+
+
+def _leer_incrustado(ruta):
+    if os.name != "nt":
+        return None
+    try:
+        with open(ruta + FLUJO, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) and not d.get("error") else None
+    except Exception:
+        return None
+
+
+def _leer_incrustados(cache, lista):
+    """Completa la cache con lo incrustado en cada archivo. Devuelve cuantos recupero."""
+    n = 0
+    for _, r in lista:
+        try:
+            k = _clave(r)
+        except OSError:
+            continue
+        tengo = cache.get(k)
+        if tengo is not None and not tengo.get("error") and (tengo.get("ia") or {}).get("v"):
+            continue
+        d = _leer_incrustado(r)
+        if d and (tengo is None or tengo.get("error") or tengo.get("v", 0) < d.get("v", 0)
+                  or (not tengo.get("ia") and d.get("ia"))):
+            d["ruta"] = r
+            cache[k] = d
+            n += 1
+    return n
+
+
+def _receta():
+    """(modulo armado/receta.py, tipo de evento elegido): las cuentas del armado, sin DaVinci."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("receta", rutas.codigo("receta.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    tipo = "xv"
+    try:
+        import motor
+        tipo = motor.leer_estado().get("tipo_evento", "xv")
+    except Exception:
+        pass
+    return mod, tipo
+
+
+# (1-dic, sesion principal: «analizar tarda 40 s cada armado aunque no haya nada nuevo») MEDIDO en el XV 21-nov con el
+# material ya analizado: _metadatos_visibles 22 s porque la parte «PLANTILLAS» sale de un plan de prueba que cambia un
+# poco en cada vuelta («VERTICAL 3 MIN en 0:00» <-> «0:00, 0:33»): el comentario cambiaba y se reescribian 56-364
+# archivos (y la receta costaba 5,7 s). Ahora la receta se guarda con una LLAVE (lo que la decide, sin el tamaño de los
+# archivos, que cambia al escribirles los metadatos) y cada archivo con su huella (tamaño, fecha, lo escrito): lo que
+# no cambio ni se relee.
+HUELLAS_META = "metadatos_huellas.json"
+RECETA_ESTADO = ("tipo_evento", "ruido", "igualar", "usar_verticales", "plantillas_ref", "plantillas_trailer",
+                 "plantilla_trailer", "intro_tipo", "voz", "musica_estilo")
+
+
+def _llave_receta(items, fecha, tipo, mod=None):
+    import hashlib
+    try:
+        import motor
+        est = motor.leer_estado()
+    except Exception:
+        est = {}
+    codigo = []
+    for f in ("receta.py", "build_trailers.py", "metadatos.py", "armar_ref.py", "plantilla_ref.py"):
+        try:
+            st = os.stat(rutas.codigo(f))
+            codigo.append([f, st.st_size, int(st.st_mtime)])
+        except Exception:
+            codigo.append([f, None, None])
+    plantillas = []
+    try:                                         # (1-dic) y como estan leidas las plantillas de referencia elegidas
+        plantillas = [[n, info.get("detector"), info.get("tipos"), info.get("chico"), len(info.get("planos") or [])]
+                      for n, info in mod.plantillas_elegidas()] if mod is not None else []
+    except Exception:
+        plantillas = []
+    codigo.append(["armar_ref.py", plantillas])
+    try:                                         # lo que el ultimo armado eligio en ellas (armar_ref.anotar_usos)
+        with open(os.path.join(rutas.ANALISIS, "usos_plantillas.json"), "rb") as f:
+            codigo.append(["usos_plantillas", hashlib.sha1(f.read()).hexdigest()])
+    except OSError:
+        pass
+    datos = [fecha, tipo, codigo, {k: est.get(k) for k in RECETA_ESTADO},
+             sorted([os.path.normcase(i.get("ruta") or ""), i.get("momento"), bool(i.get("descartar")),
+                     i.get("hora"), round(float(i.get("dur") or 0), 2)] for i in items)]
+    return hashlib.sha1(json.dumps(datos, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _huella_campos(campos):
+    import hashlib
+    return hashlib.sha1(json.dumps(campos, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:20]
+
+
+SIN_METADATOS = {"si": False}      # (2-dic) motor lo enciende al continuar un armado
+
+
+def _metadatos_visibles(cache, items, log, fecha=None):
+    """(18-nov, la persona: «no hay metadatos en los videos y deberían estar») Lo que se entiende de cada VIDEO queda
+    escrito dentro del archivo original como etiquetas normales (titulo y comentario que se ven en Propiedades >
+    Detalles de Windows, en DaVinci, VLC...): metadatos.py, que solo toca la cabecera y guarda la original.
+    El archivo crece unos cientos de bytes, y aqui todo lo que lo reconoce por nombre|tamaño se pasa al tamaño nuevo:
+    la cache, los demas .json del analisis (personas, voz, ruido...) y su proxy. Devuelve cuantos escribio."""
+    try:
+        import motor
+        if motor.leer_estado().get("metadatos_visibles", True) is False:
+            return 0
+    except Exception:
+        pass
+    try:
+        import metadatos
+    except Exception:
+        return 0
+    cambios, hechos, fallos = [], 0, 0
+    voces, personas = {}, {}
+    try:                                         # lo que DaVinci escucho y a quien reconocio (si ya hubo un armado)
+        import escenas_ia
+        voces, personas = escenas_ia.leer_cache() or {}, escenas_ia.leer_personas() or {}
+    except Exception:
+        pass
+    ruta_h = os.path.join(rutas.ANALISIS, HUELLAS_META)
+    try:
+        with open(ruta_h, encoding="utf-8") as f:
+            huellas = json.load(f)
+    except Exception:
+        huellas = {}
+    archivos_h = dict(huellas.get("archivos") or {})
+    recetas = {}
+    try:                                         # en que plantilla y minuto iria cada toma, su color y su ruido
+        mod, tipo = _receta()
+        llave = _llave_receta(items, fecha, tipo, mod)
+        if huellas.get("llave") == llave and isinstance(huellas.get("receta"), dict):
+            recetas = huellas["receta"]          # (1-dic) lo mismo que la vez pasada: ni se recalcula
+        else:
+            recetas = mod.calcular({"items": items, "fecha": fecha}, tipo) if fecha else {}
+            huellas = {"llave": llave, "receta": recetas}
+    except Exception as ex:
+        log("Aviso: no se pudo calcular la receta de las tomas para los metadatos (%s)" % ex)
+    # (24-nov) la nitidez tipica de cada camara (videos) y de las fotos del evento: contra eso se nombra el enfoque y
+    # se dan las estrellas (una GoPro gran angular mide la mitad que una camara con tele y no por eso esta desenfocada)
+    def mediana(xs):
+        xs = sorted(x for x in xs if isinstance(x, (int, float)))
+        return xs[len(xs) // 2] if xs else None
+    por_camara = {}
+    for it in items:
+        if it.get("tipo") != "foto":
+            por_camara.setdefault((it.get("camara") or "?", it.get("ancho"), it.get("tipo")), []).extend(
+                (it.get("vista") or {}).get("nit") or [])
+    refs = {k: mediana(v) for k, v in por_camara.items() if len(v) >= 20}
+    ref_fotos = mediana([it.get("nitidez") for it in items if it.get("tipo") == "foto"])
+    try:                                         # (1-dic) la belleza y la calidad de la IA de las tomas, contra el evento
+        ref_ia = metadatos.ref_evento(items)
+    except Exception:
+        ref_ia = {}
+    for it in items:
+        ruta = it.get("ruta") or ""
+        if not (it.get("ia") or it.get("momento")) or not os.path.exists(ruta):
+            continue
+        try:
+            k = _clave(ruta)
+            ref = {"nitidez": ref_fotos} if it.get("tipo") == "foto" else {
+                "nit": refs.get((it.get("camara") or "?", it.get("ancho"), it.get("tipo")))}
+            ref.update(ref_ia.get("foto" if it.get("tipo") == "foto" else "video") or {})
+            campos = metadatos.campos_de(it, voces.get(k), personas.get(k), recetas.get(os.path.normcase(ruta)), ref)
+            hc = _huella_campos(campos)
+            st = os.stat(ruta)
+            nc = os.path.normcase(ruta)
+            if archivos_h.get(nc) == [st.st_size, st.st_mtime_ns, hc]:
+                continue                         # (1-dic) ya lo lleva y el archivo no cambio: ni se abre
+            ya = metadatos.leer(ruta)
+            if metadatos.al_dia(ruta, campos, ya):   # (ya lo lleva: titulo, comentario, etiquetas y estrellas)
+                archivos_h[nc] = [st.st_size, st.st_mtime_ns, hc]
+                continue
+            antes = st.st_size
+            if not metadatos.escribir(ruta, campos):
+                continue
+            hechos += 1
+            st = os.stat(ruta)
+            archivos_h[nc] = [st.st_size, st.st_mtime_ns, hc]
+            ahora = st.st_size
+            if ahora != antes:
+                cambios.append((ruta, antes, ahora))
+        except Exception:
+            fallos += 1                          # en uso por otro programa o disco de solo lectura: la proxima vez
+    if cambios:
+        for ruta, antes, ahora in cambios:
+            n = os.path.basename(ruta)
+            if "%s|%d" % (n, antes) in cache:
+                cache["%s|%d" % (n, ahora)] = cache.pop("%s|%d" % (n, antes))
+        try:                                     # los demas .json que guardan algo por nombre|tamaño
+            for f in os.listdir(rutas.ANALISIS):
+                if not f.endswith(".json") or f in ("material.json", "material_parcial.json"):
+                    continue
+                p = os.path.join(rutas.ANALISIS, f)
+                with open(p, encoding="utf-8") as h:
+                    texto = nuevo = h.read()
+                for ruta, antes, ahora in cambios:
+                    n = json.dumps(os.path.basename(ruta), ensure_ascii=False)[1:-1]
+                    n2 = json.dumps(os.path.basename(ruta))[1:-1]
+                    for nombre in {n, n2, n.lower(), n2.lower()}:        # ruido_tomas guarda la ruta en minusculas
+                        nuevo = nuevo.replace("%s|%d" % (nombre, antes), "%s|%d" % (nombre, ahora))
+                if nuevo != texto:
+                    with open(p + ".tmp", "w", encoding="utf-8") as h:
+                        h.write(nuevo)
+                    os.replace(p + ".tmp", p)
+        except Exception:
+            pass
+        rutas.olvidar_guardado()                 # (26-nov) y lo que ya estaba leido en memoria, con las claves viejas
+        try:                                     # el proxy lleva en su nombre la huella de nombre + tamaño
+            for ruta, antes, ahora in cambios:
+                for viejo in (rutas.ruta_proxy(ruta, antes), rutas.ruta_proxy_vieja(ruta, antes)):
+                    if os.path.exists(viejo) and not os.path.exists(rutas.ruta_proxy(ruta, ahora)):
+                        os.rename(viejo, rutas.ruta_proxy(ruta, ahora))
+                        break
+        except Exception:
+            pass
+    try:
+        huellas["archivos"] = archivos_h
+        _guardar_json(ruta_h, huellas, indent=None)
+    except Exception:
+        pass
+    if hechos or fallos:
+        log("Metadatos escritos dentro de %d fotos y videos (título, comentarios y etiquetas: se ven en Propiedades > Detalles)%s."
+            % (hechos, "; %d no se pudieron abrir para escribir (se intenta la próxima vez)" % fallos if fallos else ""))
+    return hechos
+
+
+def _raices():
+    try:
+        return [r for r in rutas.fuentes() if os.path.isdir(r)]
+    except Exception:
+        return []
+
+
+def _raices_y_arriba(niveles=3):
+    """Las carpetas del evento y las que las contienen (hasta `niveles` hacia arriba), sin repetir.
+
+    (18-nov, la persona: «ya analizó los videos... metí los videos y me dice que va a tardar 80 minutos») La primera
+    vez solto «Nueva carpeta» y la ficha quedo en «Nueva carpeta/.trailer»; la segunda solto sus subcarpetas (VIDEO,
+    CAMARA B, DRON...) y la ficha solo se buscaba DENTRO de cada carpeta soltada: no la encontraba."""
+    out, vistas = [], set()
+    for raiz in _raices():
+        d = os.path.abspath(raiz)
+        for _ in range(niveles + 1):
+            k = os.path.normcase(d)
+            if k not in vistas:
+                vistas.add(k)
+                out.append(d)
+            arriba = os.path.dirname(d)
+            if not arriba or arriba == d or len(arriba) <= 3:      # la raiz del disco no
+                break
+            d = arriba
+    return out
+
+
+def _leer_fichas(cache):
+    """Completa la cache con las fichas que viajan con el material. Devuelve cuantas tomas recupero."""
+    n = 0
+    for raiz in _raices_y_arriba():
+        try:
+            with open(os.path.join(raiz, FICHA), encoding="utf-8") as f:
+                ficha = json.load(f).get("cache", {})
+        except Exception:
+            continue
+        for k, v in ficha.items():
+            tengo = cache.get(k)
+            if not isinstance(v, dict) or v.get("error"):
+                continue
+            if tengo is None or tengo.get("error") or tengo.get("v", 0) < v.get("v", 0) or \
+                    (not (tengo.get("ia") or {}).get("v") and (v.get("ia") or {}).get("v")):
+                cache[k] = v
+                n += 1
+    return n
+
+
+def _guardar_archivo(cache):
+    """(17-nov) Tercera copia, y ARCHIVO de todos los eventos: datos/archivo/<evento>.json con lo que se sabe de cada
+    toma en pocas palabras (donde esta, momento, que pasa, etiquetas, belleza, personas). No se borra al empezar otro
+    evento: sirve para buscar en todo lo grabado (herramientas/buscar.py)."""
+    try:
+        import motor
+        evento = str(motor.leer_estado().get("evento") or "evento")
+    except Exception:
+        evento = "evento"
+    tomas = []
+    for v in cache.values():
+        if not isinstance(v, dict) or v.get("error") or not v.get("ruta"):
+            continue
+        ia = v.get("ia") or {}
+        inst = ia.get("instantes") or []
+        tomas.append({"nombre": v.get("nombre"), "ruta": v.get("ruta"), "tipo": v.get("tipo"),
+                      "momento": v.get("momento"), "dur": round(float(v.get("dur") or 0), 1), "fecha": v.get("fecha"),
+                      "escena": ia.get("escena", ""), "etiquetas": ia.get("etiquetas") or [],
+                      "belleza": ia.get("belleza"), "sirve": ia.get("util", True),
+                      "clave": sorted({e for x in inst for e in (x[1] or [])}),
+                      "caras": v.get("caras"), "prota": v.get("prota"), "vertical": not v.get("horizontal", True)})
+    if tomas:
+        limpio = re.sub(r'[\\/:*?"<>|]+', " ", evento).strip() or "evento"
+        _guardar_json(os.path.join(rutas.DATOS, "archivo", limpio + ".json"),
+                      {"evento": evento, "tomas": sorted(tomas, key=lambda t: t["nombre"] or "")}, indent=None)
+
+
+def _guardar_fichas(cache):
+    """Cada carpeta del evento guarda el analisis de SUS archivos (nombre + tamaño: sirve aunque se mueva la carpeta)."""
+    try:
+        _guardar_archivo(cache)
+    except Exception:
+        pass
+    for v in list(cache.values()):               # al terminar, cada archivo se lleva su analisis completo (con el oido)
+        if isinstance(v, dict) and v.get("ruta") and os.path.exists(v["ruta"]):
+            _incrustar(v)
+    for raiz in _raices():
+        base = os.path.normcase(os.path.abspath(raiz)) + os.sep
+        suyas = {k: v for k, v in cache.items() if isinstance(v, dict) and not v.get("error")
+                 and os.path.normcase(os.path.abspath(v.get("ruta") or "")).startswith(base)}
+        if not suyas:
+            continue
+        try:
+            d = os.path.join(raiz, os.path.dirname(FICHA))
+            os.makedirs(d, exist_ok=True)
+            _guardar_json(os.path.join(raiz, FICHA), {"version": VERSION, "cache": suyas}, indent=None)
+            if os.name == "nt":
+                import ctypes
+                ctypes.windll.kernel32.SetFileAttributesW(d, 2)      # oculta
+        except Exception:
+            pass                        # disco de solo lectura o lleno: el programa sigue con su cache
+
+
+PASO_AUDIO = 0.5             # s por muestra del nivel de audio («audio» de cada video)
+SOLAPE_MIN = 24              # muestras (12 s) que dos tomas deben sonar juntas para decir que son el mismo momento
+CRUCE_MIN = 0.6              # parecido minimo del sonido (correlacion de los niveles, -1..1)
+
+
+def _envolvente(it):
+    """El nivel del audio de un video, normalizado (media 0, desvio 1); None si no tiene o es plano."""
+    if np is None or it["tipo"] == "foto" or not it.get("audio_pista", True):
+        return None
+    a = np.asarray(it.get("audio") or [], dtype=np.float32)
+    if len(a) < SOLAPE_MIN:
+        return None
+    a = np.maximum(a, -60.0)
+    if float(a.std()) < 1.5:
+        return None
+    return (a - a.mean()) / a.std()
+
+
+def _cruce(a, b):
+    """(parecido, L, solape): el desfase L (en muestras) en que a[i] suena como b[i+L], o None."""
+    n, m = len(a), len(b)
+    c = np.correlate(b, a, mode="full")                       # c[k]: L = k - (n - 1)
+    lags = np.arange(-(n - 1), m)
+    solape = np.minimum(n, m - lags) - np.maximum(0, -lags)
+    validos = solape >= SOLAPE_MIN
+    if not validos.any():
+        return None
+    r = np.where(validos, c / np.maximum(solape, 1), -9.0)
+    k = int(np.argmax(r))
+    mejor = float(r[k])
+    otro = np.concatenate([r[:max(0, k - 6)], r[k + 7:]])     # el pico debe destacar (no ser musica pareja)
+    if mejor < CRUCE_MIN or (len(otro) and float(otro.max()) > mejor - 0.15):
+        return None
+    return mejor, int(lags[k]), int(solape[k])
+
+
+def _sincronizar_por_audio(items):
+    """(1.5.7) Una camara con el reloj mal (otra fecha, «dudoso») se pone en hora comparando su SONIDO con el de las
+    tomas que tienen la hora bien (el celular): si en una toma de la camara y una del celular el nivel del audio sube y
+    baja igual, grabaron lo mismo, y eso da la hora real de la camara. Hacen falta 2 tomas que coincidan en el desfase
+    (o 1 muy clara). Tambien anota las tomas SIMULTANEAS de distintas camaras («simultaneas»: para alternar angulos)."""
+    if np is None:
+        return []
+    avisos = []
+    buenos = [i for i in items if i["tipo"] != "foto" and i.get("reloj") != "dudoso" and _envolvente(i) is not None]
+    env = {id(i): _envolvente(i) for i in items if i["tipo"] != "foto"}
+    for camara, g in _grupos([i for i in items if i.get("reloj") == "dudoso" and i["tipo"] != "foto"]).items():
+        desfases = []
+        for d in g:
+            ed = env.get(id(d))
+            if ed is None or not d.get("hora_camara"):
+                continue
+            for b in buenos:
+                if _camara(b) == camara:
+                    continue
+                r = _cruce(ed, env[id(b)])
+                if r:
+                    real = _dt(b) + datetime.timedelta(seconds=r[1] * PASO_AUDIO)
+                    camara_dt = datetime.datetime.fromisoformat(d["hora_camara"])
+                    desfases.append(((real - camara_dt).total_seconds(), r[0], r[2]))
+        if not desfases:
+            continue
+        valores = sorted(x[0] for x in desfases)
+        med = valores[len(valores) // 2]
+        cerca = [x for x in desfases if abs(x[0] - med) <= 60]
+        if len(cerca) >= 2 or (len(cerca) == 1 and cerca[0][1] >= 0.8 and cerca[0][2] >= 40):
+            off = sorted(x[0] for x in cerca)[len(cerca) // 2]
+            for i in g:
+                if i.get("hora_camara"):
+                    i["hora"] = (datetime.datetime.fromisoformat(i["hora_camara"]) +
+                                 datetime.timedelta(seconds=off)).isoformat(timespec="seconds")
+                    i["reloj"] = "audio"
+            avisos.append("%s: el reloj estaba mal; la puse en hora por el SONIDO (coincide con %d tomas de otras camaras)."
+                          % (camara, len(cerca)))
+    # tomas simultaneas de distintas camaras (con la hora ya buena): para alternar angulos en los momentos clave
+    con_hora = [i for i in items if i["tipo"] != "foto" and i.get("reloj") != "dudoso" and i.get("dur")]
+    for i in con_hora:
+        i.pop("simultaneas", None)
+    for x in range(len(con_hora)):
+        a = con_hora[x]
+        a0 = _dt(a)
+        for y in range(x + 1, len(con_hora)):
+            b = con_hora[y]
+            if _camara(a) == _camara(b):
+                continue
+            desde = (_dt(b) - a0).total_seconds()             # b empieza «desde» s despues que a
+            if desde >= a["dur"] or -desde >= b["dur"]:
+                continue
+            ea, eb = env.get(id(a)), env.get(id(b))
+            oido = False
+            if ea is not None and eb is not None:             # el sonido afina el desfase (medio segundo) y CONFIRMA
+                r = _cruce(ea, eb)
+                if r and abs(-r[1] * PASO_AUDIO - desde) <= 90:
+                    desde, oido = -r[1] * PASO_AUDIO, True
+            if min(a["dur"], desde + b["dur"]) - max(0.0, desde) < 2.0:
+                continue
+            a.setdefault("simultaneas", []).append({"ruta": b["ruta"], "desde": round(desde, 2), "audio": oido})
+            b.setdefault("simultaneas", []).append({"ruta": a["ruta"], "desde": round(-desde, 2), "audio": oido})
+    return avisos
+
+
+def _nombres_originales(cache):
+    """(1.5.7) El nombre con que llego cada archivo (antes de renombrarlo), por la lista datos/analisis/nombres.json: lo
+    usa _camara para saber de que camara es. Lo nuevo ya lo anota renombrar_cache; esto completa lo de antes."""
+    try:
+        with open(os.path.join(rutas.ANALISIS, "nombres.json"), encoding="utf-8") as f:
+            hist = json.load(f)
+    except Exception:
+        return
+    original = {}                                # nombre de hoy -> nombre con que llego
+    for vez in hist:                             # cada vez, todos los cambios a la vez (dos archivos pueden intercambiar)
+        nuevo, movidos = {}, set()
+        for a, b in vez.get("cambios") or []:
+            va, vb = os.path.basename(a), os.path.basename(b)
+            nuevo[vb] = original.get(va, va)
+            movidos.add(va)
+        for k, v in original.items():
+            if k not in movidos and k not in nuevo:
+                nuevo[k] = v
+        original = nuevo
+    for d in cache.values():
+        if "nombre_original" not in d and d.get("nombre") in original:
+            d["nombre_original"] = original[d["nombre"]]
+
+
+MAX_FOTOS_IA = 200         # con mas fotos que esto, las fotos se ordenan por su hora (EXIF) y la IA mira solo los videos
+PARTE_MALA_TOMA = 0.5      # si en la revision cuadro por cuadro no sirve esta parte de la toma, fuera la toma entera
+PARTE_MALA_LARGA = 0.8     # en las tomas largas (mas de TOMA_CORTA_S) solo si casi toda es mala: lo bueno de una
+TOMA_CORTA_S = 30.0        # ceremonia de 7 min se usa aunque la mitad sea de espaldas (el armado usa solo los tramos buenos)
+PARTE_IA_MAX = 0.6         # la IA no deja fuera mas de esta parte de los archivos (si no, solo los peores)
+TRAMO_BUENO_S = 4.0        # (30-nov) una toma con un tramo bueno seguido de esto no se descarta entera
+
+
+def _tramo_bueno_s(ia, dron, vision_ia):
+    """(30-nov) Segundos del tramo mas largo de la toma en que la IA no vio nada malo (instantes seguidos buenos)."""
+    inst = sorted((x for x in (ia or {}).get("instantes") or [] if len(x) >= 3), key=lambda x: float(x[0]))
+    if len(inst) < 2:
+        return 0.0
+    paso = min((float(b[0]) - float(a[0]) for a, b in zip(inst, inst[1:]) if float(b[0]) > float(a[0])), default=3.0)
+    mejor, ini = 0.0, None
+    for x in inst + [None]:
+        malo = x is None or vision_ia.cuadro_malo(x, dron)
+        if not malo and ini is None:
+            ini = float(x[0])
+        elif malo and ini is not None:
+            fin = float(x[0]) if x is not None else float(inst[-1][0]) + paso
+            mejor = max(mejor, fin - ini)
+            ini = None
+    return mejor
+
+
+def _ver_con_ia(cache, lista, log):
+    """(1.5.7) Lo que VE la IA local en cada toma (vision_ia, Qwen3-VL en Ollama): momento, escena, etiquetas y si sirve.
+    Una vez por archivo (queda en el cache, «ia»). Sin IA local no hace nada."""
+    try:
+        import vision_ia
+    except Exception:
+        return
+    falta = [(t, r) for t, r in lista if _clave(r) in cache and not cache[_clave(r)].get("error")
+             and (cache[_clave(r)].get("ia") or {}).get("v", 0) < vision_ia.VERSION]
+    if sum(1 for t, _ in lista if t == "foto") > MAX_FOTOS_IA:
+        falta = [p for p in falta if p[0] != "foto"]
+    pocas_fotos = sum(1 for t, _ in lista if t == "foto") <= MAX_FOTOS_IA       # (16-nov) las fotos tambien
+    largos = [(t, r) for t, r in lista if (t != "foto" or pocas_fotos) and _clave(r) in cache
+              and not cache[_clave(r)].get("error")
+              and (t == "foto" or cache[_clave(r)].get("dur", 0) >= vision_ia.INSTANTES_DESDE_S)
+              and (cache[_clave(r)].get("ia") or {}).get("instantes_v", 0) < vision_ia.INSTANTES_V]
+    grande = vision_ia.modelo(log) if vision_ia.MODO_VISTA != "ligera" else None
+    ligera = False
+    try:                                         # (30-nov) la vista ligera (CLIP + caras aprendida de la IA grande)
+        import vista_ligera
+        ligera = vision_ia.MODO_VISTA != "grande" and vista_ligera.disponible()
+    except Exception:
+        pass
+    try:                                         # (30-nov, revision) liviano con un modelo de Ollama que no cabe en la
+        import rendimiento                       # tarjeta: no revisaba ni la grande (en_gpu) ni la ligera
+        if grande and ligera and rendimiento.liviano() and not vision_ia.en_gpu():
+            grande = None
+    except Exception:
+        pass
+    if grande:
+        # (30-nov, revision) lo que antes vio SOLO la vista ligera (sin IA grande) se vuelve a mirar ahora con la grande:
+        # su revision cuadro por cuadro y el momento que puso
+        vistos = {r for _, r in largos}
+        for t, r in lista:
+            d = cache.get(_clave(r))
+            if not d or d.get("error"):
+                continue
+            ia = d.get("ia") or {}
+            if ia.get("por") == "vista ligera":
+                for k in ("momento", "por", "p_momento"):
+                    ia.pop(k, None)
+            if ia.get("instantes_por") == "ligera" and r not in vistos and (t != "foto" or pocas_fotos):
+                largos.append((t, r))
+                vistos.add(r)
+    if not (falta or largos) or not (grande or ligera):
+        return
+    if not grande:
+        # (30-nov) SIN la IA grande (modo liviano, tarjeta chica): antes no se revisaba NADA cuadro por cuadro (ni techo,
+        # ni de cabeza, ni sin caras). Ahora lo hace la vista ligera; la primera vista (escena, momento) queda para cuando
+        # haya IA grande (ia sin «v»), y el momento sale de lo aprendido (_momento_ligero, despues de la IA de las tomas)
+        for _, r in largos:
+            d = cache[_clave(r)]
+            d["ia"] = dict(d.get("ia") or {}, modelo=(d.get("ia") or {}).get("modelo") or "vista ligera")
+        return _instantes_con_ia(cache, largos, log, vision_ia, ligera_sola=True)
+    if not falta:
+        return _instantes_con_ia(cache, largos, log, vision_ia)
+    import time
+    vision_ia.en_gpu()                           # (17-nov) si el modelo quedo cargado en el procesador, lo recarga en la GPU
+    log("Viendo cada toma con la IA local (%s): %d archivos..." % (vision_ia.modelo(), len(falta)))
+    t0 = dicho = time.time()
+
+    def una(par):
+        rutas.revisar_parada()                    # (1.6.0) «Cancelar»
+        d = cache[_clave(par[1])]
+        return d, vision_ia.describir(par[0], par[1], d.get("dur", 0.0), log)
+    # en paralelo (la persona: «que use el máximo rendimiento»): mientras la GPU mira unas tomas, las siguientes ya
+    # sacan sus cuadros con ffmpeg (los 3 de cada una a la vez)
+    with ThreadPoolExecutor(vision_ia.PARALELO + 2) as ex:
+        for n, (d, ia) in enumerate(ex.map(una, falta), 1):
+            if ia is False:
+                pass                    # (1.8.0) Ollama no contesto: no gasta un intento (antes 2 caidas = «sin datos»)
+            elif not ia and (d.get("ia") or {}).get("intentos", 0) >= 1:
+                # (17-nov) una toma que la IA no logra describir (respuesta rota) se reintentaba en CADA armado: al
+                # segundo fallo queda como «vista, sin datos» (sirve, momento por reloj) y ya no se repite
+                ia = dict({"modelo": vision_ia.modelo(), "momento": "OTRO", "escena": "", "etiquetas": [],
+                           "equipo": False, "belleza": None, "util": True}, **(d.get("ia") or {}))
+                ia.update(v=vision_ia.VERSION, sin_datos=True)       # lo que ya se sabia de una version anterior, queda
+            elif not ia:
+                d["ia"] = dict(d.get("ia") or {}, intentos=(d.get("ia") or {}).get("intentos", 0) + 1)
+            if ia:
+                viejo = d.get("ia") or {}                # lo revisado cuadro por cuadro no se pierde al volver a ver la toma
+                if viejo.get("instantes") is not None:
+                    ia["instantes"], ia["instantes_v"] = viejo["instantes"], viejo.get("instantes_v", 0)
+                d["ia"] = ia
+                _incrustar(d)
+            _punto_de_guardado(cache)
+            if n % 10 == 0 or n == len(falta) or time.time() - dicho >= AVISAR_CADA_S:
+                dicho = time.time()
+                log("  IA %d/%d  %s: %s" % (n, len(falta), d["nombre"], (ia or {}).get("escena", "?")))
+    log("La IA local vio %d tomas en %.0f s." % (len(falta), time.time() - t0))
+    largos = [(t, r) for t, r in largos if (cache[_clave(r)].get("ia") or {}).get("instantes_v", 0) < vision_ia.INSTANTES_V]
+    _instantes_con_ia(cache, largos, log, vision_ia)
+
+
+MIRADAS_MAX = 20                 # (1.6.0) fotos que la IA revisa por la mirada (las candidatas a la final y la intro)
+# (1.9.28) y con MediaPipe (gestos.py), que es rapido y no usa la GPU. (1-dic, «aplica todo») antes 150 candidatas: en el
+# XV 21-nov quedaban 193 fotos sin revisar (y en las 150, 18 con los ojos cerrados). Ahora TODAS las fotos: las
+# candidatas primero y luego el resto (sin cara, MediaPipe no hace nada). MEDIDO: 193 mas en 19 s, una sola vez, y 8 mas
+# con los ojos cerrados (26). El modo liviano lo deja en 150 (rendimiento.aplicar)
+MIRADAS_MP_MAX = 2000
+
+
+def _miradas_con_ia(cache, lista, log):
+    """(1.6.0) «Foto final sin ojos cerrados»: la IA local mira las mejores candidatas a la imagen final y a la intro
+    (nitidas, bien expuestas, con los novios o la festejada) y anota si alguien sale con los ojos cerrados, si sonrie y
+    si mira a la camara (cache «mirada»). build_trailers deja fuera las de ojos cerrados. Sin IA local o con la GPU
+    ocupada (DaVinci abierto) no hace nada: se hace la proxima vez."""
+    try:
+        import vision_ia
+    except Exception:
+        return
+    fotos = [(cache[_clave(r)], r) for t, r in lista if t == "foto" and _clave(r) in cache
+             and not cache[_clave(r)].get("error")]
+    cand = [(d, r) for d, r in fotos if d.get("nitidez") is not None and d.get("quemado", 0.0) < 0.08
+            and 0.22 <= d.get("brillo", 0.5) <= 0.62 and (d.get("ia") or {}).get("util") is not False]
+    gente = [(d, r) for d, r in cand if set((d.get("ia") or {}).get("etiquetas") or []) & {"novia", "novio", "festejada"}]
+    cand = sorted(gente or cand, key=lambda p: -p[0]["nitidez"])
+    # (1.9.28) con MediaPipe (gestos.py, CPU, 0,4 s por foto) se revisan muchas mas y sin la IA grande. MEDIDO en 20 fotos
+    # de la boda 14-nov: coincide con la IA grande en 48 de 60 respuestas y en la FOTO 254 vio bien unos ojos cerrados
+    # que la IA grande dio por abiertos
+    try:
+        import gestos
+        con_mp = gestos.disponible()
+    except Exception:
+        con_mp = False
+    if con_mp:
+        # las candidatas primero (las de siempre), luego las demas fotos (las caras no viven en el cache: sin cara,
+        # gestos.mirada_foto devuelve «no_se_ve» enseguida)
+        vistos = {id(d) for d, _ in cand}
+        resto = sorted(((d, r) for d, r in fotos if id(d) not in vistos), key=lambda p: -(p[0].get("nitidez") or 0))
+        falta = [(d, r) for d, r in (cand + resto)[:MIRADAS_MP_MAX]
+                 if (d.get("mirada") or {}).get("fuente") != "mediapipe"]
+        if falta:
+            import time
+            t0 = time.time()
+
+            def una_mp(par):
+                rutas.revisar_parada()
+                return par[0], gestos.mirada_foto(par[1])
+            cerrados = 0
+            with ThreadPoolExecutor(3) as ex:
+                for d, m in ex.map(una_mp, falta):
+                    # (1-dic) si MediaPipe no pudo con la foto tambien se guarda: antes quedaba sin «mirada» y se
+                    # volvia a intentar en cada armado (la sesion principal midio 16 s de gestos por armado)
+                    m = m or {"v": getattr(gestos, "MIRADA_V", 1), "ojos": "no_se_ve", "sonrie": False, "mira": False,
+                              "fuente": "mediapipe", "fallo": True}
+                    d["mirada"] = m
+                    cerrados += m.get("ojos") == "cerrados"
+            log("Ojos, sonrisa y mirada en %d fotos candidatas (MediaPipe, %.0f s): %d con los ojos cerrados quedan fuera "
+                "de la imagen final y la intro." % (len(falta), time.time() - t0, cerrados))
+        return
+    cand = cand[:MIRADAS_MAX]
+    falta = [(d, r) for d, r in cand if (d.get("mirada") or {}).get("v", 0) < vision_ia.MIRADA_V]
+    if not falta or not vision_ia.modelo(log):
+        return
+    if not vision_ia.en_gpu():
+        log("La GPU está ocupada (DaVinci abierto): la mirada de las fotos se revisa la próxima vez.")
+        return
+    import time
+    t0 = time.time()
+
+    def una(par):
+        rutas.revisar_parada()                    # «Cancelar»
+        return par[0], vision_ia.mirada(par[1], log)
+    cerrados = 0
+    with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+        for d, m in ex.map(una, falta):
+            if m:
+                d["mirada"] = m
+                cerrados += m.get("ojos") == "cerrados"
+    log("La IA local miró los ojos en %d fotos candidatas (%.0f s): %d con los ojos cerrados quedan fuera de la imagen "
+        "final y la intro." % (len(falta), time.time() - t0, cerrados))
+
+
+def _caras(cache, lista, log):
+    """(18-nov, la persona: «si no lo analizara DaVinci fuera más rápido, o sea con otra IA») Las personas de cada
+    foto y video con la IA propia (caras.py: YuNet + SFace, todos los nucleos) en un hilo, mientras la IA local mira y
+    el oido escucha. En la XV del 8-nov: 448 archivos en 222 s (DaVinci, unos 20 min con un nucleo) y la misma
+    festejada. Sin los modelos no hace nada y las reconoce DaVinci como antes. Devuelve {"hilo", "items", "personas"}."""
+    try:
+        import caras
+        if not caras.disponible() or os.environ.get("TRAILER_CARAS") == "0":
+            return None
+    except Exception:
+        return None
+    items = [dict(cache[_clave(r)], ruta=r, tipo=t) for t, r in lista
+             if _clave(r) in cache and not cache[_clave(r)].get("error")]
+    if not items:
+        return None
+    res = {"items": items, "personas": None}
+
+    def correr():
+        try:
+            res["personas"] = caras.reconocer(items, log)
+        except rutas.Detenido:
+            pass
+        except Exception as ex:
+            log("Aviso: la IA propia no pudo reconocer a las personas (%s): las reconocerá DaVinci." % ex)
+    res["hilo"] = threading.Thread(target=correr, daemon=True, name="caras")
+    res["hilo"].start()
+    return res
+
+
+def _oir(cache, lista, log):
+    """(1.5.9) El oido (oido.py, earshot en la CPU) escucha cada toma en un hilo mientras la IA local la mira en la
+    GPU: aplausos, vitores, risas, discursos, musica. Queda en el cache («oido»). Sin earshot no hace nada."""
+    try:
+        import oido
+    except Exception:
+        return None
+    tomas = [cache[_clave(r)] for t, r in lista if t != "foto" and _clave(r) in cache and oido.falta(cache[_clave(r)])]
+    if not tomas or not oido.python_earshot():
+        return None
+    hilo = threading.Thread(target=oido.escuchar, args=(tomas, log), daemon=True, name="oido")
+    hilo.start()
+    return hilo
+
+
+def _ia_tomas(cache, lista, log):
+    """(30-nov) Belleza (CLIP + LAION), momentos clave por texto y emocion en las caras (HSEmotion) de cada toma y
+    foto, en un hilo (ia_tomas.py). Queda en el cache («ia_tomas»). Sin los modelos no hace nada."""
+    try:
+        import ia_tomas
+        if not ia_tomas.disponible():
+            return None
+    except Exception:
+        return None
+    pares = [(cache[_clave(r)], dict(cache[_clave(r)], ruta=r, tipo=t)) for t, r in lista
+             if _clave(r) in cache and ia_tomas.falta(cache[_clave(r)])]
+    if not pares:
+        return None
+
+    def correr():
+        try:
+            ia_tomas.analizar([c for _, c in pares], log)
+            for d, c in pares:
+                if c.get("ia_tomas"):
+                    d["ia_tomas"] = c["ia_tomas"]
+        except rutas.Detenido:
+            pass
+        except Exception as ex:
+            log("Aviso: la IA de las tomas no pudo mirar (%s): el armado sigue sin ella." % ex)
+        finally:
+            ia_tomas.soltar()                       # (30-nov) se apaga solo si la vista ligera ya no lo usa
+    ia_tomas.usar()
+    hilo = threading.Thread(target=correr, daemon=True, name="ia_tomas")
+    hilo.start()
+    return hilo
+
+
+AVISAR_CADA_S = 6.0           # (23-nov) las cuentas largas (IA, revision) dicen por donde van al menos cada tanto
+MEDIDAS_V = 3                 # (23-nov) version de las medidas que deciden que cuadros NO se le preguntan a la IA
+
+
+def _repasar_saltados(cache, lista, log):
+    """(23-nov) Con las personas YA reconocidas (las medidas las usan: build_trailers._enfoque_evento): la IA mira los
+    cuadros que se salto y que ya no quedan fuera. Va despues de guardar las personas; lo ya contestado no se repite."""
+    import vision_ia
+    pend = _saltados_por_mirar(cache, lista, vision_ia)
+    if pend and vision_ia.modelo(log):
+        _instantes_con_ia(cache, pend, log, vision_ia, repaso=True)
+        _punto_de_guardado(cache, True)
+
+
+def _saltados_por_mirar(cache, lista, vision_ia):
+    """(23-nov, boda de JUTIAPA) Las tomas con cuadros que la IA se salto «por las medidas» (desenfocado, movido...) y
+    que con las medidas de HOY ya no quedan fuera: 513 de 1.104 cuadros eran de la GoPro, que se media contra el
+    enfoque de otra camara (build_trailers._enfoque_evento) y nunca llegaron a la IA. Se mira una vez por toma (queda
+    «medidas_v»); las que siguen fuera no se tocan."""
+    def saltado(x):
+        return len(x) > 3 and x[2] is None and x[3] == vision_ia.SIN_MIRAR
+    cand = [(t, r) for t, r in lista if t != "foto" and _clave(r) in cache and not cache[_clave(r)].get("error")
+            and (cache[_clave(r)].get("ia") or {}).get("instantes_v", 0) >= vision_ia.INSTANTES_V
+            and (cache[_clave(r)]["ia"].get("medidas_v", 0) < MEDIDAS_V)
+            and any(saltado(x) for x in cache[_clave(r)]["ia"].get("instantes") or [])]
+    if not cand:
+        return []
+    mod, tipo = _receta()
+    fuera, _ = mod.tramos_fuera([d for d in cache.values() if d.get("tipo") != "foto" and not d.get("error")], tipo)
+    out = []
+    for t, r in cand:
+        d = cache[_clave(r)]
+        dur, inst = d.get("dur", 0.0), d["ia"]["instantes"]
+        ts = sorted(x[0] for x in inst)
+        margen = (sorted(b - a for a, b in zip(ts, ts[1:]))[(len(ts) - 1) // 2] if len(ts) > 1 else 3.0) / 2.0
+        if any(saltado(x) and not any(a <= max(0.0, x[0] - margen) and min(dur, x[0] + margen) <= b
+                                      for a, b in fuera.get(r) or ()) for x in inst):
+            out.append((t, r))
+        else:
+            d["ia"]["medidas_v"] = MEDIDAS_V
+    return out
+
+
+def _momento_ligero(cache, lista, log):
+    """(30-nov) Las tomas que la IA grande NO vio (modo liviano) toman el momento (MAQUILLAJE/IGLESIA/FIESTA) de la vista
+    ligera: el promedio de sus huellas CLIP con la cabeza aprendida de la IA grande, solo si esta segura (umbral 0,7;
+    medido 88 % con p >= 0,6). Queda en ia["momento"] con ia["por"] = "vista ligera" y SIN «v»: con IA grande, se
+    vuelve a mirar."""
+    import vista_ligera
+    import ia_tomas
+    faltan = [(t, r) for t, r in lista if _clave(r) in cache and not cache[_clave(r)].get("error")
+              and not (cache[_clave(r)].get("ia") or {}).get("v")
+              and (cache[_clave(r)].get("ia") or {}).get("momento") is None]
+    if not faltan or not vista_ligera.disponible() or any(
+            (cache[_clave(r)].get("ia") or {}).get("v") for _, r in lista if _clave(r) in cache):
+        return                                  # si la IA grande vio este evento, manda ella (y la hora)
+    hu = ia_tomas.leer_huellas()
+    n = 0
+    for t, r in faltan:
+        h = hu.get(ia_tomas._clave(r))
+        if not h:
+            continue
+        m, p = vista_ligera.momento(h[1])
+        if m:
+            d = cache[_clave(r)]
+            d["ia"] = dict(d.get("ia") or {}, momento=m, por="vista ligera", p_momento=round(p, 2))
+            n += 1
+    if n:
+        log("Vista ligera: el momento de %d de %d archivos (los que la IA grande no vio) por lo aprendido de ella." % (
+            n, len(faltan)))
+
+
+def _instantes_con_ia(cache, largos, log, vision_ia, repaso=False, ligera_sola=False):
+    """(1.5.7) La IA mira cada toma cuadro por cuadro (uno cada 3 s): hacia donde apunta la camara, si esta de cabeza,
+    si se ve la cara de la gente (la regla de la persona) y en que segundo esta cada momento clave."""
+    largos = [(t, r) for t, r in largos if cache[_clave(r)].get("ia")]
+    if not largos:
+        return
+    if not ligera_sola and not vision_ia.en_gpu():  # con DaVinci llenando la GPU iria 5-10 veces mas lento: despues
+        log("La GPU está ocupada (DaVinci abierto): la revisión cuadro por cuadro de %d tomas se hace la próxima vez "
+            "(cierra DaVinci antes de pulsar ▶ para que se haga ahora)." % len(largos))
+        return
+    import time
+    t0 = time.time()
+    total = sum(cache[_clave(r)].get("dur", 0.0) for _, r in largos)
+    # (18-nov) lo que las medidas ya dejan fuera (desenfocado, quemado, movido, a oscuras) no se le pregunta a la IA
+    fuera, accidentales = {}, set()
+    try:
+        mod, tipo = _receta()
+        fuera, accidentales = mod.tramos_fuera(
+            [d for d in cache.values() if d.get("tipo") != "foto" and not d.get("error")], tipo)
+    except Exception as ex:
+        log("Aviso: no se pudieron calcular los tramos ya descartados (%s): la IA revisa todos los cuadros." % ex)
+    ya = sum(min(cache[_clave(r)].get("dur", 0.0), sum(b - max(a, 0.0) for a, b in fuera.get(r) or []))
+             for t, r in largos if t != "foto")
+    log("La IA local revisa cada toma cuadro por cuadro (uno cada %.0f s, %.0f min de video%s): hacia dónde apunta, "
+        "si se ven las caras..." % (vision_ia.INSTANTES_CADA_S, total / 60.0,
+                                    "; %.0f min ya quedan fuera por desenfocados, quemados o movidos y no se revisan"
+                                    % (ya / 60.0) if ya >= 30 else ""))
+    vision_ia.aviso_memoria(log)                  # (18-nov) memoria de video llena = 4 veces mas lento: que se sepa
+
+    # (23-nov, la persona: «que no se quede parado»; MEDIDO: la cuenta iba por TOMA y en orden, con las largas primero:
+    # 409 s sin decir nada en la boda de JUTIAPA, 258 s la noche anterior) La cuenta va por CUADRO resuelto, que avanza
+    # parejo (~1 por segundo), y se dice al menos cada AVISAR_CADA_S
+    import threading
+    n_cuadros = sum(1 if t == "foto" else vision_ia.cuantos_instantes(cache[_clave(r)].get("dur", 0.0)) for t, r in largos)
+    hechos, dicho, candado = [0], [t0], threading.Lock()
+
+    def cuadro():
+        with candado:
+            hechos[0] += 1
+            if time.time() - dicho[0] < AVISAR_CADA_S or hechos[0] >= n_cuadros:
+                return
+            dicho[0], van = time.time(), hechos[0]
+        log("  IA revisión %d/%d  cuadros" % (van, n_cuadros))
+
+    def una(par):
+        rutas.revisar_parada()                    # (1.6.0) «Cancelar»
+        d = cache[_clave(par[1])]
+        if par[0] == "foto":                    # la foto entera es un solo cuadro (la misma regla de la cara)
+            try:
+                return d, vision_ia.revisar_foto(par[1], log)
+            finally:
+                cuadro()
+        # el limite de «la toma entera fuera» (_organizar): si los cuadros saltados pueden cambiarlo, se miran tambien
+        limite = None if par[1] in accidentales else (
+            PARTE_MALA_TOMA if d.get("dur", 0.0) <= TOMA_CORTA_S else PARTE_MALA_LARGA)
+        previos = d["ia"].get("instantes") if d["ia"].get("instantes_v", 0) >= vision_ia.INSTANTES_V else None
+        if not ligera_sola and d["ia"].get("instantes_por") == "ligera":
+            previos = None                        # (30-nov) lo de la vista ligera no vale como «ya visto» por la grande
+        return d, vision_ia.instantes(par[1], d.get("dur", 0.0), log, fuera.get(par[1]), limite, par[0] == "dron",
+                                      previos, cuadro)
+    # las largas primero: asi no queda una sola al final mientras las demas ya terminaron
+    largos = sorted(largos, key=lambda p: -cache[_clave(p[1])].get("dur", 0.0))
+    usa_clip = False
+    try:                                          # (30-nov, revision) el motor CLIP es de la IA de las tomas Y de la
+        import ia_tomas                           # vista ligera: no se apaga mientras alguna lo use
+        ia_tomas.usar()
+        usa_clip = True
+    except Exception:
+        pass
+    try:
+        _instantes_en_pozo(cache, largos, una, log, vision_ia, repaso, ligera_sola, n_cuadros, t0)
+    finally:
+        if usa_clip:
+            ia_tomas.soltar()
+
+
+def _instantes_en_pozo(cache, largos, una, log, vision_ia, repaso, ligera_sola, n_cuadros, t0):
+    import time
+    n = 0
+    with ThreadPoolExecutor(vision_ia.TOMAS_A_LA_VEZ) as ex:
+        for n, (d, inst) in enumerate(ex.map(una, largos), 1):
+            if inst is not None:
+                if ligera_sola:
+                    d["ia"]["instantes_por"] = "ligera"
+                else:
+                    d["ia"].pop("instantes_por", None)
+                d["ia"]["instantes"] = inst
+                d["ia"]["instantes_v"] = vision_ia.INSTANTES_V
+                if repaso:                           # (las personas ya se sabian: no hace falta volver)
+                    d["ia"]["medidas_v"] = MEDIDAS_V
+                _incrustar(d)
+            _punto_de_guardado(cache)
+    log("  IA revisión %d/%d  cuadros" % (n_cuadros, n_cuadros))
+    cuadros = [x for _, r in largos for x in (cache[_clave(r)]["ia"].get("instantes") or [])]
+    saltados = sum(1 for x in cuadros if len(x) > 3 and x[2] is None and x[3] == vision_ia.SIN_MIRAR)
+    cuadros = [x for x in cuadros if len(x) < 3 or x[2] is not None]
+    claves = sum(1 for x in cuadros if set(x[1]) & {"beso", "anillos", "votos", "primer_baile", "pastel", "brindis",
+                                                       "entrada"})
+    malos = {}
+    for x in cuadros:
+        if x[2] is False and len(x) > 3:                  # (en el dron, la falta de caras no cuenta en el armado)
+            malos[x[3]] = malos.get(x[3], 0) + 1
+    log("La IA local revisó %d cuadros en %.0f s%s: %d momentos clave; no sirven %d (%s)." % (
+        len(cuadros), time.time() - t0,
+        " (otros %d ya estaban fuera por las medidas y no hizo falta)" % saltados if saltados else "",
+        claves, sum(malos.values()),
+        ", ".join("%s %d" % (vision_ia.MOTIVOS.get(k, k), v) for k, v in sorted(malos.items(), key=lambda kv: -kv[1]))
+        or "ninguno"))
+    if cuadros and not ligera_sola:
+        vision_ia.aviso_memoria(log, (time.time() - t0) / len(cuadros))
+    r = vision_ia.resumen_vista()
+    if r:
+        log(r)
+
+
+def _en_orden(seq, prohibidos=()):
+    """Momentos de una secuencia en el orden del dia (MAQUILLAJE -> IGLESIA -> FIESTA, sin volver atras) que menos
+    contradicen a la IA: contradecir lo que la IA vio cuesta 1; cambiar el momento por hora/color de una toma que la IA no
+    vio (o no supo), 0,3. Asi una toma suelta mal vista («hombre de traje» en plena fiesta = preparativos) o que la IA no
+    sabe (el dron sobre la iglesia, una foto) toma el momento de las de alrededor."""
+    n, K = len(seq), len(MOMENTOS)
+    if not n:
+        return []
+    costo = []
+    for it in seq:
+        ia = (it.get("ia") or {}).get("momento")
+        if ia in MOMENTOS:
+            fila = [0.0 if ia == m else 1.0 for m in MOMENTOS]
+        else:
+            fila = [0.0 if it.get("momento") == m else 0.3 for m in MOMENTOS]
+        costo.append([c + (5.0 if m in prohibidos else 0.0) for c, m in zip(fila, MOMENTOS)])
+    dp = [costo[0][:]]
+    atras = [[0] * K]
+    for i in range(1, n):
+        fila, desde = [], []
+        for k in range(K):
+            j = min(range(k + 1), key=lambda j: (dp[i - 1][j], j != k))       # empate: seguir en el mismo momento
+            fila.append(dp[i - 1][j] + costo[i][k])
+            desde.append(j)
+        dp.append(fila)
+        atras.append(desde)
+    k = min(range(K), key=lambda k: dp[-1][k])
+    out = [0] * n
+    for i in range(n - 1, -1, -1):
+        out[i] = k
+        k = atras[i][k]
+    return [MOMENTOS[k] for k in out]
+
+
+SONIDO_CONTRA = 3           # tomas que la IA vio en otro momento para dudar de una hora sacada por el sonido
+
+
+def _sonido_desmentido(items):
+    """(26-nov, VISTO en la boda del 14-nov) Una camara puesta en hora por el SONIDO (_sincronizar_por_audio) con un
+    desfase falso: 2 coincidencias casuales la dejaron 2 h 17 min tarde, y 4 tomas en las que la IA ve maquillaje y el
+    vestido cayeron en plena misa; el orden del dia las paso a IGLESIA y entraron al capitulo de la ceremonia. (La
+    prueba: «el novio entrega el ramo» en esa camara a las 14:57 y en el iPhone a las 12:39.)
+    Si con esa hora el orden del dia contradice a la IA en SONIDO_CONTRA tomas o mas de la camara, y en su propio orden
+    (el de su reloj, que corre bien aunque marque otra fecha) contradice al menos SONIDO_CONTRA menos, la hora del
+    sonido no vale: la camara vuelve a «dudoso» y _segun_lo_que_ve la reparte por lo que se ve, en su orden."""
+    avisos = []
+    por_sonido = [i for i in items if i.get("reloj") == "audio" and i["tipo"] != "foto"]
+    for camara, g in _grupos(por_sonido).items():
+        if sum(1 for i in g if (i.get("ia") or {}).get("momento") in MOMENTOS) < SONIDO_CONTRA:
+            continue
+        suyas = {id(i) for i in g}
+
+        def contra(seq):
+            return sum(1 for it, m in zip(seq, _en_orden(seq)) if id(it) in suyas
+                       and (it.get("ia") or {}).get("momento") in MOMENTOS and it["ia"]["momento"] != m)
+        juntas = contra(sorted([i for i in items if i.get("reloj") != "dudoso"], key=lambda i: i["hora"]))
+        sola = contra(sorted(g, key=lambda i: (i.get("hora_camara") or i["hora"], i["nombre"])))
+        if juntas >= SONIDO_CONTRA and juntas - sola >= SONIDO_CONTRA:
+            for i in g:
+                i["reloj"] = "dudoso"
+            avisos.append("%s: la hora que saqué por el sonido no cuadra con lo que se ve (%d tomas quedaban en otro "
+                          "momento): la ordené por lo que se ve." % (camara, juntas))
+    return avisos
+
+
+def _segun_lo_que_ve(items, fecha):
+    """(1.5.7) Lo que ve la IA local manda sobre la hora y el color (que siempre repartian tres momentos, aunque el evento
+    no tuviera maquillaje). Las tomas que la IA no sabe (OTRO) y tienen el reloj dudoso toman el momento de sus vecinas.
+    Las de reloj dudoso que cambian de momento se reparten de nuevo dentro de su momento, en el mismo orden."""
+    if not any((i.get("ia") or {}).get("momento") in MOMENTOS for i in items):
+        return
+    # en orden: las de reloj bueno por su hora (todas las camaras juntas); las de reloj dudoso, en el orden de su camara
+    confiables = sorted([i for i in items if i.get("reloj") != "dudoso"], key=lambda i: i["hora"])
+    dud = [i for i in items if i.get("reloj") == "dudoso"]
+    secuencias = [confiables] if confiables else []
+    for g in _grupos(dud).values():
+        sin_hora = g[0].get("origen_hora") == "archivo"
+        secuencias.append(sorted(g, key=lambda i: _numero(i["nombre"]) if sin_hora else (i.get("hora_camara") or i["hora"],
+                                                                                        i["nombre"])))
+    # si la IA vio casi todo y NO vio preparativos (maquillaje, vestido, traje), el evento no los tiene: no se fuerzan
+    # (antes siempre habia tres momentos y la ceremonia acababa como MAQUILLAJE)
+    # (cuentan los preparativos que el orden del dia CONFIRMA: una toma suelta de la fiesta que la IA creyo «traje» no)
+    resultado = [_en_orden(seq) for seq in secuencias]
+    confirmados = any(m == "MAQUILLAJE" and (it.get("ia") or {}).get("momento") == "MAQUILLAJE"
+                      for seq, ms in zip(secuencias, resultado) for it, m in zip(seq, ms))
+    if not confirmados and sum(1 for i in items if (i.get("ia") or {}).get("v")) >= 0.6 * len(items):
+        resultado = [_en_orden(seq, ("MAQUILLAJE",)) for seq in secuencias]
+    for seq, ms in zip(secuencias, resultado):
+        for it, m in zip(seq, ms):
+            ia = (it.get("ia") or {}).get("momento")
+            it["por"] = "ia" if ia == m else ("ia (orden del dia)" if ia in MOMENTOS or it["momento"] != m else it.get("por"))
+            it["momento"] = m
+    dud.sort(key=lambda i: i["hora"])
+    rango = {}
+    for m in MOMENTOS:
+        ms = sorted(_min(i["hora"], fecha) for i in items if i.get("reloj") != "dudoso" and i["momento"] == m)
+        if ms:
+            rango[m] = (ms[len(ms) // 10], ms[(len(ms) * 9) // 10])
+    sinteticos = {"MAQUILLAJE": (10 * 60, 13 * 60), "IGLESIA": (13 * 60 + 30, 15 * 60), "FIESTA": (16 * 60, 23 * 60)}
+    for m in MOMENTOS:
+        sel = [i for i in dud if i["momento"] == m]
+        lo, hi = rango.get(m) or sinteticos[m]
+        for n, it in enumerate(sel):
+            x = lo + (hi - lo) * (n + 0.5) / len(sel)
+            it["hora"] = (datetime.datetime.combine(fecha, datetime.time()) +
+                          datetime.timedelta(minutes=x)).isoformat(timespec="seconds")
+
+
+def renombrar_cache(cambios):
+    """(1.5.7) Los archivos se renombraron en su sitio [(ruta_vieja, ruta_nueva)]: lo ya medido sigue valiendo (la clave
+    es nombre|tamaño), asi no se vuelve a leer ningun video. Devuelve cuantos paso."""
+    try:
+        with open(_cache_ruta(), encoding="utf-8") as f:
+            todo = json.load(f)
+    except Exception:
+        return 0
+    cache = todo.get("cache", {})
+    n = 0
+    for viejo, nuevo in cambios:
+        try:
+            tam = os.path.getsize(nuevo)
+        except OSError:
+            continue
+        kv, kn = "%s|%d" % (os.path.basename(viejo), tam), "%s|%d" % (os.path.basename(nuevo), tam)
+        if kv in cache and kv != kn:
+            d = cache.pop(kv)
+            d.setdefault("nombre_original", os.path.basename(viejo))
+            d["ruta"], d["nombre"] = nuevo, os.path.basename(nuevo)
+            cache[kn] = d
+            n += 1
+    todo["cache"] = cache
+    _guardar_json(_cache_ruta(), todo)
+    return n
 
 
 def _organizar(cache, lista, base, log):
@@ -1332,19 +2969,54 @@ def _resumen_log(items, log):
             sum(1 for i in vids if i["tipo"] == "dron"), sum(i["dur"] for i in vids) / 60.0))
 
 
+VIDEOS_A_LA_VEZ = None        # (30-nov) el modo liviano lo baja a 2 (rendimiento.aplicar); None = segun los nucleos
+
+
 def analizar(base=DEF_BASE, log=print, hilos=4):
+    try:                                        # (30-nov) equipo chico: sin Gemma, menos cuadros y nucleos libres
+        import rendimiento
+        rendimiento.aplicar(log)
+        if rendimiento.liviano():
+            rendimiento.bajar_hilo()            # este hilo de trabajo tambien, por debajo de la ventana
+            hilos = min(hilos, 2)
+    except Exception:
+        pass
     lista = listar(base)
+    if listar.de_plantilla:
+        log("AVISO: %d video%s de PLANTILLA entre el material (%s): no se usa%s como toma%s del evento. Un video de "
+            "plantilla se sube en Plantillas o en Tráilers, no en el material." % (
+                len(listar.de_plantilla), "" if len(listar.de_plantilla) == 1 else "s",
+                ", ".join(os.path.basename(r) for r in listar.de_plantilla[:4]),
+                "" if len(listar.de_plantilla) == 1 else "n", "" if len(listar.de_plantilla) == 1 else "s"))
     if not lista:
-        log("No hay material en 1 MATERIAL (FOTOS, VIDEOS, DRON).")
+        log("No hay material: suelta la carpeta del evento (fotos JPG y videos).")
         return {"fecha": None, "items": [], "huella": "", "clasificacion": {}, "avisos": [], "camaras": []}
     os.makedirs(rutas.ANALISIS, exist_ok=True)
     cache = _leer_cache()
+    recuperadas = 0
+    if not os.environ.get("TRAILER_SIN_RECUPERAR"):          # (1.8.2) las pruebas «desde cero» no lo recuperan
+        recuperadas = _leer_fichas(cache)   # (17-nov) el analisis que viaja con el material («.trailer» en su carpeta)
+        recuperadas += _leer_incrustados(cache, lista)      # y el incrustado en cada archivo
+    if recuperadas:
+        log("Recuperé el análisis de %d archivos (va guardado junto al material): no se vuelven a analizar."
+            % recuperadas)
     for _, r in lista:                  # la ruta guardada sigue al archivo
         if _clave(r) in cache:
             cache[_clave(r)]["ruta"] = r
     if Image is None:
         log("Aviso: falta Pillow (python -m pip install pillow): las fotos se ordenan por fecha de archivo.")
-    faltan = [(t, r) for t, r in lista if cache.get(_clave(r), {}).get("v", 1) < VERSION or cache[_clave(r)].get("error")]
+    faltan = [(t, r) for t, r in lista if cache.get(_clave(r), {}).get("v", 1) < VERSION or cache[_clave(r)].get("error")
+              # (1.8.2) los verticales medidos aplastados (192x108): solo se vuelve a medir la imagen
+              or (t != "foto" and cache[_clave(r)].get("horizontal") is False
+                  and not cache[_clave(r)].get("medida_vertical"))
+              # (1-dic) los HDR medidos sin convertir: se mide otra vez la imagen, ya convertida a Rec.709 (hdr.py)
+              or (t != "foto" and cache[_clave(r)].get("hdr") == "HLG" and not cache[_clave(r)].get("en709")
+                  and _hdr_lut())]
+    if not faltan:
+        # (18-nov, la persona: «si ya están analizados, que diga videos ya analizados y ya va a ser más rápido para
+        # aplicar las plantillas») se dice claro, y el armado pasa directo a las plantillas
+        n_v, n_f = sum(1 for t, _ in lista if t != "foto"), sum(1 for t, _ in lista if t == "foto")
+        log("Material YA ANALIZADO: %d videos y %d fotos (no se vuelven a analizar): directo a las plantillas." % (n_v, n_f))
     if faltan:
         nuevos = sum(1 for _, r in faltan if _clave(r) not in cache)
         log("Analizando %d archivos%s (de %d)..." % (
@@ -1353,6 +3025,7 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         candado = threading.Lock()
 
         def uno(par):
+            rutas.revisar_parada()                # (1.6.0) «Cancelar»: lo que falta ni empieza
             previo = cache.get(_clave(par[1]))
             try:
                 d = _analizar_archivo(par[0], par[1], previo if previo and not previo.get("error") else None)
@@ -1369,11 +3042,100 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         with ThreadPoolExecutor(hilos) as ex:
             for r, d in ex.map(uno, fotos):
                 cache[_clave(r)] = d
-        with ThreadPoolExecutor(3) as ex:          # los videos pesan: 3 a la vez
+                _incrustar(d)
+        # los videos pesan: 3 a la vez, o mas si la PC tiene nucleos de sobra (hasta 6: el disco y el decodificador de
+        # la GPU tambien tienen limite)
+        with ThreadPoolExecutor(VIDEOS_A_LA_VEZ or max(3, min(6, (os.cpu_count() or 4) // 2))) as ex:
             for r, d in ex.map(uno, videos):
                 cache[_clave(r)] = d
+                _incrustar(d)                    # cada video, en cuanto se analiza
+                _punto_de_guardado(cache)
+        _punto_de_guardado(cache, True)
+    _nombres_originales(cache)
+    try:                                        # (1.8.2) el ruido de cada video, en el procesador mientras la IA usa la GPU
+        import ruido_tomas
+        n_r = ruido_tomas.adelantar([(r, (cache.get(_clave(r)) or {}).get("dur")) for t, r in lista if t != "foto"
+                                     and not (cache.get(_clave(r)) or {}).get("error")])
+        if n_r:
+            log("Midiendo el ruido de %d videos en segundo plano (para limpiar y elegir las tomas limpias)." % n_r)
+    except Exception as ex:
+        log("Aviso: no se pudo medir el ruido en el análisis (%s)" % ex)
+    ver_caras = _caras(cache, lista, log)       # (18-nov) las personas, con la IA propia, a la vez que lo demas
+    oir = _oir(cache, lista, log)               # (1.5.9) el oido (CPU) escucha mientras la IA local (GPU) mira
+    ver_tomas = _ia_tomas(cache, lista, log)    # (30-nov) belleza, momentos clave y emocion (CLIP + HSEmotion)
+    _ver_con_ia(cache, lista, log)
+    try:                                        # (1.6.0) ojos abiertos en las candidatas a la foto final y la intro
+        _miradas_con_ia(cache, lista, log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudo revisar la mirada de las fotos (%s)" % ex)
+    if oir:
+        if oir.is_alive():
+            log("El oído termina de escuchar...")
+        oir.join()
+    if ver_tomas:
+        if ver_tomas.is_alive():
+            log("La IA de las tomas termina de mirar...")
+        ver_tomas.join()
+    try:                                        # (1-dic) que se ve en cada foto (Florence-2): una vez, queda en el cache
+        import florence
+        fotos_f = [(cache[_clave(r)], r) for t, r in lista if t == "foto" and _clave(r) in cache]
+        florence.describir(fotos_f, log)
+        florence.traducir(fotos_f, log)              # (1-dic) al español con Qwen3, si estan las IAs de esta PC
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: Florence-2 no pudo describir las fotos (%s)." % ex)
+    try:                                        # (1-dic) que pasa en cada tramo de los videos (X-CLIP): una vez
+        import acciones
+        acciones.analizar([(cache[_clave(r)], r) for t, r in lista if t != "foto" and _clave(r) in cache], log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: X-CLIP no pudo mirar las acciones de los videos (%s)." % ex)
+    try:                                        # (30-nov) sin la IA grande, el momento de cada toma por lo aprendido
+        _momento_ligero(cache, lista, log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudo estimar el momento con la vista ligera (%s)." % ex)
+    if ver_caras is not None:
+        if ver_caras["hilo"].is_alive():
+            log("Terminando de reconocer a las personas...")
+        ver_caras["hilo"].join()
+        try:
+            if ver_caras.get("personas") is not None:
+                import caras
+                caras.guardar_personas(ver_caras["items"], ver_caras["personas"])
+        except Exception as ex:
+            log("Aviso: no se pudieron guardar las personas reconocidas (%s): las reconocerá DaVinci." % ex)
+    try:                                        # (23-nov) con las personas ya sabidas: lo que la IA se salto y ya cuenta
+        _repasar_saltados(cache, lista, log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudieron repasar los cuadros que la IA se saltó (%s)." % ex)
+    _punto_de_guardado(cache, True)             # por si lo que sigue falla: lo analizado ya esta a salvo
     cache, res = _organizar(cache, lista, base, log)
+    try:                                        # (18-nov) lo entendido de cada video, escrito dentro del archivo
+        # (2-dic, la persona: «si ya abrió, que rápido lo arme… tarda bastante en pensar qué hacer»; MEDIDO: cada
+        # reintento reescribía 158 archivos, 8 s, y DaVinci volvía a poner sus metadatos, 15 s) al CONTINUAR un armado
+        # no se reescriben: quedan para el próximo armado nuevo
+        if SIN_METADATOS.get("si"):
+            raise StopIteration
+        if _metadatos_visibles(cache, res.get("items") or [], log, res.get("fecha")):
+            res["huella"] = huella(base)        # cambio el tamaño de esos archivos
+    except StopIteration:
+        pass
+    except Exception as ex:
+        log("Aviso: no se pudieron escribir los metadatos en los videos (%s)" % ex)
     _guardar(cache, res)
+    _guardar_fichas(cache)
+    try:
+        os.remove(_parcial_ruta())
+    except OSError:
+        pass
     if res["items"]:
         _resumen_log(res["items"], log)
     return res
@@ -1393,8 +3155,63 @@ def reclasificar(base=DEF_BASE, log=print):
 CAMPOS_VENTANA = ("nombre", "tipo", "hora", "dur", "momento", "por", "tramos", "descartar", "horizontal")
 
 
+_FALTAN = {"t": 0.0, "r": None}
+
+
+def cuantos_faltan(base=DEF_BASE):
+    """(videos sin analizar todavia, videos en total) de lo que hay ahora, contando tambien el analisis que viaja con
+    el material (la ficha «.trailer» de cada carpeta). Rapido (no abre los videos); se recuerda 20 s.
+
+    (18-nov, la persona: «metí la carpeta de mis tomas y me dice que va a tardar 80 minutos, pero si ya lo analizó
+    debería salirme videos ya analizados») La cuenta de «estará listo en» suponia que TODO estaba sin analizar."""
+    import time
+    # se recuerda 20 s, pero solo para LAS MISMAS carpetas: al soltar unas nuevas la ventana pregunto un instante
+    # antes de que quedaran añadidas (0 videos), se guardo ese «nada» y el tiempo salio otra vez con todo por analizar
+    try:
+        llave = tuple(sorted(os.path.normcase(r) for r in rutas.fuentes()))
+    except Exception:
+        llave = ()
+    if _FALTAN["r"] is not None and _FALTAN.get("llave") == llave and _FALTAN["r"][1] \
+            and time.time() - _FALTAN["t"] < 20:
+        return _FALTAN["r"]
+    _FALTAN["llave"] = llave
+    cache = _leer_cache()
+    try:
+        _leer_fichas(cache)
+    except Exception:
+        pass
+    total = faltan = 0
+    for tipo, ruta in listar(base):
+        if tipo == "foto":
+            continue
+        total += 1
+        try:
+            d = cache.get(_clave(ruta)) or {}
+        except OSError:
+            d = {}
+        ia = d.get("ia") or {}
+        if d.get("error") or d.get("v", 0) < VERSION or not (ia.get("escena") is not None and ia.get("instantes_v")):
+            faltan += 1
+    _FALTAN["t"], _FALTAN["r"] = time.time(), (faltan, total)
+    return faltan, total
+
+
+def _item_ventana(i):
+    """Lo que la ventana pinta de un archivo. (18-nov) Faltaban la ruta, lo que vio la IA y el oido: Material decia
+    «IA 0/129», las miniaturas salian negras y la Linea del dia no marcaba los momentos clave."""
+    d = {c: i[c] for c in CAMPOS_VENTANA + ("ruta", "audio_pista") if c in i}
+    ia = i.get("ia") or {}
+    if ia:
+        d["ia"] = {"escena": ia.get("escena", ""),
+                   "instantes": [[x[0], x[1], x[2]] for x in ia.get("instantes") or [] if len(x) > 2]}
+    o = i.get("oido") or {}
+    if o.get("paso"):
+        d["oido"] = {"paso": o["paso"], "ventana": o.get("ventana", o["paso"]), "aplausos": o.get("aplausos") or []}
+    return d
+
+
 def _ventana_ruta():
-    return os.path.join(rutas.ANALISIS, "material_ventana.json")
+    return os.path.join(rutas.ANALISIS, "material_ventana2.json")
 
 
 def leer_ultimo():
@@ -1415,7 +3232,7 @@ def leer_ultimo():
     except Exception:
         return {}
     res = {k: j.get(k) for k in ("fecha", "avisos", "camaras", "momentos", "huella")}
-    res["items"] = [{c: i[c] for c in CAMPOS_VENTANA if c in i} for i in j.get("items") or []]
+    res["items"] = [_item_ventana(i) for i in j.get("items") or []]
     try:
         tmp = ligero + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:

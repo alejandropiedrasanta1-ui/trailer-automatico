@@ -7,9 +7,259 @@ terminen, mostrando el avance.  Uso:  python renderizar.py ["XV 2026-11-07"]
 import os
 import sys
 import time
+import subprocess
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))   # PROGRAMA/nucleo: rutas pone las demas carpetas
 import motor  # noqa: E402
+
+RENDER_TRABADO_S = float(os.environ.get("TRAILER_RENDER_TRABADO_S", 20))   # (2-dic) vigilante: ver correr()
+RENDER_MIRAR_S = 1.0          # (2-dic) era 5 s: cada video terminado pasa a masterizarse hasta 4 s antes
+RENDER_QUIETO_S = 300      # 5 min sin que suba ni un 1 % NI crezca el archivo: DaVinci pegado (lo normal: ~1 % cada 5-30 s).
+#                            (1.8.7, NUESTRA BODA: el de 30 min se quedo en 6 % con la memoria de video llena) 5 min
+
+
+def _davinci_abierto():
+    import subprocess
+    try:
+        if os.name == "nt":
+            r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"], capture_output=True, text=True,
+                               timeout=20, creationflags=motor.rutas.SIN_VENTANA)
+            return "Resolve.exe" in r.stdout
+        return subprocess.run(["pgrep", "-x", "Resolve"], capture_output=True, timeout=20).returncode == 0
+    except Exception:
+        return False
+
+
+def _reiniciar_davinci(resolve, project, log=print, espera_s=120):
+    """Guarda el proyecto (nunca «Untitled Project»: saca un cuadro y la API se cuelga), cierra DaVinci y espera a que
+    salga. Abrirlo de nuevo es de motor.conectar_resolve."""
+    try:
+        if project is not None and project.GetName() != "Untitled Project":
+            resolve.GetProjectManager().SaveProject()
+    except Exception:
+        pass
+    try:
+        resolve.Quit()
+    except Exception:
+        pass
+    t0 = time.time()
+    while _davinci_abierto() and time.time() - t0 < espera_s:
+        time.sleep(3)
+        # (1.8.7, NUESTRA BODA) con un render pegado, al cerrar DaVinci pregunta «Continuar tareas / Cancelar tareas y
+        # salir» y se queda esperando: el proyecto YA se guardo arriba, asi que a los 45 s se cierra a la fuerza
+        if time.time() - t0 > 45 and _cerrar_a_la_fuerza(log):
+            break
+    if _davinci_abierto():
+        raise RuntimeError("DaVinci no se cerró")
+    time.sleep(3)
+
+
+def _cerrar_a_la_fuerza(log=print):
+    """(1.8.7) DaVinci con su cuadro «Mensaje» (las tareas pendientes al salir) no se cierra solo: se termina el
+    proceso (el proyecto ya esta guardado). True si lo cerro."""
+    try:
+        import motor as _m
+        if "Mensaje" not in (_m.dialogos_resolve() or []):
+            return False
+        log("DaVinci se quedó preguntando por sus tareas al cerrar: lo cierro (el proyecto ya está guardado).")
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/IM", "Resolve.exe", "/F"], capture_output=True, timeout=30,
+                           creationflags=motor.rutas.SIN_VENTANA)
+        else:
+            subprocess.run(["pkill", "-9", "-x", "Resolve"], capture_output=True, timeout=30)
+        time.sleep(5)
+        return True
+    except Exception:
+        return False
+
+
+def _registro_davinci():
+    if os.name == "nt":
+        return os.path.join(os.environ.get("APPDATA", ""), "Blackmagic Design", "DaVinci Resolve", "Support", "logs",
+                            "davinci_resolve.log")
+    return os.path.expanduser("~/Library/Application Support/Blackmagic Design/DaVinci Resolve/logs/davinci_resolve.log")
+
+
+def _motivo_fallo(desde, ruta=None):
+    """(lo que DaVinci dice del render que fallo, [fuentes que le faltan]) leido del final de SU registro, solo lo
+    escrito despues de `desde` (time.time() al empezar el render). ("", []) si no dice nada o no se puede leer.
+    En el registro: «Render Error: error message: ..., error string: <motivo>» y «Texto 2 : Could not find font:
+    LEMON MILK: Light» (una linea por cuadro: se cuentan una vez)."""
+    import re
+    import datetime
+    motivo, fuentes = "", []
+    try:
+        ruta = ruta or _registro_davinci()
+        with open(ruta, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 400000))
+            lineas = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return motivo, fuentes
+    limite = datetime.datetime.fromtimestamp(desde - 5.0)
+    for l in lineas:
+        m = re.search(r"\| (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ \| (.*)$", l)
+        if not m:
+            continue
+        try:
+            if datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S") < limite:
+                continue
+        except ValueError:
+            continue
+        texto = m.group(2)
+        f = re.search(r"Could not find font: (.+)$", texto)
+        if f:
+            nombre = " ".join(x.strip() for x in f.group(1).split(":") if x.strip())
+            if nombre not in fuentes:
+                fuentes.append(nombre)
+        e = re.search(r"Render Error:.*error string: (.+)$", texto)
+        if e:
+            motivo = e.group(1).strip()
+    return motivo, fuentes
+
+
+_ES_VIDEO = (".mov", ".mp4", ".m4v", ".mxf", ".mts", ".avi", ".mkv", ".braw", ".insv", ".lrv")
+
+
+def _clip_en(tl, cuadro):
+    """El clip de material que se VE en ese cuadro de la línea: el de la pista de video más alta que no sea un título,
+    un generador ni una capa de luz (modo de fusión distinto de Normal)."""
+    for pista in range(int(tl.GetTrackCount("video") or 0), 0, -1):
+        for it in tl.GetItemListInTrack("video", pista) or []:
+            if not (it.GetStart() <= cuadro < it.GetEnd()):
+                continue
+            try:
+                mpi = it.GetMediaPoolItem()
+                if mpi is None or int(it.GetProperty("CompositeMode") or 0) != 0:
+                    continue
+                # (PROBADO en DaVinci) el PNG del texto de la plantilla («TEXTO PLANTILLA») también es un clip con
+                # material y modo Normal: solo vale un VIDEO
+                if not (mpi.GetClipProperty("File Path") or "").lower().endswith(_ES_VIDEO):
+                    continue
+            except Exception:
+                continue
+            return it
+    return None
+
+
+def _puede_venir_al_reves(it):
+    """(1.9.28) ¿Este clip puede verse al reves sin culpa del armado? Si el archivo trae rotacion de 180 (celular de
+    cabeza) o el analisis de lo que se ve dijo 180. Si no se puede saber, True (como antes)."""
+    try:
+        mpi = it.GetMediaPoolItem()
+        ruta = mpi.GetClipProperty("File Path") if mpi else ""
+        if not ruta or not os.path.isfile(ruta):
+            return True
+        import json as _json
+        import subprocess as _sp
+        r = _sp.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                     "stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
+                    capture_output=True, text=True, timeout=30, creationflags=getattr(motor.rutas, "SIN_VENTANA", 0))
+        j = _json.loads(r.stdout or "{}")
+        for st in j.get("streams") or []:
+            for sd in st.get("side_data_list") or []:
+                if abs(int(float(sd.get("rotation") or 0))) % 360 == 180:
+                    return True
+            if abs(int(float((st.get("tags") or {}).get("rotate") or 0))) % 360 == 180:
+                return True
+        try:
+            import analizar_material as am
+            for x in am.leer_ultimo().get("items") or []:
+                if os.path.normcase(x.get("ruta") or "") == os.path.normcase(ruta):
+                    return x.get("girar") == 180
+        except Exception:
+            pass
+        return False
+    except Exception:
+        return True
+
+
+def _girar_180(it, volver=None):
+    """Gira el clip media vuelta (o lo deja en `volver`). Devuelve el ángulo que tenía."""
+    antes = float(it.GetProperty("RotationAngle") or 0.0)
+    nuevo = antes + 180.0 if volver is None else volver
+    while nuevo > 180.0:
+        nuevo -= 360.0
+    while nuevo <= -180.0:
+        nuevo += 360.0
+    it.SetProperty("RotationAngle", nuevo)
+    return antes
+
+
+def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, terminar, evento):
+    """Gira en la línea las tomas que el video terminado enseña boca abajo y renderiza otra vez SOLO esos videos."""
+    por_linea ={j["TimelineName"]: j for j in jobs}
+    for nombre, tramos in list(al_reves.items()):
+        j, ruta = por_linea.get(nombre), rutas_v.get(nombre)
+        if not j or not ruta or not any(g == 180 for _, _, g in tramos):
+            continue
+        girados = []
+        with motor.CANDADO:
+            r = motor.conectar_resolve(log)
+            p = r.GetProjectManager().GetCurrentProject()
+            tl = next((p.GetTimelineByIndex(i) for i in range(1, p.GetTimelineCount() + 1)
+                       if p.GetTimelineByIndex(i).GetName() == nombre), None)
+            if tl is None:
+                continue
+            p.SetCurrentTimeline(tl)                  # los cambios de clips, solo en la línea activa
+            time.sleep(1.0)
+            fps = float(tl.GetSetting("timelineFrameRate") or 30.0)
+            inicio = int(j.get("MarkIn") or 0) or tl.GetStartFrame()
+            vistos = set()
+            for a, b, g in tramos:
+                if g != 180:
+                    continue
+                it = _clip_en(tl, inicio + int(round((a + b) / 2.0 * fps)))
+                if it is None or (it.GetStart(), it.GetName()) in vistos:
+                    continue
+                if not _puede_venir_al_reves(it):
+                    # (1.9.28, MEDIDO en la boda 14-nov: el pastel con muñequitos de VIDEO 087 salio «boca abajo» en el
+                    # 1 y el 30 min, se giro y quedo DE CABEZA; el archivo esta derecho de principio a fin) solo se gira
+                    # lo que PUEDE venir al reves: el celular que marca -180 (DaVinci no lo aplica) o lo que el
+                    # analisis midio girado. Lo demas, solo el aviso
+                    vistos.add((it.GetStart(), it.GetName()))
+                    log("Aviso: %s parece al revés en %d:%02d pero el archivo está derecho: no lo giro (revísalo)." % (
+                        it.GetName(), int(a // 60), int(a % 60)))
+                    continue
+                vistos.add((it.GetStart(), it.GetName()))
+                # (1.9.28) el TRAMO entero del plano en segundos del video: para saber despues si sigue marcado
+                p0 = (it.GetStart() - inicio) / fps
+                p1 = (it.GetEnd() - inicio) / fps
+                girados.append((it, _girar_180(it), (p0, p1)))
+                log("TOMA AL REVÉS: giro «%s» (%d:%02d) en %s y renderizo ese video otra vez." % (
+                    it.GetName(), int(a // 60), int(a % 60), nombre))
+            if not girados:
+                continue
+            r.OpenPage("deliver")
+            if not correr([j["JobId"]]):
+                log("AVISO: la toma ya está girada en la línea de %s, pero DaVinci no empezó el render: pulsa "
+                    "«Renderizar lo editado»." % nombre)
+                continue
+        revisar_imagen.pop(nombre, None)
+        al_reves.pop(nombre, None)
+        terminar(nombre, ruta)                        # masteriza y revisa de nuevo (vuelve a llenar al_reves[nombre])
+        siguen = [t for t in al_reves.get(nombre, []) if t[2] == 180]
+        # (1.9.28, MEDIDO en el de 30 min de la boda 14-nov: el pastel con figuritas con cara salio «boca abajo» 23:38-23:42,
+        # se giro, y despues salio marcado 23:42-23:47, el MISMO plano; como solo se miraba ±1 s del primer aviso, quedo
+        # girado y de cabeza en el video) si DESPUES del giro algo de ese plano sigue marcado, la medida no es de fiar:
+        # vuelve a como estaba
+        mal = [(it, antes) for it, antes, (p0, p1) in girados
+               if any(x <= p1 + 0.5 and p0 - 0.5 <= y for x, y, _ in siguen)]
+        if mal:                                       # girada sigue «al revés»: la medida falló; vuelve a como estaba
+            with motor.CANDADO:
+                r = motor.conectar_resolve(log)
+                for it, antes in mal:
+                    _girar_180(it, antes)
+                log("AVISO: %s sigue viéndose al revés después de girarla: la dejo como estaba y queda marcada." % nombre)
+                r.OpenPage("deliver")
+                correr([j["JobId"]])
+            terminar(nombre, ruta)
+        else:
+            log("%s: toma al revés corregida." % nombre)
+    with motor.CANDADO:                               # DaVinci vuelve a quedar en Edición con la línea del evento
+        r = motor.conectar_resolve(log)
+        motor.dejar_editable(r, r.GetProjectManager().GetCurrentProject(), evento,
+                             [motor.rutas.etiqueta_de(j["TimelineName"]) for j in jobs])
 
 
 def renderizar(log=print, evento=None, progreso=None, solo=None):
@@ -22,36 +272,259 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         p = r.GetProjectManager().GetCurrentProject()
         jobs = [j for j in p.GetRenderJobList() or [] if evento and j.get("TimelineName", "").startswith(evento + " - ")]
         if solo:
-            jobs = [j for j in jobs if j["TimelineName"].split(" - ")[-1] in solo]
+            jobs = [j for j in jobs if motor.rutas.etiqueta_de(j["TimelineName"]) in solo]
+        # (19-nov, visto) dos trabajos de la misma linea (uno viejo, con su carpeta ya borrada por la persona) y DaVinci
+        # no empezaba ninguno: queda solo el ultimo de cada linea y su carpeta se crea si falta
+        ultimo = {}
+        for j in jobs:
+            ultimo[j.get("TimelineName")] = j
+        for j in jobs:
+            if ultimo.get(j.get("TimelineName")) is not j:
+                try:
+                    p.DeleteRenderJob(j["JobId"])
+                except Exception:
+                    pass
+        jobs = list(ultimo.values())
+        for j in jobs:
+            try:
+                if j.get("TargetDir"):
+                    os.makedirs(j["TargetDir"], exist_ok=True)
+            except OSError:
+                pass
         if not jobs:
             log("No hay trabajos de render para %s en la cola." % evento)
             return []
+        # (2-dic, VISTO: los 3 videos de la boda «Failed» —una letra que faltaba y títulos del pack más cortos que su
+        # animación— y DaVinci se reiniciaba para nada) antes de renderizar, cada línea con sus títulos arreglados
+        # (packs.arreglar_titulos, en la línea activa). Vale también para «Renderizar lo editado» y líneas viejas
+        try:
+            import packs
+            lineas = {p.GetTimelineByIndex(i).GetName(): p.GetTimelineByIndex(i)
+                      for i in range(1, p.GetTimelineCount() + 1)}
+            arreglados = 0
+            for j in jobs:
+                tl_j = lineas.get(j.get("TimelineName"))
+                if tl_j is not None:
+                    p.SetCurrentTimeline(tl_j)            # los cambios de clips, solo en la línea activa
+                    arreglados += packs.arreglar_titulos(tl_j, log)
+            if arreglados and not motor._sin_titulo(p.GetName()):
+                r.GetProjectManager().SaveProject()
+        except Exception as ex:
+            log("Aviso: no se pudieron revisar los títulos antes del render (%s)" % ex)
         tpl = [p.GetTimelineByIndex(i) for i in range(1, p.GetTimelineCount() + 1)
                if p.GetTimelineByIndex(i).GetName().startswith("TRAILER XV")]
         if tpl:                                   # el visor queda en la plantilla, no en el evento
             p.SetCurrentTimeline(tpl[0])
+        try:                                      # (19-nov) los proxies se hacen mientras DaVinci renderiza
+            import editable
+            editable.adelantar(p, log)
+        except Exception as ex:
+            log("Aviso: los proxies se haran despues del render (%s)" % ex)
         r.OpenPage("deliver")
         ids = [j["JobId"] for j in jobs]
         log("Renderizando %d timelines: %s" % (len(ids), ", ".join(j["TimelineName"] for j in jobs)))
         t0 = time.time()
-        if not p.StartRendering(ids, False):
+        # (18-nov, la persona: «necesito procesos más rápidos o en segundo plano») Cada video se TERMINA (audio a
+        # -14 LUFS, medida de la imagen, cuadros negros, oido) en cuanto sale del render, en un hilo, mientras DaVinci
+        # renderiza el siguiente: el de 1 min queda listo en su carpeta sin esperar a los largos y el final ya no suma
+        # el masterizado de todos. La revision con la IA de vista va despues del render (usa la tarjeta).
+        import masterizar
+        from concurrent.futures import ThreadPoolExecutor
+        revisar, revisar_audio, revisar_imagen, al_reves = {}, {}, {}, {}
+        post, en_post = ThreadPoolExecutor(1), {}
+
+        def terminar(nombre, ruta):
+            masterizar.masterizar(ruta, log)             # primero: reescribe el audio del archivo
+
+            # (1.9.38, la persona eligio «más rápido») las tres revisiones del video ya masterizado solo LEEN el
+            # archivo y no dependen una de otra: a la vez (antes en fila; el video queda «LISTO» con la mas lenta)
+            def imagen():
+                masterizar.verificar_imagen(ruta, log)   # mide saturacion y luz del video final
+                try:                                     # (1.6.0) cuadros negros o congelados
+                    return [s for s, _, _ in (masterizar.revisar_cortes(ruta, log) or [])]
+                except Exception as ex:
+                    log("Aviso: no se pudo revisar la imagen de %s (%s)" % (os.path.basename(ruta), ex))
+                    return []
+
+            def girada():                                # (1.9.10) tomas boca abajo o de lado en el video YA terminado
+                try:
+                    import orientacion
+                    return orientacion.revisar_video(ruta, log) or []
+                except Exception as ex:
+                    log("Aviso: no se pudo revisar si hay tomas al revés en %s (%s)" % (os.path.basename(ruta), ex))
+                    return []
+
+            def audio():                                 # (1.5.9) el oido: clics sueltos, huecos y saturacion
+                try:
+                    import oido
+                    return oido.revisar_audio(ruta, log) or []
+                except Exception as ex:
+                    log("Aviso: no se pudo revisar el audio de %s (%s)" % (os.path.basename(ruta), ex))
+                    return []
+            a_la_vez = 3
+            try:                                         # PC humilde (modo liviano): en fila, como antes
+                import rendimiento
+                if rendimiento.liviano():
+                    a_la_vez = 1
+            except Exception:
+                pass
+            with ThreadPoolExecutor(a_la_vez, thread_name_prefix="revisar_final") as tres:
+                f_img, f_gir, f_aud = tres.submit(imagen), tres.submit(girada), tres.submit(audio)
+                cortes, giradas, seg = f_img.result(), f_gir.result(), f_aud.result()
+            if cortes or giradas:
+                revisar_imagen[nombre] = sorted(set(cortes + [a for a, _, _ in giradas]))
+            if giradas:
+                al_reves[nombre] = giradas
+            if seg:
+                revisar_audio[nombre] = seg
+            log("LISTO: %s ya está terminado en su carpeta." % os.path.basename(ruta))
+            try:                                         # (1.9.40) si algo se corta despues, este ya no se repite
+                motor.marcar_renderizado(nombre, ruta)
+            except Exception:
+                pass
+
+        def recoger():
+            """Manda a terminar los videos que ya salieron del render."""
+            for j in jobs:
+                if j["TimelineName"] in en_post:
+                    continue
+                if (p.GetRenderJobStatus(j["JobId"]) or {}).get("JobStatus") != "Complete":
+                    continue
+                ruta = os.path.join(j.get("TargetDir", ""), j.get("OutputFilename", ""))
+                if os.path.exists(ruta) and os.path.getsize(ruta) > 0:
+                    en_post[j["TimelineName"]] = post.submit(terminar, j["TimelineName"], ruta)
+
+        def correr(cuales):
+            """Renderiza esos trabajos y espera. False si DaVinci no pudo ni empezar."""
+            if not p.StartRendering(cuales, False):
+                return False
+            ultimo = ""
+            # (1.8.0, auditoria) si el % no se mueve en RENDER_QUIETO_S, DaVinci se quedo pegado (NVENC, un clip roto):
+            # se detiene y los trabajos sin terminar van por el reintento y, si siguen, por el reinicio de DaVinci
+            visto, t_visto = -1.0, time.time()
+            pesos = {}
+            # (2-dic, «si se traba y no responde en 10 o 20 segundos reinicia») además del tope largo, el VIGILANTE: si
+            # en RENDER_TRABADO_S no sube el %, no crece el archivo Y DaVinci no usa procesador (< ¼ de núcleo) ni
+            # disco (< 1 MB/s), está pegado de verdad (un render lento —Speed Warp, UltraNR— sí gasta procesador y
+            # lee las tomas): se detiene ya y va por el reintento / reinicio de DaVinci de abajo
+            try:
+                import vigilante
+                mir = vigilante.quieto_davinci()
+            except Exception:
+                vigilante, mir = None, None
+            while p.IsRenderingInProgress():
+                if motor.rutas.PARAR.is_set():       # (1.6.0) «Cancelar»: se detiene el render en DaVinci
+                    p.StopRendering()
+                    log("Render detenido: lo pidió la persona.")
+                    raise motor.rutas.Detenido()
+                estado, total, crece = [], 0.0, False
+                for j in jobs:
+                    s = p.GetRenderJobStatus(j["JobId"]) or {}
+                    pct = float(s.get("CompletionPercentage", 0) or 0)
+                    total += pct if s.get("JobStatus") != "Complete" else 100.0
+                    estado.append("%s %s %d%%" % (motor.rutas.etiqueta_de(j["TimelineName"]), s.get("JobStatus", "?"), pct))
+                    # (20-nov, MEDIDO) 7 camaras lentas seguidas con Speed Warp en el de 30 min: ~1 cuadro por segundo,
+                    # mas de 5 min sin subir un 1 %, y se detenia un render que SI avanzaba. Ahora tambien cuenta que
+                    # crezca el archivo que DaVinci esta escribiendo (solo el del trabajo en curso: el masterizado de
+                    # uno ya terminado tambien reescribe su archivo).
+                    if s.get("JobStatus") == "Rendering":
+                        ruta_j = os.path.join(j.get("TargetDir", ""), j.get("OutputFilename", ""))
+                        try:
+                            tam_j = os.path.getsize(ruta_j)
+                        except OSError:
+                            tam_j = None
+                        if tam_j is not None:
+                            crece = crece or (ruta_j in pesos and tam_j != pesos[ruta_j])
+                            pesos[ruta_j] = tam_j
+                linea = " | ".join(estado)
+                if linea != ultimo:
+                    log("%5.0f s  %s" % (time.time() - t0, linea))
+                    ultimo = linea
+                if progreso:
+                    progreso(int(total / len(jobs)), "Renderizando")
+                if total > visto + 0.01 or crece:
+                    visto, t_visto = max(visto, total), time.time()
+                elif time.time() - t_visto > RENDER_QUIETO_S or (
+                        mir is not None and time.time() - t_visto > RENDER_TRABADO_S
+                        and mir.quieto() >= RENDER_TRABADO_S):
+                    q = time.time() - t_visto
+                    log("El render lleva %.0f s sin avanzar: lo detengo y lo intento otra vez." % q)
+                    if vigilante is not None:
+                        vigilante.REINICIOS.append((time.time(), "render", "%.0f s sin avanzar" % q))
+                        vigilante.anotar("VIGILANTE: el render de DaVinci no avanzó en %.0f s (ni %%, ni archivo, ni "
+                                         "procesador): lo reinicio y sigue con lo que faltaba." % q)
+                    for _ in range(4):               # (1.8.7) con la tarjeta llena la primera orden no siempre llega
+                        p.StopRendering()
+                        time.sleep(4)
+                        if not p.IsRenderingInProgress():
+                            break
+                    break
+                recoger()
+                time.sleep(RENDER_MIRAR_S)
+            recoger()
+            return True
+
+        def fallados():
+            return [j for j in jobs if (p.GetRenderJobStatus(j["JobId"]) or {}).get("JobStatus") != "Complete"]
+        try:                                      # (1.8.7) la IA local fuera de la tarjeta mientras se renderiza
+            import vision_ia
+            vision_ia.soltar_gpu(log)
+        except Exception:
+            pass
+        if not correr(ids):
             log("ERROR: Resolve no pudo iniciar el render.")
             return []
-        ultimo = ""
-        while p.IsRenderingInProgress():
-            estado, total = [], 0.0
-            for j in jobs:
-                s = p.GetRenderJobStatus(j["JobId"]) or {}
-                pct = float(s.get("CompletionPercentage", 0) or 0)
-                total += pct if s.get("JobStatus") != "Complete" else 100.0
-                estado.append("%s %s %d%%" % (j["TimelineName"].split(" - ")[-1], s.get("JobStatus", "?"), pct))
-            linea = " | ".join(estado)
-            if linea != ultimo:
-                log("%5.0f s  %s" % (time.time() - t0, linea))
-                ultimo = linea
-            if progreso:
-                progreso(int(total / len(jobs)), "Renderizando")
-            time.sleep(15)
+        # (18-nov, la persona: «hay un error, no me está dando los videos renderizados») Los 4 trabajos dieron «Failed»
+        # en 16 s y el programa siguio como si nada, sin videos. En el registro de DaVinci: «NVENC ... Internal Error,
+        # Nvidia codec cannot be initialized». MEDIDO: dentro de una sesion de DaVinci, despues de renderizar UNA vez
+        # con un codificador del procesador (H265), el de la tarjeta (H265_NVIDIA / H264_NVIDIA) ya no abre mas, con
+        # ningun ajuste; cerrando y abriendo DaVinci vuelve a funcionar. Por eso: NUNCA se cambia de codificador desde
+        # el programa; si el render falla se reintenta y, si sigue, se reinicia DaVinci y se renderiza otra vez.
+        mal = fallados()
+        # (26-nov, VISTO en un equipo recien instalado) los 2 trabajos «Failed 4 %» y NO era el codificador: a DaVinci
+        # le faltaba la fuente del credito de la intro (LEMON MILK Light) y Fusion no podia procesar esa composicion.
+        # El programa reintento, reinicio DaVinci y volvio a fallar (110 s perdidos) diciendo «el codificador no
+        # responde». Ahora se LEE el motivo en el registro de DaVinci: si falta una fuente se instala (las del programa)
+        # y se va directo a reiniciar DaVinci (solo ve las fuentes nuevas al abrir); reintentar igual no arregla nada.
+        motivo, faltan_fuentes = _motivo_fallo(t0) if mal else ("", [])
+        puestas = 0
+        if mal and faltan_fuentes:
+            log("El render falló porque a DaVinci le falta una fuente de los títulos: %s." % ", ".join(faltan_fuentes))
+            try:
+                puestas = motor.instalar_fuentes(log)
+            except Exception:
+                puestas = 0
+            if not puestas:
+                log("AVISO: esa fuente no viene con el programa: instálala en el equipo y pulsa «Renderizar lo editado».")
+        elif mal:
+            log("El render falló en %d de %d (%s)%s: reintento en unos segundos…" % (
+                len(mal), len(jobs), ", ".join(motor.rutas.etiqueta_de(j["TimelineName"]) for j in mal),
+                " — DaVinci dice: %s" % motivo if motivo else ""))
+            time.sleep(10)
+            correr([j["JobId"] for j in mal])
+            mal = fallados()
+        if mal and faltan_fuentes and not puestas:
+            pass                                      # reiniciar no pone la fuente: se informa abajo como «Failed»
+        elif mal:
+            log("%s: cierro y abro DaVinci y renderizo otra vez (el proyecto queda guardado)…" % (
+                "DaVinci tiene que abrir de nuevo para ver la fuente" if faltan_fuentes
+                else "El codificador de video de DaVinci no responde"))
+            nombres = {j["TimelineName"] for j in mal}
+            try:
+                _reiniciar_davinci(r, p, log)
+                r = motor.conectar_resolve(log)
+                p = r.GetProjectManager().GetCurrentProject()
+                cola = {j.get("TimelineName"): j for j in p.GetRenderJobList() or []}
+                for j in jobs:                           # los trabajos siguen en la cola del proyecto guardado
+                    if j["TimelineName"] in cola:
+                        j.update(cola[j["TimelineName"]])
+                r.OpenPage("deliver")
+                correr([j["JobId"] for j in jobs if j["TimelineName"] in nombres])
+            except motor.rutas.Detenido:
+                raise
+            except Exception as ex:
+                log("Aviso: no pude reiniciar DaVinci para renderizar (%s). Ciérralo, ábrelo y pulsa «Renderizar lo "
+                    "editado»." % ex)
         log("Fin del render en %.0f s" % (time.time() - t0))
         res = []
         for j in jobs:
@@ -62,18 +535,154 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             log("%s: %s  %s (%.0f MB)" % (j["TimelineName"], s.get("JobStatus"), ruta, tam))
             res.append((j["TimelineName"], ok, ruta))
         # DaVinci queda en Edicion con la linea del evento abierta: lista para retocar lo que no guste
-        abierta = motor.dejar_editable(r, p, evento, [j["TimelineName"].split(" - ")[-1] for j in jobs])
+        abierta = motor.dejar_editable(r, p, evento, [motor.rutas.etiqueta_de(j["TimelineName"]) for j in jobs])
         if abierta:
             log("En DaVinci queda abierta y editable: %s" % abierta)
-    # audio de entrega: -14 LUFS y picos bajo -1 dBTP en todas las versiones (no necesita Resolve)
-    import masterizar
+    # lo que faltara por terminar (el ultimo video suele estar en eso) y, ya sin render, la IA de vista mira cada uno
     for k, (nombre, ok, ruta) in enumerate(res, 1):
-        if ok:
-            if progreso:
-                progreso(100, "Masterizando audio %d de %d" % (k, len(res)))
-            masterizar.masterizar(ruta, log)
-            masterizar.verificar_imagen(ruta, log)       # mide saturacion y luz del video final
+        if not ok:
+            continue
+        if progreso:
+            progreso(100, "Terminando el audio %d de %d" % (k, len(res)))
+        try:
+            if nombre not in en_post:
+                en_post[nombre] = post.submit(terminar, nombre, ruta)
+            en_post[nombre].result()
+        except Exception as ex:
+            log("Aviso: no se pudo terminar %s (%s)" % (os.path.basename(ruta), ex))
+    # (1.9.10, la persona: «hay tomas verticales que se ponen boca abajo... que nunca pase») Lo que el video YA terminado
+    # enseña boca abajo se gira en la línea y ese video se renderiza otra vez, sin preguntar. Si después de girarlo
+    # sigue saliendo al revés (la medida se equivocó), se deja como estaba. De lado (90) no se toca: solo se marca.
+    if any(g == 180 for t in al_reves.values() for _, _, g in t) and not motor.rutas.PARAR.is_set():
+        try:
+            _corregir_al_reves(log, jobs, {n_: ru_ for n_, ok_, ru_ in res if ok_}, al_reves, revisar_imagen, correr, terminar, evento)
+        except motor.rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("Aviso: no pude girar sola la toma al revés (%s): queda marcada en la línea." % ex)
+    post.shutdown(wait=True)
+    hechos = [(nombre, ruta) for nombre, ok, ruta in res if ok]
+    if hechos:
+        # (1.5.7) la IA local mira los videos finales. (18-nov, medido en la boda: 4 min 13 s, y despues 4 min 56 s de
+        # plantillas .drp, una detras de otra) Ahora va EN SEGUNDO PLANO: la IA usa la GPU y las plantillas DaVinci y
+        # el disco; sus marcadores rojos los pone poner_revision_ia() cuando termina (motor lo llama al final).
+        # (19-nov) lo que la IA ya vio bien al analizar no se vuelve a preguntar (se lee de la linea aqui, con DaVinci)
+        vistos = {}
+        try:
+            import revision_ia
+            ini = {j["TimelineName"]: int(j.get("MarkIn") or 0) for j in jobs}
+            por_nombre = dict(hechos)
+            with motor.CANDADO:
+                pv = motor.conectar_resolve(log, quedarse=True).GetProjectManager().GetCurrentProject()
+                for i in range(1, pv.GetTimelineCount() + 1):
+                    tl = pv.GetTimelineByIndex(i)
+                    if tl.GetName() in por_nombre:
+                        vistos[por_nombre[tl.GetName()]] = revision_ia.tramos_vistos(tl, ini.get(tl.GetName()) or None)
+        except Exception as ex:
+            log("Aviso: la revision con IA mirara todo (%s)" % ex)
+
+        def revisar_ia(lista=list(hechos)):
+            import revision_ia
+            malos = revision_ia.revisar_varios([r for _, r in lista], log, vistos)
+            return {nombre: malos[ruta] for nombre, ruta in lista if malos.get(ruta)}
+        from concurrent.futures import ThreadPoolExecutor as _TP
+        _ia = _TP(1, thread_name_prefix="revision_ia")
+        _PENDIENTE["revision"] = (_ia.submit(revisar_ia), {j["TimelineName"]: int(j.get("MarkIn") or 0) for j in jobs})
+        _ia.shutdown(wait=False)
+        log("Revisando con IA los %d videos en segundo plano (mientras se hacen los proxies y las plantillas)." % len(hechos))
+    if revisar or revisar_audio or revisar_imagen:       # marcadores en la linea de DaVinci, para corregir a mano
+        try:
+            import revision_ia
+            with motor.CANDADO:
+                p = motor.conectar_resolve(log).GetProjectManager().GetCurrentProject()
+                desde = {j["TimelineName"]: int(j.get("MarkIn") or 0) for j in jobs}
+                for i in range(1, p.GetTimelineCount() + 1):
+                    tl = p.GetTimelineByIndex(i)
+                    inicio = desde.get(tl.GetName()) or tl.GetStartFrame()
+                    if tl.GetName() in revisar:
+                        n = revision_ia.marcar(tl, revisar[tl.GetName()], inicio - tl.GetStartFrame())
+                        log("%s: %d marcadores rojos «REVISAR (IA)» en la linea." % (tl.GetName(), n))
+                    if tl.GetName() in revisar_audio:
+                        n = revision_ia.marcar(tl, revisar_audio[tl.GetName()], inicio - tl.GetStartFrame(),
+                                               revision_ia.COLOR_AUDIO, revision_ia.MARCA_AUDIO, revision_ia.NOTA_AUDIO)
+                        log("%s: %d marcadores amarillos «REVISAR (AUDIO)» en la linea." % (tl.GetName(), n))
+                    if tl.GetName() in revisar_imagen:
+                        n = revision_ia.marcar(tl, revisar_imagen[tl.GetName()], inicio - tl.GetStartFrame(),
+                                               revision_ia.COLOR_IMAGEN, revision_ia.MARCA_IMAGEN, revision_ia.NOTA_IMAGEN)
+                        log("%s: %d marcadores morados «REVISAR (IMAGEN)» en la linea." % (tl.GetName(), n))
+        except Exception as ex:
+            log("Aviso: no se pudieron poner los marcadores de revision (%s)" % ex)
+    hechos = {nombre: ruta for nombre, ok, ruta in res if ok}
+    if hechos:                                           # (1.6.0) capitulos para YouTube junto a cada video
+        try:
+            import capitulos
+            with motor.CANDADO:
+                p = motor.conectar_resolve(log).GetProjectManager().GetCurrentProject()
+                desde = {j["TimelineName"]: int(j.get("MarkIn") or 0) for j in jobs}
+                for i in range(1, p.GetTimelineCount() + 1):
+                    tl = p.GetTimelineByIndex(i)
+                    if tl.GetName() in hechos:
+                        capitulos.escribir(tl, desde.get(tl.GetName()) or tl.GetStartFrame(), hechos[tl.GetName()], log)
+        except Exception as ex:
+            log("Aviso: no se pudieron escribir los capítulos para YouTube (%s)" % ex)
     return res
+
+
+_PENDIENTE = {}
+
+
+def poner_revision_ia(log=print, progreso=None):
+    """Espera la revision con IA que dejo en marcha renderizar() y pone sus marcadores rojos «REVISAR (IA)» en las
+    lineas. Devuelve cuantas lineas marco (0 si no habia nada pendiente)."""
+    pend = _PENDIENTE.pop("revision", None)
+    if not pend:
+        return 0
+    fut, desde = pend
+    if progreso and not fut.done():
+        progreso(99, "Terminando la revisión con IA")
+    try:
+        # (1.8.0, auditoria) con tope y oyendo «Cancelar»: si Ollama se cuelga, el evento no se queda en «99 %» para siempre
+        import concurrent.futures as _cf
+        t_lim = time.time() + 900
+        while True:
+            if motor.rutas.PARAR.is_set():
+                raise motor.rutas.Detenido()
+            try:
+                revisar = fut.result(timeout=2)
+                break
+            except _cf.TimeoutError:
+                if time.time() > t_lim:
+                    log("Aviso: la revisión con IA tardó más de 15 min: sigo sin sus marcas.")
+                    return 0
+    except motor.rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudo revisar con IA (%s)" % ex)
+        return 0
+    if not revisar:
+        return 0
+    try:
+        import revision_ia
+        with motor.CANDADO:
+            # quedarse: tras «Renderizar lo editado» se marca la linea del proyecto del video, sin cambiar de proyecto
+            p = motor.conectar_resolve(log, quedarse=True).GetProjectManager().GetCurrentProject()
+            pendientes = {}
+            for i in range(1, p.GetTimelineCount() + 1):
+                tl = p.GetTimelineByIndex(i)
+                if tl.GetName() in revisar:
+                    inicio = desde.get(tl.GetName()) or tl.GetStartFrame()
+                    n = revision_ia.marcar(tl, revisar[tl.GetName()], inicio - tl.GetStartFrame())
+                    log("%s: %d marcadores rojos «REVISAR (IA)» en la linea." % (tl.GetName(), n))
+                    pendientes[tl.GetName()] = [inicio - tl.GetStartFrame(), list(revisar[tl.GetName()])]
+            if motor.es_proyecto_de_trabajo(p.GetName()) and pendientes:     # (1.9.39) o el del evento
+                # (19-nov) los proyectos por video ya estaban hechos: cada uno los recibe al abrirse
+                # (motor.abrir_proyecto_video)
+                est = motor.leer_estado()
+                est["marcas_ia"] = dict(est.get("marcas_ia") or {}, **pendientes)
+                motor.guardar_estado(est)
+    except Exception as ex:
+        log("Aviso: no se pudieron poner los marcadores de la revision con IA (%s)" % ex)
+    return len(revisar)
 
 
 if __name__ == "__main__":

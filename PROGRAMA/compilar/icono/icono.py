@@ -19,24 +19,49 @@ def dibujar(t):
     return icono_app.dibujar(t)
 
 
+# (1.6.0) todos los tamaños que pide Windows a 100/125/150 % (barra, Inicio, Escritorio, Alt+Tab): si falta uno,
+# Windows reduce el siguiente y se ve borroso
+TAMANOS = (256, 128, 96, 80, 72, 64, 60, 48, 40, 36, 32, 30, 24, 20, 16)
+
+
+def _desde_fuente(t):
+    """De 41 px para arriba: la imagen del icono reducida con Lanczos (premultiplicada: sin bordes de color en las
+    esquinas) y, hasta 96 px, un enfoque suave para que la pareja y el oro no se vean lavados."""
+    from PIL import Image, ImageFilter
+    import icono_app
+    f = icono_app._fuente()
+    if not f:
+        return None
+    src = Image.open(f).convert("RGBA")
+    im = src.convert("RGBa").resize((t, t), Image.LANCZOS).convert("RGBA")
+    if t <= icono_app.MEDIANO:
+        im = im.filter(ImageFilter.UnsharpMask(radius=0.8, percent=70 if t >= 64 else 90, threshold=1))
+    return im
+
+
 def guardar(ruta_ico):
     from PIL import Image
     QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
+    import icono_app
     imgs = []
-    for t in (256, 128, 64, 48, 32, 24, 16):
-        buf = QByteArray()
-        b = QBuffer(buf)
-        b.open(QIODevice.WriteOnly)
-        dibujar(t).save(b, "PNG")
-        imgs.append(Image.open(io.BytesIO(bytes(buf))).convert("RGBA"))
+    for t in TAMANOS:
+        im = _desde_fuente(t) if t > icono_app.CHICO else None
+        if im is None:                                   # los chicos: el dibujo simplificado (icono_app._chico)
+            buf = QByteArray()
+            b = QBuffer(buf)
+            b.open(QIODevice.WriteOnly)
+            dibujar(t).save(b, "PNG")
+            im = Image.open(io.BytesIO(bytes(buf))).convert("RGBA")
+        imgs.append(im)
     # cada tamano con su propio dibujo (los chicos van simplificados), no reescalados del grande
     imgs[0].save(ruta_ico, format="ICO", sizes=[(i.width, i.height) for i in imgs], append_images=imgs[1:])
     imgs[0].save(ruta_ico.replace(".ico", ".png"))
 
 
 def limpiar(entrada, salida=None, lado=1024):
-    """Prepara una imagen del icono (cuadro redondeado sobre fondo claro, con sombra) como icono_fuente.png: recorta
-    el cuadro, le quita el fondo y la sombra (esquinas transparentes con borde suave) y la deja de lado x lado."""
+    """Prepara una imagen del icono (cuadro redondeado sobre fondo claro con sombra, o sobre fondo negro) como
+    icono_fuente.png: recorta el cuadro, le quita el fondo y la sombra (esquinas transparentes con borde suave) y la
+    deja de lado x lado."""
     from PIL import Image, ImageDraw, ImageFilter
     import numpy as np
     salida = salida or os.path.join(PROG, "recursos", "icono_fuente.png")
@@ -44,7 +69,12 @@ def limpiar(entrada, salida=None, lado=1024):
     a = np.asarray(im).astype(np.float32)
     lum = a.mean(axis=2)
     fondo = float(np.median(np.concatenate([lum[:5, :5].ravel(), lum[-5:, -5:].ravel()])))
-    oscuro = lum < fondo - 60                               # el cuadro es oscuro; el fondo y la sombra, claros
+    if fondo > 128:
+        oscuro = lum < fondo - 60                           # el cuadro es oscuro; el fondo y la sombra, claros
+    else:
+        # (16-nov) fondo negro (el icono «Oro y terciopelo» de Higgsfield): el cuadro es lo que no es negro
+        esquina = np.median(np.concatenate([a[:5, :5].reshape(-1, 3), a[-5:, -5:].reshape(-1, 3)]), axis=0)
+        oscuro = np.abs(a - esquina).sum(axis=2) > 18
     filas = np.where(oscuro.sum(axis=1) > oscuro.shape[1] * 0.10)[0]
     cols = np.where(oscuro.sum(axis=0) > oscuro.shape[0] * 0.10)[0]
     x0, x1, y0, y1 = int(cols.min()), int(cols.max()) + 1, int(filas.min()), int(filas.max()) + 1

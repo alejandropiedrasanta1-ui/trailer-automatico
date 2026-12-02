@@ -1,0 +1,1 @@
+TransNetV2 (Soucek y Lokoc), ONNX de https://huggingface.co/elya5/transnetv2. Licencia MIT. Original: https://github.com/soCzech/TransNetV2

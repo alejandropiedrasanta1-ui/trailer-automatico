@@ -2,16 +2,20 @@
 """
 rutas.py - Todas las carpetas del programa y las rutas de DaVinci Resolve, en Windows y en Mac.
 
-Desde el codigo (carpeta del proyecto):
+Desde el codigo (carpeta del proyecto; la persona, 2026-11-16: «en la carpeta solo dejame 2 carpetas, una del programa y
+otra del instalador»):
   TRAILER XV AUTOMATICO/
-    1 MATERIAL/  FOTOS · VIDEOS · DRON             <- aqui se sube el material del evento
-    2 VIDEOS TERMINADOS/<EVENTO>/                  <- aqui salen los videos listos
-    3 PLANTILLAS EDITABLES/<EVENTO>/               <- la linea de DaVinci de cada version (.drt), para retocar
-    PROGRAMA/                                      <- codigo, recursos y datos (datos/)
+    PROGRAMA/                                      <- codigo, recursos y datos; el trabajo POR DENTRO, como instalado:
+      datos/trabajo/1 MATERIAL/  FOTOS · VIDEOS · DRON · ANTERIORES
+    3 INSTALADORES/                                <- Windows (.exe + .dat) y Mac (.dmg)
+  Lo terminado sale en el Escritorio, igual que instalado: «EVENTO TERMINADO - <evento>».
 
-Instalado (.exe / .app): el programa vive en su carpeta de instalacion (recursos de solo lectura en
-sys._MEIPASS), los datos en %LOCALAPPDATA%\\TrailerAutomatico (Mac: ~/Library/Application Support/...) y la
-carpeta de trabajo (1 MATERIAL, 2 VIDEOS TERMINADOS) la elige la persona; por defecto la del Escritorio.
+Instalado (.exe / .app), desde la 1.5.7 (la persona, 2026-11-16: «el usuario no debe tener nada a la vista, solo la carpeta
+que se crea cuando termina el video»): el programa vive en su carpeta de instalacion (recursos de solo lectura en
+sys._MEIPASS); los datos Y el trabajo (1 MATERIAL) van POR DENTRO, en %LOCALAPPDATA%\\TrailerAutomatico (Mac:
+~/Library/Application Support/TrailerAutomatico), en «trabajo/». A la vista solo queda, en el Escritorio, una carpeta por
+evento terminado: «EVENTO TERMINADO - <evento>» con «VIDEO TERMINADO» (VIDEO FINAL 1 MIN.mov...) y «PLANTILLAS DE LOS
+VIDEOS» (un proyecto de DaVinci por video, .drp, por si hay que corregir algo). pasar_adentro() mueve lo de antes.
 """
 import os
 import sys
@@ -20,6 +24,18 @@ import subprocess
 
 ES_MAC = sys.platform == "darwin"
 ES_WIN = os.name == "nt"
+
+import threading  # noqa: E402
+PARAR = threading.Event()          # (1.6.0) «Cancelar» en la ventana: el trabajo se detiene en el paso que va
+
+
+class Detenido(BaseException):
+    """Se lanza al cancelar. BaseException: ningun «except Exception» del armado lo traga."""
+
+
+def revisar_parada():
+    if PARAR.is_set():
+        raise Detenido()
 CONGELADO = bool(getattr(sys, "frozen", False))
 NOMBRE_APP = "TrailerAutomatico"
 
@@ -48,6 +64,116 @@ if not CONGELADO:
         _d = os.path.join(PROGRAMA, _g)
         if os.path.isdir(_d) and _d not in sys.path:
             sys.path.append(_d)
+
+
+_PLANTILLAS_HUELLA = {"t": 0.0, "por_tam": {}}
+
+
+def _huella_inicio(ruta, n=262144):
+    import hashlib
+    with open(ruta, "rb") as f:
+        return hashlib.sha1(f.read(n)).hexdigest()
+
+
+def es_video_de_plantilla(ruta):
+    """(26-nov) ¿Ese archivo es el video de una PLANTILLA (el mismo que la «referencia» guardada de alguna, en
+    DATOS/plantillas_ref o en recursos/plantillas_ref)? Por tamaño y, si coincide, por sus primeros 256 KB: no importa
+    donde este ni como se llame. Las referencias se leen una vez cada 30 s (solo su tamaño). Ver analizar_material.listar."""
+    import time as _t
+    try:
+        tam = os.path.getsize(ruta)
+    except OSError:
+        return False
+    m = _PLANTILLAS_HUELLA
+    if _t.time() - m["t"] > 30.0:
+        por_tam, sabidas = {}, {}
+        for base in (os.path.join(DATOS, "plantillas_ref"), os.path.join(RECURSOS, "plantillas_ref"),
+                     os.path.join(PROTEGIDOS, "plantillas_ref")):    # (2-dic) Mac: las de fabrica guardadas aparte
+            try:
+                nombres = os.listdir(base)
+            except OSError:
+                continue
+            for n in nombres:
+                try:
+                    for f in os.listdir(os.path.join(base, n)):
+                        if f.lower().startswith("referencia."):
+                            p = os.path.join(base, n, f)
+                            por_tam.setdefault(os.path.getsize(p), []).append(p)
+                        elif f.lower() == "origen.json":
+                            # (27-nov) la referencia de fabrica de «TRAILER PLANTILLA 2» es una copia LIGERA del video
+                            # (122 MB en vez de 316): el ORIGINAL ya no coincidia por tamaño y, soltado como material,
+                            # habria entrado como toma. origen.json = {"tam", "huella"} del video original
+                            import json
+                            with open(os.path.join(base, n, f), encoding="utf-8") as fo:
+                                o = json.load(fo)
+                            clave = "origen:" + os.path.join(base, n)
+                            por_tam.setdefault(int(o["tam"]), []).append(clave)
+                            sabidas[clave] = str(o["huella"])
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+        m["t"], m["por_tam"], m["huellas"] = _t.time(), por_tam, sabidas
+    refs = m["por_tam"].get(tam)
+    if not refs:
+        return False
+    try:
+        if os.path.normcase(os.path.abspath(ruta)) in {os.path.normcase(os.path.abspath(r)) for r in refs
+                                                       if not r.startswith("origen:")}:
+            return False                          # la referencia misma, en su carpeta de plantilla
+        h = _huella_inicio(ruta)
+        for r in refs:
+            if r not in m["huellas"]:
+                m["huellas"][r] = _huella_inicio(r)
+            if m["huellas"][r] == h:
+                return True
+    except OSError:
+        pass
+    return False
+
+
+_MESES_DV = {m: k for k, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov",
+                                          "dec"), 1)}
+
+
+def clip_al_dia(c, ruta):
+    """(26-nov, VISTO y REPRODUCIDO: tomas BOCA ABAJO en el video terminado) DaVinci guarda de cada clip del media pool
+    el giro, el largo y los metadatos del archivo que LEYÓ; si en esa ruta hoy hay OTRO video (otro evento con los
+    mismos nombres, «VIDEO VERTICAL 023 (FIESTA).MOV», o un renumerado), sigue aplicando el giro del viejo: el visor lo
+    enseña bien (usa el proxy) y el render, con el original, lo saca de cabeza. Se nota en «Date Modified» del clip
+    («Sat Nov 14 18:09:00 2026»), que no es la del archivo. Entonces DaVinci lo RELEE (ReplaceClip a la misma ruta,
+    0,1-0,3 s; probado: el render sale derecho). Devuelve True si lo tuvo que releer."""
+    import time
+    try:
+        t = (c.GetClipProperty("Date Modified") or "").split()
+        if len(t) != 5 or t[1].lower()[:3] not in _MESES_DV:
+            return False
+        h, mi, s = (int(v) for v in t[3].split(":"))
+        del_clip = time.mktime((int(t[4]), _MESES_DV[t[1].lower()[:3]], int(t[2]), h, mi, s, 0, 0, -1))
+        if abs(del_clip - os.path.getmtime(ruta)) <= 3.0:
+            return False
+        return bool(c.ReplaceClip(ruta))
+    except Exception:
+        return False
+
+
+def olvidar_guardado():
+    """(26-nov, MEDIDO en un armado con los metadatos encendidos: 1062 s; dos pasadas del analisis de 238 y 177 s con
+    todo «ya analizado») Al renombrar los archivos o escribirles metadatos cambia su clave «nombre|tamaño» y los .json
+    de datos/analisis se pasan a la clave nueva EN EL DISCO; pero los modulos que ya los habian leido (orientacion,
+    vertical, encuadre: «_cache») seguian con las claves viejas en memoria: no encontraban nada, volvian a medir cada
+    toma girada (cuadros + caras en 4 giros + preguntas a la IA de vista) y al guardar pisaban el archivo ya pasado
+    (en orientacion.json quedaban 3 entradas por toma, una por cada tamaño). Aqui se suelta esa memoria: la proxima
+    lectura sale del disco, ya con las claves nuevas. Devuelve cuantos modulos solto."""
+    n = 0
+    raiz = os.path.normcase(PROGRAMA)
+    for m in list(sys.modules.values()):
+        try:
+            c = getattr(m, "_cache", None)
+            if isinstance(c, dict) and c and os.path.normcase(getattr(m, "__file__", "") or "").startswith(raiz):
+                c.clear()
+                n += 1
+        except Exception:
+            pass
+    return n
 
 
 def codigo(nombre):
@@ -85,18 +211,24 @@ def guardar_config(d):
 
 
 def _base():
+    """La carpeta de trabajo (1 MATERIAL): POR DENTRO (datos/trabajo), nada a la vista. Desde el codigo tambien (16-nov:
+    la carpeta del proyecto solo tiene PROGRAMA y 3 INSTALADORES): PROGRAMA/datos/trabajo."""
     if os.environ.get("TRAILER_BASE"):
         return os.path.abspath(os.environ["TRAILER_BASE"])
-    if not CONGELADO:
-        return os.path.dirname(PROGRAMA)
-    elegida = leer_config().get("carpeta_trabajo")
-    if elegida:
+    return os.path.join(DATOS, "trabajo")
+
+
+def _salida():
+    """Donde quedan los eventos terminados (lo unico a la vista): el Escritorio, o la carpeta elegida en Ajustes. Igual
+    desde el codigo (antes salian en la carpeta del proyecto)."""
+    if os.environ.get("TRAILER_SALIDA"):
+        return os.path.abspath(os.environ["TRAILER_SALIDA"])
+    if os.environ.get("TRAILER_BASE"):
+        return BASE
+    elegida = leer_config().get("carpeta_terminados")
+    if elegida and os.path.isdir(elegida):
         return elegida
-    for nombre in ("TRAILER XV AUTOMATICO", "Trailer automatico"):
-        d = os.path.join(_escritorio(), nombre)
-        if os.path.isdir(d):
-            return d
-    return os.path.join(_escritorio(), "Trailer automatico")
+    return _escritorio()
 
 
 BASE = _base()
@@ -104,9 +236,275 @@ MATERIAL = os.path.join(BASE, "1 MATERIAL")
 CARPETAS = {"foto": os.path.join(MATERIAL, "FOTOS"),
             "video": os.path.join(MATERIAL, "VIDEOS"),
             "dron": os.path.join(MATERIAL, "DRON")}
-TERMINADOS = os.path.join(BASE, "2 VIDEOS TERMINADOS")
-EDITABLES = os.path.join(BASE, "3 PLANTILLAS EDITABLES")     # <EVENTO>/<linea>.drt: la linea de cada version, para retocar
+SALIDA = _salida()
 
+# (19-nov, la persona: «deja en Ajustes si activo o no los proxies; si los activo, la ruta es en Videos: crea la carpeta y
+# pon ahi todos los proxies de cualquier evento, plantilla o lo que sea») una sola carpeta para todos, a la vista
+NOMBRE_PROXIES = "PROXIES TRAILER AUTOMATICO"
+PROXIES_VIEJOS = os.path.join(BASE, "PROXIES")      # donde iban antes (por dentro): se mudan a la de Videos
+
+
+_VIDEOS = []
+
+
+def carpeta_videos():
+    """La carpeta Videos del usuario (Windows: la de verdad, aunque este en otro disco u OneDrive; Mac: Peliculas).
+    (1.9.32, MEDIDO: la primera llamada a SHGetKnownFolderPath frenaba la ventana ~0,2 s al armar Ajustes) se busca una vez."""
+    if not _VIDEOS:
+        _VIDEOS.append(_buscar_videos())
+    return _VIDEOS[0]
+
+
+def _buscar_videos():
+    if ES_MAC:
+        return os.path.join(os.path.expanduser("~"), "Movies")
+    if ES_WIN:
+        try:
+            import ctypes
+            from ctypes import wintypes
+            import uuid
+            guid = uuid.UUID("{18989B1D-99B5-455B-841C-AB7C74E4DDFC}")          # FOLDERID_Videos
+
+            class GUID(ctypes.Structure):
+                _fields_ = [("d1", wintypes.DWORD), ("d2", wintypes.WORD), ("d3", wintypes.WORD),
+                            ("d4", ctypes.c_ubyte * 8)]
+            g = GUID(guid.fields[0], guid.fields[1], guid.fields[2],
+                     (ctypes.c_ubyte * 8).from_buffer_copy(guid.bytes[8:]))
+            p = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(p)) == 0:
+                ruta = p.value
+                ctypes.windll.ole32.CoTaskMemFree(p)
+                if ruta and os.path.isdir(ruta):
+                    return ruta
+        except Exception:
+            pass
+    return os.path.join(os.path.expanduser("~"), "Videos")
+
+
+def proxies_activos():
+    """Ajustes > Video > «Proxies para editar» (encendido de fabrica)."""
+    return leer_config().get("proxies_activos", True) is not False
+
+
+def cache_activa():
+    """(1.9.28, la persona: «agrega la opción de activar o desactivar el caché de los videos») Ajustes > Video > «Caché de
+    render para editar» (encendido de fabrica): DaVinci guarda en disco lo ya calculado (ruido, color, Fusion) y la
+    edicion va fluida, pero ocupa GB. Apagado, el proyecto queda sin cache de render. (2-dic, la persona: «deja
+    desactivado el render cache automático o inteligente ya que nunca lo usaré») APAGADO de fábrica: solo con el
+    interruptor encendido a propósito (cache_render True)."""
+    return leer_config().get("cache_render", False) is True
+
+
+def carpeta_proxies():
+    """Videos/PROXIES TRAILER AUTOMATICO: los proxies de todos los eventos y plantillas."""
+    return os.path.join(carpeta_videos(), NOMBRE_PROXIES)
+
+
+def _tam(ruta, tam):
+    if tam is not None:
+        return int(tam)
+    try:
+        return os.path.getsize(ruta)
+    except OSError:
+        return 0
+
+
+def ruta_proxy(original, tam=None):
+    """El proxy de un video: <nombre>_<huella>_proxy.mov en carpeta_proxies(). (19-nov) La huella es el NOMBRE del
+    archivo y su tamaño, no su carpeta: si la persona mueve el evento (D:\\XV -> D:\\TERMIANDO\\XV) su proxy sigue sirviendo."""
+    import hashlib
+    nombre = os.path.basename(original)
+    h = hashlib.sha1(("%s|%d" % (nombre.lower(), _tam(original, tam))).encode("utf-8")).hexdigest()[:12]
+    return os.path.join(carpeta_proxies(), "%s_%s_proxy.mov" % (os.path.splitext(nombre)[0][:60], h))
+
+
+def ruta_proxy_vieja(original, tam=None):
+    """El nombre de antes del 19-nov (la huella llevaba la ruta entera): para pasarlos al de ahora."""
+    import hashlib
+    h = hashlib.sha1(("%s|%d" % (os.path.normcase(os.path.abspath(original)), _tam(original, tam))).encode("utf-8")
+                     ).hexdigest()[:12]
+    return os.path.join(carpeta_proxies(), "%s_%s_proxy.mov" % (os.path.splitext(os.path.basename(original))[0][:60], h))
+TERMINADOS = SALIDA                                # el disco donde salen los videos (espacio para el render)
+PREFIJO_TERMINADO = "EVENTO TERMINADO - "
+VIDEOS_EVENTO = "VIDEO TERMINADO"
+PLANTILLAS_EVENTO = "PLANTILLAS DE LOS VIDEOS"
+
+
+def limpiar_nombre(texto, otro="evento"):
+    """Un nombre que sirve de carpeta en Windows y en Mac."""
+    import re
+    return re.sub(r'[\\/:*?"<>|]+', " ", str(texto or "")).strip(" .") or otro
+
+
+def carpeta_terminado(evento):
+    """Escritorio/EVENTO TERMINADO - <evento>: lo unico que ve la persona."""
+    return os.path.join(SALIDA, PREFIJO_TERMINADO + limpiar_nombre(evento))
+
+
+def videos_terminados(evento):
+    return os.path.join(carpeta_terminado(evento), VIDEOS_EVENTO)
+
+
+def plantillas_evento(evento):
+    """Un proyecto de DaVinci por video (.drp, solo esa linea), por si hay que corregir algo."""
+    return os.path.join(carpeta_terminado(evento), PLANTILLAS_EVENTO)
+
+
+def etiqueta_de(nombre_linea):
+    """La version de una linea de DaVinci, en corto: «1min» o «VERTICAL 1min». Entiende los dos nombres: el de antes
+    («BODA - 1min», «BODA - VERTICAL 1min») y el de la 1.5.7, igual al del video («BODA - VIDEO FINAL 1 MIN»)."""
+    import re
+    e = str(nombre_linea).split(" - ")[-1].strip()
+    m = re.match(r"VIDEO FINAL (VERTICAL |HORIZONTAL )?(\d+) MIN$", e, re.I)
+    if m:
+        return ("VERTICAL " if (m.group(1) or "").upper().startswith("V") else "") + "%smin" % m.group(2)
+    return e
+
+
+def nombre_linea(evento, etiqueta):
+    """(1.5.7) La linea en DaVinci se llama como su video: «BODA 7 NOVIEMBRE - VIDEO FINAL 1 MIN»."""
+    return "%s - %s" % (evento, nombre_video(etiqueta))
+
+
+def es_plantilla(nombre_linea):
+    """True si esa línea (o etiqueta) es de una plantilla de referencia, se llame «PLANTILLA 3» o «DESCARGA 5» (las que
+    sube la persona llevan el nombre de su archivo): tiene su carpeta en plantillas_ref. UN solo sitio lo decide
+    (26-nov, VISTO: lineas_del_evento y plantillas_a_mp4 solo conocían «PLANTILLA …» y las «DESCARGA» de la persona se
+    quedaron sin su .drp editable y sin pasar a MP4)."""
+    import re
+    e = etiqueta_de(nombre_linea).upper()
+    if e.startswith("PLANTILLA"):
+        return True
+    if re.match(r"(VERTICAL )?\d+\s*MIN$", e):
+        return False
+    base_e = e[:-len(" HORIZONTAL")] if e.endswith(" HORIZONTAL") else e
+    try:
+        return any(os.path.isdir(os.path.join(d, "plantillas_ref", base_e)) for d in (DATOS, RECURSOS))
+    except Exception:
+        return False
+
+
+def es_video_plantilla(nombre_archivo):
+    """True si ese video terminado es de plantilla: «PLANTILLA 1 VERTICAL - 2026-11-15», «DESCARGA 5 VERTICAL - …»."""
+    import re
+    n = os.path.splitext(os.path.basename(str(nombre_archivo)))[0].upper()
+    if n.startswith(("TRAILER FINAL ", "VIDEO LARGO ")):    # (1.9.41) los de las versiones del programa
+        return False
+    # (26-nov) y los de hoy: «MI BODA 3», «ANA Y LUIS 3» (titulo_videos + el número de la plantilla)
+    return not n.startswith("VIDEO FINAL") and bool(
+        re.search(r" (VERTICAL|HORIZONTAL) - \d{4}-\d{2}-\d{2}$", n) or re.search(r"\S \d+$", n))
+
+
+TITULO_TIPO = {"xv": "MIS XV", "boda": "MI BODA", "bautizo": "MI BAUTIZO", "graduacion": "MI GRADUACION",
+               "cumpleanos": "MI CUMPLEAÑOS"}
+_TITULO = {"mt": None, "v": "MI EVENTO"}
+
+
+def titulo_videos():
+    """(26-nov, la persona: «los videos terminados deben decir MI BODA o el nombre de los novios, se lo pongo al
+    principio, o MIS XV o el nombre de la quinceañera, y un número 1, 2, 3, 4 por cada plantilla») El nombre que la
+    persona puso al empezar (estado «nombre_xv») o, si no puso, «MI BODA» / «MIS XV»... según el tipo de evento.
+    Se lee del estado solo cuando el archivo cambió."""
+    try:
+        mt = os.path.getmtime(ESTADO)
+        if mt != _TITULO["mt"]:
+            import json
+            with open(ESTADO, encoding="utf-8") as f:
+                est = json.load(f)
+            nombre = " ".join(str(est.get("nombre_xv") or "").split()).upper()
+            _TITULO["v"] = limpiar_nombre(nombre, "") or TITULO_TIPO.get(str(est.get("tipo_evento") or "xv").lower(),
+                                                                          "MI EVENTO")
+            _TITULO["mt"] = mt
+    except (OSError, ValueError):
+        pass
+    return _TITULO["v"]
+
+
+LARGO_DESDE_MIN = 10      # (1.9.41) de 10 min en adelante es «VIDEO LARGO»; menos, «TRAILER FINAL»
+_ENTREGA = {"mt": None, "v": {}}
+
+
+def _versiones_entrega():
+    try:
+        mt = os.path.getmtime(ESTADO)
+        if mt != _ENTREGA["mt"]:
+            import json
+            with open(ESTADO, encoding="utf-8") as f:
+                _ENTREGA["v"] = json.load(f).get("versiones_entrega") or {}
+            _ENTREGA["mt"] = mt
+    except (OSError, ValueError):
+        pass
+    return _ENTREGA["v"]
+
+
+def nombre_entrega(nombre_linea, minutos=None):
+    """(1.9.41, la persona: «al guardar el video debería decir TRAILER FINAL con el nombre de la festejada y si no le
+    pongo nombre dirá TRAILER FINAL MI BODA o MIS XV, sin importar si es de 1, 3 o 5 minutos; de 10 a 40 minutos, VIDEO
+    LARGO con el nombre o con MI BODA / MIS XV») El nombre del ARCHIVO del video (las lineas de DaVinci y los .drp
+    siguen con nombre_video). «… - 3min» -> «TRAILER FINAL ANA»; «… - 15min» -> «VIDEO LARGO ANA»; «… - VERTICAL 1min»
+    -> «TRAILER FINAL ANA VERTICAL»; una plantilla (minutos = lo que dura) igual. Si en el mismo armado salen dos del
+    mismo tipo (1 y 3 min, o una version y una plantilla), cada uno lleva lo suyo para no pisarse:
+    «TRAILER FINAL ANA (1 MIN)», «TRAILER FINAL ANA (PLANTILLA 1)»."""
+    import re
+    e = etiqueta_de(nombre_linea).upper()
+    plantilla = es_plantilla(nombre_linea)
+    ve = _versiones_entrega()
+    pls = [x for x in ve.get("plantillas") or [] if isinstance(x, dict)]
+    if plantilla:
+        base_p = e[:-len(" HORIZONTAL")] if e.endswith(" HORIZONTAL") else e
+        vertical = not e.endswith(" HORIZONTAL")
+        mio = next((x for x in pls if str(x.get("n", "")).upper() == base_p), None)
+        if minutos is None:
+            minutos = 30 if (mio or {}).get("largo") else 3
+        sufijo = base_p
+    else:
+        m = re.search(r"(\d+)\s*MIN", e)
+        if not m:
+            return nombre_video(nombre_linea)
+        minutos = int(m.group(1))
+        vertical = e.startswith("VERTICAL")
+        sufijo = "%d MIN" % minutos
+    largo = float(minutos) >= LARGO_DESDE_MIN
+    nombre = "%s %s%s" % ("VIDEO LARGO" if largo else "TRAILER FINAL", titulo_videos(), " VERTICAL" if vertical else "")
+
+    def mins(v):
+        x = re.search(r"(\d+)", str(v))
+        return int(x.group(1)) if x else 0
+    iguales = len({v for v in ve.get("vertical" if vertical else "horizontal") or [] if (mins(v) >= LARGO_DESDE_MIN) == largo})
+    iguales += sum(1 for x in pls if bool(x.get("vertical")) == vertical and bool(x.get("largo")) == largo)
+    if iguales > 1:
+        nombre += " (%s)" % sufijo
+    return limpiar_nombre(nombre, "TRAILER FINAL")
+
+
+def nombre_video(nombre_linea):
+    """Como se llama el video (y su plantilla .drp), para reconocerlo rapido (la persona, 2026-11-16):
+    «XV ANA 2026-11-08 - 15min» -> «VIDEO FINAL 15 MIN»; «... - VERTICAL 1min» -> «VIDEO FINAL VERTICAL 1 MIN».
+    (19-nov, la persona: «tienes que explicarme si utilicé una plantilla o la edición, vertical u horizontal... solo
+    renómbrala con la plantilla 1 y la fecha») «... - 1min» -> «VIDEO FINAL HORIZONTAL 1 MIN»; una de plantilla de
+    Material, «BODA 2026-11-15 - PLANTILLA 1» -> «PLANTILLA 1 VERTICAL - 2026-11-15» (todas en la misma carpeta)."""
+    import re
+    import time as _t
+    etiqueta = etiqueta_de(nombre_linea)
+    e = etiqueta.upper()
+    # (26-nov, VISTO en un armado de la persona: sus plantillas se llamaban «DESCARGA 5»... y sus videos VERTICALES de
+    # 1080 x 1920 salieron como «VIDEO FINAL HORIZONTAL DESCARGA 5.mov») Una plantilla es la que tiene su carpeta en
+    # plantillas_ref (la de la persona o la de fabrica), se llame como se llame; la linea de una horizontal acaba en
+    # « HORIZONTAL» (armar_ref.armar) y la de una vertical no.
+    if es_plantilla(nombre_linea):
+        f = re.search(r"\d{4}-\d{2}-\d{2}", str(nombre_linea))
+        n = re.match(r"PLANTILLA\s*(\d+)", e)
+        if n:                                        # (26-nov) «MI BODA 3», «ANA Y LUIS 3»: titulo_videos + su número
+            return "%s %s" % (titulo_videos(), n.group(1))
+        base = limpiar_nombre(e.replace(" HORIZONTAL", ""), "PLANTILLA")
+        return "%s %s - %s" % (base, "HORIZONTAL" if "HORIZONTAL" in e else "VERTICAL",
+                               f.group(0) if f else _t.strftime("%Y-%m-%d"))
+    vertical = e.startswith("VERTICAL")
+    m = re.search(r"(\d+)\s*min", etiqueta, re.I)
+    tiempo = ("%s MIN" % m.group(1)) if m else limpiar_nombre(e, "VIDEO")
+    return "VIDEO FINAL %s%s" % ("VERTICAL " if vertical else "HORIZONTAL ", tiempo)
+
+CAPTURAS = os.path.join(BASE, "CAPTURAS")          # fotos de la intro sacadas del video cuando no hay JPG (por dentro)
 ANALISIS = os.path.join(DATOS, "analisis")
 RESPALDOS = os.path.join(DATOS, "respaldos")
 CLASIFICACION = os.path.join(DATOS, "CLASIFICACION_EVENTO.json")
@@ -126,7 +524,10 @@ elif CONGELADO:
     PROTEGIDOS = DATOS
 else:
     PROTEGIDOS = RECURSOS
-FUENTES_LICENCIA = ("FogtwoNo5.ttf",)
+# (26-nov, VISTO en un equipo recien instalado) el credito de la intro («UN FILM DE» / «CINEMA PRODUCTIONS», macro
+# MultiText de las plantillas) usa LEMON MILK Light y Bold; el programa no las traia y, sin ellas, Fusion no puede
+# procesar esa composicion: el render falla al 4 % en las dos lineas («No fue posible procesar la composición Fusion»).
+FUENTES_LICENCIA = ("FogtwoNo5.ttf", "LEMONMILK-Light.otf", "LEMONMILK-Bold.otf")
 
 
 def _con_archivos(d):
@@ -168,8 +569,28 @@ def guardar_protegidos(log=print):
                     n += 1
                 except OSError as ex:
                     log("No pude guardar %s: %s" % (f, ex))
+    # (2-dic) Mac: las plantillas de fabrica que trae el .dmg completo tambien van aparte: la actualizacion publica
+    # cambia la app entera (ditto) y no las trae (su musica tiene dueño). En Windows el instalador ya pasa de la version
+    # vieja a la nueva lo que esta no trae (Instalador.cs), asi que no se copian (serian 186 MB repetidos)
+    origen = os.path.join(RECURSOS, "plantillas_ref")
+    if ES_MAC and os.path.isdir(origen):
+        destino = os.path.join(PROTEGIDOS, "plantillas_ref")
+        for raiz, _c, fs in os.walk(origen):
+            for f in fs:
+                if f.startswith(".") or f.lower() == "desktop.ini":
+                    continue
+                o = os.path.join(raiz, f)
+                d = os.path.join(destino, os.path.relpath(o, origen))
+                if os.path.exists(d) and os.path.getsize(d) == os.path.getsize(o):
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(d), exist_ok=True)
+                    shutil.copy2(o, d)
+                    n += 1
+                except OSError as ex:
+                    log("No pude guardar la plantilla %s: %s" % (f, ex))
     if n:
-        log("Música, SFX y fuente guardadas aparte (%d archivos): las actualizaciones no las tocan." % n)
+        log("Música, SFX, fuente y plantillas guardadas aparte (%d archivos): las actualizaciones no las tocan." % n)
     return n
 DCTL = os.path.join(PROGRAMA, "dctl")
 
@@ -207,6 +628,204 @@ else:
     SCRIPT_LIB = "/opt/resolve/libs/Fusion/fusionscript.so"
     DIR_LUT = "/opt/resolve/LUT"
     RESOLVE_APP = "/opt/resolve/bin/resolve"
+def carpetas_davinci():
+    """(30-nov, REPORTE de un cliente con DaVinci 21.2 instalado: «No encuentro DaVinci Resolve Studio en esta
+    computadora») Donde puede estar DaVinci en Windows ademas de la ruta de siempre: la carpeta que Windows guarda al
+    instalarlo (InstallLocation en «Programas») y Program Files de otros discos."""
+    out = []
+    if not ES_WIN:
+        return out
+    try:
+        import winreg
+        for raiz in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            for base in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                         r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"):
+                try:
+                    k = winreg.OpenKey(raiz, base)
+                except OSError:
+                    continue
+                with k:
+                    i = 0
+                    while True:
+                        try:
+                            sub = winreg.EnumKey(k, i)
+                        except OSError:
+                            break
+                        i += 1
+                        try:
+                            with winreg.OpenKey(k, sub) as s:
+                                nombre = str(winreg.QueryValueEx(s, "DisplayName")[0] or "").lower()
+                                if "davinci resolve" not in nombre or any(
+                                        x in nombre for x in ("renderer", "panels", "project server", "keyboard")):
+                                    continue
+                                loc = str(winreg.QueryValueEx(s, "InstallLocation")[0] or "").rstrip("\\/")
+                        except OSError:
+                            continue
+                        if loc and loc not in out:
+                            out.append(loc)
+    except Exception:
+        pass
+    # (1.9.27, el mismo cliente con 1.9.26 instalado en Z:) el instalador de DaVinci (MSI) deja InstallLocation VACIO:
+    # la carpeta de verdad la dicen el Resolve abierto, el «abrir con» de los .drp y la de cualquier disco
+    for d in _davinci_abierto() + _davinci_por_drp():
+        if d and d not in out:
+            out.append(d)
+    for letra in _discos():
+        for sub in (r"Program Files\Blackmagic Design\DaVinci Resolve",
+                    r"Program Files (x86)\Blackmagic Design\DaVinci Resolve",
+                    r"Blackmagic Design\DaVinci Resolve", r"DaVinci Resolve", r"DaVinci Resolve Studio",
+                    r"Programas\Blackmagic Design\DaVinci Resolve", r"Program Files\DaVinci Resolve"):
+            d = r"%s:\%s" % (letra, sub)
+            if d not in out and os.path.isdir(d):
+                out.append(d)
+    return out
+
+
+def _discos():
+    """Las letras de los discos fijos (C primero)."""
+    try:
+        import ctypes
+        mapa = ctypes.windll.kernel32.GetLogicalDrives()
+        letras = [chr(65 + i) for i in range(26) if mapa >> i & 1]
+        fijos = [x for x in letras if ctypes.windll.kernel32.GetDriveTypeW("%s:\\" % x) == 3]       # solo fijos (uno de red caido congela)
+        return sorted(fijos, key=lambda x: (x != "C", x))
+    except Exception:
+        return list("CDEFGH")
+
+
+def _davinci_por_drp():
+    """La carpeta de Resolve.exe segun Windows abre los .drp / .drt (HKCR\\ResolveDrpFile\\shell\\open\\command)."""
+    out = []
+    try:
+        import winreg
+        for clave in (r"ResolveDrpFile\shell\open\command", r"ResolveTimelineFile\shell\open\command",
+                      r"ResolveDrpFile\DefaultIcon", r"Applications\Resolve.exe\shell\open\command"):
+            try:
+                v = str(winreg.QueryValue(winreg.HKEY_CLASSES_ROOT, clave) or "")
+            except OSError:
+                continue
+            m = __import__("re").search(r'"?([^"]*?resolve\.exe)', v, __import__("re").I)
+            if m:
+                d = os.path.dirname(m.group(1).strip())
+                if d and d not in out:
+                    out.append(d)
+    except Exception:
+        pass
+    return out
+
+
+def _davinci_abierto():
+    """La carpeta del Resolve.exe abierto (Toolhelp + QueryFullProcessImageNameW: sin lanzar nada)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Entrada(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                        ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                        ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", wintypes.WCHAR * 260)]
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        k32.Process32FirstW.argtypes = k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entrada)]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                   ctypes.POINTER(wintypes.DWORD)]
+        foto = k32.CreateToolhelp32Snapshot(0x2, 0)
+        if not foto or foto == wintypes.HANDLE(-1).value:
+            return []
+        pids, e = [], Entrada()
+        e.dwSize = ctypes.sizeof(Entrada)
+        try:
+            sigue = k32.Process32FirstW(foto, ctypes.byref(e))
+            while sigue:
+                if e.szExeFile.lower() == "resolve.exe":
+                    pids.append(int(e.th32ProcessID))
+                sigue = k32.Process32NextW(foto, ctypes.byref(e))
+        finally:
+            k32.CloseHandle(foto)
+        out = []
+        for pid in pids:
+            h = k32.OpenProcess(0x1000, False, pid)             # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                continue
+            try:
+                buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+                if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                    d = os.path.dirname(buf.value)
+                    if d not in out:
+                        out.append(d)
+            finally:
+                k32.CloseHandle(h)
+        return out
+    except Exception:
+        return []
+
+
+_DAVINCI_RECORDADO = os.path.join(DATOS, "davinci_carpeta.txt")
+
+
+def buscar_davinci():
+    """(1.9.27) La fusionscript.dll que sirve, en este orden: RESOLVE_SCRIPT_LIB (si existe), la ruta de siempre, la
+    carpeta que se recordo la vez anterior y carpetas_davinci(). Deja SCRIPT_LIB y RESOLVE_APP apuntando ahi (para
+    conectar Y para abrir DaVinci) y recuerda la carpeta si no es la de siempre. '' si no hay."""
+    global SCRIPT_LIB, RESOLVE_APP
+    if not ES_WIN:
+        return SCRIPT_LIB if os.path.exists(SCRIPT_LIB) else ""
+    cand = []
+    env = os.environ.get("RESOLVE_SCRIPT_LIB", "")
+    if env:
+        cand.append(os.path.dirname(env))
+    cand.append(os.path.dirname(SCRIPT_LIB))
+    try:
+        with open(_DAVINCI_RECORDADO, encoding="utf-8") as f:
+            cand.append(f.read().strip())
+    except Exception:
+        pass
+    vistos = set()
+
+    def probar(d):
+        k = os.path.normcase(d or "")
+        if not d or k in vistos:
+            return ""
+        vistos.add(k)
+        return os.path.join(d, "fusionscript.dll") if os.path.isfile(os.path.join(d, "fusionscript.dll")) else ""
+
+    lib = next((x for x in map(probar, cand) if x), "")
+    if not lib:
+        lib = next((x for x in map(probar, carpetas_davinci()) if x), "")
+    if lib:
+        d = os.path.dirname(lib)
+        SCRIPT_LIB = lib
+        if os.path.isfile(os.path.join(d, "Resolve.exe")):
+            RESOLVE_APP = os.path.join(d, "Resolve.exe")
+        if os.path.normcase(d) != os.path.normcase(r"C:\Program Files\Blackmagic Design\DaVinci Resolve"):
+            try:
+                os.makedirs(DATOS, exist_ok=True)
+                with open(_DAVINCI_RECORDADO, "w", encoding="utf-8") as f:
+                    f.write(d)
+            except Exception:
+                pass
+    return lib
+
+
+if ES_WIN and os.environ.get("TRAILER_PROBAR_DAVINCI_EN"):
+    # prueba: DaVinci instalado SOLO en esa carpeta (p. ej. un enlace a la de verdad), como el cliente de Z:
+    _PRUEBA_DV = os.environ["TRAILER_PROBAR_DAVINCI_EN"]
+    SCRIPT_LIB = os.path.join(_PRUEBA_DV, "no_esta", "fusionscript.dll")
+    RESOLVE_APP = os.path.join(_PRUEBA_DV, "no_esta", "Resolve.exe")
+    _carpetas_reales = carpetas_davinci
+
+    def carpetas_davinci():
+        sistema = os.path.normcase(r"C:\Program Files\Blackmagic Design\DaVinci Resolve")
+        return [_PRUEBA_DV] + [d for d in _carpetas_reales() if os.path.normcase(d) != sistema]
+if ES_WIN and not os.path.exists(SCRIPT_LIB):
+    try:
+        buscar_davinci()
+    except Exception:
+        pass
 DIR_LUT_MCP = os.path.join(DIR_LUT, "MCP")
 
 # ffmpeg que trae el programa instalado (si no, el del sistema)
@@ -214,19 +833,147 @@ _ff = os.path.join(PROGRAMA, "ffmpeg")
 if os.path.isfile(os.path.join(_ff, "ffmpeg.exe" if ES_WIN else "ffmpeg")):
     os.environ["PATH"] = _ff + os.pathsep + os.environ.get("PATH", "")
 
+def a_json(o):
+    """default= de json.dump: los numeros y arreglos de numpy (float32, int64, ndarray) como los de Python. (23-nov) un
+    float32 de las caras tumbaba el guardado del 9:16 y, con el, las plantillas enteras."""
+    try:
+        return o.tolist()
+    except AttributeError:
+        return str(o)
+
+
 SIN_VENTANA = 0x08000000 if ES_WIN else 0          # que ffmpeg no abra ventanas negras en Windows
+if ES_WIN and os.environ.get("TRAILER_PRIORIDAD") != "0":
+    SIN_VENTANA |= 0x00008000                      # (23-nov) y con prioridad por encima de lo normal (ffmpeg, Ollama):
+#                                                    un hijo NO hereda la prioridad alta del programa (liberar.prioridad)
+
+
+def fuentes():
+    """(1.5.7) Donde esta el material del evento: las carpetas soltadas, DONDE ESTAN (no se copian; sus archivos se
+    renombran en su sitio) y las capturas de la intro. Las carpetas viven en el estado («carpetas»)."""
+    try:
+        with open(ESTADO, encoding="utf-8") as f:
+            carpetas = json.load(f).get("carpetas") or []
+    except Exception:
+        carpetas = []
+    out = [c for c in carpetas if isinstance(c, str) and os.path.isdir(c)]
+    if os.path.isdir(CAPTURAS):
+        out.append(CAPTURAS)
+    return out
 
 
 def crear_carpetas():
-    for d in list(CARPETAS.values()) + [TERMINADOS, EDITABLES, ANALISIS, RESPALDOS]:
+    for d in list(CARPETAS.values()) + [ANALISIS, RESPALDOS]:
         os.makedirs(d, exist_ok=True)
 
 
+def _bases_viejas():
+    """Las carpetas de trabajo A LA VISTA de antes de la 1.5.7: la elegida en Ajustes y la del Escritorio."""
+    out = []
+    for d in [leer_config().get("carpeta_trabajo")] + [os.path.join(_escritorio(), n)
+                                                        for n in ("TRAILER XV AUTOMATICO", "Trailer automatico")]:
+        if d and os.path.isdir(d) and os.path.abspath(d) != os.path.abspath(BASE) and d not in out:
+            out.append(d)
+    return out
+
+
+def _quitar_vacias(d):
+    """Borra las carpetas que quedaron vacias (de abajo arriba); la basura del sistema no cuenta."""
+    if not os.path.isdir(d):
+        return
+    for raiz, carpetas, archivos in os.walk(d, topdown=False):
+        for f in archivos:
+            if f in (".DS_Store", "desktop.ini", "Thumbs.db") or f.startswith("._"):
+                try:
+                    os.remove(os.path.join(raiz, f))
+                except OSError:
+                    pass
+        try:
+            os.rmdir(raiz)
+        except OSError:
+            pass
+
+
+def _mover_dentro(origen, destino):
+    """Mueve el contenido de origen a destino sin pisar nada (mismo nombre -> «x (2).ext»). Devuelve cuantos movio."""
+    if not os.path.isdir(origen):
+        return 0
+    import shutil
+    n = 0
+    os.makedirs(destino, exist_ok=True)
+    for nombre in os.listdir(origen):
+        if nombre in (".DS_Store", "desktop.ini", "Thumbs.db"):
+            continue
+        o, d = os.path.join(origen, nombre), os.path.join(destino, nombre)
+        if os.path.exists(d):
+            if os.path.isdir(o) and os.path.isdir(d):
+                n += _mover_dentro(o, d)
+                continue
+            base, ext = os.path.splitext(nombre)
+            k = 2
+            while os.path.exists(d):
+                d = os.path.join(destino, "%s (%d)%s" % (base, k, ext))
+                k += 1
+        try:
+            shutil.move(o, d)
+            n += 1
+        except OSError:
+            pass
+    _quitar_vacias(origen)
+    return n
+
+
+def pasar_adentro(log=print):
+    """(1.5.7) Instalado: lo que habia A LA VISTA en la carpeta de trabajo de antes pasa a su sitio: el material
+    (1 MATERIAL) adentro del programa; los videos (2 VIDEOS TERMINADOS/<evento>) y las plantillas (3 PLANTILLAS
+    EDITABLES/<evento>) a «EVENTO TERMINADO - <evento>» en el Escritorio. La carpeta vieja se quita si queda vacia. La del
+    proyecto (la que tiene PROGRAMA/, para programar) nunca se toca. Lo llama tareas.instalar. Devuelve cuantos movio."""
+    if not CONGELADO or os.environ.get("TRAILER_BASE"):
+        return 0
+    n = 0
+    for vieja in _bases_viejas():
+        if os.path.isdir(os.path.join(vieja, "PROGRAMA")):
+            log("No toco %s: es la carpeta del proyecto." % vieja)
+            continue
+        n += _mover_dentro(os.path.join(vieja, "1 MATERIAL"), MATERIAL)
+        for sub, destino in (("2 VIDEOS TERMINADOS", videos_terminados), ("3 PLANTILLAS EDITABLES", plantillas_evento)):
+            d = os.path.join(vieja, sub)
+            if not os.path.isdir(d):
+                continue
+            for ev in os.listdir(d):
+                o = os.path.join(d, ev)
+                if os.path.isdir(o):
+                    n += _mover_dentro(o, destino(ev))
+            sueltos = [f for f in os.listdir(d) if os.path.isfile(os.path.join(d, f)) and f not in ("LEEME.txt", "desktop.ini")
+                       and not f.startswith(".")]
+            if sueltos:                          # videos sueltos, sin carpeta de evento
+                tmp = os.path.join(d, "_sueltos")
+                os.makedirs(tmp, exist_ok=True)
+                for f in sueltos:
+                    os.replace(os.path.join(d, f), os.path.join(tmp, f))
+                n += _mover_dentro(tmp, destino("anteriores"))
+            try:
+                os.remove(os.path.join(d, "LEEME.txt"))
+            except OSError:
+                pass
+        try:
+            os.remove(os.path.join(vieja, "LEEME.txt"))
+        except OSError:
+            pass
+        _quitar_vacias(vieja)
+        log("%s: %s" % (vieja, "quitada (todo quedo en su sitio)" if not os.path.isdir(vieja) else "quedan cosas que no son del programa"))
+    c = leer_config()
+    if c.pop("carpeta_trabajo", None) is not None:
+        guardar_config(c)
+    return n
+
+
 def migrar_datos():
-    """Primera vez instalado: trae los analisis ya hechos desde BASE/PROGRAMA/datos (version de codigo), asi no
-    vuelve a analizar todo el material."""
-    viejo = os.path.join(BASE, "PROGRAMA", "datos")
-    if not CONGELADO or not os.path.isdir(viejo) or os.path.exists(os.path.join(ANALISIS, "material.json")):
+    """Primera vez instalado: trae los analisis ya hechos desde <carpeta del proyecto>/PROGRAMA/datos (version de codigo),
+    asi no vuelve a analizar todo el material."""
+    viejo = next((os.path.join(b, "PROGRAMA", "datos") for b in [BASE] + (_bases_viejas() if CONGELADO else [])
+                  if os.path.isdir(os.path.join(b, "PROGRAMA", "datos"))), "")
+    if not CONGELADO or not viejo or os.path.exists(os.path.join(ANALISIS, "material.json")):
         return 0
     import shutil
     n = 0
@@ -256,11 +1003,27 @@ def abrir(ruta):
         subprocess.Popen(["xdg-open", ruta])
 
 
+def entorno_limpio():
+    """El entorno sin lo nuestro: DaVinci abierto con PYTHON3HOME/PYTHONHOME del .exe hace que su Python de Fusion
+    no arranque ('No module named encodings') y se cae a los 10 s (18-nov, 3 veces seguidas)."""
+    env = {k: v for k, v in os.environ.items()
+           if not (k.upper().startswith("PYTHON") or k.upper().startswith("_PYI") or k.upper().startswith("_MEIPASS")
+                   or k.upper() in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "TCL_LIBRARY", "TK_LIBRARY", "SSL_CERT_FILE",
+                                    # (30-nov) el modo liviano limita los hilos de NUESTRA IA; DaVinci (MKL/OpenMP) no
+                                    "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"))}
+    base = getattr(sys, "_MEIPASS", None)
+    if base and "PATH" in env:
+        env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
+                                      if p and not os.path.normcase(p).startswith(os.path.normcase(base)))
+    return env
+
+
 def abrir_resolve():
     if ES_MAC:
-        subprocess.Popen(["open", "-a", RESOLVE_APP if os.path.exists(RESOLVE_APP) else "DaVinci Resolve"])
+        subprocess.Popen(["open", "-a", RESOLVE_APP if os.path.exists(RESOLVE_APP) else "DaVinci Resolve"],
+                         env=entorno_limpio())
     elif os.path.exists(RESOLVE_APP):
-        subprocess.Popen([RESOLVE_APP], cwd=os.path.dirname(RESOLVE_APP))
+        subprocess.Popen([RESOLVE_APP], cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio())
     else:
         return False
     return True

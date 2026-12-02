@@ -21,7 +21,9 @@ $t0 = Get-Date
 function Paso($m) { Write-Host ("[{0:mm\:ss}] {1}" -f ((Get-Date) - $t0), $m) }
 
 Paso "Version $ver"
-if (gh release view "v$ver" --repo $REPO_VERSIONES 2>$null) { throw "La version $ver ya esta publicada: sube PROGRAMA\config\version.txt" }
+# (1.9.34) un BORRADOR (subida cortada) se completa; solo una version ya publicada lo impide
+$borrador = gh release view "v$ver" --repo $REPO_VERSIONES --json isDraft --jq .isDraft 2>$null
+if ($borrador -eq "false") { throw "La version $ver ya esta publicada: sube PROGRAMA\config\version.txt" }
 if (-not (Test-Path "$HOME\TrailerAutomatico_claves\firma_principal.txt") -and -not $env:TRAILER_CLAVE_FIRMA) {
     throw "Falta la clave de firma en $HOME\TrailerAutomatico_claves: sin ella los programas no aceptan la version"
 }
@@ -39,12 +41,14 @@ if (-not (Test-Path $exe)) { throw "No esta $exe" }
 $dmgs = @{}
 if (-not $SinMac) {
     $listos = Get-ChildItem $pub -Filter "Actualizar_Trailer_automatico_Mac_*_$ver.dmg" -ErrorAction SilentlyContinue
-    if ($SinCompilar -and $listos.Count -eq 2) {
+    if ($SinCompilar -and $listos.Count -ge 1) {
         Paso "Mac: reuso los .dmg ya bajados"
     } else {
         Paso "Mac: compilando los .dmg publicos en GitHub (unos 20 min)"
         $sha = (git -C $base rev-parse HEAD).Trim()
-        gh workflow run "Instaladores Mac" --repo $REPO_CODIGO -f publico=true | Out-Null
+        # (1.9.32) en la rama de trabajo: sin --ref corria en main (otro codigo) y no se encontraba por su sha
+        $rama = (git -C $base rev-parse --abbrev-ref HEAD).Trim()
+        gh workflow run "Instaladores Mac" --repo $REPO_CODIGO --ref $rama -f publico=true | Out-Null
         $id = $null
         for ($i = 0; $i -lt 30 -and -not $id; $i++) {
             Start-Sleep 5
@@ -66,7 +70,8 @@ if (-not $SinMac) {
         Get-ChildItem $tmp -Recurse -Filter "Actualizar_*_$ver.dmg" | Move-Item -Destination $pub -Force
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
-    foreach ($a in @(@("mac_arm64", "AppleSilicon"), @("mac_x86_64", "Intel"))) {
+    # (1.9.32) SOLO Apple Silicon (nada de Intel: CLAUDE.md); antes pedia tambien el de Intel y fallaba sin el
+    foreach ($a in @(,@("mac_arm64", "AppleSilicon"))) {
         $d = Join-Path $pub "Actualizar_Trailer_automatico_Mac_$($a[1])_$ver.dmg"
         if (-not (Test-Path $d)) { throw "Falta $d" }
         $dmgs[$a[0]] = $d
@@ -92,7 +97,47 @@ if (-not (gh repo view $REPO_VERSIONES --json name 2>$null)) {
     gh repo create $REPO_VERSIONES --public --add-readme `
         --description "Instaladores y actualizaciones de Tráiler automático (CINEMA PRODUCTIONS)" | Out-Null
 }
-$subir = @($exe) + @($dmgs.Values) + @($json)
-gh release create "v$ver" --repo $REPO_VERSIONES --title "Tráiler automático $ver" --notes $Notas --latest @subir
-if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el release" }
+# (1.9.34) MEDIDO en la 1.9.33: «HTTP 408: Upload body timed out» subiendo el .exe de 1 GB y el release no quedo. Ahora:
+# el release nace como BORRADOR, cada instalador se sube con reintentos (hasta 4) y version.json va AL FINAL; solo
+# entonces se publica (los programas instalados nunca ven un version.json sin su instalador)
+gh release view "v$ver" --repo $REPO_VERSIONES 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    gh release create "v$ver" --repo $REPO_VERSIONES --title "Tráiler automático $ver" --notes $Notas --draft
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el release (borrador)" }
+}
+foreach ($f in (@($exe) + @($dmgs.Values) + @($json))) {
+    $ok = $false
+    for ($intento = 1; $intento -le 4 -and -not $ok; $intento++) {
+        Paso ("  subiendo {0} (intento {1})" -f (Split-Path $f -Leaf), $intento)
+        gh release upload "v$ver" $f --repo $REPO_VERSIONES --clobber
+        $ok = $LASTEXITCODE -eq 0
+        if (-not $ok) { Start-Sleep 20 }
+    }
+    if (-not $ok) { throw "No se pudo subir $f (queda el borrador v${ver}; vuelve a correr con -SinCompilar)" }
+}
+gh release edit "v$ver" --repo $REPO_VERSIONES --draft=false --latest
+if ($LASTEXITCODE -ne 0) { throw "No se pudo publicar el release" }
 Paso "Publicada: https://github.com/$REPO_VERSIONES/releases/tag/v$ver (los programas instalados la toman en menos de 4 h)"
+
+# (1.9.19) Correo a cada cliente con licencia: «salió la versión X». NUNCA en el repo.
+# (30-nov) La clave es la UNIFICADA de la app de ventas (CineCaptions_claves\admin_ventas.txt: el servidor guarda su huella
+# en pagos/admin_clave.php); admin_web.txt (el ADMIN_CLAVE viejo) solo si esa no esta. Con admin_web.txt el servidor
+# contestaba siempre 404 «ok: false» y nunca salio un correo.
+$adminWeb = @("$HOME\CineCaptions_claves\admin_ventas.txt", "$HOME\TrailerAutomatico_claves\admin_web.txt") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($adminWeb) {
+    Paso "Correo de la versión nueva a los clientes"
+    $r = Invoke-WebRequest -Method Post -Uri "https://cinemaproductions.shop/pagos/avisar_version.php" -TimeoutSec 120 `
+        -Body @{ admin = (Get-Content $adminWeb -Raw).Trim(); version = $ver; notas = $Notas } -SkipHttpErrorCheck
+    $j = try { $r.Content | ConvertFrom-Json } catch { $null }
+    if ($r.StatusCode -eq 200 -and $j.ok) {
+        Write-Host "  Correos enviados: $($j.enviados) (ya avisados: $($j.ya_avisados))"
+    } elseif ($r.StatusCode -eq 404) {
+        Write-Warning "El servidor no aceptó la clave de administrador (HTTP 404): revisa que pagos/avisar_version.php del servidor sea el nuevo (acepta la clave de la app de ventas)"
+    } else {
+        Write-Warning "No se pudo mandar el correo de la versión nueva (HTTP $($r.StatusCode)): $($r.Content)"
+    }
+} else {
+    $adminWeb = "$HOME\CineCaptions_claves\admin_ventas.txt"
+    Write-Host "  (sin ${adminWeb}: no se manda correo; el programa la anuncia solo)"
+}

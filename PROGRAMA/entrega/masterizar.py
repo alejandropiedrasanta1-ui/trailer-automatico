@@ -27,9 +27,16 @@ except ImportError:
     SIN_VENTANA = 0x08000000 if os.name == "nt" else 0
 
 
-def _ff(args, timeout=3600):
-    return subprocess.run(["ffmpeg", "-hide_banner", "-nostats"] + args, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout, creationflags=SIN_VENTANA)
+def _ff(args, timeout=3600, que="ffmpeg (masterizar)"):
+    """(2-dic) vigilado: si ffmpeg pasa 20 s sin procesador ni disco se reinicia solo (vigilante.py)."""
+    cmd = ["ffmpeg", "-hide_banner", "-nostats"] + args
+    try:
+        import vigilante
+    except ImportError:
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                              creationflags=SIN_VENTANA)
+    return vigilante.correr(cmd, que, timeout=timeout, text=True, encoding="utf-8", errors="replace",
+                            creationflags=SIN_VENTANA)
 
 
 def medir(ruta):
@@ -62,20 +69,66 @@ def masterizar(ruta, log=print):
         if os.path.exists(tmp):
             os.remove(tmp)
         return False
-    os.replace(tmp, ruta)
+    # (17-nov) si la persona ya esta VIENDO el video (reproductor abierto), Windows no deja reemplazarlo: se reintenta
+    # 20 s y, si sigue abierto, el masterizado queda al lado con otro nombre y el armado sigue (antes se caia aqui).
+    import time
+    for intento in range(10):
+        try:
+            os.replace(tmp, ruta)
+            break
+        except PermissionError:
+            time.sleep(2)
+    else:
+        base, ext = os.path.splitext(ruta)
+        aparte = base + " (AUDIO FINAL)" + ext
+        try:
+            os.replace(tmp, aparte)
+        except OSError:
+            aparte = tmp
+        log("AVISO: %s está abierto en un reproductor y no se pudo reemplazar: el audio masterizado quedó en %s. "
+            "Cierra el reproductor y usa ese." % (os.path.basename(ruta), os.path.basename(aparte)))
+        return False
     i, tp = medir(ruta)
     log("Audio masterizado: %s  (antes %s LUFS / %s dBTP -> ahora %.1f LUFS / %.1f dBTP)" % (
         os.path.basename(ruta), j["input_i"], j["input_tp"], i if i is not None else 0, tp if tp is not None else 0))
     return True
 
 
+_LECTURAS = {}
+
+
+def _leer_imagen(ruta):
+    """UNA pasada de ffmpeg por el video final para verificar_imagen (stdout) y revisar_cortes (stderr).
+    (19-nov, medido en el 30 min: 113 s + 124 s, cada una decodificando el video entero con el procesador, y los
+    videos siguientes esperando en fila) Ahora un solo decodificado, por la tarjeta si se puede."""
+    try:
+        clave = (os.path.abspath(ruta), os.path.getsize(ruta), os.path.getmtime(ruta))
+    except OSError:
+        clave = None
+    if clave and clave in _LECTURAS:
+        return _LECTURAS[clave]
+    # (1.9.28) format=yuv420p: la entrega ahora es de 10 bits (entrega/preajuste.py) y signalstats mide en la escala
+    # del video (0-1023): sin esto la saturacion y la luz salian 4 veces mas altas y avisaba «ALTA» sin motivo
+    filtro = ("[0:v]split=2[a][b];[a]fps=1,scale=480:-2,format=yuv420p,signalstats,metadata=mode=print:file=-[s];"
+              "[b]scale=320:-2,blackdetect=d=%.2f:pic_th=0.98:pix_th=0.06,freezedetect=n=0.003:d=%.2f[c]"
+              % (NEGRO_MIN_S, CONGELADO_MIN_S))
+    r = None
+    for acel in (["-hwaccel", "auto"], []):
+        r = _ff(acel + ["-i", ruta, "-an", "-filter_complex", filtro,
+                        "-map", "[s]", "-f", "null", "-", "-map", "[c]", "-f", "null", "-"], que="ffmpeg (revisar imagen)")
+        if r.returncode == 0 and "SATAVG" in r.stdout:
+            break
+    if clave and r is not None and r.returncode == 0:
+        if len(_LECTURAS) > 4:
+            _LECTURAS.clear()
+        _LECTURAS[clave] = r
+    return r
+
+
 def verificar_imagen(ruta, log=print):
     """Mide el video final (1 cuadro por segundo): saturacion media, % de cuadros muy saturados,
     luz media y % de cuadros con altas luces quemadas. Valores en escala de 8 bits."""
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", ruta, "-an", "-vf",
-                        "fps=1,scale=480:-2,signalstats,metadata=mode=print:file=-", "-f", "null", "-"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600,
-                       creationflags=SIN_VENTANA)
+    r = _leer_imagen(ruta)
     def serie(clave):
         return [float(x) for x in re.findall(r"lavfi\.signalstats\.%s=([\d.]+)" % clave, r.stdout)]
     sat, sat_alta, luz, luz_alta = serie("SATAVG"), serie("SATHIGH"), serie("YAVG"), serie("YHIGH")
@@ -93,6 +146,40 @@ def verificar_imagen(ruta, log=print):
         res["luz"], res["quemados_pct"], "ok" if ok_luz else "REVISAR"))
     res["ok"] = ok_sat and ok_luz
     return res
+
+
+# (1.6.0) Control de cuadros NEGROS y CONGELADOS en el video final (la persona eligio esta mejora). Umbrales para no
+# confundir lo que es a proposito: los fundidos entre momentos pasan por negro menos de 1 s y las fotos llevan zoom.
+NEGRO_MIN_S = 1.0
+CONGELADO_MIN_S = 2.0
+SIN_REVISAR_INICIO_S, SIN_REVISAR_FINAL_S = 3.0, 12.0     # el fundido de la plantilla; la foto final con su tarjeta
+
+
+def revisar_cortes(ruta, log=print):
+    """Cuadros negros o congelados en el video final (un hueco en la linea, un clip sin su medio, un render trabado).
+    Devuelve [(segundo, "negro"|"congelado", duracion)] fuera del principio y del final; renderizar.py pone un marcador
+    morado «REVISAR (IMAGEN)» en cada uno."""
+    r = _leer_imagen(ruta)
+    d = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", r.stderr)
+    total = int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3)) if d else 0.0
+    malos = [(float(a), "negro", float(b) - float(a))
+             for a, b in re.findall(r"black_start:\s*([\d.]+)\s+black_end:\s*([\d.]+)", r.stderr)]
+    ini = [float(x) for x in re.findall(r"freeze_start:\s*([\d.]+)", r.stderr)]
+    fin = [float(x) for x in re.findall(r"freeze_end:\s*([\d.]+)", r.stderr)]
+    negros = list(malos)
+    for k, a in enumerate(ini):
+        b = fin[k] if k < len(fin) else total
+        if not any(n0 - 0.2 <= a and a + (b - a) <= n0 + dn + 0.2 for n0, _, dn in negros):   # el negro ya esta
+            malos.append((a, "congelado", b - a))
+    malos = sorted(m for m in malos if m[0] >= SIN_REVISAR_INICIO_S
+                   and (not total or m[0] + m[2] <= total - SIN_REVISAR_FINAL_S))
+    if malos:
+        log("Imagen %s: %s. Quedan marcadores morados «REVISAR (IMAGEN)» en la línea." % (
+            os.path.basename(ruta), ", ".join("%s %.1f s en %d:%02d" % (t, dur, int(s) // 60, int(s) % 60)
+                                              for s, t, dur in malos[:6])))
+    else:
+        log("Imagen %s: sin cuadros negros ni congelados." % os.path.basename(ruta))
+    return malos
 
 
 def masterizar_carpeta(carpeta, log=print):

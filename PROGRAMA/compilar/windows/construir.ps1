@@ -28,6 +28,14 @@ Paso "Icono"
 python "$icono\icono.py" "$icono\icono.ico"
 python "$prog\herramientas\hacer_portada.py"      # recursos\portada.bmp: lo que se ve al instante al abrir el programa
 
+# (2-dic) las IAs solo de ESTA PC (ia_local.py): su motor no va en el instalador, pero el programa instalado aqui lo
+# busca en DATOS\ia_local; se deja la copia al dia solo si esta PC tiene ese Python (en otra PC no pasa nada)
+$iaLocal = Join-Path $env:LOCALAPPDATA "TrailerAutomatico\ia_local"
+if (Test-Path (Join-Path $iaLocal "venv")) {
+    Copy-Item (Join-Path $prog "analisis\motor_local.py") (Join-Path $iaLocal "motor_local.py") -Force
+    Paso "Motor de las IAs de esta PC al dia en $iaLocal"
+}
+
 Paso "PyInstaller (unos minutos)"
 $env:TRAILER_PROGRAMA = $prog
 $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue
@@ -57,7 +65,10 @@ with zipfile.ZipFile(zipr, 'w') as z:
         for f in fs:
             p = os.path.join(raiz, f)
             rel = os.path.relpath(p, app).replace(os.sep, '/')
-            if publico and ('/recursos/audio/' in '/' + rel or f == 'FogtwoNo5.ttf'):
+            if publico and ('/recursos/audio/' in '/' + rel or f in ('FogtwoNo5.ttf', 'LEMONMILK-Light.otf', 'LEMONMILK-Bold.otf')
+                            or ('/recursos/musica/' in '/' + rel and ' - ' in f)   # (1.8.7) canciones con derechos
+                            or '/recursos/plantillas_ref/' in '/' + rel       # (26-nov) plantillas de fabrica: su musica tiene dueño
+                            or '/recursos/musica/TU MUSICA/' in '/' + rel):   # (1.8.9) Tu música
                 continue
             z.write(p, rel, zipfile.ZIP_STORED if f.lower().endswith(guardar) else zipfile.ZIP_DEFLATED)
 print('%.0f MB' % (os.path.getsize(zipr) / 1e6))
@@ -80,9 +91,12 @@ $b = Join-Path $win "banner"
 if (-not (Test-Path "$b\banner.jpg")) { python "$win\banner.py" "$b\banner.jpg" }
 & $csc /nologo /target:winexe /codepage:65001 /optimize+ "/out:$base_exe" "/win32icon:$icono\icono.ico" `
     "/win32manifest:$win\app.manifest" /reference:System.IO.Compression.dll /reference:System.Windows.Forms.dll `
-    /reference:System.Drawing.dll "/resource:$b\banner.jpg,banner.jpg" "/resource:$icono\icono.png,logo.png" `
+    /reference:System.Drawing.dll /reference:System.Management.dll "/resource:$b\banner.jpg,banner.jpg" "/resource:$icono\icono.png,logo.png" `
     "/resource:$b\marca.png,marca.png" "/resource:$b\astro_runas.png,astro_runas.png" "/resource:$b\astro_engr.png,astro_engr.png" `
-    "/resource:$b\astro_fili.png,astro_fili.png" "/resource:$b\astro_nucleo.png,astro_nucleo.png" $cs
+    "/resource:$b\astro_fili.png,astro_fili.png" "/resource:$b\astro_nucleo.png,astro_nucleo.png" `
+    "/resource:$b\peli_fondo.jpg,peli_fondo.jpg" "/resource:$b\peli_1.jpg,peli_1.jpg" "/resource:$b\peli_2.jpg,peli_2.jpg" `
+    "/resource:$b\peli_3.jpg,peli_3.jpg" "/resource:$b\peli_4.jpg,peli_4.jpg" "/resource:$b\peli_5.jpg,peli_5.jpg" `
+    "/resource:$b\peli_6.jpg,peli_6.jpg" "/resource:$b\peli_7.jpg,peli_7.jpg" $cs
 if ($LASTEXITCODE -ne 0) { throw "csc fallo" }
 
 function Unir($destino, $zipr) {          # instalador + programa.zip + pie (posicion del zip y la marca TRAILER1)

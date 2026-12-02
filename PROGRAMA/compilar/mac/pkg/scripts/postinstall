@@ -18,8 +18,10 @@ if [ -d "$APP" ] && [ -z "$(ls -A "$COMP/audio" 2>/dev/null)" ]; then
     AUD="$(find "$APP/Contents" -type d -path '*recursos/audio' 2>/dev/null | head -1)"
     [ -n "$AUD" ] && cp -Rp "$AUD/." "$COMP/audio/" 2>/dev/null
 fi
-FUE="$(find "$APP/Contents" -type f -name 'FogtwoNo5.ttf' 2>/dev/null | head -1)"
-[ -n "$FUE" ] && [ ! -f "$COMP/fuentes/FogtwoNo5.ttf" ] && cp -p "$FUE" "$COMP/fuentes/" 2>/dev/null
+for NOM in FogtwoNo5.ttf LEMONMILK-Light.otf LEMONMILK-Bold.otf; do
+    FUE="$(find "$APP/Contents" -type f -name "$NOM" 2>/dev/null | head -1)"
+    [ -n "$FUE" ] && [ ! -f "$COMP/fuentes/$NOM" ] && cp -p "$FUE" "$COMP/fuentes/" 2>/dev/null
+done
 chmod -R a+rwX "$COMP" 2>/dev/null
 
 # la app nueva esta en el mismo disco que este paquete: se copia al lado («.nuevo») y se cambia de nombre (nunca queda a medias)

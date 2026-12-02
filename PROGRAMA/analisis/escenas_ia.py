@@ -135,8 +135,24 @@ def frases_de(transcripcion, inicio_tc, fps, dur):
         if b - a > 8.0 and palabras:                     # la frase larga: la ventana de 8 s con la parte clave
             claves = [k for k, (_, _, w) in enumerate(palabras) if tipo_de(w) == tipo] or [0]
             k0 = claves[0]
-            a = palabras[max(0, k0 - 4)][0]
-            b = min(a + 8.0, palabras[min(len(palabras) - 1, k0 + 10)][1])
+            # (2-dic, «la voz se corta y no dice nada importante») desde el principio de SU frase (la palabra despues
+            # del ultimo punto antes de la clave; antes 4 palabras antes: a media idea) hasta su punto, 12 s como mucho
+            k_ini = max([k + 1 for k in range(k0) if re.search(r"[.!?…]$", palabras[k][2].strip())] or [0])
+            a = palabras[k_ini][0]
+            k_fin = next((k for k in range(k0, len(palabras)) if re.search(r"[.!?…]$", palabras[k][2].strip())),
+                         len(palabras) - 1)
+            if palabras[k_fin][1] - a <= 12.0:
+                b = palabras[k_fin][1]
+                texto = " ".join(w for _wa, _wb, w in palabras[k_ini:k_fin + 1]).strip() or texto
+                dur_f = b - a
+                out.append({"ini": round(a, 2), "fin": round(b, 2), "texto": texto[:160], "tipo": tipo,
+                            "puntaje": round(PESO_TIPO[tipo] * (1.0 - min(1.0, abs(dur_f - 4.0) / 6.0) * 0.5), 3)})
+                continue
+            # (2-dic, «la voz se corta lo que dice») el fin, en el final de una palabra (antes a + 8 s justos: a media
+            # palabra)
+            hasta = palabras[min(len(palabras) - 1, k0 + 10)][1]
+            enteras = [wb for wa, wb, _w in palabras if wa >= a - 0.01 and wb <= min(a + 8.0, hasta) + 0.01]
+            b = enteras[-1] if enteras else hasta
             texto = " ".join(w for wa, wb, w in palabras if a - 0.01 <= wa and wb <= b + 0.01).strip() or texto
         dur_f = b - a
         ideal = 1.0 - min(1.0, abs(dur_f - 4.0) / 6.0) * 0.5
@@ -145,7 +161,44 @@ def frases_de(transcripcion, inicio_tc, fps, dur):
     return out
 
 
-def pasajes_de(transcripcion, inicio_tc, fps, dur):
+CORTO_MIN_S = 2.5           # (29-nov) «cortos»: habla seguida que no llega a pasaje; solo para el minimo garantizado
+CORTO_MIN_PALABRAS = 6
+
+
+def cortos_de(transcripcion, inicio_tc, fps, dur, pasajes):
+    """Lo hablado de corrido que NO llega a pasaje (>= CORTO_MIN_S y CORTO_MIN_PALABRAS): el respaldo de la voz original
+    cuando el interruptor esta encendido y no hay discursos (build_trailers.elegir_voces, VOZ_MINIMO)."""
+    return [c for c in pasajes_de(transcripcion, inicio_tc, fps, dur, CORTO_MIN_S, CORTO_MIN_PALABRAS)
+            if not any(c["ini"] < p["fin"] and c["fin"] > p["ini"] for p in pasajes)]
+
+
+def _partir_en_frases(seg, inicio_tc, fps, a, b):
+    """[(ini, fin, texto)] de cada frase (hasta un punto, «?» o «!») de un segmento, con el tiempo de sus palabras;
+    None si el segmento no trae palabras o es una sola frase."""
+    pal = []
+    for w in seg.get("words") or []:
+        wa, wb = _tc_seg(w.get("start"), fps), _tc_seg(w.get("end"), fps)
+        if wa is None or wb is None:
+            return None
+        if inicio_tc and wa >= inicio_tc - 1:
+            wa, wb = wa - inicio_tc, wb - inicio_tc
+        pal.append((max(a, wa), min(b, wb), str(w.get("text") or "").strip()))
+    if len(pal) < 2:
+        return None
+    partes, actual = [], []
+    for k, w in enumerate(pal):
+        actual.append(w)
+        if re.search(r"[.!?…]$", w[2]) and k < len(pal) - 1:
+            partes.append(actual)
+            actual = []
+    if actual:
+        partes.append(actual)
+    if len(partes) < 2:
+        return None
+    return [(p[0][0], p[-1][1], " ".join(x[2] for x in p)) for p in partes if p[-1][1] > p[0][0]]
+
+
+def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=PASAJE_MIN_PALABRAS):
     """Los tramos donde alguien HABLA DE CORRIDO (la palabra del pastor, un brindis, un discurso), no frases sueltas ni
     voces del publico: oraciones seguidas (pausas de hasta PAUSA_PASAJE s) que juntas duran al menos PASAJE_MIN_S y
     traen PASAJE_MIN_PALABRAS palabras a ritmo de habla. Devuelve [{ini, fin, texto, tipo, puntaje, oraciones}] con
@@ -165,7 +218,14 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur):
         n = len(re.findall(r"\w+", _normal(texto)))
         if b - a < 0.4 or n < 1:
             continue
-        oraciones.append((a, b, n, texto, str(seg.get("speaker") or "")))
+        # (2-dic, la persona: «la voz se corta y no dice nada importante») un segmento de Whisper trae a veces dos
+        # frases («…ahora y siempre a mí. Que Dios Padre te bendiga…»): con las palabras y su tiempo se parte en cada
+        # punto, para que la voz pueda empezar en la frase que empieza de verdad (armado/frases_voz.py junta lo demas)
+        partes = _partir_en_frases(seg, inicio_tc, fps, a, b)
+        for pa_, pb_, pt_ in partes or [(a, b, texto)]:
+            pn = len(re.findall(r"\w+", _normal(pt_)))
+            if pn:
+                oraciones.append((pa_, pb_, pn, pt_, str(seg.get("speaker") or "")))
     grupos = []
     for o in oraciones:
         if grupos and o[0] - grupos[-1][-1][1] <= PAUSA_PASAJE:
@@ -178,7 +238,7 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur):
         texto = " ".join(o[3] for o in g)
         normal = _normal(texto)
         palabras = re.findall(r"\w+", normal)
-        if b - a < PASAJE_MIN_S or len(palabras) < PASAJE_MIN_PALABRAS:
+        if b - a < min_s or len(palabras) < min_pal:
             continue
         ritmo = len(palabras) / (b - a)
         distintas = len(set(palabras)) / float(len(palabras))
@@ -206,7 +266,8 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur):
             continue
         out.append({"ini": round(a, 2), "fin": round(b, 2), "texto": texto[:400], "tipo": tipo, "palabras": len(palabras),
                     "claves": fe + emo, "puntaje": round(puntaje, 3), "hablante": hablante, "pureza": round(pureza, 2),
-                    "oraciones": [[round(o[0], 2), round(o[1], 2), o[2]] for o in g]})
+                    # (1.8.7) con el texto de cada oracion: la IA editora (guion_voz) lee el trozo exacto que sonara
+                    "oraciones": [[round(o[0], 2), round(o[1], 2), o[2], o[3][:200]] for o in g]})
     return out
 
 
@@ -214,13 +275,80 @@ def _clave(ruta):
     return "%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
 
 
+# (18-nov, la persona: «que ya venga incrustado... una carpeta dentro de mis fotos y videos, no tocar, y ahí vayan los
+# datos necesarios») Lo que DaVinci tarda en sacar (personas: 21 min; voces: la transcripcion) viaja tambien con el
+# material, en la carpeta oculta «.trailer» de cada carpeta del evento (junto a la ficha del analisis): con la cache
+# del programa borrada, o en otra PC, se recupera de ahi y DaVinci no vuelve a analizar.
+FICHA_DIR = ".trailer"
+
+
+def _raices():
+    try:
+        return [r for r in rutas.fuentes() if os.path.isdir(r)]
+    except Exception:
+        return []
+
+
+def _leer_viajero(nombre):
+    """Lo guardado con el material (todas las carpetas del evento juntas): {clave nombre|tamaño: datos}."""
+    out = {}
+    arriba = []                                  # (18-nov) tambien en las carpetas de arriba: se pueden soltar subcarpetas
+    for raiz in _raices():
+        d = os.path.abspath(raiz)
+        for _ in range(4):
+            if d not in arriba:
+                arriba.append(d)
+            sup = os.path.dirname(d)
+            if not sup or sup == d or len(sup) <= 3:
+                break
+            d = sup
+    for raiz in arriba:
+        try:
+            with open(os.path.join(raiz, FICHA_DIR, nombre), encoding="utf-8") as f:
+                j = json.load(f)
+            if isinstance(j, dict) and j.get("version") == VERSION and isinstance(j.get("datos"), dict):
+                out.update(j["datos"])
+        except Exception:
+            pass
+    return out
+
+
+def _guardar_viajero(nombre, datos):
+    """Cada carpeta del evento se lleva lo de SUS archivos. Si el disco no deja escribir, el programa sigue con su cache."""
+    for raiz in _raices():
+        try:
+            suyas = set()
+            for r, dirs, fs in os.walk(raiz):
+                dirs[:] = [d for d in dirs if not d.startswith((".", "$"))]
+                for f in fs:
+                    try:
+                        suyas.add("%s|%d" % (f, os.path.getsize(os.path.join(r, f))))
+                    except OSError:
+                        pass
+            mios = {k: v for k, v in datos.items() if k in suyas}
+            if not mios:
+                continue
+            d = os.path.join(raiz, FICHA_DIR)
+            os.makedirs(d, exist_ok=True)
+            destino = os.path.join(d, nombre)
+            with open(destino + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"version": VERSION, "datos": mios}, f, ensure_ascii=False)
+            os.replace(destino + ".tmp", destino)
+            if os.name == "nt":
+                import ctypes
+                ctypes.windll.kernel32.SetFileAttributesW(d, 2)      # oculta
+        except Exception:
+            pass
+
+
 def leer_cache():
+    viajero = _leer_viajero("voces.json")
     try:
         with open(CACHE, encoding="utf-8") as f:
             j = json.load(f)
-        return j.get("clips", {}) if j.get("version") == VERSION else {}
+        return dict(viajero, **(j.get("clips", {}) if j.get("version") == VERSION else {}))
     except Exception:
-        return {}
+        return viajero
 
 
 def _guardar_cache(clips):
@@ -229,6 +357,7 @@ def _guardar_cache(clips):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"version": VERSION, "clips": clips}, f, ensure_ascii=False, indent=1)
     os.replace(tmp, CACHE)
+    _guardar_viajero("voces.json", clips)
 
 
 def _esperar_transcripcion(project, clip, limite):
@@ -244,6 +373,66 @@ def _esperar_transcripcion(project, clip, limite):
     return clip.GetTranscription() or {}
 
 
+TRANSCRIBIR_LARGA_S = 45.0      # s: una toma de fiesta «Music» asi de larga se transcribe igual (ahi van los discursos)
+
+
+def vale_transcribir(cat, sub, it):
+    """¿Se transcribe esta toma? cat/sub = Category/Subcategory de DaVinci ya normalizadas.
+    (27-nov, la persona: «el video de 30 no tiene audio original»; MEDIDO en el XV 21-nov: 18 tomas de la fiesta,
+    29 min, todas «Music» porque suena el DJ de fondo -> ninguna se transcribio y en 30 min entro UNA voz de 22 s.)
+    En la fiesta casi todo suena con musica: el brindis y las palabras de los papas tambien. Por eso «Music» ya no
+    descarta si DaVinci oyo dialogo ademas («Music / Dialogue») o si la toma es larga (los discursos se graban de
+    corrido). La letra de las canciones la sigue quitando elegir_voces (DISCURSO de fiesta con < 2 claves)."""
+    if any(x in cat for x in CLASES_DIALOGO) or any(x in sub for x in CLASES_DIALOGO):
+        return True
+    if not cat or it.get("momento") == "IGLESIA":
+        return True
+    if it.get("momento") == "FIESTA":
+        return "music" not in cat or float(it.get("dur") or 0.0) >= TRANSCRIBIR_LARGA_S
+    return False
+
+
+def _falta_transcribir(datos, it):
+    """Una toma ya en la cache que la regla de ahora SI transcribiria y nunca se transcribio (la cache de antes del
+    27-nov no trae «tr»: ahi solo se quedaron sin transcribir las «Music» de la fiesta)."""
+    cat, sub = _normal(datos.get("categoria")), _normal(datos.get("subcategoria"))
+    if datos.get("tr") == 1 and not (datos.get("frases") or datos.get("pasajes") or datos.get("cortos")) \
+            and datos.get("motor") != "whisper":
+        # (30-nov, la persona: «el video de voz original sale muy poco, debe haber más tomas con audio útil». MEDIDO
+        # en la boda 14-nov: Whisper oye 345 s de habla en 15 tomas —el maestro de ceremonias 83 s, el pastor 49 s—
+        # pero la transcripcion vieja de DaVinci habia dejado 95 de 96 «transcritas» SIN nada y no se repetian)
+        # vacia y no fue Whisper: se vuelve a escuchar una vez con Whisper (en la GPU, segundos por toma)
+        try:
+            import voz_local
+            if voz_local.disponible():
+                return vale_transcribir(cat, sub, it)
+        except Exception:
+            pass
+    if datos.get("tr") == 1 or datos.get("frases") or datos.get("pasajes"):
+        # (29-nov) ya transcrita, pero la cache de antes no guardo los «cortos»: se repasa una vez (DaVinci conserva la
+        # transcripcion en el clip: no vuelve a transcribir)
+        return "cortos" not in datos and vale_transcribir(cat, sub, it)
+    if "tr" not in datos and not ("music" in cat and it.get("momento") == "FIESTA"
+                                  or any(x in sub for x in CLASES_DIALOGO)):
+        return False
+    return bool(cat) and vale_transcribir(cat, sub, it)
+
+
+def _voz_local(it, fps, log):
+    """(30-nov) La transcripcion con Whisper de CineCaptions (voz_local) o None (sin el, o si fallo)."""
+    try:
+        import voz_local
+        if not voz_local.disponible():
+            return None
+        # (30-nov, revision) en el procesador (modo liviano, tarjeta chica) Whisper va mas lento: 2x lo que dura la toma
+        # no alcanzaba y se apagaba y recargaba en cada toma
+        veces = 5.0 if getattr(voz_local, "SOLO_CPU", False) else 2.0
+        tr = voz_local.transcripcion(it["ruta"], fps, log, limite_s=max(120.0, float(it.get("dur") or 60) * veces))
+        return tr if tr is not None and "segments" in tr else None
+    except Exception:
+        return None
+
+
 def entender(resolve, project, pares, log=print, transcribir=True):
     """pares: [(MediaPoolItem, item del analisis)] de los videos con audio. Devuelve {clave: {categoria, frases}}
     y deja las frases clave como marcadores en el media pool. Lo ya hecho sale de la cache."""
@@ -254,7 +443,7 @@ def entender(resolve, project, pares, log=print, transcribir=True):
             k = _clave(it["ruta"])
         except OSError:
             continue
-        if k not in cache:
+        if k not in cache or transcribir and _falta_transcribir(cache[k], it):
             pendientes.append((k, c, it))
     if pendientes:
         pagina = None
@@ -279,17 +468,26 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                 except Exception:
                     pass
                 cat = _normal(datos["categoria"])
-                vale = transcribir and (any(x in cat for x in CLASES_DIALOGO) or it.get("momento") == "IGLESIA"
-                                        or not cat or it.get("momento") == "FIESTA" and "music" not in cat)
+                vale = transcribir and vale_transcribir(cat, _normal(datos["subcategoria"]), it)
+                datos["tr"] = 0                  # 1 = ya se transcribio (haya voz o no): no se repite
                 if vale:
                     try:
-                        tr = c.GetTranscription() or {}
-                        if not tr.get("segments") and c.TranscribeAudio():
-                            tr = _esperar_transcripcion(project, c, max(30.0, it.get("dur", 30) * 1.5))
                         fps = float(c.GetClipProperty("FPS") or it.get("fps") or 30)
-                        ini_tc = _tc_seg(c.GetClipProperty("Start TC"), fps) or 0.0
+                        # (30-nov) primero Whisper large-v3-turbo de CineCaptions en la GPU (voz_local: tiempos desde
+                        # 0, palabra por palabra); si no esta o falla, la transcripcion de DaVinci como antes
+                        tr = _voz_local(it, fps, log)
+                        if tr is not None:
+                            ini_tc = 0.0
+                            datos["motor"] = "whisper"
+                        else:
+                            tr = c.GetTranscription() or {}
+                            if not tr.get("segments") and c.TranscribeAudio():
+                                tr = _esperar_transcripcion(project, c, max(30.0, it.get("dur", 30) * 1.5))
+                            ini_tc = _tc_seg(c.GetClipProperty("Start TC"), fps) or 0.0
                         datos["frases"] = frases_de(tr, ini_tc, fps, it.get("dur", 0))
                         datos["pasajes"] = pasajes_de(tr, ini_tc, fps, it.get("dur", 0))
+                        datos["cortos"] = cortos_de(tr, ini_tc, fps, it.get("dur", 0), datos["pasajes"])
+                        datos["tr"] = 1
                     except Exception as ex:
                         log("  %s: no se pudo transcribir (%s)" % (it["nombre"], ex))
                 cache[k] = datos
@@ -305,6 +503,11 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                     log("  %d/%d escuchados (%.0f s)" % (n, len(pendientes), time.time() - t0))
         finally:
             _guardar_cache(cache)
+            try:
+                import voz_local
+                voz_local.apagar()                 # suelta la GPU antes de que DaVinci arme
+            except Exception:
+                pass
             try:
                 if pagina and pagina != "media":
                     resolve.OpenPage(pagina)
@@ -340,12 +543,13 @@ def entender(resolve, project, pares, log=print, transcribir=True):
 
 
 def leer_personas():
+    viajero = _leer_viajero("personas.json")     # (18-nov) lo que viaja con el material; lo del programa manda
     try:
         with open(PERSONAS, encoding="utf-8") as f:
             j = json.load(f)
-        return j if isinstance(j, dict) else {}
+        return dict(viajero, **j) if isinstance(j, dict) else viajero
     except Exception:
-        return {}
+        return viajero
 
 
 def _guardar_personas(cache):
@@ -353,6 +557,7 @@ def _guardar_personas(cache):
     with open(PERSONAS + ".tmp", "w", encoding="utf-8") as f:
         json.dump(cache, f, ensure_ascii=False)
     os.replace(PERSONAS + ".tmp", PERSONAS)
+    _guardar_viajero("personas.json", cache)
 
 
 HECHOS_INTELLISEARCH = os.path.join(rutas.ANALISIS, "intellisearch.json")   # lo que ya analizo indexar.py en segundo plano
@@ -376,7 +581,47 @@ def _pantalla_despierta(si):
     return None
 
 
-def reconocer(pares, log=print, limite_s=VIDEOS_LIMITE_S, renderizando=None):
+def _con_limite(fn, limite_s):
+    """fn() en un hilo aparte, esperando como mucho limite_s: TimeoutError si DaVinci no contesta."""
+    import threading
+    res = {}
+
+    def correr():
+        try:
+            res["v"] = fn()
+        except Exception as ex:
+            res["e"] = ex
+    h = threading.Thread(target=correr, daemon=True)
+    h.start()
+    h.join(limite_s)
+    if h.is_alive():
+        raise TimeoutError("DaVinci no contesto en %.0f s" % limite_s)
+    if "e" in res:
+        raise res["e"]
+    return res.get("v")
+
+
+def _por_carpeta(raiz, pendientes):
+    """[(Folder, [pendientes de esa carpeta])]: las fotos primero y luego los videos, las carpetas mas cortas antes.
+    La llamada analiza la carpeta entera (lo que ya estaba hecho no importa); un pendiente solo va archivo por archivo."""
+    de = {}                                      # id del clip -> su carpeta
+
+    def andar(f):
+        for c in f.GetClipList() or []:
+            de[c.GetUniqueId()] = f
+        for s in f.GetSubFolderList() or []:
+            andar(s)
+    andar(raiz)
+    grupos = {}
+    for p in pendientes:
+        f = de.get(p[3].GetUniqueId())
+        if f is not None:
+            grupos.setdefault((p[0], f.GetUniqueId()), (f, []))[1].append(p)
+    lotes = [v for _, v in sorted(grupos.items(), key=lambda kv: (kv[0][0], sum(g[1] for g in kv[1][1])))]
+    return [l for l in lotes if len(l[1]) > 1]
+
+
+def reconocer(pares, log=print, limite_s=VIDEOS_LIMITE_S, renderizando=None, raiz=None):
     """pares: [(MediaPoolItem, item del analisis)] de fotos y videos. Pasa por IntelliSearch con caras (modo rapido)
     lo que aun no se analizo y lee las personas de cada uno.
     - Primero las fotos (0,7 s cada una): son las que dicen quien es la persona festejada.
@@ -419,7 +664,43 @@ def reconocer(pares, log=print, limite_s=VIDEOS_LIMITE_S, renderizando=None):
         % (n_fotos, len(pendientes) - n_fotos))
     t0, t_videos, hechos_n = time.time(), None, 0
     despierta = _pantalla_despierta(True)
+    # (1.6.1, 17-nov) POR CARPETA: cada llamada a AnalyzeForIntellisearch cuesta ~11 s fijos (XV 8-nov: 12 s por foto,
+    # 420 archivos = 80 min). Folder.AnalyzeForIntellisearch hace la carpeta entera de una vez: 0,83 s por foto (medido).
+    # Lo que no quede resuelto por carpeta sigue despues archivo por archivo, como antes.
     try:
+        lotes = _por_carpeta(raiz, pendientes) if raiz is not None else []
+    except Exception as ex:
+        log("  (por carpeta no se pudo: %s; sigo archivo por archivo)" % ex)
+        lotes = []
+    trabado = False
+    try:
+        for carpeta, grupo in lotes:
+            es_video = grupo[0][0]
+            if es_video and t_videos is None:
+                t_videos = time.time()
+            if (renderizando and renderizando()) or (es_video and time.time() - t_videos > limite_s):
+                break
+            dur = sum(g[1] for g in grupo)
+            try:
+                if not _con_limite(lambda: carpeta.AnalyzeForIntellisearch(True, False), 120.0 + 3.0 * len(grupo) + 0.6 * dur):
+                    continue                     # DaVinci dijo que no: esos van despues uno por uno
+            except TimeoutError:
+                log("  DaVinci se quedó trabado reconociendo la carpeta %s: sigo sin las caras de lo que falta (cierra la "
+                    "ventana «Analizar para IntelliSearch» de DaVinci si quedó abierta)." % carpeta.GetName())
+                trabado = True
+                break
+            except Exception as ex:
+                log("  carpeta %s: no se pudo reconocer (%s)" % (carpeta.GetName(), ex))
+                continue
+            for _, _, k, c, it in grupo:
+                try:
+                    cache[k] = personas_de(c)
+                    hechos_n += 1
+                except Exception:
+                    pass
+            _guardar_personas(cache)
+            log("  %d/%d reconocidos (%.0f s)" % (hechos_n, len(pendientes), time.time() - t0))
+        pendientes = [] if trabado else [p for p in pendientes if p[2] not in cache]
         for n, (es_video, _, k, c, it) in enumerate(pendientes, 1):
             if es_video and t_videos is None:
                 t_videos = time.time()
@@ -429,10 +710,18 @@ def reconocer(pares, log=print, limite_s=VIDEOS_LIMITE_S, renderizando=None):
                 log("  %d videos largos se reconocen después, en segundo plano." % (len(pendientes) - n + 1))
                 break
             try:
-                if not c.AnalyzeForIntellisearch(True, False):
+                # (1.5.7) con limite: el 2026-11-16 DaVinci se trabo en «Indice de archivos - Inicializando...» con 3
+                # videos y el armado espero para siempre (ni su «Cancelar» respondia). Si no termina, se sigue sin las
+                # caras de lo que falta (quedan neutras) y se avisa.
+                if not _con_limite(lambda: c.AnalyzeForIntellisearch(True, False),
+                                   90.0 + 0.6 * float(it.get("dur") or 0)):
                     continue
                 cache[k] = personas_de(c)
                 hechos_n += 1
+            except TimeoutError:
+                log("  DaVinci se quedó trabado reconociendo %s: sigo sin las caras de lo que falta (cierra la ventana "
+                    "«Analizar para IntelliSearch» de DaVinci si quedó abierta)." % it["nombre"])
+                break
             except Exception as ex:
                 log("  %s: no se pudo reconocer (%s)" % (it["nombre"], ex))
             if n % 25 == 0:
@@ -487,6 +776,8 @@ def aplicar(items, cache=None):
         if d:
             it["frases"] = d.get("frases") or []
             it["pasajes"] = d.get("pasajes") or []
+            it["cortos"] = d.get("cortos") or []
             it["categoria_audio"] = d.get("categoria", "")
-            n += len(it["frases"]) + 1000 * len(it["pasajes"])
+            it["transcrita"] = d.get("tr") == 1     # (2-dic) se escucho (aunque no dijera nada que valga)
+            n += len(it["frases"]) + 1000 * len(it["pasajes"]) + 37 * len(it["cortos"])
     return n

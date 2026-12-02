@@ -60,8 +60,12 @@ def indexar(log=print, intellisearch=True):
     with motor.CANDADO:
         with open(os.path.join(motor.rutas.ANALISIS, "material.json"), encoding="utf-8") as f:
             items = {os.path.normcase(i["ruta"]): i for i in json.load(f).get("items", [])}
-        r = motor.conectar_resolve(log)
+        r = motor.conectar_resolve(log, quedarse=True)
         p = r.GetProjectManager().GetCurrentProject()
+        if not motor.es_proyecto_de_trabajo(p.GetName()):      # (1.9.39: o el del evento) (19-nov) la persona esta en el proyecto de un video: no se la saca
+            log("IntelliSearch: DaVinci está en «%s»; se indexa la próxima vez que esté en %s."
+                % (p.GetName(), motor.PROYECTO))
+            return None
         if p.IsRenderingInProgress():
             log("AVISO: hay un render en curso; vuelve a indexar cuando termine.")
             return None
@@ -106,7 +110,8 @@ def indexar(log=print, intellisearch=True):
                 if media >= BANDERA_MIN and "Green" not in (c.GetFlagList() or []):
                     if c.AddFlag("Green"):
                         n_band += 1
-            if c.SetMetadata(meta):
+            ya = c.GetMetadata() or {}                   # (19-nov) escribir cuesta ~65 ms por clip: solo si cambia
+            if all((ya.get(k) or "") == v for k, v in meta.items()) or c.SetMetadata(meta):
                 n_meta += 1
         log("Metadatos en %d archivos, %d marcadores MEJOR TOMA, %d banderas verdes." % (n_meta, n_marc, n_band))
         guardar(r, p)

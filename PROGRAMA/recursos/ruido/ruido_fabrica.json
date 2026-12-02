@@ -1,0 +1,9 @@
+{
+ "clip": "VIDEO HORIZONTAL 069 (CEREMONIA).mp4",
+ "herramientas": [
+  "Reducción de ruido"
+ ],
+ "nitidez": false,
+ "ultranr": true,
+ "valores": "temporal 4 cuadros, Mejor calidad, rango Amplia, Lum 12.4, Crom 12.4, Mov 50, Combinar 2.2; espacial UltraNR (IA), perfil de ruido analizado Lum 12.1, Crom 9.6, Combinar 2.0; nivel Mejor calidad, Largo, desenfoque 0 (la persona, 1-dic: «para todos los videos y plantillas, este es el primer nodo»)"
+}

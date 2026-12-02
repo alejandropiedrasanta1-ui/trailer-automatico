@@ -1,0 +1,232 @@
+# -*- coding: utf-8 -*-
+"""
+motor_clip.py - CLIP ViT-L/14 en la GPU para ia_tomas.py (30-nov). NO corre dentro del programa: lo arranca ia_tomas con
+el Python de CineCaptions (motor_qwen: torch + CUDA; aqui no hay torch), como servidor_gemma.
+
+Habla por lineas JSON (stdin -> stdout):
+    {"imgs": ["<jpeg en base64>", ...]}  ->  {"emb": ["<768 float16 en base64>", ...], "nota": [1-10, ...]}
+                                             (huella de cada imagen, largo 1, y su belleza segun LAION)
+    {"textos": ["a bride ...", ...]}      ->  {"emb": [...]}                               (huella de cada texto, largo 1)
+    {"textos2": ["a bride ...", ...]}     ->  {"emb": [...], "escala", "sesgo"}  (1.9.28) con SigLIP 2 (--siglip)
+    {"voces": ["<audio 16 kHz float32 en base64>", ...]} -> {"emb": [...]}  (1.9.28) huella de voz de cada trozo con
+                                             WavLM x-vector (--wavlm; se carga la primera vez que se pide)
+    {"fin": 1}                            ->  se apaga (y suelta la GPU)
+(1.9.28) Con --siglip <snapshot> carga tambien SigLIP 2 (google/siglip2-base-patch16-224, Apache 2.0) y cada pedido de
+«imgs» devuelve ademas "emb2" (su huella de cada imagen): los momentos clave y la calidad salen de SigLIP 2, que entiende
+mejor el texto (probabilidad propia por frase: sigmoide(escala x coseno + sesgo)).
+Se apaga solo si el programa que lo arranco ya no existe (--padre).
+
+    python motor_clip.py --modelo <carpeta del snapshot> --libs <carpeta con PIL> --padre <pid>
+"""
+import argparse
+import base64
+import io
+import json
+import os
+import sys
+import threading
+import time
+
+
+def _vigilar_padre(pid):
+    import ctypes
+    while True:
+        time.sleep(5)
+        try:
+            if os.name == "nt":
+                h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+                vivo = False
+                if h:
+                    codigo = ctypes.c_ulong()
+                    ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(codigo))
+                    ctypes.windll.kernel32.CloseHandle(h)
+                    vivo = codigo.value == 259           # STILL_ACTIVE
+            else:
+                os.kill(pid, 0)
+                vivo = True
+        except Exception:
+            vivo = False
+        if not vivo:
+            os._exit(0)
+
+
+def _tensor(f):
+    """transformers nuevos devuelven una salida con pooler_output en vez del tensor."""
+    import torch
+    if f is None or torch.is_tensor(f):
+        return f
+    for campo in ("image_embeds", "text_embeds", "pooler_output"):
+        if getattr(f, campo, None) is not None:
+            return getattr(f, campo)
+    return f
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--modelo", required=True)
+    ap.add_argument("--libs", default="")
+    ap.add_argument("--estetica", default="")
+    ap.add_argument("--padre", type=int, default=0)
+    ap.add_argument("--siglip", default="")
+    ap.add_argument("--wavlm", default="")
+    ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
+    a = ap.parse_args()
+    if a.libs:
+        sys.path.insert(0, a.libs)
+    if a.padre:
+        threading.Thread(target=_vigilar_padre, args=(a.padre,), daemon=True).start()
+    import numpy as np
+    import torch
+    from PIL import Image
+    from transformers import CLIPModel, CLIPProcessor
+    disp = "cuda" if torch.cuda.is_available() and not a.cpu else "cpu"
+    tipo = torch.float16 if disp == "cuda" else torch.float32
+    modelo = CLIPModel.from_pretrained(a.modelo, torch_dtype=tipo).to(disp).eval()
+    proc = CLIPProcessor.from_pretrained(a.modelo)
+    capas = None
+    if a.estetica and os.path.isfile(a.estetica):
+        # predictor de estetica de LAION (improved-aesthetic-predictor, sac+logos+ava1-l14-linearMSE): 5 lineales
+        # seguidas SIN activaciones (los Dropout no cuentan al predecir) sobre la huella de CLIP L/14 de largo 1
+        sd = torch.load(a.estetica, map_location="cpu")
+        capas = [(sd["layers.%d.weight" % k].float().to(disp), sd["layers.%d.bias" % k].float().to(disp))
+                 for k in (0, 2, 4, 6, 7)]
+    voz = {"m": None, "fe": None}
+    flo = {"m": None, "p": None}
+    xc = {"m": None, "p": None, "textos": None, "emb": None}
+
+    def acciones(ventanas, textos):
+        """(1-dic) X-CLIP (acciones.py): [[prob por texto]] de cada ventana de 8 cuadros (jpg b64). Se carga la 1.a vez."""
+        if xc["m"] is None:
+            import glob
+            from transformers import XCLIPModel, XCLIPProcessor
+            hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+                os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+            snaps = sorted(glob.glob(os.path.join(hub, "models--microsoft--xclip-base-patch32", "snapshots", "*")),
+                           key=os.path.getmtime, reverse=True)
+            if not snaps:
+                raise RuntimeError("sin X-CLIP")
+            xc["m"] = XCLIPModel.from_pretrained(snaps[0], dtype=tipo).to(disp).eval()
+            xc["p"] = XCLIPProcessor.from_pretrained(snaps[0])
+        if xc["textos"] != textos:
+            ent = xc["p"](text=textos, return_tensors="pt", padding=True)
+            xc["textos"], xc["ent"] = textos, {k: v.to(disp) for k, v in ent.items()}
+        out = []
+        for v in ventanas:
+            cuadros = [np.asarray(Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB")) for x in v]
+            pv = xc["p"](videos=[cuadros], return_tensors="pt")["pixel_values"].to(disp, tipo)
+            r = xc["m"](pixel_values=pv, **xc["ent"])
+            out.append([round(float(x), 4) for x in r.logits_per_video.softmax(dim=-1)[0].float().cpu()])
+        return out
+
+    def florence(imgs):
+        """(1-dic) Florence-2 (florence.py): que se ve en cada foto, en ingles. Se carga la primera vez (1,4 s)."""
+        if flo["m"] is None:
+            import glob
+            from transformers import AutoProcessor as _AP, Florence2ForConditionalGeneration
+            hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+                os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+            snaps = sorted(glob.glob(os.path.join(hub, "models--florence-community--Florence-2-base", "snapshots", "*")),
+                           key=os.path.getmtime, reverse=True)
+            if not snaps:
+                raise RuntimeError("sin Florence-2")
+            flo["m"] = Florence2ForConditionalGeneration.from_pretrained(snaps[0], dtype=tipo).to(disp).eval()
+            flo["p"] = _AP.from_pretrained(snaps[0])
+        ims = [Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB") for x in imgs]
+        ent = flo["p"](text=["<DETAILED_CAPTION>"] * len(ims), images=ims, return_tensors="pt")
+        ent = {k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp)) for k, v in ent.items()}
+        g = flo["m"].generate(**ent, max_new_tokens=100, num_beams=3)
+        return [s.strip() for s in flo["p"].batch_decode(g, skip_special_tokens=True)]
+    sig = sig_proc = None
+    if a.siglip and os.path.isdir(a.siglip):
+        try:
+            from transformers import AutoModel, AutoProcessor
+            sig = AutoModel.from_pretrained(a.siglip, torch_dtype=tipo).to(disp).eval()
+            sig_proc = AutoProcessor.from_pretrained(a.siglip)
+        except Exception:
+            sig = sig_proc = None
+    sal = sys.stdout
+    sal.write(json.dumps({"listo": 1, "disp": disp, "siglip": sig is not None}) + "\n")
+    sal.flush()
+
+    def a64(t):
+        t = t / t.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+        return [base64.b64encode(np.asarray(x, np.float16).tobytes()).decode("ascii") for x in t.float().cpu().numpy()]
+
+    for linea in sys.stdin:
+        try:
+            p = json.loads(linea)
+        except ValueError:
+            continue
+        if p.get("fin"):
+            break
+        if p.get("xclip") is not None:
+            try:
+                with torch.inference_mode():
+                    res = {"probs": acciones(p["xclip"], p.get("textos") or [])}
+            except Exception as ex:
+                res = {"error": str(ex)[:300]}
+            sal.write(json.dumps(res) + "\n")
+            sal.flush()
+            continue
+        if p.get("florence") is not None:
+            try:
+                with torch.inference_mode():
+                    res = {"textos": florence(p["florence"])}
+            except Exception as ex:
+                res = {"error": str(ex)[:300]}
+            sal.write(json.dumps(res) + "\n")
+            sal.flush()
+            continue
+        try:
+            with torch.inference_mode():
+                f2 = None
+                if p.get("voces") is not None:
+                    if voz["m"] is None:
+                        from transformers import AutoFeatureExtractor, WavLMForXVector
+                        voz["fe"] = AutoFeatureExtractor.from_pretrained(a.wavlm)
+                        voz["m"] = WavLMForXVector.from_pretrained(a.wavlm).to(disp).eval()
+                    embs = []
+                    for x in p["voces"]:
+                        au = np.frombuffer(base64.b64decode(x), np.float32)
+                        ent = voz["fe"](au, sampling_rate=16000, return_tensors="pt")
+                        embs.append(voz["m"](**{k: v.to(disp) for k, v in ent.items()}).embeddings[0])
+                    f = torch.stack(embs)
+                elif p.get("textos2") is not None:
+                    if sig is None:
+                        raise RuntimeError("sin SigLIP")
+                    ent = sig_proc(text=[t.lower() for t in p["textos2"]], return_tensors="pt",
+                                   padding="max_length", max_length=64, truncation=True)
+                    f = sig.get_text_features(**{k: v.to(disp) for k, v in ent.items()})
+                elif p.get("imgs"):
+                    ims = [Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB") for x in p["imgs"]]
+                    ent = proc(images=ims, return_tensors="pt")
+                    f = modelo.get_image_features(pixel_values=ent["pixel_values"].to(disp, tipo))
+                    if sig is not None:
+                        e2 = sig_proc(images=ims, return_tensors="pt")
+                        f2 = sig.get_image_features(**{k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp))
+                                                       for k, v in e2.items()})
+                else:
+                    ent = proc(text=p.get("textos") or [""], return_tensors="pt", padding=True, truncation=True)
+                    f = modelo.get_text_features(input_ids=ent["input_ids"].to(disp),
+                                                 attention_mask=ent["attention_mask"].to(disp))
+                f, f2 = _tensor(f), _tensor(f2)
+            res = {"emb": a64(f)}
+            if f2 is not None:
+                res["emb2"] = a64(f2)
+            if p.get("textos2") is not None:
+                res["escala"] = float(sig.logit_scale.exp().float().cpu())
+                res["sesgo"] = float(sig.logit_bias.float().cpu())
+            if p.get("imgs") and capas:
+                x = f.float()
+                x = x / x.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+                for w, b in capas:
+                    x = x @ w.T + b
+                res["nota"] = [round(float(v), 3) for v in x[:, 0].cpu()]
+        except Exception as ex:
+            res = {"error": str(ex)[:300]}
+        sal.write(json.dumps(res) + "\n")
+        sal.flush()
+
+
+if __name__ == "__main__":
+    main()
