@@ -72,6 +72,94 @@ def comando_claude():
     return "claude mcp add --scope user trailer-automatico -- %s" % exe
 
 
+NOMBRE_MCP = "trailer-automatico"
+
+
+def _exe_puente():
+    """(comando, [argumentos]) del puente stdio de ESTE programa (el .exe instalado, o Python y trailer_xv.py)."""
+    import sys
+    if rutas.CONGELADO:
+        return sys.executable, ["--mcp"]
+    return sys.executable, [os.path.join(os.path.dirname(os.path.abspath(__file__)), "trailer_xv.py"), "--mcp"]
+
+
+def _escribir_json(ruta, cambiar):
+    """Lee el JSON (o {}), lo cambia y lo escribe con escritura segura, sin tocar lo demás."""
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    cambiar(d)
+    tmp = ruta + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, ruta)
+
+
+def _configs_escritorio():
+    """Los claude_desktop_config.json de la app de Claude de esta computadora (normal, de la Tienda o Mac)."""
+    import glob
+    import sys
+    rutas_c = []
+    if sys.platform == "darwin":
+        rutas_c.append(os.path.expanduser("~/Library/Application Support/Claude/claude_desktop_config.json"))
+    else:
+        rutas_c.append(os.path.join(os.environ.get("APPDATA", ""), "Claude", "claude_desktop_config.json"))
+        rutas_c += glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Claude-Data", "anthropicpbc.claude_*",
+                                          "claude_desktop_config.json"))
+    return [r for r in rutas_c if os.path.isdir(os.path.dirname(r))]
+
+
+def _claude_cli():
+    """El claude.exe de Claude Code (en el PATH o el que trae la app de Claude), o None."""
+    import glob
+    import shutil
+    c = shutil.which("claude")
+    if c:
+        return c
+    cand = glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Claude-Data", "anthropicpbc.claude_*",
+                                  "claude-code", "*", "*", "claude.exe"))
+    cand += glob.glob(os.path.join(os.path.expanduser("~"), ".local", "bin", "claude.exe"))
+    return max(cand, key=os.path.getmtime) if cand else None
+
+
+def conectar_claude():
+    """(2-dic, la persona: «mejora el pop up para solo poner aquí y ya te conectas») Un clic: el puente del programa
+    queda en Claude Code (configuración de usuario: todas sus sesiones) y en la app de Claude (sus servidores MCP
+    locales). El diálogo «conector personalizado» de Claude NO sirve: lo abre Anthropic desde internet y pide una
+    dirección pública. Devuelve [(dónde, bien, detalle)]."""
+    import subprocess
+    cmd, args = _exe_puente()
+    hechos = []
+    cli = _claude_cli()
+    if cli:
+        try:
+            kw = {"capture_output": True, "timeout": 60, "creationflags": getattr(rutas, "SIN_VENTANA", 0)}
+            subprocess.run([cli, "mcp", "remove", NOMBRE_MCP, "-s", "user"], **kw)
+            r = subprocess.run([cli, "mcp", "add", "--scope", "user", NOMBRE_MCP, "--", cmd] + args, **kw)
+            hechos.append(("Claude Code", r.returncode == 0, "" if r.returncode == 0 else
+                           (r.stderr or r.stdout or b"").decode(errors="replace")[-160:]))
+        except Exception as ex:
+            hechos.append(("Claude Code", False, str(ex)))
+    else:
+        try:                                            # sin el comando: su configuración de usuario, a mano
+            def poner(d):
+                d.setdefault("mcpServers", {})[NOMBRE_MCP] = {"type": "stdio", "command": cmd, "args": args, "env": {}}
+            _escribir_json(os.path.join(os.path.expanduser("~"), ".claude.json"), poner)
+            hechos.append(("Claude Code", True, ""))
+        except Exception as ex:
+            hechos.append(("Claude Code", False, str(ex)))
+    for cfg in _configs_escritorio():
+        try:
+            _escribir_json(cfg, lambda d: d.setdefault("mcpServers", {}).__setitem__(NOMBRE_MCP, {"command": cmd,
+                                                                                                "args": args}))
+            hechos.append(("la app de Claude", True, ""))
+        except Exception as ex:
+            hechos.append(("la app de Claude", False, str(ex)))
+    return hechos
+
+
 def _anotar_archivo():
     try:
         os.makedirs(rutas.DATOS, exist_ok=True)

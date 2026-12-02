@@ -4396,9 +4396,34 @@ def app():
             registro.info("API encendida en %s" % url)
             # (2-dic, la persona, viendo el aviso con la dirección, la clave y el comando que se salía de la tarjeta:
             # «mejora este pop up, que solo lo pueda copiar y ya») corto, y un botón que copia el comando
-            if self._popup("API encendida\n\nClaude Code, otra IA u otro programa de esta computadora ya pueden "
-                           "darle órdenes al programa.", ("Copiar para Claude Code", "Cerrar"), "info") == 0:
+            # (2-dic, la persona, viendo «Agregar conector personalizado» de Claude: «solo poner aquí y ya te
+            # conectas») ese diálogo pide una dirección pública de internet: no sirve para un programa de esta PC.
+            # Un clic lo conecta a Claude Code y a la app de Claude (api_local.conectar_claude)
+            elegido = self._popup("API encendida\n\nClaude Code, otra IA u otro programa de esta computadora ya "
+                                  "pueden darle órdenes al programa.", ("Conectar con Claude", "Copiar comando",
+                                                                         "Cerrar"), "info")
+            if elegido == 0:
+                self._conectar_claude()
+            elif elegido == 1:
                 self._copiar_comando_api()
+
+        def _conectar_claude(self):
+            """El puente del programa, en Claude Code y en la app de Claude, en un hilo (corre el comando claude)."""
+            import api_local
+
+            def listo(hechos, error):
+                if error is not None or not hechos:
+                    self._avisar("No pude conectar Claude: %s" % (error or "no encontré Claude en esta PC"), "warn")
+                    return
+                bien = [d for d, ok, _ in hechos if ok]
+                mal = ["%s (%s)" % (d, det) for d, ok, det in hechos if not ok]
+                if bien:
+                    self._avisar("Conectado a %s: en Claude Code, en las sesiones nuevas; en la app de Claude, al "
+                                 "reiniciarla." % " y ".join(dict.fromkeys(bien)))
+                if mal:
+                    self._avisar("No se pudo en: %s" % "; ".join(mal), "warn")
+                registro.info("Conectar con Claude: %s" % hechos)
+            qt_kit.correr_en_hilo(self, api_local.conectar_claude, listo, baja=True)
 
         def _copiar_comando_api(self):
             """El comando que conecta Claude Code (el puente, api_local.comando_claude), al portapapeles."""
