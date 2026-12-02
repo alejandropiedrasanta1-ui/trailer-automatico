@@ -30,3 +30,6 @@ PROGRAMA/recursos/musica/TU MUSICA/
 
 # (1.9.19) LLAVES PRIVADAS (firma de actualizaciones y de licencias): copia de ~/TrailerAutomatico_claves. NUNCA al repositorio publico
 PROGRAMA/claves_privadas/
+
+# (1.9.39) packs de efectos con licencia (MotionVFX mWedding): solo en esta PC, nunca al repo ni a los instaladores
+PLUGINS/

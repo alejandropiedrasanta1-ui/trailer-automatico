@@ -1268,6 +1268,16 @@ def _centrar_aereo(x, item, t, ancho, alto, dur_s=0.0):
         return False
 
 
+def _transicion_pack(item, rol, dur):
+    """(1.9.39, la persona: «ya no uses transiciones genéricas, usa esas») la transicion del pack de efectos (packs.py,
+    mWedding) para ese rol; False sin pack o si DaVinci no la acepta (entonces va la de siempre)."""
+    try:
+        import packs
+        return packs.poner(item, rol, dur, "start")
+    except Exception:
+        return False
+
+
 def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", log=print, nombre_archivo=None,
           nombre_xv="", frase="", con_texto=True, con_destellos=True, con_fundidos=True):
     """Arma la linea de la plantilla y deja su render en cola. Devuelve el nombre de la linea."""
@@ -1681,6 +1691,10 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             largo = int(round(float(hueco.get("trans") or 0) * fps)) or FUNDIDO_F
             hecho = False
             for dur_t in dict.fromkeys((largo, max(FUNDIDO_F, largo // 2), FUNDIDO_F)):
+                if _transicion_pack(it, "suave", dur_t):     # (1.9.39) la del pack de la persona, no la generica
+                    fundidos += 1
+                    hecho = True
+                    break
                 for al in ("center", "right", "left"):
                     try:
                         if it.AddTransition({"type": "Cross Dissolve", "category": "simple", "position": "start",
@@ -1701,6 +1715,10 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             largo = int(round((float(hueco.get("sale") or 0) + float(hueco.get("trans") or 0)) * fps)) or FUNDIDO_F
             hecho = False
             for dur_t in dict.fromkeys((largo, max(6, largo // 2), 6)):
+                if _transicion_pack(it, "negro", dur_t):     # (1.9.39) al oscuro con la del pack
+                    negros += 1
+                    hecho = True
+                    break
                 for al in ("center", "right", "left"):
                     try:
                         if it.AddTransition({"type": "Dip To Color Dissolve", "category": "simple", "position": "start",

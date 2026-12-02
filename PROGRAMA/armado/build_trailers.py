@@ -5123,7 +5123,32 @@ def pista(tl, tipo, nombre, defecto):
     return defecto
 
 
-def poner_transicion(item, tipo, dur, posicion, alineaciones=("center", "right", "left")):
+# (1.9.39, la persona: «ya no uses transiciones genéricas, usa esas») el rol de cada transicion generica en el pack de
+# la persona (packs.py: mWedding): fundido -> desenfoque, cambio de momento -> prisma con destello, final -> al oscuro
+ROL_PACK = {"Cross Dissolve": "suave", "Dip To Color Dissolve": "capitulo"}
+
+
+_PACKS = {}
+
+
+def _packs():
+    """packs.py UNA vez (_modulo lo vuelve a cargar en cada llamada: perderia lo leido del .drfx y el turno)."""
+    if "m" not in _PACKS:
+        try:
+            _PACKS["m"] = _modulo("packs")
+            print("Efectos: %s" % _PACKS["m"].resumen())
+        except Exception:
+            _PACKS["m"] = None
+    return _PACKS["m"]
+
+
+def poner_transicion(item, tipo, dur, posicion, alineaciones=("center", "right", "left"), rol=None):
+    try:
+        pk = _packs()
+        if pk is not None and pk.poner(item, rol or ROL_PACK.get(tipo, "suave"), dur, posicion, alineaciones):
+            return True
+    except Exception:
+        pass
     for al in alineaciones:
         try:
             if item.AddTransition({"type": tipo, "category": "simple", "position": posicion,
@@ -5218,7 +5243,8 @@ def transiciones(tl, pv, zonas, ver, puestos=()):
     if fallan:
         aviso("%s: %d transiciones no se pudieron poner (DaVinci no las aceptó)." % (ver.get("sufijo", ""), len(fallan)))
     if items:                                    # fundido a negro al final
-        poner_transicion(items[-1], "Cross Dissolve", min(tr["final"], items[-1].GetDuration() - 2), "end", ("left",))
+        poner_transicion(items[-1], "Cross Dissolve", min(tr["final"], items[-1].GetDuration() - 2), "end", ("left",),
+                         rol="final")
     return n_ok
 
 
