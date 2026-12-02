@@ -26,6 +26,9 @@ Item {
     property double ahoraMs: Date.now()
     property real progreso: 0         // 0-1, el avance de todo
     property var fotos: []            // ["file:///…jpg"] miniaturas del material (si no hay, tarjetas de color)
+    property var fotosNombres: []     // (1.9.36) el archivo de cada miniatura (la IA muestra la toma que mira)
+    property var eventos: ({})        // (1.9.36) lo REAL del armado: ia, armadas, master, revisiones (barra_qml.poner_eventos)
+    function fotoDe(nombre) { var i = fotosNombres.indexOf(nombre); return i >= 0 && i < fotos.length ? fotos[i] : "" }
     property string final: ""         // "" trabajando · "ok" · "aviso" · "error"
     property string finalTexto: ""
     signal cancelarClic()
@@ -585,177 +588,125 @@ Item {
         }
     }
 
-    // ---- LA IA: un visor salta de toma en toma y dice lo que ve; abajo, la onda del sonido que escucha
+    // ---- LA IA: (1.9.36, la persona: «incoherencias y no datos reales») la toma que la IA está mirando DE VERDAD (la
+    // línea «IA 10/57 X.MP4: lo que vio» del análisis) con lo que dijo, y cuántas van; sin la IA en el análisis
+    // (material ya visto), lo que hace ahora (personas, oído) sobre la tira de tus tomas. Nada se mueve solo.
     component EscenaIA: Escena {
         id: ei
-        readonly property var etiquetas: ["Caras", "Sonrisas", "Votos", "Abrazo", "Aplausos", "Baile", "Anillos", "Brindis"]
-        readonly property int cols: 6
-        readonly property real hueco: raiz.px(16)
-        readonly property real tw: (width - raiz.px(72) - (cols - 1) * hueco) / cols
-        readonly property real th: Math.max(raiz.px(50), Math.min(tw * 9 / 16, (height - raiz.px(200)) / 2 - hueco))
-        property int cual: 0
-        Timer { interval: 2500; repeat: true; running: ei.corre; onTriggered: ei.cual = (ei.cual * 7 + 5) % (ei.cols * 2) }
-        Item {
-            id: rejIA
-            x: raiz.px(36); y: raiz.px(34)
-            width: ei.width - raiz.px(72); height: 2 * ei.th + ei.hueco
-            Repeater {
-                model: ei.cols * 2
-                Toma {
-                    i: index * 5 + 2
-                    x: (index % ei.cols) * (ei.tw + ei.hueco); y: Math.floor(index / ei.cols) * (ei.th + ei.hueco)
-                    width: ei.tw; height: ei.th
-                    opacity: index === ei.cual ? 1 : 0.45
-                    Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-                }
-            }
-            // el visor (esquinas doradas) va a la toma que mira
-            Item {
-                id: visor
-                readonly property real tx: (ei.cual % ei.cols) * (ei.tw + ei.hueco)
-                readonly property real ty: Math.floor(ei.cual / ei.cols) * (ei.th + ei.hueco)
-                x: tx - raiz.px(8); y: ty - raiz.px(8)
-                width: ei.tw + raiz.px(16); height: ei.th + raiz.px(16)
-                Behavior on x { NumberAnimation { duration: 520; easing.type: Easing.OutQuint } }
-                Behavior on y { NumberAnimation { duration: 520; easing.type: Easing.OutQuint } }
+        readonly property var ia: raiz.eventos.ia || null
+        // la miniatura de esa toma si está en la muestra; si no, la que toca por su número
+        readonly property string foto: ia ? (raiz.fotoDe(ia.archivo) || (raiz.fotos.length ? raiz.fotos[ia.n % raiz.fotos.length] : "")) : ""
+        Row {
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: -raiz.px(10)
+            spacing: raiz.px(48)
+            Rectangle {
+                id: marcoIA
+                width: Math.min(raiz.px(620), ei.width * 0.46); height: Math.round(width * 9 / 16)
+                radius: raiz.px(20); clip: true; color: "#141516"
+                border.width: raiz.px(3); border.color: raiz.oro
+                Image { id: imgIA; anchors.fill: parent; anchors.margins: raiz.px(3); fillMode: Image.PreserveAspectCrop
+                    asynchronous: true; sourceSize.width: 640; source: ei.foto || (raiz.fotos.length ? raiz.fotos[0] : "")
+                    opacity: status === Image.Ready ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } }
+                // las esquinas del visor
                 Repeater {
                     model: 4
                     Item {
                         readonly property bool der: index % 2 === 1
                         readonly property bool baj: index > 1
-                        x: der ? visor.width - width : 0; y: baj ? visor.height - height : 0
+                        x: der ? marcoIA.width - width - raiz.px(14) : raiz.px(14); y: baj ? marcoIA.height - height - raiz.px(14) : raiz.px(14)
                         width: raiz.px(34); height: width
                         Rectangle { x: parent.der ? parent.width - width : 0; y: parent.baj ? parent.height - height : 0
-                            width: parent.width; height: raiz.px(5); radius: height / 2; color: raiz.oro }
+                            width: parent.width; height: raiz.px(4); radius: height / 2; color: "#FFFFFF" }
                         Rectangle { x: parent.der ? parent.width - width : 0; y: parent.baj ? parent.height - height : 0
-                            width: raiz.px(5); height: parent.height; radius: width / 2; color: raiz.oro }
+                            width: raiz.px(4); height: parent.height; radius: width / 2; color: "#FFFFFF" }
                     }
                 }
-                Rectangle {          // lo que vio
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: parent.height + raiz.px(8)
-                    width: etq.implicitWidth + raiz.px(32); height: raiz.px(44); radius: height / 2
-                    color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.92)
-                    Text { id: etq; anchors.centerIn: parent; text: ei.etiquetas[ei.cual % ei.etiquetas.length]
-                        color: "#1B1405"; font.family: raiz.familia; font.pixelSize: raiz.px(24); font.weight: Font.Bold }
-                    scale: 1
-                    SequentialAnimation on scale { id: popEtq; running: false
-                        NumberAnimation { to: 1.15; duration: 140; easing.type: Easing.OutQuad }
-                        NumberAnimation { to: 1.0; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
-                    Connections { target: ei; function onCualChanged() { if (!raiz.quieto_) popEtq.restart() } }
-                }
+                // cada toma nueva entra con un pequeño destello (solo cuando cambia de verdad)
+                Rectangle { id: flashIA; anchors.fill: parent; color: "white"; opacity: 0; radius: parent.radius }
+                Connections { target: ei; function onFotoChanged() { if (!raiz.quieto_) pulsoIA.restart() } }
+                NumberAnimation { id: pulsoIA; target: flashIA; property: "opacity"; from: 0.25; to: 0; duration: 420; easing.type: Easing.OutCubic }
             }
-        }
-        // la onda del sonido (el oido escucha)
-        Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom; anchors.bottomMargin: raiz.px(34)
-            spacing: raiz.px(7)
-            Repeater {
-                model: 56
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(raiz.px(640), ei.width * 0.42)
+                spacing: raiz.px(14)
+                Text { text: ei.ia ? "La IA mira · " + ei.ia.n + " de " + ei.ia.total : "Revisando tus tomas"
+                    color: raiz.oro; font.family: raiz.familia; font.pixelSize: raiz.px(26); font.weight: Font.DemiBold
+                    font.letterSpacing: raiz.px(2) }
+                Text { width: parent.width; elide: Text.ElideMiddle
+                    text: ei.ia ? ei.ia.archivo : (raiz.ahora || "")
+                    color: "#F7FAFA"; font.family: raiz.familia; font.pixelSize: raiz.px(40); font.weight: Font.Bold }
+                Text { width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
+                    visible: !!ei.ia && !!ei.ia.texto
+                    text: ei.ia ? "«" + ei.ia.texto + "»" : ""
+                    color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: raiz.px(30); font.italic: true }
+                // la barra de cuántas van (real)
                 Rectangle {
-                    readonly property real fase: index * 0.37
-                    width: raiz.px(8); radius: width / 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    // (1.9.33) solo cambia con la escena a la vista (una animacion, aunque sea de algo escondido, hace
-                    // redibujar toda la pantalla de trabajo)
-                    height: !ei.corre ? raiz.px(10) : raiz.px(10) + raiz.px(70) * Math.abs(Math.sin(raiz.t * Math.PI * 14 + fase) * Math.sin(raiz.t * Math.PI * 4 + fase * 0.5))
-                    color: index % 9 === 0 ? raiz.oro : Qt.rgba(1, 1, 1, 0.75)
+                    visible: !!ei.ia
+                    width: parent.width; height: raiz.px(8); radius: height / 2; color: Qt.rgba(1, 1, 1, 0.12)
+                    Rectangle { height: parent.height; radius: height / 2; color: "#F4F5F5"
+                        width: ei.ia ? parent.width * Math.min(1, ei.ia.n / Math.max(1, ei.ia.total)) : 0
+                        Behavior on width { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } } }
                 }
             }
         }
     }
 
-    // ---- ARMAR: una linea de tiempo de DaVinci que se llena de clips (colores de cada momento) y el cabezal
+    // ---- ARMAR: (1.9.36) tus tomas entran en la línea al ritmo del avance REAL del paso; a la derecha, cada versión ya
+    // armada con sus clips de verdad («15 min · 217 clips») y la que se arma ahora
     component EscenaArmar: Escena {
         id: ea
-        readonly property real izq: raiz.px(130)
-        readonly property real ancho: width - izq - raiz.px(40)
-        readonly property real pista: Math.min(raiz.px(90), (height - raiz.px(160)) / 3.2)
-        readonly property var pistas: ["V2", "V1", "A1"]
-        readonly property int nClips: 14
-        // posicion de cada clip (fija): anchos que suman la linea
-        function anchoClip(i) { return 0.045 + ((i * 37) % 11) / 11 * 0.07 }
-        function inicioClip(i) { var s = 0; for (var k = 0; k < i; k++) s += anchoClip(k); return s }
-        readonly property real total: inicioClip(nClips)
-        property real f: raiz.pctActivo >= 0 ? raiz.pctActivo : 0.35
+        readonly property int n: Math.max(1, Math.min(12, raiz.fotos.length || 12))
+        property real f: raiz.pctActivo >= 0 ? raiz.pctActivo : 0
         Behavior on f { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
+        readonly property real anchoLinea: ea.width * 0.58
         Item {
-            id: linea
-            x: ea.izq; y: raiz.px(60)
-            width: ea.ancho; height: ea.pista * 3 + raiz.px(30)
-            // la regla
-            Repeater {
-                model: 25
-                Rectangle { x: index / 24 * linea.width; y: -raiz.px(26); width: 1; height: index % 4 === 0 ? raiz.px(18) : raiz.px(9)
-                    color: Qt.rgba(1, 1, 1, 0.35) }
-            }
-            // las pistas
-            Repeater {
-                model: 3
-                Rectangle {
-                    y: index * (ea.pista + raiz.px(12)); width: linea.width; height: ea.pista; radius: raiz.px(10)
-                    color: Qt.rgba(1, 1, 1, 0.04); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.06)
-                    Text { x: -ea.izq + raiz.px(36); anchors.verticalCenter: parent.verticalCenter
-                        text: ea.pistas[index]; color: raiz.tenue; font.family: raiz.familia; font.pixelSize: raiz.px(28); font.weight: Font.DemiBold }
-                }
-            }
-            // los clips de video (V1) entran uno tras otro desde la derecha y se encajan
-            Repeater {
-                model: ea.nClips
-                Rectangle {
-                    readonly property real p: Math.max(0, Math.min(1, ea.f * (ea.nClips + 2) - index))
-                    readonly property real destino: ea.inicioClip(index) / ea.total * linea.width
-                    x: destino + (1 - p) * raiz.px(260)
-                    y: ea.pista + raiz.px(12) + raiz.px(4)
-                    width: ea.anchoClip(index) / ea.total * linea.width - raiz.px(4); height: ea.pista - raiz.px(8)
-                    radius: raiz.px(8)
-                    opacity: p
-                    color: raiz.momentos[Math.floor(index / 5) % 3]
-                    border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.25)
-                    Rectangle { anchors.left: parent.left; anchors.right: parent.right; height: parent.height * 0.42
-                        radius: parent.radius; color: Qt.rgba(1, 1, 1, 0.16) }
-                }
-            }
-            // textos y fotos (V2): algunos, cortos
-            Repeater {
-                model: 5
-                Rectangle {
-                    readonly property int k: index * 3 + 1
-                    readonly property real p: Math.max(0, Math.min(1, ea.f * (ea.nClips + 2) - k - 0.5))
-                    x: ea.inicioClip(k) / ea.total * linea.width + (1 - p) * raiz.px(200)
-                    y: raiz.px(4)
-                    width: ea.anchoClip(k) / ea.total * linea.width * 0.8; height: ea.pista - raiz.px(8)
-                    radius: raiz.px(8); opacity: p
-                    color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.85)
-                    Text { anchors.centerIn: parent; text: "T"; color: "#1B1405"; font.family: raiz.familia
-                        font.pixelSize: raiz.px(26); font.weight: Font.Bold }
-                }
-            }
-            // el audio (A1): una onda que crece con lo armado
+            id: lineaA
+            x: raiz.px(40); anchors.verticalCenter: parent.verticalCenter
+            width: ea.anchoLinea; height: raiz.px(170)
+            Rectangle { anchors.fill: parent; radius: raiz.px(16); color: Qt.rgba(1, 1, 1, 0.03); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.07) }
             Row {
-                y: 2 * (ea.pista + raiz.px(12)) + raiz.px(6)
-                height: ea.pista - raiz.px(12)
-                spacing: raiz.px(3)
+                x: raiz.px(12); anchors.verticalCenter: parent.verticalCenter
+                spacing: raiz.px(6)
                 Repeater {
-                    model: Math.floor(linea.width / raiz.px(9))
-                    Rectangle {
-                        readonly property real xx: index * raiz.px(9) / linea.width
-                        width: raiz.px(6); radius: width / 2
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: xx < ea.f * 1.05 ? (parent.height * (0.25 + 0.75 * Math.abs(Math.sin(index * 0.61) * Math.cos(index * 0.23)))) : raiz.px(3)
-                        color: Qt.rgba(1, 1, 1, xx < ea.f * 1.05 ? 0.8 : 0.2)
-                        Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                    model: ea.n
+                    Toma {
+                        i: index
+                        readonly property bool dentro: index < Math.round(ea.f * ea.n)
+                        width: (lineaA.width - raiz.px(24) - (ea.n - 1) * raiz.px(6)) / ea.n; height: lineaA.height - raiz.px(40)
+                        radius: raiz.px(8)
+                        opacity: dentro ? 1 : 0.12
+                        scale: dentro ? 1 : 0.92
+                        Behavior on opacity { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 380; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
                     }
                 }
             }
-            // el cabezal
+            // el cabezal, donde va el armado de verdad
             Rectangle {
-                x: Math.min(1, ea.f) * linea.width; y: -raiz.px(30)
-                width: raiz.px(3); height: linea.height + raiz.px(30)
-                color: "#FF5F57"
-                Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 0; width: raiz.px(20); height: raiz.px(16)
-                    radius: raiz.px(4); color: "#FF5F57" }
+                x: raiz.px(12) + Math.min(1, ea.f) * (lineaA.width - raiz.px(24)); y: -raiz.px(16)
+                width: raiz.px(3); height: lineaA.height + raiz.px(32); color: "#FF5F57"
+                Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: raiz.px(18); height: raiz.px(14); radius: raiz.px(4); color: "#FF5F57" }
+            }
+        }
+        Column {
+            x: lineaA.x + lineaA.width + raiz.px(44); anchors.verticalCenter: parent.verticalCenter
+            width: ea.width - x - raiz.px(40)
+            spacing: raiz.px(12)
+            Text { width: parent.width; elide: Text.ElideRight; text: raiz.ahora || "Armando en DaVinci"
+                color: "#F7FAFA"; font.family: raiz.familia; font.pixelSize: raiz.px(32); font.weight: Font.DemiBold }
+            Repeater {
+                model: raiz.eventos.armadas || []
+                Row {
+                    spacing: raiz.px(12)
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: raiz.px(30); height: width; radius: width / 2; color: "#F4F5F5"
+                        Image { anchors.centerIn: parent; width: parent.width * 0.62; height: width
+                            source: "image://icono/check/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) } }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.nombre + "  ·  " + modelData.clips + " clips"
+                        color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: raiz.px(28) }
+                }
             }
         }
     }
@@ -824,98 +775,71 @@ Item {
         }
     }
 
-    // ---- MASTERIZAR: dos medidores que bailan y la aguja que se asienta en -14 LUFS
+    // ---- MASTERIZAR: (1.9.36) el audio de VERDAD: la aguja va del volumen que traía el video al de la entrega
+    // («antes -18,1 LUFS -> ahora -14,0»), una vez, cuando llega la medida
     component EscenaMaster: Escena {
         id: em
-        Row {
-            anchors.centerIn: parent
-            spacing: raiz.px(70)
-            Row {
-                spacing: raiz.px(22)
-                anchors.verticalCenter: parent.verticalCenter
-                Repeater {
-                    model: 2
-                    Item {
-                        width: raiz.px(46); height: Math.min(raiz.px(320), em.height - raiz.px(90))
-                        Rectangle { anchors.fill: parent; radius: raiz.px(10); color: Qt.rgba(1, 1, 1, 0.06) }
-                        Rectangle {
-                            anchors.bottom: parent.bottom; width: parent.width; radius: raiz.px(10)
-                            // (1.9.33) suben con el avance real del paso y quedan donde -14 LUFS
-                            height: parent.height * (0.45 + 0.33 * Math.max(0, raiz.pctActivo) + (index ? 0.02 : 0))
-                            Behavior on height { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
-                            gradient: Gradient {
-                                GradientStop { position: 0; color: "#E5534B" }
-                                GradientStop { position: 0.18; color: "#E2B04F" }
-                                GradientStop { position: 0.45; color: raiz.verdeVivo }
-                                GradientStop { position: 1; color: "#16B06E" }
-                            }
-                        }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.bottom; anchors.topMargin: raiz.px(10)
-                            text: index ? "R" : "L"; color: raiz.tenue; font.family: raiz.familia; font.pixelSize: raiz.px(26) }
-                    }
-                }
+        readonly property var m: raiz.eventos.master || null
+        Item {
+            id: medidor
+            anchors.centerIn: parent; anchors.verticalCenterOffset: -raiz.px(20)
+            width: Math.min(raiz.px(640), em.width * 0.6, (em.height - raiz.px(60)) / 0.8); height: width * 0.8
+            readonly property real cy: width * 0.52
+            property real aguja: em.m ? em.m.ahora : -24
+            NumberAnimation { id: agujaAnim; target: medidor; property: "aguja"; duration: 1400; easing.type: Easing.OutCubic }
+            Connections { target: em; function onMChanged() { if (em.m && !raiz.quieto_) {
+                agujaAnim.from = em.m.antes; agujaAnim.to = em.m.ahora; agujaAnim.restart() } } }
+            readonly property real ang: 180 + (Math.max(-30, Math.min(0, aguja)) + 30) / 30 * 180
+            Shape {
+                anchors.fill: parent
+                ShapePath { strokeColor: Qt.rgba(1, 1, 1, 0.14); strokeWidth: raiz.px(18); fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                    PathAngleArc { centerX: medidor.width / 2; centerY: medidor.cy; radiusX: medidor.width / 2 - raiz.px(20); radiusY: radiusX; startAngle: 180; sweepAngle: 180 } }
+                ShapePath { strokeColor: "#F4F5F5"; strokeWidth: raiz.px(18); fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                    PathAngleArc { centerX: medidor.width / 2; centerY: medidor.cy; radiusX: medidor.width / 2 - raiz.px(20); radiusY: radiusX; startAngle: 180 + 15 / 30 * 180; sweepAngle: 2 / 30 * 180 } }
             }
-            // el arco de LUFS con la aguja
-            Item {
-                id: medidor
-                width: Math.min(raiz.px(560), em.width * 0.5, (em.height - raiz.px(40)) / 0.78); height: width * 0.78
-                readonly property real cy: width * 0.52
-                anchors.verticalCenter: parent.verticalCenter
-                property real aguja: raiz.pctActivo >= 0 ? -24 + 10 * raiz.pctActivo : -14
-                Behavior on aguja { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
-                readonly property real ang: 180 + (aguja + 30) / 30 * 180     // -30 LUFS a la izquierda, 0 a la derecha
-                Shape {
-                    anchors.fill: parent
-                    ShapePath { strokeColor: Qt.rgba(1, 1, 1, 0.14); strokeWidth: raiz.px(18); fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                        PathAngleArc { centerX: medidor.width / 2; centerY: medidor.cy; radiusX: medidor.width / 2 - raiz.px(20); radiusY: radiusX; startAngle: 180; sweepAngle: 180 } }
-                    ShapePath { strokeColor: raiz.verdeVivo; strokeWidth: raiz.px(18); fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                        PathAngleArc { centerX: medidor.width / 2; centerY: medidor.cy; radiusX: medidor.width / 2 - raiz.px(20); radiusY: radiusX; startAngle: 180 + 13 / 30 * 180; sweepAngle: 6 / 30 * 180 } }
-                }
-                Rectangle {        // la aguja
-                    x: medidor.width / 2 - width / 2; y: medidor.cy - height
-                    width: raiz.px(6); height: medidor.width / 2 - raiz.px(40); radius: width / 2
-                    color: "#F7FAFA"
-                    transformOrigin: Item.Bottom
-                    rotation: medidor.ang - 270
-                }
-                Rectangle { x: medidor.width / 2 - width / 2; y: medidor.cy - height / 2
-                    width: raiz.px(26); height: width; radius: width / 2; color: raiz.oro }
-                Text { id: lufs; anchors.horizontalCenter: parent.horizontalCenter; y: medidor.cy + raiz.px(22)
-                    text: medidor.aguja.toFixed(1).replace(".", ",") + " LUFS"
-                    color: "#F7FAFA"; font.family: raiz.familia; font.pixelSize: Math.min(raiz.px(48), medidor.width * 0.09); font.weight: Font.Bold }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; y: lufs.y + lufs.height + raiz.px(4)
-                    text: "meta: -14 (YouTube e Instagram)"; color: raiz.tenue; font.family: raiz.familia; font.pixelSize: raiz.px(24) }
+            Rectangle {
+                x: medidor.width / 2 - width / 2; y: medidor.cy - height
+                width: raiz.px(6); height: medidor.width / 2 - raiz.px(40); radius: width / 2; color: "#F7FAFA"
+                transformOrigin: Item.Bottom; rotation: medidor.ang - 270
             }
+            Rectangle { x: medidor.width / 2 - width / 2; y: medidor.cy - height / 2; width: raiz.px(26); height: width; radius: width / 2; color: raiz.oro }
+            Text { id: lufs; anchors.horizontalCenter: parent.horizontalCenter; y: medidor.cy + raiz.px(24)
+                text: em.m ? (em.m.antes.toFixed(1) + "  →  " + em.m.ahora.toFixed(1) + " LUFS").replace(/\./g, ",") : "Midiendo el audio…"
+                color: "#F7FAFA"; font.family: raiz.familia; font.pixelSize: Math.min(raiz.px(46), medidor.width * 0.08); font.weight: Font.Bold }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; y: lufs.y + lufs.height + raiz.px(6)
+                width: medidor.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
+                text: em.m ? em.m.archivo + "  ·  meta -14 (YouTube e Instagram)" : "meta: -14 LUFS (YouTube e Instagram)"
+                color: raiz.tenue; font.family: raiz.familia; font.pixelSize: raiz.px(24) }
         }
     }
 
-    // ---- REVISAR: la hoja de contactos de cada video; cada cuadro se revisa y queda palomeado
+    // ---- REVISAR: (1.9.36) cada revisión que de verdad se hizo al video terminado, en renglones que entran al llegar:
+    // la imagen, el audio, las tomas al revés, la IA y «listo en su carpeta»
     component EscenaRevisar: Escena {
         id: ev
-        readonly property int cols: 10
-        readonly property int filas: 3
-        readonly property real hueco: raiz.px(10)
-        readonly property real tw: (width - raiz.px(72) - (cols - 1) * hueco) / cols
-        readonly property real th: Math.min(tw * 9 / 16, (height - raiz.px(110) - (filas - 1) * hueco) / filas)
-        property real f: raiz.pctActivo >= 0 ? raiz.pctActivo : 0
-        Item {
-            x: raiz.px(36); y: (ev.height - height) / 2 - raiz.px(20)
-            width: ev.width - raiz.px(72); height: ev.filas * ev.th + (ev.filas - 1) * ev.hueco
+        Column {
+            anchors.centerIn: parent
+            width: Math.min(raiz.px(1200), ev.width - raiz.px(80))
+            spacing: raiz.px(14)
+            Text { visible: !(raiz.eventos.revisiones || []).length; text: "Revisando el video terminado…"
+                anchors.horizontalCenter: parent.horizontalCenter
+                color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: raiz.px(32) }
             Repeater {
-                model: ev.cols * ev.filas
-                Toma {
-                    i: index * 7 + 3
-                    readonly property bool lista: ev.f * ev.cols * ev.filas > index
-                    x: (index % ev.cols) * (ev.tw + ev.hueco); y: Math.floor(index / ev.cols) * (ev.th + ev.hueco)
-                    width: ev.tw; height: ev.th; radius: raiz.px(8)
-                    opacity: lista ? 1 : 0.35
-                    Behavior on opacity { NumberAnimation { duration: 220 } }
-                    Rectangle {
-                        anchors.fill: parent; radius: parent.radius; color: "transparent"
-                        border.width: raiz.px(3); border.color: raiz.verdeVivo
-                        opacity: parent.lista ? 0.9 : 0
-                        Behavior on opacity { NumberAnimation { duration: 260 } }
-                    }
+                model: raiz.eventos.revisiones || []
+                Row {
+                    id: filaR
+                    spacing: raiz.px(18)
+                    opacity: 0
+                    Component.onCompleted: entraR.start()
+                    NumberAnimation { id: entraR; target: filaR; property: "opacity"; to: 1; duration: 320; easing.type: Easing.OutCubic }
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: raiz.px(36); height: width; radius: width / 2
+                        color: modelData.ok ? "#F4F5F5" : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.9)
+                        Image { anchors.centerIn: parent; width: parent.width * 0.6; height: width
+                            source: modelData.ok ? "image://icono/check/0B0D0E/" + Math.round(width) : "image://icono/aviso/1B1405/" + Math.round(width)
+                            sourceSize: Qt.size(width * 4, height * 4) } }
+                    Text { anchors.verticalCenter: parent.verticalCenter; width: ev.width * 0.8; elide: Text.ElideRight
+                        text: modelData.texto; color: modelData.ok ? "#E6EEF0" : "#F3D58C"
+                        font.family: raiz.familia; font.pixelSize: raiz.px(28) }
                 }
             }
         }

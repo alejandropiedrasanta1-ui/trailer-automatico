@@ -298,9 +298,17 @@ class TrabajoQML:
         if abs(float(self.raiz.property("progreso") or 0.0) - f) >= 0.002:
             self.raiz.setProperty("progreso", f)
 
-    def poner_fotos(self, rutas_jpg):
-        """Miniaturas del material (rutas de .jpg) para las escenas; [] = tarjetas de color."""
+    def poner_fotos(self, rutas_jpg, nombres=None):
+        """Miniaturas del material (rutas de .jpg) para las escenas; [] = tarjetas de color. (1.9.36) nombres: el archivo
+        de cada una (la escena de la IA muestra la toma que esta mirando de verdad)."""
+        self.raiz.setProperty("fotosNombres", list(nombres or []))
         self.raiz.setProperty("fotos", [QUrl.fromLocalFile(r).toString() for r in rutas_jpg or []])
+
+    def poner_eventos(self, eventos):
+        """(1.9.36, la persona: «las animaciones del armado tienen incoherencias y no datos reales») lo que de verdad
+        pasa, leido del registro (trailer_xv._evento_trabajo): la toma que mira la IA y lo que vio, las versiones
+        armadas con sus clips, el audio masterizado (LUFS antes y ahora) y cada revision del video terminado."""
+        self.raiz.setProperty("eventos", dict(eventos or {}))
 
     def poner_final(self, estado, texto=""):
         """«ok», «aviso», «error» o "" (trabajando)."""

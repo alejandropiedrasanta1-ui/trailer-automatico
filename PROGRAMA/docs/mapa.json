@@ -410,7 +410,8 @@
    "MOSAICO DE FOTOS DEL INICIO (1.9.29, 1-dic, la persona eligio la propuesta 5 de 10 «con fondo animado y fotos de boda de internet bonitas… bodas y xv»; propuestas en datos/pruebas/propuestas_inicio): capa de qml/Nebulosa.qml ENCIMA del shader, solo en el Inicio (Cielo.mosaico(en_inicio) desde _pagina; enInicio se funde 900 ms). 33 fotos (18 bodas + 15 XV) de Unsplash con licencia libre en recursos/inicio_fotos (480 px, ~1 MB; CREDITOS.txt con cada enlace), en otro orden cada vez (Cielo._poner_fotos). 7-11 columnas inclinadas -7 grados que suben y bajan a su paso (cada lista va dos veces: el corte no se ve), oscurecidas 56 % y con recursos/inicio_vineta.png en el centro para leer el astrolabio y los textos. Lo mueve el mismo reloj por tiempo de la nebulosa (30 cuadros en uso, 10 sin foco, 0 minimizada o con menos movimiento); modo liviano = fotosQuietas. TRAILER_FOTOS_INICIO=0 lo apaga. MEDIDO (medir_fluidez reposo): Inicio en reposo 25 % CPU, nebulosa 30/s, sin huecos > 50 ms.",
    "FONDO 1.9.32 (1-dic): la persona: «el fondo de la app es el problema», eligio el fondo 2 de 10 (datos/pruebas/propuestas_fondo) «foto desenfocada» y luego «la página de inicio déjale el mosaico». Ahora: Cielo pinta recursos/fondo_app.jpg (foto de boda desenfocada 26 px, al 48 % y con viñeta; quieta, sin estrellas: TITILAN 0) en TODAS las paginas; la tarjeta (Nebulosa.qml) queda solo para el MOSAICO del Inicio, sobre la misma foto (property fondo) y SIN el shader (conNebulosa; TRAILER_NEBULOSA=1 lo trae); fuera del Inicio la tarjeta se esconde (Cielo.mosaico -> setVisible) y su reloj va a 0 cuadros. MEDIDO: arranque con el peor congelon ~0,3 s y despues de 3,5 s ninguno > 56 ms.",
    "FONDO NEGRO (1.9.32, 1-dic): la persona pidio «para todas las páginas un fondo negro difuminado» y eligio el 1 de 10 (datos/pruebas/propuestas_fondo_negro: cada uno probado en la ventana real cambiando recursos/fondo_app.jpg) «negro con luz suave al centro»: recursos/fondo_app.jpg = negro (6) con un gris carbon muy leve al centro (hasta 28, radial 0,6 x 0,7 del ancho/alto, potencia 1,6) y tramado de 0,9 para que no haga escalones. Lo pinta Cielo en todas las paginas; el Inicio sigue con el MOSAICO animado encima (la tarjeta usa la misma imagen debajo de las columnas).",
-   "PANTALLA DE TRABAJO SIN ANIMACIONES INFINITAS (1.9.33, 1-dic; la persona: «no es un análisis de verdad: los videos y fotos que cargué no salen aquí, y se siente muy lagueado y trabado»). MEDIDO con scratch medir_trabajo.py (QQuickView, cuenta frameSwapped): Trabajo.qml redibujaba 60 c/s siempre (reloj t, pulso del orbe, puntos girando, luz de los pasos, escaner, brillos de las barras); ahora 1 c/s en analizar/armar/render/master/revisar y ~18 en la IA. Regla: en Trabajo.qml todo se mueve con el AVANCE REAL (raiz.pctActivo = pct del paso; % del render) y transiciones cortas; t late con ahoraMs (1 s); una animacion aunque sea de algo escondido hace redibujar todo (gatear con es.corre). Trabajando, el mosaico del Inicio se esconde (_pagina_trabajo -> cielo.mosaico(False)). Las miniaturas: _fotos_trabajo usa SIEMPRE analizar_material.listar (las carpetas soltadas de este evento); material.json solo para quitar lo descartado (antes se leian las del evento anterior). La pastilla «● Trabajando» (b_log) ya no se ve: el registro, desde el menu del logo."
+   "PANTALLA DE TRABAJO SIN ANIMACIONES INFINITAS (1.9.33, 1-dic; la persona: «no es un análisis de verdad: los videos y fotos que cargué no salen aquí, y se siente muy lagueado y trabado»). MEDIDO con scratch medir_trabajo.py (QQuickView, cuenta frameSwapped): Trabajo.qml redibujaba 60 c/s siempre (reloj t, pulso del orbe, puntos girando, luz de los pasos, escaner, brillos de las barras); ahora 1 c/s en analizar/armar/render/master/revisar y ~18 en la IA. Regla: en Trabajo.qml todo se mueve con el AVANCE REAL (raiz.pctActivo = pct del paso; % del render) y transiciones cortas; t late con ahoraMs (1 s); una animacion aunque sea de algo escondido hace redibujar todo (gatear con es.corre). Trabajando, el mosaico del Inicio se esconde (_pagina_trabajo -> cielo.mosaico(False)). Las miniaturas: _fotos_trabajo usa SIEMPRE analizar_material.listar (las carpetas soltadas de este evento); material.json solo para quitar lo descartado (antes se leian las del evento anterior). La pastilla «● Trabajando» (b_log) ya no se ve: el registro, desde el menu del logo.",
+   "PANTALLA DE TRABAJO CON DATOS REALES (1.9.36, 1-dic; la persona: «las animaciones del proceso de armado tienen muchas incoherencias y no datos reales, y va lento y trabado»). trailer_xv._evento_trabajo lee cada linea del armado y manda a Trabajo.qml (barra_qml.TrabajoQML.poner_eventos -> propiedad eventos): ia {n, total, archivo, texto} de «IA 10/57 X.MP4: escena»; armadas [{nombre, clips}] de «… lista: 217 clips»; master {archivo, antes, ahora} de «Audio masterizado: … (antes -18.08 LUFS … ahora -14.0 LUFS»; revisiones [{texto, ok}] de «Imagen …», «Audio de …», «Revision con IA de …», «AVISO: TOMA AL REVÉS», «LISTO: …». Las miniaturas llevan su archivo (fotosNombres; fotoDe(nombre)). Escenas: IA = la toma que mira (si esta en la muestra) con lo que dijo y n de total; Armar = tus tomas entrando en la linea con el avance real + las versiones armadas con sus clips; Masterizar = la aguja va de antes a ahora una vez; Revisar = renglones de lo revisado. Se quitaron las etiquetas inventadas («Sonrisas», «Votos»…), el visor que saltaba solo y la onda falsa. Medido: 1 c/s en todas."
   ],
   "detalle": "Animaciones 1.6.0 hechas en Higgsfield (Kling 3.0): astrolabio vivo (reposo, despertar, trabajo, hecho, dormir), cielo que fluye, bodegon de Ajustes; fundido entre paginas, luz en el titulo, pasos, versiones y Linea del dia vivos, vista previa de Textos con zoom lento, brillo al pasar el raton"
  },
@@ -2299,6 +2300,74 @@
    "Ajustes › Programa › enlace «Licencia»: ver la clave y el ID del equipo, desactivar este equipo. Probado con la ventana real (arnés con TRAILER_CON_LICENCIA=1 y HOME aparte): popup al abrir, ▶ bloqueado sin licencia, Ajustes.",
    "(29-nov) Instalador: licencia.py NO va como .py suelto (trailer.spec y trailer_mac.spec la excluyen de datas; va compilada). Si otro popup está abierto al pedirla, se reintenta a los 3 s. Versión nueva: el programa la anuncia solo (aviso + Ajustes) y publicar_version.ps1 manda el correo a los clientes con pagos/avisar_version.php si existe ~/TrailerAutomatico_claves/admin_web.txt. OJO: en esta PC NO está firma_principal.txt (clave de las actualizaciones): sin ella no se publica.",
    "(29-nov, la persona: «quiero una licencia de administrador que sea CINEMAPRODUCTIONS») Además de TA-…, se acepta la clave fija CINEMAPRODUCTIONS (licencia._RX y pagos/licencia.php); en ta_licencias con limite 5. Como es fácil de adivinar, su límite de equipos es lo único que la frena: si se filtra, estado='bloqueada'. Servidor configurado y probado en vivo el 29-nov (firma, base u757171612_cinematrailer, webhook Svix 200, correo)."
+  ]
+ },
+ {
+  "id": "ia-descarga",
+  "resumen": "IA grandes por defecto: el programa baja solo su motor Python y los modelos (Gemma 4, CLIP, SigLIP 2, WavLM, Whisper) a DATOS/ia",
+  "claves": [
+   "ia propia",
+   "descargar ia",
+   "bajar ia",
+   "modelos",
+   "motor",
+   "ia.json",
+   "manifiesto ia",
+   "sha256",
+   "reanudar",
+   "cinecaptions",
+   "huggingface",
+   "preparar_ia",
+   "gemma",
+   "whisper",
+   "clip",
+   "siglip",
+   "wavlm",
+   "piezas",
+   "releases",
+   "ia_motores"
+  ],
+  "archivos": [
+   "PROGRAMA/nucleo/ia_propia.py",
+   "PROGRAMA/config/ia.json",
+   "PROGRAMA/compilar/ia/preparar_ia.py",
+   "PROGRAMA/compilar/ia/motor.txt",
+   "PROGRAMA/compilar/ia/motor_voz.txt",
+   ".github/workflows/ia_motores.yml",
+   "PROGRAMA/interfaz/trailer_xv.py",
+   "PROGRAMA/analisis/vision_ia.py",
+   "PROGRAMA/analisis/ia_tomas.py",
+   "PROGRAMA/analisis/voz_local.py"
+  ],
+  "simbolos": [
+   "ia_propia.plan",
+   "ia_propia.bajar",
+   "python_torch",
+   "python_voz",
+   "ia_propia.modelo",
+   "es_propio",
+   "_bajar_archivo",
+   "_bajar_url",
+   "_completar_cambios",
+   "_ia_por_defecto",
+   "_ia_bajar",
+   "_ia_contar",
+   "gemma_cinecaptions",
+   "_libs_gemma",
+   "preparar_ia.modelos",
+   "preparar_ia.motor",
+   "juntar"
+  ],
+  "detalle": "Primero lo propio (DATOS/ia), despues CineCaptions; la descarga va en un hilo, reanuda y comprueba sha256",
+  "notas": [
+   "(1-dic) QUE ES: la persona pidio «que todas las IA y plantillas vengan por default en los instaladores» y eligio que las GRANDES se bajen solas al instalar o al abrir por primera vez (el instalador sigue de ~2 GB), con su avance, en Windows y Mac, y que valga con las actualizaciones. nucleo/ia_propia.py lee config/ia.json (va DENTRO del programa: trailer.spec y trailer_mac.spec lo llevan; lo firma la propia actualizacion, por eso no hace falta firmar aparte) y baja a DATOS/ia: motor/ (Python 3.14 + torch + transformers: Gemma, CLIP, SigLIP 2, WavLM), motor_voz/ (Python + faster-whisper) y modelos/<id>/ (los archivos tal cual el snapshot de Hugging Face). Quien usa la IA pregunta ahi: vision_ia.gemma_cinecaptions, ia_tomas._python/_clip_snapshot/_siglip_snapshot/_wavlm_snapshot y voz_local._python/_snapshot llaman a ia_propia.python_torch/python_voz/modelo: PRIMERO lo propio, DESPUES CineCaptions (motor_qwen, motor_compat y la cache de Hugging Face). El motor propio ya trae Pillow: _libs_gemma devuelve \"\" (antes «not libs» lo tomaba como fallo: ahora «libs is None»).",
+   "(1-dic) MEDIDO (lo que hace falta y cuanto pesa). Modelos (iguales en Windows y Mac): Gemma 4 E4B 14,92 GB (Apache-2.0, google/gemma-4-E4B-it rev 4ecc2ba6, NO gated: se baja sin cuenta), CLIP L/14 1,60 GB (MIT, rev 32bd6428), SigLIP 2 base 1,43 GB (Apache-2.0, rev 75de2d55), WavLM base-plus-sv 0,38 GB (MIT, rev feb593a6), Whisper large-v3-turbo de faster-whisper 1,51 GB (MIT, rev 0a363e91). Total sin Gemma 4,9 GB; con Gemma 19,8 GB. Motores: Windows NVIDIA = torch 2.15.0+cu132 (torch solo 3,17 GB instalado, trae el runtime de CUDA: las ruedas de PyTorch lo redistribuyen con la licencia de NVIDIA) + transformers 5.24.1 etc. (versiones de compilar/ia/motor.txt, las del motor_qwen de CineCaptions); Windows sin NVIDIA = torch +cpu (~0,3 GB); Mac Apple Silicon = Python de python-build-standalone + torch de PyPI (mps). Voz = faster-whisper 1.2.1 + ctranslate2 4.9.1 (~0,35 GB; la GPU usa el cuBLAS 12 de DaVinci, como antes). Licencias para redistribuir: Gemma 4 Apache-2.0 (ya no la licencia Gemma vieja: se redistribuye con su aviso), PyTorch BSD, transformers Apache-2.0, CLIP/WavLM/Whisper MIT. Ninguna pide cuenta ni aceptar terminos.",
+   "(1-dic) QUE SE BAJA EN CADA EQUIPO (ia_propia.plan): variante win-cuda (hay NVIDIA), win-cpu o mac-arm64 (Mac Intel: nada). Gemma solo donde se usaria (_gemma_cabe): no en modo liviano, Windows con tarjeta >= rendimiento.GRANDE_MIN_GB (12), Mac con >= 32 GB de RAM; TRAILER_IA_GEMMA=1|0 lo fuerza. NO se baja lo que CineCaptions ya trae (su Python o el snapshot en la cache de HF): no se duplican 20 GB (forzar=True o TRAILER_SIN_CINECAPTIONS=1 para probar). Un modelo con «requiere» no se baja si su motor no existe ni se va a bajar (p. ej. un motor aun sin publicar). Lo no publicado (sha256 null) no entra. Una actualizacion que cambia ia.json: plan() compara la «huella» (sha256 de los sha256) con DATOS/ia/instalado.json y baja solo ese paquete; los archivos iguales se reusan con enlace duro (no se vuelven a bajar 15 GB por un config.json).",
+   "(1-dic) DONDE SE ALOJA: cada archivo de modelo tiene 2 fuentes en orden: (1) Hugging Face en la revision FIJA (https://huggingface.co/<repo>/resolve/<rev>/<archivo>: no cambia nunca, CDN rapido, Range funciona tras la redireccion a cdn.hf.co: PROBADO 206) y (2) de respaldo, piezas de 1900 MiB en los releases de GitHub (limite 2 GB por archivo). Los motores solo van en piezas (no estan en HF). Releases: trailer-automatico-releases, tag ia-1 como PRE-release (--latest=false): si fuera la «latest» romperia las actualizaciones, que leen releases/latest/download/version.json. Todo con licencia abierta: el repo es PUBLICO y aqui no va musica, SFX ni fuentes. TRAILER_URL_IA cambia la base de las piezas (p. ej. file:///...), TRAILER_IA_MANIFIESTO otro manifiesto.",
+   "(1-dic) LA DESCARGA (ia_propia.bajar, en un hilo; nada de PowerShell): urllib con Range sobre <archivo>.parte (reanuda lo cortado: al cerrar el programa o «Ahora no» queda y la proxima vez sigue), 6 intentos con espera, sha256 de cada pieza y del archivo entero; si una fuente falla o no coincide, la siguiente. Antes mira el disco (lo que falta + 1,5x los motores para desempacar + 2 GB). Los motores se desempacan a <carpeta>.nuevo y se cambian; si la vieja esta en uso (un Python abierto) queda para el proximo arranque (_completar_cambios, que corre antes de usar cualquier ruta). Consola: python PROGRAMA/nucleo/ia_propia.py estado|plan|bajar [--forzar]. TRAILER_IA_DESCARGA=0 no baja nada.",
+   "(1-dic) EN LA VENTANA (trailer_xv): _arranque -> a los 15 s _ia_por_defecto (en un hilo: plan(); «Ahora no» de hace < 20 h = nada) -> _ia_bajar (hilo con rendimiento.bajar_hilo; avance en _avisar cada 10 %; al terminar «Listo: las IA del programa ya están» o aviso de fallo, se reintenta al abrir) y _ia_contar: popup («Bajando las IA del programa», Entendido / Ahora no) cuando no hay otro a la vista; «Ahora no» corta (lo bajado queda) y guarda estado ia_descarga_despues. El INSTALADOR de Windows (Instalador.cs) ya abre el programa al terminar: ese primer arranque la lanza; en Mac, el primer arranque. No va en la prueba de arrastre (TRAILER_PRUEBA_ARRASTRE).",
+   "(1-dic) PREPARAR Y PUBLICAR (solo a pedido): python PROGRAMA/compilar/ia/preparar_ia.py modelos [--piezas <carpeta>] (hashea los snapshots de la cache de HF de este equipo y anota las URL de HF; con --piezas tambien las parte para el respaldo); motor <variante> [--voz] --piezas <carpeta> [--desde <python ya armado>] (arma el Python con pip, o copia uno —el de CineCaptions— y le pone motor.txt / quita SOBRAN_PAQUETES; con la red de la casa a ~200 kB/s torch desde cero son horas); juntar <ia-*.json> (lo armado en GitHub Actions: .github/workflows/ia_motores.yml arma win-cuda, win-cpu y mac-arm64 y deja piezas + ia-<variante>.json en Artifacts, sin publicar); publicar --piezas <carpeta> (solo MUESTRA el gh release create/upload). Las piezas armadas aqui quedan en ~/TrailerAutomatico_ia_publicar (fuera del repo).",
+   "(1-dic) PROBADO sin gastar (scratchpad probar_ia.py: TRAILER_DATOS aparte, TRAILER_SIN_CINECAPTIONS=1, manifiesto de prueba y TRAILER_URL_IA=file:///): motor .zip en 3 piezas + modelo con una fuente ROTA primero: la rota falla por sha256 y entran las piezas; cortado a la mitad (parar) y seguido despues desde donde iba, con el avance hasta 100 %; tras cambiar un archivo en el manifiesto solo se baja ese; vision_ia/ia_tomas/voz_local toman el motor y Gemma propios (_libs_gemma = \"\"). Contra Hugging Face de verdad: 3 archivos chicos de Gemma y Whisper con su sha256, y Range (206) en model.safetensors de CLIP."
   ]
  },
  {

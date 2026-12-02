@@ -4946,6 +4946,7 @@ def app():
                 return
             QTimer.singleShot(2500, self._comprobar_licencia)            # (1.9.19) licencia: al abrir y cada 12 h
             QTimer.singleShot(12000, self._aviso_antivirus)              # (30-nov) guia de la excepcion del antivirus
+            QTimer.singleShot(15000, self._ia_por_defecto)               # (1-dic) las IA grandes se bajan solas
             self.t_lic = QTimer(self)
             self.t_lic.timeout.connect(self._comprobar_licencia)
             self.t_lic.start(12 * 3600 * 1000)
@@ -5322,6 +5323,87 @@ def app():
                       "carpeta.",
             "McAfee": "Abre McAfee › Mi protección › Análisis en tiempo real › Archivos excluidos › Agregar archivo/carpeta.",
         }
+
+        # (1-dic, la persona: «que todas las IA y plantillas vengan por default en los instaladores») las IA grandes
+        # (motor Python + Gemma 4, CLIP, SigLIP 2, WavLM, Whisper: nucleo/ia_propia.py) se bajan SOLAS al abrir. El
+        # instalador abre el programa al terminar, asi que es ese primer arranque; tambien tras una actualizacion que
+        # cambie config/ia.json. Todo en un hilo; el avance va en los avisos (cada 10 %); «Ahora no» lo deja ~1 dia.
+        def _ia_por_defecto(self):
+            if os.environ.get("TRAILER_IA_DESCARGA") == "0" or getattr(self, "_ia_parar", None) is not None:
+                return
+            import ia_propia
+
+            def ver():
+                if time.time() - float(motor.leer_estado().get("ia_descarga_despues") or 0) < 20 * 3600:
+                    return None
+                return ia_propia.plan()
+
+            def listo(pl, error):
+                if error is not None:
+                    registro.info("IA: no se pudo ver qué falta (%s)" % error)
+                elif pl:
+                    self._ia_bajar(pl)
+            qt_kit.correr_en_hilo(self, ver, listo, baja=True)
+
+        def _ia_bajar(self, pl):
+            import threading
+            import ia_propia
+            parar = self._ia_parar = threading.Event()
+            av = {"h": 0, "t": 1, "txt": "", "paso": 0}
+            registro.info("IA: se bajan solas: %s" % ia_propia.resumen(pl))
+
+            def prog(h, t, txt):
+                av.update(h=h, t=t, txt=txt)
+
+            def mirar():
+                pct = int(100 * av["h"] / max(1, av["t"]))
+                if pct // 10 > av["paso"] and pct < 100:
+                    av["paso"] = pct // 10
+                    self._avisar("Bajando las IA del programa: %d %% (%s)." % (pct, av["txt"]))
+            self.t_ia = QTimer(self)
+            self.t_ia.timeout.connect(mirar)
+            self.t_ia.start(2000)
+
+            def trabajo():
+                import rendimiento
+                rendimiento.bajar_hilo()
+                return ia_propia.bajar(prog, parar, registro.info, pl=pl)
+
+            def fin(r, error):
+                self.t_ia.stop()
+                self._ia_parar = None
+                if isinstance(error, ia_propia.Cancelado):
+                    registro.info("IA: descarga en pausa (sigue la próxima vez)")
+                elif error is not None:
+                    registro.error("IA: no se pudieron bajar: %s" % error)
+                    self._avisar("No se pudieron bajar las IA del programa (%s). Se intenta otra vez al abrirlo."
+                                 % str(error)[:140], "warn")
+                elif r.get("fallos"):
+                    self._avisar("Faltó bajar parte de las IA del programa: se intenta otra vez al abrirlo.", "warn")
+                elif r.get("hechos"):
+                    self._avisar("Listo: las IA del programa ya están en este equipo.", "ok")
+            qt_kit.correr_en_hilo(self, trabajo, fin, baja=True)
+            QTimer.singleShot(1500, lambda: self._ia_contar(pl, parar))
+
+        def _ia_contar(self, pl, parar):
+            """El aviso de que se estan bajando (cuando no hay otro a la vista). «Ahora no» las pausa ~1 dia."""
+            if parar.is_set() or self._ia_parar is not parar:
+                return
+            if getattr(self, "popup_abierto", None) is not None:
+                QTimer.singleShot(5000, lambda: self._ia_contar(pl, parar))
+                return
+            import ia_propia
+            r = self._popup(
+                "Tráiler automático está bajando sus IA: las que ven las tomas, eligen los mejores momentos y "
+                "escuchan las voces (%s).\n\nPuedes seguir usando el programa mientras tanto. Si se corta o cierras el "
+                "programa, sigue desde donde iba la próxima vez." % ia_propia.resumen(pl).split(" en ")[0],
+                ("Entendido", "Ahora no"), "info", "Bajando las IA del programa")
+            if r == 1 and not parar.is_set():
+                parar.set()
+                est = motor.leer_estado()
+                est["ia_descarga_despues"] = time.time()
+                motor.guardar_estado(est)
+                registro.info("IA: la persona eligió bajarlas más tarde")
 
         def _aviso_antivirus(self):
             """Una vez por antivirus (estado «antivirus_excepcion»): los pasos para agregar la carpeta del programa."""
@@ -5806,6 +5888,9 @@ def app():
                 partes = dict(partes, analizar=0.0, ia=0.0, armar=60.0)
             self._funcion_trabajo = funcion
             self._resto = None
+            self._eventos = None                         # (1.9.36) lo real de las escenas, desde cero
+            if self.trabajo_qml is not None and hasattr(self.trabajo_qml, "poner_eventos"):
+                self.trabajo_qml.poner_eventos({})
             self._progreso = progreso.Progreso(PASOS_VISTA, ETAPAS_VISTA, partes, vers, self._t_trabajo,
                                                getattr(self, "_nuevos_est", 0) if funcion is None else 0)
             self._eta_previo = sum(partes.values()) if partes else None
@@ -5905,12 +5990,13 @@ def app():
                         paso = max(1, len(grupo) // n)
                         elegidos += grupo[::paso][:n]
                 res = miniaturas.varias([(r, t, None) for r, t in elegidos], hilos=2)
-                orden = [res[r] for r, _ in elegidos if r in res]
-                return orden[::2] + orden[1::2]           # fotos y videos mezclados
+                orden = [(res[r], os.path.basename(r)) for r, _ in elegidos if r in res]
+                orden = orden[::2] + orden[1::2]           # fotos y videos mezclados
+                return [a for a, _ in orden], [b for _, b in orden]
 
             def listo(res, error):
-                if error is None and res and self.trabajo_qml is not None:
-                    self.trabajo_qml.poner_fotos(res)
+                if error is None and res and res[0] and self.trabajo_qml is not None:
+                    self.trabajo_qml.poner_fotos(res[0], res[1])
             qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
 
         def _poner_prog(self, f):
@@ -6057,10 +6143,55 @@ def app():
                 else:
                     f.poner("cola", "En cola")
 
+        def _evento_trabajo(self, m):
+            """(1.9.36) Lo REAL que muestra la pantalla de trabajo, leido de cada linea del armado (barra_qml
+            .TrabajoQML.poner_eventos). Solo manda si cambio algo."""
+            t = getattr(self, "trabajo_qml", None)
+            if t is None or not hasattr(t, "poner_eventos"):
+                return
+            ev = getattr(self, "_eventos", None)
+            if ev is None:
+                ev = self._eventos = {"armadas": [], "revisiones": []}
+            s = str(m).strip()
+            cambio = False
+            a = re.match(r"^IA (\d+)/(\d+)\s+(.+?): (.*)$", s)
+            if a:
+                ev["ia"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": a.group(3),
+                            "texto": a.group(4)[:140]}
+                cambio = True
+            a = re.search(r"(?:VIDEO FINAL (HORIZONTAL |VERTICAL )?(\d+) MIN|(\S.*?)) lista: (\d+) (?:clips|planos)", s)
+            if a and not cambio:
+                nombre = ("%s min%s" % (a.group(2), " vertical" if (a.group(1) or "").startswith("V") else "")
+                          if a.group(2) else a.group(3).split(" - ")[-1].title())
+                ev["armadas"] = (ev["armadas"] + [{"nombre": nombre, "clips": int(a.group(4))}])[-8:]
+                cambio = True
+            a = re.match(r"^Audio masterizado: (.+?)\s+\(antes ([-\d.]+) LUFS.*?ahora ([-\d.]+) LUFS", s)
+            if a:
+                ev["master"] = {"archivo": a.group(1), "antes": float(a.group(2)), "ahora": float(a.group(3))}
+                cambio = True
+            for empieza, ok in (("Imagen ", None), ("Audio de ", None), ("Revision con IA de ", None),
+                                ("AVISO: TOMA AL REV", False), ("LISTO: ", True)):
+                if s.startswith(empieza):
+                    if ok is not None:
+                        bien = ok
+                    elif empieza == "Audio de ":
+                        bien = "sin clics" in s
+                    elif empieza == "Revision con IA de ":
+                        bien = "nada fuera de lugar" in s
+                    else:                                  # «Imagen …»: (ok) o «sin cuadros negros ni congelados»
+                        bien = not re.search(r"ALTA|REVISAR", s) and ("ok" in s or "sin cuadros" in s)
+                    texto = re.sub(r"\s*\(.*?\)\s*", " ", s).replace(".mov", "").replace(".mp4", "")
+                    ev["revisiones"] = (ev["revisiones"] + [{"texto": texto[:110], "ok": bool(bien)}])[-7:]
+                    cambio = True
+                    break
+            if cambio:
+                t.poner_eventos(ev)
+
         def _linea(self, m):
             self.registro.appendPlainText(m)
             registro.info(m)
             self._versiones_vista(m)
+            self._evento_trabajo(m)                      # (1.9.36) lo real de cada escena
             pg = getattr(self, "_progreso", None)
             if pg is not None:                           # (23-nov) el % de cada paso y la hora de fin: progreso.py
                 pg.linea(m)                              # (y el paso que corre: sabe que «Masterizar» no empieza
