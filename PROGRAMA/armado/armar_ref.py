@@ -1643,13 +1643,20 @@ def _poner_musica(mp, tl, root, info, falta, st, fps, log=print):
     m = mp.ImportMedia([musica]) or []
     if not m:
         return 0
-    dur_f = int(round(float(info.get("dur") or 0) * fps))
+    # (2-dic, PROBADO en DaVinci 21.2.1: un clip de SOLO audio cuenta sus cuadros a 24 c/s —GetClipProperty("FPS") 24—
+    # aunque la línea vaya a 25 o 30; con los cuadros de la línea la música de la HORIZONTAL 3, de 214,4 s, ocupaba 223,3 s
+    # —8,9 s de silencio pasado su archivo— y la línea acababa 9 s DESPUÉS de la imagen: negro si se renderiza entera)
+    # los cuadros de la fuente se cuentan a SU velocidad; donde va en la línea, a la de la línea
+    dur_s = float(info.get("dur") or 0)
+    dur_f = int(round(dur_s * fps))
     if falta and falta.get("completa"):              # (2-dic) la canción completa que dejó la persona, entera
         ruta_c, ini_c = falta["completa"]
         c = mp.ImportMedia([ruta_c]) or []
         if c:
-            a_f = int(round(ini_c * fps))
-            r = mp.AppendToTimeline([{"mediaPoolItem": c[0], "startFrame": a_f, "endFrame": a_f + dur_f, "mediaType": 2,
+            af = _fps_clip(c[0], fps)
+            a_f = int(round(ini_c * af))
+            r = mp.AppendToTimeline([{"mediaPoolItem": c[0], "startFrame": a_f, "endFrame": a_f + int(round(dur_s * af)),
+                                      "mediaType": 2,
                                       "trackIndex": PISTA_A, "recordFrame": st}]) or []
             if r:
                 try:
@@ -1666,11 +1673,12 @@ def _poner_musica(mp, tl, root, info, falta, st, fps, log=print):
                 return 1
         log("  plantilla: no se pudo poner la canción completa: va la de la referencia.")
         falta = None if not plantilla_ref_cortada(info) else falta
+    mf = _fps_clip(m[0], fps)
     if not falta or falta.get("completa"):           # suena entera: como siempre
-        mp.AppendToTimeline([{"mediaPoolItem": m[0], "startFrame": 0, "endFrame": dur_f, "mediaType": 2,
+        mp.AppendToTimeline([{"mediaPoolItem": m[0], "startFrame": 0, "endFrame": int(round(dur_s * mf)), "mediaType": 2,
                               "trackIndex": PISTA_A, "recordFrame": st}])
         return 1
-    hasta_f = int(round(float(falta["hasta"]) * fps))
+    hasta_f = int(round(float(falta["hasta"]) * mf))
     puestos = 0
     r0 = mp.AppendToTimeline([{"mediaPoolItem": m[0], "startFrame": 0, "endFrame": hasta_f, "mediaType": 2,
                                "trackIndex": PISTA_A, "recordFrame": st}]) or []
@@ -1703,9 +1711,9 @@ def _poner_musica(mp, tl, root, info, falta, st, fps, log=print):
         c = mp.ImportMedia([ruta]) or []
         if not c:
             continue
-        largo_f = int(round((b - a) * fps))       # (el audio se cuenta en cuadros de la línea, como musica.m4a)
-        r = mp.AppendToTimeline([{"mediaPoolItem": c[0], "startFrame": int(round(a * fps)),
-                                  "endFrame": int(round(a * fps)) + largo_f, "mediaType": 2,
+        af = _fps_clip(c[0], fps)                 # los cuadros de la canción, a SU velocidad (24 en un audio)
+        r = mp.AppendToTimeline([{"mediaPoolItem": c[0], "startFrame": int(round(a * af)),
+                                  "endFrame": int(round(a * af)) + int(round((b - a) * af)), "mediaType": 2,
                                   "trackIndex": pistas[k % len(pistas)], "recordFrame": st + int(round(t * fps))}]) or []
         if not r:
             log("  plantilla: no se pudo poner la canción %s." % os.path.basename(ruta))
@@ -1727,6 +1735,14 @@ def _poner_musica(mp, tl, root, info, falta, st, fps, log=print):
             except Exception:
                 pass
     return puestos
+
+
+def _fps_clip(clip, defecto):
+    """Los cuadros por segundo con que DaVinci cuenta la FUENTE de un clip (24 en uno de solo audio)."""
+    try:
+        return float(clip.GetClipProperty("FPS") or 0) or float(defecto)
+    except Exception:
+        return float(defecto)
 
 
 def plantilla_ref_cortada(info):

@@ -190,6 +190,20 @@ def tapar_huecos(timeline, log=print, hacer=True):
             tapados += 1
         else:
             quedan.append((g0, g1))
+    try:
+        # (2-dic, VISTO en la HORIZONTAL 3: la música pasaba 8,9 s de su archivo y la línea acababa 9 s después de la
+        # imagen; la API no deja recortar ese audio) si algo sigue después de la última imagen, la entrada y la salida
+        # de la línea van a la imagen: «Renderizar lo editado» (motor.renderizar_editado) renderiza solo eso
+        tramos_f = _cubren(timeline)
+        st_l = timeline.GetStartFrame()
+        fin_img = max(b for _a, b, _p, _it in tramos_f) if tramos_f else None
+        if hacer and fin_img is not None and timeline.GetEndFrame() > fin_img + 1:
+            if timeline.SetMarkInOut(0, int(fin_img - st_l - 1)):
+                log("Antes del render: «%s»: después de la última imagen solo hay audio (%.1f s): entrada y salida "
+                    "marcadas en la imagen." % (timeline.GetName(), (timeline.GetEndFrame() - fin_img) /
+                                                float(timeline.GetSetting("timelineFrameRate") or 24)))
+    except Exception:
+        pass
     if recortados or tapados or quedan:
         log("Antes del render: «%s»: %d hueco%s sin imagen tapado%s%s%s." % (
             timeline.GetName(), tapados, "" if tapados == 1 else "s", "" if tapados == 1 else "s",

@@ -2375,7 +2375,11 @@ def encolar_render(project, tl, evento):
         marcas = (tl.GetMarkInOut() or {}).get("video") or {}
         ini, fin = tl.GetStartFrame(), tl.GetEndFrame() - 1
         if marcas.get("in") is not None and marcas.get("out") is not None and marcas["out"] > marcas["in"]:
-            ajustes.update({"SelectAllFrames": False, "MarkIn": int(marcas["in"]), "MarkOut": int(marcas["out"])})
+            # (2-dic, PROBADO en DaVinci 21.2.1: Timeline.GetMarkInOut da los cuadros desde el INICIO de la línea —in 0—
+            # y el render los pide de la línea —desde 90000, como armar_ref—: se sumaba nada y salía otro tramo)
+            base = ini if int(marcas["out"]) < ini else 0
+            ajustes.update({"SelectAllFrames": False, "MarkIn": base + int(marcas["in"]),
+                            "MarkOut": base + int(marcas["out"])})
         else:
             seg = SEGUNDOS.get(_etiqueta(nombre).split(" ")[-1])
             if seg:
