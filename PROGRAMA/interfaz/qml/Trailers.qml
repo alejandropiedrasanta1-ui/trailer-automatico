@@ -196,9 +196,10 @@ Item {
             Boton { escala: raiz.escala; familia: raiz.familia; visible: !!raiz.actual.video
                 icono: "play"; texto: "Ver ejemplo"; onClic: raiz.ver(raiz.focoVivo) }
         }
-        Item { width: 1; height: px(22) }
-        // (1.9.1, la persona: «agrega la opción en Tráiler de speed ramp»)
+        // (1.9.1, la persona: «agrega la opción en Tráiler de speed ramp»; 1.9.35, «elimina eso»: ya no se ve, queda
+        // como este guardado —apagado de fabrica—)
         Row {
+            visible: false
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: px(14)
             Image { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width
