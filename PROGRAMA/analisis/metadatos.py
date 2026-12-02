@@ -39,7 +39,100 @@ def _t(seg):
     return "%d:%02d" % (int(seg) // 60, int(seg) % 60)
 
 
-def _estrellas(item, sirve, ref=None):
+def _pct(x, xs):
+    """Que parte de xs (ordenada) queda por debajo de x: 0-1, o None."""
+    if not isinstance(x, (int, float)) or not xs:
+        return None
+    import bisect
+    return (bisect.bisect_left(xs, x) + bisect.bisect_right(xs, x)) / (2.0 * len(xs))
+
+
+NOMBRES_CLAVE = {"bendicion": "bendición"}
+EMO_FUERTE = 0.9                  # emocion en las caras (HSEmotion, 0-1): la mediana de las fotos del XV 21-nov es 0,76
+
+
+def _nota(item):
+    """La estetica (LAION, 1-10) de una foto, o de una toma lo mejor de ella (la media de su mitad de arriba)."""
+    notas = [x for x in (item.get("ia_tomas") or {}).get("nota") or [] if isinstance(x, (int, float))]
+    if not notas:
+        return None
+    if len(notas) > 3:
+        notas = sorted(notas)[len(notas) // 2:]
+    return sum(notas) / len(notas)
+
+
+def _cal(item):
+    cal = [x for x in (item.get("ia_tomas") or {}).get("cal") or [] if isinstance(x, (int, float))]
+    return sorted(cal)[len(cal) // 2] if cal else None
+
+
+def ref_evento(items):
+    """{"foto"|"video": {"notas": [...], "cals": [...]}} ordenadas: contra eso se dicen la belleza y la calidad de cada
+    archivo (las fotos contra las fotos; videos y dron contra los videos)."""
+    out = {"foto": {"notas": [], "cals": []}, "video": {"notas": [], "cals": []}}
+    for it in items:
+        g = out["foto" if it.get("tipo") == "foto" else "video"]
+        n, c = _nota(it), _cal(it)
+        if n is not None:
+            g["notas"].append(n)
+        if c is not None:
+            g["cals"].append(c)
+    for g in out.values():
+        g["notas"].sort()
+        g["cals"].sort()
+    return out
+
+
+def _clip(item, ref=None):
+    """(1-dic, «mejora el análisis y la incrustación de metadatos») Lo que vio la IA de las tomas (ia_tomas.py: CLIP +
+    LAION, SigLIP, HSEmotion) y no llegaba a los metadatos: en el XV 21-nov las 343 fotos no pasan por Gemma
+    (MAX_FOTOS_IA) y su comentario no decia que se ve, ni que tan bonita es, ni si hay emocion o un momento clave.
+    Devuelve (partes del CONTENIDO, etiquetas, puntaje 0-1 para las estrellas o None). La belleza se da contra las
+    demas fotos (o tomas) del MISMO evento (ref «notas»): LAION da 4,3-6,1 en todo un evento y el numero solo no dice nada."""
+    t = item.get("ia_tomas") or {}
+    nota = _nota(item)
+    if nota is None:
+        return [], [], None
+    paso = float(t.get("paso") or 0)
+    partes, et = [], []
+    ref = ref or {}
+    p_nota = _pct(nota, ref.get("notas"))
+    txt = ("estética IA %.1f de 10" % nota).replace(".", ",")
+    if p_nota is not None:
+        txt += " (mejor que el %d %% del evento)" % round(100 * p_nota)
+        if p_nota >= 0.9:
+            et.append("de las más bonitas")
+    partes.append(txt)
+    emo = [x for x in t.get("emo") or [] if isinstance(x, (int, float))]
+    pico = max(emo) if emo else 0.0
+    if pico >= EMO_FUERTE:
+        cuando = (" en %s" % _t(emo.index(pico) * paso)) if paso and len(emo) > 1 else ""
+        partes.append("emoción en las caras %d %%%s" % (round(100 * pico), cuando))
+        et.append("emoción")
+    clave = {}
+    for x in t.get("clave") or []:
+        if len(x) > 1 and x[1]:
+            clave.setdefault(NOMBRES_CLAVE.get(x[1], x[1]), []).append(float(x[0] or 0))
+    if clave:
+        partes.append("momentos clave: " + ", ".join(
+            (k + (" (%s)" % ", ".join(_t(s) for s in ts[:3]) if paso else "")) for k, ts in sorted(clave.items())))
+        et.extend(sorted(clave))
+    c = _cal(item)
+    p_cal = None
+    if c is not None:
+        p_cal = _pct(c, ref.get("cals"))
+        partes.append("calidad de imagen IA %d %%" % round(100 * c))
+    gente = [x for x in t.get("gente") or [] if isinstance(x, (int, float))]
+    if gente and sorted(gente)[len(gente) // 2] < 0.3:
+        partes.append("sin gente (detalle o lugar)")
+        et.append("detalle")
+    if p_nota is None:
+        return partes, et, None
+    puntaje = 0.6 * p_nota + 0.25 * (p_cal if p_cal is not None else 0.5) + (0.15 if pico >= EMO_FUERTE else 0.0)
+    return partes, et, puntaje
+
+
+def _estrellas(item, sirve, ref=None, clip=None):
     """(24-nov) De 1 a 5 estrellas, para ordenar y buscar en el Explorador de Windows. Con la «belleza» de la IA (1-10):
     la mitad, hacia arriba. Sin ella (las fotos de un evento grande no pasan por la IA): 3, +1 si sale la persona
     festejada, +1 / -1 por su nitidez contra la tipica del evento, -1 si tiene luces quemadas; ojos cerrados, a lo
@@ -49,6 +142,17 @@ def _estrellas(item, sirve, ref=None):
     b = (item.get("ia") or {}).get("belleza")
     if isinstance(b, (int, float)) and b > 0:
         return max(1, min(5, int((min(10, b) + 1) // 2)))
+    if clip is not None:
+        # (1-dic) con la IA de las tomas: estetica (LAION) y calidad (SigLIP) contra el resto del evento y la emocion;
+        # 2 a 5, y encima lo de siempre (festejada, luces quemadas, ojos cerrados)
+        e = 5 if clip >= 0.8 else 4 if clip >= 0.6 else 3 if clip >= 0.33 else 2
+        if item.get("prota") and e < 4 and clip >= 0.45:          # la festejada: un poco arriba, no a 5 por si sola
+            e += 1
+        if isinstance(item.get("quemado"), (int, float)) and item["quemado"] >= 0.10:
+            e -= 1
+        if (item.get("mirada") or {}).get("ojos_cerrados"):
+            e = min(e, 2)
+        return max(1, min(5, e))
     e = 3
     if item.get("prota"):
         e += 1
@@ -185,6 +289,8 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
                                              for k, ts in sorted(clave.items())))
     if ia.get("belleza"):
         cont.append("belleza %s de 10" % ia["belleza"])
+    clip_partes, et_c, clip = _clip(item, ref)
+    cont.extend(clip_partes)
     malos = [x for x in inst if x[2] is False]
     if inst and malos:
         motivos = {}
@@ -232,7 +338,7 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
               ("PLANTILLAS", receta.get("usos") or ""), ("AJUSTES SUGERIDOS", "; ".join(ajustes)), ("IMAGEN", imagen),
               ("SONIDO", sonido), ("PERSONAS", "; ".join(personas)), ("TÉCNICO", ", ".join(tec))]
     comentario = " | ".join("%s: %s" % (n, t) for n, t in grupos if t) + " | " + MARCA
-    todas = ([momento] if momento else []) + etiquetas + sorted(clave) + et_i + et_s + \
+    todas = ([momento] if momento else []) + etiquetas + sorted(clave) + et_c + et_i + et_s + \
         (["festejada"] if item.get("prota") else []) + (["sirve"] if sirve else ["no sirve"])
     titulo = escena
     if not titulo:
@@ -244,8 +350,14 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         elif caras:
             que += " con %d persona%s" % (len(caras), "" if len(caras) == 1 else "s")
         titulo = "%s · %s" % (momento.capitalize(), que) if momento else que.capitalize()
+        # (1-dic) y el momento clave que vio CLIP: «Iglesia · foto de la festejada · bendición»
+        claves = [e for e in et_c if e not in ("emoción", "de las más bonitas", "detalle")]
+        if claves:
+            titulo += " · " + claves[0]
+        elif "detalle" in et_c:
+            titulo += " · detalle"
     return {"titulo": titulo, "comentario": comentario, "descripcion": momento,
-            "etiquetas": "; ".join(dict.fromkeys(todas)), "estrellas": str(_estrellas(item, sirve, ref))}
+            "etiquetas": "; ".join(dict.fromkeys(todas)), "estrellas": str(_estrellas(item, sirve, ref, clip))}
 
 
 def _atomos(b, ini, fin):

@@ -1131,6 +1131,12 @@ def _auto(items, fecha):
         por_ia = None
     if por_ia:
         return por_ia
+    try:                                                 # (1-dic) lo que ve CLIP en cada foto y toma
+        por_clip = _auto_clip(items, fecha)
+    except Exception:
+        por_clip = None
+    if por_clip:
+        return por_clip
     try:
         por_contenido = _auto_contenido(items, fecha)
     except Exception:
@@ -1173,6 +1179,76 @@ def _auto_ia(items, fecha):
     if ini_f - ini_i < 10:
         return None
     return [["MAQUILLAJE", "00:00"], ["IGLESIA", _hhmm(ini_i)], ["FIESTA", _hhmm(ini_f)]]
+
+
+# (1-dic, XV 21-nov, «mejora el análisis») Con 1 solo video que Gemma viera como ceremonia, _auto_ia no cortaba y la luz y
+# el color dejaban IGLESIA a las 15:16 (la maquillaban hasta las 17:13) y FIESTA a las 17:57: la bendicion del sacerdote
+# (18:39-19:25, en el jardin) caia en FIESTA y 50 fotos maquillandose en IGLESIA. CLIP (ia_tomas «mom» y los momentos
+# clave) mira TODAS las fotos y tomas: con eso, el dia se reparte en orden por lo que se ve en cada archivo.
+CLIP_CEREMONIA = ("bendicion", "anillos")       # momentos clave que solo pasan en la ceremonia
+CLIP_MIN = 30                                   # archivos con hora fiable y lo que ve CLIP
+CLIP_PISO = 0.08                                # CLIP dice 1,0 a menudo: nadie decide solo
+CLIP_GEMMA = 3.0                                # lo que Gemma vio en un video pesa como 3
+CLIP_LLEGADA = 0.7                              # lo festivo antes de la ceremonia, dentro de IGLESIA
+
+
+def _prob_clip(it):
+    """{momento: prob} de un archivo por lo que ve CLIP (la media de sus cuadros, ia_tomas «mom»), o None. Un momento
+    clave de ceremonia (bendicion, anillos) lo deja en IGLESIA aunque sea en un jardin o un salon; lo que vio Gemma en
+    un video suma."""
+    t = it.get("ia_tomas") or {}
+    mom = t.get("mom") or {}
+    if not all(isinstance(mom.get(m), (int, float)) for m in MOMENTOS):
+        return None
+    p = {m: CLIP_PISO + (1 - 3 * CLIP_PISO) * float(mom[m]) for m in MOMENTOS}
+    if any(len(x) > 1 and x[1] in CLIP_CEREMONIA for x in t.get("clave") or []):
+        p = {m: (0.9 if m == "IGLESIA" else 0.05) for m in MOMENTOS}
+    g = str((it.get("ia") or {}).get("momento") or "").upper()
+    if g in p:
+        p[g] *= CLIP_GEMMA
+    s = sum(p.values())
+    return {m: v / s for m, v in p.items()}
+
+
+def _auto_clip(items, fecha):
+    """Los dos cortes del dia por lo que ve CLIP en cada foto y toma con hora fiable (programacion dinamica en orden
+    MAQUILLAJE -> IGLESIA -> FIESTA, _cortes_en_orden). Hace falta una ceremonia que se vea: al menos 2 archivos que
+    CLIP o Gemma vean como IGLESIA dentro de ese tramo. Cada momento empieza en el minuto de su primer archivo.
+    Medido en el XV 21-nov (370 archivos, la verdad mirada foto por foto): 275 de 350 en su momento -> 349 de 350.
+    None si no hay con que (sin la IA de las tomas: lo de siempre)."""
+    seq = sorted((i for i in items if i.get("reloj") in ("ok", "corregido", "manual", "audio")), key=lambda i: i["hora"])
+    probs = {}
+    for i in seq:
+        p = _prob_clip(i)
+        if p:
+            probs[id(i)] = p
+    seq = [i for i in seq if id(i) in probs]
+    if len(seq) < CLIP_MIN:
+        return None
+    # la llegada de los invitados, los retratos con la familia y el cortejo en un jardin «parecen fiesta» y van ANTES de
+    # la ceremonia: dentro del tramo de IGLESIA cuentan a CLIP_LLEGADA de lo que valdrian en FIESTA (sin eso, con la
+    # ceremonia en el mismo lugar que la recepcion, la IGLESIA quedaba vacia). Lo que parece maquillaje, no.
+    blando = {k: dict(p, IGLESIA=max(p["IGLESIA"], CLIP_LLEGADA * p["FIESTA"])) for k, p in probs.items()}
+    moms = _cortes_en_orden(seq, blando, 0.0)
+    if "IGLESIA" not in moms or "FIESTA" not in moms or moms[0] != "MAQUILLAJE":
+        return None
+    igl = [i for i, m in zip(seq, moms) if m == "IGLESIA"]
+    vistos = sum(1 for i in igl if max(probs[id(i)], key=probs[id(i)].get) == "IGLESIA")
+    if vistos < 2:
+        return None
+    mins = [_min(i["hora"], fecha) for i in seq]
+    inicios = []
+    for m in ("IGLESIA", "FIESTA"):
+        k = moms.index(m)
+        if k == 0:
+            return None
+        # el minuto del primero de este momento; si el ultimo del anterior cae en ese mismo minuto, el siguiente (la
+        # hora se guarda en HH:MM: un corte «un minuto antes» se llevaba la bendicion de las 19:22 a FIESTA)
+        c = math.floor(mins[k])
+        inicios.append(c if c > mins[k - 1] else math.ceil(mins[k - 1] + 1e-6))
+    if inicios[1] - inicios[0] < 10:
+        return None
+    return [["MAQUILLAJE", "00:00"], ["IGLESIA", _hhmm(inicios[0])], ["FIESTA", _hhmm(inicios[1])]]
 
 
 def _auto_contenido(items, fecha):
@@ -1362,13 +1438,22 @@ def clasificar(items, base, log=print):
     inicios = _inicios_validos(cfg) if cfg.get("fecha") == fecha.isoformat() else None
     if cfg.get("fecha") == fecha.isoformat() and cfg.get("momentos") and inicios is None:
         log("Aviso: las horas de los momentos en %s no se entienden; las vuelvo a calcular." % ARCHIVO_CLASIF)
-    nuevo = inicios is None
+    # (1-dic) los cortes que nadie movio a mano se vuelven a calcular si ya hay lo que ve CLIP (_auto_clip): el XV 21-nov
+    # seguia con la IGLESIA a las 15:16 guardada en el primer analisis. Sin CLIP, lo guardado no se toca.
+    recalcular = False
+    if inicios is not None and not cfg.get("revisado"):
+        try:
+            recalcular = _auto_clip([i for i in items if i["reloj"] != "dudoso"] or items, fecha) is not None
+        except Exception:
+            recalcular = False
+    nuevo = inicios is None or recalcular
     if nuevo:
         inicios = _inicios_validos({"momentos": _auto([i for i in items if i["reloj"] != "dudoso"] or items, fecha)})
     avisos += _alinear_horas(items, fecha, inicios, z)
     avisos += _sincronizar_por_audio(items)          # (1.5.7) la hora real de una camara con el reloj mal, por el sonido
     confiables = [i for i in items if i["reloj"] != "dudoso"]
     if nuevo:                                            # con las camaras ya en hora, los huecos del dia salen mejor
+        antes = cfg.get("momentos") if cfg.get("fecha") == fecha.isoformat() else None
         cfg = {"fecha": fecha.isoformat(), "revisado": False,
                "momentos": _auto(confiables or items, fecha),
                "archivos": cfg.get("archivos") or {}, "descartar": cfg.get("descartar") or [],
@@ -1381,7 +1466,9 @@ def clasificar(items, base, log=print):
                         "Pon revisado=true cuando lo corrijas a mano."}
         _guardar_json(rutas.CLASIFICACION, cfg)
         inicios = _inicios_validos(cfg)
-        log("Clasificacion automatica creada en %s (revisala si algo cae en el momento equivocado)." % ARCHIVO_CLASIF)
+        if antes != cfg["momentos"]:
+            log("Clasificacion automatica %s en %s (revisala si algo cae en el momento equivocado): %s." % (
+                "rehecha" if antes else "creada", ARCHIVO_CLASIF, ", ".join("%s %s" % (m, h) for m, h in cfg["momentos"][1:])))
     excep = {str(k).upper(): str(v).upper() for k, v in (cfg.get("archivos") or {}).items()
              if str(v).upper() in MOMENTOS}
     fuera = {str(x).upper() for x in cfg.get("descartar") or []}
@@ -1693,6 +1780,10 @@ def _metadatos_visibles(cache, items, log, fecha=None):
                 (it.get("vista") or {}).get("nit") or [])
     refs = {k: mediana(v) for k, v in por_camara.items() if len(v) >= 20}
     ref_fotos = mediana([it.get("nitidez") for it in items if it.get("tipo") == "foto"])
+    try:                                         # (1-dic) la belleza y la calidad de la IA de las tomas, contra el evento
+        ref_ia = metadatos.ref_evento(items)
+    except Exception:
+        ref_ia = {}
     for it in items:
         ruta = it.get("ruta") or ""
         if not (it.get("ia") or it.get("momento")) or not os.path.exists(ruta):
@@ -1701,6 +1792,7 @@ def _metadatos_visibles(cache, items, log, fecha=None):
             k = _clave(ruta)
             ref = {"nitidez": ref_fotos} if it.get("tipo") == "foto" else {
                 "nit": refs.get((it.get("camara") or "?", it.get("ancho"), it.get("tipo")))}
+            ref.update(ref_ia.get("foto" if it.get("tipo") == "foto" else "video") or {})
             campos = metadatos.campos_de(it, voces.get(k), personas.get(k), recetas.get(os.path.normcase(ruta)), ref)
             ya = metadatos.leer(ruta)
             if metadatos.al_dia(ruta, campos, ya):   # (ya lo lleva: titulo, comentario, etiquetas y estrellas)
