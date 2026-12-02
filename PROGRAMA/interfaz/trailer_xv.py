@@ -1820,6 +1820,9 @@ def app():
             QTimer.singleShot(PRIMERA_QML_MS, self._siguiente_qml)
             # (1.9.33) proxies o cache de render apagados: lo que quedo de ellos se borra, con el programa ya quieto
             QTimer.singleShot(25000, lambda: self._limpiar_apagados(callado=True))
+            # (1.9.33) las plantillas que saldrían, al día con los detectores de hoy, en segundo plano (otro proceso):
+            # el armado ya no se queda «pensando» 40 min releyéndolas
+            QTimer.singleShot(45000, self._plantillas_al_dia_fondo)
 
         def _siguiente_qml(self):
             if getattr(self, "_pasos_qml", None):
@@ -4033,6 +4036,26 @@ def app():
             self._avisar("Caché de render %s: vale desde el próximo armado." % ("encendida" if si else "apagada"))
             if not si:
                 self._limpiar_apagados()             # (1.9.33) y la que habia se borra
+
+        def _plantillas_al_dia_fondo(self):
+            if self.trabajo is not None or getattr(self, "_al_dia_corriendo", False):
+                return
+            self._al_dia_corriendo = True
+            import trabajo_aparte
+
+            def hacer():
+                import plantilla_ref
+                el, infos, _ = motor._plantillas_a_armar(motor.leer_estado(), motor.tres_como_referencia())
+                if all(plantilla_ref.esta_al_dia(infos[n]) for n in el if n in infos):
+                    return 0                            # nada que hacer: ni se lanza el proceso
+                hecho, res = trabajo_aparte.correr_y_esperar("plantillas_al_dia", {}, registro.info)
+                return res if hecho else 0
+
+            def listo(n, error):
+                self._al_dia_corriendo = False
+                if error is None and n:
+                    registro.info("Plantillas puestas al día en segundo plano: %d." % n)
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
 
         def _limpiar_apagados(self, callado=False):
             """(1.9.33, la persona: «si esto está desactivado no debería haber caché») Con «Proxies para editar» o

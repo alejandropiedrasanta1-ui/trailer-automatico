@@ -2872,6 +2872,22 @@ def preparar_plantillas(log=print, tres_min=False):
         log("  plantilla «%s» lista para armar en %d s." % (n, time.time() - t0))
 
 
+def plantillas_al_dia(log=print, avance=None):
+    """(1.9.33, la persona: «no entiendo qué piensas 40 minutos si ya lo armaste») En segundo plano, al abrir el
+    programa (proceso aparte: trabajo_aparte): las plantillas que saldrían se ponen al día con los detectores de hoy,
+    para que ningun armado tenga que esperarlo. Devuelve cuantas faltaban."""
+    try:
+        import plantilla_ref
+        elegidas, infos, _ = _plantillas_a_armar(leer_estado(), tres_como_referencia())
+        faltan = [n for n in elegidas if n in infos and not plantilla_ref.esta_al_dia(infos[n])]
+    except Exception as ex:
+        log("Aviso: plantillas al día: %s" % ex)
+        return 0
+    if faltan:
+        preparar_plantillas(log, tres_min=tres_como_referencia())
+    return len(faltan)
+
+
 def _plantillas_a_armar(est_, tres_min=False):
     """Las plantillas que salen en este armado: ([nombres], {nombre: info}, [las de la otra categoria])."""
     import plantilla_ref

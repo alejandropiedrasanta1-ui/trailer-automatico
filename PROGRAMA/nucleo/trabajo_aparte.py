@@ -33,7 +33,7 @@ import rutas
 # «Analizar» de Material iban en un hilo de la ventana: MEDIDO (scratch liviano/gil_analisis.py, muestra de 43 archivos,
 # 130 s) el hilo de la ventana tuvo 31 huecos de más de 50 ms, 5 de más de 250 ms y uno de 764 ms (el análisis no suelta
 # el candado de Python mientras guarda, ordena o mide). En su proceso, la ventana ya no lo nota.
-FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla")
+FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla", "plantillas_al_dia")
 ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
 
 
