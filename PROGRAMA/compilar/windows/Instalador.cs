@@ -268,6 +268,26 @@ static class Instalador
 
     /// <summary>(1.9.44) Borra una carpeta de trabajo del instalador si esta; si no se puede, se queda (la proxima
     /// instalacion lo intenta otra vez).</summary>
+    // (2-dic) ¿Hay un armado en marcha? (el proceso del armado es el mismo .exe con «--trabajo»)
+    static bool ArmadoCorriendo()
+    {
+        try
+        {
+            using (System.Management.ManagementObjectSearcher s = new System.Management.ManagementObjectSearcher(
+                "SELECT CommandLine FROM Win32_Process WHERE Name='" + EXE + "'"))
+            {
+                foreach (System.Management.ManagementObject o in s.Get())
+                {
+                    string linea = o["CommandLine"] as string;
+                    if (linea != null && linea.IndexOf("--trabajo", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
     // (2-dic) La version nueva (carpeta «desde», ya entera) encima de la instalada, archivo por archivo, cuando la carpeta
     // no se puede cambiar entera (DaVinci tiene abiertos sonidos del programa). Primero se mira TODO: un archivo ocupado
     // que no cambio (mismo tamaño) se deja; si uno ocupado cambio, no se copia nada y devuelve el motivo. null = hecho.
@@ -344,6 +364,11 @@ static class Instalador
             if (!BuscarCarga(yo))
                 return "Falta el archivo «" + Path.GetFileNameWithoutExtension(yo) + ".dat»: va en la misma carpeta que este instalador.";
             long[] c = RangoCarga;
+            // (2-dic, VISTO: una instalación cerró el programa con un armado en marcha y el armado se cortó «de golpe»)
+            // con un armado corriendo (un TrailerAutomatico.exe --trabajo) no se instala: se instala al terminar
+            if (ArmadoCorriendo())
+                return "Hay un armado corriendo en Tráiler automático: la instalación lo cortaría. Instala cuando " +
+                       "termine (o cancélalo antes).";
             P(v, 0, EstadoPaso.EnCurso, -1);
             int cerrados = CerrarPrograma();
             if (cerrados > 0) L(v, "Se cerró el programa abierto (" + cerrados + ").");

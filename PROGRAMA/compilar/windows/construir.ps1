@@ -91,7 +91,7 @@ $b = Join-Path $win "banner"
 if (-not (Test-Path "$b\banner.jpg")) { python "$win\banner.py" "$b\banner.jpg" }
 & $csc /nologo /target:winexe /codepage:65001 /optimize+ "/out:$base_exe" "/win32icon:$icono\icono.ico" `
     "/win32manifest:$win\app.manifest" /reference:System.IO.Compression.dll /reference:System.Windows.Forms.dll `
-    /reference:System.Drawing.dll "/resource:$b\banner.jpg,banner.jpg" "/resource:$icono\icono.png,logo.png" `
+    /reference:System.Drawing.dll /reference:System.Management.dll "/resource:$b\banner.jpg,banner.jpg" "/resource:$icono\icono.png,logo.png" `
     "/resource:$b\marca.png,marca.png" "/resource:$b\astro_runas.png,astro_runas.png" "/resource:$b\astro_engr.png,astro_engr.png" `
     "/resource:$b\astro_fili.png,astro_fili.png" "/resource:$b\astro_nucleo.png,astro_nucleo.png" `
     "/resource:$b\peli_fondo.jpg,peli_fondo.jpg" "/resource:$b\peli_1.jpg,peli_1.jpg" "/resource:$b\peli_2.jpg,peli_2.jpg" `
