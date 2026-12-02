@@ -101,15 +101,86 @@ def setting(categoria, nombre):
 # (1.9.39, la persona: «aprovecha todo el pack, desde los iconos hasta los títulos, y Date para las fechas») el papel de
 # cada titulo del pack (sus textos son entradas del macro: ranuras()). Fuera: los que usan Roboto (solo Light en la PC)
 TITULOS = {
-    "nombres": ["mWedding Title 01", "mWedding Title 08", "mWedding Title 13", "mWedding Title 04", "mWedding Title 06"],
-    "fecha": ["mWedding 2 Date 01", "mWedding 2 Date 02"],
-    "capitulo": ["mWedding 2 Title 03", "mWedding 2 Title 07", "mWedding 2 Title 04"],
-    "frase": ["mWedding 2 Description 01", "mWedding 2 Description 02"],
-    "quien_habla": ["mWedding Lower3rd 04", "mWedding Lower3rd 06", "mWedding Lower3rd 05", "mWedding Lower3rd 10"],
-    "gracias": ["mWedding 2 Title 06", "mWedding Title 07", "mWedding Title 14"],
-    "firma": ["mWedding 2 Logo"],
+    # (PROBADO en la XV: con Date 02 la fecha salia grande y el nombre chico) el nombre, lo grande
+    "nombres": ["mWedding 2 Title 03", "mWedding Title 04", "mWedding Lower3rd 04", "mWedding Lower3rd 10"],
+    "fecha": ["mWedding 2 Date 01"],
+    "capitulo": ["mWedding 2 Title 03", "mWedding 2 Title 04", "mWedding Title 06"],
+    "frase": ["mWedding 2 Description 01", "mWedding 2 Title 07", "mWedding Title 13", "mWedding 2 Description 02"],
+    "gracias": ["mWedding 2 Title 06", "mWedding Title 07"],
+    "final": ["mWedding 2 Date 02", "mWedding Lower3rd 05"],
     "icono": ["mWedding Add-on %02d" % k for k in range(1, 11)],
 }
+# (PROBADO en DaVinci: el texto de ejemplo de cada linea) que dato va en cada linea de cada titulo, en el orden de sus
+# entradas de texto. MAYUSCULAS = el dato en mayusculas (como el ejemplo)
+CAMPOS = {
+    "mWedding 2 Date 02": ["fecha_barras", "nombres", "LUGAR"],              # 04 / 08 / 2023 · Deborah & Timothy · CIUDAD
+    "mWedding Lower3rd 04": ["NOMBRES", "fecha_larga"],                       # STEPHANIE & STEWART · September 4, 2022
+    "mWedding Title 04": ["palabra", "NOMBRES_LINEAS"],                       # Love · STEPHANIE / & STEWART
+    "mWedding Lower3rd 10": ["NOMBRES", "SECUNDARIO"],                        # PATRICIA & JONATHAN · OUR BEAUTIFUL WEDDING
+    "mWedding 2 Date 01": ["dia_mes_anio_lineas", "SECUNDARIO"],              # 28 / JUNE / 2023 · SAVE THE DATE
+    "mWedding 2 Title 03": ["anio", "principal", "SECUNDARIO"],               # 2023 · Alice & Charles · CELESTIAL BOND
+    "mWedding 2 Title 04": ["PRINCIPAL"],                                      # THE HOLY MATRIMONY
+    "mWedding Title 06": ["palabra", "PRINCIPAL"],                            # Love · WE ARE SOULMATES
+    "mWedding 2 Description 01": ["frase_comillas"],                          # «Sealing love's promise»
+    "mWedding 2 Description 02": ["FRASE_COMILLAS"],
+    "mWedding 2 Title 07": ["FRASE"],                                         # OUR LOVE LEADS THE WAY TO FOREVER
+    "mWedding Title 13": ["palabra", "frase_comillas"],                       # Love · «The best thing to hold onto...»
+    "mWedding 2 Title 06": ["principal", "SECUNDARIO"],                       # Honoring family tradition... · JOIN US...
+    "mWedding Title 07": ["dia_mes_lineas", "principal"],                     # 07 / 05 · Every heart sings a song...
+    "mWedding Lower3rd 05": ["fecha_puntos", "nombres"],                      # 03.08.2022 · Linda and Mark
+    "mWedding 2 Intro 01": ["dia_mes", "NOMBRES", "anio", "SECUNDARIO"],     # 06 / 07 · VALERIE & THOMAS · 2023 · OUR WEDDING DAY
+    "mWedding 2 Intro 02": ["SECUNDARIO", "lugar", "=Gracias por acompañarnos"],  # OUR DREAM... · Fresno · Thank you...
+    "mWedding 2 Intro 03": ["secundario"],                                   # Happily ever after...
+    "mWedding 2 Intro 04": ["secundario"],                                   # Our heartfelt celebration
+    "mWedding 2 Intro 05": ["NOMBRES"],                                      # JULIETTE & ROBERT
+    "mWedding 2 Intro 06": ["NOMBRES_LINEAS", "LUGAR"],                       # LOVE / IN / FRAMES · LOS ANGELES, CALIFORNIA
+    "mWedding 2 Intro 07": [],
+}
+MESES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE",
+         "NOVIEMBRE", "DICIEMBRE"]
+
+
+def valor(campo, datos):
+    """El texto de un campo de CAMPOS con los datos del evento: {"nombres", "fecha" (date), "lugar", "principal",
+    "secundario", "frase", "palabra"}."""
+    import datetime
+    if campo.startswith("="):                    # un texto fijo
+        return campo[1:]
+    f = datos.get("fecha")
+    if isinstance(f, str):
+        try:
+            f = datetime.date.fromisoformat(f[:10])
+        except ValueError:
+            f = None
+    base = campo.lower()
+    nombres = datos.get("nombres") or datos.get("principal") or ""
+    if base == "fecha_barras":
+        v = f.strftime("%d / %m / %Y") if f else ""
+    elif base == "fecha_puntos":
+        v = f.strftime("%d.%m.%Y") if f else ""
+    elif base == "fecha_larga":
+        v = "%d de %s de %d" % (f.day, MESES[f.month - 1].lower(), f.year) if f else ""
+    elif base == "dia_mes_anio_lineas":
+        v = "%02d\n%s\n%d" % (f.day, MESES[f.month - 1], f.year) if f else ""
+    elif base == "dia_mes_lineas":
+        v = "%02d\n%02d" % (f.day, f.month) if f else ""
+    elif base == "dia_mes":
+        v = "%02d / %02d" % (f.day, f.month) if f else ""
+    elif base == "anio":
+        v = str(f.year) if f else ""
+    elif base == "nombres_lineas":
+        v = nombres.replace(" & ", "\n& ").replace(" y ", "\ny ")
+    elif base in ("nombres", "lugar", "principal", "secundario", "palabra"):
+        v = datos.get(base) or (nombres if base == "nombres" else "")
+    elif base in ("frase", "frase_comillas"):
+        v = datos.get("frase") or datos.get("principal") or ""
+        if base == "frase_comillas" and v:
+            v = "“%s”" % v.strip("\"“”")
+    else:
+        v = datos.get(base) or ""
+    return v.upper() if campo.isupper() or campo.split("_")[0].isupper() else v
+
+
 INTROS = ["mWedding 2 Intro %02d" % k for k in range(1, 8)]     # efectos: van sobre la primera toma (AddEffect)
 
 
@@ -133,40 +204,201 @@ def titulo(rol):
     return lista[k % len(lista)]
 
 
-def pegar_titulo(comp, nombre, textos):
-    """Pega el macro del titulo en el comp de Fusion del clip (el del PNG transparente: NUNCA InsertFusionTitleInto-
-    Timeline, que mete el titulo en V1 empujando todo), lo conecta a la salida y le pone los textos en sus ranuras.
-    Devuelve el macro o None."""
-    texto = setting("Titles", nombre)
-    if not texto or comp is None:
-        return None
-    try:
-        antes = set(comp.GetToolList(False).values()) if comp.GetToolList(False) else set()
-        lua = "comp:Paste(bmd.readstring([==[%s]==]))" % texto
-        comp.Lock()
-        comp.Execute(lua)
-        despues = list((comp.GetToolList(False) or {}).values())
-        nuevo = [t for t in despues if t not in antes]
-        macro = next((t for t in nuevo if t.GetAttrs().get("TOOLS_RegID") in ("MacroOperator", "GroupOperator")),
-                     nuevo[0] if nuevo else None)
-        if macro is None:
-            comp.Unlock()
-            return None
-        for ranura, valor in zip(ranuras(nombre), textos):
-            if valor:
-                macro.SetInput(ranura, str(valor))
-        salida = comp.FindToolByID("MediaOut") or next(
-            (t for t in despues if t.GetAttrs().get("TOOLS_RegID") == "MediaOut"), None)
-        if salida is not None:
-            salida.ConnectInput("Input", macro)
-        comp.Unlock()
-        return macro
-    except Exception:
+EFECTOS = {
+    # (la persona: «aprovecha los efectos de mWedding») solo los de LUZ (sin los que cambian el color: Film, Retro,
+    # Grayscale, Old Video, Skin Retouch... la persona: «nada de color grading»)
+    "luz": ["mWedding 2 Flare 01", "mWedding Light Effect", "mWedding 2 Flare 03", "mWedding Flare",
+            "mWedding 2 Flare 05", "mWedding Prism Effect", "mWedding 2 Flare 02", "mWedding Light Diffuse"],
+    "suave": ["mWedding Light Diffuse", "mWedding Bokeh"],
+}
+
+
+def _cuerpo_macro(texto):
+    """(nombre del macro, texto de sus herramientas) del .setting (lo de dentro de «Tools = ordered() {...}»)."""
+    m = re.search(r"Tools\s*=\s*ordered\(\)\s*\{", texto)
+    i = j = m.end()
+    nivel = 1
+    while nivel and j < len(texto):
+        if texto[j] == "{":
+            nivel += 1
+        elif texto[j] == "}":
+            nivel -= 1
+        j += 1
+    cuerpo = texto[i:j - 1].rstrip().rstrip(",")
+    return re.match(r"\s*(\w+)\s*=", cuerpo).group(1), cuerpo
+
+
+def _rol_de_texto(defecto):
+    """Que es una ranura por el texto de ejemplo que trae: fecha, anio, nombres u otro."""
+    d = (defecto or "").strip()
+    if re.fullmatch(r"\d{4}", d):
+        return "anio"
+    if re.search(r"\d", d) and (re.search(r"[/.\-·]", d) or re.search(r"(?i)jan|feb|mar|apr|may|jun|jul|aug|sep|oct|"
+                                                                    r"nov|dec|ene|abr|ago|dic", d)):
+        return "fecha"
+    if "&" in d or re.search(r"(?i)\band\b| y ", d):
+        return "nombres"
+    return "texto"
+
+
+NOMBRES_RANURA = ("texto estilizado", "styled text", "texto", "text")
+
+
+def llenar_campos(macro, ranuras_, nombre, datos):
+    """Los textos del evento en las lineas del titulo segun CAMPOS (sin el titulo en CAMPOS: llenar, por el ejemplo)."""
+    campos = CAMPOS.get(nombre)
+    if not campos:
+        return llenar(macro, ranuras_, datos)
+    n = 0
+    for r, c in zip(ranuras_, campos):
         try:
-            comp.Unlock()
+            macro.SetInput(r, valor(c, datos))
+            n += 1
         except Exception:
             pass
+    return n
+
+
+def ranuras_vivas(macro):
+    """Las entradas de TEXTO del macro ya cargado en DaVinci (su nombre: «Texto estilizado» / «Styled Text»), en
+    orden. (PROBADO: leer el .setting se saltaba lineas)"""
+    out = []
+    for i in (macro.GetInputList() or {}).values():
+        a = i.GetAttrs()
+        if str(a.get("INPS_Name") or "").strip().lower() in NOMBRES_RANURA:
+            out.append(a.get("INPS_ID"))
+    return sorted(out, key=lambda x: int(re.sub(r"\D", "", x) or 0))
+
+
+def llenar(macro, ranuras_, datos):
+    """Pone los textos del evento en las ranuras del macro segun lo que traen de ejemplo: la fecha en la de fecha, el
+    anio en la de anio, los nombres en la de nombres y el resto (principal, secundario...) en orden en las demas.
+    datos: {"principal", "secundario", "nombres", "fecha", "anio"}. Devuelve cuantas puso."""
+    libres = [x for x in (datos.get("principal"), datos.get("secundario")) if x]
+    n = 0
+    for r in ranuras_:
+        try:
+            d = macro.GetInput(r)
+        except Exception:
+            d = ""
+        rol = _rol_de_texto(d if isinstance(d, str) else "")
+        v = datos.get(rol) if rol in ("fecha", "anio", "nombres") else None
+        if v is None and rol == "nombres" and libres:
+            v = libres.pop(0)
+        if v is None and rol in ("fecha", "anio") and not datos.get(rol):
+            v = ""
+        if v is None:
+            v = libres.pop(0) if libres else ""
+        try:
+            macro.SetInput(r, str(v))
+            n += 1
+        except Exception:
+            pass
+    return n
+
+
+VELO = 0.4                       # lo oscuro del velo detras de los titulos del pack (0 = sin velo)
+
+
+def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
+    """(PROBADO en DaVinci) El titulo del pack en un clip (el PNG transparente de los textos: NUNCA InsertFusionTitle-
+    IntoTimeline, que lo mete en V1 empujando todo; y comp:Paste no pega desde la API): un .comp con el macro y la
+    salida, importado con ImportFusionComp; la salida se conecta al macro y los textos van a sus ranuras. Devuelve el
+    macro o None."""
+    import tempfile
+    texto = setting("Titles", nombre)
+    if not texto or item is None:
         return None
+    try:
+        nm, cuerpo = _cuerpo_macro(texto)
+        d = max(2, int(item.GetDuration() or 100))
+        # (PROBADO en la XV: blanco sobre el pastel blanco no se leia) un VELO oscuro, ovalado y suave, detras del
+        # titulo (como el velo de los textos propios); el clip entra y sale con un fundido corto
+        velo = ("\t\tVeloMascara = EllipseMask {\n\t\t\tInputs = {\n\t\t\t\tSoftEdge = Input { Value = 0.3, },\n"
+                "\t\t\t\tWidth = Input { Value = 0.95, },\n\t\t\t\tHeight = Input { Value = 0.5, },\n\t\t\t},\n\t\t},\n"
+                "\t\tVelo = Background {\n\t\t\tInputs = {\n\t\t\t\tUseFrameFormatSettings = Input { Value = 1, },\n"
+                "\t\t\t\tTopLeftRed = Input { Value = 0, },\n\t\t\t\tTopLeftGreen = Input { Value = 0, },\n"
+                "\t\t\t\tTopLeftBlue = Input { Value = 0, },\n\t\t\t\tTopLeftAlpha = Input { Value = %.2f, },\n"
+                "\t\t\t\tEffectMask = Input { SourceOp = \"VeloMascara\", Source = \"Mask\", },\n\t\t\t},\n\t\t},\n"
+                "\t\tVeloMerge = Merge {\n\t\t\tInputs = {\n"
+                "\t\t\t\tBackground = Input { SourceOp = \"Velo\", Source = \"Output\", },\n\t\t\t},\n\t\t},\n") % VELO
+        comp_txt = ("Composition {\n\tCurrentTime = 0,\n\tRenderRange = { 0, %d },\n\tGlobalRange = { 0, %d },\n"
+                    "\tTools = ordered() {\n%s,\n%s\t\tMediaOut1 = MediaOut {\n\t\t\tInputs = {\n"
+                    "\t\t\t\tIndex = Input { Value = \"0\", },\n\t\t\t},\n\t\t},\n\t},\n}\n") % (
+                        d - 1, d - 1, cuerpo, velo if VELO > 0 else "")
+        ruta = os.path.join(carpeta_tmp or tempfile.gettempdir(), "trailer_titulo_%s.comp" % re.sub(r"\W+", "_", nombre))
+        with open(ruta, "w", encoding="utf-8") as f:
+            f.write(comp_txt)
+        if not item.ImportFusionComp(ruta):
+            return None
+        comp = item.GetFusionCompByIndex(int(item.GetFusionCompCount() or 1))
+        try:
+            item.LoadFusionCompByName(item.GetFusionCompNameList()[-1])
+        except Exception:
+            pass
+        macro = comp.FindTool(nm) if comp else None
+        if macro is None:
+            return None
+        llenar_campos(macro, ranuras_vivas(macro), nombre, datos)
+        salida = comp.FindTool("MediaOut1")
+        mezcla = comp.FindTool("VeloMerge")
+        if mezcla is not None:
+            mezcla.ConnectInput("Foreground", macro)
+        if salida is not None:
+            salida.ConnectInput("Input", mezcla or macro)
+        try:
+            f = max(4, min(12, d // 6))
+            item.SetFades({"FadeIn": f, "FadeOut": f})
+        except Exception:
+            pass
+        return macro
+    except Exception:
+        return None
+
+
+def _id_efecto(resolve, nombre):
+    try:
+        for e in resolve.GetEffectsList() or []:
+            if e.get("name") == nombre and e.get("category") == "fusion":
+                return e.get("id")
+    except Exception:
+        pass
+    return None
+
+
+def efecto(resolve, item, nombre, datos=None):
+    """AddEffect de un efecto del pack (intro, luz) sobre la toma; con datos, sus textos (las intros traen nombres,
+    fecha y anio). Devuelve True si quedo."""
+    ide = _id_efecto(resolve, nombre)
+    if not ide or item is None:
+        return False
+    try:
+        e = item.AddEffect("fusion", ide)
+        if not e:
+            return False
+        if datos:
+            comp = e.GetFusionComp()
+            macro = next((t for t in (comp.GetToolList(False) or {}).values()
+                          if t.GetAttrs().get("TOOLS_RegID") in ("MacroOperator", "GroupOperator")), None) if comp else None
+            if macro is not None:
+                # sus lineas de TEXTO (no «Fuente» ni «Estilo», que tambien son texto), con CAMPOS o por el ejemplo
+                llenar_campos(macro, ranuras_vivas(macro), nombre, datos)
+        return True
+    except Exception:
+        return False
+
+
+def efecto_de(rol):
+    """El efecto del pack para ese papel (alterna), o None."""
+    if not instalado():
+        return None
+    hay = set(nombres("Effects"))
+    lista = [n for n in EFECTOS.get(rol, []) if n in hay] if rol != "intro" else [n for n in INTROS if n in hay]
+    if not lista:
+        return None
+    k = _VUELTA.get("e_" + rol, 0)
+    _VUELTA["e_" + rol] = k + 1
+    return lista[k % len(lista)]
 
 
 _VUELTA = {}
@@ -198,6 +430,51 @@ def poner(item, rol, dur, posicion, alineaciones=("center", "right", "left")):
         except Exception:
             pass
     return False
+
+
+CARPETA_VERTICALES = "Vertical Video Overlays and Dynamic Sound Effects"
+
+
+def carpetas_packs():
+    """Donde viven los packs de video de la persona (PLUGINS: fuera del repo). TRAILER_PACKS_DIR, DATOS/packs (en el
+    programa instalado, un enlace a PLUGINS) y, desde el codigo, la carpeta PLUGINS al lado de PROGRAMA."""
+    import rutas
+    out = [os.environ.get("TRAILER_PACKS_DIR") or "", os.path.join(rutas.DATOS, "packs"),
+           os.path.join(os.path.dirname(rutas.PROGRAMA), "PLUGINS")]
+    return [c for c in out if c and os.path.isdir(c)]
+
+
+def overlays_verticales():
+    """(1.9.39, la persona: «para las plantillas verticales te agregué una carpeta de overlays») [(video, sonido)] de
+    «Vertical Video Overlays and Dynamic Sound Effects»: 50 quemados de pelicula en 2160x3840 sobre negro (van en
+    Pantalla) y su «Film sound (N)». Sin la carpeta, []."""
+    if "ov_v" in _CACHE:
+        return _CACHE["ov_v"]
+    out = []
+    for c in carpetas_packs():
+        base = os.path.join(c, CARPETA_VERTICALES)
+        tr, sfx = os.path.join(base, "Transitions"), os.path.join(base, "SFX")
+        if not os.path.isdir(tr):
+            continue
+        for f in sorted(os.listdir(tr)):
+            m = re.match(r"vibrant_video_overlays_(\d+)\.mp4$", f, re.I)
+            if m:
+                son = os.path.join(sfx, "Film sound (%d).mp3" % int(m.group(1)))
+                out.append((os.path.join(tr, f), son if os.path.isfile(son) else None))
+        if out:
+            break
+    _CACHE["ov_v"] = out
+    return out
+
+
+def overlay_vertical():
+    """El siguiente overlay vertical (alterna por los 50), o None."""
+    lista = overlays_verticales()
+    if not lista:
+        return None
+    k = _VUELTA.get("ov_v", 0)
+    _VUELTA["ov_v"] = k + 7          # salta de 7 en 7: seguidos no se parecen
+    return lista[k % len(lista)]
 
 
 def resumen():

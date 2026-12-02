@@ -1135,7 +1135,7 @@ class Planificador:
                     for i in range(max(0, int((j * paso - paso / 2) / PASO_CALIDAD)),
                                    min(n, int((j * paso + paso / 2) / PASO_CALIDAD) + 1)):
                         emo[i] = max(emo[i], 0.75 * e)
-            for t, _, p in it.get("clave") or []:
+            for t, _, p, *_ in it.get("clave") or []:       # (1.9.39) X-CLIP agrega un 4.o dato
                 for i in range(max(0, int((t - 3.0) / PASO_CALIDAD)), min(n, int((t + 3.0) / PASO_CALIDAD) + 1)):
                     emo[i] = max(emo[i], CLIP_CLAVE_EMO * min(1.0, p + 0.2))
         self._emo[v["ruta"]] = emo
@@ -5439,6 +5439,12 @@ def titulos(tl, ver, fps, fecha_txt, perfil, anio):
                 _alargar_texto(it, int(TEXTO_PLANTILLA_S * fps), total_f - rel - int(0.5 * fps))
         else:
             continue
+        if n.startswith("TEXTO NOMBRE") and intro_pack(tl, it, p1, p2):
+            n_ok += 1
+            continue
+        if titulo_pack(it, n, p1, p2):           # (1.9.39) el titulo del pack, con su animacion
+            n_ok += 1
+            continue
         if disenar_titulo(it, p1, p2, abajo=n.startswith("TEXTO FINAL")):
             n_ok += 1
             poner_transicion(it, "Cross Dissolve", 12, "start", ("right",))
@@ -5559,6 +5565,71 @@ def poner_vertical(tl):
     return (h, w) if ok else None
 
 
+# (1.9.39, la persona: «ni captions feos, usa esos»; «aprovecha todo el pack, desde los iconos hasta los títulos, y Date
+# para las fechas») los textos con los titulos del pack (packs.py, mWedding): el dato de cada linea, de aqui
+DATOS_PACK = {}
+PALABRA_MOMENTO = {"MAQUILLAJE": "Preparativos", "IGLESIA": "Bendición", "FIESTA": "Celebración", "APERTURA": "Amor"}
+
+
+def _rol_texto(nombre):
+    n = (nombre or "").upper()
+    if n.startswith("TEXTO FRASE"):
+        return "frase"
+    if n.startswith("TEXTO GRACIAS"):
+        return "gracias"
+    if n.startswith("TEXTO FINAL"):
+        return "final"
+    if n.startswith("TEXTO NOMBRE"):
+        return "nombres"
+    return "capitulo"          # TEXTO CAPITULO / MOMENTO / ACTO
+
+
+def titulo_pack(it, nombre, p1, p2):
+    """El titulo del pack en ese clip de texto (PNG transparente o titulo de la plantilla). True si quedo."""
+    pk = _packs()
+    if pk is None or not pk.instalado():
+        return False
+    rol = _rol_texto(nombre)
+    t = pk.titulo(rol)
+    if not t:
+        return False
+    momento = next((k for k in PALABRA_MOMENTO if k in (nombre or "").upper()), "APERTURA")
+    datos = dict(DATOS_PACK, principal=p1 or "", secundario=p2 or "", frase=p1 or "",
+                 palabra=PALABRA_MOMENTO.get(momento, "Amor"))
+    if rol in ("nombres", "final"):
+        datos["principal"] = DATOS_PACK.get("nombres") or p1 or ""
+        datos["secundario"] = p2 or DATOS_PACK.get("subtitulo") or ""
+    if rol == "gracias":
+        datos["secundario"] = "GRACIAS"
+    return pk.titulo_en_item(it, t, datos) is not None
+
+
+def intro_pack(tl, it_nombre, p1, p2):
+    """(1.9.39, «tiene hasta intros») la intro de mWedding 2 (nombres, fecha, anio) sobre la toma de V1 que esta debajo
+    del titulo del nombre de la plantilla, y ese titulo se apaga. Solo si la toma dura 2,5 s o mas. True si quedo."""
+    pk = _packs()
+    if pk is None or not pk.instalado():
+        return False
+    try:
+        fps_ = float(tl.GetSetting("timelineFrameRate") or 24)
+        ini = it_nombre.GetStart()
+        # la toma de V1 debajo del nombre o, si es corta, la mas larga que empiece a +-3 s (la tarjeta de la intro
+        # dura ~2 s y luego abre a la toma: con menos de 2,5 s no se veria la toma)
+        cerca = [v for v in tl.GetItemListInTrack("video", 1) or [] if v.GetMediaPoolItem()
+                 and (v.GetStart() <= ini < v.GetEnd() or abs(v.GetStart() - ini) <= 3 * fps_)]
+        x = max(cerca, key=lambda v: v.GetDuration(), default=None)
+        if x is None or x.GetDuration() < 2.5 * fps_:
+            return False
+        datos = dict(DATOS_PACK, principal=DATOS_PACK.get("nombres") or p1 or "",
+                     secundario=(p2 or DATOS_PACK.get("subtitulo") or ""))
+        if not pk.efecto(resolve, x, pk.efecto_de("intro"), datos):
+            return False
+        it_nombre.SetClipEnabled(False)
+        return True
+    except Exception:
+        return False
+
+
 def nuevo_texto(tl, mp, png, pt, ini, dur, nombre, p1, p2, frase, fps):
     st = tl.GetStartFrame()
     r = mp.AppendToTimeline([{"mediaPoolItem": png, "startFrame": 0, "endFrame": dur - 1, "trackIndex": pt,
@@ -5572,6 +5643,8 @@ def nuevo_texto(tl, mp, png, pt, ini, dur, nombre, p1, p2, frase, fps):
         it.SetName(nombre)
     except Exception:
         pass
+    if titulo_pack(it, nombre, p1, p2):        # (1.9.39) el del pack: entra y sale con su propia animacion
+        return True
     comp = it.GetFusionCompByIndex(1) or it.AddFusionComp()
     if comp is None:
         return False
@@ -6835,6 +6908,9 @@ def main():
         if USAR_VIDEOS_VERTICALES and not VERTICAL:     # en 9:16 los verticales ya entran enteros
             info["reencuadrados"] = reencuadrar(project, puestos)
         info["transiciones"] = transiciones(tl, pv, zonas, ver, puestos)
+        DATOS_PACK.update(nombres=NOMBRE_XV or perfil.get("titulo", "").replace("{nombre}", "").strip(), fecha=f,
+                          lugar=(FECHA_LUGAR.split("·")[-1].strip() if "·" in FECHA_LUGAR else FECHA_LUGAR),
+                          subtitulo=(perfil.get("frase") or "").replace("{nombre}", NOMBRE_XV).strip())
         info["titulos"] = titulos(tl, ver, fps, fecha_txt, perfil, f.year)
         info["textos_plantilla"] = textos_plantilla(tl, perfil)
         if VERTICAL:                                    # los titulos de la plantilla, enteros dentro del 9:16
@@ -6899,6 +6975,22 @@ def main():
                     ocupar_ov.append((min(ini_intro), min(ini_intro) + 48))
             info["overlays"] = _modulo("overlays").poner(resolve, tl, mp, dir_ov, fps, TIPO_EVENTO, VERTICAL,
                                                          cambios_ov, print, ocupar=ocupar_ov)
+            pk = _packs()
+            if pk is not None and pk.instalado() and not VERTICAL:
+                # (1.9.39, «aprovecha los efectos de mWedding») la primera toma de cada capitulo, con una luz del pack
+                st_ = tl.GetStartFrame()
+                v1 = {x.GetStart() - st_: x for x in tl.GetItemListInTrack("video", 1) or [] if x.GetMediaPoolItem()}
+                n_luz = 0
+                for c in cambios_ov:
+                    x = v1.get(c) or next((v1[k] for k in sorted(v1) if 0 <= k - c <= int(fps)), None)
+                    try:                         # la toma con la intro del pack no lleva otra luz (la reemplaza)
+                        ya = bool(x.GetEffects("fusion")) if x is not None else False
+                    except Exception:
+                        ya = False
+                    if x is not None and not ya and pk.efecto(resolve, x, pk.efecto_de("luz")):
+                        n_luz += 1
+                if n_luz:
+                    print("Efectos del pack: %d luces al empezar los capítulos." % n_luz)
             mp.SetCurrentFolder(dir_tl)
         except Exception as ex:
             aviso("%s: no se pudieron poner los overlays de luz (%s)" % (nombre, ex))

@@ -1276,6 +1276,14 @@ def _hay_pack():
         return False
 
 
+def _overlays_verticales():
+    try:
+        import packs
+        return bool(packs.overlays_verticales())
+    except Exception:
+        return False
+
+
 def _transicion_pack(item, rol, dur):
     """(1.9.39, la persona: «ya no uses transiciones genéricas, usa esas») la transicion del pack de efectos (packs.py,
     mWedding) para ese rol; False sin pack o si DaVinci no la acepta (entonces va la de siempre)."""
@@ -1751,8 +1759,12 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 if hecho:
                     break
         elif entra == "destello" and con_destellos:     # apagado en Material: corte seco
-            if _hay_pack():                  # (1.9.39) el destello del corte = el Brighten del pack (corto), no el overlay
-                if _transicion_pack(it, "luz", max(6, int(round(float(hueco.get("trans") or 0.3) * fps)))):
+            if _hay_pack():
+                # (1.9.39) el destello del corte: en VERTICAL, un quemado de pelicula del pack de overlays de la persona
+                # (overlays.poner_pack); en horizontal, el Brighten de mWedding
+                if info.get("vertical", True) and _overlays_verticales():
+                    cortes_destello.append(it.GetStart() - st)
+                elif _transicion_pack(it, "luz", max(6, int(round(float(hueco.get("trans") or 0.3) * fps)))):
                     destellos += 1
                 continue
             cortes_destello.append(it.GetStart() - st)

@@ -101,6 +101,9 @@ def poner(resolve, tl, mp, carpeta_mp, fps, tipo, vertical, cambios, log=print, 
     """cambios: cuadros (desde el inicio de la linea) donde empieza cada momento nuevo (sin el primero).
     ocupar: [(ini_f, fin_f)] ya usados en la pista (la intro). calido=True: (1.9.6, «denis y iris») el destello es una mancha de LUZ CALIDA que cruza (LUZ_CALIDA_H/V), uno de
     cada dos volteado para que entre por el otro lado, en vez de la raya de lente. Devuelve [(efecto, segundo)]."""
+    if con_pack():
+        # (1.9.39) con el pack: ni destellos ni brillos viejos; en lo VERTICAL, los quemados de pelicula de la persona
+        return poner_pack(resolve, tl, mp, carpeta_mp, fps, cambios, log, ocupar) if vertical else []
     if not activos():
         return []
     rutas_ov = {e: _archivo(tipo, e, vertical) for e in ("DESTELLO", "BRILLOS")}
@@ -169,4 +172,79 @@ def poner(resolve, tl, mp, carpeta_mp, fps, tipo, vertical, cambios, log=print, 
     if puestos:
         log("Overlays de luz: %d destellos en los cambios de momento y %d brillos en los titulos." % (
             sum(1 for e, _ in puestos if e == "DESTELLO"), sum(1 for e, _ in puestos if e == "BRILLOS")))
+    return puestos
+
+
+OVERLAY_PACK_OPACIDAD = 90.0
+SFX_PACK_DB = -8.0                # el sonido del quemado, por debajo de la musica
+
+
+def _pista_sfx(tl):
+    """La pista de audio «SFX OVERLAYS» (la crea si no esta)."""
+    for t in range(1, tl.GetTrackCount("audio") + 1):
+        if (tl.GetTrackName("audio", t) or "").strip().upper() == "SFX OVERLAYS":
+            return t
+    if not tl.AddTrack("audio", "stereo"):
+        return None
+    t = tl.GetTrackCount("audio")
+    tl.SetTrackName("audio", t, "SFX OVERLAYS")
+    return t
+
+
+def poner_pack(resolve, tl, mp, carpeta_mp, fps, cambios, log=print, ocupar=()):
+    """(1.9.39, la persona: «para las plantillas verticales te agregué una carpeta de overlays») En cada cambio, un
+    quemado de pelicula del pack (packs.overlay_vertical: 2160x3840 sobre negro), centrado en el corte, en «Pantalla», y
+    su sonido debajo. Devuelve [(efecto, segundo)]."""
+    try:
+        import packs
+    except Exception:
+        return []
+    if not packs.overlays_verticales():
+        return []
+    pista = _pista_luz(tl)
+    if pista is None:
+        return []
+    pista_a = _pista_sfx(tl)
+    st, fin = tl.GetStartFrame(), tl.GetEndFrame()
+    puestos, ocupado = [], []
+    for c in sorted(int(x) for x in cambios):
+        par = packs.overlay_vertical()
+        if not par:
+            break
+        video, sonido = par
+        clip = _clip(mp, carpeta_mp, video)
+        if clip is None:
+            continue
+        try:
+            largo = int(clip.GetClipProperty("Frames") or 24)
+        except (TypeError, ValueError):
+            largo = 24
+        largo = max(6, min(largo, int(2.5 * fps)))
+        ini = max(0, c - largo // 2)
+        largo = min(largo, fin - st - ini)
+        if largo < 6 or any(ini < b and ini + largo > a for a, b in ocupado + list(ocupar)):
+            continue
+        nuevo = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": 0, "endFrame": largo - 1, "mediaType": 1,
+                                      "trackIndex": pista, "recordFrame": st + ini}]) or []
+        if not nuevo:
+            continue
+        try:
+            nuevo[0].SetProperty("CompositeMode", resolve.COMPOSITE_SCREEN)
+            nuevo[0].SetProperty("Opacity", OVERLAY_PACK_OPACIDAD)
+        except Exception:
+            pass
+        if sonido and pista_a:
+            s_clip = _clip(mp, carpeta_mp, sonido)
+            if s_clip is not None:
+                a = mp.AppendToTimeline([{"mediaPoolItem": s_clip, "mediaType": 2, "trackIndex": pista_a,
+                                          "recordFrame": st + ini}]) or []
+                for x in a:
+                    try:
+                        x.SetProperty("Volume", SFX_PACK_DB)
+                    except Exception:
+                        pass
+        ocupado.append((ini, ini + largo))
+        puestos.append(("QUEMADO", round(ini / float(fps), 1)))
+    if puestos:
+        log("Overlays del pack: %d quemados de película con su sonido en los cambios." % len(puestos))
     return puestos

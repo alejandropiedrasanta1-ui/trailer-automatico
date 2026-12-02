@@ -1245,6 +1245,8 @@ def esta_al_dia(info):
         return False
     if info.get("chico") != CHICO_V and _chico_disponible():
         return False
+    if info.get("gris_v") != GRIS_V:            # (1.9.39) la marca de los fundidos por gris (pasada ligera)
+        return False
     try:
         import edicion_ref
         return (info.get("captions_v") == edicion_ref.CAPTIONS_V and info.get("destellos_v") == edicion_ref.DESTELLOS_V
@@ -1253,12 +1255,71 @@ def esta_al_dia(info):
         return True
 
 
+GRIS_V = 1                     # (1.9.39) version de la marca «gris» de los fundidos (transicion de desaturar del pack)
+
+
+def marcar_grises(info, ref, log=print):
+    """(1.9.39, la persona: «pule las plantillas actuales horizontales y verticales para que ya sepas cómo se hace el
+    armado») Pasada LIGERA sobre lo ya medido (sin volver a detectar los planos): el color de cada cuadro de la
+    referencia (12 por segundo, 32 x 56) y, en cada fundido sin luz, si pasa por gris (_gris: el color cae a menos de
+    la mitad del de los dos lados). Asi el armado le pone la transicion de desaturar del pack. Devuelve cuantos marco."""
+    import numpy as np
+    fps_g = 12.0
+    vertical = bool(info.get("vertical", True))
+    w, h = (32, 56) if vertical else (56, 32)
+    p = subprocess.run(["ffmpeg", "-v", "error", "-hwaccel", "auto", "-i", ref, "-vf", "fps=%g,scale=%d:%d" % (fps_g, w, h),
+                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=600,
+                       creationflags=rutas.SIN_VENTANA)
+    n = len(p.stdout) // (w * h * 3)
+    if n < 4:
+        return 0
+    x = np.frombuffer(p.stdout[:n * w * h * 3], np.uint8).reshape(n, h * w, 3).astype(np.float32) / 255.0
+    y = x @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    croma = np.sqrt(((x[..., 2] - y) * 0.5389) ** 2 + ((x[..., 0] - y) * 0.6350) ** 2).mean(axis=1)
+    w2 = max(2, int(round(0.6 * fps_g)))
+    marcados = 0
+    for pl in info.get("planos") or []:
+        pl.pop("gris", None)
+        if pl.get("entra") != "fundido" or pl.get("luz"):
+            continue
+        f = int(round(float(pl.get("ini") or 0) * fps_g))
+        if f <= w2 or f >= n - w2:
+            continue
+        antes = float(np.median(croma[max(0, f - 4 * w2):f - w2]))
+        despues = float(np.median(croma[f + w2:f + 4 * w2 + 1]))
+        lados = min(antes, despues)
+        if lados >= 3 * BN_CROMA and float(croma[f - w2:f + w2 + 1].min()) <= 0.45 * lados:
+            pl["gris"] = True
+            marcados += 1
+    info["gris_v"] = GRIS_V
+    return marcados
+
+
+def _con_grises(info, log=print):
+    """La marca «gris» (marcar_grises) si la plantilla aun no la tiene; se guarda en su info.json."""
+    if not info.get("carpeta") or info.get("gris_v") == GRIS_V:
+        return info
+    try:
+        ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
+        if not ref:
+            return info
+        n = marcar_grises(info, ref[0], log)
+        with open(os.path.join(info["carpeta"], "info.json"), "w", encoding="utf-8") as f:
+            json.dump({k: v for k, v in info.items() if k not in ("carpeta", "fabrica")}, f, ensure_ascii=False, indent=1)
+        if n:
+            log("Plantilla «%s»: %d fundidos pasan por gris (van con la transición de desaturar del pack)."
+                % (info.get("nombre") or "", n))
+    except Exception as ex:
+        log("Aviso: no se pudo revisar el color de los fundidos de «%s» (%s)" % (info.get("nombre") or "", ex))
+    return info
+
+
 def al_dia(info, log=print):
     """(1.9.10) La plantilla leída con un detector anterior (sin fundidos a negro, con destellos contados como cortes)
     se vuelve a leer de su «referencia» y se guarda; lo demás (nombre, sección, música, portada) no cambia. Devuelve
     el info de hoy (el mismo si ya lo estaba o si no se puede releer). (30-nov) Y con la huella de CLIP de cada plano."""
     if (info.get("detector") == DETECTOR and info.get("tipos") == TIPOS) or not info.get("carpeta"):
-        return _con_chico(_con_edicion(_con_clip(info, log), log), log)
+        return _con_grises(_con_chico(_con_edicion(_con_clip(info, log), log), log), log)
     try:
         ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
         if not ref:
@@ -1296,7 +1357,7 @@ def al_dia(info, log=print):
             info.get("nombre") or "", len(nuevo["planos"]), len(info.get("planos") or [])))
         nuevo.pop("clip", None)                      # los planos cambiaron: sus huellas se sacan de nuevo
         nuevo["carpeta"] = info["carpeta"]
-        return _con_chico(_con_edicion(_con_clip(nuevo, log), log), log)
+        return _con_grises(_con_chico(_con_edicion(_con_clip(nuevo, log), log), log), log)
     except Exception as ex:
         log("Aviso: no se pudo volver a leer la plantilla «%s» (%s)." % (info.get("nombre") or "", ex))
         return info
