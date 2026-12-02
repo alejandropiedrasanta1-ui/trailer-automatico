@@ -1524,6 +1524,17 @@ def app():
             self.b_logo.clicked.connect(self._menu_mas)
             barra.addWidget(self.b_logo)
             marca = QLabel("CINEMA PRODUCTIONS", objectName="marca")
+            # (1.9.42, la persona: «reemplaza el texto Cinema Productions por esto», su logo en blanco) el logo, nitido
+            # en pantallas con escala (si no esta, el texto de siempre)
+            logo = QPixmap(os.path.join(rutas.RECURSOS, "marca_cinema.png"))
+            if not logo.isNull():
+                dpr = max(1.0, self.devicePixelRatioF())
+                alto = piezas.px(34)
+                logo = logo.scaledToHeight(int(round(alto * dpr)), Qt.SmoothTransformation)
+                logo.setDevicePixelRatio(dpr)
+                marca.setText("")
+                marca.setPixmap(logo)
+                marca.setToolTip("Cinema Productions")
             barra.addWidget(marca)
             barra.addStretch(1)
             nav = QFrame(objectName="nav")

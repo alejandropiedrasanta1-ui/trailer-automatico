@@ -629,6 +629,7 @@ class Ventana : Form, IVista
         banner.Height = E(AltoBase);
         banner.Fondo = Recurso("peli_fondo.jpg");
         banner.Logo = Recurso("logo.png");
+        banner.Marca = Recurso("marca.png");
         List<Image> cuadros = new List<Image>();
         for (int k = 1; k <= 7; k++) { Image im = Recurso("peli_" + k + ".jpg"); if (im != null) cuadros.Add(im); }
         banner.Cuadros = cuadros.ToArray();
@@ -1141,7 +1142,7 @@ class BotonCirculo : Control
 /// acercamiento lento saltaba de pixel en pixel. Las fotos y el fondo van en el .exe (banner/peli_*.jpg; Unsplash).
 class Pelicula : Control
 {
-    public Image Fondo, Logo;
+    public Image Fondo, Logo, Marca;               // Marca: el logo «CINEMA PRODUCTIONS» en blanco (1.9.42)
     public Image[] Cuadros = new Image[0];
     Image[] grises;
     public float Esc = 1f;
@@ -1266,7 +1267,21 @@ class Pelicula : Control
                 g.DrawString((Desinstalar ? "Desinstalar " : "Instalar ") + Instalador.NOMBRE, f, b, E(64), E(26));
             using (Font f1 = new Font("Segoe UI", 8.5f, FontStyle.Bold))
             using (SolidBrush oro = new SolidBrush(Color.FromArgb(226, 176, 79)))
-                Espaciado(g, "CINEMA PRODUCTIONS PRESENTA", f1, oro, W / 2, E(116), E(6));
+            {
+                if (Marca != null)
+                {
+                    // (1.9.42, la persona: «reemplaza el texto Cinema Productions por esto [su logo]») el logo y «PRESENTA»
+                    float alto = E(17), ancho = alto * Marca.Width / Marca.Height;
+                    StringFormat sf = StringFormat.GenericTypographic;
+                    float wp = 0;
+                    foreach (char c in "PRESENTA") wp += g.MeasureString(c.ToString(), f1, PointF.Empty, sf).Width + E(6);
+                    float x0 = W / 2f - (ancho + E(14) + wp) / 2f;
+                    g.DrawImage(Marca, new RectangleF(x0, E(113), ancho, alto));
+                    Espaciado(g, "PRESENTA", f1, oro, x0 + ancho + E(14) + wp / 2f, E(116), E(6));
+                }
+                else
+                    Espaciado(g, "CINEMA PRODUCTIONS PRESENTA", f1, oro, W / 2, E(116), E(6));
+            }
             using (Font f2 = new Font("Segoe UI Light", 30f))
             using (SolidBrush bl = new SolidBrush(Color.White))
                 Espaciado(g, Desinstalar ? "DESINSTALAR" : "TRÁILER AUTOMÁTICO", f2, bl, W / 2, E(138), E(8));
