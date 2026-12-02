@@ -24,8 +24,8 @@ import time
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
+                               QVBoxLayout, QWidget)
 
 import piezas
 import qt_kit
@@ -261,7 +261,13 @@ class VistaRegistro(QWidget):
         self._n = registro.errores()
         self._goteo = QTimer(self, interval=piezas.CUADRO_MS)
         self._goteo.timeout.connect(self._gotear)
-        alto = max(px(380), min(px(860), ventana.height() - px(560)))
+        # (1.9.45, la persona con captura: «sigue teniendo problemas visuales»: la derecha se cortaba y el popup se salia
+        # por abajo) el popup mide como mucho px(1180) de ancho con px(60) de margen a cada lado: todo cabe en ANCHO;
+        # el alto deja sitio a la cabecera, los botones de aqui y el «Cerrar» del popup
+        ANCHO = min(px(1040), max(px(700), ventana.width() - px(280)))
+        alto = max(px(300), min(px(820), ventana.height() - px(640)))
+        ancho_izq = px(300) if ANCHO >= px(900) else px(250)
+        ancho_der = ANCHO - ancho_izq - 2 * px(22) - 1
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(px(22))
@@ -274,6 +280,7 @@ class VistaRegistro(QWidget):
         cab.addWidget(QLabel("Registro", objectName="vreg_titulo"))
         cab.addSpacing(px(10))
         self.l_estado = QLabel("Leyendo el registro…", objectName="vreg_t")
+        self.l_estado.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # nunca ensancha la cabecera
         cab.addWidget(self.l_estado)
         cab.addStretch(1)
         self.seg = piezas.Segmentado(list(FILTROS), max(0, min(2, pestana)), nombre="vregseg", caja="vregcaja")
@@ -282,9 +289,10 @@ class VistaRegistro(QWidget):
         v.addLayout(cab)
         # --- cuerpo: armados | lo que paso en el elegido
         cuerpo = QHBoxLayout()
-        cuerpo.setSpacing(px(26))
+        cuerpo.setSpacing(px(22))
         izq = QWidget(objectName="vreg_izq")
-        izq.setFixedSize(px(360), alto)
+        izq.setFixedSize(ancho_izq, alto)
+        self.ancho_izq = ancho_izq
         li = QVBoxLayout(izq)
         li.setContentsMargins(0, 0, 0, 0)
         li.setSpacing(px(14))
@@ -306,7 +314,7 @@ class VistaRegistro(QWidget):
         raya.setStyleSheet("background: rgba(255,255,255,0.08);")
         cuerpo.addWidget(raya)
         der = QWidget(objectName="vreg_izq")
-        der.setFixedSize(px(860), alto)
+        der.setFixedSize(ancho_der, alto)
         ld = QVBoxLayout(der)
         ld.setContentsMargins(0, 0, 0, 0)
         ld.setSpacing(px(10))
@@ -411,8 +419,13 @@ class VistaRegistro(QWidget):
             t = QLabel("%s %s" % (dia(fecha), hora[:5]), objectName="vreg_arm_t")
             fila.addWidget(t, 1)
             lv.addLayout(fila)
-            s = QLabel(self._resumen(d), objectName="vreg_arm_s")
+            s = QLabel(objectName="vreg_arm_s")
             s.setContentsMargins(px(26), 0, 0, 0)
+            s.ensurePolished()                       # (1.9.45) cabe en su tarjeta: con «…» si es largo
+            s.setText(s.fontMetrics().elidedText(self._resumen(d), Qt.ElideRight,
+                                                 self.ancho_izq - px(10) - px(36) - px(26) - px(30)))
+            for w in (t, s):
+                w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             lv.addWidget(s)
             for w in (punto, t, s):
                 w.setAttribute(Qt.WA_TransparentForMouseEvents)

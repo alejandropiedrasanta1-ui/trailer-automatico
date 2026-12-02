@@ -1658,9 +1658,8 @@ def app():
             self.cielo.al_cambiar = self._acomodar
             self.paginas.currentChanged.connect(self._pagina)
             QTimer.singleShot(0, lambda: self._pagina(self.paginas.currentIndex()))
-            self.b_log.toggled.connect(self.registro.setVisible)
-            self.b_log.toggled.connect(self._ancho_registro)
-            self.paginas.currentChanged.connect(self._ancho_registro)
+            # (1.9.45, la persona: «elimina eso, que ya no salga») el panel con el texto del registro ya no se abre
+            # nunca: lo que pasa se ve en la pantalla de trabajo y el detalle en el icono del registro (Registro)
             self.hoja = Hoja(self.cielo)             # «suelta aqui», preguntas y cuenta atras, sobre toda la ventana
             QTimer.singleShot(0, self._brillos)
             # (23-nov) el punto rojo del registro: al rato de abrir (en un hilo) y luego cada 3 s mirando la cuenta
@@ -6742,7 +6741,7 @@ def app():
                 self.registro.setFixedWidth(max(260, min(400, libre)))
                 # en el Inicio no hay desplazamiento: si el panel no cabe junto al registro, el registro se aparta
                 # (el error ya sale en la barra de arriba) y vuelve en las otras pestañas o con la ventana mas ancha
-                self.registro.setVisible(scroll or libre >= 260)
+                self.registro.setVisible(False)        # (1.9.45) el panel del registro ya no sale nunca
             if scroll:
                 pag.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded if libre < 260 else Qt.ScrollBarAlwaysOff)
 

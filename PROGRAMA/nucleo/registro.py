@@ -277,7 +277,7 @@ _EVENTO_RE = (re.compile(r"EVENTO TERMINADO - ([^\\/]+?)[\\/]"),
               re.compile(r"^(.+?) - [^:]*? lista: "),
               re.compile(r"Proyecto nuevo de DaVinci para (.+?):"))
 _HITOS = ("== ", "LISTO:", "Renderizando ", "Fin del render", "En MP4:", "Audio masterizado:", "Revision con IA de ",
-          "Imagen ", "Hay ", "No se pudo terminar", "Cancelado por la persona", "Personas reconocidas",
+          "Imagen ", "Hay ", "Cancelado por la persona", "Personas reconocidas",
           "DaVinci quedó", "En DaVinci queda", "Proyecto nuevo de DaVinci")
 
 
