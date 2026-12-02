@@ -103,6 +103,102 @@ def _fuera_del_video(timeline):
     return out
 
 
+# (2-dic, la persona: «pule para que no exista ningún cuadro negro») MEDIDO en su Plantilla 3 (blackdetect): 32 cuadros
+# negros de 1 cuadro, 29 justo en un corte: la toma de 29,97 o 59,94 c/s en una línea de 25 entraba 1 cuadro corta
+# (endFrame redondeado) y los lentos igual («plano lento 3 quedó de 136 cuadros (hueco 137)»); en DaVinci, 19 huecos en la
+# pista 1 de esa línea. Antes del render, todo hueco donde ninguna pista tiene imagen (los PNG de textos y captions no
+# cuentan: son transparentes) se tapa alargando el plano de antes (TimelineItem.SetEnd) o adelantando el de después
+# (SetStart); y el plano que pide más de lo que dura su archivo (negro al final) se recorta a su final y el hueco se tapa.
+HUECO_MAX_F = 48                 # un hueco más largo no es un desfase de redondeo: se avisa (y se intenta igual)
+
+
+def _cubren(timeline):
+    """[(inicio, fin exclusivo, pista, item)] de los planos con imagen (con archivo, no PNG de texto) de todas las pistas
+    de video encendidas, por inicio."""
+    out = []
+    for pista in range(1, (timeline.GetTrackCount("video") or 0) + 1):
+        try:
+            if timeline.GetIsTrackEnabled("video", pista) is False:
+                continue
+        except Exception:
+            pass
+        for it in timeline.GetItemListInTrack("video", pista) or []:
+            r = _ruta_media(it)
+            if not r or _es_texto(r):
+                continue
+            try:
+                if it.GetClipEnabled() is False:
+                    continue
+            except Exception:
+                pass
+            out.append((int(it.GetStart()), int(it.GetEnd()), pista, it))
+    return sorted(out, key=lambda t: (t[0], t[2]))
+
+
+def huecos(timeline):
+    """[(desde, hasta)] cuadros de la línea (de su inicio al último plano) que ninguna pista cubre con imagen."""
+    tramos = _cubren(timeline)
+    out, hasta = [], int(timeline.GetStartFrame())
+    for a, b, _p, _it in tramos:
+        if a > hasta:
+            out.append((hasta, a))
+        hasta = max(hasta, b)
+    return out
+
+
+def tapar_huecos(timeline, log=print, hacer=True):
+    """Tapa los huecos sin imagen y recorta lo que se pasa de su archivo (ver arriba). Devuelve (tapados, quedan).
+    hacer=False: solo cuenta (para probar sin tocar la línea)."""
+    recortados = 0
+    for a, b, _p, it in _cubren(timeline):
+        try:
+            off = float(it.GetRightOffset())
+        except Exception:
+            continue
+        if off <= -1.0 and (b - a) + off > 2:
+            if not hacer or it.SetEnd(b + int(off)):
+                recortados += 1
+    hs = huecos(timeline)
+    tapados, quedan = 0, []
+    tramos = _cubren(timeline)
+    for g0, g1 in hs:
+        if g1 - g0 > HUECO_MAX_F:
+            log("Aviso: hueco sin imagen de %d cuadros en «%s» (cuadro %d)." % (g1 - g0, timeline.GetName(),
+                                                                               g0 - timeline.GetStartFrame()))
+        if not hacer:
+            tapados += 1
+            continue
+        antes = sorted([t for t in tramos if t[1] == g0], key=lambda t: t[2])
+        despues = sorted([t for t in tramos if t[0] == g1], key=lambda t: t[2])
+        ok = False
+        for _a, _b, _p, it in antes:
+            try:
+                if float(it.GetRightOffset()) >= (g1 - g0) and it.SetEnd(g1):
+                    ok = True
+                    break
+            except Exception:
+                pass
+        if not ok:
+            for _a, _b, _p, it in despues:
+                try:
+                    if float(it.GetLeftOffset()) >= (g1 - g0) and it.SetStart(g0):
+                        ok = True
+                        break
+                except Exception:
+                    pass
+        if ok:
+            tapados += 1
+        else:
+            quedan.append((g0, g1))
+    if recortados or tapados or quedan:
+        log("Antes del render: «%s»: %d hueco%s sin imagen tapado%s%s%s." % (
+            timeline.GetName(), tapados, "" if tapados == 1 else "s", "" if tapados == 1 else "s",
+            "; %d plano%s recortado%s a su archivo" % (recortados, "" if recortados == 1 else "s",
+                                                       "" if recortados == 1 else "s") if recortados else "",
+            "; %d sin tapar (sin material a los lados)" % len(quedan) if quedan else ""))
+    return tapados, quedan
+
+
 def revisar_linea(resolve, project, timeline, log=print):
     """Mira una línea. Devuelve [(cuadro, motivo, nombre)] de lo que sigue mal."""
     malos = []
@@ -117,11 +213,17 @@ def revisar_linea(resolve, project, timeline, log=print):
         st = timeline.GetStartFrame()
         malos += [(int(it.GetStart() - st), "sin archivo: %s" % os.path.basename(r), it.GetName() or "")
                   for it, r in sin_enlazar(timeline)]
-    malos += _fuera_del_video(timeline)
     try:
         project.SetCurrentTimeline(timeline)
     except Exception:
         pass
+    try:                                         # (2-dic) ningún cuadro negro: los huecos, tapados
+        _t, quedan = tapar_huecos(timeline, log)
+        st_q = timeline.GetStartFrame()
+        malos += [(int(g0 - st_q), "hueco sin imagen (%d cuadros)" % (g1 - g0), "") for g0, g1 in quedan]
+    except Exception as ex:
+        log("Aviso: no se pudieron revisar los huecos de «%s» (%s)" % (timeline.GetName(), ex))
+    malos += _fuera_del_video(timeline)
     vistos = 0
     for cuadro, nombre in _planos(timeline):
         try:

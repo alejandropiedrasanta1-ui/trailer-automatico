@@ -5353,8 +5353,11 @@ def transiciones(tl, pv, zonas, ver, puestos=()):
             continue                    # (1.9.1) dentro de un speed ramp: es la misma toma, sin fundido
         if pa and pb and pa.get("intro") and pb.get("intro"):
             continue                                     # (1.9.0) entre las fotos de la intro, corte seco: van al ritmo
+        rol_t = None
         if corte in inicios and inicios[corte] != "APERTURA":
-            tipo, dur = "Dip To Color Dissolve", tr["zona"]
+            # (2-dic, la persona: «que no exista ningún cuadro negro») el cambio de capítulo ya no pasa por negro (Dip To
+            # Color): fundido entre las dos tomas; con el pack, su prisma de capítulo
+            tipo, dur, rol_t = "Cross Dissolve", tr["zona"], "capitulo"
         elif tr["suave"] and zona in tr["suaves_en"]:
             tipo, dur = "Cross Dissolve", tr["suave"]
         elif pa and pb and (pa.get("relleno") or pb.get("relleno")):
@@ -5371,10 +5374,10 @@ def transiciones(tl, pv, zonas, ver, puestos=()):
         else:
             continue
         dur = max(2, min(dur, a.GetDuration() // 2, b.GetDuration() // 2))
-        if poner_transicion(b, tipo, dur, "start"):
+        if poner_transicion(b, tipo, dur, "start", rol=rol_t):
             n_ok += 1
         else:
-            fallan.append((b, tipo, dur))
+            fallan.append((b, tipo, dur, rol_t))
     # (1.8.1, MEDIDO en DaVinci) con el estabilizador ya guardado (9 s en vez de 95) la linea del 15 min salio con 0
     # transiciones de 142: recien puestos los 128 comps de Fusion, la linea no esta «asentada» y AddTransition da False.
     # Las que fallan se reintentan tras una pausa (hasta ~20 s)
@@ -5383,17 +5386,16 @@ def transiciones(tl, pv, zonas, ver, puestos=()):
             break
         time.sleep(espera)
         quedan = []
-        for b, tipo, dur in fallan:
-            if poner_transicion(b, tipo, dur, "start"):
+        for b, tipo, dur, rol_t in fallan:
+            if poner_transicion(b, tipo, dur, "start", rol=rol_t):
                 n_ok += 1
             else:
-                quedan.append((b, tipo, dur))
+                quedan.append((b, tipo, dur, rol_t))
         fallan = quedan
     if fallan:
         aviso("%s: %d transiciones no se pudieron poner (DaVinci no las aceptó)." % (ver.get("sufijo", ""), len(fallan)))
-    if items:                                    # fundido a negro al final
-        poner_transicion(items[-1], "Cross Dissolve", min(tr["final"], items[-1].GetDuration() - 2), "end", ("left",),
-                         rol="final")
+    # (2-dic, «que no exista ningún cuadro negro») sin fundido a negro al final: la imagen final se queda hasta el último
+    # cuadro (antes: Cross Dissolve al final o, con el pack, su Dim)
     return n_ok
 
 

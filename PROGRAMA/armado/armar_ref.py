@@ -1755,50 +1755,18 @@ def _fin_natural(ruta):
 
 
 # ---- (2-dic, la persona: «pule más el inicio y el final y los captions»; «aprovecha los plugins de mWedding») ----------
-# VISTO en su Plantilla 3 contra la referencia: empezaba de golpe (la referencia entra desde negro), acababa en una foto con
-# barras negras quieta 4,5 s sin cierre (la referencia se apaga al negro) y el último plano era gente con zancos en vez de
-# la festejada. Ahora: entra desde negro si la referencia empieza a oscuras; el último plano es de ella; la foto final
-# llena el cuadro, lleva la TARJETA FINAL del pack (fecha y nombre) y se apaga al negro.
-ENTRADA_NEGRO_S = 0.7
-SALIDA_NEGRO_S = 1.2
-
-
-def _oscuro_en(ruta, t):
-    """¿El cuadro de ruta en el segundo t es casi negro (luz media < 0,08)?"""
-    import subprocess
-    try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.2f" % max(0.0, t), "-i", ruta, "-frames:v", "1", "-vf",
-                            "scale=64:36,format=gray", "-f", "rawvideo", "-"], capture_output=True, timeout=60,
-                           creationflags=rutas.SIN_VENTANA)
-        b = r.stdout
-        return bool(b) and sum(b) / float(len(b)) / 255.0 < 0.08
-    except Exception:
-        return False
+# VISTO en su Plantilla 3 contra la referencia: acababa en una foto con barras negras quieta 4,5 s, sin cierre, y el
+# último plano era gente con zancos en vez de la festejada. Ahora el último plano es de ella y la foto final llena el
+# cuadro con la TARJETA FINAL del pack (fecha y nombre). (2-dic, más tarde: «que no exista ningún cuadro negro») sin
+# fundidos desde o hacia negro: la primera imagen entra entera y la foto final se queda hasta el último cuadro.
 
 
 def _entrada_y_final(tl, mp, root, g, info, fps, st, final_desde, con_texto, nombre_xv, frase, tipo_evento, analisis,
                      log=print):
-    """Fundido desde negro al empezar (si la referencia empieza a oscuras), la tarjeta final del pack sobre la foto
-    final y el fundido al negro al terminar."""
-    v1 = sorted([x for x in tl.GetItemListInTrack("video", PISTA_V) or [] if x.GetMediaPoolItem()],
-                key=lambda x: x.GetStart())
-    if not v1:
-        return
-    ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
+    """La tarjeta final del pack sobre la foto final. (2-dic, la persona: «que no exista ningún cuadro negro») ya sin
+    fundido desde negro al empezar ni al negro al terminar: la primera imagen entra entera y la foto final se queda
+    hasta el último cuadro."""
     hechos = []
-    if ref and _oscuro_en(ref[0], 0.05):
-        try:
-            if v1[0].SetFades({"FadeIn": int(ENTRADA_NEGRO_S * fps), "FadeOut": 0}):
-                hechos.append("entra desde negro")
-        except Exception:
-            pass
-    ult = v1[-1]
-    try:
-        sale = min(int(SALIDA_NEGRO_S * fps), max(2, ult.GetDuration() - 2))
-        if ult.SetFades({"FadeIn": 0, "FadeOut": sale}):
-            hechos.append("se apaga al negro")
-    except Exception:
-        pass
     if final_desde is not None and con_texto and _hay_pack():
         fin_f = int(round(float(info.get("dur") or 0) * fps))
         dur_t = fin_f - final_desde - int(0.3 * fps)
@@ -2352,8 +2320,10 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             # («sale») más lo que tarda en abrir («trans»); si el material no da para tanto, más corto
             largo = int(round((float(hueco.get("sale") or 0) + float(hueco.get("trans") or 0)) * fps)) or FUNDIDO_F
             hecho = False
+            # (2-dic, la persona: «que no exista ningún cuadro negro») donde la referencia baja a negro, un fundido
+            # entre las dos tomas (con el pack, su Blur), sin pasar por negro
             for dur_t in dict.fromkeys((largo, max(6, largo // 2), 6)):
-                if _transicion_pack(it, "negro", dur_t):     # (1.9.39) al oscuro con la del pack
+                if _transicion_pack(it, "suave", dur_t):
                     negros += 1
                     hecho = True
                     break
@@ -2361,7 +2331,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     continue
                 for al in ("center", "right", "left"):
                     try:
-                        if it.AddTransition({"type": "Dip To Color Dissolve", "category": "simple", "position": "start",
+                        if it.AddTransition({"type": "Cross Dissolve", "category": "simple", "position": "start",
                                              "alignment": al, "duration": dur_t}):
                             negros += 1
                             hecho = True
