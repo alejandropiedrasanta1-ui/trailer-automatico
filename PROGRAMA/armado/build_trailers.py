@@ -298,15 +298,34 @@ ESCENA_MAX_PARTE = 0.40
 # MOMENTOS EN VIVO: en cada capitulo de 15/30 los tramos largos y continuos de video con su sonido (el vals, un baile,
 # un discurso) van enteros, a velocidad real y con SU audio (la musica del video baja casi a nada: MUSICA_EN_VIVO).
 # (s minimos, s maximos de cada uno, parte del capitulo que pueden llenar, cuantos por capitulo)
-EN_VIVO = {"15min": (20.0, 75.0, 0.40, 3), "30min": (25.0, 240.0, 0.60, 4)}
-EN_VIVO_HUECO_S = 3.0         # un tramo malo (desenfocado un instante) de hasta esto no corta un momento en vivo
+# (1.9.34, REGLA de la persona: «si es un baile o hay discurso déjalo completo y solo mete un par de tomas o fotos,
+# pero no abuses, y deja la voz de fondo; si es un show de baile no metas tomas ni fotos») van COMPLETOS (hasta lo que
+# da el capitulo); un discurso (tambien el padre o el pastor en la iglesia) lleva un par de TOMAS DE APOYO de ese momento
+# ENCIMA (pista de arriba, su voz sigue sonando y vuelve la toma; nunca fotos); un show de baile (vals, coreografia,
+# baile sorpresa) va limpio, sin nada encima.
+EN_VIVO = {"15min": (20.0, 600.0, 0.85, 3), "30min": (25.0, 900.0, 0.85, 4)}
+EN_VIVO_HUECO_S = 8.0         # un tramo malo (desenfocado un instante) de hasta esto no corta un momento en vivo
+EN_VIVO_SHOW = ("vals", "baile", "show", "coreograf", "sorpresa", "danza")   # lo que la IA ve en un show de baile
+EN_VIVO_CORTE_S = 4.5         # s de cada toma o foto encima de un discurso
+EN_VIVO_CORTE_CADA_S = 40.0   # una cada tanto (el primero despues de esto), como mucho EN_VIVO_CORTES_MAX
+EN_VIVO_CORTES_MAX = 2       # «un par», sin abusar
 EN_VIVO_AUDIO_MIN_DB = -32.0  # con menos sonido que esto (de media) no es un momento con sonido
 EN_VIVO_CLAVES = ("vals", "baile", "discurso", "brindis", "habla", "bendicion", "sorpresa", "pastel", "llegada",
-                  "entrada", "votos", "anillos")
+                  "entrada", "votos", "anillos", "misa", "sermon", "sacerdote", "pastor", "padre", "oracion",
+                  "predica", "ceremonia")
+# (1.9.34, la persona: «discursos o el padre en la iglesia o el pastor son discursos: déjalos completos sin cortes»)
+# donde se habla de corrido (el oido oye mas voz que musica) el momento pesa mas y NUNCA se recorta: si no cabe
+# entero en el capitulo, va otro
+EN_VIVO_HABLA = 0.45
 MUSICA_EN_VIVO = -30.0        # dB de la musica del video bajo un momento en vivo (se oye el evento)
 FOTOS_PARTE_LARGO = 0.10      # en 15/30 las fotos llenan como mucho esta parte de un capitulo (acento, no presentacion)
 FOTOS_PARTE_RESUMEN = 0.25    # y del resumen del principio (planos cortos de todo el dia: alguna foto mas)
 FOTO_VALE_LARGO = 0.15        # en 15/30 una foto cuenta esto en el reparto de los capitulos (antes, como video)
+# (1.9.34, la persona: «1 y 3 min aplica también: bájale el uso de tantas fotos, más video») en las versiones cortas
+# tambien: las fotos como mucho FOTOS_PARTE_CORTO de cada zona (antes que otra foto, otra parte sin usar de una toma de
+# ese momento) y en el reparto una foto vale FOTO_VALE_CORTO. MEDIDO en el XV 21-nov: el de 3 min tenia 70 % de fotos
+FOTOS_PARTE_CORTO = 0.20
+FOTO_VALE_CORTO = 0.40
 ALARGAR_LARGO_S = 30.0        # en 15/30, antes que fotos, un plano de video puede durar hasta esto
 TECHO_LARGO = 3.0             # en 15/30 un capitulo con video de sobra crece hasta esto (antes 1,5x): el que no tiene
 #                               video se achica y su tiempo va al que si
@@ -1193,9 +1212,9 @@ class Planificador:
                 cerca = cerca + iguales[-8:]
                 nueva = None
                 # primero lo otro (foto <-> video); (1.9.34) en 15/30 primero otra TOMA (el video del evento, no fotos)
-                orden_f = (False, True) if self.es_largo() else ((p["tipo"] != "foto"), (p["tipo"] == "foto"))
-                if self.es_largo() and p["tipo"] != "foto" and sum(q["dur_f"] for q in piezas if q["tipo"] == "foto") + \
-                        p["dur_f"] > FOTOS_PARTE_LARGO * total_f:
+                orden_f = (False, True)          # (1.9.34) primero otra TOMA (el video del evento), en todas
+                if p["tipo"] != "foto" and sum(q["dur_f"] for q in piezas if q["tipo"] == "foto") + p["dur_f"] > \
+                        (FOTOS_PARTE_LARGO if self.es_largo() else FOTOS_PARTE_CORTO) * total_f:
                     orden_f = (False,)           # (1.9.34) ya hay fotos de sobra: se queda el video
                 for foto in orden_f:
                     nueva = self.cobertura(p.get("momento"), p.get("orden"), None, p["dur_f"], foto=foto, evitar=cerca)
@@ -1562,6 +1581,7 @@ class Planificador:
                 total += sum(min(b - a, mx) for a, b in self._tramos_vivo(v, [momento]) if b - a >= lo) * \
                     distinto.get(v["ruta"], 1.0)
             return int(total * self.fps) + int(self.fotos_f(momento) * FOTO_VALE_LARGO)
+        foto_vale = FOTO_VALE_CORTO
         # (17-nov, XV 8-nov: la «iglesia» eran 3 videos y en el de 1 min uno salia 4 veces) en las versiones cortas una
         # misma toma no cuenta mas de 2 planos (1 min) o 3 (3 min): el momento con poco material se acorta y su tiempo
         # pasa a los que tienen de sobra (repartir_zonas), en vez de repetir la toma
@@ -1577,7 +1597,7 @@ class Planificador:
             # cada plano sale de UN tramo bueno: con 2 planos por toma, lo que dan sus 2 tramos mas largos
             tramos = sorted((b - a for a, b in self.utiles(v, [momento]) if b - a >= lo), reverse=True)
             total += sum(min(t, pieza) for t in tramos[:tope]) * distinto.get(v["ruta"], 1.0)
-        return int(total * self.fps) + self.fotos_f(momento)
+        return int(total * self.fps) + int(self.fotos_f(momento) * foto_vale)
 
     def _distinto(self, momento):
         """(30-nov, boda 14-nov ZONA 11: 9 clips del MISMO vestido colgado y 7 de la misma caja de anillos contaban como
@@ -1621,7 +1641,7 @@ class Planificador:
             if v.get("momento") != momento and not any(m == momento for _, _, m in v.get("tramos") or []):
                 continue
             total += sum(b - a for a, b in self.utiles(v, [momento])) * distinto.get(v["ruta"], 1.0)
-        return int(total * self.fps) + int(self.fotos_f(momento) * (FOTO_VALE_LARGO if self.es_largo() else 1.0))
+        return int(total * self.fps) + int(self.fotos_f(momento) * (FOTO_VALE_LARGO if self.es_largo() else FOTO_VALE_CORTO))
 
     def _malos_vivo(self, v):
         """(1.9.34) Lo que NO va en un momento en vivo: solo lo claramente malo (lo que la IA vio como techo, piso, de
@@ -1664,6 +1684,90 @@ class Planificador:
                 u.append((a, b))
         return restar(u, self.usados.get(v["ruta"], []))
 
+    def _habla_media(self, v, a, l):
+        """(1.9.34) Cuanto se habla (0-1, lo que oyo el oido) en el tramo [a, a + l] de la toma; 0 si no se sabe."""
+        o = v.get("oido") or {}
+        paso = float(o.get("paso") or 0.0)
+        if paso <= 0:
+            return 0.0
+        i0, i1 = int(a / paso), max(int(a / paso) + 1, int((a + l) / paso))
+        h = [x for x in (o.get("habla") or [])[i0:i1] if isinstance(x, (int, float))]
+        return sum(h) / len(h) if h else 0.0
+
+    def _es_show(self, v, a, l):
+        """(1.9.34) El tramo [a, a + l] de la toma es un show de baile (vals, coreografia, baile sorpresa): lo que vio la
+        IA ahi, o el oido oye mas musica que voz. Va limpio: sin tomas ni fotos encima."""
+        claves = [str(k).lower() for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or []) if a <= t <= a + l]
+        if any(c in k for k in claves for c in EN_VIVO_SHOW):
+            return True
+        o = v.get("oido") or {}
+        paso = float(o.get("paso") or 0.0)
+        if paso > 0:
+            i0, i1 = int(a / paso), max(int(a / paso) + 1, int((a + l) / paso))
+            mus = [x for x in (o.get("musica") or [])[i0:i1] if isinstance(x, (int, float))]
+            habla = [x for x in (o.get("habla") or [])[i0:i1] if isinstance(x, (int, float))]
+            if mus and habla and sum(mus) / len(mus) >= 0.45 and sum(mus) / len(mus) > sum(habla) / len(habla):
+                return True
+        return False
+
+    def _apoyo_cercano(self, v, hora, lf):
+        """(1.9.34) Una toma de apoyo para un discurso cuando la cobertura estricta no encuentra (de noche la vista
+        estricta deja muy poco): OTRA toma de ese momento, la mas cercana en la hora, en un tramo sin lo claramente malo
+        (_tramos_vivo). None si no hay a menos de COBERTURA_LEJOS_S."""
+        if hora is None:
+            return None
+        l = lf / float(self.fps)
+        mejor = None
+        for w in self.vids:
+            if w is v or w.get("tipo") != "video" or w.get("momento") != v.get("momento"):
+                continue
+            for a, b in self._tramos_vivo(w, [v.get("momento")]):
+                if b - a < l:
+                    continue
+                try:
+                    t = (hora - _hora(w)).total_seconds()
+                except Exception:
+                    continue
+                x = max(a, min(b - l, t - l / 2.0))
+                try:
+                    dt = abs((_hora(w, x + l / 2.0) - hora).total_seconds())
+                except Exception:
+                    continue
+                if dt <= COBERTURA_LEJOS_S and (mejor is None or dt < mejor[0]):
+                    mejor = (dt, w, x)
+        if mejor is None:
+            return None
+        p = self._pieza(mejor[1], mejor[2], lf)
+        p["cobertura"] = True
+        return p
+
+    def _cortes_vivo(self, v, a, lf):
+        """(1.9.34) Un discurso o un brindis en vivo: un par de TOMAS DE APOYO (otra camara, la gente; nunca fotos) de ese
+        momento, cercanas en la hora, ENCIMA del plano (pista de arriba) mientras su voz sigue; luego vuelve la toma. [(cuadro desde el inicio del
+        plano, pieza)], como mucho EN_VIVO_CORTES_MAX, nunca al principio ni al final."""
+        fps = self.fps
+        l = lf / float(fps)
+        n = min(EN_VIVO_CORTES_MAX, int(l // EN_VIVO_CORTE_CADA_S))
+        out, d = [], int(EN_VIVO_CORTE_S * fps)
+        ref = self.clip_en(v, a + l / 2.0)
+        for k in range(n):
+            t = a + l * (k + 1) / float(n + 1)
+            try:
+                hora = _hora(v, t)
+            except Exception:
+                hora = None
+            # (1.9.34, la persona: «solo tomas de apoyo con la voz de fondo y regresas a la toma otra vez») solo VIDEO
+            # de otra toma (la gente, otra camara), nunca fotos; si no hay, el discurso sigue sin corte
+            nueva = self.cobertura(v.get("momento"), hora, ref, d, foto=False)
+            if nueva is not None and nueva.get("item") is v:      # la misma toma, otra parte: no
+                nueva = None
+            if nueva is None:
+                nueva = self._apoyo_cercano(v, hora, d)
+            if nueva is not None:
+                nueva["corte_vivo"] = True
+                out.append((int(round((t - a) * fps)) - d // 2, nueva))
+        return out
+
     def _en_vivo(self, vz, momentos, dur_f):
         """(1.9.34, la persona: «un baile que dura 8 minutos déjalo con su sonido original; si la mamá pasa a hablar que
         se vea y se escuche») Los MOMENTOS EN VIVO de un capitulo de 15/30: los tramos largos y continuos de video con
@@ -1698,6 +1802,8 @@ class Planificador:
                             sc *= 0.2                # casi en silencio: no es un momento con sonido
                     if any(x <= t <= x + l and any(c in str(k).lower() for c in EN_VIVO_CLAVES) for t, k in claves):
                         sc *= 1.5
+                    if self._habla_media(v, x, l) >= EN_VIVO_HABLA:
+                        sc *= 1.5                # un discurso, el padre, el pastor: se habla de corrido
                     if mejor is None or sc > mejor[0]:
                         mejor = (sc, x)
                     x += 2.0
@@ -1716,11 +1822,20 @@ class Planificador:
                     continue
             except Exception:
                 h0 = h1 = None
-            lf = min(int(l * fps), tope - puesto)
-            if lf < int(mn * fps):
-                continue
+            lf = int(l * fps)
+            if lf > tope - puesto:
+                # (1.9.34) completo o nada: un baile o un discurso no se corta; solo si es el primero y ni asi cabe
+                # en el capitulo, va lo que cabe
+                if piezas or tope - puesto < int(mn * fps):
+                    continue
+                lf = tope - puesto
             p = self._pieza(v, x, lf)
             p.update({"en_vivo": True, "sincro": True})
+            # show de baile (lo que vio la IA o la musica manda sobre la voz): limpio; si no (un discurso, un
+            # brindis): un par de tomas o fotos de ese momento encima, su voz sigue
+            p["show"] = self._es_show(v, x, lf / float(fps))
+            if not p["show"]:
+                p["cortes_vivo"] = self._cortes_vivo(v, x, lf)
             piezas.append(p)
             if h0 is not None:
                 horas.append((h0, h1))
@@ -1899,11 +2014,12 @@ class Planificador:
             # (1.9.34) en 15/30, antes que fotos, los planos de video duran mucho mas (hasta ALARGAR_LARGO_S)
             sobran = self._alargar(piezas, sobran, filtro, max(hi * LARGO_X, ALARGAR_LARGO_S), (lo + hi) / 2.0)
         aparte = []
-        if sobran and self.es_largo():
+        if sobran:
             # (1.9.34) y las fotos, solo de acento: como mucho FOTOS_PARTE_LARGO del capitulo (lo que pase, otra parte
             # de una toma aunque ya haya salido: el video del evento antes que una presentacion de fotos)
             ya_f = sum(p["dur_f"] for p in piezas if p.get("tipo") == "foto")
-            cupo_f = max(0, int(dur_f * (FOTOS_PARTE_LARGO if largo_v else FOTOS_PARTE_RESUMEN)) - ya_f)
+            parte_f = (FOTOS_PARTE_LARGO if largo_v else FOTOS_PARTE_RESUMEN) if self.es_largo() else FOTOS_PARTE_CORTO
+            cupo_f = max(0, int(dur_f * parte_f) - ya_f)
             entran = []
             for d in sorted(sobran):
                 if d <= cupo_f:
@@ -4340,8 +4456,11 @@ def cubrir_voces(voces, zonas, plan, fps):
             if ya_cerca and not (foto_toca and not hubo_foto):
                 foto_toca = True
                 continue
-            nueva = plan.cobertura(mom, hv, ref, p["dur_f"], foto=foto_toca) or \
-                plan.cobertura(mom, hv, ref, p["dur_f"], foto=not foto_toca)
+            if plan.es_largo():                  # (1.9.34) en 15/30, bajo la voz solo tomas de apoyo, nunca fotos
+                nueva = plan.cobertura(mom, hv, ref, p["dur_f"], foto=False)
+            else:
+                nueva = plan.cobertura(mom, hv, ref, p["dur_f"], foto=foto_toca) or \
+                    plan.cobertura(mom, hv, ref, p["dur_f"], foto=not foto_toca)
             if nueva is None:
                 continue
             nueva["voz_momento"] = mom
@@ -6367,7 +6486,12 @@ def main():
             pos = st + z0
             for p in piezas:
                 secuencia.append((pv, pos, p))
+                # (1.9.34) un discurso en vivo: sus tomas o fotos de ese momento ENCIMA (su voz sigue debajo)
+                for off, q in p.get("cortes_vivo") or []:
+                    if 0 < off and off + q["dur_f"] < p["dur_f"]:
+                        secuencia.append((pf, pos + off, q))
                 pos += p["dur_f"]
+        secuencia.sort(key=lambda t: t[1])
         puestos = colocar(mp, secuencia, pool, fps)
         info["clips"] = len(puestos)
         if len(puestos) < len(secuencia):
