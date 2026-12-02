@@ -1368,7 +1368,11 @@
    "subida",
    "destellos",
    "obturador",
-   "momentos"
+   "momentos",
+   "frase entera",
+   "voz cortada",
+   "se corta",
+   "no dice nada"
   ],
   "archivos": [
    "PROGRAMA/armado/sfx.py",
@@ -1376,7 +1380,8 @@
    "PROGRAMA/analisis/ritmo.py",
    "PROGRAMA/armado/build_trailers.py",
    "PROGRAMA/herramientas/hacer_sfx.py",
-   "PROGRAMA/armado/guion_voz.py"
+   "PROGRAMA/armado/guion_voz.py",
+   "PROGRAMA/armado/frases_voz.py"
   ],
   "simbolos": [
    "sonorizar",
@@ -1396,7 +1401,15 @@
    "brillo_titulo_sin_hueco",
    "LARGO_SOBRIO_S",
    "WHOOSH_INTRO_S",
-   "VOZ_AISLAR_LARGO"
+   "VOZ_AISLAR_LARGO",
+   "unidades",
+   "importa",
+   "frase_entera",
+   "habla_entera",
+   "_trozos",
+   "_partir_en_frases",
+   "charla_en",
+   "charla_tramos"
   ],
   "notas": [
    "Sin librosa en el .exe: ritmo de las canciones de plantilla en recursos/ritmo_plantillas.json.",
@@ -1420,11 +1433,15 @@
    "VOZ ORIGINAL QUE FALTABA (30-nov, «la voz original sale muy poco, debe haber más tomas con audio útil»). MEDIDO con Whisper en las 87 tomas (scratch calidad/voces_todas.py): 345 s de habla en 15 tomas (maestro de ceremonias 83 s, pastor 49 s, votos 44 s), pero escenas.json tenia tomas «transcritas» VACIAS del motor viejo que no se repetian: escenas_ia._falta_transcribir las vuelve a escuchar una vez con Whisper (datos['motor'] = 'whisper'). Y en los largos los VOTOS entran siempre (build_trailers.elegir_voces, tras apertura y cierre).",
    "SFX (30-nov, la persona: «se oyen poco, pocos o repetidos, fuera de tiempo, suenan baratos»). (1) mezcla.OBJETIVOS 3-4 dB arriba (WHOOSH -20,5, SFX -22,5; musica -18). (2) whooshes: el PICO de cada archivo (_pico_s, envolvente de 50 ms) cae en el corte; el de siempre tiene el pico a 1,57 s y entraba 0,8 s antes: sonaba 0,77 s tarde. (3) se turnan todos los whoosh: el de siempre y los de DATOS/sfx (sfx_propios lee esa carpeta: .wav/.mp3/.aif). OJO: los SFX de Higgsfield/Epidemic NO sirven para meterlos en el programa (su licencia: una descarga por video); la calidad la dan los SFX con licencia que la persona ponga en DATOS/sfx.",
    "SONIDO NATURAL EN 15/30 (1.9.28, 1-dic, la persona: «los videos largos tienen que tener voz… no solo la música y pasar las tomas, aburre»). MEDIDO: el de 30 min de la boda 14-nov llevo 6 voces (96 s de 1800); Whisper oye 345 s de habla en 15 tomas y solo 164 pasan por discurso de corrido. ambiente.poner(con_habla=True) en las versiones de 10 min o mas: el plano donde el oido oye HABLAR (habla >= HABLA_MIN 0,55, plano >= 1,6 s) suena con su audio a -1 dB (ULTIMOS['habla']) y build_trailers.bajar_musica tambien baja la musica ahi. Tope: uno cada 12 s.",
-   "(1.9.34) Momentos en vivo de 15/30: su propio audio (papel «vivo» en la pista VOZ, sin aislar ni nivelar, fundidos 2 s) y la musica del video a MUSICA_EN_VIVO (-30 dB) debajo (bajar_musica en una segunda pasada). Ver mapa id=armado (VIDEOS LARGOS = EL VIDEO DEL EVENTO)."
+   "(1.9.34) Momentos en vivo de 15/30: su propio audio (papel «vivo» en la pista VOZ, sin aislar ni nivelar, fundidos 2 s) y la musica del video a MUSICA_EN_VIVO (-30 dB) debajo (bajar_musica en una segunda pasada). Ver mapa id=armado (VIDEOS LARGOS = EL VIDEO DEL EVENTO).",
+   "VOZ CORTADA Y SIN SENTIDO (2-dic, la persona: «la voz se corta y no dice nada importante»). MEDIDO en el XV 21-nov (NATALIA RAMIREZ) con los datos guardados y elegir_voces sin DaVinci ni IA (scratch probar_voces.py): el de 1 min llevaba «santo descienda sobre ti… a mí que dios padre todo poderoso» y los de 15/30 la bendición desde 0,0 s («te sostenga y te bendiga…»). Causas: 1) las «oraciones» de escenas.json son SEGMENTOS de Whisper, no frases («…padre hijo y espíritu | santo descienda…»): _trozos cortaba en su borde; 2) la toma empieza con el pastor ya hablando: ningún trozo empieza en una frase; 3) charla suelta con 0 claves («¿Qué hacemos de Albert? Eh, ¿cuál es?») y letra de canción repetida pasaban; 4) la frase clave larga (frases_de) iba de 4 palabras antes de la clave a 8 s; 5) el sonido natural de 15/30 ponía el audio del plano a -1 dB cortado al ritmo con cualquier charla. Arreglo: armado/frases_voz.py (unidades, importa, frase_entera, habla_entera) usado por _trozos, las frases sueltas, el respaldo del oído (solo tomas sin transcribir: it['transcrita']) y ambiente.fuerza; frases_de va de inicio a fin de SU frase (≤ 12 s); pasajes_de parte los segmentos por las palabras. Resultado con NATALIA: 1 min «En estos momentos tenemos el ingreso más esperado de esta noche Y es el ingreso de la quinceañera» (7 s), 3 min + «Que se sienta el amor de todos los presentes en esta noche tan especial», 15/30 el anuncio entero de la entrada (20 s); la bendición ya no entra (empieza cortada en la toma). Funciona con la caché vieja; con palabras (retranscribir) se rescatan frases dentro de un segmento.",
+   "SIN CONVERSACIONES SIN SENTIDO (2-dic, la persona: «no pongas conversaciones sin sentido»). frases_voz.importa: DISCURSO/charla con < 2 palabras importantes = 0 («Un fuerte aplauso para ellos nuevamente por favor», «Tan chulo, lo logré…» fuera; «Que se sienta el amor… noche tan especial» sigue). frases_voz.charla_en filtra los ambientes de 15/30 (elegir_ambientes) y el ambiente de EXTRA AUDIO 1 (ambiente.fuerza): fuera si alguien platica encima o la frase queda partida. Probado con casos simulados; NATALIA no tenía ambientes (0 antes y después). Los momentos EN VIVO (voces_en_vivo, su audio entero) no se filtran.",
+   "CHARLA EN LOS MOMENTOS EN VIVO (2-dic, la persona: «sí, quitarla»). voces_en_vivo parte el audio de cada momento en vivo en pedazos (VIVO_PEDAZO_MIN_S 1,5) sin los tramos de frases_voz.charla_tramos: frases de un pasaje/corto que, juzgado ENTERO, no dice nada, o partidas por el borde del plano (margen 0,15 s); los pedazos de en medio salen con fundido 0,3 s, el último con su cola; bajar_musica baja la música solo bajo los pedazos, así que en el hueco vuelve la canción. Probado con las tomas transcritas de NATALIA como si fueran en vivo: el anuncio de la entrada (010) entero; el maquillaje 009 callado en «Tan chulo, lo logré…» y «Se les quita hasta los 50 años»; la bendición 012 callada hasta 17,7 s (empieza cortada). Sin transcripción no se calla nada (el oído, de 8 s, partiría de más)."
   ],
   "detalle": "SFX por momento, SFX propios en los momentos clave, whoosh, cambio de cancion sin huecos, musica bajo la voz en rampa y mezcla medida en LUFS",
   "vigente": [
    "**Voz original** solo de quien habla de corrido (pastor, brindis, discursos): siempre en 30, activada en 15, a elegir en 1 y 3. En 15/30 `guion_voz.py` etiqueta cada frase (la nota la pone el programa) y arma APERTURA / HISTORIA / CIERRE: corte J 1,2 s, sincronía, a los 6,5 s otra cámara o foto, corte L, cortes en pausas; luego aplausos reales y destello; la música sube en 30 cuadros.",
+   "**Voz = frase entera con sentido** (2-dic, `armado/frases_voz.py`): los segmentos de Whisper se juntan en frases (punto/¿?/¡!, mayúscula o pausa ≥ 0,8 s, sin acabar en «y/de/que…»); un trozo empieza en una frase que empieza de verdad (no a < 0,35 s del inicio de la toma ni en minúscula) y acaba en una que acaba (no cortada por el final de la toma) y dice algo (`importa` ≥ 0,5: palabras de momento importante o el nombre del evento, sin muletillas, sin «no, no, no», sin líneas repetidas de canción); si no, NO entra (mejor sin voz que cortada). Frases clave sueltas → su frase entera (`frase_entera`); sin transcripción (oído) solo si la toma no se pudo transcribir; sonido natural 15/30 (`ambiente` con_habla) solo si el plano contiene una frase entera con sentido y su corte no parte ninguna (`habla_entera`). Transcripciones nuevas: `escenas_ia._partir_en_frases` parte el segmento en cada punto con el tiempo de sus palabras. **Sin charla** (2-dic, «no pongas conversaciones sin sentido»): un DISCURSO necesita ≥ 2 palabras importantes (`IMPORTANTES_MIN`; votos/brindis/pastor, 1); los sonidos reales que suenan solos (`elegir_ambientes`, `ambiente.fuerza`) no van si alguien platica encima o la frase queda cortada (`frases_voz.charla_en`: con transcripción, toda frase que toque el tramo debe quedar entera y con sentido; sin ella, el oído con habla ≥ 0,7 más fuerte que el aplauso o la risa). **Momentos en vivo** (`voces_en_vivo`): su audio va en pedazos y se calla donde se platica sin sentido (el discurso entero juzgado, `frases_voz.charla_tramos`) o donde el borde del plano parte una frase; en el hueco vuelve la música; la imagen no cambia; pedazos < 1,5 s fuera. Solo con transcripción.",
    "**Voz envolvente 15/30** (`cubrir_voces`, `elegir_ambientes`): bajo cada voz, fotos y tomas de ESE momento (cerca en la hora y parecidas por CLIP), alternando; las tomas con aplausos/risas reales suenan solas 5-9 s (papel «ambiente», sin aislar). El resumen de los largos no gasta fotos ni usos.",
    "**Sonido 15/30:** sin vítores/aplausos de biblioteca ni gritos invertidos fuera de la intro; un whoosh por capítulo; voz con aislamiento 75 y fundidos 0,5/1 s; la última canción acaba con su final natural (fundido 2 s); antes de la foto final, los novios en lento si no hay aérea (`FINAL_NOVIOS_S`)."
   ]
@@ -2938,7 +2955,8 @@
    "**Sin ver en DaVinci**: speed ramp (estado speed_ramp, apagado de fábrica) y seguir a la persona en 9:16 (vertical.SEGUIR, TRAILER_SEGUIR=1).",
    "**1.9.54 solo instalada en esta PC**: sin publicar (actualizaciones firmadas) ni Mac: solo cuando la persona lo pida.",
    "**Firmar el .exe**: pendiente comprar el certificado (lo que más ayuda con los antivirus).",
-   "**Plantillas de fábrica en Mac**: van en el .dmg COMPLETO desde el próximo que se compile (construir_desde_windows.ps1); falta probarlo en una Mac real y que los Mac ya instalados las reciban (solo las trae el instalador completo, como en Windows)."
+   "**Plantillas de fábrica en Mac**: van en el .dmg COMPLETO desde el próximo que se compile (construir_desde_windows.ps1); falta probarlo en una Mac real y que los Mac ya instalados las reciban (solo las trae el instalador completo, como en Windows).",
+   "**Voz entera: ver en DaVinci** (2-dic, `frases_voz.py`): rearmar NATALIA RAMIREZ y escuchar que cada voz empieza y acaba en frase; los de 15/30 quedan con menos voz (1 en vez de 2: la bendición empieza cortada en la toma). Retranscribir (con palabras) rescataría «Que Dios Padre… te bendiga» dentro del segmento."
   ]
  }
 ]

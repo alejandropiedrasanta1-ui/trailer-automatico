@@ -135,8 +135,24 @@ def frases_de(transcripcion, inicio_tc, fps, dur):
         if b - a > 8.0 and palabras:                     # la frase larga: la ventana de 8 s con la parte clave
             claves = [k for k, (_, _, w) in enumerate(palabras) if tipo_de(w) == tipo] or [0]
             k0 = claves[0]
-            a = palabras[max(0, k0 - 4)][0]
-            b = min(a + 8.0, palabras[min(len(palabras) - 1, k0 + 10)][1])
+            # (2-dic, «la voz se corta y no dice nada importante») desde el principio de SU frase (la palabra despues
+            # del ultimo punto antes de la clave; antes 4 palabras antes: a media idea) hasta su punto, 12 s como mucho
+            k_ini = max([k + 1 for k in range(k0) if re.search(r"[.!?…]$", palabras[k][2].strip())] or [0])
+            a = palabras[k_ini][0]
+            k_fin = next((k for k in range(k0, len(palabras)) if re.search(r"[.!?…]$", palabras[k][2].strip())),
+                         len(palabras) - 1)
+            if palabras[k_fin][1] - a <= 12.0:
+                b = palabras[k_fin][1]
+                texto = " ".join(w for _wa, _wb, w in palabras[k_ini:k_fin + 1]).strip() or texto
+                dur_f = b - a
+                out.append({"ini": round(a, 2), "fin": round(b, 2), "texto": texto[:160], "tipo": tipo,
+                            "puntaje": round(PESO_TIPO[tipo] * (1.0 - min(1.0, abs(dur_f - 4.0) / 6.0) * 0.5), 3)})
+                continue
+            # (2-dic, «la voz se corta lo que dice») el fin, en el final de una palabra (antes a + 8 s justos: a media
+            # palabra)
+            hasta = palabras[min(len(palabras) - 1, k0 + 10)][1]
+            enteras = [wb for wa, wb, _w in palabras if wa >= a - 0.01 and wb <= min(a + 8.0, hasta) + 0.01]
+            b = enteras[-1] if enteras else hasta
             texto = " ".join(w for wa, wb, w in palabras if a - 0.01 <= wa and wb <= b + 0.01).strip() or texto
         dur_f = b - a
         ideal = 1.0 - min(1.0, abs(dur_f - 4.0) / 6.0) * 0.5
@@ -154,6 +170,32 @@ def cortos_de(transcripcion, inicio_tc, fps, dur, pasajes):
     cuando el interruptor esta encendido y no hay discursos (build_trailers.elegir_voces, VOZ_MINIMO)."""
     return [c for c in pasajes_de(transcripcion, inicio_tc, fps, dur, CORTO_MIN_S, CORTO_MIN_PALABRAS)
             if not any(c["ini"] < p["fin"] and c["fin"] > p["ini"] for p in pasajes)]
+
+
+def _partir_en_frases(seg, inicio_tc, fps, a, b):
+    """[(ini, fin, texto)] de cada frase (hasta un punto, «?» o «!») de un segmento, con el tiempo de sus palabras;
+    None si el segmento no trae palabras o es una sola frase."""
+    pal = []
+    for w in seg.get("words") or []:
+        wa, wb = _tc_seg(w.get("start"), fps), _tc_seg(w.get("end"), fps)
+        if wa is None or wb is None:
+            return None
+        if inicio_tc and wa >= inicio_tc - 1:
+            wa, wb = wa - inicio_tc, wb - inicio_tc
+        pal.append((max(a, wa), min(b, wb), str(w.get("text") or "").strip()))
+    if len(pal) < 2:
+        return None
+    partes, actual = [], []
+    for k, w in enumerate(pal):
+        actual.append(w)
+        if re.search(r"[.!?…]$", w[2]) and k < len(pal) - 1:
+            partes.append(actual)
+            actual = []
+    if actual:
+        partes.append(actual)
+    if len(partes) < 2:
+        return None
+    return [(p[0][0], p[-1][1], " ".join(x[2] for x in p)) for p in partes if p[-1][1] > p[0][0]]
 
 
 def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=PASAJE_MIN_PALABRAS):
@@ -176,7 +218,14 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=P
         n = len(re.findall(r"\w+", _normal(texto)))
         if b - a < 0.4 or n < 1:
             continue
-        oraciones.append((a, b, n, texto, str(seg.get("speaker") or "")))
+        # (2-dic, la persona: «la voz se corta y no dice nada importante») un segmento de Whisper trae a veces dos
+        # frases («…ahora y siempre a mí. Que Dios Padre te bendiga…»): con las palabras y su tiempo se parte en cada
+        # punto, para que la voz pueda empezar en la frase que empieza de verdad (armado/frases_voz.py junta lo demas)
+        partes = _partir_en_frases(seg, inicio_tc, fps, a, b)
+        for pa_, pb_, pt_ in partes or [(a, b, texto)]:
+            pn = len(re.findall(r"\w+", _normal(pt_)))
+            if pn:
+                oraciones.append((pa_, pb_, pn, pt_, str(seg.get("speaker") or "")))
     grupos = []
     for o in oraciones:
         if grupos and o[0] - grupos[-1][-1][1] <= PAUSA_PASAJE:
@@ -729,5 +778,6 @@ def aplicar(items, cache=None):
             it["pasajes"] = d.get("pasajes") or []
             it["cortos"] = d.get("cortos") or []
             it["categoria_audio"] = d.get("categoria", "")
+            it["transcrita"] = d.get("tr") == 1     # (2-dic) se escucho (aunque no dijera nada que valga)
             n += len(it["frases"]) + 1000 * len(it["pasajes"]) + 37 * len(it["cortos"])
     return n

@@ -4044,26 +4044,104 @@ def voz_activa(sufijo):
     return VOZ_DEFECTO.get(sufijo, False)
 
 
-def _trozos(pasaje, lo, hi):
-    """Parte un pasaje de habla en trozos de lo..hi segundos cortados en limites de oracion: [(ini, fin, palabras)].
-    Una oracion mas larga que hi se corta a hi (con el fundido de salida no se nota)."""
+# (2-dic, la persona: «la voz original se corta lo que dice») NUNCA a media oracion: una oracion algo mas larga que el
+# tope del trozo entra ENTERA (hasta hi x LARGO_FRASE_X); mas larga no se usa. Antes se cortaba a hi segundos («con el
+# fundido no se nota»: si se notaba, se iba la palabra). Y cada voz empieza VOZ_CABEZA_S antes de la primera palabra y
+# termina despues de la ultima con lo que dura su fundido de salida (cola), sin meterse en la oracion siguiente: el
+# fundido cae en el silencio, no sobre lo que dice (poner_voces acorta el fundido si no hay silencio)
+LARGO_FRASE_X = 1.6
+VOZ_CABEZA_S = 0.12
+VOZ_COLA_EXTRA_S = 0.15
+
+
+def _cola_voz(sufijo, fps):
+    """Segundos que se dejan despues de la ultima palabra: el fundido de salida de la voz y un poco mas."""
+    fo = (VOZ_FUNDIDOS_LARGO if sufijo in ("15min", "30min") else VOZ_FUNDIDOS)[1]
+    return fo / float(fps or 24) + VOZ_COLA_EXTRA_S
+
+
+def _con_margen(a, b, ors, i, j, cola, dur=None):
+    """(a, b) de las oraciones i..j-1 con su margen: antes de la primera palabra y despues de la ultima, sin pisar la
+    oracion de antes ni la de despues."""
+    antes = ors[i - 1][1] if i > 0 else None
+    despues = ors[j][0] if j < len(ors) else None
+    a2 = max(0.0, a - VOZ_CABEZA_S) if antes is None else max(min(a, antes + 0.02), a - VOZ_CABEZA_S)
+    lim = b + cola if despues is None else min(b + cola, despues - 0.02)
+    if dur:
+        lim = min(lim, float(dur) - 0.05)
+    return round(a2, 3), round(max(b, lim), 3)
+
+
+_FV = []
+
+
+def _frases_voz():
+    """armado/frases_voz.py (cargado una vez): frases enteras y si dicen algo."""
+    if not _FV:
+        _FV.append(_modulo("frases_voz"))
+        try:
+            _FV[0].poner_nombres(" ".join(str(x or "") for x in (NOMBRE_XV, globals().get("EVENTO"))))
+        except Exception:
+            pass
+    return _FV[0]
+
+
+def _trozos(pasaje, lo, hi, cola=0.0, dur=None):
+    """Parte un pasaje de habla en trozos de lo..hi segundos cortados en limites de FRASE: [(ini, fin, palabras)],
+    con su margen (_con_margen). Una frase mas larga que hi entra entera si no pasa de hi x LARGO_FRASE_X; si pasa,
+    no se usa (cortarla corta lo que dice).
+    (2-dic, la persona: «la voz se corta y no dice nada importante») las «oraciones» guardadas son segmentos de Whisper,
+    no frases («…y espíritu | santo descienda…»): frases_voz las junta en frases, y un trozo solo empieza en una frase
+    que empieza de verdad (no con la camara ya grabando a alguien a media frase), acaba en una que acaba de verdad y
+    dice algo (frases_voz.importa: nada de charla suelta, muletillas ni letra de cancion)."""
+    fv = _frases_voz()
+    us = fv.unidades(pasaje.get("oraciones") or [], dur)
+    if us and any(len(o) > 3 and str(o[3]).strip() for o in pasaje.get("oraciones") or []):
+        tope = hi * LARGO_FRASE_X
+        res, i = [], 0
+        while i < len(us):
+            if not us[i][4]:
+                i += 1
+                continue
+            a, ks, j = us[i][0], [], i
+            while j < len(us) and (us[j][1] - a <= hi or (j == i and us[j][1] - a <= tope)):
+                if us[j][5]:
+                    ks.append(j)
+                j += 1
+            hecho = None
+            for k in reversed(ks):               # el mas largo que acaba en frase y dice algo
+                texto = " ".join(u[3] for u in us[i:k + 1])
+                if us[k][1] - a >= lo and fv.importa(texto, pasaje.get("tipo")) >= fv.IMPORTA_MIN:
+                    hecho = k
+                    break
+            if hecho is None:
+                i += 1
+                continue
+            a2, b2 = _con_margen(a, us[hecho][1], us, i, hecho + 1, cola, dur)
+            res.append((a2, b2, sum(u[2] for u in us[i:hecho + 1])))
+            i = hecho + 1
+        return res
     ors = pasaje.get("oraciones") or [[pasaje["ini"], pasaje["fin"], pasaje.get("palabras", 0)]]
+    tope = hi * LARGO_FRASE_X
     res, i = [], 0
     while i < len(ors):
         a, pal, j = ors[i][0], 0, i
         while j < len(ors) and ors[j][1] - a <= hi:
             pal += ors[j][2]
             j += 1
-        if j == i:                               # una sola oracion ya pasa de hi
-            res.append((a, a + hi, int(ors[i][2] * hi / max(0.1, ors[i][1] - a))))
-            i += 1
-            continue
+        if j == i:                               # una sola oracion ya pasa de hi: entera o nada
+            if ors[i][1] - a > tope:
+                i += 1
+                continue
+            pal, j = ors[i][2], i + 1
         b = ors[j - 1][1]
         if b - a >= lo:
-            res.append((a, b, pal))
+            a2, b2 = _con_margen(a, b, ors, i, j, cola, dur)
+            res.append((a2, b2, pal))
         i = j
-    if not res and pasaje["fin"] - pasaje["ini"] >= lo:
-        res.append((pasaje["ini"], min(pasaje["fin"], pasaje["ini"] + hi), pasaje.get("palabras", 0)))
+    if not res and lo <= pasaje["fin"] - pasaje["ini"] <= tope and not pasaje.get("oraciones"):
+        a2, b2 = _con_margen(pasaje["ini"], pasaje["fin"], [], 0, 0, cola, dur)
+        res.append((a2, b2, pasaje.get("palabras", 0)))
     return res
 
 
@@ -4080,6 +4158,7 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
     if n <= 0 or not voz_activa(sufijo):
         return []
     lo, hi = VOZ_LARGO.get(sufijo, (4.0, 9.0))
+    cola = _cola_voz(sufijo, fps)                # (2-dic) el fundido de salida cae despues de la ultima palabra
     de_zona = {z[0]: z for z in zonas}
     # quien habla (lo dice la transcripcion de DaVinci): el pastor, quien brinda o da el discurso hablan MUCHO a lo
     # largo del evento; una voz que aparece una sola vez unos segundos es alguien del publico
@@ -4099,7 +4178,7 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
                 continue
             if mom == "FIESTA" and pa["tipo"] == "DISCURSO" and pa.get("claves", 0) < 2:
                 continue                         # en la fiesta suena musica con letra: eso no es un discurso
-            trozos = sorted(_trozos(pa, lo, hi), key=lambda t: -(t[2] / max(0.1, t[1] - t[0])))
+            trozos = sorted(_trozos(pa, lo, hi, cola, it.get("dur")), key=lambda t: -(t[2] / max(0.1, t[1] - t[0])))
             voz = 0.7 + 0.3 * (habla.get(pa.get("hablante"), 0.0) / mas_habla if mas_habla > 0 else 1.0)
             for k, (a, b, pal) in enumerate(trozos):
                 ritmo = min(1.0, pal / max(0.1, b - a) / 2.5)          # habla clara y seguida
@@ -4110,8 +4189,12 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
         if TIPO_EVENTO == "boda" and not it.get("pasajes") and it.get("momento") == "IGLESIA" and "IGLESIA" in de_zona:
             for fr in it.get("frases") or []:    # boda sin pasajes: los votos y "los declaro" (frases cortas)
                 if fr["tipo"] in TIPOS_VOZ and 1.2 <= fr["fin"] - fr["ini"] <= 9.0:
-                    cand.append((fr["puntaje"] * 0.9, it, fr["tipo"], fr["ini"], fr["fin"], "IGLESIA", [],
-                                 fr.get("texto") or ""))
+                    # (2-dic) la frase ENTERA (o nada): la frase clave guardada podia empezar a media idea
+                    ent = _frases_voz().frase_entera(it, fr["ini"], fr["fin"], fr.get("texto") or "", fr["tipo"])
+                    if ent is None:
+                        continue
+                    a_, b_ = _con_margen(ent[0], ent[1], [], 0, 0, cola, it.get("dur"))
+                    cand.append((fr["puntaje"] * 0.9, it, fr["tipo"], a_, b_, "IGLESIA", [], ent[2]))
     cand.sort(key=lambda t: -t[0])
     largo_v = n >= 4                             # los videos largos (15 y 30 min) cuentan una historia con la voz
     pool = []                                    # sin dos trozos pegados del mismo momento
@@ -4206,15 +4289,19 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
         tiempo_esc[esc] = tiempo_esc.get(esc, 0.0) + (b - a)
     minimo = min(n, VOZ_MINIMO.get(sufijo, 1))
     if len(elegidas) < minimo:                   # (29-nov) interruptor encendido = SIEMPRE algo de voz, si la hay
-        for _, it, tipo, a, b, zona, ors, texto in _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir):
+        for _, it, tipo, a, b, zona, ors, texto in _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir,
+                                                                    cola):
             if len(elegidas) >= minimo:
                 break
             z = de_zona[zona]
             cabe = VOZ_PARTE_RESPALDO * (z[2] - z[1]) / float(fps) - tiempo.get(zona, 0.0)
             if b - a > cabe:                     # no cabe entero: hasta la ultima oracion que cabe
-                enteras = [o[1] for o in ors if o[1] - a <= cabe]
-                b = enteras[-1] if enteras else a + cabe
-                ors = [o for o in ors if o[1] <= b + 0.05]
+                enteras = [k for k, o in enumerate(ors) if o[1] - a <= cabe]
+                if not enteras:                  # (2-dic) ni una oracion entera: nada (antes se cortaba a media frase)
+                    continue
+                k = enteras[-1]
+                b = _con_margen(a, ors[k][1], ors, 0, k + 1, cola, it.get("dur"))[1]
+                ors = ors[:k + 1]
                 texto = " ".join(str(o[3]) for o in ors if len(o) > 3).strip() or texto
             if b - a < VOZ_RESPALDO_MIN_S:
                 continue
@@ -4242,7 +4329,7 @@ OIDO_MUSICA = 0.35            # ...y la musica por debajo de esto (si no, es una
 ETIQUETAS_HABLA = ("sacerdote", "votos", "brindis")       # la IA local vio a alguien que habla a los demas
 
 
-def _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir=()):
+def _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir=(), cola=0.0):
     """Lo mejor que hay cuando no alcanzan los pasajes de corrido, de mas a menos fiable:
       1) pasajes que las reglas normales dejaron fuera (su momento no tiene capitulo, o no cabian enteros);
       2) «cortos»: habla seguida que no llega a pasaje (escenas_ia.cortos_de);
@@ -4269,7 +4356,7 @@ def _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir=()):
                     continue
                 if pa["tipo"] == "DISCURSO" and pa.get("claves", 0) < (2 if musica else 1):
                     continue                     # letra de cancion o charla sin nada que decir
-                for a, b, pal in _trozos(pa, min(lo, pa["fin"] - pa["ini"]), hi)[:2]:
+                for a, b, pal in _trozos(pa, min(lo, pa["fin"] - pa["ini"]), hi, cola, it.get("dur"))[:2]:
                     ors = [o for o in pa.get("oraciones") or [] if o[0] >= a - 0.05 and o[1] <= b + 0.05]
                     texto = " ".join(str(o[3]) for o in ors if len(o) > 3).strip() or pa.get("texto") or ""
                     cand.append((peso * pa.get("puntaje", 0.5), it, pa["tipo"], a, b, zona, ors, texto))
@@ -4279,12 +4366,19 @@ def _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir=()):
                 continue
             if musica and fr["tipo"] in ("AMOR", "DISCURSO", "XV"):
                 continue                         # «te amo», «para siempre», «felicidades»: tambien lo dicen las canciones
-            cand.append((0.6 * fr.get("puntaje", 0.5), it, fr["tipo"], fr["ini"], fr["fin"], zona, [],
-                         fr.get("texto") or ""))
+            # (2-dic) la frase ENTERA (o nada): la frase clave guardada podia empezar a media idea («te sostenga y te
+            # bendiga a mí y la bendición de»)
+            ent = _frases_voz().frase_entera(it, fr["ini"], fr["fin"], fr.get("texto") or "", fr["tipo"])
+            if ent is None:
+                continue
+            a_, b_ = _con_margen(ent[0], ent[1], [], 0, 0, cola, it.get("dur"))
+            cand.append((0.6 * fr.get("puntaje", 0.5), it, fr["tipo"], a_, b_, zona, [], ent[2]))
         o = it.get("oido") or {}
         paso, ven = float(o.get("paso") or 0.0), float(o.get("ventana") or 0.0)
         etiquetas = (it.get("ia") or {}).get("etiquetas") or []
-        if paso and not it.get("pasajes") and not it.get("cortos") and any(e in etiquetas for e in ETIQUETAS_HABLA):
+        # (2-dic) sin transcripcion no se sabe si dice algo ni donde acaba la frase: solo si NO se pudo transcribir (si se
+        # transcribio y no quedo nada, es que no dijo nada que valga)
+        if paso and not it.get("transcrita") and not it.get("pasajes") and not it.get("cortos")                 and any(e in etiquetas for e in ETIQUETAS_HABLA):
             habla, mus = o.get("habla") or [], o.get("musica") or []
             k = 0
             while k < len(habla):                # tramos seguidos de ventanas con habla y sin musica
@@ -4293,7 +4387,15 @@ def _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir=()):
                     j += 1
                 if j > k:
                     a = k * paso + (ven - paso) / 2.0 if k else 0.0
-                    b = min(float(it.get("dur") or 0.0), (j - 1) * paso + ven, a + hi)
+                    b = min(float(it.get("dur") or 0.0), (j - 1) * paso + ven)
+                    if b - a > hi * LARGO_FRASE_X:
+                        # (2-dic) sin transcripcion no se sabe donde acaba una frase: se corta en la ventana con
+                        # menos habla entre lo y el tope (la pausa mas probable), no a hi segundos justos
+                        m = [(habla[q], q) for q in range(k, j) if lo <= (q * paso + ven / 2.0) - a <= hi * LARGO_FRASE_X]
+                        if m:
+                            b = min(b, min(m)[1] * paso + ven / 2.0)
+                        else:
+                            b = min(b, a + hi)
                     zona = zona_de((a + b) / 2.0)
                     if zona is not None and b - a >= lo:
                         cand.append((0.4 * sum(habla[k:j]) / (j - k), it, "HABLA", a, b, zona, [], ""))
@@ -4747,6 +4849,10 @@ def elegir_ambientes(items, sufijo, zonas, fps, voces=(), excluir=()):
                 mom = Planificador.momento_en(it, (a + b) / 2.0)
                 if mom not in de_zona:
                     continue
+                # (2-dic, la persona: «no pongas conversaciones sin sentido») si alguien platica encima del aplauso o
+                # la risa (o la frase queda cortada por el tramo), este sonido no va
+                if _frases_voz().charla_en(it, a, b, p):
+                    continue
                 e = max([emo[k] for k in range(len(emo)) if paso_e and a <= k * paso_e <= b] or [0.0])
                 sc = p * (1.2 if any(a <= t <= b for t in claves) else 1.0) * (1.0 + 0.3 * e)
                 cand.append((sc, it, g, a, b, mom))
@@ -4780,10 +4886,28 @@ def voces_en_vivo(zonas, fps):
             # (propuesta 4) el aplauso y la gente siguen sonando un poco despues del plano, antes que la cancion
             cola = max(0.0, min(EN_VIVO_COLA_S, float(p["item"].get("dur") or 0.0) - float(p["ini"]) - dur_s - 0.1))
             dur_s += cola
-            out.append({"item": p["item"], "ini": float(p["ini"]), "fin": float(p["ini"]) + dur_s, "zona": nombre,
-                        "tipo": "EN VIVO", "texto": "", "oraciones": [], "papel": "vivo", "momento_voz": nombre,
-                        "pos": ini[k]})
+            a0, b0 = float(p["ini"]), float(p["ini"]) + dur_s
+            # (2-dic, la persona: «no pongas conversaciones sin sentido») lo que se platica sin sentido (o la frase
+            # que el borde del plano parte) se calla: el audio en vivo va en pedazos y en el hueco vuelve la musica;
+            # la imagen no cambia. Pedazos de menos de VIVO_PEDAZO_MIN_S, fuera.
+            try:
+                malos = _frases_voz().charla_tramos(p["item"], a0, b0)
+            except Exception:
+                malos = []
+            pedazos, t = [], a0
+            for ma, mb in malos + [(b0, b0)]:
+                if ma - t >= VIVO_PEDAZO_MIN_S or (not malos and ma > t):
+                    pedazos.append((t, ma, ma >= b0 - 0.01))
+                t = max(t, mb)
+            for pa, pb, ultimo in pedazos:
+                out.append({"item": p["item"], "ini": pa, "fin": pb, "zona": nombre,
+                            "tipo": "EN VIVO", "texto": "", "oraciones": [], "papel": "vivo", "momento_voz": nombre,
+                            "pos": ini[k] + int(round((pa - a0) * fps)), "cola_vivo": cola if ultimo else 0.3,
+                            "sin_charla": len(malos)})
     return out
+
+
+VIVO_PEDAZO_MIN_S = 1.5
 
 
 def cubrir_voces(voces, zonas, plan, fps):
@@ -5031,13 +5155,23 @@ def poner_voces(tl, mp, pool, voces, fps):
         largo = (tl.GetEndFrame() - st) / float(fps) >= LARGO_DESDE_SEG
         try:
             fi, fo = VOZ_FUNDIDOS_LARGO if largo else VOZ_FUNDIDOS
+            ors = [o for o in v.get("oraciones") or [] if len(o) > 1]
+            if ors:
+                # (2-dic, «se corta lo que dice») los fundidos solo en el silencio de antes de la primera palabra y
+                # de despues de la ultima (_trozos dejo ese margen); sin silencio, un fundido cortito en el limite
+                libre_ini = max(0.0, min(o[0] for o in ors) - v["ini"])
+                libre_fin = max(0.0, v["fin"] - max(o[1] for o in ors))
+                fi = max(2, min(fi, int(libre_ini * fps)))
+                fo = max(2, min(fo, int(libre_fin * fps)))
             x.SetFades({"FadeIn": fi, "FadeOut": fo})
         except Exception:
             pass
         if v.get("papel") == "vivo":
-            # (1.9.34) un momento en vivo: su sonido tal cual (sin aislar ni nivelar), entra y sale en 2 s
+            # (1.9.34) un momento en vivo: su sonido tal cual (sin aislar ni nivelar). (2-dic) Entra en 0,5 s —con 2 s
+            # el discurso empezaba con sus primeras palabras casi mudas— y sale en hasta 2 s dentro de su cola
             try:
-                x.SetFades({"FadeIn": int(2.0 * fps), "FadeOut": int(2.0 * fps)})
+                sale = min(2.0, max(0.3, float(v.get("cola_vivo", 2.0))))
+                x.SetFades({"FadeIn": int(0.5 * fps), "FadeOut": int(sale * fps)})
             except Exception:
                 pass
             tramos.append((x.GetStart(), x.GetEnd(), v))
@@ -7119,6 +7253,9 @@ def main():
                     nombre, len(vivos), sum(v["fin"] - v["ini"] for v in vivos),
                     "; %d voces que caian encima, fuera" % (antes - (len(voces_plan) - len(vivos)))
                     if antes > len(voces_plan) - len(vivos) else ""))
+                n_ch = sum(1 for v in vivos if v.get("sin_charla") and v.get("cola_vivo") != 0.3)
+                if n_ch:                         # (2-dic) cuantos momentos en vivo llevaban charla sin sentido
+                    print("%s: charla sin sentido callada en %d momentos en vivo." % (nombre, n_ch))
         except Exception as ex:
             aviso("%s: no se pudieron poner los momentos en vivo (%s)" % (nombre, ex))
         if voz_activa(ver["sufijo"]) and VOCES.get(ver["sufijo"], 1) > 0:      # (29-nov) nunca en silencio

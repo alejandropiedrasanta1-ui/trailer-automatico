@@ -24,6 +24,43 @@ HABLA_MIN = 0.55
 VOLUMEN_HABLA_DB = -1.0
 HABLA_MIN_S = 1.6
 ULTIMOS = {"habla": []}          # [(inicio, fin)] en cuadros de la linea de los planos con sonido natural puestos
+# (2-dic, la persona: «la voz se corta y no dice nada importante») el sonido natural ponia el audio del plano a -1 dB
+# donde el oido oia a alguien hablar, con lo que fuera y cortado donde cae el corte al ritmo: a media palabra y charla
+# suelta. Ahora el habla solo suena si en el plano se dice una frase ENTERA con sentido (transcrita) y el corte del plano
+# no parte ninguna frase (frases_voz.habla_entera); si no, el plano solo cuenta por sus aplausos, gritos o risas.
+_FV = []
+
+
+def _fv():
+    if not _FV:
+        import importlib.util
+        import rutas
+        spec = importlib.util.spec_from_file_location("frases_voz", rutas.codigo("frases_voz.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _FV.append(mod)
+    return _FV[0]
+
+
+def _charla(item, ini_s, dur_s, fuerza):
+    try:
+        return _fv().charla_en(item, ini_s, ini_s + dur_s, fuerza)
+    except Exception:
+        return False
+
+
+def _habla_entera(item, ini_s, dur_s):
+    try:
+        if not _FV:
+            import importlib.util
+            import rutas
+            spec = importlib.util.spec_from_file_location("frases_voz", rutas.codigo("frases_voz.py"))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _FV.append(mod)
+        return _FV[0].habla_entera(item, ini_s, dur_s)
+    except Exception:
+        return False
 
 
 def activo():
@@ -48,8 +85,10 @@ def fuerza(item, ini_s, dur_s, con_habla=False):
                 mejor, que = v * peso, g
     habla = max([v for k, v in enumerate(o.get("habla") or []) if k * paso < ini_s + dur_s and k * paso + ven > ini_s]
                 or [0.0])
-    if con_habla and habla >= HABLA_MIN and habla * 0.9 > mejor:
+    if con_habla and habla >= HABLA_MIN and habla * 0.9 > mejor and _habla_entera(item, ini_s, dur_s):
         return habla * 0.9, "habla"
+    if mejor > 0 and _charla(item, ini_s, dur_s, mejor):
+        return 0.0, ""                           # (2-dic, «no pongas conversaciones sin sentido») platican encima
     return (0.0, "") if habla > 0.8 and mejor < 0.7 else (mejor, que)
 
 
