@@ -1668,6 +1668,7 @@ def conectar_resolve(log, quedarse=False):
 
 
 _CONEXION = {"r": None}
+ASENTAR_S = 10.0              # (2-dic) tras abrir DaVinci, antes del trabajo pesado
 
 
 def _conexion_viva():
@@ -1732,6 +1733,10 @@ def _conectar_resolve(log, quedarse=False):
                 r = dvr.scriptapp("Resolve")
                 if r is not None and r.GetProjectManager() is not None:
                     log("DaVinci contestó en %.0f s." % (time.time() - t0))
+                    # (2-dic, VISTO: tras reabrirlo el vigía, el armado siguió enseguida y DaVinci se cayó a los 40 s
+                    # poniendo los 134 planos de la línea de 30 min) recién abierto, DaVinci aún carga lo suyo (la
+                    # tarjeta, sus IA): unos segundos antes de pedirle trabajo pesado
+                    time.sleep(ASENTAR_S)
                     break
                 # (18-nov) se caia a los 10 s (Python de Fusion sin arrancar) y aqui se esperaban 2 + 3 min a ciegas:
                 # sin proceso dos veces seguidas = se cerro solo; se abre otra vez enseguida (hasta 2 veces)
@@ -3560,7 +3565,9 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
         log("Aviso: no se pudieron cerrar los programas pesados (%s)" % ex)
     try:
         res = vigia_davinci.reintentar(
-            lambda: _armar_todo(log, avance, render, vertical, horizontal, **dict(op)), "armado", veces=2, log=log,
+            # (2-dic, VISTO: la línea de 30 min colgó y luego tumbó a DaVinci; con 2 intentos el armado acabó en error
+        # aunque la 1 y la 15 min ya estaban hechas) 4 intentos: cada uno sigue donde se quedó (versión por versión)
+        lambda: _armar_todo(log, avance, render, vertical, horizontal, **dict(op)), "armado", veces=4, log=log,
             tope=None)
     finally:
         _CONTINUA["activo"] = False
