@@ -13,7 +13,8 @@ import threading
 import rutas
 
 ERROR, TERMINADO = "AVISO_ERROR.wav", "AVISO_TERMINADO.wav"
-REPETIR_ERROR_S = 300           # el error se repite cada 5 min hasta que la persona lo atiende
+# (2-dic, la persona: «cada 5 minutos que no haga nada vuelve a notificar hasta que yo vuelva; mejor cada 2 minutos»)
+REPETIR_ERROR_S = 120           # el error se repite cada 2 min hasta que la persona lo atiende
 # (2-dic, la persona, después de oírlos al 100 %: «pon el volumen al 30 % de cada notificación o aviso del programa»)
 # el volumen del equipo, sin silencio, se pone en este nivel para cada aviso
 VOLUMEN_AVISO = 0.30

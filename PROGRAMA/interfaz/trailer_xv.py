@@ -7171,26 +7171,87 @@ def app():
             revisar un error; y al terminar: proyecto terminado») Suena ya (avisos_sonoros, en su hilo, con el volumen
             del equipo sin silencio y al 30 %). Un error se repite cada 5 min hasta que la persona lo atiende: el
             aviso «Entendido» de la ventana, o un trabajo nuevo."""
+            # (2-dic, la persona: «sigue mejorando las notificaciones y avisos y pop-ups de errores… cada 2 minutos
+            # hasta que yo vuelva») además del sonido: la notificación de Windows (se ve aunque la ventana esté
+            # tapada; tocarla trae la ventana) y el botón de la barra de tareas parpadeando hasta que vuelva
             import avisos_sonoros
             self._callar_avisos()
             avisos_sonoros.sonar(tipo)
+            texto = getattr(self, "_ultimo_fallo", "") or "Algunos videos no salieron."
             if tipo != "error":
+                n = len([v for v in ((self.resultado or {}).get("videos") or []) if v[1]])
+                self._notificar_sistema("Proyecto terminado", "%s listo%s. Toca para verlo." % (
+                    ("%d video%s" % (n, "" if n == 1 else "s")) if n else "Armado en DaVinci", "s" if n != 1 else ""))
                 return
+            self._notificar_sistema("Hubo un error", "%s · Toca para revisarlo." % str(texto)[:180], error=True)
             t = QTimer(self)
             t.setInterval(avisos_sonoros.REPETIR_ERROR_S * 1000)
-            t.timeout.connect(lambda: avisos_sonoros.sonar("error"))
+
+            def otra_vez():                        # cada 2 min: sonido, notificación y parpadeo, hasta que vuelva
+                avisos_sonoros.sonar("error")
+                self._notificar_sistema("Sigue esperando: hubo un error", "%s · Toca para revisarlo." % str(texto)[:160],
+                                        error=True)
+            t.timeout.connect(otra_vez)
             t.start()
             self._repetir_error = t
-            texto = getattr(self, "_ultimo_fallo", "") or "Algunos videos no salieron."
 
             def preguntar():
                 if getattr(self, "_repetir_error", None) is not t:
                     return                         # ya lo atendio (o empezo otro trabajo)
-                self._popup("Hubo un error\n\n%s\n\nEl detalle está en el icono del registro (junto a minimizar). "
-                            "El aviso se repite cada 5 minutos hasta que pulses «Entendido»." % texto,
-                            ("Entendido",), "error")
+                try:
+                    pend = motor.leer_pendiente()
+                except Exception:
+                    pend = None
+                botones = (("Continuar el armado",) if pend and pend.get("op") else ()) + ("Ver el registro",
+                                                                                           "Entendido")
+                r = self._popup("Hubo un error\n\n%s\n\n%sEl aviso suena cada %d minutos hasta que lo atiendas." % (
+                    texto, "Lo ya armado y renderizado se queda: «Continuar el armado» sigue donde se quedó.\n\n"
+                    if "Continuar el armado" in botones else "", avisos_sonoros.REPETIR_ERROR_S // 60),
+                    botones, "error")
                 self._callar_avisos()
+                elegido = botones[r] if 0 <= r < len(botones) else "Entendido"
+                if elegido == "Continuar el armado" and pend and self.trabajo is None:
+                    op = dict(pend.get("op") or {}, continuar=True)
+                    self._arrancar(op, bool(op.get("render", True)),
+                                   "Continuando el armado de %s…" % (pend.get("evento") or "tu evento"))
+                elif elegido == "Ver el registro":
+                    try:
+                        self._ver_registro()
+                    except Exception:
+                        self.b_log.setChecked(True)
             QTimer.singleShot(400, preguntar)
+
+        def _notificar_sistema(self, titulo, texto, error=False):
+            """(2-dic) La notificación de Windows (o Mac) con el icono del programa, y el botón de la barra de tareas
+            parpadeando hasta que la persona traiga la ventana. Tocar la notificación trae la ventana."""
+            try:
+                from PySide6.QtWidgets import QSystemTrayIcon
+                if getattr(self, "_bandeja", None) is None and QSystemTrayIcon.isSystemTrayAvailable():
+                    self._bandeja = QSystemTrayIcon(self.windowIcon(), self)
+                    self._bandeja.setToolTip(TITULO_APP)
+                    self._bandeja.messageClicked.connect(self._traer_al_frente)
+                    self._bandeja.activated.connect(lambda *_: self._traer_al_frente())
+                b = getattr(self, "_bandeja", None)
+                if b is not None:
+                    b.show()
+                    b.showMessage(titulo, texto, QSystemTrayIcon.MessageIcon.Critical if error
+                                  else QSystemTrayIcon.MessageIcon.Information, 20000)
+            except Exception:
+                pass
+            try:
+                from PySide6.QtWidgets import QApplication
+                QApplication.alert(self, 0)            # parpadea hasta que la ventana se active
+            except Exception:
+                pass
+
+        def _traer_al_frente(self):
+            try:
+                if self.isMinimized():
+                    self.showNormal()
+                self.raise_()
+                self.activateWindow()
+            except Exception:
+                pass
 
         def _callar_avisos(self):
             t = getattr(self, "_repetir_error", None)
@@ -7198,6 +7259,9 @@ def app():
             if t is not None:
                 t.stop()
                 t.deleteLater()
+            b = getattr(self, "_bandeja", None)
+            if b is not None:
+                b.hide()                           # la notificación ya se atendió: el icono de la bandeja se va
 
         def _liberar(self):
             self.trabajo = None
