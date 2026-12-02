@@ -535,6 +535,8 @@ Item {
             // (1.9.33, la persona: «en horizontales ya tiene la opción de editar en automático, que selecciono el tipo, o
             // editar con plantilla, que ya depende el tiempo de la plantilla seleccionada») con datos.plantillas, arriba
             // los dos modos: «Automático» (las duraciones) o «Con plantilla» (tus plantillas, con lo que duran y pesan)
+            // (2-dic, la persona: «no puedo seleccionar ambas cosas, plantilla y el armado») se marcan uno o los dos
+            // (modo «ambos»: las duraciones del programa Y las plantillas elegidas); nunca ninguno
             Row {
                 visible: (raiz.datos.plantillas || []).length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -542,20 +544,29 @@ Item {
                 Repeater {
                     model: [["auto", "Automático"], ["plantilla", "Con plantilla"]]
                     Pastilla { chica: true; width: px(280); texto: modelData[1]
-                        marcada: (raiz.resultado.modo || "auto") === modelData[0]
-                        onClic: { var r = Object.assign({}, raiz.resultado); r.modo = modelData[0]; raiz.resultado = r } }
+                        marcada: (raiz.resultado.modo || "auto") === modelData[0] || raiz.resultado.modo === "ambos"
+                        onClic: {
+                            var m = raiz.resultado.modo || "auto"
+                            var a = m !== "plantilla", p = m !== "auto"
+                            if (modelData[0] === "auto") a = !a; else p = !p
+                            if (!a && !p) return
+                            var r = Object.assign({}, raiz.resultado)
+                            r.modo = a && p ? "ambos" : (a ? "auto" : "plantilla")
+                            raiz.resultado = r
+                        } }
                 }
             }
             Text {
                 visible: (raiz.datos.plantillas || []).length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: (raiz.resultado.modo || "auto") === "plantilla" ? "Sale como tu plantilla: su duración, sus cortes y su música."
-                                                                      : "El programa edita solo, a la duración que marques."
+                text: raiz.resultado.modo === "ambos" ? "Las dos: el programa edita a tu duración y, además, salen tus plantillas."
+                      : (raiz.resultado.modo || "auto") === "plantilla" ? "Sale como tu plantilla: su duración, sus cortes y su música."
+                                                                        : "El programa edita solo, a la duración que marques."
                 color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(25)
             }
-            // las plantillas (modo «Con plantilla»): portada, nombre, lo que dura y lo que pesa; se marcan una o varias
+            // las plantillas (modo «Con plantilla» o «ambos»): portada, nombre, lo que dura y lo que pesa; una o varias
             Flow {
-                visible: (raiz.resultado.modo || "auto") === "plantilla"
+                visible: (raiz.resultado.modo || "auto") !== "auto"
                 width: Math.min(px(980), (px(300) + px(16)) * Math.max(1, (raiz.datos.plantillas || []).length))
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: px(16)
@@ -608,7 +619,7 @@ Item {
                     function (f) { return !raiz.datos.solo || f[0] === raiz.datos.solo })
                 Column {
                     id: filaF
-                    visible: (raiz.resultado.modo || "auto") !== "plantilla"
+                    visible: (raiz.resultado.modo || "auto") !== "plantilla"      // (2-dic) también en «ambos»
                     readonly property string lista: modelData[0]
                     readonly property int cuantas: (raiz.resultado[lista] || []).length
                     anchors.horizontalCenter: parent.horizontalCenter

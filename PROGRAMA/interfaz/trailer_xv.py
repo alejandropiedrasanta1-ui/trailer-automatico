@@ -2524,7 +2524,7 @@ def app():
             if self._hay_plantilla_2():
                 v = (self._vistas_plantillas().get(2) or (None, None))
                 filas.append(["p2", "Horizontal 2 · «Denis e Iris»", dur_txt(175.0), v[0] or ""])
-                if self.est.get("plantilla_trailer") == 2:
+                if self.est.get("plantilla_trailer") == 2 or self.est.get("plantilla2_extra") is True:
                     pl.append("p2")
             for pref, seccion, clave_est in (("t", "trailer", "plantillas_trailer"), ("l", "largo", "plantillas_largas")):
                 marcadas = set(self.est.get(clave_est) or [])
@@ -2536,7 +2536,9 @@ def app():
                     if n in marcadas:
                         pl.append("%s:%s" % (pref, n))
             base = self.est.get("plantilla_base", True) is not False
-            modo = "plantilla" if pl and (not base or self.est.get("plantilla_trailer") == 2) else "auto"
+            # (2-dic, la persona: «no puedo seleccionar ambas cosas, plantilla y el armado») «ambos»: las duraciones
+            # del programa Y las plantillas marcadas (la base encendida con plantillas marcadas ya armaba las dos)
+            modo = ("plantilla" if not base or self.est.get("plantilla_trailer") == 2 else "ambos") if pl else "auto"
             if not pl and filas:
                 pl = [filas[0][0]]                       # al pasar a «Con plantilla», ya una elegida
             return {"plantillas": filas, "modo": modo, "pl": pl}
@@ -2544,18 +2546,26 @@ def app():
         def _poner_modo_horizontal(self, modo, pl):
             """(1.9.33) Guarda lo elegido en el popup de Horizontal. «auto»: la Plantilla 1 (el programa edita a las
             duraciones marcadas), sin plantillas propias. «plantilla»: solo las elegidas (la Plantilla 2 en lugar de las
-            duraciones; tus plantillas con la base apagada: motor.base_apagada)."""
+            duraciones; tus plantillas con la base apagada: motor.base_apagada).
+            (2-dic) «ambos»: las duraciones del programa y además las plantillas elegidas (la Plantilla 2 como un video
+            más: motor.plantilla2_extra). «auto» ya no arma el de 3 min como la Plantilla 2 (motor.tres_como_referencia)."""
             est = motor.leer_estado()
+            propias = [c[2:] for c in pl if c.startswith("t:")]
+            largas = [c[2:] for c in pl if c.startswith("l:")]
+            est["plantilla2_extra"] = False
             if modo == "plantilla" and pl:
-                propias = [c[2:] for c in pl if c.startswith("t:")]
-                largas = [c[2:] for c in pl if c.startswith("l:")]
                 est["plantilla_trailer"] = 2 if "p2" in pl else 1
                 est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
                 est["plantilla_base"] = "p2" in pl or not (propias or largas)
+            elif modo == "ambos" and pl:
+                est["plantilla_trailer"], est["plantilla_base"] = 1, True
+                est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
+                est["plantilla2_extra"] = "p2" in pl
             else:
                 est["plantilla_trailer"], est["plantilla_base"] = 1, True
                 est["plantillas_trailer"], est["plantillas_largas"] = [], []
-            for k in ("plantilla_trailer", "plantillas_trailer", "plantillas_largas", "plantilla_base"):
+            for k in ("plantilla_trailer", "plantillas_trailer", "plantillas_largas", "plantilla_base",
+                      "plantilla2_extra"):
                 self.est[k] = est[k]
             motor.guardar_estado(est)
             self._refrescar_barra()
@@ -2902,6 +2912,8 @@ def app():
                     pls.append(("Horizontal 2", 175.0))
                 else:
                     vers = self._versiones()
+                    if est.get("plantilla2_extra") is True and self._hay_plantilla_2():   # (2-dic) las dos cosas
+                        pls.append(("Horizontal 2", 175.0))
             pls += [(str(n).title(), dur.get(n)) for n in propias]
             return vers, pls
 
@@ -5104,7 +5116,7 @@ def app():
             ch = getattr(self, "ch_4k", None)
             cuatro_k = ch.isChecked() if ch is not None else bool(self.est.get("entrega_4k", False))
             return motor.gb_video(version, cuatro_k,
-                                  not vertical and self.est.get("tres_min_referencia", True) is not False)
+                                  not vertical and self.est.get("tres_min_referencia") is True)
 
         def _versiones(self):
             """Versiones elegidas del formato horizontal."""

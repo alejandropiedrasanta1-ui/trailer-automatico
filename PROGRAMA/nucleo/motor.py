@@ -417,7 +417,7 @@ def espacio_para_render(versiones):
         d = os.path.dirname(d)
     libre = shutil.disk_usage(d or rutas.BASE).free / 1e9
     est = leer_estado()
-    return libre, sum(gb_video(v, bool(est.get("entrega_4k")), est.get("tres_min_referencia", True) is not False)
+    return libre, sum(gb_video(v, bool(est.get("entrega_4k")), est.get("tres_min_referencia") is True)
                       for v in versiones or VERSIONES) * 2 + 1.0
 
 
@@ -3298,6 +3298,14 @@ def plantilla_trailer():
         return 1
 
 
+def plantilla2_extra(est=None):
+    """(2-dic, la persona: «no puedo seleccionar ambas cosas, plantilla y el armado») En Horizontal, «Automático» y
+    «Con plantilla» marcados a la vez con la Plantilla 2 elegida: salen las duraciones del programa Y ADEMÁS la
+    Plantilla 2 como un video más (con su propio nombre, sin ocupar el lugar del de 3 min)."""
+    est = est if est is not None else leer_estado()
+    return est.get("plantilla2_extra") is True and plantilla_trailer() != 2 and est.get("plantilla_base", True) is not False
+
+
 def base_apagada():
     """(1.9.33, la persona: «no puedo desactivar la plantilla 1») Tráilers: la Plantilla 1 / 2 (los tráilers de
     siempre) se apaga con estado «plantilla_base» = False, pero SOLO cuenta si hay otra plantilla marcada (de tráiler,
@@ -3315,8 +3323,11 @@ def tres_como_referencia():
     """(30-nov, la persona, con «denis y iris»: «te paso la referencia para el armado profesional, necesito esto para
     los armados de 3 minutos») El tráiler de 3 min se arma COMO la referencia (armar_ref con la Plantilla 2: su música,
     sus 77 cortes, fundidos, destellos y franjas de cine; las tomas por lo que muestra y se ve cada plano) en vez de la
-    plantilla «TRAILER XV - 3min» de DaVinci. De fábrica sí (estado «tres_min_referencia»); solo si la Plantilla 2 está."""
-    if leer_estado().get("tres_min_referencia", True) is False:
+    plantilla «TRAILER XV - 3min» de DaVinci. Solo si la Plantilla 2 está.
+    (2-dic, la persona: «seleccioné el armado automático y me está dando el de la plantilla») ya NO de fábrica: con
+    «Automático» el de 3 min lo edita el programa; la Plantilla 2 sale si se elige en «Con plantilla» (sola o, con las
+    dos marcadas, además de las duraciones: plantilla2_extra). Estado «tres_min_referencia» = True lo vuelve a poner."""
+    if leer_estado().get("tres_min_referencia") is not True:
         return False
     try:
         import plantilla_ref
@@ -3383,7 +3394,7 @@ def _plantillas_a_armar(est_, tres_min=False):
     """Las plantillas que salen en este armado: ([nombres], {nombre: info}, [las de la otra categoria])."""
     import plantilla_ref
     elegidas = [n for n in est_.get("plantillas_ref") or []]
-    if plantilla_trailer() == 2 or tres_min:
+    if plantilla_trailer() == 2 or tres_min or plantilla2_extra(est_):
         if PLANTILLA_TRAILER_2 in elegidas:
             elegidas.remove(PLANTILLA_TRAILER_2)
         elegidas.insert(0, PLANTILLA_TRAILER_2)
@@ -3403,7 +3414,9 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
     (30-nov) tres_min: el tráiler de 3 min con la Plantilla 2 (tres_como_referencia), como «VIDEO FINAL 3 MIN»."""
     est_ = leer_estado()
     elegidas = [n for n in est_.get("plantillas_ref") or []]
-    if plantilla_trailer() == 2 or tres_min:  # (1.9.6) Tráilers > Plantilla 2: el tráiler como «denis y iris»
+    # (1.9.6) Tráilers > Plantilla 2: el tráiler como «denis y iris»; (2-dic) o además de las duraciones
+    p2_extra = plantilla2_extra(est_) and not tres_min
+    if plantilla_trailer() == 2 or tres_min or p2_extra:
         if PLANTILLA_TRAILER_2 in elegidas:
             elegidas.remove(PLANTILLA_TRAILER_2)
         elegidas.insert(0, PLANTILLA_TRAILER_2)
@@ -3479,7 +3492,8 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                 etiquetas.append(rutas.etiqueta_de(armar_ref.armar(
                     r, p, infos[n], evento, analisis, destino, tipo_evento, log,
                     nombre_archivo=rutas.nombre_entrega("%s - 3min" % evento)    # (1.9.41) «TRAILER FINAL ANA»
-                    if n == PLANTILLA_TRAILER_2 else None,   # (1.9.6; 30-nov: el de 3 min)
+                    if n == PLANTILLA_TRAILER_2 and not p2_extra else None,   # (1.9.6; 30-nov: el de 3 min;
+                    # 2-dic: como video de más, con su nombre de plantilla, para no pisar el de 3 min del programa)
                     nombre_xv=est_.get("nombre_xv") or "", frase=est_.get("frase") or "",
                     con_texto=est_.get("plantillas_texto", True) is not False,
                     con_destellos=est_.get("plantillas_destellos", True) is not False,
@@ -3593,7 +3607,9 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                 horizontal = False
             log("El tráiler de 3 min se arma como la referencia profesional («denis y iris»: su música, cortes, "
                 "fundidos y franjas de cine).")
-    solo_ref = not horizontal and not vertical and (bool(leer_estado().get("plantillas_ref")) or trailer_2 or tres_min
+    if horizontal and not trailer_2 and not tres_min and plantilla2_extra():
+        log("Además de las duraciones, sale la Plantilla 2 («Denis e Iris») como un video más.")
+    solo_ref =not horizontal and not vertical and (bool(leer_estado().get("plantillas_ref")) or trailer_2 or tres_min
                                                    or bool(leer_estado().get("plantillas_trailer")) or bool(leer_estado().get("plantillas_largas")))
     pases = [] if solo_ref else ([("horizontal", op.get("solo"))] if horizontal or not vertical else [])
     if vertical:
