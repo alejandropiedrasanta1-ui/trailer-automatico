@@ -172,7 +172,10 @@ class Pelicula(QObject):
             self._corre.set()
 
     def lento(self, si):
-        self._factor = 0.5 if si else 1.0
+        # (1.9.37, la persona: «no importa si no estoy viendo el programa, las animaciones deben correr sin trabones»)
+        # ya no se frena con la ventana sin el foco (iba a media velocidad: se veia a tirones); TRAILER_FRENAR_REPOSO=1
+        # lo trae de vuelta
+        self._factor = 0.5 if si and os.environ.get("TRAILER_FRENAR_REPOSO") == "1" else 1.0
 
     def en_pausa(self):
         return not self._corre.is_set()
@@ -207,9 +210,11 @@ class Pelicula(QObject):
     # ---- en su hilo
     def _correr(self, gen, exe, ruta, w, h, fps, bucle, alfa):
         if alfa:        # color arriba y mascara abajo: se escalan juntos y se unen (Qt premultiplica al pintar)
+            # (1.9.37, la persona: «las animaciones deben correr sin trabones») el cuadro sale YA premultiplicado
+            # (premultiply): con ARGB32 a secas Qt lo convertia en CADA pintada del astrolabio (24 veces por segundo)
             vf = ("[0:v]scale=%d:%d:flags=bilinear,split[a][b];[a]crop=%d:%d:0:0[c];[b]crop=%d:%d:0:%d[m];"
-                  "[c][m]alphamerge,format=bgra[o]" % (w, 2 * h, w, h, w, h, h))
-            fmt = QImage.Format_ARGB32
+                  "[c][m]alphamerge,premultiply=inplace=1,format=bgra[o]" % (w, 2 * h, w, h, w, h, h))
+            fmt = QImage.Format_ARGB32_Premultiplied
         else:           # opaco, cubriendo el tamaño pedido (se recorta lo que sobra)
             vf = ("[0:v]scale=%d:%d:force_original_aspect_ratio=increase:flags=bilinear,crop=%d:%d,format=bgra[o]"
                   % (w, h, w, h))
@@ -218,7 +223,9 @@ class Pelicula(QObject):
             # (30-nov) modo liviano (lo pide el astrolabio): ffmpeg entrega menos cuadros y el ritmo sigue siendo el del
             # video. Solo a pedido: un video leido a proposito mas lento (fps bajo = camara lenta) no se toca
             vf = vf.replace("[0:v]", "[0:v]fps=%g," % fps, 1)
-        cmd = [exe, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1"]
+        # (1.9.37) la tarjeta decodifica (-hwaccel auto; si no puede, ffmpeg sigue con el procesador): MEDIDO en el
+        # astrolabio, 1,05 -> 0,56 s de procesador por cada 5 s de video
+        cmd = [exe, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1", "-hwaccel", "auto"]
         if bucle:
             cmd += ["-stream_loop", "-1"]
         cmd += ["-i", ruta, "-an", "-filter_complex", vf, "-map", "[o]", "-f", "rawvideo", "-pix_fmt", "bgra",

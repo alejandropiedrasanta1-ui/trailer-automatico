@@ -35,6 +35,8 @@ def _proveedor():
     from PySide6.QtQuick import QQuickImageProvider
 
     class Iconos(QQuickImageProvider):
+        # (1.9.37, PROBADO y quitado: pedirlos en otro hilo —QQuickImageProvider.Image con ForceAsynchronousImageLoading—
+        # dejaba la ventana COLGADA al abrir: el hilo de QML necesita el candado de Python y el de la ventana lo tenia)
         def __init__(self):
             super().__init__(QQuickImageProvider.Pixmap)
 

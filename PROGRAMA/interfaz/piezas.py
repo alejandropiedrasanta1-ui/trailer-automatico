@@ -72,6 +72,15 @@ def en_uso(w):
     """¿La ventana de w tiene el foco y se uso hace menos de REPOSO_S? (el raton se mira como mucho 5 veces/s)."""
     if _SIEMPRE_EN_USO:                  # TRAILER_EN_USO=1 (pruebas): como si la persona estuviera siempre encima
         return True
+    # (1.9.37, la persona: «no importa si no estoy viendo el programa, las animaciones deben correr sin trabones») ya
+    # no se frena por no tener el foco o no mover el raton (el mosaico bajaba a 10 cuadros y se veia a tirones): solo
+    # con la ventana minimizada o escondida. TRAILER_FRENAR_REPOSO=1 trae lo de antes.
+    if os.environ.get("TRAILER_FRENAR_REPOSO") != "1":
+        try:
+            win = w.window()
+            return win.isVisible() and not win.isMinimized()
+        except RuntimeError:
+            return False
     ahora = time.monotonic()
     if ahora - _USO["visto"] > 0.2:
         _USO["visto"] = ahora
@@ -419,6 +428,48 @@ def icono(tipo, color, lado=16, grosor=None):
         _ICONOS.clear()
     _ICONOS[clave] = pm
     return pm
+
+
+_ICONOS_IMG = {}
+_CANDADO_IMG = __import__("threading").Lock()
+
+
+def icono_imagen(tipo, color, lado=16, grosor=None):
+    """(1.9.37, la persona: «sigue puliendo trabones de la interfaz»; MEDIDO con medir_fluidez: al armar cada pagina QML
+    sus iconos se hacian en el hilo de la ventana, 50-350 ms de congelon) El mismo icono que icono() pero como QImage,
+    que se puede hacer FUERA del hilo de la ventana: el proveedor de QML (barra_qml) lo pide en su propio hilo."""
+    clave = (tipo, QColor(color).name(QColor.HexArgb), int(round(lado * 4)), grosor)
+    with _CANDADO_IMG:
+        im = _ICONOS_IMG.get(clave)
+    if im is not None:
+        return im
+    k = 4
+    T = max(4, int(round(lado * k)))
+    m = _mascara(tipo)
+    out = QImage(T, T, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    if m is not None:
+        chica = m.scaled(T, T, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        p.drawImage(QPointF((T - chica.width()) / 2.0, (T - chica.height()) / 2.0), chica)
+        p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        c = QColor(color)
+        g = QLinearGradient(0, 0, 0, T)
+        g.setColorAt(0.0, c.lighter(118))
+        g.setColorAt(0.55, c)
+        g.setColorAt(1.0, c.darker(110))
+        p.fillRect(QRectF(0, 0, T, T), g)
+    else:
+        p.setRenderHint(QPainter.Antialiasing)
+        p.scale(k, k)
+        _dibujar(p, tipo, QColor(color), float(lado), grosor)
+    p.end()
+    out.setDevicePixelRatio(k)
+    with _CANDADO_IMG:
+        if len(_ICONOS_IMG) > 600:
+            _ICONOS_IMG.clear()
+        _ICONOS_IMG[clave] = out
+    return out
 
 
 def qicono(tipo, color, lado=16):
