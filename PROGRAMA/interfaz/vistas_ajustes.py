@@ -873,6 +873,286 @@ class VistaVideo(QWidget):
             self.update()
 
 
+class VistaCine(QWidget):
+    """(1.9.42, la persona eligio la propuesta 5, «Cine») La vista de una plantilla: su video llena la tarjeta; encima,
+    arriba el formato y la X, abajo con un degradado «PLANTILLA», su nombre grande, lo que trae, la barra del tiempo
+    con pausa y los botones «Usar esta plantilla» (o «En uso · Quitar») y «Cerrar». Va en piezas.preguntar(...,
+    lleno=True, botones=()): se cierra con su X, su «Cerrar» o Esc. usar(nombre) marca o quita la plantilla; en_uso
+    dice como esta. El video lo decodifica ffmpeg en su hilo (animacion.Pelicula); la ventana pinta el ultimo cuadro y
+    lo de encima (solo este cuadro, a 24 c/s mientras corre)."""
+
+    def __init__(self, video, nombre, info, vertical=True, segundos=None, en_uso=False, usar=None, alto_max=None,
+                 ancho_max=None, parent=None):
+        super().__init__(parent)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.ArrowCursor)
+        self._video, self._nombre, self._info, self._vertical = video, nombre, info, vertical
+        self._dur = float(segundos) if segundos else 30.0
+        self._en_uso, self._usar = bool(en_uso), usar
+        alto_max = alto_max or px(1180)
+        ancho_max = ancho_max or px(1600)
+        if vertical:
+            h = min(alto_max, px(1180))
+            w = int(h * 9 / 16.0)
+        else:
+            w = min(ancho_max, px(1500))
+            h = int(w * 9 / 16.0)
+            if h > alto_max:
+                h = alto_max
+                w = int(h * 16 / 9.0)
+        self.setFixedSize(w, h)
+        self._img, self._arranco, self._pausa = None, False, False
+        self._t0, self._off, self._ultima = 0.0, 0.0, 0.0
+        self._encima = None
+        self._zonas = {}
+        import animacion
+        self._peli = animacion.Pelicula(self._cuadro, None, self)
+        self._reloj = QTimer(self, interval=120)
+        self._reloj.timeout.connect(self._tic)
+        self._reloj.start()
+        self._entra = 0.0                            # los textos de abajo suben y aparecen al empezar
+        self._t_entra = None
+
+    # ---------------------------------------------------------------- el video y el sonido
+    def _pos(self):
+        if not self._arranco:
+            return 0.0
+        if self._pausa:
+            return self._off % self._dur
+        return (self._off + time.monotonic() - self._t0) % self._dur
+
+    def _tic(self):
+        if not self._arranco:
+            # arranca cuando el popup ya entro (su tarjeta va en foto mientras entra: Popup._congelar)
+            if not self.isVisible() or not self.updatesEnabled():
+                return
+            self._arranco = True
+            dpr = self.devicePixelRatioF()
+            self._t0, self._t_entra = time.monotonic(), time.monotonic()
+            if self._peli.reproducir(self._video, self.width() * dpr, self.height() * dpr, fps=24, bucle=True):
+                sonar(self._video, 0.0, self._dur)
+            return
+        p = self._pos()
+        if not self._pausa and p < self._ultima - 1.0:     # dio la vuelta: el sonido otra vez desde el principio
+            sonar(self._video, 0.0, self._dur)
+        self._ultima = p
+        self.update(self._zonas.get("barra_zona", self.rect()).toRect())
+
+    def _cuadro(self, img, _datos):
+        self._img = img
+        self.update()
+
+    def _alternar_pausa(self):
+        if not self._arranco:
+            return
+        if self._pausa:
+            self._t0 = time.monotonic()
+            self._pausa = False
+            self._peli.pausar(False)
+            sonar(self._video, self._off % self._dur, self._dur - self._off % self._dur)
+        else:
+            self._off = self._pos()
+            self._pausa = True
+            self._peli.pausar(True)
+            callar()
+        self.update()
+
+    def hideEvent(self, e):
+        self._reloj.stop()
+        self._peli.detener()
+        callar()
+        super().hideEvent(e)
+
+    # ---------------------------------------------------------------- clics
+    def _cerrar(self):
+        w = self.parentWidget()
+        while w is not None and not hasattr(w, "_cerrar"):
+            w = w.parentWidget()
+        if w is not None:
+            w._cerrar(0)
+
+    def mouseMoveEvent(self, e):
+        antes = self._encima
+        self._encima = next((k for k, r in self._zonas.items() if k != "barra_zona" and r.contains(e.position())), None)
+        self.setCursor(Qt.PointingHandCursor if self._encima else Qt.ArrowCursor)
+        if antes != self._encima:
+            self.update()
+
+    def leaveEvent(self, e):
+        self._encima = None
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        k = next((k for k, r in self._zonas.items() if k != "barra_zona" and r.contains(e.position())), None)
+        if k in ("x", "cerrar"):
+            self._cerrar()
+        elif k == "pausa" or k is None:
+            self._alternar_pausa()
+        elif k == "usar" and self._usar is not None:
+            self._usar(self._nombre)
+            self._en_uso = not self._en_uso
+            self.update()
+        e.accept()
+
+    # ---------------------------------------------------------------- pintar
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
+        W, H = float(self.width()), float(self.height())
+        radio = px(60)
+        marco = QPainterPath()
+        marco.addRoundedRect(QRectF(0, 0, W, H), radio, radio)
+        p.setClipPath(marco)
+        p.fillRect(self.rect(), QColor("#0B0B0C"))
+        if self._img is not None:                    # el cuadro llena todo (recortado al centro)
+            iw, ih = float(self._img.width()), float(self._img.height())
+            k = max(W / max(1.0, iw), H / max(1.0, ih))
+            p.drawImage(QRectF((W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k), self._img)
+        else:                                        # mientras arranca: un brillo que pasa
+            t = (time.monotonic() % 1.6) / 1.6
+            g = QLinearGradient(W * (t * 2 - 0.5), 0, W * (t * 2), 0)
+            g.setColorAt(0, QColor(255, 255, 255, 0))
+            g.setColorAt(0.5, QColor(255, 255, 255, 20))
+            g.setColorAt(1, QColor(255, 255, 255, 0))
+            p.fillRect(self.rect(), g)
+            self.update()
+        # degradados: arriba un poco, abajo hasta casi negro
+        g = QLinearGradient(0, 0, 0, H)
+        g.setColorAt(0.0, QColor(0, 0, 0, 140))
+        g.setColorAt(0.20, QColor(0, 0, 0, 0))
+        g.setColorAt(0.52, QColor(0, 0, 0, 0))
+        g.setColorAt(0.86, QColor(8, 8, 8, 245))
+        g.setColorAt(1.0, QColor(8, 8, 8, 252))
+        p.fillRect(self.rect(), g)
+        m = px(40)
+        # arriba: el formato y la X
+        f = QFont(self.font())
+        f.setPixelSize(px(26))
+        p.setFont(f)
+        chip = "Vertical 9:16" if self._vertical else "Horizontal 16:9"
+        cw = p.fontMetrics().horizontalAdvance(chip) + px(44)
+        r_chip = QRectF(px(30), px(30), cw, px(56))
+        p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+        p.setBrush(QColor(0, 0, 0, 120))
+        p.drawRoundedRect(r_chip, r_chip.height() / 2, r_chip.height() / 2)
+        p.setPen(QColor("#F2EEE6"))
+        p.drawText(r_chip, Qt.AlignCenter, chip)
+        r_x = QRectF(W - px(30) - px(64), px(26), px(64), px(64))
+        self._zonas["x"] = r_x
+        p.setPen(QPen(QColor(255, 255, 255, 110 if self._encima == "x" else 70), 1))
+        p.setBrush(QColor(0, 0, 0, 160 if self._encima == "x" else 110))
+        p.drawEllipse(r_x)
+        p.setPen(QPen(QColor("#FFFFFF"), max(2.0, px(4)), Qt.SolidLine, Qt.RoundCap))
+        c, d = r_x.center(), px(12)
+        p.drawLine(QPointF(c.x() - d, c.y() - d), QPointF(c.x() + d, c.y() + d))
+        p.drawLine(QPointF(c.x() + d, c.y() - d), QPointF(c.x() - d, c.y() + d))
+        # abajo: entra subiendo (0,5 s)
+        if self._t_entra is not None:
+            self._entra = min(1.0, (time.monotonic() - self._t_entra) / 0.5)
+            if self._entra < 1.0:
+                self.update()
+        e = 1 - (1 - self._entra) ** 3
+        dy = (1 - e) * px(30)
+        p.setOpacity(0.25 + 0.75 * e)
+        y_bot = H - m
+        # botones
+        h_b = px(84)
+        r_cer = QRectF(W - m - px(190), y_bot - h_b + dy, px(190), h_b)
+        r_usa = QRectF(m, y_bot - h_b + dy, r_cer.left() - px(20) - m, h_b)
+        self._zonas["usar"], self._zonas["cerrar"] = r_usa, r_cer
+        oro = QLinearGradient(0, r_usa.top(), 0, r_usa.bottom())
+        if self._en_uso:
+            oro.setColorAt(0, QColor(255, 255, 255, 30))
+            oro.setColorAt(1, QColor(255, 255, 255, 18))
+            p.setPen(QPen(QColor("#E2B04F"), max(1.5, px(3))))
+        else:
+            oro.setColorAt(0, QColor("#F6D27A" if self._encima == "usar" else "#F1C866"))
+            oro.setColorAt(1, QColor("#E2AE4C" if self._encima == "usar" else "#D9A441"))
+            p.setPen(Qt.NoPen)
+        p.setBrush(oro)
+        p.drawRoundedRect(r_usa, h_b / 2, h_b / 2)
+        fb = QFont(self.font())
+        fb.setPixelSize(px(30))
+        fb.setWeight(QFont.Bold)
+        p.setFont(fb)
+        color_t = "#F2EEE6" if self._en_uso else "#1A1407"
+        texto_u = "En uso · Quitar" if self._en_uso else "Usar esta plantilla"
+        lado = px(30)                                # la palomita dibujada (el «✓» no se pide a la fuente)
+        ancho_t = p.fontMetrics().horizontalAdvance(texto_u)
+        x_i = r_usa.center().x() - (lado + px(12) + ancho_t) / 2
+        p.drawPixmap(QRectF(x_i, r_usa.center().y() - lado / 2, lado, lado).toRect(), piezas.icono("palomita", color_t, lado))
+        p.setPen(QColor(color_t))
+        p.drawText(QRectF(x_i + lado + px(12), r_usa.top(), ancho_t + px(4), r_usa.height()),
+                   Qt.AlignVCenter | Qt.AlignLeft, texto_u)
+        p.setPen(QPen(QColor(226, 176, 79, 200 if self._encima == "cerrar" else 140), max(1.0, px(2))))
+        p.setBrush(QColor(255, 255, 255, 26 if self._encima == "cerrar" else 8))
+        p.drawRoundedRect(r_cer, h_b / 2, h_b / 2)
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(r_cer, Qt.AlignCenter, "Cerrar")
+        # el tiempo: pausa, barra y 0:12 / 0:29
+        y_c = r_usa.top() - px(44) - px(30)
+        r_pa = QRectF(m, y_c - px(30), px(60), px(60))
+        self._zonas["pausa"] = r_pa
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawEllipse(r_pa)
+        p.setBrush(QColor("#111111"))
+        cx, cy = r_pa.center().x(), r_pa.center().y()
+        if self._pausa:
+            tri = QPainterPath()
+            tri.moveTo(cx - px(8), cy - px(12))
+            tri.lineTo(cx + px(13), cy)
+            tri.lineTo(cx - px(8), cy + px(12))
+            tri.closeSubpath()
+            p.drawPath(tri)
+        else:
+            p.drawRoundedRect(QRectF(cx - px(10), cy - px(11), px(7), px(22)), px(2), px(2))
+            p.drawRoundedRect(QRectF(cx + px(3), cy - px(11), px(7), px(22)), px(2), px(2))
+        pos = self._pos()
+        ft = QFont(self.font())
+        ft.setPixelSize(px(24))
+        p.setFont(ft)
+        tiempo = "%d:%02d / %d:%02d" % (int(pos) // 60, int(pos) % 60, int(self._dur) // 60, int(self._dur) % 60)
+        tw = p.fontMetrics().horizontalAdvance(tiempo)
+        x0, x1 = r_pa.right() + px(24), W - m - tw - px(20)
+        p.setBrush(QColor(255, 255, 255, 64))
+        p.drawRoundedRect(QRectF(x0, cy - px(4), x1 - x0, px(8)), px(4), px(4))
+        xa = x0 + (x1 - x0) * (pos / self._dur if self._dur else 0)
+        p.setBrush(QColor("#E2B04F"))
+        p.drawRoundedRect(QRectF(x0, cy - px(4), xa - x0, px(8)), px(4), px(4))
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawEllipse(QPointF(xa, cy), px(11), px(11))
+        p.setPen(QColor("#B9B3A9"))
+        p.drawText(QRectF(x1 + px(20), cy - px(20), tw + px(4), px(40)), Qt.AlignVCenter | Qt.AlignLeft, tiempo)
+        self._zonas["barra_zona"] = QRectF(0, cy - px(30), W, px(60))
+        # el nombre y lo que trae
+        fi = QFont(self.font())
+        fi.setPixelSize(px(27))
+        p.setFont(fi)
+        p.setPen(QColor("#D9D4CA"))
+        y_i = y_c - px(30) - px(36)
+        p.drawText(QRectF(m, y_i - px(36) + dy, W - 2 * m, px(40)), Qt.AlignLeft | Qt.AlignVCenter, self._info)
+        fn = QFont(self.font())
+        fn.setPixelSize(px(88))
+        fn.setWeight(QFont.ExtraBold)
+        p.setFont(fn)
+        p.setPen(QColor("#FFFFFF"))
+        nombre = p.fontMetrics().elidedText(self._nombre, Qt.ElideRight, int(W - 2 * m))
+        y_n = y_i - px(44)
+        p.drawText(QRectF(m, y_n - px(96) + dy, W - 2 * m, px(104)), Qt.AlignLeft | Qt.AlignBottom, nombre)
+        fe = QFont(self.font())
+        fe.setPixelSize(px(22))
+        fe.setWeight(QFont.Bold)
+        fe.setLetterSpacing(QFont.AbsoluteSpacing, px(7))
+        p.setFont(fe)
+        p.setPen(QColor("#E2B04F"))
+        p.drawText(QRectF(m, y_n - px(96) - px(34) + dy, W - 2 * m, px(30)), Qt.AlignLeft | Qt.AlignVCenter,
+                   "PLANTILLA")
+        p.setOpacity(1.0)
+
+
 class VistaIntro(QWidget):
     """El ejemplo de una intro: las 8 fotos entrando con su ritmo (cortes en cuadros a 24 por segundo), el impacto y un
     momento del «video»; se repite. Con su efecto de sonido en cada vuelta si se puede."""

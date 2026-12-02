@@ -2167,12 +2167,31 @@ def app():
                     return
                 import vistas_ajustes
                 vertical = bool(d.get("vertical")) or int(d.get("alto") or 0) > int(d.get("ancho") or 0)
-                texto = "%s · %d planos · %d s" % ("Vertical 9:16" if vertical else "Horizontal 16:9",
-                                                   len(d.get("planos") or []), int(round(float(d.get("dur") or 0))))
-                bonito = re.sub(r"Xv", "XV", nombre.title())
-                piezas.preguntar(self, bonito, texto, ("Cerrar",), "info", 0,
-                                 contenido=vistas_ajustes.VistaVideo(ruta, vertical=vertical,
-                                                                     segundos=float(d.get("dur") or 0) or None))
+                bonito = re.sub(r"Xv", "XV", nombre.title())
+                # (1.9.42, la persona eligio la propuesta 5, «Cine») el video llena la tarjeta y encima va todo; con
+                # «Usar esta plantilla» se marca o se quita (vertical: Vertical; de tráiler o larga: Horizontal)
+                clave = {"trailer": "plantillas_trailer", "largo": "plantillas_largas"}.get(d.get("seccion"))
+                if clave:
+                    en_uso = nombre in (self.est.get(clave) or [])
+                    usar = lambda n, c=clave: self._marcar_plantilla_trailer(n, c)
+                else:
+                    en_uso = nombre in set(self.plantillas.marcadas)
+                    usar = self._acciones_plantillas()["marcar"]
+                dur = float(d.get("dur") or 0)
+                n_pl = len(d.get("planos") or [])
+                ritmo = dur / n_pl if n_pl else 0
+                partes = ["%d planos" % n_pl, "%d s" % int(round(dur))]
+                if ritmo:
+                    partes.append("ritmo %s" % ("rápido" if ritmo < 1.6 else "medio" if ritmo < 3 else "lento"))
+                n_d = d.get("destellos")
+                n_d = len(n_d) if isinstance(n_d, (list, tuple)) else (n_d if isinstance(n_d, int) else 0)
+                if n_d:
+                    partes.append("%d destello%s" % (n_d, "" if n_d == 1 else "s"))
+                vista = vistas_ajustes.VistaCine(ruta, bonito, " · ".join(partes), vertical=vertical,
+                                                 segundos=dur or None, en_uso=en_uso, usar=usar,
+                                                 alto_max=self.height() - piezas.px(160),
+                                                 ancho_max=self.width() - piezas.px(200))
+                piezas.preguntar(self, bonito, "", (), "info", 0, contenido=vista, lleno=True)
             qt_kit.correr_en_hilo(self, buscar, listo, baja=True)
 
         def _plantillas_trailer(self, seccion="trailer"):

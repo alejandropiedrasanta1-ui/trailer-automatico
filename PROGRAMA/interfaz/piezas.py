@@ -1099,7 +1099,7 @@ class Popup(QWidget):
     botones en pastilla (verde el principal). Enter = principal, Esc = el de cancelar. Se usa con preguntar()."""
 
     def __init__(self, ventana, titulo, texto, botones, tipo="info", primario=0, escape=None, contenido=None,
-                 compacto=False):
+                 compacto=False, lleno=False):
         super().__init__(ventana)
         self.elegido = len(botones) - 1 if escape is None else escape
         self._escape, self._primario = self.elegido, primario
@@ -1152,7 +1152,12 @@ class Popup(QWidget):
         v.setContentsMargins(px(70), px(50), px(70), px(58))
         v.setSpacing(px(20))
         self.emblema = _Emblema(tipo, self.tarjeta)
-        if compacto:                                # (23-nov, el registro) sin emblema ni titulo: la pieza de dentro
+        if lleno:                                   # (1.9.42, la vista «Cine» de una plantilla) la pieza llena la
+            self.emblema.hide()                     # tarjeta: solo queda el filo dorado
+            v.setContentsMargins(max(1, px(3)), max(1, px(3)), max(1, px(3)), max(1, px(3)))
+            v.setSpacing(0)
+            self.tarjeta.setMinimumWidth(0)
+        elif compacto:                              # (23-nov, el registro) sin emblema ni titulo: la pieza de dentro
             self.emblema.hide()                     # trae su cabecera y le queda todo el alto para su lista
             v.setContentsMargins(px(60), px(46), px(60), px(50))
         else:
@@ -1169,7 +1174,8 @@ class Popup(QWidget):
             v.addWidget(c)
         if contenido is not None:                   # (18-nov) una pieza propia dentro del popup (canciones, intro)
             v.addWidget(contenido)
-        v.addSpacing(px(22))
+        if botones:
+            v.addSpacing(px(22))
         fb = QHBoxLayout()
         fb.setSpacing(px(34))
         fb.addStretch(1)
@@ -1339,7 +1345,7 @@ class Popup(QWidget):
 
 
 def preguntar(ventana, titulo, texto="", botones=("Entendido",), tipo="info", primario=0, escape=None, contenido=None,
-              compacto=False):
+              compacto=False, lleno=False):
     """Popup moderno dentro de la ventana (Popup). Devuelve el numero del boton elegido (Esc = el ultimo o `escape`).
     (1.7) Sin pieza propia, sale el de QML (barra_qml.PopupQML) si la ventana ya lo tiene y no hay otro abierto.
     compacto = sin emblema ni titulo (la pieza de dentro trae su cabecera: el registro)."""
@@ -1350,7 +1356,7 @@ def preguntar(ventana, titulo, texto="", botones=("Entendido",), tipo="info", pr
             return qml.preguntar(titulo, texto, botones, tipo, primario, escape)[0]
         finally:
             ventana.popup_abierto = None
-    pop = Popup(ventana, titulo, texto, list(botones), tipo, primario, escape, contenido, compacto)
+    pop = Popup(ventana, titulo, texto, list(botones), tipo, primario, escape, contenido, compacto, lleno)
     ventana.popup_abierto = pop                     # las pruebas lo encuentran aqui (pop.botones[i].click())
     try:
         return pop.esperar()
