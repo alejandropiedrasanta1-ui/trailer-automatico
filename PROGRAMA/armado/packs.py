@@ -295,7 +295,9 @@ def fuentes_del_equipo():
                             bases = list(struct.unpack(">%dL" % cuantas, f.read(4 * cuantas)))
                         for b in bases:
                             for fam, est in _nombres_tabla(f, b):
-                                hay.add((" ".join(fam.lower().split()), " ".join(est.lower().split())))
+                                clave = (" ".join(fam.lower().split()), " ".join(est.lower().split()))
+                                hay.add(clave)
+                                _FUENTES.setdefault("estilos", {}).setdefault(clave, est.strip())
                 except Exception:
                     continue
         _FUENTES["equipo"] = hay
@@ -337,17 +339,90 @@ def cuadros_animacion(texto):
 
 
 def utilizable(nombre, dur=None, texto=None):
-    """None si el título del pack sirve en un clip de `dur` cuadros; si no, el motivo."""
+    """None si el título del pack sirve (todas sus letras en el equipo); si no, el motivo. (Un clip más corto que su
+    animación sí sirve: titulo_en_item alarga el rango de su composición, PROBADO en DaVinci.)"""
     texto = texto if texto is not None else setting("Titles", nombre)
     if not texto:
         return "no está en el pack"
     faltan = faltan_fuentes(texto)
     if faltan:
         return "falta la letra %s en el equipo" % ", ".join(faltan)
-    n = cuadros_animacion(texto)
-    if dur and n and int(dur) <= n:
-        return "su animación dura %d cuadros y el texto %d" % (n, int(dur))
     return None
+
+
+# estilo que falta -> los más parecidos, en orden (se usa el primero instalado de esa familia)
+_PARECIDOS = {"regular": ["medium", "book", "light", "semibold", "bold"], "light": ["regular", "extralight", "thin"],
+              "bold": ["semibold", "extrabold", "black", "medium"], "medium": ["regular", "semibold", "book"]}
+
+
+def _estilo_instalado(familia, estilo):
+    """Otro estilo instalado de esa familia («Light» por «Regular»), con sus mayúsculas, o None."""
+    hay = fuentes_del_equipo()
+    f = " ".join(familia.lower().split())
+    estilos = {e for fam, e in hay if fam == f}
+    if not estilos:
+        return None
+    e = " ".join(estilo.lower().split())
+    for x in _PARECIDOS.get(e, []) + sorted(estilos):
+        if x in estilos:
+            return _FUENTES.get("estilos", {}).get((f, x)) or x.title()
+    return None
+
+
+def arreglar_titulos(timeline, log=print):
+    """(2-dic) ANTES DEL RENDER, en la línea ACTIVA (quien llama la pone): lo que haría fallar el render de un título
+    de Fusion se arregla en su sitio (VISTO: 3 videos de 3 «Failed» por esto):
+      - un título (composición sin MediaIn) con un KeyStretcher cuya animación pasa del final: el rango de la
+        composición se alarga hasta ella (PROBADO: la tarjeta final de 72 cuadros con GlobalEnd 130 se dibuja entera);
+      - un Text+ con una letra que no está en el equipo: otro estilo instalado de esa familia (Lato Regular -> Light).
+    Devuelve cuántos arregló."""
+    rango = letra = 0
+    vistas = set()
+    for pista in range(1, int(timeline.GetTrackCount("video") or 0) + 1):
+        for it in timeline.GetItemListInTrack("video", pista) or []:
+            try:
+                cuantas = int(it.GetFusionCompCount() or 0)
+            except Exception:
+                continue
+            for k in range(1, cuantas + 1):
+                try:
+                    comp = it.GetFusionCompByIndex(k)
+                    if comp is None:
+                        continue
+                    if not comp.GetToolList(False, "MediaIn"):          # un título (no transición ni efecto)
+                        necesita = 0
+                        for kfs in (comp.GetToolList(False, "KeyStretcher") or {}).values():
+                            for campo in ("SourceEnd", "SourceFrames"):
+                                try:
+                                    necesita = max(necesita, int(float(kfs.GetInput(campo) or 0)))
+                                except Exception:
+                                    pass
+                        fin = float((comp.GetAttrs() or {}).get("COMPN_GlobalEnd") or 0)
+                        if necesita and fin < necesita:
+                            comp.SetAttrs({"COMPN_GlobalEnd": float(necesita + 2)})
+                            rango += 1
+                    for t in (comp.GetToolList(False, "TextPlus") or {}).values():
+                        fam, est = t.GetInput("Font"), t.GetInput("Style")
+                        if not isinstance(fam, str) or not fam:
+                            continue
+                        est = est if isinstance(est, str) and est else "Regular"
+                        if not faltan_fuentes('Font = Input { Value = "%s", },\nStyle = Input { Value = "%s", },'
+                                              % (fam, est)):
+                            continue
+                        otro = _estilo_instalado(fam, est)
+                        if otro:
+                            t.SetInput("Style", otro)
+                            letra += 1
+                            if (fam, est) not in vistas:
+                                vistas.add((fam, est))
+                                log("Antes del render: la letra %s %s no está en el equipo; va %s %s." % (
+                                    fam, est, fam, otro))
+                except Exception:
+                    continue
+    if rango or letra:
+        log("Antes del render: «%s»: %d títulos con su animación completa y %d textos con otra letra de su familia." % (
+            timeline.GetName(), rango, letra))
+    return rango + letra
 
 
 EFECTOS = {
@@ -458,10 +533,15 @@ def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
     try:
         nm, cuerpo = _cuerpo_macro(texto)
         d = max(2, int(item.GetDuration() or 100))
-        motivo = utilizable(nombre, d, texto)       # (2-dic) sin sus letras o más corto que su animación: el render falla
+        motivo = utilizable(nombre, d, texto)       # (2-dic) sin sus letras el render falla
         if motivo is not None:
             OMITIDOS[nombre] = motivo
             return None
+        # (2-dic, VISTO: «KFS cannot get Parameter … at time 74» en una tarjeta de 72 cuadros) su KeyStretcher reparte
+        # una animación de ~120 cuadros en el clip y, si el clip es más corto, pide cuadros más allá del final: el rango
+        # de la composición llega hasta la animación (el render sigue siendo de d cuadros). PROBADO en DaVinci
+        n_anim = cuadros_animacion(texto)
+        alcance = max(d - 1, n_anim + 2)
         # (PROBADO en la XV: blanco sobre el pastel blanco no se leia) un VELO oscuro, ovalado y suave, detras del
         # titulo (como el velo de los textos propios); el clip entra y sale con un fundido corto
         velo = ("\t\tVeloMascara = EllipseMask {\n\t\t\tInputs = {\n\t\t\t\tSoftEdge = Input { Value = 0.3, },\n"
@@ -475,7 +555,7 @@ def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
         comp_txt = ("Composition {\n\tCurrentTime = 0,\n\tRenderRange = { 0, %d },\n\tGlobalRange = { 0, %d },\n"
                     "\tTools = ordered() {\n%s,\n%s\t\tMediaOut1 = MediaOut {\n\t\t\tInputs = {\n"
                     "\t\t\t\tIndex = Input { Value = \"0\", },\n\t\t\t},\n\t\t},\n\t},\n}\n") % (
-                        d - 1, d - 1, cuerpo, velo if VELO > 0 else "")
+                        d - 1, alcance, cuerpo, velo if VELO > 0 else "")
         ruta = os.path.join(carpeta_tmp or tempfile.gettempdir(), "trailer_titulo_%s.comp" % re.sub(r"\W+", "_", nombre))
         with open(ruta, "w", encoding="utf-8") as f:
             f.write(comp_txt)
@@ -489,6 +569,11 @@ def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
         macro = comp.FindTool(nm) if comp else None
         if macro is None:
             return None
+        try:                                        # DaVinci deja el rango del clip al importar: otra vez el largo
+            if float((comp.GetAttrs() or {}).get("COMPN_GlobalEnd") or 0) < alcance:
+                comp.SetAttrs({"COMPN_GlobalEnd": float(alcance)})
+        except Exception:
+            pass
         llenar_campos(macro, ranuras_vivas(macro), nombre, datos)
         salida = comp.FindTool("MediaOut1")
         mezcla = comp.FindTool("VeloMerge")
