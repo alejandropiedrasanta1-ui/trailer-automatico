@@ -28,6 +28,14 @@ Paso "Icono"
 python "$icono\icono.py" "$icono\icono.ico"
 python "$prog\herramientas\hacer_portada.py"      # recursos\portada.bmp: lo que se ve al instante al abrir el programa
 
+# (2-dic) las IAs solo de ESTA PC (ia_local.py): su motor no va en el instalador, pero el programa instalado aqui lo
+# busca en DATOS\ia_local; se deja la copia al dia solo si esta PC tiene ese Python (en otra PC no pasa nada)
+$iaLocal = Join-Path $env:LOCALAPPDATA "TrailerAutomatico\ia_local"
+if (Test-Path (Join-Path $iaLocal "venv")) {
+    Copy-Item (Join-Path $prog "analisis\motor_local.py") (Join-Path $iaLocal "motor_local.py") -Force
+    Paso "Motor de las IAs de esta PC al dia en $iaLocal"
+}
+
 Paso "PyInstaller (unos minutos)"
 $env:TRAILER_PROGRAMA = $prog
 $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue

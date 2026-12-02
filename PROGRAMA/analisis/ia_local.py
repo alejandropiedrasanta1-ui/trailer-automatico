@@ -30,8 +30,19 @@ _candado_arranque = threading.Lock()
 _usos = {"n": 0}
 
 
+def _script():
+    """motor_local.py: junto al código o, en el programa INSTALADO, en DATOS/ia_local. (2-dic, MEDIDO en el registro:
+    desde la 1.9.39 cada armado decía «el motor de las IAs locales no arrancó»: motor_local.py no va en el instalador
+    —solo de esta PC, 1-dic— y el instalado lo buscaba junto al .exe. construir.ps1 deja la copia al día en DATOS.)"""
+    p = rutas.codigo("motor_local.py")
+    if os.path.isfile(p):
+        return p
+    p = os.path.join(CARPETA, "motor_local.py")
+    return p if os.path.isfile(p) else None
+
+
 def disponible():
-    return os.environ.get("TRAILER_IA_LOCAL") != "0" and os.path.isfile(PYTHON)
+    return os.environ.get("TRAILER_IA_LOCAL") != "0" and os.path.isfile(PYTHON) and _script() is not None
 
 
 def usar():
@@ -59,7 +70,7 @@ def _arrancar(log=None):
                    PYANNOTE_METRICS_ENABLED="0",
                    YOLO_OFFLINE="1", YOLO_CONFIG_DIR=os.path.join(CARPETA, "ultralytics"))
         try:
-            p = subprocess.Popen([PYTHON, rutas.codigo("motor_local.py"), "--padre", str(os.getpid()),
+            p = subprocess.Popen([PYTHON, _script(), "--padre", str(os.getpid()),
                                   "--yolo", YOLO], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, env=env, text=True, encoding="utf-8", bufsize=1,
                                  cwd=CARPETA, creationflags=rutas.SIN_VENTANA)
