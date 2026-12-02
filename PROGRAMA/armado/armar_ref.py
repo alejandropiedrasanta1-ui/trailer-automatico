@@ -1689,11 +1689,18 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         if entra == "fundido" and con_fundidos:   # (19-nov) apagado en Material: corte seco
             # (1.9.6) lo que dura el fundido en la referencia («trans», s); si no cabe en el material, el de siempre
             largo = int(round(float(hueco.get("trans") or 0) * fps)) or FUNDIDO_F
-            hecho = False
+            hecho = con_pack = False
+            # (1.9.39) como pasa la referencia de una toma a otra -> la transicion del pack: con luz = Brighten, por
+            # gris = Desaturation (plantilla_ref._gris_en), el resto = Blur
+            rol = "luz" if hueco.get("luz") else ("desaturar" if hueco.get("gris") else "suave")
             for dur_t in dict.fromkeys((largo, max(FUNDIDO_F, largo // 2), FUNDIDO_F)):
-                if _transicion_pack(it, "suave", dur_t):     # (1.9.39) la del pack de la persona, no la generica
+                if _transicion_pack(it, rol, dur_t):
                     fundidos += 1
-                    hecho = True
+                    hecho = con_pack = True
+                    break
+                if rol != "suave" and _transicion_pack(it, "suave", dur_t):
+                    fundidos += 1
+                    hecho, rol = True, "suave"
                     break
                 for al in ("center", "right", "left"):
                     try:
@@ -1706,8 +1713,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                         pass
                 if hecho:
                     break
-            if hueco.get("luz") and con_destellos:     # (1.9.6) la luz entra DURANTE el fundido, como la referencia
-                cortes_destello.append(it.GetStart() - st)
+            if hueco.get("luz") and con_destellos and not (con_pack and rol == "luz"):
+                cortes_destello.append(it.GetStart() - st)   # (1.9.6) la luz entra DURANTE el fundido (con el pack,
+                #                                              la lleva su Brighten: no dos luces)
         elif entra == "negro" and con_fundidos:
             # (1.9.10, la persona: «las plantillas aún no se acoplan a los cortes») la referencia baja a NEGRO y abre la
             # toma nueva: «Dip To Color Dissolve» (PROBADO en DaVinci: negro en el corte), con lo que tarda en apagarse

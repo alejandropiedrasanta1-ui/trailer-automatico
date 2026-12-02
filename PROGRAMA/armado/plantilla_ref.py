@@ -444,6 +444,18 @@ def detectar(ruta):
         while b0 < n - 1 and cambio[b0 + 1] >= 0.5 * cambio[f]:
             b0 += 1
         durs[f] = min(TRANS_MAX_S, max(TRANS_MIN_S, (b0 - a0 - 2 * w) / fps))
+    croma_s = getattr(_cuadros, "croma", None)
+
+    def _gris_en(f, fps_):
+        """(1.9.39, el pack de la persona trae «Transition Desaturation») ¿el fundido pasa por gris? El color cae en el
+        corte a menos de la mitad del de los dos lados (y los lados tienen color: no es un plano en blanco y negro)."""
+        if croma_s is None or len(croma_s) != n:
+            return False
+        w2 = max(2, int(round(0.6 * fps_)))
+        antes = float(np.median(croma_s[max(0, f - 4 * w2):max(1, f - w2)]))
+        despues = float(np.median(croma_s[f + w2:f + 4 * w2 + 1])) if f + w2 < n else antes
+        lados = min(antes, despues)
+        return lados >= 3 * BN_CROMA and float(croma_s[max(0, f - w2):f + w2 + 1].min()) <= 0.45 * lados
     limites = [0] + exactos + [util]
     lista = []
     for k in range(len(limites) - 1):
@@ -464,6 +476,8 @@ def detectar(ruta):
                     pl["sale"] = round(min(NEGRO_SALE_MAX_S, max(0.1, (a - negros[a][0]) / fps)), 2)
                 if luz_en.get(a) and pl["entra"] != "destello":
                     pl["luz"] = True                     # y entra con luz (destello encima del fundido)
+                if pl["entra"] == "fundido" and not pl.get("luz") and _gris_en(a, fps):
+                    pl["gris"] = True                    # (1.9.39) y pasa por gris (la transicion de desaturar)
             lista.append(pl)
     # (1.9.6, «pule más, no es igual al ejemplo») los planos en BLANCO Y NEGRO de la referencia (casi sin color en
     # su mitad central) y el COLOR del resto (look_ref: luz, contraste y tono en Lab) para llevarlo a las tomas
