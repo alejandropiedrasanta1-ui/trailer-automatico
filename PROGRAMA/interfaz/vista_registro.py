@@ -432,9 +432,14 @@ class VistaRegistro(QWidget):
             b.setFixedHeight(max(px(86), lv.sizeHint().height()))
             self.lista_izq.insertWidget(self.lista_izq.count() - 1, b)
             self.botones_arm.append(b)
-        if not self.datos:
-            self.l_ev.setText("Nada todavía")
+        if not self.datos:                           # (1.9.46) recien limpio: todo vacio de una vez
+            self._vaciar()
+            self.l_ev.setText("Registro limpio")
             self.l_meta.setText("")
+            self.etapas.hide()
+            self.l_etapas.hide()
+            for i, nombre in enumerate(("Avisos", "Errores"), 1):
+                self.seg.botones[i].setText(nombre)
             self.lista.insertWidget(0, self._vacio())
 
     @staticmethod
@@ -547,7 +552,8 @@ class VistaRegistro(QWidget):
         ic.setPixmap(piezas.icono("check", VERDE, px(80)))
         l.addWidget(ic, 0, Qt.AlignHCenter)
         l.addWidget(QLabel(("Sin errores" if f == 2 else "Sin avisos" if f == 1 else "Nada anotado") +
-                           (" en este armado" if self.datos else ""), objectName="vreg_vacio_t"), 0, Qt.AlignHCenter)
+                           (" en este armado" if self.datos else " todavía"), objectName="vreg_vacio_t"), 0,
+                    Qt.AlignHCenter)
         l.addWidget(QLabel("Si algo falla, aquí queda qué pasó y a qué hora.", objectName="vreg_t"), 0,
                     Qt.AlignHCenter)
         l.addStretch(1)

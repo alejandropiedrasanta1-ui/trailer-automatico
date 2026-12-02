@@ -1801,6 +1801,16 @@ class Planificador:
                 continue
             if x < 0 or x + l > float(w.get("dur") or 0.0):
                 continue
+            try:                                         # (1.9.46) los relojes no coinciden al segundo: el audio manda
+                import sincro_audio
+                y = sincro_audio.ajustar(v.get("ruta"), t, w.get("ruta"), x, l)
+                if y is not None and 0 <= y and y + l <= float(w.get("dur") or 0.0):
+                    if abs(y - x) > 0.04:
+                        print("Otra cámara sincronizada por el audio: %s %+.2f s." % (
+                            os.path.basename(w.get("ruta") or ""), y - x))
+                    x = y
+            except Exception:
+                pass
             if any(a <= x and x + l <= b for a, b in self._tramos_vivo(w)):
                 p = self._pieza(w, x, lf)
                 p.update({"cobertura": True, "multicam": True, "sincro": True, "ini_exacto": True})
@@ -7122,6 +7132,10 @@ def main():
             info["mezcla"] = _modulo("mezcla").nivelar(tl, fps, BASE, print)
         except Exception as ex:
             aviso("%s: no se pudo nivelar el sonido (%s)" % (nombre, ex))
+        try:                                     # (1.9.46) y las voces, medidas por DaVinci ya aisladas (21.2.1)
+            _modulo("mezcla").voces_davinci(tl, print)
+        except Exception as ex:
+            aviso("%s: DaVinci no midió las voces (%s)" % (nombre, ex))
         try:                                     # la musica baja debajo de cada voz
             natural = [(x, y, None) for x, y in (amb_mod.ULTIMOS.get("habla") if amb_mod else None) or []]
             todos = list(voces) + natural

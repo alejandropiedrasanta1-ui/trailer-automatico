@@ -334,7 +334,9 @@ def armados(lista=None):
              "fin": "%s %s" % (es[-1]["fecha"], es[-1]["hora"]), "entradas": es, "evento": "", "videos": None,
              "errores": juntar([x for x in ea if x["tipo"] == "error"]),
              "avisos": juntar([x for x in ea if x["tipo"] == "aviso"]), "etapas": {}, "resultado": ""}
-        if g["tipo"] == "otro" and not (d["errores"] or d["avisos"]) and k != len(grupos) - 1:
+        # (1.9.46, la persona: «se limpia todo de una vez») un rato fuera de un armado sin errores ni avisos no se
+        # lista (tampoco el ultimo): tras «Limpiar registro» queda vacio de verdad
+        if g["tipo"] == "otro" and not (d["errores"] or d["avisos"]):
             continue
         hitos, marcas = [], {}
         for e in es:

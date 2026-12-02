@@ -3293,7 +3293,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                 log("La plantilla «%s» ya estaba armada antes del corte." % n)
                 etiquetas.append(hechas[n])
                 continue
-            for intento in (1, 2):
+            for intento in (1, 2, 3):
               try:
                 # (19-nov, la persona: «todas las plantillas tienen que estar en esa misma carpeta para no perder el
                 # orden... plantilla 1, plantilla 2... con las fechas»): junto a los demas videos del evento,
@@ -3302,7 +3302,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                 destino = rutas.videos_terminados(evento)
                 infos[n] = plantilla_ref.al_dia(infos[n], log)      # (1.9.10) leída con el detector de hoy
                 # (1.9.33) DaVinci pudo cerrarse o dejar de responder mientras tanto: se vuelve a conectar
-                if intento == 2 or not _resolve_vivo(r, p):
+                if intento > 1 or not _resolve_vivo(r, p):
                     r = conectar_resolve(log)
                     p = r.GetProjectManager().GetCurrentProject()
                 etiquetas.append(rutas.etiqueta_de(armar_ref.armar(
@@ -3321,11 +3321,19 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                 break
               except Exception as ex:
                 # (1.9.33) «'NoneType' object is not callable» = DaVinci ya no contestaba: otra vez, conectando de nuevo
-                if intento == 1 and "NoneType" in str(ex):
-                    log("DaVinci dejó de responder armando «%s»: me conecto de nuevo y lo intento otra vez." % n)
+                # (1.9.46, VISTO el 2-dic con DaVinci 21.2.1 recien actualizado: se cerro DOS veces seguidas y la
+                # plantilla quedo sin armar) hasta 3 veces, dandole unos segundos para levantarse
+                if intento < 3 and "NoneType" in str(ex):
+                    log("DaVinci dejó de responder armando «%s»: me conecto de nuevo y lo intento otra vez (%d de 3)."
+                        % (n, intento + 1))
+                    time.sleep(6)
                     continue
                 log("AVISO: no se pudo armar la plantilla «%s» (%s)" % (n, ex))
                 break
+    if not etiquetas and any(n in infos for n in elegidas):
+        # (1.9.46) antes salia «Terminado: 0 de 0 videos» como si nada: que se vea que fallo (y se puede continuar)
+        raise RuntimeError("DaVinci se cerró armando las plantillas y no salió ninguna. Vuelve a pulsar ▶: sigue "
+                           "donde se quedó.")
     return etiquetas
 
 
@@ -3495,6 +3503,12 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         _anotar(etapa="armando las plantillas", evento=evento)
         etiquetas += armar_plantillas_ref(evento, op.get("tipo_evento", "xv"), log, tres_min=tres_min,
                                           hechas=pend.get("plantillas") or {})  # (18-nov; 1.9.40 las ya armadas)
+        try:                                     # (1.9.46) cada linea mirada en DaVinci ANTES de gastar el render
+            import revision_previa
+            paso(44, "Revisando antes del render")
+            revision_previa.revisar(evento, etiquetas, log)
+        except Exception as ex:
+            log("Aviso: la revisión antes del render no se hizo (%s)" % ex)
         _anotar(etapa="renderizando" if render else "terminando", armado_listo=True)
         salida = {"evento": evento, "videos": [], "carpeta": rutas.carpeta_terminado(evento) if evento else rutas.SALIDA,
                   "avisos": avisos}
