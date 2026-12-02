@@ -320,6 +320,19 @@ EN_VIVO_HABLA = 0.45
 # (1.9.34, propuesta 2 elegida: «momentos clave que no faltan») si el material los tiene, estos entran como momento en
 # vivo ANTES que cualquier otro (uno de cada uno, en este orden), aunque haya tramos mas bonitos
 EN_VIVO_CLAVE_ORDEN = ("entrada", "vals", "votos", "anillos", "brindis", "pastel", "sorpresa", "discurso", "baile")
+# (2-dic, REGLA de la persona: «tramo completo y si en ese tramo pasa algo malo que apunte al piso o al techo o
+# movimiento brusco lo tapas con una foto de ese momento o un pedazo de video») un momento en vivo ya NO se corta donde
+# se ve mal: va ENTERO con su sonido y lo malo se TAPA en la pista de arriba (Planificador._parches_vivo): primero la
+# otra cámara en el mismo instante, si no una foto o un trozo de otra toma de ese momento (alternando). VISTO en el XV
+# 21-nov: en la cámara fija de la pista de luces la IA marcaba «piso» en el 19 % (el suelo iluminado, con el encuadre de
+# siempre): eso NO se tapa, ni el humo con contraluz (es parte del show). Un show de baile también lleva sus parches.
+EN_VIVO_TAPAR = ("piso", "techo", "de_cabeza", "al_reves", "tapado", "nada", "equipo")   # lo que la IA vio y se tapa
+EN_VIVO_TAPAR_MIN_S = 0.8     # lo malo más corto que esto no se tapa (un parche tan corto molesta más)
+EN_VIVO_TAPAR_MAX_S = 4.5     # cada parche como mucho; un tramo malo más largo lleva varios (foto y toma alternadas)
+EN_VIVO_TAPAR_MARGEN_S = 0.3  # el parche entra un poco antes y sale un poco después de lo malo
+EN_VIVO_TAPAR_PARTE = 0.35    # un tramo con más de esto tapado no es un buen momento en vivo (pesa poco)
+EN_VIVO_FIJA_PX = 0.3         # movimiento medio (px por cuadro) por debajo del cual la toma es de cámara fija (trípode)
+EN_VIVO_PARCHE_MIN_S = 1.5    # ningún parche más corto (una foto de 1 s parpadea): se alarga a los lados
 MUSICA_EN_VIVO = -30.0        # dB de la musica del video bajo un momento en vivo (se oye el evento)
 EN_VIVO_COLA_S = 3.5          # (propuesta 4) el sonido real (aplausos, la gente) sigue esto despues del plano en vivo,
 #                               antes de que vuelva la cancion
@@ -1705,6 +1718,112 @@ class Planificador:
                 out.append((a, b))
         return out
 
+    def _tapar_vivo(self, v):
+        """(2-dic) Los tramos [(a, b)] de la toma que en un momento en vivo se TAPAN (EN_VIVO_TAPAR): lo que la IA vio
+        como piso, techo, de cabeza o tapado —salvo el falso «piso» de una cámara fija (trípode)—, la cámara barriendo
+        de golpe, las luces reventadas y lo que queda a oscuras."""
+        vi = v.get("vista") or {}
+        quem, pan, col = vi.get("quem") or [], vi.get("pan") or [], v.get("color") or []
+
+        def barrido(t):                          # el mayor movimiento de la cámara a ±2 s
+            i = int(t / PASO_CALIDAD)
+            return max((math.hypot(p[0], p[1]) for p in pan[max(0, i - 4):i + 5]), default=0.0)
+
+        inst = [x for x in (v.get("ia") or {}).get("instantes") or [] if len(x) >= 3]
+        # (VISTO en el XV 21-nov) en una cámara FIJA toda la toma (trípode) el «piso» o el «techo» de la IA es el suelo de
+        # luces con el encuadre de siempre: no pudo apuntar a otro lado. El humo con contraluz es parte del show: no se tapa
+        mov = sorted(math.hypot(p[0], p[1]) for p in pan) if pan else []
+        fija = bool(mov) and mov[len(mov) // 2] < EN_VIVO_FIJA_PX
+        malo = set()
+        if inst:
+            ts = sorted(x[0] for x in inst)
+            paso = _mediana([b - a for a, b in zip(ts, ts[1:])]) if len(ts) > 1 else 3.0
+            for x in inst:
+                motivo = x[3] if len(x) > 3 else ""
+                if x[2] is not False or motivo not in EN_VIVO_TAPAR:
+                    continue
+                if motivo in ("piso", "techo") and fija and barrido(x[0]) < 0.25 * BARRIDO_MAX:
+                    continue                     # cámara fija que no se movió: falso piso
+                malo.update(range(max(0, int((x[0] - paso / 2.0) / PASO_CALIDAD)),
+                                  int(math.ceil((x[0] + paso / 2.0) / PASO_CALIDAD))))
+        for i in range(max(len(quem), len(pan), len(col))):
+            q = quem[i] if i < len(quem) else 0.0
+            p = math.hypot(pan[i][0], pan[i][1]) if i < len(pan) else 0.0
+            luz = col[i][0] if i < len(col) else 0.3
+            if q >= QUEMADO_MAX or p > 1.5 * BARRIDO_MAX or luz < OSCURA_MAX:
+                malo.add(i)
+        out = []
+        for i in sorted(malo):
+            a, b = i * PASO_CALIDAD, (i + 1) * PASO_CALIDAD
+            if out and a - out[-1][1] <= 1.0:    # lo malo separado por menos de 1 s, un solo tramo
+                out[-1] = (out[-1][0], b)
+            else:
+                out.append((a, b))
+        return out
+
+    def _tramos_vivo_completo(self, v, momentos=None):
+        """(2-dic, «tramo completo») Los tramos para un momento en vivo SIN cortarlos donde se ve mal (eso se tapa:
+        _parches_vivo); solo se quita lo malo del principio y del final de cada tramo, y lo ya usado."""
+        tapar = self._tapar_vivo(v)
+        out = []
+        for a, b in restar(self.utiles(v, momentos, False), self.usados.get(v["ruta"], [])):
+            for x, y in tapar:
+                if x <= a < y:
+                    a = y
+            for x, y in reversed(tapar):
+                if x < b <= y:
+                    b = x
+            if b - a > 0:
+                out.append((a, b))
+        return out
+
+    def _parte_tapada(self, v, a, l):
+        """Qué parte (0-1) del tramo [a, a + l] hay que tapar."""
+        return sum(max(0.0, min(a + l, y) - max(a, x)) for x, y in self._tapar_vivo(v)) / max(0.1, l)
+
+    def _parches_vivo(self, v, a, lf):
+        """(2-dic) [(cuadro desde el inicio del plano, pieza)] que TAPAN lo malo del momento en vivo [a, a + l] (pista
+        de arriba; su sonido sigue debajo): la otra cámara en el mismo instante; si no, una foto o un trozo de otra toma
+        de ese momento, alternando; si no, la toma de apoyo más cercana en la hora. Nunca en el primer ni el último medio
+        segundo (ahí _tramos_vivo_completo ya quitó lo malo)."""
+        fps = self.fps
+        l = lf / float(fps)
+        ref = self.clip_en(v, a + l / 2.0)
+        out, foto_primero = [], True
+        for x, y in self._tapar_vivo(v):
+            if y <= a or x >= a + l:
+                continue
+            if y - x < EN_VIVO_TAPAR_MIN_S:
+                continue
+            x, y = x - EN_VIVO_TAPAR_MARGEN_S, y + EN_VIVO_TAPAR_MARGEN_S
+            if y - x < EN_VIVO_PARCHE_MIN_S:     # un parche corto, alargado a los dos lados
+                x, y = x - (EN_VIVO_PARCHE_MIN_S - (y - x)) / 2.0, x + (EN_VIVO_PARCHE_MIN_S + (y - x)) / 2.0
+            x, y = max(a + 0.5, x), min(a + l - 0.5, y)
+            if y - x < 0.5 * EN_VIVO_PARCHE_MIN_S:
+                continue
+            t = x
+            while t < y - 0.2:
+                d_s = min(EN_VIVO_TAPAR_MAX_S, y - t)
+                if y - (t + d_s) < EN_VIVO_PARCHE_MIN_S:
+                    d_s = y - t                  # lo que sobra, pegado a este (sin parches de un instante)
+                d = int(round(d_s * fps))
+                try:
+                    hora = _hora(v, t + d_s / 2.0)
+                except Exception:
+                    hora = None
+                q = self._otra_camara(v, t, d)
+                if q is None:
+                    q = self.cobertura(v.get("momento"), hora, ref, d, foto=foto_primero) or \
+                        self.cobertura(v.get("momento"), hora, ref, d, foto=not foto_primero)
+                    foto_primero = not foto_primero
+                if q is None:
+                    q = self._apoyo_cercano(v, hora, d)
+                if q is not None and q.get("item") is not v:
+                    q["parche_vivo"] = True
+                    out.append((int(round((t - a) * fps)), q))
+                t += d_s
+        return out
+
     def _tramos_vivo(self, v, momentos=None):
         """(1.9.34) Los tramos de la toma que sirven para un momento en vivo (sin lo claramente malo: _malos_vivo),
         uniendo los cortes de hasta EN_VIVO_HUECO_S (un instante movido no corta un baile de minutos), sin lo ya usado."""
@@ -1899,7 +2018,8 @@ class Planificador:
             claves = [(t, k) for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or [])]
             claves += [((pa["ini"] + pa["fin"]) / 2.0, PASAJE_CLAVE[pa.get("tipo")]) for pa in v.get("pasajes") or []
                        if pa.get("tipo") in PASAJE_CLAVE]
-            for a, b in self._tramos_vivo(v, momentos):
+            # (2-dic, «tramo completo») lo malo de en medio no corta el momento: se tapa (_parches_vivo)
+            for a, b in self._tramos_vivo_completo(v, momentos):
                 if b - a < mn:
                     continue
                 l = min(b - a, mx)
@@ -1916,6 +2036,8 @@ class Planificador:
                         sc *= 1.5
                     if self._habla_media(v, x, l) >= EN_VIVO_HABLA:
                         sc *= 1.5                # un discurso, el padre, el pastor: se habla de corrido
+                    if self._parte_tapada(v, x, l) > EN_VIVO_TAPAR_PARTE:
+                        sc *= 0.3                # casi todo habria que taparlo: no es un buen momento en vivo
                     if mejor is None or sc > mejor[0]:
                         mejor = (sc, x)
                     x += 2.0
@@ -1957,8 +2079,14 @@ class Planificador:
             # show de baile (lo que vio la IA o la musica manda sobre la voz): limpio; si no (un discurso, un
             # brindis): un par de tomas o fotos de ese momento encima, su voz sigue
             p["show"] = self._es_show(v, x, lf / float(fps))
-            if not p["show"]:
-                p["cortes_vivo"] = self._cortes_vivo(v, x, lf)
+            parches = self._parches_vivo(v, x, lf)          # (2-dic) lo malo, tapado (también en un show)
+            cortes = [] if p["show"] else self._cortes_vivo(v, x, lf)
+            # las tomas de apoyo de un discurso que caerian encima de un parche, fuera
+            cortes = [(o, q) for o, q in cortes if not any(o < o2 + q2["dur_f"] and o2 < o + q["dur_f"]
+                                                           for o2, q2 in parches)]
+            if parches or cortes:
+                p["cortes_vivo"] = sorted(parches + cortes, key=lambda c: c[0])
+                p["parches_vivo"] = len(parches)
             piezas.append(p)
             if h0 is not None:
                 horas.append((h0, h1))

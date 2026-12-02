@@ -82,6 +82,11 @@ def main():
             texto = "%s %5.1fs %s %s%s" % (nombre[:4], pos / o.fps, os.path.basename(it["ruta"])[:34].replace("VIDEO ", ""),
                                           "L" if p.get("vel", 1) < 1 else "", "E" if p.get("estabilizar") else "")
             print("%-60s ini=%6.1f dur=%4.1f %s" % (texto, ini, dur_s, ("MALOS " + ",".join(malos)) if malos else ""))
+            for off, q in p.get("cortes_vivo") or []:   # (2-dic) lo que va ENCIMA de un momento en vivo
+                print("      %s %6.1fs  %-40s %4.1f s" % (
+                    "PARCHE" if q.get("parche_vivo") else "APOYO ", ini + off / o.fps,
+                    ("FOTO " if q.get("tipo") == "foto" else "") + os.path.basename(q["item"]["ruta"])[:34],
+                    q["dur_f"] / o.fps))
             cuadro(it, ini + dur_s / 2.0, texto, os.path.join(tmp, "%03d.jpg" % k))
             k += 1
             pos += p["dur_f"]
