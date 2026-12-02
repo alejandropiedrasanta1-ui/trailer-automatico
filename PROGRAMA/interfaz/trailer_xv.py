@@ -4049,23 +4049,58 @@ def app():
                 valor = self.s_ruido.value()
                 self.est["ruido"] = valor
 
+                # (2-dic, la persona: «y este al nodo 1») además de los armados, el nodo 1 de la línea abierta en
+                # DaVinci se prende o se apaga ya (en un hilo; nunca con un armado corriendo)
+                trabajando = self.trabajo is not None
+
                 def hacer():
                     d = motor.leer_estado()
                     d["ruido"] = valor
                     motor.guardar_estado(d)
-                qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
-                self._avisar("Quitar ruido %s: vale desde el próximo armado." % ("encendido" if si else "apagado"))
+                    if trabajando or not motor.resolve_abierto():
+                        return None
+                    import ruido
+                    r = motor._dvr().scriptapp("Resolve")
+                    p = r.GetProjectManager().GetCurrentProject() if r else None
+                    tl = p.GetCurrentTimeline() if p else None
+                    return ruido.encender_nodo1_linea(tl, bool(si), registro.info) if tl else None
+
+                def listo(n, error):
+                    extra = "" if error is not None or n is None else " (en la línea abierta de DaVinci: %d tomas)" % n
+                    self._avisar("Quitar ruido %s: el nodo 1 (UltraNR) %s en cada toma%s." % (
+                        "encendido" if si else "apagado", "va" if si else "no va", extra))
+                qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
             self.ch_ruido.toggled.connect(_ruido_si)
             # (1-dic, la persona: «crea en ajustes el botón de nitidez… el segundo paso para mejorar la calidad») despues
             # de quitar el ruido (UltraNR), la nitidez de cada toma (ruido.nitidez_activa). Apagado: ninguna toma la lleva
             self.ch_nitidez = piezas.Interruptor("")
             self.ch_nitidez.setChecked(bool(self.est.get("nitidez", True)))
-            self.ch_nitidez.setToolTip("Después de quitar el ruido, da nitidez a cada toma (sin halos ni grano). "
-                                       "Apagado, ninguna toma lleva nitidez.")
+            self.ch_nitidez.setToolTip("El nodo 2 «2 NITIDEZ» (tu UltraSharpen IA) en cada toma de video, después de "
+                                       "quitar el ruido. Apagado, ninguna toma lo lleva.")
 
             def _nitidez_si(si):
+                # (2-dic, la persona: «al activar eso activa el nodo 2») «Nitidez» es el nodo 2 de la persona
+                # («2 NITIDEZ», UltraSharpen IA): vale para los armados y, si DaVinci está abierto con una línea y no
+                # hay un armado corriendo, se prende o se apaga ya en esa línea (en un hilo: la API no va en la ventana)
                 self._guardar_clave("nitidez", bool(si))
-                self._avisar("Nitidez %s: vale desde el próximo armado." % ("encendida" if si else "apagada"))
+                if self.trabajo is not None:
+                    self._avisar("Nitidez %s: vale desde el próximo armado." % ("encendida" if si else "apagada"))
+                    return
+
+                def en_davinci():
+                    import ruido
+                    if not motor.resolve_abierto() or not os.path.isfile(ruido.RUTA_NODO2):
+                        return None
+                    r = motor._dvr().scriptapp("Resolve")
+                    p = r.GetProjectManager().GetCurrentProject() if r else None
+                    tl = p.GetCurrentTimeline() if p else None
+                    return ruido.encender_nodo2_linea(tl, bool(si), registro.info) if tl else None
+
+                def listo(n, error):
+                    extra = "" if error is not None or n is None else " (en la línea abierta de DaVinci: %d tomas)" % n
+                    self._avisar("Nitidez %s: el nodo 2 (UltraSharpen) %s en cada toma%s." % (
+                        "encendida" if si else "apagada", "va" if si else "no va", extra))
+                qt_kit.correr_en_hilo(self, en_davinci, listo, baja=True)
             self.ch_nitidez.toggled.connect(_nitidez_si)
             # --- Musica: el estilo y la intro (lo unico de Ajustes que queda a la vista)
             ts, ls = piezas.tarjeta("Música", "nota")

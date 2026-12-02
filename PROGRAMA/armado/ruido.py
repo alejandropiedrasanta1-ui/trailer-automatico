@@ -302,9 +302,29 @@ def capturar_nodo2(resolve, log=print):
     return info
 
 
-def nodo2_persona():
-    """El .drx con el nodo 2 de la persona (capturar_nodo2), o None. TRAILER_NODO2=0 lo apaga."""
-    if os.environ.get("TRAILER_NODO2") == "0":
+_NODO2_CACHE = {"t": 0.0, "v": True}
+
+
+def nodo2_encendido():
+    """(2-dic, la persona: «al activar eso [Ajustes > Nitidez] activa el nodo 2») El interruptor «Nitidez» (estado
+    «nitidez», encendido de fábrica) decide si va el nodo 2 de la persona. Leído del estado como mucho cada 10 s."""
+    import time
+    if os.environ.get("TRAILER_NODO2") in ("0", "1"):
+        return os.environ["TRAILER_NODO2"] == "1"
+    if time.time() - _NODO2_CACHE["t"] > 10:
+        try:
+            import motor
+            _NODO2_CACHE["v"] = motor.leer_estado().get("nitidez", True) is not False
+        except Exception:
+            _NODO2_CACHE["v"] = True
+        _NODO2_CACHE["t"] = time.time()
+    return _NODO2_CACHE["v"]
+
+
+def nodo2_persona(aunque_apagado=False):
+    """El .drx con el nodo 2 de la persona (capturar_nodo2), o None (sin guardar, o con «Nitidez» apagado salvo
+    aunque_apagado). TRAILER_NODO2=0 lo apaga."""
+    if os.environ.get("TRAILER_NODO2") == "0" or not (aunque_apagado or nodo2_encendido()):
         return None
     try:
         import drx_nodos
@@ -370,6 +390,57 @@ def aplicar_nodo2_linea(timeline, log=print):
             g.SetNodeEnabled(2, True)
             hechos += 1
     log("Nodo 2 de la persona puesto en %d tomas de video%s." % (hechos, " (%d no se dejaron)" % sin if sin else ""))
+    return hechos
+
+
+def encender_nodo2_linea(timeline, si, log=print):
+    """(2-dic, «al activar Nitidez activa el nodo 2») En la línea abierta: encendido, el nodo 2 de la persona en cada
+    toma de video (las que no lo tienen lo reciben: aplicar_nodo2_linea) y prendido; apagado, ese nodo 2 apagado (no se
+    borra: al volver a encender se prende). Devuelve cuántas tomas cambió."""
+    if timeline is None or not os.path.isfile(RUTA_NODO2):
+        return 0
+    _NODO2_CACHE.update(t=__import__("time").time(), v=bool(si))
+    etiqueta = _etiqueta_nodo2(RUTA_NODO2)
+    hechos = aplicar_nodo2_linea(timeline, lambda m: None) if si else 0
+    for t in range(1, timeline.GetTrackCount("video") + 1):
+        for it in timeline.GetItemListInTrack("video", t) or []:
+            if not es_video(it):
+                continue
+            g = it.GetNodeGraph()
+            try:
+                if g is None or int(g.GetNumNodes() or 0) < 2 or (g.GetNodeLabel(2) or "") != etiqueta:
+                    continue
+                if bool(g.GetNodeEnabled(2)) != bool(si):
+                    g.SetNodeEnabled(2, bool(si))
+                    hechos += 1
+            except Exception:
+                pass
+    log("Nitidez (nodo 2) %s en %d tomas de la línea abierta." % ("encendida" if si else "apagada", hechos))
+    return hechos
+
+
+def encender_nodo1_linea(timeline, si, log=print):
+    """(2-dic, la persona: «y este [Quitar ruido] al nodo 1») En la línea abierta: el nodo 1 de cada toma de video con la
+    reducción de ruido de DaVinci se prende o se apaga (no se borra). Devuelve cuántas tomas cambió."""
+    if timeline is None:
+        return 0
+    hechos = 0
+    for t in range(1, timeline.GetTrackCount("video") + 1):
+        for it in timeline.GetItemListInTrack("video", t) or []:
+            if not es_video(it):
+                continue
+            g = it.GetNodeGraph()
+            try:
+                if g is None or int(g.GetNumNodes() or 0) < 1:
+                    continue
+                if not any(es_de_ruido(str(x)) for x in (g.GetToolsInNode(1) or [])):
+                    continue
+                if bool(g.GetNodeEnabled(1)) != bool(si):
+                    g.SetNodeEnabled(1, bool(si))
+                    hechos += 1
+            except Exception:
+                pass
+    log("Quitar ruido (nodo 1) %s en %d tomas de la línea abierta." % ("encendido" if si else "apagado", hechos))
     return hechos
 
 

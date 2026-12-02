@@ -63,7 +63,7 @@ Item {
     // lo que hace cada interruptor, en una linea (los de Rendimiento traen su nota de Python)
     readonly property var ayuda: ({
         "igualar": "Color natural limpio en cada toma",
-        "ruido": "UltraNR en todas las tomas", "nitidez": "Media; fuerte en tomas blandas",
+        "ruido": "UltraNR en todas las tomas", "nitidez": "UltraSharpen (IA) en el nodo 2",
         "vert": "Los del celular entran al horizontal", "datos": "Momento y calidad en el archivo",
         "proxies": "En Videos › PROXIES", "cache": "DaVinci fluido al retocar",
         "rescate": "Motion Deblur en lo clave" })
