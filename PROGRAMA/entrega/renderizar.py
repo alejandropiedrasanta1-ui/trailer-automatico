@@ -315,29 +315,49 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         post, en_post = ThreadPoolExecutor(1), {}
 
         def terminar(nombre, ruta):
-            masterizar.masterizar(ruta, log)
-            masterizar.verificar_imagen(ruta, log)       # mide saturacion y luz del video final
-            try:                                         # (1.6.0) cuadros negros o congelados
-                cortes = masterizar.revisar_cortes(ruta, log)
-                if cortes:
-                    revisar_imagen[nombre] = [s for s, _, _ in cortes]
-            except Exception as ex:
-                log("Aviso: no se pudo revisar la imagen de %s (%s)" % (os.path.basename(ruta), ex))
-            try:                                         # (1.9.10) tomas boca abajo o de lado en el video YA terminado
-                import orientacion
-                giradas = orientacion.revisar_video(ruta, log)
-                if giradas:
-                    revisar_imagen[nombre] = sorted(set(revisar_imagen.get(nombre, []) + [a for a, _, _ in giradas]))
-                    al_reves[nombre] = giradas
-            except Exception as ex:
-                log("Aviso: no se pudo revisar si hay tomas al revés en %s (%s)" % (os.path.basename(ruta), ex))
-            try:                                         # (1.5.9) el oido: clics sueltos, huecos y saturacion
-                import oido
-                seg = oido.revisar_audio(ruta, log)
-                if seg:
-                    revisar_audio[nombre] = seg
-            except Exception as ex:
-                log("Aviso: no se pudo revisar el audio de %s (%s)" % (os.path.basename(ruta), ex))
+            masterizar.masterizar(ruta, log)             # primero: reescribe el audio del archivo
+
+            # (1.9.38, la persona eligio «más rápido») las tres revisiones del video ya masterizado solo LEEN el
+            # archivo y no dependen una de otra: a la vez (antes en fila; el video queda «LISTO» con la mas lenta)
+            def imagen():
+                masterizar.verificar_imagen(ruta, log)   # mide saturacion y luz del video final
+                try:                                     # (1.6.0) cuadros negros o congelados
+                    return [s for s, _, _ in (masterizar.revisar_cortes(ruta, log) or [])]
+                except Exception as ex:
+                    log("Aviso: no se pudo revisar la imagen de %s (%s)" % (os.path.basename(ruta), ex))
+                    return []
+
+            def girada():                                # (1.9.10) tomas boca abajo o de lado en el video YA terminado
+                try:
+                    import orientacion
+                    return orientacion.revisar_video(ruta, log) or []
+                except Exception as ex:
+                    log("Aviso: no se pudo revisar si hay tomas al revés en %s (%s)" % (os.path.basename(ruta), ex))
+                    return []
+
+            def audio():                                 # (1.5.9) el oido: clics sueltos, huecos y saturacion
+                try:
+                    import oido
+                    return oido.revisar_audio(ruta, log) or []
+                except Exception as ex:
+                    log("Aviso: no se pudo revisar el audio de %s (%s)" % (os.path.basename(ruta), ex))
+                    return []
+            a_la_vez = 3
+            try:                                         # PC humilde (modo liviano): en fila, como antes
+                import rendimiento
+                if rendimiento.liviano():
+                    a_la_vez = 1
+            except Exception:
+                pass
+            with ThreadPoolExecutor(a_la_vez, thread_name_prefix="revisar_final") as tres:
+                f_img, f_gir, f_aud = tres.submit(imagen), tres.submit(girada), tres.submit(audio)
+                cortes, giradas, seg = f_img.result(), f_gir.result(), f_aud.result()
+            if cortes or giradas:
+                revisar_imagen[nombre] = sorted(set(cortes + [a for a, _, _ in giradas]))
+            if giradas:
+                al_reves[nombre] = giradas
+            if seg:
+                revisar_audio[nombre] = seg
             log("LISTO: %s ya está terminado en su carpeta." % os.path.basename(ruta))
 
         def recoger():
