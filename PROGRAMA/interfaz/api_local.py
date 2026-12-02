@@ -347,6 +347,211 @@ def material(carpetas):
     return _y_foto(hacer)
 
 
+# ------------------------------------------------------------------- (2-dic) más control: ajustes, plantillas, DaVinci
+# La persona: «sigue mejorando para que tenga más control a todo el programa». Lo mismo que se hace en la ventana:
+# Ajustes, los datos del evento, las plantillas, abrir en DaVinci y renderizar lo editado. Con un armado en marcha no
+# se cambia nada (lo leería a medias); la API no se puede apagar a sí misma.
+NO_TOCAR = {"api"}
+
+
+def _ocupado(v):
+    return {"ok": False, "motivo": "hay un trabajo en marcha: espera a que termine (herramienta «esperar»)"} \
+        if v.trabajo is not None else None
+
+
+def ajustes():
+    v = _SERVIDOR["ventana"]
+
+    def leer():
+        d = v._datos_ajustes()
+        modo = v._datos_modo_horizontal() if hasattr(v, "_datos_modo_horizontal") else {}
+        return {"interruptores": {x["clave"]: {"texto": x["texto"], "si": x["si"]}
+                                  for x in (d.get("interruptores") or []) + (d.get("rendimiento") or [])},
+                "ruido": d.get("ruido"),
+                "voz_original": {x["clave"]: x["si"] for x in d.get("voz") or []},
+                "versiones": v._versiones(), "versiones_verticales": v._versiones_v(),
+                "evento": {"nombre": v.e_nombre.text(), "tipo": v.c_tipo.currentData(),
+                           "tipos": [v.c_tipo.itemData(i) for i in range(v.c_tipo.count())],
+                           "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text()},
+                "horizontal": {"modo": modo.get("modo"), "elegidas": modo.get("pl") or []}}
+    return _en_ventana(leer)
+
+
+def cambiar_ajustes(interruptores=None, ruido=None, voz=None, versiones=None, vertical=None):
+    v = _SERVIDOR["ventana"]
+    validas = set()
+    try:
+        import motor
+        validas = set(motor.VERSIONES)
+    except Exception:
+        pass
+
+    def hacer():
+        if _ocupado(v):
+            return _ocupado(v)
+        hechos, malos = [], []
+        acc = v._acciones_ajustes()
+        for k, si in (interruptores or {}).items():
+            if k in NO_TOCAR:
+                malos.append("%s (la API no se apaga a sí misma)" % k)
+                continue
+            try:
+                acc["interruptor"]({"clave": k, "si": bool(si)})
+                hechos.append("%s=%s" % (k, "sí" if si else "no"))
+            except KeyError:
+                malos.append("%s (no existe)" % k)
+        if ruido is not None:
+            v.s_ruido.setValue(max(0, min(100, int(ruido))))
+            hechos.append("ruido=%d" % v.s_ruido.value())
+        for k, si in (voz or {}).items():
+            if k in v.ch_voz:
+                v.ch_voz[k].setChecked(bool(si))
+                hechos.append("voz %s=%s" % (k, "sí" if si else "no"))
+            else:
+                malos.append("voz %s (no existe)" % k)
+        for pills, quiero, nombre in ((v.pills, versiones, "versiones"), (v.pills_v, vertical, "verticales")):
+            if quiero is None:
+                continue
+            fuera = [x for x in quiero if validas and x not in validas]
+            if fuera:
+                malos.append("%s no válidas: %s" % (nombre, fuera))
+                continue
+            for k, b in pills.items():
+                b.setChecked(k in quiero)
+            hechos.append("%s=%s" % (nombre, quiero))
+        if hechos:
+            v._guardar()                               # queda en el estado, como al pulsar ▶
+        return {"ok": not malos, "hecho": hechos, "no": malos}
+    return _y_foto(hacer)
+
+
+def datos_evento(nombre=None, tipo=None, frase=None, tarjeta_final=None):
+    v = _SERVIDOR["ventana"]
+
+    def hacer():
+        if _ocupado(v):
+            return _ocupado(v)
+        if tipo is not None:
+            claves = [v.c_tipo.itemData(i) for i in range(v.c_tipo.count())]
+            if tipo not in claves:
+                return {"ok": False, "motivo": "tipo no válido: %s (valen %s)" % (tipo, claves)}
+            i = claves.index(tipo)
+            v.c_tipo.setCurrentIndex(i)
+            try:
+                v.seg_tipo.poner(i)
+            except Exception:
+                pass
+        for campo, valor in ((v.e_nombre, nombre), (v.e_frase, frase), (v.e_fecha, tarjeta_final)):
+            if valor is not None:
+                campo.setText(str(valor).strip())
+        v._guardar()
+        return {"ok": True, "evento": {"nombre": v.e_nombre.text(), "tipo": v.c_tipo.currentData(),
+                                       "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text()}}
+    return _y_foto(hacer)
+
+
+def plantillas():
+    v = _SERVIDOR["ventana"]
+
+    def leer():
+        h = v._datos_modo_horizontal() if hasattr(v, "_datos_modo_horizontal") else {}
+        pl = getattr(v, "plantillas", None)
+        import motor
+        return {"horizontal": {"modo": h.get("modo"), "elegidas": h.get("pl") or [],
+                               "disponibles": [{"clave": f[0], "nombre": f[1], "dura_y_pesa": f[2]}
+                                               for f in h.get("plantillas") or []]},
+                "vertical": {"categoria": motor.categoria_plantillas(v.est),
+                             "marcadas": sorted(getattr(pl, "marcadas", None) or []),
+                             "disponibles": [i.get("nombre") for i in getattr(pl, "infos", None) or []]}}
+    return _en_ventana(leer)
+
+
+def elegir_plantillas(modo=None, horizontal=None, verticales=None, categoria=None):
+    v = _SERVIDOR["ventana"]
+
+    def hacer():
+        if _ocupado(v):
+            return _ocupado(v)
+        hechos = []
+        if categoria is not None:
+            if categoria not in ("xv", "boda"):
+                return {"ok": False, "motivo": "categoría: xv o boda"}
+            v._categoria_plantillas(categoria)
+            hechos.append("categoria=%s" % categoria)
+        if modo is not None or horizontal is not None:
+            actual = v._datos_modo_horizontal()
+            m = modo or actual.get("modo") or "auto"
+            if m not in ("auto", "plantilla", "ambos"):
+                return {"ok": False, "motivo": "modo: auto, plantilla o ambos"}
+            claves = {f[0] for f in actual.get("plantillas") or []}
+            pl = list(horizontal if horizontal is not None else actual.get("pl") or [])
+            fuera = [c for c in pl if c not in claves]
+            if fuera:
+                return {"ok": False, "motivo": "plantillas horizontales que no existen: %s (hay %s)" % (fuera, sorted(claves))}
+            if m != "auto" and not pl:
+                return {"ok": False, "motivo": "con «%s» elige al menos una plantilla horizontal" % m}
+            v._poner_modo_horizontal(m, pl)
+            hechos.append("horizontal=%s %s" % (m, pl))
+        if verticales is not None:
+            disp = {i.get("nombre") for i in getattr(v.plantillas, "infos", None) or []}
+            fuera = [n for n in verticales if n not in disp]
+            if fuera:
+                return {"ok": False, "motivo": "verticales que no existen en la categoría: %s" % fuera}
+            v.plantillas.elegidas(sorted(verticales))
+            v._plantillas_elegidas(sorted(verticales))
+            hechos.append("verticales=%s" % sorted(verticales))
+        return {"ok": True, "hecho": hechos}
+    return _y_foto(hacer)
+
+
+def abrir_en_davinci(video):
+    import motor
+    v = _SERVIDOR["ventana"]
+    ev = motor.leer_estado().get("evento")
+    editables = motor.videos_editables(ev) if ev else []
+
+    def hacer():
+        if _ocupado(v):
+            return _ocupado(v)
+        if editables and video not in editables:
+            return {"ok": False, "motivo": "ese video no está: %s" % editables}
+        v._editar_en_davinci(video=video or None)
+        return {"ok": True, "mensaje": "abriendo en DaVinci %s" % (video or "la línea del evento")}
+    return _y_foto(hacer)
+
+
+def renderizar_editado(videos=None):
+    import motor
+    v = _SERVIDOR["ventana"]
+    ev = motor.leer_estado().get("evento")
+    editables = motor.videos_editables(ev) if ev else []
+    elegidos = list(videos or editables)
+
+    def hacer():
+        if _ocupado(v):
+            return _ocupado(v)
+        if not ev:
+            return {"ok": False, "motivo": "todavía no hay ningún evento armado"}
+        fuera = [x for x in elegidos if editables and x not in editables]
+        if fuera or not elegidos:
+            return {"ok": False, "motivo": "videos que se pueden renderizar: %s" % editables}
+        v._renderizar_editado(elegidos=elegidos)
+        return {"ok": v.trabajo is not None, "mensaje": "renderizando lo editado: %s" % elegidos}
+    return _y_foto(hacer)
+
+
+def abrir_carpeta():
+    import motor
+    ev = motor.leer_estado().get("evento")
+    if not ev:
+        return {"ok": False, "motivo": "todavía no hay ningún evento"}
+    d = rutas.carpeta_terminado(ev)
+    if not os.path.isdir(d):
+        return {"ok": False, "motivo": "aún no existe: %s" % d}
+    rutas.abrir(d)
+    return {"ok": True, "carpeta": d}
+
+
 ESPERAR_MAX_S = 600
 
 
@@ -383,7 +588,11 @@ def videos():
                 out.append({"archivo": p, "mb": round(os.path.getsize(p) / 1e6, 1)})
     except OSError:
         pass
-    return {"evento": ev, "carpeta": d, "videos": out}
+    try:
+        editables = motor.videos_editables(ev)
+    except Exception:
+        editables = []
+    return {"evento": ev, "carpeta": d, "videos": out, "editables": editables}
 
 
 # --------------------------------------------------------------------------------------------------- MCP (tools)
@@ -413,7 +622,42 @@ HERRAMIENTAS = [
      "inputSchema": {"type": "object", "properties": {"segundos": {"type": "integer", "default": 120}}}},
     {"name": "registro", "description": "Las últimas líneas del registro del programa (qué hizo y cuánto tardó cada paso).",
      "inputSchema": {"type": "object", "properties": {"lineas": {"type": "integer", "default": 80}}}},
-    {"name": "videos", "description": "Los videos terminados del evento actual (ruta y tamaño).",
+    {"name": "videos", "description": "Los videos terminados del evento actual (ruta y tamaño) y los que se pueden "
+     "abrir en DaVinci o renderizar de nuevo («editables»).", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "ajustes", "description": "Lee todos los ajustes: interruptores (igualar, ruido, nitidez, vert, datos, 4k, "
+     "rescate, proxies, cache, liberar, api), nivel de ruido, voz original por versión, duraciones elegidas, datos del "
+     "evento y modo horizontal.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "cambiar_ajustes", "description": "Cambia ajustes como en la ventana (no con un trabajo en marcha). "
+     "Ejemplo: {\"interruptores\": {\"4k\": true, \"nitidez\": false}, \"ruido\": 60, \"voz\": {\"15min\": true}, "
+     "\"versiones\": [\"1min\", \"15min\"], \"vertical\": [\"1min\"]}. La API no se puede apagar desde aquí.",
+     "inputSchema": {"type": "object", "properties": {
+         "interruptores": {"type": "object", "additionalProperties": {"type": "boolean"}},
+         "ruido": {"type": "integer", "minimum": 0, "maximum": 100},
+         "voz": {"type": "object", "additionalProperties": {"type": "boolean"}},
+         "versiones": {"type": "array", "items": {"type": "string"}},
+         "vertical": {"type": "array", "items": {"type": "string"}}}}},
+    {"name": "datos_evento", "description": "Pone los datos del evento: nombre(s) de la festejada o los novios, tipo "
+     "(xv o boda), frase bajo el nombre y texto de la tarjeta final. Lo vacío no cambia.",
+     "inputSchema": {"type": "object", "properties": {"nombre": {"type": "string"}, "tipo": {"type": "string"},
+                                                      "frase": {"type": "string"},
+                                                      "tarjeta_final": {"type": "string"}}}},
+    {"name": "plantillas", "description": "Las plantillas: horizontales (modo auto, plantilla o ambos y cuáles van) y "
+     "verticales (categoría xv o boda, marcadas y disponibles).", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "elegir_plantillas", "description": "Elige plantillas (no con un trabajo en marcha). modo: «auto» (el "
+     "programa edita a las duraciones), «plantilla» (solo las elegidas) o «ambos». horizontal: claves de "
+     "«plantillas» (p2 = Denis e Iris, t:<nombre>, l:<nombre>). verticales: nombres. categoria: xv o boda.",
+     "inputSchema": {"type": "object", "properties": {
+         "modo": {"type": "string", "enum": ["auto", "plantilla", "ambos"]},
+         "horizontal": {"type": "array", "items": {"type": "string"}},
+         "verticales": {"type": "array", "items": {"type": "string"}},
+         "categoria": {"type": "string", "enum": ["xv", "boda"]}}}},
+    {"name": "abrir_en_davinci", "description": "Abre en DaVinci, en Edición, el proyecto de UN video ya armado para "
+     "retocarlo (nombre de «videos» > editables).", "inputSchema": {"type": "object", "properties": {
+         "video": {"type": "string"}}, "required": ["video"]}},
+    {"name": "renderizar_editado", "description": "Saca de nuevo los videos con lo retocado a mano en DaVinci, sin "
+     "volver a armar (sin «videos»: todos los editables).", "inputSchema": {"type": "object", "properties": {
+         "videos": {"type": "array", "items": {"type": "string"}}}}},
+    {"name": "abrir_carpeta", "description": "Abre en el Explorador la carpeta de los videos terminados del evento.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
 
@@ -436,6 +680,23 @@ def _llamar(nombre, args):
         return {"lineas": _ultimas_lineas(max(1, min(1000, int(args.get("lineas") or 80))))}
     if nombre == "videos":
         return videos()
+    if nombre == "ajustes":
+        return ajustes()
+    if nombre == "cambiar_ajustes":
+        return cambiar_ajustes(args.get("interruptores"), args.get("ruido"), args.get("voz"), args.get("versiones"),
+                               args.get("vertical"))
+    if nombre == "datos_evento":
+        return datos_evento(args.get("nombre"), args.get("tipo"), args.get("frase"), args.get("tarjeta_final"))
+    if nombre == "plantillas":
+        return plantillas()
+    if nombre == "elegir_plantillas":
+        return elegir_plantillas(args.get("modo"), args.get("horizontal"), args.get("verticales"), args.get("categoria"))
+    if nombre == "abrir_en_davinci":
+        return abrir_en_davinci(args.get("video"))
+    if nombre == "renderizar_editado":
+        return renderizar_editado(args.get("videos"))
+    if nombre == "abrir_carpeta":
+        return abrir_carpeta()
     raise KeyError(nombre)
 
 
@@ -520,6 +781,10 @@ class _Manejador(BaseHTTPRequestHandler):
                 return self._responder(200, {"lineas": _ultimas_lineas(int((q.get("lineas") or ["80"])[0]))})
             if u.path == "/api/videos":
                 return self._responder(200, videos())
+            if u.path == "/api/ajustes":
+                return self._responder(200, ajustes())
+            if u.path == "/api/plantillas":
+                return self._responder(200, plantillas())
             if u.path == "/mcp":
                 return self._responder(405, {"error": "este servidor MCP no abre un flujo SSE: usa POST"})
             return self._responder(404, {"error": "no existe", "rutas": ["/api/estado", "/api/armar", "/api/continuar",
@@ -551,6 +816,11 @@ class _Manejador(BaseHTTPRequestHandler):
                 return self._responder(200, cancelar())
             if u.path == "/api/material":
                 return self._responder(200, material(cuerpo.get("carpetas")))
+            if u.path in ("/api/ajustes", "/api/plantillas", "/api/datos_evento", "/api/abrir_en_davinci",
+                          "/api/renderizar_editado", "/api/abrir_carpeta"):
+                nombre = {"/api/ajustes": "cambiar_ajustes", "/api/plantillas": "elegir_plantillas"}.get(
+                    u.path, u.path.rsplit("/", 1)[1])
+                return self._responder(200, _llamar(nombre, cuerpo))
             return self._responder(404, {"error": "no existe"})
         except Exception as ex:
             return self._responder(500, {"error": str(ex)})
