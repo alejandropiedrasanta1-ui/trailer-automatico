@@ -539,6 +539,16 @@ def importar(ruta, nombre=None, log=print, seccion=None, destino=None):
                            capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
         if not os.path.exists(musica) or os.path.getsize(musica) < 1000:
             log("Aviso: no se pudo sacar la música de %s: la plantilla queda sin su canción." % os.path.basename(ruta))
+        else:
+            try:                                     # (2-dic) hasta donde suena de verdad (TikTok: ~1 min)
+                info["musica_hasta"], info["musica_hasta_de"] = fin_de_musica(musica), os.path.getsize(musica)
+                if musica_cortada(info):
+                    h = float(info["musica_hasta"])
+                    log("Aviso: la música de esta plantilla deja de sonar en %d:%02d de %d:%02d (un video bajado de "
+                        "TikTok trae solo ~1 min de la canción): al armar, lo que falta lo llevan canciones del "
+                        "programa, con los cortes a su ritmo." % (h // 60, h % 60, info["dur"] // 60, info["dur"] % 60))
+            except Exception:
+                pass
     # portada: el medio del plano mas largo
     largo = max(info["planos"], key=lambda p: p["dur"]) if info["planos"] else {"ini": 0, "dur": 0}
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "%.2f" % (largo["ini"] + largo["dur"] / 2), "-i", ruta,
@@ -556,6 +566,60 @@ def importar(ruta, nombre=None, log=print, seccion=None, destino=None):
                   for e in ("corte", "destello", "fundido", "negro") if any(p["entra"] == e for p in info["planos"])),
         "; final con logo de %.1f s" % info["final"] if info["final"] else ""))
     return info
+
+
+# (2-dic, la persona: «la música se cortó y ya no hay música»; MEDIDO en su HORIZONTAL 3, bajada de TikTok con
+# ssstik.io: la referencia suena de 0 a 61 s y luego 153 s de SILENCIO DIGITAL —TikTok solo deja ~1 min de la canción—
+# y el video salió mudo desde el minuto) hasta dónde suena de verdad la música de la plantilla. armar_ref sigue desde
+# ahí con canciones del programa (_musica_que_falta) y lleva los cortes de esa parte a su ritmo.
+MUSICA_SILENCIO_DB = -45.0     # por debajo de esto (cada 0,1 s) ya no suena nada
+MUSICA_CORTADA_S = 4.0         # una música que acaba antes que el video por más que esto está cortada
+
+
+def fin_de_musica(ruta):
+    """El segundo en que deja de sonar la música del archivo (lo de después, bajo MUSICA_SILENCIO_DB), o None."""
+    import numpy as np
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", ruta, "-vn", "-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
+                       capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
+    a = np.frombuffer(r.stdout, np.float32)
+    paso = 800                                               # 0,1 s a 8000 Hz
+    n = len(a) // paso
+    if n < 10:
+        return None
+    db = 20.0 * np.log10(np.sqrt((a[:n * paso].reshape(n, paso).astype(np.float64) ** 2).mean(1)) + 1e-9)
+    suena = np.nonzero(db > MUSICA_SILENCIO_DB)[0]
+    return round(float(suena[-1] + 1) * 0.1, 2) if len(suena) else 0.0
+
+
+def musica_hasta(info, log=None):
+    """Hasta dónde suena la música de la plantilla (s), o None si no tiene. Se mide una vez y queda en su info
+    («musica_hasta», con el tamaño del archivo medido)."""
+    musica = os.path.join(info.get("carpeta") or "", "musica.m4a")
+    if not info.get("carpeta") or not os.path.exists(musica):
+        return None
+    clave = os.path.getsize(musica)
+    if info.get("musica_hasta_de") == clave and info.get("musica_hasta") is not None:
+        return float(info["musica_hasta"])
+    try:
+        hasta = fin_de_musica(musica)
+    except Exception as ex:
+        if log:
+            log("Aviso: no se pudo medir hasta dónde suena la música de «%s» (%s)." % (info.get("nombre") or "", ex))
+        return None
+    if hasta is None:
+        return None
+    info["musica_hasta"], info["musica_hasta_de"] = hasta, clave
+    try:
+        _guardar_info(info)
+    except Exception:
+        pass
+    return hasta
+
+
+def musica_cortada(info):
+    """¿La música de la plantilla acaba antes que su video (más de MUSICA_CORTADA_S)?"""
+    h = info.get("musica_hasta")
+    return h is not None and float(h) < float(info.get("dur") or 0.0) - MUSICA_CORTADA_S
 
 
 LARGO_DESDE_S = 300.0          # (30-nov) una plantilla de mas de 5 min es de las de 15 a 30 min (seccion «largo»)

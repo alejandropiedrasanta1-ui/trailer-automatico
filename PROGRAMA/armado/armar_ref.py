@@ -16,6 +16,7 @@ musica y su forma de cambiar de plano; las tomas, las del evento.
   5. RENDER en cola como las demas (VIDEO FINAL PLANTILLA N.mov): renderizar.py lo saca y lo masteriza a -14 LUFS.
 """
 import json
+import math
 import os
 import re
 import time
@@ -244,6 +245,15 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                 n_var, "" if n_var == 1 else "s", "" if n_var == 1 else "s"))
     except Exception as ex:
         log("  plantilla: no se pudo variar por imagen (%s)" % ex)
+    elegir_tomas.plan = plan                         # (2-dic) para la emoción de los lentos (_elegir_lentos)
+    elegir_tomas.paso_calidad = g.get("PASO_CALIDAD", 0.5)
+    try:                                             # (2-dic, «le falta más emoción») lo más emotivo de cada momento
+        n_emo, e_antes, e_ahora = emocionar(plan, elegidas, huecos, momento_de, fps, rng, calcados)
+        if n_emo:
+            log("  plantilla: %d toma%s cambiada%s por otra más emotiva del mismo momento (emoción media %.2f → %.2f)."
+                % (n_emo, "" if n_emo == 1 else "s", "" if n_emo == 1 else "s", e_antes, e_ahora))
+    except Exception as ex:
+        log("  plantilla: no se pudo buscar lo más emotivo (%s)" % ex)
     elegir_tomas.fotos = {}
     try:                                             # (1.9.10) 1 a 3 fotos del evento, solo si el evento trae fotos
         # (30-nov) calcada la referencia, las fotos son las que ELLA tiene (calcar.fotos), no 3 repartidas
@@ -738,6 +748,167 @@ def variar(plan, elegidas, huecos, momento_de, fps, rng, fijos=()):
     return n
 
 
+# (2-dic, la persona viendo su Plantilla 3: «los momentos no son los mejores, le falta más emoción») El planificador
+# reparte las tomas por largo y calidad; la emoción (caras de HSEmotion, aplausos y gritos, el vals, el abrazo, el beso,
+# la festejada) apenas pesaba en una plantilla. Ahora cada hueco que no se calcó de la referencia busca, en SU momento,
+# un tramo bastante más emotivo que siga pareciéndose a su plano, y los lentos van en lo más emotivo.
+EMO_CLAVES = {"vals": 1.0, "primer baile": 1.0, "beso": 1.0, "llanto": 1.0, "abrazo": 0.9, "sorpresa": 0.9,
+              "anillos": 0.8, "entrada": 0.8, "brindis": 0.7, "bendicion": 0.7, "baile": 0.6, "pastel": 0.6}
+EMOCION_GANA = 0.35            # lo que tiene que ganar la otra toma para cambiarla
+EMOCION_PARECIDO = 0.5         # puntos de parecido a la referencia que se pueden perder a cambio
+EMOCION_USOS = 2               # como mucho así de veces la misma toma en la plantilla (build_trailers.MAX_USOS_TOMA)
+EMOCION_PASO_S = 1.0           # cada cuánto se prueba un inicio dentro de los tramos buenos
+EMOCION_CALIDAD = 0.15         # calidad (Planificador.puntaje, 0-1,2) que se puede perder a cambio
+EMOCION_OTRO_MOMENTO = 0.25    # una toma de otro momento del día en el hueco cuenta así de menos (se cambia antes)
+EMOCION_GENTE = 0.6            # (VISTO en la hoja antes/después) la otra toma tiene que tener gente (ia_tomas «gente»):
+#                                el sonido de la fiesta subía la «emoción» de la pista de baile VACÍA
+DETALLE_ETIQ = {"mesa", "pastel", "detalle", "zapatos", "anillos", "flores", "decoracion", "letras", "dulces"}
+GENTE_ETIQ = {"grupo", "baile", "vals", "beso", "abrazo", "novios", "festejada", "chambelanes"}
+
+
+def _gente(item, ini, dur):
+    """Cuánta gente se ve en el tramo (ia_tomas «gente», 0-1), o None si no se sabe."""
+    ia = (item or {}).get("ia_tomas") or {}
+    serie, paso = ia.get("gente") or [], float(ia.get("paso") or 2.0)
+    i0 = max(0, int(float(ini or 0.0) / paso))
+    v = [x for x in serie[i0:max(i0 + 1, int((float(ini or 0.0) + float(dur or 0.0)) / paso) + 1)] if x is not None]
+    return sum(v) / len(v) if v else None
+
+
+def _hueco_detalle(hueco):
+    """(VISTO en la HORIZONTAL 3: su principio son DETALLES —el retrato en el caballete, la mesa de dulces con el
+    «15», el pastel con las letras del nombre—) un plano de la referencia sin gente: ahí no se busca emoción."""
+    et = set(hueco.get("etiquetas") or [])
+    return (bool(et & DETALLE_ETIQ) and not et & GENTE_ETIQ) or float(hueco.get("gente_clip", 1.0) or 0.0) < 0.5
+
+
+def _emocion_tramo(plan, item, ini, dur):
+    """Cuánto emociona el tramo [ini, ini + dur] de una toma (0 a ~3,5): caras (ia_tomas «emo»), momento clave cerca
+    («clave»), belleza (CLIP + LAION, «nota»), el sonido (Planificador.emocion: aplausos, gritos, lo que dijo el oído)
+    y la festejada."""
+    ia = (item or {}).get("ia_tomas") or {}
+    paso = float(ia.get("paso") or 2.0)
+    a, b = float(ini or 0.0), float(ini or 0.0) + float(dur or 0.0)
+
+    def ventana(serie, p):
+        if not serie:
+            return []
+        i0 = max(0, int(a / p))
+        return [x for x in serie[i0:max(i0 + 1, int(b / p) + 1)] if x is not None]
+    emo = max(ventana(ia.get("emo"), paso) or [0.0])
+    notas = ventana(ia.get("nota"), paso)
+    belleza = max(0.0, min(1.0, (sum(notas) / len(notas) - 4.3) / 0.8)) if notas else 0.4
+    clave = max([EMO_CLAVES.get(str(c[1]).lower(), 0.3) * float(c[2]) for c in ia.get("clave") or []
+                 if len(c) >= 3 and a - 1.0 <= float(c[0]) <= b + 1.0] or [0.0])
+    audio = 0.0
+    if plan is not None and hasattr(plan, "emocion") and item.get("ruta"):
+        try:
+            pc = float(getattr(elegir_tomas, "paso_calidad", 0.5) or 0.5)
+            s = ventana(plan.emocion(item), pc)
+            audio = sum(s) / len(s) if s else 0.0
+        except Exception:
+            audio = 0.0
+    return emo + 0.3 * audio + 0.6 * belleza + clave + (0.45 if item.get("prota") else 0.0)
+
+
+def emocionar(plan, elegidas, huecos, momento_de, fps, rng, fijos=()):
+    """Cambia en su sitio las tomas por otra de su momento bastante más emotiva (EMOCION_GANA) que no pierda el parecido
+    con su plano de la referencia (EMOCION_PARECIDO) ni se vea igual a las de al lado. Devuelve (cambios, emoción media
+    antes, después)."""
+    import plantilla_ref
+    if plan is None:
+        return 0, 0.0, 0.0
+    # (MEDIDO en el XV 21-nov: sus 26 videos ya estaban TODOS en los 74 huecos) como en el resto del programa, otra
+    # parte de una toma ya usada vale si queda a OTRA_PARTE_S de lo usado y la toma no pasa de EMOCION_USOS
+    usos = {}
+    for j, e in enumerate(elegidas):
+        if e[0].get("ruta"):
+            usos.setdefault(e[0]["ruta"], []).append((j, float(e[1] or 0.0)))
+
+    # con poco material cada toma sale más veces (otras partes): el tope es su parte justa (huecos ÷ videos). (VISTO:
+    # con el tope en lo que ya había, el plano general fijo de la pista —16 usos— se llevaba aún más huecos)
+    n_vids = len([v for v in getattr(plan, "vids", None) or [] if v.get("tipo") != "dron"]) or 1
+    tope = max(EMOCION_USOS, int(math.ceil(len(elegidas) / float(n_vids)))) + 1
+
+    def libre(ruta, ini_p, i):
+        """Otra parte de la MISMA toma del hueco no suma usos; otra toma, solo si no pasa su parte justa."""
+        otros = [u for j, u in usos.get(ruta, []) if j != i]
+        misma = ruta == (elegidas[i][0] or {}).get("ruta")
+        return (misma or len(otros) < tope) and all(abs(ini_p - u) >= OTRA_PARTE_S for u in otros)
+    antes = [_emocion_tramo(plan, e[0], e[1], e[2]) for e in elegidas]
+    ahora = list(antes)
+    con_clip = hasattr(plan, "clip_en")
+    n = 0
+    for i, (it, ini, dur) in enumerate(list(elegidas)):
+        if i in fijos or i >= len(huecos) or it.get("tipo") in ("dron", "foto") or not it.get("ruta"):
+            continue
+        if _hueco_detalle(huecos[i]):
+            continue
+        m = momento_de[i] if i < len(momento_de) else None
+        if m is None:
+            continue
+        ref = [e for e in huecos[i].get("etiquetas") or [] if PESO_ETIQUETA.get(e)]
+        hc = plantilla_ref.clip_de(huecos[i])
+        parecido = puntos_parecido(ref, it) + _puntos_clip(hc, plan, it, ini, dur)
+        cerca = []
+        if con_clip:
+            for e in elegidas[max(0, i - VARIEDAD_VENTANA):i]:
+                h = plan.clip_en(e[0], float(e[1] or 0.0) + e[2] / 2.0)
+                if h is not None:
+                    cerca.append(h)
+        # (MEDIDO: tras elegir, plan.zona ya no da nada —cada toma llegó a su tope de usos—) los tramos buenos de cada
+        # toma de ese momento (plan.utiles: sin lo que se ve mal), cada EMOCION_PASO_S, con calidad no peor
+        try:
+            cal_ahora = plan.puntaje(it, ini, dur)
+        except Exception:
+            cal_ahora = 0.0
+        de_su_momento = (plan.momento_en(it, ini + dur / 2.0) if hasattr(plan, "momento_en") else m) == m
+        base = ahora[i] - (0.0 if de_su_momento else EMOCION_OTRO_MOMENTO)
+        mejor = None
+        for v in getattr(plan, "vids", None) or []:
+            if v.get("tipo") == "dron" or v.get("ladeada") or not v.get("ruta"):
+                continue
+            if not (v.get("momento") == m or any(mm == m for _a, _b, mm in v.get("tramos") or [])):
+                continue
+            try:
+                buenos = plan.utiles(v, [m])
+            except Exception:
+                continue
+            for a_u, b_u in buenos:
+                ini_p = a_u
+                while ini_p + dur <= b_u:
+                    cand_t, ini_p = ini_p, ini_p + EMOCION_PASO_S
+                    if not libre(v["ruta"], cand_t, i):
+                        continue
+                    sc = _emocion_tramo(plan, v, cand_t, dur)
+                    if sc < base + EMOCION_GANA or (mejor is not None and sc <= mejor[0]):
+                        continue
+                    gente = _gente(v, cand_t, dur)
+                    if gente is not None and gente < EMOCION_GENTE:
+                        continue
+                    try:
+                        if plan.puntaje(v, cand_t, dur) < cal_ahora - EMOCION_CALIDAD:
+                            continue
+                    except Exception:
+                        pass
+                    if puntos_parecido(ref, v) + _puntos_clip(hc, plan, v, cand_t, dur) < parecido - EMOCION_PARECIDO:
+                        continue
+                    if cerca:
+                        hp = plan.clip_en(v, cand_t + dur / 2.0)
+                        if hp is not None and max(float(hp @ o) for o in cerca) >= VARIEDAD_CLIP:
+                            continue
+                    mejor = (sc, {"item": v, "ini": cand_t})
+        if mejor is None:
+            continue
+        usos[it.get("ruta")] = [(j, u) for j, u in usos.get(it.get("ruta"), []) if j != i]
+        elegidas[i] = (mejor[1]["item"], float(mejor[1].get("ini") or 0.0), dur)
+        usos.setdefault(mejor[1]["item"]["ruta"], []).append((i, elegidas[i][1]))
+        ahora[i] = mejor[0]
+        n += 1
+    k = float(len(elegidas) or 1)
+    return n, sum(antes) / k, sum(ahora) / k
+
+
 def parecerse(plan, elegidas, huecos, momento_de, fps, rng):
     """Cambia en su sitio las tomas de los huecos que no muestran lo que su plano de la referencia. Devuelve una linea
     por cambio («hueco 3: anillos, detalle»). No toca las aéreas que puso _poner_dron ni repite una toma ya usada.
@@ -1100,12 +1271,20 @@ def _medir_vertical(elegidas, info, lentos, analisis, tipo_evento, log):
 
 
 def _elegir_lentos(elegidas, info, medidas):
-    """Los planos en camara lenta: huecos largos (no el primero), los de toma mas firme, 1 de cada 4 como mucho."""
+    """Los planos en camara lenta: huecos largos (no el primero), 1 de cada 4 como mucho. (2-dic, «le falta más
+    emoción») de los más firmes (el 60 % con menos temblor), los MÁS EMOTIVOS (_emocion_tramo); antes, solo los firmes."""
     cand = [k for k, (_e, h) in enumerate(zip(elegidas, info["planos"]))
             if k > 0 and medidas[k] and float(h["fin"]) - float(h["ini"]) >= LENTO_MIN_S
             and (_e[0].get("tipo") != "foto")]
     cand.sort(key=lambda k: medidas[k].get("antes") or 0)
-    return set(cand[:int(round(len(info["planos"]) * LENTO_PARTE))])
+    n = int(round(len(info["planos"]) * LENTO_PARTE))
+    firmes = cand[:max(n, int(len(cand) * 0.6))]
+    plan = getattr(elegir_tomas, "plan", None)
+    try:
+        firmes.sort(key=lambda k: -_emocion_tramo(plan, elegidas[k][0], elegidas[k][1], elegidas[k][2]))
+    except Exception:
+        pass
+    return set(firmes[:n])
 
 
 def _poner_lento(resolve, x):
@@ -1294,6 +1473,232 @@ def _transicion_pack(item, rol, dur):
         return False
 
 
+# ---- (2-dic) la música de la plantilla que se CORTA antes que el video ---------------------------------------------
+# La persona (2-dic, su Plantilla 3, bajada de TikTok): «la música se cortó y ya no hay música, los cortes no están bien
+# hechos». MEDIDO: la referencia suena de 0 a 61 s y luego 153 s de silencio digital (plantilla_ref.musica_hasta); el
+# video salió mudo desde el minuto y los cortes de esa parte iban al ritmo de una canción que no tenemos. Ahora suena la
+# de la plantilla hasta donde llega y siguen canciones del programa (musica_propia, del estilo del tipo de evento),
+# encadenadas: la primera desde su principio y la ÚLTIMA acabando con su final natural justo al terminar el video
+# (como el resto del programa); y los cortes de esa parte se llevan al golpe más cercano de la canción nueva.
+RELLENO_ENTRA_S = 0.5           # la canción entra este tanto antes de que se apague la de la plantilla...
+RELLENO_SALE_S = 0.8            # ...que se apaga en su último tramo (el corte de TikTok es en seco)
+RELLENO_CRUCE_S = 2.0           # cruce entre dos canciones del programa
+RELLENO_COLA_MIN_S = 20.0       # una canción del programa no entra para sonar menos que esto
+RELLENO_TARDE_MAX_S = 15.0      # una sola canción puede empezar hasta así de adentro para acabar con su final
+RELLENO_LENTO_S = 2.6           # planos de media así de largos o más en esa parte: canción romántica
+GOLPE_TOL_S = 0.25              # un corte se lleva al golpe si está a esto o menos
+GOLPE_PLANO_MIN_S = 0.5         # ningún plano queda más corto que esto al moverlo
+
+
+def _papel_relleno(info, hasta):
+    """El papel de la canción que sigue (musica_propia): «romantica» si esa parte va lenta (planos largos), si no
+    «fiesta» o «epica» según el momento que muestra la plantilla ahí (info «estructura»)."""
+    planos = [p for p in info.get("planos") or [] if float(p["ini"]) >= hasta - 0.5]
+    media = sum(float(p["dur"]) for p in planos) / len(planos) if planos else 3.0
+    if media >= RELLENO_LENTO_S:
+        return "romantica"
+    mom = next((e.get("momento") for e in info.get("estructura") or []
+                if float(e.get("desde", 0)) <= hasta < float(e.get("hasta", 0))), None)
+    return "fiesta" if mom == "FIESTA" else "epica"
+
+
+def _cadena(hueco_s, pistas):
+    """[(ruta, segundo de inicio en la canción, segundo de fin, segundo en que entra contando desde el corte)] que
+    llenan hueco_s. pistas: [(ruta, entrada, final natural)]. La última acaba con su final natural al terminar."""
+    pistas = [p for p in pistas if p[2] - p[1] >= RELLENO_COLA_MIN_S]
+    if not pistas or hueco_s <= 0:
+        return []
+    largo = lambda p: p[2] - p[1]
+    justas = [p for p in pistas if 0.0 <= largo(p) - hueco_s <= RELLENO_TARDE_MAX_S]
+    if justas:                                       # una sola, empezando un poco adentro
+        r, _e, f = min(justas, key=lambda p: largo(p) - hueco_s)
+        return [(r, f - hueco_s, f, 0.0)]
+    ultima = min(pistas, key=largo)
+    t_ult = hueco_s - largo(ultima)
+    if t_ult <= 0:                                   # ni la más corta cabe entera: desde su principio, con fundido
+        return [(ultima[0], ultima[1], ultima[1] + hueco_s, 0.0)]
+    largas = sorted([p for p in pistas if p[0] != ultima[0]], key=lambda p: -largo(p)) or [ultima]
+    out, t, k = [], 0.0, 0
+    while t < t_ult - 0.01 and k < 12:
+        r, e, f = largas[k % len(largas)]
+        k += 1
+        if t + largo((r, e, f)) >= t_ult + RELLENO_CRUCE_S:
+            out.append((r, e, e + (t_ult + RELLENO_CRUCE_S - t), t))
+            break
+        out.append((r, e, f, t))                     # suena entera y la siguiente entra en su final (como un disco)
+        t += largo((r, e, f))
+        if t_ult + RELLENO_CRUCE_S - t < 8.0:        # lo que queda no da para otra: la última entra ya
+            t_ult = t - RELLENO_CRUCE_S
+            break
+    out.append((ultima[0], ultima[1], ultima[2], max(0.0, t_ult)))
+    return out
+
+
+def _musica_que_falta(info, tipo_evento, log=print):
+    """None si la música de la plantilla llega al final; si no {"hasta": s, "papel", "canciones": [(ruta, ini, fin,
+    segundo de la línea)]}."""
+    import plantilla_ref
+    hasta = plantilla_ref.musica_hasta(info, log)
+    dur = float(info.get("dur") or 0.0)
+    if hasta is None or hasta >= dur - plantilla_ref.MUSICA_CORTADA_S:
+        return None
+    try:
+        import musica_propia
+        cat = musica_propia.catalogo(tipo_evento)
+        if not cat:                                  # con «música de la plantilla» en Ajustes: las del tipo de evento
+            q = musica_propia.POR_TIPO.get(str(tipo_evento or "xv").lower(), "EMOTIVO")
+            est_t = next((n for n in musica_propia.estilos() if q in n.upper()), "")
+            for p in (musica_propia.pistas(est_t) if est_t else []):
+                if not p["quitada"]:
+                    cat.setdefault(p["papel"], []).append(p["ruta"])
+    except Exception as ex:
+        log("Aviso: plantilla «%s»: sin canciones del programa para seguir la música (%s)." % (info.get("nombre"), ex))
+        return None
+    papel = _papel_relleno(info, hasta)
+    orden = [papel] + [x for x in ("romantica", "epica", "fiesta") if x != papel]
+    pistas = []
+    for x in orden:
+        for r in cat.get(x) or []:
+            m = musica_propia.medidas(r)
+            if m and m[1] - m[0] >= RELLENO_COLA_MIN_S:
+                pistas.append((r, float(m[3] or m[0]), float(m[4] or m[1])))
+        if pistas:
+            papel = x
+            break
+    entra = max(0.0, hasta - RELLENO_ENTRA_S)
+    canciones = [(r, a, b, entra + t) for r, a, b, t in _cadena(dur - entra, pistas)]
+    if not canciones:
+        log("Aviso: plantilla «%s»: su música acaba en %d:%02d y no hay canciones del programa para seguir." % (
+            info.get("nombre"), hasta // 60, hasta % 60))
+        return None
+    log("  plantilla: su música acaba en %d:%02d (de %d:%02d): siguen %s del programa (%s), la última con su final." % (
+        hasta // 60, hasta % 60, dur // 60, dur % 60, ", ".join(os.path.splitext(os.path.basename(c[0]))[0]
+                                                                 for c in canciones), papel))
+    return {"hasta": hasta, "papel": papel, "canciones": canciones}
+
+
+def _cortes_al_golpe(info, falta, fps, log=print):
+    """Copia de info con los cortes de la parte sin música llevados al golpe (o, mejor, al inicio de compás) más
+    cercano de las canciones nuevas (±GOLPE_TOL_S). Los destellos que caían en un corte movido se mueven con él."""
+    import ritmo
+    tramos = [(r, a, t, b - a) for r, a, b, t in falta["canciones"]]
+    golpes = [f / float(fps) for f in ritmo.golpes(None, fps, None, log, tramos=tramos)]
+    compases = [f / float(fps) for f in (ritmo.ULTIMO.get("compases") or [])]
+    if len(golpes) < 8:
+        return info
+    planos = [dict(p) for p in info.get("planos") or []]
+    desde = float(falta["hasta"]) + 0.2
+    movidos, mov = 0, {}
+    for k in range(1, len(planos)):
+        t = float(planos[k]["ini"])
+        if t < desde:
+            continue
+        cerca_c = [c for c in compases if abs(c - t) <= GOLPE_TOL_S]
+        cerca_g = [g_ for g_ in golpes if abs(g_ - t) <= GOLPE_TOL_S]
+        if not (cerca_c or cerca_g):
+            continue
+        nuevo = min(cerca_c or cerca_g, key=lambda x: abs(x - t))
+        nuevo = round(round(nuevo * fps) / float(fps), 3)
+        a_ant = float(planos[k - 1]["ini"])
+        fin_k = float(planos[k]["fin"])
+        if nuevo - a_ant < GOLPE_PLANO_MIN_S or fin_k - nuevo < GOLPE_PLANO_MIN_S or abs(nuevo - t) < 0.5 / fps:
+            continue
+        planos[k - 1]["fin"] = nuevo
+        planos[k - 1]["dur"] = round(nuevo - a_ant, 3)
+        planos[k]["ini"] = nuevo
+        planos[k]["dur"] = round(fin_k - nuevo, 3)
+        mov[round(t, 2)] = nuevo - t
+        movidos += 1
+    if not movidos:
+        return info
+    destellos = []
+    for d in info.get("destellos") or []:
+        delta = next((v for t, v in mov.items() if abs(float(d) - t) <= 0.3), 0.0)
+        destellos.append(round(float(d) + delta, 2))
+    log("  plantilla: %d cortes de la parte sin su música llevados al golpe de la canción nueva." % movidos)
+    return dict(info, planos=planos, destellos=destellos)
+
+
+def _poner_musica(mp, tl, root, info, falta, st, fps, log=print):
+    """La música de la plantilla (hasta donde suena, si se corta) y las canciones que siguen, en pistas «MUSICA»
+    alternas para que se crucen, al mismo volumen que la de la plantilla. Devuelve cuántos clips puso."""
+    musica = os.path.join(info["carpeta"], "musica.m4a")
+    mp.SetCurrentFolder(_carpeta(mp, _carpeta(mp, root, "05 MUSICA"), "PLANTILLAS"))
+    m = mp.ImportMedia([musica]) or []
+    if not m:
+        return 0
+    dur_f = int(round(float(info.get("dur") or 0) * fps))
+    if not falta:                                    # suena entera: como siempre
+        mp.AppendToTimeline([{"mediaPoolItem": m[0], "startFrame": 0, "endFrame": dur_f, "mediaType": 2,
+                              "trackIndex": PISTA_A, "recordFrame": st}])
+        return 1
+    hasta_f = int(round(float(falta["hasta"]) * fps))
+    puestos = 0
+    r0 = mp.AppendToTimeline([{"mediaPoolItem": m[0], "startFrame": 0, "endFrame": hasta_f, "mediaType": 2,
+                               "trackIndex": PISTA_A, "recordFrame": st}]) or []
+    if r0:
+        puestos += 1
+        try:
+            r0[0].SetFades({"FadeIn": 0, "FadeOut": int(RELLENO_SALE_S * fps)})
+        except Exception:
+            pass
+    try:
+        tl.SetTrackName("audio", PISTA_A, "MUSICA PLANTILLA")
+    except Exception:
+        pass
+    pistas = []                                      # dos pistas más para que las canciones se crucen
+    for nombre_p in ("MUSICA 2", "MUSICA 3"):
+        if not (tl.AddTrack("audio", "stereo") or tl.AddTrack("audio")):
+            break
+        pistas.append(tl.GetTrackCount("audio"))
+        tl.SetTrackName("audio", pistas[-1], nombre_p)
+    if not pistas:
+        pistas = [PISTA_A]
+    # mismo volumen que la música de la plantilla (sus ultimos 30 s, que es lo que se oye antes del cruce)
+    try:
+        import mezcla
+        ref_lufs = mezcla.medir_lufs(musica, max(0.0, falta["hasta"] - 30.0), min(30.0, falta["hasta"]))
+    except Exception:
+        mezcla, ref_lufs = None, None
+    canciones = falta["canciones"]
+    for k, (ruta, a, b, t) in enumerate(canciones):
+        c = mp.ImportMedia([ruta]) or []
+        if not c:
+            continue
+        largo_f = int(round((b - a) * fps))       # (el audio se cuenta en cuadros de la línea, como musica.m4a)
+        r = mp.AppendToTimeline([{"mediaPoolItem": c[0], "startFrame": int(round(a * fps)),
+                                  "endFrame": int(round(a * fps)) + largo_f, "mediaType": 2,
+                                  "trackIndex": pistas[k % len(pistas)], "recordFrame": st + int(round(t * fps))}]) or []
+        if not r:
+            log("  plantilla: no se pudo poner la canción %s." % os.path.basename(ruta))
+            continue
+        puestos += 1
+        ultima = k == len(canciones) - 1
+        entra = int(0.3 * fps) if k == 0 else int(min(RELLENO_CRUCE_S, 1.5) * fps)
+        sale = 0 if ultima and b >= _fin_natural(ruta) - 0.5 else int(RELLENO_CRUCE_S * fps)
+        try:
+            r[0].SetFades({"FadeIn": entra, "FadeOut": sale})
+        except Exception:
+            pass
+        if mezcla is not None and ref_lufs is not None:
+            try:
+                med = mezcla.medir_lufs(ruta, a + min(10.0, (b - a) / 3.0), min(30.0, b - a))
+                if med is not None:
+                    g_ = round(max(mezcla.GANANCIA[0], min(mezcla.GANANCIA[1], ref_lufs - med)), 1)
+                    r[0].SetProperty("AudioVolume", g_)
+            except Exception:
+                pass
+    return puestos
+
+
+def _fin_natural(ruta):
+    try:
+        import musica_propia
+        return float(musica_propia.medidas(ruta)[4] or musica_propia.medidas(ruta)[1])
+    except Exception:
+        return 0.0
+
+
 def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", log=print, nombre_archivo=None,
           nombre_xv="", frase="", con_texto=True, con_destellos=True, con_fundidos=True):
     """Arma la linea de la plantilla y deja su render en cola. Devuelve el nombre de la linea."""
@@ -1303,6 +1708,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     nombre = "%s - %s%s" % (evento, info["nombre"], "" if info.get("vertical", True) else " HORIZONTAL")
     fps = float(info.get("fps") or 30.0)
     ancho, alto = (1080, 1920) if info.get("vertical", True) else (1920, 1080)
+    falta_musica = None
+    try:                                          # (2-dic) la música de la plantilla que se corta (TikTok): sigue otra
+        falta_musica = _musica_que_falta(info, tipo_evento, log)
+        if falta_musica:                          # y los cortes de esa parte, a su ritmo (antes de elegir las tomas)
+            info = _cortes_al_golpe(info, falta_musica, fps, log)
+    except Exception as ex:
+        log("  plantilla: no se pudo completar la música (%s)" % ex)
+        falta_musica = None
     elegidas, final, g = elegir_tomas(analisis, info, tipo_evento, log, con_g=True)
     t_med = time.time()
     est, medidas = _medir_temblor(elegidas, info, log)
@@ -1599,17 +2012,15 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                                           "mediaType": 1, "trackIndex": PISTA_V, "recordFrame": st + pos_f}]) or []
                 if r:
                     puestos.append((r[0], {"entra": "fundido"}))
-    # 3) la musica de la plantilla, entera
+    # 3) la musica de la plantilla, entera; (2-dic) si se corta antes que el video, hasta ahí y siguen canciones
     musica = os.path.join(info["carpeta"], "musica.m4a")
     if not (os.path.exists(musica) and os.path.getsize(musica) >= 1000):      # (1.8.0) que no salga muda sin avisar
         log("Aviso: la plantilla «%s» no tiene su música: el video sale sin canción." % info.get("nombre", ""))
-    elif os.path.exists(musica):
-        mp.SetCurrentFolder(_carpeta(mp, _carpeta(mp, root, "05 MUSICA"), "PLANTILLAS"))
-        m = mp.ImportMedia([musica]) or []
-        if m:
-            mf = int(round(float(info.get("dur") or 0) * fps))
-            mp.AppendToTimeline([{"mediaPoolItem": m[0], "startFrame": 0, "endFrame": mf, "mediaType": 2,
-                                  "trackIndex": PISTA_A, "recordFrame": st}])
+    else:
+        try:
+            _poner_musica(mp, tl, root, info, falta_musica, st, fps, log)
+        except Exception as ex:
+            log("Aviso: plantilla «%s»: la música no se pudo completar (%s)." % (info.get("nombre", ""), ex))
     # 3b) estabilizador propio (ANTES del primer render del clip: DaVinci reusa lo ya renderizado)
     n_est = 0
     for x, c, ini, vel_e in a_estabilizar:

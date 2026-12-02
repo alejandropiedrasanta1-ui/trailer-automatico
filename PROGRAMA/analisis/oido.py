@@ -383,6 +383,9 @@ def _sueltos(tiempos, aire=0.25):
             if (i == 0 or x - t[i - 1] > aire) and (i == len(t) - 1 or t[i + 1] - x > aire)]
 
 
+HUECO_FINAL_S = 6.0            # (2-dic) un silencio hasta el final más largo que esto es que la música se acabó antes
+
+
 def revisar_audio(ruta, log=print):
     """(1.5.9) Clics sueltos, saturacion digital y huecos de silencio en el audio del video final. Se hace aqui con numpy
     (no necesita earshot). Devuelve los segundos a revisar (marcadores en la linea), [] si esta limpio, None si no se
@@ -430,8 +433,10 @@ def revisar_audio(ruta, log=print):
     if t0 < 1.0:
         log("Aviso: no se pudo leer el audio de %s" % nombre)
         return None
-    # los huecos al principio (antes de la musica) y en la cola del final no cuentan
-    huecos = [(a, z - a) for a, z in huecos if z - a >= 0.5 and a > 1.5 and z < t0 - 3.0]
+    # los huecos al principio (antes de la musica) y en la cola del final no cuentan. (2-dic, MEDIDO en la Plantilla 3
+    # de la persona: 153 s de silencio desde el minuto hasta el final —la música de TikTok se corta— y aquí salía «sin
+    # huecos» porque llegaba al final) una cola de más de HUECO_FINAL_S sí es un hueco: la música se acabó antes
+    huecos = [(a, z - a) for a, z in huecos if z - a >= 0.5 and a > 1.5 and (z < t0 - 3.0 or z - a >= HUECO_FINAL_S)]
     clics = _sueltos(clics)
     partes = []
     if clics:
