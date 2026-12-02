@@ -51,7 +51,7 @@ Item {
     function iconoOpcion(k) { return k === "plantillas_texto" ? "texto" : (k === "plantillas_destellos" ? "brillo" : "video") }
     function textoOpcion(o) { return ({ "plantillas_texto": "Título", "plantillas_destellos": "Destellos",
                                         "plantillas_fundidos": "Transiciones" })[o.clave] || o.texto }
-    implicitHeight: col.implicitHeight + px(30)
+    implicitHeight: col.y + col.implicitHeight + px(6)
     // (1.9.33, la persona: «mejora la adaptabilidad en pantallas: no se adapta bien y se entrecorta») lo que se ve de la
     // pagina a lo alto (Python, barra_qml.PaginaQML._alto): las portadas se achican para caber enteras
     property int altoZona: 0
@@ -60,7 +60,10 @@ Item {
         id: col
         width: Math.min(parent.width - px(120), px(1700))
         anchors.horizontalCenter: parent.horizontalCenter
-        y: px(24)
+        // (1.9.37, «adaptabilidad para muchos tamaños») en una ventana alta (pantalla vertical) todo quedaba pegado
+        // arriba con media ventana vacia: va al centro (un poco arriba). El alto de las portadas NO depende de esto
+        // (usa los 24 fijos), asi no hay un bucle entre los dos
+        y: Math.max(px(24), raiz.altoZona > 0 ? Math.round((raiz.altoZona - implicitHeight - px(30)) * 0.45) : 0)
         spacing: px(14)
         // la plantilla del frente del abanico
         readonly property var actual: raiz.lista[carrusel.currentIndex] || ({})
@@ -220,7 +223,7 @@ Item {
             // la portada del frente: hasta 371 x 660 (1.9.33, mas grande), menos si la ventana es baja (que quepa entera
             // con las opciones de abajo); nunca menos de 360
             readonly property real alto: raiz.altoZona > 0
-                ? Math.max(px(360), Math.min(px(660), (raiz.altoZona - col.y - y - px(68) - px(60)) / 1.33))
+                ? Math.max(px(360), Math.min(px(660), (raiz.altoZona - px(24) - y - px(68) - px(60)) / 1.33))
                 : px(660)
             readonly property real k: Math.min(1, pathItemCount / 7)  // con menos portadas, menos arco
             readonly property real medio: (width / 2 - px(60)) * k

@@ -4659,9 +4659,10 @@ def app():
         def _brillos(self):
             """(1.6.0) Botones, pastillas y pestañas brillan suave al pasar el raton."""
             import animacion
-            colores = {"chip": piezas.ORO, "chip2": piezas.ORO, "segb": piezas.ORO, "pill": "#7CF5C0", "tab": piezas.ORO,
+            colores = {"chip": piezas.ORO, "chip2": piezas.ORO, "segb": piezas.ORO, "pill": "#7CF5C0",
                        "boton_verde": "#B8FFE0", "cancelar": piezas.ORO, "pill_tipo": piezas.ORO,
                        "pill_vista": piezas.ORO, "boton": piezas.ORO, "borde": piezas.ORO, "estado": piezas.ORO}
+            # (1.9.37) las pestañas ya no: el aro dorado no va con la «Pastilla blanca mate» (su :hover del estilo basta)
             # (18-nov, la persona: «al pasar el mouse se ve redondeado, muy mal») el brillo se pintaba como pastilla o
             # con 16 px fijos encima de botones de 9-12 px: dos formas a la vez. Ahora usa el radio REAL de cada boton
             # (el de su estilo), asi el brillo calza con el borde.
@@ -6902,6 +6903,23 @@ def app():
         try:
             import ctypes
             ctypes.windll.winmm.timeBeginPeriod(1)
+        except Exception:
+            pass
+        # (1.9.37, la persona: «no importa si no estoy viendo el programa o estoy en otro, las animaciones deben correr
+        # sin trabones») Windows 11 FRENA a los programas que quedan detras de otra ventana (EcoQoS: menos CPU) y les
+        # IGNORA el reloj de 1 ms (vuelve a 15,6 ms: cuadros de 16 y 31 ms mezclados). Solo este proceso, el de la
+        # ventana, pide no frenarse (SetProcessInformation sobre si mismo; los hijos pesados siguen como siempre).
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _Freno(ctypes.Structure):
+                _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            k32.SetProcessInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+            freno = _Freno(1, 0x1 | 0x4, 0)        # EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION, ambos apagados
+            k32.SetProcessInformation(k32.GetCurrentProcess(), 4, ctypes.byref(freno), ctypes.sizeof(freno))
         except Exception:
             pass
     qapp = QApplication(sys.argv)
