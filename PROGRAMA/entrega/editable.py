@@ -666,6 +666,25 @@ def recordar_cache(project):
         pass
 
 
+def sin_cache_render(project, log=None):
+    """(2-dic, la persona: «deja desactivado el render cache automático o inteligente ya que nunca lo usaré») Cada
+    proyecto que el programa crea o abre (el del evento, el de cada video) queda con la caché de render en «Ninguna» y
+    sin la automática: el molde EVENTOS CINEMA la trae en «Inteligente» (VISTO en XV 2026-11-21: smart + auto 1) y
+    `cache()` no se llamaba en ningún lado. Solo con Ajustes > «Caché de render para editar» encendido se deja."""
+    if project is None or rutas.cache_activa():
+        return 0
+    hechos = 0
+    for k, v in (("perfRenderCacheMode", "none"), ("perfAutoRenderCacheEnable", "0")):
+        try:
+            if str(project.GetSetting(k)) != v and project.SetSetting(k, v):
+                hechos += 1
+        except Exception:
+            pass
+    if hechos and log:
+        log("Caché de render de DaVinci apagada en %s (ni inteligente ni automática)." % project.GetName())
+    return hechos
+
+
 def cache(project, log=print):
     """Usar los proxies cuando hay + cache de render inteligente y automatica. (1.9.28) Con «Caché de render para
     editar» apagado (rutas.cache_activa), el proyecto queda SIN cache de render (no ocupa disco)."""

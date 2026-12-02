@@ -76,14 +76,17 @@ Item {
     function dato(k) {
         var v = d.vistas || {}
         // (1.9.33) la Plantilla 1 / 2 se puede apagar (d.base false): entonces solo salen tus plantillas marcadas
-        if (k === "p1") return { titulo: "Horizontal 1", hay: true, usada: (d.plantilla || 1) === 1 && d.base !== false, portada: (v["1"] || {}).portada || "",
+        // (2-dic) trae_captions: la plantilla ya pone los suyos (la Horizontal 1, sus frases); captions: «Poner captions»
+        if (k === "p1") return { titulo: "Horizontal 1", hay: true, usada: (d.plantilla || 1) === 1 && d.base !== false, portada: (v["1"] || {}).portada || "", trae_captions: true,
             video: !!(v["1"] || {}).video, detalle: "La de siempre: 1, 3, 15 y 30 min, con sus capítulos, sus frases y la foto final." }
         if (k === "p2") return { titulo: "Horizontal 2", hay: !!d.plantilla2, usada: d.plantilla === 2 && d.base !== false, portada: (v["2"] || {}).portada || "",
+            trae_captions: !!d.p2_captions, captions: !!d.p2_con_captions,
             video: !!(v["2"] || {}).video, detalle: d.plantilla2 ? "Como «Denis e Iris»: 2:55 de cine, con su música y sus fundidos."
                                                                   : "Falta importar el video de referencia." }
         var t = k.indexOf("t:") === 0 ? buscar(propiasL, k.slice(2)) : (k.indexOf("l:") === 0 ? buscar(largasL, k.slice(2)) : null)
         if (!t) return {}
         return { titulo: t.titulo || t.nombre, hay: true, usada: !!t.marcada, portada: t.portada || "", video: true,
+                 trae_captions: !!t.trae_captions, captions: (d.captions || []).indexOf(t.nombre) >= 0,
                  detalle: (k[0] === "t" ? "Tu plantilla de tráiler · " : "Tu plantilla larga · ") + (t.detalle || "") }
     }
     function usar(k) {
@@ -114,7 +117,7 @@ Item {
     // datos, «En uso / Ver ejemplo», el speed ramp y, abajo al centro, la tira de tus plantillas.
     readonly property var actual: dato(focoVivo)
     property string _mirada: focoVivo
-    on_MiradaChanged: entrada.restart()
+    on_MiradaChanged: { entrada.restart(); entradaCap.restart() }
     readonly property string _portada: actual.portada || ""
     on_PortadaChanged: accion("mirando", _portada)
     Component.onCompleted: accion("mirando", _portada)
@@ -195,6 +198,35 @@ Item {
                 onClic: raiz.usar(raiz.focoVivo) }
             Boton { escala: raiz.escala; familia: raiz.familia; visible: !!raiz.actual.video
                 icono: "play"; texto: "Ver ejemplo"; onClic: raiz.ver(raiz.focoVivo) }
+        }
+        // (2-dic, la persona: «coloca abajo poner captions, ya que algunas plantillas no tienen y quisiera poner»)
+        // debajo, «Poner captions»: se guarda por plantilla (accion «captions»: estado «captions_plantillas») y el
+        // video armado lleva las frases del programa (armar_ref.captions_propios). La que ya trae los suyos (la
+        // Horizontal 1, o una con captions medidos) lo dice, sin poder pulsarse: no se pondrian dos veces.
+        Item {
+            id: filaCap
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: !!raiz.actual.hay
+            width: botonCap.implicitWidth; height: botonCap.implicitHeight
+            transform: Translate { id: deslizCap }
+            ParallelAnimation { id: entradaCap      // entra un poco despues de los dos de arriba
+                SequentialAnimation { PropertyAction { target: filaCap; property: "opacity"; value: 0 }
+                    PauseAnimation { duration: 90 }
+                    NumberAnimation { target: filaCap; property: "opacity"; to: 1; duration: 320; easing.type: Easing.OutCubic } }
+                SequentialAnimation { PropertyAction { target: deslizCap; property: "y"; value: raiz.px(12) }
+                    PauseAnimation { duration: 90 }
+                    NumberAnimation { target: deslizCap; property: "y"; to: 0; duration: 420; easing.type: Easing.OutQuint } } }
+            Boton {
+                id: botonCap
+                anchors.fill: parent
+                escala: raiz.escala; familia: raiz.familia
+                readonly property bool trae: !!raiz.actual.trae_captions
+                activo: !trae
+                principal: !trae && !!raiz.actual.captions
+                icono: trae || raiz.actual.captions ? "palomita" : "texto"
+                texto: trae ? "Trae sus captions" : (raiz.actual.captions ? "Con captions" : "Poner captions")
+                onClic: if (!trae) raiz.accion("captions", raiz.focoVivo === "p2" ? "p2" : raiz.focoVivo.slice(2))
+            }
         }
         // (1.9.1, la persona: «agrega la opción en Tráiler de speed ramp»; 1.9.35, «elimina eso»: ya no se ve, queda
         // como este guardado —apagado de fabrica—)

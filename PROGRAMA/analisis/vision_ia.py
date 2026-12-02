@@ -106,21 +106,68 @@ class IACaida(OSError):
     pass
 
 
+# (2-dic, la persona: «si se traba y no responde en 10 o 20 segundos reinicia») VIGILANTE de la IA local: con el modelo
+# ya caliente (contestó hace menos de CALIENTE_S) un cuadro tarda ~1-4 s; si una pregunta pasa IA_TRABADA_S sin
+# respuesta, el servidor está trabado: se apaga (Gemma propio u Ollama propio; nunca el Ollama del usuario), se anota
+# «VIGILANTE:» en el registro y la próxima pregunta lo vuelve a encender (modelo() elige otra vez). Ese cuadro queda sin
+# mirar, como con el cortacircuitos, y se mira la próxima vez. En frío (cargando 9 GB) vale el plazo de siempre.
+IA_TRABADA_S = float(os.environ.get("TRAILER_IA_TRABADA_S", 20))
+CALIENTE_S = 90.0
+_ultimo_ok = {"t": 0.0, "en_vuelo": 0}       # en_vuelo: preguntas esperando a la vez (Gemma las contesta en fila)
+
+
+def _reiniciar_ia(motivo):
+    with _corte_lock:                            # las otras preguntas en fila caen con ella: un solo reinicio
+        if time.time() - _ultimo_ok.get("reinicio", 0.0) < 30:
+            return
+        _ultimo_ok["reinicio"] = time.time()
+    try:
+        import vigilante
+        vigilante.REINICIOS.append((time.time(), "IA local", motivo))
+        vigilante.anotar("VIGILANTE: la IA local no contestó en %s: la reinicio y sigue (ese cuadro se mira la "
+                         "próxima vez)." % motivo)
+    except Exception:
+        pass
+    with _candado_propio:
+        if _gemma["url"] and _propio["url"] == _gemma["url"]:
+            _apagar_gemma()
+            _gemma["probado"] = 0.0
+        elif _propio["proc"] is not None:
+            _apagar_propio()
+            _propio["probado"] = 0.0
+    _estado["modelo"], _estado["probado"] = None, 0.0
+    _ultimo_ok["t"] = 0.0
+
+
 def _pedir(camino, cuerpo=None, timeout=5.0, base=None):
     if camino != "/api/chat":
         return _pedir_uno(camino, cuerpo, timeout, base)
     if time.time() < _corte["hasta"]:
         raise IACaida("la IA local no responde (pausa de %.0f s)" % CORTE_S)
+    caliente = time.time() - _ultimo_ok["t"] < CALIENTE_S
+    with _corte_lock:
+        _ultimo_ok["en_vuelo"] += 1
+        fila = _ultimo_ok["en_vuelo"]
+    # en fila detrás de otras (PARALELO, Gemma de a una): 20 s por cada una delante, nunca más que el plazo de siempre
+    plazo = min(timeout, IA_TRABADA_S * fila) if caliente else timeout
+    t0 = time.time()
     try:
-        r = _pedir_uno(camino, cuerpo, timeout, base)
-    except (OSError, TimeoutError):           # URLError, conexion rechazada, plazo vencido
+        r = _pedir_uno(camino, cuerpo, plazo, base)
+    except (OSError, TimeoutError) as ex:     # URLError, conexion rechazada, plazo vencido
+        if caliente and time.time() - t0 >= plazo - 0.5 and "timed out" in str(ex).lower() + str(
+                getattr(ex, "reason", "")).lower():
+            _reiniciar_ia("%.0f s" % plazo)
         with _corte_lock:
             _corte["seguidos"] += 1
             if _corte["seguidos"] >= CORTE_FALLOS:
                 _corte["seguidos"], _corte["hasta"] = 0, time.time() + CORTE_S
         raise
+    finally:
+        with _corte_lock:
+            _ultimo_ok["en_vuelo"] -= 1
     with _corte_lock:
         _corte["seguidos"] = 0
+    _ultimo_ok["t"] = time.time()
     return r
 
 

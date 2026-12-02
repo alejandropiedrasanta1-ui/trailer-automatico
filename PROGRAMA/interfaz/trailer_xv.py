@@ -2127,6 +2127,10 @@ def app():
                         w.deleteLater()
                     self._pt_trabajo.addWidget(t.widget)
                     self.trabajo_qml, self.pasos, self.versiones = t, t.pasos, t.versiones
+                    # (2-dic) doble clic en un video terminado, «Volver al inicio» y «Abrir carpeta» del final
+                    t.raiz.abrirVideo.connect(self._abrir_video_terminado)
+                    t.raiz.volverClic.connect(self._volver_del_final)
+                    t.raiz.abrirCarpeta.connect(self._abrir_videos)
                 except Exception as ex:
                     registro.info("La pantalla de trabajo en QML no cargó (queda la de siempre): %s" % ex)
 
@@ -2192,7 +2196,11 @@ def app():
                     "vistas": {str(k): {"portada": v[0], "video": bool(v[1])}
                                for k, v in self._vistas_plantillas().items()},
                     "propias": self._plantillas_trailer(),
-                    "largas": self._plantillas_trailer("largo")}
+                    "largas": self._plantillas_trailer("largo"),
+                    # (2-dic) «Poner captions»: las encendidas y si la Horizontal 2 trae los suyos
+                    "captions": list(self.est.get("captions_plantillas") or []),
+                    "p2_captions": bool((getattr(self, "_trae_cap", None) or {}).get(motor.PLANTILLA_TRAILER_2)),
+                    "p2_con_captions": motor.PLANTILLA_TRAILER_2 in (self.est.get("captions_plantillas") or [])}
 
         def _vistas_plantillas(self):
             """{1|2: (url de la portada, ruta del video)} de las tarjetas Plantilla 1 y 2. (30-nov, la persona: «tiene
@@ -2318,7 +2326,9 @@ def app():
             if getattr(self, "_propias_t", None) is None:
                 try:
                     import plantilla_ref
-                    self._propias_t = [i for i in plantilla_ref.lista(todas=True)
+                    todas_t = plantilla_ref.lista(todas=True)
+                    self._trae_cap = {i.get("nombre"): bool(i.get("captions")) for i in todas_t}
+                    self._propias_t = [i for i in todas_t
                                        if i.get("seccion") in ("trailer", "largo")
                                        and i.get("nombre") != motor.PLANTILLA_TRAILER_2]
                 except Exception as ex:
@@ -2335,7 +2345,8 @@ def app():
                                 "vertical" if i.get("vertical") else "horizontal",
                                 " · se arma" if i.get("nombre") in marcadas else ""),
                             "portada": QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else "",
-                            "marcada": i.get("nombre") in marcadas})
+                            "marcada": i.get("nombre") in marcadas,
+                            "trae_captions": bool(i.get("captions"))})
             return out
 
         def _marcar_plantilla_trailer(self, nombre, clave="plantillas_trailer"):
@@ -2601,7 +2612,21 @@ def app():
                     "plantilla_propia": lambda n: self._marcar_plantilla_trailer(str(n)),
                     "agregar_plantilla": lambda _v: self._elegir_plantilla_trailer(),
                     "plantilla_larga": lambda n: self._marcar_plantilla_trailer(str(n), "plantillas_largas"),
-                    "agregar_larga": lambda _v: self._elegir_plantilla_larga()}
+                    "agregar_larga": lambda _v: self._elegir_plantilla_larga(),
+                    "captions": lambda n: self._captions_plantilla(str(n))}
+
+        def _captions_plantilla(self, nombre):
+            """(2-dic, la persona: «coloca abajo poner captions, ya que algunas plantillas no tienen y quisiera poner»)
+            Enciende / apaga «Poner captions» de UNA plantilla (estado «captions_plantillas»: lo lee motor al armarla
+            -> armar_ref.captions_propios). Solo para las que no traen los suyos."""
+            if nombre in ("p2", "2"):
+                nombre = motor.PLANTILLA_TRAILER_2
+            est = motor.leer_estado()
+            lista = set(est.get("captions_plantillas") or []) ^ {nombre}
+            est["captions_plantillas"] = self.est["captions_plantillas"] = sorted(lista)
+            motor.guardar_estado(est)
+            nom = "Horizontal 2" if nombre == motor.PLANTILLA_TRAILER_2 else str(nombre).title()
+            self._avisar("Listo: «%s» %s." % (nom, "lleva captions" if nombre in lista else "sin captions"))
 
         def _mirando_portada(self, url):
             """(1.9.34) La portada que se mira en Horizontal: de fondo en toda la ventana (Cielo.poner_portada)."""
@@ -2655,9 +2680,11 @@ def app():
                 portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
                 lista.append({"nombre": i.get("nombre", ""), "dur": round(float(i.get("dur") or 0), 1),
                               "planos": len(i.get("planos") or []),
-                              "portada": QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else ""})
+                              "portada": QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else "",
+                              "trae_captions": bool(i.get("captions"))})     # (2-dic) «Poner captions»
             cuenta = getattr(self, "_pl_cuenta", None) or {}
             return {"lista": lista, "marcadas": sorted(self.plantillas.marcadas),
+                    "captions": list(self.est.get("captions_plantillas") or []),
                     "opciones": [{"clave": k, "texto": self.PLANTILLAS_OPCIONES.get(k, k), "si": ch.isChecked()}
                                  for k, ch in self.ch_pl.items()],
                     # (1-dic, 1.9.29) el boton XV | Boda: cual se ve y cuantas hay de cada una
@@ -2681,7 +2708,8 @@ def app():
                     "opcion": lambda v: self.ch_pl[v["clave"]].setChecked(bool(v["si"])),
                     "agregar": lambda _v: self._elegir_plantilla(),
                     "categoria": lambda v: self._categoria_plantillas(str(v)),
-                    "ver": lambda v: self._ver_plantilla_ref(str(v))}
+                    "ver": lambda v: self._ver_plantilla_ref(str(v)),
+                    "captions": lambda v: self._captions_plantilla(str(v))}
 
         def _categoria_plantillas(self, cat):
             """(1-dic, 1.9.29, la persona: «un botón de XV o boda») Cambia la categoria de la pagina Vertical: se ven
@@ -5070,6 +5098,9 @@ def app():
         def _avisar(self, texto, tipo="info"):
             """(1.6.0) La franja de avisos ya no queda fija: aparece con cada aviso y se va sola (7 s; 20 s si es un
             problema). Con una actualizacion lista para instalar se queda."""
+            if getattr(self, "_final_fijo", False) and tipo in ("info", "ok"):
+                registro.info(texto)                     # (2-dic) la pantalla final ya lo dice: sin franja que la empuje
+                return
             self.aviso_t.setText(texto)
             self.aviso_h.setText(time.strftime("%H:%M"))
             repulir(self.aviso, tipo=tipo)
@@ -5530,6 +5561,8 @@ def app():
 
         def _recibir(self, archivos, tipo=None):
             """Lo soltado (o elegido con «Agregar…», con su tipo): primero se mira sin copiar nada."""
+            if getattr(self, "_final_fijo", False) and self.trabajo is None:
+                self._volver_del_final()             # (2-dic) la pantalla final da paso a lo nuevo
             if self.trabajo is not None or self.flujo in ("datos", "cuenta", "pregunta"):
                 self._avisar("Espera a que termine lo que está haciendo y vuelve a soltar el material.", "warn")
                 return
@@ -6320,6 +6353,8 @@ def app():
 
         def _arrancar_vista(self, op, con_render, texto, funcion=None):
             self.registro.clear()
+            self._final_fijo = False                     # (2-dic) la pantalla final de antes ya no se queda
+            self._archivo_etq = {}                       # (2-dic) «TRAILER FINAL ANA (1 MIN)» -> «1min» (_rutas_vista)
             self._en_espera = False                      # (1.6.0) ya dio la orden: se acaba la sala de espera
             self.sala.poner([])
             self.chip_videos.hide()
@@ -6354,7 +6389,7 @@ def app():
                         pl_h.insert(0, motor.PLANTILLA_TRAILER_2)
                     vers += ["%s HORIZONTAL" % str(n).upper() for n in pl_h if "%s HORIZONTAL" % str(n).upper() not in vers]
             elif op.get("videos"):                   # (19-nov) solo los videos elegidos (los demas no salen en rojo)
-                vers = [motor.rutas.etiqueta_de("%s - %s" % (op["evento"], v)) for v in op["videos"]]
+                vers = [self._etiqueta_video(op.get("evento"), v) for v in op["videos"]]
             else:                                    # renderizar lo editado: las lineas del evento (estado de AHORA)
                 vers = [motor.rutas.etiqueta_de(t) for t in motor.leer_estado().get("timelines") or []]
             self.versiones.poner_versiones(vers)
@@ -6397,14 +6432,28 @@ def app():
             # (23-nov) la cuenta sin corregir, para aprender de este trabajo cuando termine bien (_cerrar_avance)
             self._partes_base = (self._estimar_partes(aprendido=False) or {}) if funcion is None else {}
             if funcion is not None:                      # renderizar lo editado: ni analiza ni arma (abre y renderiza)
-                partes = dict(partes, analizar=0.0, ia=0.0, armar=60.0)
+                # (2-dic) el render y lo de despues, de los videos que DE VERDAD salen y por lo que dura cada uno (antes:
+                # las versiones marcadas en la ventana); lo que tarden se aprende (solo render y master: abrir DaVinci
+                # no es armar)
+                partes = dict(partes, analizar=0.0, ia=0.0, armar=60.0, revisar=0.0, **motor.estimar_render(vers))
+                self._partes_base = motor.estimar_render(vers, aprendido=False)
             self._funcion_trabajo = funcion
             self._resto = None
             self._eventos = None                         # (1.9.36) lo real de las escenas, desde cero
             if self.trabajo_qml is not None and hasattr(self.trabajo_qml, "poner_eventos"):
                 self.trabajo_qml.poner_eventos({})
-            self._progreso = progreso.Progreso(PASOS_VISTA, ETAPAS_VISTA, partes, vers, self._t_trabajo,
-                                               getattr(self, "_nuevos_est", 0) if funcion is None else 0)
+            # (2-dic) «Renderizar lo editado» ni analiza, ni pasa por la IA, ni revisa antes: esos pasos quedan saltados
+            # (antes salian «Analizar 0 s» como si se hubieran hecho)
+            self._progreso = progreso.Progreso([(c, "Abrir DaVinci" if funcion is not None and c == "armar" else n)
+                                                for c, n in PASOS_VISTA], ETAPAS_VISTA, partes, vers, self._t_trabajo,
+                                               getattr(self, "_nuevos_est", 0) if funcion is None else 0,
+                                               saltar=("analizar", "ia", "revisar") if funcion is not None else (),
+                                               duraciones={v: motor.duracion_version(v) for v in vers})
+            # (2-dic) en «Renderizar lo editado» el paso de en medio solo abre DaVinci: se llama asi
+            if hasattr(self.pasos, "renombrar"):
+                self.pasos.renombrar("armar", "Abrir DaVinci" if funcion is not None else dict(PASOS_VISTA)["armar"])
+            if self.trabajo_qml is not None:
+                self.trabajo_qml.raiz.setProperty("editado", funcion is not None)
             self._eta_previo = sum(partes.values()) if partes else None
             if self.trabajo_qml is not None:
                 self.trabajo_qml.poner_inicio(self._t_trabajo)
@@ -6563,7 +6612,7 @@ def app():
                 self.pasos.poner_estados({c: d.get("estado") for c, d in e["pasos"].items()})
             elif activo and self.pasos.estado.get(activo) == "pendiente":
                 self.pasos.poner(activo, "activo")       # los de antes quedan hechos
-            self.pasos.poner_detalles({c: {k: d[k] for k in ("detalle", "tiempo", "pct", "desde")}
+            self.pasos.poner_detalles({c: {k: d[k] for k in ("detalle", "tiempo", "pct", "desde", "resta")}
                                        for c, d in e["pasos"].items()})
             if self.trabajo_qml is not None:
                 self.trabajo_qml.poner_ahora(e["ahora"])
@@ -6572,8 +6621,23 @@ def app():
                     all(f.estado == "cola" for f in self.versiones.filas.values()):
                 primera = next(iter(self.versiones.filas))
                 self.versiones.filas[primera].poner("armando", "Armando…")
+            self._horas_versiones(pg)
             self._resto = e["resto"]
             self._poner_prog(e["f"])                     # el boton y la escena; y la hora de fin (_poner_eta)
+
+        def _horas_versiones(self, pg):
+            """(2-dic, la persona eligio «hora de salida en cada tarjeta») «sale ~11:44» en cada video que falta del
+            render y «listo 11:03» en el que ya salio (progreso.Progreso.salen / t_salio)."""
+            if not hasattr(self.versiones, "poner_horas"):
+                return
+            salen = pg.salen(time.time())
+            horas = {}
+            for etq in self.versiones.filas:
+                if etq in pg.t_salio:
+                    horas[etq] = "salió %s" % time.strftime("%H:%M", time.localtime(pg.t_salio[etq]))
+                elif etq in salen:
+                    horas[etq] = "sale ~%s" % time.strftime("%H:%M", time.localtime(salen[etq]))
+            self.versiones.poner_horas(horas)
 
         def _cerrar_avance(self, ahora="", bien=False):
             """(23-nov) Al terminar o fallar: cada paso con lo que tardo, el reloj del pie parado. bien = termino bien:
@@ -6587,7 +6651,7 @@ def app():
                 real = pg.tiempos()
                 qt_kit.correr_en_hilo(self, lambda: motor.guardar_tiempos(base, real), lambda r, e: None)
             e = pg.estado()
-            self.pasos.poner_detalles({c: {k: d[k] for k in ("detalle", "tiempo", "pct", "desde")}
+            self.pasos.poner_detalles({c: {k: d[k] for k in ("detalle", "tiempo", "pct", "desde", "resta")}
                                        for c, d in e["pasos"].items()})
             if self.trabajo_qml is not None:
                 self.trabajo_qml.poner_inicio(0)
@@ -6622,9 +6686,127 @@ def app():
             b.setText(cancelar[1])
             self._acomodar()
 
+        @staticmethod
+        def _etiqueta_video(evento, video):
+            """(2-dic, VISTO: la tarjeta de la plantilla «HORIZONTAL 3 HORIZONTAL - 2026-11-21» salia como «2026-11-21» y
+            nunca avanzaba) la etiqueta de la linea de un video del evento: «VIDEO FINAL HORIZONTAL 3 MIN» -> «3min»; el
+            de una plantilla, su linea en DaVinci («HORIZONTAL 3 HORIZONTAL», sin la fecha que lleva su archivo)."""
+            if str(video).upper().startswith("VIDEO FINAL"):
+                return motor.rutas.etiqueta_de("%s - %s" % (evento, video))
+            for t in motor.leer_estado().get("timelines") or []:      # la linea cuyo video se llama asi
+                try:
+                    if motor.rutas.nombre_video(t) == video:
+                        return motor.rutas.etiqueta_de(t)
+                except Exception:
+                    pass
+            return re.sub(r" - \d{4}-\d{2}-\d{2}$", "", str(video)).strip()
+
+        def _rutas_vista(self, m, filas):
+            """(2-dic, la persona: «doble clic para ver el render que terminó desde la interfaz») De que archivo es cada
+            tarjeta: «Renderizando 3 timelines: A, B» da la linea de cada version (y de ahi el nombre de su archivo,
+            rutas.nombre_entrega); «LISTO: TRAILER FINAL ANA (1 MIN).mov ya está terminado» dice cual ya se puede ver.
+            True si la linea era de estas."""
+            if not hasattr(self.versiones, "poner_ruta"):
+                return False
+            if getattr(self, "_archivo_etq", None) is None:
+                self._archivo_etq = {}
+            a = re.match(r"^Renderizando \d+ timelines?: (.+)$", m)
+            if a:
+                for t in a.group(1).split(", "):
+                    try:
+                        self._archivo_etq[motor.rutas.nombre_entrega(t.strip()).upper()] = motor.rutas.etiqueta_de(t.strip())
+                    except Exception:
+                        pass
+                return False                         # (la cuenta del render tambien la lee)
+            a = re.match(r"^LISTO: (.+?\.(?:mov|mp4)) ya está terminado", m, re.I)
+            if not a:
+                return False
+            archivo = a.group(1).strip()
+            etq = self._archivo_etq.get(os.path.splitext(archivo)[0].upper())
+            if etq not in filas:                     # sin el mapa: la primera ya renderizada que aun no tiene archivo
+                etq = next((e for e, f in filas.items() if f.estado == "listo" and not self.versiones.ruta(e)),
+                           next((e for e, f in filas.items() if f.estado == "render"), None))
+            if etq in filas:
+                if filas[etq].estado != "listo":
+                    filas[etq].poner("listo", "Listo", 1.0)
+                self.versiones.poner_ruta(etq, archivo)     # solo el nombre: la carpeta se busca al abrirlo
+            return True
+
+        def _abrir_video_terminado(self, etq):
+            """(2-dic) Doble clic en la tarjeta de un video listo: lo abre el reproductor del sistema (en un hilo). Si
+            solo se sabe su nombre, se busca en VIDEO TERMINADO del evento; si no aparece, se abre esa carpeta."""
+            ruta = self.versiones.ruta(etq) if hasattr(self.versiones, "ruta") else ""
+            evento = (self.resultado or {}).get("evento") if self.trabajo is None else None
+            carpeta_res = (self.resultado or {}).get("carpeta") if self.trabajo is None else None
+
+            def buscar():
+                import glob
+                if ruta and os.path.isabs(ruta):
+                    for x in (ruta, os.path.splitext(ruta)[0] + ".mp4"):
+                        if os.path.isfile(x):
+                            return x
+                nombre = os.path.basename(ruta) if ruta else ""
+                ev = evento or motor.leer_estado().get("evento") or ""
+                carpetas = [rutas.videos_terminados(ev)] if ev else []
+                carpetas += glob.glob(os.path.join(rutas.SALIDA, "EVENTO TERMINADO - *", "VIDEO TERMINADO"))
+                if nombre:
+                    for c in carpetas:
+                        for x in (os.path.join(c, nombre), os.path.join(c, os.path.splitext(nombre)[0] + ".mp4")):
+                            if os.path.isfile(x):
+                                return x
+                for c in ([carpeta_res] if carpeta_res else []) + carpetas[:1]:
+                    if c and os.path.isdir(c):
+                        return c                     # sin el archivo: la carpeta de los videos
+                return None
+
+            def listo(r, error):
+                if not r:
+                    self._popup("No encontré ese video en su carpeta. Mira en «EVENTO TERMINADO» del escritorio.",
+                                titulo="Video terminado")
+                    return
+                registro.info("Abriendo el video terminado: %s" % r)
+                self._reproducir(r)
+            qt_kit.correr_en_hilo(self, buscar, listo, baja=True)
+
+        def _reproducir(self, ruta):
+            import barra_qml
+            barra_qml.abrir_en_hilo(ruta)
+
+        def _volver_del_final(self):
+            """(2-dic) «Volver al inicio» de la pantalla final: la pantalla de avance se va fundiendose y vuelve el
+            Inicio (antes se iba sola a los 7 s, de golpe, y no daba tiempo a abrir los videos)."""
+            if self.trabajo is not None:
+                return
+            self._final_fijo = False
+            self._quitar_reserva()
+            if (self.resultado or {}).get("videos"):
+                self.chip_videos.show()              # la carpeta sigue a mano en el Inicio
+
         def _versiones_vista(self, m):
             """(1.6.0) El estado de cada version: «1min lista» al armarse; en el render, «1min Rendering 45%»."""
             filas = self.versiones.filas
+            if self._rutas_vista(m, filas):
+                return
+            # (2-dic) el fin de cada video del render («… - VIDEO FINAL HORIZONTAL 3 MIN: Complete  C:\…»): su tarjeta
+            # queda «Listo» (antes se quedaba en el ultimo % que se vio: «93 %» con el video ya terminado)
+            a = re.match(r"^(.+? - .+?): (Complete|Failed|Cancelled)\s+(.*?)(?: \(\d+ MB\))?$", m)
+            if a and motor.rutas.etiqueta_de(a.group(1)) in filas:
+                f = filas[motor.rutas.etiqueta_de(a.group(1))]
+                f.poner("listo", "Listo", 1.0) if a.group(2) == "Complete" else f.poner("error", "No se pudo renderizar")
+                if a.group(2) == "Complete" and a.group(3).strip() and hasattr(self.versiones, "poner_ruta"):
+                    self.versiones.poner_ruta(motor.rutas.etiqueta_de(a.group(1)), a.group(3).strip())
+                return
+            # (2-dic) al continuar: lo ya renderizado o armado antes del corte
+            a = re.match(r"^Ya estaban renderizados antes del corte: (.+?)\. Falta", m)
+            if a:
+                for e in a.group(1).split(", "):
+                    if e.strip() in filas:
+                        filas[e.strip()].poner("listo", "Listo", 1.0)
+                return
+            a = re.match(r"^(.+?) ya estaba armada antes del corte", m)
+            if a and motor.rutas.etiqueta_de(a.group(1)) in filas:
+                filas[motor.rutas.etiqueta_de(a.group(1))].poner("armada", "Armada")
+                return
             # (19-nov) el VERTICAL 1 min que el armado agrega solo (hay videos verticales): su fila, al anunciarlo
             if "se arma tambien el VERTICAL 1 min" in m and "VERTICAL 1min" not in filas:
                 self._agregar_version("VERTICAL 1min")
@@ -6738,6 +6920,13 @@ def app():
 
         # (1.9.43) lo que se cuenta en «Lo que hace ahora»: (patron, icono, como se dice). Solo hechos reales del armado
         FEED = (
+            # (2-dic) al continuar un armado cortado: lo que ya estaba hecho se dice (no se rehace)
+            (r"^== Continúa el armado de (.+?) donde se quedó", "refrescar", lambda m: "Sigo donde me quedé: %s" % m[0]),
+            (r"^Ya estaban renderizados antes del corte: (.+?)\. Falta", "check",
+             lambda m: "Ya estaban listos: %s" % ", ".join(x.replace("min", " min") for x in m[0].split(", "))),
+            (r"VIDEO FINAL (?:HORIZONTAL |(VERTICAL ))?(\d+) MIN ya estaba armada antes del corte", "check",
+             lambda m: "%s min%s ya estaba armado" % (m[1], " vertical" if m[0] else "")),
+            (r"^La plantilla «(.+?)» ya estaba armada antes del corte", "check", lambda m: "%s ya estaba armada" % m[0]),
             (r"^Recuperé el análisis de (\d+) archivos", "check", lambda m: "Ya conocía tus %s archivos: no los vuelvo a analizar" % m[0]),
             (r"^Material YA ANALIZADO: (\d+) videos y (\d+) fotos", "video", lambda m: "%s videos y %s fotos listos para armar" % m),
             (r"^Personas reconocidas en (\d+) archivos.*?: (\d+) personas distintas", "corazon",
@@ -6944,7 +7133,10 @@ def app():
             return {"prog": prog, "tramos": self._tramos(), "estado": b.estado, "cierre": b._cierre, "izq": izq, "der": der}
 
         def _quitar_reserva(self):
-            """Termino el trabajo (o la escena guardo sus etiquetas): vuelve el panel de abajo."""
+            """Termino el trabajo (o la escena guardo sus etiquetas): vuelve el panel de abajo. (2-dic) Con la pantalla
+            final fija (hay videos para ver) espera a «Volver al inicio»."""
+            if getattr(self, "_final_fijo", False):
+                return
             if self.boton.estado != "trabajando" and self.trabajo is None:
                 self.panel_trabajo.hide()
                 self._pagina_trabajo(False)            # (1-dic) vuelven el astrolabio y el titulo
@@ -7192,6 +7384,14 @@ def app():
                     f.poner("listo", "Listo", 1.0) if etq in hechos else f.poner("error", "No salió")
                 elif f.estado in ("armada", "armando", "cola"):
                     f.poner("listo", "Armada en DaVinci", 1.0)
+            if hasattr(self.versiones, "poner_ruta"):    # (2-dic) doble clic en cada tarjeta: su video
+                for n, si, ruta in videos:
+                    if si and ruta:
+                        self.versiones.poner_ruta(motor.rutas.etiqueta_de(n), ruta)
+            # (2-dic, la persona: «doble clic para ver el render que terminó desde la interfaz») con videos, la pantalla
+            # final se QUEDA hasta «Volver al inicio» (antes se iba sola a los 7 s); sin la franja ni el boton de arriba,
+            # que la empujaban hacia abajo de golpe (y otra vez hacia arriba al irse la franja)
+            self._final_fijo = bool(videos) and self.trabajo_qml is not None
             self.versiones.b_cancelar.setEnabled(False)
             import progreso
             # (23-nov) cada paso con lo que tardo; el reloj, parado; y, si todo salio, se aprende de lo que tardo
@@ -7216,7 +7416,8 @@ def app():
                           "ok" if len(ok) == len(videos) else "error")
                 self._avisar("Terminado: %d videos con audio a -14 LUFS%s." % (
                     len(ok), " (con lo que editaste en DaVinci)" if self.resultado.get("editado") else ""))
-                self.chip_videos.show()
+                if not getattr(self, "_final_fijo", False):
+                    self.chip_videos.show()
                 self._abrir_videos()
                 # (19-nov) sin IntelliSearch al final: DaVinci queda en el proyecto del video y el indexado lo sacaba
                 # de ahi a EVENTOS CINEMA a los 4 s (las caras ya las reconoce la IA propia al analizar)
@@ -7399,7 +7600,9 @@ def app():
             QTimer.singleShot(7000, self._quitar_reserva)      # vuelve el panel de abajo (si la escena no avisa antes)
 
         def _abrir_videos(self):
-            rutas.abrir((self.resultado or {}).get("carpeta") or rutas.SALIDA)
+            # (2-dic) en un hilo: os.startfile en el hilo de la ventana la paraba mientras abria el Explorador
+            carpeta = (self.resultado or {}).get("carpeta") or rutas.SALIDA
+            qt_kit.correr_en_hilo(self, lambda: rutas.abrir(carpeta), lambda r, e: None, baja=True)
 
         # ---- (23-nov) el registro de errores: el icono junto a minimizar
         def _ver_registro(self):

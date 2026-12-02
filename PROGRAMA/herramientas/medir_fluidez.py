@@ -251,6 +251,117 @@ class Guion:
             t += dur
             QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
+    def _programar_trabajo(self):
+        """(2-dic, la persona: «más animaciones al terminar un render… evitar trabones») La pantalla de avance con un
+        render SIMULADO de 3 videos (sin DaVinci: las mismas lineas que escribe renderizar.py, por w._linea) hasta el
+        final, con capturas de cada video que termina y del final; abre el primero con doble clic (sin reproductor:
+        anota la ruta que abriria)."""
+        import shutil
+        w = self.w
+        ev = "PRUEBA FLUIDEZ"
+        tls = ["%s - VIDEO FINAL %s" % (ev, x) for x in ("1 MIN", "3 MIN", "VERTICAL 1 MIN")]
+        etq = ["1min", "3min", "VERTICAL 1min"]
+        archivos = ["TRAILER FINAL MIS XV (1 MIN).mov", "TRAILER FINAL MIS XV (3 MIN).mov", "TRAILER FINAL MIS XV VERTICAL.mov"]
+        carpeta = os.path.join(self.salida, "VIDEO TERMINADO")
+        shutil.rmtree(carpeta, ignore_errors=True)
+        os.makedirs(carpeta, exist_ok=True)
+        for a in archivos:                                   # videos de mentira (el doble clic los encuentra)
+            with open(os.path.join(carpeta, a), "wb") as f:
+                f.write(b"\0" * 1024)
+        w._abrir_videos = lambda: None                        # sin abrir el Explorador al final
+        self.abiertos = []
+        w._reproducir = lambda ruta: self.abiertos.append(ruta)   # el doble clic: anota en vez de abrir
+
+        def arrancar():
+            from PySide6.QtCore import QThread
+            w._ir("Inicio")
+            antes = QThread.start
+            QThread.start = lambda *a, **k: None             # el hilo del armado NO corre: las lineas las pone esto
+            try:
+                w._arrancar_vista({"evento": ev, "videos": [t.split(" - ", 1)[1] for t in tls]}, True,
+                                  "Prueba de fluidez", funcion=lambda *a, **k: None)
+            finally:
+                QThread.start = antes
+            w._linea("Renderizando 3 timelines: %s" % ", ".join(tls))
+
+        def cola(k, pct):
+            partes = []
+            for i, e in enumerate(etq):
+                partes.append("%s %s %d%%" % (e, "Complete" if i < k else "Rendering" if i == k else "Ready",
+                                              100 if i < k else pct if i == k else 0))
+            return lambda: w._linea("  %d s  %s" % (pct, " | ".join(partes)))
+
+        def listo(k):
+            def f():
+                w._linea("  1 s  " + " | ".join(
+                    "%s %s %d%%" % (e, "Complete" if i <= k else "Ready", 100 if i <= k else 0) for i, e in enumerate(etq)))
+                w._linea("Audio masterizado: %s  (antes -17.9 LUFS / -1 dBTP -> ahora -13.9 LUFS / -1.0 dBTP)" % archivos[k])
+                w._linea("LISTO: %s ya está terminado en su carpeta." % archivos[k])
+            return f
+
+        def final():
+            for t, a in zip(tls, archivos):
+                w._linea("%s: Complete  %s (1 MB)" % (t, os.path.join(carpeta, a)))
+            w._fin({"evento": ev, "videos": [(t, True, os.path.join(carpeta, a)) for t, a in zip(tls, archivos)],
+                    "carpeta": os.path.dirname(carpeta), "avisos": []})
+            w._liberar()                                     # lo que hace el hilo al acabar (finished)
+
+        def tarjeta(i):
+            """El centro de la tarjeta i (en la pieza QML) y la pieza: para mover el raton y hacer doble clic de verdad."""
+            from PySide6.QtCore import QPointF
+            t = getattr(w, "trabajo_qml", None)
+            if t is None:
+                return None, None
+            hallado = []
+
+            def buscar(it):
+                for h in it.childItems():
+                    if h.property("abriendo") is not None and h.property("orden") == i:
+                        hallado.append(h)
+                    buscar(h)
+            buscar(t.raiz)
+            if not hallado:
+                return t.widget, None
+            p = hallado[0].mapToScene(QPointF(hallado[0].width() / 2, hallado[0].height() / 2))
+            return t.widget, p.toPoint()
+
+        def encima():
+            from PySide6.QtTest import QTest
+            q, p = tarjeta(0)
+            if p is not None:
+                QTest.mouseMove(q, p)
+
+        def doble_clic():
+            from PySide6.QtTest import QTest
+            q, p = tarjeta(0)
+            if p is None:
+                raise RuntimeError("no hay tarjeta")
+            QTest.mouseDClick(q, Qt.LeftButton, Qt.NoModifier, p)
+
+        def volver():
+            t = getattr(w, "trabajo_qml", None)
+            if t is not None:
+                t.raiz.volverClic.emit()
+
+        pasos = [(4.0, "Inicio quieto", None), (1.0, "trabajo entra", arrancar), (2.5, "render 1min", None)]
+        for k in range(3):
+            for p in (20, 45, 70, 95):
+                pasos.append((0.5, "render %s" % etq[k], cola(k, p)))
+            pasos.append((0.6, "LISTO %s" % etq[k], listo(k)))
+            pasos.append((0.9, "foto LISTO %s" % etq[k], lambda k=k: self._grab("trabajo_listo_%d" % (k + 1))))
+            pasos.append((2.0, "tras LISTO %s" % etq[k], None))
+        pasos += [(0.5, "final", final), (1.0, "foto final", lambda: self._grab("trabajo_final")),
+                  (4.0, "final quieto", None), (0.6, "raton encima", encima),
+                  (0.6, "foto encima", lambda: self._grab("trabajo_encima")), (1.0, "doble clic", doble_clic),
+                  (0.4, "foto doble clic", lambda: self._grab("trabajo_doble_clic")), (2.0, "tras doble clic", None),
+                  (6.0, "sigue el final", None), (0.5, "volver", volver), (2.5, "inicio de nuevo", None),
+                  (1.0, "fin", lambda: (open(os.path.join(self.salida, "abiertos.txt"), "w", encoding="utf-8").write(
+                                         " | ".join(self.abiertos) or "nada"), self._terminar()))]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
     def _programar_reposo(self):
         """(1.9.12) Cada pagina quieta: 2,5 s para que acabe de entrar y 5 s de reposo que es lo que se mide."""
         w = self.w
@@ -360,6 +471,8 @@ class Guion:
             return self._programar_musica()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "trailers":
             return self._programar_trailers()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "trabajo":
+            return self._programar_trabajo()
         w = self.w
         g0 = w.geometry()
         pasos = [

@@ -27,9 +27,16 @@ except ImportError:
     SIN_VENTANA = 0x08000000 if os.name == "nt" else 0
 
 
-def _ff(args, timeout=3600):
-    return subprocess.run(["ffmpeg", "-hide_banner", "-nostats"] + args, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout, creationflags=SIN_VENTANA)
+def _ff(args, timeout=3600, que="ffmpeg (masterizar)"):
+    """(2-dic) vigilado: si ffmpeg pasa 20 s sin procesador ni disco se reinicia solo (vigilante.py)."""
+    cmd = ["ffmpeg", "-hide_banner", "-nostats"] + args
+    try:
+        import vigilante
+    except ImportError:
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                              creationflags=SIN_VENTANA)
+    return vigilante.correr(cmd, que, timeout=timeout, text=True, encoding="utf-8", errors="replace",
+                            creationflags=SIN_VENTANA)
 
 
 def medir(ruta):
@@ -107,10 +114,8 @@ def _leer_imagen(ruta):
               % (NEGRO_MIN_S, CONGELADO_MIN_S))
     r = None
     for acel in (["-hwaccel", "auto"], []):
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats"] + acel + ["-i", ruta, "-an", "-filter_complex", filtro,
-                            "-map", "[s]", "-f", "null", "-", "-map", "[c]", "-f", "null", "-"],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600,
-                           stdin=subprocess.DEVNULL, creationflags=SIN_VENTANA)
+        r = _ff(acel + ["-i", ruta, "-an", "-filter_complex", filtro,
+                        "-map", "[s]", "-f", "null", "-", "-map", "[c]", "-f", "null", "-"], que="ffmpeg (revisar imagen)")
         if r.returncode == 0 and "SATAVG" in r.stdout:
             break
     if clave and r is not None and r.returncode == 0:

@@ -183,6 +183,37 @@ Item {
                 onClic: raiz.accion("ver", col.actual.nombre || "")
             }
         }
+        // (2-dic, la persona: «coloca abajo poner captions, ya que algunas plantillas no tienen y quisiera poner»)
+        // debajo, «Poner captions» por plantilla (accion «captions»: estado «captions_plantillas»; al armar,
+        // armar_ref.captions_propios). La que ya trae los suyos lo dice, sin poder pulsarse.
+        Item {
+            id: filaCap
+            visible: raiz.lista.length > 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: botonCap.implicitWidth; height: botonCap.implicitHeight
+            readonly property string mirada: col.actual.nombre || ""
+            onMiradaChanged: entradaCap.restart()
+            transform: Translate { id: deslizCap }
+            ParallelAnimation { id: entradaCap
+                SequentialAnimation { PropertyAction { target: filaCap; property: "opacity"; value: 0 }
+                    PauseAnimation { duration: 90 }
+                    NumberAnimation { target: filaCap; property: "opacity"; to: 1; duration: 320; easing.type: Easing.OutCubic } }
+                SequentialAnimation { PropertyAction { target: deslizCap; property: "y"; value: raiz.px(12) }
+                    PauseAnimation { duration: 90 }
+                    NumberAnimation { target: deslizCap; property: "y"; to: 0; duration: 420; easing.type: Easing.OutQuint } } }
+            Boton {
+                id: botonCap
+                anchors.fill: parent
+                escala: raiz.escala; familia: raiz.familia
+                readonly property bool trae: !!col.actual.trae_captions
+                readonly property bool puestos: (raiz.d.captions || []).indexOf(col.actual.nombre) >= 0
+                activo: !trae
+                principal: !trae && puestos
+                icono: trae || puestos ? "palomita" : "texto"
+                texto: trae ? "Trae sus captions" : (puestos ? "Con captions" : "Poner captions")
+                onClic: if (!trae) raiz.accion("captions", col.actual.nombre || "")
+            }
+        }
 
         // ---------------------------------------------------------------- sin plantillas: la invitacion a soltar
         Rectangle {

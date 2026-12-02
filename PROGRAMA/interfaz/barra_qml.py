@@ -181,7 +181,7 @@ class PasosQML:
             d = self.detalles.get(c) or {}
             filas.append({"clave": c, "nombre": n, "estado": self.estado[c], "detalle": d.get("detalle", ""),
                           "tiempo": d.get("tiempo", ""), "pct": float(d.get("pct", -1.0)),
-                          "desde": float(d.get("desde", 0.0))})
+                          "desde": float(d.get("desde", 0.0)), "resta": float(d.get("resta", -1.0))})
         self._v.raiz.setProperty("pasos", filas)
 
     def reiniciar(self):
@@ -211,6 +211,13 @@ class PasosQML:
     def activo(self):
         return next((c for c, _ in self.pasos if self.estado[c] == "activo"), None)
 
+    def renombrar(self, clave, nombre):
+        """(2-dic) El nombre de un paso para este trabajo («Abrir DaVinci» al renderizar lo editado)."""
+        nuevos = [(c, nombre if c == clave else n) for c, n in self.pasos]
+        if nuevos != self.pasos:
+            self.pasos = nuevos
+            self._enviar()
+
     def poner_estados(self, estados):
         """(1.9.33, la persona: «ya armó el video y dice que está analizando») la fila COPIA el estado de cada paso del
         avance real (progreso.Progreso: la unica fuente); un error ya marcado no se pisa. Solo manda si cambio algo."""
@@ -228,6 +235,8 @@ class _FilaQML:
         self._p = padre
         self.etiqueta = etiqueta
         self.estado, self.pct, self.texto, self.detalle = "cola", 0.0, "En cola", ""
+        self.hora = ""                           # (2-dic) «sale ~11:44» / «salió 11:03»
+        self.ruta = ""                           # (2-dic) el video terminado (doble clic en su tarjeta lo abre)
 
     def poner(self, estado, texto, pct=None, detalle=""):
         self.estado, self.texto, self.detalle = estado, texto, detalle or ""
@@ -266,7 +275,30 @@ class VersionesQML:
 
     def _enviar(self):
         self._v.raiz.setProperty("versiones", [{"etq": e, "estado": f.estado, "texto": f.texto, "pct": f.pct,
-                                                "detalle": f.detalle} for e, f in self.filas.items()])
+                                                "detalle": f.detalle, "hora": f.hora, "ruta": bool(f.ruta)}
+                                               for e, f in self.filas.items()])
+
+    def poner_ruta(self, etiqueta, ruta):
+        """(2-dic) El archivo terminado de esa version (o su nombre, si aun no se sabe la carpeta): su tarjeta se abre con
+        doble clic. Solo manda si cambio."""
+        f = self.filas.get(etiqueta)
+        if f is not None and ruta and f.ruta != ruta:
+            f.ruta = ruta
+            self._enviar()
+
+    def ruta(self, etiqueta):
+        f = self.filas.get(etiqueta)
+        return f.ruta if f is not None else ""
+
+    def poner_horas(self, horas):
+        """(2-dic) {version: «sale ~11:44»}: cuando sale cada video del render. Solo manda si cambio algo."""
+        cambio = False
+        for e, f in self.filas.items():
+            h = (horas or {}).get(e, "")
+            if f.hora != h:
+                f.hora, cambio = h, True
+        if cambio:
+            self._enviar()
 
     def poner_versiones(self, etiquetas):
         self.filas = {e: _FilaQML(self, e) for e in etiquetas}
@@ -283,6 +315,26 @@ class VersionesQML:
         self._v.raiz.setProperty("eta", html or "")
 
 
+def abrir_en_hilo(ruta):
+    """(2-dic) Abre un archivo o carpeta con el programa del sistema (reproductor, visor de fotos, Explorador) en un hilo
+    aparte: ShellExecute / «open» no tocan el hilo de la ventana."""
+    import threading
+
+    def abrir():
+        try:
+            if sys.platform == "win32":
+                os.startfile(ruta)
+            else:
+                import subprocess
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", ruta])
+        except Exception:
+            pass
+    if ruta and os.path.exists(ruta):
+        threading.Thread(target=abrir, daemon=True, name="abrir").start()
+        return True
+    return False
+
+
 class TrabajoQML:
     """La pantalla de trabajo: self.widget (QQuickWidget), self.pasos y self.versiones (adaptadores)."""
 
@@ -290,9 +342,9 @@ class TrabajoQML:
         self.widget = _pieza_qml("Trabajo.qml", padre)
         self.raiz = self.widget.rootObject()
         self.raiz.cancelarClic.connect(al_cancelar)
-        # (1.9.38) la hoja REVISAR se abre con el visor de fotos de la PC (ShellExecute: no espera a que se cierre)
-        self.raiz.abrirArchivo.connect(
-            lambda ruta: QDesktopServices.openUrl(QUrl.fromLocalFile(ruta)) if ruta and os.path.isfile(ruta) else None)
+        # (1.9.38) la hoja REVISAR se abre con el visor de fotos de la PC. (2-dic) en un hilo: ShellExecute en el hilo de
+        # la ventana la paraba hasta medio segundo mientras el sistema elegia el programa
+        self.raiz.abrirArchivo.connect(lambda ruta: abrir_en_hilo(ruta) if ruta else None)
         self.pasos = PasosQML(self, pasos, getattr(previo_pasos, "estado", None))
         self.versiones = VersionesQML(self)
         if previo_versiones is not None and previo_versiones.filas:     # lo que ya mostraba la de widgets

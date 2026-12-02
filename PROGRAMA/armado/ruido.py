@@ -106,6 +106,17 @@ NIVEL_SIN_MEDIDA = 2                        # si un video no se pudo medir
 # (1.9.28, mas tarde, la persona: «que tenga reducción de ruido a cada toma, no importa si es de día o de noche») EN
 # TODAS: el ajuste de DaVinci desde N1. El render tarda mas (el temporal casi lo duplica).
 DRX_DESDE = 1
+# (2-dic, «sigue mejorando la rapidez… está tardando demasiado»; MEDIDO: el render es ~90 % del armado —el de 30 min,
+# 2417 s; el de 3 min, 305 s, 1,7 s por s de video— con UltraNR + temporal Y el nodo «2 NITIDEZ» (UltraSharpen IA) en
+# CADA toma) la persona eligió «solo donde hace falta»: el ajuste de DaVinci desde N2 (las N1, ~27 % de las tomas medidas,
+# ya limpias, llevan el DCTL liviano del programa: siguen con reducción de ruido) y su nodo 2 de nitidez solo en los
+# planos un poco blandos (build_trailers.plano_blando); en los demás queda APAGADO (DaVinci no lo calcula al renderizar)
+# con la etiqueta «2 NITIDEZ (no hace falta)» (se prende a mano en DaVinci; «Nitidez» de Ajustes no lo toca).
+# TRAILER_RUIDO_TODAS=1 vuelve a ponerlo todo en todas.
+SOLO_DONDE_HACE_FALTA = os.environ.get("TRAILER_RUIDO_TODAS") != "1"
+if SOLO_DONDE_HACE_FALTA:
+    DRX_DESDE = 2
+ETIQUETA_SIN_NITIDEZ = "2 NITIDEZ (no hace falta)"
 # (1.9.6, «como la foto del evento, con esa claridad y nitidez») las variantes «nítidas» (plantilla del tráiler)
 NITIDO_X, NITIDO_TOPE_X, CLARIDAD_NITIDO = 1.0, 1.0, 0.45   # (26-nov) la nitidez ya no se multiplica en las plantillas
 #                                                             (era 1,8 y 1,6): 0,15 en todo, como pidió la persona
@@ -949,13 +960,28 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False)
             # (1.9.39, «quita la nitidez, solo el ruido en el nodo 1») sin nitidez: el nodo 1 sin LUT, «1 RUIDO»
             g.SetNodeLabel(1, (ETIQUETA_NODO1 + (" FUERTE" if blanda and not nitido else "")) if nit else "1 RUIDO")
             g.SetNodeEnabled(1, True)
+            _nitidez_donde_hace_falta(g, g2 is not None and n2, blanda)
             return "davinci"
     n = nivel_para(medida, intensidad)
-    g = _dos_nodos(item, None, n2) or g
+    g2 = _dos_nodos(item, None, n2)
+    g = g2 or g
     ok = g.SetLUT(1, ruta_resolve(n, nitido))
     g.SetNodeLabel(1, (ETIQUETA_NODO1 if nit else "1 RUIDO") + (" N%d" % n if n else ""))
     g.SetNodeEnabled(1, True)
+    _nitidez_donde_hace_falta(g, g2 is not None and n2, blanda)
     return n if ok else None
+
+
+def _nitidez_donde_hace_falta(g, n2, blanda):
+    """(2-dic) Su nodo 2 de nitidez (UltraSharpen IA, lo más lento del render junto al temporal) solo en los planos un
+    poco blandos: en los demás queda apagado (DaVinci se lo salta) con otra etiqueta, para que «Nitidez» de Ajustes no lo prenda."""
+    if not (SOLO_DONDE_HACE_FALTA and n2) or blanda:
+        return
+    try:
+        g.SetNodeEnabled(2, False)
+        g.SetNodeLabel(2, ETIQUETA_SIN_NITIDEZ)
+    except Exception:
+        pass
 
 
 def aplicar_a_item(item, intensidad, medida=None):

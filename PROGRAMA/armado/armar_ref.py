@@ -1860,9 +1860,129 @@ def _cierre_con_ella(plan, elegidas, huecos, momento_de, fijos=()):
     return True
 
 
+# (2-dic, la persona: «coloca abajo poner captions, ya que algunas plantillas no tienen y quisiera poner»; eligió
+# «frases con estilo») Plantilla SIN captions propios + interruptor «Poner captions» (estado «captions_plantillas»):
+# los captions del programa, como en la Horizontal 1: el capítulo de cada momento y frases que nombran lo que se ve
+# (build_trailers.frase_para: «Mi primer vals» solo sobre el vals), con el título del pack si está (nuevo_texto), en
+# 16:9 o 9:16 (png_texto), nunca encima de otro texto (nombre, tarjeta final) y a la medida de un reel corto.
+CAPTIONS_PROPIOS_MARGEN_S = 1.5         # s libres al inicio y antes del final
+
+
+def captions_propios(tl, mp, root, g, info, fps, con_toma, tipo_evento, log=print):
+    """Pone los captions del programa en una plantilla que no los trae. Devuelve cuántos quedaron."""
+    perfil = g["cargar_perfil"](tipo_evento) or {}
+    caps, frases = perfil.get("capitulos") or {}, perfil.get("frases") or {}
+    if not (caps or frases) or not con_toma:
+        return 0
+    st = tl.GetStartFrame()
+    total = float(info.get("dur") or 0) or max(
+        (x.GetEnd() - st) / float(fps) for x in tl.GetItemListInTrack("video", 1) or [] if x is not None)
+    largo = total >= g["LARGO_DESDE_SEG"]
+    corto = total < 60
+    # un reel de 15-30 s: frases más cortas y menos aire entre ellas (las de 1 min: 7,5 s y 12 s)
+    dur_frase = g["TEXTOS_LARGOS"]["frase"] if largo else (min(g["DUR_FRASE"], max(3.5, total * 0.22)) if corto
+                                                          else g["DUR_FRASE"])
+    dur_cap = g["TEXTOS_LARGOS"]["capitulo"] if largo else min(g["DUR_CAPITULO"], dur_frase)
+    sep = int((g["TEXTOS_LARGOS"]["separacion"] if largo else (max(3.0, total * 0.12) if corto
+                                                                 else g["SEPARACION_TEXTOS"])) * fps)
+    # lo que ya tiene texto (nombre, tarjeta final, títulos del pack): las pistas que no son de tomas
+    ocupado = []
+    for t in range(2, tl.GetTrackCount("video") + 1):
+        nombre_p = (tl.GetTrackName("video", t) or "").strip().upper()
+        for x in tl.GetItemListInTrack("video", t) or []:
+            if x.GetMediaPoolItem() is None or nombre_p.startswith(("TEXTO", "CAPTION")) or \
+                    (x.GetName() or "").upper().startswith("TEXTO"):
+                ocupado.append((x.GetStart() - st, x.GetEnd() - st))
+    # las tomas en orden y sus momentos (MAQUILLAJE, IGLESIA, FIESTA...)
+    piezas = []
+    for x, it, a0, d0 in con_toma:
+        try:
+            piezas.append((x.GetStart() - st, x.GetEnd() - st, it, a0, d0))
+        except Exception:
+            continue
+    piezas.sort(key=lambda p: p[0])
+    zonas = []
+    for p in piezas:
+        mom = str((p[2] or {}).get("momento") or "").upper()
+        if zonas and zonas[-1][0] == mom:
+            zonas[-1][2] = max(zonas[-1][2], p[1])
+            zonas[-1][3].append(p)
+        else:
+            zonas.append([mom, p[0], p[1], [p]])
+    fin = int((total - CAPTIONS_PROPIOS_MARGEN_S) * fps)
+    ini_min = int(CAPTIONS_PROPIOS_MARGEN_S * fps)
+
+    def libre(a, b):
+        return ini_min <= a and b <= fin and all(b + sep <= x0 or a >= x1 + sep for x0, x1 in ocupado)
+
+    def vistas_en(a, b, lista):
+        v = set()
+        for x0, x1, it, a0, d0 in lista:
+            if x0 < b and x1 > a:
+                v |= g["claves_pieza"]({"item": it, "tipo": it.get("tipo"), "ini": a0, "dur_f": d0 * fps}, fps)
+        return v
+
+    cortes = sorted({p[0] for p in piezas})
+
+    def al_corte(f):
+        cerca = [c for c in cortes if abs(c - f) <= 1.5 * fps]
+        return (min(cerca, key=lambda c: abs(c - f)) if cerca else int(f)) + int(g["TRAS_CORTE_S"] * fps)
+
+    tl.AddTrack("video")
+    pt = tl.GetTrackCount("video")
+    tl.SetTrackName("video", pt, "TEXTOS")
+    png = g["png_texto"](mp, root, bool(info.get("vertical", True)))
+    if png is None:
+        return 0
+    cada = next(s for hasta, s in g["CADA_FRASE"] if total <= hasta)
+    n, usadas = 0, set()
+    for mom, z0, z1, lista_p in zonas:
+        d_c = int(dur_cap * fps)
+        a = al_corte(z0)
+        # el capítulo, solo desde 1 min y si el momento da para él (en un reel, «Capítulo II» sobra: frases)
+        if mom in caps and z1 - z0 >= d_c + 2 * fps and total >= 55 and libre(a, a + d_c):
+            p1, p2 = (caps[mom] + [""])[:2]
+            if g["nuevo_texto"](tl, mp, png, pt, a, d_c, "TEXTO CAPITULO " + mom, p1, p2, False, fps):
+                ocupado.append((a, a + d_c))
+                n += 1
+        lista = frases.get(mom) or [f for v in frases.values() for f in v]
+        d_f = int(dur_frase * fps)
+        cuantas = max(1, min(len(lista), int((z1 - z0) / float(max(cada, dur_frase * 2) * fps) + 0.5)))
+        for j in range(cuantas):
+            centro = z0 + (j + 0.5) * (z1 - z0) / float(cuantas)
+            for desv in sorted(range(-int((z1 - z0) / 2), int((z1 - z0) / 2) + 1, max(1, int(fps // 2))), key=abs):
+                a = al_corte(centro + desv - d_f / 2)
+                if a < z0 or a + d_f > z1 + d_f // 2 or not libre(a, a + d_f):   # puede salir un poco del momento
+                    continue
+                texto = g["frase_para"](lista, usadas, vistas_en(a, a + d_f, lista_p))
+                if texto is None:
+                    continue
+                if g["nuevo_texto"](tl, mp, png, pt, a, d_f, "TEXTO FRASE %s %d" % (mom or "X", j + 1), texto, "",
+                                    True, fps):
+                    ocupado.append((a, a + d_f))
+                    usadas.add(texto)
+                    n += 1
+                break
+    gracias = perfil.get("gracias")
+    if gracias and total >= 180:
+        d_g = int((g["TEXTOS_LARGOS"]["gracias"] if largo else g["DUR_GRACIAS"]) * fps)
+        finales = [o[0] for o in ocupado if o[0] > fin - 20 * fps]
+        a = min(finales + [fin]) - sep - d_g
+        if libre(a, a + d_g) and g["nuevo_texto"](tl, mp, png, pt, a, d_g, "TEXTO GRACIAS", gracias, "", False, fps):
+            n += 1
+    if not n:
+        try:
+            tl.DeleteTrack("video", pt)
+        except Exception:
+            pass
+    log("  plantilla: %d captions del programa (la plantilla no trae los suyos)." % n)
+    return n
+
+
 def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", log=print, nombre_archivo=None,
-          nombre_xv="", frase="", con_texto=True, con_destellos=True, con_fundidos=True):
-    """Arma la linea de la plantilla y deja su render en cola. Devuelve el nombre de la linea."""
+          nombre_xv="", frase="", con_texto=True, con_destellos=True, con_fundidos=True, con_captions=False):
+    """Arma la linea de la plantilla y deja su render en cola. Devuelve el nombre de la linea. con_captions (2-dic):
+    si la plantilla no trae captions, van los del programa (captions_propios)."""
     t0 = time.time()
     mp = project.GetMediaPool()
     root = mp.GetRootFolder()
@@ -2208,6 +2328,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # 3c) el titulo con los nombres al inicio (encima de todo; los brillos de overlays lo buscan por su nombre)
     titulo = ""
     t_tit = TITULO_INI_S
+    n_cap = 0                                     # captions de la referencia puestos
     try:
         p1, p2 = _textos(g, tipo_evento, nombre_xv, frase, analisis)
         try:                                      # (2-dic) los títulos del pack con el nombre, la fecha y la frase
@@ -2386,6 +2507,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                          log)
     except Exception as ex:
         log("  plantilla: sin fundidos de entrada y salida (%s)" % ex)
+    if con_captions and not n_cap:                   # (2-dic) «Poner captions»: la plantilla no trae los suyos
+        try:
+            captions_propios(tl, mp, root, g, info, fps, con_toma, tipo_evento, log)
+        except Exception as ex:
+            log("  plantilla: sin captions del programa (%s)" % ex)
     if con_destellos and not _hay_pack():            # (1.9.10) los destellos que la referencia tiene DENTRO de una toma
         #                                              (1.9.39: con el pack, ni overlays ni flashes viejos)
         for s_d in info.get("destellos") or []:

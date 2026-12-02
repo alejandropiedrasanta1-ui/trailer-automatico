@@ -289,8 +289,10 @@ def proxies_activos():
 def cache_activa():
     """(1.9.28, la persona: «agrega la opción de activar o desactivar el caché de los videos») Ajustes > Video > «Caché de
     render para editar» (encendido de fabrica): DaVinci guarda en disco lo ya calculado (ruido, color, Fusion) y la
-    edicion va fluida, pero ocupa GB. Apagado, el proyecto queda sin cache de render."""
-    return leer_config().get("cache_render", True) is not False
+    edicion va fluida, pero ocupa GB. Apagado, el proyecto queda sin cache de render. (2-dic, la persona: «deja
+    desactivado el render cache automático o inteligente ya que nunca lo usaré») APAGADO de fábrica: solo con el
+    interruptor encendido a propósito (cache_render True)."""
+    return leer_config().get("cache_render", False) is True
 
 
 def carpeta_proxies():

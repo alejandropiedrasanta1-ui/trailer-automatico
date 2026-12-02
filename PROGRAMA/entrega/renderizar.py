@@ -12,6 +12,8 @@ import subprocess
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))   # PROGRAMA/nucleo: rutas pone las demas carpetas
 import motor  # noqa: E402
 
+RENDER_TRABADO_S = float(os.environ.get("TRAILER_RENDER_TRABADO_S", 20))   # (2-dic) vigilante: ver correr()
+RENDER_MIRAR_S = 1.0          # (2-dic) era 5 s: cada video terminado pasa a masterizarse hasta 4 s antes
 RENDER_QUIETO_S = 300      # 5 min sin que suba ni un 1 % NI crezca el archivo: DaVinci pegado (lo normal: ~1 % cada 5-30 s).
 #                            (1.8.7, NUESTRA BODA: el de 30 min se quedo en 6 % con la memoria de video llena) 5 min
 
@@ -401,6 +403,15 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             # se detiene y los trabajos sin terminar van por el reintento y, si siguen, por el reinicio de DaVinci
             visto, t_visto = -1.0, time.time()
             pesos = {}
+            # (2-dic, «si se traba y no responde en 10 o 20 segundos reinicia») además del tope largo, el VIGILANTE: si
+            # en RENDER_TRABADO_S no sube el %, no crece el archivo Y DaVinci no usa procesador (< ¼ de núcleo) ni
+            # disco (< 1 MB/s), está pegado de verdad (un render lento —Speed Warp, UltraNR— sí gasta procesador y
+            # lee las tomas): se detiene ya y va por el reintento / reinicio de DaVinci de abajo
+            try:
+                import vigilante
+                mir = vigilante.quieto_davinci()
+            except Exception:
+                vigilante, mir = None, None
             while p.IsRenderingInProgress():
                 if motor.rutas.PARAR.is_set():       # (1.6.0) «Cancelar»: se detiene el render en DaVinci
                     p.StopRendering()
@@ -433,8 +444,15 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                     progreso(int(total / len(jobs)), "Renderizando")
                 if total > visto + 0.01 or crece:
                     visto, t_visto = max(visto, total), time.time()
-                elif time.time() - t_visto > RENDER_QUIETO_S:
-                    log("El render lleva %.0f min sin avanzar: lo detengo y lo intento otra vez." % (RENDER_QUIETO_S / 60))
+                elif time.time() - t_visto > RENDER_QUIETO_S or (
+                        mir is not None and time.time() - t_visto > RENDER_TRABADO_S
+                        and mir.quieto() >= RENDER_TRABADO_S):
+                    q = time.time() - t_visto
+                    log("El render lleva %.0f s sin avanzar: lo detengo y lo intento otra vez." % q)
+                    if vigilante is not None:
+                        vigilante.REINICIOS.append((time.time(), "render", "%.0f s sin avanzar" % q))
+                        vigilante.anotar("VIGILANTE: el render de DaVinci no avanzó en %.0f s (ni %%, ni archivo, ni "
+                                         "procesador): lo reinicio y sigue con lo que faltaba." % q)
                     for _ in range(4):               # (1.8.7) con la tarjeta llena la primera orden no siempre llega
                         p.StopRendering()
                         time.sleep(4)
@@ -442,7 +460,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                             break
                     break
                 recoger()
-                time.sleep(5)
+                time.sleep(RENDER_MIRAR_S)
             recoger()
             return True
 

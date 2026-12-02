@@ -19,6 +19,7 @@ Item {
     property var pasos: []            // [{clave, nombre, estado, detalle, tiempo, pct, desde}]
     property var versiones: []        // [{etq, estado, texto, pct, detalle}]
     property string eta: ""
+    property bool editado: false      // (2-dic) «Renderizar lo editado»: el paso de en medio solo abre DaVinci
     property string cancelarTexto: "Cancelar"
     property bool cancelarActivo: true
     property string ahora: ""
@@ -33,6 +34,15 @@ Item {
     property string finalTexto: ""
     signal cancelarClic()
     signal abrirArchivo(string ruta)  // (1.9.38) la hoja REVISAR: la abre Python con el visor de fotos
+    // (2-dic, la persona: «doble clic para ver el render que terminó desde la interfaz») doble clic en la tarjeta de un
+    // video listo: Python lo abre con el reproductor del sistema (en un hilo); «Volver al inicio» y «Abrir carpeta» al final
+    signal abrirVideo(string etq)
+    signal volverClic()
+    signal abrirCarpeta()
+    // (2-dic) el ultimo video que acaba de quedar listo: el aviso del centro lo anuncia («1 min está listo»)
+    property string recienListo: ""
+    property int vecesListo: 0
+    function anunciarListo(etq) { recienListo = etq; vecesListo++ }
     function px(v) { return Math.round(v * escala) }
     readonly property bool quieto_: typeof quieto !== "undefined" && quieto
     readonly property bool vivo: raiz.visible && !quieto_
@@ -64,14 +74,20 @@ Item {
     }
     readonly property bool conFeed: final === "" && mFeed.count > 0
     function _norm(o, campos) { var r = {}; for (var k in campos) r[k] = (o && o[k] !== undefined && o[k] !== null) ? o[k] : campos[k]; return r }
+    // (2-dic, VISTO: al anunciarse el VERTICAL 1 min todas las tarjetas parpadeaban: clear() las rehacia y volvian a
+    // entrar desde opacidad 0) las que ya estan se actualizan en su sitio; solo se agregan o quitan las de mas
     function _sync(m, l, campos) {
         l = l || []
-        if (m.count !== l.length) { m.clear(); for (var i = 0; i < l.length; i++) m.append(_norm(l[i], campos)) }
-        else for (var j = 0; j < l.length; j++) m.set(j, _norm(l[j], campos))
+        while (m.count > l.length) m.remove(m.count - 1)
+        for (var j = 0; j < l.length; j++) {
+            if (j < m.count) m.set(j, _norm(l[j], campos))
+            else m.append(_norm(l[j], campos))
+        }
     }
     onPasosChanged: _sync(mPasos, pasos, { "clave": "", "nombre": "", "estado": "pendiente", "detalle": "",
-                                           "tiempo": "", "pct": -1.0, "desde": 0.0 })
-    onVersionesChanged: _sync(mVers, versiones, { "etq": "", "estado": "cola", "texto": "", "pct": 0.0, "detalle": "" })
+                                           "tiempo": "", "pct": -1.0, "desde": 0.0, "resta": -1.0 })
+    onVersionesChanged: _sync(mVers, versiones, { "etq": "", "estado": "cola", "texto": "", "pct": 0.0, "detalle": "",
+                                                  "hora": "", "ruta": false })
 
     readonly property color oro: "#E2B04F"
     readonly property color verde: "#FFFFFF"
@@ -102,24 +118,36 @@ Item {
         "render": "DaVinci exporta cada video en MOV H.265",
         "master": "Deja cada video a -14 LUFS y comprueba imagen, audio y tomas al revés del video ya hecho",
         "revisar": "Mira cada plano en DaVinci: que tenga su archivo y su imagen, nada en negro ni sin enlazar" })
+    // (2-dic) sin contar los pasos que este trabajo no hace («Renderizar lo editado»: «Paso 2 de 3»)
     readonly property int numeroPaso: {
-        for (var i = 0; i < pasos.length; i++) if (pasos[i].estado === "activo") return i + 1
+        var n = 0
+        for (var i = 0; i < pasos.length; i++) {
+            if (pasos[i].estado === "saltado") continue
+            n++
+            if (pasos[i].estado === "activo") return n
+        }
         return 0
     }
+    readonly property int cuantosPasos: {
+        var n = 0
+        for (var i = 0; i < pasos.length; i++) if (pasos[i].estado !== "saltado") n++
+        return n
+    }
     readonly property string queHace: final !== "" || numeroPaso === 0 ? ""
-        : "Paso " + numeroPaso + " de " + pasos.length + "  ·  " + (explica[escena] || "")
-    // cuanto le falta al paso que corre, por su avance REAL (pct) y lo que lleva; sin avance medible, nada
+        : "Paso " + numeroPaso + " de " + cuantosPasos + "  ·  " + (editado && escena === "armar"
+            ? "Abre cada video en su proyecto de DaVinci, tal como lo dejaste" : (explica[escena] || ""))
+    // cuanto le falta al paso que corre: (2-dic) lo calcula progreso.py con lo mismo que el total («faltan X min»);
+    // antes salia aqui del % del paso y daba mas que el total («faltan 54 min · este paso: faltan ~199 min»)
     readonly property string faltaPaso: {
-        if (final !== "" || !pasoActivo || !(pasoActivo.desde > 0)) return ""
-        var p = pasoActivo.pct
-        if (p === undefined || p < 0.05 || p >= 1) return ""
-        var resta = (ahoraMs - pasoActivo.desde) * (1 - p) / p / 60000
+        if (final !== "" || !pasoActivo || !(pasoActivo.resta >= 0)) return ""
+        var resta = pasoActivo.resta / 60
         return resta < 1 ? "este paso: menos de 1 min" : "este paso: faltan ~" + Math.round(resta) + " min"
     }
     readonly property string tituloAhora: final === "ok" ? "¡Tus videos están listos!"
                                           : final === "aviso" ? "Listo, revisa los videos"
                                           : final === "error" ? (finalTexto || "Se detuvo")
-                                          : (titulos[escena] || "Trabajando")
+                                          : (editado && escena === "armar" ? "Abriendo DaVinci"
+                                             : (titulos[escena] || "Trabajando"))
     function nombreVersion(etq) {
         etq = etq || ""
         if (/\dmin$/.test(etq)) return etq.replace("min", " min").replace("VERTICAL", "Vertical")
@@ -130,7 +158,10 @@ Item {
     implicitHeight: px(1180)          // lo minimo con que se ve bien; Python la estira a toda la pagina
 
     // al empezar a trabajar todo aparece subiendo, por partes (Python llama entrar())
+    property double entradaMs: 0
     function entrar() {
+        entradaMs = Date.now()
+        recienListo = ""
         raiz.opacity = 0; baja.y = quieto_ ? 0 : px(18)
         cabeza.opacity = 0; centro.opacity = 0; abajo.opacity = 0
         entra.restart()
@@ -309,25 +340,44 @@ Item {
             }
         }
 
-        // ---- «Cancelar»
+        // ---- «Cancelar»; (2-dic) al terminar, «Volver al inicio» (la pantalla final se queda: doble clic en cada video)
         Rectangle {
             id: botonCancelar
+            readonly property bool alFinal: raiz.final !== ""
+            readonly property bool usable: alFinal || raiz.cancelarActivo
             anchors.right: parent.right; anchors.rightMargin: px(6)
             anchors.verticalCenter: parent.verticalCenter
             width: textoCancelar.implicitWidth + px(80); height: px(84)
+            Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
             radius: height / 2
-            color: "transparent"
-            visible: raiz.final === "" || raiz.cancelarActivo
-            Vidrio { anchors.fill: parent; radio: parent.radius; tinteA: 0.07; encima: zonaC.containsMouse && raiz.cancelarActivo; apretado: zonaC.pressed }
-            opacity: raiz.cancelarActivo ? 1 : 0.55
-            scale: zonaC.pressed ? 0.96 : 1
+            color: alFinal ? Qt.rgba(1, 1, 1, zonaC.containsMouse ? 1 : 0.94) : "transparent"
+            Behavior on color { ColorAnimation { duration: 220 } }
+            Vidrio { anchors.fill: parent; radio: parent.radius; tinteA: 0.07; visible: !botonCancelar.alFinal
+                encima: zonaC.containsMouse && raiz.cancelarActivo; apretado: zonaC.pressed }
+            opacity: usable ? 1 : 0.55
+            Behavior on opacity { NumberAnimation { duration: 200 } }
+            scale: zonaC.pressed ? 0.96 : zonaC.containsMouse && usable ? 1.03 : 1
             Behavior on scale { NumberAnimation { duration: zonaC.pressed ? 90 : 300; easing.type: zonaC.pressed || raiz.quieto_ ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
-            Text { id: textoCancelar; anchors.centerIn: parent; text: raiz.cancelarTexto
-                color: "#F1F5F6"; font.family: raiz.familia; font.pixelSize: px(32); font.weight: Font.DemiBold }
+            Text { id: textoCancelar; anchors.centerIn: parent
+                text: botonCancelar.alFinal ? "Volver al inicio" : raiz.cancelarTexto
+                color: botonCancelar.alFinal ? "#101214" : "#F1F5F6"
+                font.family: raiz.familia; font.pixelSize: px(32); font.weight: Font.DemiBold
+                onTextChanged: if (!raiz.quieto_) cambiaBoton.restart()
+                NumberAnimation on opacity { id: cambiaBoton; running: false; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic } }
             MouseArea { id: zonaC; anchors.fill: parent; hoverEnabled: true
-                enabled: raiz.cancelarActivo; cursorShape: Qt.PointingHandCursor
-                onClicked: raiz.cancelarClic() }
+                enabled: botonCancelar.usable; cursorShape: Qt.PointingHandCursor
+                onClicked: botonCancelar.alFinal ? salida.restart() : raiz.cancelarClic() }
         }
+        // «Volver al inicio»: la pantalla se funde y baja un poco; despues Python vuelve al Inicio
+        SequentialAnimation {
+            id: salida
+            ParallelAnimation {
+                NumberAnimation { target: raiz; property: "opacity"; to: 0; duration: raiz.quieto_ ? 0 : 200; easing.type: Easing.InCubic }
+                NumberAnimation { target: baja; property: "y"; to: raiz.quieto_ ? 0 : raiz.px(14); duration: raiz.quieto_ ? 0 : 220; easing.type: Easing.InCubic }
+            }
+            ScriptAction { script: { raiz.volverClic(); restaurar.restart() } }
+        }
+        Timer { id: restaurar; interval: 400; onTriggered: { raiz.opacity = 1; baja.y = 0 } }
     }
 
     // ================================================================== ABAJO: los pasos y las versiones
@@ -561,6 +611,52 @@ Item {
             x: escenario.width; width: centro.anchoFeed; height: parent.height
             opacity: raiz.conFeed ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 400 } }
+        }
+        // (2-dic, la persona: «más animaciones al terminar un render») cada video que queda listo se anuncia arriba del
+        // escenario: baja, se queda 3 s y se va (una vez por video; nada infinito)
+        Rectangle {
+            id: avisoListo
+            z: 8
+            property real baja: -raiz.px(24)
+            anchors.horizontalCenter: escenario.horizontalCenter
+            y: raiz.px(26) + baja
+            height: raiz.px(78); width: filaAviso.implicitWidth + raiz.px(60); radius: height / 2
+            color: Qt.rgba(1, 1, 1, 0.96)
+            opacity: 0
+            visible: opacity > 0.01 && raiz.final === ""
+            Row {
+                id: filaAviso
+                anchors.centerIn: parent
+                spacing: raiz.px(18)
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: raiz.px(46); height: width; radius: width / 2; color: "#101214"
+                    Image { anchors.centerIn: parent; width: parent.width * 0.6; height: width
+                        source: "image://icono/check/FFFFFF/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) }
+                }
+                Text { anchors.verticalCenter: parent.verticalCenter
+                    text: raiz.nombreVersion(raiz.recienListo) + " está listo"
+                    color: "#101214"; font.family: raiz.familia; font.pixelSize: raiz.px(32); font.weight: Font.Bold }
+                Text { anchors.verticalCenter: parent.verticalCenter
+                    text: "doble clic en su tarjeta para verlo"
+                    color: "#5C666B"; font.family: raiz.familia; font.pixelSize: raiz.px(27) }
+            }
+            Connections {
+                target: raiz
+                function onVecesListoChanged() { if (raiz.final === "" && !raiz.quieto_) anunciar.restart() }
+            }
+            SequentialAnimation {
+                id: anunciar
+                ParallelAnimation {
+                    NumberAnimation { target: avisoListo; property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: avisoListo; property: "baja"; from: -raiz.px(24); to: 0; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.6 }
+                }
+                PauseAnimation { duration: 3200 }
+                ParallelAnimation {
+                    NumberAnimation { target: avisoListo; property: "opacity"; to: 0; duration: 320; easing.type: Easing.InCubic }
+                    NumberAnimation { target: avisoListo; property: "baja"; to: -raiz.px(14); duration: 320; easing.type: Easing.InCubic }
+                }
+            }
         }
     }
 
@@ -943,11 +1039,13 @@ Item {
             x: er.width * 0.64; width: er.width * 0.34
             anchors.verticalCenter: parent.verticalCenter
             spacing: raiz.px(10)
-            Text { text: raiz.versionRender ? raiz.nombreVersion(raiz.versionRender.etq) : "Preparando el render"
+            // (2-dic, VISTO: entre un video y el siguiente salia «Preparando el r…» cortado y 0 %) el que acaba de salir
+            Text { text: raiz.versionRender ? raiz.nombreVersion(raiz.versionRender.etq)
+                         : raiz.recienListo ? raiz.nombreVersion(raiz.recienListo) + " listo" : "Preparando…"
                 width: parent.width; elide: Text.ElideRight
                 color: "#F1F5F6"; font.family: raiz.familia; font.pixelSize: Math.min(raiz.px(44), er.height * 0.14); font.weight: Font.Bold }
             Text {
-                property real visto: raiz.versionRender ? (raiz.versionRender.pct || 0) : 0
+                property real visto: raiz.versionRender ? (raiz.versionRender.pct || 0) : raiz.recienListo ? 1 : 0
                 Behavior on visto { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
                 text: Math.round(visto * 100) + "%"
                 color: raiz.verdeVivo; font.family: raiz.familia; font.pixelSize: Math.min(raiz.px(110), er.height * 0.34); font.weight: Font.Bold
@@ -1041,21 +1139,49 @@ Item {
                 width: sello.width; height: width; radius: width / 2
                 color: "transparent"; border.width: raiz.px(4); border.color: ef.tono
                 property real s: 0
-                scale: 1 + s * 1.6
+                // (2-dic, VISTO: las ondas crecian hasta tapar el texto de abajo) mas cortas
+                scale: 1 + s * 1.15
                 opacity: (1 - s) * 0.7
+                visible: s > 0.001 && s < 0.999
                 SequentialAnimation on s { running: ef.corre; loops: 1
-                    PauseAnimation { duration: index * 700 }
-                    NumberAnimation { from: 0; to: 1; duration: 2100; easing.type: Easing.OutCubic } }
+                    PauseAnimation { duration: index * 600 }
+                    NumberAnimation { from: 0; to: 1; duration: 1800; easing.type: Easing.OutCubic } }
+            }
+        }
+        // (2-dic, la persona: «más animaciones al terminar un render») chispas que salen del sello una vez
+        Item {
+            id: chispas
+            anchors.centerIn: sello
+            width: 1; height: 1
+            visible: ef.bien && s > 0.001 && s < 0.999
+            property real s: 0
+            SequentialAnimation on s { running: ef.corre && ef.bien; loops: 1
+                PauseAnimation { duration: 180 }
+                NumberAnimation { from: 0; to: 1; duration: 1300; easing.type: Easing.OutCubic } }
+            Repeater {
+                model: 16
+                Rectangle {
+                    readonly property real a: index / 16 * 2 * Math.PI + (index % 2) * 0.18
+                    readonly property real r: sello.width * (0.55 + (index % 3) * 0.16) * (0.6 + chispas.s * 0.9)
+                    width: raiz.px(index % 4 === 0 ? 12 : 7); height: width; radius: width / 2
+                    x: r * Math.cos(a) - width / 2
+                    y: r * Math.sin(a) - height / 2
+                    color: index % 3 === 0 ? raiz.oro : "#FFFFFF"
+                    opacity: (1 - chispas.s) * (index % 2 ? 0.75 : 1)
+                    scale: 1 - chispas.s * 0.5
+                }
             }
         }
         Rectangle {
             id: sello
             anchors.centerIn: parent
-            anchors.verticalCenterOffset: -raiz.px(26)
-            width: Math.min(raiz.px(210), ef.height * 0.5); height: width; radius: width / 2
+            anchors.verticalCenterOffset: -raiz.px(46)
+            width: Math.min(raiz.px(190), ef.height * 0.42); height: width; radius: width / 2
             color: ef.tono
             scale: ef.activa ? 1 : 0.3
             Behavior on scale { NumberAnimation { duration: 520; easing.type: Easing.OutBack; easing.overshoot: 1.7 } }
+            rotation: ef.activa ? 0 : -90
+            Behavior on rotation { NumberAnimation { duration: 620; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
             Image {
                 anchors.centerIn: parent
                 width: parent.width * 0.56; height: width
@@ -1063,12 +1189,51 @@ Item {
                 sourceSize: Qt.size(width * 4, height * 4)
             }
         }
-        Text {
+        Column {
+            id: pieFinal
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: sello.bottom; anchors.topMargin: Math.min(raiz.px(36), ef.height * 0.06)
-            text: raiz.final === "ok" ? "Con audio a -14 LUFS, en tu carpeta del evento" : raiz.finalTexto
-            width: ef.width - raiz.px(80); horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-            color: "#DDE6E8"; font.family: raiz.familia; font.pixelSize: raiz.px(32)
+            anchors.top: sello.bottom; anchors.topMargin: Math.min(raiz.px(34), ef.height * 0.05)
+            spacing: Math.min(raiz.px(20), ef.height * 0.03)
+            opacity: ef.activa ? 1 : 0
+            Behavior on opacity { SequentialAnimation { PauseAnimation { duration: 300 }
+                NumberAnimation { duration: 420; easing.type: Easing.OutCubic } } }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: raiz.final === "ok" ? "Con audio a -14 LUFS, en tu carpeta del evento" : raiz.finalTexto
+                width: Math.min(implicitWidth, ef.width - raiz.px(80)); horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                color: "#DDE6E8"; font.family: raiz.familia; font.pixelSize: raiz.px(32)
+            }
+            // (2-dic) como verlos: doble clic en la tarjeta de cada video, o la carpeta entera
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: raiz.px(22)
+                visible: ef.bien
+                Rectangle {
+                    id: pildoraCarpeta
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: filaCarpeta.implicitWidth + raiz.px(52); height: raiz.px(64); radius: height / 2
+                    color: zonaCarpeta.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
+                    border.width: 1; border.color: Qt.rgba(1, 1, 1, zonaCarpeta.containsMouse ? 0.55 : 0.22)
+                    Behavior on color { ColorAnimation { duration: 180 } }
+                    Behavior on border.color { ColorAnimation { duration: 180 } }
+                    scale: zonaCarpeta.pressed ? 0.95 : zonaCarpeta.containsMouse ? 1.04 : 1
+                    Behavior on scale { NumberAnimation { duration: zonaCarpeta.pressed ? 90 : 260; easing.type: zonaCarpeta.pressed ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
+                    Row {
+                        id: filaCarpeta
+                        anchors.centerIn: parent
+                        spacing: raiz.px(12)
+                        Image { anchors.verticalCenter: parent.verticalCenter; width: raiz.px(32); height: width
+                            source: "image://icono/carpeta/F1F5F6/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Abrir carpeta"
+                            color: "#F1F5F6"; font.family: raiz.familia; font.pixelSize: raiz.px(28); font.weight: Font.DemiBold }
+                    }
+                    MouseArea { id: zonaCarpeta; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: raiz.abrirCarpeta() }
+                }
+                Text { anchors.verticalCenter: parent.verticalCenter
+                    text: "o doble clic en un video para verlo"
+                    color: raiz.tenue; font.family: raiz.familia; font.pixelSize: raiz.px(27) }
+            }
         }
         HojasRevisar { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom
             anchors.bottomMargin: raiz.px(28); alto: Math.min(raiz.px(200), ef.height * 0.24) }
@@ -1115,26 +1280,106 @@ Item {
         property int orden: 0
         property bool compacta: false          // con muchas versiones (6 columnas): sin el icono, el nombre entero
         readonly property string e: dato.estado || "cola"
+        readonly property bool listo: e === "listo"
         readonly property real meta: (e === "listo" || e === "armada") ? 1.0 : (e === "render" || e === "armando") ? (dato.pct || 0) : 0
         property real visto: meta
         Behavior on visto { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
         readonly property bool corriendo: e === "render" || e === "armando"
+        // (2-dic, la persona: «más animaciones al terminar un render… doble clic para ver el render que terminó») al
+        // quedar LISTO la tarjeta lo celebra una vez (luz que la cruza, borde que se enciende, palomita que gira y su
+        // onda; ~1 s, por tiempo, nada infinito) y desde ahi se abre con doble clic; el raton la levanta y la ilumina
+        property string _antes: ""
+        property real brillo: 0                // 0-1: la luz que cruza la tarjeta
+        property real halo: 0                  // el borde encendido
+        property real pulso: 1                 // el «pop» de la tarjeta
+        property real onda: 0                  // la onda de la palomita
+        property bool abriendo: false
+        readonly property bool encima: zonaT.containsMouse && listo
+        onEChanged: {               // (e directo: «listo» puede no haberse recalculado aun dentro de este aviso)
+            if (e === "listo" && _antes !== "" && _antes !== "listo" && Date.now() - raiz.entradaMs > 1200) {
+                celebrar(0)
+                raiz.anunciarListo(dato.etq || "")
+            }
+            _antes = e
+        }
+        function celebrar(espera) {
+            if (raiz.quieto_ || !raiz.visible) return
+            fiesta.stop()
+            brillo = 0; halo = 0; pulso = 1; onda = 0
+            esperaF.duration = espera
+            fiesta.start()
+        }
+        Connections {                          // el final: todas las listas se encienden en cascada
+            target: raiz
+            function onFinalChanged() {
+                if ((raiz.final === "ok" || raiz.final === "aviso") && tv.listo) tv.celebrar(450 + 150 * tv.orden)
+            }
+        }
+        SequentialAnimation {
+            id: fiesta
+            PauseAnimation { id: esperaF; duration: 0 }
+            ParallelAnimation {
+                NumberAnimation { target: tv; property: "brillo"; from: 0; to: 1; duration: 950; easing.type: Easing.InOutCubic }
+                SequentialAnimation {
+                    NumberAnimation { target: tv; property: "halo"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: tv; property: "halo"; to: 0; duration: 1100; easing.type: Easing.InOutQuad }
+                }
+                SequentialAnimation {
+                    NumberAnimation { target: tv; property: "pulso"; from: 1; to: 1.035; duration: 170; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: tv; property: "pulso"; to: 1; duration: 480; easing.type: Easing.OutBack; easing.overshoot: 2.4 }
+                }
+                NumberAnimation { target: tv; property: "onda"; from: 0; to: 1; duration: 820; easing.type: Easing.OutCubic }
+            }
+        }
         radius: raiz.px(24)
-        border.width: corriendo ? raiz.px(2) : 1
+        scale: pulso * (zonaT.pressed && listo ? 0.985 : 1)
+        transform: Translate { y: tv.encima ? -raiz.px(5) : 0
+            Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } } }
+        border.width: corriendo || encima ? raiz.px(2) : 1
         border.color: corriendo ? Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.55)
+                      : encima ? "#FFFFFF"
                       : (e === "listo" || e === "armada") ? Qt.rgba(1, 1, 1, 0.45)
                       : e === "error" ? Qt.rgba(229 / 255, 83 / 255, 75 / 255, 0.6) : Qt.rgba(1, 1, 1, 0.10)
-        Behavior on border.color { ColorAnimation { duration: 300 } }
+        Behavior on border.color { ColorAnimation { duration: 220 } }
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(20 / 255, 21 / 255, 22 / 255, 0.88) }
+            GradientStop { position: 0; color: tv.encima ? Qt.rgba(34 / 255, 36 / 255, 38 / 255, 0.92) : Qt.rgba(20 / 255, 21 / 255, 22 / 255, 0.88) }
             GradientStop { position: 1; color: Qt.rgba(11 / 255, 12 / 255, 13 / 255, 0.90) }
         }
         // entra con su turno
         opacity: 0
-        Component.onCompleted: entraT.start()
+        Component.onCompleted: { _antes = e; entraT.start() }
         SequentialAnimation { id: entraT
             PauseAnimation { duration: raiz.quieto_ ? 0 : 60 * tv.orden }
             NumberAnimation { target: tv; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic } }
+        // el borde que se enciende al terminar (y su resplandor por fuera)
+        Rectangle {
+            anchors.fill: parent; anchors.margins: -raiz.px(7)
+            radius: tv.radius + raiz.px(7); color: "transparent"
+            border.width: raiz.px(6); border.color: Qt.rgba(1, 1, 1, 0.22)
+            opacity: tv.halo; visible: tv.halo > 0.01
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: tv.radius; color: "transparent"
+            border.width: raiz.px(3); border.color: "#FFFFFF"
+            opacity: tv.halo; visible: tv.halo > 0.01
+        }
+        // la luz que cruza (por fraccion del ancho)
+        Item {
+            anchors.fill: parent; anchors.margins: raiz.px(2)
+            clip: true
+            visible: tv.brillo > 0.001 && tv.brillo < 0.999
+            Rectangle {
+                width: tv.width * 0.42; height: parent.height * 1.6
+                y: -parent.height * 0.3
+                rotation: 18
+                x: -width + tv.brillo * (parent.width + width * 1.4)
+                gradient: Gradient { orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
+                    GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.22) }
+                    GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) } }
+            }
+        }
         Image {
             x: raiz.px(26); y: raiz.px(24)
             visible: !tv.compacta
@@ -1149,14 +1394,20 @@ Item {
             color: "#F1F5F6"; font.family: raiz.familia; font.pixelSize: raiz.px(34); font.weight: Font.DemiBold
         }
         Text {
+            id: linea
             x: raiz.px(26); y: tv.height * 0.5
             width: tv.width - raiz.px(52); elide: Text.ElideRight
             textFormat: Text.StyledText
             readonly property string colorEstado: (tv.e === "listo" || tv.e === "armada") ? "#FFFFFF" : tv.e === "error" ? "#FF8A80"
                                                   : tv.e === "armando" ? "#E2B04F" : tv.e === "render" ? "#FFFFFF" : "#9DA9AD"
             function contar(s) { return (s || "").replace(/(\d+)(\s*%)/, function(m, n, sp) { return Math.round(tv.visto * 100) + sp }) }
-            text: "<font color='" + colorEstado + "'>" + (tv.e === "render" ? "<b>" + contar(tv.dato.texto) + "</b>" : (tv.dato.texto || ""))
+            // listo: con el raton encima (o al final) dice como verlo
+            readonly property bool pista: tv.listo && (tv.encima || raiz.final !== "")
+            text: tv.abriendo ? "<font color='#FFFFFF'><b>Abriendo…</b></font>"
+                  : "<font color='" + colorEstado + "'>" + (tv.e === "render" ? "<b>" + contar(tv.dato.texto) + "</b>" : (tv.dato.texto || ""))
                   + "</font>" + (tv.e === "render" && tv.dato.detalle ? "  ·  <font color='#8FB3C4'>" + tv.dato.detalle + "</font>" : "")
+                  + (pista ? "  ·  <font color='" + (tv.encima ? "#FFFFFF" : "#9DB0B6") + "'>doble clic para verlo</font>"
+                     : tv.dato.hora ? "  ·  <font color='#9DB0B6'>" + tv.dato.hora + "</font>" : "")
             font.family: raiz.familia; font.pixelSize: raiz.px(26)
         }
         // la barra
@@ -1195,16 +1446,51 @@ Item {
                 x: 0                          // (1.9.33) quieta
             }
         }
-        // la palomita con rebote; el error, una cruz roja
-        Rectangle {
+        // la palomita con rebote (gira al llegar y deja su onda); con el raton encima de un video listo, «ver»; el
+        // error, una cruz roja. (2-dic, VISTO: la palomita era blanca sobre circulo blanco: no se veia)
+        Item {
             anchors.right: parent.right; anchors.rightMargin: raiz.px(22); y: raiz.px(20)
-            width: raiz.px(42); height: width; radius: width / 2
-            color: tv.e === "error" ? "#5A1E1E" : raiz.verde
-            scale: (tv.e === "listo" || tv.e === "error" || tv.e === "armada") ? 1 : 0
-            Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
-            Image { anchors.centerIn: parent; width: parent.width * 0.62; height: width
-                source: tv.e === "error" ? "image://icono/x/FF8A80/" + Math.round(width) : "image://icono/check/FFFFFF/" + Math.round(width)
-                sourceSize: Qt.size(width * 4, height * 4) }
+            width: raiz.px(42); height: width
+            Rectangle {
+                anchors.centerIn: parent
+                width: parent.width; height: width; radius: width / 2
+                color: "transparent"; border.width: raiz.px(3); border.color: "#FFFFFF"
+                scale: 1 + tv.onda * 1.4; opacity: (1 - tv.onda) * 0.8
+                visible: tv.onda > 0.001 && tv.onda < 0.999
+            }
+            Rectangle {
+                anchors.fill: parent; radius: width / 2
+                color: tv.e === "error" ? "#5A1E1E" : raiz.verde
+                scale: (tv.e === "listo" || tv.e === "error" || tv.e === "armada") ? (tv.encima ? 1.12 : 1) : 0
+                Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
+                rotation: tv.onda > 0 && tv.onda < 1 ? -140 * (1 - Math.min(1, tv.onda * 1.6)) : 0
+                Image { anchors.centerIn: parent; width: parent.width * 0.62; height: width
+                    opacity: tv.encima ? 0 : 1
+                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                    source: tv.e === "error" ? "image://icono/x/FF8A80/" + Math.round(width) : "image://icono/check/101214/" + Math.round(width)
+                    sourceSize: Qt.size(width * 4, height * 4) }
+                Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: raiz.px(1)
+                    width: parent.width * 0.56; height: width
+                    opacity: tv.encima ? 1 : 0
+                    visible: tv.listo
+                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                    source: "image://icono/play/101214/" + Math.round(width)
+                    sourceSize: Qt.size(width * 4, height * 4) }
+            }
         }
+        MouseArea {
+            id: zonaT
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: tv.listo ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onDoubleClicked: {
+                if (!tv.listo) return
+                tv.abriendo = true
+                quitaAbriendo.restart()
+                tv.celebrar(0)
+                raiz.abrirVideo(tv.dato.etq || "")
+            }
+        }
+        Timer { id: quitaAbriendo; interval: 1600; onTriggered: tv.abriendo = false }
     }
 }

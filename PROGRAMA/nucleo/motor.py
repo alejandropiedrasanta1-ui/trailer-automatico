@@ -172,6 +172,11 @@ def _abrir_proyecto_evento(pm, log):
                 break
     if p is not None:
         _PROYECTO_EVENTO.update(hecho=_PROYECTO_EVENTO["armado"], rehacer=False)
+        try:                                     # (2-dic) sin caché de render inteligente ni automática
+            import editable
+            editable.sin_cache_render(p, log)
+        except Exception:
+            pass
     return p
 VERSIONES = ["1min", "3min", "15min", "30min"]
 SEGUNDOS = {"1min": 60, "3min": 180, "15min": 900, "30min": 1800}      # lo que dura cada version
@@ -2554,6 +2559,11 @@ def abrir_proyecto_video(resolve, evento, video, log=print, marcar=True):
         if p is None:
             raise RuntimeError("DaVinci no pudo abrir el proyecto de «%s»." % video)
     _PROYECTO_VIDEO.update({"nombre": p.GetName(), "carpeta": carpeta})
+    try:                                        # (2-dic) sin caché de render inteligente ni automática
+        import editable
+        editable.sin_cache_render(p, log)
+    except Exception:
+        pass
     try:                                        # (19-nov) material movido o renombrado: que no se abra en rojo
         cambio = reenlazar(p, log)
         try:                                    # (19-nov) y sus proxies, desde Videos/PROXIES TRAILER AUTOMATICO
@@ -2796,6 +2806,30 @@ RENDER_POR_S = 0.6            # s de render y master por segundo de video (23-no
 #                               15 + 30 min = 45 min de video en 1.752 s; el de 15 se quedo 4,6 min en 98-99 %)
 RENDER_POR_VIDEO = 60         # s fijos por video (la intro en Fusion y arrancar la cola). 1 + 3 min tardaron 543 s con
 #                               42 proxies haciendose a la vez: eso lo corrige lo aprendido (factores_tiempo)
+
+
+DURACION_PLANTILLA = 180       # s que dura, mas o menos, el video de una plantilla (no lleva la duracion en su nombre)
+
+
+def duracion_version(etiqueta):
+    """(2-dic) Segundos que dura el video de una version: «3min» / «VERTICAL 1min» por su nombre; una plantilla, lo de
+    su referencia si se sabe (DURACION_PLANTILLA si no)."""
+    m = re.search(r"(\d+)\s*min$", str(etiqueta), re.I)
+    return int(m.group(1)) * 60 if m else DURACION_PLANTILLA
+
+
+def estimar_render(etiquetas, aprendido=True):
+    """(2-dic, la persona: «baja los tiempos»; VISTO: «Renderizar lo editado» de 3 videos se estimaba con las versiones
+    marcadas en la ventana, no con los videos que salian) {render, master} de ESOS videos, por lo que dura cada uno,
+    corregido con lo que de verdad tardo esta computadora (factores_tiempo)."""
+    etiquetas = list(etiquetas or [])
+    dur = sum(duracion_version(e) for e in etiquetas)
+    n = len(etiquetas)
+    p = {"render": dur * RENDER_POR_S + n * RENDER_POR_VIDEO, "master": n * 55 + dur * 0.05}
+    if aprendido:
+        f = factores_tiempo()
+        p = {k: v * f.get(k, 1.0) for k, v in p.items()}
+    return p
 
 
 def estimar_segundos(n_videos, gb, versiones=None, verticales=None, render=True, nuevos=None):
@@ -3504,7 +3538,9 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                     nombre_xv=est_.get("nombre_xv") or "", frase=est_.get("frase") or "",
                     con_texto=est_.get("plantillas_texto", True) is not False,
                     con_destellos=est_.get("plantillas_destellos", True) is not False,
-                    con_fundidos=est_.get("plantillas_fundidos", True) is not False)))
+                    con_fundidos=est_.get("plantillas_fundidos", True) is not False,
+                    # (2-dic) «Poner captions» en la tarjeta de la plantilla (si no trae los suyos)
+                    con_captions=n in (est_.get("captions_plantillas") or []))))
                 try:                             # (1.9.40) guardada en DaVinci y anotada: un corte ya no la pierde
                     r.GetProjectManager().SaveProject()
                     _anotar_en("plantillas", etiquetas[-1], sub=n)

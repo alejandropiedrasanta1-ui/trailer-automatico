@@ -218,6 +218,7 @@ DRON_PANEO = (0.35, 2.6)      # px por cuadro de un paneo parejo (192 de ancho):
 # acercado, se ve donde esta) y hacia el final de la voz (mas cerca); las aereas se centran en lo importante
 ZOOM_HABLA = (1.12, 1.38)     # primera vez (contexto) / segunda (cerca)
 ZOOM_HABLA_MAX = 2.0          # (1.8.7) hasta aqui se acerca a quien habla si la toma lo da nitido (4K -> 1080: 2x)
+ZOOM_HABLA_HD = 1.15          # (2-dic) y una toma Full HD (o menos), solo hasta aqui: a 1,38x se veia blanda
 CARA_HABLA = (0.11, 0.20)     # alto de su cara (del cuadro): plano medio la 1.a vez, medio corto la 2.a
 CARA_HABLA_SEGURA = 0.07      # (1.8.7) con la cara mas chica (de lejos) es menos seguro quien es: hasta 1,5x
 ZOOM_AEREO = 1.16
@@ -4639,15 +4640,17 @@ def enfocar(zonas, fps):
                         c = enc.quien_habla(it["ruta"], medio)
                     if c:
                         z = ZOOM_HABLA[1] if p["habla"] == 2 else ZOOM_HABLA[0]
+                        # (2-dic, la persona: «no se ve bien») lo que la toma da nitido: una de 1920 (Full HD) se
+                        # acercaba hasta 1,38x y quien hablaba salia blando; ahora hasta ZOOM_HABLA_HD (4K, hasta 2x)
+                        z_tope = min(ZOOM_HABLA_MAX, max(ZOOM_HABLA_HD, float(it.get("ancho") or 1920) / 1920.0))
                         if c[2] > 0.30:                  # la cara ya ocupa mucho: no tanto
-                            z = 1.0 + (z - 1.0) * 0.5
+                            z = min(1.0 + (z - 1.0) * 0.5, z_tope)
                         else:
                             # (1.8.7, visto en NUESTRA BODA: con 1,12x quien hablaba al borde se quedaba al borde y en la
                             # casa las caras eran de 5 % del alto) que su cara quede de plano medio la 1.a vez y medio
                             # corto la 2.a, y lo bastante para traerla al centro, sin pasar de lo que la toma da nitido
                             # (4K en una linea de 1080: hasta 2x)
-                            z_max = max(ZOOM_HABLA[1], min(ZOOM_HABLA_MAX if c[2] >= CARA_HABLA_SEGURA else 1.5,
-                                                           float(it.get("ancho") or 1920) / 1920.0))
+                            z_max = min(z_tope, ZOOM_HABLA_MAX if c[2] >= CARA_HABLA_SEGURA else 1.5)
                             z = max(z, CARA_HABLA[1 if p["habla"] == 2 else 0] / max(c[2], 0.01))
                             lejos = abs(c[0] - 0.5) * 2.0
                             if lejos < 0.95:
@@ -7044,7 +7047,9 @@ def main():
     ruidos = {}                                  # ruta -> ruido medido (el mismo proceso para cualquier video)
     drx_ruido = rd.drx_activo(ruido_n)           # el ruido de DaVinci que la persona dejo guardado (o None)
     if drx_ruido:
-        print("Ruido: el ajuste de DaVinci guardado (UltraNR + temporal) en TODAS las tomas de video.")
+        print("Ruido: el ajuste de DaVinci guardado (UltraNR + temporal) %s." % (
+            "en las tomas con ruido (las limpias, el filtro liviano) y la nitidez IA solo en las blandas"
+            if rd.SOLO_DONDE_HACE_FALTA else "en TODAS las tomas de video"))
     elif ruido_n <= 0:
         print("Ruido: «Quitar ruido» apagado, ninguna toma lleva reducción de ruido.")
     try:
