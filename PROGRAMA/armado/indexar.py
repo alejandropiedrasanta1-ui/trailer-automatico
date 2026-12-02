@@ -62,7 +62,7 @@ def indexar(log=print, intellisearch=True):
             items = {os.path.normcase(i["ruta"]): i for i in json.load(f).get("items", [])}
         r = motor.conectar_resolve(log, quedarse=True)
         p = r.GetProjectManager().GetCurrentProject()
-        if p.GetName() != motor.PROYECTO:      # (19-nov) la persona esta en el proyecto de un video: no se la saca
+        if not motor.es_proyecto_de_trabajo(p.GetName()):      # (1.9.39: o el del evento) (19-nov) la persona esta en el proyecto de un video: no se la saca
             log("IntelliSearch: DaVinci está en «%s»; se indexa la próxima vez que esté en %s."
                 % (p.GetName(), motor.PROYECTO))
             return None

@@ -1044,7 +1044,11 @@ def _por_drt(resolve, evento, lineas, log=print):
                 fallan.append(linea)
     finally:
         pm.GotoRootFolder()
-        pm.LoadProject(nombre_p)
+        try:                                     # (1.9.39) el proyecto del evento vive en la carpeta del evento
+            import motor
+            motor.cargar_proyecto(pm, nombre_p, carpeta)
+        except Exception:
+            pm.LoadProject(nombre_p)
         import shutil
         shutil.rmtree(tmp, ignore_errors=True)
     return hechos, fallan
@@ -1161,7 +1165,11 @@ def _proyecto_por_video(resolve, evento, lineas, log=print):
                 log("Aviso: no se pudo hacer el proyecto de %s (%s)" % (video, ex))
     finally:
         pm.GotoRootFolder()
-        pm.LoadProject(nombre_p)
+        try:                                     # (1.9.39) el proyecto del evento vive en la carpeta del evento
+            import motor
+            motor.cargar_proyecto(pm, nombre_p, carpeta)
+        except Exception:
+            pm.LoadProject(nombre_p)
         try:
             os.remove(tmp)
         except OSError:

@@ -635,7 +635,7 @@ def poner_revision_ia(log=print, progreso=None):
                     n = revision_ia.marcar(tl, revisar[tl.GetName()], inicio - tl.GetStartFrame())
                     log("%s: %d marcadores rojos «REVISAR (IA)» en la linea." % (tl.GetName(), n))
                     pendientes[tl.GetName()] = [inicio - tl.GetStartFrame(), list(revisar[tl.GetName()])]
-            if p.GetName() == motor.PROYECTO and pendientes:
+            if motor.es_proyecto_de_trabajo(p.GetName()) and pendientes:     # (1.9.39) o el del evento
                 # (19-nov) los proyectos por video ya estaban hechos: cada uno los recibe al abrirse
                 # (motor.abrir_proyecto_video)
                 est = motor.leer_estado()

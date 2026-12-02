@@ -29,6 +29,127 @@ BASE = rutas.BASE
 BASE_DATOS = "EVENTOS"          # base de datos de Resolve donde vive el proyecto (si existe en esta compu)
 PROYECTO = "EVENTOS CINEMA"     # proyecto con las plantillas universales
 PROYECTOS_ANTERIORES = ["TRAILER DE XV"]   # nombre viejo: se sigue encontrando si no se ha renombrado
+# (1.9.39, 1-dic, la persona: «en EVENTOS CINEMA hay demasiadas carpetas y eventos y es relajo; por cada proyecto nuevo
+# ármalo desde 0 con su línea de tiempo y su material, se verá más ordenado y limpio») UN PROYECTO POR EVENTO: al armar,
+# DaVinci trabaja en un proyecto con el nombre del evento, dentro de la carpeta del evento del Administrador de proyectos
+# (la misma de los proyectos por video), hecho DESDE CERO con el molde de fabrica (rutas.PLANTILLAS_DRP: las 4 plantillas
+# y las carpetas 01-06, el mismo con que nace EVENTOS CINEMA) una vez por armado: solo sus lineas y su material.
+# EVENTOS CINEMA queda de molde y ya no se arma en el. TRAILER_PROYECTO_UNICO=1 vuelve a lo de antes.
+_PROYECTO_EVENTO = {"nombre": None, "carpeta": None, "armado": None, "hecho": None, "rehacer": False}
+
+
+def usar_proyecto_evento(evento, desde_cero=False):
+    """Desde ahora DaVinci trabaja en el proyecto de ese evento (conectar_resolve lo abre; si no existe, lo hace).
+    desde_cero: lo pide el ARMADO (una vez por armado, rutas._armado_id): el proyecto que hubiera de antes se borra de
+    DaVinci y se hace de nuevo. Nada mas lo rehace (Renderizar lo editado, abrir un video: usan el que hay)."""
+    if not evento or os.environ.get("TRAILER_PROYECTO_UNICO") == "1":
+        return
+    armado = getattr(rutas, "_armado_id", None) or _PROYECTO_EVENTO.get("armado") or time.time()
+    otro = _PROYECTO_EVENTO["nombre"] != evento
+    _PROYECTO_EVENTO.update(nombre=evento, carpeta=rutas.limpiar_nombre(evento), armado=armado)
+    if desde_cero and (otro or _PROYECTO_EVENTO["hecho"] != armado):
+        _PROYECTO_EVENTO["rehacer"] = True
+    try:
+        est = leer_estado()
+        if est.get("proyecto_evento") != {"nombre": evento, "carpeta": _PROYECTO_EVENTO["carpeta"]}:
+            est["proyecto_evento"] = {"nombre": evento, "carpeta": _PROYECTO_EVENTO["carpeta"]}
+            guardar_estado(est)
+    except Exception:
+        pass
+
+
+def proyecto_evento():
+    """(nombre, carpeta) del proyecto del evento en curso, o (None, None)."""
+    if _PROYECTO_EVENTO["nombre"]:
+        return _PROYECTO_EVENTO["nombre"], _PROYECTO_EVENTO["carpeta"]
+    return None, None
+
+
+def es_proyecto_de_trabajo(nombre):
+    """True si en ese proyecto se arma: el del evento en curso, el de un evento (el de la persona) o EVENTOS CINEMA."""
+    if not nombre:
+        return False
+    if nombre in [PROYECTO] + PROYECTOS_ANTERIORES or nombre == _PROYECTO_EVENTO["nombre"]:
+        return True
+    try:
+        return nombre == (leer_estado().get("proyecto_evento") or {}).get("nombre")
+    except Exception:
+        return False
+
+
+def cargar_proyecto(pm, nombre, carpeta=None):
+    """LoadProject buscando primero en la carpeta del evento y luego en la raiz (LoadProject solo ve la carpeta
+    abierta del Administrador de proyectos)."""
+    pm.GotoRootFolder()
+    if carpeta and carpeta in (pm.GetFolderListInCurrentFolder() or []):
+        pm.OpenFolder(carpeta)
+        p = pm.LoadProject(nombre)
+        if p:
+            return p
+        pm.GotoRootFolder()
+    return pm.LoadProject(nombre)
+
+
+def proyecto_con_lineas(resolve, evento, log=print):
+    """El proyecto de DaVinci donde estan las lineas armadas de ese evento: el suyo (1.9.39) o, en un evento armado
+    antes, EVENTOS CINEMA. Lo deja abierto y lo devuelve (None si no esta en ninguno)."""
+    pm = resolve.GetProjectManager()
+    actual = pm.GetCurrentProject()
+    if actual is not None and not _sin_titulo(actual.GetName()):
+        pm.SaveProject()
+    carpeta = rutas.limpiar_nombre(evento)
+    p = cargar_proyecto(pm, evento, carpeta)
+    if p is not None and lineas_del_evento(p, evento):
+        usar_proyecto_evento(evento)         # sin rehacerlo: lo que siga (render, reconectar) va a este
+        _PROYECTO_EVENTO.update(hecho=_PROYECTO_EVENTO["armado"], rehacer=False)
+        return p
+    for n in [PROYECTO] + PROYECTOS_ANTERIORES:
+        p = cargar_proyecto(pm, n)
+        if p is not None and lineas_del_evento(p, evento):
+            return p
+    return None
+
+
+def _abrir_proyecto_evento(pm, log):
+    """Abre el proyecto del evento en curso; la primera vez de cada armado lo hace DESDE CERO (si ya existia de un
+    armado anterior, se borra ese proyecto de DaVinci: nunca un archivo). Devuelve el proyecto o None."""
+    nombre, carpeta = proyecto_evento()
+    if not nombre:
+        return None
+    nuevo = bool(_PROYECTO_EVENTO["rehacer"])
+    pm.GotoRootFolder()
+    if carpeta not in (pm.GetFolderListInCurrentFolder() or []):
+        pm.CreateFolder(carpeta)
+    if not pm.OpenFolder(carpeta):
+        log("AVISO: DaVinci no abrió la carpeta «%s»; el proyecto del evento va en la raíz." % carpeta)
+        pm.GotoRootFolder()
+    existe = nombre in (pm.GetProjectListInCurrentFolder() or [])
+    if existe and nuevo:
+        actual = pm.GetCurrentProject()
+        if actual is not None and actual.GetName() == nombre:
+            pm.CloseProject(actual)          # DaVinci no borra el proyecto abierto
+        if pm.DeleteProject(nombre):
+            existe = False
+            log("El proyecto de DaVinci de %s se hace otra vez desde cero." % nombre)
+        else:
+            log("AVISO: DaVinci no dejó rehacer el proyecto de %s: se arma en el que ya estaba." % nombre)
+    if not existe:
+        if not os.path.exists(rutas.PLANTILLAS_DRP):
+            raise RuntimeError("Faltan las plantillas del programa (%s)." % rutas.PLANTILLAS_DRP)
+        log("Proyecto nuevo de DaVinci para %s: desde cero, solo con las plantillas y el material de este evento."
+            % nombre)
+        if not pm.ImportProject(rutas.PLANTILLAS_DRP, nombre):
+            raise RuntimeError("DaVinci no pudo crear el proyecto de %s." % nombre)
+    p = pm.LoadProject(nombre)
+    if p is None:                            # recien importado, a veces tarda en aparecer
+        for _ in range(5):
+            time.sleep(2)
+            p = cargar_proyecto(pm, nombre, carpeta)
+            if p is not None:
+                break
+    if p is not None:
+        _PROYECTO_EVENTO.update(hecho=_PROYECTO_EVENTO["armado"], rehacer=False)
+    return p
 VERSIONES = ["1min", "3min", "15min", "30min"]
 SEGUNDOS = {"1min": 60, "3min": 180, "15min": 900, "30min": 1800}      # lo que dura cada version
 ETIQUETA_VERTICAL = "VERTICAL"      # las lineas del formato vertical: «XV 2026-11-08 - VERTICAL 1min»
@@ -1521,6 +1642,25 @@ def _conectar_resolve(log, quedarse=False):
     otra_base = BASE_DATOS in bases and base_actual not in (None, BASE_DATOS)
     if otra_base:
         log("DaVinci estaba en la base «%s»: paso a «%s»." % (base_actual, BASE_DATOS))
+    # (1.9.39) un proyecto por evento: armando un evento, DaVinci trabaja en SU proyecto (hecho desde cero la primera
+    # vez de cada armado); lo de segundo plano (quedarse) acepta tambien ese proyecto
+    ev_nombre, _ev_carpeta = proyecto_evento()
+    if ev_nombre:
+        nombres.insert(0, ev_nombre)
+    if ev_nombre and not quedarse:
+        rehacer = bool(_PROYECTO_EVENTO["rehacer"])
+        if actual is None or actual.GetName() != ev_nombre or rehacer or otra_base:
+            log("Abriendo el proyecto %s..." % ev_nombre)
+            if actual is not None and not _sin_titulo(actual.GetName()):
+                pm.SaveProject()
+            if BASE_DATOS in bases and otra_base:
+                pm.SetCurrentDatabase({"DbType": "Disk", "DbName": BASE_DATOS})
+            if _abrir_proyecto_evento(pm, log) is None:
+                raise RuntimeError("DaVinci no quiso abrir el proyecto de %s. Ciérralo, ábrelo otra vez y vuelve a "
+                                   "intentar." % ev_nombre)
+            time.sleep(2)
+        actual = pm.GetCurrentProject()
+        otra_base = False
     if actual is None or actual.GetName() not in nombres or otra_base:
         log("Abriendo el proyecto %s..." % PROYECTO)
         # Solo se guarda un proyecto con nombre de verdad. Guardar el "Untitled Project" que Resolve abre al
@@ -2240,10 +2380,10 @@ def abrir_proyecto_video(resolve, evento, video, log=print, marcar=True):
     if p is None:
         drp = os.path.join(rutas.plantillas_evento(evento), video + ".drp")
         if vacio or not os.path.exists(drp):  # (19-nov) se hace ahora desde la linea de EVENTOS CINEMA
-            pm.GotoRootFolder()
-            todo = pm.LoadProject(PROYECTO)
+            # (1.9.39) las lineas estan en el proyecto del evento (o, si se armo antes, en EVENTOS CINEMA)
+            todo = proyecto_con_lineas(resolve, evento, log)
             if not todo:
-                raise RuntimeError("No encuentro el proyecto de «%s» ni el proyecto %s." % (video, PROYECTO))
+                raise RuntimeError("No encuentro la línea de «%s» en DaVinci: pulsa ▶ para armarlo." % video)
             import editable
             linea = next((t.GetName() for t in lineas_del_evento(todo, evento)
                           if rutas.nombre_video(t.GetName()) == video), None)
@@ -2405,9 +2545,8 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
                             and est.get("editando_evento") in (None, evento)]
             lineas = []
             if not editando:
-                if project.GetName() != PROYECTO:
-                    resolve = conectar_resolve(log)
-                    project = resolve.GetProjectManager().GetCurrentProject()
+                if not lineas_del_evento(project, evento):
+                    project = proyecto_con_lineas(resolve, evento, log) or project
                 lineas = lineas_del_evento(project, evento)
             if not lineas and not editando:
                 raise RuntimeError("No encuentro las líneas de %s en DaVinci: pulsa ▶ para armarlo." % evento)
@@ -2739,10 +2878,8 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         if solo_analisis:
             # (1.8.2, la persona: «solo plantillas 1, 2, 3, 4») sin versiones del programa: el analisis, los nombres y
             # el evento quedan listos; las plantillas de referencia se arman despues (armar_plantillas_ref)
-            ev = evento or (previo or {}).get("evento")
-            if not ev:                        # sin plan: el mismo nombre que le pondria build_trailers
-                pf = (cargar_perfiles() or {}).get(tipo_evento) or {}
-                ev = "%s %s" % (pf.get("prefijo") or tipo_evento.upper(), analisis.get("fecha") or time.strftime("%Y-%m-%d"))
+            ev = _nombre_evento(evento, previo, analisis, tipo_evento)
+            usar_proyecto_evento(ev, desde_cero=True)     # (1.9.39) las plantillas, en el proyecto del evento
             est = leer_estado()
             est.update({"huella": analisis["huella"], "evento": ev, "armado": time.strftime("%Y-%m-%d %H:%M"),
                         "timelines": [], "resumen_versiones": []})
@@ -2761,6 +2898,8 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
             except Exception:
                 pass
         instalar_fuentes(log)
+        if not seco:                          # (1.9.39) un proyecto de DaVinci por evento, hecho desde cero
+            usar_proyecto_evento(_nombre_evento(evento, previo, analisis, tipo_evento), desde_cero=True)
         resolve = conectar_resolve(log)
         reenlazar(resolve.GetProjectManager().GetCurrentProject(), log)
         log("== %s ==" % ("Plan (prueba en seco)" if seco else "Armando timelines"))
@@ -2796,6 +2935,17 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
                                [_etiqueta(v["timeline"]) for v in rep["versiones"]])
         log("Listo en %.0f s." % (time.time() - t0))
         return rep
+
+
+def _nombre_evento(evento, previo, analisis, tipo_evento):
+    """El nombre del evento antes de abrir DaVinci: el pedido, el del plan previo o el mismo que le pondria
+    build_trailers (prefijo del tipo de evento + fecha del material)."""
+    ev = evento or (previo or {}).get("evento")
+    if not ev:
+        pf = (cargar_perfiles() or {}).get(tipo_evento) or {}
+        ev = "%s %s" % (pf.get("prefijo") or str(tipo_evento).upper(),
+                        (analisis or {}).get("fecha") or time.strftime("%Y-%m-%d"))
+    return ev
 
 
 def plantillas_a_mp4(videos, log=print):
@@ -2995,6 +3145,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
         analisis = am.leer_ultimo()
     log("== Plantillas: %s ==" % ", ".join(elegidas))
     etiquetas = []
+    usar_proyecto_evento(evento)             # (1.9.39) en el proyecto del evento, con las versiones
     with CANDADO:
         r = conectar_resolve(log)
         p = r.GetProjectManager().GetCurrentProject()
