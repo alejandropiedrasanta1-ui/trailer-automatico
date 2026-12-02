@@ -1067,7 +1067,7 @@
    "quemado",
    "gamma"
   ],
-  "archivos": ["armado/drx_nodos.py", 
+  "archivos": ["PROGRAMA/armado/drx_nodos.py", 
    "PROGRAMA/armado/build_trailers.py",
    "PROGRAMA/armado/ruido.py",
    "PROGRAMA/dctl",
