@@ -290,6 +290,25 @@ LARGO_DESDE_S = 3.0
 # entre ellas: la bendicion en casa, el baile) no llena mas de ESCENA_MAX_PARTE de un capitulo de los videos largos
 ESCENA_PAUSA_S = 180.0
 ESCENA_MAX_PARTE = 0.40
+# (1.9.34, 1-dic, la persona: «los videos largos son de pura foto, no hay video; quiero que sea más video: si la mamá
+# pasa a hablar que se vea y se escuche; un par de fotos y video, no tantas fotos, aburre; al final es el video del
+# evento, no una presentación de fotos; un baile que dura 8 minutos déjalo con su sonido original»). MEDIDO en el XV
+# 21-nov (palmeto: la fiesta con 28 min de video, el vals en tomas de 9, 7 y 4,5 min): el de 15 min salia con 75 % de
+# fotos y el de 30 con 83 %, porque cada toma daba 2 planos de 3-6 s y lo demas se llenaba con fotos.
+# MOMENTOS EN VIVO: en cada capitulo de 15/30 los tramos largos y continuos de video con su sonido (el vals, un baile,
+# un discurso) van enteros, a velocidad real y con SU audio (la musica del video baja casi a nada: MUSICA_EN_VIVO).
+# (s minimos, s maximos de cada uno, parte del capitulo que pueden llenar, cuantos por capitulo)
+EN_VIVO = {"15min": (20.0, 75.0, 0.40, 3), "30min": (25.0, 240.0, 0.60, 4)}
+EN_VIVO_HUECO_S = 3.0         # un tramo malo (desenfocado un instante) de hasta esto no corta un momento en vivo
+EN_VIVO_AUDIO_MIN_DB = -32.0  # con menos sonido que esto (de media) no es un momento con sonido
+EN_VIVO_CLAVES = ("vals", "baile", "discurso", "brindis", "habla", "bendicion", "sorpresa", "pastel", "llegada",
+                  "entrada", "votos", "anillos")
+MUSICA_EN_VIVO = -30.0        # dB de la musica del video bajo un momento en vivo (se oye el evento)
+FOTOS_PARTE_LARGO = 0.12      # en 15/30 las fotos llenan como mucho esta parte de un capitulo (acento, no presentacion)
+FOTO_VALE_LARGO = 0.15        # en 15/30 una foto cuenta esto en el reparto de los capitulos (antes, como video)
+ALARGAR_LARGO_S = 30.0        # en 15/30, antes que fotos, un plano de video puede durar hasta esto
+TECHO_LARGO = 3.0             # en 15/30 un capitulo con video de sobra crece hasta esto (antes 1,5x): el que no tiene
+#                               video se achica y su tiempo va al que si
 FOTO_RELLENO_S = (3.0, 4.5)   # s que dura cada foto de relleno
 FOTO_RELLENO_LARGO_S = 9.0    # (1.9.28) y si no alcanzan las fotos, UNA por hueco (los del de 30 min son de 8,5 s; con su
 #                               movimiento lento) antes de repetir un video
@@ -1516,10 +1535,26 @@ class Planificador:
         sel.sort(key=lambda f: f["hora"])
         return [{"tipo": "foto", "item": f, "dur_f": d, "intro": True} for f, d in zip(sel, INTRO_CORTES)]
 
+    def es_largo(self):
+        """(1.9.34) La version que se planea es de 15 o 30 min (momentos en vivo, pocas fotos)."""
+        return getattr(self, "sufijo", None) in EN_VIVO
+
     def capacidad_f(self, momento, corte):
         """(1.5.7) Frames de planos DISTINTOS que da el material bueno de ese momento con ese largo de corte (lo que
         cabe sin repetir tomas)."""
         lo, hi = corte
+        if self.es_largo() and lo >= LARGO_DESDE_S:
+            # (1.9.34) en 15/30 un tramo bueno largo es un momento en vivo (hasta EN_VIVO max) y las fotos casi no
+            # cuentan: el capitulo sin video se achica en vez de llenarse de fotos
+            mx = max(EN_VIVO[self.sufijo][1], hi * LARGO_X)
+            total = 0.0
+            distinto = self._distinto(momento)
+            for v in self.vids:
+                if v.get("momento") != momento and not any(m == momento for _, _, m in v.get("tramos") or []):
+                    continue
+                total += sum(min(b - a, mx) for a, b in self._tramos_vivo(v, [momento]) if b - a >= lo) * \
+                    distinto.get(v["ruta"], 1.0)
+            return int(total * self.fps) + int(self.fotos_f(momento) * FOTO_VALE_LARGO)
         # (17-nov, XV 8-nov: la «iglesia» eran 3 videos y en el de 1 min uno salia 4 veces) en las versiones cortas una
         # misma toma no cuenta mas de 2 planos (1 min) o 3 (3 min): el momento con poco material se acorta y su tiempo
         # pasa a los que tienen de sobra (repartir_zonas), en vez de repetir la toma
@@ -1579,7 +1614,79 @@ class Planificador:
             if v.get("momento") != momento and not any(m == momento for _, _, m in v.get("tramos") or []):
                 continue
             total += sum(b - a for a, b in self.utiles(v, [momento])) * distinto.get(v["ruta"], 1.0)
-        return int(total * self.fps) + self.fotos_f(momento)
+        return int(total * self.fps) + int(self.fotos_f(momento) * (FOTO_VALE_LARGO if self.es_largo() else 1.0))
+
+    def _tramos_vivo(self, v, momentos=None):
+        """(1.9.34) Los tramos buenos de la toma uniendo los cortes malos de hasta EN_VIVO_HUECO_S (un instante movido
+        o desenfocado no corta un baile de minutos), sin lo ya usado."""
+        u = []
+        for a, b in self.utiles(v, momentos):
+            if u and a - u[-1][1] <= EN_VIVO_HUECO_S:
+                u[-1] = (u[-1][0], b)
+            else:
+                u.append((a, b))
+        return restar(u, self.usados.get(v["ruta"], []))
+
+    def _en_vivo(self, vz, momentos, dur_f):
+        """(1.9.34, la persona: «un baile que dura 8 minutos déjalo con su sonido original; si la mamá pasa a hablar que
+        se vea y se escuche») Los MOMENTOS EN VIVO de un capitulo de 15/30: los tramos largos y continuos de video con
+        sonido (lo que la IA vio como vals, baile, discurso... pesa mas), enteros hasta EN_VIVO max, como mucho EN_VIVO
+        parte del capitulo. Van a velocidad real con su audio (en_vivo y sincro: sin lento, sin cambiarlos por otro
+        plano) y la musica baja debajo. Devuelve sus piezas (ya anotadas como usadas)."""
+        mn, mx, parte, n_max = EN_VIVO[self.sufijo]
+        fps = self.fps
+        tope = int(dur_f * parte)
+        cand = []
+        for v in vz:
+            if v.get("tipo") != "video" or not self.puede_usar(v) or v.get("audio_pista") is False:
+                continue
+            niv = [x for x in (v.get("audio") or []) if isinstance(x, (int, float))]
+            paso_a = float(v.get("dur") or 0.0) / max(1, len(niv)) if niv else 0.0
+            claves = [(t, k) for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or [])]
+            for a, b in self._tramos_vivo(v, momentos):
+                if b - a < mn:
+                    continue
+                l = min(b - a, mx)
+                # la mejor ventana de largo l dentro del tramo (cada 2 s)
+                mejor = None
+                x = a
+                while x + l <= b + 1e-6:
+                    sc = self.puntaje(v, x, l)
+                    if niv and paso_a > 0:
+                        parte_a = niv[int(x / paso_a):max(int(x / paso_a) + 1, int((x + l) / paso_a))]
+                        if parte_a and sum(parte_a) / len(parte_a) < EN_VIVO_AUDIO_MIN_DB:
+                            sc *= 0.2                # casi en silencio: no es un momento con sonido
+                    if any(x <= t <= x + l and any(c in str(k).lower() for c in EN_VIVO_CLAVES) for t, k in claves):
+                        sc *= 1.5
+                    if mejor is None or sc > mejor[0]:
+                        mejor = (sc, x)
+                    x += 2.0
+                if mejor is not None and mejor[0] >= UMBRAL_PLANO:
+                    cand.append((mejor[0] * (l ** 0.5), v, mejor[1], l))
+        cand.sort(key=lambda t: -t[0])
+        if os.environ.get("TRAILER_DEPURAR_VIVO"):
+            print("DEPURAR vivo %s %s: %d tomas, tramos>=%gs: %s; cand %s" % (self.sufijo, momentos, len(vz), mn, [
+                (os.path.basename(v["ruta"])[-20:], self.usos.get(v["ruta"], 0), round(sum(b - a for a, b in self.utiles(v, momentos, False))),
+                 round(sum(b - a for a, b in self.utiles(v, momentos))), round(sum(b - a for a, b in self.usados.get(v["ruta"], []))),
+                 sorted(set(str(m[2] if len(m) > 2 else m) for m in (self.vista(v)[0] or []) if False)),
+                 [round(b - a) for a, b in self._tramos_vivo(v, momentos)][:6])
+                for v in vz if float(v.get("dur") or 0) > 60], [(round(c[0], 2), round(c[3])) for c in cand[:6]]))
+        piezas, puesto, tomas = [], 0, set()
+        for sc, v, x, l in cand:
+            if len(piezas) >= n_max:
+                break
+            if v["ruta"] in tomas or any(self.mismo_encuadre(v, p["item"]) and abs(
+                    (_hora(v, x) - p["orden"]).total_seconds()) < l for p in piezas):
+                continue
+            lf = min(int(l * fps), tope - puesto)
+            if lf < int(mn * fps):
+                continue
+            p = self._pieza(v, x, lf)
+            p.update({"en_vivo": True, "sincro": True})
+            piezas.append(p)
+            tomas.add(v["ruta"])
+            puesto += lf
+        return piezas
 
     def zona(self, momentos, dur_f, corte, rng, dron_primero, con_fotos=False):
         """Planos de video (las mejores tomas libres) para llenar dur_f frames, en orden cronologico. Si las tomas
@@ -1592,7 +1699,11 @@ class Planificador:
         if not vz:
             aviso("No hay videos de %s; se usa material de todo el evento." % "/".join(momentos))
             vz, filtro = self.vids, None
-        cortes, rest = [], dur_f
+        # (1.9.34) en los capitulos de 15/30, primero los momentos en vivo; el resto, al ritmo como siempre
+        vivos = []
+        if con_fotos and len(momentos) == 1 and lo >= LARGO_DESDE_S and self.es_largo():
+            vivos = self._en_vivo([v for v in vz if v.get("tipo") != "dron"], filtro, dur_f)
+        cortes, rest = [], dur_f - sum(p["dur_f"] for p in vivos)
         while rest > 0:
             c = int(round(rng.uniform(lo, hi) * fps))
             if rest - c < int(lo * fps * 0.6):
@@ -1709,7 +1820,7 @@ class Planificador:
             self.historia = {"pasos": [p[0] for p in pasos],
                              "hay": [p[0] for p in pasos if any(set(p) & _lo_que_muestra(v) for v, _ in cand)],
                              "sin_sitio": falta_h}
-        piezas, pendientes, cola = [], [], list(cortes)
+        piezas, pendientes, cola = list(vivos), [], list(cortes)
         for (v, ls), n in zip(cand, cuenta):
             if n <= 0:
                 continue
@@ -1743,6 +1854,24 @@ class Planificador:
                 sobran.append(d)
         if sobran and lo >= LARGO_DESDE_S:      # (1.8.7) antes que fotos: los planos buenos duran mas
             sobran = self._alargar(piezas, sobran, filtro, hi * LARGO_X, (lo + hi) / 2.0)
+        largo_v = con_fotos and len(momentos) == 1 and self.es_largo()
+        if sobran and largo_v and lo >= LARGO_DESDE_S:
+            # (1.9.34) en 15/30, antes que fotos, los planos de video duran mucho mas (hasta ALARGAR_LARGO_S)
+            sobran = self._alargar(piezas, sobran, filtro, max(hi * LARGO_X, ALARGAR_LARGO_S), (lo + hi) / 2.0)
+        aparte = []
+        if sobran and largo_v:
+            # (1.9.34) y las fotos, solo de acento: como mucho FOTOS_PARTE_LARGO del capitulo (lo que pase, otra parte
+            # de una toma aunque ya haya salido: el video del evento antes que una presentacion de fotos)
+            ya_f = sum(p["dur_f"] for p in piezas if p.get("tipo") == "foto")
+            cupo_f = max(0, int(dur_f * FOTOS_PARTE_LARGO) - ya_f)
+            entran = []
+            for d in sorted(sobran):
+                if d <= cupo_f:
+                    entran.append(d)
+                    cupo_f -= d
+                else:
+                    aparte.append(d)
+            sobran = entran
         if sobran:                              # (1.8.7) antes que pasar de 2 veces una toma: fotos (en todas las
             sobran = self._rellenar_fotos(sobran, piezas, filtro or momentos)          # versiones), las de ese
             # (1.9.28, MEDIDO en el de 30 min de la boda 14-nov: en la FIESTA faltaban 106 fotos para 53 huecos de 8,5 s,
@@ -1758,7 +1887,7 @@ class Planificador:
             # rompen la historia: solo en el resumen (que mezcla todo el dia), nunca en un capitulo
             if sobran and (not momentos or len(momentos) > 1):                         # momento y luego las demas
                 sobran = self._rellenar_fotos(sobran, piezas, None)
-        for d in sobran:                        # ultimo recurso: ni fotos quedan, se repite la mejor toma posible
+        for d in sobran + aparte:               # ultimo recurso: ni fotos quedan, se repite la mejor toma posible
             p = self._reusar(vz, d, rng, filtro, tope=False)
             if p:
                 piezas.append(p)
@@ -2337,7 +2466,7 @@ def zonas_de(marcadores, total_f, intro_f, fps=24):
     return zonas
 
 
-def repartir_zonas(zonas, capacidad, fps, bruto=None):
+def repartir_zonas(zonas, capacidad, fps, bruto=None, techo_x=1.5):
     """(1.5.7, la persona: «aplica todo»: zonas segun el material) Las zonas de los momentos duran lo que marca la
     plantilla; si un momento no tiene material para su zona (la boda del 7-nov: 5,6 min de iglesia para una zona de
     ~8 min en la version de 30, y nada de preparativos), su zona se achica a lo que alcanza sin repetir tomas y lo que
@@ -2367,7 +2496,8 @@ def repartir_zonas(zonas, capacidad, fps, bruto=None):
         return zonas
     llenos = [n for n in largo if n not in vacios]
     escala = total / float(max(1, total - sum(largo[n] for n in vacios)))      # (1.9.1) sin un momento, crecen
-    techo = {n: 0 if n in vacios else int(largo[n] * 1.5 * escala) for n in largo}
+    # (1.9.34) en 15/30 techo_x = TECHO_LARGO: el capitulo con video de sobra crece mas y el que no, se achica
+    techo = {n: 0 if n in vacios else int(largo[n] * techo_x * escala) for n in largo}
 
     def calcular(relajar):
         """El largo de cada momento. relajar (1.9.1, la persona: «sí, que baje»): el que no tiene planos distintos ni
@@ -5712,11 +5842,12 @@ def main():
             plan.usos, plan.escenas, plan.repetidos = {}, [], 0      # (1.8.7) tope de 2 por toma y por escena
             plan.huellas_version = []            # (1.9.28) lo que ya se vio en esta version (variar_por_imagen)
             plan.sujeto_max = SUJETO_MAX.get(ver["sufijo"], SUJETO_MAX_DEFECTO)
+            plan.sufijo = ver["sufijo"]          # (1.9.34) 15/30: momentos en vivo y pocas fotos (Planificador.es_largo)
             zonas, info_z, al_golpe = [], {}, 0
             capacidad = {m: plan.capacidad_f(m, ver["corte"]) for m in ZONAS}
             bruto = {m: plan.material_f(m) for m in ZONAS}          # (1.9.1) todo el material bueno de cada momento
             for nombre, z0, z1 in repartir_zonas(zonas_de(tpl.GetMarkers() or {}, total_f, intro_f, fps), capacidad,
-                                                 fps, bruto):
+                                                 fps, bruto, TECHO_LARGO if plan.es_largo() else 1.5):
                 if nombre == "APERTURA":
                     # el resumen inicial muestra los mejores momentos: en las versiones largas NO los reserva,
                     # porque luego se cuentan completos en su zona (en 1 y 3 min si, para no repetir planos)

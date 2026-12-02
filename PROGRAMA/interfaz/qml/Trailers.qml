@@ -203,7 +203,7 @@ Item {
     Flickable {
         id: tira
         anchors.right: parent.right; anchors.rightMargin: raiz.margen
-        anchors.bottom: barra.top; anchors.bottomMargin: px(34)
+        anchors.bottom: barra.visible ? barra.top : parent.bottom; anchors.bottomMargin: barra.visible ? px(34) : px(70)
         width: Math.min(filaMini.implicitWidth, raiz.width - 2 * raiz.margen - textosP.width * 0.4); height: filaMini.implicitHeight
         contentWidth: filaMini.implicitWidth; clip: true
         flickableDirection: Flickable.HorizontalFlick; interactive: contentWidth > width
@@ -222,6 +222,9 @@ Item {
     // ---------------------------------------------------------------- abajo: la barra de vidrio oscuro
     Rectangle {
         id: barra
+        // (1.9.33, la persona: «elimina eso») sin la barra de Música e Intro: quedan las de siempre (la música segun el
+        // tipo de evento y la intro Zoom)
+        visible: false
         x: raiz.margen; width: raiz.width - 2 * raiz.margen
         y: raiz.alto - height - px(36); height: filas.implicitHeight + px(56)
         radius: px(40); color: Qt.rgba(5 / 255, 6 / 255, 7 / 255, 0.74)
