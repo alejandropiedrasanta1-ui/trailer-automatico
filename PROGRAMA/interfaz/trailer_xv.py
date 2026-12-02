@@ -2704,7 +2704,10 @@ def app():
                         ("4k", "Entregar en 4K", self.ch_4k),
                         ("rescate", "Rescatar tomas movidas", self.ch_rescate),
                         ("proxies", "Proxies para editar", self.ch_proxies),
-                        ("cache", "Caché de render para editar", self.ch_cache))],
+                        ("cache", "Caché de render para editar", self.ch_cache))] + [
+                        # (2-dic) la API para IAs y programas, con su dirección a la vista si está encendida
+                        {"clave": "api", "texto": "API para IAs y programas", "si": self.ch_api.isChecked(),
+                         "nota": self._nota_api()}],
                     # (23-nov) su tarjeta «Rendimiento» (icono rayo): lo que el programa cierra y la prioridad
                     "rendimiento": [{"clave": k, "texto": t, "nota": n, "si": ch.isChecked()} for k, t, n, ch in (
                         # (1.9.28, la persona: «no está funcionando nada») los textos dicen lo que de verdad hace
@@ -2727,10 +2730,19 @@ def app():
                     "buscando": not self.b_buscar.isEnabled(),
                     "licencia": getattr(self, "_lic_resumen", "") or "Licencia"}          # (1.8.4) el boton de vidrio, «ocupado»
 
+        def _nota_api(self):
+            try:
+                import api_local
+                if api_local.encendida():
+                    return "Encendida en %s · MCP en /mcp" % api_local.direccion().replace("http://", "")
+            except Exception:
+                pass
+            return "Claude Code u otro programa le dan órdenes"
+
         def _acciones_ajustes(self):
             ch = {"igualar": self.ch_igualar, "vert": self.ch_vert, "liberar": self.ch_liberar,
                   "proxies": self.ch_proxies, "cache": self.ch_cache, "ruido": self.ch_ruido, "nitidez": self.ch_nitidez,
-                  "datos": self.ch_datos, "4k": self.ch_4k, "rescate": self.ch_rescate}
+                  "datos": self.ch_datos, "4k": self.ch_4k, "rescate": self.ch_rescate, "api": self.ch_api}
 
             def abrir_proxies(_v):
                 os.makedirs(rutas.carpeta_proxies(), exist_ok=True)
@@ -4017,6 +4029,14 @@ def app():
                                        "DaVinci lo rescata con Motion Deblur antes de armar (más nítido, nunca toca el "
                                        "original). Como mucho 2 momentos de 5 s: unos 2-3 min cada uno, una sola vez.")
             self.ch_rescate.toggled.connect(self._cambio_rescate)
+            # (2-dic, la persona: «en ajustes una que diga API para controlarlo desde Claude Code u otra IA u otro
+            # programa») la API local y su MCP (api_local): apagada de fábrica
+            self.ch_api = piezas.Interruptor("")
+            self.ch_api.setChecked(bool(self.est.get("api_activa", False)))
+            self.ch_api.setToolTip("Encendida, Claude Code, otra IA u otro programa de esta computadora pueden darle "
+                                   "órdenes al programa (ver el estado, empezar o continuar un armado, cancelar, "
+                                   "agregar material) con su clave. Solo desde esta computadora.")
+            self.ch_api.toggled.connect(self._cambio_api)
             lv.setSpacing(px(16))
             for txt, ch in (("Igualar luz y color", self.ch_igualar),
                             ("Usar videos verticales", self.ch_vert),
@@ -4358,6 +4378,43 @@ def app():
                 d[clave] = valor
                 motor.guardar_estado(d)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
+
+        def _cambio_api(self, si):
+            """(2-dic) Ajustes > «API»: enciende o apaga la API local (api_local, estado «api_activa»). Al encenderla,
+            el comando para Claude Code queda copiado y se dice la dirección y la clave."""
+            import api_local
+            self._guardar_clave("api_activa", bool(si))
+            if not si:
+                api_local.apagar()
+                self._avisar("API apagada: ningún programa puede darle órdenes.")
+                return
+            try:
+                url = api_local.encender(self)
+            except Exception as ex:
+                self._avisar("No se pudo encender la API: %s" % ex, "warn")
+                return
+            comando = api_local.comando_claude()
+            try:
+                from PySide6.QtWidgets import QApplication
+                QApplication.clipboard().setText(comando)
+            except Exception:
+                pass
+            registro.info("API encendida en %s" % url)
+            self._popup("API encendida\n\nClaude Code, otra IA u otro programa de esta computadora ya pueden darle "
+                        "órdenes: ver el estado, empezar o continuar un armado, cancelar o agregar material.\n\n"
+                        "Dirección: %s  (MCP en %s/mcp)\nClave: %s\n\nEl comando para Claude Code ya está copiado: "
+                        "pégalo en una terminal.\n%s" % (url, url, api_local.clave(), comando),
+                        ("Entendido",), "info")
+
+        def _api_al_abrir(self):
+            """(2-dic) Si la API quedó encendida, se enciende sola al abrir (sin aviso)."""
+            if not self.est.get("api_activa"):
+                return
+            try:
+                import api_local
+                registro.info("API encendida en %s" % api_local.encender(self))
+            except Exception as ex:
+                registro.info("No se pudo encender la API al abrir: %s" % ex)
 
         def _cambio_rescate(self, si):
             """(1.9.46) Ajustes > «Rescatar tomas movidas»: estado «rescatar_movidas» (motor.rescatar_movidas)."""
@@ -5279,6 +5336,7 @@ def app():
                 return
             QTimer.singleShot(2500, self._comprobar_licencia)            # (1.9.19) licencia: al abrir y cada 12 h
             QTimer.singleShot(5000, self._ofrecer_continuar)             # (1.9.40) un armado que quedo a medias
+            QTimer.singleShot(3000, self._api_al_abrir)                  # (2-dic) la API, si quedó encendida
             QTimer.singleShot(12000, self._aviso_antivirus)             # (30-nov) guia de la excepcion del antivirus
             QTimer.singleShot(15000, self._ia_por_defecto)               # (1-dic) las IA grandes se bajan solas
             self.t_lic = QTimer(self)
@@ -6665,6 +6723,12 @@ def app():
             si = self._si("¿Cancelar el trabajo?\n\nLo que ya quedó armado en DaVinci se "
                           "queda ahí; lo demás se detiene en el paso que va.", "Cancelar el trabajo", "Seguir", "aviso")
             if not si or self.trabajo is None:
+                return
+            self._cancelar_sin_preguntar()
+
+        def _cancelar_sin_preguntar(self):
+            """El corte de «Cancelar» (también desde la API: api_local.cancelar)."""
+            if self.trabajo is None:
                 return
             rutas.PARAR.set()
             self.versiones.b_cancelar.setEnabled(False)
