@@ -401,6 +401,8 @@ def fuente(n, nitido=False):
     borde, luma, croma, paso, grueso = NIVELES[n]
     nitidez, umbral = NITIDEZ[n]
     tope, claridad = TOPE_NITIDEZ, 0.0
+    if not nitidez_activa():               # (1.9.39) sin nitidez: el filtro del programa solo quita ruido
+        nitidez, nitido = 0.0, False
     if nitido:
         # (1.9.6, la persona: «mejora quitar el ruido») lo «nítido» entero solo en las tomas limpias: en las ruidosas
         # realzaba el grano que el filtro acababa de quitar
@@ -446,8 +448,12 @@ _NIT_CACHE = {"t": 0.0, "v": True}
 
 
 def nitidez_activa():
-    """¿Va la nitidez? (Ajustes > «Nitidez»; leido del estado como mucho cada 10 s)."""
+    """¿Va la nitidez? (Ajustes > «Nitidez»; leido del estado como mucho cada 10 s). (1.9.39, 1-dic, la persona: «quita
+    la nitidez, solo el ruido en el nodo 1») APAGADA siempre, como el color (TRAILER_NITIDEZ=1 la vuelve a poner): el
+    nodo 1 lleva solo la reduccion de ruido y su LUT queda transparente."""
     import time
+    if os.environ.get("TRAILER_NITIDEZ") != "1":
+        return False
     if os.environ.get("TRAILER_NITIDEZ") in ("0", "1"):
         return os.environ["TRAILER_NITIDEZ"] == "1"
     if time.time() - _NIT_CACHE["t"] > 10:
@@ -619,8 +625,10 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False)
     if int(intensidad) <= 0:
         # (1-dic, la persona: «si desactivo ese botón ya no quita el ruido en ninguna toma») APAGADO: el nodo 1 sin
         # reduccion, sin el ajuste de DaVinci; solo la nitidez si su boton esta encendido (y su nodo 2, si lo guardo)
-        g = _dos_nodos(item, None, persona) or g
-        ok = g.SetLUT(1, ruta_nitidez(nitido, blanda) if nit else "MCP/" + archivo(0))
+        g2 = _dos_nodos(item, None, persona)
+        g = g2 or g
+        # (1.9.39) sin nitidez y con los dos nodos nuevos: el nodo 1 sin ningun LUT (ni el transparente)
+        ok = g.SetLUT(1, ruta_nitidez(nitido, blanda)) if nit else (True if g2 else g.SetLUT(1, "MCP/" + archivo(0)))
         g.SetNodeLabel(1, "1 SIN QUITAR RUIDO" + ((" + NITIDEZ FUERTE" if blanda and not nitido else " + NITIDEZ")
                                                    if nit else ""))
         g.SetNodeEnabled(1, True)
@@ -650,14 +658,18 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False)
             # ruido (medido: un damero de 1 px puesto por DCTL sale intacto con UltraNR + temporal), o sea sobre la
             # imagen ya limpia. Con el boton «Nitidez» apagado, o si el ajuste guardado YA trae nitidez de DaVinci,
             # transparente: nunca dos nitideces juntas
-            g.SetLUT(1, ruta_nitidez(nitido, blanda) if nit and not drx_trae_nitidez(drx) else "MCP/" + archivo(0))
-            g.SetNodeLabel(1, ETIQUETA_NODO1 + (" FUERTE" if nit and blanda and not nitido else ""))
+            if nit and not drx_trae_nitidez(drx):
+                g.SetLUT(1, ruta_nitidez(nitido, blanda))
+            elif g2 is None:                     # un nodo (como antes): el LUT que tuviera, transparente
+                g.SetLUT(1, "MCP/" + archivo(0))
+            # (1.9.39, «quita la nitidez, solo el ruido en el nodo 1») sin nitidez: el nodo 1 sin LUT, «1 RUIDO»
+            g.SetNodeLabel(1, (ETIQUETA_NODO1 + (" FUERTE" if blanda and not nitido else "")) if nit else "1 RUIDO")
             g.SetNodeEnabled(1, True)
             return "davinci"
     n = nivel_para(medida, intensidad)
     g = _dos_nodos(item) or g
     ok = g.SetLUT(1, ruta_resolve(n, nitido))
-    g.SetNodeLabel(1, ETIQUETA_NODO1 + (" N%d" % n if n else ""))
+    g.SetNodeLabel(1, (ETIQUETA_NODO1 if nit else "1 RUIDO") + (" N%d" % n if n else ""))
     g.SetNodeEnabled(1, True)
     return n if ok else None
 
