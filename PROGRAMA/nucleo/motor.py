@@ -47,7 +47,9 @@ def usar_proyecto_evento(evento, desde_cero=False):
     armado = getattr(rutas, "_armado_id", None) or _PROYECTO_EVENTO.get("armado") or time.time()
     otro = _PROYECTO_EVENTO["nombre"] != evento
     _PROYECTO_EVENTO.update(nombre=evento, carpeta=rutas.limpiar_nombre(evento), armado=armado)
-    if desde_cero and (otro or _PROYECTO_EVENTO["hecho"] != armado):
+    if desde_cero and _CONTINUA["activo"]:   # (1.9.40) se continua un armado cortado: lo armado se queda
+        _PROYECTO_EVENTO["hecho"] = armado
+    elif desde_cero and (otro or _PROYECTO_EVENTO["hecho"] != armado):
         _PROYECTO_EVENTO["rehacer"] = True
     try:
         est = leer_estado()
@@ -175,6 +177,94 @@ def leer_estado():
 
 def guardar_estado(d):
     am._guardar_json(ESTADO, d)            # escritura segura: si se corta la luz, el estado anterior queda entero
+
+
+# (1.9.40, la persona: «que detecte dónde se quedó y que continúe si cierro el programa, si cierro DaVinci o si apago
+# la máquina») El armado anota lo que ya terminó (pases armados, plantillas, videos renderizados) en
+# armado_en_curso.json, junto al estado (escritura segura). Si se corta, al abrir se ofrece continuar
+# (armar_todo(continuar=True)): el proyecto del evento NO se rehace, lo armado y lo renderizado se saltan y solo se hace
+# lo que falta. Al terminar bien queda vacío. El vigía de DaVinci (reintentar) también continúa en vez de empezar de 0.
+PENDIENTE = os.path.join(os.path.dirname(ESTADO), "armado_en_curso.json")
+_CANDADO_PEND = threading.Lock()
+_CONTINUA = {"activo": False}
+
+
+def leer_pendiente():
+    """Lo anotado del armado que quedó a medias, o None."""
+    try:
+        with open(PENDIENTE, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        return None
+    return d if isinstance(d, dict) and isinstance(d.get("op"), dict) else None
+
+
+def _anotar(**cambios):
+    with _CANDADO_PEND:
+        d = leer_pendiente() if "op" not in cambios else {}
+        if d is None:
+            return
+        d.update(cambios)
+        d["cuando"] = time.strftime("%Y-%m-%d %H:%M")
+        try:
+            am._guardar_json(PENDIENTE, d)
+        except Exception:
+            pass
+
+
+def _anotar_en(clave, valor, sub=None):
+    """Agrega valor a la lista d[clave] (o d[clave][sub] = valor) del armado en curso."""
+    with _CANDADO_PEND:
+        d = leer_pendiente()
+        if d is None:
+            return
+        if sub is not None:
+            d.setdefault(clave, {})[sub] = valor
+        elif valor not in d.setdefault(clave, []):
+            d[clave].append(valor)
+        try:
+            am._guardar_json(PENDIENTE, d)
+        except Exception:
+            pass
+
+
+def olvidar_pendiente():
+    """El armado terminó (o la persona no quiere continuarlo): ya no hay nada a medias."""
+    with _CANDADO_PEND:
+        try:
+            if os.path.exists(PENDIENTE):
+                am._guardar_json(PENDIENTE, {})
+        except Exception:
+            pass
+
+
+def marcar_renderizado(timeline, ruta):
+    """renderizar.terminar: ese video ya salió del render y quedó terminado en su carpeta."""
+    _anotar_en("renderizadas", [timeline, ruta])
+
+
+def _ya_renderizados(pend):
+    """[(timeline, True, ruta)] de lo renderizado antes del corte que sigue en el disco (.mov o ya en .mp4)."""
+    out = []
+    for t, r in (pend or {}).get("renderizadas") or []:
+        for x in (r, os.path.splitext(r)[0] + ".mp4"):
+            if x and os.path.exists(x) and os.path.getsize(x) > 0:
+                out.append((t, True, x))
+                break
+    return out
+
+
+def _guardar_proyecto(log=print):
+    """Guarda el proyecto de DaVinci abierto (el del evento) para que lo armado sobreviva a un apagón."""
+    try:
+        with CANDADO:
+            r = conectar_resolve(log)
+            pm = r.GetProjectManager()
+            p = pm.GetCurrentProject()
+            if p is not None and not _sin_titulo(p.GetName()):
+                pm.SaveProject()
+    except Exception as ex:
+        log("Aviso: no se pudo guardar el proyecto de DaVinci (%s)" % ex)
 
 
 HOJA_DESDE_S = 600.0         # (1.9.34) solo los videos de 10 min o mas (15 y 30)
@@ -3101,7 +3191,7 @@ def _plantillas_a_armar(est_, tres_min=False):
     return [n for n in elegidas if n not in fuera], infos, fuera
 
 
-def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
+def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=None):
     """(18-nov) Las plantillas de referencia elegidas en Material (estado plantillas_ref): una linea por cada una
     (armar_ref.armar), con su render en cola. Devuelve sus etiquetas («PLANTILLA 1»...) para renderizar.
     (30-nov) tres_min: el tráiler de 3 min con la Plantilla 2 (tres_como_referencia), como «VIDEO FINAL 3 MIN»."""
@@ -3153,6 +3243,10 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
             if n not in infos:
                 log("AVISO: la plantilla «%s» ya no está; se salta." % n)
                 continue
+            if (hechas or {}).get(n):            # (1.9.40) armada antes del corte: ya esta en el proyecto
+                log("La plantilla «%s» ya estaba armada antes del corte." % n)
+                etiquetas.append(hechas[n])
+                continue
             for intento in (1, 2):
               try:
                 # (19-nov, la persona: «todas las plantillas tienen que estar en esa misma carpeta para no perder el
@@ -3173,6 +3267,11 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False):
                     con_texto=est_.get("plantillas_texto", True) is not False,
                     con_destellos=est_.get("plantillas_destellos", True) is not False,
                     con_fundidos=est_.get("plantillas_fundidos", True) is not False)))
+                try:                             # (1.9.40) guardada en DaVinci y anotada: un corte ya no la pierde
+                    r.GetProjectManager().SaveProject()
+                    _anotar_en("plantillas", etiquetas[-1], sub=n)
+                except Exception:
+                    pass
                 break
               except Exception as ex:
                 # (1.9.33) «'NoneType' object is not callable» = DaVinci ya no contestaba: otra vez, conectando de nuevo
@@ -3192,11 +3291,24 @@ def _resolve_vivo(r, p):
         return False
 
 
-def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, **op):
+def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, continuar=False, **op):
     """(18-nov) _armar_todo con el vigia de DaVinci: si DaVinci se congela (no responde y no hace nada 15 s) el vigia
-    lo cierra y se arma otra vez desde el principio (el analisis ya esta guardado: solo se repite lo de DaVinci)."""
+    lo cierra y se arma otra vez desde el principio (el analisis ya esta guardado: solo se repite lo de DaVinci).
+    (1.9.40) continuar=True: sigue el armado que quedo a medias (armado_en_curso.json), saltando lo ya hecho."""
     import licencia                         # (1.9.19) sin licencia activa en esta computadora no se arma nada
     licencia.exigir()
+    pend = leer_pendiente() if continuar else None
+    if pend:
+        log("== Continúa el armado de %s donde se quedó (%s) ==" % (pend.get("evento") or "este evento",
+                                                                    pend.get("etapa") or "al empezar"))
+    else:
+        try:
+            guardar = json.loads(json.dumps(dict(op, render=render, vertical=vertical, horizontal=horizontal),
+                                            default=str))
+        except Exception:
+            guardar = {"render": render, "vertical": vertical, "horizontal": horizontal}
+        _anotar(op=guardar, etapa="analizando el material", evento=op.get("evento") or None,
+                inicio=time.strftime("%Y-%m-%d %H:%M"))
     import vigia_davinci
     try:                                    # (18-nov) programas pesados fuera (con la X, nunca a la fuerza): la IA y el
         import liberar                      # render iban hasta 4 veces mas lentos con la memoria de video llena
@@ -3204,9 +3316,14 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, **
         liberar.al_abrir(log)               # (23-nov) Google y Claude fuera del todo + prioridad alta a los motores
     except Exception as ex:
         log("Aviso: no se pudieron cerrar los programas pesados (%s)" % ex)
-    return vigia_davinci.reintentar(
-        lambda: _armar_todo(log, avance, render, vertical, horizontal, **dict(op)), "armado", veces=2, log=log,
-        tope=None)
+    try:
+        res = vigia_davinci.reintentar(
+            lambda: _armar_todo(log, avance, render, vertical, horizontal, **dict(op)), "armado", veces=2, log=log,
+            tope=None)
+    finally:
+        _CONTINUA["activo"] = False
+    olvidar_pendiente()                      # (1.9.40) termino bien: nada queda a medias
+    return res
 
 
 def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, **op):
@@ -3221,7 +3338,10 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     # (1.8.2, la persona: «solo plantillas 1, 2, 3, 4») ni versiones horizontales ni verticales y si plantillas de
     # referencia elegidas: solo se arman esas (antes salian tambien las 4 versiones del programa)
     rutas._armado_id = time.time()           # (23-nov) un solo respaldo del proyecto por armado (build_trailers)
-    trailer_2 = plantilla_trailer() == 2     # (1.9.6) Tráilers > Plantilla 2: ese tráiler EN LUGAR de 1/3/15/30 min
+    pend = leer_pendiente() or {}            # (1.9.40) lo que ya quedo hecho antes de un corte (o del vigia)
+    pases_hechos = list(pend.get("pases") or [])
+    _CONTINUA["activo"] = bool(pases_hechos or pend.get("plantillas") or pend.get("renderizadas"))
+    trailer_2 = plantilla_trailer() == 2    # (1.9.6) Tráilers > Plantilla 2: ese tráiler EN LUGAR de 1/3/15/30 min
     tres_min = False
     if base_apagada():
         # (1.9.33, la persona: «no puedo desactivar la plantilla 1») la Plantilla 1 (o 2) apagada en Tráilers: solo
@@ -3259,8 +3379,21 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         preparar_plantillas(log, tres_min=tres_min)          # (1.9.33) antes de DaVinci, no en pleno armado
         paso(3, "Revisando el material")
         evento, etiquetas, pedidas, avisos = None, [], [], []
+        if pases_hechos:                         # (1.9.40) lo armado antes del corte ya esta en el proyecto del evento
+            evento = pend.get("evento")
+            etiquetas, pedidas = list(pend.get("etiquetas") or []), list(pend.get("pedidas") or [])
+            avisos = list(pend.get("avisos") or [])
         for n, (formato, solo) in enumerate(pases):
             rutas.revisar_parada()               # (1.6.0) «Cancelar»
+            clave_pase = "%s %s" % (formato, ",".join(solo or []) or "todas")
+            if clave_pase in pases_hechos:
+                log("== %s: ya estaba armado antes del corte; sigue lo que falta ==" % clave_pase)
+                if formato == "horizontal" and auto_vertical and not any(f == "vertical" and "1min" in (s or [])
+                                                                         for f, s in pases):
+                    if any(i.get("tipo") == "video" and not i.get("horizontal", True) and not i.get("descartar")
+                           for i in am.leer_ultimo().get("items") or []):
+                        pases.append(("vertical", ["1min"]))
+                continue
             if formato == "vertical":
                 log("== Formato vertical (9:16): lo vertical y lo horizontal recortado a lo importante ==")
                 if n:
@@ -3288,6 +3421,9 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                 avisos += [a for a in rep.get("avisos") or [] if "no se arma" in a]
             # (29-nov) «Voz original» encendida y nadie habla en el material: se dice al terminar, no solo en el registro
             avisos += [a for a in rep.get("avisos") or [] if "sin voz original" in a and a not in avisos]
+            pases_hechos.append(clave_pase)      # (1.9.40) build_trailers ya guardo el proyecto: queda anotado
+            _anotar(pases=pases_hechos, evento=evento, etiquetas=etiquetas, pedidas=pedidas, avisos=avisos,
+                    etapa="armando en DaVinci (%s)" % formato)
             # (1.5.7, la persona: «si hay videos verticales, automáticamente activas las plantillas verticales de un
             # minuto») aunque no se haya pedido el formato vertical
             if formato == "horizontal" and auto_vertical and not any(f == "vertical" and "1min" in (s or [])
@@ -3303,7 +3439,10 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                 raise RuntimeError("No hay material para armar las plantillas.")
             evento = rep.get("evento")
             paso(20, "Armando las plantillas")
-        etiquetas += armar_plantillas_ref(evento, op.get("tipo_evento", "xv"), log, tres_min=tres_min)  # (18-nov)
+        _anotar(etapa="armando las plantillas", evento=evento)
+        etiquetas += armar_plantillas_ref(evento, op.get("tipo_evento", "xv"), log, tres_min=tres_min,
+                                          hechas=pend.get("plantillas") or {})  # (18-nov; 1.9.40 las ya armadas)
+        _anotar(etapa="renderizando" if render else "terminando", armado_listo=True)
         salida = {"evento": evento, "videos": [], "carpeta": rutas.carpeta_terminado(evento) if evento else rutas.SALIDA,
                   "avisos": avisos}
         if not render:
@@ -3317,8 +3456,16 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         rutas.revisar_parada()               # (1.6.0) «Cancelar»
         paso(45, "Renderizando")
         import renderizar
-        salida["videos"] = renderizar.renderizar(
-            log, evento, lambda pct, texto: paso(45 + int(pct * 0.5), texto), etiquetas)
+        ya = _ya_renderizados(leer_pendiente())          # (1.9.40) los que ya salieron antes del corte no se repiten
+        hechos_r = {rutas.etiqueta_de(t) for t, _, _ in ya}
+        faltan = [e for e in etiquetas if e not in hechos_r]
+        if ya:
+            log("Ya estaban renderizados antes del corte: %s. Falta%s: %s." % (
+                ", ".join(sorted(hechos_r)), "" if len(faltan) == 1 else "n", ", ".join(faltan) or "ninguno"))
+        nuevos = renderizar.renderizar(
+            log, evento, lambda pct, texto: paso(45 + int(pct * 0.5), texto), faltan) if faltan or not ya else []
+        salida["videos"] = ya + list(nuevos or [])
+        _anotar(etapa="terminando (audio, revisión y plantillas para editar)")
         salida["videos"] = plantillas_a_mp4(salida["videos"], log)      # (19-nov) las de plantilla, en MP4
         marcar_terminado(evento, salida["videos"])
         hojas_de_contacto(evento, salida["videos"], log)                # (1.9.34) los largos, para revisarlos de un vistazo

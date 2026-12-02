@@ -359,6 +359,10 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             if seg:
                 revisar_audio[nombre] = seg
             log("LISTO: %s ya está terminado en su carpeta." % os.path.basename(ruta))
+            try:                                         # (1.9.40) si algo se corta despues, este ya no se repite
+                motor.marcar_renderizado(nombre, ruta)
+            except Exception:
+                pass
 
         def recoger():
             """Manda a terminar los videos que ya salieron del render."""

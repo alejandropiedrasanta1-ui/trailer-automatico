@@ -4946,7 +4946,8 @@ def app():
             if os.environ.get("TRAILER_PRUEBA_ARRASTRE"):                # en la prueba: sin internet ni tareas del sistema
                 return
             QTimer.singleShot(2500, self._comprobar_licencia)            # (1.9.19) licencia: al abrir y cada 12 h
-            QTimer.singleShot(12000, self._aviso_antivirus)              # (30-nov) guia de la excepcion del antivirus
+            QTimer.singleShot(5000, self._ofrecer_continuar)             # (1.9.40) un armado que quedo a medias
+            QTimer.singleShot(12000, self._aviso_antivirus)             # (30-nov) guia de la excepcion del antivirus
             QTimer.singleShot(15000, self._ia_por_defecto)               # (1-dic) las IA grandes se bajan solas
             self.t_lic = QTimer(self)
             self.t_lic.timeout.connect(self._comprobar_licencia)
@@ -5405,6 +5406,34 @@ def app():
                 est["ia_descarga_despues"] = time.time()
                 motor.guardar_estado(est)
                 registro.info("IA: la persona eligió bajarlas más tarde")
+
+        def _ofrecer_continuar(self):
+            """(1.9.40, la persona: «que detecte dónde se quedó y que continúe si cierro el programa, DaVinci o se
+            apaga la máquina») Si un armado quedó a medias (motor.leer_pendiente), se ofrece seguir donde se quedó:
+            lo ya armado y renderizado no se repite. «Ahora no» lo deja anotado (un ▶ nuevo lo reemplaza)."""
+            def listo(pend, error):
+                if error or not pend:
+                    return
+                if getattr(self, "popup_abierto", None) is not None or self.copia is not None:
+                    QTimer.singleShot(8000, self._ofrecer_continuar)      # otro aviso o copiando: después
+                    return
+                if self.trabajo is not None:
+                    return
+                ev = pend.get("evento") or "tu evento"
+                hechos = len(pend.get("pases") or []) + len(pend.get("plantillas") or {})
+                videos = len(pend.get("renderizadas") or [])
+                detalle = (" Ya hay %d video%s terminado%s." % (videos, "" if videos == 1 else "s",
+                                                                "" if videos == 1 else "s") if videos else
+                           " Lo ya armado en DaVinci se queda." if hechos else "")
+                registro.info("Armado a medias de %s (%s): se ofrece continuar" % (ev, pend.get("etapa")))
+                if self._si("El armado de «%s» quedó a medias (iba %s, %s): se cerró el programa o DaVinci, o se "
+                            "apagó la computadora.%s\n\n¿Lo continúo donde se quedó?"
+                            % (ev, pend.get("etapa") or "empezando", pend.get("cuando") or "", detalle),
+                            "Continuar", "Ahora no", "pregunta", titulo="Quedó a medias"):
+                    registro.info("La persona eligió continuar el armado de %s" % ev)
+                    op = dict(pend.get("op") or {}, continuar=True)
+                    self._arrancar(op, bool(op.get("render", True)), "Continuando el armado de %s…" % ev)
+            qt_kit.correr_en_hilo(self, motor.leer_pendiente, listo, baja=True)
 
         def _aviso_antivirus(self):
             """Una vez por antivirus (estado «antivirus_excepcion»): los pasos para agregar la carpeta del programa."""
