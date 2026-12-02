@@ -56,6 +56,7 @@ def _arrancar(log=None):
             return False
         _m["probado"] = time.time()
         env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONIOENCODING="utf-8",
+                   PYANNOTE_METRICS_ENABLED="0",
                    YOLO_OFFLINE="1", YOLO_CONFIG_DIR=os.path.join(CARPETA, "ultralytics"))
         try:
             p = subprocess.Popen([PYTHON, rutas.codigo("motor_local.py"), "--padre", str(os.getpid()),
@@ -156,6 +157,22 @@ def seguir(imgs, caja, desde=0, log=None):
     """[caja (0-1) o None por cuadro] de la persona de `caja` en el cuadro `desde`, con SAM 2.1; o None."""
     r = _pedir({"seguir": {"cuadros": [_b64(i, 640) for i in imgs], "caja": list(caja), "desde": int(desde)}}, log)
     return (r or {}).get("cajas")
+
+
+def diarizar(audio, sr=16000, log=None):
+    """[[ini, fin, hablante]] de un audio (float32) con pyannote, o None."""
+    import numpy as np
+    os.makedirs(os.path.join(CARPETA, "tmp"), exist_ok=True)
+    npy = os.path.join(CARPETA, "tmp", "audio_%d.npy" % os.getpid())
+    try:
+        np.save(npy, np.asarray(audio, np.float32))
+        r = _pedir({"diarizar": {"npy": npy, "sr": sr}}, log)
+    finally:
+        try:
+            os.remove(npy)
+        except OSError:
+            pass
+    return (r or {}).get("turnos")
 
 
 def texto(mensajes, maximo=200, log=None):

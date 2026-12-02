@@ -14,6 +14,8 @@ Lineas JSON por stdin / stdout (como motor_clip.py). Cada modelo se carga la pri
         SAM 2.1 tiny (Meta, Apache-2.0): la persona de esa caja, cuadro a cuadro hacia los dos lados
   {"texto": {"mensajes": [{"role", "content"}], "max": n}} -> {"texto": "..."}
         Qwen3 1,7B (Alibaba, Apache-2.0), sin «pensar»: traducciones y frases cortas
+  {"diarizar": {"npy": ruta, "sr": 16000}}  -> {"turnos": [[ini, fin, hablante]]}
+        pyannote speaker-diarization-community-1 (CC-BY-4.0; condiciones aceptadas en Hugging Face por la persona)
   {"fin": 1}
 """
 import argparse
@@ -126,6 +128,19 @@ def main():
                                                  round(xs.max() / w, 4), round(ys.max() / h, 4)]
         return cajas
 
+    def diarizar(d):
+        """pyannote speaker-diarization-community-1 (CC-BY-4.0, con condiciones aceptadas en Hugging Face):
+        [[ini, fin, hablante]] del audio (float32 16 kHz en un .npy)."""
+        if "pya" not in m:
+            os.environ.setdefault("PYANNOTE_METRICS_ENABLED", "0")    # sin telemetria
+            from pyannote.audio import Pipeline
+            m["pya"] = Pipeline.from_pretrained(_hf("pyannote/speaker-diarization-community-1"))
+            m["pya"].to(torch.device(disp))
+        au = np.load(d["npy"]).astype(np.float32)
+        out = m["pya"]({"waveform": torch.from_numpy(au)[None], "sample_rate": int(d.get("sr") or 16000)})
+        dia = getattr(out, "speaker_diarization", out)
+        return [[round(t.start, 2), round(t.end, 2), str(h)] for t, _, h in dia.itertracks(yield_label=True)]
+
     def texto(d):
         if "qwen" not in m:
             from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -155,6 +170,8 @@ def main():
                     res = {"personas": personas(p["personas"])}
                 elif p.get("seguir") is not None:
                     res = {"cajas": seguir(p["seguir"])}
+                elif p.get("diarizar") is not None:
+                    res = {"turnos": diarizar(p["diarizar"])}
                 elif p.get("texto") is not None:
                     res = {"texto": texto(p["texto"])}
                 else:
