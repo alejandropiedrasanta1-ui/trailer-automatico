@@ -6547,6 +6547,16 @@ def main():
     if project is None:
         aviso("No hay proyecto abierto en Resolve.")
         return
+    if not DRY_RUN:
+        # (2-dic, VISTO en un armado de la persona: 30 min de línea con DaVinci «sin responder» 20 min y la tarjeta al 78 %)
+        # en la página Color, con las gráficas abiertas, cada cambio del armado vuelve a calcular el cuadro con el ruido y
+        # la nitidez de IA (UltraNR, UltraSharpen) y redibuja las gráficas: el armado va en Edición, como siempre
+        try:
+            if resolve.GetCurrentPage() not in ("edit", "media"):
+                print("DaVinci estaba en la página «%s»: paso a Edición para armar más rápido." % resolve.GetCurrentPage())
+                resolve.OpenPage("edit")
+        except Exception:
+            pass
     analisis = globals().get("ANALISIS") or _modulo("analizar_material").analizar(BASE, log=print)
     items = decisiones(analisis.get("items") or [])
     analisis = dict(analisis, items=items)
