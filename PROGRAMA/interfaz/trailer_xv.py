@@ -4393,18 +4393,23 @@ def app():
             except Exception as ex:
                 self._avisar("No se pudo encender la API: %s" % ex, "warn")
                 return
-            comando = api_local.comando_claude()
+            registro.info("API encendida en %s" % url)
+            # (2-dic, la persona, viendo el aviso con la dirección, la clave y el comando que se salía de la tarjeta:
+            # «mejora este pop up, que solo lo pueda copiar y ya») corto, y un botón que copia el comando
+            if self._popup("API encendida\n\nClaude Code, otra IA u otro programa de esta computadora ya pueden "
+                           "darle órdenes al programa.", ("Copiar para Claude Code", "Cerrar"), "info") == 0:
+                self._copiar_comando_api()
+
+        def _copiar_comando_api(self):
+            """El comando que conecta Claude Code (el puente, api_local.comando_claude), al portapapeles."""
+            import api_local
             try:
                 from PySide6.QtWidgets import QApplication
-                QApplication.clipboard().setText(comando)
-            except Exception:
-                pass
-            registro.info("API encendida en %s" % url)
-            self._popup("API encendida\n\nClaude Code, otra IA u otro programa de esta computadora ya pueden darle "
-                        "órdenes: ver el estado, empezar o continuar un armado, cancelar o agregar material.\n\n"
-                        "Dirección: %s  (MCP en %s/mcp)\nClave: %s\n\nEl comando para Claude Code ya está copiado: "
-                        "pégalo en una terminal.\n%s" % (url, url, api_local.clave(), comando),
-                        ("Entendido",), "info")
+                QApplication.clipboard().setText(api_local.comando_claude())
+                self._avisar("Copiado: pégalo en una terminal para conectar Claude Code (la dirección y la clave "
+                             "también están en api.json).")
+            except Exception as ex:
+                self._avisar("No se pudo copiar: %s" % ex, "warn")
 
         def _api_al_abrir(self):
             """(2-dic) Si la API quedó encendida, se enciende sola al abrir (sin aviso)."""
