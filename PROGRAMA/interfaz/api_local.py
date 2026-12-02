@@ -24,6 +24,7 @@ import json
 import os
 import secrets
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -53,10 +54,22 @@ def direccion():
     return "http://127.0.0.1:%d" % p
 
 
-def comando_claude():
-    """El comando que conecta Claude Code con el programa (MCP por HTTP)."""
-    return ('claude mcp add --transport http trailer-automatico %s/mcp --header "Authorization: Bearer %s"'
+def comando_claude_http():
+    """El comando que conecta Claude Code con el programa abierto (MCP por HTTP)."""
+    return ('claude mcp add --transport http --scope user trailer-automatico %s/mcp --header "Authorization: Bearer %s"'
             % (direccion(), _SERVIDOR.get("clave") or clave()))
+
+
+def comando_claude():
+    """(2-dic, «mejora su conexión») El comando que conecta Claude Code con el PUENTE (mcp_puente: stdio): conecta al
+    instante y, si el programa está cerrado, lo abre. Desde el código, con este Python y trailer_xv.py."""
+    import sys
+    if rutas.CONGELADO:
+        exe = '"%s" --mcp' % sys.executable
+    else:
+        exe = '"%s" "%s" --mcp' % (sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                               "trailer_xv.py"))
+    return "claude mcp add --scope user trailer-automatico -- %s" % exe
 
 
 def _anotar_archivo():
@@ -64,7 +77,8 @@ def _anotar_archivo():
         os.makedirs(rutas.DATOS, exist_ok=True)
         with open(os.path.join(rutas.DATOS, "api.json"), "w", encoding="utf-8") as f:
             json.dump({"url": direccion(), "mcp": direccion() + "/mcp", "clave": _SERVIDOR.get("clave"),
-                       "claude": comando_claude()}, f, ensure_ascii=False, indent=1)
+                       "claude": comando_claude(), "claude_http": comando_claude_http()}, f, ensure_ascii=False,
+                      indent=1)
     except OSError:
         pass
 
@@ -84,6 +98,16 @@ def _en_ventana(fn, espera=15.0):
     return caja["res"]
 
 
+def _y_foto(fn):
+    """Una orden en la ventana y, enseguida, la foto del estado al día (si no, «esperar» veía la de antes)."""
+    def hacer():
+        try:
+            return fn()
+        finally:
+            tomar_foto()
+    return _en_ventana(hacer)
+
+
 def _ultimas_lineas(n=80):
     ruta = os.path.join(rutas.DATOS, "registro", "registro.log")
     try:
@@ -97,21 +121,41 @@ def _ultimas_lineas(n=80):
         return []
 
 
+_FOTO = {"t": 0.0, "d": None}
+FOTO_VALE_S = 3.0               # (2-dic, «mejora su rapidez») «estado» contesta con la foto de la ventana de hace < 3 s
+
+
+def _leer_ventana():
+    """Lo que dice la ventana ahora (en SU hilo)."""
+    v = _SERVIDOR["ventana"]
+    res = getattr(v, "resultado", None) or {}
+    trabajando = v.trabajo is not None
+    return {"trabajando": trabajando,
+            "progreso": round(float(getattr(v, "_prog", 0.0) or 0.0), 3) if trabajando else None,
+            "titulo": v.titulo.text() if hasattr(v, "titulo") else "",
+            "esperando_a_la_persona": getattr(v, "popup_abierto", None) is not None,
+            "material_listo": bool((getattr(v, "material", None) or {}).get("ok")),
+            "versiones": v._versiones(), "versiones_verticales": v._versiones_v(),
+            "ultimo_error": getattr(v, "_ultimo_fallo", None),
+            "videos_ultimo_armado": [{"linea": n, "ok": bool(si), "archivo": r}
+                                     for n, si, r in (res.get("videos") or [])]}
+
+
+def tomar_foto():
+    """(en el hilo de la ventana, cada segundo mientras la API está encendida) la foto que «estado» devuelve al instante:
+    nadie espera a que la ventana se desocupe para saber qué hace."""
+    try:
+        _FOTO.update(d=_leer_ventana(), t=time.time())
+    except Exception:
+        pass
+
+
 def estado():
     import motor
-    v = _SERVIDOR["ventana"]
-
-    def leer():
-        res = getattr(v, "resultado", None) or {}
-        return {"trabajando": v.trabajo is not None,
-                "titulo": v.titulo.text() if hasattr(v, "titulo") else "",
-                "esperando_a_la_persona": getattr(v, "popup_abierto", None) is not None,
-                "material_listo": bool((getattr(v, "material", None) or {}).get("ok")),
-                "versiones": v._versiones(), "versiones_verticales": v._versiones_v(),
-                "ultimo_error": getattr(v, "_ultimo_fallo", None),
-                "videos_ultimo_armado": [{"linea": n, "ok": bool(si), "archivo": r}
-                                         for n, si, r in (res.get("videos") or [])]}
-    d = _en_ventana(leer)
+    if _FOTO["d"] is not None and time.time() - _FOTO["t"] < FOTO_VALE_S:
+        d = dict(_FOTO["d"])
+    else:
+        d = _en_ventana(_leer_ventana)
     est = motor.leer_estado()
     pend = motor.leer_pendiente() or {}
     lineas = [l for l in _ultimas_lineas(30) if l[:4].isdigit()]
@@ -158,7 +202,7 @@ def armar(versiones=None, vertical=None, render=None):
                            if "▶ no arranca:" in l), "no arrancó (mira /api/registro)")
             return {"ok": False, "motivo": motivo}
         return {"ok": True, "mensaje": "armado empezado: %s" % v._texto_versiones()}
-    return _en_ventana(hacer)
+    return _y_foto(hacer)
 
 
 def continuar():
@@ -174,7 +218,7 @@ def continuar():
         op = dict(pend.get("op") or {}, continuar=True)
         v._arrancar(op, bool(op.get("render", True)), "Continuando el armado de %s…" % (pend.get("evento") or "tu evento"))
         return {"ok": v.trabajo is not None, "mensaje": "continúa donde se quedó (%s)" % (pend.get("etapa") or "")}
-    return _en_ventana(hacer)
+    return _y_foto(hacer)
 
 
 def cancelar():
@@ -185,7 +229,7 @@ def cancelar():
             return {"ok": False, "motivo": "no hay ningún trabajo"}
         v._cancelar_sin_preguntar()
         return {"ok": True, "mensaje": "cancelando (lo ya armado queda en DaVinci)"}
-    return _en_ventana(hacer)
+    return _y_foto(hacer)
 
 
 def material(carpetas):
@@ -200,7 +244,29 @@ def material(carpetas):
             return {"ok": False, "motivo": "está trabajando: suelta el material al terminar"}
         v._recibir(carpetas)
         return {"ok": True, "mensaje": "mirando el material (puede pedir datos en la ventana)"}
-    return _en_ventana(hacer)
+    return _y_foto(hacer)
+
+
+ESPERAR_MAX_S = 600
+
+
+def esperar(segundos=120):
+    """(2-dic, «mejora su rapidez») Espera, sin preguntar a cada rato, a que el trabajo en curso termine o se detenga
+    (como mucho «segundos», hasta 10 min); si no trabaja, contesta ya. Devuelve el estado y si terminó."""
+    segundos = max(1.0, min(float(segundos or 120), ESPERAR_MAX_S))
+    t0 = time.time()
+    e = estado()
+    if not e.get("trabajando"):
+        return dict(e, termino=True, espero_s=0.0)
+    while time.time() - t0 < segundos:
+        time.sleep(0.5)
+        d = _FOTO["d"] if _FOTO["d"] is not None and time.time() - _FOTO["t"] < FOTO_VALE_S else None
+        if d is not None and not d.get("trabajando"):
+            break
+        if d is not None and d.get("esperando_a_la_persona"):
+            break                                      # un aviso espera a la persona: que lo sepa quien pregunta
+    e = estado()
+    return dict(e, termino=not e.get("trabajando"), espero_s=round(time.time() - t0, 1))
 
 
 def videos():
@@ -240,6 +306,9 @@ HERRAMIENTAS = [
      "ventana). La ventana puede pedir datos a la persona.",
      "inputSchema": {"type": "object", "properties": {"carpetas": {"type": "array", "items": {"type": "string"}}},
                      "required": ["carpetas"]}},
+    {"name": "esperar", "description": "Espera (sin preguntar a cada rato) a que el trabajo en curso termine, falle o "
+     "pida algo a la persona; como mucho «segundos» (de fábrica 120, hasta 600). Devuelve el estado y si terminó.",
+     "inputSchema": {"type": "object", "properties": {"segundos": {"type": "integer", "default": 120}}}},
     {"name": "registro", "description": "Las últimas líneas del registro del programa (qué hizo y cuánto tardó cada paso).",
      "inputSchema": {"type": "object", "properties": {"lineas": {"type": "integer", "default": 80}}}},
     {"name": "videos", "description": "Los videos terminados del evento actual (ruta y tamaño).",
@@ -259,6 +328,8 @@ def _llamar(nombre, args):
         return cancelar()
     if nombre == "agregar_material":
         return material(args.get("carpetas"))
+    if nombre == "esperar":
+        return esperar(args.get("segundos") or 120)
     if nombre == "registro":
         return {"lineas": _ultimas_lineas(max(1, min(1000, int(args.get("lineas") or 80))))}
     if nombre == "videos":
@@ -300,6 +371,7 @@ def _mcp(msg):
 # ------------------------------------------------------------------------------------------------ servidor HTTP
 class _Manejador(BaseHTTPRequestHandler):
     server_version = "TrailerAutomatico"
+    protocol_version = "HTTP/1.1"      # (2-dic, «mejora su conexión») la conexión se reutiliza: sin abrir una por llamada
 
     def log_message(self, *_a):                         # sin ruido en la consola
         pass
@@ -340,6 +412,8 @@ class _Manejador(BaseHTTPRequestHandler):
         try:
             if u.path == "/api/estado":
                 return self._responder(200, estado())
+            if u.path == "/api/esperar":
+                return self._responder(200, esperar(float((q.get("segundos") or ["120"])[0])))
             if u.path == "/api/registro":
                 return self._responder(200, {"lineas": _ultimas_lineas(int((q.get("lineas") or ["80"])[0]))})
             if u.path == "/api/videos":
@@ -385,6 +459,20 @@ class _Manejador(BaseHTTPRequestHandler):
 
 
 # ------------------------------------------------------------------------------------------- encender y apagar
+class _Servidor(ThreadingHTTPServer):
+    """(2-dic, VISTO en una prueba: con el programa instalado ya escuchando en 8765, otro servidor se abrió en el MISMO
+    puerto —Windows lo deja con SO_REUSEADDR— y las llamadas se repartían entre los dos: unas «sin clave») el puerto es
+    EXCLUSIVO: si está ocupado, encender() prueba el siguiente."""
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        import socket
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def encendida():
     return _SERVIDOR.get("http") is not None
 
@@ -415,7 +503,7 @@ def encender(ventana):
     http, ultimo = None, None
     for p in range(base, base + 10):                    # si el puerto está ocupado, el siguiente
         try:
-            http = ThreadingHTTPServer(("127.0.0.1", p), _Manejador)
+            http = _Servidor(("127.0.0.1", p), _Manejador)
             break
         except OSError as ex:
             ultimo = ex
@@ -423,6 +511,12 @@ def encender(ventana):
         raise RuntimeError("no hay un puerto libre entre %d y %d (%s)" % (base, base + 9, ultimo))
     http.daemon_threads = True
     _SERVIDOR.update(http=http, puente=Puente(), ventana=ventana, puerto=http.server_address[1], clave=clave(est))
+    from PySide6.QtCore import QTimer
+    tomar_foto()
+    reloj = QTimer(_SERVIDOR["puente"])                 # (2-dic) la foto del estado, cada segundo (hilo de la ventana)
+    reloj.timeout.connect(tomar_foto)
+    reloj.start(1000)
+    _SERVIDOR["reloj"] = reloj
     _SERVIDOR["hilo"] = threading.Thread(target=http.serve_forever, daemon=True, name="api")
     _SERVIDOR["hilo"].start()
     _anotar_archivo()
@@ -431,6 +525,10 @@ def encender(ventana):
 
 def apagar():
     http = _SERVIDOR.get("http")
-    _SERVIDOR.update(http=None, hilo=None)
+    reloj = _SERVIDOR.get("reloj")
+    if reloj is not None:
+        reloj.stop()
+    _FOTO.update(d=None, t=0.0)
+    _SERVIDOR.update(http=None, hilo=None, reloj=None)
     if http is not None:
         threading.Thread(target=lambda: (http.shutdown(), http.server_close()), daemon=True).start()

@@ -5336,7 +5336,7 @@ def app():
                 return
             QTimer.singleShot(2500, self._comprobar_licencia)            # (1.9.19) licencia: al abrir y cada 12 h
             QTimer.singleShot(5000, self._ofrecer_continuar)             # (1.9.40) un armado que quedo a medias
-            QTimer.singleShot(3000, self._api_al_abrir)                  # (2-dic) la API, si quedó encendida
+            QTimer.singleShot(200, self._api_al_abrir)                   # (2-dic) la API, si quedó encendida (ya)
             QTimer.singleShot(12000, self._aviso_antivirus)             # (30-nov) guia de la excepcion del antivirus
             QTimer.singleShot(15000, self._ia_por_defecto)               # (1-dic) las IA grandes se bajan solas
             self.t_lic = QTimer(self)
@@ -7590,6 +7590,9 @@ def main():
     if "--trabajo" in args:                                 # (29-nov) el armado en su propio proceso: trabajo_aparte
         import trabajo_aparte
         sys.exit(trabajo_aparte.hijo(args[args.index("--trabajo") + 1]))
+    if "--mcp" in args:                                     # (2-dic) MCP por stdio: el puente a la API del programa
+        import mcp_puente
+        sys.exit(mcp_puente.principal())
     registro.preparar()
     _tiempo("main()")
     if "--tarea" in args:                                   # trabajos del instalador / autoprueba
