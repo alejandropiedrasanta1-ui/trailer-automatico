@@ -18,6 +18,13 @@ Item {
     property string vineta: ""
     property bool enInicio: false
     property bool fotosQuietas: false
+    // (1.9.33, la persona: «al arrancar la página de inicio siempre inicia de negro y luego se pone el collage; debe
+    // arrancar con el collage de una vez») cuantas columnas ya cargaron: Python muestra esta tarjeta SOLO cuando estan
+    // todas (antes se veia su fondo negro y el mosaico entraba despues); debajo, la ventana ya pinta la foto del mosaico
+    property int listas: 0
+    readonly property bool fotosListas: fotos.length > 0 && listas >= fotos.length
+    property bool yaVisto: false
+    onFotosListasChanged: if (fotosListas) yaVisto = true
     // (1.9.32) sin la nebulosa: debajo del mosaico, la misma foto desenfocada que pinta la ventana (fondo_app.jpg)
     property bool conNebulosa: false
     property string fondo: ""
@@ -47,9 +54,10 @@ Item {
     Item {
         id: mosaico
         anchors.fill: parent
-        opacity: raiz.enInicio && raiz.fotos.length > 0 ? 1 : 0
+        opacity: raiz.enInicio && raiz.fotosListas ? 1 : 0
         visible: opacity > 0.005
-        Behavior on opacity { NumberAnimation { duration: 1400; easing.type: Easing.InOutSine } }
+        // la primera vez aparece de golpe (encima de la misma foto que ya pinta la ventana: no se nota); luego, fundido
+        Behavior on opacity { enabled: raiz.yaVisto; NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
         readonly property int columnas: Math.max(1, raiz.fotos.length)
         readonly property real hueco: Math.max(8, Math.round(width * 0.009))
         // el tiempo del mosaico: quieto en modo liviano (y con «menos movimiento» el reloj ya no corre)
@@ -92,7 +100,9 @@ Item {
                     }
                     // (todas las copias miden lo mismo: la primera da la vuelta)
                     Image { id: tira; visible: false; width: lienzo.anchoCol; source: col.url; asynchronous: true
-                        height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : 0 }
+                        height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : 0
+                        property bool contada: false
+                        onStatusChanged: if (status === Image.Ready && !contada) { contada = true; raiz.listas++ } }
                 }
             }
         }

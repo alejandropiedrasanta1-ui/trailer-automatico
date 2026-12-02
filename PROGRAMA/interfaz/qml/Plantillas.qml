@@ -52,6 +52,9 @@ Item {
     function textoOpcion(o) { return ({ "plantillas_texto": "Título", "plantillas_destellos": "Destellos",
                                         "plantillas_fundidos": "Transiciones" })[o.clave] || o.texto }
     implicitHeight: col.implicitHeight + px(30)
+    // (1.9.33, la persona: «mejora la adaptabilidad en pantallas: no se adapta bien y se entrecorta») lo que se ve de la
+    // pagina a lo alto (Python, barra_qml.PaginaQML._alto): las portadas se achican para caber enteras
+    property int altoZona: 0
 
     Column {
         id: col
@@ -197,7 +200,7 @@ Item {
             id: carrusel
             objectName: "carrusel"
             visible: raiz.lista.length > 0
-            width: col.width; height: visible ? px(880) : 0
+            width: col.width; height: visible ? Math.round(alto * 1.33) : 0
             focus: true
             activeFocusOnTab: true
             model: raiz.lista
@@ -214,7 +217,11 @@ Item {
             Keys.onEnterPressed: raiz.accion("marcar", (raiz.lista[currentIndex] || {}).nombre || "")
             Keys.onSpacePressed: raiz.accion("marcar", (raiz.lista[currentIndex] || {}).nombre || "")
 
-            readonly property real alto: px(660)                     // la portada del frente (371 x 660); (1.9.33) mas grande
+            // la portada del frente: hasta 371 x 660 (1.9.33, mas grande), menos si la ventana es baja (que quepa entera
+            // con las opciones de abajo); nunca menos de 360
+            readonly property real alto: raiz.altoZona > 0
+                ? Math.max(px(360), Math.min(px(660), (raiz.altoZona - col.y - y - px(68) - px(60)) / 1.33))
+                : px(660)
             readonly property real k: Math.min(1, pathItemCount / 7)  // con menos portadas, menos arco
             readonly property real medio: (width / 2 - px(60)) * k
             readonly property real yC: alto / 2 + px(20)

@@ -132,7 +132,9 @@ Item {
                     font.capitalization: Font.AllUppercase; font.letterSpacing: px(5) }
             }
             // (1.9.28) la voz original de quien habla de corrido: en que duraciones
+            // (1.9.33, la persona: «elimina eso») ya no se ve: quedan los de siempre (voz en 15 y 30 min)
             Row {
+                visible: false
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 spacing: px(10)
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "Voz original en"; color: "#9DB0B6"

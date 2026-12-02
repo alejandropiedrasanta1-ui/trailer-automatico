@@ -1010,7 +1010,11 @@ def app():
                 self.TITILAN = 0                    # las estrellas ya titilan en el shader
                 self._cuadros_nebulosa = None
                 self._poner_fotos(raiz_q)
-                q.setVisible(self._en_inicio or os.environ.get("TRAILER_NEBULOSA") == "1")
+                # (1.9.33, la persona: «el inicio siempre inicia de negro y luego se pone el collage») la tarjeta se
+                # muestra cuando sus columnas YA cargaron (fotosListas); hasta entonces la ventana pinta la foto del
+                # mosaico (_foto_mosaico), asi que nunca se ve negro
+                q.setVisible(os.environ.get("TRAILER_NEBULOSA") == "1")
+                raiz_q.fotosListasChanged.connect(self._mosaico_cargado)
                 self.update()
             except Exception as ex:
                 registro.info("La nebulosa no cargó (queda el cielo quieto): %s" % ex)
@@ -1030,18 +1034,54 @@ def app():
                 # (herramientas/hacer_mosaico.py) en otro orden cada vez, y un rato DESPUES de abrir: el Inicio sale
                 # primero y el mosaico entra fundiendose cuando la ventana ya esta quieta
                 carpeta = os.path.join(rutas.RECURSOS, "inicio_mosaico")
+                # (1.9.33) SIEMPRE en el mismo orden: asi el mosaico vivo es igual a la foto que se pinta al abrir
                 fotos = [QUrl.fromLocalFile(os.path.join(carpeta, f)).toString()
                          for f in sorted(os.listdir(carpeta)) if f.lower().endswith(".jpg")]
-                random.shuffle(fotos)
                 vineta = os.path.join(rutas.RECURSOS, "inicio_vineta.png")
                 raiz_qml.setProperty("vineta", QUrl.fromLocalFile(vineta).toString() if os.path.isfile(vineta) else "")
-                QTimer.singleShot(2500, lambda: raiz_qml.setProperty("fotos", fotos))
+                raiz_qml.setProperty("fotos", fotos)
                 paginas = getattr(self.window(), "paginas", None)
                 if paginas is not None:
                     self._en_inicio = paginas.currentIndex() == 0
                 raiz_qml.setProperty("enInicio", self._en_inicio)
             except Exception as ex:
                 registro.info("Fotos del Inicio: %s" % ex)
+
+        _listo_mosaico = False
+
+        def _mosaico_cargado(self):
+            """(1.9.33) Las columnas del mosaico ya cargaron: la tarjeta se muestra (encima de la misma foto que ya
+            pintaba la ventana) y se guarda su foto para el proximo arranque (rutas.CACHE/inicio_mosaico_vista.jpg)."""
+            q = self._nebulosa
+            if not q or self._listo_mosaico:
+                return
+            self._listo_mosaico = True
+            if self._en_inicio:
+                QTimer.singleShot(60, q.show)
+            if not os.path.isfile(self._ruta_foto_mosaico(propia=True)):
+                QTimer.singleShot(900, self._guardar_foto_mosaico)
+
+        def _ruta_foto_mosaico(self, propia=False):
+            propia_r = os.path.join(rutas.DATOS, "cache", "inicio_mosaico_vista.jpg")
+            if propia or os.path.isfile(propia_r):
+                return propia_r
+            return os.path.join(rutas.RECURSOS, "inicio_mosaico_vista.jpg")    # la de fabrica (primer arranque)
+
+        def _guardar_foto_mosaico(self):
+            q = self._nebulosa
+            if not q or not q.isVisible():
+                return
+            try:
+                img = q.grabFramebuffer()
+            except Exception:
+                return
+            destino = self._ruta_foto_mosaico(propia=True)
+            import threading
+
+            def guardar():
+                os.makedirs(os.path.dirname(destino), exist_ok=True)
+                img.save(destino, "JPG", 86)
+            threading.Thread(target=guardar, name="foto del mosaico", daemon=True).start()
 
         def trabajando(self, si):
             """(1.9.33, la persona: «que tenga el mismo fondo que en la página de Inicio») trabajando, el mosaico se ve
@@ -1053,10 +1093,11 @@ def app():
             """El mosaico de fotos se ve (fundido) solo en el Inicio. (1.9.32) Fuera del Inicio la tarjeta se ESCONDE (no
             pinta ni gasta: la foto de fondo la pinta Cielo, quieta)."""
             self._en_inicio = bool(en_inicio)
+            self.update()                       # (1.9.33) la foto del mosaico (Inicio) o el fondo negro (las demas)
             if self._nebulosa:
                 try:
                     if os.environ.get("TRAILER_NEBULOSA") != "1":
-                        self._nebulosa.setVisible(self._en_inicio)
+                        self._nebulosa.setVisible(self._en_inicio and self._listo_mosaico)
                     self._nebulosa.rootObject().setProperty("enInicio", self._en_inicio)
                 except Exception:
                     pass
@@ -1174,6 +1215,31 @@ def app():
             if self._peli is not None:
                 self._t_tam.start()
 
+        _mosaico_pm = None
+
+        def _foto_mosaico(self, w, h, escala):
+            """(1.9.33) La foto del mosaico del Inicio (la ultima que se vio; la primera vez, la de fabrica), a toda la
+            ventana; None si no hay. Se escala una vez por tamaño."""
+            if self._mosaico_pm is not None and self._mosaico_pm[:3] == (w, h, escala):
+                return self._mosaico_pm[3]
+            if getattr(self, "_img_mosaico", None) is None:
+                from PySide6.QtGui import QImage
+                ruta = self._ruta_foto_mosaico()
+                self._img_mosaico = QImage(ruta) if os.path.isfile(ruta) else QImage()
+            img = self._img_mosaico
+            if img.isNull():
+                return None
+            pm = QPixmap(max(1, int(w * escala)), max(1, int(h * escala)))
+            pm.setDevicePixelRatio(escala)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            esc = max(w / img.width() * img.devicePixelRatio(), h / img.height() * img.devicePixelRatio())
+            tw, th = img.width() / img.devicePixelRatio() * esc, img.height() / img.devicePixelRatio() * esc
+            p.drawImage(QRectF((w - tw) / 2, (h - th) / 2, tw, th), img)
+            p.end()
+            self._mosaico_pm = (w, h, escala, pm)
+            return pm
+
         def _pintar_fondo(self, w, h, escala):
             """Lo que no cambia (dos degradados a toda la ventana y las constelaciones), pintado una sola vez por
             tamano: rellenar esos degradados en cada latido costaba varios ms y arrastraba a todo lo de encima."""
@@ -1223,6 +1289,8 @@ def app():
                     p.setOpacity(1.0)
                 else:
                     p.drawImage(donde, img)
+            elif self._en_inicio and self._foto_mosaico(w, h, escala) is not None:
+                p.drawPixmap(0, 0, self._foto_mosaico(w, h, escala))     # (1.9.33) al abrir: ya el collage, no negro
             else:
                 p.drawPixmap(0, 0, self._fondo[3])
             p.setRenderHint(QPainter.Antialiasing)
