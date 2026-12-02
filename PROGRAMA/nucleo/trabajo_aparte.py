@@ -35,6 +35,9 @@ import rutas
 # el candado de Python mientras guarda, ordena o mide). En su proceso, la ventana ya no lo nota.
 FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla", "plantillas_al_dia")
 ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
+# (2-dic) el hijo manda ("latido",) cada LATIDO_S desde un hilo suyo: si una llamada a DaVinci se queda sin volver,
+# tiene el candado de Python y el latido se calla. La ventana (trailer_xv._revisar_senal) lo corta y sigue donde iba
+LATIDO_S = 15.0
 
 
 def disponible(funcion):
@@ -273,6 +276,15 @@ def hijo(direccion):
             if m and m[0] == "parar":
                 rutas.PARAR.set()
     threading.Thread(target=oir, name="oir_ventana", daemon=True).start()
+
+    def latir():
+        while True:
+            time.sleep(LATIDO_S)
+            try:
+                enviar(("latido",))
+            except Exception:
+                return
+    threading.Thread(target=latir, name="latido", daemon=True).start()
 
     principal = threading.current_thread()
 

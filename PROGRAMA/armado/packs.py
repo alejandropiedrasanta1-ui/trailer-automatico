@@ -191,8 +191,9 @@ def ranuras(nombre):
                                             r'Source\s*=\s*"(Text|StyledText)"', t)]
 
 
-def titulo(rol):
-    """El titulo del pack para ese papel (alterna), o None sin pack."""
+def titulo(rol, dur=None):
+    """El titulo del pack para ese papel (alterna), o None sin pack. (2-dic) Solo uno que sirva en un clip de `dur`
+    cuadros (utilizable: sus letras instaladas y la animacion cabe); los que no, quedan en OMITIDOS."""
     if not instalado():
         return None
     hay = set(nombres("Titles"))
@@ -201,7 +202,152 @@ def titulo(rol):
         return None
     k = _VUELTA.get("t_" + rol, 0)
     _VUELTA["t_" + rol] = k + 1
-    return lista[k % len(lista)]
+    for j in range(len(lista)):
+        n = lista[(k + j) % len(lista)]
+        motivo = utilizable(n, dur)
+        if motivo is None:
+            return n
+        OMITIDOS[n] = motivo
+    return None
+
+
+# (2-dic, VISTO en la boda: el render de 30 min falló al 5 % —«Subtitle: Could not find font: Lato: Regular», el capítulo
+# con «mWedding Title 06»— y el de 3 min al 97 % —la tarjeta final de 72 cuadros con «mWedding 2 Date 02»: su
+# KeyStretcher reparte una animación de 120 cuadros y pedía el cuadro 74 de una composición que acaba en el 71—; cada
+# uno hizo perder el video entero y DaVinci se reiniciaba para nada) un título del pack va solo si todas sus letras están
+# en el equipo y el clip dura más que su animación; si no, otro del mismo papel o el diseño propio
+OMITIDOS = {}
+_FUENTES = {"equipo": None}
+_ESTILO_NORMAL = ("regular", "normal", "book", "roman")
+
+
+def _carpetas_fuentes():
+    if os.name == "nt":
+        ap, pd = os.environ.get("APPDATA", ""), os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+        return [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
+                os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts"),
+                os.path.join(ap, "Blackmagic Design", "DaVinci Resolve", "Support", "Fusion", "Fonts"),
+                os.path.join(pd, "Blackmagic Design", "DaVinci Resolve", "Fusion", "Fonts")]
+    h = os.path.expanduser("~")
+    return ["/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental",
+            os.path.join(h, "Library", "Fonts")]
+
+
+def _nombres_tabla(f, base):
+    """[(familia, estilo)] de la tabla «name» de la fuente que empieza en `base` (nombres 1/2 y 16/17, en inglés)."""
+    import struct
+    f.seek(base)
+    cab = f.read(12)
+    if len(cab) < 12:
+        return []
+    n = struct.unpack(">H", cab[4:6])[0]
+    tablas = f.read(16 * n)
+    for k in range(n):
+        tag, _s, off, largo = struct.unpack(">4sLLL", tablas[16 * k:16 * k + 16])
+        if tag != b"name":
+            continue
+        f.seek(off)
+        d = f.read(min(largo, 1 << 20))
+        _fmt, cuantos, ini = struct.unpack(">HHH", d[:6])
+        vistos, ingles = {}, set()
+        for j in range(cuantos):
+            reg = d[6 + 12 * j:18 + 12 * j]
+            if len(reg) < 12:
+                break
+            pid, _eid, lid, nid, ln, o = struct.unpack(">HHHHHH", reg)
+            if nid not in (1, 2, 16, 17):
+                continue
+            s = d[ini + o:ini + o + ln]
+            if pid in (0, 3):
+                txt, es = s.decode("utf-16-be", "ignore"), pid == 0 or lid == 0x409
+            elif pid == 1:
+                txt, es = s.decode("latin-1", "ignore"), lid == 0
+            else:
+                continue
+            if txt.strip() and (nid not in vistos or (es and nid not in ingles)):
+                vistos[nid] = txt.strip()
+                if es:
+                    ingles.add(nid)
+        pares = [(vistos.get(1), vistos.get(2)), (vistos.get(16) or vistos.get(1), vistos.get(17) or vistos.get(2))]
+        return [(a, b) for a, b in pares if a and b]
+    return []
+
+
+def fuentes_del_equipo():
+    """{(familia, estilo)} en minúsculas de todas las fuentes instaladas (Windows, la del usuario, las de Fusion)."""
+    if _FUENTES["equipo"] is None:
+        hay = set()
+        for c in _carpetas_fuentes():
+            try:
+                archivos = os.listdir(c)
+            except OSError:
+                continue
+            for a in archivos:
+                if not a.lower().endswith((".ttf", ".otf", ".ttc")):
+                    continue
+                try:
+                    with open(os.path.join(c, a), "rb") as f:
+                        cab = f.read(12)
+                        bases = [0]
+                        if cab[:4] == b"ttcf":
+                            import struct
+                            cuantas = struct.unpack(">L", cab[8:12])[0]
+                            bases = list(struct.unpack(">%dL" % cuantas, f.read(4 * cuantas)))
+                        for b in bases:
+                            for fam, est in _nombres_tabla(f, b):
+                                hay.add((" ".join(fam.lower().split()), " ".join(est.lower().split())))
+                except Exception:
+                    continue
+        _FUENTES["equipo"] = hay
+    return _FUENTES["equipo"]
+
+
+def fuentes_de(texto):
+    """[(familia, estilo)] que piden los Text+ de un .setting (cada «Font» con el «Style» que le sigue)."""
+    out = []
+    for m in re.finditer(r'\bFont\s*=\s*Input\s*\{\s*Value\s*=\s*"([^"]+)"', texto or ""):
+        e = re.search(r'\bStyle\s*=\s*Input\s*\{\s*Value\s*=\s*"([^"]+)"', texto[m.end():m.end() + 600])
+        par = (m.group(1), e.group(1) if e else "Regular")
+        if par not in out:
+            out.append(par)
+    return out
+
+
+def faltan_fuentes(texto):
+    """Las letras que pide el título y no están en el equipo («Lato Regular»). [] si no se pudo mirar."""
+    try:
+        hay = fuentes_del_equipo()
+    except Exception:
+        return []
+    if not hay:
+        return []
+    faltan = []
+    for fam, est in fuentes_de(texto):
+        f, e = " ".join(fam.lower().split()), " ".join(est.lower().split())
+        if (f, e) in hay or (e in _ESTILO_NORMAL and any((f, x) in hay for x in _ESTILO_NORMAL)):
+            continue
+        faltan.append("%s %s" % (fam, est))
+    return faltan
+
+
+def cuadros_animacion(texto):
+    """Lo que dura la animación del macro (el mayor SourceFrames de sus KeyStretcher), o 0."""
+    vals = [float(x) for x in re.findall(r'\bSourceFrames\s*=\s*Input\s*\{\s*Value\s*=\s*([\d.]+)', texto or "")]
+    return int(max(vals)) if vals else 0
+
+
+def utilizable(nombre, dur=None, texto=None):
+    """None si el título del pack sirve en un clip de `dur` cuadros; si no, el motivo."""
+    texto = texto if texto is not None else setting("Titles", nombre)
+    if not texto:
+        return "no está en el pack"
+    faltan = faltan_fuentes(texto)
+    if faltan:
+        return "falta la letra %s en el equipo" % ", ".join(faltan)
+    n = cuadros_animacion(texto)
+    if dur and n and int(dur) <= n:
+        return "su animación dura %d cuadros y el texto %d" % (n, int(dur))
+    return None
 
 
 EFECTOS = {
@@ -312,6 +458,10 @@ def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
     try:
         nm, cuerpo = _cuerpo_macro(texto)
         d = max(2, int(item.GetDuration() or 100))
+        motivo = utilizable(nombre, d, texto)       # (2-dic) sin sus letras o más corto que su animación: el render falla
+        if motivo is not None:
+            OMITIDOS[nombre] = motivo
+            return None
         # (PROBADO en la XV: blanco sobre el pastel blanco no se leia) un VELO oscuro, ovalado y suave, detras del
         # titulo (como el velo de los textos propios); el clip entra y sale con un fundido corto
         velo = ("\t\tVeloMascara = EllipseMask {\n\t\t\tInputs = {\n\t\t\t\tSoftEdge = Input { Value = 0.3, },\n"

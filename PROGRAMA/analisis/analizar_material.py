@@ -1963,6 +1963,9 @@ def _huella_campos(campos):
     return hashlib.sha1(json.dumps(campos, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:20]
 
 
+SIN_METADATOS = {"si": False}      # (2-dic) motor lo enciende al continuar un armado
+
+
 def _metadatos_visibles(cache, items, log, fecha=None):
     """(18-nov, la persona: «no hay metadatos en los videos y deberían estar») Lo que se entiende de cada VIDEO queda
     escrito dentro del archivo original como etiquetas normales (titulo y comentario que se ven en Propiedades >
@@ -3116,8 +3119,15 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
     _punto_de_guardado(cache, True)             # por si lo que sigue falla: lo analizado ya esta a salvo
     cache, res = _organizar(cache, lista, base, log)
     try:                                        # (18-nov) lo entendido de cada video, escrito dentro del archivo
+        # (2-dic, la persona: «si ya abrió, que rápido lo arme… tarda bastante en pensar qué hacer»; MEDIDO: cada
+        # reintento reescribía 158 archivos, 8 s, y DaVinci volvía a poner sus metadatos, 15 s) al CONTINUAR un armado
+        # no se reescriben: quedan para el próximo armado nuevo
+        if SIN_METADATOS.get("si"):
+            raise StopIteration
         if _metadatos_visibles(cache, res.get("items") or [], log, res.get("fecha")):
             res["huella"] = huella(base)        # cambio el tamaño de esos archivos
+    except StopIteration:
+        pass
     except Exception as ex:
         log("Aviso: no se pudieron escribir los metadatos en los videos (%s)" % ex)
     _guardar(cache, res)

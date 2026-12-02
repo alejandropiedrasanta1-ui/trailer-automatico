@@ -11,13 +11,13 @@ un hilo vigia dentro del programa se congela con ella y no hace nada. El vigia e
 con --vigia) que sigue vivo aunque el programa este parado:
   - El programa anota en DATOS/vigia/secciones.json lo que esta haciendo con DaVinci (`with vigilar("que", tope=s):`).
   - El vigia lo lee cada segundo y mira DaVinci:
-      CONGELADO: la ventana principal no contesta un mensaje vacio en 2 s (como Windows dice «no responde») Y casi
-                 no usa procesador, durante CONGELADO_S seguidos. Los primeros ARRANQUE_S del proceso no cuentan (al
-                 abrir, la ventana tampoco contesta ~20 s: daba falso positivo).
+      CONGELADO: la ventana principal no contesta un mensaje vacio en 2 s (como Windows dice «no responde») durante
+                 NO_RESPONDE_S seguidos (20 s), trabaje o no; si mientras tanto lee o escribe disco (abrir o guardar un
+                 proyecto), hasta DISCO_S. Los primeros ARRANQUE_S del proceso no cuentan (al abrir, la ventana tampoco
+                 contesta ~20 s: daba falso positivo).
       TRABADO:   la seccion lleva mas de su tope (None = sin tope: render, IntelliSearch, que tardan de verdad).
   - Si pasa: lo escribe en el registro, CIERRA DaVinci (la llamada bloqueada se suelta) y anota la seccion en
     matadas.json. Al soltarse, vigilar() lanza Trabado y `reintentar(fn, ...)` vuelve a conectar y repite.
-  - Ocupado de verdad (ventana lenta pero procesador trabajando) NO se toca.
   - Se cierra solo cuando el programa ya no esta.
 Mac: no hay forma de preguntar a la ventana; solo cuenta el tope.
 """
@@ -43,11 +43,22 @@ MIRAR_S = 1.0
 # la Plantilla 2, con procesador y tarjeta trabajando —ese «ocupado» no acababa nunca— y la persona: «se queda pensando
 # y no hace nada») aunque use procesador, OCUPADO_MAX_S seguidos sin contestar = trabado: se cierra y el armado continúa
 # donde iba (lo ya armado queda). Lo de verdad largo (guardar, cargar un proyecto) no pasa de 1-2 min.
-OCUPADO_MAX_S = float(os.environ.get("TRAILER_OCUPADO_MAX_S", 360))
+OCUPADO_MAX_S = float(os.environ.get("TRAILER_OCUPADO_MAX_S", 180))   # (2-dic, «forzar el reinicio»: 6 -> 3 min)
+# (2-dic, la persona: «si pasa 20 segundos y no responde lo corta y lo hace, no hay que esperar un minuto») sin contestar
+# NO_RESPONDE_S seguidos = trabado, use o no el procesador (lo de arriba ya no manda). Lo que congela la ventana de verdad
+# es abrir o guardar un proyecto grande (disco: MEDIDO en 1.9.28 > 15 s con poco procesador): mientras DaVinci lea o
+# escriba más de DISCO_MB_S, hasta DISCO_S. Si se cortó hace poco (RECIENTE_S), el siguiente corte espera más (x3, x9):
+# un paso lento de verdad no gasta los 4 intentos. Cada «no contesta» que se arregla solo deja su medida en el registro
+NO_RESPONDE_S = float(os.environ.get("TRAILER_NO_RESPONDE_S", 20))
+DISCO_S = 90.0
+DISCO_MB_S = 4.0
+ESCALA = (1, 3, 9)
+RECIENTE_S = 1200.0
 
 CARPETA = os.path.join(rutas.DATOS, "vigia")
 SECCIONES = os.path.join(CARPETA, "secciones.json")
 MATADAS = os.path.join(CARPETA, "matadas.json")
+CORTES = os.path.join(CARPETA, "cortes.json")          # (2-dic) cuándo cortó: la escala sigue aunque el armado se reabra
 
 
 class Trabado(RuntimeError):
@@ -161,6 +172,24 @@ def _tiempos(pid):
         k32.CloseHandle(h)
 
 
+def _disco(pid):
+    """Bytes leidos + escritos por el proceso hasta ahora (Windows), o None."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x1000, False, pid)
+    if not h:
+        return None
+    try:
+        io = (ctypes.c_ulonglong * 6)()        # IO_COUNTERS: lecturas, escrituras, otras (operaciones y luego bytes)
+        if not k32.GetProcessIoCounters(h, ctypes.byref(io)):
+            return None
+        return io[3] + io[4]
+    finally:
+        k32.CloseHandle(h)
+
+
 def _vive(pid):
     if os.name == "nt":
         import ctypes
@@ -203,9 +232,8 @@ def cerrar(motivo="", callado=False):
 # --- el proceso vigia ---------------------------------------------------------------------------------------------
 def principal(padre):
     """El bucle del proceso vigia (python vigia_davinci.py --vigia <pid> o TrailerAutomatico.exe --vigia <pid>)."""
-    colgada_desde = cpu_antes = t_antes = None
-    sin_contestar = None                                  # (2-dic) desde cuándo no contesta, aunque trabaje
-    avisado = 0.0
+    colgada_desde = disco_antes = None
+    cortes = [t for t in (_leer(CORTES, []) or []) if isinstance(t, (int, float))]   # (2-dic) el siguiente espera más
     cerrando = {}                                         # culpable -> desde cuando se intenta cerrar
     while _vive(padre):
         time.sleep(MIRAR_S)
@@ -220,39 +248,35 @@ def principal(padre):
         # dentro). Antes se marcaban TODAS las abiertas («armado» › «plantillas» › «plantilla de X») y, aunque la de
         # dentro se reintentara bien, al cerrar «armado» salia Trabado y se rearmaba y renderizaba todo otra vez
         culpable = max(secs, key=lambda k: secs[k][1]) if secs else None
-        for sid_, (nombre, t0, tope) in secs.items():
+        for sid_, (nombre, t0, tope) in ((k, v[:3]) for k, v in secs.items()):
             if tope and ahora - t0 > tope:
                 motivo = "«%s» lleva %.0f s sin terminar (tope %.0f s)" % (nombre, ahora - t0, tope)
                 culpable = sid_
                 break
         pids = _pids()
-        cpu, edad = _tiempos(pids[0]) if pids else (None, None)
+        _, edad = _tiempos(pids[0]) if pids else (None, None)
         if not motivo and pids and not (edad is not None and edad < ARRANQUE_S):
             if _ventana_colgada(pids[0]):
-                if sin_contestar is None:
-                    sin_contestar = ahora
+                disco = _disco(pids[0])
                 if colgada_desde is None:
-                    colgada_desde, cpu_antes, t_antes = ahora, cpu, ahora
-                elif ahora - sin_contestar >= OCUPADO_MAX_S:
-                    motivo = ("DaVinci lleva %.0f min sin responder aunque usa el procesador (%s): se da por trabado"
-                              % ((ahora - sin_contestar) / 60.0, nombres))
-                elif ahora - colgada_desde >= CONGELADO_S:
-                    quieto = cpu is None or cpu_antes is None or \
-                        (cpu - cpu_antes) / max(0.1, ahora - t_antes) < CPU_QUIETO
-                    if quieto:
-                        motivo = "DaVinci no responde hace %.0f s y no está haciendo nada (%s)" % (
-                            ahora - colgada_desde, nombres)
-                    else:                                 # ocupado de verdad: se vuelve a medir desde aqui
-                        if ahora - avisado > 60:
-                            _registrar("VIGIA: DaVinci tarda en responder pero está trabajando (%s): espero." % nombres)
-                            avisado = ahora
-                        colgada_desde, cpu_antes, t_antes = ahora, cpu, ahora
+                    colgada_desde, disco_antes = ahora, disco
+                else:
+                    seg = ahora - colgada_desde
+                    mb_s = ((disco - disco_antes) / 1e6 / max(1.0, seg)) if None not in (disco, disco_antes) else 0.0
+                    n = len([t for t in cortes if ahora - t < RECIENTE_S])
+                    limite = (DISCO_S if mb_s >= DISCO_MB_S else NO_RESPONDE_S) * ESCALA[min(n, len(ESCALA) - 1)]
+                    if seg >= limite:
+                        motivo = "DaVinci no responde hace %.0f s (%s%s)" % (
+                            seg, nombres, ", leyendo o guardando" if mb_s >= DISCO_MB_S else "")
             else:
-                colgada_desde = sin_contestar = None
+                if colgada_desde is not None and ahora - colgada_desde >= 6:
+                    _registrar("VIGIA: DaVinci no contestó %.0f s (%s) y volvió solo." % (ahora - colgada_desde, nombres))
+                colgada_desde = None
         else:
-            colgada_desde = sin_contestar = None
+            colgada_desde = None
         if motivo:
-            sin_contestar = None
+            cortes = [t for t in cortes if ahora - t < RECIENTE_S] + [ahora]
+            _escribir(CORTES, cortes)
             matadas = _leer(MATADAS, {}) or {}
             if culpable is not None:
                 matadas[culpable] = motivo
@@ -348,7 +372,7 @@ def reintentar(fn, nombre, veces=3, log=print, tope=TOPE_S):
             if k == veces:
                 raise
             log("VIGIA: %s. Intento %d de %d..." % (ex, k + 1, veces))
-            time.sleep(8)                          # (2-dic) que el DaVinci cerrado termine de irse del todo
+            time.sleep(3)                          # (2-dic) que el DaVinci cerrado termine de irse
         except (TypeError, AttributeError) as ex:
             # (1.9.43, VISTO el 2-dic: DaVinci se cerró de golpe al pasar del armado al render —sin aviso del vigia— y
             # el armado acabo en «'NoneType' object is not callable») con la conexion caida los metodos de DaVinci son
@@ -357,7 +381,7 @@ def reintentar(fn, nombre, veces=3, log=print, tope=TOPE_S):
                 raise
             log("DaVinci se cerró o dejó de responder (%s): lo abro otra vez y sigo donde iba. Intento %d de %d..."
                 % (ex, k + 1, veces))
-            time.sleep(8)
+            time.sleep(3)
 
 
 if __name__ == "__main__":

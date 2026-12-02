@@ -1668,7 +1668,7 @@ def conectar_resolve(log, quedarse=False):
 
 
 _CONEXION = {"r": None}
-ASENTAR_S = 10.0              # (2-dic) tras abrir DaVinci, antes del trabajo pesado
+ASENTAR_S = 3.0               # (2-dic) tras abrir DaVinci, antes del trabajo pesado (10 s: «tarda en pensar»)
 
 
 def _conexion_viva():
@@ -3598,6 +3598,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     # no se rehace y esas versiones se saltan
     _CONTINUA["activo"] = bool(pases_hechos or pend.get("plantillas") or pend.get("renderizadas")
                                or pend.get("versiones"))
+    am.SIN_METADATOS["si"] = _CONTINUA["activo"]      # (2-dic) al continuar no se reescriben los metadatos
     trailer_2 = plantilla_trailer() == 2    # (1.9.6) Tráilers > Plantilla 2: ese tráiler EN LUGAR de 1/3/15/30 min
     tres_min = False
     if base_apagada():

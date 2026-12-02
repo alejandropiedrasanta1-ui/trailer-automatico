@@ -5347,6 +5347,7 @@ ROL_PACK = {"Cross Dissolve": "suave", "Dip To Color Dissolve": "capitulo"}
 
 
 _PACKS = {}
+_PACK_DICHO = set()            # (2-dic) títulos del pack que no van y ya se dijo por qué
 
 
 def _packs():
@@ -5810,7 +5811,14 @@ def titulo_pack(it, nombre, p1, p2):
     if pk is None or not pk.instalado():
         return False
     rol = _rol_texto(nombre)
-    t = pk.titulo(rol)
+    try:
+        t = pk.titulo(rol, it.GetDuration())      # (2-dic) uno que sirva: sus letras y su animación caben
+    except TypeError:
+        t = pk.titulo(rol)
+    for n_, motivo in sorted((getattr(pk, "OMITIDOS", None) or {}).items()):
+        if n_ not in _PACK_DICHO:                   # una vez por título: por qué no va
+            _PACK_DICHO.add(n_)
+            print("Título del pack «%s» no se usa: %s (va otro o el diseño propio)." % (n_, motivo))
     if not t:
         return False
     momento = next((k for k in PALABRA_MOMENTO if k in (nombre or "").upper()), "APERTURA")
@@ -6942,7 +6950,8 @@ def main():
     except Exception as ex:
         aviso("No se pudo poner la conversión de los videos HDR (%s)" % ex)
     try:
-        n_meta = metadatos_davinci(pool, items)
+        # (2-dic) al continuar un armado ya están en el proyecto: 15 s menos en cada reintento
+        n_meta = 0 if YA_HECHAS else metadatos_davinci(pool, items)    # (ya hay versiones en este proyecto: los tiene)
         if n_meta:
             print("Metadatos en DaVinci: %d clips con su descripción, comentarios, palabras clave y escena." % n_meta)
     except Exception as ex:

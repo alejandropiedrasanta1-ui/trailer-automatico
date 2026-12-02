@@ -54,6 +54,12 @@ ETAPAS_VISTA = [("Analizando", "analizar"), ("Revisando el material", "analizar"
 TITULO_INICIO = "Un clic y <span style='color:#D9A441;'>listo</span>"
 CANCELADO = "Cancelado"
 CANCELAR_S = 3                   # (2-dic) «Cancelar»: segundos para que el armado se pare solo; después se corta
+# (2-dic, la persona: «ante trabones y lagueos forzar el reinicio… hace perder tiempo») el proceso del armado late cada
+# 15 s (trabajo_aparte.LATIDO_S) aunque no escriba nada; si lleva SIN_SENAL_S sin latir ni escribir (atascado en una
+# llamada a DaVinci que no vuelve), se corta y sigue solo donde iba, hasta REINICIOS_AUTO veces por armado. DaVinci
+# que no contesta lo cierra antes el vigía (20 s: vigia_davinci.NO_RESPONDE_S)
+SIN_SENAL_S = 180
+REINICIOS_AUTO = 3
 
 
 def _cuantos(n, tipo):
@@ -728,6 +734,7 @@ def app():
                 m = padre.recibir()
                 if m is None:
                     continue
+                self.ultima = time.time()            # (2-dic) late o habla: sigue vivo (_revisar_senal)
                 que = m[0]
                 if que == "linea":
                     self.linea.emit(m[1])
@@ -6234,6 +6241,7 @@ def app():
             # (18-nov) cada ▶/«Empezar» queda en el registro con el motivo si no arranca: antes un clic que no hacia
             # nada no dejaba rastro y no se sabia si llego el clic o si se freno aqui
             registro.info("▶ pulsado%s" % (" (solo)" if auto else ""))
+            self._reinicios_auto = 0                     # (2-dic) cada armado nuevo tiene sus REINICIOS_AUTO
 
             def no_arranca(motivo):
                 registro.info("▶ no arranca: %s" % motivo)
@@ -6409,6 +6417,15 @@ def app():
             self.trabajo.fallo.connect(self._fallo)
             self.trabajo.finished.connect(self._liberar)
             self.trabajo.start()
+            # (2-dic, la persona: «ante trabones y lagueos forzar el reinicio… hace perder tiempo») si el armado pasa
+            # SIN_SENAL_S sin latir ni escribir (una llamada a DaVinci que no vuelve) se corta y sigue solo donde iba
+            # (lo armado y renderizado queda): _revisar_senal
+            self._ultima_senal = time.time()
+            if getattr(self, "_reloj_senal", None) is None:
+                self._reloj_senal = QTimer(self)
+                self._reloj_senal.setInterval(10000)
+                self._reloj_senal.timeout.connect(self._revisar_senal)
+            self._reloj_senal.start()
             # (1.8.0, auditoria) «Listo a las» solo se recalculaba cuando llegaba avance: mientras DaVinci abria o
             # renderizaba el de 30 min se quedaba viejo. (23-nov) Cada 2 s: el % de cada paso sigue andando entre
             # aviso y aviso. Y con cada linea, a lo sumo cada 150 ms (_pedir_refresco)
@@ -6762,7 +6779,53 @@ def app():
                         return None
             return None
 
+        def _revisar_senal(self):
+            """(2-dic) El armado lleva SIN_SENAL_S sin dar señales: se corta su proceso y continúa solo (como mucho
+            REINICIOS_AUTO veces por armado). DaVinci colgado lo cierra antes el vigía (20 s)."""
+            t = self.trabajo
+            if t is None:
+                self._reloj_senal.stop()
+                return
+            quieto = time.time() - max(getattr(self, "_ultima_senal", 0.0), getattr(t, "ultima", 0.0))
+            if quieto < SIN_SENAL_S or getattr(self, "_reinicio_auto", False):
+                return
+            n = getattr(self, "_reinicios_auto", 0)
+            if n >= REINICIOS_AUTO:
+                return
+            self._reinicios_auto = n + 1
+            self._reinicio_auto = True
+            registro.info("El armado lleva %d min sin dar señales: lo reinicio y sigue donde iba (%d de %d)."
+                          % (quieto // 60, n + 1, REINICIOS_AUTO))
+            self._avisar("El armado se quedó parado %d min: lo reinicio y sigue donde iba." % (quieto // 60), "warn")
+            try:
+                t.matar()
+            except Exception:
+                pass
+            # sin latir = una llamada a DaVinci que no vuelve: DaVinci también se cierra (al seguir se abre otra vez)
+            self._cerrando_dv = True
+
+            def cerrar():
+                import vigia_davinci
+                if vigia_davinci.abierto():
+                    vigia_davinci.cerrar("el armado se quedó esperando a DaVinci")
+
+            def listo(*_):
+                self._cerrando_dv = False
+            qt_kit.correr_en_hilo(self, cerrar, listo)
+
+        def _continuar_auto(self):
+            """Tras un reinicio por falta de señales: el mismo armado, donde se quedó (motor.leer_pendiente)."""
+            if self.trabajo is not None or getattr(self, "_cerrando_dv", False):
+                QTimer.singleShot(2000, self._continuar_auto)    # aún se cierra el proceso viejo o DaVinci
+                return
+            pend = motor.leer_pendiente()
+            if not pend or not pend.get("op"):
+                return
+            op = dict(pend.get("op") or {}, continuar=True)
+            self._arrancar(op, bool(op.get("render", True)), "Sigue el armado de %s…" % (pend.get("evento") or "tu evento"))
+
         def _linea(self, m):
+            self._ultima_senal = time.time()          # (2-dic) el armado da señales (_revisar_senal)
             self.registro.appendPlainText(m)
             registro.info(m)
             self._versiones_vista(m)
@@ -7189,6 +7252,11 @@ def app():
             qt_kit.correr_en_hilo(self, lambda: indexar.indexar(registro.info, intellisearch=True), listo)
 
         def _fallo(self, texto):
+            if getattr(self, "_reinicio_auto", False):     # (2-dic) lo cortó _revisar_senal: sigue solo, sin error
+                self._reinicio_auto = False
+                registro.info("Reinicio del armado: sigue en 4 s donde se quedó.")
+                QTimer.singleShot(4000, self._continuar_auto)
+                return
             self._cerrar_avance("Cancelado" if texto == CANCELADO else "Se detuvo: %s" % texto)
             activa = next((k for k, e in self.pasos_go.items() if e == "activo"), None)
             if activa:
