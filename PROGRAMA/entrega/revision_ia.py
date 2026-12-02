@@ -223,23 +223,33 @@ def revisar_varios(rutas_, log=print, vistos=None):
         return {}
     import time
     t0 = time.time()
-    maximo = CUADROS_MAX if vision_ia.en_gpu() else CUADROS_SIN_GPU     # DaVinci llenando la GPU: una muestra
-    pedidos, cuantos, saltados, todos = [], {}, 0, []
-    for ruta in rutas_:
-        dur = _duracion(ruta)
-        paso = max(PASO_MIN_S, dur / float(maximo))
-        t = max(SIN_REVISAR_INICIO_S, paso / 2.0)          # la entrada (fundido desde negro) y la tarjeta final no
-        n = 0
-        tramos = (vistos or {}).get(ruta) or []
-        while dur > 1 and t < dur - SIN_REVISAR_FINAL_S:
-            todos.append((ruta, round(t, 1)))
-            if tramos and _visto(tramos, t):
-                saltados += 1
-            else:
-                pedidos.append((ruta, round(t, 1)))
-                n += 1
-            t += paso
-        cuantos[ruta] = n
+    duraciones = {r: _duracion(r) for r in rutas_}
+
+    def repartir(maximo):
+        pedidos, cuantos, saltados, todos = [], {}, 0, []
+        for ruta in rutas_:
+            dur = duraciones[ruta]
+            paso = max(PASO_MIN_S, dur / float(maximo))
+            t = max(SIN_REVISAR_INICIO_S, paso / 2.0)      # la entrada (fundido desde negro) y la tarjeta final no
+            n = 0
+            tramos = (vistos or {}).get(ruta) or []
+            while dur > 1 and t < dur - SIN_REVISAR_FINAL_S:
+                todos.append((ruta, round(t, 1)))
+                if tramos and _visto(tramos, t):
+                    saltados += 1
+                else:
+                    pedidos.append((ruta, round(t, 1)))
+                    n += 1
+                t += paso
+            cuantos[ruta] = n
+        return pedidos, cuantos, saltados, todos
+
+    # (1.9.34, «sigue puliendo los tiempos»; MEDIDO en el XV 21-nov: «0 cuadros de 1 videos en 348 s») si todo ya se vio
+    # al analizar no hay nada que preguntarle a la IA: ni se carga en la tarjeta (en_gpu la cargaba y, con DaVinci
+    # llenando la GPU, la volvia a cargar: 5 min para nada). Solo si hay preguntas se mira si cabe en la GPU.
+    pedidos, cuantos, saltados, todos = repartir(CUADROS_MAX)
+    if pedidos and not vision_ia.en_gpu():
+        pedidos, cuantos, saltados, todos = repartir(CUADROS_SIN_GPU)   # DaVinci llenando la GPU: una muestra
 
     cuadros = _Cuadros()
 
