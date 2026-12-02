@@ -2,9 +2,10 @@
 """
 mapa_codigo.py - Consultar el codigo POR TEMA sin leer archivos enteros (para ahorrar tokens), como en CineCaptions.
 
-  mapa [palabras]     temas que encajan (compacto); mapa id=<tema> da el detalle: archivos, simbolos por archivo con su
-                      linea, temas conectados y el TITULO de cada nota numerada (1.9.2: antes, las notas enteras)
+  mapa [palabras]     temas que encajan (compacto); mapa id=<tema> da el detalle: lo VIGENTE (lo que vale hoy, 2-dic),
+                      archivos, simbolos por archivo con su linea, temas conectados y el TITULO de las 10 notas mas nuevas
   mapa id=<tema> nota 3 [7 ...]   esa(s) nota(s) entera(s)  ·  notas: todas  ·  buscar <palabras>: las que las dicen
+                      ·  historia: los titulos de las notas viejas
   conexiones [modulo|tema]   que modulos usa y quien lo usa (sacado del codigo) y sus temas; sin nada, los centrales
   donde <nombre>      archivo:lineas, tipo y primera linea del docstring de cada funcion/clase que coincide (sin codigo)
   simbolo <nombre> [desde]   el CODIGO de esa funcion/clase/metodo solamente (Clase.metodo tambien vale)
@@ -246,7 +247,10 @@ def _relacionados(t, temas, n=6):
     return [(i, c) for c, i in sorted(out, key=lambda z: (-z[0], z[1])) if c][:n]
 
 
-def mapa(*palabras, id=None, notas=None, buscar=None):
+NOTAS_RECIENTES = 10               # (2-dic) «mapa id=» lista solo las ultimas; las viejas con «historia»
+
+
+def mapa(*palabras, id=None, notas=None, buscar=None, historia=False):
     """(1.9.2, la persona: «crea el mapa para ahorrar tokens sin que se relea todo, mejora las conexiones») «mapa
     id=<tema>» da el resumen, los archivos, los simbolos por archivo, los temas conectados y SOLO el titulo de cada
     nota numerada (antes imprimia las notas enteras: «tiempos» eran ~6.800 tokens). notas = [numeros] o "todas" la(s)
@@ -266,15 +270,22 @@ def mapa(*palabras, id=None, notas=None, buscar=None):
             ws = [_norm(w) for w in buscar]
             hay = [(i, n) for i, n in enumerate(todas, 1) if all(w in _norm(n) for w in ws)]
             return "\n".join("%d. %s" % x for x in hay) or "Ninguna nota de «%s» dice %s." % (id, " ".join(buscar))
-        filas = ["## %s — %s" % (t["id"], t["resumen"]), "archivos: " + ", ".join(
-            a.replace("PROGRAMA/", "", 1) for a in t["archivos"])]
+        if historia:                             # (2-dic) los titulos de las notas viejas, a pedido
+            viejas = todas[:max(0, len(todas) - NOTAS_RECIENTES)]
+            return "\n".join("  %d. %s" % (i, _titulo(n)) for i, n in enumerate(viejas, 1)) or "No hay notas viejas."
+        filas = ["## %s — %s" % (t["id"], t["resumen"])]
+        if t.get("vigente"):                     # (2-dic) lo que vale HOY, primero: casi siempre basta con esto
+            filas.append("VIGENTE:")
+            filas += ["  - %s" % v for v in t["vigente"]]
+        filas.append("archivos: " + ", ".join(a.replace("PROGRAMA/", "", 1) for a in t["archivos"]))
         filas += _simbolos_por_archivo(t)
         rel = _relacionados(t, temas)
         if rel:
             filas.append("conectado con: " + ", ".join("%s (%d)" % x for x in rel))
-        filas.append("notas (%d; entera: «mapa id=%s nota N», todas: «notas», por palabra: «buscar <palabras>»):" % (
-            len(todas), t["id"]))
-        filas += ["  %d. %s" % (i, _titulo(n)) for i, n in enumerate(todas, 1)]
+        desde = max(0, len(todas) - NOTAS_RECIENTES)
+        filas.append("notas (%d; entera: «mapa id=%s nota N», todas: «notas», por palabra: «buscar <palabras>»%s):" % (
+            len(todas), t["id"], (", las %d más viejas: «historia»" % desde) if desde else ""))
+        filas += ["  %d. %s" % (i, _titulo(n)) for i, n in enumerate(todas, 1) if i > desde]
         return "\n".join(filas)
     if not palabras:
         return "\n".join("%-18s %s" % (t["id"], t["resumen"]) for t in temas)
@@ -322,8 +333,10 @@ def main(args):
     if orden == "mapa":
         ids = [a[3:] for a in resto if a.startswith("id=")]
         otras = [a for a in resto if not a.startswith("id=")]
-        if ids and otras and otras[0] in ("nota", "notas", "buscar"):
-            if otras[0] == "buscar":
+        if ids and otras and otras[0] in ("nota", "notas", "buscar", "historia"):
+            if otras[0] == "historia":
+                print(mapa(id=ids[0], historia=True))
+            elif otras[0] == "buscar":
                 print(mapa(id=ids[0], buscar=otras[1:]))
             elif otras[0] == "notas" or len(otras) == 1:
                 print(mapa(id=ids[0], notas="todas"))
