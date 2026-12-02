@@ -2992,6 +2992,13 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         if ver_tomas.is_alive():
             log("La IA de las tomas termina de mirar...")
         ver_tomas.join()
+    try:                                        # (1-dic) que se ve en cada foto (Florence-2): una vez, queda en el cache
+        import florence
+        florence.describir([(cache[_clave(r)], r) for t, r in lista if t == "foto" and _clave(r) in cache], log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: Florence-2 no pudo describir las fotos (%s)." % ex)
     try:                                        # (30-nov) sin la IA grande, el momento de cada toma por lo aprendido
         _momento_ligero(cache, lista, log)
     except rutas.Detenido:

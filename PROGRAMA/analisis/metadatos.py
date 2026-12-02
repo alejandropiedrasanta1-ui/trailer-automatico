@@ -83,6 +83,22 @@ def ref_evento(items):
     return out
 
 
+_TIPO = {"t": 0.0, "v": None}
+
+
+def _tipo_evento():
+    """xv / boda / ... (se recuerda 30 s: campos_de se llama una vez por archivo)."""
+    import time
+    if time.time() - _TIPO["t"] > 30:
+        try:
+            import motor
+            _TIPO["v"] = motor.leer_estado().get("tipo_evento")
+        except Exception:
+            _TIPO["v"] = None
+        _TIPO["t"] = time.time()
+    return _TIPO["v"]
+
+
 def _clip(item, ref=None):
     """(1-dic, «mejora el análisis y la incrustación de metadatos») Lo que vio la IA de las tomas (ia_tomas.py: CLIP +
     LAION, SigLIP, HSEmotion) y no llegaba a los metadatos: en el XV 21-nov las 343 fotos no pasan por Gemma
@@ -291,6 +307,15 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         cont.append("belleza %s de 10" % ia["belleza"])
     clip_partes, et_c, clip = _clip(item, ref)
     cont.extend(clip_partes)
+    # (1-dic) lo que vio Florence-2 (florence.py), si Gemma no la miro: la frase en ingles y etiquetas en español
+    flo = str((item.get("florence") or {}).get("en") or "").strip()
+    et_f = []
+    if flo and not escena:
+        try:
+            import florence
+            et_f = florence.etiquetas(flo, _tipo_evento())
+        except Exception:
+            et_f = []
     malos = [x for x in inst if x[2] is False]
     if inst and malos:
         motivos = {}
@@ -335,10 +360,12 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     ajustes = [x for x in (("color " + receta["color"]) if receta.get("color") else "",
                            ("reducción de ruido " + receta["ruido"]) if receta.get("ruido") else "") if x]
     grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("CONTENIDO", " · ".join(cont)),
+              ("SE VE (IA, en inglés)", flo if flo and not escena else ""),
+              ("SE VE", ", ".join(et_f)),
               ("PLANTILLAS", receta.get("usos") or ""), ("AJUSTES SUGERIDOS", "; ".join(ajustes)), ("IMAGEN", imagen),
               ("SONIDO", sonido), ("PERSONAS", "; ".join(personas)), ("TÉCNICO", ", ".join(tec))]
     comentario = " | ".join("%s: %s" % (n, t) for n, t in grupos if t) + " | " + MARCA
-    todas = ([momento] if momento else []) + etiquetas + sorted(clave) + et_c + et_i + et_s + \
+    todas = ([momento] if momento else []) + etiquetas + sorted(clave) + et_c + et_f + et_i + et_s + \
         (["festejada"] if item.get("prota") else []) + (["sirve"] if sirve else ["no sirve"])
     titulo = escena
     if not titulo:
@@ -352,8 +379,12 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         titulo = "%s · %s" % (momento.capitalize(), que) if momento else que.capitalize()
         # (1-dic) y el momento clave que vio CLIP: «Iglesia · foto de la festejada · bendición»
         claves = [e for e in et_c if e not in ("emoción", "de las más bonitas", "detalle")]
+        objetos = [e for e in et_f if e not in ("festejada", "novia", "grupo", "pareja", "niños", "sonrisa", "de noche",
+                                               "jardín", "luces", "sillas", "mesas", "fotógrafo")]
         if claves:
             titulo += " · " + claves[0]
+        elif objetos:                             # (1-dic) lo que vio Florence-2: «Maquillaje · foto · zapatos y corona»
+            titulo += " · " + " y ".join(objetos[:2])
         elif "detalle" in et_c:
             titulo += " · detalle"
     return {"titulo": titulo, "comentario": comentario, "descripcion": momento,

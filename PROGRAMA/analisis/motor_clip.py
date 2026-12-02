@@ -91,6 +91,26 @@ def main():
         capas = [(sd["layers.%d.weight" % k].float().to(disp), sd["layers.%d.bias" % k].float().to(disp))
                  for k in (0, 2, 4, 6, 7)]
     voz = {"m": None, "fe": None}
+    flo = {"m": None, "p": None}
+
+    def florence(imgs):
+        """(1-dic) Florence-2 (florence.py): que se ve en cada foto, en ingles. Se carga la primera vez (1,4 s)."""
+        if flo["m"] is None:
+            import glob
+            from transformers import AutoProcessor as _AP, Florence2ForConditionalGeneration
+            hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+                os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
+            snaps = sorted(glob.glob(os.path.join(hub, "models--florence-community--Florence-2-base", "snapshots", "*")),
+                           key=os.path.getmtime, reverse=True)
+            if not snaps:
+                raise RuntimeError("sin Florence-2")
+            flo["m"] = Florence2ForConditionalGeneration.from_pretrained(snaps[0], dtype=tipo).to(disp).eval()
+            flo["p"] = _AP.from_pretrained(snaps[0])
+        ims = [Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB") for x in imgs]
+        ent = flo["p"](text=["<DETAILED_CAPTION>"] * len(ims), images=ims, return_tensors="pt")
+        ent = {k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp)) for k, v in ent.items()}
+        g = flo["m"].generate(**ent, max_new_tokens=100, num_beams=3)
+        return [s.strip() for s in flo["p"].batch_decode(g, skip_special_tokens=True)]
     sig = sig_proc = None
     if a.siglip and os.path.isdir(a.siglip):
         try:
@@ -114,6 +134,15 @@ def main():
             continue
         if p.get("fin"):
             break
+        if p.get("florence") is not None:
+            try:
+                with torch.inference_mode():
+                    res = {"textos": florence(p["florence"])}
+            except Exception as ex:
+                res = {"error": str(ex)[:300]}
+            sal.write(json.dumps(res) + "\n")
+            sal.flush()
+            continue
         try:
             with torch.inference_mode():
                 f2 = None
