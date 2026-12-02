@@ -61,9 +61,23 @@ def hay_lut():
     return os.path.exists(os.path.join(CARPETA, LUT))
 
 
+# (1.9.39, 1-dic, la persona: «desactiva cualquier LUT o color que le hagas a los videos») APAGADO, como todo el color
+# (build_trailers.SIN_COLOR; TRAILER_COLOR=1 lo vuelve a poner): el HLG entra como lo trae el archivo. Un clip que ya
+# tenia esta conversion de un armado anterior queda con el LUT IDENTIDAD (la API no deja quitar un Input LUT)
+ACTIVO = os.environ.get("TRAILER_COLOR", "") == "1"
+LUT_IDENTIDAD = "MCP/XV_IDENTIDAD"
+
+
 def entrada(clip, item):
     """Pone el Input LUT a un clip del media pool si su toma es HLG (item["hdr"] del analisis). Devuelve True si lo
-    puso o ya lo tenia."""
+    puso o ya lo tenia. Apagado (ACTIVO False): le quita la conversion si un armado anterior se la puso."""
+    if not ACTIVO:
+        try:
+            if clip and (clip.GetClipProperty("Input LUT") or "").replace("\\", "/").lower() == LUT_RESOLVE.lower():
+                clip.SetClipProperty("Input LUT", LUT_IDENTIDAD)
+        except Exception:
+            pass
+        return False
     if not clip or not item or item.get("hdr") != "HLG" or not hay_lut():
         return False
     try:
