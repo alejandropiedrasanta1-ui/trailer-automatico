@@ -672,7 +672,8 @@ def archivar_material(nombre):
     est = leer_estado()
     # (2-dic) el nombre (y la frase, la tarjeta) que la persona escribió DESPUÉS de terminar el evento anterior es del
     # nuevo: no se borra
-    nuevos = float(est.get("_datos_t") or 0) > float(est.get("terminado_t") or 0) and est.get("terminado_t")
+    # (un evento terminado con una versión anterior no tiene «terminado_t»: lo escrito con hora es de ahora)
+    nuevos = float(est.get("_datos_t") or 0) > float(est.get("terminado_t") or 0) and bool(est.get("_datos_t"))
     for clave in ("nombre_xv", "frase", "fecha_lugar", "evento_manual", "evento", "huella", "timelines", "resumen_versiones",
                   "terminado", "carpetas", "sin_renombrar"):
         if nuevos and clave in DATOS_EVENTO:

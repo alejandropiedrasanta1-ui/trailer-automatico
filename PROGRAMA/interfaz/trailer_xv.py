@@ -5681,9 +5681,17 @@ def app():
                 resumen += "\nNo se usan: " + otros
             if res.get("archivado") and res["archivado"][1]:
                 resumen += "\nEvento nuevo: el anterior ya estaba terminado (su material queda guardado por dentro)."
-            if self._evento_nuevo and self._tipo_copia is None:      # los textos del evento anterior no valen
-                for w in (self.e_nombre, self.e_frase, self.e_fecha):
-                    w.setText("")
+            if self._evento_nuevo and self._tipo_copia is None:
+                # (2-dic, la persona: «sigue borrando el nombre cuando lo pongo y luego coloco el material») los textos
+                # son los que quedaron en el estado: motor.archivar_material ya borró los del evento anterior y dejó
+                # los que se escribieron DESPUÉS de terminarlo (antes se vaciaban siempre aquí)
+                try:
+                    est_n = motor.leer_estado()
+                except Exception:
+                    est_n = {}
+                for w, k in ((self.e_nombre, "nombre_xv"), (self.e_frase, "frase"), (self.e_fecha, "fecha_lugar")):
+                    w.setText(str(est_n.get(k) or ""))
+                self.est.update({k: est_n.get(k, "") for k in ("nombre_xv", "frase", "fecha_lugar")})
             try:                                         # (1.6.0) la lista de la sala de espera
                 self._carpetas = [c for c in (motor.leer_estado().get("carpetas") or []) if isinstance(c, str)]
             except Exception:
