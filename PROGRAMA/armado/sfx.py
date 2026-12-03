@@ -163,6 +163,8 @@ def sonorizar(tl, mp, buscar, zonas, fps, cortes, log=print, evitar=()):
 EMOCION = {"beso": ("cheer_big", "applause"), "pastel": ("cheer_big", "cheer_short"),
            "primer_baile": ("applause", "cheer_short"), "brindis": ("cheer_short", "applause"),
            "entrada": ("cheer_flowers", "cheer_short"), "anillos": ("XV_BRILLO",), "votos": ("XV_BRILLO",)}
+EMOCION_CLIP = {"primer baile": "primer_baile", "vals": "primer_baile", "aplausos": "entrada"}   # ia_tomas -> EMOCION
+EMOCION_CLIP_MIN = 0.55
 EMOCION_CADA_S = (8.0, 14.0)           # separacion minima entre dos: video corto (<= 200 s) / largo
 EMOCION_DUR_S = 4.0
 EMOCION_MAX = 12
@@ -198,6 +200,13 @@ def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=(
         for x in ((item.get("ia") or {}).get("instantes") or []):
             if len(x) > 1 and ini - 0.5 <= float(x[0]) <= ini + dur + 0.5:
                 vistas |= set(x[1] or [])
+        # (2-dic, la persona: «en el video de 1 y 3 minutos mejora la música y SFX»; VISTO: «SFX de emoción: 0 planos
+        # con un momento clave» en todos los cortos: solo se miraban las etiquetas de la IA grande, que en los cortos casi
+        # no hay) también los momentos clave de la IA de las tomas (CLIP, ia_tomas «clave»: anillos, beso, vals...) con
+        # seguridad >= EMOCION_CLIP_MIN
+        for x in ((item.get("ia_tomas") or {}).get("clave") or []):
+            if len(x) > 2 and ini - 0.5 <= float(x[0]) <= ini + dur + 0.5 and float(x[2]) >= EMOCION_CLIP_MIN:
+                vistas.add(EMOCION_CLIP.get(str(x[1]), str(x[1])))
         claves = [k for k in EMOCION if k in vistas]
         if claves:
             cand.append((it.GetStart() - st, claves[0]))

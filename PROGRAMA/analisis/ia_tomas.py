@@ -169,6 +169,10 @@ def falta(d):
     # (1.9.28) sin «gente» (de CLIP) o mirado sin SigLIP 2 y ahora esta: se vuelve a mirar
     if "gente" not in x and con_clip():
         return True
+    # (2-dic, VISTO al rearmar la boda 14-nov: sus huellas ya no estaban en huellas_tomas.json y variar_por_imagen no
+    # podía ver que el vestido colgado salía 9 veces) mirado, pero sin su huella guardada: se vuelve a mirar
+    if con_clip() and d.get("ruta") and not _tiene_huella(d["ruta"]):
+        return True
     return not x.get("sig") and os.environ.get("TRAILER_SIGLIP") != "0" and _siglip_snapshot() is not None         and con_clip()
 
 
@@ -546,6 +550,28 @@ def _guardar_huellas(nuevas):
 
 def _clave(ruta):
     return "%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
+
+
+_CLAVES_HUELLAS = {"mtime": None, "claves": frozenset()}
+
+
+def _tiene_huella(ruta):
+    """(2-dic) ¿Está la huella de CLIP de este archivo en huellas_tomas.json? (las claves se leen una vez por cambio)."""
+    try:
+        mt = os.path.getmtime(_huellas_ruta())
+    except OSError:
+        return False
+    if _CLAVES_HUELLAS["mtime"] != mt:
+        try:
+            with open(_huellas_ruta(), encoding="utf-8") as f:
+                _CLAVES_HUELLAS["claves"] = frozenset((json.load(f).get("h") or {}).keys())
+        except Exception:
+            _CLAVES_HUELLAS["claves"] = frozenset()
+        _CLAVES_HUELLAS["mtime"] = mt
+    try:
+        return _clave(ruta) in _CLAVES_HUELLAS["claves"]
+    except OSError:
+        return True                              # no se puede leer el archivo: no se pide otra vez
 
 
 # ----------------------------------------------------------------------------------------------- el analisis

@@ -378,6 +378,44 @@ def _llenar(papel, lista, dur, fps, turno, final=False):
     return out
 
 
+UNA_CANCION_HASTA_S = 90.0       # (2-dic) hasta este largo de video, una sola canción después de la intro
+DOS_CANCIONES_HASTA_S = 240.0    # y hasta este, como mucho dos
+
+
+def _unir_cortos(todos, tl, fps):
+    """(2-dic, la persona: «en el video de 1 y 3 minutos mejora la música» —en los horizontales—; VISTO: el de 1 min
+    cambiaba 3 canciones en 60 s y el de 3 min 4: una por cada trozo de canción de la plantilla) En los cortos los
+    trozos de canción (sin la intro) se unen: 1 tramo en el de 1 min, 2 en el de 3 (la frontera donde la plantilla
+    cambia de papel —romántica -> fiesta— o la más cercana a la mitad). El tramo unido borra lo de todas sus pistas."""
+    try:
+        largo_s = (tl.GetEndFrame() - tl.GetStartFrame()) / float(fps)
+    except Exception:
+        return todos
+    maximo = 1 if largo_s <= UNA_CANCION_HASTA_S else 2 if largo_s <= DOS_CANCIONES_HASTA_S else 0
+    cuerpo = sorted((g for g in todos if "INTRO" not in g["nombre_pista"]), key=lambda g: g["ini"])
+    if not maximo or len(cuerpo) <= maximo:
+        return todos
+    grupos = [[g] for g in cuerpo]
+    while len(grupos) > maximo:
+        # se une la frontera menos importante: primero donde no cambia el papel, luego la más lejos de la mitad
+        mitad = (cuerpo[0]["ini"] + cuerpo[-1]["fin"]) / 2.0
+        mejor, k_mejor = None, 0
+        for k in range(len(grupos) - 1):
+            a, b = grupos[k][-1], grupos[k + 1][0]
+            cambia = papel_de(a["nombre"], a["nombre_pista"]) != papel_de(b["nombre"], b["nombre_pista"])
+            nota = (1 if cambia else 0, -abs(b["ini"] - mitad))
+            if mejor is None or nota < mejor:
+                mejor, k_mejor = nota, k
+        grupos[k_mejor:k_mejor + 2] = [grupos[k_mejor] + grupos[k_mejor + 1]]
+    unidos = []
+    for gs in grupos:
+        largo = max(gs, key=lambda g: g["fin"] - g["ini"])     # el papel del trozo más largo manda
+        unidos.append({"nombre": largo["nombre"], "ini": gs[0]["ini"], "fin": gs[-1]["fin"], "pista": gs[0]["pista"],
+                       "nombre_pista": gs[0]["nombre_pista"],
+                       "borrar": [(g["pista"], g["nombre"], g["ini"], g["fin"]) for g in gs]})
+    return [g for g in todos if "INTRO" in g["nombre_pista"]] + unidos
+
+
 def plan(tl, fps, tipo=None):
     """Que cancion de la linea se cambia por cuales: [{pista, ini (cuadros desde el inicio), dur, papel, intro, nombre,
     trozos}]. Los trozos seguidos de una misma cancion (la intro viene partida) cuentan como un solo tramo."""
@@ -397,6 +435,7 @@ def plan(tl, fps, tipo=None):
             else:
                 grupos.append({"nombre": nombre, "ini": it.GetStart(), "fin": it.GetEnd()})
         todos += [dict(g, pista=t, nombre_pista=pista) for g in grupos if g["fin"] - g["ini"] >= MIN_S * fps]
+    todos = _unir_cortos(todos, tl, fps)
     out = []
     ultimo_fin = max([g["fin"] for g in todos if "INTRO" not in g["nombre_pista"]] or [0])
     for g in sorted(todos, key=lambda g: g["ini"]):        # en el orden en que suenan: no repite la misma seguida
@@ -417,7 +456,7 @@ def plan(tl, fps, tipo=None):
         trozos = _llenar(papel, cat.get(papel) or [], dur, fps, turno, final) if cat.get(papel) else []
         if trozos:
             p = {"pista": g["pista"], "ini": ini - st, "dur": dur, "papel": papel, "intro": intro, "nombre": g["nombre"],
-                 "trozos": trozos}
+                 "trozos": trozos, "borrar": g.get("borrar")}
             if intro:
                 p["hueco"] = max(0, dur - (trozos[-1]["ini"] + trozos[-1]["dur"]))
             out.append(p)
@@ -465,9 +504,17 @@ def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print):
             continue
         try:
             tl.SetTrackLock("audio", p["pista"], False)
-            viejos = [x for x in tl.GetItemListInTrack("audio", p["pista"]) or []
-                      if x.GetStart() - st >= p["ini"] and x.GetEnd() - st <= p["ini"] + p["dur"]
-                      and (x.GetName() or "") == p["nombre"]]
+            if p.get("borrar"):                 # (2-dic) el tramo unido de un video corto: lo de todas sus pistas
+                viejos = []
+                for pista_b, nombre_b, a_b, b_b in p["borrar"]:
+                    tl.SetTrackLock("audio", pista_b, False)
+                    viejos += [x for x in tl.GetItemListInTrack("audio", pista_b) or []
+                               if x.GetStart() >= a_b and x.GetEnd() <= b_b and (x.GetName() or "") == nombre_b]
+                viejos.sort(key=lambda x: x.GetStart())
+            else:
+                viejos = [x for x in tl.GetItemListInTrack("audio", p["pista"]) or []
+                          if x.GetStart() - st >= p["ini"] and x.GetEnd() - st <= p["ini"] + p["dur"]
+                          and (x.GetName() or "") == p["nombre"]]
             if not viejos:
                 continue
             fa = (viejos[0].GetFades() or {}).get("FadeIn", 0)

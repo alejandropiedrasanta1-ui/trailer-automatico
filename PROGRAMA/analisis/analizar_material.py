@@ -1794,8 +1794,19 @@ def clasificar(items, base, log=print):
 
 
 # ------------------------------------------------------------------ todo junto
+_TAMANOS = {}                        # (2-dic) el último tamaño visto de cada ruta (si el archivo desaparece a medias)
+
+
 def _clave(ruta):                    # nombre + tamano: sirve aunque se muevan las carpetas o se pase a Mac
-    return "%s|%d" % (os.path.basename(ruta), os.stat(ruta).st_size)
+    try:
+        t = _TAMANOS[ruta] = os.stat(ruta).st_size
+    except FileNotFoundError:
+        # (2-dic, VISTO: un video que se movió mientras corría el preanálisis tumbaba todo el análisis) con su último
+        # tamaño la entrada del cache sigue siendo la misma; quien lo abra después verá que no está
+        if ruta not in _TAMANOS:
+            raise
+        t = _TAMANOS[ruta]
+    return "%s|%d" % (os.path.basename(ruta), t)
 
 
 def _cache_ruta():
@@ -2445,10 +2456,20 @@ def _ver_con_ia(cache, lista, log):
     log("Viendo cada toma con la IA local (%s): %d archivos..." % (vision_ia.modelo(), len(falta)))
     t0 = dicho = time.time()
 
+    # (2-dic, VISTO en el preanálisis de la boda 21-nov: «FileNotFoundError … gT1abNBuBwaP7R9DQUPhvA.mp4» tumbaba TODO
+    # el análisis) la clave de cada archivo se saca ANTES (el archivo puede moverse o borrarse mientras la IA mira las
+    # demás); si ya no está, esa toma se salta (como si la IA no contestara: se mira la próxima vez)
+    claves = {r: _clave(r) for _t, r in falta}
+
     def una(par):
         rutas.revisar_parada()                    # (1.6.0) «Cancelar»
-        d = cache[_clave(par[1])]
-        return d, vision_ia.describir(par[0], par[1], d.get("dur", 0.0), log)
+        d = cache[claves[par[1]]]
+        if not os.path.exists(par[1]):
+            return d, False
+        try:
+            return d, vision_ia.describir(par[0], par[1], d.get("dur", 0.0), log)
+        except OSError:
+            return d, False
     # en paralelo (la persona: «que use el máximo rendimiento»): mientras la GPU mira unas tomas, las siguientes ya
     # sacan sus cuadros con ffmpeg (los 3 de cada una a la vez)
     with ThreadPoolExecutor(vision_ia.PARALELO + 2) as ex:

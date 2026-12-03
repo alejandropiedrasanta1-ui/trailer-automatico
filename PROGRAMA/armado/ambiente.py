@@ -89,7 +89,14 @@ def fuerza(item, ini_s, dur_s, con_habla=False):
         return habla * 0.9, "habla"
     if mejor > 0 and _charla(item, ini_s, dur_s, mejor):
         return 0.0, ""                           # (2-dic, «no pongas conversaciones sin sentido») platican encima
+    # (2-dic, REGLA de la persona: «solo voz si alguien está dando una prédica, no conversaciones») con alguien hablando
+    # claro en el tramo, el sonido real no va (antes solo si la charla tapaba al aplauso)
+    if habla >= HABLA_SIN_AMBIENTE and not con_habla:
+        return 0.0, ""
     return (0.0, "") if habla > 0.8 and mejor < 0.7 else (mejor, que)
+
+
+HABLA_SIN_AMBIENTE = 0.5
 
 
 def poner(tl, mp, pool, puestos, fps, log=print, evitar=(), con_habla=False):
