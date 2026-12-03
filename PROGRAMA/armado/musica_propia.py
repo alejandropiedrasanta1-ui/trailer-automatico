@@ -393,6 +393,34 @@ def cancion_1min():
     return max(fs, key=os.path.getmtime) if fs else None
 
 
+ECO_DESDE_S = 58.0               # (2-dic, la persona: «fundido en la música con eco… del 58 a 60»)
+
+
+def _con_eco(ruta, largo_s, desde_s=ECO_DESDE_S):
+    """(2-dic) La canción de la persona cortada a `largo_s` (lo que dura el video) que desde `desde_s` entra en un eco
+    que se apaga al final (para el fundido a negro). Se hace una vez (DATOS/musica_1min/_final) y se rehace si cambia la
+    canción o el largo. Si ffmpeg falla, la canción tal cual."""
+    if largo_s - desde_s < 0.5:
+        desde_s = max(0.0, largo_s - 2.0)
+    d = os.path.join(os.path.dirname(ruta), "_final")
+    salida = os.path.join(d, "%s - eco %.1f-%.1f.wav" % (os.path.splitext(os.path.basename(ruta))[0], desde_s, largo_s))
+    try:
+        if os.path.exists(salida) and os.path.getmtime(salida) >= os.path.getmtime(ruta):
+            return salida
+        os.makedirs(d, exist_ok=True)
+        cola = largo_s - desde_s
+        filtro = ("[0:a]atrim=0:%.3f,asetpts=PTS-STARTPTS[a];"
+                  "[0:a]atrim=%.3f:%.3f,asetpts=PTS-STARTPTS,aecho=0.8:0.85:260|520|780:0.55|0.4|0.28,"
+                  "afade=t=out:st=0:d=%.3f:curve=exp[b];[a][b]concat=n=2:v=0:a=1[o]" % (desde_s, desde_s, largo_s, cola))
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", ruta, "-filter_complex", filtro, "-map", "[o]",
+                            "-ar", "48000", salida], capture_output=True, creationflags=rutas.SIN_VENTANA, timeout=120)
+        if r.returncode == 0 and os.path.exists(salida):
+            return salida
+    except Exception:
+        pass
+    return ruta
+
+
 def _plan_1min(todos, tl, fps):
     """(2-dic) Un video de 1 min con la canción de la persona: suena ELLA SOLA de principio a fin (también donde iba la
     intro de la plantilla), desde su segundo 0, y acaba en su final natural o con el fundido final. [] si no aplica."""
@@ -410,6 +438,8 @@ def _plan_1min(todos, tl, fps):
     fin = max(g["fin"] for g in todos)
     util = medidas(ruta)[1] or 0.0
     dur = min(fin - ini, int(util * fps)) if util > 0 else fin - ini
+    # (2-dic) termina con eco desde el 58 (junto con el fundido a negro de la imagen: build_trailers.final_a_negro)
+    ruta = _con_eco(ruta, dur / float(fps))
     primero = min(todos, key=lambda g: (g["ini"], "INTRO" not in g["nombre_pista"]))
     return [{"pista": primero["pista"], "ini": ini - st, "dur": fin - ini, "papel": "1min", "intro": False,
              "nombre": primero["nombre"],

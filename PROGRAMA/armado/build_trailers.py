@@ -5882,6 +5882,47 @@ def transiciones(tl, pv, zonas, ver, puestos=()):
     return n_ok
 
 
+FINAL_NEGRO_DESDE_S = 58.0     # (2-dic, la persona: «el final del fundido en el segundo 58… 58 a 60»)
+
+
+def final_a_negro(tl, pv, fps):
+    """(2-dic, la persona sobre el de 1 min con su canción: «elimina el final, se ve muy feo; mejor un fundido en negro y
+    fundido en la música con eco para que se termine épico… del 58 a 60») Fuera la tarjeta final y los textos del cierre
+    (la fecha), y el último plano se funde a NEGRO desde FINAL_NEGRO_DESDE_S hasta el final (la música hace su eco en
+    musica_propia._con_eco). Devuelve los cuadros del fundido o 0."""
+    st = tl.GetStartFrame()
+    fin = tl.GetEndFrame() - st
+    desde = int(FINAL_NEGRO_DESDE_S * fps)
+    if fin - desde < int(0.5 * fps):
+        desde = max(0, fin - 2 * int(fps))
+    textos = []
+    for v in range(1, tl.GetTrackCount("video") + 1):
+        for x in tl.GetItemListInTrack("video", v) or []:
+            if (x.GetName() or "").upper().startswith("TEXTO") and x.GetStart() - st >= fin - 8 * fps:
+                textos.append(x)
+    if textos:
+        tl.DeleteClips(textos, False)
+    items = sorted([x for x in tl.GetItemListInTrack("video", pv) or [] if x.GetMediaPoolItem() is not None],
+                   key=lambda x: x.GetStart())
+    if not items:
+        return 0
+    ult = items[-1]
+    dur = int(ult.GetEnd() - st - desde)
+    if dur < 2:
+        return 0
+    for al in ("left", "center"):
+        try:
+            if ult.AddTransition({"type": "Cross Dissolve", "category": "simple", "position": "end", "alignment": al,
+                                  "duration": min(dur, max(2, ult.GetDuration() - 1))}):
+                print("Final: fundido a negro del %.1f al %.1f s (sin tarjeta%s)." % (
+                    desde / float(fps), (ult.GetEnd() - st) / float(fps), ", %d textos fuera" % len(textos)
+                    if textos else ""))
+                return dur
+        except Exception:
+            pass
+    return 0
+
+
 def disenar_titulo(it, principal, secundario, frase=False, abajo=False):
     """Titulo con diseno: letra script grande con empuje lento + subtitulo en mayusculas espaciadas,
     halo oscuro y sombra para que se lea sobre cualquier toma. frase=True: frase en script mas pequena en
@@ -7218,7 +7259,9 @@ def main():
                 marcas = {(m.get("name") or "").strip().upper(): int(f) for f, m in (tpl.GetMarkers() or {}).items()}
                 antes = FINAL_ANTES_S if ver["seg"] > 60 else 0.5       # en el de 1 minuto cada segundo cuenta
                 c0 = marcas.get("CIERRE", total_f - 6 * fps) - int(antes * fps)
-                if zonas and c0 > zonas[-1][1] + 2 * fps:
+                # (2-dic, la persona: «elimina el final, se ve muy feo; mejor un fundido en negro… del 58 a 60») el de 1
+                # min con su canción no lleva foto final ni tarjeta: la fiesta sigue hasta el final (final_a_negro)
+                if zonas and c0 > zonas[-1][1] + 2 * fps and not loca_f:
                     nombre_z, z0, z1, piezas = zonas[-1]
                     h = plan.foto_final(z1 - c0) or plan.heroe(z1 - c0)
                     if h is not None:
@@ -7707,6 +7750,12 @@ def main():
         if USAR_VIDEOS_VERTICALES and not VERTICAL:     # en 9:16 los verticales ya entran enteros
             info["reencuadrados"] = reencuadrar(project, puestos)
         info["transiciones"] = transiciones(tl, pv, zonas, ver, puestos)
+        if ver["seg"] <= 90:
+            try:
+                if _modulo("musica_propia").cancion_1min():
+                    info["final_negro"] = final_a_negro(tl, pv, fps)
+            except Exception as ex:
+                aviso("%s: no se pudo poner el fundido a negro del final (%s)" % (nombre, ex))
         DATOS_PACK.update(nombres=NOMBRE_XV or perfil.get("titulo", "").replace("{nombre}", "").strip(), fecha=f,
                           lugar=(FECHA_LUGAR.split("·")[-1].strip() if "·" in FECHA_LUGAR else FECHA_LUGAR),
                           subtitulo=(perfil.get("frase") or "").replace("{nombre}", NOMBRE_XV).strip())
