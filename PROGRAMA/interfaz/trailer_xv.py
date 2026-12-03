@@ -4302,10 +4302,16 @@ def app():
             self.b_ia.clicked.connect(self._instalar_ia)
             self.p_oido, self.l_oido, self.b_oido = self._fila_estado(li, "Oído")
             self.b_oido.clicked.connect(self._instalar_oido)
+            # (2-dic, Plotline «Your style») tus videos terminados: el programa aprende tu ritmo (armado/estilo.py)
+            self.p_estilo, self.l_estilo, self.b_estilo = self._fila_estado(li, "Tu estilo")
+            self.b_estilo.setText("Abrir carpeta")
+            self.b_estilo.show()
+            self.b_estilo.clicked.connect(self._abrir_estilo)
             li.addStretch(1)
             rej.addWidget(ti, 1, 0, 1, 2)
             QTimer.singleShot(1500, self._revisar_ia)
             QTimer.singleShot(1600, self._revisar_oido)
+            QTimer.singleShot(1700, self._revisar_estilo)
             # --- Disco: lo que ocupa la cache y «Borrar caché»
             td, ld = piezas.tarjeta("Disco", "disco")
             ld.addSpacing(px(10))
@@ -4795,6 +4801,32 @@ def app():
                         "Para instalarlo, en una terminal con uv:\n\n%s\n\n(El comando ya quedó copiado.) "
                         "La primera vez baja su modelo de sonidos (1 GB). Luego abre el programa otra vez."
                         % (oido.PAGINA, oido.INSTALAR), titulo="Instalar el oído")
+
+        # ============================================================== tu estilo (2-dic)
+        def _revisar_estilo(self):
+            """En un hilo: mide los videos nuevos de «Tu estilo» (una vez cada uno) y dice cuántos cuentan."""
+            ocupado = self.trabajo is not None or self.analisis is not None     # medir gasta: no con un armado
+
+            def hacer():
+                import estilo
+                return estilo.resumen() if ocupado else estilo.aprender(registro.info)
+            qt_kit.correr_en_hilo(self, hacer, self._pintar_estilo, baja=True)
+
+        def _pintar_estilo(self, r, error):
+            if error is not None or not r:
+                self.l_estilo.setText("Tu estilo · no se pudo revisar")
+                return
+            n = r.get("n", 0)
+            self.l_estilo.setText("Tu estilo · %s" % ("%d video%s tuyo%s" % (n, "" if n == 1 else "s", "" if n == 1
+                                                                          else "s") if n else "pon tus videos"))
+            self.l_estilo.setToolTip("Pon en la carpeta videos que tú terminaste: las versiones automáticas de un "
+                                     "largo parecido siguen tu ritmo (cuánto dura cada plano al abrir y en medio).")
+            self.p_estilo.setPixmap(piezas.icono("punto", ESMERALDA.name() if n else TENUE, 10))
+
+        def _abrir_estilo(self):
+            import estilo
+            barra_qml.abrir_en_hilo(estilo.carpeta())
+            QTimer.singleShot(4000, self._revisar_estilo)
 
         # ============================================================== actualizaciones
         def _buscar_actualizacion(self, manual=False):

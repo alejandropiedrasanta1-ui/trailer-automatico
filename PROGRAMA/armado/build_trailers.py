@@ -203,6 +203,15 @@ BORDE_MALO = 0.5              # s que se evitan a cada lado de un tramo malo (la
 # (30-nov) el arranque y la parada de cada toma (Planificador.vista): fuera hasta que la camara esta firme
 ARRANQUE_PAN, ARRANQUE_TEMBLOR = 1.6, 1.3    # firme: barrido y temblor de cada medio segundo hasta esto
 ARRANQUE_FIRME_S = 1.5        # s seguidos firmes desde los que la toma «ya graba bien»
+# (2-dic, la persona: «aprende de Plotline, aplica todo») LO QUE LA CAMARA HIZO SIN QUERER, a media toma (el arranque y la
+# parada ya se quitan): Plotline deja fuera el tiron de una camara movida, el enfoque que busca y la luz que se acomoda,
+# y juzga el temblor contra lo firme que es ESA toma (lo hecho a mano no pierde por serlo; luces de fiesta y flashes se
+# quedan). MEDIDO en la boda 14-nov (87 tomas, 4981 medios segundos): 96 tirones (la camara reacomodandose, vistos en
+# sus cuadros), 1 luz que se acomoda, 1 enfoque que busca. `_sin_querer`
+SACUDIDA_X, SACUDIDA_MIN = 3.0, 1.3     # tiron: temblor de ese medio segundo > 3x el de la toma (y > 1,3)
+LUZ_ACOMODA = 0.15            # luz: cambia esto en 1,5 s en un solo sentido, con la camara quieta, y luego se queda
+LUZ_QUIETA = 0.03
+FOCO_BUSCA = 0.7              # enfoque: dos caidas a menos de esto del maximo en 2,5 s, con la camara quieta
 ARRANQUE_MAX_S, PARADA_MAX_S = 6.0, 3.0      # como mucho se quita esto al principio y al final (una toma movida
 #                                              entera no se pierde por esta regla)
 VIDEO_ACCIDENTAL = 0.15       # si sirve menos de esta parte del video, el video entero fue un accidente
@@ -276,6 +285,88 @@ DISTINTO_IGUAL = 0.25         # al repartir el tiempo, una toma que se ve igual 
 COBERTURA_ESCALA_S = 600.0   # a 10 min de la voz una foto vale 1/e de una del mismo instante
 COBERTURA_LEJOS_S = 1800.0    # mas lejos que esto no es «ese momento»
 COBERTURA_PARECIDO = 0.8      # cuanto suma el parecido de CLIP (0-1) a la cercania
+# (2-dic, la persona: «aprende de Plotline, aplica todo») LA TOMA DE APOYO SEGUN LO QUE SE DICE: Plotline pone sobre cada
+# frase la toma que muestra lo que se dice. Las palabras de la transcripcion (español) que se pueden VER pasan a una
+# descripcion en inglés para CLIP (el texto de CLIP es en inglés); la toma o foto que más se parece a eso gana bajo esa
+# frase (además de la hora y el parecido con quien habla). Solo cosas que se ven: nada de «papá» (CLIP no sabe quién es).
+LO_QUE_SE_VE = (
+    (r"anill|alianza", "close-up of wedding rings on hands"),
+    (r"\barras\b|moneda", "wedding coins in open hands"),
+    (r"\blazo\b", "a ceremonial rope lasso around a couple"),
+    (r"\bvelas?\b|veladora", "lit candles"),
+    (r"\bflor|\bramo\b|bouquet", "a bouquet of flowers"),
+    (r"\bbail|\bvals\b|pista", "people dancing at a party"),
+    (r"brindi|\bcopas?\b|champa", "people toasting with glasses"),
+    (r"\bbes[oaá]|\bbesar", "a couple kissing"),
+    (r"abraz", "people hugging"),
+    (r"\bdios\b|señor|iglesia|\baltar|oraci[oó]n|bendic|\bfe\b", "a church altar with a priest"),
+    (r"vestido", "a white dress"),
+    (r"\bmanos?\b", "holding hands close-up"),
+    (r"\bniñ[oa]s|\bhij[oa]s\b|\bbeb[eé]", "children"),
+    (r"amig[oa]s", "a group of friends smiling together"),
+    (r"familia", "a family group together"),
+    (r"lágrima|lagrima|llor", "a person crying with emotion"),
+    (r"\bre[ií]r|\brisa|sonris", "people laughing"),
+    (r"pastel|\btorta\b|\bcake\b", "a wedding cake"),
+    (r"música|musica|\bcant", "a band playing music"),
+    (r"\bplaya\b|\bmar\b", "the beach and the sea"),
+    (r"\bcielo\b|\bestrella", "the sky"),
+    (r"\bcasa\b|\bhogar\b", "a house"),
+    (r"\bmesa", "decorated tables at a reception"),
+    (r"maquill|peinad", "a woman getting her makeup done"),
+    (r"zapat", "shoes"),
+)
+COBERTURA_DICE = 1.2          # cuanto suma (0-1) que la toma muestre lo que se dice
+_LSV = {}
+
+
+def _vectores_lo_que_se_ve():
+    """{descripcion: huella de CLIP} de LO_QUE_SE_VE. (2-dic, 1.9.65 «va muy trabado»: pedirlas al armar abria un motor
+    CLIP NUEVO por cada frase distinta (un modulo cargado aparte) y nunca lo cerraba: 5 motores, 13 GB, sin memoria de
+    video para Gemma.) Se calculan UNA vez con el motor de siempre (usar/soltar: se apaga al terminar) y quedan en
+    DATOS/analisis/lo_que_se_ve_clip.json; si no se puede, una vez por proceso y se sigue sin ellas."""
+    if "tabla" in _LSV:
+        return _LSV["tabla"]
+    _LSV["tabla"] = {}
+    import base64
+    import json
+    import numpy as np
+    frases = [en for _, en in LO_QUE_SE_VE]
+    ruta = os.path.join(rutas.ANALISIS, "lo_que_se_ve_clip.json")
+    try:
+        import ia_tomas
+        modelo = str(ia_tomas._clip_snapshot() or "")
+    except Exception:
+        return _LSV["tabla"]
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("modelo") == modelo and all(x in d.get("emb", {}) for x in frases):
+            _LSV["tabla"] = {k: np.frombuffer(base64.b64decode(v), np.float32) for k, v in d["emb"].items()}
+            return _LSV["tabla"]
+    except (OSError, ValueError):
+        pass
+    if not modelo or not ia_tomas.con_clip():
+        return _LSV["tabla"]
+    ia_tomas.usar()
+    try:
+        r = ia_tomas._pedir({"textos": frases}) if ia_tomas._arrancar(None) else None
+    finally:
+        ia_tomas.soltar()                        # el ultimo que lo usa lo apaga: no queda un motor suelto
+    if not r:
+        return _LSV["tabla"]
+    m = ia_tomas._vectores(r["emb"]).astype(np.float32)
+    m = m / np.maximum(1e-6, np.linalg.norm(m, axis=1, keepdims=True))
+    _LSV["tabla"] = {f: m[i] for i, f in enumerate(frases)}
+    try:
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(ruta, "w", encoding="utf-8") as f:
+            json.dump({"modelo": modelo, "emb": {k: base64.b64encode(v.tobytes()).decode("ascii")
+                                                 for k, v in _LSV["tabla"].items()}}, f)
+    except OSError:
+        pass
+    return _LSV["tabla"]
+DICE_BASE, DICE_ESCALA = 0.18, 0.06     # parecido texto-imagen de CLIP (MEDIDO en 150 fotos de la boda 14-nov: lo comun 0,13-0,18, lo que SI lo muestra 0,21-0,24: anillos, pastel, baile, beso)
 COBERTURA_CERCA_S = 240.0     # un plano de video a menos de esto de la voz ya es de ese momento (se queda)
 COBERTURA_MIN_S = 1.4         # planos mas cortos no se cambian (en una foto no se alcanza a ver nada)
 AMBIENTES = {"15min": 3, "30min": 6}   # tomas con su sonido real por version (0 = ninguna)
@@ -768,6 +859,8 @@ def _sin_acentos(t):
 
 
 class Planificador:
+    dice = None                   # (2-dic, Plotline) huella de CLIP de lo que se dice bajo la pieza que se busca
+
     def __init__(self, items, fps):
         self.fps = fps
         # videos verticales (celular parado) no entran al montaje 16:9; quedan clasificados en el media pool
@@ -932,6 +1025,7 @@ class Planificador:
                                    int(math.ceil((x[0] + paso / 2.0) / PASO_CALIDAD))):
                         ia_malo.add(i)
         malo, factor = [], []
+        sin_querer = set() if dron else _sin_querer(nit, [c[0] for c in col], pan, tem)
         for i in range(len(nit)):
             foco = nit[i] / ref if ref > 0 else 1.0
             foco_ev = nit[i] / ref_ev if ref_ev > 0 else 1.0
@@ -946,7 +1040,7 @@ class Planificador:
             cerca = max(nit[max(0, i - 4):i + 5])
             tiron = cerca > 0 and nit[i] < ENFOQUE_CAIDA * cerca and cerca >= 0.4 * ref
             m = (foco < FOCO_MIN or foco_ev < abs_min or q >= QUEMADO_MAX or p > BARRIDO_MAX or t > TEMBLOR_MAX
-                 or luz < OSCURA_MAX or torcida or tiron or i in ia_malo
+                 or luz < OSCURA_MAX or torcida or tiron or i in ia_malo or i in sin_querer
                  or (dron and (foco < FOCO_DRON or p > BARRIDO_DRON)))
             if m and v.get("forzada") and i not in ia_malo:
                 m = False        # (18-nov) «Úsala de todos modos»: la persona la vio y la quiere; solo manda lo que vio la IA
@@ -1332,6 +1426,12 @@ class Planificador:
 
         def repetida(h):                       # (30-nov) se ve igual a lo que hay al lado (variar_por_imagen)
             return bool(evitar) and h is not None and max(float(h @ o) for o in evitar) >= VARIEDAD_CLIP
+        dice = self.dice
+
+        def lo_dicho(h):                       # (2-dic, Plotline) muestra lo que se dice
+            if dice is None or h is None:
+                return 1.0
+            return 1.0 + COBERTURA_DICE * _lim((float(h @ dice) - DICE_BASE) / DICE_ESCALA, 0.0, 1.0)
         l = dur_f / float(self.fps)
         if foto:
             mejor = None
@@ -1350,7 +1450,7 @@ class Planificador:
                 if repetida(hf):
                     continue
                 it = f.get("ia_tomas") or {}
-                sc = cerca(dt) * (1.0 + COBERTURA_PARECIDO * parecido(hf)) * \
+                sc = cerca(dt) * (1.0 + COBERTURA_PARECIDO * parecido(hf)) * lo_dicho(hf) * \
                     self.nota_bella((it.get("nota") or [None])[0]) * (1.0 + 0.2 * bool(f.get("prota")))
                 if mejor is None or sc > mejor[0]:
                     mejor = (sc, f)
@@ -1386,7 +1486,7 @@ class Planificador:
                 hv = self.clip_en(v, x + l / 2.0)
                 if repetida(hv):
                     continue
-                sc = pt * cerca(dt) * (1.0 + COBERTURA_PARECIDO * parecido(hv))
+                sc = pt * cerca(dt) * (1.0 + COBERTURA_PARECIDO * parecido(hv)) * lo_dicho(hv)
                 if mejor is None or sc > mejor[0]:
                     mejor = (sc, v, x)
         if mejor is None:
@@ -1394,6 +1494,39 @@ class Planificador:
         p = self._pieza(mejor[1], mejor[2], dur_f)
         p["cobertura"] = True
         return p
+
+    @staticmethod
+    def lo_que_dice(v, a, b):
+        """Lo que se dice en la toma v entre a y b s (las oraciones de la transcripcion), o «»."""
+        out = []
+        for pa in v.get("pasajes") or []:
+            for o in pa.get("oraciones") or []:
+                if len(o) > 3 and o[1] > a and o[0] < b:
+                    out.append(str(o[3]))
+        return " ".join(out).strip()
+
+    _dice_cache = {}
+
+    def huella_dice(self, texto):
+        """(2-dic, Plotline) La huella de CLIP de lo que se VE en lo que se dice (LO_QUE_SE_VE), o None si no se dice
+        nada que se pueda ver o CLIP no esta."""
+        import re as _re
+        t = (texto or "").lower()
+        frases = [en for pat, en in LO_QUE_SE_VE if _re.search(pat, t)]
+        if not frases:
+            return None
+        clave = tuple(frases[:3])
+        if clave in Planificador._dice_cache:
+            return Planificador._dice_cache[clave]
+        vec = None
+        tabla = _vectores_lo_que_se_ve()
+        m = [tabla[f] for f in clave if f in tabla]
+        if m:
+            import numpy as np
+            vec = np.mean(np.stack(m), axis=0)
+            vec = vec / max(1e-6, float(np.linalg.norm(vec)))
+        Planificador._dice_cache[clave] = vec
+        return vec
 
     @staticmethod
     def ia_tramos(v, n):
@@ -1860,8 +1993,10 @@ class Planificador:
                     hora = None
                 q = self._otra_camara(v, t, d)
                 if q is None:
+                    self.dice = self.huella_dice(self.lo_que_dice(v, t - 3.0, t + d_s + 3.0))
                     q = self.cobertura(v.get("momento"), hora, ref, d, foto=foto_primero) or \
                         self.cobertura(v.get("momento"), hora, ref, d, foto=not foto_primero)
+                    self.dice = None
                     foto_primero = not foto_primero
                 if q is None:
                     q = self._apoyo_cercano(v, hora, d)
@@ -2034,7 +2169,9 @@ class Planificador:
             # (propuesta 3, multicamara) primero OTRA CAMARA en el mismo instante (en sincronia con la voz)
             nueva = self._otra_camara(v, t - EN_VIVO_CORTE_S / 2.0, d)
             if nueva is None:
+                self.dice = self.huella_dice(self.lo_que_dice(v, t - 4.0, t + 4.0))
                 nueva = self.cobertura(v.get("momento"), hora, ref, d, foto=False)
+                self.dice = None
             if nueva is not None and nueva.get("item") is v:      # la misma toma, otra parte: no
                 nueva = None
             if nueva is None:
@@ -2837,6 +2974,34 @@ def _lejos_golpe(g, b, uno):
 
 def _lim(x, a, b):
     return max(a, min(b, x))
+
+
+def _sin_querer(nit, luz, pan, tem):
+    """{indice de medio segundo} que la camara hizo sin querer a media toma (ver SACUDIDA_X): un tiron contra el
+    temblor de la propia toma, la luz que se acomoda (exposicion) o el enfoque que busca."""
+    n = min(len(nit), len(luz), len(pan), len(tem))
+    if n < 8:
+        return set()
+    t_med = _mediana(tem[:n])
+    mov = [math.hypot(pan[k][0], pan[k][1]) for k in range(n)]
+    out = set()
+    for i in range(n):
+        if tem[i] > max(SACUDIDA_X * t_med, SACUDIDA_MIN):
+            out.update((i - 1, i, i + 1))
+        if 3 <= i <= n - 4:
+            a, b = luz[i - 3], luz[i]
+            if abs(b - a) >= LUZ_ACOMODA and all((luz[k + 1] - luz[k]) * (b - a) >= 0 for k in range(i - 3, i)) \
+                    and all(mov[k] <= ARRANQUE_PAN for k in range(i - 3, i + 1)) \
+                    and max(luz[i:i + 4]) - min(luz[i:i + 4]) <= LUZ_QUIETA:
+                out.update(range(i - 3, i + 1))
+        if 2 <= i <= n - 3:
+            w = nit[i - 2:i + 3]
+            mx = max(w)
+            caidas = [k for k in range(1, 4) if w[k] < FOCO_BUSCA * mx and w[k] <= w[k - 1] and w[k] <= w[k + 1]]
+            if len(caidas) >= 2 and all(mov[k] <= ARRANQUE_PAN and tem[k] <= max(2 * t_med, 1.0)
+                                        for k in range(i - 2, i + 3)):
+                out.update(range(i - 2, i + 3))
+    return {i for i in out if 0 <= i < n}
 
 
 def _mediana(xs):
@@ -4509,6 +4674,10 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
             break
     primera = next((z for z in ZONAS if z in de_zona), None)
     ultima = next((z for z in reversed(ZONAS) if z in de_zona), None)
+    # (2-dic, la persona: «aprende de Plotline, aplica todo») en una película de bodas la historia ABRE en una frase
+    # («cold open on a line»): en 15/30 la frase de apertura va al empezar el resumen, justo después de las fotos, no
+    # después, sobre el maquillaje
+    abre = "APERTURA" if largo_v and "APERTURA" in de_zona else primera
     papeles, orden = {}, list(range(len(pool)))
     if largo_v and len(pool) >= 3:
         g = None
@@ -4574,7 +4743,7 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
             break
         _, it, tipo, a, b, mom, ors, texto = pool[i]
         papel = papeles.get(i, "historia")
-        zona = primera if papel == "apertura" else ultima if papel == "cierre" else mom
+        zona = abre if papel == "apertura" else ultima if papel == "cierre" else mom
         if zona not in de_zona:
             continue
         z = de_zona[zona]
@@ -5267,6 +5436,7 @@ def cubrir_voces(voces, zonas, plan, fps):
         except Exception:
             hv = None
         ref = plan.clip_en(v["item"], (v["ini"] + v["fin"]) / 2.0)
+        plan.dice = plan.huella_dice(v.get("texto") or plan.lo_que_dice(v["item"], v["ini"], v["fin"]))
         ini = _inicios(piezas, z0)
         foto_toca, hubo_foto = True, False
         for k, p in enumerate(piezas):
@@ -5304,12 +5474,18 @@ def cubrir_voces(voces, zonas, plan, fps):
             else:
                 n_v += 1
             foto_toca = nueva["tipo"] != "foto"
+        plan.dice = None
         if v.get("papel") == "ambiente":                 # el sonido es de la toma, no hay a quien enfocar la boca
             for p in piezas:
                 if p.get("item") is v["item"] and p.get("habla"):
                     p.pop("habla", None)
                     p["ambiente"] = True
     return n_f, n_v
+
+
+RESPIRO_TIPOS = ("VOTOS", "DECLARACION")
+RESPIRO_PUNTAJE = 0.85
+RESPIRO_GRANDE_S = 6.0        # s solo con música tras una frase grande (las demás: 3 s)
 
 
 def ubicar_voces(voces, zonas, plan, fps):
@@ -5385,7 +5561,10 @@ def ubicar_voces(voces, zonas, plan, fps):
                     _partir_habla(v, piezas, z0, k, plan, fps)
                     break
             _cortes_en_pausas(v, piezas, z0, largo, fps)
-            libre = v["pos"] + largo + int(3.0 * fps)
+            # (2-dic, Plotline: «holds the pause after a big line») tras los votos, el «los declaro» o una frase muy
+            # emotiva, unos segundos SOLO con la música antes de la siguiente voz: el momento respira
+            grande = v.get("tipo") in RESPIRO_TIPOS or float(v.get("puntaje") or 0.0) >= RESPIRO_PUNTAJE
+            libre = v["pos"] + largo + int((RESPIRO_GRANDE_S if grande else 3.0) * fps)
             puestas.append(v)
     return puestas
 
@@ -7178,7 +7357,20 @@ def main():
         plan = Planificador(items, fps)
         planes = []
         largo_planos = factor_planos()
+        try:                                     # (2-dic, Plotline «Your style») tus videos terminados: tu ritmo
+            est = _modulo("estilo")
+            est.aprender(print, tope_s=est.MEDIR_AL_ARMAR_S)
+        except Exception as ex:
+            est = None
+            aviso("tu estilo: no se pudo leer (%s)" % ex)
         for k, (ver, tpl) in enumerate(pendientes):
+            if est is not None:
+                try:
+                    ver, dicho = est.ajustar(ver, VERTICAL)
+                    if dicho:
+                        print("%s: %s" % (ver["sufijo"], dicho))
+                except Exception as ex:
+                    aviso("%s: tu estilo no se aplicó (%s)" % (ver["sufijo"], ex))
             if abs(largo_planos - 1.0) > 0.01:          # (18-nov) el slider «Cuántas tomas» de «Qué entra al video»
                 ver = dict(ver, corte=tuple(x * largo_planos for x in ver["corte"]),
                            apertura=tuple(x * largo_planos for x in ver["apertura"]))

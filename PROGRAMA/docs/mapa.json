@@ -99,7 +99,11 @@
    "RENDER SIEMPRE (2-dic, la persona: «dejarlo activo siempre y elimínalo», del interruptor «Renderizar al terminar»): ya no está en Ajustes (_datos_ajustes, _acciones_ajustes, Ajustes.qml); ch_render queda por dentro siempre encendido y _guardar escribe renderizar=True (un «no» guardado antes ya no vale). Solo sin espacio en el disco se puede elegir «Armar sin renderizar».",
    "CANCELAR AL MOMENTO (2-dic, la persona: «al cancelar el trabajo no lo cancela de inmediato»): el armado se paraba recién en su siguiente paso (minutos en una llamada larga). Ahora _cancelar da CANCELAR_S = 3 s y _cortar_trabajo termina el proceso del armado (y lo suyo: ffmpeg, IA, vigía; nunca DaVinci) y, en un hilo, motor.parar_render detiene el render de DaVinci. Cerrar con un armado hace lo mismo (antes esperaba 30 s escondida); _cerrar_ya a los 11 s si aún no salió."
   ],
-  "detalle": "El boton GO hace todo: analizar, armar en DaVinci, renderizar, masterizar, abrir carpeta"
+  "detalle": "El boton GO hace todo: analizar, armar en DaVinci, renderizar, masterizar, abrir carpeta",
+  "vigente": [
+   "**Avisos sonoros** (2-dic): al terminar «pling» + voz «Proyecto terminado»; al fallar «dun dun» + voz «Por favor, revisa un error», repetido cada 2 min (la persona: «cada 2 minutos hasta que yo vuelva») hasta que se atiende o empieza otro trabajo; con cada aviso, la notificación de Windows (`_notificar_sistema`, QSystemTrayIcon: tocarla trae la ventana) y el botón de la barra parpadeando (`QApplication.alert`); el popup de error ofrece «Continuar el armado» (si quedó a medias), «Ver el registro» y «Entendido» (`avisos_sonoros.py`, `trailer_xv._aviso_sonoro`); antes de sonar, el volumen del equipo sin silencio y al 30 % (`avisos_sonoros.VOLUMEN_AVISO`, la persona: «al 30 % cada aviso»; `volumen.py`, Core Audio con ctypes). Los WAV en `recursos/avisos` (`herramientas/hacer_avisos.py` + `voz_winrt.ps1`, voz de Windows es-MX). `TRAILER_AVISOS=0` los calla.",
+   "**Continuar** (1.9.40): un armado cortado (programa, DaVinci o PC apagada) queda en `armado_en_curso.json` (`motor.leer_pendiente`); al abrir se ofrece seguir (`_ofrecer_continuar`, `continuar=True`): no rehace el proyecto del evento, salta lo armado y renderizado. Versión por versión (2-dic): cada una que termina se guarda en DaVinci y se anota («versiones», `build_trailers.YA_HECHAS`): al continuar sigue la siguiente, no rehace las del mismo formato."
+  ]
  },
  {
   "id": "inicio-escena",
@@ -472,6 +476,7 @@
   ],
   "detalle": "Animaciones 1.6.0 hechas en Higgsfield (Kling 3.0): astrolabio vivo (reposo, despertar, trabajo, hecho, dormir), cielo que fluye, bodegon de Ajustes; fundido entre paginas, luz en el titulo, pasos, versiones y Linea del dia vivos, vista previa de Textos con zoom lento, brillo al pasar el raton",
   "vigente": [
+   "**Fluidez** (`mapa id=animaciones`, `id=arranque`): animar a 60 c/s por tiempo (`piezas.CUADRO_MS`); nada repinta la ventana entera salvo el cielo (20 c/s). Medir lo nuevo con `herramientas/medir_fluidez.py` (equipo tranquilo). Ventana con `setSwapInterval(0)` y nacida en RHI (`_ancla_rhi`); sin filtros de eventos globales (bordes = `BordeVentana`); QML por partes; disco en hilos. Nunca `QApplication.setStyleSheet` después de abrir (la hoja va en la ventana, `_hoja()`), ni sonido (`vistas_ajustes._hilo_sonido`) ni `QGraphicsOpacityEffect` sobre piezas grandes en el hilo de la ventana (`Popup._congelar`); avisos de tamaño pendientes en reposo (`_preparar_fotos`).",
    "Regla: todo anima por TIEMPO a 60 c/s (`piezas.CUADRO_MS`); relojes de piezas solo a la vista (`@piezas.reloj_a_la_vista`); páginas QML con `activa`/`entro()` y bucles infinitos solo con `activa` y sin `quieto`.",
    "Sin freno: `piezas.en_uso` = ventana visible y no minimizada (foco y ratón ya no frenan; `TRAILER_FRENAR_REPOSO=1` vuelve a REPOSO_S 20 s); `timeBeginPeriod(1)` (`TRAILER_RELOJ_FINO=0`) y sin EcoQoS.",
    "Fondo: `Cielo` pinta quieto `recursos/fondo_app.jpg` (negro, luz carbón al centro) en todas; el Inicio lleva el MOSAICO (`Nebulosa.qml` sin shader, 33 fotos, columnas a -7°) a 30 c/s; 0 minimizada, trabajando o fuera.",
@@ -553,7 +558,10 @@
    "SIN «INTERFAZ VIEJA» AL ABRIR (2-dic, la persona: «sigue saliendo la interfaz vieja en algunas partes o unos segundos y luego vuelve a la nueva»; VISTO grabando la ventana real cuadro a cuadro, scratch Guion en TRAILER_MEDIR_FLUIDEZ): (1) la barra de abajo vieja (azul verdosa) se veía hasta que entraba la QML a los ~0,7 s: ahora la vieja nace escondida guardando su sitio (_barra_vieja_oculta) y vuelve solo si QML no carga; (2) la ventana nacía con la escala de fábrica 0,605 y a los ~300 ms se re-escalaba (setUpdatesEnabled(False) mientras se re-aplicaba la hoja: un cuadro gris entero y todo saltaba): _escala_al_abrir calcula la escala con la cuenta de _tam_inicial ANTES de crear la ventana (luego _escalar no hace nada); (3) el mosaico del Inicio entraba fundiéndose desde oscuro (la luz bajaba de 45 a 30 medio segundo): en Nebulosa.qml yaVisto se enciende con Qt.callLater; (4) al entrar una página QML se veía un instante la barra de desplazamiento (raya blanca a la derecha): apagada 450 ms en _cambiar_pagina. La página «Material» sigue con el diseño viejo pero su pestaña está escondida (no se llega).",
    "PÁGINAS QML CON EL ARMADO EN MARCHA (1.9.62, 2-dic, la persona: «muchos bugs o trabones la interfaz en el armado y al terminar»; registro: ventana trabada 9,6 s y 6,4 s en _pagina_a_qml/requestPixmap con el armado recién empezado y el equipo a tope). _siguiente_qml ya no arma las páginas que no se ven mientras hay un armado (reintenta cada 3 s; la pestaña tocada se arma al tocarla) ni en los 8 s después de terminar (_fin_trabajo_t). Y barra_qml.PaginaQML._accion pasa el QJSValue a dict (toVariant): el interruptor de Ajustes daba «'QJSValue' object is not subscriptable»."
   ],
-  "detalle": "Abrir sin tiempo de carga y con fluidez: sin portada (la persona no la quiere), fuentes (una familia, sin simbolos de reserva, hilo por ctypes), numpy/Pillow al primer uso, linea del dia y cielo guardados, tiempos con TRAILER_TIEMPOS"
+  "detalle": "Abrir sin tiempo de carga y con fluidez: sin portada (la persona no la quiere), fuentes (una familia, sin simbolos de reserva, hilo por ctypes), numpy/Pillow al primer uso, linea del dia y cielo guardados, tiempos con TRAILER_TIEMPOS",
+  "vigente": [
+   "**Arranque:** UN solo motor QML para todas las piezas (`barra_qml.motor_qml`); las fuentes de reserva se preparan en el hilo «fuentes» ANTES de mostrar la ventana (con la ventana a la vista la trababan 0,6 s); nada de `import numpy` al abrir (`chequeo` usa `find_spec`). UNA familia de fuente; al abrir ningún símbolo que Segoe UI no traiga (✓ ☰ ✕ ▶ ⤓ ⚠ ✎, emojis); nada pesado antes de la ventana (numpy, Pillow, lecturas grandes)."
+  ]
  },
  {
   "id": "material",
@@ -677,7 +685,10 @@
    "(1.5.7) reenlazar sigue nombres.json (nombres_de_hoy) y ReplaceClip; boton «Nombres originales» = restaurar_nombres.",
    "(2-dic) Volver a soltar las MISMAS carpetas de un evento terminado (para rearmarlo) ya no empieza uno nuevo (_mismo_material): antes archivar_material borraba el nombre y las carpetas («siempre se borra el nombre y se pierde el material»)."
   ],
-  "detalle": "Suelta la carpeta y listo: se usa DONDE ESTA (sin copiar), se une al mismo evento, sus archivos se renombran en su sitio con tipo y momento (nunca se borra nada); nuevo evento solo si el anterior ya termino"
+  "detalle": "Suelta la carpeta y listo: se usa DONDE ESTA (sin copiar), se une al mismo evento, sus archivos se renombran en su sitio con tipo y momento (nunca se borra nada); nuevo evento solo si el anterior ya termino",
+  "vigente": [
+   "**Soltar:** la carpeta se usa DONDE ESTÁ (`estado.carpetas`, `rutas.fuentes()`); al armar sus archivos se renombran en su sitio (`VIDEO HORIZONTAL 001 (CEREMONIA).MP4`, `DRON 001 (FIESTA).MP4`, `FOTO 003 (MAQUILLAJE).JPG`; nombres viejos en `datos/analisis/nombres.json`). NUNCA se borra ningún archivo. Otra carpeta se une al evento; solo si el evento ya terminó empieza uno nuevo."
+  ]
  },
  {
   "id": "rutas",
@@ -864,23 +875,31 @@
    "PROGRAMA/interfaz/trailer_xv.py"
   ],
   "simbolos": [
-   "python_earshot",
-   "estado",
-   "escuchar",
-   "revisar_audio",
-   "falta",
+   "CLAP_BUSCAR",
+   "CLAP_VALOR",
+   "HUECO_FINAL_S",
    "_oir",
-   "emocion",
-   "marcar",
    "_revisar_oido",
-   "HUECO_FINAL_S"
+   "clap_activo",
+   "emocion",
+   "escuchar",
+   "estado",
+   "falta",
+   "marcar",
+   "mezclar_clap",
+   "python_earshot",
+   "revisar_audio"
   ],
   "notas": [
    "(17-nov) earshot vive en su Python (uv tool install); oido.py le escribe un ayudante (datos/oido) que carga el AST una vez. ffmpeg por tuberia, sin la cache de audio de earshot. Corre en un hilo mientras la IA mira (CPU vs GPU). Boda: aplauso real 0,68; Crowd 0,3 en toda la pista (no cuenta). Nunca descarta tomas.",
    "(17-nov) En Windows, si un hilo lee la tuberia de entrada, crear un proceso que la herede se traba: el ayudante vigila el PID del programa (no lee stdin) y ffmpeg va con stdin=DEVNULL. revisar_audio va con numpy en el programa: solo clics sueltos (un sintetizador daba 70 seguidos).",
-   "HUECO HASTA EL FINAL (2-dic): revisar_audio descartaba los silencios que llegaban al final (cola del logo) y la Plantilla 3, muda 153 s desde el minuto, salió «sin clics, huecos ni saturación». Ahora una cola de más de HUECO_FINAL_S (6 s) sí es un hueco: «1 hueco de silencio (1:00, 154.1 s)»."
+   "HUECO HASTA EL FINAL (2-dic): revisar_audio descartaba los silencios que llegaban al final (cola del logo) y la Plantilla 3, muda 153 s desde el minuto, salió «sin clics, huecos ni saturación». Ahora una cola de más de HUECO_FINAL_S (6 s) sí es un hueco: «1 hueco de silencio (1:00, 154.1 s)».",
+   "EL OÍDO NUEVO (CLAP) (2-dic, «usa earshot… cada proyecto es diferente»). MEDIDO: AST no oyó nada en la boda 14-nov (88 tomas, aplausos 0,07 como mucho) ni en el XV 21-nov (0,09). CLAP en el XV 21-nov: gritos al partir el pastel, aplausos en la bendición, risas en el maquillaje (vistos en los cuadros); en el maquillaje de la boda, «no match» a aplausos (no inventa). Con la caché de embeddings, 26 tomas en 32 s; sin ella ~6 min. Resultado: aplausos en 3, vítores en 15, risas en 13 tomas (antes 0). Su «find» da z relativo a la toma pero el veredicto sí sirve. earshot `describe` de la ceremonia 070 (66-76 s) dijo música + pasos: por eso «plausible» pesa poco y el ambiente solo pone «strong»."
   ],
-  "detalle": "Oido (earshot, opcional): escucha cada toma (aplausos, vitores, risas, llanto, habla, musica, campanas) para la emocion del armado y revisa clics, huecos y saturacion del audio final (marcadores amarillos)"
+  "detalle": "Oido (earshot, opcional): escucha cada toma (aplausos, vitores, risas, llanto, habla, musica, campanas) para la emocion del armado y revisa clics, huecos y saturacion del audio final (marcadores amarillos)",
+  "vigente": [
+   "**Dos oídos** (2-dic, la persona: «usa earshot para los videos y armados, porque cada proyecto es diferente»): el de AudioSet (AST, ventanas de 8 s cada 4 s) y el **oído nuevo CLAP** de earshot 1.0 (`oido.oir_clap` en el ayudante: `api.find` de «people applauding», «crowd cheering and shouting», «people laughing», 3 mejores momentos por toma con su veredicto). Lo «strong» vale 0,6 y lo «plausible» 0,3 en las series (`mezclar_clap`; lo de AST queda en «sin_clap»): la emoción del armado (`build_trailers.emocion`) y el ambiente real (`ambiente.fuerza`, solo desde 0,4 = solo «strong») lo usan sin cambiar nada más. `CLAP_V`; una toma con AST al día solo pasa por CLAP (`solo_clap`). La 1.ª vez baja su modelo (~600 MB, con «vivo» cada 5 s para el vigía); sin él, 2 intentos y se sigue con AST. El audio que earshot decodifica (cientos de MB por toma) se borra al terminar cada toma (`_limpiar_decodificado`). Modo liviano o `TRAILER_CLAP=0`: sin CLAP."
+  ]
  },
  {
   "id": "resolve",
@@ -1001,88 +1020,96 @@
    "velocidad"
   ],
   "archivos": [
-   "PROGRAMA/armado/build_trailers.py",
-   "PROGRAMA/armado/estabilizar.py",
-   "PROGRAMA/armado/profundidad.py",
-   "PROGRAMA/armado/encuadre.py",
    "PROGRAMA/armado/armar_ref.py",
-   "PROGRAMA/interfaz/qml/Trailers.qml",
-   "PROGRAMA/armado/plantilla_ref.py"
+   "PROGRAMA/armado/build_trailers.py",
+   "PROGRAMA/armado/encuadre.py",
+   "PROGRAMA/armado/estabilizar.py",
+   "PROGRAMA/armado/estilo.py",
+   "PROGRAMA/armado/plantilla_ref.py",
+   "PROGRAMA/armado/profundidad.py",
+   "PROGRAMA/interfaz/qml/Trailers.qml"
   ],
   "simbolos": [
-   "describir_chico",
-   "estructura",
-   "_momentos_de_estructura",
-   "anotar_usos",
-   "usos_ref",
-   "Planificador",
-   "VERSIONES",
-   "_serie",
-   "_sin_repetidas",
-   "al_ritmo",
-   "colocar",
-   "main",
-   "momento_en",
-   "transiciones",
-   "zonas_de",
-   "vista",
-   "parte_buena",
-   "mismo_encuadre",
-   "_rellenar_fotos",
-   "_rellenar_dron",
-   "_parecidas",
-   "separar",
-   "zona",
-   "foto_final",
-   "heroe",
-   "marcar_efectos",
-   "marcar_acercados",
-   "repartir_zonas",
-   "capacidad_f",
-   "multicamara",
-   "ia_tramos",
-   "lo_que_ve",
-   "_enfoque_evento",
-   "_cuadro_malo",
-   "_luz_pieza",
-   "enfoque_cine",
-   "_centrar_aereo",
-   "quien_habla",
-   "_por_la_boca",
-   "HABLA_MAX_TOMA",
-   "VOZ_ESCENA_PARTE",
-   "ZOOM_HABLA_MAX",
    "CARA_HABLA",
-   "el_sacerdote",
    "CARA_HABLA_SEGURA",
-   "FINAL_NOVIOS_S",
-   "_de_cabeza",
    "FINAL_NOVIOS_MAX",
-   "material_f",
-   "_reusar",
-   "_momento_vecinas",
+   "FINAL_NOVIOS_S",
+   "HABLA_MAX_TOMA",
+   "LO_QUE_SE_VE",
+   "MAX_USOS_TOMA",
    "PREPARATIVOS_DUDOSOS",
    "PREPARATIVOS_VISTOS",
-   "MAX_USOS_TOMA",
-   "marcar_rampas",
-   "poner_rapido",
-   "SPEED_RAMP",
+   "Planificador",
+   "Planificador.huella_dice",
+   "Planificador.lo_que_dice",
    "RAMPAS_POR_VERSION",
-   "poner_lento",
-   "_mover_corte",
-   "armar_ref.parecerse",
-   "armar_ref.puntos_parecido",
-   "plantilla_ref.tipos_de_plano",
-   "plantilla_ref._mirar_plano",
-   "emocionar",
-   "_emocion_tramo",
-   "_hueco_detalle",
-   "_gente",
+   "RESPIRO_GRANDE_S",
+   "SPEED_RAMP",
+   "VERSIONES",
+   "VOZ_ESCENA_PARTE",
+   "ZOOM_HABLA_MAX",
+   "_centrar_aereo",
+   "_cuadro_malo",
+   "_de_cabeza",
    "_elegir_lentos",
+   "_emocion_tramo",
+   "_enfoque_evento",
+   "_gente",
+   "_hueco_detalle",
+   "_luz_pieza",
+   "_momento_vecinas",
+   "_momentos_de_estructura",
+   "_mover_corte",
+   "_parches_vivo",
+   "_parecidas",
+   "_parte_tapada",
+   "_por_la_boca",
+   "_rellenar_dron",
+   "_rellenar_fotos",
+   "_reusar",
+   "_serie",
+   "_sin_querer",
+   "_sin_repetidas",
    "_tapar_vivo",
    "_tramos_vivo_completo",
-   "_parches_vivo",
-   "_parte_tapada"
+   "al_ritmo",
+   "anotar_usos",
+   "armar_ref.parecerse",
+   "armar_ref.puntos_parecido",
+   "capacidad_f",
+   "colocar",
+   "describir_chico",
+   "el_sacerdote",
+   "elegir_voces",
+   "emocionar",
+   "enfoque_cine",
+   "estructura",
+   "foto_final",
+   "heroe",
+   "ia_tramos",
+   "lo_que_ve",
+   "main",
+   "marcar_acercados",
+   "marcar_efectos",
+   "marcar_rampas",
+   "material_f",
+   "mismo_encuadre",
+   "momento_en",
+   "multicamara",
+   "parte_buena",
+   "plantilla_ref._mirar_plano",
+   "plantilla_ref.tipos_de_plano",
+   "poner_lento",
+   "poner_rapido",
+   "quien_habla",
+   "repartir_zonas",
+   "separar",
+   "transiciones",
+   "ubicar_voces",
+   "usos_ref",
+   "vista",
+   "zona",
+   "zonas_de"
   ],
   "notas": [
    "(26-nov, tarde) AEREAS, FOTOS, COLOR Y NITIDEZ (la persona: «hay tomas aéreas que no enfocan bien a lo principal, es un grave error... si hay fotos agrega 1 o 3 fotos al video de plantillas; si no hay fotos no agregues... colores más vivos... mejora la nitidez»). AEREAS: encuadre.PROMPT_AEREO pide ahora LA GENTE primero (novios, festejada; luego grupo, mesas, pista) y el edificio solo si no se ve a nadie, con la caja ajustada (antes elegia el edificio entero = «nada que centrar» y la franja 9:16 quedaba en una pared); memoria nueva TIPO_AEREO «aereo2»; cuando la IA no ve nada guarda «nada» y encuadre.aereo_vacio lo dice: armar_ref._poner_dron pide la siguiente aerea (hasta 4) y _centrar_aereo, si en el medio no hay nada claro, mira a -30 % y +30 % del plano. VISTO: la aerea que abre (DRON 001, el balcon) sigue siendo una pared con sillas: la novia sale del cuadro en los primeros cuadros; el tramo lo elige Planificador.dron_clave, que no sabe de eso: FALTA elegir el tramo de la aerea por donde esta la gente. FOTOS: armar_ref._elegir_fotos pone 1 (plantilla de hasta 6 planos), 2 (hasta 14) o 3, solo si el evento trae FOTOS de verdad (las CAPTURAS de la intro no cuentan: visto, al principio las tomaba), nitidas, sin quemar, del formato de la plantilla (9:16: solo verticales), primero retratos de la festejada, repartidas, nunca en el primer plano ni el ultimo ni sobre una aerea, distintas en cada plantilla (_VARIEDAD[fotos]); van quietas (sin zoom) llenando su hueco. SIN PROBAR con un evento que traiga fotos (la boda de prueba no trae). COLOR: build_trailers.VIVEZA 1,10 sobre la saturacion de cdl_para, tope SAT_TOPE_VIVO 1,12: CAMBIA la regla «la saturacion nunca pasa la de camara» porque lo pidio la persona. NITIDEZ: ruido.NITIDEZ sube un 30 % en tomas limpias (N1 0,55 -> 0,72, N2 0,45 -> 0,58, N3 0,32 -> 0,38, N4 0,20 -> 0,22) y TOPE_NITIDEZ 0,035 -> 0,045. El Ultra Sharpen y el ruido propios de DaVinci NO se pueden activar por la API: solo con un grado guardado (ruido.drx, Ajustes). NO HECHO: enderezar tomas un poco torcidas (no hay medida fiable del horizonte) y mejoras de estabilidad.",
@@ -1144,7 +1171,9 @@
    "(1.9.58, 2-dic, segunda vuelta del de 30 min de la boda 14-nov) HUELLAS PERDIDAS: huellas_tomas.json (CLIP de cada toma) ya no tenía los videos de esa boda (quedaban los de otros eventos) e ia_tomas.falta() la daba por mirada: al rearmar, variar_por_imagen no veía nada igual. Ahora falta() también pide mirar lo que no tiene su huella (ia_tomas._tiene_huella). Y el tope del MISMO sujeto en toda la versión se reconoce desde VARIEDAD_SUJETO_CLIP 0,82 (los ángulos distintos del vestido colgado daban 0,83-0,87) con SUJETO_MAX 15min 3 / 30min 4. MEDIDO con storyboard (datos aparte, sin DaVinci): antes la 070 10 veces seguidas al piso; ahora ninguna toma dos veces seguidas, ≤ 3 usos por toma, orden preparación → ceremonia → fiesta; fotos 15 % en maquillaje, 49 % ceremonia, 57 % fiesta (solo había 8,6 min de video bueno de la fiesta); 48 cambios por imagen distinta. Queda algo de decoración repetida en la preparación (casi todo su video es decoración).",
    "MÁS AL RITMO (1.9.58, 2-dic, la persona: «mejora el armado y más al ritmo de la música»; MEDIDO en el de 30 min de la boda 14-nov: 178 de 220 cortes al golpe). al_ritmo: cada corte se mueve hasta UN golpe de distancia (el espacio entre golpes de ahí, ≤ RITMO_TOL_MAX_S 0,8 s; antes 0,5 s fijos) y el «uno» del compás pesa más (COMPAS_VENTAJA 0,6 -> 0,45). Probado con canciones simuladas (scratch probar_ritmo.py, 86 cortes): a 100 lpm igual (100 % en golpe, «uno» 38 -> 42 %); con un golpe cada 1,25 s (romántica) 90 -> 100 % en golpe y «uno» 21 -> 30 %.",
    "FOTOS DE OTRO MOMENTO (1.9.58, 2-dic, la persona: «las fotos no coinciden con el momento»): _rellenar_fotos deja fuera la foto que CLIP (ia_tomas «mom») ve claramente de otro momento (`_foto_de_otro_momento`: el del capítulo < 0,12 y otro > 0,65). MEDIDO en la boda 14-nov: CLIP separa bien la preparación, pero entre ceremonia y fiesta duda (~0,5/0,5): ahí manda la hora.",
-   "(2-dic) Plan sin DaVinci del de 1 min de la boda 14-nov con la canción: fotos hasta 2,0 s · maquillaje hasta 11,2 · iglesia hasta 20,6 · fiesta loca desde 26,7 (el golpe más cercano a 27; corte justo ahí). Esa boda casi no tiene tomas de baile: salían pastel y letreros; de ahí _tramo_de (buscar baile/vals en toda la fiesta)."
+   "(2-dic) Plan sin DaVinci del de 1 min de la boda 14-nov con la canción: fotos hasta 2,0 s · maquillaje hasta 11,2 · iglesia hasta 20,6 · fiesta loca desde 26,7 (el golpe más cercano a 27; corte justo ahí). Esa boda casi no tiene tomas de baile: salían pastel y letreros; de ahí _tramo_de (buscar baile/vals en toda la fiesta).",
+   "PLOTLINE (2-dic, «aprende… aplica todo»). Leída su guía (plotline.pro/how-it-works y help/guide: story beats, how it opens, b-roll scan, rough assembly, storyboard, your style, multicam cut as). El programa ya hacía casi todo en 15/30: corte J y L, reacciones con la otra cámara, apertura y cierre con la voz, momentos en vivo, votos limpios. Faltaba: (1) b-roll «usable» (accidentes de cámara a media toma, temblor relativo). MEDIDO en la boda 14-nov: 96 tirones de 4981 medios segundos (vistos: la cámara reacomodándose), 1 luz, 1 enfoque. (2) cold open: la apertura al empezar el resumen. (3) «holds the pause after a big line». (4) b-roll por lo que se dice. MEDIDO con 150 fotos de la boda: «anillos» trae la mano con el anillo y 2 cajas de anillos, «pastel» los pasteles, «baile» la pista, «beso» 3 besos; parecido 0,21-0,24 contra 0,13-0,18 lo común (DICE_BASE 0,18, DICE_ESCALA 0,06). (5) your style. No se tomó: guion con IA en la nube, enlaces de revisión, multicámara (ya hay la del programa).",
+   "«VA MUY TRABADO» (1.9.65, 2-dic): Planificador.huella_dice pedía el texto a CLIP con _modulo(\"ia_tomas\") = un módulo NUEVO en cada llamada, con su propio motor: cada frase distinta abría un motor_clip.py y nunca se cerraba. VISTO en el preanálisis: 5 motores en la ventana (2,6 GB cada uno) + Gemma; «solo 0,3 GB de video libres». Arreglo (1.9.66): _vectores_lo_que_se_ve calcula las 25 descripciones UNA vez con el ia_tomas de siempre (usar/soltar: se apaga solo) y las guarda en DATOS/analisis/lo_que_se_ve_clip.json (por modelo); luego 0,01 s sin motor. REGLA: en build_trailers nunca _modulo(\"ia_tomas\") (estado del motor por módulo): siempre import ia_tomas."
   ],
   "detalle": "Armado de cada version: duplicar plantilla, planificar planos (tomas malas fuera, relleno con dron/fotos, final con foto), zonas por marcador, cortes al ritmo, camara lenta",
   "vigente": [
@@ -1161,7 +1190,8 @@
    "**Variedad por imagen:** nada que se vea igual (CLIP ≥ 0,88) a uno de los 3 planos de antes (`variar_por_imagen`, `armar_ref.variar`); el reparto cuenta fotos y descuenta tomas iguales (`fotos_f`, `_distinto`); un capítulo nunca lleva fotos de otro momento.",
    "**Horizontal: Automático, Con plantilla o las dos** (2-dic, la persona: «seleccioné el armado automático y me está dando el de la plantilla», «no puedo seleccionar ambas»): «Automático» = el programa edita TODAS las duraciones, también la de 3 min (`motor.tres_como_referencia` ya no de fábrica: solo con estado `tres_min_referencia` = True); las dos marcadas (modo «ambos») = las duraciones Y las plantillas elegidas, la Plantilla 2 «denis y iris» como un video más con su nombre de plantilla (`motor.plantilla2_extra`, `_poner_modo_horizontal`). Las plantillas eligen tomas también por imagen (`plantilla_ref.huellas_clip`, `armar_ref._puntos_clip`).",
    "**Calcar la referencia** (misma boda, `armar_ref.calcar`, guardado en `calcar.json`): cada plano, el instante exacto de la toma (CLIP, 0,25 s), su velocidad (normal, lento o speed ramp = dos clips) y el color aprendido de planos iguales (LUT por pares, sin base DCTL ni CDL, sin planos con destello); título donde la referencia tiene texto (`plantilla_ref.textos_de_la_referencia`). Nunca un instante que la IA vio de cabeza, al piso o tapado. Medir con scratch `medir_ref.py`.",
-   "**Estabilizador propio** (`armado/estabilizar.py`, Transform de Fusion con keyframes, zoom mínimo), no `Stabilize()`; comps ANTES del primer render del clip. Magic Mask no se automatiza; Depth Map no se renderiza en un comp de clip (`profundidad.py` apagado)."
+   "**Estabilizador propio** (`armado/estabilizar.py`, Transform de Fusion con keyframes, zoom mínimo), no `Stabilize()`; comps ANTES del primer render del clip. Magic Mask no se automatiza; Depth Map no se renderiza en un comp de clip (`profundidad.py` apagado).",
+   "**Lo de Plotline** (2-dic, la persona: «aprende de este programa, aplica su lógica, todo el proceso»; plotline.pro, guía leída): (1) **lo que la cámara hizo sin querer** a media toma queda fuera (`_sin_querer` en `Planificador.vista`): el tirón contra el temblor de ESA toma (> 3× su mediana y > 1,3: `SACUDIDA_X`), la luz que se acomoda (≥ 0,15 en 1,5 s en un sentido con la cámara quieta y luego quieta: `LUZ_ACOMODA`) y el enfoque que busca (2 caídas < 0,7 en 2,5 s: `FOCO_BUSCA`); lo hecho a mano parejo no pierde. (2) En 15/30 la frase de **apertura abre la película** sobre el resumen (`elegir_voces`: zona «APERTURA», «cold open on a line»); el cierre sigue sobre la última aérea y la imagen final. (3) **Respiro** tras los votos o el «los declaro»: 6 s solo con música antes de otra voz (`RESPIRO_GRANDE_S`, `ubicar_voces`). (4) **La toma de apoyo según lo que se dice** (`Planificador.huella_dice`, `lo_que_dice`, `LO_QUE_SE_VE`: palabras que se ven → descripción en inglés → CLIP; `COBERTURA_DICE` en `cobertura`, bajo cada voz, en las tomas de apoyo de un discurso y en los parches en vivo). (5) **Tu estilo** (`armado/estilo.py`). El sonido natural de cada momento ya lo da el oído nuevo (tema oido)."
   ]
  },
  {
@@ -1828,7 +1858,10 @@
    "(2-dic) El instalador NO instala con un armado en marcha (ArmadoCorriendo: WMI, «--trabajo»; /reference:System.Management.dll en construir.ps1). Con DaVinci abierto en un evento, sus sonidos del programa (_internal\\recursos\\audio) están abiertos y la carpeta no se movía: CopiarEncima copia archivo por archivo y deja los ocupados que no cambiaron.",
    "(2-dic) ACTUALIZAR PySide6 CON PIP (6.12.0 -> 6.12.1, con soxr 1.2.0, narwhals 2.30.0, platformdirs 4.14.9; cryptography se dejo en 50: la usa la licencia): OJO, PySide6/__init__.py lo comparten 4 paquetes (Essentials, Addons, Pdf, WebEngine) y al desinstalar los viejos se BORRA -> «DLL load failed while importing QtCore» y PySide6.__file__ = None (carpeta sin __init__). Arreglo: pip install --force-reinstall --no-deps de Addons, Pdf y WebEngine, luego PySide6 + shiboken6 y AL FINAL Essentials; comprobar los RECORD de pyside6*/shiboken6*.dist-info (0 archivos faltan). Medido despues con medir_fluidez recorrido: sin cambios (paginas y carrusel sin huecos). torch del venv de IA: el «2.15.0» de pip es sin CUDA, no actualizar asi; los motores de CineCaptions son suyos."
   ],
-  "detalle": "Instalador .exe de 1 MB + .dat (abre al instante) como el de CineCaptions: banner animado, PASOS, % y barra; PyInstaller + C#; icono"
+  "detalle": "Instalador .exe de 1 MB + .dat (abre al instante) como el de CineCaptions: banner animado, PASOS, % y barra; PyInstaller + C#; icono",
+  "vigente": [
+   "**Antivirus** (un usuario con Kaspersky: «Trojan.Win32.Generic» por comportamiento): nunca terminar a la fuerza ni tocar procesos de OTROS programas (solo la X) salvo DxO y Retouch4me, y la prioridad alta de DaVinci y de lo propio (2-dic, la persona: «que cierre por completo»; DxO PureRAW vive en la bandeja y no hace caso a la X: `liberar._FORZABLES`), ni abrir PowerShell/consolas para leer el equipo (`equipo.py`: registro de Windows y Toolhelp). El .exe no está firmado: firmarlo es lo que más ayuda (pendiente de comprar el certificado). Con un antivirus de terceros activo, al abrir sale una vez el popup guiado con los pasos de SU excepción (`_aviso_antivirus`, `PASOS_ANTIVIRUS`, estado `antivirus_excepcion`; probar con `TRAILER_PROBAR_ANTIVIRUS=1`)."
+  ]
  },
  {
   "id": "mac",
@@ -1933,7 +1966,10 @@
    "(30-nov) REPORTES CON EL EQUIPO Y VENTANA TRABADA (un usuario con Kaspersky: «Permission denied: TrailerAutomatico.exe» y «va trabado»; la persona: «mejora los reportes de log con más detalles del equipo y la versión»). nucleo/equipo.py: version, instalado o codigo, Windows (11 aunque el registro diga 10), CPU, nucleos, RAM total y libre, tarjetas de video con memoria y driver (registro de Windows), DaVinci instalado (Uninstall, sin el Renderer), antivirus que corren (por sus procesos, ANTIVIRUS), disco libre de datos/salida/material, horas encendido; SIN PowerShell ni consolas (tambien alarman a los antivirus), 50 ms la 1.a vez y 7 ms despues. registro.preparar lo anota en cada sesion (en un hilo); vista_registro._con_equipo lo pone arriba de todo lo copiado («=== REPORTE ===»). registro.vigilar_ventana: la ventana llama latido() cada 0,5 s (QTimer) y un hilo anota «La ventana se trabó» con la pila del hilo de la ventana, RAM libre y antivirus si pasan 3 s, y cuanto duro al volver. _EXPLICA: el Errno 13 sobre TrailerAutomatico.exe = el antivirus bloqueo al programa (agregar excepcion).",
    "(2-dic) Cada paso de cada versión deja su tiempo en el registro («   VIDEO FINAL HORIZONTAL 30 MIN: poniendo 134 planos en la línea de DaVinci en 0:21.») y, si pasa de 30 s, «sigue … (m:ss)…» (build_trailers.fase). Si esos avisos se cortan, el armado está parado DENTRO de una llamada a DaVinci (la API no suelta el GIL)."
   ],
-  "detalle": "Registro en archivo (registro.log), ganchos de errores, faulthandler; donde mirar cuando algo falla"
+  "detalle": "Registro en archivo (registro.log), ganchos de errores, faulthandler; donde mirar cuando algo falla",
+  "vigente": [
+   "**Registro:** cada sesión anota el equipo (`equipo.texto`: versión, Windows, CPU, RAM, video, DaVinci, antivirus, disco) y todo lo copiado lo lleva arriba; `registro.vigilar_ventana` anota en qué estaba la ventana si se congela > 3 s. Arneses en el scratchpad (motor simulado, `grab()` de la ventana real); contra Resolve sin tocar nada `python PROGRAMA/interfaz/trailer_xv.py --seco`; el plan sin DaVinci `python PROGRAMA/herramientas/storyboard.py 1min sb.jpg`; recetas en `mapa id=pruebas`."
+  ]
  },
  {
   "id": "ia-resolve",
@@ -2132,27 +2168,32 @@
   "resumen": "Probar sin gastar: datos aislados, sin DaVinci, grab(), mapa del código",
   "claves": [],
   "archivos": [
-   "PROGRAMA/herramientas/storyboard.py",
-   "PROGRAMA/nucleo/prueba_arrastre.py",
    "PROGRAMA/analisis/oido.py",
-   "PROGRAMA/compilar/windows/construir.ps1",
    "PROGRAMA/compilar/mac/construir_desde_windows.ps1",
-   "PROGRAMA/herramientas/medir_fluidez.py",
-   "PROGRAMA/herramientas/mapa_codigo.py",
+   "PROGRAMA/compilar/windows/construir.ps1",
+   "PROGRAMA/herramientas/bt_suelto.py",
    "PROGRAMA/herramientas/davinci_abierto.py",
+   "PROGRAMA/herramientas/mapa_codigo.py",
+   "PROGRAMA/herramientas/medir_fluidez.py",
+   "PROGRAMA/herramientas/parche.py",
    "PROGRAMA/herramientas/por_que_fallo.py",
-   "PROGRAMA/herramientas/probar_avance.py"
+   "PROGRAMA/herramientas/probar_avance.py",
+   "PROGRAMA/herramientas/storyboard.py",
+   "PROGRAMA/nucleo/prueba_arrastre.py"
   ],
   "simbolos": [
-   "planear",
-   "revisar_audio",
-   "escuchar",
-   "mapa",
-   "conexiones",
-   "grafo",
    "_titulo",
+   "aplicar",
+   "bloques",
+   "cargar",
+   "conexiones",
    "davinci_abierto.conectar",
-   "por_que_fallo.explicar"
+   "escuchar",
+   "grafo",
+   "mapa",
+   "planear",
+   "por_que_fallo.explicar",
+   "revisar_audio"
   ],
   "notas": [
    "(26-nov) STORYBOARD CON FFMPEG 9: la hoja salia negra con solo el ultimo cuadro (el filtro tile se rehace cuando la foto final llega en otro formato de color que los cuadros de video); ahora la hoja se arma con Pillow. La hoja NO gira las tomas con girar = 180 (se ven de cabeza ahi, en DaVinci salen derechas). Receta con datos aislados sobre un evento ya analizado: copiar datos/analisis/*.json a <scratch>/datos/analisis, poner en su estado_programa.json «carpetas» = donde esta el material y metadatos_visibles = false, y correr con TRAILER_DATOS=<scratch>/datos, TRAILER_BASE=<scratch>/datos/trabajo, TRAILER_GEMMA=0 (sin IA no pregunta nada: usa lo guardado), ffmpeg en el PATH: python PROGRAMA/herramientas/storyboard.py 1min sb.jpg --tipo boda --evento NOMBRE (28 s).",
@@ -2173,7 +2214,11 @@
    "(2-dic) La pantalla de avance sin Qt ni DaVinci: python PROGRAMA/herramientas/probar_avance.py (repite un «Renderizar lo editado» de 3 videos y un armado continuado; «OK» o lo que no cuadra).",
    "(2-dic) La pantalla de avance en la ventana REAL sin DaVinci: python PROGRAMA/herramientas/medir_fluidez.py trabajo (con TRAILER_LIBERAR=0 TRAILER_AVISOS=0). Arranca la vista con _arrancar_vista sin lanzar el hilo (QThread.start anulado), mete por w._linea las lineas de renderizar.py (cola, «LISTO:», «Complete <ruta>»), llama _fin + _liberar, hace doble clic de verdad (QTest.mouseDClick sobre la tarjeta) y «Volver al inicio»; deja capturas trabajo_*.png y abiertos.txt (lo que abriria el doble clic: w._reproducir anotado) en datos/fluidez."
   ],
-  "detalle": "Como probar sin gastar tokens: datos aislados (TRAILER_DATOS), armado sin DaVinci (storyboard / exec de build_trailers), ventana real con grab(), oido y audio final, compilar Windows + Mac Apple Silicon"
+  "detalle": "Como probar sin gastar tokens: datos aislados (TRAILER_DATOS), armado sin DaVinci (storyboard / exec de build_trailers), ventana real con grab(), oido y audio final, compilar Windows + Mac Apple Silicon",
+  "vigente": [
+   "**Ahorrar tokens** (2-dic, la persona: «ahorra tokens y mejora todo para no gastar tokens o relectura»): editar sin releer con `herramientas/parche.py <archivo> <cambios|->` (bloques `<<<<` viejo `====` nuevo `>>>>`; `<<<<*` = todas; CRLF o LF da igual; si un bloque falta o se repite, o el .py queda con error, no escribe nada; `--ver` solo mira). Probar funciones de build_trailers sin correrlo ni leerlo: `herramientas/bt_suelto.py` (`bt_suelto.cargar()` con SOLO_DEFINIR y sin DaVinci, 0,3 s; o `python …/bt_suelto.py \"expresión\"`). `mapa id=X` da cada regla vigente CORTA (`vigente N|palabras` la entera); CLAUDE.md deja una línea por regla y la regla entera vive en el vigente de su tema.",
+   "**Probar:** SIEMPRE con `TRAILER_LIBERAR=0`: al abrir, el programa cierra DxO y Retouch4me del todo, TODOS sus procesos (por nombre, por su carpeta y sus hijos: `liberar.de_google_y_claude`), y da prioridad alta al programa, a DaVinci y a lo que abre, repasada cada 20 s al armar (`liberar.prioridad`, `seguir_prioridad`); los dos siempre, sin interruptor (2-dic) (Claude y Google NUNCA: `liberar.NUNCA`)."
+  ]
  },
  {
   "id": "tiempos",
@@ -2324,6 +2369,7 @@
   ],
   "detalle": "Cuanto tarda cada etapa y donde se va el tiempo (medido); como ver el avance sin leer el registro (avance.py); que ya se acelero y que no sirve intentar",
   "vigente": [
+   "**Modo liviano** (`rendimiento.py`; video < 10 GB, sin NVIDIA o RAM < 24 GB; `TRAILER_PERFIL`): sin Gemma, un cuadro cada 6 s, ¼ de los núcleos y NADA en prioridad alta (los procesos propios por debajo de lo normal). Un usuario con RTX 4050 de 6 GB: «ni el mouse ni el teclado puede usar». Nada de PowerShell oculto (ni para avisos ni para leer Defender). El .exe va sin el archivo de módulos pegado (`append_pkg=False`: `TrailerAutomatico.pkg` al lado): Kaspersky le negaba leer su propio .exe al importar `licencia`.",
    "Medir: `python PROGRAMA/herramientas/avance.py tiempos` y build_trailers.fase («sigue … (m:ss)»); probar con TRAILER_LIBERAR=0 y cuadros nuevos (Ollama cachea imágenes). Ruido de ±50 % si Retouch4me usa la tarjeta.",
    "Análisis: con todo guardado ~4 s (metadatos_huellas.json, _llave_receta, florence.TRADUCIR_INTENTOS 2); desde cero (XV 448 archivos) medir 5,4 min + 1.ª vista 4,8 + cuadro a cuadro 14 con el oído a la vez.",
    "IA de vista: primero Gemma 4 E4B (servidor_gemma, puerto 11440, 9 GB, una pregunta a la vez, ~1,2 s); si no, qwen3-vl:8b-instruct en Ollama propio (11439, NUM_PARALLEL 4, flash+q8_0) ~0,8 s/cuadro.",
@@ -2998,7 +3044,43 @@
    "(2-dic) CONECTAR: el PUENTE stdio `TrailerAutomatico.exe --mcp` (mcp_puente.py) contesta initialize/tools/list sin el programa (0,2 s) y, si está cerrado con la API encendida, lo abre y espera (MEDIDO: 5,7 s). Claude Code: `claude mcp add --scope user trailer-automatico -- <exe> --mcp` (el claude.exe de la app está en Claude-Data\\anthropicpbc.claude_*\\claude-code\\<v>\\<h>\\claude.exe). La app de Claude: mcpServers en su claude_desktop_config.json (la de la Tienda: %LOCALAPPDATA%\\Claude-Data\\anthropicpbc.claude_*\\). «Conectar con Claude» del aviso hace las dos (conectar_claude). El diálogo «conector personalizado» de claude.ai NO sirve: lo abre Anthropic desde internet y pide HTTPS público.",
    "(2-dic) PROBAR: scratch probar_api*.py con una ventana de mentira (Qt de verdad, TRAILER_DATOS aislado); el puente con el .exe instalado: probar_puente_exe.py. OJO: con el programa instalado abierto, una prueba en el 8765 se repartía las llamadas con él (Windows deja dos servidores en un puerto con SO_REUSEADDR): por eso _Servidor usa SO_EXCLUSIVEADDRUSE."
   ],
-  "detalle": "API local (HTTP en 127.0.0.1 con clave) y MCP (HTTP en /mcp o el puente stdio --mcp) para que Claude Code, otra IA u otro programa vean y manejen el programa como la persona en la ventana"
+  "detalle": "API local (HTTP en 127.0.0.1 con clave) y MCP (HTTP en /mcp o el puente stdio --mcp) para que Claude Code, otra IA u otro programa vean y manejen el programa como la persona en la ventana",
+  "vigente": [
+   "**API y MCP** (2-dic, la persona: «que se pueda controlar desde Claude Code u otra IA u otro programa»): Ajustes > «API» (estado `api_activa`, apagada de fábrica) enciende `interfaz/api_local.py`: HTTP solo en 127.0.0.1 (puerto `api_puerto`, 8765), clave `api_clave` (cabecera `Authorization: Bearer`), sin páginas web (Origin → 403). MCP por HTTP en `/mcp` (initialize, tools/list, tools/call: estado, armar, continuar, cancelar, agregar_material, esperar, registro, videos y —2-dic, «más control a todo el programa»— ajustes, cambiar_ajustes, datos_evento, plantillas, elegir_plantillas, abrir_en_davinci, renderizar_editado, abrir_carpeta; con un trabajo en marcha no se cambia nada y la API no se apaga a sí misma) y JSON en `/api/...`; lo hace la ventana (señal al hilo de la ventana, `_play(auto=True)`, `_recibir`, `_cancelar_sin_preguntar`). `DATOS/api.json`. Rapidez y conexión (2-dic): «estado» de una foto de la ventana cada segundo (`tomar_foto`, 0,6 ms), HTTP/1.1, puerto EXCLUSIVO (`_Servidor`: en Windows dos servidores compartían el 8765), herramienta `esperar` (hasta que termine o falle), y el PUENTE stdio `TrailerAutomatico.exe --mcp` (`mcp_puente.py`): contesta initialize/tools/list sin el programa y, si está cerrado con la API encendida, lo abre; es el comando copiado al encenderla (`claude mcp add --scope user trailer-automatico -- <exe> --mcp`). El aviso al encenderla: «Conectar con Claude» (`api_local.conectar_claude`: el puente en Claude Code —con su `claude.exe` o en `~/.claude.json`— y en `claude_desktop_config.json` de la app de Claude, normal, de la Tienda o Mac), «Copiar comando», «Cerrar». El diálogo «conector personalizado» de Claude NO sirve: lo abre Anthropic desde internet (pide HTTPS público)."
+  ]
+ },
+ {
+  "id": "estilo",
+  "resumen": "Tu estilo: el programa aprende el ritmo de tus videos terminados (Plotline «Your style»)",
+  "claves": [
+   "tu estilo",
+   "estilo",
+   "videos terminados",
+   "ritmo",
+   "plotline"
+  ],
+  "archivos": [
+   "PROGRAMA/armado/estilo.py",
+   "PROGRAMA/armado/build_trailers.py",
+   "PROGRAMA/interfaz/trailer_xv.py"
+  ],
+  "simbolos": [
+   "aprender",
+   "medir",
+   "ajustar",
+   "para",
+   "resumen",
+   "carpeta",
+   "app.Ventana._revisar_estilo",
+   "app.Ventana._abrir_estilo"
+  ],
+  "detalle": "Tu estilo: los videos terminados de la persona en DATOS/TU ESTILO, medidos una vez (plantilla_ref.detectar), ajustan el largo de los planos de las versiones automáticas de un largo parecido",
+  "vigente": [
+   "**Tu estilo** (2-dic, Plotline «Your style»): la persona deja sus videos terminados en DATOS/TU ESTILO (Ajustes > Inteligencia > «Tu estilo» > Abrir carpeta; se miden en un hilo al revisar Ajustes, nunca con un armado o análisis en marcha, y al armar si los nuevos suman ≤ 15 min). Cada uno: mediana del plano al abrir (primer 20 %), en medio y al cierre, último plano y parte de fundidos (`estilo.medir` con `plantilla_ref.detectar`), en DATOS/analisis/estilo.json por nombre|tamaño. Al armar (`planificar`), las versiones automáticas usan los videos de la misma orientación de ½ a 2× su largo: el resumen (`apertura`) y los capítulos (`corte`) × (lo tuyo / lo de fábrica), entre 0,6 y 1,6 (`estilo.ajustar`), antes del slider «Cuántas tomas». El cierre y los fundidos se miden pero aún no se aplican."
+  ],
+  "notas": [
+   "(2-dic) Probado con TRAILER FINAL NATALIA RAMIREZ (1 MIN): 36 planos medidos en 24 s (1,1 s al abrir, 1,8 en medio, 1,6 al cerrar); el de 1 min pasó a resumen ×1,25 y capítulos ×1,15; el de 15 min sin cambio (no hay video tuyo de ese largo)."
+  ]
  },
  {
   "id": "pendientes",
@@ -3037,7 +3119,9 @@
    "**Doble clic en un video terminado: probarlo en un armado real** (2-dic): probado con render simulado (medir_fluidez.py trabajo); falta ver que «LISTO:» y nombre_entrega casan con las plantillas horizontales/verticales y con «Renderizar lo editado».",
    "**Video largo más corto cuando el material no alcanza** (2-dic, la persona eligió «más corto, sin relleno… o rellena con fotos»): hecho el relleno con fotos (1.9.58); acortar el largo total pide mover la música y el final de la plantilla (zonas_de mantiene total_f): probarlo armando en DaVinci. Rearmar el de 30 min de la boda 14-nov y mirar su hoja de contacto.",
    "**Voz del de 30 min de la boda 14-nov**: eligió una charla del pastor («En casa, dicen…») como voz; los votos sí entraron como momento en vivo. Ver si frases_voz debe preferir votos o callar la charla.",
-   "**Capítulos que no coinciden con lo que pasa** (2-dic): además de los títulos en vivo (arreglados), el capítulo de la ceremonia empezaba con la novia posando y letreros: la frontera entre momentos sale de la hora (la Canon iba un día atrás, alineada); mirar CLASIFICACION_EVENTO.json de la boda 14-nov y si hace falta clasificar por contenido."
+   "**Capítulos que no coinciden con lo que pasa** (2-dic): además de los títulos en vivo (arreglados), el capítulo de la ceremonia empezaba con la novia posando y letreros: la frontera entre momentos sale de la hora (la Canon iba un día atrás, alineada); mirar CLASIFICACION_EVENTO.json de la boda 14-nov y si hace falta clasificar por contenido.",
+   "**rea-video (JuneYaooo) probado, NO conectado** (2-dic): instalado en DATOS/rea_video/venv (uv, Python 3.13, offline sin VLM ni ASR). En la plantilla XV 1 sacó 16 tomas, 120 BPM, 2 SFX y textos con su animación; pero se pierde 4 cortes buenos de la intro y la fiesta (15,77 16,97 18,1 19,67 s), lee mal las letras (el programa las lee mejor) y su «hecho con IA» no sirve. El programa ve 25 cortes, 6 falsos en tomas con movimiento (12,9 13,33 14,6 15,2 20,93 24,8): ni rea-video ni la huella CLIP de los planos los separan de los buenos. Ver si un VLM local (Gemma) sí: pendiente.",
+   "**Lo de Plotline sin ver en DaVinci** (2-dic): la apertura sobre el resumen, el respiro de 6 s tras los votos y las tomas de apoyo según lo que se dice (necesitan la transcripción, no salen en storyboard). Mirarlo en el próximo de 15/30. «Tu estilo»: el cierre (último plano) y los fundidos se miden pero no se aplican."
   ]
  }
 ]

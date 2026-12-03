@@ -102,7 +102,11 @@ def escuchar(t):
     grupos = {g: [m.index[l] for l in labs if l in m.index] for g, labs in t["grupos"].items()}
     decir(listo=True, faltan=[l for labs in t["grupos"].values() for l in labs if l not in m.index])
     sr, ven, paso = 16000, float(t["ventana"]), float(t["paso"])
+    solo_clap = set(t.get("solo_clap") or [])
     for ruta in t["tomas"]:
+        if ruta in solo_clap:                        # lo de AudioSet ya estaba: solo el oido nuevo
+            oir_clap(t, ruta)
+            continue
         try:
             r = subprocess.run(ffmpeg(t, ruta, sr, "s16le"), capture_output=True, stdin=subprocess.DEVNULL,
                                creationflags=SIN_VENTANA)
@@ -144,6 +148,82 @@ def escuchar(t):
                 for g, idx in grupos.items()})
         except Exception as ex:
             decir(ruta=ruta, error=("%s: %s" % (ex.__class__.__name__, ex))[:200])
+            continue
+        oir_clap(t, ruta)
+
+
+CLAP = {"malo": None}
+
+
+def con_latido(fn):
+    # lo largo (la 1a vez CLAP baja su modelo, ~600 MB) en un hilo, diciendo «vivo» cada 5 s: el vigia no lo corta
+    r = {}
+
+    def corre():
+        try:
+            r["v"] = fn()
+        except Exception as ex:
+            r["e"] = ex
+    h = threading.Thread(target=corre, daemon=True)
+    h.start()
+    while h.is_alive():
+        h.join(5)
+        if h.is_alive():
+            decir(vivo=1)
+    if "e" in r:
+        raise r["e"]
+    return r.get("v")
+
+
+def _limpiar_decodificado(antes):
+    # earshot guarda el audio de cada toma decodificado (cientos de MB por toma): se borra lo que dejo esta toma
+    d = os.path.join(os.environ.get("EARSHOT_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "earshot"),
+                     "decoded")
+    try:
+        for f in os.listdir(d):
+            if f not in antes:
+                try:
+                    os.remove(os.path.join(d, f))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+def _decodificados():
+    d = os.path.join(os.environ.get("EARSHOT_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "earshot"),
+                     "decoded")
+    try:
+        return set(os.listdir(d))
+    except OSError:
+        return set()
+
+
+def oir_clap(t, ruta):
+    # (2-dic) el oido nuevo de earshot 1.0 (CLAP): busca cada sonido por su descripcion en toda la toma y dice si de
+    # verdad esta («strong», «plausible»): oye bajo la musica lo que el clasificador de AudioSet no
+    if not t.get("clap"):
+        return
+    if CLAP["malo"]:
+        decir(ruta=ruta, clap_error=CLAP["malo"])
+        return
+    antes = _decodificados()
+    try:
+        from earshot import api
+        out = {}
+        for g, q in t["clap"].items():
+            res = con_latido(lambda: api.find(ruta, q, top=int(t.get("clap_top") or 3)))
+            out[g] = [[round(float(s["start"]), 2), round(float(s["end"]), 2), round(float(s.get("z") or 0), 2),
+                       s.get("verdict")] for s in (res or {}).get("segments") or []
+                      if s.get("verdict") in ("strong", "plausible")]
+        decir(ruta=ruta, clap=out)
+    except Exception as ex:
+        msg = ("%s: %s" % (ex.__class__.__name__, ex))[:200]
+        if "cache" in msg or "download" in msg.lower() or "offline" in msg.lower() or "Missing" in msg:
+            CLAP["malo"] = msg                       # sin su modelo no se insiste con cada toma
+        decir(ruta=ruta, clap_error=msg)
+    finally:
+        _limpiar_decodificado(antes)
 
 
 if __name__ == "__main__":
@@ -201,8 +281,11 @@ def estado():
     bajado = os.path.isdir(hf) and any("ast-finetuned-audioset" in n for n in os.listdir(hf))
     if not bajado:
         return ("Instalado. La primera vez baja su modelo de sonidos (1 GB); luego todo es local.", True)
-    return ("Listo: escucha aplausos, vítores, risas y discursos en cada toma y revisa clics y huecos en el audio "
-            "final.", True)
+    if clap_activo() and not any("clap" in n.lower() for n in os.listdir(hf)):
+        return ("Listo con el oído de siempre. Al analizar baja también el oído nuevo (CLAP, 600 MB, una vez): oye los "
+                "aplausos, gritos y risas aunque suene la música.", True)
+    return ("Listo: escucha aplausos, vítores, risas y discursos en cada toma (también bajo la música, con el oído "
+            "nuevo) y revisa clics y huecos en el audio final.", True)
 
 
 def _correr(trabajo, recibir, log, nombre):
@@ -287,10 +370,61 @@ def _motivo_fallo(nombre):
     return " (%s)" % lineas[-1][:160]
 
 
+# (2-dic, la persona: «usa earshot para los videos y armados, porque cada proyecto es diferente») el oido nuevo de
+# earshot 1.0 (CLAP, ~600 MB que baja solo la 1a vez): busca cada sonido POR SU DESCRIPCION en toda la toma y dice si de
+# verdad esta. MEDIDO: en la boda del 14-nov el clasificador de AudioSet no oyo nada en 88 tomas (aplausos 0,07 como
+# mucho; cuenta desde 0,3) y en el XV del 21-nov tampoco (0,09); CLAP, en el XV, oyo los gritos al partir el pastel, los
+# aplausos de la bendicion y la risa en el maquillaje (vistos en sus cuadros), y en el maquillaje de la boda dijo «no
+# match» a los aplausos. Lo que dice «strong» o «plausible» se suma a las series de 8 s (CLAP_VALOR): la emocion del
+# armado y el ambiente real ya lo usan tal cual. En el modo liviano no se usa (es CPU). TRAILER_CLAP=0 lo apaga.
+CLAP_V = 1
+CLAP_BUSCAR = {"aplausos": "people applauding", "vitores": "crowd cheering and shouting", "risas": "people laughing"}
+CLAP_VALOR = {"strong": 0.6, "plausible": 0.3}      # «se oye» en una ventana: el ambiente real (AMBIENTE_MIN 0,4) solo pone lo «strong»; lo «plausible» pesa poco en la emocion
+CLAP_TOP = 3                                         # los mejores momentos de cada sonido en cada toma
+
+
+def clap_activo():
+    if os.environ.get("TRAILER_CLAP", "") == "0":
+        return False
+    try:
+        import rendimiento
+        return not rendimiento.liviano()
+    except Exception:
+        return True
+
+
+def _falta_clap(o):
+    return bool(o.get("v")) and not o.get("error") and o.get("clap_v", 0) < CLAP_V
+
+
 def falta(d):
-    """¿La toma (entrada del cache del analisis) esta por escuchar?"""
-    return (d.get("tipo") != "foto" and d.get("audio_pista", True) is not False and not d.get("error")
-            and d.get("dur", 0) >= MIN_DUR_S and (d.get("oido") or {}).get("v", 0) < VERSION)
+    """¿La toma (entrada del cache del analisis) esta por escuchar? (o le falta el oido nuevo, CLAP)"""
+    if not (d.get("tipo") != "foto" and d.get("audio_pista", True) is not False and not d.get("error")
+            and d.get("dur", 0) >= MIN_DUR_S):
+        return False
+    o = d.get("oido") or {}
+    return o.get("v", 0) < VERSION or (clap_activo() and _falta_clap(o))
+
+
+def mezclar_clap(o):
+    """Lo que oyo CLAP («clap»: {grupo: [[ini, fin, z, veredicto]]}) dentro de las series de 8 s cada 4 s: cada ventana
+    que lo toca vale al menos CLAP_VALOR. Lo de AudioSet solo queda en «sin_clap»."""
+    paso, ven = float(o.get("paso") or PASO_S), float(o.get("ventana") or VENTANA_S)
+    crudo = o.setdefault("sin_clap", {})
+    for g, segs in (o.get("clap") or {}).items():
+        serie = o.get(g)
+        if not isinstance(serie, list) or not serie:
+            continue
+        if g not in crudo:
+            crudo[g] = list(serie)
+        serie = list(crudo[g])
+        for a, b, _z, ver in segs:
+            val = CLAP_VALOR.get(ver, 0.0)
+            for k in range(len(serie)):
+                if k * paso < b and k * paso + ven > a and serie[k] < val:
+                    serie[k] = val
+        o[g] = serie
+    return o
 
 
 def _oyo(d):
@@ -306,8 +440,11 @@ def escuchar(tomas, log=print):
     if not tomas or not python_earshot():
         return 0
     por_ruta = {d["ruta"]: d for d in tomas}
-    log("El oído (earshot) escucha %d tomas (%.0f min de audio): aplausos, vítores, risas, discursos, música..." % (
-        len(tomas), sum(d.get("dur", 0.0) for d in tomas) / 60.0))
+    con_clap = clap_activo()
+    solo_clap = [d["ruta"] for d in tomas if (d.get("oido") or {}).get("v", 0) >= VERSION]
+    log("El oído (earshot) escucha %d tomas (%.0f min de audio): aplausos, vítores, risas, discursos, música...%s" % (
+        len(tomas), sum(d.get("dur", 0.0) for d in tomas) / 60.0,
+        " Con el oído nuevo (CLAP) busca cada sonido aunque suene la música." if con_clap else ""))
     t0, hechas, dicho = time.time(), [0], [time.time()]
 
     def recibir(m):
@@ -318,7 +455,18 @@ def escuchar(tomas, log=print):
         d = por_ruta.get(m.get("ruta"))
         if d is None:
             return
-        if m.get("error"):
+        if "clap" in m or "clap_error" in m:
+            o = d.get("oido") or {}
+            if "clap" in m:
+                o["clap"] = m["clap"]
+                o["clap_v"] = CLAP_V
+                mezclar_clap(o)
+            else:                                    # sin su modelo o un fallo: 2 veces y ya no se insiste
+                o["clap_intentos"] = o.get("clap_intentos", 0) + 1
+                if o["clap_intentos"] >= 2:
+                    o["clap_v"] = CLAP_V
+            d["oido"] = o
+        elif m.get("error"):
             # (1.8.0, auditoria) solo «sin audio» es para siempre; otro fallo (disco dormido, plazo) se vuelve a
             # escuchar la proxima vez y, si falla 2 veces, ya no se repite
             n_int = (d.get("oido") or {}).get("intentos", 0) + 1
@@ -326,6 +474,8 @@ def escuchar(tomas, log=print):
             d["oido"] = dict({"error": m["error"], "intentos": n_int}, **({"v": VERSION} if fijo else {}))
         else:
             d["oido"] = dict({"v": VERSION, "paso": PASO_S, "ventana": VENTANA_S}, **m.get("series", {}))
+            if con_clap:
+                return                               # se cuenta cuando llegue lo del oido nuevo
         hechas[0] += 1
         # (23-nov, «que no se quede parado») cada 10 tomas eran ~2,5 min sin decir nada: tambien cada 6 s
         if hechas[0] % 10 == 0 or hechas[0] == len(tomas) or time.time() - dicho[0] >= 6.0:
@@ -336,6 +486,8 @@ def escuchar(tomas, log=print):
     # en el armado. Simulado con lo ya escuchado (XV 8-nov, 922 ventanas): 39 % menos y ninguna deteccion perdida
     tarea = {"grupos": GRUPOS, "ventana": VENTANA_S, "paso": PASO_S, "afinar": list(UMBRAL), "piso": PISO_AFINAR,
              "tomas": [d["ruta"] for d in sorted(tomas, key=lambda d: -d.get("dur", 0.0))]}
+    if con_clap:
+        tarea.update(clap=CLAP_BUSCAR, clap_top=CLAP_TOP, solo_clap=solo_clap)
     _correr(tarea, recibir, log, "escuchar")
     if not hechas[0]:
         # (27-nov, MEDIDO en el XV 21-nov) earshot instalado sin torch se caia al cargar el modelo y aqui salia

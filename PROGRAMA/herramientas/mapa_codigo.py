@@ -4,6 +4,7 @@ mapa_codigo.py - Consultar el codigo POR TEMA sin leer archivos enteros (para ah
 
   mapa [palabras]     temas que encajan (compacto); mapa id=<tema> da el detalle: lo VIGENTE (lo que vale hoy, 2-dic),
                       archivos, simbolos por archivo con su linea, temas conectados y el TITULO de las 10 notas mas nuevas
+  mapa id=<tema> vigente [N ...|palabras]   la(s) regla(s) vigente(s) ENTERA(S) (en «mapa id» salen cortas)
   mapa id=<tema> nota 3 [7 ...]   esa(s) nota(s) entera(s)  ·  notas: todas  ·  buscar <palabras>: las que las dicen
                       ·  historia: los titulos de las notas viejas
   conexiones [modulo|tema]   que modulos usa y quien lo usa (sacado del codigo) y sus temas; sin nada, los centrales
@@ -234,7 +235,9 @@ def _simbolos_por_archivo(t):
         r = [x for x in r if x[2] in mios] or r        # con el mismo nombre en varios archivos: el del tema
         ruta = r[0][2].replace("PROGRAMA/", "", 1)
         por.setdefault(ruta, []).append("%s %d" % (r[0][0], r[0][3]))
-    filas = ["  %s: %s" % (ruta, ", ".join(xs)) for ruta, xs in por.items()]
+    filas = ["  %s: %s%s" % (ruta, ", ".join(xs[:SIMBOLOS_POR_ARCHIVO]),
+                             " (+%d: «modulo %s»)" % (len(xs) - SIMBOLOS_POR_ARCHIVO, ruta.split("/")[-1])
+                             if len(xs) > SIMBOLOS_POR_ARCHIVO else "") for ruta, xs in por.items()]
     if faltan:
         filas.append("  (NO ENCONTRADOS: %s)" % ", ".join(faltan))
     return filas
@@ -250,7 +253,16 @@ def _relacionados(t, temas, n=6):
 NOTAS_RECIENTES = 10               # (2-dic) «mapa id=» lista solo las ultimas; las viejas con «historia»
 
 
-def mapa(*palabras, id=None, notas=None, buscar=None, historia=False):
+VIGENTE_CORTO = 230               # caracteres de cada regla vigente en «mapa id=X»
+SIMBOLOS_POR_ARCHIVO = 14          # los demas: «modulo <archivo>»
+
+
+def _corta(v):
+    v = " ".join(v.split())
+    return v if len(v) <= VIGENTE_CORTO else v[:VIGENTE_CORTO].rsplit(" ", 1)[0] + " …"
+
+
+def mapa(*palabras, id=None, notas=None, buscar=None, historia=False, vigente=None):
     """(1.9.2, la persona: «crea el mapa para ahorrar tokens sin que se relea todo, mejora las conexiones») «mapa
     id=<tema>» da el resumen, los archivos, los simbolos por archivo, los temas conectados y SOLO el titulo de cada
     nota numerada (antes imprimia las notas enteras: «tiempos» eran ~6.800 tokens). notas = [numeros] o "todas" la(s)
@@ -274,9 +286,18 @@ def mapa(*palabras, id=None, notas=None, buscar=None, historia=False):
             viejas = todas[:max(0, len(todas) - NOTAS_RECIENTES)]
             return "\n".join("  %d. %s" % (i, _titulo(n)) for i, n in enumerate(viejas, 1)) or "No hay notas viejas."
         filas = ["## %s — %s" % (t["id"], t["resumen"])]
+        if vigente is not None:                  # (2-dic) la(s) regla(s) vigente(s) ENTERA(S): por numero o palabra
+            vs = list(enumerate(t.get("vigente") or [], 1))
+            nums = [int(x) for x in vigente if x.isdigit()]
+            pal = [_norm(x) for x in vigente if not x.isdigit()]
+            vs = [(i, v) for i, v in vs if (not nums or i in nums) and all(w in _norm(v) for w in pal)]
+            return "\n".join("%d. %s" % x for x in vs) or "Ninguna regla vigente de «%s» con eso." % id
         if t.get("vigente"):                     # (2-dic) lo que vale HOY, primero: casi siempre basta con esto
-            filas.append("VIGENTE:")
-            filas += ["  - %s" % v for v in t["vigente"]]
+            # (2-dic, la persona: «ahorra tokens y mejora todo para no gastar tokens o relectura») CORTA: cada regla en
+            # una linea (su titulo en negrita y el comienzo); entera con «mapa id=X vigente N» o «vigente <palabras>».
+            # «armado» pasaba de 12 mil caracteres a ~3 mil.
+            filas.append("VIGENTE (corto; entera: «mapa id=%s vigente N» o «vigente <palabras>»):" % t["id"])
+            filas += ["  %d. %s" % (i, _corta(v)) for i, v in enumerate(t["vigente"], 1)]
         filas.append("archivos: " + ", ".join(a.replace("PROGRAMA/", "", 1) for a in t["archivos"]))
         filas += _simbolos_por_archivo(t)
         rel = _relacionados(t, temas)
@@ -333,8 +354,10 @@ def main(args):
     if orden == "mapa":
         ids = [a[3:] for a in resto if a.startswith("id=")]
         otras = [a for a in resto if not a.startswith("id=")]
-        if ids and otras and otras[0] in ("nota", "notas", "buscar", "historia"):
-            if otras[0] == "historia":
+        if ids and otras and otras[0] in ("nota", "notas", "buscar", "historia", "vigente"):
+            if otras[0] == "vigente":
+                print(mapa(id=ids[0], vigente=otras[1:]))
+            elif otras[0] == "historia":
                 print(mapa(id=ids[0], historia=True))
             elif otras[0] == "buscar":
                 print(mapa(id=ids[0], buscar=otras[1:]))
