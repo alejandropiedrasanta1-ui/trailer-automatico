@@ -2056,6 +2056,17 @@ def app():
 
         def _siguiente_qml(self):
             if getattr(self, "_pasos_qml", None):
+                # (2-dic, la persona: «muchos bugs o trabones la interfaz en el armado y al terminar»; VISTO en el
+                # registro: la ventana trabada 9,6 s y 6,4 s armando las páginas que no se ven con el armado ya en
+                # marcha) mientras arma, las páginas que faltan esperan (si se toca su pestaña, se arma al tocarla);
+                # la de trabajo y los popups, no
+                arma = getattr(self, "trabajo", None) is not None
+                if arma and len(self._pasos_qml) <= 3:
+                    QTimer.singleShot(3000, self._siguiente_qml)
+                    return
+                if not arma and time.time() - getattr(self, "_fin_trabajo_t", 0.0) < 8.0:
+                    QTimer.singleShot(2000, self._siguiente_qml)        # recién terminado: que acabe su final
+                    return
                 self._pasos_qml.pop(0)()
                 QTimer.singleShot(PASO_QML_MS, self._siguiente_qml)
             else:
@@ -2998,9 +3009,8 @@ def app():
                 self.c_tipo.setCurrentIndex(max(0, int(tipo_i)))
                 self.e_nombre.setText((nombre or "").strip())
                 try:                                        # que quede guardado aunque no se arme todavia
-                    d = motor.leer_estado()
-                    d.update({"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip()})
-                    motor.guardar_estado(d)
+                    motor.poner_datos_evento({"tipo_evento": self.c_tipo.currentData(),
+                                              "nombre_xv": self.e_nombre.text().strip()})
                 except Exception as ex:
                     registro.info("No se guardo el nombre: %s" % ex)
             elif r == 1:
@@ -4434,9 +4444,7 @@ def app():
             self.est.update(datos)
 
             def hacer():
-                d = motor.leer_estado()
-                d.update(datos)
-                motor.guardar_estado(d)
+                motor.poner_datos_evento(datos)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
         def _cambio_api(self, si):
@@ -6104,6 +6112,10 @@ def app():
             if not versiones and not verticales and not sorted(getattr(self.plantillas, "marcadas", None) or []):
                 versiones = list(motor.VERSIONES)
             d = motor.leer_estado()
+            escritos = {"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip(),
+                        "frase": self.e_frase.text().strip(), "fecha_lugar": self.e_fecha.text().strip()}
+            if any(d.get(k, "") != v for k, v in escritos.items()):
+                d["_datos_t"] = time.time()          # (2-dic) la persona los cambió: mandan sobre copias viejas
             d.update({"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip(),
                       "frase": self.e_frase.text().strip(), "fecha_lugar": self.e_fecha.text().strip(),
                       "versiones": versiones, "versiones_vertical": verticales, "ruido": self.s_ruido.value(),
@@ -7637,6 +7649,7 @@ def app():
 
         def _liberar(self):
             self.trabajo = None
+            self._fin_trabajo_t = time.time()
             if getattr(self, "_reloj_eta", None) is not None:
                 self._reloj_eta.stop()
             self._chips_editable()

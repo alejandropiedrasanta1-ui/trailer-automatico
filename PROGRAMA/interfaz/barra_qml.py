@@ -555,6 +555,13 @@ class PaginaQML:
         f = self.acciones.get(nombre)
         if f is None:
             return
+        # (2-dic, VISTO en el registro: «'QJSValue' object is not subscriptable» al tocar un interruptor de Ajustes) lo
+        # que manda QML como objeto JS llega a Python como QJSValue: se pasa a dict/list de Python
+        if hasattr(valor, "toVariant"):
+            try:
+                valor = valor.toVariant()
+            except Exception:
+                pass
         try:                                        # despues del clic: lo que abre popups no corre dentro de QML
             QTimer.singleShot(0, lambda: (f(valor), self.sincronizar(forzar=True)))
         except Exception:

@@ -201,7 +201,33 @@ def leer_estado():
         return {}
 
 
+# (2-dic, la persona: «coloco el nombre del festejado y cuando salgo y meto el material se borra, o viceversa») los
+# datos que ESCRIBE la persona; cada vez que los escribe se anota la hora («_datos_t», poner_datos_evento). Quien guarde
+# el estado con una copia más vieja (el análisis en otro proceso, un hilo que lo leyó antes) no los pisa.
+DATOS_EVENTO = ("nombre_xv", "frase", "fecha_lugar", "tipo_evento")
+
+
+def poner_datos_evento(cambios):
+    """Guarda lo que la persona escribió (nombre, frase, tarjeta final, tipo) y la hora en que lo escribió."""
+    est = leer_estado()
+    est.update(cambios)
+    est["_datos_t"] = time.time()
+    guardar_estado(est)
+    return est
+
+
 def guardar_estado(d):
+    try:
+        actual = leer_estado()
+        if float(actual.get("_datos_t") or 0) > float(d.get("_datos_t") or 0):
+            for k in DATOS_EVENTO:               # lo escrito después de que se leyó esta copia se queda
+                if k in actual:
+                    d[k] = actual[k]
+                else:
+                    d.pop(k, None)
+            d["_datos_t"] = actual["_datos_t"]
+    except Exception:
+        pass
     am._guardar_json(ESTADO, d)            # escritura segura: si se corta la luz, el estado anterior queda entero
 
 
@@ -352,6 +378,7 @@ def marcar_terminado(evento, videos):
     if evento and any(ok for _, ok, _ in videos or []):
         est = leer_estado()
         est["terminado"] = evento
+        est["terminado_t"] = time.time()       # (2-dic) lo escrito después ya es del evento que viene
         guardar_estado(est)
 
 
@@ -643,9 +670,15 @@ def archivar_material(nombre):
         os.makedirs(destino, exist_ok=True)
         shutil.move(rutas.CAPTURAS, os.path.join(destino, "CAPTURAS"))
     est = leer_estado()
+    # (2-dic) el nombre (y la frase, la tarjeta) que la persona escribió DESPUÉS de terminar el evento anterior es del
+    # nuevo: no se borra
+    nuevos = float(est.get("_datos_t") or 0) > float(est.get("terminado_t") or 0) and est.get("terminado_t")
     for clave in ("nombre_xv", "frase", "fecha_lugar", "evento_manual", "evento", "huella", "timelines", "resumen_versiones",
                   "terminado", "carpetas", "sin_renombrar"):
+        if nuevos and clave in DATOS_EVENTO:
+            continue
         est.pop(clave, None)
+    est["_datos_t"] = time.time()          # lo borrado (o lo que queda) manda sobre copias viejas
     guardar_estado(est)
     return destino, n
 
