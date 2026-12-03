@@ -1645,7 +1645,8 @@ class Planificador:
         for f in sel:
             self.fotos_usadas.add(f["ruta"])
         sel.sort(key=lambda f: f["hora"])
-        return [{"tipo": "foto", "item": f, "dur_f": d, "intro": True} for f, d in zip(sel, INTRO_CORTES)]
+        cortes = getattr(self, "intro_cortes", None) or INTRO_CORTES
+        return [{"tipo": "foto", "item": f, "dur_f": d, "intro": True} for f, d in zip(sel, cortes)]
 
     def es_largo(self):
         """(1.9.34) La version que se planea es de 15 o 30 min (momentos en vivo, pocas fotos)."""
@@ -3022,6 +3023,154 @@ def zonas_de(marcadores, total_f, intro_f, fps=24):
         if fin > ini:
             zonas.append((n, ini, fin))
     return zonas
+
+
+INTRO_1MIN_S = 2.06        # (2-dic, la persona) la intro de fotos del de 1 min con su canción
+
+
+def escalar_cortes(cortes, total):
+    """Los mismos cortes (su forma: el zoom que acelera) estirados a `total` cuadros."""
+    base = float(sum(cortes)) or 1.0
+    out = [max(1, int(round(c * total / base))) for c in cortes]
+    out[0] += total - sum(out)
+    return out
+
+
+FIESTA_LOCA_S = 27.0       # (2-dic, la persona) en el de 1 min con su canción, la fiesta loca desde aquí (al golpe)
+
+
+def zonas_1min(zonas, total_f, fps):
+    """(2-dic, REGLA de la persona sobre su canción de 1 min: «el segundo 27 ya debes armarlo con tomas de baile, disco,
+    la fiesta loca, y del 1 al 27 maquillaje, iglesia y vals») Con la canción de la persona (musica_propia.cancion_1min)
+    los capítulos del de 1 min siguen SU música: las fotos de la intro hasta donde acaban (FIN INTRO), maquillaje hasta
+    la mitad que queda antes del primer cambio de la canción (a compás), iglesia hasta ese cambio, y la FIESTA desde ahí:
+    el vals primero y la fiesta loca desde el golpe más cercano a FIESTA_LOCA_S. Devuelve (zonas, cuadro de la fiesta
+    loca) o (zonas sin tocar, None)."""
+    try:
+        ruta = _modulo("musica_propia").cancion_1min()
+    except Exception:
+        ruta = None
+    if not ruta:
+        return zonas, None
+    try:
+        import musica_ia
+        r = musica_ia.analizar(ruta) or {}
+    except Exception:
+        r = {}
+    golpes, comp = r.get("golpes") or [], r.get("compases") or []
+    partes = [p[0] if isinstance(p, (list, tuple)) else p for p in r.get("partes") or []]
+    if len(golpes) < 8 or len(comp) < 4:
+        return zonas, None
+    ini = next((z[1] for z in zonas if z[0] == "APERTURA"), None)
+    if ini is None:
+        ini = min(z[1] for z in zonas)
+    ini_s = ini / float(fps)
+    cambio = next((p for p in partes if p > ini_s + 8.0), None) or min(comp, key=lambda c: abs(c - 20.0))
+    medio = min((c for c in comp if ini_s + 3.0 < c < cambio - 3.0), key=lambda c: abs(c - (ini_s + cambio) / 2.0),
+                default=(ini_s + cambio) / 2.0)
+    loca = min((g for g in golpes if g > cambio + 3.0), key=lambda g: abs(g - FIESTA_LOCA_S), default=None)
+    if loca is None:
+        return zonas, None
+    f = lambda s: int(round(s * fps))
+    nuevas = [("MAQUILLAJE", ini, f(medio)), ("IGLESIA", f(medio), f(cambio)), ("FIESTA", f(cambio), total_f)]
+    print("1min con tu canción: fotos hasta %.1f s · maquillaje hasta %.1f · iglesia hasta %.1f · vals y fiesta loca "
+          "desde %.1f s." % (ini_s, medio, cambio, loca))
+    return nuevas, f(loca)
+
+
+def _es_vals(p):
+    it = p.get("item") or {}
+    a = float(p.get("ini") or 0.0)
+    b = a + p.get("dur_f", 0) / 24.0 + 2.0
+    claves = {str(k).lower() for t, k, *_ in ((it.get("ia_tomas") or {}).get("clave") or []) if a - 2.0 <= t <= b}
+    etq = {e for x in ((it.get("ia") or {}).get("instantes") or []) if len(x) > 1 and a - 2.0 <= x[0] <= b
+           for e in (x[1] or [])}
+    return bool(claves & {"vals", "primer baile"} or etq & {"primer_baile", "vals"})
+
+
+def _es_loca(p):
+    it = p.get("item") or {}
+    a = float(p.get("ini") or 0.0)
+    b = a + p.get("dur_f", 0) / 24.0
+    acc = [q for t, q, *_ in ((it.get("acciones") or {}).get("top") or []) if a - 1.0 <= t <= b + 1.0]
+    etq = {e for x in ((it.get("ia") or {}).get("instantes") or []) if len(x) > 1 and a - 1.0 <= x[0] <= b + 1.0
+           for e in (x[1] or [])}
+    return "bailar" in acc or bool(etq & {"baile", "risas"})
+
+
+def _tramo_de(plan, que, dur_f, ya):
+    """(2-dic) Un tramo LIBRE y bueno de una toma de la FIESTA donde se ve `que` («vals»: el primer baile de la IA o de
+    CLIP; «loca»: X-CLIP «bailar» o la IA «baile/risas»), de dur_f cuadros, que no esté en `ya` (rutas). Pieza o None."""
+    l = dur_f / float(plan.fps)
+    mejor = None
+    for v in plan.vids:
+        if v.get("tipo") != "video" or v["ruta"] in ya or plan.usos.get(v["ruta"], 0) >= MAX_USOS_TOMA:
+            continue
+        if que == "vals":
+            ts = [t for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or []) if str(k).lower() in ("vals", "primer baile")]
+            ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 1
+                   and set(x[1] or []) & {"primer_baile", "vals"}]
+        else:
+            ts = [t for t, q, *_ in ((v.get("acciones") or {}).get("top") or []) if q == "bailar"]
+            ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 1
+                   and set(x[1] or []) & {"baile"}]
+        if not ts:
+            continue
+        for a, b in plan.libres(v, ["FIESTA"]):
+            for t in ts:
+                x = max(a, min(t - l / 2.0, b - l))
+                if x < a - 1e-6 or x + l > b + 1e-6:
+                    continue
+                sc = plan.puntaje(v, x, l)
+                if sc >= UMBRAL_PLANO and (mejor is None or sc > mejor[0]):
+                    mejor = (sc, v, x)
+    return plan._pieza(mejor[1], mejor[2], dur_f) if mejor else None
+
+
+def vals_y_fiesta_loca(piezas, z0, loca_f, fps, plan=None):
+    """(2-dic) La FIESTA del de 1 min con la canción de la persona: hasta loca_f el vals (primer baile) y desde ahí la
+    fiesta loca (baile, disco: X-CLIP «bailar», la IA «baile/risas») y lo demás de la fiesta. Un corte cae justo en
+    loca_f (es un golpe de la canción: al_ritmo lo deja ahí)."""
+    if not piezas or loca_f <= z0:
+        return piezas
+    if plan is not None:
+        # (2-dic, VISTO en el plan de la boda 14-nov: después del 27 salían el pastel, letreros y decoración) primero se
+        # BUSCAN tomas del vals y de baile entre todo lo de la fiesta: cada plano que no lo es se cambia por uno que sí
+        ya = {p["item"]["ruta"] for p in piezas if p.get("item")}
+        pos, nuevas = z0, []
+        for p in piezas:
+            antes_loca = pos + p["dur_f"] / 2.0 < loca_f
+            ok = _es_vals(p) if antes_loca else _es_loca(p)
+            if not ok and not p.get("dron_clave") and not p.get("final") and not p.get("heroe"):
+                q = _tramo_de(plan, "vals" if antes_loca else "loca", p["dur_f"], ya)
+                if q is not None:
+                    ya.add(q["item"]["ruta"])
+                    p = q
+            nuevas.append(p)
+            pos += nuevas[-1]["dur_f"]
+        piezas = nuevas
+    vals = [p for p in piezas if p.get("tipo") != "foto" and _es_vals(p)]
+    resto = [p for p in piezas if p not in vals]
+    loca = sorted([p for p in resto if _es_loca(p)], key=lambda p: p.get("orden") or 0)
+    otras = [p for p in resto if p not in loca]
+    hasta = loca_f - z0
+    antes, tiempo = [], 0
+    for p in sorted(vals, key=lambda p: p.get("orden") or 0) + otras:     # el vals; si falta, lo más tranquilo
+        if tiempo >= hasta:
+            break
+        antes.append(p)
+        tiempo += p["dur_f"]
+    despues = loca + [p for p in otras + vals if p not in antes and p not in loca]
+    out = antes + despues
+    # el corte justo en loca_f: el borde más cercano se mueve ahí
+    pos, mejor = z0, None
+    for k, p in enumerate(out[:-1]):
+        pos += p["dur_f"]
+        if mejor is None or abs(pos - loca_f) < abs(mejor[1] - loca_f):
+            mejor = (k, pos)
+    if mejor is not None and mejor[1] != loca_f:
+        _mover_corte(out, mejor[0], loca_f - mejor[1], fps)
+    return out
 
 
 def acortar_resumen(zonas, fps, tope_s=RESUMEN_LARGO_S):
@@ -6946,6 +7095,16 @@ def main():
             # (1.9.28, MEDIDO en la boda 14-nov: armando 1, 15 y 30 min juntos, el de 30 repetia 119 planos; solo, 25) las
             # fotos ya usadas no pasan de una version a otra: cada version elige de TODO el material
             plan.fotos_usadas = set()
+            # (2-dic, la persona: «la intro de 2.06 segundos para un rapid zoom de las fotos») el de 1 min con SU canción:
+            # las 8 fotos duran INTRO_1MIN_S (el mismo zoom que acelera, estirado); los demás, como siempre
+            plan.intro_cortes = None
+            if ver["seg"] <= 90:
+                try:
+                    if _modulo("musica_propia").cancion_1min():
+                        plan.intro_cortes = escalar_cortes(INTRO_CORTES, int(round(INTRO_1MIN_S * fps)))
+                except Exception:
+                    plan.intro_cortes = None
+            intro_f_v = sum(plan.intro_cortes or INTRO_CORTES)
             intro = plan.intro(k)
             plan.usados = {}                     # cada version elige de TODO el material: la larga no se queda con las sobras
             plan.usos, plan.escenas, plan.repetidos = {}, [], 0      # (1.8.7) tope de 2 por toma y por escena
@@ -6955,11 +7114,14 @@ def main():
             zonas, info_z, al_golpe = [], {}, 0
             capacidad = {m: plan.capacidad_f(m, ver["corte"]) for m in ZONAS}
             bruto = {m: plan.material_f(m) for m in ZONAS}          # (1.9.1) todo el material bueno de cada momento
-            zonas_v = repartir_zonas(zonas_de(tpl.GetMarkers() or {}, total_f, intro_f, fps), capacidad, fps, bruto,
+            zonas_v = repartir_zonas(zonas_de(tpl.GetMarkers() or {}, total_f, intro_f_v, fps), capacidad, fps, bruto,
                                      TECHO_LARGO if plan.es_largo() else 1.5)
             if plan.es_largo():
                 zonas_v = acortar_resumen(zonas_v, fps)
                 avisar_material(plan, zonas_v, fps, ver["sufijo"])
+            loca_f = None
+            if ver["seg"] <= 90:                         # (2-dic) el de 1 min con la canción de la persona
+                zonas_v, loca_f = zonas_1min(zonas_v, total_f, fps)
             for nombre, z0, z1 in zonas_v:
                 if nombre == "APERTURA":
                     # el resumen inicial muestra los mejores momentos: en las versiones largas NO los reserva,
@@ -7038,6 +7200,8 @@ def main():
                               % (ver["sufijo"], nombre, n_var))
                 except Exception as ex:
                     aviso("%s %s: no se pudo variar por imagen (%s)" % (ver["sufijo"], nombre, ex))
+                if nombre == "FIESTA" and loca_f:        # (2-dic) el de 1 min con su canción: vals y luego la fiesta loca
+                    piezas = vals_y_fiesta_loca(piezas, z0, loca_f, fps, plan)
                 multicam = plan.multicamara(piezas)
                 al_golpe += al_ritmo(piezas, z0, z1, golpes, fps, lo,
                                      (ritmo.ULTIMO.get("compases") if ritmo else None) or ())

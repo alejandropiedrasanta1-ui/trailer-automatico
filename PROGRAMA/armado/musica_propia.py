@@ -379,6 +379,43 @@ def _llenar(papel, lista, dur, fps, turno, final=False):
 
 
 UNA_CANCION_HASTA_S = 90.0       # (2-dic) hasta este largo de video, una sola canción después de la intro
+CARPETA_1MIN = "musica_1min"     # (2-dic) DATOS/musica_1min: la canción que la persona hizo para los videos de 1 min
+
+
+def cancion_1min():
+    """(2-dic, la persona: «hice una yo, escúchala y aplícala para el video de un minuto») La canción de los videos de
+    1 min (la más nueva de DATOS/musica_1min), o None. Es de la persona: vive en sus datos, nunca en el repositorio."""
+    d = os.path.join(rutas.DATOS, CARPETA_1MIN)
+    try:
+        fs = [os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(EXT)]
+    except OSError:
+        return None
+    return max(fs, key=os.path.getmtime) if fs else None
+
+
+def _plan_1min(todos, tl, fps):
+    """(2-dic) Un video de 1 min con la canción de la persona: suena ELLA SOLA de principio a fin (también donde iba la
+    intro de la plantilla), desde su segundo 0, y acaba en su final natural o con el fundido final. [] si no aplica."""
+    ruta = cancion_1min()
+    if not ruta or not todos:
+        return []
+    try:
+        st = tl.GetStartFrame()
+        largo_s = (tl.GetEndFrame() - st) / float(fps)
+    except Exception:
+        return []
+    if largo_s > UNA_CANCION_HASTA_S:
+        return []
+    ini = min(g["ini"] for g in todos)
+    fin = max(g["fin"] for g in todos)
+    util = medidas(ruta)[1] or 0.0
+    dur = min(fin - ini, int(util * fps)) if util > 0 else fin - ini
+    primero = min(todos, key=lambda g: (g["ini"], "INTRO" not in g["nombre_pista"]))
+    return [{"pista": primero["pista"], "ini": ini - st, "dur": fin - ini, "papel": "1min", "intro": False,
+             "nombre": primero["nombre"],
+             "trozos": [{"ini": 0, "dur": dur, "ruta": ruta, "desde_s": 0.0, "natural": dur < fin - ini,
+                         "final": True}],
+             "borrar": [(g["pista"], g["nombre"], g["ini"], g["fin"]) for g in todos]}]
 DOS_CANCIONES_HASTA_S = 240.0    # y hasta este, como mucho dos
 
 
@@ -391,7 +428,9 @@ def _unir_cortos(todos, tl, fps):
         largo_s = (tl.GetEndFrame() - tl.GetStartFrame()) / float(fps)
     except Exception:
         return todos
-    maximo = 1 if largo_s <= UNA_CANCION_HASTA_S else 2 if largo_s <= DOS_CANCIONES_HASTA_S else 0
+    # (2-dic, la persona sobre el de 1 min con una sola canción: «es muy simple»; ahora suena SU canción, _plan_1min)
+    # sin ella, el de 1 min queda con las canciones de la plantilla, sin unir
+    maximo = 0 if largo_s <= UNA_CANCION_HASTA_S else 2 if largo_s <= DOS_CANCIONES_HASTA_S else 0
     cuerpo = sorted((g for g in todos if "INTRO" not in g["nombre_pista"]), key=lambda g: g["ini"])
     if not maximo or len(cuerpo) <= maximo:
         return todos
@@ -420,7 +459,7 @@ def plan(tl, fps, tipo=None):
     """Que cancion de la linea se cambia por cuales: [{pista, ini (cuadros desde el inicio), dur, papel, intro, nombre,
     trozos}]. Los trozos seguidos de una misma cancion (la intro viene partida) cuentan como un solo tramo."""
     cat = catalogo(tipo)
-    if not cat:
+    if not cat and not cancion_1min():            # (2-dic) la canción del de 1 min va con cualquier estilo
         return []
     st, todos, turno = tl.GetStartFrame(), [], {}
     for t in range(1, tl.GetTrackCount("audio") + 1):
@@ -435,6 +474,9 @@ def plan(tl, fps, tipo=None):
             else:
                 grupos.append({"nombre": nombre, "ini": it.GetStart(), "fin": it.GetEnd()})
         todos += [dict(g, pista=t, nombre_pista=pista) for g in grupos if g["fin"] - g["ini"] >= MIN_S * fps]
+    solo = _plan_1min(todos, tl, fps)            # (2-dic) el de 1 min con la canción de la persona
+    if solo:
+        return solo
     todos = _unir_cortos(todos, tl, fps)
     out = []
     ultimo_fin = max([g["fin"] for g in todos if "INTRO" not in g["nombre_pista"]] or [0])
@@ -469,6 +511,10 @@ def tramos_ritmo(tl, fps, tipo, de_plantilla):
     cambios = [p for p in plan(tl, fps, tipo) if not p["intro"]]
     if not cambios:
         return de_plantilla
+    if cambios[0].get("papel") == "1min":         # (2-dic) toda la música es esa canción: su ritmo, de principio a fin
+        c = cambios[0]
+        return [(z["ruta"], round(z["desde_s"], 3), round((c["ini"] + z["ini"]) / float(fps), 3),
+                 round(z["dur"] / float(fps), 3)) for z in c["trozos"]]
     out = []
     for ruta, src, ini, dur in de_plantilla:
         c = next((p for p in cambios if abs(p["ini"] / float(fps) - ini) < 0.5), None)
