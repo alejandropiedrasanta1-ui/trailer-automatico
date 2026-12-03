@@ -2140,7 +2140,15 @@ class Planificador:
             # brindis): un par de tomas o fotos de ese momento encima, su voz sigue
             p["show"] = self._es_show(v, x, lf / float(fps))
             parches = self._parches_vivo(v, x, lf)          # (2-dic) lo malo, tapado (también en un show)
-            cortes = [] if p["show"] else self._cortes_vivo(v, x, lf)
+            # (2-dic, la persona: «en el video largo los videos de votos se cortan, pasa en cualquier armado»; VISTO en
+            # el de 30 min de la boda 14-nov: a mitad de «Prometo buscar a Dios contigo…» entraba 4,5 s otra toma de
+            # apoyo) los VOTOS (o el «sí, acepto») van limpios como un baile: sin tomas de apoyo encima
+            l_s = lf / float(fps)
+            votos = any(pa.get("tipo") in ("VOTOS", "DECLARACION") and pa["ini"] < x + l_s and pa["fin"] > x
+                        for pa in v.get("pasajes") or []) or "votos" in hay
+            cortes = [] if (p["show"] or votos) else self._cortes_vivo(v, x, lf)
+            if votos:
+                p["votos"] = True
             # las tomas de apoyo de un discurso que caerian encima de un parche, fuera
             cortes = [(o, q) for o, q in cortes if not any(o < o2 + q2["dur_f"] and o2 < o + q["dur_f"]
                                                            for o2, q2 in parches)]
@@ -5215,10 +5223,12 @@ def voces_en_vivo(zonas, fps):
             try:
                 # (2-dic, «solo voz si alguien está dando una prédica, no conversaciones») en vivo se oye la prédica y
                 # los votos (el momento mismo); toda otra charla se calla (el baile y la gente siguen sonando)
+                # (2-dic, «los videos de votos se cortan»: el voto del novio, «Denise, mi amor…», salía como DISCURSO de
+                # 10 s y se callaba) en la ceremonia todo lo que se dice en el momento en vivo se oye
                 malos = _frases_voz().charla_tramos(p["item"], a0, b0, permitido=lambda pa, z=nombre: (
                     pa.get("tipo") in PREDICA_TIPOS + ("VOTOS", "DECLARACION") or
-                    (pa.get("tipo") == "DISCURSO" and z == "IGLESIA"
-                     and pa["fin"] - pa["ini"] >= PREDICA_DISCURSO_MIN_S)))
+                    (pa.get("tipo") == "DISCURSO" and (z == "IGLESIA" or p.get("votos")
+                                                       or pa["fin"] - pa["ini"] >= PREDICA_DISCURSO_MIN_S))))
             except Exception:
                 malos = []
             pedazos, t = [], a0
