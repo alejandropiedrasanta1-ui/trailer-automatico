@@ -18,6 +18,7 @@ vision_ia con ESE Python (aqui no hay torch) y contesta en 127.0.0.1 lo mismo qu
     python servidor_gemma.py --puerto 11440 --modelo <carpeta del snapshot> --libs <carpeta con PIL> --padre <pid>
 """
 import argparse
+import traceback
 import base64
 import io
 import json
@@ -125,6 +126,7 @@ def _soltar():
         return
     torch = _m["torch"]
     _m.update(modelo=None, proc=None)
+    _soltar_grafos()
     import gc
     gc.collect()
     try:
@@ -249,6 +251,176 @@ _cuenta = {"juntas": 0, "solas": 0, "lote_fallido": 0}     # para medir (sale en
 LOTE = 4
 
 
+# (4-dic, la persona: «saca el máximo rendimiento y rapidez»; MEDIDO con torch.profiler en la RTX 5070 Ti, un cuadro, 52
+# palabras: 5,5 s de PROCESADOR lanzando 208 916 tareas chiquitas a la tarjeta contra 1,1 s de trabajo de la tarjeta; 73 ms
+# por palabra con la tarjeta al 25 %) ESCRIBIR va con un GRAFO DE CUDA: el paso de una palabra (las 42 capas, la cabeza y
+# elegir la palabra) se graba UNA vez y luego se repite de un golpe. La lectura de la pregunta (imagen incluida, con su
+# atención de ida y vuelta) sigue siendo la de transformers; lo que recuerda de ella pasa a una memoria fija (_CacheFija).
+# Sin azar (temperatura 0) da la misma palabra que transformers; con azar, o si algo falla, va el generate() de siempre.
+# TRAILER_GEMMA_GRAFOS=0 lo apaga. Sin triton: torch.compile no sirve aquí (recompila en cada palabra: probado).
+GRAFOS = os.environ.get("TRAILER_GEMMA_GRAFOS", "1") != "0"
+L_MAX, PASO_L = 2048, 256            # casillas de memoria (pregunta + respuesta), en tramos de 256 (un grafo por tramo)
+_g = {"ok": GRAFOS, "fallos": 0, "error": "", "pasos": 0, "K": None, "V": None, "mf": None, "ms": None, "pool": None,
+      "grafos": {}}
+
+
+class _CacheFija:
+    """Lo que Gemma recuerda (K/V de cada capa con memoria propia), en búferes FIJOS: update() escribe la palabra nueva
+    en la casilla `slot` y devuelve la memoria entera (lo que no toca lo tapa la máscara)."""
+    is_compileable = False
+
+    def __init__(self, ks, vs, slot):
+        self.ks, self.vs, self.slot = ks, vs, slot
+
+    def update(self, k, v, layer_idx, *a, **kw):
+        K, V = self.ks[layer_idx], self.vs[layer_idx]
+        K.index_copy_(2, self.slot, k)
+        V.index_copy_(2, self.slot, v)
+        return K, V
+
+    def get_seq_length(self, *a, **kw):
+        return 0
+
+
+class _Grafo:
+    """El paso de UNA palabra para LOTE filas y L casillas, grabado como grafo de CUDA."""
+
+    def __init__(self, L):
+        torch, modelo = _m["torch"], _m["modelo"]
+        lm = modelo.model.language_model
+        cfg = lm.config
+        self.L, self.lm, self.modelo, self.torch = L, lm, modelo, torch
+        self.W = int(cfg.sliding_window or 0) or L
+        disp = _m["disp"]
+        self.ids = torch.zeros((LOTE, 1), dtype=torch.long, device=disp)
+        self.ple = torch.zeros((LOTE, 1, cfg.num_hidden_layers, cfg.hidden_size_per_layer_input), dtype=_m["dtype"],
+                               device=disp)
+        self.slot = torch.zeros(1, dtype=torch.long, device=disp)
+        self.nxt = torch.zeros(LOTE, dtype=torch.long, device=disp)
+        self.ks = {i: K[:, :, :L] for i, K in _g["K"].items()}
+        self.vs = {i: V[:, :, :L] for i, V in _g["V"].items()}
+        self.mf, self.ms = _g["mf"][..., :L], _g["ms"][..., :L]
+        self.cache = _CacheFija(self.ks, self.vs, self.slot)
+        # grabar: una vuelta de calentamiento (en otra cola, como pide CUDA) y la grabacion, las dos en la ultima casilla
+        self.slot.fill_(L - 1)
+        s = torch.cuda.Stream()
+        s.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(s):
+            self._paso()
+        torch.cuda.current_stream().wait_stream(s)
+        self.slot.fill_(L - 1)
+        if _g["pool"] is None:
+            _g["pool"] = torch.cuda.graph_pool_handle()
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g, pool=_g["pool"]):
+            self._paso()
+        self.grafo = g
+
+    def _paso(self):
+        torch, s = self.torch, self.slot
+        self.mf.index_fill_(3, s, True)
+        self.ms.index_fill_(3, s, True)
+        self.ms.index_fill_(3, torch.where(s >= self.W, s - self.W, torch.full_like(s, self.L - 1)), False)
+        emb = self.lm.embed_tokens(self.ids)
+        sal = self.lm(inputs_embeds=emb, per_layer_inputs=self.ple, position_ids=s.view(1, 1).expand(LOTE, 1),
+                      attention_mask={"full_attention": self.mf, "sliding_attention": self.ms}, cache=self.cache,
+                      use_cache=True)
+        logits = self.modelo.lm_head(sal.last_hidden_state[:, -1])
+        self.nxt.copy_(logits.argmax(-1))
+        self.ids.copy_(self.nxt.view(LOTE, 1))
+        s.add_(1)
+
+    def cargar(self, cache, mascara, n, primero):
+        """Deja en la memoria fija lo que transformers recordó de la pregunta (n casillas) y la primera palabra."""
+        torch = self.torch
+        B = primero.shape[0]
+        for i in self.ks:
+            capa = cache.layers[i]
+            k, v = capa.keys, capa.values
+            kn = k.shape[2]
+            self.ks[i][:B, :, n - kn:n].copy_(k)
+            self.vs[i][:B, :, n - kn:n].copy_(v)
+        val = (mascara.bool() if mascara is not None
+               else torch.ones((B, n), dtype=torch.bool, device=primero.device))
+        self.mf.zero_()
+        self.ms.zero_()
+        self.mf[:B, 0, 0, :n] = val
+        d = max(0, n - self.W + 1)
+        self.ms[:B, 0, 0, d:n] = val[:, d:]
+        self.slot.fill_(n)
+        self.ids[:B, 0] = primero
+
+    def palabra(self, ids_cpu):
+        """Un paso: la tabla por capa de las palabras actuales (en la RAM) y el grafo. Devuelve la palabra nueva."""
+        B = ids_cpu.shape[0]
+        self.ple[:B].copy_(self.lm.get_per_layer_inputs(ids_cpu.view(B, 1), None))
+        self.grafo.replay()
+        return self.nxt[:B]
+
+
+def _grafo_para(L, cache):
+    torch, lm = _m["torch"], _m["modelo"].model.language_model
+    if _g["K"] is None:                          # la memoria fija, una vez, del tamaño de lo que recordó transformers
+        hasta = int(lm.first_kv_shared_layer_idx)
+        _g["K"], _g["V"] = {}, {}
+        for i in range(hasta):
+            k = cache.layers[i].keys
+            _g["K"][i] = torch.zeros((LOTE, k.shape[1], L_MAX, k.shape[3]), dtype=k.dtype, device=k.device)
+            _g["V"][i] = torch.zeros((LOTE, k.shape[1], L_MAX, k.shape[3]), dtype=k.dtype, device=k.device)
+        _g["mf"] = torch.zeros((LOTE, 1, 1, L_MAX), dtype=torch.bool, device=k.device)
+        _g["ms"] = torch.zeros((LOTE, 1, 1, L_MAX), dtype=torch.bool, device=k.device)
+    if L not in _g["grafos"]:
+        _g["grafos"][L] = _Grafo(L)
+        print("Gemma: grafo grabado para %d casillas" % L, file=sys.stderr, flush=True)
+    return _g["grafos"][L]
+
+
+def _soltar_grafos():
+    _g.update(K=None, V=None, mf=None, ms=None, pool=None, grafos={})
+
+
+def _generar_grafo(trabajos, ent):
+    """El lote con el grafo. False si no se puede (y va generate())."""
+    torch, proc, modelo = _m["torch"], _m["proc"], _m["modelo"]
+    if not (_g["ok"] and _m["disp"] == "cuda:0" and BITS != 4 and len(trabajos) <= LOTE):
+        return False
+    n = int(ent["input_ids"].shape[1])
+    nuevos = max(t["tokens"] for t in trabajos)
+    L = -(-(n + nuevos + 1) // PASO_L) * PASO_L
+    if L > L_MAX:
+        return False
+    fin = modelo.generation_config.eos_token_id
+    fin = set(fin if isinstance(fin, (list, tuple)) else [fin])
+    with torch.inference_mode():
+        sal = modelo(**ent, use_cache=True, logits_to_keep=1)
+        cache = getattr(sal, "cache", None) or getattr(sal, "past_key_values", None)
+        primero = sal.logits[:, -1].argmax(-1)
+        G = _grafo_para(L, cache)
+        G.cargar(cache, ent.get("attention_mask"), n, primero)
+        del sal, cache
+        B = len(trabajos)
+        palabras, vivos = [[] for _ in range(B)], [True] * B
+        ids = primero.to("cpu")
+        for paso in range(nuevos):
+            for b in range(B):
+                if vivos[b]:
+                    p = int(ids[b])
+                    if p in fin:
+                        vivos[b] = False
+                    else:
+                        palabras[b].append(p)
+            if not any(vivos) or paso == nuevos - 1:
+                break
+            ids = G.palabra(ids).to("cpu")
+            _g["pasos"] += 1
+    for t, p in zip(trabajos, palabras):
+        t["texto"] = proc.decode(p, skip_special_tokens=True)
+        if not t["texto"].lstrip().startswith("{"):      # (4-dic) para averiguar respuestas rotas (va a gemma.log)
+            print("Gemma grafo: respuesta rara (n=%d B=%d L=%d pasos=%d): %r" % (n, B, L, len(p), t["texto"][:200]),
+                  file=sys.stderr, flush=True)
+    return True
+
+
 def _generar(trabajos):
     torch, proc, modelo, disp = _m["torch"], _m["proc"], _m["modelo"], _m["disp"]
     uno = len(trabajos) == 1
@@ -264,6 +436,17 @@ def _generar(trabajos):
         if trabajos[0]["semilla"] is not None:
             torch.manual_seed(int(trabajos[0]["semilla"]))
         extra = {"do_sample": True, "temperature": trabajos[0]["temperatura"]}
+    elif _g["ok"]:
+        try:
+            if _generar_grafo(trabajos, ent):
+                return
+        except Exception as ex:                  # sigue con generate(); dos fallos y el grafo se apaga
+            _g["fallos"] += 1
+            _g["error"] = ("%s: %s" % (type(ex).__name__, ex))[:300]
+            if _g["fallos"] >= 2:
+                _g["ok"] = False
+                _soltar_grafos()
+            print("Gemma: el grafo falló (%s); va generate()." % _g["error"], file=sys.stderr, flush=True)
     with torch.inference_mode():
         sal = modelo.generate(**ent, max_new_tokens=max(t["tokens"] for t in trabajos), **extra)
     n = ent["input_ids"].shape[1]
@@ -295,6 +478,7 @@ def _obrero():
                     if len(lote) == 1:
                         raise
                     _cuenta["lote_fallido"] += len(lote)
+                    traceback.print_exc()
                     for t in lote:                       # el lote no entro (imagenes muy distintas, memoria): una por una
                         try:
                             _generar([t])
@@ -336,7 +520,8 @@ class Pedido(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/version":
-            self._responder(dict(_cuenta, version=VERSION))
+            self._responder(dict(_cuenta, version=VERSION, grafo=_g["ok"], grafo_pasos=_g["pasos"],
+                                 grafo_error=_g["error"]))
         elif self.path == "/api/tags":
             self._responder({"models": [{"name": NOMBRE, "model": NOMBRE}]})
         elif self.path == "/api/ps":
@@ -401,6 +586,11 @@ def main():
     ap.add_argument("--libs", default="")
     ap.add_argument("--padre", type=int, default=0)
     a = ap.parse_args()
+    try:
+        import faulthandler                      # (4-dic) si se cae en C (CUDA), la pila queda en gemma.log
+        faulthandler.enable()
+    except Exception:
+        pass
     if a.libs:
         sys.path.append(a.libs)                  # al final: lo del motor de CineCaptions manda; de aqui solo sale Pillow
     import PIL.Image                             # noqa: F401  (si falta, que falle ya: vision_ia la instala y reintenta)

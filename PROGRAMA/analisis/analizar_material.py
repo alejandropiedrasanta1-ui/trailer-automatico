@@ -2454,7 +2454,8 @@ def _ver_con_ia(cache, lista, log):
     # ocupa) iría en el procesador 5-10 veces más lenta y trabando todo; mira la ligera y lo de la grande queda para
     # cuando la tarjeta esté libre (su primera vista se hace la próxima vez)
     if (falta or largos) and grande and ligera and not vision_ia.en_gpu():
-        log("La IA grande no cabe en la tarjeta (DaVinci la ocupa): mira la vista ligera; la grande, la próxima vez.")
+        log("La IA grande no cabe en la tarjeta (%s): mira la vista ligera; la grande, la próxima vez." %
+            vision_ia.quien_ocupa())
         grande = None
     if grande:
         # (30-nov, revision) lo que antes vio SOLO la vista ligera (sin IA grande) se vuelve a mirar ahora con la grande:
@@ -2641,8 +2642,8 @@ def _caras(cache, lista, log):
 
 
 def _oir(cache, lista, log):
-    """(1.5.9) El oido (oido.py, earshot en la CPU) escucha cada toma en un hilo mientras la IA local la mira en la
-    GPU: aplausos, vitores, risas, discursos, musica. Queda en el cache («oido»). Sin earshot no hace nada."""
+    """(1.5.9) El oido (oido.py, earshot; desde el 4-dic en la tarjeta si hay NVIDIA y 2 GB libres) escucha cada toma
+    en un hilo mientras la IA local la mira: aplausos, vitores, risas, discursos, musica. Queda en el cache («oido»). Sin earshot no hace nada."""
     try:
         import oido
     except Exception:
@@ -2683,6 +2684,62 @@ def _ia_tomas(cache, lista, log):
             ia_tomas.soltar()                       # (30-nov) se apaga solo si la vista ligera ya no lo usa
     ia_tomas.usar()
     hilo = threading.Thread(target=correr, daemon=True, name="ia_tomas")
+    hilo.start()
+    return hilo
+
+
+TARJETA_DETALLE_GB = 20.0     # (4-dic) desde cuánta memoria de video Florence-2 y X-CLIP van a la vez que Gemma
+
+
+def _detalle_a_la_vez():
+    """(4-dic, MEDIDO en la RTX 5070 Ti de 16 GB: con Florence-2 y X-CLIP a la vez que Gemma la tarjeta se desbordaba
+    —Gemma 11 GB, el motor de CLIP con Florence ~4, la grabación de NVIDIA 2,5— y Gemma dejó de contestar a los 170 s)
+    ¿Van a la vez? Solo con una tarjeta de TARJETA_DETALLE_GB o más; si no, después de Gemma, como antes."""
+    try:
+        import vision_ia
+        m = vision_ia.memoria_video()
+        return bool(m) and m[1] >= TARJETA_DETALLE_GB
+    except Exception:
+        return False
+
+
+def _detalle_aparte(fotos_f, videos_a, log, detalle, antes=None):
+    """(4-dic, la persona: «saca el máximo rendimiento y rapidez»; MEDIDO en el análisis desde cero: Florence-2 49 s y
+    X-CLIP 57 s esperaban a que Gemma terminara de mirar cuadro a cuadro —el camino más largo— aunque no usan nada de
+    ella) Lo que se ve en cada foto (Florence-2) y lo que pasa en cada video (X-CLIP), en un hilo A LA VEZ que Gemma:
+    los dos corren en el motor de CLIP (ia_tomas), así que empiezan cuando la IA de las tomas (`antes`) lo suelta.
+    La traducción con Qwen3 sigue después de Gemma. Devuelve el hilo, o None si no hay nada que mirar."""
+    try:
+        import florence
+        import acciones
+        hay = (florence.disponible() and any(florence.falta(d) for d, _r in fotos_f)) or \
+              (acciones.disponible() and any(acciones.falta(d) for d, _r in videos_a))
+    except Exception:
+        return None
+    if not hay:
+        return None
+
+    def correr():
+        try:
+            if antes is not None:
+                antes.join()
+            try:                                # (1-dic) que se ve en cada foto (Florence-2): una vez, queda en el cache
+                florence.describir(fotos_f, log, avisar=detalle.uno)
+            except rutas.Detenido:
+                return
+            except Exception as ex:
+                log("Aviso: Florence-2 no pudo describir las fotos (%s)." % ex)
+            try:                                # (1-dic) que pasa en cada tramo de los videos (X-CLIP): una vez
+                acciones.analizar(videos_a, log, avisar=detalle.uno)
+            except rutas.Detenido:
+                return
+            except Exception as ex:
+                log("Aviso: X-CLIP no pudo mirar las acciones de los videos (%s)." % ex)
+        finally:
+            ia_tomas.soltar()
+    import ia_tomas
+    ia_tomas.usar()                             # el motor de CLIP sigue cargado al terminar la IA de las tomas
+    hilo = threading.Thread(target=correr, daemon=True, name="detalle_ia")
     hilo.start()
     return hilo
 
@@ -3171,6 +3228,30 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
     ver_caras = _caras(cache, lista, log)       # (18-nov) las personas, con la IA propia, a la vez que lo demas
     oir = _oir(cache, lista, log)               # (1.5.9) el oido (CPU) escucha mientras la IA local (GPU) mira
     ver_tomas = _ia_tomas(cache, lista, log)    # (30-nov) belleza, momentos clave y emocion (CLIP + HSEmotion)
+    # (2-dic, la persona: «no sé qué está haciendo ni tiene animación de análisis… incoherencia con los tiempos»; VISTO:
+    # Florence-2 131 s + Qwen3 171 s + X-CLIP sin decir nada hasta terminar, la pantalla en «Analizar · Revisando»,
+    # «este paso: menos de 1 min» y el armado callado 3 min) estas IAs avisan al empezar cuántos archivos van a mirar y
+    # cada uno que miran («  IA detalle 12/490  FOTO 003.JPG: Florence-2 · novia, vestido»): la pantalla muestra esa
+    # toma con lo que vio, el paso «IA y oído» lleva la cuenta y el tiempo sale de su ritmo real
+    fotos_f = [(cache[_clave(r)], r) for t, r in lista if t == "foto" and _clave(r) in cache]
+    videos_a = [(cache[_clave(r)], r) for t, r in lista if t != "foto" and _clave(r) in cache]
+    detalle = _Detalle(log)
+
+    def empezar_detalle():
+        try:
+            import florence
+            import acciones
+            n_f = len([1 for d, _r in fotos_f if florence.falta(d)]) if florence.disponible() else 0
+            n_t = florence.por_traducir(fotos_f, n_f)
+            n_a = len([1 for d, _r in videos_a if acciones.falta(d)]) if acciones.disponible() else 0
+            detalle.empezar(n_f + n_t + n_a)
+        except Exception:
+            pass
+    a_la_vez = _detalle_a_la_vez()
+    ver_detalle = None
+    if a_la_vez:                                # (4-dic) tarjeta grande: Florence-2 y X-CLIP a la vez que Gemma
+        empezar_detalle()
+        ver_detalle = _detalle_aparte(fotos_f, videos_a, log, detalle, ver_tomas)
     _ver_con_ia(cache, lista, log)
     try:                                        # (1.6.0) ojos abiertos en las candidatas a la foto final y la intro
         _miradas_con_ia(cache, lista, log)
@@ -3186,38 +3267,21 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
         if ver_tomas.is_alive():
             log("La IA de las tomas termina de mirar...")
         ver_tomas.join()
-    # (2-dic, la persona: «no sé qué está haciendo ni tiene animación de análisis… incoherencia con los tiempos»; VISTO:
-    # Florence-2 131 s + Qwen3 171 s + X-CLIP sin decir nada hasta terminar, la pantalla en «Analizar · Revisando»,
-    # «este paso: menos de 1 min» y el armado callado 3 min) estas IAs avisan al empezar cuántos archivos van a mirar y
-    # cada uno que miran («  IA detalle 12/490  FOTO 003.JPG: Florence-2 · novia, vestido»): la pantalla muestra esa
-    # toma con lo que vio, el paso «IA y oído» lleva la cuenta y el tiempo sale de su ritmo real
-    fotos_f = [(cache[_clave(r)], r) for t, r in lista if t == "foto" and _clave(r) in cache]
-    videos_a = [(cache[_clave(r)], r) for t, r in lista if t != "foto" and _clave(r) in cache]
-    detalle = _Detalle(log)
-    try:
-        import florence
-        import acciones
-        n_f = len([1 for d, _r in fotos_f if florence.falta(d)]) if florence.disponible() else 0
-        n_t = florence.por_traducir(fotos_f, n_f)
-        n_a = len([1 for d, _r in videos_a if acciones.falta(d)]) if acciones.disponible() else 0
-        detalle.empezar(n_f + n_t + n_a)
-    except Exception:
-        pass
-    try:                                        # (1-dic) que se ve en cada foto (Florence-2): una vez, queda en el cache
-        import florence
-        florence.describir(fotos_f, log, avisar=detalle.uno)
-        florence.traducir(fotos_f, log, avisar=detalle.uno)   # (1-dic) al español con Qwen3, si estan las IAs de esta PC
+    if not a_la_vez:                            # tarjeta chica: después de Gemma, como antes
+        empezar_detalle()
+        ver_detalle = _detalle_aparte(fotos_f, videos_a, log, detalle)
+    if ver_detalle:
+        if ver_detalle.is_alive():
+            log("La IA termina de mirar el detalle de cada toma...")
+        ver_detalle.join()
+    rutas.revisar_parada()
+    try:                                        # (1-dic) al español con Qwen3, si estan las IAs de esta PC (despues de la
+        import florence                         # IA de vista: con las dos cargadas Qwen3 no contestaba bien)
+        florence.traducir(fotos_f, log, avisar=detalle.uno)
     except rutas.Detenido:
         raise
     except Exception as ex:
-        log("Aviso: Florence-2 no pudo describir las fotos (%s)." % ex)
-    try:                                        # (1-dic) que pasa en cada tramo de los videos (X-CLIP): una vez
-        import acciones
-        acciones.analizar(videos_a, log, avisar=detalle.uno)
-    except rutas.Detenido:
-        raise
-    except Exception as ex:
-        log("Aviso: X-CLIP no pudo mirar las acciones de los videos (%s)." % ex)
+        log("Aviso: Qwen3 no pudo traducir lo que vio Florence-2 (%s)." % ex)
     detalle.terminar()
     try:                                        # (30-nov) sin la IA grande, el momento de cada toma por lo aprendido
         _momento_ligero(cache, lista, log)

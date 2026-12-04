@@ -77,7 +77,7 @@ def _vista(m, clip=True):
     return Vista().eval()
 
 
-def _onnx(nombre, modulo, ejemplo, carpeta, hilos=0):
+def _onnx(nombre, modulo, ejemplo, carpeta, hilos=0, otra=True):
     """(3-dic, la persona: «optimizaciones para computadoras de bajos recursos») sin NVIDIA, la huella de imagen va por
     ONNX Runtime: con DirectML usa la tarjeta que haya (Intel, AMD, NVIDIA sin CUDA) y si no, el procesador.
     MEDIDO CLIP L/14 en esta PC (cuadros de 336 px): torch en el procesador 0,56 s por cuadro, ONNX en el procesador
@@ -88,15 +88,17 @@ def _onnx(nombre, modulo, ejemplo, carpeta, hilos=0):
         import onnxruntime as ort
     except ImportError:
         return None
+    ruta = os.path.join(carpeta, nombre + ".onnx")
+    recien = False
     try:
         os.makedirs(carpeta, exist_ok=True)
-        ruta = os.path.join(carpeta, nombre + ".onnx")
         if not os.path.isfile(ruta):
             tmp = os.path.join(carpeta, nombre + ".parte.onnx")
             with torch.inference_mode():
                 torch.onnx.export(modulo, (ejemplo,), tmp, input_names=["px"], output_names=["emb"],
                                   dynamic_axes={"px": {0: "n"}, "emb": {0: "n"}}, opset_version=17, dynamo=False)
             os.replace(tmp, ruta)
+            recien = True
         provs = ["CPUExecutionProvider"]
         if os.name == "nt" and os.environ.get("TRAILER_DML") != "0" and \
                 "DmlExecutionProvider" in ort.get_available_providers():
@@ -118,6 +120,13 @@ def _onnx(nombre, modulo, ejemplo, carpeta, hilos=0):
             raise RuntimeError("ONNX no da lo mismo (coseno %.4f)" % float(cos))
         return correr, s.get_providers()[0]
     except Exception:
+        # (4-dic) el .onnx guardado no sirvio (otro modelo en la misma carpeta, o roto): se hace de nuevo UNA vez
+        if otra and not recien and os.path.isfile(ruta):
+            try:
+                os.remove(ruta)
+            except OSError:
+                return None
+            return _onnx(nombre, modulo, ejemplo, carpeta, hilos, otra=False)
         return None
 
 

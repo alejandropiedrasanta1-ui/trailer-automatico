@@ -31,10 +31,20 @@ if FFMPEG:
 
 modulos = [os.path.splitext(os.path.basename(f))[0] for f in propios if not f.endswith("trailer_xv.py")]
 
+def _directml():
+    try:
+        import onnxruntime
+        dll = os.path.join(os.path.dirname(onnxruntime.__file__), "capi", "DirectML.dll")
+        return [(dll, os.path.join("onnxruntime", "capi"))] if os.path.isfile(dll) else []
+    except Exception:
+        return []
+
+
 a = Analysis(
     [os.path.join(PROG, "interfaz", "trailer_xv.py")],
     pathex=[os.path.join(PROG, g) for g in GRUPOS],
-    binaries=[],
+    # (4-dic) onnxruntime-directml: los modelos ONNX van en la tarjeta (rendimiento.sesion_onnx); su DirectML.dll
+    binaries=_directml(),
     datas=datas,
     # onnxruntime: el recorte de persona (armado/recorte.py, modelo RVM en recursos/modelos)
     hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "winreg", "logging.handlers", "faulthandler",

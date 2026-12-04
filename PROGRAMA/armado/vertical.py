@@ -115,7 +115,8 @@ def _ia_lista():
         if vision_ia.modelo() and not vision_ia.en_gpu():
             _gasto["apagada"] = True              # en el procesador: 5-10 veces mas lenta; con las caras alcanza
             if _gasto.get("log"):
-                _gasto["log"]("  9:16: la IA de vista no cabe en la tarjeta (DaVinci la ocupa): se encuadra con las caras.")
+                _gasto["log"]("  9:16: la IA de vista no cabe en la tarjeta (%s): se encuadra con las caras." %
+                               vision_ia.quien_ocupa())
     except Exception:
         pass
 

@@ -66,12 +66,9 @@ def disponible():
 def _sesion(nombre):
     with _candado:
         if nombre not in _ses:
-            import onnxruntime as ort
-            op = ort.SessionOptions()
-            op.log_severity_level = 3
-            op.intra_op_num_threads = 1          # el paralelo va por archivos (HILOS), no dentro de cada cara
-            _ses[nombre] = ort.InferenceSession(nombre if os.path.isabs(nombre) else _ruta(nombre), op,
-                                                providers=["CPUExecutionProvider"])
+            import rendimiento
+            # un hilo por sesion: el paralelo va por archivos (HILOS). (4-dic) con DirectML, la tarjeta (en fila)
+            _ses[nombre] = rendimiento.sesion_onnx(nombre if os.path.isabs(nombre) else _ruta(nombre), 1, HILOS)
         return _ses[nombre]
 
 

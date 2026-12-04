@@ -377,6 +377,10 @@ def activar(clave):
     if not clave:
         return Resultado(False, "invalida", "Escribe tu clave de licencia.")
     if not _RX.match(clave):
+        otro = {"CC-": "CineCaptions", "CS-": "CineSlide", "CR-": "Cinema Reservas"}.get(clave[:3])
+        if otro:   # (2026-12-04: la clave de otro programa decía solo «formato incorrecto»)
+            return Resultado(False, "invalida", "Esta clave es de %s, no de Tráiler automático: pégala en %s. Las de "
+                                                "Tráiler automático empiezan con TA-." % (otro, otro))
         return Resultado(False, "invalida", "La clave no tiene el formato correcto (TA-XXXX-XXXX-XXXX-XXXX). "
                                             "Cópiala tal cual del correo de tu compra.")
     guardada = local()

@@ -40,10 +40,9 @@ def disponible():
 def _sesion_ia():
     global _sesion
     if _sesion is None:
-        import onnxruntime as ort
-        op = ort.SessionOptions()
-        op.intra_op_num_threads = max(2, (os.cpu_count() or 4) - 2)
-        _sesion = ort.InferenceSession(MODELO, sess_options=op, providers=["CPUExecutionProvider"])
+        import rendimiento
+        # (4-dic) DirectML si lo hay: MEDIDO RVM a 768 px 47 -> 140 cuadros por s (formas libres: no se compara)
+        _sesion = rendimiento.sesion_onnx(MODELO, max(2, (os.cpu_count() or 4) - 2))
     return _sesion
 
 

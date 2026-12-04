@@ -301,7 +301,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
         # registro: fuera de la GPU, 13-23 s POR CUADRO en el procesador, todos los núcleos llenos —Windows trabado—
         # para revisar 2-4 cuadros que ya se habían visto al analizar) sin la GPU no se pregunta: lo visto al analizar
         # y la revisión técnica (negros, congelados, audio) siguen
-        log("Revision con IA: el modelo no cabe en la tarjeta (DaVinci la ocupa): queda lo visto al analizar.")
+        log("Revisión con IA: el modelo no cabe en la tarjeta (%s): queda lo visto al analizar." % vision_ia.quien_ocupa())
         maximo = CUADROS_SIN_GPU
         pedidos, cuantos, saltados, todos = repartir(maximo)
         pedidos, cuantos = [], {r: 0 for r in rutas_}        # (la búsqueda de tomas al revés, barata, sigue)

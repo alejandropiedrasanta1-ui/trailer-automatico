@@ -401,11 +401,8 @@ def _suave(p, logit=100.0):
 def _emo_sesion():
     with _candado:
         if "s" not in _emo_ses:
-            import onnxruntime as ort
-            op = ort.SessionOptions()
-            op.log_severity_level = 3
-            op.intra_op_num_threads = 1
-            _emo_ses["s"] = ort.InferenceSession(_modelo(EMO_MODELO), op, providers=["CPUExecutionProvider"])
+            import rendimiento
+            _emo_ses["s"] = rendimiento.sesion_onnx(_modelo(EMO_MODELO), 1, HILOS)     # (4-dic) DirectML si rinde
         return _emo_ses["s"]
 
 
@@ -677,11 +674,17 @@ def analizar(tomas, log=print):
     emo = con_emocion()
     if not clip and not emo:
         return 0
+    global PASO, MAX_CUADROS
+    if clip and CLIP_CPU and _m.get("onnx") == "DmlExecutionProvider":
+        # (4-dic) el liviano miraba un cuadro cada 8 s porque CLIP iba en el procesador (~0,7 s por cuadro); con DirectML
+        # va en la tarjeta (0,04 s): lo mismo que el liviano con NVIDIA
+        PASO, MAX_CUADROS = min(PASO, 4.0), max(MAX_CUADROS, 120)
     t0 = dicho = time.time()
     nv = sum(1 for d in faltan if d.get("tipo") != "foto")
-    log("IA de las tomas: %s en %d videos y %d fotos…" % (
+    donde = {"DmlExecutionProvider": " con la tarjeta (DirectML)", "CPUExecutionProvider": " en el procesador (ONNX)"}
+    log("IA de las tomas: %s en %d videos y %d fotos%s…" % (
         " y ".join(x for x, s in (("belleza y momentos clave (CLIP)", clip), ("emoción en las caras", emo)) if s),
-        nv, len(faltan) - nv))
+        nv, len(faltan) - nv, donde.get(_m.get("onnx"), "") if clip else ""))
     huellas, hechos = {}, 0
 
     def uno(d):

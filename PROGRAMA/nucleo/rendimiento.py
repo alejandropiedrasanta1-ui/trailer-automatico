@@ -322,3 +322,106 @@ def _hilos_abajo():
 
     cft.ThreadPoolExecutor.__init__ = init
     cft.ThreadPoolExecutor._liviano = True
+
+
+# ------------------------------------------------------------------------------- ONNX CON LA TARJETA (DirectML)
+# (4-dic, la persona: «sigue puliendo», tras «optimizaciones para computadoras de bajo recursos») los modelos ONNX del
+# programa (caras YuNet/SFace/ArcFace, emocion, recorte RVM, cortes TransNetV2...) iban SOLO en el procesador. Con
+# onnxruntime-directml usan la tarjeta que haya (NVIDIA, AMD o Intel). MEDIDO en la PC de la persona (i5-12400, RTX
+# 5070 Ti): YuNet 408 -> 1232 por s, SFace 241 -> 1682, emocion 281 -> 408, RVM 47 -> 140 cuadros por s; y el
+# procesador queda libre para ffmpeg. DirectML NO admite dos run() a la vez en el proceso, ni en la misma sesion ni en
+# dos distintas (MEDIDO: access violation): van todas en una fila (_FILA_DML). TRAILER_DML=0 lo apaga.
+_onnx = {"provs": None}
+
+
+def proveedores_onnx():
+    """["DmlExecutionProvider", "CPUExecutionProvider"] si hay DirectML (Windows), si no solo el procesador."""
+    if _onnx["provs"] is None:
+        p = ["CPUExecutionProvider"]
+        if os.name == "nt" and os.environ.get("TRAILER_DML") != "0":
+            try:
+                import onnxruntime as ort
+                if "DmlExecutionProvider" in ort.get_available_providers():
+                    p.insert(0, "DmlExecutionProvider")
+            except Exception:
+                pass
+        _onnx["provs"] = p
+    return _onnx["provs"]
+
+
+import threading
+_FILA_DML = threading.Lock()
+
+
+class _EnFila:
+    """Una sesion de DirectML que corre de a un run() por vez EN TODO EL PROCESO (lo demas pasa tal cual a la sesion).
+    (4-dic, MEDIDO) no basta un candado por sesion: YuNet y SFace a la vez en dos hilos tambien dan access violation."""
+
+    def __init__(self, s):
+        self._s = s
+
+    def run(self, *a, **k):
+        with _FILA_DML:
+            return self._s.run(*a, **k)
+
+    def __getattr__(self, nombre):
+        return getattr(self._s, nombre)
+
+
+def _tiempo_run(s, n=4):
+    """Segundos por run() con una entrada de ceros (None si las formas no son fijas o no es float)."""
+    import time
+    import numpy as np
+    ent = {}
+    for i in s.get_inputs():
+        if i.type != "tensor(float)" or not all(isinstance(d, int) and d > 0 for d in i.shape):
+            return None
+        ent[i.name] = np.zeros(i.shape, np.float32)
+    s.run(None, ent)
+    t = time.perf_counter()
+    for _ in range(n):
+        s.run(None, ent)
+    return (time.perf_counter() - t) / n
+
+
+def sesion_onnx(ruta, hilos=1, paralelo=1):
+    """Una sesion de onnxruntime con DirectML si la hay y rinde (si no, en el procesador). paralelo: cuantos hilos la
+    usarian a la vez en el procesador (las caras, 8): con formas fijas se mide una vez y DirectML se queda solo si da al
+    menos 0,8 veces lo que darian esos hilos (una tarjeta integrada muy chica puede ir peor)."""
+    import onnxruntime as ort
+
+    def nueva(provs):
+        op = ort.SessionOptions()
+        op.log_severity_level = 3
+        if hilos:
+            op.intra_op_num_threads = hilos
+        if provs[0] == "DmlExecutionProvider":
+            op.enable_mem_pattern = False                  # DirectML lo pide
+            op.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        return ort.InferenceSession(ruta, op, providers=provs)
+    provs = proveedores_onnx()
+    if provs[0] != "DmlExecutionProvider":
+        return nueva(["CPUExecutionProvider"])
+    try:
+        with _FILA_DML:                                    # crearla y medirla tambien de a una
+            s = nueva(provs)
+            t_dml = _tiempo_run(s)
+    except Exception:
+        return nueva(["CPUExecutionProvider"])
+    if t_dml is not None:
+        try:
+            c = nueva(["CPUExecutionProvider"])
+            t_cpu = _tiempo_run(c)
+            if t_cpu and 1.0 / t_dml < 0.8 * max(1, paralelo) / t_cpu:
+                return c
+        except Exception:
+            pass
+    return _EnFila(s)
+
+
+def proveedor(s):
+    """«DirectML» o «procesador» (para el registro)."""
+    try:
+        return "DirectML" if s.get_providers()[0] == "DmlExecutionProvider" else "procesador"
+    except Exception:
+        return "procesador"
