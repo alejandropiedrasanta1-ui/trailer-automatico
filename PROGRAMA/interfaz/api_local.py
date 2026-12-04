@@ -363,6 +363,7 @@ def ajustes():
     v = _SERVIDOR["ventana"]
 
     def leer():
+        import motor
         d = v._datos_ajustes()
         modo = v._datos_modo_horizontal() if hasattr(v, "_datos_modo_horizontal") else {}
         return {"interruptores": {x["clave"]: {"texto": x["texto"], "si": x["si"]}
@@ -372,7 +373,8 @@ def ajustes():
                 "versiones": v._versiones(), "versiones_verticales": v._versiones_v(),
                 "evento": {"nombre": v.e_nombre.text(), "tipo": v.c_tipo.currentData(),
                            "tipos": [v.c_tipo.itemData(i) for i in range(v.c_tipo.count())],
-                           "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text()},
+                           "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text(),
+                           "fecha": motor.fecha_evento() or ""},
                 "horizontal": {"modo": modo.get("modo"), "elegidas": modo.get("pl") or []}}
     return _en_ventana(leer)
 
@@ -425,8 +427,9 @@ def cambiar_ajustes(interruptores=None, ruido=None, voz=None, versiones=None, ve
     return _y_foto(hacer)
 
 
-def datos_evento(nombre=None, tipo=None, frase=None, tarjeta_final=None):
+def datos_evento(nombre=None, tipo=None, frase=None, tarjeta_final=None, fecha=None):
     v = _SERVIDOR["ventana"]
+    import motor
 
     def hacer():
         if _ocupado(v):
@@ -441,12 +444,24 @@ def datos_evento(nombre=None, tipo=None, frase=None, tarjeta_final=None):
                 v.seg_tipo.poner(i)
             except Exception:
                 pass
+        if fecha is not None:                    # (3-dic) la fecha del evento: AAAA-MM-DD o DD/MM/AAAA; «» la quita
+            import datetime
+            import re
+            t = str(fecha).strip()
+            m = re.match(r"^(\d{1,2})\D(\d{1,2})\D(\d{4})$", t)
+            try:
+                iso = (datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m
+                       else datetime.date.fromisoformat(t)).isoformat() if t else ""
+            except ValueError:
+                return {"ok": False, "motivo": "fecha no válida: %s (AAAA-MM-DD o DD/MM/AAAA)" % t}
+            motor.poner_datos_evento({"fecha_evento": iso})
         for campo, valor in ((v.e_nombre, nombre), (v.e_frase, frase), (v.e_fecha, tarjeta_final)):
             if valor is not None:
                 campo.setText(str(valor).strip())
         v._guardar()
         return {"ok": True, "evento": {"nombre": v.e_nombre.text(), "tipo": v.c_tipo.currentData(),
-                                       "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text()}}
+                                       "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text(),
+                                       "fecha": motor.fecha_evento() or ""}}
     return _y_foto(hacer)
 
 
@@ -637,9 +652,10 @@ HERRAMIENTAS = [
          "versiones": {"type": "array", "items": {"type": "string"}},
          "vertical": {"type": "array", "items": {"type": "string"}}}}},
     {"name": "datos_evento", "description": "Pone los datos del evento: nombre(s) de la festejada o los novios, tipo "
-     "(xv o boda), frase bajo el nombre y texto de la tarjeta final. Lo vacío no cambia.",
+     "(xv o boda), frase bajo el nombre, texto de la tarjeta final y la fecha del evento (AAAA-MM-DD: la de los títulos; "
+     "«» vuelve a la del material). Lo vacío no cambia.",
      "inputSchema": {"type": "object", "properties": {"nombre": {"type": "string"}, "tipo": {"type": "string"},
-                                                      "frase": {"type": "string"},
+                                                      "frase": {"type": "string"}, "fecha": {"type": "string"},
                                                       "tarjeta_final": {"type": "string"}}}},
     {"name": "plantillas", "description": "Las plantillas: horizontales (modo auto, plantilla o ambos y cuáles van) y "
      "verticales (categoría xv o boda, marcadas y disponibles).", "inputSchema": {"type": "object", "properties": {}}},
@@ -686,7 +702,8 @@ def _llamar(nombre, args):
         return cambiar_ajustes(args.get("interruptores"), args.get("ruido"), args.get("voz"), args.get("versiones"),
                                args.get("vertical"))
     if nombre == "datos_evento":
-        return datos_evento(args.get("nombre"), args.get("tipo"), args.get("frase"), args.get("tarjeta_final"))
+        return datos_evento(args.get("nombre"), args.get("tipo"), args.get("frase"), args.get("tarjeta_final"),
+                            args.get("fecha"))
     if nombre == "plantillas":
         return plantillas()
     if nombre == "elegir_plantillas":

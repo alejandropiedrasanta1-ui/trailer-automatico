@@ -69,7 +69,7 @@ def preparar():
 # Un usuario reporto que el programa «va trabado» y el registro no decia nada. La ventana llama latido() cada medio
 # segundo (QTimer); un hilo vigila y, si pasan VENTANA_TRABADA_S sin latido, anota EN QUE estaba la ventana (su pila),
 # la RAM libre y los antivirus que corren; al volver, cuanto duro. Sin consolas ni procesos nuevos.
-VENTANA_TRABADA_S = 3.0
+VENTANA_TRABADA_S = 1.0      # (3-dic, la persona: «cuando termina el render todo trabado»; nada pasaba de 3 s) desde 1 s, con su pila
 _LATIDO = {"t": None, "desde": None, "vigia": None}
 
 
@@ -93,8 +93,23 @@ def vigilar_ventana(umbral=VENTANA_TRABADA_S):
             if lleva >= umbral and _LATIDO["desde"] is None:
                 _LATIDO["desde"] = t
                 try:
-                    marco = sys._current_frames().get(principal)
+                    marcos = sys._current_frames()
+                    marco = marcos.get(principal)
                     pila = "".join(traceback.format_stack(marco)[-14:]) if marco is not None else "(sin pila)"
+                    # (3-dic, MEDIDO en el registro de la persona: 9 trabones de 1.5-2.2 s con la ventana «en
+                    # qapp.exec()», o sea sin código suyo: otro hilo tenía el candado de Python) lo que hacía cada
+                    # hilo de trabajo en ese momento; los que solo esperan (sleep, wait, recibir) no se anotan
+                    nombres = {h.ident: h.name for h in threading.enumerate()}
+                    yo = threading.get_ident()
+                    for ident, m in marcos.items():
+                        if ident in (principal, yo):
+                            continue
+                        cola = traceback.format_stack(m)[-5:]
+                        ultimo = cola[-1] if cola else ""
+                        if any(x in ultimo for x in ("wait(", "sleep(", ".get(", "select(", "recv", "poll(", "accept(",
+                                                      "_wait_for_tstate_lock", "readline(", "acquire(")):
+                            continue
+                        pila += "\n  [hilo %s]\n%s" % (nombres.get(ident, ident), "".join(cola))
                 except Exception:
                     pila = "(sin pila)"
                 extra = ""

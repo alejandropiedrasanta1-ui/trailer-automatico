@@ -68,7 +68,8 @@ def activo():
         return False
     try:
         import motor
-        return motor.leer_estado().get("ambiente", True) is not False
+        # (3-dic, la persona: «las tomas de b-roll no deben tener audio, todo sin audio»): apagado de fábrica
+        return motor.leer_estado().get("ambiente", False) is True
     except Exception:
         return True
 

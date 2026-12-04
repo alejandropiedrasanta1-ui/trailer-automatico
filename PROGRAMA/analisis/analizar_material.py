@@ -429,8 +429,10 @@ def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False):
     # (1-dic) hlg: video HDR del iPhone, medido como entra a DaVinci (convertido a Rec.709 con el LUT de hdr.py)
     vf = "fps=%d,%s" % (FPS_TEMBLOR, _hdr().filtro(W, H, "bilinear")) if hlg else \
         "fps=%d,scale=%d:%d,format=rgb24" % (FPS_TEMBLOR, W, H)
-    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y", "-hwaccel", "auto", "-i", ruta,
-           "-map", "0:v:0", "-vf", vf, "-f", "rawvideo", "pipe:1"]
+    # (3-dic, la persona: «va muy trabado todo mi Windows»; MEDIDO: cada ffmpeg del análisis abría 77 hilos, 6 a la vez)
+    # para 10 cuadros chicos por segundo bastan pocos hilos
+    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y", "-threads", "4", "-filter_threads", "1",
+           "-hwaccel", "auto", "-i", ruta, "-map", "0:v:0", "-vf", vf, "-f", "rawvideo", "pipe:1"]
     if con_audio:
         fd, tmp = tempfile.mkstemp(suffix=".pcm")
         os.close(fd)
@@ -653,6 +655,35 @@ def _info_video(ruta):
     if codificador.upper().startswith("DJI"):
         d["es_dron"] = not re.search(r"osmo|pocket|action|ronin|mic", codificador, re.I)
     return d
+
+
+def ficha(d):
+    """(3-dic) Lo medido de un archivo en una línea corta y real: «1920x1080 · 30p · 0:12 · iPhone 14 Plus · nítida 81 %
+    · firme» (o «tiembla 3 s», «2 s oscuros», «no se pudo leer»). Para la pantalla de trabajo."""
+    if d.get("error"):
+        return "no se pudo leer"
+    p = []
+    if d.get("ancho") and d.get("alto"):
+        p.append("%dx%d" % (int(d["ancho"]), int(d["alto"])))
+    if d.get("tipo") != "foto":
+        if d.get("fps"):
+            p.append("%dp" % round(float(d["fps"])))
+        dur = float(d.get("dur") or 0)
+        if dur:
+            p.append("%d:%02d" % (int(dur) // 60, int(dur) % 60))
+    if d.get("camara"):
+        p.append(" ".join(dict.fromkeys(str(d["camara"]).split()))[:24])   # «Canon Canon EOS» -> «Canon EOS»
+    cal = [float(x) for x in (d.get("calidad") or []) if isinstance(x, (int, float))]
+    if cal:
+        p.append("nítida %d %%" % round(100 * sum(cal) / len(cal)))
+    tem = [float(x) for x in (d.get("temblor") or []) if isinstance(x, (int, float))]
+    if tem:
+        malos = sum(1 for x in tem if x > 2.6) * 0.5      # medios segundos con más temblor del que se arregla
+        p.append("tiembla %.0f s" % malos if malos >= 1 else "firme")
+    osc = d.get("oscuros") or []
+    if osc:
+        p.append("%d s oscuros" % max(1, round(len(osc) * 0.5)))
+    return " · ".join(p) or d.get("tipo", "")
 
 
 def _analizar_archivo(tipo, ruta, previo=None):
@@ -2418,12 +2449,13 @@ def _ver_con_ia(cache, lista, log):
         ligera = vision_ia.MODO_VISTA != "grande" and vista_ligera.disponible()
     except Exception:
         pass
-    try:                                         # (30-nov, revision) liviano con un modelo de Ollama que no cabe en la
-        import rendimiento                       # tarjeta: no revisaba ni la grande (en_gpu) ni la ligera
-        if grande and ligera and rendimiento.liviano() and not vision_ia.en_gpu():
-            grande = None
-    except Exception:
-        pass
+    # (30-nov, revision) liviano con un modelo de Ollama que no cabe en la tarjeta: no revisaba ni la grande ni la
+    # ligera. (3-dic, «optimízalo al máximo») Y en CUALQUIER equipo: si la IA grande no cabe en la tarjeta (DaVinci la
+    # ocupa) iría en el procesador 5-10 veces más lenta y trabando todo; mira la ligera y lo de la grande queda para
+    # cuando la tarjeta esté libre (su primera vista se hace la próxima vez)
+    if (falta or largos) and grande and ligera and not vision_ia.en_gpu():
+        log("La IA grande no cabe en la tarjeta (DaVinci la ocupa): mira la vista ligera; la grande, la próxima vez.")
+        grande = None
     if grande:
         # (30-nov, revision) lo que antes vio SOLO la vista ligera (sin IA grande) se vuelve a mirar ahora con la grande:
         # su revision cuadro por cuadro y el momento que puso
@@ -3027,6 +3059,23 @@ def _resumen_log(items, log):
 
 
 VIDEOS_A_LA_VEZ = None        # (30-nov) el modo liviano lo baja a 2 (rendimiento.aplicar); None = segun los nucleos
+EN_USB_A_LA_VEZ = 2           # (3-dic) material en una memoria USB (unidad extraíble): 2 a la vez
+
+
+def _videos_a_la_vez(videos):
+    """Cuántos videos se miden a la vez: 3-6 según los núcleos; (3-dic, la persona: «va muy trabado todo mi Windows…
+    no puedo abrir Google»; VISTO: el material en una memoria USB —F:, Kingston DataTraveler— leído 6 a la vez, el
+    antivirus revisando cada uno y el sistema esperando a la USB) si alguno está en una unidad extraíble, EN_USB_A_LA_VEZ."""
+    n = max(3, min(6, (os.cpu_count() or 4) // 2))
+    if os.name == "nt":
+        try:
+            import ctypes
+            unidades = {os.path.splitdrive(os.path.abspath(p[1]))[0].upper() for p in videos}
+            if any(u and ctypes.windll.kernel32.GetDriveTypeW(u + "\\") == 2 for u in unidades):   # DRIVE_REMOVABLE
+                return min(n, EN_USB_A_LA_VEZ)
+        except Exception:
+            pass
+    return n
 
 
 def analizar(base=DEF_BASE, log=print, hilos=4):
@@ -3092,7 +3141,9 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
             with candado:
                 hechos[0] += 1
                 if hechos[0] % 25 == 0 or par[0] != "foto":
-                    log("  %d/%d  %s" % (hechos[0], len(faltan), d["nombre"]))
+                    # (3-dic, la persona: «animaciones reales: lo que de verdad analiza y los metadatos de las tomas»)
+                    # tras « | », la ficha MEDIDA de ese archivo (la pantalla de trabajo la muestra con su miniatura)
+                    log("  %d/%d  %s | %s" % (hechos[0], len(faltan), d["nombre"], ficha(d)))
             return par[1], d
         videos = [p for p in faltan if p[0] != "foto"]
         fotos = [p for p in faltan if p[0] == "foto"]
@@ -3102,7 +3153,7 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
                 _incrustar(d)
         # los videos pesan: 3 a la vez, o mas si la PC tiene nucleos de sobra (hasta 6: el disco y el decodificador de
         # la GPU tambien tienen limite)
-        with ThreadPoolExecutor(VIDEOS_A_LA_VEZ or max(3, min(6, (os.cpu_count() or 4) // 2))) as ex:
+        with ThreadPoolExecutor(VIDEOS_A_LA_VEZ or _videos_a_la_vez(videos)) as ex:
             for r, d in ex.map(uno, videos):
                 cache[_clave(r)] = d
                 _incrustar(d)                    # cada video, en cuanto se analiza

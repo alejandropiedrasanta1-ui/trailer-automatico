@@ -406,6 +406,9 @@ def _emo_sesion():
         return _emo_ses["s"]
 
 
+EMO_CARA_MIN = 0.04             # (3-dic) alto mínimo de la cara (parte del cuadro) para medir su emoción
+
+
 def emocion_de(img):
     """0-1: cuanta emocion (alegria, llanto, sorpresa) muestran las caras de la imagen RGB; None si no hay caras."""
     import numpy as np
@@ -420,7 +423,9 @@ def emocion_de(img):
         m = 0.12 * max(cw, ch)
         x0, y0 = max(0, int(x - m)), max(0, int(y - m))
         x1, y1 = min(w, int(x + cw + m)), min(h, int(y + ch + m))
-        if x1 - x0 < 24 or y1 - y0 < 24:
+        # (3-dic, MEDIDO en la boda 14-nov: emoción 0,98-1,00 en tomas de invitados lejos y en una foto impresa sobre
+        # la mesa) caras de menos del EMO_CARA_MIN del alto no dicen nada: fuera
+        if x1 - x0 < 24 or y1 - y0 < 24 or ch < EMO_CARA_MIN * h:
             continue
         c = np.asarray(Image.fromarray(img[y0:y1, x0:x1]).resize((224, 224), Image.BILINEAR), np.float32) / 255.0
         c = (c - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)
@@ -527,9 +532,45 @@ def leer_huellas():
     return out
 
 
+class _CandadoArchivo:
+    """(3-dic) Candado ENTRE PROCESOS para huellas_tomas.json. VISTO en la boda 14-nov: el preanálisis (ventana) y el
+    armado (otro proceso) guardaban a la vez: cada uno leía, agregaba lo suyo y escribía, y el último borraba lo del otro
+    (64 de 87 tomas sin huella: sin ellas no hay variedad por imagen ni se ve el piso). Un archivo .lock creado en
+    exclusiva; uno de más de 60 s es de un proceso que murió."""
+    def __init__(self, ruta, espera=20.0):
+        self.ruta, self.espera, self.fd = ruta + ".lock", espera, None
+
+    def __enter__(self):
+        fin = time.time() + self.espera
+        while True:
+            try:
+                self.fd = os.open(self.ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - os.path.getmtime(self.ruta) > 60:
+                        os.remove(self.ruta)
+                        continue
+                except OSError:
+                    pass
+                if time.time() > fin:
+                    return self                  # no se espera para siempre: se guarda igual
+                time.sleep(0.1)
+            except OSError:
+                return self
+
+    def __exit__(self, *a):
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+                os.remove(self.ruta)
+            except OSError:
+                pass
+
+
 def _guardar_huellas(nuevas):
     import numpy as np
-    with _candado_huellas:
+    with _candado_huellas, _CandadoArchivo(_huellas_ruta()):
         try:
             with open(_huellas_ruta(), encoding="utf-8") as f:
                 j = json.load(f)

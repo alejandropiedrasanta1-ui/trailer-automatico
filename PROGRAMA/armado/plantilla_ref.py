@@ -735,6 +735,49 @@ PASOS_PREPARAR = ("Cortes, fundidos y franjas de cine", "Cómo es cada plano (la
                   "Cámara lenta y speed ramp", "Huella de imagen de cada plano", "Lista para armar")
 
 
+def _firma(ruta, dur=None):
+    """(3-dic) 2 cuadros por segundo en 16x16 grises: sirve para saber si dos videos son el mismo (recodificado)."""
+    import numpy as np
+    args = ["ffmpeg", "-v", "quiet", "-i", ruta]
+    if dur:
+        args += ["-t", "%.2f" % min(float(dur), 90.0)]
+    r = subprocess.run(args + ["-vf", "fps=2,scale=16:16,format=gray", "-f", "rawvideo", "-"], capture_output=True,
+                       timeout=180, creationflags=rutas.SIN_VENTANA)
+    a = np.frombuffer(r.stdout or b"", np.uint8)
+    return a[:len(a) // 256 * 256].reshape(-1, 256).astype(np.float32)
+
+
+def repetida(ruta, log=print):
+    """(3-dic, la persona: «verifica que no estén plantillas repetidas») El nombre de la plantilla que ya es ESTE video
+    (misma duración ±0.3 s y casi todos sus cuadros iguales, aunque se haya recodificado o tenga otro nombre), o None."""
+    import numpy as np
+    try:
+        dur = _probe(ruta)[0]
+    except Exception:
+        return None
+    firma = None
+    for i in lista(todas=True):
+        if abs(float(i.get("dur") or 0) - dur) > 0.3 or not i.get("carpeta"):
+            continue
+        try:
+            ref = next((os.path.join(i["carpeta"], f) for f in os.listdir(i["carpeta"])
+                        if f.lower().startswith("referencia.")), None)
+            if not ref:
+                continue
+            if firma is None:
+                firma = _firma(ruta, dur)
+            otra = _firma(ref, dur)
+            if not len(firma) or not len(otra):
+                continue
+            d = np.abs(firma[:, None, :] - otra[None, :, :]).mean(2)
+            if (d.min(1) < 6).mean() > 0.8:
+                log("Esa plantilla ya está: %s (mismo video)" % i.get("nombre"))
+                return i.get("nombre")
+        except Exception as ex:
+            log("Comparar con %s: %s" % (i.get("nombre"), ex))
+    return None
+
+
 def preparar(ruta, seccion=None, avance=None, log=print, nombre=None):
     """(30-nov, la persona: «necesito mejor análisis cuando suba una plantilla y haga la animación de como preparando la
     plantilla y ya tenga lista el armado para empezar a armarlo en DaVinci») Al SUBIR una plantilla se hace todo lo que
@@ -747,6 +790,13 @@ def preparar(ruta, seccion=None, avance=None, log=print, nombre=None):
             except Exception:
                 pass
     paso(0)
+    ya = repetida(ruta, log) if nombre is None else None
+    if ya:                                       # (3-dic) no se duplica: queda la que ya estaba (y sale marcada)
+        info = next((i for i in lista(todas=True) if i.get("nombre") == ya), None)
+        if info:
+            info = dict(info, repetida=True)
+            paso(len(PASOS_PREPARAR) - 1)
+            return info
     info = importar(ruta, nombre=nombre, log=log, seccion=seccion)
     info["carpeta"] = os.path.join(carpeta(), info["nombre"])
     if seccion in ("trailer", "largo"):
@@ -1597,6 +1647,21 @@ def lista(todas=False):
     for viejo, nuevo in FABRICA_VIEJA.items():   # (1.9.35) una de fabrica vieja que quedo junto a la renombrada
         if viejo in por_nombre and nuevo in por_nombre:
             del por_nombre[viejo]
+    # (3-dic, la persona: «verifica que no estén plantillas repetidas»; MEDIDO: BODA 15-21 de la persona eran BODA 5,
+    # 6, 7, 9, 10, 11 y 12 de fábrica, el mismo video —repetida() lo confirmó cuadro a cuadro—) una de la persona con
+    # la MISMA duración (±0.05 s) y la misma forma que una de fábrica no sale (los cortes no: se releen distinto): queda la de fábrica.
+    # No se borra nada: su carpeta sigue en DATOS/plantillas_ref.
+    def huella(d):
+        return (bool(d.get("vertical", True)), d.get("seccion") or "")
+    fab = [d for d in por_nombre.values() if d.get("fabrica")]
+    for n in list(por_nombre):
+        d = por_nombre[n]
+        if d.get("fabrica"):
+            continue
+        igual = next((f for f in fab if f.get("nombre") != n and huella(f) == huella(d)
+                      and abs(float(f.get("dur") or 0) - float(d.get("dur") or 0)) <= 0.05), None)
+        if igual is not None:
+            del por_nombre[n]
     return [por_nombre[n] for n in sorted(por_nombre, key=_orden_natural)]
 
 

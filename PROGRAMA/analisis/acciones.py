@@ -43,6 +43,27 @@ ACCIONES = (
 )
 
 
+# (3-dic, la persona: «colocas maquillando a la novia y simplemente está parada») X-CLIP elige SIEMPRE la acción más
+# parecida de la lista, aunque no pase nada: con 14 acciones, una novia quieta salía «maquillaje» con 0,2. Lo que se DICE
+# (pantalla de trabajo) solo con SEGURO_MIN o más; si no, «sin acción clara». Así lo dice la pantalla, en español.
+SEGURO_MIN = 0.45
+DICHO = {"vals": "bailan el vals", "baile": "bailan", "beso": "se besan", "abrazo": "se abrazan", "pastel": "parten el pastel",
+         "brindis": "brindan", "bendicion": "bendición", "entrada": "entrada por el pasillo", "discurso": "alguien habla",
+         "aplausos": "aplauden", "maquillaje": "la maquillan o peinan", "caminar": "caminan", "posar": "posan",
+         "nada": "el lugar, sin gente"}
+
+
+def resumen(top):
+    """Lo que X-CLIP está SEGURO que pasa en el video, para la pantalla («Pasa: bailan, brindan»)."""
+    cuenta = {}
+    for _t, que, p, *_ in top or []:
+        if float(p or 0) >= SEGURO_MIN:
+            cuenta[que] = cuenta.get(que, 0) + 1
+    if not cuenta:
+        return "Sin una acción clara (quietos o posando)"
+    return "Pasa: " + ", ".join(DICHO.get(k, k) for k, _v in sorted(cuenta.items(), key=lambda x: -x[1])[:3])
+
+
 def _snapshot():
     hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
         os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
@@ -72,29 +93,52 @@ def falta(d):
         and (d.get("acciones") or {}).get("v") != VERSION
 
 
-def _ventanas(ruta, dur):
-    """[(t inicio, [8 jpg b64])] de un video: ventanas de VENTANA_S seguidas (o repartidas si es muy largo)."""
-    n = max(1, int(dur // VENTANA_S))
-    inicios = [k * VENTANA_S for k in range(n)]
-    if n > MAX_VENTANAS:
-        inicios = [round(k * (dur - VENTANA_S) / (MAX_VENTANAS - 1), 2) for k in range(MAX_VENTANAS)]
-    out = []
-    for t0 in inicios:
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", "%.2f" % t0, "-t", "%.2f" % VENTANA_S,
-                            "-i", ruta, "-vf", "fps=%g,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d"
-                            % (CUADROS / VENTANA_S, LADO, LADO, LADO, LADO), "-frames:v", str(CUADROS),
-                            "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
+def _jpgs(datos):
+    """Los JPG uno tras otro (FFD8 ... FFD9) de la salida de ffmpeg, en base64."""
+    cuadros, a = [], 0
+    while True:
+        i = datos.find(b"\xff\xd8", a)
+        j = datos.find(b"\xff\xd9", i + 2) if i >= 0 else -1
+        if i < 0 or j < 0:
+            return cuadros
+        cuadros.append(base64.b64encode(datos[i:j + 2]).decode("ascii"))
+        a = j + 2
+
+
+def _ffmpeg(ruta, antes, vf, cuantos=None):
+    """Cuadros JPG de ffmpeg; con la tarjeta (-hwaccel auto) y, si falla, sin ella."""
+    for acel in (["-hwaccel", "auto"], []):
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + acel + antes + ["-i", ruta, "-map", "0:v:0",
+                            "-vf", vf] + (["-frames:v", str(cuantos)] if cuantos else [])
+                           + ["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
                            capture_output=True, creationflags=rutas.SIN_VENTANA)
-        datos, cuadros, a = r.stdout, [], 0
-        while True:                                  # los JPG uno tras otro (FFD8 ... FFD9)
-            i = datos.find(b"\xff\xd8", a)
-            j = datos.find(b"\xff\xd9", i + 2) if i >= 0 else -1
-            if i < 0 or j < 0:
-                break
-            cuadros.append(base64.b64encode(datos[i:j + 2]).decode("ascii"))
-            a = j + 2
+        cuadros = _jpgs(r.stdout)
+        if cuadros:
+            return cuadros
+    return []
+
+
+def _ventanas(ruta, dur):
+    """[(t inicio, [8 jpg b64])] de un video: ventanas de VENTANA_S seguidas (o repartidas si es muy largo).
+    (3-dic) Antes abría un ffmpeg por ventana (hasta 90 por video, ~15 s solo en arrancar y buscar); ahora las tomas de
+    hasta 6 min se leen de UNA pasada, con la tarjeta, y se cortan de 8 en 8. Las más largas siguen saltando."""
+    n = max(1, int(dur // VENTANA_S))
+    vf = "fps=%g,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d" % (CUADROS / VENTANA_S, LADO, LADO,
+                                                                                LADO, LADO)
+    out = []
+    if n <= MAX_VENTANAS:
+        todos = _ffmpeg(ruta, [], vf)
+        for k in range(0, len(todos), CUADROS):
+            cuadros = todos[k:k + CUADROS]
+            if len(cuadros) >= CUADROS // 2:
+                while len(cuadros) < CUADROS:        # el final de la toma: se repite el ultimo
+                    cuadros.append(cuadros[-1])
+                out.append((k // CUADROS * VENTANA_S, cuadros))
+        return out
+    for t0 in [round(k * (dur - VENTANA_S) / (MAX_VENTANAS - 1), 2) for k in range(MAX_VENTANAS)]:
+        cuadros = _ffmpeg(ruta, ["-ss", "%.2f" % t0, "-t", "%.2f" % VENTANA_S], vf, CUADROS)
         if len(cuadros) >= CUADROS // 2:
-            while len(cuadros) < CUADROS:            # el final de la toma: se repite el ultimo
+            while len(cuadros) < CUADROS:
                 cuadros.append(cuadros[-1])
             out.append((t0, cuadros[:CUADROS]))
     return out
@@ -133,11 +177,7 @@ def analizar(pares, log=print, avisar=None):
             d["acciones"] = {"v": VERSION, "paso": VENTANA_S, "top": top}
             hechos += 1
             if avisar:                               # (2-dic) la pantalla de trabajo: este video y lo que más pasa
-                cuenta = {}
-                for _t, que, _p in top:
-                    cuenta[que] = cuenta.get(que, 0) + 1
-                avisar(r, "Pasa: " + ", ".join(k for k, _v in sorted(cuenta.items(), key=lambda x: -x[1])[:3]),
-                       True)
+                avisar(r, resumen(top), True)
     finally:
         ia_tomas.soltar()
     if hechos:

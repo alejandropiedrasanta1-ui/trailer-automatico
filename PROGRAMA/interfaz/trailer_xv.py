@@ -2760,7 +2760,7 @@ def app():
                         # cada uno: Google y Claude NUNCA se cierran (liberar.NUNCA); la prioridad es solo de lo propio
                         # (2-dic, la persona: «dejalo activo siempre… y elimina ese botón») «Cerrar DxO y Retouch» y
                         # «Prioridad alta» ya no están: los dos, siempre (liberar._dxo_activo, liberar.prioridad)
-                        ("liberar", "Cerrar lo pesado", "Photoshop y otros, al armar", self.ch_liberar),)],
+                        ("liberar", "Cerrar lo pesado", "Google, Photoshop, Spotify y otros, al armar", self.ch_liberar),)],
                     "proxies_ruta": rutas.carpeta_proxies() if self.ch_proxies.isChecked() else "",
                     # (19-nov) el ruido de DaVinci (temporal, el que mas limpia), a la vista: antes solo en el menu
                     "ruido_dv": {"texto": self.l_ruido_dv.text(), "hay": not self.b_ruido_quitar.isHidden(),
@@ -2876,7 +2876,11 @@ def app():
             if self.trabajo is not None:
                 self.b_log.setChecked(True)
                 return
-            infos = list(getattr(self.plantillas, "infos", None) or [])
+            # (3-dic, la persona, con la captura del cuadro: «un botón de plantilla de boda o XV») las de los dos
+            # tipos: arriba se elige el tipo (el mismo de la página Vertical, «plantillas_categoria») y salen las suyas
+            import plantilla_ref
+            infos = list(getattr(self, "_pl_todas", None) or getattr(self.plantillas, "infos", None) or [])
+            cat_antes = motor.categoria_plantillas(self.est)
             if not infos:
                 r = self._popup("Todavía no tienes plantillas de video. Agrega un Reel, TikTok o CapCut y sale un "
                                 "video más con sus cortes y su música.", ("Agregar plantilla", "Ir a Plantillas",
@@ -2904,11 +2908,18 @@ def app():
                     portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
                     filas.append([n, etiquetas[n], QUrl.fromLocalFile(portada).toString() if os.path.exists(portada)
                                   else "", "%.0f s · %s" % (i.get("dur", 0), motor.texto_peso(
-                                      self._gb_video("1min", vertical=True) * float(i.get("dur", 0) or 0) / 60.0))])
+                                      self._gb_video("1min", vertical=True) * float(i.get("dur", 0) or 0) / 60.0)),
+                                  plantilla_ref.categoria(i)])
+                cuenta = {c: sum(1 for f in filas if f[4] == c) for c in plantilla_ref.CATEGORIAS}
+                cats = [["boda", "Boda", cuenta.get("boda", 0)], ["xv", "XV años", cuenta.get("xv", 0)]]
                 r, res = qml.preguntar(titulo, texto, ("Listo", "Agregar otra", "Cancelar"), "pregunta", 0, None,
-                                       "portadas", {"videos": filas, "varios": True,
+                                       "portadas", {"videos": filas, "varios": True, "categorias": cats,
+                                                    "categoria": cat_antes,
                                                     "elegidos": [n for n in nombres if n in self.plantillas.marcadas]})
                 lista = [n for n in nombres if n in (res.get("elegidos") or [])]
+                cat = str(res.get("categoria") or cat_antes)
+                if r in (0, 1) and cat != cat_antes:
+                    self._categoria_plantillas(cat)       # la página Vertical y el armado usan ese tipo
             else:
                 r, lista = self._elegir_de_videos(titulo, texto, nombres, set(self.plantillas.marcadas), True,
                                                   ("Listo", "Agregar otra", "Cancelar"), etiquetas)
@@ -2979,11 +2990,16 @@ def app():
             """El nombre del XV o de los novios (y de qué es el evento). «Evento nuevo» deja el programa en blanco."""
             qml = getattr(self, "popup_qml", None)
             if qml is not None and not qml.abierto():      # (1.7) en QML: el tipo en pastillas y el nombre
-                r, res = qml.preguntar("¿De quién es el evento?", "Su nombre sale en los títulos y en el nombre del video.",
+                vista_f = self._fecha_mostrada()
+                r, res = qml.preguntar("¿De quién es el evento?", "Su nombre sale en los títulos y en el nombre del video; "
+                                       "la fecha, en los títulos.",
                                        ("Guardar", "Evento nuevo", "Cancelar"), "info", 0, 2, "nombre",
                                        {"tipos": [t for _, t in TIPOS], "claves": [c for c, _ in TIPOS], "tipo_i": max(0, self.c_tipo.currentIndex()),
-                                        "nombre": self.e_nombre.text()})
-                self._nombre_elegido(r, res.get("tipo_i", self.c_tipo.currentIndex()), res.get("nombre", ""))
+                                        "nombre": self.e_nombre.text(), "fecha": vista_f})
+                if r == 0 and res.get("fecha_mala"):
+                    self._avisar("La fecha no es válida (día/mes/año): quedó la de antes.", "warn")
+                self._nombre_elegido(r, res.get("tipo_i", self.c_tipo.currentIndex()), res.get("nombre", ""),
+                                     None if res.get("fecha_mala") or res.get("fecha") == vista_f else res.get("fecha"))
                 return
             px = piezas.px
             caja = QWidget()
@@ -2999,18 +3015,41 @@ def app():
             v.addWidget(e)
             e.returnPressed.connect(lambda: self.popup_abierto is not None and self.popup_abierto.botones[0].click())
             QTimer.singleShot(250, e.setFocus)
+            iso = self._fecha_mostrada()                # (3-dic) la fecha del evento, día/mes/año
+            ef = QLineEdit("%s/%s/%s" % (iso[8:10], iso[5:7], iso[:4]) if iso else "")
+            ef.setPlaceholderText("Fecha del evento: 21/11/2026")
+            v.addWidget(ef)
             r = piezas.preguntar(self, "¿De quién es el evento?", "El nombre sale en los títulos del video.",
                                  ("Guardar", "Evento nuevo", "Cancelar"), "info", 0, escape=2, contenido=caja)
-            self._nombre_elegido(r, tipos.actual(), e.text())
+            import datetime
+            m = re.match(r"^\s*(\d{1,2})\D(\d{1,2})\D(\d{4})\s*$", ef.text())
+            try:
+                f_n = datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat() if m else None
+            except ValueError:
+                f_n = None
+            self._nombre_elegido(r, tipos.actual(), e.text(), f_n if f_n != iso else None)
 
-        def _nombre_elegido(self, r, tipo_i, nombre):
-            """Lo que se eligio en el popup del nombre: guardar, evento nuevo o nada."""
+        def _fecha_mostrada(self):
+            """(3-dic) La fecha del evento para el cuadro junto al nombre: la que puso la persona o la del material (la
+            del nombre del evento, «XV 2026-11-21»), AAAA-MM-DD o «»."""
+            est = motor.leer_estado()
+            f = motor.fecha_evento(est)
+            if f:
+                return f
+            m = re.search(r"(\d{4}-\d{2}-\d{2})", str(est.get("evento") or ""))
+            return m.group(1) if m else ""
+
+        def _nombre_elegido(self, r, tipo_i, nombre, fecha=None):
+            """Lo que se eligio en el popup del nombre: guardar, evento nuevo o nada. fecha (3-dic): AAAA-MM-DD que
+            escribió la persona (None: no la tocó; «»: la borró, vuelve la del material)."""
             if r == 0:
                 self.c_tipo.setCurrentIndex(max(0, int(tipo_i)))
                 self.e_nombre.setText((nombre or "").strip())
+                cambios = {"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip()}
+                if fecha is not None:
+                    cambios["fecha_evento"] = fecha
                 try:                                        # que quede guardado aunque no se arme todavia
-                    motor.poner_datos_evento({"tipo_evento": self.c_tipo.currentData(),
-                                              "nombre_xv": self.e_nombre.text().strip()})
+                    motor.poner_datos_evento(cambios)
                 except Exception as ex:
                     registro.info("No se guardo el nombre: %s" % ex)
             elif r == 1:
@@ -3139,6 +3178,16 @@ def app():
             def calcular():
                 import json
                 import importlib.util
+                # (3-dic) en el proceso aparte: 21 s de Python aquí trababan la ventana (motor.plan_ventana)
+                try:
+                    import trabajo_aparte
+                    hecho, res = trabajo_aparte.correr_y_esperar("plan_ventana", {}, lambda m: None)
+                    if hecho:
+                        return res
+                except rutas.Detenido:
+                    return None
+                except Exception as ex:
+                    registro.info("Qué entra al video: el proceso aparte falló (%s); se calcula aquí." % ex)
                 # (26-nov, VISTO en el popup de errores de un equipo recien instalado: «Qué entra al video: [Errno 2] No
                 # such file or directory: ...\analisis\material.json», 2 veces) todavia no hay nada analizado: no es un
                 # error, simplemente no hay plan que mostrar (igual si el analisis esta a medio escribir)
@@ -3324,6 +3373,7 @@ def app():
                     self._pl_cuenta = {c: sum(1 for i in res or [] if plantilla_ref.categoria(i) == c)
                                        for c in plantilla_ref.CATEGORIAS}
                     todas, res = list(res or []), [i for i in res or [] if plantilla_ref.categoria(i) == cat]
+                    self._pl_todas = todas                  # (3-dic) el cuadro del Inicio muestra Boda | XV años
                     self.plantillas.poner(res or [], getattr(leer, "imgs", None))
                     # (1.8.5, la persona: «son 4 plantillas que deben estar seleccionadas por default») mientras la
                     # persona no elija, TODAS marcadas (y guardadas: el motor las lee del estado)
@@ -4386,7 +4436,7 @@ def app():
                 if si and clave != "liberar_auto":
                     import liberar
                     if clave == "prioridad_alta":
-                        return ("prioridad", liberar.prioridad(registro.info))
+                        return ("prioridad", liberar.prioridad(registro.info, trabajando=False))
                     return ("cerrar", liberar.cerrar_google_y_claude(registro.info))
                 return None
 
@@ -5509,7 +5559,7 @@ def app():
             QTimer.singleShot(800, self._revisar_permisos)
             if not getattr(self, "_liberado_al_abrir", False):       # (23-nov) Google y Claude fuera + prioridad alta
                 self._liberado_al_abrir = True
-                qt_kit.correr_en_hilo(self, lambda: __import__("liberar").al_abrir(registro.info),
+                qt_kit.correr_en_hilo(self, lambda: __import__("liberar").al_abrir(registro.info, trabajando=False),
                                       lambda r, e: None, baja=True)
 
         # ---- (1.8.2, la persona: «un popup con todos los permisos... si ya tiene todos ya no sale») permisos.py
@@ -6586,6 +6636,38 @@ def app():
             except Exception:
                 pass
 
+        def _miniatura_de(self, archivo):
+            """(3-dic, la persona: «colocas maquillando a la novia y simplemente está parada»: la escena de la IA ponía la
+            foto de OTRA toma cuando la de ese archivo no estaba en la muestra) La miniatura real del archivo que se
+            analiza, hecha en un hilo (una a la vez; si llegan más, solo la última espera). Se suma a las fotos."""
+            nombres = getattr(self, "_fotos_n", [])
+            rutas_mat = getattr(self, "_rutas_mat", {})
+            if not archivo or archivo in nombres or archivo not in rutas_mat or self.trabajo_qml is None:
+                return
+            if getattr(self, "_mini_ocupado", False):
+                # (3-dic) una cola corta: los veredictos del armado llegan de golpe y cada toma quiere SU miniatura
+                cola = [x for x in (getattr(self, "_mini_cola", None) or []) if x != archivo] + [archivo]
+                self._mini_cola = cola[-32:]          # (3-dic) y las portadas de los capítulos (propuesta 5)
+                return
+            self._mini_ocupado = True
+            ruta, tipo = rutas_mat[archivo]
+
+            def hacer():
+                import miniaturas
+                return miniaturas.varias([(ruta, tipo, None)], hilos=1).get(ruta)
+
+            def listo(jpg, error):
+                self._mini_ocupado = False
+                if jpg and self.trabajo_qml is not None and archivo not in self._fotos_n:
+                    self._fotos_t = (self._fotos_t + [jpg])[-80:]
+                    self._fotos_n = (self._fotos_n + [archivo])[-80:]
+                    self.trabajo_qml.poner_fotos(self._fotos_t, self._fotos_n)
+                cola = getattr(self, "_mini_cola", None) or []
+                if cola:
+                    self._mini_cola = cola[1:]
+                    self._miniatura_de(cola[0])
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
         def _fotos_trabajo(self):
             """(1-dic) Miniaturas reales del material para las escenas del armado (en un hilo: disco y ffmpeg). Del
             analisis si ya hay; si es el primer armado, de los archivos (fotos primero: salen al instante)."""
@@ -6615,11 +6697,14 @@ def app():
                 res = miniaturas.varias([(r, t, None) for r, t in elegidos], hilos=2)
                 orden = [(res[r], os.path.basename(r)) for r, _ in elegidos if r in res]
                 orden = orden[::2] + orden[1::2]           # fotos y videos mezclados
-                return [a for a, _ in orden], [b for _, b in orden]
+                return [a for a, _ in orden], [b for _, b in orden], {os.path.basename(r): (r, t) for r, t in items}
 
             def listo(res, error):
-                if error is None and res and res[0] and self.trabajo_qml is not None:
-                    self.trabajo_qml.poner_fotos(res[0], res[1])
+                if error is None and res:
+                    self._rutas_mat = res[2]               # (3-dic) para la miniatura de cada archivo que se analiza
+                    self._fotos_t, self._fotos_n = list(res[0]), list(res[1])
+                    if res[0] and self.trabajo_qml is not None:
+                        self.trabajo_qml.poner_fotos(res[0], res[1])
             qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
 
         def _poner_prog(self, f):
@@ -6899,6 +6984,14 @@ def app():
                 else:
                     f.poner("cola", "En cola")
 
+        @staticmethod
+        def _nombre_version(texto):
+            """«EVENTO - VIDEO FINAL VERTICAL 1 MIN» -> «1 min vertical»; una plantilla, su nombre («Plantilla 1»)."""
+            a = re.search(r"VIDEO FINAL (HORIZONTAL |VERTICAL )?(\d+) MIN", texto)
+            if a:
+                return "%s min%s" % (a.group(2), " vertical" if (a.group(1) or "").startswith("V") else "")
+            return texto.split(" - ")[-1].strip().title()
+
         def _evento_trabajo(self, m):
             """(1.9.36) Lo REAL que muestra la pantalla de trabajo, leido de cada linea del armado (barra_qml
             .TrabajoQML.poner_eventos). Solo manda si cambio algo."""
@@ -6914,17 +7007,69 @@ def app():
             if a:
                 ev["ia"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": a.group(3),
                             "texto": a.group(4)[:140]}
+                self._miniatura_de(a.group(3))               # (3-dic) SU miniatura, nunca la de otra toma
                 cambio = True
             # (2-dic, la persona: «no sé qué está haciendo») el archivo que el análisis revisa ahora («  12/65  X.MP4»)
             a = None if cambio else re.match(r"^(\d+)/(\d+)\s+(\S.*)$", s)
             if a and int(a.group(2)) > 0:
-                ev["analiza"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": a.group(3).strip()[:80]}
+                # (3-dic) «12/65  X.MP4 | 1920x1080 · 30p · 0:12 · iPhone · nítida 73 % · firme»: la ficha medida
+                archivo, _, ficha = a.group(3).partition(" | ")
+                ev["analiza"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": archivo.strip()[:80],
+                                 "ficha": ficha.strip()[:120]}
+                vistos = ev.setdefault("vistos", [])
+                if not vistos or vistos[0]["archivo"] != ev["analiza"]["archivo"]:
+                    ev["n_visto"] = ev.get("n_visto", 0) + 1
+                    vistos.insert(0, {"id": ev["n_visto"], "archivo": ev["analiza"]["archivo"],
+                                      "ficha": ev["analiza"]["ficha"]})
+                    del vistos[24:]
+                self._miniatura_de(ev["analiza"]["archivo"])
+                cambio = True
+            # (3-dic, la persona: «cómo decide qué toma es buena o mala, todo en tiempo real») el veredicto REAL del
+            # armado por toma («toma X.MP4 | sirve: 12 s buenos de 20 (fuera: movida)» / «toma X | fuera: oscura»)
+            a = None if cambio else re.match(r"^toma (.+?) \| (sirve|fuera): (.*)$", s)
+            if a:
+                j = ev.setdefault("juicio", {"sirve": 0, "fuera": 0, "motivos": {}, "lista": [], "n": 0})
+                que = a.group(2)
+                j[que] += 1
+                j["n"] += 1
+                if que == "fuera":
+                    j["motivos"][a.group(3)] = j["motivos"].get(a.group(3), 0) + 1
+                j["lista"] = (j["lista"] + [{"id": j["n"], "archivo": a.group(1).strip()[:80], "veredicto": que,
+                                             "texto": a.group(3).strip()[:90]}])[-12:]
+                self._miniatura_de(a.group(1).strip())
+                cambio = True
+            # (3-dic, la persona eligió la propuesta 5: «la historia por capítulos») los capítulos del video que se arma
+            # (build_trailers.capitulos_de, con la portada y el abanico de fotos de cada uno) y cuál se llena mientras
+            # DaVinci pone sus planos («capitulo k | i/n»; «capitulos puestos | N» al terminar)
+            a = None if cambio else re.match(r"^capitulos (.+?) \| (\[.*\])$", s)
+            if a:
+                import json
+                try:
+                    lista = [c for c in json.loads(a.group(2)) if isinstance(c, dict) and c.get("t")][:16]
+                except ValueError:
+                    lista = []
+                if lista:
+                    ev["capitulos"] = {"id": (ev.get("capitulos") or {}).get("id", 0) + 1, "lista": lista,
+                                       "version": self._nombre_version(a.group(1)), "k": -1, "f": 0.0,
+                                       "puestos": False}
+                    for c in lista:
+                        for archivo in [c.get("portada")] + list(c.get("fotos") or []):
+                            if archivo:
+                                self._miniatura_de(archivo)
+                    cambio = True
+            a = None if cambio else re.match(r"^capitulo (\d+) \| (\d+)/(\d+)$", s)
+            if a and ev.get("capitulos"):
+                ev["capitulos"].update(k=int(a.group(1)), f=int(a.group(2)) / float(max(1, int(a.group(3)))))
+                cambio = True
+            if not cambio and s.startswith("capitulos puestos | ") and ev.get("capitulos"):
+                ev["capitulos"]["puestos"] = True
                 cambio = True
             a = re.search(r"(?:VIDEO FINAL (HORIZONTAL |VERTICAL )?(\d+) MIN|(\S.*?)) lista: (\d+) (?:clips|planos)", s)
             if a and not cambio:
-                nombre = ("%s min%s" % (a.group(2), " vertical" if (a.group(1) or "").startswith("V") else "")
-                          if a.group(2) else a.group(3).split(" - ")[-1].title())
+                nombre = self._nombre_version(a.group(0).rsplit(" lista: ", 1)[0])
                 ev["armadas"] = (ev["armadas"] + [{"nombre": nombre, "clips": int(a.group(4))}])[-8:]
+                if ev.get("capitulos"):
+                    ev["capitulos"]["puestos"] = True
                 cambio = True
             a = re.match(r"^Audio masterizado: (.+?)\s+\(antes ([-\d.]+) LUFS.*?ahora ([-\d.]+) LUFS", s)
             if a:
@@ -7127,7 +7272,7 @@ def app():
                 self._paso_vista(m)
             a = re.match(r"\s+(\d+)/(\d+)\s+(\S.*)$", m)         # avance del analisis: «  12/65  DSC_0012.MP4»
             if a and int(a.group(2)) > 0:
-                self._sub("Analizando %s de %s · %s" % (a.group(1), a.group(2), a.group(3)[:40]))
+                self._sub("Analizando %s de %s · %s" % (a.group(1), a.group(2), a.group(3).split(" | ")[0][:40]))
                 return
             if m.startswith("Esperando a"):              # (1.8.0) DaVinci tarda en abrir / una copia sigue: que se vea
                 self._sub(m)
@@ -7384,7 +7529,7 @@ def app():
             s = max(0.42, min(1.3, min(self.width() / 2048.0, self.height() / 1300.0)))
             forzar, self._escala_forzar = getattr(self, "_escala_forzar", False), False
             if abs(s - piezas.ESCALA) < 0.015 and not forzar:
-                return
+                return False
             # (1.8.9) sin pintar mientras se re-aplica el estilo: cada pieza repulida pedia su repintado (y se veia la
             # ventana a medio cambiar); al final se pinta una sola vez
             self.setUpdatesEnabled(False)
@@ -7400,6 +7545,7 @@ def app():
             # (29-nov, MEDIDO: 50-95 ms de un tirón al soltar el borde o maximizar) en DOS pasos, con la ventana sin
             # pintar entre uno y otro: aquí la hoja (lo más caro); en la vuelta siguiente, las piezas propias y las QML
             QTimer.singleShot(0, self._escalar_2)
+            return True
 
         def _escalar_2(self):
             try:
@@ -7441,7 +7587,25 @@ def app():
             self._poner_tiras()
             if hasattr(self, "boton"):
                 self._ancho_registro()
+                # (3-dic, la persona: «cuando se ajusta a la pantalla hace un trabón y luego se ajusta, se ve fatal»)
+                # un salto de tamaño (maximizar, restaurar, encajar con Win+flecha) se pintaba con la escala de antes
+                # y 350 ms después todo cambiaba de golpe: ahora la escala nueva va ANTES de pintar (sin pintar en medio);
+                # al arrastrar el borde sigue esperando a que se suelte
+                viejo, nuevo = e.oldSize(), e.size()
+                if viejo.isValid() and viejo.width() > 0 and viejo.height() > 0 and (
+                        abs(nuevo.width() - viejo.width()) > 0.12 * viejo.width() or
+                        abs(nuevo.height() - viejo.height()) > 0.12 * viejo.height()):
+                    if hasattr(self, "t_escala"):
+                        self.t_escala.stop()
+                    if self.updatesEnabled():
+                        self.setUpdatesEnabled(False)
+                        QTimer.singleShot(0, self._escalar_salto)
                 QTimer.singleShot(0, self._acomodar)
+
+        def _escalar_salto(self):
+            """(3-dic) La escala nueva tras un salto de tamaño; si no cambió, solo se vuelve a pintar."""
+            if not self._escalar():
+                self.setUpdatesEnabled(True)
 
         def _ancho_registro(self, *_):
             """El panel del registro se angosta para no cortar la pagina (ventana chica, pestaña Material). Si ni asi

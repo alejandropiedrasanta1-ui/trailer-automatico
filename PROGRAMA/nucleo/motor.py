@@ -11,6 +11,7 @@ motor.py - Motor del programa "Trailer XV automatico" (sin interfaz).
 Habla con DaVinci por su API de scripting (la misma que usa el MCP de Resolve), todo en local.
 """
 import math
+import datetime
 import os
 import re
 import sys
@@ -204,15 +205,38 @@ def leer_estado():
 # (2-dic, la persona: «coloco el nombre del festejado y cuando salgo y meto el material se borra, o viceversa») los
 # datos que ESCRIBE la persona; cada vez que los escribe se anota la hora («_datos_t», poner_datos_evento). Quien guarde
 # el estado con una copia más vieja (el análisis en otro proceso, un hilo que lo leyó antes) no los pisa.
-DATOS_EVENTO = ("nombre_xv", "frase", "fecha_lugar", "tipo_evento")
+DATOS_EVENTO = ("nombre_xv", "frase", "fecha_lugar", "tipo_evento", "fecha_evento")
+
+
+def fecha_evento(est=None):
+    """(3-dic, la persona: «un espacio para colocar la fecha del evento, que en los videos pones fechas equivocadas»)
+    La fecha que la persona escribió junto al nombre («fecha_evento», AAAA-MM-DD) o None: manda sobre la del material
+    (el reloj de las cámaras miente)."""
+    f = str((est if est is not None else leer_estado()).get("fecha_evento") or "").strip()
+    try:
+        return datetime.date.fromisoformat(f).isoformat() if f else None
+    except ValueError:
+        return None
+
+
+def con_fecha(analisis):
+    """El análisis con la fecha que puso la persona (si la puso): la de los títulos, la tarjeta y el nombre del evento."""
+    f = fecha_evento()
+    if f and analisis is not None and analisis.get("fecha") != f:
+        analisis = dict(analisis, fecha=f, fecha_material=analisis.get("fecha"))
+    return analisis
+
+
+_CANDADO_ESTADO = threading.RLock()
 
 
 def poner_datos_evento(cambios):
     """Guarda lo que la persona escribió (nombre, frase, tarjeta final, tipo) y la hora en que lo escribió."""
-    est = leer_estado()
-    est.update(cambios)
-    est["_datos_t"] = time.time()
-    guardar_estado(est)
+    with _CANDADO_ESTADO:                  # (3-dic) leer y escribir juntos: nada se cuela en medio
+        est = leer_estado()
+        est.update(cambios)
+        est["_datos_t"] = time.time()
+        guardar_estado(est)
     return est
 
 
@@ -226,6 +250,15 @@ def guardar_estado(d):
                 else:
                     d.pop(k, None)
             d["_datos_t"] = actual["_datos_t"]
+        # (3-dic, la persona: «suelto el material y luego cambio el nombre y desaparece el material; debe estar ahí
+        # hasta que le dé Empezar») las carpetas soltadas llevan su propia hora: una copia del estado leída ANTES de
+        # soltarlas (el nombre que se guarda en un hilo mientras se copia) ya no las borra al escribirse encima
+        if float(actual.get("_carpetas_t") or 0) > float(d.get("_carpetas_t") or 0):
+            for k in ("carpetas", "_carpetas_t"):
+                if k in actual:
+                    d[k] = actual[k]
+                else:
+                    d.pop(k, None)
     except Exception:
         pass
     am._guardar_json(ESTADO, d)            # escritura segura: si se corta la luz, el estado anterior queda entero
@@ -674,12 +707,12 @@ def archivar_material(nombre):
     # nuevo: no se borra
     # (un evento terminado con una versión anterior no tiene «terminado_t»: lo escrito con hora es de ahora)
     nuevos = float(est.get("_datos_t") or 0) > float(est.get("terminado_t") or 0) and bool(est.get("_datos_t"))
-    for clave in ("nombre_xv", "frase", "fecha_lugar", "evento_manual", "evento", "huella", "timelines", "resumen_versiones",
+    for clave in ("nombre_xv", "frase", "fecha_lugar", "fecha_evento", "evento_manual", "evento", "huella", "timelines", "resumen_versiones",
                   "terminado", "carpetas", "sin_renombrar"):
         if nuevos and clave in DATOS_EVENTO:
             continue
         est.pop(clave, None)
-    est["_datos_t"] = time.time()          # lo borrado (o lo que queda) manda sobre copias viejas
+    est["_datos_t"] = est["_carpetas_t"] = time.time()   # lo borrado (o lo que queda) manda sobre copias viejas
     guardar_estado(est)
     return destino, n
 
@@ -690,12 +723,19 @@ def usar_carpeta(carpeta, anterior=None):
     nuevo (sus textos quedan en blanco y lo suyo se guarda en ANTERIORES). Nada se borra. Devuelve las carpetas."""
     if anterior:
         archivar_material(anterior)
+    with _CANDADO_ESTADO:
+        return _unir_carpeta(carpeta)
+
+
+def _unir_carpeta(carpeta):
     est = leer_estado()
-    lista = [c for c in est.get("carpetas") or [] if os.path.isdir(c)]
+    # (3-dic) una carpeta que no se ve ahora (memoria USB desconectada) NO se quita: al armar se avisa que falta
+    lista = [c for c in est.get("carpetas") or [] if isinstance(c, str)]
     nueva = os.path.abspath(carpeta)
     if os.path.normcase(nueva) not in [os.path.normcase(os.path.abspath(c)) for c in lista]:
         lista.append(nueva)
     est["carpetas"] = lista
+    est["_carpetas_t"] = time.time()
     guardar_estado(est)
     return lista
 
@@ -1976,6 +2016,7 @@ def _carpetas_al_dia(movidas, log=print):
         nuevas.append(c)
     if cambio:
         est["carpetas"] = nuevas
+        est["_carpetas_t"] = time.time()
         guardar_estado(est)
 
 
@@ -3026,8 +3067,113 @@ def analizar_aparte(log, avance=None, pre=False):
     if pre:
         calentar_ia()
         esperar_copias(log)
+    traer_de_usb(log)                          # (3-dic) de la memoria USB a la PC, una vez
     res = am.analizar(BASE, log=log) or {}
     return {"items": len(res.get("items") or []), "fecha": str(res.get("fecha") or "")}
+
+
+NOMBRE_COPIAS_USB = "MATERIAL TRAILER AUTOMATICO"
+USB_MARGEN_GB = 10.0          # lo que debe quedar libre en el disco despues de copiar
+
+
+def _en_usb(carpeta):
+    """¿La carpeta esta en una memoria USB (unidad extraible de Windows)? Los discos USB grandes se ven como fijos."""
+    if not rutas.ES_WIN:
+        return False
+    try:
+        import ctypes
+        unidad = os.path.splitdrive(os.path.abspath(carpeta))[0]
+        return bool(unidad) and ctypes.windll.kernel32.GetDriveTypeW(unidad + "\\") == 2
+    except Exception:
+        return False
+
+
+def _destino_usb(carpeta, bytes_):
+    """Donde va la copia: Videos/MATERIAL TRAILER AUTOMATICO/<carpeta> o, si ahi no cabe, la raiz del disco fijo
+    con mas espacio. None si no cabe en ninguno."""
+    import shutil
+    nombre = os.path.basename(os.path.normpath(carpeta)) or "MATERIAL"
+    opciones = [os.path.join(rutas.carpeta_videos(), NOMBRE_COPIAS_USB)]
+    try:
+        opciones += [os.path.join("%s:\\" % x, NOMBRE_COPIAS_USB) for x in rutas._discos()]
+    except Exception:
+        pass
+    for base in opciones:
+        try:
+            raiz = os.path.splitdrive(base)[0] + "\\"
+            if shutil.disk_usage(raiz).free - bytes_ > USB_MARGEN_GB * 1024 ** 3:
+                return os.path.join(base, nombre)
+        except OSError:
+            continue
+    return None
+
+
+def traer_de_usb(log=print):
+    """(3-dic, la persona: «aplica todo» de la lista; MEDIDO: el análisis leyendo de una memoria USB tardó 13 min y la
+    memoria se desconectó a mitad del armado) Lo que el evento tiene en una MEMORIA USB se COPIA una vez a un disco de
+    la PC (Videos/MATERIAL TRAILER AUTOMATICO/<carpeta>) y el evento sigue con la copia. Leer de corrido es lo más
+    rápido para una memoria; después todo (análisis, DaVinci, render) va del disco. La memoria NO se toca: nada se
+    mueve ni se borra. Solo fotos JPG y videos (lo que el programa usa), con su fecha (copy2: la hora del celular sale
+    de ahí). Lo ya copiado (mismo tamaño) no se repite; un corte deja el evento en la memoria y sigue la próxima vez."""
+    import shutil
+    exts = set()
+    for v in am.EXT.values():
+        exts |= set(v)
+    for carpeta in [c for c in (leer_estado().get("carpetas") or []) if isinstance(c, str)]:
+        if not os.path.isdir(carpeta) or NOMBRE_COPIAS_USB in carpeta or not _en_usb(carpeta):
+            continue
+        archivos = []
+        for raiz, dirs, nombres in os.walk(carpeta):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "$")) and d != "System Volume Information"]
+            for n in nombres:
+                if os.path.splitext(n)[1].lower() in exts and not n.startswith("._"):
+                    r = os.path.join(raiz, n)
+                    try:
+                        archivos.append((r, os.path.getsize(r)))
+                    except OSError:
+                        pass
+        if not archivos:
+            continue
+        total = sum(t for _, t in archivos)
+        destino = _destino_usb(carpeta, total)
+        if not destino:
+            log("Aviso: el material de la memoria USB (%.1f GB) no cabe en ningún disco de la PC: se lee de la memoria."
+                % (total / 1024 ** 3))
+            continue
+        log("Copiando el material de la memoria USB a la PC (%d archivos, %.1f GB): %s" % (
+            len(archivos), total / 1024 ** 3, destino))
+        hecho, t0, dicho = 0, time.time(), time.time()
+        try:
+            for k, (r, tam) in enumerate(archivos, 1):
+                rutas.revisar_parada()
+                dst = os.path.join(destino, os.path.relpath(r, carpeta))
+                if not (os.path.isfile(dst) and os.path.getsize(dst) == tam):
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    tmp = dst + ".copiando"
+                    shutil.copy2(r, tmp)              # con su fecha: la hora de los celulares sale de ahi
+                    os.replace(tmp, dst)
+                hecho += tam
+                if time.time() - dicho >= 6.0 or k == len(archivos):
+                    dicho = time.time()
+                    vel = hecho / max(0.1, time.time() - t0) / 1024 ** 2
+                    log("  copia %d/%d  %.1f de %.1f GB  (%.0f MB/s)" % (k, len(archivos), hecho / 1024 ** 3,
+                                                                         total / 1024 ** 3, vel))
+        except rutas.Detenido:
+            raise
+        except OSError as ex:
+            log("Aviso: no se pudo terminar la copia de la memoria USB (%s): se sigue leyendo de la memoria; lo copiado "
+                "queda y la próxima vez sigue donde se quedó." % ex)
+            continue
+        with _CANDADO_ESTADO:
+            est = leer_estado()
+            lista = [destino if isinstance(c, str) and os.path.normcase(os.path.abspath(c)) ==
+                     os.path.normcase(os.path.abspath(carpeta)) else c for c in est.get("carpetas") or []]
+            est["carpetas"] = lista
+            est["_carpetas_t"] = time.time()
+            est.setdefault("copias_usb", {})[destino] = carpeta
+            guardar_estado(est)
+        log("Material copiado a la PC en %.0f s: el evento sigue desde %s (la memoria USB queda igual)." % (
+            time.time() - t0, destino))
 
 
 def preanalizar(log=print):
@@ -3042,6 +3188,7 @@ def preanalizar(log=print):
     try:
         calentar_ia()
         esperar_copias(log)
+        traer_de_usb(log)
         return am.analizar(BASE, log=log)
     finally:
         CANDADO.release()
@@ -3062,6 +3209,8 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         if not seco:
             calentar_ia()                     # (1.8.2) el modelo se carga mientras se mide
         esperar_copias(log)
+        if not seco:
+            traer_de_usb(log)
         analisis = am.analizar(BASE, log=log)
         if not analisis.get("items"):
             log("No hay material para armar.")
@@ -3072,9 +3221,20 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
             fotos = sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar"))
             if fotos < FOTOS_INTRO and capturas_intro(analisis, FOTOS_INTRO - fotos, log):
                 analisis = am.analizar(BASE, log=log)      # solo se miden las capturas nuevas
+        analisis = con_fecha(analisis)        # (3-dic) la fecha que escribió la persona manda
+        if analisis.get("fecha_material"):
+            log("Fecha del evento: %s (la que pusiste; el material decía %s)." % (analisis["fecha"],
+                                                                                 analisis["fecha_material"]))
         usables = [i for i in analisis["items"] if i["tipo"] != "foto" and not i.get("descartar")
                    and i.get("dur", 0) - sum(b - a for a, b in i.get("oscuros") or []) > 3]
         if not usables:                       # todos dañados, en negro o de menos de 3 s: el trailer saldria en negro
+            # (3-dic, VISTO: la memoria USB F: con los videos se desconectó a media corrida y salía «no hay videos que se
+            # puedan usar») si una carpeta soltada ya no está, se dice eso
+            idas = [c for c in (leer_estado().get("carpetas") or []) if c and not os.path.isdir(c)]
+            if idas:
+                raise RuntimeError("No encuentro %s: %s. ¿Se desconectó la memoria USB o el disco? Conéctalo de nuevo (o "
+                                   "copia el material a un disco de la PC y suéltalo otra vez) y vuelve a empezar." % (
+                                       "la carpeta" if len(idas) == 1 else "las carpetas", ", ".join(idas)))
             raise RuntimeError("No hay videos que se puedan usar (dañados, en negro o muy cortos). Revisa los videos que soltaste: "
                                + "; ".join(a for a in analisis.get("avisos", [])[:2]))
         if sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar")) < MINIMOS["foto"]:
@@ -3447,6 +3607,26 @@ def preparar_plantillas(log=print, tres_min=False):
         log("  plantilla «%s» lista para armar en %d s." % (n, time.time() - t0))
 
 
+def plan_ventana(log=print, avance=None):
+    """(3-dic, la persona: «no debe estar trabado, todo concurrente»; MEDIDO en la boda 14-nov, 885 archivos:
+    receta.plan_ventana tarda 21,5 s de Python puro y corría en un hilo DE LA VENTANA: el candado de Python (GIL)
+    trababa las animaciones 1-2 s mientras el preanálisis terminaba — los «La ventana se trabó» con la pila en
+    qapp.exec). «Qué entra al video» se calcula en el proceso aparte (trabajo_aparte) y solo vuelve el resultado."""
+    import importlib.util
+    try:
+        with open(am._cache_ruta(), encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not j.get("items"):
+        return None
+    spec = importlib.util.spec_from_file_location("receta", rutas.codigo("receta.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.plan_ventana({"items": j.get("items") or [], "fecha": j.get("fecha")},
+                            leer_estado().get("tipo_evento", "xv"))
+
+
 def plantillas_al_dia(log=print, avance=None):
     """(1.9.33, la persona: «no entiendo qué piensas 40 minutos si ya lo armaste») En segundo plano, al abrir el
     programa (proceso aparte: trabajo_aparte): las plantillas que saldrían se ponen al día con los detectores de hoy,
@@ -3525,6 +3705,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
         analisis = {"items": j.get("items") or [], "fecha": j.get("fecha")}
     except (OSError, ValueError):
         analisis = am.leer_ultimo()
+    analisis = con_fecha(analisis)           # (3-dic) la fecha que escribió la persona manda
     log("== Plantillas: %s ==" % ", ".join(elegidas))
     try:                                     # (1.9.41) para el nombre de cada archivo (rutas.nombre_entrega)
         est_e = leer_estado()
@@ -3629,6 +3810,7 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
     try:                                    # (18-nov) programas pesados fuera (con la X, nunca a la fuerza): la IA y el
         import liberar                      # render iban hasta 4 veces mas lentos con la memoria de video llena
         liberar.cerrar(log)
+        liberar.ARMANDO["si"] = True        # (3-dic) solo ahora DaVinci y lo pesado suben a ALTA
         liberar.al_abrir(log)               # (23-nov) Google y Claude fuera del todo + prioridad alta a los motores
         liberar.seguir_prioridad()          # (2-dic) y lo que se abra despues (ffmpeg, IA, DaVinci), cada 20 s
     except Exception as ex:
@@ -3643,6 +3825,7 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
         _CONTINUA["activo"] = False
         try:
             import liberar
+            liberar.ARMANDO["si"] = False
             liberar.parar_prioridad()
         except Exception:
             pass

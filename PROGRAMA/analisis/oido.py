@@ -397,10 +397,20 @@ def _falta_clap(o):
     return bool(o.get("v")) and not o.get("error") and o.get("clap_v", 0) < CLAP_V
 
 
+CALLADA_DB = -50.0            # (3-dic) el 90 % de la toma por debajo de esto: no hay nada que oir (dron, sin microfono)
+
+
+def callada(d):
+    """¿La toma no suena? (su nivel medido al analizar, cada medio segundo). MEDIDO en 114 tomas de 2 eventos: las
+    reales van de -30 a -10 dBFS y solo el dron daba -120; el oido gastaba ~8 s en cada una para no oir nada."""
+    a = sorted(x for x in (d.get("audio") or []) if isinstance(x, (int, float)))
+    return bool(a) and a[int(len(a) * 0.9)] < CALLADA_DB
+
+
 def falta(d):
     """¿La toma (entrada del cache del analisis) esta por escuchar? (o le falta el oido nuevo, CLAP)"""
     if not (d.get("tipo") != "foto" and d.get("audio_pista", True) is not False and not d.get("error")
-            and d.get("dur", 0) >= MIN_DUR_S):
+            and d.get("dur", 0) >= MIN_DUR_S and not callada(d)):
         return False
     o = d.get("oido") or {}
     return o.get("v", 0) < VERSION or (clap_activo() and _falta_clap(o))

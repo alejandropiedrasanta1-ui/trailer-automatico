@@ -16,6 +16,7 @@ Como, sin perder nada:
 Solo Windows (en la Mac no hace nada).
 """
 import os
+import sys
 import subprocess
 import time
 
@@ -26,11 +27,21 @@ PESADOS = (("pureraw", "DxO PureRAW"), ("photolab", "DxO PhotoLab"), ("photoshop
            ("adobe premiere pro.exe", "Premiere Pro"), ("afterfx.exe", "After Effects"),
            ("lightroom.exe", "Lightroom"), ("lightroomclassic", "Lightroom Classic"), ("topaz", "Topaz"),
            ("capture one", "Capture One"), ("cinecaptions", "CineCaptions"), ("obs64.exe", "OBS"),
-           ("retouch4me", "Retouch4me"))
+           ("retouch4me", "Retouch4me"),
+           # (3-dic, la persona: «esto debe cerrar todos los procesos de Google y muchos procesos pesados… que no exista
+           # nada más que el programa y DaVinci») con «Cerrar lo pesado» encendido, al pulsar ▶ también los navegadores
+           # y las apps que comen RAM/tarjeta en segundo plano. Con la X (cada uno guarda o recupera sus pestañas); nunca
+           # a la fuerza ni nada de Windows (eso desestabiliza Windows y el antivirus lo marca como troyano)
+           ("chrome.exe", "Google Chrome"), ("msedge.exe", "Microsoft Edge"), ("firefox.exe", "Firefox"),
+           ("brave.exe", "Brave"), ("opera.exe", "Opera"), ("spotify.exe", "Spotify"), ("discord.exe", "Discord"),
+           ("ms-teams.exe", "Teams"), ("teams.exe", "Teams"), ("slack.exe", "Slack"), ("steam.exe", "Steam"),
+           ("steamwebhelper.exe", "Steam"), ("epicgameslauncher.exe", "Epic Games"), ("whatsapp", "WhatsApp"),
+           ("telegram.exe", "Telegram"), ("zoom.exe", "Zoom"), ("capcut.exe", "CapCut"),
+           ("figma.exe", "Figma"), ("illustrator.exe", "Illustrator"), ("adobe media encoder.exe", "Media Encoder"))
 # (26-nov, la persona: «necesito que me deje abrir Google y poder trabajar... solo cierre cosas como Claude o DxO o
 # Retouch4me») Los NAVEGADORES ya no se cierran, ni al abrir ni al armar: se trabaja en Chrome mientras el programa arma.
 NUNCA = ("resolve.exe", "explorer.exe", "ollama", "llama-server", "trailerautomatico", "python", "msedgewebview2",
-         "claude", "chrome", "msedge", "firefox", "brave", "opera", "googledrive")
+         "claude", "googledrive")
 ESPERA_S = 10.0
 
 
@@ -183,6 +194,8 @@ def _terminar(pids):
 MOTORES = ("resolve.exe", "fuscript", "ollama", "llama-server", "ffmpeg")      # reciben prioridad alta
 ALTA = 0x00000080                                # HIGH_PRIORITY_CLASS (nunca REALTIME: congela el equipo)
 BAJA = 0x00004000                                # BELOW_NORMAL_PRIORITY_CLASS: el modo liviano (rendimiento.py)
+NORMAL = 0x00000020                              # NORMAL_PRIORITY_CLASS
+SOBRE = 0x00008000                               # ABOVE_NORMAL_PRIORITY_CLASS: la ventana del programa
 
 
 def _procesos():
@@ -335,13 +348,21 @@ PROPIOS = MOTORES + ("python", "trailerautomatico", "motor_", "servidor_")   # l
 _seguir = {"hilo": None, "hasta": 0.0}
 
 
-def prioridad(log=None):
+ARMANDO = {"si": False}                          # (3-dic) lo pone motor.armar_todo mientras arma o renderiza
+
+
+def prioridad(log=None, trabajando=True):
     """Prioridad ALTA para el programa, DaVinci y todo lo que el programa abre (ffmpeg, sus IA). Devuelve lo subido.
     (2-dic, la persona: «dejalo activo siempre y que de verdad funcione y elimina ese botón») Sin interruptor: siempre.
     Antes solo subía al programa («Prioridad alta: el programa.»): DaVinci quedaba en Normal (30-nov, por el antivirus)
     y ffmpeg y las IA que se abrían DESPUÉS de empezar se quedaban en «por encima de lo normal». Ahora DaVinci también y,
     mientras dura el armado, se repasa cada 20 s (seguir_prioridad). Un equipo liviano (rendimiento.liviano: el usuario
-    con la RTX 4050 que no podía ni mover el mouse) sigue con todo por DEBAJO de lo normal."""
+    con la RTX 4050 que no podía ni mover el mouse) sigue con todo por DEBAJO de lo normal.
+    (3-dic, la persona: «va muy trabado todo mi Windows cuando abro el programa… no puedo abrir Google»; MEDIDO: la
+    ventana y DaVinci en ALTA desde que se abría el programa, sin armar nada, por delante de Chrome y el Explorador)
+    trabajando=False (al abrir): la ventana va «por encima de lo normal» (nunca ALTA: anima a 60 c/s todo el tiempo) y
+    DaVinci queda en Normal; ALTA solo para el proceso del armado, DaVinci y lo pesado MIENTRAS se arma o renderiza
+    (seguir_prioridad); al terminar, normal_otra_vez()."""
     try:                                    # (30-nov, revision) el modo liviano se aplica SIEMPRE al empezar (tambien en
         import rendimiento                  # Mac, que sale aqui abajo)
         if rendimiento.liviano():
@@ -361,7 +382,23 @@ def prioridad(log=None):
             clase = BAJA
     except Exception:
         pass
-    hechos = ["el programa"] if clase == ALTA and k32.SetPriorityClass(k32.GetCurrentProcess(), ALTA) else []
+    # (3-dic, la persona: «debe tener prioridad alta el programa para que vaya siempre fluido sin limitaciones») la
+    # VENTANA va en ALTA siempre (gasta poco: así nunca espera detrás de otro programa); lo pesado (DaVinci, ffmpeg,
+    # las IA) solo en ALTA mientras se ARMA. MEDIDO en el registro: el preanálisis (al soltar material, sin armar) subía
+    # a ALTA a DaVinci y a sus ffmpeg cuando la IA arrancaba (vision_ia llamaba prioridad()): eso trababa Windows.
+    ventana = "--trabajo" not in sys.argv and "--mcp" not in sys.argv     # el proceso de la ventana
+    if trabajando and not ventana and not ARMANDO["si"]:
+        trabajando = False                               # el preanálisis u otro trabajo suelto: nada en ALTA
+        log = None
+    if not trabajando or ventana:
+        if clase == ALTA:
+            k32.SetPriorityClass(k32.GetCurrentProcess(), ALTA if ventana else NORMAL)
+        if not trabajando and clase == ALTA and not ARMANDO["si"]:
+            normal_otra_vez()                            # DaVinci, si quedó en ALTA de un armado de antes
+        if log and not trabajando:
+            log("Prioridad: la ventana en alta; DaVinci y lo pesado en alta solo al armar.")
+        return []                                        # (la ventana no sube a nadie: lo hace el proceso del armado)
+    hechos = ["el programa"] if clase == ALTA and not ventana and k32.SetPriorityClass(k32.GetCurrentProcess(), ALTA)         else []
     procs = _procesos()
     mios, crece = {os.getpid()}, True
     while crece:                                         # hijos, nietos... (ffmpeg pasa a veces por un lanzador)
@@ -415,17 +452,40 @@ def seguir_prioridad(segundos=6 * 3600):
 
 def parar_prioridad():
     _seguir["hasta"] = 0.0
+    try:
+        normal_otra_vez()
+    except Exception:
+        pass
 
 
-def al_abrir(log=print):
-    """Al abrir el programa y al empezar a armar (en un hilo, nunca en el de la ventana)."""
+def normal_otra_vez():
+    """(3-dic) Al terminar (o al abrir): DaVinci vuelve a prioridad Normal si estaba en ALTA (la persona sigue trabajando
+    en él y en el resto de Windows). Lo que no está en ALTA no se toca."""
+    if os.name != "nt" or os.environ.get("TRAILER_PRIORIDAD") == "0":
+        return 0
+    n = 0
+    for pid, _, exe in _procesos():
+        if not exe.startswith(DAVINCI):
+            continue
+        k, h = _abrir(pid, 0x0200 | 0x1000)
+        if h:
+            try:
+                if k.GetPriorityClass(h) == ALTA and k.SetPriorityClass(h, NORMAL):
+                    n += 1
+            finally:
+                k.CloseHandle(h)
+    return n
+
+
+def al_abrir(log=print, trabajando=True):
+    """Al abrir el programa (trabajando=False) y al empezar a armar (en un hilo, nunca en el de la ventana)."""
     n = 0
     try:
         n = cerrar_google_y_claude(log)
     except Exception as ex:
         log("Aviso: no se pudo cerrar Google/Claude (%s)" % ex)
     try:
-        prioridad(log)
+        prioridad(log, trabajando)
     except Exception as ex:
         log("Aviso: no se pudo subir la prioridad (%s)" % ex)
     return n

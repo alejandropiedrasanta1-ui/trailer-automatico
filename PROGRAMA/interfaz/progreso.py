@@ -132,6 +132,15 @@ def humano(m, v=""):
     s = re.sub(r"\s+", " ", str(m)).strip()
     if not s:
         return None
+    if s.startswith("toma ") and " | " in s:          # (3-dic) el veredicto de cada toma: lo enseña su escena, no aquí
+        return None
+    if s.startswith(("capitulos ", "capitulo ")) and " | " in s:    # (3-dic, propuesta 5) los capítulos: su escena
+        return None
+    a = re.match(r"^copia (\d+)/(\d+)\s+([\d.]+) de ([\d.]+) GB", s)   # (3-dic) de la memoria USB a la PC
+    if a:
+        return "Copiando de la memoria USB · %s de %s GB" % (a.group(3).replace(".", ","), a.group(4).replace(".", ","))
+    if s.startswith("Copiando el material de la memoria USB"):
+        return "Copiando tu material de la memoria USB a la PC"
     a = re.match(r"^(\d+)/(\d+) escuchados", s)
     if a:
         return "DaVinci escucha · %s de %s" % a.groups()
@@ -389,7 +398,7 @@ class Progreso:
             n, total = int(a.group(1)), int(a.group(2))
             if total:
                 self.cuenta = (n, total)
-                archivo = a.group(3).strip()
+                archivo = a.group(3).split(" | ")[0].strip()      # (3-dic) sin la ficha medida
                 if _VIDEO.search(archivo):
                     self.vids.add(archivo)
                 self.ahora = "Revisando fotos y videos · %d de %d" % (n, total)
@@ -602,11 +611,19 @@ class Progreso:
         est = max(MIN_EST, self.est.get(c, 0.0))
         pasado = max(0.0, t - self.desde.get(c, t))
         sub, contado = self._sub(c, t)
-        r_est = max(est - pasado, 0.12 * est)        # pasado lo estimado siempre queda algo (nunca «0 min» quieto)
+        # (3-dic, la persona: «si el paso 1 dice que termina en un minuto es mentira, termina en más») pasado lo estimado
+        # quedaba el 12 % de lo estimado PARA SIEMPRE («menos de 1 min» durante 10 min). Ahora, sin cuenta, lo que queda
+        # crece con lo que ya lleva (se supone que va por la mitad de lo que de verdad tarda)
+        r_est = max(est - pasado, 0.12 * est, (pasado - est) * 0.5 if pasado > est else 0.0)
         if contado and sub >= 0.03 and pasado >= 15:
             w = min(1.0, sub * 1.6)
             return (1.0 - w) * r_est + w * pasado * (1.0 - sub) / sub
         return r_est
+
+    def tarde(self, c, t):
+        """(3-dic) El paso ya pasó lo estimado y no hay una cuenta de verdad: no se promete un número."""
+        est = max(MIN_EST, self.est.get(c, 0.0))
+        return t - self.desde.get(c, t) > est * 1.1 and not self._sub(c, t)[1]
 
     def _detalle(self, c, sub, contado):
         if c == "analizar":
@@ -679,7 +696,9 @@ class Progreso:
             # calculo que el total (antes la ventana lo sacaba aparte, del % del paso): el total nunca es menor
             r_paso = self._resto(activo, t)
             despues = sum(self.est[c] for c in self.pasos[self.pasos.index(activo) + 1:])
-            if despues >= 60:                         # (si es lo ultimo que queda, el total ya lo dice)
+            if self.tarde(activo, t):                 # (3-dic) -2: «tarda más de lo pensado», sin número inventado
+                pasos[activo]["resta"] = -2.0
+            elif despues >= 60:                       # (si es lo ultimo que queda, el total ya lo dice)
                 pasos[activo]["resta"] = float(round(r_paso, -1))     # (de 10 en 10 s: no reenvia la fila por nada)
             r = r_paso + despues
             fin = t + r
