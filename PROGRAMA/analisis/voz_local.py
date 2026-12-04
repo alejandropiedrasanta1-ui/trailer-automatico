@@ -98,6 +98,12 @@ def _tc(seg, fps):
 
 def transcripcion(ruta, fps, log=None, limite_s=None):
     """La transcripcion de la toma como la da Resolve (con tiempos desde 0) o None si no se pudo."""
+    return a_resolve(crudo(ruta, log, limite_s), fps)
+
+
+def crudo(ruta, log=None, limite_s=None):
+    """(4-dic) Lo que oyó Whisper, en segundos ({"segmentos", "voces"}) o None: sin los cuadros del clip, para poder
+    escuchar ANTES de que DaVinci cargue el material (escenas_ia.adelantar_voces)."""
     with _candado:
         if not _arrancar(log):
             return None
@@ -126,8 +132,16 @@ def transcripcion(ruta, fps, log=None, limite_s=None):
         except Exception as ex:
             if log:
                 log("Aviso: no se pudo separar quién habla en %s (%s)" % (os.path.basename(ruta), str(ex)[:80]))
+    return {"segmentos": j["segmentos"], "voces": voces}
+
+
+def a_resolve(c, fps):
+    """{"segments": [...]} como la transcripcion de Resolve (tiempos en timecode del clip desde 0) o None."""
+    if not c:
+        return None
+    voces = c.get("voces")
     out = []
-    for n, s in enumerate(j["segmentos"]):
+    for n, s in enumerate(c["segmentos"]):
         seg = {"start": _tc(s["ini"], fps), "end": _tc(s["fin"], fps), "text": s["texto"],
                "words": [{"start": _tc(a, fps), "end": _tc(b, fps), "text": w} for a, b, w in s["palabras"]]}
         if voces:

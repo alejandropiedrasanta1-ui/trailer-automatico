@@ -168,6 +168,29 @@ EMOCION_CLIP_MIN = 0.55
 EMOCION_CADA_S = (8.0, 14.0)           # separacion minima entre dos: video corto (<= 200 s) / largo
 EMOCION_DUR_S = 4.0
 EMOCION_MAX = 12
+# (4-dic, la persona: «no debe agarrar el audio original de los B-rolls... si escuchas eso le pones SFX de eso, no el audio
+# original») donde el oído oyó aplausos o vítores en un plano que va SIN su audio, entra un aplauso o un vítor de la
+# biblioteca en ese instante, también en 15/30 (LARGO_SOBRIO_S es para lo que solo VIO la IA). Las «risas» no: el oído las
+# oye en cualquier charla (VISTO en la boda 14-nov: «strong» en tomas de decoración) y no hay SFX de risa.
+OIDO_SFX = {"aplausos": ("applause", "cheer_flowers"), "vitores": ("cheer_short", "cheer_big")}
+OIDO_SFX_MIN = 0.6            # el oído (0-1 por ventana) desde aquí, o un evento «strong» de CLAP
+OIDO_SFX_ANTES_S = 0.4        # el SFX entra un poco antes del pico
+
+
+def _oido_oye(item, ini, dur):
+    """(4-dic) El primer aplauso o vítor que el oído oyó en [ini, ini + dur] de la toma: (segundo, sonido) o None."""
+    o = item.get("oido") or {}
+    paso, ven = float(o.get("paso") or 0.0), float(o.get("ventana") or 0.0)
+    hay = []
+    for g in OIDO_SFX:
+        for e in ((o.get("clap") or {}).get(g) or []):
+            if len(e) > 3 and e[3] == "strong":
+                hay.append((float(e[0]), g))
+        if paso > 0:
+            hay += [(j * paso + ven / 2.0, g) for j, x in enumerate(o.get(g) or [])
+                    if isinstance(x, (int, float)) and x >= OIDO_SFX_MIN]
+    hay = sorted(h for h in hay if ini <= h[0] <= ini + dur - 1.0)
+    return hay[0] if hay else None
 
 
 def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=()):
@@ -191,6 +214,11 @@ def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=(
         ini = float(p.get("ini") or 0.0)
         dur = p.get("dur_f", 0) / float(S)
         if dur < 1.0:
+            continue
+        # (4-dic) lo que oyó el oído, como SFX, solo donde el plano va mudo (un momento en vivo ya suena de verdad)
+        oye = None if (p.get("en_vivo") and not p.get("vivo_mudo")) else _oido_oye(item, ini, dur)
+        if oye:
+            cand.append((it.GetStart() - st + max(0, int((oye[0] - ini - OIDO_SFX_ANTES_S) * S)), "oido:" + oye[1]))
             continue
         pasajes = [(float(x.get("ini", 0)), float(x.get("fin", 0))) if isinstance(x, dict) else tuple(x[:2])
                    for x in (item.get("pasajes") or [])]   # {'ini', 'fin', 'texto', 'tipo': 'DISCURSO'...}
@@ -216,8 +244,8 @@ def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=(
             continue
         if f < FIN_INTRO_S * S:              # (visto) vitores a los 3 s, sobre «UN FILM DE»: en la intro no
             continue
-        opciones = EMOCION[clave]
-        if total_s >= LARGO_SOBRIO_S:
+        opciones = OIDO_SFX[clave[5:]] if clave.startswith("oido:") else EMOCION[clave]
+        if total_s >= LARGO_SOBRIO_S and not clave.startswith("oido:"):
             opciones = tuple(o for o in opciones if o.startswith("XV_"))
             if not opciones:
                 continue
@@ -248,8 +276,9 @@ def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=(
             usados[clave] = n + 1
             ultimo = f
             break
-    log("  SFX de emoción: %d planos con un momento clave, %d con su sonido%s." % (
-        len(cand), len(hechos), (": " + ", ".join("%s %.0f s (%s)" % h for h in hechos[:6])) if hechos else ""))
+    log("  SFX de emoción: %d planos con un momento clave (%d con aplausos o vítores que oyó el oído), %d con su "
+        "sonido%s." % (len(cand), sum(1 for _, c in cand if c.startswith("oido:")), len(hechos),
+                       (": " + ", ".join("%s %.0f s (%s)" % h for h in hechos[:6])) if hechos else ""))
     return [(h[0], h[1]) for h in hechos]
 
 

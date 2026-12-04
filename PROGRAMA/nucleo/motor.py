@@ -1766,7 +1766,59 @@ def _conexion_viva():
     return None
 
 
+_ADELANTO = {"t": 0.0}
+
+
+def adelantar_resolve(log):
+    """(4-dic, la persona: «optimiza todos los pasos para que no pierdan el tiempo»; MEDIDO en la boda de hoy: DaVinci
+    se abría recién después del análisis y tardaba 29 s en contestar + 25 s en asentarse) Con el análisis YA hecho (la IA
+    ya no necesita la tarjeta) se abre DaVinci de fondo mientras se renombra, se ordena y se piensa el plan; al
+    conectar solo se espera lo que falte. Nunca con DaVinci ya abierto. TRAILER_ADELANTAR_DAVINCI=0 lo apaga."""
+    if os.environ.get("TRAILER_ADELANTAR_DAVINCI") == "0":
+        return
+    try:
+        import vigia_davinci
+        if vigia_davinci.abierto():
+            return
+        _revisar_bibliotecas(log)                 # su biblioteca de proyectos apuntada ANTES de abrirlo
+        if rutas.abrir_resolve():
+            _ADELANTO["t"] = time.time()
+            log("DaVinci se abre de fondo mientras se ordena el material.")
+    except Exception as ex:
+        log("Aviso: no pude abrir DaVinci de fondo (%s): se abre al conectar." % ex)
+
+
+def _esperar_adelantado(log):
+    """Si DaVinci se abrió de fondo (adelantar_resolve), espera a que conteste (hasta 90 s) antes de mirar sus
+    cuadros: su portada al cargar no es un cuadro que bloquee. Si se cerró solo, sigue el camino de siempre."""
+    t = _ADELANTO.get("t") or 0.0
+    _ADELANTO["t"] = 0.0
+    if not t or time.time() - t > 600:
+        return
+    import vigia_davinci
+    dvr, t0, dicho, vueltas = _dvr(), time.time(), 0, 0
+    while time.time() - t0 < 90:
+        if not vigia_davinci.abierto():
+            return
+        try:
+            r = dvr.scriptapp("Resolve")
+            if r is not None and r.GetProjectManager() is not None:
+                log("DaVinci contestó (abierto de fondo hace %.0f s)." % (time.time() - t))
+                if vueltas or time.time() - t < 60:
+                    time.sleep(ASENTAR_S)    # recién abierto aún carga lo suyo (tarjeta, sus IA)
+                return
+        except Exception:
+            pass
+        vueltas += 1
+        rutas.revisar_parada()
+        if time.time() - t0 >= dicho + 15:
+            dicho += 15
+            log("Esperando a DaVinci… %d s (suele contestar en 15-40 s)" % (time.time() - t))
+        time.sleep(1)
+
+
 def _conectar_resolve(log, quedarse=False):
+    _esperar_adelantado(log)
     abiertos = _bloqueos(False)
     t0 = time.time()
     while abiertos and time.time() - t0 < 15:     # (18-nov) una ventana «Resolve» de paso (progreso) no es un cuadro:
@@ -3189,7 +3241,14 @@ def preanalizar(log=print):
         calentar_ia()
         esperar_copias(log)
         traer_de_usb(log)
-        return am.analizar(BASE, log=log)
+        # (4-dic) sin los metadatos dentro de los archivos: el armado renombra y los escribe una vez con lo definitivo
+        # (MEDIDO en la boda: aquí se escribían 469 archivos que el armado reescribía; si «Empezar» llegaba antes, esperaba)
+        sin_meta = am.SIN_METADATOS.get("si")
+        am.SIN_METADATOS["si"] = True
+        try:
+            return am.analizar(BASE, log=log)
+        finally:
+            am.SIN_METADATOS["si"] = sin_meta
     finally:
         CANDADO.release()
 
@@ -3211,16 +3270,32 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         esperar_copias(log)
         if not seco:
             traer_de_usb(log)
-        analisis = am.analizar(BASE, log=log)
-        if not analisis.get("items"):
-            log("No hay material para armar.")
-            return None
-        if not seco:                          # (1.5.7) nombres con tipo y momento, en su carpeta; capturas si no hay fotos
-            if renombrar_material(analisis, log):
-                analisis = am.analizar(BASE, log=log)      # ya medido: solo se ordena de nuevo, con los nombres nuevos
-            fotos = sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar"))
-            if fotos < FOTOS_INTRO and capturas_intro(analisis, FOTOS_INTRO - fotos, log):
-                analisis = am.analizar(BASE, log=log)      # solo se miden las capturas nuevas
+        # (4-dic, la persona: «optimiza todos los pasos para que no pierdan el tiempo»; MEDIDO en la boda de hoy con
+        # todo ya analizado: el análisis pasó 3 veces —antes de renombrar, después y con las capturas— y en CADA una
+        # escribió los metadatos dentro de 316-469 archivos: 61 s de «analizar» para nada nuevo) los metadatos van UNA
+        # vez, en la última pasada, con los nombres y los momentos ya definitivos
+        sin_meta = am.SIN_METADATOS.get("si")
+        am.SIN_METADATOS["si"] = True
+        try:
+            analisis = am.analizar(BASE, log=log)
+            if not analisis.get("items"):
+                log("No hay material para armar.")
+                return None
+            if not (seco or solo_analisis):
+                adelantar_resolve(log)            # el análisis ya está: DaVinci abre mientras se ordena y se planea
+            otra = False
+            if not seco:                      # (1.5.7) nombres con tipo y momento, en su carpeta; capturas si no hay fotos
+                otra = bool(renombrar_material(analisis, log))   # ya medido: la pasada de abajo ordena con los nombres nuevos
+                fotos = sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar"))
+                if fotos < FOTOS_INTRO:
+                    if otra:                  # las capturas se sacan de los videos con su nombre nuevo
+                        analisis = am.analizar(BASE, log=log)
+                    if capturas_intro(analisis, FOTOS_INTRO - fotos, log):
+                        otra = True           # solo se miden las capturas nuevas (en la pasada de abajo)
+        finally:
+            am.SIN_METADATOS["si"] = sin_meta
+        if otra or not (seco or sin_meta):
+            analisis = am.analizar(BASE, log=log)          # la última: todo guardado, solo ordena y escribe metadatos
         analisis = con_fecha(analisis)        # (3-dic) la fecha que escribió la persona manda
         if analisis.get("fecha_material"):
             log("Fecha del evento: %s (la que pusiste; el material decía %s)." % (analisis["fecha"],

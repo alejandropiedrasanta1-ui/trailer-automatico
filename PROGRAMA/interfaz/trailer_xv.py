@@ -7163,6 +7163,9 @@ def app():
             # (4-dic, la persona: «no lo estoy viendo») lo que hace DaVinci ANTES de los capítulos (~5 min en la boda:
             # abrir, media pool, metadatos, escuchar) y después de ponerlos (color, estabilizar, títulos, sonido)
             (r"^DaVinci contestó en (\d+) s", "claqueta", lambda m: "DaVinci abierto en %s s" % m[0]),
+            (r"^DaVinci se abre de fondo", "claqueta", lambda m: "DaVinci abriendo mientras ordeno el material"),
+            (r"^DaVinci contestó \(abierto de fondo hace (\d+) s\)", "claqueta", lambda m: "DaVinci listo (abierto hace %s s)" % m[0]),
+            (r"^Voz: Whisper escucha (\d+) videos mientras", "microfono", lambda m: "Escuchando %s videos mientras DaVinci carga" % m[0]),
             (r"^Media pool: (\d+) archivos en carpetas", "carpeta", lambda m: "Media pool: %s archivos por momento y color" % m[0]),
             (r"^Metadatos en DaVinci: (\d+) clips", "texto", lambda m: "Descripción y escena en %s clips" % m[0]),
             (r"^Personas \(IA de DaVinci\): la persona festejada sale en (\d+) fotos y (\d+) videos", "corazon",

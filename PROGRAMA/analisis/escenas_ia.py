@@ -18,6 +18,7 @@ Cache: datos/analisis/escenas.json (clave nombre|tamano): no se transcribe dos v
 import os
 import re
 import json
+import threading
 import time
 import unicodedata
 
@@ -418,12 +419,115 @@ def _falta_transcribir(datos, it):
     return bool(cat) and vale_transcribir(cat, sub, it)
 
 
+# (4-dic, la persona: «optimiza todos los pasos para que no pierdan el tiempo»; MEDIDO en la boda de hoy: Whisper
+# escuchó 42 videos UNO TRAS OTRO (133 s) recién después de que DaVinci cargara el media pool y sus metadatos (68 s con
+# la tarjeta casi libre). Ahora las tomas que seguro se escuchan (iglesia, fiesta larga, o ya clasificadas por DaVinci
+# como habladas) las escucha Whisper en un hilo MIENTRAS DaVinci carga; `entender` toma lo ya oído y espera solo lo que
+# esté sonando. TRAILER_VOCES_ANTES=0 lo apaga.
+_PREVIA = {"hilo": None, "cola": [], "hechas": {}, "haciendo": None, "parar": False}
+_previa_cv = threading.Condition()
+
+
+def adelantar_voces(items, log=print):
+    """Empieza a escuchar con Whisper, de fondo, las tomas que `entender` seguro va a transcribir. Devuelve cuántas."""
+    if os.environ.get("TRAILER_VOCES_ANTES") == "0":
+        return 0
+    try:
+        import voz_local
+        if not voz_local.disponible():
+            return 0
+    except Exception:
+        return 0
+    cache, cola = leer_cache(), []
+    for it in items:
+        if it.get("tipo") != "video" or not it.get("audio_pista", True) or it.get("descartar"):
+            continue
+        try:
+            k = _clave(it["ruta"])
+        except OSError:
+            continue
+        d = cache.get(k)
+        if d is None:                            # sin clasificar aún: solo lo que se transcribe sea cual sea su clase
+            seguro = it.get("momento") == "IGLESIA" or (it.get("momento") == "FIESTA"
+                                                       and float(it.get("dur") or 0.0) >= TRANSCRIBIR_LARGA_S)
+        else:
+            seguro = _falta_transcribir(d, it) and vale_transcribir(_normal(d.get("categoria")),
+                                                                    _normal(d.get("subcategoria")), it)
+        if seguro:
+            cola.append((it["ruta"], it))
+    if not cola:
+        return 0
+    _parar_previas()
+    n = len(cola)
+    with _previa_cv:
+        _PREVIA.update(cola=list(cola), hechas={}, haciendo=None, parar=False)
+    log("Voz: Whisper escucha %d videos mientras DaVinci carga el material." % n)
+    h = threading.Thread(target=_trabajar_previas, args=(log,), name="voces_antes", daemon=True)
+    _PREVIA["hilo"] = h
+    h.start()
+    return n
+
+
+def _trabajar_previas(log):
+    import voz_local
+    veces = 5.0 if getattr(voz_local, "SOLO_CPU", False) else 2.0
+    while True:
+        with _previa_cv:
+            if _PREVIA["parar"] or not _PREVIA["cola"]:
+                _PREVIA["haciendo"] = None
+                _previa_cv.notify_all()
+                return
+            ruta, it = _PREVIA["cola"].pop(0)
+            _PREVIA["haciendo"] = ruta
+        try:
+            c = voz_local.crudo(ruta, log, limite_s=max(120.0, float(it.get("dur") or 60) * veces))
+        except Exception:
+            c = None
+        with _previa_cv:
+            _PREVIA["hechas"][ruta] = c
+            _PREVIA["haciendo"] = None
+            _previa_cv.notify_all()
+
+
+def _tomar_previa(ruta):
+    """(lo oído, True) si Whisper ya escuchó esta toma de fondo (si la está escuchando, se espera a que termine);
+    (None, False) si no estaba adelantada o aún esperaba turno (entonces la escucha quien pregunta)."""
+    with _previa_cv:
+        if ruta in _PREVIA["hechas"]:
+            return _PREVIA["hechas"].pop(ruta), True
+        for x in _PREVIA["cola"]:
+            if x[0] == ruta:
+                _PREVIA["cola"].remove(x)
+                return None, False
+        while _PREVIA["haciendo"] == ruta:
+            _previa_cv.wait(1.0)
+        if ruta in _PREVIA["hechas"]:
+            return _PREVIA["hechas"].pop(ruta), True
+    return None, False
+
+
+def _parar_previas():
+    """Corta lo que quede por escuchar de fondo y espera a la que suena (antes de soltar la tarjeta)."""
+    h = _PREVIA.get("hilo")
+    with _previa_cv:
+        _PREVIA["parar"] = True
+        _PREVIA["cola"] = []
+        _previa_cv.notify_all()
+    if h is not None and h.is_alive():
+        h.join(660)
+    _PREVIA["hilo"] = None
+
+
 def _voz_local(it, fps, log):
     """(30-nov) La transcripcion con Whisper de CineCaptions (voz_local) o None (sin el, o si fallo)."""
     try:
         import voz_local
         if not voz_local.disponible():
             return None
+        c, hecha = _tomar_previa(it["ruta"])
+        if hecha:                                # (4-dic) ya la escuchó de fondo mientras DaVinci cargaba
+            tr = voz_local.a_resolve(c, fps)
+            return tr if tr is not None and "segments" in tr else None
         # (30-nov, revision) en el procesador (modo liviano, tarjeta chica) Whisper va mas lento: 2x lo que dura la toma
         # no alcanzaba y se apagaba y recargaba en cada toma
         veces = 5.0 if getattr(voz_local, "SOLO_CPU", False) else 2.0
@@ -504,6 +608,7 @@ def entender(resolve, project, pares, log=print, transcribir=True):
         finally:
             _guardar_cache(cache)
             try:
+                _parar_previas()                   # lo que quedara de fondo
                 import voz_local
                 voz_local.apagar()                 # suelta la GPU antes de que DaVinci arme
             except Exception:
@@ -513,6 +618,13 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                     resolve.OpenPage(pagina)
             except Exception:
                 pass
+    if _PREVIA.get("hilo") is not None:          # (4-dic) nada que escuchar aquí: el de fondo se corta y suelta la tarjeta
+        try:
+            _parar_previas()
+            import voz_local
+            voz_local.apagar()
+        except Exception:
+            pass
     # marcadores lavanda con la frase (para verlos en Resolve), sin repetir
     puestos = 0
     for c, it in pares:

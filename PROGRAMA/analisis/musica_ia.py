@@ -202,6 +202,43 @@ def _partes(esp, compases, dur):
     return partes, subida
 
 
+ENTERA_MAX_S = 900.0     # s: una canción hasta 15 min se analiza entera una vez; un mix más largo, por tramos
+
+
+def entera(ruta):
+    """(4-dic, la persona: «optimiza todos los pasos»; MEDIDO: la red tarda 4,8 s por canción de 2:30 y en la boda de
+    hoy se pasó 10 veces por tramos de las mismas canciones, ~30 s) Golpes y compases de la canción ENTERA (segundos),
+    para guardarlos una vez y recortar cada tramo de ahí (tramo). {"larga": True} si dura más de ENTERA_MAX_S."""
+    if not disponible():
+        return None
+    y = _audio(ruta)
+    if len(y) < SR:
+        return None
+    if len(y) / float(SR) > ENTERA_MAX_S:
+        return {"larga": True}
+    golpe, compas = _predecir(espectro(y))
+    tg = _picos(golpe) / FPS
+    tc = _picos(compas) / FPS
+    if len(tg):
+        tc = np.unique([tg[int(np.argmin(np.abs(tg - c)))] for c in tc])
+    return {"golpes": [round(float(t), 3) for t in tg], "compases": [round(float(t), 3) for t in tc],
+            "dur": round(len(y) / float(SR), 3)}
+
+
+def tramo(ruta, src, dur, ent):
+    """Lo mismo que analizar(ruta, src, dur) pero con los golpes de la canción entera (entera): solo se lee el audio
+    del tramo para sus partes (sin la red)."""
+    y = _audio(ruta, src, dur)
+    if len(y) < SR:
+        return None
+    d = len(y) / float(SR)
+    src = float(src or 0.0)
+    tg = [round(t - src, 3) for t in ent.get("golpes") or [] if src <= t < src + d]
+    tc = [round(t - src, 3) for t in ent.get("compases") or [] if src <= t < src + d]
+    partes, subida = _partes(espectro(y), tc, d)
+    return {"golpes": tg, "compases": tc, "partes": partes, "subida": subida}
+
+
 def analizar(ruta, src=0.0, dur=None):
     if not disponible():
         return None

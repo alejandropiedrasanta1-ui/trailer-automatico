@@ -389,7 +389,10 @@ PISO_GENTE_MIN = 0.8         # SigLIP 2 ve gente (ia_tomas["gente"]) en ese inst
 DICE_BASE, DICE_ESCALA = 0.18, 0.06     # parecido texto-imagen de CLIP (MEDIDO en 150 fotos de la boda 14-nov: lo comun 0,13-0,18, lo que SI lo muestra 0,21-0,24: anillos, pastel, baile, beso)
 COBERTURA_CERCA_S = 240.0     # un plano de video a menos de esto de la voz ya es de ese momento (se queda)
 COBERTURA_MIN_S = 1.4         # planos mas cortos no se cambian (en una foto no se alcanza a ver nada)
-AMBIENTES = {"15min": 3, "30min": 6}   # tomas con su sonido real por version (0 = ninguna)
+# (4-dic, la persona: «no debe agarrar el audio original de los B-rolls»; 3-dic: «las tomas cortas no deben tener audio»)
+# VISTO en el de 30 min de la boda 14-nov: sonaban solas la 077 (la mesa del pastel, con gente platicando) y la 066
+# (invitados) por un aplauso o una risa: apagado; TRAILER_AMBIENTES=1 lo vuelve a poner
+AMBIENTES = {"15min": 3, "30min": 6} if os.environ.get("TRAILER_AMBIENTES") == "1" else {}   # tomas con su sonido real
 AMBIENTE_S = (5.0, 9.0)       # s de cada una (empieza un poco antes del pico: lo que provoca el aplauso)
 AMBIENTE_ANTES_S = 3.5
 AMBIENTE_SONIDOS = ("aplausos", "vitores", "risas", "llanto")
@@ -2254,19 +2257,9 @@ class Planificador:
 
     def _es_show(self, v, a, l):
         """(1.9.34) El tramo [a, a + l] de la toma es un show de baile (vals, coreografia, baile sorpresa): lo que vio la
-        IA ahi, o el oido oye mas musica que voz. Va limpio: sin tomas ni fotos encima."""
-        claves = [str(k).lower() for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or []) if a <= t <= a + l]
-        if any(c in k for k in claves for c in EN_VIVO_SHOW):
-            return True
-        o = v.get("oido") or {}
-        paso = float(o.get("paso") or 0.0)
-        if paso > 0:
-            i0, i1 = int(a / paso), max(int(a / paso) + 1, int((a + l) / paso))
-            mus = [x for x in (o.get("musica") or [])[i0:i1] if isinstance(x, (int, float))]
-            habla = [x for x in (o.get("habla") or [])[i0:i1] if isinstance(x, (int, float))]
-            if mus and habla and sum(mus) / len(mus) >= 0.45 and sum(mus) / len(mus) > sum(habla) / len(habla):
-                return True
-        return False
+        IA ahi. Va limpio: sin tomas ni fotos encima. (4-dic) Ya NO basta que el oido oiga mas musica que voz: en la boda
+        14-nov eso hacia «show» la entrada de la novia, los novios posando y la mesa del pastel (la musica del lugar)."""
+        return baile_de_verdad(v, a, a + l)
 
     def _otra_camara(self, v, t, lf):
         """(1.9.34, propuesta 3: multicamara en lo en vivo) OTRA camara que grabo el mismo instante [t, t + l] de la toma
@@ -6211,16 +6204,90 @@ EN_VIVO_MUDO_MAX_S = 45.0     # una toma de apoyo larga (sin razón para sonar) 
 BAILE_CLIP_MIN = 0.21         # CLIP: «people dancing at a party» desde aquí (fotos de la boda 14-nov: baile 0,20-0,23,
 #                               lo común 0,13)
 SONIDO_VIVO_HABLA = ("VOTOS", "DECLARACION", "DISCURSO", "PASTOR", "BRINDIS")
+# (4-dic, la persona: «en tomas del pastel se escucha la voz de la gente; en tomas del vestido, el ruido del ambiente; no
+# debe agarrar el audio original de los B-rolls: el análisis debe detectar que es un B-roll») VISTO en el de 30 min de la
+# boda 14-nov: 071 (entrada de la novia, vestido), 081 (los novios posan en el jardín) y 087 («Decoración de mesa con
+# pastel y luces», 72 s) iban en vivo como «show» porque el oído oía la música del lugar más que las voces; X-CLIP ve
+# «baile» hasta en el vestido colgado (11 de 15 ventanas) y CLIP «votos» sin que nadie hable. Ahora un BAILE es baile solo
+# si Gemma lo dice en su escena (o una etiqueta de baile concreta) o la IA de las tomas lo ve segura (CLAVE_VIVO_MIN), y
+# nunca en una toma de detalle; «votos»/«discurso» vistos sin voz de corrido solo suenan si el oído oye hablar.
+BAILE_ESCENA = ("bail", "vals", "danza", "coreograf")
+BAILE_ETIQUETAS = ("primer_baile", "vals", "coreografia", "baile_sorpresa", "danza")
+APOYO_ESCENA = ("decoraci", "decorad", "colgad", "adorno", "letrero", "señal", "exhibici", "arreglo", "pastel",
+                "mesa", "detalle", "flores", "zapato", "anillo", "invitaci", "recuerdo")
+SONIDO_HABLA_OIDO = 0.5       # el oído oye hablar (0-1, media del tramo) para que «votos» o «discurso» vistos suenen
+
+
+def _texto_ia(v):
+    ia = v.get("ia") or {}
+    return str(ia.get("escena") or "").lower(), [str(e).lower() for e in ia.get("etiquetas") or []]
+
+
+def es_toma_de_detalle(v):
+    """(4-dic) B-roll de detalle según Gemma: el pastel, las mesas, la decoración, el vestido colgado, letreros, flores."""
+    escena, etiquetas = _texto_ia(v)
+    return "detalle" in etiquetas or any(w in escena for w in APOYO_ESCENA)
+
+
+def baile_de_verdad(v, a, b):
+    """(4-dic) ¿En el tramo [a, b] se baila de verdad? Gemma lo dice (escena o etiqueta concreta) o la IA de las tomas lo
+    ve segura; nunca en una toma de detalle. La música del lugar o X-CLIP solos no bastan (se equivocan)."""
+    if es_toma_de_detalle(v):
+        return False
+    escena, etiquetas = _texto_ia(v)
+    if any(w in escena for w in BAILE_ESCENA) or any(e in BAILE_ETIQUETAS for e in etiquetas):
+        return True
+    for t, k, *r in ((v.get("ia_tomas") or {}).get("clave") or []):
+        if a <= t <= b and any(c in str(k).lower() for c in EN_VIVO_SHOW) and \
+                not (r and isinstance(r[0], (int, float)) and r[0] < CLAVE_VIVO_MIN):
+            return True
+    return False
+
+
+def habla_que_suena(pa, zona):
+    """(4-dic) Un pasaje de la transcripción que SÍ se oye en un momento en vivo (como en voces_en_vivo): la prédica, los
+    votos, o un discurso o brindis de corrido (en la iglesia o de PREDICA_DISCURSO_MIN_S o más). Lo demás (el fotógrafo
+    dirigiendo, una plática) se calla, y sin eso de la toma solo quedaría el ruido del lugar."""
+    t = pa.get("tipo")
+    if t in PREDICA_TIPOS or t in ("VOTOS", "DECLARACION"):
+        return True
+    if t in ("DISCURSO", "BRINDIS"):
+        return zona == "IGLESIA" or pa["fin"] - pa["ini"] >= PREDICA_DISCURSO_MIN_S
+    return False
+
+
+def _habla_oido(v, a, b):
+    """Cuánto se habla (0-1, el oído) en el tramo [a, b] de la toma; 0 si no se sabe."""
+    o = v.get("oido") or {}
+    paso = float(o.get("paso") or 0.0)
+    if paso <= 0:
+        return 0.0
+    i0 = int(a / paso)
+    h = [x for x in (o.get("habla") or [])[i0:max(i0 + 1, int(b / paso))] if isinstance(x, (int, float))]
+    return sum(h) / len(h) if h else 0.0
 
 
 def razon_de_sonido(v, a, b, zona, claves=(), show=False):
     """¿El tramo [a, b] de la toma tiene RAZÓN para ir en vivo con su sonido? Alguien habla de corrido (votos, el
     pastor, la mamá, el papá, un discurso o un brindis: pasajes de la transcripción), un baile o show, o la IA vio ahí
-    vals, baile, votos o discurso. En el maquillaje, solo si alguien habla así. Lo demás es toma de apoyo: sin audio."""
-    habla = any(pa.get("tipo") in SONIDO_VIVO_HABLA and pa["ini"] < b and pa["fin"] > a for pa in v.get("pasajes") or [])
-    if zona == "MAQUILLAJE":
-        return habla
-    return habla or bool(show) or any(c in str(k).lower() for k in claves for c in SONIDO_VIVO_CLAVES)
+    vals, baile, votos o discurso. En el maquillaje, nada (4-dic). Lo demás es toma de apoyo (B-roll): sin audio."""
+    # (4-dic, «tomas del vestido... se escucha el ruido del ambiente») VISTO en la boda 14-nov: la 051 (la novia con el
+    # vestido) tenía un «DISCURSO» que era el fotógrafo dirigiéndola; en vivo esa charla se calla y solo quedaba el ruido
+    # del lugar. En los preparativos nada suena, y la voz que da razón es solo la que voces_en_vivo deja oír
+    if zona == "MAQUILLAJE" or v.get("momento") == "MAQUILLAJE":
+        return False
+    z = zona or v.get("momento") or ""
+    if any(habla_que_suena(pa, z) and pa["ini"] < b and pa["fin"] > a for pa in v.get("pasajes") or []):
+        return True
+    if show:
+        return True
+    # (4-dic) un B-roll (el pastel, la mesa, la decoración, el vestido) sin nadie hablando de corrido: nunca suena
+    if es_toma_de_detalle(v):
+        return False
+    ks = [str(k).lower() for k in claves]
+    if any(c in k for k in ks for c in ("vals", "baile")) and baile_de_verdad(v, a, b):
+        return True
+    return any(c in k for k in ks for c in ("votos", "discurso")) and _habla_oido(v, a, b) >= SONIDO_HABLA_OIDO
 
 
 def sonido_en_vivo(p, zona, fps):
@@ -6263,10 +6330,9 @@ def voces_en_vivo(zonas, fps):
                 # los votos (el momento mismo); toda otra charla se calla (el baile y la gente siguen sonando)
                 # (2-dic, «los videos de votos se cortan»: el voto del novio, «Denise, mi amor…», salía como DISCURSO de
                 # 10 s y se callaba) en la ceremonia todo lo que se dice en el momento en vivo se oye
+                # (4-dic) un brindis de corrido (la mamá, el papá) también se oye, como da razón en razon_de_sonido
                 malos = _frases_voz().charla_tramos(p["item"], a0, b0, permitido=lambda pa, z=nombre: (
-                    pa.get("tipo") in PREDICA_TIPOS + ("VOTOS", "DECLARACION") or
-                    (pa.get("tipo") == "DISCURSO" and (z == "IGLESIA" or p.get("votos")
-                                                       or pa["fin"] - pa["ini"] >= PREDICA_DISCURSO_MIN_S))))
+                    habla_que_suena(pa, z) or (pa.get("tipo") == "DISCURSO" and p.get("votos"))))
             except Exception:
                 malos = []
             pedazos, t = [], a0
@@ -8564,6 +8630,10 @@ def main():
     objetivos = objetivos_de_luz(items)
     sat_evento = objetivo_de_saturacion(items)
     reporte["luz_objetivo"] = {k: round(v, 3) for k, v in objetivos.items()}
+    try:                                         # (4-dic) Whisper escucha de fondo mientras DaVinci carga (escenas_ia)
+        ia.adelantar_voces(items, print)
+    except Exception as ex:
+        print("Aviso: Whisper no pudo escuchar de fondo (%s): escucha después, como antes." % ex)
     pool = organizar_pool(mp, root, evento, items)
     for it_r in items:                           # (1.9.46) las tomas rescatadas (Motion Deblur), al pool
         resc = it_r.get("rescate")
