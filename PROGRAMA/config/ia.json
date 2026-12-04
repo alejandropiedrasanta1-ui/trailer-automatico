@@ -1,6 +1,6 @@
 {
  "version": 1,
- "base": "https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/download/ia-1/",
+ "base": "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/ia-1/",
  "paquetes": [
   {
    "id": "motor",
@@ -11,20 +11,37 @@
     "win-cuda": {
      "archivo": "motor-win-cuda.zip",
      "formato": "zip",
-     "tam": 2195489681,
-     "sha256": "475b46335b72cc5986facbe85ce101d2778823f168c788a8c04653d000b87fdf",
+     "tam": 2195543606,
+     "sha256": "ea76a44abb84d1fbf837c49305da99f526ea38475937a019ba27f249296be545",
      "fuentes": [
       {
        "partes": [
         {
          "url": "motor-win-cuda.zip.p00",
          "tam": 1992294400,
-         "sha256": "953ea515db956408c42931ed7d861b0612ffa208f063756fa8768ba58d81ac55"
+         "sha256": "9e1975815a5c27a016321e47a47acce4b9519694fda7075c337d06e9e2d6c122"
         },
         {
          "url": "motor-win-cuda.zip.p01",
-         "tam": 203195281,
-         "sha256": "5abce6f8e283852f0990d90bee7ec83e42789732b8081a720ae59c64102a5088"
+         "tam": 203249206,
+         "sha256": "919b8ed096f9d467c83ca2ce164ab4de938540f3673b2f9b12d2f58ff10b93da"
+        }
+       ]
+      }
+     ]
+    },
+    "win-cpu": {
+     "archivo": "motor-win-cpu.zip",
+     "formato": "zip",
+     "tam": 243913214,
+     "sha256": "ea05043cefcd950b87dd95e48b29f6a4c42779af92d2597a9b6cedaef1c705d8",
+     "fuentes": [
+      {
+       "partes": [
+        {
+         "url": "motor-win-cpu.zip.p00",
+         "tam": 243913214,
+         "sha256": "ea05043cefcd950b87dd95e48b29f6a4c42779af92d2597a9b6cedaef1c705d8"
         }
        ]
       }

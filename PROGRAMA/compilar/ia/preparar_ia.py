@@ -35,7 +35,7 @@ import zipfile
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PROGRAMA = os.path.dirname(os.path.dirname(AQUI))
 MANIFIESTO = os.path.join(PROGRAMA, "config", "ia.json")
-REPO = "AlejandroPiedrasanta/trailer-automatico-releases"
+REPO = "alejandropiedrasanta1-ui/trailer-automatico-releases"
 TAG = "ia-1"
 PIEZA_MB = 1900
 TORCH = "2.15.0"
@@ -58,6 +58,10 @@ MODELOS = [
     ("gemma", "google/gemma-4-E4B-it", "Gemma 4 E4B (la IA que ve las tomas)", "motor", "Apache-2.0"),
 ]
 SOBRAN = {"README.md", ".gitattributes"}
+# (3-dic, la persona: «optimizaciones para computadoras de bajos recursos») lo que lleva de mas cada variante: sin NVIDIA,
+# CLIP y SigLIP van por ONNX Runtime con DirectML (la tarjeta Intel/AMD que haya; MEDIDO 17x mas rapido que torch en el
+# procesador, misma huella) y onnx para exportarlos la primera vez (motor_clip._onnx)
+EXTRA_VARIANTE = {"win-cpu": ["onnxruntime-directml==1.24.4", "onnx==1.23.2"]}
 # lo que trae el motor_qwen de CineCaptions para SU voz (Qwen3-ASR, japones, coreano...) y este programa no usa
 SOBRAN_PAQUETES = ["nagisa", "dyNET38", "soynlp", "librosa", "numba", "llvmlite", "scikit-learn", "scipy", "Cython",
                    "soundfile", "soxr", "pooch", "lazy-loader", "msgpack", "threadpoolctl", "joblib", "rich", "typer",
@@ -196,7 +200,7 @@ def _armar(variante, voz, raiz):
     else:
         indice, etiqueta = INDICE_TORCH[variante]
         subprocess.run(pip + ["torch==" + TORCH + etiqueta] + (["--index-url", indice] if indice else []), check=True)
-        subprocess.run(pip + ["-r", os.path.join(AQUI, "motor.txt")], check=True)
+        subprocess.run(pip + ["-r", os.path.join(AQUI, "motor.txt")] + EXTRA_VARIANTE.get(variante, []), check=True)
     # lo que no hace falta en el equipo de la persona (menos que bajar)
     for r, ds, fs in os.walk(base):
         for d in list(ds):
@@ -234,7 +238,8 @@ def motor(variante, voz, piezas, desde=None):
             py = os.path.join(base, "bin", "python3.14") if mac else os.path.join(base, "python.exe")
             pip = [py, "-m", "pip", "--disable-pip-version-check"]
             subprocess.run(pip + ["install", "--no-cache-dir", "--no-warn-script-location", "-r",
-                                  os.path.join(AQUI, "motor_voz.txt" if voz else "motor.txt")], check=True)
+                                  os.path.join(AQUI, "motor_voz.txt" if voz else "motor.txt")]
+                           + ([] if voz else EXTRA_VARIANTE.get(variante, [])), check=True)
             if SOBRAN_PAQUETES and not voz:
                 subprocess.run(pip + ["uninstall", "-y"] + SOBRAN_PAQUETES, check=False)
         else:

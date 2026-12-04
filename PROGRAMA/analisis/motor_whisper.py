@@ -65,10 +65,13 @@ def main():
     from faster_whisper import WhisperModel
     modelo, disp = None, "cpu"
 
+    # (3-dic) liviano: en el procesador con la mitad de los nucleos (rendimiento.hilos_ia); 0 = lo de ctranslate2
+    hilos = int(os.environ["TRAILER_HILOS_IA"]) if os.environ.get("TRAILER_HILOS_IA", "").isdigit() else 0
+
     def cargar(lista):
         for d, tipo in lista:
             try:
-                return WhisperModel(a.modelo, device=d, compute_type=tipo), d
+                return WhisperModel(a.modelo, device=d, compute_type=tipo, cpu_threads=hilos if d == "cpu" else 0), d
             except Exception:
                 continue
         return None, "cpu"

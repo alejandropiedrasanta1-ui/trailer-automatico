@@ -199,6 +199,11 @@ def aplicar(log=None):
     # de 1,5 s del escritorio. Ahora: 2 videos a la vez, las librerias con pocos hilos, y los procesos hijos y los hilos
     # de trabajo POR DEBAJO de lo normal: el mouse, el teclado y la ventana siempre pasan primero
     os.environ["OMP_NUM_THREADS"] = str(hilos)
+    # (3-dic, la persona: «mejora el rendimiento de los modelos… para computadoras de bajos recursos») la IA que corre
+    # en el PROCESADOR (CLIP sin tarjeta, Whisper en int8) con la MITAD de los nucleos, no ¼: MEDIDO CLIP L/14 en esta
+    # PC 2 hilos 2,16 s por cuadro, 4 hilos 1,03 (8: 0,96). Esos procesos van por debajo de lo normal (_hijos_abajo):
+    # el mouse y el teclado siguen primero. motor_clip.py y motor_whisper.py leen TRAILER_HILOS_IA
+    os.environ["TRAILER_HILOS_IA"] = str(hilos_ia(nucleos))
     os.environ.setdefault("OPENBLAS_NUM_THREADS", str(hilos))
     os.environ.setdefault("MKL_NUM_THREADS", str(hilos))
     try:
@@ -208,11 +213,17 @@ def aplicar(log=None):
         pass
     _hijos_abajo()
     _hilos_abajo()
-    cambios.append("%d núcleo%s para el análisis, 2 videos a la vez y todo por debajo de lo normal" % (
-        hilos, "" if hilos == 1 else "s"))
+    cambios.append("%d núcleo%s para el análisis (%d para la IA en el procesador), 2 videos a la vez y todo por debajo "
+                   "de lo normal" % (hilos, "" if hilos == 1 else "s", hilos_ia(nucleos)))
     if log:
         log("Equipo liviano (video %.0f GB, %d núcleos): modo liviano para no trabar la PC: %s." % (v, nucleos, ", ".join(cambios)))
     return True
+
+
+def hilos_ia(nucleos=None):
+    """Hilos para la IA que corre en el procesador en el modo liviano: la mitad de los nucleos (minimo 2, tope 8: con
+    mas no gana, MEDIDO 4 -> 8 hilos solo 7 %)."""
+    return max(2, min(8, (nucleos or nucleos_usables()) // 2))
 
 
 def nucleos_usables():

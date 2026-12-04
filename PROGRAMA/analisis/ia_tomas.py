@@ -233,6 +233,8 @@ def _arrancar_ya(log=None):
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
                               "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
                              + (["--cpu"] if CLIP_CPU else []) + (["--siglip", sig] if sig else [])
+                             # (3-dic) sin NVIDIA: la huella por ONNX Runtime (DirectML o el procesador), aqui el .onnx
+                             + ["--onnx", os.path.join(__import__("ia_propia").CARPETA, "onnx")]
                              + (["--wavlm", wav] if wav else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
@@ -252,6 +254,7 @@ def _arrancar_ya(log=None):
         listo = json.loads(r.get("linea") or "{}")
         ok = listo.get("listo")
         _m["siglip"] = bool(listo.get("siglip"))
+        _m["onnx"] = listo.get("onnx")                      # (3-dic) DmlExecutionProvider / CPUExecutionProvider
     except ValueError:
         ok = False
     if not ok:

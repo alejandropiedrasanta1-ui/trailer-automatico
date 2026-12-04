@@ -12,8 +12,8 @@ $ErrorActionPreference = "Stop"
 $herr = $PSScriptRoot
 $prog = Split-Path $herr -Parent
 $base = Split-Path $prog -Parent
-$REPO_CODIGO = "AlejandroPiedrasanta/trailer-automatico"
-$REPO_VERSIONES = "AlejandroPiedrasanta/trailer-automatico-releases"
+$REPO_CODIGO = "alejandropiedrasanta1-ui/trailer-automatico"
+$REPO_VERSIONES = "alejandropiedrasanta1-ui/trailer-automatico-releases"
 $ver = (Get-Content "$prog\config\version.txt" -Raw).Trim()
 $pub = Join-Path $prog "datos\publicar"
 New-Item -ItemType Directory -Force $pub | Out-Null

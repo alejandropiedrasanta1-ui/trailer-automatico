@@ -33,7 +33,7 @@ import urllib.request
 import rutas
 import firma_ed25519
 
-URL_MANIFIESTO = "https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest/download/version.json"
+URL_MANIFIESTO = "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json"
 # claves PUBLICAS que pueden firmar el manifiesto (id -> hex). Las privadas NUNCA van al repositorio: ~/TrailerAutomatico_claves
 CLAVES_FIRMA = {
     "be15d909": "e5ff9690acd6b4422fe1e0f80508d36a84c449ce543c6d1ea36f27db80470896",   # principal
