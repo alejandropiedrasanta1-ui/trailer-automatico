@@ -65,7 +65,10 @@ class Guion:
         os.makedirs(salida, exist_ok=True)
         w._revisar_permisos = lambda *a, **k: None          # sin el popup de permisos en la prueba
         self.t0 = time.perf_counter()
+        if os.environ.get("TRAILER_MEDIR_QT_LOG"):
+            self._log_qt()
         self.fase = "arranque"
+        self.largos = []                                    # (cuando, fase, pieza, ms del cuadro, ms antes de sincronizar)
         self.fases = [("arranque", 0.0, time.process_time())]
         self.latido = self.t0
         self.huecos = []
@@ -91,6 +94,17 @@ class Guion:
         self.t_qml = QTimer()
         self.t_qml.timeout.connect(self._conectar_qml)
         self.t_qml.start(500)
+        try:                                                # (4-dic) cada pieza QML nueva, medida desde su primer cuadro
+            import barra_qml
+            crear = barra_qml._pieza_qml
+
+            def crear_y_medir(*a, **k):
+                q = crear(*a, **k)
+                QTimer.singleShot(0, self._conectar_qml)
+                return q
+            barra_qml._pieza_qml = crear_y_medir
+        except Exception:
+            pass
         self._programar()
 
     # ------------------------------------------------------------------ medir
@@ -147,6 +161,94 @@ class Guion:
             if qw is not None:
                 qw.afterRendering.connect(lambda n=nombre: self.cuadros[n].append((time.perf_counter() - self.t0, self.fase)),
                                           Qt.DirectConnection)
+                self._cronometrar(q, qw, nombre)
+                if os.environ.get("TRAILER_MEDIR_PULIDO") == "1":
+                    self._espiar_pulido(q, qw)
+        for f in getattr(self, "_pulidos", []):
+            f()                                              # las piezas nuevas (Repeater, ListView) tambien
+
+    def _cronometrar(self, q, qw, nombre):
+        """(4-dic) Cada cuadro de cada pieza QML, de punta a punta: del temporizador del QQuickWidget (pulir y crear lo
+        pendiente) a beforeSynchronizing, y de ahi al final de pintar. Un congelon «Qt por dentro» (sin Python en la
+        pila) queda con nombre: la pieza y en que parte se fue el tiempo (lista «CUADROS LARGOS» del informe)."""
+        est = {}
+        g = self
+
+        class _Inicio(QObject):
+            def eventFilter(self, o, e):
+                if e.type() == QEvent.Timer:
+                    est["t0"] = time.perf_counter()
+                return False
+        filtro = _Inicio(q)                                 # (hijo de la pieza: vive con ella)
+        q.installEventFilter(filtro)
+
+        def fin():
+            ahora = time.perf_counter()
+            t0, ts = est.pop("t0", None), est.pop("ts", None)
+            if ts is None:
+                return
+            if t0 is None or ts - t0 > 1.0:
+                t0 = ts
+            if ahora - t0 > 0.030:
+                g.largos.append((ahora - g.t0, g.fase, nombre, (ahora - t0) * 1000, (ts - t0) * 1000))
+        qw.beforeSynchronizing.connect(lambda: est.update(ts=time.perf_counter()), Qt.DirectConnection)
+        qw.afterRendering.connect(fin, Qt.DirectConnection)
+
+    def _espiar_pulido(self, q, qw):
+        """(4-dic) TRAILER_MEDIR_PULIDO=1: que piezas del QML cambian de sitio o tamaño MIENTRAS se arma un cuadro
+        (entre el temporizador del QQuickWidget y beforeSynchronizing: el «pulido» de filas, columnas, listas y
+        textos). En un QQuickWidget cada cambio ahi pide OTRO cuadro 5 ms despues (Trabajo.qml pintaba ~120 c/s)."""
+        import shiboken6
+        estado = {"en": False}
+        g = self
+
+        class _Reloj(QObject):
+            def eventFilter(self, o, e):
+                if e.type() == QEvent.Timer:
+                    estado["en"] = True
+                    # el temporizador del widget salta 5 ms despues de cada pedido de cuadro: ~5 ms despues de
+                    # terminar el anterior = lo pidieron MIENTRAS se pintaba
+                    fin = estado.get("fin")
+                    if fin is not None:
+                        g.pulido[g.fase]["temporizador %2d ms tras el cuadro anterior" % min(
+                            20, int((time.perf_counter() - fin) * 1000))] += 1
+                return False
+        filtro = _Reloj(q)
+        q.installEventFilter(filtro)
+        qw.beforeSynchronizing.connect(lambda: estado.update(en=False), Qt.DirectConnection)
+        qw.afterRendering.connect(lambda: estado.update(fin=time.perf_counter()), Qt.DirectConnection)
+        if not hasattr(self, "pulido"):
+            self.pulido = collections.defaultdict(collections.Counter)
+            self._pulidos = []
+
+        def desc(it):
+            partes, x = [], it
+            while x is not None and len(partes) < 5:
+                c = x.metaObject().className().split("_QML")[0].replace("QQuick", "")
+                partes.append(c + ("#" + x.objectName() if x.objectName() else ""))
+                x = x.parentItem()
+            t = it.property("text")
+            return " < ".join(partes) + (" «%s»" % str(t)[:30] if t else "") + " (%dx%d)" % (it.width(), it.height())
+
+        def cambio(it, que):
+            if estado["en"]:
+                g.pulido[g.fase]["%s: %s" % (que, desc(it))] += 1
+        vistos = set()
+
+        def recorrer():
+            raiz = q.rootObject()
+            pila = [raiz] if raiz is not None else []
+            while pila:
+                it = pila.pop()
+                pila.extend(it.childItems())
+                k = shiboken6.getCppPointer(it)[0]
+                if k in vistos:
+                    continue
+                vistos.add(k)
+                for que in ("x", "y", "width", "height"):
+                    getattr(it, que + "Changed").connect(lambda it=it, que=que: cambio(it, que))
+        recorrer()
+        self._pulidos.append(recorrer)
 
     # ------------------------------------------------------------------ el recorrido
     @staticmethod
@@ -170,7 +272,16 @@ class Guion:
             return 0.0
 
     def _fase(self, nombre, accion=None):
+        # (4-dic) cada fase con su nombre: «render 1min» x5 sumaba los cuadros de las 5 y salia «631/s»
+        n, vistos = 2, {f[0] for f in self.fases}
+        base = nombre
+        while nombre in vistos:
+            nombre, n = "%s (%d)" % (base, n), n + 1
         self.fase = nombre
+        if nombre == os.environ.get("TRAILER_MEDIR_SIN_CAPAS"):   # (4-dic) prueba: ¿las capas piden cuadros de mas?
+            self._sin_capas()
+        if nombre == os.environ.get("TRAILER_MEDIR_SIN_FORMAS"):  # (4-dic) prueba: ¿y las Shape (arcos)?
+            self._sin_capas(formas=True)
         self.hijos[nombre] = self._cpu_hijos()
         self.foco[nombre] = bool(self.w.isActiveWindow())
         self.fases.append((nombre, time.perf_counter() - self.t0, time.process_time()))
@@ -179,6 +290,30 @@ class Guion:
                 accion()
             except Exception as ex:
                 self.fases.append(("ERROR %s: %s" % (nombre, ex), time.perf_counter() - self.t0, time.process_time()))
+
+    def _sin_capas(self, formas=False):
+        """TRAILER_MEDIR_SIN_CAPAS=<fase>: al llegar a esa fase apaga layer.enabled en todo el QML; con
+        TRAILER_MEDIR_SIN_FORMAS, esconde las Shape. Se ve distinto: es solo para medir quien pide un cuadro de mas en
+        el QQuickWidget."""
+        from PySide6.QtQuickWidgets import QQuickWidget
+        from PySide6.QtQml import QQmlProperty
+        n = 0
+        for q in self.w.findChildren(QQuickWidget):
+            pila = [q.rootObject()] if q.rootObject() is not None else []
+            while pila:
+                it = pila.pop()
+                pila.extend(it.childItems())
+                if formas:
+                    if it.metaObject().className().startswith("QQuickShape") and it.isVisible():
+                        it.setVisible(False)
+                        n += 1
+                    continue
+                capa = QQmlProperty(it, "layer.enabled")     # (it.property("layer"): PySide no convierte QQuickItemLayer*)
+                if capa.isValid() and capa.read():
+                    capa.write(False)
+                    n += 1
+        self.fases.append(("ERROR (aviso) %s apagadas: %d" % ("formas" if formas else "capas", n),
+                           time.perf_counter() - self.t0, time.process_time()))
 
     def _cerrar_popup(self):
         p = getattr(self.w, "popup_abierto", None)
@@ -362,6 +497,74 @@ class Guion:
             t += dur
             QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
+    def _log_qt(self):
+        """(4-dic) TRAILER_MEDIR_QT_LOG=1: lo que Qt cuenta de si mismo (con QT_LOGGING_RULES, p. ej.
+        «qt.scenegraph.time.*=true»: sombreadores, letras, texturas y cuadros) va a qt_log.txt con el segundo y la fase:
+        para un congelon «Qt por dentro» sin Python en la pila. El registro del programa tira los avisos de depuracion."""
+        from PySide6.QtCore import qInstallMessageHandler
+        f = open(os.path.join(self.salida, "qt_log.txt"), "w", encoding="utf-8", buffering=1)
+
+        def anotar(modo, ctx, msg):
+            try:
+                f.write("%7.3f  %-14s %s\n" % (time.perf_counter() - self.t0, getattr(self, "fase", "?")[:14], msg))
+            except Exception:
+                pass
+        self._qt_log = (f, anotar)                          # vivos mientras dure la prueba
+        qInstallMessageHandler(anotar)
+
+    def _programar_armado(self):
+        """(4-dic, la persona: «aún sigues mostrando la animación del armado viejo») La escena Armar SIMULADA en la
+        ventana real (sin DaVinci ni el hilo del armado), con las mismas líneas que escribe build_trailers: DaVinci se
+        prepara, el veredicto de 40 tomas («toma X | sirve: …»), los capítulos de un video y DaVinci llenándolos
+        («capitulo k | i/n»). Capturas armado_*.png."""
+        import json as _json
+        from PySide6.QtCore import QThread
+        w = self.w
+        tomas = ["VIDEO HORIZONTAL %03d (FIESTA).MP4" % i for i in range(1, 41)]
+        caps = [{"t": t, "z": z, "seg": s, "n": n, "h": h, "a": "%d tomas" % (n // 3 + 1), "vivo": v}
+                for t, z, s, n, h, v in (
+                    ("La intro", "INTRO", 6, 8, "", False), ("Los preparativos", "MAQUILLAJE", 40, 18, "10:05", False),
+                    ("La ceremonia", "IGLESIA", 60, 22, "12:10", True), ("Los votos", "IGLESIA", 30, 9, "12:40", True),
+                    ("La celebración", "FIESTA", 50, 20, "15:20", False), ("El primer baile", "FIESTA", 25, 8, "16:05", False))]
+
+        def arrancar():
+            w._ir("Inicio")
+            antes = QThread.start
+            QThread.start = lambda *a, **k: None             # el hilo del armado NO corre: las lineas las pone esto
+            try:
+                w._arrancar_vista({"evento": "PRUEBA ARMADO"}, True, "Prueba del armado")
+            finally:
+                QThread.start = antes
+            w._linea("Conectando con DaVinci")
+
+        def veredictos(desde, hasta):
+            def f():
+                for i in range(desde, hasta):
+                    w._linea("  toma %s | %s" % (tomas[i], "fuera: movida" if i % 5 == 3
+                                                  else "sirve: %d s buenos de 20" % (8 + i % 9)))
+            return f
+
+        def llenar():                                        # tres avisos por capitulo, como los da DaVinci
+            t = 0
+            for k in range(len(caps)):
+                for i in (1, 2, 3):
+                    t += 450
+                    QTimer.singleShot(t, lambda k=k, i=i: w._linea("capitulo %d | %d/3" % (k, i)))
+
+        pasos = [(4.0, "Inicio quieto", None), (1.0, "trabajo entra", arrancar), (2.5, "DaVinci prepara", None),
+                 (0.2, "foto prepara", lambda: self._grab("armado_prepara")),
+                 (0.5, "veredictos 1", veredictos(0, 20)), (0.6, "veredictos 2", veredictos(20, 40)),
+                 (1.6, "foto eligiendo", lambda: self._grab("armado_eligiendo")), (4.0, "eligiendo", None),
+                 (0.5, "capitulos llegan", lambda: w._linea("capitulos VIDEO FINAL HORIZONTAL 3 MIN | " + _json.dumps(caps))),
+                 (1.6, "foto capitulos", lambda: self._grab("armado_capitulos")),
+                 (0.4, "llenando", llenar), (len(caps) * 1.35 + 0.4, "foto llenos", lambda: self._grab("armado_llenos")),
+                 (0.3, "puestos", lambda: w._linea("capitulos puestos | %d" % len(caps))),
+                 (3.0, "puestos quieto", None), (1.0, "fin", self._terminar)]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
     def _programar_analisis(self):
         """(2-dic, la persona: «no sé qué está haciendo ni tiene animación de análisis… incoherencia con los tiempos») El
         principio de un armado SIMULADO en la ventana real (sin DaVinci ni el hilo del armado): el análisis revisa 40
@@ -535,6 +738,8 @@ class Guion:
             return self._programar_trabajo()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "analisis":
             return self._programar_analisis()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "armado":
+            return self._programar_armado()
         w = self.w
         g0 = w.geometry()
         pasos = [
@@ -607,6 +812,8 @@ class Guion:
             for nom, (c, fps, p50, p95, mx) in sorted(q.items()):
                 lineas.append("     qml %-16s %4d cuadros %3d/s  intervalo p50 %5.1f p95 %5.1f max %6.1f ms" % (
                     nom, c, fps, p50, p95, mx))
+            for quien, k in getattr(self, "pulido", {}).get(n, collections.Counter()).most_common(6):
+                lineas.append("     pulido x%-4d %s" % (k, quien[:220]))
             for pila, k in pil[:3]:
                 lineas.append("     pila x%-3d %s" % (k, pila[:260]))
         if self.grandes:                                    # (1.9.0) cada congelon grande y lo que lo hizo
@@ -616,6 +823,12 @@ class Guion:
             lineas.append("  %6.2f s  %-16s %6.1f ms" % (t, fase, ms))
             for pila, k in self.por_hueco.get(latido, collections.Counter()).most_common(3):
                 lineas.append("        x%-3d %s" % (k, pila[:300]))
+        if self.largos:                                     # (4-dic) los cuadros QML que pasaron de 30 ms, con nombre
+            lineas.append("")
+            lineas.append("CUADROS LARGOS > 30 ms (cuando, fase, pieza QML, el cuadro entero = pulir y crear + pintar):")
+            for t, fase, pieza, ms, antes in self.largos[:40]:
+                lineas.append("  %6.2f s  %-16s %-18s %6.1f ms = %5.1f + %5.1f" % (t, fase[:16], pieza[:18], ms, antes, ms - antes))
+        datos["largos"] = self.largos
         datos["huecos"] = self.huecos
         datos["grandes"] = [(t, f, ms, self.por_hueco.get(lt, collections.Counter()).most_common(3))
                             for t, f, ms, lt in self.grandes]

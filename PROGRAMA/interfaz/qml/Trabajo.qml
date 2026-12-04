@@ -216,22 +216,18 @@ Item {
                 }
                 border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
             }
-            // la pista y el arco del avance
-            Shape {
+            // la pista y el arco del avance (4-dic: Arco, en la tarjeta de video; con Shape cada paso del avance pedia
+            // un cuadro de mas: ~120 c/s)
+            Arco {
                 anchors.fill: parent
-                ShapePath {
-                    strokeColor: Qt.rgba(150 / 255, 165 / 255, 175 / 255, 0.22); strokeWidth: raiz.px(12)
-                    fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                    PathAngleArc { centerX: orbe.width / 2; centerY: orbe.height / 2
-                        radiusX: orbe.width / 2 - raiz.px(14); radiusY: radiusX; startAngle: 0; sweepAngle: 360 }
-                }
-                ShapePath {
-                    strokeColor: orbe.tono; strokeWidth: raiz.px(12)
-                    fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                    PathAngleArc { centerX: orbe.width / 2; centerY: orbe.height / 2
-                        radiusX: orbe.width / 2 - raiz.px(14); radiusY: radiusX
-                        startAngle: -90; sweepAngle: 360 * Math.max(0.004, Math.min(1, orbe.visto)) }
-                }
+                radio: orbe.width / 2 - raiz.px(14); grosor: raiz.px(12)
+                color: Qt.rgba(150 / 255, 165 / 255, 175 / 255, 0.22)
+            }
+            Arco {
+                anchors.fill: parent
+                radio: orbe.width / 2 - raiz.px(14); grosor: raiz.px(12)
+                color: orbe.tono
+                inicio: -90; barrido: 360 * Math.max(0.004, Math.min(1, orbe.visto))
             }
             // la chispa en la punta del arco
             Rectangle {
@@ -505,7 +501,7 @@ Item {
                                 radiusX: filaPasos.r * 1.36; radiusY: filaPasos.r * 1.36; startAngle: 0; sweepAngle: 80 }
                         }
                     }
-                    Shape {                   // el avance del paso que corre: un aro que se llena (si hay cuenta)
+                    Arco {                    // el avance del paso que corre: un aro que se llena (si hay cuenta)
                         id: aro
                         readonly property real meta: paso.e === "activo" && model.pct >= 0 ? model.pct : 0
                         property real visto: meta
@@ -515,13 +511,8 @@ Item {
                         visible: opacity > 0.01
                         width: filaPasos.r * 2; height: width
                         x: (paso.width - width) / 2; y: px(4)
-                        ShapePath {
-                            strokeColor: "#FFE3A0"; strokeWidth: px(4); fillColor: "transparent"
-                            capStyle: ShapePath.RoundCap
-                            PathAngleArc { centerX: filaPasos.r; centerY: filaPasos.r
-                                radiusX: filaPasos.r - px(2); radiusY: filaPasos.r - px(2)
-                                startAngle: -90; sweepAngle: 360 * Math.max(0.002, Math.min(1, aro.visto)) }
-                        }
+                        radio: filaPasos.r - px(2); grosor: px(4); color: "#FFE3A0"
+                        inicio: -90; barrido: 360 * Math.max(0.002, Math.min(1, aro.visto))
                     }
                     Text {
                         id: nombrePaso
@@ -598,11 +589,18 @@ Item {
             style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.35)
         }
 
-        property real anchoFeed: raiz.conFeed ? Math.min(raiz.px(560), width * 0.32) : 0
+        // (4-dic, MEDIDO con el espía de pulido: al terminar, 92 c/s; el panel se encogía de ~512 a 0 y CADA cuadro
+        // re-acomodaba las filas de sus avisos (una con -51 de ancho) y las Row de las escenas ya escondidas, lo que en
+        // un QQuickWidget pide otro cuadro) el panel entra y sale deslizándose con su ancho de siempre, y al terminar el
+        // escenario se queda como estaba: sus escenas ya no se ven (el final ocupa todo el centro)
+        readonly property real anchoAbierto: Math.min(raiz.px(560), width * 0.32)
+        property real anchoFeed: raiz.conFeed ? anchoAbierto : 0
         Behavior on anchoFeed { NumberAnimation { duration: 520; easing.type: Easing.OutQuint } }
+        property real reservado: 0
+        Binding on reservado { value: centro.anchoFeed; when: raiz.final === ""; restoreMode: Binding.RestoreNone }
         Item {
             id: escenario
-            width: parent.width - centro.anchoFeed; height: parent.height
+            width: parent.width - centro.reservado; height: parent.height
             EscenaTomas { anchors.fill: parent; clave: "analizar" }
             EscenaIA { anchors.fill: parent; clave: "ia" }
             EscenaArmar { anchors.fill: parent; clave: "armar" }
@@ -612,7 +610,7 @@ Item {
         }
         EscenaFinal { anchors.fill: parent; clave: "final" }
         FeedVivo {
-            x: escenario.width; width: centro.anchoFeed; height: parent.height
+            x: centro.width - centro.anchoFeed; width: centro.anchoAbierto; height: parent.height
             opacity: raiz.conFeed ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 400 } }
         }
@@ -1059,129 +1057,17 @@ Item {
     // armada con sus clips de verdad («15 min · 217 clips») y la que se arma ahora
     component EscenaArmar: Escena {
         id: ea
-        // (3-dic, la persona: «cómo decide qué toma es buena o mala, todo en tiempo real») el veredicto REAL del armado
-        // de cada toma (líneas «toma X | sirve: … / fuera: motivo», trailer_xv._evento_trabajo): sus miniaturas en la
-        // línea, las que quedan fuera apagadas con su motivo; sin veredictos (armado de antes), la línea de siempre
-        readonly property var juicio: raiz.eventos.juicio || null
-        readonly property var lista: ea.juicio ? ea.juicio.lista : []
-        readonly property int n: ea.lista.length > 0 ? ea.lista.length : Math.max(1, Math.min(12, raiz.fotos.length || 12))
-        readonly property string motivos: {
-            if (!ea.juicio) return ""
-            var m = ea.juicio.motivos || {}, l = []
-            for (var k in m) l.push([k, m[k]])
-            l.sort(function (x, y) { return y[1] - x[1] })
-            return l.slice(0, 3).map(function (x) { return x[0] + " " + x[1] }).join(" · ")
-        }
-        property real f: raiz.pctActivo >= 0 ? raiz.pctActivo : 0
-        Behavior on f { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
-        readonly property real anchoLinea: ea.width * 0.58
-        // (3-dic, propuesta 5) con los capítulos del video que se arma, su historia; antes (el plan aún elige),
-        // el veredicto de cada toma
+        // (3-dic, la persona: «cómo decide qué toma es buena o mala, todo en tiempo real») el veredicto REAL de cada toma
+        // («toma X | sirve: … / fuera: motivo», trailer_xv._evento_trabajo) y (3-dic, propuesta 5) los capítulos del
+        // video que se arma. (4-dic, la persona: «aún sigues mostrando la animación del armado viejo, ahora el armado es
+        // más moderno») SIEMPRE la mesa de edición: antes de los capítulos (DaVinci abre, el plan elige) es la misma
+        // mesa eligiendo tomas (HistoriaCaps.prepara); la línea de miniaturas de antes ya no existe
         readonly property var caps: raiz.eventos.capitulos || null
-        readonly property bool conCaps: !!ea.caps && !!ea.caps.lista && ea.caps.lista.length > 0
-        Item {
-            anchors.fill: parent
-            opacity: ea.conCaps ? 0 : 1
-            visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
-            Item {
-                id: lineaA
-                x: raiz.px(40); anchors.verticalCenter: parent.verticalCenter
-                width: ea.anchoLinea; height: raiz.px(170)
-                Rectangle { anchors.fill: parent; radius: raiz.px(16); color: Qt.rgba(1, 1, 1, 0.03); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.07) }
-                Row {
-                    x: raiz.px(12); anchors.verticalCenter: parent.verticalCenter
-                    spacing: raiz.px(6)
-                    Repeater {
-                        model: ea.n
-                        Toma {
-                            id: tomaA
-                            i: index
-                            readonly property var v: index < ea.lista.length ? ea.lista[index] : null
-                            readonly property bool fuera: !!tomaA.v && tomaA.v.veredicto === "fuera"
-                            readonly property bool dentro: tomaA.v ? true : index < Math.round(ea.f * ea.n)
-                            propia: tomaA.v ? raiz.fotoDe(tomaA.v.archivo) : ""
-                            width: (lineaA.width - raiz.px(24) - (ea.n - 1) * raiz.px(6)) / ea.n; height: lineaA.height - raiz.px(40)
-                            radius: raiz.px(8)
-                            opacity: !dentro ? 0.12 : 1
-                            scale: dentro ? 1 : 0.92
-                            Behavior on opacity { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-                            Behavior on scale { NumberAnimation { duration: 380; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
-                            Rectangle {                  // la que queda fuera, apagada (la marca sigue viva encima)
-                                anchors.fill: parent; radius: parent.radius
-                                color: Qt.rgba(0.05, 0.05, 0.06, tomaA.fuera ? 0.66 : 0)
-                                Behavior on color { ColorAnimation { duration: 380 } }
-                            }
-                            // sirve (blanco con palomita) o fuera (rojo con x): entra con un pequeño rebote
-                            Rectangle {
-                                visible: !!tomaA.v
-                                anchors.right: parent.right; anchors.top: parent.top; anchors.margins: raiz.px(6)
-                                width: raiz.px(28); height: width; radius: width / 2
-                                color: tomaA.fuera ? "#E5574B" : "#F4F5F5"
-                                scale: visible ? 1 : 0.4
-                                Behavior on scale { NumberAnimation { duration: 340; easing.type: Easing.OutBack; easing.overshoot: 2 } }
-                                Image { anchors.centerIn: parent; width: parent.width * 0.6; height: width
-                                    source: "image://icono/" + (tomaA.fuera ? "x/FFFFFF/" : "check/0B0D0E/") + Math.round(width)
-                                    sourceSize: Qt.size(width * 4, height * 4) }
-                            }
-                        }
-                    }
-                }
-                // el cabezal, donde va el armado de verdad
-                Rectangle {
-                    x: raiz.px(12) + Math.min(1, ea.f) * (lineaA.width - raiz.px(24)); y: -raiz.px(16)
-                    width: raiz.px(3); height: lineaA.height + raiz.px(32); color: "#FF5F57"
-                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: raiz.px(18); height: raiz.px(14); radius: raiz.px(4); color: "#FF5F57" }
-                }
-            }
-            Column {
-                x: lineaA.x + lineaA.width + raiz.px(44); anchors.verticalCenter: parent.verticalCenter
-                width: ea.width - x - raiz.px(40)
-                spacing: raiz.px(12)
-                Text { width: parent.width; elide: Text.ElideRight; text: raiz.ahora || "Armando en DaVinci"
-                    color: "#F7FAFA"; font.family: raiz.familia; font.pixelSize: raiz.px(32); font.weight: Font.DemiBold }
-                Text {
-                    visible: !!ea.juicio
-                    width: parent.width; elide: Text.ElideRight
-                    text: ea.juicio ? (ea.juicio.sirve + " tomas sirven  ·  " + ea.juicio.fuera + " fuera") : ""
-                    color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: raiz.px(26)
-                }
-                Text {
-                    visible: ea.motivos !== ""
-                    width: parent.width; elide: Text.ElideRight
-                    text: "Fuera por: " + ea.motivos
-                    color: "#E59A8F"; font.family: raiz.familia; font.pixelSize: raiz.px(22)
-                }
-                Text {
-                    readonly property var ult: ea.lista.length > 0 ? ea.lista[ea.lista.length - 1] : null
-                    visible: !!ult
-                    width: parent.width; elide: Text.ElideMiddle
-                    text: ult ? ult.archivo + "  ·  " + ult.texto : ""
-                    color: ult && ult.veredicto === "fuera" ? "#E59A8F" : "#9BD3A0"
-                    font.family: raiz.familia; font.pixelSize: raiz.px(20)
-                    onTextChanged: if (!raiz.quieto_) saltoV.restart()
-                    transform: Translate { id: vY; y: 0 }
-                    NumberAnimation { id: saltoV; target: vY; property: "y"; from: raiz.px(8); to: 0; duration: 260; easing.type: Easing.OutCubic }
-                }
-                Repeater {
-                    model: raiz.eventos.armadas || []
-                    Row {
-                        spacing: raiz.px(12)
-                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: raiz.px(30); height: width; radius: width / 2; color: "#F4F5F5"
-                            Image { anchors.centerIn: parent; width: parent.width * 0.62; height: width
-                                source: "image://icono/check/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) } }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.nombre + "  ·  " + modelData.clips + " clips"
-                            color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: raiz.px(28) }
-                    }
-                }
-            }
-        }
         HistoriaCaps {
             anchors.fill: parent
-            caps: ea.caps; juicio: ea.juicio; corre: ea.corre
-            opacity: ea.conCaps ? 1 : 0
-            visible: opacity > 0.01
-            Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
+            caps: ea.caps && ea.caps.lista && ea.caps.lista.length > 0 ? ea.caps : null
+            juicio: raiz.eventos.juicio || null
+            corre: ea.corre
         }
     }
 
@@ -1198,6 +1084,31 @@ Item {
         property var caps: null
         property var juicio: null
         property bool corre: false
+        // (4-dic, la persona: «aún sigues mostrando la animación del armado viejo, ahora el armado es más moderno») antes
+        // de los capítulos, la MISMA mesa eligiendo: por el visor pasan las tomas que sirven (sin veredictos aún, las
+        // fotos del evento), a la derecha los últimos veredictos, a la izquierda cuántas sirven y la línea de tiempo
+        // espera con un brillo que la recorre. Al llegar los capítulos, sus clips se abren en esa misma línea
+        readonly property bool prepara: hc.n === 0
+        readonly property var tomas: hc.juicio && hc.juicio.lista ? hc.juicio.lista : []
+        readonly property var pasan: {           // [{u: miniatura, nombre, texto}]
+            var r = []
+            for (var i = 0; i < hc.tomas.length; i++) {
+                var u = hc.tomas[i].veredicto !== "fuera" ? raiz.fotoDe(hc.tomas[i].archivo) : ""
+                if (u) r.push({"u": u, "nombre": hc.tomas[i].archivo, "texto": hc.tomas[i].texto || ""})
+            }
+            if (!r.length)
+                r = (raiz.fotos || []).slice(0, 12).map(function (u) { return {"u": u, "nombre": "", "texto": ""} })
+            return r
+        }
+        property int vez: 0                      // cuál de `pasan` está en el visor: una más cada 2,4 s
+        readonly property var actual: hc.pasan.length ? hc.pasan[hc.vez % hc.pasan.length] : null
+        readonly property string fotoActual: hc.actual ? hc.actual.u : ""
+        function corto(a) { a = String(a || ""); var p = a.lastIndexOf("."); return p > 0 ? a.slice(0, p) : a }
+        function motivosTop(m) {                 // «movida 5 · oscura 3»: por qué quedaron fuera, lo más común primero
+            m = m || {}
+            var k = Object.keys(m).sort(function (a, b) { return m[b] - m[a] })
+            return k.slice(0, 2).map(function (x) { return x + " " + m[x] }).join("  ·  ")
+        }
         // la lista se fija al llegar: cada línea del armado manda eventos nuevos y la línea no se rehace
         property var lista: []
         readonly property int n: hc.lista.length
@@ -1214,12 +1125,14 @@ Item {
         function seguir() {
             var c = hc.caps, id = c ? (c.id || 0) : 0, m = hc.meta()
             if (id !== hc.idVisto) {             // otro video: sus capítulos, desde el principio
+                // (4-dic) de «eligiendo» a los capítulos la mesa ya está a la vista: solo se abre la línea
+                var desdePrepara = hc.idVisto !== -1 && hc.n === 0
                 hc.idVisto = id
                 alcanza.stop()
                 hc.av = m
                 hc.lista = c && c.lista ? c.lista : []
                 if (!raiz.quieto_)
-                    entraMesa.restart()
+                    (desdePrepara ? abrePista : entraMesa).restart()
                 return
             }
             if (Math.abs(m - hc.av) < 0.0005 || (alcanza.running && Math.abs(alcanza.to - m) < 0.0005))
@@ -1236,11 +1149,21 @@ Item {
         // relojes para la vida entre avisos: `fase` 0 -> 1 cada 2,4 s (el brillo que recorre el clip, la chispa del hilo,
         // los halos) y `deriva` 0 <-> 1 en 7 s (el visor se mueve como un Ken Burns). Solo con la escena a la vista y sin
         // «menos movimiento»; lo demás sigue al avance real
-        readonly property bool vive: hc.corre && hc.visible && !raiz.quieto_ && hc.n > 0
+        readonly property bool vive: hc.corre && hc.visible && !raiz.quieto_
         readonly property bool llenando: hc.vive && hc.av >= 0 && hc.av < hc.n
+        readonly property bool eligiendo: hc.vive && hc.prepara
         property real fase: 0
         property real deriva: 0.5
-        NumberAnimation on fase { from: 0; to: 1; duration: 2400; loops: Animation.Infinite; running: hc.llenando }
+        NumberAnimation on fase { from: 0; to: 1; duration: 2400; loops: Animation.Infinite; running: hc.llenando || hc.eligiendo }
+        Timer {                                  // eligiendo: otra toma en el visor cada 2,4 s
+            interval: 2400; repeat: true; running: hc.eligiendo && hc.pasan.length > 1
+            onTriggered: hc.vez = (hc.vez + 1) % Math.max(1, hc.pasan.length)
+        }
+        SequentialAnimation {                    // (4-dic) de «eligiendo» a los capítulos: solo se abre la línea
+            id: abrePista
+            PropertyAction { target: pista; property: "crece"; value: 0 }
+            NumberAnimation { target: pista; property: "crece"; to: 1; duration: 900; easing.type: Easing.OutQuint }
+        }
         SequentialAnimation on deriva {
             running: hc.vive; loops: Animation.Infinite
             NumberAnimation { from: 0.5; to: 1; duration: 3500; easing.type: Easing.InOutSine }
@@ -1322,8 +1245,14 @@ Item {
         function hhmm(m) { m = Math.round(m) % 1440; var h = Math.floor(m / 60), x = m % 60; return (h < 10 ? "0" : "") + h + ":" + (x < 10 ? "0" : "") + x }
         function nombreZ(z) { return z ? z.charAt(0) + z.slice(1).toLowerCase() : "" }
 
-        readonly property real altoDia: hc.hayDia ? raiz.px(58) : 0
-        readonly property real altoHilos: hc.hayDia ? raiz.px(40) : 0
+        // (4-dic) se abren con calma: de «eligiendo» a los capítulos la mesa no salta cuando aparece el día
+        property real altoDia: hc.hayDia ? raiz.px(58) : 0
+        property real altoHilos: hc.hayDia ? raiz.px(40) : 0
+        Behavior on altoDia { enabled: !raiz.quieto_; NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+        Behavior on altoHilos { enabled: !raiz.quieto_; NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+        // mientras la línea se abre, los hilos esperan: un Shape que cambia rehace su trazo al pulir y pide OTRO cuadro
+        // (MEDIDO: 98 c/s al llegar los capítulos); entran con un fundido cuando la línea ya está quieta
+        readonly property bool abriendo: abrePista.running || entraMesa.running
         readonly property real altoPista: raiz.px(190)
         readonly property real altoResumen: raiz.px(46)
         readonly property real altoVisor: Math.round(Math.max(raiz.px(180), Math.min(raiz.px(420),
@@ -1368,9 +1297,45 @@ Item {
                         Behavior on opacity { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
                     }
                 }
+                Item {                                   // (4-dic) eligiendo: pasan las tomas que sirven
+                    id: visorElige
+                    anchors.fill: parent
+                    opacity: hc.prepara ? 1 : 0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+                    property bool usaA: true
+                    function mostrar(u) {                // la nueva entra por encima cuando ya cargó (fundido cruzado)
+                        if (!u || String(visorElige.usaA ? imgA.source : imgB.source) === u) return
+                        if (visorElige.usaA) imgB.source = u; else imgA.source = u
+                        visorElige.usaA = !visorElige.usaA
+                    }
+                    Connections { target: hc; function onFotoActualChanged() { visorElige.mostrar(hc.fotoActual) } }
+                    Component.onCompleted: visorElige.mostrar(hc.fotoActual)
+                    // la que se va espera a que la nueva cargue: nunca un visor vacío
+                    Image {
+                        id: imgA
+                        anchors.fill: parent; fillMode: Image.PreserveAspectCrop
+                        asynchronous: true; cache: true; autoTransform: true; sourceSize.width: raiz.px(900)
+                        scale: 1.06 + 0.035 * hc.deriva
+                        transform: Translate { x: (hc.deriva - 0.5) * raiz.px(18); y: (0.5 - hc.deriva) * raiz.px(8) }
+                        opacity: status === Image.Ready && (visorElige.usaA || imgB.status !== Image.Ready) ? 1 : 0
+                        visible: opacity > 0.01; z: visorElige.usaA ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 620; easing.type: Easing.InOutQuad } }
+                    }
+                    Image {
+                        id: imgB
+                        anchors.fill: parent; fillMode: Image.PreserveAspectCrop
+                        asynchronous: true; cache: true; autoTransform: true; sourceSize.width: raiz.px(900)
+                        scale: 1.06 + 0.035 * hc.deriva
+                        transform: Translate { x: (hc.deriva - 0.5) * raiz.px(18); y: (0.5 - hc.deriva) * raiz.px(8) }
+                        opacity: status === Image.Ready && (!visorElige.usaA || imgA.status !== Image.Ready) ? 1 : 0
+                        visible: opacity > 0.01; z: visorElige.usaA ? 0 : 1
+                        Behavior on opacity { NumberAnimation { duration: 620; easing.type: Easing.InOutQuad } }
+                    }
+                }
                 Rectangle {                              // antes de poner planos: aún por armar
                     anchors.fill: parent; color: "#0B0D0E"
-                    opacity: hc.av < 0 ? 0.55 : 0
+                    opacity: hc.prepara ? 0.12 : hc.av < 0 ? 0.55 : 0
                     Behavior on opacity { NumberAnimation { duration: 500 } }
                 }
                 Rectangle {
@@ -1386,7 +1351,7 @@ Item {
                     Text {
                         id: tituloV
                         width: parent.width; elide: Text.ElideRight
-                        text: hc.n ? hc.lista[hc.kv].t || "" : ""
+                        text: hc.n ? hc.lista[hc.kv].t || "" : (hc.juicio ? "Eligiendo las tomas" : "Preparando la historia")
                         color: "#FFFFFF"; font.family: raiz.familia; font.pixelSize: raiz.px(34); font.weight: Font.DemiBold
                         onTextChanged: if (!raiz.quieto_) entraT.restart()
                         transform: Translate { id: tY; y: 0 }
@@ -1396,14 +1361,17 @@ Item {
                         spacing: raiz.px(10)
                         Rectangle {
                             readonly property string zona: hc.n ? hc.lista[hc.kv].z || "" : ""
-                            visible: zona !== ""
+                            visible: zona !== "" || (hc.prepara && !!hc.actual && hc.actual.nombre !== "")
                             anchors.verticalCenter: parent.verticalCenter
-                            width: raiz.px(12); height: width; radius: width / 2; color: hc.colorDe(zona)
+                            width: raiz.px(12); height: width; radius: width / 2
+                            color: hc.prepara ? "#5BE37D" : hc.colorDe(zona)       // eligiendo: la que se ve, sirve
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: {
-                                if (!hc.n) return ""
+                                if (!hc.n)
+                                    return hc.actual && hc.actual.nombre ? hc.corto(hc.actual.nombre) + "  ·  sirve: " + hc.actual.texto
+                                         : hc.juicio ? "" : "mientras DaVinci se prepara"
                                 var c = hc.lista[hc.kv], l = []
                                 if (c.h) l.push("Pasó a las " + c.h)
                                 if (hc.av < 0) l.push("por armar")
@@ -1429,6 +1397,7 @@ Item {
                     }
                 }
                 Rectangle {                              // el segundo del video, como el visor de DaVinci
+                    visible: !hc.prepara
                     anchors.right: parent.right; anchors.top: parent.top; anchors.margins: raiz.px(14)
                     width: tcV.implicitWidth + raiz.px(22); height: raiz.px(32); radius: height / 2
                     color: Qt.rgba(0, 0, 0, 0.58)
@@ -1441,31 +1410,88 @@ Item {
                 }
             }
 
-            // ---- a la izquierda: lo puesto
+            // ---- a la izquierda: lo puesto (eligiendo: cuántas tomas sirven y por qué quedan fuera las otras)
             Column {
                 x: 0; width: visor.x - raiz.px(36)
                 anchors.verticalCenter: visor.verticalCenter
                 spacing: raiz.px(6)
+                opacity: hc.prepara && !hc.juicio ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 400 } }
                 Text {
                     width: parent.width; elide: Text.ElideRight
-                    text: hc.listos + " de " + hc.n
+                    text: hc.prepara ? String(hc.juicio ? hc.juicio.sirve : 0) : hc.listos + " de " + hc.n
                     color: raiz.oro; font.family: raiz.familia; font.pixelSize: raiz.px(60); font.weight: Font.Bold
                 }
                 Text {
                     width: parent.width; elide: Text.ElideRight
-                    text: "capítulos en la línea"
+                    text: hc.prepara ? "tomas sirven" : "capítulos en la línea"
                     color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: raiz.px(22)
                 }
                 Item { width: 1; height: raiz.px(18) }
                 Text {
                     width: parent.width; elide: Text.ElideRight
-                    text: hc.planosPuestos + " planos"
+                    text: hc.prepara ? (hc.juicio ? hc.juicio.fuera + " fuera" : "") : hc.planosPuestos + " planos"
                     color: "#F7FAFA"; font.family: raiz.familia; font.pixelSize: raiz.px(34); font.weight: Font.DemiBold
                 }
                 Text {
                     width: parent.width; elide: Text.ElideRight
-                    text: "de " + hc.planosTodos + " en DaVinci"
+                    text: !hc.prepara ? "de " + hc.planosTodos + " en DaVinci"
+                        : !hc.juicio ? "" : hc.juicio.fuera > 0 ? hc.motivosTop(hc.juicio.motivos) : "de " + hc.juicio.n + " revisadas"
                     color: raiz.tenue; font.family: raiz.familia; font.pixelSize: raiz.px(20)
+                }
+            }
+
+            // ---- a la derecha, eligiendo: el veredicto de cada toma, la más nueva arriba (la del visor, en dorado)
+            Item {
+                id: listaT
+                readonly property var filasT: hc.prepara ? hc.tomas.slice(-listaC.filas).reverse() : []
+                readonly property int nueva: listaT.filasT.length ? listaT.filasT[0].id : -1
+                property int vista: -1                   // la última que ya entró: solo la nueva se desliza
+                visible: listaT.filasT.length > 0
+                x: listaC.x; width: listaC.width
+                y: visor.y + Math.max(0, (visor.height - listaC.filas * listaC.altoFila) / 2)
+                height: listaT.filasT.length * listaC.altoFila
+                clip: true
+                Column {
+                    Repeater {
+                        model: listaT.filasT
+                        Item {
+                            id: ft
+                            readonly property bool sirve: modelData.veredicto !== "fuera"
+                            readonly property bool enVisor: hc.actual !== null && hc.actual.nombre === modelData.archivo
+                            width: listaT.width; height: listaC.altoFila
+                            opacity: index === 0 ? 1 : Math.max(0.35, 1 - index * 0.07)
+                            transform: Translate { id: ftX; x: 0 }
+                            NumberAnimation { id: entraF; target: ftX; property: "x"; from: raiz.px(26); to: 0; duration: 360; easing.type: Easing.OutCubic }
+                            Component.onCompleted: {
+                                if (index === 0 && modelData.id !== listaT.vista) {
+                                    listaT.vista = modelData.id
+                                    if (!raiz.quieto_) entraF.start()
+                                }
+                            }
+                            Rectangle {                      // sirve: palomita · fuera: aro rojo con su x
+                                id: marcaT
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: raiz.px(26); height: width; radius: width / 2
+                                color: ft.sirve ? "#F4F5F5" : "transparent"
+                                border.width: ft.sirve ? 0 : raiz.px(2)
+                                border.color: "#E5705F"
+                                Image {
+                                    anchors.centerIn: parent; width: parent.width * (ft.sirve ? 0.62 : 0.5); height: width
+                                    source: ft.sirve ? "image://icono/check/0B0D0E/" + Math.round(width) : "image://icono/x/E5705F/" + Math.round(width)
+                                    sourceSize: Qt.size(width * 4, height * 4)
+                                }
+                            }
+                            Text {
+                                x: marcaT.width + raiz.px(12); anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - x; elide: Text.ElideRight
+                                text: hc.corto(modelData.archivo) + (modelData.texto ? "  ·  " + modelData.texto : "")
+                                color: ft.enVisor ? raiz.oro : ft.sirve ? "#F7FAFA" : "#E59A8F"
+                                font.family: raiz.familia; font.pixelSize: raiz.px(19)
+                                font.weight: ft.enVisor ? Font.DemiBold : Font.Normal
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1539,6 +1565,7 @@ Item {
             Item {
                 id: dia
                 visible: hc.hayDia
+                opacity: hc.altoDia / raiz.px(58)
                 y: visor.height + raiz.px(22)
                 width: parent.width; height: hc.altoDia
                 readonly property real x0: pista.x0
@@ -1599,7 +1626,10 @@ Item {
                 }
             }
             Item {                                       // los hilos: de la hora del día a su lugar en el video
-                visible: hc.hayDia
+                id: hilos
+                visible: hc.hayDia && !hc.abriendo
+                onVisibleChanged: if (visible && !raiz.quieto_) entraHilos.restart()
+                NumberAnimation { id: entraHilos; target: hilos; property: "opacity"; from: 0; to: 1; duration: 450; easing.type: Easing.OutCubic }
                 y: dia.y; width: parent.width; height: dia.height + hc.altoHilos + pista.yV2
                 Repeater {
                     model: hc.lista
@@ -1681,6 +1711,7 @@ Item {
                 }
                 Repeater {                             // la regla: marcas cada 5 s ... 10 min, unas 8
                     model: {
+                        if (hc.prepara) return []            // eligiendo: aún no hay duración
                         var pasos = [5, 10, 15, 30, 60, 120, 300, 600], d = 600
                         for (var i = 0; i < pasos.length; i++) if (hc.total / pasos[i] <= 9) { d = pasos[i]; break }
                         var r = []
@@ -1808,8 +1839,32 @@ Item {
                         }
                     }
                 }
+                Item {                                 // (4-dic) eligiendo: la línea espera y un brillo la recorre
+                    x: pista.x0; y: pista.yV; width: pista.w; height: pista.altoV
+                    clip: true
+                    opacity: hc.prepara ? 1 : 0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: 400 } }
+                    Rectangle {
+                        readonly property real ancho: raiz.px(260)
+                        x: -ancho + (parent.width + ancho) * hc.fase
+                        width: ancho; height: parent.height; radius: raiz.px(5)
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: "transparent" }
+                            GradientStop { position: 0.5; color: Qt.rgba(0.886, 0.69, 0.31, 0.22) }
+                            GradientStop { position: 1; color: "transparent" }
+                        }
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        text: hc.juicio ? "La línea se arma con las tomas que sirven" : "La línea se arma en cuanto DaVinci esté listo"
+                        color: Qt.rgba(1, 1, 1, 0.38); font.family: raiz.familia; font.pixelSize: raiz.px(18)
+                    }
+                }
                 Item {                                 // el cabezal rojo, en el segundo que DaVinci ya llenó
                     id: cabezal
+                    visible: !hc.prepara
                     x: pista.x0 + (hc.total > 0 ? pista.tCab / hc.total : 0) * pista.w * pista.crece
                     height: pista.height
                     Rectangle {                            // su resplandor respira mientras DaVinci trabaja
@@ -1833,6 +1888,10 @@ Item {
                 width: parent.width - filaChips.width - raiz.px(16); elide: Text.ElideRight
                 textFormat: Text.StyledText
                 text: {
+                    if (hc.prepara)
+                        return hc.juicio ? "Eligiendo las tomas  ·  <font color='#E2B04F'><b>" + hc.juicio.sirve
+                                           + "</b></font> sirven de " + hc.juicio.n + " revisadas"
+                                         : "Preparando la historia del video"
                     var ver = hc.caps ? hc.caps.version || "" : ""
                     var v = "La historia " + (/min/.test(ver) ? "del" : "de") + " <b>" + ver + "</b>"
                     if (hc.av < 0)
@@ -1849,7 +1908,7 @@ Item {
                 anchors.right: parent.right; y: resumenC.y - raiz.px(4)
                 spacing: raiz.px(10)
                 Rectangle {
-                    visible: !!hc.juicio
+                    visible: !!hc.juicio && !hc.prepara      // eligiendo ya lo dice el resumen
                     height: raiz.px(42); width: tj.implicitWidth + raiz.px(32); radius: height / 2
                     color: Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
                     Text {

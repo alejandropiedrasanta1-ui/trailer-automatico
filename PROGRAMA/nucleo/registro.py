@@ -13,12 +13,49 @@ import time
 import logging
 import threading
 import traceback
-from logging.handlers import RotatingFileHandler
+import queue
+from logging.handlers import RotatingFileHandler, QueueHandler, QueueListener
 
 import rutas
 
 _log = logging.getLogger("trailer")
 _fallo = None
+# (4-dic, MEDIDO con medir_fluidez: «_linea > logging … flush» paró la ventana 555-690 ms con el disco ocupado) el
+# archivo se escribe en el hilo «registro»: quien anota solo deja la línea en una cola. Un error se espera hasta que
+# esté en el disco (por si el proceso cae justo después) y al salir (también con os._exit: fin_normal) se vacía la cola
+_ESCRITOR = {"cola": None, "hilo": None, "archivo": None}
+
+
+class _ALaCola(QueueHandler):
+    def emit(self, record):
+        if _ESCRITOR["hilo"] is None:                   # ya sin el hilo (lo último al salir): directo al archivo
+            if _ESCRITOR["archivo"] is not None:
+                _ESCRITOR["archivo"].handle(record)
+            return
+        super().emit(record)
+        if record.levelno >= logging.ERROR:
+            vaciar(1.0)
+
+
+def vaciar(espera=2.0):
+    """Lo que está en la cola, ya en el archivo (como mucho `espera` segundos)."""
+    cola = _ESCRITOR["cola"]
+    if cola is None or threading.current_thread().name == "registro":
+        return
+    fin = time.monotonic() + espera
+    while cola.unfinished_tasks and time.monotonic() < fin:
+        time.sleep(0.002)
+
+
+def _parar_escritor():
+    hilo = _ESCRITOR["hilo"]
+    if hilo is not None:
+        vaciar(2.0)                                      # lo de la cola primero (en orden); lo de después, directo
+        _ESCRITOR["hilo"] = None
+        try:
+            hilo.stop()                                  # escribe lo que quedara y termina
+        except Exception:
+            pass
 
 
 FALLO_NATIVO_MAX = 512 * 1024
@@ -67,6 +104,7 @@ def abrir_fallo_nativo(quien):
 def fin_normal():
     """(4-dic) El proceso termina por las buenas: lo anota en su archivo de caídas. Lo que faulthandler escribió ANTES no
     lo tumbó (VISTO en el de la persona: un «access violation» dentro de otra pila, y el programa siguió): no es caída."""
+    vaciar(2.0)                                          # lo último del registro, en el disco antes de salir
     f = _FALLO_F["f"]
     if f is None:
         return
@@ -195,7 +233,17 @@ def preparar():
     if not _log.handlers:
         h = RotatingFileHandler(rutas.REGISTRO, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
         h.setFormatter(logging.Formatter("%(asctime)s  %(levelname)-7s %(message)s", "%Y-%m-%d %H:%M:%S"))
-        _log.addHandler(h)
+        cola = queue.Queue()
+        hilo = QueueListener(cola, h)
+        hilo.start()
+        try:
+            hilo._thread.name = "registro"
+        except Exception:
+            pass
+        _ESCRITOR.update(cola=cola, hilo=hilo, archivo=h)
+        import atexit
+        atexit.register(_parar_escritor)
+        _log.addHandler(_ALaCola(cola))
         _log.addHandler(_Contador(logging.ERROR))
         _log.setLevel(logging.INFO)
     try:

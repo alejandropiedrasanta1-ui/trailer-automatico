@@ -124,6 +124,26 @@ def _hora_de_nombre(nombre):
         return None
 
 
+_ORIGINAL_RE = re.compile(r"nombre original (.+?)\s*(?:,\s|\||$)")
+
+
+def _original_en_texto(texto):
+    """(4-dic) El «nombre original X» que el programa deja DENTRO del archivo (metadatos.campos_de, en TÉCNICO). VISTO en
+    la boda 14-nov: 56 videos ya renombrados («VIDEO HORIZONTAL 019 (MAQUILLAJE).mp4») se volvieron a analizar, sin
+    el nombre del celular (VID_20261114_103204) su hora salió de creation_time (UTC) y la Canon, 11 h 39 min
+    atrasada, decidió el día: 53 fotos pasaron a MAQUILLAJE (y al día siguiente volvieron)."""
+    m = _ORIGINAL_RE.search(str(texto or ""))
+    return _original_util(m.group(1).strip()) if m else None
+
+
+# los nombres que pone el propio programa (motor.renombrar_material): no dicen la camara ni la hora
+_NOMBRE_PROPIO = re.compile(r"^(FOTO|DRON|VIDEO HORIZONTAL|VIDEO VERTICAL) \d{3,}(?: \([^)]*\))?(?:\.\w+)?$", re.I)
+
+
+def _original_util(nombre):
+    return nombre if nombre and not _NOMBRE_PROPIO.match(nombre) else None
+
+
 def listar(base):
     """[(tipo, ruta)] de todo el material, en orden (sin archivos vacios ni ocultos)."""
     out = []
@@ -573,6 +593,18 @@ def _info_foto(ruta):
         h = _hora_de_nombre(os.path.basename(ruta))
         if h:
             d["hora"], d["origen_hora"] = h, "nombre"
+    if d["hora"] is None or not d.get("camara"):
+        # (4-dic) ya renombrada y sin EXIF: el nombre con que llegó va en su XMP (metadatos.campos_de)
+        try:
+            import metadatos
+            original = _original_en_texto(metadatos.leer(ruta).get("comentario"))
+        except Exception:
+            original = None
+        if original and original != os.path.basename(ruta):
+            d["nombre_original"] = original
+            h = _hora_de_nombre(original) if d["hora"] is None else None
+            if h:
+                d["hora"], d["origen_hora"] = h, "nombre"
     return d
 
 
@@ -626,6 +658,12 @@ def _info_video(ruta):
         h = _hora_de_nombre(os.path.basename(ruta))
         if h:
             hora, origen = h, "nombre"
+    # (4-dic) ya renombrado: la hora del celular está en el nombre con que llegó, que va en sus metadatos
+    original = _original_en_texto(tags.get("comment") or tags.get("description"))
+    if hora is None and original:
+        h = _hora_de_nombre(original)
+        if h:
+            hora, origen = h, "nombre"
     if hora is None and tags.get("creation_time"):
         hora, origen = _fecha(tags["creation_time"]), "camara"
         if hora is not None and hora.year < 2005:        # reloj de la camara sin poner
@@ -654,6 +692,10 @@ def _info_video(ruta):
     # de DJI: Osmo, Pocket, Action, Ronin)
     if codificador.upper().startswith("DJI"):
         d["es_dron"] = not re.search(r"osmo|pocket|action|ronin|mic", codificador, re.I)
+    # (4-dic) el nombre con que llego, del propio archivo (metadatos.campos_de lo escribe al renombrar): con el, la
+    # camara (_camara) y la confianza en la hora del telefono (_conf) no dependen de la lista de renombres
+    if original and original != os.path.basename(ruta):
+        d["nombre_original"] = original
     return d
 
 
@@ -2348,20 +2390,29 @@ def _nombres_originales(cache):
             hist = json.load(f)
     except Exception:
         return
-    original = {}                                # nombre de hoy -> nombre con que llego
+    # (4-dic) SOLO por RUTA completa: «FOTO 001 (MAQUILLAJE).jpg» se repite en cada evento (481 de 1288 nombres) y por
+    # nombre se le daba a un archivo el nombre original de OTRO evento. MEDIDO en la boda 14-nov: por nombre, 384 de 482
+    # salian mal («2.jpg» en vez de «_MG_9469…»; «FX30-2493.MP4», de Zacapa, a un video del celular), aun exigiendo
+    # que el nombre fuera unico. Lo seguro es lo que el archivo lleva dentro (_info_foto / _info_video): esto es el
+    # respaldo para lo renombrado antes de eso
+    por_ruta = {}                                # ruta de hoy -> nombre con que llego
     for vez in hist:                             # cada vez, todos los cambios a la vez (dos archivos pueden intercambiar)
         nuevo, movidos = {}, set()
         for a, b in vez.get("cambios") or []:
-            va, vb = os.path.basename(a), os.path.basename(b)
-            nuevo[vb] = original.get(va, va)
-            movidos.add(va)
-        for k, v in original.items():
+            na, nb = os.path.normcase(os.path.abspath(a)), os.path.normcase(os.path.abspath(b))
+            nuevo[nb] = por_ruta.get(na, os.path.basename(a))
+            movidos.add(na)
+        for k, v in por_ruta.items():
             if k not in movidos and k not in nuevo:
                 nuevo[k] = v
-        original = nuevo
+        por_ruta = nuevo
     for d in cache.values():
-        if "nombre_original" not in d and d.get("nombre") in original:
-            d["nombre_original"] = original[d["nombre"]]
+        if "nombre_original" in d:
+            continue
+        r = d.get("ruta")
+        o = _original_util(por_ruta.get(os.path.normcase(os.path.abspath(r)))) if r else None
+        if o and o != d.get("nombre"):
+            d["nombre_original"] = o
 
 
 MAX_FOTOS_IA = 200         # con mas fotos que esto, las fotos se ordenan por su hora (EXIF) y la IA mira solo los videos
@@ -3057,7 +3108,8 @@ def renombrar_cache(cambios):
         kv, kn = "%s|%d" % (os.path.basename(viejo), tam), "%s|%d" % (os.path.basename(nuevo), tam)
         if kv in cache and kv != kn:
             d = cache.pop(kv)
-            d.setdefault("nombre_original", os.path.basename(viejo))
+            if _original_util(os.path.basename(viejo)):
+                d.setdefault("nombre_original", os.path.basename(viejo))
             d["ruta"], d["nombre"] = nuevo, os.path.basename(nuevo)
             cache[kn] = d
             n += 1
