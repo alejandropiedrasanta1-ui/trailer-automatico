@@ -4912,6 +4912,7 @@ def app():
 
         def _abrir_estilo(self):
             import estilo
+            import barra_qml                     # (4-dic, pyflakes) faltaba: el botón daba NameError y no abría
             barra_qml.abrir_en_hilo(estilo.carpeta())
             QTimer.singleShot(4000, self._revisar_estilo)
 
