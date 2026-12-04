@@ -5422,6 +5422,12 @@ def app():
             """(1.8.2, la persona: «aplica todo») Analiza mientras la persona escribe el nombre y elige: al pulsar
             Empezar casi todo ya esta medido y visto por la IA. Si ya hay uno andando (otra carpeta soltada), el que
             sigue lo encadena al terminar: el analisis es por archivo y lo hecho no se repite."""
+            t = getattr(self, "trabajo", None)
+            if t is not None and t.isRunning():
+                # (4-dic, la persona: «cuando esté renderizando... que solo trabaje el renderizado») con un armado o un
+                # render en marcha la IA no mira material nuevo: espera a que termine (_liberar lo empieza)
+                self._preanalisis_tras_trabajo = True
+                return
             pre = getattr(self, "preanalisis", None)
             if pre is not None and pre.isRunning():
                 self._preanalisis_otra = True
@@ -7154,6 +7160,24 @@ def app():
              lambda m: "%s tomas estabilizadas · %s en cámara lenta" % m),
             (r"plantilla: (\d+) de \d+ speed ramps", "brillo", lambda m: "%s speed ramps como la referencia" % m[0]),
             (r"plantilla: (\d+) líneas de caption", "texto", lambda m: "%s textos como la referencia" % m[0]),
+            # (4-dic, la persona: «no lo estoy viendo») lo que hace DaVinci ANTES de los capítulos (~5 min en la boda:
+            # abrir, media pool, metadatos, escuchar) y después de ponerlos (color, estabilizar, títulos, sonido)
+            (r"^DaVinci contestó en (\d+) s", "claqueta", lambda m: "DaVinci abierto en %s s" % m[0]),
+            (r"^Media pool: (\d+) archivos en carpetas", "carpeta", lambda m: "Media pool: %s archivos por momento y color" % m[0]),
+            (r"^Metadatos en DaVinci: (\d+) clips", "texto", lambda m: "Descripción y escena en %s clips" % m[0]),
+            (r"^Personas \(IA de DaVinci\): la persona festejada sale en (\d+) fotos y (\d+) videos", "corazon",
+             lambda m: "La festejada sale en %s fotos y %s videos" % m),
+            (r"^Escuchando (\d+) videos con la IA", "microfono", lambda m: "Escuchando %s videos: quién habla y qué dice" % m[0]),
+            (r"^(\d+)/(\d+) escuchados", "microfono", lambda m: "Escuché %s de %s videos" % m),
+            (r"^(\d+) frases? clave marcadas?", "texto", lambda m: "%s frase%s clave en el media pool" % (m[0], "" if m[0] == "1" else "s")),
+            (r"^Ritmo con IA: (\d+) golpes, (\d+) compases .*? en (.+)$", "nota",
+             lambda m: "Ritmo de «%s»: %s golpes" % (re.sub(r"\.(mp3|wav|m4a)$", "", m[2])[:40], m[0])),
+            (r"^(\d+) fotos verticales guardadas de lado", "foto", lambda m: "%s fotos verticales enderezadas" % m[0]),
+            (r"^Música propia \((.+?)\): (\d+) canciones", "nota", lambda m: "Música original %s en lugar de %s canciones" % (m[0].split(" ", 1)[-1].lower(), m[1])),
+            (r"poniendo ruido, nitidez y color en (\d+) planos", "pincel", lambda m: "Ruido, nitidez y color en %s planos" % m[0]),
+            (r"^Estabilizados (\d+) planos", "onda", lambda m: "%s planos estabilizados" % m[0]),
+            (r"poniendo los títulos y textos", "texto", lambda m: "Títulos y textos puestos"),
+            (r"voces y mezcla del sonido", "oido", lambda m: "Voces y música mezcladas"),
             (r"^(?:.+ - )?(.+?) lista: (\d+) (?:clips|planos)", "check", lambda m: "%s armada: %s planos" % (re.sub(r" Horizontal$", "", m[0].title()), m[1])),
             (r"^Renderizando (\d+) timelines?", "pelicula", lambda m: "Renderizando %s video%s" % (m[0], "" if m[0] == "1" else "s")),
             (r"^Fin del render en (\d+) s", "check", lambda m: "Render listo en %d min" % max(1, round(int(m[0]) / 60.0))),
@@ -7854,6 +7878,10 @@ def app():
         def _liberar(self):
             self.trabajo = None
             self._fin_trabajo_t = time.time()
+            if getattr(self, "_preanalisis_tras_trabajo", False):     # (4-dic) lo soltado durante el render
+                self._preanalisis_tras_trabajo = False
+                if self._en_espera and self.material.get("ok"):
+                    QTimer.singleShot(1500, self._preanalizar)
             if getattr(self, "_reloj_eta", None) is not None:
                 self._reloj_eta.stop()
             self._chips_editable()

@@ -501,7 +501,10 @@ _ADELANTO = {}
 def adelantar(project, log=print):
     """Lanza en segundo plano los proxies que faltan de las lineas del proyecto. Llamar con DaVinci libre (lee el media
     pool); lo que hace despues es solo ffmpeg. No devuelve nada; proxies_y_cache espera."""
-    if not rutas.proxies_activos() or os.environ.get("TRAILER_PROXIES_EN_RENDER") == "0":
+    # (4-dic, la persona: «cuando esté renderizando... que solo trabaje el renderizado») los proxies usan la tarjeta
+    # (NVENC y CUDA, lo mismo que el render): ya no van mientras se renderiza salvo TRAILER_PROXIES_EN_RENDER=1;
+    # proxies_y_cache los hace despues
+    if not rutas.proxies_activos() or os.environ.get("TRAILER_PROXIES_EN_RENDER") != "1":
         return
     esperar_adelanto(log)                    # (revision) el de un render anterior (Renderizar lo editado, video a video)
     try:

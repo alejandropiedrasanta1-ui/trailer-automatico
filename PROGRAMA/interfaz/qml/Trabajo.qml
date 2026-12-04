@@ -1185,18 +1185,20 @@ Item {
         }
     }
 
-    // ---- ARMAR por capítulos (3-dic, la persona eligió la propuesta 5: «la historia por capítulos»). El video que se
-    // arma son sus capítulos en el orden real del día, cada uno con su portada REAL (build_trailers.capitulos_de);
-    // DaVinci los llena en orden («capitulo k | i/n» de colocar, trailer_xv._evento_trabajo): el que se llena sube con
-    // su aro de avance y la foto recobra el color; el hecho lleva palomita; un momento sin video abre sus fotos en
-    // abanico; el camino de luz de abajo avanza al siguiente. Nada infinito: `av` alcanza por tiempo al avance real
+    // ---- ARMAR por capítulos (4-dic, la persona eligió «la 1 con un poco de la 5»: LA MESA DE EDICIÓN con la franja
+    // del día). Arriba, el visor con el capítulo que DaVinci llena (su portada REAL con un zoom que sigue al avance), a
+    // la izquierda lo puesto (capítulos y planos) y a la derecha la lista de capítulos; abajo, la línea de tiempo como
+    // la de DaVinci (V2 títulos · V1 video · A1 voz en vivo · A2 música) donde cada clip CAE en su pista cuando llega el
+    // cabezal; encima, el día real (la hora de cada capítulo, build_trailers.capitulos_de «h») con un hilo de luz a su
+    // lugar en el video. DaVinci avisa «capitulo k | i/n» (trailer_xv._evento_trabajo). Nada infinito: `av` alcanza por
+    // tiempo al avance real
     component HistoriaCaps: Item {
         id: hc
         objectName: "historiaCaps"
         property var caps: null
         property var juicio: null
         property bool corre: false
-        // la lista se fija al llegar: cada línea del armado manda eventos nuevos y las tarjetas no se rehacen
+        // la lista se fija al llegar: cada línea del armado manda eventos nuevos y la línea no se rehace
         property var lista: []
         readonly property int n: hc.lista.length
         property real av: -1                     // lo que se ve: alcanza por tiempo a lo puesto de verdad
@@ -1214,10 +1216,10 @@ Item {
             if (id !== hc.idVisto) {             // otro video: sus capítulos, desde el principio
                 hc.idVisto = id
                 alcanza.stop()
-                hc.av = m                        // antes que la lista: las tarjetas nacen ya en gris
+                hc.av = m
                 hc.lista = c && c.lista ? c.lista : []
                 if (!raiz.quieto_)
-                    entraCamino.restart()
+                    entraMesa.restart()
                 return
             }
             if (Math.abs(m - hc.av) < 0.0005 || (alcanza.running && Math.abs(alcanza.to - m) < 0.0005))
@@ -1230,298 +1232,605 @@ Item {
         onCapsChanged: hc.seguir()
         Component.onCompleted: hc.seguir()
         NumberAnimation { id: alcanza; target: hc; property: "av"; easing.type: Easing.OutCubic }
-        SequentialAnimation {                    // el camino de luz aparece tras las tarjetas
-            id: entraCamino
-            PropertyAction { target: camino; property: "opacity"; value: 0 }
-            PauseAnimation { duration: 70 * Math.min(8, hc.n) }
-            NumberAnimation { target: camino; property: "opacity"; to: 1; duration: 420; easing.type: Easing.OutCubic }
+        // (4-dic, la persona: «aunque esté haciendo el armado, que tenga animaciones, que todo tenga animaciones») dos
+        // relojes para la vida entre avisos: `fase` 0 -> 1 cada 2,4 s (el brillo que recorre el clip, la chispa del hilo,
+        // los halos) y `deriva` 0 <-> 1 en 7 s (el visor se mueve como un Ken Burns). Solo con la escena a la vista y sin
+        // «menos movimiento»; lo demás sigue al avance real
+        readonly property bool vive: hc.corre && hc.visible && !raiz.quieto_ && hc.n > 0
+        readonly property bool llenando: hc.vive && hc.av >= 0 && hc.av < hc.n
+        property real fase: 0
+        property real deriva: 0.5
+        NumberAnimation on fase { from: 0; to: 1; duration: 2400; loops: Animation.Infinite; running: hc.llenando }
+        SequentialAnimation on deriva {
+            running: hc.vive; loops: Animation.Infinite
+            NumberAnimation { from: 0.5; to: 1; duration: 3500; easing.type: Easing.InOutSine }
+            NumberAnimation { from: 1; to: 0; duration: 7000; easing.type: Easing.InOutSine }
+            NumberAnimation { from: 0; to: 0.5; duration: 3500; easing.type: Easing.InOutSine }
         }
-        readonly property int listos: Math.max(0, Math.min(hc.n, Math.floor(hc.av + 0.001)))
+        SequentialAnimation {                    // al llegar: el visor aparece y la línea se abre de izquierda a derecha
+            id: entraMesa
+            PropertyAction { target: bloque; property: "opacity"; value: 0 }
+            PropertyAction { target: pista; property: "crece"; value: 0 }
+            NumberAnimation { target: bloque; property: "opacity"; to: 1; duration: 360; easing.type: Easing.OutCubic }
+            NumberAnimation { target: pista; property: "crece"; to: 1; duration: 900; easing.type: Easing.OutQuint }
+        }
 
-        readonly property real gap: raiz.px(18)
-        readonly property real anchoUtil: hc.width - raiz.px(80)
-        readonly property real cw: Math.round(Math.max(raiz.px(150), Math.min(raiz.px(290),
-                                       (hc.anchoUtil - (hc.n - 1) * hc.gap) / Math.max(1, hc.n))))
-        readonly property real ch: Math.round(hc.cw * 1.36)
-        readonly property real paso: hc.cw + hc.gap
-        readonly property real totalW: hc.n * hc.cw + Math.max(0, hc.n - 1) * hc.gap
-        // con muchos capítulos (15 y 30 min) la fila corre sola: el que se llena queda a la vista
-        readonly property real desp: hc.totalW <= hc.anchoUtil ? (hc.anchoUtil - hc.totalW) / 2
-            : Math.max(hc.anchoUtil - hc.totalW, Math.min(0, hc.anchoUtil / 2
-                       - (Math.max(0, Math.min(hc.n - 1, hc.av)) * hc.paso + hc.cw / 2)))
-        readonly property real altoTitulos: raiz.px(118)
+        readonly property var segs: hc.lista.map(function (c) { return Math.max(0.5, Number(c.seg) || 0.5) })
+        readonly property var cums: {
+            var r = [], t = 0
+            for (var i = 0; i < hc.segs.length; i++) { r.push(t); t += hc.segs[i] }
+            r.push(t)
+            return r
+        }
+        readonly property real total: hc.cums.length ? hc.cums[hc.cums.length - 1] : 1
+        function tDe(a) {
+            if (hc.n === 0 || a <= 0) return 0
+            if (a >= hc.n) return hc.total
+            var k = Math.floor(a)
+            return hc.cums[k] + (a - k) * hc.segs[k]
+        }
+        function mmss(t) {
+            t = Math.max(0, Math.round(t))
+            var m = Math.floor(t / 60), x = t % 60
+            return m + ":" + (x < 10 ? "0" : "") + x
+        }
+        function colorDe(z) {
+            return z === "MAQUILLAJE" ? raiz.momentos[0] : z === "IGLESIA" ? raiz.momentos[1]
+                 : z === "FIESTA" ? raiz.momentos[2] : z === "INTRO" ? raiz.oro : "#7FA7D9"
+        }
+        function cl(x) { return Math.max(0, Math.min(1, x)) }
+        function rebote(x) { x = hc.cl(x); var c = 1.70158, c3 = c + 1; return 1 + c3 * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2) }
+        function suave(x) { x = hc.cl(x); return 1 - Math.pow(1 - x, 3) }
+        readonly property int listos: Math.max(0, Math.min(hc.n, Math.floor(hc.av + 0.001)))
+        readonly property int kv: Math.max(0, Math.min(hc.n - 1, Math.floor(hc.av)))     // el del visor
+        readonly property real pctK: hc.av >= hc.n ? 1 : hc.cl(hc.av - hc.kv)
+        readonly property int planosTodos: { var s = 0; for (var i = 0; i < hc.n; i++) s += Number(hc.lista[i].n) || 0; return s }
+        readonly property int planosPuestos: {
+            var s = 0
+            for (var i = 0; i < hc.n; i++) s += (Number(hc.lista[i].n) || 0) * hc.cl(hc.av - i)
+            return Math.round(s)
+        }
+
+        // ---- el día: la hora de cada capítulo en minutos (pasada la medianoche sigue contando) y sus momentos
+        readonly property var minutos: {
+            var r = [], antes = -1, mas = 0
+            for (var i = 0; i < hc.n; i++) {
+                var h = String(hc.lista[i].h || "")
+                if (!/^\d\d:\d\d$/.test(h)) { r.push(-1); continue }
+                var m = Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5)) + mas
+                if (antes >= 0 && m < antes - 180) { mas += 1440; m += 1440 }
+                antes = m
+                r.push(m)
+            }
+            return r
+        }
+        readonly property var conHora: hc.minutos.filter(function (m) { return m >= 0 })
+        readonly property bool hayDia: hc.conHora.length >= 2 && Math.max.apply(null, hc.conHora) - Math.min.apply(null, hc.conHora) >= 20
+        readonly property real d0: hc.hayDia ? Math.min.apply(null, hc.conHora) - 10 : 0
+        readonly property real d1: hc.hayDia ? Math.max.apply(null, hc.conHora) + 40 : 1
+        readonly property var bandas: {             // [[momento, desde, hasta]] seguidos, en el orden del día
+            var r = []
+            for (var i = 0; i < hc.n; i++) {
+                var m = hc.minutos[i], z = hc.lista[i].z || ""
+                if (m < 0 || z === "INTRO") continue
+                if (r.length && r[r.length - 1][0] === z) continue
+                if (r.length) r[r.length - 1][2] = Math.max(r[r.length - 1][1], m)
+                r.push([z, m, hc.d1])
+            }
+            return r
+        }
+        function hhmm(m) { m = Math.round(m) % 1440; var h = Math.floor(m / 60), x = m % 60; return (h < 10 ? "0" : "") + h + ":" + (x < 10 ? "0" : "") + x }
+        function nombreZ(z) { return z ? z.charAt(0) + z.slice(1).toLowerCase() : "" }
+
+        readonly property real altoDia: hc.hayDia ? raiz.px(58) : 0
+        readonly property real altoHilos: hc.hayDia ? raiz.px(40) : 0
+        readonly property real altoPista: raiz.px(190)
+        readonly property real altoResumen: raiz.px(46)
+        readonly property real altoVisor: Math.round(Math.max(raiz.px(180), Math.min(raiz.px(420),
+            hc.height - hc.altoDia - hc.altoHilos - hc.altoPista - hc.altoResumen - raiz.px(70))))
 
         Item {
             id: bloque
-            x: raiz.px(40); width: hc.anchoUtil
-            height: ventana.height + raiz.px(100)
+            x: raiz.px(40); width: hc.width - raiz.px(80)
+            height: hc.altoVisor + raiz.px(22) + hc.altoDia + hc.altoHilos + hc.altoPista + raiz.px(10) + hc.altoResumen
             anchors.verticalCenter: parent.verticalCenter
-            Item {                                   // la fila; si corre, recortada a los lados
-                id: ventana
-                width: parent.width; height: raiz.px(30) + hc.ch + hc.altoTitulos + raiz.px(40)
-                clip: hc.totalW > hc.anchoUtil
-                Item {
-                    id: fila
-                    x: hc.desp; y: raiz.px(30)
-                    width: hc.totalW; height: parent.height - y
-                    Item {                           // el camino de luz: un nodo por capítulo
-                        id: camino
-                        y: hc.ch + hc.altoTitulos; width: fila.width; height: raiz.px(40)
-                        Rectangle {
-                            x: hc.cw / 2; width: Math.max(0, fila.width - hc.cw); height: raiz.px(3); radius: height / 2
-                            anchors.verticalCenter: parent.verticalCenter; color: Qt.rgba(1, 1, 1, 0.13)
-                        }
-                        Rectangle {                  // la luz, hasta donde va DaVinci
-                            x: hc.cw / 2; height: raiz.px(4); radius: height / 2
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.max(0, Math.min(hc.n - 1, hc.av)) * hc.paso
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: "#F4F5F5" }
-                                GradientStop { position: 1; color: raiz.oro }
-                            }
-                        }
-                        Repeater {
-                            model: hc.lista
-                            Item {
-                                id: nodo
-                                readonly property real p: hc.av - index
-                                readonly property bool listo: nodo.p >= 0.999
-                                readonly property bool llena: nodo.p >= 0 && !nodo.listo
-                                x: index * hc.paso + hc.cw / 2 - width / 2; width: raiz.px(40); height: width
-                                Rectangle {          // el brillo del que se llena
-                                    anchors.centerIn: parent; width: raiz.px(40); height: width; radius: width / 2
-                                    color: Qt.rgba(0.886, 0.69, 0.31, 0.22)
-                                    opacity: nodo.llena ? 1 : 0; scale: nodo.llena ? 1 : 0.4
-                                    visible: opacity > 0.01
-                                    Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                                    Behavior on scale { NumberAnimation { duration: 420; easing.type: Easing.OutBack } }
-                                }
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    width: nodo.llena ? raiz.px(24) : raiz.px(14); height: width; radius: width / 2
-                                    color: nodo.listo ? "#F4F5F5" : "#121416"
-                                    border.width: nodo.listo ? 0 : raiz.px(nodo.llena ? 3 : 2)
-                                    border.color: nodo.llena ? raiz.oro : Qt.rgba(1, 1, 1, 0.35)
-                                    Behavior on width { NumberAnimation { duration: 380; easing.type: Easing.OutBack; easing.overshoot: 2 } }
-                                    Behavior on color { ColorAnimation { duration: 300 } }
-                                }
-                            }
-                        }
+
+            // ---- el visor: el capítulo que se llena
+            Rectangle {
+                id: visor
+                width: Math.round(hc.altoVisor * 16 / 9); height: hc.altoVisor
+                x: (parent.width - width) / 2
+                radius: raiz.px(12); clip: true; color: "#000"
+                border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12)
+                Rectangle {
+                    anchors.fill: parent; anchors.margins: 1; radius: parent.radius
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#22262A" }
+                        GradientStop { position: 1; color: "#0E1012" }
                     }
-                    Repeater {                       // las tarjetas
-                        model: hc.lista
-                        Item {
-                            id: tc
-                            readonly property var c: modelData
-                            readonly property real p: hc.av - index        // < 0 por armar, 0..1 se llena, 1 lista
-                            readonly property bool listo: tc.p >= 0.999
-                            readonly property bool llena: tc.p >= 0 && !tc.listo
-                            readonly property bool pendiente: tc.p < 0
-                            readonly property real pct: Math.max(0, Math.min(1, tc.p))
-                            readonly property var fotosC: tc.c.fotos || []
-                            readonly property bool abanico: tc.fotosC.length >= 2
-                            x: index * hc.paso; width: hc.cw; height: hc.ch + hc.altoTitulos
-                            opacity: raiz.quieto_ ? 1 : 0
-                            transform: Translate { id: subeT; y: 0 }
-                            Component.onCompleted: if (!raiz.quieto_) entra.start()
-                            SequentialAnimation {                          // al llegar: suben una tras otra
-                                id: entra
-                                PauseAnimation { duration: 70 * index }
-                                ParallelAnimation {
-                                    NumberAnimation { target: tc; property: "opacity"; from: 0; to: 1; duration: 360; easing.type: Easing.OutCubic }
-                                    NumberAnimation { target: subeT; property: "y"; from: raiz.px(34); to: 0; duration: 560; easing.type: Easing.OutQuint }
-                                }
+                }
+                Repeater {
+                    model: hc.lista
+                    Image {
+                        readonly property bool cerca: Math.abs(index - hc.kv) <= 1
+                        anchors.fill: parent
+                        source: cerca ? raiz.fotoDe(modelData.portada || (modelData.fotos || [])[0] || "") : ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true; cache: true
+                        sourceSize.width: raiz.px(900)
+                        autoTransform: true
+                        // el zoom sigue al avance real y la deriva lo mantiene vivo entre avisos
+                        scale: 1.04 + 0.08 * hc.cl(hc.av - index) + (index === hc.kv ? 0.035 * hc.deriva : 0)
+                        transform: Translate { x: index === hc.kv ? (hc.deriva - 0.5) * raiz.px(18) : 0
+                                               y: index === hc.kv ? (0.5 - hc.deriva) * raiz.px(8) : 0 }
+                        opacity: index === hc.kv && status === Image.Ready ? 1 : 0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
+                    }
+                }
+                Rectangle {                              // antes de poner planos: aún por armar
+                    anchors.fill: parent; color: "#0B0D0E"
+                    opacity: hc.av < 0 ? 0.55 : 0
+                    Behavior on opacity { NumberAnimation { duration: 500 } }
+                }
+                Rectangle {
+                    anchors.bottom: parent.bottom; width: parent.width; height: parent.height * 0.42
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "transparent" }
+                        GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.82) }
+                    }
+                }
+                Column {
+                    x: raiz.px(22); anchors.bottom: parent.bottom; anchors.bottomMargin: raiz.px(20)
+                    width: parent.width - raiz.px(44); spacing: raiz.px(4)
+                    Text {
+                        id: tituloV
+                        width: parent.width; elide: Text.ElideRight
+                        text: hc.n ? hc.lista[hc.kv].t || "" : ""
+                        color: "#FFFFFF"; font.family: raiz.familia; font.pixelSize: raiz.px(34); font.weight: Font.DemiBold
+                        onTextChanged: if (!raiz.quieto_) entraT.restart()
+                        transform: Translate { id: tY; y: 0 }
+                        NumberAnimation { id: entraT; target: tY; property: "y"; from: raiz.px(10); to: 0; duration: 320; easing.type: Easing.OutCubic }
+                    }
+                    Row {
+                        spacing: raiz.px(10)
+                        Rectangle {
+                            readonly property string zona: hc.n ? hc.lista[hc.kv].z || "" : ""
+                            visible: zona !== ""
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: raiz.px(12); height: width; radius: width / 2; color: hc.colorDe(zona)
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: {
+                                if (!hc.n) return ""
+                                var c = hc.lista[hc.kv], l = []
+                                if (c.h) l.push("Pasó a las " + c.h)
+                                if (hc.av < 0) l.push("por armar")
+                                else { if (c.a) l.push(c.a); if (c.b) l.push(c.b) }
+                                return l.join("  ·  ")
                             }
-                            Item {
-                                id: tarjeta
-                                width: hc.cw; height: hc.ch
-                                y: tc.llena ? -raiz.px(12) : 0
-                                scale: tc.llena ? 1.06 : 1
-                                Behavior on y { NumberAnimation { duration: 460; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
-                                Behavior on scale { NumberAnimation { duration: 460; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
-                                Rectangle {                  // el halo del que se llena
-                                    anchors.fill: parent; anchors.margins: -raiz.px(8)
-                                    radius: raiz.px(20); color: "transparent"
-                                    border.width: raiz.px(7); border.color: Qt.rgba(0.886, 0.69, 0.31, 0.22)
-                                    opacity: tc.llena ? 1 : 0
-                                    visible: opacity > 0.01
-                                    Behavior on opacity { NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
-                                }
-                                Rectangle {                  // su portada real (la foto recobra el color al llenarse)
-                                    id: marco
-                                    visible: !tc.abanico
-                                    anchors.fill: parent; radius: raiz.px(14); clip: true
-                                    color: "#15171A"
-                                    border.width: tc.llena ? raiz.px(3) : 1
-                                    border.color: tc.llena ? raiz.oro : Qt.rgba(1, 1, 1, 0.12)
-                                    Behavior on border.color { ColorAnimation { duration: 300 } }
-                                    Rectangle {
-                                        anchors.fill: parent; anchors.margins: raiz.px(3); radius: raiz.px(11)
-                                        visible: portada.status !== Image.Ready
-                                        gradient: Gradient {
-                                            GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0.10) }
-                                            GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.25) }
-                                        }
-                                    }
-                                    Image {
-                                        id: portada
-                                        anchors.fill: parent; anchors.margins: raiz.px(3)
-                                        visible: false
-                                        source: marco.visible ? raiz.fotoDe(tc.c.portada || "") : ""
-                                        fillMode: Image.PreserveAspectCrop
-                                        asynchronous: true; cache: true
-                                        sourceSize.width: raiz.px(360)
-                                    }
-                                    MultiEffect {
-                                        anchors.fill: portada; source: portada
-                                        opacity: portada.status === Image.Ready ? 1 : 0
-                                        visible: opacity > 0.01
-                                        saturation: tc.pendiente ? -1 : 0
-                                        brightness: tc.pendiente ? -0.3 : 0
-                                        Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
-                                        Behavior on saturation { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-                                        Behavior on brightness { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-                                    }
-                                }
-                                Repeater {                   // un momento sin video: sus fotos, que se abren en abanico
-                                    model: tc.abanico ? tc.fotosC.slice(0, 3) : []
-                                    Rectangle {
-                                        id: fa
-                                        readonly property real lado: index - (Math.min(3, tc.fotosC.length) - 1) / 2
-                                        readonly property bool abierto: !tc.pendiente
-                                        z: index
-                                        width: hc.cw * 0.70; height: hc.ch * 0.78
-                                        x: (hc.cw - width) / 2 + (fa.abierto ? fa.lado * hc.cw * 0.11 : fa.lado * raiz.px(4))
-                                        y: (hc.ch - height) / 2 + (fa.abierto ? Math.abs(fa.lado) * raiz.px(8) : 0)
-                                        rotation: fa.abierto ? fa.lado * 10 : fa.lado * 3
-                                        antialiasing: true
-                                        radius: raiz.px(8)
-                                        color: tc.llena ? "#F3D58C" : "#F4F5F5"
-                                        Behavior on color { ColorAnimation { duration: 300 } }
-                                        Behavior on x { NumberAnimation { duration: 560 + 90 * index; easing.type: Easing.OutBack; easing.overshoot: 1.3 } }
-                                        Behavior on y { NumberAnimation { duration: 560 + 90 * index; easing.type: Easing.OutBack; easing.overshoot: 1.3 } }
-                                        Behavior on rotation { NumberAnimation { duration: 560 + 90 * index; easing.type: Easing.OutBack; easing.overshoot: 1.3 } }
-                                        Rectangle {
-                                            anchors.fill: parent; anchors.margins: raiz.px(4); radius: raiz.px(5)
-                                            color: "#2A2D31"; visible: fotoA.status !== Image.Ready
-                                        }
-                                        Image {
-                                            id: fotoA
-                                            anchors.fill: parent; anchors.margins: raiz.px(4)
-                                            visible: false
-                                            source: raiz.fotoDe(modelData)
-                                            fillMode: Image.PreserveAspectCrop
-                                            asynchronous: true; cache: true
-                                            sourceSize.width: raiz.px(300)
-                                        }
-                                        MultiEffect {
-                                            anchors.fill: fotoA; source: fotoA
-                                            opacity: fotoA.status === Image.Ready ? 1 : 0
-                                            visible: opacity > 0.01
-                                            saturation: tc.pendiente ? -1 : 0
-                                            brightness: tc.pendiente ? -0.3 : 0
-                                            Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
-                                            Behavior on saturation { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-                                            Behavior on brightness { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-                                        }
-                                    }
-                                }
-                                Item {                       // el aro del que se llena: cuánto de él ya está en la línea
-                                    id: aroC
-                                    z: 6
-                                    anchors.centerIn: parent
-                                    width: raiz.px(78); height: width
-                                    opacity: tc.llena ? 1 : 0
-                                    scale: tc.llena ? 1 : 0.6
-                                    visible: opacity > 0.01
-                                    Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-                                    Behavior on scale { NumberAnimation { duration: 420; easing.type: Easing.OutBack } }
-                                    Rectangle { anchors.fill: parent; radius: width / 2; color: Qt.rgba(0, 0, 0, 0.5) }
-                                    Shape {
-                                        anchors.fill: parent
-                                        ShapePath {
-                                            strokeColor: Qt.rgba(1, 1, 1, 0.22); strokeWidth: raiz.px(4); fillColor: "transparent"
-                                            PathAngleArc { centerX: aroC.width / 2; centerY: aroC.height / 2
-                                                radiusX: aroC.width / 2 - raiz.px(5); radiusY: radiusX; startAngle: 0; sweepAngle: 360 }
-                                        }
-                                        ShapePath {
-                                            strokeColor: raiz.oro; strokeWidth: raiz.px(4); fillColor: "transparent"
-                                            capStyle: ShapePath.RoundCap
-                                            PathAngleArc { centerX: aroC.width / 2; centerY: aroC.height / 2
-                                                radiusX: aroC.width / 2 - raiz.px(5); radiusY: radiusX
-                                                startAngle: -90; sweepAngle: 360 * Math.max(0.002, tc.llena ? tc.pct : 0) }
-                                        }
-                                    }
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: Math.round(tc.llena ? tc.pct * 100 : 0) + "%"
-                                        color: "#F7FAFA"; font.family: raiz.familia; font.pixelSize: raiz.px(21); font.weight: Font.Bold
-                                    }
-                                }
-                                Item {                       // en vivo: su sonido (las barras siguen al avance, no a un reloj)
-                                    z: 6
-                                    visible: !!tc.c.vivo && tc.llena
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    anchors.bottom: parent.bottom; anchors.bottomMargin: raiz.px(12)
-                                    width: 9 * raiz.px(5) + 8 * raiz.px(3); height: raiz.px(30)
-                                    Repeater {
-                                        model: 9
-                                        Rectangle {
-                                            x: index * raiz.px(8); width: raiz.px(5); radius: width / 2
-                                            height: raiz.px(6) + raiz.px(24) * (tc.llena ? 0.5 + 0.5 * Math.sin(hc.av * 41 + index * 1.7) : 0.3)
-                                            y: parent.height - height
-                                            color: "#5BE37D"
-                                        }
-                                    }
-                                }
-                                Rectangle {                  // la palomita del capítulo hecho
-                                    z: 7
-                                    anchors.right: parent.right; anchors.top: parent.top; anchors.margins: raiz.px(8)
-                                    width: raiz.px(38); height: width; radius: width / 2
-                                    color: "#F4F5F5"
-                                    scale: tc.listo ? 1 : 0
-                                    visible: scale > 0.01
-                                    Behavior on scale { NumberAnimation { duration: 380; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
-                                    Image {
-                                        anchors.centerIn: parent; width: parent.width * 0.6; height: width
-                                        source: "image://icono/check/0B0D0E/" + Math.round(width)
-                                        sourceSize: Qt.size(width * 4, height * 4)
-                                    }
-                                }
-                            }
-                            Column {                         // su nombre y lo que tiene
-                                y: hc.ch + raiz.px(14)
-                                x: -hc.gap / 2; width: hc.cw + hc.gap
-                                spacing: raiz.px(2)
-                                Text {
-                                    width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                                    text: tc.c.t || ""
-                                    color: tc.llena ? raiz.oro : (tc.pendiente ? Qt.rgba(1, 1, 1, 0.5) : "#F7FAFA")
-                                    font.family: raiz.familia; font.pixelSize: raiz.px(27); font.weight: Font.DemiBold
-                                    Behavior on color { ColorAnimation { duration: 300 } }
-                                }
-                                Text {
-                                    width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                                    text: tc.pendiente ? "por armar" : (tc.c.a || "")
-                                    color: tc.pendiente ? Qt.rgba(1, 1, 1, 0.38) : "#C9D2D5"
-                                    font.family: raiz.familia; font.pixelSize: raiz.px(21)
-                                }
-                                Text {
-                                    width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                                    text: tc.pendiente ? "" : (tc.c.b || "")
-                                    color: raiz.tenue
-                                    font.family: raiz.familia; font.pixelSize: raiz.px(20)
+                            color: "#D9E1E3"; font.family: raiz.familia; font.pixelSize: raiz.px(20)
+                        }
+                        Item {                               // en vivo: su sonido (las barras siguen al avance)
+                            visible: hc.n > 0 && !!hc.lista[hc.kv].vivo && hc.av >= 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 7 * raiz.px(7); height: raiz.px(22)
+                            Repeater {
+                                model: 7
+                                Rectangle {
+                                    x: index * raiz.px(7); width: raiz.px(4); radius: width / 2
+                                    height: raiz.px(5) + raiz.px(17) * (0.5 + 0.5 * Math.sin((hc.llenando ? hc.fase * 6.2832 * 3 : 0) + hc.av * 41 + index * 1.7))
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: "#5BE37D"
                                 }
                             }
                         }
                     }
                 }
+                Rectangle {                              // el segundo del video, como el visor de DaVinci
+                    anchors.right: parent.right; anchors.top: parent.top; anchors.margins: raiz.px(14)
+                    width: tcV.implicitWidth + raiz.px(22); height: raiz.px(32); radius: height / 2
+                    color: Qt.rgba(0, 0, 0, 0.58)
+                    Text { id: tcV; anchors.centerIn: parent; text: hc.mmss(pista.tCab); color: "#FF5F57"
+                        font.family: raiz.familia; font.pixelSize: raiz.px(18); font.weight: Font.Bold }
+                }
+                Rectangle {                              // cuánto de este capítulo ya está en la línea
+                    anchors.bottom: parent.bottom; height: raiz.px(4)
+                    width: parent.width * (hc.av < 0 ? 0 : hc.pctK); color: raiz.oro
+                }
+            }
+
+            // ---- a la izquierda: lo puesto
+            Column {
+                x: 0; width: visor.x - raiz.px(36)
+                anchors.verticalCenter: visor.verticalCenter
+                spacing: raiz.px(6)
+                Text {
+                    width: parent.width; elide: Text.ElideRight
+                    text: hc.listos + " de " + hc.n
+                    color: raiz.oro; font.family: raiz.familia; font.pixelSize: raiz.px(60); font.weight: Font.Bold
+                }
+                Text {
+                    width: parent.width; elide: Text.ElideRight
+                    text: "capítulos en la línea"
+                    color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: raiz.px(22)
+                }
+                Item { width: 1; height: raiz.px(18) }
+                Text {
+                    width: parent.width; elide: Text.ElideRight
+                    text: hc.planosPuestos + " planos"
+                    color: "#F7FAFA"; font.family: raiz.familia; font.pixelSize: raiz.px(34); font.weight: Font.DemiBold
+                }
+                Text {
+                    width: parent.width; elide: Text.ElideRight
+                    text: "de " + hc.planosTodos + " en DaVinci"
+                    color: raiz.tenue; font.family: raiz.familia; font.pixelSize: raiz.px(20)
+                }
+            }
+
+            // ---- a la derecha: los capítulos, con el que se llena siempre a la vista
+            Item {
+                id: listaC
+                readonly property real altoFila: raiz.px(42)
+                readonly property int filas: Math.max(3, Math.floor(visor.height / listaC.altoFila))
+                readonly property int desde: Math.max(0, Math.min(hc.n - listaC.filas, hc.kv - 2))
+                x: visor.x + visor.width + raiz.px(36); width: parent.width - x
+                y: visor.y + (visor.height - height) / 2
+                height: Math.min(hc.n, listaC.filas) * listaC.altoFila
+                clip: true
+                Column {
+                    y: -listaC.desde * listaC.altoFila
+                    Behavior on y { NumberAnimation { duration: 480; easing.type: Easing.OutCubic } }
+                    Repeater {
+                        model: hc.lista
+                        Item {
+                            id: fl
+                            readonly property real p: hc.av - index
+                            readonly property bool listo: fl.p >= 0.999
+                            readonly property bool llena: fl.p >= 0 && !fl.listo
+                            width: listaC.width; height: listaC.altoFila
+                            Rectangle {                      // hecho: palomita · se llena: aro dorado · por armar: vacío
+                                id: marcaF
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: raiz.px(26); height: width; radius: width / 2
+                                color: fl.listo ? "#F4F5F5" : "transparent"
+                                border.width: fl.listo ? 0 : raiz.px(2)
+                                border.color: fl.llena ? raiz.oro : Qt.rgba(1, 1, 1, 0.25)
+                                Behavior on color { ColorAnimation { duration: 300 } }
+                                Image {
+                                    anchors.centerIn: parent; width: parent.width * 0.62; height: width
+                                    visible: fl.listo
+                                    source: "image://icono/check/0B0D0E/" + Math.round(width)
+                                    sourceSize: Qt.size(width * 4, height * 4)
+                                }
+                                Rectangle {
+                                    anchors.centerIn: parent; width: parent.width * 0.42 * (0.4 + 0.6 * hc.cl(fl.p)); height: width; radius: width / 2
+                                    color: raiz.oro; visible: fl.llena
+                                }
+                                Rectangle {                  // su halo: late mientras DaVinci lo llena
+                                    anchors.centerIn: parent; width: parent.width; height: width; radius: width / 2
+                                    color: "transparent"; border.width: raiz.px(2); border.color: raiz.oro
+                                    visible: fl.llena && hc.llenando
+                                    scale: visible ? 1 + 0.7 * hc.fase : 1
+                                    opacity: visible ? 0.8 * (1 - hc.fase) : 0
+                                }
+                            }
+                            Text {
+                                x: marcaF.width + raiz.px(12); anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - x - durF.width - raiz.px(10); elide: Text.ElideRight
+                                text: modelData.t || ""
+                                color: fl.llena ? raiz.oro : (fl.listo ? "#F7FAFA" : Qt.rgba(1, 1, 1, 0.45))
+                                font.family: raiz.familia; font.pixelSize: raiz.px(21); font.weight: fl.llena ? Font.DemiBold : Font.Normal
+                                Behavior on color { ColorAnimation { duration: 300 } }
+                            }
+                            Text {
+                                id: durF
+                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                text: hc.mmss(hc.segs[index] || 0)
+                                color: raiz.tenue; font.family: raiz.familia; font.pixelSize: raiz.px(17)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- el día real: sus momentos con la hora y una marca por capítulo
+            Item {
+                id: dia
+                visible: hc.hayDia
+                y: visor.height + raiz.px(22)
+                width: parent.width; height: hc.altoDia
+                readonly property real x0: pista.x0
+                readonly property real w: width - x0
+                function dx(m) { return dia.x0 + (m - hc.d0) / Math.max(1, hc.d1 - hc.d0) * dia.w }
+                Text {
+                    y: raiz.px(20); text: "DÍA"; color: raiz.tenue
+                    font.family: raiz.familia; font.pixelSize: raiz.px(14); font.weight: Font.DemiBold; font.letterSpacing: 1
+                }
+                Repeater {                               // las horas
+                    model: {
+                        if (!hc.hayDia) return []
+                        var span = hc.d1 - hc.d0, paso = span <= 360 ? 60 : span <= 720 ? 120 : 180, r = []
+                        for (var m = Math.ceil(hc.d0 / paso) * paso; m <= hc.d1; m += paso) r.push(m)
+                        return r
+                    }
+                    Text {
+                        x: dia.dx(modelData) - width / 2; y: 0
+                        text: hc.hhmm(modelData); color: Qt.rgba(1, 1, 1, 0.42)
+                        font.family: raiz.familia; font.pixelSize: raiz.px(13)
+                    }
+                }
+                Repeater {                               // los momentos
+                    model: hc.bandas
+                    Rectangle {
+                        x: dia.dx(modelData[1]); y: raiz.px(19)
+                        width: Math.max(raiz.px(6), dia.dx(modelData[2]) - x - raiz.px(3)); height: raiz.px(22); radius: height / 2
+                        color: Qt.rgba(1, 1, 1, 0.04)
+                        border.width: 1; border.color: Qt.darker(hc.colorDe(modelData[0]), 1.4)
+                        Rectangle { anchors.fill: parent; radius: parent.radius; color: hc.colorDe(modelData[0]); opacity: 0.38 }
+                        Text {
+                            anchors.centerIn: parent; visible: parent.width > implicitWidth + raiz.px(16)
+                            text: hc.nombreZ(modelData[0]) + "  ·  " + hc.hhmm(modelData[1])
+                            color: "#FFFFFF"; font.family: raiz.familia; font.pixelSize: raiz.px(13); font.weight: Font.DemiBold
+                        }
+                    }
+                }
+                Repeater {                               // la marca de cada capítulo a su hora
+                    model: hc.lista
+                    Rectangle {
+                        readonly property real m: hc.minutos[index] !== undefined ? hc.minutos[index] : -1
+                        visible: m >= 0
+                        x: dia.dx(m) - width / 2; y: raiz.px(46)
+                        width: raiz.px(12); height: width; radius: width / 2
+                        color: hc.av - index >= 0 ? hc.colorDe(modelData.z || "") : "#2A2E32"
+                        border.width: raiz.px(2); border.color: "#0B0D0E"
+                        scale: index === hc.kv && hc.av >= 0 && hc.av < hc.n ? 1.45 : 1
+                        Behavior on scale { NumberAnimation { duration: 380; easing.type: Easing.OutBack; easing.overshoot: 2 } }
+                        Behavior on color { ColorAnimation { duration: 300 } }
+                        Rectangle {                          // su halo, mientras se llena
+                            anchors.centerIn: parent; width: parent.width; height: width; radius: width / 2
+                            color: "transparent"; border.width: raiz.px(1.5); border.color: parent.color
+                            visible: index === hc.kv && hc.llenando
+                            scale: visible ? 1 + 1.6 * hc.fase : 1
+                            opacity: visible ? 0.9 * (1 - hc.fase) : 0
+                        }
+                    }
+                }
+            }
+            Item {                                       // los hilos: de la hora del día a su lugar en el video
+                visible: hc.hayDia
+                y: dia.y; width: parent.width; height: dia.height + hc.altoHilos + pista.yV2
+                Repeater {
+                    model: hc.lista
+                    Shape {
+                        id: hilo
+                        readonly property real m: hc.minutos[index] !== undefined ? hc.minutos[index] : -1
+                        readonly property real ax: dia.dx(hilo.m)
+                        readonly property real ay: raiz.px(56)
+                        readonly property real bx: pista.x0 + (hc.cums[index] + hc.segs[index] / 2) / hc.total * pista.w * pista.crece
+                        readonly property real by: dia.height + hc.altoHilos + pista.yV2 - raiz.px(2)
+                        readonly property bool actual: index === hc.kv && hc.av >= 0 && hc.av < hc.n
+                        visible: hilo.m >= 0
+                        anchors.fill: parent
+                        opacity: hilo.actual ? 1 : (hc.av - index >= 0 ? 0.5 : 0.10)
+                        Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
+                        ShapePath {
+                            strokeWidth: hilo.actual ? raiz.px(2.5) : raiz.px(1.5)
+                            strokeColor: hc.colorDe(hc.lista[index] ? hc.lista[index].z || "" : "")
+                            fillColor: "transparent"
+                            startX: hilo.ax; startY: hilo.ay
+                            PathCubic {
+                                x: hilo.bx; y: hilo.by
+                                control1X: hilo.ax; control1Y: hilo.ay + (hilo.by - hilo.ay) * 0.6
+                                control2X: hilo.bx; control2Y: hilo.by - (hilo.by - hilo.ay) * 0.6
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {                                  // la chispa: baja por el hilo del capítulo que se llena
+                readonly property real m: hc.minutos[hc.kv] !== undefined ? hc.minutos[hc.kv] : -1
+                readonly property real ax: dia.dx(m)
+                readonly property real ay: dia.y + raiz.px(56)
+                readonly property real bx: pista.x0 + (hc.cums[hc.kv] + hc.segs[hc.kv] / 2) / hc.total * pista.w * pista.crece
+                readonly property real by: pista.y + pista.yV2 - raiz.px(2)
+                readonly property real u: hc.cl(hc.fase * 1.25)
+                function bz(a, b, c, d, s) { var q = 1 - s; return q * q * q * a + 3 * q * q * s * b + 3 * q * s * s * c + s * s * s * d }
+                visible: hc.hayDia && hc.llenando && m >= 0 && u < 1
+                width: raiz.px(9); height: width; radius: width / 2; color: "#FFFFFF"
+                x: bz(ax, ax, bx, bx, u) - width / 2
+                y: bz(ay, ay + (by - ay) * 0.6, by - (by - ay) * 0.6, by, u) - height / 2
+                opacity: 1 - 0.6 * u
+                Rectangle { anchors.centerIn: parent; width: parent.width * 2.4; height: width; radius: width / 2
+                    color: raiz.oro; opacity: 0.28 }
+            }
+
+            // ---- la línea de tiempo, como la de DaVinci
+            Item {
+                id: pista
+                property real crece: 1                 // 0 -> 1 al llegar: los clips se abren de izquierda a derecha
+                y: visor.height + raiz.px(22) + hc.altoDia + hc.altoHilos
+                width: parent.width; height: hc.altoPista
+                readonly property real x0: raiz.px(46)                  // la columna V2 / V1 / A1 / A2
+                readonly property real w: width - x0
+                readonly property real altoRegla: raiz.px(24)
+                readonly property real yV2: pista.altoRegla + raiz.px(6)
+                readonly property real altoV2: raiz.px(26)
+                readonly property real yV: pista.yV2 + pista.altoV2 + raiz.px(5)
+                readonly property real altoV: raiz.px(62)
+                readonly property real yA: pista.yV + pista.altoV + raiz.px(5)
+                readonly property real altoA: raiz.px(30)
+                readonly property real yA2: pista.yA + pista.altoA + raiz.px(5)
+                readonly property real altoA2: raiz.px(24)
+                readonly property real tCab: hc.tDe(hc.av)
+                Repeater {
+                    model: [["V2", pista.yV2, pista.altoV2], ["V1", pista.yV, pista.altoV],
+                            ["A1", pista.yA, pista.altoA], ["A2", pista.yA2, pista.altoA2]]
+                    Item {
+                        y: modelData[1]; width: pista.width; height: modelData[2]
+                        Rectangle {
+                            width: pista.x0 - raiz.px(8); height: parent.height; radius: raiz.px(6)
+                            color: Qt.rgba(1, 1, 1, 0.06)
+                            Text { anchors.centerIn: parent; text: modelData[0]; color: raiz.tenue
+                                font.family: raiz.familia; font.pixelSize: raiz.px(15); font.weight: Font.DemiBold }
+                        }
+                        Rectangle { x: pista.x0; width: pista.w; height: parent.height; radius: raiz.px(6); color: Qt.rgba(1, 1, 1, 0.03) }
+                    }
+                }
+                Repeater {                             // la regla: marcas cada 5 s ... 10 min, unas 8
+                    model: {
+                        var pasos = [5, 10, 15, 30, 60, 120, 300, 600], d = 600
+                        for (var i = 0; i < pasos.length; i++) if (hc.total / pasos[i] <= 9) { d = pasos[i]; break }
+                        var r = []
+                        for (var t = 0; t <= hc.total + 0.01; t += d) r.push(t)
+                        return r
+                    }
+                    Item {
+                        x: pista.x0 + modelData / hc.total * pista.w; height: pista.altoRegla
+                        Rectangle { width: 1; height: raiz.px(8); y: pista.altoRegla - height; color: Qt.rgba(1, 1, 1, 0.3) }
+                        Text {
+                            x: modelData / hc.total > 0.97 ? -width - raiz.px(4) : raiz.px(4); y: 0
+                            text: hc.mmss(modelData); color: Qt.rgba(1, 1, 1, 0.45)
+                            font.family: raiz.familia; font.pixelSize: raiz.px(15)
+                        }
+                    }
+                }
+                Repeater {                             // los clips: caen a su pista cuando llega el cabezal
+                    model: hc.lista
+                    Item {
+                        id: cl
+                        readonly property var c: modelData
+                        readonly property int i: index
+                        readonly property real lleno: hc.cl(hc.av - index)                // 0 por armar · 1 en la línea
+                        readonly property real cae: hc.cl((hc.av - index) * 3)           // 0 -> 1: cae a su pista
+                        readonly property bool llena: hc.av - index >= 0 && hc.av - index < 0.999
+                        readonly property var imgs: [cl.c.portada || ""].concat(cl.c.fotos || []).filter(function (x) { return !!x })
+                        readonly property color tono: hc.colorDe(cl.c.z || "")
+                        x: pista.x0 + hc.cums[index] / hc.total * pista.w * pista.crece
+                        width: Math.max(raiz.px(8), hc.segs[index] / hc.total * pista.w * pista.crece - raiz.px(2))
+                        height: pista.height
+                        Rectangle {                        // su hueco, antes de que caiga
+                            y: pista.yV; width: parent.width; height: pista.altoV; radius: raiz.px(5)
+                            color: "transparent"; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+                        }
+                        Rectangle {                        // V2: el título del capítulo
+                            y: pista.yV2 - raiz.px(30) * (1 - hc.rebote(cl.cae))
+                            width: Math.min(parent.width, raiz.px(220)); height: pista.altoV2; radius: raiz.px(5)
+                            color: "#6C4BC2"; opacity: hc.cl(cl.cae * 2)
+                            visible: opacity > 0.01
+                            Text {
+                                x: raiz.px(7); anchors.verticalCenter: parent.verticalCenter; width: parent.width - raiz.px(10)
+                                visible: parent.width > raiz.px(36); elide: Text.ElideRight
+                                text: cl.c.t || ""; color: "#FFFFFF"
+                                font.family: raiz.familia; font.pixelSize: raiz.px(13); font.weight: Font.DemiBold
+                            }
+                        }
+                        Rectangle {                        // V1: la tira de miniaturas del capítulo
+                            id: clipV
+                            y: pista.yV - raiz.px(40) * (1 - hc.rebote(cl.cae))
+                            width: parent.width; height: pista.altoV
+                            radius: raiz.px(5); clip: true
+                            color: Qt.darker(cl.tono, 2.2)
+                            opacity: hc.cl(cl.cae * 2)
+                            visible: opacity > 0.01
+                            Row {
+                                Repeater {
+                                    model: cl.imgs.length ? Math.min(10, Math.max(1, Math.ceil(clipV.width / (pista.altoV * 1.6)))) : 0
+                                    Image {
+                                        width: pista.altoV * 1.6; height: pista.altoV
+                                        source: raiz.fotoDe(cl.imgs[index % cl.imgs.length])
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true; cache: true
+                                        sourceSize.width: raiz.px(180)
+                                        opacity: status === Image.Ready ? 0.92 : 0
+                                        Behavior on opacity { NumberAnimation { duration: 400 } }
+                                    }
+                                }
+                            }
+                            Rectangle { width: parent.width; height: raiz.px(5); color: cl.tono }     // su momento
+                            Rectangle {                    // lo que DaVinci aún no llena, en sombra
+                                x: parent.width * cl.lleno; width: parent.width - x; height: parent.height
+                                color: "#0B0D0E"; opacity: 0.7
+                            }
+                            Rectangle {                    // el brillo que recorre lo ya puesto del que se llena
+                                visible: cl.llena && hc.llenando
+                                readonly property real ancho: Math.max(raiz.px(20), clipV.width * cl.lleno)
+                                x: -width + (ancho + width) * (visible ? hc.fase : 0); width: raiz.px(70); height: parent.height
+                                opacity: 0.5
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0; color: "transparent" }
+                                    GradientStop { position: 0.5; color: Qt.rgba(1, 0.9, 0.65, 0.55) }
+                                    GradientStop { position: 1; color: "transparent" }
+                                }
+                            }
+                            Rectangle {                    // el destello al quedar completo
+                                id: destello
+                                anchors.fill: parent; color: raiz.oro; opacity: 0
+                            }
+                        }
+                        readonly property bool completo: cl.lleno >= 0.999
+                        onCompletoChanged: if (completo && hc.vive) destelloA.restart()
+                        NumberAnimation { id: destelloA; target: destello; property: "opacity"; from: 0.55; to: 0; duration: 650; easing.type: Easing.OutCubic }
+                        Rectangle {                        // A1 en vivo, su voz (verde) · A2 la música (azul)
+                            id: clipA
+                            y: (cl.c.vivo ? pista.yA : pista.yA2) + raiz.px(24) * (1 - hc.suave(cl.cae))
+                            width: parent.width; height: cl.c.vivo ? pista.altoA : pista.altoA2
+                            radius: raiz.px(5); clip: true
+                            color: cl.c.vivo ? "#1C4A33" : "#1E3150"
+                            opacity: hc.cl(cl.cae * 2)
+                            visible: opacity > 0.01
+                            Repeater {
+                                model: Math.max(1, Math.floor(clipA.width / raiz.px(5)))
+                                Rectangle {
+                                    readonly property real r: Math.abs(Math.sin((index + 1) * 12.9898 + cl.i * 78.233))
+                                    x: index * raiz.px(5) + raiz.px(1); width: raiz.px(2); radius: width / 2
+                                    height: clipA.height * (cl.c.vivo ? 0.2 + 0.7 * r : 0.35 + 0.35 * r)
+                                            * (cl.llena && hc.llenando ? 0.75 + 0.25 * Math.sin(hc.fase * 6.2832 * 2 + index * 0.9) : 1)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: cl.c.vivo ? "#5BE37D" : "#6FA2EA"; opacity: 0.85
+                                }
+                            }
+                            Rectangle {
+                                x: parent.width * cl.lleno; width: parent.width - x; height: parent.height
+                                color: "#0B0D0E"; opacity: 0.7
+                            }
+                        }
+                        Rectangle {                        // el que se llena: su marco dorado
+                            y: pista.yV2 - raiz.px(2); width: parent.width; height: pista.yA2 + pista.altoA2 - pista.yV2 + raiz.px(4)
+                            radius: raiz.px(6); color: "transparent"
+                            border.width: raiz.px(2); border.color: raiz.oro
+                            opacity: cl.llena ? 1 : 0
+                            visible: opacity > 0.01
+                            Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                        }
+                    }
+                }
+                Item {                                 // el cabezal rojo, en el segundo que DaVinci ya llenó
+                    id: cabezal
+                    x: pista.x0 + (hc.total > 0 ? pista.tCab / hc.total : 0) * pista.w * pista.crece
+                    height: pista.height
+                    Rectangle {                            // su resplandor respira mientras DaVinci trabaja
+                        x: -width / 2; y: pista.altoRegla - raiz.px(2); width: raiz.px(12); height: pista.height - y; radius: width / 2
+                        color: "#FF5F57"; visible: hc.llenando
+                        opacity: 0.10 + 0.14 * Math.sin(hc.fase * 6.2832)
+                    }
+                    Rectangle { x: -width / 2; y: pista.altoRegla - raiz.px(2); width: raiz.px(2); height: pista.height - y; color: "#FF5F57" }
+                    Rectangle {                            // su tiempo: centrado, sin salirse de la pista
+                        x: Math.max(pista.x0 - cabezal.x, Math.min(pista.width - cabezal.x - width, -width / 2))
+                        y: -raiz.px(4); width: tCab.implicitWidth + raiz.px(14); height: raiz.px(26); radius: raiz.px(6)
+                        color: "#FF5F57"
+                        Text { id: tCab; anchors.centerIn: parent; text: hc.mmss(pista.tCab) + " / " + hc.mmss(hc.total)
+                            color: "#FFFFFF"; font.family: raiz.familia; font.pixelSize: raiz.px(15); font.weight: Font.DemiBold }
+                    }
+                }
             }
             Text {                                   // «La historia del 1 min · 4 de 6 capítulos listos»
                 id: resumenC
-                x: Math.max(0, hc.desp); y: ventana.height + raiz.px(4)
-                width: parent.width - x; elide: Text.ElideRight
+                x: 0; y: pista.y + pista.height + raiz.px(12)
+                width: parent.width - filaChips.width - raiz.px(16); elide: Text.ElideRight
                 textFormat: Text.StyledText
                 text: {
                     var ver = hc.caps ? hc.caps.version || "" : ""
@@ -1533,10 +1842,11 @@ Item {
                     return v + "  ·  <font color='#E2B04F'><b>" + hc.listos + " de " + hc.n
                            + "</b></font> capítulos listos  ·  en el orden real del día"
                 }
-                color: "#DDE4E6"; font.family: raiz.familia; font.pixelSize: raiz.px(28)
+                color: "#DDE4E6"; font.family: raiz.familia; font.pixelSize: raiz.px(26)
             }
             Row {                                    // lo que ya se sabe: tomas que sirven y videos armados
-                x: resumenC.x; y: resumenC.y + raiz.px(54)
+                id: filaChips
+                anchors.right: parent.right; y: resumenC.y - raiz.px(4)
                 spacing: raiz.px(10)
                 Rectangle {
                     visible: !!hc.juicio

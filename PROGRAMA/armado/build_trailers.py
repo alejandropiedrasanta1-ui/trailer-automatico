@@ -4259,7 +4259,7 @@ def capitulos_de(intro, zonas, fps, perfil=None):
     def de_clave(c):
         return (TITULO_VIVO_BODA.get(c) if TIPO_EVENTO == "boda" else None) or TITULO_VIVO.get(c)
 
-    grupos = [{"c": "intro", "t": "La intro", "clave": True, "ps": list(intro), "extra": []}] if intro else []
+    grupos = [{"c": "intro", "t": "La intro", "clave": True, "ps": list(intro), "extra": [], "z": "INTRO"}] if intro else []
     for zona, _z0, _z1, piezas in zonas:
         corta = not any(p.get("en_vivo") or p.get("bloque_clave") for p in piezas)
         for p in piezas:
@@ -4276,7 +4276,7 @@ def capitulos_de(intro, zonas, fps, perfil=None):
             if grupos and grupos[-1]["c"] == clave:
                 grupos[-1]["ps"].append(p)
             else:
-                grupos.append({"c": clave, "t": titulo, "clave": bool(t), "ps": [p], "extra": []})
+                grupos.append({"c": clave, "t": titulo, "clave": bool(t), "ps": [p], "extra": [], "z": zona})
 
     def seg(g, todo=True):
         return sum(p.get("dur_f", 0) for p in g["ps"] + (g["extra"] if todo else [])) / float(fps or 24)
@@ -4359,8 +4359,21 @@ def capitulos_de(intro, zonas, fps, perfil=None):
             for _off, q in p.get("cortes_vivo") or []:
                 q["_cap"] = k
                 n += 1
+        # (4-dic) «h» = la hora del día en que empezó (la primera toma con reloj fiable; la intro no tiene): la franja
+        # del día en la ventana
+        horas = []
+        if clave != "intro":
+            for p in ps:
+                it = p.get("item") or {}
+                if it.get("hora") and it.get("reloj") != "dudoso":
+                    try:
+                        horas.append(_hora(it))
+                    except Exception:
+                        pass
+        # (4-dic) «z» = el momento del día (INTRO, APERTURA, MAQUILLAJE, IGLESIA, FIESTA): su color en la línea de tiempo
         out.append({"t": titulo, "a": a, "b": b, "vivo": vivo, "n": n, "seg": round(seg(g), 1), "fotos": abanico,
-                    "portada": os.path.basename(((portada or {}).get("item") or {}).get("ruta") or "")})
+                    "portada": os.path.basename(((portada or {}).get("item") or {}).get("ruta") or ""),
+                    "z": g.get("z", ""), "h": min(horas).strftime("%H:%M") if horas else ""})
     return out
 
 

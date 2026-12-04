@@ -236,6 +236,25 @@ def soltar_ia(espera=3.0):
     return len(hechos)
 
 
+def cerrar_ia(log=None):
+    """(4-dic, la persona: «cuando esté renderizando quita todas las IA locales... que solo trabaje el renderizado»)
+    Antes del render: la IA suelta la memoria de video y se CIERRAN los servidores de IA que arrancó el programa (Gemma,
+    nuestro Ollama, el motor CLIP...), los de la ventana y los del armado (anotados «IA: ...»). El Ollama de la persona
+    solo suelta su modelo. Si después hace falta (la revisión con IA del video final), cada uno se vuelve a abrir solo.
+    Devuelve cuántos procesos cerró. (4-dic) Primero se cierran (cerrar suelta su memoria al instante; pedirles que
+    descarguen el modelo tardaba hasta 5,7 s) y después solo queda pedírselo al Ollama de la persona."""
+    with _candado:
+        lista = _leer()
+    n = 0
+    for x in lista:
+        if str(x.get("que", "")).startswith("IA:") and _creado(x.get("pid", 0)) == x.get("creado"):
+            n += matar_arbol(x["pid"])
+    soltar_ia(espera=2.0)
+    if n and log:
+        log("Para el render: %d proceso(s) de la IA local cerrados; DaVinci tiene la tarjeta y el procesador para él solo." % n)
+    return n
+
+
 # --------------------------------------------------------------------------------------------- al cerrar / al abrir
 _hecho = {"todo": False}
 
