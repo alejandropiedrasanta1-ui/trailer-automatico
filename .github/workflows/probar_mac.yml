@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.14'      # (4-dic) como el instalador (construir_mac.sh pide 3.14)
       - name: ffmpeg de respaldo
         run: brew install ffmpeg || true
       - name: Version vieja (para probar la actualizacion)

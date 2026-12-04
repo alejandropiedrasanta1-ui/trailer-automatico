@@ -100,7 +100,8 @@ def _abrir_programa():
         cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "trailer_xv.py")]
     banderas = 0x00000008 | 0x00000200 if os.name == "nt" else 0     # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     subprocess.Popen(cmd, close_fds=True, creationflags=banderas, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=os.name != "nt")      # (4-dic) Mac: que no se cierre con el puente
     t0 = time.time()
     while time.time() - t0 < ABRIR_ESPERA_S:
         time.sleep(1.0)

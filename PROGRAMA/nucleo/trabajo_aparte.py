@@ -214,8 +214,8 @@ def hijo(direccion):
     try:
         import faulthandler                          # si DaVinci tumba este Python, queda la pila (fallo_nativo.log)
         os.makedirs(os.path.dirname(rutas.REGISTRO), exist_ok=True)
-        faulthandler.enable(open(os.path.join(os.path.dirname(rutas.REGISTRO), "fallo_nativo.log"), "a",
-                                 encoding="utf-8"), all_threads=True)
+        import registro                              # (4-dic) con su cabecera: fecha, versión, «trabajo», pid
+        faulthandler.enable(registro.abrir_fallo_nativo("trabajo"), all_threads=True)
     except Exception:
         pass
     if sys.stdout is None:
@@ -265,6 +265,11 @@ def hijo(direccion):
             import rendimiento                   # y sus ffmpeg / IA tambien (rutas.SIN_VENTANA los subia sobre lo normal)
             rendimiento._hijos_abajo()
         except Exception:
+            pass
+    elif nombre in ("analizar_aparte", "plantillas_al_dia"):
+        try:
+            os.nice(5)                           # (4-dic) en Mac igual: este proceso y sus hijos (lo heredan) por debajo
+        except (AttributeError, OSError):
             pass
 
     def oir():                                       # «Cancelar» o la ventana cerrada: se para en el siguiente aviso

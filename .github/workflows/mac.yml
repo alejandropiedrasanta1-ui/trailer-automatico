@@ -26,9 +26,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
-      - name: ffmpeg de respaldo (si no se puede bajar el estatico)
-        run: brew install ffmpeg || true
+          python-version: '3.14'      # (4-dic) como Windows (compression.zstd)
+      # (4-dic) sin el ffmpeg de Homebrew: la app lleva el suyo (estatico) y la autoprueba revisa ESE
       - name: Compilar
         env:
           TRAILER_PYTHON: python3

@@ -80,11 +80,7 @@ def clave_plataforma():
 
 
 def _contexto_ssl():
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except Exception:
-        return ssl.create_default_context()
+    return rutas.contexto_ssl()             # (4-dic) en Mac tambien con /etc/ssl/cert.pem
 
 
 def _abrir(url, timeout):

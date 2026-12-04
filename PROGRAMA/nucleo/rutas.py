@@ -833,6 +833,28 @@ _ff = os.path.join(PROGRAMA, "ffmpeg")
 if os.path.isfile(os.path.join(_ff, "ffmpeg.exe" if ES_WIN else "ffmpeg")):
     os.environ["PATH"] = _ff + os.pathsep + os.environ.get("PATH", "")
 
+def contexto_ssl():
+    """(4-dic) El contexto HTTPS de las descargas (actualizaciones, IA): con certifi si viene en el programa; si no, el del
+    sistema y, en Mac, /etc/ssl/cert.pem (el Python de python.org compilado no trae certificados: sin esto las
+    actualizaciones y las IA salian con CERTIFICATE_VERIFY_FAILED; la licencia ya lo hacia, licencia._ssl)."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    ctx = ssl.create_default_context()
+    if ES_MAC:
+        for ca in ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"):
+            if os.path.isfile(ca):
+                try:
+                    ctx.load_verify_locations(ca)
+                    break
+                except Exception:
+                    pass
+    return ctx
+
+
 def a_json(o):
     """default= de json.dump: los numeros y arreglos de numpy (float32, int64, ndarray) como los de Python. (23-nov) un
     float32 de las caras tumbaba el guardado del 9:16 y, con el, las plantillas enteras."""

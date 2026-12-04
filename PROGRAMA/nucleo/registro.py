@@ -21,6 +21,169 @@ _log = logging.getLogger("trailer")
 _fallo = None
 
 
+FALLO_NATIVO_MAX = 512 * 1024
+# (4-dic, VISTO en el fallo_nativo.log de la persona: 62 KB de «Windows fatal exception: code 0x8001010d») faulthandler
+# anota en Windows TODA excepción del sistema, también las que Windows o Qt atrapan y siguen (COM ocupado, RPC): no son
+# caídas. Al reportar se saltan.
+NO_FATALES = ("0x8001010d", "0x80010108", "0x80010012", "0x8001010e", "0x40010006", "0x406d1388", "0xe06d7363",
+              "0x40080201", "0x80000003")
+
+
+FIN_NORMAL = "--- fin normal"
+_FALLO_F = {"f": None}
+
+
+def ruta_fallo_nativo(quien="ventana"):
+    """Un archivo por proceso (la ventana, el armado, las tareas, el puente MCP): si dos escribieran en el mismo, la pila
+    de uno caería bajo la cabecera del otro."""
+    nombre = "fallo_nativo.log" if quien == "ventana" else "fallo_nativo_%s.log" % quien
+    return os.path.join(os.path.dirname(rutas.REGISTRO), nombre)
+
+
+def abrir_fallo_nativo(quien):
+    """(4-dic) El archivo de caídas para faulthandler, con una cabecera por proceso («=== fecha · versión · quién ·
+    pid»): así se sabe CUÁNDO cayó cada pila (faulthandler no pone hora). Si pasa de FALLO_NATIVO_MAX se guarda como .1
+    y empieza de nuevo. Al salir por las buenas el proceso anota FIN_NORMAL (fin_normal)."""
+    ruta = ruta_fallo_nativo(quien)
+    try:
+        if os.path.getsize(ruta) > FALLO_NATIVO_MAX:
+            os.replace(ruta, ruta + ".1")
+    except OSError:
+        pass
+    f = open(ruta, "a", encoding="utf-8")
+    try:
+        f.write("\n=== %s · %s · %s · pid %d · %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), rutas.version(), quien,
+                                                     os.getpid(), sys.platform))
+        f.flush()
+    except Exception:
+        pass
+    if _FALLO_F["f"] is None:
+        import atexit
+        atexit.register(fin_normal)
+    _FALLO_F["f"] = f
+    return f
+
+
+def fin_normal():
+    """(4-dic) El proceso termina por las buenas: lo anota en su archivo de caídas. Lo que faulthandler escribió ANTES no
+    lo tumbó (VISTO en el de la persona: un «access violation» dentro de otra pila, y el programa siguió): no es caída."""
+    f = _FALLO_F["f"]
+    if f is None:
+        return
+    try:
+        f.write("%s · pid %d · %s\n" % (FIN_NORMAL, os.getpid(), time.strftime("%Y-%m-%d %H:%M:%S")))
+        f.flush()
+    except Exception:
+        pass
+
+
+def fallos_nativos(horas=72, maximo=3):
+    """(4-dic, la persona: «mejora el log… que con pasarte el reporte se solucione») Las caídas DE VERDAD del programa
+    (Python o Qt muertos: segfault, abort, acceso inválido) de las últimas `horas`, de lo más nuevo a lo más viejo:
+    [{"cuando", "quien", "texto"}]. Una por proceso: la ÚLTIMA pila que no sea de las que el sistema atrapa
+    (NO_FATALES), y nada de lo anterior a su FIN_NORMAL (siguió vivo); tampoco el proceso que pregunta."""
+    import glob
+    limite = time.time() - horas * 3600
+    out = []
+    for ruta in glob.glob(os.path.join(os.path.dirname(rutas.REGISTRO), "fallo_nativo*.log")):
+        try:
+            with open(ruta, encoding="utf-8", errors="replace") as f:
+                lineas = f.read().splitlines()
+        except OSError:
+            continue
+        cab, bloque = None, []
+
+        def cerrar(cab, bloque):
+            if not cab or not bloque or cab[2] == os.getpid():
+                return
+            try:
+                t = time.mktime(time.strptime(cab[0], "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                t = 0
+            if t < limite:
+                return
+            fines = [i for i, l in enumerate(bloque) if l.startswith(FIN_NORMAL)]
+            al_cerrar = bool(fines)
+            if fines:
+                bloque = bloque[fines[-1] + 1:]        # lo de antes no lo tumbó: siguió y cerró bien
+            # cada pila empieza con «Fatal Python error» o «Windows fatal exception: code 0x…»; solo las de verdad
+            pilas, actual = [], []
+            for l in bloque:
+                if l.startswith(("Fatal Python error", "Windows fatal exception")):
+                    if actual:
+                        pilas.append(actual)
+                    actual = [l]
+                elif actual:
+                    actual.append(l)
+            if actual:
+                pilas.append(actual)
+            reales = [p for p in pilas if not any(c in p[0].lower() for c in NO_FATALES)]
+            if reales:
+                out.append({"cuando": cab[0], "quien": cab[1] + (" al cerrar" if al_cerrar else ""),
+                            "texto": "\n".join(reales[-1][:60]).strip()})
+
+        for l in lineas:
+            if l.startswith("=== "):
+                cerrar(cab, bloque)
+                partes = [x.strip() for x in l[4:].split("·")]
+                try:
+                    pid = int(partes[3].split()[-1])
+                except (IndexError, ValueError):
+                    pid = -1
+                cab, bloque = (partes[0], partes[2] if len(partes) > 2 else "?", pid), []
+            elif cab:
+                bloque.append(l)
+        cerrar(cab, bloque)
+    out.sort(key=lambda c: c["cuando"], reverse=True)
+    return out[:maximo]
+
+
+def informe_mac(horas=72):
+    """(4-dic) En Mac, el último informe de fallo que macOS guardó del programa (~/Library/Logs/DiagnosticReports,
+    .ips o .crash) de las últimas `horas`: lo importante (tipo de excepción, señal, el hilo que cayó con sus llamadas).
+    '' si no hay o no es Mac."""
+    if not getattr(rutas, "ES_MAC", False):
+        return ""
+    import glob
+    import json
+    cands = []
+    for d in (os.path.expanduser("~/Library/Logs/DiagnosticReports"), "/Library/Logs/DiagnosticReports"):
+        for pat in ("TrailerAutomatico*.ips", "TrailerAutomatico*.crash", "Trailer*automatico*.ips", "Python*.ips"):
+            cands += glob.glob(os.path.join(d, pat))
+    cands = [c for c in set(cands) if os.path.getmtime(c) >= time.time() - horas * 3600]
+    if not cands:
+        return ""
+    ruta = max(cands, key=os.path.getmtime)
+    try:
+        with open(ruta, encoding="utf-8", errors="replace") as f:
+            crudo = f.read()
+    except OSError:
+        return ""
+    cab = "%s (%s)" % (os.path.basename(ruta), time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(ruta))))
+    if ruta.endswith(".ips"):
+        try:
+            primera, _, resto = crudo.partition("\n")
+            h, c = json.loads(primera), json.loads(resto)
+            exc = c.get("exception") or {}
+            lineas = [cab, "Programa: %s %s · %s · %s" % (h.get("app_name") or c.get("procName"), h.get("app_version")
+                                                                or "", h.get("os_version") or "", c.get("cpuType") or ""),
+                      "Excepción: %s %s %s" % (exc.get("type") or "", exc.get("signal") or "", exc.get("subtype") or ""),
+                      "Motivo: %s" % json.dumps(c.get("termination") or {}, ensure_ascii=False)[:300]]
+            imgs = c.get("usedImages") or []
+            for k, hilo in enumerate(c.get("threads") or []):
+                if not hilo.get("triggered"):
+                    continue
+                lineas.append("Hilo que cayó (%s):" % (hilo.get("name") or hilo.get("queue") or k))
+                for fr in (hilo.get("frames") or [])[:25]:
+                    i = fr.get("imageIndex")
+                    img = imgs[i].get("name", "?") if isinstance(i, int) and i < len(imgs) else "?"
+                    lineas.append("  %s  %s" % (img, fr.get("symbol") or hex(fr.get("imageOffset") or 0)))
+            return "\n".join(lineas)
+        except Exception:
+            pass
+    return cab + "\n" + "\n".join(crudo.splitlines()[:80])
+
+
 def preparar():
     """Llamar una sola vez al arrancar."""
     global _fallo
@@ -37,7 +200,8 @@ def preparar():
         _log.setLevel(logging.INFO)
     try:
         import faulthandler
-        _fallo = open(os.path.join(os.path.dirname(rutas.REGISTRO), "fallo_nativo.log"), "a", encoding="utf-8")
+        quien = next((a.lstrip("-") for a in sys.argv[1:3] if a in ("--trabajo", "--tarea", "--mcp")), "ventana")
+        _fallo = abrir_fallo_nativo(quien)
         faulthandler.enable(_fallo, all_threads=True)
     except Exception:
         pass
@@ -62,7 +226,38 @@ def preparar():
             _log.info("Equipo:\n%s", equipo.texto(False))
         except Exception as ex:
             _log.info("Equipo: no se pudo leer (%s)", ex)
+        try:
+            anotar_caidas_nuevas()
+        except Exception as ex:
+            _log.info("Caídas: no se pudo revisar fallo_nativo.log (%s)", ex)
     threading.Thread(target=equipo_al_registro, daemon=True, name="equipo").start()
+
+
+def anotar_caidas_nuevas():
+    """(4-dic) Al abrir: si el programa (o su armado) se cayó de golpe desde la última vez, lo anota como ERROR con su
+    pila y, en Mac, el informe de macOS. Así sale en el icono del registro y en «Copiar este armado» (antes quedaba
+    solo en fallo_nativo.log, que nadie mandaba). Cada caída se anota una vez (registro/caidas_vistas.txt)."""
+    vistas = os.path.join(os.path.dirname(rutas.REGISTRO), "caidas_vistas.txt")
+    try:
+        with open(vistas, encoding="utf-8") as f:
+            ya = set(f.read().splitlines())
+    except OSError:
+        ya = set()
+    nuevas = [c for c in fallos_nativos(horas=24 * 7, maximo=5) if "%s|%s" % (c["cuando"], c["quien"]) not in ya]
+    if not nuevas:
+        return 0
+    mac = informe_mac(horas=24 * 7)
+    for c in nuevas:
+        extra = ("\n=== Informe de macOS ===\n" + mac) if mac else ""
+        if c["quien"].endswith(" al cerrar"):        # ya se estaba cerrando y había guardado todo: aviso, no error
+            _log.warning("El programa se cayó al terminar de cerrarse (%s, %s; no se perdió nada):\n%s%s", c["cuando"],
+                         c["quien"], c["texto"], extra)
+        else:
+            _log.error("El programa se cerró de golpe (%s, %s). Lo que hacía:\n%s%s", c["cuando"], c["quien"],
+                       c["texto"], extra)
+    with open(vistas, "a", encoding="utf-8") as f:
+        f.write("".join("%s|%s\n" % (c["cuando"], c["quien"]) for c in nuevas))
+    return len(nuevas)
 
 
 # ------------------------------------------------------------- (30-nov) «va trabado»: cuando la ventana se congela
@@ -75,6 +270,13 @@ _LATIDO = {"t": None, "desde": None, "vigia": None}
 
 def latido():
     _LATIDO["t"] = time.monotonic()
+
+
+def dejar_de_vigilar():
+    """(4-dic, VISTO en el registro de la persona: los 3 «La ventana se trabó» del día eran al CERRAR, con la ventana ya
+    escondida, mientras apagar.soltar_ia esperaba a la IA) al cerrar el vigía deja de mirar: no hay ventana que trabar."""
+    _LATIDO["t"] = None
+    _LATIDO["desde"] = None
 
 
 def vigilar_ventana(umbral=VENTANA_TRABADA_S):
@@ -231,7 +433,9 @@ def entradas(max_bytes=2_500_000, todo=False):
 
 
 # lo que suele salir y que quiere decir, en palabras de la persona
-_EXPLICA = (("La ventana se trabó", "La ventana dejó de responder unos segundos; en el detalle está en qué estaba."),
+_EXPLICA = (("El programa se cerró de golpe", "El programa se cayó la vez anterior. Copia este reporte y mándalo: lleva lo "
+             "que hacía en ese momento (y en Mac, el informe de macOS)."),
+            ("La ventana se trabó", "La ventana dejó de responder unos segundos; en el detalle está en qué estaba."),
             ("se trabó", "DaVinci dejó de responder y el programa lo cerró para no quedarse esperando."),
             ("se cerró solo", "DaVinci se cerró de golpe mientras trabajaba."),
             ("biblioteca de proyectos", "DaVinci no encontró la carpeta donde guarda sus proyectos."),

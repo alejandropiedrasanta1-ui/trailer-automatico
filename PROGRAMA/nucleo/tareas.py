@@ -148,6 +148,10 @@ def verificar(est):
     prueba("PySide6", lambda: __import__("PySide6.QtWidgets"))
     prueba("numpy", lambda: __import__("numpy"))
     prueba("Pillow", lambda: __import__("PIL.Image"))
+    # (4-dic) los que la Mac NO traia (caras, vertical, ritmo, estabilizador, recorte de persona y el grado de 2 nodos)
+    prueba("onnxruntime", lambda: __import__("onnxruntime").get_available_providers())
+    prueba("OpenCV", lambda: __import__("cv2").__version__)
+    prueba("zstd", lambda: __import__("drx_nodos")._zstd())
     for m in ("motor", "analizar_material", "renderizar", "masterizar", "mezcla", "ritmo", "ruido", "sfx", "indexar",
               "escenas_ia", "actualizaciones", "actualizar_fondo"):
         prueba(m, lambda m=m: __import__(m))
@@ -161,7 +165,10 @@ def verificar(est):
     prueba("firma de actualizaciones", lambda: _probar_firma())
     prueba("DCTL", lambda: any(f.endswith(".dctl") for f in os.listdir(rutas.DCTL)))
     est.progreso(60, "ffmpeg")
-    prueba("ffmpeg", lambda: subprocess.run(["ffmpeg", "-version"], capture_output=True, timeout=30,
+    if rutas.CONGELADO:          # (4-dic) el SUYO: en la Mac de GitHub el de Homebrew hacia pasar la prueba sin el propio
+        prueba("ffmpeg propio", lambda: all(os.path.isfile(os.path.join(rutas.PROGRAMA, "ffmpeg", b + (".exe" if rutas.ES_WIN else "")))
+                                            for b in ("ffmpeg", "ffprobe")))
+    prueba("ffmpeg",lambda: subprocess.run(["ffmpeg", "-version"], capture_output=True, timeout=30,
                                             creationflags=rutas.SIN_VENTANA).returncode == 0)
     prueba("ffprobe", lambda: subprocess.run(["ffprobe", "-version"], capture_output=True, timeout=30,
                                              creationflags=rutas.SIN_VENTANA).returncode == 0)

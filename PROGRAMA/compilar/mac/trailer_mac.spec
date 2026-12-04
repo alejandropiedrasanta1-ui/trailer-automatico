@@ -37,7 +37,9 @@ a = Analysis(
     [os.path.join(PROG, "interfaz", "trailer_xv.py")],
     pathex=[os.path.join(PROG, g) for g in GRUPOS],
     datas=datas,
-    hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "logging.handlers", "faulthandler", "onnxruntime"],
+    # (4-dic) como Windows: cv2 (OpenCV), compression.zstd (grado de 2 nodos, Python 3.14), certifi (HTTPS)
+    hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "logging.handlers", "faulthandler", "onnxruntime",
+                             "tempfile", "cv2", "compression.zstd", "certifi"],
     excludes=["torch", "torchvision", "torchaudio", "transformers", "sympy", "onnx", "tensorboard", "tensorflow",
               "onnxruntime.transformers", "onnxruntime.quantization", "onnxruntime.training", "onnxruntime.tools",
               "librosa", "numba", "llvmlite", "scipy", "sklearn", "matplotlib", "pandas", "tkinter", "IPython",

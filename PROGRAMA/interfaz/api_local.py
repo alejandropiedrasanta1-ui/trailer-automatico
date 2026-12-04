@@ -121,6 +121,9 @@ def _claude_cli():
     cand = glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Claude-Data", "anthropicpbc.claude_*",
                                   "claude-code", "*", "*", "claude.exe"))
     cand += glob.glob(os.path.join(os.path.expanduser("~"), ".local", "bin", "claude.exe"))
+    if not rutas.ES_WIN:                     # (4-dic) Mac: abierta desde el Finder la app no tiene el PATH de la terminal
+        cand += [p for p in (os.path.expanduser("~/.local/bin/claude"), os.path.expanduser("~/.claude/local/claude"),
+                             "/opt/homebrew/bin/claude", "/usr/local/bin/claude") if os.path.isfile(p)]
     return max(cand, key=os.path.getmtime) if cand else None
 
 

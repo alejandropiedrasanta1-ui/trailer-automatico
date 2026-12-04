@@ -39,12 +39,22 @@ export PYTHONIOENCODING=utf-8 PIP_DISABLE_PIP_VERSION_CHECK=1
 
 if [ "$SOLO_INSTALADOR" = 0 ]; then
 paso "Entorno de compilacion"
+if [ -x "$VPY" ] && ! "$VPY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)'; then
+    echo "    el entorno era de un Python anterior: lo rehago con 3.14"; rm -rf "$VENV"
+fi
 if [ ! -x "$VPY" ]; then
-    PY="${TRAILER_PYTHON:-$(command -v python3.13 || command -v python3 || true)}"
-    [ -n "$PY" ] || falla "Falta Python 3: instalalo desde python.org y vuelve a correr esto."
+    # (4-dic) Python 3.14, como Windows: con 3.13 faltaba compression.zstd y nunca se ponia el grado de dos nodos
+    PY="${TRAILER_PYTHON:-$(command -v python3.14 || command -v python3 || true)}"
+    [ -n "$PY" ] || falla "Falta Python 3.14: instalalo desde python.org y vuelve a correr esto."
     "$PY" -m venv "$VENV"
 fi
-"$VPY" -m pip install --progress-bar off -q PySide6 numpy Pillow pyinstaller 'dmgbuild==1.6.7' cryptography
+"$VPY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)' || falla "Hace falta Python 3.14 (como en Windows): $("$VPY" -V)"
+# (4-dic) onnxruntime y OpenCV, como en Windows: sin ellos la Mac armaba sin caras ni emocion, sin el vertical con lo
+# importante, sin ritmo, sin estabilizador ni recorte de persona. certifi: los certificados de las descargas (HTTPS)
+"$VPY" -m pip install --progress-bar off -q PySide6 numpy Pillow pyinstaller 'dmgbuild==1.6.7' cryptography \
+    onnxruntime opencv-python-headless certifi
+"$VPY" -c 'import onnxruntime, cv2, certifi; from compression import zstd; print("    onnxruntime", onnxruntime.__version__, "· OpenCV", cv2.__version__)' \
+    || falla "No se instalaron onnxruntime / OpenCV / certifi en el entorno de compilacion"
 
 # la musica, los SFX y las fuentes con licencia vienen CIFRADOS en el repositorio publico (recursos_protegidos/): se descifran
 # con la clave TRAILER_CLAVE (secreto de GitHub, o PROGRAMA/datos/clave_recursos.txt en tu PC)
@@ -77,11 +87,15 @@ paso "ffmpeg estatico (para que la app lo traiga dentro)"
 FF="$OBRA/ffmpeg"; mkdir -p "$FF"
 if [ ! -x "$FF/ffmpeg" ] || [ ! -x "$FF/ffprobe" ]; then
     for B in ffmpeg ffprobe; do
-        curl -fsSL "https://ffmpeg.martin-riedl.de/redirect/latest/macos/$FF_ARQ/release/$B.zip" -o "$OBRA/$B.zip" \
-          && unzip -o -q "$OBRA/$B.zip" -d "$FF" && chmod +x "$FF/$B" || echo "    AVISO: no pude bajar $B estatico: la app usara el de Homebrew"
+        curl -fsSL --retry 4 --retry-delay 10 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/$FF_ARQ/release/$B.zip" -o "$OBRA/$B.zip" \
+          && unzip -o -q "$OBRA/$B.zip" -d "$FF" && chmod +x "$FF/$B" || echo "    AVISO: no pude bajar $B estatico"
     done
 fi
-"$FF/ffmpeg" -version >/dev/null 2>&1 && FF_OK="$FF" || FF_OK=""
+# (4-dic) sin SU ffmpeg la app usaba el del sistema, que en la Mac de la persona no hay (el de Homebrew solo esta en la Mac
+# de GitHub, donde la autoprueba pasaba igual): sin los dos no se arma el instalador
+{ "$FF/ffmpeg" -version >/dev/null 2>&1 && "$FF/ffprobe" -version >/dev/null 2>&1; } \
+    || falla "No pude bajar ffmpeg y ffprobe estaticos (ffmpeg.martin-riedl.de): la app no tendria su ffmpeg"
+FF_OK="$FF"
 
 paso "Compilando TrailerAutomatico.app (PyInstaller, unos minutos)"
 rm -rf "$DIST"

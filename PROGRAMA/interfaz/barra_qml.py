@@ -544,7 +544,11 @@ class PaginaQML:
             self.raiz.soltado.connect(lambda urls: soltar([QUrl(u).toLocalFile() for u in urls]))
         self._ultimo = None
         self.k, self.encaja, self._c = 1.0, False, None    # encajar(): cuánto se encogió; _c = alto / escala
-        self.raiz.implicitHeightChanged.connect(self._alto)
+        # (4-dic, VISTO con los avisos de Qt en el registro: «Binding loop detected for property implicitHeight / alto /
+        # y» en Tráilers y Plantillas) _alto pone altoZona, que vuelve a mover implicitHeight DENTRO de su propio aviso:
+        # se hace al terminar el aviso, una vez aunque lleguen varios
+        self._alto_pedido = False
+        self.raiz.implicitHeightChanged.connect(self._alto_luego)
         self.t = QTimer(self.widget, interval=400)
         self.t.timeout.connect(self.sincronizar)
         self.t.start()
@@ -639,6 +643,15 @@ class PaginaQML:
         # alto de ahora de la zona, así que no se encoge en cada vuelta)
         resto = max(0, zona.widget().minimumSizeHint().height() - q.height())
         return max(0, zona.viewport().height() - resto - 1)
+
+    def _alto_luego(self):
+        if not self._alto_pedido:
+            self._alto_pedido = True
+            QTimer.singleShot(0, self._alto_ya)
+
+    def _alto_ya(self):
+        self._alto_pedido = False
+        self._alto()
 
     def _alto(self):
         if self.raiz.property("altoZona") is not None:

@@ -3310,8 +3310,18 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
                 raise RuntimeError("No encuentro %s: %s. ¿Se desconectó la memoria USB o el disco? Conéctalo de nuevo (o "
                                    "copia el material a un disco de la PC y suéltalo otra vez) y vuelve a empezar." % (
                                        "la carpeta" if len(idas) == 1 else "las carpetas", ", ".join(idas)))
-            raise RuntimeError("No hay videos que se puedan usar (dañados, en negro o muy cortos). Revisa los videos que soltaste: "
-                               + "; ".join(a for a in analisis.get("avisos", [])[:2]))
+            # (4-dic, VISTO en el registro de la persona: el aviso acababa en «Revisa los videos que soltaste: » sin
+            # decir nada) cuántos videos había y por qué no sirve ninguno
+            vids = [i for i in analisis["items"] if i["tipo"] != "foto"]
+            avisos = [a for a in analisis.get("avisos", []) if a][:2]
+            if not vids:
+                raise RuntimeError("No hay ningún video en el material: hace falta al menos uno, además de las fotos. "
+                                   "Suelta también la carpeta con los videos del evento.")
+            quitados = sum(1 for i in vids if i.get("descartar"))          # los que la persona quitó (cfg «descartar»)
+            partes = (["%d que quitaste tú" % quitados] if quitados else []) + (
+                ["%d en negro, dañados o de menos de 3 s" % (len(vids) - quitados)] if len(vids) > quitados else [])
+            raise RuntimeError("Ninguno de los %d videos se puede usar (%s).%s" % (
+                len(vids), " y ".join(partes), (" " + "; ".join(avisos)) if avisos else ""))
         if sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar")) < MINIMOS["foto"]:
             log("Aviso: hay menos de %d fotos que se puedan leer: la intro repetira fotos." % MINIMOS["foto"])
         resumen = _resumen(analisis["items"])

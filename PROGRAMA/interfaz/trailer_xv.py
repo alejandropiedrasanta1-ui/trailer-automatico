@@ -130,6 +130,39 @@ def _tiempo(que):
         registro.info("arranque %-22s %.2f s" % (que, time.perf_counter() - _T_ARRANQUE))
 
 
+_AVISOS_QT = {"vistos": set(), "n": 0}
+AVISOS_QT_MAX = 60       # por sesión (un enlace roto de QML puede avisar en cada cuadro)
+# lo de Qt que sale siempre y no dice nada (Windows al mover la ventana entre pantallas, fuentes sin OpenType…)
+AVISOS_QT_IGNORAR = ("setGeometry: Unable to set geometry", "OpenType support missing", "QFont::setPointSize",
+                     "propagateSizeHints", "Retrying to obtain clipboard", "QWindowsWindow::setDarkBorder")
+
+
+def _avisos_qt_al_registro():
+    """(4-dic, la persona: «que no haya errores y bugs… mejora el log en caso de algún problema que pase en Mac») los
+    avisos de Qt y QML (un enlace roto, un archivo QML que no carga, un sombreador que la tarjeta de la Mac no acepta) se
+    perdían: en el programa instalado no hay consola. Ahora van al registro: cada uno una vez y como mucho
+    AVISOS_QT_MAX; los críticos como error."""
+    from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+
+    def manejar(modo, ctx, msg):
+        try:
+            if modo == QtMsgType.QtDebugMsg or modo == QtMsgType.QtInfoMsg or any(x in msg for x in AVISOS_QT_IGNORAR):
+                return
+            clave = (msg[:200], getattr(ctx, "file", None), getattr(ctx, "line", 0))
+            if clave in _AVISOS_QT["vistos"] or _AVISOS_QT["n"] >= AVISOS_QT_MAX:
+                return
+            _AVISOS_QT["vistos"].add(clave)
+            _AVISOS_QT["n"] += 1
+            donde = ("%s:%s " % (os.path.basename(ctx.file), ctx.line)) if getattr(ctx, "file", None) else ""
+            if modo in (QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
+                registro.error("Qt: %s%s" % (donde, msg))
+            else:
+                registro.info("Qt aviso: %s%s" % (donde, msg))
+        except Exception:
+            pass
+    qInstallMessageHandler(manejar)
+
+
 PORTADA = False         # (1.6.0) el cuadro de arranque (nativo en Windows, de Qt en la Mac): quitado a pedido
 # (29-nov, MEDIDO: 4-6 congelones de 50-70 ms seguidos en el primer segundo: crear cada pieza QML cuesta eso y con 40 ms
 # entre una y otra el astrolabio, que está despertando, casi no pintaba) más aire entre pasos: se mueve entre ellos
@@ -2760,7 +2793,9 @@ def app():
                         # cada uno: Google y Claude NUNCA se cierran (liberar.NUNCA); la prioridad es solo de lo propio
                         # (2-dic, la persona: «dejalo activo siempre… y elimina ese botón») «Cerrar DxO y Retouch» y
                         # «Prioridad alta» ya no están: los dos, siempre (liberar._dxo_activo, liberar.prioridad)
-                        ("liberar", "Cerrar lo pesado", "Google, Photoshop, Spotify y otros, al armar", self.ch_liberar),)],
+                        # (4-dic) en Mac no cierra nada (liberar.py es de Windows): ahí no sale
+                        ("liberar", "Cerrar lo pesado", "Google, Photoshop, Spotify y otros, al armar", self.ch_liberar),)
+                        if rutas.ES_WIN],
                     "proxies_ruta": rutas.carpeta_proxies() if self.ch_proxies.isChecked() else "",
                     # (19-nov) el ruido de DaVinci (temporal, el que mas limpia), a la vista: antes solo en el menu
                     "ruido_dv": {"texto": self.l_ruido_dv.text(), "hay": not self.b_ruido_quitar.isHidden(),
@@ -4151,6 +4186,8 @@ def app():
                             ("Cerrar programas pesados al armar", self.ch_liberar),
                             ("Proxies para editar", self.ch_proxies),
                             ("Caché de render para editar", self.ch_cache)):
+                if ch is self.ch_liberar and not rutas.ES_WIN:
+                    continue                               # (4-dic) en Mac no cierra nada
                 fila = QHBoxLayout()
                 l = QLabel(txt, objectName="fila_aj")
                 l.setToolTip(ch.toolTip())
@@ -8116,6 +8153,7 @@ def app():
             except Exception:
                 pass
             self.hide()                                # (29-nov) se va ya de la pantalla; lo de abajo tarda 1-3 s
+            registro.dejar_de_vigilar()                # (4-dic) sin falsos «La ventana se trabó» al cerrar
             self._apagar_todo()
             e.accept()
             QApplication.instance().quit()             # (escondida antes, ya no hay «última ventana» que cerrar)
@@ -8128,6 +8166,7 @@ def app():
                 apagar.todo(registro.info)
             except Exception as ex:
                 registro.info("Cierre: no se pudo cerrar todo (%s)" % ex)
+            registro.fin_normal()            # (4-dic) también antes de os._exit (ahí no corre atexit): no fue caída
 
         def _cerrar_ya(self):
             """El trabajo no se detuvo en 30 s (DaVinci no contesta): se guarda lo de la ventana y se sale."""
@@ -8272,6 +8311,7 @@ def app():
         except Exception:
             pass
     rutas.crear_carpetas()
+    _avisos_qt_al_registro()
     win = Ventana()
     _tiempo("ventana armada")
     win.show()

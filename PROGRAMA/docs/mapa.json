@@ -300,7 +300,9 @@
    "Ventana._volver_del_final",
    "Ventana._rutas_vista",
    "abrir_en_hilo",
-   "VersionesQML.poner_ruta"
+   "VersionesQML.poner_ruta",
+   "PaginaQML._alto_luego",
+   "PaginaQML._alto_ya"
   ],
   "notas": [
    "(26-nov) BODEGON DE AJUSTES QUITADO (la persona: «ELIMINA ESTO», captura de la claqueta, camara, rosa, tiara y anillos): la pagina Ajustes crea piezas.FondoPagina(\"\") y FondoPagina._video ya no abre el video si no hay imagen. Sin ver en la ventana real.",
@@ -371,7 +373,8 @@
    "ORDEN DE LOS PASOS (2-dic, la persona: «Revisar, ¿para qué si ya está renderizado?… renderizar debería ser el último paso»): PASOS_VISTA = Analizar, IA y oído, Armar, REVISAR, Renderizar, Masterizar. «Revisar» es la revisión ANTES del render (revision_previa: «Revisión antes del render»); lo que se mira del video ya hecho (imagen, tomas al revés, oído, la IA, proxies y plantillas .drp) va dentro de «Masterizar» («Audio final y comprobación»; progreso: el audio de todos es la mitad del paso, el resto por tiempo, sin 100 % antes de terminar; motor.estimar_partes: master = audio + lo de después, revisar = 5 + 10 s por línea). «== Plantillas:» enciende «Armar» (con solo plantillas pasaba de Analizar a Revisar). Probado con el registro del armado de las 02:20.",
    "PANTALLA DE AVANCE QUE NO CUADRABA (2-dic, captura de la persona en «Renderizar lo editado» de NATALIA RAMIREZ, 3 videos: «Audio final · Paso 6 de 6» con el estado «Renderizando», anillo 54 % y tarjetas 93/97 %, «faltan 54 min · este paso: faltan ~199 min», «Analizar 0 s», tarjeta «2026-11-21»). Causas: (1) renderizar_videos_editados saca UN video a la vez y la linea «…: Complete» ponia TODA la cola al 100 %: con el primero la fila pasaba a Masterizar; ahora progreso.Progreso cuenta los que salen (total_render: «== Renderizando lo editado en su proyecto: a, b, c ==», «Renderizando N timelines: …», «Ya estaban renderizados antes del corte») y Masterizar espera a que salgan todos (salvo «Proxies y plantillas», el final); el render dice «2 de 3». (2) «este paso» lo calculaba Trabajo.qml del % del paso; ahora sale de progreso (_resto, el mismo calculo del total; pasos[c]['resta'], solo si quedan pasos despues) y el total nunca es menor. (3) saltar=('analizar','ia','revisar') al renderizar lo editado: estado «saltado» sin peso ni tiempo y «Paso X de Y» sin contarlos; un paso que quedo atras sin correr dice «No hizo falta». (4) La tarjeta de una plantilla: Ventana._etiqueta_video (su linea en DaVinci, sin la fecha del archivo); antes etiqueta_de daba «2026-11-21» y nunca avanzaba ni salia «Listo». (5) _versiones_vista pone «Listo» con «…: Complete» (antes quedaba en el ultimo %) y lo ya armado/renderizado antes del corte. Probado con el avance simulado y grab() de Trabajo.qml (scratch prueba_progreso.py / grab_trabajo.py).",
    "MEJORAS DEL AVANCE (2-dic, la persona: «aplica todo y baja los tiempos»): (1) el render pesa cada video por lo que dura (Progreso(duraciones=), _f_render_cola; el avance del motor solo cuenta sin cola a la vista); (2) «Renderizar lo editado» se estima con SUS videos (motor.estimar_render, motor.duracion_version; plantilla = DURACION_PLANTILLA 180 s) y aprende render y master (antes _partes_base = {}: no aprendia nada); (3) cada tarjeta dice «sale ~HH:MM» / «salió HH:MM» (Progreso.salen, t_salio; Ventana._horas_versiones; VersionesQML.poner_horas, campo hora); (4) en lo editado el paso de en medio se llama «Abrir DaVinci» (PasosQML.renombrar, Trabajo.qml editado: titulo «Abriendo DaVinci»); (5) al continuar, «Lo que hace ahora» dice lo que ya estaba (FEED: «Sigo donde me quedé», «Ya estaban listos», «X ya estaba armado»); (6) prueba fija herramientas/probar_avance.py (sin Qt ni DaVinci; correrla tras tocar progreso.py).",
-   "VIDEO TERMINADO: CELEBRAR Y VER CON DOBLE CLIC (2-dic, la persona: «mejora las animaciones… más animaciones al terminar un render, doble clic para ver el render que terminó desde la interfaz, evitar trabones o bugs visuales»). Trabajo.qml TarjetaVersion: al pasar a «listo» (onEChanged con e directo: «listo» aun no se recalculaba dentro del aviso) corre UNA vez «fiesta» (~1,3 s: luz que la cruza por fraccion, borde encendido con resplandor, pop 1,035 OutBack, la palomita gira y deja su onda) y avisa raiz.anunciarListo -> pildora blanca arriba del escenario «3 min está listo · doble clic en su tarjeta para verlo» (baja 420 ms, 3,2 s, se va); no al entrar (entradaMs + 1,2 s). Raton encima de una lista: sube 5 px, borde blanco, la palomita pasa a ▶ (icono play) y la linea dice «doble clic para verlo»; pulsada 0,985; doble clic = «Abriendo…» + señal abrirVideo(etq). Python: trailer_xv._rutas_vista lee «Renderizando N timelines: …» (rutas.nombre_entrega de cada linea -> su etiqueta, _archivo_etq) y «LISTO: <archivo> ya está terminado» (pone esa tarjeta lista con su archivo); _fin y «<linea>: Complete <ruta>» dan la ruta entera (VersionesQML.poner_ruta, «ruta» en el modelo); _abrir_video_terminado busca en un hilo (ruta, .mp4, VIDEO TERMINADO del evento, cualquier EVENTO TERMINADO; si no esta, la carpeta) y _reproducir -> barra_qml.abrir_en_hilo (os.startfile / open en un hilo; tambien la hoja REVISAR y _abrir_videos, que antes paraban la ventana). FINAL: con videos queda fijo (_final_fijo) hasta «Volver al inicio» (el boton Cancelar se vuelve blanco, la pagina se funde 200 ms y volverClic -> _volver_del_final -> _quitar_reserva; antes se iba sola a los 7 s, de golpe, sin dar tiempo a abrir nada); soltar material tambien vuelve. Mientras esta fijo, los avisos info no sacan la franja y el chip «Abrir videos terminados» sale al volver (los dos empujaban la pagina 140 px hacia abajo y otra vez arriba a los 7 s). En el final: «Abrir carpeta» (pildora con hover/pulsado) + «o doble clic en un video para verlo», chispas que salen del sello una vez, el sello entra girando, ondas mas cortas (tapaban el texto) y todas las tarjetas listas se encienden en cascada (450 + 150·i ms). Arreglos vistos: palomita blanca sobre circulo blanco (ahora check oscuro), «Preparando el r…» cortado y 0 % entre un video y otro (ahora «3 min listo» 100 %), y las tarjetas que parpadeaban al anunciarse el VERTICAL 1 min (_sync ya no hace clear())."
+   "VIDEO TERMINADO: CELEBRAR Y VER CON DOBLE CLIC (2-dic, la persona: «mejora las animaciones… más animaciones al terminar un render, doble clic para ver el render que terminó desde la interfaz, evitar trabones o bugs visuales»). Trabajo.qml TarjetaVersion: al pasar a «listo» (onEChanged con e directo: «listo» aun no se recalculaba dentro del aviso) corre UNA vez «fiesta» (~1,3 s: luz que la cruza por fraccion, borde encendido con resplandor, pop 1,035 OutBack, la palomita gira y deja su onda) y avisa raiz.anunciarListo -> pildora blanca arriba del escenario «3 min está listo · doble clic en su tarjeta para verlo» (baja 420 ms, 3,2 s, se va); no al entrar (entradaMs + 1,2 s). Raton encima de una lista: sube 5 px, borde blanco, la palomita pasa a ▶ (icono play) y la linea dice «doble clic para verlo»; pulsada 0,985; doble clic = «Abriendo…» + señal abrirVideo(etq). Python: trailer_xv._rutas_vista lee «Renderizando N timelines: …» (rutas.nombre_entrega de cada linea -> su etiqueta, _archivo_etq) y «LISTO: <archivo> ya está terminado» (pone esa tarjeta lista con su archivo); _fin y «<linea>: Complete <ruta>» dan la ruta entera (VersionesQML.poner_ruta, «ruta» en el modelo); _abrir_video_terminado busca en un hilo (ruta, .mp4, VIDEO TERMINADO del evento, cualquier EVENTO TERMINADO; si no esta, la carpeta) y _reproducir -> barra_qml.abrir_en_hilo (os.startfile / open en un hilo; tambien la hoja REVISAR y _abrir_videos, que antes paraban la ventana). FINAL: con videos queda fijo (_final_fijo) hasta «Volver al inicio» (el boton Cancelar se vuelve blanco, la pagina se funde 200 ms y volverClic -> _volver_del_final -> _quitar_reserva; antes se iba sola a los 7 s, de golpe, sin dar tiempo a abrir nada); soltar material tambien vuelve. Mientras esta fijo, los avisos info no sacan la franja y el chip «Abrir videos terminados» sale al volver (los dos empujaban la pagina 140 px hacia abajo y otra vez arriba a los 7 s). En el final: «Abrir carpeta» (pildora con hover/pulsado) + «o doble clic en un video para verlo», chispas que salen del sello una vez, el sello entra girando, ondas mas cortas (tapaban el texto) y todas las tarjetas listas se encienden en cascada (450 + 150·i ms). Arreglos vistos: palomita blanca sobre circulo blanco (ahora check oscuro), «Preparando el r…» cortado y 0 % entre un video y otro (ahora «3 min listo» 100 %), y las tarjetas que parpadeaban al anunciarse el VERTICAL 1 min (_sync ya no hace clear()).",
+   "BUCLES DE ENLACE EN QML (4-dic): con los avisos de Qt en el registro salieron «Binding loop detected for property height» en Trailers.qml y Plantillas.qml: PaginaQML recalculaba su alto DENTRO del mismo cambio de implicitHeight (respuesta síncrona de Python). Ahora `PaginaQML._alto_luego` lo deja para la siguiente vuelta (QTimer 0, una sola vez por ráfaga) y `_alto_ya` lo hace: 0 avisos de Qt en medir_fluidez (todas las páginas y el armado simulado)."
   ],
   "detalle": "Diseño 1.6.0 (maquetas de Higgsfield, docs/capturas/propuesta_*): pastilla de estado, panel de Inicio, Material con miniaturas y Linea del dia por momento, Textos con vista previa, Ajustes en tarjetas, Trabajando con pasos, avance por version y Cancelar",
   "vigente": [
@@ -614,7 +617,8 @@
    "Arrastrar Iglesia/Fiesta en la linea guarda CLASIFICACION (revisado) y reclasifica sin volver a medir.",
    "(1.5.7) am.EXT['foto'] = .jpg/.jpeg; am.tipo_de_archivo (dron: DJI_, «DRON ...» o carpeta). MINIMOS foto 0: motor.capturas_intro saca FOTOS_INTRO (9) cuadros nitidos por momento a rutas.CAPTURAS con la hora en EXIF. armar_todo: si hay videos verticales suma el pase VERTICAL 1min (auto_vertical).",
    "EL NOMBRE QUE SE BORRABA (1.9.62, 2-dic, la persona: «coloco el nombre del festejado y cuando salgo y meto el material se borra, o viceversa»). Dos causas: (1) con el evento anterior terminado, soltar material empieza uno nuevo y archivar_material borraba nombre/frase/tarjeta aunque se hubieran escrito DESPUÉS de terminar; (2) quien guardaba el estado con una copia vieja (el análisis en otro proceso) pisaba lo recién escrito. Ahora motor.poner_datos_evento anota «_datos_t»; guardar_estado conserva DATOS_EVENTO si en el archivo hay una hora más nueva; marcar_terminado anota «terminado_t» y archivar_material no borra lo escrito después de esa hora. Probado (scratch probar_nombre.py): 3 de 3.",
-   "(1.9.64, 2-dic, la persona con captura: «sigue borrando el nombre cuando lo pongo y luego coloco el material») faltaban dos cosas: (1) la ventana (_copiado, evento nuevo) VACIABA siempre nombre/frase/tarjeta: ahora los pone desde el estado (lo que archivar_material dejó); (2) un evento terminado con una versión anterior no tiene «terminado_t»: lo escrito con hora («_datos_t») cuenta como del evento nuevo. Prueba 4 (terminado sin hora + nombre nuevo) OK."
+   "(1.9.64, 2-dic, la persona con captura: «sigue borrando el nombre cuando lo pongo y luego coloco el material») faltaban dos cosas: (1) la ventana (_copiado, evento nuevo) VACIABA siempre nombre/frase/tarjeta: ahora los pone desde el estado (lo que archivar_material dejó); (2) un evento terminado con una versión anterior no tiene «terminado_t»: lo escrito con hora («_datos_t») cuenta como del evento nuevo. Prueba 4 (terminado sin hora + nombre nuevo) OK.",
+   "SIN VIDEOS QUE SIRVAN (4-dic): el aviso dice la causa en vez de «No hay videos que se puedan usar»: sin ningún video, «hace falta al menos uno, además de las fotos: suelta también la carpeta con los videos»; con videos, «Ninguno de los N videos se puede usar (X que quitaste tú y Y en negro, dañados o de menos de 3 s)» y los 2 primeros avisos (`motor.armar`)."
   ],
   "detalle": "Material: solo fotos JPG, al menos 1 video (las fotos de la intro salen de capturas del video si faltan), arrastrar/agregar y el panel 'Como quedo organizado' (linea del dia)",
   "vigente": [
@@ -1951,7 +1955,16 @@
    "instalador",
    "dmg",
    "swift",
-   "dock"
+   "dock",
+   "paridad",
+   "onnxruntime",
+   "opencv",
+   "cv2",
+   "zstd",
+   "certificados",
+   "ssl",
+   "rosetta",
+   "python 3.14"
   ],
   "archivos": [
    "PROGRAMA/compilar/mac/construir_mac.sh",
@@ -1967,7 +1980,10 @@
    "PROGRAMA/compilar/mac/probar_arrastrar.sh",
    "PROGRAMA/compilar/mac/probar_flujo.sh",
    "PROGRAMA/nucleo/actualizar_fondo.py",
-   "PROGRAMA/nucleo/tareas.py"
+   "PROGRAMA/nucleo/tareas.py",
+   "PROGRAMA/nucleo/equipo.py",
+   ".github/workflows/probar_mac.yml",
+   "PROGRAMA/armado/drx_nodos.py"
   ],
   "simbolos": [
    "empaquetar",
@@ -1981,7 +1997,14 @@
    "protegidos._plantillas",
    "protegidos._fuentes",
    "plantilla_ref.carpeta_fabrica",
-   "rutas.guardar_protegidos"
+   "rutas.guardar_protegidos",
+   "rutas.contexto_ssl",
+   "tareas.verificar",
+   "drx_nodos._zstd",
+   "equipo._rosetta",
+   "equipo._sysctl",
+   "registro.informe_mac",
+   "api_local._claude_cli"
   ],
   "notas": [
    "construir_mac.sh: venv -> ffmpeg estatico (martin-riedl) -> PyInstaller BUNDLE -> autoprueba -> «Instalar Trailer automatico.app» (swiftc + la app dentro de Resources) -> dmgbuild -D modo=instalador.",
@@ -1990,9 +2013,16 @@
    "La ventana: instalar --demo | --demo-error; registro en ~/Library/Application Support/TrailerAutomatico/registro/instalador_mac.log.",
    "La mezcla de fiesta (>100 MB) va partida *.parte01.. para GitHub; construir_mac.sh la une.",
    "(1.9.29, «hazlo igual para mac») instalador_mac.swift: struct Pelicula, el mismo diseño blanco que Windows (Recursos.fondo/cuadros = peli_*.jpg, que construir_mac.sh copia a Resources); VistaInstalador la usa en vez de Banner+Cuerpo (siguen en el archivo). Lo quieto fuera del TimelineView; solo la tira late. SIN COMPILAR desde Windows: se prueba con --demo al armar el .dmg en GitHub (mac.yml).",
-   "(2-dic) PLANTILLAS DE FABRICA EN EL .DMG DE MAC (la persona: «agrégalas»): protegidos.py tiene 3 paquetes cifrados en recursos_protegidos/ —protegidos (audio, FogtwoNo5, canciones con dueño), fuentes (LEMON MILK, sin ellas el render falla al 4 %; antes FALTABAN en el Mac) y plantillas (recursos/plantillas_ref, 169 archivos, 196 MB en 3 partes)—; huellas.json evita volver a cifrar lo que no cambio (cada cifrado suma cientos de MB a git: el repo publico ya pesa 1,2 GB). construir_mac.sh los descifra para el .dmg completo; el publico no los lleva (como Windows). Instalado, tareas.instalar -> rutas.guardar_protegidos copia las plantillas a /Users/Shared/TrailerAutomatico/plantillas_ref (la actualizacion publica cambia la app entera con ditto) y plantilla_ref.carpeta_fabrica las lee de ahi si la app no las trae; rutas.es_video_de_plantilla tambien mira ahi. PROBADO: descifrado = original (232 archivos) y simulacion de instalar + actualizar (scratch simular_mac_plantillas.py). Falta verlo en una Mac real."
+   "(2-dic) PLANTILLAS DE FABRICA EN EL .DMG DE MAC (la persona: «agrégalas»): protegidos.py tiene 3 paquetes cifrados en recursos_protegidos/ —protegidos (audio, FogtwoNo5, canciones con dueño), fuentes (LEMON MILK, sin ellas el render falla al 4 %; antes FALTABAN en el Mac) y plantillas (recursos/plantillas_ref, 169 archivos, 196 MB en 3 partes)—; huellas.json evita volver a cifrar lo que no cambio (cada cifrado suma cientos de MB a git: el repo publico ya pesa 1,2 GB). construir_mac.sh los descifra para el .dmg completo; el publico no los lleva (como Windows). Instalado, tareas.instalar -> rutas.guardar_protegidos copia las plantillas a /Users/Shared/TrailerAutomatico/plantillas_ref (la actualizacion publica cambia la app entera con ditto) y plantilla_ref.carpeta_fabrica las lee de ahi si la app no las trae; rutas.es_video_de_plantilla tambien mira ahi. PROBADO: descifrado = original (232 archivos) y simulacion de instalar + actualizar (scratch simular_mac_plantillas.py). Falta verlo en una Mac real.",
+   "PARIDAD MAC (4-dic, la persona: «verifica que Mac tenga todo lo que tiene Windows»): revisión del código entero. Al .app le faltaban onnxruntime (pedido en el spec pero nunca instalado) y OpenCV: caras, emoción, el vertical con lo importante, ritmo, TransNetV2, OCR, estabilizador y recorte de persona se apagaban SIN aviso; Python 3.13 sin compression.zstd (el grado de 2 nodos nunca se ponía); sin certificados para bajar (CERTIFICATE_VERIFY_FAILED en actualizaciones e IA); el ffmpeg propio no era obligatorio. Arreglado en 1.9.80 (vigente). Además: en Mac el análisis de fondo va con nice 5 (trabajo_aparte, como el BELOW_NORMAL de Windows); Claude Code se busca también en ~/.local/bin, ~/.claude/local, /opt/homebrew/bin y /usr/local/bin (la app abierta desde el Finder no tiene el PATH de la terminal); el puente MCP abre el programa en su propia sesión; por_que_fallo.py lee el registro de ~/Library/Application Support. Los workflows probar_mac y prueba_arrastre (el que compila) también con 3.14."
   ],
-  "detalle": "Mac: .dmg de «Doble clic para instalar» como CineSlide: ventana nativa (Swift) igual a la de Windows que copia a Aplicaciones sin contrasena, Dock, primer arranque, abre y expulsa; se compila desde Windows en GitHub Actions"
+  "detalle": "Mac: .dmg de «Doble clic para instalar» como CineSlide: ventana nativa (Swift) igual a la de Windows que copia a Aplicaciones sin contrasena, Dock, primer arranque, abre y expulsa; se compila desde Windows en GitHub Actions",
+  "vigente": [
+   "**Igual que Windows (4-dic, 1.9.80):** Python 3.14 (compression.zstd: el grado de 2 nodos), onnxruntime, OpenCV y certifi dentro del .app (`construir_mac.sh`, `trailer_mac.spec`); sin ffmpeg y ffprobe estáticos propios NO se arma el instalador; la autoprueba (`tareas.verificar`) revisa onnxruntime, OpenCV, zstd y el ffmpeg PROPIO (el de Homebrew de la Mac de GitHub la hacía pasar).",
+   "**HTTPS:** actualizaciones e IA bajan con `rutas.contexto_ssl` (certifi o /etc/ssl/cert.pem: el Python compilado de Mac no trae certificados; la licencia ya lo hacía con `licencia._ssl`).",
+   "**Registro en Mac:** el equipo con chip (P+E), RAM libre real, GPU Metal, DaVinci (Info.plist, Studio o no), Rosetta y el scripting (`equipo.py`); las caídas con el informe de macOS (`registro.informe_mac`).",
+   "**Solo Windows** (en Mac no sale o no hace nada): «Cerrar lo pesado» (`liberar.py`; oculto en Mac), USB, flujo NTFS del análisis, vigía de DaVinci colgado, IA en la tarjeta (DirectML, CUDA) → lo que falta en `mapa id=pendientes`."
+  ]
  },
  {
   "id": "registro",
@@ -2007,7 +2037,15 @@
    "crash",
    "traza",
    "punto rojo",
-   "copiar"
+   "copiar",
+   "caida",
+   "caídas",
+   "fallo nativo",
+   "faulthandler",
+   "ips",
+   "DiagnosticReports",
+   "Qt aviso",
+   "se cerró de golpe"
   ],
   "archivos": [
    "PROGRAMA/nucleo/registro.py",
@@ -2031,7 +2069,15 @@
    "_ver_registro",
    "_registro_visto",
    "_revisar_registro",
-   "_error_nuevo"
+   "_error_nuevo",
+   "fallos_nativos",
+   "informe_mac",
+   "abrir_fallo_nativo",
+   "fin_normal",
+   "anotar_caidas_nuevas",
+   "dejar_de_vigilar",
+   "_avisos_qt_al_registro",
+   "_con_equipo"
   ],
   "notas": [
    "Dónde está el archivo. Instalado: %LOCALAPPDATA%/TrailerAutomatico/registro/registro.log y fallo_nativo.log. Desde codigo: PROGRAMA/datos/registro/ (rutas.REGISTRO; rota a 1 MB, 3 copias).",
@@ -2042,11 +2088,13 @@
    "(30-nov) REPORTES CON EL EQUIPO Y VENTANA TRABADA (un usuario con Kaspersky: «Permission denied: TrailerAutomatico.exe» y «va trabado»; la persona: «mejora los reportes de log con más detalles del equipo y la versión»). nucleo/equipo.py: version, instalado o codigo, Windows (11 aunque el registro diga 10), CPU, nucleos, RAM total y libre, tarjetas de video con memoria y driver (registro de Windows), DaVinci instalado (Uninstall, sin el Renderer), antivirus que corren (por sus procesos, ANTIVIRUS), disco libre de datos/salida/material, horas encendido; SIN PowerShell ni consolas (tambien alarman a los antivirus), 50 ms la 1.a vez y 7 ms despues. registro.preparar lo anota en cada sesion (en un hilo); vista_registro._con_equipo lo pone arriba de todo lo copiado («=== REPORTE ===»). registro.vigilar_ventana: la ventana llama latido() cada 0,5 s (QTimer) y un hilo anota «La ventana se trabó» con la pila del hilo de la ventana, RAM libre y antivirus si pasan 3 s, y cuanto duro al volver. _EXPLICA: el Errno 13 sobre TrailerAutomatico.exe = el antivirus bloqueo al programa (agregar excepcion).",
    "(2-dic) Cada paso de cada versión deja su tiempo en el registro («   VIDEO FINAL HORIZONTAL 30 MIN: poniendo 134 planos en la línea de DaVinci en 0:21.») y, si pasa de 30 s, «sigue … (m:ss)…» (build_trailers.fase). Si esos avisos se cortan, el armado está parado DENTRO de una llamada a DaVinci (la API no suelta el GIL).",
    "VIGÍA CON TODOS LOS HILOS (3-dic, MEDIDO en el registro de la persona: 9 trabones de 1,5-2,2 s con la ventana «en qapp.exec()», sin código suyo, mientras corría el preanálisis): registro.vigilar_ventana anota además la pila (5 marcos) de cada hilo de trabajo que no esté esperando (sleep/wait/recv…), para saber quién tenía el candado de Python.",
-   "TRABÓN DEL PREANÁLISIS (3-dic): los 9 «La ventana se trabó» de 14:42-14:45 tenían la pila del hilo principal en qapp.exec (Qt nativo esperando el candado de Python). MEDIDO: receta.plan_ventana («Qué entra al video») tarda 21,5 s de Python puro con 885 archivos y corría en un hilo de la ventana justo al terminar el análisis. Ahora va en el proceso aparte (motor.plan_ventana en trabajo_aparte.FUNCIONES; si no se puede lanzar, en el hilo como antes). Desde 1.9.72 el registro anota también las pilas de los demás hilos: confirmar con el próximo preanálisis."
+   "TRABÓN DEL PREANÁLISIS (3-dic): los 9 «La ventana se trabó» de 14:42-14:45 tenían la pila del hilo principal en qapp.exec (Qt nativo esperando el candado de Python). MEDIDO: receta.plan_ventana («Qué entra al video») tarda 21,5 s de Python puro con 885 archivos y corría en un hilo de la ventana justo al terminar el análisis. Ahora va en el proceso aparte (motor.plan_ventana en trabajo_aparte.FUNCIONES; si no se puede lanzar, en el hilo como antes). Desde 1.9.72 el registro anota también las pilas de los demás hilos: confirmar con el próximo preanálisis.",
+   "CAÍDAS Y AVISOS DE QT EN EL REGISTRO (4-dic, la persona: «mejora lo que es el log en caso de algún problema que pase en Mac, se solucione con pasarte el reporte»): las caídas quedaban solo en fallo_nativo.log, sin hora ni proceso, con 62 KB de «Windows fatal exception: code 0x8001010d» (COM atrapado por el sistema: no son caídas) y un «access violation» metido dentro de otra pila del que el programa SIGUIÓ vivo. Ahora: un archivo por proceso con cabecera y «fin normal», filtro NO_FATALES, una caída por proceso (la última pila), anotada al abrir y en «Copiar este armado»; en Mac, el informe de macOS (excepción, señal y el hilo que cayó con sus llamadas). Los 3 «La ventana se trabó» del día eran AL CERRAR (ventana escondida esperando a la IA): dejar_de_vigilar. Los avisos de Qt destaparon 4 bucles de enlace de QML (tema diseno). PROBADO con 6 casos simulados (caída real, AV atrapado con fin normal, caída al cerrar, el proceso que pregunta, solo COM, Fatal Python error) y un .ips simulado."
   ],
   "detalle": "Registro en archivo (registro.log), ganchos de errores, faulthandler; donde mirar cuando algo falla",
   "vigente": [
-   "**Registro:** cada sesión anota el equipo (`equipo.texto`: versión, Windows, CPU, RAM, video, DaVinci, antivirus, disco) y todo lo copiado lo lleva arriba; `registro.vigilar_ventana` anota en qué estaba la ventana si se congela > 3 s. Arneses en el scratchpad (motor simulado, `grab()` de la ventana real); contra Resolve sin tocar nada `python PROGRAMA/interfaz/trailer_xv.py --seco`; el plan sin DaVinci `python PROGRAMA/herramientas/storyboard.py 1min sb.jpg`; recetas en `mapa id=pruebas`."
+   "**Registro:** cada sesión anota el equipo (`equipo.texto`: versión, Windows, CPU, RAM, video, DaVinci, antivirus, disco) y todo lo copiado lo lleva arriba; `registro.vigilar_ventana` anota en qué estaba la ventana si se congela > 3 s. Arneses en el scratchpad (motor simulado, `grab()` de la ventana real); contra Resolve sin tocar nada `python PROGRAMA/interfaz/trailer_xv.py --seco`; el plan sin DaVinci `python PROGRAMA/herramientas/storyboard.py 1min sb.jpg`; recetas en `mapa id=pruebas`.",
+   "**Caídas (4-dic):** faulthandler escribe un archivo POR PROCESO en `registro/` (`fallo_nativo.log` la ventana; `fallo_nativo_trabajo.log`, `_tarea`, `_mcp`) con cabecera «=== fecha · versión · quién · pid · sistema» y «--- fin normal» al salir por las buenas (`registro.fin_normal`: atexit y `_apagar_todo` antes de os._exit). `registro.fallos_nativos` da UNA caída por proceso: la ÚLTIMA pila que no sea de las que el sistema atrapa (`NO_FATALES`: COM 0x8001010d…) y nada de antes de su «fin normal». Al abrir, `anotar_caidas_nuevas` la anota una vez como ERROR «El programa se cerró de golpe» (aviso si fue «al cerrar») con el informe de macOS en Mac (`informe_mac`, DiagnosticReports .ips); «Copiar este armado» lleva las de 3 días (`vista_registro._con_equipo`). Los avisos de Qt/QML van al registro (`trailer_xv._avisos_qt_al_registro`, ≤ 60, sin repetir) y al cerrar el vigía deja de mirar (`dejar_de_vigilar`)."
   ]
  },
  {
@@ -3265,7 +3313,8 @@
    "**La mesa de edición de «Armar» sin ver en un armado real** (4-dic): probada con los capítulos reales de la boda en una ventana aparte (ver_armar.py, 17 ms por cuadro); falta verla en un armado de verdad (que «z» y «h» lleguen de build_trailers, que las portadas carguen a tiempo en el visor y que la franja del día salga con relojes reales).",
    "**Ahorros de tiempo del 4-dic sin ver en un armado real**: DaVinci de fondo tras el análisis, Whisper mientras carga el media pool, metadatos una vez, ritmo de la canción entera (`mapa id=tiempos`). Al armar, comparar con 61 s analizar / 54 s conectar / 133 s escuchar de la boda del 4-dic.",
    "**57 fotos cambian de momento en cada armado** (4-dic, boda 14-nov: FOTO 056-112 MAQUILLAJE ↔ CEREMONIA el 3 y el 4-dic, nombres.json): se renombran y se reescriben sus metadatos cada vez; ver por qué el momento no es estable (¿reloj de la Canon alineado distinto, IA grande o chica?).",
-   "**B-roll sin audio y SFX de aplausos (4-dic)** sin ver en un armado real: que en el de 15/30 solo suenen la prédica, los votos, discursos y bailes; que los aplausos/vítores de biblioteca caigan en su instante y no suenen a «tráiler de fiesta». Y la persona dijo que el de 30 min tiene «muchos problemas y bugs visuales» sin decir cuáles (¿los planos mudos de 45 s de mesas, vestido colgado y pastel?)."
+   "**B-roll sin audio y SFX de aplausos (4-dic)** sin ver en un armado real: que en el de 15/30 solo suenen la prédica, los votos, discursos y bailes; que los aplausos/vítores de biblioteca caigan en su instante y no suenen a «tráiler de fiesta». Y la persona dijo que el de 30 min tiene «muchos problemas y bugs visuales» sin decir cuáles (¿los planos mudos de 45 s de mesas, vestido colgado y pastel?).",
+   "**Mac sin probar en una Mac (4-dic, 1.9.80):** que arme con caras, vertical, ritmo y el grado de 2 nodos (OpenCV, onnxruntime y Python 3.14 nuevos en el .app) y que las actualizaciones bajen (`rutas.contexto_ssl`). FALTA en Mac: IA grande (config/ia.json sin variante mac; la receta mac-arm64 de ia_motores.yml nunca corrió), vigía de DaVinci colgado (motor._Vigilante, vigia_davinci y vigilante.quieto no miden en Mac), preajuste de render con VideoToolbox (el XML es hvc1_nvenc de NVIDIA: en Mac quizá sale a la calidad automática, ~10 Mb/s), carpeta LUT de /Library sin permiso de escritura (permisos.dar no la arregla), IA en GPU (CoreML/MPS), USB y flujo NTFS."
   ]
  }
 ]
