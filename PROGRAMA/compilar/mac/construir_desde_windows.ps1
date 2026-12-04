@@ -19,14 +19,16 @@ $pendientes = [int](git rev-list --count "origin/$rama..HEAD")
 if ($pendientes -gt 0) { throw "Hay $pendientes commit(s) sin subir: GitHub compilaría lo de antes. Súbelos (git push) y vuelve a correr esto." }
 if (git status --porcelain -- PROGRAMA .github) { Write-Warning 'Hay cambios sin guardar en git: NO entran en el instalador.' }
 
-$antes = gh run list --workflow mac.yml -L 1 --json databaseId --jq '.[0].databaseId'
+# (4-dic) solo cuenta una compilacion que NO estaba antes de pedir esta (con la de publicar_version.ps1 a la vez, la
+# ultima de la lista podia ser la otra)
+$antes = @(gh run list --workflow mac.yml -L 20 --json databaseId --jq '.[].databaseId')
 gh workflow run mac.yml --ref $rama -f "publico=$($Publico.IsPresent.ToString().ToLower())"
 if ($LASTEXITCODE) { throw 'GitHub no aceptó la compilación' }
 $id = $null
 for ($i = 0; $i -lt 40 -and -not $id; $i++) {
     Start-Sleep -Seconds 3
-    $n = gh run list --workflow mac.yml -L 1 --json databaseId --jq '.[0].databaseId'
-    if ($n -and $n -ne $antes) { $id = $n }
+    $id = gh run list --workflow mac.yml -L 5 --json databaseId --jq '.[].databaseId' |
+        Where-Object { $_ -and ($antes -notcontains $_) } | Select-Object -Last 1
 }
 if (-not $id) { throw 'GitHub no empezó la compilación' }
 $repo = gh repo view --json nameWithOwner --jq .nameWithOwner
