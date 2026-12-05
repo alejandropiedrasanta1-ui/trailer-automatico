@@ -9,7 +9,8 @@ No pide permisos de administrador. Crea "Tráiler automático" en el Escritorio 
 instala las fuentes de los títulos y el color/ruido en DaVinci. Trae su propio ffmpeg, las
 plantillas, la música y los SFX. Para quitarlo: Configuración > Aplicaciones > Tráiler automático.
 El material y el trabajo van por dentro del programa: a la vista solo queda, en el Escritorio, una
-carpeta por evento terminado (se puede cambiar en Ajustes). Si algo falla, el registro está en %LOCALAPPDATA%\TrailerAutomatico\registro\registro.log.
+carpeta por evento terminado (se puede cambiar en Ajustes). Si algo falla, el registro está en %LOCALAPPDATA%\TrailerAutomatico\registro\registro.log
+(Mac: ~/Library/Application Support/TrailerAutomatico/registro/registro.log).
 
 COMO SE USA (3 pasos)
 1. Abre "Tráiler automático" (o, sin instalar, doble clic en PROGRAMA\herramientas\ARMAR TRAILERS).
@@ -52,7 +53,10 @@ CARPETAS (version sin instalar)
 
 
 EN MAC (la primera vez)
-1. Instala DaVinci Resolve Studio y Python 3 (python.org). Para ffmpeg instala Homebrew (brew.sh):
+Con el .dmg (lo normal): doble clic en "Instalar Tráiler automático". Trae su propio ffmpeg y todo
+lo demás: no hace falta Python ni Homebrew. Solo los pasos 2 y 5 de abajo.
+Sin instalar (desde esta carpeta):
+1. Instala DaVinci Resolve Studio y Python 3.14 (python.org). Para ffmpeg instala Homebrew (brew.sh):
    el programa instala ffmpeg solo.
 2. En DaVinci: Preferencias > Sistema > General > Scripting externo = Local.
 3. Copia esta carpeta completa a la Mac (o usa el .dmg de "3 INSTALADORES\Mac").
@@ -78,3 +82,6 @@ SI ALGO FALLA
 - DaVinci con una ventana abierta (Organizador de proyectos, Crear proyecto...): cierrala y
   pulsa ▶ otra vez.
 - La version de 30 min repite planos cuando hay poco material: es normal.
+- Para que lo arreglen: en el icono del registro, "Copiar este armado" y mándalo. Lleva el equipo,
+  los errores y, si el programa se cerró de golpe, lo que hacía en ese momento (en Mac, también el
+  informe de macOS). Al abrir otra vez después de una caída, el programa la anota solo.

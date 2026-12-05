@@ -44,6 +44,13 @@ if CON_ARCFACE:
     MISMA = MISMA_ARCFACE = 0.40     # ArcFace (MEDIDO en el XV 21-nov, ver la nota del mapa: tema analisis)
 CUADROS_VIDEO = 6                # cuadros que se miran de cada video (repartidos)
 HILOS = max(2, min(8, (os.cpu_count() or 4) - 2))
+try:                                 # (4-dic) un procesador grande, mas a la vez (i5-12400 sigue en 8)
+    # (5-dic) i7-14700F: 9, no 14: corre a la vez que el oído (8) y la IA de las tomas; con 14 el procesador iba al
+    # 100 % y Windows se trababa
+    import rendimiento as _rend
+    HILOS = max(HILOS, _rend.a_la_vez(2, 10, 0.65))
+except Exception:
+    pass
 PLANTILLA = ((38.2946, 51.6963), (73.5318, 51.5014), (56.0252, 71.7366), (41.5493, 92.3655), (70.7299, 92.2041))
 
 _ses = {}
@@ -66,12 +73,9 @@ def disponible():
 def _sesion(nombre):
     with _candado:
         if nombre not in _ses:
-            import onnxruntime as ort
-            op = ort.SessionOptions()
-            op.log_severity_level = 3
-            op.intra_op_num_threads = 1          # el paralelo va por archivos (HILOS), no dentro de cada cara
-            _ses[nombre] = ort.InferenceSession(nombre if os.path.isabs(nombre) else _ruta(nombre), op,
-                                                providers=["CPUExecutionProvider"])
+            import rendimiento
+            # un hilo por sesion: el paralelo va por archivos (HILOS). (4-dic) con DirectML, la tarjeta (en fila)
+            _ses[nombre] = rendimiento.sesion_onnx(nombre if os.path.isabs(nombre) else _ruta(nombre), 1, HILOS)
         return _ses[nombre]
 
 

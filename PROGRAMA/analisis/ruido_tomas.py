@@ -188,7 +188,16 @@ def _faltan(videos):
     return res, faltan
 
 
-def adelantar(videos, hilos=2):
+def _a_la_vez(minimo, tope, parte):
+    """(4-dic) segun el procesador (rendimiento.a_la_vez); el i5-12400 queda en los de antes (2 y 4)."""
+    try:
+        import rendimiento
+        return rendimiento.a_la_vez(minimo, tope, parte)
+    except Exception:
+        return minimo
+
+
+def adelantar(videos, hilos=None):
     """(1.8.1, MEDIDO en DaVinci: en el armado del XV, 1 + 15 min, «Midiendo el ruido» paraba 160 de 404 s) Mide en
     segundo plano, desde que empieza el armado, el ruido de los videos que se pueden usar: mientras DaVinci abre, ordena
     el media pool y escucha las voces, ya queda medido. medir_varios no repite lo que se esta midiendo: lo espera.
@@ -196,6 +205,7 @@ def adelantar(videos, hilos=2):
     _, faltan = _faltan(videos)
     if not faltan:
         return 0
+    hilos = hilos or _a_la_vez(2, 4, 1 / 3.0)          # i7-14700F: 4 (va de fondo: lo pesado del armado sigue)
 
     def correr():
         try:
@@ -207,11 +217,12 @@ def adelantar(videos, hilos=2):
     return len(faltan)
 
 
-def medir_varios(videos, log=None, hilos=4):
+def medir_varios(videos, log=None, hilos=None):
     """videos: [(ruta, duracion)]. Devuelve {ruta normalizada: medida}; mide solo los que no estan en el cache (los que
     ya se estan midiendo en segundo plano, los espera)."""
     res, faltan = _faltan(videos)
     if faltan:
+        hilos = hilos or _a_la_vez(4, 8, 0.5)          # (4-dic, MEDIDO 12 videos: 4 a la vez 4,5 s, 8 3,5 s)
         if log:
             log("Midiendo el ruido de %d videos..." % len(faltan))
         with ThreadPoolExecutor(max_workers=max(1, int(hilos))) as ex:

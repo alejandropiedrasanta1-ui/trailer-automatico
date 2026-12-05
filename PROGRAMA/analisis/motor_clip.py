@@ -61,6 +61,75 @@ def _tensor(f):
     return f
 
 
+def _vista(m, clip=True):
+    """La parte de imagen de CLIP (o de SigLIP) como un solo modulo, pixeles -> huella, para pasarla a ONNX."""
+    import torch
+
+    class Vista(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.m = m
+
+        def forward(self, px):
+            if clip:
+                return self.m.visual_projection(self.m.vision_model(pixel_values=px).pooler_output)
+            return _tensor(self.m.get_image_features(pixel_values=px))
+    return Vista().eval()
+
+
+def _onnx(nombre, modulo, ejemplo, carpeta, hilos=0, otra=True):
+    """(3-dic, la persona: «optimizaciones para computadoras de bajos recursos») sin NVIDIA, la huella de imagen va por
+    ONNX Runtime: con DirectML usa la tarjeta que haya (Intel, AMD, NVIDIA sin CUDA) y si no, el procesador.
+    MEDIDO CLIP L/14 en esta PC (cuadros de 336 px): torch en el procesador 0,56 s por cuadro, ONNX en el procesador
+    0,38, ONNX con DirectML 0,027; la huella sale igual (coseno 1,0000). El .onnx se exporta UNA vez a carpeta.
+    -> (funcion(pixeles) -> huella, proveedor) o None si no hay onnxruntime o algo falla (sigue torch)."""
+    import torch
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        return None
+    ruta = os.path.join(carpeta, nombre + ".onnx")
+    recien = False
+    try:
+        os.makedirs(carpeta, exist_ok=True)
+        if not os.path.isfile(ruta):
+            tmp = os.path.join(carpeta, nombre + ".parte.onnx")
+            with torch.inference_mode():
+                torch.onnx.export(modulo, (ejemplo,), tmp, input_names=["px"], output_names=["emb"],
+                                  dynamic_axes={"px": {0: "n"}, "emb": {0: "n"}}, opset_version=17, dynamo=False)
+            os.replace(tmp, ruta)
+            recien = True
+        provs = ["CPUExecutionProvider"]
+        if os.name == "nt" and os.environ.get("TRAILER_DML") != "0" and \
+                "DmlExecutionProvider" in ort.get_available_providers():
+            provs.insert(0, "DmlExecutionProvider")
+        so = ort.SessionOptions()
+        so.enable_mem_pattern = False                   # DirectML lo pide
+        so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        if hilos:
+            so.intra_op_num_threads = hilos
+        s = ort.InferenceSession(ruta, so, providers=provs)
+
+        def correr(px):
+            return torch.from_numpy(s.run(None, {"px": px.float().cpu().numpy()})[0])
+        # lo que salga tiene que ser lo MISMO que con torch (si no, la huella no se compara con las guardadas)
+        with torch.inference_mode():
+            ref = modulo(ejemplo).float()
+        cos = torch.nn.functional.cosine_similarity(correr(ejemplo), ref, dim=-1).min()
+        if float(cos) < 0.999:
+            raise RuntimeError("ONNX no da lo mismo (coseno %.4f)" % float(cos))
+        return correr, s.get_providers()[0]
+    except Exception:
+        # (4-dic) el .onnx guardado no sirvio (otro modelo en la misma carpeta, o roto): se hace de nuevo UNA vez
+        if otra and not recien and os.path.isfile(ruta):
+            try:
+                os.remove(ruta)
+            except OSError:
+                return None
+            return _onnx(nombre, modulo, ejemplo, carpeta, hilos, otra=False)
+        return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--modelo", required=True)
@@ -70,6 +139,7 @@ def main():
     ap.add_argument("--siglip", default="")
     ap.add_argument("--wavlm", default="")
     ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
+    ap.add_argument("--onnx", default="")              # (3-dic) carpeta de los .onnx (sin NVIDIA: ONNX Runtime)
     a = ap.parse_args()
     if a.libs:
         sys.path.insert(0, a.libs)
@@ -81,6 +151,8 @@ def main():
     from transformers import CLIPModel, CLIPProcessor
     disp = "cuda" if torch.cuda.is_available() and not a.cpu else "cpu"
     tipo = torch.float16 if disp == "cuda" else torch.float32
+    if disp == "cpu" and os.environ.get("TRAILER_HILOS_IA", "").isdigit():
+        torch.set_num_threads(int(os.environ["TRAILER_HILOS_IA"]))   # (3-dic) liviano: la mitad de los nucleos
     modelo = CLIPModel.from_pretrained(a.modelo, torch_dtype=tipo).to(disp).eval()
     proc = CLIPProcessor.from_pretrained(a.modelo)
     capas = None
@@ -144,8 +216,25 @@ def main():
             sig_proc = AutoProcessor.from_pretrained(a.siglip)
         except Exception:
             sig = sig_proc = None
+    ox = ox2 = None
+    if disp == "cpu" and a.onnx:
+        import hashlib
+        hil = int(os.environ["TRAILER_HILOS_IA"]) if os.environ.get("TRAILER_HILOS_IA", "").isdigit() else 0
+
+        def lado(pr):
+            t = getattr(getattr(pr, "image_processor", None), "crop_size", None) or \
+                getattr(getattr(pr, "image_processor", None), "size", None) or {}
+            return int(t.get("height") or 224) if isinstance(t, dict) else 224
+
+        def llave(ruta):
+            return hashlib.md5(os.path.abspath(ruta).lower().encode()).hexdigest()[:10]
+        ox = _onnx("clip-" + llave(a.modelo), _vista(modelo), torch.rand(1, 3, lado(proc), lado(proc)), a.onnx, hil)
+        if sig is not None:
+            ox2 = _onnx("siglip-" + llave(a.siglip), _vista(sig, clip=False),
+                        torch.rand(1, 3, lado(sig_proc), lado(sig_proc)), a.onnx, hil)
     sal = sys.stdout
-    sal.write(json.dumps({"listo": 1, "disp": disp, "siglip": sig is not None}) + "\n")
+    sal.write(json.dumps({"listo": 1, "disp": disp, "siglip": sig is not None,
+                          "onnx": ox[1] if ox else None}) + "\n")
     sal.flush()
 
     def a64(t):
@@ -200,10 +289,12 @@ def main():
                 elif p.get("imgs"):
                     ims = [Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB") for x in p["imgs"]]
                     ent = proc(images=ims, return_tensors="pt")
-                    f = modelo.get_image_features(pixel_values=ent["pixel_values"].to(disp, tipo))
+                    f = ox[0](ent["pixel_values"]) if ox else \
+                        modelo.get_image_features(pixel_values=ent["pixel_values"].to(disp, tipo))
                     if sig is not None:
                         e2 = sig_proc(images=ims, return_tensors="pt")
-                        f2 = sig.get_image_features(**{k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp))
+                        f2 = ox2[0](e2["pixel_values"]) if ox2 and set(e2.keys()) == {"pixel_values"} else \
+                            sig.get_image_features(**{k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp))
                                                        for k, v in e2.items()})
                 else:
                     ent = proc(text=p.get("textos") or [""], return_tensors="pt", padding=True, truncation=True)

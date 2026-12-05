@@ -40,16 +40,15 @@ def disponible():
 def _sesion_ia():
     global _sesion
     if _sesion is None:
-        import onnxruntime as ort
-        op = ort.SessionOptions()
-        op.intra_op_num_threads = max(2, (os.cpu_count() or 4) - 2)
-        _sesion = ort.InferenceSession(MODELO, sess_options=op, providers=["CPUExecutionProvider"])
+        import rendimiento
+        # (4-dic) DirectML si lo hay: MEDIDO RVM a 768 px 47 -> 140 cuadros por s (formas libres: no se compara)
+        _sesion = rendimiento.sesion_onnx(MODELO, max(2, (os.cpu_count() or 4) - 2))
     return _sesion
 
 
 def _tamano(video):
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "stream=width,height,r_frame_rate", "-of", "csv=p=0", video], capture_output=True, text=True,
+                        "stream=width,height,r_frame_rate", "-of", "csv=p=0", video], capture_output=True, text=True, errors="replace",
                        timeout=60, creationflags=rutas.SIN_VENTANA)
     w, h, fr = [x for x in r.stdout.strip().splitlines() if x.strip()][0].strip().split(",")[:3]
     a, b = (fr.split("/") + ["1"])[:2]

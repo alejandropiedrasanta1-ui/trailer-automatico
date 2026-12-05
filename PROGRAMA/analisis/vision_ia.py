@@ -42,6 +42,25 @@ TOMAS_A_LA_VEZ = PARALELO * 2      # tomas con sus cuadros ya pedidos (las corta
 _pozos, _candado_pozos = {}, threading.Lock()
 
 
+def a_la_vez():
+    """(4-dic) Preguntas a la IA a la vez: las que el servidor de Gemma junta en una pasada (servidor_gemma.LOTE: 8 si
+    al cargar quedaba memoria de video, si no 4); con otro modelo o en el modo liviano, PARALELO."""
+    if PARALELO < 4:
+        return PARALELO
+    ahora = time.time()
+    if ahora - _lote["t"] > 20.0:
+        _lote["t"] = ahora
+        try:
+            v = _pedir_uno("/api/version", timeout=1.0, base="http://127.0.0.1:%d" % PUERTO_GEMMA)
+            _lote["n"] = int(v.get("lote") or 0) if str(v.get("version") or "").startswith("gemma") else 0
+        except Exception:
+            _lote["n"] = 0
+    return max(PARALELO, _lote["n"])
+
+
+_lote = {"t": 0.0, "n": 0}
+
+
 def _pozo(nombre, n):
     with _candado_pozos:
         p = _pozos.get(nombre)
@@ -50,9 +69,10 @@ def _pozo(nombre, n):
         return p
 
 
-def cuadros(ruta, tiempos, lado=448):
-    """Los cuadros de esos segundos, saliendo ya (ffmpeg, EXTRAER a la vez): [futuro -> imagen en base64 o None]."""
-    return [_pozo("ffmpeg", EXTRAER).submit(_cuadro, ruta, t, lado) for t in tiempos]
+def cuadros(ruta, tiempos, lado=448, sin_tarjeta=False):
+    """Los cuadros de esos segundos, saliendo ya (ffmpeg, EXTRAER a la vez): [futuro -> imagen en base64 o None].
+    sin_tarjeta: con el procesador (4-dic: la vista temprana, mientras el decodificador de la tarjeta mide)."""
+    return [_pozo("ffmpeg", EXTRAER).submit(_cuadro, ruta, t, lado, sin_tarjeta) for t in tiempos]
 
 
 # contexto chico: 3 cuadros + la pregunta caben en ~5 mil tokens. Ollama cargaba el modelo con 64 mil (10 GB); con DaVinci
@@ -285,7 +305,7 @@ def servidor_rapido(nombre=None):
         return True
 
 
-def _popen_ajeno(args, env=None):
+def _popen_ajeno(args, env=None, errores=None):
     """(1.8.5) Arranca un programa AJENO (Ollama) sin que herede las DLL del programa: en el .exe, PyInstaller pone
     _MEIPASS con SetDllDirectory y en el PATH, y el llama-server de Ollama cargaba de ahi msvcp140/vcruntime140 y
     las dejaba tomadas: el instalador de la siguiente version no podia borrar _internal y fallaba."""
@@ -304,8 +324,17 @@ def _popen_ajeno(args, env=None):
         except Exception:
             kernel = None
     try:
-        p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+        err = subprocess.DEVNULL
+        if errores:                              # (4-dic) lo que el servidor dice al fallar (o al caerse) queda escrito
+            try:
+                os.makedirs(os.path.dirname(errores), exist_ok=True)
+                err = open(errores, "w", encoding="utf-8")
+            except OSError:
+                err = subprocess.DEVNULL
+        p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=err, stdin=subprocess.DEVNULL,
                              creationflags=rutas.SIN_VENTANA, env=env)
+        if err is not subprocess.DEVNULL:
+            err.close()
         try:                                     # (29-nov) se va con el programa al cerrarlo (apagar.todo)
             __import__("apagar").anotar(p.pid, "IA: " + os.path.basename(str(args[0])))
         except Exception:
@@ -432,7 +461,8 @@ def _arrancar_gemma(log=None):
                 return False
             try:
                 _gemma["proc"] = _popen_ajeno([py, rutas.codigo("servidor_gemma.py"), "--puerto", str(PUERTO_GEMMA),
-                                               "--modelo", snap, "--libs", libs, "--padre", str(os.getpid())])
+                                               "--modelo", snap, "--libs", libs, "--padre", str(os.getpid())],
+                                              errores=os.path.join(os.path.dirname(rutas.REGISTRO), "gemma.log"))
             except OSError:
                 return False
             import atexit
@@ -526,7 +556,103 @@ def _foto(ruta, lado=448):
 
 PESADOS_GPU = (("Resolve.exe", "DaVinci Resolve"), ("PureRAW", "DxO PureRAW"), ("Photoshop.exe", "Photoshop"),
                ("Adobe Premiere Pro.exe", "Premiere"), ("AfterFX.exe", "After Effects"), ("Lightroom.exe", "Lightroom"),
-               ("Topaz", "Topaz"), ("CineCaptions", "CineCaptions"))
+               ("Topaz", "Topaz"), ("CineCaptions", "CineCaptions"), ("NVIDIA Overlay", "la grabación de NVIDIA"),
+               ("RawFlow", "RawFlow"), ("CineSlide", "CineSlide"), ("obs64", "OBS"), ("chrome", "Chrome"),
+               ("msedge", "Edge"))
+AJENO_GB = 0.4                # (4-dic) desde cuánto un programa ajeno cuenta como «la ocupa»
+
+
+def _procesos_windows():
+    """{pid: (pid del padre, nombre del .exe)} con la API de Windows (sin abrir consolas), o {}."""
+    import ctypes
+    from ctypes import wintypes
+
+    class PE(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    h = k.CreateToolhelp32Snapshot(0x2, 0)
+    if not h or h == wintypes.HANDLE(-1).value:
+        return {}
+    out = {}
+    try:
+        e = PE()
+        e.dwSize = ctypes.sizeof(PE)
+        ok = k.Process32FirstW(h, ctypes.byref(e))
+        while ok:
+            out[int(e.th32ProcessID)] = (int(e.th32ParentProcessID), e.szExeFile)
+            ok = k.Process32NextW(h, ctypes.byref(e))
+    finally:
+        k.CloseHandle(h)
+    return out
+
+
+def _vram_por_programa():
+    """(4-dic, VISTO: el aviso decía «la memoria de video va llena… cierra los programas que usen la tarjeta» cuando 13 de
+    los 14,6 GB eran de la IA del PROPIO programa, y no nombraba a NVIDIA Overlay —la grabación de NVIDIA— con 2,5 GB)
+    [(nombre, GB)] de los programas AJENOS que de verdad tienen memoria de la tarjeta (contador de Windows «GPU Process
+    Memory», como el Administrador de tareas), de más a menos; los procesos de este programa y sus hijos (la IA) no
+    cuentan. None si Windows no lo dice."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    try:
+        pdh = ctypes.WinDLL("pdh")
+        q, c = wintypes.HANDLE(), wintypes.HANDLE()
+        if pdh.PdhOpenQueryW(None, 0, ctypes.byref(q)):
+            return None
+        try:
+            if pdh.PdhAddEnglishCounterW(q, r"\GPU Process Memory(*)\Dedicated Usage", 0, ctypes.byref(c)) or \
+                    pdh.PdhCollectQueryData(q):
+                return None
+
+            class Item(ctypes.Structure):
+                _fields_ = [("nombre", ctypes.c_wchar_p), ("estado", wintypes.DWORD), ("valor", ctypes.c_longlong)]
+            tam, n = wintypes.DWORD(0), wintypes.DWORD(0)
+            pdh.PdhGetFormattedCounterArrayW(c, 0x400, ctypes.byref(tam), ctypes.byref(n), None)
+            if not tam.value:
+                return None
+            buf = (ctypes.c_byte * tam.value)()
+            if pdh.PdhGetFormattedCounterArrayW(c, 0x400, ctypes.byref(tam), ctypes.byref(n), buf):
+                return None
+            items = ctypes.cast(buf, ctypes.POINTER(Item))
+            por_pid = {}
+            for k in range(n.value):
+                m = re.match(r"pid_(\d+)_", items[k].nombre or "")
+                if m and items[k].estado in (0, 1):
+                    por_pid[int(m.group(1))] = por_pid.get(int(m.group(1)), 0) + int(items[k].valor)
+        finally:
+            pdh.PdhCloseQuery(q)
+    except Exception:
+        return None
+    procs = _procesos_windows()
+    # la raíz de este programa: se sube mientras el padre es el mismo .exe (la ventana que lanzó el trabajo aparte);
+    # de ahí, todos sus descendientes (el servidor de Gemma, el motor de CLIP, el oído), aunque los arrancara la ventana
+    raiz, yo = os.getpid(), os.path.basename(sys.executable).lower()
+    for _ in range(4):
+        padre = procs.get(raiz, (0, ""))[0]
+        if padre in procs and procs[padre][1].lower() == yo:
+            raiz = padre
+        else:
+            break
+    propios = {raiz, os.getpid()}
+    for _ in range(5):                           # hijos, nietos...
+        propios |= {pid for pid, (padre, _n) in procs.items() if padre in propios}
+    sumas = {}
+    for pid, b in por_pid.items():
+        if pid in propios or pid not in procs:
+            continue
+        exe = procs[pid][1]
+        if exe.lower() in ("dwm.exe", "explorer.exe", "csrss.exe"):
+            continue
+        nombre = next((amable for clave, amable in PESADOS_GPU if clave.lower() in exe.lower()),
+                      re.sub(r"\.exe$", "", exe, flags=re.I))
+        sumas[nombre] = sumas.get(nombre, 0) + b / 2.0 ** 30
+    return sorted(((k, v) for k, v in sumas.items() if v >= AJENO_GB), key=lambda kv: -kv[1])
 
 
 def memoria_video():
@@ -535,18 +661,35 @@ def memoria_video():
     cuadro con la GPU al 12 %, y en_gpu() decia que si (el modelo figura entero pero Windows lo intercambia)."""
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
-                           capture_output=True, text=True, timeout=10, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=10, creationflags=rutas.SIN_VENTANA)
         usado, total = [float(x) / 1024.0 for x in r.stdout.strip().splitlines()[0].split(",")]
     except Exception:
         return None
     abiertos = []
+    ajenos = _vram_por_programa()                # (4-dic) quién la tiene DE VERDAD, sin contar la IA de este programa
+    _vram["ajenos"] = ajenos
+    if ajenos is not None:
+        return usado, total, ["%s (%s GB)" % (n, ("%.1f" % gb).replace(".", ",")) for n, gb in ajenos]
     try:
-        t = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10,
+        t = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace", timeout=10,
                            creationflags=rutas.SIN_VENTANA).stdout.lower() if os.name == "nt" else ""
-        abiertos = [nombre for clave, nombre in PESADOS_GPU if clave.lower() in t]
+        abiertos = [nombre for clave, nombre in PESADOS_GPU[:8] if clave.lower() in t]
     except Exception:
         pass
     return usado, total, abiertos
+
+
+_vram = {"ajenos": None}         # lo último que dijo Windows: [(programa ajeno, GB)] o None
+
+
+def quien_ocupa():
+    """«DxO PureRAW la ocupa» / «DaVinci Resolve y DxO PureRAW la ocupan» / «otro programa la ocupa». (4-dic, VISTO en
+    una prueba: decia «DaVinci la ocupa» con DaVinci cerrado y DxO PureRAW llenando la tarjeta)"""
+    m = memoria_video()
+    abiertos = m[2] if m else []
+    if not abiertos:
+        return "otro programa la ocupa"
+    return "%s la %s" % (" y ".join(abiertos), "ocupan" if len(abiertos) > 1 else "ocupa")
 
 
 def aviso_memoria(log, s_por_cuadro=None):
@@ -556,6 +699,8 @@ def aviso_memoria(log, s_por_cuadro=None):
         return
     usado, total, abiertos = m
     lento = s_por_cuadro is not None and s_por_cuadro > 1.5
+    if _vram["ajenos"] is not None and not abiertos:
+        return                                   # (4-dic) la llena la IA de este programa: cerrar algo no ayuda
     if usado / max(0.1, total) > 0.85 or lento:
         log("AVISO: la memoria de video va %s (%.1f de %.1f GB)%s: la IA local va varias veces más lenta%s. Para ir "
             "rápido, cierra %s antes de pulsar ▶." % (
@@ -566,6 +711,7 @@ def aviso_memoria(log, s_por_cuadro=None):
 
 
 TARJETA_LLENA = 0.92             # parte de la memoria de video ocupada desde la que Gemma ya no «cabe»
+GEMMA_GB = 11.0                  # (4-dic, MEDIDO) Gemma trabajando: 9,4 GB al cargar, 11 revisando (12,2 con 8 juntas)
 
 
 def en_gpu(minimo=0.8):
@@ -601,9 +747,19 @@ def en_gpu(minimo=0.8):
             # (26-nov) el servidor de Gemma no sabe si Windows le esta intercambiando la memoria de video (siempre dice
             # que cabe): con la tarjeta por encima de TARJETA_LLENA (DaVinci + Gemma) va varias veces mas lenta
             # (VISTO: el 9:16 paso de 16 a 125 s). Se dice que NO cabe y cada cual hace lo suyo sin IA (caras, despues).
+            # (4-dic, MEDIDO en el análisis desde cero: «La IA grande no cabe en la tarjeta (otro programa la ocupa)» con
+            # 15,0 GB que eran TODOS de este programa —Gemma, el motor de CLIP y el oído, que sueltan lo suyo al
+            # terminar—: la primera vista de 134 tomas se saltaba y quedaba para el armado siguiente) cuenta solo lo de
+            # los programas AJENOS (Windows lo dice por proceso): no cabe si lo ajeno + Gemma pasan de TARJETA_LLENA
             m = memoria_video()
-            if m and m[1] and m[0] / m[1] > TARJETA_LLENA:
-                return False
+            if m and m[1]:
+                ajenos = _vram.get("ajenos")
+                if ajenos is not None:
+                    lleno = sum(gb for _n, gb in ajenos) + GEMMA_GB > m[1] * TARJETA_LLENA
+                else:
+                    lleno = m[0] / m[1] > TARJETA_LLENA
+                if lleno:
+                    return False
         return p >= minimo
     except Exception:
         pass
@@ -697,19 +853,27 @@ def instalar_modelo(log=print):
 _hw = {"fallos": 0}
 
 
-def _cuadro(ruta, t, lado=448):
+# (4-dic) mientras se miden los videos el decodificador de la tarjeta va al 99 %: la primera vista que mira a la vez
+# (analizar_material._VistaTemprana) saca sus cuadros con el procesador (MEDIDO: 0,112 s por cuadro, «auto» 0,118):
+# describir(..., sin_tarjeta=True)
+def _cuadro(ruta, t, lado=448, sin_tarjeta=False):
     base = ["-ss", "%.2f" % max(0.0, t), "-i", ruta, "-frames:v", "1",
             "-vf", "scale=%d:%d:force_original_aspect_ratio=decrease" % (lado, lado),
             "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]
-    if _hw["fallos"] < 3:
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-hwaccel", "cuda"] + base,
+    if _hw["fallos"] < 3 and not sin_tarjeta:
+        # (4-dic, MEDIDO con 6 a la vez como en el análisis: «cuda» reserva 337 MB de la tarjeta POR ffmpeg —2,6 GB con
+        # varios a la vez, justo mientras Gemma revisa: la tarjeta se desbordaba y Gemma dejaba de contestar— y no es
+        # más rápido (0,118 s por cuadro; «auto» 63 MB, el procesador 0,112 s): «auto», como el resto del programa
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-hwaccel", "auto"] + base,
                            capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
         if r.returncode == 0 and r.stdout:
             _hw["fallos"] = 0
             _guardar_cuadro(ruta, t, r.stdout)
             return base64.b64encode(r.stdout).decode()
         _hw["fallos"] += 1
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + base,
+    # (5-dic) con el procesador, 2 hilos por ffmpeg: varios a la vez decodificando 4K con TODOS los núcleos cada uno
+    # dejaban el procesador al 100 % y Windows trabado
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "2"] + base,
                        capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
     if r.returncode == 0 and r.stdout:
         _guardar_cuadro(ruta, t, r.stdout)
@@ -946,7 +1110,8 @@ def instantes(ruta, dur, log=None, fuera=None, limite=None, dron=False, previos=
         img = cuadro.result()
         return _ver_en_cascada(nombre, ligera, img) if img else None
     def pedir(t):
-        return _pozo("modelo", PARALELO).submit(ver, cuadros(ruta, [t])[0])
+        n = a_la_vez()                            # (4-dic) un pozo por tamaño: si el servidor pasa a 8, crece
+        return _pozo("modelo%d" % n, n).submit(ver, cuadros(ruta, [t])[0])
 
     pedidos, fallos = [0], [0]
 
@@ -1065,7 +1230,7 @@ FORMATO_TOMA = {"type": "object", "properties": {
     "required": ["momento", "escena", "etiquetas", "equipo", "util", "belleza"]}
 
 
-def describir(tipo, ruta, dur=0.0, log=None):
+def describir(tipo, ruta, dur=0.0, log=None, sin_tarjeta=False):
     """Lo que la IA ve en esa toma (3 cuadros de un video, o la foto), o None si no se pudo."""
     nombre = modelo(log)
     if not nombre:
@@ -1074,7 +1239,8 @@ def describir(tipo, ruta, dur=0.0, log=None):
         imgs = [_foto(ruta)]
     else:
         imgs = []
-        for f in cuadros(ruta, [dur * (k + 1) / 4.0 for k in range(3)] if dur > 0 else [0.0]):    # los 3 a la vez
+        for f in cuadros(ruta, [dur * (k + 1) / 4.0 for k in range(3)] if dur > 0 else [0.0],    # los 3 a la vez
+                         sin_tarjeta=sin_tarjeta):
             try:
                 imgs.append(f.result())
             except Exception:

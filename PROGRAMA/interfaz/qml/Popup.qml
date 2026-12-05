@@ -250,6 +250,160 @@ Item {
         }
     }
 
+    // (3-dic, la persona: «que cuando le dé clic salga un calendario para escoger más rápido la fecha») el calendario de
+    // la fecha del evento: se abre bajo el cuadro (o encima si no cabe), lunes primero, el día elegido en dorado y hoy
+    // con aro; flechas o la rueda cambian de mes; clic en un día lo pone y se cierra; Esc o clic fuera lo cierran.
+    Item {
+        id: cal
+        objectName: "calendario"
+        anchors.fill: parent
+        z: 50
+        visible: abierta || panelCal.opacity > 0.01
+        property bool abierta: false
+        property Item ancla: null
+        property var alElegir: null
+        property int anio: 2026
+        property int mes: 0                 // 0-11
+        property string iso: ""             // el elegido (AAAA-MM-DD)
+        readonly property var meses: ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
+                                      "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+        readonly property string hoy: { var d = new Date(); return cal.isoDe(d.getFullYear(), d.getMonth(), d.getDate()) }
+        function isoDe(a, m, d) { return a + "-" + (m < 9 ? "0" : "") + (m + 1) + "-" + (d < 10 ? "0" : "") + d }
+        function abrir(item, isoActual, fn) {
+            ancla = item; alElegir = fn; iso = isoActual || ""
+            var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+            var d = m ? new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, 1) : new Date()
+            anio = d.getFullYear(); mes = d.getMonth()
+            var p = item.mapToItem(cal, 0, 0)
+            var abajo = p.y + item.height + px(12)
+            panelCal.x = Math.max(px(16), Math.min(cal.width - panelCal.width - px(16), p.x + item.width - panelCal.width))
+            panelCal.y = abajo + panelCal.height < cal.height - px(16) ? abajo : Math.max(px(16), p.y - panelCal.height - px(12))
+            abierta = true
+            panelCal.forceActiveFocus()
+        }
+        function cerrarCal() {
+            abierta = false
+            if (ancla && typeof ancla.alCerrar === "function") ancla.alCerrar(); else foco.forceActiveFocus()
+        }
+        function mover(n) { var d = new Date(anio, mes + n, 1); anio = d.getFullYear(); mes = d.getMonth() }
+        function elegir(a, m, d) {
+            iso = isoDe(a, m, d)
+            if (alElegir) alElegir(iso)
+            cerrarCal()
+        }
+        MouseArea { anchors.fill: parent; enabled: cal.abierta; onPressed: cal.cerrarCal() }   // clic fuera: se cierra
+        Rectangle {
+            id: panelCal
+            width: px(560); height: colCal.implicitHeight + px(44)
+            radius: px(30)
+            color: "#16171A"
+            border.width: Math.max(1, px(2)); border.color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.75)
+            opacity: cal.abierta ? 1 : 0
+            scale: cal.abierta ? 1 : 0.94
+            transformOrigin: Item.Top
+            Behavior on opacity { NumberAnimation { duration: cal.abierta ? 200 : 140; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: cal.abierta ? 260 : 140; easing.type: Easing.OutBack; easing.overshoot: 1.3 } }
+            focus: cal.abierta
+            Keys.onEscapePressed: function (e) { cal.cerrarCal(); e.accepted = true }
+            Keys.onReturnPressed: function (e) { cal.cerrarCal(); e.accepted = true }   // Enter: deja la fecha y vuelve al cuadro
+            Keys.onEnterPressed: function (e) { cal.cerrarCal(); e.accepted = true }
+            Keys.onLeftPressed: cal.mover(-1)
+            Keys.onRightPressed: cal.mover(1)
+            MouseArea { anchors.fill: parent; onWheel: function (w) { cal.mover(w.angleDelta.y > 0 ? -1 : 1) } }
+            Column {
+                id: colCal
+                x: px(22); y: px(22)
+                width: parent.width - px(44)
+                spacing: px(14)
+                Item {                                   // mes y año con sus flechas
+                    width: parent.width; height: px(64)
+                    Repeater {
+                        model: [-1, 1]
+                        Rectangle {
+                            width: px(60); height: width; radius: width / 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: modelData < 0 ? 0 : parent.width - width
+                            color: zf.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.05)
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                            scale: zf.pressed ? 0.9 : 1
+                            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+                            Text { anchors.centerIn: parent; text: modelData < 0 ? "‹" : "›"; color: "white"
+                                font.family: raiz.familia; font.pixelSize: px(44); font.weight: Font.DemiBold }
+                            MouseArea { id: zf; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: cal.mover(modelData) }
+                        }
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        text: cal.meses[cal.mes] + "  " + cal.anio
+                        color: "white"; font.family: raiz.familia; font.pixelSize: px(34); font.weight: Font.Bold
+                    }
+                }
+                Row {                                    // los días de la semana
+                    Repeater {
+                        model: ["L", "M", "M", "J", "V", "S", "D"]
+                        Text { width: colCal.width / 7; horizontalAlignment: Text.AlignHCenter; text: modelData
+                            color: Qt.rgba(1, 1, 1, 0.45); font.family: raiz.familia; font.pixelSize: px(24); font.weight: Font.DemiBold }
+                    }
+                }
+                Grid {
+                    id: rejilla
+                    columns: 7
+                    readonly property int primero: (new Date(cal.anio, cal.mes, 1).getDay() + 6) % 7
+                    Repeater {
+                        model: 42
+                        Item {
+                            id: celda
+                            width: colCal.width / 7; height: px(66)
+                            readonly property var f: new Date(cal.anio, cal.mes, 1 + index - rejilla.primero)
+                            readonly property bool delMes: f.getMonth() === cal.mes
+                            readonly property string suIso: cal.isoDe(f.getFullYear(), f.getMonth(), f.getDate())
+                            readonly property bool elegido: suIso === cal.iso
+                            readonly property bool esHoy: suIso === cal.hoy
+                            visible: index < 35 || rejilla.primero + new Date(cal.anio, cal.mes + 1, 0).getDate() > 35
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: px(58); height: width; radius: width / 2
+                                color: celda.elegido ? "#E2B04F" : zd.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                                border.width: celda.esHoy && !celda.elegido ? Math.max(1, px(2)) : 0
+                                border.color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.8)
+                                Behavior on color { ColorAnimation { duration: 140 } }
+                                scale: zd.pressed ? 0.88 : celda.elegido ? 1.04 : 1
+                                Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+                            }
+                            Text {
+                                anchors.centerIn: parent
+                                text: celda.f.getDate()
+                                color: celda.elegido ? "#1A1407" : celda.delMes ? "white" : Qt.rgba(1, 1, 1, 0.25)
+                                font.family: raiz.familia; font.pixelSize: px(28)
+                                font.weight: celda.elegido || celda.esHoy ? Font.Bold : Font.Normal
+                            }
+                            MouseArea { id: zd; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: cal.elegir(celda.f.getFullYear(), celda.f.getMonth(), celda.f.getDate()) }
+                        }
+                    }
+                }
+                Row {                                    // atajos
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: px(16)
+                    Repeater {
+                        model: ["Hoy", "Ayer"]
+                        Rectangle {
+                            width: tx.implicitWidth + px(44); height: px(52); radius: height / 2
+                            color: za.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
+                            border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.18)
+                            Behavior on color { ColorAnimation { duration: 150 } }
+                            Text { id: tx; anchors.centerIn: parent; text: modelData; color: "white"
+                                font.family: raiz.familia; font.pixelSize: px(24); font.weight: Font.DemiBold }
+                            MouseArea { id: za; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: { var d = new Date(); d.setDate(d.getDate() - index); cal.elegir(d.getFullYear(), d.getMonth(), d.getDate()) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ piezas
     component Pastilla: Rectangle {
         id: p
@@ -544,14 +698,22 @@ Item {
                 Repeater {
                     model: [["auto", "Automático"], ["plantilla", "Con plantilla"]]
                     Pastilla { chica: true; width: px(280); texto: modelData[1]
-                        marcada: (raiz.resultado.modo || "auto") === modelData[0] || raiz.resultado.modo === "ambos"
+                        marcada: raiz.resultado.modo !== "ninguno" && ((raiz.resultado.modo || "auto") === modelData[0]
+                                                                       || raiz.resultado.modo === "ambos")
                         onClic: {
                             var m = raiz.resultado.modo || "auto"
                             var a = m !== "plantilla", p = m !== "auto"
                             if (modelData[0] === "auto") a = !a; else p = !p
-                            if (!a && !p) return
+                            // (5-dic, la persona: «no puedo deseleccionar para no utilizar videos horizontales») los
+                            // dos apagados = sin horizontal (modo «ninguno»), si sale algo más (vertical o plantillas)
                             var r = Object.assign({}, raiz.resultado)
-                            r.modo = a && p ? "ambos" : (a ? "auto" : "plantilla")
+                            if (!a && !p) {
+                                if (m === "ninguno") { a = modelData[0] === "auto"; p = !a }
+                                else if (!raiz.datos.vacio_ok && !(r.v || []).length) return
+                            }
+                            r.modo = a && p ? "ambos" : (a ? "auto" : (p ? "plantilla" : "ninguno"))
+                            if (r.modo === "ninguno") r.h = []
+                            else if (m === "ninguno" && a && !(r.h || []).length) r.h = ["1min"]
                             raiz.resultado = r
                         } }
                 }
@@ -559,14 +721,15 @@ Item {
             Text {
                 visible: (raiz.datos.plantillas || []).length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: raiz.resultado.modo === "ambos" ? "Las dos: el programa edita a tu duración y, además, salen tus plantillas."
+                text: raiz.resultado.modo === "ninguno" ? "Sin tráiler horizontal: sale solo lo vertical."
+                      : raiz.resultado.modo === "ambos" ? "Las dos: el programa edita a tu duración y, además, salen tus plantillas."
                       : (raiz.resultado.modo || "auto") === "plantilla" ? "Sale como tu plantilla: su duración, sus cortes y su música."
                                                                         : "El programa edita solo, a la duración que marques."
                 color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(25)
             }
             // las plantillas (modo «Con plantilla» o «ambos»): portada, nombre, lo que dura y lo que pesa; una o varias
             Flow {
-                visible: (raiz.resultado.modo || "auto") !== "auto"
+                visible: (raiz.resultado.modo || "auto") !== "auto" && raiz.resultado.modo !== "ninguno"
                 width: Math.min(px(980), (px(300) + px(16)) * Math.max(1, (raiz.datos.plantillas || []).length))
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: px(16)
@@ -605,7 +768,12 @@ Item {
                             onClicked: {
                                 var r = Object.assign({}, raiz.resultado)
                                 var l = (r.pl || []).slice(), i = l.indexOf(modelData[0])
-                                if (i >= 0) { if (l.length > 1) l.splice(i, 1) } else l.push(modelData[0])
+                                if (i >= 0) {
+                                    // (5-dic) quitar la última: «Con plantilla» se apaga (sin horizontal si no hay duraciones)
+                                    if (l.length > 1) l.splice(i, 1)
+                                    else if (r.modo === "ambos") { l.splice(i, 1); r.modo = "auto" }
+                                    else if (raiz.datos.vacio_ok || (r.v || []).length) { l.splice(i, 1); r.modo = "ninguno"; r.h = [] }
+                                } else l.push(modelData[0])
                                 r.pl = l
                                 raiz.resultado = r
                             } }
@@ -619,7 +787,7 @@ Item {
                     function (f) { return !raiz.datos.solo || f[0] === raiz.datos.solo })
                 Column {
                     id: filaF
-                    visible: (raiz.resultado.modo || "auto") !== "plantilla"      // (2-dic) también en «ambos»
+                    visible: (raiz.resultado.modo || "auto") !== "plantilla" && raiz.resultado.modo !== "ninguno"
                     readonly property string lista: modelData[0]
                     readonly property int cuantas: (raiz.resultado[lista] || []).length
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -750,6 +918,15 @@ Item {
                     }
                 }
             }
+            // (3-dic, la persona: «un espacio para colocar la fecha del evento, que en los videos pones fechas
+            // equivocadas; al lado del nombre un icono o un cuadro») la fecha que va en los títulos y la tarjeta
+            // (resultado.fecha = AAAA-MM-DD; vacía = la del material)
+            Row {
+            width: parent.width
+            spacing: px(18)
+            Column {
+            spacing: px(22)
+            width: fn.width - fecha.width - px(18)
             Text {
                 text: fn.yo.rotulo
                 color: Qt.rgba(1, 1, 1, 0.62); font.family: raiz.familia; font.pixelSize: px(26)
@@ -774,11 +951,87 @@ Item {
                     onTextEdited: { var r = Object.assign({}, raiz.resultado)   /* una copia: el mismo objeto no avisa del cambio */; r.nombre = text; raiz.resultado = r }
                     Keys.onReturnPressed: raiz.cerrar(raiz.primario)
                     Keys.onEscapePressed: raiz.cerrar(raiz.esc)
+                    KeyNavigation.tab: campoF
                     Component.onCompleted: forceActiveFocus()
                     Text { visible: !campo.text; anchors.verticalCenter: parent.verticalCenter
                         text: "Por ejemplo: " + fn.yo.ejemplo; color: Qt.rgba(1, 1, 1, 0.35)
                         font.family: raiz.familia; font.pixelSize: px(36) }
                 }
+            }
+            }
+            Column {
+                id: fecha
+                spacing: px(22)
+                width: px(330)
+                readonly property string iso: {
+                    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(campoF.text).replace(/\s+/g, ""))
+                    if (!m) return ""
+                    var d = parseInt(m[1], 10), me = parseInt(m[2], 10), a = parseInt(m[3], 10)
+                    var f = new Date(a, me - 1, d)
+                    if (a < 1990 || a > 2100 || f.getFullYear() !== a || f.getMonth() !== me - 1 || f.getDate() !== d) return ""
+                    return a + "-" + (me < 10 ? "0" : "") + me + "-" + (d < 10 ? "0" : "") + d
+                }
+                readonly property bool mala: campoF.text.replace(/[\s\/_]/g, "").length > 0 && iso === ""
+                function deIso(t) {
+                    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(t || ""))
+                    return m ? m[3] + "/" + m[2] + "/" + m[1] : ""
+                }
+                Text {
+                    text: "Fecha del evento"
+                    color: Qt.rgba(1, 1, 1, 0.62); font.family: raiz.familia; font.pixelSize: px(26)
+                    leftPadding: px(8)
+                }
+                Rectangle {
+                    id: cuadroF
+                    objectName: "cuadroFecha"
+                    width: parent.width; height: px(96)
+                    radius: px(28)
+                    function alCerrar() { campoF.forceActiveFocus() }
+                    function abrirCal() {
+                        cal.abrir(cuadroF, fecha.iso, function (iso) {
+                            campoF.text = fecha.deIso(iso)
+                            var r = Object.assign({}, raiz.resultado); r.fecha = iso; r.fecha_mala = false; raiz.resultado = r
+                        })
+                    }
+                    color: Qt.rgba(1, 1, 1, campoF.activeFocus || cal.abierta ? 0.06 : 0.04)
+                    border.width: Math.max(1, px(2))
+                    border.color: fecha.mala && !campoF.activeFocus ? "#E06C5A" : campoF.activeFocus || cal.abierta ? "#E2B04F" : Qt.rgba(1, 1, 1, 0.18)
+                    Behavior on border.color { ColorAnimation { duration: 180 } }
+                    Behavior on color { ColorAnimation { duration: 180 } }
+                    Image {
+                        id: iconoCal
+                        anchors.left: parent.left; anchors.leftMargin: px(26)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: px(36); height: width; smooth: true
+                        source: "image://icono/calendario/" + (fecha.iso ? "E2B04F" : "9A9A9A") + "/" + Math.round(width)
+                        sourceSize: Qt.size(width * 2, height * 2)
+                        scale: fecha.iso ? 1 : 0.9
+                        Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
+                    }
+                    TextInput {
+                        id: campoF
+                        anchors.left: iconoCal.right; anchors.leftMargin: px(16)
+                        anchors.right: parent.right; anchors.rightMargin: px(20)
+                        anchors.top: parent.top; anchors.bottom: parent.bottom
+                        verticalAlignment: TextInput.AlignVCenter
+                        inputMask: "99/99/9999;_"
+                        text: fecha.deIso(raiz.datos.fecha)
+                        color: "white"; selectionColor: "#E2B04F"; selectedTextColor: "#1A1407"
+                        font.family: raiz.familia; font.pixelSize: px(34)
+                        clip: true
+                        onTextEdited: { var r = Object.assign({}, raiz.resultado); r.fecha = fecha.iso; r.fecha_mala = fecha.mala; raiz.resultado = r }
+                        Keys.onReturnPressed: raiz.cerrar(raiz.primario)
+                        Keys.onEscapePressed: raiz.cerrar(raiz.esc)
+                        KeyNavigation.backtab: campo
+                        Keys.onDownPressed: cuadroF.abrirCal()
+                    }
+                    MouseArea {             // (3-dic) clic: el calendario (y el cuadro queda listo para escribir)
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onPressed: function (m) { campoF.forceActiveFocus(); cuadroF.abrirCal(); m.accepted = true }
+                    }
+                }
+            }
             }
             Row {                 // cómo se llamará el video (rutas.nombre_entrega)
                 spacing: px(12); leftPadding: px(8)
@@ -805,11 +1058,75 @@ Item {
         Column {
             id: fp
             spacing: px(18)
-            readonly property var lista: raiz.datos.videos || []
-            readonly property var eleg: raiz.resultado.elegidos || []
-            function poner(l) { var r = Object.assign({}, raiz.resultado); r.elegidos = l; raiz.resultado = r }
+            // (3-dic, la persona: «un botón de plantilla de boda o XV») datos.categorias = [[clave, texto, cuántas]]:
+            // arriba se elige el tipo y abajo solo salen las suyas (videos[i][4] = su tipo). resultado.categoria
+            readonly property var cats: raiz.datos.categorias || []
+            readonly property string cat: raiz.resultado.categoria || raiz.datos.categoria || ""
+            readonly property var lista: (raiz.datos.videos || []).filter(function (x) {
+                return !fp.cat || !x[4] || x[4] === fp.cat })
+            readonly property var eleg: (raiz.resultado.elegidos || []).filter(function (n) {
+                return fp.lista.some(function (x) { return x[0] === n }) })
+            // las marcadas del OTRO tipo se quedan como estaban
+            function poner(l) {
+                var otras = (raiz.resultado.elegidos || []).filter(function (n) {
+                    return !fp.lista.some(function (x) { return x[0] === n }) })
+                var r = Object.assign({}, raiz.resultado); r.elegidos = otras.concat(l); raiz.resultado = r
+            }
+            function ponerCat(c) { var r = Object.assign({}, raiz.resultado); r.categoria = c; raiz.resultado = r }
+            Item {                                       // Boda | XV años: la pastilla dorada se desliza a la elegida
+                visible: fp.cats.length > 1
+                width: parent.width; height: visible ? px(84) : 0
+                Rectangle {
+                    id: segCat
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: filaCat.width + px(12); height: px(76); radius: height / 2
+                    color: Qt.rgba(1, 1, 1, 0.05); border.width: Math.max(1, px(2)); border.color: Qt.rgba(1, 1, 1, 0.14)
+                    Rectangle {
+                        id: marcaCat
+                        readonly property Item el: {
+                            for (var i = 0; i < repCat.count; i++) { var it = repCat.itemAt(i); if (it && it.clave === fp.cat) return it }
+                            return repCat.count ? repCat.itemAt(0) : null
+                        }
+                        x: el ? el.x + px(6) : 0; y: px(6); width: el ? el.width : 0; height: parent.height - px(12)
+                        radius: height / 2; color: "#E2B04F"
+                        Behavior on x { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
+                        Behavior on width { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                    }
+                    Row {
+                        id: filaCat
+                        x: px(6); anchors.verticalCenter: parent.verticalCenter
+                        Repeater {
+                            id: repCat
+                            model: fp.cats
+                            Item {
+                                readonly property string clave: modelData[0]
+                                readonly property bool sel: clave === fp.cat
+                                width: tCat.implicitWidth + px(64); height: px(64)
+                                Text {
+                                    id: tCat; anchors.centerIn: parent
+                                    text: modelData[1] + "  ·  " + modelData[2]
+                                    color: parent.sel ? "#1A1407" : (zCat.containsMouse ? "white" : "#B9C2C6")
+                                    Behavior on color { ColorAnimation { duration: 180 } }
+                                    font.family: raiz.familia; font.pixelSize: px(30); font.weight: Font.DemiBold
+                                }
+                                MouseArea { id: zCat; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: fp.ponerCat(parent.clave) }
+                            }
+                        }
+                    }
+                }
+            }
+            Text {                                       // un tipo sin plantillas todavía
+                visible: fp.lista.length === 0
+                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                text: "Todavía no tienes plantillas de " + (fp.cat === "xv" ? "XV años" : "boda") +
+                      ": pulsa «Agregar otra» y la que subas queda en este tipo."
+                color: "#B9C2C6"; font.family: raiz.familia; font.pixelSize: px(28)
+                topPadding: px(30); bottomPadding: px(30)
+            }
             Item {
-                width: parent.width; height: px(64)
+                visible: fp.lista.length > 0
+                width: parent.width; height: visible ? px(64) : 0
                 Row {
                     anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
                     Rectangle { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width; radius: width / 2
@@ -828,6 +1145,7 @@ Item {
             }
             Flickable {
                 id: rueda
+                visible: fp.lista.length > 0
                 width: parent.width
                 readonly property real sep: px(18)
                 readonly property int columnas: Math.max(3, Math.min(7, Math.floor((width + sep) / (px(176) + sep))))

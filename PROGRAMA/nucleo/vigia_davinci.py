@@ -107,7 +107,7 @@ def _pids():
     try:
         if os.name == "nt":
             r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/FO", "CSV", "/NH"],
-                               capture_output=True, text=True, timeout=10, creationflags=rutas.SIN_VENTANA)
+                               capture_output=True, text=True, errors="replace", timeout=10, creationflags=rutas.SIN_VENTANA)
             out = []
             for l in r.stdout.splitlines():
                 p = l.strip().strip('"').split('","')
@@ -115,7 +115,7 @@ def _pids():
                     out.append(int(p[1]))
             return out
         r = subprocess.run(["pgrep", "-f", "DaVinci Resolve.app/Contents/MacOS/Resolve"], capture_output=True,
-                           text=True, timeout=10)
+                           text=True, errors="replace", timeout=10)
         return [int(x) for x in r.stdout.split() if x.isdigit()]
     except Exception:
         return []

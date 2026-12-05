@@ -20,7 +20,7 @@ function Foto($n) {
 $os = Get-CimInstance Win32_OperatingSystem
 "equipo: $($os.Caption) $($os.Version) · $env:PROCESSOR_ARCHITECTURE · usuario $env:USERNAME · idioma $((Get-Culture).Name)" |
     Tee-Object -FilePath "$SAL\resultado.txt" -Append
-$REL = "https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest/download"
+$REL = "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download"
 $man = Invoke-RestMethod "$REL/version.json"
 $ver = $man.estable.version
 $exe = Join-Path $env:TEMP "Actualizar_Trailer_automatico_$ver.exe"

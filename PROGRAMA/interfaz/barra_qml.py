@@ -271,11 +271,13 @@ class VersionesQML:
     def __init__(self, vista):
         self._v = vista
         self.filas = {}
+        self.nombres = {}                        # (5-dic) etiqueta -> nombre de entrega («TRAILER FINAL ANA (1 MIN)»)
         self.b_cancelar = _BotonQML(self)
 
     def _enviar(self):
         self._v.raiz.setProperty("versiones", [{"etq": e, "estado": f.estado, "texto": f.texto, "pct": f.pct,
-                                                "detalle": f.detalle, "hora": f.hora, "ruta": bool(f.ruta)}
+                                                "detalle": f.detalle, "hora": f.hora, "ruta": bool(f.ruta),
+                                                "nombre": self.nombres.get(e, "")}
                                                for e, f in self.filas.items()])
 
     def poner_ruta(self, etiqueta, ruta):
@@ -289,6 +291,13 @@ class VersionesQML:
     def ruta(self, etiqueta):
         f = self.filas.get(etiqueta)
         return f.ruta if f is not None else ""
+
+    def poner_nombres(self, nombres):
+        """(5-dic) {version: «TRAILER FINAL ANA (1 MIN)»}: el nombre con que sale cada video. Solo manda si cambió."""
+        nombres = dict(nombres or {})
+        if nombres != self.nombres:
+            self.nombres = nombres
+            self._enviar()
 
     def poner_horas(self, horas):
         """(2-dic) {version: «sale ~11:44»}: cuando sale cada video del render. Solo manda si cambio algo."""
@@ -357,6 +366,7 @@ class TrabajoQML:
         self.versiones._enviar()
 
     def entrar(self):
+        self.raiz.setProperty("ventanaVista", True)
         self.raiz.entrar()
         QTimer.singleShot(0, self._alto)
 
@@ -397,6 +407,7 @@ class TrabajoQML:
         """Trabajando, la pieza ocupa toda la pagina (crece con ella); si no, su alto de siempre."""
         from PySide6.QtWidgets import QSizePolicy
         self._pagina = bool(si)
+        self.raiz.setProperty("enPagina", bool(si))   # (5-dic) fuera de la página, Trabajo.qml no mueve nada
         q = self.widget
         if si:
             q.setMinimumHeight(0)
@@ -544,7 +555,11 @@ class PaginaQML:
             self.raiz.soltado.connect(lambda urls: soltar([QUrl(u).toLocalFile() for u in urls]))
         self._ultimo = None
         self.k, self.encaja, self._c = 1.0, False, None    # encajar(): cuánto se encogió; _c = alto / escala
-        self.raiz.implicitHeightChanged.connect(self._alto)
+        # (4-dic, VISTO con los avisos de Qt en el registro: «Binding loop detected for property implicitHeight / alto /
+        # y» en Tráilers y Plantillas) _alto pone altoZona, que vuelve a mover implicitHeight DENTRO de su propio aviso:
+        # se hace al terminar el aviso, una vez aunque lleguen varios
+        self._alto_pedido = False
+        self.raiz.implicitHeightChanged.connect(self._alto_luego)
         self.t = QTimer(self.widget, interval=400)
         self.t.timeout.connect(self.sincronizar)
         self.t.start()
@@ -555,6 +570,13 @@ class PaginaQML:
         f = self.acciones.get(nombre)
         if f is None:
             return
+        # (2-dic, VISTO en el registro: «'QJSValue' object is not subscriptable» al tocar un interruptor de Ajustes) lo
+        # que manda QML como objeto JS llega a Python como QJSValue: se pasa a dict/list de Python
+        if hasattr(valor, "toVariant"):
+            try:
+                valor = valor.toVariant()
+            except Exception:
+                pass
         try:                                        # despues del clic: lo que abre popups no corre dentro de QML
             QTimer.singleShot(0, lambda: (f(valor), self.sincronizar(forzar=True)))
         except Exception:
@@ -632,6 +654,15 @@ class PaginaQML:
         # alto de ahora de la zona, así que no se encoge en cada vuelta)
         resto = max(0, zona.widget().minimumSizeHint().height() - q.height())
         return max(0, zona.viewport().height() - resto - 1)
+
+    def _alto_luego(self):
+        if not self._alto_pedido:
+            self._alto_pedido = True
+            QTimer.singleShot(0, self._alto_ya)
+
+    def _alto_ya(self):
+        self._alto_pedido = False
+        self._alto()
 
     def _alto(self):
         if self.raiz.property("altoZona") is not None:

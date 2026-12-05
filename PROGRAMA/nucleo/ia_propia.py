@@ -300,7 +300,8 @@ def _bajar_url(url, ruta, tam, av):
                 cab = {"User-Agent": "TrailerAutomatico"}
                 if hay:
                     cab["Range"] = "bytes=%d-" % hay
-                origen_f = urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=60)
+                origen_f = urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=60,
+                                                  context=rutas.contexto_ssl() if url.startswith("https:") else None)
                 desde = hay if getattr(origen_f, "status", 200) == 206 else 0
             with origen_f, open(ruta, "r+b" if desde and os.path.exists(ruta) else "wb") as dest:
                 if desde != hay:                     # el servidor no siguio: de cero

@@ -40,7 +40,7 @@ def es_hlg(ruta):
             return _ES[k]
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                            "stream=color_transfer", "-of", "csv=p=0", ruta], capture_output=True, text=True,
+                            "stream=color_transfer", "-of", "csv=p=0", ruta], capture_output=True, text=True, errors="replace",
                            timeout=30, creationflags=rutas.SIN_VENTANA)
         si = r.stdout.strip().lower().startswith("arib-std-b67")
     except Exception:

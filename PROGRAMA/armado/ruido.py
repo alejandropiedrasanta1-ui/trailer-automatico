@@ -113,9 +113,13 @@ DRX_DESDE = 1
 # planos un poco blandos (build_trailers.plano_blando); en los demás queda APAGADO (DaVinci no lo calcula al renderizar)
 # con la etiqueta «2 NITIDEZ (no hace falta)» (se prende a mano en DaVinci; «Nitidez» de Ajustes no lo toca).
 # TRAILER_RUIDO_TODAS=1 vuelve a ponerlo todo en todas.
+# (3-dic, MEDIDO en DaVinci con el 3 min del XV 21-nov: 20 s en 37-42 s con la Reducción de ruido de DaVinci y 6 s sin
+# ella; la intro 59,5 -> 13 s: es el 80-85 % del render; a 100 % en una toma de noche, sin ella apenas más grano en la
+# ropa oscura) la persona eligió «Only very noisy (N4+)»: el ajuste de DaVinci solo desde N4 (XV 3 %, boda 14-nov 14 %
+# de las tomas); N1-N3 llevan el DCTL liviano del programa (siguen con reducción de ruido).
 SOLO_DONDE_HACE_FALTA = os.environ.get("TRAILER_RUIDO_TODAS") != "1"
 if SOLO_DONDE_HACE_FALTA:
-    DRX_DESDE = 2
+    DRX_DESDE = 4
 ETIQUETA_SIN_NITIDEZ = "2 NITIDEZ (no hace falta)"
 # (1.9.6, «como la foto del evento, con esa claridad y nitidez») las variantes «nítidas» (plantilla del tráiler)
 NITIDO_X, NITIDO_TOPE_X, CLARIDAD_NITIDO = 1.0, 1.0, 0.45   # (26-nov) la nitidez ya no se multiplica en las plantillas

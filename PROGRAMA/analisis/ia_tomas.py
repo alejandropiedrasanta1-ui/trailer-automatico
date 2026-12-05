@@ -169,6 +169,10 @@ def falta(d):
     # (1.9.28) sin «gente» (de CLIP) o mirado sin SigLIP 2 y ahora esta: se vuelve a mirar
     if "gente" not in x and con_clip():
         return True
+    # (2-dic, VISTO al rearmar la boda 14-nov: sus huellas ya no estaban en huellas_tomas.json y variar_por_imagen no
+    # podía ver que el vestido colgado salía 9 veces) mirado, pero sin su huella guardada: se vuelve a mirar
+    if con_clip() and d.get("ruta") and not _tiene_huella(d["ruta"]):
+        return True
     return not x.get("sig") and os.environ.get("TRAILER_SIGLIP") != "0" and _siglip_snapshot() is not None         and con_clip()
 
 
@@ -229,6 +233,8 @@ def _arrancar_ya(log=None):
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
                               "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
                              + (["--cpu"] if CLIP_CPU else []) + (["--siglip", sig] if sig else [])
+                             # (3-dic) sin NVIDIA: la huella por ONNX Runtime (DirectML o el procesador), aqui el .onnx
+                             + ["--onnx", os.path.join(__import__("ia_propia").CARPETA, "onnx")]
                              + (["--wavlm", wav] if wav else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
@@ -248,6 +254,7 @@ def _arrancar_ya(log=None):
         listo = json.loads(r.get("linea") or "{}")
         ok = listo.get("listo")
         _m["siglip"] = bool(listo.get("siglip"))
+        _m["onnx"] = listo.get("onnx")                      # (3-dic) DmlExecutionProvider / CPUExecutionProvider
     except ValueError:
         ok = False
     if not ok:
@@ -394,12 +401,12 @@ def _suave(p, logit=100.0):
 def _emo_sesion():
     with _candado:
         if "s" not in _emo_ses:
-            import onnxruntime as ort
-            op = ort.SessionOptions()
-            op.log_severity_level = 3
-            op.intra_op_num_threads = 1
-            _emo_ses["s"] = ort.InferenceSession(_modelo(EMO_MODELO), op, providers=["CPUExecutionProvider"])
+            import rendimiento
+            _emo_ses["s"] = rendimiento.sesion_onnx(_modelo(EMO_MODELO), 1, HILOS)     # (4-dic) DirectML si rinde
         return _emo_ses["s"]
+
+
+EMO_CARA_MIN = 0.04             # (3-dic) alto mínimo de la cara (parte del cuadro) para medir su emoción
 
 
 def emocion_de(img):
@@ -416,7 +423,9 @@ def emocion_de(img):
         m = 0.12 * max(cw, ch)
         x0, y0 = max(0, int(x - m)), max(0, int(y - m))
         x1, y1 = min(w, int(x + cw + m)), min(h, int(y + ch + m))
-        if x1 - x0 < 24 or y1 - y0 < 24:
+        # (3-dic, MEDIDO en la boda 14-nov: emoción 0,98-1,00 en tomas de invitados lejos y en una foto impresa sobre
+        # la mesa) caras de menos del EMO_CARA_MIN del alto no dicen nada: fuera
+        if x1 - x0 < 24 or y1 - y0 < 24 or ch < EMO_CARA_MIN * h:
             continue
         c = np.asarray(Image.fromarray(img[y0:y1, x0:x1]).resize((224, 224), Image.BILINEAR), np.float32) / 255.0
         c = (c - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)
@@ -523,9 +532,45 @@ def leer_huellas():
     return out
 
 
+class _CandadoArchivo:
+    """(3-dic) Candado ENTRE PROCESOS para huellas_tomas.json. VISTO en la boda 14-nov: el preanálisis (ventana) y el
+    armado (otro proceso) guardaban a la vez: cada uno leía, agregaba lo suyo y escribía, y el último borraba lo del otro
+    (64 de 87 tomas sin huella: sin ellas no hay variedad por imagen ni se ve el piso). Un archivo .lock creado en
+    exclusiva; uno de más de 60 s es de un proceso que murió."""
+    def __init__(self, ruta, espera=20.0):
+        self.ruta, self.espera, self.fd = ruta + ".lock", espera, None
+
+    def __enter__(self):
+        fin = time.time() + self.espera
+        while True:
+            try:
+                self.fd = os.open(self.ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - os.path.getmtime(self.ruta) > 60:
+                        os.remove(self.ruta)
+                        continue
+                except OSError:
+                    pass
+                if time.time() > fin:
+                    return self                  # no se espera para siempre: se guarda igual
+                time.sleep(0.1)
+            except OSError:
+                return self
+
+    def __exit__(self, *a):
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+                os.remove(self.ruta)
+            except OSError:
+                pass
+
+
 def _guardar_huellas(nuevas):
     import numpy as np
-    with _candado_huellas:
+    with _candado_huellas, _CandadoArchivo(_huellas_ruta()):
         try:
             with open(_huellas_ruta(), encoding="utf-8") as f:
                 j = json.load(f)
@@ -546,6 +591,28 @@ def _guardar_huellas(nuevas):
 
 def _clave(ruta):
     return "%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
+
+
+_CLAVES_HUELLAS = {"mtime": None, "claves": frozenset()}
+
+
+def _tiene_huella(ruta):
+    """(2-dic) ¿Está la huella de CLIP de este archivo en huellas_tomas.json? (las claves se leen una vez por cambio)."""
+    try:
+        mt = os.path.getmtime(_huellas_ruta())
+    except OSError:
+        return False
+    if _CLAVES_HUELLAS["mtime"] != mt:
+        try:
+            with open(_huellas_ruta(), encoding="utf-8") as f:
+                _CLAVES_HUELLAS["claves"] = frozenset((json.load(f).get("h") or {}).keys())
+        except Exception:
+            _CLAVES_HUELLAS["claves"] = frozenset()
+        _CLAVES_HUELLAS["mtime"] = mt
+    try:
+        return _clave(ruta) in _CLAVES_HUELLAS["claves"]
+    except OSError:
+        return True                              # no se puede leer el archivo: no se pide otra vez
 
 
 # ----------------------------------------------------------------------------------------------- el analisis
@@ -607,11 +674,17 @@ def analizar(tomas, log=print):
     emo = con_emocion()
     if not clip and not emo:
         return 0
+    global PASO, MAX_CUADROS
+    if clip and CLIP_CPU and _m.get("onnx") == "DmlExecutionProvider":
+        # (4-dic) el liviano miraba un cuadro cada 8 s porque CLIP iba en el procesador (~0,7 s por cuadro); con DirectML
+        # va en la tarjeta (0,04 s): lo mismo que el liviano con NVIDIA
+        PASO, MAX_CUADROS = min(PASO, 4.0), max(MAX_CUADROS, 120)
     t0 = dicho = time.time()
     nv = sum(1 for d in faltan if d.get("tipo") != "foto")
-    log("IA de las tomas: %s en %d videos y %d fotos…" % (
+    donde = {"DmlExecutionProvider": " con la tarjeta (DirectML)", "CPUExecutionProvider": " en el procesador (ONNX)"}
+    log("IA de las tomas: %s en %d videos y %d fotos%s…" % (
         " y ".join(x for x, s in (("belleza y momentos clave (CLIP)", clip), ("emoción en las caras", emo)) if s),
-        nv, len(faltan) - nv))
+        nv, len(faltan) - nv, donde.get(_m.get("onnx"), "") if clip else ""))
     huellas, hechos = {}, 0
 
     def uno(d):

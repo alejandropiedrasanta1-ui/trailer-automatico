@@ -52,7 +52,7 @@ jobs:
       - name: Bajar el .dmg publicado
         run: |
           echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string)"
-          URL=$(curl -sL https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest/download/version.json \
+          URL=$(curl -sL https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json \
             | python3 -c 'import json,sys; a=json.load(sys.stdin)["estable"]["archivos"]; print(a["${{ matrix.dmg == 'Intel' && 'mac_x86_64' || 'mac_arm64' }}"]["url"])')
           mkdir -p "3 INSTALADORES/Mac"
           curl -sL "$URL" -o "3 INSTALADORES/Mac/$(basename "$URL")"

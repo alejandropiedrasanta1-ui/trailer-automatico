@@ -33,7 +33,8 @@ import rutas
 # «Analizar» de Material iban en un hilo de la ventana: MEDIDO (scratch liviano/gil_analisis.py, muestra de 43 archivos,
 # 130 s) el hilo de la ventana tuvo 31 huecos de más de 50 ms, 5 de más de 250 ms y uno de 764 ms (el análisis no suelta
 # el candado de Python mientras guarda, ordena o mide). En su proceso, la ventana ya no lo nota.
-FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla", "plantillas_al_dia")
+FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla", "plantillas_al_dia",
+             "plan_ventana")
 ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
 # (2-dic) el hijo manda ("latido",) cada LATIDO_S desde un hilo suyo: si una llamada a DaVinci se queda sin volver,
 # tiene el candado de Python y el latido se calla. La ventana (trailer_xv._revisar_senal) lo corta y sigue donde iba
@@ -213,8 +214,8 @@ def hijo(direccion):
     try:
         import faulthandler                          # si DaVinci tumba este Python, queda la pila (fallo_nativo.log)
         os.makedirs(os.path.dirname(rutas.REGISTRO), exist_ok=True)
-        faulthandler.enable(open(os.path.join(os.path.dirname(rutas.REGISTRO), "fallo_nativo.log"), "a",
-                                 encoding="utf-8"), all_threads=True)
+        import registro                              # (4-dic) con su cabecera: fecha, versión, «trabajo», pid
+        faulthandler.enable(registro.abrir_fallo_nativo("trabajo"), all_threads=True)
     except Exception:
         pass
     if sys.stdout is None:
@@ -251,7 +252,10 @@ def hijo(direccion):
                                                                                    a.exc_traceback)
     _, nombre, op = conn.recv()
     # (2-dic) la puesta al día de las plantillas al abrir, igual: es de fondo y no debe frenar a la persona ni al render
-    if nombre in ("analizar_aparte", "plantillas_al_dia") and os.name == "nt":
+    if nombre == "plan_ventana":             # (5-dic) «Qué entra al video» es una vista: sin arrancar la IA grande
+        os.environ["TRAILER_PLAN_VISTA"] = "1"
+    # (5-dic, la persona: «consume el 100 de cpu y no avanza y va todo trabado») «Qué entra al video», también abajo
+    if nombre in ("analizar_aparte", "plantillas_al_dia", "plan_ventana") and os.name == "nt":
         # (30-nov) el análisis corre mientras la persona usa la ventana (escribe el nombre, elige versiones): TODO este
         # proceso y lo que lance (ffmpeg, la IA) por debajo de lo normal. Con el equipo libre tarda lo mismo; con la
         # persona trabajando, ella pasa primero. (El armado sigue con su prioridad: liberar.prioridad.)
@@ -265,6 +269,19 @@ def hijo(direccion):
             rendimiento._hijos_abajo()
         except Exception:
             pass
+    elif nombre in ("analizar_aparte", "plantillas_al_dia", "plan_ventana"):
+        try:
+            os.nice(5)                           # (4-dic) en Mac igual: este proceso y sus hijos (lo heredan) por debajo
+        except (AttributeError, OSError):
+            pass
+    # (5-dic, mejoras 10-12) en cualquier trabajo aparte: si la persona usa la PC, lo pesado del programa le deja
+    # núcleos rápidos libres y lee el disco en prioridad baja (rendimiento.cortesia). Lo de fondo, disco bajo siempre
+    try:
+        import rendimiento
+        rendimiento.cortesia(disco_siempre_bajo=nombre in ("analizar_aparte", "plantillas_al_dia", "plan_ventana"),
+                             log=registro.info)
+    except Exception:
+        pass
 
     def oir():                                       # «Cancelar» o la ventana cerrada: se para en el siguiente aviso
         while True:

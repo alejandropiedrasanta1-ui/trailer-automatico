@@ -140,7 +140,7 @@ def revisar_video(ruta, log=None):
     try:
         j = json.loads(subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
-             "-of", "json", ruta], capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA).stdout)
+             "-of", "json", ruta], capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA).stdout)
         w0, h0 = int(j["streams"][0]["width"]), int(j["streams"][0]["height"])
         dur = float(j["format"]["duration"])
     except Exception:

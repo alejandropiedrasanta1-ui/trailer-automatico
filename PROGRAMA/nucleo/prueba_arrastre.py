@@ -460,7 +460,8 @@ class Guion:
         try:
             import registro
             registro.info("Prueba de arrastre: %s" % ("bien" if not self.mal else "con fallas"))
-        except Exception:
+            registro.fin_normal()                   # (4-dic, revision) el registro va en su hilo: al disco ANTES de
+        except Exception:                           # TerminateProcess / os._exit (atexit no corre)
             pass
         sys.stdout.flush()
         if os.name == "nt":                         # sin descargar las DLL (os._exit con hilos de Qt vivos da un fallo al salir)

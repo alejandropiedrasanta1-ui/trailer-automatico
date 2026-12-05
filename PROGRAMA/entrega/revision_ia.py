@@ -37,7 +37,7 @@ NOTA_IMAGEN = ("Aquí el video se queda en negro o congelado (un hueco en la lí
 
 def _duracion(ruta):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", ruta],
-                       capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                       capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
     try:
         return float(json.loads(r.stdout)["format"]["duration"])
     except Exception:
@@ -297,8 +297,14 @@ def revisar_varios(rutas_, log=print, vistos=None):
     maximo = CUADROS_MAX
     pedidos, cuantos, saltados, todos = repartir(maximo)
     if pedidos and not vision_ia.en_gpu():
-        maximo = CUADROS_SIN_GPU                                         # DaVinci llenando la GPU: una muestra
+        # (3-dic, la persona: «analiza cuál IA no sirve y descártala, consume recursos y no hace nada»; MEDIDO en su
+        # registro: fuera de la GPU, 13-23 s POR CUADRO en el procesador, todos los núcleos llenos —Windows trabado—
+        # para revisar 2-4 cuadros que ya se habían visto al analizar) sin la GPU no se pregunta: lo visto al analizar
+        # y la revisión técnica (negros, congelados, audio) siguen
+        log("Revisión con IA: el modelo no cabe en la tarjeta (%s): queda lo visto al analizar." % vision_ia.quien_ocupa())
+        maximo = CUADROS_SIN_GPU
         pedidos, cuantos, saltados, todos = repartir(maximo)
+        pedidos, cuantos = [], {r: 0 for r in rutas_}        # (la búsqueda de tomas al revés, barata, sigue)
 
     cuadros = _Cuadros()
 
@@ -312,7 +318,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
         except Exception:
             return ruta, t, ""
     malos = {r: [] for r in rutas_}
-    with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+    with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
         for ruta, t, motivo in ex.map(uno, pedidos):
             if motivo:
                 malos[ruta].append((t, motivo))
@@ -322,7 +328,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
     pedir = [(r, t2) for (r, _t), t2 in otra.items() if t2 is not None]
     if pedir:
         segunda = set()
-        with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+        with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
             for ruta, t2, motivo in ex.map(uno, pedir):
                 if motivo:
                     segunda.add((ruta, t2))

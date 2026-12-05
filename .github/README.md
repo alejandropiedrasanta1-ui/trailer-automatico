@@ -53,7 +53,7 @@ Nunca se borra ni se mueve tu material: se usa donde está.
 ## Instalar
 
 1. Descarga el instalador de la última versión en
-   [**Versiones**](https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest).
+   [**Versiones**](https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest).
 2. Windows: doble clic en el `.exe` (no pide administrador). Mac: abre el `.dmg`.
 3. Activa tu clave **TA-** (se compra en [cinemaproductions.shop](https://cinemaproductions.shop)).
 

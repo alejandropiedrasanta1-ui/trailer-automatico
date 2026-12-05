@@ -162,7 +162,16 @@ def golpes(tl, fps, base, log=print, tramos=None):
             clave_ia = "ia1|%s|%d|%s|%s" % (os.path.basename(ruta), os.path.getsize(ruta), src, dur)
             if clave_ia not in cache:
                 try:
-                    r = musica_ia.analizar(ruta, src, dur)
+                    # (4-dic) la canción entera una vez (guardada) y cada tramo recortado de ahí; un mix largo, por tramo
+                    clave_e = "ia2|%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
+                    ent = cache.get(clave_e)
+                    if ent is None and hasattr(musica_ia, "entera"):
+                        ent = musica_ia.entera(ruta)
+                        if ent:
+                            cache[clave_e] = ent
+                            nuevos = True
+                    r = (musica_ia.tramo(ruta, src, dur, ent) if ent and not ent.get("larga")
+                         else musica_ia.analizar(ruta, src, dur))
                     if r and len(r["golpes"]) >= 8:
                         cache[clave_ia] = r
                         nuevos = True

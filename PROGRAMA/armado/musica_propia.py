@@ -323,6 +323,8 @@ def papel_de(nombre_clip, nombre_pista):
 
 
 FINAL_FUNDIDO_S = 2.0            # (1.8.7) fundido de la ultima cancion al terminar el video
+FINAL_FUNDIDO_LARGO_S = 4.0      # (3-dic) en 15/30: igual que build_trailers.FINAL_NEGRO_LARGO_S
+FINAL_FUNDIDO_CORTO_S = 3.0      # (3-dic) en el de 3 min: igual que build_trailers.FINAL_NEGRO_CORTO_S
 
 
 def _llenar(papel, lista, dur, fps, turno, final=False):
@@ -378,11 +380,169 @@ def _llenar(papel, lista, dur, fps, turno, final=False):
     return out
 
 
-def plan(tl, fps, tipo=None):
+UNA_CANCION_HASTA_S = 90.0       # (2-dic) hasta este largo de video, una sola canción después de la intro
+CARPETA_1MIN = "musica_1min"     # (2-dic) DATOS/musica_1min: la canción que la persona hizo para los videos de 1 min
+
+
+CRUCE_SUAVE_S = 6.0           # (3-dic) dos canciones seguidas (romántica, épica) se cruzan esto, en otra pista libre
+CRUCE_FIESTA_S = 2.5          # en la fiesta, más corto (al golpe)
+CRUCE_NATURAL_S = 4.0         # si la de antes termina sola, la nueva entra sobre su cola esto
+
+
+def _suena(tl, a, b):
+    """¿Suena alguna canción (pistas de MUSICA, no la intro ni la bajada) entre los cuadros a y b?"""
+    if b <= a:
+        return False
+    for t in range(1, tl.GetTrackCount("audio") + 1):
+        n = (tl.GetTrackName("audio", t) or "").upper()
+        if not n.startswith("MUSICA") or "BAJA" in n or "INTRO" in n:
+            continue
+        if any(x.GetStart() < b and x.GetEnd() > a for x in tl.GetItemListInTrack("audio", t) or []):
+            return True
+    return False
+
+
+def _pistas_libres(tl, a, b):
+    """Las pistas de MUSICA (no la intro ni la bajada) sin nada que suene entre los cuadros a y b."""
+    out = []
+    for t in range(1, tl.GetTrackCount("audio") + 1):
+        n = (tl.GetTrackName("audio", t) or "").upper()
+        if not n.startswith("MUSICA") or "BAJA" in n or "INTRO" in n:
+            continue
+        if all(x.GetEnd() <= a or x.GetStart() >= b for x in tl.GetItemListInTrack("audio", t) or []):
+            out.append(t)
+    return out
+
+
+CARPETA_FIESTA = "musica_fiesta"
+CRUCE_S = 4.0                 # (3-dic) la última de piano y la fiesta se cruzan esto (en otra pista): no se nota el cambio
+
+
+def mezcla_fiesta():
+    """(3-dic, la persona: «de 20 minutos al 30 este mix; del 20 para abajo música de boda, piano; haz bien el corte de
+    canciones, que no se note») El mix de fiesta de la persona para el final de 15/30 (el más nuevo de
+    DATOS/musica_fiesta), o None. Tiene dueño: vive en sus datos, nunca en el repositorio ni en el instalador."""
+    d = os.path.join(rutas.DATOS, CARPETA_FIESTA)
+    try:
+        fs = [os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(EXT)]
+    except OSError:
+        return None
+    return max(fs, key=os.path.getmtime) if fs else None
+
+
+def cancion_1min():
+    """(2-dic, la persona: «hice una yo, escúchala y aplícala para el video de un minuto») La canción de los videos de
+    1 min (la más nueva de DATOS/musica_1min), o None. Es de la persona: vive en sus datos, nunca en el repositorio."""
+    d = os.path.join(rutas.DATOS, CARPETA_1MIN)
+    try:
+        fs = [os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(EXT)]
+    except OSError:
+        return None
+    return max(fs, key=os.path.getmtime) if fs else None
+
+
+ECO_DESDE_S = 58.0               # (2-dic, la persona: «fundido en la música con eco… del 58 a 60»)
+
+
+def _con_eco(ruta, largo_s, desde_s=ECO_DESDE_S):
+    """(2-dic) La canción de la persona cortada a `largo_s` (lo que dura el video) que desde `desde_s` entra en un eco
+    que se apaga al final (para el fundido a negro). Se hace una vez (DATOS/musica_1min/_final) y se rehace si cambia la
+    canción o el largo. Si ffmpeg falla, la canción tal cual."""
+    if largo_s - desde_s < 0.5:
+        desde_s = max(0.0, largo_s - 2.0)
+    d = os.path.join(os.path.dirname(ruta), "_final")
+    salida = os.path.join(d, "%s - eco %.1f-%.1f.wav" % (os.path.splitext(os.path.basename(ruta))[0], desde_s, largo_s))
+    try:
+        if os.path.exists(salida) and os.path.getmtime(salida) >= os.path.getmtime(ruta):
+            return salida
+        os.makedirs(d, exist_ok=True)
+        cola = largo_s - desde_s
+        filtro = ("[0:a]atrim=0:%.3f,asetpts=PTS-STARTPTS[a];"
+                  "[0:a]atrim=%.3f:%.3f,asetpts=PTS-STARTPTS,aecho=0.8:0.85:260|520|780:0.55|0.4|0.28,"
+                  "afade=t=out:st=0:d=%.3f:curve=exp[b];[a][b]concat=n=2:v=0:a=1[o]" % (desde_s, desde_s, largo_s, cola))
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", ruta, "-filter_complex", filtro, "-map", "[o]",
+                            "-ar", "48000", salida], capture_output=True, creationflags=rutas.SIN_VENTANA, timeout=120)
+        if r.returncode == 0 and os.path.exists(salida):
+            return salida
+    except Exception:
+        pass
+    return ruta
+
+
+def _plan_1min(todos, tl, fps):
+    """(2-dic) Un video de 1 min con la canción de la persona: suena ELLA SOLA de principio a fin (también donde iba la
+    intro de la plantilla), desde su segundo 0, y acaba en su final natural o con el fundido final. [] si no aplica."""
+    ruta = cancion_1min()
+    if not ruta or not todos:
+        return []
+    try:
+        st = tl.GetStartFrame()
+        largo_s = (tl.GetEndFrame() - st) / float(fps)
+    except Exception:
+        return []
+    if largo_s > UNA_CANCION_HASTA_S:
+        return []
+    ini = min(g["ini"] for g in todos)
+    fin = max(g["fin"] for g in todos)
+    util = medidas(ruta)[1] or 0.0
+    dur = min(fin - ini, int(util * fps)) if util > 0 else fin - ini
+    # (2-dic) termina con eco desde el 58 (junto con el fundido a negro de la imagen: build_trailers.final_a_negro)
+    ruta = _con_eco(ruta, dur / float(fps))
+    primero = min(todos, key=lambda g: (g["ini"], "INTRO" not in g["nombre_pista"]))
+    return [{"pista": primero["pista"], "ini": ini - st, "dur": fin - ini, "papel": "1min", "intro": False,
+             "nombre": primero["nombre"],
+             "trozos": [{"ini": 0, "dur": dur, "ruta": ruta, "desde_s": 0.0, "natural": dur < fin - ini,
+                         "final": True}],
+             "borrar": [(g["pista"], g["nombre"], g["ini"], g["fin"]) for g in todos]}]
+DOS_CANCIONES_HASTA_S = 240.0    # y hasta este, como mucho dos
+
+
+def _unir_cortos(todos, tl, fps):
+    """(2-dic, la persona: «en el video de 1 y 3 minutos mejora la música» —en los horizontales—; VISTO: el de 1 min
+    cambiaba 3 canciones en 60 s y el de 3 min 4: una por cada trozo de canción de la plantilla) En los cortos los
+    trozos de canción (sin la intro) se unen: 1 tramo en el de 1 min, 2 en el de 3 (la frontera donde la plantilla
+    cambia de papel —romántica -> fiesta— o la más cercana a la mitad). El tramo unido borra lo de todas sus pistas."""
+    try:
+        largo_s = (tl.GetEndFrame() - tl.GetStartFrame()) / float(fps)
+    except Exception:
+        return todos
+    # (2-dic, la persona sobre el de 1 min con una sola canción: «es muy simple»; ahora suena SU canción, _plan_1min)
+    # sin ella, el de 1 min queda con las canciones de la plantilla, sin unir
+    maximo = 0 if largo_s <= UNA_CANCION_HASTA_S else 2 if largo_s <= DOS_CANCIONES_HASTA_S else 0
+    cuerpo = sorted((g for g in todos if "INTRO" not in g["nombre_pista"]), key=lambda g: g["ini"])
+    if not maximo or len(cuerpo) <= maximo:
+        return todos
+    grupos = [[g] for g in cuerpo]
+    while len(grupos) > maximo:
+        # se une la frontera menos importante: primero donde no cambia el papel, luego la más lejos de la mitad
+        mitad = (cuerpo[0]["ini"] + cuerpo[-1]["fin"]) / 2.0
+        mejor, k_mejor = None, 0
+        for k in range(len(grupos) - 1):
+            a, b = grupos[k][-1], grupos[k + 1][0]
+            cambia = papel_de(a["nombre"], a["nombre_pista"]) != papel_de(b["nombre"], b["nombre_pista"])
+            nota = (1 if cambia else 0, -abs(b["ini"] - mitad))
+            if mejor is None or nota < mejor:
+                mejor, k_mejor = nota, k
+        grupos[k_mejor:k_mejor + 2] = [grupos[k_mejor] + grupos[k_mejor + 1]]
+    unidos = []
+    for gs in grupos:
+        largo = max(gs, key=lambda g: g["fin"] - g["ini"])     # el papel del trozo más largo manda
+        unidos.append({"nombre": largo["nombre"], "ini": gs[0]["ini"], "fin": gs[-1]["fin"], "pista": gs[0]["pista"],
+                       "nombre_pista": gs[0]["nombre_pista"],
+                       "borrar": [(g["pista"], g["nombre"], g["ini"], g["fin"]) for g in gs]})
+    return [g for g in todos if "INTRO" in g["nombre_pista"]] + unidos
+
+
+def plan(tl, fps, tipo=None, fin_f=None, seccion=None):
     """Que cancion de la linea se cambia por cuales: [{pista, ini (cuadros desde el inicio), dur, papel, intro, nombre,
-    trozos}]. Los trozos seguidos de una misma cancion (la intro viene partida) cuentan como un solo tramo."""
+    trozos}]. Los trozos seguidos de una misma cancion (la intro viene partida) cuentan como un solo tramo.
+    (3-dic) fin_f: el video largo se ACORTÓ a fin_f cuadros (build_trailers.acortar_largo): lo que empieza después no
+    va y la canción que cruza ese punto se llena solo hasta ahí (es la última: se apaga suave).
+    (3-dic, la persona: «una música suavecita, elegante, y a partir del minuto 20 el pachangón») seccion = (cuadro,
+    papel): desde ese cuadro la música es de ese papel (fiesta, o épica en un final tierno) y antes nunca es de fiesta
+    (romántica); la canción que cruza ese punto se parte ahí."""
     cat = catalogo(tipo)
-    if not cat:
+    if not cat and not cancion_1min():            # (2-dic) la canción del de 1 min va con cualquier estilo
         return []
     st, todos, turno = tl.GetStartFrame(), [], {}
     for t in range(1, tl.GetTrackCount("audio") + 1):
@@ -396,12 +556,21 @@ def plan(tl, fps, tipo=None):
                 grupos[-1]["fin"] = it.GetEnd()
             else:
                 grupos.append({"nombre": nombre, "ini": it.GetStart(), "fin": it.GetEnd()})
+        if fin_f:
+            grupos = [dict(g, fin=min(g["fin"], st + fin_f), cortada=g["fin"] > st + fin_f)
+                      for g in grupos if g["ini"] < st + fin_f - MIN_S * fps]
         todos += [dict(g, pista=t, nombre_pista=pista) for g in grupos if g["fin"] - g["ini"] >= MIN_S * fps]
+    solo = _plan_1min(todos, tl, fps)            # (2-dic) el de 1 min con la canción de la persona
+    if solo:
+        return solo
+    todos = _unir_cortos(todos, tl, fps)
+    if seccion:
+        todos = _partir_en(todos, st + int(seccion[0]), seccion[1], fps)
     out = []
     ultimo_fin = max([g["fin"] for g in todos if "INTRO" not in g["nombre_pista"]] or [0])
     for g in sorted(todos, key=lambda g: g["ini"]):        # en el orden en que suenan: no repite la misma seguida
         ini, dur = g["ini"], g["fin"] - g["ini"]
-        papel = papel_de(g["nombre"], g["nombre_pista"])
+        papel = g.get("papel") or papel_de(g["nombre"], g["nombre_pista"])
         intro = "INTRO" in g["nombre_pista"]
         # (1.8.7, MEDIDO: «1 hueco de silencio (0:19, 1.2 s)» en todos los de 15 min con Emotivo) la intro suena hasta su
         # final natural (la de Emotivo dura 20 s); si acaba antes que su tramo, la cancion que sigue entra en ese
@@ -414,22 +583,82 @@ def plan(tl, fps, tipo=None):
                     x.GetEnd() <= desde or x.GetStart() >= ini for x in tl.GetItemListInTrack("audio", g["pista"]) or []):
                 ini, dur = desde, dur + (ini - desde)
         final = not intro and g["fin"] >= ultimo_fin
-        trozos = _llenar(papel, cat.get(papel) or [], dur, fps, turno, final) if cat.get(papel) else []
+        lista = cat.get(papel) or []
+        if g.get("piano"):                       # (3-dic) antes de la fiesta: música de boda de piano
+            lista = [r for r in lista if "PIANO" in os.path.basename(r).upper()] or lista
+        if g.get("mezcla"):                      # (3-dic) el mix de la persona, de corrido, hasta el final
+            ent = medidas(g["mezcla"])[0]
+            trozos = [{"ini": 0, "dur": dur, "ruta": g["mezcla"], "desde_s": ent, "natural": False, "final": True}]
+        else:
+            trozos = _llenar(papel, lista, dur, fps, turno, final) if lista else []
         if trozos:
             p = {"pista": g["pista"], "ini": ini - st, "dur": dur, "papel": papel, "intro": intro, "nombre": g["nombre"],
-                 "trozos": trozos}
+                 "trozos": trozos, "borrar": g.get("borrar"), "cortada": g.get("cortada"), "nueva": g.get("nueva"),
+                 "entra_f": g.get("entra_f"), "sale_f": g.get("sale_f")}
             if intro:
                 p["hueco"] = max(0, dur - (trozos[-1]["ini"] + trozos[-1]["dur"]))
             out.append(p)
     return out
 
 
-def tramos_ritmo(tl, fps, tipo, de_plantilla):
+def _partir_en(todos, corte, papel, fps):
+    """(3-dic) Los tramos de música partidos en `corte` (cuadro de la línea): antes, música de boda de PIANO (romántica,
+    solo las de piano si las hay); desde ahí, `papel`. La canción que cruza el corte: su primera parte borra la de la
+    plantilla entera («borrar») y se apaga en CRUCE_S. Con el mix de la persona (fiesta): TODO lo de después es un solo
+    tramo con el mix, en otra pista de música libre, que entra CRUCE_S antes del corte (se cruzan)."""
+    mezcla = mezcla_fiesta() if papel == "fiesta" else None
+    cruce = int(CRUCE_S * fps)
+    out, tarde, borrar_tarde, pista_corte = [], [], [], None
+    for g in todos:
+        if "INTRO" in g["nombre_pista"]:
+            out.append(g)
+            continue
+        if g["fin"] <= corte + MIN_S * fps:
+            out.append(dict(g, papel="romantica", piano=True))
+        elif g["ini"] >= corte - MIN_S * fps:
+            if mezcla:
+                tarde.append(g)
+                borrar_tarde += g.get("borrar") or [(g["pista"], g["nombre"], g["ini"], g["fin"])]
+            else:
+                out.append(dict(g, papel=papel))
+        else:
+            borrar = g.get("borrar") or [(g["pista"], g["nombre"], g["ini"], g["fin"])]
+            out.append(dict(g, fin=corte, papel="romantica", piano=True, borrar=borrar, sale_f=cruce))
+            pista_corte = g["pista"]
+            if mezcla:
+                tarde.append(dict(g, ini=corte))
+            else:
+                out.append(dict(g, ini=corte, papel=papel, borrar=None, nueva=True, entra_f=cruce))
+    if mezcla and tarde:
+        fin = max(g["fin"] for g in tarde)
+        # una pista de música que antes del cruce ya no suena (para que las dos se crucen)
+        libres = []
+        for p in sorted({g["pista"] for g in todos if "INTRO" not in g["nombre_pista"]}):
+            ultimo = max([g["fin"] for g in todos if g["pista"] == p and g["ini"] < corte - cruce] or [0])
+            if p != pista_corte and ultimo <= corte - cruce:
+                libres.append(p)
+        pista = libres[0] if libres else (pista_corte or tarde[0]["pista"])
+        ini = corte - cruce if libres else corte
+        base = next(g for g in tarde)
+        out.append({"pista": pista, "nombre_pista": base["nombre_pista"], "nombre": os.path.basename(mezcla),
+                    "ini": ini, "fin": fin, "papel": "fiesta", "mezcla": mezcla, "nueva": True,
+                    "borrar": borrar_tarde or None, "entra_f": cruce if libres else int(fps)})
+    return out
+
+
+def tramos_ritmo(tl, fps, tipo, de_plantilla, fin_f=None, seccion=None):
     """Los tramos de musica para medir el ritmo (ruta, desde_s, inicio_s, dur_s): los de la plantilla, con las canciones
-    que se cambian ya cambiadas. La apertura no cuenta (igual que la intro de la plantilla)."""
-    cambios = [p for p in plan(tl, fps, tipo) if not p["intro"]]
+    que se cambian ya cambiadas. La apertura no cuenta (igual que la intro de la plantilla). fin_f: ver plan()."""
+    if fin_f:
+        fin_s = fin_f / float(fps)
+        de_plantilla = [(r, s, i, min(d, fin_s - i)) for r, s, i, d in de_plantilla if i < fin_s - 1.0]
+    cambios = [p for p in plan(tl, fps, tipo, fin_f, seccion) if not p["intro"]]
     if not cambios:
         return de_plantilla
+    if cambios[0].get("papel") == "1min":         # (2-dic) toda la música es esa canción: su ritmo, de principio a fin
+        c = cambios[0]
+        return [(z["ruta"], round(z["desde_s"], 3), round((c["ini"] + z["ini"]) / float(fps), 3),
+                 round(z["dur"] / float(fps), 3)) for z in c["trozos"]]
     out = []
     for ruta, src, ini, dur in de_plantilla:
         c = next((p for p in cambios if abs(p["ini"] / float(fps) - ini) < 0.5), None)
@@ -439,15 +668,29 @@ def tramos_ritmo(tl, fps, tipo, de_plantilla):
         for z in c["trozos"]:
             out.append((z["ruta"], round(z["desde_s"], 3), round((c["ini"] + z["ini"]) / float(fps), 3),
                         round(z["dur"] / float(fps), 3)))
-    return out
+    for c in cambios:                             # (3-dic) la parte nueva de una canción partida (seccion)
+        if c.get("nueva"):
+            for z in c["trozos"]:
+                out.append((z["ruta"], round(z["desde_s"], 3), round((c["ini"] + z["ini"]) / float(fps), 3),
+                            round(z["dur"] / float(fps), 3)))
+    return sorted(out, key=lambda x: x[2])
 
 
-def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print):
-    """Cambia las canciones en la linea del evento (activa y asentada). Devuelve cuantas canciones de plantilla cambio."""
-    cambios = plan(tl, fps, tipo)
+def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print, fin_f=None, seccion=None):
+    """Cambia las canciones en la linea del evento (activa y asentada). Devuelve cuantas canciones de plantilla cambio.
+    fin_f (3-dic): el video largo acortado: la música de la plantilla que empieza después se quita."""
+    cambios = plan(tl, fps, tipo, fin_f, seccion)
     if not cambios:
         return 0
     st, hechos, items = tl.GetStartFrame(), 0, {}
+    if fin_f:
+        for t in range(1, tl.GetTrackCount("audio") + 1):
+            pista = (tl.GetTrackName("audio", t) or "").upper()
+            if pista.startswith("MUSICA") and "BAJA" not in pista:
+                tarde = [x for x in tl.GetItemListInTrack("audio", t) or [] if x.GetStart() - st >= fin_f - MIN_S * fps]
+                if tarde:
+                    tl.SetTrackLock("audio", t, False)
+                    tl.DeleteClips(tarde, False)
     try:
         hay = {os.path.normcase(c.GetClipProperty("File Path") or ""): c for c in carpeta_mp.GetClipList() or []}
         faltan = [r for r in sorted({z["ruta"] for p in cambios for z in p["trozos"]}) if os.path.normcase(r) not in hay]
@@ -459,34 +702,104 @@ def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print):
     except Exception as ex:
         log("AVISO: no se pudo traer la musica propia (%s): queda la de la plantilla." % ex)
         return 0
-    pistas = 0
+    pistas, puestos = 0, []                      # puestos: lo que ya suena (para cruzar la que entra)
     for p in cambios:
         if any(items.get(os.path.normcase(z["ruta"])) is None for z in p["trozos"]):
             continue
         try:
             tl.SetTrackLock("audio", p["pista"], False)
-            viejos = [x for x in tl.GetItemListInTrack("audio", p["pista"]) or []
-                      if x.GetStart() - st >= p["ini"] and x.GetEnd() - st <= p["ini"] + p["dur"]
-                      and (x.GetName() or "") == p["nombre"]]
-            if not viejos:
+            if p.get("borrar"):                 # (2-dic) el tramo unido de un video corto: lo de todas sus pistas
+                viejos = []
+                for pista_b, nombre_b, a_b, b_b in p["borrar"]:
+                    tl.SetTrackLock("audio", pista_b, False)
+                    viejos += [x for x in tl.GetItemListInTrack("audio", pista_b) or []
+                               if x.GetStart() >= a_b and x.GetEnd() <= b_b and (x.GetName() or "") == nombre_b]
+                viejos.sort(key=lambda x: x.GetStart())
+            else:
+                # (3-dic) la canción que cruza el nuevo final: también su trozo que pasa de ahí
+                viejos = [x for x in tl.GetItemListInTrack("audio", p["pista"]) or []
+                          if x.GetStart() - st >= p["ini"] and (x.GetEnd() - st <= p["ini"] + p["dur"] or
+                                                                 (p.get("cortada") and x.GetStart() - st < p["ini"] + p["dur"]))
+                          and (x.GetName() or "") == p["nombre"]]
+            if not viejos and not p.get("nueva"):
                 continue
-            fa = (viejos[0].GetFades() or {}).get("FadeIn", 0)
-            fo = (viejos[-1].GetFades() or {}).get("FadeOut", 0)
-            vol = viejos[0].GetProperty("AudioVolume")
-            if not tl.DeleteClips(viejos, False):
+            fa = (viejos[0].GetFades() or {}).get("FadeIn", 0) if viejos else int(fps * 0.5)
+            fo = (viejos[-1].GetFades() or {}).get("FadeOut", 0) if viejos else int(fps)
+            vol = viejos[0].GetProperty("AudioVolume") if viejos else None
+            if viejos and not tl.DeleteClips(viejos, False):
                 continue
             n = len(p["trozos"])
             for j, z in enumerate(p["trozos"]):
                 mpi = items[os.path.normcase(z["ruta"])]
                 k = float(mpi.GetClipProperty("FPS") or fps) / float(fps)
                 s0 = int(round(z["desde_s"] * fps * k))
+                rec0 = st + p["ini"] + z["ini"]
+                rec, pista_z, cruza = rec0, p["pista"], 0
+                # (3-dic, la persona: «haz bien el corte de canciones, que no se note», «mejora las difuminaciones entre
+                # canciones») TODA canción que entra donde termina otra (del mismo tramo o del tramo de antes) se cruza
+                # con ella: en una pista de música libre, CRUCE_*_S antes; las dos se funden a la vez
+                prev = None
+                largo = z["dur"]
+                if not p["intro"] and not (j == 0 and p.get("entra_f")):
+                    # la última que sonó antes (aunque haya terminado antes de tiempo: si no, quedaba un silencio)
+                    cerca = [q for q in puestos if not q["intro"] and rec0 - int(60 * fps) <= q["fin"]
+                             <= rec0 + int(CRUCE_SUAVE_S * fps)]
+                    prev = max(cerca, key=lambda q: q["fin"]) if cerca else None
+                if prev is not None and rec0 - prev["fin"] > int(1.5 * fps) and \
+                        _suena(tl, prev["fin"], rec0 - int(0.5 * fps)):
+                    prev = None                      # (3-dic) en ese hueco ya suena otra: no hay silencio que tapar
+                if prev is not None and prev["fin"] > rec0:
+                    # ya se pisan (la plantilla las cruza): ese solape es el cruce, en otra pista
+                    solape = min(prev["fin"] - rec0, int(0.4 * z["dur"]))
+                    libres = [t for t in _pistas_libres(tl, rec0, rec0 + z["dur"]) if t != prev["pista"]]
+                    if libres and solape >= int(0.5 * fps):
+                        pista_z = pista_z if pista_z in libres else libres[0]
+                        cruza = solape
+                    prev = prev if cruza else None
+                elif prev is not None:
+                    cr = int((CRUCE_FIESTA_S if p["papel"] == "fiesta" else CRUCE_SUAVE_S) * fps)
+                    if prev["natural"]:              # la de antes termina sola: la nueva entra sobre su cola
+                        cr = min(cr, int(CRUCE_NATURAL_S * fps))
+                    cr = min(cr, int(0.4 * prev["dur"]), int(0.4 * z["dur"]))
+                    inicio = min(rec0, prev["fin"]) - cr     # la nueva suena junto con los últimos `cr` de la anterior
+                    libres = [t for t in _pistas_libres(tl, inicio, rec0 + z["dur"]) if t != prev["pista"]]
+                    alt = pista_z if pista_z in libres else (libres[0] if libres else None)
+                    if alt is not None and cr >= int(0.5 * fps):
+                        antes_f = rec0 - inicio
+                        if s0 >= int(round(antes_f * k)):    # tiene música antes de su entrada: se usa
+                            s0 -= int(round(antes_f * k))
+                        # si no (empieza en su segundo 0), la canción entera se adelanta: suena hasta donde tenga
+                        disp = int((medidas(z["ruta"])[1] - s0 / (fps * k)) * fps)
+                        largo = max(int(fps), min(rec0 + z["dur"] - inicio, disp))
+                        pista_z, cruza, rec = alt, min(cr, largo // 2), inicio
+                # (3-dic, VISTO en el de 3 min del XV 21-nov: la romántica y la fiesta en la MISMA pista se pisaban 2 s y
+                # DaVinci borró la romántica entera: 80 s sin música) nunca encima de otra: otra pista libre o, si no
+                # hay, desde donde termina la que está
+                ocupa = [x for x in tl.GetItemListInTrack("audio", pista_z) or []
+                         if x.GetStart() < rec + largo and x.GetEnd() > rec]
+                if ocupa:
+                    otras = [t for t in _pistas_libres(tl, rec, rec + largo)
+                             if prev is None or t != prev["pista"]]
+                    if otras:
+                        pista_z = otras[0]
+                    else:
+                        corre = max(x.GetEnd() for x in ocupa) - rec
+                        if corre >= largo - int(fps):
+                            log("AVISO: %s no cabe sin pisar otra canción." % os.path.basename(z["ruta"]))
+                            continue
+                        rec, s0, largo = rec + corre, s0 + int(round(corre * k)), largo - corre
                 nuevo = mp.AppendToTimeline([{"mediaPoolItem": mpi, "startFrame": s0,
-                                              "endFrame": s0 + int(round(z["dur"] * k)), "mediaType": 2,
-                                              "trackIndex": p["pista"], "recordFrame": st + p["ini"] + z["ini"]}]) or []
+                                              "endFrame": s0 + int(round(largo * k)), "mediaType": 2,
+                                              "trackIndex": pista_z, "recordFrame": rec}]) or []
                 if not nuevo:
                     log("AVISO: no se pudo poner %s en la linea." % os.path.basename(z["ruta"]))
                     continue
                 y = nuevo[0]
+                if cruza:
+                    try:
+                        prev["item"].SetFades({"FadeIn": prev["entra"], "FadeOut": cruza})
+                    except Exception:
+                        pass
                 if vol is not None:
                     y.SetProperty("AudioVolume", float(vol))
                 # la intro y las pistas seguidas entran en su primer golpe; la que se corta antes de su final, se apaga
@@ -496,9 +809,21 @@ def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print):
                 if j and not p["trozos"][j - 1]["natural"]:
                     entra = int(fps * 0.5)
                 sale = int(max(fo, fps)) if j == n - 1 else (int(fps * 0.4) if z["natural"] else int(fps * 1.5))
+                if j == 0 and p.get("entra_f"):     # (3-dic) el cruce con la canción de antes
+                    entra = int(p["entra_f"])
+                if j == n - 1 and p.get("sale_f"):
+                    sale = int(p["sale_f"])
                 if z.get("final"):                  # (1.8.7) el video termina con la cancion, que se apaga suave
-                    sale = int(max(sale, FINAL_FUNDIDO_S * fps))
+                    # (3-dic) en el video largo, igual que el fundido a negro de su último plano
+                    largo_v = p["ini"] + p["dur"] >= 600 * fps
+                    fin_s = (p["ini"] + p["dur"]) / float(fps)
+                    sale = int(max(sale, (FINAL_FUNDIDO_LARGO_S if largo_v else FINAL_FUNDIDO_CORTO_S if fin_s > 90
+                                          else FINAL_FUNDIDO_S) * fps))
+                if cruza:
+                    entra = cruza
                 y.SetFades({"FadeIn": entra, "FadeOut": sale})
+                puestos.append({"fin": rec + largo, "item": y, "entra": entra, "pista": pista_z,
+                                "natural": z["natural"], "dur": largo, "intro": p["intro"]})
                 pistas += 1
             hechos += 1
         except Exception as ex:

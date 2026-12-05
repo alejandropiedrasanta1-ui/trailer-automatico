@@ -12,8 +12,8 @@ $ErrorActionPreference = "Stop"
 $herr = $PSScriptRoot
 $prog = Split-Path $herr -Parent
 $base = Split-Path $prog -Parent
-$REPO_CODIGO = "AlejandroPiedrasanta/trailer-automatico"
-$REPO_VERSIONES = "AlejandroPiedrasanta/trailer-automatico-releases"
+$REPO_CODIGO = "alejandropiedrasanta1-ui/trailer-automatico"
+$REPO_VERSIONES = "alejandropiedrasanta1-ui/trailer-automatico-releases"
 $ver = (Get-Content "$prog\config\version.txt" -Raw).Trim()
 $pub = Join-Path $prog "datos\publicar"
 New-Item -ItemType Directory -Force $pub | Out-Null
@@ -48,12 +48,16 @@ if (-not $SinMac) {
         $sha = (git -C $base rev-parse HEAD).Trim()
         # (1.9.32) en la rama de trabajo: sin --ref corria en main (otro codigo) y no se encontraba por su sha
         $rama = (git -C $base rev-parse --abbrev-ref HEAD).Trim()
+        # (4-dic) solo cuenta una compilacion que NO estaba antes de pedir esta: con otra del mismo commit (el .dmg
+        # completo de construir_desde_windows.ps1) se podia tomar la equivocada y despues faltaba el «Actualizar_».dmg
+        $antes = @(gh run list --repo $REPO_CODIGO --workflow "Instaladores Mac" --limit 20 --json databaseId --jq '.[].databaseId')
         gh workflow run "Instaladores Mac" --repo $REPO_CODIGO --ref $rama -f publico=true | Out-Null
         $id = $null
         for ($i = 0; $i -lt 30 -and -not $id; $i++) {
             Start-Sleep 5
             $id = gh run list --repo $REPO_CODIGO --workflow "Instaladores Mac" --limit 5 --json databaseId,headSha,event `
-                --jq "[.[] | select(.headSha == `"$sha`" and .event == `"workflow_dispatch`")][0].databaseId"
+                --jq "[.[] | select(.headSha == `"$sha`" and .event == `"workflow_dispatch`")] | .[].databaseId" |
+                Where-Object { $_ -and ($antes -notcontains $_) } | Select-Object -Last 1
         }
         if (-not $id) { throw "No encuentro la compilacion de Mac en GitHub" }
         for ($intento = 1; $intento -le 3; $intento++) {

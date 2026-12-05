@@ -22,7 +22,7 @@ def _davinci_abierto():
     import subprocess
     try:
         if os.name == "nt":
-            r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"], capture_output=True, text=True,
+            r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"], capture_output=True, text=True, errors="replace",
                                timeout=20, creationflags=motor.rutas.SIN_VENTANA)
             return "Resolve.exe" in r.stdout
         return subprocess.run(["pgrep", "-x", "Resolve"], capture_output=True, timeout=20).returncode == 0
@@ -154,7 +154,7 @@ def _puede_venir_al_reves(it):
         import subprocess as _sp
         r = _sp.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                      "stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
-                    capture_output=True, text=True, timeout=30, creationflags=getattr(motor.rutas, "SIN_VENTANA", 0))
+                    capture_output=True, text=True, errors="replace", timeout=30, creationflags=getattr(motor.rutas, "SIN_VENTANA", 0))
         j = _json.loads(r.stdout or "{}")
         for st in j.get("streams") or []:
             for sd in st.get("side_data_list") or []:
@@ -262,6 +262,34 @@ def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, ter
                              [motor.rutas.etiqueta_de(j["TimelineName"]) for j in jobs])
 
 
+def _solo_render(log=print):
+    """(4-dic, la persona: «cuando esté renderizando quita todas las IA locales... ya revisó y armó, solo es de
+    renderizar») Antes de StartRendering: la IA local suelta la memoria de video (1.8.7) y sus servidores se CIERRAN
+    (`apagar.cerrar_ia`: Gemma, nuestro Ollama, el motor CLIP, los de la ventana y los del armado). Durante el render no
+    corre nada más del programa: ni proxies (`editable.adelantar`, solo con TRAILER_PROXIES_EN_RENDER=1) ni el terminado
+    de cada video (va al final). La revisión con IA del video final los vuelve a abrir cuando ya no hay render."""
+    for m in ("ia_tomas", "ia_local"):              # los motores que el armado tenga abiertos en este proceso
+        try:
+            __import__(m).apagar(esperar=False)
+        except Exception:
+            pass
+    try:
+        import apagar
+        apagar.cerrar_ia(log)
+    except Exception as ex:
+        log("Aviso: no pude cerrar la IA local antes del render (%s)" % ex)
+    import gc
+    gc.collect()
+    try:                  # lo que no es del programa no se cierra (antivirus, reglas): se dice quién ocupa la tarjeta
+        import vision_ia
+        otros = [(n, gb) for n, gb in (vision_ia._vram_por_programa() or []) if "DaVinci" not in n and gb >= 1.0]
+        if otros:
+            log("AVISO: para que DaVinci renderice más rápido, cierra lo que también usa la tarjeta: %s." % " y ".join(
+                "%s (%s GB)" % (n, ("%.1f" % gb).replace(".", ",")) for n, gb in otros))
+    except Exception:
+        pass
+
+
 def renderizar(log=print, evento=None, progreso=None, solo=None):
     """Renderiza los trabajos en cola del evento. progreso(pct, texto) es opcional. Devuelve [(timeline, ok, ruta)].
     solo: ["3min", "VERTICAL 1min", ...] = solo esas versiones, por su etiqueta (lo que va tras « - » en el nombre de
@@ -315,8 +343,8 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                if p.GetTimelineByIndex(i).GetName().startswith("TRAILER XV")]
         if tpl:                                   # el visor queda en la plantilla, no en el evento
             p.SetCurrentTimeline(tpl[0])
-        try:                                      # (19-nov) los proxies se hacen mientras DaVinci renderiza
-            import editable
+        try:                                      # (19-nov) proxies mientras DaVinci renderiza: (4-dic) solo con
+            import editable                       # TRAILER_PROXIES_EN_RENDER=1; si no, después (la tarjeta, para el render)
             editable.adelantar(p, log)
         except Exception as ex:
             log("Aviso: los proxies se haran despues del render (%s)" % ex)
@@ -396,6 +424,11 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
 
         def correr(cuales):
             """Renderiza esos trabajos y espera. False si DaVinci no pudo ni empezar."""
+            try:                                  # (4-dic, revisión) los proxies lanzados tras un render anterior
+                import editable                   # acaban antes: mientras se renderiza, solo DaVinci
+                editable.esperar_adelanto(log)
+            except Exception:
+                pass
             if not p.StartRendering(cuales, False):
                 return False
             ultimo = ""
@@ -459,18 +492,14 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                         if not p.IsRenderingInProgress():
                             break
                     break
-                recoger()
                 time.sleep(RENDER_MIRAR_S)
-            recoger()
+            # (4-dic, la persona: «cuando esté renderizando... que solo trabaje el renderizado») cada video se termina
+            # (masterizado, revisiones) DESPUÉS de todo el render, no mientras DaVinci hace el siguiente
             return True
 
         def fallados():
             return [j for j in jobs if (p.GetRenderJobStatus(j["JobId"]) or {}).get("JobStatus") != "Complete"]
-        try:                                      # (1.8.7) la IA local fuera de la tarjeta mientras se renderiza
-            import vision_ia
-            vision_ia.soltar_gpu(log)
-        except Exception:
-            pass
+        _solo_render(log)                         # (4-dic) mientras se renderiza, solo DaVinci
         if not correr(ids):
             log("ERROR: Resolve no pudo iniciar el render.")
             return []
@@ -526,6 +555,11 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                 log("Aviso: no pude reiniciar DaVinci para renderizar (%s). Ciérralo, ábrelo y pulsa «Renderizar lo "
                     "editado»." % ex)
         log("Fin del render en %.0f s" % (time.time() - t0))
+        try:                                      # (4-dic) ya sin render: los proxies a la vez que se termina cada video
+            import editable
+            editable.adelantar(p, log, ya_sin_render=True)
+        except Exception as ex:
+            log("Aviso: los proxies se haran despues (%s)" % ex)
         res = []
         for j in jobs:
             s = p.GetRenderJobStatus(j["JobId"]) or {}
@@ -539,6 +573,21 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         if abierta:
             log("En DaVinci queda abierta y editable: %s" % abierta)
     # lo que faltara por terminar (el ultimo video suele estar en eso) y, ya sin render, la IA de vista mira cada uno
+    # (4-dic, la persona: «aprovecha la cpu»; revisión con agentes: tras el render cada video se terminaba de a uno
+    # —masterizar son pasadas de ffmpeg de UN núcleo, ~2 min el de 30 min— con 25 de 28 hilos libres) ya sin render,
+    # lo que falta se termina A LA VEZ (los más largos primero); mientras DaVinci renderiza sigue de a uno, como antes
+    try:
+        import rendimiento
+        varios = rendimiento.a_la_vez(1, 3, 0.2)
+    except Exception:
+        varios = 1
+    if varios > 1:
+        faltan = [(nombre, ruta) for nombre, ok, ruta in res if ok and nombre not in en_post]
+        if len(faltan) > 1:
+            despues = ThreadPoolExecutor(varios, thread_name_prefix="terminar")
+            for nombre, ruta in sorted(faltan, key=lambda nr: -(os.path.getsize(nr[1]) if os.path.exists(nr[1]) else 0)):
+                en_post[nombre] = despues.submit(terminar, nombre, ruta)
+            despues.shutdown(wait=False)
     for k, (nombre, ok, ruta) in enumerate(res, 1):
         if not ok:
             continue
@@ -625,6 +674,11 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                         capitulos.escribir(tl, desde.get(tl.GetName()) or tl.GetStartFrame(), hechos[tl.GetName()], log)
         except Exception as ex:
             log("Aviso: no se pudieron escribir los capítulos para YouTube (%s)" % ex)
+        try:                                             # (5-dic) y su portada (sin DaVinci: solo ffmpeg, ~2 s c/u)
+            import portada
+            portada.hacer_todas(list(hechos.values()), log)
+        except Exception as ex:
+            log("Aviso: no se pudieron hacer las portadas (%s)" % ex)
     return res
 
 

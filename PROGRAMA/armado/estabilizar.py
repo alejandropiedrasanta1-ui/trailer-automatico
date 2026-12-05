@@ -59,7 +59,7 @@ def _info(ruta):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream=width,height,avg_frame_rate:stream_side_data=rotation", "-of", "default=nw=1",
-                            ruta], capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                            ruta], capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         for linea in r.stdout.splitlines():
             k, _, v = linea.partition("=")
             d.setdefault(k.strip(), v.strip())

@@ -163,9 +163,34 @@ def sonorizar(tl, mp, buscar, zonas, fps, cortes, log=print, evitar=()):
 EMOCION = {"beso": ("cheer_big", "applause"), "pastel": ("cheer_big", "cheer_short"),
            "primer_baile": ("applause", "cheer_short"), "brindis": ("cheer_short", "applause"),
            "entrada": ("cheer_flowers", "cheer_short"), "anillos": ("XV_BRILLO",), "votos": ("XV_BRILLO",)}
+EMOCION_CLIP = {"primer baile": "primer_baile", "vals": "primer_baile", "aplausos": "entrada"}   # ia_tomas -> EMOCION
+EMOCION_CLIP_MIN = 0.55
 EMOCION_CADA_S = (8.0, 14.0)           # separacion minima entre dos: video corto (<= 200 s) / largo
 EMOCION_DUR_S = 4.0
 EMOCION_MAX = 12
+# (4-dic, la persona: «no debe agarrar el audio original de los B-rolls... si escuchas eso le pones SFX de eso, no el audio
+# original») donde el oído oyó aplausos o vítores en un plano que va SIN su audio, entra un aplauso o un vítor de la
+# biblioteca en ese instante, también en 15/30 (LARGO_SOBRIO_S es para lo que solo VIO la IA). Las «risas» no: el oído las
+# oye en cualquier charla (VISTO en la boda 14-nov: «strong» en tomas de decoración) y no hay SFX de risa.
+OIDO_SFX = {"aplausos": ("applause", "cheer_flowers"), "vitores": ("cheer_short", "cheer_big")}
+OIDO_SFX_MIN = 0.6            # el oído (0-1 por ventana) desde aquí, o un evento «strong» de CLAP
+OIDO_SFX_ANTES_S = 0.4        # el SFX entra un poco antes del pico
+
+
+def _oido_oye(item, ini, dur):
+    """(4-dic) El primer aplauso o vítor que el oído oyó en [ini, ini + dur] de la toma: (segundo, sonido) o None."""
+    o = item.get("oido") or {}
+    paso, ven = float(o.get("paso") or 0.0), float(o.get("ventana") or 0.0)
+    hay = []
+    for g in OIDO_SFX:
+        for e in ((o.get("clap") or {}).get(g) or []):
+            if len(e) > 3 and e[3] == "strong":
+                hay.append((float(e[0]), g))
+        if paso > 0:
+            hay += [(j * paso + ven / 2.0, g) for j, x in enumerate(o.get(g) or [])
+                    if isinstance(x, (int, float)) and x >= OIDO_SFX_MIN]
+    hay = sorted(h for h in hay if ini <= h[0] <= ini + dur - 1.0)
+    return hay[0] if hay else None
 
 
 def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=()):
@@ -190,6 +215,11 @@ def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=(
         dur = p.get("dur_f", 0) / float(S)
         if dur < 1.0:
             continue
+        # (4-dic) lo que oyó el oído, como SFX, solo donde el plano va mudo (un momento en vivo ya suena de verdad)
+        oye = None if (p.get("en_vivo") and not p.get("vivo_mudo")) else _oido_oye(item, ini, dur)
+        if oye:
+            cand.append((it.GetStart() - st + max(0, int((oye[0] - ini - OIDO_SFX_ANTES_S) * S)), "oido:" + oye[1]))
+            continue
         pasajes = [(float(x.get("ini", 0)), float(x.get("fin", 0))) if isinstance(x, dict) else tuple(x[:2])
                    for x in (item.get("pasajes") or [])]   # {'ini', 'fin', 'texto', 'tipo': 'DISCURSO'...}
         if any(a < ini + dur and ini < b for a, b in pasajes):
@@ -198,6 +228,13 @@ def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=(
         for x in ((item.get("ia") or {}).get("instantes") or []):
             if len(x) > 1 and ini - 0.5 <= float(x[0]) <= ini + dur + 0.5:
                 vistas |= set(x[1] or [])
+        # (2-dic, la persona: «en el video de 1 y 3 minutos mejora la música y SFX»; VISTO: «SFX de emoción: 0 planos
+        # con un momento clave» en todos los cortos: solo se miraban las etiquetas de la IA grande, que en los cortos casi
+        # no hay) también los momentos clave de la IA de las tomas (CLIP, ia_tomas «clave»: anillos, beso, vals...) con
+        # seguridad >= EMOCION_CLIP_MIN
+        for x in ((item.get("ia_tomas") or {}).get("clave") or []):
+            if len(x) > 2 and ini - 0.5 <= float(x[0]) <= ini + dur + 0.5 and float(x[2]) >= EMOCION_CLIP_MIN:
+                vistas.add(EMOCION_CLIP.get(str(x[1]), str(x[1])))
         claves = [k for k in EMOCION if k in vistas]
         if claves:
             cand.append((it.GetStart() - st, claves[0]))
@@ -207,8 +244,8 @@ def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=(
             continue
         if f < FIN_INTRO_S * S:              # (visto) vitores a los 3 s, sobre «UN FILM DE»: en la intro no
             continue
-        opciones = EMOCION[clave]
-        if total_s >= LARGO_SOBRIO_S:
+        opciones = OIDO_SFX[clave[5:]] if clave.startswith("oido:") else EMOCION[clave]
+        if total_s >= LARGO_SOBRIO_S and not clave.startswith("oido:"):
             opciones = tuple(o for o in opciones if o.startswith("XV_"))
             if not opciones:
                 continue
@@ -239,8 +276,9 @@ def emocion(tl, mp, buscar, puestos_plan, fps, propios=None, log=print, evitar=(
             usados[clave] = n + 1
             ultimo = f
             break
-    log("  SFX de emoción: %d planos con un momento clave, %d con su sonido%s." % (
-        len(cand), len(hechos), (": " + ", ".join("%s %.0f s (%s)" % h for h in hechos[:6])) if hechos else ""))
+    log("  SFX de emoción: %d planos con un momento clave (%d con aplausos o vítores que oyó el oído), %d con su "
+        "sonido%s." % (len(cand), sum(1 for _, c in cand if c.startswith("oido:")), len(hechos),
+                       (": " + ", ".join("%s %.0f s (%s)" % h for h in hechos[:6])) if hechos else ""))
     return [(h[0], h[1]) for h in hechos]
 
 
@@ -313,13 +351,15 @@ def brillo_titulo_sin_hueco(tl, mp, propios, fps):
     return True
 
 
-def momentos(tl, mp, propios, fps, fotos_intro=(), log=print):
+def momentos(tl, mp, propios, fps, fotos_intro=(), log=print, con_banco=False):
     """Los momentos fuertes, con los SFX propios del programa (propios: {"XV_GOLPE": MediaPoolItem, ...}):
       - entrada de la FIESTA (marcador ACTO ... FIESTA): subida de aire que termina en seco y golpe grave en el cambio;
       - titulo con el nombre y tarjeta final: destellos;
       - cada capitulo y la entrada de la imagen final: paso de aire corto;
       - fotos de la intro: un clic de camara por foto (rafaga).
     fotos_intro: cuadros (desde el inicio de la linea) en que empieza cada foto de la intro.
+    con_banco: (5-dic) la subida y el golpe de la fiesta y los clics de las fotos los pone banco_sfx.disenar con
+    sonidos reales (aqui solo los destellos, los pasos y la rampa).
     Devuelve [(sonido, segundo)]."""
     if not propios:
         return []
@@ -362,7 +402,7 @@ def momentos(tl, mp, propios, fps, fotos_intro=(), log=print):
 
     marcas = sorted((int(f), (m.get("name") or "").strip().upper()) for f, m in (tl.GetMarkers() or {}).items())
     fiesta = next((f for f, n in marcas if n.startswith("ACTO") and "FIESTA" in n), None)
-    if fiesta is not None and fiesta > 5 * S:
+    if fiesta is not None and fiesta > 5 * S and not con_banco:
         sub = propios.get("XV_SUBIDA")
         largo = _frames(sub, fps) if sub is not None else 0
         poner("XV_SUBIDA", fiesta - largo)
@@ -381,7 +421,7 @@ def momentos(tl, mp, propios, fps, fotos_intro=(), log=print):
             poner("XV_BRILLO", a, fo=0.5 * S)
         elif n.startswith("TEXTO CAPITULO"):
             poner("XV_PASO", ini - int(0.2 * S), VOL_PASO)
-    for f in fotos_intro:
+    for f in ([] if con_banco else fotos_intro):
         poner("XV_OBTURADOR", f, VOL_OBTURADOR)
     if fotos_intro:                             # (17-nov) rampa de velocidad de las fotos: aire que late con cada foto
         fs = sorted(fotos_intro)                # e impacto al arrancar el video; una rampa por tipo de intro (Ajustes)
