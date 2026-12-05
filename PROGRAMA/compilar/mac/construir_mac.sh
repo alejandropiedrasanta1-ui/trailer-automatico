@@ -201,6 +201,11 @@ else
     FONDO_PNG=fondo
 fi
 
+# (5-dic, 1.9.87: «ditto: … No space left on device» al llenar el .dmg) el disco de la Mac de GitHub se llenaba: el
+# programa ya pesa 2 GB y va varias veces (dist, zip, instalador, imagen). Lo que ya no hace falta, fuera antes del .dmg.
+rm -rf "$OBRA/work" 2>/dev/null || true            # lo intermedio de PyInstaller
+"$VPY" -m pip cache purge >/dev/null 2>&1 || true
+echo "    disco libre antes del .dmg: $(df -h "$OBRA" | awk 'NR==2{print $4}')"
 paso "Imagen de disco .dmg ($MODO)"
 cp "$PKG" "$STAGE/.Actualizar Trailer automatico.pkg"
 FONDO="$OBRA/fondo_dmg.tiff"

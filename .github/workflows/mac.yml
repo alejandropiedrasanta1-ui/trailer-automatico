@@ -23,6 +23,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
+      # (5-dic) el instalador completo ya no cabia en el disco de la Mac de GitHub: fuera lo que no se usa
+      - name: Liberar espacio
+        run: |
+          df -h / | tail -1
+          sudo rm -rf "$HOME/Library/Android/sdk" "$HOME/.android" /usr/local/share/dotnet "$HOME/.dotnet" 2>/dev/null || true
+          df -h / | tail -1
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
