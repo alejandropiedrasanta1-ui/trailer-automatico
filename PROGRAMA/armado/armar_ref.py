@@ -553,6 +553,9 @@ def paneos_virtuales(elegidas, info, cams, lentos, vt):
 
 
 FUSION_SIN_VISOR = os.environ.get("TRAILER_FUSION_SIN_VISOR", "1") != "0"   # ver armar: 3b en la página Media
+# (5-dic, la persona: «mejora los SFX, están muy simples») un whoosh suave del banco (banco_sfx.reel) en cada fundido
+# donde la música de la referencia no trae ya uno; TRAILER_SFX_REEL=0 lo apaga (la plantilla suena solo con su música)
+SFX_REEL = os.environ.get("TRAILER_SFX_REEL", "1") != "0"
 MOV_REF_SIZE = 1.12     # una toma que llena el cuadro: se acerca esto para tener por dónde moverse
 MOV_REF_ZOOM_MAX = 0.15  # lo más que se acerca (o aleja) en un plano si la referencia hace zoom
 
@@ -3090,8 +3093,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     # 4) como cambia de plano
     fundidos = destellos = negros = 0
     cortes_destello = []
+    cortes_suaves = []                            # (5-dic) donde funde: ahí va el whoosh suave (banco_sfx.reel)
     for it, hueco in puestos[1:]:
         entra = hueco.get("entra")
+        if entra in ("fundido", "negro") and con_fundidos:
+            cortes_suaves.append(it.GetStart() - st)
         if entra == "fundido" and con_fundidos:   # (19-nov) apagado en Material: corte seco
             # (1.9.6) lo que dura el fundido en la referencia («trans», s); si no cabe en el material, el de siempre
             largo = int(round(float(hueco.get("trans") or 0) * fps)) or FUNDIDO_F
@@ -3165,6 +3171,15 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     destellos += 1
                 continue
             cortes_destello.append(it.GetStart() - st)
+    if SFX_REEL and cortes_suaves:
+        try:                                         # (5-dic, «mejora los SFX, están muy simples»)
+            import banco_sfx
+            if banco_sfx.hay():
+                efe_s = _carpeta(mp, root, "06 EFECTOS")
+                banco_sfx.reel(tl, mp, _carpeta(mp, efe_s, "SFX BANCO"), fps, cortes_suaves,
+                               os.path.join(info.get("carpeta") or "", "musica.m4a"), log=log)
+        except Exception as ex:
+            log("  plantilla: sin whoosh en los fundidos (%s)" % ex)
     try:
         _entrada_y_final(tl, mp, root, g, info, fps, st, final_desde, con_texto, nombre_xv, frase, tipo_evento, analisis,
                          log)

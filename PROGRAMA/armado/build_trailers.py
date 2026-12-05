@@ -28,6 +28,7 @@ import bisect
 import random
 import collections
 import datetime
+import json
 import importlib.util
 from concurrent.futures import ThreadPoolExecutor
 
@@ -203,6 +204,15 @@ TORCIDA = (25, 0.20, 0.16)    # giro minimo, pico minimo y eje maximo: camara la
 ENFOQUE_CAIDA = 0.40           # el enfoque cae a esta parte del de 2 s alrededor: desenfoque momentaneo o tiron
 VEREDICTO_MIN_S = 2.0         # (3-dic) con menos tiempo bueno que esto la toma queda «fuera» en la pantalla de trabajo
 BORDE_MALO = 0.5              # s que se evitan a cada lado de un tramo malo (la camara aun se esta acomodando)
+# (5-dic, la persona: «mejora el descarte de tomas o pedazos de tomas… una animación del por qué se descartó el pedazo»)
+# el motivo de CADA medio segundo malo viaja a la pantalla de trabajo con una letra (Planificador.mapa_toma)
+MOTIVO_LETRA = {"al piso o sin gente": "P", "ladeada": "L", "oscura": "O", "luces reventadas": "Q", "movida": "M",
+                "grabada sin querer": "S", "desenfocada": "D", "acomodando la cámara": "A"}
+MAPA_CELDAS = 120             # tope de tramos del mapa de una toma (las largas se resumen)
+FOTO_BLANDA = 0.25            # una foto con menos de esta parte de la nitidez mediana del evento: desenfocada o movida
+FOTO_QUEMADA = 0.20           # parte de la foto con las luces reventadas desde la que queda fuera
+FOTOS_BUENAS_MIN = 24         # si al quitar las malas quedaran menos fotos que estas, se usan todas
+FOTOS_FUERA_LINEAS = 24       # fotos descartadas que se cuentan una por una a la pantalla de trabajo
 # (30-nov) el arranque y la parada de cada toma (Planificador.vista): fuera hasta que la camara esta firme
 ARRANQUE_PAN, ARRANQUE_TEMBLOR = 1.6, 1.3    # firme: barrido y temblor de cada medio segundo hasta esto
 ARRANQUE_FIRME_S = 1.5        # s seguidos firmes desde los que la toma «ya graba bien»
@@ -715,13 +725,21 @@ def cargar_perfil(tipo):
     return perfil
 
 
+def _mejor_foto(f):
+    """(5-dic) Para escoger UNA de una ráfaga: primero la que no tiene los ojos cerrados ni la cara fuera de foco; entre
+    esas, la más nítida con un poco más para la que sonríe y mira (_gesto). Antes quedaba la más nítida aunque fuera la
+    de los ojos cerrados, y la buena de al lado se iba por «repetida»."""
+    m = f.get("mirada") or {}
+    return (0 if m.get("ojos") == "cerrados" or m.get("borrosa") else 1, (f.get("nitidez") or 0.0) * max(_gesto(f), 0.5))
+
+
 def _gesto(f):
     """(1.6.0) La mirada de una foto (la vio la IA en el analisis, cache «mirada»): 0 con los ojos cerrados; un poco mas
     si sonrie y mira a la camara; 1 si no se sabe."""
     m = f.get("mirada") or {}
     if m.get("ojos") == "cerrados":
         return 0.0
-    return 1.0 + 0.15 * bool(m.get("sonrie")) + 0.05 * bool(m.get("mira"))
+    return 1.0 + 0.15 * bool(m.get("sonrie") or m.get("rie")) + 0.05 * bool(m.get("mira"))
 
 
 # (1.8.2, la persona: «aplica todo») el ruido medido (ruido_tomas, ya medido al analizar) como preferencia SUAVE:
@@ -792,6 +810,13 @@ def espaciadas(lista, n, desfase=0.5):
 def _min_seg(s):
     """«4:05» (minutos:segundos) para decir cuanto video hay."""
     return "%d:%02d" % (int(s) // 60, int(s) % 60)
+
+
+def _seg_corto(s):
+    """«4 s», «2,5 s» o «1:20» para decir cuánto dura un pedazo."""
+    if s >= 60:
+        return _min_seg(s)
+    return ("%.1f" % s).replace(".", ",").replace(",0", "") + " s"
 
 
 def _hora(it, desplazamiento=0.0):
@@ -1009,7 +1034,9 @@ class Planificador:
         if cambiadas:
             print("Contexto: %d toma%s suelta%s pasa%s al momento de las de antes y después."
                   % (cambiadas, "" if cambiadas == 1 else "s", "" if cambiadas == 1 else "s", "" if cambiadas == 1 else "n"))
-        self.fotos = self._sin_repetidas(fotos)
+        self.fotos_fuera = {}         # (5-dic) ruta -> por que esa foto no entra (veredicto_foto)
+        self.fotos_todas = fotos
+        self.fotos = self._juzgar_fotos(fotos)
         self.usados = {}
         self.usos = {}                # (1.8.7) ruta -> planos de esa toma en la version (tope MAX_USOS_TOMA)
         self.escenas = []             # (1.8.7) [(toma, huella)] de cada plano puesto (tope MAX_USOS_ESCENA por escena)
@@ -1018,6 +1045,7 @@ class Planificador:
         self._emo = {}
         self._vistas = {}
         self._motivos = {}           # (3-dic) ruta -> Counter de motivos de lo malo (veredicto)
+        self._mapas = {}             # (5-dic) ruta -> el motivo de cada medio segundo («» = bueno): mapa_toma
         self._clip = None             # (30-nov) huellas de CLIP por toma (ia_tomas.leer_huellas), al primer uso
         self.puestos_clip = []        # (30-nov) [(ruta, huella)] de cada plano puesto: lo mismo desde otra camara
         self.estorbo_duro = False     # (16-nov) en 1 y 3 min el estorbo tambien queda fuera (poner_estorbo_duro)
@@ -1029,8 +1057,10 @@ class Planificador:
         accidentes = [v for v in self.vids if not v.get("forzada") and (v.get("vista") or {}).get("nit") and self.parte_buena(v) < (
             ACCIDENTAL_SIN_CARAS if v["tipo"] == "video" and v.get("caras") == [] else VIDEO_ACCIDENTAL)]
         self.accidentales = []
+        self.vids_accidentales = []   # (5-dic) las mismas, enteras: su veredicto («fuera» con su motivo y su mapa)
         if accidentes and len(accidentes) < len(self.vids):
             self.accidentales = [v["nombre"] for v in accidentes]
+            self.vids_accidentales = accidentes
             fuera = {v["ruta"] for v in accidentes}
             self.vids = [v for v in self.vids if v["ruta"] not in fuera]
             print("%d video%s fuera del montaje por accidental%s (desenfocado, movido o apuntando al piso): %s"
@@ -1119,7 +1149,7 @@ class Planificador:
             except Exception:
                 pass
         motivos = collections.Counter()
-        malo, factor = [], []
+        malo, factor, por = [], [], []               # por: el motivo de cada medio segundo malo («» = bueno)
         sin_querer = set() if dron else _sin_querer(nit, [c[0] for c in col], pan, tem)
         for i in range(len(nit)):
             foco = nit[i] / ref if ref > 0 else 1.0
@@ -1139,11 +1169,14 @@ class Planificador:
                  or (dron and (foco < FOCO_DRON or p > BARRIDO_DRON)))
             if m and v.get("forzada") and i not in ia_malo:
                 m = False        # (18-nov) «Úsala de todos modos»: la persona la vio y la quiere; solo manda lo que vio la IA
+            mot = ""
             if m:                # (3-dic) el motivo, para el veredicto de la toma en la pantalla de trabajo
-                motivos[("al piso o sin gente" if i in ia_malo else "ladeada" if torcida else "oscura" if luz < OSCURA_MAX
-                         else "luces reventadas" if q >= QUEMADO_MAX else "movida" if p > BARRIDO_MAX or t > TEMBLOR_MAX
-                         else "grabada sin querer" if i in sin_querer else "desenfocada")] += 1
+                mot = ("al piso o sin gente" if i in ia_malo else "ladeada" if torcida else "oscura" if luz < OSCURA_MAX
+                       else "luces reventadas" if q >= QUEMADO_MAX else "movida" if p > BARRIDO_MAX or t > TEMBLOR_MAX
+                       else "grabada sin querer" if i in sin_querer else "desenfocada")
+                motivos[mot] += 1
             malo.append(m)
+            por.append(mot)
             if m:
                 factor.append(0.0)
             else:
@@ -1176,11 +1209,13 @@ class Planificador:
             for i in range(k if k is not None else 0):
                 if not malo[i]:
                     motivos["acomodando la cámara"] += 1
+                    por[i] = "acomodando la cámara"
                 malo[i], factor[i] = True, 0.0
             k = hasta_firme(list(range(n_m - 1, -1, -1)), PARADA_MAX_S)
             for i in range(n_m - 1, n_m - 1 - (k if k is not None else 0), -1):
                 if not malo[i]:
                     motivos["acomodando la cámara"] += 1
+                    por[i] = "acomodando la cámara"
                 malo[i], factor[i] = True, 0.0
         if ia_malo and len(malo) * PASO_CALIDAD < float(v.get("dur") or 0.0):
             # (19-nov) sin las medidas de cada medio segundo (vino solo el resumen) lo que vio la IA quedaba SIN
@@ -1189,6 +1224,9 @@ class Planificador:
                 m = i in ia_malo
                 malo.append(m)
                 factor.append(0.0 if m else 1.0)
+                por.append("al piso o sin gente" if m else "")
+                if m:                                # (5-dic) sin esto la toma quedaba «fuera: muy corta» sin serlo
+                    motivos["al piso o sin gente"] += 1
         tramos, i = [], 0
         while i < len(malo):
             if malo[i]:
@@ -1202,22 +1240,53 @@ class Planificador:
         r = (tramos, factor)
         self._vistas[v["ruta"]] = r
         self._motivos[v["ruta"]] = motivos
+        self._mapas[v["ruta"]] = por
         return r
 
-    def veredicto(self, v):
+    def mapa_toma(self, v):
+        """(5-dic) El mapa de la toma para la pantalla de trabajo: «b12.M4.b30.A3» = tramos seguidos (b = bueno; la
+        letra del motivo: MOTIVO_LETRA) y cuántos medios segundos dura cada uno. Una toma larga se resume en
+        MAPA_CELDAS celdas (la celda es mala si lo es al menos su mitad, con su motivo más repetido)."""
+        self.vista(v)
+        letras = [MOTIVO_LETRA.get(m, "D") if m else "b" for m in self._mapas.get(v["ruta"]) or []]
+        if not letras:
+            return ""
+        k = 1
+        if len(letras) > MAPA_CELDAS:
+            k = int(math.ceil(len(letras) / float(MAPA_CELDAS)))
+            celdas = []
+            for i in range(0, len(letras), k):
+                malas = [x for x in letras[i:i + k] if x != "b"]
+                celdas.append(collections.Counter(malas).most_common(1)[0][0]
+                              if len(malas) * 2 >= len(letras[i:i + k]) else "b")
+            letras = celdas
+        tramos = []
+        for x in letras:
+            if tramos and tramos[-1][0] == x:
+                tramos[-1][1] += k
+            else:
+                tramos.append([x, k])
+        return ".".join("%s%d" % (x, n) for x, n in tramos)
+
+    def veredicto(self, v, accidental=False):
         """(3-dic, la persona: «cómo decide qué toma es buena o mala, todo en tiempo real») Lo que el armado decide de la
-        toma con lo medido de cada medio segundo: («sirve", texto) o («fuera», motivo)."""
+        toma con lo medido de cada medio segundo: («sirve", texto) o («fuera», motivo). accidental: la toma ya quedó
+        fuera entera (casi nada de ella sirve): se dice su motivo."""
         _tramos, factor = self.vista(v)
         dur = float(v.get("dur") or 0.0)
         if not factor:
             return "sirve", "%.0f s, sin medidas" % dur
         util = sum(1 for f in factor if f > 0) * PASO_CALIDAD
         mot = self._motivos.get(v["ruta"]) or collections.Counter()
+        if accidental:
+            return "fuera", (mot.most_common(1)[0][0] if mot else "grabada sin querer")
         if util < VEREDICTO_MIN_S:
             return "fuera", (mot.most_common(1)[0][0] if mot else "muy corta")
         if util >= dur - 1.0 or not mot:
             return "sirve", "%.0f s buenos" % util
-        return "sirve", "%.0f s buenos de %.0f (fuera: %s)" % (util, dur, ", ".join(m for m, _ in mot.most_common(2)))
+        # (5-dic) con los segundos de cada motivo («fuera: 4 s movida, 2 s acomodando la cámara»)
+        return "sirve", "%.0f s buenos de %.0f (fuera: %s)" % (util, dur, ", ".join(
+            "%s %s" % (_seg_corto(n * PASO_CALIDAD), m) for m, n in mot.most_common(2)))
 
     def poner_estorbo_duro(self, duro):
         """(16-nov) En las versiones cortas (1 y 3 min) solo entra lo limpio: el estorbo (gente borrosa pegada al
@@ -1259,11 +1328,87 @@ class Planificador:
             self._mismos[k] = r                # (no es simétrica: el par al revés se mide aparte)
         return r
 
+    def _juzgar_fotos(self, fotos):
+        """(5-dic, la persona: «mejora el análisis de caras y descarte… de fotos») Las fotos que NO entran y por qué,
+        con lo medido de cada una: repetida (la ráfaga de la cámara), ojos cerrados o cara principal fuera de foco
+        (gestos.py), desenfocada o movida, oscura o con las luces reventadas. Antes cada parte (intro, foto final, fotos
+        de un momento) tenía su propio filtro y nadie decía por qué una foto no salía. Si al quitarlas quedaran muy
+        pocas, se usan todas (menos las repetidas)."""
+        quedan = self._sin_repetidas(fotos, self.fotos_fuera)
+        nit = sorted(f["nitidez"] for f in quedan if f.get("nitidez") is not None)
+        self._nit_fotos = nit[len(nit) // 2] if nit else 0.0
+        malas = {}
+        for f in quedan:
+            m = self._foto_mala(f, self._nit_fotos)
+            if m:
+                malas[f["ruta"]] = m
+        buenas = [f for f in quedan if f["ruta"] not in malas]
+        if len(buenas) < max(FOTOS_BUENAS_MIN, len(quedan) // 2):
+            return quedan
+        self.fotos_fuera.update(malas)
+        return buenas
+
     @staticmethod
-    def _sin_repetidas(fotos):
-        """Rafagas: de varias fotos casi iguales (huella dHash parecida, tomadas seguidas) queda la mas nitida."""
+    def _foto_mala(f, mediana):
+        """El motivo por el que una foto no entra, o None."""
+        m = f.get("mirada") or {}
+        if m.get("ojos") == "cerrados":
+            return "ojos cerrados"
+        if m.get("borrosa"):
+            return "cara fuera de foco"
+        if mediana > 0 and f.get("nitidez") is not None and f["nitidez"] < FOTO_BLANDA * mediana:
+            return "desenfocada o movida"
+        if f.get("brillo", 0.5) < BRILLO_MIN_INTRO:
+            return "oscura"
+        if f.get("quemado", 0.0) >= FOTO_QUEMADA:
+            return "luces reventadas"
+        return None
+
+    def veredicto_foto(self, f):
+        """(«sirve» | «fuera», texto, datos para la pantalla de trabajo): c = la caja [x, y, ancho, alto] de la cara
+        que decide, v = lo medido (0-100), g = la foto que queda en lugar de una repetida."""
+        mot = self.fotos_fuera.get(f["ruta"])
+        m = f.get("mirada") or {}
+        extra = {}
+        if m.get("caja"):
+            extra["c"] = m["caja"]
+        if not mot:
+            partes = []
+            if f.get("nitidez") is not None and self._nit_fotos > 0:
+                partes.append("nitidez %d %%" % min(100, round(60.0 * f["nitidez"] / self._nit_fotos)))
+            if m.get("rie"):
+                partes.append("ríe")
+            elif m.get("sonrie"):
+                partes.append("sonríe")
+            if m.get("mira"):
+                partes.append("mira a la cámara")
+            return "sirve", " · ".join(partes) or "buena", extra
+        if mot.startswith("repetida"):
+            extra.pop("c", None)
+            extra["g"] = mot.partition(": ")[2]
+            return "fuera", "repetida", extra
+        if mot == "ojos cerrados" and m.get("cierre") is not None:
+            extra["v"] = round(100 * float(m["cierre"]))
+        elif mot == "cara fuera de foco" and m.get("foco") is not None:
+            extra["v"] = min(100, round(100 * float(m["foco"]) / 5.0))     # 5 = el foco tipico de una cara nitida
+        elif mot == "desenfocada o movida" and self._nit_fotos > 0:
+            extra["v"] = min(100, round(60.0 * f["nitidez"] / self._nit_fotos))
+        elif mot == "oscura":
+            extra["v"] = round(100 * float(f.get("brillo", 0.0)))
+        elif mot == "luces reventadas":
+            extra["v"] = round(100 * float(f.get("quemado", 0.0)))
+        if mot not in ("ojos cerrados", "cara fuera de foco"):
+            extra.pop("c", None)
+        return "fuera", mot, extra
+
+    @staticmethod
+    def _sin_repetidas(fotos, fuera=None):
+        """Rafagas: de varias fotos casi iguales (huella dHash parecida, tomadas seguidas) queda la MEJOR (_mejor_foto:
+        con los ojos abiertos y la cara en foco antes que la mas nitida). En «fuera» (ruta -> motivo) queda anotada cada
+        repetida con la foto que quedo en su lugar."""
         fotos = sorted(fotos, key=lambda f: f["hora"])
         quedan = []
+        cayo = []                                    # (la que cayo, indice de la que queda)
         for f in fotos:
             h = f.get("dhash")
             gemela = None
@@ -1275,8 +1420,14 @@ class Planificador:
                         break
             if gemela is None:
                 quedan.append(f)
-            elif f.get("nitidez", 0) > quedan[gemela].get("nitidez", 0):
+            elif _mejor_foto(f) > _mejor_foto(quedan[gemela]):
+                cayo.append((quedan[gemela], gemela))
                 quedan[gemela] = f
+            else:
+                cayo.append((f, gemela))
+        if fuera is not None:
+            for f, j in cayo:
+                fuera[f["ruta"]] = "repetida: %s" % (quedan[j].get("nombre") or os.path.basename(quedan[j]["ruta"]))
         return quedan
 
     @staticmethod
@@ -7045,6 +7196,9 @@ def _luz_pieza(p, fps):
     return sum(tramo) / len(tramo)
 
 
+TRANSICIONES_PUESTAS = []     # (5-dic) [(cuadro del corte desde el inicio, motivo)] de la última línea (transiciones)
+
+
 def transiciones(tl, pv, zonas, ver, puestos=()):
     tr = ver["tr"]
     st = tl.GetStartFrame()
@@ -7063,10 +7217,12 @@ def transiciones(tl, pv, zonas, ver, puestos=()):
             pass
     n_ok = 0
     fallan = []
+    del TRANSICIONES_PUESTAS[:]
     for a, b in zip(items, items[1:]):
         if a.GetDuration() is None or b.GetDuration() is None:
             continue
         corte = b.GetStart()
+        motivo = None
         zona = None
         for n, z0, _, _ in zonas:
             if st + z0 <= corte:
@@ -7080,23 +7236,25 @@ def transiciones(tl, pv, zonas, ver, puestos=()):
         if corte in inicios and inicios[corte] != "APERTURA":
             # (2-dic, la persona: «que no exista ningún cuadro negro») el cambio de capítulo ya no pasa por negro (Dip To
             # Color): fundido entre las dos tomas; con el pack, su prisma de capítulo
-            tipo, dur, rol_t = "Cross Dissolve", tr["zona"], "capitulo"
+            tipo, dur, rol_t, motivo = "Cross Dissolve", tr["zona"], "capitulo", "capitulo"
         elif tr["suave"] and zona in tr["suaves_en"]:
-            tipo, dur = "Cross Dissolve", tr["suave"]
+            tipo, dur, motivo = "Cross Dissolve", tr["suave"], "suave"
         elif pa and pb and (pa.get("relleno") or pb.get("relleno")):
             # una foto entre videos entra y sale fundida; la imagen final, mas despacio
-            tipo, dur = "Cross Dissolve", (FUNDIDO_FOTO * 2 if pb.get("final") else FUNDIDO_FOTO)
+            tipo, dur, motivo = "Cross Dissolve", (FUNDIDO_FOTO * 2 if pb.get("final") else FUNDIDO_FOTO), "foto"
         elif pa and pb and zona != "APERTURA" and (_lento_de_verdad(pa) or _lento_de_verdad(pb)):
             tipo, dur = "Cross Dissolve", tr["suave"]         # (16-nov) la camara lenta entra y sale suave
+            motivo = "lento" if _lento_de_verdad(pb) else "suave"
         elif pa and pb and zona != "APERTURA" and abs(_luz_pieza(pa, fps) - _luz_pieza(pb, fps)) >= SALTO_LUZ:
-            tipo, dur = "Cross Dissolve", tr["suave"]         # (16-nov) de un plano oscuro a uno claro: sin fogonazo
+            tipo, dur, motivo = "Cross Dissolve", tr["suave"], "luz"  # (16-nov) de oscuro a claro: sin fogonazo
         elif pa and pb and zona != "APERTURA" and Planificador._parecidas(pa, pb):
-            tipo, dur = "Cross Dissolve", FUNDIDO_SALTO          # dos planos casi iguales: fundido corto, no salto
+            tipo, dur, motivo = "Cross Dissolve", FUNDIDO_SALTO, "parecidas"  # casi iguales: fundido corto, no salto
         elif zona == "APERTURA" and tr.get("apertura"):
-            tipo, dur = "Cross Dissolve", tr["apertura"]         # (1.5.7) la apertura va al ritmo: fundido cortito
+            tipo, dur, motivo = "Cross Dissolve", tr["apertura"], "apertura"  # (1.5.7) la apertura va al ritmo
         else:
             continue
         dur = max(2, min(dur, a.GetDuration() // 2, b.GetDuration() // 2))
+        TRANSICIONES_PUESTAS.append((corte - st, motivo))   # (5-dic) para el diseño sonoro (banco_sfx.disenar)
         if poner_transicion(b, tipo, dur, "start", rol=rol_t):
             n_ok += 1
         else:
@@ -7856,12 +8014,76 @@ def _pico_s(clip):
     return pico
 
 
-def whooshes(tl, mp, zonas, fps, clip, sobrio=False, extra=()):
+_BANCO_SFX = {}
+
+
+def _banco_sfx():
+    """banco_sfx UNA vez por armado (guarda qué sonidos ya sonaron: cada versión del evento estrena los suyos)."""
+    if "m" not in _BANCO_SFX:
+        try:
+            import banco_sfx
+            banco_sfx.reiniciar(NOMBRE_XV or None)
+            banco_sfx.banco(print)
+            _BANCO_SFX["m"] = banco_sfx
+        except Exception as ex:
+            print("Banco de SFX: no disponible (%s)" % ex)
+            _BANCO_SFX["m"] = None
+    return _BANCO_SFX["m"]
+
+
+def _carpeta_banco(mp, root):
+    efe = carpeta_raiz(mp, root, "EFECTOS")
+    return next((x for x in efe.GetSubFolderList() or [] if x.GetName() == "SFX BANCO"), None) or \
+        mp.AddSubFolder(efe, "SFX BANCO")
+
+
+def _diseno_sonoro(bsfx, tl, mp, root, fps, ver, ini_fotos, tramos_voz, final_negro=None):
+    """(5-dic) La capa de diseño sonoro con sonidos reales (banco_sfx.disenar): golpe grave en el nombre, subida y golpe
+    al entrar a la fiesta, golpe suave al entrar cada cámara lenta y al fundirse el final, aire suave en los fundidos y
+    un obturador de verdad en cada foto de la intro."""
+    st = tl.GetStartFrame()
+    titulo = None
+    for v in range(1, tl.GetTrackCount("video") + 1):
+        for it in tl.GetItemListInTrack("video", v) or []:
+            if (it.GetName() or "").upper().startswith("TEXTO NOMBRE"):
+                c = it.GetStart() - st
+                titulo = c if titulo is None else min(titulo, c)
+    marcas = sorted((int(f), (m.get("name") or "").strip().upper()) for f, m in (tl.GetMarkers() or {}).items())
+    fiesta = next((f for f, n in marcas if n.startswith("ACTO") and "FIESTA" in n), None)
+    fin = tl.GetEndFrame() - st
+    final = fin - int(final_negro) if final_negro else None
+    return bsfx.disenar(tl, mp, _carpeta_banco(mp, root), fps, float(ver.get("seg") or fin / float(fps)),
+                        transiciones=list(TRANSICIONES_PUESTAS), titulo=titulo, fiesta=fiesta, final=final,
+                        fotos=ini_fotos, evitar=tramos_voz, log=print)
+
+
+def whooshes(tl, mp, zonas, fps, clip, sobrio=False, extra=(), banco=None, carpeta_banco=None):
     """Un whoosh en cada cambio de capitulo. (30-nov, la persona: los SFX «se oyen poco, pocos o repetidos, fuera de
     tiempo, suenan baratos») Se turnan todos los whoosh que haya (el de siempre y los de DATOS/sfx: sfx_propios) y el
-    PICO de cada uno cae justo en el corte (_pico_s)."""
+    PICO de cada uno cae justo en el corte (_pico_s). (5-dic) Con el banco de SFX reales (banco_sfx), uno distinto en
+    cada capítulo, de sus ~60 whoosh."""
     clips = [c for c in [clip] + list(extra or []) if c is not None]
     clips = [c for k, c in enumerate(clips) if c not in clips[:k]]
+    if banco is not None and carpeta_banco is not None and banco.hay():
+        st = tl.GetStartFrame()
+        pa = pista(tl, "audio", PISTA_WHOOSH, 7)
+        tl.SetTrackLock("audio", pa, False)
+        if sobrio:
+            viejos = [x for x in tl.GetItemListInTrack("audio", pa) or [] if x.GetStart() - st >= int(WHOOSH_INTRO_S * fps)]
+            if viejos:
+                tl.DeleteClips(viejos, False)
+        ocupado = [(x.GetStart() - st, x.GetEnd() - st) for x in tl.GetItemListInTrack("audio", pa) or []]
+        # la entrada a la fiesta lleva subida + golpe (banco_sfx.disenar): ahí, sin whoosh encima
+        fiesta = [int(f) - st if int(f) >= st else int(f) for f, m in (tl.GetMarkers() or {}).items()
+                  if (m.get("name") or "").strip().upper().startswith("ACTO") and "FIESTA" in (m.get("name") or "").upper()]
+        n = 0
+        for nombre, z0, _, _ in zonas:
+            if nombre == "APERTURA" or any(abs(z0 - f) <= fps for f in fiesta):
+                continue
+            if banco.poner(tl, mp, carpeta_banco, pa, "whoosh", z0, fps, ocupado, largo_max=2.5):
+                n += 1
+        if n:
+            return n
     if not clips:
         return 0
     clip = clips[0]
@@ -8282,6 +8504,41 @@ def _vigilar_fases():
             print("   %s: sigue %s (%s)…" % (_FASE["version"], n, _min_seg(time.time() - _FASE["t0"])))
 
 
+def decir_veredictos(plan, items):
+    """(3-dic, la persona: «cómo decide qué toma es buena o mala, todo en tiempo real») Lo que el armado decide de cada
+    toma y de cada foto, para la pantalla de trabajo: «toma NOMBRE | sirve: … | {"m": mapa, "d": segundos}»."""
+    # (5-dic) con el mapa de la toma (qué pedazo queda fuera y por qué: mapa_toma) y, también, las tomas que el
+    # análisis ya había dejado fuera enteras y las FOTOS que no entran («foto NOMBRE | fuera: ojos cerrados | {...}»)
+    for v in list(plan.vids) + list(plan.vids_accidentales):
+        try:
+            que, texto = plan.veredicto(v, accidental=v in plan.vids_accidentales)
+            print("  toma %s | %s: %s | %s" % (v.get("nombre") or os.path.basename(v["ruta"]), que, texto, json.dumps(
+                {"m": plan.mapa_toma(v), "d": round(float(v.get("dur") or 0.0), 1)}, separators=(",", ":"))))
+        except Exception:
+            pass
+    try:
+        for v in items:
+            if v.get("tipo") != "foto" and v.get("descartar"):
+                # «ia: gente sin cabeza en el 100%» -> «gente sin cabeza» (el motivo, como se lee en la pantalla)
+                print("  toma %s | fuera: %s" % (v.get("nombre") or os.path.basename(v["ruta"]), re.sub(
+                    r" en el \d+ ?%", "", str(v.get("por_descarte") or "la quitaste tú").replace("ia: ", ""))[:60]))
+        fuera = [f for f in plan.fotos_todas if f["ruta"] in plan.fotos_fuera]
+        # una por una, primero las que tienen un motivo que se ve (las repetidas son muchas y todas iguales)
+        fuera.sort(key=lambda f: plan.fotos_fuera[f["ruta"]].startswith("repetida"))
+        cuenta = collections.Counter()
+        for n, f in enumerate(fuera):
+            que, texto, extra = plan.veredicto_foto(f)
+            cuenta[texto] += 1
+            if n < FOTOS_FUERA_LINEAS:
+                print("  foto %s | %s: %s | %s" % (f.get("nombre") or os.path.basename(f["ruta"]), que, texto,
+                                                 json.dumps(extra, separators=(",", ":"), ensure_ascii=False)))
+        if plan.fotos_todas:
+            print("  fotos | %d sirven · %d fuera | %s" % (len(plan.fotos_todas) - len(fuera), len(fuera), json.dumps(
+                dict(cuenta.most_common()), separators=(",", ":"), ensure_ascii=False)))
+    except Exception:
+        pass
+
+
 def main():
     pm = resolve.GetProjectManager()
     project = pm.GetCurrentProject()
@@ -8362,12 +8619,7 @@ def main():
         plan = Planificador(items, fps)
         planes = []
         # (3-dic) el veredicto de cada toma, para la pantalla de trabajo («toma NOMBRE | sirve: ...» / «| fuera: ...»)
-        for v in plan.vids:
-            try:
-                que, texto = plan.veredicto(v)
-                print("  toma %s | %s: %s" % (v.get("nombre") or os.path.basename(v["ruta"]), que, texto))
-            except Exception:
-                pass
+        decir_veredictos(plan, items)
         largo_planos = factor_planos()
         try:                                     # (2-dic, Plotline «Your style») tus videos terminados: tu ritmo
             est = _modulo("estilo")
@@ -8880,7 +9132,6 @@ def main():
                 tl.DeleteClips(viejos, False)
 
         try:                                     # (3-dic, propuesta 5) sus capítulos, para la pantalla de trabajo
-            import json
             print("capitulos %s | %s" % (nombre, json.dumps(capitulos_de(intro, zonas, fps, perfil),
                                                             ensure_ascii=False)))
         except Exception as ex:
@@ -9139,9 +9390,11 @@ def main():
         # (2-dic, la persona: «en el de 1 y 3 min mejora la música y SFX»; VISTO: 0 whoosh en el de 1 min: los de la
         # plantilla caían donde ELLA cortaba y no dejaban sitio a los de los capítulos de este video) en todos, los de la
         # plantilla después de la intro se quitan y va uno por capítulo, con su pico en el corte
+        bsfx = _banco_sfx()
         info["whoosh"] = whooshes(tl, mp, zonas, fps, whoosh, True,
                                   extra=[c for k, c in sorted((propios or {}).items())
-                                         if re.search(r"whoosh|woosh|swoosh|transici", k, re.I)])
+                                         if re.search(r"whoosh|woosh|swoosh|transici", k, re.I)],
+                                  banco=bsfx, carpeta_banco=_carpeta_banco(mp, root) if bsfx else None)
         # (1.8.0, auditoria) donde va la voz original (pastor, brindis): los SFX no la tapan
         tramos_voz = [(v["pos"], v["pos"] + int(round((v["fin"] - v["ini"]) * fps)))
                       for v in voces_plan or [] if v.get("pos") is not None]
@@ -9156,9 +9409,16 @@ def main():
             for p in intro:
                 ini_fotos.append(pos_f)
                 pos_f += p["dur_f"]
-            info["momentos"] = _modulo("sfx").momentos(tl, mp, propios, fps, ini_fotos, print)
+            info["momentos"] = _modulo("sfx").momentos(tl, mp, propios, fps, ini_fotos, print,
+                                                       con_banco=bool(bsfx and bsfx.hay()))
         except Exception as ex:
             aviso("%s: no se pudieron colocar los momentos (%s)" % (nombre, ex))
+        try:                                     # (5-dic, «mejora los SFX, están muy simples») sonidos REALES del banco
+            if bsfx is not None and bsfx.hay():
+                info["diseno_sonoro"] = _diseno_sonoro(bsfx, tl, mp, root, fps, ver, ini_fotos, tramos_voz,
+                                                       info.get("final_negro"))
+        except Exception as ex:
+            aviso("%s: no se pudo poner el diseño sonoro (%s)" % (nombre, ex))
         try:                                     # (17-nov) overlays de luz propios: destello en cada cambio de momento
             efe_ov = carpeta_raiz(mp, root, "EFECTOS")           # y brillos sobre el nombre y la tarjeta final
             dir_ov = next((x for x in efe_ov.GetSubFolderList() or [] if x.GetName() == "OVERLAYS"), None) or \
@@ -9250,6 +9510,11 @@ def main():
             info["mezcla"] = _modulo("mezcla").nivelar(tl, fps, BASE, print)
         except Exception as ex:
             aviso("%s: no se pudo nivelar el sonido (%s)" % (nombre, ex))
+        try:                                     # (5-dic) el diseño sonoro, a su distancia de la música ya nivelada
+            if _banco_sfx() is not None:
+                _banco_sfx().ajustar(tl, fps, print)
+        except Exception as ex:
+            aviso("%s: no se pudo ajustar el diseño sonoro (%s)" % (nombre, ex))
         try:                                     # (1.9.46) y las voces, medidas por DaVinci ya aisladas (21.2.1)
             _modulo("mezcla").voces_davinci(tl, print)
         except Exception as ex:

@@ -152,6 +152,9 @@ def verificar(est):
     prueba("onnxruntime", lambda: __import__("onnxruntime").get_available_providers())
     prueba("OpenCV", lambda: __import__("cv2").__version__)
     prueba("zstd", lambda: __import__("drx_nodos")._zstd())
+    # (5-dic) MediaPipe ARMADO de verdad: el instalado lo importaba sin su libreria y ninguna foto se leia (ojos
+    # cerrados, sonrisa, mirada: gestos.py)
+    prueba("ojos y sonrisa de las fotos (MediaPipe)", _probar_gestos)
     for m in ("motor", "analizar_material", "renderizar", "masterizar", "mezcla", "ritmo", "ruido", "sfx", "indexar",
               "escenas_ia", "actualizaciones", "actualizar_fondo"):
         prueba(m, lambda m=m: __import__(m))
@@ -201,6 +204,13 @@ def probar_davinci(est):
         return False
     est.fin(True, "DaVinci %s contesta · %s" % (r.GetVersionString(), os.path.dirname(lib)))
     return True
+
+
+def _probar_gestos():
+    import gestos
+    if gestos.disponible():
+        return True
+    raise RuntimeError(gestos.ULTIMO_ERROR or "no arranca")
 
 
 def _probar_firma():

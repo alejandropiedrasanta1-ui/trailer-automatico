@@ -2737,8 +2737,11 @@ def _miradas_con_ia(cache, lista, log, hilos=3):
         # gestos.mirada_foto devuelve «no_se_ve» enseguida)
         vistos = {id(d) for d, _ in cand}
         resto = sorted(((d, r) for d, r in fotos if id(d) not in vistos), key=lambda p: -(p[0].get("nitidez") or 0))
+        # (5-dic) y las leidas con la regla vieja (gestos.GESTOS_V) o que «fallaron»: en el programa instalado
+        # MediaPipe venia sin su libreria y TODAS quedaban como «no se ve» para siempre
+        gv = getattr(gestos, "GESTOS_V", 1)
         falta = [(d, r) for d, r in (cand + resto)[:MIRADAS_MP_MAX]
-                 if (d.get("mirada") or {}).get("fuente") != "mediapipe"]
+                 if (d.get("mirada") or {}).get("fuente") != "mediapipe" or (d["mirada"].get("g") or 1) < gv]
         if falta:
             import time
             t0 = time.time()
@@ -2746,17 +2749,28 @@ def _miradas_con_ia(cache, lista, log, hilos=3):
             def una_mp(par):
                 rutas.revisar_parada()
                 return par[0], gestos.mirada_foto(par[1])
-            cerrados = 0
+            cerrados = fallos = borrosas = 0
+            leidas = []
             with ThreadPoolExecutor(hilos) as ex:
                 for d, m in ex.map(una_mp, falta):
-                    # (1-dic) si MediaPipe no pudo con la foto tambien se guarda: antes quedaba sin «mirada» y se
-                    # volvia a intentar en cada armado (la sesion principal midio 16 s de gestos por armado)
-                    m = m or {"v": getattr(gestos, "MIRADA_V", 1), "ojos": "no_se_ve", "sonrie": False, "mira": False,
-                              "fuente": "mediapipe", "fallo": True}
-                    d["mirada"] = m
-                    cerrados += m.get("ojos") == "cerrados"
-            log("Ojos, sonrisa y mirada en %d fotos candidatas (MediaPipe, %.0f s): %d con los ojos cerrados quedan fuera "
-                "de la imagen final y la intro." % (len(falta), time.time() - t0, cerrados))
+                    leidas.append((d, m))
+                    fallos += m is None
+            if fallos > 8 and fallos * 2 > len(leidas):
+                # (5-dic) casi ninguna se pudo leer: no es la foto, es MediaPipe. No se guarda nada (se reintenta) y
+                # se dice por que, en vez de dejar todas las fotos como «no se ve»
+                log("Aviso: no se pudieron leer los ojos de %d de %d fotos (%s): quedan sin revisar."
+                    % (fallos, len(leidas), getattr(gestos, "ULTIMO_ERROR", "") or "MediaPipe no respondio"))
+                return
+            for d, m in leidas:
+                # (1-dic) si MediaPipe no pudo con la foto tambien se guarda: antes quedaba sin «mirada» y se
+                # volvia a intentar en cada armado (la sesion principal midio 16 s de gestos por armado)
+                m = m or {"v": getattr(gestos, "MIRADA_V", 1), "g": gv, "ojos": "no_se_ve", "sonrie": False,
+                          "mira": False, "fuente": "mediapipe", "fallo": True}
+                d["mirada"] = m
+                cerrados += m.get("ojos") == "cerrados"
+                borrosas += bool(m.get("borrosa"))
+            log("Ojos, sonrisa y mirada en %d fotos (MediaPipe, %.0f s): %d con los ojos cerrados y %d con la cara fuera "
+                "de foco no entran al video." % (len(falta), time.time() - t0, cerrados, borrosas))
         return
     cand = cand[:MIRADAS_MAX]
     falta = [(d, r) for d, r in cand if (d.get("mirada") or {}).get("v", 0) < vision_ia.MIRADA_V]

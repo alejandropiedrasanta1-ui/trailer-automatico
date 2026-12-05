@@ -6724,7 +6724,7 @@ def app():
             t.pagina(si)
             self.panel_trabajo.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding if si else QSizePolicy.Preferred)
             # (5-dic) y a lo ancho también: la página de armado llena la ventana (sin los huecos de los lados)
-            self.panel_trabajo.setMaximumWidth(16777215 if si else px(1760))
+            self.panel_trabajo.setMaximumWidth(16777215 if si else piezas.px(1760))   # (5-dic) «px» suelto no existía aquí: NameError al volver al Inicio
             try:
                 self._fila_p.setStretch(0, 0 if si else 1)
                 self._fila_p.setStretch(2, 0 if si else 1)
@@ -6735,7 +6735,7 @@ def app():
             except Exception:
                 pass
 
-        def _miniatura_de(self, archivo):
+        def _miniatura_de(self, archivo, en_orden=False):
             """(3-dic, la persona: «colocas maquillando a la novia y simplemente está parada»: la escena de la IA ponía la
             foto de OTRA toma cuando la de ese archivo no estaba en la muestra) La miniatura real del archivo que se
             analiza, hecha en un hilo (una a la vez; si llegan más, solo la última espera). Se suma a las fotos."""
@@ -6745,7 +6745,14 @@ def app():
                 return
             if getattr(self, "_mini_ocupado", False):
                 # (3-dic) una cola corta: los veredictos del armado llegan de golpe y cada toma quiere SU miniatura
-                cola = [x for x in (getattr(self, "_mini_cola", None) or []) if x != archivo] + [archivo]
+                cola = getattr(self, "_mini_cola", None) or []
+                if en_orden:
+                    # (5-dic) los veredictos se enseñan en el orden en que llegan: sus miniaturas, igual (la cola se
+                    # atiende por el final; la que entra «en orden» va al principio y espera a las de antes)
+                    if archivo not in cola:
+                        self._mini_cola = ([archivo] + cola)[-140:]
+                    return
+                cola = [x for x in cola if x != archivo] + [archivo]
                 self._mini_cola = cola[-140:]         # (5-dic) y cada toma de cada capítulo (12 capítulos x 9)
                 return
             self._mini_ocupado = True
@@ -7172,28 +7179,62 @@ def app():
                 cambio = True
             # (3-dic, la persona: «cómo decide qué toma es buena o mala, todo en tiempo real») el veredicto REAL del
             # armado por toma («toma X.MP4 | sirve: 12 s buenos de 20 (fuera: movida)» / «toma X | fuera: oscura»)
-            a = None if cambio else re.match(r"^toma (.+?) \| (sirve|fuera): (.*)$", s)
+            # (5-dic, la persona: «una animación del por qué se descartó el pedazo… o el video», «fotos malas»): la
+            # línea trae al final los datos de la animación: de una toma, su mapa («b12.M4.b30»: tramos buenos y malos
+            # con la letra del motivo, en medios segundos) y lo que dura; de una foto, la caja de la cara que decide,
+            # lo medido (0-100) y, si es repetida, la foto que queda. Las fotos llegan solo las que quedan FUERA
+            a = None if cambio else re.match(r"^(toma|foto) (.+?) \| (sirve|fuera): (.*?)(?: \| (\{.*\}))?$", s)
             if a:
                 j = ev.setdefault("juicio", {"sirve": 0, "fuera": 0, "motivos": {}, "lista": [], "n": 0})
-                que, toma, dice = a.group(2), a.group(1).strip(), a.group(3).strip()
+                tipo, que, toma, dice = a.group(1), a.group(3), a.group(2).strip(), a.group(4).strip()
+                extra = {}
+                if a.group(5):
+                    import json
+                    try:
+                        extra = json.loads(a.group(5))
+                    except ValueError:
+                        extra = {}
                 # (5-dic) por ARCHIVO: el plan se rehace (y otra vez para el vertical) y repite todas sus líneas; antes
                 # «sirven / fuera» salía doble o triple y cada toma volvía a pasar por el microanálisis
                 por = getattr(self, "_juicio_por", None)
                 if por is None:
                     por = self._juicio_por = {}
-                if por.get(toma) != (que, dice):
-                    por[toma] = (que, dice)
-                    j["sirve"] = sum(1 for v in por.values() if v[0] == "sirve")
-                    j["fuera"] = len(por) - j["sirve"]
+                if por.get(toma) != (que, dice, tipo):
+                    por[toma] = (que, dice, tipo)
+                    tomas = [v for v in por.values() if v[2] == "toma"]
+                    j["sirve"] = sum(1 for v in tomas if v[0] == "sirve")
+                    j["fuera"] = len(tomas) - j["sirve"]
                     motivos = {}
-                    for v in por.values():
+                    for v in tomas:
                         if v[0] == "fuera":
                             motivos[v[1]] = motivos.get(v[1], 0) + 1
                     j["motivos"] = motivos
                     j["n"] += 1
-                    j["lista"] = (j["lista"] + [{"id": j["n"], "archivo": toma[:80], "veredicto": que,
-                                                 "texto": dice[:90]}])[-12:]
-                    self._miniatura_de(toma)
+                    fila = {"id": j["n"], "archivo": toma[:80], "veredicto": que, "texto": dice[:90], "tipo": tipo,
+                            "mapa": str(extra.get("m") or "")[:900], "dur": float(extra.get("d") or 0.0),
+                            "cara": ",".join("%.4f" % float(x) for x in extra["c"][:4])
+                            if isinstance(extra.get("c"), list) and len(extra["c"]) >= 4 else "",
+                            "valor": int(extra["v"]) if isinstance(extra.get("v"), (int, float)) else -1,
+                            "gemela": str(extra.get("g") or "")[:80]}
+                    j["lista"] = (j["lista"] + [fila])[-12:]
+                    self._miniatura_de(toma, en_orden=True)
+                    if fila["gemela"]:
+                        self._miniatura_de(fila["gemela"], en_orden=True)
+                    cambio = True
+            # «fotos | 294 sirven · 105 fuera | {"repetida": 82, "ojos cerrados": 10}»: la cuenta de TODAS las fotos
+            a = None if cambio else re.match(r"^fotos \| (\d+) sirven · (\d+) fuera(?: \| (\{.*\}))?$", s)
+            if a:
+                j = ev.setdefault("juicio", {"sirve": 0, "fuera": 0, "motivos": {}, "lista": [], "n": 0})
+                cuenta = {}
+                if a.group(3):
+                    import json
+                    try:
+                        cuenta = {str(k)[:40]: int(v) for k, v in json.loads(a.group(3)).items()}
+                    except (ValueError, TypeError, AttributeError):
+                        cuenta = {}
+                nuevo = {"sirven": int(a.group(1)), "fuera": int(a.group(2)), "motivos": cuenta}
+                if j.get("fotos") != nuevo:
+                    j["fotos"] = nuevo
                     cambio = True
             # (3-dic, la persona eligió la propuesta 5: «la historia por capítulos») los capítulos del video que se arma
             # (build_trailers.capitulos_de, con la portada y el abanico de fotos de cada uno) y cuál se llena mientras

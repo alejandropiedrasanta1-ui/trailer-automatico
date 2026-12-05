@@ -351,13 +351,15 @@ def brillo_titulo_sin_hueco(tl, mp, propios, fps):
     return True
 
 
-def momentos(tl, mp, propios, fps, fotos_intro=(), log=print):
+def momentos(tl, mp, propios, fps, fotos_intro=(), log=print, con_banco=False):
     """Los momentos fuertes, con los SFX propios del programa (propios: {"XV_GOLPE": MediaPoolItem, ...}):
       - entrada de la FIESTA (marcador ACTO ... FIESTA): subida de aire que termina en seco y golpe grave en el cambio;
       - titulo con el nombre y tarjeta final: destellos;
       - cada capitulo y la entrada de la imagen final: paso de aire corto;
       - fotos de la intro: un clic de camara por foto (rafaga).
     fotos_intro: cuadros (desde el inicio de la linea) en que empieza cada foto de la intro.
+    con_banco: (5-dic) la subida y el golpe de la fiesta y los clics de las fotos los pone banco_sfx.disenar con
+    sonidos reales (aqui solo los destellos, los pasos y la rampa).
     Devuelve [(sonido, segundo)]."""
     if not propios:
         return []
@@ -400,7 +402,7 @@ def momentos(tl, mp, propios, fps, fotos_intro=(), log=print):
 
     marcas = sorted((int(f), (m.get("name") or "").strip().upper()) for f, m in (tl.GetMarkers() or {}).items())
     fiesta = next((f for f, n in marcas if n.startswith("ACTO") and "FIESTA" in n), None)
-    if fiesta is not None and fiesta > 5 * S:
+    if fiesta is not None and fiesta > 5 * S and not con_banco:
         sub = propios.get("XV_SUBIDA")
         largo = _frames(sub, fps) if sub is not None else 0
         poner("XV_SUBIDA", fiesta - largo)
@@ -419,7 +421,7 @@ def momentos(tl, mp, propios, fps, fotos_intro=(), log=print):
             poner("XV_BRILLO", a, fo=0.5 * S)
         elif n.startswith("TEXTO CAPITULO"):
             poner("XV_PASO", ini - int(0.2 * S), VOL_PASO)
-    for f in fotos_intro:
+    for f in ([] if con_banco else fotos_intro):
         poner("XV_OBTURADOR", f, VOL_OBTURADOR)
     if fotos_intro:                             # (17-nov) rampa de velocidad de las fotos: aire que late con cada foto
         fs = sorted(fotos_intro)                # e impacto al arrancar el video; una rampa por tipo de intro (Ajustes)

@@ -277,6 +277,19 @@ def _version():
         return ""
 
 
+def _marcar(grupos):
+    """Deja marcadas en la ventana justo las versiones pedidas: [(pastillas, lista o None)]. (5-dic, VISTO: se pidió
+    solo «3min» y armó 1 + 3) Primero se MARCAN las pedidas de los dos formatos y después se quitan las demás: al
+    quitar antes la que estaba, la ventana («siempre al menos una») la volvía a marcar."""
+    for marcar in (True, False):
+        for pills, quiero in grupos:
+            if quiero is None:
+                continue
+            for k, b in pills.items():
+                if (k in quiero) == marcar:
+                    b.setChecked(marcar)
+
+
 def armar(versiones=None, vertical=None, render=None):
     v = _SERVIDOR["ventana"]
     validas = None
@@ -295,8 +308,7 @@ def armar(versiones=None, vertical=None, render=None):
             malas = [x for x in quiero if validas and x not in validas]
             if malas:
                 return {"ok": False, "motivo": "duraciones no válidas: %s (valen %s)" % (malas, sorted(validas or []))}
-            for k, b in pills.items():
-                b.setChecked(k in quiero)
+        _marcar(((v.pills, versiones), (v.pills_v, vertical)))
         if render is not None and hasattr(v, "ch_render"):
             v.ch_render.setChecked(bool(render))
         v._play(auto=True)
@@ -422,8 +434,7 @@ def cambiar_ajustes(interruptores=None, ruido=None, voz=None, versiones=None, ve
             if fuera:
                 malos.append("%s no válidas: %s" % (nombre, fuera))
                 continue
-            for k, b in pills.items():
-                b.setChecked(k in quiero)
+            _marcar(((pills, quiero),))
             hechos.append("%s=%s" % (nombre, quiero))
         if hechos:
             v._guardar()                               # queda en el estado, como al pulsar ▶

@@ -540,8 +540,17 @@ class Guion:
         def veredictos(desde, hasta):
             def f():
                 for i in range(desde, hasta):
-                    w._linea("  toma %s | %s" % (tomas[i], "fuera: movida" if i % 5 == 3
-                                                  else "sirve: %d s buenos de 20" % (8 + i % 9)))
+                    # (5-dic) como los da el armado: con el mapa de sus pedazos, para medir también la animación
+                    # del porqué (la tira, la cabeza lectora y el efecto de cada motivo)
+                    if i % 5 == 3:
+                        w._linea('  toma %s | fuera: %s | {"m":"%s","d":6.0}' % (
+                            tomas[i], ("movida", "desenfocada", "al piso o sin gente")[i % 3],
+                            ("M12", "D12", "P12")[i % 3]))
+                    elif i % 3 == 0:
+                        w._linea('  toma %s | sirve: 13 s buenos de 20 (fuera: 4 s desenfocada, 3 s movida) | '
+                                 '{"m":"b14.M6.b12.D8","d":20.0}' % tomas[i])
+                    else:
+                        w._linea('  toma %s | sirve: 20 s buenos | {"m":"b40","d":20.0}' % tomas[i])
             return f
 
         def llenar():                                        # tres avisos por capitulo, como los da DaVinci

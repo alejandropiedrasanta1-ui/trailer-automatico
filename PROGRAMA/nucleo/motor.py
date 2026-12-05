@@ -193,6 +193,102 @@ ESPERA_ESTABLE = 30             # segundos sin cambios antes de armar (copia ter
 ESTADO = rutas.ESTADO
 CANDADO = threading.Lock()      # una sola conversacion con Resolve a la vez
 
+# (5-dic, VISTO: dos armados a la vez en el MISMO DaVinci —el motor corriendo desde dos sitios— se pisaron: cada uno
+# rehacía su proyecto «desde cero» y al otro se le iba el media pool («'NoneType' object has no attribute
+# 'GetSubFolderList'», 4 intentos y error los dos). El CANDADO de arriba es solo de ESTE proceso.) Un turno por equipo:
+# un archivo con candado del sistema (se suelta solo si el proceso muere); el segundo armado ESPERA al primero.
+_TURNO = {"n": 0, "f": None}
+TURNO_AVISO_S = 30.0
+
+
+def _ruta_turno():
+    import tempfile
+    return os.path.join(tempfile.gettempdir(), "TrailerAutomatico_davinci.candado")
+
+
+def _tomar_turno(f):
+    """El candado del sistema sobre el archivo abierto; OSError si lo tiene otro proceso."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+class _TurnoDaVinci:
+    """with _TurnoDaVinci(log, "armado de X"): un solo trabajo del programa en DaVinci a la vez en todo el equipo
+    (el instalado, el código, la API o un script). Si otro lo tiene, espera diciéndolo cada TURNO_AVISO_S (Cancelar
+    corta la espera). En el mismo proceso se puede anidar."""
+
+    def __init__(self, log, que=""):
+        self.log, self.que = log, que
+
+    def __enter__(self):
+        if _TURNO["n"]:
+            _TURNO["n"] += 1
+            return self
+        ruta, t0, dicho = _ruta_turno(), time.time(), None
+        while True:
+            f = None
+            try:
+                f = open(ruta, "a+")
+                _tomar_turno(f)
+                break
+            except OSError:
+                if f is not None:
+                    f.close()
+                rutas.revisar_parada()
+                if dicho is None or time.time() - dicho >= TURNO_AVISO_S:
+                    dicho = time.time()
+                    quien = ""
+                    try:
+                        with open(ruta + ".txt", encoding="utf-8") as g:
+                            quien = g.read().strip()[:80]
+                    except OSError:
+                        pass
+                    self.log("Otro trabajo del programa está usando DaVinci%s: espero a que termine (%d s)…" % (
+                        " (%s)" % quien if quien else "", time.time() - t0))
+                time.sleep(2)
+        _TURNO.update(n=1, f=f)
+        try:
+            with open(ruta + ".txt", "w", encoding="utf-8") as g:
+                g.write("%s, desde las %s" % (self.que or "un armado", time.strftime("%H:%M")))
+        except OSError:
+            pass
+        if dicho is not None:
+            self.log("El otro trabajo terminó (esperé %.0f s): sigo." % (time.time() - t0))
+        return self
+
+    def __exit__(self, *_):
+        _TURNO["n"] -= 1
+        if _TURNO["n"] > 0:
+            return False
+        f, _TURNO["f"], _TURNO["n"] = _TURNO["f"], None, 0
+        try:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            f.close()                          # (en Mac, cerrar suelta el flock)
+        except Exception:
+            pass
+        return False
+
+
+def _con_turno(que):
+    """Decorador: la función entera (log, ...) corre con el turno de DaVinci."""
+    def deco(fn):
+        import functools
+
+        @functools.wraps(fn)
+        def envuelta(log, *a, **k):
+            with _TurnoDaVinci(log, "%s%s" % (que, " de %s" % k["evento"] if k.get("evento") else "")):
+                return fn(log, *a, **k)
+        return envuelta
+    return deco
+
 
 def leer_estado():
     try:
@@ -1781,6 +1877,26 @@ def _conexion_viva():
 
 
 _ADELANTO = {"t": 0.0}
+# (5-dic, MEDIDO armando 1 min: DaVinci abrió de fondo, se quedó en su «Organizador de proyectos» SIN contestar y se
+# esperaron 90 + 75 s antes de cerrarlo y abrirlo otra vez —entonces contestó en 31 s—: 221 s de 864. Igual el 5-dic a las
+# 02:33) Parado ahí ORGANIZADOR_MUDO_S y con MUDO_DESDE_S desde que se abrió (contesta en 11-49 s) = atascado: se reabre ya.
+ORGANIZADOR_MUDO_S = 20.0
+MUDO_DESDE_S = 50.0
+_MUDO = {"t": 0.0, "atascado": False}
+
+
+def _organizador_mudo(abrio):
+    """True si DaVinci (abierto en `abrio`) sigue sin contestar y lleva ORGANIZADOR_MUDO_S solo con su Organizador de
+    proyectos a la vista: sin proyecto abierto (su ventana se llamaría «DaVinci Resolve - …») no se pierde nada por
+    cerrarlo. Se llama solo mientras NO contesta. Solo Windows."""
+    if os.name != "nt":
+        return False
+    tit = _titulos_resolve(True)
+    if not any(t.lower().startswith(ORGANIZADOR) for t in tit) or any(t.startswith("DaVinci Resolve") for t in tit):
+        _MUDO["t"] = 0.0
+        return False
+    _MUDO["t"] = _MUDO["t"] or time.time()
+    return time.time() - _MUDO["t"] >= ORGANIZADOR_MUDO_S and time.time() - abrio >= MUDO_DESDE_S
 
 
 def adelantar_resolve(log):
@@ -1807,12 +1923,17 @@ def _esperar_adelantado(log):
     cuadros: su portada al cargar no es un cuadro que bloquee. Si se cerró solo, sigue el camino de siempre."""
     t = _ADELANTO.get("t") or 0.0
     _ADELANTO["t"] = 0.0
+    _MUDO.update({"t": 0.0, "atascado": False})
     if not t or time.time() - t > 600:
         return
     import vigia_davinci
     dvr, t0, dicho, vueltas = _dvr(), time.time(), 0, 0
     while time.time() - t0 < 90:
         if not vigia_davinci.abierto():
+            return
+        if vueltas and _organizador_mudo(t):
+            _MUDO["atascado"] = True          # _conectar_resolve lo cierra y lo abre otra vez sin esperar 75 s más
+            log("DaVinci lleva %.0f s abierto y parado en su Organizador de proyectos sin contestar." % (time.time() - t))
             return
         try:
             r = dvr.scriptapp("Resolve")
@@ -1863,7 +1984,7 @@ def _conectar_resolve(log, quedarse=False):
 
         import vigia_davinci
 
-        def esperar(segundos):
+        def esperar(segundos, mudo=True):
             # (18-nov, medido) contesta a los 15-37 s; tras una caida se quedo 273 s sin contestar (la espera era de 40
             # VUELTAS y cada scriptapp sin respuesta tarda ~4 s) y al reabrirlo contesto en 15 s: se cuenta en segundos
             r, t0, sin_proceso, dicho = None, time.time(), 0, 0
@@ -1885,6 +2006,8 @@ def _conectar_resolve(log, quedarse=False):
                     break
                 # (18-nov) se caia a los 10 s (Python de Fusion sin arrancar) y aqui se esperaban 2 + 3 min a ciegas:
                 # sin proceso dos veces seguidas = se cerro solo; se abre otra vez enseguida (hasta 2 veces)
+                if mudo and r is None and _organizador_mudo(t0):
+                    break                    # parado en su Organizador sin contestar: no se esperan los 75 s
                 sin_proceso = 0 if vigia_davinci.abierto() else sin_proceso + 1
                 if sin_proceso >= 2:
                     if _relanzados["n"] >= 2:
@@ -1896,10 +2019,15 @@ def _conectar_resolve(log, quedarse=False):
                     sin_proceso = 0
             return r
         _relanzados = {"n": 0}
-        r = esperar(75)
+        t_esp = time.time()
+        atascado, _MUDO["atascado"] = _MUDO["atascado"], False
+        if not atascado:                      # (5-dic) ya visto atascado al esperarlo abierto de fondo: directo a reabrir
+            _MUDO["t"] = 0.0
+            r = esperar(75)
         if r is None or r.GetProjectManager() is None:
-            log("DaVinci no contestó en 75 s; ventanas abiertas: %s" % (", ".join(
-                "«%s»" % t for t in _titulos_resolve(True)) or "ninguna"))
+            log("DaVinci no contestó%s; ventanas abiertas: %s" % (
+                "" if atascado else " en %.0f s" % (time.time() - t_esp),
+                ", ".join("«%s»" % t for t in _titulos_resolve(True)) or "ninguna"))
         if (r is None or r.GetProjectManager() is None) and os.name == "nt" and \
                 not any(t.startswith("DaVinci Resolve") for t in _titulos_resolve(True)):
             # (17-nov, dos veces en un dia) DaVinci abrio pero se quedo sin contestar: colgado en la portada «Cargando
@@ -1912,7 +2040,7 @@ def _conectar_resolve(log, quedarse=False):
                                creationflags=rutas.SIN_VENTANA)
                 time.sleep(4)
                 if rutas.abrir_resolve():
-                    r = esperar(120)
+                    r = esperar(120, mudo=False)          # la segunda vez, con toda la paciencia
             except Exception as ex:
                 log("  no se pudo reabrir DaVinci (%s)" % ex)
         time.sleep(5)                     # que termine de arrancar antes de pedirle el proyecto
@@ -2823,6 +2951,7 @@ def renderizar_videos_editados(log, evento, videos, paso=lambda pct, texto: None
     return hechos
 
 
+@_con_turno("render de lo editado")
 def renderizar_editado(log, avance=None, evento=None, videos=None):
     """«Renderizar lo editado»: saca de nuevo los videos del evento con las lineas TAL COMO ESTAN en DaVinci (lo que
     la persona haya retocado a mano), SIN volver a armar; masteriza el audio y actualiza la plantilla editable.
@@ -3440,7 +3569,9 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         reenlazar(resolve.GetProjectManager().GetCurrentProject(), log)
         if not seco:
             try:                              # (1.9.46) los momentos clave movidos, con Motion Deblur (21.2.1)
-                rescatar_movidas(resolve, analisis, log)
+                # (5-dic) sin las tomas que el plan deja fuera enteras; armando solo 1 o 3 min, un rescate (2 min)
+                rescatar_movidas(resolve, analisis, log, fuera=(previo or {}).get("accidentales") or (),
+                                 tope=1 if solo and set(solo) <= {"1min", "3min"} else None)
             except Exception as ex:
                 log("Aviso: no se pudieron rescatar tomas movidas (%s)" % ex)
         log("== %s ==" % ("Plan (prueba en seco)" if seco else "Armando timelines"))
@@ -3505,12 +3636,15 @@ def _nitidez_cuadro(ruta, t):
         return None
 
 
-def _candidatos_rescate(items):
+def _candidatos_rescate(items, fuera=()):
     """[(puntos, item, segundo clave, clave)] momentos clave que se ven movidos (nitidez local < 60 % de la de esa
-    toma), de mas a menos importantes."""
-    out = []
+    toma), de mas a menos importantes. (5-dic, MEDIDO armando 1 min: 130 s rescatando «anillos» de una toma que el plan
+    dejaba fuera ENTERA por accidental) Sin las tomas de `fuera` (los nombres que el plan previo no usa) y sin los
+    momentos que el evento ya tiene NÍTIDOS en otra parte (hay otro beso, otro vals: el armado usa ese)."""
+    out, nitidos = [], {}
+    fuera = set(fuera or ())
     for v in items:
-        if v.get("tipo") != "video" or v.get("descartar") or v.get("rescate"):
+        if v.get("tipo") != "video" or v.get("descartar") or v.get("rescate") or v.get("nombre") in fuera:
             continue
         nit = (v.get("vista") or {}).get("nit") or []
         if len(nit) < 8:
@@ -3528,6 +3662,9 @@ def _candidatos_rescate(items):
             cerca = nit[max(0, i - 2):i + 3]
             if cerca and med > 0 and sum(cerca) / len(cerca) < 0.6 * med:
                 out.append((p, v, t, clave))
+            elif cerca:
+                nitidos[clave] = nitidos.get(clave, 0) + 1
+    out = [z for z in out if not nitidos.get(z[3])]
     out.sort(key=lambda z: -z[0])
     elegidos, usadas = [], set()
     for z in out:
@@ -3537,16 +3674,18 @@ def _candidatos_rescate(items):
     return elegidos
 
 
-def rescatar_movidas(resolve, analisis, log=print):
-    """Rescata con Motion Deblur hasta RESCATES_MAX momentos clave movidos y deja en cada toma
+def rescatar_movidas(resolve, analisis, log=print, fuera=(), tope=None):
+    """Rescata con Motion Deblur hasta `tope` (RESCATES_MAX) momentos clave movidos y deja en cada toma
     item["rescate"] = {a, b, ruta}: build_trailers usa esa copia nítida en esos segundos (y la vista ya no los deja
-    fuera por desenfoque). Nunca toca el archivo original. Devuelve cuántos rescató."""
+    fuera por desenfoque). Nunca toca el archivo original. Devuelve cuántos rescató. `fuera`: nombres de las tomas que
+    el plan deja fuera enteras (accidentales)."""
     if leer_estado().get("rescatar_movidas", True) is False or os.environ.get("TRAILER_RESCATE") == "0":
         return 0
     items = (analisis or {}).get("items") or []
-    cand = _candidatos_rescate(items)
+    cand = _candidatos_rescate(items, fuera)
     if not cand:
         return 0
+    tope = RESCATES_MAX if tope is None else int(tope)
     cache_ruta = os.path.join(rutas.ANALISIS, "rescates.json")
     try:
         with open(cache_ruta, encoding="utf-8") as f:
@@ -3556,7 +3695,14 @@ def rescatar_movidas(resolve, analisis, log=print):
     p = resolve.GetProjectManager().GetCurrentProject()
     mp = p.GetMediaPool()
     hechos = 0
-    for puntos, v, t, clave in cand[:RESCATES_MAX]:
+
+    def guardar():                            # (5-dic) tras CADA rescate: 2 min de trabajo no se pierden si el otro falla
+        try:
+            with open(cache_ruta, "w", encoding="utf-8") as f:
+                json.dump(cache, f)
+        except OSError:
+            pass
+    for puntos, v, t, clave in cand[:tope]:
         dur = float(v.get("dur") or 0)
         a = max(0.0, t - RESCATE_S / 2.0)
         b = min(dur, a + RESCATE_S)
@@ -3593,10 +3739,12 @@ def rescatar_movidas(resolve, analisis, log=print):
             n0, n1 = _nitidez_cuadro(v["ruta"], t), _nitidez_cuadro(ruta_n, t - a)
             mejora = (n1 / n0 - 1.0) if (n0 and n1) else 0.0
             if mejora < RESCATE_MEJORA:
-                log("  sin mejora clara (%+.0f %%): queda la toma de siempre." % (mejora * 100))
+                log("  sin mejora clara (%+.0f %%, %.0f s): queda la toma de siempre." % (mejora * 100, time.time() - t0))
                 cache[llave] = {"sin_mejora": True}
+                guardar()
                 continue
             cache[llave] = {"ruta": ruta_n, "mejora": round(mejora, 3)}
+            guardar()
             log("  rescatada en %.0f s: %+.0f %% más nítida." % (time.time() - t0, mejora * 100))
         v["rescate"] = {"a": round(a, 2), "b": round(b, 2), "ruta": ruta_n}
         nit = (v.get("vista") or {}).get("nit") or []
@@ -3605,11 +3753,6 @@ def rescatar_movidas(resolve, analisis, log=print):
             for i in range(int(a / 0.5), min(len(nit), int(b / 0.5) + 1)):
                 nit[i] = max(nit[i], med)               # ya no se deja fuera por movido en esos segundos
         hechos += 1
-    try:
-        with open(cache_ruta, "w", encoding="utf-8") as f:
-            json.dump(cache, f)
-    except OSError:
-        pass
     if hechos:
         log("Tomas movidas rescatadas con Motion Deblur: %d." % hechos)
     return hechos
@@ -3947,6 +4090,7 @@ def _resolve_vivo(r, p):
         return False
 
 
+@_con_turno("armado")
 def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, continuar=False, **op):
     """(18-nov) _armar_todo con el vigia de DaVinci: si DaVinci se congela (no responde y no hace nada 15 s) el vigia
     lo cierra y se arma otra vez desde el principio (el analisis ya esta guardado: solo se repite lo de DaVinci).

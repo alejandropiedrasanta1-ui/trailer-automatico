@@ -53,6 +53,13 @@ fi
 # importante, sin ritmo, sin estabilizador ni recorte de persona. certifi: los certificados de las descargas (HTTPS)
 "$VPY" -m pip install --progress-bar off -q PySide6 numpy Pillow pyinstaller 'dmgbuild==1.6.7' cryptography \
     onnxruntime opencv-python-headless certifi
+# (5-dic) MediaPipe (ojos cerrados, sonrisa y mirada de las fotos: gestos.py), como en Windows. Sin sus dependencias:
+# pide opencv-contrib (choca con el headless) y matplotlib (no va); le bastan absl, flatbuffers y sounddevice
+"$VPY" -m pip install --progress-bar off -q --no-deps mediapipe
+"$VPY" -m pip install --progress-bar off -q absl-py flatbuffers sounddevice
+"$VPY" -c 'import sys, types
+for n in ("matplotlib", "matplotlib.pyplot"): sys.modules.setdefault(n, types.ModuleType(n))
+import mediapipe; from mediapipe.tasks.python import vision, BaseOptions; print("    mediapipe", mediapipe.__version__)'     || falla "No se instalo MediaPipe (ojos y sonrisa de las fotos) en el entorno de compilacion"
 "$VPY" -c 'import onnxruntime, cv2, certifi; from compression import zstd; print("    onnxruntime", onnxruntime.__version__, "· OpenCV", cv2.__version__)' \
     || falla "No se instalaron onnxruntime / OpenCV / certifi en el entorno de compilacion"
 

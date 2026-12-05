@@ -19,6 +19,7 @@
 // Fluidez: nada infinito salvo puntos chicos (solo con `vivo`); capas con desenfoque solo el segundo del titular.
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 
 Item {
     id: raiz
@@ -102,7 +103,7 @@ Item {
     ListModel { id: mPasos }
     ListModel { id: mVers }
     ListModel { id: mFeed }           // «Lo que hace ahora»: cada hecho real del armado (trailer_xv.FEED)
-    ListModel { id: mMuro }           // el muro: {nombre, nit, marca, juicio, ia} · hasta 31 tomas reales
+    ListModel { id: mMuro }           // el muro: {nombre, nit, marca, juicio, ia, motivo, tira} · hasta 31 tomas reales
     readonly property int nMuro: 31
     property int _turno: 0
     property int _ultimoFeed: 0
@@ -118,6 +119,54 @@ Item {
     property string mFicha: ""
     property string mTexto: ""
     property string mVeredicto: ""
+    // (5-dic, la persona: «una animación del por qué se descartó el pedazo… o el video», «fotos malas») el PORQUÉ del
+    // veredicto, con lo medido: de una toma, su mapa de pedazos («b12.M4.b30»: b = bueno, la letra = el motivo, en
+    // medios segundos) y lo que dura; de una foto, la cara que decide, lo medido (0-100) y la foto que queda en su lugar
+    property string mTipo: "toma"     // toma · foto
+    property string mMapa: ""
+    property real mDur: 0
+    property string mCara: ""         // «x,y,ancho,alto» en partes de la foto
+    property int mValor: -1
+    property string mGemela: ""
+    readonly property var nombreMotivo: ({ "P": "al piso o sin gente", "L": "ladeada", "O": "oscura", "Q": "luces reventadas",
+                                           "M": "movida", "S": "grabada sin querer", "D": "desenfocada", "A": "acomodando la cámara",
+                                           "E": "ojos cerrados", "F": "cara fuera de foco", "R": "repetida", "C": "muy corta",
+                                           "G": "gente sin cabeza", "N": "no se ve ninguna cara" })
+    // «b12.M4.b30» -> [{c: letra, a: dónde empieza (0-1), n: cuánto ocupa (0-1), s: segundos}]
+    function tramosDe(mapa, dur) {      // dur: lo que dura la toma (una larga va en casillas de más de medio segundo)
+        var out = [], total = 0, p = (mapa || "").split("."), i
+        for (i = 0; i < p.length; i++) {
+            var n = parseInt(p[i].substring(1))
+            if (p[i] !== "" && n > 0) { out.push({ "c": p[i].charAt(0), "n": n }); total += n }
+        }
+        var a = 0
+        for (i = 0; i < out.length; i++) { var crudo = out[i].n; out[i].s = dur > 0 && total > 0 ? Math.round(crudo / total * dur * 2) / 2 : crudo * 0.5; out[i].a = a / total; out[i].n = crudo / total; a += crudo }
+        return out
+    }
+    // el motivo dicho con palabras (una foto, una toma que el análisis dejó fuera entera) -> su letra
+    function letraDe(texto) {
+        var t = (texto || "").toLowerCase()
+        if (/ojos cerrados/.test(t)) return "E"
+        if (/cara fuera de foco/.test(t)) return "F"
+        if (/repetida/.test(t)) return "R"
+        if (/acomodando/.test(t)) return "A"
+        if (/sin querer/.test(t)) return "S"
+        if (/sin cabeza/.test(t)) return "G"
+        if (/ninguna cara|sin cara/.test(t)) return "N"
+        if (/piso|techo|sin gente/.test(t)) return "P"
+        if (/ladeada|de cabeza|torcida/.test(t)) return "L"
+        if (/reventad|quemad/.test(t)) return "Q"
+        if (/oscur/.test(t)) return "O"
+        if (/desenfo|borros/.test(t)) return "D"
+        if (/movid|tembl|barr/.test(t)) return "M"
+        if (/corta/.test(t)) return "C"
+        return ""
+    }
+    function seg1(v) {
+        if (v >= 60) { var r = Math.round(v); return Math.floor(r / 60) + ":" + (r % 60 < 10 ? "0" : "") + (r % 60) }
+        return (Math.round(v * 10) / 10 + " s").replace(".", ",")
+    }
+    function _conMalo(mapa) { return /[A-Z]/.test(mapa || "") }
     property var _pendiente: null
     // ---- los capítulos del video que se arma (build_trailers.capitulos_de)
     property int capId: -1
@@ -132,7 +181,7 @@ Item {
     function ponerEnMuro(nombre) {
         var i = _slotDe(nombre)
         if (i >= 0) return i
-        var nuevo = { "nombre": nombre, "nit": -1, "marca": 0, "juicio": "", "ia": false }
+        var nuevo = { "nombre": nombre, "nit": -1, "marca": 0, "juicio": "", "ia": false, "motivo": "", "tira": "" }
         if (mMuro.count < nMuro) { mMuro.append(nuevo); return mMuro.count - 1 }
         for (i = 0; i < mMuro.count; i++) if (mMuro.get(i).nombre === "") { mMuro.set(i, nuevo); return i }
         for (var v = 0; v < nMuro; v++) {
@@ -143,16 +192,19 @@ Item {
         mMuro.set(_turno, nuevo)
         return _turno
     }
-    function _vaciar(i) { if (i >= 0 && i < mMuro.count) mMuro.set(i, { "nombre": "", "nit": -1, "marca": 0, "juicio": "", "ia": false }) }
+    function _vaciar(i) { if (i >= 0 && i < mMuro.count) mMuro.set(i, { "nombre": "", "nit": -1, "marca": 0, "juicio": "", "ia": false, "motivo": "", "tira": "" }) }
     function _llenarMuro() {
         if (_ultimoJuicio > 0) return                    // ya hay veredictos: los huecos son de las que cayeron
         for (var i = 0; i < fotosNombres.length && mMuro.count < nMuro; i++)
             if (fotosNombres[i] && _slotDe(fotosNombres[i]) < 0)
-                mMuro.append({ "nombre": fotosNombres[i], "nit": -1, "marca": 0, "juicio": "", "ia": false })
+                mMuro.append({ "nombre": fotosNombres[i], "nit": -1, "marca": 0, "juicio": "", "ia": false, "motivo": "", "tira": "" })
     }
     onFotosNombresChanged: _llenarMuro()
-    function _mostrar(modo, nombre, ficha, texto, veredicto) {
-        mModo = modo; mNombre = nombre; mFicha = ficha || ""; mTexto = texto || ""; mVeredicto = veredicto || ""; mId++
+    function _mostrar(modo, nombre, ficha, texto, veredicto, j) {
+        mModo = modo; mNombre = nombre; mFicha = ficha || ""; mTexto = texto || ""; mVeredicto = veredicto || ""
+        mTipo = (j && j.tipo) || "toma"; mMapa = (j && j.mapa) || ""; mDur = (j && j.dur) || 0
+        mCara = (j && j.cara) || ""; mValor = (j && j.valor !== undefined) ? j.valor : -1; mGemela = (j && j.gemela) || ""
+        mId++
     }
     // ---- el microanálisis y el muro se TURNAN, como en el ejemplo: unas fichas en grande sobre el muro tenue y después
     //      una OLA de luz cruza el muro; al pasarle, cada tesela enseña lo que se midió de ella (su nitidez, su veredicto)
@@ -171,7 +223,20 @@ Item {
         _despierta()
     }
     function _despierta() { if (!latido.running && turno !== "ola" && fase === "muro") { _tic(); latido.restart() } }
-    Timer { id: latido; repeat: true; interval: raiz._cola.length > 8 ? 420 : 780; onTriggered: raiz._tic() }
+    Timer { id: latido; repeat: true; interval: 780; onTriggered: raiz._tic() }
+    // (5-dic) un veredicto con algo que contar (un pedazo fuera, una descartada) se queda lo que dura su animación;
+    // la toma limpia pasa rápido
+    function _pausaDe(j, cola) {
+        var prisa = cola > 8
+        if (j.veredicto === "fuera") return j.tipo === "foto" && prisa ? 1420 : prisa ? 1560 : 2350     // sin dejar la tarjeta vacía
+        if (_conMalo(j.mapa)) return prisa ? 1500 : 2300
+        return prisa ? 400 : 820
+    }
+    function _alMuro(j) {
+        var i = ponerEnMuro(j.archivo)
+        mMuro.set(i, { "juicio": j.veredicto, "motivo": j.veredicto === "fuera" ? (j.texto || "") : "", "tira": j.mapa || "",
+                       "marca": mMuro.get(i).marca + 1 })
+    }
     function _tic() {
         if (turno === "ola") return
         if (fase !== "muro") { latido.stop(); return }
@@ -185,15 +250,24 @@ Item {
         _enTurno++; _ocioso = 0
         if (_cola.length) {
             var c = _cola.slice(), j = c.shift()       // una lista NUEVA: con la misma, QML no avisa del cambio
+            // con mucha cola, las tomas limpias solo se anotan en el muro (la ola las enseña): el tiempo es para las
+            // que tienen algo que contar
+            for (var salto = 0; c.length > 10 && salto < 12 && j.veredicto === "sirve" && !_conMalo(j.mapa); salto++) { _alMuro(j); j = c.shift() }
+            // la que aún no tiene su miniatura deja pasar a otra que sí: el porqué se enseña SOBRE la imagen
+            if (fotoDe(j.archivo) === "")
+                for (var q = 0; q < Math.min(c.length, 8); q++)
+                    if (fotoDe(c[q].archivo) !== "") { var o = c[q]; c[q] = j; j = o; break }
             _cola = c
-            var i = ponerEnMuro(j.archivo)
-            mMuro.set(i, { "juicio": j.veredicto, "marca": mMuro.get(i).marca + 1 })
-            _mostrar("juicio", j.archivo, "", j.texto, j.veredicto)
+            _alMuro(j)
+            _mostrar("juicio", j.archivo, "", j.texto, j.veredicto, j)
+            latido.interval = _pausaDe(j, c.length)
         } else {
             var p = _pendiente
             _pendiente = null
             _mostrar(p.modo, p.nombre, p.ficha, p.texto, "")
+            latido.interval = _cola.length > 8 ? 420 : 780
         }
+        latido.restart()
     }
     // se cierra el turno del microanálisis: la ola cruza el muro y revela
     function _olear() {
@@ -251,7 +325,13 @@ Item {
             c.push(jl[i]); llego = true
         }
         if (llego) {
-            if (c.length > 60) c = c.slice(c.length - 60)
+            // (5-dic) si no caben, primero se van las tomas limpias (la ola las enseña en el muro) y después las fotos
+            // repetidas: antes se perdían las primeras, que eran justo las tomas con algo que contar
+            if (c.length > 60) {
+                for (i = 0; i < c.length && c.length > 60; ) { if (c[i].veredicto === "sirve" && !_conMalo(c[i].mapa)) { _alMuro(c[i]); c.splice(i, 1) } else i++ }
+                for (i = c.length - 1; i >= 0 && c.length > 60; i--) if (c[i].texto === "repetida") c.splice(i, 1)
+                if (c.length > 60) c = c.slice(c.length - 60)
+            }
             _cola = c
             juzgando = true
             _despierta()
@@ -372,7 +452,7 @@ Item {
         recienListo = ""
         mMuro.clear(); _turno = 0; _ultimoVisto = 0; _ultimoJuicio = 0; _iaClave = ""; _cola = []; juzgando = false
         _pendiente = null; _soltarTurno()
-        mModo = ""; mNombre = ""; mFicha = ""; mTexto = ""; mVeredicto = ""; mId++
+        mModo = ""; mNombre = ""; mFicha = ""; mTexto = ""; mVeredicto = ""; mMapa = ""; mCara = ""; mGemela = ""; mValor = -1; mId++
         marco.srcA = ""; marco.srcB = ""
         capId = -1; caps = []; capVersion = ""; capK = -1; capF = 0; capPuestos = false; _tomasDe = ({}); _etqCuadro = ""
         fase = faseCalc
@@ -531,7 +611,12 @@ Item {
                 : raiz.fase === "caps" ? (raiz.caps.length ? raiz.fotoDe(raiz.caps[Math.max(0, Math.min(raiz.caps.length - 1, raiz.capK))].portada || "") : "")
                 : marco.srcB
             property bool lado: false
-            onUrlChanged: if (url !== "") { if (lado) ambiA.source = url; else ambiB.source = url; lado = !lado }
+            onUrlChanged: ambi.poner()
+            function poner() {                      // (5-dic) con su nombre: suelto daba «not an lvalue» al abrir
+                if (ambi.url === "") return
+                if (ambi.lado) ambiA.source = ambi.url; else ambiB.source = ambi.url
+                ambi.lado = !ambi.lado
+            }
             opacity: 0.17
             Item {                                  // chica (192 x 108) y estirada: así el desenfoque alcanza a toda la escena
                 width: 192; height: 108
@@ -558,6 +643,8 @@ Item {
             Item {
                 id: lienzo
                 readonly property real ke: Math.min(escenario.width / 1150, escenario.height / 650)
+                // (5-dic) las capas con esquinas curvas (máscara) se pintan al tamaño que se VE, no al del lienzo
+                readonly property real nitido: Math.max(0.5, ke) * Math.max(1, Screen.devicePixelRatio)
                 width: 1150; height: 650
                 scale: ke; transformOrigin: Item.TopLeft
                 x: (escenario.width - 1150 * ke) / 2; y: (escenario.height - 650 * ke) / 2
@@ -579,7 +666,7 @@ Item {
                         Item {
                             id: muro
                             anchors.fill: parent
-                            opacity: 1 - 0.9 * raiz.microVis
+                            opacity: 1 - 0.95 * raiz.microVis
                             readonly property int casillas: Math.min(32, mMuro.count + (raiz.eventos.analiza && raiz.eventos.analiza.total > mMuro.count ? 1 : 0))
                             property real y0: 137 + (4 - Math.max(1, Math.ceil(casillas / 8))) * 48
                             Behavior on y0 { enabled: raiz.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
@@ -594,7 +681,7 @@ Item {
                                 readonly property int resto: raiz.eventos.analiza ? raiz.eventos.analiza.total - mMuro.count : 0
                                 visible: resto > 0 && opacity > 0.01
                                 readonly property int sitio: Math.min(mMuro.count, 31)
-                                x: 17 + (sitio % 8) * 140; y: muro.y0 + Math.floor(sitio / 8) * 96; width: 132; height: 88; radius: 4
+                                x: 17 + (sitio % 8) * 140; y: muro.y0 + Math.floor(sitio / 8) * 96; width: 132; height: 88; radius: 6.5
                                 color: "#121618"; border.color: "#2A3034"
                                 opacity: raiz.fase === "muro" ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 300 } }
@@ -609,16 +696,12 @@ Item {
                                     id: olaA
                                     PauseAnimation { duration: 200 }
                                     ScriptAction { script: raiz.olaSerie++ }
-                                    NumberAnimation { target: ola; property: "f"; from: 0; to: 1; duration: 1400; easing.type: Easing.InOutCubic }
-                                    PauseAnimation { duration: 500 }
+                                    // (5-dic, la persona: «no me gusta ese barrido de luz») sin luz que cruce: `f` solo
+                                    // lleva el tiempo del turno del muro; cada tesela se revela con su salto, en cascada
+                                    NumberAnimation { target: ola; property: "f"; from: 0; to: 1; duration: 1900 }
                                     ScriptAction { script: raiz._finOla() }
                                 }
-                                visible: f < 1
-                                z: 60
-                                x: -210 + 1570 * f - 30; y: 329 - 210; width: 60; height: 420; rotation: 22
-                                opacity: raiz.seg(f, 0.02, 0.16) * (1 - raiz.seg(f, 0.8, 0.96))
-                                RectangularShadow { anchors.fill: parent; radius: 30; blur: 170; spread: 0; color: "#8CFFE7B0" }
-                                RectangularShadow { x: 24; y: 40; width: 12; height: parent.height - 80; radius: 6; blur: 30; spread: 0; color: "#59FFF6E0" }
+                                visible: false
                             }
                             Repeater {
                                 model: mMuro
@@ -639,7 +722,12 @@ Item {
                                     property int nitV: -1
                                     property string juicioV: ""
                                     property bool iaV: false
-                                    function revelar() { nitV = nit; juicioV = juicio; iaV = ia; marcaVista = marca }
+                                    property string motivoV: ""       // (5-dic) por qué cae, en su banda roja
+                                    property var tiraV: []            // la que sirve a medias: sus pedazos (oro y rojo)
+                                    function revelar() {
+                                        nitV = nit; juicioV = juicio; iaV = ia; marcaVista = marca; motivoV = model.motivo
+                                        tiraV = juicio === "sirve" && raiz._conMalo(model.tira) ? raiz.tramosDe(model.tira) : []
+                                    }
                                     property real giro: 0
                                     property real destello: 0
                                     property real pastilla: 1
@@ -651,7 +739,7 @@ Item {
                                         NumberAnimation { target: tes; property: "entro"; to: 1; duration: 500; easing.type: Easing.OutCubic } }
                                     onNombreChanged: {
                                         revela.stop(); caida.stop(); cae = 0
-                                        nitV = -1; juicioV = ""; iaV = false; marcaVista = 0
+                                        nitV = -1; juicioV = ""; iaV = false; marcaVista = 0; motivoV = ""; tiraV = []
                                         url = raiz.fotoDe(nombre)
                                         if (nombre !== "" && raiz.vivo) vuelta.restart()
                                     }
@@ -661,21 +749,24 @@ Item {
                                         function onOlaSerieChanged() {
                                             if (tes.marca === tes.marcaVista || tes.nombre === "") return
                                             if (!raiz.vivo) { tes.revelar(); if (tes.juicioV === "fuera") raiz._vaciar(tes.i); return }
-                                            // cuándo le llega la ola (va inclinada: abajo llega un poco después)
-                                            var llave = tes.gx + 66 + (tes.gy + 44 - 325) * 0.4
-                                            esperaOla.duration = Math.round(1400 * raiz.invIo(raiz.seg(llave, -210, 1360)))
+                                            // en cascada, de la esquina de arriba a la de abajo (toda en ~0,4 s)
+                                            esperaOla.duration = Math.round(34 * ((tes.i % 8) + Math.floor(tes.i / 8) * 1.5))
                                             revela.restart()
                                         }
                                     }
                                     SequentialAnimation { id: revela
                                         PauseAnimation { id: esperaOla; duration: 0 }
                                         ScriptAction { script: { tes.revelar(); flash.restart(); if (tes.juicioV === "fuera") caida.restart() } } }
+                                    property real pop: 0              // el salto al revelarse
                                     ParallelAnimation { id: flash
-                                        NumberAnimation { target: tes; property: "destello"; from: 0.6; to: 0; duration: 450 }
+                                        SequentialAnimation {
+                                            NumberAnimation { target: tes; property: "pop"; from: 0; to: 1; duration: 110; easing.type: Easing.OutCubic }
+                                            NumberAnimation { target: tes; property: "pop"; to: 0; duration: 320; easing.type: Easing.OutBack } }
+                                        NumberAnimation { target: tes; property: "destello"; from: 1; to: 0; duration: 540; easing.type: Easing.OutCubic }
                                         NumberAnimation { target: tes; property: "pastilla"; from: 0; to: 1; duration: 300; easing.type: Easing.OutBack } }
                                     SequentialAnimation { id: caida
-                                        PauseAnimation { duration: 450 }
-                                        NumberAnimation { target: tes; property: "cae"; from: 0; to: 1; duration: raiz.quieto_ ? 1 : 1050; easing.type: Easing.InQuad }
+                                        PauseAnimation { duration: tes.motivoV !== "" ? 850 : 450 }       // el motivo se alcanza a leer
+                                        NumberAnimation { target: tes; property: "cae"; from: 0; to: 1; duration: raiz.quieto_ ? 1 : 720; easing.type: Easing.InQuad }
                                         ScriptAction { script: raiz._vaciar(tes.i) } }
                                     // del muro al mazo cuando llegan los capítulos
                                     property real alMazo: raiz.fase === "muro" ? 0 : 1
@@ -690,24 +781,42 @@ Item {
                                     rotation: (raiz.ruido(i) > 0.5 ? 55 : -55) * cae + (raiz.ruido(i + 40) - 0.5) * 22 * alMazo
                                     opacity: entro * (1 - cae) * (1 - raiz.seg(alMazo, 0.7, 1))
                                     visible: nombre !== "" && opacity > 0.01
-                                    z: cae > 0 ? 40 : 1
+                                    z: cae > 0 ? 40 : pop > 0.01 ? 20 : 1
+                                    scale: 1 + 0.07 * pop
                                     transform: Rotation { origin.x: tes.width / 2; origin.y: tes.height / 2; axis { x: 0; y: 1; z: 0 } angle: tes.giro }
-                                    Rectangle { anchors.fill: parent; anchors.margins: -5; radius: 4; color: "#000000"; opacity: 0.4 }
-                                    Rectangle { anchors.fill: parent; color: "#121618" }
+                                    // (5-dic) esquinas curvas SIN máscara: la imagen va 2 px adentro y el marco opaco, de
+                                    // 2,5 px y radio 6,5, tapa sus cuatro esquinas (vale mientras radio de adentro <= 2,4 x marco)
+                                    Rectangle { anchors.fill: parent; anchors.margins: -5; radius: 11; color: "#000000"; opacity: 0.4 }
+                                    Rectangle { anchors.fill: parent; radius: 6.5; color: "#121618" }
                                     Text { anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
                                         visible: imgT.status !== Image.Ready
                                         text: tes.nombre; color: "#5C676B"; font.family: raiz.familia; font.pixelSize: 11 }
-                                    Image { id: imgT; anchors.fill: parent; source: tes.url; fillMode: Image.PreserveAspectCrop
+                                    Image { id: imgT; anchors.fill: parent; anchors.margins: 2; source: tes.url; fillMode: Image.PreserveAspectCrop
                                         asynchronous: true; sourceSize: Qt.size(264, 176) }
-                                    Rectangle { anchors.fill: parent; color: "#C40F1113"; visible: tes.juicioV === "fuera" }
-                                    Rectangle { anchors.fill: parent; color: "#FFF6E0"; opacity: tes.destello; visible: tes.destello > 0.01 }
-                                    Rectangle { anchors.fill: parent; color: "transparent"
-                                        border.width: tes.actual ? 2 : 1
-                                        border.color: tes.juicioV === "fuera" ? raiz.rojo : tes.actual ? "#FFFFFF" : tes.juicioV === "sirve" ? "#B0E2B04F" : "#33FFFFFF" }
+                                    Rectangle { anchors.fill: parent; anchors.margins: 2; color: "#C40F1113"; visible: tes.juicioV === "fuera" }
+                                    // por qué cae: su motivo real en una banda roja (debajo del marco: sus esquinas quedan curvas)
+                                    Rectangle {
+                                        visible: tes.juicioV === "fuera" && tes.motivoV !== ""
+                                        x: 2; y: parent.height - 2 - height; width: parent.width - 4; height: 21; color: "#F0C23B2A"
+                                        opacity: (1 - tes.alMazo) * Math.min(1, tes.pastilla)
+                                        Text { anchors.centerIn: parent; width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                                            text: tes.motivoV.toUpperCase(); color: "#FFFFFF"
+                                            font.family: raiz.familia; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.6 }
+                                    }
+                                    Rectangle { anchors.fill: parent; radius: 6.5; color: "transparent"
+                                        border.width: 2.5
+                                        border.color: tes.juicioV === "fuera" ? raiz.rojo : tes.actual ? "#FFFFFF" : tes.juicioV === "sirve" ? "#A98743" : "#262C30" }
+                                    // al revelarse: un aro de su color que se abre y se va (sin destello de luz)
+                                    Rectangle {
+                                        visible: tes.destello > 0.01
+                                        anchors.fill: parent; anchors.margins: -1 - 8 * (1 - tes.destello); radius: 7.5 + 8 * (1 - tes.destello)
+                                        color: "transparent"; border.width: 2; opacity: 0.9 * tes.destello
+                                        border.color: tes.juicioV === "fuera" ? raiz.rojo : raiz.oro
+                                    }
                                     // la pastilla: la nitidez medida (en rojo si quedó fuera)
                                     Rectangle {
                                         visible: tes.juicioV !== "" || tes.nitV >= 0
-                                        x: parent.width - width - 6; y: 6; height: 22; radius: 11
+                                        x: parent.width - width - 7; y: 7; height: 22; radius: 11
                                         width: tes.nitV >= 0 ? 34 : 22
                                         color: tes.juicioV === "fuera" ? raiz.rojo : raiz.oro
                                         scale: tes.pastilla; opacity: 1 - tes.alMazo     // en el mazo, sin pastilla
@@ -716,10 +825,25 @@ Item {
                                         Image { anchors.centerIn: parent; width: 13; height: 13; visible: tes.nitV < 0
                                             source: tes.juicioV === "fuera" ? "image://icono/x/FFFFFF/26" : "image://icono/check/101214/26" }
                                     }
+                                    // la que sirve a medias: su tira a escala (oro lo bueno, rojo lo que queda fuera)
+                                    Item {
+                                        visible: tes.tiraV.length > 0
+                                        x: 8; y: parent.height - 9; width: parent.width - 16; height: 3
+                                        opacity: (1 - tes.alMazo) * tes.pastilla
+                                        Rectangle { anchors.fill: parent; anchors.margins: -2; radius: 2; color: "#B0000000" }
+                                        Repeater {
+                                            model: tes.tiraV.length
+                                            Rectangle {
+                                                readonly property var t: tes.tiraV[index] || ({ "c": "b", "a": 0, "n": 0 })
+                                                x: parent.width * t.a; width: Math.max(1.5, parent.width * t.n - 0.5); height: 3
+                                                color: t.c === "b" ? raiz.oro : raiz.rojo
+                                            }
+                                        }
+                                    }
                                     // la IA ya la miró
                                     Rectangle {
-                                        visible: tes.iaV; opacity: 1 - tes.alMazo
-                                        x: 6; y: parent.height - 24; width: 26; height: 18; radius: 9; color: "#E6F4F5F5"
+                                        visible: tes.iaV && tes.juicioV !== "fuera"; opacity: 1 - tes.alMazo
+                                        x: 8; y: parent.height - 26; width: 26; height: 18; radius: 9; color: "#E6F4F5F5"
                                         Text { anchors.centerIn: parent; text: "IA"; color: "#101214"; font.family: raiz.familia; font.pixelSize: 10; font.weight: Font.Bold }
                                     }
                                 }
@@ -749,16 +873,66 @@ Item {
                             property real mide: 1
                             property real sello: 0
                             property real rompe: 0
+                            // ---- (5-dic) el PORQUÉ del veredicto: la tira de la toma con sus pedazos y la cabeza que la lee
+                            readonly property bool juicio: raiz.mModo === "juicio"
+                            readonly property bool esFoto: juicio && raiz.mTipo === "foto"
+                            property var tramos: []           // los pedazos de la toma, a escala (raiz.tramosDe)
+                            property var motivos: []          // [{c, s}] lo que queda fuera, sumado por motivo, de más a menos
+                            property real buenos: 0           // segundos que sirven
+                            property string letra: ""         // sin mapa (una foto, una toma descartada entera): el motivo
+                            property real aguja: 1            // 0-1: la cabeza lectora recorre la tira
+                            property real corte: 0            // 0-1: los pedazos malos caen de la tira
+                            property real reloj: 0            // corre mientras dura el juicio (el temblor de la cámara)
+                            readonly property bool prisa: raiz._cola.length > 8
+                            readonly property bool cuenta: tramos.length > 0 ? motivos.length > 0 : letra !== ""
+                            readonly property int enTramo: {
+                                for (var i = 0; i < tramos.length; i++) if (aguja < tramos[i].a + tramos[i].n) return i
+                                return tramos.length - 1
+                            }
+                            // el motivo que está bajo la cabeza lectora ("" = un pedazo bueno)
+                            readonly property string bajo: !juicio ? "" : tramos.length > 0
+                                                           ? (aguja < 1 && enTramo >= 0 && tramos[enTramo].c !== "b" ? tramos[enTramo].c : "")
+                                                           : (aguja > 0.04 && rompe === 0 ? letra : "")
+                            property string fxLetra: ""       // el efecto que se ve en la foto y cuánto (0-1)
+                            property real fx: 0
+                            property real fxSeg: 0            // los segundos del pedazo que se enseña
+                            onBajoChanged: {
+                                if (bajo !== "") { fxLetra = bajo; fxSeg = tramos.length > 0 && enTramo >= 0 ? tramos[enTramo].s : 0 }
+                                if (!raiz.vivo) { fx = bajo !== "" ? 1 : 0; return }
+                                fxA.stop(); fxA.to = bajo !== "" ? 1 : 0; fxA.start()
+                            }
+                            NumberAnimation { id: fxA; target: micro; property: "fx"; duration: 150; easing.type: Easing.OutCubic }
                             function tipea(txt, a, b) { return txt.substring(0, Math.round(txt.length * raiz.seg(mide, a, b))) }
                             Connections { target: raiz; function onMIdChanged() { micro.cambiar() } }
                             function cambiar() {
                                 var s = raiz._slotDe(raiz.mNombre)
                                 nit = raiz.mFicha !== "" ? raiz.nitDe(raiz.mFicha) : (s >= 0 ? mMuro.get(s).nit : -1)
-                                rotura.stop(); rompe = 0; sello = 0
-                                if (!raiz.vivo) { llegada.stop(); entra = 1; barrido = 1; mide = 1; sello = fuera ? 1 : 0; return }
+                                juicioA.stop(); relojA.stop(); fxA.stop(); rotura.stop(); rompe = 0; sello = 0; fx = 0; fxLetra = ""
+                                var ts = juicio ? raiz.tramosDe(raiz.mMapa, raiz.mDur) : [], suma = {}, b = 0, ms = []
+                                for (var k = 0; k < ts.length; k++) {
+                                    if (ts[k].c === "b") b += ts[k].s
+                                    else suma[ts[k].c] = (suma[ts[k].c] || 0) + ts[k].s
+                                }
+                                for (var q in suma) ms.push({ "c": q, "s": suma[q] })
+                                ms.sort(function (x, y) { return y.s - x.s })
+                                tramos = ts; motivos = ms; buenos = b
+                                letra = fuera ? raiz.letraDe(raiz.mTexto) : ""
+                                if (!raiz.vivo) { llegada.stop(); micro.entra = 1; barrido = 1; mide = 1; aguja = 1; corte = 1; sello = fuera ? 1 : 0; return }
                                 llegada.restart()
-                                if (fuera) rotura.restart()
+                                if (juicio) { aguja = 0; corte = 0; reloj = 0; relojA.restart(); juicioA.restart() }
+                                else { aguja = 1; corte = 0 }
                             }
+                            // primero se LEE la toma (la cabeza recorre la tira y la foto enseña lo que pasa en cada
+                            // pedazo malo), después lo malo cae de la tira; la descartada lleva además su sello y se rompe
+                            SequentialAnimation {
+                                id: juicioA
+                                PauseAnimation { duration: 180 }
+                                NumberAnimation { target: micro; property: "aguja"; from: 0; to: 1
+                                    duration: !micro.cuenta ? 320 : micro.prisa ? 760 : 1180; easing.type: Easing.InOutSine }
+                                ScriptAction { script: if (micro.fuera) rotura.restart() }
+                                NumberAnimation { target: micro; property: "corte"; from: 0; to: 1; duration: micro.prisa ? 300 : 480; easing.type: Easing.InCubic }
+                            }
+                            NumberAnimation { id: relojA; target: micro; property: "reloj"; from: 0; to: 1; duration: 2600 }
                             ParallelAnimation {
                                 id: llegada
                                 NumberAnimation { target: micro; property: "entra"; from: 0; to: 1; duration: 240; easing.type: Easing.OutQuint }
@@ -773,37 +947,143 @@ Item {
                                 NumberAnimation { target: micro; property: "rompe"; from: 0; to: 1; duration: raiz._cola.length > 8 ? 220 : 320; easing.type: Easing.OutCubic }
                             }
 
+                            // (5-dic) el panel: la foto y su ficha en una sola tarjeta de esquinas curvas (el muro de
+                            // atrás ya no estorba la lectura)
+                            RectangularShadow { x: -18; y: -18; width: 1016; height: 436; radius: 24; blur: 64; spread: 0; color: "#A8000000" }
+                            Rectangle { x: -18; y: -18; width: 1016; height: 436; radius: 24; color: "#F50D0F11"; border.width: 1; border.color: "#26FFFFFF" }
                             // ================= la foto (600 x 400)
                             Item {
                                 id: fotoM
                                 width: 600; height: 400
-                                opacity: 0.3 + 0.7 * micro.entra
-                                transform: Rotation { origin.x: 300; origin.y: 200; axis { x: 0; y: 1; z: 0 } angle: -35 * (1 - micro.entra) }
-                                RectangularShadow { anchors.fill: parent; radius: 6; blur: 44; spread: 8; color: "#B0000000"; visible: micro.rompe === 0 }
-                                Rectangle { anchors.fill: parent; color: "#101315"; visible: micro.rompe === 0 }
+                                // entra de frente: sube un poco, crece y aparece (antes giraba en 3D en cada toma)
+                                opacity: 0.2 + 0.8 * micro.entra
+                                scale: 0.955 + 0.045 * micro.entra
+                                transform: Translate { y: 14 * (1 - micro.entra) }
+                                Rectangle { anchors.fill: parent; radius: 14; color: "#101315"; visible: micro.rompe === 0 }
                                 Text { anchors.centerIn: parent; width: parent.width - 60; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
                                     visible: imgM.status !== Image.Ready && micro.rompe === 0
                                     text: raiz.mNombre; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 18 }
                                 Item {
                                     anchors.fill: parent; clip: true; visible: micro.rompe === 0
-                                    Image { id: imgM; anchors.fill: parent; source: micro.url; fillMode: Image.PreserveAspectCrop
-                                        asynchronous: true; sourceSize: Qt.size(960, 640)
-                                        scale: 1.0 + 0.03 * micro.mide }
+                                    // la cara que decide (ojos cerrados, fuera de foco), llevada a los 600 x 400 de la foto
+                                    QtObject {
+                                        id: cara
+                                        readonly property var p: raiz.mCara !== "" ? raiz.mCara.split(",") : []
+                                        readonly property real iw: imgM.implicitWidth > 0 ? imgM.implicitWidth : 600
+                                        readonly property real ih: imgM.implicitHeight > 0 ? imgM.implicitHeight : 400
+                                        readonly property real e: Math.max(600 / iw, 400 / ih)        // PreserveAspectCrop
+                                        readonly property real rx: p.length === 4 ? (600 - iw * e) / 2 + p[0] * iw * e : 0
+                                        readonly property real ry: p.length === 4 ? (400 - ih * e) / 2 + p[1] * ih * e : 0
+                                        readonly property real rw: p.length === 4 ? p[2] * iw * e : 0
+                                        readonly property real rh: p.length === 4 ? p[3] * ih * e : 0
+                                        readonly property bool hay: micro.esFoto && p.length === 4 && imgM.status === Image.Ready
+                                                                    && (micro.letra === "E" || micro.letra === "F")
+                                                                    && rx + rw / 2 > 0 && rx + rw / 2 < 600 && ry + rh / 2 > 0 && ry + rh / 2 < 400
+                                        // se ACERCA a la cara hasta verla de unos 150 px
+                                        readonly property real acerca: hay ? Math.max(0, Math.min(1.7, 150 / Math.max(1, rh) - 1)) * raiz.oc(raiz.seg(micro.aguja, 0.02, 0.62)) : 0
+                                    }
+                                    Item {
+                                        id: vista        // la foto con el EFECTO de su motivo: tiembla, cae, se ladea, se apaga
+                                        width: 600; height: 400
+                                        readonly property real k: micro.fx
+                                        readonly property string l: micro.fxLetra
+                                        readonly property real tiembla: l === "M" || l === "S" ? 1 : l === "A" ? 0.5 : 0
+                                        x: tiembla * k * 12 * Math.sin(micro.reloj * 330)
+                                        y: tiembla * k * 8 * Math.sin(micro.reloj * 437 + 1) + (l === "P" ? 150 * k : l === "G" ? -70 * k : 0)
+                                        rotation: l === "L" ? 13 * k : l === "P" ? -6 * k : 0
+                                        scale: 1 + (l === "L" ? 0.24 * k : l === "G" ? 0.6 * k : l === "A" ? 0.05 * k * Math.sin(micro.reloj * 70) : tiembla * k * 0.06)
+                                        transform: Scale { origin.x: cara.rx + cara.rw / 2; origin.y: cara.ry + cara.rh / 2; xScale: 1 + cara.acerca; yScale: 1 + cara.acerca }
+                                        Image { id: imgM; anchors.fill: parent; source: micro.url; fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true; sourceSize: Qt.size(960, 640)
+                                            scale: 1.0 + 0.03 * micro.mide }
+                                        // desenfocada: la misma foto leída diminuta y estirada (un desenfoque que no cuesta nada)
+                                        Image { anchors.fill: parent; source: micro.juicio ? micro.url : ""; fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true; sourceSize: Qt.size(30, 20); smooth: true
+                                            opacity: (vista.l === "D" ? 1 : vista.l === "F" ? 0.45 : 0) * vista.k; visible: opacity > 0.01 }
+                                        Rectangle { anchors.fill: parent; color: "#000000"; opacity: (vista.l === "O" ? 0.76 : vista.l === "S" ? 0.42 : vista.l === "P" ? 0.3 : vista.l === "N" ? 0.5 : vista.l === "G" ? 0.18 : 0) * vista.k; visible: opacity > 0.01 }
+                                        Rectangle { anchors.fill: parent; color: "#FFFFFF"; opacity: (vista.l === "Q" ? 0.68 : 0) * vista.k; visible: opacity > 0.01 }
+                                        // la cara que decide, en su recuadro
+                                        Rectangle {
+                                            visible: cara.hay && micro.aguja > 0.08
+                                            x: cara.rx - 4; y: cara.ry - 4; width: cara.rw + 8; height: cara.rh + 8; radius: 5
+                                            color: "transparent"; border.width: 2.5 / (1 + cara.acerca); border.color: raiz.rojo
+                                            scale: raiz.mix(1.6, 1, raiz.ob(raiz.seg(micro.aguja, 0.08, 0.4)))
+                                        }
+                                    }
+                                    // repetida: detrás asoma la foto que QUEDA en su lugar
+                                    Item {
+                                        id: gemela
+                                        readonly property string url: micro.esFoto && raiz.mGemela !== "" ? raiz.fotoDe(raiz.mGemela) : ""
+                                        readonly property real k: raiz.oc(raiz.seg(micro.aguja, 0.1, 0.75))
+                                        visible: micro.letra === "R" && url !== ""
+                                        x: 600 - 300 * k; y: 40; width: 280; height: 187; rotation: 5 * (1 - k)
+                                        RectangularShadow { anchors.fill: parent; radius: 9; blur: 30; spread: 4; color: "#C0000000" }
+                                        Rectangle { anchors.fill: parent; radius: 9; color: "#101315" }
+                                        Image { anchors.fill: parent; anchors.margins: 2.5; source: gemela.url; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(560, 374) }
+                                        Rectangle { anchors.fill: parent; radius: 9; color: "transparent"; border.width: 3; border.color: raiz.oro }
+                                        Rectangle { x: 11; y: parent.height - 33; height: 22; radius: 11; width: quedaT.implicitWidth + 20; color: raiz.oro
+                                            Text { id: quedaT; anchors.centerIn: parent; text: "QUEDA ESTA"; color: "#101214"
+                                                font.family: raiz.familia; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1 } }
+                                    }
                                     // rejilla de análisis y escáner
                                     Repeater { model: raiz.mModo === "analiza" ? 5 : 0
                                         Rectangle { x: (index + 1) * 100; width: 1; height: 400; color: "#22FFFFFF" } }
                                     Repeater { model: raiz.mModo === "analiza" ? 3 : 0
                                         Rectangle { y: (index + 1) * 100; height: 1; width: 600; color: "#22FFFFFF" } }
-                                    Rectangle {
-                                        visible: micro.barrido < 1 && raiz.mModo !== "juicio"
-                                        y: -30 + 430 * micro.barrido; width: 600; height: 30
-                                        gradient: Gradient { GradientStop { position: 0; color: "#00E2B04F" } GradientStop { position: 0.9; color: "#66E2B04F" } GradientStop { position: 1; color: "#FFFFF1CF" } }
-                                    }
-                                    Rectangle { anchors.fill: parent; color: "#FFF6E0"; opacity: 0.35 * (1 - raiz.seg(micro.entra, 0, 0.8)) }
                                     Rectangle { anchors.fill: parent; color: raiz.rojo; opacity: micro.fuera ? 0.28 * micro.sello : 0 }
+                                    // ---- (5-dic) qué pasa en ESTE pedazo: el motivo y lo que dura, mientras la cabeza lo lee
+                                    Rectangle {
+                                        visible: micro.juicio && micro.fx > 0.01 && micro.fxLetra !== "" && micro.sello < 0.5
+                                        x: 16; y: 16 - 10 * (1 - micro.fx); height: 34; radius: 17; width: porT.implicitWidth + 46
+                                        color: "#E61A0A08"; border.width: 1.5; border.color: raiz.rojo; opacity: micro.fx
+                                        Rectangle { x: 13; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5; color: raiz.rojo }
+                                        Text { id: porT; x: 32; anchors.verticalCenter: parent.verticalCenter
+                                            text: (raiz.nombreMotivo[micro.fxLetra] || raiz.mTexto).toUpperCase()
+                                                  + (micro.tramos.length > 0 && micro.fxSeg > 0 ? "   ·   " + raiz.seg1(micro.fxSeg)
+                                                     : micro.esFoto && raiz.mValor >= 0 && micro.fxLetra === "E" ? "   ·   " + raiz.mValor + " %" : "")
+                                            color: "#FFFFFF"; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.Bold; font.letterSpacing: 1.5 }
+                                    }
+                                    // ---- la TIRA de la toma, a escala: oro lo que sirve, rojo lo que queda fuera; la cabeza la
+                                    //      recorre y al terminar lo malo CAE de la tira
+                                    Item {
+                                        id: tira
+                                        visible: micro.juicio && micro.tramos.length > 0
+                                        x: 20; y: 400 - 40; width: 560; height: 12
+                                        Rectangle { x: -20; y: -72; width: 600; height: 112
+                                            gradient: Gradient { GradientStop { position: 0; color: "#00000000" } GradientStop { position: 1; color: "#E0000000" } } }
+                                        Rectangle { anchors.fill: parent; radius: 6; color: "#2EFFFFFF" }
+                                        Repeater {
+                                            model: micro.tramos.length
+                                            Rectangle {
+                                                readonly property var t: micro.tramos[index] || ({ "c": "b", "a": 0, "n": 0, "s": 0 })
+                                                readonly property bool malo: t.c !== "b"
+                                                readonly property real cae: malo ? micro.corte : 0
+                                                x: tira.width * t.a + 0.5; width: Math.max(3, tira.width * t.n - 1.5); height: tira.height; radius: Math.min(4, width / 2)
+                                                y: 64 * cae * cae; rotation: (index % 2 ? 1 : -1) * 26 * cae
+                                                opacity: (micro.aguja >= t.a ? 1 : 0.2) * (1 - cae)
+                                                color: malo ? raiz.rojo : raiz.oro
+                                            }
+                                        }
+                                        Text { y: -20; text: "0:00"; color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: 11 }
+                                        Text { y: -20; anchors.right: parent.right; visible: raiz.mDur > 0
+                                            text: Math.floor(raiz.mDur / 60) + ":" + (Math.floor(raiz.mDur % 60) < 10 ? "0" : "") + Math.floor(raiz.mDur % 60)
+                                            color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: 11 }
+                                        // la cabeza lectora
+                                        Item {
+                                            visible: micro.aguja < 1 && micro.aguja > 0
+                                            x: tira.width * micro.aguja
+                                            RectangularShadow { x: -3; y: -9; width: 6; height: 30; radius: 3; blur: 16; spread: 0; color: micro.bajo !== "" ? "#C0E0523F" : "#C0FFF1CF" }
+                                            Rectangle { x: -1; y: -9; width: 2; height: 30; color: "#FFFFFF" }
+                                        }
+                                    }
                                 }
-                                Rectangle { anchors.fill: parent; color: "transparent"; visible: micro.rompe === 0
-                                    border.width: micro.fuera ? 2 : 1; border.color: micro.fuera ? raiz.rojo : "#50FFFFFF" }
+                                // (5-dic) sus esquinas curvas SIN máscara (con máscara la página pintaba 118 cuadros/s: la capa
+                                // pedía otro cuadro en cada uno): un marco de 7 px del color de la tarjeta, por FUERA de la
+                                // foto y con radio 21, deja adentro un hueco de radio 14 y tapa las cuatro esquinas
+                                Rectangle { x: -7; y: -7; width: 614; height: 414; radius: 21; color: "transparent"; visible: micro.rompe === 0
+                                    border.width: 7; border.color: "#0D0F11" }
+                                Rectangle { anchors.fill: parent; radius: 14; color: "transparent"; visible: micro.rompe === 0
+                                    border.width: micro.fuera ? 2 : 1; border.color: micro.fuera ? raiz.rojo : "#40FFFFFF" }
                                 // la descartada sale ROTA en pedazos
                                 Repeater {
                                     model: micro.rompe > 0 && micro.rompe < 1 ? 12 : 0
@@ -819,7 +1099,7 @@ Item {
                                         Image { x: -parent.cx * 150; y: -parent.cy * 133.33; width: 600; height: 400; source: micro.url
                                             fillMode: Image.PreserveAspectCrop; sourceSize: Qt.size(960, 640) }
                                         Rectangle { anchors.fill: parent; color: raiz.rojo; opacity: 0.35 }
-                                        Rectangle { anchors.fill: parent; color: "transparent"; border.color: "#FF8A7A"; border.width: 1 }
+                                        Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.color: "#FF8A7A"; border.width: 2 }
                                     }
                                 }
                                 Rectangle {   // el destello rojo al romperse
@@ -831,13 +1111,14 @@ Item {
                                 Rectangle {
                                     visible: micro.fuera && micro.sello > 0 && micro.rompe < 1
                                     anchors.centerIn: parent; anchors.verticalCenterOffset: 100; anchors.horizontalCenterOffset: 40; rotation: -8
-                                    width: selloT.width + 40; height: 64; radius: 8
+                                    width: selloT.width + 44; height: 64; radius: 14
                                     color: "#D01A0A08"; border.width: 3; border.color: raiz.rojo
                                     scale: raiz.mix(2.2, 1, micro.sello); opacity: micro.sello * (1 - micro.rompe)
                                     Text { id: selloT; anchors.centerIn: parent
-                                        width: Math.min(implicitWidth, 470); elide: Text.ElideRight
-                                        text: "FUERA" + (raiz.mTexto !== "" ? "  ·  " + raiz.mTexto.toUpperCase() : ""); color: raiz.rojo
-                                        font.family: raiz.familia; font.pixelSize: 28; font.weight: Font.Black; font.letterSpacing: 3 }
+                                        readonly property bool largo: text.length > 22
+                                        width: Math.min(implicitWidth, 500); elide: Text.ElideRight
+                                        text: "FUERA" + (raiz.mTexto !== "" ? "  ·  " + (raiz.nombreMotivo[micro.letra] || raiz.mTexto).toUpperCase() : ""); color: raiz.rojo
+                                        font.family: raiz.familia; font.pixelSize: largo ? 21 : 28; font.weight: Font.Black; font.letterSpacing: largo ? 2 : 3 }
                                 }
                             }
 
@@ -846,18 +1127,31 @@ Item {
                                 x: 634; width: 346; height: 400
                                 opacity: micro.rompe > 0 ? 1 - micro.rompe : 1
                                 Text {
-                                    text: raiz.mModo === "ia" ? "LA IA MIRA ESTA TOMA" : micro.fuera ? "MICROANÁLISIS  ·  DESCARTE" : "MICROANÁLISIS"
+                                    text: raiz.mModo === "ia" ? "LA IA MIRA ESTA TOMA" : micro.fuera ? "MICROANÁLISIS  ·  DESCARTE"
+                                          : micro.juicio && micro.cuenta ? "MICROANÁLISIS  ·  SE RECORTA" : "MICROANÁLISIS"
                                     color: micro.fuera ? raiz.rojo : raiz.oro
                                     font.family: raiz.familia; font.pixelSize: 13; font.letterSpacing: 3; font.weight: Font.DemiBold
                                 }
                                 Text {
-                                    y: 22; width: parent.width; elide: Text.ElideMiddle
+                                    y: 22 + (24 - font.pixelSize) * 0.6; width: parent.width; elide: Text.ElideMiddle
                                     text: micro.tipea(raiz.mNombre, 0, 0.35)
-                                    color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 24; font.weight: Font.Bold
+                                    color: raiz.blanco; font.family: raiz.familia; font.pixelSize: nomCabe.fontInfo.pixelSize; font.weight: Font.Bold
+                                }
+                                // el nombre ENTERO a la vista («…015 (CEREMONIA)»): la letra baja hasta que quepa
+                                Text {
+                                    id: nomCabe
+                                    opacity: 0; width: parent.width; text: raiz.mNombre
+                                    font.family: raiz.familia; font.pixelSize: 24; font.weight: Font.Bold
+                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 15
                                 }
                                 // lo que se leyó del archivo: tamaño, cuadros, duración · cámara
                                 Text { y: 62; width: parent.width; elide: Text.ElideRight; visible: raiz.mModo !== "ia"
-                                    text: micro.tipea(micro.linea1, 0.1, 0.5)
+                                    // al juzgarla: lo que dura y cuántos pedazos quedan fuera (o qué foto queda en su lugar)
+                                    readonly property int malos: { var n = 0; for (var i = 0; i < micro.tramos.length; i++) if (micro.tramos[i].c !== "b") n++; return n }
+                                    readonly property string deJuicio: micro.esFoto ? (raiz.mGemela !== "" ? "foto  ·  queda " + raiz.mGemela : "foto")
+                                        : micro.tramos.length > 0 ? raiz.seg1(raiz.mDur) + "   ·   " + (malos === 0 ? "toda sirve" : malos === 1 ? "1 pedazo fuera" : malos + " pedazos fuera")
+                                        : ""
+                                    text: micro.tipea(micro.juicio ? deJuicio : micro.linea1, 0.1, 0.5)
                                     color: raiz.claro; font.family: raiz.familia; font.pixelSize: 16 }
                                 Text { y: 88; width: parent.width; elide: Text.ElideRight; visible: raiz.mModo !== "ia"
                                     text: micro.tipea(micro.linea2, 0.2, 0.6)
@@ -866,7 +1160,7 @@ Item {
                                 Item {
                                     id: medidor
                                     visible: raiz.mModo !== "ia" && micro.nit >= 0
-                                    y: 176; width: parent.width; height: 60
+                                    y: micro.juicio ? 96 : 176; width: parent.width; height: 60
                                     readonly property real v: Math.max(0, micro.nit) * raiz.oc(raiz.seg(micro.mide, 0.2, 1))
                                     Text { text: "Nitidez"; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
                                     Text { anchors.right: parent.right; text: Math.round(medidor.v) + " %"
@@ -892,9 +1186,41 @@ Item {
                                     text: micro.tipea(raiz.mTexto, 0.05, 1)
                                     color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 21; font.weight: Font.DemiBold
                                 }
+                                // ---- (5-dic) POR QUÉ: lo que sirve y cada motivo de lo que queda fuera, con sus segundos reales
+                                Column {
+                                    id: porque2
+                                    visible: micro.juicio && (micro.tramos.length > 0 || micro.letra !== "")
+                                    y: micro.nit >= 0 ? 170 : 100; width: parent.width; spacing: 9
+                                    // lo que sirve
+                                    FilaPor {
+                                        visible: micro.tramos.length > 0 && micro.buenos > 0
+                                        nombre: "sirve"; valor: raiz.seg1(micro.buenos); tono: raiz.oro
+                                        parte: raiz.mDur > 0 ? micro.buenos / raiz.mDur : 0
+                                        ve: raiz.oc(raiz.seg(micro.aguja, 0.05, 0.3))
+                                    }
+                                    // cada motivo de lo que queda fuera (hasta 3, de más a menos)
+                                    Repeater {
+                                        model: Math.min(3, micro.motivos.length)
+                                        FilaPor {
+                                            readonly property var m: micro.motivos[index] || ({ "c": "", "s": 0 })
+                                            nombre: raiz.nombreMotivo[m.c] || ""; valor: raiz.seg1(m.s)
+                                            parte: raiz.mDur > 0 ? m.s / raiz.mDur : 0
+                                            ve: raiz.oc(raiz.seg(micro.aguja, 0.3 + 0.2 * index, 0.55 + 0.2 * index))
+                                        }
+                                    }
+                                    // sin mapa (una foto, una toma que el análisis dejó fuera): su motivo y lo medido
+                                    FilaPor {
+                                        visible: micro.tramos.length === 0 && micro.letra !== ""
+                                        nombre: raiz.nombreMotivo[micro.letra] || raiz.mTexto
+                                        valor: raiz.mValor < 0 ? "" : (micro.letra === "E" ? "cierre " : micro.letra === "O" ? "luz "
+                                               : micro.letra === "Q" ? "reventado " : micro.letra === "F" ? "foco " : "nitidez ") + raiz.mValor + " %"
+                                        parte: raiz.mValor >= 0 ? raiz.mValor / 100 : 1
+                                        ve: raiz.oc(raiz.seg(micro.aguja, 0.25, 0.7))
+                                    }
+                                }
                                 // el veredicto del armado
                                 Rectangle {
-                                    visible: raiz.mModo === "juicio"; y: micro.nit >= 0 ? 330 : 176
+                                    visible: raiz.mModo === "juicio"; y: 330
                                     height: 44; radius: 22; width: Math.min(parent.width, verT.implicitWidth + 60)
                                     color: micro.fuera ? "#331A0A08" : "#14FFFFFF"
                                     border.width: 1.5; border.color: micro.fuera ? raiz.rojo : raiz.blanco
@@ -903,7 +1229,8 @@ Item {
                                         source: micro.fuera ? "image://icono/x/E0523F/36" : "image://icono/check/F4F5F5/36" }
                                     Text { id: verT; x: 43; anchors.verticalCenter: parent.verticalCenter
                                         width: Math.min(implicitWidth, 346 - 60); elide: Text.ElideRight
-                                        text: (micro.fuera ? "fuera  ·  " : "sirve  ·  ") + raiz.mTexto
+                                        // con la tira a la vista, el detalle va en sus filas: aquí solo el veredicto
+                                        text: (micro.fuera ? "fuera  ·  " : "sirve  ·  ") + (micro.tramos.length > 0 ? raiz.mTexto.replace(/\s*\(fuera:.*\)$/, "") : raiz.mTexto)
                                         color: micro.fuera ? raiz.rojo : raiz.blanco
                                         font.family: raiz.familia; font.pixelSize: 17; font.weight: Font.DemiBold }
                                 }
@@ -915,7 +1242,8 @@ Item {
                                     readonly property var j: raiz.eventos.juicio || null
                                     text: raiz.mModo === "analiza" && a ? "archivo " + a.n + " de " + a.total
                                           : raiz.mModo === "ia" && q ? "toma " + q.n + " de " + q.total
-                                          : raiz.mModo === "juicio" && j ? j.sirve + " sirven  ·  " + j.fuera + " fuera" : ""
+                                          : raiz.mModo === "juicio" && j ? (micro.esFoto && j.fotos ? "fotos:  " + j.fotos.sirven + " sirven  ·  " + j.fotos.fuera + " fuera"
+                                                                              : "tomas:  " + j.sirve + " sirven  ·  " + j.fuera + " fuera") : ""
                                     color: raiz.gris; font.family: raiz.familia; font.pixelSize: 13
                                 }
                             }
@@ -1100,14 +1428,14 @@ Item {
                                                 sourceSize: Qt.size(196, 130); opacity: 0.3 / (index + 1)
                                             }
                                         }
-                                        Rectangle { anchors.fill: parent; anchors.margins: -4; radius: 4; color: "#000000"; opacity: 0.4 }
-                                        Rectangle { anchors.fill: parent; color: "#121618" }
+                                        Rectangle { anchors.fill: parent; anchors.margins: -4; radius: 8; color: "#000000"; opacity: 0.4 }
+                                        Rectangle { anchors.fill: parent; radius: 5; color: "#121618" }
                                         Text { anchors.centerIn: parent; width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
                                             visible: imgC.status !== Image.Ready
                                             text: tc.nombre; color: "#5C676B"; font.family: raiz.familia; font.pixelSize: 10 }
-                                        Image { id: imgC; anchors.fill: parent; source: tc.url; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(196, 130) }
-                                        Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1
-                                            border.color: tc.v >= 1 ? fila.tinte : "#55FFFFFF" }
+                                        Image { id: imgC; anchors.fill: parent; anchors.margins: 1.5; source: tc.url; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(196, 130) }
+                                        Rectangle { anchors.fill: parent; radius: 5; color: "transparent"; border.width: 2
+                                            border.color: tc.v >= 1 ? fila.tinte : "#4A5459" }
                                     }
                                 }
                             }
@@ -1128,10 +1456,10 @@ Item {
                             Item {
                                 x: 12; y: 8; width: 63; height: 42
                                 scale: 0.8 + 0.2 * capas.pqCambio
-                                Rectangle { anchors.fill: parent; color: "#121618" }
-                                Image { anchors.fill: parent; source: raiz.fotoDe(capas.pqNombre); fillMode: Image.PreserveAspectCrop
+                                Rectangle { anchors.fill: parent; radius: 5; color: "#121618" }
+                                Image { anchors.fill: parent; anchors.margins: 1.5; source: raiz.fotoDe(capas.pqNombre); fillMode: Image.PreserveAspectCrop
                                     asynchronous: true; sourceSize: Qt.size(126, 84) }
-                                Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; border.color: porque.tinte }
+                                Rectangle { anchors.fill: parent; radius: 5; color: "transparent"; border.width: 2; border.color: porque.tinte }
                             }
                             Text { x: 88; y: 8 + 6 * (1 - capas.pqCambio); width: 560; elide: Text.ElideRight
                                 opacity: 0.35 + 0.65 * capas.pqCambio
@@ -1203,23 +1531,33 @@ Item {
                             }
                             Component.onCompleted: pasar(capaCuadro.urlAhora)
                             NumberAnimation { id: cruza; target: marco; property: "mezcla"; from: 0; to: 1; duration: 460; easing.type: Easing.OutCubic }
-                            RectangularShadow { anchors.fill: parent; radius: 6; blur: 70; spread: 6
+                            Item {
+                                id: mascMarco
+                                anchors.fill: parent; visible: false
+                                layer.enabled: true; layer.smooth: true
+                                layer.textureSize: Qt.size(Math.ceil(800 * lienzo.nitido), Math.ceil(450 * lienzo.nitido))
+                                Rectangle { anchors.fill: parent; radius: 16; color: "#FFFFFF" }
+                            }
+                            RectangularShadow { anchors.fill: parent; radius: 16; blur: 70; spread: 6
                                 color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, raiz.escena === "render" ? 0.42 : 0.26) }
                             Item {
                                 anchors.fill: parent; clip: true
+                                layer.enabled: true; layer.smooth: true
+                                layer.textureSize: Qt.size(Math.ceil(800 * 1.1 * lienzo.nitido), Math.ceil(450 * 1.1 * lienzo.nitido))
+                                layer.effect: MultiEffect { maskEnabled: true; maskSource: mascMarco; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
                                 Rectangle { anchors.fill: parent; color: "#0B0D0E" }
                                 Image { anchors.fill: parent; source: marco.srcA; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(800, 450) }
                                 Image { anchors.fill: parent; source: marco.srcB; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(800, 450)
                                     opacity: marco.mezcla; scale: 1.06 - 0.04 * marco.mezcla }
-                                Rectangle {                    // la luz que barre el cuadro al terminar
-                                    visible: marco.barre < 1
-                                    width: 170; height: parent.height * 2; rotation: 20; y: -parent.height / 2
-                                    x: -300 + (parent.width + 500) * marco.barre
-                                    gradient: Gradient { orientation: Gradient.Horizontal
-                                        GradientStop { position: 0; color: "#00FFFFFF" } GradientStop { position: 0.5; color: "#45FFFFFF" } GradientStop { position: 1; color: "#00FFFFFF" } }
-                                }
                             }
-                            Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; border.color: "#50FFFFFF" }
+                            Rectangle { anchors.fill: parent; radius: 16; color: "transparent"; border.width: 1; border.color: "#50FFFFFF" }
+                            // al terminar: un aro de oro que se abre desde el cuadro (antes una luz lo barría)
+                            Rectangle {
+                                visible: marco.barre < 1
+                                readonly property real k: raiz.oc(marco.barre)
+                                anchors.fill: parent; anchors.margins: -26 * k; radius: 16 + 26 * k
+                                color: "transparent"; border.width: 2.5; border.color: raiz.oro; opacity: 1 - marco.barre
+                            }
                             // «REC · 3 MIN · 62 %» con lo que dice DaVinci del render
                             Item {
                                 x: 18; y: 16; visible: raiz.versionRender !== null && raiz.final === ""
@@ -1514,6 +1852,25 @@ Item {
         color: "#14FFFFFF"; border.width: 1; border.color: Qt.rgba(tono.r, tono.g, tono.b, 0.6)
         Text { id: chipT; anchors.centerIn: parent; text: parent.texto; color: parent.tono
             font.family: raiz.familia; font.pixelSize: 14 }
+    }
+
+    // (5-dic) una fila del «por qué» del veredicto: el motivo, lo medido y su barra a escala
+    component FilaPor: Item {
+        id: fp
+        property string nombre: ""
+        property string valor: ""
+        property real parte: 0          // 0-1 de la barra
+        property color tono: raiz.rojo
+        property real ve: 1
+        width: parent ? parent.width : 0; height: 30; opacity: ve
+        transform: Translate { x: 26 * (1 - fp.ve) }
+        Rectangle { y: 5; width: 9; height: 9; radius: 4.5; color: fp.tono }
+        Text { x: 19; width: parent.width - 19 - valT.implicitWidth - 8; elide: Text.ElideRight; text: fp.nombre
+            color: raiz.claro; font.family: raiz.familia; font.pixelSize: 15 }
+        Text { id: valT; anchors.right: parent.right; text: fp.valor
+            color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.Bold }
+        Rectangle { y: 24; width: parent.width; height: 3; radius: 1.5; color: "#1A1E20" }
+        Rectangle { y: 24; width: parent.width * Math.max(0.015, Math.min(1, fp.parte)) * fp.ve; height: 3; radius: 1.5; color: fp.tono }
     }
 
     // los botones del final (en el lienzo de la escena): blanco el principal, de vidrio el otro
