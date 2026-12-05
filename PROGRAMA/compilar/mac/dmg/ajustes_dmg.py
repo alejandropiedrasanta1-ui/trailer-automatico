@@ -63,3 +63,22 @@ if MODO == 'instalador':                                   # «Doble clic para i
         INSTALADOR: (300, 160),                            # en el centro del halo (fondo_dmg.dibujar_instalar)
         PKG_OCULTO: (560, 250),
     }
+
+
+# (5-dic, 1.9.87: «ditto: … TrailerAutomatico.zip: No space left on device») con el banco de SFX el instalador pasó de
+# 2,0 GB y el tamaño que calcula dmgbuild se quedó corto: el disco se hace con el peso REAL de lo que lleva + 6 % + 150 MB
+# (al comprimir a UDZO el hueco libre no pesa).
+def _peso(ruta):
+    if os.path.islink(ruta) or os.path.isfile(ruta):
+        return os.lstat(ruta).st_size
+    total = 0
+    for raiz, _carpetas, archivos in os.walk(ruta):
+        for a in archivos:
+            try:
+                total += os.lstat(os.path.join(raiz, a)).st_size
+            except OSError:
+                pass
+    return total
+
+
+size = '%dm' % (int(sum(_peso(f) for f in files) / 1048576.0 * 1.06) + 150)
