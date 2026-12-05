@@ -837,6 +837,9 @@ class Guion:
         with open(os.path.join(self.salida, "fluidez.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(lineas) + "\n")
         self.app.quit()
+        # (5-dic) «armado» y «analisis» dejan un trabajo simulado en marcha: al cerrar, la ventana pregunta («el armado
+        # se detiene donde va») y la medición se quedaba abierta para siempre. El informe ya está escrito: se sale.
+        threading.Timer(1.5, lambda: os._exit(0)).start()      # (un QTimer no llega: la pregunta abre su propio bucle)
 
 
 def main():

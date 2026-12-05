@@ -25,6 +25,10 @@ import rutas
 
 PISTA_V, PISTA_A = 1, 1
 FUNDIDO_F = 10                         # cuadros del Cross Dissolve
+# (5-dic, VISTO en la hoja de cuadros de las 14 BODA: tomas enteras desenfocadas) el Blur del pack con lo que dura el
+# fundido de la referencia (hasta 2,5 s) tapa casi todo un plano corto: tope en segundos y en parte de la toma
+PACK_SUAVE_MAX_S = 0.5
+PACK_SUAVE_MAX_TOMA = 0.3
 MARGEN_S = 0.4                         # material de sobra a cada lado de la toma (para el fundido)
 DCTL_COLOR = "MCP/XV_CORRECCION_COLOR.dctl"
 LOOK = "MCP/XV_1min_CINE_TEAL_ORANGE_REC709.cube"
@@ -138,6 +142,41 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
         momento_de = por_estructura
         log("Plantilla «%s»: cada hueco a su momento según cómo está armada (%s)." % (
             info.get("nombre") or "", _resumen_estructura(info)))
+    # (5-dic, la persona: «trata de armar reels buenos que tengan de todo un poco del evento dependiendo de las
+    # plantillas y su duración»; MEDIDO en BODA 14: 62 s casi todo «maquillaje» con 8 tomas de maquillaje: la misma toma
+    # 10 veces) si un momento pide más huecos de los que dan sus tomas (1,5 por toma), o un reel de 15 s o más sale de
+    # un solo momento habiendo otros, los huecos van en el orden del día (maquillaje > iglesia > fiesta) según lo que
+    # hay de cada uno
+    try:
+        from collections import Counter as _Cm
+        n_tomas = {m: sum(1 for v in plan.vids if v.get("tipo") != "foto" and (v.get("momento") == m or any(
+            t_[2] == m for t_ in v.get("tramos") or [] if len(t_) > 2))) for m in zonas}
+        cuenta_m = _Cm(momento_de)
+        pasa = [m for m in zonas if cuenta_m[m] > 1.5 * max(1, n_tomas[m]) + 1]
+        uno_solo = len(set(momento_de)) == 1 and len([m for m in zonas if n_tomas[m] >= 2]) > 1 and largo_total >= 15
+        if pasa or uno_solo:
+            w = {m: PESO_MOMENTO[m] * min(1.0, 1.5 * n_tomas[m] / float(max(1, len(huecos)))) for m in zonas
+                 if n_tomas[m]}
+            tot_w = sum(w.values()) or 1.0
+            nuevo_m, acum_m = [], 0.0
+            for h in huecos:
+                pos = (acum_m + h["dur"] / 2.0) / largo_total
+                acum_m += h["dur"]
+                lim_m, eleg = 0.0, [m for m in zonas if m in w][-1]
+                for m in zonas:
+                    if m not in w:
+                        continue
+                    lim_m += w[m] / tot_w
+                    if pos <= lim_m:
+                        eleg = m
+                        break
+                nuevo_m.append(eleg)
+            log("  plantilla: de todo un poco del evento (%s): %s." % (
+                "pocas tomas de " + ", ".join(m.lower() for m in pasa) if pasa else "era de un solo momento",
+                " > ".join("%s %d" % (m.lower(), c) for m, c in _Cm(nuevo_m).items())))
+            momento_de = nuevo_m
+    except Exception as ex:
+        log("  plantilla: reparto por momentos sin cambiar (%s)." % ex)
     rng = random.Random(4242 + sum(ord(ch) for ch in str(info.get("nombre") or "")))    # (1.8.7) otra por plantilla
     # (19-nov, visto: 6 tomas distintas en 20 huecos) hueco por hueco el planificador no sabe que tomas ya puso: se le
     # pide la ZONA ENTERA de cada momento (su manera de variar), con planos al menos tan largos como el hueco mas largo,
@@ -270,6 +309,14 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
             log("  plantilla: el último plano antes de la foto final es de la festejada.")
     except Exception as ex:
         log("  plantilla: no se pudo cerrar con la festejada (%s)" % ex)
+    try:                                             # (5-dic) cada hueco se mueve como su plano de la referencia
+        n_mov, p_antes, p_ahora = como_se_mueve(plan, elegidas, huecos, momento_de, info, calcados, log)
+        elegir_tomas.movimiento = (p_antes, p_ahora)
+        if p_antes is not None:
+            log("  plantilla: movimiento de cámara como la referencia %.0f %% → %.0f %% (%d plano%s movido%s dentro "
+                "de su toma)." % (100 * p_antes, 100 * p_ahora, n_mov, "" if n_mov == 1 else "s", "" if n_mov == 1 else "s"))
+    except Exception as ex:
+        log("  plantilla: sin repaso del movimiento de cámara (%s)" % ex)
     elegir_tomas.fotos = {}
     try:                                             # (1.9.10) 1 a 3 fotos del evento, solo si el evento trae fotos
         # (30-nov) calcada la referencia, las fotos son las que ELLA tiene (calcar.fotos), no 3 repartidas
@@ -285,6 +332,26 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
         log("  plantilla: %d toma%s aérea%s (abre el video%s)." % (
             n_dron, "" if n_dron == 1 else "s", "" if n_dron == 1 else "s",
             " y los cambios de momento" if n_dron > 1 else ""))
+    try:                                             # (5-dic) cada corte de la referencia se VE: nunca la misma seguida
+        n_seg = sin_seguidas(plan, elegidas, huecos, momento_de, fps, rng)
+        if n_seg:
+            log("  plantilla: %d planos cambiados para que no siga la misma toma tras un corte." % n_seg)
+    except Exception as ex:
+        log("  plantilla: sin repaso de tomas seguidas (%s)" % ex)
+    try:
+        n_tr = sin_mismo_tramo(elegidas, getattr(plan, "vids", None) or ())
+        if n_tr:
+            log("  plantilla: %d plano%s movido%s a otra parte de su toma (no se ve dos veces lo mismo)." % (
+                n_tr, "" if n_tr == 1 else "s", "" if n_tr == 1 else "s"))
+    except Exception as ex:
+        log("  plantilla: sin repaso de tramos repetidos (%s)" % ex)
+    try:
+        n_ord = en_orden_del_dia(elegidas, huecos, momento_de, calcados)
+        if n_ord:
+            log("  plantilla: %d plano%s puesto%s en el orden del día (maquillaje > ceremonia > fiesta)." % (
+                n_ord, "" if n_ord == 1 else "s", "" if n_ord == 1 else "s"))
+    except Exception as ex:
+        log("  plantilla: sin repaso del orden del día (%s)" % ex)
     elegidas = _orden_a_mano(elegidas, huecos, info["nombre"], log)
     for it_e, ini_e, dur_e in elegidas:                 # (1.8.7) para que las siguientes plantillas usen otras
         if it_e.get("ruta"):
@@ -305,6 +372,267 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     if con_g:
         return elegidas, final, g
     return elegidas, final
+
+
+# ------------------------------------------------------------------------------- EL MOVIMIENTO DE LA REFERENCIA
+# (5-dic, la persona: «me interesa entregar reels bonitos… si es una plantilla que me gustó, tienes que analizarla y
+# adaptarla para que el material entre ahí. Eso es en sí tu trabajo») Lo que hace bonita una plantilla no es solo QUÉ
+# se ve y CUÁNTO dura cada plano, también CÓMO SE MUEVE la cámara: un paneo que sigue al anterior, un plano quieto
+# entre dos que se mueven. plantilla_ref.movimientos mide cada plano de la referencia ([dx, dy, zoom], px por cuadro)
+# con la misma medida que el barrido del material (vista["pan"], cada 0,5 s). Aquí, cada hueco busca DENTRO DE SU MISMA
+# TOMA (no cambia lo elegido por momento, emoción ni variedad) el tramo que se mueve como su plano: quieto si la
+# referencia está quieta, hacia el mismo lado si la referencia panea o sube. Sin perder calidad (MOV_CALIDAD) ni pisar
+# lo que ya usa otro hueco. Lo calcado y el último plano (la festejada) no se tocan.
+MOV_PARECE = 0.55        # un hueco que ya se parece esto, se deja
+MOV_MEJORA = 0.3         # el tramo nuevo tiene que parecerse al menos esto más
+MOV_CALIDAD = 0.9        # y valer al menos esto de lo que valía el elegido
+MOV_MOVIDA = 2.0         # px por cuadro: con la referencia quieta, esto de barrido ya no se parece nada
+MOV_PASO_S = 0.25
+MOV_OTRA_TOMA = 0.4      # tan poco parecido sin arreglo en su toma: se busca otra toma de su momento
+MOV_OTRA_PARECE = 0.7    # que se parezca al menos esto y valga MOV_CALIDAD de la elegida
+VERTICAL_ESCALA = 1920.0 / 1080.0    # una toma horizontal en un reel 9:16 se ve agrandada: su paneo, también
+
+
+def mov_parecido(m, r):
+    """0-1: cuánto se parece el movimiento m (dx, dy) al de la referencia r (dx, dy[, zoom])."""
+    import plantilla_ref
+    q = plantilla_ref.MOV_QUIETA
+    rm, mm = math.hypot(r[0], r[1]), math.hypot(m[0], m[1])
+    if rm < q:
+        if len(r) > 2 and abs(r[2]) >= q:           # la referencia se acerca o se aleja: sin dirección que copiar
+            return 1.0 if mm < MOV_MOVIDA else 0.5
+        return max(0.0, 1.0 - max(0.0, mm - q) / MOV_MOVIDA)
+    if mm < 0.6 * q:
+        return 0.15                                 # la referencia se mueve y la toma está quieta
+    cos = (m[0] * r[0] + m[1] * r[1]) / (mm * rm)
+    return max(0.0, cos) * (0.5 + 0.5 * min(mm, rm) / max(mm, rm))
+
+
+def _mov_tramo(v, ini, dur, escala, paso=0.5):
+    pan = (v.get("vista") or {}).get("pan") or []
+    a, b = int(ini / paso), int(math.ceil((ini + dur) / paso))
+    trozo = [q for q in pan[a:b] if q and len(q) >= 2]
+    if not trozo:
+        return None
+    return (escala * sum(q[0] for q in trozo) / len(trozo), escala * sum(q[1] for q in trozo) / len(trozo))
+
+
+def como_se_mueve(plan, elegidas, huecos, momento_de, info, fijos=(), log=None):
+    """Mueve en su sitio el inicio de cada toma para que se mueva como su plano de la referencia. Devuelve
+    (cuántos, parecido medio antes, después) o (0, None, None) si la plantilla no tiene el movimiento medido."""
+    import plantilla_ref
+    if info.get("mov") != plantilla_ref.MOV_V and info.get("carpeta"):
+        try:                                        # se mide una vez (0,3 s) y queda en su info.json
+            ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"])
+                   if f.lower().startswith("referencia.")]
+            if ref and plantilla_ref.movimientos(info, ref[0], log):
+                plantilla_ref._guardar_info(info)
+        except Exception:
+            pass
+    if not any(h.get("mov") for h in huecos):
+        return 0, None, None
+    paso = float(getattr(elegir_tomas, "paso_calidad", 0.5) or 0.5)
+    por_ruta = {v["ruta"]: v for v in getattr(plan, "vids", [])}
+    vertical = bool(info.get("vertical", True))
+    antes, ahora, n = [], [], 0
+    for i, (it, ini, dur) in enumerate(list(elegidas)):
+        r = huecos[i].get("mov") if i < len(huecos) else None
+        v = por_ruta.get(it.get("ruta"))
+        if not r or v is None or v.get("tipo") not in ("video",) or not (v.get("vista") or {}).get("pan"):
+            continue
+        escala = VERTICAL_ESCALA if vertical and v.get("horizontal", True) else 1.0
+        m0 = _mov_tramo(v, ini, dur, escala, paso)
+        if m0 is None:
+            continue
+        p0 = mov_parecido(m0, r)
+        antes.append(p0)
+        if p0 >= MOV_PARECE or i in fijos or i == len(elegidas) - 1:
+            ahora.append(p0)
+            continue
+        otros = [(e_ini, e_ini + e_dur) for j, (e_it, e_ini, e_dur) in enumerate(elegidas)
+                 if j != i and e_it.get("ruta") == it.get("ruta")]
+        try:
+            rangos = plan.utiles(v, [momento_de[i]] if i < len(momento_de) else None)
+            calidad0 = plan.puntaje(v, ini, dur)
+        except Exception:
+            ahora.append(p0)
+            continue
+        mejor = None
+        for a, b in rangos:
+            x = a
+            while x + dur <= b + 1e-6:
+                if any(x < ob and x + dur > oa for oa, ob in otros):
+                    x += MOV_PASO_S
+                    continue
+                m = _mov_tramo(v, x, dur, escala, paso)
+                if m is not None:
+                    p = mov_parecido(m, r)
+                    if p >= p0 + MOV_MEJORA and (mejor is None or p > mejor[0]):
+                        if plan.puntaje(v, x, dur) >= MOV_CALIDAD * calidad0:
+                            mejor = (p, x)
+                x += MOV_PASO_S
+        if mejor is None and p0 < MOV_OTRA_TOMA:
+            # (5-dic) ningún tramo de SU toma se mueve así: otra toma de su momento que no salga en esta plantilla,
+            # igual de buena y en lo libre (sin lo que ya usaron otras plantillas)
+            en_uso = {e[0].get("ruta") for e in elegidas}
+            for w in getattr(plan, "vids", []):
+                if w.get("tipo") != "video" or w["ruta"] in en_uso or w.get("ladeada") or \
+                        not (w.get("vista") or {}).get("pan") or w.get("ruta") in getattr(plan, "otras_plantillas", ()):
+                    continue
+                esc_w = VERTICAL_ESCALA if vertical and w.get("horizontal", True) else 1.0
+                try:
+                    rangos_w = plan.libres(w, [momento_de[i]] if i < len(momento_de) else None)
+                except Exception:
+                    continue
+                for a, b in rangos_w:
+                    x = a
+                    while x + dur <= b + 1e-6:
+                        m = _mov_tramo(w, x, dur, esc_w, paso)
+                        if m is not None:
+                            p = mov_parecido(m, r)
+                            if p >= MOV_OTRA_PARECE and (mejor is None or p > mejor[0]) and \
+                                    plan.puntaje(w, x, dur) >= MOV_CALIDAD * calidad0:
+                                mejor = (p, x, w)
+                        x += MOV_PASO_S * 2
+        if mejor is None:
+            ahora.append(p0)
+            continue
+        elegidas[i] = (mejor[2] if len(mejor) > 2 else it, round(mejor[1], 2), dur)
+        ahora.append(mejor[0])
+        n += 1
+    if not antes:
+        return 0, None, None
+    return n, sum(antes) / len(antes), sum(ahora) / len(ahora)
+
+
+# (5-dic) EL PANEO DE LA REFERENCIA SOBRE UNA TOMA QUIETA: una toma horizontal en un reel 9:16 deja ver solo una
+# franja (~32 % del ancho): si su plano de la referencia panea y la toma está quieta, la franja la RECORRE a la misma
+# velocidad y hacia el mismo lado (como haría un editor con un keyframe), centrada en lo importante (cam «fija») y sin
+# pasar de PANEO_MAX de la franja (lo importante no sale del cuadro). Apagado hasta verlo en DaVinci, como «seguir a
+# la persona» (vertical.SEGUIR, el mismo vertical.aplicar_camino): TRAILER_PANEO_FRANJA=1 lo prende.
+PANEO_REF = os.environ.get("TRAILER_PANEO_FRANJA") == "1"
+# (5-dic, VISTO en DaVinci en BODA 14: el plano de la ceremonia se desliza a la izquierda como la referencia, sin bordes)
+# la toma VERTICAL quieta con el movimiento de su plano de la referencia (plan_movimiento): de fábrica;
+# TRAILER_MOVIMIENTO_REF=0 lo apaga
+MOV_REF = os.environ.get("TRAILER_MOVIMIENTO_REF", "1") != "0"
+PANEO_MAX = 0.6
+PANEO_MIN = 0.04         # menos recorrido (en fracción de la franja) no se nota: no se pone
+
+
+def paneos_virtuales(elegidas, info, cams, lentos, vt):
+    """Cambia en su sitio cams[k] de «fija» a un camino que panea como el plano k de la referencia. Devuelve cuántos."""
+    import plantilla_ref
+    q = plantilla_ref.MOV_QUIETA
+    n = 0
+    W = 108.0 if info.get("vertical", True) else 192.0
+    for k, ((it, ini, _d), h) in enumerate(zip(elegidas, info.get("planos") or [])):
+        cam = cams[k] if k < len(cams) else None
+        r = h.get("mov")
+        if not cam or "fija" not in cam or not r or k in lentos or abs(r[0]) < q or abs(r[0]) < abs(r[1]):
+            continue
+        dur = float(h["fin"]) - float(h["ini"])
+        m = _mov_tramo(it, ini, dur, VERTICAL_ESCALA)
+        if m is None or math.hypot(m[0], m[1]) >= q:
+            continue                              # la toma ya se mueve: no se le suma otro movimiento
+        fr = vt.franja(float(it.get("ancho") or 1920), float(it.get("alto") or 1080), 1080, 1920)
+        # px por cuadro (10 c/s, W de ancho) -> fracción del ancho del reel por segundo -> fracción de la toma
+        v = -(r[0] * 10.0 / W) * fr               # el contenido va a la derecha = la ventana va a la izquierda
+        recorrido = max(-PANEO_MAX * fr, min(PANEO_MAX * fr, v * dur))
+        if abs(recorrido) < PANEO_MIN * fr:
+            continue
+        c0 = float(cam["fija"])
+        a, b = c0 - recorrido / 2.0, c0 + recorrido / 2.0
+        lo, hi = fr / 2.0 + 0.01, 1.0 - fr / 2.0 - 0.01
+        if hi - lo < abs(recorrido):
+            continue
+        corr = max(lo - min(a, b), 0.0) - max(max(a, b) - hi, 0.0)
+        cams[k] = {"t": [round(ini, 3), round(ini + dur, 3)], "c": [round(a + corr, 4), round(b + corr, 4)],
+                   "paneo_ref": True}
+        n += 1
+    return n
+
+
+FUSION_SIN_VISOR = os.environ.get("TRAILER_FUSION_SIN_VISOR", "1") != "0"   # ver armar: 3b en la página Media
+MOV_REF_SIZE = 1.12     # una toma que llena el cuadro: se acerca esto para tener por dónde moverse
+MOV_REF_ZOOM_MAX = 0.15  # lo más que se acerca (o aleja) en un plano si la referencia hace zoom
+
+
+def plan_movimiento(item, ini, hueco, vertical=True):
+    """(5-dic) Para una toma QUIETA que llena el cuadro (vertical en el reel, u horizontal en una horizontal) y su plano
+    de la referencia que se mueve: {"size": (inicio, fin), "x": (inicio, fin), "y": (inicio, fin)} del Transform
+    (Fusion: centro 0-1, y hacia arriba), o None si no hace falta o no se puede."""
+    import plantilla_ref
+    q = plantilla_ref.MOV_QUIETA
+    r = hueco.get("mov")
+    if not r:
+        return None
+    dur = float(hueco["fin"]) - float(hueco["ini"])
+    m = _mov_tramo(item, ini, dur, 1.0)
+    if m is None or math.hypot(m[0], m[1]) >= q or dur <= 0:
+        return None
+    W, H = (108.0, 192.0) if vertical else (192.0, 108.0)
+    z = r[2] if len(r) > 2 else 0.0
+    if abs(z) >= q and abs(z) >= math.hypot(r[0], r[1]):
+        cambio = max(-MOV_REF_ZOOM_MAX, min(MOV_REF_ZOOM_MAX, 4.0 * z / W * 10.0 * dur))
+        if abs(cambio) < 0.02:
+            return None
+        s0, s1 = (1.0, 1.0 + cambio) if cambio > 0 else (1.0 - cambio, 1.0)
+        return {"size": (s0, s1), "x": (0.5, 0.5), "y": (0.5, 0.5)}
+    if math.hypot(r[0], r[1]) < q:
+        return None
+    tope = 0.9 * (MOV_REF_SIZE - 1.0)
+    dx = max(-tope, min(tope, r[0] * 10.0 / W * dur))       # fracción del cuadro que se corre el contenido
+    dy = max(-tope, min(tope, r[1] * 10.0 / H * dur))
+    if math.hypot(dx, dy) < 0.01:
+        return None
+    # Fusion: mover el centro a la derecha corre la imagen a la derecha; y crece hacia ARRIBA (la imagen baja si y baja)
+    return {"size": (MOV_REF_SIZE, MOV_REF_SIZE), "x": (0.5 - dx / 2.0, 0.5 + dx / 2.0),
+            "y": (0.5 + dy / 2.0, 0.5 - dy / 2.0)}
+
+
+def aplicar_movimiento(x, mov, log=None):
+    """Pone el movimiento (plan_movimiento) en el clip de la línea: un Transform «MOVIMIENTO REF» de Fusion con un
+    keyframe al principio y otro al final (lineal, como un paneo de cámara), después de lo que ya llegue a MediaOut (el
+    estabilizador), y lo hace suyo para que llegue al render. True si quedó."""
+    try:
+        # el 1, como vertical.aplicar_camino: _hacer_suyo exporta el 1 (con el estabilizador) y lo importa como el activo
+        comp = x.GetFusionCompByIndex(1) if x.GetFusionCompCount() else None
+        comp = comp or x.AddFusionComp()
+    except Exception:
+        comp = None
+    if comp is None:
+        return False
+    comp.Lock()
+    try:
+        mi, mo = comp.FindTool("MediaIn1"), comp.FindTool("MediaOut1")
+        if mi is None or mo is None:
+            return False
+        tr = comp.FindTool("MOVIMIENTO_REF")
+        if tr is None:
+            tr = comp.AddTool("Transform", -32768, -32768)
+            tr.SetAttrs({"TOOLS_Name": "MOVIMIENTO_REF"})
+            antes = mo.Input.GetConnectedOutput()
+            tr.ConnectInput("Input", antes.GetTool() if antes is not None else mi)
+            mo.ConnectInput("Input", tr)
+        at = comp.GetAttrs() or {}
+        f0 = int(at.get("COMPN_RenderStart", 0) or 0)
+        f1 = f0 + max(1, int(x.GetDuration() or 1) - 1)
+        tr.Center = comp.XYPath()
+        camino = tr.Center.GetConnectedOutput().GetTool()
+        camino.X = comp.BezierSpline()
+        camino.Y = comp.BezierSpline()
+        tr.Size = comp.BezierSpline()
+        for entrada, (a, b) in ((camino.X, mov["x"]), (camino.Y, mov["y"]), (tr.Size, mov["size"])):
+            entrada.GetConnectedOutput().GetTool().SetKeyFrames({f0 - 2: {1: a}, f0: {1: a}, f1: {1: b}, f1 + 2: {1: b}},
+                                                                True)
+    except Exception as ex:
+        if log:
+            log("Aviso: no se pudo poner el movimiento de la referencia (%s)" % ex)
+        return False
+    finally:
+        comp.Unlock()
+    import estabilizar
+    return estabilizar._hacer_suyo(x, log)
 
 
 USOS_PLANTILLAS = "usos_plantillas.json"
@@ -456,11 +784,46 @@ CALCAR_FOTO = 0.85                     # una foto del evento entra en vez del vi
 CALCAR_FOTO_GANA = 0.03                # ...y le gana al mejor video por esto
 
 
+REF_HUELLAS_V = 1
+
+
 def _ref_huellas(ref_video, huecos, franjas, alto_ref, log=print):
-    """Huellas de CLIP de 3 instantes (20, 50 y 80 %) de cada plano de la referencia, sin las franjas de cine."""
+    """Huellas de CLIP de 3 instantes (20, 50 y 80 %) de cada plano de la referencia, sin las franjas de cine.
+    (5-dic, MEDIDO en BODA 14: 48 s de 69 al elegir las tomas, ~195 ffmpeg en CADA armado, y la referencia no cambia)
+    Se guardan una vez en DATOS/plantillas_ref_huellas (nunca en la carpeta de la plantilla: la de fábrica va al repo)."""
+    import hashlib
+    import numpy as np
+    try:
+        firma = hashlib.sha1(json.dumps([os.path.basename(ref_video), os.path.getsize(ref_video),
+                                         [(round(float(h["ini"]), 3), round(float(h["dur"]), 3)) for h in huecos],
+                                         str(franjas or ""), CALCAR_PUNTOS, REF_HUELLAS_V]).encode("utf-8")).hexdigest()
+        ruta_g = os.path.join(rutas.DATOS, "plantillas_ref_huellas", firma[:20] + ".npz")
+    except (OSError, TypeError, ValueError):
+        ruta_g = None
+    if ruta_g and os.path.exists(ruta_g):
+        try:
+            with np.load(ruta_g) as z:
+                return {int(k[1:]): z[k] for k in z.files}
+        except Exception:
+            pass
+    out = _ref_huellas_medir(ref_video, huecos, franjas, alto_ref, log)
+    if ruta_g and out:
+        try:
+            os.makedirs(os.path.dirname(ruta_g), exist_ok=True)
+            tmp = ruta_g + ".escribiendo.npz"
+            np.savez(tmp, **{"h%d" % i: v for i, v in out.items()})
+            os.replace(tmp, ruta_g)
+        except OSError:
+            pass
+    return out
+
+
+def _ref_huellas_medir(ref_video, huecos, franjas, alto_ref, log=print):
     import numpy as np
     import ia_tomas
     import orientacion
+    if not ia_tomas._arrancar(log):
+        return {}
     m_fr = re.match(r"crop=\d+:(\d+):\d+:(\d+)", str(franjas or ""))
     out = {}
     for i, h in enumerate(huecos):
@@ -503,7 +866,9 @@ def calcar(plan, elegidas, huecos, fps, log=print, info=None):
         hs = ia_tomas.leer_huellas()
     except Exception:
         return set()
-    if not hs or plan is None or not ia_tomas.con_clip() or not ia_tomas._arrancar(log):
+    # (5-dic) el motor de CLIP (~15 s en arrancar) solo si hace falta: las huellas de la referencia quedan guardadas
+    # (_ref_huellas) y las de las tomas vienen del análisis; arranca en fino() o al medir la referencia la 1.a vez
+    if not hs or plan is None or not ia_tomas.con_clip():
         return set()
     ref_v = [os.path.join(info.get("carpeta") or "", f) for f in os.listdir(info.get("carpeta") or ".")
              if f.lower().startswith("referencia.")] if info and info.get("carpeta") else []
@@ -611,6 +976,8 @@ def calcar(plan, elegidas, huecos, fps, log=print, info=None):
             return None
         k = (v["ruta"], round(a0, 2), round(a1, 2))
         if k not in cache:
+            if not ia_tomas._arrancar(log):
+                return None
             cs = ia_tomas.cuadros_tramo(v["ruta"], a0, a1, CALCAR_FINO_FPS)
             hs_, _ = ia_tomas._clip([c[1] for c in cs]) if cs else (None, None)
             cache[k] = (np.array([c[0] for c in cs]), hs_) if hs_ is not None else None
@@ -712,6 +1079,199 @@ MARGEN_CALCAR = 0.3                   # s del principio y el final de cada toma 
 
 VARIEDAD_CLIP = 0.88                   # (30-nov) dos tomas «se ven igual» desde este coseno de CLIP...
 VARIEDAD_VENTANA = 3                   # ... contra las de los huecos de antes
+
+
+SEGUIDA_VENTANA = 2            # (5-dic) la misma toma no vuelve en los 2 huecos siguientes
+MISMO_PLANO_REF = 0.92         # parecido CLIP entre dos planos de la referencia para ser el MISMO plano (no un corte)
+
+
+def sin_seguidas(plan, elegidas, huecos, momento_de, fps, rng):
+    """(5-dic, la persona: «los cortes tampoco están bien»; MEDIDO en BODA 14: 11 s de la MISMA toma —la novia en el
+    balcón— donde la referencia cambia de plano 5 veces: los cortes caían en su sitio pero no se veían) Si un hueco
+    lleva la misma toma que uno de los SEGUIDA_VENTANA anteriores, va otra de su momento que no esté cerca; si no hay,
+    otra de cualquier momento. No se toca si la referencia también sigue en el mismo plano (CLIP ≥ MISMO_PLANO_REF) ni
+    las aéreas que abren. Devuelve cuántos cambió."""
+    import plantilla_ref
+    import numpy as np
+    cambios = 0
+    usadas = {}
+    for it, _i, _d in elegidas:
+        usadas[it.get("ruta")] = usadas.get(it.get("ruta"), 0) + 1
+    for i in range(1, len(elegidas)):
+        it, ini, dur = elegidas[i]
+        antes = {elegidas[j][0].get("ruta") for j in range(max(0, i - SEGUIDA_VENTANA), i)}
+        if it.get("ruta") not in antes:
+            continue
+        prev = elegidas[i - 1][0].get("ruta")
+        cerca = set(antes)                       # la nueva tampoco puede ser la del hueco siguiente
+        if i + 1 < len(elegidas):
+            cerca.add(elegidas[i + 1][0].get("ruta"))
+        if it.get("ruta") == prev and i < len(huecos):
+            a, b = plantilla_ref.clip_de(huecos[i - 1]), plantilla_ref.clip_de(huecos[i])
+            if a is not None and b is not None and float(np.dot(a, b)) >= MISMO_PLANO_REF:
+                # la referencia también sigue en el mismo plano: la toma SIGUE hacia adelante (MEDIDO en BODA 14: tras
+                # el corte volvía 0,5 s atrás y se veía lo mismo dos veces)
+                ini_p, dur_p = float(elegidas[i - 1][1] or 0.0), float(elegidas[i - 1][2])
+                if float(it.get("dur") or 0.0) >= ini_p + dur_p + dur:
+                    elegidas[i] = (it, ini_p + dur_p, dur)
+                continue
+        m = momento_de[i] if i < len(momento_de) else None
+        otros = [z for z in ("MAQUILLAJE", "IGLESIA", "FIESTA") if z != m]
+        mejor = None
+        for momentos in ([m] if m else [], otros):
+            if not momentos:
+                continue
+            try:
+                piezas, _r = plan.zona(momentos, int(round(dur * fps * 3)), (dur, dur * 1.0001), rng, True)
+            except Exception:
+                piezas = []
+            cand = [p for p in piezas if p.get("tipo") != "foto" and (p.get("item") or {}).get("ruta")
+                    and p["item"]["ruta"] not in cerca and p["item"].get("tipo") != "dron"
+                    and p.get("dur_f", 0) >= int(dur * fps) - 1]
+            if cand:                             # la menos usada primero (otra toma, no la misma de siempre)
+                mejor = min(cand, key=lambda p: usadas.get(p["item"]["ruta"], 0))
+                break
+        if mejor is None:
+            # (5-dic, MEDIDO en BODA 13 y 14: la zona no daba otra y quedaba la misma toma tras el corte) cualquier toma
+            # del evento que no esté cerca y dure lo que pide el hueco, la menos usada (de su momento primero)
+            libres = [v for v in getattr(plan, "vids", []) if v.get("ruta") and v["ruta"] not in cerca
+                      and v.get("tipo") not in ("dron", "foto") and float(v.get("dur") or 0.0) >= dur + 0.4]
+            if libres:
+                v = min(libres, key=lambda v_: (v_.get("momento") != m, usadas.get(v_["ruta"], 0)))
+                mejor = {"item": v, "ini": max(0.0, (float(v.get("dur") or 0.0) - dur) / 2.0)}
+        if mejor is None:
+            continue
+        usadas[it.get("ruta")] = max(0, usadas.get(it.get("ruta"), 1) - 1)
+        usadas[mejor["item"]["ruta"]] = usadas.get(mejor["item"]["ruta"], 0) + 1
+        elegidas[i] = (mejor["item"], float(mejor.get("ini") or 0.0), dur)
+        cambios += 1
+    return cambios
+
+
+RANGO_DIA = {"MAQUILLAJE": 0, "IGLESIA": 1, "FIESTA": 2}
+
+
+def en_orden_del_dia(elegidas, huecos, momento_de, fijos=()):
+    """(5-dic, MEDIDO en las 14 BODA: «F C F C C F F C F C» en BODA 5, ceremonia y fiesta alternadas: con 14 plantillas
+    del mismo evento las tomas de un momento se gastan y entran las del momento vecino donde caiga) Dentro de cada tramo
+    de huecos del MISMO momento (el de la plantilla), las tomas van por el orden del día (orden estable: lo demás que se
+    decidió —variedad, emoción— queda). No se mueven el primero, el último (el cierre), las aéreas, las fotos ni los
+    calcados; cada toma tiene que dar para su hueco nuevo; nunca dos veces seguidas la misma toma. Devuelve cuántos
+    cambió."""
+    n = len(elegidas)
+
+    def movible(i, ultimo=False):
+        it = elegidas[i][0]
+        return ((0 < i < n - 1 or (ultimo and i == n - 1)) and i not in fijos and it.get("tipo") not in ("dron", "foto")
+                and it.get("ruta") and it.get("momento") in RANGO_DIA)
+
+    # (VISTO en BODA 2, 5, 8 y 12: después de la fiesta, el último plano volvía al maquillaje o a la ceremonia: el cierre
+    # con ella no halló toma libre de su momento) el último entra al orden si va antes en el día que los de su tramo
+    ult_entra = False
+    if n > 2 and movible(n - 1, True):
+        rango_u = RANGO_DIA[elegidas[n - 1][0]["momento"]]
+        m_u = momento_de[n - 1] if n - 1 < len(momento_de) else None
+        antes = [RANGO_DIA[elegidas[i][0]["momento"]] for i in range(n - 1) if movible(i)
+                 and (i >= len(momento_de) or momento_de[i] == m_u)]
+        ult_entra = bool(antes) and rango_u < max(antes)
+
+    def cabe(it, ini, dur):
+        largo = float(it.get("dur") or 0.0)
+        if largo and largo < dur + 0.05:
+            return None
+        return max(0.0, min(float(ini or 0.0), largo - dur - 0.05)) if largo else float(ini or 0.0)
+    cambios = 0
+    k = 0
+    while k < n:
+        j = k
+        while j + 1 < n and j + 1 < len(momento_de) and momento_de[j + 1] == momento_de[k]:
+            j += 1
+        pos = [i for i in range(k, j + 1) if movible(i, ult_entra)]
+        k = j + 1
+        if len(pos) < 2:
+            continue
+        tomas = [elegidas[i] for i in pos]
+        if any(elegidas[i][0].get("ruta") == elegidas[i + 1][0].get("ruta") for i in pos if i + 1 in pos):
+            continue                                 # la toma que SIGUE tras el corte (sin_seguidas): ese tramo, igual
+        tope_r = max(RANGO_DIA[e[0]["momento"]] for e in tomas)
+        # (el cierre) de lo último del día, la festejada al final
+        nuevas = sorted(tomas, key=lambda e: (RANGO_DIA[e[0]["momento"]],
+                                              (n - 1) in pos and RANGO_DIA[e[0]["momento"]] == tope_r
+                                              and bool(e[0].get("prota"))))
+        if [id(e) for e in nuevas] == [id(e) for e in tomas]:
+            continue
+        # nunca la misma toma seguida: si quedan dos juntas, la segunda se cambia con la siguiente del mismo momento
+        for a in range(1, len(nuevas)):
+            if nuevas[a][0].get("ruta") == nuevas[a - 1][0].get("ruta"):
+                b = next((b for b in range(a + 1, len(nuevas)) if nuevas[b][0].get("ruta") != nuevas[a][0].get("ruta")
+                          and nuevas[b][0]["momento"] == nuevas[a][0]["momento"]), None)
+                if b is not None:
+                    nuevas[a], nuevas[b] = nuevas[b], nuevas[a]
+        puestas = []
+        for i, e in zip(pos, nuevas):
+            ini = cabe(e[0], e[1], float(huecos[i]["dur"]))
+            if ini is None:
+                break
+            puestas.append((i, (e[0], ini, float(huecos[i]["dur"]))))
+        else:
+            vecinos_ok = all(elegidas[i - 1][0].get("ruta") != e[0].get("ruta") or (i - 1) in pos
+                             for i, e in puestas) and all(i + 1 >= n or (i + 1) in pos or
+                                                          elegidas[i + 1][0].get("ruta") != e[0].get("ruta")
+                                                          for i, e in puestas)
+            if not vecinos_ok:
+                continue
+            for (i, e), viejo in zip(puestas, tomas):
+                if e[0] is not elegidas[i][0]:
+                    cambios += 1
+                elegidas[i] = e
+    return cambios
+
+
+TRAMO_CHOQUE = 0.3                     # parte del plano que puede repetir lo ya visto de la misma toma
+TRAMO_BORDE_S = 0.2                    # lo que se deja al principio y al final de la toma
+
+
+def sin_mismo_tramo(elegidas, vids=()):
+    """(5-dic, MEDIDO en BODA 6 y 14 con 27 tomas para 40 huecos: la 020 de 5,7 a 7,4 s y luego de 5,8 a 6,9 s; la 023
+    de 0,9 a 3,3 s tres veces) Un plano que repite más de TRAMO_CHOQUE de un tramo ya usado de su toma se mueve a la
+    parte libre más cercana de esa misma toma (si la toma da para tanto); si no, a la toma de `vids` sin usar, del
+    mismo momento primero, que no esté en los planos de al lado. Devuelve cuántos movió."""
+    tramos = {}
+    n = 0
+    for i, (it, ini, dur) in enumerate(elegidas):
+        ruta = it.get("ruta")
+        if not ruta or it.get("tipo") == "foto":
+            continue
+        ini, dur = float(ini or 0.0), float(dur)
+        total = float(it.get("dur") or 0.0)
+        usados = tramos.setdefault(ruta, [])
+
+        def choca(a):
+            return any(min(a + dur, b1) - max(a, b0) > TRAMO_CHOQUE * dur for b0, b1 in usados)
+        if usados and choca(ini) and total > dur + 2 * TRAMO_BORDE_S:
+            cands = [TRAMO_BORDE_S, total - dur - TRAMO_BORDE_S] + [b1 for _b0, b1 in usados] + \
+                [b0 - dur for b0, _b1 in usados]
+            cands = [c for c in cands if TRAMO_BORDE_S <= c <= total - dur - TRAMO_BORDE_S and not choca(c)]
+            if cands:
+                ini = min(cands, key=lambda c: abs(c - ini))
+                elegidas[i] = (it, ini, dur)
+                n += 1
+            else:
+                cerca = {elegidas[j][0].get("ruta") for j in range(max(0, i - SEGUIDA_VENTANA),
+                                                                   min(len(elegidas), i + 2))}
+                libres = [v for v in vids if v.get("ruta") and v["ruta"] not in cerca and v.get("tipo") not in
+                          ("dron", "foto") and float(v.get("dur") or 0.0) >= dur + 2 * TRAMO_BORDE_S
+                          and not tramos.get(v["ruta"])]
+                if libres:
+                    v = min(libres, key=lambda v_: (v_.get("momento") != it.get("momento"),
+                                                    -float(v_.get("dur") or 0.0)))
+                    it, ruta = v, v["ruta"]
+                    ini = max(TRAMO_BORDE_S, (float(v.get("dur") or 0.0) - dur) / 2.0)
+                    elegidas[i] = (it, ini, dur)
+                    usados = tramos.setdefault(ruta, [])
+                    n += 1
+        usados.append((ini, ini + dur))
+    return n
 
 
 def variar(plan, elegidas, huecos, momento_de, fps, rng, fijos=()):
@@ -1479,6 +2039,17 @@ def _overlays_verticales():
         return False
 
 
+def _largo_pack(item, largo, fps):
+    """Cuadros de la transición del pack: los de la referencia, sin pasar de PACK_SUAVE_MAX_S ni de PACK_SUAVE_MAX_TOMA
+    de la toma que entra (su Blur deja borroso todo lo que cubre)."""
+    tope = int(round(PACK_SUAVE_MAX_S * fps))
+    try:
+        tope = min(tope, int(item.GetDuration() * PACK_SUAVE_MAX_TOMA))
+    except Exception:
+        pass
+    return max(6, min(largo, tope))
+
+
 def _transicion_pack(item, rol, dur):
     """(1.9.39, la persona: «ya no uses transiciones genéricas, usa esas») la transicion del pack de efectos (packs.py,
     mWedding) para ese rol; False sin pack o si DaVinci no la acepta (entonces va la de siempre)."""
@@ -2007,7 +2578,16 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     log("  plantilla: temblor medido en %d tomas (%.0f s); %d en cámara lenta." % (
         sum(1 for m in medidas if m), time.time() - t_med, len(lentos)))
     vt, cams = _medir_vertical(elegidas, info, lentos, analisis, tipo_evento, log)     # (1.9.1) horizontal en 9:16
+    if vt is not None and PANEO_REF:
+        try:                                      # (5-dic) el paneo de la referencia sobre la toma quieta
+            n_pv = paneos_virtuales(elegidas, info, cams, lentos, vt)
+            if n_pv:
+                log("  plantilla: %d toma%s quieta%s con el paneo de su plano de la referencia (la ventana 9:16 la "
+                    "recorre)." % (n_pv, "" if n_pv == 1 else "s", "" if n_pv == 1 else "s"))
+        except Exception as ex:
+            log("  plantilla: sin paneos de la referencia (%s)" % ex)
     a_mover = []                                  # (clip, camino, segundo de la toma, zoom del estabilizador, franja)
+    a_mover_ref = []                              # (clip, plan_movimiento): tomas quietas que se mueven como la referencia
     # la linea anterior de esta plantilla (rearmar): fuera
     viejas = [project.GetTimelineByIndex(i) for i in range(1, project.GetTimelineCount() + 1)
               if project.GetTimelineByIndex(i).GetName() == nombre]
@@ -2134,6 +2714,12 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                         r_f[0].SetProperty("Scaling", resolve.SCALE_FILL)
                 except Exception:
                     pass
+                try:                                 # (5-dic, MEDIDO en BODA 1 y 4: «congelado 2,2 s» = la foto
+                    #                                  quieta) zoom lento, como las fotos dentro de los tráilers
+                    r_f[0].SetProperty("DynamicZoomEnabled", True)
+                    r_f[0].SetProperty("DynamicZoomEase", resolve.DYNAMIC_ZOOM_EASE_IN_AND_OUT)
+                except Exception:
+                    pass
                 primera = primera or r_f[0]
                 hecho += r_f[0].GetDuration()
             if primera is not None and hecho >= largo_ff - 1:
@@ -2251,9 +2837,20 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             elif hueco.get("plano") and not lento and alto > ancho and \
                     round(float(hueco.get("ini", -1)), 2) not in (getattr(elegir_tomas, "calcados", None) or set()):
                 # (1.9.10) la toma vertical, tan cerca como la referencia (30-nov: no en un plano calcado: ya es ese)
-                n_cerca += _acercar(x, item, a / sfps, (b - a) / sfps, hueco["plano"], ancho, alto, zs, ps_cerca,
-                                    tipo_evento) > 1.0
+                cerca = _acercar(x, item, a / sfps, (b - a) / sfps, hueco["plano"], ancho, alto, zs, ps_cerca,
+                                 tipo_evento) > 1.0
+                n_cerca += cerca
+                # (5-dic) la toma vertical quieta donde la referencia se mueve: el mismo movimiento (MOV_REF)
+                pm = plan_movimiento(item, ini, hueco) if MOV_REF and not cerca and \
+                    not item.get("horizontal", True) and item.get("tipo") != "foto" else None
+                if pm:
+                    a_mover_ref.append((x, pm))
         pos_f += largo_f
+    n_huecos = len(info.get("planos") or [])
+    if n_huecos >= 3 and len(puestos) < 0.5 * n_huecos:
+        # (5-dic, VISTO en BODA 4: «lista: 1 planos», 0 de 1 fotos, y se renderizó casi vacía) DaVinci no aceptó las
+        # tomas en la línea: se arma otra vez (motor lo reintenta con conexión nueva)
+        raise RuntimeError("DaVinci no puso los planos (%d de %d)" % (len(puestos), n_huecos))
     if rampas_c:
         log("  plantilla: %d de %d speed ramps como la referencia (normal y luego cámara lenta)." % (n_rampas, len(rampas_c)))
     if fotos_en:
@@ -2310,6 +2907,16 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             log("Aviso: plantilla «%s»: la música no se pudo completar (%s)." % (info.get("nombre", ""), ex))
     # 3b) estabilizador propio (ANTES del primer render del clip: DaVinci reusa lo ya renderizado)
     n_est = 0
+    # (5-dic, MEDIDO: DaVinci se CAÍA al hacer suyo el comp del estabilizador —export/import—: en el armado real de las
+    # 07:38 en BODA 12 y en 4 de 5 pruebas de BODA 14, siempre justo tras «Cut page playhead should not be in sub
+    # frame!»: el visor de la línea dibuja el clip mientras se le cambia el comp) los pasos de Fusion se hacen en la
+    # página Media, sin visor de la línea, y se vuelve a Edición
+    sin_visor = FUSION_SIN_VISOR and bool(a_estabilizar or a_mover or a_mover_ref)
+    if sin_visor:
+        try:
+            resolve.OpenPage("media")
+        except Exception:
+            sin_visor = False
     for x, c, ini, vel_e in a_estabilizar:
         try:
             if est.aplicar(x, c, fps, ini, vel=vel_e, log=log):
@@ -2320,11 +2927,28 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     for x, cam, ini, zs, fr in a_mover:
         try:
             vel = est.velocidad(x) if est is not None else 1.0
-            n_mov += bool(vt.aplicar_camino(x, cam, fps, ini, vel, zs, 1.0, fr, log))
+            if vt.aplicar_camino(x, cam, fps, ini, vel, zs, 1.0, fr, log):
+                # (5-dic) lo armado por script en un comp no llega al render hasta exportarlo e importarlo
+                # (estabilizar._hacer_suyo, MEDIDO en 1.9.28); el camino se ponía DESPUÉS del estabilizador y se perdía
+                import estabilizar as _est_h
+                n_mov += bool(_est_h._hacer_suyo(x, log))
         except Exception:
             pass
     if a_mover:
         log("  plantilla: %d de %d tomas siguen a la persona en el 9:16." % (n_mov, len(a_mover)))
+    n_ref = 0
+    for x, pm in a_mover_ref:
+        try:
+            n_ref += bool(aplicar_movimiento(x, pm, log))
+        except Exception:
+            pass
+    if a_mover_ref:
+        log("  plantilla: %d de %d tomas quietas con el movimiento de cámara de la referencia." % (n_ref, len(a_mover_ref)))
+    if sin_visor:
+        try:
+            resolve.OpenPage("edit")
+        except Exception:
+            pass
     # 3c) el titulo con los nombres al inicio (encima de todo; los brillos de overlays lo buscan por su nombre)
     titulo = ""
     t_tit = TITULO_INI_S
@@ -2342,7 +2966,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         grupos_t = []
         # el titulo es el texto que mas veces aparece (los nombres); los demas pueden ser letreros que la IA leyo
         from collections import Counter as _C
-        cuenta_t = _C(str(p_.get("titulo")).strip().lower() for p_ in info.get("planos") or [] if p_.get("titulo"))
+        import edicion_ref as _er                 # (5-dic) «ZoomCut», «CapCut»: nombres de efectos, no títulos
+        cuenta_t = _C(str(p_.get("titulo")).strip().lower() for p_ in info.get("planos") or []
+                      if p_.get("titulo") and not _er.es_basura(p_.get("titulo")))
         el_titulo = cuenta_t.most_common(1)[0][0] if cuenta_t else None
         for pl_t in info.get("planos") or []:
             if not pl_t.get("titulo") or str(pl_t["titulo"]).strip().lower() != el_titulo:
@@ -2363,8 +2989,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             efe_c = _carpeta(mp, root, "06 EFECTOS")
             st_c = tl.GetStartFrame()
 
-            def encaja(texto_c, a_c, b_c):
-                """(1.9.41) «Mi primer vals» de la referencia solo si debajo, en ESTE evento, se ve el vals."""
+            def vistas_en(a_c, b_c):
                 vistas = set()
                 for x_c, it_c, a0_c, d0_c in con_toma:
                     try:
@@ -2375,7 +3000,29 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     if xs < b_c and xe > a_c:
                         vistas |= g["claves_pieza"]({"item": it_c, "tipo": it_c.get("tipo"), "ini": a0_c,
                                                      "dur_f": d0_c * fps}, fps)
-                return g["frase_para"]([texto_c], set(), vistas) is not None
+                return vistas
+
+            def encaja(texto_c, a_c, b_c):
+                """(1.9.41) «Mi primer vals» de la referencia solo si debajo, en ESTE evento, se ve el vals."""
+                return g["frase_para"]([texto_c], set(), vistas_en(a_c, b_c)) is not None
+            frases_ev = (g["cargar_perfil"](tipo_evento) or {}).get("frases") or {}
+            usadas_ev = set()
+
+            def frase_de(cap_f):
+                """(5-dic, «mensajes bonitos dependiendo de la ocasión») la frase del evento para una línea que no cuadra:
+                la del momento de ese plano, que vaya con lo que se ve, del largo más parecido a la original."""
+                a_c, b_c = float(cap_f["ini"]), float(cap_f["fin"])
+                mid = (a_c + b_c) / 2.0
+                mom = next((p_.get("momento") for p_ in info.get("planos") or []
+                            if float(p_["ini"]) <= mid < float(p_["ini"]) + float(p_["dur"])), None)
+                lista = frases_ev.get(mom) or [f_ for v_ in frases_ev.values() for f_ in v_]
+                largo = len(str(cap_f.get("texto") or ""))
+                lista = sorted(lista, key=lambda f_: abs(len(f_) - largo))
+                f_ = g["frase_para"](lista, usadas_ev, vistas_en(a_c, b_c)) if "frase_para" in g else \
+                    next((x_ for x_ in lista if x_ not in usadas_ev), None)
+                if f_:
+                    usadas_ev.add(f_)
+                return f_
             # (2-dic, «pule los captions; aprovecha los plugins de mWedding») el bloque del nombre (el nombre y lo que lo
             # acompaña) con el título del pack, con su velo: nada de recortes de la referencia sobre el nombre nuevo
             png_n = g["png_texto"](mp, root, bool(info.get("vertical", True))) if _hay_pack() else None
@@ -2385,13 +3032,24 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     return False
                 return bool(g["nuevo_texto"](tl, mp, png_n, pt_n, ini_n, dur_n, "TEXTO NOMBRE XV",
                                              nombre_xv or p1 or "", p2 if nombre_xv else "", False, fps))
+            # (5-dic, la persona: «los captions verticales no están bien… como la referencia») el nombre va con la
+            # letra, el tamaño, las mayúsculas, el aire y el sitio del de la referencia (png_linea), ya no con el
+            # título del pack («Luis & Lesbia» + «2026» + «NUESTRA HISTORIA DE AMOR» encima de todas)
             n_cap = edicion_ref.poner_captions(tl, mp, _carpeta(mp, efe_c, "CAPTIONS"), info, fps,
                                                nombre_xv or p1 or "", log,
                                                encaja=encaja if "frase_para" in g else None,
-                                               nombre_real=bool(nombre_xv), poner_nombre=poner_nombre)
+                                               nombre_real=bool(nombre_xv), poner_nombre=None,
+                                               frase_de=frase_de if frases_ev else None, tipo_evento=tipo_evento)
             if n_cap:
                 titulo = "captions de la referencia (%d líneas)" % n_cap
                 p1 = ""                            # el título del programa ya no va
+        # (5-dic) con sus textos revisados a mano y ninguno puesto, tampoco: lo que la IA leyó en los planos eran
+        # letreros, bordados o la marca de CapCut (BODA 9, 14, 1)
+        if p1 and con_texto and not n_cap and (not grupos_t or info.get("captions_a_mano")):
+            # (5-dic, VISTO en BODA 11: la referencia no trae ni un texto y salía «Luis & Lesbia» encima) sin texto en
+            # la referencia no se inventa un título («Poner captions» es aparte: captions_propios)
+            log("  plantilla: la referencia no trae texto: sin título encima (como ella).")
+            p1 = ""
         if p1 and con_texto:
             tl.AddTrack("video")
             pt = tl.GetTrackCount("video")
@@ -2441,6 +3099,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             # (1.9.39) como pasa la referencia de una toma a otra -> la transicion del pack: con luz = Brighten, por
             # gris = Desaturation (plantilla_ref._gris_en), el resto = Blur
             rol = "luz" if hueco.get("luz") else ("desaturar" if hueco.get("gris") else "suave")
+            if _hay_pack():
+                largo = _largo_pack(it, largo, fps)
             for dur_t in dict.fromkeys((largo, max(FUNDIDO_F, largo // 2), FUNDIDO_F)):
                 if _transicion_pack(it, rol, dur_t):
                     fundidos += 1
@@ -2472,6 +3132,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             # («sale») más lo que tarda en abrir («trans»); si el material no da para tanto, más corto
             largo = int(round((float(hueco.get("sale") or 0) + float(hueco.get("trans") or 0)) * fps)) or FUNDIDO_F
             hecho = False
+            if _hay_pack():
+                largo = _largo_pack(it, largo, fps)
             # (2-dic, la persona: «que no exista ningún cuadro negro») donde la referencia baja a negro, un fundido
             # entre las dos tomas (con el pack, su Blur), sin pasar por negro
             for dur_t in dict.fromkeys((largo, max(6, largo // 2), 6)):
@@ -2498,7 +3160,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 # (overlays.poner_pack); en horizontal, el Brighten de mWedding
                 if info.get("vertical", True) and _overlays_verticales():
                     cortes_destello.append(it.GetStart() - st)
-                elif _transicion_pack(it, "luz", max(6, int(round(float(hueco.get("trans") or 0.3) * fps)))):
+                elif _transicion_pack(it, "luz", _largo_pack(it, int(round(float(hueco.get("trans") or 0.3) * fps)),
+                                                             fps)):
                     destellos += 1
                 continue
             cortes_destello.append(it.GetStart() - st)
@@ -2652,6 +3315,18 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 nv = None
                 log("  plantilla: ruido no puesto en un plano (%s)" % ex)
             if nv == "persona" or nada_color:      # (1.9.39) su grado de dos nodos o sin color: nada encima
+                # (5-dic, VISTO con comparar_plantilla en BODA 2: su plano en blanco y negro de 14,2 s salía a color) el
+                # B/N es de la EDICIÓN de la plantilla, no color (vigente de color: «solo el blanco y negro de sus
+                # planos así»): sin color, en el nodo del color (vacío); con los nodos de la persona, en el 1 (el del
+                # ruido, sin primarias), para no tocar su nodo de color
+                if (hueco_de.get(id(x)) or {}).get("bn"):
+                    try:
+                        nodo = 1 if nv == "persona" else rd.nodo_color(x)
+                        if x.SetCDL({"NodeIndex": str(nodo), "Slope": "1 1 1", "Offset": "0 0 0", "Power": "1 1 1",
+                                     "Saturation": "0"}):
+                            n_bn += 1
+                    except Exception:
+                        pass
                 continue
             try:
                 cdl = cdls.get(id(x))
@@ -2863,6 +3538,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     en_cola = bool(project.AddRenderJob())
     if info.get("vertical", True):
         project.SetRenderSettings({"FormatWidth": 1920, "FormatHeight": 1080})     # Entrega vuelve a lo de siempre
+    try:                                         # (5-dic) para verla con doble clic antes del render
+        import vista_previa
+        vista_previa.anotar(tl, nombre, log)
+    except Exception:
+        pass
     log("%s lista: %d planos con la musica de la plantilla, %d fundidos y %d destellos como ella, %d estabilizados, "
         "%d en cámara lenta, %d aéreas centradas, %d con color por toma, %d sin ruido, título «%s»%s (%.0f s)." % (
             nombre, len(puestos), fundidos + negros, destellos, n_est, n_lentos, n_centradas, n_color, n_ruido, titulo or "—",

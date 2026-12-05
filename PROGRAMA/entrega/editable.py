@@ -64,7 +64,7 @@ def _codificador():
 
 def _codificador_buscar():
     try:
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=30,
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, errors="replace", timeout=30,
                            creationflags=rutas.SIN_VENTANA)
         hay = r.stdout
     except Exception:
@@ -169,7 +169,7 @@ def ruta_proxy(original):
 def _duracion(ruta):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         return float(r.stdout.strip() or 0)
     except Exception:
         return 0.0
@@ -180,7 +180,7 @@ def _timecode(ruta):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream_tags=timecode:format_tags=timecode",
                             "-of", "default=nw=1:nk=1", ruta],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         return next((l.strip() for l in r.stdout.splitlines() if l.strip()), "")
     except Exception:
         return ""
@@ -197,7 +197,7 @@ def _tc_para(original, start_tc=None):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
                             "-of", "default=nw=1:nk=1", original],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         if r.stdout.strip() in ("30000/1001", "60000/1001"):
             tc = tc[:8] + ";" + tc[9:]
     except Exception:
@@ -211,7 +211,7 @@ def _fps(ruta):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
                             "-of", "default=nw=1:nk=1", ruta],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         a, b = (r.stdout.strip().split("/") + ["1"])[:2]
         return float(a) / float(b or 1)
     except Exception:
@@ -247,7 +247,7 @@ def _audio_proxy(proxy):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name",
                             "-of", "default=nw=1:nk=1", proxy],
-                           capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         return r.stdout.strip()
     except Exception:
         return ""
@@ -273,7 +273,7 @@ def arreglar_proxy(proxy, original, start_tc=None, fps=None):
         r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", proxy, "-map", "0:v:0",
                             "-map", "0:a?"] + video + ["-c:a", "pcm_s16le"] + (["-timecode", tc] if tc else []) +
                            ["-movflags", "+faststart", tmp],
-                           capture_output=True, text=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=600, creationflags=rutas.SIN_VENTANA)
         if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
             os.replace(tmp, proxy)
             _REHECHOS.add(proxy)
@@ -335,7 +335,7 @@ def _girado(ruta):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream=width,height:stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
-                           capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
         import json
         s = (json.loads(r.stdout).get("streams") or [{}])[0]
         rot = [d.get("rotation") for d in s.get("side_data_list") or [] if "rotation" in d]
@@ -351,7 +351,7 @@ def _rotacion(ruta):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
-                           capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
         import json
         s = (json.loads(r.stdout).get("streams") or [{}])[0]
         rot = [d.get("rotation") for d in s.get("side_data_list") or [] if "rotation" in d]
@@ -439,14 +439,14 @@ def _hacer_proxy(original, log=print, codificador=None, start_tc=None, fps=None)
             for cmd in rapidas + [orden]:
                 cmd.insert(cmd.index("-i"), "-noautorotate")
         for rapida in rapidas:
-            r = subprocess.run(rapida, capture_output=True, text=True, timeout=7200, creationflags=rutas.SIN_VENTANA)
+            r = subprocess.run(rapida, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
             if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
                 os.replace(tmp, destino)
                 return destino
-        r = subprocess.run(orden, capture_output=True, text=True, timeout=7200, creationflags=rutas.SIN_VENTANA)
+        r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
         if r.returncode != 0 and c != "libx264":         # la GPU no pudo (formato raro): con el procesador
             orden[orden.index(c)] = "libx264"
-            r = subprocess.run(orden, capture_output=True, text=True, timeout=7200, creationflags=rutas.SIN_VENTANA)
+            r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
         if r.returncode != 0 or not os.path.exists(tmp):
             log("Aviso: no se pudo hacer el proxy de %s (%s)" % (os.path.basename(original), (r.stderr or "")[-120:]))
             return None
@@ -498,13 +498,16 @@ PARALELO_RENDER = 2
 _ADELANTO = {}
 
 
-def adelantar(project, log=print):
+def adelantar(project, log=print, ya_sin_render=False):
     """Lanza en segundo plano los proxies que faltan de las lineas del proyecto. Llamar con DaVinci libre (lee el media
     pool); lo que hace despues es solo ffmpeg. No devuelve nada; proxies_y_cache espera."""
     # (4-dic, la persona: «cuando esté renderizando... que solo trabaje el renderizado») los proxies usan la tarjeta
     # (NVENC y CUDA, lo mismo que el render): ya no van mientras se renderiza salvo TRAILER_PROXIES_EN_RENDER=1;
     # proxies_y_cache los hace despues
-    if not rutas.proxies_activos() or os.environ.get("TRAILER_PROXIES_EN_RENDER") != "1":
+    # (4-dic, revisión con agentes: tras el render los proxies —NVDEC/NVENC, 51 s a 5,7 min— esperaban a que se
+    # terminara cada video —masterizar, procesador— y a las plantillas) ya_sin_render: el render ya acabó y empiezan
+    # A LA VEZ que se termina cada video
+    if not rutas.proxies_activos() or (not ya_sin_render and os.environ.get("TRAILER_PROXIES_EN_RENDER") != "1"):
         return
     esperar_adelanto(log)                    # (revision) el de un render anterior (Renderizar lo editado, video a video)
     try:
@@ -532,7 +535,8 @@ def adelantar(project, log=print):
     futuros = [ex.submit(uno, o, tc, fps) for o, (tc, fps) in faltan.items()]
     ex.shutdown(wait=False, cancel_futures=False)
     _ADELANTO["trabajo"] = (futuros, t0)
-    log("Proxies en segundo plano mientras se renderiza: %d videos." % len(faltan))
+    log("Proxies en segundo plano %s: %d videos." % ("mientras se termina cada video" if ya_sin_render else
+                                                     "mientras se renderiza", len(faltan)))
 
 
 def esperar_adelanto(log=print):
@@ -837,7 +841,10 @@ def proyecto_por_video(resolve, evento, lineas, log=print, desde=None):
     except vigia_davinci.Trabado:
         raise                       # (1.8.0) DaVinci colgado: que lo vea el motor, no «sigo por el de siempre»
     except Exception as ex:
-        log("Aviso: plantillas por el camino rápido: %s; sigo por el de siempre." % ex)
+        import traceback
+        donde = traceback.extract_tb(ex.__traceback__)[-1]
+        log("Aviso: plantillas por el camino rápido: %s (%s:%d); sigo por el de siempre." % (
+            ex, os.path.basename(donde.filename), donde.lineno))
     return hechos + (_proyecto_por_video(resolve, evento, lineas, log) if lineas else [])
 
 

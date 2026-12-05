@@ -25,6 +25,7 @@ CUADROS = 8                     # X-CLIP base mira 8 cuadros por video
 VENTANA_S = 4.0                 # 8 cuadros en 4 s (2 por segundo)
 MAX_VENTANAS = 90               # tomas muy largas: las ventanas se reparten (6 min a 4 s)
 LADO = 224
+ADELANTO = 2                    # (4-dic) videos cuyos cuadros se leen por adelantado mientras la tarjeta mira otro
 ACCIONES = (
     ("vals", "a girl in a ball gown dancing a waltz with a man"),
     ("baile", "people dancing at a party"),
@@ -157,9 +158,27 @@ def analizar(pares, log=print, avisar=None):
     try:
         if not ia_tomas._arrancar(log):
             return 0
+        # (4-dic, MEDIDO: la tarjeta al 10 % y el decodificador al 42-69 % mientras miraba: cada video se leia entero
+        # ANTES de mirarlo y el siguiente esperaba) los cuadros de los videos que siguen se leen mientras la tarjeta mira
+        # este: ADELANTO a la vez (los leidos y sin mirar son pocos MB). El resultado es el mismo
+        from concurrent.futures import ThreadPoolExecutor
+        ex = ThreadPoolExecutor(ADELANTO, thread_name_prefix="xclip_leer")
+        cola = []
+
+        def adelantar(k):
+            while k < len(pares) and len(cola) < ADELANTO + 1:
+                cola.append(ex.submit(_ventanas, pares[k][1], float(pares[k][0].get("dur") or 0)))
+                k += 1
+            return k
+        sig = adelantar(0)
         for d, r in pares:
-            rutas.revisar_parada()
-            vs = _ventanas(r, float(d.get("dur") or 0))
+            try:
+                rutas.revisar_parada()
+                vs = cola.pop(0).result()
+            except BaseException:
+                ex.shutdown(wait=False, cancel_futures=True)
+                raise
+            sig = adelantar(sig)
             if not vs:
                 continue
             top = []
@@ -179,6 +198,10 @@ def analizar(pares, log=print, avisar=None):
             if avisar:                               # (2-dic) la pantalla de trabajo: este video y lo que más pasa
                 avisar(r, resumen(top), True)
     finally:
+        try:
+            ex.shutdown(wait=False, cancel_futures=True)
+        except NameError:
+            pass
         ia_tomas.soltar()
     if hechos:
         log("X-CLIP miró las acciones de %d videos en %.0f s." % (hechos, time.time() - t0))

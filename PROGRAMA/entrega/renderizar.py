@@ -22,7 +22,7 @@ def _davinci_abierto():
     import subprocess
     try:
         if os.name == "nt":
-            r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"], capture_output=True, text=True,
+            r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"], capture_output=True, text=True, errors="replace",
                                timeout=20, creationflags=motor.rutas.SIN_VENTANA)
             return "Resolve.exe" in r.stdout
         return subprocess.run(["pgrep", "-x", "Resolve"], capture_output=True, timeout=20).returncode == 0
@@ -154,7 +154,7 @@ def _puede_venir_al_reves(it):
         import subprocess as _sp
         r = _sp.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                      "stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
-                    capture_output=True, text=True, timeout=30, creationflags=getattr(motor.rutas, "SIN_VENTANA", 0))
+                    capture_output=True, text=True, errors="replace", timeout=30, creationflags=getattr(motor.rutas, "SIN_VENTANA", 0))
         j = _json.loads(r.stdout or "{}")
         for st in j.get("streams") or []:
             for sd in st.get("side_data_list") or []:
@@ -424,6 +424,11 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
 
         def correr(cuales):
             """Renderiza esos trabajos y espera. False si DaVinci no pudo ni empezar."""
+            try:                                  # (4-dic, revisión) los proxies lanzados tras un render anterior
+                import editable                   # acaban antes: mientras se renderiza, solo DaVinci
+                editable.esperar_adelanto(log)
+            except Exception:
+                pass
             if not p.StartRendering(cuales, False):
                 return False
             ultimo = ""
@@ -550,6 +555,11 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                 log("Aviso: no pude reiniciar DaVinci para renderizar (%s). Ciérralo, ábrelo y pulsa «Renderizar lo "
                     "editado»." % ex)
         log("Fin del render en %.0f s" % (time.time() - t0))
+        try:                                      # (4-dic) ya sin render: los proxies a la vez que se termina cada video
+            import editable
+            editable.adelantar(p, log, ya_sin_render=True)
+        except Exception as ex:
+            log("Aviso: los proxies se haran despues (%s)" % ex)
         res = []
         for j in jobs:
             s = p.GetRenderJobStatus(j["JobId"]) or {}
@@ -563,6 +573,21 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         if abierta:
             log("En DaVinci queda abierta y editable: %s" % abierta)
     # lo que faltara por terminar (el ultimo video suele estar en eso) y, ya sin render, la IA de vista mira cada uno
+    # (4-dic, la persona: «aprovecha la cpu»; revisión con agentes: tras el render cada video se terminaba de a uno
+    # —masterizar son pasadas de ffmpeg de UN núcleo, ~2 min el de 30 min— con 25 de 28 hilos libres) ya sin render,
+    # lo que falta se termina A LA VEZ (los más largos primero); mientras DaVinci renderiza sigue de a uno, como antes
+    try:
+        import rendimiento
+        varios = rendimiento.a_la_vez(1, 3, 0.2)
+    except Exception:
+        varios = 1
+    if varios > 1:
+        faltan = [(nombre, ruta) for nombre, ok, ruta in res if ok and nombre not in en_post]
+        if len(faltan) > 1:
+            despues = ThreadPoolExecutor(varios, thread_name_prefix="terminar")
+            for nombre, ruta in sorted(faltan, key=lambda nr: -(os.path.getsize(nr[1]) if os.path.exists(nr[1]) else 0)):
+                en_post[nombre] = despues.submit(terminar, nombre, ruta)
+            despues.shutdown(wait=False)
     for k, (nombre, ok, ruta) in enumerate(res, 1):
         if not ok:
             continue
@@ -649,6 +674,11 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                         capitulos.escribir(tl, desde.get(tl.GetName()) or tl.GetStartFrame(), hechos[tl.GetName()], log)
         except Exception as ex:
             log("Aviso: no se pudieron escribir los capítulos para YouTube (%s)" % ex)
+        try:                                             # (5-dic) y su portada (sin DaVinci: solo ffmpeg, ~2 s c/u)
+            import portada
+            portada.hacer_todas(list(hechos.values()), log)
+        except Exception as ex:
+            log("Aviso: no se pudieron hacer las portadas (%s)" % ex)
     return res
 
 

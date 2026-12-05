@@ -62,7 +62,7 @@ def pesados():
     if os.name != "nt":
         return {}
     try:
-        r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=15,
+        r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace", timeout=15,
                            creationflags=rutas.SIN_VENTANA)
     except Exception:
         return {}

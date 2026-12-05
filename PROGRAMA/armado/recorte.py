@@ -48,7 +48,7 @@ def _sesion_ia():
 
 def _tamano(video):
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                        "stream=width,height,r_frame_rate", "-of", "csv=p=0", video], capture_output=True, text=True,
+                        "stream=width,height,r_frame_rate", "-of", "csv=p=0", video], capture_output=True, text=True, errors="replace",
                        timeout=60, creationflags=rutas.SIN_VENTANA)
     w, h, fr = [x for x in r.stdout.strip().splitlines() if x.strip()][0].strip().split(",")[:3]
     a, b = (fr.split("/") + ["1"])[:2]

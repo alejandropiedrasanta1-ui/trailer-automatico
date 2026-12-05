@@ -560,6 +560,15 @@ def entender(resolve, project, pares, log=print, transcribir=True):
             pass
         log("Escuchando %d videos con la IA de DaVinci (clasificación y transcripción)…" % len(pendientes))
         t0 = time.time()
+        # (4-dic, revisión con agentes; MEDIDO: «Escuchando 42 videos» 133 s, y quién habla —pyannote, hablantes.py—
+        # arrancaba y cargaba su motor en CADA video: 27 s con arranque y carga contra 11 s de trabajo) el motor de las
+        # IAs locales queda encendido durante todo el bucle y se suelta al final
+        ia_local = None
+        try:
+            import ia_local
+            ia_local.usar()
+        except Exception:
+            ia_local = None
         try:
             for n, (k, c, it) in enumerate(pendientes, 1):
                 datos = {"categoria": "", "subcategoria": "", "frases": [], "pasajes": []}
@@ -606,6 +615,11 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                     _guardar_cache(cache)
                     log("  %d/%d escuchados (%.0f s)" % (n, len(pendientes), time.time() - t0))
         finally:
+            if ia_local is not None:
+                try:
+                    ia_local.soltar()
+                except Exception:
+                    pass
             _guardar_cache(cache)
             try:
                 _parar_previas()                   # lo que quedara de fondo
@@ -871,7 +885,23 @@ def aplicar_personas(items, cache=None, tipo="xv"):
     protas = [c for c in orden[:PROTAS_POR_TIPO.get(tipo, 1)] if cuenta[c] >= max(3, PROTA_MINIMO * analizados)]
     for it in items:
         it["prota"] = None if it.get("caras") is None else any(c in protas for c in it["caras"])
-    return protas, (analizados, tuple(protas))
+    # (5-dic, mejora 28) LA GENTE CERCANA: las caras que más salen JUNTO a la protagonista (papás, padrinos, hermanos;
+    # en una boda, los papás de los dos) sin ser ella. El armado les da un poco más de peso para que cada una salga
+    # al menos en algún plano (antes, si no eran las más vistas, podían no salir nunca)
+    juntos = {}
+    for it in items:
+        if it.get("prota") and it.get("caras"):
+            for c in set(it["caras"]):
+                if c not in protas:
+                    juntos[c] = juntos.get(c, 0) + 1
+    cercanos = [c for c in sorted(juntos, key=lambda c: -juntos[c])[:CERCANOS] if juntos[c] >= CERCANO_MIN]
+    for it in items:
+        it["cercano"] = bool(it.get("caras")) and any(c in cercanos for c in it["caras"])
+    return protas, (analizados, tuple(protas), tuple(cercanos))
+
+
+CERCANOS = 4           # caras de la gente cercana (las que más salen con la protagonista)
+CERCANO_MIN = 3        # en al menos tantos archivos junto a ella
 
 
 def aplicar(items, cache=None):

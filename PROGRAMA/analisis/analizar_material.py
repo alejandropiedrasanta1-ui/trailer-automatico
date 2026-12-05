@@ -1784,7 +1784,13 @@ def clasificar(items, base, log=print):
         # es de dron (su etiqueta «dron» o su descripcion), no se saca por eso, aunque el archivo no venga de un dron
         aerea = it.get("tipo") == "dron" or "dron" in (ia.get("etiquetas") or []) or \
             any(x in str(ia.get("escena") or "").lower() for x in ("dron", "aére", "aere", "desde el aire"))
-        if ia.get("util") is False and not it.get("ladeada") and not aerea:
+        # (5-dic, VISTO: «VIDEO VERTICAL 027 (FIESTA)» fuera con la razón «Pareja baila en exterior durante la fiesta.»:
+        # Gemma dijo «no sirve» pero le dio belleza 7 y ningún defecto en sus instantes) el «no sirve» sin ningún
+        # defecto visto y con buena belleza no saca la toma
+        inst = ia.get("instantes") or []
+        sin_fallas = bool(inst) and all(len(x) > 1 and not x[1] for x in inst if isinstance(x, (list, tuple)))
+        bonita = float(ia.get("belleza") or 0) >= 6
+        if ia.get("util") is False and not it.get("ladeada") and not aerea and not (sin_fallas and bonita):
             return ia.get("escena", "")
         try:
             import vision_ia
@@ -2477,9 +2483,135 @@ class _Detalle:
             self.log("La IA miró el detalle de %d archivos en %.0f s." % (self.n, time.time() - self.t0))
 
 
+def _anotar_vista(d, ia, vision_ia):
+    """Deja en la toma lo que vio la IA (describir): ia False = no contestó (no gasta intento). Devuelve lo anotado."""
+    if ia is False:
+        pass                    # (1.8.0) Ollama no contesto: no gasta un intento (antes 2 caidas = «sin datos»)
+    elif not ia and (d.get("ia") or {}).get("intentos", 0) >= 1:
+        # (17-nov) una toma que la IA no logra describir (respuesta rota) se reintentaba en CADA armado: al
+        # segundo fallo queda como «vista, sin datos» (sirve, momento por reloj) y ya no se repite
+        ia = dict({"modelo": vision_ia.modelo(), "momento": "OTRO", "escena": "", "etiquetas": [],
+                   "equipo": False, "belleza": None, "util": True}, **(d.get("ia") or {}))
+        ia.update(v=vision_ia.VERSION, sin_datos=True)       # lo que ya se sabia de una version anterior, queda
+    elif not ia:
+        d["ia"] = dict(d.get("ia") or {}, intentos=(d.get("ia") or {}).get("intentos", 0) + 1)
+    if ia:
+        viejo = d.get("ia") or {}                # lo revisado cuadro por cuadro no se pierde al volver a ver la toma
+        if viejo.get("instantes") is not None:
+            ia["instantes"], ia["instantes_v"] = viejo["instantes"], viejo.get("instantes_v", 0)
+            if viejo.get("instantes_por"):      # (4-dic, revisión) lo revisado solo por la ligera: Gemma lo repasa
+                ia["instantes_por"] = viejo["instantes_por"]
+        d["ia"] = ia
+        _incrustar(d)
+    return ia
+
+
+IA_LLEGA = threading.Event()  # (4-dic) la IA grande ya trabaja: motor.calentar_ia deja de mantenerla cargada
+
+
+class _VistaTemprana:
+    """(4-dic, la persona: «aprovecha la cpu y gpu»; MEDIDO en el análisis desde cero: medir los videos es trabajo del
+    DECODIFICADOR de la tarjeta —99 %— con el cálculo de la tarjeta parado, y Gemma, ya cargada por motor.calentar_ia,
+    esperaba a que se midiera el último video para empezar su primera vista —93 s para 134 tomas—) La primera vista de
+    cada toma (vision_ia.describir: momento, escena, etiquetas) empieza EN CUANTO esa toma queda medida, mientras se
+    miden las demás. Sus cuadros salen con el procesador (el decodificador está ocupado). Solo con Gemma ya en la
+    tarjeta y fuera del modo liviano; si no, nada cambia: _ver_con_ia hace todo después, como antes. Las mismas
+    preguntas y los mismos cuadros: el resultado es el mismo. _ver_con_ia solo mira lo que falte."""
+
+    def __init__(self, cache, lista, log):
+        import queue
+        self.cache, self.log, self.hechos = cache, log, 0
+        self.fotos_no = sum(1 for t, _ in lista if t == "foto") > MAX_FOTOS_IA
+        self.cola = queue.Queue()
+        self.hilo = threading.Thread(target=self._correr, daemon=True, name="vista_temprana")
+        self.hilo.start()
+
+    def poner(self, tipo, ruta):
+        self.cola.put((tipo, ruta))
+
+    def esperar(self):
+        self.cola.put(None)
+        if self.hilo.is_alive():
+            self.hilo.join()
+
+    def _sirve(self, vision_ia):
+        import rendimiento
+        if os.environ.get("TRAILER_VISTA_TEMPRANA") == "0" or rendimiento.liviano():
+            return False
+        if vision_ia.MODO_VISTA == "ligera":
+            return False
+        # (5-dic, MEDIDO: no corría nunca) mientras motor.calentar_ia arranca Gemma, modelo() contesta None durante
+        # 60 s (lo acaba de probar otro hilo): se espera a que termine de arrancar, como mucho 2 min
+        if not vision_ia.gemma_cinecaptions():       # (5-dic) sin Gemma en el equipo no hay nada que esperar: antes,
+            return False                             # hasta 2 min parado (casi toda Mac y tarjetas de 10-12 GB)
+        import time
+        hasta = time.time() + 120
+        while vision_ia.modelo() is None and time.time() < hasta and not rutas.PARAR.is_set():
+            time.sleep(1.0)
+        if vision_ia.modelo() != vision_ia.MODELO_GEMMA:
+            return False
+        return vision_ia.en_gpu()
+
+    def _correr(self):
+        import time
+        import queue
+        try:
+            import vision_ia
+            sirve = self._sirve(vision_ia)
+        except Exception:
+            sirve = False
+        if not sirve:                           # lo de siempre: _ver_con_ia mira todo después
+            while self.cola.get() is not None:
+                pass
+            return
+        IA_LLEGA.set()
+        t0 = time.time()
+
+        def una(tipo, ruta, d):
+            if rutas.PARAR.is_set() or not os.path.exists(ruta):
+                return
+            try:                                # sus cuadros, con el procesador
+                ia = vision_ia.describir(tipo, ruta, d.get("dur", 0.0), self.log, sin_tarjeta=True)
+            except Exception:
+                return
+            if not ia:                          # (revisión) lo que falle lo vuelve a intentar _ver_con_ia, como antes
+                return
+            _anotar_vista(d, ia, vision_ia)
+            self.hechos += 1
+        with ThreadPoolExecutor(vision_ia.a_la_vez() + 2, thread_name_prefix="vista_temprana") as ex:
+            futuros = []
+            while True:
+                try:
+                    par = self.cola.get(timeout=1.0)
+                except queue.Empty:
+                    if rutas.PARAR.is_set():
+                        break
+                    continue
+                if par is None or rutas.PARAR.is_set():
+                    break
+                tipo, ruta = par
+                if tipo == "foto" and self.fotos_no:
+                    continue
+                try:
+                    d = self.cache.get(_clave(ruta))
+                except OSError:
+                    continue
+                if not d or d.get("error") or (d.get("ia") or {}).get("v", 0) >= vision_ia.VERSION:
+                    continue
+                futuros.append(ex.submit(una, tipo, ruta, d))
+            for f in futuros:
+                try:
+                    f.result()
+                except Exception:
+                    pass
+        if self.hechos:
+            self.log("La IA local vio %d tomas mientras se medían los videos (%.0f s)." % (self.hechos, time.time() - t0))
+
+
 def _ver_con_ia(cache, lista, log):
     """(1.5.7) Lo que VE la IA local en cada toma (vision_ia, Qwen3-VL en Ollama): momento, escena, etiquetas y si sirve.
     Una vez por archivo (queda en el cache, «ia»). Sin IA local no hace nada."""
+    IA_LLEGA.set()
     try:
         import vision_ia
     except Exception:
@@ -2556,30 +2688,16 @@ def _ver_con_ia(cache, lista, log):
             return d, False
     # en paralelo (la persona: «que use el máximo rendimiento»): mientras la GPU mira unas tomas, las siguientes ya
     # sacan sus cuadros con ffmpeg (los 3 de cada una a la vez)
-    with ThreadPoolExecutor(vision_ia.PARALELO + 2) as ex:
+    with ThreadPoolExecutor(vision_ia.a_la_vez() + 2) as ex:
         for n, (d, ia) in enumerate(ex.map(una, falta), 1):
-            if ia is False:
-                pass                    # (1.8.0) Ollama no contesto: no gasta un intento (antes 2 caidas = «sin datos»)
-            elif not ia and (d.get("ia") or {}).get("intentos", 0) >= 1:
-                # (17-nov) una toma que la IA no logra describir (respuesta rota) se reintentaba en CADA armado: al
-                # segundo fallo queda como «vista, sin datos» (sirve, momento por reloj) y ya no se repite
-                ia = dict({"modelo": vision_ia.modelo(), "momento": "OTRO", "escena": "", "etiquetas": [],
-                           "equipo": False, "belleza": None, "util": True}, **(d.get("ia") or {}))
-                ia.update(v=vision_ia.VERSION, sin_datos=True)       # lo que ya se sabia de una version anterior, queda
-            elif not ia:
-                d["ia"] = dict(d.get("ia") or {}, intentos=(d.get("ia") or {}).get("intentos", 0) + 1)
-            if ia:
-                viejo = d.get("ia") or {}                # lo revisado cuadro por cuadro no se pierde al volver a ver la toma
-                if viejo.get("instantes") is not None:
-                    ia["instantes"], ia["instantes_v"] = viejo["instantes"], viejo.get("instantes_v", 0)
-                d["ia"] = ia
-                _incrustar(d)
+            ia = _anotar_vista(d, ia, vision_ia)
             _punto_de_guardado(cache)
             if n % 10 == 0 or n == len(falta) or time.time() - dicho >= AVISAR_CADA_S:
                 dicho = time.time()
                 log("  IA %d/%d  %s: %s" % (n, len(falta), d["nombre"], (ia or {}).get("escena", "?")))
     log("La IA local vio %d tomas en %.0f s." % (len(falta), time.time() - t0))
-    largos = [(t, r) for t, r in largos if (cache[_clave(r)].get("ia") or {}).get("instantes_v", 0) < vision_ia.INSTANTES_V]
+    largos = [(t, r) for t, r in largos if (cache[_clave(r)].get("ia") or {}).get("instantes_v", 0) < vision_ia.INSTANTES_V
+              or (cache[_clave(r)].get("ia") or {}).get("instantes_por") == "ligera"]
     _instantes_con_ia(cache, largos, log, vision_ia)
 
 
@@ -2591,7 +2709,7 @@ MIRADAS_MAX = 20                 # (1.6.0) fotos que la IA revisa por la mirada 
 MIRADAS_MP_MAX = 2000
 
 
-def _miradas_con_ia(cache, lista, log):
+def _miradas_con_ia(cache, lista, log, hilos=3):
     """(1.6.0) «Foto final sin ojos cerrados»: la IA local mira las mejores candidatas a la imagen final y a la intro
     (nitidas, bien expuestas, con los novios o la festejada) y anota si alguien sale con los ojos cerrados, si sonrie y
     si mira a la camara (cache «mirada»). build_trailers deja fuera las de ojos cerrados. Sin IA local o con la GPU
@@ -2629,7 +2747,7 @@ def _miradas_con_ia(cache, lista, log):
                 rutas.revisar_parada()
                 return par[0], gestos.mirada_foto(par[1])
             cerrados = 0
-            with ThreadPoolExecutor(3) as ex:
+            with ThreadPoolExecutor(hilos) as ex:
                 for d, m in ex.map(una_mp, falta):
                     # (1-dic) si MediaPipe no pudo con la foto tambien se guarda: antes quedaba sin «mirada» y se
                     # volvia a intentar en cada armado (la sesion principal midio 16 s de gestos por armado)
@@ -2684,9 +2802,19 @@ def _caras(cache, lista, log):
         try:
             res["personas"] = caras.reconocer(items, log)
         except rutas.Detenido:
-            pass
+            return
         except Exception as ex:
             log("Aviso: la IA propia no pudo reconocer a las personas (%s): las reconocerá DaVinci." % ex)
+            return
+        # (4-dic, revisión con agentes) se guardan EN CUANTO se reconocen (~12 s), no al final del análisis: la revisión
+        # cuadro por cuadro de Gemma, que empieza después, ya las usa (build_trailers._enfoque_evento) y no se salta
+        # cuadros que luego había que repasar con Gemma recargada (_repasar_saltados)
+        if res["personas"] is not None:
+            try:
+                caras.guardar_personas(items, res["personas"])
+                res["guardadas"] = True
+            except Exception:
+                pass
     res["hilo"] = threading.Thread(target=correr, daemon=True, name="caras")
     res["hilo"].start()
     return res
@@ -2737,6 +2865,53 @@ def _ia_tomas(cache, lista, log):
     hilo = threading.Thread(target=correr, daemon=True, name="ia_tomas")
     hilo.start()
     return hilo
+
+
+def _miradas_aparte(cache, lista, log):
+    """(4-dic, la persona: «aprovecha la cpu y gpu»; MEDIDO: los ojos con MediaPipe —procesador, 3 hilos, 13 s en 120
+    fotos y hasta 60 s en una boda— esperaban a que Gemma terminara, con el procesador al 25 % mientras Gemma revisaba)
+    Los ojos, la sonrisa y la mirada de las fotos en un hilo A LA VEZ que Gemma, con más núcleos (rendimiento.a_la_vez).
+    Solo si entran TODAS las fotos (MIRADAS_MP_MAX): entonces el orden de las candidatas —que usa lo que ve Gemma— no
+    cambia nada y el resultado es el mismo. Si no (o sin MediaPipe), None: se hace después de Gemma, como antes."""
+    try:
+        import gestos
+        import rendimiento
+        if not gestos.disponible() or sum(1 for t, _ in lista if t == "foto") > MIRADAS_MP_MAX:
+            return None
+        # (5-dic, VISTO: con caras —14 hilos—, el oído y esto a la vez el procesador iba al 100 % y Windows se trababa)
+        # pocos hilos: va en segundo plano mientras Gemma revisa, no hay prisa
+        hilos = rendimiento.a_la_vez(3, 4, 0.3)
+    except Exception:
+        return None
+
+    def correr():
+        try:
+            _miradas_con_ia(cache, lista, log, hilos)
+        except rutas.Detenido:
+            pass
+        except Exception as ex:
+            log("Aviso: no se pudo revisar la mirada de las fotos (%s)" % ex)
+    hilo = threading.Thread(target=correr, daemon=True, name="miradas")
+    hilo.start()
+    return hilo
+
+
+def _soltar_gemma_si_llena(cache, lista, log):
+    """(4-dic, MEDIDO en la RTX 5070 Ti de 16 GB: Florence-2 se cargaba con Gemma aún en la tarjeta —hasta 15,8 de 16,3
+    GB; con 8 preguntas juntas Gemma reserva 1,2 GB más—) Antes de Florence-2 y X-CLIP en una tarjeta chica, Gemma
+    se suelta si la memoria de video va llena y ya no hay cuadros que repasar con ella (las personas ya están guardadas).
+    Si algo la pide después (el armado), se carga en ese momento."""
+    try:
+        import vision_ia
+        m = vision_ia.memoria_video()
+        if not m or not m[1] or m[0] / m[1] <= 0.85:
+            return
+        if _saltados_por_mirar(cache, lista, vision_ia):
+            return
+        vision_ia.soltar_gpu()
+        log("Memoria de video libre para Florence-2 y X-CLIP: la IA grande se descarga (%.1f de %.1f GB)." % (m[0], m[1]))
+    except Exception:
+        pass
 
 
 TARJETA_DETALLE_GB = 20.0     # (4-dic) desde cuánta memoria de video Florence-2 y X-CLIP van a la vez que Gemma
@@ -2946,7 +3121,7 @@ def _instantes_con_ia(cache, largos, log, vision_ia, repaso=False, ligera_sola=F
 def _instantes_en_pozo(cache, largos, una, log, vision_ia, repaso, ligera_sola, n_cuadros, t0):
     import time
     n = 0
-    with ThreadPoolExecutor(vision_ia.TOMAS_A_LA_VEZ) as ex:
+    with ThreadPoolExecutor(max(vision_ia.TOMAS_A_LA_VEZ, vision_ia.a_la_vez() * 2)) as ex:
         for n, (d, inst) in enumerate(ex.map(una, largos), 1):
             if inst is not None:
                 if ligera_sola:
@@ -3171,6 +3346,28 @@ VIDEOS_A_LA_VEZ = None        # (30-nov) el modo liviano lo baja a 2 (rendimient
 EN_USB_A_LA_VEZ = 2           # (3-dic) material en una memoria USB (unidad extraíble): 2 a la vez
 
 
+def _medir_todo(cache, fotos, videos, uno, hilos, vista):
+    """Mide las fotos y luego los videos (uno = la medida de un archivo); cada uno que queda medido pasa a la vista
+    temprana de la IA (vista, o None)."""
+    with ThreadPoolExecutor(hilos) as ex:
+        for r, d in ex.map(uno, fotos):
+            cache[_clave(r)] = d
+            _incrustar(d)
+            if vista is not None:
+                vista.poner("foto", r)
+    # los videos pesan: 3 a la vez, o mas si la PC tiene nucleos de sobra (hasta 6: el disco y el decodificador de
+    # la GPU tambien tienen limite)
+    tipos = dict((r, t) for t, r in videos)
+    with ThreadPoolExecutor(VIDEOS_A_LA_VEZ or _videos_a_la_vez(videos)) as ex:
+        for r, d in ex.map(uno, videos):
+            cache[_clave(r)] = d
+            _incrustar(d)                    # cada video, en cuanto se analiza
+            if vista is not None:
+                vista.poner(tipos.get(r, "video"), r)
+            _punto_de_guardado(cache)
+    _punto_de_guardado(cache, True)
+
+
 def _videos_a_la_vez(videos):
     """Cuántos videos se miden a la vez: 3-6 según los núcleos; (3-dic, la persona: «va muy trabado todo mi Windows…
     no puedo abrir Google»; VISTO: el material en una memoria USB —F:, Kingston DataTraveler— leído 6 a la vez, el
@@ -3182,20 +3379,34 @@ def _videos_a_la_vez(videos):
             unidades = {os.path.splitdrive(os.path.abspath(p[1]))[0].upper() for p in videos}
             if any(u and ctypes.windll.kernel32.GetDriveTypeW(u + "\\") == 2 for u in unidades):   # DRIVE_REMOVABLE
                 return min(n, EN_USB_A_LA_VEZ)
+            # (5-dic, mejora 17) un HDD, un disco externo por USB que Windows ve «fijo» o una unidad de red: leer 6
+            # a la vez hace saltar el cabezal / llena el cable y TODO espera al disco
+            import rendimiento
+            for u in unidades:
+                lento, motivo = rendimiento.disco_lento(u + "\\")
+                if lento:
+                    _disco_aviso.setdefault(u, motivo)
+                    return min(n, rendimiento.DISCO_LENTO_A_LA_VEZ)
         except Exception:
             pass
     return n
 
 
-def analizar(base=DEF_BASE, log=print, hilos=4):
+_disco_aviso = {}
+
+
+def analizar(base=DEF_BASE, log=print, hilos=None):
     try:                                        # (30-nov) equipo chico: sin Gemma, menos cuadros y nucleos libres
         import rendimiento
         rendimiento.aplicar(log)
+        if hilos is None:                       # (4-dic) las fotos, con los nucleos del procesador (antes 4 siempre)
+            hilos = rendimiento.a_la_vez(4, 16)
         if rendimiento.liviano():
             rendimiento.bajar_hilo()            # este hilo de trabajo tambien, por debajo de la ventana
             hilos = min(hilos, 2)
     except Exception:
         pass
+    hilos = hilos or 4
     lista = listar(base)
     if listar.de_plantilla:
         log("AVISO: %d video%s de PLANTILLA entre el material (%s): no se usa%s como toma%s del evento. Un video de "
@@ -3256,18 +3467,17 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
             return par[1], d
         videos = [p for p in faltan if p[0] != "foto"]
         fotos = [p for p in faltan if p[0] == "foto"]
-        with ThreadPoolExecutor(hilos) as ex:
-            for r, d in ex.map(uno, fotos):
-                cache[_clave(r)] = d
-                _incrustar(d)
-        # los videos pesan: 3 a la vez, o mas si la PC tiene nucleos de sobra (hasta 6: el disco y el decodificador de
-        # la GPU tambien tienen limite)
-        with ThreadPoolExecutor(VIDEOS_A_LA_VEZ or _videos_a_la_vez(videos)) as ex:
-            for r, d in ex.map(uno, videos):
-                cache[_clave(r)] = d
-                _incrustar(d)                    # cada video, en cuanto se analiza
-                _punto_de_guardado(cache)
-        _punto_de_guardado(cache, True)
+        vista = _VistaTemprana(cache, lista, log) if videos else None
+        try:
+            _medir_todo(cache, fotos, videos, uno, hilos, vista)
+            for u, motivo in list(_disco_aviso.items()):
+                log("El material de %s está en un %s: se leen menos videos a la vez para no trabar la PC." % (u, motivo))
+                _disco_aviso.pop(u, None)
+        finally:
+            if vista is not None:
+                vista.cola.put(None)            # termina de mirar lo que tiene; se espera antes de la IA
+    else:
+        vista = None
     _nombres_originales(cache)
     try:                                        # (1.8.2) el ruido de cada video, en el procesador mientras la IA usa la GPU
         import ruido_tomas
@@ -3304,13 +3514,17 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
     if a_la_vez:                                # (4-dic) tarjeta grande: Florence-2 y X-CLIP a la vez que Gemma
         empezar_detalle()
         ver_detalle = _detalle_aparte(fotos_f, videos_a, log, detalle, ver_tomas)
+    miradas = _miradas_aparte(cache, lista, log)  # (4-dic) MediaPipe en el procesador A LA VEZ que Gemma en la tarjeta
+    if vista is not None:
+        vista.esperar()                         # (4-dic) lo que la IA miró mientras se medía ya no se repite
     _ver_con_ia(cache, lista, log)
-    try:                                        # (1.6.0) ojos abiertos en las candidatas a la foto final y la intro
-        _miradas_con_ia(cache, lista, log)
-    except rutas.Detenido:
-        raise
-    except Exception as ex:
-        log("Aviso: no se pudo revisar la mirada de las fotos (%s)" % ex)
+    if miradas is None:
+        try:                                    # (1.6.0) ojos abiertos en las candidatas a la foto final y la intro
+            _miradas_con_ia(cache, lista, log)
+        except rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("Aviso: no se pudo revisar la mirada de las fotos (%s)" % ex)
     if oir:
         if oir.is_alive():
             log("El oído termina de escuchar...")
@@ -3320,6 +3534,8 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
             log("La IA de las tomas termina de mirar...")
         ver_tomas.join()
     if not a_la_vez:                            # tarjeta chica: después de Gemma, como antes
+        if ver_caras is None or (not ver_caras["hilo"].is_alive() and ver_caras.get("guardadas")):
+            _soltar_gemma_si_llena(cache, lista, log)          # (con las personas ya guardadas)
         empezar_detalle()
         ver_detalle = _detalle_aparte(fotos_f, videos_a, log, detalle)
     if ver_detalle:
@@ -3346,11 +3562,15 @@ def analizar(base=DEF_BASE, log=print, hilos=4):
             log("Terminando de reconocer a las personas...")
         ver_caras["hilo"].join()
         try:
-            if ver_caras.get("personas") is not None:
+            if ver_caras.get("personas") is not None and not ver_caras.get("guardadas"):
                 import caras
                 caras.guardar_personas(ver_caras["items"], ver_caras["personas"])
         except Exception as ex:
             log("Aviso: no se pudieron guardar las personas reconocidas (%s): las reconocerá DaVinci." % ex)
+    if miradas is not None:
+        if miradas.is_alive():
+            log("Terminando de mirar los ojos en las fotos...")
+        miradas.join()
     try:                                        # (23-nov) con las personas ya sabidas: lo que la IA se salto y ya cuenta
         _repasar_saltados(cache, lista, log)
     except rutas.Detenido:

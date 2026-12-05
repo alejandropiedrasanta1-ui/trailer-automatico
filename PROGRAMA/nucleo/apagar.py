@@ -69,7 +69,7 @@ def _procesos():
         return out
     try:
         import subprocess
-        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, errors="replace", timeout=5)
         for linea in r.stdout.splitlines():
             partes = linea.split(None, 2)
             if len(partes) == 3 and partes[0].isdigit() and partes[1].isdigit():

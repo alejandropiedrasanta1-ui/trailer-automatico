@@ -252,7 +252,10 @@ def hijo(direccion):
                                                                                    a.exc_traceback)
     _, nombre, op = conn.recv()
     # (2-dic) la puesta al día de las plantillas al abrir, igual: es de fondo y no debe frenar a la persona ni al render
-    if nombre in ("analizar_aparte", "plantillas_al_dia") and os.name == "nt":
+    if nombre == "plan_ventana":             # (5-dic) «Qué entra al video» es una vista: sin arrancar la IA grande
+        os.environ["TRAILER_PLAN_VISTA"] = "1"
+    # (5-dic, la persona: «consume el 100 de cpu y no avanza y va todo trabado») «Qué entra al video», también abajo
+    if nombre in ("analizar_aparte", "plantillas_al_dia", "plan_ventana") and os.name == "nt":
         # (30-nov) el análisis corre mientras la persona usa la ventana (escribe el nombre, elige versiones): TODO este
         # proceso y lo que lance (ffmpeg, la IA) por debajo de lo normal. Con el equipo libre tarda lo mismo; con la
         # persona trabajando, ella pasa primero. (El armado sigue con su prioridad: liberar.prioridad.)
@@ -266,11 +269,19 @@ def hijo(direccion):
             rendimiento._hijos_abajo()
         except Exception:
             pass
-    elif nombre in ("analizar_aparte", "plantillas_al_dia"):
+    elif nombre in ("analizar_aparte", "plantillas_al_dia", "plan_ventana"):
         try:
             os.nice(5)                           # (4-dic) en Mac igual: este proceso y sus hijos (lo heredan) por debajo
         except (AttributeError, OSError):
             pass
+    # (5-dic, mejoras 10-12) en cualquier trabajo aparte: si la persona usa la PC, lo pesado del programa le deja
+    # núcleos rápidos libres y lee el disco en prioridad baja (rendimiento.cortesia). Lo de fondo, disco bajo siempre
+    try:
+        import rendimiento
+        rendimiento.cortesia(disco_siempre_bajo=nombre in ("analizar_aparte", "plantillas_al_dia", "plan_ventana"),
+                             log=registro.info)
+    except Exception:
+        pass
 
     def oir():                                       # «Cancelar» o la ventana cerrada: se para en el siguiente aviso
         while True:

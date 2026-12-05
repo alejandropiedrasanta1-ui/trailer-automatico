@@ -98,33 +98,44 @@ def describir(pares, log=print, avisar=None):
     try:
         if not ia_tomas._arrancar(log):
             return 0
-        for i in range(0, len(pares), LOTE):
-            rutas.revisar_parada()
-            lote = pares[i:i + LOTE]
-            imgs, ok, rs = [], [], []
-            for d, r in lote:
-                try:
-                    imgs.append(_jpg(r))
-                    ok.append(d)
-                    rs.append(r)
-                except Exception:
+        # (4-dic, MEDIDO en el i7-14700F + RTX 5070 Ti: la tarjeta al 20 % mientras describia, esperando a que UN nucleo
+        # abriera y achicara las 8 fotos de cada lote) las fotos se preparan en varios nucleos y el lote SIGUIENTE se
+        # prepara mientras la tarjeta mira este. El resultado es el mismo
+        from concurrent.futures import ThreadPoolExecutor
+        import rendimiento
+        with ThreadPoolExecutor(rendimiento.a_la_vez(2, 8, 0.5), thread_name_prefix="florence_jpg") as ex:
+            def preparar(k):
+                return [ex.submit(_jpg, r) for _d, r in pares[k:k + LOTE]]
+            listo = preparar(0)
+            for i in range(0, len(pares), LOTE):
+                rutas.revisar_parada()
+                lote = pares[i:i + LOTE]
+                futuros, listo = listo, preparar(i + LOTE)
+                imgs, ok, rs = [], [], []
+                for (d, r), f in zip(lote, futuros):
+                    try:
+                        imgs.append(f.result())
+                        ok.append(d)
+                        rs.append(r)
+                    except Exception:
+                        continue
+                if not imgs:
                     continue
-            if not imgs:
-                continue
-            res = ia_tomas._pedir({"florence": imgs}) or {}
-            textos = res.get("textos")
-            if not isinstance(textos, list) or len(textos) != len(ok):
-                if i == 0:                       # el motor no sabe de Florence (o no cargo): no se insiste
-                    log("Aviso: Florence-2 no respondió (%s): las fotos quedan sin descripción." % res.get("error", "?"))
-                    return hechas
-                continue
-            for d, t, r in zip(ok, textos, rs):
-                d["florence"] = {"v": VERSION, "en": " ".join(str(t or "").split())}
-                hechas += 1
-                if avisar:                       # (el ultimo del lote siempre se cuenta en pantalla)
-                    et = etiquetas(d["florence"]["en"])
-                    avisar(r, "Ve: " + (", ".join(et[:4]) if et else primera_oracion(d["florence"]["en"])),
-                           r is rs[-1])
+                res = ia_tomas._pedir({"florence": imgs}) or {}
+                textos = res.get("textos")
+                if not isinstance(textos, list) or len(textos) != len(ok):
+                    if i == 0:                   # el motor no sabe de Florence (o no cargo): no se insiste
+                        log("Aviso: Florence-2 no respondió (%s): las fotos quedan sin descripción."
+                            % res.get("error", "?"))
+                        return hechas
+                    continue
+                for d, t, r in zip(ok, textos, rs):
+                    d["florence"] = {"v": VERSION, "en": " ".join(str(t or "").split())}
+                    hechas += 1
+                    if avisar:                   # (el ultimo del lote siempre se cuenta en pantalla)
+                        et = etiquetas(d["florence"]["en"])
+                        avisar(r, "Ve: " + (", ".join(et[:4]) if et else primera_oracion(d["florence"]["en"])),
+                               r is rs[-1])
     finally:
         ia_tomas.soltar()
     if hechas:

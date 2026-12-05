@@ -271,11 +271,13 @@ class VersionesQML:
     def __init__(self, vista):
         self._v = vista
         self.filas = {}
+        self.nombres = {}                        # (5-dic) etiqueta -> nombre de entrega («TRAILER FINAL ANA (1 MIN)»)
         self.b_cancelar = _BotonQML(self)
 
     def _enviar(self):
         self._v.raiz.setProperty("versiones", [{"etq": e, "estado": f.estado, "texto": f.texto, "pct": f.pct,
-                                                "detalle": f.detalle, "hora": f.hora, "ruta": bool(f.ruta)}
+                                                "detalle": f.detalle, "hora": f.hora, "ruta": bool(f.ruta),
+                                                "nombre": self.nombres.get(e, "")}
                                                for e, f in self.filas.items()])
 
     def poner_ruta(self, etiqueta, ruta):
@@ -289,6 +291,13 @@ class VersionesQML:
     def ruta(self, etiqueta):
         f = self.filas.get(etiqueta)
         return f.ruta if f is not None else ""
+
+    def poner_nombres(self, nombres):
+        """(5-dic) {version: «TRAILER FINAL ANA (1 MIN)»}: el nombre con que sale cada video. Solo manda si cambió."""
+        nombres = dict(nombres or {})
+        if nombres != self.nombres:
+            self.nombres = nombres
+            self._enviar()
 
     def poner_horas(self, horas):
         """(2-dic) {version: «sale ~11:44»}: cuando sale cada video del render. Solo manda si cambio algo."""
@@ -357,6 +366,7 @@ class TrabajoQML:
         self.versiones._enviar()
 
     def entrar(self):
+        self.raiz.setProperty("ventanaVista", True)
         self.raiz.entrar()
         QTimer.singleShot(0, self._alto)
 
@@ -397,6 +407,7 @@ class TrabajoQML:
         """Trabajando, la pieza ocupa toda la pagina (crece con ella); si no, su alto de siempre."""
         from PySide6.QtWidgets import QSizePolicy
         self._pagina = bool(si)
+        self.raiz.setProperty("enPagina", bool(si))   # (5-dic) fuera de la página, Trabajo.qml no mueve nada
         q = self.widget
         if si:
             q.setMinimumHeight(0)

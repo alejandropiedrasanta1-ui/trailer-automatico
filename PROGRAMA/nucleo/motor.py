@@ -362,6 +362,7 @@ def _guardar_proyecto(log=print):
 
 
 HOJA_DESDE_S = 600.0         # (1.9.34) solo los videos de 10 min o mas (15 y 30)
+HILOS_HOJAS = 2               # (4-dic) hojas a la vez (la tarjeta lee los cuadros clave)
 HOJA_CUADROS = 240           # como mucho estos cuadros por hoja (8 por fila)
 # la fuente de los tiempos (sin ella drawtext busca fontconfig y ffmpeg se cae en Windows)
 HOJA_FUENTE = "C\\:/Windows/Fonts/arial.ttf" if os.name == "nt" else "/System/Library/Fonts/Supplemental/Arial.ttf"
@@ -376,30 +377,43 @@ def hojas_de_contacto(evento, videos, log=print):
         carpeta = os.path.join(rutas.carpeta_terminado(evento), "HOJAS DE CONTACTO")
     except Exception:
         return 0
-    n = 0
-    for v in videos or []:
-        ruta = v[2] if len(v) > 2 and v[1] else None
-        if not ruta or not os.path.isfile(ruta):
-            continue
+
+    def una(ruta):
         try:
             d = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
-                               capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                               capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
             dur = float((d.stdout or "0").strip() or 0)
             if dur < HOJA_DESDE_S:
-                continue
+                return False
             paso = max(5.0, dur / HOJA_CUADROS)
             filas = int(math.ceil(dur / paso / 8.0))
             os.makedirs(carpeta, exist_ok=True)
             salida = os.path.join(carpeta, os.path.splitext(os.path.basename(ruta))[0] + ".jpg")
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-skip_frame", "nokey", "-i", ruta, "-vf",
-                            "fps=1/%.3f,scale=320:-2,drawtext=fontfile='%s':text='%%{pts\\:hms}':x=4:y=4:fontsize=14:"
-                            "fontcolor=white:box=1:boxcolor=black@0.5,tile=8x%d" % (paso, HOJA_FUENTE, filas),
-                            "-frames:v", "1", "-q:v", "4", salida],
-                           capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
-            if os.path.isfile(salida):
-                n += 1
+            filtro = ("fps=1/%.3f,scale=320:-2,drawtext=fontfile='%s':text='%%{pts\\:hms}':x=4:y=4:fontsize=14:"
+                      "fontcolor=white:box=1:boxcolor=black@0.5,tile=8x%d" % (paso, HOJA_FUENTE, filas))
+            # (4-dic, MEDIDO con los dos videos largos de una boda: con el procesador 56 s; por la tarjeta 10 s y dos a
+            # la vez 6 s, la hoja idéntica píxel a píxel) los cuadros clave por la tarjeta (-hwaccel auto) y, si no
+            # puede, con el procesador como antes
+            for acel in (["-hwaccel", "auto"], []):
+                try:
+                    os.remove(salida)
+                except OSError:
+                    pass
+                r = subprocess.run(["ffmpeg", "-v", "error", "-y"] + acel + ["-skip_frame", "nokey", "-i", ruta, "-vf",
+                                    filtro, "-frames:v", "1", "-q:v", "4", salida],
+                                   capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
+                if r.returncode == 0 and os.path.isfile(salida) and os.path.getsize(salida) > 0:
+                    return True
+            return os.path.isfile(salida)
         except Exception as ex:
             log("Aviso: no se pudo hacer la hoja de contacto de %s (%s)" % (os.path.basename(ruta), ex))
+            return False
+    lista = [v[2] for v in videos or [] if len(v) > 2 and v[1] and v[2] and os.path.isfile(v[2])]
+    n = 0
+    if lista:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(min(HILOS_HOJAS, len(lista))) as ex:
+            n = sum(1 for ok in ex.map(una, lista) if ok)
     if n:
         log("Hojas de contacto de los videos largos: %s" % carpeta)
     return n
@@ -1450,7 +1464,7 @@ def resolve_abierto():
             r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"], capture_output=True,
                                timeout=5, creationflags=rutas.SIN_VENTANA)
             return b"resolve.exe" in (r.stdout or b"").lower()
-        r = subprocess.run(["pgrep", "-x", "Resolve"], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["pgrep", "-x", "Resolve"], capture_output=True, text=True, errors="replace", timeout=5)
         return r.returncode == 0
     except Exception:
         return False
@@ -2995,12 +3009,46 @@ def guardar_tiempos(estimado, real):
         r = {k: round(float(v), 1) for k, v in (real or {}).items() if v}
         if not e or not r:
             return False
-        lista = leer_tiempos() + [{"cuando": time.strftime("%Y-%m-%d %H:%M"), "estimado": e, "real": r,
-                                   "perfil": _perfil()}]
+        antes = leer_tiempos()
+        _etapas_lentas(e, r, antes)
+        lista = antes + [{"cuando": time.strftime("%Y-%m-%d %H:%M"), "estimado": e, "real": r,
+                          "perfil": _perfil()}]
         am._guardar_json(_archivo_tiempos(), lista[-TIEMPOS_MAX:])
         return True
     except Exception:
         return False
+
+
+ETAPA_LENTA = 1.3          # (5-dic, mejora 50) una etapa que tarda 30 % más que su costumbre queda en el registro
+ETAPA_LENTA_MIN_S = 60.0   # y solo si pasó del minuto (lo corto varía mucho y no dice nada)
+
+
+def _etapas_lentas(estimado, real, anteriores):
+    """(5-dic) Compara cada etapa de este trabajo con la mediana de los anteriores del mismo perfil (factores_tiempo) y
+    anota en el registro las que fueron ETAPA_LENTA veces más lentas: así un arreglo que frena algo se ve en el
+    siguiente armado y no semanas después. Devuelve [(etapa, real, de costumbre)]."""
+    try:
+        if len(anteriores) < 3:
+            return []
+        f = factores_tiempo(anteriores)
+        lentas = []
+        for k, rs in real.items():
+            es = estimado.get(k)
+            if not es or k not in f or rs < ETAPA_LENTA_MIN_S:
+                continue
+            costumbre = es * f[k]
+            if rs > ETAPA_LENTA * costumbre:
+                lentas.append((k, rs, costumbre))
+        if lentas:
+            import registro
+            registro.info("Aviso: etapas más lentas que de costumbre: %s (mirar `avance.py tiempos`; ¿otro programa "
+                          "usaba la tarjeta o el disco?)." % ", ".join(
+                              "%s %d:%02d en vez de ~%d:%02d (+%d %%)" % (
+                                  k, rs // 60, rs % 60, c // 60, c % 60, round(100 * (rs / c - 1)))
+                              for k, rs, c in lentas))
+        return lentas
+    except Exception:
+        return []
 
 
 def _perfil():
@@ -3093,9 +3141,23 @@ def calentar_ia():
             pass
         try:
             import vision_ia
-            vision_ia.en_gpu()
+            if not vision_ia.en_gpu():
+                return
         except Exception:
-            pass
+            return
+        # (4-dic, revisión con agentes: el servidor de Gemma la suelta tras 90 s sin preguntas —REPOSO_S— y medir los
+        # videos de un evento real tarda más: se cargaba aquí para nada y se volvía a cargar al llegar a la IA, 15-38 s)
+        # mientras el análisis no llega a la IA se le avisa cada 45 s que siga cargada (hasta 20 min o «Cancelar»)
+        hasta = time.time() + 1200
+        while time.time() < hasta and not am.IA_LLEGA.wait(45.0) and not rutas.PARAR.is_set():
+            try:
+                if not vision_ia._pedir("/api/ps", timeout=3.0).get("models"):
+                    return                       # alguien la soltó a propósito (el render): no se vuelve a cargar
+                vision_ia._pedir("/api/generate", {"model": vision_ia.modelo(), "prompt": "", "keep_alive": "10m"},
+                                 timeout=30.0)
+            except Exception:
+                return
+    am.IA_LLEGA.clear()                          # (antes del hilo: el análisis puede llegar a la IA enseguida)
     threading.Thread(target=correr, name="calentar_ia", daemon=True).start()
 
 
@@ -3339,7 +3401,9 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         previo = None
         try:                                  # el plan se ve ya, antes de abrir DaVinci (y aunque DaVinci falle)
             log("== Plan previo ==")
-            previo = plan_previo(analisis, log, solo=solo, tipo_evento=tipo_evento, evento=evento,
+            # (5-dic, la persona: «dice plan de 30 min y solo escogí videos verticales») solo plantillas: el plan
+            # solo sirve para el nombre del evento; no se planean (ni se anuncian) los de 3, 15 y 30 min
+            previo = plan_previo(analisis, log, solo=["1min"] if solo_analisis else solo, tipo_evento=tipo_evento, evento=evento,
                                  verticales=verticales, formato=formato)
             if not vertical:
                 guardar_plan(previo)
@@ -3728,6 +3792,16 @@ def plantillas_al_dia(log=print, avance=None):
     return len(faltan)
 
 
+def _de_otra_categoria(elegidas, verticales, infos, cat):
+    """(5-dic, la persona: «pulsé todas las plantillas verticales, no armó ninguna»: eran BODA y la categoría guardada,
+    «xv») Las verticales marcadas de la otra categoría quedan fuera SOLO si hay marcadas de la categoría elegida: lo
+    marcado a mano nunca se quita entero."""
+    import plantilla_ref
+    vert = [n for n in elegidas if n in verticales and n in infos]
+    fuera = [n for n in vert if plantilla_ref.categoria(infos[n]) != cat]
+    return fuera if len(fuera) < len(vert) else []
+
+
 def _plantillas_a_armar(est_, tres_min=False):
     """Las plantillas que salen en este armado: ([nombres], {nombre: info}, [las de la otra categoria])."""
     import plantilla_ref
@@ -3742,7 +3816,7 @@ def _plantillas_a_armar(est_, tres_min=False):
     infos = {p["nombre"]: p for p in plantilla_ref.lista(todas=True)}
     cat = categoria_plantillas(est_)
     verticales = set(est_.get("plantillas_ref") or [])
-    fuera = [n for n in elegidas if n in verticales and n in infos and plantilla_ref.categoria(infos[n]) != cat]
+    fuera = _de_otra_categoria(elegidas, verticales, infos, cat)
     return [n for n in elegidas if n not in fuera], infos, fuera
 
 
@@ -3774,7 +3848,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
     # (1-dic, 1.9.29) de las verticales marcadas, solo las de la categoria elegida en su pagina (XV o Boda)
     cat = categoria_plantillas(est_)
     verticales = set(est_.get("plantillas_ref") or [])
-    fuera = [n for n in elegidas if n in verticales and n in infos and plantilla_ref.categoria(infos[n]) != cat]
+    fuera = _de_otra_categoria(elegidas, verticales, infos, cat)
     if fuera:
         log("Plantillas de %s: no salen las de la otra categoría (%s)." % ("XV años" if cat == "xv" else "boda",
                                                                         ", ".join(fuera)))
@@ -3851,7 +3925,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                 # (1.9.33) «'NoneType' object is not callable» = DaVinci ya no contestaba: otra vez, conectando de nuevo
                 # (1.9.46, VISTO el 2-dic con DaVinci 21.2.1 recien actualizado: se cerro DOS veces seguidas y la
                 # plantilla quedo sin armar) hasta 3 veces, dandole unos segundos para levantarse
-                if intento < 3 and "NoneType" in str(ex):
+                if intento < 3 and ("NoneType" in str(ex) or "no puso los planos" in str(ex)):
                     log("DaVinci dejó de responder armando «%s»: me conecto de nuevo y lo intento otra vez (%d de 3)."
                         % (n, intento + 1))
                     time.sleep(6)
@@ -4047,6 +4121,8 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         _anotar(etapa="armando las plantillas", evento=evento)
         etiquetas += armar_plantillas_ref(evento, op.get("tipo_evento", "xv"), log, tres_min=tres_min,
                                           hechas=pend.get("plantillas") or {})  # (18-nov; 1.9.40 las ya armadas)
+        if not etiquetas:                        # (5-dic) nada armado: que se diga, no «Terminado: 0 de 0»
+            raise RuntimeError("No se armó ningún video: ninguna plantilla ni duración elegida pudo salir.")
         try:                                     # (1.9.46) cada linea mirada en DaVinci ANTES de gastar el render
             import revision_previa
             paso(44, "Revisando antes del render")

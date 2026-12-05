@@ -100,7 +100,7 @@ def _id_bruto():
         for orden in ("/usr/sbin/ioreg", "ioreg"):           # por su ruta entera: un PATH corto daba «no existe»
             try:
                 salida = subprocess.run([orden, "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True,
-                                        text=True, timeout=15).stdout
+                                        text=True, errors="replace", timeout=15).stdout
             except (OSError, subprocess.SubprocessError):
                 continue
             m = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', salida or "")

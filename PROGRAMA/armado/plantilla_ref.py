@@ -181,7 +181,7 @@ def _nombre_limpio(n):
 def _probe(ruta):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
                         "format=duration:stream=codec_type,width,height,r_frame_rate:stream_side_data=rotation",
-                        "-of", "json", ruta], capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                        "-of", "json", ruta], capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
     j = json.loads(r.stdout or "{}")
     v = next((s for s in j.get("streams") or [] if s.get("codec_type") == "video"), {})
     a = any(s.get("codec_type") == "audio" for s in j.get("streams") or [])
@@ -199,7 +199,7 @@ def _franjas(ruta, dur):
     video trae fijas (cropdetect a 1 cuadro por segundo, el recorte que mas se repite), o '' si no tiene."""
     from collections import Counter
     p = subprocess.run(["ffmpeg", "-v", "info", "-i", ruta, "-vf", "fps=1,cropdetect=24:2:0", "-f", "null", "-"],
-                       capture_output=True, text=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+                       capture_output=True, text=True, errors="replace", timeout=600, creationflags=rutas.SIN_VENTANA)
     vistos = Counter(re.findall(r"crop=(\d+:\d+:\d+:\d+)", p.stderr or ""))
     if not vistos:
         return ""
@@ -1154,6 +1154,64 @@ def textos_de_la_referencia(info, ruta, log=print):
     return n
 
 
+MOV_V = 1                      # (5-dic) version del movimiento de cámara medido en cada plano (info["mov"])
+MOV_PARTE = (0.15, 0.85)       # se mide en el medio del plano (los bordes los mueven los fundidos y transiciones)
+
+
+def movimientos(info, ruta, log=print):
+    """(5-dic, la persona: «me interesa entregar reels bonitos… si es una plantilla que me gustó, tienes que analizarla
+    y adaptarla para que el material entre ahí») Hacia dónde se mueve la CÁMARA en cada plano de la referencia: paneo a
+    un lado, sube o baja, se acerca o se aleja, o quieta. Con la MISMA medida que el barrido del material
+    (analizar_material._desplazamientos: correlación de fase a 10 c/s, 192x108 o 108x192 en vertical, px por cuadro), así
+    se pueden comparar. pl["mov"] = [dx, dy, zoom] (zoom > 0: se acerca). Devuelve cuántos planos se movían."""
+    import numpy as np
+    import analizar_material as am
+    vertical = bool(info.get("vertical", True))
+    W, H = (108, 192) if vertical else (192, 108)
+    m_fr = re.match(r"crop=(\d+):(\d+):(\d+):(\d+)", str(info.get("franjas") or ""))
+    filtro = "crop=iw:ih*%s/%s:0:ih*%s/%s," % (m_fr.group(2), info.get("alto") or 1080, m_fr.group(4),
+                                             info.get("alto") or 1080) if m_fr else ""
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-threads", "4", "-i", ruta, "-vf",
+                            filtro + "fps=%d,scale=%d:%d,format=gray" % (am.FPS_TEMBLOR, W, H), "-f", "rawvideo", "-"],
+                           capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
+        v = np.frombuffer(r.stdout, np.uint8)
+        v = v[: (len(v) // (W * H)) * W * H].reshape(-1, H, W).astype(np.float32) / 255.0
+    except Exception:
+        return 0
+    if len(v) < 4:
+        return 0
+    fps = float(am.FPS_TEMBLOR)
+    mitad = W // 2
+    n = 0
+    for pl in info.get("planos") or []:
+        pl.pop("mov", None)
+        dur = float(pl["dur"])
+        a = int((float(pl["ini"]) + MOV_PARTE[0] * dur) * fps)
+        b = int((float(pl["ini"]) + MOV_PARTE[1] * dur) * fps)
+        if b - a < 3 or pl.get("entra") == "negro" and dur < 0.6:
+            continue
+        g = v[a:b]
+        d = am._desplazamientos(None, g)
+        if not len(d):
+            continue
+        # el zoom: las dos mitades se van hacia afuera (se acerca) o hacia adentro (se aleja)
+        izq = am._desplazamientos(None, g[:, :, :mitad])
+        der = am._desplazamientos(None, g[:, :, mitad:])
+        zoom = float(np.median(der[:, 0]) - np.median(izq[:, 0])) / 2.0 if len(izq) and len(der) else 0.0
+        dx, dy = float(np.median(d[:, 0])), float(np.median(d[:, 1]))
+        pl["mov"] = [round(dx, 2), round(dy, 2), round(zoom, 2)]
+        n += (dx * dx + dy * dy) ** 0.5 >= MOV_QUIETA or abs(zoom) >= MOV_QUIETA
+    info["mov"] = MOV_V
+    if log:
+        log("Plantilla «%s»: movimiento de cámara medido en la referencia (%d de %d planos se mueven)." % (
+            info.get("nombre") or "", n, len(info.get("planos") or [])))
+    return n
+
+
+MOV_QUIETA = 0.35              # px por cuadro: menos es cámara quieta (el pulso de la mano no cuenta)
+
+
 VEL_V = 1                      # (30-nov) version de la velocidad medida de cada plano (info["vel"])
 RAMPA_CAIDA = 2.8              # el movimiento cae esto o mas a mitad del plano: speed ramp (normal -> camara lenta)
 RAMPA_MOV_MIN = 1.5            # y antes se movia al menos esto (diferencia media entre cuadros, 0-255)
@@ -1441,8 +1499,8 @@ def _con_chico(info, log=print):
 
 def _con_clip(info, log):
     """(30-nov) Las huellas de CLIP y la velocidad de cada plano, si faltan (una vez; quedan en el info.json)."""
-    if (info.get("clip") == CLIP_V and info.get("vel") == VEL_V and info.get("textos") == TEXTOS_V) \
-            or not info.get("carpeta"):
+    if (info.get("clip") == CLIP_V and info.get("vel") == VEL_V and info.get("textos") == TEXTOS_V
+            and info.get("mov") == MOV_V) or not info.get("carpeta"):
         return info
     try:
         ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
@@ -1451,6 +1509,9 @@ def _con_clip(info, log):
             cambio = True
         if ref and info.get("vel") != VEL_V:
             velocidades(info, ref[0], log)
+            cambio = True
+        if ref and info.get("mov") != MOV_V:                     # (5-dic) hacia dónde se mueve la cámara
+            movimientos(info, ref[0], log)
             cambio = True
         if ref and info.get("clip") != CLIP_V and huellas_clip(info, ref[0], log):
             cambio = True
@@ -1633,8 +1694,10 @@ def lista(todas=False):
                             # manda el que está al día con los detectores de esta versión; si los dos, el más nuevo
                             ok_a = esta_al_dia(dict(a, carpeta=os.path.join(base, n)))
                             ok_f = esta_al_dia(dict(d, carpeta=os.path.join(base, n)))
-                            if (ok_a and not ok_f) or (ok_a == ok_f and os.path.getmtime(aparte) >=
-                                                       os.path.getmtime(os.path.join(base, n, "info.json"))):
+                            # (5-dic) los textos revisados a mano de fábrica mandan sobre lo medido antes en el equipo
+                            mano = int(d.get("captions_a_mano") or 0) > int(a.get("captions_a_mano") or 0)
+                            if not mano and ((ok_a and not ok_f) or (ok_a == ok_f and os.path.getmtime(aparte) >=
+                                                                     os.path.getmtime(os.path.join(base, n, "info.json")))):
                                 d = a
                     except (OSError, ValueError):
                         pass

@@ -70,7 +70,7 @@ def clave_plataforma():
         maq = platform.machine().lower()
         if maq == "x86_64":                                   # Rosetta: el proceso dice x86_64 en una Mac con chip Apple
             try:
-                r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, timeout=5)
+                r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, errors="replace", timeout=5)
                 if r.stdout.strip() == "1":
                     maq = "arm64"
             except Exception:

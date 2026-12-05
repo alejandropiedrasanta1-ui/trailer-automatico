@@ -119,6 +119,11 @@ def perfil():
         else:
             v = vram_gb()
             p = "liviano" if (v < VRAM_MIN_GB or (ram and ram < RAM_MIN_GB)) else "normal"
+        # (5-dic, mejora 15) laptop desenchufada: liviano en este trabajo (cada armado/análisis es un proceso nuevo, así
+        # que al enchufarla el siguiente vuelve a normal). Solo si nadie eligió el perfil a mano
+        if p == "normal" and con_bateria():
+            p = "liviano"
+            _hecho["bateria"] = True
     _hecho["perfil"] = p
     return p
 
@@ -216,6 +221,8 @@ def aplicar(log=None):
     cambios.append("%d núcleo%s para el análisis (%d para la IA en el procesador), 2 videos a la vez y todo por debajo "
                    "de lo normal" % (hilos, "" if hilos == 1 else "s", hilos_ia(nucleos)))
     if log:
+        if _hecho.get("bateria"):
+            log("La laptop va con batería: modo liviano en este trabajo (al enchufarla, el siguiente va con todo).")
         log("Equipo liviano (video %.0f GB, %d núcleos): modo liviano para no trabar la PC: %s." % (v, nucleos, ", ".join(cambios)))
     return True
 
@@ -241,6 +248,90 @@ def nucleos_usables():
         except Exception:
             pass
     return getattr(os, "process_cpu_count", os.cpu_count)() or 4
+
+
+_NUCLEOS = {}
+
+
+def nucleos():
+    """(4-dic, la persona cambio el i5-12400 —6 nucleos iguales, 12 hilos— por un i7-14700F —8 de RENDIMIENTO con 2
+    hilos y 12 de EFICIENCIA de 1, 28 hilos—: «deberia ser mas rapido todo») -> (rapidos, eficientes, hilos usables).
+    Los topes de lo que corre a la vez estaban medidos en el i5 y no crecian. Sin procesador hibrido (o sin poder
+    leerlo) todos cuentan como rapidos; sin dato, la mitad de los hilos (como contaba antes)."""
+    if "v" in _NUCLEOS:
+        return _NUCLEOS["v"]
+    hilos = nucleos_usables()
+    r = e = 0
+    try:
+        if os.name == "nt":
+            r, e = _nucleos_windows()
+        elif __import__("sys").platform == "darwin":
+            r, e = _nucleos_mac()
+    except Exception:
+        r = e = 0
+    if r <= 0:
+        r, e = max(1, hilos // 2), 0
+    _NUCLEOS["v"] = (r, e, hilos)
+    return _NUCLEOS["v"]
+
+
+def fuerza():
+    """Nucleos de rendimiento EQUIVALENTES: los rapidos + la mitad de los eficientes (un nucleo E rinde ~la mitad de
+    uno P con sus 2 hilos), nunca mas que los hilos usables. i5-12400 = 6, i7-13650HX = 10, i7-14700F = 14."""
+    r, e, hilos = nucleos()
+    return max(1.0, min(float(hilos), r + e / 2.0))
+
+
+def a_la_vez(minimo, tope, parte=1.0):
+    """Cuantos trabajos de procesador a la vez: fuerza() x parte, entre minimo y tope. Con los minimos de cada sitio el
+    i5-12400 sigue como estaba medido; un procesador grande usa sus nucleos (MEDIDO en el i7-14700F, boda 14-nov: 240
+    fotos 3,8 s con 4 a la vez y 1,4 con 14-16; caras 3,1-3,7 s con 8 y 2,4 con 14; ruido de 12 videos 4,5 s con 4 y 3,5
+    con 8). En el modo liviano (si ya se sabe), el minimo: lo de siempre, para no trabar la PC."""
+    if _hecho.get("perfil") == "liviano":
+        return int(minimo)
+    # (5-dic, mejora 16) con poca RAM libre, el mínimo: más a la vez solo haría que Windows use el disco como memoria
+    libre = ram_libre_gb()
+    if libre is not None and libre < RAM_APRETADA_GB:
+        return int(minimo)
+    return int(max(minimo, min(tope, fuerza() * parte)))
+
+
+def _nucleos_windows():
+    """(rapidos, eficientes) por la clase de eficiencia de cada nucleo (GetLogicalProcessorInformationEx; en un Intel
+    hibrido los P tienen la clase mas alta). Una sola clase = procesador no hibrido: todos rapidos."""
+    import ctypes
+    import struct
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetLogicalProcessorInformationEx.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+    k.GetLogicalProcessorInformationEx.restype = wintypes.BOOL
+    largo = wintypes.DWORD(0)
+    k.GetLogicalProcessorInformationEx(0, None, ctypes.byref(largo))     # RelationProcessorCore: cuanto ocupa
+    if not largo.value:
+        return 0, 0
+    buf = ctypes.create_string_buffer(largo.value)
+    if not k.GetLogicalProcessorInformationEx(0, buf, ctypes.byref(largo)):
+        return 0, 0
+    datos, i, clases = buf.raw[:largo.value], 0, {}
+    while i + 10 <= len(datos):
+        rel, tam = struct.unpack_from("<II", datos, i)
+        if tam <= 0:
+            break
+        if rel == 0:                                    # PROCESSOR_RELATIONSHIP: Flags (byte 8), EfficiencyClass (9)
+            clases[datos[i + 9]] = clases.get(datos[i + 9], 0) + 1
+        i += tam
+    if not clases:
+        return 0, 0
+    alta = max(clases)
+    return clases[alta], sum(n for c, n in clases.items() if c != alta)
+
+
+def _nucleos_mac():
+    """(rapidos, eficientes) de un Apple Silicon (hw.perflevel0 = rendimiento, hw.perflevel1 = eficiencia)."""
+    import equipo
+    r = equipo._sysctl("hw.perflevel0.physicalcpu", "int") or equipo._sysctl("hw.physicalcpu", "int") or 0
+    e = equipo._sysctl("hw.perflevel1.physicalcpu", "int") or 0
+    return int(r), int(e)
 
 
 BAJO_NORMAL = 0x4000
@@ -425,3 +516,306 @@ def proveedor(s):
         return "DirectML" if s.get_providers()[0] == "DmlExecutionProvider" else "procesador"
     except Exception:
         return "procesador"
+
+
+# ------------------------------------------------------------------------------- CORTESIA: LA PC ES DE LA PERSONA
+# (5-dic, mejoras 10-12 y 16, la persona: «aplica todo»; antes: «va todo trabado, no debe de pasar en ningún momento»)
+# Mientras se analiza o se arma, un hilo mira cada CORTESIA_CADA_S si la persona usa el teclado o el mouse
+# (GetLastInputInfo, sin consolas). Si los usó hace menos de USANDO_S, lo pesado del programa (este proceso y sus
+# ffmpeg / IA, nunca DaVinci) deja libres los primeros NUCLEOS_LIBRES núcleos RÁPIDOS (afinidad) y baja la prioridad
+# de disco y de memoria; tras QUIETA_S sin tocar nada, vuelve a todo. Con la PC sola tarda lo mismo que antes.
+# TRAILER_CORTESIA=0 lo apaga.
+CORTESIA_CADA_S = 2.0
+USANDO_S = 5.0
+QUIETA_S = 45.0
+NUCLEOS_LIBRES = 2                 # núcleos físicos (con sus 2 hilos en un P de Intel) que quedan para la persona
+_cortesia = {"hilo": None, "hasta": 0.0, "cediendo": False, "disco_bajo": False, "veces": 0}
+
+
+def segundos_sin_usar():
+    """Segundos desde la última tecla o movimiento del mouse (None si no se sabe: Mac o error)."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _Ultima(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+        u = _Ultima()
+        u.cbSize = ctypes.sizeof(_Ultima)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(u)):
+            return None
+        ahora = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+        return ((ahora - u.dwTime) & 0xFFFFFFFF) / 1000.0
+    except Exception:
+        return None
+
+
+def usando_pc(segundos=USANDO_S):
+    s = segundos_sin_usar()
+    return s is not None and s < segundos
+
+
+def _mascara_libre():
+    """(mascara de este grupo SIN los núcleos que quedan para la persona, mascara entera) o (0, 0) si no hay que tocar."""
+    import ctypes
+    import struct
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.GetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_size_t),
+                                         ctypes.POINTER(ctypes.c_size_t)]
+    proc, sist = ctypes.c_size_t(0), ctypes.c_size_t(0)
+    if not k.GetProcessAffinityMask(k.GetCurrentProcess(), ctypes.byref(proc), ctypes.byref(sist)) or not sist.value:
+        return 0, 0
+    entera = sist.value
+    k.GetLogicalProcessorInformationEx.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+    largo = wintypes.DWORD(0)
+    k.GetLogicalProcessorInformationEx(0, None, ctypes.byref(largo))
+    nucleos_ = []                                       # [(clase de eficiencia, mascara de sus hilos)]
+    if largo.value:
+        buf = ctypes.create_string_buffer(largo.value)
+        if k.GetLogicalProcessorInformationEx(0, buf, ctypes.byref(largo)):
+            datos, i = buf.raw[:largo.value], 0
+            while i + 48 <= len(datos):
+                rel, tam = struct.unpack_from("<II", datos, i)
+                if tam <= 0:
+                    break
+                if rel == 0:                            # PROCESSOR_RELATIONSHIP: Flags, EfficiencyClass, 20 reservados,
+                    #                                     GroupCount (2) y GroupMask[0] alineado a 8: Mask en +24, Group +32
+                    grupo = struct.unpack_from("<H", datos, i + 8 + 32)[0] if tam >= 48 else 0
+                    mascara = struct.unpack_from("<Q", datos, i + 8 + 24)[0]
+                    if grupo == 0:
+                        nucleos_.append((datos[i + 9], mascara))
+                i += tam
+    if len(nucleos_) <= NUCLEOS_LIBRES + 1:
+        return 0, 0                                     # 2-3 núcleos: no alcanza para repartir
+    alta = max(c for c, _ in nucleos_)
+    rapidos = [m for c, m in nucleos_ if c == alta][:NUCLEOS_LIBRES]
+    libres = 0
+    for m in rapidos:
+        libres |= m
+    resto = entera & ~libres
+    return (resto, entera) if resto else (0, 0)
+
+
+def _ajustar(pid, mascara, disco_bajo):
+    """Afinidad (0 = no tocar) y prioridad de disco y de memoria de un proceso propio. True si se pudo."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    nt = ctypes.WinDLL("ntdll")
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    k.SetProcessAffinityMask.argtypes = [wintypes.HANDLE, ctypes.c_size_t]
+    h = k.OpenProcess(0x0200 | 0x0400, False, pid)      # PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION
+    if not h:
+        return False
+    try:
+        if mascara:
+            k.SetProcessAffinityMask(h, mascara)
+        # prioridad de disco (ProcessIoPriority = 33): 1 baja, 2 normal; NtSetInformationProcess es la forma de hacerlo
+        # en OTRO proceso (PROCESS_MODE_BACKGROUND solo vale para el propio y baja tambien el procesador a casi nada)
+        io = ctypes.c_ulong(1 if disco_bajo else 2)
+        nt.NtSetInformationProcess(wintypes.HANDLE(h), 33, ctypes.byref(io), 4)
+        # prioridad de memoria (ProcessMemoryPriority = 0): 2 baja, 5 normal: sus páginas salen antes que las de Chrome
+        try:
+            k.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+            mem = ctypes.c_ulong(2 if disco_bajo else 5)
+            k.SetProcessInformation(h, 0, ctypes.byref(mem), 4)
+        except Exception:
+            pass
+        return True
+    finally:
+        k.CloseHandle(h)
+
+
+def _mis_pesados():
+    """Este proceso y sus descendientes pesados (ffmpeg, python de la IA, ollama...), nunca DaVinci."""
+    import liberar
+    procs = liberar._procesos()
+    mios, crece = {os.getpid()}, True
+    while crece:
+        antes = len(mios)
+        mios |= {pid for pid, padre, _ in procs if padre in mios}
+        crece = len(mios) > antes
+    out = [os.getpid()]
+    for pid, _, exe in procs:
+        if pid in mios and pid != os.getpid() and os.path.splitext(exe)[0] in PESADOS:
+            out.append(pid)
+    return out
+
+
+def ceder(si, disco_siempre_bajo=False):
+    """Aplica (si=True) o quita la cortesía en lo pesado propio. Devuelve cuántos procesos tocó."""
+    if os.name != "nt":
+        return 0
+    try:
+        resto, entera = _mascara_libre()
+        mascara = resto if si else entera
+        n = 0
+        for pid in _mis_pesados():
+            n += bool(_ajustar(pid, mascara, si or disco_siempre_bajo))
+        return n
+    except Exception:
+        return 0
+
+
+def cortesia(segundos=8 * 3600, disco_siempre_bajo=False, log=None):
+    """(5-dic) Arranca el hilo que cede la PC cuando la persona la usa (ver arriba). disco_siempre_bajo: el análisis de
+    fondo (preanálisis, plantillas al día) lee el disco siempre en prioridad baja; el armado solo mientras la persona
+    trabaja. Repetir la llamada solo alarga el plazo."""
+    if os.name != "nt" or os.environ.get("TRAILER_CORTESIA") == "0":
+        return False
+    _cortesia["hasta"] = __import__("time").time() + segundos
+    h = _cortesia["hilo"]
+    if h is not None and h.is_alive():
+        return True
+    import threading
+    import time
+
+    def correr():
+        bajar_hilo()
+        if disco_siempre_bajo:
+            ceder(False, True)
+        ultima_ajuste = 0.0
+        while time.time() < _cortesia["hasta"]:
+            time.sleep(CORTESIA_CADA_S)
+            s = segundos_sin_usar()
+            if s is None:
+                continue
+            ahora = time.time()
+            if s < USANDO_S and not _cortesia["cediendo"]:
+                _cortesia["cediendo"] = True
+                _cortesia["veces"] += 1
+                n = ceder(True, disco_siempre_bajo)
+                ultima_ajuste = ahora
+                if log and _cortesia["veces"] <= 3:
+                    log("La PC está en uso: %d proceso(s) del programa dejan %d núcleos rápidos libres y leen el disco "
+                        "en prioridad baja." % (n, NUCLEOS_LIBRES))
+            elif s >= QUIETA_S and _cortesia["cediendo"]:
+                _cortesia["cediendo"] = False
+                ceder(False, disco_siempre_bajo)
+                ultima_ajuste = ahora
+            elif _cortesia["cediendo"] and ahora - ultima_ajuste > 20:
+                ceder(True, disco_siempre_bajo)         # los ffmpeg / IA que nacieron después también
+                ultima_ajuste = ahora
+        if _cortesia["cediendo"]:
+            _cortesia["cediendo"] = False
+            ceder(False, disco_siempre_bajo)
+
+    _cortesia["hilo"] = threading.Thread(target=correr, name="cortesia", daemon=True)
+    _cortesia["hilo"].start()
+    return True
+
+
+def parar_cortesia():
+    _cortesia["hasta"] = 0.0
+
+
+# ------------------------------------------------------------------------------- MEMORIA, BATERIA Y DISCO
+def ram_libre_gb():
+    """RAM libre ahora (GB) o None (Windows: GlobalMemoryStatusEx; Mac: no se lee aquí)."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        class _Estado(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        e = _Estado()
+        e.dwLength = ctypes.sizeof(_Estado)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(e)):
+            return e.ullAvailPhys / 1024.0 ** 3
+    except Exception:
+        pass
+    return None
+
+
+RAM_APRETADA_GB = 4.0      # menos libre: lo que corre a la vez vuelve al mínimo (la PC empieza a usar el disco)
+
+
+def con_bateria():
+    """True si es una laptop desenchufada (Windows: GetSystemPowerStatus; Mac: pmset). TRAILER_BATERIA=0|1 lo finge."""
+    f = os.environ.get("TRAILER_BATERIA", "").strip()
+    if f in ("0", "1"):
+        return f == "1"
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class _Energia(ctypes.Structure):
+                _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
+                            ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_ubyte),
+                            ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+            e = _Energia()
+            if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(e)):
+                return e.ACLineStatus == 0 and e.BatteryFlag not in (128, 255)     # 128 = sin batería
+            return False
+        import subprocess
+        r = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=3)
+        return "Battery Power" in (r.stdout or "")
+    except Exception:
+        return False
+
+
+def disco_lento(ruta):
+    """(5-dic, mejora 17) -> (bool, motivo): la unidad de la ruta es un disco que gira (HDD) o va por USB (también un
+    SSD externo «fijo», que GetDriveTypeW no distingue). Sin saber: (False, "")."""
+    if os.name != "nt" or not ruta:
+        return False, ""
+    unidad = os.path.splitdrive(os.path.abspath(ruta))[0].upper()
+    if not unidad or unidad.startswith("\\\\"):
+        return (True, "unidad de red") if unidad.startswith("\\\\") else (False, "")
+    if unidad in _discos:
+        return _discos[unidad]
+    res = (False, "")
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = wintypes.HANDLE
+        k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                  wintypes.DWORD, wintypes.HANDLE]
+        k.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                      ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        if k.GetDriveTypeW(unidad + "\\") == 4:                 # DRIVE_REMOTE
+            res = (True, "unidad de red")
+        else:
+            h = k.CreateFileW("\\\\.\\" + unidad, 0, 3, None, 3, 0, None)    # sin permisos de lectura: solo consultar
+            if h and h != wintypes.HANDLE(-1).value:
+                try:
+                    IOCTL = 0x2D1400                            # IOCTL_STORAGE_QUERY_PROPERTY
+                    devuelto = wintypes.DWORD(0)
+                    # StorageDeviceProperty (0): BusType en el byte 28 del STORAGE_DEVICE_DESCRIPTOR
+                    pedir = (ctypes.c_ulong * 3)(0, 0, 0)
+                    sal = ctypes.create_string_buffer(1024)
+                    if k.DeviceIoControl(h, IOCTL, pedir, 12, sal, 1024, ctypes.byref(devuelto), None) and \
+                            devuelto.value >= 32:
+                        bus = int.from_bytes(sal.raw[28:32], "little")
+                        if bus == 7:
+                            res = (True, "disco por USB")
+                    if not res[0]:
+                        # StorageDeviceSeekPenaltyProperty (7): IncursSeekPenalty en el byte 8 (True = disco que gira)
+                        pedir = (ctypes.c_ulong * 3)(7, 0, 0)
+                        sal = ctypes.create_string_buffer(12)
+                        if k.DeviceIoControl(h, IOCTL, pedir, 12, sal, 12, ctypes.byref(devuelto), None) and \
+                                devuelto.value >= 9 and sal.raw[8]:
+                            res = (True, "disco duro que gira (HDD)")
+                finally:
+                    k.CloseHandle(h)
+    except Exception:
+        res = (False, "")
+    _discos[unidad] = res
+    return res
+
+
+_discos = {}
+DISCO_LENTO_A_LA_VEZ = 2   # videos medidos a la vez si el material está en un HDD, por USB o en la red

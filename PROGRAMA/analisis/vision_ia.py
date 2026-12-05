@@ -42,6 +42,25 @@ TOMAS_A_LA_VEZ = PARALELO * 2      # tomas con sus cuadros ya pedidos (las corta
 _pozos, _candado_pozos = {}, threading.Lock()
 
 
+def a_la_vez():
+    """(4-dic) Preguntas a la IA a la vez: las que el servidor de Gemma junta en una pasada (servidor_gemma.LOTE: 8 si
+    al cargar quedaba memoria de video, si no 4); con otro modelo o en el modo liviano, PARALELO."""
+    if PARALELO < 4:
+        return PARALELO
+    ahora = time.time()
+    if ahora - _lote["t"] > 20.0:
+        _lote["t"] = ahora
+        try:
+            v = _pedir_uno("/api/version", timeout=1.0, base="http://127.0.0.1:%d" % PUERTO_GEMMA)
+            _lote["n"] = int(v.get("lote") or 0) if str(v.get("version") or "").startswith("gemma") else 0
+        except Exception:
+            _lote["n"] = 0
+    return max(PARALELO, _lote["n"])
+
+
+_lote = {"t": 0.0, "n": 0}
+
+
 def _pozo(nombre, n):
     with _candado_pozos:
         p = _pozos.get(nombre)
@@ -50,9 +69,10 @@ def _pozo(nombre, n):
         return p
 
 
-def cuadros(ruta, tiempos, lado=448):
-    """Los cuadros de esos segundos, saliendo ya (ffmpeg, EXTRAER a la vez): [futuro -> imagen en base64 o None]."""
-    return [_pozo("ffmpeg", EXTRAER).submit(_cuadro, ruta, t, lado) for t in tiempos]
+def cuadros(ruta, tiempos, lado=448, sin_tarjeta=False):
+    """Los cuadros de esos segundos, saliendo ya (ffmpeg, EXTRAER a la vez): [futuro -> imagen en base64 o None].
+    sin_tarjeta: con el procesador (4-dic: la vista temprana, mientras el decodificador de la tarjeta mide)."""
+    return [_pozo("ffmpeg", EXTRAER).submit(_cuadro, ruta, t, lado, sin_tarjeta) for t in tiempos]
 
 
 # contexto chico: 3 cuadros + la pregunta caben en ~5 mil tokens. Ollama cargaba el modelo con 64 mil (10 GB); con DaVinci
@@ -641,7 +661,7 @@ def memoria_video():
     cuadro con la GPU al 12 %, y en_gpu() decia que si (el modelo figura entero pero Windows lo intercambia)."""
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
-                           capture_output=True, text=True, timeout=10, creationflags=rutas.SIN_VENTANA)
+                           capture_output=True, text=True, errors="replace", timeout=10, creationflags=rutas.SIN_VENTANA)
         usado, total = [float(x) / 1024.0 for x in r.stdout.strip().splitlines()[0].split(",")]
     except Exception:
         return None
@@ -651,7 +671,7 @@ def memoria_video():
     if ajenos is not None:
         return usado, total, ["%s (%s GB)" % (n, ("%.1f" % gb).replace(".", ",")) for n, gb in ajenos]
     try:
-        t = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10,
+        t = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace", timeout=10,
                            creationflags=rutas.SIN_VENTANA).stdout.lower() if os.name == "nt" else ""
         abiertos = [nombre for clave, nombre in PESADOS_GPU[:8] if clave.lower() in t]
     except Exception:
@@ -691,6 +711,7 @@ def aviso_memoria(log, s_por_cuadro=None):
 
 
 TARJETA_LLENA = 0.92             # parte de la memoria de video ocupada desde la que Gemma ya no «cabe»
+GEMMA_GB = 11.0                  # (4-dic, MEDIDO) Gemma trabajando: 9,4 GB al cargar, 11 revisando (12,2 con 8 juntas)
 
 
 def en_gpu(minimo=0.8):
@@ -726,9 +747,19 @@ def en_gpu(minimo=0.8):
             # (26-nov) el servidor de Gemma no sabe si Windows le esta intercambiando la memoria de video (siempre dice
             # que cabe): con la tarjeta por encima de TARJETA_LLENA (DaVinci + Gemma) va varias veces mas lenta
             # (VISTO: el 9:16 paso de 16 a 125 s). Se dice que NO cabe y cada cual hace lo suyo sin IA (caras, despues).
+            # (4-dic, MEDIDO en el análisis desde cero: «La IA grande no cabe en la tarjeta (otro programa la ocupa)» con
+            # 15,0 GB que eran TODOS de este programa —Gemma, el motor de CLIP y el oído, que sueltan lo suyo al
+            # terminar—: la primera vista de 134 tomas se saltaba y quedaba para el armado siguiente) cuenta solo lo de
+            # los programas AJENOS (Windows lo dice por proceso): no cabe si lo ajeno + Gemma pasan de TARJETA_LLENA
             m = memoria_video()
-            if m and m[1] and m[0] / m[1] > TARJETA_LLENA:
-                return False
+            if m and m[1]:
+                ajenos = _vram.get("ajenos")
+                if ajenos is not None:
+                    lleno = sum(gb for _n, gb in ajenos) + GEMMA_GB > m[1] * TARJETA_LLENA
+                else:
+                    lleno = m[0] / m[1] > TARJETA_LLENA
+                if lleno:
+                    return False
         return p >= minimo
     except Exception:
         pass
@@ -822,11 +853,14 @@ def instalar_modelo(log=print):
 _hw = {"fallos": 0}
 
 
-def _cuadro(ruta, t, lado=448):
+# (4-dic) mientras se miden los videos el decodificador de la tarjeta va al 99 %: la primera vista que mira a la vez
+# (analizar_material._VistaTemprana) saca sus cuadros con el procesador (MEDIDO: 0,112 s por cuadro, «auto» 0,118):
+# describir(..., sin_tarjeta=True)
+def _cuadro(ruta, t, lado=448, sin_tarjeta=False):
     base = ["-ss", "%.2f" % max(0.0, t), "-i", ruta, "-frames:v", "1",
             "-vf", "scale=%d:%d:force_original_aspect_ratio=decrease" % (lado, lado),
             "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]
-    if _hw["fallos"] < 3:
+    if _hw["fallos"] < 3 and not sin_tarjeta:
         # (4-dic, MEDIDO con 6 a la vez como en el análisis: «cuda» reserva 337 MB de la tarjeta POR ffmpeg —2,6 GB con
         # varios a la vez, justo mientras Gemma revisa: la tarjeta se desbordaba y Gemma dejaba de contestar— y no es
         # más rápido (0,118 s por cuadro; «auto» 63 MB, el procesador 0,112 s): «auto», como el resto del programa
@@ -837,7 +871,9 @@ def _cuadro(ruta, t, lado=448):
             _guardar_cuadro(ruta, t, r.stdout)
             return base64.b64encode(r.stdout).decode()
         _hw["fallos"] += 1
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + base,
+    # (5-dic) con el procesador, 2 hilos por ffmpeg: varios a la vez decodificando 4K con TODOS los núcleos cada uno
+    # dejaban el procesador al 100 % y Windows trabado
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "2"] + base,
                        capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
     if r.returncode == 0 and r.stdout:
         _guardar_cuadro(ruta, t, r.stdout)
@@ -1074,7 +1110,8 @@ def instantes(ruta, dur, log=None, fuera=None, limite=None, dron=False, previos=
         img = cuadro.result()
         return _ver_en_cascada(nombre, ligera, img) if img else None
     def pedir(t):
-        return _pozo("modelo", PARALELO).submit(ver, cuadros(ruta, [t])[0])
+        n = a_la_vez()                            # (4-dic) un pozo por tamaño: si el servidor pasa a 8, crece
+        return _pozo("modelo%d" % n, n).submit(ver, cuadros(ruta, [t])[0])
 
     pedidos, fallos = [0], [0]
 
@@ -1193,7 +1230,7 @@ FORMATO_TOMA = {"type": "object", "properties": {
     "required": ["momento", "escena", "etiquetas", "equipo", "util", "belleza"]}
 
 
-def describir(tipo, ruta, dur=0.0, log=None):
+def describir(tipo, ruta, dur=0.0, log=None, sin_tarjeta=False):
     """Lo que la IA ve en esa toma (3 cuadros de un video, o la foto), o None si no se pudo."""
     nombre = modelo(log)
     if not nombre:
@@ -1202,7 +1239,8 @@ def describir(tipo, ruta, dur=0.0, log=None):
         imgs = [_foto(ruta)]
     else:
         imgs = []
-        for f in cuadros(ruta, [dur * (k + 1) / 4.0 for k in range(3)] if dur > 0 else [0.0]):    # los 3 a la vez
+        for f in cuadros(ruta, [dur * (k + 1) / 4.0 for k in range(3)] if dur > 0 else [0.0],    # los 3 a la vez
+                         sin_tarjeta=sin_tarjeta):
             try:
                 imgs.append(f.result())
             except Exception:

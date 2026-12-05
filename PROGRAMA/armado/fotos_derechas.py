@@ -100,7 +100,12 @@ def preparar(rutas_fotos, log=print):
         os.makedirs(CARPETA, exist_ok=True)
         if log:
             log("Enderezando %d fotos verticales guardadas de lado (DaVinci no lee el giro de la cámara)…" % len(faltan))
-        with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) - 2))) as ex:
+        try:                                               # (4-dic) un procesador grande, mas a la vez (14700F: 14)
+            import rendimiento
+            n = max(2, min(8, (os.cpu_count() or 4) - 2), rendimiento.a_la_vez(2, 14))
+        except Exception:
+            n = max(2, min(8, (os.cpu_count() or 4) - 2))
+        with ThreadPoolExecutor(n) as ex:
             list(ex.map(_hacer, faltan))
     for r in giradas:
         derecha(r)                                         # registra copia -> original

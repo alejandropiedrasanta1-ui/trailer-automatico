@@ -698,14 +698,22 @@ Item {
                 Repeater {
                     model: [["auto", "Automático"], ["plantilla", "Con plantilla"]]
                     Pastilla { chica: true; width: px(280); texto: modelData[1]
-                        marcada: (raiz.resultado.modo || "auto") === modelData[0] || raiz.resultado.modo === "ambos"
+                        marcada: raiz.resultado.modo !== "ninguno" && ((raiz.resultado.modo || "auto") === modelData[0]
+                                                                       || raiz.resultado.modo === "ambos")
                         onClic: {
                             var m = raiz.resultado.modo || "auto"
                             var a = m !== "plantilla", p = m !== "auto"
                             if (modelData[0] === "auto") a = !a; else p = !p
-                            if (!a && !p) return
+                            // (5-dic, la persona: «no puedo deseleccionar para no utilizar videos horizontales») los
+                            // dos apagados = sin horizontal (modo «ninguno»), si sale algo más (vertical o plantillas)
                             var r = Object.assign({}, raiz.resultado)
-                            r.modo = a && p ? "ambos" : (a ? "auto" : "plantilla")
+                            if (!a && !p) {
+                                if (m === "ninguno") { a = modelData[0] === "auto"; p = !a }
+                                else if (!raiz.datos.vacio_ok && !(r.v || []).length) return
+                            }
+                            r.modo = a && p ? "ambos" : (a ? "auto" : (p ? "plantilla" : "ninguno"))
+                            if (r.modo === "ninguno") r.h = []
+                            else if (m === "ninguno" && a && !(r.h || []).length) r.h = ["1min"]
                             raiz.resultado = r
                         } }
                 }
@@ -713,14 +721,15 @@ Item {
             Text {
                 visible: (raiz.datos.plantillas || []).length > 0
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: raiz.resultado.modo === "ambos" ? "Las dos: el programa edita a tu duración y, además, salen tus plantillas."
+                text: raiz.resultado.modo === "ninguno" ? "Sin tráiler horizontal: sale solo lo vertical."
+                      : raiz.resultado.modo === "ambos" ? "Las dos: el programa edita a tu duración y, además, salen tus plantillas."
                       : (raiz.resultado.modo || "auto") === "plantilla" ? "Sale como tu plantilla: su duración, sus cortes y su música."
                                                                         : "El programa edita solo, a la duración que marques."
                 color: "#9DB0B6"; font.family: raiz.familia; font.pixelSize: px(25)
             }
             // las plantillas (modo «Con plantilla» o «ambos»): portada, nombre, lo que dura y lo que pesa; una o varias
             Flow {
-                visible: (raiz.resultado.modo || "auto") !== "auto"
+                visible: (raiz.resultado.modo || "auto") !== "auto" && raiz.resultado.modo !== "ninguno"
                 width: Math.min(px(980), (px(300) + px(16)) * Math.max(1, (raiz.datos.plantillas || []).length))
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: px(16)
@@ -759,7 +768,12 @@ Item {
                             onClicked: {
                                 var r = Object.assign({}, raiz.resultado)
                                 var l = (r.pl || []).slice(), i = l.indexOf(modelData[0])
-                                if (i >= 0) { if (l.length > 1) l.splice(i, 1) } else l.push(modelData[0])
+                                if (i >= 0) {
+                                    // (5-dic) quitar la última: «Con plantilla» se apaga (sin horizontal si no hay duraciones)
+                                    if (l.length > 1) l.splice(i, 1)
+                                    else if (r.modo === "ambos") { l.splice(i, 1); r.modo = "auto" }
+                                    else if (raiz.datos.vacio_ok || (r.v || []).length) { l.splice(i, 1); r.modo = "ninguno"; r.h = [] }
+                                } else l.push(modelData[0])
                                 r.pl = l
                                 raiz.resultado = r
                             } }
@@ -773,7 +787,7 @@ Item {
                     function (f) { return !raiz.datos.solo || f[0] === raiz.datos.solo })
                 Column {
                     id: filaF
-                    visible: (raiz.resultado.modo || "auto") !== "plantilla"      // (2-dic) también en «ambos»
+                    visible: (raiz.resultado.modo || "auto") !== "plantilla" && raiz.resultado.modo !== "ninguno"
                     readonly property string lista: modelData[0]
                     readonly property int cuantas: (raiz.resultado[lista] || []).length
                     anchors.horizontalCenter: parent.horizontalCenter

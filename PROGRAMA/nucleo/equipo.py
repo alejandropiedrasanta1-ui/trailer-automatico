@@ -303,6 +303,19 @@ def datos(fresco=False):
         return dict(d)
 
 
+def _tipos_nucleo(hilos):
+    """«12 núcleos» como siempre; (4-dic) en un procesador hibrido (Intel 12.ª gen o mas, Apple Silicon) «28 hilos: 8
+    núcleos de rendimiento + 12 de eficiencia» (os.cpu_count cuenta hilos)."""
+    try:
+        import rendimiento
+        r, e, _h = rendimiento.nucleos()
+        if e:
+            return "%s hilos: %d núcleos de rendimiento + %d de eficiencia" % (hilos or "?", r, e)
+    except Exception:
+        pass
+    return "%s núcleos" % (hilos or "?")
+
+
 def texto(fresco=True):
     """Las lineas del equipo para un reporte."""
     d = datos(fresco)
@@ -312,8 +325,8 @@ def texto(fresco=True):
         "Programa: %s %s (%s) — %s" % (d.get("programa"), d.get("version"),
                                      "instalado" if d.get("instalado") else "desde el código", d.get("ejecutable")),
         "Sistema: %s" % (d.get("sistema") or "?"),
-        "Procesador: %s (%s núcleos) · RAM: %s GB (%s GB libres)" % (
-            d.get("cpu") or "?", d.get("nucleos") or "?", d.get("ram_gb") or "?",
+        "Procesador: %s (%s) · RAM: %s GB (%s GB libres)" % (
+            d.get("cpu") or "?", _tipos_nucleo(d.get("nucleos")), d.get("ram_gb") or "?",
             d.get("ram_libre_gb") if d.get("ram_libre_gb") is not None else "?"),
         "Video: %s" % gpus,
         "DaVinci: %s" % (d.get("davinci") or "no se encontró instalado"),

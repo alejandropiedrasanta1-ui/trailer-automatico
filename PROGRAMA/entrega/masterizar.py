@@ -119,7 +119,7 @@ def _leer_imagen(ruta):
         if r.returncode == 0 and "SATAVG" in r.stdout:
             break
     if clave and r is not None and r.returncode == 0:
-        if len(_LECTURAS) > 4:
+        if len(_LECTURAS) > 16:                  # (4-dic) varios videos se terminan a la vez: que no se pisen
             _LECTURAS.clear()
         _LECTURAS[clave] = r
     return r

@@ -712,11 +712,21 @@ def _escribir_jpg(ruta, campos):
 def _reemplazar_entero(ruta, datos, st):
     """Escribe el archivo nuevo al lado y lo cambia de golpe (si se corta la luz, queda el anterior entero)."""
     tmp = ruta + ".escribiendo"
-    with open(tmp, "wb") as f:
-        f.write(datos)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, ruta)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(datos)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, ruta)
+    except BaseException:
+        # (4-dic, VISTO en D:\14 NOV ZONA 11 BODA\ORIGINAL\FOTOS: 25 «FOTO nnn.jpg.escribiendo» de 1,9 MB del 3-dic, todos
+        # en 6 s: la foto estaba abierta en otro programa y os.replace fallo) la copia es NUESTRA: se quita; la foto
+        # queda como estaba
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     os.utime(ruta, ns=(st.st_atime_ns, st.st_mtime_ns))
     if os.name == "nt":                          # la fecha de creacion tambien, como estaba
         try:

@@ -301,8 +301,9 @@ def armar(versiones=None, vertical=None, render=None):
             v.ch_render.setChecked(bool(render))
         v._play(auto=True)
         if v.trabajo is None:
-            motivo = next((l.split("▶ no arranca:", 1)[1].strip() for l in reversed(_ultimas_lineas(15))
-                           if "▶ no arranca:" in l), "no arrancó (mira /api/registro)")
+            # (4-dic, revision) el motivo lo deja _play en la ventana: el registro se escribe en su propio hilo y leerlo
+            # justo despues podia dar el de un intento anterior
+            motivo = getattr(v, "_no_arranco", None) or "no arrancó (mira /api/registro)"
             return {"ok": False, "motivo": motivo}
         return {"ok": True, "mensaje": "armado empezado: %s" % v._texto_versiones()}
     return _y_foto(hacer)

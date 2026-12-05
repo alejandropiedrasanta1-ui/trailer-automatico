@@ -37,7 +37,7 @@ NOTA_IMAGEN = ("Aquí el video se queda en negro o congelado (un hueco en la lí
 
 def _duracion(ruta):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", ruta],
-                       capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                       capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
     try:
         return float(json.loads(r.stdout)["format"]["duration"])
     except Exception:
@@ -318,7 +318,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
         except Exception:
             return ruta, t, ""
     malos = {r: [] for r in rutas_}
-    with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+    with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
         for ruta, t, motivo in ex.map(uno, pedidos):
             if motivo:
                 malos[ruta].append((t, motivo))
@@ -328,7 +328,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
     pedir = [(r, t2) for (r, _t), t2 in otra.items() if t2 is not None]
     if pedir:
         segunda = set()
-        with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+        with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
             for ruta, t2, motivo in ex.map(uno, pedir):
                 if motivo:
                     segunda.add((ruta, t2))

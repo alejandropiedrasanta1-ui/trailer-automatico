@@ -239,7 +239,26 @@ def tramo(ruta, src, dur, ent):
     return {"golpes": tg, "compases": tc, "partes": partes, "subida": subida}
 
 
+_HECHOS = {}           # (5-dic, MEDIDO: «Qué entra al video» analizaba la misma canción 17 veces, 24 s) ruta+fecha
+
+
 def analizar(ruta, src=0.0, dur=None):
+    try:
+        k = (ruta, os.path.getmtime(ruta), src, dur)
+    except OSError:
+        k = None
+    if k is not None and k in _HECHOS:
+        r = _HECHOS[k]
+        return None if r is None else dict(r)
+    r = _analizar(ruta, src, dur)
+    if k is not None:
+        if len(_HECHOS) > 64:
+            _HECHOS.clear()
+        _HECHOS[k] = r
+    return None if r is None else dict(r)
+
+
+def _analizar(ruta, src=0.0, dur=None):
     if not disponible():
         return None
     y = _audio(ruta, src, dur)

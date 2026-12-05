@@ -119,6 +119,7 @@ def _cargar():
     if HILOS:
         torch.set_num_threads(HILOS)             # lo pesado va en la GPU: sin esto torch ocupaba ~4 nucleos esperando
     _m.update(modelo=modelo, proc=proc, torch=torch, disp=disp, dtype=dtype)
+    _elegir_lote(torch, disp)
 
 
 def _soltar():
@@ -249,6 +250,30 @@ import queue
 _cola = queue.Queue()
 _cuenta = {"juntas": 0, "solas": 0, "lote_fallido": 0}     # para medir (sale en /api/version)
 LOTE = 4
+# (4-dic, la persona: «aprovecha la cpu y gpu»; MEDIDO en la RTX 5070 Ti con los 44 pedidos reales del análisis, grafo
+# de CUDA: lote 4 = 0,52 s por pedido, lote 8 = 0,36 s —30 % menos—, las mismas respuestas —0 de 44 campos distintos—
+# y 1,2 GB más de memoria de video —pico 12,2 GB en vez de 11,0—) 8 a la vez si al cargar quedan LIBRE_LOTE_GRANDE_GB
+# libres: el lote grande + el motor de CLIP (~2 GB, mira a la vez) + el oído (~1,7) + margen. (5-dic, MEDIDO en el
+# análisis desde cero con 5,8: en la de 16 GB quedaba en 15,2-15,8 GB —al límite— y la revisión no fue más rápida:
+# 0,73 s por cuadro) en la de 16 GB sigue en 4; las de 20 GB o más, 8. TRAILER_GEMMA_LOTE lo fija.
+LOTE_GRANDE = 8
+LIBRE_LOTE_GRANDE_GB = 8.0
+
+
+def _elegir_lote(torch, disp):
+    global LOTE
+    fijo = os.environ.get("TRAILER_GEMMA_LOTE", "").strip()
+    if fijo.isdigit() and int(fijo) > 0:
+        LOTE = int(fijo)
+        return
+    libre = 0.0
+    try:
+        if str(disp).startswith("cuda"):
+            libre = torch.cuda.mem_get_info()[0] / 2.0 ** 30
+    except Exception:
+        pass
+    LOTE = LOTE_GRANDE if libre >= LIBRE_LOTE_GRANDE_GB else 4
+    print("Gemma: %d preguntas juntas (%.1f GB libres al cargar)" % (LOTE, libre), file=sys.stderr, flush=True)
 
 
 # (4-dic, la persona: «saca el máximo rendimiento y rapidez»; MEDIDO con torch.profiler en la RTX 5070 Ti, un cuadro, 52
@@ -521,7 +546,7 @@ class Pedido(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/version":
             self._responder(dict(_cuenta, version=VERSION, grafo=_g["ok"], grafo_pasos=_g["pasos"],
-                                 grafo_error=_g["error"]))
+                                 grafo_error=_g["error"], lote=LOTE, cargado=_m["modelo"] is not None))
         elif self.path == "/api/tags":
             self._responder({"models": [{"name": NOMBRE, "model": NOMBRE}]})
         elif self.path == "/api/ps":

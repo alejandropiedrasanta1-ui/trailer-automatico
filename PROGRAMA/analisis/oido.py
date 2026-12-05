@@ -167,7 +167,7 @@ def a_tarjeta(t, modelo):
             import torch
             # con menos de 2 GB libres (Gemma u otro programa ya la llenan) Windows pasa lo que no cabe a la RAM y todo
             # lo de la tarjeta se arrastra, Gemma tambien: entonces se queda en el procesador
-            if torch.cuda.is_available() and torch.cuda.mem_get_info()[0] >= 2 * 2 ** 30:
+            if torch.cuda.is_available() and torch.cuda.mem_get_info()[0] >= float(t.get("libre_gb") or 2) * 2 ** 30:
                 modelo.model = EnTarjeta(modelo.model)
             else:
                 t["tarjeta"] = False
@@ -445,6 +445,23 @@ def _python_tarjeta(py):
         return None, None
 
 
+def _libre_necesario():
+    """(5-dic, VISTO: la PC se trabó hasta reiniciarla con la tarjeta de 16 GB a 15,8 —Gemma, que crece de 9,4 a
+    12,2 GB al revisar, + CLIP + el oído—; con la memoria de video desbordada Windows arrastra TODO, también la
+    pantalla) GB libres que pide el oído para ir en la tarjeta: 2, y 2,5 más si Gemma está cargada en una tarjeta de
+    menos de 20 GB (lo que Gemma aún va a crecer)."""
+    try:
+        import vision_ia
+        v = vision_ia._pedir_uno("/api/version", timeout=1.0, base="http://127.0.0.1:%d" % vision_ia.PUERTO_GEMMA)
+        if v.get("cargado"):
+            m = vision_ia.memoria_video()
+            if m and m[1] < 20.0:
+                return 4.5
+    except Exception:
+        pass
+    return 2.0
+
+
 def _correr(trabajo, recibir, log, nombre):
     """Corre el AYUDANTE (en la tarjeta si se puede; si alli no arranca, con el Python de earshot); recibir(dict) por
     cada linea. True si llego al final."""
@@ -458,7 +475,8 @@ def _correr(trabajo, recibir, log, nombre):
         def recibir_t(m):
             oyo[0] = True
             recibir(m)
-        fin = _correr_con(motor, dict(trabajo, tarjeta=True, earshot_pkg=pkg), recibir_t, log, nombre)
+        fin = _correr_con(motor, dict(trabajo, tarjeta=True, earshot_pkg=pkg, libre_gb=_libre_necesario()), recibir_t,
+                          log, nombre)
         if fin or oyo[0] or rutas.PARAR.is_set():
             return fin
         log("  oído: en la tarjeta no arrancó%s; sigue en el procesador." % _motivo_fallo(nombre))
