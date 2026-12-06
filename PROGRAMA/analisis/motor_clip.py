@@ -165,9 +165,24 @@ def main():
     voz = {"m": None, "fe": None}
     flo = {"m": None, "p": None}
     xc = {"m": None, "p": None, "textos": None, "emb": None}
+    # (6-dic, la persona: «optimiza los modelos para que no gasten tanto… para laptops»; MEDIDO en el modo liviano: este
+    # motor llegaba a 4,1 GB de video en el «detalle» con Florence-2 y X-CLIP cargados a la vez más lo que torch aparta y
+    # no devuelve: no cabe en una tarjeta de 4 GB) TRAILER_VRAM_AHORRO=1 (lo pone rendimiento.aplicar con menos de 8 GB
+    # de video): Florence-2 y X-CLIP nunca a la vez (el que no se usa se suelta) y tras cada pedido se devuelve a la
+    # tarjeta lo apartado que ya no se usa
+    ahorro = os.environ.get("TRAILER_VRAM_AHORRO") == "1" and disp == "cuda"
+
+    def vaciar():
+        if disp == "cuda":
+            import gc
+            gc.collect()
+            torch.cuda.empty_cache()
 
     def acciones(ventanas, textos):
         """(1-dic) X-CLIP (acciones.py): [[prob por texto]] de cada ventana de 8 cuadros (jpg b64). Se carga la 1.a vez."""
+        if ahorro and flo["m"] is not None:
+            flo["m"] = flo["p"] = None
+            vaciar()
         if xc["m"] is None:
             import glob
             from transformers import XCLIPModel, XCLIPProcessor
@@ -192,6 +207,9 @@ def main():
 
     def florence(imgs):
         """(1-dic) Florence-2 (florence.py): que se ve en cada foto, en ingles. Se carga la primera vez (1,4 s)."""
+        if ahorro and xc["m"] is not None:
+            xc.update(m=None, p=None, textos=None, ent=None)
+            vaciar()
         if flo["m"] is None:
             import glob
             from transformers import AutoProcessor as _AP, Florence2ForConditionalGeneration
@@ -254,6 +272,8 @@ def main():
                     res = {"probs": acciones(p["xclip"], p.get("textos") or [])}
             except Exception as ex:
                 res = {"error": str(ex)[:300]}
+            if ahorro:
+                vaciar()
             sal.write(json.dumps(res) + "\n")
             sal.flush()
             continue
@@ -263,6 +283,8 @@ def main():
                     res = {"textos": florence(p["florence"])}
             except Exception as ex:
                 res = {"error": str(ex)[:300]}
+            if ahorro:
+                vaciar()
             sal.write(json.dumps(res) + "\n")
             sal.flush()
             continue

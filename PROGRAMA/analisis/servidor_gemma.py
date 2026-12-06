@@ -147,6 +147,32 @@ def _memoria():
     return 0
 
 
+def _chica():
+    """(6-dic) True si la carpeta es Gemma 4 E2B (capas de 1536; la E4B, 2560). vision_ia le pregunta distinto."""
+    if "chica" not in _m:
+        try:
+            with open(os.path.join(_m["ruta"], "config.json"), encoding="utf-8") as f:
+                _m["chica"] = int((json.load(f).get("text_config") or {}).get("hidden_size") or 0) < 2000
+        except (OSError, ValueError, TypeError, KeyError):
+            _m["chica"] = False
+    return _m["chica"]
+
+
+def _memoria_gb():
+    """(6-dic) Lo que Gemma ocupa de verdad en la tarjeta, en GB: en uso ahora, apartada por torch (lo que ve Windows) y
+    el pico en uso. Va en /api/version para medir sin consolas."""
+    torch = _m.get("torch")
+    try:
+        if torch is not None and torch.cuda.is_available():
+            g = 2.0 ** 30
+            return {"mem_en_uso": round(torch.cuda.memory_allocated() / g, 2),
+                    "mem_apartada": round(torch.cuda.memory_reserved() / g, 2),
+                    "mem_pico": round(torch.cuda.max_memory_allocated() / g, 2)}
+    except Exception:
+        pass
+    return {}
+
+
 def _pista(formato):
     """El esquema JSON que Ollama impondria, dicho en palabras para Gemma."""
     if not isinstance(formato, dict):
@@ -258,6 +284,10 @@ LOTE = 4
 # 0,73 s por cuadro) en la de 16 GB sigue en 4; las de 20 GB o más, 8. TRAILER_GEMMA_LOTE lo fija.
 LOTE_GRANDE = 8
 LIBRE_LOTE_GRANDE_GB = 8.0
+# (6-dic, MEDIDO con la chica, E2B, en la de 16 GB, análisis desde cero: al cargar le quedan 9,9 GB libres y con 8 a la
+# vez va más rápido —551 s en vez de 644— pero ocupa 10,2 GB y la tarjeta vuelve a 15,5 de 16; con 4 se queda en 7,8 y
+# la tarjeta en 13 como mucho, casi siempre bajo 10) la chica está para NO llenar la tarjeta: 8 solo con 14 GB libres
+LIBRE_LOTE_GRANDE_CHICA_GB = 14.0
 
 
 def _elegir_lote(torch, disp):
@@ -272,7 +302,7 @@ def _elegir_lote(torch, disp):
             libre = torch.cuda.mem_get_info()[0] / 2.0 ** 30
     except Exception:
         pass
-    LOTE = LOTE_GRANDE if libre >= LIBRE_LOTE_GRANDE_GB else 4
+    LOTE = LOTE_GRANDE if libre >= (LIBRE_LOTE_GRANDE_CHICA_GB if _chica() else LIBRE_LOTE_GRANDE_GB) else 4
     print("Gemma: %d preguntas juntas (%.1f GB libres al cargar)" % (LOTE, libre), file=sys.stderr, flush=True)
 
 
@@ -546,7 +576,8 @@ class Pedido(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/version":
             self._responder(dict(_cuenta, version=VERSION, grafo=_g["ok"], grafo_pasos=_g["pasos"],
-                                 grafo_error=_g["error"], lote=LOTE, cargado=_m["modelo"] is not None))
+                                 grafo_error=_g["error"], lote=LOTE, cargado=_m["modelo"] is not None, chica=_chica(),
+                                 **_memoria_gb()))
         elif self.path == "/api/tags":
             self._responder({"models": [{"name": NOMBRE, "model": NOMBRE}]})
         elif self.path == "/api/ps":

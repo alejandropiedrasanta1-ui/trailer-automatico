@@ -56,6 +56,9 @@ MODELOS = [
     ("whisper", "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "Whisper large-v3-turbo (la voz)", "motor_voz", "MIT"),
     ("florence", "florence-community/Florence-2-base", "Florence-2 (qué se ve en cada foto)", "motor", "MIT"),
     ("gemma", "google/gemma-4-E4B-it", "Gemma 4 E4B (la IA que ve las tomas)", "motor", "Apache-2.0"),
+    # (6-dic) la chica: la mitad de memoria de video; la bajan las tarjetas de menos de 20 GB EN LUGAR de la E4B
+    # (ia_propia.plan, rendimiento.gemma_chica). Si no esta en la cache de Hugging Face, su entrada del manifiesto se deja como esta
+    ("gemma_chica", "google/gemma-4-E2B-it", "Gemma 4 E2B (la IA que ve las tomas, la chica)", "motor", "Apache-2.0"),
 ]
 SOBRAN = {"README.md", ".gitattributes"}
 # (3-dic, la persona: «optimizaciones para computadoras de bajos recursos») lo que lleva de mas cada variante: sin NVIDIA,

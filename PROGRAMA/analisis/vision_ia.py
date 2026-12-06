@@ -109,6 +109,19 @@ Responde SOLO un JSON con estas claves:
            Sé exigente: la mayoría de las tomas son 4-6.""" % \
     ", ".join(ETIQUETAS)
 
+# (6-dic, MEDIDO con 87 tomas reales) Gemma 4 E2B entiende al revés el «false SOLO si…»: contestaba "util": false en
+# TODAS (E4B, en 2). Dicho en positivo coincide con E4B en 85 de 87 y las otras 2 las deja pasar (la revisión cuadro
+# por cuadro, que coincide en el 90 % de 837 cuadros, es la que las saca). A E4B se le sigue preguntando igual: sus
+# respuestas no cambian. La pregunta de cada cuadro (PROMPT_INSTANTE) NO se cambia para la chica: probadas dos
+# redacciones con 210 cuadros, las mismas respuestas (83-84 % igual que E4B; ve 6 de cada 10 sonrisas y nunca «estorbo»).
+_UTIL = """"util": false SOLO si la toma no sirve para el video final: se ve sobre todo el piso o el techo, está muy borrosa o
+        a oscuras, algo tapa casi toda la imagen, o no se ve a nadie ni nada del evento; si no, true. Ante la duda, true."""
+_UTIL_CHICA = """"util": true si la toma se puede usar en el video final (se ve a alguien o algo del evento: personas, detalles,
+        el lugar). false SOLO si no sirve: se ve sobre todo el piso o el techo, está muy borrosa o a oscuras, algo tapa
+        casi toda la imagen, o no se ve a nadie ni nada del evento. Casi todas las tomas son true; ante la duda, true."""
+PROMPT_CHICA = PROMPT.replace(_UTIL, _UTIL_CHICA)
+assert PROMPT_CHICA != PROMPT
+
 _estado = {"modelo": None, "probado": 0.0}
 MODELO_RECOMENDADO = "qwen3-vl:8b-instruct"
 DESCARGA_OLLAMA = "https://ollama.com/download"
@@ -382,8 +395,25 @@ def gemma_cinecaptions():
     """(el Python con torch, la carpeta de Gemma 4 E4B) o None si falta algo. (1-dic) Primero lo PROPIO (DATOS/ia, lo
     que el programa baja solo: ia_propia) y despues lo de CineCaptions (motor_qwen y la cache de Hugging Face)."""
     import ia_propia
-    py, snap = ia_propia.python_torch(), ia_propia.modelo("gemma")
+    # (6-dic, la persona: «optimiza los modelos para que sean más pequeños y no gasten tanto») Gemma 4 E2B, la CHICA,
+    # en las tarjetas de menos de 20 GB si está bajada, o si es la única que hay (ia_propia.gemma_elegida,
+    # rendimiento.gemma_chica; medidas en `mapa id=tiempos`). TRAILER_GEMMA_CHICA=1|0 lo fuerza;
+    # TRAILER_GEMMA_MODELO=<carpeta> prueba cualquier otra
+    py, snap = ia_propia.python_torch(), ia_propia.gemma_elegida()[1]
+    otra = os.environ.get("TRAILER_GEMMA_MODELO", "").strip()
+    if otra and os.path.isfile(os.path.join(otra, "model.safetensors")):
+        snap = otra
     return (py, snap) if py and snap else None
+
+
+def gemma_chica():
+    """True si el servidor de Gemma encendido tiene la chica (E2B). Se pregunta una vez por servidor."""
+    if _gemma.get("chica") is None and _gemma["url"]:
+        try:
+            _gemma["chica"] = bool(_pedir_uno("/api/version", timeout=2.0, base=_gemma["url"]).get("chica"))
+        except Exception:
+            return False
+    return bool(_gemma.get("chica"))
 
 
 def _libs_gemma(py, log=None):
@@ -408,6 +438,7 @@ def _libs_gemma(py, log=None):
 
 def _apagar_gemma():
     p, _gemma["proc"] = _gemma["proc"], None
+    _gemma["chica"] = None
     if _propio["url"] == _gemma["url"]:
         _propio["url"] = None
     _gemma["url"] = None
@@ -487,8 +518,9 @@ def modelo(log=None):
     if os.environ.get("TRAILER_VISION_MODELO") in (None, "", MODELO_GEMMA) and _arrancar_gemma(log):
         _estado["modelo"] = MODELO_GEMMA
         if log:
-            log("IA local para ver las tomas: Gemma 4 E4B (%s)" % __import__("ia_propia").origen(
-                (gemma_cinecaptions() or ("",))[0]))
+            log("IA local para ver las tomas: Gemma 4 %s (%s)" % (
+                "E2B, la chica: la mitad de memoria de video" if gemma_chica() else "E4B",
+                __import__("ia_propia").origen((gemma_cinecaptions() or ("",))[0])))
         return _estado["modelo"]
     try:
         tags = _pedir("/api/tags", timeout=1.5)
@@ -800,8 +832,9 @@ def estado():
     _estado["modelo"] = None
     m = modelo()
     if m == MODELO_GEMMA:
-        return ("Lista: Gemma 4 E4B (la de CineCaptions). Ve cada toma: iglesia, fiesta, preparativos, los momentos "
-                "clave y lo que no sirve.", None)
+        return ("Lista: Gemma 4 %s. Ve cada toma: iglesia, fiesta, preparativos, los momentos "
+                "clave y lo que no sirve." % ("E2B (la chica: gasta la mitad de memoria de video)" if gemma_chica()
+                                              else "E4B"), None)
     if m:
         return ("Lista: %s (Ollama). Ve cada toma: iglesia, fiesta, preparativos, los momentos clave y lo que no sirve."
                 % m, None)
@@ -1250,7 +1283,8 @@ def describir(tipo, ruta, dur=0.0, log=None, sin_tarjeta=False):
         return None
     cuerpo = {"model": nombre, "stream": False, "format": FORMATO_TOMA, "keep_alive": "10m",
               "options": {"temperature": 0, "num_predict": 200, "num_ctx": NUM_CTX},
-              "messages": [{"role": "user", "content": PROMPT, "images": imgs}]}
+              "messages": [{"role": "user", "content": PROMPT_CHICA if nombre == MODELO_GEMMA and gemma_chica() else PROMPT,
+                            "images": imgs}]}
     try:
         try:
             resp = _pedir("/api/chat", cuerpo, timeout=300.0)

@@ -19,6 +19,8 @@ RAM_MIN_GB = 24.0
 RAM_MIN_MAC_GB = 16.0      # Mac: memoria unificada (la IA y el video comparten la RAM)
 WHISPER_GPU_MIN_GB = 3.5   # menos: la voz en el procesador (int8)
 CLIP_GPU_MIN_GB = 2.5      # menos: CLIP tambien en el procesador
+VRAM_AHORRO_GB = 8.0       # (6-dic) menos: el motor de CLIP suelta lo que no usa entre pedidos
+VRAM_LOTE_CHICO_GB = 5.0   # (6-dic) menos (tarjetas de 4 GB): además Florence-2 de a 4 fotos
 _hecho = {"aplicado": False, "perfil": None}
 
 
@@ -42,6 +44,14 @@ def vram_gb():
 # tarjeta suele estar llena y Gemma se desbordaba a la RAM: 5-10 veces mas lenta y la PC trabada).
 GRANDE_MIN_GB = 12.0
 GRANDE_LIBRE_GB = 10.0
+# (6-dic, la persona: «optimiza los modelos para que sean más pequeños y no gasten tanto») Gemma 4 E2B, la CHICA, en
+# las tarjetas de menos de GEMMA_CHICA_HASTA_GB: MEDIDO en la RTX 5070 Ti de 16 GB (boda 14-nov, 482 archivos desde
+# cero) el análisis baja de 900 a 644 s y Gemma de ~10,7 a 7,8 GB de video: la tarjeta pasaba el 88 % del rato sobre
+# 12 GB (pico 15,8: la PC trabada) y con la chica el 2 % (pico 13,0, mediana 9,8). Lo que pierde: ve menos sonrisas y
+# momentos clave cuadro a cuadro (CLIP los busca igual) y nunca dice «estorbo»; el plan de 1 y 3 min, mirado en hoja de
+# contacto, sale igual de bien. Con la chica alcanza con GRANDE_LIBRE_CHICA_GB libres.
+GEMMA_CHICA_HASTA_GB = 20.0
+GRANDE_LIBRE_CHICA_GB = 8.0
 
 
 def vram_libre_gb():
@@ -78,6 +88,15 @@ def vram_libre_gb():
         return None
 
 
+def gemma_chica():
+    """¿La IA que ve las tomas de este equipo es la CHICA (Gemma 4 E2B)? Windows con NVIDIA de menos de
+    GEMMA_CHICA_HASTA_GB. TRAILER_GEMMA_CHICA=1|0 lo fuerza. (La que se usa de verdad: ia_propia.gemma_elegida.)"""
+    f = os.environ.get("TRAILER_GEMMA_CHICA", "").strip()
+    if f in ("0", "1"):
+        return f == "1"
+    return os.name == "nt" and 0 < vram_gb() < GEMMA_CHICA_HASTA_GB
+
+
 def ia_grande():
     """(1.9.28) ¿Se puede cargar la IA grande (Gemma 4)? -> (bool, motivo). TRAILER_IA_GRANDE=1|0 lo fuerza."""
     f = os.environ.get("TRAILER_IA_GRANDE", "").strip()
@@ -90,8 +109,14 @@ def ia_grande():
     v = vram_gb()
     if v < GRANDE_MIN_GB:
         return False, "tarjeta de %.0f GB (pide %.0f)" % (v, GRANDE_MIN_GB)
-    libre = vram_libre_gb()
-    if libre is not None and libre < GRANDE_LIBRE_GB:
+    libre, pide = vram_libre_gb(), GRANDE_LIBRE_GB
+    try:
+        import ia_propia
+        if ia_propia.gemma_elegida()[0] == "gemma_chica":
+            pide = GRANDE_LIBRE_CHICA_GB
+    except Exception:
+        pass
+    if libre is not None and libre < pide:
         return False, "solo %.1f GB de video libres (DaVinci u otro programa la usa)" % libre
     return True, "%.0f GB de video" % v
 
@@ -193,6 +218,19 @@ def aplicar(log=None):
         cambios.append("voz %s" % ("en el procesador" if voz_local.SOLO_CPU else "en 8 bits (la mitad de memoria)"))
     except Exception:
         pass
+    # (6-dic, MEDIDO simulando una laptop de 8 hilos y 6 GB: el motor de CLIP llegaba a 4,1 GB de video en el «detalle»)
+    # con menos de 8 GB de video el motor suelta lo que no usa (motor_clip, TRAILER_VRAM_AHORRO); con menos de 5 GB
+    # Florence-2 mira además 4 fotos por pedido en vez de 8. MEDIDO las dos cosas juntas: 4,1 -> 3,2 GB de pico en el
+    # motor (la tarjeta entera 5,1 -> 4,2) y 43 s más en un análisis de 6 min (Florence 49 -> 85 s con el lote de 4)
+    if 0 < v < VRAM_AHORRO_GB:
+        os.environ["TRAILER_VRAM_AHORRO"] = "1"
+        cambios.append("la IA chica suelta la memoria de video que no usa")
+        if v < VRAM_LOTE_CHICO_GB:
+            try:
+                import florence
+                florence.LOTE = min(florence.LOTE, 4)
+            except Exception:
+                pass
     try:
         import analizar_material
         analizar_material.VIDEOS_A_LA_VEZ = 2

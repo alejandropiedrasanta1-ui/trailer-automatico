@@ -228,6 +228,14 @@ def revisar_video(ruta, log=None):
 GIRO_UNANIME = 4                 # cuadros con caras, TODOS girados igual: vale sin que la IA lo confirme
 
 
+def _ia_chica():
+    try:
+        import vision_ia
+        return vision_ia.gemma_chica()
+    except Exception:
+        return False
+
+
 def _unanime(res):
     """(26-nov, VISTO en la boda del 14-nov) Tomas del celular grabadas de lado (VERTICAL 018, 019 y 024: 4 y 5 cuadros
     de 5 con las caras a 270, ninguno derecho) quedaban sin giro porque la IA de vista no lo confirmo; con Qwen3-VL las
@@ -283,6 +291,11 @@ def medir(ruta, dur, usar_ia=True):
             # sin caras claras (aereas, detalles): la IA de vista en 3 cuadros; vale si al menos 2 coinciden
             ia = [g for g in (_por_ia(img) for img in imgs[:3]) if g is not None]
             gana = max(set(ia), key=ia.count) if ia else None
+            # (6-dic, MEDIDO en la boda del 14-nov: Gemma 4 E2B, la chica, vio «de lado» una toma borrosa de 2 s que la
+            # E4B ve derecha, y cuadro a cuadro nunca acierta lo girado) la chica sola NO gira una toma: un giro de
+            # más es el error grave; lo girado de verdad lo dicen las caras (arriba) y la revisión del video hecho
+            if gana and _ia_chica():
+                gana = None
             if gana is not None and ia.count(gana) >= 2:
                 res.update(girar=gana, como="ia")
     with _candado:
