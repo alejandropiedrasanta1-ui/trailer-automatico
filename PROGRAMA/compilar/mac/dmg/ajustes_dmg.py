@@ -81,4 +81,5 @@ def _peso(ruta):
     return total
 
 
-size = '%dm' % (int(sum(_peso(f) for f in files) / 1048576.0 * 1.06) + 150)
+# (5-dic, tarde) ni con +6 % cupo: va con +25 % y 400 MB (dmgbuild encoge la imagen al final: el hueco no pesa)
+size = '%dm' % (int(sum(_peso(f) for f in files) / 1048576.0 * 1.25) + 400)

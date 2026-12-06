@@ -205,7 +205,8 @@ fi
 # programa ya pesa 2 GB y va varias veces (dist, zip, instalador, imagen). Lo que ya no hace falta, fuera antes del .dmg.
 rm -rf "$OBRA/work" 2>/dev/null || true            # lo intermedio de PyInstaller
 "$VPY" -m pip cache purge >/dev/null 2>&1 || true
-echo "    disco libre antes del .dmg: $(df -h "$OBRA" | awk 'NR==2{print $4}')"
+echo "    disco libre antes del .dmg: $(df -h "$OBRA" | awk 'NR==2{print $4}'); lo que va al disco: $(du -sm "$STAGE" | cut -f1) MB"
+[ "$MODO" = instalador ] && ls -l "$INST/Contents/Resources/TrailerAutomatico.zip" | awk '{print "    TrailerAutomatico.zip: " $5 " bytes"}'
 paso "Imagen de disco .dmg ($MODO)"
 cp "$PKG" "$STAGE/.Actualizar Trailer automatico.pkg"
 FONDO="$OBRA/fondo_dmg.tiff"
@@ -233,11 +234,26 @@ if [ "$MODO" = instalador ]; then
     # la firma, tal como queda DENTRO del disco: si no verifica, una Mac que lo baja de internet dice «esta danado» (sin
     # «Abrir igualmente»)
     paso "Firma del instalador dentro del disco"
-    MNT="$(hdiutil attach "$DMG" -nobrowse -noverify -readonly | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//')"
-    COD=0; VERIF="$(codesign -v --deep --verbose=2 "$MNT/Instalar Trailer automatico.app" 2>&1)" || COD=$?
-    echo "$VERIF" | sed 's/^/    /' | tail -4
-    xattr -l "$MNT/Instalar Trailer automatico.app" 2>/dev/null | sed 's/^/    xattr: /' | cut -c1-120
-    hdiutil detach "$MNT" -quiet 2>/dev/null || hdiutil detach "$MNT" -force -quiet 2>/dev/null
+    verificar_dmg() {
+        MNT="$(hdiutil attach "$DMG" -nobrowse -noverify -readonly | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1 | sed 's/[[:space:]]*$//')"
+        COD=0; VERIF="$(codesign -v --deep --verbose=2 "$MNT/Instalar Trailer automatico.app" 2>&1)" || COD=$?
+        echo "$VERIF" | sed 's/^/    /' | tail -4
+        xattr -l "$MNT/Instalar Trailer automatico.app" 2>/dev/null | sed 's/^/    xattr: /' | cut -c1-120
+        echo "    en el disco: $(du -sm "$MNT" 2>/dev/null | cut -f1) MB; el instalador pesa $(du -sm "$STAGE" | cut -f1) MB"
+        hdiutil detach "$MNT" -quiet 2>/dev/null || hdiutil detach "$MNT" -force -quiet 2>/dev/null
+    }
+    verificar_dmg
+    if [ $COD != 0 ]; then
+        # (5-dic, 1.9.87, tres veces: «ditto: …/TrailerAutomatico.zip: No space left on device») dmgbuild no mira si ditto
+        # pudo copiar: el disco salía con el programa a medias y la firma no verificaba. Plan B: la imagen la hace hdiutil
+        # desde la carpeta (él calcula el tamaño); queda sin el fondo dibujado pero instala igual
+        echo "    AVISO: el disco de dmgbuild quedó incompleto ($(echo "$VERIF" | tail -1)): lo hago con hdiutil"
+        rm -f "$DMG"
+        hdiutil create -volname "Trailer automatico $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null \
+            || falla "hdiutil no pudo crear la imagen de disco"
+        [ -n "${FIRMA_APP:-}" ] && codesign --sign "$FIRMA_APP" "$DMG"
+        verificar_dmg
+    fi
     if [ $COD != 0 ]; then rm -f "$DMG"; falla "La firma del instalador no verifica dentro del .dmg: $(echo "$VERIF" | tail -1)"; fi
 fi
 paso "LISTO  $DMG  ($(du -h "$DMG" | cut -f1))"

@@ -2733,8 +2733,12 @@ def app():
             lista = []
             for i in self.plantillas.infos:
                 portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
-                lista.append({"nombre": i.get("nombre", ""), "dur": round(float(i.get("dur") or 0), 1),
-                              "planos": len(i.get("planos") or []),
+                # (6-dic, pagina «Baraja») «así corta»: donde empieza cada plano despues del primero, de 0 a 1
+                dur = float(i.get("dur") or 0)
+                cortes = [round(float(p.get("ini") or 0) / dur, 4) for p in (i.get("planos") or [])[1:]
+                          if dur > 0 and 0 < float(p.get("ini") or 0) < dur]
+                lista.append({"nombre": i.get("nombre", ""), "dur": round(dur, 1),
+                              "planos": len(i.get("planos") or []), "cortes": cortes,
                               "portada": QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else "",
                               "trae_captions": bool(i.get("captions"))})     # (2-dic) «Poner captions»
             cuenta = getattr(self, "_pl_cuenta", None) or {}
@@ -2793,6 +2797,8 @@ def app():
                         ("datos", "Etiquetas y estrellas en los archivos", self.ch_datos),
                         ("4k", "Entregar en 4K", self.ch_4k),
                         ("rescate", "Rescatar tomas movidas", self.ch_rescate),
+                        ("flujo", "Optical Flow", self.ch_flujo),
+                        ("super", "Super Scale x2 Enhanced", self.ch_super),
                         ("proxies", "Proxies para editar", self.ch_proxies),
                         ("cache", "Caché de render para editar", self.ch_cache))] + [
                         # (2-dic) la API para IAs y programas, con su dirección a la vista si está encendida
@@ -2834,7 +2840,8 @@ def app():
         def _acciones_ajustes(self):
             ch = {"igualar": self.ch_igualar, "vert": self.ch_vert, "liberar": self.ch_liberar,
                   "proxies": self.ch_proxies, "cache": self.ch_cache, "ruido": self.ch_ruido, "nitidez": self.ch_nitidez,
-                  "datos": self.ch_datos, "4k": self.ch_4k, "rescate": self.ch_rescate, "api": self.ch_api}
+                  "datos": self.ch_datos, "4k": self.ch_4k, "rescate": self.ch_rescate, "api": self.ch_api,
+                  "flujo": self.ch_flujo, "super": self.ch_super}
 
             def abrir_proxies(_v):
                 os.makedirs(rutas.carpeta_proxies(), exist_ok=True)
@@ -3469,7 +3476,7 @@ def app():
             est["plantillas_ref"] = self.est["plantillas_ref"] = list(nombres)
             est["plantillas_ref_persona"] = True          # (1.8.5) ya eligio: no se vuelven a marcar todas
             motor.guardar_estado(est)
-            self._avisar("Listo: al armar también sale %s." % ", ".join(n.title() for n in nombres) if nombres
+            self._avisar("Listo: al armar también sale %s." % ", ".join(n.title().replace("Xv ", "XV ") for n in nombres) if nombres
                          else "Listo: sin plantillas de video.")
             self._refrescar_barra()
             self._cargar_plan()                     # su pestaña en «Qué entra al video», con sus huecos
@@ -4207,6 +4214,22 @@ def app():
                                        "DaVinci lo rescata con Motion Deblur antes de armar (más nítido, nunca toca el "
                                        "original). Como mucho 2 momentos de 5 s: unos 2-3 min cada uno, una sola vez.")
             self.ch_rescate.toggled.connect(self._cambio_rescate)
+            # (5-dic, la persona: «aprovecha DaVinci al máximo… optical flow… upscale x2 enhanced, deja la opción de
+            # activar en Ajustes») armado/calidad.py: los dos apagados de fábrica (alargan el render)
+            self.ch_flujo = piezas.Interruptor("")
+            self.ch_flujo.setChecked(bool(self.est.get("flujo_optico", False)))
+            self.ch_flujo.setToolTip("Encendido, DaVinci inventa con Optical Flow (Speed Warp) los cuadros que faltan en "
+                                     "las tomas de otra cadencia (celular, 25 o 30 cuadros en un video de 24): el "
+                                     "movimiento sale fluido, sin saltos ni cuadros repetidos. El render tarda hasta "
+                                     "una vez y media en esos tramos; en los demás, igual.")
+            self.ch_flujo.toggled.connect(lambda si: self._cambio_calidad("flujo_optico", si))
+            self.ch_super = piezas.Interruptor("")
+            self.ch_super.setChecked(bool(self.est.get("super_escala", False)))
+            self.ch_super.setToolTip("Encendido, DaVinci mejora con IA (Super Scale 2x Enhanced) solo las tomas que salen "
+                                     "agrandadas: lo horizontal puesto en un video vertical, los acercamientos, las tomas "
+                                     "pequeñas y todo al entregar en 4K. Un video horizontal normal no cambia ni tarda más; "
+                                     "el vertical tarda cerca del doble en renderizar.")
+            self.ch_super.toggled.connect(lambda si: self._cambio_calidad("super_escala", si))
             # (2-dic, la persona: «en ajustes una que diga API para controlarlo desde Claude Code u otra IA u otro
             # programa») la API local y su MCP (api_local): apagada de fábrica
             self.ch_api = piezas.Interruptor("")
@@ -4652,6 +4675,15 @@ def app():
                 motor.guardar_estado(d)
             self.est["rescatar_movidas"] = bool(si)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
+
+        def _cambio_calidad(self, clave, si):
+            """(5-dic) Ajustes > «Optical Flow» y «Super Scale x2 Enhanced»: estado «flujo_optico» / «super_escala»
+            (armado/calidad.py los pone en DaVinci antes del render). El tiempo estimado cambia."""
+            self._guardar_clave(clave, bool(si))
+            try:
+                self._sub_material()                     # la hora estimada junto a los videos
+            except Exception:
+                pass
 
         def _cambio_4k(self, si):
             """(1.9.3) Ajustes > «Entregar en 4K»: estado «entrega_4k» (lo lee build_trailers al encolar el render)."""
@@ -5421,7 +5453,7 @@ def app():
                 except Exception:
                     n_pl = 0
                 return motor.estimar_partes(n, gb, self._versiones(), vert, getattr(self, "_con_render", True), nuevos,
-                                            n_pl, aprendido)
+                                            n_pl, aprendido, est=self.est)       # (5-dic) Optical Flow / Super Scale
             except Exception:
                 return None
 
@@ -6298,6 +6330,7 @@ def app():
                       "cerrar_google_claude": True, "prioridad_alta": True,
                       "metadatos_visibles": self.ch_datos.isChecked(),
                       "entrega_4k": self.ch_4k.isChecked(),
+                      "flujo_optico": self.ch_flujo.isChecked(), "super_escala": self.ch_super.isChecked(),
                       "intro_tipo": self._intro_tipo()})
             motor.guardar_estado(d)
             return dict(evento=d.get("evento_manual", ""), nombre_xv=d["nombre_xv"], fecha_lugar=d["fecha_lugar"],
@@ -7725,6 +7758,11 @@ def app():
             # «se siente muy lagueado y trabado»: el mosaico se movia detras de la pantalla de trabajo)
             self.cielo.mosaico(en_inicio)
             self.cielo.horizontal(i == 4)            # (1.9.34) Horizontal: su portada de fondo, hasta arriba
+            if i == 4:
+                # (6-dic, «Carrusel de pantallas») el teclado, a la página: las flechas pasan de pantalla sin tener que
+                # hacer clic antes (el foco se quedaba en la pestaña). La portada de fondo ya no se manda («mirando»)
+                QTimer.singleShot(0, lambda: self.paginas.currentIndex() == 4 and 4 in (getattr(self, "paginas_qml", None) or {})
+                                  and self.paginas_qml[4].widget.setFocus())
             # (1.6.0, la maqueta) la escena de particulas ya no se ve: el astrolabio es la imagen de Higgsfield
             self.escena.setVisible(False)
             self.escena.activar(False)

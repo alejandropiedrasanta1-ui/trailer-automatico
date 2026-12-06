@@ -24,6 +24,9 @@ PROG = os.path.dirname(os.path.dirname(AQUI))
 FOTOS = os.path.join(PROG, "recursos", "inicio_fotos")
 WEB_IMG = os.path.join(os.path.dirname(os.path.dirname(PROG)), "WEB CINEMA PRODUCTIONS", "PROGRAMA", "web", "img")
 GUIONES = {"inicio": "guion_inicio", "trabajo": "guion_trabajo", "ajustes": "guion_ajustes"}
+# (6-dic) solo si se piden por su nombre (no son para la web): «vertical» prueba la página Vertical («Baraja») con las
+# plantillas de fábrica: pasa cartas, marca, cambia de categoría, mide los cuadros y deja vertical_*.png + medida.txt
+APARTE = {"vertical": "guion_vertical"}
 A_LA_WEB = {"inicio": ["app-inicio.webp", "centro/app-trailer.webp"], "analizando": ["app-analizando.webp"],
             "capitulos": ["app-capitulos.webp", "centro/mini-trailer.webp"], "ajustes": ["app-ajustes.webp"]}
 
@@ -59,18 +62,31 @@ def correr(nombre, zona, salida):
     datos = os.path.join(zona, "datos_" + nombre)
     os.makedirs(os.path.join(datos, "analisis"), exist_ok=True)
     with open(os.path.join(datos, "analisis", "estado_programa.json"), "w", encoding="utf-8") as f:
-        json.dump({"renderizar": False}, f)
+        json.dump(dict({"renderizar": False}, **({"plantillas_solo7": True} if nombre in APARTE else {})), f)
     env = dict(os.environ, TRAILER_DATOS=datos, TRAILER_BASE=os.path.join(zona, "trabajo_" + nombre), TRAILER_LIBERAR="0",
                TRAILER_AVISOS="0", TRAILER_VISION_MODELO="ninguno", TRAILER_MEDIR_FLUIDEZ=salida, PYTHONIOENCODING="utf-8",
                RESOLVE_SCRIPT_LIB=os.path.join(zona, "no_hay", "fusionscript"), RESOLVE_SCRIPT_API=os.path.join(zona, "no_hay"))
     if nombre == "inicio":
         env["CAP_MATERIAL"] = material(zona)
-    codigo = LANZAR % {"aqui": AQUI, "prog": PROG, "guion": GUIONES[nombre]}
+    if nombre == "vertical":                    # una de XV años (solo info y portada de una de fábrica) para ver «XV 1»
+        de = os.path.join(PROG, "recursos", "plantillas_ref", "BODA 1")
+        a = os.path.join(datos, "plantillas_ref", "XV 1")
+        if os.path.isfile(os.path.join(de, "info.json")):
+            os.makedirs(a, exist_ok=True)
+            with open(os.path.join(de, "info.json"), encoding="utf-8") as f:
+                info = json.load(f)
+            # (otra duración: una de la persona que dura lo mismo que una de fábrica no sale, plantilla_ref.lista)
+            info.update(nombre="XV 1", categoria="xv", dur=round(float(info.get("dur") or 20) + 1.5, 3))
+            with open(os.path.join(a, "info.json"), "w", encoding="utf-8") as f:
+                json.dump(info, f, ensure_ascii=False)
+            if os.path.isfile(os.path.join(de, "portada.jpg")):
+                shutil.copy2(os.path.join(de, "portada.jpg"), os.path.join(a, "portada.jpg"))
+    codigo = LANZAR % {"aqui": AQUI, "prog": PROG, "guion": dict(GUIONES, **APARTE)[nombre]}
     subprocess.run([sys.executable, "-c", codigo], env=env, timeout=240)
 
 
 def main(args):
-    nombres = [a for a in args if a in GUIONES] or list(GUIONES)
+    nombres = [a for a in args if a in GUIONES or a in APARTE] or list(GUIONES)
     zona = tempfile.mkdtemp(prefix="capturas_web_")
     salida = os.path.join(zona, "capturas")
     os.makedirs(salida)
@@ -78,6 +94,8 @@ def main(args):
         correr(n, zona, salida)
     from PIL import Image
     for png in sorted(os.listdir(salida)):
+        if not png.endswith(".png") or png.startswith(tuple(APARTE)):       # lo de APARTE queda como salió
+            continue
         base = os.path.splitext(png)[0]
         im = Image.open(os.path.join(salida, png)).convert("RGB").resize((1400, 971), Image.LANCZOS)
         im.save(os.path.join(salida, base + ".webp"), "WEBP", quality=84, method=6)

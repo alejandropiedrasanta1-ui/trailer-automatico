@@ -67,15 +67,22 @@ Item {
         "vert": "Los del celular entran al horizontal", "datos": "Momento y calidad en el archivo",
         "proxies": "En Videos › PROXIES", "cache": "DaVinci fluido al retocar",
         "rescate": "Motion Deblur en lo clave" })
+    // (5-dic) lo que cuestan en el render, MEDIDO (armado/calidad.py)
+    readonly property var ayudaSi: ({
+        "flujo": "Speed Warp: render +47 % donde inventa", "super": "IA solo en las tomas agrandadas" })
+    readonly property var ayudaNo: ({
+        "flujo": "Movimiento fluido sin saltos", "super": "Más detalle en vertical y 4K" })
     // en la ficha, los nombres largos en corto (el de Python sigue igual)
     readonly property var corto: ({ "datos": "Etiquetas y estrellas", "cache": "Caché de render",
-                                    "rescate": "Rescatar movidas", "api": "API · MCP" })
+                                    "rescate": "Rescatar movidas", "api": "API · MCP",
+                                    "super": "Super Scale x2" })
     readonly property var iconos: ({
         "igualar": "pincel", "ruido": "onda", "nitidez": "brillo", "vert": "claqueta",
         "datos": "lapiz", "4k": "max", "proxies": "pelicula", "cache": "disco",
-        "liberar": "x", "rescate": "brillo", "api": "engrane" })
+        "liberar": "x", "rescate": "brillo", "api": "engrane", "flujo": "refrescar", "super": "chip" })
     function textoAyuda(m) {
         if (m.clave === "4k") return m.si ? "3840 × 2160 a 80 Mbps" : "Hoy: 1080p H.265 a 25 Mbps"
+        if (ayudaSi[m.clave]) return m.si ? ayudaSi[m.clave] : ayudaNo[m.clave]
         if (m.nota) return m.nota.charAt(0).toUpperCase() + m.nota.slice(1)
         return ayuda[m.clave] || ""
     }

@@ -1,50 +1,89 @@
-// (1.7, parte 4) Pagina Tráilers: «Elige el estilo». (1.7.9, la persona eligio la propuesta B) La musica en PORTADAS
-// en carrusel: la del centro es la elegida (clic en una de los lados, arrastrar o la rueda del raton), con su ▶ para
-// oirla; un disco gira despacio solo en la elegida. La intro, en pastillas con sus 8 fotos latiendo a su ritmo.
-// (1.9.29) Ahora «Portada grande con filas» (propuesta 10): ver el comentario de `foco`.
-// (1.9.32) Y sobre el fondo negro, «Foto completa y barra abajo» (propuesta 8 de 10): ver `foto`.
-// Python (PaginaQML) pone d = {estilos, estilo, intros, intro, speed_ramp} y hace accion("estilo"|"oir"|"intro"|
-// "ver_intro", i) o accion("speed_ramp", si).
+// Pagina Horizontal (Tráilers): la plantilla con que se arma lo horizontal.
+// (1.7.9) musica en portadas · (1.9.29) «Portada grande con filas» · (1.9.32) «Foto completa y barra abajo» ·
+// (1.9.34) «Cartel de cine centrado», con la portada pintada por la ventana (accion «mirando»).
+// (6-dic, la persona eligio la propuesta 2 de 5 en video: «en horizontal el 2, Carrusel de pantallas») Cada plantilla
+// es una PANTALLA 16:9 grande al centro; las vecinas asoman a los lados (clic en una, flechas del teclado, rueda o los
+// puntos de abajo = pasar) y al final del carrusel van las dos de subir (tráiler de 1 a 3 min, largo de 15 a 30).
+// Debajo de la pantalla: el nombre grande y fino, para que es, «En uso / Usar esta plantilla», «Ver ejemplo», sus
+// captions y los puntos del carrusel. El fondo es el negro de la ventana con un resplandor muy suave del color de la
+// portada que se mira (la portada entera de fondo ya no va: la accion «mirando» no se manda). Nada se mueve solo: en
+// reposo la pagina no repinta.
+// Python (PaginaQML) pone d = {plantilla, base, plantilla2, vistas, propias, largas, captions, p2_captions,
+// p2_con_captions, estilos, estilo, intros, intro, speed_ramp} y hace accion("plantilla"|"plantilla_propia"|
+// "plantilla_larga"|"ver_plantilla"|"ver_propia"|"captions"|"agregar_plantilla"|"agregar_larga", valor); guardadas sin
+// verse (`guardados`): "estilo"|"oir"|"intro"|"ver_intro"|"speed_ramp".
 import QtQuick
 import QtQuick.Effects
 
 Item {
     id: raiz
-    // (1.8.4, auditoria) la pagina se ve (barra_qml.PaginaQML.sincronizar): sin esto sus animaciones infinitas
-    // seguian con la pestaña escondida
+    // (1.8.4, auditoria) la pagina se ve (barra_qml.PaginaQML.sincronizar): los adornos que se repiten, solo asi
     property bool activa: true
     property real escala: 0.6
     property string familia: "Segoe UI"
     property var d: ({})
     signal accion(string nombre, var valor)
     signal soltado(var urls)
-    // las listas solo se renuevan si cambian (si no, el Repeater rehace las tarjetas y repite su entrada)
+    // las listas solo se renuevan si cambian (si no, el Repeater rehace las pantallas)
     property var estilosL: []
     property var introsL: []
     property var propiasL: []
     property var largasL: []
+    // esperaNueva: se pidio subir una plantilla (boton, clic en la pantalla de subir o soltar un video); cuando llega a
+    // la lista UNA nueva, el carrusel va a ella (antes aparecia en la tira; ahora quedaria lejos de la de subir)
+    property bool esperaNueva: false
+    function nueva(antes, ahora) {
+        var n = "", cuantas = 0
+        for (var i = 0; i < ahora.length; i++) if (!buscar(antes, ahora[i].nombre)) { n = ahora[i].nombre; cuantas++ }
+        var ir = esperaNueva && cuantas === 1 ? n : ""
+        if (cuantas > 0) esperaNueva = false
+        return ir
+    }
     onDChanged: {
-        if (JSON.stringify(d.propias || []) !== JSON.stringify(propiasL)) propiasL = d.propias || []
-        if (JSON.stringify(d.largas || []) !== JSON.stringify(largasL)) largasL = d.largas || []
+        if (JSON.stringify(d.propias || []) !== JSON.stringify(propiasL)) {
+            var np = nueva(propiasL, d.propias || []); propiasL = d.propias || []; if (np !== "") raiz.foco = "t:" + np }
+        if (JSON.stringify(d.largas || []) !== JSON.stringify(largasL)) {
+            var nl = nueva(largasL, d.largas || []); largasL = d.largas || []; if (nl !== "") raiz.foco = "l:" + nl }
         if (JSON.stringify(d.estilos || []) !== JSON.stringify(estilosL)) estilosL = d.estilos || []
         if (JSON.stringify(d.intros || []) !== JSON.stringify(introsL)) introsL = d.intros || []
     }
     function px(v) { return Math.round(v * escala) }
-    // (1.8.4) con movimiento reducido entra solo fundiendose (sin deslizar); «entro» avisa a las piezas que
-    // escalonan su entrada (antes se animaban al crearse la pagina, escondida, y nunca se veia)
+    readonly property bool sinMov: typeof quieto !== "undefined" && quieto      // movimiento reducido
+    // (1.8.4) con movimiento reducido entra solo fundiendose; «entro» avisa a las piezas que escalonan su entrada.
+    // Cada pieza entra a su tiempo (`sale(t0)`): las pantallas llegan desde la derecha, de la que se mira hacia afuera,
+    // y luego suben el nombre, su texto, los botones y los puntos.
     signal entro()
-    function entrar(dx) { var q = typeof quieto !== "undefined" && quieto
-        opacity = 0; baja.x = q ? 0 : (dx || 0) * px(60); baja.y = (q || dx) ? 0 : px(14); entra.restart(); entro() }   // (1.7.8) dx: +1 entra desde la derecha (pestaña de mas adelante), -1 desde la izquierda
+    function entrar(dx) {
+        raiz.opacity = 0; baja.x = sinMov ? 0 : (dx || 0) * px(60); baja.y = (sinMov || dx) ? 0 : px(14); entra.restart()
+        viaje.stop(); raiz.pos = raiz.indice
+        cambioPie.stop(); raiz.pieClave = raiz.focoVivo; pie.opacity = 1; pieMov.y = 0
+        raiz.listo = true
+        if (sinMov) { reloj.stop(); raiz.ent = 2 } else reloj.restart()
+        raiz.forceActiveFocus()
+        entro()
+    }
     transform: Translate { id: baja }
     ParallelAnimation { id: entra
         NumberAnimation { target: raiz; property: "opacity"; to: 1; duration: 200; easing.type: Easing.OutCubic }
         NumberAnimation { target: baja; property: "y"; to: 0; duration: 280; easing.type: Easing.OutQuint }
         NumberAnimation { target: baja; property: "x"; to: 0; duration: 300; easing.type: Easing.OutQuint } }
+    property real ent: 2                 // segundos desde que la pagina entro (2 = todo en su sitio)
+    NumberAnimation { id: reloj; target: raiz; property: "ent"; from: 0; to: 1.5; duration: 1500 }
+    function sale(t0) { var u = (ent - t0) / 0.62; return u <= 0 ? 0 : (u >= 1 ? 1 : 1 - Math.pow(1 - u, 4)) }
 
     implicitHeight: altoZona > 0 ? alto : alto + px(10)
     property int altoZona: 0             // (1.9.32) lo que se ve de la pagina, de Python (PaginaQML._alto)
     readonly property int alto: Math.max(px(860), altoZona)
     readonly property int margen: Math.max(px(70), Math.round((width - px(1700)) / 2))
+    // la pantalla del centro: lo mas grande que deja la ventana (el alto, descontado lo de abajo; o el 56 % del ancho,
+    // para que las vecinas asomen), siempre 16:9; lo de abajo (nombre, texto, botones y puntos) mide `pieAlto`
+    readonly property int pieBase: px(340)
+    readonly property int pieAlto: pieBase + (guardados ? px(300) : 0)
+    readonly property int pantH: Math.max(px(240), Math.min(alto - px(30) - pieAlto, Math.round(width * 0.56 * 9 / 16)))
+    readonly property int pantW: Math.round(pantH * 16 / 9)
+    readonly property int pantY: Math.max(px(16), Math.round((alto - pantH - pieAlto) * 0.42))
+    readonly property int radio: Math.max(8, Math.round(pantH * 0.036))
+
 
     // icono, descripcion y los dos colores de la portada de cada estilo
     readonly property var info: ({
@@ -64,41 +103,44 @@ Item {
                                           "zoom": "Zoom continuo", "destello": "Destello dorado",
                                           "b/n a color": "El video entra a color" })
 
-    // (1.9.29, 1-dic, la persona eligio la propuesta 10 de 10 «Portada grande con filas») Arriba, la plantilla en
-    // una PORTADA 16:9 grande (la que se mira: su nombre, para que es, «En uso»/«Usar esta plantilla» y «Ver ejemplo»)
-    // con una tira de miniaturas para mirar las otras (1, 2, las tuyas, las largas) y subir; abajo, una fila de
-    // pastillas para la musica y otra para la intro, con el speed ramp a la derecha.
-    // foco: «p1» | «p2» | «t:<nombre>» (tus plantillas de 1 a 3 min) | «l:<nombre>» (las de 15 a 30 min)
+    // ---------------------------------------------------------------- lo que se mira
+    // foco: «p1» | «p2» | «t:<nombre>» (tus plantillas de 1 a 3 min) | «l:<nombre>» (las de 15 a 30 min) |
+    //       «+t» | «+l» (las dos de subir, al final del carrusel). Sin foco propio se mira la que esta en uso.
     property string foco: ""
-    readonly property string focoVivo: foco !== "" && dato(foco).hay !== undefined ? foco : "p" + (d.plantilla || 1)
+    readonly property string enUso: {
+        for (var i = 0; i < miniaturas.length; i++) if (dato(miniaturas[i]).usada) return miniaturas[i]
+        return "p" + (d.plantilla || 1)
+    }
+    readonly property string focoVivo: foco !== "" && dato(foco).hay !== undefined ? foco : enUso
     function buscar(lista, nombre) { for (var i = 0; i < lista.length; i++) if (lista[i].nombre === nombre) return lista[i]; return null }
-    // lo que dice la portada de cada cosa que se puede mirar
+    // lo que dice la pagina de cada cosa que se puede mirar
     function dato(k) {
+        if (k === "+t") return { titulo: "Subir plantilla de tráiler", hay: true, subir: true, corto: "Un video de 1 a 3 minutos",
+                                 detalle: "Un video tuyo de 1 a 3 minutos: los tráilers se arman como él. También puedes soltarlo aquí." }
+        if (k === "+l") return { titulo: "Subir plantilla larga", hay: true, subir: true, corto: "Un video de 15 a 30 minutos",
+                                 detalle: "Un video tuyo de 15 a 30 minutos: el video largo se arma como él." }
         var v = d.vistas || {}
-        // (1.9.33) la Plantilla 1 / 2 se puede apagar (d.base false): entonces solo salen tus plantillas marcadas
-        // (2-dic) trae_captions: la plantilla ya pone los suyos (la Horizontal 1, sus frases); captions: «Poner captions»
         if (k === "p1") return { titulo: "Horizontal 1", hay: true, usada: (d.plantilla || 1) === 1 && d.base !== false, portada: (v["1"] || {}).portada || "", trae_captions: true,
             video: !!(v["1"] || {}).video, detalle: "La de siempre: 1, 3, 15 y 30 min, con sus capítulos, sus frases y la foto final." }
         if (k === "p2") return { titulo: "Horizontal 2", hay: !!d.plantilla2, usada: d.plantilla === 2 && d.base !== false, portada: (v["2"] || {}).portada || "",
             trae_captions: !!d.p2_captions, captions: !!d.p2_con_captions,
-            video: !!(v["2"] || {}).video, detalle: d.plantilla2 ? "Como «Denis e Iris»: 2:55 de cine, con su música y sus fundidos."
-                                                                  : "Falta importar el video de referencia." }
+            video: !!(v["2"] || {}).video, detalle: d.plantilla2 ? "Como «Denis e Iris»: 2:55 de cine, con su música y sus fundidos." : "Falta importar el video de referencia." }
         var t = k.indexOf("t:") === 0 ? buscar(propiasL, k.slice(2)) : (k.indexOf("l:") === 0 ? buscar(largasL, k.slice(2)) : null)
         if (!t) return {}
         return { titulo: t.titulo || t.nombre, hay: true, usada: !!t.marcada, portada: t.portada || "", video: true,
                  trae_captions: !!t.trae_captions, captions: (d.captions || []).indexOf(t.nombre) >= 0,
                  detalle: (k[0] === "t" ? "Tu plantilla de tráiler · " : "Tu plantilla larga · ") + (t.detalle || "") }
     }
-    function usar(k) {
-        // (1.9.33, la persona: «no puedo desactivar la plantilla 1») pulsar la que esta en uso la apaga
+    function usar(k) {          // (pulsar la que ya esta en uso la apaga: lo hace Python)
         if (k === "p1" || k === "p2") { var n = parseInt(k[1]); if (dato(k).hay) accion("plantilla", n) }
         else if (k.indexOf("t:") === 0) accion("plantilla_propia", k.slice(2))
         else if (k.indexOf("l:") === 0) accion("plantilla_larga", k.slice(2))
     }
     function ver(k) {
         if (k === "p1" || k === "p2") accion("ver_plantilla", parseInt(k[1]))
-        else accion("ver_propia", k.slice(2))
+        else if (k.indexOf("t:") === 0 || k.indexOf("l:") === 0) accion("ver_propia", k.slice(2))
     }
+    function subirYa(k) { raiz.esperaNueva = true; accion(k === "+l" ? "agregar_larga" : "agregar_plantilla", 0) }
     readonly property var miniaturas: {
         var r = ["p1", "p2"]
         for (var i = 0; i < propiasL.length; i++) r.push("t:" + propiasL[i].nombre)
@@ -106,270 +148,331 @@ Item {
         return r
     }
 
-    // (1.9.32, 1-dic, la persona: «la página de tráiler se ve fea con el nuevo fondo», eligio la propuesta 8 «Foto
-    // completa y barra abajo») La portada de lo que se mira ocupa TODA la página y se funde con el negro de la
-    // ventana (una máscara: arriba y abajo se desvanece y a la izquierda, detrás de los textos, casi no se ve); a la
-    // izquierda el nombre en grande y fino, sus botones; a la derecha, la tira de las demás plantillas; abajo una barra
-    // de vidrio oscuro con dos filas: la música y la intro (con el speed ramp). Todo quieto: nada repinta solo.
-    // (1.9.34, 1-dic, la persona eligio la propuesta 5 de 10 «Cartel de cine centrado»: «que abarque también hasta
-    // arriba, se verá más bonito») La portada de lo que se mira la pinta la VENTANA entera, detras de las pestañas
-    // (Python: accion «mirando» -> Cielo.poner_portada); aqui, centrado como un cartel: el nombre grande y fino, sus
-    // datos, «En uso / Ver ejemplo», el speed ramp y, abajo al centro, la tira de tus plantillas.
-    readonly property var actual: dato(focoVivo)
-    property string _mirada: focoVivo
-    on_MiradaChanged: { entrada.restart(); entradaCap.restart() }
-    readonly property string _portada: actual.portada || ""
-    on_PortadaChanged: accion("mirando", _portada)
-    Component.onCompleted: accion("mirando", _portada)
-    ParallelAnimation { id: entrada
-        NumberAnimation { target: textosP; property: "opacity"; from: 0; to: 1; duration: 300; easing.type: Easing.OutCubic }
-        NumberAnimation { target: deslizP; property: "y"; from: px(14); to: 0; duration: 380; easing.type: Easing.OutQuint } }
+    // ---------------------------------------------------------------- el carrusel
+    // claves = las plantillas + las dos de subir; `pos` viaja (por tiempo) hasta `indice`, la que se mira; cada pantalla
+    // se coloca sola segun cuanto le falta para el centro. `tope`: el empujoncito al querer pasar del final.
+    readonly property var claves: miniaturas.concat(["+t", "+l"])
+    readonly property int indice: Math.max(0, claves.indexOf(focoVivo))
+    property real pos: 0
+    property real tope: 0
+    property real topeHacia: 0
+    property bool listo: false           // ya entro una vez: desde entonces los cambios se animan
+    // (el destino se pone a mano: enlazado a `indice`, al llegar este aviso la animación aún tenía el anterior y `pos`
+    // viajaba a la pantalla de antes; VISTO en la ventana)
+    onIndiceChanged: {
+        viaje.stop()
+        if (!listo || sinMov) raiz.pos = indice
+        else { viaje.from = raiz.pos; viaje.to = indice; viaje.start() }
+    }
+    NumberAnimation { id: viaje; target: raiz; property: "pos"; duration: 520; easing.type: Easing.OutCubic }
+    SequentialAnimation { id: rebote
+        NumberAnimation { target: raiz; property: "tope"; to: raiz.topeHacia * 0.07; duration: 110; easing.type: Easing.OutQuad }
+        NumberAnimation { target: raiz; property: "tope"; to: 0; duration: 340; easing.type: Easing.OutBack } }
+    function mover(n) {
+        var k = indice + n
+        if (k < 0 || k >= claves.length) { if (!sinMov) { raiz.topeHacia = n; rebote.restart() } return }
+        raiz.foco = claves[k]
+    }
+    function peso(i) { return Math.max(0, 1 - Math.abs(i - pos)) }
+    // lo de abajo cambia a mitad del viaje: se funde, toma los datos de la nueva y vuelve a subir
+    property string pieClave: ""
+    readonly property string pieK: pieClave !== "" && dato(pieClave).hay !== undefined ? pieClave : focoVivo
+    readonly property var actual: dato(pieK)
+    onFocoVivoChanged: {
+        if (!listo) return               // (antes de entrar pieClave va vacia y lo de abajo sigue a focoVivo)
+        if (sinMov) { cambioPie.stop(); raiz.pieClave = focoVivo; pie.opacity = 1; pieMov.y = 0 }
+        else cambioPie.restart()
+    }
+    SequentialAnimation { id: cambioPie
+        ParallelAnimation {
+            NumberAnimation { target: pie; property: "opacity"; to: 0; duration: 120; easing.type: Easing.OutQuad }
+            NumberAnimation { target: pieMov; property: "y"; to: -raiz.px(8); duration: 120; easing.type: Easing.OutQuad } }
+        ScriptAction { script: { raiz.pieClave = raiz.focoVivo; pieMov.y = raiz.px(18) } }
+        ParallelAnimation {
+            NumberAnimation { target: pie; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic }
+            NumberAnimation { target: pieMov; property: "y"; to: 0; duration: 320; easing.type: Easing.OutQuint } }
+    }
+    // teclado y rueda
+    focus: true
+    Keys.onLeftPressed: mover(-1)
+    Keys.onRightPressed: mover(1)
+    Keys.onPressed: (ev) => {
+        if (ev.key === Qt.Key_Home) { raiz.foco = claves[0]; ev.accepted = true }
+        else if (ev.key === Qt.Key_End) { raiz.foco = claves[claves.length - 1]; ev.accepted = true }
+    }
+    property real ruedaAc: 0
+    property real ruedaT: 0
+    WheelHandler {
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: (ev) => {
+            var paso = ev.angleDelta.y !== 0 ? ev.angleDelta.y : ev.angleDelta.x
+            var ahora = Date.now()
+            if (ahora - raiz.ruedaT > 600) raiz.ruedaAc = 0          // un gesto nuevo
+            raiz.ruedaAc += paso
+            if (Math.abs(raiz.ruedaAc) >= 100 && ahora - raiz.ruedaT > 150) {
+                raiz.mover(raiz.ruedaAc > 0 ? -1 : 1); raiz.ruedaAc = 0; raiz.ruedaT = ahora
+            }
+        }
+    }
 
-    // ---------------------------------------------------------------- la foto, fundida con el fondo
-    // (medido: con umbral 0 la mascara deja TODO a la vista; con 0,5 y 1 el alfa pasa suave, en S, de 0 a 1)
-    // alfa = vertical × horizontal: la foto enmascarada a lo ancho, dentro de otra enmascarada a lo alto (dos
-    // degradados quietos; se recomponen solo cuando cambia la foto o el tamaño)
+    // ---------------------------------------------------------------- el resplandor de la portada que se mira
+    // La portada reducida a unas decenas de puntos y muy desenfocada, detras de la pantalla: queda como una mancha de su
+    // color que asoma alrededor y se pierde en el negro antes de llegar a los bordes (el desenfoque la deja sin orillas).
+    // Se recompone solo al pasar de plantilla.
     Item {
-        id: foto
-        visible: false                      // (1.9.34) la foto la pinta la ventana, hasta arriba
-        width: raiz.width; height: raiz.alto
-        layer.enabled: true
-        layer.effect: MultiEffect { maskEnabled: true; maskSource: mascaraV; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-        Item {
-            anchors.fill: parent
-            layer.enabled: true
-            layer.effect: MultiEffect { maskEnabled: true; maskSource: mascaraH; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-            Image { id: fondoP; anchors.fill: parent; source: raiz.actual.portada || ""; asynchronous: true
-                fillMode: Image.PreserveAspectCrop; sourceSize.width: 1920 }
+        id: luz
+        width: Math.round(raiz.pantW * 1.16); height: Math.round(raiz.pantH * 0.86)
+        x: Math.round((raiz.width - width) / 2); y: raiz.pantY + Math.round(raiz.pantH * 0.30)
+        opacity: 0.42 * raiz.sale(0)
+        layer.enabled: true; layer.smooth: true; layer.textureSize: Qt.size(64, 36)
+        layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 64; blurMultiplier: Math.max(1, raiz.pantH / 180)
+                                    autoPaddingEnabled: true }
+        Repeater {
+            model: raiz.claves
+            Image {
+                readonly property real w: raiz.peso(index)
+                anchors.fill: parent
+                source: modelData.charAt(0) === "+" ? "" : (raiz.dato(modelData).portada || "")
+                asynchronous: true; sourceSize: Qt.size(48, 27); fillMode: Image.Stretch; smooth: true
+                opacity: w; visible: w > 0.001
+            }
         }
     }
-    Rectangle {
-        id: mascaraV
-        width: foto.width; height: foto.height; visible: false; layer.enabled: true
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0) }
-            GradientStop { position: 0.14; color: Qt.rgba(1, 1, 1, 1) }
-            GradientStop { position: 0.58; color: Qt.rgba(1, 1, 1, 1) }
-            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) } }
-    }
-    Rectangle {
-        id: mascaraH
-        width: foto.width; height: foto.height; visible: false; layer.enabled: true
-        gradient: Gradient { orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0) }
-            GradientStop { position: 0.05; color: Qt.rgba(1, 1, 1, 0.30) }
-            GradientStop { position: 0.40; color: Qt.rgba(1, 1, 1, 0.50) }
-            GradientStop { position: 0.72; color: Qt.rgba(1, 1, 1, 0.95) }
-            GradientStop { position: 0.96; color: Qt.rgba(1, 1, 1, 0.95) }
-            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) } }
-    }
-    Image { anchors.horizontalCenter: parent.horizontalCenter; y: px(40)
-        visible: !raiz.actual.portada; width: px(260); height: width; opacity: 0.18
-        source: "image://icono/claqueta/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
 
-    // ---------------------------------------------------------------- el cartel, centrado
-    Column {
-        id: textosP
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.max(px(70), (raiz.alto - tira.height - px(110) - height) / 2)
-        width: Math.min(raiz.width - 2 * raiz.margen, px(1500))
-        spacing: px(12)
-        transform: Translate { id: deslizP }
-        Row {
+    // ---------------------------------------------------------------- las pantallas
+    Item {              // la forma de la pantalla (esquinas redondas): una sola mascara para todas
+        id: mascP
+        width: raiz.pantW; height: raiz.pantH; visible: false; layer.enabled: true
+        Rectangle { anchors.fill: parent; radius: raiz.radio; color: "black" }
+    }
+    Repeater {
+        model: raiz.claves
+        Pantalla { clave: modelData; i: index }
+    }
+
+    // ---------------------------------------------------------------- debajo: nombre, para que es y sus botones
+    Item {
+        id: pie
+        width: raiz.width; height: raiz.pieAlto
+        y: raiz.pantY + raiz.pantH + raiz.px(22)
+        transform: Translate { id: pieMov }
+        readonly property bool sub: !!raiz.actual.subir
+        Text {
+            id: nombreT
             anchors.horizontalCenter: parent.horizontalCenter
-            Seccion { texto: "Plantilla del tráiler"; icono: "claqueta" }
+            width: Math.min(implicitWidth, raiz.width - raiz.px(160)); elide: Text.ElideRight
+            opacity: raiz.sale(0.28); transform: Translate { y: raiz.px(26) * (1 - raiz.sale(0.28)) }
+            text: raiz.actual.titulo || ""; color: "white"
+            font.family: raiz.familia; font.pixelSize: raiz.px(62); font.weight: Font.Light; font.letterSpacing: raiz.px(1)
         }
-        // un nombre largo se achica hasta caber
-        Text { width: parent.width; height: px(160); text: (raiz.actual.titulo || "").toUpperCase(); color: "white"
-            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-            maximumLineCount: 1; fontSizeMode: Text.HorizontalFit; minimumPixelSize: px(56)
-            font.family: raiz.familia; font.pixelSize: px(140); font.weight: Font.Light; font.letterSpacing: px(14) }
-        Text { width: parent.width; text: raiz.actual.detalle || ""; color: "#C9D2D5"; wrapMode: Text.WordWrap
-            horizontalAlignment: Text.AlignHCenter
-            maximumLineCount: 2; elide: Text.ElideRight; font.family: raiz.familia; font.pixelSize: px(29) }
-        Item { width: 1; height: px(26) }
-        Row {
+        Text {
+            id: detT
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: px(18)
-            Boton { escala: raiz.escala; familia: raiz.familia; activo: !!raiz.actual.hay
+            y: raiz.px(84)
+            width: Math.min(raiz.px(1300), raiz.width - raiz.px(160)); horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+            opacity: raiz.sale(0.36); transform: Translate { y: raiz.px(26) * (1 - raiz.sale(0.36)) }
+            text: raiz.actual.detalle || ""; color: "#B9C4C8"
+            font.family: raiz.familia; font.pixelSize: raiz.px(25)
+        }
+        Row {
+            id: botones
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: detT.y + detT.height + raiz.px(30)
+            spacing: raiz.px(16)
+            // en una ventana angosta los tres se encogen juntos antes que salirse
+            scale: Math.min(1, (raiz.width - raiz.px(60)) / Math.max(1, width)); transformOrigin: Item.Top
+            opacity: raiz.sale(0.44); transform: Translate { y: raiz.px(26) * (1 - raiz.sale(0.44)) }
+            Boton { escala: raiz.escala * 0.72; familia: raiz.familia; visible: !pie.sub
+                activo: !!raiz.actual.hay
                 principal: !!raiz.actual.usada
                 icono: raiz.actual.usada ? "palomita" : "check"
                 texto: raiz.actual.usada ? "En uso" : "Usar esta plantilla"
-                onClic: raiz.usar(raiz.focoVivo) }
-            Boton { escala: raiz.escala; familia: raiz.familia; visible: !!raiz.actual.video
-                icono: "play"; texto: "Ver ejemplo"; onClic: raiz.ver(raiz.focoVivo) }
-        }
-        // (2-dic, la persona: «coloca abajo poner captions, ya que algunas plantillas no tienen y quisiera poner»)
-        // debajo, «Poner captions»: se guarda por plantilla (accion «captions»: estado «captions_plantillas») y el
-        // video armado lleva las frases del programa (armar_ref.captions_propios). La que ya trae los suyos (la
-        // Horizontal 1, o una con captions medidos) lo dice, sin poder pulsarse: no se pondrian dos veces.
-        Item {
-            id: filaCap
-            anchors.horizontalCenter: parent.horizontalCenter
-            visible: !!raiz.actual.hay
-            width: botonCap.implicitWidth; height: botonCap.implicitHeight
-            transform: Translate { id: deslizCap }
-            ParallelAnimation { id: entradaCap      // entra un poco despues de los dos de arriba
-                SequentialAnimation { PropertyAction { target: filaCap; property: "opacity"; value: 0 }
-                    PauseAnimation { duration: 90 }
-                    NumberAnimation { target: filaCap; property: "opacity"; to: 1; duration: 320; easing.type: Easing.OutCubic } }
-                SequentialAnimation { PropertyAction { target: deslizCap; property: "y"; value: raiz.px(12) }
-                    PauseAnimation { duration: 90 }
-                    NumberAnimation { target: deslizCap; property: "y"; to: 0; duration: 420; easing.type: Easing.OutQuint } } }
+                onClic: raiz.usar(raiz.pieK) }
+            Boton { escala: raiz.escala * 0.72; familia: raiz.familia; visible: !pie.sub && !!raiz.actual.video
+                icono: "play"; texto: "Ver ejemplo"; onClic: raiz.ver(raiz.pieK) }
+            // (2-dic, la persona: «coloca abajo poner captions, ya que algunas plantillas no tienen y quisiera poner»)
+            // se guarda por plantilla (accion «captions»: estado «captions_plantillas») y el video armado lleva las
+            // frases del programa. La que ya trae los suyos lo dice, sin poder pulsarse: no se pondrian dos veces.
             Boton {
                 id: botonCap
-                anchors.fill: parent
-                escala: raiz.escala; familia: raiz.familia
+                escala: raiz.escala * 0.72; familia: raiz.familia; visible: !pie.sub && !!raiz.actual.hay
                 readonly property bool trae: !!raiz.actual.trae_captions
                 activo: !trae
                 principal: !trae && !!raiz.actual.captions
                 icono: trae || raiz.actual.captions ? "palomita" : "texto"
                 texto: trae ? "Trae sus captions" : (raiz.actual.captions ? "Con captions" : "Poner captions")
-                onClic: if (!trae) raiz.accion("captions", raiz.focoVivo === "p2" ? "p2" : raiz.focoVivo.slice(2))
+                onClic: if (!trae) raiz.accion("captions", raiz.pieK === "p2" ? "p2" : raiz.pieK.slice(2))
             }
-        }
-        // (1.9.1, la persona: «agrega la opción en Tráiler de speed ramp»; 1.9.35, «elimina eso»: ya no se ve, queda
-        // como este guardado —apagado de fabrica—)
-        Row {
-            visible: false
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: px(14)
-            Image { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width
-                source: "image://icono/rayo/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: "Speed ramp"; color: "#D5DDE0"
-                font.family: raiz.familia; font.pixelSize: px(24) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: "· rápido y cámara lenta en tomas de acción"; color: "#9DB0B6"
-                font.family: raiz.familia; font.pixelSize: px(21) }
-            Item { width: px(6); height: 1 }
-            Interruptor { anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala; si: !!raiz.d.speed_ramp
-                onCambiado: (si) => raiz.accion("speed_ramp", si) }
+            // en las de subir, «Elegir video». Se crea al llegar a ellas, ya con su tamaño: un boton blanco (principal)
+            // que cambia de ancho estando blanco —o que nace escondido y luego cambia la escala— deja su resplandor
+            // (el MultiEffect de Vidrio) con la textura del tamaño anterior, corrido a un lado. VISTO en la ventana y
+            // reproducido aparte: «En uso» → «Elegir video» en el mismo boton lo saca; uno recien creado, no.
+            Loader {
+                active: pie.sub; visible: active
+                sourceComponent: Boton { escala: raiz.escala * 0.72; familia: raiz.familia
+                    principal: true; icono: "carpeta"; texto: "Elegir video"
+                    onClic: raiz.subirYa(raiz.pieK) }
+            }
         }
     }
 
-    // ---------------------------------------------------------------- abajo al centro: tus plantillas y subir
-    Flickable {
-        id: tira
+    // ---------------------------------------------------------------- los puntos del carrusel (clic = ir)
+    Row {
+        id: puntos
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom; anchors.bottomMargin: px(64)
-        width: Math.min(filaMini.implicitWidth, raiz.width - 2 * raiz.margen); height: filaMini.implicitHeight
-        contentWidth: filaMini.implicitWidth; clip: true
-        flickableDirection: Flickable.HorizontalFlick; interactive: contentWidth > width
-        Row {
-            id: filaMini
-            spacing: px(18)
-            Repeater {
-                model: raiz.miniaturas
-                Mini { clave: modelData }
+        y: raiz.pantY + raiz.pantH + raiz.pieBase - raiz.px(58)
+        spacing: raiz.px(14)
+        opacity: raiz.sale(0.56); transform: Translate { y: raiz.px(18) * (1 - raiz.sale(0.56)) }
+        Repeater {
+            model: raiz.claves
+            Item {
+                id: pt
+                readonly property real w: raiz.peso(index)
+                readonly property bool mas: modelData.charAt(0) === "+"
+                readonly property real enc: zonaPt.containsMouse ? 1 : 0
+                width: mas ? raiz.px(22) : raiz.px(14) + raiz.px(44) * w; height: raiz.px(40)
+                Rectangle { visible: !pt.mas; anchors.centerIn: parent; width: parent.width; height: Math.max(3, raiz.px(6)); radius: height / 2
+                    color: "white"; opacity: Math.min(1, 0.28 + 0.72 * pt.w + 0.3 * pt.enc) }
+                Item { visible: pt.mas; anchors.centerIn: parent; width: raiz.px(18); height: width
+                    opacity: Math.min(1, 0.34 + 0.66 * pt.w + 0.3 * pt.enc)
+                    Rectangle { anchors.centerIn: parent; width: parent.width; height: Math.max(2, raiz.px(4)); radius: height / 2; color: "white" }
+                    Rectangle { anchors.centerIn: parent; height: parent.height; width: Math.max(2, raiz.px(4)); radius: width / 2; color: "white" } }
+                MouseArea { id: zonaPt; anchors.fill: parent; anchors.margins: -raiz.px(6); hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor; onClicked: raiz.foco = modelData }
             }
-            Subir { texto: "Tráiler
-1 a 3 min"; onClic: raiz.accion("agregar_plantilla", 0) }
-            Subir { texto: "Largo
-15 a 30 min"; onClic: raiz.accion("agregar_larga", 0) }
         }
     }
 
-    // ---------------------------------------------------------------- abajo: la barra de vidrio oscuro
-    Rectangle {
-        id: barra
-        // (1.9.33, la persona: «elimina eso») sin la barra de Música e Intro: quedan las de siempre (la música segun el
-        // tipo de evento y la intro Zoom)
-        visible: false
-        x: raiz.margen; width: raiz.width - 2 * raiz.margen
-        y: raiz.alto - height - px(36); height: filas.implicitHeight + px(56)
-        radius: px(40); color: Qt.rgba(5 / 255, 6 / 255, 7 / 255, 0.74)
-        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12)
-        Column {
-            id: filas
-            x: px(40); y: px(28); width: parent.width - px(80)
-            spacing: px(18)
-            // la musica
+    // ---------------------------------------------------------------- guardado, sin verse
+    // (1.9.33 y 1.9.35, la persona: «elimina eso») la barra de Música e Intro y el Speed ramp ya no se ven: quedan las
+    // de siempre (la música segun el tipo de evento, la intro Zoom, el speed ramp apagado). Aqui siguen enteros, sin
+    // crearse: con `guardados` vuelven.
+    property bool guardados: false
+    Loader {
+        active: raiz.guardados
+        sourceComponent: Component {
             Item {
-                width: parent.width; height: px(60)
-                Text { id: rotM; anchors.verticalCenter: parent.verticalCenter; text: "MÚSICA"; color: "#E2B04F"; width: px(150)
-                    font.family: raiz.familia; font.pixelSize: px(21); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
-                Flickable {
-                    x: rotM.width; y: -px(30); height: parent.height + px(30) + px(4)
-                    width: parent.width - rotM.width - escuchar.width - px(20)
-                    contentWidth: filaM.implicitWidth; clip: contentWidth > width; interactive: contentWidth > width
-                    flickableDirection: Flickable.HorizontalFlick
+                width: raiz.width; height: raiz.alto
+                // (1.9.1, la persona: «agrega la opción en Tráiler de speed ramp»; 1.9.35, «elimina eso»: ya no se ve, queda
+                // como este guardado —apagado de fabrica—)
                 Row {
-                    id: filaM
-                    y: px(30); height: px(60); spacing: px(12)
-                    Repeater {
-                        model: raiz.estilosL
-                        Chip {
-                            readonly property var info: raiz.info[modelData.toLowerCase()] || ["nota", "", "#2BD08C", "#0B4A3B"]
-                            elegida: raiz.d.estilo === index
-                            texto: modelData; icono: info[0]; pista: info[1]
-                            retraso: index * 30
-                            onElegir: raiz.accion("estilo", index)
-                            onDoble: raiz.accion("oir", index)
-                        }
-                    }
+                    y: raiz.alto - raiz.px(300)
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: px(14)
+                    Image { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width
+                        source: "image://icono/rayo/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Speed ramp"; color: "#D5DDE0"
+                        font.family: raiz.familia; font.pixelSize: px(24) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: "· rápido y cámara lenta en tomas de acción"; color: "#9DB0B6"
+                        font.family: raiz.familia; font.pixelSize: px(21) }
+                    Item { width: px(6); height: 1 }
+                    Interruptor { anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala; si: !!raiz.d.speed_ramp
+                        onCambiado: (si) => raiz.accion("speed_ramp", si) }
                 }
-                }
-                Row {
-                    id: escuchar
-                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
-                    Text { anchors.verticalCenter: parent.verticalCenter; color: "#9DB0B6"; text: "Escuchar"
-                        font.family: raiz.familia; font.pixelSize: px(23) }
-                    Redondo { anchors.verticalCenter: parent.verticalCenter; onClic: raiz.accion("oir", Math.max(0, raiz.d.estilo || 0)) }
-                }
-            }
-            Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.08) }
-            // la intro y el speed ramp
-            Item {
-                width: parent.width; height: px(60)
-                Text { id: rotI; anchors.verticalCenter: parent.verticalCenter; text: "INTRO"; color: "#E2B04F"; width: px(150)
-                    font.family: raiz.familia; font.pixelSize: px(21); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
-                Flickable {
-                    x: rotI.width; y: -px(30); height: parent.height + px(30) + px(4)
-                    width: parent.width - rotI.width
-                    contentWidth: filaI.implicitWidth; clip: contentWidth > width; interactive: contentWidth > width
-                    flickableDirection: Flickable.HorizontalFlick
-                Row {
-                    id: filaI
-                    y: px(30); height: px(60); spacing: px(12)
-                    Repeater {
-                        model: raiz.introsL
-                        Chip {
-                            id: pi
-                            readonly property string clave: modelData.toLowerCase()
-                            readonly property var ritmo: raiz.ritmos[clave] || [5, 5, 5, 5, 5, 5, 5, 5]
-                            elegida: raiz.d.intro === index
-                            texto: modelData
-                            pista: raiz.textosIntro[clave] || ""
-                            retraso: 180 + index * 30
-                            conVer: true
-                            onElegir: raiz.accion("intro", index)
-                            onDoble: raiz.accion("ver_intro", index)
-                            onVer: raiz.accion("ver_intro", index)
-                            // las 8 fotos de la intro como barritas a su ritmo; la que «suena» se ilumina
-                            Row {
-                                id: barrasI
-                                parent: pi.contenido
-                                spacing: px(2)
-                                property int foco: 0
-                                Repeater {
-                                    model: 8
-                                    Rectangle {
-                                        width: Math.max(px(3), px(34) * (pi.ritmo[index] || 5) / 40); height: px(18); radius: px(2)
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        color: index === barrasI.foco && (pi.elegida || pi.encima) ? (pi.elegida ? "#0B0F10" : "#E2B04F")
-                                               : (pi.elegida ? Qt.rgba(11 / 255, 15 / 255, 16 / 255, 0.40) : Qt.rgba(1, 1, 1, 0.25))
-                                    }
-                                }
-                                Timer {
-                                    running: raiz.activa && pi.visible && (pi.elegida || pi.encima)
-                                    repeat: true
-                                    interval: Math.max(60, (pi.ritmo[barrasI.foco] || 5) * 1000 / 24 * 2)
-                                    onTriggered: barrasI.foco = (barrasI.foco + 1) % 8
+            Rectangle {
+                id: barra
+                // (1.9.33, la persona: «elimina eso») sin la barra de Música e Intro: quedan las de siempre (la música segun el
+                // tipo de evento y la intro Zoom)
+                x: raiz.margen; width: raiz.width - 2 * raiz.margen
+                y: raiz.alto - height - px(36); height: filas.implicitHeight + px(56)
+                radius: px(40); color: Qt.rgba(5 / 255, 6 / 255, 7 / 255, 0.74)
+                border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.12)
+                Column {
+                    id: filas
+                    x: px(40); y: px(28); width: parent.width - px(80)
+                    spacing: px(18)
+                    // la musica
+                    Item {
+                        width: parent.width; height: px(60)
+                        Text { id: rotM; anchors.verticalCenter: parent.verticalCenter; text: "MÚSICA"; color: "#E2B04F"; width: px(150)
+                            font.family: raiz.familia; font.pixelSize: px(21); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
+                        Flickable {
+                            x: rotM.width; y: -px(30); height: parent.height + px(30) + px(4)
+                            width: parent.width - rotM.width - escuchar.width - px(20)
+                            contentWidth: filaM.implicitWidth; clip: contentWidth > width; interactive: contentWidth > width
+                            flickableDirection: Flickable.HorizontalFlick
+                        Row {
+                            id: filaM
+                            y: px(30); height: px(60); spacing: px(12)
+                            Repeater {
+                                model: raiz.estilosL
+                                Chip {
+                                    readonly property var info: raiz.info[modelData.toLowerCase()] || ["nota", "", "#2BD08C", "#0B4A3B"]
+                                    elegida: raiz.d.estilo === index
+                                    texto: modelData; icono: info[0]; pista: info[1]
+                                    retraso: index * 30
+                                    onElegir: raiz.accion("estilo", index)
+                                    onDoble: raiz.accion("oir", index)
                                 }
                             }
                         }
+                        }
+                        Row {
+                            id: escuchar
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
+                            Text { anchors.verticalCenter: parent.verticalCenter; color: "#9DB0B6"; text: "Escuchar"
+                                font.family: raiz.familia; font.pixelSize: px(23) }
+                            Redondo { anchors.verticalCenter: parent.verticalCenter; onClic: raiz.accion("oir", Math.max(0, raiz.d.estilo || 0)) }
+                        }
+                    }
+                    Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.08) }
+                    // la intro y el speed ramp
+                    Item {
+                        width: parent.width; height: px(60)
+                        Text { id: rotI; anchors.verticalCenter: parent.verticalCenter; text: "INTRO"; color: "#E2B04F"; width: px(150)
+                            font.family: raiz.familia; font.pixelSize: px(21); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
+                        Flickable {
+                            x: rotI.width; y: -px(30); height: parent.height + px(30) + px(4)
+                            width: parent.width - rotI.width
+                            contentWidth: filaI.implicitWidth; clip: contentWidth > width; interactive: contentWidth > width
+                            flickableDirection: Flickable.HorizontalFlick
+                        Row {
+                            id: filaI
+                            y: px(30); height: px(60); spacing: px(12)
+                            Repeater {
+                                model: raiz.introsL
+                                Chip {
+                                    id: pi
+                                    readonly property string clave: modelData.toLowerCase()
+                                    readonly property var ritmo: raiz.ritmos[clave] || [5, 5, 5, 5, 5, 5, 5, 5]
+                                    elegida: raiz.d.intro === index
+                                    texto: modelData
+                                    pista: raiz.textosIntro[clave] || ""
+                                    retraso: 180 + index * 30
+                                    conVer: true
+                                    onElegir: raiz.accion("intro", index)
+                                    onDoble: raiz.accion("ver_intro", index)
+                                    onVer: raiz.accion("ver_intro", index)
+                                    // las 8 fotos de la intro como barritas a su ritmo; la que «suena» se ilumina
+                                    Row {
+                                        id: barrasI
+                                        parent: pi.contenido
+                                        spacing: px(2)
+                                        property int foco: 0
+                                        Repeater {
+                                            model: 8
+                                            Rectangle {
+                                                width: Math.max(px(3), px(34) * (pi.ritmo[index] || 5) / 40); height: px(18); radius: px(2)
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                color: index === barrasI.foco && (pi.elegida || pi.encima) ? (pi.elegida ? "#0B0F10" : "#E2B04F")
+                                                       : (pi.elegida ? Qt.rgba(11 / 255, 15 / 255, 16 / 255, 0.40) : Qt.rgba(1, 1, 1, 0.25))
+                                            }
+                                        }
+                                        Timer {
+                                            running: raiz.activa && pi.visible && (pi.elegida || pi.encima)
+                                            repeat: true
+                                            interval: Math.max(60, (pi.ritmo[barrasI.foco] || 5) * 1000 / 24 * 2)
+                                            onTriggered: barrasI.foco = (barrasI.foco + 1) % 8
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        }
                     }
                 }
-                }
+            }
             }
         }
     }
@@ -377,70 +480,143 @@ Item {
     // (26-nov) soltar un video en la pagina = subirlo como plantilla de tráiler
     DropArea {
         anchors.fill: parent
-        onDropped: (drop) => { if (drop.hasUrls) { raiz.soltado(drop.urls); drop.accept() } }
+        onDropped: (drop) => { if (drop.hasUrls) { raiz.esperaNueva = true; raiz.soltado(drop.urls); drop.accept() } }
     }
 
-    component Seccion: Row {
-        property string texto: ""
-        property string icono: ""
-        spacing: px(18)
-        // (1.7.8, auditoria) rotulo de seccion: mas chico que los titulos, en versalitas doradas
-        Image { anchors.verticalCenter: parent.verticalCenter; width: px(34); height: width
-            source: "image://icono/" + parent.icono + "/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: parent.texto; color: "#E2B04F"
-            font.family: raiz.familia; font.pixelSize: px(30); font.weight: Font.DemiBold
-            font.capitalization: Font.AllUppercase; font.letterSpacing: px(4) }
-    }
-
-    // ------------------------------------------------------------------ (1.9.29) una miniatura de la tira
-    component Mini: Item {
-        id: m
+    // ------------------------------------------------------------------ (6-dic) una pantalla del carrusel
+    // dd = cuanto le falta para el centro (0 = es la que se mira): de ahi su sitio, su tamaño (la vecina, al 60 %) y lo
+    // que se oscurece. Clic en una vecina = mirarla; doble clic = ver su ejemplo; en las de subir, clic = elegir video.
+    component Pantalla: Item {
+        id: c
         property string clave: ""
+        property int i: 0
         readonly property var dat: raiz.dato(clave)
-        readonly property bool mirada: raiz.focoVivo === clave
-        width: px(200); height: px(112) + px(34)
-        opacity: dat.hay ? 1 : 0.45
-        Rectangle {
-            id: marcoM
-            width: parent.width; height: px(112); radius: px(16); color: "#101418"; clip: true
-            border.width: m.dat.usada ? px(4) : (m.mirada ? px(3) : 1)
-            border.color: m.dat.usada ? "#FFFFFF" : (m.mirada ? "white" : Qt.rgba(1, 1, 1, 0.20))
-            Behavior on border.color { ColorAnimation { duration: 200 } }
-            Image { anchors.fill: parent; anchors.margins: parent.border.width; source: m.dat.portada || ""; asynchronous: true
-                fillMode: Image.PreserveAspectCrop; sourceSize.width: 400 }
-            Image { anchors.centerIn: parent; visible: !m.dat.portada; width: px(44); height: width
-                source: "image://icono/claqueta/9DB0B6/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-            scale: zonaMi.pressed ? 0.95 : (zonaMi.containsMouse && !m.mirada ? 1.04 : 1)
-            Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        readonly property bool subir: clave.charAt(0) === "+"
+        readonly property real dd: i - raiz.pos - raiz.tope
+        readonly property real ad: Math.abs(dd)
+        readonly property real a: Math.min(1, ad)
+        readonly property real e: raiz.sale(0.08 + 0.09 * Math.min(4, Math.abs(i - raiz.indice)))
+        readonly property bool centro: i === raiz.indice
+        property real enc: zonaC.containsMouse && (!centro || subir) ? 1 : 0
+        // (6-dic, VISTO en la ventana: la portada de la Horizontal 2 trae las franjas negras del cine y la pantalla salia
+        // con dos bandas) cuanto hay que acercar la portada para que sus franjas queden fuera: lo mide `lupa`
+        property real zoom: 1
+        property bool medida: false
+        readonly property bool cerca: ad < 2.6          // solo se miden las que estan por verse (cargar la portada cuesta)
+        onCercaChanged: lupa.mirar()
+        Behavior on enc { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        width: raiz.pantW; height: raiz.pantH
+        x: Math.round((raiz.width - width) / 2) + (dd < 0 ? -1 : 1) * (a * 0.722 + Math.max(0, ad - 1) * 0.467) * width
+           + raiz.px(220) * (1 - e)
+        y: raiz.pantY
+        z: 10 - ad
+        scale: 1 - 0.40 * a + 0.02 * enc
+        // (VISTO en una ventana chica: de la segunda vecina asomaban 2 puntos de su esquina) solo se pinta si asoma de verdad
+        readonly property real orilla: x + width * (1 - scale) / 2
+        readonly property bool asoma: orilla < raiz.width - raiz.px(36) && orilla + width * scale > raiz.px(36)
+        opacity: e * (1 - 0.45 * Math.max(0, Math.min(1, ad - 1)))
+        visible: ad < 3.5 && e > 0 && asoma
+        // el marco
+        Rectangle { anchors.fill: parent; anchors.margins: -1; radius: raiz.radio + 1; color: "#0B0D0E"
+            border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10 + 0.25 * c.enc) }
+        // la portada, con las esquinas redondas
+        Item {
+            anchors.fill: parent; visible: !c.subir
+            opacity: img.status === Image.Ready && c.medida ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            layer.enabled: visible; layer.smooth: true
+            layer.effect: MultiEffect { maskEnabled: true; maskSource: mascP; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+            Image { id: img; anchors.fill: parent; source: c.subir ? "" : (c.dat.portada || ""); asynchronous: true
+                fillMode: Image.PreserveAspectCrop; sourceSize.width: 1280; opacity: c.dat.hay ? 1 : 0.45
+                scale: c.zoom }
         }
-        Text { y: px(118); width: parent.width; text: m.dat.titulo || ""; elide: Text.ElideRight
-            color: m.dat.usada ? "#FFFFFF" : (m.mirada ? "white" : "#C9D6DA")
-            font.family: raiz.familia; font.pixelSize: px(22); font.weight: m.mirada ? Font.DemiBold : Font.Normal }
-        MouseArea { id: zonaMi; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: raiz.foco = m.clave
-            onDoubleClicked: raiz.ver(m.clave) }
-    }
-
-    // ------------------------------------------------------------------ (1.9.29) subir una plantilla (en la tira)
-    component Subir: Item {
-        id: sb
-        property string texto: ""
-        signal clic()
-        width: px(150); height: px(112)
-        Rectangle {
-            anchors.fill: parent; radius: px(16)
-            color: zonaSb.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.03)
-            Behavior on color { ColorAnimation { duration: 160 } }
-            border.width: px(2); border.color: Qt.rgba(1, 1, 1, zonaSb.containsMouse ? 0.45 : 0.25)
-            scale: zonaSb.pressed ? 0.95 : 1
-            Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Column { anchors.centerIn: parent; spacing: px(4)
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "+"; color: "#E2B04F"
-                    font.family: raiz.familia; font.pixelSize: px(40); font.weight: Font.Light }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: sb.texto; color: "#C9D6DA"
-                    horizontalAlignment: Text.AlignHCenter; font.family: raiz.familia; font.pixelSize: px(19) } }
+        // la portada en 16 x 90 puntos, detras del marco (no se ve): cuenta los renglones negros de arriba y de abajo
+        Canvas {
+            id: lupa
+            z: -1; width: 16; height: 90; x: 2; y: 2
+            readonly property string url: c.subir ? "" : (c.dat.portada || "")
+            // (con la pagina escondida el lienzo aun no existe y lo pedido se perdia: se vuelve a pedir cuando ya esta)
+            property string hecha: ""               // la portada ya medida
+            onUrlChanged: { c.zoom = 1; hecha = ""; mirar() }
+            onAvailableChanged: mirar()
+            onImageLoaded: if (available) requestPaint()
+            function mirar() {
+                if (url === "") { c.zoom = 1; c.medida = true; return }
+                if (hecha === url) return
+                c.medida = false
+                if (!available || !c.cerca) return
+                // (si la imagen ya estaba cargada, loadImage no avisa con imageLoaded: se pinta ya)
+                if (!isImageLoaded(url) && !isImageError(url)) loadImage(url)
+                if (isImageLoaded(url)) requestPaint()
+            }
+            onPaint: {
+                if (url === "" || !isImageLoaded(url)) return
+                var ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                ctx.drawImage(url, 0, 0, width, height)
+                // (getImageData da puntos de PANTALLA: con Windows al 125 % el lienzo de 90 mide 112 y leyendo 90 nunca se
+                // llegaba a la franja de abajo; se piden de más y el alto de verdad es hasta donde hay imagen)
+                var alto = 300, p = ctx.getImageData(0, 0, 16, alto).data, n = 0
+                while (n < alto && p[n * 64 + 3] > 200) n++
+                function negro(y) {
+                    for (var x = 0; x < 16; x++) { var k = (y * 16 + x) * 4; if (p[k] > 12 || p[k + 1] > 12 || p[k + 2] > 12) return false }
+                    return true
+                }
+                var a = 0, b = 0, tope = Math.floor(n * 0.3)
+                while (a < tope && negro(a)) a++
+                while (b < tope && negro(n - 1 - b)) b++
+                var f = Math.min(a, b)              // franjas parejas arriba y abajo (una toma oscura no cuenta)
+                c.zoom = n >= 40 && f >= 0.03 * n && f < tope ? n / (n - 2 * (f + 1)) : 1
+                c.medida = true; hecha = url
+                unloadImage(url)                    // (la portada entera ya no hace falta aqui)
+            }
         }
-        MouseArea { id: zonaSb; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sb.clic() }
+        Timer { interval: 900; running: !c.medida && lupa.available && c.cerca; onTriggered: c.medida = true }      // (si no se pudo medir, sale igual)
+        Image { anchors.centerIn: parent; visible: !c.subir && !c.dat.portada; width: raiz.px(120); height: width; opacity: 0.6
+            source: "image://icono/claqueta/9DB0B6/" + width; sourceSize: Qt.size(width * 2, height * 2) }
+        // la vecina, mas oscura (se aclara con el raton encima)
+        Rectangle { anchors.fill: parent; radius: raiz.radio; color: "#050607"
+            opacity: 0.58 * c.a * (1 - 0.5 * c.enc); visible: !c.subir && opacity > 0.001 }
+        // «En uso», sobre la pantalla
+        Rectangle {
+            readonly property bool si: !c.subir && !!c.dat.usada
+            x: raiz.px(34); y: raiz.px(34); height: raiz.px(54); width: filaU.width + raiz.px(42); radius: height / 2
+            color: Qt.rgba(0.03, 0.035, 0.04, 0.72); border.width: 1; border.color: Qt.rgba(43 / 255, 208 / 255, 140 / 255, 0.55)
+            // (en la vecina de la derecha quedaba medio tapada por la del centro: ahi va un punto verde junto al nombre)
+            property real k: si ? 1 : 0
+            Behavior on k { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            opacity: k * (1 - c.a); scale: 0.8 + 0.2 * k; transformOrigin: Item.Left; visible: opacity > 0.001
+            Row { id: filaU; anchors.centerIn: parent; spacing: raiz.px(12)
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: raiz.px(12); height: width; radius: width / 2; color: "#2BD08C" }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: "En uso"; color: "#2BD08C"
+                    font.family: raiz.familia; font.pixelSize: raiz.px(24); font.weight: Font.Medium } }
+        }
+        // el nombre, en las vecinas (del lado que asoma), con su punto verde si es la que esta en uso
+        Row { id: nombreV; visible: !c.subir && c.a > 0.01; opacity: c.a; spacing: Math.round(c.height * 0.022)
+            x: c.dd > 0 ? Math.round(c.width * 0.167) : Math.round(c.width * 0.833) - width
+            anchors.bottom: parent.bottom; anchors.bottomMargin: Math.round(c.height * 0.05)
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; visible: !!c.dat.usada
+                width: Math.max(6, Math.round(c.height * 0.026)); height: width; radius: width / 2; color: "#2BD08C" }
+            Text { width: Math.min(implicitWidth, c.width * 0.5); elide: Text.ElideRight
+                text: c.dat.titulo || ""; color: "white"; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
+                font.family: raiz.familia; font.pixelSize: Math.max(12, Math.round(c.height * 0.062)); font.weight: Font.Light } }
+        // las de subir
+        Item { anchors.fill: parent; visible: c.subir; opacity: 1 - 0.4 * c.a
+            Rectangle { anchors.fill: parent; radius: raiz.radio; color: Qt.rgba(1, 1, 1, 0.03 + 0.05 * c.enc) }
+            Column { anchors.centerIn: parent; spacing: Math.round(c.height * 0.045)
+                Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: Math.round(c.height * 0.18); height: width; radius: width / 2
+                    color: "transparent"; border.width: Math.max(1, raiz.px(3)); border.color: Qt.rgba(1, 1, 1, 0.30 + 0.5 * c.enc)
+                    Rectangle { anchors.centerIn: parent; width: Math.round(parent.width * 0.36); height: Math.max(2, raiz.px(4)); radius: height / 2; color: "#E8EDEE" }
+                    Rectangle { anchors.centerIn: parent; height: Math.round(parent.width * 0.36); width: Math.max(2, raiz.px(4)); radius: width / 2; color: "#E8EDEE" } }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: c.dat.titulo || ""; color: "white"
+                    font.family: raiz.familia; font.pixelSize: Math.max(12, Math.round(c.height * 0.067)); font.weight: Font.Light }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: c.dat.corto || ""; color: "#9FADB2"
+                    font.family: raiz.familia; font.pixelSize: Math.max(10, Math.round(c.height * 0.043)) } }
+        }
+        MouseArea { id: zonaC; anchors.fill: parent; hoverEnabled: true
+            cursorShape: !c.centro || c.subir ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: { raiz.forceActiveFocus(); if (!c.centro) raiz.foco = c.clave; else if (c.subir) raiz.subirYa(c.clave) }
+            onDoubleClicked: if (!c.subir && c.dat.video) raiz.ver(c.clave) }
     }
 
     // ------------------------------------------------------------------ (1.9.29) el ▶ redondo de vidrio verde

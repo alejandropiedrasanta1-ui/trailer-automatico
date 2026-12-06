@@ -277,6 +277,82 @@ class _TurnoDaVinci:
         return False
 
 
+class _DaVinciAparte:
+    """(5-dic, la persona: «bajar los tiempos de entrega»; MEDIDO armando el 1 min de la boda 14-nov, 482 archivos) Con
+    la ventana de DaVinci A LA VISTA, cada clip que entra al media pool y cada metadato redibuja su panel: preparar el
+    media pool tarda 37 + 40 s y la línea queda en 124 s (y DaVinci se quedó sin contestar 20 s armando una plantilla);
+    con la ventana MINIMIZADA, 9 + 2 s y la línea en 49 s. Mientras el programa trabaja en DaVinci su ventana se
+    minimiza sin quitarle el sitio a nadie (una vez por ventana: si la persona la vuelve a abrir para mirar, se le
+    respeta) y al terminar vuelve a como estaba, sin ponerse delante. Solo Windows.
+    APAGADO DE FÁBRICA (solo con `TRAILER_DAVINCI_APARTE=1`): la única vez que se probó dentro del programa (19:06, 1 min
+    + BODA 1-3) el media pool sí fue rápido (10 + 2 s), pero el estabilizador propio tardó 72 s en 3 planos, DaVinci dejó
+    de contestar 21 s, el vigilante lo cerró y el armado ya no se recuperó (DaVinci quedó SIN ventana y sin terminar; tres
+    reintentos de 3 min). Minimizado a mano ANTES de armar (19:01) fue todo bien. No se sabe aún si fue minimizarlo en
+    marcha, minimizar el DaVinci recién reabierto o casualidad: no se enciende hasta probarlo más."""
+
+    def __init__(self, log):
+        self.log, self.vistas, self.hechas = log, [], []      # hechas: las que minimizó el programa (esas vuelven)
+        self._fin = threading.Event()
+        self._hilo = None
+
+    @staticmethod
+    def _ventanas(u):
+        import ctypes
+        from ctypes import wintypes
+        halladas = []
+
+        def ver(h, _):
+            if u.IsWindowVisible(h):
+                t = ctypes.create_unicode_buffer(200)
+                u.GetWindowTextW(h, t, 200)
+                if t.value.startswith("DaVinci Resolve") and " - " in t.value:      # la principal, con su proyecto
+                    halladas.append(h)
+            return True
+        u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(ver), 0)
+        return halladas
+
+    def _mirar(self, u):
+        while True:                                   # también la que se abra después (o tras reiniciar DaVinci)
+            try:
+                for h in self._ventanas(u):
+                    if h not in self.vistas:
+                        self.vistas.append(h)
+                        if not u.IsIconic(h):
+                            u.ShowWindow(h, 7)        # SW_SHOWMINNOACTIVE: minimizada, sin quitar el foco
+                            self.hechas.append(h)
+                            if len(self.hechas) == 1:
+                                self.log("DaVinci queda minimizado mientras se trabaja (a la vista redibuja cada clip "
+                                         "y tarda el doble); al terminar vuelve a su sitio.")
+            except Exception:
+                pass
+            if self._fin.wait(2.0):
+                return
+
+    def __enter__(self):
+        if os.name == "nt" and os.environ.get("TRAILER_DAVINCI_APARTE") == "1":
+            try:
+                import ctypes
+                self._u = ctypes.windll.user32
+                self._hilo = threading.Thread(target=self._mirar, args=(self._u,), daemon=True, name="davinci-aparte")
+                self._hilo.start()
+            except Exception:
+                self._hilo = None
+        return self
+
+    def __exit__(self, *_):
+        if self._hilo is None:
+            return False
+        self._fin.set()
+        self._hilo.join(3)
+        for h in self.hechas:
+            try:
+                if self._u.IsWindow(h) and self._u.IsIconic(h):
+                    self._u.ShowWindow(h, 4)          # SW_SHOWNOACTIVATE: como estaba (también maximizada), sin activarla
+            except Exception:
+                pass
+        return False
+
+
 def _con_turno(que):
     """Decorador: la función entera (log, ...) corre con el turno de DaVinci."""
     def deco(fn):
@@ -284,7 +360,8 @@ def _con_turno(que):
 
         @functools.wraps(fn)
         def envuelta(log, *a, **k):
-            with _TurnoDaVinci(log, "%s%s" % (que, " de %s" % k["evento"] if k.get("evento") else "")):
+            with _TurnoDaVinci(log, "%s%s" % (que, " de %s" % k["evento"] if k.get("evento") else "")), \
+                    _DaVinciAparte(log):
                 return fn(log, *a, **k)
         return envuelta
     return deco
@@ -2914,6 +2991,16 @@ def abrir_video_editable(log, video, evento=None):
     return video
 
 
+def _calidad_editado(project, lineas, log):
+    """(5-dic) «Renderizar lo editado» sale con lo que Ajustes diga HOY de Optical Flow y Super Scale (calidad.py)."""
+    try:
+        import calidad
+        if lineas:
+            calidad.poner(project, lineas, log)
+    except Exception as ex:
+        log("Aviso: no se pudo poner la calidad de DaVinci (%s)" % ex)
+
+
 def renderizar_videos_editados(log, evento, videos, paso=lambda pct, texto: None):
     """Saca cada video desde SU proyecto (lo retocado ahi) a VIDEO TERMINADO, lo termina como siempre (audio a -14
     LUFS, revision, MP4 las plantillas) y actualiza su .drp. Devuelve [(linea, ok, ruta)]."""
@@ -2925,6 +3012,7 @@ def renderizar_videos_editados(log, evento, videos, paso=lambda pct, texto: None
             with CANDADO:
                 resolve = conectar_resolve(log, quedarse=True)
                 p, tl = abrir_proyecto_video(resolve, evento, video, log)
+                _calidad_editado(p, [tl] if tl is not None else [], log)
                 if tl is None or not encolar_render(p, tl, evento):
                     log("AVISO: %s no se pudo poner en la cola de render." % video)
                     continue
@@ -3008,6 +3096,7 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
                 raise RuntimeError("No hay espacio para renderizar: quedan %.1f GB libres y hacen falta unos %.1f GB."
                                    % (libre, necesita))
             log("== Renderizando lo editado (sin volver a armar) ==")
+            _calidad_editado(project, lineas, log)
             etiquetas = []
             for tl in lineas:
                 if encolar_render(project, tl, evento):
@@ -3033,7 +3122,7 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
 
 
 def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, nuevos=None, plantillas=0,
-                   aprendido=True):
+                   aprendido=True, est=None):
     """(1.5.7, la persona: «que me diga en cuánto tiempo va a estar listo») Cuanto tarda cada paso de la fila de la
     pantalla de trabajo (analizar, ia, armar, render, master, revisar), aproximado, medido en la boda del 7-nov (73
     videos, 29 GB, las 4 versiones y el vertical de 1 min: analisis 7 min, IA 5, armado 9, render 25, masterizado y
@@ -3060,7 +3149,8 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
     if render:
         dur = sum(SEGUNDOS.get(v, 60) for v in versiones) + sum(SEGUNDOS.get(v, 60) for v in verticales)
         n = len(versiones) + len(verticales)
-        p["render"] = dur * RENDER_POR_S + n * RENDER_POR_VIDEO
+        dur_v = sum(SEGUNDOS.get(v, 60) for v in verticales)
+        p["render"] = (dur * RENDER_POR_S + n * RENDER_POR_VIDEO) * _factor_calidad(est, dur_v / dur if dur else 0.0)
         # (2-dic) «Masterizar» lleva tambien lo de despues del render: revision con IA, proxies y plantillas de DaVinci
         # (.drp): 216 s con 2 videos y 57 tomas. «Revisar» es la revision ANTES del render: ~10 s por linea (MEDIDO)
         p["master"] = n * 10 + dur * 0.05 + n * 45 + n_videos * 1.5 + gb * 8.0 * parte_nueva
@@ -3088,6 +3178,16 @@ def duracion_version(etiqueta):
     return int(m.group(1)) * 60 if m else DURACION_PLANTILLA
 
 
+def _factor_calidad(est=None, parte_vertical=0.0):
+    """(5-dic) Optical Flow y Super Scale x2 (Ajustes) alargan el render: lo estimado lo cuenta (calidad.factor_render).
+    El Super Scale solo trabaja donde la toma sale agrandada: lo 9:16 (parte_vertical) y la entrega en 4K."""
+    try:
+        import calidad
+        return calidad.factor_render(est, parte_vertical)
+    except Exception:
+        return 1.0
+
+
 def estimar_render(etiquetas, aprendido=True):
     """(2-dic, la persona: «baja los tiempos»; VISTO: «Renderizar lo editado» de 3 videos se estimaba con las versiones
     marcadas en la ventana, no con los videos que salian) {render, master} de ESOS videos, por lo que dura cada uno,
@@ -3095,7 +3195,9 @@ def estimar_render(etiquetas, aprendido=True):
     etiquetas = list(etiquetas or [])
     dur = sum(duracion_version(e) for e in etiquetas)
     n = len(etiquetas)
-    p = {"render": dur * RENDER_POR_S + n * RENDER_POR_VIDEO, "master": n * 55 + dur * 0.05}
+    dur_v = sum(duracion_version(e) for e in etiquetas if str(e).upper().startswith("VERTICAL"))
+    p = {"render": (dur * RENDER_POR_S + n * RENDER_POR_VIDEO) * _factor_calidad(None, dur_v / dur if dur else 0.0),
+         "master": n * 55 + dur * 0.05}
     if aprendido:
         f = factores_tiempo()
         p = {k: v * f.get(k, 1.0) for k, v in p.items()}
@@ -4273,6 +4375,11 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
             revision_previa.revisar(evento, etiquetas, log)
         except Exception as ex:
             log("Aviso: la revisión antes del render no se hizo (%s)" % ex)
+        try:                                     # (5-dic) Ajustes > «Optical Flow» y «Super Scale x2» (armado/calidad.py),
+            import calidad                       # DESPUÉS de la revisión: con Super Scale cada cuadro tarda el triple
+            calidad.aplicar(evento, etiquetas, log)
+        except Exception as ex:
+            log("Aviso: no se pudo poner la calidad de DaVinci (Optical Flow / Super Scale): %s" % ex)
         _anotar(etapa="renderizando" if render else "terminando", armado_listo=True)
         salida = {"evento": evento, "videos": [], "carpeta": rutas.carpeta_terminado(evento) if evento else rutas.SALIDA,
                   "avisos": avisos}

@@ -423,6 +423,28 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                     en_post[j["TimelineName"]] = post.submit(terminar, j["TimelineName"], ruta)
 
         def correr(cuales):
+            """Renderiza esos trabajos y espera. False si DaVinci no pudo ni empezar. (5-dic) Con «Super Scale x2
+            Enhanced» encendido va por TANDAS (calidad.tandas): el Super Scale es del clip y lo comparten todas las
+            líneas, así que cada línea se renderiza con las tomas como ELLA las necesita (la horizontal de 1080, punto
+            por punto y a su velocidad de siempre; la vertical, con sus tomas agrandadas mejoradas)."""
+            cuales = list(cuales)
+            try:
+                import calidad
+                partes = calidad.tandas(p, [j for j in jobs if j["JobId"] in cuales], log)
+            except Exception as ex:
+                log("Aviso: no se pudo repartir el Super Scale por línea (%s): el render sale como está." % ex)
+                partes = [(cuales, None)]
+            alguno = False
+            for ids_t, preparar in partes:
+                if preparar is not None:
+                    try:
+                        preparar()
+                    except Exception as ex:
+                        log("Aviso: no se pudo preparar el Super Scale de esta tanda (%s)." % ex)
+                alguno = _correr_tanda(ids_t) or alguno
+            return alguno
+
+        def _correr_tanda(cuales):
             """Renderiza esos trabajos y espera. False si DaVinci no pudo ni empezar."""
             try:                                  # (4-dic, revisión) los proxies lanzados tras un render anterior
                 import editable                   # acaban antes: mientras se renderiza, solo DaVinci

@@ -655,7 +655,7 @@ HERRAMIENTAS = [
     {"name": "videos", "description": "Los videos terminados del evento actual (ruta y tamaño) y los que se pueden "
      "abrir en DaVinci o renderizar de nuevo («editables»).", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "ajustes", "description": "Lee todos los ajustes: interruptores (igualar, ruido, nitidez, vert, datos, 4k, "
-     "rescate, proxies, cache, liberar, api), nivel de ruido, voz original por versión, duraciones elegidas, datos del "
+     "rescate, flujo = Optical Flow, super = Super Scale x2 Enhanced solo en las tomas que salen agrandadas, proxies, cache, liberar, api), nivel de ruido, voz original por versión, duraciones elegidas, datos del "
      "evento y modo horizontal.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cambiar_ajustes", "description": "Cambia ajustes como en la ventana (no con un trabajo en marcha). "
      "Ejemplo: {\"interruptores\": {\"4k\": true, \"nitidez\": false}, \"ruido\": 60, \"voz\": {\"15min\": true}, "

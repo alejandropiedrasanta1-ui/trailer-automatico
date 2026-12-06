@@ -1047,6 +1047,11 @@ def _por_drt(resolve, evento, lineas, log=print):
                     except Exception as ex:
                         vacias = []
                         log("Aviso: no se pudieron ordenar las pistas de %s (%s)." % (video, ex))
+                    try:                              # (5-dic) el Super Scale es del clip y llega aquí como lo dejó el
+                        import calidad                # ÚLTIMO render (el vertical): en SU proyecto cada video queda con
+                        calidad.ajustar_linea(nt)     # las tomas como ESA línea las necesita
+                    except Exception as ex:
+                        log("Aviso: no se pudo dejar el Super Scale de %s como su línea lo pide (%s)." % (video, ex))
                     t_ord = time.time()
                     try:
                         proxies_y_cache(p, lambda m: None)     # los proxies ya hechos y la cache de render
