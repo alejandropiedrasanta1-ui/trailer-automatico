@@ -34,6 +34,16 @@ HORAS = {"MAQUILLAJE": (11, 0, 100), "IGLESIA": (15, 0, 80), "FIESTA": (18, 40, 
 FUENTES = ("testsrc2", "mandelbrot", "smptebars", "rgbtestsrc", "testsrc", "yuvtestsrc")
 
 
+def _contar_archivos(carpeta):
+    """(7-dic) Los archivos de la carpeta del evento, sin la carpeta oculta del programa (.trailer: el analisis de
+    cada carpeta y el respaldo de los metadatos, metadatos.RESPALDO, desde el 17/18-nov): lo de la persona."""
+    n = 0
+    for _, ds, fs in os.walk(carpeta):
+        ds[:] = [d for d in ds if d != ".trailer"]
+        n += len(fs)
+    return n
+
+
 def _hora(momento, k, n):
     h, m, largo = HORAS[momento]
     return datetime.datetime.combine(DIA, datetime.time(h, m)) + datetime.timedelta(minutes=largo * (k + 0.5) / n)
@@ -164,7 +174,7 @@ class Guion:
     def __init__(self, ventana, app, carpeta, salida):
         from PySide6.QtCore import QTimer
         self.w, self.app, self.carpeta, self.salida = ventana, app, carpeta, salida
-        self._archivos_antes = sum(len(fs) for _, _, fs in os.walk(carpeta))     # al final: no se borro nada
+        self._archivos_antes = _contar_archivos(carpeta)     # al final: no se borro nada
         os.makedirs(salida, exist_ok=True)
         self.lineas, self.mal = [], 0
         self.etapa, self.t0, self.t_etapa = "inicio", time.time(), time.time()
@@ -363,7 +373,7 @@ class Guion:
             self.ok("renombrados en su carpeta con tipo y momento: %d (p. ej. «%s»)" % (len(renombres), sorted(bien_nombre)[0]))
         else:
             self.falla("renombrado: %d de %d con el nombre esperado" % (len(bien_nombre), len(renombres)))
-        ahora = sum(len(fs) for _, _, fs in os.walk(self.carpeta))
+        ahora = _contar_archivos(self.carpeta)
         if ahora == getattr(self, "_archivos_antes", ahora):
             self.ok("no se borro ningun archivo de la carpeta del evento (%d)" % ahora)
         else:
@@ -401,9 +411,13 @@ class Guion:
             vert = nombres.get(self.esperado.get("vertical")) or {}
             dicho = []
             rep = motor.plan_previo(j, lambda m: dicho.append(str(m)), formato="vertical")
-            if vert and not vert.get("horizontal", True) and not (rep or {}).get("versiones") \
-                    and "vertical" in " ".join(dicho).lower():
-                self.ok("formato vertical: reconoce el video vertical y avisa que con ese solo no alcanza")
+            # (7-dic) desde la 1.9.1 el vertical usa tambien lo horizontal recortado a lo importante: con un solo
+            # video vertical ya arma el VERTICAL 1 min (y avisa de lo que no alcanza)
+            versiones_v = [rutas.etiqueta_de(v["timeline"]) for v in (rep or {}).get("versiones", [])]
+            if vert and not vert.get("horizontal", True) and "VERTICAL 1min" in versiones_v \
+                    and "recortad" in " ".join(dicho).lower():
+                self.ok("formato vertical: reconoce el video vertical y arma %s con lo horizontal recortado"
+                        % ", ".join(versiones_v))
             else:
                 self.falla("formato vertical: %s | %s" % (vert.get("horizontal"), " ".join(dicho)[:160]))
             for i in items:                     # y con todo el video en vertical, arma las mismas duraciones

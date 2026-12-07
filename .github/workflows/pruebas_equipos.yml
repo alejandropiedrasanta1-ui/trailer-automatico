@@ -1,7 +1,7 @@
 # Tráiler automático · CINEMA PRODUCTIONS
 # Prueba los instaladores PUBLICADOS (trailer-automatico-releases) en varios equipos de GitHub: Windows Server 2022 y 2025,
-# Windows 11 ARM (el programa x64 emulado), Mac Apple Silicon (macOS 15 y 26), Mac Intel y el de Intel en una Mac con chip
-# Apple (Rosetta). En cada uno: instalar, abrir, autoprueba, actualizaciones, instalador con ventana y desinstalar.
+# Windows 11 ARM (el programa x64 emulado) y Mac Apple Silicon (macOS 15 y 26; Intel ya no se compila, 7-dic). En cada
+# uno: instalar, abrir, autoprueba, actualizaciones, instalador con ventana y desinstalar.
 # Actions > "Pruebas en varios equipos" > Run workflow. Resultados, registros y capturas en "Artifacts".
 name: Pruebas en varios equipos
 on:
@@ -36,12 +36,6 @@ jobs:
           - nombre: macos26-AppleSilicon
             runner: macos-26
             dmg: AppleSilicon
-          - nombre: macos15-Intel
-            runner: macos-15-intel
-            dmg: Intel
-          - nombre: macos15-Intel-en-Rosetta
-            runner: macos-15
-            dmg: Intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:

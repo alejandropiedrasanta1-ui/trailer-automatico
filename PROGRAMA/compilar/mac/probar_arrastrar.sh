@@ -254,7 +254,8 @@ else
     falla "no se reemplazo la app (codigo $COD): $(tail -2 "$SAL/instalar_dmg.txt" | tr '\n' ' ' | cut -c1-200)"
 fi
 [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && ok "no quedaron copias a medias" || falla "quedaron restos (.nuevo / .viejo)"
-"$BIN" --tarea verificar "$SAL/autoprueba_reemplazada.txt" >/dev/null 2>&1
+SIN_M=0; [ $COMPLETO = 1 ] || SIN_M=1      # (7-dic) el publico no trae musica: como en probar_instalacion.sh
+TRAILER_SIN_MUSICA=$SIN_M "$BIN" --tarea verificar "$SAL/autoprueba_reemplazada.txt" >/dev/null 2>&1
 case "$(tail -1 "$SAL/autoprueba_reemplazada.txt" 2>/dev/null)" in OK*) ok "la app reemplazada arranca (autoprueba completa)" ;; *) falla "la app reemplazada no pasa la autoprueba" ;; esac
 [ $COMPLETO = 1 ] && { N2=$(ls /Users/Shared/TrailerAutomatico/audio 2>/dev/null | wc -l | tr -d ' '); [ "$N2" -ge 15 ] && ok "la musica sigue despues de reemplazar ($N2)" || falla "se perdio la musica ($N2)"; }
 
