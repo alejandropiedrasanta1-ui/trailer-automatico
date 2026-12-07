@@ -3562,6 +3562,22 @@ def preanalizar(log=print):
         CANDADO.release()
 
 
+_REPASO = {"id": None}                       # (7-dic) el armado que ya enseñó su repaso del material (am.repaso)
+
+
+def _repaso_caras(analisis, log, tipo_evento="xv"):
+    """(7-dic) Unas fotos de la festejada con todas sus caras en la pantalla de trabajo (caras.repaso), en un hilo:
+    leer las caras de 3 fotos tarda ~2 s y el armado no las espera."""
+    def correr():
+        try:
+            import caras
+            quien = {"boda": "los novios", "xv": "la festejada"}.get(tipo_evento, "la persona festejada")
+            caras.repaso(analisis.get("items") or [], log, quien=quien, protas=2 if tipo_evento == "boda" else 1)
+        except Exception:
+            pass
+    threading.Thread(target=correr, daemon=True, name="repaso_caras").start()
+
+
 def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", frase="", tipo_evento="xv",
           ruido=None, igualar=True, voz=None, verticales=True, formato="horizontal", solo_analisis=False):
     """Analiza el material y lo arma en las plantillas. Devuelve el reporte.
@@ -3592,6 +3608,17 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
                 return None
             if not (seco or solo_analisis):
                 adelantar_resolve(log)            # el análisis ya está: DaVinci abre mientras se ordena y se planea
+                # (7-dic, la persona: «pule más las animaciones de analizar ya que no es igual al ejemplo») todo venía
+                # ya analizado: unas fichas reales pasan en grande por la pantalla (una vez por armado, no en el vertical)
+                if _REPASO.get("id") != getattr(rutas, "_armado_id", None):
+                    _REPASO["id"] = getattr(rutas, "_armado_id", None)
+                    try:
+                        if not am.MEDIDOS.get("n"):
+                            am.repaso(analisis, log)
+                            am.repaso_ia(analisis, log)    # lo que la IA ya dijo de unas tomas («IA y oído»)
+                        _repaso_caras(analisis, log, tipo_evento)
+                    except Exception as ex:
+                        log("Aviso: no se pudo repasar el material en pantalla (%s)" % ex)
             otra = False
             if not seco:                      # (1.5.7) nombres con tipo y momento, en su carpeta; capturas si no hay fotos
                 otra = bool(renombrar_material(analisis, log))   # ya medido: la pasada de abajo ordena con los nombres nuevos

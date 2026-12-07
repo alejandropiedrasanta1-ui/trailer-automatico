@@ -6800,7 +6800,7 @@ def app():
                 if jpg and self.trabajo_qml is not None and archivo not in self._fotos_n:
                     self._fotos_t = (self._fotos_t + [jpg])[-400:]
                     self._fotos_n = (self._fotos_n + [archivo])[-400:]
-                    self.trabajo_qml.poner_fotos(self._fotos_t, self._fotos_n)
+                    self.trabajo_qml.poner_fotos(self._fotos_t, self._fotos_n, getattr(self, "_notas_muro", None))
                 cola = getattr(self, "_mini_cola", None) or []
                 if cola:                              # (5-dic) la más nueva primero: es la que se ve en grande
                     self._mini_cola = cola[:-1]
@@ -6819,11 +6819,16 @@ def app():
                 # el material de ESTE evento (las carpetas soltadas, donde están); antes se leia material.json, que
                 # puede ser del evento anterior. Del analisis solo se toma lo que descarto
                 items = [(r, t) for t, r in analizar_material.listar(motor.BASE)]
+                medidos = {}
                 try:
                     with open(os.path.join(rutas.ANALISIS, "material.json"), encoding="utf-8") as f:
-                        fuera = {os.path.normcase(i["ruta"]) for i in json.load(f).get("items") or []
-                                 if i.get("ruta") and i.get("descartar")}
+                        todos = json.load(f).get("items") or []
+                    fuera = {os.path.normcase(i["ruta"]) for i in todos if i.get("ruta") and i.get("descartar")}
                     items = [x for x in items if os.path.normcase(x[0]) not in fuera] or items
+                    # (7-dic) lo ya medido de ESTE material (por su ruta): la nitidez de cada tesela del muro
+                    estos = {os.path.normcase(r) for r, _ in items}
+                    medidos = {os.path.normcase(i["ruta"]): i for i in todos
+                               if i.get("ruta") and os.path.normcase(i["ruta"]) in estos and not i.get("error")}
                 except Exception:
                     pass
                 fotos = [x for x in items if x[1] == "foto"]
@@ -6836,14 +6841,24 @@ def app():
                 res = miniaturas.varias([(r, t, None) for r, t in elegidos], hilos=2)
                 orden = [(res[r], os.path.basename(r)) for r, _ in elegidos if r in res]
                 orden = orden[::2] + orden[1::2]           # fotos y videos mezclados
-                return [a for a, _ in orden], [b for _, b in orden], {os.path.basename(r): (r, t) for r, t in items}
+                notas = {}
+                if medidos:
+                    med = analizar_material.mediana_fotos(list(medidos.values()))
+                    for r, _ in elegidos:
+                        d = medidos.get(os.path.normcase(r))
+                        v = analizar_material.nitidez_pct(d, med) if d else None
+                        if v is not None:
+                            notas[os.path.basename(r)] = v
+                return ([a for a, _ in orden], [b for _, b in orden], {os.path.basename(r): (r, t) for r, t in items},
+                        notas)
 
             def listo(res, error):
                 if error is None and res:
                     self._rutas_mat = res[2]               # (3-dic) para la miniatura de cada archivo que se analiza
                     self._fotos_t, self._fotos_n = list(res[0]), list(res[1])
+                    self._notas_muro = dict(res[3])
                     if res[0] and self.trabajo_qml is not None:
-                        self.trabajo_qml.poner_fotos(res[0], res[1])
+                        self.trabajo_qml.poner_fotos(res[0], res[1], res[3])
             qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
 
         def _poner_prog(self, f):
@@ -7194,6 +7209,20 @@ def app():
                             "texto": a.group(4)[:140]}
                 self._miniatura_de(a.group(3))               # (3-dic) SU miniatura, nunca la de otra toma
                 cambio = True
+            # (7-dic, la persona: «no es igual al ejemplo») las caras de una foto (caras.repaso): sus cajas de 0 a 1, cuál
+            # es la festejada y en cuántas fotos sale; la página la enseña en modo «caras» con sus recuadros
+            a = None if cambio else re.match(r"^caras (.+?) \| (\{.*\})$", s)
+            if a:
+                import json
+                try:
+                    dato = json.loads(a.group(2))
+                except ValueError:
+                    dato = None
+                if isinstance(dato, dict) and isinstance(dato.get("c"), list):
+                    ev["n_caras"] = ev.get("n_caras", 0) + 1
+                    ev["caras"] = dict(dato, id=ev["n_caras"], archivo=a.group(1).strip()[:80])
+                    self._miniatura_de(ev["caras"]["archivo"])
+                    cambio = True
             # (2-dic, la persona: «no sé qué está haciendo») el archivo que el análisis revisa ahora («  12/65  X.MP4»)
             a = None if cambio else re.match(r"^(\d+)/(\d+)\s+(\S.*)$", s)
             if a and int(a.group(2)) > 0 and (" | " in a.group(3) or re.search(r"\.\w{2,4}$", a.group(3).strip())):
@@ -7201,7 +7230,7 @@ def app():
                 # (3-dic) «12/65  X.MP4 | 1920x1080 · 30p · 0:12 · iPhone · nítida 73 % · firme»: la ficha medida
                 archivo, _, ficha = a.group(3).partition(" | ")
                 ev["analiza"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": archivo.strip()[:80],
-                                 "ficha": ficha.strip()[:120]}
+                                 "ficha": ficha.strip()[:260]}
                 vistos = ev.setdefault("vistos", [])
                 if not vistos or vistos[0]["archivo"] != ev["analiza"]["archivo"]:
                     ev["n_visto"] = ev.get("n_visto", 0) + 1

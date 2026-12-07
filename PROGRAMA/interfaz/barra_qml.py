@@ -386,9 +386,11 @@ class TrabajoQML:
         if abs(float(self.raiz.property("progreso") or 0.0) - f) >= 0.002:
             self.raiz.setProperty("progreso", f)
 
-    def poner_fotos(self, rutas_jpg, nombres=None):
+    def poner_fotos(self, rutas_jpg, nombres=None, notas=None):
         """Miniaturas del material (rutas de .jpg) para las escenas; [] = tarjetas de color. (1.9.36) nombres: el archivo
-        de cada una (la escena de la IA muestra la toma que esta mirando de verdad)."""
+        de cada una (la escena de la IA muestra la toma que esta mirando de verdad). (7-dic) notas: {archivo: nitidez
+        0-100} de lo ya analizado: la ola del muro enseña la de cada tesela, como en el ejemplo."""
+        self.raiz.setProperty("notasMuro", dict(notas or {}))
         self.raiz.setProperty("fotosNombres", list(nombres or []))
         self.raiz.setProperty("fotos", [QUrl.fromLocalFile(r).toString() for r in rutas_jpg or []])
 

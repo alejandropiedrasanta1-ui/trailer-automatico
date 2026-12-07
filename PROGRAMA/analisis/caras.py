@@ -397,3 +397,81 @@ def reconocer(items, log=print):
         log("Personas reconocidas en %d archivos en %.0f s: %d personas distintas; sale alguien de frente en %d." % (
             len(faltan), time.time() - t0, len({p for v in personas.values() for p in v}), con))
     return personas
+
+
+def repaso(items, log=print, quien="la festejada", protas=1, n=3):
+    """(7-dic, la persona: «pule más las animaciones… no es igual al ejemplo») Unas fotos de la festejada con TODAS sus
+    caras pasan por la pantalla de trabajo (modo «caras» de Trabajo.qml, como en la propuesta 4). Por foto, una línea
+    «caras ARCHIVO | {"c": [[x, y, ancho, alto], ...], "p": [i, ...], "en": N, "de": M, "q": quien}»: las cajas de YuNet
+    de 0 a 1 sobre la foto derecha, cuáles son la festejada (o los novios: protas) por su huella, y en cuántas fotos sale
+    de cuántas. Solo con lo que ya guardó reconocer() (caras.json); sin huellas no manda nada. ~0,3 s por foto."""
+    import numpy as np
+    if not disponible():
+        return 0
+    guardado = leer()
+    por, de_k = {}, {}
+    for it in items:
+        if it.get("error") or it.get("descartar") or not it.get("ruta"):
+            continue
+        try:
+            k = _clave(it["ruta"])
+        except OSError:
+            continue
+        if k in guardado:
+            por[k], de_k[k] = guardado[k], it
+    if not por:
+        return 0
+    quienes, cs = agrupar(por), centros(por)
+    nombres = [x for x in ("Persona %d" % (i + 1) for i in range(max(1, protas))) if x in cs]
+    fotos = [k for k in por if de_k[k].get("tipo") == "foto"]
+    con = [k for k in fotos if any(x in quienes.get(k, []) for x in nombres)]
+    if not con:
+        return 0
+    # las que más cuentan: con gente junto a ella, nítidas, y de momentos distintos
+    con.sort(key=lambda k: (-min(4, len(quienes.get(k, []))), -float(de_k[k].get("nitidez") or 0)))
+    # candidatas de momentos distintos primero; se enseñan solo las que tienen a la festejada reconocida en su caja
+    cand, momentos = [], set()
+    for vuelta in (0, 1):
+        for k in con:
+            m = str(de_k[k].get("momento") or "")
+            if k not in cand and (vuelta == 1 or m not in momentos):
+                momentos.add(m)
+                cand.append(k)
+    hechas = []
+    for k in cand[:n * 4]:
+        it = de_k[k]
+        try:
+            img = _imagenes(it)[0]
+            cajas = detectar(img)
+        except Exception:
+            continue
+        if not cajas:
+            continue
+        h, w = img.shape[:2]
+        cajas = sorted(cajas, key=lambda b: -b[3])[:12]            # las más grandes primero (las del fondo sobran)
+        prota = []
+        for nm in nombres:                                         # la cara que más se le parece a cada protagonista
+            mejor, cual = MISMA, -1
+            for i, b in enumerate(cajas):
+                if i in prota:
+                    continue
+                try:
+                    v = huella(img, b[4])
+                except Exception:
+                    continue
+                s = float(np.dot(cs[nm][0], v))
+                if s >= mejor:
+                    mejor, cual = s, i
+            if cual >= 0:
+                prota.append(cual)
+        if not prota:
+            continue
+        hechas.append((str(it.get("hora") or ""), os.path.basename(it["ruta"]), {
+            "c": [[round(min(1.0, max(0.0, float(b[0]) / w)), 4), round(min(1.0, max(0.0, float(b[1]) / h)), 4),
+                   round(min(1.0, float(b[2]) / w), 4), round(min(1.0, float(b[3]) / h), 4)] for b in cajas],
+            "p": prota, "en": len(con), "de": len(fotos), "q": quien}))
+        if len(hechas) >= n:
+            break
+    for _hora, nombre, dato in sorted(hechas):
+        log("caras %s | %s" % (nombre, json.dumps(dato, ensure_ascii=False, separators=(",", ":"))))
+    return len(hechas)

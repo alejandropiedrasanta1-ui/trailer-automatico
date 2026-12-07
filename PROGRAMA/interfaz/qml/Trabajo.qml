@@ -37,6 +37,7 @@ Item {
     property real progreso: 0         // 0-1, el avance de todo
     property var fotos: []            // ["file:///…jpg"] miniaturas del material
     property var fotosNombres: []     // el archivo de cada miniatura
+    property var notasMuro: ({})      // (7-dic) {archivo: nitidez 0-100} de lo ya analizado: la ola enseña la de cada tesela
     property var eventos: ({})        // lo REAL del armado (barra_qml.poner_eventos)
     property string evento: ""        // (5-dic) «ANA» o «MIS XV» (rutas.titulo_videos): arriba, como en el ejemplo
     property var _urlDe: ({})
@@ -128,6 +129,14 @@ Item {
     property string mCara: ""         // «x,y,ancho,alto» en partes de la foto
     property int mValor: -1
     property string mGemela: ""
+    // (7-dic, la persona: «no es igual al ejemplo») CARAS: las cajas de cada cara de la foto (0-1), cuáles son la
+    // festejada (o los novios), en cuántas fotos sale de cuántas y cómo se le dice (caras.repaso)
+    property var mCaras: []
+    property var mProta: []
+    property int mEn: 0
+    property int mDe: 0
+    property string mQuien: ""
+    property int _carasId: 0
     readonly property var nombreMotivo: ({ "P": "al piso o sin gente", "L": "ladeada", "O": "oscura", "Q": "luces reventadas",
                                            "M": "movida", "S": "grabada sin querer", "D": "desenfocada", "A": "acomodando la cámara",
                                            "E": "ojos cerrados", "F": "cara fuera de foco", "R": "repetida", "C": "muy corta",
@@ -167,7 +176,7 @@ Item {
         return (Math.round(v * 10) / 10 + " s").replace(".", ",")
     }
     function _conMalo(mapa) { return /[A-Z]/.test(mapa || "") }
-    property var _pendiente: null
+    property var _colaA: []           // (7-dic) lo que mandan el análisis (o su repaso) y la IA: se enseña uno a uno
     // ---- los capítulos del video que se arma (build_trailers.capitulos_de)
     property int capId: -1
     property var caps: []
@@ -199,11 +208,24 @@ Item {
             if (fotosNombres[i] && _slotDe(fotosNombres[i]) < 0)
                 mMuro.append({ "nombre": fotosNombres[i], "nit": -1, "marca": 0, "juicio": "", "ia": false, "motivo": "", "tira": "" })
     }
-    onFotosNombresChanged: _llenarMuro()
+    onFotosNombresChanged: { _llenarMuro(); _notasAlMuro() }
+    // (7-dic, la persona: «pule más las animaciones de analizar ya que no es igual al ejemplo») como en el ejemplo, cada
+    // tesela con su número: lo ya medido se anota y la próxima ola lo enseña
+    function _notasAlMuro() {
+        var n = notasMuro || {}
+        for (var i = 0; i < mMuro.count; i++) {
+            var m = mMuro.get(i)
+            if (m.nombre !== "" && m.nit < 0 && n[m.nombre] !== undefined) mMuro.set(i, { "nit": n[m.nombre], "marca": m.marca + 1 })
+        }
+    }
+    onNotasMuroChanged: _notasAlMuro()
+    // «… · fuera: ojos cerrados» (el repaso del análisis): el motivo, o ""
+    function _fueraDe(ficha) { var m = /(?:^| · )fuera: ([^·]+)$/.exec(ficha || ""); return m ? m[1].trim() : "" }
     function _mostrar(modo, nombre, ficha, texto, veredicto, j) {
         mModo = modo; mNombre = nombre; mFicha = ficha || ""; mTexto = texto || ""; mVeredicto = veredicto || ""
         mTipo = (j && j.tipo) || "toma"; mMapa = (j && j.mapa) || ""; mDur = (j && j.dur) || 0
         mCara = (j && j.cara) || ""; mValor = (j && j.valor !== undefined) ? j.valor : -1; mGemela = (j && j.gemela) || ""
+        mCaras = (j && j.c) || []; mProta = (j && j.p) || []; mEn = (j && j.en) || 0; mDe = (j && j.de) || 0; mQuien = (j && j.q) || ""
         mId++
     }
     // ---- el microanálisis y el muro se TURNAN, como en el ejemplo: unas fichas en grande sobre el muro tenue y después
@@ -211,15 +233,26 @@ Item {
     //      y la descartada cae. Todo con lo que llega de verdad: sin nada nuevo, el muro queda a la vista y quieto
     property string turno: "muro"     // "muro" · "micro" · "ola"
     property real microVis: 0         // 0 el muro · 1 el microanálisis encima
+    // (7-dic, la persona: «no es igual al ejemplo») «IA y oído»: el muro late como ecualizador (un golpe cada 0,577 s,
+    // como en el ejemplo) solo mientras se ve y la IA mira o escucha; sin eso, nada corre
+    readonly property bool oyendo: vivo && fase === "muro" && (escena === "ia" || ((mModo === "ia" || mModo === "caras") && (turno !== "muro" || _hay)))
+    property real eqT: 0
+    NumberAnimation on eqT { from: 0; to: 600; duration: 600000; loops: Animation.Infinite; running: raiz.oyendo }
+    readonly property real golpeMuro: oyendo ? Math.exp(-(eqT % 0.577) * 7) * (1 - microVis) : 0
     Behavior on microVis { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     property int _enTurno: 0
     property int _ocioso: 0           // latidos sin nada nuevo con la ficha a la vista (se deja leer antes de la ola)
     property int olaSerie: 0          // sube cada vez que la ola cruza: las teselas revelan lo nuevo
-    readonly property bool _hay: _cola.length > 0 || _pendiente !== null
+    readonly property bool _hay: _cola.length > 0 || _colaA.length > 0
     function invIo(y) { return y < 0.5 ? Math.pow(y / 4, 1 / 3) : 1 - Math.pow(2 * (1 - y), 1 / 3) / 2 }
-    // el análisis va más rápido que el ojo: cada archivo entra al muro al instante y el microanálisis enseña el último
-    function _pedir(modo, nombre, ficha, texto) {
-        _pendiente = { "modo": modo, "nombre": nombre, "ficha": ficha, "texto": texto }
+    // el análisis va más rápido que el ojo: cada archivo entra al muro al instante y el microanálisis enseña los
+    // últimos, uno a uno (7-dic: antes solo el último; el repaso del material llega de golpe y se veía uno solo)
+    function _pedir(modo, nombre, ficha, texto, j) {
+        var c = _colaA.slice()
+        c.push({ "modo": modo, "nombre": nombre, "ficha": ficha, "texto": texto, "j": j || null })
+        // (7-dic) el repaso del armado (fichas, IA y caras: ~12) llega de golpe y se ve entero; con un análisis de
+        // verdad, que manda sin parar, la cola guarda solo los últimos
+        _colaA = c.length > 12 ? c.slice(c.length - 12) : c
         _despierta()
     }
     function _despierta() { if (!latido.running && turno !== "ola" && fase === "muro") { _tic(); latido.restart() } }
@@ -248,7 +281,20 @@ Item {
         if (!_hay) { latido.stop(); return }
         if (turno === "muro") { turno = "micro"; _enTurno = 0; microVis = 1 }
         _enTurno++; _ocioso = 0
-        if (_cola.length) {
+        if (_colaA.length) {
+            // primero lo del análisis y la IA: llega antes que los veredictos del armado (como en el ejemplo)
+            var ca = _colaA.slice(), p = ca.shift()
+            _colaA = ca
+            var fueraA = p.modo === "analiza" ? _fueraDe(p.ficha) : ""
+            if (fueraA !== "") {                    // la que queda fuera: la ola la tira del muro
+                var sa = ponerEnMuro(p.nombre)
+                mMuro.set(sa, { "juicio": "fuera", "motivo": fueraA, "marca": mMuro.get(sa).marca + 1 })
+            }
+            _mostrar(p.modo, p.nombre, p.ficha, fueraA !== "" ? fueraA : p.texto, fueraA !== "" ? "fuera" : "", p.j)
+            // (7-dic) lo que dijo la IA se tiene que poder leer: en el repaso llegan juntas y pasaban en menos de 1 s
+            latido.interval = fueraA !== "" || p.modo === "caras" ? 2600 : p.modo === "ia" ? (_colaA.length > 3 ? 1500 : 2400)
+                            : /→/.test(p.ficha) ? 2000 : _colaA.length > 3 ? 420 : 780
+        } else if (_cola.length) {
             var c = _cola.slice(), j = c.shift()       // una lista NUEVA: con la misma, QML no avisa del cambio
             // con mucha cola, las tomas limpias solo se anotan en el muro (la ola las enseña): el tiempo es para las
             // que tienen algo que contar
@@ -261,11 +307,6 @@ Item {
             _alMuro(j)
             _mostrar("juicio", j.archivo, "", j.texto, j.veredicto, j)
             latido.interval = _pausaDe(j, c.length)
-        } else {
-            var p = _pendiente
-            _pendiente = null
-            _mostrar(p.modo, p.nombre, p.ficha, p.texto, "")
-            latido.interval = _cola.length > 8 ? 420 : 780
         }
         latido.restart()
     }
@@ -315,6 +356,14 @@ Item {
                 _pedir("ia", ev.ia.archivo, "", ev.ia.texto)
             }
         } else _iaClave = ""
+        // (7-dic) una foto con sus caras y la festejada en oro (caras.repaso)
+        if (ev.caras) {
+            if (ev.caras.id !== _carasId) {
+                _carasId = ev.caras.id
+                ponerEnMuro(ev.caras.archivo)
+                _pedir("caras", ev.caras.archivo, "", "", ev.caras)
+            }
+        } else _carasId = 0
         // el veredicto del armado por toma («sirve: …» / «fuera: motivo»)
         var jl = (ev.juicio && ev.juicio.lista) || []
         if (!ev.juicio) _ultimoJuicio = 0
@@ -352,7 +401,7 @@ Item {
                 _tomasDe = d
                 capK = -1; capF = 0; capPuestos = false
                 caps = cp.lista
-                juzgando = false; _cola = []; _pendiente = null; _soltarTurno()
+                juzgando = false; _cola = []; _colaA = []; _soltarTurno()
                 for (var z = 0; z < mMuro.count; z++) if (mMuro.get(z).juicio === "fuera") _vaciar(z)   // las descartadas no van al mazo
             }
             capK = cp.k; capF = cp.f; capPuestos = !!cp.puestos
@@ -451,7 +500,7 @@ Item {
         enPagina = true
         recienListo = ""
         mMuro.clear(); _turno = 0; _ultimoVisto = 0; _ultimoJuicio = 0; _iaClave = ""; _cola = []; juzgando = false
-        _pendiente = null; _soltarTurno()
+        _colaA = []; _soltarTurno()
         mModo = ""; mNombre = ""; mFicha = ""; mTexto = ""; mVeredicto = ""; mMapa = ""; mCara = ""; mGemela = ""; mValor = -1; mId++
         marco.srcA = ""; marco.srcB = ""
         capId = -1; caps = []; capVersion = ""; capK = -1; capF = 0; capPuestos = false; _tomasDe = ({}); _etqCuadro = ""
@@ -666,7 +715,7 @@ Item {
                         Item {
                             id: muro
                             anchors.fill: parent
-                            opacity: 1 - 0.95 * raiz.microVis
+                            opacity: 1 - 0.82 * raiz.microVis        // (7-dic) tenue detrás de la ficha, como en el ejemplo
                             readonly property int casillas: Math.min(32, mMuro.count + (raiz.eventos.analiza && raiz.eventos.analiza.total > mMuro.count ? 1 : 0))
                             property real y0: 137 + (4 - Math.max(1, Math.ceil(casillas / 8))) * 48
                             Behavior on y0 { enabled: raiz.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
@@ -687,6 +736,28 @@ Item {
                                 Behavior on opacity { NumberAnimation { duration: 300 } }
                                 Text { anchors.centerIn: parent; text: "+" + parent.resto; color: raiz.gris
                                     font.family: raiz.familia; font.pixelSize: 26; font.weight: Font.DemiBold }
+                            }
+                            // (7-dic) el ecualizador bajo el muro: 56 barras que saltan con cada golpe, más altas al centro
+                            Item {
+                                id: eq
+                                readonly property real base: muro.y0 + Math.max(1, Math.ceil(muro.casillas / 8)) * 96 + 92
+                                opacity: raiz.oyendo ? 1 - 0.85 * raiz.microVis : 0
+                                Behavior on opacity { NumberAnimation { duration: 400 } }
+                                visible: opacity > 0.01
+                                readonly property real golpe: Math.exp(-(raiz.eqT % 0.577) * 7)
+                                readonly property int paso: Math.floor(raiz.eqT / 0.577)
+                                RectangularShadow { x: 17; y: eq.base - 22; width: 1112; height: 26; radius: 13; blur: 36; spread: 0
+                                    color: "#3AE2B04F"; opacity: 0.4 + 0.6 * eq.golpe }
+                                Repeater {
+                                    model: 56
+                                    Rectangle {
+                                        readonly property real e: Math.max(0, Math.min(1, eq.golpe * (0.35 + 0.65 * raiz.ruido(index + eq.paso * 13)) * (1 - Math.abs(index - 28) / 40)
+                                                                                + 0.12 * (0.5 + 0.5 * Math.sin((raiz.eqT + index * 0.13) * 3.7))))
+                                        x: 17 + index * 19.86; width: 10; radius: 3
+                                        height: 6 + 80 * e; y: eq.base - height
+                                        color: e > 0.6 ? "#FFF1CF" : raiz.oro
+                                    }
+                                }
                             }
                             // la ola de luz: al pasar, cada toma enseña lo que se midió de ella
                             Item {
@@ -782,7 +853,7 @@ Item {
                                     opacity: entro * (1 - cae) * (1 - raiz.seg(alMazo, 0.7, 1))
                                     visible: nombre !== "" && opacity > 0.01
                                     z: cae > 0 ? 40 : pop > 0.01 ? 20 : 1
-                                    scale: 1 + 0.07 * pop
+                                    scale: 1 + 0.07 * pop + 0.05 * raiz.golpeMuro * (0.5 + 0.5 * Math.sin((i % 8) * 0.9 + Math.floor(i / 8) * 0.5 + raiz.eqT * 3))
                                     transform: Rotation { origin.x: tes.width / 2; origin.y: tes.height / 2; axis { x: 0; y: 1; z: 0 } angle: tes.giro }
                                     // (5-dic) esquinas curvas SIN máscara: la imagen va 2 px adentro y el marco opaco, de
                                     // 2,5 px y radio 6,5, tapa sus cuatro esquinas (vale mientras radio de adentro <= 2,4 x marco)
@@ -856,12 +927,20 @@ Item {
                             x: 85; y: 110; width: 980; height: 420
                             opacity: raiz.microVis
                             visible: opacity > 0.01
-                            readonly property bool fuera: raiz.mModo === "juicio" && raiz.mVeredicto === "fuera"
+                            // (7-dic) también en el análisis: el repaso dice «fuera: motivo» con las reglas de las fotos
+                            readonly property bool fuera: raiz.mVeredicto === "fuera" && (raiz.mModo === "juicio" || raiz.mModo === "analiza")
                             readonly property string url: raiz.fotoDe(raiz.mNombre)
                             readonly property var partes: raiz.mFicha !== "" ? raiz.mFicha.split(" · ") : []
-                            readonly property var datos: partes.filter(function (p) { return !/^n[ií]tida |^firme$|^tiembla |oscuros$|^no se pudo/.test(p) })
-                            readonly property string linea1: datos.filter(function (p) { return /^\d/.test(p) }).join("   ·   ")
-                            readonly property string linea2: datos.filter(function (p) { return !/^\d/.test(p) }).join("   ·   ")
+                            // (7-dic) como en el ejemplo, tres renglones: tamaño (cuadros, duración) y cámara · la
+                            // exposición de la foto · la hora y su momento
+                            readonly property var datos: partes.filter(function (p) { return !/^n[ií]tida |^m[ií]n \d|^firme$|^tiembla |oscuros$|^no se pudo|^luz \d|^hora |^fuera: |^sirve: |^f\/|^1\/\d+$|^ISO |^\d+ mm$|^\d+(,\d+)? s$/.test(p) })
+                            readonly property string linea1: datos.map(function (p) { return p.replace(/^(\d+)x(\d+)$/, "$1 × $2") }).join("  ·  ")
+                            readonly property string linea2: partes.filter(function (p) { return /^f\/|^1\/\d+$|^ISO |^\d+ mm$|^\d+(,\d+)? s$/.test(p) }).join("  ·  ")
+                            readonly property string linea3: parte(/^hora /)
+                            function numero(re) { var m = re.exec(raiz.mFicha); return m ? parseInt(m[1]) : -1 }
+                            readonly property int minimo: numero(/(?:^| · )m[ií]n (\d+) %/)
+                            readonly property int luz: numero(/(?:^| · )luz (\d+) %/)
+                            readonly property string sirveA: { var m = /(?:^| · )sirve: ([^·]+)$/.exec(raiz.mFicha); return m ? m[1].trim() : "" }
                             function parte(re) { for (var i = 0; i < partes.length; i++) if (re.test(partes[i])) return partes[i]; return "" }
                             readonly property string pulso: parte(/^firme$|^tiembla /)
                             readonly property string oscuro: parte(/oscuros$/)
@@ -873,6 +952,8 @@ Item {
                             property real mide: 1
                             property real sello: 0
                             property real rompe: 0
+                            readonly property bool caras: raiz.mModo === "caras"
+                            property real zoomC: 0            // (7-dic) caras: se acerca a la festejada
                             // ---- (5-dic) el PORQUÉ del veredicto: la tira de la toma con sus pedazos y la cabeza que la lee
                             readonly property bool juicio: raiz.mModo === "juicio"
                             readonly property bool esFoto: juicio && raiz.mTipo === "foto"
@@ -907,7 +988,7 @@ Item {
                             function cambiar() {
                                 var s = raiz._slotDe(raiz.mNombre)
                                 nit = raiz.mFicha !== "" ? raiz.nitDe(raiz.mFicha) : (s >= 0 ? mMuro.get(s).nit : -1)
-                                juicioA.stop(); relojA.stop(); fxA.stop(); rotura.stop(); rompe = 0; sello = 0; fx = 0; fxLetra = ""
+                                juicioA.stop(); relojA.stop(); fxA.stop(); rotura.stop(); analizaA.stop(); rompe = 0; sello = 0; fx = 0; fxLetra = ""
                                 var ts = juicio ? raiz.tramosDe(raiz.mMapa, raiz.mDur) : [], suma = {}, b = 0, ms = []
                                 for (var k = 0; k < ts.length; k++) {
                                     if (ts[k].c === "b") b += ts[k].s
@@ -917,10 +998,11 @@ Item {
                                 ms.sort(function (x, y) { return y.s - x.s })
                                 tramos = ts; motivos = ms; buenos = b
                                 letra = fuera ? raiz.letraDe(raiz.mTexto) : ""
-                                if (!raiz.vivo) { llegada.stop(); micro.entra = 1; barrido = 1; mide = 1; aguja = 1; corte = 1; sello = fuera ? 1 : 0; return }
+                                carasA.stop(); zoomC = 0
+                                if (!raiz.vivo) { llegada.stop(); micro.entra = 1; barrido = 1; mide = 1; aguja = 1; corte = 1; sello = fuera ? 1 : 0; zoomC = caras ? 1 : 0; return }
                                 llegada.restart()
                                 if (juicio) { aguja = 0; corte = 0; reloj = 0; relojA.restart(); juicioA.restart() }
-                                else { aguja = 1; corte = 0 }
+                                else { aguja = 1; corte = 0; if (fuera || caras) { reloj = 0; relojA.restart() } if (fuera) analizaA.restart(); if (caras) carasA.restart() }
                             }
                             // primero se LEE la toma (la cabeza recorre la tira y la foto enseña lo que pasa en cada
                             // pedazo malo), después lo malo cae de la tira; la descartada lleva además su sello y se rompe
@@ -933,6 +1015,22 @@ Item {
                                 NumberAnimation { target: micro; property: "corte"; from: 0; to: 1; duration: micro.prisa ? 300 : 480; easing.type: Easing.InCubic }
                             }
                             NumberAnimation { id: relojA; target: micro; property: "reloj"; from: 0; to: 1; duration: 2600 }
+                            // (7-dic) la del ANÁLISIS que queda fuera (como en el ejemplo): sube su medidor, se ve por qué
+                            // (borrosa, oscura...), lleva su sello y sale rota
+                            SequentialAnimation {
+                                id: analizaA
+                                PauseAnimation { duration: 420 }
+                                ScriptAction { script: micro.fxLetra = micro.letra }
+                                NumberAnimation { target: micro; property: "fx"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+                                PauseAnimation { duration: 520 }
+                                ScriptAction { script: rotura.restart() }
+                            }
+                            // (7-dic) caras: primero aparecen los recuadros, después se acerca a la festejada
+                            SequentialAnimation {
+                                id: carasA
+                                PauseAnimation { duration: 420 }
+                                NumberAnimation { target: micro; property: "zoomC"; from: 0; to: 1; duration: 1100; easing.type: Easing.InOutCubic }
+                            }
                             ParallelAnimation {
                                 id: llegada
                                 NumberAnimation { target: micro; property: "entra"; from: 0; to: 1; duration: 240; easing.type: Easing.OutQuint }
@@ -947,10 +1045,9 @@ Item {
                                 NumberAnimation { target: micro; property: "rompe"; from: 0; to: 1; duration: raiz._cola.length > 8 ? 220 : 320; easing.type: Easing.OutCubic }
                             }
 
-                            // (5-dic) el panel: la foto y su ficha en una sola tarjeta de esquinas curvas (el muro de
-                            // atrás ya no estorba la lectura)
-                            RectangularShadow { x: -18; y: -18; width: 1016; height: 436; radius: 24; blur: 64; spread: 0; color: "#A8000000" }
-                            Rectangle { x: -18; y: -18; width: 1016; height: 436; radius: 24; color: "#F50D0F11"; border.width: 1; border.color: "#26FFFFFF" }
+                            // (7-dic, la persona: «no es igual al ejemplo») sin tarjeta: la foto flota con su sombra sobre el
+                            // muro tenue y la ficha va al lado, como en el ejemplo; detrás de la ficha, una sombra suave
+                            RectangularShadow { x: 610; y: -30; width: 400; height: 460; radius: 60; blur: 90; spread: 0; color: "#9A000000" }
                             // ================= la foto (600 x 400)
                             Item {
                                 id: fotoM
@@ -959,6 +1056,8 @@ Item {
                                 opacity: 0.2 + 0.8 * micro.entra
                                 scale: 0.955 + 0.045 * micro.entra
                                 transform: Translate { y: 14 * (1 - micro.entra) }
+                                RectangularShadow { anchors.fill: parent; anchors.margins: -10; radius: 24; blur: 46; spread: 0
+                                    color: "#C8000000"; visible: micro.rompe === 0 }
                                 Rectangle { anchors.fill: parent; radius: 14; color: "#101315"; visible: micro.rompe === 0 }
                                 Text { anchors.centerIn: parent; width: parent.width - 60; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
                                     visible: imgM.status !== Image.Ready && micro.rompe === 0
@@ -968,7 +1067,8 @@ Item {
                                     // la cara que decide (ojos cerrados, fuera de foco), llevada a los 600 x 400 de la foto
                                     QtObject {
                                         id: cara
-                                        readonly property var p: raiz.mCara !== "" ? raiz.mCara.split(",") : []
+                                        readonly property var p: micro.caras ? (raiz.mProta.length > 0 && raiz.mCaras[raiz.mProta[0]] ? raiz.mCaras[raiz.mProta[0]] : [])
+                                                                 : raiz.mCara !== "" ? raiz.mCara.split(",") : []
                                         readonly property real iw: imgM.implicitWidth > 0 ? imgM.implicitWidth : 600
                                         readonly property real ih: imgM.implicitHeight > 0 ? imgM.implicitHeight : 400
                                         readonly property real e: Math.max(600 / iw, 400 / ih)        // PreserveAspectCrop
@@ -979,8 +1079,11 @@ Item {
                                         readonly property bool hay: micro.esFoto && p.length === 4 && imgM.status === Image.Ready
                                                                     && (micro.letra === "E" || micro.letra === "F")
                                                                     && rx + rw / 2 > 0 && rx + rw / 2 < 600 && ry + rh / 2 > 0 && ry + rh / 2 < 400
-                                        // se ACERCA a la cara hasta verla de unos 150 px
-                                        readonly property real acerca: hay ? Math.max(0, Math.min(1.7, 150 / Math.max(1, rh) - 1)) * raiz.oc(raiz.seg(micro.aguja, 0.02, 0.62)) : 0
+                                        // caras: la festejada reconocida, con la foto ya cargada
+                                        readonly property bool enCaras: micro.caras && p.length === 4 && imgM.status === Image.Ready
+                                        // se ACERCA a la cara hasta verla de unos 150 px (caras: sin perder a los demás, hasta 1,6 x)
+                                        readonly property real acerca: hay ? Math.max(0, Math.min(1.7, 150 / Math.max(1, rh) - 1)) * raiz.oc(raiz.seg(micro.aguja, 0.02, 0.62))
+                                                                       : enCaras ? (Math.max(1, Math.min(1.6, 156 / Math.max(1, rw))) - 1) * micro.zoomC : 0
                                     }
                                     Item {
                                         id: vista        // la foto con el EFECTO de su motivo: tiembla, cae, se ladea, se apaga
@@ -997,7 +1100,7 @@ Item {
                                             asynchronous: true; sourceSize: Qt.size(960, 640)
                                             scale: 1.0 + 0.03 * micro.mide }
                                         // desenfocada: la misma foto leída diminuta y estirada (un desenfoque que no cuesta nada)
-                                        Image { anchors.fill: parent; source: micro.juicio ? micro.url : ""; fillMode: Image.PreserveAspectCrop
+                                        Image { anchors.fill: parent; source: micro.juicio || micro.fuera ? micro.url : ""; fillMode: Image.PreserveAspectCrop
                                             asynchronous: true; sourceSize: Qt.size(30, 20); smooth: true
                                             opacity: (vista.l === "D" ? 1 : vista.l === "F" ? 0.45 : 0) * vista.k; visible: opacity > 0.01 }
                                         Rectangle { anchors.fill: parent; color: "#000000"; opacity: (vista.l === "O" ? 0.76 : vista.l === "S" ? 0.42 : vista.l === "P" ? 0.3 : vista.l === "N" ? 0.5 : vista.l === "G" ? 0.18 : 0) * vista.k; visible: opacity > 0.01 }
@@ -1009,6 +1112,41 @@ Item {
                                             color: "transparent"; border.width: 2.5 / (1 + cara.acerca); border.color: raiz.rojo
                                             scale: raiz.mix(1.6, 1, raiz.ob(raiz.seg(micro.aguja, 0.08, 0.4)))
                                         }
+                                        // (7-dic) caras: un recuadro por cara (las de YuNet), la festejada en oro con su halo
+                                        Repeater {
+                                            model: micro.caras && imgM.status === Image.Ready ? raiz.mCaras.length : 0
+                                            Item {
+                                                readonly property var c: raiz.mCaras[index] || [0, 0, 0, 0]
+                                                readonly property bool prota: raiz.mProta.indexOf(index) >= 0
+                                                readonly property real a0: 0.08 + Math.min(index, 10) * 0.035
+                                                x: (600 - cara.iw * cara.e) / 2 + c[0] * cara.iw * cara.e
+                                                y: (400 - cara.ih * cara.e) / 2 + c[1] * cara.ih * cara.e
+                                                width: c[2] * cara.iw * cara.e; height: c[3] * cara.ih * cara.e
+                                                scale: raiz.mix(1.6, 1, raiz.ob(raiz.seg(micro.mide, a0, a0 + 0.3)))
+                                                opacity: raiz.seg(micro.mide, a0, a0 + 0.14)
+                                                Rectangle { anchors.centerIn: parent; width: Math.max(parent.width, 18); height: Math.max(parent.height, 22); radius: 3
+                                                    color: "transparent"; border.width: (parent.prota ? 3 : 1.6) / (1 + cara.acerca)
+                                                    border.color: parent.prota ? raiz.oro : "#D9FFFFFF" }
+                                                Rectangle { visible: parent.prota; anchors.centerIn: parent; radius: 6; color: "transparent"
+                                                    width: Math.max(parent.width, 18) + 14 / (1 + cara.acerca); height: Math.max(parent.height, 22) + 14 / (1 + cara.acerca)
+                                                    border.width: 1.2 / (1 + cara.acerca); border.color: raiz.oro
+                                                    opacity: 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(micro.reloj * 26)) }
+                                            }
+                                        }
+                                    }
+                                    // (7-dic) caras: debajo de la festejada, quién es y en cuántas fotos sale (con Translate:
+                                    // un «y» aquí quedaba en 0)
+                                    Rectangle {
+                                        id: lblC; visible: cara.enCaras && opacity > 0.01
+                                        readonly property real cx: cara.rx + cara.rw / 2
+                                        readonly property real abajo: cara.ry + cara.rh / 2 + cara.rh / 2 * (1 + cara.acerca)
+                                        x: Math.max(8, Math.min(600 - width - 8, cx - width / 2))
+                                        transform: Translate { y: Math.min(360, lblC.abajo + 12) }
+                                        width: lblF.implicitWidth + 28; height: 30; radius: 15
+                                        color: "#E614110A"; border.width: 1; border.color: raiz.oro
+                                        opacity: raiz.seg(micro.mide, 0.5, 0.85)
+                                        Text { id: lblF; anchors.centerIn: parent; text: raiz.mQuien + "  ·  " + raiz.mEn + " de " + raiz.mDe + " fotos"
+                                            color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 14 }
                                     }
                                     // repetida: detrás asoma la foto que QUEDA en su lugar
                                     Item {
@@ -1127,7 +1265,7 @@ Item {
                                 x: 634; width: 346; height: 400
                                 opacity: micro.rompe > 0 ? 1 - micro.rompe : 1
                                 Text {
-                                    text: raiz.mModo === "ia" ? "LA IA MIRA ESTA TOMA" : micro.fuera ? "MICROANÁLISIS  ·  DESCARTE"
+                                    text: raiz.mModo === "ia" ? "LA IA MIRA ESTA TOMA" : micro.caras ? "CARAS  ·  IA" : micro.fuera ? "MICROANÁLISIS  ·  DESCARTE"
                                           : micro.juicio && micro.cuenta ? "MICROANÁLISIS  ·  SE RECORTA" : "MICROANÁLISIS"
                                     color: micro.fuera ? raiz.rojo : raiz.oro
                                     font.family: raiz.familia; font.pixelSize: 13; font.letterSpacing: 3; font.weight: Font.DemiBold
@@ -1144,36 +1282,74 @@ Item {
                                     font.family: raiz.familia; font.pixelSize: 24; font.weight: Font.Bold
                                     fontSizeMode: Text.HorizontalFit; minimumPixelSize: 15
                                 }
-                                // lo que se leyó del archivo: tamaño, cuadros, duración · cámara
-                                Text { y: 62; width: parent.width; elide: Text.ElideRight; visible: raiz.mModo !== "ia"
+                                // lo que se leyó del archivo, renglón por renglón: tamaño, cuadros, duración y cámara;
+                                // la toma (diafragma, obturador, ISO, lente); la hora y el momento del día al que va
+                                Column {
+                                    y: 60; width: parent.width; spacing: 6
+                                    visible: raiz.mModo !== "ia" && !micro.caras
                                     // al juzgarla: lo que dura y cuántos pedazos quedan fuera (o qué foto queda en su lugar)
-                                    readonly property int malos: { var n = 0; for (var i = 0; i < micro.tramos.length; i++) if (micro.tramos[i].c !== "b") n++; return n }
-                                    readonly property string deJuicio: micro.esFoto ? (raiz.mGemela !== "" ? "foto  ·  queda " + raiz.mGemela : "foto")
-                                        : micro.tramos.length > 0 ? raiz.seg1(raiz.mDur) + "   ·   " + (malos === 0 ? "toda sirve" : malos === 1 ? "1 pedazo fuera" : malos + " pedazos fuera")
-                                        : ""
-                                    text: micro.tipea(micro.juicio ? deJuicio : micro.linea1, 0.1, 0.5)
-                                    color: raiz.claro; font.family: raiz.familia; font.pixelSize: 16 }
-                                Text { y: 88; width: parent.width; elide: Text.ElideRight; visible: raiz.mModo !== "ia"
-                                    text: micro.tipea(micro.linea2, 0.2, 0.6)
-                                    color: raiz.claro; font.family: raiz.familia; font.pixelSize: 16 }
-                                // el medidor de nitidez, con lo que se midió
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                        readonly property int malos: { var n = 0; for (var i = 0; i < micro.tramos.length; i++) if (micro.tramos[i].c !== "b") n++; return n }
+                                        readonly property string deJuicio: micro.esFoto ? (raiz.mGemela !== "" ? "foto  ·  queda " + raiz.mGemela : "foto")
+                                            : micro.tramos.length > 0 ? raiz.seg1(raiz.mDur) + "   ·   " + (malos === 0 ? "toda sirve" : malos === 1 ? "1 pedazo fuera" : malos + " pedazos fuera")
+                                            : ""
+                                        readonly property string todo: micro.juicio ? deJuicio : micro.linea1
+                                        visible: todo !== ""
+                                        text: micro.tipea(todo, 0.1, 0.45)
+                                        color: raiz.claro; font.family: raiz.familia; font.pixelSize: 16 }
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                        visible: !micro.juicio && micro.linea2 !== ""
+                                        text: micro.tipea(micro.linea2, 0.16, 0.52)
+                                        color: raiz.claro; font.family: raiz.familia; font.pixelSize: 16 }
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                        readonly property string todo: micro.linea3.replace(/^hora /, "").replace(/\s*→\s*/, "   →   ")
+                                        visible: !micro.juicio && todo !== ""
+                                        text: micro.tipea(todo, 0.22, 0.6)
+                                        color: raiz.oro; font.family: raiz.familia; font.pixelSize: 16; font.weight: Font.DemiBold }
+                                }
+                                // el medidor de nitidez, con lo que se midió y la raya del mínimo que pide el armado
                                 Item {
                                     id: medidor
-                                    visible: raiz.mModo !== "ia" && micro.nit >= 0
-                                    y: micro.juicio ? 96 : 176; width: parent.width; height: 60
+                                    visible: raiz.mModo !== "ia" && !micro.caras && micro.nit >= 0
+                                    y: micro.juicio ? 96 : 150; width: parent.width; height: 60
                                     readonly property real v: Math.max(0, micro.nit) * raiz.oc(raiz.seg(micro.mide, 0.2, 1))
+                                    readonly property bool bajo: micro.fuera || (micro.minimo >= 0 && micro.nit >= 0 && micro.nit < micro.minimo)
                                     Text { text: "Nitidez"; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
                                     Text { anchors.right: parent.right; text: Math.round(medidor.v) + " %"
-                                        color: micro.fuera ? raiz.rojo : raiz.blanco; font.family: raiz.familia; font.pixelSize: 20; font.weight: Font.Bold }
+                                        color: medidor.bajo ? raiz.rojo : raiz.blanco; font.family: raiz.familia; font.pixelSize: 20; font.weight: Font.Bold }
                                     Rectangle { y: 30; width: parent.width; height: 10; radius: 5; color: "#1A1E20" }
                                     RectangularShadow { x: 0; y: 30; width: lleno.width; height: 10; radius: 5; blur: 14; spread: 1
-                                        color: micro.fuera ? Qt.rgba(224 / 255, 82 / 255, 63 / 255, 0.55) : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.55) }
+                                        color: medidor.bajo ? Qt.rgba(224 / 255, 82 / 255, 63 / 255, 0.55) : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.55) }
                                     Rectangle { id: lleno; y: 30; width: parent.width * medidor.v / 100; height: 10; radius: 5
-                                        color: micro.fuera ? raiz.rojo : raiz.oro }
+                                        color: medidor.bajo ? raiz.rojo : raiz.oro }
+                                    // el mínimo: una raya fina sobre la barra y su número debajo
+                                    Item {
+                                        visible: !micro.juicio && micro.minimo >= 0
+                                        x: parent.width * micro.minimo / 100
+                                        opacity: raiz.oc(raiz.seg(micro.mide, 0.35, 0.7))
+                                        Rectangle { x: -1; y: 25; width: 2; height: 20; radius: 1; color: raiz.blanco }
+                                        Text { x: -width / 2; y: 47; text: "mínimo " + micro.minimo
+                                            color: raiz.gris; font.family: raiz.familia; font.pixelSize: 12 }
+                                    }
                                 }
-                                // el pulso y la luz medidos
+                                // la luz medida (al analizar): la media de la imagen, en blanco
+                                Item {
+                                    id: luzM
+                                    visible: raiz.mModo === "analiza" && micro.luz >= 0
+                                    y: 222; width: parent.width; height: 44
+                                    readonly property real v: Math.max(0, micro.luz) * raiz.oc(raiz.seg(micro.mide, 0.32, 1))
+                                    Text { text: "Luz"; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
+                                    Text { anchors.right: parent.right; text: Math.round(luzM.v) + " %"
+                                        color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 20; font.weight: Font.Bold }
+                                    Rectangle { y: 30; width: parent.width; height: 10; radius: 5; color: "#1A1E20" }
+                                    RectangularShadow { x: 0; y: 30; width: luzLleno.width; height: 10; radius: 5; blur: 14; spread: 1
+                                        color: Qt.rgba(1, 1, 1, 0.30) }
+                                    Rectangle { id: luzLleno; y: 30; width: parent.width * luzM.v / 100; height: 10; radius: 5
+                                        color: "#E9EEEF" }
+                                }
+                                // el pulso y la luz medidos (videos)
                                 Row {
-                                    y: 252; spacing: 10; visible: raiz.mModo === "analiza"
+                                    y: luzM.visible ? 288 : 236; spacing: 10; visible: raiz.mModo === "analiza"
                                     scale: raiz.ob(raiz.seg(micro.mide, 0.5, 1)); transformOrigin: Item.Left
                                     Chip { texto: micro.pulso; tono: micro.pulso === "firme" ? raiz.blanco : raiz.oro }
                                     Chip { texto: micro.oscuro; tono: raiz.oro }
@@ -1218,9 +1394,27 @@ Item {
                                         ve: raiz.oc(raiz.seg(micro.aguja, 0.25, 0.7))
                                     }
                                 }
+                                // (7-dic) caras: cuántas hay, la festejada en oro, los demás y en cuántas fotos sale
+                                Column {
+                                    visible: micro.caras; y: 74; width: parent.width; spacing: 12
+                                    readonly property string quienM: raiz.mQuien.charAt(0).toUpperCase() + raiz.mQuien.slice(1)
+                                    Text { text: raiz.mCaras.length + (raiz.mCaras.length === 1 ? " cara en esta foto" : " caras en esta foto")
+                                        opacity: raiz.seg(micro.mide, 0.05, 0.4)
+                                        color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 28; font.weight: Font.Bold }
+                                    Row { spacing: 10; visible: raiz.mProta.length > 0; opacity: raiz.seg(micro.mide, 0.3, 0.7)
+                                        Rectangle { width: 16; height: 16; y: 3; radius: 3; color: "transparent"; border.color: raiz.oro; border.width: 2.5 }
+                                        Text { text: parent.parent.quienM + ", en oro"; color: raiz.oro; font.family: raiz.familia; font.pixelSize: 16; font.weight: Font.DemiBold } }
+                                    Row { spacing: 10; visible: raiz.mCaras.length > raiz.mProta.length; opacity: raiz.seg(micro.mide, 0.4, 0.8)
+                                        Rectangle { width: 16; height: 16; y: 3; radius: 3; color: "transparent"; border.color: "#B3FFFFFF"; border.width: 1.2 }
+                                        Text { text: "los demás: " + (raiz.mCaras.length - raiz.mProta.length); color: raiz.claro; font.family: raiz.familia; font.pixelSize: 16 } }
+                                    Text { visible: raiz.mDe > 0; opacity: raiz.seg(micro.mide, 0.5, 0.9)
+                                        text: parent.quienM + (/^los /.test(raiz.mQuien) ? ": salen en " : ": sale en ") + raiz.mEn + " de " + raiz.mDe + " fotos"
+                                        color: raiz.claro; font.family: raiz.familia; font.pixelSize: 15 }
+                                }
                                 // el veredicto del armado
                                 Rectangle {
-                                    visible: raiz.mModo === "juicio"; y: 330
+                                    readonly property bool deAnalisis: raiz.mModo === "analiza" && (micro.fuera || micro.sirveA !== "")
+                                    visible: raiz.mModo === "juicio" || deAnalisis; y: 330
                                     height: 44; radius: 22; width: Math.min(parent.width, verT.implicitWidth + 60)
                                     color: micro.fuera ? "#331A0A08" : "#14FFFFFF"
                                     border.width: 1.5; border.color: micro.fuera ? raiz.rojo : raiz.blanco
@@ -1230,7 +1424,8 @@ Item {
                                     Text { id: verT; x: 43; anchors.verticalCenter: parent.verticalCenter
                                         width: Math.min(implicitWidth, 346 - 60); elide: Text.ElideRight
                                         // con la tira a la vista, el detalle va en sus filas: aquí solo el veredicto
-                                        text: (micro.fuera ? "fuera  ·  " : "sirve  ·  ") + (micro.tramos.length > 0 ? raiz.mTexto.replace(/\s*\(fuera:.*\)$/, "") : raiz.mTexto)
+                                        text: raiz.mModo === "analiza" ? (micro.fuera ? "fuera  ·  " + raiz.mTexto : "sirve  ·  " + micro.sirveA)
+                                              : (micro.fuera ? "fuera  ·  " : "sirve  ·  ") + (micro.tramos.length > 0 ? raiz.mTexto.replace(/\s*\(fuera:.*\)$/, "") : raiz.mTexto)
                                         color: micro.fuera ? raiz.rojo : raiz.blanco
                                         font.family: raiz.familia; font.pixelSize: 17; font.weight: Font.DemiBold }
                                 }

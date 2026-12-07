@@ -725,7 +725,196 @@ def ficha(d):
     osc = d.get("oscuros") or []
     if osc:
         p.append("%d s oscuros" % max(1, round(len(osc) * 0.5)))
+    luz = luz_pct(d)                                  # (7-dic) como en el ejemplo: la luz medida y la hora de la toma
+    if luz is not None:
+        p.append("luz %d %%" % luz)
+    hora = str(d.get("hora") or "")
+    if len(hora) >= 16 and hora[10] == "T":
+        p.append("hora " + hora[11:16])
     return " · ".join(p) or d.get("tipo", "")
+
+
+# (7-dic, la persona: «pule más las animaciones de analizar ya que no es igual al ejemplo») Con el material YA ANALIZADO
+# no se medía nada y la pantalla de trabajo se quedaba con el muro quieto, sin microanálisis. Como en el ejemplo (la
+# propuesta 4), unas fichas REALES pasan en grande: lo mejor de cada momento y, si las hay, fotos que quedan fuera por lo
+# medido, con su tamaño, cámara, exposición, hora y momento, nitidez (con el mínimo) y luz. La nitidez de una foto se
+# cuenta como build_trailers.veredicto_foto (60 = la mediana del evento) y sus reglas son las de _foto_mala.
+MEDIDOS = {"n": 0}            # cuántos archivos midió el último analizar() (0 = todo venía ya analizado)
+REPASO_N = 6
+FOTO_BLANDA = 0.25            # = build_trailers.FOTO_BLANDA (menos de esta parte de la mediana: desenfocada o movida)
+FOTO_OSCURA = 0.18            # = build_trailers.BRILLO_MIN_INTRO
+FOTO_QUEMADA = 0.20           # = build_trailers.FOTO_QUEMADA
+
+
+def luz_pct(d):
+    """La luz media medida (0-100) o None."""
+    c = [float(x[0]) for x in d.get("color") or [] if isinstance(x, (list, tuple)) and x]
+    if c:
+        return int(round(100 * sum(c) / len(c)))
+    return int(round(100 * float(d["brillo"]))) if d.get("brillo") is not None else None
+
+
+def mediana_fotos(items):
+    """La nitidez mediana de las fotos (la de build_trailers._juzgar_fotos) o 0."""
+    nit = sorted(float(d["nitidez"]) for d in items if d.get("tipo") == "foto" and d.get("nitidez") is not None)
+    return nit[len(nit) // 2] if nit else 0.0
+
+
+def nitidez_pct(d, mediana):
+    """La nitidez 0-100: la de cada medio segundo de un video; la de una foto contra la mediana del evento (60)."""
+    if d.get("tipo") == "foto":
+        if mediana > 0 and d.get("nitidez") is not None:
+            return min(100, int(round(60.0 * float(d["nitidez"]) / mediana)))
+        return None
+    cal = [float(x) for x in (d.get("calidad") or []) if isinstance(x, (int, float))]
+    return int(round(100 * sum(cal) / len(cal))) if cal else None
+
+
+def _foto_mala(d, mediana):
+    """El motivo por el que una foto no entra (las reglas de build_trailers._foto_mala) o None."""
+    m = d.get("mirada") or {}
+    if m.get("ojos") == "cerrados":
+        return "ojos cerrados"
+    if m.get("borrosa"):
+        return "cara fuera de foco"
+    if mediana > 0 and d.get("nitidez") is not None and float(d["nitidez"]) < FOTO_BLANDA * mediana:
+        return "desenfocada o movida"
+    if d.get("brillo", 0.5) < FOTO_OSCURA:
+        return "oscura"
+    if d.get("quemado", 0.0) >= FOTO_QUEMADA:
+        return "luces reventadas"
+    return None
+
+
+def _exif_toma(ruta):
+    """(ancho, alto, ["f/3.5", "1/200", "ISO 200", "18 mm"]) de una foto, leyendo solo su cabecera; (0, 0, []) si no."""
+    try:
+        from PIL import Image
+        with Image.open(ruta) as im:
+            w, h = im.size
+            ex = im.getexif()
+            sub = ex.get_ifd(0x8769) if hasattr(ex, "get_ifd") else {}
+            if ex.get(274) in (5, 6, 7, 8):                # de lado: se ve al revés de como se guardó
+                w, h = h, w
+    except Exception:
+        return 0, 0, []
+
+    def num(v):
+        try:
+            return float(v[0]) / float(v[1]) if isinstance(v, tuple) else float(v)
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            return 0.0
+    out = []
+    f = num(sub.get(33437))
+    if f > 0:
+        out.append(("f/%.1f" % f).replace(".0", ""))
+    t = num(sub.get(33434))
+    if t > 0:
+        out.append("1/%d" % round(1.0 / t) if t < 0.5 else ("%.1f s" % t).replace(".0", "").replace(".", ","))
+    iso = sub.get(34855)
+    iso = iso[0] if isinstance(iso, (tuple, list)) and iso else iso
+    if isinstance(iso, int) and iso > 0:
+        out.append("ISO %d" % iso)
+    mm = num(sub.get(37386))
+    if mm > 0:
+        out.append("%d mm" % round(mm))
+    return w, h, out
+
+
+def ficha_repaso(d, mediana, motivo=None):
+    """La ficha del repaso: la de siempre con lo que el ejemplo enseña de más (tamaño y exposición de la foto, su
+    nitidez con el mínimo, el momento y el veredicto de las reglas de las fotos)."""
+    p = ficha(d).split(" · ")
+    if d.get("tipo") == "foto":
+        w, h, expo = _exif_toma(d.get("ruta") or "")
+        if w and h and not re.match(r"^\d+x\d+$", p[0]):
+            p.insert(0, "%dx%d" % (w, h))
+        nit = nitidez_pct(d, mediana)
+        en = next((i for i, x in enumerate(p) if x.startswith("luz ")), len(p))
+        p[en:en] = expo + (["nítida %d %%" % nit, "mín %d %%" % round(60 * FOTO_BLANDA)] if nit is not None else [])
+    if d.get("momento"):
+        en = next((i for i, x in enumerate(p) if x.startswith("hora ")), -1)
+        if en >= 0:
+            p[en] += " → " + str(d["momento"]).capitalize()
+    if motivo:
+        p.append("fuera: " + motivo)
+    elif d.get("tipo") == "foto":
+        p.append("sirve: nítida y con luz")
+    return " · ".join(x for x in p if x)
+
+
+def repaso(analisis, log, n=REPASO_N):
+    """Con el material ya analizado, unas fichas reales en grande (ver arriba): lo mejor de cada momento (fotos y
+    videos alternados) y hasta 2 fotos que quedan fuera, como en el ejemplo (buena, fuera, buena, buena, fuera,
+    buena). Las líneas son las del análisis («n/total  ARCHIVO | ficha»). Devuelve cuántas dijo."""
+    items = [d for d in analisis.get("items") or [] if not d.get("descartar") and not d.get("error") and d.get("ruta")]
+    if len(items) < 3:
+        return 0
+    orden = {id(d): k for k, d in enumerate(sorted(items, key=lambda d: str(d.get("hora") or "")))}
+    med = mediana_fotos(items)
+
+    def nota(d):
+        v = [float(x) for x in ((d.get("ia_tomas") or {}).get("nota") or []) if isinstance(x, (int, float))]
+        return max(v) if v else 0.0
+    malas = [(d, _foto_mala(d, med)) for d in items if d.get("tipo") == "foto"]
+    malas = [x for x in malas if x[1]]
+    buenas_fotos = len([d for d in items if d.get("tipo") == "foto"]) - len(malas)
+    if buenas_fotos < max(24, (buenas_fotos + len(malas)) // 2):    # como build_trailers: muy pocas, se usan todas
+        malas = []
+    # primero lo que se VE (desenfocada, ojos cerrados), una de cada motivo
+    pref = ("desenfocada o movida", "ojos cerrados", "cara fuera de foco", "oscura", "luces reventadas")
+    malas.sort(key=lambda x: (pref.index(x[1]) if x[1] in pref else 9, -nota(x[0])))
+    fuera, vistos = [], set()
+    for d, m in malas:
+        if m not in vistos and len(fuera) < 2:
+            vistos.add(m)
+            fuera.append((d, m))
+    mal = {id(d) for d, _ in malas}
+    momentos = list(dict.fromkeys(str(d.get("momento") or "") for d in sorted(items, key=lambda d: orden[id(d)])))
+    buenas = []
+    for k in range(n * 2):                               # foto y video alternados, un momento tras otro
+        mom = momentos[(k // 2) % max(1, len(momentos))]
+        tipo_f = k % 2 == 0
+        cand = [d for d in items if str(d.get("momento") or "") == mom and (d.get("tipo") == "foto") == tipo_f
+                and id(d) not in mal and d not in buenas and nitidez_pct(d, med) is not None]
+        if cand:
+            buenas.append(max(cand, key=nota))
+        if len(buenas) >= n - len(fuera):
+            break
+    seq = list(buenas)
+    for pos, (d, m) in zip((1, 4), fuera):
+        seq.insert(min(pos, len(seq)), d)
+    motivo = {id(d): m for d, m in fuera}
+    for d in seq[:n]:
+        log("  %d/%d  %s | %s" % (orden[id(d)] + 1, len(items), d["nombre"], ficha_repaso(d, med, motivo.get(id(d)))))
+    return len(seq[:n])
+
+
+def repaso_ia(analisis, log, n=3):
+    """(7-dic) Con todo ya visto por la IA, lo que dijo de unas tomas (la más bella de cada momento) pasa por la
+    pantalla de trabajo («IA y oído», modo «ia» de Trabajo.qml) con las MISMAS líneas que manda la IA al mirar."""
+    items = [d for d in analisis.get("items") or [] if (d.get("ia") or {}).get("escena") and not d.get("descartar")]
+    if not items:
+        return 0
+
+    def belleza(d):
+        try:
+            return float((d.get("ia") or {}).get("belleza") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    elegidos, momentos = [], set()
+    for d in sorted(items, key=lambda d: -belleza(d)):
+        m = str(d.get("momento") or (d.get("ia") or {}).get("momento") or "")
+        if m not in momentos:
+            momentos.add(m)
+            elegidos.append(d)
+        if len(elegidos) >= n:
+            break
+    elegidos.sort(key=lambda d: str(d.get("hora") or ""))
+    log("Viendo cada toma con la IA: ya vio %d; lo que dijo de %d" % (len(items), len(elegidos)))
+    for k, d in enumerate(elegidos, 1):
+        log("  IA %d/%d  %s: %s" % (k, len(elegidos), d["nombre"], str(d["ia"]["escena"])[:200]))
+    return len(elegidos)
 
 
 def _analizar_archivo(tipo, ruta, previo=None):
@@ -3575,6 +3764,7 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
               # (1-dic) los HDR medidos sin convertir: se mide otra vez la imagen, ya convertida a Rec.709 (hdr.py)
               or (t != "foto" and cache[_clave(r)].get("hdr") == "HLG" and not cache[_clave(r)].get("en709")
                   and _hdr_lut())]
+    MEDIDOS["n"] = len(faltan)                    # (7-dic) 0: la pantalla de trabajo recibe el repaso (motor.armar)
     if not faltan:
         # (18-nov, la persona: «si ya están analizados, que diga videos ya analizados y ya va a ser más rápido para
         # aplicar las plantillas») se dice claro, y el armado pasa directo a las plantillas
