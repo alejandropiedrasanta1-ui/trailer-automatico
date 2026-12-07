@@ -3258,17 +3258,24 @@ class Planificador:
             if con_foto:
                 resto += self._rellenar_fotos(con_foto, piezas, filtro or momentos)
             aparte = resto
+        corto = not self.es_largo()
+        if aparte and corto:
+            # (7-dic, la persona sobre la fiesta del de 1 min de la boda 14-nov —las mesas de la 048 cuatro veces, el
+            # pastel tres—: «planos B-roll pero no forzar tanto») en 1 y 3 min, antes que otra parte de una toma que ya
+            # dio sus planos, los planos buenos duran más: menos cortes, no más de lo mismo
+            aparte = self._alargar(piezas, aparte, filtro, hi * LARGO_X, (lo + hi) / 2.0)
         if aparte:
-            # (1.9.34) lo que el tope de fotos dejo fuera: otra parte de una toma de ESE momento; si no hay, fotos
+            # (1.9.34) lo que el tope de fotos dejo fuera: otra parte de una toma de ESE momento; si no hay, fotos.
+            # (7-dic) en 1 y 3 min, de una toma CON gente: la decoración sin nadie (B-roll) no pasa de MAX_USOS_TOMA
             sin = []
             for d in aparte:
-                p = self._otra_parte(vz, d, filtro)
+                p = self._otra_parte(vz, d, filtro, deco_max=MAX_USOS_TOMA if corto else None)
                 if p:
                     piezas.append(p)
                 else:
                     sin.append(d)
-            if sin and not self.es_largo():      # (3-dic) en 1 y 3 min sin fotos: los planos buenos duran más y lo
-                sobran += self._alargar(piezas, sin, filtro, hi * LARGO_X, (lo + hi) / 2.0)   # que falte, se repite
+            if sin and corto:                    # (3-dic) en 1 y 3 min sin fotos: lo que falte, se repite (abajo)
+                sobran += sin
             elif sin:
                 sobran += self._rellenar_fotos(sin, piezas, filtro or momentos, hi_s=FOTO_RELLENO_LARGO_S, reusar=True)
         sin_toma = []
@@ -3701,9 +3708,10 @@ class Planificador:
             libres = [x for x in restar(libres, [(s - SEPARACION, s + l + SEPARACION)]) if x[1] - x[0] >= l * 0.5]
         return res, falta
 
-    def _otra_parte(self, vids, lf, momentos=None):
+    def _otra_parte(self, vids, lf, momentos=None, deco_max=None):
         """(1.9.34) En 15/30, en vez de otra foto: la mejor parte que AUN NO salio de una toma de ese momento, aunque
-        la toma ya haya dado sus planos (es otra parte: no se ve dos veces lo mismo). None si no queda."""
+        la toma ya haya dado sus planos (es otra parte: no se ve dos veces lo mismo). None si no queda. (7-dic) Con
+        deco_max: un plano sin gente (decoración) solo de una toma que aún no da deco_max planos."""
         l = lf / float(self.fps)
         mejor = None
         otras = self.__dict__.setdefault("_otras_partes", {})
@@ -3715,11 +3723,13 @@ class Planificador:
             # desenfocado, movido, al piso...), con puntaje de plano bueno y como mucho OTRA_PARTE_MAX por toma
             if otras.get(v["ruta"], 0) >= OTRA_PARTE_MAX:
                 continue
+            deco_llena = deco_max is not None and self.usos.get(v["ruta"], 0) >= deco_max
             for a, b in restar(self.utiles(v, momentos, True), self.usados.get(v["ruta"], [])):
                 x = a
                 while x + l <= b + 1e-6:
                     sc = self.puntaje(v, x, l)
-                    if sc >= UMBRAL_PLANO and (mejor is None or sc > mejor[0]):
+                    if sc >= UMBRAL_PLANO and (mejor is None or sc > mejor[0]) and not (
+                            deco_llena and self._sin_gente({"tipo": v["tipo"], "item": v, "ini": x, "dur_f": lf})):
                         mejor = (sc, v, x)
                     x += max(1.0, l / 2.0)
         if mejor is None:
@@ -4129,12 +4139,17 @@ ACTO_DE_ZONA = {"IGLESIA": ("CEREMONIA", "ROMANTICA"), "FIESTA": ("FIESTA",)}
 
 # (3-dic, la persona: «demasiadas fotos y poco video; si no llegas a 30 minutos déjalo en 25 o 28», «no necesitas usar
 # todas las fotos») VISTO en el de 30 min de la boda 14-nov: 42 % de fotos (756 s) y el último minuto, todo fotos.
-LARGO_MIN_PARTE = 0.83        # el video largo puede quedar hasta en esto de su largo (30 -> 25 min, 15 -> 12,5)
+# (7-dic, la persona: «no forzar tanto la media hora solo con fotos»; MEDIDO: con el tope de 25 min el de 30 de la boda
+# 14-nov seguía con 38 % de fotos, 64 % en la fiesta) puede bajar hasta la mitad, sin dejar de ser un video largo.
+LARGO_MIN_PARTE = 0.5         # el video largo puede quedar hasta en esto de su largo (30 -> 15 min; antes 0,83)
+LARGO_MIN_S = 660             # y nunca de menos (11 min): sigue siendo largo (LARGO_DESDE_SEG) con su margen
 LARGO_FOTOS_OK = 0.10         # parte de fotos que un capítulo largo lleva de por sí (FOTOS_PARTE_LARGO)
 LARGO_ACORTAR_MIN_S = 30.0    # menos que esto no se acorta
 
 
-ACORTAR = {}                  # {sufijo: segundos} de las versiones largas acortadas en este armado
+# {sufijo: {"seg": segundos, "zonas": [(nombre, cuadros)], "tope": {capítulo: cuadros}}} de las versiones largas
+# acortadas en este armado
+ACORTAR = {}
 
 
 def acortar_largos(planes, fps):
@@ -4142,30 +4157,47 @@ def acortar_largos(planes, fps):
     relleno porque no hubo video. (La cuenta previa del material no sirve: en la boda 14-nov daba 31:25 de video para
     25:47 de capítulos y el plan salió con 43 % de fotos: tomas repetidas, el mismo sujeto y lo malo no se ven antes.)
     Si el relleno pasa de LARGO_ACORTAR_MIN_S, la versión se acorta eso (hasta LARGO_MIN_PARTE de la plantilla) y hay
-    que planear otra vez. Devuelve True si cambió algo (ACORTAR)."""
+    que planear otra vez. Devuelve True si cambió algo (ACORTAR).
+    (7-dic, la persona: «no forzar tanto la media hora solo con fotos»; MEDIDO en el de 30 min de la boda 14-nov: el
+    corte al final se comía la fiesta y uno parejo achicaba la ceremonia, que tenía video de sobra) CADA capítulo se
+    acorta lo de SUS fotos de relleno y en la vuelta siguiente no crece más que eso (`tope`: su video medido)."""
     cambio = False
     for ver, _tpl, _intro, zonas in planes:
         if ver["seg"] < LARGO_DESDE_SEG:
             continue
         base = ver.get("seg_plantilla") or ver["seg"]
-        de_mas, partes = 0, []
+        de_mas, partes, quita = 0, [], {}
         for nombre, z0, z1, piezas in zonas:
             if nombre not in ZONAS:
                 continue
             fotos = sum(p["dur_f"] for p in piezas if p.get("tipo") == "foto" and not p.get("final") and not p.get("heroe"))
             sobra = max(0, fotos - int(LARGO_FOTOS_OK * (z1 - z0)))
             de_mas += sobra
+            quita[nombre] = sobra
             partes.append("%s %s de fotos en %s" % (nombre, _min_seg(fotos / float(fps)), _min_seg((z1 - z0) / float(fps))))
         if de_mas < LARGO_ACORTAR_MIN_S * fps:
             continue
-        seg = max(int(base * LARGO_MIN_PARTE), int(ver["seg"] - de_mas / float(fps)))
+        seg = max(int(base * LARGO_MIN_PARTE), min(int(base), LARGO_MIN_S), int(ver["seg"] - de_mas / float(fps)))
         if seg >= ver["seg"] - 1:
             continue
+        k = min(1.0, (ver["seg"] - seg) * fps / float(de_mas))       # con el piso, cada uno solo su parte
+        largos = [(n, (z1 - z0) - int(quita.get(n, 0) * k)) for n, z0, z1, _p in sorted(zonas, key=lambda z: z[1])]
         print("%s: %s de fotos de relleno (%s): el video dura %s en vez de %s, con más video y menos fotos." % (
             ver["sufijo"], _min_seg(de_mas / float(fps)), ", ".join(partes), _min_seg(seg), _min_seg(base)))
-        ACORTAR[ver["sufijo"]] = seg
+        ACORTAR[ver["sufijo"]] = {"seg": seg, "zonas": largos, "tope": {n: l for n, l in largos if quita.get(n)}}
         cambio = True
     return cambio
+
+
+def zonas_seguidas(largos, intro_f, total_f):
+    """(7-dic) [(nombre, cuadros)] -> [(nombre, inicio_f, fin_f)] seguidas desde intro_f; la última llega a total_f."""
+    out, a = [], intro_f
+    for k, (n, l) in enumerate(largos):
+        b = total_f if k == len(largos) - 1 else min(total_f, a + max(0, int(l)))
+        if b > a:
+            out.append((n, a, b))
+        a = b
+    return out
 
 
 def seccion_musica(ver):
@@ -4895,9 +4927,12 @@ def _toma_final(piezas, z0, final_f, z1, plan):
     return out
 
 
-def acortar_resumen(zonas, fps, tope_s=RESUMEN_LARGO_S):
+def acortar_resumen(zonas, fps, tope_s=RESUMEN_LARGO_S, capacidad=None):
     """(1.9.34, propuesta 7: «resumen inicial más corto») En 15/30 el resumen del principio (APERTURA) dura como mucho
-    tope_s, como un trailer; lo que sobra va a la FIESTA (o al ultimo capitulo): las zonas de en medio se corren."""
+    tope_s, como un trailer; lo que sobra va a la FIESTA (o al ultimo capitulo): las zonas de en medio se corren.
+    (7-dic, la persona: «no forzar tanto la media hora solo con fotos»; MEDIDO en el de 30 min de la boda 14-nov: la
+    fiesta, con 4 min de video bueno, crecía 160 s y salía con 64 % de fotos, y a la ceremonia le sobraba video) con
+    `capacidad` (lo que da el material de cada momento) va al capítulo al que más video le SOBRA."""
     zs = sorted(zonas, key=lambda z: z[1])
     k_a = next((i for i, z in enumerate(zs) if z[0] == "APERTURA"), None)
     if k_a is None:
@@ -4910,6 +4945,10 @@ def acortar_resumen(zonas, fps, tope_s=RESUMEN_LARGO_S):
         k_f = max((i for i, z in enumerate(zs) if z[0] in ZONAS), default=None)
     if k_f is None or k_f <= k_a:
         return zonas
+    if capacidad:
+        sobra = [(capacidad.get(z[0], 0) - (z[2] - z[1]), i) for i, z in enumerate(zs) if i > k_a and z[0] in ZONAS]
+        if sobra:
+            k_f = max(sobra)[1]
     out = []
     for i, (n, a, b) in enumerate(zs):
         if i == k_a:
@@ -4920,8 +4959,8 @@ def acortar_resumen(zonas, fps, tope_s=RESUMEN_LARGO_S):
             out.append((n, a - d, b))
         else:
             out.append((n, a, b))
-    print("Resumen del principio: %.0f -> %.0f s; la fiesta crece %.0f s." % (
-        (zs[k_a][2] - zs[k_a][1]) / float(fps), tope_s, d / float(fps)))
+    print("Resumen del principio: %.0f -> %.0f s; %s crece %.0f s." % (
+        (zs[k_a][2] - zs[k_a][1]) / float(fps), tope_s, zs[k_f][0], d / float(fps)))
     return out
 
 
@@ -8722,7 +8761,7 @@ def _carpeta_banco(mp, root):
         mp.AddSubFolder(efe, "SFX BANCO")
 
 
-def _diseno_sonoro(bsfx, tl, mp, root, fps, ver, ini_fotos, tramos_voz, final_negro=None):
+def _diseno_sonoro(bsfx, tl, mp, root, fps, ver, ini_fotos, tramos_voz, final_negro=None, fiesta_z=None):
     """(5-dic) La capa de diseño sonoro con sonidos reales (banco_sfx.disenar): golpe grave en el nombre, subida y golpe
     al entrar a la fiesta, golpe suave al entrar cada cámara lenta y al fundirse el final, aire suave en los fundidos y
     un obturador de verdad en cada foto de la intro."""
@@ -8735,6 +8774,8 @@ def _diseno_sonoro(bsfx, tl, mp, root, fps, ver, ini_fotos, tramos_voz, final_ne
                 titulo = c if titulo is None else min(titulo, c)
     marcas = sorted((int(f), (m.get("name") or "").strip().upper()) for f, m in (tl.GetMarkers() or {}).items())
     fiesta = next((f for f, n in marcas if n.startswith("ACTO") and "FIESTA" in n), None)
+    if fiesta_z is not None:                     # (7-dic) 15/30: donde entra el capítulo de la fiesta (whooshes)
+        fiesta = int(fiesta_z)
     fin = tl.GetEndFrame() - st
     final = fin - int(final_negro) if final_negro else None
     return bsfx.disenar(tl, mp, _carpeta_banco(mp, root), fps, float(ver.get("seg") or fin / float(fps)),
@@ -8742,11 +8783,11 @@ def _diseno_sonoro(bsfx, tl, mp, root, fps, ver, ini_fotos, tramos_voz, final_ne
                         fotos=ini_fotos, evitar=tramos_voz, log=print)
 
 
-def whooshes(tl, mp, zonas, fps, clip, sobrio=False, extra=(), banco=None, carpeta_banco=None):
+def whooshes(tl, mp, zonas, fps, clip, sobrio=False, extra=(), banco=None, carpeta_banco=None, fiesta_z=None):
     """Un whoosh en cada cambio de capitulo. (30-nov, la persona: los SFX «se oyen poco, pocos o repetidos, fuera de
     tiempo, suenan baratos») Se turnan todos los whoosh que haya (el de siempre y los de DATOS/sfx: sfx_propios) y el
     PICO de cada uno cae justo en el corte (_pico_s). (5-dic) Con el banco de SFX reales (banco_sfx), uno distinto en
-    cada capítulo, de sus ~60 whoosh."""
+    cada capítulo, de sus ~60 whoosh. fiesta_z (7-dic): donde va la subida + golpe de la fiesta si no es el marcador."""
     clips = [c for c in [clip] + list(extra or []) if c is not None]
     clips = [c for k, c in enumerate(clips) if c not in clips[:k]]
     if banco is not None and carpeta_banco is not None and banco.hay():
@@ -8761,6 +8802,8 @@ def whooshes(tl, mp, zonas, fps, clip, sobrio=False, extra=(), banco=None, carpe
         # la entrada a la fiesta lleva subida + golpe (banco_sfx.disenar): ahí, sin whoosh encima
         fiesta = [int(f) - st if int(f) >= st else int(f) for f, m in (tl.GetMarkers() or {}).items()
                   if (m.get("name") or "").strip().upper().startswith("ACTO") and "FIESTA" in (m.get("name") or "").upper()]
+        if fiesta_z is not None:
+            fiesta = [int(fiesta_z)]
         n = 0
         for nombre, z0, _, _ in zonas:
             if nombre == "APERTURA" or any(abs(z0 - f) <= fps for f in fiesta):
@@ -9349,9 +9392,14 @@ def main():
             zonas, info_z, al_golpe = [], {}, 0
             capacidad = {m: plan.capacidad_f(m, ver["corte"]) for m in ZONAS}
             bruto = {m: plan.material_f(m) for m in ZONAS}          # (1.9.1) todo el material bueno de cada momento
-            if plan.es_largo() and ACORTAR.get(ver["sufijo"]):     # (3-dic) sin video para todo: más corto (acortar_largos)
-                ver = dict(ver, seg=ACORTAR[ver["sufijo"]], seg_plantilla=ver["seg"])
+            aco = ACORTAR.get(ver["sufijo"]) if plan.es_largo() else None
+            if aco:                              # (3-dic) sin video para todo: más corto (acortar_largos)
+                ver = dict(ver, seg=aco["seg"], seg_plantilla=ver["seg"])
                 total_f = int(ver["seg"] * fps)
+                for n_t, l_t in (aco.get("tope") or {}).items():    # (7-dic) lo que SU video aguantó: no crece más
+                    if n_t in capacidad:
+                        capacidad[n_t] = min(capacidad[n_t], l_t)
+                        bruto[n_t] = min(bruto.get(n_t, l_t), l_t)
             if plan.es_largo():                  # (3-dic) el final: la fiesta (baile) o tierno, con su musica
                 try:
                     modo_f, fiesta_f = fiesta_larga_de(plan, total_f, fps)
@@ -9367,13 +9415,15 @@ def main():
                 except Exception as ex:
                     aviso("%s: no se pudo leer el ritmo (%s)" % (ver["sufijo"], ex))
             zonas_t = zonas_de(tpl.GetMarkers() or {}, total_f, intro_f_v, fps)
+            if aco and aco.get("zonas"):         # (7-dic) acortado: cada capítulo con lo que su video aguantó (no se
+                zonas_t = zonas_seguidas(aco["zonas"], intro_f_v, total_f)  # come el final, la fiesta)
             # (6-dic) en 1 y 3 min el resumen gasta los usos de las tomas: lo que se lleva no cuenta para el capitulo
             cap_rep = capacidad if plan.es_largo() else descontar_resumen(capacidad, zonas_t, ver["apertura"],
                                                                           ver["corte"], fps)
             zonas_v = repartir_zonas(zonas_t, cap_rep, fps, bruto, TECHO_LARGO if plan.es_largo() else 1.5,
                                      corto=not plan.es_largo())
             if plan.es_largo():
-                zonas_v = acortar_resumen(zonas_v, fps)
+                zonas_v = acortar_resumen(zonas_v, fps, capacidad=cap_rep)
                 avisar_material(plan, zonas_v, fps, ver["sufijo"])
                 if ver.get("fiesta_f"):          # (3-dic) la FIESTA empieza a más tardar donde empieza el final
                     k_f = next((k for k, z in enumerate(zonas_v) if z[0] == "FIESTA"), None)
@@ -9642,8 +9692,9 @@ def main():
             except Exception:
                 pass
         return plan, planes
+    ACORTAR.clear()                              # (7-dic) solo lo medido en ESTE armado
     plan, planes = planificar()
-    for _vuelta in range(2):                     # (3-dic) el largo que no tiene video para todo, más corto
+    for _vuelta in range(3):                     # (3-dic) el largo que no tiene video para todo, más corto (7-dic: 3)
         try:
             if not acortar_largos(planes, fps):
                 break
@@ -10138,7 +10189,10 @@ def main():
         # plantilla caían donde ELLA cortaba y no dejaban sitio a los de los capítulos de este video) en todos, los de la
         # plantilla después de la intro se quitan y va uno por capítulo, con su pico en el corte
         bsfx = _banco_sfx()
-        info["whoosh"] = whooshes(tl, mp, zonas, fps, whoosh, True,
+        # (7-dic) en 15/30 el capítulo de la FIESTA ya no empieza en el marcador ACTO FIESTA de la plantilla (el resumen
+        # corto y el largo acortado lo corren): la subida + golpe va donde ENTRA la fiesta, con su título
+        fiesta_z = next((z[1] for z in zonas if z[0] == "FIESTA"), None) if ver["seg"] >= LARGO_DESDE_SEG else None
+        info["whoosh"] = whooshes(tl, mp, zonas, fps, whoosh, True, fiesta_z=fiesta_z,
                                   extra=[c for k, c in sorted((propios or {}).items())
                                          if re.search(r"whoosh|woosh|swoosh|transici", k, re.I)],
                                   banco=bsfx, carpeta_banco=_carpeta_banco(mp, root) if bsfx else None)
@@ -10163,7 +10217,7 @@ def main():
         try:                                     # (5-dic, «mejora los SFX, están muy simples») sonidos REALES del banco
             if bsfx is not None and bsfx.hay():
                 info["diseno_sonoro"] = _diseno_sonoro(bsfx, tl, mp, root, fps, ver, ini_fotos, tramos_voz,
-                                                       info.get("final_negro"))
+                                                       info.get("final_negro"), fiesta_z=fiesta_z)
         except Exception as ex:
             aviso("%s: no se pudo poner el diseño sonoro (%s)" % (nombre, ex))
         try:                                     # (17-nov) overlays de luz propios: destello en cada cambio de momento
