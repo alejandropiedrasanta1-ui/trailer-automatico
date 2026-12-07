@@ -292,7 +292,10 @@ class Guion:
                 else:
                     self.falla("al soltar no quedo en espera: sub=«%s»" % w.sub.text())
                     return self._terminar()
-                w._play()                                # la orden de la persona
+                # la orden de la persona, FUERA de este tic (7-dic): si abre un aviso que espera (la clave de la
+                # licencia en el compilado), en Windows este reloj no vuelve a sonar hasta que se cierre
+                from PySide6.QtCore import QTimer
+                QTimer.singleShot(0, w._play)
                 return
             else:
                 if getattr(w, "_no_arranco", None) == "sin licencia activa":
