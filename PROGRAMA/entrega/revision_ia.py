@@ -215,7 +215,8 @@ def hoja_revisar(ruta, malos, cuadros, log=print):
     quita (es nuestra, del render anterior). Nunca frena la entrega."""
     try:
         import vision_ia
-        carpeta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ruta))), CARPETA_REVISAR)
+        # (7-dic) por dentro del programa: en EVENTO TERMINADO solo los videos
+        carpeta = rutas.por_dentro(rutas.evento_de_video(ruta), CARPETA_REVISAR)
         salida = os.path.join(carpeta, os.path.splitext(os.path.basename(ruta))[0] + ".jpg")
         if not malos:
             if os.path.isfile(salida):

@@ -563,7 +563,7 @@ def hojas_de_contacto(evento, videos, log=print):
     los 30. Solo los cuadros clave (rapido: no decodifica todo el video). Nunca frena la entrega."""
     import subprocess
     try:
-        carpeta = os.path.join(rutas.carpeta_terminado(evento), "HOJAS DE CONTACTO")
+        carpeta = rutas.por_dentro(evento, "HOJAS DE CONTACTO")     # (7-dic) por dentro: fuera solo los videos
     except Exception:
         return 0
 
@@ -2801,6 +2801,7 @@ def eventos_con_plantillas():
                 carpetas.append((os.path.getmtime(p), f[len(rutas.PREFIJO_TERMINADO):]))
     except OSError:
         pass
+    carpetas += rutas.eventos_plantillas_dentro()     # (7-dic) las de hoy van por dentro del programa
     eventos = ([actual] if actual else []) + [e for _, e in sorted(carpetas, reverse=True)]
     for ev in eventos:
         clave = rutas.limpiar_nombre(ev).upper()

@@ -5278,14 +5278,21 @@ def capitulos_de(intro, zonas, fps, perfil=None):
         # (5-dic) «tomas» = los archivos de sus planos, en el orden en que van (sin repetir, 9 como mucho): la fila del
         # capítulo en la página de armado enseña CADA toma real que entra, no solo la portada
         tomas = []
+        # (7-dic, la persona: «les falta la portada»: el cuadro del render y las tarjetas enseñaban el piso borroso) «ts»
+        # = el segundo de cada VIDEO que de verdad entra (su «ini» + un cuarto de lo que dura: dentro del tramo aunque
+        # vaya en cámara lenta); la ventana saca su miniatura de ahí y no del 40 % del archivo
+        ts = {}
         for p in ps:
             n_f = os.path.basename((p.get("item") or {}).get("ruta") or "")
             if n_f and n_f not in tomas:
                 tomas.append(n_f)
+                if p.get("tipo") != "foto" and p.get("ini") is not None:
+                    ts[n_f] = round(float(p["ini"]) + 0.25 * p.get("dur_f", 0) / float(fps or 24), 2)
         # (4-dic) «z» = el momento del día (INTRO, APERTURA, MAQUILLAJE, IGLESIA, FIESTA): su color en la línea de tiempo
+        n_portada = os.path.basename(((portada or {}).get("item") or {}).get("ruta") or "")
         out.append({"t": titulo, "a": a, "b": b, "vivo": vivo, "n": n, "seg": round(seg(g), 1), "fotos": abanico,
-                    "tomas": tomas[:9],
-                    "portada": os.path.basename(((portada or {}).get("item") or {}).get("ruta") or ""),
+                    "tomas": tomas[:9], "ts": {x: ts[x] for x in tomas[:9] + [n_portada] if x in ts},
+                    "portada": n_portada,
                     "z": g.get("z", ""), "h": min(horas).strftime("%H:%M") if horas else ""})
     return out
 

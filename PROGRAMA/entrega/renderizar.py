@@ -14,6 +14,9 @@ import motor  # noqa: E402
 
 RENDER_TRABADO_S = float(os.environ.get("TRAILER_RENDER_TRABADO_S", 20))   # (2-dic) vigilante: ver correr()
 RENDER_MIRAR_S = 1.0          # (2-dic) era 5 s: cada video terminado pasa a masterizarse hasta 4 s antes
+# (7-dic, la persona: «al terminar un proyecto solo los videos terminados dame») en VIDEO TERMINADO solo los videos: sin
+# «- CAPITULOS YOUTUBE.txt» ni «- PORTADA.jpg» al lado (los .drp para editar van por dentro: rutas.plantillas_evento)
+SOLO_VIDEOS = True
 RENDER_QUIETO_S = 300      # 5 min sin que suba ni un 1 % NI crezca el archivo: DaVinci pegado (lo normal: ~1 % cada 5-30 s).
 #                            (1.8.7, NUESTRA BODA: el de 30 min se quedo en 6 % con la memoria de video llena) 5 min
 
@@ -684,7 +687,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         except Exception as ex:
             log("Aviso: no se pudieron poner los marcadores de revision (%s)" % ex)
     hechos = {nombre: ruta for nombre, ok, ruta in res if ok}
-    if hechos:                                           # (1.6.0) capitulos para YouTube junto a cada video
+    if hechos and not SOLO_VIDEOS:                       # (1.6.0) capitulos para YouTube junto a cada video
         try:
             import capitulos
             with motor.CANDADO:
@@ -696,11 +699,14 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                         capitulos.escribir(tl, desde.get(tl.GetName()) or tl.GetStartFrame(), hechos[tl.GetName()], log)
         except Exception as ex:
             log("Aviso: no se pudieron escribir los capítulos para YouTube (%s)" % ex)
-        try:                                             # (5-dic) y su portada (sin DaVinci: solo ffmpeg, ~2 s c/u)
-            import portada
-            portada.hacer_todas(list(hechos.values()), log)
-        except Exception as ex:
-            log("Aviso: no se pudieron hacer las portadas (%s)" % ex)
+        # (7-dic, la persona: «al terminar un proyecto solo los videos terminados dame») sin «- PORTADA.jpg» junto a
+        # cada video (5-dic, portada.py): en VIDEO TERMINADO quedan solo los videos. SOLO_VIDEOS = False lo vuelve a poner
+        if not SOLO_VIDEOS:
+            try:                                         # (5-dic) y su portada (sin DaVinci: solo ffmpeg, ~2 s c/u)
+                import portada
+                portada.hacer_todas(list(hechos.values()), log)
+            except Exception as ex:
+                log("Aviso: no se pudieron hacer las portadas (%s)" % ex)
     return res
 
 

@@ -6776,13 +6776,24 @@ def app():
             except Exception:
                 pass
 
-        def _miniatura_de(self, archivo, en_orden=False):
+        def _miniatura_de(self, archivo, en_orden=False, t=None):
             """(3-dic, la persona: «colocas maquillando a la novia y simplemente está parada»: la escena de la IA ponía la
             foto de OTRA toma cuando la de ese archivo no estaba en la muestra) La miniatura real del archivo que se
-            analiza, hecha en un hilo (una a la vez; si llegan más, solo la última espera). Se suma a las fotos."""
+            analiza, hecha en un hilo (una a la vez; si llegan más, solo la última espera). Se suma a las fotos.
+            (7-dic, la persona: «les falta la portada») t = el segundo del video que entra en el tráiler (capítulos
+            «ts»): su miniatura se rehace de ahí y REEMPLAZA la del 40 % del archivo (el piso borroso de un paneo)."""
             nombres = getattr(self, "_fotos_n", [])
             rutas_mat = getattr(self, "_rutas_mat", {})
-            if not archivo or archivo in nombres or archivo not in rutas_mat or self.trabajo_qml is None:
+            if t is not None and archivo:
+                quiere = self.__dict__.setdefault("_mini_t", {})
+                if archivo in quiere:
+                    t = None                         # ya tiene (o espera) la del tráiler: la primera manda
+                else:
+                    quiere[archivo] = t
+            rehacer = t is not None or archivo in getattr(self, "_mini_t", {}) and archivo not in getattr(
+                self, "_mini_hecha_t", ())
+            if (not archivo or (archivo in nombres and not rehacer) or archivo not in rutas_mat
+                    or self.trabajo_qml is None):
                 return
             if getattr(self, "_mini_ocupado", False):
                 # (3-dic) una cola corta: los veredictos del armado llegan de golpe y cada toma quiere SU miniatura
@@ -6799,13 +6810,22 @@ def app():
             self._mini_ocupado = True
             ruta, tipo = rutas_mat[archivo]
 
+            seg = getattr(self, "_mini_t", {}).get(archivo) if tipo != "foto" else None
+
             def hacer():
                 import miniaturas
-                return miniaturas.varias([(ruta, tipo, None)], hilos=1, lado=640).get(ruta)   # (5-dic) la foto grande
+                return miniaturas.varias([(ruta, tipo, seg)], hilos=1, lado=640).get(ruta)   # (5-dic) la foto grande
 
             def listo(jpg, error):
                 self._mini_ocupado = False
-                if jpg and self.trabajo_qml is not None and archivo not in self._fotos_n:
+                if seg is not None:
+                    self.__dict__.setdefault("_mini_hecha_t", set()).add(archivo)
+                if jpg and self.trabajo_qml is not None and archivo in self._fotos_n:
+                    if seg is not None:              # (7-dic) la del tráiler en el lugar de la del 40 %
+                        i = self._fotos_n.index(archivo)
+                        self._fotos_t = self._fotos_t[:i] + [jpg] + self._fotos_t[i + 1:]
+                        self.trabajo_qml.poner_fotos(self._fotos_t, self._fotos_n, getattr(self, "_notas_muro", None))
+                elif jpg and self.trabajo_qml is not None:
                     self._fotos_t = (self._fotos_t + [jpg])[-400:]
                     self._fotos_n = (self._fotos_n + [archivo])[-400:]
                     self.trabajo_qml.poner_fotos(self._fotos_t, self._fotos_n, getattr(self, "_notas_muro", None))
@@ -6864,6 +6884,7 @@ def app():
                 if error is None and res:
                     self._rutas_mat = res[2]               # (3-dic) para la miniatura de cada archivo que se analiza
                     self._fotos_t, self._fotos_n = list(res[0]), list(res[1])
+                    self._mini_t, self._mini_hecha_t = {}, set()    # (7-dic) los segundos del tráiler, de cero
                     self._notas_muro = dict(res[3])
                     if res[0] and self.trabajo_qml is not None:
                         self.trabajo_qml.poner_fotos(res[0], res[1], res[3])
@@ -7321,9 +7342,10 @@ def app():
                                        "version": self._nombre_version(a.group(1)), "k": -1, "f": 0.0,
                                        "puestos": False}
                     for c in lista:                   # (5-dic) y cada toma de su fila («tomas»)
+                        ts = c.get("ts") if isinstance(c.get("ts"), dict) else {}
                         for archivo in [c.get("portada")] + list(c.get("fotos") or []) + list(c.get("tomas") or []):
                             if archivo:
-                                self._miniatura_de(archivo)
+                                self._miniatura_de(archivo, t=ts.get(archivo))   # (7-dic) del segundo que entra
                     cambio = True
             a = None if cambio else re.match(r"^capitulo (\d+) \| (\d+)/(\d+)$", s)
             if a and ev.get("capitulos"):

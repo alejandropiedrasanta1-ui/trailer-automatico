@@ -482,6 +482,11 @@ class Guion:
         for k in range(3):
             for p in (20, 45, 70, 95):
                 pasos.append((0.5, "render %s" % etq[k], cola(k, p)))
+                if k == 0 and p == 45:
+                    # (7-dic, la persona: «va muy lento y trabado» en Renderizar) DaVinci da su % cada 10 s: entre aviso
+                    # y aviso la pantalla debe quedarse casi quieta (aquí se ve cuántos cuadros pide sin que nada cambie)
+                    pasos.append((1.2, "render quieto (entre avisos)", None))   # tras el cruce de la toma
+                    pasos.append((4.0, "render sigue", None))
             pasos.append((0.6, "LISTO %s" % etq[k], listo(k)))
             pasos.append((0.9, "foto LISTO %s" % etq[k], lambda k=k: self._grab("trabajo_listo_%d" % (k + 1))))
             pasos.append((2.0, "tras LISTO %s" % etq[k], None))

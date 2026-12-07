@@ -265,7 +265,7 @@ def revisar_linea(resolve, project, timeline, log=print):
 def _hoja(timeline, evento, malos, fps, log):
     """La hoja con los cuadros de lo que sigue mal (Timeline.ExportThumbnails), en REVISAR/."""
     try:
-        carpeta = os.path.join(rutas.carpeta_terminado(evento), CARPETA_REVISAR)
+        carpeta = rutas.por_dentro(evento, CARPETA_REVISAR)     # (7-dic) por dentro: fuera solo los videos
         os.makedirs(carpeta, exist_ok=True)
         nombre = rutas.limpiar_nombre(rutas.nombre_video(timeline.GetName()))
         ruta = os.path.join(carpeta, "%s (antes del render).jpg" % nombre)

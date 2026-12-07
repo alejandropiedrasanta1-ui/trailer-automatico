@@ -235,6 +235,10 @@ Item {
     property real microVis: 0         // 0 el muro · 1 el microanálisis encima
     // (7-dic, la persona: «no es igual al ejemplo») «IA y oído»: el muro late como ecualizador (un golpe cada 0,577 s,
     // como en el ejemplo) solo mientras se ve y la IA mira o escucha; sin eso, nada corre
+    // (7-dic, la persona: «va muy lento y trabado… las animaciones no se ven fluidas» en Renderizar) mientras DaVinci
+    // renderiza usa la tarjeta al máximo: nada se mueve sin parar (el polvo y el arco quietos, el REC parpadea a saltos
+    // como una cámara); solo lo que cuenta el avance real (el %, el cruce de tomas) pide cuadros
+    readonly property bool rindiendo: escena === "render" && final === ""
     readonly property bool oyendo: vivo && fase === "muro" && (escena === "ia" || ((mModo === "ia" || mModo === "caras") && (turno !== "muro" || _hay)))
     property real eqT: 0
     NumberAnimation on eqT { from: 0; to: 600; duration: 600000; loops: Animation.Infinite; running: raiz.oyendo }
@@ -667,18 +671,28 @@ Item {
                 ambi.lado = !ambi.lado
             }
             opacity: 0.17
-            Item {                                  // chica (192 x 108) y estirada: así el desenfoque alcanza a toda la escena
+            // chica (192 x 108) y estirada: así el desenfoque alcanza a toda la escena. (7-dic, MEDIDO) cada foto en SU
+            // capa desenfocada, quieta por dentro; el cruce de 700 ms mueve la opacidad de la capa (antes cruzaban
+            // DENTRO de una sola capa: se rehacía en cada cuadro y el QQuickWidget pedía el doble, ~120 c/s)
+            Item {
                 width: 192; height: 108
                 transform: Scale { xScale: ambi.width / 192; yScale: ambi.height / 108 }
+                opacity: ambi.lado ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 700 } }
+                visible: opacity > 0.001
                 layer.enabled: true; layer.smooth: true
                 layer.effect: MultiEffect { blurEnabled: true; blurMax: 48; blur: 1.0; saturation: 0.2; autoPaddingEnabled: false }
-                Item {
-                    x: 40; y: 26; width: 112; height: 56
-                    Image { id: ambiA; anchors.fill: parent; fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true; sourceSize: Qt.size(48, 28)
-                        opacity: ambi.lado ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 700 } } }
-                    Image { id: ambiB; anchors.fill: parent; fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true; sourceSize: Qt.size(48, 28)
-                        opacity: ambi.lado ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 700 } } }
-                }
+                Image { id: ambiA; x: 40; y: 26; width: 112; height: 56; fillMode: Image.PreserveAspectCrop; smooth: true
+                    asynchronous: true; sourceSize: Qt.size(48, 28) }
+            }
+            Item {
+                width: 192; height: 108
+                transform: Scale { xScale: ambi.width / 192; yScale: ambi.height / 108 }
+                opacity: ambi.lado ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 700 } }
+                visible: opacity > 0.001
+                layer.enabled: true; layer.smooth: true
+                layer.effect: MultiEffect { blurEnabled: true; blurMax: 48; blur: 1.0; saturation: 0.2; autoPaddingEnabled: false }
+                Image { id: ambiB; x: 40; y: 26; width: 112; height: 56; fillMode: Image.PreserveAspectCrop; smooth: true
+                    asynchronous: true; sourceSize: Qt.size(48, 28) }
             }
         }
 
@@ -1698,7 +1712,7 @@ Item {
 
                         // polvo de oro (solo mientras el cuadro se ve)
                         property real tic: 0
-                        NumberAnimation on tic { running: raiz.vivo && capaCuadro.activa && (raiz.final === "" || raiz.ahoraMs - raiz.finalDesde < 20000); from: 0; to: 600; duration: 600000; loops: Animation.Infinite }
+                        NumberAnimation on tic { running: raiz.vivo && capaCuadro.activa && !raiz.rindiendo && (raiz.final === "" || raiz.ahoraMs - raiz.finalDesde < 20000); from: 0; to: 600; duration: 600000; loops: Animation.Infinite }
                         Repeater {
                             model: raiz.quieto_ ? 0 : 24
                             Rectangle {
@@ -1735,15 +1749,21 @@ Item {
                             }
                             RectangularShadow { anchors.fill: parent; radius: 16; blur: 70; spread: 6
                                 color: Qt.rgba(226 / 255, 176 / 255, 79 / 255, raiz.escena === "render" ? 0.42 : 0.26) }
-                            Item {
-                                anchors.fill: parent; clip: true
-                                layer.enabled: true; layer.smooth: true
-                                layer.textureSize: Qt.size(Math.ceil(800 * 1.1 * lienzo.nitido), Math.ceil(450 * 1.1 * lienzo.nitido))
-                                layer.effect: MultiEffect { maskEnabled: true; maskSource: mascMarco; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-                                Rectangle { anchors.fill: parent; color: "#0B0D0E" }
-                                Image { anchors.fill: parent; source: marco.srcA; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(800, 450) }
-                                Image { anchors.fill: parent; source: marco.srcB; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(800, 450)
-                                    opacity: marco.mezcla; scale: 1.06 - 0.04 * marco.mezcla }
+                            // (7-dic, MEDIDO: 123 c/s en vez de 62 mientras cruzaba la toma) cada toma en SU capa con
+                            // la máscara, quieta por dentro; el cruce mueve solo la opacidad de la capa de encima (si se
+                            // anima lo de DENTRO de una capa, la capa se rehace y el QQuickWidget pide otro cuadro)
+                            Repeater {
+                                model: 2
+                                Item {
+                                    anchors.fill: parent
+                                    opacity: index === 0 ? 1 : marco.mezcla
+                                    layer.enabled: true; layer.smooth: true
+                                    layer.textureSize: Qt.size(Math.ceil(800 * 1.1 * lienzo.nitido), Math.ceil(450 * 1.1 * lienzo.nitido))
+                                    layer.effect: MultiEffect { maskEnabled: true; maskSource: mascMarco; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                                    Rectangle { anchors.fill: parent; color: "#0B0D0E" }
+                                    Image { anchors.fill: parent; source: index === 0 ? marco.srcA : marco.srcB; fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true; sourceSize: Qt.size(800, 450); scale: 1.02 }
+                                }
                             }
                             Rectangle { anchors.fill: parent; radius: 16; color: "transparent"; border.width: 1; border.color: "#50FFFFFF" }
                             // al terminar: un aro de oro que se abre desde el cuadro (antes una luz lo barría)
@@ -1757,8 +1777,13 @@ Item {
                             Item {
                                 x: 18; y: 16; visible: raiz.versionRender !== null && raiz.final === ""
                                 Rectangle { id: rec; width: 12; height: 12; radius: 6; y: 4; color: raiz.rojo
-                                    SequentialAnimation on opacity { running: raiz.vivo && raiz.versionRender !== null && capaCuadro.activa; loops: Animation.Infinite
-                                        NumberAnimation { to: 0.25; duration: 500 } NumberAnimation { to: 1; duration: 500 } } }
+                                    property bool encendido: true
+                                    opacity: encendido ? 1 : 0.25
+                                    // (7-dic) a saltos, como el REC de una cámara: 2 cuadros por segundo y no 60
+                                    Timer { interval: 650; repeat: true
+                                        running: raiz.vivo && raiz.versionRender !== null && capaCuadro.activa
+                                        onTriggered: rec.encendido = !rec.encendido
+                                        onRunningChanged: rec.encendido = true } }
                                 Text { x: 22; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15; font.letterSpacing: 2
                                     style: Text.Outline; styleColor: "#60000000"
                                     text: ((raiz.versionRender && raiz.versionRender.nombre) || raiz.nombreVersion(raiz.etqRender).toUpperCase())
@@ -1993,7 +2018,7 @@ Item {
                     Arco {
                         anchors.fill: parent; visible: paso.e === "activo"
                         grosor: raiz.u(2); color: "#FFF1CF"; barrido: 70
-                        NumberAnimation on inicio { running: paso.e === "activo" && raiz.vivo && raiz.final === ""; from: 0; to: 360; duration: 1200; loops: Animation.Infinite }
+                        NumberAnimation on inicio { running: paso.e === "activo" && raiz.vivo && raiz.final === "" && !raiz.rindiendo; from: 0; to: 360; duration: 1200; loops: Animation.Infinite }
                     }
                 }
                 Text { x: raiz.u(32); y: raiz.u(11); width: parent.width - raiz.u(34); elide: Text.ElideRight

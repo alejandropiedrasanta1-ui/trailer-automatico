@@ -345,9 +345,62 @@ def videos_terminados(evento):
     return os.path.join(carpeta_terminado(evento), VIDEOS_EVENTO)
 
 
+PLANTILLAS_DENTRO = "plantillas_eventos"           # (7-dic) DATOS/plantillas_eventos/<evento>: los .drp de cada video
+
+
 def plantillas_evento(evento):
-    """Un proyecto de DaVinci por video (.drp, solo esa linea), por si hay que corregir algo."""
+    """Un proyecto de DaVinci por video (.drp, solo esa linea), por si hay que corregir algo. (7-dic, la persona: «al
+    terminar un proyecto solo los videos terminados dame») van POR DENTRO del programa (DATOS/plantillas_eventos/
+    <evento>), no en EVENTO TERMINADO. Las de un evento de antes (hasta la 1.9.91, en su carpeta de fuera) se pasan
+    adentro la primera vez que se piden, y la carpeta de fuera se quita si queda vacía."""
+    dentro = os.path.join(DATOS, PLANTILLAS_DENTRO, limpiar_nombre(evento))
+    fuera = plantillas_evento_fuera(evento)
+    if os.path.isdir(fuera):
+        import shutil
+        try:
+            os.makedirs(dentro, exist_ok=True)
+            for f in os.listdir(fuera):
+                o, d = os.path.join(fuera, f), os.path.join(dentro, f)
+                if os.path.exists(d):            # ya hay una más nueva adentro: la de fuera sobra
+                    if os.path.getmtime(o) <= os.path.getmtime(d):
+                        os.remove(o) if os.path.isfile(o) else None
+                        continue
+                    os.remove(d) if os.path.isfile(d) else None
+                shutil.move(o, d)
+            os.rmdir(fuera)
+        except OSError:
+            pass                                 # un .drp abierto en DaVinci: se intenta la próxima vez
+    return dentro
+
+
+def plantillas_evento_fuera(evento):
+    """Donde iban hasta la 1.9.91: EVENTO TERMINADO - <evento>/PLANTILLAS DE LOS VIDEOS."""
     return os.path.join(carpeta_terminado(evento), PLANTILLAS_EVENTO)
+
+
+def por_dentro(evento, que):
+    """(7-dic, la persona: «al terminar un proyecto solo los videos terminados dame») lo que el programa hace para revisar
+    (HOJAS DE CONTACTO, REVISAR): DATOS/eventos_extras/<evento>/<que>, no en EVENTO TERMINADO."""
+    return os.path.join(DATOS, "eventos_extras", limpiar_nombre(evento), que)
+
+
+def evento_de_video(ruta):
+    """El evento de un video terminado (…/EVENTO TERMINADO - <evento>/VIDEO TERMINADO/<video>)."""
+    n = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(ruta))))
+    return n[len(PREFIJO_TERMINADO):] if n.startswith(PREFIJO_TERMINADO) else n
+
+
+def eventos_plantillas_dentro():
+    """[(fecha, evento)] de las carpetas de DATOS/plantillas_eventos (el nombre limpio del evento)."""
+    base = os.path.join(DATOS, PLANTILLAS_DENTRO)
+    out = []
+    try:
+        for f in os.listdir(base):
+            if os.path.isdir(os.path.join(base, f)):
+                out.append((os.path.getmtime(os.path.join(base, f)), f))
+    except OSError:
+        pass
+    return out
 
 
 def etiqueta_de(nombre_linea):
