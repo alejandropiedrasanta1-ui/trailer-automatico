@@ -295,6 +295,12 @@ class Guion:
                 w._play()                                # la orden de la persona
                 return
             else:
+                if getattr(w, "_no_arranco", None) == "sin licencia activa":
+                    # (7-dic) el programa COMPILADO sin clave TA- (licencia.vigente, 1.9.19): «Empezar» pide la
+                    # licencia y no arma, como debe; lo que sigue (datos, armado, plan) se prueba con el codigo
+                    self.foto("5_pide_licencia")
+                    self.ok("instalado sin licencia: «Empezar» pide la clave y no arma (el armado se prueba con el codigo)")
+                    return self._terminar()
                 self.falla("despues de la orden no pidio los datos ni armo: %s" % w.aviso_t.text())
                 return self._terminar()
             self._pasar("armado")
