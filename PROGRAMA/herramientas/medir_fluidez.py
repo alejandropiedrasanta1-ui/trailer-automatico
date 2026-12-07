@@ -638,6 +638,12 @@ class Guion:
         """(1.9.12) Cada pagina quieta: 2,5 s para que acabe de entrar y 5 s de reposo que es lo que se mide."""
         w = self.w
         pasos = [(6.0, "Inicio reposo", None)]
+        # (7-dic, VISTO en el registro de la persona: 9 trabones de 1-3 s con el aviso «El armado quedó a medias»
+        # abierto horas) un aviso abierto y quieto sobre el Inicio: lo de abajo no se ve y no debe gastar
+        pasos += [(5.0, "abrir aviso", lambda: QTimer.singleShot(0, lambda: w._popup(
+                      "Un aviso quieto para medir.", titulo="Prueba de fluidez"))),
+                  (2.5, "aviso abierto reposo", None), (5.0, "aviso esperando", None),
+                  (14.0, "aviso dormido reposo", None), (5.0, "cerrar aviso", self._cerrar_popup)]   # duerme a los 20 s
         for nombre in ("Material", "Tráilers", "Plantillas", "Ajustes"):
             if nombre in w.tabs:
                 pasos += [(5.0 if len(pasos) == 1 else 5.0, "a " + nombre, lambda n=nombre: w._ir(n)),

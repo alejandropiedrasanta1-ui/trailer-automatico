@@ -1242,6 +1242,46 @@ def _auto(items, fecha):
 IA_CORTES_MIN = 3             # videos de cada momento (con hora fiable y momento visto por la IA) para cortar por la IA
 
 
+# (6-dic, la persona: «dame resultados buenos»; VISTO en la boda del 14-nov) Las mesas y el salon de la recepcion se graban
+# ANTES de la ceremonia (a las 10:42, con el lugar vacio) y la IA las ve bien («Mesas decoradas para la recepcion»: FIESTA),
+# pero el dia en orden (MAQUILLAJE -> IGLESIA -> FIESTA) o las obligaba a ser IGLESIA o adelantaba la FIESTA a las 10:41 y
+# la ceremonia entera caia en FIESTA. Una toma de DETALLE SIN GENTE que la IA ve como FIESTA es decoracion de la fiesta
+# la graben cuando la graben: no entra al orden del dia y se queda en FIESTA.
+# «Sin gente»: ninguna etiqueta de algo que HACE la gente y, por CLIP (ia_tomas «gente», 0-1 cada 2 s), media bajo
+# DECO_GENTE_MAX (medido: tomas con personas 0,95-1,0; mesas, arcos y letreros 0,3-0,85, tambien con FOTOS de los novios
+# o de niños en la mesa, que la IA etiqueta «novia, novio, niños»). Sin la medida de CLIP, tampoco esas etiquetas.
+ETIQUETAS_HACEN = frozenset(("maquillaje", "peinado", "sacerdote", "cortejo", "beso", "votos", "familia", "grupo", "baile",
+                             "primer_baile", "brindis", "dj", "entrada", "risas", "lagrimas"))
+ETIQUETAS_SON = frozenset(("novia", "novio", "festejada", "niños"))
+DECO_GENTE_MAX = 0.9
+
+
+def es_decoracion(it):
+    """(6-dic) La toma es de DECORACION, sin gente: la IA la etiqueta «detalle» y nada que HAGA la gente, y CLIP ve
+    gente en menos de DECO_GENTE_MAX (sin esa medida: tampoco «novia / novio / niños»). La usa tambien el armado
+    (build_trailers: tope de decoracion en la ceremonia y la fiesta)."""
+    # (6-dic, VISTO en la boda CC: «novia en el balcón» desde el dron —gente chica para CLIP— pasaba por decoración y se
+    # iba a la ceremonia) las aéreas no: ven el lugar y a la gente desde lejos
+    if it.get("tipo") in ("foto", "dron"):
+        return False
+    ia = it.get("ia") or {}
+    et = set(ia.get("etiquetas") or ())
+    if "detalle" not in et or et & ETIQUETAS_HACEN:
+        return False
+    gente = [float(x) for x in (it.get("ia_tomas") or {}).get("gente") or () if isinstance(x, (int, float))]
+    if gente:
+        return sum(gente) / len(gente) < DECO_GENTE_MAX
+    return not (et & ETIQUETAS_SON)
+
+
+def _decoracion(it):
+    """El momento («IGLESIA» o «FIESTA») de una toma de decoracion que la IA ve de la ceremonia (el arco y las sillas ya
+    puestos, la fachada) o de la fiesta (las mesas, el salon): va a ESE momento, se grabe cuando se grabe, y no cuenta
+    para el orden del dia (se graba en la mañana, entre el maquillaje y el vestido). None si no lo es."""
+    m = str((it.get("ia") or {}).get("momento") or "").upper()
+    return m if m in ("IGLESIA", "FIESTA") and es_decoracion(it) else None
+
+
 def _auto_ia(items, fecha):
     """(1.9.3, boda de JUTIAPA, armado de prueba) Los cortes por luz y color dejaban IGLESIA a las 17:26 y FIESTA a las
     21:10 (el salon blanco y bien iluminado «parece iglesia») cuando la IA veia, en orden perfecto, MAQUILLAJE hasta
@@ -1250,7 +1290,8 @@ def _auto_ia(items, fecha):
     que dejan menos videos en el momento equivocado (el dia va MAQUILLAJE -> IGLESIA -> FIESTA); cada momento empieza
     un minuto antes de su primer video. Si no hay con que, None (lo de siempre)."""
     vs = sorted((_min(i["hora"], fecha), str((i.get("ia") or {}).get("momento") or "").upper()) for i in items
-                if i.get("tipo") != "foto" and i.get("reloj") in ("ok", "corregido", "manual"))
+                if i.get("tipo") != "foto" and i.get("reloj") in ("ok", "corregido", "manual")
+                and not _decoracion(i))
     vs = [(m, x) for m, x in vs if x in ("MAQUILLAJE", "IGLESIA", "FIESTA")]
     if any(sum(1 for _, x in vs if x == mom) < IA_CORTES_MIN for mom in ("MAQUILLAJE", "IGLESIA", "FIESTA")):
         return None
@@ -1270,6 +1311,14 @@ def _auto_ia(items, fecha):
     if mejor is None or mejor[0] < 0.8 * n:            # la IA no cuenta un dia en orden: que decidan los de siempre
         return None
     _, a, b = mejor
+    # (6-dic, VISTO en la boda civil CC: la ceremonia, en las mesas del jardin, la IA chica la vio casi toda como
+    # «recepcion» y el mejor corte dejaba de IGLESIA un solo video —el dron de la novia en el balcon— y la firma ante el
+    # notario en la FIESTA) la ceremonia, que la IA cierra por los dos lados, tiene que tener en SU tramo al menos
+    # IA_CORTES_MIN videos que la IA vio de ceremonia; si no, la IA no cuenta ese dia y deciden CLIP o la luz y el color
+    # (en la CC, 17:13-17:55: la ceremonia). El maquillaje y la fiesta no: van hasta el borde del dia y en la boda 14-nov
+    # la fiesta, con el reloj de su camara dudoso, tenia un solo video con hora fiable
+    if sum(1 for _, x in vs[a:b] if x == "IGLESIA") < IA_CORTES_MIN:
+        return None
     ini_i, ini_f = vs[a][0] - 1, vs[b][0] - 1
     if ini_f - ini_i < 10:
         return None
@@ -1691,6 +1740,10 @@ def clasificar(items, base, log=print):
             recalcular = _auto_clip([i for i in items if i["reloj"] != "dudoso"] or items, fecha) is not None
         except Exception:
             recalcular = False
+        # (6-dic, boda civil CC: seguia la IGLESIA a las 16:38 de un corte de la IA que ya no vale) tambien si la IA ya
+        # vio los videos: lo que nadie movio a mano sale otra vez con las reglas de hoy
+        recalcular = recalcular or sum(1 for i in items if i.get("tipo") != "foto" and str(
+            (i.get("ia") or {}).get("momento") or "").upper() in MOMENTOS) >= IA_CORTES_MIN
     nuevo = inicios is None or recalcular
     if nuevo:
         inicios = _inicios_validos({"momentos": _auto([i for i in items if i["reloj"] != "dudoso"] or items, fecha)})
@@ -3132,6 +3185,65 @@ def _instantes_con_ia(cache, largos, log, vision_ia, repaso=False, ligera_sola=F
             ia_tomas.soltar()
 
 
+def _segunda_mirada(cache, lista, log):
+    """(6-dic) Los cuadros que la E4B tiro por dudosos (gente sin cabeza, estorbo, sin cara, tapado) se le preguntan otra
+    vez a Gemma 4 12B, si esta (vision_ia.segunda_mirada: medido y por que, ahi). Lo que la 12B ya contesto de un cuadro
+    no se vuelve a preguntar mientras el cuadro siga igual («segunda»: {"v", "t": {segundo: motivo de la 12B}})."""
+    import vision_ia
+    pedidos = []
+    for t, r in lista:
+        d = cache.get(_clave(r))
+        if t != "video" or not d or d.get("error"):        # (al dron no se le piden caras; las fotos, aparte)
+            continue
+        ia = d.get("ia") or {}
+        seg = ia.get("segunda") or {}
+        hecho = (seg.get("t") or {}) if seg.get("v") == vision_ia.SEGUNDA_V else {}
+        for k, x in enumerate(ia.get("instantes") or []):
+            if len(x) > 3 and x[2] is False and x[3] in vision_ia.SEGUNDA_MOTIVOS and hecho.get("%.1f" % x[0]) != x[3]:
+                pedidos.append((d, k, r, x[0]))
+    if not pedidos or not vision_ia.gemma_12b():
+        return
+    import time
+    t0 = time.time()
+    log("Segunda mirada: %d cuadros dudosos (gente sin cabeza, estorbo, sin cara) los vuelve a ver Gemma 4 12B..."
+        % len(pedidos))
+    van, dicho, candado = [0], [t0], __import__("threading").Lock()
+
+    def cuadro():
+        with candado:
+            van[0] += 1
+            if time.time() - dicho[0] < 15 or van[0] == len(pedidos):
+                return
+            dicho[0] = time.time()
+        log("  Segunda mirada %d/%d  cuadros" % (van[0], len(pedidos)))
+    res = vision_ia.segunda_mirada([(r, t) for _d, _k, r, t in pedidos], log, cuadro)
+    if res is None:
+        return
+    sirven, claves, tocados = 0, {}, {}
+    for (d, k, r, t), v in zip(pedidos, res):
+        if v is None:
+            continue
+        et, motivo = v
+        x = d["ia"]["instantes"][k]
+        d["ia"]["instantes"][k] = [x[0], et, not motivo, motivo]
+        seg = d["ia"].get("segunda")
+        if not seg or seg.get("v") != vision_ia.SEGUNDA_V:
+            seg = d["ia"]["segunda"] = {"v": vision_ia.SEGUNDA_V, "t": {}}
+        seg["t"]["%.1f" % x[0]] = motivo
+        tocados[id(d)] = d
+        if not motivo:
+            sirven += 1
+            for e in et:
+                claves[e] = claves.get(e, 0) + 1
+    for d in tocados.values():
+        _incrustar(d)
+    _punto_de_guardado(cache)
+    log("Segunda mirada (Gemma 4 12B) en %.0f s: de %d cuadros dudosos sirven %d%s; %d sin contestar." % (
+        time.time() - t0, len(pedidos), sirven,
+        " (" + ", ".join("%s %d" % kv for kv in sorted(claves.items(), key=lambda kv: -kv[1])) + ")" if claves else "",
+        sum(1 for v in res if v is None)))
+
+
 def _instantes_en_pozo(cache, largos, una, log, vision_ia, repaso, ligera_sola, n_cuadros, t0):
     import time
     n = 0
@@ -3183,7 +3295,9 @@ def _en_orden(seq, prohibidos=()):
     for it in seq:
         ia = (it.get("ia") or {}).get("momento")
         if ia in MOMENTOS:
-            fila = [0.0 if ia == m else 1.0 for m in MOMENTOS]
+            # (6-dic, VISTO: la mesa del pastel a las 16:16 —FIESTA por la hora y para la IA— se quedaba en IGLESIA
+            # porque la toma siguiente, una suelta mal vista, empataba la cuenta) el empate lo decide la hora: 0,1
+            fila = [(0.0 if ia == m else 1.0) + (0.0 if it.get("momento") == m else 0.1) for m in MOMENTOS]
         else:
             fila = [0.0 if it.get("momento") == m else 0.3 for m in MOMENTOS]
         costo.append([c + (5.0 if m in prohibidos else 0.0) for c, m in zip(fila, MOMENTOS)])
@@ -3228,7 +3342,10 @@ def _sonido_desmentido(items):
                        and (it.get("ia") or {}).get("momento") in MOMENTOS and it["ia"]["momento"] != m)
         juntas = contra(sorted([i for i in items if i.get("reloj") != "dudoso"], key=lambda i: i["hora"]))
         sola = contra(sorted(g, key=lambda i: (i.get("hora_camara") or i["hora"], i["nombre"])))
-        if juntas >= SONIDO_CONTRA and juntas - sola >= SONIDO_CONTRA:
+        # (6-dic, VISTO otra vez en esa boda: con 4 tomas de la camara, la hora del sonido contradecia 3 y su propio
+        # orden 1 —3 menos 1 no llega a SONIDO_CONTRA— y el primer baile quedo a las 10:06, en MAQUILLAJE) vale tambien
+        # si su propio orden contradice la mitad o menos que la hora del sonido
+        if juntas >= SONIDO_CONTRA and (juntas - sola >= SONIDO_CONTRA or sola * 2 <= juntas):
             for i in g:
                 i["reloj"] = "dudoso"
             avisos.append("%s: la hora que saqué por el sonido no cuadra con lo que se ve (%d tomas quedaban en otro "
@@ -3242,6 +3359,12 @@ def _segun_lo_que_ve(items, fecha):
     Las de reloj dudoso que cambian de momento se reparten de nuevo dentro de su momento, en el mismo orden."""
     if not any((i.get("ia") or {}).get("momento") in MOMENTOS for i in items):
         return
+    # (6-dic) la decoracion sin gente (de la ceremonia o de la fiesta) no entra al orden del dia: a SU momento
+    deco = [(i, _decoracion(i)) for i in items]
+    items = [i for i, m in deco if not m]
+    for i, m in deco:
+        if m:
+            i["momento"], i["por"] = m, "ia (decoración)"
     # en orden: las de reloj bueno por su hora (todas las camaras juntas); las de reloj dudoso, en el orden de su camara
     confiables = sorted([i for i in items if i.get("reloj") != "dudoso"], key=lambda i: i["hora"])
     dud = [i for i in items if i.get("reloj") == "dudoso"]
@@ -3591,6 +3714,12 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         raise
     except Exception as ex:
         log("Aviso: no se pudieron repasar los cuadros que la IA se saltó (%s)." % ex)
+    try:                                        # (6-dic) lo dudoso otra vez con Gemma 4 12B (si esta), ya con la tarjeta
+        _segunda_mirada(cache, lista, log)      # libre: las demas IAs terminaron
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudo hacer la segunda mirada con Gemma 4 12B (%s)." % ex)
     _punto_de_guardado(cache, True)             # por si lo que sigue falla: lo analizado ya esta a salvo
     cache, res = _organizar(cache, lista, base, log)
     try:                                        # (18-nov) lo entendido de cada video, escrito dentro del archivo

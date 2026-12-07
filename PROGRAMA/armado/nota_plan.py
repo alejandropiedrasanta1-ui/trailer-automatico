@@ -26,15 +26,40 @@ def _piezas(zonas):
             yield nombre, p
 
 
-def _malo(p, fps):
+def _malo_ia(it, x):
+    """Un instante de la IA ([t, etiquetas, sirve, motivo]) que no sirve, con la regla del armado
+    (build_trailers._cuadro_malo): al dron no se le piden caras y desde el aire se mira hacia abajo."""
+    if len(x) < 3 or x[2] is not False:
+        return False
+    return not (it.get("tipo") == "dron" and len(x) > 3 and x[3] in ("sin_cara", "sin_cabeza", "piso"))
+
+
+def ventana(p, fps=24.0):
+    """(6-dic) (inicio, segundos) de la toma que SE VEN en el plano p, como lo pone el armado (build_trailers.colocar):
+    lo lento usa menos toma y va centrado en su ventana; lo de 30 c/s en la línea de 24 va al 80 % (CONFORMAR_30_A_24)
+    salvo quien habla con su voz y los tramos de un speed ramp; ini_exacto, desde su inicio."""
     it = p.get("item") or {}
+    largo = p.get("dur_f", 0) / float(fps)
+    vel = float(p.get("vel") or 1.0)
+    vf = float(it.get("fps") or 0.0)
+    if vel >= 1.0 and not p.get("sincro") and not p.get("rampa") and round(fps) == 24 and 28.0 <= vf <= 31.0:
+        vel = fps / vf
     ini = float(p.get("ini") or 0.0)
-    dur = p.get("dur_f", 0) / float(fps) * float(p.get("vel") or 1.0)
+    if not p.get("ini_exacto"):
+        ini += largo * (1.0 - vel) / 2.0
+    return max(0.0, ini), largo * vel
+
+
+def _malo(p, fps, es_malo=None):
+    it = p.get("item") or {}
+    ini, dur = ventana(p, fps)
     inst = [x for x in (it.get("ia") or {}).get("instantes") or [] if ini - 0.5 <= x[0] <= ini + dur + 0.5]
-    return any(len(x) > 2 and x[2] is False for x in inst)
+    return any((es_malo or _malo_ia)(it, x) for x in inst)
 
 
-def medidas(zonas, fps=24.0):
+def medidas(zonas, fps=24.0, es_malo=None):
+    """es_malo(item, instante): si ese cuadro de la IA no sirve (el armado pasa el suyo: Planificador.malo_ia, que
+    además da por buena la pista de baile en tripie, más la gente delante); sin él, _malo_ia."""
     durs, rutas_, fotos, malos, prota, cercanos, momentos = [], [], 0, 0, 0, 0, set()
     for _, p in _piezas(zonas):
         it = p.get("item") or {}
@@ -45,7 +70,7 @@ def medidas(zonas, fps=24.0):
         rutas_.append(it.get("ruta") or "")
         if it.get("tipo") == "foto":
             fotos += 1
-        elif _malo(p, fps):
+        elif _malo(p, fps, es_malo):
             malos += 1
         if it.get("prota"):
             prota += 1
@@ -68,10 +93,10 @@ def medidas(zonas, fps=24.0):
             "momentos": sorted(momentos)}
 
 
-def nota(zonas, fps=24.0, momentos_hay=None, estilo_medio=None):
+def nota(zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None):
     """(nota 0-100, [consejos], medidas). momentos_hay: los momentos con material (para decir cuál falta);
     estilo_medio: lo que dura tu plano en medio (estilo.para) para comparar el corte."""
-    m = medidas(zonas, fps)
+    m = medidas(zonas, fps, es_malo)
     n = m.get("planos", 0)
     if not n:
         return 0, ["el plan no tiene planos"], m
@@ -108,9 +133,9 @@ def nota(zonas, fps=24.0, momentos_hay=None, estilo_medio=None):
     return int(round(max(0.0, puntos))), consejos, m
 
 
-def texto_nota(nombre, zonas, fps=24.0, momentos_hay=None, estilo_medio=None):
+def texto_nota(nombre, zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None):
     """Una línea para el registro: «Nota del plan 1min: 86/100 (ritmo..., ...)»."""
-    puntos, consejos, m = nota(zonas, fps, momentos_hay, estilo_medio)
+    puntos, consejos, m = nota(zonas, fps, momentos_hay, estilo_medio, es_malo)
     return "Nota del plan %s: %d/100 (%d planos, plano medio %.1f s%s)." % (
         nombre, puntos, m.get("planos", 0), m.get("plano_medio_s", 0.0),
         "; " + "; ".join(consejos) if consejos else ": sin nada que mejorar")

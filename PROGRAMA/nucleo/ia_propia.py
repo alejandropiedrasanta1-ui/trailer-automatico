@@ -48,6 +48,9 @@ _candado = threading.Lock()
 HF = {"gemma": ("models--google--gemma-4-E4B-it", ("model.safetensors", "config.json", "tokenizer.json")),
       # (6-dic) Gemma 4 E2B, la chica: la mitad de memoria de video (vision_ia.gemma_cinecaptions la elige)
       "gemma_chica": ("models--google--gemma-4-E2B-it", ("model.safetensors", "config.json", "tokenizer.json")),
+      # (6-dic) Gemma 4 12B: la SEGUNDA MIRADA de lo dudoso (vision_ia.segunda_mirada); NO está en el manifiesto (24 GB):
+      # solo se usa si está en DATOS/ia/modelos/gemma_12b o en la caché de Hugging Face
+      "gemma_12b": ("models--google--gemma-4-12B-it", ("model.safetensors", "config.json", "tokenizer.json")),
       "clip": ("models--openai--clip-vit-large-patch14", ("model.safetensors", "config.json", "tokenizer.json")),
       "siglip": ("models--google--siglip2-base-patch16-224", ("model.safetensors", "config.json")),
       "wavlm": ("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")),

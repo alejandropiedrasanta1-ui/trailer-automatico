@@ -1090,6 +1090,48 @@ def tapar_quick(ventana):
     return out
 
 
+def pausar_debajo(ventana):
+    """(7-dic, VISTO en el registro de la persona: 9 trabones de 1-3 s con el aviso «El armado quedó a medias» abierto
+    horas) Un aviso QML tapa TODA la ventana con su foto fija: lo animado de abajo (los relojes a 60 c/s de cada pieza y
+    los videos del astrolabio y del cielo) no se ve, y seguia pintando y decodificando. Se detiene y vuelve igual al
+    cerrarlo (las animaciones van por tiempo con el paso acotado: no saltan). Devuelve lo detenido (para seguir_debajo)."""
+    relojes, pelis = [], []
+    if ventana is None:
+        return relojes, pelis
+    try:
+        hijos = ventana.findChildren(QWidget)
+    except RuntimeError:
+        return relojes, pelis
+    for w in hijos:
+        r = getattr(w, "_reloj", None)
+        if isinstance(r, QTimer) and r.isActive():
+            r.stop()
+            relojes.append(r)
+        p = getattr(w, "_peli", None)
+        if p is not None and hasattr(p, "pausar") and hasattr(p, "en_pausa"):
+            try:
+                if not p.en_pausa():
+                    p.pausar(True)
+                    pelis.append(p)
+            except Exception:
+                pass
+    return relojes, pelis
+
+
+def seguir_debajo(detenido):
+    relojes, pelis = detenido or ([], [])
+    for r in relojes:
+        try:
+            r.start()
+        except RuntimeError:                            # ya borrado
+            pass
+    for p in pelis:
+        try:
+            p.pausar(False)
+        except Exception:
+            pass
+
+
 def destapar_quick(escondidas):
     for q in escondidas or []:
         try:

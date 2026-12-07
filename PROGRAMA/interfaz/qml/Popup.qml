@@ -33,8 +33,18 @@ Item {
     // QQuickWidget escondido sigue «visible» para QML y corrian 60 veces por segundo desde que arrancaba el programa
     property bool abierto: false
     readonly property bool _quieto: typeof quieto !== "undefined" && quieto
+    // (7-dic, MEDIDO con medir_fluidez reposo: un aviso abierto y quieto pintaba 77-90 cuadros por segundo —el
+    // resplandor, el aro y el destello— y la ventana gastaba 26 % de procesador; VISTO en el registro de la persona: el de
+    // «El armado quedó a medias» se quedó abierto horas, con 9 trabones de 1-3 s) a los 20 s sin mover el ratón encima
+    // lo que respira se queda quieto; al moverlo vuelve
+    property bool _dormido: false
+    readonly property bool _vivo: abierto && !_quieto && !_dormido
+    Timer { id: sueno; interval: 20000; running: raiz.abierto && !raiz._dormido; onTriggered: raiz._dormido = true }
+    function despertar() { if (_dormido) _dormido = false; sueno.restart() }
+    HoverHandler { onPointChanged: raiz.despertar() }
     function abrir() {
         cerrando = false
+        _dormido = false
         abierto = true
         resultado = JSON.parse(JSON.stringify(datos || {}))
         velo.opacity = 0; tarjeta.opacity = 0; baja.y = _quieto ? 0 : px(24)
@@ -112,7 +122,7 @@ Item {
             }
         }
         QtObject { id: respira; property real v: 1.0
-            SequentialAnimation on v { running: raiz.abierto && (typeof quieto === "undefined" || !quieto); loops: Animation.Infinite
+            SequentialAnimation on v { running: raiz._vivo; loops: Animation.Infinite
                 NumberAnimation { to: 1.6; duration: 1600; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0.8; duration: 1600; easing.type: Easing.InOutSine } } }
 
@@ -146,7 +156,7 @@ Item {
                 }
                 Shape {
                     anchors.fill: parent
-                    RotationAnimation on rotation { running: raiz.abierto && (typeof quieto === "undefined" || !quieto); loops: Animation.Infinite; from: 0; to: 360; duration: 2600 }
+                    RotationAnimation on rotation { running: raiz._vivo; loops: Animation.Infinite; from: 0; to: 360; duration: 2600 }
                     ShapePath {
                         strokeColor: Qt.rgba(1, 0.93, 0.75, 0.95); strokeWidth: px(4); fillColor: "transparent"
                         capStyle: ShapePath.RoundCap
@@ -431,13 +441,16 @@ Item {
             layer.enabled: p.principal
             layer.effect: MultiEffect { maskEnabled: true; maskSource: formaP }
         Rectangle {        // el destello que cruza el boton principal
+            id: destelloB
             visible: p.principal
             width: p.height * 0.9; height: p.height * 2.4; y: -p.height * 0.7; rotation: 20
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
                 GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.32) }
                 GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) } }
-            SequentialAnimation on x { running: raiz.abierto && (p.principal) && (typeof quieto === "undefined" || !quieto); loops: Animation.Infinite
+            // (7-dic) dormido: el destello vuelve a su sitio de salida (fuera del boton), no se queda a medio cruzar
+            SequentialAnimation on x { running: raiz._vivo && (p.principal); loops: Animation.Infinite
+                onRunningChanged: if (!running) destelloB.x = -p.height * 1.5
                 PauseAnimation { duration: 900 }
                 NumberAnimation { from: -p.height * 1.5; to: p.width + p.height; duration: 1100; easing.type: Easing.InOutQuad }
                 PauseAnimation { duration: 1800 } }

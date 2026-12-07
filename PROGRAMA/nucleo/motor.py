@@ -512,6 +512,22 @@ def _ya_renderizados(pend):
     return out
 
 
+def _vertical_1min(pedidas):
+    """(7-dic, la persona: «el video de 1 minuto tiene que también funcionar en horizontal y en vertical, así con la
+    misma música») Con el de 1 min horizontal armado sale SIEMPRE su VERTICAL 1 min, haya o no videos verticales (antes,
+    1.5.7, solo con verticales): lo vertical entero y lo horizontal recortado a lo importante (vertical.py). La música es
+    la misma: la de la plantilla de 1 min o la canción de la persona (musica_propia._plan_1min y zonas_1min no miran el
+    formato). None si no va; si va, de qué se arma (para el registro)."""
+    if "1min" not in (pedidas or []):
+        return None
+    vids = [i for i in (am.leer_ultimo().get("items") or []) if i.get("tipo") in ("video", "dron")
+            and not i.get("descartar")]
+    if not vids:
+        return None
+    nv = sum(1 for i in vids if i.get("tipo") == "video" and not i.get("horizontal", True))
+    return ("%d videos verticales y lo horizontal recortado a lo importante" % nv) if nv else         "lo horizontal recortado a lo importante"
+
+
 def _entrega_vertical(version):
     """(1.9.41) El VERTICAL que se suma solo tambien cuenta para el nombre de los archivos (rutas.nombre_entrega)."""
     est = leer_estado()
@@ -4313,8 +4329,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                 log("== %s: ya estaba armado antes del corte; sigue lo que falta ==" % clave_pase)
                 if formato == "horizontal" and auto_vertical and not any(f == "vertical" and "1min" in (s or [])
                                                                          for f, s in pases):
-                    if any(i.get("tipo") == "video" and not i.get("horizontal", True) and not i.get("descartar")
-                           for i in am.leer_ultimo().get("items") or []):
+                    if _vertical_1min(pedidas):           # (7-dic) el de 1 min, siempre también en vertical
                         pases.append(("vertical", ["1min"]))
                         _entrega_vertical("1min")
                 continue
@@ -4349,13 +4364,13 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
             _anotar(pases=pases_hechos, evento=evento, etiquetas=etiquetas, pedidas=pedidas, avisos=avisos,
                     etapa="armando en DaVinci (%s)" % formato)
             # (1.5.7, la persona: «si hay videos verticales, automáticamente activas las plantillas verticales de un
-            # minuto») aunque no se haya pedido el formato vertical
+            # minuto») aunque no se haya pedido el formato vertical; (7-dic) el de 1 min sale SIEMPRE tambien en vertical
             if formato == "horizontal" and auto_vertical and not any(f == "vertical" and "1min" in (s or [])
                                                                      for f, s in pases):
-                verticales = [i for i in (am.leer_ultimo().get("items") or []) if i.get("tipo") == "video"
-                              and not i.get("horizontal", True) and not i.get("descartar")]
-                if verticales:
-                    log("Hay %d videos verticales: se arma tambien el VERTICAL 1 min." % len(verticales))
+                de_que = _vertical_1min(pedidas)
+                if de_que:
+                    log("El de 1 min va en los dos formatos: se arma tambien el VERTICAL 1 min (9:16), con la misma musica: %s."
+                        % de_que)               # la ventana agrega su fila al leer «se arma tambien el VERTICAL 1 min»
                     pases.append(("vertical", ["1min"]))
                     _entrega_vertical("1min")
         if solo_ref:                             # (1.8.2) solo plantillas: el analisis y el evento, sin versiones

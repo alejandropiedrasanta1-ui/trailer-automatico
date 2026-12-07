@@ -25,12 +25,15 @@ import shutil
 import subprocess
 import sys
 import threading
+import http.client
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import rutas
 
-VERSION = 4                 # 4 (17-nov): «belleza» 1-10 de cada toma. 2: pregunta aparte por equipo de filmacion en primer plano (se colaba la camara)
+VERSION = 5                 # 5 (6-dic): la ceremonia donde sea (jardín, playa, salón: antes solo «iglesia o capilla» y la boda al
+#                             aire libre caía en FIESTA) y un cuadro «sin cabeza» con una cara grande a la vista sirve (_cara_clara).
+#                             4 (17-nov): «belleza» 1-10 de cada toma. 2: pregunta aparte por equipo de filmacion en primer plano (se colaba la camara)
 #                             3: tiraba tomas buenas por una camara al fondo o en manos de un invitado: solo cuenta
 #                                el equipo pegado al lente que TAPA la imagen (boda: de 20 fuera a solo las de la camara)
 PARALELO = 4               # preguntas a la IA a la vez (las atiende juntas el servidor propio: servidor_rapido)
@@ -92,9 +95,13 @@ Responde SOLO un JSON con estas claves:
 "momento": uno de
   "PREPARATIVOS" = antes de salir: maquillaje o peinado de la novia o la festejada, el vestido o el traje del novio (colgado o
                    poniéndoselo), zapatos, perfume, anillos o detalles en casa o en el hotel;
-  "IGLESIA" = la ceremonia en iglesia o capilla: altar, sacerdote o pastor, bancas, cortejo, anillos, votos, beso, y la
-              salida o las fotos con la familia o en grupos frente a la iglesia; también la fachada de la iglesia;
-  "FIESTA" = el salón o la recepción: baile, mesas, comida, bebidas, pastel, brindis, DJ, luces de colores, juegos;
+  "IGLESIA" = la CEREMONIA, sea en una iglesia, una capilla, un jardín, la playa o un salón: los novios o la festejada
+              frente al sacerdote, pastor u oficiante, altar o arco con sillas o bancas en filas, invitados SENTADOS en
+              filas mirando al frente, cortejo o entrada por el pasillo, anillos, votos, beso, firma, y la salida o las
+              fotos con la familia o en grupos al terminar; también la fachada de la iglesia o el lugar de la ceremonia
+              ya preparado (arco, sillas en filas);
+  "FIESTA" = la recepción DESPUÉS de la ceremonia: baile, mesas servidas, comida, bebidas, pastel, brindis, DJ, luces de
+             colores, juegos, y la decoración de las mesas o del salón;
   "OTRO" = no se puede saber.
 "escena": qué pasa, en 8 palabras o menos, en español.
 "etiquetas": las palabras de esta lista que SE VEAN: %s.
@@ -142,39 +149,135 @@ class IACaida(OSError):
 # (2-dic, la persona: «si se traba y no responde en 10 o 20 segundos reinicia») VIGILANTE de la IA local: con el modelo
 # ya caliente (contestó hace menos de CALIENTE_S) un cuadro tarda ~1-4 s; si una pregunta pasa IA_TRABADA_S sin
 # respuesta, el servidor está trabado: se apaga (Gemma propio u Ollama propio; nunca el Ollama del usuario), se anota
-# «VIGILANTE:» en el registro y la próxima pregunta lo vuelve a encender (modelo() elige otra vez). Ese cuadro queda sin
-# mirar, como con el cortacircuitos, y se mira la próxima vez. En frío (cargando 9 GB) vale el plazo de siempre.
+# «VIGILANTE:» en el registro y se vuelve a encender (_volver_ia). En frío (cargando 9 GB) vale el plazo de siempre.
 IA_TRABADA_S = float(os.environ.get("TRAILER_IA_TRABADA_S", 20))
 CALIENTE_S = 90.0
 _ultimo_ok = {"t": 0.0, "en_vuelo": 0}       # en_vuelo: preguntas esperando a la vez (Gemma las contesta en fila)
+# (6-dic, VISTO en el XV 21-nov con la tarjeta llena: E4B, oído, IA de las tomas y la grabación de NVIDIA) Al
+# reiniciarse la IA, las preguntas que esperaban en fila caían con ella, llegaban a CORTE_FALLOS y el corte dejaba 90 s
+# sin preguntar aunque la IA volvía en ~40 s: 829 cuadros de 8 tomas (casi toda la fiesta) quedaron «para la próxima
+# vez» y el primer tráiler salía sin ellos. Ahora lo que cae porque la IA se reinició o su servidor se cayó (cambió
+# `caidas` mientras esperaba, o sigue apagada) espera a que vuelva (_volver_ia: la enciende UN hilo, los demás esperan
+# en modelo()) y se pregunta UNA vez más, sin contar para el corte. Si no vuelve, en VOLVER_S nadie más espera.
+VOLVER_S = 120.0
+_volver = {"caidas": 0, "fallo": 0.0}
+_modelo_lock = threading.RLock()
+
+
+def _anotar_vigilante(texto):
+    try:
+        import vigilante
+        vigilante.anotar(texto)
+    except Exception:
+        pass
 
 
 def _reiniciar_ia(motivo):
-    with _corte_lock:                            # las otras preguntas en fila caen con ella: un solo reinicio
-        if time.time() - _ultimo_ok.get("reinicio", 0.0) < 30:
-            return
-        _ultimo_ok["reinicio"] = time.time()
-    try:
-        import vigilante
-        vigilante.REINICIOS.append((time.time(), "IA local", motivo))
-        vigilante.anotar("VIGILANTE: la IA local no contestó en %s: la reinicio y sigue (ese cuadro se mira la "
-                         "próxima vez)." % motivo)
-    except Exception:
-        pass
+    # (6-dic) todo con modelo() cerrado: si otro hilo la elegía o la daba por viva en medio, la pregunta que se repetía
+    # volvía al servidor que se estaba apagando
+    with _modelo_lock:
+        with _corte_lock:                        # las otras preguntas en fila caen con ella: un solo reinicio
+            if time.time() - _ultimo_ok.get("reinicio", 0.0) < 30:
+                return
+            _ultimo_ok["reinicio"] = time.time()
+            _volver["caidas"] += 1               # lo que esperaba en fila se pregunta otra vez cuando vuelva (_pedir)
+            _corte["seguidos"], _corte["hasta"] = 0, 0.0
+        _estado["modelo"] = None
+        try:
+            import vigilante
+            vigilante.REINICIOS.append((time.time(), "IA local", motivo))
+        except Exception:
+            pass
+        _anotar_vigilante("VIGILANTE: la IA local no contestó en %s: la reinicio y sigue (lo que esperaba se pregunta "
+                          "otra vez cuando vuelva)." % motivo)
+        _apagar_servidor()
+        _estado["modelo"], _estado["probado"] = None, 0.0
+        _ultimo_ok["t"] = 0.0
+
+
+def _apagar_servidor():
+    """Apaga el servidor PROPIO de la IA (Gemma o el Ollama propio; nunca el Ollama del usuario)."""
     with _candado_propio:
-        if _gemma["url"] and _propio["url"] == _gemma["url"]:
+        if (_gemma["url"] and _propio["url"] == _gemma["url"]) or (_gemma["proc"] is not None and not _propio["url"]):
             _apagar_gemma()
             _gemma["probado"] = 0.0
         elif _propio["proc"] is not None:
             _apagar_propio()
             _propio["probado"] = 0.0
-    _estado["modelo"], _estado["probado"] = None, 0.0
-    _ultimo_ok["t"] = 0.0
+
+
+def _cayo_con_ia(caidas):
+    """La pregunta cayó porque la IA se reinició o su servidor se cayó mientras esperaba (o sigue apagada)."""
+    return _volver["caidas"] != caidas or not _estado["modelo"]
+
+
+def _se_corto(ex):
+    """La conexion con el servidor se corto o no la tomo (el proceso se cayo): no es una respuesta lenta ni mala."""
+    return isinstance(ex, (ConnectionError, http.client.IncompleteRead)) or isinstance(
+        getattr(ex, "reason", None), ConnectionError)
+
+
+def _viva():
+    try:
+        _pedir_uno("/api/version", timeout=3.0)     # (el servidor de Gemma la contesta aparte, aunque este ocupado)
+        return True
+    except Exception:
+        return False
+
+
+def _volver_ia():
+    """(6-dic) Enciende otra vez la IA que se reinició o se cayó (un solo hilo; los demás esperan en modelo()) y dice si
+    ya está. Si no vuelve, en VOLVER_S nadie más espera: manda el corte de siempre."""
+    if time.time() - _volver["fallo"] < VOLVER_S:
+        return False
+    with _modelo_lock:
+        if _estado["modelo"] and _viva():
+            return True
+        if time.time() - _volver["fallo"] < VOLVER_S:
+            return False
+        t0 = time.time()
+        if _estado["modelo"]:                     # elegida pero no contesta: su servidor se cayó (o quedó colgado)
+            _apagar_servidor()
+        _estado["modelo"] = None
+        _estado["probado"] = _gemma["probado"] = 0.0
+        ok = bool(modelo()) and _viva()
+        if not ok:
+            _volver["fallo"] = time.time()
+    _anotar_vigilante("VIGILANTE: la IA local %s" % (
+        "volvió en %.0f s: lo que cayó con ella se pregunta otra vez." % (time.time() - t0) if ok
+        else "no volvió: lo que cayó con ella se mira la próxima vez."))
+    return ok
+
+
+def _fallo_seguido():
+    with _corte_lock:
+        _corte["seguidos"] += 1
+        if _corte["seguidos"] >= CORTE_FALLOS:
+            _corte["seguidos"], _corte["hasta"] = 0, time.time() + CORTE_S
 
 
 def _pedir(camino, cuerpo=None, timeout=5.0, base=None):
     if camino != "/api/chat":
         return _pedir_uno(camino, cuerpo, timeout, base)
+    caidas, propio = _volver["caidas"], _propio["url"]
+    try:
+        return _pedir_chat(camino, cuerpo, timeout, base)
+    except IACaida:
+        raise
+    except (OSError, TimeoutError, ValueError, http.client.HTTPException) as ex:
+        if not (base is None and (_cayo_con_ia(caidas) or (propio and _se_corto(ex))) and _volver_ia()):
+            if isinstance(ex, (OSError, TimeoutError)):
+                _fallo_seguido()
+            raise
+    try:                                          # (6-dic) la IA volvió: la misma pregunta UNA vez más
+        return _pedir_chat(camino, cuerpo, timeout, base)
+    except (OSError, TimeoutError) as ex:
+        if not isinstance(ex, IACaida):
+            _fallo_seguido()
+        raise
+
+
+def _pedir_chat(camino, cuerpo, timeout, base):
     if time.time() < _corte["hasta"]:
         raise IACaida("la IA local no responde (pausa de %.0f s)" % CORTE_S)
     caliente = time.time() - _ultimo_ok["t"] < CALIENTE_S
@@ -190,11 +293,7 @@ def _pedir(camino, cuerpo=None, timeout=5.0, base=None):
         if caliente and time.time() - t0 >= plazo - 0.5 and "timed out" in str(ex).lower() + str(
                 getattr(ex, "reason", "")).lower():
             _reiniciar_ia("%.0f s" % plazo)
-        with _corte_lock:
-            _corte["seguidos"] += 1
-            if _corte["seguidos"] >= CORTE_FALLOS:
-                _corte["seguidos"], _corte["hasta"] = 0, time.time() + CORTE_S
-        raise
+        raise                                     # (el corte lo cuenta _pedir: lo que cayó con la IA no cuenta)
     finally:
         with _corte_lock:
             _ultimo_ok["en_vuelo"] -= 1
@@ -218,6 +317,8 @@ def _pedir_uno(camino, cuerpo=None, timeout=5.0, base=None):
             if propio == _gemma["url"]:              # se cayo el de Gemma: se elige modelo otra vez (Ollama no la tiene)
                 _gemma["url"] = None
                 _estado["modelo"], _estado["probado"] = None, 0.0
+                with _corte_lock:
+                    _volver["caidas"] += 1           # (6-dic) lo que esperaba se pregunta otra vez cuando vuelva (_pedir)
                 raise
             return _pedir_uno(camino, cuerpo, timeout)
         raise
@@ -512,6 +613,13 @@ def _arrancar_gemma(log=None):
 def modelo(log=None):
     """El modelo que ve las tomas: Gemma 4 de CineCaptions si esta; si no, el mejor de vision instalado en Ollama; o
     None (sin ninguno de los dos)."""
+    if _estado["modelo"]:
+        return _estado["modelo"]
+    with _modelo_lock:          # (6-dic) un solo hilo la elige y la enciende; los demás esperan su respuesta (antes salían
+        return _modelo(log)     # con None mientras se encendía y esa toma quedaba «para la próxima vez»
+
+
+def _modelo(log):
     if _estado["modelo"] or time.time() - _estado["probado"] < 60:
         return _estado["modelo"]
     _estado["probado"] = time.time()
@@ -1030,13 +1138,46 @@ def motivo_cuadro(d):
     return ""
 
 
+# (6-dic, VISTO en el primer baile de la boda 14-nov: el novio de espaldas y la novia de frente, riendo, cerca de la
+# cámara = «sin cabeza» para la IA, y el baile entero quedaba fuera) Un «sin cabeza» no vale si el detector de caras
+# encuentra una cara GRANDE y segura. MEDIDO en los 24 «sin cabeza» de esa boda: los 2 buenos tienen una cara de 0,28 y
+# 0,48 del alto del cuadro; los 22 malos, ninguna o de 0,05-0,12 (el DJ al fondo). Lo que la IA contesta ahí en «cara» y
+# «sonrie» NO sirve para esto (dijo cara y sonrisa en 8 cuadros de piernas y letreros).
+CARA_CLARA_ALTO, CARA_CLARA_CONF = 0.18, 0.8
+
+
+def _cara_clara(img):
+    """El cuadro (jpg en base64) tiene una cara grande y segura (caras.detectar). False si no se puede mirar."""
+    try:
+        import io as _io
+        import base64 as _b64
+        import numpy as np
+        from PIL import Image
+        import caras
+        a = np.asarray(Image.open(_io.BytesIO(_b64.b64decode(img))).convert("RGB"))
+        alto = float(a.shape[0])
+        return any(c[3] / alto >= CARA_CLARA_ALTO and c[5] >= CARA_CLARA_CONF for c in caras.detectar(a, alto_min=0.02))
+    except Exception:
+        return False
+
+
+def _cuerpo_instante(nombre, img):
+    return {"model": nombre, "stream": False, "format": FORMATO_INSTANTE, "keep_alive": "10m",
+            "options": {"temperature": 0, "num_predict": 160, "num_ctx": NUM_CTX},
+            "messages": [{"role": "user", "content": PROMPT_INSTANTE, "images": [img]}]}
+
+
 def _ver_cuadro(nombre, img):
-    cuerpo = {"model": nombre, "stream": False, "format": FORMATO_INSTANTE, "keep_alive": "10m",
-              "options": {"temperature": 0, "num_predict": 160, "num_ctx": NUM_CTX},
-              "messages": [{"role": "user", "content": PROMPT_INSTANTE, "images": [img]}]}
-    d = json.loads(_pedir("/api/chat", cuerpo, timeout=120.0)["message"]["content"])
+    d = json.loads(_pedir("/api/chat", _cuerpo_instante(nombre, img), timeout=120.0)["message"]["content"])
+    return _leer_instante(d, img)
+
+
+def _leer_instante(d, img):
+    """(etiquetas, motivo) de la respuesta de la IA a PROMPT_INSTANTE."""
     et = [e for e in (str(x).strip().lower().replace(" ", "_") for x in d.get("etiquetas") or []) if e in MOMENTOS_CLAVE]
     motivo = motivo_cuadro(d)
+    if motivo == "sin_cabeza" and _cara_clara(img):
+        motivo = ""
     if not motivo and _si(d.get("sonrie")) and _si(d.get("cara")):
         et.append("sonrisa")                     # (v6) el armado prefiere cortar donde la persona sonrie
     return et, motivo
@@ -1198,6 +1339,145 @@ def instantes(ruta, dur, log=None, fuera=None, limite=None, dron=False, previos=
                 fallos[0], pedidos[0], os.path.basename(ruta)))
         return None
     return [x for x in out if x is not None]
+
+
+# (6-dic, la persona: «Mejora la IA grande para aprovecharla mejor… ¿Gemma es la mejor opción?»; «sí, haz pruebas» de la
+# mezcla) SEGUNDA MIRADA con Gemma 4 12B, si está bajada (DATOS/ia/modelos/gemma_12b) y hay tarjeta NVIDIA: los cuadros
+# que la E4B tiró por gente sin cabeza, estorbo, sin cara o tapado se le preguntan otra vez a la 12B, y manda ella.
+# MEDIDO en la boda 14-nov (24 «sin cabeza»): la E4B decía sin_cabeza con cara=true en 14; en los 12 donde no coinciden,
+# con la regla de la persona («si sale gente, se le ve la cara») la 12B acertó 9 (los VOTOS 078, el anillo en el primer
+# baile, el vestido colgado, el letrero) y la E4B 3 (la hora loca, los novios de espaldas). En el momento del día empatan
+# y la 12B va 2 veces más lenta (4 bits): por eso solo lo dudoso, y con la E4B ya apagada (no caben las dos: 10,7 + 7,7 GB).
+SEGUNDA_V = 1
+SEGUNDA_MOTIVOS = ("sin_cabeza", "estorbo", "sin_cara", "tapado")
+PUERTO_12B = int(os.environ.get("TRAILER_GEMMA12_PUERTO", "11441"))
+SEGUNDA_LIBRE_GB = 9.0          # la 12B ocupa 7,7 GB y preguntando de a 4 llega a ~9,5
+
+
+def gemma_12b():
+    """(Python con torch, carpeta de Gemma 4 12B) o None. TRAILER_GEMMA12=0 la apaga. (Mac: sin probar, no va.)"""
+    if os.environ.get("TRAILER_GEMMA12", "").strip() == "0" or sys.platform == "darwin":
+        return None
+    try:
+        import ia_propia
+        import rendimiento
+        if rendimiento.liviano():
+            return None
+        carpeta, py = ia_propia.modelo("gemma_12b"), ia_propia.python_torch()
+    except Exception:
+        return None
+    return (py, carpeta) if py and carpeta else None
+
+
+def _libs_12b(py, log=None):
+    """La carpeta con bitsandbytes (los 4 bits) y torchvision (la pide el procesador de imagen de la 12B): se instalan
+    UNA vez con el pip de ese Python, sin tocar su motor; torchvision, la del índice de PyTorch para la CUDA de ese torch.
+    None si no se pudo."""
+    libs = os.path.join(rutas.DATOS, "ia_gemma", "libs_12b")
+
+    def listo():
+        return all(os.path.isdir(os.path.join(libs, m)) for m in ("bitsandbytes", "torchvision"))
+    if listo():
+        return libs
+    if log:
+        log("IA local: preparando la segunda mirada (Gemma 4 12B, una sola vez)…")
+    try:
+        os.makedirs(libs, exist_ok=True)
+        cuda = subprocess.run([py, "-c", "import torch; print(torch.version.cuda or '')"], capture_output=True,
+                              text=True, timeout=180, creationflags=rutas.SIN_VENTANA).stdout.strip()
+        pip = [py, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-deps", "--target", libs]
+        if not os.path.isdir(os.path.join(libs, "bitsandbytes")):
+            subprocess.run(pip + ["bitsandbytes"], capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
+        if cuda and not os.path.isdir(os.path.join(libs, "torchvision")):
+            subprocess.run(pip + ["--index-url", "https://download.pytorch.org/whl/cu" + cuda.replace(".", ""),
+                                  "torchvision"], capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return libs if listo() else None
+
+
+def _cuadro_de(ruta, t):
+    """El cuadro de ese segundo: el que ya se guardó en la revisión cuadro por cuadro o, si no está, con ffmpeg."""
+    g = cuadro_guardado(ruta, t, tolerancia=0.2)
+    if g:
+        try:
+            with open(g, "rb") as f:
+                return base64.b64encode(f.read()).decode()
+        except OSError:
+            pass
+    return _cuadro(ruta, t)
+
+
+def segunda_mirada(pedidos, log=None, al_cuadro=None):
+    """[(ruta, segundo)] -> [(etiquetas, motivo) o None por cuadro] con Gemma 4 12B, o None si no hay 12B o no cabe.
+    Apaga antes la E4B (no caben las dos) y la 12B al terminar; la E4B vuelve sola si se le pregunta otra cosa."""
+    hay = gemma_12b() if pedidos else None
+    if not hay:
+        return None
+    py, carpeta = hay
+    libs, extra = _libs_gemma(py, log), _libs_12b(py, log)
+    if libs is None or extra is None:
+        if log:
+            log("Aviso: no se pudo preparar Gemma 4 12B (bitsandbytes y torchvision): sin segunda mirada.")
+        return None
+    _apagar_gemma()
+    _estado["modelo"], _estado["probado"], _gemma["probado"] = None, 0.0, 0.0
+    libre = 0.0
+    for _ in range(20):                           # la E4B tarda un momento en soltar la tarjeta
+        m = memoria_video()
+        libre = (m[1] - m[0]) if m else 0.0
+        if libre >= SEGUNDA_LIBRE_GB:
+            break
+        time.sleep(0.5)
+    if libre < SEGUNDA_LIBRE_GB:
+        if log:
+            log("Sin segunda mirada: solo %.1f GB de video libres (Gemma 4 12B pide %.0f; %s)." % (
+                libre, SEGUNDA_LIBRE_GB, quien_ocupa()))
+        return None
+    url = "http://127.0.0.1:%d" % PUERTO_12B
+    try:
+        proc = _popen_ajeno([py, rutas.codigo("servidor_gemma.py"), "--puerto", str(PUERTO_12B), "--modelo", carpeta,
+                             "--libs", os.pathsep.join(x for x in (libs, extra) if x), "--padre", str(os.getpid())],
+                            errores=os.path.join(os.path.dirname(rutas.REGISTRO), "gemma12.log"))
+    except OSError:
+        return None
+    try:
+        for _ in range(60):
+            time.sleep(0.5)
+            try:
+                if str(_pedir_uno("/api/version", timeout=1.0, base=url).get("version") or "").startswith("gemma"):
+                    break
+            except Exception:
+                if proc.poll() is not None:
+                    return None
+        else:
+            return None
+
+        def ver(par):
+            rutas.revisar_parada()                # «Cancelar»
+            try:
+                img = _cuadro_de(*par)
+                if not img:
+                    return None
+                # la primera pregunta espera la carga (16 s con el disco en caché; más con el disco frío)
+                r = _pedir_uno("/api/chat", _cuerpo_instante(MODELO_GEMMA, img), timeout=300.0, base=url)
+                return _leer_instante(json.loads(r["message"]["content"]), img)
+            except (OSError, ValueError, KeyError, TypeError):
+                return None
+            finally:
+                if al_cuadro is not None:
+                    al_cuadro()
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as ex:
+            return list(ex.map(ver, pedidos))
+    finally:
+        try:
+            __import__("apagar").matar_arbol(proc.pid)
+        except Exception:
+            try:
+                proc.kill()
+            except OSError:
+                pass
 
 
 def revisar_foto(ruta, log=None):

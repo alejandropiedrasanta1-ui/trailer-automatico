@@ -509,6 +509,7 @@ class PopupQML:
         except Exception:
             self.fondo.pm = None
         tapados = piezas.tapar_quick(v)             # la barra y el trabajo (tambien QML) no se ven encima
+        detenido = piezas.pausar_debajo(v)          # (7-dic) lo animado de abajo no se ve: ni pinta ni decodifica
         self._n += 1
         r = self.raiz
         r.setProperty("escala", piezas.ESCALA)
@@ -535,6 +536,7 @@ class PopupQML:
             self._bucle = None
             self.widget.hide()
             piezas.destapar_quick(tapados)
+            piezas.seguir_debajo(detenido)
         return self._r if self._r is not None else (escape, {})
 
 

@@ -50,7 +50,10 @@ GRANDE_LIBRE_GB = 10.0
 # 12 GB (pico 15,8: la PC trabada) y con la chica el 2 % (pico 13,0, mediana 9,8). Lo que pierde: ve menos sonrisas y
 # momentos clave cuadro a cuadro (CLIP los busca igual) y nunca dice «estorbo»; el plan de 1 y 3 min, mirado en hoja de
 # contacto, sale igual de bien. Con la chica alcanza con GRANDE_LIBRE_CHICA_GB libres.
-GEMMA_CHICA_HASTA_GB = 20.0
+# (6-dic, tarde, la persona tras ver el armado de prueba: «quédate con la grande, pero dame resultados buenos») de
+# fábrica NINGÚN equipo usa la chica (0 = apagada): sigue la E4B. La chica queda para probar (TRAILER_GEMMA_CHICA=1) o
+# si es la única Gemma que hay en el equipo.
+GEMMA_CHICA_HASTA_GB = 0.0
 GRANDE_LIBRE_CHICA_GB = 8.0
 
 

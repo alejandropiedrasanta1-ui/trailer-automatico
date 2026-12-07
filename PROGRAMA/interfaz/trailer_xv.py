@@ -7130,7 +7130,7 @@ def app():
                 filas[motor.rutas.etiqueta_de(a.group(1))].poner("armada", "Armada")
                 return
             # (19-nov) el VERTICAL 1 min que el armado agrega solo (hay videos verticales): su fila, al anunciarlo
-            if "se arma tambien el VERTICAL 1 min" in m and "VERTICAL 1min" not in filas:
+            if "se arma tambien el vertical 1 min" in m.lower() and "VERTICAL 1min" not in filas:
                 self._agregar_version("VERTICAL 1min")
                 filas = self.versiones.filas
             a = re.search(r"\b((?:VERTICAL )?\d+min) lista", m)

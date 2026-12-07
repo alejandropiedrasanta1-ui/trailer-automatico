@@ -14,6 +14,8 @@ vision_ia con ESE Python (aqui no hay torch) y contesta en 127.0.0.1 lo mismo qu
 - Ollama obliga el JSON con una gramatica; aqui el esquema se le dice a Gemma en la pregunta y de la respuesta se saca
   el primer objeto JSON.
 - Se apaga solo si el programa que lo arranco ya no existe (--padre) y suelta la GPU tras REPOSO_S sin preguntas.
+- (6-dic) Con la carpeta de Gemma 4 12B (vision_ia.segunda_mirada, otro puerto) carga ESA en 4 bits (_cargar_unificada):
+  bitsandbytes y torchvision llegan por --libs (varias carpetas separadas por os.pathsep).
 
     python servidor_gemma.py --puerto 11440 --modelo <carpeta del snapshot> --libs <carpeta con PIL> --padre <pid>
 """
@@ -49,6 +51,8 @@ def _cargar():
     from transformers import AutoFeatureExtractor, AutoImageProcessor, AutoModelForImageTextToText, AutoTokenizer
     from transformers.models.gemma4 import Gemma4Processor
     ruta = _m["ruta"]
+    if _unificada(ruta):
+        return _cargar_unificada(ruta)
     tok = AutoTokenizer.from_pretrained(ruta)
     plantilla = tok.chat_template
     jinja = os.path.join(ruta, "chat_template.jinja")
@@ -120,6 +124,37 @@ def _cargar():
         torch.set_num_threads(HILOS)             # lo pesado va en la GPU: sin esto torch ocupaba ~4 nucleos esperando
     _m.update(modelo=modelo, proc=proc, torch=torch, disp=disp, dtype=dtype)
     _elegir_lote(torch, disp)
+
+
+def _unificada(ruta):
+    """(6-dic) La carpeta es de Gemma 4 12B «unified» (sin torre de vision aparte ni tabla «per-layer»)."""
+    try:
+        with open(os.path.join(ruta, "config.json"), encoding="utf-8") as f:
+            return json.load(f).get("model_type") == "gemma4_unified"
+    except (OSError, ValueError):
+        return False
+
+
+def _cargar_unificada(ruta):
+    """(6-dic, la SEGUNDA MIRADA de vision_ia) Gemma 4 12B en 4 bits (bitsandbytes nf4) ENTERA en la tarjeta: 7,7 GB,
+    carga en 16 s (MEDIDO en la RTX 5070 Ti). La carpeta puede ser la original (23,9 GB, se cuantiza al cargar) o la ya
+    guardada en 4 bits (7,7 GB en disco, carga y contesta en 14 s; trae su quantization_config). Su procesador de imagen pide torchvision: llega por --libs con
+    bitsandbytes. Sin grafo (esta hecho para las capas de la E4B): generate(), ~2,7 s por cuadro de a 4."""
+    import torch
+    from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
+    if not torch.cuda.is_available():
+        raise RuntimeError("la 12B va en 4 bits con bitsandbytes: pide una tarjeta NVIDIA")
+    dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
+                           bnb_4bit_compute_dtype=dtype)
+    proc = AutoProcessor.from_pretrained(ruta)
+    modelo = AutoModelForImageTextToText.from_pretrained(ruta, dtype=dtype, quantization_config=q,
+                                                         device_map={"": 0}).eval()
+    if HILOS:
+        torch.set_num_threads(HILOS)
+    _g["ok"] = False
+    _m.update(modelo=modelo, proc=proc, torch=torch, disp="cuda:0", dtype=dtype)
+    _elegir_lote(torch, "cuda:0")
 
 
 def _soltar():
@@ -648,7 +683,7 @@ def main():
     except Exception:
         pass
     if a.libs:
-        sys.path.append(a.libs)                  # al final: lo del motor de CineCaptions manda; de aqui solo sale Pillow
+        sys.path.extend(x for x in a.libs.split(os.pathsep) if x)  # al final: manda el motor; de aqui Pillow (y bitsandbytes, torchvision)
     import PIL.Image                             # noqa: F401  (si falta, que falle ya: vision_ia la instala y reintenta)
     _m["ruta"] = a.modelo
     threading.Thread(target=_vigia, args=(a.padre,), daemon=True).start()
