@@ -145,6 +145,20 @@ def describir(pares, log=print, avisar=None):
 
 TRADUCIR_MAX = 120
 TRADUCIR_INTENTOS = 2
+# (7-dic, VISTO en la boda 28-nov: «a pair of light blue satin pointed toe stiletto heel wedding shoes» salió «Una pareja
+# de tenis de seda con tacón puntiato») versión del pedido de ia_local.traducir: lo traducido con uno anterior se vuelve
+# a traducir una vez (como mucho TRADUCIR_MAX por análisis); los fallos cuentan de nuevo con cada versión
+TRADUCIR_V = 2
+
+
+def _falta_traducir(fl):
+    """¿Esta descripción de Florence-2 se pide traducir? Sin traducción o traducida con un pedido viejo, y sin
+    TRADUCIR_INTENTOS fallos con el pedido de hoy."""
+    if not (fl or {}).get("en"):
+        return False
+    if fl.get("es") and int(fl.get("es_v") or 1) >= TRADUCIR_V:
+        return False
+    return int(fl.get("es_fallo_v") or 1) < TRADUCIR_V or int(fl.get("es_intentos") or 0) < TRADUCIR_INTENTOS
 
 
 def primera_oracion(texto):
@@ -163,8 +177,7 @@ def por_traducir(pares, nuevas=0):
             return 0
     except Exception:
         return 0
-    ya = len([1 for d, _r in pares if (d.get("florence") or {}).get("en") and not d["florence"].get("es")
-              and int(d["florence"].get("es_intentos") or 0) < TRADUCIR_INTENTOS])
+    ya = len([1 for d, _r in pares if _falta_traducir(d.get("florence"))])
     return min(TRADUCIR_MAX, ya + int(nuevas or 0))
 
 
@@ -179,8 +192,9 @@ def traducir(pares, log=print, avisar=None):
     # (2-dic, MEDIDO con el material ya analizado: 23 s de CADA armado en 16 frases que nunca quedaban traducidas —con la
     # IA de vista cargada a la vez, Qwen3 no contestaba bien— y se volvían a pedir la vez siguiente) una frase que falló 2
     # veces ya no se pide en cada armado (queda en inglés), y un lote que falla entero corta los demás de esta vez
-    pend = [(d, _r) for d, _r in pares if (d.get("florence") or {}).get("en") and not d["florence"].get("es")
-            and int(d["florence"].get("es_intentos") or 0) < TRADUCIR_INTENTOS]
+    # (7-dic) primero las que no tienen ninguna; luego las traducidas con un pedido viejo (TRADUCIR_V)
+    pend = sorted([(d, _r) for d, _r in pares if _falta_traducir(d.get("florence"))],
+                  key=lambda p: bool(p[0]["florence"].get("es")))
     if not pend or not ia_local.disponible():
         return 0
     # (1-dic, MEDIDO: 47 s cada 8 frases enteras, 34 min para 343 fotos) solo la PRIMERA oración (lo que se ve; el resto
@@ -194,14 +208,16 @@ def traducir(pares, log=print, avisar=None):
             lote = pend[a:a + 32]
             bien = 0
             for (d, r), t in zip(lote, ia_local.traducir([primera_oracion(d["florence"]["en"]) for d, _r in lote], log)):
+                fl = d["florence"]
                 if t:
-                    d["florence"] = dict(d["florence"], es=t)
+                    d["florence"] = dict(fl, es=t, es_v=TRADUCIR_V)
                     n += 1
                     bien += 1
                     if avisar:
                         avisar(r, str(t), r is lote[-1][1])
-                else:
-                    d["florence"] = dict(d["florence"], es_intentos=int(d["florence"].get("es_intentos") or 0) + 1)
+                else:                                # (los fallos con un pedido viejo no cuentan para el de hoy)
+                    antes = int(fl.get("es_intentos") or 0) if int(fl.get("es_fallo_v") or 1) >= TRADUCIR_V else 0
+                    d["florence"] = dict(fl, es_intentos=antes + 1, es_fallo_v=TRADUCIR_V)
             if not bien:
                 break
     finally:

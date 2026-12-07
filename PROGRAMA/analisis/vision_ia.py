@@ -1338,7 +1338,18 @@ def instantes(ruta, dur, log=None, fuera=None, limite=None, dron=False, previos=
             log("Aviso: la IA local no contestó en %d de %d cuadros de %s: la vuelvo a revisar la próxima vez." % (
                 fallos[0], pedidos[0], os.path.basename(ruta)))
         return None
-    return [x for x in out if x is not None]
+    out = Instantes(x for x in out if x is not None)
+    if not nombre and pedidos[0] and MODO_VISTA != "ligera":
+        out.por = "ligera"
+    return out
+
+
+class Instantes(list):
+    """(7-dic, VISTO en la boda 28-nov: la E4B se reinició a las 11:47 con la tarjeta llena y no volvió —«solo 9,4 GB de
+    video libres»—; las tomas que se revisaron DESPUÉS las juzgó solo la vista ligera, se guardaron como vistas por la
+    grande y dieron «0 momentos clave» en 256 cuadros) La lista de instantes; por = "ligera" si la IA grande no estaba
+    al mirarla: así queda marcada (ia["instantes_por"]) y se repasa con la grande (analizar_material._repasar_con_grande)."""
+    por = None
 
 
 # (6-dic, la persona: «Mejora la IA grande para aprovecharla mejor… ¿Gemma es la mejor opción?»; «sí, haz pruebas» de la

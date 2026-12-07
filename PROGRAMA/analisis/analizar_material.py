@@ -3240,6 +3240,37 @@ def _repasar_saltados(cache, lista, log):
         _punto_de_guardado(cache, True)
 
 
+def _repasar_con_grande(cache, lista, log):
+    """(7-dic, VISTO en la boda 28-nov, preanálisis de las 11:41) Con la tarjeta llena (la E4B, CLIP, las caras, el oído
+    y la grabación de NVIDIA: 14,8 de 15,9 GB) la E4B iba lenta, el vigilante la reinició a las 11:47 y no pudo volver
+    («solo 9,4 GB de video libres»: pide GRANDE_LIBRE_GB). Lo que esperaba cayó «para la próxima vez» (99 de 99 cuadros
+    de IMG_2149.MOV) y lo que se revisó después lo juzgó SOLO la vista ligera: 256 cuadros, 0 momentos clave. A las 11:56,
+    con las demás IAs ya terminadas, la E4B cargó sin problema (60 cuadros, 14 momentos clave), pero esas tomas ya no se
+    repasaban hasta el armado siguiente. Ahora, al final del análisis, si la IA grande está, mira otra vez las tomas de
+    video que vio solo la ligera (ia["instantes_por"] = "ligera", vision_ia.Instantes) o que se quedaron sin revisar
+    porque no contestó. En modo liviano (o TRAILER_VISTA=ligera) no hace nada: ahí la ligera es la que manda."""
+    import vision_ia
+    if vision_ia.MODO_VISTA == "ligera":
+        return
+    try:
+        import rendimiento
+        if rendimiento.liviano():
+            return
+    except Exception:
+        pass
+    pend = [(t, r) for t, r in lista if t != "foto" and _clave(r) in cache and not cache[_clave(r)].get("error")
+            and cache[_clave(r)].get("dur", 0) >= vision_ia.INSTANTES_DESDE_S
+            and (cache[_clave(r)].get("ia") or {}).get("v", 0) >= vision_ia.VERSION
+            and (cache[_clave(r)]["ia"].get("instantes_por") == "ligera"
+                 or cache[_clave(r)]["ia"].get("instantes_v", 0) < vision_ia.INSTANTES_V)]
+    if not pend or not vision_ia.modelo(log) or not vision_ia.en_gpu():
+        return
+    log("La IA grande repasa %d tomas que vio solo la vista ligera o que se quedaron sin revisar (%.0f min de video)."
+        % (len(pend), sum(cache[_clave(r)].get("dur", 0.0) for _, r in pend) / 60.0))
+    _instantes_con_ia(cache, pend, log, vision_ia, repaso=True)
+    _punto_de_guardado(cache, True)
+
+
 def _saltados_por_mirar(cache, lista, vision_ia):
     """(23-nov, boda de JUTIAPA) Las tomas con cuadros que la IA se salto «por las medidas» (desenfocado, movido...) y
     que con las medidas de HOY ya no quedan fuera: 513 de 1.104 cuadros eran de la GoPro, que se media contra el
@@ -3439,7 +3470,8 @@ def _instantes_en_pozo(cache, largos, una, log, vision_ia, repaso, ligera_sola, 
     with ThreadPoolExecutor(max(vision_ia.TOMAS_A_LA_VEZ, vision_ia.a_la_vez() * 2)) as ex:
         for n, (d, inst) in enumerate(ex.map(una, largos), 1):
             if inst is not None:
-                if ligera_sola:
+                # (7-dic) también si la IA grande se cayó y no volvió: esta toma la vio solo la ligera (vision_ia.Instantes)
+                if ligera_sola or getattr(inst, "por", None) == "ligera":
                     d["ia"]["instantes_por"] = "ligera"
                 else:
                     d["ia"].pop("instantes_por", None)
@@ -3898,6 +3930,12 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         if miradas.is_alive():
             log("Terminando de mirar los ojos en las fotos...")
         miradas.join()
+    try:                                        # (7-dic) lo que vio solo la ligera porque la grande se cayó, otra vez con
+        _repasar_con_grande(cache, lista, log)  # ella: la tarjeta ya está libre (las demás IAs terminaron)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudieron repasar con la IA grande las tomas que vio la vista ligera (%s)." % ex)
     try:                                        # (23-nov) con las personas ya sabidas: lo que la IA se salto y ya cuenta
         _repasar_saltados(cache, lista, log)
     except rutas.Detenido:

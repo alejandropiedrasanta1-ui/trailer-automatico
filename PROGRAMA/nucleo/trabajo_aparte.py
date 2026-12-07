@@ -39,6 +39,11 @@ ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, moto
 # (2-dic) el hijo manda ("latido",) cada LATIDO_S desde un hilo suyo: si una llamada a DaVinci se queda sin volver,
 # tiene el candado de Python y el latido se calla. La ventana (trailer_xv._revisar_senal) lo corta y sigue donde iba
 LATIDO_S = 15.0
+# (7-dic, VISTO en fallo_nativo_trabajo.log de la persona: 11 procesos «trabajo» de 11:18 a 11:50 sin «fin normal», y
+# parecían caídos) la ventana mataba al hijo EN CUANTO llegaba su «fin», mientras él aún dormía sus 0,2 s antes de cerrar:
+# nunca llegaba a su atexit (fin_normal, apagar Gemma). Ahora se le dan SALIDA_S para salir solo (Padre.esperar_salida)
+# y solo lo que quede se mata; así un trabajo sin «fin normal» sí es una caída
+SALIDA_S = 6.0
 
 
 def disponible(funcion):
@@ -126,6 +131,20 @@ class Padre:
         except (OSError, BrokenPipeError, EOFError):
             pass
 
+    def esperar_salida(self, segundos=SALIDA_S):
+        """(7-dic) Tras «fin», «cancelado» o «fallo» el hijo cierra solo (apaga sus IA y anota «fin normal»): se le dan
+        unos segundos antes de matar() lo que quede. True si salió solo."""
+        p = self.proc
+        if p is None:
+            return True
+        try:
+            p.wait(segundos)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+        except Exception:
+            return False
+
     def matar(self):
         """El armado y lo que él arrancó (vigía, oído, IA, ffmpeg)."""
         p = self.proc
@@ -187,6 +206,7 @@ def correr_y_esperar(nombre, op, log, avance=None, seguir=None):
                 raise RuntimeError("el proceso del análisis se cerró de golpe (código %s)" % (m[1],))
     finally:
         padre.cerrar()
+        padre.esperar_salida()                       # (7-dic) que cierre solo: sus IA y su «fin normal»
         padre.matar()
 
 

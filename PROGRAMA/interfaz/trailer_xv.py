@@ -741,7 +741,13 @@ def app():
             con picos de 106 ms: las llamadas a DaVinci no sueltan el candado de Python) el armado en otro proceso;
             aquí solo se oyen sus mensajes. La ventana se queda motor.CANDADO mientras dura (como antes el hilo)."""
             self.padre = padre = trabajo_aparte.Padre()
+            # (7-dic, VISTO en la boda 28-nov: ▶ a las 11:49 con el análisis de fondo aún corriendo; este hilo esperó su
+            # turno, el análisis calló 3 min escribiendo metadatos y a las 12:00 la ventana dio el armado por «sin
+            # señales»: lo «reinició» —no había proceso que matar— y cerró DaVinci a la fuerza) mientras espera su
+            # turno no hay armado que vigilar: _revisar_senal lo deja estar
+            self.esperando_turno = True
             with motor.CANDADO:
+                self.esperando_turno = False
                 if rutas.PARAR.is_set():                 # (29-nov) cancelado o cerrado mientras esperaba su turno
                     self.linea.emit("Cancelado por la persona.")
                     self.fallo.emit(CANCELADO)
@@ -755,6 +761,7 @@ def app():
                         self._oir(padre)
                     finally:
                         padre.cerrar()
+                        padre.esperar_salida()       # (7-dic) que cierre solo: sus IA y su «fin normal»
                         padre.matar()
                     return
             self._en_hilo()
@@ -6491,6 +6498,7 @@ def app():
             # nada no dejaba rastro y no se sabia si llego el clic o si se freno aqui
             registro.info("▶ pulsado%s" % (" (solo)" if auto else ""))
             self._reinicios_auto = 0                     # (2-dic) cada armado nuevo tiene sus REINICIOS_AUTO
+            self._reinicio_auto = False                  # (7-dic) un «reinicio» que no cortó nada no pasa al siguiente
             self._no_arranco = None                      # (4-dic) el motivo, para la API (el registro se escribe aparte)
 
             def no_arranca(motivo):
@@ -7462,6 +7470,11 @@ def app():
             if t is None:
                 self._reloj_senal.stop()
                 return
+            # (7-dic) aún espera su turno (el análisis de fondo tiene el motor): no hay armado callado, solo en fila. La
+            # cuenta empieza cuando arranque su proceso
+            if getattr(t, "esperando_turno", False):
+                self._ultima_senal = time.time()
+                return
             quieto = time.time() - max(getattr(self, "_ultima_senal", 0.0), getattr(t, "ultima", 0.0))
             if quieto < SIN_SENAL_S or getattr(self, "_reinicio_auto", False):
                 return
@@ -7477,6 +7490,12 @@ def app():
                 return
             n = getattr(self, "_reinicios_auto", 0)
             if n >= REINICIOS_AUTO:
+                return
+            # (7-dic) armado aparte cuyo proceso aún no arrancó o ya salió: nada que cortar ni que reiniciar (en un hilo,
+            # padre None, sigue como antes: cerrar DaVinci suelta la llamada trabada)
+            padre = getattr(t, "padre", None)
+            if padre is not None and (padre.proc is None or padre.proc.poll() is not None):
+                self._ultima_senal = time.time()
                 return
             self._reinicios_auto = n + 1
             self._reinicio_auto = True
@@ -7912,6 +7931,7 @@ def app():
                 pag.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded if libre < 260 else Qt.ScrollBarAlwaysOff)
 
         def _fin(self, res):
+            self._reinicio_auto = False                  # (7-dic) terminó: un fallo después ya no es «reinicio»
             self.resultado = res or {}
             videos = self.resultado.get("videos") or []
             ok = [v for v in videos if v[1]]
