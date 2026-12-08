@@ -3985,6 +3985,16 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
             log("Midiendo el ruido de %d videos en segundo plano (para limpiar y elegir las tomas limpias)." % n_r)
     except Exception as ex:
         log("Aviso: no se pudo medir el ruido en el análisis (%s)" % ex)
+    try:                                        # (8-dic) los cuadros de las tomas que el archivo marca giradas, de
+        import orientacion                      # fondo: al clasificar ya están (eran 78 s callados en BODA-19)
+        n_o = orientacion.adelantar([(r, d.get("dur")) for t, r in lista if t != "foto"
+                                     for d in [cache.get(_clave(r)) or {}]
+                                     if d.get("tipo") == "video" and not d.get("error")
+                                     and int(float(d.get("rotacion") or 0)) % 360])
+        if n_o:
+            log("Revisando de fondo si %d tomas vienen de cabeza o de lado." % n_o)
+    except Exception:
+        pass
     ver_caras = _caras(cache, lista, log)       # (18-nov) las personas, con la IA propia, a la vez que lo demas
     oir = _oir(cache, lista, log)               # (1.5.9) el oido (CPU) escucha mientras la IA local (GPU) mira
     ver_tomas = _ia_tomas(cache, lista, log)    # (30-nov) belleza, momentos clave y emocion (CLIP + HSEmotion)

@@ -493,9 +493,11 @@ def _trabajar_previas(log):
             _previa_cv.notify_all()
 
 
-def _tomar_previa(ruta):
-    """(lo oído, True) si Whisper ya escuchó esta toma de fondo (si la está escuchando, se espera a que termine);
-    (None, False) si no estaba adelantada o aún esperaba turno (entonces la escucha quien pregunta)."""
+def _tomar_previa(ruta, limite_s=900.0):
+    """(lo oído, True) si Whisper ya escuchó esta toma de fondo (si la está escuchando, se espera a que termine, como
+    mucho limite_s: 8-dic, VISTO 20 min parado esperando al hilo de fondo trabado); (None, False) si no estaba
+    adelantada, aún esperaba turno o no terminó a tiempo (entonces la escucha quien pregunta)."""
+    t0 = time.time()
     with _previa_cv:
         if ruta in _PREVIA["hechas"]:
             return _PREVIA["hechas"].pop(ruta), True
@@ -504,6 +506,8 @@ def _tomar_previa(ruta):
                 _PREVIA["cola"].remove(x)
                 return None, False
         while _PREVIA["haciendo"] == ruta:
+            if time.time() - t0 > limite_s:
+                return None, False
             _previa_cv.wait(1.0)
         if ruta in _PREVIA["hechas"]:
             return _PREVIA["hechas"].pop(ruta), True
@@ -528,7 +532,7 @@ def _voz_local(it, fps, log):
         import voz_local
         if not voz_local.disponible():
             return None
-        c, hecha = _tomar_previa(it["ruta"])
+        c, hecha = _tomar_previa(it["ruta"], max(120.0, float(it.get("dur") or 60) * 5.0) + 300.0)
         if hecha:                                # (4-dic) ya la escuchó de fondo mientras DaVinci cargaba
             tr = voz_local.a_resolve(c, fps)
             return tr if tr is not None and "segments" in tr else None

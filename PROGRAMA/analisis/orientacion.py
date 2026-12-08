@@ -80,20 +80,99 @@ def _clave(ruta):
         return None
 
 
-def _cuadro(ruta, t):
-    """El cuadro del segundo t COMO SE VE (ffmpeg aplica la rotacion del archivo, como DaVinci), en RGB numpy."""
-    import numpy as np
-    from PIL import Image
+def _jpeg(ruta, t):
+    """El cuadro del segundo t COMO SE VE (ffmpeg aplica la rotacion del archivo, como DaVinci), en JPEG; o None."""
     try:
         r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", "%.2f" % max(0.0, t), "-i", ruta,
                             "-frames:v", "1", "-vf", "scale=%d:%d:force_original_aspect_ratio=decrease" % (LADO, LADO),
                             "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"],
                            capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
-        if not r.stdout:
-            return None
-        return np.asarray(Image.open(io.BytesIO(r.stdout)).convert("RGB"))
+        return r.stdout or None
     except Exception:
         return None
+
+
+def _imagen(jpeg):
+    """JPEG -> RGB numpy (o None)."""
+    if not jpeg:
+        return None
+    try:
+        import numpy as np
+        from PIL import Image
+        return np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB"))
+    except Exception:
+        return None
+
+
+def _cuadro(ruta, t):
+    """El cuadro del segundo t COMO SE VE, en RGB numpy."""
+    return _imagen(_jpeg(ruta, t))
+
+
+def _tiempos(dur):
+    dur = float(dur or 0.0)
+    return [dur * (i + 0.5) / CUADROS for i in range(CUADROS)] if dur > 1.0 else [0.0]
+
+
+def _jpegs(ruta, dur):
+    """(8-dic, MEDIDO en BODA-19: 42 tomas giradas, 202 cuadros de uno en uno = 78 s de los 143 s de «guardado y
+    ordenado»; los 5 a la vez, 0,38 -> 0,13 s por cuadro) los CUADROS cuadros de la toma, cada uno su ffmpeg, a la vez."""
+    ts = _tiempos(dur)
+    if len(ts) == 1:
+        return [_jpeg(ruta, ts[0])]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(len(ts)) as ex:
+        return list(ex.map(lambda t: _jpeg(ruta, t), ts))
+
+
+_previo = {}                     # clave -> [jpeg] sacados de antemano (adelantar); un Event mientras se sacan
+PREVIO_ESPERA_S = 120.0
+
+
+def adelantar(tomas):
+    """(8-dic) Saca en segundo plano, desde el análisis, los cuadros de las tomas que el archivo marca giradas
+    (tomas: [(ruta, dur)]): el procesador está libre mientras la IA mira en la tarjeta, y al clasificar medir() ya los
+    tiene (o espera los que se están sacando). Como el ruido (ruido_tomas.adelantar). Devuelve cuántas tomas."""
+    faltan = []
+    with _candado:
+        c = _leer()
+        for ruta, dur in tomas:
+            k = _clave(ruta)
+            if k and k not in c and k not in _previo:
+                _previo[k] = threading.Event()
+                faltan.append((k, ruta, dur))
+    if not faltan:
+        return 0
+
+    def correr():
+        for k, ruta, dur in faltan:           # una toma a la vez (sus 5 cuadros juntos): va de fondo
+            try:
+                j = _jpegs(ruta, dur)
+            except Exception:
+                j = None
+            with _candado:
+                ev = _previo.get(k)
+                if isinstance(ev, threading.Event):
+                    if j:
+                        _previo[k] = j
+                    else:
+                        _previo.pop(k, None)
+            if isinstance(ev, threading.Event):
+                ev.set()
+    threading.Thread(target=correr, name="orientacion_adelantada", daemon=True).start()
+    return len(faltan)
+
+
+def _imagenes(k, ruta, dur):
+    """Los cuadros de la toma en RGB: los que sacó adelantar() (esperándolos si se están sacando) o sacados ahora."""
+    with _candado:
+        pre = _previo.get(k)
+    if isinstance(pre, threading.Event):
+        pre.wait(PREVIO_ESPERA_S)
+    with _candado:
+        pre = _previo.pop(k, None)
+    jpegs = pre if isinstance(pre, list) else _jpegs(ruta, dur)
+    return [x for x in map(_imagen, jpegs) if x is not None]
 
 
 def _fuerza(img):
@@ -249,6 +328,20 @@ def _unanime(res):
     return False
 
 
+def _ia_hasta_dos(imgs):
+    """La IA de vista en los 3 primeros cuadros, parando en cuanto 2 dicen lo mismo: con 2 iguales el tercero ya no
+    cambia nada (ni lo que gana ni si llega a 2). (8-dic, BODA-19: 22 de 42 tomas sin caras = 66 preguntas, casi todas
+    «derecha, derecha, derecha»: un tercio menos)"""
+    ia = []
+    for img in imgs[:3]:
+        g = _por_ia(img)
+        if g is not None:
+            ia.append(g)
+            if ia.count(g) >= 2:
+                break
+    return ia
+
+
 def medir(ruta, dur, usar_ia=True):
     """{"girar", "como", "fuerza"} de la toma (ver arriba). Lo medido queda guardado."""
     import numpy as np
@@ -259,9 +352,7 @@ def medir(ruta, dur, usar_ia=True):
             if _unanime(c[k]):                        # medida de antes que la IA no confirmo: las caras bastan
                 _guardar()
             return c[k]
-    dur = float(dur or 0.0)
-    tiempos = [dur * (i + 0.5) / CUADROS for i in range(CUADROS)] if dur > 1.0 else [0.0]
-    imgs = [x for x in (_cuadro(ruta, t) for t in tiempos) if x is not None]
+    imgs = _imagenes(k, ruta, dur)
     res = {"girar": None, "como": "", "fuerza": [0.0] * 4, "votos": []}
     if imgs:
         # (MEDIDO) sumando las caras de los 5 cuadros, YuNet veia «caras» en flores y adornos girados (ramo y zapatos
@@ -284,12 +375,12 @@ def medir(ruta, dur, usar_ia=True):
                 res.update(girar=gana, como="caras")
             elif not _unanime(res):                   # (26-nov) todas las caras igual: ni se le pregunta a la IA
                 # la IA de vista tiene que ver lo mismo en los cuadros con caras
-                ia = [g for g in (_por_ia(img) for img in imgs[:3]) if g is not None]
+                ia = _ia_hasta_dos(imgs)
                 if ia.count(gana) >= 2:
                     res.update(girar=gana, como="caras+ia")
         elif usar_ia and not votos:
             # sin caras claras (aereas, detalles): la IA de vista en 3 cuadros; vale si al menos 2 coinciden
-            ia = [g for g in (_por_ia(img) for img in imgs[:3]) if g is not None]
+            ia = _ia_hasta_dos(imgs)
             gana = max(set(ia), key=ia.count) if ia else None
             # (6-dic, MEDIDO en la boda del 14-nov: Gemma 4 E2B, la chica, vio «de lado» una toma borrosa de 2 s que la
             # E4B ve derecha, y cuadro a cuadro nunca acierta lo girado) la chica sola NO gira una toma: un giro de

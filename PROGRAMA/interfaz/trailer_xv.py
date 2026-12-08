@@ -5779,6 +5779,45 @@ def app():
             elif self.trabajo is None and self._en_espera:
                 self._ya_analizado = True
                 self._sub("Material analizado: pulsa Empezar y va directo a las plantillas.", "ok")
+                self._adelantar_davinci()
+
+        def _adelantar_davinci(self):
+            """(8-dic, la persona: «la opción más rápida») Material analizado y esperando «Empezar»: DaVinci se abre ya,
+            ESCONDIDO, en un hilo (motor.abrir_davinci_escondido) y el armado no espera su arranque (20-28 s). Si en
+            motor.ESCONDIDO_MIN no se arma, se cierra; también al cerrar el programa (_apagar_todo)."""
+            if self.trabajo is not None or getattr(self, "_escondido_abriendo", False):
+                return
+            self._escondido_abriendo = True
+
+            def listo(desde, error):
+                self._escondido_abriendo = False
+                if error is None and desde:
+                    self._davinci_escondido = desde
+                    QTimer.singleShot(int(motor.ESCONDIDO_MIN * 60 * 1000),
+                                      lambda d=desde: self._cerrar_davinci_escondido(d))
+            qt_kit.correr_en_hilo(self, lambda: motor.abrir_davinci_escondido(registro.info), listo, baja=True)
+
+        def _cerrar_davinci_escondido(self, desde):
+            """Pasados motor.ESCONDIDO_MIN sin armar: fuera (motor.cerrar_davinci_escondido mira que siga escondido,
+            que sea ESE y que nadie arme: uno a la vista o con un armado nunca se cierra)."""
+            if self.trabajo is not None or getattr(self, "_davinci_escondido", None) != desde:
+                return
+            self._davinci_escondido = None
+            self._cerrar_escondido_aparte(desde)
+
+        def _cerrar_escondido_aparte(self, desde=0.0):
+            """(8-dic) motor.cerrar_davinci_escondido en el proceso aparte (trabajo_aparte): sus llamadas a DaVinci no
+            sueltan el candado de Python y, desde un hilo de aquí, la ventana se trabó 3 s (VISTO al abrir). desde=0:
+            el que haya escondido (uno que quedó de antes). Sin proceso aparte, en el hilo, como antes."""
+            def hacer():
+                if not motor.davinci_sin_ventana_abierto():
+                    return False
+                import trabajo_aparte
+                hecho, res = trabajo_aparte.correr_y_esperar("cerrar_escondido_aparte", {"desde": desde},
+                                                             registro.info)
+                return res if hecho else motor.cerrar_davinci_escondido(
+                    desde or rutas.davinci_sin_ventana_desde(), registro.info)
+            qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
         def _linea_preanalisis(self, m):
             """Si ya se pulso Empezar, el avance del analisis se ve como el del trabajo; si no, en una linea discreta."""
@@ -5850,6 +5889,9 @@ def app():
             rutas.crear_carpetas()
             import apagar                                # (29-nov) lo que dejó una vez anterior (IA, armado, oído)
             qt_kit.correr_en_hilo(self, lambda: apagar.restos(registro.info), lambda r, e: None, baja=True)
+            # (8-dic) un DaVinci ESCONDIDO que quedó de antes (programa cerrado mientras abría o con un armado cortado):
+            # nadie lo ve ni lo usa; se guarda y se cierra con su Quit (nunca con un armado en marcha)
+            self._cerrar_escondido_aparte()
             self._revisar_material_fondo()
             self._estado("Revisando…", "", "Chequeo de arranque…")     # (1.6.0) en la pastilla, no en una franja
             self.cheq = Chequeo()
@@ -6136,6 +6178,8 @@ def app():
             self._revisar_material()
             if self.material["ok"] and not getattr(self, "_ya_analizado", False):
                 self._preanalizar()
+            elif self.material["ok"]:                   # (8-dic) ya analizado: DaVinci escondido, listo para armar
+                self._adelantar_davinci()
             self.l_copia.setText(resumen.split("\n")[0].split("  ·  ")[0])      # corto: cabe en una linea junto al boton
             item = getattr(self, "_cola_item", None)
             if item is not None:                         # (7-dic) un evento de la cola: sus datos y a armar, solo
@@ -8976,6 +9020,13 @@ def app():
         def _apagar_todo(self):
             """(29-nov, la persona: «debería cerrar todo, incluso las IA locales, todo lo relacionado al programa»)
             La IA suelta la memoria de video y se cierra lo del programa: apagar.todo (también al salir a la fuerza)."""
+            desde = getattr(self, "_davinci_escondido", None)
+            if desde and self.trabajo is None:       # (8-dic) el DaVinci escondido que nadie usó: su Quit (hasta 8 s)
+                import threading
+                h = threading.Thread(target=motor.cerrar_davinci_escondido, args=(desde, registro.info, False),
+                                     daemon=True)
+                h.start()
+                h.join(8)
             try:
                 import apagar
                 apagar.todo(registro.info)

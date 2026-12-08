@@ -27,6 +27,12 @@ YOLO = os.path.join(CARPETA, "modelos", "yolo11s-pose.pt")
 _m = {"proc": None, "probado": 0.0}
 _candado = threading.Lock()
 _candado_arranque = threading.Lock()
+# (8-dic, VISTO en la prueba BODA-19: 20 min parado en «Escuchando 35 videos», todo a 0 % de procesador) usar()/soltar()
+# tomaban el MISMO candado que _pedir, y _pedir esperaba la respuesta SIN límite: el hilo de las voces de fondo quedó
+# esperando a un motor que ya no estaba y el armado, en usar(), detrás de él para siempre. Ahora el contador va con su
+# candado y cada pedido tiene tope (PEDIDO_MAX_S): si no contesta, se apaga el motor y sigue sin esa IA.
+_candado_usos = threading.Lock()
+PEDIDO_MAX_S = 300.0
 _usos = {"n": 0}
 
 
@@ -46,12 +52,12 @@ def disponible():
 
 
 def usar():
-    with _candado:
+    with _candado_usos:
         _usos["n"] += 1
 
 
 def soltar():
-    with _candado:
+    with _candado_usos:
         _usos["n"] = max(0, _usos["n"] - 1)
         ultimo = _usos["n"] == 0
     if ultimo:
@@ -132,19 +138,39 @@ def apagar(esperar=True):
         threading.Thread(target=fin, daemon=True, name="ia_local_apagar").start()
 
 
-def _pedir(carga, log=None):
+def _pedir(carga, log=None, limite_s=None):
+    tope = limite_s or PEDIDO_MAX_S
     if not _arrancar(log):
         return None
-    with _candado:
+    if not _candado.acquire(timeout=tope):        # otro pedido sigue sin respuesta: no se espera para siempre
+        return None
+    try:
         p = _m["proc"]
         if p is None or p.poll() is not None:
             return None
         try:
             p.stdin.write(json.dumps(carga) + "\n")
             p.stdin.flush()
-            r = json.loads(p.stdout.readline() or "{}")
+            res = {}
+            h = threading.Thread(target=lambda: res.update(linea=p.stdout.readline()), daemon=True)
+            h.start()
+            h.join(tope)
+            if h.is_alive():                      # colgado (o su salida la tiene otro proceso): se apaga y sigue
+                if log:
+                    log("Aviso: el motor de las IAs locales no contestó en %.0f s; sigue sin él." % tope)
+                try:
+                    p.kill()
+                except OSError:
+                    pass
+                _m["proc"] = None
+                _m["colgados"] = _m.get("colgados", 0) + 1     # dos veces = sin él el resto del armado
+                _m["probado"] = time.time() if _m["colgados"] < 2 else float("inf")
+                return None
+            r = json.loads(res.get("linea") or "{}")
         except Exception:
             return None
+    finally:
+        _candado.release()
     return None if r.get("error") else r
 
 

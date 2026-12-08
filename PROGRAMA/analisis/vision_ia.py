@@ -705,6 +705,14 @@ PESADOS_GPU = (("Resolve.exe", "DaVinci Resolve"), ("PureRAW", "DxO PureRAW"), (
                ("RawFlow", "RawFlow"), ("CineSlide", "CineSlide"), ("obs64", "OBS"), ("chrome", "Chrome"),
                ("msedge", "Edge"))
 AJENO_GB = 0.4                # (4-dic) desde cuánto un programa ajeno cuenta como «la ocupa»
+# (8-dic, MEDIDO en la prueba BODA-19: «la memoria de video va llena (14,4 de 15,9 GB) con DaVinci Resolve (0,9 GB)»,
+# la IA a 10 s por cuadro en vez de 0,8; el contador de Windows daba 12,6 GB a dwm.exe —el escritorio— con la PC 18 h
+# encendida: la fuga conocida de dwm. dwm, explorer y csrss NO contaban como ajenos (lo normal es < 1 GB) y el aviso
+# culpaba a DaVinci) dwm desde DWM_FUGA_GB sí se nombra, con lo que lo arregla
+DWM_FUGA_GB = 3.0
+DWM_NOMBRE = "Windows (el escritorio, dwm.exe)"
+DWM_ARREGLO = ("reinicia el controlador de video con Win + Ctrl + Mayús + B (la pantalla parpadea un segundo; mejor sin "
+               "nada renderizando) o reinicia la PC")
 
 
 def _procesos_windows():
@@ -792,6 +800,9 @@ def _vram_por_programa():
         if pid in propios or pid not in procs:
             continue
         exe = procs[pid][1]
+        if exe.lower() == "dwm.exe" and b / 2.0 ** 30 >= DWM_FUGA_GB:
+            sumas[DWM_NOMBRE] = sumas.get(DWM_NOMBRE, 0) + b / 2.0 ** 30
+            continue
         if exe.lower() in ("dwm.exe", "explorer.exe", "csrss.exe"):
             continue
         nombre = next((amable for clave, amable in PESADOS_GPU if clave.lower() in exe.lower()),
@@ -847,12 +858,32 @@ def aviso_memoria(log, s_por_cuadro=None):
     if _vram["ajenos"] is not None and not abiertos:
         return                                   # (4-dic) la llena la IA de este programa: cerrar algo no ayuda
     if usado / max(0.1, total) > 0.85 or lento:
+        dwm = [x for x in abiertos if x.startswith(DWM_NOMBRE)]
+        cerrar = [x for x in abiertos if not x.startswith(DWM_NOMBRE)]
+        if dwm:                                  # (8-dic) la fuga de dwm no se arregla cerrando programas
+            log("AVISO: la memoria de video va %s (%.1f de %.1f GB): %s la retiene%s. Para ir rápido, %s%s." % (
+                "llena" if usado / max(0.1, total) > 0.85 else "justa", usado, total, dwm[0],
+                " y la IA local va varias veces más lenta (%.1f s por cuadro; con la GPU libre, 0,8)" % s_por_cuadro
+                if lento else "", DWM_ARREGLO, (" y cierra " + " y ".join(cerrar)) if cerrar else ""))
+            return
         log("AVISO: la memoria de video va %s (%.1f de %.1f GB)%s: la IA local va varias veces más lenta%s. Para ir "
             "rápido, cierra %s antes de pulsar ▶." % (
                 "llena" if usado / max(0.1, total) > 0.85 else "justa", usado, total,
                 " con %s %s" % (" y ".join(abiertos), "abiertos" if len(abiertos) > 1 else "abierto") if abiertos else "",
                 " (%.1f s por cuadro; con la GPU libre, 0,8)" % s_por_cuadro if lento else "",
                 " y ".join(abiertos) if abiertos else "los programas que usen la tarjeta"))
+
+
+def aviso_dwm(log):
+    """(8-dic) Al empezar a armar: si el escritorio de Windows (dwm) retiene la tarjeta (fuga tras horas encendida), que
+    se sepa ANTES de que la IA vaya 10 veces más lenta. True si avisó."""
+    ajenos = _vram_por_programa() or []
+    dwm = next((gb for n, gb in ajenos if n == DWM_NOMBRE), None)
+    if dwm is None:
+        return False
+    log("AVISO: %s retiene %s GB de la memoria de video (pasa tras muchas horas encendida): la IA y el render van "
+        "varias veces más lentos. Para ir rápido, %s." % (DWM_NOMBRE, ("%.1f" % dwm).replace(".", ","), DWM_ARREGLO))
+    return True
 
 
 TARJETA_LLENA = 0.92             # parte de la memoria de video ocupada desde la que Gemma ya no «cabe»

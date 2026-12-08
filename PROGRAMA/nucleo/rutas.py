@@ -1112,6 +1112,16 @@ def davinci_sin_ventana_marcado():
     return os.path.isfile(_marca_sin_ventana())
 
 
+def davinci_sin_ventana_desde():
+    """(8-dic) Cuándo se abrió el DaVinci sin ventana (lo dice su marca), o 0: el armado sabe así desde cuándo carga
+    el que abrió la ventana escondido mientras se esperaba «Empezar» (motor.abrir_davinci_escondido)."""
+    try:
+        with open(_marca_sin_ventana(), encoding="utf-8") as f:
+            return float((json.load(f) or {}).get("desde") or 0.0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0
+
+
 def _marca_armando():
     return os.path.join(DATOS, "davinci_armando.pid")
 

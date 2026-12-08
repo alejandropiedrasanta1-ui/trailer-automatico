@@ -34,7 +34,7 @@ import rutas
 # 130 s) el hilo de la ventana tuvo 31 huecos de más de 50 ms, 5 de más de 250 ms y uno de 764 ms (el análisis no suelta
 # el candado de Python mientras guarda, ordena o mide). En su proceso, la ventana ya no lo nota.
 FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla", "plantillas_al_dia",
-             "plan_ventana")
+             "plan_ventana", "cerrar_escondido_aparte")   # (8-dic) cerrar el DaVinci escondido sin trabar la ventana
 ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
 # (2-dic) el hijo manda ("latido",) cada LATIDO_S desde un hilo suyo: si una llamada a DaVinci se queda sin volver,
 # tiene el candado de Python y el latido se calla. La ventana (trailer_xv._revisar_senal) lo corta y sigue donde iba
@@ -44,6 +44,41 @@ LATIDO_S = 15.0
 # nunca llegaba a su atexit (fin_normal, apagar Gemma). Ahora se le dan SALIDA_S para salir solo (Padre.esperar_salida)
 # y solo lo que quede se mata; así un trabajo sin «fin normal» sí es una caída
 SALIDA_S = 6.0
+# (8-dic) la caja negra del hijo: tras este silencio anota dónde está cada hilo (hijo.caja_negra)
+SILENCIO_PILA_S = 240.0
+
+
+def _pilas(max_marcos=7):
+    """Dónde está cada hilo de este proceso, corto: los últimos marcos de cada pila (archivo:línea función)."""
+    import traceback
+    nombres = {t.ident: t.name for t in threading.enumerate()}
+    yo, partes = threading.get_ident(), []
+    for ident, marco in sys._current_frames().items():
+        if ident == yo:
+            continue
+        pila = traceback.extract_stack(marco)[-max_marcos:]
+        if not any(os.path.basename(m.filename) in _PROPIOS for m in pila):
+            continue                                 # hilos de librerías esperando su turno: no dicen nada
+        partes.append("  [%s] " % nombres.get(ident, ident) + " > ".join(
+            "%s:%d %s" % (os.path.basename(m.filename), m.lineno, m.name) for m in pila))
+    return "\n".join(partes) or "  (ningún hilo del programa)"
+
+
+def _propios():
+    res = set()
+    for g in getattr(rutas, "GRUPOS", ()):
+        d = os.path.join(rutas.PROGRAMA, g)
+        if os.path.isdir(d):
+            res.update(f for f in os.listdir(d) if f.endswith(".py"))
+    if not res:                                      # instalado: todo junto en _MEIPASS
+        res.update(f for f in os.listdir(rutas.PROGRAMA) if f.endswith(".py"))
+    return res
+
+
+try:
+    _PROPIOS = _propios()
+except Exception:
+    _PROPIOS = set()
 
 
 def disponible(funcion):
@@ -249,6 +284,7 @@ def hijo(direccion):
     conn = listener.accept()
     vigia.cancel()
     candado = threading.Lock()
+    silencio = {"t": time.time(), "pila": False}
 
     def enviar(m):
         with candado:
@@ -259,10 +295,27 @@ def hijo(direccion):
                     conn.send(("fin", json.loads(json.dumps(m[1], default=str))))
                 else:
                     raise
+        if m and m[0] != "latido":                   # (8-dic, VISTO: saltaba en el render y en las plantillas,
+            silencio["t"], silencio["pila"] = time.time(), False      # que escriben por «linea» y «avance»)
 
     import registro
     registro._log.handlers[:] = [_AlCanal(enviar)]
     registro._log.setLevel(logging.INFO)
+
+    def caja_negra():
+        """(8-dic, VISTO: 20 min parado en «Escuchando 35 videos» a 0 % y sin saber dónde) si el armado pasa
+        SILENCIO_PILA_S sin escribir, anota UNA vez en el registro dónde está cada hilo (lo de este programa)."""
+        while True:
+            time.sleep(30)
+            if silencio["pila"] or time.time() - silencio["t"] < SILENCIO_PILA_S:
+                continue
+            try:
+                enviar(("reg", logging.INFO, "Caja negra: el armado lleva %.0f min sin escribir; está en:\n%s" %
+                        ((time.time() - silencio["t"]) / 60.0, _pilas())))
+            except Exception:
+                return                               # la ventana ya no está
+            silencio["pila"] = True
+    threading.Thread(target=caja_negra, daemon=True, name="caja_negra").start()
 
     def gancho(tipo, valor, tb):
         import traceback

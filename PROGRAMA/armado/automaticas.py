@@ -674,6 +674,35 @@ def _portada_al_dia(nombre, vertical, portada, log):
         pass
 
 
+PULSOS = os.path.join(rutas.ANALISIS, "pulso_canciones.json")
+_pulsos_mem = {}
+
+
+def _pulsos():
+    """(8-dic, VISTO en la prueba BODA-19: en CADA armado AUTOMATICO 1 volvía a convertir y medir las mismas 3
+    canciones flojas, «casi no marca el ritmo», 3-5 s cada una: lo flojo no se guardaba) lo medido de cada canción
+    (base_de|hasta|dur|AUTO_V -> pulso), guardado: la que ya se midió floja no se vuelve a medir."""
+    if not _pulsos_mem:
+        try:
+            with open(PULSOS, encoding="utf-8") as f:
+                _pulsos_mem.update(json.load(f) or {})
+        except (OSError, ValueError):
+            pass
+        _pulsos_mem.setdefault("_", 1)
+    return _pulsos_mem
+
+
+def _anotar_pulso(clave, pul):
+    _pulsos()[clave] = round(float(pul), 3)
+    try:
+        os.makedirs(os.path.dirname(PULSOS), exist_ok=True)
+        with open(PULSOS + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(_pulsos_mem, f, ensure_ascii=False)
+        os.replace(PULSOS + ".tmp", PULSOS)
+    except OSError:
+        pass
+
+
 def _pulso_guardado(nombre):
     try:
         with open(os.path.join(carpeta(nombre), "info.json"), encoding="utf-8") as f:
@@ -699,6 +728,11 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
                 return "ya"
     except (OSError, ValueError):
         pass
+    clave_p = "%s|%s|%s|%s" % (base_de, hasta, dur, AUTO_V)
+    if pulso_min:                              # (8-dic) ya medida floja en otro armado: ni se convierte ni se mide
+        pg = _pulsos().get(clave_p)
+        if pg is not None and pg < pulso_min:
+            return "flojo"
     log("Plantilla automática «%s»: %s (%s)…" % (nombre, "música de la plantilla «%s»" % base if base
                                                  else "canción «%s»" % os.path.basename(origen),
                                                  "vertical 1 min" if vertical else "horizontal 3 min"))
@@ -717,6 +751,8 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
         except Exception:
             fuerza = []
         pul = pulso(fuerza)
+        if fuerza:
+            _anotar_pulso(clave_p, pul)
         if pulso_min and fuerza and pul < pulso_min:
             log("  «%s»: la canción «%s» casi no marca el ritmo (golpes %.1f < %.1f): otra." % (
                 nombre, base or os.path.basename(origen), pul, pulso_min))

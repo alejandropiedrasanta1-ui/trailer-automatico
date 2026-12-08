@@ -308,7 +308,19 @@ def armar(versiones=None, vertical=None, render=None):
             malas = [x for x in quiero if validas and x not in validas]
             if malas:
                 return {"ok": False, "motivo": "duraciones no válidas: %s (valen %s)" % (malas, sorted(validas or []))}
-        _marcar(((v.pills, versiones), (v.pills_v, vertical)))
+        if versiones is not None and vertical is not None and not versiones and not vertical:
+            # (8-dic) SOLO las plantillas elegidas, como en el popup «¿Qué videos salen?» con plantillas (vacio_ok):
+            # con _marcar la ventana («siempre al menos una») volvía a marcar una duración
+            if not (getattr(v.plantillas, "marcadas", None) or []):
+                return {"ok": False, "motivo": "sin duraciones hay que elegir plantillas antes (elegir_plantillas)"}
+            for pills in (v.pills, v.pills_v):
+                for b in pills.values():
+                    b.blockSignals(True)
+                    b.setChecked(False)
+                    b.blockSignals(False)
+            v._cambio_plantillas(vacio_ok=True)
+        else:
+            _marcar(((v.pills, versiones), (v.pills_v, vertical)))
         if render is not None and hasattr(v, "ch_render"):
             v.ch_render.setChecked(bool(render))
         v._play(auto=True)
@@ -633,7 +645,8 @@ HERRAMIENTAS = [
      "error y los videos del último armado.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "armar", "description": "Empieza el armado (como pulsar ▶) con el material ya cargado: analiza, arma en "
-     "DaVinci Resolve y renderiza. Sin argumentos usa lo elegido en la ventana.",
+     "DaVinci Resolve y renderiza. Sin argumentos usa lo elegido en la ventana. versiones y vertical vacías ([]) con "
+     "plantillas elegidas (elegir_plantillas) = solo esas plantillas.",
      "inputSchema": {"type": "object", "properties": {
          "versiones": {"type": "array", "items": {"type": "string"},
                        "description": "duraciones horizontales: 1min, 3min, 15min, 30min"},

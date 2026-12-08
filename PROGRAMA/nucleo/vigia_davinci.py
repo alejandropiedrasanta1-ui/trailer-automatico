@@ -127,25 +127,38 @@ def abierto():
 
 def _ventana_colgada(pid):
     """True si la ventana principal no contesta (Windows); None si no se puede saber. IsHungAppWindow da False si
-    nadie le manda mensajes (probado): se le manda WM_NULL y se esperan 2 s, como hace Windows."""
+    nadie le manda mensajes (probado): se le manda WM_NULL y se esperan 2 s, como hace Windows.
+    (8-dic) DaVinci SIN VENTANA (-nogui) no tiene ninguna visible y aquí salía None: el vigía no veía que se congelara
+    (solo cortaban los topes). Su hilo principal sigue con ~20 ventanas Qt OCULTAS («Resolve», Qt5152QWindowIcon) que
+    atienden los mensajes igual que la visible (MEDIDO con -nogui: el ping a una espera lo que dura cada llamada de la
+    API, 0,2 s exportando y 0,8 s cargando un proyecto): sin visible se le pregunta a UNA de ellas."""
     if os.name != "nt":
         return None
     import ctypes
     from ctypes import wintypes
     u32 = ctypes.windll.user32
-    hallada = []
+    hallada, oculta = [], []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def cada(hwnd, _):
         p = wintypes.DWORD()
         u32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
-        if p.value == pid and u32.IsWindowVisible(hwnd) and not u32.GetWindow(hwnd, 4):   # 4 = GW_OWNER: la principal
-            hallada.append(hwnd)
+        if p.value != pid:
+            return True
+        if u32.IsWindowVisible(hwnd):
+            if not u32.GetWindow(hwnd, 4):                # 4 = GW_OWNER: la principal
+                hallada.append(hwnd)
+        elif not oculta:
+            b = ctypes.create_unicode_buffer(64)
+            u32.GetClassNameW(hwnd, b, 64)
+            if b.value.startswith("Qt") and "QWindow" in b.value:   # las de Qt son todas del hilo principal
+                oculta.append(hwnd)
         return True
     try:
         u32.EnumWindows(cada, 0)
     except Exception:
         return None
+    hallada = hallada or oculta
     if not hallada:
         return None
     res = ctypes.c_size_t()

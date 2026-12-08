@@ -1373,7 +1373,56 @@ def restaurar_nombres(log=print):
     return len(hechos)
 
 
+CAPTURAS_MEMORIA = ".capturas.json"   # en rutas.CAPTURAS: se va con el evento al cambiar de evento
+
+
+def _clave_video(i):
+    """tamaño|duración de una toma: sigue igual aunque el archivo se renombre al armar."""
+    try:
+        return "%d|%.1f" % (os.path.getsize(i["ruta"]), float(i.get("dur") or 0))
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def _capturas_memoria(guardar=None):
+    ruta = os.path.join(rutas.CAPTURAS, CAPTURAS_MEMORIA)
+    if guardar is None:
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                return json.load(f) or {}
+        except (OSError, ValueError):
+            return {}
+    try:
+        os.makedirs(rutas.CAPTURAS, exist_ok=True)
+        with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(guardar, f, ensure_ascii=False)
+        os.replace(ruta + ".tmp", ruta)
+    except OSError:
+        pass
+
+
 def capturas_intro(analisis, cuantas, log=print):
+    """(8-dic, VISTO en BODA-19: cada armado del mismo evento volvía a sacar capturas y a despertar la IA para elegirlas,
+    ~35 s, porque las buenas no llegaban a FOTOS_INTRO; y salían repetidas de las mismas tomas) LO ANALIZADO NO SE
+    VUELVE A ANALIZAR: con el mismo material las capturas ya se sacaron; con videos nuevos, solo de los que nunca
+    dieron captura. Devuelve cuántas hizo."""
+    firma = sorted(k for k in (_clave_video(i) for i in analisis.get("items") or [] if i.get("tipo") == "video") if k)
+    mem = _capturas_memoria()
+    if not mem and os.path.isdir(rutas.CAPTURAS) and any(
+            f.upper().startswith("CAPTURA") and f.lower().endswith(".jpg") for f in os.listdir(rutas.CAPTURAS)):
+        mem = {"material": firma}            # capturas de antes de esta memoria: son de este evento (se van con él)
+        _capturas_memoria(mem)
+    if firma and mem.get("material") == firma:
+        log("Capturas para la intro: ya sacadas de este material (no se repiten).")
+        return 0
+    ya = set(mem.get("videos") or [])
+    usados = []
+    n = _sacar_capturas(analisis, cuantas, log, ya, usados)
+    _capturas_memoria({"material": firma, "videos": sorted(ya | {k for k in usados if k})})
+    return n
+
+
+def _sacar_capturas(analisis, cuantas, log, ya, usados):
     """(1.5.7, la persona: «si no hay fotos para la intro tomas capturas del video») Cuadros nitidos de los videos (sin
     quemar, sin barrido, camara firme), uno por video, repartidos entre maquillaje, ceremonia y fiesta. Se guardan POR
     DENTRO (rutas.CAPTURAS) como «CAPTURA 001 (CEREMONIA).jpg», con la hora del momento en EXIF (asi caen en su momento
@@ -1384,7 +1433,8 @@ def capturas_intro(analisis, cuantas, log=print):
     from collections import defaultdict
     vids = [i for i in analisis.get("items") or [] if i["tipo"] == "video" and not i.get("descartar")
             and (i.get("ia") or {}).get("util") is not False
-            and (i.get("vista") or {}).get("nit") and i.get("hora") and i.get("dur", 0) > 3]
+            and (i.get("vista") or {}).get("nit") and i.get("hora") and i.get("dur", 0) > 3
+            and _clave_video(i) not in ya]                # (8-dic) la toma que ya dio captura, no otra vez
     horizontales = [i for i in vids if i.get("horizontal", True)]
     vids = horizontales if len(horizontales) >= cuantas else vids
     if not vids:
@@ -1460,6 +1510,7 @@ def capturas_intro(analisis, cuantas, log=print):
             log("Aviso: captura sin hora (%s)" % ex)
         hechas += 1
         hechas_rutas.append((salida, v))
+        usados.append(_clave_video(v))
     hechas -= _quedarse_con_las_mejores(hechas_rutas, cuantas, log)
     log("Sin fotos JPG suficientes para la intro: %d capturas de los videos (por dentro, en %s)" % (hechas, rutas.CAPTURAS))
     return hechas
@@ -2189,12 +2240,105 @@ def adelantar_resolve(log):
         log("Aviso: no pude abrir DaVinci de fondo (%s): se abre al conectar." % ex)
 
 
+def _minutos_de(variable, defecto):
+    try:
+        return max(0.1, float(os.environ.get(variable) or defecto))
+    except ValueError:
+        return float(defecto)
+
+
+# (8-dic) el DaVinci abierto escondido esperando «Empezar»: si en estos minutos no se arma, se cierra (la variable, para
+# probarlo: TRAILER_ESCONDIDO_MIN=0.5)
+ESCONDIDO_MIN = _minutos_de("TRAILER_ESCONDIDO_MIN", 10)
+
+
+def abrir_davinci_escondido(log=print):
+    """(8-dic, la persona: «la opción más rápida») Con el material YA analizado y la ventana esperando «Empezar»,
+    DaVinci se abre ya, ESCONDIDO (-nogui): el armado lo encuentra listo y no espera su arranque (20-28 s MEDIDO en
+    BODA-19 con DaVinci cerrado). Nunca con DaVinci ya abierto ni con un armado en marcha; TRAILER_ADELANTAR_DAVINCI=0
+    o TRAILER_DAVINCI_SIN_VENTANA=0 lo apagan. Devuelve la hora de su marca (para cerrarlo solo si sigue siendo ESE)
+    o None. Va en un hilo, nunca en el de la ventana."""
+    if os.environ.get("TRAILER_ADELANTAR_DAVINCI") == "0" or os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") == "0":
+        return None
+    try:
+        import vigia_davinci
+        if vigia_davinci.abierto() or rutas.armando_en_otro_proceso():
+            return None
+        _revisar_bibliotecas(log)                 # su biblioteca de proyectos apuntada ANTES de abrirlo
+        if not rutas.abrir_resolve(True):
+            return None
+        log("DaVinci se abre escondido mientras esperas «Empezar»: al armar ya estará listo.")
+        return rutas.davinci_sin_ventana_desde() or time.time()
+    except Exception as ex:
+        log("Aviso: no pude abrir DaVinci de fondo (%s)." % ex)
+        return None
+
+
+def cerrar_davinci_escondido(desde, log=print, esperar=True):
+    """(8-dic) Cierra el DaVinci de abrir_davinci_escondido solo si sigue ESCONDIDO y es ESE (misma marca) y nadie arma:
+    al terminar un armado DaVinci se reabre con ventana y la marca se va, así que uno a la vista nunca se cierra. Como
+    davinci_con_ventana: guarda (nunca «Untitled Project») y su Quit, nunca a la fuerza. True si se cerró."""
+    try:
+        import vigia_davinci
+
+        def sigue():
+            return bool(desde) and not rutas.armando_en_otro_proceso() and davinci_sin_ventana_abierto() \
+                and abs(rutas.davinci_sin_ventana_desde() - float(desde)) <= 1.0
+        if not sigue():
+            return False
+        dvr = _dvr()
+        r, t0 = dvr.scriptapp("Resolve"), time.time()
+        while r is None and esperar and time.time() - t0 < 90:   # recién abierto aún no contesta (quedó de antes)
+            time.sleep(2)
+            if not sigue():
+                return False
+            r = dvr.scriptapp("Resolve")
+        if r is None or not sigue():           # (otra vez: pudo empezar un armado mientras tanto)
+            return False
+        pm = r.GetProjectManager()
+        p = pm.GetCurrentProject() if pm is not None else None
+        if p is not None:
+            if p.IsRenderingInProgress():
+                return False
+            if not _sin_titulo(p.GetName()):
+                pm.SaveProject()
+        r.Quit()
+        _CONEXION["r"] = None
+        if not esperar:
+            return True
+        t0 = time.time()
+        while vigia_davinci.abierto() and time.time() - t0 < 60:
+            time.sleep(1)
+        if vigia_davinci.abierto():
+            return False
+        log("DaVinci escondido cerrado: nadie armaba con él (se abre otra vez al pulsar Empezar).")
+        return True
+    except Exception as ex:
+        log("Aviso: no pude cerrar el DaVinci escondido (%s)." % ex)
+        return False
+
+
+def cerrar_escondido_aparte(log=print, avance=None, desde=0.0, esperar=True):
+    """(8-dic) cerrar_davinci_escondido en el proceso aparte (trabajo_aparte): las llamadas a DaVinci no sueltan el
+    candado de Python y, desde un hilo de la ventana, la trababan (VISTO: 3 s al abrir el programa). desde=0: el que
+    haya escondido (uno que quedó de antes)."""
+    return cerrar_davinci_escondido(desde or rutas.davinci_sin_ventana_desde(), log, esperar)
+
+
 def _esperar_adelantado(log):
     """Si DaVinci se abrió de fondo (adelantar_resolve), espera a que conteste (hasta 90 s) antes de mirar sus
     cuadros: su portada al cargar no es un cuadro que bloquee. Si se cerró solo, sigue el camino de siempre."""
     t = _ADELANTO.get("t") or 0.0
     _ADELANTO["t"] = 0.0
     _MUDO.update({"t": 0.0, "atascado": False})
+    marca = rutas.davinci_sin_ventana_desde()
+    if marca and marca != _ADELANTO.get("visto"):
+        # (8-dic) lo abrió la ventana ESCONDIDO mientras se esperaba «Empezar» (abrir_davinci_escondido): se espera a
+        # que conteste como al de este proceso; sin esto, recién abierto y mudo, se lanzaba OTRO DaVinci. UNA vez por
+        # DaVinci (VISTO en la prueba: en cada conexión del armado decía «contestó» y esperaba ASENTAR_S otra vez)
+        _ADELANTO["visto"] = marca
+        if not t and davinci_sin_ventana_abierto():
+            t = marca
     if not t or time.time() - t > 600:
         return
     import vigia_davinci
@@ -3880,8 +4024,9 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
             if not analisis.get("items"):
                 log("No hay material para armar.")
                 return None
-            if not (seco or solo_analisis):
+            if not seco:                          # (8-dic) también en «solo plantillas»: detrás se abre DaVinci igual
                 adelantar_resolve(log)            # el análisis ya está: DaVinci abre mientras se ordena y se planea
+            if not (seco or solo_analisis):
                 # (7-dic, la persona: «pule más las animaciones de analizar ya que no es igual al ejemplo») todo venía
                 # ya analizado: unas fichas reales pasan en grande por la pantalla (una vez por armado, no en el vertical)
                 if _REPASO.get("id") != getattr(rutas, "_armado_id", None):
@@ -3897,7 +4042,9 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
             if not seco:                      # (1.5.7) nombres con tipo y momento, en su carpeta; capturas si no hay fotos
                 otra = bool(renombrar_material(analisis, log))   # ya medido: la pasada de abajo ordena con los nombres nuevos
                 fotos = sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar"))
-                if fotos < FOTOS_INTRO:
+                # (8-dic) solo plantillas verticales: ninguna lleva fotos (armar_ref.solo_vertical), las capturas
+                # sobran (eran ~35 s por armado: sacarlas y que la IA las mire)
+                if fotos < FOTOS_INTRO and not (solo_analisis and _sin_fotos_en_lo_pedido()):
                     if otra:                  # las capturas se sacan de los videos con su nombre nuevo
                         analisis = am.analizar(BASE, log=log)
                     if capturas_intro(analisis, FOTOS_INTRO - fotos, log):
@@ -4396,6 +4543,16 @@ def _plantillas_a_armar(est_, tres_min=False):
     return [n for n in elegidas if n not in fuera], infos, fuera
 
 
+def _sin_fotos_en_lo_pedido():
+    """(8-dic) ¿Solo salen plantillas VERTICALES? Ninguna lleva fotos (la persona, 7-dic: «tampoco acepta fotos»):
+    las capturas para la intro sobran. Solo para el armado de solo plantillas (sin versiones del programa)."""
+    try:
+        nombres, infos, _ = _plantillas_a_armar(leer_estado())
+        return bool(nombres) and all((infos.get(n) or {}).get("vertical") for n in nombres)
+    except Exception:
+        return False
+
+
 def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=None):
     """(18-nov) Las plantillas de referencia elegidas en Material (estado plantillas_ref): una linea por cada una
     (armar_ref.armar), con su render en cola. Devuelve sus etiquetas («PLANTILLA 1»...) para renderizar.
@@ -4549,6 +4706,11 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
     rutas.marcar_armando(True)
     if rutas.DAVINCI_SIN_VENTANA["si"] and os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") != "0":
         log("DaVinci trabaja sin ventana mientras arma (más rápido); al terminar se abre a la vista.")
+    try:                                    # (8-dic) la fuga de memoria de video del escritorio de Windows: avisar ya
+        import vision_ia
+        vision_ia.aviso_dwm(log)
+    except Exception:
+        pass
     try:                                    # (18-nov) programas pesados fuera (con la X, nunca a la fuerza): la IA y el
         import liberar                      # render iban hasta 4 veces mas lentos con la memoria de video llena
         liberar.cerrar(log)

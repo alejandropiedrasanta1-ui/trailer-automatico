@@ -345,17 +345,35 @@ def apagar(esperar=True):
         threading.Thread(target=fin, daemon=True, name="ia_tomas_apagar").start()
 
 
-def _pedir(carga):
-    with _candado:
+def _pedir(carga, limite_s=300.0):
+    # (8-dic) con tope, como ia_local._pedir: un motor que no contesta ya no deja el armado parado para siempre
+    if not _candado.acquire(timeout=limite_s):
+        return None
+    try:
         p = _m["proc"]
         if p is None or p.poll() is not None:
             return None
         try:
             p.stdin.write(json.dumps(carga) + "\n")
             p.stdin.flush()
-            r = json.loads(p.stdout.readline() or "{}")
+            res = {}
+            h = threading.Thread(target=lambda: res.update(linea=p.stdout.readline()), daemon=True)
+            h.start()
+            h.join(limite_s)
+            if h.is_alive():                      # colgado: se apaga; dos veces = sin él el resto del armado
+                try:
+                    p.kill()
+                except OSError:
+                    pass
+                _m["proc"] = None
+                _m["colgados"] = _m.get("colgados", 0) + 1
+                _m["probado"] = time.time() if _m["colgados"] < 2 else float("inf")
+                return None
+            r = json.loads(res.get("linea") or "{}")
         except Exception:
             return None
+    finally:
+        _candado.release()
     return None if r.get("error") else r
 
 

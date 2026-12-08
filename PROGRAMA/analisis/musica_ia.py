@@ -14,6 +14,7 @@ canción con IA, en la CPU y sin PyTorch.
 analizar(ruta, src=0, dur=None) -> {"golpes": [s], "compases": [s], "partes": [[ini, fin, energia 0-1]], "subida": s}
 o None si no hay modelo. Lo guarda ritmo.py en su cache (datos/analisis/ritmo.json).
 """
+import json
 import os
 import subprocess
 
@@ -240,21 +241,66 @@ def tramo(ruta, src, dur, ent):
 
 
 _HECHOS = {}           # (5-dic, MEDIDO: «Qué entra al video» analizaba la misma canción 17 veces, 24 s) ruta+fecha
+# (8-dic, la persona: «lo analizado no se vuelve a analizar, por ley»; VISTO en BODA-19: cada armado volvía a pasar la
+# canción de 1 min por la IA en el plan previo, 2-6 s) lo medido también queda en disco, por ruta+tamaño+fecha
+GUARDADO = "musica_ia.json"
+GUARDADO_V = 1         # al cambiar el modelo o el cálculo se sube: todo se mide otra vez
+GUARDADO_MAX = 300
+_DISCO = {}
+
+
+def _disco():
+    if "d" not in _DISCO:
+        try:
+            with open(os.path.join(rutas.ANALISIS, GUARDADO), encoding="utf-8") as f:
+                _DISCO["d"] = json.load(f) or {}
+        except (OSError, ValueError):
+            _DISCO["d"] = {}
+    return _DISCO["d"]
+
+
+def _guardar(clave, r):
+    d = _disco()
+    d[clave] = r
+    for k in list(d)[:max(0, len(d) - GUARDADO_MAX)]:      # lo más viejo, fuera
+        d.pop(k, None)
+    ruta = os.path.join(rutas.ANALISIS, GUARDADO)
+    tmp = "%s.%d.tmp" % (ruta, os.getpid())
+    try:
+        os.makedirs(rutas.ANALISIS, exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, ruta)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def analizar(ruta, src=0.0, dur=None):
     try:
-        k = (ruta, os.path.getmtime(ruta), src, dur)
+        st = os.stat(ruta)
+        k = (ruta, st.st_mtime, src, dur)
+        kd = "%d|%s|%d|%.0f|%s|%s" % (GUARDADO_V, os.path.normcase(os.path.abspath(ruta)), st.st_size, st.st_mtime,
+                                      src, dur)
     except OSError:
-        k = None
+        k = kd = None
     if k is not None and k in _HECHOS:
         r = _HECHOS[k]
         return None if r is None else dict(r)
+    if kd is not None:
+        g = _disco().get(kd)
+        if isinstance(g, dict):
+            _HECHOS[k] = g
+            return dict(g)
     r = _analizar(ruta, src, dur)
     if k is not None:
         if len(_HECHOS) > 64:
             _HECHOS.clear()
         _HECHOS[k] = r
+        if r is not None:                  # sin modelo (None) no se guarda: puede llegar después
+            _guardar(kd, r)
     return None if r is None else dict(r)
 
 
