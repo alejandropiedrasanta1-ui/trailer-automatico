@@ -445,8 +445,13 @@ def _popen_ajeno(args, env=None, errores=None):
                 err = open(errores, "w", encoding="utf-8")
             except OSError:
                 err = subprocess.DEVNULL
+        # (1.9.96, la persona: «va muy trabado»; VISTO: el servidor de Gemma —8 GB— nacía de la VENTANA «por encima de
+        # lo normal», como trae rutas.SIN_VENTANA, y fuera del tope de procesador) la IA ajena, por DEBAJO de lo normal
+        fl = rutas.SIN_VENTANA
+        if os.name == "nt" and os.environ.get("TRAILER_PRIORIDAD") != "0":
+            fl = (fl & ~0x8000) | 0x4000
         p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=err, stdin=subprocess.DEVNULL,
-                             creationflags=rutas.SIN_VENTANA, env=env)
+                             creationflags=fl, env=env)
         if err is not subprocess.DEVNULL:
             err.close()
         try:                                     # (29-nov) se va con el programa al cerrarlo (apagar.todo)
@@ -1087,7 +1092,8 @@ APUNTA_BIEN = ("personas", "detalle")
 MOTIVOS = {"techo": "apunta al techo", "piso": "apunta al piso", "pared": "apunta a una pared", "tapado": "algo tapa",
            "equipo": "la camara tapa", "nada": "no se ve nada", "de_cabeza": "de cabeza o ladeada", "al_reves": "TOMA AL REVÉS (girada en el video)",
            "estorbo": "algo pegado al lente tapa un costado", "sin_cabeza": "gente sin cabeza",
-           "sin_cara": "no se ve ninguna cara"}
+           "sin_cara": "no se ve ninguna cara",
+           "texto_encima": "marca de agua, logo o pantalla"}       # (8-dic, mejora 44)
 # en cada cuadro solo interesan los momentos clave (para saber EN QUE SEGUNDO estan): la lista entera de etiquetas hacia
 # la respuesta larga y lenta («vestido, traje, zapatos» en casi todos)
 MOMENTOS_CLAVE = ("beso", "anillos", "votos", "primer_baile", "pastel", "brindis", "entrada", "lagrimas", "risas", "baile")
@@ -1109,15 +1115,20 @@ PROMPT_INSTANTE = (
     "false si la imagen está limpia. Gente nítida que forma parte de la escena (invitados de pie, alguien que pasa, "
     "la maquillista trabajando, personas en primer plano bien enfocadas) NO es estorbo: false. Ante la duda, false;\n"
     "\"sonrie\": true si la persona principal se ve con claridad SONRIENDO o riendo; si no, false;\n"
+    # (8-dic, mejora 44) marcas de agua, logos y pantallas: no son del evento a la vista
+    "\"texto_encima\": true SOLO si la imagen trae letras o logos SOBREPUESTOS que no son parte del lugar (marca de "
+    "agua de una app como TikTok o CapCut, fecha u hora impresa, subtítulos, logo de un canal) o si casi toda la "
+    "imagen es una PANTALLA (celular, televisor, proyector). Letreros, nombres o adornos con letras del propio lugar "
+    "NO cuentan: false. Ante la duda, false;\n"
     "\"etiquetas\": SOLO los momentos de esta lista que estén pasando en el cuadro (si ninguno, []): %s."
     % ", ".join(MOMENTOS_CLAVE))
 # respuesta cerrada (Ollama: «structured outputs»): sin palabras inventadas y sin texto de mas (va mas rapido)
 FORMATO_INSTANTE = {"type": "object", "properties": {
     "apunta": {"type": "string", "enum": list(APUNTA)}, "de_cabeza": {"type": "boolean"},
     "cara": {"type": "boolean"}, "sin_cabeza": {"type": "boolean"}, "estorbo": {"type": "boolean"},
-    "sonrie": {"type": "boolean"},
+    "sonrie": {"type": "boolean"}, "texto_encima": {"type": "boolean"},
     "etiquetas": {"type": "array", "items": {"type": "string", "enum": list(MOMENTOS_CLAVE)}}},
-    "required": ["apunta", "de_cabeza", "cara", "sin_cabeza", "estorbo", "sonrie", "etiquetas"]}
+    "required": ["apunta", "de_cabeza", "cara", "sin_cabeza", "estorbo", "sonrie", "texto_encima", "etiquetas"]}
 
 
 def motivo_cuadro(d):
@@ -1128,6 +1139,8 @@ def motivo_cuadro(d):
         return apunta if apunta in APUNTA else "nada"
     if _si(d.get("de_cabeza")):
         return "de_cabeza"
+    if _si(d.get("texto_encima")):           # (8-dic, mejora 44) marca de agua, logo o pantalla: fuera
+        return "texto_encima"
     if _si(d.get("estorbo")):
         return "estorbo"
     if apunta == "personas":

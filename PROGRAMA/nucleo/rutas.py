@@ -21,6 +21,7 @@ import os
 import sys
 import json
 import subprocess
+import time
 
 ES_MAC = sys.platform == "darwin"
 ES_WIN = os.name == "nt"
@@ -1093,12 +1094,97 @@ def entorno_limpio():
     return env
 
 
-def abrir_resolve():
+# (8-dic, mejora 1; la persona eligió «sí, siempre») DaVinci SIN VENTANA mientras arma: con la ventana a la vista el
+# media pool va hasta 6 veces más lento (MEDIDO 5-dic: redibuja cada clip y cada metadato). Solo cuando el programa
+# abre DaVinci para un armado (motor.armar_todo pone DAVINCI_SIN_VENTANA); si la persona ya lo tenía abierto, no se
+# toca. La API sigue igual con `-nogui` (README de Resolve 21). Al terminar, motor.davinci_con_ventana lo reabre con
+# ventana en la línea. La marca (archivo) dice que el DaVinci abierto es el sin ventana, para que «Editar en DaVinci»
+# y lo demás lo reabran con ventana. TRAILER_DAVINCI_SIN_VENTANA=0 lo apaga.
+DAVINCI_SIN_VENTANA = {"si": False}
+
+
+def _marca_sin_ventana():
+    return os.path.join(DATOS, "davinci_sin_ventana.json")
+
+
+def davinci_sin_ventana_marcado():
+    """¿El DaVinci que se abrió por última vez fue sin ventana? (hay que mirar además que siga abierto)."""
+    return os.path.isfile(_marca_sin_ventana())
+
+
+def _marca_armando():
+    return os.path.join(DATOS, "davinci_armando.pid")
+
+
+def _pid_vivo(pid):
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if ES_WIN:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            codigo = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(codigo))) and codigo.value == 259     # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def marcar_armando(si):
+    """(8-dic, mejora 1) Mientras un armado usa DaVinci (sin ventana), ningún otro proceso del programa lo reabre."""
+    try:
+        if si:
+            os.makedirs(DATOS, exist_ok=True)
+            with open(_marca_armando(), "w", encoding="utf-8") as f:
+                f.write(str(os.getpid()))
+        elif os.path.isfile(_marca_armando()):
+            os.remove(_marca_armando())
+    except OSError:
+        pass
+
+
+def armando_en_otro_proceso():
+    try:
+        with open(_marca_armando(), encoding="utf-8") as f:
+            pid = f.read().strip()
+    except OSError:
+        return False
+    return str(os.getpid()) != pid and _pid_vivo(pid)
+
+
+def abrir_resolve(sin_ventana=None):
+    sv = DAVINCI_SIN_VENTANA["si"] if sin_ventana is None else bool(sin_ventana)
+    sv = sv and os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") != "0"
+    extra = ["-nogui"] if sv else []
     if ES_MAC:
-        subprocess.Popen(["open", "-a", RESOLVE_APP if os.path.exists(RESOLVE_APP) else "DaVinci Resolve"],
-                         env=entorno_limpio())
+        subprocess.Popen(["open", "-a", RESOLVE_APP if os.path.exists(RESOLVE_APP) else "DaVinci Resolve"] +
+                         (["--args"] + extra if extra else []), env=entorno_limpio())
     elif os.path.exists(RESOLVE_APP):
-        subprocess.Popen([RESOLVE_APP], cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio())
+        # (7-dic) fuera del tope de procesador del trabajo que lo abre (rendimiento.tope_cpu): DaVinci sigue abierto
+        # después y la persona trabaja en él; si Windows no lo deja salir (otro job sin permiso), se abre igual
+        try:
+            subprocess.Popen([RESOLVE_APP] + extra, cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio(),
+                             creationflags=0x01000000 if ES_WIN else 0)
+        except OSError:
+            subprocess.Popen([RESOLVE_APP] + extra, cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio())
     else:
         return False
+    try:
+        if sv:
+            os.makedirs(DATOS, exist_ok=True)
+            with open(_marca_sin_ventana(), "w", encoding="utf-8") as f:
+                f.write('{"desde": %.0f}' % time.time())
+        elif os.path.isfile(_marca_sin_ventana()):
+            os.remove(_marca_sin_ventana())
+    except OSError:
+        pass
     return True

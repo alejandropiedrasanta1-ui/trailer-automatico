@@ -268,7 +268,13 @@ def _vista_cuadros(f, g, lap):
     capa (el color medio de una rejilla de 4 x 3, en hexadecimal: dos planos con la capa parecida son la misma
     escena aunque la camara se haya movido un poco; la huella hash cambia demasiado con un paneo corto)."""
     n = g.shape[0]
+    # (8-dic, mejora 31) «nitz»: el enfoque de la ZONA más nítida (rejilla 3 x 4 del laplaciano). En un retrato con el
+    # fondo desenfocado el cuadro entero mide poco aunque la persona esté perfecta. MEDIDO en 14 tomas de la boda
+    # 14-nov: nitz ≈ 2,1 × nit en tomas normales (1,65-2,6). El armado solo lo usa para RESCATAR (build_trailers.vista)
+    lh, lw = lap.shape[1] // 3, lap.shape[2] // 4
+    celdas = lap[:, :3 * lh, :4 * lw].reshape(n, 3, lh, 4, lw).transpose(0, 1, 3, 2, 4).reshape(n, 12, -1)
     res = {"nit": (lap.reshape(n, -1).var(axis=1) * 1000.0).round(3).tolist(),
+           "nitz": (celdas.var(axis=2).max(axis=1) * 1000.0).round(3).tolist(),
            "con": g.reshape(n, -1).std(axis=1).round(3).tolist(),
            "quem": _quemado(f).round(3).tolist(), "eje": [], "giro": [], "pico": [], "hash": [], "capa": []}
     alto, ancho = g.shape[1], g.shape[2]         # (1.8.2) 108x192 horizontal o 192x108 vertical
@@ -400,27 +406,29 @@ def _temblor_de(desp):
 def _solo_temblor(ruta, dur):
     """Temblor de un video ya medido con una version anterior (solo gris, sin color ni audio)."""
     W, H = 192, 108
-    p = subprocess.Popen(["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-hwaccel", "auto", "-i", ruta,
-                          "-map", "0:v:0", "-vf", "fps=%d,scale=%d:%d,format=gray" % (FPS_TEMBLOR, W, H),
-                          "-f", "rawvideo", "pipe:1"],
-                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA)
-    reloj = threading.Timer(max(900.0, dur * 3.0), p.kill)
-    reloj.start()
-    desp, ultimo = [], None
-    try:
-        while True:
-            buf = _leer_exacto(p.stdout, W * H * 100)
-            n = len(buf) // (W * H)
-            if n < 1:
-                break
-            g = np.frombuffer(buf[:n * W * H], dtype=np.uint8).reshape(n, H, W).astype(np.float32) / 255.0
-            desp.append(_desplazamientos(ultimo, g))
-            ultimo = g[-1]
-        p.wait(timeout=60)
-    finally:
-        reloj.cancel()
-        if p.poll() is None:
-            p.kill()
+    import rendimiento
+    with rendimiento.decodificar(ruta) as acel:     # (7-dic) 4:2:2 / H.264 de 10 bits con NVDEC
+        p = subprocess.Popen(["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error"] + acel + ["-i", ruta,
+                              "-map", "0:v:0", "-vf", "fps=%d,scale=%d:%d,format=gray" % (FPS_TEMBLOR, W, H),
+                              "-f", "rawvideo", "pipe:1"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA)
+        reloj = threading.Timer(max(900.0, dur * 3.0), p.kill)
+        reloj.start()
+        desp, ultimo = [], None
+        try:
+            while True:
+                buf = _leer_exacto(p.stdout, W * H * 100)
+                n = len(buf) // (W * H)
+                if n < 1:
+                    break
+                g = np.frombuffer(buf[:n * W * H], dtype=np.uint8).reshape(n, H, W).astype(np.float32) / 255.0
+                desp.append(_desplazamientos(ultimo, g))
+                ultimo = g[-1]
+            p.wait(timeout=60)
+        finally:
+            reloj.cancel()
+            if p.poll() is None:
+                p.kill()
     return _temblor_de(np.concatenate(desp) if desp else [])
 
 
@@ -451,14 +459,21 @@ def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False):
         "fps=%d,scale=%d:%d,format=rgb24" % (FPS_TEMBLOR, W, H)
     # (3-dic, la persona: «va muy trabado todo mi Windows»; MEDIDO: cada ffmpeg del análisis abría 77 hilos, 6 a la vez)
     # para 10 cuadros chicos por segundo bastan pocos hilos
-    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y", "-threads", "4", "-filter_threads", "1",
-           "-hwaccel", "auto", "-i", ruta, "-map", "0:v:0", "-vf", vf, "-f", "rawvideo", "pipe:1"]
+    # (7-dic) los videos 4:2:2 / H.264 de 10 bits (FX30...) con NVDEC: con «auto» iban al procesador (rendimiento)
+    import rendimiento
+    deco = rendimiento.decodificar(ruta)
+    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y", "-threads", "4", "-filter_threads", "1"] + \
+        deco.__enter__() + ["-i", ruta, "-map", "0:v:0", "-vf", vf, "-f", "rawvideo", "pipe:1"]
     if con_audio:
         fd, tmp = tempfile.mkstemp(suffix=".pcm")
         os.close(fd)
         cmd += ["-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", tmp]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA,
-                         cwd=_hdr().CARPETA if hlg else None)
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA,
+                             cwd=_hdr().CARPETA if hlg else None)
+    except BaseException:
+        deco.__exit__(None, None, None)
+        raise
     reloj = threading.Timer(max(900.0, dur * 3.0), p.kill)           # si ffmpeg se cuelga, no se cuelga el programa
     reloj.start()
     nit, bri, mov, color, negro = [], [], [], [], []
@@ -502,6 +517,7 @@ def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False):
         reloj.cancel()
         if p.poll() is None:
             p.kill()
+        deco.__exit__(None, None, None)
     if not nit and con_audio:                            # la pista de audio no se pudo leer: solo la imagen
         if tmp:
             try:
@@ -1429,6 +1445,7 @@ def _auto(items, fecha):
 
 
 IA_CORTES_MIN = 3             # videos de cada momento (con hora fiable y momento visto por la IA) para cortar por la IA
+IA_VOTO_MAX_S = 120.0         # (7-dic) una toma vota con la raiz de su duracion, hasta esto (_auto_ia)
 
 
 # (6-dic, la persona: «dame resultados buenos»; VISTO en la boda del 14-nov) Las mesas y el salon de la recepcion se graban
@@ -1463,12 +1480,50 @@ def es_decoracion(it):
     return not (et & ETIQUETAS_SON)
 
 
+# (7-dic, boda 27-nov: «Grupo familiar posando al finalizar la ceremonia», 43 tomas de 20:40 a 21:37) la sesión de fotos
+# con la familia: la IA la llama «iglesia» y las caras sonríen a la cámara (emoción ~0,87 contra ~0,4 de los votos)
+_POSADO = re.compile(r"\bpos(?:a|an|ando|ado|ados|ada|adas|e|en)\b|\bfotos? (?:familiar(?:es)?|de (?:grupo|familia))\b",
+                     re.I)
+# solo GRUPOS: la novia sola, los novios o los novios con el pastel posando son los planos lindos de un tráiler
+_GRUPO = re.compile(r"\b(?:familia|familiar(?:es)?|grupo|invitados|acompañantes|mujeres|hombres|amigas|amigos|damas|"
+                    r"padrinos|chambelanes|personas|gente)\b", re.I)
+
+
+def es_posado(it):
+    """(7-dic) La toma es un GRUPO POSANDO para la foto (lo dice la escena que vio la IA): no cuenta para el orden del día
+    (`_auto_ia`) y su sonrisa a la cámara no es emoción (armar_ref.emocionar, build_trailers.heroe)."""
+    if (it or {}).get("tipo") in ("foto", "dron"):
+        return False
+    escena = str(((it or {}).get("ia") or {}).get("escena") or "")
+    return bool(_POSADO.search(escena)) and bool(_GRUPO.search(escena))
+
+
 def _decoracion(it):
     """El momento («IGLESIA» o «FIESTA») de una toma de decoracion que la IA ve de la ceremonia (el arco y las sillas ya
     puestos, la fachada) o de la fiesta (las mesas, el salon): va a ESE momento, se grabe cuando se grabe, y no cuenta
     para el orden del dia (se graba en la mañana, entre el maquillaje y el vestido). None si no lo es."""
     m = str((it.get("ia") or {}).get("momento") or "").upper()
     return m if m in ("IGLESIA", "FIESTA") and es_decoracion(it) else None
+
+
+# (7-dic, boda 27-nov: el primer baile de 18:49-19:03, en el mismo jardín de la ceremonia, la IA lo veía «iglesia» y la
+# FIESTA empezaba a las 19:06) lo que la IA vio PASAR en la toma corrige el momento que le puso a la toma entera: primer
+# baile, pastel o brindis sin votos ni anillos = FIESTA; votos o anillos sin nada de eso = IGLESIA
+VOTO_FIESTA = frozenset(("primer_baile", "pastel", "brindis"))
+VOTO_IGLESIA = frozenset(("votos", "anillos"))
+
+
+def _voto_ia(it):
+    """El momento con que vota una toma en _auto_ia: el que vio la IA, corregido por lo que vio pasar en sus cuadros."""
+    ia = it.get("ia") or {}
+    m = str(ia.get("momento") or "").upper()
+    ks = {k for ins in ia.get("instantes") or () if isinstance(ins, (list, tuple)) and len(ins) > 1
+          for k in (ins[1] or ())}
+    if m == "IGLESIA" and ks & VOTO_FIESTA and not ks & VOTO_IGLESIA:
+        return "FIESTA"
+    if m == "FIESTA" and ks & VOTO_IGLESIA and not ks & VOTO_FIESTA:
+        return "IGLESIA"
+    return m
 
 
 def _auto_ia(items, fecha):
@@ -1478,18 +1533,26 @@ def _auto_ia(items, fecha):
     el primer baile en IGLESIA. Con al menos IA_CORTES_MIN videos de cada momento (hora fiable), los dos cortes son los
     que dejan menos videos en el momento equivocado (el dia va MAQUILLAJE -> IGLESIA -> FIESTA); cada momento empieza
     un minuto antes de su primer video. Si no hay con que, None (lo de siempre)."""
-    vs = sorted((_min(i["hora"], fecha), str((i.get("ia") or {}).get("momento") or "").upper()) for i in items
+    # (7-dic, VISTO en la boda 27-nov, ceremonia y fiesta en el mismo jardín: la ceremonia de 18:22 a 18:47 caía en la
+    # FIESTA y la IGLESIA se rellenaba repitiendo diez veces a los invitados esperando) las 43 tomas de la familia
+    # posando a las 20:40-21:37 la IA las ve «iglesia» y el día no llegaba al 80 % en orden (0,70): deciden CLIP, que
+    # cortaba a las 18:24. Lo posado no dice qué momento es (se posa en cualquiera) y no vota; y cada toma vota según
+    # cuánto se vio de ella (raíz de su duración, hasta IA_VOTO_MAX_S): los votos de 3 minutos pesan más que un vistazo
+    # de 3 s. Medido: 0,83 en orden, IGLESIA 18:02 y FIESTA 19:06
+    vs = sorted((_min(i["hora"], fecha), _voto_ia(i),
+                 math.sqrt(max(1.0, min(float(i.get("dur") or 1.0), IA_VOTO_MAX_S)))) for i in items
                 if i.get("tipo") != "foto" and i.get("reloj") in ("ok", "corregido", "manual")
-                and not _decoracion(i))
-    vs = [(m, x) for m, x in vs if x in ("MAQUILLAJE", "IGLESIA", "FIESTA")]
-    if any(sum(1 for _, x in vs if x == mom) < IA_CORTES_MIN for mom in ("MAQUILLAJE", "IGLESIA", "FIESTA")):
+                and not _decoracion(i) and not es_posado(i))
+    vs = [(m, x, w) for m, x, w in vs if x in ("MAQUILLAJE", "IGLESIA", "FIESTA")]
+    if any(sum(1 for _, x, _w in vs if x == mom) < IA_CORTES_MIN for mom in ("MAQUILLAJE", "IGLESIA", "FIESTA")):
         return None
     n = len(vs)
+    total = sum(w for _, _, w in vs)
     # errores si [0, a) es MAQUILLAJE, [a, b) IGLESIA y [b, n) FIESTA (sumas acumuladas: O(n^2))
-    acum = {mom: [0] for mom in ("MAQUILLAJE", "IGLESIA", "FIESTA")}
-    for _, x in vs:
+    acum = {mom: [0.0] for mom in ("MAQUILLAJE", "IGLESIA", "FIESTA")}
+    for _, x, w in vs:
         for mom in acum:
-            acum[mom].append(acum[mom][-1] + (x == mom))
+            acum[mom].append(acum[mom][-1] + (w if x == mom else 0.0))
     mejor = None
     for a in range(1, n):
         for b in range(a + 1, n):
@@ -1497,7 +1560,7 @@ def _auto_ia(items, fecha):
                 (acum["FIESTA"][n] - acum["FIESTA"][b])
             if mejor is None or buenos > mejor[0]:
                 mejor = (buenos, a, b)
-    if mejor is None or mejor[0] < 0.8 * n:            # la IA no cuenta un dia en orden: que decidan los de siempre
+    if mejor is None or mejor[0] < 0.8 * total:        # la IA no cuenta un dia en orden: que decidan los de siempre
         return None
     _, a, b = mejor
     # (6-dic, VISTO en la boda civil CC: la ceremonia, en las mesas del jardin, la IA chica la vio casi toda como
@@ -1506,7 +1569,7 @@ def _auto_ia(items, fecha):
     # IA_CORTES_MIN videos que la IA vio de ceremonia; si no, la IA no cuenta ese dia y deciden CLIP o la luz y el color
     # (en la CC, 17:13-17:55: la ceremonia). El maquillaje y la fiesta no: van hasta el borde del dia y en la boda 14-nov
     # la fiesta, con el reloj de su camara dudoso, tenia un solo video con hora fiable
-    if sum(1 for _, x in vs[a:b] if x == "IGLESIA") < IA_CORTES_MIN:
+    if sum(1 for _, x, _w in vs[a:b] if x == "IGLESIA") < IA_CORTES_MIN:
         return None
     ini_i, ini_f = vs[a][0] - 1, vs[b][0] - 1
     if ini_f - ini_i < 10:
@@ -1589,7 +1652,16 @@ def _auto_clip(items, fecha):
 # el titulo «El vals»). Cada uno queda en su tramo mas denso (UNICOS: minutos); fuera de el, el vals y el primer baile
 # pasan a «baile» (sigue siendo show de baile para el armado) y lo demas se quita. Lo quitado queda en «clave_fuera».
 UNICOS = {"vals": (15, "baile"), "primer baile": (15, "baile"), "pastel": (20, None), "bendicion": (45, None),
-          "anillos": (30, None)}
+          "anillos": (30, None),
+          # (7-dic) los momentos de boda y XV que también pasan una vez (ia_tomas.FRASES); la coreografía puede ser
+          # más de una y la hora loca dura: esas no
+          "velas": (20, None), "zapatillas": (10, None), "corona": (10, None), "muneca": (10, None),
+          "arras": (15, None), "lazo": (15, None), "firma": (20, None), "salida": (15, None), "ramo": (10, None),
+          "liga": (10, None),
+          # (VISTO en la boda del 28-nov: 74 «entrada» de 13:40 a 16:50; mirados los cuadros, la de verdad —la novia
+          # con su papá hasta el novio— fue de 15:02 a 15:23, el tramo más denso; lo demás, la novia en casa o en el
+          # salón). Su frase es la del altar: la entrada al salón de unos XV no la marca
+          "entrada": (25, None)}
 
 
 # (1-dic, «aplica todo» de las IAs locales) X-CLIP (acciones.py) mira 4 s seguidos de cada video. MEDIDO en los 27 del
@@ -2258,7 +2330,9 @@ RECETA_ESTADO = ("tipo_evento", "ruido", "igualar", "usar_verticales", "plantill
                  "plantilla_trailer", "intro_tipo", "voz", "musica_estilo")
 
 
-def _llave_receta(items, fecha, tipo, mod=None):
+def _llave_receta(items, fecha, tipo, mod=None, con_usos=True):
+    """Lo que decide la receta. con_usos=False: sin lo que eligieron las plantillas (usos_plantillas.json, que cambia
+    en cada armado): la llave de lo caro (receta.calcular.usos_planes)."""
     import hashlib
     try:
         import motor
@@ -2280,8 +2354,9 @@ def _llave_receta(items, fecha, tipo, mod=None):
         plantillas = []
     codigo.append(["armar_ref.py", plantillas])
     try:                                         # lo que el ultimo armado eligio en ellas (armar_ref.anotar_usos)
-        with open(os.path.join(rutas.ANALISIS, "usos_plantillas.json"), "rb") as f:
-            codigo.append(["usos_plantillas", hashlib.sha1(f.read()).hexdigest()])
+        if con_usos:
+            with open(os.path.join(rutas.ANALISIS, "usos_plantillas.json"), "rb") as f:
+                codigo.append(["usos_plantillas", hashlib.sha1(f.read()).hexdigest()])
     except OSError:
         pass
     datos = [fecha, tipo, codigo, {k: est.get(k) for k in RECETA_ESTADO},
@@ -2335,8 +2410,18 @@ def _metadatos_visibles(cache, items, log, fecha=None):
         if huellas.get("llave") == llave and isinstance(huellas.get("receta"), dict):
             recetas = huellas["receta"]          # (1-dic) lo mismo que la vez pasada: ni se recalcula
         else:
-            recetas = mod.calcular({"items": items, "fecha": fecha}, tipo) if fecha else {}
-            huellas = {"llave": llave, "receta": recetas}
+            # (7-dic, MEDIDO en la boda 27-nov: 111-155 s callados en cada armado) la llave cambiaba SIEMPRE (lleva lo
+            # que eligieron las plantillas, que cada armado reescribe) y se volvía a planear todo: lo caro (dónde iría
+            # cada toma en las versiones) va con su propia llave, sin eso
+            import time as _tr
+            t_r = _tr.time()
+            llave_p = _llave_receta(items, fecha, tipo, mod, con_usos=False)
+            previo = huellas.get("usos_planes") if huellas.get("llave_planes") == llave_p else None
+            recetas = mod.calcular({"items": items, "fecha": fecha}, tipo, usos_planes=previo) if fecha else {}
+            huellas = {"llave": llave, "receta": recetas, "llave_planes": llave_p,
+                       "usos_planes": getattr(mod.calcular, "usos_planes", None)}
+            if _tr.time() - t_r >= 5:
+                log("Dónde iría cada toma (para sus metadatos), calculado en %.0f s." % (_tr.time() - t_r))
     except Exception as ex:
         log("Aviso: no se pudo calcular la receta de las tomas para los metadatos (%s)" % ex)
     # (24-nov) la nitidez tipica de cada camara (videos) y de las fotos del evento: contra eso se nombra el enfoque y
@@ -2355,10 +2440,12 @@ def _metadatos_visibles(cache, items, log, fecha=None):
         ref_ia = metadatos.ref_evento(items)
     except Exception:
         ref_ia = {}
-    for it in items:
-        ruta = it.get("ruta") or ""
-        if not (it.get("ia") or it.get("momento")) or not os.path.exists(ruta):
-            continue
+    import time as _time
+    t0 = _time.time()
+
+    def uno(it):
+        """Una toma: -> None (nada que anotar), "fallo" o (normcase, [tamaño, mtime, huella], escrito, cambio|None)."""
+        ruta = it["ruta"]
         try:
             k = _clave(ruta)
             ref = {"nitidez": ref_fotos} if it.get("tipo") == "foto" else {
@@ -2369,39 +2456,59 @@ def _metadatos_visibles(cache, items, log, fecha=None):
             st = os.stat(ruta)
             nc = os.path.normcase(ruta)
             if archivos_h.get(nc) == [st.st_size, st.st_mtime_ns, hc]:
-                continue                         # (1-dic) ya lo lleva y el archivo no cambio: ni se abre
+                return None                      # (1-dic) ya lo lleva y el archivo no cambio: ni se abre
             ya = metadatos.leer(ruta)
             if metadatos.al_dia(ruta, campos, ya):   # (ya lo lleva: titulo, comentario, etiquetas y estrellas)
-                archivos_h[nc] = [st.st_size, st.st_mtime_ns, hc]
-                continue
+                return nc, [st.st_size, st.st_mtime_ns, hc], False, None
             antes = st.st_size
             if not metadatos.escribir(ruta, campos):
-                continue
-            hechos += 1
+                return None
             st = os.stat(ruta)
-            archivos_h[nc] = [st.st_size, st.st_mtime_ns, hc]
-            ahora = st.st_size
-            if ahora != antes:
-                cambios.append((ruta, antes, ahora))
+            return (nc, [st.st_size, st.st_mtime_ns, hc], True,
+                    (ruta, antes, st.st_size) if st.st_size != antes else None)
         except Exception:
-            fallos += 1                          # en uso por otro programa o disco de solo lectura: la proxima vez
+            return "fallo"                       # en uso por otro programa o disco de solo lectura: la proxima vez
+
+    tomas = [it for it in items if (it.get("ia") or it.get("momento")) and it.get("ruta") and os.path.exists(it["ruta"])]
+    # (7-dic, MEDIDO en la boda 27-nov: 795 archivos, 194 s callados antes de «Metadatos escritos») cada archivo es
+    # disco + el antivirus mirando lo escrito: en un disco rapido van 4 a la vez (cada uno toca solo SU archivo y su
+    # respaldo); en uno que gira o por USB, de a uno como antes. Las cuentas se juntan aqui, en un solo hilo.
+    juntos = 1
+    try:
+        import rendimiento
+        if tomas and not rendimiento.disco_lento(tomas[0]["ruta"])[0]:
+            juntos = rendimiento.a_la_vez(1, 4, 0.25)
+    except Exception:
+        pass
+    if juntos > 1 and len(tomas) > 8:
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(juntos) as ex:
+            resultados = list(ex.map(uno, tomas))
+    else:
+        resultados = [uno(it) for it in tomas]
+    for r in resultados:
+        if r == "fallo":
+            fallos += 1
+        elif r:
+            nc, entrada, escrito, cambio = r
+            archivos_h[nc] = entrada
+            hechos += 1 if escrito else 0
+            if cambio:
+                cambios.append(cambio)
     if cambios:
         for ruta, antes, ahora in cambios:
             n = os.path.basename(ruta)
             if "%s|%d" % (n, antes) in cache:
                 cache["%s|%d" % (n, ahora)] = cache.pop("%s|%d" % (n, antes))
         try:                                     # los demas .json que guardan algo por nombre|tamaño
+            por_tam = _tamanos_nuevos(cambios)
             for f in os.listdir(rutas.ANALISIS):
                 if not f.endswith(".json") or f in ("material.json", "material_parcial.json"):
                     continue
                 p = os.path.join(rutas.ANALISIS, f)
                 with open(p, encoding="utf-8") as h:
-                    texto = nuevo = h.read()
-                for ruta, antes, ahora in cambios:
-                    n = json.dumps(os.path.basename(ruta), ensure_ascii=False)[1:-1]
-                    n2 = json.dumps(os.path.basename(ruta))[1:-1]
-                    for nombre in {n, n2, n.lower(), n2.lower()}:        # ruido_tomas guarda la ruta en minusculas
-                        nuevo = nuevo.replace("%s|%d" % (nombre, antes), "%s|%d" % (nombre, ahora))
+                    texto = h.read()
+                nuevo = _pasar_tamanos(texto, por_tam)
                 if nuevo != texto:
                     with open(p + ".tmp", "w", encoding="utf-8") as h:
                         h.write(nuevo)
@@ -2423,9 +2530,41 @@ def _metadatos_visibles(cache, items, log, fecha=None):
     except Exception:
         pass
     if hechos or fallos:
-        log("Metadatos escritos dentro de %d fotos y videos (título, comentarios y etiquetas: se ven en Propiedades > Detalles)%s."
-            % (hechos, "; %d no se pudieron abrir para escribir (se intenta la próxima vez)" % fallos if fallos else ""))
+        log("Metadatos escritos dentro de %d fotos y videos en %.0f s (título, comentarios y etiquetas: se ven en "
+            "Propiedades > Detalles)%s." % (hechos, _time.time() - t0, "; %d no se pudieron abrir para escribir (se "
+                                            "intenta la próxima vez)" % fallos if fallos else ""))
     return hechos
+
+
+def _tamanos_nuevos(cambios):
+    """{tamaño de antes: [(nombre tal como va en un .json, tamaño nuevo)]} de [(ruta, antes, ahora)]: el nombre con y sin
+    escapar lo no ASCII, y en minusculas (ruido_tomas guarda la ruta en minusculas)."""
+    por_tam = {}
+    for ruta, antes, ahora in cambios:
+        n = json.dumps(os.path.basename(ruta), ensure_ascii=False)[1:-1]
+        n2 = json.dumps(os.path.basename(ruta))[1:-1]
+        for nombre in {n, n2, n.lower(), n2.lower()}:
+            por_tam.setdefault(antes, []).append((nombre, ahora))
+    return por_tam
+
+
+def _pasar_tamanos(texto, por_tam):
+    """(7-dic, MEDIDO en la boda 27-nov) Cada «nombre|tamaño viejo» del texto de un .json pasa al tamaño nuevo, en UNA
+    pasada: antes era un replace por archivo y por forma del nombre sobre el texto entero (795 archivos x 4 formas sobre
+    caras.json de 113 MB: ~56 s; ahora 0,14 s, el mismo resultado). Solo cambia el numero que va justo despues de un
+    nombre de la lista y que es exactamente su tamaño de antes."""
+    if not por_tam or "|" not in texto:
+        return texto
+
+    def uno(m):
+        lista = por_tam.get(int(m.group(1)))
+        if lista:
+            i = m.start()
+            for nombre, ahora in lista:
+                if i >= len(nombre) and texto.startswith(nombre, i - len(nombre)):
+                    return "|%d" % ahora
+        return m.group(0)
+    return re.sub(r"\|(\d+)", uno, texto)
 
 
 def _raices():
@@ -3948,8 +4087,12 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         raise
     except Exception as ex:
         log("Aviso: no se pudo hacer la segunda mirada con Gemma 4 12B (%s)." % ex)
+    import time as _time
+    _t0 = _time.time()
     _punto_de_guardado(cache, True)             # por si lo que sigue falla: lo analizado ya esta a salvo
     cache, res = _organizar(cache, lista, base, log)
+    if _time.time() - _t0 >= 5:                 # (7-dic) lo que pasaba aqui era callado (194 s sin decir nada)
+        log("Lo analizado guardado y ordenado en %.0f s." % (_time.time() - _t0))
     try:                                        # (18-nov) lo entendido de cada video, escrito dentro del archivo
         # (2-dic, la persona: «si ya abrió, que rápido lo arme… tarda bastante en pensar qué hacer»; MEDIDO: cada
         # reintento reescribía 158 archivos, 8 s, y DaVinci volvía a poner sus metadatos, 15 s) al CONTINUAR un armado

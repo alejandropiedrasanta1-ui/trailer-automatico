@@ -294,6 +294,16 @@ def hijo(direccion):
             os.nice(5)                           # (4-dic) en Mac igual: este proceso y sus hijos (lo heredan) por debajo
         except (AttributeError, OSError):
             pass
+    # (7-dic, la persona: «no me gusta que ponga al 100 el cpu… que vaya al 85 o 90 pero no tan al tope y se siente
+    # trabado») en CUALQUIER trabajo aparte (también el armado): tope duro de procesador para él y lo que lance, y sus
+    # ffmpeg / IA por debajo de lo normal (antes el armado los subía a ALTA: liberar.prioridad)
+    try:
+        import rendimiento
+        rendimiento.tope_cpu(registro.info)
+        if os.name == "nt":
+            rendimiento._hijos_abajo()
+    except Exception:
+        pass
     # (5-dic, mejoras 10-12) en cualquier trabajo aparte: si la persona usa la PC, lo pesado del programa le deja
     # núcleos rápidos libres y lee el disco en prioridad baja (rendimiento.cortesia). Lo de fondo, disco bajo siempre
     try:

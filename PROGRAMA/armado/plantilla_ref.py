@@ -136,6 +136,8 @@ def renombrar_todas(log=print):
                 d = json.load(f)
         except (OSError, ValueError):
             continue
+        if d.get("automatico"):     # (1.9.96) AUTOMATICO 1-3 y TRAILER PLANTILLA 4 se llaman asi: renombrarlas en cada
+            continue                # arranque las DUPLICABA (automaticas.preparar las volvia a hacer: BODA 22-28...)
         if n in FABRICA_VIEJA:
             nuevo = FABRICA_VIEJA[n]
         else:
@@ -1525,7 +1527,7 @@ def _con_clip(info, log):
 
 def esta_al_dia(info):
     """(1.9.33) ¿La plantilla ya esta leida con los detectores de hoy? (si si, al_dia no hace nada: es instantaneo)."""
-    if not info.get("carpeta"):
+    if not info.get("carpeta") or info.get("automatico"):   # (7-dic) automaticas.py: sin referencia que releer
         return True
     if info.get("detector") != DETECTOR or info.get("tipos") != TIPOS:
         return False
@@ -1605,6 +1607,8 @@ def al_dia(info, log=print):
     """(1.9.10) La plantilla leída con un detector anterior (sin fundidos a negro, con destellos contados como cortes)
     se vuelve a leer de su «referencia» y se guarda; lo demás (nombre, sección, música, portada) no cambia. Devuelve
     el info de hoy (el mismo si ya lo estaba o si no se puede releer). (30-nov) Y con la huella de CLIP de cada plano."""
+    if info.get("automatico"):                       # (7-dic) automaticas.py: no hay referencia que leer
+        return info
     if (info.get("detector") == DETECTOR and info.get("tipos") == TIPOS) or not info.get("carpeta"):
         return _con_grises(_con_chico(_con_edicion(_con_clip(info, log), log), log), log)
     try:
@@ -1719,7 +1723,7 @@ def lista(todas=False):
     fab = [d for d in por_nombre.values() if d.get("fabrica")]
     for n in list(por_nombre):
         d = por_nombre[n]
-        if d.get("fabrica"):
+        if d.get("fabrica") or d.get("automatico"):
             continue
         igual = next((f for f in fab if f.get("nombre") != n and huella(f) == huella(d)
                       and abs(float(f.get("dur") or 0) - float(d.get("dur") or 0)) <= 0.05), None)

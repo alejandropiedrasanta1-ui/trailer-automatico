@@ -173,6 +173,11 @@ def _abrir_proyecto_evento(pm, log):
                 break
     if p is not None:
         _PROYECTO_EVENTO.update(hecho=_PROYECTO_EVENTO["armado"], rehacer=False)
+        try:                                     # (8-dic) abierto el del evento, DaVinci soltó la música que tenía
+            import automaticas                   # abierta el proyecto de antes (el del evento o el de un video):
+            automaticas.aplicar_pendientes(log, espera=10.0)    # las automáticas hechas al lado se ponen ahora
+        except Exception:
+            pass
         try:                                     # (2-dic) sin caché de render inteligente ni automática
             import editable
             editable.sin_cache_render(p, log)
@@ -432,9 +437,96 @@ def guardar_estado(d):
                     d[k] = actual[k]
                 else:
                     d.pop(k, None)
+        # (7-dic) la cola de eventos igual: el armado (otro proceso) guarda una copia leída antes de que la persona
+        # pusiera otro evento en la cola; esa copia no la borra
+        if float(actual.get("_cola_t") or 0) > float(d.get("_cola_t") or 0):
+            for k in ("cola_eventos", "_cola_t"):
+                if k in actual:
+                    d[k] = actual[k]
+                else:
+                    d.pop(k, None)
     except Exception:
         pass
     am._guardar_json(ESTADO, d)            # escritura segura: si se corta la luz, el estado anterior queda entero
+
+
+# ------------------------------------------------------------------ cola de eventos
+# (7-dic, la persona eligió «cola de eventos: sueltas 2 o 3 eventos y los arma uno tras otro, de noche») Cada evento de
+# la cola = sus carpetas (se usan donde están, como al soltar), sus nombres y su tipo. Queda en el estado («cola_eventos»,
+# con su hora «_cola_t»): sobrevive a cerrar el programa. La ventana saca el siguiente al terminar bien un armado
+# (trailer_xv._seguir_cola) y lo suelta como si fuera nuevo; si algo falla, la cola espera.
+def leer_cola(est=None):
+    """Los eventos que esperan turno, en orden: [{carpetas, nombre_xv, tipo_evento, t}]."""
+    cola = (est if est is not None else leer_estado()).get("cola_eventos") or []
+    return [e for e in cola if isinstance(e, dict) and e.get("carpetas")]
+
+
+def _poner_cola(cola):
+    with _CANDADO_ESTADO:
+        est = leer_estado()
+        est["cola_eventos"] = list(cola)
+        est["_cola_t"] = time.time()
+        guardar_estado(est)
+
+
+def encolar_evento(carpetas, nombre="", tipo=""):
+    """Agrega un evento al final de la cola. Devuelve la cola."""
+    carpetas = [os.path.abspath(c) for c in carpetas if c]
+    with _CANDADO_ESTADO:
+        cola = leer_cola()
+        cola.append({"carpetas": carpetas, "nombre_xv": str(nombre or "").strip(), "tipo_evento": tipo or "",
+                     "t": time.time()})
+        _poner_cola(cola)
+    return cola
+
+
+def sacar_de_cola():
+    """Quita y devuelve el primero de la cola (o None)."""
+    with _CANDADO_ESTADO:
+        cola = leer_cola()
+        if not cola:
+            return None
+        primero = cola.pop(0)
+        _poner_cola(cola)
+    return primero
+
+
+def vaciar_cola():
+    _poner_cola([])
+
+
+def adelantar_en_cola(i):
+    """(8-dic, mejora 65) El evento i de la cola pasa a ser el primero. Devuelve la cola."""
+    with _CANDADO_ESTADO:
+        cola = leer_cola()
+        if 0 < i < len(cola):
+            cola.insert(0, cola.pop(i))
+            _poner_cola(cola)
+    return cola
+
+
+VIDEO_EXT = (".mp4", ".mov", ".mts", ".m2ts", ".avi", ".mkv", ".insv", ".lrv")
+
+
+def medir_evento_cola(e):
+    """(8-dic, mejora 65) (videos, GB) de las carpetas de un evento de la cola (solo se cuentan, no se abren)."""
+    n, b = 0, 0
+    for c in e.get("carpetas") or []:
+        for raiz, _dirs, archivos in os.walk(c):
+            for a in archivos:
+                if a.lower().endswith(VIDEO_EXT):
+                    n += 1
+                    try:
+                        b += os.path.getsize(os.path.join(raiz, a))
+                    except OSError:
+                        pass
+    return n, b / 1e9
+
+
+def nombre_en_cola(e):
+    """Cómo se llama un evento de la cola: sus nombres o, si no los tiene, su carpeta."""
+    return str(e.get("nombre_xv") or "").strip() or os.path.basename(
+        os.path.normpath((e.get("carpetas") or ["evento"])[0]))
 
 
 # (1.9.40, la persona: «que detecte dónde se quedó y que continúe si cierro el programa, si cierro DaVinci o si apago
@@ -557,6 +649,75 @@ HOJA_CUADROS = 240           # como mucho estos cuadros por hoja (8 por fila)
 HOJA_FUENTE = "C\\:/Windows/Fonts/arial.ttf" if os.name == "nt" else "/System/Library/Fonts/Supplemental/Arial.ttf"
 
 
+def puntaje_hoja(hoja, ancho_celda=320, arriba=22):
+    """(8-dic, mejora 48) Puntaje 0-100 de un video por su hoja de contacto (o los bytes JPG de una): cada celda es un
+    cuadro clave; cuenta las NEGRAS (luz media < 8), las OSCURAS (< 28) y las BORROSAS (enfoque < 1/4 de la mediana
+    del mismo video: lo de ese video es la vara, no un numero fijo). Sin la franja de arriba (la hora escrita).
+    Devuelve {"puntaje", "celdas", "negras", "oscuras", "borrosas"} o None."""
+    try:
+        import io
+        import numpy as np
+        from PIL import Image
+        im = Image.open(io.BytesIO(hoja) if isinstance(hoja, (bytes, bytearray)) else hoja).convert("L")
+        g = np.asarray(im, np.float32)
+        cw = int(ancho_celda)
+        ch = next((h for h in (int(round(cw * 9 / 16.0 / 2.0)) * 2, int(round(cw * 16 / 9.0 / 2.0)) * 2)
+                   if g.shape[0] % h == 0), None)          # 16:9 o 9:16
+        if not ch:
+            return None
+        filas, cols = g.shape[0] // ch, g.shape[1] // cw
+        luz, nit = [], []
+        for f in range(filas):
+            for c in range(cols):
+                cel = g[f * ch + arriba:(f + 1) * ch, c * cw:(c + 1) * cw]
+                lap = cel[1:-1, 1:-1] * 4 - cel[:-2, 1:-1] - cel[2:, 1:-1] - cel[1:-1, :-2] - cel[1:-1, 2:]
+                luz.append(float(cel.mean()))
+                nit.append(float(lap.var()))
+        while luz and luz[-1] < 1 and nit[-1] < 1:                  # el relleno negro del ultimo renglon
+            luz.pop()
+            nit.pop()
+        if not luz:
+            return None
+        n = len(luz)
+        med = float(np.median(nit)) or 1.0
+        negras = sum(1 for l in luz if l < 8)
+        oscuras = sum(1 for l in luz if 8 <= l < 28)
+        borrosas = sum(1 for l, v in zip(luz, nit) if l >= 28 and v < med / 4.0)
+        p = 100.0 - 100.0 * negras / n - 50.0 * oscuras / n - 40.0 * borrosas / n
+        return {"puntaje": int(max(0, min(100, round(p)))), "celdas": n, "negras": negras, "oscuras": oscuras,
+                "borrosas": borrosas}
+    except Exception:
+        return None
+
+
+def _decir_puntaje(ruta, r, log):
+    if not r:
+        return
+    extra = ", ".join("%d %s" % (r[k], k) for k in ("negras", "oscuras", "borrosas") if r[k])
+    log("Calidad de %s: %d/100 (%d cuadros mirados%s)" % (
+        os.path.splitext(os.path.basename(ruta))[0], r["puntaje"], r["celdas"], "; " + extra if extra else ""))
+
+
+def _puntaje_corto(ruta, dur, log):
+    """(8-dic, mejora 48) Los de menos de 10 min no guardan hoja: el mosaico va a memoria solo para el puntaje."""
+    import subprocess
+    if dur <= 0:
+        return
+    paso = max(1.0, dur / 48.0)
+    filas = int(math.ceil(dur / paso / 8.0))
+    for acel in (["-hwaccel", "auto"], []):
+        try:
+            r = subprocess.run(["ffmpeg", "-v", "error"] + acel + ["-skip_frame", "nokey", "-i", ruta, "-vf",
+                                "fps=1/%.3f,scale=320:180,tile=8x%d" % (paso, filas), "-frames:v", "1",
+                                "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
+                               capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
+            if r.stdout:
+                _decir_puntaje(ruta, puntaje_hoja(r.stdout, 320, 0), log)
+                return
+        except Exception:
+            pass
+
+
 def hojas_de_contacto(evento, videos, log=print):
     """(1.9.34, propuesta 10 elegida: «hoja de contacto automática») Al terminar, de cada video largo una hoja con un
     cuadro cada pocos segundos (EVENTO TERMINADO - <evento>/HOJAS DE CONTACTO/<video>.jpg): se revisa en un minuto sin ver
@@ -573,6 +734,7 @@ def hojas_de_contacto(evento, videos, log=print):
                                capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
             dur = float((d.stdout or "0").strip() or 0)
             if dur < HOJA_DESDE_S:
+                _puntaje_corto(ruta, dur, log)
                 return False
             paso = max(5.0, dur / HOJA_CUADROS)
             filas = int(math.ceil(dur / paso / 8.0))
@@ -592,6 +754,7 @@ def hojas_de_contacto(evento, videos, log=print):
                                     filtro, "-frames:v", "1", "-q:v", "4", salida],
                                    capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
                 if r.returncode == 0 and os.path.isfile(salida) and os.path.getsize(salida) > 0:
+                    _decir_puntaje(ruta, puntaje_hoja(salida, 320), log)
                     return True
             return os.path.isfile(salida)
         except Exception as ex:
@@ -928,6 +1091,21 @@ def usar_carpeta(carpeta, anterior=None):
         archivar_material(anterior)
     with _CANDADO_ESTADO:
         return _unir_carpeta(carpeta)
+
+
+def quitar_carpeta(carpeta):
+    """(8-dic, mejora 64) La ficha de la sala con su «×»: la carpeta deja de ser parte del evento (sale de la lista
+    «carpetas»). NO se borra ni se mueve nada: sus archivos siguen donde están y su análisis guardado sigue valiendo
+    si se vuelve a soltar. Devuelve las carpetas que quedan."""
+    with _CANDADO_ESTADO:
+        est = leer_estado()
+        quitar = os.path.normcase(os.path.abspath(carpeta))
+        lista = [c for c in est.get("carpetas") or [] if isinstance(c, str)
+                 and os.path.normcase(os.path.abspath(c)) != quitar]
+        est["carpetas"] = lista
+        est["_carpetas_t"] = time.time()
+        guardar_estado(est)
+        return lista
 
 
 def _unir_carpeta(carpeta):
@@ -2046,6 +2224,10 @@ def _esperar_adelantado(log):
 
 
 def _conectar_resolve(log, quedarse=False):
+    # (8-dic, mejora 1) fuera de un armado nada trabaja con el DaVinci SIN ventana: la persona lo quiere ver
+    if not rutas.DAVINCI_SIN_VENTANA["si"] and not quedarse and not rutas.armando_en_otro_proceso() and \
+            davinci_sin_ventana_abierto():
+        davinci_con_ventana(log, cargar=False)
     _esperar_adelantado(log)
     abiertos = _bloqueos(False)
     t0 = time.time()
@@ -2452,6 +2634,89 @@ def instalar_fuentes(log=print):
     if n:
         log("Instale %d fuentes de los titulos. Si DaVinci estaba abierto, cierralo y vuelve a pulsar Play." % n)
     return n
+
+
+def davinci_sin_ventana_abierto():
+    """(8-dic, mejora 1) ¿Está abierto el DaVinci que el programa abrió SIN ventana (rutas.abrir_resolve con -nogui)?"""
+    try:
+        import vigia_davinci
+        return rutas.davinci_sin_ventana_marcado() and vigia_davinci.abierto()
+    except Exception:
+        return False
+
+
+def davinci_con_ventana(log, cargar=True):
+    """(8-dic, mejora 1) El DaVinci sin ventana del armado se guarda, se cierra (con su Quit, nunca a la fuerza) y se
+    abre con ventana; cargar=True deja abierto el mismo proyecto y la misma línea en Edición (como siempre al terminar).
+    False si no hacía falta o no se pudo (DaVinci sigue como estaba). Nunca guarda «Untitled Project»."""
+    import vigia_davinci
+    if not davinci_sin_ventana_abierto():
+        return False
+    dvr = _dvr()
+    r = _conexion_viva() or dvr.scriptapp("Resolve")
+    proyecto = carpeta = linea = None
+    if r is not None:
+        try:
+            pm = r.GetProjectManager()
+            p = pm.GetCurrentProject()
+            if p is not None and not _sin_titulo(p.GetName()):
+                proyecto = p.GetName()
+                tl = p.GetCurrentTimeline()
+                linea = tl.GetName() if tl else None
+                try:
+                    carpeta = pm.GetCurrentFolder() or None
+                except Exception:
+                    carpeta = None
+                pm.SaveProject()
+        except Exception as ex:
+            log("Aviso: no pude guardar el proyecto antes de abrir DaVinci con ventana (%s)." % ex)
+        try:
+            r.Quit()
+        except Exception:
+            pass
+    _CONEXION["r"] = None
+    t0 = time.time()
+    while vigia_davinci.abierto() and time.time() - t0 < 90:
+        time.sleep(1)
+    if vigia_davinci.abierto():
+        log("Aviso: DaVinci (sin ventana) no se cerró en 90 s; queda abierto así. «Editar en DaVinci» lo vuelve a "
+            "intentar.")
+        return False
+    log("DaVinci se abre con su ventana%s..." % (" en «%s»" % linea if linea else ""))
+    if not rutas.abrir_resolve(False):
+        return False
+    _ADELANTO["t"] = time.time()              # _esperar_adelantado / esta espera: aún carga
+    if not (cargar and proyecto):
+        return True
+    t0, r = time.time(), None
+    while time.time() - t0 < 120:
+        time.sleep(1)
+        try:
+            r = dvr.scriptapp("Resolve")
+            if r is not None and r.GetProjectManager() is not None:
+                break
+        except Exception:
+            r = None
+    if r is None:
+        log("Aviso: DaVinci se abrió con ventana pero aún no contesta: abre el proyecto «%s» desde él." % proyecto)
+        return True
+    _ADELANTO["t"] = 0.0
+    time.sleep(ASENTAR_S)
+    try:
+        pm = r.GetProjectManager()
+        p = cargar_proyecto(pm, proyecto, carpeta)
+        if p is not None and linea:
+            for i in range(1, p.GetTimelineCount() + 1):
+                t = p.GetTimelineByIndex(i)
+                if t and t.GetName() == linea:
+                    p.SetCurrentTimeline(t)
+                    break
+        r.OpenPage("edit")
+        _CONEXION["r"] = r
+        log("DaVinci a la vista con «%s»%s." % (proyecto, " · %s" % linea if linea else ""))
+    except Exception as ex:
+        log("Aviso: DaVinci abrió con ventana pero no cargó «%s» (%s)." % (proyecto, ex))
+    return True
 
 
 def abrir_timeline(nombre):
@@ -3602,6 +3867,14 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         # vez, en la última pasada, con los nombres y los momentos ya definitivos
         sin_meta = am.SIN_METADATOS.get("si")
         am.SIN_METADATOS["si"] = True
+        # (7-dic) si la última pasada va seguro, Qwen3 traduce solo en ella (antes, 120 frases en cada pasada: +100 s)
+        sin_trad = None
+        try:
+            import florence
+            sin_trad = florence.SIN_TRADUCIR.get("si")
+            florence.SIN_TRADUCIR["si"] = sin_trad or not (seco or sin_meta)
+        except Exception:
+            florence = None
         try:
             analisis = am.analizar(BASE, log=log)
             if not analisis.get("items"):
@@ -3631,6 +3904,8 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
                         otra = True           # solo se miden las capturas nuevas (en la pasada de abajo)
         finally:
             am.SIN_METADATOS["si"] = sin_meta
+            if florence is not None:
+                florence.SIN_TRADUCIR["si"] = bool(sin_trad)
         if otra or not (seco or sin_meta):
             analisis = am.analizar(BASE, log=log)          # la última: todo guardado, solo ordena y escribe metadatos
         analisis = con_fecha(analisis)        # (3-dic) la fecha que escribió la persona manda
@@ -4023,6 +4298,17 @@ def preparar_plantillas(log=print, tres_min=False):
     DaVinci se quedó esperando y luego no respondía: «'NoneType' object is not callable») Las plantillas que van a
     salir se ponen al día (plantilla_ref.al_dia) ANTES de conectar con DaVinci, como paso propio que se ve; al armar
     ya estan al dia (al_dia no hace nada). Lo leido se guarda en su info.json: solo la primera vez tarda."""
+    try:                                     # (7-dic) AUTOMATICO 1-3 y PLANTILLA 4 (automaticas.py): una vez
+        import automaticas
+        automaticas.preparar(log)
+        est = leer_estado()                  # (7-dic) y marcadas por defecto, también armando por la API
+        if automaticas.marcar_por_defecto(est):
+            guardar_estado(est)
+            log("Plantillas automáticas (AUTOMATICO 1-3 y TRAILER PLANTILLA 4) marcadas por defecto.")
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudieron preparar las plantillas automáticas (%s)" % ex)
     try:
         elegidas, infos, _fuera = _plantillas_a_armar(leer_estado(), tres_min)
     except Exception as ex:
@@ -4086,7 +4372,8 @@ def _de_otra_categoria(elegidas, verticales, infos, cat):
     «xv») Las verticales marcadas de la otra categoría quedan fuera SOLO si hay marcadas de la categoría elegida: lo
     marcado a mano nunca se quita entero."""
     import plantilla_ref
-    vert = [n for n in elegidas if n in verticales and n in infos]
+    # (7-dic) AUTOMATICO 1-3 (automaticas.py) son de los dos tipos: nunca quedan fuera
+    vert = [n for n in elegidas if n in verticales and n in infos and not infos[n].get("automatico")]
     fuera = [n for n in vert if plantilla_ref.categoria(infos[n]) != cat]
     return fuera if len(fuera) < len(vert) else []
 
@@ -4256,6 +4543,12 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
         _anotar(op=guardar, etapa="analizando el material", evento=op.get("evento") or None,
                 inicio=time.strftime("%Y-%m-%d %H:%M"))
     import vigia_davinci
+    # (8-dic, mejora 1) si el programa abre DaVinci para este armado, lo abre SIN ventana (media pool hasta 6 veces más
+    # rápido); si ya estaba abierto (la persona trabajando en él) se queda como está
+    rutas.DAVINCI_SIN_VENTANA["si"] = not vigia_davinci.abierto() or davinci_sin_ventana_abierto()
+    rutas.marcar_armando(True)
+    if rutas.DAVINCI_SIN_VENTANA["si"] and os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") != "0":
+        log("DaVinci trabaja sin ventana mientras arma (más rápido); al terminar se abre a la vista.")
     try:                                    # (18-nov) programas pesados fuera (con la X, nunca a la fuerza): la IA y el
         import liberar                      # render iban hasta 4 veces mas lentos con la memoria de video llena
         liberar.cerrar(log)
@@ -4278,6 +4571,13 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
             liberar.parar_prioridad()
         except Exception:
             pass
+        rutas.DAVINCI_SIN_VENTANA["si"] = False
+        rutas.marcar_armando(False)
+        if not rutas.PARAR.is_set():         # (8-dic, mejora 1) DaVinci a la vista, en la línea, como siempre
+            try:
+                davinci_con_ventana(log)
+            except Exception as ex:
+                log("Aviso: no pude abrir DaVinci con ventana al terminar (%s)." % ex)
     olvidar_pendiente()                      # (1.9.40) termino bien: nada queda a medias
     return res
 

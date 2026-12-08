@@ -60,6 +60,8 @@ def movimiento_reducido():
     fuerza (pruebas). Con menos movimiento se paran los adornos que se repiten; lo que informa sigue."""
     if not _QUIETO:
         v = os.environ.get("TRAILER_QUIETO")
+        if v is None:                    # (8-dic, mejora 100) Ajustes > «Menos movimiento» manda sobre Windows
+            v = menos_movimiento_guardado()
         if v is not None:
             _QUIETO.append(v == "1")
         elif sys.platform == "win32":
@@ -75,6 +77,32 @@ def movimiento_reducido():
     return _QUIETO[0]
 
 
+def menos_movimiento_guardado():
+    """«1» / «0» si la persona lo eligió en Ajustes; None = como diga Windows. QSettings: liviano, sin el estado."""
+    try:
+        from PySide6.QtCore import QSettings
+        v = QSettings("TrailerAutomatico", "ventana").value("menos_movimiento")
+        return None if v in (None, "") else ("1" if str(v).lower() in ("1", "true") else "0")
+    except Exception:
+        return None
+
+
+def poner_movimiento_reducido(si):
+    """(8-dic, mejora 100) Ajustes > «Menos movimiento»: se guarda y las piezas QML lo toman YA (la propiedad
+    «quieto» del motor compartido); las de widgets lo toman al volver a abrir."""
+    try:
+        from PySide6.QtCore import QSettings
+        QSettings("TrailerAutomatico", "ventana").setValue("menos_movimiento", "1" if si else "0")
+    except Exception:
+        pass
+    if _QUIETO:
+        _QUIETO[0] = bool(si)
+    else:
+        _QUIETO.append(bool(si))
+    if _MOTOR["e"] is not None:
+        _MOTOR["e"].rootContext().setContextProperty("quieto", bool(si))
+
+
 _MOTOR = {"e": None, "prov": set()}
 
 
@@ -86,12 +114,52 @@ def motor_qml():
     if _MOTOR["e"] is None:
         from PySide6.QtQml import QQmlEngine
         from PySide6.QtWidgets import QApplication
+        try:                                     # (8-dic, mejora 68) los qsTr() en inglés si se eligió
+            import i18n
+            i18n.instalar(QApplication.instance())
+        except Exception:
+            pass
         e = QQmlEngine(QApplication.instance())
         e.rootContext().setContextProperty("quieto", movimiento_reducido())
         e.addImageProvider("icono", _proveedor())
         _MOTOR["e"] = e
         _MOTOR["prov"].add("icono")
     return _MOTOR["e"]
+
+
+VISTAS = []    # (8-dic, mejora 76) [(archivo, QQuickView)] de las piezas en ventana propia (medir_fluidez las mide)
+
+
+def _vista_qml(archivo, padre, fondo="#0B0D0E"):
+    """(8-dic, mejora 76, la persona eligió «al final, con interruptor») La pieza en una QQuickView DENTRO de la ventana
+    (createWindowContainer): Qt la dibuja con SU hilo de dibujo (render loop «threaded») en vez de en el hilo de la
+    ventana como un QQuickWidget. Solo con TRAILER_TRABAJO_VENTANA=1 (de fábrica, apagado): una ventana nativa no es
+    transparente (se pinta con `fondo` y no con el cielo de detrás) y lo que se dibuja ENCIMA como capa (los popups en
+    QQuickWidget) queda debajo de ella. Devuelve el contenedor (QWidget) con .rootObject() como un QQuickWidget."""
+    from PySide6.QtQuick import QQuickView
+    from PySide6.QtWidgets import QWidget
+    from PySide6.QtGui import QColor
+    v = QQuickView(motor_qml(), None)
+    v.setResizeMode(QQuickView.SizeRootObjectToView)
+    v.setColor(QColor(fondo))
+    v.setSource(QUrl.fromLocalFile(os.path.join(CARPETA, archivo)))
+    if v.status() == QQuickView.Error:
+        raise RuntimeError("; ".join(e.toString() for e in v.errors()))
+    caja = QWidget.createWindowContainer(v, padre)
+    caja.rootObject = v.rootObject
+    caja.quickWindow = lambda: v
+    caja.source = v.source
+    caja._vista = v
+    VISTAS.append((archivo, v))
+    try:
+        v.rootObject().setProperty("familia", padre.font().family())
+    except Exception:
+        pass
+    return caja
+
+
+def trabajo_en_ventana():
+    return os.environ.get("TRAILER_TRABAJO_VENTANA") == "1"
 
 
 def _pieza_qml(archivo, padre, proveedores=None):
@@ -171,7 +239,8 @@ class BarraQML:
 class PasosQML:
     def __init__(self, vista, pasos, estado=None):
         self._v = vista
-        self.pasos = list(pasos)
+        import i18n                              # (8-dic, mejora 68)
+        self.pasos = [(c, i18n.traducir(n)) for c, n in pasos]
         self.estado = dict(estado) if estado else {c: "pendiente" for c, _ in self.pasos}
         self.detalles = {}                       # (23-nov) clave -> {detalle, tiempo, pct, desde} (interfaz/progreso.py)
 
@@ -239,6 +308,9 @@ class _FilaQML:
         self.ruta = ""                           # (2-dic) el video terminado (doble clic en su tarjeta lo abre)
 
     def poner(self, estado, texto, pct=None, detalle=""):
+        import piezas                            # (8-dic, mejora 73) «Listo · 2:05»
+        import i18n
+        texto = i18n.traducir(piezas.con_tiempo(self, estado, texto))
         self.estado, self.texto, self.detalle = estado, texto, detalle or ""
         if pct is not None:
             self.pct = max(0.0, min(1.0, pct))
@@ -348,7 +420,13 @@ class TrabajoQML:
     """La pantalla de trabajo: self.widget (QQuickWidget), self.pasos y self.versiones (adaptadores)."""
 
     def __init__(self, padre, pasos, al_cancelar, previo_pasos=None, previo_versiones=None):
-        self.widget = _pieza_qml("Trabajo.qml", padre)
+        if trabajo_en_ventana():                 # (8-dic, mejora 76) con su propio hilo de dibujo
+            try:
+                self.widget = _vista_qml("Trabajo.qml", padre)
+            except Exception:
+                self.widget = _pieza_qml("Trabajo.qml", padre)
+        else:
+            self.widget = _pieza_qml("Trabajo.qml", padre)
         self.raiz = self.widget.rootObject()
         self.raiz.cancelarClic.connect(al_cancelar)
         # (1.9.38) la hoja REVISAR se abre con el visor de fotos de la PC. (2-dic) en un hilo: ShellExecute en el hilo de

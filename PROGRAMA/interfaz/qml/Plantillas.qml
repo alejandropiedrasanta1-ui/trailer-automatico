@@ -196,7 +196,7 @@ Item {
             visible: raiz.lista.length > 0
             x: 0; y: px(148)
             width: lienzo.mazoX - px(40); height: px(720)
-            Text { text: "VIDEOS VERTICALES"; color: "#E2B04F"
+            Text { text: qsTr("VIDEOS VERTICALES"); color: "#E2B04F"
                 font.family: raiz.familia; font.pixelSize: px(17); font.weight: Font.DemiBold; font.letterSpacing: px(5)
                 opacity: raiz.fase(120, 600) }
             // el nombre, lo que dura y sus cortes: al pasar de carta se deslizan con ella (uno sale hacia arriba y el otro llega)
@@ -232,7 +232,7 @@ Item {
                         }
                     }
                     Text { y: px(233); visible: (modelData.cortes || []).length > 0
-                        text: "así corta"; color: "#6F7A7E"; opacity: cortes.k
+                        text: qsTr("así corta"); color: "#6F7A7E"; opacity: cortes.k
                         font.family: raiz.familia; font.pixelSize: px(16); font.letterSpacing: px(1.5) }
                 }
             }
@@ -307,9 +307,9 @@ Item {
                         NumberAnimation { target: flota; property: "y"; to: -px(10); duration: 1400; easing.type: Easing.InOutSine }
                         NumberAnimation { target: flota; property: "y"; to: 0; duration: 1400; easing.type: Easing.InOutSine } } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; color: "#F1F5F6"
-                    text: "Suelta aquí un video"; font.family: raiz.familia; font.pixelSize: px(40); font.weight: Font.DemiBold }
+                    text: qsTr("Suelta aquí un video"); font.family: raiz.familia; font.pixelSize: px(40); font.weight: Font.DemiBold }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; color: "#9DB0B6"
-                    text: "Reel, TikTok o CapCut: se copian sus cortes y su música"
+                    text: qsTr("Reel, TikTok o CapCut: se copian sus cortes y su música")
                     font.family: raiz.familia; font.pixelSize: px(30) }
             }
         }
@@ -417,7 +417,7 @@ Item {
             opacity: raiz.fase(140, 800)
             transform: Translate { x: px(64) * (1 - raiz.fase(140, 800)) }
 
-            Text { x: px(38); y: px(36); text: "EN TU EVENTO"; color: "#E2B04F"
+            Text { x: px(38); y: px(36); text: qsTr("EN TU EVENTO"); color: "#E2B04F"
                 font.family: raiz.familia; font.pixelSize: px(17); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
             Row {
                 x: px(38); y: px(64); spacing: px(15)
@@ -511,7 +511,7 @@ Item {
             }
             Text { visible: raiz.lista.length > 0 && raiz.enUso === 0
                 x: px(38); y: px(200); width: parent.width - px(76); wrapMode: Text.WordWrap
-                text: "Marca las plantillas que quieras: cada una sale como un video más."; color: "#8C979B"; lineHeight: 1.25
+                text: qsTr("Marca las plantillas que quieras: cada una sale como un video más."); color: "#8C979B"; lineHeight: 1.25
                 font.family: raiz.familia; font.pixelSize: px(22) }
 
             // abajo: las opciones (para todas las plantillas) y «Agregar plantilla»
@@ -523,7 +523,7 @@ Item {
                 Item { visible: raiz.lista.length > 0; width: parent.width; height: px(28)      // sin plantillas las opciones aun no sirven
                     Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.08) } }
                 Text { visible: raiz.lista.length > 0 && raiz.opcionesL.length > 0; height: px(41)
-                    text: "EN TODAS"; color: "#6F7A7E"
+                    text: qsTr("EN TODAS"); color: "#6F7A7E"
                     font.family: raiz.familia; font.pixelSize: px(17); font.letterSpacing: px(4) }
                 Repeater {
                     model: raiz.lista.length > 0 ? raiz.opcionesL : []
@@ -576,7 +576,7 @@ Item {
         visible: opacity > 0.004
         opacity: soltar.containsDrag ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        Text { anchors.centerIn: parent; text: "Suelta para convertirlo en plantilla"; color: "white"
+        Text { anchors.centerIn: parent; text: qsTr("Suelta para convertirlo en plantilla"); color: "white"
             font.family: raiz.familia; font.pixelSize: px(48); font.weight: Font.Bold }
     }
 

@@ -1425,6 +1425,7 @@ class Sala(QWidget):
     solo repinta al pasar el raton por la ficha «+»."""
     empezar = Signal()                         # (ya no se emite: «Empezar» esta en la barra)
     agregar = Signal()
+    quitar = Signal(str)                       # (8-dic, mejora 64) la «×» de una ficha: esa carpeta sale del evento
     MAX = 4                                    # fichas a la vista; las demas se cuentan en «+N más»
 
     def __init__(self, parent=None):
@@ -1435,12 +1436,46 @@ class Sala(QWidget):
         self._cajas = []                       # [(QRectF, clase, i)]  clase: «ficha» | «resto» | «mas»
         self._mas = QRectF()
         self._encima = self._apretado = False
+        self._sobre = -1                       # (mejora 64) la ficha bajo el raton (enseña su «×»)
+        self._sobre_x = self._apretado_x = False
+        self._fx = 0.0                         # el fundido de la «×»: 0 -> 1 en 160 ms
         self._f = 1.0                          # la entrada: 0 -> 1
         self.setMouseTracking(True)
         self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=520,
                                        easingCurve=QEasingCurve(QEasingCurve.Linear))
         self._anim.valueChanged.connect(self._paso)
+        self._anim_x = QVariantAnimation(self, duration=160, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        self._anim_x.valueChanged.connect(self._paso_x)
         self.reescalar()
+
+    def _paso_x(self, v):
+        self._fx = float(v)
+        if 0 <= self._sobre < len(self._cajas):
+            self.update(self._cajas[self._sobre][0].adjusted(-4, -4, 4, px(16)).toAlignedRect())
+        else:
+            self.update()
+
+    def _rect_x(self, r):
+        lado = px(30)
+        return QRectF(r.right() - px(22) - lado, r.top() + px(22), lado, lado)
+
+    def _ficha_en(self, pos):
+        for r, clase, i in self._cajas:
+            if clase == "ficha" and r.contains(pos):
+                return i, r
+        return -1, None
+
+    def _mostrar_x(self, i):
+        if i == self._sobre:
+            return
+        self._sobre = i
+        self._anim_x.stop()
+        self._anim_x.setStartValue(0.0)
+        self._anim_x.setEndValue(1.0)
+        self._fx = 0.0
+        if i >= 0:
+            self._anim_x.start()
+        self.update()
 
     def reescalar(self):
         self.setFixedHeight(px(176))
@@ -1533,29 +1568,43 @@ class Sala(QWidget):
         return txt, partes[0][1]
 
     def mouseMoveEvent(self, e):
-        encima = self._mas.contains(e.position())
-        if encima != self._encima:
-            self._encima = encima
-            self.setCursor(Qt.PointingHandCursor if encima else Qt.ArrowCursor)
+        pos = e.position()
+        encima = self._mas.contains(pos)
+        i, r = self._ficha_en(pos)
+        self._mostrar_x(i)
+        sobre_x = r is not None and self._rect_x(r).adjusted(-6, -6, 6, 6).contains(pos)
+        if encima != self._encima or sobre_x != self._sobre_x:
+            self._encima, self._sobre_x = encima, sobre_x
+            self.setCursor(Qt.PointingHandCursor if (encima or sobre_x) else Qt.ArrowCursor)
             self.update(self._mas.adjusted(-4, -4, 4, 4).toAlignedRect())
+            if r is not None:
+                self.update(r.adjusted(-4, -4, 4, 4).toAlignedRect())
 
     def leaveEvent(self, e):
-        if self._encima or self._apretado:
-            self._encima = self._apretado = False
+        if self._encima or self._apretado or self._sobre >= 0:
+            self._encima = self._apretado = self._sobre_x = self._apretado_x = False
+            self._mostrar_x(-1)
             self.unsetCursor()
             self.update()
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.LeftButton and self._mas.contains(e.position()):
+        if e.button() != Qt.LeftButton:
+            return
+        if self._mas.contains(e.position()):
             self._apretado = True
             self.update(self._mas.adjusted(-4, -4, 4, 4).toAlignedRect())
+        elif self._sobre_x:
+            self._apretado_x = True
 
     def mouseReleaseEvent(self, e):
         if self._apretado and self._mas.contains(e.position()):
             self._apretado = False
             self.update()
             QTimer.singleShot(0, self.agregar.emit)     # el dialogo, despues del clic
-        self._apretado = False
+        elif self._apretado_x and self._sobre_x and 0 <= self._sobre < len(self._rutas):
+            ruta = self._rutas[self._sobre]
+            QTimer.singleShot(0, lambda: self.quitar.emit(ruta))
+        self._apretado = self._apretado_x = False
 
     def paintEvent(self, _):
         if not self.carpetas:
@@ -1595,6 +1644,7 @@ class Sala(QWidget):
                 p.drawText(r, Qt.AlignCenter, "+%d más" % (len(self.carpetas) - self.MAX))
                 continue
             texto, tipo = self._cuenta_texto(self._rutas[i])
+            texto = __import__("i18n").traducir(texto)          # (8-dic, mejora 68)
             icono_t = tipo if tipo in ("foto", "video", "dron") else "carpeta"
             lado = px(28)
             p.drawPixmap(QPointF(r.left() + px(28), r.top() + px(26)), icono(icono_t, ORO, lado))
@@ -1605,10 +1655,22 @@ class Sala(QWidget):
             p.drawText(QRectF(r.left() + px(70), r.top() + px(22), r.width() - px(90), px(36)),
                        Qt.AlignVCenter | Qt.AlignLeft, nombre)
             p.setPen(QColor("#F1F5F6"))
-            p.setFont(self._fuente(44, QFont.Light))
-            fm = QFontMetricsF(p.font())
+            # (8-dic, mejora 69) «18 fotos · 3 vi…»: la cuenta se achica lo justo (hasta 30) antes de cortarse
+            for tam in (44, 40, 36, 33, 30):
+                p.setFont(self._fuente(tam, QFont.Light))
+                fm = QFontMetricsF(p.font())
+                if fm.horizontalAdvance(texto) <= r.width() - px(50):
+                    break
             p.drawText(QRectF(r.left() + px(28), r.bottom() - px(84), r.width() - px(50), px(64)),
                        Qt.AlignVCenter | Qt.AlignLeft, fm.elidedText(texto, Qt.ElideRight, r.width() - px(50)))
+            if i == self._sobre and self._fx > 0:       # (mejora 64) la «×» de quitar, con su fundido
+                rx = self._rect_x(r)
+                p.setOpacity(f * self._fx)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 255, 255, 40 if self._sobre_x else 18))
+                p.drawEllipse(rx.adjusted(-px(5), -px(5), px(5), px(5)))
+                p.drawPixmap(rx.topLeft(), icono("x", "#F1F5F6" if self._sobre_x else "#9DA9AD", int(rx.width())))
+                p.setOpacity(f)
 
 
 @reloj_a_la_vista
@@ -2157,6 +2219,26 @@ class Pasos(QWidget):
             p.drawText(QRectF(x - px(150), y + r + px(10), px(300), px(50)), Qt.AlignHCenter | Qt.AlignTop, texto)
 
 
+
+def con_tiempo(fila, estado, texto):
+    """(8-dic, mejora 73) Lo que tardó CADA versión en su tarjeta: «Listo · 2:05» = su armado (de «Armando» a
+    «Armada») + su render (del primer % a «Listo»), sin la espera en cola. Lo usan las dos tarjetas (Qt y QML)."""
+    ahora = time.monotonic()
+    t = fila.__dict__.setdefault("_tiempos", {})
+    if estado == "armando":
+        t.setdefault("arm", ahora)
+    elif estado == "armada" and "arm" in t:
+        t.setdefault("d_arm", ahora - t["arm"])
+    elif estado == "render":
+        t.setdefault("ren", ahora)
+    elif estado == "listo" and "arm" in t and "d" not in t:
+        d_arm = t.get("d_arm", t.get("ren", ahora) - t["arm"])
+        t["d"] = d_arm + (ahora - t["ren"] if "ren" in t else 0.0)
+    if estado == "listo" and t.get("d", 0) >= 1 and "·" not in texto:
+        d = int(round(t["d"]))
+        texto = "%s · %d:%02d" % (texto, d // 60, d % 60)
+    return texto
+
 class _FilaVersion(QWidget):
     """Una version en el avance (como la maqueta): claqueta, «15 min · 62% · plano 87 de 140», barra y palomita.
     (1.6.0) Viva: la barra avanza suave con un brillo que la recorre, «Armando…» sin porcentaje es una luz que va y
@@ -2179,6 +2261,8 @@ class _FilaVersion(QWidget):
     def poner(self, estado, texto, pct=None, detalle=""):
         if estado == "listo" and self.estado != "listo":
             self._t_listo = time.monotonic()
+        import i18n                              # (8-dic, mejora 68)
+        texto = i18n.traducir(con_tiempo(self, estado, texto))
         self.estado, self.texto, self.detalle = estado, texto, detalle or ""
         if pct is not None:
             self.pct = max(0.0, min(1.0, pct))

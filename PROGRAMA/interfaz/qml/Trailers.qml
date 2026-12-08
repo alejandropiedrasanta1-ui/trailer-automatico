@@ -362,9 +362,9 @@ Item {
                     spacing: px(14)
                     Image { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width
                         source: "image://icono/rayo/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Speed ramp"; color: "#D5DDE0"
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Speed ramp"); color: "#D5DDE0"
                         font.family: raiz.familia; font.pixelSize: px(24) }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: "· rápido y cámara lenta en tomas de acción"; color: "#9DB0B6"
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("· rápido y cámara lenta en tomas de acción"); color: "#9DB0B6"
                         font.family: raiz.familia; font.pixelSize: px(21) }
                     Item { width: px(6); height: 1 }
                     Interruptor { anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala; si: !!raiz.d.speed_ramp
@@ -385,7 +385,7 @@ Item {
                     // la musica
                     Item {
                         width: parent.width; height: px(60)
-                        Text { id: rotM; anchors.verticalCenter: parent.verticalCenter; text: "MÚSICA"; color: "#E2B04F"; width: px(150)
+                        Text { id: rotM; anchors.verticalCenter: parent.verticalCenter; text: qsTr("MÚSICA"); color: "#E2B04F"; width: px(150)
                             font.family: raiz.familia; font.pixelSize: px(21); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
                         Flickable {
                             x: rotM.width; y: -px(30); height: parent.height + px(30) + px(4)
@@ -411,7 +411,7 @@ Item {
                         Row {
                             id: escuchar
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
-                            Text { anchors.verticalCenter: parent.verticalCenter; color: "#9DB0B6"; text: "Escuchar"
+                            Text { anchors.verticalCenter: parent.verticalCenter; color: "#9DB0B6"; text: qsTr("Escuchar")
                                 font.family: raiz.familia; font.pixelSize: px(23) }
                             Redondo { anchors.verticalCenter: parent.verticalCenter; onClic: raiz.accion("oir", Math.max(0, raiz.d.estilo || 0)) }
                         }
@@ -420,7 +420,7 @@ Item {
                     // la intro y el speed ramp
                     Item {
                         width: parent.width; height: px(60)
-                        Text { id: rotI; anchors.verticalCenter: parent.verticalCenter; text: "INTRO"; color: "#E2B04F"; width: px(150)
+                        Text { id: rotI; anchors.verticalCenter: parent.verticalCenter; text: qsTr("INTRO"); color: "#E2B04F"; width: px(150)
                             font.family: raiz.familia; font.pixelSize: px(21); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
                         Flickable {
                             x: rotI.width; y: -px(30); height: parent.height + px(30) + px(4)
@@ -588,7 +588,7 @@ Item {
             opacity: k * (1 - c.a); scale: 0.8 + 0.2 * k; transformOrigin: Item.Left; visible: opacity > 0.001
             Row { id: filaU; anchors.centerIn: parent; spacing: raiz.px(12)
                 Rectangle { anchors.verticalCenter: parent.verticalCenter; width: raiz.px(12); height: width; radius: width / 2; color: "#2BD08C" }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "En uso"; color: "#2BD08C"
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("En uso"); color: "#2BD08C"
                     font.family: raiz.familia; font.pixelSize: raiz.px(24); font.weight: Font.Medium } }
         }
         // el nombre, en las vecinas (del lado que asoma), con su punto verde si es la que esta en uso

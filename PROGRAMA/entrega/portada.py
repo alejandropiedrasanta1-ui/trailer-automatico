@@ -64,10 +64,11 @@ def puntaje(img):
     return nitidez * (0.5 + luz_bien) * (1.0 + color / 120.0) * (1.0 - min(0.9, 2.0 * quemado + 1.5 * oscuro))
 
 
-def hacer(ruta, log=None):
+def hacer(ruta, log=None, destino=None, ancho=None):
+    """destino/ancho (8-dic, mejora 58): la portada en otro sitio y mas chica (la imagen de la notificacion)."""
     if not ruta or not os.path.isfile(ruta):
         return None
-    destino = os.path.splitext(ruta)[0] + SUFIJO
+    destino = destino or (os.path.splitext(ruta)[0] + SUFIJO)
     try:
         if os.path.isfile(destino) and os.path.getmtime(destino) >= os.path.getmtime(ruta):
             return destino
@@ -84,7 +85,8 @@ def hacer(ruta, log=None):
     if mejor is None:
         return None
     tmp = destino + ".parte.jpg"
-    r = _ff(["-y", "-ss", "%.2f" % mejor[1], "-i", ruta, "-frames:v", "1", "-q:v", "2", tmp])
+    r = _ff(["-y", "-ss", "%.2f" % mejor[1], "-i", ruta, "-frames:v", "1"] +
+            (["-vf", "scale=%d:-2" % ancho] if ancho else []) + ["-q:v", "2", tmp])
     if r.returncode or not os.path.isfile(tmp):
         return None
     os.replace(tmp, destino)

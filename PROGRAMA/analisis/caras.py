@@ -212,10 +212,18 @@ def _imagenes(item):
 
 def huellas_de(item):
     """Las huellas de las personas DISTINTAS que salen en el archivo: [[128 numeros], ...] ([] = nadie de frente)."""
+    return _mirar(item)[0]
+
+
+def _mirar(item):
+    """(8-dic, mejora 37) (huellas, alto): las huellas de huellas_de y el alto de la cara MAS GRANDE (parte del alto
+    de la imagen), la mediana de los cuadros mirados (un cuadro sin cara cuenta 0): >= CERRADO_ALTO es un primer plano."""
     import numpy as np
-    juntas = []
+    juntas, altos = [], []
     for img in _imagenes(item):
-        for cara in detectar(img):
+        vistas = detectar(img)
+        altos.append(max((c[3] for c in vistas), default=0.0) / float(max(1, img.shape[0])))
+        for cara in vistas:
             try:
                 v = huella(img, cara[4])
             except Exception:
@@ -226,7 +234,8 @@ def huellas_de(item):
                     break
             else:
                 juntas.append([v.copy()])
-    return [[round(float(x), 4) for x in (g[0] / np.linalg.norm(g[0]))] for g in juntas]
+    return ([[round(float(x), 4) for x in (g[0] / np.linalg.norm(g[0]))] for g in juntas],
+            round(float(np.median(altos)), 3) if altos else 0.0)
 
 
 def agrupar(por_archivo):
@@ -305,6 +314,16 @@ def _clave(ruta):
     return "%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
 
 
+def leer_altos():
+    """(8-dic, mejora 37) {clave: alto de la cara mas grande} de lo ya mirado (caras.json); {} si no hay."""
+    try:
+        with open(_archivo(), encoding="utf-8") as f:
+            j = json.load(f)
+        return j.get("altos", {}) if j.get("version") == VERSION else {}
+    except Exception:
+        return {}
+
+
 def leer():
     viajero = {}
     try:                                         # lo que viaja con el material (.trailer/caras.json)
@@ -352,7 +371,7 @@ def reconocer(items, log=print):
     """Las personas de cada archivo del evento: {clave: [personas]}. Lo ya visto (caras.json) no se vuelve a mirar."""
     if not disponible():
         return None
-    guardado = leer()
+    guardado, altos = leer(), leer_altos()
     faltan, claves = [], {}
     for it in items:
         try:
@@ -360,7 +379,8 @@ def reconocer(items, log=print):
         except OSError:
             continue
         claves[k] = it
-        if k not in guardado and not it.get("error"):
+        # (8-dic, mejora 37) un video ya mirado antes de guardar el alto de la cara se mira otra vez (una sola vez)
+        if (k not in guardado or (it.get("tipo") != "foto" and k not in altos)) and not it.get("error"):
             faltan.append((k, it))
     t0 = time.time()
     if faltan:
@@ -370,16 +390,17 @@ def reconocer(items, log=print):
         def uno(par):
             rutas.revisar_parada()
             try:
-                return par[0], huellas_de(par[1])
+                return par[0], _mirar(par[1])
             except rutas.Detenido:
                 raise
             except Exception:
-                return par[0], None
+                return par[0], (None, None)
         dicho = t0
         with ThreadPoolExecutor(HILOS) as ex:
-            for n, (k, h) in enumerate(ex.map(uno, faltan), 1):
+            for n, (k, (h, alto)) in enumerate(ex.map(uno, faltan), 1):
                 if h is not None:
                     guardado[k] = h
+                    altos[k] = alto
                 # (23-nov, «que no se quede parado») de 100 en 100 eran ~35 s sin decir nada: tambien cada 6 s
                 if n % 100 == 0 or n == len(faltan) or time.time() - dicho >= 6.0:
                     dicho = time.time()
@@ -387,7 +408,7 @@ def reconocer(items, log=print):
         try:
             os.makedirs(rutas.ANALISIS, exist_ok=True)
             with open(_archivo() + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"version": VERSION, "huellas": guardado}, f)
+                json.dump({"version": VERSION, "huellas": guardado, "altos": altos}, f)
             os.replace(_archivo() + ".tmp", _archivo())
         except OSError:
             pass

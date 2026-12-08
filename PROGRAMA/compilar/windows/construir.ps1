@@ -36,6 +36,12 @@ if (Test-Path (Join-Path $iaLocal "venv")) {
     Paso "Motor de las IAs de esta PC al dia en $iaLocal"
 }
 
+# (8-dic, la persona: «animaciones que al compilarse se pierden, o análisis») nada del programa se queda fuera: desde
+# un worktree, para si la carpeta principal tiene código/QML/recursos sin commit (herramientas/revisar_compilado.py)
+Paso "Que no se pierda nada (lo sin commit)"
+python "$prog\herramientas\revisar_compilado.py" antes
+if ($LASTEXITCODE -ne 0) { throw "Se perdería trabajo sin commit (lista arriba). TRAILER_COMPILAR_IGUAL=1 compila igual." }
+
 Paso "PyInstaller (unos minutos)"
 $env:TRAILER_PROGRAMA = $prog
 $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue
@@ -44,6 +50,9 @@ if (Test-Path "$dist\TrailerAutomatico") { Remove-Item "$dist\TrailerAutomatico"
 python -m PyInstaller --noconfirm --log-level WARN --distpath $dist --workpath "$trabajo\work" "$win\trailer.spec"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller fallo" }
 $app = Join-Path $dist "TrailerAutomatico"
+Paso "El compilado lleva todo el programa"
+python "$prog\herramientas\revisar_compilado.py" despues $app
+if ($LASTEXITCODE -ne 0) { throw "Al programa compilado le faltan archivos (lista arriba)" }
 
 Paso "Autoprueba del .exe"
 $prueba = Join-Path $trabajo "autoprueba.txt"

@@ -231,7 +231,13 @@ def plan_ventana(analisis, tipo_evento="xv"):
     return out
 
 
-def calcular(analisis, tipo_evento="xv"):
+def calcular(analisis, tipo_evento="xv", usos_planes=None):
+    """{ruta: {"usos", "color", "ruido"}} de cada toma. (7-dic, MEDIDO en la boda 27-nov: 111-155 s callados en CADA
+    armado antes de «Metadatos escritos») lo caro es dónde iría cada toma en las versiones del programa (el plan entero
+    de las 4 duraciones, horizontal y vertical); usos_planes: eso mismo de la vez pasada (calcular.usos_planes), que no
+    depende de lo que eligieron las plantillas (usos_ref, que se lee siempre de nuevo).
+    """
+    calcular.usos_planes = None
     try:
         import motor
         intensidad = motor.leer_estado().get("ruido")
@@ -239,7 +245,13 @@ def calcular(analisis, tipo_evento="xv"):
     except Exception:
         intensidad = 60
     usos, g0 = {}, None
-    for formato in ("horizontal", "vertical"):
+    if usos_planes is not None:
+        usos = {k: {n: [tuple(x) for x in l] for n, l in d.items()} for k, d in usos_planes.items()}
+        try:                                     # solo las funciones del armado (el color), sin planear nada
+            g0 = _planes(analisis, tipo_evento, "horizontal", solo_definir=True)
+        except Exception:
+            g0 = None
+    for formato in (() if usos_planes is not None else ("horizontal", "vertical")):
         try:
             g = _planes(analisis, tipo_evento, formato)
         except Exception:
@@ -257,6 +269,7 @@ def calcular(analisis, tipo_evento="xv"):
                     usos.setdefault(os.path.normcase(p["item"]["ruta"]), {}).setdefault(nombre, []).append(
                         (pos / FPS, p.get("ini")))
                     pos += p.get("dur_f", 0)
+    calcular.usos_planes = {k: {n: [list(x) for x in l] for n, l in d.items()} for k, d in usos.items()}
     # (1-dic, la persona: «con los metadatos sabes qué toma debería ir ahí») y en las plantillas de referencia elegidas
     # (las de la persona y las de fábrica: armar_ref.elegir_tomas, sin DaVinci), con su estructura
     try:

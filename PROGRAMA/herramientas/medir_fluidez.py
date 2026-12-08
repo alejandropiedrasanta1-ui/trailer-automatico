@@ -164,6 +164,16 @@ class Guion:
                 self._cronometrar(q, qw, nombre)
                 if os.environ.get("TRAILER_MEDIR_PULIDO") == "1":
                     self._espiar_pulido(q, qw)
+        try:                                                 # (8-dic, mejora 76) las piezas en ventana propia
+            import barra_qml
+            for nombre, v in barra_qml.VISTAS:
+                if v.property("_medido"):
+                    continue
+                v.setProperty("_medido", True)
+                v.afterRendering.connect(lambda n=nombre: self.cuadros[n].append((time.perf_counter() - self.t0,
+                                                                                   self.fase)), Qt.DirectConnection)
+        except Exception:
+            pass
         for f in getattr(self, "_pulidos", []):
             f()                                              # las piezas nuevas (Repeater, ListView) tambien
 
@@ -891,7 +901,58 @@ def main():
     subprocess.run([sys.executable, os.path.join(programa, "interfaz", "trailer_xv.py")], env=env)
     with open(os.path.join(base, "fluidez.txt"), encoding="utf-8") as f:
         print(f.read())
+    return veredicto(os.path.join(base, "fluidez.json"))
+
+
+# (8-dic, mejora 97) La medición también juzga: sale con código 1 si alguna pieza QML pasa de P95_MAX_MS en su p95 o
+# hay congelones de más de CONGELON_MAX_MS en el hilo de la ventana (para correrla antes de compilar). Las fases
+# «entra» (crear una página) y las de arranque se cuentan aparte: ahí un cuadro largo es esperable.
+# 20 y no 17: QML va a 62,5 c/s (16 ms) y un p95 de 17,1-17,6 es el vaivén de un cuadro, no un tirón (MEDIDO 8-dic:
+# así salía en casi todas las fases buenas); lo malo de verdad salta a 33 ms o más (un cuadro perdido)
+P95_MAX_MS = float(os.environ.get("TRAILER_P95_MAX", "20"))
+CONGELON_MAX_MS = float(os.environ.get("TRAILER_CONGELON_MAX", "120"))
+# «foto …»: ahí el MEDIDOR hace grab() de la ventana entera en el hilo de la ventana (215-330 ms MEDIDO 8-dic): es la
+# medición, no el programa (la persona nunca lo ve)
+_FASES_LIBRES = ("arranque", "abrir", "entra", "inicio", "foto")
+# piezas que van a menos cuadros A PROPÓSITO: el mosaico del Inicio, 30 c/s (intervalo normal 33 ms)
+_LIMITE_PIEZA = {"Nebulosa.qml": 40.0}
+
+
+def veredicto(ruta_json):
+    try:
+        with open(ruta_json, encoding="utf-8") as f:
+            datos = json.load(f)
+    except (OSError, ValueError):
+        print("VEREDICTO: sin informe (fluidez.json no se escribió)")
+        return 2
+    malos = []
+    for fa in datos.get("fases") or []:
+        n = str(fa.get("fase") or "")
+        if any(x in n for x in _FASES_LIBRES):
+            continue
+        for pieza, v in (fa.get("qml") or {}).items():
+            if len(v) >= 4 and v[0] >= 30 and v[3] > _LIMITE_PIEZA.get(pieza, P95_MAX_MS):
+                malos.append("%s · %s p95 %.1f ms" % (n, pieza, v[3]))
+        # (8-dic) el congelón que hizo el propio medidor al sacar su foto (grab() en la pila) no cuenta
+        if (fa.get("max_ms") or 0) > CONGELON_MAX_MS and not any("_grab" in str(p) for p in fa.get("pilas") or []):
+            malos.append("%s · congelón de %.0f ms" % (n, fa["max_ms"]))
+    if malos:
+        print("VEREDICTO: NO PASA (p95 > %.0f ms o congelón > %.0f ms)" % (P95_MAX_MS, CONGELON_MAX_MS))
+        for m in malos:
+            print("  - " + m)
+        return 1
+    print("VEREDICTO: PASA (p95 <= %.0f ms en todas las piezas)" % P95_MAX_MS)
+    return 0
+
+
+def _solo_veredicto():
+    """`medir_fluidez.py veredicto`: juzga la última medición sin repetirla."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
+    import rutas
+    return veredicto(os.path.join(rutas.DATOS, "fluidez", "fluidez.json"))
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "veredicto":
+        sys.exit(_solo_veredicto())
+    sys.exit(main() or 0)

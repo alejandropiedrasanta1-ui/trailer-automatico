@@ -95,21 +95,24 @@ def leer(ruta, ini, dur, ancho=ANCHO):
     if not alto:
         return None, fps
     datos = b""
-    for gpu in ((["-hwaccel", "auto"],) if _GPU["sirve"] else ()) + ([],):
-        try:
-            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + gpu + [
-                                "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur, "-i", ruta, "-an",
-                                "-vf", "scale=%d:%d,format=gray" % (ancho, alto), "-f", "rawvideo", "-pix_fmt", "gray", "-"],
-                               capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
-            datos = r.stdout
-        except Exception:
-            datos = b""
-        if datos:
-            break
-        if gpu:
-            _GPU["fallos"] += 1
-            if _GPU["fallos"] >= 3:          # esta PC no decodifica con la tarjeta: no se insiste
-                _GPU["sirve"] = False
+    import rendimiento
+    with rendimiento.decodificar(ruta) as tarjeta:   # (7-dic) la FX30 (4:2:2) con NVDEC: con «auto», el procesador
+        for gpu in ((tarjeta,) if _GPU["sirve"] else ()) + ([],):
+            try:
+                r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + gpu + [
+                                    "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur, "-i", ruta, "-an",
+                                    "-vf", "scale=%d:%d,format=gray" % (ancho, alto), "-f", "rawvideo", "-pix_fmt",
+                                    "gray", "-"],
+                                   capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
+                datos = r.stdout
+            except Exception:
+                datos = b""
+            if datos:
+                break
+            if gpu:
+                _GPU["fallos"] += 1
+                if _GPU["fallos"] >= 3:          # esta PC no decodifica con la tarjeta: no se insiste
+                    _GPU["sirve"] = False
     if not datos:
         return None, fps
     if len(datos) % (ancho * alto):

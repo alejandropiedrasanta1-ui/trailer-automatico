@@ -74,12 +74,13 @@ Item {
         "flujo": "Movimiento fluido sin saltos", "super": "Más detalle en vertical y 4K" })
     // en la ficha, los nombres largos en corto (el de Python sigue igual)
     readonly property var corto: ({ "datos": "Etiquetas y estrellas", "cache": "Caché de render",
-                                    "rescate": "Rescatar movidas", "api": "API · MCP",
+                                    "rescate": "Rescatar movidas", "api": "API · MCP", "celular": "Aviso al celular",
                                     "super": "Super Scale x2" })
     readonly property var iconos: ({
         "igualar": "pincel", "ruido": "onda", "nitidez": "brillo", "vert": "claqueta",
         "datos": "lapiz", "4k": "max", "proxies": "pelicula", "cache": "disco",
-        "liberar": "x", "rescate": "brillo", "api": "engrane", "flujo": "refrescar", "super": "chip" })
+        "liberar": "x", "rescate": "brillo", "api": "engrane", "flujo": "refrescar", "super": "chip",
+        "celular": "info", "quieto": "reloj" })
     function textoAyuda(m) {
         if (m.clave === "4k") return m.si ? "3840 × 2160 a 80 Mbps" : "Hoy: 1080p H.265 a 25 Mbps"
         if (ayudaSi[m.clave]) return m.si ? ayudaSi[m.clave] : ayudaNo[m.clave]
@@ -136,7 +137,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter; spacing: px(16)
                 Image { anchors.verticalCenter: parent.verticalCenter; width: px(32); height: width
                     source: "image://icono/rayo/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "Interruptores"; color: "#E2B04F"
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Interruptores"); color: "#E2B04F"
                     font.family: raiz.familia; font.pixelSize: px(28); font.weight: Font.DemiBold
                     font.capitalization: Font.AllUppercase; font.letterSpacing: px(5) }
             }
@@ -146,7 +147,7 @@ Item {
                 visible: false
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 spacing: px(10)
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "Voz original en"; color: "#9DB0B6"
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Voz original en"); color: "#9DB0B6"
                     font.family: raiz.familia; font.pixelSize: px(28); rightPadding: px(8) }
                 Repeater {
                     model: raiz.vozL
@@ -159,7 +160,7 @@ Item {
                         scale: zv.pressed ? 0.95 : 1
                         Behavior on scale { NumberAnimation { duration: zv.pressed ? 90 : 300; easing.type: zv.pressed || (typeof quieto !== "undefined" && quieto) ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
                         // (1.7.8, auditoria) texto oscuro sobre verde y el mismo peso: la pastilla no cambia de ancho
-                        Text { id: tv; anchors.centerIn: parent; text: modelData.texto
+                        Text { id: tv; anchors.centerIn: parent; text: qsTr(modelData.texto)
                             color: pv.v ? "#04150D" : "white"
                             Behavior on color { ColorAnimation { duration: 180 } }
                             font.family: raiz.familia; font.pixelSize: px(26); font.weight: Font.DemiBold }
@@ -205,6 +206,9 @@ Item {
         border.width: 1; border.color: Qt.rgba(1, 1, 1, clicable && zonaMd.containsMouse ? 0.20 : 0.09)
         scale: clicable && zonaMd.pressed ? 0.98 : 1
         Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        // (8-dic, mejora 85) al pasar el ratón se eleva 3 px (se asienta al apretar); con «quieto», no
+        transform: Translate { y: md.clicable && zonaMd.containsMouse && !zonaMd.pressed && !quieto ? -px(3) : 0
+            Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } } }
         Entrada { objetivo: md; retraso: md.retraso }
         Row {
             x: px(30); y: px(28); spacing: px(16)
@@ -213,13 +217,13 @@ Item {
                     source: "image://icono/" + md.icono + "/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4)
                     // (el de «Programa» gira mientras busca)
                     RotationAnimation on rotation { running: md.ocupado && raiz.activa; loops: Animation.Infinite; from: 0; to: 360; duration: 1400 } } }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: md.titulo; color: "#9DB0B6"
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr(md.titulo); color: "#9DB0B6"
                 font.family: raiz.familia; font.pixelSize: px(26) }
         }
         Text { x: px(30); y: px(100); width: parent.width - px(60); elide: Text.ElideRight
-            text: md.valor; color: md.valorColor; font.family: raiz.familia; font.pixelSize: px(48); font.weight: Font.Bold }
+            text: qsTr(md.valor); color: md.valorColor; font.family: raiz.familia; font.pixelSize: px(48); font.weight: Font.Bold }
         Text { x: px(30); y: px(158); width: parent.width - px(60) - (lnk.visible ? lnk.width + px(16) : 0); elide: Text.ElideRight
-            text: md.detalle; color: md.detalleColor; font.family: raiz.familia; font.pixelSize: px(23) }
+            text: qsTr(md.detalle); color: md.detalleColor; font.family: raiz.familia; font.pixelSize: px(23) }
         // la barra de lo que ocupa (solo en «Caché»), arriba a la derecha
         Rectangle {
             visible: md.barra >= 0
@@ -237,7 +241,7 @@ Item {
             id: lnk
             visible: md.enlace !== ""
             anchors.right: parent.right; anchors.rightMargin: px(30); y: px(156)
-            text: md.enlace; color: zl.containsMouse ? "#E2B04F" : "#FFFFFF"
+            text: qsTr(md.enlace); color: zl.containsMouse ? "#E2B04F" : "#FFFFFF"
             font.family: raiz.familia; font.pixelSize: px(25); font.weight: Font.Bold; font.underline: zl.containsMouse
             Behavior on color { ColorAnimation { duration: 150 } }
             scale: zl.pressed ? 0.95 : 1
@@ -260,6 +264,8 @@ Item {
         Behavior on border.color { ColorAnimation { duration: 220 } }
         scale: zonaF.pressed ? 0.985 : 1
         Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        transform: Translate { y: zonaF.containsMouse && !zonaF.pressed && !quieto ? -px(3) : 0     // (mejora 85)
+            Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } } }
         Entrada { objetivo: f; retraso: f.retraso }
         // toda la ficha cambia el interruptor
         MouseArea { id: zonaF; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -278,7 +284,7 @@ Item {
             x: caja.x + caja.width + px(16); anchors.verticalCenter: parent.verticalCenter
             width: sw.x - x - px(16)
             spacing: px(2)
-            Text { width: parent.width; elide: Text.ElideRight; text: raiz.corto[f.dato.clave] || f.dato.texto || ""; color: "#F1F5F6"
+            Text { width: parent.width; elide: Text.ElideRight; text: qsTr(raiz.corto[f.dato.clave] || f.dato.texto || ""); color: "#F1F5F6"
                 font.family: raiz.familia; font.pixelSize: px(26) }
             Text {
                 width: parent.width; elide: Text.ElideRight; color: "#9DB0B6"
@@ -286,7 +292,7 @@ Item {
                 // los proxies: con ellos encendidos, «Abrir» lleva a su carpeta
                 readonly property bool conAbrir: f.dato.clave === "proxies" && f.encendida && (raiz.d.proxies_ruta || "") !== ""
                 textFormat: Text.StyledText
-                text: raiz.textoAyuda(f.dato) + (conAbrir ? "  ·  <font color='" + (za.containsMouse ? "#E2B04F" : "#FFFFFF") + "'><b>Abrir</b></font>" : "")
+                text: qsTr(raiz.textoAyuda(f.dato)) + (conAbrir ? "  ·  <font color='" + (za.containsMouse ? "#E2B04F" : "#FFFFFF") + "'><b>" + qsTr("Abrir") + "</b></font>" : "")
                 MouseArea { id: za; anchors.fill: parent; enabled: parent.conAbrir; hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor; onClicked: raiz.accion("abrir_proxies", 0) }
             }

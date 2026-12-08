@@ -130,6 +130,24 @@ def _onnx(nombre, modulo, ejemplo, carpeta, hilos=0, otra=True):
         return None
 
 
+def _gpu_abajo():
+    """(1.9.96, la persona: «va muy trabado»; MEDIDO: la tarjeta al 97 % con la IA y la ventana del programa, que se
+    dibuja con ella, esperando su turno) Este proceso, en la tarjeta de video, POR DEBAJO de lo normal (la prioridad de
+    Windows por proceso: cada uno fija la suya; la ventana va en alta, rendimiento.gpu_prioridad). Sin efecto en Mac.
+    TRAILER_GPU_PRIORIDAD=0 lo apaga."""
+    if os.name != "nt" or os.environ.get("TRAILER_GPU_PRIORIDAD") == "0":
+        return
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32")
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        f = ctypes.WinDLL("gdi32").D3DKMTSetProcessSchedulingPriorityClass
+        f.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        f(k.GetCurrentProcess(), 1)
+    except Exception:
+        pass
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--modelo", required=True)
@@ -141,6 +159,7 @@ def main():
     ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
     ap.add_argument("--onnx", default="")              # (3-dic) carpeta de los .onnx (sin NVIDIA: ONNX Runtime)
     a = ap.parse_args()
+    _gpu_abajo()
     if a.libs:
         sys.path.insert(0, a.libs)
     if a.padre:

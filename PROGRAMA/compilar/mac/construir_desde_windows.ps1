@@ -17,7 +17,9 @@ $rama = (git rev-parse --abbrev-ref HEAD).Trim()
 git fetch -q origin $rama
 $pendientes = [int](git rev-list --count "origin/$rama..HEAD")
 if ($pendientes -gt 0) { throw "Hay $pendientes commit(s) sin subir: GitHub compilaría lo de antes. Súbelos (git push) y vuelve a correr esto." }
-if (git status --porcelain -- PROGRAMA .github) { Write-Warning 'Hay cambios sin guardar en git: NO entran en el instalador.' }
+# (8-dic) antes solo avisaba y el Mac salía sin lo que no estaba en git (animaciones, análisis...): ahora para
+python (Join-Path $base 'PROGRAMA\herramientas\revisar_compilado.py') antes --mac
+if ($LASTEXITCODE) { throw 'Se perdería trabajo sin commit en el Mac (lista arriba). TRAILER_COMPILAR_IGUAL=1 compila igual.' }
 
 # (4-dic) solo cuenta una compilacion que NO estaba antes de pedir esta (con la de publicar_version.ps1 a la vez, la
 # ultima de la lista podia ser la otra)

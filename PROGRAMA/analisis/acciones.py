@@ -107,15 +107,18 @@ def _jpgs(datos):
 
 
 def _ffmpeg(ruta, antes, vf, cuantos=None):
-    """Cuadros JPG de ffmpeg; con la tarjeta (-hwaccel auto) y, si falla, sin ella."""
-    for acel in (["-hwaccel", "auto"], []):
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + acel + antes + ["-i", ruta, "-map", "0:v:0",
-                            "-vf", vf] + (["-frames:v", str(cuantos)] if cuantos else [])
-                           + ["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
-                           capture_output=True, creationflags=rutas.SIN_VENTANA)
-        cuadros = _jpgs(r.stdout)
-        if cuadros:
-            return cuadros
+    """Cuadros JPG de ffmpeg; con la tarjeta y, si falla, sin ella. (7-dic, MEDIDO con la FX30: «-hwaccel auto» no
+    decodifica 4:2:2 y X-CLIP iba 4,7 s por video con el procesador; rendimiento.decodificar le da NVDEC)"""
+    import rendimiento
+    with rendimiento.decodificar(ruta) as tarjeta:
+        for acel in (tarjeta, []):
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + acel + antes + ["-i", ruta, "-map",
+                                "0:v:0", "-vf", vf] + (["-frames:v", str(cuantos)] if cuantos else [])
+                               + ["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
+                               capture_output=True, creationflags=rutas.SIN_VENTANA)
+            cuadros = _jpgs(r.stdout)
+            if cuadros:
+                return cuadros
     return []
 
 

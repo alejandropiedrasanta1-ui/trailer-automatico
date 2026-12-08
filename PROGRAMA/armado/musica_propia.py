@@ -712,8 +712,14 @@ def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print, fin_f=None, seccion=N
                 viejos = []
                 for pista_b, nombre_b, a_b, b_b in p["borrar"]:
                     tl.SetTrackLock("audio", pista_b, False)
+                    # (7-dic, VISTO en el de 30 min de la boda 27-nov, acortado a 22:31: la canción de la plantilla
+                    # que cruzaba el nuevo final no se borraba —su tramo ya venía cortado en fin_f y ella seguía
+                    # hasta 23:45—, el mix de la fiesta «no cabe sin pisar otra canción» y quedaron 2:15 sin música
+                    # y 74 s de audio después de la imagen) la que llega al final acortado se borra entera
+                    al_final = bool(fin_f) and b_b >= st + fin_f - 1
                     viejos += [x for x in tl.GetItemListInTrack("audio", pista_b) or []
-                               if x.GetStart() >= a_b and x.GetEnd() <= b_b and (x.GetName() or "") == nombre_b]
+                               if x.GetStart() >= a_b and (x.GetEnd() <= b_b or (al_final and x.GetStart() < b_b))
+                               and (x.GetName() or "") == nombre_b]
                 viejos.sort(key=lambda x: x.GetStart())
             else:
                 # (3-dic) la canción que cruza el nuevo final: también su trozo que pasa de ahí

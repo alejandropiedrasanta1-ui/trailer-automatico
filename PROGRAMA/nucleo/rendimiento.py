@@ -378,6 +378,33 @@ def _nucleos_mac():
 BAJO_NORMAL = 0x4000
 _CLASES = 0x40 | 0x4000 | 0x20 | 0x8000 | 0x80 | 0x100       # IDLE, BELOW, NORMAL, ABOVE, HIGH, REALTIME
 
+# (1.9.96, la persona: «va muy trabado… optimiza los modelos y el rendimiento»; MEDIDO en el preanálisis de 143 tomas:
+# la ventana 0,4 % de procesador, pero la TARJETA DE VIDEO al 97 % y 14,6 de 16 GB con Gemma E4B revisando cuadros) la
+# ventana se dibuja con la misma tarjeta (QML) y esperaba su turno detrás de la IA. Prioridad en la tarjeta (la de
+# Windows, por proceso; cada uno solo puede fijar la SUYA: probado, la de otro da «acceso denegado»): la ventana ALTA,
+# servidor_gemma y motor_clip BAJA (lo hacen ellos al arrancar). TRAILER_GPU_PRIORIDAD=0 lo apaga.
+GPU_BAJA, GPU_NORMAL, GPU_ALTA = 1, 2, 4                     # D3DKMT_SCHEDULINGPRIORITYCLASS (5 = tiempo real: nunca)
+
+
+def gpu_prioridad(clase, log=None):
+    """La prioridad de ESTE proceso en la tarjeta de video. True si quedó."""
+    if os.name != "nt" or os.environ.get("TRAILER_GPU_PRIORIDAD") == "0":
+        return False
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32")
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        f = ctypes.WinDLL("gdi32").D3DKMTSetProcessSchedulingPriorityClass
+        f.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        f.restype = ctypes.c_long
+        ok = f(k.GetCurrentProcess(), int(clase)) == 0
+    except Exception:
+        ok = False
+    if log and ok:
+        log("Prioridad en la tarjeta de video: %s." % {GPU_BAJA: "baja", GPU_NORMAL: "normal", GPU_ALTA: "alta"}.get(
+            clase, clase))
+    return ok
+
 
 # Lo que SI se baja: los procesos pesados del programa (por el nombre del ejecutable) y el proceso aparte del armado o
 # del analisis (--trabajo). NUNCA DaVinci, el instalador de una actualizacion ni el programa reabierto (30-nov, revision:
@@ -454,6 +481,86 @@ def _hilos_abajo():
 
     cft.ThreadPoolExecutor.__init__ = init
     cft.ThreadPoolExecutor._liviano = True
+
+
+# ------------------------------------------------------------------------------- TOPE DE PROCESADOR
+# (7-dic, la persona: «no me gusta que ponga al 100 el cpu y que consuma demasiados recursos… que vaya al 85 o 90 pero
+# que no vaya tan al tope y se siente trabado el programa») El trabajo aparte (armado, análisis, plantillas al día, «Qué
+# entra») entra en un «job» de Windows con TOPE DURO de procesador: él y todo lo que lance (ffmpeg, la IA: lo heredan)
+# no pasan de TOPE_CPU % del procesador entero ENTRE TODOS; Windows deja el resto libre siempre. La ventana NO entra (va
+# aparte, en alta: un tope duro también la pararía a ella). DaVinci se abre fuera del job (rutas.abrir_resolve).
+TOPE_CPU = 85
+_tope = {"job": None, "pc": 0}
+
+
+def tope_por_ciento():
+    """El % del tope (TRAILER_CPU_TOPE: 0 lo apaga; si no, TOPE_CPU)."""
+    try:
+        pc = int(os.environ.get("TRAILER_CPU_TOPE", TOPE_CPU))
+    except ValueError:
+        pc = TOPE_CPU
+    return pc if 0 < pc < 100 else 0
+
+
+def tope_cpu(log=None):
+    """Este proceso (y lo que lance desde ahora) con tope duro de procesador. Devuelve el % puesto o 0 (Mac, apagado o
+    Windows sin cómo)."""
+    if os.name != "nt" or _tope["job"] is not None:
+        return _tope["pc"]
+    pc = tope_por_ciento()
+    if not pc:
+        return 0
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateJobObjectW.restype = ctypes.c_void_p
+        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+        k.SetInformationJobObject.restype = wintypes.BOOL
+        k.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k.AssignProcessToJobObject.restype = wintypes.BOOL
+        k.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+
+        class Basica(ctypes.Structure):          # JOBOBJECT_BASIC_LIMIT_INFORMATION
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class Extendida(ctypes.Structure):       # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+            _fields_ = [("Basic", Basica), ("Io", ctypes.c_uint64 * 6), ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        class Tasa(ctypes.Structure):            # JOBOBJECT_CPU_RATE_CONTROL_INFORMATION
+            _fields_ = [("ControlFlags", wintypes.DWORD), ("CpuRate", wintypes.DWORD)]
+
+        job = k.CreateJobObjectW(None, None)
+        if not job:
+            return 0
+        ext = Extendida()
+        ext.Basic.LimitFlags = 0x00000800        # JOB_OBJECT_LIMIT_BREAKAWAY_OK: DaVinci puede abrirse fuera
+        k.SetInformationJobObject(job, 9, ctypes.byref(ext), ctypes.sizeof(ext))
+        tasa = Tasa(0x1 | 0x4, pc * 100)          # ENABLE | HARD_CAP; CpuRate en centésimas de %
+        if not (k.SetInformationJobObject(job, 15, ctypes.byref(tasa), ctypes.sizeof(tasa))
+                and k.AssignProcessToJobObject(job, k.GetCurrentProcess())):
+            err = ctypes.get_last_error()
+            k.CloseHandle(job)
+            if log:
+                log("Tope de procesador: Windows no lo dejó poner (error %d)." % err)
+            return 0
+        _tope["job"], _tope["pc"] = job, pc      # abierto mientras viva el proceso
+        if log:
+            log("Tope de procesador: este trabajo y lo que abre (ffmpeg, la IA) hasta el %d %% del procesador; la "
+                "ventana y Windows siempre con lugar." % pc)
+        return pc
+    except Exception as ex:
+        if log:
+            log("Tope de procesador: no se pudo (%s)." % ex)
+        return 0
 
 
 # ------------------------------------------------------------------------------- ONNX CON LA TARJETA (DirectML)
@@ -860,3 +967,101 @@ def disco_lento(ruta):
 
 _discos = {}
 DISCO_LENTO_A_LA_VEZ = 2   # videos medidos a la vez si el material está en un HDD, por USB o en la red
+
+
+# ------------------------------------------------------------------ decodificar con la tarjeta lo que D3D11 no puede
+# (7-dic, MEDIDO en la boda 27-nov con un clip de la FX30 —H.264 High 4:2:2 de 10 bits, 4K, 140 Mb/s, 11,5 s— en la
+# RTX 5070 Ti) «-hwaccel auto» elige D3D11/DXVA, que NO decodifica 4:2:2 ni H.264 de 10 bits: ffmpeg seguía con el
+# procesador sin avisar —25 s de procesador y 7,4 núcleos por esos 11 s; X-CLIP tardó 635 s en 134 videos así— y
+# «-hwaccel cuda» (NVDEC de la RTX 50) los decodifica: 1,3 s de procesador, la imagen IGUAL byte a byte. Pero cada ffmpeg
+# con cuda reserva 0,5-1 GB de memoria de video: va solo para esos videos, como mucho CUDA_A_LA_VEZ por proceso y con
+# ACEL_LIBRE_GB libres (Gemma no se desborda); si no, «auto», como antes. En una NVIDIA que no pueda, ffmpeg sigue solo
+# con el procesador (igual que con auto). TRAILER_ACEL_CUDA=0 lo apaga.
+CUDA_A_LA_VEZ = 2
+ACEL_LIBRE_GB = 4.0
+_cuda = {"activos": 0, "hay": None}
+_cuda_candado = threading.Lock()
+_dificiles = {}
+
+
+def _video_dificil(ruta):
+    """¿H.264 de 10 bits o 4:2:2/4:4:4 (perfiles 110, 122, 244, 44) o HEVC 4:2:2/4:4:4? Solo lee la cabecera (moov) del
+    MP4/MOV, sin abrir procesos. Lo que no se entienda: False (queda «auto»)."""
+    import struct
+    try:
+        clave = (os.path.normcase(ruta), os.path.getsize(ruta))
+    except OSError:
+        return False
+    if clave in _dificiles:
+        return _dificiles[clave]
+    res = False
+    try:
+        moov = b""
+        with open(ruta, "rb") as f:
+            tam, pos = clave[1], 0
+            while pos + 8 <= tam:
+                f.seek(pos)
+                cab = f.read(16)
+                n, tipo = struct.unpack(">I4s", cab[:8])
+                h = 8
+                if n == 1 and len(cab) >= 16:
+                    n, h = struct.unpack(">Q", cab[8:16])[0], 16
+                elif n == 0:
+                    n = tam - pos
+                if n < h:
+                    break
+                if tipo == b"moov":
+                    f.seek(pos)
+                    moov = f.read(min(n, 64 << 20))
+                    break
+                pos += n
+        i = moov.find(b"avcC")
+        if i >= 0 and i + 6 <= len(moov):
+            res = moov[i + 5] in (110, 122, 244, 44)          # avcC: version, AVCProfileIndication
+        else:
+            i = moov.find(b"hvcC")
+            if i >= 0 and i + 21 <= len(moov):
+                res = (moov[i + 20] & 3) in (2, 3)           # hvcC: chromaFormat en el byte 16 del contenido
+    except Exception:
+        res = False
+    _dificiles[clave] = res
+    return res
+
+
+def _cuda_sirve(ruta):
+    import sys
+    if os.environ.get("TRAILER_ACEL_CUDA") == "0" or sys.platform == "darwin" or not ruta:
+        return False
+    if _cuda["hay"] is None:
+        _cuda["hay"] = vram_gb() > 0
+    if not _cuda["hay"] or not _video_dificil(ruta):
+        return False
+    libre = vram_libre_gb()
+    return libre is None or libre >= ACEL_LIBRE_GB
+
+
+class decodificar:
+    """with rendimiento.decodificar(ruta) as acel: ffmpeg [...] + acel + ["-i", ruta, ...]
+    acel = ["-hwaccel", "cuda"] para un video que D3D11 no decodifica (si hay lugar), si no ["-hwaccel", "auto"]. El
+    lugar se suelta al salir del with: que cubra TODO lo que dure ese ffmpeg."""
+
+    def __init__(self, ruta):
+        self.ruta, self.cuda = ruta, False
+
+    def __enter__(self):
+        try:
+            if _cuda_sirve(self.ruta):
+                with _cuda_candado:
+                    if _cuda["activos"] < CUDA_A_LA_VEZ:
+                        _cuda["activos"] += 1
+                        self.cuda = True
+        except Exception:
+            self.cuda = False
+        return ["-hwaccel", "cuda" if self.cuda else "auto"]
+
+    def __exit__(self, *_):
+        if self.cuda:
+            with _cuda_candado:
+                _cuda["activos"] -= 1
+            self.cuda = False
+        return False

@@ -45,7 +45,11 @@ PATRONES = {
     # tambien cuentan los pedazos sueltos de la formula
     "VOTOS": [r"\b(si,? )?acepto\b", r"\bte (acepto|recibo|tomo) (a ti|como)\b", r"\b(te )?prometo\b",
               r"\ben la salud\b", r"\ben la (enfermedad|prosperidad|adversidad)\b", r"\btodos los dias de mi vida\b",
-              r"\bhasta que la muerte\b", r"\bserte fiel\b", r"\bte sere fiel\b", r"\brespetarte\b"],
+              r"\bhasta que la muerte\b", r"\bserte fiel\b", r"\bte sere fiel\b", r"\brespetarte\b",
+              # (7-dic, VISTO en la boda 27-nov: «Hoy, frente a todos nuestros seres queridos, te digo, te elijo…»
+              # —los votos propios, en el celular— salía DISCURSO de 9 s y no iba en vivo)
+              r"\bte (elijo|escojo)\b", r"\bfrente a (todos )?nuestr[oa]s (seres queridos|familias)\b",
+              r"\bel resto de mi vida\b"],
     "DECLARACION": [r"\blos declaro\b", r"\bmarido y mujer\b", r"\besposo y esposa\b", r"\bpuede besar\b",
                     r"\bbesar a la novia\b", r"\bya pueden\b.*\bbes"],
     "AMOR": [r"\bte amo\b", r"\bte quiero\b", r"\bpara siempre\b", r"\bel amor de mi vida\b"],
@@ -883,8 +887,17 @@ def aplicar_personas(items, cache=None, tipo="xv"):
             cuenta[c] = cuenta.get(c, 0) + 1
     orden = sorted(cuenta, key=lambda c: -cuenta[c])
     protas = [c for c in orden[:PROTAS_POR_TIPO.get(tipo, 1)] if cuenta[c] >= max(3, PROTA_MINIMO * analizados)]
+    try:                                         # (8-dic, mejora 37) el alto de la cara: primeros planos
+        import caras as _caras
+        altos = _caras.leer_altos()
+    except Exception:
+        altos = {}
     for it in items:
         it["prota"] = None if it.get("caras") is None else any(c in protas for c in it["caras"])
+        try:
+            it["cara_alto"] = altos.get(_clave(it["ruta"]))
+        except OSError:
+            it["cara_alto"] = None
     # (5-dic, mejora 28) LA GENTE CERCANA: las caras que más salen JUNTO a la protagonista (papás, padrinos, hermanos;
     # en una boda, los papás de los dos) sin ser ella. El armado les da un poco más de peso para que cada una salga
     # al menos en algún plano (antes, si no eran las más vistas, podían no salir nunca)
@@ -904,6 +917,18 @@ CERCANOS = 4           # caras de la gente cercana (las que más salen con la pr
 CERCANO_MIN = 3        # en al menos tantos archivos junto a ella
 
 
+def _retipo(pa):
+    """(7-dic) Un pasaje DISCURSO o PASTOR cuyo texto tiene la fórmula de los votos o la declaración es VOTOS (el caché
+    guarda el tipo de cuando se escuchó: los patrones nuevos no lo cambiaban sin volver a transcribir)."""
+    if not isinstance(pa, dict) or pa.get("tipo") not in ("DISCURSO", "PASTOR"):
+        return pa
+    normal = _normal(pa.get("texto") or "")
+    if any(re.search(p, normal) for p in PATRONES["VOTOS"] + PATRONES["DECLARACION"]) and not any(
+            re.search(p, normal) for p in PATRONES["BRINDIS"]):
+        return dict(pa, tipo="VOTOS")
+    return pa
+
+
 def aplicar(items, cache=None):
     """Pega lo que entendio Resolve a los items del analisis: it['frases'], it['pasajes'], it['categoria_audio']."""
     cache = leer_cache() if cache is None else cache
@@ -917,7 +942,8 @@ def aplicar(items, cache=None):
             d = None
         if d:
             it["frases"] = d.get("frases") or []
-            it["pasajes"] = d.get("pasajes") or []
+            # (7-dic) lo ya escuchado se vuelve a mirar con los patrones de hoy: un DISCURSO que son votos, VOTOS
+            it["pasajes"] = [_retipo(pa) for pa in d.get("pasajes") or []]
             it["cortos"] = d.get("cortos") or []
             it["categoria_audio"] = d.get("categoria", "")
             it["transcrita"] = d.get("tr") == 1     # (2-dic) se escucho (aunque no dijera nada que valga)

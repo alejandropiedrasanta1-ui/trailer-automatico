@@ -700,6 +700,23 @@ Item {
             id: escenario
             width: parent.width - raiz.u(334); height: parent.height
             clip: true
+            // (8-dic, mejora 88) si el trabajo se detiene con error, la escena tiembla una vez (6 px, 420 ms) antes
+            // de la cruz; con «menos movimiento», nada
+            transform: Translate { id: tiembla; x: 0 }
+            SequentialAnimation {
+                id: temblor
+                NumberAnimation { target: tiembla; property: "x"; to: raiz.u(6); duration: 50; easing.type: Easing.OutQuad }
+                NumberAnimation { target: tiembla; property: "x"; to: -raiz.u(6); duration: 90; easing.type: Easing.InOutQuad }
+                NumberAnimation { target: tiembla; property: "x"; to: raiz.u(4); duration: 80; easing.type: Easing.InOutQuad }
+                NumberAnimation { target: tiembla; property: "x"; to: -raiz.u(2); duration: 80; easing.type: Easing.InOutQuad }
+                NumberAnimation { target: tiembla; property: "x"; to: 0; duration: 120; easing.type: Easing.OutCubic }
+            }
+            Connections {
+                target: raiz
+                function onFinalChanged() {
+                    if (raiz.final === "error" && !raiz.quieto_ && raiz.visible) temblor.restart()
+                }
+            }
 
 
             // ---- el lienzo de la escena: 1150 x 650, ajustado al hueco
@@ -929,7 +946,7 @@ Item {
                                     Rectangle {
                                         visible: tes.iaV && tes.juicioV !== "fuera"; opacity: 1 - tes.alMazo
                                         x: 8; y: parent.height - 26; width: 26; height: 18; radius: 9; color: "#E6F4F5F5"
-                                        Text { anchors.centerIn: parent; text: "IA"; color: "#101214"; font.family: raiz.familia; font.pixelSize: 10; font.weight: Font.Bold }
+                                        Text { anchors.centerIn: parent; text: qsTr("IA"); color: "#101214"; font.family: raiz.familia; font.pixelSize: 10; font.weight: Font.Bold }
                                     }
                                 }
                             }
@@ -1174,7 +1191,7 @@ Item {
                                         Image { anchors.fill: parent; anchors.margins: 2.5; source: gemela.url; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(560, 374) }
                                         Rectangle { anchors.fill: parent; radius: 9; color: "transparent"; border.width: 3; border.color: raiz.oro }
                                         Rectangle { x: 11; y: parent.height - 33; height: 22; radius: 11; width: quedaT.implicitWidth + 20; color: raiz.oro
-                                            Text { id: quedaT; anchors.centerIn: parent; text: "QUEDA ESTA"; color: "#101214"
+                                            Text { id: quedaT; anchors.centerIn: parent; text: qsTr("QUEDA ESTA"); color: "#101214"
                                                 font.family: raiz.familia; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1 } }
                                     }
                                     // rejilla de análisis y escáner
@@ -1328,7 +1345,7 @@ Item {
                                     y: micro.juicio ? 96 : 150; width: parent.width; height: 60
                                     readonly property real v: Math.max(0, micro.nit) * raiz.oc(raiz.seg(micro.mide, 0.2, 1))
                                     readonly property bool bajo: micro.fuera || (micro.minimo >= 0 && micro.nit >= 0 && micro.nit < micro.minimo)
-                                    Text { text: "Nitidez"; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
+                                    Text { text: qsTr("Nitidez"); color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
                                     Text { anchors.right: parent.right; text: Math.round(medidor.v) + " %"
                                         color: medidor.bajo ? raiz.rojo : raiz.blanco; font.family: raiz.familia; font.pixelSize: 20; font.weight: Font.Bold }
                                     Rectangle { y: 30; width: parent.width; height: 10; radius: 5; color: "#1A1E20" }
@@ -1352,7 +1369,7 @@ Item {
                                     visible: raiz.mModo === "analiza" && micro.luz >= 0
                                     y: 222; width: parent.width; height: 44
                                     readonly property real v: Math.max(0, micro.luz) * raiz.oc(raiz.seg(micro.mide, 0.32, 1))
-                                    Text { text: "Luz"; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
+                                    Text { text: qsTr("Luz"); color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
                                     Text { anchors.right: parent.right; text: Math.round(luzM.v) + " %"
                                         color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 20; font.weight: Font.Bold }
                                     Rectangle { y: 30; width: parent.width; height: 10; radius: 5; color: "#1A1E20" }
@@ -1759,7 +1776,10 @@ Item {
                                     opacity: index === 0 ? 1 : marco.mezcla
                                     layer.enabled: true; layer.smooth: true
                                     layer.textureSize: Qt.size(Math.ceil(800 * 1.1 * lienzo.nitido), Math.ceil(450 * 1.1 * lienzo.nitido))
-                                    layer.effect: MultiEffect { maskEnabled: true; maskSource: mascMarco; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                                    // (8-dic, mejora 89) la toma nueva entra desenfocada y se aclara mientras cruza (la IA
+                                    // «enfoca»): solo cambia el blur del efecto, la capa de dentro sigue quieta
+                                    layer.effect: MultiEffect { maskEnabled: true; maskSource: mascMarco; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0
+                                        blurEnabled: index === 1 && !raiz.quieto_; blurMax: 32; blur: 0.85 * (1 - marco.mezcla) }
                                     Rectangle { anchors.fill: parent; color: "#0B0D0E" }
                                     Image { anchors.fill: parent; source: index === 0 ? marco.srcA : marco.srcB; fillMode: Image.PreserveAspectCrop
                                         asynchronous: true; sourceSize: Qt.size(800, 450); scale: 1.02 }
@@ -1948,7 +1968,7 @@ Item {
             readonly property real feedRotulo: raiz.u(34) + n * (altoT + hueco) + raiz.u(n ? 16 : 0)
             readonly property real feedY: feedRotulo + raiz.u(26)
             readonly property int filasFeed: Math.max(0, Math.min(6, Math.floor((height - feedY) / raiz.u(52))))
-            Text { y: raiz.u(10); text: "VIDEOS"; visible: lado.n > 0
+            Text { y: raiz.u(10); text: qsTr("VIDEOS"); visible: lado.n > 0
                 color: raiz.gris; font.family: raiz.familia; font.pixelSize: raiz.u(12); font.letterSpacing: raiz.u(3) }
             Item {
                 x: -raiz.u(30); y: raiz.u(28); width: lado.width + raiz.u(60); height: lado.altoLista + raiz.u(6)
@@ -1964,7 +1984,7 @@ Item {
                     }
                 }
             }
-            Text { y: lado.feedRotulo; text: "LO QUE HACE AHORA"; visible: mFeed.count > 0 && lado.filasFeed > 0
+            Text { y: lado.feedRotulo; text: qsTr("LO QUE HACE AHORA"); visible: mFeed.count > 0 && lado.filasFeed > 0
                 color: raiz.gris; font.family: raiz.familia; font.pixelSize: raiz.u(12); font.letterSpacing: raiz.u(3) }
             Repeater {
                 model: mFeed

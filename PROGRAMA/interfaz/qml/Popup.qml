@@ -102,9 +102,19 @@ Item {
     Item {
         id: tarjeta
         anchors.centerIn: parent
-        transform: Translate { id: baja; y: 0 }
+        // (1.9.96, la persona: «tiene problemas visuales» —captura de «¿Qué tráiler horizontal sale?» con 5 plantillas:
+        // las tarjetas se salían del filo dorado y el aviso, más alto que la ventana, quedaba cortado arriba y abajo) con
+        // plantillas de tráiler la tarjeta se ensancha hasta 5 por fila; y si aun así no cabe de alto, se achica entera
+        // (encaje) para que siempre se vean el emblema y los botones
+        readonly property int nPl: raiz.forma === "trailer" ? (raiz.datos.plantillas || []).length : 0
+        readonly property real encaje: Math.min(1, (raiz.height - px(40)) / Math.max(1, height))
+        transform: [
+            Translate { id: baja; y: 0 },
+            Scale { origin.x: tarjeta.width / 2; origin.y: tarjeta.height / 2; xScale: tarjeta.encaje; yScale: tarjeta.encaje }
+        ]
         width: raiz.forma === "portadas" ? Math.min(raiz.width - px(48), px(1560))
              : raiz.forma === "preparando" ? Math.min(raiz.width - px(48), px(1260))
+             : nPl > 0 ? Math.min(raiz.width - px(48), px(140) + Math.max(px(1040), Math.min(nPl, 5) * px(316) - px(16)))
              : Math.min(raiz.width - px(48), Math.max(px(820), Math.min(px(1180), filaBotones.implicitWidth + px(140))))
         height: contenido.height + px(50) + px(58)
 
@@ -743,7 +753,10 @@ Item {
             // las plantillas (modo «Con plantilla» o «ambos»): portada, nombre, lo que dura y lo que pesa; una o varias
             Flow {
                 visible: (raiz.resultado.modo || "auto") !== "auto" && raiz.resultado.modo !== "ninguno"
-                width: Math.min(px(980), (px(300) + px(16)) * Math.max(1, (raiz.datos.plantillas || []).length))
+                // (1.9.96) nunca más ancha que la tarjeta: las que no caben pasan a la fila de abajo, centradas
+                readonly property int cols: Math.max(1, Math.min((raiz.datos.plantillas || []).length,
+                                                                 Math.floor((parent.width + px(16)) / (px(300) + px(16)))))
+                width: cols * (px(300) + px(16)) - px(16)
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: px(16)
                 Repeater {
@@ -990,7 +1003,7 @@ Item {
                     return m ? m[3] + "/" + m[2] + "/" + m[1] : ""
                 }
                 Text {
-                    text: "Fecha del evento"
+                    text: qsTr("Fecha del evento")
                     color: Qt.rgba(1, 1, 1, 0.62); font.family: raiz.familia; font.pixelSize: px(26)
                     leftPadding: px(8)
                 }
@@ -1036,6 +1049,7 @@ Item {
                         Keys.onReturnPressed: raiz.cerrar(raiz.primario)
                         Keys.onEscapePressed: raiz.cerrar(raiz.esc)
                         KeyNavigation.backtab: campo
+                        KeyNavigation.tab: campoFr
                         Keys.onDownPressed: cuadroF.abrirCal()
                     }
                     MouseArea {             // (3-dic) clic: el calendario (y el cuadro queda listo para escribir)
@@ -1045,6 +1059,43 @@ Item {
                     }
                 }
             }
+            }
+            // (8-dic, mejora 62) la frase del video aquí mismo (la página Textos está oculta): resultado.frase
+            Column {
+                visible: raiz.datos.frase !== undefined
+                width: parent.width
+                spacing: px(22)
+                Text {
+                    text: qsTr("Frase (opcional)")
+                    color: Qt.rgba(1, 1, 1, 0.62); font.family: raiz.familia; font.pixelSize: px(26)
+                    leftPadding: px(8)
+                }
+                Rectangle {
+                    width: parent.width; height: px(96)
+                    radius: px(28)
+                    color: Qt.rgba(1, 1, 1, campoFr.activeFocus ? 0.06 : 0.04)
+                    border.width: Math.max(1, px(2))
+                    border.color: campoFr.activeFocus ? "#E2B04F" : Qt.rgba(1, 1, 1, 0.18)
+                    Behavior on border.color { ColorAnimation { duration: 180 } }
+                    Behavior on color { ColorAnimation { duration: 180 } }
+                    TextInput {
+                        id: campoFr
+                        anchors.fill: parent; anchors.leftMargin: px(30); anchors.rightMargin: px(30)
+                        verticalAlignment: TextInput.AlignVCenter
+                        text: raiz.datos.frase || ""
+                        maximumLength: 120
+                        color: "white"; selectionColor: "#E2B04F"; selectedTextColor: "#1A1407"
+                        font.family: raiz.familia; font.pixelSize: px(32)
+                        clip: true
+                        onTextEdited: { var r = Object.assign({}, raiz.resultado); r.frase = text; raiz.resultado = r }
+                        Keys.onReturnPressed: raiz.cerrar(raiz.primario)
+                        Keys.onEscapePressed: raiz.cerrar(raiz.esc)
+                        KeyNavigation.backtab: campoF
+                        Text { visible: !campoFr.text; anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Por ejemplo: Hoy empieza mi historia"); color: Qt.rgba(1, 1, 1, 0.35)
+                            font.family: raiz.familia; font.pixelSize: px(32) }
+                    }
+                }
             }
             Row {                 // cómo se llamará el video (rutas.nombre_entrega)
                 spacing: px(12); leftPadding: px(8)
@@ -1234,7 +1285,7 @@ Item {
             Text {
                 visible: rueda.contentHeight > rueda.height + 1
                 width: parent.width; horizontalAlignment: Text.AlignHCenter
-                text: "Hay más abajo: usa la rueda"; color: "#73858B"
+                text: qsTr("Hay más abajo: usa la rueda"); color: "#73858B"
                 font.family: raiz.familia; font.pixelSize: px(22)
             }
         }

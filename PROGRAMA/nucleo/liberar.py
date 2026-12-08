@@ -390,6 +390,23 @@ def prioridad(log=None, trabajando=True):
     if trabajando and not ventana and not ARMANDO["si"]:
         trabajando = False                               # el preanálisis u otro trabajo suelto: nada en ALTA
         log = None
+    # (7-dic, la persona: «no me gusta que ponga al 100 el cpu… se siente trabado el programa») el armado ya NO sube a
+    # ALTA a sí mismo, a DaVinci ni a sus ffmpeg / IA: con todo el procesador en ALTA, Windows y la ventana se quedaban
+    # sin turno. Ahora el armado va en Normal, lo que lanza por debajo de lo normal y todo con tope de procesador
+    # (rendimiento.tope_cpu, trabajo_aparte); DaVinci, en Normal. TRAILER_ARMADO_ALTA=1 vuelve a lo de antes.
+    if trabajando and not ventana and clase == ALTA and os.environ.get("TRAILER_ARMADO_ALTA") != "1":
+        k32.SetPriorityClass(k32.GetCurrentProcess(), NORMAL)
+        normal_otra_vez()
+        if log:
+            pc = 0
+            try:
+                import rendimiento
+                pc = rendimiento._tope["pc"]
+            except Exception:
+                pass
+            log("Prioridad: el armado en normal%s; DaVinci en normal; la ventana en alta."
+                % (" con tope de procesador del %d %%" % pc if pc else ""))
+        return []
     if not trabajando or ventana:
         if clase == ALTA:
             k32.SetPriorityClass(k32.GetCurrentProcess(), ALTA if ventana else NORMAL)
@@ -488,6 +505,12 @@ def al_abrir(log=print, trabajando=True):
         prioridad(log, trabajando)
     except Exception as ex:
         log("Aviso: no se pudo subir la prioridad (%s)" % ex)
+    if not trabajando:                           # (1.9.96) la ventana, primero en la tarjeta de video (la IA, abajo)
+        try:
+            import rendimiento
+            rendimiento.gpu_prioridad(rendimiento.GPU_ALTA, log)
+        except Exception:
+            pass
     return n
 
 

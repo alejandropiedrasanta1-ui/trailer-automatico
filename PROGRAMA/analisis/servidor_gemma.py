@@ -43,6 +43,24 @@ _m = {"modelo": None, "proc": None, "torch": None, "disp": None, "ultimo": time.
 _candado = threading.Lock()          # una pregunta a la vez (y nadie carga o suelta a medias)
 
 
+def _gpu_abajo():
+    """(1.9.96, la persona: «va muy trabado»; MEDIDO: la tarjeta al 97 % con la IA y la ventana del programa, que se
+    dibuja con ella, esperando su turno) Este proceso, en la tarjeta de video, POR DEBAJO de lo normal (la prioridad de
+    Windows por proceso: cada uno fija la suya; la ventana va en alta, rendimiento.gpu_prioridad). Sin efecto en Mac.
+    TRAILER_GPU_PRIORIDAD=0 lo apaga."""
+    if os.name != "nt" or os.environ.get("TRAILER_GPU_PRIORIDAD") == "0":
+        return
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32")
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        f = ctypes.WinDLL("gdi32").D3DKMTSetProcessSchedulingPriorityClass
+        f.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        f(k.GetCurrentProcess(), 1)
+    except Exception:
+        pass
+
+
 def _cargar():
     """Deja el modelo listo (lo caro, una vez). Se llama con el candado puesto."""
     if _m["modelo"] is not None:
@@ -677,6 +695,7 @@ def main():
     ap.add_argument("--libs", default="")
     ap.add_argument("--padre", type=int, default=0)
     a = ap.parse_args()
+    _gpu_abajo()
     try:
         import faulthandler                      # (4-dic) si se cae en C (CUDA), la pila queda en gemma.log
         faulthandler.enable()

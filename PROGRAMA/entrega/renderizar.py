@@ -365,10 +365,11 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         post, en_post = ThreadPoolExecutor(1), {}
 
         def terminar(nombre, ruta):
-            masterizar.masterizar(ruta, log)             # primero: reescribe el audio del archivo
-
-            # (1.9.38, la persona eligio «más rápido») las tres revisiones del video ya masterizado solo LEEN el
-            # archivo y no dependen una de otra: a la vez (antes en fila; el video queda «LISTO» con la mas lenta)
+            # (1.9.38, la persona eligio «más rápido») las tres revisiones solo LEEN el archivo y no dependen una de
+            # otra: a la vez (antes en fila; el video queda «LISTO» con la mas lenta). (8-dic, MEDIDO en el 15 min de
+            # la boda 27-nov: masterizar 33 s y DESPUÉS la imagen 38 s) la imagen y las tomas al revés no miran el
+            # audio (el masterizado copia el video tal cual): van A LA VEZ que el masterizado, que espera a que
+            # terminen de leer antes de reemplazar el archivo; el audio se revisa ya masterizado
             def imagen():
                 masterizar.verificar_imagen(ruta, log)   # mide saturacion y luz del video final
                 try:                                     # (1.6.0) cuadros negros o congelados
@@ -400,7 +401,13 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             except Exception:
                 pass
             with ThreadPoolExecutor(a_la_vez, thread_name_prefix="revisar_final") as tres:
-                f_img, f_gir, f_aud = tres.submit(imagen), tres.submit(girada), tres.submit(audio)
+                if a_la_vez > 1:
+                    f_img, f_gir = tres.submit(imagen), tres.submit(girada)
+                    masterizar.masterizar(ruta, log, antes_de_reemplazar=lambda: (f_img.exception(), f_gir.exception()))
+                else:                                    # en fila: primero el audio del archivo, como antes
+                    masterizar.masterizar(ruta, log)
+                    f_img, f_gir = tres.submit(imagen), tres.submit(girada)
+                f_aud = tres.submit(audio)
                 cortes, giradas, seg = f_img.result(), f_gir.result(), f_aud.result()
             if cortes or giradas:
                 revisar_imagen[nombre] = sorted(set(cortes + [a for a, _, _ in giradas]))

@@ -69,7 +69,9 @@ def _codificador_buscar():
         hay = r.stdout
     except Exception:
         hay = ""
-    for c, extra in (("h264_nvenc", ["-preset", "p4", "-rc", "vbr", "-cq", "26", "-b:v", "0"]),
+    # (8-dic, mejora 13) NVENC p1: MEDIDO 1,0 s contra 1,4-1,6 s (p4) por 30 s de toma 2520x1080; pesa un 23 % mas,
+    # pero el proxy es solo para editar (el render sale del original)
+    for c, extra in (("h264_nvenc", ["-preset", "p1", "-rc", "vbr", "-cq", "26", "-b:v", "0"]),
                      ("h264_videotoolbox", ["-b:v", "6M"]),
                      ("h264_amf", ["-quality", "speed", "-b:v", "6M"]),
                      ("h264_qsv", ["-preset", "veryfast", "-b:v", "6M"])):
@@ -962,6 +964,25 @@ def _ordenar_linea(tl):
     return quitadas
 
 
+def _asentar(p, nt, minimo=1.5, tope=6.0):
+    """(8-dic, VISTO en el registro de DaVinci: el 15 min de la boda 27-nov con 56 títulos y 38 efectos de Fusion)
+    DaVinci se CAYÓ dos veces medio segundo después de «Current timeline (00) is changed»: la plantilla rápida ya movía
+    clips y borraba pistas mientras la línea recién importada aún cargaba sus Fusion. Cada caída = reabrir DaVinci
+    (~1 min) y repetir. Aquí se espera a que la línea esté asentada: un mínimo y luego hasta que sus clips no cambien."""
+    time.sleep(minimo)
+    t_fin, antes = time.time() + max(0.0, tope - minimo), None
+    while True:
+        try:
+            nt = p.GetCurrentTimeline() or nt
+            ahora = tuple(len(nt.GetItemListInTrack("video", i) or []) for i in range(1, nt.GetTrackCount("video") + 1))
+        except Exception:
+            ahora = None
+        if ahora is not None and ahora == antes or time.time() >= t_fin:
+            return nt
+        antes = ahora
+        time.sleep(0.5)
+
+
 def _por_drt(resolve, evento, lineas, log=print):
     """(18-nov, MEDIDO en la boda) El camino de siempre importaba el proyecto ENTERO (85 MB de project.xml) por cada
     video y luego le borraba casi todo: ~70 s por plantilla y un .drp de 41 MB. Aqui: la linea se exporta a .drt (0,3 s),
@@ -1034,6 +1055,7 @@ def _por_drt(resolve, evento, lineas, log=print):
                         fallan.append(linea)
                         continue
                     p.SetCurrentTimeline(nt)
+                    nt = _asentar(p, nt)
                     if nt.GetName() != linea:         # (19-nov) DaVinci le pone el nombre del .drt («00»)
                         nt.SetName(linea)
                     t_imp = time.time()

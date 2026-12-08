@@ -149,6 +149,11 @@ TRADUCIR_INTENTOS = 2
 # de tenis de seda con tacón puntiato») versión del pedido de ia_local.traducir: lo traducido con uno anterior se vuelve
 # a traducir una vez (como mucho TRADUCIR_MAX por análisis); los fallos cuentan de nuevo con cada versión
 TRADUCIR_V = 2
+# (7-dic, MEDIDO en la boda 27-nov: el armado pasó el análisis dos veces —antes y después de renombrar— y en CADA una Qwen3
+# tradujo 120 frases, 108 + 101 s con la persona esperando; la segunda pasada no hacía nada más) motor.armar lo enciende en
+# las pasadas que van antes de la última: se traduce una vez por armado, en la última (y sin límite de tiempo en el
+# análisis de la sala de espera)
+SIN_TRADUCIR = {"si": False}
 
 
 def _falta_traducir(fl):
@@ -171,6 +176,8 @@ def primera_oracion(texto):
 def por_traducir(pares, nuevas=0):
     """(2-dic) Cuantas frases pediria traducir() ahora (con `nuevas` fotos que se van a describir antes): para la cuenta
     de la pantalla de trabajo. 0 sin las IAs de esta PC."""
+    if SIN_TRADUCIR.get("si"):
+        return 0
     try:
         import ia_local
         if not ia_local.disponible():
@@ -185,6 +192,8 @@ def traducir(pares, log=print, avisar=None):
     """(1-dic) La descripcion en español (d["florence"]["es"]) con Qwen3 1,7B de las IAs de ESTA PC (ia_local), para las
     que aun no la tienen. Sin ellas, nada (queda la frase en ingles). Devuelve cuantas tradujo."""
     import time
+    if SIN_TRADUCIR.get("si"):
+        return 0
     try:
         import ia_local
     except Exception:
