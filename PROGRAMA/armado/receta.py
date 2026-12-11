@@ -15,6 +15,7 @@ segundo. Sirve para saber de un vistazo (en Windows o en DaVinci) donde entra ca
 """
 import json
 import os
+import collections
 
 import rutas
 
@@ -25,7 +26,7 @@ def _t(seg):
     return "%d:%02d" % (int(seg) // 60, int(seg) % 60)
 
 
-def _planes(analisis, tipo, formato, solo_definir=False):
+def _planes(analisis, tipo, formato, solo_definir=False, preparar=False, veces=0):
     import motor
     with open(os.path.join(rutas.RECURSOS, "plantillas_marcadores.json"), encoding="utf-8") as f:
         plantillas = json.load(f)
@@ -33,7 +34,7 @@ def _planes(analisis, tipo, formato, solo_definir=False):
     g = {"__name__": "build_trailers", "resolve": motor._ResolveFalso(plantillas), "BASE": rutas.BASE,
          "ANALISIS": analisis, "EVENTO": None, "SOLO": None, "REHACER": True, "DRY_RUN": True, "SIN_RESOLVE": True,
          "TIPO_EVENTO": tipo, "VERTICALES": True, "FORMATO": formato, "print": lambda *a, **k: None,
-         "SOLO_DEFINIR": solo_definir}
+         "SOLO_DEFINIR": solo_definir, "SOLO_PREPARAR": preparar, "VECES_PLAN": veces}
     with open(ruta, encoding="utf-8") as f:
         exec(compile(f.read(), ruta, "exec"), g)
     return g
@@ -88,6 +89,140 @@ def tramos_fuera(videos, tipo_evento="xv"):
         if accidental:                           # grabada por accidente: el armado ya la deja fuera entera
             accidentales.add(c["ruta"])
     return out, accidentales
+
+
+# (8-dic tarde, la persona: «si hay tomas malas que hay que recortar anótalo también en los metadatos o en el nombre del
+# video», «que indiques el corte, en dónde se debe hacer») los CORTES de cada toma con las cuentas del armado
+# (Planificador.vista: el motivo de cada medio segundo): qué tramos se usan y cuáles se recortan y por qué
+CORTE_MIN_S = 2.0             # un tramo bueno más corto que esto no alcanza para un plano: no se anota como «usar»
+CORTE_TRAMOS = 3              # como mucho se nombran estos tramos de cada clase (los más largos; el resto, «+N»)
+
+
+def _seg(x):
+    """«4 S» o «4,5 S» sin la S: segundos con media décima a lo sumo (va en el nombre del archivo: sin puntos)."""
+    x = round(float(x) * 2) / 2.0
+    return ("%d" % x) if x == int(x) else ("%.1f" % x).replace(".", ",")
+
+
+def _tramos_de(por, paso):
+    """[(ini, fin, motivo)] seguidos del mapa de medios segundos («» = bueno)."""
+    out = []
+    for i, m in enumerate(por):
+        if out and out[-1][2] == m:
+            out[-1][1] = (i + 1) * paso
+        else:
+            out.append([i * paso, (i + 1) * paso, m])
+    return [tuple(x) for x in out]
+
+
+def _juntar_malos(malos):
+    """Los tramos malos pegados son UN corte: (a, b, «motivo que más dura y el segundo»)."""
+    out = []
+    for a, b, m in malos:
+        if out and abs(out[-1][1] - a) < 0.01:
+            out[-1][1] = b
+            out[-1][2][m] += b - a
+        else:
+            out.append([a, b, collections.Counter({m: b - a})])
+    return [(a, b, " y ".join(k for k, _ in mot.most_common(2))) for a, b, mot in out]
+
+
+NOTA_TRAMOS = 6               # tramos malos que se le cuentan a la IA de cada toma, como mucho
+
+
+def notas_tecnicas(videos, tipo_evento="xv"):
+    """{ruta: «desenfocada 4,5-5 s; movida 8-9,5 s»} lo que las MEDIDAS de cada medio segundo (enfoque, barrido,
+    temblor, luz, tirones: Planificador.vista, sin lo que vio la IA) ven mal en la toma ENTERA. (8-dic noche, la
+    persona: lo que pasa entre cuadro y cuadro —alguien cruza medio segundo, un desenfoque fugaz— la IA no lo ve) Se
+    le pasa a la IA como nota técnica al mirar la toma de principio a fin (vision_ia.detalle)."""
+    limpios = []
+    for d in videos:
+        if d.get("tipo") == "foto" or not d.get("ruta"):
+            continue
+        c = dict(d)
+        c.pop("descartar", None)
+        if c.get("ia"):
+            c["ia"] = {k: v for k, v in c["ia"].items() if k not in ("instantes", "detalle")}
+        limpios.append(c)
+    if not limpios:
+        return {}
+    try:
+        import escenas_ia
+        escenas_ia.aplicar_personas(limpios, None, tipo_evento)
+    except Exception:
+        pass
+    formatos = ("horizontal", "vertical") if any(not c.get("horizontal", True) for c in limpios) else ("horizontal",)
+    g = {f: _planes({"items": limpios, "fecha": None}, tipo_evento, f, True) for f in formatos}
+    plan = {f: g[f]["Planificador"](limpios, FPS) for f in formatos}
+    paso = float(g["horizontal"].get("PASO_CALIDAD", 0.5))
+    out = {}
+    for c in limpios:
+        p = plan["horizontal" if c.get("horizontal", True) else "vertical"]
+        p.vista(c)
+        dur = float(c.get("dur") or 0.0)
+        tr = _juntar_malos([(a, min(b, dur) if dur else b, m)
+                            for a, b, m in _tramos_de(list(p._mapas.get(c["ruta"]) or []), paso) if m])
+        tr = [(a, b, m) for a, b, m in tr if b - a >= paso / 2.0]
+        if tr:
+            out[c["ruta"]] = "; ".join("%s en %s-%s s" % (m, _seg(a), _seg(b)) for a, b, m in tr[:NOTA_TRAMOS]) + (
+                " (y %d tramos más)" % (len(tr) - NOTA_TRAMOS) if len(tr) > NOTA_TRAMOS else "")
+    return out
+
+
+def cortes(videos, tipo_evento="xv"):
+    """{ruta en minúsculas: {"veredicto": "buena" | "recortar" | "mala", "buenos": [(a, b)], "malos": [(a, b, motivo)],
+    "texto": «usar 4,5-8,5 s · recortar 0-4,5 s (acomodando la cámara) y 8,5-10,7 s (movida)», "papel": "A" | "B" | ""}}
+    de cada video. Un vertical se mide como vertical (va a las plantillas 9:16); los demás, como horizontal."""
+    limpios = [dict(d) for d in videos if d.get("tipo") != "foto" and d.get("ruta")]
+    if not limpios:
+        return {}
+    try:
+        import escenas_ia
+        escenas_ia.aplicar_personas(limpios, None, tipo_evento)
+    except Exception:
+        pass
+    try:
+        import analizar_material as am
+    except Exception:
+        am = None
+    formatos = ("horizontal", "vertical") if any(not c.get("horizontal", True) for c in limpios) else ("horizontal",)
+    g = {f: _planes({"items": limpios, "fecha": None}, tipo_evento, f, True) for f in formatos}
+    plan = {f: g[f]["Planificador"](limpios, FPS) for f in formatos}
+    paso = float(g["horizontal"].get("PASO_CALIDAD", 0.5))
+    out = {}
+    for c in limpios:
+        p = plan["horizontal" if c.get("horizontal", True) else "vertical"]
+        p.vista(c)
+        dur = float(c.get("dur") or 0.0)
+        por = list(p._mapas.get(c["ruta"]) or [])
+        tr = [(a, min(b, dur) if dur else b, m) for a, b, m in _tramos_de(por, paso)]
+        buenos = [(a, b) for a, b, m in tr if not m and b - a >= CORTE_MIN_S]
+        malos = _juntar_malos([(a, b, m) for a, b, m in tr if m and b - a >= paso / 2.0])
+        cortos = [(a, b, "muy corto") for a, b, m in tr if not m and b - a < CORTE_MIN_S]
+        accidental = c.get("nombre") in p.accidentales
+        if not por:
+            ver, texto = "", ""
+        elif accidental or not buenos:
+            mot = collections.Counter()
+            for a, b, m in malos:
+                for k in m.split(" y "):
+                    mot[k] += b - a
+            ver = "mala"
+            texto = "toma mala, no usar (%s)" % (" y ".join(m for m, _ in mot.most_common(2)) or "muy corta")
+        elif not malos and not cortos:
+            ver, texto = "buena", "buena completa, %s s" % _seg(dur)
+        else:
+            ver = "recortar"
+            usar = sorted(sorted(buenos, key=lambda x: x[0] - x[1])[:CORTE_TRAMOS])
+            quitar = sorted(sorted(malos, key=lambda x: x[0] - x[1])[:CORTE_TRAMOS])
+            texto = "usar %s%s" % (", ".join("%s-%s s" % (_seg(a), _seg(b)) for a, b in usar),
+                                   " (+%d)" % (len(buenos) - len(usar)) if len(buenos) > len(usar) else "")
+            if quitar:
+                texto += " · recortar %s%s" % (" y ".join("%s-%s s (%s)" % (_seg(a), _seg(b), m) for a, b, m in quitar),
+                                               " (+%d)" % (len(malos) - len(quitar)) if len(malos) > len(quitar) else "")
+        out[os.path.normcase(c["ruta"])] = {"veredicto": ver, "buenos": buenos, "malos": malos, "texto": texto,
+                                            "papel": am.papel(c) if am is not None else ""}
+    return out
 
 
 def _color(g, item, objetivos, sat_evento):
@@ -289,6 +424,10 @@ def calcular(analisis, tipo_evento="xv", usos_planes=None):
             objetivos, sat_evento = g0["objetivos_de_luz"](items), g0["objetivo_de_saturacion"](items)
         except Exception:
             pass
+    try:                                         # (8-dic tarde) el papel (A-roll / B-roll) y los cortes de cada toma
+        notas = cortes(items, tipo_evento)
+    except Exception:
+        notas = {}
     for it in items:
         k = os.path.normcase(it.get("ruta") or "")
         u = usos.get(k) or {}
@@ -301,6 +440,8 @@ def calcular(analisis, tipo_evento="xv", usos_planes=None):
         out[k] = {"usos": " · ".join(partes) if partes else ("no entra en ninguna plantilla" if g0 is not None else ""),
                   "color": _color(g0, it, objetivos, sat_evento) if g0 is not None else "",
                   "ruido": _ruido(it, medidas, intensidad)}
+        if notas.get(k):
+            out[k]["papel"], out[k]["cortes"] = notas[k].get("papel") or "", notas[k].get("texto") or ""
     return out
 
 

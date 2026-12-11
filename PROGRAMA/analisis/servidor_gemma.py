@@ -35,6 +35,10 @@ NOMBRE = "gemma-4-e4b-it:cinecaptions"
 # la ultima pregunta, justo mientras DaVinci armaba. Durante el analisis las preguntas llegan seguidas (nunca pasan 90 s
 # sin una); en el armado son sueltas: a los 90 s sin preguntas suelta la tarjeta y volver a cargar cuesta 17 s.
 REPOSO_S = float(os.environ.get("TRAILER_GEMMA_REPOSO", "90"))
+# (8-dic noche, VISTO: el servidor que abrió la ventana del programa instalado seguía vivo 1 h 40 después con 2,4 GB de
+# memoria, sin modelo y sin preguntas) con el modelo ya suelto y CIERRE_S sin preguntas, el servidor SE CIERRA; el
+# programa lo abre otra vez cuando haga falta (vision_ia._servidor_se_fue). 0 = nunca.
+CIERRE_S = float(os.environ.get("TRAILER_GEMMA_CIERRE", "600"))
 VERSION = "gemma-1"
 BITS = int(os.environ.get("TRAILER_GEMMA_BITS", "0"))        # 4 = capas en 4 bits (menos tarjeta); 0 = enteras
 HILOS = int(os.environ.get("TRAILER_GEMMA_HILOS", "2"))      # nucleos del procesador para torch (0 = los que quiera)
@@ -298,6 +302,17 @@ def _chat(cuerpo):
     temperatura = float(opciones.get("temperature") or 0)
     trabajo = {"mensajes": mensajes, "tokens": int(opciones.get("num_predict") or 200), "temperatura": temperatura,
                "semilla": opciones.get("seed"), "listo": threading.Event(), "texto": None, "error": None}
+    # (8-dic noche, mejora 5) lo que la pregunta pesa en la memoria, a ojo: casillas de sus imágenes + su texto + lo
+    # que puede escribir. El lote se arma por ESE peso (_obrero), no por un número fijo de preguntas
+    # (mejora 3) options.image_tokens: casillas por imagen de ESTA pregunta (70, 140, 280, 560 o 1120; el modelo las
+    # admite todas: Gemma4UnifiedImageProcessor.max_soft_tokens). Menos casillas = la pregunta pesa menos y caben más
+    try:
+        ci = int(opciones.get("image_tokens") or 0)
+    except (TypeError, ValueError):
+        ci = 0
+    trabajo["casillas_img"] = ci if ci in CASILLAS_VALIDAS else 0
+    trabajo["peso"] = sum((trabajo["casillas_img"] or CASILLAS_IMAGEN) * len(m.get("images") or []) +
+                          len(m.get("content") or "") // 3 for m in todos) + trabajo["tokens"]
     _cola.put(trabajo)
     trabajo["listo"].wait()
     if trabajo["error"] is not None:
@@ -329,6 +344,38 @@ import queue
 _cola = queue.Queue()
 _cuenta = {"juntas": 0, "solas": 0, "lote_fallido": 0}     # para medir (sale en /api/version)
 LOTE = 4
+# (8-dic noche, mejora 5; MEDIDO con el banco de pruebas, herramientas/banco_ia.py) Con la IA GRANDE (12B en 4 bits,
+# sin grafo) escribir una palabra cuesta casi lo mismo para 4 preguntas que para 12: lo que limita es la MEMORIA, y esa
+# depende del largo de la pregunta. Un cuadro suelto (la revisión cuadro por cuadro) pesa ~1 000 casillas; una toma de
+# principio a fin con 12 cuadros, ~5 000. Por eso el lote va por PESO: hasta FILAS_MAX preguntas mientras
+# filas × la más larga quepa en PRESUPUESTO casillas. TRAILER_GEMMA_FILAS / TRAILER_GEMMA_PRESUPUESTO lo fijan;
+# TRAILER_GEMMA_FILAS=0 = como antes (LOTE fijo).
+# MEDIDO (8-dic 21:25, RTX de 16 GB, 42 cuadros sueltos de la boda del 27-nov, lote 4, sin desbordar): 172 ms por
+# palabra escrita (cada paso descomprime el modelo entero de 4 bits: cuesta lo mismo para 1 fila que para 12), 79 pasos
+# por lote, 1 050 casillas por pregunta de un cuadro y 0,445 MB de memoria por casilla y fila. Y con 4 tomas largas a la
+# vez (12 cuadros cada una, ~5 000 casillas): 15,9 GB apartados de 16 y UN lote tardó 288 s solo en leer la pregunta.
+CASILLAS_IMAGEN = 280            # casillas de una imagen (processor_config: max_soft_tokens)
+CASILLAS_VALIDAS = (70, 140, 280, 560, 1120)
+FILAS_MAX = 0                    # 0 = lote fijo (la E4B con su grafo); la grande lo pone al cargar (_elegir_lote)
+PRESUPUESTO = 0                  # > 0: fijo (TRAILER_GEMMA_PRESUPUESTO); 0 con FILAS_MAX: según la memoria libre AHORA
+MB_CASILLA = 0.48                # memoria por casilla y fila (medido 0,445 a 0,464: casi todo es lo que el modelo recuerda de cada casilla)
+MARGEN_GB = 1.0                  # lo que se deja sin tocar de la tarjeta
+
+
+def _presupuesto():
+    """Casillas (filas × la pregunta más larga) que caben AHORA en la tarjeta sin desbordarla: lo libre de verdad (lo
+    que dice el controlador, con lo de los demás programas e IAs ya descontado) más lo que torch tiene apartado sin
+    usar. Con el modelo sin cargar aún, 4 preguntas de un cuadro."""
+    if PRESUPUESTO:
+        return PRESUPUESTO
+    torch = _m.get("torch")
+    try:
+        if torch is not None and _m.get("modelo") is not None and str(_m.get("disp")).startswith("cuda"):
+            libre = torch.cuda.mem_get_info()[0] + torch.cuda.memory_reserved() - torch.cuda.memory_allocated()
+            return max(1200, int((libre / 2.0 ** 30 - MARGEN_GB) * 1024.0 / MB_CASILLA))
+    except Exception:
+        pass
+    return 4 * 1400
 # (4-dic, la persona: «aprovecha la cpu y gpu»; MEDIDO en la RTX 5070 Ti con los 44 pedidos reales del análisis, grafo
 # de CUDA: lote 4 = 0,52 s por pedido, lote 8 = 0,36 s —30 % menos—, las mismas respuestas —0 de 44 campos distintos—
 # y 1,2 GB más de memoria de video —pico 12,2 GB en vez de 11,0—) 8 a la vez si al cargar quedan LIBRE_LOTE_GRANDE_GB
@@ -356,7 +403,16 @@ def _elegir_lote(torch, disp):
     except Exception:
         pass
     LOTE = LOTE_GRANDE if libre >= (LIBRE_LOTE_GRANDE_CHICA_GB if _chica() else LIBRE_LOTE_GRANDE_GB) else 4
-    print("Gemma: %d preguntas juntas (%.1f GB libres al cargar)" % (LOTE, libre), file=sys.stderr, flush=True)
+    global FILAS_MAX, PRESUPUESTO
+    filas = os.environ.get("TRAILER_GEMMA_FILAS", "").strip()
+    if _unificada(_m.get("ruta") or "") and filas != "0" and os.environ.get("TRAILER_MEJORA_5", "1") != "0":
+        presupuesto = os.environ.get("TRAILER_GEMMA_PRESUPUESTO", "").strip()
+        PRESUPUESTO = int(presupuesto) if presupuesto.isdigit() else 0
+        FILAS_MAX = int(filas) if filas.isdigit() else 12
+        LOTE = FILAS_MAX                         # lo que el programa pregunta a la vez (vision_ia.a_la_vez)
+    print("Gemma: %d preguntas juntas (%.1f GB libres al cargar)%s" % (
+        LOTE, libre, "; por peso, lo que quepa en la memoria libre de cada momento" if FILAS_MAX else ""),
+        file=sys.stderr, flush=True)
 
 
 # (4-dic, la persona: «saca el máximo rendimiento y rapidez»; MEDIDO con torch.profiler en la RTX 5070 Ti, un cuadro, 52
@@ -533,9 +589,17 @@ def _generar(trabajos):
     torch, proc, modelo, disp = _m["torch"], _m["proc"], _m["modelo"], _m["disp"]
     uno = len(trabajos) == 1
     proc.tokenizer.padding_side = "left"
-    ent = proc.apply_chat_template(trabajos[0]["mensajes"] if uno else [t["mensajes"] for t in trabajos],
-                                   add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
-                                   **({} if uno else {"padding": True}))
+    ip, ci = getattr(proc, "image_processor", None), trabajos[0].get("casillas_img") or 0
+    de_fabrica = getattr(ip, "max_soft_tokens", None)
+    if ci and de_fabrica:
+        ip.max_soft_tokens = ci
+    try:
+        ent = proc.apply_chat_template(trabajos[0]["mensajes"] if uno else [t["mensajes"] for t in trabajos],
+                                       add_generation_prompt=True, tokenize=True, return_dict=True,
+                                       return_tensors="pt", **({} if uno else {"padding": True}))
+    finally:
+        if ci and de_fabrica:
+            ip.max_soft_tokens = de_fabrica
     ent = {k: (v.to(disp) if hasattr(v, "to") else v) for k, v in ent.items()}
     if "pixel_values" in ent:
         ent["pixel_values"] = ent["pixel_values"].to(_m["dtype"])
@@ -555,19 +619,74 @@ def _generar(trabajos):
                 _g["ok"] = False
                 _soltar_grafos()
             print("Gemma: el grafo falló (%s); va generate()." % _g["error"], file=sys.stderr, flush=True)
+    # (8-dic noche, mejora 95: medir antes de tocar) cuánto se va en LEER la pregunta (imágenes incluidas) y cuánto en
+    # ESCRIBIR la respuesta, palabra a palabra: sale en /api/version (t_leer, t_escribir, pasos, casillas)
+    t_a, marca = time.time(), {"t1": None, "pasos": 0}
+    base_mem = 0
+    try:                                         # lo que ESTE lote pide de memoria, para calibrar el presupuesto
+        if str(disp).startswith("cuda"):
+            base_mem = torch.cuda.memory_allocated()
+            torch.cuda.reset_peak_memory_stats()
+    except Exception:
+        pass
+
+    def _marca(ids, puntos):
+        if marca["t1"] is None:
+            marca["t1"] = time.time()
+        marca["pasos"] += 1
+        return puntos
+    try:
+        from transformers import LogitsProcessorList
+        extra = dict(extra, logits_processor=LogitsProcessorList([_marca]))
+    except Exception:
+        pass
     with torch.inference_mode():
         sal = modelo.generate(**ent, max_new_tokens=max(t["tokens"] for t in trabajos), **extra)
     n = ent["input_ids"].shape[1]
+    t_b = time.time()
+    _cuenta["t_leer"] = round(_cuenta.get("t_leer", 0.0) + (marca["t1"] or t_b) - t_a, 3)
+    _cuenta["t_escribir"] = round(_cuenta.get("t_escribir", 0.0) + t_b - (marca["t1"] or t_b), 3)
+    _cuenta["pasos"] = _cuenta.get("pasos", 0) + marca["pasos"]
+    _cuenta["casillas"] = _cuenta.get("casillas", 0) + int(n) * len(trabajos)
+    _cuenta["lotes"] = _cuenta.get("lotes", 0) + 1
+    _cuenta["filas_mayor"] = max(_cuenta.get("filas_mayor", 0), len(trabajos))
+    try:
+        if str(disp).startswith("cuda"):
+            pico = torch.cuda.max_memory_allocated()
+            cas = len(trabajos) * (int(n) + marca["pasos"])
+            _cuenta["mb_casilla"] = round(max(_cuenta.get("mb_casilla", 0.0), (pico - base_mem) / 2.0 ** 20 / max(1, cas)), 3)
+            _cuenta["pico_gb"] = round(max(_cuenta.get("pico_gb", 0.0), pico / 2.0 ** 30), 2)
+            _cuenta["lote_mayor"] = max(_cuenta.get("lote_mayor", 0), cas)
+    except Exception:
+        pass
     for t, s in zip(trabajos, sal):
         t["texto"] = proc.decode(s[n:], skip_special_tokens=True)
 
 
+_apartado = []                   # la pregunta que no cupo en el lote anterior: abre el siguiente
+
+
+def _devolver():
+    """(8-dic noche, VISTO con la 12B: 15,9 GB apartados de 16 con 12,3 en uso, y la tarjeta desbordada va varias
+    veces más lenta) lo que torch apartó para un lote y ya no usa se devuelve a la tarjeta al terminar el lote. Solo
+    con la grande (la E4B escribe con búferes fijos)."""
+    torch = _m.get("torch")
+    try:
+        if torch is not None and FILAS_MAX and str(_m.get("disp")).startswith("cuda") and                 torch.cuda.memory_reserved() - torch.cuda.memory_allocated() > 2 ** 30:
+            torch.cuda.empty_cache()
+            _cuenta["devueltas"] = _cuenta.get("devueltas", 0) + 1
+    except Exception:
+        pass
+
+
 def _obrero():
     while True:
-        lote = [_cola.get()]
+        lote = [_apartado.pop() if _apartado else _cola.get()]
         if lote[0]["temperatura"] <= 0:
-            limite = time.time() + 0.03
-            while len(lote) < LOTE:
+            limite = time.time() + (0.08 if FILAS_MAX else 0.03)
+            largo = lote[0].get("peso") or 0
+            cabe = _presupuesto() if FILAS_MAX else 0
+            while len(lote) < (FILAS_MAX or LOTE):
                 try:
                     t = _cola.get(timeout=max(0.0, limite - time.time()))
                 except queue.Empty:
@@ -575,6 +694,12 @@ def _obrero():
                 if t["temperatura"] > 0:
                     _cola.put(t)
                     break
+                # por peso: todas las filas se rellenan hasta la más larga; y un lote, un solo tamaño de imagen
+                if FILAS_MAX and ((len(lote) + 1) * max(largo, t.get("peso") or 0) > cabe or
+                                  (t.get("casillas_img") or 0) != (lote[0].get("casillas_img") or 0)):
+                    _apartado.append(t)
+                    break
+                largo = max(largo, t.get("peso") or 0)
                 lote.append(t)
         with _candado:
             try:
@@ -596,6 +721,7 @@ def _obrero():
                 for t in lote:
                     if t["texto"] is None and t["error"] is None:
                         t["error"] = ex
+            _devolver()
             _m["ultimo"] = time.time()
         for t in lote:
             t["listo"].set()
@@ -610,6 +736,16 @@ def _generate(cuerpo):
             _cargar()
             _m["ultimo"] = time.time()
     return {"model": NOMBRE, "response": "", "done": True}
+
+
+def _atencion():
+    """Con qué hace la atención el modelo cargado (sdpa, eager, flash…): para medir (mejora 15)."""
+    try:
+        c = _m["modelo"].config
+        return str(getattr(c, "_attn_implementation", None) or getattr(getattr(c, "text_config", None),
+                                                                      "_attn_implementation", None) or "")
+    except Exception:
+        return ""
 
 
 class Pedido(BaseHTTPRequestHandler):
@@ -630,6 +766,9 @@ class Pedido(BaseHTTPRequestHandler):
         if self.path == "/api/version":
             self._responder(dict(_cuenta, version=VERSION, grafo=_g["ok"], grafo_pasos=_g["pasos"],
                                  grafo_error=_g["error"], lote=LOTE, cargado=_m["modelo"] is not None, chica=_chica(),
+                                 filas_max=FILAS_MAX, presupuesto=_presupuesto() if FILAS_MAX else 0,
+                                 atencion=_atencion(),
+                                 grande=_unificada(_m.get("ruta") or ""),
                                  **_memoria_gb()))
         elif self.path == "/api/tags":
             self._responder({"models": [{"name": NOMBRE, "model": NOMBRE}]})
@@ -686,6 +825,11 @@ def _vigia(padre):
                 _soltar()
             finally:
                 _candado.release()
+        elif CIERRE_S > 0 and _m["modelo"] is None and time.time() - _m["ultimo"] > CIERRE_S and _cola.empty() \
+                and not _apartado and _candado.acquire(blocking=False):
+            print("Gemma: %d min sin preguntas y sin modelo cargado: el servidor se cierra (se abre solo cuando haga "
+                  "falta)." % (CIERRE_S // 60), file=sys.stderr, flush=True)
+            os._exit(0)
 
 
 def main():

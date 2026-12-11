@@ -381,6 +381,18 @@ def _esperar_transcripcion(project, clip, limite):
 TRANSCRIBIR_LARGA_S = 45.0      # s: una toma de fiesta «Music» asi de larga se transcribe igual (ahi van los discursos)
 
 
+MUDA_DB = -70.0               # como build_trailers.MUDA_DB
+
+
+def toma_muda(it):
+    """(8-dic, boda del 27-nov: 89 % del video en silencio digital y Whisper iba a abrir 155 tomas para no oir nada)
+    ¿La toma no grabo sonido? Sin pista, o todo su audio medido por debajo de MUDA_DB (igual que build_trailers)."""
+    if it.get("audio_pista") is False:
+        return True
+    niv = [x for x in (it.get("audio") or []) if isinstance(x, (int, float))]
+    return bool(niv) and max(niv) <= MUDA_DB
+
+
 def vale_transcribir(cat, sub, it):
     """¿Se transcribe esta toma? cat/sub = Category/Subcategory de DaVinci ya normalizadas.
     (27-nov, la persona: «el video de 30 no tiene audio original»; MEDIDO en el XV 21-nov: 18 tomas de la fiesta,
@@ -388,6 +400,8 @@ def vale_transcribir(cat, sub, it):
     En la fiesta casi todo suena con musica: el brindis y las palabras de los papas tambien. Por eso «Music» ya no
     descarta si DaVinci oyo dialogo ademas («Music / Dialogue») o si la toma es larga (los discursos se graban de
     corrido). La letra de las canciones la sigue quitando elegir_voces (DISCURSO de fiesta con < 2 claves)."""
+    if toma_muda(it):                           # (8-dic) no grabo sonido: no hay voz que escribir
+        return False
     if any(x in cat for x in CLASES_DIALOGO) or any(x in sub for x in CLASES_DIALOGO):
         return True
     if not cat or it.get("momento") == "IGLESIA":
@@ -395,6 +409,42 @@ def vale_transcribir(cat, sub, it):
     if it.get("momento") == "FIESTA":
         return "music" not in cat or float(it.get("dur") or 0.0) >= TRANSCRIBIR_LARGA_S
     return False
+
+
+# (8-dic, VISTO en la boda del 27-nov, 170 videos: el armado 22 min parado en «Escuchando 170 videos» sin escribir nada
+# y sin caja negra; la segunda llamada de prueba TUMBO DaVinci, con su volcado) DaVinci SIN VENTANA (-nogui, desde el
+# 8-dic siempre que el programa lo abre) no tiene su IA de audio: PerformAudioClassification devuelve True al momento
+# sin poner «Category» (MEDIDO: las 35 tomas del armado de las 10:28 quedaron sin categoria), se queda colgada o lo
+# tumba; y como sus llamadas no sueltan el candado de Python, se paran TODOS los hilos (el latido y la caja negra
+# tambien). Sin ventana no se le pide ni clasificar ni transcribir: la categoria sale del oido del programa (habla y
+# musica por ventanas, con los mismos umbrales que elegir_voces) y la voz, solo de Whisper.
+OIDO_HABLA = 0.6              # como build_trailers.OIDO_HABLA / OIDO_MUSICA
+OIDO_MUSICA = 0.35
+OIDO_MUSICA_PARTE = 0.5       # la mitad de las ventanas con musica = «Music»
+
+
+def davinci_sin_ventana():
+    try:
+        return bool(rutas.davinci_sin_ventana_marcado()) and os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") != "0"
+    except Exception:
+        return False
+
+
+def categoria_propia(it):
+    """(categoria, subcategoria) como las de DaVinci («Music», «Dialogue», «Effect») pero del oido del programa; ("", "")
+    si la toma no tiene oido (entonces vale_transcribir la deja pasar y decide Whisper)."""
+    o = it.get("oido") or {}
+    habla, mus = o.get("habla") or [], o.get("musica") or []
+    n = max(len(habla), len(mus))
+    if not n:
+        return "", ""
+    con_musica = sum(1 for x in mus if x >= OIDO_MUSICA)
+    con_habla = sum(1 for k in range(len(habla)) if habla[k] >= OIDO_HABLA and (mus[k] if k < len(mus) else 0.0) < OIDO_MUSICA)
+    if con_musica >= max(1.0, n * OIDO_MUSICA_PARTE):
+        return "Music", "Dialogue" if con_habla else ""
+    if con_habla:
+        return "Dialogue", ""
+    return "Effect", ""
 
 
 def _falta_transcribir(datos, it):
@@ -452,8 +502,8 @@ def adelantar_voces(items, log=print):
             continue
         d = cache.get(k)
         if d is None:                            # sin clasificar aún: solo lo que se transcribe sea cual sea su clase
-            seguro = it.get("momento") == "IGLESIA" or (it.get("momento") == "FIESTA"
-                                                       and float(it.get("dur") or 0.0) >= TRANSCRIBIR_LARGA_S)
+            seguro = not toma_muda(it) and (it.get("momento") == "IGLESIA" or (
+                it.get("momento") == "FIESTA" and float(it.get("dur") or 0.0) >= TRANSCRIBIR_LARGA_S))
         else:
             seguro = _falta_transcribir(d, it) and vale_transcribir(_normal(d.get("categoria")),
                                                                     _normal(d.get("subcategoria")), it)
@@ -566,7 +616,12 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                 time.sleep(1.0)
         except Exception:
             pass
-        log("Escuchando %d videos con la IA de DaVinci (clasificación y transcripción)…" % len(pendientes))
+        sin_ventana = davinci_sin_ventana()
+        if sin_ventana:
+            log("Escuchando %d videos: el sonido lo clasifica el oído del programa y la voz la escribe Whisper "
+                "(DaVinci va sin ventana y ahí su IA de audio no funciona)." % len(pendientes))
+        else:
+            log("Escuchando %d videos con la IA de DaVinci (clasificación y transcripción)…" % len(pendientes))
         t0 = time.time()
         # (4-dic, revisión con agentes; MEDIDO: «Escuchando 42 videos» 133 s, y quién habla —pyannote, hablantes.py—
         # arrancaba y cargaba su motor en CADA video: 27 s con arranque y carga contra 11 s de trabajo) el motor de las
@@ -577,15 +632,20 @@ def entender(resolve, project, pares, log=print, transcribir=True):
             ia_local.usar()
         except Exception:
             ia_local = None
+        sin_voz = 0
         try:
             for n, (k, c, it) in enumerate(pendientes, 1):
                 datos = {"categoria": "", "subcategoria": "", "frases": [], "pasajes": []}
                 try:
-                    meta = c.GetMetadata() or {}
-                    if not meta.get("Category") and c.PerformAudioClassification():
+                    if sin_ventana:
+                        datos["categoria"], datos["subcategoria"] = categoria_propia(it)
+                        datos["cat_de"] = "oido"
+                    else:
                         meta = c.GetMetadata() or {}
-                    datos["categoria"] = meta.get("Category", "") or ""
-                    datos["subcategoria"] = meta.get("Subcategory", "") or ""
+                        if not meta.get("Category") and c.PerformAudioClassification():
+                            meta = c.GetMetadata() or {}
+                        datos["categoria"] = meta.get("Category", "") or ""
+                        datos["subcategoria"] = meta.get("Subcategory", "") or ""
                 except Exception:
                     pass
                 cat = _normal(datos["categoria"])
@@ -600,6 +660,9 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                         if tr is not None:
                             ini_tc = 0.0
                             datos["motor"] = "whisper"
+                        elif sin_ventana:        # sin Whisper y sin ventana: no se guarda (queda para otra vez) ni se cuelga
+                            sin_voz += 1
+                            continue
                         else:
                             tr = c.GetTranscription() or {}
                             if not tr.get("segments") and c.TranscribeAudio():
@@ -622,6 +685,9 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                 if n % 10 == 0:
                     _guardar_cache(cache)
                     log("  %d/%d escuchados (%.0f s)" % (n, len(pendientes), time.time() - t0))
+            if sin_voz:
+                log("Aviso: %d tomas quedaron sin escribir su voz (Whisper no contestó y DaVinci va sin ventana): "
+                    "se intenta otra vez en el próximo armado." % sin_voz)
         finally:
             if ia_local is not None:
                 try:

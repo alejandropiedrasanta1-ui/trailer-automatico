@@ -452,7 +452,7 @@ def _libre_necesario():
     menos de 20 GB (lo que Gemma aún va a crecer)."""
     try:
         import vision_ia
-        v = vision_ia._pedir_uno("/api/version", timeout=1.0, base="http://127.0.0.1:%d" % vision_ia.PUERTO_GEMMA)
+        v = vision_ia._pedir_uno("/api/version", timeout=1.0, base=vision_ia.url_gemma())
         if v.get("cargado"):
             m = vision_ia.memoria_video()
             if m and m[1] < 20.0:

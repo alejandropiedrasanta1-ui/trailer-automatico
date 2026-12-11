@@ -1016,6 +1016,12 @@ def _por_drt(resolve, evento, lineas, log=print):
     log("Orden del media pool leído: %d clips en %.1f s." % (len(mapa), time.time() - t_mapa))
     pm.SaveProject()
     hechos, fallan = [], [l for l in lineas if l not in drts]
+    # (8-dic noche, mejora 70) en qué PASO de qué video va: si DaVinci se cae o se traba, el registro lo dice (antes
+    # solo «'NoneType' object is not callable (editable.py:1103)», la línea del `finally`)
+    va = {"paso": "abrir la carpeta", "video": "", "t": time.time()}
+
+    def paso(que):
+        va["paso"], va["t"] = que, time.time()
     try:
         pm.GotoRootFolder()
         if carpeta not in (pm.GetFolderListInCurrentFolder() or []):
@@ -1025,6 +1031,8 @@ def _por_drt(resolve, evento, lineas, log=print):
             video = rutas.nombre_video(linea)
             nombre = "%s - %s" % (carpeta, video)
             t0 = time.time()
+            va["video"] = video
+            paso("borrar el proyecto de antes")
             try:
                 # (2-dic) tope 90 s: MEDIDAS del 19-nov al 1-dic, 6-16 s cada una (la de 30 min con 307 clips, 15 s)
                 with vigia_davinci.vigilar("plantilla de %s" % video, tope=90):
@@ -1032,11 +1040,13 @@ def _por_drt(resolve, evento, lineas, log=print):
                         _borrar_proyecto(pm, viejo)
                     if not _borrar_proyecto(pm, nombre):
                         nombre = "%s (%s)" % (nombre, time.strftime("%H%M%S"))
+                    paso("crear el proyecto")
                     p = pm.CreateProject(nombre)
                     if p is None:
                         fallan.append(linea)
                         continue
                     t_crear = time.time()
+                    paso("poner los ajustes")
                     # (1.8.0) todos los ajustes del proyecto nuevo de una vez (GetSetting() sin clave) en vez de uno
                     # por uno: solo se cambian los que difieren
                     nuevos = p.GetSetting() or {}
@@ -1048,17 +1058,20 @@ def _por_drt(resolve, evento, lineas, log=print):
                             pass
                     t_aj = time.time()
                     mp = p.GetMediaPool()
+                    paso("importar la línea")
                     nt = mp.ImportTimelineFromFile(drts[linea], {"timelineName": linea, "importSourceClips": True})
                     if nt is None:
                         pm.CloseProject(p)
                         _borrar_proyecto(pm, nombre)
                         fallan.append(linea)
                         continue
+                    paso("asentar la línea importada")
                     p.SetCurrentTimeline(nt)
                     nt = _asentar(p, nt)
                     if nt.GetName() != linea:         # (19-nov) DaVinci le pone el nombre del .drt («00»)
                         nt.SetName(linea)
                     t_imp = time.time()
+                    paso("ordenar el media pool y las pistas")
                     try:
                         movidos = _ordenar_pool(mp, mapa) if mapa else 0
                     except Exception as ex:
@@ -1075,11 +1088,13 @@ def _por_drt(resolve, evento, lineas, log=print):
                     except Exception as ex:
                         log("Aviso: no se pudo dejar el Super Scale de %s como su línea lo pide (%s)." % (video, ex))
                     t_ord = time.time()
+                    paso("enlazar los proxies")
                     try:
                         proxies_y_cache(p, lambda m: None)     # los proxies ya hechos y la cache de render
                     except Exception:
                         pass
                     t_prox = time.time()
+                    paso("guardar y exportar el .drp")
                     pm.SaveProject()
                     drp = os.path.join(destino, video + ".drp")
                     if _exportar_drp(pm, nombre, drp):
@@ -1093,19 +1108,35 @@ def _por_drt(resolve, evento, lineas, log=print):
                                 time.time() - t_prox))
                     else:
                         fallan.append(linea)
+                    paso("cerrar el proyecto")
                     pm.CloseProject(p)
             except vigia_davinci.Trabado:
+                log("Plantilla de %s: DaVinci se trabó en «%s», a los %.0f s de empezar ese paso (%.0f s de la "
+                    "plantilla)." % (video, va["paso"], time.time() - va["t"], time.time() - t0))
                 raise
             except Exception as ex:
-                log("Aviso: la plantilla rápida de %s falló (%s): va por el camino de siempre." % (video, ex))
+                log("Aviso: la plantilla rápida de %s falló en «%s» a los %.0f s (%s): va por el camino de siempre."
+                    % (video, va["paso"], time.time() - va["t"], ex))
                 fallan.append(linea)
+    except vigia_davinci.Trabado:
+        raise
+    except Exception as ex:                          # DaVinci caído: que se sepa en qué paso (y no el del `finally`)
+        log("Plantillas por video: DaVinci dejó de contestar en «%s»%s (%s)." % (
+            va["paso"], " de %s" % va["video"] if va["video"] else "", ex))
+        raise
     finally:
-        pm.GotoRootFolder()
+        try:                                         # (8-dic) con DaVinci caído esto fallaba y tapaba el error de verdad
+            pm.GotoRootFolder()
+        except Exception:
+            pass
         try:                                     # (1.9.39) el proyecto del evento vive en la carpeta del evento
             import motor
             motor.cargar_proyecto(pm, nombre_p, carpeta)
         except Exception:
-            pm.LoadProject(nombre_p)
+            try:
+                pm.LoadProject(nombre_p)
+            except Exception:
+                pass
         import shutil
         shutil.rmtree(tmp, ignore_errors=True)
     return hechos, fallan

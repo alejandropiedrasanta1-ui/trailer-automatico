@@ -82,11 +82,16 @@ _RNG = random.Random()
 
 
 def _carpetas():
-    out = []
-    for base in (os.path.join(rutas.AUDIO, "SFX"), os.path.join(rutas.DATOS, "sfx")):
+    # (9-dic, VISTO con la 1.9.103 instalada: ningún whoosh del banco en su registro) instalado en Windows rutas.AUDIO
+    # es DATOS/audio y ahí solo llegan los archivos sueltos (rutas.guardar_protegidos): la carpeta SFX se queda en
+    # recursos/audio del programa, así que también se mira ahí
+    out, vistas = [], set()
+    for base in (os.path.join(rutas.AUDIO, "SFX"), os.path.join(rutas.RECURSOS, "audio", "SFX"),
+                 os.path.join(rutas.DATOS, "sfx")):
         for nombre, tipo in CARPETAS.items():
             d = os.path.join(base, nombre)
-            if os.path.isdir(d):
+            if os.path.isdir(d) and os.path.normcase(d) not in vistas:
+                vistas.add(os.path.normcase(d))
                 out.append((d, tipo))
     return out
 

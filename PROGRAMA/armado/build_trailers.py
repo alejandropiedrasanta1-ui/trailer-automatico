@@ -204,6 +204,23 @@ CAMARA_PROPIA_PARTE = 0.25    # (23-nov) una camara con esta parte de lo medido 
 CAMARA_PROPIA_CARAS = 0.5     # tomas se mide contra su propio enfoque tipico, no contra la mejor (_enfoque_evento)
 FOCO_ABS_VERTICAL = 0.75     # lo vertical dentro del horizontal se ve chico y con los lados rellenos: mas exigente
 FOCO_ABS_BIEN = 0.9           # desde aqui no resta puntaje
+# (8-dic tarde, la persona: «para que de verdad analice los videos y no saque tomas malas»; VISTO en la boda 27-nov,
+# verticales del iPhone, enfoque típico 20: el maquillaje de la novia con luz suave de ventana —004, enfoque 11— y la
+# SALIDA de los novios con luces de bengala —034, 035 y 036, enfoque 4-6 por la bruma de las luces— quedaban fuera
+# ENTERAS por «desenfocadas» —y la IA ni miraba sus cuadros—; con 14 tomas buenas para 31 cortes los planos se
+# alargaban a 4,7-6,6 s y pisaban los inicios y finales movidos de otras tomas) la nitidez mide DETALLE, no enfoque: de
+# noche o con luz suave baja sin que la toma esté desenfocada. Una toma que la IA vio BONITA (belleza >= 8), con los
+# novios / la festejada (cara reconocida >= 0,95 con caras, o un momento clave claro) no queda fuera por enfoque
+# mientras tenga algo de detalle (RESCATE_FOCO del enfoque típico); movida, al piso, oscura o reventada sigue fuera
+RESCATE_BELLEZA, RESCATE_FESTEJADA, RESCATE_CLAVE = 8, 0.95, 0.85
+RESCATE_FOCO = 0.15           # parte del enfoque típico de la mejor cámara: por debajo ni la IA la salva
+RESCATE_QUIEN = ("novios", "novia", "novio", "festejada")   # (8-dic noche) la IA GRANDE (Gemma 4 12B) vio la toma
+RESCATE_CUADROS = 0.8         # de principio a fin: con los protagonistas y esta parte de los cuadros «bien», se rescata
+DETALLE_CUADRO_S = 1.0        # alrededor de un cuadro que la 12B vio malo a media toma, fuera ± esto
+DETALLE_MOTIVO = {"borrosa": "desenfocada", "barrida": "movida", "oscura": "oscura", "tapada": "al piso o sin gente",
+                  "piso": "al piso o sin gente", "techo": "al piso o sin gente", "espaldas": "al piso o sin gente",
+                  "sin_sujeto": "al piso o sin gente"}
+RESCATE_FACTOR = 0.75         # lo que vale el enfoque de un medio segundo rescatado (no compite con una toma nítida)
 QUEMADO_MAX = 0.20            # parte de la imagen con las luces reventadas desde la que la toma no se usa
 QUEMADO_SUAVE = 0.02          # desde aqui ya resta puntaje: se prefiere otra toma del mismo momento
 BARRIDO_MAX = 4.5             # px por cuadro (192 de ancho, 10 c/s): la camara barre y no se ve nada (antes 8, luego 6)
@@ -241,7 +258,12 @@ BORDE_MALO = 0.5              # s que se evitan a cada lado de un tramo malo (la
 # (5-dic, la persona: «mejora el descarte de tomas o pedazos de tomas… una animación del por qué se descartó el pedazo»)
 # el motivo de CADA medio segundo malo viaja a la pantalla de trabajo con una letra (Planificador.mapa_toma)
 MOTIVO_LETRA = {"al piso o sin gente": "P", "ladeada": "L", "oscura": "O", "luces reventadas": "Q", "movida": "M",
-                "grabada sin querer": "S", "desenfocada": "D", "acomodando la cámara": "A"}
+                "grabada sin querer": "S", "desenfocada": "D", "acomodando la cámara": "A",
+                "arranque malo": "A", "final malo": "A", "mala de principio a fin": "I"}
+# (8-dic tarde, la persona: «me muevo, enfoco al piso o hago paneos malos… igual al final de los videos») el arranque o
+# el final que la IA vio que no sirve (ia["detalle"], vision_ia.detalle): fuera estos segundos de esa punta, como mucho
+# DETALLE_PUNTA_PARTE de la toma (una toma de 3 s no se queda en nada)
+DETALLE_INICIO_S, DETALLE_FINAL_S, DETALLE_PUNTA_PARTE = 1.0, 1.5, 0.25
 MAPA_CELDAS = 120             # tope de tramos del mapa de una toma (las largas se resumen)
 FOTO_BLANDA = 0.25            # una foto con menos de esta parte de la nitidez mediana del evento: desenfocada o movida
 FOTO_QUEMADA = 0.20           # parte de la foto con las luces reventadas desde la que queda fuera
@@ -349,6 +371,15 @@ SUJETO_SEGUIDO_CLIP = 0.84
 # lo que puede llevar un plano para que apartar_iguales lo mueva o lo corra (no los en vivo, con voz, el heroe, los
 # bloques de fotos ni lo marcado para otra cosa)
 PIEZA_MOVIBLE = PIEZA_FUNDIBLE | {"variedad", "cobertura", "relleno", "fiesta_ritmo"}
+# (8-dic) en 15/30 (Horizontal 3 y 4) dos planos de la misma toma se juntan en uno aunque uno haya entrado por variedad
+PIEZA_JUNTABLE = PIEZA_FUNDIBLE | {"variedad", "cobertura"}
+FIESTA_USOS_MAX = 3           # (8-dic) el pachangón: la misma toma, como mucho estas veces
+FIESTA_VUELVE_TRAS = 4        # y solo vuelve después de estos planos de otras tomas (sin ida y vuelta A-B-A-B)
+# (8-dic noche, VISTO en el 15 min de la boda del 27-nov: el pachangón daba TRES vueltas enteras a la noche —discursos,
+# fotos con invitados, baile, pastel y otra vez los discursos—: la mesa del brindis volvía 5-6 veces) las tomas se
+# alternan solo entre estas vecinas en el orden del día y la ventana avanza con el tiempo: la noche pasa UNA vez
+FIESTA_VENTANA = 6            # TRAILER_FIESTA_VENTANA=0 lo deja como antes (todas alternan con todas)
+FIESTA_PLANO_MAX_S = 8.0      # un plano del pachangón que crece (toma el tiempo de los que salen) no pasa de esto
 DISTINTO_IGUAL = 0.25         # al repartir el tiempo, una toma que se ve igual a otra del momento cuenta esta parte
 COBERTURA_ESCALA_S = 600.0   # a 10 min de la voz una foto vale 1/e de una del mismo instante
 COBERTURA_LEJOS_S = 1800.0    # mas lejos que esto no es «ese momento»
@@ -615,6 +646,10 @@ FOTO_VALE_LARGO = 0.15        # en 15/30 una foto cuenta esto en el reparto de l
 FOTOS_PARTE_CORTO = 0.0
 FOTO_VALE_CORTO = 0.0
 ALARGAR_LARGO_S = 30.0        # en 15/30, antes que fotos, un plano de video puede durar hasta esto
+# (8-dic noche, VISTO en el 15 min de la boda del 27-nov, la camara grande sin sonido: un plano fijo del oficiante 35 s
+# y otro de la ceremonia 36 s, mudos, solo con la musica) una toma que no grabo sonido no tiene por que durar tanto: no
+# hay nada que oir. Hasta esto; lo que falte lo resuelve acortar_largos (el video dura menos, sin estirar)
+ALARGAR_MUDA_S = 15.0
 TECHO_LARGO = 3.0             # en 15/30 un capitulo con video de sobra crece hasta esto (antes 1,5x): el que no tiene
 #                               video se achica y su tiempo va al que si
 FOTO_RELLENO_S = (3.0, 4.5)   # s que dura cada foto de relleno
@@ -640,6 +675,21 @@ PESO_VERTICAL = 0.5               # en lo horizontal un video vertical ocupa sol
 #   "vertical"   = 9:16 para celular, con las mismas duraciones: lo grabado en vertical y (1.9.1) lo horizontal
 #                  recortado a lo importante.
 VERTICAL = str(globals().get("FORMATO") or "").lower().startswith("v")
+# (9-dic, la persona: «en la página de Horizontal abajo deja un icono de ver más y metes estas intros, y la que
+# seleccione le aplicas la intro; esto aplica para todos los horizontales») Las 10 intros «de composición»
+# (intro_fotos.py: polaroids, mosaico, abanico…): la intro se hace con las 8 fotos del evento como UN clip que va
+# encima de ellas (hacer_intro_clip). Solo en horizontal: en 9:16 sale la «zoom» de siempre.
+INTRO_CLIP = None
+try:
+    import intro_fotos as _intro_fotos
+    if _intro_fotos.es(INTRO_TIPO):
+        if VERTICAL:
+            INTRO_TIPO, INTRO_ZOOM, INTRO_FUSION, INTRO_CORTES = "zoom", True, True, list(INTROS["zoom"])
+        else:
+            INTRO_CLIP = INTRO_TIPO
+            INTRO_CORTES = _intro_fotos.cortes(INTRO_CLIP)
+except Exception:
+    pass
 # (1.9.1, la persona: «si escojo plantillas, igual armas con lo de video en horizontal adaptado a vertical para llenar
 # las plantillas; pule más eso y en los videos largos hazlo mejor») Su XV 2026-11-15 no tenia ni un video vertical: las
 # plantillas 9:16 salieron con 2-3 tomas de dron y los verticales no se podian armar. En 9:16 entran tambien los
@@ -939,6 +989,58 @@ def _es_posado(v):
     return _POSADO[clave]
 
 
+# (8-dic noche, mejora 31, VISTO con la nota del plan del 1 min de la boda 27-nov: 9 de los 20 planos de la fiesta eran
+# discursos en la mesa —tomas largas, quietas, con los novios de frente—; en un tráiler con música no se oyen) un
+# DISCURSO (lo dice la IA: accion «hablan», o el texto de la escena) llena como mucho TOPE_DISCURSO de la FIESTA de
+# 1 y 3 min y pesa PESO_DISCURSO, igual que los posados. En 15/30 son momentos en vivo con su voz: sin tope.
+TOPE_DISCURSO = 0.2
+PESO_DISCURSO = 0.5
+_DISCURSO = {}
+_DISCURSO_RE = re.compile(r"discurso|micr[oó]fono|unas palabras|lee un|leen un|habla frente|habla ante|hablan frente",
+                          re.I)
+
+
+def _es_discurso(v):
+    clave = v.get("ruta") or id(v)
+    if clave not in _DISCURSO:
+        ia = v.get("ia") or {}
+        det = ia.get("detalle") or {}
+        try:
+            import mejoras
+            ok = mejoras.activa(31)
+        except Exception:
+            ok = True
+        if not ok or v.get("tipo") != "video":
+            _DISCURSO[clave] = False
+        elif det.get("accion"):
+            _DISCURSO[clave] = det["accion"] == "hablan"
+        else:
+            _DISCURSO[clave] = bool(_DISCURSO_RE.search(str(ia.get("escena") or "") + " " + str(det.get("que_pasa") or "")))
+    return _DISCURSO[clave]
+
+
+def _clase_toma(v):
+    """«posado», «discurso» o None: las clases de toma de la ceremonia y la fiesta que tienen tope."""
+    if not v or v.get("tipo") != "video":
+        return None
+    if _es_posado(v):
+        return "posado"
+    if v.get("momento") == "FIESTA" and _es_discurso(v):
+        return "discurso"
+    return None
+
+
+def _clase_pieza(p):
+    it = p.get("item") or {}
+    if p.get("tipo") == "foto" or (p.get("momento") or it.get("momento")) not in MOMENTOS_GENTE:
+        return None
+    return _clase_toma(it)
+
+
+def _topes_clase(n, largo):
+    return {"posado": int(math.ceil(n * TOPE_POSADO)), "discurso": n if largo else int(math.ceil(n * TOPE_DISCURSO))}
+
+
 def _es_decoracion(v):
     """(6-dic) La toma es de decoración sin gente (analizar_material.es_decoracion: la misma cuenta del reparto del día).
     El módulo se carga UNA vez (_modulo lo vuelve a ejecutar entero en cada llamada: el plan tardaba minutos) y cada
@@ -1060,6 +1162,8 @@ PREPARATIVOS_VISTOS = r"maquill|peina|peinad|vistiendo|se viste|se pone el vesti
 # a menos de ENTRE_MIN)
 PREPARATIVOS_DUDOSOS = r"arregl|ajust|revisa su vestido"
 ENTRE_MIN = 20
+RODEADA_MIN = 10            # (9-dic) Planificador._rodeada_en_su_camara: las tomas de la misma cámara a menos de esto
+RODEADA_TOMAS = 3           # y cuántas se miran a cada lado
 
 
 def _sin_acentos(t):
@@ -1111,6 +1215,7 @@ class Planificador:
         # maquilla, la peinan, se viste) la toma es de los preparativos. (1.9.1) Si solo se arregla o ajusta el
         # vestido, cuenta solo si la hora no la deja en medio de otro momento; y lo que un armado anterior ya habia
         # pasado asi a preparativos (queda guardado en el analisis) vuelve a su momento
+        rodeadas = []
         for i in validos + fotos:
             ia = i.get("ia") or {}
             if i.get("tramos") or ia.get("momento") != "MAQUILLAJE":
@@ -1124,7 +1229,16 @@ class Planificador:
                 continue
             if i.get("momento") != "MAQUILLAJE" and (clara or (re.search(PREPARATIVOS_DUDOSOS, escena)
                                                               and not self._momento_vecinas(i, validos))):
+                if clara and self._rodeada_en_su_camara(i, validos):
+                    rodeadas.append(i)           # (9-dic) su misma cámara grabó ESE momento justo antes y después
+                    continue
                 i["momento"], i["por"] = "MAQUILLAJE", "ia (preparativos que se ven)"
+        if rodeadas:
+            print("%d toma%s que la IA leyó como preparativos se queda%s en su momento (su cámara grabó ese momento "
+                  "justo antes y después): %s." % (
+                      len(rodeadas), "" if len(rodeadas) == 1 else "s", "" if len(rodeadas) == 1 else "n",
+                      ", ".join("%s en %s" % (os.path.basename(x.get("ruta") or x.get("nombre") or "")[:22].strip(),
+                                              x.get("momento")) for x in rodeadas[:4])))
         # (1.8.7, NUESTRA BODA: la recepcion en casa, el pastel y el primer baile —la IA vio «fiesta» en 25 tomas—
         # quedaron como IGLESIA por el orden del dia y el capitulo de la ceremonia tenia 8 min del mismo cuarto)
         # Cuando TERMINA la ceremonia (la ultima toma de video que la IA vio como iglesia, con 10 min de margen), lo que
@@ -1218,6 +1332,16 @@ class Planificador:
         # y en la que SE VE a la gente (la IA de caras encontro personas en la mitad de sus tomas o mas, y la de vista
         # no las dio por inutiles) se mide contra LO SUYO. El celular de noche del 16-nov (gente como manchas: sin
         # caras) sigue midiendose contra la mejor.
+        # (8-dic noche, boda del 27-nov, MEDIDO: el iPhone que grabó los verticales tiene enfoque típico 20 y la cámara
+        # de los horizontales 37,2: 28 de 36 verticales caían por «desenfocados» y a las plantillas verticales —que
+        # solo llevan tomas verticales— les quedaban 14 tomas) En formato vertical, lo vertical se mide contra la
+        # mejor cámara que grabó EN VERTICAL (vista): compiten entre ellas, no con la cámara de cine
+        vert = {}
+        for v in vids:
+            if v["tipo"] != "dron" and not v.get("horizontal", True):
+                vert.setdefault(self._camara(v), []).extend((v.get("vista") or {}).get("nit") or [])
+        tv = [_mediana(x) for x in vert.values() if len(x) >= 60] or [_mediana(x) for x in vert.values() if x]
+        self._ref_vertical = max(tv) if tv else 0.0
         self._ref_camara = {}
         total = sum(len(x) for x in por.values())
         for k, x in por.items():
@@ -1233,6 +1357,30 @@ class Planificador:
                 self._ref_camara[k] = propio
         return mejor
 
+    def bien_vista(self, v):
+        """(8-dic tarde) ¿La IA vio esta toma bonita y con los novios / la festejada? (RESCATE_*): su enfoque bajo es
+        de la luz (noche, bengalas, ventana), no de estar desenfocada."""
+        if v.get("tipo") != "video":
+            return False
+        ia = v.get("ia") or {}
+        det = ia.get("detalle") or {}
+        if det.get("ia") == "12B":               # la IA grande la vio de principio a fin: manda ella
+            if det.get("mala") or det.get("sirve") is False:
+                return False
+            cs = [c for c in det.get("cuadros") or () if len(c) == 2]
+            if det.get("quien") in RESCATE_QUIEN and cs and sum(
+                    1 for c in cs if c[1] == "bien") >= RESCATE_CUADROS * len(cs):
+                return True
+        try:
+            if ia.get("util") is False or float(ia.get("belleza") or 0) < RESCATE_BELLEZA:
+                return False
+            tm = v.get("ia_tomas") or {}
+            fest = max([float(x) for x in tm.get("festejada") or () if isinstance(x, (int, float))] or [0.0])
+            clave = max([float(c[2]) for c in tm.get("clave") or () if len(c) == 3] or [0.0])
+        except (TypeError, ValueError):
+            return False
+        return fest >= RESCATE_FESTEJADA and (bool(v.get("caras")) or clave >= RESCATE_CLAVE)
+
     def vista(self, v):
         """([(a, b)] tramos que NO se usan, [factor 0-1 de cada medio segundo]) por lo que se ve en la toma:
         desenfocada o movida, luces reventadas, camara barriendo, temblor fuerte, a oscuras o ladeada / al piso."""
@@ -1247,6 +1395,8 @@ class Planificador:
         tem, col = v.get("temblor") or [], v.get("color") or []
         dron = v["tipo"] == "dron"
         ref_ev = (self._ref_camara.get(self._camara(v)) or self._ref_evento) if not dron else 0.0
+        if VERTICAL and not dron and not v.get("horizontal", True) and 0 < getattr(self, "_ref_vertical", 0.0) < ref_ev:
+            ref_ev = self._ref_vertical              # lo vertical, contra la mejor cámara que grabó en vertical
         baile = not dron and bool(BAILE_IA & set((v.get("ia") or {}).get("etiquetas") or ()))
         p_max, t_max = (BARRIDO_BAILE, TEMBLOR_BAILE) if baile else (BARRIDO_MAX, TEMBLOR_MAX)
         abs_min = FOCO_ABS_VERTICAL if (not VERTICAL and not v.get("horizontal", True)) else FOCO_ABS_MIN
@@ -1270,13 +1420,35 @@ class Planificador:
                     for i in range(max(0, int((x[0] - paso / 2.0) / PASO_CALIDAD)),
                                    int(math.ceil((x[0] + paso / 2.0) / PASO_CALIDAD))):
                         ia_malo.add(i)
-        if not dron and not v.get("forzada"):
+        # (8-dic noche, «elimina las IA pequeñas») lo que la IA GRANDE ya revisó cuadro por cuadro no lo tira CLIP
+        if not dron and not v.get("forzada") and (v.get("ia") or {}).get("instantes_con") != "gemma-4-12b":
             try:                                 # (3-dic) al piso o al techo segun CLIP: ±1 s (las huellas van cada 2 s)
                 for t in self.piso_clip(v):
                     for i in range(max(0, int((t - 1.0) / PASO_CALIDAD)), int(math.ceil((t + 1.0) / PASO_CALIDAD))):
                         ia_malo.add(i)
             except Exception:
                 pass
+        punta_ini, punta_fin = set(), set()          # (8-dic tarde) el arranque / el final que la IA vio malos
+        toda_mala = False                            # la IA vio la toma mala de principio a fin (4 de 6 cuadros)
+        det_malo = {}                                # medio segundo -> motivo, por un cuadro malo a media toma
+        det = (v.get("ia") or {}).get("detalle") or {}
+        if det and not dron and not v.get("forzada") and nit:
+            tope_s = DETALLE_PUNTA_PARTE * len(nit) * PASO_CALIDAD
+            if det.get("inicio") is False:
+                seg = min(float(det.get("ini_s") or DETALLE_INICIO_S), tope_s)
+                punta_ini = set(range(0, int(math.ceil(seg / PASO_CALIDAD))))
+            if det.get("final") is False:
+                seg = min(float(det.get("fin_s") or DETALLE_FINAL_S), tope_s)
+                punta_fin = set(range(max(0, len(nit) - int(math.ceil(seg / PASO_CALIDAD))), len(nit)))
+            ia12 = det.get("ia") == "12B"
+            toda_mala = bool(det.get("mala")) and (ia12 or not self.bien_vista(v))
+            cs = [c for c in det.get("cuadros") or () if len(c) == 2]
+            if ia12 and len(cs) >= 6:                # un cuadro malo a media toma (las puntas ya van arriba)
+                for c in cs[1:-1]:
+                    if c[1] != "bien":
+                        for i in range(max(0, int((float(c[0]) - DETALLE_CUADRO_S) / PASO_CALIDAD)),
+                                       min(len(nit), int(math.ceil((float(c[0]) + DETALLE_CUADRO_S) / PASO_CALIDAD)))):
+                            det_malo[i] = DETALLE_MOTIVO.get(c[1], "al piso o sin gente")
         motivos = collections.Counter()
         malo, factor, por = [], [], []               # por: el motivo de cada medio segundo malo («» = bueno)
         sin_querer = set() if dron else _sin_querer(nit, [c[0] for c in col], pan, tem)
@@ -1285,6 +1457,10 @@ class Planificador:
         # y con la cámara quieta (una toma movida también tiene una zona «nítida»: VISTO en la 049 de la boda, el piso
         # barrido, zona 3,2 × el cuadro), el enfoque se mide por la zona más nítida / NITZ_RAZON
         rescate_foco = bool(nitz) and not dron and bool(v.get("caras"))
+        rescate_ia = not dron and self.bien_vista(v)     # (8-dic tarde) bonita y con los novios: no cae por enfoque
+        rescatados = set()
+        if rescate_ia:       # de noche o con bengalas el enfoque «busca» siempre: de lo hecho sin querer, solo los tirones
+            sin_querer = _sin_querer([1.0] * len(nit), [c[0] for c in col], pan, tem)
         for i in range(len(nit)):
             q = quem[i] if i < len(quem) else 0.0
             p = math.hypot(pan[i][0], pan[i][1]) if i < len(pan) else 0.0
@@ -1301,14 +1477,21 @@ class Planificador:
             # menos de la mitad de lo que tiene 2 s antes y despues
             cerca = max(nit[max(0, i - 4):i + 5])
             tiron = cerca > 0 and nit[i] < ENFOQUE_CAIDA * cerca and cerca >= 0.4 * ref
-            m = (foco < FOCO_MIN or foco_ev < abs_min or q >= QUEMADO_MAX or p > p_max or t > t_max
+            desenf = foco < FOCO_MIN or foco_ev < abs_min
+            if desenf and rescate_ia and foco_ev >= RESCATE_FOCO:
+                desenf = False
+                rescatados.add(i)
+            m = (desenf or q >= QUEMADO_MAX or p > p_max or t > t_max
                  or luz < OSCURA_MAX or torcida or tiron or i in ia_malo or i in sin_querer
+                 or i in punta_ini or i in punta_fin or toda_mala or i in det_malo
                  or (dron and (foco < FOCO_DRON or p > BARRIDO_DRON)))
             if m and v.get("forzada") and i not in ia_malo:
                 m = False        # (18-nov) «Úsala de todos modos»: la persona la vio y la quiere; solo manda lo que vio la IA
             mot = ""
             if m:                # (3-dic) el motivo, para el veredicto de la toma en la pantalla de trabajo
-                mot = ("al piso o sin gente" if i in ia_malo else "ladeada" if torcida else "oscura" if luz < OSCURA_MAX
+                mot = ("al piso o sin gente" if i in ia_malo else "mala de principio a fin" if toda_mala
+                       else det_malo[i] if i in det_malo else "arranque malo" if i in punta_ini
+                       else "final malo" if i in punta_fin else "ladeada" if torcida else "oscura" if luz < OSCURA_MAX
                        else "luces reventadas" if q >= QUEMADO_MAX else "movida" if p > p_max or t > t_max
                        else "grabada sin querer" if i in sin_querer else "desenfocada")
                 motivos[mot] += 1
@@ -1320,6 +1503,8 @@ class Planificador:
                 fq = 1.0 - 0.65 * _lim((q - QUEMADO_SUAVE) / (QUEMADO_MAX - QUEMADO_SUAVE), 0.0, 1.0)
                 ff = _lim(foco / 0.6, 0.4, 1.0) * _lim(0.6 + 0.4 * (foco_ev - abs_min) / (FOCO_ABS_BIEN - abs_min),
                                                        0.6, 1.0)
+                if i in rescatados:
+                    ff = max(ff, RESCATE_FACTOR)
                 fp = 1.0 - 0.4 * _lim((p - 3.0) / (p_max - 3.0), 0.0, 1.0)
                 ft = 1.0 - PESO_TEMBLOR * _lim((t - 0.5) / (t_max - 0.5), 0.0, 1.0)     # (1.5.7) firme gana
                 factor.append(fq * ff * fp * ft)
@@ -1885,14 +2070,21 @@ class Planificador:
             todas = self.huellas_version = []
         tope = getattr(self, "sujeto_max", SUJETO_MAX_DEFECTO)
         total_f = sum(p["dur_f"] for p in piezas) or 1
+        # (8-dic noche, VISTO con la nota del plan del 1 min de la boda 27-nov: tras el reparto —que topa posados—
+        # este cambio «por otro que se ve distinto» metía discursos en la mesa: 9 de los 20 planos de la fiesta) lo
+        # que pasa del tope de su clase (posado, discurso) se cambia aquí por otra toma del momento que no lo sea
+        topes_c = _topes_clase(len(piezas), self.es_largo())
+        van_c = {}
         for k, p in enumerate(piezas):
             h = self.clip_pieza(p)
             cerca = prev[-VARIEDAD_VENTANA:]
+            clase = _clase_pieza(p)
+            sobra_posa = bool(clase) and van_c.get(clase, 0) >= topes_c[clase] and not self._protegida(p)
             # (1.9.28, VISTO en el de 15 min de la boda 14-nov: el vestido colgado ~18 veces en los primeros 4,5 min, 9
             # clips distintos que se ven igual) ademas de los de al lado, el MISMO sujeto en toda la version: tope
             iguales = [o for o in todas if float(h @ o) >= VARIEDAD_SUJETO_CLIP] if h is not None else []
-            if h is not None and not self._protegida(p) and (
-                    (cerca and max(float(h @ o) for o in cerca) >= VARIEDAD_CLIP) or len(iguales) >= tope):
+            if sobra_posa or (h is not None and not self._protegida(p) and (
+                    (cerca and max(float(h @ o) for o in cerca) >= VARIEDAD_CLIP) or len(iguales) >= tope)):
                 cerca = cerca + iguales[-8:]
                 nueva = None
                 # primero lo otro (foto <-> video); (1.9.34) en 15/30 primero otra TOMA (el video del evento, no fotos)
@@ -1907,6 +2099,13 @@ class Planificador:
                 # (6-dic, VISTO en la hoja de 1 min: el plano cambiado «por otro que se ve distinto» era otra parte de la
                 # toma de al lado = dos planos seguidos de la misma toma) ni la de antes ni la de después
                 lado = {(q.get("item") or {}).get("ruta") for q in piezas[max(0, k - 1):k + 2] if q is not p}
+                # el reemplazo no puede ser de una clase que ya llenó su tope (ni de la que sobra)
+                hay_c = {}
+                for q in piezas:
+                    if q is not p and _clase_pieza(q):
+                        hay_c[_clase_pieza(q)] = hay_c.get(_clase_pieza(q), 0) + 1
+                llenas = {c for c in topes_c if hay_c.get(c, 0) >= topes_c[c]} | ({clase} if sobra_posa else set())
+                sin_posados = (lambda v_, _ll=llenas: _clase_toma(v_) in _ll) if llenas else False
                 for foto in orden_f:
                     if foto and foto_max_s and p["dur_f"] > foto_max_s * self.fps:
                         continue
@@ -1914,7 +2113,7 @@ class Planificador:
                     # sujeto; con gente no (en la fiesta todo el baile se parece: quedaria pura decoracion)
                     nueva = self.cobertura(p.get("momento"), p.get("orden"), None, p["dur_f"], foto=foto, evitar=cerca,
                                            sin=lado, sujeto=iguales if len(iguales) >= tope and self._sin_gente(p)
-                                           else None, lleno=(todas, tope))
+                                           else None, lleno=(todas, tope), sin_posados=sin_posados)
                     if nueva is not None:
                         break
                 if nueva is not None:
@@ -1923,6 +2122,9 @@ class Planificador:
                     piezas[k] = nueva
                     h = self.clip_pieza(nueva)
                     n += 1
+                    clase = _clase_pieza(nueva)
+            if clase:
+                van_c[clase] = van_c.get(clase, 0) + 1
             if h is not None:
                 prev.append(h)
                 todas.append(h)
@@ -2052,7 +2254,8 @@ class Planificador:
                     self.usos[ruta] -= 1
                 return
 
-    def cobertura(self, momento, hora, ref, dur_f, foto=True, evitar=None, sin=(), sujeto=None, lleno=None):
+    def cobertura(self, momento, hora, ref, dur_f, foto=True, evitar=None, sin=(), sujeto=None, lleno=None,
+                  sin_posados=False):
         """(30-nov, la persona: «que las tomas del video se acompañen con las fotos de ese momento relacionado» en los
         de 15 y 30, «con la voz original o tomas largas donde hay audio») Una pieza de ESE momento para ir bajo una voz:
         la foto (foto=True) o el tramo libre de otra toma mas cercano en la hora, y entre los cercanos el que mas se
@@ -2110,6 +2313,8 @@ class Planificador:
         mejor = None
         for v in self.vids:
             if v["tipo"] != "video" or not self.puede_usar(v) or v["ruta"] in sin:
+                continue
+            if sin_posados and (sin_posados(v) if callable(sin_posados) else _es_posado(v)):
                 continue
             # (6-dic, VISTO en la hoja de 1 min de la boda 14-nov: 4 planos de la FIESTA cambiados «por otros del momento»
             # eran de la ceremonia y del maquillaje) libres() solo filtra el momento en las tomas partidas en tramos
@@ -3296,11 +3501,13 @@ class Planificador:
         de_gente = len(momentos) == 1 and momentos[0] in MOMENTOS_GENTE
         deco = [de_gente and v["tipo"] == "video" and _es_decoracion(v) for v, _ls in cand]
         posa = [de_gente and v["tipo"] == "video" and not d and _es_posado(v) for (v, _ls), d in zip(cand, deco)]
+        charla = [momentos == ["FIESTA"] and not self.es_largo() and v["tipo"] == "video" and not d and not q
+                  and _es_discurso(v) for (v, _ls), d, q in zip(cand, deco, posa)]
         pesos, topes = [], []
-        for (v, ls), es_deco, es_posa in zip(cand, deco, posa):
+        for (v, ls), es_deco, es_posa, es_charla in zip(cand, deco, posa, charla):
             largo = sum(b - a for a, b in ls)
             peso = largo * (0.2 + self.puntaje(v, 0, v["dur"])) * (PESO_DECO if es_deco else 1.0) * \
-                (PESO_POSADO if es_posa else 1.0)
+                (PESO_POSADO if es_posa else 1.0) * (PESO_DISCURSO if es_charla else 1.0)
             peso *= peso_formato(v)              # (18-nov) lo vertical en el horizontal (1.9.1: y al reves), si falta
             if v["ruta"] in (getattr(self, "otras_plantillas", None) or ()):
                 peso *= 0.2                      # (1.8.7) ya salio en otra plantilla: solo si no hay otra cosa
@@ -3349,9 +3556,18 @@ class Planificador:
         if any(posa):
             de_deco = min(tope_deco, sum(t for t, d in zip(topes, deco) if d))     # lo que la decoración llena
             tope_posa = max(int(math.ceil(len(cortes) * TOPE_POSADO)), len(cortes) - del_momento - de_deco)
+        tope_charla = len(cortes)                # (mejora 31) los discursos de la fiesta de 1 y 3 min
+        if any(charla):
+            sin_charla = sum(t for t, d, q, c in zip(topes, deco, posa, charla) if not d and not q and not c)
+            tope_charla = max(int(math.ceil(len(cortes) * TOPE_DISCURSO)), len(cortes) - sin_charla)
+        if os.environ.get("TRAILER_DIAG_ZONA"):
+            print("   zona %s: %d cortes, %d candidatas (%d posan, %d decoración, %d discursos), caben %d del momento; "
+                  "tope posados %d, decoración %d, discursos %d" % (
+                      momentos, len(cortes), len(cand), sum(posa), sum(deco), sum(charla), del_momento, tope_posa,
+                      tope_deco, tope_charla))
 
         def repartir(topes):
-            cuenta, en_grupo, en_esc, en_deco, en_posa = [0] * len(cand), {}, {}, [0], [0]
+            cuenta, en_grupo, en_esc, en_deco, en_posa, en_charla = [0] * len(cand), {}, {}, [0], [0], [0]
             if total <= 0:
                 return cuenta
             ideal = [len(cortes) * p / total for p in pesos]
@@ -3363,12 +3579,15 @@ class Planificador:
                     n = min(n, tope_deco - en_deco[0])
                 if posa[i]:
                     n = min(n, tope_posa - en_posa[0])
+                if charla[i]:
+                    n = min(n, tope_charla - en_charla[0])
                 if n > 0:
                     cuenta[i] = n
                     en_grupo[grupo[i]] = en_grupo.get(grupo[i], 0) + n
                     en_esc[escena[i]] = en_esc.get(escena[i], 0) + n
                     en_deco[0] += n if deco[i] else 0
                     en_posa[0] += n if posa[i] else 0
+                    en_charla[0] += n if charla[i] else 0
             # lo que falta, a las de mas peso primero (antes: por la parte decimal, que con tope por toma dejaba fuera
             # a las mejores)
             falta = len(cortes) - sum(cuenta)
@@ -3377,10 +3596,12 @@ class Planificador:
                 for i in orden:
                     if falta > 0 and cuenta[i] < topes[i] and en_grupo.get(grupo[i], 0) < tope_de[grupo[i]] and \
                             en_esc.get(escena[i], 0) < tope_escena and not (deco[i] and en_deco[0] >= tope_deco) \
-                            and not (posa[i] and en_posa[0] >= tope_posa):
+                            and not (posa[i] and en_posa[0] >= tope_posa) \
+                            and not (charla[i] and en_charla[0] >= tope_charla):
                         cuenta[i] += 1
                         en_deco[0] += 1 if deco[i] else 0
                         en_posa[0] += 1 if posa[i] else 0
+                        en_charla[0] += 1 if charla[i] else 0
                         en_grupo[grupo[i]] = en_grupo.get(grupo[i], 0) + 1
                         en_esc[escena[i]] = en_esc.get(escena[i], 0) + 1
                         falta -= 1
@@ -3549,6 +3770,49 @@ class Planificador:
         return piezas, reusos
 
     @staticmethod
+    def _rodeada_en_su_camara(i, todos, minutos=RODEADA_MIN, cuantas=RODEADA_TOMAS):
+        """(9-dic, VISTO en la boda 27-nov: el photo booth de la fiesta —invitadas probándose sombreros con la novia, a
+        las 21:24— lo leyó la IA como «Maquillaje y peinado de la novia» y pasó al capítulo de preparativos) True si la
+        MISMA cámara (prefijo del nombre original: su orden no depende de que el reloj esté en hora) grabó, entre sus
+        `cuantas` tomas de antes y sus `cuantas` de después a menos de `minutos`, algo que la IA VIO como el momento que
+        le da la hora a esta toma, a los dos lados, y ninguna de ellas es de preparativos claros. Con la cámara
+        de reloj corrido de 1.8.7 (toda su tanda son preparativos) da False y la toma pasa a preparativos como antes."""
+        m = i.get("momento")
+        if not m or m == "MAQUILLAJE":
+            return False
+
+        def camara(o):
+            pref = re.match(r"[A-Za-z]+", o.get("nombre_original") or "")
+            return pref.group(0).upper() if pref else None
+        cam = camara(i)
+        try:
+            h = _hora(i)
+        except (KeyError, TypeError, ValueError):
+            return False
+        if not cam:
+            return False
+        lim = datetime.timedelta(minutes=minutos)
+        antes, despues = [], []
+        for o in todos:
+            if o is i or o.get("tipo") != i.get("tipo") or camara(o) != cam:
+                continue
+            try:
+                ho = _hora(o)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if h - lim <= ho < h:
+                antes.append((h - ho, o))
+            elif h < ho <= h + lim:
+                despues.append((ho - h, o))
+        lados = []
+        for lado in (antes, despues):
+            cerca = [o for _, o in sorted(lado, key=lambda x: x[0])[:cuantas]]
+            if any(re.search(PREPARATIVOS_VISTOS, _sin_acentos((o.get("ia") or {}).get("escena") or "")) for o in cerca):
+                return False
+            lados.append(any((o.get("ia") or {}).get("momento") == m for o in cerca))
+        return all(lados)
+
+    @staticmethod
     def _momento_vecinas(i, todos, minutos=ENTRE_MIN):
         """(1.9.1) El momento de las tomas que hay justo antes Y justo despues de esta por la hora (a menos de
         `minutos`, de cualquier camara; sin contar las que la IA paso a preparativos), si es uno solo; si no, None."""
@@ -3597,7 +3861,7 @@ class Planificador:
             if falta <= 0:
                 break
             v = p["item"]
-            sitio = tope_f - p["dur_f"]
+            sitio = (min(tope_f, int(ALARGAR_MUDA_S * fps)) if toma_muda(v) else tope_f) - p["dur_f"]
             if sitio < int(1.0 * fps):
                 continue
             a0, a1 = p["ini"], p["ini"] + p["dur_f"] / float(fps)
@@ -3789,7 +4053,7 @@ class Planificador:
                     break
         return movidos
 
-    def _fundir_seguidas(self, piezas, momentos=None):
+    def _fundir_seguidas(self, piezas, momentos=None, fundible=PIEZA_FUNDIBLE, tope_s=None):
         """(6-dic, VISTO en el de 1 min de la boda civil CC: la iglesia era el MISMO dron 8 veces seguidas —10,2 / 10,4 /
         10,4 / 12,0...: trozos repetidos y saltos de 0,2 s— y el maquillaje la 006 cuatro veces; la persona: «los
         cortes tampoco») Dos planos seguidos de la MISMA toma que separar no pudo apartar (el momento no tiene otra) se
@@ -3804,7 +4068,7 @@ class Planificador:
             if a["tipo"] == "foto" or b["tipo"] == "foto" or b["item"] is not v:
                 i += 1
                 continue
-            if (set(a) | set(b)) - PIEZA_FUNDIBLE:      # uno va en su instante (en vivo, con voz...): no se funden
+            if (set(a) | set(b)) - fundible:            # uno va en su instante (en vivo, con voz...): no se funden
                 if self._absorber_seguida(piezas, i, momentos):
                     fundidos += 1
                     i = max(1, i - 1)
@@ -3813,6 +4077,11 @@ class Planificador:
                 continue
             d = a["dur_f"] + b["dur_f"]
             l = d / fps
+            tope_l = min(tope_s or ALARGAR_LARGO_S, ALARGAR_MUDA_S) if self.es_largo() and toma_muda(v) else tope_s
+            if tope_l and l > tope_l:            # (8-dic) juntos pasarian del plano mas largo que se admite (una toma
+                # muda, ALARGAR_MUDA_S, la junte quien la junte: VISTO dos de 15 s de la misma hechos uno de 30)
+                i += 1
+                continue
             # lo que se ve de la toma: a 30 c/s en la linea de 24 va al 80 % (colocar, CONFORMAR_30_A_24) y la parte
             # que se ve va en el medio de [ini, ini + l]
             vf = float(v.get("fps") or 0)
@@ -3898,6 +4167,33 @@ class Planificador:
             fundidos += 1
         return fundidos
 
+    def orden_del_dia(self, piezas, momentos=None, fundir=True):
+        """(8-dic, la persona sobre Horizontal 3 y 4 —los videos de 15 y 30 min—: «sin cortes repetidos de la misma
+        toma o incoherencias») VISTO en el plan de la boda del 27-nov: al cambiar planos por variedad el nuevo se
+        quedaba en el sitio del viejo (la novia posando con el ramo de las 18:08 y la firma de las 18:43 antes de la
+        entrada de las 18:22) y la misma toma volvia dos planos despues (la 011, la 013 y la 017 del maquillaje). En
+        15/30 el capitulo queda OTRA VEZ en el orden del dia (lo que abre desde el aire sigue primero) y los planos de
+        la misma toma que quedan juntos pasan a ser UNO seguido (hasta ALARGAR_LARGO_S); lo que no se puede juntar se
+        aparta con dos planos de otras tomas. Devuelve (planos que cambiaron de sitio, planos juntados)."""
+        if len(piezas) < 3:
+            return 0, 0
+        cabeza = [piezas[0]] if piezas[0].get("dron_clave") or piezas[0].get("tipo") == "dron" else []
+        resto = piezas[len(cabeza):]
+        antes = [id(p) for p in resto]
+        resto.sort(key=lambda p: p["orden"])
+        movidos = sum(1 for a, p in zip(antes, resto) if a != id(p))
+        nuevas = cabeza + resto
+        juntados = 0
+        if fundir:
+            juntados = self._fundir_seguidas(nuevas, momentos, fundible=PIEZA_JUNTABLE, tope_s=ALARGAR_LARGO_S)
+        self.separar(nuevas, dos=True)
+        if fundir:
+            juntados += self._fundir_seguidas(nuevas, momentos, fundible=PIEZA_JUNTABLE, tope_s=ALARGAR_LARGO_S)
+            self.separar(nuevas, atras=True)
+        self.alternar_cerrados(nuevas)
+        piezas[:] = nuevas
+        return movidos, juntados
+
     def _absorber_seguida(self, piezas, i, momentos=None):
         """(6-dic, VISTO en el de 15 min de la boda 14-nov: la 048 4 s y enseguida 21,5 s en vivo de la misma toma; en
         el de la boda civil CC, cuatro asi) piezas[i - 1] y piezas[i] son de la misma toma y no se funden (una va en su
@@ -3915,6 +4211,8 @@ class Planificador:
             w = c["item"]
             c0, c1 = c["ini"], c["ini"] + c["dur_f"] / fps
             l = (c["dur_f"] + x["dur_f"]) / fps
+            if l > (ALARGAR_MUDA_S if toma_muda(w) else ALARGAR_LARGO_S) and l > c["dur_f"] / fps + 2.0:
+                continue                         # (8-dic noche) el vecino no se estira mas alla del plano mas largo
             propias = self.usados.setdefault(w["ruta"], [])
             otros = [u for u in propias if not (abs(u[0] - c0) < 1e-6 and abs(u[1] - c1) < 1e-6)]
             if not any(u0 <= c0 + 1e-6 and c0 + l <= u1 + 1e-6 for u0, u1 in restar(self.utiles(w, momentos), otros)):
@@ -4168,9 +4466,13 @@ def al_ritmo(piezas, z0, z1, golpes, fps, lo, compases=()):
     for p in piezas[:-1]:
         pos += p["dur_f"]
         bordes.append(pos)
-    minimo = max(6, int(lo * fps * 0.55))
+    minimo_z = max(6, int(lo * fps * 0.55))
     nuevos, prev, movidos = [], z0, 0
     for i, b in enumerate(bordes):
+        # (8-dic, «con el ritmo de la música») el mínimo era el de la zona (0,55 × su corte más corto: 2,2 s en 15 min y
+        # 2,75 en 30) y un plano del pachangón planeado en 2 s no podía acabar en su golpe: el corte se iba a
+        # «anterior + mínimo», fuera de ritmo, y corría los siguientes. El mínimo es el del plano (0,55 × lo planeado)
+        minimo = max(6, min(minimo_z, int(piezas[i]["dur_f"] * 0.55)))
         j = bisect.bisect_left(golpes, b)
         # (2-dic, la persona: «mejora el armado y más al ritmo de la música»; MEDIDO en el de 30 min de la boda 14-nov:
         # 178 de 220 cortes al golpe, los demás a más de 0,5 s y se quedaban fuera) hasta UN golpe de distancia (el
@@ -4421,6 +4723,36 @@ LARGO_ACORTAR_MIN_S = 30.0    # menos que esto no se acorta
 ACORTAR = {}
 
 
+def video_repetido(zonas, fps):
+    """(8-dic, la persona sobre Horizontal 3 y 4: «sin cortes repetidos de la misma toma») {capítulo: cuadros} de video
+    que REPITE en los capítulos de un plan de 15/30: el trozo de una toma que ya salió en otro plano (lo que se pisa) y
+    los planos de una toma que ya lleva MAX_USOS_TOMA. No cuentan el resumen (adelanto), los momentos en vivo, el
+    final ni el pachangón (tiene su propio tope). VISTO en el plan de 30 min de la boda del 27-nov, sin fotos: el
+    maquillaje (6,8 min grabados) llenaba 3:13 enseñando dos veces los mismos segundos de la 007, la 010, la 011 y
+    la 017; acortar_largos solo contaba fotos de relleno y no acortaba nada."""
+    fps_f = float(fps)
+    vistos, usos, out = {}, {}, {}
+    for nombre, _z0, _z1, piezas in sorted(zonas, key=lambda z: z[1]):
+        if nombre not in ZONAS:
+            continue
+        for p in piezas:
+            r = (p.get("item") or {}).get("ruta")
+            if not r or p.get("tipo") == "foto":
+                continue
+            a = float(p.get("ini") or 0.0)
+            b = a + p["dur_f"] / fps_f
+            if not (set(p) - PIEZA_MOVIBLE - {"ini_exacto", "vel", "estabilizar"}) and not p.get("fiesta_ritmo"):
+                pisa = sum(max(0.0, min(b, q1) - max(a, q0)) for q0, q1 in vistos.get(r, []))
+                if pisa >= 0.5:
+                    out[nombre] = out.get(nombre, 0) + int(min(b - a, pisa) * fps_f)
+                elif usos.get(r, 0) >= MAX_USOS_TOMA:
+                    out[nombre] = out.get(nombre, 0) + p["dur_f"]
+            if not p.get("fiesta_ritmo"):
+                usos[r] = usos.get(r, 0) + 1
+            vistos.setdefault(r, []).append((a, b))
+    return out
+
+
 def acortar_largos(planes, fps):
     """Mira el plan YA HECHO de cada versión de 15/30: las fotos de los capítulos que pasan de LARGO_FOTOS_OK son
     relleno porque no hubo video. (La cuenta previa del material no sirve: en la boda 14-nov daba 31:25 de video para
@@ -4436,14 +4768,21 @@ def acortar_largos(planes, fps):
             continue
         base = ver.get("seg_plantilla") or ver["seg"]
         de_mas, partes, quita = 0, [], {}
+        try:                                     # (8-dic) y el video que REPITE (sin fotos, el relleno es ese)
+            repite = video_repetido(zonas, fps)
+        except Exception:
+            repite = {}
         for nombre, z0, z1, piezas in zonas:
             if nombre not in ZONAS:
                 continue
             fotos = sum(p["dur_f"] for p in piezas if p.get("tipo") == "foto" and not p.get("final") and not p.get("heroe"))
-            sobra = max(0, fotos - int(LARGO_FOTOS_OK * (z1 - z0)))
+            sobra = max(0, fotos - int(LARGO_FOTOS_OK * (z1 - z0))) + repite.get(nombre, 0)
             de_mas += sobra
             quita[nombre] = sobra
-            partes.append("%s %s de fotos en %s" % (nombre, _min_seg(fotos / float(fps)), _min_seg((z1 - z0) / float(fps))))
+            partes.append("%s %s de fotos%s en %s" % (
+                nombre, _min_seg(fotos / float(fps)),
+                " y %s de video repetido" % _min_seg(repite[nombre] / float(fps)) if repite.get(nombre) else "",
+                _min_seg((z1 - z0) / float(fps))))
         if de_mas < LARGO_ACORTAR_MIN_S * fps:
             continue
         seg = max(int(base * LARGO_MIN_PARTE), min(int(base), LARGO_MIN_S), int(ver["seg"] - de_mas / float(fps)))
@@ -4451,7 +4790,7 @@ def acortar_largos(planes, fps):
             continue
         k = min(1.0, (ver["seg"] - seg) * fps / float(de_mas))       # con el piso, cada uno solo su parte
         largos = [(n, (z1 - z0) - int(quita.get(n, 0) * k)) for n, z0, z1, _p in sorted(zonas, key=lambda z: z[1])]
-        print("%s: %s de fotos de relleno (%s): el video dura %s en vez de %s, con más video y menos fotos." % (
+        print("%s: %s de relleno (%s): el video dura %s en vez de %s, con más video y menos fotos, sin repetir." % (
             ver["sufijo"], _min_seg(de_mas / float(fps)), ", ".join(partes), _min_seg(seg), _min_seg(base)))
         ACORTAR[ver["sufijo"]] = {"seg": seg, "zonas": largos, "tope": {n: l for n, l in largos if quita.get(n)}}
         cambio = True
@@ -4594,6 +4933,18 @@ def _es_vals(p):
 
 def _es_loca(p):
     it = p.get("item") or {}
+    # (8-dic noche, mejora 19: «3:56 de 5:00 se ven bailando» contaba la mesa y las fotos posadas) si la IA grande dijo
+    # en su campo cerrado qué hacen en la toma, eso manda: bailan o no (y no si quedó en duda contra las medidas)
+    det = (it.get("ia") or {}).get("detalle") or {}
+    if det.get("accion"):
+        try:
+            import mejoras
+            if mejoras.activa(19):
+                return det["accion"] == "bailan" and not det.get("duda")
+        except Exception:
+            pass
+    if it.get("tipo") == "video" and _es_posado(it):     # (8-dic noche) posar para la foto no es bailar
+        return False
     a = float(p.get("ini") or 0.0)
     b = a + p.get("dur_f", 0) / 24.0
     acc = [q for t, q in _acciones(it) if a - 1.0 <= t <= b + 1.0]
@@ -4615,6 +4966,11 @@ def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None):
             continue
         # solo tomas de la FIESTA (VISTO: la toma final del de 1 min salió del maquillaje)
         if v.get("momento") != "FIESTA" and not any(m == "FIESTA" for _, _, m in v.get("tramos") or []):
+            continue
+        # (8-dic noche, VISTO con la nota del plan del 1 min de la boda 27-nov: el final de la fiesta «tierno» cambiaba
+        # 5 planos por posados en el trono —sonríen y se abrazan para la foto—, 4 seguidos, con el tope de posados del
+        # reparto en 3) un posado no es un momento tierno ni de baile
+        if que != "vals" and _es_posado(v):
             continue
         if que == "vals":
             ts = [t for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or []) if str(k).lower() in ("vals", "primer baile")]
@@ -4704,6 +5060,8 @@ def fiesta_larga_de(plan, total_f, fps):
 
 def _es_tierno(p):
     it = p.get("item") or {}
+    if it.get("tipo") == "video" and _es_posado(it):     # (8-dic noche) la sonrisa a la cámara del posado no es ternura
+        return False
     a = float(p.get("ini") or 0.0)
     b = a + p.get("dur_f", 0) / 24.0
     if any(a - 1.0 <= t <= b + 1.0 and str(k).lower() in TIERNO_CLAVES
@@ -4802,12 +5160,33 @@ def _baile_libre(plan):
     return sorted(out, key=lambda x: -len(x[1]))
 
 
-def _corte_de_baile(plan, fuentes, d_f, ultimas):
+def _cerca_en_el_dia(fuentes, cerca):
+    """(8-dic noche) las tomas de baile, la más cercana a esa hora del día primero (sin hora, como estaban)."""
+    if cerca is None:
+        return fuentes
+    try:
+        return sorted(fuentes, key=lambda x: abs((_hora(x[0], 0.0) - cerca).total_seconds()))
+    except Exception:
+        return fuentes
+
+
+def _lejos_en_el_dia(v, cerca):
+    """(8-dic noche) a cuántos cuartos de hora está la toma de esa hora del día (0-4; sin hora, 0)."""
+    if cerca is None:
+        return 0
+    try:
+        return min(4, int(abs((_hora(v, 0.0) - cerca).total_seconds()) // 900))
+    except Exception:
+        return 0
+
+
+def _corte_de_baile(plan, fuentes, d_f, ultimas, cerca=None):
     """Un plano de d_f cuadros de baile: de la toma que baila que no esté entre las últimas, en un tramo útil (el
     criterio de los momentos en vivo: de noche con luces, la vista estricta casi no deja nada) sin lo ya usado,
     centrado en un segundo de baile. Las tomas se turnan (la menos usada primero). Pieza o None."""
     l = d_f / float(plan.fps)
-    for v, ts in sorted(fuentes, key=lambda x: plan.usos.get(x[0]["ruta"], 0)):
+    fuentes = _cerca_en_el_dia(fuentes, cerca)       # el orden se queda: entre las igual de usadas, la más cercana
+    for v, ts in sorted(fuentes, key=lambda x: (_lejos_en_el_dia(x[0], cerca), plan.usos.get(x[0]["ruta"], 0))):
         if v["ruta"] in ultimas:
             continue
         libres = restar(plan._tramos_vivo(v, ["FIESTA"]), plan.usados.get(v["ruta"], []))
@@ -4822,7 +5201,7 @@ def _corte_de_baile(plan, fuentes, d_f, ultimas):
                     return p
     # (VISTO en el XV 21-nov: cerca de los segundos marcados solo había 2:58 para 6:51) en una toma donde se baila, casi
     # toda es baile: cualquier parte libre de ella, la más cercana a su baile
-    for v, ts in sorted(fuentes, key=lambda x: plan.usos.get(x[0]["ruta"], 0)):
+    for v, ts in sorted(fuentes, key=lambda x: (_lejos_en_el_dia(x[0], cerca), plan.usos.get(x[0]["ruta"], 0))):
         if v["ruta"] in ultimas:
             continue
         for a, b in sorted(restar(plan._tramos_vivo(v, ["FIESTA"]), plan.usados.get(v["ruta"], [])),
@@ -4834,6 +5213,79 @@ def _corte_de_baile(plan, fuentes, d_f, ultimas):
                 p["fiesta_ritmo"] = True
                 return p
     return None
+
+
+def _fiesta_crece(plan, p, mas_f, fps, nuevas):
+    """(8-dic) El plano p del pachangón dura mas_f cuadros más si su toma sigue ahí: dentro de su tramo bueno, sin
+    llegar a otra parte usada de esa toma (ni a un plano suyo de más adelante) y sin pasar de FIESTA_PLANO_MAX_S."""
+    fps_f = float(fps)
+    v = p["item"]
+    a = float(p.get("ini") or 0.0)
+    b = a + p["dur_f"] / fps_f
+    if p.get("tipo") != "video" or p["dur_f"] + mas_f > int(FIESTA_PLANO_MAX_S * fps_f):
+        return False
+    fin = max([u1 for u0, u1 in plan._tramos_vivo(v, ["FIESTA"]) if u0 - 0.05 <= a and b <= u1 + 0.05] or [0.0])
+    fin = min(fin, float(v.get("dur") or 0.0) - 0.15)
+    otros = [float(q.get("ini") or 0.0) for q in nuevas if q is not p and q["item"] is v]
+    otros += [q0 for q0, _q1 in plan.usados.get(v["ruta"], [])]
+    for q0 in otros:
+        if q0 >= b - 0.05:
+            fin = min(fin, q0 - SEPARACION)
+    if b + mas_f / fps_f > fin + 1e-6:
+        return False
+    propias = plan.usados.get(v["ruta"]) or []
+    j = next((j for j, w in enumerate(propias) if abs(w[0] - a) < 0.05 and abs(w[1] - b) < 0.05), None)
+    p["dur_f"] += mas_f
+    if j is not None:
+        propias[j] = (a, a + p["dur_f"] / fps_f)
+    return True
+
+
+def _tapadas_fiesta(nuevas, con_tope=True):
+    """Las tomas que el pachangón no puede poner todavía: las de los últimos FIESTA_VUELVE_TRAS planos y (con_tope) las
+    que ya salieron FIESTA_USOS_MAX veces."""
+    cuenta = {}
+    for x in nuevas:
+        cuenta[x["item"]["ruta"]] = cuenta.get(x["item"]["ruta"], 0) + 1
+    return [x["item"]["ruta"] for x in nuevas[-FIESTA_VUELVE_TRAS:]] + [r for r, n in cuenta.items()
+                                                                       if con_tope and n >= FIESTA_USOS_MAX]
+
+
+def _escala_fiesta(plan, total_f, fps, tomas=()):
+    """(8-dic) Cuánto más largos van los planos del pachangón para que ninguna toma tenga que salir más de
+    FIESTA_USOS_MAX veces: 1 si las tomas de baile alcanzan; hasta lo que deja FIESTA_PLANO_MAX_S si son pocas (VISTO en
+    el de 30 min de la boda del 27-nov: 10 min de fiesta con 48 tomas = 208 planos de 2-4 s, la misma 17 veces)."""
+    todas = {v["ruta"]: v for v, _ts in _baile_libre(plan)}
+    todas.update({v["ruta"]: v for v in tomas})
+    medio = sum(FIESTA_CORTES_S) / float(len(FIESTA_CORTES_S))
+    tope = FIESTA_PLANO_MAX_S / max(FIESTA_CORTES_S)
+    largos = [[b - a for a, b in plan._tramos_vivo(v, ["FIESTA"])] for v in todas.values()]
+    escala = 1.0
+    while escala < tope - 1e-6:                 # la menor con la que alcanza: cada toma da los planos que le caben
+        l = medio * escala                       # (hasta FIESTA_USOS_MAX), no los que pediría una toma larga
+        cabe = sum(min(FIESTA_USOS_MAX, sum(int((x + SEPARACION) // (l + SEPARACION)) for x in ls)) for ls in largos)
+        if cabe * l >= total_f / float(fps) * 1.1:
+            break
+        escala += 0.1
+    return min(tope, round(escala, 1))
+
+
+def _otro_de_baile(plan, fuentes, d_f, nuevas, fps):
+    """(8-dic, la persona sobre Horizontal 3 y 4: «sin cortes repetidos de la misma toma») VISTO en el plan de la boda
+    del 27-nov: con pocas tomas de baile el pachangón volvía 16 veces a la del pastel y 16 a la mesa (A-B-A-B al
+    agotarse las demás; en el de 30 min, tres veces la misma toma tras un corte). El plano que sigue es de una toma
+    que no salió en los últimos FIESTA_VUELVE_TRAS planos ni lleva ya FIESTA_USOS_MAX; si no hay, el plano de antes
+    DURA MÁS (menos cortes, no más de lo mismo; al_ritmo lleva luego cada corte al golpe); y solo si tampoco, como
+    antes (la que no esté entre las dos últimas). Devuelve (pieza o None, creció el de antes)."""
+    q = _corte_de_baile(plan, fuentes, d_f, _tapadas_fiesta(nuevas))
+    if q is not None:
+        return q, False
+    if nuevas and _fiesta_crece(plan, nuevas[-1], d_f, fps, nuevas):
+        return None, True
+    q = _corte_de_baile(plan, fuentes, d_f, _tapadas_fiesta(nuevas, False))      # aunque pase su tope, lejos
+    if q is not None:
+        return q, False
+    return _corte_de_baile(plan, fuentes, d_f, [x["item"]["ruta"] for x in nuevas[-2:]]), False
 
 
 def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
@@ -4866,25 +5318,82 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
                                        if not (abs(x - a) < 0.05 and abs(y - b) < 0.05)]
             plan.usos[it["ruta"]] = max(0, plan.usos.get(it["ruta"], 0) - 1)
     nuevas, t, j, ultimas = [], 0, 0, []
+    escala = _escala_fiesta(plan, total, fps, [p["item"] for p in viejo if p.get("tipo") == "video"])
+    if escala > 1.0:
+        print("La fiesta al ritmo: pocas tomas de baile para %s: los planos duran %.1f veces más (menos cortes, no "
+              "más de lo mismo)." % (_min_seg(total / float(fps)), escala))
     # (3-dic, VISTO en el XV 21-nov: los dos bailes en vivo de 130 y 268 s llenaban el final) primero se cortan las
     # MISMAS tomas que ya estaban: planos de 2-4 s alternando entre ellas (como multicámara, cada una sigue su tiempo)
+    viejo_v = [p for p in viejo if p.get("tipo") == "video" and p["dur_f"] >= 2 * fps]
+    try:
+        ventana = int(os.environ.get("TRAILER_FIESTA_VENTANA", FIESTA_VENTANA))
+    except ValueError:
+        ventana = FIESTA_VENTANA
+    if ventana > 0:
+        try:
+            viejo_v.sort(key=lambda p: p["orden"])       # en el orden del día: la ventana avanza por la noche
+        except Exception:
+            ventana = 0
     fuentes_v = [[p["item"], float(p.get("ini") or 0.0), float(p.get("ini") or 0.0) + p["dur_f"] / float(fps)]
-                 for p in viejo if p.get("tipo") == "video" and p["dur_f"] >= 2 * fps]
+                 for p in viejo_v]
     if sum(b - a for _, a, b in fuentes_v) * fps >= total * 0.8:
         plan.usados, plan.usos = guardado        # siguen usadas las mismas partes: nada se suelta
         k, ultima, extra = 0, None, None
         while total - t >= int(1.5 * fps):
-            d = min(int(FIESTA_CORTES_S[j % len(FIESTA_CORTES_S)] * fps), total - t)
+            d = min(int(FIESTA_CORTES_S[j % len(FIESTA_CORTES_S)] * escala * fps), total - t)
             j += 1
             l = d / float(fps)
-            orden_f = sorted(range(len(fuentes_v)), key=lambda i: (i == ultima, (i - k) % len(fuentes_v)))
-            i = next((i for i in orden_f if fuentes_v[i][2] - fuentes_v[i][1] >= l), None)
+            n_f, lo = len(fuentes_v), 0
+            if 0 < ventana < n_f:                    # (8-dic noche) solo las vecinas en el día; avanza con el tiempo
+                lo = min(n_f - ventana, int(t / float(total) * (n_f - ventana + 1)))
+                en_ventana = range(lo, lo + ventana)
+            else:
+                en_ventana = range(n_f)
+            orden_f = sorted(en_ventana, key=lambda i: (i == ultima, (i - k) % n_f))
+            cerca = viejo_v[min(n_f - 1, lo + ventana // 2)].get("orden") if 0 < ventana < n_f else None
+            tapadas = _tapadas_fiesta(nuevas)        # (8-dic) sin ida y vuelta ni la misma toma muchas veces
+            i = next((i for i in orden_f if fuentes_v[i][2] - fuentes_v[i][1] >= l
+                      and fuentes_v[i][0]["ruta"] not in tapadas), None)
+            if i is None:                            # ninguna de las de antes puede volver todavía: otra toma de
+                if extra is None:                    # baile; si no hay, el plano de antes dura más; si no, como antes
+                    extra = _baile_libre(plan)
+                q = _corte_de_baile(plan, extra, d, tapadas, cerca)
+                if q is not None:
+                    nuevas.append(q)
+                    ultima = None
+                    t += d
+                    continue
+                if nuevas and _fiesta_crece(plan, nuevas[-1], d, fps, nuevas):
+                    if ultima is not None:
+                        x_u = nuevas[-1]
+                        fuentes_v[ultima][1] = max(fuentes_v[ultima][1],
+                                                   float(x_u["ini"]) + x_u["dur_f"] / float(fps) + 0.5)
+                    t += d
+                    continue
+                lejos = _tapadas_fiesta(nuevas, False)           # aunque pase su tope, que no acabe de salir
+                i = next((i for i in orden_f if fuentes_v[i][2] - fuentes_v[i][1] >= l
+                          and fuentes_v[i][0]["ruta"] not in lejos), None)
+                if i is None:
+                    q = _corte_de_baile(plan, extra, d, lejos, cerca)
+                    if q is not None:
+                        nuevas.append(q)
+                        ultima = None
+                        t += d
+                        continue
+                    r_ult = nuevas[-1]["item"]["ruta"] if nuevas else None
+                    i = next((i for i in orden_f if fuentes_v[i][2] - fuentes_v[i][1] >= l
+                              and fuentes_v[i][0]["ruta"] != r_ult), None)
+                    if i is None:
+                        i = next((i for i in orden_f if fuentes_v[i][2] - fuentes_v[i][1] >= l), None)
+                    if i is None and len(orden_f) < n_f:     # la ventana se quedó sin largo: la más cercana en el día
+                        i = next((i for i in sorted(range(n_f), key=lambda i: abs(i - lo - ventana // 2))
+                                  if fuentes_v[i][2] - fuentes_v[i][1] >= l and fuentes_v[i][0]["ruta"] != r_ult), None)
             if i is None:
                 break
             if i == ultima:                      # solo queda la misma: antes, un plano de otra toma de baile
                 if extra is None:
                     extra = _baile_libre(plan)
-                q = _corte_de_baile(plan, extra, d, [fuentes_v[i][0]["ruta"]])
+                q = _corte_de_baile(plan, extra, d, [fuentes_v[i][0]["ruta"]], cerca)
                 if q is not None:
                     nuevas.append(q)
                     ultima = None
@@ -4902,9 +5411,12 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
             # antes (cada uno crece hasta 0,5 s: su toma sigue ahí)
             fuentes = _baile_libre(plan)
             while total - t >= int(1.5 * fps):
-                d = min(int(FIESTA_CORTES_S[j % len(FIESTA_CORTES_S)] * fps), total - t)
+                d = min(int(FIESTA_CORTES_S[j % len(FIESTA_CORTES_S)] * escala * fps), total - t)
                 j += 1
-                q = _corte_de_baile(plan, fuentes, d, [x["item"]["ruta"] for x in nuevas[-2:]])
+                q, crecio = _otro_de_baile(plan, fuentes, d, nuevas, fps)
+                if crecio:
+                    t += d
+                    continue
                 if q is None:
                     break
                 nuevas.append(q)
@@ -4919,7 +5431,7 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
                 k_r -= 1
             if falta > 0 and nuevas:
                 nuevas[-1]["dur_f"] += falta
-            print("La fiesta al ritmo: %d planos cortos de %d tomas de baile desde el %s." % (
+            print("La fiesta al ritmo: %d planos de %d tomas de baile desde el %s." % (
                 len(nuevas), len({id(x["item"]) for x in nuevas}), _min_seg(fiesta_f / float(fps))))
             return out[:k0] + habla + nuevas + fin
         nuevas, t, j = [], 0, 0
@@ -4932,9 +5444,12 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
                 plan.usos[it["ruta"]] = max(0, plan.usos.get(it["ruta"], 0) - 1)
     fuentes = _baile_libre(plan)
     while total - t >= int(1.5 * fps):
-        d = min(int(FIESTA_CORTES_S[j % len(FIESTA_CORTES_S)] * fps), total - t)
+        d = min(int(FIESTA_CORTES_S[j % len(FIESTA_CORTES_S)] * escala * fps), total - t)
         j += 1
-        q = _corte_de_baile(plan, fuentes, d, ultimas)
+        q, crecio = _otro_de_baile(plan, fuentes, d, nuevas, fps)
+        if crecio:
+            t += d
+            continue
         if q is None:
             break
         nuevas.append(q)
@@ -4950,7 +5465,7 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
         return out
     if nuevas and total > t:
         nuevas[-1]["dur_f"] += total - t
-    print("La fiesta al ritmo: %d planos cortos de baile desde el %s." % (len(nuevas), _min_seg(fiesta_f / float(fps))))
+    print("La fiesta al ritmo: %d planos de baile desde el %s." % (len(nuevas), _min_seg(fiesta_f / float(fps))))
     return out[:k0] + habla + nuevas + fin
 
 
@@ -5235,6 +5750,61 @@ def acortar_resumen(zonas, fps, tope_s=RESUMEN_LARGO_S, capacidad=None):
     print("Resumen del principio: %.0f -> %.0f s; %s crece %.0f s." % (
         (zs[k_a][2] - zs[k_a][1]) / float(fps), tope_s, zs[k_f][0], d / float(fps)))
     return out
+
+
+def resumen_sin_pisar(zonas, plan, fps):
+    """(8-dic, la persona sobre Horizontal 3 y 4: «sin cortes repetidos de la misma toma») El resumen del principio de
+    15/30 es un adelanto y sus planos no gastan usos: VISTO en el plan de la boda del 27-nov, 26 de sus 46 planos
+    enseñaban el MISMO trozo que luego sale en su capítulo. Cada uno pasa a otra parte buena de su toma que no salga en
+    ningún otro plano de la versión (la que mejor se ve, lo más cerca de donde estaba); si la toma no tiene otra parte
+    libre, se queda (se dice cuántos). Devuelve (cambiados, quedan)."""
+    fps_f = float(fps)
+    ap = next((ps for n, _a, _b, ps in zonas if n == "APERTURA"), None)
+    if not ap:
+        return 0, 0
+
+    def tramo(p):
+        a = float(p.get("ini") or 0.0)
+        return a, a + p["dur_f"] / fps_f
+
+    fuera, en_ap = {}, {}
+    for n, _a, _b, ps in zonas:
+        for p in ps:
+            r = (p.get("item") or {}).get("ruta")
+            if r and p.get("tipo") != "foto":
+                (en_ap if n == "APERTURA" else fuera).setdefault(r, []).append(tramo(p))
+    cambiados = quedan = 0
+    for p in ap:
+        v = p.get("item") or {}
+        r = v.get("ruta")
+        if not r or p.get("tipo") == "foto" or r not in fuera:
+            continue
+        a, b = tramo(p)
+        if not any(a < q1 - 0.2 and b > q0 + 0.2 for q0, q1 in fuera[r]):
+            continue
+        if set(p) - PIEZA_MOVIBLE:
+            quedan += 1
+            continue
+        l = b - a
+        otros = fuera[r] + [t for t in en_ap.get(r, []) if abs(t[0] - a) > 1e-6]
+        mom = [p["momento"]] if p.get("momento") else None
+        mejor = None
+        for u0, u1 in restar(plan.utiles(v, mom), [(q0 - 0.3, q1 + 0.3) for q0, q1 in otros]):
+            x = u0
+            while x + l <= u1 + 1e-6:
+                clave = (round(plan.puntaje(v, x, l), 2), -abs(x - a))
+                if mejor is None or clave > mejor[0]:
+                    mejor = (clave, x)
+                x += 0.5
+        if mejor is None:
+            quedan += 1
+            continue
+        x = mejor[1]
+        en_ap[r] = [t for t in en_ap.get(r, []) if abs(t[0] - a) > 1e-6] + [(x, x + l)]
+        p["ini"] = x
+        p["hash"] = plan.huella(v, x + l / 2.0)
+        cambiados += 1
+    return cambiados, quedan
 
 
 def avisar_material(plan, zonas, fps, sufijo):
@@ -6316,6 +6886,25 @@ def enfoque_cine(puestos):
             continue
         n += bool(prof.aplicar(x, log=aviso))
     return n
+
+
+def hacer_intro_clip(puestos, fps, texto=None):
+    """(9-dic) La intro de composición elegida (INTRO_CLIP) hecha con las fotos de la intro de ESTA línea, en su orden
+    y con su largo (intro_fotos.hacer: un MP4 y su SFX en DATOS/intros_fotos; con las mismas fotos no se rehace).
+    Devuelve lo hecho o None (entonces la intro queda como la «zoom»)."""
+    fotos = [(p, x) for p, x in puestos if p.get("intro") and p["tipo"] == "foto"]
+    rutas_f = [p["item"]["ruta"] for p, _ in fotos if p.get("item") and p["item"].get("ruta")]
+    if not rutas_f:
+        return None
+    try:
+        bordes = [0]
+        for p, _ in fotos:
+            bordes.append(bordes[-1] + int(p["dur_f"]))
+        return _modulo("intro_fotos").hacer(INTRO_CLIP, rutas_f, fps, bordes[-1], print,
+                                            marcas=bordes if len(bordes) == 9 else None, texto=texto)
+    except Exception as ex:
+        aviso("Intro «%s»: no se pudo hacer con las fotos (%s); queda la de zoom." % (INTRO_CLIP, ex))
+        return None
 
 
 def zoom_rapido(puestos, tipo=None):
@@ -7676,11 +8265,14 @@ def cubrir_voces(voces, zonas, plan, fps):
             if ya_cerca and not (foto_toca and not hubo_foto):
                 foto_toca = True
                 continue
+            # (8-dic noche, VISTO con la nota del plan del 1 min de la boda 27-nov: bajo la voz del brindis entraban 5
+            # posados en el trono, 4 seguidos —lo más cercano en la hora—, con el tope de posados del reparto en 3) la
+            # toma de apoyo bajo una voz nunca es un posado (sin_posados)
             if plan.es_largo() or not FOTOS_PARTE_CORTO:     # (1.9.34) en 15/30, bajo la voz solo tomas de apoyo,
-                nueva = plan.cobertura(mom, hv, ref, p["dur_f"], foto=False)   # nunca fotos (3-dic: en todas)
+                nueva = plan.cobertura(mom, hv, ref, p["dur_f"], foto=False, sin_posados=True)   # nunca fotos (3-dic: en todas)
             else:
-                nueva = plan.cobertura(mom, hv, ref, p["dur_f"], foto=foto_toca) or \
-                    plan.cobertura(mom, hv, ref, p["dur_f"], foto=not foto_toca)
+                nueva = plan.cobertura(mom, hv, ref, p["dur_f"], foto=foto_toca, sin_posados=True) or \
+                    plan.cobertura(mom, hv, ref, p["dur_f"], foto=not foto_toca, sin_posados=True)
             if nueva is None:
                 continue
             nueva["voz_momento"] = mom
@@ -8912,6 +9504,11 @@ def claves_pieza(p, fps):
                 out |= {str(e).lower() for e in x[1] or []}
         except (TypeError, ValueError, IndexError):
             pass
+    try:                                         # (8-dic) lo que la IA grande dice que pasa en la toma (pulido_ia)
+        import pulido_ia
+        out |= pulido_ia.claves_de_la_ia(it)
+    except Exception:
+        pass
     return out
 
 
@@ -9701,6 +10298,7 @@ def main():
 
     def planificar():
         reporte["versiones"] = []
+        globals()["PLANIFICADAS"] = globals().get("PLANIFICADAS", 0) + 1   # (9-dic, mejora 103) cuántas veces se planeó
         plan = Planificador(items, fps)
         planes = []
         # (3-dic) el veredicto de cada toma, para la pantalla de trabajo («toma NOMBRE | sirve: ...» / «| fuera: ...»)
@@ -9905,6 +10503,16 @@ def main():
                               % (ver["sufijo"], nombre, n_var))
                 except Exception as ex:
                     aviso("%s %s: no se pudo variar por imagen (%s)" % (ver["sufijo"], nombre, ex))
+                if ver["seg"] > 180:             # (8-dic) 15/30: otra vez el orden del día y cada toma en UN plano
+                    try:
+                        n_mov, n_jun = plan.orden_del_dia(piezas, [nombre] if nombre in ZONAS else None,
+                                                          fundir=nombre != "APERTURA")
+                        if n_mov or n_jun:
+                            print("%s %s: en el orden del día (%d planos cambiaron de sitio)%s." % (
+                                ver["sufijo"], nombre, n_mov,
+                                "; %d cortes a la misma toma quitados: van en un plano seguido" % n_jun if n_jun else ""))
+                    except Exception as ex:
+                        aviso("%s %s: no se pudo ordenar el capítulo (%s)" % (ver["sufijo"], nombre, ex))
                 if nombre == "FIESTA" and loca_f:        # (2-dic) el de 1 min con su canción: vals y luego la fiesta loca
                     piezas = vals_y_fiesta_loca(piezas, z0, loca_f, fps, plan, final_f, z1)
                 if nombre == "FIESTA" and ver.get("fiesta_f"):     # (3-dic) 15/30: el final de baile o tierno
@@ -9935,6 +10543,16 @@ def main():
                 if getattr(plan, "fundidos", 0) > fundidos_0:
                     print("%s %s: %d cortes a la misma toma quitados: esos planos van seguidos, en uno (no había otra "
                           "toma con que separarlos)." % (ver["sufijo"], nombre, plan.fundidos - fundidos_0))
+            if ver["seg"] > 180:                 # (8-dic) el resumen de 15/30 no enseña el trozo que sale después
+                try:
+                    n_res, n_que = resumen_sin_pisar(zonas, plan, fps)
+                    if n_res or n_que:
+                        print("%s: %d planos del resumen pasan a otra parte de su toma (no repiten el trozo que sale "
+                              "en su capítulo)%s." % (ver["sufijo"], n_res,
+                                                      "; %d se quedan: su toma no tiene otra parte buena" % n_que
+                                                      if n_que else ""))
+                except Exception as ex:
+                    aviso("%s: no se pudo revisar el resumen (%s)" % (ver["sufijo"], ex))
             try:                                 # el FINAL: un solo plano, el mejor, en camara lenta
                 marcas = {(m.get("name") or "").strip().upper(): int(f) for f, m in (tpl.GetMarkers() or {}).items()}
                 antes = FINAL_ANTES_S if ver["seg"] > 60 else 0.5       # en el de 1 minuto cada segundo cuenta
@@ -10057,6 +10675,15 @@ def main():
             except Exception:
                 pass
         return plan, planes
+    if globals().get("SOLO_PREPARAR"):           # (9-dic, mejora 103) armar_ref._planes_de: lo de arriba (personas,
+        globals()["PLANES"] = []                 # caras, frases de cada toma) SIN planear las 4 versiones (14 s): el
+        globals()["PLAN"] = None                 # plano final ya lo dejó el plan adelantado de este mismo armado
+        # (VISTO al comparar: una toma dudosa —la IA ve preparativos sin que quede claro— cambia de momento CADA vez que
+        # se hace un Planificador, Planificador.__init__ «preparativos que se ven») las mismas veces que el plan entero,
+        # para que las tomas queden exactamente como las habría dejado él
+        for _vez in range(int(globals().get("VECES_PLAN") or 0)):
+            Planificador(items, fps)
+        return
     ACORTAR.clear()                              # (7-dic) solo lo medido en ESTE armado
     plan, planes = planificar()
     for _vuelta in range(3):                     # (3-dic) el largo que no tiene video para todo, más corto (7-dic: 3)
@@ -10491,6 +11118,18 @@ def main():
             except Exception as ex:
                 aviso("%s: no se pudo encuadrar lo horizontal en 9:16 (%s); queda al centro." % (nombre, ex))
         fase("intro, acercamientos y transiciones")
+        if INTRO_CLIP:                                  # (9-dic) intro de composición: un clip hecho con las 8 fotos
+            fase("haciendo la intro con las fotos")
+            try:                                        # (9-dic) su caption de apertura: el nombre o el título del
+                txt_i = _modulo("intro_fotos").texto_apertura(   # tipo de evento, como el TEXTO NOMBRE
+                    NOMBRE_XV or (perfil.get("titulo") or "").replace("{nombre}", "").replace("{anio}", str(f.year)),
+                    FRASE, (perfil.get("frase") or "").replace("{nombre}", NOMBRE_XV).replace(
+                        "{fecha}", "").replace("{anio}", str(f.year)), f.year)
+            except Exception:
+                txt_i = None
+            info["intro_clip"] = hacer_intro_clip(puestos, fps, txt_i)
+            if not info["intro_clip"]:
+                info["intro_zoom"] = zoom_rapido(puestos, "zoom")
         if INTRO_FUSION:                                # (1.9.0) la intro «Zoom» (Continuo): cada foto se aleja parejo
             info["intro_zoom"] = zoom_rapido(puestos)   # (1.9.28) y las de Destello y B/N, su comp por foto
         if ENFOQUE_CINE:
@@ -10577,8 +11216,18 @@ def main():
             for p in intro:
                 ini_fotos.append(pos_f)
                 pos_f += p["dur_f"]
-            info["momentos"] = _modulo("sfx").momentos(tl, mp, propios, fps, ini_fotos, print,
+            propios_m = propios
+            if info.get("intro_clip"):                   # (9-dic) la intro de composición trae su sonido ya mezclado:
+                try:                                     # va en vez de la rampa y de los clics por foto
+                    c_intro = _modulo("intro_fotos").clip_sfx(mp, carpeta_raiz(mp, root, "EFECTOS"), info["intro_clip"])
+                    if c_intro is not None:
+                        propios_m = dict(propios or {}, XV_INTRO_FOTOS=c_intro)
+                except Exception as ex:
+                    aviso("%s: el sonido de la intro no entró (%s); suena la rampa." % (nombre, ex))
+            info["momentos"] = _modulo("sfx").momentos(tl, mp, propios_m, fps, ini_fotos, print,
                                                        con_banco=bool(bsfx and bsfx.hay()))
+            if propios_m is not propios:
+                ini_fotos = []                           # y el diseño sonoro no pone obturadores sobre ella
         except Exception as ex:
             aviso("%s: no se pudieron colocar los momentos (%s)" % (nombre, ex))
         try:                                     # (5-dic, «mejora los SFX, están muy simples») sonidos REALES del banco
@@ -10599,6 +11248,14 @@ def main():
                                                            min(ini_intro), print):
                     info["intro_destellos"] = True
                     ocupar_ov.append((min(ini_intro), min(ini_intro) + 48))
+            elif info.get("intro_clip"):                 # (9-dic) la intro de composición, encima de sus 8 fotos
+                ini_intro = [x.GetStart() - tl.GetStartFrame() for p, x in puestos if p.get("intro")]
+                ifo = _modulo("intro_fotos")
+                if ini_intro and ifo.poner(resolve, tl, mp, dir_ov, info["intro_clip"], min(ini_intro), print):
+                    info["intro_clip_puesta"] = True
+                    ocupar_ov.append((min(ini_intro), min(ini_intro) + info["intro_clip"]["cuadros"] + ifo.DESTELLO_F))
+                else:
+                    aviso("%s: la intro «%s» no se pudo poner en la línea; quedan las fotos solas." % (nombre, INTRO_CLIP))
             info["overlays"] = _modulo("overlays").poner(resolve, tl, mp, dir_ov, fps, TIPO_EVENTO, VERTICAL,
                                                          cambios_ov, print, ocupar=ocupar_ov)
             pk = _packs()

@@ -57,10 +57,20 @@ def _malo(p, fps, es_malo=None):
     return any((es_malo or _malo_ia)(it, x) for x in inst)
 
 
+def _posado(it):
+    """1 si la toma es un posado de grupo según el análisis (analizar_material.es_posado); 0 si no o si no se sabe."""
+    try:
+        import analizar_material
+        return int(bool(analizar_material.es_posado(it)))
+    except Exception:
+        return 0
+
+
 def medidas(zonas, fps=24.0, es_malo=None):
     """es_malo(item, instante): si ese cuadro de la IA no sirve (el armado pasa el suyo: Planificador.malo_ia, que
     además da por buena la pista de baile en tripie, más la gente delante); sin él, _malo_ia."""
     durs, rutas_, fotos, malos, prota, cercanos, momentos = [], [], 0, 0, 0, 0, set()
+    horas, posados, racha, racha_max = [], 0, 0, 0
     for _, p in _piezas(zonas):
         it = p.get("item") or {}
         d = p.get("dur_f", 0) / float(fps)
@@ -68,6 +78,13 @@ def medidas(zonas, fps=24.0, es_malo=None):
             continue
         durs.append(d)
         rutas_.append(it.get("ruta") or "")
+        # (8-dic noche, mejora 98) la historia en orden y los posados seguidos también se miden en seco
+        if it.get("tipo") != "foto" and it.get("hora") and it.get("reloj") != "dudoso":
+            horas.append(str(it["hora"]))
+        posa = _posado(it)
+        posados += posa
+        racha = racha + 1 if posa else 0
+        racha_max = max(racha_max, racha)
         if it.get("tipo") == "foto":
             fotos += 1
         elif _malo(p, fps, es_malo):
@@ -90,7 +107,8 @@ def medidas(zonas, fps=24.0, es_malo=None):
     return {"planos": n, "segundos": round(sum(durs), 1), "plano_medio_s": round(media, 2),
             "ritmo_variacion": round(var, 2), "tomas_distintas": len(usos), "mas_usada": max(usos.values()),
             "seguidas": seguidas, "malos": malos, "fotos": fotos, "prota": prota, "cercanos": cercanos,
-            "momentos": sorted(momentos)}
+            "momentos": sorted(momentos), "saltos_atras": sum(1 for a, b in zip(horas, horas[1:]) if b < a),
+            "posados": posados, "racha_posados": racha_max}
 
 
 def nota(zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None):
@@ -185,6 +203,8 @@ def main():
     a.add_argument("--vertical", action="store_true")
     a.add_argument("--tipo", default="xv")
     a.add_argument("--fps", type=float, default=24.0)
+    # (mejora 98) topes para una prueba automática: «--tope malos=0 --tope racha_posados=3» devuelve 1 si se pasan
+    a.add_argument("--tope", action="append", default=[], metavar="MEDIDA=MAX")
     o = a.parse_args()
     sys.path.insert(0, os.path.join(os.path.dirname(AQUI), "herramientas"))
     import storyboard
@@ -200,7 +220,17 @@ def main():
         print(json.dumps(m, ensure_ascii=False))
         for c in consejos:
             print(" - " + c)
-        return 0
+        pasados = []
+        for t in o.tope:
+            k, _, v = t.partition("=")
+            try:
+                if float(m.get(k.strip()) or 0) > float(v):
+                    pasados.append("%s = %s (tope %s)" % (k.strip(), m.get(k.strip()), v))
+            except ValueError:
+                pasados.append("tope mal escrito: %s" % t)
+        for x in pasados:
+            print("FALLA: " + x)
+        return 1 if pasados else 0
     if not o.nombre:
         print("falta el NOMBRE del plan dorado")
         return 1

@@ -30,13 +30,24 @@ if __name__ == "__main__":
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
 import rutas  # noqa: E402
 
-AUTO_V = 4                       # al subirlo se rehacen todas (3: cortes en golpes fuertes, ritmo guardado, sin dron;
-#                                  4: cortes por frases de 4 compases y canciones con golpes que se oyen)
+AUTO_V = 6                       # al subirlo se rehacen todas (3: cortes en golpes fuertes, ritmo guardado, sin dron;
+#                                  4: cortes por frases de 4 compases y canciones con golpes que se oyen;
+#                                  5: cada AUTOMATICO con SU canción fija y lo que ella dure;
+#                                  6: medios compases medidos = el compás es el doble: Boda 14 corta por frases)
 FPS = 30.0
 VERTICALES = ("AUTOMATICO 1", "AUTOMATICO 2", "AUTOMATICO 3")
 # (VISTO al probar) «PLANTILLA 4» a secas es un nombre viejo de fábrica (plantilla_ref.FABRICA_VIEJA: hoy BODA 4) y
 # lista() la escondía: como la «TRAILER PLANTILLA 2» de Tráilers
 HORIZONTAL = "TRAILER PLANTILLA 4"
+# (8-dic, la persona: «crea en automático la plantilla 5, que va a durar lo que dure la canción; la canción, la de
+# Horizontal 2; arma la historia en horizontal, puedes meter fotos, videos verticales y horizontales; crea la intro con
+# las fotos y ya no repitas fotos después de la intro; siempre al ritmo de la música») otra horizontal automática: la
+# canción de la «TRAILER PLANTILLA 2» («Horizontal 2» en la ventana, «denis y iris») tal como suena en ella y del largo
+# de esa canción (2:55), con la intro de 8 fotos de la PLANTILLA 4 y ninguna foto después
+HORIZONTAL_5 = "TRAILER PLANTILLA 5"
+HORIZONTALES = (HORIZONTAL, HORIZONTAL_5)
+MUSICA_FIJA_H = {HORIZONTAL_5: "TRAILER PLANTILLA 2"}
+DUR_MIN_H, DUR_MAX_H = 60.0, 300.0
 DUR_VERTICAL = 60.0              # (la persona: «las 3 de 1 min»)
 DUR_HORIZONTAL = 180.0           # (la persona: «horizontal de 3 min»)
 FUNDIDO_S = 2.0                  # la canción se apaga al final
@@ -51,6 +62,58 @@ MIN_PLANO_S = 0.45
 MITAD_COMPAS = 0.12              # el golpe del medio del compás: a esta parte del compás de su medio, como mucho
 ALARGAR_PASO = 0.08              # replanear: cada vuelta, los rangos de corte crecen esto (8 %)
 MIN_PLANOS = {True: 12, False: 30}   # replanear nunca deja menos planos (vertical 1 min: 5 s cada uno; 3 min: 6 s)
+# (8-dic, la persona: «en automático 1 usa la canción de BODA 14 y adaptas las tomas a la música, automático 2 a la
+# música de BODA 1 y automático 3 a BODA 4; te adaptas a los tiempos de la música si dura 30 o 40 o 1 minuto») cada
+# vertical con SU canción: la de esa plantilla (de fábrica o de la persona), tal como suena en ella, y la automática dura
+# lo que dure la canción (nunca alargada ni cortada a 1 min; tope DUR_MAX_V). Sin esa plantilla, lo de antes (elegir sola)
+MUSICA_FIJA = {"AUTOMATICO 1": "BODA 14", "AUTOMATICO 2": "BODA 1", "AUTOMATICO 3": "BODA 4"}
+DUR_MIN_V, DUR_MAX_V = 12.0, 90.0
+TODAS = VERTICALES + HORIZONTALES
+# (8-dic, la persona: «quiero una plantilla 6 para armar un video de 15 minutos, solo que la música no sé, arma algo
+# bonito; y luego la plantilla 7 de videos de 30 minutos; estos videos largos llevan voz original de las tomas
+# importantes») las LARGAS no son plantillas de huecos al golpe (unos votos o un discurso se cortarían): cada una ES el
+# video largo del programa (build_trailers «15min» / «30min»: momentos en vivo completos con su voz, piano y después la
+# mezcla de fiesta), con su tarjeta en Tráilers › 15-30 min. info «motor» = la versión que arma (motor._armar_todo)
+LARGAS = {"TRAILER PLANTILLA 6": "15min", "TRAILER PLANTILLA 7": "30min"}
+LARGA_S = {"15min": 900.0, "30min": 1800.0}
+LARGA_V = 1                      # al subirlo se rehace su info.json
+# (8-dic noche, la persona: «elimina la 1, la 2 y la 3 de horizontal y renombra las plantillas según el orden») las
+# horizontales que quedan, en su orden: la ventana, los avisos y el archivo del video las llaman Horizontal 1, 2, 3 y 4
+# (sus carpetas siguen siendo TRAILER PLANTILLA 4-7: una «HORIZONTAL 3» de la persona ya existe y nunca se pisa)
+ORDEN_H = HORIZONTALES + tuple(LARGAS)
+
+
+# (8-dic noche, la persona: «Horizontal 1, poner una etiqueta que diga PARA XV AÑOS; Horizontal 2, PARA BODAS») solo
+# lo dice (en la portada y en su texto): las dos se arman en cualquier evento si están marcadas
+ETIQUETA_H = {HORIZONTAL: "Para XV años", HORIZONTAL_5: "Para bodas"}
+
+
+def etiqueta(nombre):
+    """«Para XV años» / «Para bodas» de una horizontal automática ('' si no lleva)."""
+    return ETIQUETA_H.get(str(nombre or "").strip().upper(), "")
+
+
+def solo_h():
+    """¿En horizontal solo salen las automáticas? (plantilla_ref.SOLO_AUTOMATICAS_H)"""
+    try:
+        import plantilla_ref
+        return bool(getattr(plantilla_ref, "SOLO_AUTOMATICAS_H", False))
+    except Exception:
+        return False
+
+
+def titulo(nombre):
+    """Cómo se llama una plantilla en la ventana: «Horizontal 1» (TRAILER PLANTILLA 4) … «Horizontal 4» (la 7)."""
+    n = str(nombre or "").strip()
+    if n.upper() in ORDEN_H and solo_h():
+        return "Horizontal %d" % (ORDEN_H.index(n.upper()) + 1)
+    return n.title()
+
+
+def min_planos(vertical, dur):
+    """Lo menos que deja replanear: MIN_PLANOS en 1 min (3 min), a escala con lo que dure (una de 25 s: 6)."""
+    base = DUR_VERTICAL if vertical else DUR_HORIZONTAL
+    return max(5, int(round(MIN_PLANOS[bool(vertical)] * min(1.0, float(dur or base) / base))))
 
 
 def _log_nada(*_a, **_k):
@@ -168,13 +231,13 @@ def _durar(ruta):
         return 0.0
 
 
-def _hacer_musica(origen, hasta, dur, salida, log=_log_nada):
+def _hacer_musica(origen, hasta, dur, salida, log=_log_nada, alargar=True):
     """musica.m4a de «dur» segundos (y FUNDIDO_S de fundido al final) desde «origen»; si la canción no llega, se alarga
     con ella misma (alargar_cancion, como las plantillas con la música cortada). True si quedó."""
     largo = hasta or _durar(origen)
     fuente = origen
     tmp_l = salida + ".alargada.wav"
-    if largo and largo < dur + 0.5:
+    if alargar and largo and largo < dur + 0.5:   # (8-dic) la canción fija dura lo que dura: no se alarga
         import alargar_cancion
         if alargar_cancion.alargar(origen, largo, dur + 1.0, tmp_l, log):
             fuente = tmp_l
@@ -207,6 +270,7 @@ def _hacer_musica(origen, hasta, dur, salida, log=_log_nada):
 # 1+1+2, 4…, nunca la misma forma dos frases seguidas) y, después de la subida, algún doble corte de medio compás
 # sobre un golpe que se oye. Para las automáticas, solo canciones con golpes que se oyen (PULSO_MIN).
 FRASE_COMPASES = 4               # una frase musical: 4 compases (siempre hay corte al empezar cada una)
+COMPAS_DOBLE = 0.25              # con esta parte de pasos del doble de la mediana, el compás es el doble (medios compases medidos)
 COMPAS_FIABLE = 0.7              # los compases medidos valen si al menos 70 % dura lo mismo (±15 %)
 PULSO_MIN = 4.0                  # fuerza media de los golpes (flujo del espectro sobre la mediana de la canción): batería 8-12, piano suave 2
 MEDIO_ACENTO = 0.8               # el medio compás de un doble corte: un golpe al menos así de fuerte (x la mediana de los golpes)
@@ -246,6 +310,15 @@ def _compases_limpios(compases):
     m = d[len(d) // 2]
     if m < 0.3:
         return []
+    # (8-dic, VISTO en Boda 14, la canción de AUTOMATICO 1: el medidor alterna compases enteros (1,88 s) y medios
+    # (0,94), con más medios que enteros: la mediana era el MEDIO compás, nada se quitaba por «doble» y la canción
+    # quedaba «sin compases fiables» —cortes golpe a golpe, sin frases—; todos caen en la misma rejilla y donde el
+    # medidor cambia de enteros a medios (37,56 · 52,58) empieza justo una frase de 4 compases contada desde el primero)
+    # si casi todos los pasos son de un largo o de su doble, el compás es el DOBLE
+    dobles = [x for x in d if abs(x - 2 * m) <= 0.15 * 2 * m]
+    simples = [x for x in d if abs(x - m) <= 0.15 * m]
+    if len(dobles) >= max(3, COMPAS_DOBLE * len(d)) and len(dobles) + len(simples) >= 0.9 * len(d):
+        m = dobles[len(dobles) // 2]
     out = [cs[0]]
     for c in cs[1:]:
         if c - out[-1] >= 0.6 * m:
@@ -564,7 +637,7 @@ def replanear(info, n_tomas):
     planos = list(info.get("planos") or [])
     n_fotos = sum(1 for p in planos if p.get("foto_intro"))
     vertical = bool(info.get("vertical", True))
-    meta = max(int(n_tomas), MIN_PLANOS[vertical])
+    meta = max(int(n_tomas), min_planos(vertical, info.get("dur")))
     if not r.get("golpes") or len(planos) - n_fotos <= meta:
         return None
     corte = CORTE_VERTICAL if vertical else CORTE_HORIZONTAL
@@ -610,10 +683,10 @@ def _al_dia(nombre, base_de):
             and os.path.isfile(os.path.join(carpeta(nombre), "musica.m4a")))
 
 
-PORTADA_V = 1                    # (1.9.96) al subirlo se rehacen solo las portadas
+PORTADA_V = 4                    # (1.9.96) al subirlo se rehacen solo las portadas (2: el tiempo; 3: la etiqueta)
 
 
-def _portada(origen, destino, nombre, vertical, log=_log_nada):
+def _portada(origen, destino, nombre, vertical, log=_log_nada, dur=None):
     """(1.9.96, la persona: las tarjetas de «¿Qué tráiler horizontal sale?» con la MISMA portada) Portada propia: la de
     la plantilla de donde sale la música, oscura y difusa, con «AUTOMÁTICA», el número grande y la duración. Sin Pillow
     o sin portada de origen, fondo liso. True si quedó."""
@@ -642,11 +715,22 @@ def _portada(origen, destino, nombre, vertical, log=_log_nada):
         numero = nombre.split()[-1] if nombre.split()[-1].isdigit() else ""
         cx, cy = ancho / 2, alto / 2
         f_chica, f_num = letra("Montserrat-SemiBold.ttf", round(alto * (0.034 if vertical else 0.06))), \
-            letra("Montserrat-Bold.ttf", round(alto * (0.30 if vertical else 0.46)))
+            letra("Montserrat-Bold.ttf", round(alto * (0.30 if vertical else 0.31)))
         arriba = "A U T O M Á T I C A"
+        if not vertical and nombre.upper() in ORDEN_H and solo_h():     # (8-dic noche) arriba, su nombre: así la
+            arriba = " ".join(titulo(nombre).upper())                   # página no lo escribe encima de la portada
         d.text((cx, cy - alto * (0.17 if vertical else 0.30)), arriba, font=f_chica, fill=oro, anchor="mm")
-        d.text((cx, cy), numero or "A", font=f_num, fill=blanco, anchor="mm")
-        abajo = "1 MIN · VERTICAL" if vertical else "3 MIN · HORIZONTAL"
+        grande = numero or "A"
+        if not vertical:                         # (8-dic noche, la persona: «las portadas de las plantillas
+            s = float(dur or DUR_HORIZONTAL)     # horizontales, que sea el tiempo»): lo que dura, en grande
+            grande = "%d MIN" % round(s / 60.0) if abs(s - 60.0 * round(s / 60.0)) <= 3.0 \
+                else "%d:%02d" % (int(s) // 60, int(s) % 60)
+        d.text((cx, cy), grande, font=f_num, fill=blanco, anchor="mm")
+        abajo = "1 MIN · VERTICAL" if vertical else "%d MIN · HORIZONTAL" % max(1, round(float(dur or DUR_HORIZONTAL) / 60.0))
+        if vertical and dur and float(dur) < DUR_VERTICAL - 5:     # (8-dic) la que dura lo que su canción
+            abajo = "%d S · VERTICAL" % round(float(dur))
+        if not vertical:                         # (8-dic noche) abajo, su nombre en la ventana
+            abajo = (etiqueta(nombre) or ("Con voz original" if nombre.upper() in LARGAS else "Horizontal")).upper()
         d.text((cx, cy + alto * (0.17 if vertical else 0.30)), abajo, font=f_chica, fill=blanco, anchor="mm")
         tmp = destino + ".tmp"
         im.save(tmp, "JPEG", quality=88)
@@ -665,7 +749,7 @@ def _portada_al_dia(nombre, vertical, portada, log):
             d = json.load(f)
         if d.get("portada_v") == PORTADA_V:
             return
-        _portada(portada, os.path.join(carpeta(nombre), "portada.jpg"), nombre, vertical, log)
+        _portada(portada, os.path.join(carpeta(nombre), "portada.jpg"), nombre, vertical, log, d.get("dur"))
         d["portada_v"] = PORTADA_V              # aunque falle (sin Pillow): no se reintenta en cada arranque
         with open(ruta_i + ".tmp", "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, indent=1)
@@ -711,7 +795,7 @@ def _pulso_guardado(nombre):
         return 0.0
 
 
-def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos=0, pulso_min=0.0):
+def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos=0, pulso_min=0.0, fija=False):
     """"hecha", "ya" (estaba al día), "flojo" (sus golpes casi no se oyen: pulso < pulso_min; nada se guarda) o None
     (su canción no sirve: no se pudo hacer la música)."""
     c = carpeta(nombre)
@@ -735,13 +819,15 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
             return "flojo"
     log("Plantilla automática «%s»: %s (%s)…" % (nombre, "música de la plantilla «%s»" % base if base
                                                  else "canción «%s»" % os.path.basename(origen),
-                                                 "vertical 1 min" if vertical else "horizontal 3 min"))
+                                                 ("vertical %.0f s" % dur if dur < DUR_VERTICAL - 5
+                                                  else "vertical 1 min") if vertical
+                                                 else "horizontal %d:%02d" % (int(dur) // 60, int(dur) % 60)))
     os.makedirs(c, exist_ok=True)
     musica = os.path.join(c, "musica.m4a")
     # (8-dic) se prueba aparte: una canción que no sirve no pisa la música de la plantilla que ya estaba hecha
     prueba = os.path.join(c, "musica_prueba.m4a")
     try:
-        if not _hacer_musica(origen, hasta, dur, prueba, log):
+        if not _hacer_musica(origen, hasta, dur, prueba, log, alargar=not fija):
             return None
         golpes, compases, subida = _ritmo(prueba, dur)
         if len(golpes) < 16:
@@ -779,6 +865,8 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
                              semilla=sum(ord(ch) for ch in nombre), acentos_=fuerza)
     info = _info_base(nombre, vertical, dur, planos, base, base_de)
     info["musica_hasta_de"] = os.path.getsize(os.path.join(c, MUSICA_NUEVA) if pendiente else musica)
+    if fija:
+        info["fija"] = True                     # (8-dic) la canción que pidió la persona: dura lo que ella dure
     try:                                        # (8-dic) cuánto dura la canción sola (si no llega, se alargó)
         info["cancion_s"] = round(float(hasta or 0) or _durar(origen), 1)
     except Exception:
@@ -787,7 +875,7 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
                      "subida": subida,                  # (7-dic) para replanear con el material de cada evento
                      "acentos": fuerza, "pulso": pul}   # (8-dic) qué tanto se oye cada golpe
     try:
-        if _portada(portada, os.path.join(c, "portada.jpg"), nombre, vertical, log):
+        if _portada(portada, os.path.join(c, "portada.jpg"), nombre, vertical, log, dur):
             info["portada_v"] = PORTADA_V
         elif portada and os.path.isfile(portada):
             shutil.copyfile(portada, os.path.join(c, "portada.jpg"))
@@ -817,7 +905,7 @@ def aplicar_pendientes(log=_log_nada, espera=0.0):
     su música: se ponen ahora (la música primero; si sigue abierta, quedan para la próxima). Devuelve cuántas."""
     import time
     n = 0
-    for nombre in VERTICALES + (HORIZONTAL,):
+    for nombre in TODAS:
         c = carpeta(nombre)
         nueva_m, nueva_i = os.path.join(c, MUSICA_NUEVA), os.path.join(c, INFO_NUEVA)
         if not (os.path.isfile(nueva_m) and os.path.isfile(nueva_i)):
@@ -846,6 +934,53 @@ def aplicar_pendientes(log=_log_nada, espera=0.0):
     return n
 
 
+def _plantilla(nombre):
+    """La plantilla (de fábrica o de la persona, nunca una automática) con ese nombre y su musica.m4a, o None."""
+    import plantilla_ref
+    for p in plantilla_ref.lista(todas=True):
+        if (str(p.get("nombre") or "").strip().upper() == nombre.upper() and not p.get("automatico")
+                and os.path.isfile(os.path.join(p.get("carpeta") or "", "musica.m4a"))):
+            return p
+    return None
+
+
+def _hacer_fija(nombre, log):
+    """(8-dic) AUTOMATICO n con la canción de SU plantilla (MUSICA_FIJA), del largo de la canción. "hecha", "ya" o None
+    (no está esa plantilla o su música no sirve: se elige sola, como antes)."""
+    b = _plantilla(MUSICA_FIJA.get(nombre) or "")
+    if not b:
+        if MUSICA_FIJA.get(nombre):
+            log("Aviso: «%s» sin la plantilla «%s» (su canción): se elige otra." % (nombre, MUSICA_FIJA[nombre]))
+        return None
+    origen, hasta = _cancion_de_plantilla(b, log)
+    if os.path.basename(origen) != "musica.m4a":   # la completa que dejó la persona: lo que suena en la plantilla
+        origen, hasta = os.path.join(b["carpeta"], "musica.m4a"), None
+    largo = float(hasta or 0) or _durar(origen)
+    if largo < DUR_MIN_V:
+        log("Aviso: la canción de «%s» dura %.0f s: muy corta para «%s»." % (b["nombre"], largo, nombre))
+        return None
+    dur = round(min(largo, DUR_MAX_V), 2)
+    return _hacer(nombre, True, dur, origen, dur, b["nombre"], os.path.join(b["carpeta"], "portada.jpg"), log,
+                  fija=True)
+
+
+def _hacer_fija_h(nombre, log):
+    """(8-dic) Una horizontal automática con la canción de SU plantilla (MUSICA_FIJA_H), tal como suena en ella y del
+    largo de esa canción; la intro, de fotos (INTRO_FOTOS) y ninguna foto después. "hecha", "ya" o None."""
+    b = _plantilla(MUSICA_FIJA_H.get(nombre) or "")
+    if not b:
+        log("Aviso: «%s» sin la plantilla «%s» (su canción): no se hace." % (nombre, MUSICA_FIJA_H.get(nombre)))
+        return None
+    origen = os.path.join(b["carpeta"], "musica.m4a")
+    largo = _durar(origen)
+    if largo < DUR_MIN_H:
+        log("Aviso: la canción de «%s» dura %.0f s: muy corta para «%s»." % (b["nombre"], largo, nombre))
+        return None
+    dur = round(min(largo, DUR_MAX_H), 2)
+    return _hacer(nombre, False, dur, origen, dur, b["nombre"], os.path.join(b["carpeta"], "portada.jpg"), log,
+                  intro_fotos=INTRO_FOTOS, fija=True)
+
+
 def _base_anterior(nombre):
     """La plantilla de fábrica de la que salió la vez pasada (para no cambiarle la canción si sigue sirviendo)."""
     try:
@@ -856,7 +991,7 @@ def _base_anterior(nombre):
 
 
 def preparar(log=print, tipo_evento=None):
-    """Hace (o deja como están) AUTOMATICO 1-3 y PLANTILLA 4. Devuelve cuántas hizo. Nunca borra nada."""
+    """Hace (o deja como están) AUTOMATICO 1-3 y las PLANTILLAS 4 y 5. Devuelve cuántas hizo. Nunca borra nada."""
     hechas = 0
     try:
         aplicar_pendientes(log)                  # (8-dic) las que quedaron al lado la vez pasada
@@ -875,7 +1010,8 @@ def preparar(log=print, tipo_evento=None):
             tipo_evento = motor.leer_estado().get("tipo_evento", "xv")
         except Exception:
             tipo_evento = "xv"
-    libres = list(bases)
+    fijas = {v.upper() for v in MUSICA_FIJA.values()}
+    libres = [b for b in bases if b["nombre"].upper() not in fijas]   # la canción de una no va a otra
     programa = None                              # (8-dic) las canciones completas del programa, al pedirlas
     try:
         origen_h, hasta_h = _cancion_horizontal(tipo_evento, log)
@@ -883,6 +1019,17 @@ def preparar(log=print, tipo_evento=None):
         origen_h, hasta_h = None, None
     flojas_vistas = set()                        # (8-dic) las ya medidas flojas no se vuelven a medir
     for k_v, nombre in enumerate(VERTICALES):
+        try:                                     # (8-dic) primero la canción que la persona le puso a cada una
+            r = _hacer_fija(nombre, log)
+        except rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("Aviso: «%s» con su canción («%s») no se pudo (%s)." % (nombre, MUSICA_FIJA.get(nombre), ex))
+            r = None
+        if r:
+            hechas += r == "hecha"
+            libres = [b for b in libres if b["nombre"].upper() != MUSICA_FIJA[nombre].upper()]
+            continue
         antes = _base_anterior(nombre)
         orden = sorted(libres, key=lambda b: b["nombre"] != antes)
         hecha = False
@@ -974,7 +1121,100 @@ def preparar(log=print, tipo_evento=None):
         raise
     except Exception as ex:
         log("Aviso: no se pudo preparar «%s» (%s)." % (HORIZONTAL, ex))
+    for nombre in MUSICA_FIJA_H:                 # (8-dic) las horizontales con la canción de una plantilla
+        try:
+            hechas += _hacer_fija_h(nombre, log) == "hecha"
+        except rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("Aviso: no se pudo preparar «%s» (%s)." % (nombre, ex))
+    for nombre, version in LARGAS.items():       # (8-dic) las de 15 y 30 min: el video largo del programa
+        try:
+            hechas += _hacer_larga(nombre, version, log) == "hecha"
+        except rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("Aviso: no se pudo preparar «%s» (%s)." % (nombre, ex))
     return hechas
+
+
+def _larga_al_dia(nombre, version):
+    """None = no hay nada; False = es de la persona (nunca se pisa); True = hecha y al día; "vieja" = hay que rehacerla."""
+    c = carpeta(nombre)
+    try:
+        with open(os.path.join(c, "info.json"), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not d.get("automatico"):
+        return False
+    if d.get("motor") == version and d.get("larga_v") == LARGA_V and d.get("portada_v") == PORTADA_V \
+            and os.path.isfile(os.path.join(c, "portada.jpg")):
+        return True
+    return "vieja"
+
+
+def _hacer_larga(nombre, version, log=_log_nada):
+    """(8-dic) TRAILER PLANTILLA 6 / 7: solo su tarjeta (info.json + portada), sin música propia ni huecos: la arma el
+    motor de video largo (motor.plantillas_de_motor). "hecha" o "ya"."""
+    estado = _larga_al_dia(nombre, version)
+    if estado is False:
+        log("Aviso: ya hay una plantilla «%s» tuya: la automática no se hace." % nombre)
+        return "ya"
+    if estado is True:
+        return "ya"
+    c = carpeta(nombre)
+    dur = LARGA_S[version]
+    minutos = int(round(dur / 60.0))
+    os.makedirs(c, exist_ok=True)
+    info = _info_base(nombre, False, dur, [], "", "larga|%s|%s" % (version, LARGA_V))
+    info.update({"seccion": "largo", "motor": version, "larga_v": LARGA_V, "con_audio": True,
+                 "origen": "automática (el video de %d min del programa)" % minutos})
+    origen = None
+    try:
+        import plantilla_ref
+        p = next((p for p in plantilla_ref.lista(todas=True)
+                  if p.get("seccion") == "trailer" and not p.get("automatico")
+                  and os.path.isfile(os.path.join(p.get("carpeta") or "", "portada.jpg"))), None)
+        origen = os.path.join(p["carpeta"], "portada.jpg") if p else None
+    except Exception:
+        pass
+    _portada(origen, os.path.join(c, "portada.jpg"), nombre, False, log, dur)
+    info["portada_v"] = PORTADA_V                # aunque falle (sin Pillow): no se reintenta en cada arranque
+    tmp = os.path.join(c, "info.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(info, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, os.path.join(c, "info.json"))
+    _VERSION_LARGA.pop(nombre, None)
+    log("  «%s» lista: el video de %d min del programa, con la voz original de los momentos importantes." % (
+        nombre, minutos))
+    return "hecha"
+
+
+_VERSION_LARGA = {}               # nombre -> (fecha de su info.json, versión): la ventana lo pregunta seguido
+
+
+def version_larga(nombre):
+    """«15min» / «30min» si esa plantilla es una LARGA del programa (info «motor»); '' si no lo es o si la carpeta con
+    ese nombre es de la persona."""
+    if nombre not in LARGAS:
+        return ""
+    ruta = os.path.join(carpeta(nombre), "info.json")
+    try:
+        fecha = os.path.getmtime(ruta)
+    except OSError:
+        return ""
+    tengo = _VERSION_LARGA.get(nombre)
+    if tengo and tengo[0] == fecha:
+        return tengo[1]
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            d = json.load(f)
+        v = str(d.get("motor") or "") if d.get("automatico") else ""
+    except (OSError, ValueError):
+        v = ""
+    _VERSION_LARGA[nombre] = (fecha, v)
+    return v
 
 
 _GENERADOS = {"info.json", "musica.m4a", "portada.jpg"}
@@ -992,7 +1232,7 @@ def limpiar_copias(log=print):
         nombres = os.listdir(base)
     except OSError:
         return {}
-    propias = set(VERTICALES) | {HORIZONTAL}
+    propias = set(TODAS) | set(LARGAS)
     cambios = {}
     for n in sorted(nombres):
         c = os.path.join(base, n)
@@ -1046,12 +1286,15 @@ def limpiar_copias(log=print):
 
 def faltan():
     """¿Falta alguna por hacer? (rápido: solo mira sus info.json; también si su portada es de antes de PORTADA_V)."""
-    for n in VERTICALES + (HORIZONTAL,):
+    for n in TODAS:
         try:
             with open(os.path.join(carpeta(n), "info.json"), encoding="utf-8") as f:
                 if json.load(f).get("portada_v") != PORTADA_V:
                     return True
         except (OSError, ValueError):
+            return True
+    for n, version in LARGAS.items():            # (8-dic) las de 15 y 30 min (una de la persona con ese nombre: nada)
+        if _larga_al_dia(n, version) in (None, "vieja"):
             return True
     return False
 
@@ -1064,19 +1307,22 @@ def marcar_por_defecto(est):
     1-3 en las plantillas verticales y TRAILER PLANTILLA 4 en las de tráiler salen MARCADAS: una vez por DEFECTO_V (en
     estado «automaticas_defecto»), así lo que la persona desmarque después se respeta. Solo las que ya están hechas.
     Cambia `est` y devuelve si cambió algo (quien llama lo guarda)."""
-    if int(est.get("automaticas_defecto") or 0) >= DEFECTO_V:
-        return False
-    hechas = [n for n in VERTICALES + (HORIZONTAL,) if os.path.isfile(os.path.join(carpeta(n), "info.json"))]
-    if not hechas:
+    # (8-dic) y una automática NUEVA (la PLANTILLA 5) sale marcada UNA vez («automaticas_marcadas» = las que ya se
+    # marcaron alguna vez): las de antes que la persona quitó no se vuelven a marcar
+    ya = int(est.get("automaticas_defecto") or 0) >= DEFECTO_V
+    marcadas = set(est.get("automaticas_marcadas") or ((VERTICALES + (HORIZONTAL,)) if ya else ()))
+    nuevas = [n for n in TODAS if n not in marcadas and os.path.isfile(os.path.join(carpeta(n), "info.json"))]
+    if not nuevas:
         return False
     ocultas = set(est.get("plantillas_ocultas") or [])
-    for clave, nombres in (("plantillas_ref", VERTICALES), ("plantillas_trailer", (HORIZONTAL,))):
+    for clave, nombres in (("plantillas_ref", VERTICALES), ("plantillas_trailer", HORIZONTALES)):
         lista = list(est.get(clave) or [])
         for n in nombres:
-            if n in hechas and n not in lista and n not in ocultas:
+            if n in nuevas and n not in lista and n not in ocultas:
                 lista.append(n)
         est[clave] = lista
     est["automaticas_defecto"] = DEFECTO_V
+    est["automaticas_marcadas"] = sorted(marcadas | set(nuevas))
     return True
 
 

@@ -81,7 +81,8 @@ Item {
     readonly property int pieAlto: pieBase + (guardados ? px(300) : 0)
     readonly property int pantH: Math.max(px(240), Math.min(alto - px(30) - pieAlto, Math.round(width * 0.56 * 9 / 16)))
     readonly property int pantW: Math.round(pantH * 16 / 9)
-    readonly property int pantY: Math.max(px(16), Math.round((alto - pantH - pieAlto) * 0.42))
+    // (8-dic noche) centrado con lo que de verdad ocupa lo de abajo (termina en los puntos, 44 antes del pie)
+    readonly property int pantY: Math.max(px(16), Math.round((alto - pantH - pieAlto + px(44)) * 0.46))
     readonly property int radio: Math.max(8, Math.round(pantH * 0.036))
 
 
@@ -97,11 +98,24 @@ Item {
     readonly property var ritmos: ({ "rampa": [5, 5, 5, 5, 5, 5, 5, 5], "acelera": [9, 7, 6, 5, 4, 4, 3, 2],
                                      "frena": [2, 3, 4, 4, 5, 6, 7, 9], "latido": [7, 3, 7, 3, 7, 3, 7, 3],
                                      "zoom": [7, 6, 5, 5, 5, 4, 4, 4], "destello": [7, 6, 5, 5, 5, 4, 4, 4],
-                                     "b/n a color": [9, 7, 6, 5, 4, 4, 3, 2] })
+                                     "b/n a color": [9, 7, 6, 5, 4, 4, 3, 2],
+                                     // (9-dic) las de composición (armado/intro_fotos.py): 40 u 80 cuadros
+                                     "ráfaga": [9, 7, 6, 5, 4, 4, 3, 2], "película": [5, 5, 5, 5, 5, 5, 5, 5],
+                                     "glitch": [5, 5, 5, 5, 5, 5, 5, 5], "giro": [5, 5, 5, 5, 5, 5, 5, 5],
+                                     "polaroids": [10, 10, 10, 10, 10, 10, 10, 10], "mosaico": [10, 10, 10, 10, 10, 10, 10, 10],
+                                     "muro": [20, 20, 20, 20, 0, 0, 0, 0], "luz suave": [10, 10, 10, 10, 10, 10, 10, 10],
+                                     "abanico": [10, 10, 10, 10, 10, 10, 10, 10], "vuelo": [10, 10, 10, 10, 10, 10, 10, 10] })
     readonly property var textosIntro: ({ "rampa": "Cada 5 cuadros", "acelera": "De lenta a rápida",
                                           "frena": "Ráfaga que se frena", "latido": "De dos en dos",
                                           "zoom": "Zoom continuo", "destello": "Destello dorado",
-                                          "b/n a color": "El video entra a color" })
+                                          "b/n a color": "El video entra a color",
+                                          "ráfaga": "Disparos de cámara", "polaroids": "Caen sobre la mesa",
+                                          "película": "Tira de cine en sepia", "mosaico": "Un mural que se arma",
+                                          "muro": "Columnas que suben y bajan", "luz suave": "Fundidos con luz cálida",
+                                          "glitch": "Colores partidos, de fiesta", "giro": "Cada foto entra girando",
+                                          "abanico": "Se abren como cartas", "vuelo": "La cámara vuela entre fotos" })
+    // (9-dic) las intros de composición no van de ficha: se eligen en «Ver más»; la elegida sí se ve en la fila
+    readonly property int introsBase: d.intros_base || 99
 
     // ---------------------------------------------------------------- lo que se mira
     // foco: «p1» | «p2» | «t:<nombre>» (tus plantillas de 1 a 3 min) | «l:<nombre>» (las de 15 a 30 min) |
@@ -109,6 +123,7 @@ Item {
     property string foco: ""
     readonly property string enUso: {
         for (var i = 0; i < miniaturas.length; i++) if (dato(miniaturas[i]).usada) return miniaturas[i]
+        if (d.solo_auto) return miniaturas.length ? miniaturas[0] : "+t"     // (8-dic noche) sin la 1 ni la 2
         return "p" + (d.plantilla || 1)
     }
     readonly property string focoVivo: foco !== "" && dato(foco).hay !== undefined ? foco : enUso
@@ -127,9 +142,9 @@ Item {
             video: !!(v["2"] || {}).video, detalle: d.plantilla2 ? "Como «Denis e Iris»: 2:55 de cine, con su música y sus fundidos." : "Falta importar el video de referencia." }
         var t = k.indexOf("t:") === 0 ? buscar(propiasL, k.slice(2)) : (k.indexOf("l:") === 0 ? buscar(largasL, k.slice(2)) : null)
         if (!t) return {}
-        return { titulo: t.titulo || t.nombre, hay: true, usada: !!t.marcada, portada: t.portada || "", video: true,
+        return { titulo: t.titulo || t.nombre, hay: true, usada: !!t.marcada, portada: t.portada || "", video: t.ejemplo !== false, auto: !!t.auto, captions_ok: t.captions_ok !== false,
                  trae_captions: !!t.trae_captions, captions: (d.captions || []).indexOf(t.nombre) >= 0,
-                 detalle: (k[0] === "t" ? "Tu plantilla de tráiler · " : "Tu plantilla larga · ") + (t.detalle || "") }
+                 detalle: (d.solo_auto ? "" : (k[0] === "t" ? "Tu plantilla de tráiler · " : "Tu plantilla larga · ")) + (t.detalle || "") }
     }
     function usar(k) {          // (pulsar la que ya esta en uso la apaga: lo hace Python)
         if (k === "p1" || k === "p2") { var n = parseInt(k[1]); if (dato(k).hay) accion("plantilla", n) }
@@ -142,7 +157,7 @@ Item {
     }
     function subirYa(k) { raiz.esperaNueva = true; accion(k === "+l" ? "agregar_larga" : "agregar_plantilla", 0) }
     readonly property var miniaturas: {
-        var r = ["p1", "p2"]
+        var r = d.solo_auto ? [] : ["p1", "p2"]      // (8-dic noche) solo las automáticas: Horizontal 1, 2, 3 y 4
         for (var i = 0; i < propiasL.length; i++) r.push("t:" + propiasL[i].nombre)
         for (var j = 0; j < largasL.length; j++) r.push("l:" + largasL[j].nombre)
         return r
@@ -151,7 +166,7 @@ Item {
     // ---------------------------------------------------------------- el carrusel
     // claves = las plantillas + las dos de subir; `pos` viaja (por tiempo) hasta `indice`, la que se mira; cada pantalla
     // se coloca sola segun cuanto le falta para el centro. `tope`: el empujoncito al querer pasar del final.
-    readonly property var claves: miniaturas.concat(["+t", "+l"])
+    readonly property var claves: d.solo_auto ? miniaturas : miniaturas.concat(["+t", "+l"])
     readonly property int indice: Math.max(0, claves.indexOf(focoVivo))
     property real pos: 0
     property real tope: 0
@@ -296,7 +311,8 @@ Item {
             // frases del programa. La que ya trae los suyos lo dice, sin poder pulsarse: no se pondrian dos veces.
             Boton {
                 id: botonCap
-                escala: raiz.escala * 0.72; familia: raiz.familia; visible: !pie.sub && !!raiz.actual.hay
+                escala: raiz.escala * 0.72; familia: raiz.familia
+                visible: !pie.sub && !!raiz.actual.hay && raiz.actual.captions_ok !== false
                 readonly property bool trae: !!raiz.actual.trae_captions
                 activo: !trae
                 principal: !trae && !!raiz.actual.captions
@@ -342,6 +358,54 @@ Item {
                     cursorShape: Qt.PointingHandCursor; onClicked: raiz.foco = modelData }
             }
         }
+    }
+
+    // ---------------------------------------------------------------- (9-dic) «Ver más»: las intros de fotos
+    // (la persona: «en la página de Horizontal abajo deja un icono de ver más y metes estas intros, y la que seleccione
+    // le aplicas la intro; esto aplica para todos los horizontales») Abajo a la derecha, a la altura de los puntos:
+    // dice la intro en uso y abre las de composición (accion «mas_intros»: trailer_xv._mas_intros). Si no cabe junto
+    // a los puntos, queda solo el icono.
+    Item {
+        id: masIntros
+        objectName: "verMasIntros"
+        readonly property string enUso: (raiz.d.intros && raiz.d.intro >= 0 && raiz.d.intros[raiz.d.intro]) || "Zoom"
+        readonly property real entero: icoMI.width + txtMI.implicitWidth + masMI.implicitWidth + raiz.px(24) + raiz.px(48)
+        readonly property bool chica: raiz.width - raiz.margen - entero < puntos.x + puntos.width + raiz.px(24)
+        width: chica ? height : entero; height: raiz.px(62)
+        x: raiz.width - width - raiz.margen
+        y: raiz.pantY + raiz.pantH + raiz.pieBase - raiz.px(69)
+        opacity: raiz.sale(0.6); transform: Translate { y: raiz.px(18) * (1 - raiz.sale(0.6)) }
+        Rectangle {
+            anchors.fill: parent; radius: height / 2
+            color: zonaMI.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04)
+            Behavior on color { ColorAnimation { duration: 180 } }
+            border.width: 1; border.color: Qt.rgba(1, 1, 1, zonaMI.containsMouse ? 0.30 : 0.14)
+            scale: zonaMI.pressed ? 0.95 : 1
+            Behavior on scale { NumberAnimation { duration: zonaMI.pressed ? 90 : 260; easing.type: zonaMI.pressed ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.0 } }
+        }
+        Row {
+            anchors.centerIn: parent; spacing: raiz.px(12)
+            Item {                                   // cuatro fotos que se abren al pasar el ratón
+                id: icoMI
+                anchors.verticalCenter: parent.verticalCenter; width: raiz.px(26); height: width
+                Grid {
+                    anchors.centerIn: parent; columns: 2
+                    spacing: zonaMI.containsMouse ? raiz.px(6) : raiz.px(3)
+                    Behavior on spacing { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
+                    Repeater { model: 4
+                        Rectangle { width: raiz.px(10); height: width; radius: raiz.px(3); color: "#E2B04F" } }
+                }
+            }
+            Text { id: txtMI; anchors.verticalCenter: parent.verticalCenter; visible: !masIntros.chica
+                text: qsTr("Intro") + " · " + masIntros.enUso; color: "#D5DDE0"
+                font.family: raiz.familia; font.pixelSize: raiz.px(22) }
+            Text { id: masMI; anchors.verticalCenter: parent.verticalCenter; visible: !masIntros.chica
+                text: qsTr("Ver más"); color: zonaMI.containsMouse ? "#FFFFFF" : "#9DB0B6"
+                Behavior on color { ColorAnimation { duration: 160 } }
+                font.family: raiz.familia; font.pixelSize: raiz.px(22); font.weight: Font.DemiBold }
+        }
+        MouseArea { id: zonaMI; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+            onClicked: raiz.accion("mas_intros", 0) }
     }
 
     // ---------------------------------------------------------------- guardado, sin verse
@@ -424,7 +488,7 @@ Item {
                             font.family: raiz.familia; font.pixelSize: px(21); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
                         Flickable {
                             x: rotI.width; y: -px(30); height: parent.height + px(30) + px(4)
-                            width: parent.width - rotI.width
+                            width: parent.width - rotI.width - verMas.width - px(20)
                             contentWidth: filaI.implicitWidth; clip: contentWidth > width; interactive: contentWidth > width
                             flickableDirection: Flickable.HorizontalFlick
                         Row {
@@ -437,6 +501,7 @@ Item {
                                     readonly property string clave: modelData.toLowerCase()
                                     readonly property var ritmo: raiz.ritmos[clave] || [5, 5, 5, 5, 5, 5, 5, 5]
                                     elegida: raiz.d.intro === index
+                                    visible: index < raiz.introsBase || elegida
                                     texto: modelData
                                     pista: raiz.textosIntro[clave] || ""
                                     retraso: 180 + index * 30
@@ -469,6 +534,18 @@ Item {
                                 }
                             }
                         }
+                        }
+                        // (9-dic, la persona: «abajo deja un icono de ver más y metes estas intros») las 10 de composición
+                        Row {
+                            id: verMas
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: px(14)
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Ver más")
+                                color: zonaVM.containsMouse ? "#FFFFFF" : "#9DB0B6"
+                                Behavior on color { ColorAnimation { duration: 160 } }
+                                font.family: raiz.familia; font.pixelSize: px(23)
+                                MouseArea { id: zonaVM; anchors.fill: parent; anchors.margins: -px(10); hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor; onClicked: raiz.accion("mas_intros", 0) } }
+                            Redondo { anchors.verticalCenter: parent.verticalCenter; mas: true; onClic: raiz.accion("mas_intros", 0) }
                         }
                     }
                 }
@@ -541,7 +618,9 @@ Item {
             onAvailableChanged: mirar()
             onImageLoaded: if (available) requestPaint()
             function mirar() {
-                if (url === "") { c.zoom = 1; c.medida = true; return }
+                // (8-dic noche) la portada de una automática la hace el programa: no trae franjas de cine que quitar
+                // (acercarla le cortaba el marco dorado por los lados)
+                if (url === "" || c.dat.auto) { c.zoom = 1; c.medida = true; return }
                 if (hecha === url) return
                 c.medida = false
                 if (!available || !c.cerca) return
@@ -580,7 +659,8 @@ Item {
         // «En uso», sobre la pantalla
         Rectangle {
             readonly property bool si: !c.subir && !!c.dat.usada
-            x: raiz.px(34); y: raiz.px(34); height: raiz.px(54); width: filaU.width + raiz.px(42); radius: height / 2
+            // (8-dic noche) en una automática, por dentro del marco dorado de su portada (antes le caía encima)
+            x: c.dat.auto ? Math.round(c.height * 0.06) + raiz.px(22) : raiz.px(34); y: x; height: raiz.px(54); width: filaU.width + raiz.px(42); radius: height / 2
             color: Qt.rgba(0.03, 0.035, 0.04, 0.72); border.width: 1; border.color: Qt.rgba(43 / 255, 208 / 255, 140 / 255, 0.55)
             // (en la vecina de la derecha quedaba medio tapada por la del centro: ahi va un punto verde junto al nombre)
             property real k: si ? 1 : 0
@@ -592,13 +672,14 @@ Item {
                     font.family: raiz.familia; font.pixelSize: raiz.px(24); font.weight: Font.Medium } }
         }
         // el nombre, en las vecinas (del lado que asoma), con su punto verde si es la que esta en uso
-        Row { id: nombreV; visible: !c.subir && c.a > 0.01; opacity: c.a; spacing: Math.round(c.height * 0.022)
+        // (8-dic noche) la portada de una automática ya trae su nombre: ahí solo se dice si está en uso, por dentro del marco
+        Row { id: nombreV; visible: !c.subir && c.a > 0.01 && (!c.dat.auto || !!c.dat.usada); opacity: c.a; spacing: Math.round(c.height * 0.022)
             x: c.dd > 0 ? Math.round(c.width * 0.167) : Math.round(c.width * 0.833) - width
-            anchors.bottom: parent.bottom; anchors.bottomMargin: Math.round(c.height * 0.05)
+            anchors.bottom: parent.bottom; anchors.bottomMargin: Math.round(c.height * (c.dat.auto ? 0.092 : 0.05))
             Rectangle { anchors.verticalCenter: parent.verticalCenter; visible: !!c.dat.usada
                 width: Math.max(6, Math.round(c.height * 0.026)); height: width; radius: width / 2; color: "#2BD08C" }
             Text { width: Math.min(implicitWidth, c.width * 0.5); elide: Text.ElideRight
-                text: c.dat.titulo || ""; color: "white"; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
+                text: c.dat.auto ? qsTr("En uso") : (c.dat.titulo || ""); color: c.dat.auto ? "#2BD08C" : "white"; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
                 font.family: raiz.familia; font.pixelSize: Math.max(12, Math.round(c.height * 0.062)); font.weight: Font.Light } }
         // las de subir
         Item { anchors.fill: parent; visible: c.subir; opacity: 1 - 0.4 * c.a
@@ -627,8 +708,16 @@ Item {
         Vidrio { anchors.fill: parent; radio: parent.radius; tinte: "#FFFFFF"; tinteA: 0.85; brillo: "#FFFFFF"; brilloA: 0.55; filo: 1.0; encima: zonaRd.containsMouse; apretado: zonaRd.pressed }
         scale: zonaRd.pressed ? 0.9 : (zonaRd.containsMouse ? 1.06 : 1)
         Behavior on scale { NumberAnimation { duration: zonaRd.pressed ? 90 : 260; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
-        Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: px(2); width: px(28); height: width
-            source: "image://icono/play/04150D/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+        property bool mas: false                    // (9-dic) «Ver más»: cuatro fotos en vez del ▶
+        Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: px(2); width: px(28); height: width; visible: !rd.mas
+            source: rd.mas ? "" : "image://icono/play/04150D/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+        Grid {                                       // se abren al pasar el ratón
+            anchors.centerIn: parent; visible: rd.mas; columns: 2
+            spacing: zonaRd.containsMouse ? px(6) : px(3)
+            Behavior on spacing { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
+            Repeater { model: rd.mas ? 4 : 0
+                Rectangle { width: px(11); height: width; radius: px(3); color: "#04150D" } }
+        }
         MouseArea { id: zonaRd; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rd.clic() }
     }
 

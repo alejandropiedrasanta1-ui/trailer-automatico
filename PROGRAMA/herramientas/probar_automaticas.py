@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-probar_automaticas.py - Prueba en seco las plantillas automáticas (AUTOMATICO 1-3 y TRAILER PLANTILLA 4) para atrapar
+probar_automaticas.py - Prueba en seco las plantillas automáticas (AUTOMATICO 1-3 y TRAILER PLANTILLA 4 y 5) para atrapar
 errores ANTES de armar (sin DaVinci, sin gastar), y revisa un video ya hecho.
 
   python PROGRAMA/herramientas/probar_automaticas.py              (= plan)
@@ -75,7 +75,7 @@ def revisar_plan(inf, donde, planos, ritmo, dur, n_tomas=None):
         inf.aviso(donde, "el final dura %.2f s (largo)" % ult)
     if n_tomas is not None:
         n_fotos = sum(1 for p in planos if p.get("foto_intro"))
-        meta = max(int(n_tomas), au.MIN_PLANOS[True if dur <= 90 else False])
+        meta = max(int(n_tomas), au.min_planos(True if dur <= 90 else False, dur))
         if len(planos) - n_fotos > meta + 2:
             inf.aviso(donde, "%d planos para %d tomas (se repetirían)" % (len(planos) - n_fotos, n_tomas))
     cortes = [p["fin"] for p in planos[:-1] if not p.get("foto_intro")]
@@ -138,7 +138,7 @@ def plan():
     import plantilla_ref
     inf = Informe()
     canciones = {}
-    for nombre in au.VERTICALES + (au.HORIZONTAL,):
+    for nombre in au.TODAS:
         c = os.path.join(plantilla_ref.carpeta(), nombre)
         pendiente = os.path.isfile(os.path.join(c, au.INFO_NUEVA)) and os.path.isfile(os.path.join(c, au.MUSICA_NUEVA))
         if pendiente:                                # la que se pone al rehacer el proyecto (DaVinci tenía su música)
@@ -164,7 +164,16 @@ def plan():
             if abs(d - dur) > 0.3:
                 inf.error(nombre, "la música dura %.1f s y la plantilla %.1f s" % (d, dur))
         cs = info.get("cancion_s")
-        if vertical and cs is not None and float(cs) < au.CANCION_MIN_V:
+        fija = bool(info.get("fija"))            # (8-dic) la canción que pidió la persona: dura lo que ella dure
+        pedida = au.MUSICA_FIJA.get(nombre) or au.MUSICA_FIJA_H.get(nombre)      # (8-dic) y la horizontal 5
+        if fija and str(pedida or "").upper() != str(info.get("base") or "").upper():
+            inf.error(nombre, "va con la canción de «%s» y la persona pidió la de «%s»" % (
+                info.get("base"), pedida))
+        if nombre in au.MUSICA_FIJA_H and not fija:
+            inf.error(nombre, "sin la canción de «%s»" % au.MUSICA_FIJA_H[nombre])
+        if vertical and nombre in au.MUSICA_FIJA and not fija:
+            inf.aviso(nombre, "sin la canción de «%s» (no está esa plantilla): eligió otra" % au.MUSICA_FIJA[nombre])
+        if vertical and not fija and cs is not None and float(cs) < au.CANCION_MIN_V:
             inf.error(nombre, "la canción dura %.1f s: se alarga consigo misma (se nota el bucle)" % float(cs))
         r = info.get("ritmo") or {}
         if not r.get("golpes"):
@@ -173,11 +182,11 @@ def plan():
             r["acentos"] = au.acentos(musica, r["golpes"])
             r["pulso"] = au.pulso(r["acentos"])
         pul = float(r.get("pulso") or 0)
-        if r.get("acentos") and pul < au.PULSO_MIN:
+        if r.get("acentos") and pul < au.PULSO_MIN and not fija:
             inf.aviso(nombre, "su canción casi no marca el ritmo (golpes %.1f < %.1f)" % (pul, au.PULSO_MIN))
-        clave = (info.get("base_de") or "").split("|")[1:2]
-        if clave:
-            canciones.setdefault(clave[0], []).append(nombre)
+        clave = (info.get("base_de") or "").split("|")[:2]
+        if len(clave) == 2:                     # la música de una plantilla se llama siempre musica.m4a: con su base
+            canciones.setdefault(" · ".join(x for x in clave if x), []).append(nombre)
         revisar_plan(inf, nombre, info.get("planos") or [], r, dur)
         # lo que haría el programa hoy con esa canción (si la plantilla es vieja, así quedará)
         nuevos = au.planos_al_golpe(r.get("golpes"), r.get("compases"), r.get("subida"), dur,

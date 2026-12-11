@@ -283,6 +283,14 @@ def _sonido(item, voz):
     return "; ".join(partes), et
 
 
+def _coma(x):
+    """1.5 -> «1,5»; 2.0 -> «2» (segundos como se escriben en español)."""
+    try:
+        return ("%.1f" % float(x or 0)).rstrip("0").rstrip(".").replace(".", ",")
+    except (TypeError, ValueError):
+        return "0"
+
+
 def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     """Lo que se escribe de una toma analizada (item del analisis): titulo, comentario, descripcion y etiquetas.
     voz: lo que DaVinci entendio al escucharla (escenas_ia: «pasajes»); caras: las personas reconocidas (personas.json).
@@ -360,7 +368,32 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     receta = receta or {}
     ajustes = [x for x in (("color " + receta["color"]) if receta.get("color") else "",
                            ("reducción de ruido " + receta["ruido"]) if receta.get("ruido") else "") if x]
-    grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("CONTENIDO", " · ".join(cont)),
+    # (8-dic tarde, la persona: «si hay tomas malas que hay que recortar anótalo también en los metadatos») el papel
+    # de la toma (A-roll / B-roll, analizar_material.papel) y dónde se corta (receta.cortes)
+    papel_t = {"B": "B-roll (toma de apoyo)", "A": "A-roll (toma principal)"}.get(receta.get("papel") or "", "")
+    det = ia.get("detalle") or {}
+    visto = [p for p in (
+        ("cuadro por cuadro: " + ", ".join("%s s %s" % (_coma(c[0]), str(c[1]).replace("_", " "))
+                                           for c in det.get("cuadros") or () if len(c) == 2))
+        if det.get("cuadros") else "",
+        str(det.get("que_pasa") or "").strip(),
+        ("sujeto: " + str(det.get("quien")).replace("_", " ")) if det.get("quien") else "",
+        {"gran_general": "gran plano general", "general": "plano general", "medio": "plano medio",
+         "primer_plano": "primer plano", "detalle": "plano detalle"}.get(det.get("plano") or "", ""),
+        {"fija": "cámara fija", "paneo": "paneo", "siguiendo": "la cámara sigue a alguien",
+         "suave": "movimiento suave y estable", "caminando": "cámara en mano, caminando",
+         "desordenada": "cámara desordenada"}.get(det.get("camara") or "", ""),
+        {"preparativos": "fase: preparativos", "ceremonia": "fase: ceremonia", "sesion": "fase: sesión de retratos",
+         "recepcion": "fase: recepción", "fiesta": "fase: fiesta"}.get(det.get("fase") or "", ""),
+        ("emoción %d de 5" % det["emocion"]) if isinstance(det.get("emocion"), int) else "",
+        ("el arranque no sirve (sobran %s s)" % _coma(det.get("ini_s"))) if det.get("inicio") is False else "",
+        ("el final no sirve (sobran %s s)" % _coma(det.get("fin_s"))) if det.get("final") is False else "",
+        ("veredicto de la IA: " + det["veredicto"]) if det.get("veredicto") else "",
+        "toma mala de principio a fin" if det.get("mala") else "",
+        {"12B": "vista por Gemma 4 12B", "E4B": "vista por Gemma 4 E4B"}.get(det.get("ia") or "", "")) if p]
+    grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("TIPO DE TOMA", papel_t),
+              ("CORTES", receta.get("cortes") or ""), ("DE PRINCIPIO A FIN (IA)", " · ".join(visto)),
+              ("CONTENIDO", " · ".join(cont)),
               ("SE VE (IA)", flo_es if flo_es and not escena else ""),
               ("SE VE (IA, en inglés)", flo if flo and not flo_es and not escena else ""),
               ("SE VE", ", ".join(et_f)),

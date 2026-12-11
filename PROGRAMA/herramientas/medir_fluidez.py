@@ -281,6 +281,18 @@ class Guion:
         except Exception:
             return 0.0
 
+    def _a_su_hora(self, ms, f):
+        """(8-dic) Un QTimer de un disparo EXACTO. QTimer.singleShot es «grueso» (Qt.CoarseTimer: ± 5 %, y a más de 2 s
+        se alinea al segundo entero): a los 40 s de medición las fases salían revueltas y varias en el mismo instante,
+        y el congelón de una captura se le apuntaba a la fase de al lado («plantilla quieta · congelón de 199 ms» era
+        el grab() de «foto plantilla fin»)."""
+        t = QTimer(self.app)
+        t.setTimerType(Qt.PreciseTimer)
+        t.setSingleShot(True)
+        t.timeout.connect(f)
+        t.timeout.connect(t.deleteLater)
+        t.start(ms)
+
     def _fase(self, nombre, accion=None):
         # (4-dic) cada fase con su nombre: «render 1min» x5 sumaba los cuadros de las 5 y salia «631/s»
         n, vistos = 2, {f[0] for f in self.fases}
@@ -380,7 +392,7 @@ class Guion:
         t = 0.0
         for dur, nombre, accion in pasos:
             t += dur
-            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
     def _programar_trailers(self):
         """(1.9.6) «trailers»: la pagina Tráilers con la Plantilla 1 y con la 2 (fotos trailers_1 / trailers_2)."""
@@ -394,7 +406,7 @@ class Guion:
         t = 0.0
         for dur, nombre, accion in pasos:
             t += dur
-            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
     def _programar_trabajo(self):
         """(2-dic, la persona: «más animaciones al terminar un render… evitar trabones») La pantalla de avance con un
@@ -510,7 +522,7 @@ class Guion:
         t = 0.0
         for dur, nombre, accion in pasos:
             t += dur
-            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
     def _log_qt(self):
         """(4-dic) TRAILER_MEDIR_QT_LOG=1: lo que Qt cuenta de si mismo (con QT_LOGGING_RULES, p. ej.
@@ -541,6 +553,33 @@ class Guion:
                     ("La intro", "INTRO", 6, 8, "", False), ("Los preparativos", "MAQUILLAJE", 40, 18, "10:05", False),
                     ("La ceremonia", "IGLESIA", 60, 22, "12:10", True), ("Los votos", "IGLESIA", 30, 9, "12:40", True),
                     ("La celebración", "FIESTA", 50, 20, "15:20", False), ("El primer baile", "FIESTA", 25, 8, "16:05", False))]
+
+        # (8-dic) como las manda una PLANTILLA con la IA grande (pulido_ia.capitulos): cada toma de la fila, lo que la
+        # IA vio en ella («ia») y su emoción («em»); con las miniaturas de verdad si la ventana ya las tiene
+        VIO = ("La novia sonríe mientras le acomodan el velo frente al espejo", "El novio se abrocha el saco y mira a cámara",
+               "Entran del brazo por el pasillo, los invitados de pie", "Se toman de las manos y dicen los votos",
+               "El anillo entra en su dedo, ella llora", "Salen de la iglesia bajo una lluvia de pétalos",
+               "Brindan con todos, las copas arriba", "Primer baile bajo las luces, él la hace girar",
+               "Cortan el pastel entre risas")
+
+        def con_ia():
+            try:
+                v = w.trabajo_qml.raiz.property("fotosNombres")
+                v = v.toVariant() if hasattr(v, "toVariant") else v
+                reales = [str(x) for x in (v or []) if x]
+            except Exception:
+                reales = []
+            nombres = reales if len(reales) >= 12 else tomas
+            out, g = [], 0
+            for k, c in enumerate(caps):
+                c = dict(c)
+                suyas = [nombres[(g + j) % len(nombres)] for j in range(min(6, 3 + k % 3))]
+                g += len(suyas)
+                c.update(tomas=suyas, portada=suyas[0], ia={x: VIO[(k * 2 + j) % len(VIO)] for j, x in enumerate(suyas)},
+                         em={x: 2 + (k + j * 2) % 4 for j, x in enumerate(suyas)},
+                         b="aquí sube la canción" if k == 4 else ("2 que emocionan" if k % 2 else ""))
+                out.append(c)
+            return out
 
         def arrancar():
             w._ir("Inicio")
@@ -583,11 +622,23 @@ class Guion:
                  (1.6, "foto capitulos", lambda: self._grab("armado_capitulos")),
                  (0.4, "llenando", llenar), (len(caps) * 1.35 + 0.4, "foto llenos", lambda: self._grab("armado_llenos")),
                  (0.3, "puestos", lambda: w._linea("capitulos puestos | %d" % len(caps))),
-                 (3.0, "puestos quieto", None), (1.0, "fin", self._terminar)]
+                 (3.0, "puestos quieto", None), (0.1, "plantilla entra", None),
+                 # (8-dic) y una plantilla: su historia con lo que la IA vio de cada toma
+                 (0.5, "plantilla llega", lambda: w._linea("capitulos PRUEBA ARMADO - AUTOMATICO 1 | " + _json.dumps(
+                     con_ia(), ensure_ascii=False))),
+                 (1.4, "plantilla llena", llenar),
+                 (2.6, "foto plantilla 1", lambda: self._grab("armado_plantilla_1")),
+                 (2.6, "foto plantilla 2", lambda: self._grab("armado_plantilla_2")),
+                 (3.4, "foto plantilla 3", lambda: self._grab("armado_plantilla_3")),
+                 (0.3, "plantilla lista", lambda: w._linea(
+                     "PRUEBA ARMADO - AUTOMATICO 1 lista: 30 planos con la musica de la plantilla")),
+                 (2.5, "plantilla quieta", None), (0.1, "foto ya", None),      # (la captura se le apunta a la fase de antes)
+                 (0.1, "foto plantilla fin", lambda: self._grab("armado_plantilla_fin")),
+                 (1.0, "fin", self._terminar)]
         t = 0.0
         for dur, nombre, accion in pasos:
             t += dur
-            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
     def _programar_analisis(self):
         """(2-dic, la persona: «no sé qué está haciendo ni tiene animación de análisis… incoherencia con los tiempos») El
@@ -642,12 +693,42 @@ class Guion:
                 pasos.append((0.7, "foto detalle %d" % k, anotar("detalle_%d" % k)))
         pasos += [(0.4, "detalle termina", lambda: w._linea("La IA miró el detalle de 30 archivos en 12 s.")),
                   (1.0, "foto fin detalle", anotar("fin_detalle")),
+                  (0.4, "fin empieza", lambda: w._linea(
+                      "La IA ve de principio a fin 6 tomas: qué pasa exactamente, quién sale…"))]
+        # (8-dic) el pase «de principio a fin» de la IA grande, con las mismas líneas que _detalle_con_ia: una buena,
+        # una que se recorta (arranque y final malos), una mala entera y una larga con un pedazo al piso
+        import json as _json
+        tomas_fin = (
+            ("Los novios caminan de la mano por el jardín y se miran sonriendo",
+             {"c": [[0.4, "bien"], [1.9, "bien"], [3.6, "bien"], [5.4, "bien"], [7.2, "bien"], [8.6, "bien"]],
+              "d": 9.0, "a": 0.0, "b": 9.0, "e": 4, "v": "buena", "p": "general", "k": "siguiendo", "f": "sesion"}),
+            ("El novio besa a la novia frente a los invitados que aplauden",
+             {"c": [[0.4, "barrida"], [1.9, "borrosa"], [4.0, "bien"], [5.5, "bien"], [7.0, "bien"], [8.8, "piso"],
+                    [10.1, "piso"]], "d": 10.5, "a": 3.5, "b": 8.5, "e": 5, "v": "recortar", "p": "medio",
+              "k": "fija", "f": "ceremonia"}),
+            ("La toma es muy borrosa y oscura; no se distingue a nadie",
+             {"c": [[0.4, "borrosa"], [1.5, "oscura"], [2.9, "borrosa"], [4.2, "sin_sujeto"], [5.6, "borrosa"],
+                    [6.6, "oscura"]], "d": 7.0, "a": 0.0, "b": 0.0, "e": 1, "v": "mala", "p": "general",
+              "k": "desordenada", "f": "fiesta"}),
+            ("Los invitados bailan en la pista; al final la cámara baja al piso",
+             {"c": [[0.4, "bien"], [4.0, "bien"], [8.0, "bien"], [12.0, "espaldas"], [16.0, "bien"], [20.0, "bien"],
+                    [24.0, "bien"], [27.0, "piso"], [29.6, "piso"]], "d": 30.0, "a": 0.0, "b": 25.5, "e": 3,
+              "v": "recortar", "p": "gran_general", "k": "paneo", "f": "fiesta"}))
+        for k, (que, dato) in enumerate(tomas_fin, 1):
+            pasos.append((0.5 if k == 1 else 1.3, "fin %d" % k, lambda k=k, que=que, dato=dato: w._linea(
+                "  IA fin %d/6  %s: %s | %s" % (k, fotos[k + 3], que, _json.dumps(dato, ensure_ascii=False)))))
+            pasos.append((1.5, "foto fin leyendo %d" % k, anotar("fin_leyendo_%d" % k)))
+            pasos.append((1.9, "foto fin veredicto %d" % k, anotar("fin_veredicto_%d" % k)))
+        pasos += [(1.2, "fin termina", lambda: w._linea(
+                      "De principio a fin (Gemma 4 12B): 6 tomas vistas en 48 s (2 de apoyo —B-roll—, 3 arranques o "
+                      "finales que no sirven).")),
+                  (1.0, "foto fin fin", anotar("fin_fin")),
                   (1.0, "fin", lambda: (open(os.path.join(self.salida, "analisis.txt"), "w", encoding="utf-8").write(
                       "\n".join(notas)), self._terminar()))]
         t = 0.0
         for dur, nombre, accion in pasos:
             t += dur
-            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
     def _programar_reposo(self):
         """(1.9.12) Cada pagina quieta: 2,5 s para que acabe de entrar y 5 s de reposo que es lo que se mide."""
@@ -659,7 +740,7 @@ class Guion:
                       "Un aviso quieto para medir.", titulo="Prueba de fluidez"))),
                   (2.5, "aviso abierto reposo", None), (5.0, "aviso esperando", None),
                   (14.0, "aviso dormido reposo", None), (5.0, "cerrar aviso", self._cerrar_popup)]   # duerme a los 20 s
-        for nombre in ("Material", "Tráilers", "Plantillas", "Ajustes"):
+        for nombre in ("Tráilers", "Plantillas", "Ajustes"):
             if nombre in w.tabs:
                 pasos += [(5.0 if len(pasos) == 1 else 5.0, "a " + nombre, lambda n=nombre: w._ir(n)),
                           (2.5, nombre + " reposo", None)]
@@ -669,7 +750,7 @@ class Guion:
         t = 0.0
         for dur, nombre, accion in pasos:
             t += dur
-            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
     def _programar_capturas(self):
         """(1.9.12, «no es adaptable a diferentes pantallas») Foto de cada pagina con la ventana del tamaño pedido:
@@ -721,14 +802,14 @@ class Guion:
                                             av.contains(w.frameGeometry())), 0, 0))
 
         pasos = [(4.0, "tamaño", poner)]
-        for nombre in ("Inicio", "Material", "Tráilers", "Plantillas", "Ajustes"):
+        for nombre in ("Inicio", "Tráilers", "Plantillas", "Ajustes"):
             if nombre in w.tabs:
                 pasos += [(2.2, "a " + nombre, lambda n=nombre: w._ir(n)), (2.2, "foto " + nombre, lambda n=nombre: foto(n))]
         pasos += [(1.0, "fin", self._terminar)]
         t = 0.0
         for dur, nombre, accion in pasos:
             t += dur
-            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
     def _programar_cuadro(self):
         """(1.9.12) «cuadro»: abre el cuadro «¿Qué plantillas salen?» del Inicio y le saca foto (cap_cuadro_plantillas)."""
@@ -747,7 +828,7 @@ class Guion:
         t = 0.0
         for dur, nombre, accion in pasos:
             t += dur
-            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
     def _programar(self):
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "cuadro":
@@ -799,7 +880,7 @@ class Guion:
         t = 0.0
         for dur, nombre, accion in pasos:
             t += dur
-            QTimer.singleShot(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
     # ------------------------------------------------------------------ el informe
     def _terminar(self):
@@ -866,10 +947,11 @@ class Guion:
             json.dump(datos, f, ensure_ascii=False, indent=1)
         with open(os.path.join(self.salida, "fluidez.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(lineas) + "\n")
-        self.app.quit()
         # (5-dic) «armado» y «analisis» dejan un trabajo simulado en marcha: al cerrar, la ventana pregunta («el armado
         # se detiene donde va») y la medición se quedaba abierta para siempre. El informe ya está escrito: se sale.
+        # (8-dic) el reloj se pone ANTES de quit(): en «armado» la pregunta se abría dentro de quit() y no volvía
         threading.Timer(1.5, lambda: os._exit(0)).start()      # (un QTimer no llega: la pregunta abre su propio bucle)
+        self.app.quit()
 
 
 def main():

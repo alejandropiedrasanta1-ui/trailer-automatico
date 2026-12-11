@@ -94,10 +94,9 @@ def vram_libre_gb():
 def gemma_chica():
     """¿La IA que ve las tomas de este equipo es la CHICA (Gemma 4 E2B)? Windows con NVIDIA de menos de
     GEMMA_CHICA_HASTA_GB. TRAILER_GEMMA_CHICA=1|0 lo fuerza. (La que se usa de verdad: ia_propia.gemma_elegida.)"""
-    f = os.environ.get("TRAILER_GEMMA_CHICA", "").strip()
-    if f in ("0", "1"):
-        return f == "1"
-    return os.name == "nt" and 0 < vram_gb() < GEMMA_CHICA_HASTA_GB
+    # (8-dic, la persona: «elimina las IA pequeñas para garantizar que no las use», «solo usa los modelos grandes»)
+    # NUNCA: ni forzada con TRAILER_GEMMA_CHICA=1, ni por ser la única; tampoco se baja (ia_propia.plan)
+    return False
 
 
 def ia_grande():

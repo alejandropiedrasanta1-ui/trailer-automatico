@@ -1386,3 +1386,219 @@ class VistaIntro(QWidget):
 
     def sizeHint(self):
         return QSize(px(1000), px(640))
+
+
+class VistaMasIntros(QWidget):
+    """(9-dic, la persona: «en la página de Horizontal abajo deja un icono de ver más y metes estas intros, y la que
+    seleccione le aplicas la intro») Las intros de fotos «de composición» (armado/intro_fotos.py): arriba el ejemplo
+    de la marcada, en video con su sonido (se repite); abajo las 10 en miniatura. Clic = marcar y ver; `clave` es la
+    marcada al cerrar. estilos: [(clave, nombre, texto, video o None, miniatura o None)].
+    El video lo decodifica ffmpeg en su hilo (animacion.Pelicula); la ventana solo pinta mientras algo se mueve."""
+    COLS = 5
+
+    def __init__(self, estilos, elegida=None, parent=None, en_uso=None):
+        super().__init__(parent)
+        from PySide6.QtGui import QImage
+        self._est = list(estilos)
+        self.COLS = 6 if len(self._est) > 10 else 5
+        self._en_uso = en_uso or elegida
+        self._n = next((i for i, e in enumerate(self._est) if e[0] == elegida), 0)
+        self.clave = self._est[self._n][0] if self._est else None
+        self._minis = [QImage(e[4]) if e[4] else QImage() for e in self._est]
+        self._img, self._encima, self._arranco = None, -1, False
+        self._t_entra = self._t_marca = time.monotonic()
+        self.setMouseTracking(True)
+        self.setMinimumSize(px(1000), px(730))
+        import animacion
+        self._peli = animacion.Pelicula(self._cuadro, self._fin, self)
+        self._reloj = QTimer(self, interval=piezas.CUADRO_MS)
+        self._reloj.timeout.connect(self._tic)
+        self._reloj.start()
+        self._otra = QTimer(self, singleShot=True, interval=800)      # el ejemplo se repite, imagen y sonido juntos
+        self._otra.timeout.connect(self._tocar)
+
+    # ---- donde va cada cosa
+    def _caja(self):
+        w = min(self.width(), px(720))
+        return QRectF((self.width() - w) / 2.0, 0, w, w * 9.0 / 16.0)
+
+    def _mini(self, i):
+        sep = px(12)
+        filas = max(1, -(-len(self._est) // self.COLS))
+        arriba = self._caja().bottom() + px(84)
+        w = (self.width() - sep * (self.COLS - 1)) / float(self.COLS)
+        h = min(w * 9.0 / 16.0, (self.height() - arriba - sep * (filas - 1)) / float(filas))
+        en_fila = min(self.COLS, len(self._est) - (i // self.COLS) * self.COLS)     # la última fila, centrada
+        corre = (self.COLS - en_fila) * (w + sep) / 2.0
+        return QRectF(corre + (i % self.COLS) * (w + sep), arriba + (i // self.COLS) * (h + sep), w, h)
+
+    def _cual(self, pos):
+        return next((i for i in range(len(self._est)) if self._mini(i).contains(QPointF(pos))), -1)
+
+    # ---- el ejemplo
+    def _tocar(self):
+        if not self._est or not self.isVisible():
+            return
+        video = self._est[self._n][3]
+        c, dpr = self._caja(), self.devicePixelRatioF()
+        if video and self._peli.reproducir(video, c.width() * dpr, c.height() * dpr, fps=24, bucle=False):
+            sonar(video, 0.0, 12.0)
+
+    def _fin(self):
+        self._otra.start()
+
+    def _cuadro(self, img, _datos):
+        self._img = img
+        self.update()
+
+    def _tic(self):
+        # arranca cuando el popup ya entro (su tarjeta va en foto mientras entra: Popup._congelar)
+        if not self.isVisible() or not self.updatesEnabled():
+            return
+        ahora = time.monotonic()
+        if not self._arranco:
+            self._arranco, self._t_entra, self._t_marca = True, ahora, ahora
+            self._tocar()
+        if ahora - self._t_entra < 1.0 or ahora - self._t_marca < 0.4 or self._img is None:
+            self.update()                            # solo mientras entra, cambia la marcada o carga el video
+
+    def marcar(self, i):
+        if not (0 <= i < len(self._est)) or i == self._n:
+            return
+        self._n, self.clave = i, self._est[i][0]
+        self._t_marca = time.monotonic()
+        self._img = None
+        self._otra.stop()
+        callar()
+        self._tocar()
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        i = self._cual(e.position())
+        if i != self._encima:
+            self._encima = i
+            self.setCursor(Qt.PointingHandCursor if i >= 0 else Qt.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e):
+        self._encima = -1
+        self.update()
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e):
+        i = self._cual(e.position())
+        if i >= 0:
+            self.marcar(i)
+
+    def keyPressEvent(self, e):
+        paso = {Qt.Key_Left: -1, Qt.Key_Right: 1, Qt.Key_Up: -self.COLS, Qt.Key_Down: self.COLS}.get(e.key())
+        if paso is None:
+            return super().keyPressEvent(e)
+        self.marcar(max(0, min(len(self._est) - 1, self._n + paso)))
+
+    def hideEvent(self, e):
+        self._reloj.stop()
+        self._otra.stop()
+        self._peli.detener()
+        callar()
+        super().hideEvent(e)
+
+    def paintEvent(self, _):
+        if not self._est:
+            return
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        ahora = time.monotonic()
+        suave = lambda x: 1 - (1 - max(0.0, min(1.0, x))) ** 3   # noqa: E731
+        cambio = suave((ahora - self._t_marca) / 0.30)
+        clave, nombre, texto, video, _m = self._est[self._n]
+        # el ejemplo
+        caja = self._caja()
+        marco = QPainterPath()
+        marco.addRoundedRect(caja, px(18), px(18))
+        p.save()
+        p.setClipPath(marco)
+        p.fillRect(caja, QColor("#0B0F12"))
+        if self._img is not None:
+            p.drawImage(caja, self._img)
+        elif not self._minis[self._n].isNull():      # mientras arranca (o sin video): su miniatura, apagada
+            p.setOpacity(0.55)
+            p.drawImage(caja, self._minis[self._n])
+            p.setOpacity(1.0)
+        if not video:
+            p.fillRect(caja, QColor(0, 0, 0, 120))
+            f = QFont(self.font())
+            f.setPixelSize(px(24))
+            p.setFont(f)
+            p.setPen(QColor("#D5DDE0"))
+            p.drawText(caja, Qt.AlignCenter, "El ejemplo en video no está instalado")
+        p.restore()
+        # su nombre y de que va (entran al cambiar)
+        y = caja.bottom() + px(10) + (1 - cambio) * px(8)
+        p.setOpacity(cambio)
+        f = QFont(self.font())
+        f.setPixelSize(px(30))
+        f.setWeight(QFont.DemiBold)
+        p.setFont(f)
+        p.setPen(QColor("#F4F6F7"))
+        p.drawText(QRectF(0, y, self.width(), px(36)), Qt.AlignHCenter | Qt.AlignVCenter, nombre)
+        f = QFont(self.font())
+        f.setPixelSize(px(21))
+        p.setFont(f)
+        p.setPen(QColor("#9DB0B6"))
+        p.drawText(QRectF(0, y + px(36), self.width(), px(30)), Qt.AlignHCenter | Qt.AlignVCenter, texto)
+        p.setOpacity(1.0)
+        # las 10
+        f = QFont(self.font())
+        f.setPixelSize(px(20))
+        f.setWeight(QFont.DemiBold)
+        p.setFont(f)
+        for i, e in enumerate(self._est):
+            a = suave((ahora - self._t_entra - i * 0.04) / 0.32)
+            if a <= 0:
+                continue
+            r = self._mini(i).translated(0, (1 - a) * px(12))
+            marcada, encima = i == self._n, i == self._encima
+            if marcada:                              # la marcada crece un poco
+                d = px(4) * cambio
+                r = r.adjusted(-d, -d * 9 / 16.0, d, d * 9 / 16.0)
+            p.save()
+            p.setOpacity(a)
+            ruta = QPainterPath()
+            ruta.addRoundedRect(r, px(12), px(12))
+            p.setClipPath(ruta)
+            p.fillRect(r, QColor("#151B1F"))
+            if not self._minis[i].isNull():
+                p.setOpacity(a * (1.0 if marcada or encima else 0.72))
+                p.drawImage(r, self._minis[i])
+                p.setOpacity(a)
+            g = QLinearGradient(0, r.bottom() - px(52), 0, r.bottom())
+            g.setColorAt(0, QColor(0, 0, 0, 0))
+            g.setColorAt(1, QColor(0, 0, 0, 200))
+            p.fillRect(QRectF(r.left(), r.bottom() - px(52), r.width(), px(52)), g)
+            p.setPen(QColor("#FFFFFF" if marcada or encima else "#C9D2D5"))
+            p.drawText(QRectF(r.left() + px(12), r.bottom() - px(36), r.width() - px(24), px(30)),
+                       Qt.AlignLeft | Qt.AlignVCenter, e[1])
+            if e[0] == self._en_uso:                 # la que está elegida hoy
+                et = QRectF(r.left() + px(8), r.top() + px(8), px(74), px(26))
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor("#E2B04F"))
+                p.drawRoundedRect(et, px(13), px(13))
+                fe = QFont(f)
+                fe.setPixelSize(px(15))
+                p.setFont(fe)
+                p.setPen(QColor("#0B0F10"))
+                p.drawText(et, Qt.AlignCenter, "En uso")
+                p.setFont(f)
+            p.setClipping(False)
+            if marcada or encima:
+                borde = QColor("#F4F6F7") if marcada else QColor(255, 255, 255, 110)
+                if marcada:
+                    borde.setAlphaF(0.35 + 0.65 * cambio)
+                p.setPen(QPen(borde, px(4) if marcada else px(2)))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), px(12), px(12))
+            p.restore()
+
+    def sizeHint(self):
+        return QSize(px(1000), px(730))

@@ -162,25 +162,16 @@ def gemma_elegida():
     """(id, carpeta) de la Gemma que usa este equipo: la chica (E2B, «gemma_chica») en las tarjetas de menos de 20 GB
     si ya está bajada —o si es la única que hay—; si no, la E4B («gemma»). (None, None) si no hay ninguna.
     TRAILER_GEMMA_CHICA=1|0 lo fuerza (rendimiento.gemma_chica)."""
-    grande, chica = modelo("gemma"), modelo("gemma_chica")
-    try:
-        import rendimiento
-        toca = rendimiento.gemma_chica()
-    except Exception:
-        toca = False
-    if chica and os.environ.get("TRAILER_GEMMA_CHICA", "").strip() != "0" and (toca or not grande):
-        return "gemma_chica", chica
+    # (8-dic, la persona: «elimina las IA pequeñas para garantizar que no las use») la chica (E2B) ya NO se elige nunca,
+    # aunque esté en el disco o sea la única: la que mira todo es la 12B (vision_ia.solo_grande) y, donde no está, la E4B
+    grande = modelo("gemma")
     return ("gemma", grande) if grande else (None, None)
 
 
 def _gemma_que_baja():
     """El paquete de Gemma que le toca a este equipo: las tarjetas de menos de 20 GB bajan la chica (9,6 GB) EN LUGAR
     de la E4B (15 GB), aunque la E4B ya esté (la de CineCaptions): con la chica la tarjeta no queda llena."""
-    try:
-        import rendimiento
-        return "gemma_chica" if rendimiento.gemma_chica() else "gemma"
-    except Exception:
-        return "gemma"
+    return "gemma"                   # (8-dic) la chica no se baja nunca: «solo usa los modelos grandes»
 
 
 def origen(ruta):

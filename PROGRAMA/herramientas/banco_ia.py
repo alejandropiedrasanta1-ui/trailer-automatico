@@ -1,0 +1,299 @@
+# -*- coding: utf-8 -*-
+"""banco_ia.py - Banco de pruebas fijo de la IA grande (8-dic-2026, mejoras 95 y 33).
+
+Cada cambio en lo que mira la IA grande (menos cuadros, otra pregunta, otro formato) se mide contra LAS MISMAS tomas:
+cuánto tarda y si contesta lo mismo. Sin esto no se sabe si «más rápido» salió «peor».
+
+    python PROGRAMA/herramientas/banco_ia.py elegir [20]        elige las tomas del evento analizado (una vez) y guarda
+                                                                 lo que la IA contestó de cada una: la REFERENCIA
+    python PROGRAMA/herramientas/banco_ia.py correr <nombre> [VAR=valor ...]
+                                                                 pregunta otra vez con el código de hoy (y esas
+                                                                 variables) y guarda tiempos y respuestas
+    python PROGRAMA/herramientas/banco_ia.py comparar <a> [<b>]  <a> contra <b> (sin <b>: contra la referencia)
+    python PROGRAMA/herramientas/banco_ia.py lista               las corridas guardadas
+
+Queda en DATOS/banco_ia. Usa la tarjeta (~9,5 GB): nunca con un armado o un render en marcha. No toca el análisis
+guardado del evento (lo analizado no se vuelve a analizar): las respuestas del banco viven aparte.
+"""
+import inspect
+import json
+import os
+import sys
+import time
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(AQUI), "nucleo"))
+os.environ.setdefault("TRAILER_LIBERAR", "0")
+import rutas  # noqa: E402  (pone el código del programa en sys.path)
+
+CAMPOS = ("veredicto", "mala", "fase", "papel", "quien", "plano", "camara")
+
+
+def _carpeta():
+    import rutas
+    d = os.path.join(rutas.DATOS, "banco_ia")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _leer(nombre):
+    with open(os.path.join(_carpeta(), nombre + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _guardar(nombre, d):
+    ruta = os.path.join(_carpeta(), nombre + ".json")
+    with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(ruta + ".tmp", ruta)
+    return ruta
+
+
+def _repartidas(lista, n):
+    """n de la lista (ya ordenada), repartidas de punta a punta."""
+    if n <= 0 or not lista:
+        return []
+    if len(lista) <= n:
+        return list(lista)
+    return [lista[int(round(k * (len(lista) - 1) / float(max(1, n - 1))))] for k in range(n)]
+
+
+def elegir(n=20):
+    import analizar_material as am
+    import motor
+    with open(am._cache_ruta(), encoding="utf-8") as f:
+        j = json.load(f)
+    tipo = motor.leer_estado().get("tipo_evento", "xv")
+    videos = [it for it in (j.get("items") or []) if it.get("tipo") != "foto" and not it.get("error")
+              and float(it.get("dur") or 0) >= 1.0 and isinstance((it.get("ia") or {}).get("detalle"), dict)
+              and os.path.isfile(it.get("ruta") or "")]
+    if not videos:
+        print("No hay tomas con el pase de detalle guardado: primero se analiza el evento.")
+        return 1
+    por = {}
+    for it in sorted(videos, key=lambda x: float(x.get("dur") or 0)):
+        por.setdefault(it["ia"]["detalle"].get("veredicto") or "?", []).append(it)
+    cuota = {"mala": max(2, n // 5), "recortar": max(3, n // 4)}
+    elegidas = []
+    for v in ("mala", "recortar"):
+        elegidas += _repartidas(por.get(v) or [], cuota[v])
+    resto = [it for v, l in por.items() if v not in ("mala", "recortar") for it in l]
+    resto.sort(key=lambda x: float(x.get("dur") or 0))
+    elegidas += _repartidas(resto, n - len(elegidas))
+    notas, oyen = {}, {}
+    try:
+        import receta
+        notas = receta.notas_tecnicas(videos, tipo)
+    except Exception as ex:
+        print("sin notas técnicas:", ex)
+    try:
+        import escenas_ia
+        voces = escenas_ia.leer_cache() or {}
+        for it in elegidas:
+            v = voces.get(am._clave(it["ruta"])) or {}
+            trozos = sorted(((float(x.get("ini") or 0), float(x.get("fin") or 0), str(x.get("texto") or "").strip(),
+                              str(x.get("tipo") or "").lower())
+                             for x in (v.get("pasajes") or []) + (v.get("cortos") or []) if x.get("texto")),
+                            key=lambda x: x[0])
+            if trozos:
+                oyen[it["ruta"]] = " ".join("de %d a %d s%s: «%s»" % (a, b, " (%s)" % t if t else "", tx[:140])
+                                            for a, b, tx, t in trozos[:4])
+    except Exception as ex:
+        print("sin lo que se oye:", ex)
+    momentos = getattr(motor, "MOMENTO_NOMBRE", {})
+    orden = sorted(videos, key=lambda x: (str(x.get("hora") or ""), os.path.basename(x.get("ruta") or "")))
+    pos = {it["ruta"]: k for k, it in enumerate(orden)}
+
+    def que(it):
+        return str((it.get("ia") or {}).get("escena") or "")
+    tomas = []
+    for it in elegidas:
+        k = pos[it["ruta"]]
+        tomas.append({"ruta": it["ruta"], "dur": float(it.get("dur") or 0), "nota": notas.get(it["ruta"], ""),
+                      "oye": oyen.get(it["ruta"], ""),
+                      "momento": str(momentos.get(it.get("momento"), it.get("momento") or "")).lower(),
+                      "antes": que(orden[k - 1]) if k > 0 else "", "despues": que(orden[k + 1]) if k + 1 < len(orden) else "",
+                      "cambios": _cambios(it), "ref": it["ia"]["detalle"],
+                      "instantes": [list(x) for x in (it["ia"].get("instantes") or [])]})
+    ruta = _guardar("banco", {"tipo": tipo, "hecho": time.strftime("%Y-%m-%d %H:%M"), "tomas": tomas})
+    cuenta = {}
+    for t in tomas:
+        cuenta[t["ref"].get("veredicto")] = cuenta.get(t["ref"].get("veredicto"), 0) + 1
+    print("Banco: %d tomas (%s), de %.1f a %.0f s, %.0f s en total -> %s" % (
+        len(tomas), ", ".join("%s %d" % kv for kv in sorted(cuenta.items(), key=str)),
+        min(t["dur"] for t in tomas), max(t["dur"] for t in tomas), sum(t["dur"] for t in tomas), ruta))
+    return 0
+
+
+def _cambios(it):
+    """Los segundos donde la toma CAMBIA según las medidas guardadas (para la mejora 9), o []."""
+    try:
+        import vision_ia
+        f = getattr(vision_ia, "cambios_de", None)
+        return [round(float(x), 2) for x in f(it)] if f else []
+    except Exception:
+        return []
+
+
+def correr(nombre, variables):
+    for v in variables:
+        if "=" in v:
+            k, x = v.split("=", 1)
+            os.environ[k] = x
+    import vision_ia
+    banco = _leer("banco")
+    tomas, tipo = banco["tomas"], banco.get("tipo", "xv")
+    acepta = set(inspect.signature(vision_ia.detalle).parameters)
+    from concurrent.futures import ThreadPoolExecutor
+    t0 = time.time()
+    res = [None] * len(tomas)
+    seg = [0.0] * len(tomas)
+    vision_ia.modelo(print)                       # la IA grande que ve todo (el servidor de siempre)
+    if not vision_ia.grande():
+        print("La IA grande no es la que encendió (¿tarjeta ocupada?): no se mide.")
+        return 1
+    # 1) la revisión cuadro por cuadro (un cuadro cada 3 s, una pregunta por cuadro): lo más largo del análisis
+    solo = os.environ.get("BANCO_SOLO", "")      # «instantes» o «detalle»: solo esa mitad (para probar rápido)
+    cortas, n_c = [], 0                          # unas 80 preguntas: se compara el tiempo POR cuadro
+    for t in ([] if solo == "detalle" else tomas):
+        if t["dur"] <= 90.0 and t.get("instantes") and n_c < int(os.environ.get("BANCO_CUADROS", "80")):
+            cortas.append(t)
+            n_c += len(t["instantes"])
+    carga = time.time() - t0
+    t_i = time.time()
+    inst = []
+    with ThreadPoolExecutor(vision_ia.TOMAS_A_LA_VEZ) as ex:      # como el análisis (_instantes_en_pozo)
+        inst = list(ex.map(lambda t: vision_ia.instantes(t["ruta"], t["dur"], None), cortas))
+    total_i = time.time() - t_i
+    n_i = sum(len(x or []) for x in inst)
+    igual_i = total_c = 0
+    for t, x in zip(cortas, inst):
+        viejo = {round(float(c[0]), 1): c for c in t["instantes"] if len(c) >= 3 and c[2] is not None}
+        for c in x or []:
+            v = viejo.get(round(float(c[0]), 1))
+            if v is not None and c[2] is not None:
+                total_c += 1
+                igual_i += bool(v[2]) == bool(c[2])
+    print("cuadro por cuadro: %d cuadros de %d tomas en %.0f s (%.2f s por cuadro); sirve / no sirve igual que la "
+          "referencia en %d de %d" % (n_i, len(cortas), total_i, total_i / max(1, n_i), igual_i, total_c))
+    try:
+        v = vision_ia._pedir_uno("/api/version", timeout=3.0, base=vision_ia.url_gemma())
+        print("  servidor tras el cuadro por cuadro: leer %.0f s, escribir %.0f s, %d pasos en %d lotes (%.0f ms por paso), "
+              "%.0f casillas por pregunta, memoria %.1f GB en uso / %.1f apartada / %.1f de pico, lote %s, atención %s" % (
+                  v.get("t_leer", 0), v.get("t_escribir", 0), v.get("pasos", 0), v.get("lotes", 0),
+                  1000.0 * v.get("t_escribir", 0) / max(1, v.get("pasos", 0)),
+                  v.get("casillas", 0) / float(max(1, v.get("juntas", 0) + v.get("solas", 0))),
+                  v.get("mem_en_uso", 0), v.get("mem_apartada", 0), v.get("mem_pico", 0), v.get("lote"), v.get("atencion")))
+    except Exception as ex:
+        print("  (sin datos del servidor: %s)" % ex)
+    if solo == "instantes":
+        tomas = []
+    with vision_ia._Servidor12b(print) as url:
+        if not url:
+            print("La IA grande no encendió (¿tarjeta ocupada?): no se mide.")
+            return 1
+        t1 = time.time()
+
+        def ver(k):
+            t = tomas[k]
+            extra = {c: t.get(c) for c in ("antes", "despues", "cambios") if c in acepta}
+            a = time.time()
+            r = vision_ia.detalle(t["ruta"], t["dur"], None, tipo, base=url, nota=t.get("nota", ""),
+                                  oye=t.get("oye", ""), momento=t.get("momento", ""), **extra)
+            seg[k] = time.time() - a
+            res[k] = r if isinstance(r, dict) else None
+        with ThreadPoolExecutor(vision_ia.DETALLE_A_LA_VEZ_12B) as ex:
+            list(ex.map(ver, range(len(tomas))))
+        total = time.time() - t1
+        memoria = None
+        try:
+            v = vision_ia._pedir_uno("/api/version", timeout=3.0, base=url)
+            memoria = {k: x for k, x in v.items() if isinstance(x, (int, float)) and not isinstance(x, bool)}
+        except Exception:
+            pass
+    d = {"nombre": nombre, "hecho": time.strftime("%Y-%m-%d %H:%M"), "variables": variables, "carga_s": round(carga, 1),
+         "total_s": round(total, 1), "memoria": memoria,
+         "instantes": {"cuadros": n_i, "s": round(total_i, 1), "igual": igual_i, "comparados": total_c},
+         "tomas": [{"ruta": t["ruta"], "dur": t["dur"], "s": round(s, 2), "r": r} for t, s, r in zip(tomas, seg, res)]}
+    _guardar("corrida_" + nombre, d)
+    hechas = sum(1 for r in res if r)
+    cuadros = sum(len(r.get("cuadros") or []) for r in res if r)
+    print("%s: %d de %d tomas en %.0f s (%.1f s por toma, %d cuadros, %.2f s por cuadro; carga %.0f s)%s" % (
+        nombre, hechas, len(tomas), total, total / max(1, len(tomas)), cuadros, total / max(1, cuadros), carga,
+        " | memoria %s" % memoria if memoria else ""))
+    comparar(nombre, None)
+    return 0
+
+
+def _malos(r, dur):
+    """La parte de los cuadros que la IA da por mala (0-1)."""
+    c = r.get("cuadros") or []
+    return sum(1 for _t, e in c if e != "bien") / float(max(1, len(c)))
+
+
+def comparar(a, b=None):
+    banco = _leer("banco")
+    ca = _leer("corrida_" + a)
+    ra = {t["ruta"]: t["r"] for t in ca["tomas"]}
+    if b:
+        cb = _leer("corrida_" + b)
+        rb = {t["ruta"]: t["r"] for t in cb["tomas"]}
+        nb, tb = b, cb.get("total_s")
+    else:
+        rb = {t["ruta"]: t["ref"] for t in banco["tomas"]}
+        nb, tb = "referencia", None
+    n = igual = 0
+    por = {c: 0 for c in CAMPOS}
+    emo = puntas = malos = 0
+    distintas = []
+    for t in banco["tomas"]:
+        x, y = ra.get(t["ruta"]), rb.get(t["ruta"])
+        if not x or not y:
+            continue
+        n += 1
+        dif = [c for c in CAMPOS if x.get(c) != y.get(c)]
+        for c in CAMPOS:
+            por[c] += c not in dif
+        emo += abs(int(x.get("emocion") or 0) - int(y.get("emocion") or 0)) <= 1
+        puntas += abs(float(x.get("ini_s") or 0) - float(y.get("ini_s") or 0)) <= 1.0 and \
+            abs(float(x.get("fin_s") or 0) - float(y.get("fin_s") or 0)) <= 1.0
+        malos += abs(_malos(x, t["dur"]) - _malos(y, t["dur"])) <= 0.2
+        igual += not dif
+        if "veredicto" in dif or "mala" in dif:
+            distintas.append("  %s (%.0f s): %s -> %s | %s" % (
+                os.path.basename(t["ruta"])[:22], t["dur"], y.get("veredicto"), x.get("veredicto"),
+                str(x.get("que_pasa") or "")[:90]))
+    if not n:
+        print("Nada que comparar.")
+        return 1
+    print("%s contra %s (%d tomas)%s:" % (a, nb, n, " | %.0f s contra %.0f s (%+.0f %%)" % (
+        ca["total_s"], tb, 100.0 * (ca["total_s"] - tb) / tb) if tb else ""))
+    print("  " + " · ".join("%s %d/%d" % (c, por[c], n) for c in CAMPOS))
+    print("  emoción ±1: %d/%d · puntas (ini/fin ±1 s): %d/%d · parte mala ±20 %%: %d/%d · todo igual: %d/%d" % (
+        emo, n, puntas, n, malos, n, igual, n))
+    for d in distintas[:12]:
+        print(d)
+    return 0
+
+
+def lista():
+    for f in sorted(os.listdir(_carpeta())):
+        if f.startswith("corrida_"):
+            d = _leer(f[:-5])
+            print("%-22s %s  %5.0f s  %s" % (d.get("nombre"), d.get("hecho"), d.get("total_s") or 0,
+                                           " ".join(d.get("variables") or [])))
+    return 0
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not a or a[0] not in ("elegir", "correr", "comparar", "lista"):
+        print(__doc__)
+        sys.exit(1)
+    if a[0] == "elegir":
+        sys.exit(elegir(int(a[1]) if len(a) > 1 else 20))
+    if a[0] == "correr":
+        sys.exit(correr(a[1], a[2:]))
+    if a[0] == "comparar":
+        sys.exit(comparar(a[1], a[2] if len(a) > 2 else None))
+    sys.exit(lista())

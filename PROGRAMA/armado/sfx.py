@@ -400,6 +400,11 @@ def momentos(tl, mp, propios, fps, fotos_intro=(), log=print, con_banco=False):
         puestos.append((nombre, round(ini / float(S), 1)))
         return True
 
+    # (9-dic) una intro de composición (intro_fotos.py) trae su sonido ya mezclado para todo su largo (XV_INTRO_FOTOS:
+    # build_trailers lo agrega a `propios`): va primero (que nada le quite el sitio), sin clics por foto ni rampa
+    intro_propia = bool(fotos_intro) and "XV_INTRO_FOTOS" in propios and \
+        poner("XV_INTRO_FOTOS", sorted(fotos_intro)[0])
+
     marcas = sorted((int(f), (m.get("name") or "").strip().upper()) for f, m in (tl.GetMarkers() or {}).items())
     fiesta = next((f for f, n in marcas if n.startswith("ACTO") and "FIESTA" in n), None)
     if fiesta is not None and fiesta > 5 * S and not con_banco:
@@ -421,9 +426,9 @@ def momentos(tl, mp, propios, fps, fotos_intro=(), log=print, con_banco=False):
             poner("XV_BRILLO", a, fo=0.5 * S)
         elif n.startswith("TEXTO CAPITULO"):
             poner("XV_PASO", ini - int(0.2 * S), VOL_PASO)
-    for f in ([] if con_banco else fotos_intro):
+    for f in ([] if con_banco or intro_propia else fotos_intro):
         poner("XV_OBTURADOR", f, VOL_OBTURADOR)
-    if fotos_intro:                             # (17-nov) rampa de velocidad de las fotos: aire que late con cada foto
+    if fotos_intro and not intro_propia:        # (17-nov) rampa de velocidad de las fotos: aire que late con cada foto
         fs = sorted(fotos_intro)                # e impacto al arrancar el video; una rampa por tipo de intro (Ajustes)
         pasos = [b - a for a, b in zip(fs, fs[1:])]
         nombre = next((n for n, c in RAMPAS.items() if list(c[:len(pasos)]) == pasos and n in propios), "XV_RAMPA")

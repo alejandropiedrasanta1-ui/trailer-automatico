@@ -72,7 +72,36 @@ def _nombrar(titulo, lista, n=40):
         print("   ... y %d más" % (len(lista) - n))
 
 
+# (9-dic) un «id» y una propiedad con el MISMO nombre en un .qml: dentro del mismo componente gana el id y la cuenta
+# da NaN sin avisar. Así se quedó negra la foto de «La IA mira esta toma» (el temblor de la escena se llamó «tiembla»,
+# como la propiedad de la foto). Los de esta lista están mirados uno por uno: van calificados (micro.entra) o viven en
+# otro componente; cualquier otro PARA el compilado: se le cambia el nombre al id.
+QML_NOMBRES_VISTOS = {"Trabajo.qml": {"abajo", "entra", "lado", "lleno", "nace", "paso"}, "Popup.qml": {"baja"},
+                      "Vidrio.qml": {"brillo"}}
+
+
+def qml_nombres_repetidos(carpeta=None):
+    """[(archivo, nombre)] de cada id que se llama igual que una propiedad del mismo .qml y no está mirado."""
+    import re
+    carpeta = carpeta or os.path.join(PROG, "interfaz", "qml")
+    malos = []
+    for f in sorted(os.listdir(carpeta)):
+        if not f.endswith(".qml"):
+            continue
+        with open(os.path.join(carpeta, f), encoding="utf-8") as fh:
+            texto = fh.read()
+        ids = set(re.findall(r"\bid:\s*([A-Za-z_]\w*)", texto))
+        props = set(re.findall(r"\bproperty\s+(?:[\w.]+(?:<[\w.]+>)?)\s+([A-Za-z_]\w*)", texto))
+        malos += [(f, n) for n in sorted((ids & props) - QML_NOMBRES_VISTOS.get(f, set()))]
+    return malos
+
+
 def antes(mac=False):
+    repetidos = qml_nombres_repetidos()
+    if repetidos:
+        print("PARA: en la interfaz hay un «id» que se llama igual que una propiedad (la cuenta daría NaN y la pieza no "
+              "se pinta): %s. Cámbiale el nombre al id." % ", ".join("%s: %s" % x for x in repetidos))
+        return 1
     raiz = (_git(PROG, "rev-parse", "--show-toplevel") or "").strip()
     if not raiz:
         print("revisar_compilado: no es un repositorio de git; se compila lo que hay.")

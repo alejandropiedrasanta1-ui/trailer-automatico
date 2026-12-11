@@ -321,9 +321,9 @@ def armar(versiones=None, vertical=None, render=None):
             v._cambio_plantillas(vacio_ok=True)
         else:
             _marcar(((v.pills, versiones), (v.pills_v, vertical)))
-        if render is not None and hasattr(v, "ch_render"):
-            v.ch_render.setChecked(bool(render))
+        v._render_pedido = None if render is None else bool(render)   # (9-dic) solo para este armado: lo lee _play
         v._play(auto=True)
+        v._render_pedido = None
         if v.trabajo is None:
             # (4-dic, revision) el motivo lo deja _play en la ventana: el registro se escribe en su propio hilo y leerlo
             # justo despues podia dar el de un intento anterior

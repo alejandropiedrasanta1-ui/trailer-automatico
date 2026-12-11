@@ -264,7 +264,11 @@ def revisar_varios(rutas_, log=print, vistos=None):
         import vision_ia
     except Exception:
         return {}
-    modelo = vision_ia.modelo(log)
+    # (8-dic noche, VISTO: «Revision con IA: 0 cuadros de 3 videos») con todo ya visto al analizar no hay preguntas:
+    # la IA no se enciende para nada (antes se abría su servidor de nuevo, recién cerrado para el render); con Gemma
+    # en el equipo se enciende más abajo, y solo si queda algún cuadro por preguntar
+    hay_gemma = vision_ia.gemma_instalada()
+    modelo = vision_ia.MODELO_GEMMA if hay_gemma else vision_ia.modelo(log)
     if not modelo:
         return {}
     import time
@@ -297,6 +301,12 @@ def revisar_varios(rutas_, log=print, vistos=None):
     # perdian TODAS las marcas de la revision (desde 1.9.34). Ahora la muestra usada queda aqui.
     maximo = CUADROS_MAX
     pedidos, cuantos, saltados, todos = repartir(maximo)
+    if pedidos and hay_gemma:
+        modelo = vision_ia.modelo(log)
+        if not modelo:                           # no cabe ahora en la tarjeta: queda lo visto al analizar
+            log("Revisión con IA: la IA local no está disponible ahora (%s): queda lo visto al analizar." %
+                vision_ia.quien_ocupa())
+            modelo, pedidos, cuantos = vision_ia.MODELO_GEMMA, [], {r: 0 for r in rutas_}
     if pedidos and not vision_ia.en_gpu():
         # (3-dic, la persona: «analiza cuál IA no sirve y descártala, consume recursos y no hace nada»; MEDIDO en su
         # registro: fuera de la GPU, 13-23 s POR CUADRO en el procesador, todos los núcleos llenos —Windows trabado—

@@ -42,6 +42,16 @@ Paso "Que no se pierda nada (lo sin commit)"
 python "$prog\herramientas\revisar_compilado.py" antes
 if ($LASTEXITCODE -ne 0) { throw "Se perdería trabajo sin commit (lista arriba). TRAILER_COMPILAR_IGUAL=1 compila igual." }
 
+# (8-dic, mejora 97, la persona: «aplica el 97») TODAS las plantillas en seco con el evento analizado de esta PC: los
+# videos del programa (1, 3, 15 y 30 min y el vertical), cada plantilla preparada y las automáticas. Sin DaVinci ni
+# tarjeta, ~3,5 min. Un ERROR para el compilado (los avisos no); sin evento analizado no prueba nada y sigue.
+# TRAILER_SIN_PRUEBAS=1 lo salta; TRAILER_COMPILAR_IGUAL=1 compila aunque falle.
+if ($env:TRAILER_SIN_PRUEBAS -ne "1") {
+    Paso "Pruebas en seco de todas las plantillas (~3,5 min)"
+    python "$prog\herramientas\probar_en_seco.py"
+    if ($LASTEXITCODE -ne 0) { throw "Una plantilla falla en seco (lista arriba). TRAILER_COMPILAR_IGUAL=1 compila igual; TRAILER_SIN_PRUEBAS=1 lo salta." }
+}
+
 Paso "PyInstaller (unos minutos)"
 $env:TRAILER_PROGRAMA = $prog
 $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue

@@ -33,6 +33,57 @@ def _davinci_abierto():
         return False
 
 
+TARJETA_MIRAR_S = 60.0     # (9-dic) cada cuánto se mira, DURANTE el render, si otro programa entró a la tarjeta de video
+TARJETA_ENTRA_GB = 1.0     # lo que tiene que haber tomado de más para decirlo (un programa abierto sin trabajar no cuenta)
+
+
+def _otros_en_tarjeta():
+    """{programa: GB} de lo que usa la tarjeta de video y no es DaVinci ni el escritorio de Windows; None si no se sabe."""
+    try:
+        import vision_ia
+        if not vision_ia.memoria_video() or vision_ia._vram.get("ajenos") is None:
+            return None
+        return {n: gb for n, gb in vision_ia._vram["ajenos"]
+                if "DaVinci" not in n and not n.startswith(vision_ia.DWM_NOMBRE)}
+    except Exception:
+        return None
+
+
+def _vigilar_tarjeta(e, log, ahora=None):
+    """(9-dic, VISTO en la boda 27-nov: el video de 30 min tardó 113 min en vez de 35 porque OTRO programa —RawFlow con
+    Retouch4me— empezó a usar la tarjeta con el render al 44 %; el aviso solo salía al EMPEZAR) Cada TARJETA_MIRAR_S del
+    render: si un programa que no estaba (o estaba sin trabajar) toma TARJETA_ENTRA_GB o más, se dice UNA vez con su
+    nombre; cuando la suelta, también. Nunca cierra nada (no es del programa). `e` es el estado entre vueltas:
+    {"t": hora de la última mirada, "base": lo que había al empezar, "dichos": {programa: GB}}."""
+    if e.get("base") is not None and time.time() - e.get("t", 0.0) < TARJETA_MIRAR_S:
+        return
+    e["t"] = time.time()
+    ahora = _otros_en_tarjeta() if ahora is None else ahora
+    if ahora is None:
+        return
+    if e.get("base") is None:                         # primera mirada: lo que ya estaba lo dijo el aviso de antes
+        e["base"], e["dichos"] = dict(ahora), {}
+        return
+    for n, gb in sorted(ahora.items()):
+        if n not in e["dichos"] and gb >= TARJETA_ENTRA_GB and gb - e["base"].get(n, 0.0) >= TARJETA_ENTRA_GB:
+            e["dichos"][n] = gb
+            log("AVISO: %s empezó a usar la tarjeta de video a mitad del render (%s GB): DaVinci renderiza varias veces "
+                "más lento mientras siga trabajando. Para que el video salga antes, ciérralo o déjalo para después."
+                % (n, ("%.1f" % gb).replace(".", ",")))
+            try:                                      # el mismo apunte que lee el aviso de «etapa lenta» (mejora 94)
+                import json as _json
+                with open(os.path.join(os.path.dirname(motor.rutas.REGISTRO), "ocupaba_tarjeta.json"), "w",
+                          encoding="utf-8") as f:
+                    _json.dump({"t": time.time(), "quien": "%s (%s GB)" % (n, ("%.1f" % gb).replace(".", ",")),
+                                "a_mitad": True}, f, ensure_ascii=False)
+            except Exception:
+                pass
+    for n in list(e["dichos"]):
+        if ahora.get(n, 0.0) < max(0.5, e["base"].get(n, 0.0) + 0.3):
+            del e["dichos"][n]
+            log("%s ya soltó la tarjeta de video: el render vuelve a su ritmo." % n)
+
+
 def _reiniciar_davinci(resolve, project, log=print, espera_s=120):
     """Guarda el proyecto (nunca «Untitled Project»: saca un cuadro y la API se cuelga), cierra DaVinci y espera a que
     salga. Abrirlo de nuevo es de motor.conectar_resolve."""
@@ -265,6 +316,17 @@ def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, ter
                              [motor.rutas.etiqueta_de(j["TimelineName"]) for j in jobs])
 
 
+LARGO_CUADROS = 14400                  # 10 min a 24 c/s: desde aquí un video es «largo» (se renderiza al final)
+
+
+def _cuadros_trabajo(j):
+    """Los cuadros que renderiza un trabajo de la cola (0 si no se sabe: cuenta como corto)."""
+    try:
+        return max(0, int(j.get("MarkOut") or 0) - int(j.get("MarkIn") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _solo_render(log=print):
     """(4-dic, la persona: «cuando esté renderizando quita todas las IA locales... ya revisó y armó, solo es de
     renderizar») Antes de StartRendering: la IA local suelta la memoria de video (1.8.7) y sus servidores se CIERRAN
@@ -285,10 +347,29 @@ def _solo_render(log=print):
     gc.collect()
     try:                  # lo que no es del programa no se cierra (antivirus, reglas): se dice quién ocupa la tarjeta
         import vision_ia
-        otros = [(n, gb) for n, gb in (vision_ia._vram_por_programa() or []) if "DaVinci" not in n and gb >= 1.0]
+        otros = [(n, gb) for n, gb in ((vision_ia.memoria_video() and vision_ia._vram.get("ajenos")) or []) if "DaVinci" not in n and gb >= 1.0]
+        quien = " y ".join("%s (%s GB)" % (n, ("%.1f" % gb).replace(".", ",")) for n, gb in otros)
         if otros:
-            log("AVISO: para que DaVinci renderice más rápido, cierra lo que también usa la tarjeta: %s." % " y ".join(
-                "%s (%s GB)" % (n, ("%.1f" % gb).replace(".", ",")) for n, gb in otros))
+            log("AVISO: para que DaVinci renderice más rápido, cierra lo que también usa la tarjeta: %s." % quien)
+        try:                                        # (mejora 94) queda anotado para el aviso de «etapa lenta»
+            import json as _json
+            with open(os.path.join(os.path.dirname(motor.rutas.REGISTRO), "ocupaba_tarjeta.json"), "w", encoding="utf-8") as f:
+                _json.dump({"t": time.time(), "quien": quien}, f, ensure_ascii=False)
+        except Exception:
+            pass
+        # (8-dic noche, mejora 86) la IA tarda un momento en soltar la tarjeta: se espera (10 s como mucho) a que la
+        # memoria en uso deje de bajar, y se dice con cuánta arranca el render
+        antes_gb = None
+        for _ in range(10):
+            m = vision_ia.memoria_video()
+            if not m:
+                break
+            if antes_gb is not None and antes_gb - m[0] < 0.2:
+                log("Tarjeta al empezar el render: %s de %s GB en uso." % (
+                    ("%.1f" % m[0]).replace(".", ","), ("%.0f" % m[1])))
+                break
+            antes_gb = m[0]
+            time.sleep(1.0)
     except Exception:
         pass
 
@@ -468,6 +549,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             # se detiene y los trabajos sin terminar van por el reintento y, si siguen, por el reinicio de DaVinci
             visto, t_visto = -1.0, time.time()
             pesos = {}
+            tarjeta = {}                             # (9-dic) quién más usa la tarjeta: _vigilar_tarjeta
             # (2-dic, «si se traba y no responde en 10 o 20 segundos reinicia») además del tope largo, el VIGILANTE: si
             # en RENDER_TRABADO_S no sube el %, no crece el archivo Y DaVinci no usa procesador (< ¼ de núcleo) ni
             # disco (< 1 MB/s), está pegado de verdad (un render lento —Speed Warp, UltraNR— sí gasta procesador y
@@ -524,6 +606,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                         if not p.IsRenderingInProgress():
                             break
                     break
+                _vigilar_tarjeta(tarjeta, log)
                 time.sleep(RENDER_MIRAR_S)
             # (4-dic, la persona: «cuando esté renderizando... que solo trabaje el renderizado») cada video se termina
             # (masterizado, revisiones) DESPUÉS de todo el render, no mientras DaVinci hace el siguiente
@@ -532,7 +615,30 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         def fallados():
             return [j for j in jobs if (p.GetRenderJobStatus(j["JobId"]) or {}).get("JobStatus") != "Complete"]
         _solo_render(log)                         # (4-dic) mientras se renderiza, solo DaVinci
-        if not correr(ids):
+        # (8-dic noche, mejora 85, la persona: «aplica el 85»; VISTO: 5 videos cortos 12 min DESPUÉS del de 15 min,
+        # solos ~4,5) primero los cortos y al final los largos (>= LARGO_CUADROS), en dos órdenes de render: los cortos
+        # salen con DaVinci recién abierto y están listos aunque el largo falle. Cada grupo anota lo que tardó.
+        grupos = [ids]
+        try:
+            import mejoras
+            if mejoras.activa(85):
+                cortos = [j for j in jobs if _cuadros_trabajo(j) < LARGO_CUADROS]
+                largos = sorted((j for j in jobs if _cuadros_trabajo(j) >= LARGO_CUADROS), key=_cuadros_trabajo)
+                if cortos and largos:
+                    grupos = [[j["JobId"] for j in cortos], [j["JobId"] for j in largos]]
+                    log("Render en dos partes: primero %d corto(s) (%s) y al final %d largo(s) (%s)." % (
+                        len(cortos), ", ".join(motor.rutas.etiqueta_de(j["TimelineName"]) for j in cortos),
+                        len(largos), ", ".join(motor.rutas.etiqueta_de(j["TimelineName"]) for j in largos)))
+        except Exception as ex:
+            log("Aviso: no se pudo ordenar el render (cortos primero): %s" % ex)
+            grupos = [ids]
+        empezo = False
+        for k, grupo in enumerate(grupos):
+            t_g = time.time()
+            empezo = correr(grupo) or empezo
+            if len(grupos) > 1:
+                log("Render de los %s: %.0f s." % ("cortos" if k == 0 else "largos", time.time() - t_g))
+        if not empezo:
             log("ERROR: Resolve no pudo iniciar el render.")
             return []
         # (18-nov, la persona: «hay un error, no me está dando los videos renderizados») Los 4 trabajos dieron «Failed»

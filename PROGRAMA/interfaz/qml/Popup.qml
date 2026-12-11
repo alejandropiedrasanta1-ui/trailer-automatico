@@ -715,7 +715,7 @@ Item {
             // (2-dic, la persona: «no puedo seleccionar ambas cosas, plantilla y el armado») se marcan uno o los dos
             // (modo «ambos»: las duraciones del programa Y las plantillas elegidas); nunca ninguno
             Row {
-                visible: (raiz.datos.plantillas || []).length > 0
+                visible: (raiz.datos.plantillas || []).length > 0 && !raiz.datos.solo_plantillas
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: px(14)
                 Repeater {
@@ -742,9 +742,12 @@ Item {
                 }
             }
             Text {
+                // (8-dic noche, la persona: «elimina eso») con solo plantillas no se explica nada: solo si no queda ninguna
                 visible: (raiz.datos.plantillas || []).length > 0
+                         && (!raiz.datos.solo_plantillas || raiz.resultado.modo === "ninguno")
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: raiz.resultado.modo === "ninguno" ? "Sin tráiler horizontal: sale solo lo vertical."
+                text: raiz.datos.solo_plantillas ? "Sin video horizontal: sale solo lo vertical."
+                      : raiz.resultado.modo === "ninguno" ? "Sin tráiler horizontal: sale solo lo vertical."
                       : raiz.resultado.modo === "ambos" ? "Las dos: el programa edita a tu duración y, además, salen tus plantillas."
                       : (raiz.resultado.modo || "auto") === "plantilla" ? "Sale como tu plantilla: su duración, sus cortes y su música."
                                                                         : "El programa edita solo, a la duración que marques."
@@ -752,7 +755,8 @@ Item {
             }
             // las plantillas (modo «Con plantilla» o «ambos»): portada, nombre, lo que dura y lo que pesa; una o varias
             Flow {
-                visible: (raiz.resultado.modo || "auto") !== "auto" && raiz.resultado.modo !== "ninguno"
+                visible: !!raiz.datos.solo_plantillas
+                         || ((raiz.resultado.modo || "auto") !== "auto" && raiz.resultado.modo !== "ninguno")
                 // (1.9.96) nunca más ancha que la tarjeta: las que no caben pasan a la fila de abajo, centradas
                 readonly property int cols: Math.max(1, Math.min((raiz.datos.plantillas || []).length,
                                                                  Math.floor((parent.width + px(16)) / (px(300) + px(16)))))
@@ -800,6 +804,8 @@ Item {
                                     else if (r.modo === "ambos") { l.splice(i, 1); r.modo = "auto" }
                                     else if (raiz.datos.vacio_ok || (r.v || []).length) { l.splice(i, 1); r.modo = "ninguno"; r.h = [] }
                                 } else l.push(modelData[0])
+                                // (8-dic noche) solo plantillas: con una marcada hay horizontal; sin ninguna, no
+                                if (raiz.datos.solo_plantillas) r.modo = l.length ? "plantilla" : "ninguno"
                                 r.pl = l
                                 raiz.resultado = r
                             } }

@@ -364,15 +364,34 @@ def _clave(ruta, ini, dur):
     return "%s|%d|%.2f|%.2f" % (os.path.basename(ruta), os.path.getsize(ruta), ini, dur)
 
 
+def _del_disco():
+    try:
+        with open(_archivo(), encoding="utf-8") as f:
+            j = json.load(f)
+        return j.get("planos", {}) if j.get("version") == VERSION else {}
+    except Exception:
+        return {}
+
+
+def _fecha_disco():
+    try:
+        return os.path.getmtime(_archivo())
+    except OSError:
+        return None
+
+
 def _leer_guardado():
+    """Lo medido. (9-dic, mejora 102) Si OTRO proceso guardó desde la última lectura (el plan de las plantillas, que
+    corre a la vez que el armado), lo suyo se junta con lo de aquí: lo de la memoria manda."""
     with _candado:
+        fecha = _fecha_disco()
         if _guardado["datos"] is None:
-            try:
-                with open(_archivo(), encoding="utf-8") as f:
-                    j = json.load(f)
-                _guardado["datos"] = j.get("planos", {}) if j.get("version") == VERSION else {}
-            except Exception:
-                _guardado["datos"] = {}
+            _guardado["datos"] = _del_disco()
+            _guardado["fecha"] = fecha
+        elif fecha != _guardado.get("fecha"):
+            for k, v in _del_disco().items():
+                _guardado["datos"].setdefault(k, v)
+            _guardado["fecha"] = fecha
         return _guardado["datos"]
 
 
@@ -383,9 +402,14 @@ def guardar():
             return
         try:
             os.makedirs(rutas.ANALISIS, exist_ok=True)
-            with open(_archivo() + ".tmp", "w", encoding="utf-8") as f:
+            if _fecha_disco() != _guardado.get("fecha"):       # (9-dic) otro proceso guardó: lo suyo no se pierde
+                for k, v in _del_disco().items():
+                    _guardado["datos"].setdefault(k, v)
+            tmp = "%s.%d.tmp" % (_archivo(), os.getpid())
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"version": VERSION, "planos": _guardado["datos"]}, f, default=rutas.a_json)
-            os.replace(_archivo() + ".tmp", _archivo())
+            os.replace(tmp, _archivo())
+            _guardado["fecha"] = _fecha_disco()
             _guardado["sucio"] = False
         except (OSError, TypeError, ValueError):
             pass

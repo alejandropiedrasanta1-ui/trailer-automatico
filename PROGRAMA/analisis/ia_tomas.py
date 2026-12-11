@@ -204,6 +204,10 @@ def falta(d):
     x = d.get("ia_tomas") or {}
     if d.get("error"):
         return False
+    # (8-dic, VISTO en la boda del 27-nov: un video de 0,1 s «faltaba» en CADA armado, y por él se cargaba CLIP ~9 s y
+    # se llenaba la tarjeta justo antes de DaVinci) un video sin cuadros que mirar (_cuadros: dur <= 0,5 s) no falta
+    if d.get("tipo") != "foto" and float(d.get("dur") or 0.0) <= 0.5:
+        return False
     if x.get("v") != VERSION:
         return True
     # (1.9.28) sin «gente» (de CLIP) o mirado sin SigLIP 2 y ahora esta: se vuelve a mirar

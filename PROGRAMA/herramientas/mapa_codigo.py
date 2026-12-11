@@ -13,6 +13,8 @@ mapa_codigo.py - Consultar el codigo POR TEMA sin leer archivos enteros (para ah
   modulo <archivo>    que es un archivo: su descripcion y sus funciones/clases con linea
   llamadas <nombre>   quien usa esa funcion/clase (archivo:linea: codigo)
   generar             reescribe el mapa de temas de CLAUDE.md desde docs/mapa.json y avisa de simbolos que ya no existen
+  anotar <tema> vigente|nota <texto|@archivo>   escribe en el mapa y regenera (sin scripts): vigente <N> <texto> la
+                      cambia · quitar <N …> · simbolos a.b c.d · en un @archivo, «---» separa varias entradas
 
 Uso:  python PROGRAMA/herramientas/mapa_codigo.py mapa color   |   mapa id=color buscar guardian   |   conexiones vertical
       |   simbolo cdl_para   |   donde texto   |   llamadas armar_todo
@@ -344,6 +346,75 @@ def generar():
     return "Mapa de CLAUDE.md: %d temas.%s" % (len(temas), ("\nAVISOS:\n" + "\n".join(avisos)) if avisos else " Todo existe.")
 
 
+def _textos_de(trozos):
+    """El texto de una orden «anotar»: las palabras tal cual o, si es @archivo (UTF-8), su contenido; en un archivo,
+    una línea «---» separa varias entradas (así van varias notas de una vez, con acentos y comillas sin pelear con
+    la consola)."""
+    if len(trozos) == 1 and trozos[0].startswith("@"):
+        crudo = Path(trozos[0][1:]).read_text(encoding="utf-8-sig")
+        return [" ".join(p.split()) for p in re.split(r"(?m)^\s*---\s*$", crudo) if p.strip()]
+    return [" ".join(" ".join(trozos).split())] if trozos else []
+
+
+def anotar(tema, que, *resto):
+    """(9-dic, la persona: «actualiza y ahorra tokens para el mapa y no relea el proyecto») Escribe en docs/mapa.json
+    sin hacer un script cada vez, respetando su formato, y regenera CLAUDE.md:
+      anotar <tema> vigente <texto|@archivo>        regla nueva        ·  anotar <tema> vigente <N> <texto|@archivo>  la cambia
+      anotar <tema> nota <texto|@archivo>           nota nueva (lo primero que dice es su título)
+      anotar <tema> quitar <N> [N ...]              quita esas reglas vigentes (un pendiente que se cerró)
+      anotar <tema> simbolos a.b c.d …              símbolos nuevos del tema (modulo.nombre)
+      anotar <tema> resumen <texto>                 la línea del tema en el mapa de CLAUDE.md"""
+    crudo = MAPA.read_bytes().decode("utf-8")
+    salto = "\r\n" if "\r\n" in crudo else "\n"
+    final = salto if crudo.endswith("\n") else ""
+    temas = json.loads(crudo)
+    t = next((x for x in temas if x["id"] == tema), None)
+    if t is None:
+        return "No hay tema «%s». Temas: %s" % (tema, ", ".join(x["id"] for x in temas))
+    resto = list(resto)
+    if que == "vigente":
+        n = int(resto.pop(0)) if resto and resto[0].isdigit() else None
+        textos = _textos_de(resto)
+        if not textos:
+            return "Falta el texto."
+        if n is not None:
+            if not 1 <= n <= len(t["vigente"]):
+                return "%s tiene %d reglas vigentes." % (tema, len(t["vigente"]))
+            t["vigente"][n - 1] = textos[0]
+            hecho = "regla %d cambiada" % n
+        else:
+            t.setdefault("vigente", []).extend(textos)
+            hecho = "%d regla(s) nueva(s) (la última es la %d)" % (len(textos), len(t["vigente"]))
+    elif que == "nota":
+        textos = _textos_de(resto)
+        if not textos:
+            return "Falta el texto."
+        t.setdefault("notas", []).extend(textos)
+        hecho = "%d nota(s) nueva(s)" % len(textos)
+    elif que == "quitar":
+        nums = sorted({int(x) for x in resto if x.isdigit()}, reverse=True)
+        if not nums or nums[0] > len(t["vigente"]):
+            return "%s tiene %d reglas vigentes." % (tema, len(t["vigente"]))
+        for n in nums:
+            del t["vigente"][n - 1]
+        hecho = "%d regla(s) quitada(s)" % len(nums)
+    elif que == "resumen":                           # la línea del tema en CLAUDE.md
+        textos = _textos_de(resto)
+        if not textos:
+            return "Falta el texto."
+        t["resumen"] = textos[0]
+        hecho = "resumen cambiado"
+    elif que == "simbolos":
+        nuevos = [s for s in resto if s not in t.setdefault("simbolos", [])]
+        t["simbolos"].extend(nuevos)
+        hecho = "%d símbolo(s) nuevo(s)" % len(nuevos)
+    else:
+        return anotar.__doc__
+    with open(MAPA, "w", encoding="utf-8", newline="") as f:
+        f.write(json.dumps(temas, ensure_ascii=False, indent=1).replace("\n", salto) + final)
+    return "%s: %s. %s" % (tema, hecho, generar())
+
+
 def main(args):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -379,6 +450,8 @@ def main(args):
         print(llamadas(resto[0]))
     elif orden == "generar":
         print(generar())
+    elif orden == "anotar":
+        print(anotar(*resto) if len(resto) >= 2 else anotar.__doc__)
     else:
         print(__doc__)
 

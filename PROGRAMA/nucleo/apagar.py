@@ -209,7 +209,7 @@ def soltar_ia(espera=3.0):
         return 0
     import urllib.request
     bases = {vision_ia.URL, "http://127.0.0.1:%d" % vision_ia.PUERTO_PROPIO,
-             "http://127.0.0.1:%d" % getattr(vision_ia, "PUERTO_GEMMA", 11440)}
+             vision_ia.url_gemma()}
     hechos = []
 
     def uno(base):

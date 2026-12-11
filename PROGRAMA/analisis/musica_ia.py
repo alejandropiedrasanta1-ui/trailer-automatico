@@ -16,6 +16,7 @@ o None si no hay modelo. Lo guarda ritmo.py en su cache (datos/analisis/ritmo.js
 """
 import json
 import os
+import sys
 import subprocess
 
 import numpy as np
@@ -53,7 +54,15 @@ def _sesion():
         op.log_severity_level = 3
         try:
             import rendimiento
-            op.intra_op_num_threads = max(1, int(rendimiento.nucleos_usables()))     # modo liviano: menos nucleos
+            hilos = max(1, int(rendimiento.nucleos_usables()))                       # modo liviano: menos nucleos
+            # (9-dic, MEDIDO: dentro de la ventana —el ritmo de una canción nueva se mide de fondo— con todos los núcleos
+            # dejaba a la ventana 0,3-1,7 s sin atender) en el proceso de la ventana: la mitad de los núcleos y sin
+            # hilos girando en vacío; en el armado aparte, todos como siempre
+            qw = sys.modules.get("PySide6.QtWidgets")
+            if qw is not None and qw.QApplication.instance() is not None:
+                hilos = max(1, hilos // 2)
+                op.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            op.intra_op_num_threads = hilos
         except Exception:
             pass
         _ses["s"] = ort.InferenceSession(_ruta_modelo(), op, providers=["CPUExecutionProvider"])

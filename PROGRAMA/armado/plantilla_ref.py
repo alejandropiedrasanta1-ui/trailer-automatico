@@ -1677,6 +1677,30 @@ def _con_edicion(info, log=print):
     return info
 
 
+# (8-dic, la persona: «elimina las otras plantillas, solo quédate con automático 1-2-3», «en las plantillas verticales»)
+# en la página de plantillas verticales solo salen AUTOMATICO 1-3: las demás (BODA n, XV n, de fábrica o de la persona)
+# no se ven, no se marcan ni se arman. No se borra nada: de BODA 14, BODA 1 y BODA 4 sale la canción de cada automática
+# (automaticas.MUSICA_FIJA). Para traerlas de vuelta: SOLO_AUTOMATICAS = False.
+SOLO_AUTOMATICAS = True
+
+
+# (8-dic noche, la persona, mirando «Horizontal 1» en Tráilers: «elimina la 1, la 2 y la 3 de horizontal y renombra las
+# plantillas según el orden») en HORIZONTAL solo salen las automáticas del programa (TRAILER PLANTILLA 4-7, que la
+# ventana llama Horizontal 1-4: automaticas.titulo): ni la de siempre (1, 3, 15 y 30 min con las plantillas de DaVinci),
+# ni «Denis e Iris» (TRAILER PLANTILLA 2), ni las que subió la persona (HORIZONTAL 3…). No se borra nada (de la
+# PLANTILLA 2 sale la canción de la Horizontal 2). Para traerlas de vuelta: SOLO_AUTOMATICAS_H = False.
+SOLO_AUTOMATICAS_H = True
+
+
+def escondida(d):
+    """¿Una plantilla que ya no sale? Verticales: todas menos AUTOMATICO 1-3. Horizontales (Tráilers y 15-30 min):
+    todas menos las automáticas del programa (SOLO_AUTOMATICAS_H)."""
+    if not d or d.get("automatico"):
+        return False
+    horizontal = d.get("seccion") in ("trailer", "largo") or not d.get("vertical", True)
+    return bool(SOLO_AUTOMATICAS_H if horizontal else SOLO_AUTOMATICAS)
+
+
 def lista(todas=False):
     """[info] de las plantillas importadas, por nombre. (1.9.6) Las de Tráilers (info «seccion» = «trailer», p. ej. la
     PLANTILLA 2 del tráiler hecha de «denis y iris») no salen en la página Plantillas: solo con todas=True (el armado)."""
@@ -1729,7 +1753,8 @@ def lista(todas=False):
                       and abs(float(f.get("dur") or 0) - float(d.get("dur") or 0)) <= 0.05), None)
         if igual is not None:
             del por_nombre[n]
-    return [por_nombre[n] for n in sorted(por_nombre, key=_orden_natural)]
+    return [por_nombre[n] for n in sorted(por_nombre, key=_orden_natural)
+            if todas or not escondida(por_nombre[n])]
 
 
 # (1-dic, 1.9.29, la persona: «en la página vertical un botón de XV o boda; la de XV solo es 1, el resto es de bodas»)

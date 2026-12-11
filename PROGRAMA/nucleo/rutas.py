@@ -511,6 +511,12 @@ def nombre_entrega(nombre_linea, minutos=None):
         if minutos is None:
             minutos = 30 if (mio or {}).get("largo") else 3
         sufijo = base_p
+        try:                                 # (8-dic noche) como la llama la ventana: «HORIZONTAL 1», no «TRAILER
+            import automaticas               # PLANTILLA 4»
+            if base_p in automaticas.ORDEN_H:
+                sufijo = automaticas.titulo(base_p).upper()
+        except Exception:
+            pass
     else:
         m = re.search(r"(\d+)\s*MIN", e)
         if not m:
