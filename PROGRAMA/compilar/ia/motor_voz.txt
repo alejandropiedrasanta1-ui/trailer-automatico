@@ -1,8 +1,8 @@
 # Motor de la voz (motor_whisper.py): faster-whisper large-v3-turbo. Las mismas versiones que el motor_compat de
 # CineCaptions. La GPU (cuBLAS 12) la presta DaVinci Resolve en Windows; en Mac va en el procesador (int8).
 faster-whisper==1.2.1
-ctranslate2==4.9.1
+ctranslate2==4.9.2
 av==19.0.2
 tokenizers==0.23.3
-huggingface_hub==2.5.0
+huggingface_hub==2.7.0
 numpy==2.5.5
