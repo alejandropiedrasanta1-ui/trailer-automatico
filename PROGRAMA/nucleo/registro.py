@@ -13,12 +13,213 @@ import time
 import logging
 import threading
 import traceback
-from logging.handlers import RotatingFileHandler
+import queue
+from logging.handlers import RotatingFileHandler, QueueHandler, QueueListener
 
 import rutas
 
 _log = logging.getLogger("trailer")
 _fallo = None
+# (4-dic, MEDIDO con medir_fluidez: «_linea > logging … flush» paró la ventana 555-690 ms con el disco ocupado) el
+# archivo se escribe en el hilo «registro»: quien anota solo deja la línea en una cola. Un error se espera hasta que
+# esté en el disco (por si el proceso cae justo después) y al salir (también con os._exit: fin_normal) se vacía la cola
+_ESCRITOR = {"cola": None, "hilo": None, "archivo": None}
+
+
+class _ALaCola(QueueHandler):
+    def emit(self, record):
+        if _ESCRITOR["hilo"] is None:                   # ya sin el hilo (lo último al salir): directo al archivo
+            if _ESCRITOR["archivo"] is not None:
+                _ESCRITOR["archivo"].handle(record)
+            return
+        super().emit(record)
+        if record.levelno >= logging.ERROR:
+            vaciar(1.0)
+
+
+def vaciar(espera=2.0):
+    """Lo que está en la cola, ya en el archivo (como mucho `espera` segundos)."""
+    cola = _ESCRITOR["cola"]
+    if cola is None or threading.current_thread().name == "registro":
+        return
+    fin = time.monotonic() + espera
+    while cola.unfinished_tasks and time.monotonic() < fin:
+        time.sleep(0.002)
+
+
+def _parar_escritor():
+    hilo = _ESCRITOR["hilo"]
+    if hilo is not None:
+        vaciar(2.0)                                      # lo de la cola primero (en orden); lo de después, directo
+        _ESCRITOR["hilo"] = None
+        try:
+            hilo.stop()                                  # escribe lo que quedara y termina
+        except Exception:
+            pass
+
+
+FALLO_NATIVO_MAX = 512 * 1024
+# (4-dic, VISTO en el fallo_nativo.log de la persona: 62 KB de «Windows fatal exception: code 0x8001010d») faulthandler
+# anota en Windows TODA excepción del sistema, también las que Windows o Qt atrapan y siguen (COM ocupado, RPC): no son
+# caídas. Al reportar se saltan.
+NO_FATALES = ("0x8001010d", "0x80010108", "0x80010012", "0x8001010e", "0x40010006", "0x406d1388", "0xe06d7363",
+              "0x40080201", "0x80000003")
+
+
+FIN_NORMAL = "--- fin normal"
+_FALLO_F = {"f": None}
+
+
+def ruta_fallo_nativo(quien="ventana"):
+    """Un archivo por proceso (la ventana, el armado, las tareas, el puente MCP): si dos escribieran en el mismo, la pila
+    de uno caería bajo la cabecera del otro."""
+    nombre = "fallo_nativo.log" if quien == "ventana" else "fallo_nativo_%s.log" % quien
+    return os.path.join(os.path.dirname(rutas.REGISTRO), nombre)
+
+
+def abrir_fallo_nativo(quien):
+    """(4-dic) El archivo de caídas para faulthandler, con una cabecera por proceso («=== fecha · versión · quién ·
+    pid»): así se sabe CUÁNDO cayó cada pila (faulthandler no pone hora). Si pasa de FALLO_NATIVO_MAX se guarda como .1
+    y empieza de nuevo. Al salir por las buenas el proceso anota FIN_NORMAL (fin_normal)."""
+    ruta = ruta_fallo_nativo(quien)
+    try:
+        if os.path.getsize(ruta) > FALLO_NATIVO_MAX:
+            os.replace(ruta, ruta + ".1")
+    except OSError:
+        pass
+    f = open(ruta, "a", encoding="utf-8")
+    try:
+        f.write("\n=== %s · %s · %s · pid %d · %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), rutas.version(), quien,
+                                                     os.getpid(), sys.platform))
+        f.flush()
+    except Exception:
+        pass
+    if _FALLO_F["f"] is None:
+        import atexit
+        atexit.register(fin_normal)
+    _FALLO_F["f"] = f
+    return f
+
+
+def fin_normal():
+    """(4-dic) El proceso termina por las buenas: lo anota en su archivo de caídas. Lo que faulthandler escribió ANTES no
+    lo tumbó (VISTO en el de la persona: un «access violation» dentro de otra pila, y el programa siguió): no es caída."""
+    vaciar(2.0)                                          # lo último del registro, en el disco antes de salir
+    f = _FALLO_F["f"]
+    if f is None:
+        return
+    try:
+        f.write("%s · pid %d · %s\n" % (FIN_NORMAL, os.getpid(), time.strftime("%Y-%m-%d %H:%M:%S")))
+        f.flush()
+    except Exception:
+        pass
+
+
+def fallos_nativos(horas=72, maximo=3):
+    """(4-dic, la persona: «mejora el log… que con pasarte el reporte se solucione») Las caídas DE VERDAD del programa
+    (Python o Qt muertos: segfault, abort, acceso inválido) de las últimas `horas`, de lo más nuevo a lo más viejo:
+    [{"cuando", "quien", "texto"}]. Una por proceso: la ÚLTIMA pila que no sea de las que el sistema atrapa
+    (NO_FATALES), y nada de lo anterior a su FIN_NORMAL (siguió vivo); tampoco el proceso que pregunta."""
+    import glob
+    limite = time.time() - horas * 3600
+    out = []
+    for ruta in glob.glob(os.path.join(os.path.dirname(rutas.REGISTRO), "fallo_nativo*.log")):
+        try:
+            with open(ruta, encoding="utf-8", errors="replace") as f:
+                lineas = f.read().splitlines()
+        except OSError:
+            continue
+        cab, bloque = None, []
+
+        def cerrar(cab, bloque):
+            if not cab or not bloque or cab[2] == os.getpid():
+                return
+            try:
+                t = time.mktime(time.strptime(cab[0], "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                t = 0
+            if t < limite:
+                return
+            fines = [i for i, l in enumerate(bloque) if l.startswith(FIN_NORMAL)]
+            al_cerrar = bool(fines)
+            if fines:
+                bloque = bloque[fines[-1] + 1:]        # lo de antes no lo tumbó: siguió y cerró bien
+            # cada pila empieza con «Fatal Python error» o «Windows fatal exception: code 0x…»; solo las de verdad
+            pilas, actual = [], []
+            for l in bloque:
+                if l.startswith(("Fatal Python error", "Windows fatal exception")):
+                    if actual:
+                        pilas.append(actual)
+                    actual = [l]
+                elif actual:
+                    actual.append(l)
+            if actual:
+                pilas.append(actual)
+            reales = [p for p in pilas if not any(c in p[0].lower() for c in NO_FATALES)]
+            if reales:
+                out.append({"cuando": cab[0], "quien": cab[1] + (" al cerrar" if al_cerrar else ""),
+                            "texto": "\n".join(reales[-1][:60]).strip()})
+
+        for l in lineas:
+            if l.startswith("=== "):
+                cerrar(cab, bloque)
+                partes = [x.strip() for x in l[4:].split("·")]
+                try:
+                    pid = int(partes[3].split()[-1])
+                except (IndexError, ValueError):
+                    pid = -1
+                cab, bloque = (partes[0], partes[2] if len(partes) > 2 else "?", pid), []
+            elif cab:
+                bloque.append(l)
+        cerrar(cab, bloque)
+    out.sort(key=lambda c: c["cuando"], reverse=True)
+    return out[:maximo]
+
+
+def informe_mac(horas=72):
+    """(4-dic) En Mac, el último informe de fallo que macOS guardó del programa (~/Library/Logs/DiagnosticReports,
+    .ips o .crash) de las últimas `horas`: lo importante (tipo de excepción, señal, el hilo que cayó con sus llamadas).
+    '' si no hay o no es Mac."""
+    if not getattr(rutas, "ES_MAC", False):
+        return ""
+    import glob
+    import json
+    cands = []
+    for d in (os.path.expanduser("~/Library/Logs/DiagnosticReports"), "/Library/Logs/DiagnosticReports"):
+        for pat in ("TrailerAutomatico*.ips", "TrailerAutomatico*.crash", "Trailer*automatico*.ips", "Python*.ips"):
+            cands += glob.glob(os.path.join(d, pat))
+    cands = [c for c in set(cands) if os.path.getmtime(c) >= time.time() - horas * 3600]
+    if not cands:
+        return ""
+    ruta = max(cands, key=os.path.getmtime)
+    try:
+        with open(ruta, encoding="utf-8", errors="replace") as f:
+            crudo = f.read()
+    except OSError:
+        return ""
+    cab = "%s (%s)" % (os.path.basename(ruta), time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(ruta))))
+    if ruta.endswith(".ips"):
+        try:
+            primera, _, resto = crudo.partition("\n")
+            h, c = json.loads(primera), json.loads(resto)
+            exc = c.get("exception") or {}
+            lineas = [cab, "Programa: %s %s · %s · %s" % (h.get("app_name") or c.get("procName"), h.get("app_version")
+                                                                or "", h.get("os_version") or "", c.get("cpuType") or ""),
+                      "Excepción: %s %s %s" % (exc.get("type") or "", exc.get("signal") or "", exc.get("subtype") or ""),
+                      "Motivo: %s" % json.dumps(c.get("termination") or {}, ensure_ascii=False)[:300]]
+            imgs = c.get("usedImages") or []
+            for k, hilo in enumerate(c.get("threads") or []):
+                if not hilo.get("triggered"):
+                    continue
+                lineas.append("Hilo que cayó (%s):" % (hilo.get("name") or hilo.get("queue") or k))
+                for fr in (hilo.get("frames") or [])[:25]:
+                    i = fr.get("imageIndex")
+                    img = imgs[i].get("name", "?") if isinstance(i, int) and i < len(imgs) else "?"
+                    lineas.append("  %s  %s" % (img, fr.get("symbol") or hex(fr.get("imageOffset") or 0)))
+            return "\n".join(lineas)
+        except Exception:
+            pass
+    return cab + "\n" + "\n".join(crudo.splitlines()[:80])
 
 
 def preparar():
@@ -32,12 +233,23 @@ def preparar():
     if not _log.handlers:
         h = RotatingFileHandler(rutas.REGISTRO, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
         h.setFormatter(logging.Formatter("%(asctime)s  %(levelname)-7s %(message)s", "%Y-%m-%d %H:%M:%S"))
-        _log.addHandler(h)
+        cola = queue.Queue()
+        hilo = QueueListener(cola, h)
+        hilo.start()
+        try:
+            hilo._thread.name = "registro"
+        except Exception:
+            pass
+        _ESCRITOR.update(cola=cola, hilo=hilo, archivo=h)
+        import atexit
+        atexit.register(_parar_escritor)
+        _log.addHandler(_ALaCola(cola))
         _log.addHandler(_Contador(logging.ERROR))
         _log.setLevel(logging.INFO)
     try:
         import faulthandler
-        _fallo = open(os.path.join(os.path.dirname(rutas.REGISTRO), "fallo_nativo.log"), "a", encoding="utf-8")
+        quien = next((a.lstrip("-") for a in sys.argv[1:3] if a in ("--trabajo", "--tarea", "--mcp")), "ventana")
+        _fallo = abrir_fallo_nativo(quien)
         faulthandler.enable(_fallo, all_threads=True)
     except Exception:
         pass
@@ -62,19 +274,57 @@ def preparar():
             _log.info("Equipo:\n%s", equipo.texto(False))
         except Exception as ex:
             _log.info("Equipo: no se pudo leer (%s)", ex)
+        try:
+            anotar_caidas_nuevas()
+        except Exception as ex:
+            _log.info("Caídas: no se pudo revisar fallo_nativo.log (%s)", ex)
     threading.Thread(target=equipo_al_registro, daemon=True, name="equipo").start()
+
+
+def anotar_caidas_nuevas():
+    """(4-dic) Al abrir: si el programa (o su armado) se cayó de golpe desde la última vez, lo anota como ERROR con su
+    pila y, en Mac, el informe de macOS. Así sale en el icono del registro y en «Copiar este armado» (antes quedaba
+    solo en fallo_nativo.log, que nadie mandaba). Cada caída se anota una vez (registro/caidas_vistas.txt)."""
+    vistas = os.path.join(os.path.dirname(rutas.REGISTRO), "caidas_vistas.txt")
+    try:
+        with open(vistas, encoding="utf-8") as f:
+            ya = set(f.read().splitlines())
+    except OSError:
+        ya = set()
+    nuevas = [c for c in fallos_nativos(horas=24 * 7, maximo=5) if "%s|%s" % (c["cuando"], c["quien"]) not in ya]
+    if not nuevas:
+        return 0
+    mac = informe_mac(horas=24 * 7)
+    for c in nuevas:
+        extra = ("\n=== Informe de macOS ===\n" + mac) if mac else ""
+        if c["quien"].endswith(" al cerrar"):        # ya se estaba cerrando y había guardado todo: aviso, no error
+            _log.warning("El programa se cayó al terminar de cerrarse (%s, %s; no se perdió nada):\n%s%s", c["cuando"],
+                         c["quien"], c["texto"], extra)
+        else:
+            _log.error("El programa se cerró de golpe (%s, %s). Lo que hacía:\n%s%s", c["cuando"], c["quien"],
+                       c["texto"], extra)
+    with open(vistas, "a", encoding="utf-8") as f:
+        f.write("".join("%s|%s\n" % (c["cuando"], c["quien"]) for c in nuevas))
+    return len(nuevas)
 
 
 # ------------------------------------------------------------- (30-nov) «va trabado»: cuando la ventana se congela
 # Un usuario reporto que el programa «va trabado» y el registro no decia nada. La ventana llama latido() cada medio
 # segundo (QTimer); un hilo vigila y, si pasan VENTANA_TRABADA_S sin latido, anota EN QUE estaba la ventana (su pila),
 # la RAM libre y los antivirus que corren; al volver, cuanto duro. Sin consolas ni procesos nuevos.
-VENTANA_TRABADA_S = 3.0
+VENTANA_TRABADA_S = 1.0      # (3-dic, la persona: «cuando termina el render todo trabado»; nada pasaba de 3 s) desde 1 s, con su pila
 _LATIDO = {"t": None, "desde": None, "vigia": None}
 
 
 def latido():
     _LATIDO["t"] = time.monotonic()
+
+
+def dejar_de_vigilar():
+    """(4-dic, VISTO en el registro de la persona: los 3 «La ventana se trabó» del día eran al CERRAR, con la ventana ya
+    escondida, mientras apagar.soltar_ia esperaba a la IA) al cerrar el vigía deja de mirar: no hay ventana que trabar."""
+    _LATIDO["t"] = None
+    _LATIDO["desde"] = None
 
 
 def vigilar_ventana(umbral=VENTANA_TRABADA_S):
@@ -93,8 +343,23 @@ def vigilar_ventana(umbral=VENTANA_TRABADA_S):
             if lleva >= umbral and _LATIDO["desde"] is None:
                 _LATIDO["desde"] = t
                 try:
-                    marco = sys._current_frames().get(principal)
+                    marcos = sys._current_frames()
+                    marco = marcos.get(principal)
                     pila = "".join(traceback.format_stack(marco)[-14:]) if marco is not None else "(sin pila)"
+                    # (3-dic, MEDIDO en el registro de la persona: 9 trabones de 1.5-2.2 s con la ventana «en
+                    # qapp.exec()», o sea sin código suyo: otro hilo tenía el candado de Python) lo que hacía cada
+                    # hilo de trabajo en ese momento; los que solo esperan (sleep, wait, recibir) no se anotan
+                    nombres = {h.ident: h.name for h in threading.enumerate()}
+                    yo = threading.get_ident()
+                    for ident, m in marcos.items():
+                        if ident in (principal, yo):
+                            continue
+                        cola = traceback.format_stack(m)[-5:]
+                        ultimo = cola[-1] if cola else ""
+                        if any(x in ultimo for x in ("wait(", "sleep(", ".get(", "select(", "recv", "poll(", "accept(",
+                                                      "_wait_for_tstate_lock", "readline(", "acquire(")):
+                            continue
+                        pila += "\n  [hilo %s]\n%s" % (nombres.get(ident, ident), "".join(cola))
                 except Exception:
                     pila = "(sin pila)"
                 extra = ""
@@ -216,7 +481,9 @@ def entradas(max_bytes=2_500_000, todo=False):
 
 
 # lo que suele salir y que quiere decir, en palabras de la persona
-_EXPLICA = (("La ventana se trabó", "La ventana dejó de responder unos segundos; en el detalle está en qué estaba."),
+_EXPLICA = (("El programa se cerró de golpe", "El programa se cayó la vez anterior. Copia este reporte y mándalo: lleva lo "
+             "que hacía en ese momento (y en Mac, el informe de macOS)."),
+            ("La ventana se trabó", "La ventana dejó de responder unos segundos; en el detalle está en qué estaba."),
             ("se trabó", "DaVinci dejó de responder y el programa lo cerró para no quedarse esperando."),
             ("se cerró solo", "DaVinci se cerró de golpe mientras trabajaba."),
             ("biblioteca de proyectos", "DaVinci no encontró la carpeta donde guarda sus proyectos."),

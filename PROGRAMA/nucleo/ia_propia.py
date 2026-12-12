@@ -46,6 +46,11 @@ _candado = threading.Lock()
 
 # lo que busca cada IA en la cache de Hugging Face (la de CineCaptions) y los archivos sin los que no sirve
 HF = {"gemma": ("models--google--gemma-4-E4B-it", ("model.safetensors", "config.json", "tokenizer.json")),
+      # (6-dic) Gemma 4 E2B, la chica: la mitad de memoria de video (vision_ia.gemma_cinecaptions la elige)
+      "gemma_chica": ("models--google--gemma-4-E2B-it", ("model.safetensors", "config.json", "tokenizer.json")),
+      # (6-dic) Gemma 4 12B: la SEGUNDA MIRADA de lo dudoso (vision_ia.segunda_mirada); NO está en el manifiesto (24 GB):
+      # solo se usa si está en DATOS/ia/modelos/gemma_12b o en la caché de Hugging Face
+      "gemma_12b": ("models--google--gemma-4-12B-it", ("model.safetensors", "config.json", "tokenizer.json")),
       "clip": ("models--openai--clip-vit-large-patch14", ("model.safetensors", "config.json", "tokenizer.json")),
       "siglip": ("models--google--siglip2-base-patch16-224", ("model.safetensors", "config.json")),
       "wavlm": ("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")),
@@ -153,6 +158,22 @@ def modelo(nombre):
     return _snapshot_hf(repo, archivos)
 
 
+def gemma_elegida():
+    """(id, carpeta) de la Gemma que usa este equipo: la chica (E2B, «gemma_chica») en las tarjetas de menos de 20 GB
+    si ya está bajada —o si es la única que hay—; si no, la E4B («gemma»). (None, None) si no hay ninguna.
+    TRAILER_GEMMA_CHICA=1|0 lo fuerza (rendimiento.gemma_chica)."""
+    # (8-dic, la persona: «elimina las IA pequeñas para garantizar que no las use») la chica (E2B) ya NO se elige nunca,
+    # aunque esté en el disco o sea la única: la que mira todo es la 12B (vision_ia.solo_grande) y, donde no está, la E4B
+    grande = modelo("gemma")
+    return ("gemma", grande) if grande else (None, None)
+
+
+def _gemma_que_baja():
+    """El paquete de Gemma que le toca a este equipo: las tarjetas de menos de 20 GB bajan la chica (9,6 GB) EN LUGAR
+    de la E4B (15 GB), aunque la E4B ya esté (la de CineCaptions): con la chica la tarjeta no queda llena."""
+    return "gemma"                   # (8-dic) la chica no se baja nunca: «solo usa los modelos grandes»
+
+
 def origen(ruta):
     return "propia" if es_propio(ruta) else "de CineCaptions"
 
@@ -206,6 +227,16 @@ def _tam(entrada):
     return int(entrada.get("tam") or 0)
 
 
+def _ya_completo(pid, entrada):
+    """(6-dic) El modelo ya está entero en su carpeta propia (cada archivo del manifiesto con su tamaño) aunque no lo
+    haya bajado el programa: copiado a mano o devuelto por restaurar_pc. Sin esto se bajaba otra vez (10 GB)."""
+    carpeta = os.path.join(CARPETA, "modelos", pid)
+    try:
+        return all(os.path.getsize(os.path.join(carpeta, a["nombre"])) == int(a["tam"]) for a in entrada["archivos"])
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+
+
 def plan(forzar=False):
     """Lo que falta bajar en este equipo: [(paquete, entrada, bytes)] en orden (motores primero, Gemma al final).
     No baja lo que CineCaptions ya trae (salvo forzar o TRAILER_SIN_CINECAPTIONS=1), ni Gemma donde no se usaria
@@ -219,12 +250,14 @@ def plan(forzar=False):
     falta, motores = [], {"motor": python_torch(), "motor_voz": python_voz()}
     for p in m.get("paquetes") or []:
         pid = p["id"]
-        if pid == "gemma" and not _gemma_cabe():
+        if pid in ("gemma", "gemma_chica") and (not _gemma_cabe() or pid != _gemma_que_baja()):
             continue
         e = _entrada(p, var)
         if not e:
             continue
         if (hechos.get(pid) or {}).get("huella") == _huella(e):
+            continue
+        if "archivos" in e and not forzar and _ya_completo(pid, e):
             continue
         if not forzar:
             if pid in motores and motores[pid] and not es_propio(motores[pid]):
@@ -300,7 +333,8 @@ def _bajar_url(url, ruta, tam, av):
                 cab = {"User-Agent": "TrailerAutomatico"}
                 if hay:
                     cab["Range"] = "bytes=%d-" % hay
-                origen_f = urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=60)
+                origen_f = urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=60,
+                                                  context=rutas.contexto_ssl() if url.startswith("https:") else None)
                 desde = hay if getattr(origen_f, "status", 200) == 206 else 0
             with origen_f, open(ruta, "r+b" if desde and os.path.exists(ruta) else "wb") as dest:
                 if desde != hay:                     # el servidor no siguio: de cero

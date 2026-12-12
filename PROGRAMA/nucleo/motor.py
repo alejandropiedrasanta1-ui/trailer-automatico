@@ -11,6 +11,7 @@ motor.py - Motor del programa "Trailer XV automatico" (sin interfaz).
 Habla con DaVinci por su API de scripting (la misma que usa el MCP de Resolve), todo en local.
 """
 import math
+import datetime
 import os
 import re
 import sys
@@ -172,6 +173,11 @@ def _abrir_proyecto_evento(pm, log):
                 break
     if p is not None:
         _PROYECTO_EVENTO.update(hecho=_PROYECTO_EVENTO["armado"], rehacer=False)
+        try:                                     # (8-dic) abierto el del evento, DaVinci soltó la música que tenía
+            import automaticas                   # abierta el proyecto de antes (el del evento o el de un video):
+            automaticas.aplicar_pendientes(log, espera=10.0)    # las automáticas hechas al lado se ponen ahora
+        except Exception:
+            pass
         try:                                     # (2-dic) sin caché de render inteligente ni automática
             import editable
             editable.sin_cache_render(p, log)
@@ -192,6 +198,179 @@ ESPERA_ESTABLE = 30             # segundos sin cambios antes de armar (copia ter
 ESTADO = rutas.ESTADO
 CANDADO = threading.Lock()      # una sola conversacion con Resolve a la vez
 
+# (5-dic, VISTO: dos armados a la vez en el MISMO DaVinci —el motor corriendo desde dos sitios— se pisaron: cada uno
+# rehacía su proyecto «desde cero» y al otro se le iba el media pool («'NoneType' object has no attribute
+# 'GetSubFolderList'», 4 intentos y error los dos). El CANDADO de arriba es solo de ESTE proceso.) Un turno por equipo:
+# un archivo con candado del sistema (se suelta solo si el proceso muere); el segundo armado ESPERA al primero.
+_TURNO = {"n": 0, "f": None}
+TURNO_AVISO_S = 30.0
+
+
+def _ruta_turno():
+    import tempfile
+    return os.path.join(tempfile.gettempdir(), "TrailerAutomatico_davinci.candado")
+
+
+def _tomar_turno(f):
+    """El candado del sistema sobre el archivo abierto; OSError si lo tiene otro proceso."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+class _TurnoDaVinci:
+    """with _TurnoDaVinci(log, "armado de X"): un solo trabajo del programa en DaVinci a la vez en todo el equipo
+    (el instalado, el código, la API o un script). Si otro lo tiene, espera diciéndolo cada TURNO_AVISO_S (Cancelar
+    corta la espera). En el mismo proceso se puede anidar."""
+
+    def __init__(self, log, que=""):
+        self.log, self.que = log, que
+
+    def __enter__(self):
+        if _TURNO["n"]:
+            _TURNO["n"] += 1
+            return self
+        ruta, t0, dicho = _ruta_turno(), time.time(), None
+        while True:
+            f = None
+            try:
+                f = open(ruta, "a+")
+                _tomar_turno(f)
+                break
+            except OSError:
+                if f is not None:
+                    f.close()
+                rutas.revisar_parada()
+                if dicho is None or time.time() - dicho >= TURNO_AVISO_S:
+                    dicho = time.time()
+                    quien = ""
+                    try:
+                        with open(ruta + ".txt", encoding="utf-8") as g:
+                            quien = g.read().strip()[:80]
+                    except OSError:
+                        pass
+                    self.log("Otro trabajo del programa está usando DaVinci%s: espero a que termine (%d s)…" % (
+                        " (%s)" % quien if quien else "", time.time() - t0))
+                time.sleep(2)
+        _TURNO.update(n=1, f=f)
+        try:
+            with open(ruta + ".txt", "w", encoding="utf-8") as g:
+                g.write("%s, desde las %s" % (self.que or "un armado", time.strftime("%H:%M")))
+        except OSError:
+            pass
+        if dicho is not None:
+            self.log("El otro trabajo terminó (esperé %.0f s): sigo." % (time.time() - t0))
+        return self
+
+    def __exit__(self, *_):
+        _TURNO["n"] -= 1
+        if _TURNO["n"] > 0:
+            return False
+        f, _TURNO["f"], _TURNO["n"] = _TURNO["f"], None, 0
+        try:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            f.close()                          # (en Mac, cerrar suelta el flock)
+        except Exception:
+            pass
+        return False
+
+
+class _DaVinciAparte:
+    """(5-dic, la persona: «bajar los tiempos de entrega»; MEDIDO armando el 1 min de la boda 14-nov, 482 archivos) Con
+    la ventana de DaVinci A LA VISTA, cada clip que entra al media pool y cada metadato redibuja su panel: preparar el
+    media pool tarda 37 + 40 s y la línea queda en 124 s (y DaVinci se quedó sin contestar 20 s armando una plantilla);
+    con la ventana MINIMIZADA, 9 + 2 s y la línea en 49 s. Mientras el programa trabaja en DaVinci su ventana se
+    minimiza sin quitarle el sitio a nadie (una vez por ventana: si la persona la vuelve a abrir para mirar, se le
+    respeta) y al terminar vuelve a como estaba, sin ponerse delante. Solo Windows.
+    APAGADO DE FÁBRICA (solo con `TRAILER_DAVINCI_APARTE=1`): la única vez que se probó dentro del programa (19:06, 1 min
+    + BODA 1-3) el media pool sí fue rápido (10 + 2 s), pero el estabilizador propio tardó 72 s en 3 planos, DaVinci dejó
+    de contestar 21 s, el vigilante lo cerró y el armado ya no se recuperó (DaVinci quedó SIN ventana y sin terminar; tres
+    reintentos de 3 min). Minimizado a mano ANTES de armar (19:01) fue todo bien. No se sabe aún si fue minimizarlo en
+    marcha, minimizar el DaVinci recién reabierto o casualidad: no se enciende hasta probarlo más."""
+
+    def __init__(self, log):
+        self.log, self.vistas, self.hechas = log, [], []      # hechas: las que minimizó el programa (esas vuelven)
+        self._fin = threading.Event()
+        self._hilo = None
+
+    @staticmethod
+    def _ventanas(u):
+        import ctypes
+        from ctypes import wintypes
+        halladas = []
+
+        def ver(h, _):
+            if u.IsWindowVisible(h):
+                t = ctypes.create_unicode_buffer(200)
+                u.GetWindowTextW(h, t, 200)
+                if t.value.startswith("DaVinci Resolve") and " - " in t.value:      # la principal, con su proyecto
+                    halladas.append(h)
+            return True
+        u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(ver), 0)
+        return halladas
+
+    def _mirar(self, u):
+        while True:                                   # también la que se abra después (o tras reiniciar DaVinci)
+            try:
+                for h in self._ventanas(u):
+                    if h not in self.vistas:
+                        self.vistas.append(h)
+                        if not u.IsIconic(h):
+                            u.ShowWindow(h, 7)        # SW_SHOWMINNOACTIVE: minimizada, sin quitar el foco
+                            self.hechas.append(h)
+                            if len(self.hechas) == 1:
+                                self.log("DaVinci queda minimizado mientras se trabaja (a la vista redibuja cada clip "
+                                         "y tarda el doble); al terminar vuelve a su sitio.")
+            except Exception:
+                pass
+            if self._fin.wait(2.0):
+                return
+
+    def __enter__(self):
+        if os.name == "nt" and os.environ.get("TRAILER_DAVINCI_APARTE") == "1":
+            try:
+                import ctypes
+                self._u = ctypes.windll.user32
+                self._hilo = threading.Thread(target=self._mirar, args=(self._u,), daemon=True, name="davinci-aparte")
+                self._hilo.start()
+            except Exception:
+                self._hilo = None
+        return self
+
+    def __exit__(self, *_):
+        if self._hilo is None:
+            return False
+        self._fin.set()
+        self._hilo.join(3)
+        for h in self.hechas:
+            try:
+                if self._u.IsWindow(h) and self._u.IsIconic(h):
+                    self._u.ShowWindow(h, 4)          # SW_SHOWNOACTIVATE: como estaba (también maximizada), sin activarla
+            except Exception:
+                pass
+        return False
+
+
+def _con_turno(que):
+    """Decorador: la función entera (log, ...) corre con el turno de DaVinci."""
+    def deco(fn):
+        import functools
+
+        @functools.wraps(fn)
+        def envuelta(log, *a, **k):
+            with _TurnoDaVinci(log, "%s%s" % (que, " de %s" % k["evento"] if k.get("evento") else "")), \
+                    _DaVinciAparte(log):
+                return fn(log, *a, **k)
+        return envuelta
+    return deco
+
 
 def leer_estado():
     try:
@@ -201,8 +380,153 @@ def leer_estado():
         return {}
 
 
+# (2-dic, la persona: «coloco el nombre del festejado y cuando salgo y meto el material se borra, o viceversa») los
+# datos que ESCRIBE la persona; cada vez que los escribe se anota la hora («_datos_t», poner_datos_evento). Quien guarde
+# el estado con una copia más vieja (el análisis en otro proceso, un hilo que lo leyó antes) no los pisa.
+DATOS_EVENTO = ("nombre_xv", "frase", "fecha_lugar", "tipo_evento", "fecha_evento")
+
+
+def fecha_evento(est=None):
+    """(3-dic, la persona: «un espacio para colocar la fecha del evento, que en los videos pones fechas equivocadas»)
+    La fecha que la persona escribió junto al nombre («fecha_evento», AAAA-MM-DD) o None: manda sobre la del material
+    (el reloj de las cámaras miente)."""
+    f = str((est if est is not None else leer_estado()).get("fecha_evento") or "").strip()
+    try:
+        return datetime.date.fromisoformat(f).isoformat() if f else None
+    except ValueError:
+        return None
+
+
+def con_fecha(analisis):
+    """El análisis con la fecha que puso la persona (si la puso): la de los títulos, la tarjeta y el nombre del evento."""
+    f = fecha_evento()
+    if f and analisis is not None and analisis.get("fecha") != f:
+        analisis = dict(analisis, fecha=f, fecha_material=analisis.get("fecha"))
+    return analisis
+
+
+_CANDADO_ESTADO = threading.RLock()
+
+
+def poner_datos_evento(cambios):
+    """Guarda lo que la persona escribió (nombre, frase, tarjeta final, tipo) y la hora en que lo escribió."""
+    with _CANDADO_ESTADO:                  # (3-dic) leer y escribir juntos: nada se cuela en medio
+        est = leer_estado()
+        est.update(cambios)
+        est["_datos_t"] = time.time()
+        guardar_estado(est)
+    return est
+
+
 def guardar_estado(d):
+    try:
+        actual = leer_estado()
+        if float(actual.get("_datos_t") or 0) > float(d.get("_datos_t") or 0):
+            for k in DATOS_EVENTO:               # lo escrito después de que se leyó esta copia se queda
+                if k in actual:
+                    d[k] = actual[k]
+                else:
+                    d.pop(k, None)
+            d["_datos_t"] = actual["_datos_t"]
+        # (3-dic, la persona: «suelto el material y luego cambio el nombre y desaparece el material; debe estar ahí
+        # hasta que le dé Empezar») las carpetas soltadas llevan su propia hora: una copia del estado leída ANTES de
+        # soltarlas (el nombre que se guarda en un hilo mientras se copia) ya no las borra al escribirse encima
+        if float(actual.get("_carpetas_t") or 0) > float(d.get("_carpetas_t") or 0):
+            for k in ("carpetas", "_carpetas_t"):
+                if k in actual:
+                    d[k] = actual[k]
+                else:
+                    d.pop(k, None)
+        # (7-dic) la cola de eventos igual: el armado (otro proceso) guarda una copia leída antes de que la persona
+        # pusiera otro evento en la cola; esa copia no la borra
+        if float(actual.get("_cola_t") or 0) > float(d.get("_cola_t") or 0):
+            for k in ("cola_eventos", "_cola_t"):
+                if k in actual:
+                    d[k] = actual[k]
+                else:
+                    d.pop(k, None)
+    except Exception:
+        pass
     am._guardar_json(ESTADO, d)            # escritura segura: si se corta la luz, el estado anterior queda entero
+
+
+# ------------------------------------------------------------------ cola de eventos
+# (7-dic, la persona eligió «cola de eventos: sueltas 2 o 3 eventos y los arma uno tras otro, de noche») Cada evento de
+# la cola = sus carpetas (se usan donde están, como al soltar), sus nombres y su tipo. Queda en el estado («cola_eventos»,
+# con su hora «_cola_t»): sobrevive a cerrar el programa. La ventana saca el siguiente al terminar bien un armado
+# (trailer_xv._seguir_cola) y lo suelta como si fuera nuevo; si algo falla, la cola espera.
+def leer_cola(est=None):
+    """Los eventos que esperan turno, en orden: [{carpetas, nombre_xv, tipo_evento, t}]."""
+    cola = (est if est is not None else leer_estado()).get("cola_eventos") or []
+    return [e for e in cola if isinstance(e, dict) and e.get("carpetas")]
+
+
+def _poner_cola(cola):
+    with _CANDADO_ESTADO:
+        est = leer_estado()
+        est["cola_eventos"] = list(cola)
+        est["_cola_t"] = time.time()
+        guardar_estado(est)
+
+
+def encolar_evento(carpetas, nombre="", tipo=""):
+    """Agrega un evento al final de la cola. Devuelve la cola."""
+    carpetas = [os.path.abspath(c) for c in carpetas if c]
+    with _CANDADO_ESTADO:
+        cola = leer_cola()
+        cola.append({"carpetas": carpetas, "nombre_xv": str(nombre or "").strip(), "tipo_evento": tipo or "",
+                     "t": time.time()})
+        _poner_cola(cola)
+    return cola
+
+
+def sacar_de_cola():
+    """Quita y devuelve el primero de la cola (o None)."""
+    with _CANDADO_ESTADO:
+        cola = leer_cola()
+        if not cola:
+            return None
+        primero = cola.pop(0)
+        _poner_cola(cola)
+    return primero
+
+
+def vaciar_cola():
+    _poner_cola([])
+
+
+def adelantar_en_cola(i):
+    """(8-dic, mejora 65) El evento i de la cola pasa a ser el primero. Devuelve la cola."""
+    with _CANDADO_ESTADO:
+        cola = leer_cola()
+        if 0 < i < len(cola):
+            cola.insert(0, cola.pop(i))
+            _poner_cola(cola)
+    return cola
+
+
+VIDEO_EXT = (".mp4", ".mov", ".mts", ".m2ts", ".avi", ".mkv", ".insv", ".lrv")
+
+
+def medir_evento_cola(e):
+    """(8-dic, mejora 65) (videos, GB) de las carpetas de un evento de la cola (solo se cuentan, no se abren)."""
+    n, b = 0, 0
+    for c in e.get("carpetas") or []:
+        for raiz, _dirs, archivos in os.walk(c):
+            for a in archivos:
+                if a.lower().endswith(VIDEO_EXT):
+                    n += 1
+                    try:
+                        b += os.path.getsize(os.path.join(raiz, a))
+                    except OSError:
+                        pass
+    return n, b / 1e9
+
+
+def nombre_en_cola(e):
+    """Cómo se llama un evento de la cola: sus nombres o, si no los tiene, su carpeta."""
+    return str(e.get("nombre_xv") or "").strip() or os.path.basename(
+        os.path.normpath((e.get("carpetas") or ["evento"])[0]))
 
 
 # (1.9.40, la persona: «que detecte dónde se quedó y que continúe si cierro el programa, si cierro DaVinci o si apago
@@ -280,6 +604,22 @@ def _ya_renderizados(pend):
     return out
 
 
+def _vertical_1min(pedidas):
+    """(7-dic, la persona: «el video de 1 minuto tiene que también funcionar en horizontal y en vertical, así con la
+    misma música») Con el de 1 min horizontal armado sale SIEMPRE su VERTICAL 1 min, haya o no videos verticales (antes,
+    1.5.7, solo con verticales): lo vertical entero y lo horizontal recortado a lo importante (vertical.py). La música es
+    la misma: la de la plantilla de 1 min o la canción de la persona (musica_propia._plan_1min y zonas_1min no miran el
+    formato). None si no va; si va, de qué se arma (para el registro)."""
+    if "1min" not in (pedidas or []):
+        return None
+    vids = [i for i in (am.leer_ultimo().get("items") or []) if i.get("tipo") in ("video", "dron")
+            and not i.get("descartar")]
+    if not vids:
+        return None
+    nv = sum(1 for i in vids if i.get("tipo") == "video" and not i.get("horizontal", True))
+    return ("%d videos verticales y lo horizontal recortado a lo importante" % nv) if nv else         "lo horizontal recortado a lo importante"
+
+
 def _entrega_vertical(version):
     """(1.9.41) El VERTICAL que se suma solo tambien cuenta para el nombre de los archivos (rutas.nombre_entrega)."""
     est = leer_estado()
@@ -303,9 +643,79 @@ def _guardar_proyecto(log=print):
 
 
 HOJA_DESDE_S = 600.0         # (1.9.34) solo los videos de 10 min o mas (15 y 30)
+HILOS_HOJAS = 2               # (4-dic) hojas a la vez (la tarjeta lee los cuadros clave)
 HOJA_CUADROS = 240           # como mucho estos cuadros por hoja (8 por fila)
 # la fuente de los tiempos (sin ella drawtext busca fontconfig y ffmpeg se cae en Windows)
 HOJA_FUENTE = "C\\:/Windows/Fonts/arial.ttf" if os.name == "nt" else "/System/Library/Fonts/Supplemental/Arial.ttf"
+
+
+def puntaje_hoja(hoja, ancho_celda=320, arriba=22):
+    """(8-dic, mejora 48) Puntaje 0-100 de un video por su hoja de contacto (o los bytes JPG de una): cada celda es un
+    cuadro clave; cuenta las NEGRAS (luz media < 8), las OSCURAS (< 28) y las BORROSAS (enfoque < 1/4 de la mediana
+    del mismo video: lo de ese video es la vara, no un numero fijo). Sin la franja de arriba (la hora escrita).
+    Devuelve {"puntaje", "celdas", "negras", "oscuras", "borrosas"} o None."""
+    try:
+        import io
+        import numpy as np
+        from PIL import Image
+        im = Image.open(io.BytesIO(hoja) if isinstance(hoja, (bytes, bytearray)) else hoja).convert("L")
+        g = np.asarray(im, np.float32)
+        cw = int(ancho_celda)
+        ch = next((h for h in (int(round(cw * 9 / 16.0 / 2.0)) * 2, int(round(cw * 16 / 9.0 / 2.0)) * 2)
+                   if g.shape[0] % h == 0), None)          # 16:9 o 9:16
+        if not ch:
+            return None
+        filas, cols = g.shape[0] // ch, g.shape[1] // cw
+        luz, nit = [], []
+        for f in range(filas):
+            for c in range(cols):
+                cel = g[f * ch + arriba:(f + 1) * ch, c * cw:(c + 1) * cw]
+                lap = cel[1:-1, 1:-1] * 4 - cel[:-2, 1:-1] - cel[2:, 1:-1] - cel[1:-1, :-2] - cel[1:-1, 2:]
+                luz.append(float(cel.mean()))
+                nit.append(float(lap.var()))
+        while luz and luz[-1] < 1 and nit[-1] < 1:                  # el relleno negro del ultimo renglon
+            luz.pop()
+            nit.pop()
+        if not luz:
+            return None
+        n = len(luz)
+        med = float(np.median(nit)) or 1.0
+        negras = sum(1 for l in luz if l < 8)
+        oscuras = sum(1 for l in luz if 8 <= l < 28)
+        borrosas = sum(1 for l, v in zip(luz, nit) if l >= 28 and v < med / 4.0)
+        p = 100.0 - 100.0 * negras / n - 50.0 * oscuras / n - 40.0 * borrosas / n
+        return {"puntaje": int(max(0, min(100, round(p)))), "celdas": n, "negras": negras, "oscuras": oscuras,
+                "borrosas": borrosas}
+    except Exception:
+        return None
+
+
+def _decir_puntaje(ruta, r, log):
+    if not r:
+        return
+    extra = ", ".join("%d %s" % (r[k], k) for k in ("negras", "oscuras", "borrosas") if r[k])
+    log("Calidad de %s: %d/100 (%d cuadros mirados%s)" % (
+        os.path.splitext(os.path.basename(ruta))[0], r["puntaje"], r["celdas"], "; " + extra if extra else ""))
+
+
+def _puntaje_corto(ruta, dur, log):
+    """(8-dic, mejora 48) Los de menos de 10 min no guardan hoja: el mosaico va a memoria solo para el puntaje."""
+    import subprocess
+    if dur <= 0:
+        return
+    paso = max(1.0, dur / 48.0)
+    filas = int(math.ceil(dur / paso / 8.0))
+    for acel in (["-hwaccel", "auto"], []):
+        try:
+            r = subprocess.run(["ffmpeg", "-v", "error"] + acel + ["-skip_frame", "nokey", "-i", ruta, "-vf",
+                                "fps=1/%.3f,scale=320:180,tile=8x%d" % (paso, filas), "-frames:v", "1",
+                                "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
+                               capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
+            if r.stdout:
+                _decir_puntaje(ruta, puntaje_hoja(r.stdout, 320, 0), log)
+                return
+        except Exception:
+            pass
 
 
 def hojas_de_contacto(evento, videos, log=print):
@@ -314,33 +724,48 @@ def hojas_de_contacto(evento, videos, log=print):
     los 30. Solo los cuadros clave (rapido: no decodifica todo el video). Nunca frena la entrega."""
     import subprocess
     try:
-        carpeta = os.path.join(rutas.carpeta_terminado(evento), "HOJAS DE CONTACTO")
+        carpeta = rutas.por_dentro(evento, "HOJAS DE CONTACTO")     # (7-dic) por dentro: fuera solo los videos
     except Exception:
         return 0
-    n = 0
-    for v in videos or []:
-        ruta = v[2] if len(v) > 2 and v[1] else None
-        if not ruta or not os.path.isfile(ruta):
-            continue
+
+    def una(ruta):
         try:
             d = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
-                               capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                               capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
             dur = float((d.stdout or "0").strip() or 0)
             if dur < HOJA_DESDE_S:
-                continue
+                _puntaje_corto(ruta, dur, log)
+                return False
             paso = max(5.0, dur / HOJA_CUADROS)
             filas = int(math.ceil(dur / paso / 8.0))
             os.makedirs(carpeta, exist_ok=True)
             salida = os.path.join(carpeta, os.path.splitext(os.path.basename(ruta))[0] + ".jpg")
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-skip_frame", "nokey", "-i", ruta, "-vf",
-                            "fps=1/%.3f,scale=320:-2,drawtext=fontfile='%s':text='%%{pts\\:hms}':x=4:y=4:fontsize=14:"
-                            "fontcolor=white:box=1:boxcolor=black@0.5,tile=8x%d" % (paso, HOJA_FUENTE, filas),
-                            "-frames:v", "1", "-q:v", "4", salida],
-                           capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
-            if os.path.isfile(salida):
-                n += 1
+            filtro = ("fps=1/%.3f,scale=320:-2,drawtext=fontfile='%s':text='%%{pts\\:hms}':x=4:y=4:fontsize=14:"
+                      "fontcolor=white:box=1:boxcolor=black@0.5,tile=8x%d" % (paso, HOJA_FUENTE, filas))
+            # (4-dic, MEDIDO con los dos videos largos de una boda: con el procesador 56 s; por la tarjeta 10 s y dos a
+            # la vez 6 s, la hoja idéntica píxel a píxel) los cuadros clave por la tarjeta (-hwaccel auto) y, si no
+            # puede, con el procesador como antes
+            for acel in (["-hwaccel", "auto"], []):
+                try:
+                    os.remove(salida)
+                except OSError:
+                    pass
+                r = subprocess.run(["ffmpeg", "-v", "error", "-y"] + acel + ["-skip_frame", "nokey", "-i", ruta, "-vf",
+                                    filtro, "-frames:v", "1", "-q:v", "4", salida],
+                                   capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
+                if r.returncode == 0 and os.path.isfile(salida) and os.path.getsize(salida) > 0:
+                    _decir_puntaje(ruta, puntaje_hoja(salida, 320), log)
+                    return True
+            return os.path.isfile(salida)
         except Exception as ex:
             log("Aviso: no se pudo hacer la hoja de contacto de %s (%s)" % (os.path.basename(ruta), ex))
+            return False
+    lista = [v[2] for v in videos or [] if len(v) > 2 and v[1] and v[2] and os.path.isfile(v[2])]
+    n = 0
+    if lista:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(min(HILOS_HOJAS, len(lista))) as ex:
+            n = sum(1 for ok in ex.map(una, lista) if ok)
     if n:
         log("Hojas de contacto de los videos largos: %s" % carpeta)
     return n
@@ -352,6 +777,7 @@ def marcar_terminado(evento, videos):
     if evento and any(ok for _, ok, _ in videos or []):
         est = leer_estado()
         est["terminado"] = evento
+        est["terminado_t"] = time.time()       # (2-dic) lo escrito después ya es del evento que viene
         guardar_estado(est)
 
 
@@ -643,9 +1069,16 @@ def archivar_material(nombre):
         os.makedirs(destino, exist_ok=True)
         shutil.move(rutas.CAPTURAS, os.path.join(destino, "CAPTURAS"))
     est = leer_estado()
-    for clave in ("nombre_xv", "frase", "fecha_lugar", "evento_manual", "evento", "huella", "timelines", "resumen_versiones",
+    # (2-dic) el nombre (y la frase, la tarjeta) que la persona escribió DESPUÉS de terminar el evento anterior es del
+    # nuevo: no se borra
+    # (un evento terminado con una versión anterior no tiene «terminado_t»: lo escrito con hora es de ahora)
+    nuevos = float(est.get("_datos_t") or 0) > float(est.get("terminado_t") or 0) and bool(est.get("_datos_t"))
+    for clave in ("nombre_xv", "frase", "fecha_lugar", "fecha_evento", "evento_manual", "evento", "huella", "timelines", "resumen_versiones",
                   "terminado", "carpetas", "sin_renombrar"):
+        if nuevos and clave in DATOS_EVENTO:
+            continue
         est.pop(clave, None)
+    est["_datos_t"] = est["_carpetas_t"] = time.time()   # lo borrado (o lo que queda) manda sobre copias viejas
     guardar_estado(est)
     return destino, n
 
@@ -656,12 +1089,34 @@ def usar_carpeta(carpeta, anterior=None):
     nuevo (sus textos quedan en blanco y lo suyo se guarda en ANTERIORES). Nada se borra. Devuelve las carpetas."""
     if anterior:
         archivar_material(anterior)
+    with _CANDADO_ESTADO:
+        return _unir_carpeta(carpeta)
+
+
+def quitar_carpeta(carpeta):
+    """(8-dic, mejora 64) La ficha de la sala con su «×»: la carpeta deja de ser parte del evento (sale de la lista
+    «carpetas»). NO se borra ni se mueve nada: sus archivos siguen donde están y su análisis guardado sigue valiendo
+    si se vuelve a soltar. Devuelve las carpetas que quedan."""
+    with _CANDADO_ESTADO:
+        est = leer_estado()
+        quitar = os.path.normcase(os.path.abspath(carpeta))
+        lista = [c for c in est.get("carpetas") or [] if isinstance(c, str)
+                 and os.path.normcase(os.path.abspath(c)) != quitar]
+        est["carpetas"] = lista
+        est["_carpetas_t"] = time.time()
+        guardar_estado(est)
+        return lista
+
+
+def _unir_carpeta(carpeta):
     est = leer_estado()
-    lista = [c for c in est.get("carpetas") or [] if os.path.isdir(c)]
+    # (3-dic) una carpeta que no se ve ahora (memoria USB desconectada) NO se quita: al armar se avisa que falta
+    lista = [c for c in est.get("carpetas") or [] if isinstance(c, str)]
     nueva = os.path.abspath(carpeta)
     if os.path.normcase(nueva) not in [os.path.normcase(os.path.abspath(c)) for c in lista]:
         lista.append(nueva)
     est["carpetas"] = lista
+    est["_carpetas_t"] = time.time()
     guardar_estado(est)
     return lista
 
@@ -674,6 +1129,122 @@ def _de_carpetas_evento(ruta):
     caps = os.path.normcase(os.path.abspath(rutas.CAPTURAS))
     return any(r.startswith(c + os.sep) for c in (os.path.normcase(os.path.abspath(x)) for x in rutas.fuentes())
                if c != caps)
+
+
+# (8-dic tarde, la persona: «mejora más el análisis y los metadatos de los archivos originales», «no importa que sea
+# largo el nombre pero que contenga todo lo necesario para saber que el análisis es profesional», «si hay tomas malas
+# que hay que recortar anótalo») el nombre dice TODO lo que el análisis sabe de la toma:
+#   VIDEO VERTICAL 007 B-ROLL (TOMA DE APOYO) (MAQUILLAJE) - LUGAR DE CEREMONIA PREPARADO CON SILLAS Y ARCO - SIN LOS
+#   NOVIOS - BELLEZA 8 DE 10 - USAR 0-3 S - RECORTAR 3-6,5 S (MOVIDA).MOV
+# tipo y número (el número es SUYO para siempre) · papel (A-roll / B-roll) · momento · lo que ve la IA · momentos
+# clave con su segundo · quién sale · belleza · qué tramo se usa y cuál se recorta, con su motivo.
+NOMBRE_RUTA_MAX = 235         # largo de la ruta entera (Windows corta en 260; los proxies y DaVinci la repiten)
+NOMBRE_ESCENA_MAX = 70
+NOMBRE_PROXY_COLA = 24        # lo que el proxy le añade al nombre («_1920x1080_proxy.mov»)
+NOMBRE_QUE_PASA_MAX = 110     # lo que la IA vio de principio a fin (ia["detalle"]["que_pasa"])
+NOMBRE_CLAVE_MIN = 0.8        # un momento clave entra al nombre desde esta seguridad
+_NO_VALE_EN_NOMBRE = re.compile(r'[<>:"/\\|?*\x00-\x1f.]+')
+
+
+def _para_nombre(texto, tope=None):
+    """Texto listo para un nombre de archivo: mayúsculas, sin tildes ni signos que Windows no acepta, sin puntos."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(texto or "").replace("ñ", "\x01").replace("Ñ", "\x01"))
+    t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn").replace("\x01", "Ñ")
+    t = re.sub(r"\s+", " ", _NO_VALE_EN_NOMBRE.sub(" ", t)).strip(" -").upper()
+    if tope and len(t) > tope:
+        t = _sin_cola_suelta(t[:tope].rsplit(" ", 1)[0])
+    return t
+
+
+_COLA_SUELTA = {"DE", "DEL", "LA", "EL", "LOS", "LAS", "UN", "UNA", "UNOS", "UNAS", "CON", "EN", "Y", "O", "A", "AL",
+                "POR", "PARA", "QUE", "SU", "SUS", "MIENTRAS", "SE", "ES", "ESTA", "ESTAN", "SIN", "SOBRE", "ENTRE"}
+
+
+def _sin_cola_suelta(t):
+    """Un texto recortado no termina en «DE LA»: sin las palabras sueltas del final."""
+    p = str(t or "").strip(" -,").split(" ")
+    while len(p) > 1 and p[-1] in _COLA_SUELTA:
+        p.pop()
+    return " ".join(p).strip(" -,")
+
+
+def _partes_nombre(i, nota, tipo_evento):
+    """(fijas, opcionales): lo que va siempre tras el número (papel, momento) y al final (los cortes), y lo que entra
+    si cabe, en orden: lo que ve la IA, momentos clave, quién sale, belleza."""
+    mom = MOMENTO_NOMBRE.get(i.get("momento"))
+    papel = am.PAPEL_TEXTO.get((nota or {}).get("papel") or "", "") if i.get("tipo") != "foto" else ""
+    cabeza = (" " + papel if papel else "") + (" (%s)" % mom if mom else "")
+    ia = i.get("ia") or {}
+    tm = i.get("ia_tomas") or {}
+    opc = []
+    det = ia.get("detalle") or {}
+    escena = _para_nombre(det.get("que_pasa"), NOMBRE_QUE_PASA_MAX) or _para_nombre(ia.get("escena"), NOMBRE_ESCENA_MAX)
+    if escena:
+        opc.append(escena)
+    plano = {"gran_general": "GRAN PLANO GENERAL", "general": "PLANO GENERAL", "medio": "PLANO MEDIO",
+             "primer_plano": "PRIMER PLANO", "detalle": "PLANO DETALLE"}.get(det.get("plano") or "")
+    camara = {"fija": "CAMARA FIJA", "paneo": "PANEO", "siguiendo": "CAMARA SIGUIENDO", "suave": "CAMARA SUAVE",
+              "caminando": "CAMARA EN MANO CAMINANDO", "desordenada": "CAMARA DESORDENADA"}.get(det.get("camara") or "")
+    fase = {"preparativos": "PREPARATIVOS", "sesion": "SESION DE RETRATOS",
+            "recepcion": "RECEPCION"}.get(det.get("fase") or "")      # ceremonia y fiesta ya van en el momento
+    emocion = ("EMOCION %d DE 5" % det["emocion"]) if isinstance(det.get("emocion"), int) else ""
+    if plano or camara or fase or emocion:
+        opc.append(", ".join(x for x in (fase, plano, camara, emocion) if x))
+    claves = {}
+    for c in tm.get("clave") or ():
+        try:
+            if len(c) == 3 and float(c[2]) >= NOMBRE_CLAVE_MIN:
+                claves.setdefault(str(c[1]), []).append(float(c[0]))
+        except (TypeError, ValueError):
+            pass
+    if claves:
+        def rango(ts):
+            a, b = int(min(ts)), int(max(ts))
+            return "%d S" % a if a == b else "%d-%d S" % (a, b)
+        orden = sorted(claves, key=lambda k: min(claves[k]))[:3]
+        opc.append("MOMENTO CLAVE " + ", ".join("%s %s" % (_para_nombre(k), rango(claves[k])) for k in orden))
+    if i.get("tipo") != "foto" and tm.get("festejada"):
+        try:
+            fest = max(float(x) for x in tm["festejada"] if isinstance(x, (int, float)))
+        except ValueError:
+            fest = None
+        if fest is not None:
+            boda = str(tipo_evento or "").lower() == "boda"
+            et = set(ia.get("etiquetas") or ())
+            if fest >= 0.9:
+                opc.append(("SALEN LOS NOVIOS" if "novio" in et else "SALE LA NOVIA") if boda else "SALE LA FESTEJADA")
+            elif fest < 0.5:
+                opc.append("SIN LOS NOVIOS" if boda else "SIN LA FESTEJADA")
+    if ia.get("belleza"):
+        opc.append("BELLEZA %s DE 10" % ia["belleza"])
+    texto = (nota or {}).get("texto") or ""
+    cola = [_para_nombre(p.replace(" s", " S")) for p in texto.split(" · ") if p.strip()] if texto else []
+    return cabeza, opc, cola
+
+
+def nombre_detallado(base, i, nota, tipo_evento, ext, carpeta):
+    """El nombre nuevo de un archivo del evento (base = «VIDEO VERTICAL 007»): entero si cabe; si no, se acortan las
+    partes opcionales desde la última (nunca el papel, el momento ni los cortes)."""
+    cabeza, opc, cola = _partes_nombre(i, nota, tipo_evento)
+    tope = max(60, NOMBRE_RUTA_MAX - len(carpeta) - 1 - len(ext))
+    try:                                             # y que su proxy («nombre_tamaño_proxy.mov») quepa en su carpeta
+        tope = min(tope, max(60, 259 - len(rutas.carpeta_proxies()) - 1 - NOMBRE_PROXY_COLA))
+    except Exception:
+        pass
+    while True:
+        nombre = base + cabeza + "".join(" - " + p for p in opc + cola)
+        if len(nombre) <= tope or not opc:
+            break
+        if len(opc) == 1 and len(opc[0]) > 28:       # lo que ve la IA: se acorta antes de quitarlo (va la primera)
+            opc[0] = _sin_cola_suelta(opc[0][:max(24, len(opc[0]) - (len(nombre) - tope))].rsplit(" ", 1)[0])
+            if len(base + cabeza + "".join(" - " + p for p in opc + cola)) > tope:
+                opc.pop()
+        else:
+            opc.pop()
+    if len(nombre) > tope:                           # ni así: los cortes, hasta donde quepan
+        nombre = nombre[:tope].rstrip(" -,(")
+    return nombre + ext
 
 
 def renombrar_material(analisis, log=print):
@@ -701,7 +1272,14 @@ def renombrar_material(analisis, log=print):
     # armada mostraba OTRO video sin avisar (la «061» paso de una toma de 205 MB a una de 1,1 GB y salio oscura: el
     # color era el de la otra). Ahora un archivo que ya tiene su nombre CONSERVA su numero (solo se le corrige el
     # momento) y los nuevos siguen despues del ultimo numero de su tipo.
-    patron = re.compile(r"^(FOTO|DRON|VIDEO HORIZONTAL|VIDEO VERTICAL) (\d{3,})(?: \([^)]*\))?$", re.I)
+    patron = re.compile(r"^(FOTO|DRON|VIDEO HORIZONTAL|VIDEO VERTICAL) (\d{3,})(?: .*)?$", re.I)
+    tipo_evento = leer_estado().get("tipo_evento", "xv")
+    notas = {}
+    try:                                      # (8-dic tarde) el papel y los cortes de cada toma (receta.cortes)
+        mod_r, _tipo_r = am._receta()
+        notas = mod_r.cortes([i for i in items if i["tipo"] != "foto"], tipo_evento)
+    except Exception as ex:
+        log("Aviso: los nombres van sin los cortes de cada toma (%s)." % ex)
     for t, lista in grupos.items():
         lista.sort(key=lambda i: (str(i.get("hora") or ""), i["nombre"]))
         usados, numero = set(), {}
@@ -719,9 +1297,9 @@ def renombrar_material(analisis, log=print):
                 usados.add(siguiente)
         for i in lista:
             k = numero[id(i)]
-            mom = MOMENTO_NOMBRE.get(i.get("momento"))
             ext = os.path.splitext(i["ruta"])[1]
-            nombre = "%s %03d%s%s" % (t, k, " (%s)" % mom if mom else "", ext)
+            nombre = nombre_detallado("%s %03d" % (t, k), i, notas.get(os.path.normcase(i["ruta"])), tipo_evento, ext,
+                                      os.path.dirname(i["ruta"]))
             nuevo = os.path.join(os.path.dirname(i["ruta"]), nombre)
             if os.path.normcase(nuevo) != os.path.normcase(i["ruta"]):
                 plan.append((i["ruta"], nuevo))
@@ -918,7 +1496,56 @@ def restaurar_nombres(log=print):
     return len(hechos)
 
 
+CAPTURAS_MEMORIA = ".capturas.json"   # en rutas.CAPTURAS: se va con el evento al cambiar de evento
+
+
+def _clave_video(i):
+    """tamaño|duración de una toma: sigue igual aunque el archivo se renombre al armar."""
+    try:
+        return "%d|%.1f" % (os.path.getsize(i["ruta"]), float(i.get("dur") or 0))
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def _capturas_memoria(guardar=None):
+    ruta = os.path.join(rutas.CAPTURAS, CAPTURAS_MEMORIA)
+    if guardar is None:
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                return json.load(f) or {}
+        except (OSError, ValueError):
+            return {}
+    try:
+        os.makedirs(rutas.CAPTURAS, exist_ok=True)
+        with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(guardar, f, ensure_ascii=False)
+        os.replace(ruta + ".tmp", ruta)
+    except OSError:
+        pass
+
+
 def capturas_intro(analisis, cuantas, log=print):
+    """(8-dic, VISTO en BODA-19: cada armado del mismo evento volvía a sacar capturas y a despertar la IA para elegirlas,
+    ~35 s, porque las buenas no llegaban a FOTOS_INTRO; y salían repetidas de las mismas tomas) LO ANALIZADO NO SE
+    VUELVE A ANALIZAR: con el mismo material las capturas ya se sacaron; con videos nuevos, solo de los que nunca
+    dieron captura. Devuelve cuántas hizo."""
+    firma = sorted(k for k in (_clave_video(i) for i in analisis.get("items") or [] if i.get("tipo") == "video") if k)
+    mem = _capturas_memoria()
+    if not mem and os.path.isdir(rutas.CAPTURAS) and any(
+            f.upper().startswith("CAPTURA") and f.lower().endswith(".jpg") for f in os.listdir(rutas.CAPTURAS)):
+        mem = {"material": firma}            # capturas de antes de esta memoria: son de este evento (se van con él)
+        _capturas_memoria(mem)
+    if firma and mem.get("material") == firma:
+        log("Capturas para la intro: ya sacadas de este material (no se repiten).")
+        return 0
+    ya = set(mem.get("videos") or [])
+    usados = []
+    n = _sacar_capturas(analisis, cuantas, log, ya, usados)
+    _capturas_memoria({"material": firma, "videos": sorted(ya | {k for k in usados if k})})
+    return n
+
+
+def _sacar_capturas(analisis, cuantas, log, ya, usados):
     """(1.5.7, la persona: «si no hay fotos para la intro tomas capturas del video») Cuadros nitidos de los videos (sin
     quemar, sin barrido, camara firme), uno por video, repartidos entre maquillaje, ceremonia y fiesta. Se guardan POR
     DENTRO (rutas.CAPTURAS) como «CAPTURA 001 (CEREMONIA).jpg», con la hora del momento en EXIF (asi caen en su momento
@@ -929,7 +1556,8 @@ def capturas_intro(analisis, cuantas, log=print):
     from collections import defaultdict
     vids = [i for i in analisis.get("items") or [] if i["tipo"] == "video" and not i.get("descartar")
             and (i.get("ia") or {}).get("util") is not False
-            and (i.get("vista") or {}).get("nit") and i.get("hora") and i.get("dur", 0) > 3]
+            and (i.get("vista") or {}).get("nit") and i.get("hora") and i.get("dur", 0) > 3
+            and _clave_video(i) not in ya]                # (8-dic) la toma que ya dio captura, no otra vez
     horizontales = [i for i in vids if i.get("horizontal", True)]
     vids = horizontales if len(horizontales) >= cuantas else vids
     if not vids:
@@ -1005,6 +1633,7 @@ def capturas_intro(analisis, cuantas, log=print):
             log("Aviso: captura sin hora (%s)" % ex)
         hechas += 1
         hechas_rutas.append((salida, v))
+        usados.append(_clave_video(v))
     hechas -= _quedarse_con_las_mejores(hechas_rutas, cuantas, log)
     log("Sin fotos JPG suficientes para la intro: %d capturas de los videos (por dentro, en %s)" % (hechas, rutas.CAPTURAS))
     return hechas
@@ -1376,7 +2005,7 @@ def resolve_abierto():
             r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/NH"], capture_output=True,
                                timeout=5, creationflags=rutas.SIN_VENTANA)
             return b"resolve.exe" in (r.stdout or b"").lower()
-        r = subprocess.run(["pgrep", "-x", "Resolve"], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["pgrep", "-x", "Resolve"], capture_output=True, text=True, errors="replace", timeout=5)
         return r.returncode == 0
     except Exception:
         return False
@@ -1692,7 +2321,181 @@ def _conexion_viva():
     return None
 
 
+_ADELANTO = {"t": 0.0}
+# (5-dic, MEDIDO armando 1 min: DaVinci abrió de fondo, se quedó en su «Organizador de proyectos» SIN contestar y se
+# esperaron 90 + 75 s antes de cerrarlo y abrirlo otra vez —entonces contestó en 31 s—: 221 s de 864. Igual el 5-dic a las
+# 02:33) Parado ahí ORGANIZADOR_MUDO_S y con MUDO_DESDE_S desde que se abrió (contesta en 11-49 s) = atascado: se reabre ya.
+ORGANIZADOR_MUDO_S = 20.0
+MUDO_DESDE_S = 50.0
+_MUDO = {"t": 0.0, "atascado": False}
+
+
+def _organizador_mudo(abrio):
+    """True si DaVinci (abierto en `abrio`) sigue sin contestar y lleva ORGANIZADOR_MUDO_S solo con su Organizador de
+    proyectos a la vista: sin proyecto abierto (su ventana se llamaría «DaVinci Resolve - …») no se pierde nada por
+    cerrarlo. Se llama solo mientras NO contesta. Solo Windows."""
+    if os.name != "nt":
+        return False
+    tit = _titulos_resolve(True)
+    if not any(t.lower().startswith(ORGANIZADOR) for t in tit) or any(t.startswith("DaVinci Resolve") for t in tit):
+        _MUDO["t"] = 0.0
+        return False
+    _MUDO["t"] = _MUDO["t"] or time.time()
+    return time.time() - _MUDO["t"] >= ORGANIZADOR_MUDO_S and time.time() - abrio >= MUDO_DESDE_S
+
+
+def adelantar_resolve(log):
+    """(4-dic, la persona: «optimiza todos los pasos para que no pierdan el tiempo»; MEDIDO en la boda de hoy: DaVinci
+    se abría recién después del análisis y tardaba 29 s en contestar + 25 s en asentarse) Con el análisis YA hecho (la IA
+    ya no necesita la tarjeta) se abre DaVinci de fondo mientras se renombra, se ordena y se piensa el plan; al
+    conectar solo se espera lo que falte. Nunca con DaVinci ya abierto. TRAILER_ADELANTAR_DAVINCI=0 lo apaga."""
+    if os.environ.get("TRAILER_ADELANTAR_DAVINCI") == "0":
+        return
+    try:
+        import vigia_davinci
+        if vigia_davinci.abierto():
+            return
+        _revisar_bibliotecas(log)                 # su biblioteca de proyectos apuntada ANTES de abrirlo
+        if rutas.abrir_resolve():
+            _ADELANTO["t"] = time.time()
+            log("DaVinci se abre de fondo mientras se ordena el material.")
+    except Exception as ex:
+        log("Aviso: no pude abrir DaVinci de fondo (%s): se abre al conectar." % ex)
+
+
+def _minutos_de(variable, defecto):
+    try:
+        return max(0.1, float(os.environ.get(variable) or defecto))
+    except ValueError:
+        return float(defecto)
+
+
+# (8-dic) el DaVinci abierto escondido esperando «Empezar»: si en estos minutos no se arma, se cierra (la variable, para
+# probarlo: TRAILER_ESCONDIDO_MIN=0.5)
+ESCONDIDO_MIN = _minutos_de("TRAILER_ESCONDIDO_MIN", 10)
+
+
+def abrir_davinci_escondido(log=print):
+    """(8-dic, la persona: «la opción más rápida») Con el material YA analizado y la ventana esperando «Empezar»,
+    DaVinci se abre ya, ESCONDIDO (-nogui): el armado lo encuentra listo y no espera su arranque (20-28 s MEDIDO en
+    BODA-19 con DaVinci cerrado). Nunca con DaVinci ya abierto ni con un armado en marcha; TRAILER_ADELANTAR_DAVINCI=0
+    o TRAILER_DAVINCI_SIN_VENTANA=0 lo apagan. Devuelve la hora de su marca (para cerrarlo solo si sigue siendo ESE)
+    o None. Va en un hilo, nunca en el de la ventana."""
+    if os.environ.get("TRAILER_ADELANTAR_DAVINCI") == "0" or os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") == "0":
+        return None
+    try:
+        import vigia_davinci
+        if vigia_davinci.abierto() or rutas.armando_en_otro_proceso():
+            return None
+        _revisar_bibliotecas(log)                 # su biblioteca de proyectos apuntada ANTES de abrirlo
+        if not rutas.abrir_resolve(True):
+            return None
+        log("DaVinci se abre escondido mientras esperas «Empezar»: al armar ya estará listo.")
+        return rutas.davinci_sin_ventana_desde() or time.time()
+    except Exception as ex:
+        log("Aviso: no pude abrir DaVinci de fondo (%s)." % ex)
+        return None
+
+
+def cerrar_davinci_escondido(desde, log=print, esperar=True):
+    """(8-dic) Cierra el DaVinci de abrir_davinci_escondido solo si sigue ESCONDIDO y es ESE (misma marca) y nadie arma:
+    al terminar un armado DaVinci se reabre con ventana y la marca se va, así que uno a la vista nunca se cierra. Como
+    davinci_con_ventana: guarda (nunca «Untitled Project») y su Quit, nunca a la fuerza. True si se cerró."""
+    try:
+        import vigia_davinci
+
+        def sigue():
+            return bool(desde) and not rutas.armando_en_otro_proceso() and davinci_sin_ventana_abierto() \
+                and abs(rutas.davinci_sin_ventana_desde() - float(desde)) <= 1.0
+        if not sigue():
+            return False
+        dvr = _dvr()
+        r, t0 = dvr.scriptapp("Resolve"), time.time()
+        while r is None and esperar and time.time() - t0 < 90:   # recién abierto aún no contesta (quedó de antes)
+            time.sleep(2)
+            if not sigue():
+                return False
+            r = dvr.scriptapp("Resolve")
+        if r is None or not sigue():           # (otra vez: pudo empezar un armado mientras tanto)
+            return False
+        pm = r.GetProjectManager()
+        p = pm.GetCurrentProject() if pm is not None else None
+        if p is not None:
+            if p.IsRenderingInProgress():
+                return False
+            if not _sin_titulo(p.GetName()):
+                pm.SaveProject()
+        r.Quit()
+        _CONEXION["r"] = None
+        if not esperar:
+            return True
+        t0 = time.time()
+        while vigia_davinci.abierto() and time.time() - t0 < 60:
+            time.sleep(1)
+        if vigia_davinci.abierto():
+            return False
+        log("DaVinci escondido cerrado: nadie armaba con él (se abre otra vez al pulsar Empezar).")
+        return True
+    except Exception as ex:
+        log("Aviso: no pude cerrar el DaVinci escondido (%s)." % ex)
+        return False
+
+
+def cerrar_escondido_aparte(log=print, avance=None, desde=0.0, esperar=True):
+    """(8-dic) cerrar_davinci_escondido en el proceso aparte (trabajo_aparte): las llamadas a DaVinci no sueltan el
+    candado de Python y, desde un hilo de la ventana, la trababan (VISTO: 3 s al abrir el programa). desde=0: el que
+    haya escondido (uno que quedó de antes)."""
+    return cerrar_davinci_escondido(desde or rutas.davinci_sin_ventana_desde(), log, esperar)
+
+
+def _esperar_adelantado(log):
+    """Si DaVinci se abrió de fondo (adelantar_resolve), espera a que conteste (hasta 90 s) antes de mirar sus
+    cuadros: su portada al cargar no es un cuadro que bloquee. Si se cerró solo, sigue el camino de siempre."""
+    t = _ADELANTO.get("t") or 0.0
+    _ADELANTO["t"] = 0.0
+    _MUDO.update({"t": 0.0, "atascado": False})
+    marca = rutas.davinci_sin_ventana_desde()
+    if marca and marca != _ADELANTO.get("visto"):
+        # (8-dic) lo abrió la ventana ESCONDIDO mientras se esperaba «Empezar» (abrir_davinci_escondido): se espera a
+        # que conteste como al de este proceso; sin esto, recién abierto y mudo, se lanzaba OTRO DaVinci. UNA vez por
+        # DaVinci (VISTO en la prueba: en cada conexión del armado decía «contestó» y esperaba ASENTAR_S otra vez)
+        _ADELANTO["visto"] = marca
+        if not t and davinci_sin_ventana_abierto():
+            t = marca
+    if not t or time.time() - t > 600:
+        return
+    import vigia_davinci
+    dvr, t0, dicho, vueltas = _dvr(), time.time(), 0, 0
+    while time.time() - t0 < 90:
+        if not vigia_davinci.abierto():
+            return
+        if vueltas and _organizador_mudo(t):
+            _MUDO["atascado"] = True          # _conectar_resolve lo cierra y lo abre otra vez sin esperar 75 s más
+            log("DaVinci lleva %.0f s abierto y parado en su Organizador de proyectos sin contestar." % (time.time() - t))
+            return
+        try:
+            r = dvr.scriptapp("Resolve")
+            if r is not None and r.GetProjectManager() is not None:
+                log("DaVinci contestó (abierto de fondo hace %.0f s)." % (time.time() - t))
+                if vueltas or time.time() - t < 60:
+                    time.sleep(ASENTAR_S)    # recién abierto aún carga lo suyo (tarjeta, sus IA)
+                return
+        except Exception:
+            pass
+        vueltas += 1
+        rutas.revisar_parada()
+        if time.time() - t0 >= dicho + 15:
+            dicho += 15
+            log("Esperando a DaVinci… %d s (suele contestar en 15-40 s)" % (time.time() - t))
+        time.sleep(1)
+
+
 def _conectar_resolve(log, quedarse=False):
+    # (8-dic, mejora 1) fuera de un armado nada trabaja con el DaVinci SIN ventana: la persona lo quiere ver
+    if not rutas.DAVINCI_SIN_VENTANA["si"] and not quedarse and not rutas.armando_en_otro_proceso() and \
+            davinci_sin_ventana_abierto():
+        davinci_con_ventana(log, cargar=False)
+    _esperar_adelantado(log)
     abiertos = _bloqueos(False)
     t0 = time.time()
     while abiertos and time.time() - t0 < 15:     # (18-nov) una ventana «Resolve» de paso (progreso) no es un cuadro:
@@ -1723,7 +2526,7 @@ def _conectar_resolve(log, quedarse=False):
 
         import vigia_davinci
 
-        def esperar(segundos):
+        def esperar(segundos, mudo=True):
             # (18-nov, medido) contesta a los 15-37 s; tras una caida se quedo 273 s sin contestar (la espera era de 40
             # VUELTAS y cada scriptapp sin respuesta tarda ~4 s) y al reabrirlo contesto en 15 s: se cuenta en segundos
             r, t0, sin_proceso, dicho = None, time.time(), 0, 0
@@ -1745,6 +2548,8 @@ def _conectar_resolve(log, quedarse=False):
                     break
                 # (18-nov) se caia a los 10 s (Python de Fusion sin arrancar) y aqui se esperaban 2 + 3 min a ciegas:
                 # sin proceso dos veces seguidas = se cerro solo; se abre otra vez enseguida (hasta 2 veces)
+                if mudo and r is None and _organizador_mudo(t0):
+                    break                    # parado en su Organizador sin contestar: no se esperan los 75 s
                 sin_proceso = 0 if vigia_davinci.abierto() else sin_proceso + 1
                 if sin_proceso >= 2:
                     if _relanzados["n"] >= 2:
@@ -1756,10 +2561,15 @@ def _conectar_resolve(log, quedarse=False):
                     sin_proceso = 0
             return r
         _relanzados = {"n": 0}
-        r = esperar(75)
+        t_esp = time.time()
+        atascado, _MUDO["atascado"] = _MUDO["atascado"], False
+        if not atascado:                      # (5-dic) ya visto atascado al esperarlo abierto de fondo: directo a reabrir
+            _MUDO["t"] = 0.0
+            r = esperar(75)
         if r is None or r.GetProjectManager() is None:
-            log("DaVinci no contestó en 75 s; ventanas abiertas: %s" % (", ".join(
-                "«%s»" % t for t in _titulos_resolve(True)) or "ninguna"))
+            log("DaVinci no contestó%s; ventanas abiertas: %s" % (
+                "" if atascado else " en %.0f s" % (time.time() - t_esp),
+                ", ".join("«%s»" % t for t in _titulos_resolve(True)) or "ninguna"))
         if (r is None or r.GetProjectManager() is None) and os.name == "nt" and \
                 not any(t.startswith("DaVinci Resolve") for t in _titulos_resolve(True)):
             # (17-nov, dos veces en un dia) DaVinci abrio pero se quedo sin contestar: colgado en la portada «Cargando
@@ -1772,7 +2582,7 @@ def _conectar_resolve(log, quedarse=False):
                                creationflags=rutas.SIN_VENTANA)
                 time.sleep(4)
                 if rutas.abrir_resolve():
-                    r = esperar(120)
+                    r = esperar(120, mudo=False)          # la segunda vez, con toda la paciencia
             except Exception as ex:
                 log("  no se pudo reabrir DaVinci (%s)" % ex)
         time.sleep(5)                     # que termine de arrancar antes de pedirle el proyecto
@@ -1942,6 +2752,7 @@ def _carpetas_al_dia(movidas, log=print):
         nuevas.append(c)
     if cambio:
         est["carpetas"] = nuevas
+        est["_carpetas_t"] = time.time()
         guardar_estado(est)
 
 
@@ -2090,6 +2901,89 @@ def instalar_fuentes(log=print):
     if n:
         log("Instale %d fuentes de los titulos. Si DaVinci estaba abierto, cierralo y vuelve a pulsar Play." % n)
     return n
+
+
+def davinci_sin_ventana_abierto():
+    """(8-dic, mejora 1) ¿Está abierto el DaVinci que el programa abrió SIN ventana (rutas.abrir_resolve con -nogui)?"""
+    try:
+        import vigia_davinci
+        return rutas.davinci_sin_ventana_marcado() and vigia_davinci.abierto()
+    except Exception:
+        return False
+
+
+def davinci_con_ventana(log, cargar=True):
+    """(8-dic, mejora 1) El DaVinci sin ventana del armado se guarda, se cierra (con su Quit, nunca a la fuerza) y se
+    abre con ventana; cargar=True deja abierto el mismo proyecto y la misma línea en Edición (como siempre al terminar).
+    False si no hacía falta o no se pudo (DaVinci sigue como estaba). Nunca guarda «Untitled Project»."""
+    import vigia_davinci
+    if not davinci_sin_ventana_abierto():
+        return False
+    dvr = _dvr()
+    r = _conexion_viva() or dvr.scriptapp("Resolve")
+    proyecto = carpeta = linea = None
+    if r is not None:
+        try:
+            pm = r.GetProjectManager()
+            p = pm.GetCurrentProject()
+            if p is not None and not _sin_titulo(p.GetName()):
+                proyecto = p.GetName()
+                tl = p.GetCurrentTimeline()
+                linea = tl.GetName() if tl else None
+                try:
+                    carpeta = pm.GetCurrentFolder() or None
+                except Exception:
+                    carpeta = None
+                pm.SaveProject()
+        except Exception as ex:
+            log("Aviso: no pude guardar el proyecto antes de abrir DaVinci con ventana (%s)." % ex)
+        try:
+            r.Quit()
+        except Exception:
+            pass
+    _CONEXION["r"] = None
+    t0 = time.time()
+    while vigia_davinci.abierto() and time.time() - t0 < 90:
+        time.sleep(1)
+    if vigia_davinci.abierto():
+        log("Aviso: DaVinci (sin ventana) no se cerró en 90 s; queda abierto así. «Editar en DaVinci» lo vuelve a "
+            "intentar.")
+        return False
+    log("DaVinci se abre con su ventana%s..." % (" en «%s»" % linea if linea else ""))
+    if not rutas.abrir_resolve(False):
+        return False
+    _ADELANTO["t"] = time.time()              # _esperar_adelantado / esta espera: aún carga
+    if not (cargar and proyecto):
+        return True
+    t0, r = time.time(), None
+    while time.time() - t0 < 120:
+        time.sleep(1)
+        try:
+            r = dvr.scriptapp("Resolve")
+            if r is not None and r.GetProjectManager() is not None:
+                break
+        except Exception:
+            r = None
+    if r is None:
+        log("Aviso: DaVinci se abrió con ventana pero aún no contesta: abre el proyecto «%s» desde él." % proyecto)
+        return True
+    _ADELANTO["t"] = 0.0
+    time.sleep(ASENTAR_S)
+    try:
+        pm = r.GetProjectManager()
+        p = cargar_proyecto(pm, proyecto, carpeta)
+        if p is not None and linea:
+            for i in range(1, p.GetTimelineCount() + 1):
+                t = p.GetTimelineByIndex(i)
+                if t and t.GetName() == linea:
+                    p.SetCurrentTimeline(t)
+                    break
+        r.OpenPage("edit")
+        _CONEXION["r"] = r
+        log("DaVinci a la vista con «%s»%s." % (proyecto, " · %s" % linea if linea else ""))
+    except Exception as ex:
+        log("Aviso: DaVinci abrió con ventana pero no cargó «%s» (%s)." % (proyecto, ex))
+    return True
 
 
 def abrir_timeline(nombre):
@@ -2439,6 +3333,7 @@ def eventos_con_plantillas():
                 carpetas.append((os.path.getmtime(p), f[len(rutas.PREFIJO_TERMINADO):]))
     except OSError:
         pass
+    carpetas += rutas.eventos_plantillas_dentro()     # (7-dic) las de hoy van por dentro del programa
     eventos = ([actual] if actual else []) + [e for _, e in sorted(carpetas, reverse=True)]
     for ev in eventos:
         clave = rutas.limpiar_nombre(ev).upper()
@@ -2645,6 +3540,16 @@ def abrir_video_editable(log, video, evento=None):
     return video
 
 
+def _calidad_editado(project, lineas, log):
+    """(5-dic) «Renderizar lo editado» sale con lo que Ajustes diga HOY de Optical Flow y Super Scale (calidad.py)."""
+    try:
+        import calidad
+        if lineas:
+            calidad.poner(project, lineas, log)
+    except Exception as ex:
+        log("Aviso: no se pudo poner la calidad de DaVinci (%s)" % ex)
+
+
 def renderizar_videos_editados(log, evento, videos, paso=lambda pct, texto: None):
     """Saca cada video desde SU proyecto (lo retocado ahi) a VIDEO TERMINADO, lo termina como siempre (audio a -14
     LUFS, revision, MP4 las plantillas) y actualiza su .drp. Devuelve [(linea, ok, ruta)]."""
@@ -2656,6 +3561,7 @@ def renderizar_videos_editados(log, evento, videos, paso=lambda pct, texto: None
             with CANDADO:
                 resolve = conectar_resolve(log, quedarse=True)
                 p, tl = abrir_proyecto_video(resolve, evento, video, log)
+                _calidad_editado(p, [tl] if tl is not None else [], log)
                 if tl is None or not encolar_render(p, tl, evento):
                     log("AVISO: %s no se pudo poner en la cola de render." % video)
                     continue
@@ -2667,6 +3573,7 @@ def renderizar_videos_editados(log, evento, videos, paso=lambda pct, texto: None
             res = plantillas_a_mp4(res, log)
             hechos += res
             renderizar.poner_revision_ia(log)    # (19-nov) los rojos de ESTE video, en su linea (antes se pisaban)
+            quitar_mov_sobrantes(log)            # (9-dic) ya nadie lee el .mov: queda solo el MP4
             with CANDADO:
                 resolve = conectar_resolve(log)
                 pm = resolve.GetProjectManager()
@@ -2682,6 +3589,7 @@ def renderizar_videos_editados(log, evento, videos, paso=lambda pct, texto: None
     return hechos
 
 
+@_con_turno("render de lo editado")
 def renderizar_editado(log, avance=None, evento=None, videos=None):
     """«Renderizar lo editado»: saca de nuevo los videos del evento con las lineas TAL COMO ESTAN en DaVinci (lo que
     la persona haya retocado a mano), SIN volver a armar; masteriza el audio y actualiza la plantilla editable.
@@ -2738,6 +3646,7 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
                 raise RuntimeError("No hay espacio para renderizar: quedan %.1f GB libres y hacen falta unos %.1f GB."
                                    % (libre, necesita))
             log("== Renderizando lo editado (sin volver a armar) ==")
+            _calidad_editado(project, lineas, log)
             etiquetas = []
             for tl in lineas:
                 if encolar_render(project, tl, evento):
@@ -2763,7 +3672,7 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
 
 
 def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, nuevos=None, plantillas=0,
-                   aprendido=True):
+                   aprendido=True, est=None):
     """(1.5.7, la persona: «que me diga en cuánto tiempo va a estar listo») Cuanto tarda cada paso de la fila de la
     pantalla de trabajo (analizar, ia, armar, render, master, revisar), aproximado, medido en la boda del 7-nov (73
     videos, 29 GB, las 4 versiones y el vertical de 1 min: analisis 7 min, IA 5, armado 9, render 25, masterizado y
@@ -2790,7 +3699,8 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
     if render:
         dur = sum(SEGUNDOS.get(v, 60) for v in versiones) + sum(SEGUNDOS.get(v, 60) for v in verticales)
         n = len(versiones) + len(verticales)
-        p["render"] = dur * RENDER_POR_S + n * RENDER_POR_VIDEO
+        dur_v = sum(SEGUNDOS.get(v, 60) for v in verticales)
+        p["render"] = (dur * RENDER_POR_S + n * RENDER_POR_VIDEO) * _factor_calidad(est, dur_v / dur if dur else 0.0)
         # (2-dic) «Masterizar» lleva tambien lo de despues del render: revision con IA, proxies y plantillas de DaVinci
         # (.drp): 216 s con 2 videos y 57 tomas. «Revisar» es la revision ANTES del render: ~10 s por linea (MEDIDO)
         p["master"] = n * 10 + dur * 0.05 + n * 45 + n_videos * 1.5 + gb * 8.0 * parte_nueva
@@ -2818,6 +3728,16 @@ def duracion_version(etiqueta):
     return int(m.group(1)) * 60 if m else DURACION_PLANTILLA
 
 
+def _factor_calidad(est=None, parte_vertical=0.0):
+    """(5-dic) Optical Flow y Super Scale x2 (Ajustes) alargan el render: lo estimado lo cuenta (calidad.factor_render).
+    El Super Scale solo trabaja donde la toma sale agrandada: lo 9:16 (parte_vertical) y la entrega en 4K."""
+    try:
+        import calidad
+        return calidad.factor_render(est, parte_vertical)
+    except Exception:
+        return 1.0
+
+
 def estimar_render(etiquetas, aprendido=True):
     """(2-dic, la persona: «baja los tiempos»; VISTO: «Renderizar lo editado» de 3 videos se estimaba con las versiones
     marcadas en la ventana, no con los videos que salian) {render, master} de ESOS videos, por lo que dura cada uno,
@@ -2825,7 +3745,9 @@ def estimar_render(etiquetas, aprendido=True):
     etiquetas = list(etiquetas or [])
     dur = sum(duracion_version(e) for e in etiquetas)
     n = len(etiquetas)
-    p = {"render": dur * RENDER_POR_S + n * RENDER_POR_VIDEO, "master": n * 55 + dur * 0.05}
+    dur_v = sum(duracion_version(e) for e in etiquetas if str(e).upper().startswith("VERTICAL"))
+    p = {"render": (dur * RENDER_POR_S + n * RENDER_POR_VIDEO) * _factor_calidad(None, dur_v / dur if dur else 0.0),
+         "master": n * 55 + dur * 0.05}
     if aprendido:
         f = factores_tiempo()
         p = {k: v * f.get(k, 1.0) for k, v in p.items()}
@@ -2868,12 +3790,98 @@ def guardar_tiempos(estimado, real):
         r = {k: round(float(v), 1) for k, v in (real or {}).items() if v}
         if not e or not r:
             return False
-        lista = leer_tiempos() + [{"cuando": time.strftime("%Y-%m-%d %H:%M"), "estimado": e, "real": r,
-                                   "perfil": _perfil()}]
+        antes = leer_tiempos()
+        _etapas_lentas(e, r, antes)
+        lista = antes + [{"cuando": time.strftime("%Y-%m-%d %H:%M"), "estimado": e, "real": r,
+                          "perfil": _perfil()}]
         am._guardar_json(_archivo_tiempos(), lista[-TIEMPOS_MAX:])
+        _historial_tiempos(lista[-1])
         return True
     except Exception:
         return False
+
+
+HISTORIAL_TIEMPOS_MAX = 300
+
+
+def _historial_tiempos(corrida):
+    """(8-dic noche, mejora 96) Cada corrida que termina bien queda también en tiempos_historial.json con la versión
+    del programa y el equipo (procesador, tarjeta, memoria): así se ve si una VERSIÓN se volvió lenta, y no solo los
+    últimos 10 trabajos que usa el estimado. `herramientas/avance.py historial` lo enseña. Nunca falla."""
+    try:
+        ruta = os.path.join(os.path.dirname(ESTADO), "tiempos_historial.json")
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                hist = json.load(f)
+        except Exception:
+            hist = []
+        d = dict(corrida)
+        try:
+            with open(os.path.join(rutas.CONFIG_PROG, "version.txt"), encoding="utf-8") as f:
+                d["version"] = f.read().strip()
+        except Exception:
+            pass
+        try:
+            import equipo
+            e = equipo.datos() or {}
+            d["equipo"] = {k: e.get(k) for k in ("cpu", "gpus", "ram", "sistema") if e.get(k)}
+        except Exception:
+            pass
+        try:
+            import mejoras
+            if mejoras.apagadas():
+                d["mejoras_cambiadas"] = mejoras.apagadas()
+        except Exception:
+            pass
+        am._guardar_json(ruta, (hist if isinstance(hist, list) else [])[-(HISTORIAL_TIEMPOS_MAX - 1):] + [d])
+    except Exception:
+        pass
+
+
+def _ocupaba_la_tarjeta():
+    """(mejora 94) Quién más usaba la tarjeta al empezar el último render (lo anota renderizar._solo_render), si fue
+    hace menos de 12 h; '' si nadie."""
+    try:
+        ruta = os.path.join(os.path.dirname(rutas.REGISTRO), "ocupaba_tarjeta.json")
+        with open(ruta, encoding="utf-8") as f:
+            d = json.load(f)
+        return str(d.get("quien") or "") if time.time() - float(d.get("t") or 0) < 12 * 3600 else ""
+    except Exception:
+        return ""
+
+
+ETAPA_LENTA = 1.3          # (5-dic, mejora 50) una etapa que tarda 30 % más que su costumbre queda en el registro
+ETAPA_LENTA_MIN_S = 60.0   # y solo si pasó del minuto (lo corto varía mucho y no dice nada)
+
+
+def _etapas_lentas(estimado, real, anteriores):
+    """(5-dic) Compara cada etapa de este trabajo con la mediana de los anteriores del mismo perfil (factores_tiempo) y
+    anota en el registro las que fueron ETAPA_LENTA veces más lentas: así un arreglo que frena algo se ve en el
+    siguiente armado y no semanas después. Devuelve [(etapa, real, de costumbre)]."""
+    try:
+        if len(anteriores) < 3:
+            return []
+        f = factores_tiempo(anteriores)
+        lentas = []
+        for k, rs in real.items():
+            es = estimado.get(k)
+            if not es or k not in f or rs < ETAPA_LENTA_MIN_S:
+                continue
+            costumbre = es * f[k]
+            if rs > ETAPA_LENTA * costumbre:
+                lentas.append((k, rs, costumbre))
+        if lentas:
+            import registro
+            quien = _ocupaba_la_tarjeta()       # (mejora 94) la causa probable, no solo el dato
+            causa = ("al empezar el render también usaba la tarjeta: %s" % quien) if quien else \
+                "¿otro programa usaba la tarjeta o el disco?"
+            registro.info("Aviso: etapas más lentas que de costumbre: %s (mirar `avance.py tiempos`; %s)." % (", ".join(
+                "%s %d:%02d en vez de ~%d:%02d (+%d %%)" % (
+                    k, rs // 60, rs % 60, c // 60, c % 60, round(100 * (rs / c - 1)))
+                for k, rs, c in lentas), causa))
+        return lentas
+    except Exception:
+        return []
 
 
 def _perfil():
@@ -2947,6 +3955,21 @@ def preparar_edicion(evento, log=print, solo=None):
         vigia_davinci.reintentar(hacer, "plantillas por video", veces=3, log=log, tope=None)
     except Exception as ex:
         log("Aviso: no se pudieron preparar los proxies y las plantillas por video (%s)" % ex)
+    # (8-dic noche, VISTO al rearmar el 15 min de la boda del 27-nov: la plantilla no se pudo hacer —DaVinci dejó de
+    # responder tres veces— y al final se importó el .drp del armado ANTERIOR: DaVinci enseñaba el montaje viejo junto
+    # al video nuevo) el .drp de una línea recién renderizada que no se rehízo es de otro armado: se aparta (no se
+    # borra) y «Editar en DaVinci» hace el nuevo desde la línea
+    try:
+        destino = rutas.plantillas_evento(evento)
+        for linea in solo or []:
+            video = rutas.nombre_video(linea)
+            drp = os.path.join(destino, video + ".drp")
+            if os.path.exists(drp) and os.path.getmtime(drp) < desde - 1.0:
+                os.replace(drp, os.path.join(destino, video + " (ANTERIOR).drp"))
+                log("La plantilla de %s que había es de un armado anterior: queda como «%s (ANTERIOR).drp»; la de este "
+                    "video se hace al pulsar «Editar en DaVinci»." % (video, video))
+    except Exception as ex:
+        log("Aviso: no se pudo apartar la plantilla anterior (%s)" % ex)
 
 
 def calentar_ia():
@@ -2966,9 +3989,23 @@ def calentar_ia():
             pass
         try:
             import vision_ia
-            vision_ia.en_gpu()
+            if not vision_ia.en_gpu():
+                return
         except Exception:
-            pass
+            return
+        # (4-dic, revisión con agentes: el servidor de Gemma la suelta tras 90 s sin preguntas —REPOSO_S— y medir los
+        # videos de un evento real tarda más: se cargaba aquí para nada y se volvía a cargar al llegar a la IA, 15-38 s)
+        # mientras el análisis no llega a la IA se le avisa cada 45 s que siga cargada (hasta 20 min o «Cancelar»)
+        hasta = time.time() + 1200
+        while time.time() < hasta and not am.IA_LLEGA.wait(45.0) and not rutas.PARAR.is_set():
+            try:
+                if not vision_ia._pedir("/api/ps", timeout=3.0).get("models"):
+                    return                       # alguien la soltó a propósito (el render): no se vuelve a cargar
+                vision_ia._pedir("/api/generate", {"model": vision_ia.modelo(), "prompt": "", "keep_alive": "10m"},
+                                 timeout=30.0)
+            except Exception:
+                return
+    am.IA_LLEGA.clear()                          # (antes del hilo: el análisis puede llegar a la IA enseguida)
     threading.Thread(target=correr, name="calentar_ia", daemon=True).start()
 
 
@@ -2992,8 +4029,113 @@ def analizar_aparte(log, avance=None, pre=False):
     if pre:
         calentar_ia()
         esperar_copias(log)
+    traer_de_usb(log)                          # (3-dic) de la memoria USB a la PC, una vez
     res = am.analizar(BASE, log=log) or {}
     return {"items": len(res.get("items") or []), "fecha": str(res.get("fecha") or "")}
+
+
+NOMBRE_COPIAS_USB = "MATERIAL TRAILER AUTOMATICO"
+USB_MARGEN_GB = 10.0          # lo que debe quedar libre en el disco despues de copiar
+
+
+def _en_usb(carpeta):
+    """¿La carpeta esta en una memoria USB (unidad extraible de Windows)? Los discos USB grandes se ven como fijos."""
+    if not rutas.ES_WIN:
+        return False
+    try:
+        import ctypes
+        unidad = os.path.splitdrive(os.path.abspath(carpeta))[0]
+        return bool(unidad) and ctypes.windll.kernel32.GetDriveTypeW(unidad + "\\") == 2
+    except Exception:
+        return False
+
+
+def _destino_usb(carpeta, bytes_):
+    """Donde va la copia: Videos/MATERIAL TRAILER AUTOMATICO/<carpeta> o, si ahi no cabe, la raiz del disco fijo
+    con mas espacio. None si no cabe en ninguno."""
+    import shutil
+    nombre = os.path.basename(os.path.normpath(carpeta)) or "MATERIAL"
+    opciones = [os.path.join(rutas.carpeta_videos(), NOMBRE_COPIAS_USB)]
+    try:
+        opciones += [os.path.join("%s:\\" % x, NOMBRE_COPIAS_USB) for x in rutas._discos()]
+    except Exception:
+        pass
+    for base in opciones:
+        try:
+            raiz = os.path.splitdrive(base)[0] + "\\"
+            if shutil.disk_usage(raiz).free - bytes_ > USB_MARGEN_GB * 1024 ** 3:
+                return os.path.join(base, nombre)
+        except OSError:
+            continue
+    return None
+
+
+def traer_de_usb(log=print):
+    """(3-dic, la persona: «aplica todo» de la lista; MEDIDO: el análisis leyendo de una memoria USB tardó 13 min y la
+    memoria se desconectó a mitad del armado) Lo que el evento tiene en una MEMORIA USB se COPIA una vez a un disco de
+    la PC (Videos/MATERIAL TRAILER AUTOMATICO/<carpeta>) y el evento sigue con la copia. Leer de corrido es lo más
+    rápido para una memoria; después todo (análisis, DaVinci, render) va del disco. La memoria NO se toca: nada se
+    mueve ni se borra. Solo fotos JPG y videos (lo que el programa usa), con su fecha (copy2: la hora del celular sale
+    de ahí). Lo ya copiado (mismo tamaño) no se repite; un corte deja el evento en la memoria y sigue la próxima vez."""
+    import shutil
+    exts = set()
+    for v in am.EXT.values():
+        exts |= set(v)
+    for carpeta in [c for c in (leer_estado().get("carpetas") or []) if isinstance(c, str)]:
+        if not os.path.isdir(carpeta) or NOMBRE_COPIAS_USB in carpeta or not _en_usb(carpeta):
+            continue
+        archivos = []
+        for raiz, dirs, nombres in os.walk(carpeta):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "$")) and d != "System Volume Information"]
+            for n in nombres:
+                if os.path.splitext(n)[1].lower() in exts and not n.startswith("._"):
+                    r = os.path.join(raiz, n)
+                    try:
+                        archivos.append((r, os.path.getsize(r)))
+                    except OSError:
+                        pass
+        if not archivos:
+            continue
+        total = sum(t for _, t in archivos)
+        destino = _destino_usb(carpeta, total)
+        if not destino:
+            log("Aviso: el material de la memoria USB (%.1f GB) no cabe en ningún disco de la PC: se lee de la memoria."
+                % (total / 1024 ** 3))
+            continue
+        log("Copiando el material de la memoria USB a la PC (%d archivos, %.1f GB): %s" % (
+            len(archivos), total / 1024 ** 3, destino))
+        hecho, t0, dicho = 0, time.time(), time.time()
+        try:
+            for k, (r, tam) in enumerate(archivos, 1):
+                rutas.revisar_parada()
+                dst = os.path.join(destino, os.path.relpath(r, carpeta))
+                if not (os.path.isfile(dst) and os.path.getsize(dst) == tam):
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    tmp = dst + ".copiando"
+                    shutil.copy2(r, tmp)              # con su fecha: la hora de los celulares sale de ahi
+                    os.replace(tmp, dst)
+                hecho += tam
+                if time.time() - dicho >= 6.0 or k == len(archivos):
+                    dicho = time.time()
+                    vel = hecho / max(0.1, time.time() - t0) / 1024 ** 2
+                    log("  copia %d/%d  %.1f de %.1f GB  (%.0f MB/s)" % (k, len(archivos), hecho / 1024 ** 3,
+                                                                         total / 1024 ** 3, vel))
+        except rutas.Detenido:
+            raise
+        except OSError as ex:
+            log("Aviso: no se pudo terminar la copia de la memoria USB (%s): se sigue leyendo de la memoria; lo copiado "
+                "queda y la próxima vez sigue donde se quedó." % ex)
+            continue
+        with _CANDADO_ESTADO:
+            est = leer_estado()
+            lista = [destino if isinstance(c, str) and os.path.normcase(os.path.abspath(c)) ==
+                     os.path.normcase(os.path.abspath(carpeta)) else c for c in est.get("carpetas") or []]
+            est["carpetas"] = lista
+            est["_carpetas_t"] = time.time()
+            est.setdefault("copias_usb", {})[destino] = carpeta
+            guardar_estado(est)
+        log("Material copiado a la PC en %.0f s: el evento sigue desde %s (la memoria USB queda igual)." % (
+            time.time() - t0, destino))
 
 
 def preanalizar(log=print):
@@ -3008,9 +4150,33 @@ def preanalizar(log=print):
     try:
         calentar_ia()
         esperar_copias(log)
-        return am.analizar(BASE, log=log)
+        traer_de_usb(log)
+        # (4-dic) sin los metadatos dentro de los archivos: el armado renombra y los escribe una vez con lo definitivo
+        # (MEDIDO en la boda: aquí se escribían 469 archivos que el armado reescribía; si «Empezar» llegaba antes, esperaba)
+        sin_meta = am.SIN_METADATOS.get("si")
+        am.SIN_METADATOS["si"] = True
+        try:
+            return am.analizar(BASE, log=log)
+        finally:
+            am.SIN_METADATOS["si"] = sin_meta
     finally:
         CANDADO.release()
+
+
+_REPASO = {"id": None}                       # (7-dic) el armado que ya enseñó su repaso del material (am.repaso)
+
+
+def _repaso_caras(analisis, log, tipo_evento="xv"):
+    """(7-dic) Unas fotos de la festejada con todas sus caras en la pantalla de trabajo (caras.repaso), en un hilo:
+    leer las caras de 3 fotos tarda ~2 s y el armado no las espera."""
+    def correr():
+        try:
+            import caras
+            quien = {"boda": "los novios", "xv": "la festejada"}.get(tipo_evento, "la persona festejada")
+            caras.repaso(analisis.get("items") or [], log, quien=quien, protas=2 if tipo_evento == "boda" else 1)
+        except Exception:
+            pass
+    threading.Thread(target=correr, daemon=True, name="repaso_caras").start()
 
 
 def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", frase="", tipo_evento="xv",
@@ -3028,21 +4194,84 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         if not seco:
             calentar_ia()                     # (1.8.2) el modelo se carga mientras se mide
         esperar_copias(log)
-        analisis = am.analizar(BASE, log=log)
-        if not analisis.get("items"):
-            log("No hay material para armar.")
-            return None
-        if not seco:                          # (1.5.7) nombres con tipo y momento, en su carpeta; capturas si no hay fotos
-            if renombrar_material(analisis, log):
-                analisis = am.analizar(BASE, log=log)      # ya medido: solo se ordena de nuevo, con los nombres nuevos
-            fotos = sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar"))
-            if fotos < FOTOS_INTRO and capturas_intro(analisis, FOTOS_INTRO - fotos, log):
-                analisis = am.analizar(BASE, log=log)      # solo se miden las capturas nuevas
+        if not seco:
+            traer_de_usb(log)
+        # (4-dic, la persona: «optimiza todos los pasos para que no pierdan el tiempo»; MEDIDO en la boda de hoy con
+        # todo ya analizado: el análisis pasó 3 veces —antes de renombrar, después y con las capturas— y en CADA una
+        # escribió los metadatos dentro de 316-469 archivos: 61 s de «analizar» para nada nuevo) los metadatos van UNA
+        # vez, en la última pasada, con los nombres y los momentos ya definitivos
+        sin_meta = am.SIN_METADATOS.get("si")
+        am.SIN_METADATOS["si"] = True
+        # (7-dic) si la última pasada va seguro, Qwen3 traduce solo en ella (antes, 120 frases en cada pasada: +100 s)
+        sin_trad = None
+        try:
+            import florence
+            sin_trad = florence.SIN_TRADUCIR.get("si")
+            florence.SIN_TRADUCIR["si"] = sin_trad or not (seco or sin_meta)
+        except Exception:
+            florence = None
+        try:
+            analisis = am.analizar(BASE, log=log)
+            if not analisis.get("items"):
+                log("No hay material para armar.")
+                return None
+            if not seco:                          # (8-dic) también en «solo plantillas»: detrás se abre DaVinci igual
+                adelantar_resolve(log)            # el análisis ya está: DaVinci abre mientras se ordena y se planea
+            if not (seco or solo_analisis):
+                # (7-dic, la persona: «pule más las animaciones de analizar ya que no es igual al ejemplo») todo venía
+                # ya analizado: unas fichas reales pasan en grande por la pantalla (una vez por armado, no en el vertical)
+                if _REPASO.get("id") != getattr(rutas, "_armado_id", None):
+                    _REPASO["id"] = getattr(rutas, "_armado_id", None)
+                    try:
+                        if not am.MEDIDOS.get("n"):
+                            am.repaso(analisis, log)
+                            am.repaso_ia(analisis, log)    # lo que la IA ya dijo de unas tomas («IA y oído»)
+                        _repaso_caras(analisis, log, tipo_evento)
+                    except Exception as ex:
+                        log("Aviso: no se pudo repasar el material en pantalla (%s)" % ex)
+            otra = False
+            if not seco:                      # (1.5.7) nombres con tipo y momento, en su carpeta; capturas si no hay fotos
+                otra = bool(renombrar_material(analisis, log))   # ya medido: la pasada de abajo ordena con los nombres nuevos
+                fotos = sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar"))
+                # (8-dic) solo plantillas verticales: ninguna lleva fotos (armar_ref.solo_vertical), las capturas
+                # sobran (eran ~35 s por armado: sacarlas y que la IA las mire)
+                if fotos < FOTOS_INTRO and not (solo_analisis and _sin_fotos_en_lo_pedido()):
+                    if otra:                  # las capturas se sacan de los videos con su nombre nuevo
+                        analisis = am.analizar(BASE, log=log)
+                    if capturas_intro(analisis, FOTOS_INTRO - fotos, log):
+                        otra = True           # solo se miden las capturas nuevas (en la pasada de abajo)
+        finally:
+            am.SIN_METADATOS["si"] = sin_meta
+            if florence is not None:
+                florence.SIN_TRADUCIR["si"] = bool(sin_trad)
+        if otra or not (seco or sin_meta):
+            analisis = am.analizar(BASE, log=log)          # la última: todo guardado, solo ordena y escribe metadatos
+        analisis = con_fecha(analisis)        # (3-dic) la fecha que escribió la persona manda
+        if analisis.get("fecha_material"):
+            log("Fecha del evento: %s (la que pusiste; el material decía %s)." % (analisis["fecha"],
+                                                                                 analisis["fecha_material"]))
         usables = [i for i in analisis["items"] if i["tipo"] != "foto" and not i.get("descartar")
                    and i.get("dur", 0) - sum(b - a for a, b in i.get("oscuros") or []) > 3]
         if not usables:                       # todos dañados, en negro o de menos de 3 s: el trailer saldria en negro
-            raise RuntimeError("No hay videos que se puedan usar (dañados, en negro o muy cortos). Revisa los videos que soltaste: "
-                               + "; ".join(a for a in analisis.get("avisos", [])[:2]))
+            # (3-dic, VISTO: la memoria USB F: con los videos se desconectó a media corrida y salía «no hay videos que se
+            # puedan usar») si una carpeta soltada ya no está, se dice eso
+            idas = [c for c in (leer_estado().get("carpetas") or []) if c and not os.path.isdir(c)]
+            if idas:
+                raise RuntimeError("No encuentro %s: %s. ¿Se desconectó la memoria USB o el disco? Conéctalo de nuevo (o "
+                                   "copia el material a un disco de la PC y suéltalo otra vez) y vuelve a empezar." % (
+                                       "la carpeta" if len(idas) == 1 else "las carpetas", ", ".join(idas)))
+            # (4-dic, VISTO en el registro de la persona: el aviso acababa en «Revisa los videos que soltaste: » sin
+            # decir nada) cuántos videos había y por qué no sirve ninguno
+            vids = [i for i in analisis["items"] if i["tipo"] != "foto"]
+            avisos = [a for a in analisis.get("avisos", []) if a][:2]
+            if not vids:
+                raise RuntimeError("No hay ningún video en el material: hace falta al menos uno, además de las fotos. "
+                                   "Suelta también la carpeta con los videos del evento.")
+            quitados = sum(1 for i in vids if i.get("descartar"))          # los que la persona quitó (cfg «descartar»)
+            partes = (["%d que quitaste tú" % quitados] if quitados else []) + (
+                ["%d en negro, dañados o de menos de 3 s" % (len(vids) - quitados)] if len(vids) > quitados else [])
+            raise RuntimeError("Ninguno de los %d videos se puede usar (%s).%s" % (
+                len(vids), " y ".join(partes), (" " + "; ".join(avisos)) if avisos else ""))
         if sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar")) < MINIMOS["foto"]:
             log("Aviso: hay menos de %d fotos que se puedan leer: la intro repetira fotos." % MINIMOS["foto"])
         resumen = _resumen(analisis["items"])
@@ -3060,7 +4289,9 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         previo = None
         try:                                  # el plan se ve ya, antes de abrir DaVinci (y aunque DaVinci falle)
             log("== Plan previo ==")
-            previo = plan_previo(analisis, log, solo=solo, tipo_evento=tipo_evento, evento=evento,
+            # (5-dic, la persona: «dice plan de 30 min y solo escogí videos verticales») solo plantillas: el plan
+            # solo sirve para el nombre del evento; no se planean (ni se anuncian) los de 3, 15 y 30 min
+            previo = plan_previo(analisis, log, solo=["1min"] if solo_analisis else solo, tipo_evento=tipo_evento, evento=evento,
                                  verticales=verticales, formato=formato)
             if not vertical:
                 guardar_plan(previo)
@@ -3097,7 +4328,9 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         reenlazar(resolve.GetProjectManager().GetCurrentProject(), log)
         if not seco:
             try:                              # (1.9.46) los momentos clave movidos, con Motion Deblur (21.2.1)
-                rescatar_movidas(resolve, analisis, log)
+                # (5-dic) sin las tomas que el plan deja fuera enteras; armando solo 1 o 3 min, un rescate (2 min)
+                rescatar_movidas(resolve, analisis, log, fuera=(previo or {}).get("accidentales") or (),
+                                 tope=1 if solo and set(solo) <= {"1min", "3min"} else None)
             except Exception as ex:
                 log("Aviso: no se pudieron rescatar tomas movidas (%s)" % ex)
         log("== %s ==" % ("Plan (prueba en seco)" if seco else "Armando timelines"))
@@ -3162,12 +4395,15 @@ def _nitidez_cuadro(ruta, t):
         return None
 
 
-def _candidatos_rescate(items):
+def _candidatos_rescate(items, fuera=()):
     """[(puntos, item, segundo clave, clave)] momentos clave que se ven movidos (nitidez local < 60 % de la de esa
-    toma), de mas a menos importantes."""
-    out = []
+    toma), de mas a menos importantes. (5-dic, MEDIDO armando 1 min: 130 s rescatando «anillos» de una toma que el plan
+    dejaba fuera ENTERA por accidental) Sin las tomas de `fuera` (los nombres que el plan previo no usa) y sin los
+    momentos que el evento ya tiene NÍTIDOS en otra parte (hay otro beso, otro vals: el armado usa ese)."""
+    out, nitidos = [], {}
+    fuera = set(fuera or ())
     for v in items:
-        if v.get("tipo") != "video" or v.get("descartar") or v.get("rescate"):
+        if v.get("tipo") != "video" or v.get("descartar") or v.get("rescate") or v.get("nombre") in fuera:
             continue
         nit = (v.get("vista") or {}).get("nit") or []
         if len(nit) < 8:
@@ -3185,6 +4421,9 @@ def _candidatos_rescate(items):
             cerca = nit[max(0, i - 2):i + 3]
             if cerca and med > 0 and sum(cerca) / len(cerca) < 0.6 * med:
                 out.append((p, v, t, clave))
+            elif cerca:
+                nitidos[clave] = nitidos.get(clave, 0) + 1
+    out = [z for z in out if not nitidos.get(z[3])]
     out.sort(key=lambda z: -z[0])
     elegidos, usadas = [], set()
     for z in out:
@@ -3194,16 +4433,18 @@ def _candidatos_rescate(items):
     return elegidos
 
 
-def rescatar_movidas(resolve, analisis, log=print):
-    """Rescata con Motion Deblur hasta RESCATES_MAX momentos clave movidos y deja en cada toma
+def rescatar_movidas(resolve, analisis, log=print, fuera=(), tope=None):
+    """Rescata con Motion Deblur hasta `tope` (RESCATES_MAX) momentos clave movidos y deja en cada toma
     item["rescate"] = {a, b, ruta}: build_trailers usa esa copia nítida en esos segundos (y la vista ya no los deja
-    fuera por desenfoque). Nunca toca el archivo original. Devuelve cuántos rescató."""
+    fuera por desenfoque). Nunca toca el archivo original. Devuelve cuántos rescató. `fuera`: nombres de las tomas que
+    el plan deja fuera enteras (accidentales)."""
     if leer_estado().get("rescatar_movidas", True) is False or os.environ.get("TRAILER_RESCATE") == "0":
         return 0
     items = (analisis or {}).get("items") or []
-    cand = _candidatos_rescate(items)
+    cand = _candidatos_rescate(items, fuera)
     if not cand:
         return 0
+    tope = RESCATES_MAX if tope is None else int(tope)
     cache_ruta = os.path.join(rutas.ANALISIS, "rescates.json")
     try:
         with open(cache_ruta, encoding="utf-8") as f:
@@ -3213,7 +4454,14 @@ def rescatar_movidas(resolve, analisis, log=print):
     p = resolve.GetProjectManager().GetCurrentProject()
     mp = p.GetMediaPool()
     hechos = 0
-    for puntos, v, t, clave in cand[:RESCATES_MAX]:
+
+    def guardar():                            # (5-dic) tras CADA rescate: 2 min de trabajo no se pierden si el otro falla
+        try:
+            with open(cache_ruta, "w", encoding="utf-8") as f:
+                json.dump(cache, f)
+        except OSError:
+            pass
+    for puntos, v, t, clave in cand[:tope]:
         dur = float(v.get("dur") or 0)
         a = max(0.0, t - RESCATE_S / 2.0)
         b = min(dur, a + RESCATE_S)
@@ -3250,10 +4498,12 @@ def rescatar_movidas(resolve, analisis, log=print):
             n0, n1 = _nitidez_cuadro(v["ruta"], t), _nitidez_cuadro(ruta_n, t - a)
             mejora = (n1 / n0 - 1.0) if (n0 and n1) else 0.0
             if mejora < RESCATE_MEJORA:
-                log("  sin mejora clara (%+.0f %%): queda la toma de siempre." % (mejora * 100))
+                log("  sin mejora clara (%+.0f %%, %.0f s): queda la toma de siempre." % (mejora * 100, time.time() - t0))
                 cache[llave] = {"sin_mejora": True}
+                guardar()
                 continue
             cache[llave] = {"ruta": ruta_n, "mejora": round(mejora, 3)}
+            guardar()
             log("  rescatada en %.0f s: %+.0f %% más nítida." % (time.time() - t0, mejora * 100))
         v["rescate"] = {"a": round(a, 2), "b": round(b, 2), "ruta": ruta_n}
         nit = (v.get("vista") or {}).get("nit") or []
@@ -3262,11 +4512,6 @@ def rescatar_movidas(resolve, analisis, log=print):
             for i in range(int(a / 0.5), min(len(nit), int(b / 0.5) + 1)):
                 nit[i] = max(nit[i], med)               # ya no se deja fuera por movido en esos segundos
         hechos += 1
-    try:
-        with open(cache_ruta, "w", encoding="utf-8") as f:
-            json.dump(cache, f)
-    except OSError:
-        pass
     if hechos:
         log("Tomas movidas rescatadas con Motion Deblur: %d." % hechos)
     return hechos
@@ -3308,10 +4553,11 @@ def plantillas_a_mp4(videos, log=print):
             else:
                 listo = False
             if listo:
-                try:
-                    os.remove(r)                 # el .mov lo hizo el programa: queda solo el MP4
-                except OSError:
-                    pass
+                # (9-dic, la persona: «me sacó 2 veces los videos terminados») el .mov lo hizo el programa y queda
+                # solo el MP4, pero la revisión con IA y la nota de calidad lo leen en segundo plano: borrarlo aquí
+                # fallaba callado (quedaban los dos) o les quitaba el archivo. Se quita cuando terminan
+                # (`quitar_mov_sobrantes`)
+                _MOV_SOBRANTES.append((r, mp4))
                 log("En MP4: %s" % mp4)
                 r = mp4
             else:
@@ -3321,14 +4567,91 @@ def plantillas_a_mp4(videos, log=print):
     return out
 
 
+_MOV_SOBRANTES = []        # [(.mov, .mp4)] que no se pudieron quitar porque algo los leía
+
+
+def quitar_mov_sobrantes(log=print, espera=20.0):
+    """(9-dic) Quita los .mov de plantilla que ya tienen su .mp4 y quedaron porque la revisión en segundo plano los
+    tenía abiertos: en la carpeta del evento queda UN archivo por video. Se llama cuando esa revisión ya terminó;
+    insiste hasta `espera` segundos. Solo borra un .mov que hizo el programa y cuyo .mp4 existe y pesa."""
+    pendientes, _MOV_SOBRANTES[:] = list(_MOV_SOBRANTES), []
+    limite = time.time() + espera
+    while pendientes:
+        quedan = []
+        for mov, mp4 in pendientes:
+            if not os.path.isfile(mov):
+                continue
+            if not (os.path.isfile(mp4) and os.path.getsize(mp4) > 1024 * 1024):
+                continue                         # sin su MP4 bueno, el .mov es el video: se queda
+            try:
+                os.remove(mov)
+            except OSError:
+                quedan.append((mov, mp4))
+        pendientes = quedan
+        if not pendientes or time.time() > limite:
+            break
+        time.sleep(1.0)
+    for mov, _mp4 in pendientes:
+        log("Aviso: %s quedó junto a su MP4 (otro programa lo tiene abierto): es el mismo video, puedes borrarlo." %
+            os.path.basename(mov))
+    return len(pendientes)
+
+
 PLANTILLA_TRAILER_2 = "TRAILER PLANTILLA 2"   # (1.9.6) la plantilla del tráiler hecha de «denis y iris» (plantillas_ref)
+
+
+def solo_plantillas_h():
+    """(8-dic noche, la persona: «elimina la 1, la 2 y la 3 de horizontal») ¿En horizontal solo salen las plantillas
+    automáticas del programa? (plantilla_ref.SOLO_AUTOMATICAS_H): ni las duraciones de siempre, ni «Denis e Iris»."""
+    try:
+        import plantilla_ref
+        return bool(getattr(plantilla_ref, "SOLO_AUTOMATICAS_H", False))
+    except Exception:
+        return False
+
+
+def titulo_plantilla(nombre):
+    """Cómo se llama una plantilla en la ventana y en los avisos (automaticas.titulo: «Horizontal 1»…)."""
+    try:
+        import automaticas
+        return automaticas.titulo(nombre)
+    except Exception:
+        return str(nombre or "").title()
+
+
+def etiqueta_plantilla(nombre):
+    """«Para XV años» / «Para bodas» de una horizontal automática (automaticas.etiqueta); '' si no lleva."""
+    try:
+        import automaticas
+        return automaticas.etiqueta(nombre)
+    except Exception:
+        return ""
+
+
+def ordenar_horizontal(est_):
+    """(8-dic noche) Con solo_plantillas_h: el estado queda sin la base (la de siempre), sin la Horizontal 2 y sin
+    las plantillas horizontales que ya no salen (plantilla_ref.escondida: las que subió la persona; sus carpetas no se
+    tocan). Cambia est_ y devuelve si cambió algo (quien llama lo guarda)."""
+    if not solo_plantillas_h():
+        return False
+    claves = ("plantilla_base", "plantilla_trailer", "plantilla2_extra", "plantillas_trailer", "plantillas_largas")
+    antes = json.dumps([est_.get(k) for k in claves], default=str)
+    try:
+        import plantilla_ref
+        infos = {p["nombre"]: p for p in plantilla_ref.lista(todas=True)}
+        for k in ("plantillas_trailer", "plantillas_largas"):
+            est_[k] = [n for n in est_.get(k) or [] if n in infos and not plantilla_ref.escondida(infos[n])]
+    except Exception:
+        pass
+    est_["plantilla_base"], est_["plantilla_trailer"], est_["plantilla2_extra"] = False, 1, False
+    return antes != json.dumps([est_.get(k) for k in claves], default=str)
 
 
 def plantilla_trailer():
     """(1.9.6, la persona: «Plantilla 1 la que haces actualmente y Plantilla 2» = como «denis y iris») 1 = el tráiler
     de siempre (1, 3, 15 y 30 min con las plantillas de DaVinci); 2 = UN tráiler de 2:55 con la música, los cortes,
     los fundidos y las franjas de cine de esa referencia (armar_ref). Solo 2 si la plantilla esta importada."""
-    if leer_estado().get("plantilla_trailer") != 2:
+    if solo_plantillas_h() or leer_estado().get("plantilla_trailer") != 2:
         return 1
     try:
         import plantilla_ref
@@ -3337,11 +4660,37 @@ def plantilla_trailer():
         return 1
 
 
+def plantillas_de_motor(est_=None):
+    """(8-dic, la persona: «una plantilla 6 para armar un video de 15 minutos… y la plantilla 7 de 30 minutos; estos
+    videos largos llevan voz original de las tomas importantes») {plantilla: versión} de las LARGAS del programa que
+    están marcadas en Tráilers › 15-30 min (automaticas.LARGAS: TRAILER PLANTILLA 6 = «15min», 7 = «30min»). No se
+    arman como plantilla de huecos (armar_ref): piden esa versión del video largo del programa."""
+    est_ = est_ if est_ is not None else leer_estado()
+    out = {}
+    try:
+        import automaticas
+        for n in est_.get("plantillas_largas") or []:
+            v = automaticas.version_larga(n)
+            if v in VERSIONES:
+                out[n] = v
+    except Exception:
+        pass
+    return out
+
+
+def versiones_de_plantilla(est_=None):
+    """Las versiones del video largo que piden las plantillas LARGAS marcadas, en su orden («15min», «30min»)."""
+    pedidas = set(plantillas_de_motor(est_).values())
+    return [v for v in VERSIONES if v in pedidas]
+
+
 def plantilla2_extra(est=None):
     """(2-dic, la persona: «no puedo seleccionar ambas cosas, plantilla y el armado») En Horizontal, «Automático» y
     «Con plantilla» marcados a la vez con la Plantilla 2 elegida: salen las duraciones del programa Y ADEMÁS la
     Plantilla 2 como un video más (con su propio nombre, sin ocupar el lugar del de 3 min)."""
     est = est if est is not None else leer_estado()
+    if solo_plantillas_h():
+        return False
     return est.get("plantilla2_extra") is True and plantilla_trailer() != 2 and est.get("plantilla_base", True) is not False
 
 
@@ -3350,6 +4699,8 @@ def base_apagada():
     siempre) se apaga con estado «plantilla_base» = False, pero SOLO cuenta si hay otra plantilla marcada (de tráiler,
     larga o de referencia): sin ninguna, se arma la de siempre."""
     est = leer_estado()
+    if solo_plantillas_h():                  # (8-dic noche) sin «la de siempre»: solo las plantillas marcadas
+        return True
     if est.get("plantilla_base", True) is not False:
         return False
     return bool(est.get("plantillas_trailer") or est.get("plantillas_largas") or est.get("plantillas_ref"))
@@ -3366,7 +4717,7 @@ def tres_como_referencia():
     (2-dic, la persona: «seleccioné el armado automático y me está dando el de la plantilla») ya NO de fábrica: con
     «Automático» el de 3 min lo edita el programa; la Plantilla 2 sale si se elige en «Con plantilla» (sola o, con las
     dos marcadas, además de las duraciones: plantilla2_extra). Estado «tres_min_referencia» = True lo vuelve a poner."""
-    if leer_estado().get("tres_min_referencia") is not True:
+    if solo_plantillas_h() or leer_estado().get("tres_min_referencia") is not True:
         return False
     try:
         import plantilla_ref
@@ -3391,6 +4742,17 @@ def preparar_plantillas(log=print, tres_min=False):
     DaVinci se quedó esperando y luego no respondía: «'NoneType' object is not callable») Las plantillas que van a
     salir se ponen al día (plantilla_ref.al_dia) ANTES de conectar con DaVinci, como paso propio que se ve; al armar
     ya estan al dia (al_dia no hace nada). Lo leido se guarda en su info.json: solo la primera vez tarda."""
+    try:                                     # (7-dic) AUTOMATICO 1-3 y PLANTILLA 4 (automaticas.py): una vez
+        import automaticas
+        automaticas.preparar(log)
+        est = leer_estado()                  # (7-dic) y marcadas por defecto, también armando por la API
+        if automaticas.marcar_por_defecto(est):
+            guardar_estado(est)
+            log("Plantillas automáticas (AUTOMATICO 1-3 y TRAILER PLANTILLA 4) marcadas por defecto.")
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se pudieron preparar las plantillas automáticas (%s)" % ex)
     try:
         elegidas, infos, _fuera = _plantillas_a_armar(leer_estado(), tres_min)
     except Exception as ex:
@@ -3413,6 +4775,145 @@ def preparar_plantillas(log=print, tres_min=False):
         log("  plantilla «%s» lista para armar en %d s." % (n, time.time() - t0))
 
 
+def plan_ventana(log=print, avance=None):
+    """(3-dic, la persona: «no debe estar trabado, todo concurrente»; MEDIDO en la boda 14-nov, 885 archivos:
+    receta.plan_ventana tarda 21,5 s de Python puro y corría en un hilo DE LA VENTANA: el candado de Python (GIL)
+    trababa las animaciones 1-2 s mientras el preanálisis terminaba — los «La ventana se trabó» con la pila en
+    qapp.exec). «Qué entra al video» se calcula en el proceso aparte (trabajo_aparte) y solo vuelve el resultado."""
+    import importlib.util
+    try:
+        with open(am._cache_ruta(), encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not j.get("items"):
+        return None
+    spec = importlib.util.spec_from_file_location("receta", rutas.codigo("receta.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.plan_ventana({"items": j.get("items") or [], "fecha": j.get("fecha")},
+                            leer_estado().get("tipo_evento", "xv"))
+
+
+# (9-dic, mejora 102, la persona: «mejora las plantillas para que se arme en segundos». MEDIDO en la boda 27-nov:
+# de los 3,2 min de armar AUTOMATICO 1 + Horizontal 1 y 2, 117 s eran medir el temblor de las tomas elegidas —33 y
+# 84 s—, y poner cada plantilla en DaVinci, 5-15 s) El plan de las plantillas (plan_adelantado: sus tomas, el temblor,
+# los lentos y el encuadre) corre en SU proceso desde que el armado empieza, A LA VEZ que DaVinci abre, carga el media
+# pool y arma los videos largos; lo que mide queda guardado (estabilizar.json, que ahora se junta entre procesos) y al
+# llegar a las plantillas el armado lo encuentra hecho y solo pone. Si aún no acabó, se le espera (es trabajo que
+# igual había que hacer); si falla, el armado mide como antes. Si el plan ya se hizo esperando «Empezar», tarda
+# segundos. Interruptor 102.
+_PLAN_A_LA_VEZ = {"hilo": None, "t0": 0.0}
+
+
+def _plan_a_la_vez(log):
+    try:
+        import mejoras
+        import trabajo_aparte
+        if not mejoras.activa(102) or os.environ.get("TRAILER_PLAN_VISTA") == "1" \
+                or not trabajo_aparte.disponible("plan_adelantado"):
+            return
+        nombres, _infos, _fuera = _plantillas_a_armar(leer_estado(), tres_como_referencia())
+        if not nombres:
+            return
+    except Exception:
+        return
+
+    if not os.environ.get("TRAILER_PLAN_FICHA"):   # (9-dic, mejora 103) la ficha de ESTE armado: el plan previo que
+        os.environ["TRAILER_PLAN_FICHA"] = "%d-%d" % (os.getpid(), int(time.time()))   # hace el ayudante vale aquí
+
+    def hacer():
+        try:
+            trabajo_aparte.correr_y_esperar("plan_adelantado", {}, log)
+        except BaseException:                    # cancelado (rutas.Detenido) o no se pudo: el armado mide como antes
+            pass
+    hilo = threading.Thread(target=hacer, name="plan_a_la_vez", daemon=True)
+    _PLAN_A_LA_VEZ.update(hilo=hilo, t0=time.time())
+    hilo.start()
+    log("El plan de %d plantilla%s (sus tomas y el temblor) se hace a la vez que DaVinci abre y arma lo demás." % (
+        len(nombres), "" if len(nombres) == 1 else "s"))
+
+
+def _esperar_plan(log):
+    hilo, _PLAN_A_LA_VEZ["hilo"] = _PLAN_A_LA_VEZ.get("hilo"), None
+    if hilo is None:
+        return
+    t = time.time()
+    while hilo.is_alive() and not rutas.PARAR.is_set():
+        hilo.join(1.0)
+    if time.time() - t >= 1.0:
+        log("Plan de las plantillas: faltaban %.0f s (iba a la vez desde hace %.0f s)." % (
+            time.time() - t, time.time() - _PLAN_A_LA_VEZ["t0"]))
+
+
+def plan_adelantado(log=print, avance=None):
+    """(8-dic, la persona: «planifica los espacios para que el armado solo se ponga y listo, por eso es una plantilla
+    solo de poner y renderizar» y «igual aplica el plan para las verticales, así es más fácil de armar») EL PLAN HECHO
+    ANTES: con el material ya analizado y esperando «Empezar», el plan de CADA plantilla marcada (verticales y
+    horizontales) se hace ya, sin DaVinci y en el proceso aparte: sus tomas, el temblor de cada una, las de cámara
+    lenta y el encuadre. Todo lo que eso mide queda guardado (MEDIDO en la boda del 27-nov: el temblor, 3-7 s por
+    vertical y 30 s por horizontal la primera vez, 0 s la segunda), así que el armado lo encuentra hecho y solo pone.
+    Las LARGAS del programa (Horizontal 3 y 4) se planean en 0,8 s al armar: no hace falta. No analiza nada (lee lo
+    analizado), no renombra ni saca capturas (eso es del armado). Devuelve {plantilla: {planos, tomas, s}} o None."""
+    import copy
+    try:
+        with open(am._cache_ruta(), encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not j.get("items"):
+        return None
+    import armar_ref
+    import plantilla_ref
+    analisis = {"items": j.get("items") or [], "fecha": j.get("fecha")}
+    est_ = leer_estado()
+    tipo = est_.get("tipo_evento", "xv")
+    nombres, infos, _fuera = _plantillas_a_armar(est_, tres_como_referencia())
+    try:
+        armar_ref.reiniciar_variedad()           # como el armado: cada plantilla con tomas distintas a las otras
+    except Exception:
+        pass
+
+    def callado(*_a, **_k):
+        return None
+    out = {}
+    for k, n in enumerate(nombres):
+        info = infos.get(n)
+        try:
+            if not info or not plantilla_ref.esta_al_dia(info):
+                continue                         # sin preparar todavía: el armado la prepara y la planea
+        except Exception:
+            continue
+        if avance:
+            avance(int(100 * k / max(1, len(nombres))), "Plan de %s" % titulo_plantilla(n))
+        t0 = time.time()
+        info = copy.deepcopy(info)
+        try:
+            falta = armar_ref._musica_que_falta(info, tipo, callado)
+            if falta and not falta.get("completa"):
+                info = armar_ref._cortes_al_golpe(info, falta, float(info.get("fps") or 30.0), callado)
+        except Exception:
+            pass
+        try:
+            elegidas, _final = armar_ref.elegir_tomas(analisis, info, tipo, callado)
+            _est, medidas = armar_ref._medir_temblor(elegidas, info, callado)
+            lentos = armar_ref._elegir_lentos(elegidas, info, medidas)
+            try:
+                armar_ref._medir_vertical(elegidas, info, lentos, analisis, tipo, callado)
+            except Exception:
+                pass
+        except rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("Plan adelantado de «%s»: no se pudo (%s); lo hace el armado." % (titulo_plantilla(n), ex))
+            continue
+        out[n] = {"planos": len(info.get("planos") or []),
+                  "tomas": len({(e[0] or {}).get("ruta") for e in elegidas}), "s": round(time.time() - t0, 1)}
+        log("Plan adelantado de «%s»: %d planos con %d tomas, medido en %.0f s (el armado ya solo pone)." % (
+            titulo_plantilla(n), out[n]["planos"], out[n]["tomas"], out[n]["s"]))
+    return out or None
+
+
 def plantillas_al_dia(log=print, avance=None):
     """(1.9.33, la persona: «no entiendo qué piensas 40 minutos si ya lo armaste») En segundo plano, al abrir el
     programa (proceso aparte: trabajo_aparte): las plantillas que saldrían se ponen al día con los detectores de hoy,
@@ -3429,10 +4930,35 @@ def plantillas_al_dia(log=print, avance=None):
     return len(faltan)
 
 
+def _verticales_marcadas(est_):
+    """(8-dic) Las plantillas verticales marcadas que SÍ salen: sin las escondidas (plantilla_ref.escondida: hoy todas
+    menos AUTOMATICO 1-3), aunque sigan marcadas de antes."""
+    marcadas = [n for n in est_.get("plantillas_ref") or []]
+    if not marcadas:
+        return marcadas
+    try:
+        import plantilla_ref
+        infos = {p["nombre"]: p for p in plantilla_ref.lista(todas=True)}
+        return [n for n in marcadas if not plantilla_ref.escondida(infos.get(n))]
+    except Exception:
+        return marcadas
+
+
+def _de_otra_categoria(elegidas, verticales, infos, cat):
+    """(5-dic, la persona: «pulsé todas las plantillas verticales, no armó ninguna»: eran BODA y la categoría guardada,
+    «xv») Las verticales marcadas de la otra categoría quedan fuera SOLO si hay marcadas de la categoría elegida: lo
+    marcado a mano nunca se quita entero."""
+    import plantilla_ref
+    # (7-dic) AUTOMATICO 1-3 (automaticas.py) son de los dos tipos: nunca quedan fuera
+    vert = [n for n in elegidas if n in verticales and n in infos and not infos[n].get("automatico")]
+    fuera = [n for n in vert if plantilla_ref.categoria(infos[n]) != cat]
+    return fuera if len(fuera) < len(vert) else []
+
+
 def _plantillas_a_armar(est_, tres_min=False):
     """Las plantillas que salen en este armado: ([nombres], {nombre: info}, [las de la otra categoria])."""
     import plantilla_ref
-    elegidas = [n for n in est_.get("plantillas_ref") or []]
+    elegidas = _verticales_marcadas(est_)
     if plantilla_trailer() == 2 or tres_min or plantilla2_extra(est_):
         if PLANTILLA_TRAILER_2 in elegidas:
             elegidas.remove(PLANTILLA_TRAILER_2)
@@ -3440,11 +4966,23 @@ def _plantillas_a_armar(est_, tres_min=False):
     for n in (est_.get("plantillas_trailer") or []) + (est_.get("plantillas_largas") or []):
         if n not in elegidas:
             elegidas.append(n)
+    de_motor = plantillas_de_motor(est_)        # (8-dic) las LARGAS del programa salen por las versiones, no por aquí
+    elegidas = [n for n in elegidas if n not in de_motor]
     infos = {p["nombre"]: p for p in plantilla_ref.lista(todas=True)}
     cat = categoria_plantillas(est_)
     verticales = set(est_.get("plantillas_ref") or [])
-    fuera = [n for n in elegidas if n in verticales and n in infos and plantilla_ref.categoria(infos[n]) != cat]
+    fuera = _de_otra_categoria(elegidas, verticales, infos, cat)
     return [n for n in elegidas if n not in fuera], infos, fuera
+
+
+def _sin_fotos_en_lo_pedido():
+    """(8-dic) ¿Solo salen plantillas VERTICALES? Ninguna lleva fotos (la persona, 7-dic: «tampoco acepta fotos»):
+    las capturas para la intro sobran. Solo para el armado de solo plantillas (sin versiones del programa)."""
+    try:
+        nombres, infos, _ = _plantillas_a_armar(leer_estado())
+        return bool(nombres) and all((infos.get(n) or {}).get("vertical") for n in nombres)
+    except Exception:
+        return False
 
 
 def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=None):
@@ -3452,7 +4990,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
     (armar_ref.armar), con su render en cola. Devuelve sus etiquetas («PLANTILLA 1»...) para renderizar.
     (30-nov) tres_min: el tráiler de 3 min con la Plantilla 2 (tres_como_referencia), como «VIDEO FINAL 3 MIN»."""
     est_ = leer_estado()
-    elegidas = [n for n in est_.get("plantillas_ref") or []]
+    elegidas = _verticales_marcadas(est_)
     # (1.9.6) Tráilers > Plantilla 2: el tráiler como «denis y iris»; (2-dic) o además de las duraciones
     p2_extra = plantilla2_extra(est_) and not tres_min
     if plantilla_trailer() == 2 or tres_min or p2_extra:
@@ -3463,10 +5001,13 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
     for n in (est_.get("plantillas_trailer") or []) + (est_.get("plantillas_largas") or []):   # (30-nov) y las de 15-30 min
         if n not in elegidas:
             elegidas.append(n)
+    de_motor = plantillas_de_motor(est_)        # (8-dic) TRAILER PLANTILLA 6 / 7: ya salieron como 15 / 30 min
+    elegidas = [n for n in elegidas if n not in de_motor]
     if not elegidas or not evento:
         return []
     import plantilla_ref
     import armar_ref
+    _esperar_plan(log)                       # (9-dic, mejora 102) el plan que iba a la vez: lo medido ya está guardado
     try:                                     # (1.8.7) cada plantilla con tomas distintas a las otras
         armar_ref.reiniciar_variedad()
     except Exception:
@@ -3475,7 +5016,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
     # (1-dic, 1.9.29) de las verticales marcadas, solo las de la categoria elegida en su pagina (XV o Boda)
     cat = categoria_plantillas(est_)
     verticales = set(est_.get("plantillas_ref") or [])
-    fuera = [n for n in elegidas if n in verticales and n in infos and plantilla_ref.categoria(infos[n]) != cat]
+    fuera = _de_otra_categoria(elegidas, verticales, infos, cat)
     if fuera:
         log("Plantillas de %s: no salen las de la otra categoría (%s)." % ("XV años" if cat == "xv" else "boda",
                                                                         ", ".join(fuera)))
@@ -3491,6 +5032,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
         analisis = {"items": j.get("items") or [], "fecha": j.get("fecha")}
     except (OSError, ValueError):
         analisis = am.leer_ultimo()
+    analisis = con_fecha(analisis)           # (3-dic) la fecha que escribió la persona manda
     log("== Plantillas: %s ==" % ", ".join(elegidas))
     try:                                     # (1.9.41) para el nombre de cada archivo (rutas.nombre_entrega)
         est_e = leer_estado()
@@ -3551,7 +5093,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                 # (1.9.33) «'NoneType' object is not callable» = DaVinci ya no contestaba: otra vez, conectando de nuevo
                 # (1.9.46, VISTO el 2-dic con DaVinci 21.2.1 recien actualizado: se cerro DOS veces seguidas y la
                 # plantilla quedo sin armar) hasta 3 veces, dandole unos segundos para levantarse
-                if intento < 3 and "NoneType" in str(ex):
+                if intento < 3 and ("NoneType" in str(ex) or "no puso los planos" in str(ex)):
                     log("DaVinci dejó de responder armando «%s»: me conecto de nuevo y lo intento otra vez (%d de 3)."
                         % (n, intento + 1))
                     time.sleep(6)
@@ -3573,6 +5115,7 @@ def _resolve_vivo(r, p):
         return False
 
 
+@_con_turno("armado")
 def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, continuar=False, **op):
     """(18-nov) _armar_todo con el vigia de DaVinci: si DaVinci se congela (no responde y no hace nada 15 s) el vigia
     lo cierra y se arma otra vez desde el principio (el analisis ya esta guardado: solo se repite lo de DaVinci).
@@ -3592,9 +5135,22 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
         _anotar(op=guardar, etapa="analizando el material", evento=op.get("evento") or None,
                 inicio=time.strftime("%Y-%m-%d %H:%M"))
     import vigia_davinci
+    # (8-dic, mejora 1) si el programa abre DaVinci para este armado, lo abre SIN ventana (media pool hasta 6 veces más
+    # rápido); si ya estaba abierto (la persona trabajando en él) se queda como está
+    rutas.DAVINCI_SIN_VENTANA["si"] = not vigia_davinci.abierto() or davinci_sin_ventana_abierto()
+    rutas.marcar_armando(True)
+    if rutas.DAVINCI_SIN_VENTANA["si"] and os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") != "0":
+        log("DaVinci trabaja sin ventana mientras arma (más rápido); al terminar se abre a la vista.")
+    try:                                    # (8-dic) la fuga de memoria de video del escritorio de Windows: avisar ya
+        import vision_ia
+        vision_ia.aviso_dwm(log)
+        vision_ia.aviso_memoria(log)        # (mejora 65) y si la tarjeta ya va llena, ANTES de empezar y no a medias
+    except Exception:
+        pass
     try:                                    # (18-nov) programas pesados fuera (con la X, nunca a la fuerza): la IA y el
         import liberar                      # render iban hasta 4 veces mas lentos con la memoria de video llena
         liberar.cerrar(log)
+        liberar.ARMANDO["si"] = True        # (3-dic) solo ahora DaVinci y lo pesado suben a ALTA
         liberar.al_abrir(log)               # (23-nov) Google y Claude fuera del todo + prioridad alta a los motores
         liberar.seguir_prioridad()          # (2-dic) y lo que se abra despues (ffmpeg, IA, DaVinci), cada 20 s
     except Exception as ex:
@@ -3609,9 +5165,17 @@ def armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, co
         _CONTINUA["activo"] = False
         try:
             import liberar
+            liberar.ARMANDO["si"] = False
             liberar.parar_prioridad()
         except Exception:
             pass
+        rutas.DAVINCI_SIN_VENTANA["si"] = False
+        rutas.marcar_armando(False)
+        if not rutas.PARAR.is_set():         # (8-dic, mejora 1) DaVinci a la vista, en la línea, como siempre
+            try:
+                davinci_con_ventana(log)
+            except Exception as ex:
+                log("Aviso: no pude abrir DaVinci con ventana al terminar (%s)." % ex)
     olvidar_pendiente()                      # (1.9.40) termino bien: nada queda a medias
     return res
 
@@ -3635,6 +5199,12 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     _CONTINUA["activo"] = bool(pases_hechos or pend.get("plantillas") or pend.get("renderizadas")
                                or pend.get("versiones"))
     am.SIN_METADATOS["si"] = _CONTINUA["activo"]      # (2-dic) al continuar no se reescriben los metadatos
+    try:                                     # (8-dic noche) horizontal: solo las automáticas que quedan marcadas
+        est_h = leer_estado()
+        if ordenar_horizontal(est_h):
+            guardar_estado(est_h)
+    except Exception as ex:
+        log("Aviso: no pude poner en orden las plantillas horizontales (%s)" % ex)
     trailer_2 = plantilla_trailer() == 2    # (1.9.6) Tráilers > Plantilla 2: ese tráiler EN LUGAR de 1/3/15/30 min
     tres_min = False
     if base_apagada():
@@ -3656,6 +5226,21 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                 horizontal = False
             log("El tráiler de 3 min se arma como la referencia profesional («denis y iris»: su música, cortes, "
                 "fundidos y franjas de cine).")
+    # (8-dic, la persona: «una plantilla 6 para armar un video de 15 minutos… y la plantilla 7 de 30 minutos; estos
+    # videos largos llevan voz original de las tomas importantes») marcadas en Tráilers › 15-30 min, piden esa versión
+    # del video largo del programa (aunque «Automático» esté apagado o no lleve esa duración) y SIEMPRE con la voz
+    de_motor = plantillas_de_motor()
+    if de_motor:
+        largas_v = [v for v in VERSIONES if v in set(de_motor.values())]
+        if not horizontal:
+            horizontal, op["solo"] = True, list(largas_v)
+        elif op.get("solo"):
+            op["solo"] = [v for v in VERSIONES if v in set(op["solo"]) | set(largas_v)]
+        if isinstance(op.get("voz"), dict):
+            op["voz"] = dict(op["voz"], **{v: True for v in largas_v})
+        for n in sorted(de_motor):
+            log("«%s» = el video de %s min del programa: momentos en vivo completos con su voz original, piano y "
+                "luego la música de fiesta." % (titulo_plantilla(n), de_motor[n].replace("min", "")))
     if horizontal and not trailer_2 and not tres_min and plantilla2_extra():
         log("Además de las duraciones, sale la Plantilla 2 («Denis e Iris») como un video más.")
     solo_ref =not horizontal and not vertical and (bool(leer_estado().get("plantillas_ref")) or trailer_2 or tres_min
@@ -3678,6 +5263,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     with SinDormir():                        # una suspension a media render deja el trabajo colgado
         paso(2, "Preparando las plantillas")
         preparar_plantillas(log, tres_min=tres_min)          # (1.9.33) antes de DaVinci, no en pleno armado
+        _plan_a_la_vez(log)                                  # (9-dic, mejora 102) su plan, mientras DaVinci abre
         paso(3, "Revisando el material")
         evento, etiquetas, pedidas, avisos = None, [], [], []
         if pases_hechos:                         # (1.9.40) lo armado antes del corte ya esta en el proyecto del evento
@@ -3691,8 +5277,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                 log("== %s: ya estaba armado antes del corte; sigue lo que falta ==" % clave_pase)
                 if formato == "horizontal" and auto_vertical and not any(f == "vertical" and "1min" in (s or [])
                                                                          for f, s in pases):
-                    if any(i.get("tipo") == "video" and not i.get("horizontal", True) and not i.get("descartar")
-                           for i in am.leer_ultimo().get("items") or []):
+                    if _vertical_1min(pedidas):           # (7-dic) el de 1 min, siempre también en vertical
                         pases.append(("vertical", ["1min"]))
                         _entrega_vertical("1min")
                 continue
@@ -3727,13 +5312,13 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
             _anotar(pases=pases_hechos, evento=evento, etiquetas=etiquetas, pedidas=pedidas, avisos=avisos,
                     etapa="armando en DaVinci (%s)" % formato)
             # (1.5.7, la persona: «si hay videos verticales, automáticamente activas las plantillas verticales de un
-            # minuto») aunque no se haya pedido el formato vertical
+            # minuto») aunque no se haya pedido el formato vertical; (7-dic) el de 1 min sale SIEMPRE tambien en vertical
             if formato == "horizontal" and auto_vertical and not any(f == "vertical" and "1min" in (s or [])
                                                                      for f, s in pases):
-                verticales = [i for i in (am.leer_ultimo().get("items") or []) if i.get("tipo") == "video"
-                              and not i.get("horizontal", True) and not i.get("descartar")]
-                if verticales:
-                    log("Hay %d videos verticales: se arma tambien el VERTICAL 1 min." % len(verticales))
+                de_que = _vertical_1min(pedidas)
+                if de_que:
+                    log("El de 1 min va en los dos formatos: se arma tambien el VERTICAL 1 min (9:16), con la misma musica: %s."
+                        % de_que)               # la ventana agrega su fila al leer «se arma tambien el VERTICAL 1 min»
                     pases.append(("vertical", ["1min"]))
                     _entrega_vertical("1min")
         if solo_ref:                             # (1.8.2) solo plantillas: el analisis y el evento, sin versiones
@@ -3745,12 +5330,30 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         _anotar(etapa="armando las plantillas", evento=evento)
         etiquetas += armar_plantillas_ref(evento, op.get("tipo_evento", "xv"), log, tres_min=tres_min,
                                           hechas=pend.get("plantillas") or {})  # (18-nov; 1.9.40 las ya armadas)
-        try:                                     # (1.9.46) cada linea mirada en DaVinci ANTES de gastar el render
-            import revision_previa
-            paso(44, "Revisando antes del render")
-            revision_previa.revisar(evento, etiquetas, log)
+        if not etiquetas:                        # (5-dic) nada armado: que se diga, no «Terminado: 0 de 0»
+            raise RuntimeError("No se armó ningún video: ninguna plantilla ni duración elegida pudo salir.")
+        # (8-dic noche, VISTO en la boda del 27-nov con la línea de 15 min: DaVinci 23 s sin contestar al pasar de línea,
+        # el vigía lo cerró y la revisión se quedó sin hacer en las 6 líneas —«'NoneType' object is not callable»—; el
+        # render salió sin mirar) si DaVinci se cae a media revisión se repite UNA vez con el DaVinci nuevo (el vigía
+        # ya espera el triple antes de cortar otra vez)
+        for intento_rev in (1, 2):
+            try:                                 # (1.9.46) cada linea mirada en DaVinci ANTES de gastar el render
+                import revision_previa
+                paso(44, "Revisando antes del render")
+                revision_previa.revisar(evento, etiquetas, log)
+                break
+            except Exception as ex:
+                if intento_rev == 1 and ("NoneType" in str(ex) or type(ex).__name__ == "Trabado"):
+                    log("La revisión antes del render se cortó porque DaVinci se cerró: se abre de nuevo y se repite.")
+                    time.sleep(3.0)
+                    continue
+                log("Aviso: la revisión antes del render no se hizo (%s)" % ex)
+                break
+        try:                                     # (5-dic) Ajustes > «Optical Flow» y «Super Scale x2» (armado/calidad.py),
+            import calidad                       # DESPUÉS de la revisión: con Super Scale cada cuadro tarda el triple
+            calidad.aplicar(evento, etiquetas, log)
         except Exception as ex:
-            log("Aviso: la revisión antes del render no se hizo (%s)" % ex)
+            log("Aviso: no se pudo poner la calidad de DaVinci (Optical Flow / Super Scale): %s" % ex)
         _anotar(etapa="renderizando" if render else "terminando", armado_listo=True)
         salida = {"evento": evento, "videos": [], "carpeta": rutas.carpeta_terminado(evento) if evento else rutas.SALIDA,
                   "avisos": avisos}
@@ -3781,6 +5384,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         paso(97, "Proxies y plantillas para editar")
         preparar_edicion(evento, log, solo=[v[0] for v in salida["videos"] or []])
         renderizar.poner_revision_ia(log, paso)      # (18-nov) la IA reviso mientras se hacian las plantillas
+        quitar_mov_sobrantes(log)                    # (9-dic) ya nadie lee el .mov: queda solo el MP4
         abrir_al_terminar(evento, log, solo=[v[0] for v in salida["videos"] or []])   # (1.9.41) de ESTE armado
         paso(100, "Listo")
         ok = [v for v in salida["videos"] if v[1]]

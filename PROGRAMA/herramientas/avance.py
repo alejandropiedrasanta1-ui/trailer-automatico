@@ -17,6 +17,7 @@ LINEA = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s+(\w+)\s+(.*)$")
 INICIO = "== Analizando material =="
 # etapas que no llevan «== ==» en el registro: (nombre, como empieza la linea)
 MARCAS = (("IA: primera vista", "La IA local mira"), ("IA: cuadro por cuadro", "La IA local revisa cada toma"),
+          ("IA: de principio a fin", "La IA ve de principio a fin"),
           ("Oido", "El oído (earshot) escucha"), ("Media pool", "Media pool:"),
           ("Personas (DaVinci)", "Reconociendo a las personas"))
 

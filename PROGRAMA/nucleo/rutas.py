@@ -21,6 +21,7 @@ import os
 import sys
 import json
 import subprocess
+import time
 
 ES_MAC = sys.platform == "darwin"
 ES_WIN = os.name == "nt"
@@ -345,9 +346,62 @@ def videos_terminados(evento):
     return os.path.join(carpeta_terminado(evento), VIDEOS_EVENTO)
 
 
+PLANTILLAS_DENTRO = "plantillas_eventos"           # (7-dic) DATOS/plantillas_eventos/<evento>: los .drp de cada video
+
+
 def plantillas_evento(evento):
-    """Un proyecto de DaVinci por video (.drp, solo esa linea), por si hay que corregir algo."""
+    """Un proyecto de DaVinci por video (.drp, solo esa linea), por si hay que corregir algo. (7-dic, la persona: «al
+    terminar un proyecto solo los videos terminados dame») van POR DENTRO del programa (DATOS/plantillas_eventos/
+    <evento>), no en EVENTO TERMINADO. Las de un evento de antes (hasta la 1.9.91, en su carpeta de fuera) se pasan
+    adentro la primera vez que se piden, y la carpeta de fuera se quita si queda vacía."""
+    dentro = os.path.join(DATOS, PLANTILLAS_DENTRO, limpiar_nombre(evento))
+    fuera = plantillas_evento_fuera(evento)
+    if os.path.isdir(fuera):
+        import shutil
+        try:
+            os.makedirs(dentro, exist_ok=True)
+            for f in os.listdir(fuera):
+                o, d = os.path.join(fuera, f), os.path.join(dentro, f)
+                if os.path.exists(d):            # ya hay una más nueva adentro: la de fuera sobra
+                    if os.path.getmtime(o) <= os.path.getmtime(d):
+                        os.remove(o) if os.path.isfile(o) else None
+                        continue
+                    os.remove(d) if os.path.isfile(d) else None
+                shutil.move(o, d)
+            os.rmdir(fuera)
+        except OSError:
+            pass                                 # un .drp abierto en DaVinci: se intenta la próxima vez
+    return dentro
+
+
+def plantillas_evento_fuera(evento):
+    """Donde iban hasta la 1.9.91: EVENTO TERMINADO - <evento>/PLANTILLAS DE LOS VIDEOS."""
     return os.path.join(carpeta_terminado(evento), PLANTILLAS_EVENTO)
+
+
+def por_dentro(evento, que):
+    """(7-dic, la persona: «al terminar un proyecto solo los videos terminados dame») lo que el programa hace para revisar
+    (HOJAS DE CONTACTO, REVISAR): DATOS/eventos_extras/<evento>/<que>, no en EVENTO TERMINADO."""
+    return os.path.join(DATOS, "eventos_extras", limpiar_nombre(evento), que)
+
+
+def evento_de_video(ruta):
+    """El evento de un video terminado (…/EVENTO TERMINADO - <evento>/VIDEO TERMINADO/<video>)."""
+    n = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(ruta))))
+    return n[len(PREFIJO_TERMINADO):] if n.startswith(PREFIJO_TERMINADO) else n
+
+
+def eventos_plantillas_dentro():
+    """[(fecha, evento)] de las carpetas de DATOS/plantillas_eventos (el nombre limpio del evento)."""
+    base = os.path.join(DATOS, PLANTILLAS_DENTRO)
+    out = []
+    try:
+        for f in os.listdir(base):
+            if os.path.isdir(os.path.join(base, f)):
+                out.append((os.path.getmtime(os.path.join(base, f)), f))
+    except OSError:
+        pass
+    return out
 
 
 def etiqueta_de(nombre_linea):
@@ -457,6 +511,12 @@ def nombre_entrega(nombre_linea, minutos=None):
         if minutos is None:
             minutos = 30 if (mio or {}).get("largo") else 3
         sufijo = base_p
+        try:                                 # (8-dic noche) como la llama la ventana: «HORIZONTAL 1», no «TRAILER
+            import automaticas               # PLANTILLA 4»
+            if base_p in automaticas.ORDEN_H:
+                sufijo = automaticas.titulo(base_p).upper()
+        except Exception:
+            pass
     else:
         m = re.search(r"(\d+)\s*MIN", e)
         if not m:
@@ -833,6 +893,28 @@ _ff = os.path.join(PROGRAMA, "ffmpeg")
 if os.path.isfile(os.path.join(_ff, "ffmpeg.exe" if ES_WIN else "ffmpeg")):
     os.environ["PATH"] = _ff + os.pathsep + os.environ.get("PATH", "")
 
+def contexto_ssl():
+    """(4-dic) El contexto HTTPS de las descargas (actualizaciones, IA): con certifi si viene en el programa; si no, el del
+    sistema y, en Mac, /etc/ssl/cert.pem (el Python de python.org compilado no trae certificados: sin esto las
+    actualizaciones y las IA salian con CERTIFICATE_VERIFY_FAILED; la licencia ya lo hacia, licencia._ssl)."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    ctx = ssl.create_default_context()
+    if ES_MAC:
+        for ca in ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"):
+            if os.path.isfile(ca):
+                try:
+                    ctx.load_verify_locations(ca)
+                    break
+                except Exception:
+                    pass
+    return ctx
+
+
 def a_json(o):
     """default= de json.dump: los numeros y arreglos de numpy (float32, int64, ndarray) como los de Python. (23-nov) un
     float32 de las caras tumbaba el guardado del 9:16 y, con el, las plantillas enteras."""
@@ -1018,12 +1100,107 @@ def entorno_limpio():
     return env
 
 
-def abrir_resolve():
+# (8-dic, mejora 1; la persona eligió «sí, siempre») DaVinci SIN VENTANA mientras arma: con la ventana a la vista el
+# media pool va hasta 6 veces más lento (MEDIDO 5-dic: redibuja cada clip y cada metadato). Solo cuando el programa
+# abre DaVinci para un armado (motor.armar_todo pone DAVINCI_SIN_VENTANA); si la persona ya lo tenía abierto, no se
+# toca. La API sigue igual con `-nogui` (README de Resolve 21). Al terminar, motor.davinci_con_ventana lo reabre con
+# ventana en la línea. La marca (archivo) dice que el DaVinci abierto es el sin ventana, para que «Editar en DaVinci»
+# y lo demás lo reabran con ventana. TRAILER_DAVINCI_SIN_VENTANA=0 lo apaga.
+DAVINCI_SIN_VENTANA = {"si": False}
+
+
+def _marca_sin_ventana():
+    return os.path.join(DATOS, "davinci_sin_ventana.json")
+
+
+def davinci_sin_ventana_marcado():
+    """¿El DaVinci que se abrió por última vez fue sin ventana? (hay que mirar además que siga abierto)."""
+    return os.path.isfile(_marca_sin_ventana())
+
+
+def davinci_sin_ventana_desde():
+    """(8-dic) Cuándo se abrió el DaVinci sin ventana (lo dice su marca), o 0: el armado sabe así desde cuándo carga
+    el que abrió la ventana escondido mientras se esperaba «Empezar» (motor.abrir_davinci_escondido)."""
+    try:
+        with open(_marca_sin_ventana(), encoding="utf-8") as f:
+            return float((json.load(f) or {}).get("desde") or 0.0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0
+
+
+def _marca_armando():
+    return os.path.join(DATOS, "davinci_armando.pid")
+
+
+def _pid_vivo(pid):
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if ES_WIN:
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            codigo = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(codigo))) and codigo.value == 259     # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def marcar_armando(si):
+    """(8-dic, mejora 1) Mientras un armado usa DaVinci (sin ventana), ningún otro proceso del programa lo reabre."""
+    try:
+        if si:
+            os.makedirs(DATOS, exist_ok=True)
+            with open(_marca_armando(), "w", encoding="utf-8") as f:
+                f.write(str(os.getpid()))
+        elif os.path.isfile(_marca_armando()):
+            os.remove(_marca_armando())
+    except OSError:
+        pass
+
+
+def armando_en_otro_proceso():
+    try:
+        with open(_marca_armando(), encoding="utf-8") as f:
+            pid = f.read().strip()
+    except OSError:
+        return False
+    return str(os.getpid()) != pid and _pid_vivo(pid)
+
+
+def abrir_resolve(sin_ventana=None):
+    sv = DAVINCI_SIN_VENTANA["si"] if sin_ventana is None else bool(sin_ventana)
+    sv = sv and os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") != "0"
+    extra = ["-nogui"] if sv else []
     if ES_MAC:
-        subprocess.Popen(["open", "-a", RESOLVE_APP if os.path.exists(RESOLVE_APP) else "DaVinci Resolve"],
-                         env=entorno_limpio())
+        subprocess.Popen(["open", "-a", RESOLVE_APP if os.path.exists(RESOLVE_APP) else "DaVinci Resolve"] +
+                         (["--args"] + extra if extra else []), env=entorno_limpio())
     elif os.path.exists(RESOLVE_APP):
-        subprocess.Popen([RESOLVE_APP], cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio())
+        # (7-dic) fuera del tope de procesador del trabajo que lo abre (rendimiento.tope_cpu): DaVinci sigue abierto
+        # después y la persona trabaja en él; si Windows no lo deja salir (otro job sin permiso), se abre igual
+        try:
+            subprocess.Popen([RESOLVE_APP] + extra, cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio(),
+                             creationflags=0x01000000 if ES_WIN else 0)
+        except OSError:
+            subprocess.Popen([RESOLVE_APP] + extra, cwd=os.path.dirname(RESOLVE_APP), env=entorno_limpio())
     else:
         return False
+    try:
+        if sv:
+            os.makedirs(DATOS, exist_ok=True)
+            with open(_marca_sin_ventana(), "w", encoding="utf-8") as f:
+                f.write('{"desde": %.0f}' % time.time())
+        elif os.path.isfile(_marca_sin_ventana()):
+            os.remove(_marca_sin_ventana())
+    except OSError:
+        pass
     return True

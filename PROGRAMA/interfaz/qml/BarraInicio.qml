@@ -69,7 +69,7 @@ Item {
                 source: "image://icono/lapiz/E2B04F/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: raiz.nombre
+                text: qsTr(raiz.nombre)
                 color: zonaNombre.invita ? "#8E9A9E" : "#F1F5F6"
                 font.family: raiz.familia; font.pixelSize: raiz.tam
                 font.weight: zonaNombre.invita ? Font.Normal : Font.DemiBold
@@ -118,7 +118,7 @@ Item {
                     anchors.centerIn: parent; spacing: raiz.tam * 0.55
                     Image { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.62; height: width
                         source: "image://icono/play/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Empezar"; color: "#0B0D0E"
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Empezar"); color: "#0B0D0E"
                         font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 1.02); font.weight: Font.DemiBold }
                 }
                 MouseArea { id: zE; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: raiz.empezarClic() }
@@ -154,7 +154,7 @@ Item {
                 color: p.encendida ? "#FFFFFF" : "#8E9A9E"
                 Behavior on color { ColorAnimation { duration: 200 } }
                 font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.92); font.weight: p.encendida ? Font.DemiBold : Font.Normal }
-            Text { anchors.verticalCenter: parent.verticalCenter; visible: p.encendida && p.detalle !== ""; text: p.detalle
+            Text { anchors.verticalCenter: parent.verticalCenter; visible: p.encendida && p.detalle !== ""; text: qsTr(p.detalle)
                 color: "#9DA9AD"; font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.66) }
         }
         MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: p.clic() }

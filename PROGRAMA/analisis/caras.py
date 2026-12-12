@@ -44,6 +44,13 @@ if CON_ARCFACE:
     MISMA = MISMA_ARCFACE = 0.40     # ArcFace (MEDIDO en el XV 21-nov, ver la nota del mapa: tema analisis)
 CUADROS_VIDEO = 6                # cuadros que se miran de cada video (repartidos)
 HILOS = max(2, min(8, (os.cpu_count() or 4) - 2))
+try:                                 # (4-dic) un procesador grande, mas a la vez (i5-12400 sigue en 8)
+    # (5-dic) i7-14700F: 9, no 14: corre a la vez que el oído (8) y la IA de las tomas; con 14 el procesador iba al
+    # 100 % y Windows se trababa
+    import rendimiento as _rend
+    HILOS = max(HILOS, _rend.a_la_vez(2, 10, 0.65))
+except Exception:
+    pass
 PLANTILLA = ((38.2946, 51.6963), (73.5318, 51.5014), (56.0252, 71.7366), (41.5493, 92.3655), (70.7299, 92.2041))
 
 _ses = {}
@@ -66,12 +73,9 @@ def disponible():
 def _sesion(nombre):
     with _candado:
         if nombre not in _ses:
-            import onnxruntime as ort
-            op = ort.SessionOptions()
-            op.log_severity_level = 3
-            op.intra_op_num_threads = 1          # el paralelo va por archivos (HILOS), no dentro de cada cara
-            _ses[nombre] = ort.InferenceSession(nombre if os.path.isabs(nombre) else _ruta(nombre), op,
-                                                providers=["CPUExecutionProvider"])
+            import rendimiento
+            # un hilo por sesion: el paralelo va por archivos (HILOS). (4-dic) con DirectML, la tarjeta (en fila)
+            _ses[nombre] = rendimiento.sesion_onnx(nombre if os.path.isabs(nombre) else _ruta(nombre), 1, HILOS)
         return _ses[nombre]
 
 
@@ -208,10 +212,18 @@ def _imagenes(item):
 
 def huellas_de(item):
     """Las huellas de las personas DISTINTAS que salen en el archivo: [[128 numeros], ...] ([] = nadie de frente)."""
+    return _mirar(item)[0]
+
+
+def _mirar(item):
+    """(8-dic, mejora 37) (huellas, alto): las huellas de huellas_de y el alto de la cara MAS GRANDE (parte del alto
+    de la imagen), la mediana de los cuadros mirados (un cuadro sin cara cuenta 0): >= CERRADO_ALTO es un primer plano."""
     import numpy as np
-    juntas = []
+    juntas, altos = [], []
     for img in _imagenes(item):
-        for cara in detectar(img):
+        vistas = detectar(img)
+        altos.append(max((c[3] for c in vistas), default=0.0) / float(max(1, img.shape[0])))
+        for cara in vistas:
             try:
                 v = huella(img, cara[4])
             except Exception:
@@ -222,7 +234,8 @@ def huellas_de(item):
                     break
             else:
                 juntas.append([v.copy()])
-    return [[round(float(x), 4) for x in (g[0] / np.linalg.norm(g[0]))] for g in juntas]
+    return ([[round(float(x), 4) for x in (g[0] / np.linalg.norm(g[0]))] for g in juntas],
+            round(float(np.median(altos)), 3) if altos else 0.0)
 
 
 def agrupar(por_archivo):
@@ -301,6 +314,16 @@ def _clave(ruta):
     return "%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
 
 
+def leer_altos():
+    """(8-dic, mejora 37) {clave: alto de la cara mas grande} de lo ya mirado (caras.json); {} si no hay."""
+    try:
+        with open(_archivo(), encoding="utf-8") as f:
+            j = json.load(f)
+        return j.get("altos", {}) if j.get("version") == VERSION else {}
+    except Exception:
+        return {}
+
+
 def leer():
     viajero = {}
     try:                                         # lo que viaja con el material (.trailer/caras.json)
@@ -348,7 +371,7 @@ def reconocer(items, log=print):
     """Las personas de cada archivo del evento: {clave: [personas]}. Lo ya visto (caras.json) no se vuelve a mirar."""
     if not disponible():
         return None
-    guardado = leer()
+    guardado, altos = leer(), leer_altos()
     faltan, claves = [], {}
     for it in items:
         try:
@@ -356,7 +379,8 @@ def reconocer(items, log=print):
         except OSError:
             continue
         claves[k] = it
-        if k not in guardado and not it.get("error"):
+        # (8-dic, mejora 37) un video ya mirado antes de guardar el alto de la cara se mira otra vez (una sola vez)
+        if (k not in guardado or (it.get("tipo") != "foto" and k not in altos)) and not it.get("error"):
             faltan.append((k, it))
     t0 = time.time()
     if faltan:
@@ -366,16 +390,17 @@ def reconocer(items, log=print):
         def uno(par):
             rutas.revisar_parada()
             try:
-                return par[0], huellas_de(par[1])
+                return par[0], _mirar(par[1])
             except rutas.Detenido:
                 raise
             except Exception:
-                return par[0], None
+                return par[0], (None, None)
         dicho = t0
         with ThreadPoolExecutor(HILOS) as ex:
-            for n, (k, h) in enumerate(ex.map(uno, faltan), 1):
+            for n, (k, (h, alto)) in enumerate(ex.map(uno, faltan), 1):
                 if h is not None:
                     guardado[k] = h
+                    altos[k] = alto
                 # (23-nov, «que no se quede parado») de 100 en 100 eran ~35 s sin decir nada: tambien cada 6 s
                 if n % 100 == 0 or n == len(faltan) or time.time() - dicho >= 6.0:
                     dicho = time.time()
@@ -383,7 +408,7 @@ def reconocer(items, log=print):
         try:
             os.makedirs(rutas.ANALISIS, exist_ok=True)
             with open(_archivo() + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"version": VERSION, "huellas": guardado}, f)
+                json.dump({"version": VERSION, "huellas": guardado, "altos": altos}, f)
             os.replace(_archivo() + ".tmp", _archivo())
         except OSError:
             pass
@@ -393,3 +418,81 @@ def reconocer(items, log=print):
         log("Personas reconocidas en %d archivos en %.0f s: %d personas distintas; sale alguien de frente en %d." % (
             len(faltan), time.time() - t0, len({p for v in personas.values() for p in v}), con))
     return personas
+
+
+def repaso(items, log=print, quien="la festejada", protas=1, n=3):
+    """(7-dic, la persona: «pule más las animaciones… no es igual al ejemplo») Unas fotos de la festejada con TODAS sus
+    caras pasan por la pantalla de trabajo (modo «caras» de Trabajo.qml, como en la propuesta 4). Por foto, una línea
+    «caras ARCHIVO | {"c": [[x, y, ancho, alto], ...], "p": [i, ...], "en": N, "de": M, "q": quien}»: las cajas de YuNet
+    de 0 a 1 sobre la foto derecha, cuáles son la festejada (o los novios: protas) por su huella, y en cuántas fotos sale
+    de cuántas. Solo con lo que ya guardó reconocer() (caras.json); sin huellas no manda nada. ~0,3 s por foto."""
+    import numpy as np
+    if not disponible():
+        return 0
+    guardado = leer()
+    por, de_k = {}, {}
+    for it in items:
+        if it.get("error") or it.get("descartar") or not it.get("ruta"):
+            continue
+        try:
+            k = _clave(it["ruta"])
+        except OSError:
+            continue
+        if k in guardado:
+            por[k], de_k[k] = guardado[k], it
+    if not por:
+        return 0
+    quienes, cs = agrupar(por), centros(por)
+    nombres = [x for x in ("Persona %d" % (i + 1) for i in range(max(1, protas))) if x in cs]
+    fotos = [k for k in por if de_k[k].get("tipo") == "foto"]
+    con = [k for k in fotos if any(x in quienes.get(k, []) for x in nombres)]
+    if not con:
+        return 0
+    # las que más cuentan: con gente junto a ella, nítidas, y de momentos distintos
+    con.sort(key=lambda k: (-min(4, len(quienes.get(k, []))), -float(de_k[k].get("nitidez") or 0)))
+    # candidatas de momentos distintos primero; se enseñan solo las que tienen a la festejada reconocida en su caja
+    cand, momentos = [], set()
+    for vuelta in (0, 1):
+        for k in con:
+            m = str(de_k[k].get("momento") or "")
+            if k not in cand and (vuelta == 1 or m not in momentos):
+                momentos.add(m)
+                cand.append(k)
+    hechas = []
+    for k in cand[:n * 4]:
+        it = de_k[k]
+        try:
+            img = _imagenes(it)[0]
+            cajas = detectar(img)
+        except Exception:
+            continue
+        if not cajas:
+            continue
+        h, w = img.shape[:2]
+        cajas = sorted(cajas, key=lambda b: -b[3])[:12]            # las más grandes primero (las del fondo sobran)
+        prota = []
+        for nm in nombres:                                         # la cara que más se le parece a cada protagonista
+            mejor, cual = MISMA, -1
+            for i, b in enumerate(cajas):
+                if i in prota:
+                    continue
+                try:
+                    v = huella(img, b[4])
+                except Exception:
+                    continue
+                s = float(np.dot(cs[nm][0], v))
+                if s >= mejor:
+                    mejor, cual = s, i
+            if cual >= 0:
+                prota.append(cual)
+        if not prota:
+            continue
+        hechas.append((str(it.get("hora") or ""), os.path.basename(it["ruta"]), {
+            "c": [[round(min(1.0, max(0.0, float(b[0]) / w)), 4), round(min(1.0, max(0.0, float(b[1]) / h)), 4),
+                   round(min(1.0, float(b[2]) / w), 4), round(min(1.0, float(b[3]) / h), 4)] for b in cajas],
+            "p": prota, "en": len(con), "de": len(fotos), "q": quien}))
+        if len(hechas) >= n:
+            break
+    for _hora, nombre, dato in sorted(hechas):
+        log("caras %s | %s" % (nombre, json.dumps(dato, ensure_ascii=False, separators=(",", ":"))))
+    return len(hechas)

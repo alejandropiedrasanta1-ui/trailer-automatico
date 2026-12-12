@@ -519,6 +519,12 @@ def llenar(macro, ranuras_, datos):
 
 
 VELO = 0.4                       # lo oscuro del velo detras de los titulos del pack (0 = sin velo)
+# (8-dic, la persona: «aparece una sombra en el centro cuando salen los captions») el velo era un óvalo fijo en el
+# CENTRO del cuadro (0,95 x 0,5) que salía entero antes que las letras, aunque la frase fuera abajo. Ahora su forma
+# es la propia letra desenfocada (Blur del macro): una sombra suave pegada a cada letra, que entra con ella y va
+# donde vaya el texto. Si el Blur no se puede poner, queda el óvalo de antes.
+VELO_SOMBRA = 0.9                # lo oscuro de la sombra pegada a las letras (por la letra desenfocada: ~0,3-0,4)
+VELO_SOMBRA_BLUR = 14            # cuánto se desenfoca la letra para hacer su sombra
 
 
 def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
@@ -579,6 +585,17 @@ def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
         mezcla = comp.FindTool("VeloMerge")
         if mezcla is not None:
             mezcla.ConnectInput("Foreground", macro)
+            try:                                    # (8-dic) la sombra sigue a las letras, no un óvalo en el centro
+                velo_t = comp.FindTool("Velo")
+                blur = comp.FindTool("VeloSombra") or comp.AddTool("Blur", -32768, -32768)
+                if velo_t is not None and blur is not None:
+                    blur.SetAttrs({"TOOLS_Name": "VeloSombra"})
+                    blur.SetInput("XBlurSize", float(VELO_SOMBRA_BLUR))
+                    blur.ConnectInput("Input", macro)
+                    if velo_t.ConnectInput("EffectMask", blur) is not False:
+                        velo_t.SetInput("TopLeftAlpha", float(VELO_SOMBRA))
+            except Exception:
+                pass
         if salida is not None:
             salida.ConnectInput("Input", mezcla or macro)
         try:

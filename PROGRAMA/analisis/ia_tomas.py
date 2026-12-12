@@ -32,7 +32,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import rutas
 
-VERSION = 2                     # 2: frases y umbral de los momentos clave afinados en la XV del 21-nov
+VERSION = 4                     # 2: frases y umbral de los momentos clave afinados en la XV del 21-nov
+#                                 3 (7-dic): los momentos de una boda y unos XV (velas, zapatillas, corona, arras...)
+#                                 4 (7-dic): umbral propio de la «entrada» (CLAVE_MIN_POR)
+VERSION_SOLO_FRASES = (2, 3)    # de estas a VERSION solo cambian las frases: se recalcula con la huella guardada
 PASO = 2.0                      # un cuadro cada 2 s
 MAX_CUADROS = 240               # tomas muy largas: el paso crece (8 min a 2 s; una de 30 min, cada 7,5 s)
 LADO = 960                      # los cuadros se leen asi (las caras chicas siguen viendose)
@@ -49,6 +52,9 @@ EMO_PESO = (0.15, 0.0, 0.0, 0.2, 1.0, 0.0, 0.85, 0.6)
 # ahora, en las 370 tomas y fotos: unas tortugas como «primer baile» 0,65 y un señor bailando solo 0,68; lo bueno (vals
 # con el papa, bendicion, abrazos, brindis, pastel) de 0,71 a 0,99
 CLAVE_MIN = 0.70
+# (7-dic, MEDIDO en la boda del 28-nov) «entrada» con 0,70 marcaba 74 archivos (cualquier foto de la novia caminando);
+# desde 0,85 quedan 30 y el tramo más denso es la entrada de verdad (analizar_material.UNICOS deja solo ese)
+CLAVE_MIN_POR = {"entrada": 0.85}
 # (etiqueta, frase para CLIP). Las de etiqueta None compiten pero no marcan (lo de todos los dias de un evento)
 FRASES = (
     ("beso", "a photo of a bride and groom kissing"),
@@ -63,6 +69,21 @@ FRASES = (
     ("llanto", "a photo of a person crying with emotion"),
     ("abrazo", "a photo of two people hugging emotionally"),
     ("bendicion", "a photo of a priest blessing a couple at the altar"),
+    # (7-dic, la persona: «en el análisis de las tomas debes saber qué es cada momento para armar la historia») lo que
+    # pasa en una boda y unos XV en Guatemala, en el orden del día (build_trailers.EN_VIVO_CLAVE_ORDEN)
+    ("entrada", "a photo of a bride walking down the church aisle on her father's arm"),
+    ("arras", "a close-up photo of a groom pouring gold coins into the bride's hands"),
+    ("lazo", "a photo of a bride and groom kneeling at the altar with a rosary lasso over their shoulders"),
+    ("firma", "a photo of a couple signing a marriage certificate at a table"),
+    ("salida", "a photo of newlyweds walking out while guests throw petals, rice or confetti at them"),
+    ("zapatillas", "a photo of a father kneeling and changing the shoes of a girl in a ball gown"),
+    ("corona", "a photo of a girl in a ball gown receiving a tiara crown on her head"),
+    ("muneca", "a photo of a girl in a ball gown holding a doll"),
+    ("velas", "a photo of a girl in a ball gown with family members holding lit candles"),
+    ("sorpresa", "a photo of a group of young people performing a choreographed dance on the dance floor"),
+    ("ramo", "a photo of a bride tossing her bouquet to a group of single women"),
+    ("liga", "a photo of a groom removing the garter from the bride's leg"),
+    ("hora loca", "a photo of a crazy party with people in funny hats, masks, wigs and glow sticks"),
     (None, "a photo of a ball gown dress hanging"),
     (None, "a photo of a girl in a ball gown posing for the camera"),
     (None, "a photo of a girl in a ball gown walking or standing"),
@@ -90,6 +111,25 @@ GENTE_SI = ("a photo of people at a wedding or party", "a photo of a bride", "a 
 GENTE_NO = ("a photo of empty chairs", "a photo of decorations without people", "a photo of a dress hanging",
             "a photo of a sign or a picture frame", "a photo of a cake or a table without people",
             "a photo of plants, flowers or a garden without people", "a photo of an empty room or venue")
+# (7-dic, la persona viendo las vistas previas de las plantillas automáticas: «hay tomas incoherentes, debes analizarlo
+# bien») FESTEJADA: cuánto de cada cuadro es de la festejada / los novios (CLIP, suave contra lo que no lo es). MEDIDO
+# en 29 tramos de la boda del 28-nov vistos a ojo: los 15 de los novios (firmando, en el altar, el beso, la bendición,
+# cortando el pastel, la novia arreglándose) 0,55-0,99; los 14 sin ellos (el paje, la planta del árbol, la señora al
+# teléfono, la mesa de regalos, testigos firmando, invitadas de espaldas) 0,00-0,48. Con «los novios firmando» en las de
+# sí, los testigos firmando salían de ella (0,8-1,0): por eso la firma va como «el novio firmando junto a la novia de
+# velo». El «prota» del archivo (por caras) fallaba: el beso con velo no era de ella. En res["festejada"], 0-1 por
+# cuadro; FESTEJADA_V sube si cambian las frases (se recalcula con la huella guardada)
+FESTEJADA_SI = ("a photo of a bride in a white wedding dress", "a photo of the bride and groom together",
+                "a photo of a groom next to his bride", "a photo of a quinceanera girl in a ball gown",
+                "a photo of a bride and groom cutting their wedding cake", "a photo of a bride with a veil",
+                "a photo of a groom signing next to his bride in a white veil")
+FESTEJADA_NO = ("a photo of wedding guests sitting at tables", "a photo of a woman talking on a telephone",
+                "a photo of guests standing and chatting", "a photo of a table with objects and decorations",
+                "a photo of trees and a path outdoors", "a photo of a little boy in a suit",
+                "a photo of an older woman", "a photo of a wedding guest in an elegant dress",
+                "a photo of a plant in a pot", "a photo of a building from above",
+                "a photo of a guest signing a document", "a photo of a woman in a black dress seen from behind")
+FESTEJADA_V = 1
 # (1.9.28) CALIDAD con SigLIP 2 (como CLIP-IQA: cada cuadro contra pares de frases buena / mala; DOVER, que lo hace con
 # una red propia, tiene licencia solo para uso no comercial): 0-1 por cuadro en res["cal"]
 CALIDAD = (("a sharp, in focus, high quality photo", "a blurry, out of focus, low quality photo"),
@@ -164,10 +204,20 @@ def falta(d):
     x = d.get("ia_tomas") or {}
     if d.get("error"):
         return False
+    # (8-dic, VISTO en la boda del 27-nov: un video de 0,1 s «faltaba» en CADA armado, y por él se cargaba CLIP ~9 s y
+    # se llenaba la tarjeta justo antes de DaVinci) un video sin cuadros que mirar (_cuadros: dur <= 0,5 s) no falta
+    if d.get("tipo") != "foto" and float(d.get("dur") or 0.0) <= 0.5:
+        return False
     if x.get("v") != VERSION:
         return True
     # (1.9.28) sin «gente» (de CLIP) o mirado sin SigLIP 2 y ahora esta: se vuelve a mirar
     if "gente" not in x and con_clip():
+        return True
+    if x.get("festejada_v") != FESTEJADA_V and con_clip():   # (7-dic) con su huella (_refestejada) o mirándola
+        return True
+    # (2-dic, VISTO al rearmar la boda 14-nov: sus huellas ya no estaban en huellas_tomas.json y variar_por_imagen no
+    # podía ver que el vestido colgado salía 9 veces) mirado, pero sin su huella guardada: se vuelve a mirar
+    if con_clip() and d.get("ruta") and not _tiene_huella(d["ruta"]):
         return True
     return not x.get("sig") and os.environ.get("TRAILER_SIGLIP") != "0" and _siglip_snapshot() is not None         and con_clip()
 
@@ -229,6 +279,8 @@ def _arrancar_ya(log=None):
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
                               "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
                              + (["--cpu"] if CLIP_CPU else []) + (["--siglip", sig] if sig else [])
+                             # (3-dic) sin NVIDIA: la huella por ONNX Runtime (DirectML o el procesador), aqui el .onnx
+                             + ["--onnx", os.path.join(__import__("ia_propia").CARPETA, "onnx")]
                              + (["--wavlm", wav] if wav else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
@@ -248,6 +300,7 @@ def _arrancar_ya(log=None):
         listo = json.loads(r.get("linea") or "{}")
         ok = listo.get("listo")
         _m["siglip"] = bool(listo.get("siglip"))
+        _m["onnx"] = listo.get("onnx")                      # (3-dic) DmlExecutionProvider / CPUExecutionProvider
     except ValueError:
         ok = False
     if not ok:
@@ -296,17 +349,35 @@ def apagar(esperar=True):
         threading.Thread(target=fin, daemon=True, name="ia_tomas_apagar").start()
 
 
-def _pedir(carga):
-    with _candado:
+def _pedir(carga, limite_s=300.0):
+    # (8-dic) con tope, como ia_local._pedir: un motor que no contesta ya no deja el armado parado para siempre
+    if not _candado.acquire(timeout=limite_s):
+        return None
+    try:
         p = _m["proc"]
         if p is None or p.poll() is not None:
             return None
         try:
             p.stdin.write(json.dumps(carga) + "\n")
             p.stdin.flush()
-            r = json.loads(p.stdout.readline() or "{}")
+            res = {}
+            h = threading.Thread(target=lambda: res.update(linea=p.stdout.readline()), daemon=True)
+            h.start()
+            h.join(limite_s)
+            if h.is_alive():                      # colgado: se apaga; dos veces = sin él el resto del armado
+                try:
+                    p.kill()
+                except OSError:
+                    pass
+                _m["proc"] = None
+                _m["colgados"] = _m.get("colgados", 0) + 1
+                _m["probado"] = time.time() if _m["colgados"] < 2 else float("inf")
+                return None
+            r = json.loads(res.get("linea") or "{}")
         except Exception:
             return None
+    finally:
+        _candado.release()
     return None if r.get("error") else r
 
 
@@ -322,6 +393,24 @@ def _textos_gente():
             return None
         _m["gente"] = _vectores(r["emb"])
     return _m["gente"]
+
+
+def _textos_festejada():
+    if _m.get("festejada") is None:
+        r = _pedir({"textos": list(FESTEJADA_SI) + list(FESTEJADA_NO)})
+        if not r:
+            return None
+        _m["festejada"] = _vectores(r["emb"])
+    return _m["festejada"]
+
+
+def festejada_de(hs):
+    """0-1 por huella de CLIP: cuánto es de la festejada / los novios (contra invitados, cosas, plantas, el lugar)."""
+    t = _textos_festejada()
+    if t is None or hs is None:
+        return None
+    pr = _suave(hs @ t.T)
+    return pr[:, :len(FESTEJADA_SI)].sum(axis=1)
 
 
 def gente_de(hs):
@@ -394,12 +483,12 @@ def _suave(p, logit=100.0):
 def _emo_sesion():
     with _candado:
         if "s" not in _emo_ses:
-            import onnxruntime as ort
-            op = ort.SessionOptions()
-            op.log_severity_level = 3
-            op.intra_op_num_threads = 1
-            _emo_ses["s"] = ort.InferenceSession(_modelo(EMO_MODELO), op, providers=["CPUExecutionProvider"])
+            import rendimiento
+            _emo_ses["s"] = rendimiento.sesion_onnx(_modelo(EMO_MODELO), 1, HILOS)     # (4-dic) DirectML si rinde
         return _emo_ses["s"]
+
+
+EMO_CARA_MIN = 0.04             # (3-dic) alto mínimo de la cara (parte del cuadro) para medir su emoción
 
 
 def emocion_de(img):
@@ -416,7 +505,9 @@ def emocion_de(img):
         m = 0.12 * max(cw, ch)
         x0, y0 = max(0, int(x - m)), max(0, int(y - m))
         x1, y1 = min(w, int(x + cw + m)), min(h, int(y + ch + m))
-        if x1 - x0 < 24 or y1 - y0 < 24:
+        # (3-dic, MEDIDO en la boda 14-nov: emoción 0,98-1,00 en tomas de invitados lejos y en una foto impresa sobre
+        # la mesa) caras de menos del EMO_CARA_MIN del alto no dicen nada: fuera
+        if x1 - x0 < 24 or y1 - y0 < 24 or ch < EMO_CARA_MIN * h:
             continue
         c = np.asarray(Image.fromarray(img[y0:y1, x0:x1]).resize((224, 224), Image.BILINEAR), np.float32) / 255.0
         c = (c - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)
@@ -523,9 +614,45 @@ def leer_huellas():
     return out
 
 
+class _CandadoArchivo:
+    """(3-dic) Candado ENTRE PROCESOS para huellas_tomas.json. VISTO en la boda 14-nov: el preanálisis (ventana) y el
+    armado (otro proceso) guardaban a la vez: cada uno leía, agregaba lo suyo y escribía, y el último borraba lo del otro
+    (64 de 87 tomas sin huella: sin ellas no hay variedad por imagen ni se ve el piso). Un archivo .lock creado en
+    exclusiva; uno de más de 60 s es de un proceso que murió."""
+    def __init__(self, ruta, espera=20.0):
+        self.ruta, self.espera, self.fd = ruta + ".lock", espera, None
+
+    def __enter__(self):
+        fin = time.time() + self.espera
+        while True:
+            try:
+                self.fd = os.open(self.ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - os.path.getmtime(self.ruta) > 60:
+                        os.remove(self.ruta)
+                        continue
+                except OSError:
+                    pass
+                if time.time() > fin:
+                    return self                  # no se espera para siempre: se guarda igual
+                time.sleep(0.1)
+            except OSError:
+                return self
+
+    def __exit__(self, *a):
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+                os.remove(self.ruta)
+            except OSError:
+                pass
+
+
 def _guardar_huellas(nuevas):
     import numpy as np
-    with _candado_huellas:
+    with _candado_huellas, _CandadoArchivo(_huellas_ruta()):
         try:
             with open(_huellas_ruta(), encoding="utf-8") as f:
                 j = json.load(f)
@@ -546,6 +673,28 @@ def _guardar_huellas(nuevas):
 
 def _clave(ruta):
     return "%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
+
+
+_CLAVES_HUELLAS = {"mtime": None, "claves": frozenset()}
+
+
+def _tiene_huella(ruta):
+    """(2-dic) ¿Está la huella de CLIP de este archivo en huellas_tomas.json? (las claves se leen una vez por cambio)."""
+    try:
+        mt = os.path.getmtime(_huellas_ruta())
+    except OSError:
+        return False
+    if _CLAVES_HUELLAS["mtime"] != mt:
+        try:
+            with open(_huellas_ruta(), encoding="utf-8") as f:
+                _CLAVES_HUELLAS["claves"] = frozenset((json.load(f).get("h") or {}).keys())
+        except Exception:
+            _CLAVES_HUELLAS["claves"] = frozenset()
+        _CLAVES_HUELLAS["mtime"] = mt
+    try:
+        return _clave(ruta) in _CLAVES_HUELLAS["claves"]
+    except OSError:
+        return True                              # no se puede leer el archivo: no se pide otra vez
 
 
 # ----------------------------------------------------------------------------------------------- el analisis
@@ -584,22 +733,118 @@ def mirar(d, clip=True, emo=True):
             g = gente_de(hs)
             if g is not None:
                 res["gente"] = [round(float(x), 3) for x in g]
+            f = festejada_de(hs)
+            if f is not None:
+                res["festejada"] = [round(float(x), 3) for x in f]
+                res["festejada_v"] = FESTEJADA_V
             txt, mom = _textos()
             if txt is not None:
                 pr = _suave(hs @ txt.T)
                 for j, (t, _) in enumerate(cuadros):
                     k = int(np.argmax(pr[j]))
-                    if FRASES[k][0] and pr[j, k] >= CLAVE_MIN:
+                    if FRASES[k][0] and pr[j, k] >= max(CLAVE_MIN, CLAVE_MIN_POR.get(FRASES[k][0], 0.0)):
                         res["clave"].append([t, FRASES[k][0], round(float(pr[j, k]), 2)])
                 pm = _suave(hs @ mom.T).mean(axis=0)
                 res["mom"] = {MOMENTOS[k][0]: round(float(pm[k]), 3) for k in range(len(MOMENTOS))}
     return res, (None if hs is None else ([t for t, _ in cuadros], hs))
 
 
+def claves_de(ts, hs):
+    """[[t, clave, prob]] de los momentos clave de unas huellas de CLIP (las frases de hoy)."""
+    import numpy as np
+    txt, _mom = _textos()
+    if txt is None:
+        return None
+    pr = _suave(hs @ txt.T)
+    out = []
+    for j, t in enumerate(ts):
+        k = int(np.argmax(pr[j]))
+        if FRASES[k][0] and pr[j, k] >= max(CLAVE_MIN, CLAVE_MIN_POR.get(FRASES[k][0], 0.0)):
+            out.append([t, FRASES[k][0], round(float(pr[j, k]), 2)])
+    return out
+
+
+def _reclaves(tomas, log=print):
+    """(7-dic) Las tomas miradas con una VERSION que solo difiere en las frases (VERSION_SOLO_FRASES) y con su huella
+    guardada: los momentos clave se recalculan con esa huella (segundos) en vez de volver a mirar cada video (minutos).
+    Devuelve cuántas quedaron al día."""
+    viejas = [d for d in tomas if (d.get("ia_tomas") or {}).get("v") in VERSION_SOLO_FRASES and d.get("ruta")]
+    if not viejas or not con_clip():
+        return 0
+    hs_todas = leer_huellas()
+    con_h = []
+    for d in viejas:
+        try:
+            h = hs_todas.get(_clave(d["ruta"]))
+        except OSError:
+            h = None
+        if h is not None and len(h[0]) == len(h[1]):
+            con_h.append((d, h))
+    if not con_h or not _arrancar(log):
+        return 0
+    n = 0
+    for d, (ts, hs) in con_h:
+        rutas.revisar_parada()
+        cl = claves_de(ts, hs)
+        if cl is None:
+            break
+        d["ia_tomas"] = dict(d["ia_tomas"], v=VERSION, clave=cl)
+        d["ia_tomas"].pop("clave_fuera", None)
+        n += 1
+    if n:
+        log("IA de las tomas: momentos de boda y XV puestos al día en %d archivos (con su huella, sin volver a mirar)." % n)
+    return n
+
+
+def _refestejada(tomas, log=print):
+    """(7-dic) Las tomas ya miradas (VERSION de hoy) sin «festejada» y con su huella guardada: se calcula con esa huella
+    (segundos) en vez de volver a mirar cada video. Devuelve cuántas quedaron al día."""
+    import numpy as np
+    sin = [d for d in tomas if (d.get("ia_tomas") or {}).get("v") == VERSION
+           and d["ia_tomas"].get("festejada_v") != FESTEJADA_V and d.get("ruta")]
+    if not sin or not con_clip():
+        return 0
+    hs_todas = leer_huellas()
+    con_h = []
+    for d in sin:
+        try:
+            h = hs_todas.get(_clave(d["ruta"]))
+        except OSError:
+            h = None
+        if h is not None and len(h[0]) == len(h[1]) and len(h[0]):
+            con_h.append((d, h))
+    if not con_h or not _arrancar(log):
+        return 0
+    n = 0
+    for d, (_ts, hs) in con_h:
+        rutas.revisar_parada()
+        f = festejada_de(np.asarray(hs, dtype=np.float32))
+        if f is None:
+            break
+        d["ia_tomas"] = dict(d["ia_tomas"], festejada=[round(float(x), 3) for x in f], festejada_v=FESTEJADA_V)
+        n += 1
+    if n:
+        log("IA de las tomas: dónde salen la festejada / los novios, en %d archivos (con su huella, sin volver a mirar)."
+            % n)
+    return n
+
+
 def analizar(tomas, log=print):
     """tomas: items del cache (con ruta, tipo, dur). Mira las que faltan y deja d["ia_tomas"] en cada una."""
     if not disponible():
         return 0
+    try:                                     # (7-dic) solo cambiaron las frases: con la huella guardada, sin volver a mirar
+        _reclaves([d for d in tomas if falta(d)], log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: los momentos nuevos se miran de nuevo toma por toma (%s)" % ex)
+    try:                                     # (7-dic) dónde sale la festejada: también con la huella guardada
+        _refestejada([d for d in tomas if falta(d)], log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: la festejada se mira de nuevo toma por toma (%s)" % ex)
     faltan = [d for d in tomas if falta(d)]
     if not faltan:
         return 0
@@ -607,11 +852,17 @@ def analizar(tomas, log=print):
     emo = con_emocion()
     if not clip and not emo:
         return 0
+    global PASO, MAX_CUADROS
+    if clip and CLIP_CPU and _m.get("onnx") == "DmlExecutionProvider":
+        # (4-dic) el liviano miraba un cuadro cada 8 s porque CLIP iba en el procesador (~0,7 s por cuadro); con DirectML
+        # va en la tarjeta (0,04 s): lo mismo que el liviano con NVIDIA
+        PASO, MAX_CUADROS = min(PASO, 4.0), max(MAX_CUADROS, 120)
     t0 = dicho = time.time()
     nv = sum(1 for d in faltan if d.get("tipo") != "foto")
-    log("IA de las tomas: %s en %d videos y %d fotos…" % (
+    donde = {"DmlExecutionProvider": " con la tarjeta (DirectML)", "CPUExecutionProvider": " en el procesador (ONNX)"}
+    log("IA de las tomas: %s en %d videos y %d fotos%s…" % (
         " y ".join(x for x, s in (("belleza y momentos clave (CLIP)", clip), ("emoción en las caras", emo)) if s),
-        nv, len(faltan) - nv))
+        nv, len(faltan) - nv, donde.get(_m.get("onnx"), "") if clip else ""))
     huellas, hechos = {}, 0
 
     def uno(d):

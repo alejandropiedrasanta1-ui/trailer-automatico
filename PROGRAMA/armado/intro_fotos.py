@@ -1,0 +1,1206 @@
+# -*- coding: utf-8 -*-
+"""intro_fotos.py - Las intros de fotos «de composición» de los videos HORIZONTALES (9-dic).
+
+(9-dic, la persona pidió 10 propuestas en video y luego: «en la página de Horizontal abajo deja un icono de ver más y
+metes estas intros, y la que seleccione le aplicas la intro; esto aplica para todos los horizontales») Las intros de
+siempre (zoom, destello, b/n, rampas) son 8 fotos sueltas con un efecto cada una. Estas juntan varias fotos en pantalla
+(polaroids, mosaico, abanico…): no caben en 8 clips, así que la intro se HACE aquí con las 8 fotos del evento como UN
+clip (OpenCV + ffmpeg, 1920x1080) con su SFX ya mezclado, y el armado la pone ENCIMA de las 8 fotos de la línea (que
+siguen debajo, con el mismo largo: nada del plan cambia).
+
+Duran 40 u 80 cuadros a 24 c/s: la música de la intro (01 INTRO.mp3, 144 por minuto) trae un golpe a 1,7 s y otro mayor
+a 3,35 s, así que el final de la intro cae en uno de los dos sin tocar la música. Con otro largo (el de 1 min con la
+canción de la persona, 2,06 s) la misma animación se estira o se aprieta.
+
+    ESTILOS / ORDEN            las 10 (clave -> nombre, cuadros, texto)
+    es(clave) · cortes(clave)  ¿es una de estas? · lo que dura cada una de las 8 fotos en la línea (suman sus cuadros)
+    hacer(clave, fotos, fps, n, log, texto=(título, línea))   -> {"video", "sfx", "destello", "cuadros"} (guardado:
+                               no se rehace); texto = el caption de apertura, dentro del clip (texto_apertura)
+    poner(resolve, tl, mp, carpeta_mp, hecho, ini_f, log)   el clip en la pista INTRO FOTOS y el destello en LUZ
+
+Nada pesado al importar (lo carga la ventana para la lista): numpy y cv2 entran al hacer el clip.
+"""
+import glob
+import hashlib
+import math
+import os
+import subprocess
+import wave
+
+import rutas
+
+W, H, SR = 1920, 1080, 48000
+PISTA = "INTRO FOTOS"
+PISTA_SFX = "INTRO SFX"
+SFX_COLA_S = 2.6                       # lo que suena el SFX después del impacto (con 40 cuadros = lo que dura la rampa)
+DESTELLO_F = 12                        # cuadros del destello blanco con que entra el video
+VERSION = 1                            # al cambiar una animación, sube: rehace los clips guardados
+
+ESTILOS = {
+    "rafaga": {"nombre": "Ráfaga", "cuadros": 40, "corto": "Disparos de cámara",
+               "texto": "Cada foto es un disparo: flash, golpe de zoom y un visor que enfoca; se acelera hasta el video."},
+    "polaroids": {"nombre": "Polaroids", "cuadros": 80, "corto": "Caen sobre la mesa",
+                  "texto": "Las fotos caen una a una sobre la mesa y la última se acerca hasta llenar la pantalla."},
+    "tira": {"nombre": "Película", "cuadros": 40, "corto": "Tira de cine en sepia",
+             "texto": "Una tira de cine en sepia avanza de foto en foto y la última se abre hacia el video a color."},
+    "mosaico": {"nombre": "Mosaico", "cuadros": 80, "corto": "Un mural que se arma",
+                "texto": "Las 8 fotos entran de los lados hasta armar un mural y la cámara se mete en él."},
+    "muro": {"nombre": "Muro", "cuadros": 80, "corto": "Columnas que suben y bajan",
+             "texto": "Columnas de fotos inclinadas que suben y bajan a saltos con la música; al final la cámara se mete."},
+    "luz": {"nombre": "Luz suave", "cuadros": 80, "corto": "Fundidos con luz cálida",
+            "texto": "Las fotos se funden una en otra con movimiento lento y una luz cálida que cruza."},
+    "glitch": {"nombre": "Glitch", "cuadros": 40, "corto": "Colores partidos, de fiesta",
+               "texto": "Cortes rápidos con los colores partidos, franjas corridas y golpe de zoom."},
+    "giro": {"nombre": "Giro", "cuadros": 40, "corto": "Cada foto entra girando",
+             "texto": "Cada foto entra girando sobre la anterior, con estela."},
+    "abanico": {"nombre": "Abanico", "cuadros": 80, "corto": "Se abren como cartas",
+                "texto": "Las fotos salen de un mazo y se abren en abanico; el mazo se cierra y entra el video."},
+    "vuelo": {"nombre": "Vuelo", "cuadros": 80, "corto": "La cámara vuela entre fotos",
+              "texto": "La cámara vuela hacia adelante entre fotos que flotan con luces de fondo; la última llena la pantalla."},
+}
+ORDEN = list(ESTILOS)
+_CORTES = {"rafaga": [9, 7, 6, 5, 4, 4, 3, 2]}
+
+
+def es(clave):
+    return str(clave or "").lower() in ESTILOS
+
+
+def nombre(clave):
+    return ESTILOS[clave]["nombre"]
+
+
+def cortes(clave):
+    """Lo que dura en la línea cada una de las 8 fotos que quedan debajo del clip (suman los cuadros de la intro)."""
+    return list(_CORTES.get(clave) or [ESTILOS[clave]["cuadros"] // 8] * 8)
+
+
+# En qué cuadro de la animación empieza a entrar cada una de las 8 fotos: al armar, cada entrada se lleva al cuadro
+# donde empieza SU foto en la línea (en las horizontales automáticas, cada 2 golpes de la canción: automaticas.py).
+_INICIOS = {"rafaga": [0, 9, 16, 22, 27, 31, 35, 38], "polaroids": [9 * k for k in range(8)],
+            "tira": [5 * k for k in range(8)], "mosaico": [7.5 * k for k in range(8)],
+            "muro": [10 * k for k in range(8)], "luz": [10 * k for k in range(8)],
+            "glitch": [5 * k for k in range(8)], "giro": [5 * k for k in range(8)],
+            "abanico": [8 * k for k in range(8)], "vuelo": [10 * k for k in range(8)]}
+# Si la primera foto dura mucho más que las otras (la apertura con el título): «antes» = la animación espera quieta y
+# arranca a su paso justo antes de la segunda; «despues» = arranca ya y espera con la primera foto puesta.
+_ESPERA = {"polaroids": "antes", "mosaico": "antes", "abanico": "antes", "tira": "antes",
+           "rafaga": "despues", "glitch": "despues", "giro": "despues", "vuelo": "despues", "muro": "despues"}
+
+
+def _nudos(clave, n, marcas=None):
+    """(cuadros del clip, cuadros de la animación): por dónde pasa el tiempo de la animación en cada cuadro del clip.
+    marcas: los 9 bordes de las 8 fotos en el clip (0 … n); sin ellas, la animación entera estirada pareja."""
+    N = float(ESTILOS[clave]["cuadros"])
+    if not marcas or len(marcas) != 9 or any(b - a < 1 for a, b in zip(marcas, marcas[1:])):
+        return [0.0, float(n)], [0.0, N]
+    sal = [float(m) for m in marcas]
+    ani = [float(a) for a in _INICIOS[clave]] + [N]
+    pasos = sorted(b - a for a, b in zip(sal[1:-1], sal[2:]))
+    med = pasos[len(pasos) // 2] if pasos else 0.0
+    espera = _ESPERA.get(clave)
+    if espera and med > 0 and sal[1] - sal[0] > 1.5 * med:
+        if espera == "antes":
+            sal, ani = [sal[0], sal[1] - med] + sal[1:], [ani[0], ani[0]] + ani[1:]
+        else:
+            sal, ani = [sal[0], sal[0] + med] + sal[1:], [ani[0], ani[1] - 0.01] + ani[1:]
+    return sal, ani
+
+
+def _a_clip(c, sal, ani):
+    """El cuadro del clip donde cae el cuadro `c` de la animación (para los sonidos)."""
+    for k in range(len(ani) - 2, -1, -1):
+        if ani[k + 1] > ani[k] and c >= ani[k]:
+            return sal[k] + (min(c, ani[k + 1]) - ani[k]) * (sal[k + 1] - sal[k]) / (ani[k + 1] - ani[k])
+    return sal[0]
+
+
+def carpeta():
+    d = os.path.join(rutas.DATOS, "intros_fotos")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _audios():
+    """Las carpetas de audio con licencia. (9-dic, la persona con la 1.9.103 instalada: «los ejemplos no están») En
+    Windows instalado rutas.AUDIO es DATOS/audio y ahí solo llegan los archivos SUELTOS (rutas.guardar_protegidos):
+    las subcarpetas INTROS y SFX se quedan en recursos/audio del programa, así que se mira en las dos."""
+    out = []
+    for d in (rutas.AUDIO, os.path.join(rutas.RECURSOS, "audio")):
+        if os.path.isdir(d) and os.path.normcase(d) not in [os.path.normcase(x) for x in out]:
+            out.append(d)
+    return out
+
+
+def muestra(clave):
+    """(video de ejemplo o None, miniatura o None) para la ventana («Ver más»)."""
+    # con SFX de la biblioteca: fuera de git. (9-dic) Si está en las dos carpetas, el más NUEVO: en esta PC quedó en
+    # DATOS/audio/INTROS una copia vieja (sin caption) que le ganaba a la que trae el programa
+    hay = [v for v in (os.path.join(d, "INTROS", clave + ".mp4") for d in _audios()) if os.path.isfile(v)]
+    v = max(hay, key=os.path.getmtime) if hay else None
+    m = os.path.join(rutas.RECURSOS, "intros_fotos", clave + ".jpg")
+    return v, (m if os.path.isfile(m) else None)
+
+
+# ------------------------------------------------------------------ curvas
+def c01(x):
+    return 0.0 if x < 0 else (1.0 if x > 1 else float(x))
+
+
+def eo(x):
+    return 1 - (1 - c01(x)) ** 3
+
+
+def ei(x):
+    return c01(x) ** 3
+
+
+def eio(x):
+    x = c01(x)
+    return x * x * (3 - 2 * x)
+
+
+def eio3(x):
+    x = c01(x)
+    return 4 * x ** 3 if x < 0.5 else 1 - 4 * (1 - x) ** 3
+
+
+def eio5(x):
+    x = c01(x)
+    return 16 * x ** 5 if x < 0.5 else 1 - 16 * (1 - x) ** 5
+
+
+# ------------------------------------------------------------------ imagen (numpy y cv2, al usarse)
+class _Lienzo:
+    """Lo que comparten las 10: leer y recortar fotos, mover capas, tarjetas con sombra, viñeta y grano."""
+
+    def __init__(self):
+        import cv2
+        import numpy as np
+        self.cv2, self.np = cv2, np
+        self.rng = np.random.default_rng(9)
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        r = np.sqrt(((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / math.sqrt(2)
+        self.vin = np.clip((r - 0.35) / 0.65, 0, 1) ** 2
+
+    def leer(self, ruta, tope=2600):
+        cv2, np = self.cv2, self.np
+        im = cv2.imdecode(np.fromfile(ruta, np.uint8), cv2.IMREAD_COLOR)        # ya derecha (EXIF)
+        if im is None:
+            raise ValueError("no se pudo leer %s" % os.path.basename(ruta))
+        h, w = im.shape[:2]
+        if max(h, w) > tope:
+            s = tope / float(max(h, w))
+            im = cv2.resize(im, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+        return im.astype(np.float32) / 255.0
+
+    def cubrir(self, im, w, h, ax=0.5, ay=0.5, nitidez=0.6):
+        cv2, np = self.cv2, self.np
+        ih, iw = im.shape[:2]
+        s = max(w / iw, h / ih)
+        nw, nh = int(math.ceil(iw * s)), int(math.ceil(ih * s))
+        g = cv2.resize(im, (nw, nh), interpolation=cv2.INTER_LANCZOS4 if s > 1 else cv2.INTER_AREA)
+        if nitidez and s > 1.4:                     # foto chica agrandada: un poco de nitidez
+            g = np.clip(g + nitidez * (g - cv2.GaussianBlur(g, (0, 0), s * 0.5)), 0, 1)
+        x, y = int(round((nw - w) * ax)), int(round((nh - h) * ay))
+        return np.ascontiguousarray(g[y:y + h, x:x + w])
+
+    def afin(self, im, cx, cy, s=1.0, ang=0.0, tam=(W, H), reflejo=False):
+        cv2 = self.cv2
+        ih, iw = im.shape[:2]
+        M = cv2.getRotationMatrix2D((iw / 2.0, ih / 2.0), ang, s)
+        M[0, 2] += cx - iw / 2.0
+        M[1, 2] += cy - ih / 2.0
+        return cv2.warpAffine(im, M, tam, flags=cv2.INTER_LINEAR,
+                              borderMode=cv2.BORDER_REFLECT if reflejo else cv2.BORDER_CONSTANT)
+
+    def capa(self, img, im, cx, cy, s=1.0, ang=0.0, a=1.0, luz=1.0):
+        """Pone la capa RGBA `im` (premultiplicada) sobre `img` EN SU SITIO, centrada en (cx, cy), escalada y girada.
+        Solo calcula el rectángulo que ocupa (una tarjeta chica no cuesta un cuadro entero: el abanico tardaba 8 min)."""
+        cv2 = self.cv2
+        ih, iw = im.shape[:2]
+        r = math.radians(ang)
+        co, si = abs(math.cos(r)), abs(math.sin(r))
+        bw, bh = (iw * co + ih * si) * s / 2.0 + 2, (iw * si + ih * co) * s / 2.0 + 2
+        x0, y0 = max(0, int(math.floor(cx - bw))), max(0, int(math.floor(cy - bh)))
+        x1, y1 = min(img.shape[1], int(math.ceil(cx + bw))), min(img.shape[0], int(math.ceil(cy + bh)))
+        if x1 <= x0 or y1 <= y0 or a <= 0:
+            return img
+        M = cv2.getRotationMatrix2D((iw / 2.0, ih / 2.0), ang, s)
+        M[0, 2] += cx - iw / 2.0 - x0
+        M[1, 2] += cy - ih / 2.0 - y0
+        t = cv2.warpAffine(im, M, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        zona = img[y0:y1, x0:x1]
+        zona *= 1 - t[..., 3:4] * a
+        zona += t[..., :3] * (a * luz)
+        return img
+
+    @staticmethod
+    def sobre(fondo, capa, a=1.0):
+        al = capa[..., 3:4] * a                     # capa RGBA premultiplicada
+        return fondo * (1 - al) + capa[..., :3] * a
+
+    def tarjeta(self, foto, borde=12, abajo=0, papel=(0.96, 0.97, 0.97), margen=6):
+        np = self.np
+        h, w = foto.shape[:2]
+        c = np.zeros((h + 2 * borde + abajo + 2 * margen, w + 2 * borde + 2 * margen, 4), np.float32)
+        c[margen:-margen, margen:-margen, :3] = papel
+        c[margen:-margen, margen:-margen, 3] = 1
+        c[margen + borde:margen + borde + h, margen + borde:margen + borde + w, :3] = foto
+        return c
+
+    def sombra(self, card, sigma=18, fuerza=0.55, pad=50):
+        cv2, np = self.cv2, self.np
+        a = cv2.copyMakeBorder(card[..., 3], pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+        s = np.zeros(a.shape + (4,), np.float32)
+        s[..., 3] = cv2.GaussianBlur(a, (0, 0), sigma) * fuerza
+        return s
+
+    @staticmethod
+    def pegar(img, tile, x, y, brillo=1.0):
+        x, y = int(round(x)), int(round(y))
+        th, tw = tile.shape[:2]
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(img.shape[1], x + tw), min(img.shape[0], y + th)
+        if x1 > x0 and y1 > y0:
+            img[y0:y1, x0:x1] = tile[y0 - y:y1 - y, x0 - x:x1 - x] * brillo
+
+    def acabado(self, img, grano=0.012, vin=0.22):
+        img = img * (1 - vin * self.vin)[..., None]
+        if grano:
+            img = img + self.rng.standard_normal((H, W, 1), dtype=self.np.float32) * grano
+        return img
+
+
+# Cada estilo: f(L, fotos) -> dict(N, cuadro(f), S, obt, [post]); sus sonidos, en _sonidos().
+# cuadro(f) da la imagen (float, BGR) del cuadro f (0..N, con decimales: de ahí la estela). El final de todas se aclara
+# hacia el blanco: el video entra con un destello (DESTELLO_F cuadros en la pista LUZ).
+def _rafaga(L, fotos):
+    cv2, np = L.cv2, L.np
+    cor = _CORTES["rafaga"]
+    ini = np.cumsum([0] + cor)
+    N = 40
+    fs = [L.cubrir(f, 2208, 1242) for f in fotos]
+
+    def visor(img, e):
+        m = np.zeros((H, W), np.uint8)
+        a, lado = 90, 80
+        for x, y, dx, dy in ((a, a, 1, 1), (W - a, a, -1, 1), (a, H - a, 1, -1), (W - a, H - a, -1, -1)):
+            cv2.line(m, (x, y), (x + dx * lado, y), 255, 3, cv2.LINE_AA)
+            cv2.line(m, (x, y), (x, y + dy * lado), 255, 3, cv2.LINE_AA)
+        r = int(150 - 60 * e)
+        cv2.rectangle(m, (W // 2 - r, H // 2 - r), (W // 2 + r, H // 2 + r), 255, 2, cv2.LINE_AA)
+        cv2.line(m, (W // 2 - 14, H // 2), (W // 2 + 14, H // 2), 255, 2, cv2.LINE_AA)
+        cv2.line(m, (W // 2, H // 2 - 14), (W // 2, H // 2 + 14), 255, 2, cv2.LINE_AA)
+        k = (m.astype(np.float32) / 255 * 0.8)[..., None]
+        col = np.array([0.55, 0.9, 1.0] if e >= 0.99 else [1, 1, 1], np.float32)
+        return img * (1 - k) + col * k
+
+    def cuadro(f):
+        i = min(7, int(np.searchsorted(ini, f, side="right") - 1))
+        g = f - ini[i]
+        e = eo(g / 3.0)
+        s = (1 / 1.15) * (1.15 - 0.10 * e - 0.004 * g)
+        img = L.afin(fs[i], W / 2, H / 2, s, (1.8 if i % 2 else -1.8) * (1 - e), reflejo=True)
+        return visor(img + 0.8 * math.exp(-g / 1.1), e)
+
+    return dict(N=N, cuadro=cuadro, S=4, obt=0.5)
+
+
+def _mesa(L):
+    cv2, np = L.cv2, L.np
+    g = np.linspace(0, 1, H, dtype=np.float32)[:, None]
+    base = np.zeros((H, W, 3), np.float32)
+    base[:] = np.array([0.075, 0.105, 0.16], np.float32)
+    base *= (1.15 - 0.35 * g)[..., None]
+    r = np.random.default_rng(5)
+    v1 = cv2.resize(r.standard_normal((270, 6)).astype(np.float32), (W, H), interpolation=cv2.INTER_CUBIC)
+    v2 = cv2.resize(r.standard_normal((540, 24)).astype(np.float32), (W, H), interpolation=cv2.INTER_CUBIC)
+    base *= (1 + 0.10 * v1 + 0.05 * v2)[..., None]
+    return np.clip(base * (1 - 0.45 * L.vin)[..., None], 0, 1)
+
+
+def _polaroids(L, fotos):
+    paso, lead, N = 9.0, 6, 80
+    cards = []
+    for f in fotos:
+        c = L.tarjeta(L.cubrir(f, 380, 380, ay=0.3), borde=20, abajo=80)
+        cards.append((c, L.sombra(c)))
+    slots = [(310, 300, -9, 1.0), (1590, 770, 7, 1.0), (730, 800, -5, 1.0), (1250, 290, 6, 1.0),
+             (300, 790, 8, 1.0), (1610, 300, -7, 1.0), (1180, 810, -4, 1.0), (960, 540, 3, 1.32)]
+    hechas = {0: _mesa(L)}
+
+    def poner(img, k, e, a):
+        x, y, ang, sc = slots[k]
+        c, s = cards[k]
+        d = 12 + 60 * (1 - e)
+        esc = sc * (1 + 0.9 * (1 - e))
+        giro = ang + (16 if k % 2 else -16) * (1 - e)
+        img = img.copy()                             # (la base queda guardada: no se pinta encima de ella)
+        L.capa(img, s, x + d, y + d * 1.3, esc, giro, a * (0.5 + 0.5 * e))
+        return L.capa(img, c, x, y - 50 * (1 - e), esc, giro, a)
+
+    def base(n):
+        if n not in hechas:
+            hechas[n] = poner(base(n - 1), n - 1, 1.0, 1.0)
+        return hechas[n]
+
+    def cuadro(f):
+        k = sum(1 for j in range(8) if f >= lead + j * paso)
+        img = base(k)
+        if k < 8:
+            g = (f - (lead + k * paso - 6)) / 6.0
+            if g > 0:
+                img = poner(img, k, eo(g), min(1.0, g * 3))
+        f0 = lead + 7 * paso + 3
+        u = c01((f - f0) / (N - f0))
+        z = (1.04 - 0.04 * f / N) * (1 + 0.62 * ei(u))
+        return L.afin(img, W / 2, H / 2, z, 0, reflejo=True) + 0.6 * u ** 3
+
+    return dict(N=N, cuadro=cuadro, S=6, obt=0.5)
+
+
+def _tira(L, fotos):
+    cv2, np = L.cv2, L.np
+    paso, N = 5.0, 40
+    FW, FH, GAP, MAR = 1120, 630, 48, 70
+    HS = FH + 2 * MAR
+    ancho = GAP + 10 * (FW + GAP)
+    tira = np.zeros((HS, ancho, 4), np.float32)
+    tira[..., :3] = 0.035
+    tira[..., 3] = 1
+    for x in range(20, ancho - 60, 84):
+        for y in (18, HS - 18 - 34):
+            cv2.rectangle(tira, (x, y), (x + 46, y + 34), (0.80, 0.84, 0.86, 1), -1)
+    xc = []
+    for j in range(10):
+        x0 = GAP + j * (FW + GAP)
+        if 1 <= j <= 8:
+            gris = L.cubrir(fotos[j - 1], FW, FH) @ np.array([0.114, 0.587, 0.299], np.float32)
+            gris = np.clip((gris - 0.5) * 1.18 + 0.52, 0, 1)
+            tira[MAR:MAR + FH, x0:x0 + FW, :3] = gris[..., None] * np.array([0.80, 0.93, 1.0], np.float32)
+            xc.append(x0 + FW / 2)
+        else:
+            tira[MAR:MAR + FH, x0:x0 + FW, :3] = 0.07
+    g = np.linspace(0, 1, H, dtype=np.float32)[:, None]
+    fondo = (np.array([0.05, 0.07, 0.10], np.float32) * (1.2 - 0.5 * g)[..., None]) * np.ones((H, W, 3), np.float32)
+
+    def cuadro(f):
+        i = min(6, int(f / paso))
+        u = (f - i * paso) / paso
+        X = xc[i] + (xc[i + 1] - xc[i]) * eio5(u) if f < 7 * paso else xc[7]
+        z = ei((f - 7 * paso) / (N - 7 * paso)) if f > 7 * paso else 0.0
+        M = cv2.getRotationMatrix2D((X, HS / 2.0), -3.0 * (1 - z), 1.0 + (W / FW - 1.0) * z)
+        M[0, 2] += W / 2 - X
+        M[1, 2] += H / 2 - HS / 2.0
+        capa = cv2.warpAffine(tira, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        return L.sobre(fondo, capa) + 0.45 * z ** 3
+
+    def post(img, f):
+        img = img * (1 + 0.035 * math.sin(f * 2.4) + 0.02 * L.rng.standard_normal())
+        for _ in range(2):                           # rayas de película
+            x = int(L.rng.integers(0, W))
+            img[:, x:x + 2] += 0.10
+        return L.acabado(img, 0.02, 0.3)
+
+    return dict(N=N, cuadro=cuadro, S=16, obt=0.7, post=post)
+
+
+def _mosaico(L, fotos):
+    cv2, np = L.cv2, L.np
+    hb, lead, N = 7.5, 5, 80
+    TW, TH = 480, 540
+    tiles = [L.cubrir(f, TW - 8, TH - 8, ay=0.3) for f in fotos]
+    orden = [0, 5, 2, 7, 4, 1, 6, 3]
+    dirs = [(0, -1), (0, 1), (-1, 0), (1, 0), (0, 1), (0, -1), (1, 0), (-1, 0)]
+    mural = np.zeros((H, W, 3), np.float32)
+    mural[:] = 0.02
+    for k in range(8):
+        L.pegar(mural, tiles[k], (k % 4) * TW + 4, (k // 4) * TH + 4)
+    gris = cv2.GaussianBlur(mural, (0, 0), 14)
+    fondo = (0.5 * gris + 0.5 * gris.mean(2, keepdims=True)) * 0.26 + 0.015
+    f_ult = lead + 7 * hb
+
+    def cuadro(f):
+        img = fondo.copy()
+        for j, k in enumerate(orden):
+            g = f - (lead + j * hb - 5)
+            if g <= 0:
+                continue
+            e = eo(g / 5.0)
+            dx, dy = dirs[j]
+            L.pegar(img, tiles[k], (k % 4) * TW + 4 + dx * (1 - e) * 760, (k // 4) * TH + 4 + dy * (1 - e) * 760,
+                    1 + (0.9 * math.exp(-max(0.0, g - 5) / 1.5) if g >= 4 else 0.0))
+        u = c01((f - f_ult - 4) / (N - f_ult - 4))
+        return L.afin(img, W / 2, H / 2, 1.0 + 0.05 * u + 0.5 * ei(u), 0, reflejo=True) + 0.6 * u ** 4
+
+    return dict(N=N, cuadro=cuadro, S=10, obt=0.6)
+
+
+def _muro(L, fotos):
+    np = L.np
+    paso, N = 20.0, 80
+    CW, PH, GAP = 420, 600, 20
+    LOOP = 4 * (PH + GAP)
+    fs = [L.cubrir(f, CW - GAP, PH, ay=0.3) for f in fotos]
+    cols = []
+    for sq in ([0, 4, 1, 5], [2, 6, 3, 7], [5, 0, 7, 2], [1, 3, 4, 6], [6, 2, 0, 5]):
+        c = np.zeros((LOOP, CW, 3), np.float32)
+        c[:] = 0.02
+        for m_, k in enumerate(sq):
+            c[GAP // 2 + m_ * (PH + GAP):GAP // 2 + m_ * (PH + GAP) + PH, GAP // 2:CW - GAP // 2] = fs[k]
+        cols.append(c)
+    AR = np.arange(1400)
+
+    def cuadro(f):
+        saltos = sum(eio3((f - k * paso) / 8.0) for k in range(4))
+        muro = np.empty((1400, 5 * CW, 3), np.float32)
+        for j in range(5):
+            off = (1 if j % 2 == 0 else -1) * (5.0 * f + (PH + GAP) * saltos) + j * 170
+            muro[:, j * CW:(j + 1) * CW] = cols[j][(int(off) + AR) % LOOP]
+        u = c01((f - 3 * paso - 4) / (paso - 4))
+        img = L.afin(muro, W / 2, H / 2, 1.13 * (1 + 0.9 * ei(u)), -7 + 7 * ei(u), reflejo=True)
+        return img * (0.84 + 0.2 * math.exp(-(f % paso) / 2.5)) + 0.55 * u ** 4
+
+    return dict(N=N, cuadro=cuadro, S=10, obt=0.7)
+
+
+def _luces(L):
+    cv2, np = L.cv2, L.np
+    ruta = os.path.join(rutas.RECURSOS, "overlays", "LUZ_CALIDA_H.mp4")
+    fr = []
+    if os.path.isfile(ruta):
+        cap = cv2.VideoCapture(ruta)
+        while len(fr) < 240:
+            ok, im = cap.read()
+            if not ok:
+                break
+            fr.append(cv2.resize(im, (480, 270), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0)
+        cap.release()
+    return fr
+
+
+def _luz(L, fotos):
+    cv2, np = L.cv2, L.np
+    paso, D, N = 10.0, 6.0, 80
+    fs = []
+    for f in fotos:
+        im = L.cubrir(f, 2304, 1296, nitidez=0.35)
+        fs.append(1 - (1 - im) * (1 - 0.32 * cv2.GaussianBlur(im, (0, 0), 22)))      # un velo de luz
+    luces = _luces(L)
+
+    def foto(k, f):
+        v = (f - (k * paso - D)) / (paso + 2 * D)
+        s = (1.04 + 0.09 * v) if k % 2 == 0 else (1.13 - 0.09 * v)
+        return L.afin(fs[k], W / 2 + (40 - 80 * v) * (1 if k % 2 else -1), H / 2, s / 1.2, 0, reflejo=True)
+
+    def cuadro(f):
+        k = min(7, int(f / paso))
+        img = foto(k, f)
+        a = c01((f - ((k + 1) * paso - D / 2)) / D)
+        if a > 0 and k < 7:
+            img = img * (1 - eio(a)) + foto(k + 1, f) * eio(a)
+        if luces:
+            luz = cv2.resize(luces[int(f * 1.5) % len(luces)], (W, H), interpolation=cv2.INTER_LINEAR)
+            img = 1 - (1 - np.clip(img, 0, 1)) * (1 - 0.85 * luz)
+        return img * (1 + 0.05 * math.exp(-(f % paso) / 3.0)) + 0.6 * c01((f - (N - 7)) / 7.0) ** 3
+
+    return dict(N=N, cuadro=cuadro, S=1, obt=0.0, grano=0.01, vin=0.3)
+
+
+def _glitch(L, fotos):
+    np = L.np
+    hb, N = 5.0, 40
+    fs = [L.cubrir(f, 2208, 1242) for f in fotos]
+
+    def glitch(img, gl, semilla):
+        if gl < 0.03:
+            return img
+        r = np.random.default_rng(semilla)
+        d = int(46 * gl)
+        out = img.copy()
+        if d:
+            out[..., 0] = np.roll(img[..., 0], -d, axis=1)
+            out[..., 2] = np.roll(img[..., 2], d, axis=1)
+        for _ in range(7):
+            y, h = int(r.integers(0, H - 20)), int(r.integers(14, 150))
+            out[y:y + h] = np.roll(out[y:y + h], int(r.integers(-200, 200) * gl), axis=1)
+        out[::3] *= 1 - 0.25 * gl
+        return out + 0.22 * gl
+
+    def cuadro(f):
+        i = min(7, int(f / hb))
+        g = f - i * hb
+        s = (1 / 1.15) * (1.16 - 0.10 * eo(g / 2.5) + 0.005 * g)
+        img = L.afin(fs[i], W / 2 + 9 * math.sin(f * 2.1 + i), H / 2 + 7 * math.cos(f * 1.7 + 2 * i), s, 0, reflejo=True)
+        tinte = np.array([1.10, 0.95, 1.06] if i % 2 else [0.97, 1.02, 1.10], np.float32)
+        return glitch(img * tinte, math.exp(-g / 1.0), int(f * 7919)) + 0.5 * c01((f - (N - 3)) / 3.0) ** 2
+
+    return dict(N=N, cuadro=cuadro, S=2, obt=0.5, grano=0.016)
+
+
+def _giro(L, fotos):
+    hb, T, N = 5.0, 3.6, 40
+    fs = [L.cubrir(f, 2400, 1350) for f in fotos]
+
+    def toma(i, f):
+        g = f - i * hb
+        return L.afin(fs[i], W / 2, H / 2, (1 / 1.25) * (1.05 + 0.004 * g), 0.2 * g, reflejo=True)
+
+    def cuadro(f):
+        i = min(7, int(f / hb))
+        g = f - i * hb
+        fin = 0.6 * c01((f - (N - 3)) / 3.0) ** 2
+        if i == 0 or g >= T:
+            img = toma(i, f)
+            if fin:                                  # el último giro saca la foto hacia el video
+                e = eio((f - (N - 3)) / 3.0)
+                img = L.afin(img, W / 2, H / 2, 1 + 0.5 * e, 30 * e, reflejo=True)
+            return img + fin
+        e = eio(g / T)
+        sale = L.afin(toma(i - 1, f), W / 2, H / 2, 1 + 0.75 * e, 46 * e, reflejo=True)
+        entra = L.afin(toma(i, f), W / 2, H / 2, 1 + 0.75 * (1 - e), -46 * (1 - e), reflejo=True)
+        a = eio((g / T - 0.3) / 0.4)
+        return sale * (1 - a) + entra * a + fin
+
+    return dict(N=N, cuadro=cuadro, S=14, obt=0.9)
+
+
+def _abanico(L, fotos):
+    cv2, np = L.cv2, L.np
+    hb, N = 8.0, 80
+    PASO_A, PX, PY, R = 10.5, 960.0, 1770.0, 1190.0
+    cards, fondos = [], []
+    for f in fotos:
+        c = L.tarjeta(L.cubrir(f, 400, 600, ay=0.3), borde=12)
+        # tarjeta y sombra en UNA capa (la sombra corrida abajo a la derecha): la mitad de trabajo por cuadro
+        sm = L.sombra(c, 14, 0.45, 40)
+        sm = cv2.warpAffine(sm, np.float32([[1, 0, 10], [0, 1, 16]]), (sm.shape[1], sm.shape[0]))
+        sm[40:-40, 40:-40] = c + sm[40:-40, 40:-40] * (1 - c[..., 3:4])
+        cards.append(sm)
+        b = cv2.GaussianBlur(L.cubrir(f, 480, 270, nitidez=0), (0, 0), 16)
+        fondos.append(cv2.resize(b, (W, H), interpolation=cv2.INTER_CUBIC) * 0.42 + 0.02)
+    f_cierre = 7 * hb + 9
+
+    quietas = {}                                     # el abanico ya abierto y quieto (2 de cada 8 cuadros): se guarda
+
+    def cuadro(f):
+        n = min(8, int(f / hb) + 1)
+        e = eo((f - (n - 1) * hb) / 6.0)
+        quieta = e >= 1.0 and f <= f_cierre
+        if quieta and n in quietas:
+            return quietas[n]
+        m = (n - 2) + e if n > 1 else 0.0
+        img = fondos[n - 1].copy() if n == 1 else fondos[n - 2] * (1 - e) + fondos[n - 1] * e
+        c = eio((f - f_cierre) / (N - f_cierre))
+        for k in range(n):
+            A = (k - m / 2.0) * PASO_A
+            a, esc = 1.0, 1.0
+            if k == n - 1 and n > 1:
+                A += 38 * (1 - e)
+                a, esc = min(1.0, e * 2.5), 1 + 0.12 * (1 - e)
+            elif n == 1:
+                a, esc = min(1.0, e * 2.5), 1 + 0.25 * (1 - e)
+            A *= (1 - c)
+            x, y = PX + R * math.sin(math.radians(A)), PY - R * math.cos(math.radians(A))
+            L.capa(img, cards[k], x, y, esc, -A, a)
+        if quieta:
+            quietas[n] = img
+        if c > 0:
+            img = L.afin(img, W / 2, H / 2 + (H / 2 - 580) * 1.9 * ei(c), 1 + 1.0 * ei(c), 0, reflejo=True) + 0.6 * c ** 4
+        return img
+
+    return dict(N=N, cuadro=cuadro, S=8, obt=0.5)
+
+
+def _bokeh(L):
+    cv2, np = L.cv2, L.np
+    g = np.linspace(0, 1, 1296, dtype=np.float32)[:, None]
+    im = np.ones((1296, 2304, 3), np.float32) * np.array([0.16, 0.085, 0.07], np.float32)
+    im *= (1.25 - 0.8 * g)[..., None]
+    capa = np.zeros_like(im)
+    r = np.random.default_rng(3)
+    for _ in range(70):
+        col = (0.35, 0.62, 1.0) if r.random() < 0.7 else (0.75, 0.55, 1.0)
+        a = float(r.uniform(0.10, 0.34))
+        cv2.circle(capa, (int(r.integers(0, 2304)), int(r.integers(0, 1296))), int(r.integers(10, 58)),
+                   tuple(c * a for c in col), -1, cv2.LINE_8)
+    return np.clip(im + cv2.GaussianBlur(capa, (0, 0), 5), 0, 1)
+
+
+def _vuelo(L, fotos):
+    paso, N, F = 10.0, 80, 0.9
+    cards = [L.tarjeta(L.cubrir(f, 900, 600, ay=0.35), borde=8) for f in fotos]
+    offs = [(-470, -150), (470, 150), (-420, 190), (450, -170), (-480, 40), (430, -120), (-260, -60), (0, 0)]
+    fondo = _bokeh(L)
+
+    def camara(f):
+        b = min(7, int(f / paso))
+        u = (f - b * paso) / paso
+        return b + 0.1 + 0.4 * u + 0.6 * eio3(u) if b < 7 else 7.1 + 0.50 * ei(u)
+
+    def cuadro(f):
+        zc = camara(f)
+        img = L.afin(fondo, W / 2, H / 2, (1 / 1.2) * (1.02 + 0.16 * f / N), 2.0 * f / N, reflejo=True)
+        for k in range(7, -1, -1):
+            d = (k + 1) - zc
+            if d <= 0.12:
+                continue
+            s = F / d
+            if s < 0.12 or s > 6:
+                continue
+            a = eio((s - 0.13) / 0.2) * (1 - eio((s - 1.9) / 1.8) if k < 7 else 1.0)
+            if a <= 0.01:
+                continue
+            ox, oy = offs[k]
+            L.capa(img, cards[k], W / 2 + ox * s, H / 2 + oy * s, s, (3 if k % 2 else -3) * (1 - min(1.0, s)), a,
+                   luz=0.30 + 0.70 * eio((s - 0.2) / 0.7))
+        return img + 0.55 * c01((f - 7 * paso) / paso) ** 4
+
+    return dict(N=N, cuadro=cuadro, S=10, obt=0.6, vin=0.3)
+
+
+_HACER = {"rafaga": _rafaga, "polaroids": _polaroids, "tira": _tira, "mosaico": _mosaico, "muro": _muro, "luz": _luz,
+          "glitch": _glitch, "giro": _giro, "abanico": _abanico, "vuelo": _vuelo}
+
+
+# ------------------------------------------------------------------ los sonidos de cada una
+def _sonidos(clave):
+    """[(sonido del banco, cuadro de la animación, dB, «pico»|«inicio» = qué parte cae en ese cuadro, tope en s)]."""
+    N = ESTILOS[clave]["cuadros"]
+    P, I = "pico", "inicio"
+    if clave == "rafaga":
+        ini, clics = [0, 9, 16, 22, 27, 31, 35, 38], ["CAMARA (16)", "CAMARA (17)", "CAMARA (13)", "CAMARA (20)"]
+        s = [(clics[i % 4], ini[i], -9, P, None) for i in range(8)]
+        return s + [("Pro Riser Short 02", N, -11, P, None), ("Rumble Shutter Flash", N, -5, P, None),
+                    ("Bass Hit 1", N, -6, I, None)]
+    if clave == "polaroids":
+        s = []
+        for k in range(8):
+            s.append(("Pro Cloth whoosh" if k % 2 == 0 else "Pro Cloth whoosh 2", 6 + k * 9.0 - 1, -12, P, None))
+            s.append(("Pro Wooden Table Impact", 6 + k * 9.0, -15, I, None))
+        return s + [("Pro Whoosh Slow 02", N, -12, P, None), ("XV_BRILLO", N, -9, I, None),
+                    ("Pro Hit Drum Reverb 01", N, -9, I, None)]
+    if clave == "tira":
+        s = [("Machine Swipe", 0, -14, I, 1.2)]
+        for k in range(8):
+            s.append(("Pro Hits Pieces - Rejected Click", k * 5.0, -11, I, None))
+            if k < 7:
+                s.append(("Pro Small whoosh 2", (k + 0.5) * 5.0, -15, P, None))
+        return s + [("Reverse Wind Riser", N, -10, P, None), ("Electronic Shutter", N, -9, P, None),
+                    ("Pro Grand Hit A", N, -6, I, None)]
+    if clave == "mosaico":
+        s = []
+        for j in range(8):
+            s.append(("Pro Punch whoosh" if j % 2 == 0 else "Pro Small whoosh 2", 5 + j * 7.5 - 1, -11, P, None))
+            s.append(("Pro Rock Impact Slam Medium", 5 + j * 7.5, -15, I, None))
+        return s + [("Pro Riser 2", N, -11, P, None), ("Whoosh 5", N, -9, P, None), ("Bass Hit 9", N, -5, I, None)]
+    if clave == "muro":
+        s = [("Whoosh 8" if k % 2 == 0 else "Swipe", k * 20.0 + 2, -12, P, 0.9) for k in range(4)]
+        return s + [("Riser 5", N, -9, P, None), ("Zoom", N, -9, P, None), ("Hit 3", N, -5, I, None)]
+    if clave == "luz":
+        s = [("XV_BRILLO", 0, -10, I, None), ("XV_BRILLO", 40, -11, I, None)]
+        s += [("Pro Space whoosh", k * 10.0, -13, P, None) for k in (2, 4, 6)]
+        return s + [("Light Up", N, -12, P, None), ("Pro Whoosh Slow 02", N, -15, P, None),
+                    ("Pro Hit Drum Reverb 01", N, -11, I, None)]
+    if clave == "glitch":
+        s = []
+        for i in range(8):
+            s.append(("Pro Hits Pieces - Rejected Click", i * 5.0, -9, I, None))
+            s.append(("Pro Hit whoosh", i * 5.0, -12, I, None))
+        return s + [("Data Transmission Whoosh", N * 0.5, -14, P, None), ("Low End Digital Glitch", N, -9, P, None),
+                    ("Bass Drop Transition", N, -5, P, None), ("Slam 7", N, -8, I, None)]
+    if clave == "giro":
+        ws = ["Whoosh 5", "Whoosh 7", "Pro Woosh Effect 24"]
+        s = [(ws[i % 3], i * 5.0 + 1.8, -12, P, None) for i in range(1, 8)]
+        return s + [("Pro Riser 2", N, -10, P, None), ("Spinning Blade Swoosh", N, -10, P, None),
+                    ("Hit 10", N, -5, I, None)]
+    if clave == "abanico":
+        ws = ["Swipe", "Blade Swipe Low Whoosh", "Fast Swipe Right"]
+        s = [(ws[k % 3], k * 8.0, -14, I, 0.6) for k in range(8)]
+        return s + [("Pro Ramp Reverse 01", N, -10, P, None), ("XV_BRILLO", N, -9, I, None),
+                    ("Pro Hit Impact Slam 01", N, -7, I, None)]
+    ws = ["Whoosh 4", "Pro Whoosh Flashback 04", "Pro SFX Whoosh Ghostly Growl 02", "Whoosh 7"]      # vuelo
+    s = [(ws[k % 4], k * 10.0 + 5.5, -13, P, 0.8) for k in range(7)]
+    return s + [("Riser 8", N, -10, P, None), ("Pro Woosh Effect 24", N, -9, P, None), ("Hit 5", N, -5, I, None)]
+
+
+# ------------------------------------------------------------------ video
+def _ffmpeg_video(salida, fps):
+    """ffmpeg que recibe cuadros BGR por la tubería y escribe un MP4 H.264 en Rec.709 (lo que DaVinci espera)."""
+    return subprocess.Popen(
+        ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "%dx%d" % (W, H),
+         "-r", str(fps), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+         "-c:v", "libx264", "-preset", "fast", "-crf", "13", "-threads", "6", "-colorspace", "bt709",
+         "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", "-an", salida],
+        stdin=subprocess.PIPE, creationflags=rutas.SIN_VENTANA)
+
+
+def _fotos8(L, rutas_fotos):
+    fs = []
+    for r in rutas_fotos:
+        try:
+            fs.append(L.leer(r))
+        except Exception:
+            pass
+    if not fs:
+        raise ValueError("ninguna foto de la intro se pudo leer")
+    return [fs[i % len(fs)] for i in range(8)]     # con menos de 8, se repiten en orden
+
+
+# ------------------------------------------------------------------ el caption de apertura
+# (9-dic, la persona: «te faltó los captions en las intros para abrir el video») El nombre (o «Mis XV años» / «Nuestra
+# boda») y su línea de abajo van DENTRO del clip, en el tercio inferior (las caras quedan libres), con sombra pegada a
+# las letras; entran cuando la intro ya arrancó y se van antes del destello. TRAILER_INTRO_TEXTO=0 lo quita.
+TEXTO = os.environ.get("TRAILER_INTRO_TEXTO", "1") != "0"
+TEXTO_VERSION = 3                      # al cambiar el diseño del caption, sube: rehace los clips con texto
+_LETRA_TEXTO = {"glitch": "LEMONMILK-Bold.otf", "rafaga": "LEMONMILK-Bold.otf"}   # las demás: la script de los títulos
+_TINTA_TEXTO = {"tira": (0.80, 0.90, 0.97)}                                        # BGR: crema sobre el sepia
+_ALTO_TEXTO = {"tira": 0.640}          # centro del título (fracción del alto): en la tira, dentro del fotograma
+TEXTO_SALE = 0.93                      # parte del clip donde ya no queda letra (el acercamiento final va limpio)
+
+
+def texto_apertura(nombre, sub="", frase_perfil="", anio=""):
+    """(título, línea de abajo) del caption de la intro, o None si no hay título. La línea: la que venga, si no la
+    frase del tipo de evento, si no el año; nunca la que repite el título («Mis XV años» + «MIS XV AÑOS»)."""
+    def junto(s):
+        return "".join(ch for ch in str(s or "").upper() if ch.isalnum())
+    nombre = " ".join(str(nombre or "").split())
+    if not nombre:
+        return None
+    for cand in (sub, frase_perfil, anio):
+        cand = " ".join(str(cand or "").split())
+        if cand and junto(cand) != junto(nombre):
+            return (nombre, cand)
+    return (nombre, "")
+
+
+def tiempos_texto(n, fps):
+    """(entra, dura la entrada, dura la salida, ya no queda) del caption, en cuadros de un clip de n: con la intro de
+    40 cuadros se lee entero 0,75 s; sale antes del acercamiento final (TEXTO_SALE): el destello entra sin letras."""
+    return 0.10 * n, min(max(0.24 * n, 7.0), 0.75 * fps), min(max(0.12 * n, 4.0), 0.4 * fps), TEXTO_SALE * n
+
+
+class _Texto:
+    """Las dos líneas ya dibujadas (alfa y sombra de cada una, solo la franja de abajo) y poner(img, j)."""
+
+    def __init__(self, L, clave, texto, n, fps):
+        from PIL import Image, ImageDraw, ImageFont
+        cv2, np = L.cv2, L.np
+        self.cv2, self.np = cv2, np
+        titulo, sub = [" ".join(str(x or "").split()) for x in texto]
+        dir_f = os.path.join(rutas.RECURSOS, "fuentes")
+        self.bloque = clave in _LETRA_TEXTO
+        self.parte = clave == "glitch"
+        if self.bloque:
+            titulo = titulo.upper()
+            tam = 104 if len(titulo) <= 12 else 84 if len(titulo) <= 22 else 64
+        else:
+            tam = 176 if len(titulo) <= 12 else 140 if len(titulo) <= 22 else 108
+        letra = os.path.join(dir_f, _LETRA_TEXTO.get(clave, "GreatVibes-Regular.ttf"))
+        while True:                                  # que quepa en el 84 % del ancho
+            f1 = ImageFont.truetype(letra, tam)
+            x0, y0, x1, y1 = f1.getbbox(titulo)
+            if x1 - x0 <= W * 0.84 or tam <= 40:
+                break
+            tam = int(tam * 0.92)
+        alto1 = y1 - y0
+        hueco = 34 if self.bloque else 26
+        tam2, f2, anchos, aire = 38, None, [], 0.0
+        sub = sub.upper()
+        if sub:
+            while True:
+                f2 = ImageFont.truetype(os.path.join(dir_f, "Montserrat-SemiBold.ttf"), tam2)
+                aire = tam2 * 0.30
+                anchos = [f2.getlength(ch) for ch in sub]
+                if sum(anchos) + aire * (len(sub) - 1) <= W * 0.70 or tam2 <= 20:
+                    break
+                tam2 -= 2
+        alto_b = alto1 + (hueco + tam2 if sub else 0)
+        arriba = min(H * _ALTO_TEXTO.get(clave, 0.735) - alto1 / 2.0, H * 0.915 - alto_b)   # nada bajo el 91,5 %
+        im1 = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(im1).text((W / 2.0 - (x0 + x1) / 2.0, arriba - y0), titulo, font=f1, fill=255)
+        im2 = Image.new("L", (W, H), 0)
+        cy2 = arriba + alto1 + hueco + tam2 / 2.0
+        if sub:
+            d2 = ImageDraw.Draw(im2)
+            total = sum(anchos) + aire * (len(sub) - 1)
+            x = W / 2.0 - total / 2.0
+            for ch, an in zip(sub, anchos):
+                d2.text((x, cy2), ch, font=f2, fill=255, anchor="lm")
+                x += an + aire
+            raya = 54                                # una raya fina a cada lado de la línea de abajo
+            for xa in (W / 2.0 - total / 2.0 - 26 - raya, W / 2.0 + total / 2.0 + 26):
+                d2.rectangle([xa, cy2 - 1, xa + raya, cy2 + 1], fill=215)
+            self.medio2 = total / 2.0 + 26 + raya
+        else:
+            self.medio2 = 0.0
+        self.izq1, self.ancho1 = W / 2.0 - (x1 - x0) / 2.0, float(x1 - x0)
+        self.xs = np.arange(W, dtype=np.float32)
+        a1 = np.asarray(im1, np.float32) / 255.0
+        a2 = np.asarray(im2, np.float32) / 255.0
+        filas = np.where((a1 + a2).max(axis=1) > 0)[0]
+        self.y0 = max(0, int(filas[0]) - 110)        # solo esta franja se toca en cada cuadro
+        self.cx, self.cy1, self.cy2 = W / 2.0, arriba + alto1 / 2.0 - self.y0, cy2 - self.y0
+
+        def sombra(al):
+            s = cv2.GaussianBlur(al, (0, 0), 26) * 1.7 * 0.55 + cv2.GaussianBlur(al, (0, 0), 6) * 0.45
+            return np.clip(s, 0, 0.82)
+        self.a1, self.a2 = a1[self.y0:].copy(), a2[self.y0:].copy()
+        self.s1, self.s2 = sombra(a1)[self.y0:].copy(), sombra(a2)[self.y0:].copy()
+        self.tinta = np.array(_TINTA_TEXTO.get(clave, (1.0, 1.0, 1.0)), np.float32)
+        self.peso = np.clip(self.s1 + self.s2, 0, 1)          # dónde mirar lo claro que está el fondo
+        self.peso_t = float(self.peso.sum()) or 1.0
+        self.n = int(n)
+        self.j0, self.e, self.sale, self.fin = tiempos_texto(n, fps)
+
+    def _mover(self, capa, cy, escala, dy, dx=0.0):
+        if abs(escala - 1) < 1e-4 and abs(dy) < 0.05 and abs(dx) < 0.05:
+            return capa
+        m = self.np.array([[escala, 0, (1 - escala) * self.cx + dx], [0, escala, (1 - escala) * cy + dy]], self.np.float32)
+        return self.cv2.warpAffine(capa, m, (capa.shape[1], capa.shape[0]), flags=self.cv2.INTER_LINEAR)
+
+    def poner(self, img, j):
+        np = self.np
+        fuera = eio((self.fin - j) / self.sale)
+        p1 = eo((j - self.j0) / self.e)
+        p2 = eo((j - self.j0 - 0.45 * self.e) / self.e)
+        if self.bloque:
+            v1 = p1 * fuera
+        else:                                        # la script se ESCRIBE: aparece pronto y la descubre un barrido
+            v1 = eo((j - self.j0) / (0.45 * self.e)) * fuera
+        v2 = p2 * fuera
+        if v1 <= 0.003 and v2 <= 0.003:
+            return img
+        lento = 0.014 * c01((j - self.j0) / max(1.0, self.fin - self.j0))        # el empuje lento de los títulos
+        sube = -7.0 * (1 - fuera)                    # al irse, sube un poco
+        if self.bloque:                              # las de golpe (ráfaga, glitch): cae de grande, sin subir
+            e1, dy1 = 1 + 0.22 * (1 - p1) + lento, sube
+        else:
+            e1, dy1 = 1 + 0.03 * (1 - p1) + lento, 8.0 * (1 - p1) + sube
+        a1 = self._mover(self.a1, self.cy1, e1, dy1)
+        s1 = self._mover(self.s1, self.cy1, e1, dy1)
+        a2 = self._mover(self.a2, self.cy2, 1 + lento, sube)
+        s2 = self._mover(self.s2, self.cy2, 1 + lento, sube)
+        if not self.bloque and p1 < 0.999:           # el barrido de la escritura, de izquierda a derecha
+            filo = 150.0
+            hasta = self.izq1 - filo + (self.ancho1 + 2.5 * filo) * eio(c01((j - self.j0) / (1.1 * self.e)))
+            cortina = np.clip((hasta - self.xs) / filo, 0, 1)[None, :]
+            a1, s1 = a1 * cortina, s1 * cortina
+        if self.medio2 and p2 < 0.999:               # la línea de abajo se abre desde el centro hasta sus rayas
+            filo = 70.0
+            cortina = np.clip(((self.medio2 + filo) * p2 - np.abs(self.xs - self.cx)) / filo + 1, 0, 1)[None, :]
+            a2, s2 = a2 * cortina, s2 * cortina
+        zona = img[self.y0:]
+        # sobre un fondo claro (un flash, una foto blanca, el papel de una polaroid) la sombra aprieta más
+        claro = float((zona.mean(axis=2) * self.peso).sum()) / self.peso_t
+        fuerza = 1.0 + 0.9 * c01((claro - 0.45) / 0.35)
+        zona *= (1 - np.clip((s1 * v1 + s2 * v2) * fuerza, 0, 0.92))[..., None]
+        corre = int(round(16 * (1 - p1))) if self.parte else 0
+        if corre:                                    # glitch: el azul y el rojo de las letras entran corridos
+            for canal, dx in ((0, corre), (1, 0), (2, -corre)):
+                al = np.clip((np.roll(a1, dx, axis=1) if dx else a1) * v1 + a2 * v2, 0, 1)
+                zona[..., canal] = zona[..., canal] * (1 - al) + self.tinta[canal] * al
+        else:
+            al = np.clip(a1 * v1 + a2 * v2, 0, 1)[..., None]
+            zona[:] = zona * (1 - al) + self.tinta * al
+        return img
+
+
+def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas=None, cola=0, texto=None):
+    """El clip de la intro `clave` con esas fotos (en su orden), de `n` cuadros a `fps` (sin n, su largo natural).
+    marcas: los 9 bordes de las 8 fotos en el clip (_nudos). cola: cuadros de más al final (repiten el último).
+    texto: (título, línea de abajo) del caption de apertura; si no se puede dibujar, la intro sale sin él."""
+    L = _Lienzo()
+    np = L.np
+    p = _HACER[clave](L, _fotos8(L, rutas_fotos))
+    N = float(p["N"])
+    n = int(n or round(N * fps / 24.0))
+    letras = None
+    if texto and texto[0] and TEXTO:
+        try:
+            letras = _Texto(L, clave, texto, n, fps)
+        except Exception:
+            letras = None
+    sal, ani = _nudos(clave, n, marcas)
+    # estirada, cada cuadro se mueve menos: hacen falta menos muestras para la misma estela
+    S = max(2, min(int(p.get("S", 4)), int(math.ceil(p.get("S", 4) * N * fps / 24.0 / n)))) if p.get("S", 4) > 1 else 1
+    obt = float(p.get("obt", 0.5))
+    tmp = salida + ".tmp.mp4"
+    ff = _ffmpeg_video(tmp, fps)
+    try:
+        for j in range(n + int(cola)):
+            acc = None
+            for k in range(S):
+                f = min(N - 1e-3, float(np.interp(min(j, n - 1) + obt * (k + 0.5) / S, sal, ani)))
+                c = p["cuadro"](f)
+                acc = c if acc is None else acc + c
+            img = acc / S
+            f0 = float(np.interp(min(j, n - 1), sal, ani))
+            img = p["post"](img, f0) if "post" in p else L.acabado(img, p.get("grano", 0.012), p.get("vin", 0.22))
+            if letras is not None and j < n:
+                img = letras.poner(np.ascontiguousarray(img, np.float32), j)
+            ff.stdin.write((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes())
+            if avance and j % 10 == 0:
+                avance(j, n)
+        ff.stdin.close()
+        if ff.wait() != 0:
+            raise RuntimeError("ffmpeg no pudo escribir el clip de la intro")
+    except Exception:
+        try:
+            ff.kill()
+        except Exception:
+            pass
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    os.replace(tmp, salida)
+    return n
+
+
+def render_destello(salida, fps=24):
+    """El destello blanco con que entra el video (va en la pista LUZ, en «Pantalla»: negro = no cambia nada)."""
+    import numpy as np
+    tmp = salida + ".tmp.mp4"
+    ff = _ffmpeg_video(tmp, fps)
+    for g in range(DESTELLO_F):
+        v = 0.92 * math.exp(-g * (24.0 / fps) / 2.4) * (1.0 - g / float(DESTELLO_F)) ** 0.5
+        ff.stdin.write(np.full((H, W, 3), int(round(255 * v)), np.uint8).tobytes())
+    ff.stdin.close()
+    if ff.wait() != 0:
+        raise RuntimeError("ffmpeg no pudo escribir el destello")
+    os.replace(tmp, salida)
+
+
+# ------------------------------------------------------------------ sonido
+_IDX = {}
+
+
+def banco():
+    """{nombre sin extensión: ruta} de los SFX del programa y de la biblioteca con licencia (rutas.AUDIO/SFX)."""
+    if not _IDX:
+        for pat in [os.path.join(rutas.RECURSOS, "sfx", "*")] + [os.path.join(d, "SFX", "*", "*") for d in _audios()] \
+                + [os.path.join(d, "*") for d in _audios()]:
+            for f in sorted(glob.glob(pat)):
+                if f.lower().endswith((".wav", ".mp3")):
+                    _IDX.setdefault(os.path.splitext(os.path.basename(f))[0], f)
+    return _IDX
+
+
+def _leer_audio(ruta):
+    import numpy as np
+    crudo = subprocess.run(["ffmpeg", "-v", "error", "-i", ruta, "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"],
+                           capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
+    return np.frombuffer(crudo[:len(crudo) // 8 * 8], np.float32).reshape(-1, 2).copy()
+
+
+def mezclar_sfx(eventos, n_intro, fps, salida, a_clip=None):
+    """Mezcla los SFX de una intro en un WAV que empieza con la intro y suena SFX_COLA_S después del impacto.
+    eventos: [(sonido, cuadro, dB, «pico»|«inicio», max_s)] con el cuadro en la animación; a_clip(cuadro) da el cuadro
+    del clip donde cae. Devuelve cuántos sonidos entraron (0 = no se escribió nada: falta la biblioteca)."""
+    a_clip = a_clip or (lambda c: c)
+    import numpy as np
+    total = int(round((n_intro / float(fps) + SFX_COLA_S) * SR))
+    b = np.zeros((total, 2), np.float32)
+    cache, puestos = {}, 0
+    for sonido, cuadro, db, ancla, max_s in eventos:
+        ruta = banco().get(sonido)
+        if not ruta:
+            continue
+        if sonido not in cache:
+            try:
+                y = _leer_audio(ruta)
+            except Exception:
+                y = np.zeros((0, 2), np.float32)
+            if len(y) < 200:
+                cache[sonido] = None
+            else:
+                y = y / (np.abs(y).max() + 1e-6) * 0.9
+                env = np.convolve(np.abs(y).mean(1), np.ones(960, np.float32) / 960, "same")
+                cache[sonido] = (y, env.argmax() / float(SR), int(np.argmax(env > env.max() * 0.1)) / float(SR))
+        if cache[sonido] is None:
+            continue
+        y, pico, ini = cache[sonido]
+        ref = pico if ancla == "pico" else ini
+        if max_s and int((ref + max_s) * SR) < len(y):
+            y = y[:int((ref + max_s) * SR)].copy()
+            k = int(0.08 * SR)
+            y[-k:] *= np.linspace(1, 0, k, dtype=np.float32)[:, None]
+        i = int(round((a_clip(cuadro) / float(fps) - ref) * SR))
+        if i < 0:
+            y = y[-i:].copy()
+            k = min(len(y), int(0.03 * SR))
+            if k:
+                y[:k] *= np.linspace(0, 1, k, dtype=np.float32)[:, None]
+            i = 0
+        y = y[:max(0, total - i)]
+        if len(y):
+            b[i:i + len(y)] += y * 10 ** (db / 20.0)
+            puestos += 1
+    if not puestos:
+        return 0
+    k = int(0.5 * SR)
+    b[-k:] *= np.linspace(1, 0, k, dtype=np.float32)[:, None] ** 1.5
+    b *= 0.6 / (np.abs(b).max() + 1e-6)             # como las rampas XV_RAMPA_*: pico a -4,5 dB
+    tmp = salida + ".tmp"
+    with wave.open(tmp, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((np.clip(b, -1, 1) * 32767).astype("<i2").tobytes())
+    os.replace(tmp, salida)
+    return puestos
+
+
+# ------------------------------------------------------------------ para el armado
+def _huella(clave, rutas_fotos, fps, n, marcas=None, cola=0, texto=None):
+    h = hashlib.sha1(("%s|%s|%s|%s|%s|%s" % (VERSION, clave, fps, n, list(marcas or []), cola)).encode("utf-8"))
+    if texto and texto[0] and TEXTO:                 # otro nombre u otra línea = otro clip
+        h.update(("|texto %s|%s|%s" % (TEXTO_VERSION, texto[0], texto[1])).encode("utf-8", "replace"))
+    for r in rutas_fotos:
+        try:
+            st = os.stat(r)
+            h.update(("%s|%d|%d" % (os.path.normcase(r), st.st_size, int(st.st_mtime))).encode("utf-8", "replace"))
+        except OSError:
+            h.update(r.encode("utf-8", "replace"))
+    return h.hexdigest()[:12]
+
+
+def hacer(clave, rutas_fotos, fps=24, n=None, log=print, marcas=None, cola=0, texto=None):
+    """La intro `clave` con las fotos del evento, lista para la línea: {"video", "sfx" (o None), "destello",
+    "cuadros", "clave"}. Lo hecho se guarda en DATOS/intros_fotos (misma intro + mismas fotos = no se rehace).
+    marcas: los 9 bordes (en cuadros del clip, de 0 a n) de las 8 fotos en la línea: cada foto entra en el suyo.
+    cola: cuadros de más al final del clip (no cuentan en «cuadros»), por si la línea pide uno de más.
+    texto: (título, línea de abajo) del caption de apertura, dibujado dentro del clip (texto_apertura)."""
+    clave = str(clave).lower()
+    texto = tuple(texto) if texto and texto[0] and TEXTO else None
+    fps = int(round(fps))
+    natural = ESTILOS[clave]["cuadros"]
+    if marcas:
+        marcas = [int(round(m - marcas[0])) for m in marcas]
+        n = marcas[-1]
+    n = int(n or round(natural * fps / 24.0))
+    sal, ani = _nudos(clave, n, marcas)
+    base = os.path.join(carpeta(), "INTRO %s %s" % (clave.upper(), _huella(clave, rutas_fotos, fps, n, marcas, cola, texto)))
+    video, sfx, destello = base + ".mp4", base + ".wav", os.path.join(carpeta(), "DESTELLO ENTRADA %d.mp4" % fps)
+    if not os.path.isfile(video):
+        import time
+        t0 = time.time()
+        render_video(clave, rutas_fotos, video, fps, n, marcas=marcas, cola=cola, texto=texto)
+        log("Intro «%s»: clip de %d cuadros hecho con las fotos del evento en %.0f s%s." % (
+            nombre(clave), n, time.time() - t0, (", con «%s» de apertura" % texto[0]) if texto else ""))
+    else:
+        log("Intro «%s»: el clip ya estaba hecho con estas fotos." % nombre(clave))
+    if not os.path.isfile(sfx):
+        try:
+            eventos = _sonidos(clave)
+            if not mezclar_sfx(eventos, n, fps, sfx, a_clip=lambda c: _a_clip(c, sal, ani)):
+                log("Intro «%s»: sin la biblioteca de sonidos; suena la rampa de siempre." % nombre(clave))
+        except Exception as ex:
+            log("Intro «%s»: no se pudo mezclar su sonido (%s); suena la rampa de siempre." % (nombre(clave), ex))
+    if not os.path.isfile(destello):
+        try:
+            render_destello(destello, fps)
+        except Exception as ex:
+            log("Intro: no se pudo hacer el destello de entrada (%s)." % ex)
+    return {"clave": clave, "video": video, "sfx": sfx if os.path.isfile(sfx) else None,
+            "destello": destello if os.path.isfile(destello) else None, "cuadros": n}
+
+
+def _pista(tl):
+    pista = next((t for t in range(1, tl.GetTrackCount("video") + 1)
+                  if (tl.GetTrackName("video", t) or "").strip().upper() == PISTA), None)
+    if pista is None:
+        if not tl.AddTrack("video"):
+            return None
+        pista = tl.GetTrackCount("video")
+        tl.SetTrackName("video", pista, PISTA)
+    return pista
+
+
+def clip_sfx(mp, carpeta_mp, hecho):
+    """El WAV de la intro en el media pool (o None)."""
+    if not hecho or not hecho.get("sfx"):
+        return None
+    import overlays
+    return overlays._clip(mp, carpeta_mp, hecho["sfx"])
+
+
+def poner_destello(resolve, tl, mp, carpeta_mp, hecho, en_f):
+    """El destello blanco de entrada en la pista LUZ, en «Pantalla», desde en_f (cuadros desde el inicio de la línea:
+    donde arranca el video). True si quedó."""
+    if not hecho or not hecho.get("destello"):
+        return False
+    import overlays
+    c2 = overlays._clip(mp, carpeta_mp, hecho["destello"])
+    luz = overlays._pista_luz(tl) if c2 is not None else None
+    if luz is None:
+        return False
+    d = mp.AppendToTimeline([{"mediaPoolItem": c2, "startFrame": 0, "endFrame": DESTELLO_F, "mediaType": 1,
+                              "trackIndex": luz, "recordFrame": tl.GetStartFrame() + int(en_f)}]) or []
+    try:
+        if d:
+            d[0].SetProperty("CompositeMode", resolve.COMPOSITE_SCREEN)
+    except Exception:
+        pass
+    return bool(d)
+
+
+def poner_sfx(tl, mp, carpeta_mp, hecho, ini_f=0, fps=24, volumen=None):
+    """El sonido de la intro en su pista de audio (PISTA_SFX: se crea si falta) desde ini_f. Para las líneas que no
+    pasan por sfx.momentos (las plantillas: armar_ref). True si quedó."""
+    clip = clip_sfx(mp, carpeta_mp, hecho)
+    if clip is None:
+        return False
+    t = next((k for k in range(1, tl.GetTrackCount("audio") + 1)
+              if (tl.GetTrackName("audio", k) or "").strip().upper() == PISTA_SFX), None)
+    if t is None:
+        if not (tl.AddTrack("audio", "stereo") or tl.AddTrack("audio")):
+            return False
+        t = tl.GetTrackCount("audio")
+        tl.SetTrackName("audio", t, PISTA_SFX)
+    viejos = tl.GetItemListInTrack("audio", t) or []
+    if viejos:
+        tl.DeleteClips(viejos, False)
+    with wave.open(hecho["sfx"], "rb") as w:
+        seg = w.getnframes() / float(w.getframerate())
+    try:                                             # (9-dic, VISTO en DaVinci) el WAV entra a 24 c/s aunque la línea
+        fps_c = float(clip.GetClipProperty("FPS") or fps)     # vaya a 30: endFrame va en cuadros DEL CLIP
+    except Exception:
+        fps_c = float(fps)
+    r = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": 0, "endFrame": max(2, int(seg * fps_c) - 1),
+                              "mediaType": 2, "trackIndex": t, "recordFrame": tl.GetStartFrame() + int(ini_f)}]) or []
+    try:
+        if r and volumen is not None:
+            r[0].SetProperty("AudioVolume", volumen)
+    except Exception:
+        pass
+    return bool(r)
+
+
+def poner(resolve, tl, mp, carpeta_mp, hecho, ini_f=0, log=print):
+    """El clip de la intro en su pista (INTRO FOTOS, encima de las 8 fotos: se crea si falta) desde ini_f (cuadros
+    desde el inicio de la línea) y el destello de entrada en la pista LUZ, en «Pantalla», donde arranca el video.
+    Devuelve True si el clip quedó. (Las plantillas no usan esto: la intro va EN la pista de video: armar_ref.)"""
+    import overlays
+    clip = overlays._clip(mp, carpeta_mp, hecho["video"])
+    pista = _pista(tl) if clip is not None else None
+    if pista is None:
+        return False
+    n = int(hecho["cuadros"])
+    ya = [x for x in tl.GetItemListInTrack("video", pista) or []]
+    if ya:                                           # rearmar: la intro de antes se va
+        tl.DeleteClips(ya, False)
+    st = tl.GetStartFrame()
+    nuevo = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": 0, "endFrame": n, "mediaType": 1,
+                                  "trackIndex": pista, "recordFrame": st + int(ini_f)}]) or []
+    if not nuevo:
+        return False
+    try:                                             # que tape justo las fotos: ni un cuadro del video
+        sobra = nuevo[0].GetDuration() - n
+        if sobra > 0:
+            nuevo[0].SetRightOffset((nuevo[0].GetRightOffset() or 0) + sobra)
+    except Exception:
+        pass
+    poner_destello(resolve, tl, mp, carpeta_mp, hecho, int(ini_f) + n)
+    log("Intro «%s»: puesta sobre las 8 fotos (%d cuadros)." % (nombre(hecho["clave"]), n))
+    return True

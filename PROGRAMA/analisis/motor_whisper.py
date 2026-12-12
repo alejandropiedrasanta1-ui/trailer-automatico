@@ -65,15 +65,19 @@ def main():
     from faster_whisper import WhisperModel
     modelo, disp = None, "cpu"
 
+    # (3-dic) liviano: en el procesador con la mitad de los nucleos (rendimiento.hilos_ia); 0 = lo de ctranslate2
+    hilos = int(os.environ["TRAILER_HILOS_IA"]) if os.environ.get("TRAILER_HILOS_IA", "").isdigit() else 0
+
     def cargar(lista):
         for d, tipo in lista:
             try:
-                return WhisperModel(a.modelo, device=d, compute_type=tipo), d
+                return WhisperModel(a.modelo, device=d, compute_type=tipo, cpu_threads=hilos if d == "cpu" else 0), d
             except Exception:
                 continue
         return None, "cpu"
     modelo, disp = cargar((("cpu", "int8"),) if a.solo_cpu else (("cuda", a.gpu_tipo), ("cuda", "float16"), ("cpu", "int8")))
     sal = sys.stdout
+    NL_ = chr(10)
     sal.write(json.dumps({"listo": 1 if modelo else 0, "disp": disp}) + "\n")
     sal.flush()
     if modelo is None:
@@ -95,6 +99,12 @@ def main():
                                creationflags=0x08000000 if os.name == "nt" else 0)
             audio = np.frombuffer(r.stdout, np.float32)
             if not len(audio):
+                # (8-dic) una toma sin pista de audio no es un fallo: no hay nada que escribir (antes volvia «error» y
+                # la toma pasaba a la transcripcion de DaVinci, que sin ventana se cuelga)
+                if r.returncode == 0 or "does not contain any stream" in (r.stderr or b"").decode("utf-8", "replace")                         or "matches no streams" in (r.stderr or b"").decode("utf-8", "replace"):
+                    sal.write(json.dumps({"segmentos": [], "sin_audio": 1}) + NL_)
+                    sal.flush()
+                    continue
                 raise RuntimeError("sin audio")
             def correr():
                 segs, _ = modelo.transcribe(audio, language=p.get("idioma") or "es", word_timestamps=True,

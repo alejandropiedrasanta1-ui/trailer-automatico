@@ -13,6 +13,7 @@ REVISAR: …») y en el registro. Nunca frena el armado: si algo de esto falla, 
 """
 import base64
 import io
+import json
 import os
 import time
 
@@ -62,13 +63,73 @@ def _medir(datos):
     return luz, varia, r - max(g, b)
 
 
-def _planos(timeline):
-    """[(cuadro de la línea, nombre)] UN cuadro por cada video distinto de la pista 1 (en la mitad del primer plano que
-    lo usa). (MEDIDO el 2-dic: DaVinci tarda 0,34 s por cuadro, también en hoja: uno por plano eran 26 s en una línea de
-    75 planos; uno por video, ~9 s) Lo que puede salir negro en un plano suelto se mira aparte, sin cuadros
-    (_fuera_del_video)."""
+# (9-dic, la persona: «que se arme en segundos»; MEDIDO en la boda 27-nov: la revisión de 5 líneas, 174 s de los 10 min
+# antes del render, a 0,68 s por cuadro que da DaVinci) Un video que DaVinci ya enseñó BIEN (con imagen, ni «Media
+# Offline» ni negro) no se le vuelve a pedir: ni en la línea siguiente del mismo armado ni al rearmar. Queda en
+# datos/analisis/revision_previa_vistos.json por archivo (nombre, tamaño y fecha: si el archivo cambia, se mira otra
+# vez). Lo demás de la revisión (archivos sin enlazar, huecos, planos más largos que su video) se hace SIEMPRE: no
+# pide cuadros. Interruptor 101; TRAILER_REVISION_RECORDAR=0 lo apaga.
+_VISTOS = {"datos": None, "sucio": False}
+VISTOS_MAX = 20000
+
+
+def _archivo_vistos():
+    return os.path.join(rutas.ANALISIS, "revision_previa_vistos.json")
+
+
+def _recordar():
+    if os.environ.get("TRAILER_REVISION_RECORDAR", "").strip() == "0":
+        return False
+    try:
+        import mejoras
+        return mejoras.activa(101)
+    except Exception:
+        return True
+
+
+def _clave_video(ruta):
+    try:
+        s = os.stat(ruta)
+        return "%s|%d|%d" % (os.path.basename(ruta), s.st_size, int(s.st_mtime))
+    except OSError:
+        return None
+
+
+def _vistos():
+    if _VISTOS["datos"] is None:
+        try:
+            with open(_archivo_vistos(), encoding="utf-8") as f:
+                d = json.load(f)
+            _VISTOS["datos"] = d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            _VISTOS["datos"] = {}
+    return _VISTOS["datos"]
+
+
+def _guardar_vistos():
+    if not _VISTOS["sucio"] or _VISTOS["datos"] is None:
+        return
+    try:
+        d = _VISTOS["datos"]
+        if len(d) > VISTOS_MAX:                   # lo más viejo, fuera
+            for k in sorted(d, key=d.get)[:len(d) - VISTOS_MAX]:
+                d.pop(k, None)
+        os.makedirs(rutas.ANALISIS, exist_ok=True)
+        with open(_archivo_vistos() + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(_archivo_vistos() + ".tmp", _archivo_vistos())
+        _VISTOS["sucio"] = False
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def _planos(timeline, ya=None):
+    """[(cuadro de la línea, nombre, clave del video)] UN cuadro por cada video distinto de la pista 1 (en la mitad
+    del primer plano que lo usa). (MEDIDO el 2-dic: DaVinci tarda 0,34 s por cuadro, también en hoja: uno por plano
+    eran 26 s en una línea de 75 planos; uno por video, ~9 s) Lo que puede salir negro en un plano suelto se mira
+    aparte, sin cuadros (_fuera_del_video). `ya`: claves de los videos que DaVinci ya enseñó bien (no se piden)."""
     st = timeline.GetStartFrame()
-    out, vistos = [], set()
+    out, vistos, sabidos = [], set(), 0
     for it in timeline.GetItemListInTrack("video", 1) or []:
         r = _ruta_media(it)
         if not r or _es_texto(r) or r in vistos:
@@ -76,10 +137,15 @@ def _planos(timeline):
         a, b = it.GetStart() - st, it.GetEnd() - st
         if b - a >= 3:
             vistos.add(r)
-            out.append((int(a + (b - a) // 2), it.GetName() or os.path.basename(r)))
+            k = _clave_video(r) if ya is not None else None
+            if k and k in ya:
+                sabidos += 1
+                continue
+            out.append((int(a + (b - a) // 2), it.GetName() or os.path.basename(r), k))
     if len(out) > MAX_CUADROS:
         paso = len(out) / float(MAX_CUADROS)
         out = [out[int(k * paso)] for k in range(MAX_CUADROS)]
+    _planos.sabidos = sabidos
     return out
 
 
@@ -239,7 +305,9 @@ def revisar_linea(resolve, project, timeline, log=print):
         log("Aviso: no se pudieron revisar los huecos de «%s» (%s)" % (timeline.GetName(), ex))
     malos += _fuera_del_video(timeline)
     vistos = 0
-    for cuadro, nombre in _planos(timeline):
+    ya = _vistos() if _recordar() else None
+    por_ver = _planos(timeline, ya)
+    for cuadro, nombre, clave in por_ver:
         try:
             res = timeline.ExportFrame(cuadro, {"outputType": "encodedString", "encodedImageFormat": "jpg",
                                                 "maxDimension": LADO, "quality": 70}) or {}
@@ -256,7 +324,14 @@ def revisar_linea(resolve, project, timeline, log=print):
             malos.append((cuadro, "Media Offline", nombre))
         elif luz < NEGRO_LUZ and varia < NEGRO_VARIA:
             malos.append((cuadro, "en negro", nombre))
-    if vistos == 0:
+        elif ya is not None and clave:
+            ya[clave] = int(time.time())
+            _VISTOS["sucio"] = True
+    if ya is not None:
+        _guardar_vistos()
+        revisar_linea.sabidos = getattr(revisar_linea, "sabidos", 0) + getattr(_planos, "sabidos", 0)
+        revisar_linea.pedidos = getattr(revisar_linea, "pedidos", 0) + len(por_ver)
+    if vistos == 0 and por_ver:
         log("Antes del render: DaVinci no dio cuadros de «%s» (esta versión no exporta cuadros); se sigue." %
             timeline.GetName())
     return malos
@@ -265,7 +340,7 @@ def revisar_linea(resolve, project, timeline, log=print):
 def _hoja(timeline, evento, malos, fps, log):
     """La hoja con los cuadros de lo que sigue mal (Timeline.ExportThumbnails), en REVISAR/."""
     try:
-        carpeta = os.path.join(rutas.carpeta_terminado(evento), CARPETA_REVISAR)
+        carpeta = rutas.por_dentro(evento, CARPETA_REVISAR)     # (7-dic) por dentro: fuera solo los videos
         os.makedirs(carpeta, exist_ok=True)
         nombre = rutas.limpiar_nombre(rutas.nombre_video(timeline.GetName()))
         ruta = os.path.join(carpeta, "%s (antes del render).jpg" % nombre)
@@ -297,6 +372,7 @@ def revisar(evento, etiquetas, log=print):
         if not lineas:
             return 0
         log("== Revisión antes del render: %d líneas ==" % len(lineas))
+        revisar_linea.sabidos = revisar_linea.pedidos = 0
         for tl in lineas:
             try:
                 fps = int(round(float(tl.GetSetting("timelineFrameRate") or 24)))
@@ -325,5 +401,8 @@ def revisar(evento, etiquetas, log=print):
                 r.GetProjectManager().SaveProject()
         except Exception:
             pass
+    if getattr(revisar_linea, "sabidos", 0):
+        log("Revisión antes del render: %d videos que DaVinci ya había enseñado bien no se le pidieron otra vez (%d "
+            "cuadros pedidos)." % (revisar_linea.sabidos, getattr(revisar_linea, "pedidos", 0)))
     log("Revisión antes del render en %.0f s: %s." % (time.time() - t0, "%d avisos" % total if total else "todo bien"))
     return total

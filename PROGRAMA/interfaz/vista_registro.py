@@ -88,7 +88,23 @@ def _con_equipo(texto):
         cabeza = equipo.texto(True)
     except Exception as ex:
         cabeza = "Equipo: no se pudo leer (%s)" % ex
-    return "=== REPORTE ===\n%s\n=== REGISTRO ===\n%s" % (cabeza, texto)
+    # (4-dic, la persona: «mejora el log en caso de algún problema que pase en Mac, que con pasarte el reporte se
+    # solucione») también las caídas de verdad de los últimos días (fallo_nativo.log, sin lo que el sistema atrapa) y,
+    # en Mac, el informe de fallo de macOS: sin eso, un cierre de golpe no dejaba nada en lo copiado
+    extra = []
+    try:
+        for c in registro.fallos_nativos():
+            extra.append("--- %s (%s) ---\n%s" % (c["cuando"], c["quien"], c["texto"]))
+    except Exception as ex:
+        extra.append("(no se pudo leer fallo_nativo.log: %s)" % ex)
+    try:
+        mac = registro.informe_mac()
+        if mac:
+            extra.append("=== INFORME DE FALLO DE macOS ===\n" + mac)
+    except Exception:
+        pass
+    pie = ("\n=== CAÍDAS DEL PROGRAMA (últimos 3 días) ===\n" + "\n".join(extra)) if extra else ""
+    return "=== REPORTE ===\n%s\n=== REGISTRO ===\n%s%s" % (cabeza, texto, pie)
 
 
 def _hoja():

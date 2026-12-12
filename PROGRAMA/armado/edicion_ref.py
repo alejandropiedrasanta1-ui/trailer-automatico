@@ -44,7 +44,8 @@ FUENTES = {"gruesa": ("Montserrat-Bold.ttf", "LEMONMILK-Bold.otf", "OpenSans-Bol
            # (1.9.30) cursivas de PINCEL (OFL 1.1, Google Fonts) para letras como «en un reel» de la XV 1
            "cursiva": ("GreatVibes-Regular.ttf", "FogtwoNo5.ttf", "KaushanScript-Regular.ttf", "Pacifico-Regular.ttf",
                        "CaveatBrush-Regular.ttf"),
-           "elegante": ("GreatVibes-Regular.ttf", "Montserrat-Light.ttf")}
+           # (5-dic) FogtwoNo5 es de SERIFAS (como «BRIDE», «WEDDING», «ISABELLA & ETHAN»): va primero en elegante
+           "elegante": ("FogtwoNo5.ttf", "GreatVibes-Regular.ttf", "Montserrat-Light.ttf")}
 PARPADEO_FUENTES = ("Montserrat-Light.ttf", "LEMONMILK-Light.otf", "GreatVibes-Regular.ttf")
 PARPADEO_F = 3                 # cuadros (a 24-30 por s) de cada letra del parpadeo
 
@@ -556,6 +557,34 @@ def _puro(rgb):
     return min(rgb) >= 236 or (max(rgb) - min(rgb) >= 100 and max(rgb) >= 150)
 
 
+def _de_la_ia(cuadros, i_lleno, linea, W, H):
+    """(5-dic, MEDIDO en las BODA de fábrica: la IA leía «O dia do sim / + Thais & Leo» y «ISABELLA & ETHAN», pero el
+    título ya estaba al empezar el plano —entra con el corte— y _afinar no lo veía aparecer: 0 captions y salía el
+    título del pack) la línea con la caja de la IA: los píxeles del color que ella dijo, en el cuadro lleno."""
+    import numpy as np
+    x1, y1, x2, y2 = [float(v) for v in linea["caja"]]
+    X1, X2 = int(max(0.0, x1 - 0.01) * W), int(min(1.0, x2 + 0.01) * W)
+    Y1, Y2 = int(max(0.0, y1 - 0.005) * H), int(min(1.0, y2 + 0.005) * H)
+    if X2 - X1 < 8 or Y2 - Y1 < 4:
+        return None
+    reg = cuadros[i_lleno, Y1:Y2, X1:X2].astype(np.int32)
+    col = np.array(_hex(linea.get("color")), np.int32)
+    m = np.sqrt(((reg - col) ** 2).sum(-1)) < 60
+    if int(m.sum()) < 30 or float(m.mean()) > 0.6:      # nada de su color, o es todo de su color (cielo, pared)
+        return None
+    ys, xs = np.nonzero(m)
+    xa, xb = np.percentile(xs, [0.5, 99.5])
+    ya, yb = np.percentile(ys, [0.5, 99.5])
+    texto = str(linea.get("texto") or "").strip()
+    out = {"texto": texto, "estilo": linea.get("estilo") if linea.get("estilo") in ESTILOS else "normal",
+           "nombre": bool(linea.get("nombre")) and not any(ch.isdigit() for ch in texto),
+           "color": _a_hex(np.median(reg[m], axis=0)),
+           "caja": [round((X1 + xa) / W, 4), round((Y1 + ya) / H, 4), round((X1 + xb + 1) / W, 4),
+                    round((Y1 + yb + 1) / H, 4)], "fondo": "", "caja_fondo": None, "_aparece": 0, "de_la_ia": True}
+    out["forma"] = _forma(cuadros[i_lleno], out["caja"], out["color"], 0, 0, W, H)
+    return out if texto else None
+
+
 def _afinar_sin_ia(cuadros, ts, i_lleno, linea, techo=None):
     """(1.9.30, MEDIDO en la PLANTILLA HORIZONTAL 1: «MI QUINCEAÑERO: Damaris» entra con un fundido lento y _afinar no
     hallaba su salto) La línea que vieron los píxeles, sin buscar cuándo aparece: alrededor del momento lleno, los
@@ -812,6 +841,13 @@ def medir_captions(info, ruta, log=print):
     o un equipo sin tarjeta grande) las líneas salen de los píxeles (_grupos_sin_ia), sin leer su texto: se replican
     con el recorte de la referencia (recortar_captions)."""
     import vision_ia
+    if info.get("captions_a_mano"):
+        # (5-dic, la persona: «los captions verticales no están bien… mejora todas las plantillas») las BODA de fábrica
+        # traen sus líneas revisadas a mano (texto, caja, letra y tiempos; ninguna si la referencia no trae texto de
+        # edición): no se vuelven a medir encima
+        info["captions_v"] = CAPTIONS_V
+        info["captions_sin_ia"] = False
+        return len(info.get("captions") or [])
     planos = info.get("planos") or []
     forzada = False
     con_ia = bool(vision_ia.modelo())
@@ -872,6 +908,17 @@ def medir_captions(info, ruta, log=print):
         for i_ln, ln in enumerate(pedidas):
             piso = float(pedidas[i_ln + 1]["caja"][3]) if i_ln + 1 < len(pedidas) else None
             cap = _afinar(cuadros, ts, i_lleno, ln, a, techo, piso, sobre)
+            if cap is None and not ln.get("sin_ia") and str(ln.get("texto") or "").strip():
+                # (5-dic) la IA la leyó pero no se la vio aparecer (ya estaba al empezar el plano): los píxeles quietos
+                # de su caja y, si no, su color dentro de la caja de la IA (_de_la_ia)
+                for fr in (0.5, 0.75, 0.3):
+                    i2 = min(range(len(ts)), key=lambda i: abs(ts[i] - (a + (b - a) * fr)))
+                    cap = _afinar_sin_ia(cuadros, ts, i2, ln, techo)
+                    if cap is not None:
+                        cap.pop("sin_ia", None)
+                        break
+                if cap is None:
+                    cap = _de_la_ia(cuadros, i_lleno, ln, W, H)
             if ln.get("sin_ia"):
                 # sin IA: si _afinar no halló la línea, o se fue lejos de lo que vieron los píxeles, o no es de color
                 # puro, la vía directa (_afinar_sin_ia)
@@ -886,6 +933,10 @@ def medir_captions(info, ruta, log=print):
                         cap = _afinar_sin_ia(cuadros, ts, i2, ln, techo)
                         if cap is not None:
                             break
+                    if cap is None and str(ln.get("texto") or "").strip():
+                        # (5-dic, MEDIDO en BODA 14: los píxeles vieron «O dia do sim / + Thais & Leo» y la IA los
+                        # leyó, pero el título se mueve y no pasaba la prueba de letras quietas) leída por la IA: va
+                        cap = _de_la_ia(cuadros, i_lleno, ln, W, H)
             if cap is not None:
                 techo = max(cap["caja"][3], (cap.get("caja_fondo") or cap["caja"])[3])
                 c_a, c_f = cap["caja"], cap.get("caja_fondo") or cap["caja"]
@@ -953,7 +1004,7 @@ def medir_captions(info, ruta, log=print):
             vision_ia.soltar_gpu(log)
         except Exception:
             pass
-    info["captions"] = lineas
+    info["captions"] = captions_validos(lineas)       # (5-dic) sin «CapCut», «@usuario» ni letras sueltas
     info["captions_v"] = CAPTIONS_V
     info["captions_sin_ia"] = not con_ia            # se vuelven a leer con la IA cuando esté (plantilla_ref)
     info.pop("recorte_v", None)                   # captions nuevos: se recortan otra vez (recortar_captions)
@@ -1061,6 +1112,11 @@ def medir_fundidos(info, ruta, log=print):
 # ------------------------------------------------------------------------------------------------ poner
 def _fuente(nombre, tam):
     from PIL import ImageFont
+    # (5-dic) también las fuentes con licencia guardadas aparte (tras una actualización pública no están en recursos)
+    for carpeta in [os.path.join(rutas.RECURSOS, "fuentes")] + list(rutas.carpetas_fuentes()):
+        ruta = os.path.join(carpeta, nombre)
+        if os.path.isfile(ruta):
+            return ImageFont.truetype(ruta, max(6, int(tam)))
     return ImageFont.truetype(os.path.join(rutas.RECURSOS, "fuentes", nombre), max(6, int(tam)))
 
 
@@ -1162,19 +1218,35 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
     """El PNG transparente (ancho x alto) con la línea en su sitio. Devuelve su ruta (en DATOS/textos/captions)."""
     from PIL import Image, ImageDraw, ImageFilter
     texto = texto or cap["texto"]
+    # (5-dic) las líneas revisadas a mano traen su letra («fuente») y su aire entre letras («aire», en fracción del
+    # tamaño): mandan sobre lo que se adivine por la forma
+    if cap.get("fuente") and os.path.isfile(os.path.join(rutas.RECURSOS, "fuentes", cap["fuente"])):
+        fuente = cap["fuente"]
+    original = str(cap.get("texto") or "")
+    nuevo = bool(original) and texto != original
+    if nuevo:                                    # (5-dic, «como la referencia») sus mayúsculas: «ISABELLA & ETHAN»
+        letras = [ch for ch in original if ch.isalpha()]
+        if letras and all(ch.isupper() for ch in letras):
+            texto = texto.upper()
+        elif letras and all(ch.islower() for ch in letras):
+            texto = texto.lower()
     x1, y1, x2, y2 = cap["caja"]
     bw, bh = (x2 - x1) * ancho, (y2 - y1) * alto
     if fuente:
-        ti0 = _tinta(cap.get("forma")) if texto == cap.get("texto") else None
+        ti0 = _tinta(cap.get("forma")) if (texto == original or nuevo) else None
         bh_t = bh * (ti0[3] - ti0[2]) if ti0 else bh
         nombre, tam = fuente, bh_t
         for _ in range(6):
             _x, _y, w, h = _medida(_fuente(nombre, tam), texto)
             tam = tam * bh_t / float(h)
+    elif nuevo:
+        # (5-dic, VISTO: «Entre risas y nervios» en el sitio de «O dia do sim» salía chica y con las letras muy
+        # separadas) la letra y el TAMAÑO de la original (su forma), no los que hacen caber el texto nuevo en su caja
+        nombre, tam = _mejor_fuente(original, cap.get("estilo") or "normal", bw, bh, cap.get("forma"))
     else:
         nombre, tam = _mejor_fuente(texto, cap.get("estilo") or "normal", bw, bh,
                                     cap.get("forma") if texto == cap.get("texto") else None)
-    clave = hashlib.md5(json.dumps([5, SOMBRA, cap, ancho, alto, texto, nombre, round(tam, 1)], sort_keys=True,
+    clave = hashlib.md5(json.dumps([9, SOMBRA, cap, ancho, alto, texto, nombre, round(tam, 1)], sort_keys=True,
                                    ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
     carpeta = os.path.join(rutas.DATOS, "textos", "captions")
     os.makedirs(carpeta, exist_ok=True)
@@ -1195,11 +1267,34 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
     # (1.9.30, VISTO en «en un reel»: la original lleva las letras separadas y la nuestra salía 25 % más angosta) la
     # tinta medida (forma) da dónde empieza y cuánto ocupa la línea: se centra ahí y se abre el espacio entre letras
     meta = None
-    ti = _tinta(cap.get("forma")) if texto == cap.get("texto") else None
+    ti = _tinta(cap.get("forma")) if (texto == original or nuevo) else None
     if ti:
-        meta = (ti[1] - ti[0]) * bw
-        cx = x1 * ancho + (ti[0] + ti[1]) / 2.0 * bw
+        cx = x1 * ancho + (ti[0] + ti[1]) / 2.0 * bw     # (5-dic) el nombre nuevo, donde estaba el de la referencia
         cy = y1 * alto + (ti[2] + ti[3]) / 2.0 * bh
+        if not nuevo:
+            meta = (ti[1] - ti[0]) * bw
+    extra_n = 0.0
+    if nuevo and ti and len(original) > 1 and len(texto) > 1 and not cap.get("a_mano"):   # a mano: su «aire»
+        # (5-dic) el MISMO aire entre letras que la referencia (en proporción a la letra): lo que su tinta medía de más
+        # que su texto escrito en esta fuente, repartido entre sus letras
+        w_ref = _medida(f, original)[2]
+        sobra = float((ti[1] - ti[0]) * bw - w_ref)
+        if sobra > 0.08 * w_ref:
+            extra_n = min(tam * 0.5, sobra / float(len(original) - 1))
+    if cap.get("aire") and not ti and len(texto) > 1:
+        extra_n = float(cap["aire"]) * tam
+    limite = 0.92 * ancho                        # nunca más ancho que el cuadro
+    total_n = w + extra_n * (len(texto) - 1)
+    if nuevo and total_n > limite:
+        k = float(limite / total_n)
+        tam, extra_n = float(tam * k), float(extra_n * k)
+        f = _fuente(nombre, tam)
+        x0, y0, w, h = _medida(f, texto)
+    if extra_n > 0:
+        meta = w + extra_n * (len(texto) - 1)
+    if nuevo:                                    # (5-dic) más larga que la original: que no se salga del cuadro
+        medio = (meta or w) / 2.0
+        cx = min(max(cx, 0.04 * ancho + medio), 0.96 * ancho - medio)
     color = _hex(cap["color"]) + (255,)
     if meta and w < meta * 0.92 and len(texto) > 1:
         extra = min(tam * 0.5, (meta - w) / float(len(texto) - 1))
@@ -1220,6 +1315,58 @@ def png_linea(cap, ancho, alto, texto=None, fuente=None):
     img = Image.alpha_composite(img, capa)
     img.save(ruta)
     return ruta
+
+
+# (5-dic, la persona: «los captions verticales no están bien»; VISTO en BODA 1: la marca de agua «CapCut» de la esquina
+# leída como el NOMBRE y cambiada por «Luis & Lesbia»; en BODA 10 una «L» suelta) lo que NO es un caption
+MARCAS_AGUA = ("capcut", "tiktok", "inshot", "instagram", "youtube", "shorts", "reels", "canva", "videoleap",
+               "kinemaster", "splice", "alightmotion", "vllo", "templates", "template", "zoomcut", "@")
+
+
+def es_basura(texto, caja=None):
+    """True si la línea es una marca de agua, un usuario (@...), una letra suelta o un logo chico pegado al borde."""
+    t = "".join(ch for ch in str(texto or "").lower() if ch.isalnum() or ch == "@")
+    if texto and any(m in t for m in MARCAS_AGUA):
+        return True
+    if texto and len([ch for ch in t if ch.isalnum()]) <= 1:
+        return True
+    if caja:
+        x1, y1, x2, y2 = [float(v) for v in caja]
+        chica = (x2 - x1) * (y2 - y1) < 0.012
+        if chica and (y1 < 0.035 or y2 > 0.965) and (x1 < 0.04 or x2 > 0.96 or (x2 - x1) < 0.25):
+            return True                          # un logo en la esquina, arriba o abajo
+    return False
+
+
+# (5-dic, la persona: «si hay muchos textos en las plantillas le pones mensajes bonitos dependiendo de la ocasión»)
+# una frase de la referencia en otro idioma («O dia do sim», en portugués; letras árabes) o de OTRA ocasión («WEDDING» en
+# unos XV) no va tal cual: va una frase del evento (perfiles_evento.json) con su letra, su sitio y su animación
+OTRO_IDIOMA = {"do", "sim", "noiva", "noivo", "noivos", "casamento", "nosso", "nossa", "meu", "minha", "obrigado",
+               "obrigada", "voce", "você", "nós", "nao", "não", "pra", "mariage", "mariée", "toujours", "matrimonio"}
+DE_OCASION = {"boda": {"wedding", "bride", "groom", "boda", "novia", "novio", "novios", "mr", "mrs", "casamento",
+                       "noiva", "married"},
+              "xv": {"xv", "quince", "quinceañera", "quinceañero", "quinceanera", "15", "sweet"}}
+
+
+def no_cuadra(texto, tipo_evento="xv"):
+    """¿Esa frase de la referencia no va tal cual en este evento? (otro idioma u otra ocasión; ver OTRO_IDIOMA)"""
+    t = str(texto or "").strip()
+    if not t:
+        return False
+    if any(ord(ch) > 0x24F and ch.isalpha() for ch in t):        # árabe, cirílico, chino...: no se lee aquí
+        return True
+    palabras = {"".join(ch for ch in w if ch.isalnum()) for w in t.lower().replace("&", " ").split()}
+    if palabras & OTRO_IDIOMA:
+        return True
+    for tipo, propias in DE_OCASION.items():
+        if tipo != (tipo_evento or "xv") and palabras & propias:
+            return True
+    return False
+
+
+def captions_validos(caps):
+    """Los captions medidos, sin marcas de agua, letras sueltas ni logos de esquina (es_basura)."""
+    return [c for c in caps or [] if not es_basura(c.get("texto"), c.get("caja"))]
 
 
 def bloques_nombre(caps):
@@ -1259,7 +1406,7 @@ def fuente_del_nombre(caps):
 
 
 def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, encaja=None, nombre_real=True,
-                   poner_nombre=None):
+                   poner_nombre=None, frase_de=None, tipo_evento="xv"):
     """Los captions de la referencia en la pista CAPTIONS (encima de todo). Devuelve cuántas líneas quedaron.
     (1.9.41, la persona: «dices "mi primer vals" y muestras un pastel») encaja(texto, ini_s, fin_s): False = esa línea
     nombra un momento que NO se ve en las tomas de este evento puestas debajo: no va (ni su recorte).
@@ -1268,7 +1415,7 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
     sola letra (fuente_del_nombre) y lo que lo acompaña como texto: NUNCA el recorte de la referencia (arrastraba trazos
     del nombre de la otra persona: el arco de la «D» de «Damaris» sobre «Mis XV años»). nombre_real=False (el título
     genérico «Mis XV años»): lo que acompaña al nombre («MI QUINCEAÑERO:») no va."""
-    caps = info.get("captions") or []
+    caps = captions_validos(info.get("captions"))   # (5-dic) sin marcas de agua ni letras sueltas
     if not caps:
         return 0
     bloque = bloques_nombre(caps) if nombre_evento else {}
@@ -1319,6 +1466,38 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
                                    "trackIndex": pt, "recordFrame": st + ini_f, "mediaType": 1}]) or []
         return nn[0] if nn else None
 
+    def sombra_de(cap):
+        """(5-dic, VISTO en BODA 7: «Cinematic» blanco sobre el mantel blanco de ESTE evento no se leía; en la
+        referencia iba sobre algo oscuro) la sombra suave de las letras recortadas: su último cuadro (ya entero),
+        oscuro y desenfocado, en un PNG que va DEBAJO del recorte."""
+        from PIL import Image, ImageFilter
+        rc = cap.get("recorte") or {}
+        carpeta = os.path.join(info.get("carpeta") or "", rc.get("carpeta") or "")
+        n = int(rc.get("n") or 0)
+        ult = os.path.join(carpeta, "f_%04d.png" % max(0, n - 1))
+        if n < 2 or not os.path.isfile(ult):
+            return None
+        clave = hashlib.md5(("%s|%s|%d|%d|%d" % (ult, os.path.getmtime(ult), ancho, alto, 3)).encode("utf-8")).hexdigest()[:16]
+        d = os.path.join(rutas.DATOS, "textos", "captions")
+        os.makedirs(d, exist_ok=True)
+        ruta = os.path.join(d, "SOMBRA_%s.png" % clave)
+        if os.path.isfile(ruta):
+            return ruta
+        # (MEDIDO: el último cuadro ya venía vacío —el texto se va con un fundido—) el cuadro con MÁS letra
+        cuadros_s = [os.path.join(carpeta, "f_%04d.png" % k) for k in sorted({int(n * f) for f in (0.3, 0.5, 0.6, 0.7, 0.8)})]
+        cuadros_s = [Image.open(c).convert("RGBA").resize((ancho, alto)) for c in cuadros_s if os.path.isfile(c)]
+        if not cuadros_s:
+            return None
+        im = max(cuadros_s, key=lambda x: sum(i * c for i, c in enumerate(x.getchannel("A").histogram())))
+        alto_l = max(4.0, (float(cap["caja"][3]) - float(cap["caja"][1])) * alto)
+        k = max(3, int(alto_l * 0.12) // 2 * 2 + 1)
+        a = im.getchannel("A").filter(ImageFilter.MaxFilter(k)).filter(ImageFilter.GaussianBlur(max(3.0, alto_l * 0.22)))
+        a = a.point(lambda v: int(min(255, v * 1.6) * 0.45))   # (5-dic, VISTO en BODA 4: a 0.7 una mancha sobre el cielo)
+        som = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        som.putalpha(a)
+        som.save(ruta)
+        return ruta
+
     def poner_png(ruta, ini_f, dur_f, fades=None, pt=None):
         r = mp.ImportMedia([ruta])
         clip = r[0] if r else None
@@ -1343,7 +1522,31 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
 
     mp.SetCurrentFolder(carpeta_mp)
     recortados = 0
+    # (5-dic) un diseño de varias líneas a la vez («In my / BRIDE / Era») con una que no cuadra: la línea más grande lleva
+    # la frase del evento y las otras sobran (si no, quedaba «In my <frase> Era»)
+    a_cambiar, sobran = set(), set()
+    if frase_de is not None:
+        frases_l = [c for c in caps if not c.get("nombre")]
+        vistos = set()
+        for c in frases_l:
+            if id(c) in vistos:
+                continue
+            grupo, nuevo = [c], True
+            while nuevo:
+                nuevo = False
+                for o in frases_l:
+                    if o not in grupo and any(float(o["ini"]) < float(x["fin"]) and float(x["ini"]) < float(o["fin"])
+                                              for x in grupo):
+                        grupo.append(o)
+                        nuevo = True
+            vistos |= {id(x) for x in grupo}
+            if any(no_cuadra(x.get("texto"), tipo_evento) for x in grupo):
+                mayor = max(grupo, key=lambda x: (x["caja"][2] - x["caja"][0]) * (x["caja"][3] - x["caja"][1]))
+                a_cambiar.add(id(mayor))
+                sobran |= {id(x) for x in grupo if x is not mayor}
     for cap in sorted(caps, key=lambda c: float(c["ini"])):
+        if id(cap) in sobran:
+            continue
         b = bloque.get(id(cap))
         if b is not None and poner_nombre is not None:
             if b in hechos_bloque:
@@ -1362,7 +1565,18 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
         if b is not None and not cap.get("nombre") and not nombre_real:
             continue                              # «MI QUINCEAÑERO:» encima de «Mis XV años»: sobra
         texto = nombre_evento if cap.get("nombre") and nombre_evento else cap["texto"]
-        if encaja is not None and not cap.get("nombre") and cap.get("texto"):
+        cambiada = False
+        if not cap.get("nombre") and id(cap) in a_cambiar:
+            try:
+                nueva = frase_de(cap)
+            except Exception:
+                nueva = None
+            if not nueva:
+                log("  caption «%s» fuera: no cuadra con este evento y no hubo frase para su momento." % cap["texto"])
+                continue
+            log("  caption «%s» → «%s» (frase del evento, con su letra y su sitio)." % (cap["texto"], nueva))
+            texto, cambiada = nueva, True
+        if encaja is not None and not cap.get("nombre") and cap.get("texto") and not cambiada:
             try:
                 if not encaja(str(cap["texto"]), float(cap["ini"]), float(cap["fin"])):
                     log("  caption «%s» fuera: lo que se ve debajo es otro momento." % cap["texto"])
@@ -1374,7 +1588,19 @@ def poner_captions(tl, mp, carpeta_mp, info, fps, nombre_evento="", log=print, e
         pt = pista_para(ini_f, fin_f)
         try:
             # (1.9.30, «replícalos tal cual») si no lleva el nombre del evento, el recorte de la propia referencia
-            if cap.get("recorte") and not (cap.get("nombre") and nombre_evento) and b is None:
+            if cap.get("recorte") and not (cap.get("nombre") and nombre_evento) and b is None and not cambiada:
+                try:                              # (5-dic) su sombra suave debajo: se lee sobre cualquier toma
+                    som = sombra_de(cap)
+                    if som:
+                        rc_s = cap.get("recorte") or {}
+                        ini_s = int(round(float(rc_s.get("t0") or cap["ini"]) * fps))
+                        dur_s = max(2, min(int(rc_s.get("n") or 0), fin_f - ini_s))
+                        poner_png(som, ini_s, dur_s, {"FadeIn": int(round(float(cap.get("entra") or 0) * fps)) + 2,
+                                                      "FadeOut": int(round(float(cap.get("sale") or 0) * fps)) + 2},
+                                  pt)
+                        pt = pista_para(ini_f, fin_f)       # las letras, en la pista de ARRIBA
+                except Exception as ex:
+                    log("  caption «%s» sin sombra (%s)" % (cap.get("texto"), ex))
                 if poner_secuencia(cap, pt) is not None:
                     hechos += 1
                     recortados += 1
@@ -1507,7 +1733,9 @@ def recortar_captions(info, ruta, log=print):
                 continue
             col = _hex(cap["color"])
             fondo = _hex(cap["fondo"], None) if cap.get("fondo") else None
-            a_l = _alfa(cu, col)
+            # (5-dic, VISTO en BODA 4: el velo gris claro junto a «In my» entraba como letra) una línea revisada a
+            # mano puede pedir un corte de color más estricto
+            a_l = _alfa(cu, col, *(cap.get("alfa") or (38.0, 95.0)))
             fijo_l = np.median(a_l[llena], axis=0) > 0.5
             if antes:
                 fijo_l &= ~(np.median(a_l[antes], axis=0) > 0.5)

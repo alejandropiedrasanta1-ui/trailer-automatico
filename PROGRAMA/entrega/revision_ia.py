@@ -37,7 +37,7 @@ NOTA_IMAGEN = ("Aquí el video se queda en negro o congelado (un hueco en la lí
 
 def _duracion(ruta):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", ruta],
-                       capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                       capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
     try:
         return float(json.loads(r.stdout)["format"]["duration"])
     except Exception:
@@ -215,7 +215,8 @@ def hoja_revisar(ruta, malos, cuadros, log=print):
     quita (es nuestra, del render anterior). Nunca frena la entrega."""
     try:
         import vision_ia
-        carpeta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ruta))), CARPETA_REVISAR)
+        # (7-dic) por dentro del programa: en EVENTO TERMINADO solo los videos
+        carpeta = rutas.por_dentro(rutas.evento_de_video(ruta), CARPETA_REVISAR)
         salida = os.path.join(carpeta, os.path.splitext(os.path.basename(ruta))[0] + ".jpg")
         if not malos:
             if os.path.isfile(salida):
@@ -263,7 +264,11 @@ def revisar_varios(rutas_, log=print, vistos=None):
         import vision_ia
     except Exception:
         return {}
-    modelo = vision_ia.modelo(log)
+    # (8-dic noche, VISTO: «Revision con IA: 0 cuadros de 3 videos») con todo ya visto al analizar no hay preguntas:
+    # la IA no se enciende para nada (antes se abría su servidor de nuevo, recién cerrado para el render); con Gemma
+    # en el equipo se enciende más abajo, y solo si queda algún cuadro por preguntar
+    hay_gemma = vision_ia.gemma_instalada()
+    modelo = vision_ia.MODELO_GEMMA if hay_gemma else vision_ia.modelo(log)
     if not modelo:
         return {}
     import time
@@ -296,9 +301,21 @@ def revisar_varios(rutas_, log=print, vistos=None):
     # perdian TODAS las marcas de la revision (desde 1.9.34). Ahora la muestra usada queda aqui.
     maximo = CUADROS_MAX
     pedidos, cuantos, saltados, todos = repartir(maximo)
+    if pedidos and hay_gemma:
+        modelo = vision_ia.modelo(log)
+        if not modelo:                           # no cabe ahora en la tarjeta: queda lo visto al analizar
+            log("Revisión con IA: la IA local no está disponible ahora (%s): queda lo visto al analizar." %
+                vision_ia.quien_ocupa())
+            modelo, pedidos, cuantos = vision_ia.MODELO_GEMMA, [], {r: 0 for r in rutas_}
     if pedidos and not vision_ia.en_gpu():
-        maximo = CUADROS_SIN_GPU                                         # DaVinci llenando la GPU: una muestra
+        # (3-dic, la persona: «analiza cuál IA no sirve y descártala, consume recursos y no hace nada»; MEDIDO en su
+        # registro: fuera de la GPU, 13-23 s POR CUADRO en el procesador, todos los núcleos llenos —Windows trabado—
+        # para revisar 2-4 cuadros que ya se habían visto al analizar) sin la GPU no se pregunta: lo visto al analizar
+        # y la revisión técnica (negros, congelados, audio) siguen
+        log("Revisión con IA: el modelo no cabe en la tarjeta (%s): queda lo visto al analizar." % vision_ia.quien_ocupa())
+        maximo = CUADROS_SIN_GPU
         pedidos, cuantos, saltados, todos = repartir(maximo)
+        pedidos, cuantos = [], {r: 0 for r in rutas_}        # (la búsqueda de tomas al revés, barata, sigue)
 
     cuadros = _Cuadros()
 
@@ -312,7 +329,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
         except Exception:
             return ruta, t, ""
     malos = {r: [] for r in rutas_}
-    with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+    with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
         for ruta, t, motivo in ex.map(uno, pedidos):
             if motivo:
                 malos[ruta].append((t, motivo))
@@ -322,7 +339,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
     pedir = [(r, t2) for (r, _t), t2 in otra.items() if t2 is not None]
     if pedir:
         segunda = set()
-        with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+        with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
             for ruta, t2, motivo in ex.map(uno, pedir):
                 if motivo:
                     segunda.add((ruta, t2))

@@ -47,8 +47,11 @@ def medir(ruta):
     return (float(i[-1]) if i else None, float(tp[-1]) if tp else None)
 
 
-def masterizar(ruta, log=print):
-    base = "loudnorm=I=%g:TP=%g:LRA=%g" % (OBJETIVO_LUFS, PICO_MAX, RANGO)
+def masterizar(ruta, log=print, antes_de_reemplazar=None):
+    """antes_de_reemplazar: (8-dic) se llama justo antes de poner el audio nuevo en su sitio. renderizar revisa la
+    imagen del mismo archivo A LA VEZ que esto (el video se copia tal cual) y aquí espera a que termine de leerlo:
+    Windows no deja reemplazar un archivo que otro programa tiene abierto."""
+    base ="loudnorm=I=%g:TP=%g:LRA=%g" % (OBJETIVO_LUFS, PICO_MAX, RANGO)
     r = _ff(["-i", ruta, "-vn", "-af", base + ":print_format=json", "-f", "null", "-"])
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
     if not m:
@@ -64,6 +67,11 @@ def masterizar(ruta, log=print):
     r = _ff(["-y", "-i", ruta, "-map", "0", "-c", "copy"] + comun + [tmp])
     if r.returncode != 0:                         # sin la pista de timecode si el contenedor no la acepta
         r = _ff(["-y", "-i", ruta, "-map", "0:v", "-map", "0:a", "-c:v", "copy"] + comun + [tmp])
+    if antes_de_reemplazar is not None:
+        try:
+            antes_de_reemplazar()
+        except Exception:
+            pass
     if r.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) < 1000:
         log("AVISO: no se pudo masterizar %s" % os.path.basename(ruta))
         if os.path.exists(tmp):
@@ -119,7 +127,7 @@ def _leer_imagen(ruta):
         if r.returncode == 0 and "SATAVG" in r.stdout:
             break
     if clave and r is not None and r.returncode == 0:
-        if len(_LECTURAS) > 4:
+        if len(_LECTURAS) > 16:                  # (4-dic) varios videos se terminan a la vez: que no se pisen
             _LECTURAS.clear()
         _LECTURAS[clave] = r
     return r

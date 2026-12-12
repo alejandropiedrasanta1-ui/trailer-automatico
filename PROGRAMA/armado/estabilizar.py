@@ -59,7 +59,7 @@ def _info(ruta):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream=width,height,avg_frame_rate:stream_side_data=rotation", "-of", "default=nw=1",
-                            ruta], capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                            ruta], capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
         for linea in r.stdout.splitlines():
             k, _, v = linea.partition("=")
             d.setdefault(k.strip(), v.strip())
@@ -95,21 +95,24 @@ def leer(ruta, ini, dur, ancho=ANCHO):
     if not alto:
         return None, fps
     datos = b""
-    for gpu in ((["-hwaccel", "auto"],) if _GPU["sirve"] else ()) + ([],):
-        try:
-            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + gpu + [
-                                "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur, "-i", ruta, "-an",
-                                "-vf", "scale=%d:%d,format=gray" % (ancho, alto), "-f", "rawvideo", "-pix_fmt", "gray", "-"],
-                               capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
-            datos = r.stdout
-        except Exception:
-            datos = b""
-        if datos:
-            break
-        if gpu:
-            _GPU["fallos"] += 1
-            if _GPU["fallos"] >= 3:          # esta PC no decodifica con la tarjeta: no se insiste
-                _GPU["sirve"] = False
+    import rendimiento
+    with rendimiento.decodificar(ruta) as tarjeta:   # (7-dic) la FX30 (4:2:2) con NVDEC: con «auto», el procesador
+        for gpu in ((tarjeta,) if _GPU["sirve"] else ()) + ([],):
+            try:
+                r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + gpu + [
+                                    "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur, "-i", ruta, "-an",
+                                    "-vf", "scale=%d:%d,format=gray" % (ancho, alto), "-f", "rawvideo", "-pix_fmt",
+                                    "gray", "-"],
+                                   capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
+                datos = r.stdout
+            except Exception:
+                datos = b""
+            if datos:
+                break
+            if gpu:
+                _GPU["fallos"] += 1
+                if _GPU["fallos"] >= 3:          # esta PC no decodifica con la tarjeta: no se insiste
+                    _GPU["sirve"] = False
     if not datos:
         return None, fps
     if len(datos) % (ancho * alto):
@@ -361,15 +364,34 @@ def _clave(ruta, ini, dur):
     return "%s|%d|%.2f|%.2f" % (os.path.basename(ruta), os.path.getsize(ruta), ini, dur)
 
 
+def _del_disco():
+    try:
+        with open(_archivo(), encoding="utf-8") as f:
+            j = json.load(f)
+        return j.get("planos", {}) if j.get("version") == VERSION else {}
+    except Exception:
+        return {}
+
+
+def _fecha_disco():
+    try:
+        return os.path.getmtime(_archivo())
+    except OSError:
+        return None
+
+
 def _leer_guardado():
+    """Lo medido. (9-dic, mejora 102) Si OTRO proceso guardó desde la última lectura (el plan de las plantillas, que
+    corre a la vez que el armado), lo suyo se junta con lo de aquí: lo de la memoria manda."""
     with _candado:
+        fecha = _fecha_disco()
         if _guardado["datos"] is None:
-            try:
-                with open(_archivo(), encoding="utf-8") as f:
-                    j = json.load(f)
-                _guardado["datos"] = j.get("planos", {}) if j.get("version") == VERSION else {}
-            except Exception:
-                _guardado["datos"] = {}
+            _guardado["datos"] = _del_disco()
+            _guardado["fecha"] = fecha
+        elif fecha != _guardado.get("fecha"):
+            for k, v in _del_disco().items():
+                _guardado["datos"].setdefault(k, v)
+            _guardado["fecha"] = fecha
         return _guardado["datos"]
 
 
@@ -380,9 +402,14 @@ def guardar():
             return
         try:
             os.makedirs(rutas.ANALISIS, exist_ok=True)
-            with open(_archivo() + ".tmp", "w", encoding="utf-8") as f:
+            if _fecha_disco() != _guardado.get("fecha"):       # (9-dic) otro proceso guardó: lo suyo no se pierde
+                for k, v in _del_disco().items():
+                    _guardado["datos"].setdefault(k, v)
+            tmp = "%s.%d.tmp" % (_archivo(), os.getpid())
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"version": VERSION, "planos": _guardado["datos"]}, f, default=rutas.a_json)
-            os.replace(_archivo() + ".tmp", _archivo())
+            os.replace(tmp, _archivo())
+            _guardado["fecha"] = _fecha_disco()
             _guardado["sucio"] = False
         except (OSError, TypeError, ValueError):
             pass

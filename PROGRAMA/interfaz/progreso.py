@@ -27,15 +27,19 @@ EST_VERTICAL_SOLO = 150.0     # el vertical de 1 min que se agrega solo (23-nov,
 EST_PLANTILLA = 26.0          # cada plantilla de referencia (23-nov, medido: 4 en 104 s)
 DUR_DEFECTO = 180.0           # s de video de una version sin duracion conocida (una plantilla)
 _CUENTA = re.compile(r"^\s*(\d+)/(\d+)\s+(\S.*)$")                                   # «  605/654  DSC_4998.MP4»
-_PISTA = re.compile(r"^\s*(personas|IA revisión|IA|oído)\s+(\d+)/(\d+)\b\s*(.*)$")   # «  IA 10/57  X.MP4: ...»
+_PISTA = re.compile(r"^\s*(personas|IA revisión|IA detalle|IA fin|IA|oído)\s+(\d+)/(\d+)\b\s*(.*)$")   # «  IA 10/57  X.MP4: ...»
 _LISTA = re.compile(r"^(.*?) lista: \d+ (?:clips|planos)")                         # «... 1 MIN lista: 58 clips»
 _RENDER = re.compile(r"^\s*(?:\d+ s\s+)?(.+?) (\w+) (\d+)%\s*$")                   # «  95 s  1min Rendering 45%»
 _ESTADOS_RENDER = ("Rendering", "Complete", "Ready", "Queued", "Failed", "Cancelled")
 _FIN_JOB = re.compile(r"^(.+?): (Complete|Failed|Cancelled)\s")                    # «… 3 MIN: Complete  C:\…»
 _VIDEO = re.compile(r"\.(mp4|mov|mxf|m4v|avi|mts|m2ts|mkv|insv|lrv|3gp|webm)\b", re.I)
 # «IA y oído»: tres pistas a la vez; lo que pesa cada una (medido 23-nov, boda de 654 archivos: 265 / 850 / 713 s)
-PESO_PISTA = {"personas": 1.0, "vista": 2.5, "oido": 2.0}
-_NOMBRE_PISTA = {"personas": "personas", "IA": "ia", "IA revisión": "revision", "oído": "oido"}
+# (2-dic) «detalle»: Florence-2 + Qwen3 + X-CLIP (analizar_material._Detalle; medido 2-dic, boda de 394 fotos: 302 s)
+# (8-dic) «fin»: la IA grande mira cada toma de principio a fin DESPUÉS de lo demás (boda del 27-nov, 161 tomas:
+# 643 s la primera vista + 2632 s cuadro por cuadro; el pase entero, unos 10 s por toma): cuenta desde el principio,
+# o el paso llegaría al 100 % y se quedaría ahí media hora
+PESO_PISTA = {"personas": 1.0, "vista": 2.5, "oido": 2.0, "detalle": 1.5, "fin": 1.2}
+_NOMBRE_PISTA = {"personas": "personas", "IA": "ia", "IA revisión": "revision", "IA detalle": "detalle", "IA fin": "fin", "oído": "oido"}
 
 
 def duracion(s):
@@ -131,6 +135,15 @@ def humano(m, v=""):
     s = re.sub(r"\s+", " ", str(m)).strip()
     if not s:
         return None
+    if s.startswith("toma ") and " | " in s:          # (3-dic) el veredicto de cada toma: lo enseña su escena, no aquí
+        return None
+    if s.startswith(("capitulos ", "capitulo ")) and " | " in s:    # (3-dic, propuesta 5) los capítulos: su escena
+        return None
+    a = re.match(r"^copia (\d+)/(\d+)\s+([\d.]+) de ([\d.]+) GB", s)   # (3-dic) de la memoria USB a la PC
+    if a:
+        return "Copiando de la memoria USB · %s de %s GB" % (a.group(3).replace(".", ","), a.group(4).replace(".", ","))
+    if s.startswith("Copiando el material de la memoria USB"):
+        return "Copiando tu material de la memoria USB a la PC"
     a = re.match(r"^(\d+)/(\d+) escuchados", s)
     if a:
         return "DaVinci escucha · %s de %s" % a.groups()
@@ -213,6 +226,7 @@ class Progreso:
         self.cuenta = (0, 0)          # «Analizar»: archivos (n, total)
         self.vids = set()             # «Analizar»: videos ya contados
         self.pistas = {}              # «IA y oído»: pista -> {n, total, fin, t0, tn, paso}
+        self.espera_fin = False       # (8-dic) con la IA grande viene después el pase «de principio a fin»
         self.listas = set()           # «Armar»: versiones ya armadas
         self.davinci = False          # «Armar»: DaVinci ya contesto (antes: abriendolo)
         self.render = 0.0             # 0-1: lo mas alto entre el avance del motor y la cola de render de DaVinci
@@ -370,6 +384,10 @@ class Progreso:
                                                                else ""))
         elif "ia" in p and not p["ia"]["fin"]:
             partes.append("La IA mira cada toma" + cuenta(p["ia"]))
+        if "detalle" in p and not p["detalle"]["fin"]:
+            partes.append("La IA describe cada foto y video" + cuenta(p["detalle"]))
+        if "fin" in p and not p["fin"]["fin"]:      # (8-dic) el pase de la IA grande: cuadros, cortes y veredicto
+            partes.append("La IA mira cada toma de principio a fin" + cuenta(p["fin"]))
         for clave, nombre in (("personas", "personas"), ("oido", "oído")):
             if clave in p and not p[clave]["fin"]:
                 partes.append(nombre + cuenta(p[clave]))
@@ -386,7 +404,7 @@ class Progreso:
             n, total = int(a.group(1)), int(a.group(2))
             if total:
                 self.cuenta = (n, total)
-                archivo = a.group(3).strip()
+                archivo = a.group(3).split(" | ")[0].strip()      # (3-dic) sin la ficha medida
                 if _VIDEO.search(archivo):
                     self.vids.add(archivo)
                 self.ahora = "Revisando fotos y videos · %d de %d" % (n, total)
@@ -396,12 +414,17 @@ class Progreso:
         for empieza, nombre, total in (("Reconociendo a las personas", "personas", None),
                                        ("Viendo cada toma con la IA", "ia", r"(\d+) archivos"),
                                        ("La IA local revisa cada toma", "revision", None),
+                                       ("La IA mira el detalle de cada toma", "detalle", r"(\d+) archivos"),
+                                       ("La IA ve de principio a fin", "fin", r"a fin (\d+) tomas"),
                                        ("El oído (earshot) escucha", "oido", r"escucha (\d+) tomas")):
             if m.startswith(empieza):
                 self._pista(nombre, t, 0, _num(m, total) if total else None)
+                if nombre == "ia" and "gemma" in m.lower():
+                    self.espera_fin = True
                 pista = True
         for termina, nombre in (("Personas reconocidas", "personas"), ("La IA local vio", "ia"),
-                                ("La IA local revisó", "revision"), ("El oído escuchó", "oido")):
+                                ("La IA local revisó", "revision"), ("El oído escuchó", "oido"),
+                                ("La IA miró el detalle", "detalle"), ("De principio a fin (", "fin")):
             if m.startswith(termina):
                 self._pista(nombre, t, fin=True)
                 pista = True
@@ -558,6 +581,10 @@ class Progreso:
             partes.append(("vista", 0.33 * fi + (0.67 * fr("revision") if "revision" in p else 0.0)))
         if "oido" in p:
             partes.append(("oido", fr("oido")))
+        if "detalle" in p:
+            partes.append(("detalle", fr("detalle")))
+        if "fin" in p or self.espera_fin:
+            partes.append(("fin", fr("fin") if "fin" in p else 0.0))
         return sum(PESO_PISTA[k] * v for k, v in partes) / sum(PESO_PISTA[k] for k, _ in partes)
 
     def _sub(self, c, t):
@@ -595,11 +622,19 @@ class Progreso:
         est = max(MIN_EST, self.est.get(c, 0.0))
         pasado = max(0.0, t - self.desde.get(c, t))
         sub, contado = self._sub(c, t)
-        r_est = max(est - pasado, 0.12 * est)        # pasado lo estimado siempre queda algo (nunca «0 min» quieto)
+        # (3-dic, la persona: «si el paso 1 dice que termina en un minuto es mentira, termina en más») pasado lo estimado
+        # quedaba el 12 % de lo estimado PARA SIEMPRE («menos de 1 min» durante 10 min). Ahora, sin cuenta, lo que queda
+        # crece con lo que ya lleva (se supone que va por la mitad de lo que de verdad tarda)
+        r_est = max(est - pasado, 0.12 * est, (pasado - est) * 0.5 if pasado > est else 0.0)
         if contado and sub >= 0.03 and pasado >= 15:
             w = min(1.0, sub * 1.6)
             return (1.0 - w) * r_est + w * pasado * (1.0 - sub) / sub
         return r_est
+
+    def tarde(self, c, t):
+        """(3-dic) El paso ya pasó lo estimado y no hay una cuenta de verdad: no se promete un número."""
+        est = max(MIN_EST, self.est.get(c, 0.0))
+        return t - self.desde.get(c, t) > est * 1.1 and not self._sub(c, t)[1]
 
     def _detalle(self, c, sub, contado):
         if c == "analizar":
@@ -672,7 +707,9 @@ class Progreso:
             # calculo que el total (antes la ventana lo sacaba aparte, del % del paso): el total nunca es menor
             r_paso = self._resto(activo, t)
             despues = sum(self.est[c] for c in self.pasos[self.pasos.index(activo) + 1:])
-            if despues >= 60:                         # (si es lo ultimo que queda, el total ya lo dice)
+            if self.tarde(activo, t):                 # (3-dic) -2: «tarda más de lo pensado», sin número inventado
+                pasos[activo]["resta"] = -2.0
+            elif despues >= 60:                       # (si es lo ultimo que queda, el total ya lo dice)
                 pasos[activo]["resta"] = float(round(r_paso, -1))     # (de 10 en 10 s: no reenvia la fila por nada)
             r = r_paso + despues
             fin = t + r

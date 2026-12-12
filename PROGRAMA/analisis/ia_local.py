@@ -27,6 +27,12 @@ YOLO = os.path.join(CARPETA, "modelos", "yolo11s-pose.pt")
 _m = {"proc": None, "probado": 0.0}
 _candado = threading.Lock()
 _candado_arranque = threading.Lock()
+# (8-dic, VISTO en la prueba BODA-19: 20 min parado en «Escuchando 35 videos», todo a 0 % de procesador) usar()/soltar()
+# tomaban el MISMO candado que _pedir, y _pedir esperaba la respuesta SIN límite: el hilo de las voces de fondo quedó
+# esperando a un motor que ya no estaba y el armado, en usar(), detrás de él para siempre. Ahora el contador va con su
+# candado y cada pedido tiene tope (PEDIDO_MAX_S): si no contesta, se apaga el motor y sigue sin esa IA.
+_candado_usos = threading.Lock()
+PEDIDO_MAX_S = 300.0
 _usos = {"n": 0}
 
 
@@ -46,12 +52,12 @@ def disponible():
 
 
 def usar():
-    with _candado:
+    with _candado_usos:
         _usos["n"] += 1
 
 
 def soltar():
-    with _candado:
+    with _candado_usos:
         _usos["n"] = max(0, _usos["n"] - 1)
         ultimo = _usos["n"] == 0
     if ultimo:
@@ -132,19 +138,39 @@ def apagar(esperar=True):
         threading.Thread(target=fin, daemon=True, name="ia_local_apagar").start()
 
 
-def _pedir(carga, log=None):
+def _pedir(carga, log=None, limite_s=None):
+    tope = limite_s or PEDIDO_MAX_S
     if not _arrancar(log):
         return None
-    with _candado:
+    if not _candado.acquire(timeout=tope):        # otro pedido sigue sin respuesta: no se espera para siempre
+        return None
+    try:
         p = _m["proc"]
         if p is None or p.poll() is not None:
             return None
         try:
             p.stdin.write(json.dumps(carga) + "\n")
             p.stdin.flush()
-            r = json.loads(p.stdout.readline() or "{}")
+            res = {}
+            h = threading.Thread(target=lambda: res.update(linea=p.stdout.readline()), daemon=True)
+            h.start()
+            h.join(tope)
+            if h.is_alive():                      # colgado (o su salida la tiene otro proceso): se apaga y sigue
+                if log:
+                    log("Aviso: el motor de las IAs locales no contestó en %.0f s; sigue sin él." % tope)
+                try:
+                    p.kill()
+                except OSError:
+                    pass
+                _m["proc"] = None
+                _m["colgados"] = _m.get("colgados", 0) + 1     # dos veces = sin él el resto del armado
+                _m["probado"] = time.time() if _m["colgados"] < 2 else float("inf")
+                return None
+            r = json.loads(res.get("linea") or "{}")
         except Exception:
             return None
+    finally:
+        _candado.release()
     return None if r.get("error") else r
 
 
@@ -191,21 +217,59 @@ def texto(mensajes, maximo=200, log=None):
     return (r or {}).get("texto")
 
 
+# (1-dic, MEDIDO) sin glosario: «crown» = «rey», «posing» = «poseyendo», «arch» = «arquitectura».
+# (7-dic, VISTO en la boda 28-nov y MEDIDO en el procesador con 16 frases de esa boda, scratch traduccion/probar.py) con
+# el pedido de antes Qwen3 1,7B decía «Una pareja de tenis de seda con tacón puntiato» («a pair of … satin pointed toe
+# stiletto heel wedding shoes»: «sneakers = tenis» del glosario lo arrastraba a cualquier zapato), «cloth» = «suelo»,
+# «standing» = «sentadas», y MEZCLABA las frases del lote (la peineta y el celular de una foto aparecían en otras dos):
+# 16 de 16 con algún error. Ahora: las reglas aparte (system), un ejemplo de varias frases que no comparte objetos con
+# las fotos, el glosario de zapatos, telas y gente, y frases NUMERADAS (una línea que falta ya no tira el lote entero).
+# Medido igual: «Un par de zapatos de novia celeste de punta con tacón de stiletto situados sobre un mantel blanco,
+# rodeados por un ramo de flores, una peineta y un teléfono móvil»; ninguna frase mezclada, «de pie» bien en 6 de 6,
+# las repetidas se piden una vez (76 s contra 84 s). Queda algún «una grupo»: menor.
+TRADUCIR_SISTEMA = (
+    "Traduces al español de Latinoamérica descripciones cortas de fotos de bodas y fiestas de XV años.\n"
+    "Reglas:\n"
+    "- Traduce cada frase sola: no agregues, quites ni mezcles cosas de otras frases ni del ejemplo.\n"
+    "- Quita «The image shows» y empieza por lo que se ve.\n"
+    "- «a pair of» es «un par de» (pareja = dos personas, «a couple»).\n"
+    "- Usa palabras comunes. Si no conoces una palabra, usa una más general (zapatos, adorno, tela); nunca inventes "
+    "palabras.\n"
+    "- Responde solo las traducciones, con el mismo número de cada frase: «1. ...».\n"
+    "Glosario: shoes/heels/high heels/stiletto heels/pumps = zapatos de tacón; wedding shoes = zapatos de novia; "
+    "sneakers = tenis; pointed toe = de punta; satin = satén; lace = encaje; cloth = tela; tablecloth = mantel; "
+    "comb = peineta; veil = velo; mobile phone/cell phone = celular; light blue = celeste; aisle = pasillo; "
+    "standing (on the floor) = de pie; people sitting = personas sentadas; objects sitting on = sobre; "
+    "group of people/crowd = grupo de personas; next to each other = uno junto al otro; "
+    "crown/tiara = corona; posing = posando; arch/archway = arco; bouquet = ramo; ball gown = vestido de XV; "
+    "wedding dress = vestido de novia; dance floor = pista de baile; string lights = luces; wedding cake = pastel; "
+    "groom = novio; bride = novia; priest = sacerdote; shirt = camisa; purse/clutch/handbag = bolso; "
+    "living room = sala; couch = sillón.")
+TRADUCIR_EJEMPLO = ("1. The image shows a bride being helped by her mother to put on her veil.\n"
+                    "2. The image shows a group of people sitting at a table in a church.\n"
+                    "3. The image shows a white ring box sitting on a wooden table.",
+                    "1. Una novia a la que su mamá ayuda a ponerse el velo.\n"
+                    "2. Un grupo de personas sentadas a una mesa en una iglesia.\n"
+                    "3. Un estuche de anillos blanco sobre una mesa de madera.")
+TRADUCIR_LOTE = 8
+
+
 def traducir(frases, log=None):
-    """Las frases (inglés) en español, con Qwen3: [str o None]. De a 8 por pedido, una por línea."""
-    out = []
-    for a in range(0, len(frases), 8):
-        lote = frases[a:a + 8]
-        # (1-dic, MEDIDO) sin glosario: «crown» = «rey», «posing» = «poseyendo», «arch» = «arquitectura»
-        pedido = ("Traduce al español de Latinoamérica cada línea (descripciones de fotos de una boda o una fiesta de "
-                  "XV años). Responde SOLO las traducciones, una por línea, en el mismo orden, sin numerar. Frases "
-                  "cortas y naturales.\nGlosario: crown/tiara = corona; posing = posando; arch/archway = arco; "
-                  "sneakers = tenis; bouquet = ramo; ball gown = vestido de XV; dance floor = pista de baile; "
-                  "string lights = luces; wedding cake = pastel; groom = novio; bride = novia; priest = sacerdote; "
-                  "shirt = camisa; purse/clutch = bolso; next to each other = juntas.\nEjemplo: «The image shows a "
-                  "woman in a red dress dancing on a dance floor.» -> «Una mujer con vestido rojo baila en la pista "
-                  "de baile.»\n\n" + "\n".join(" ".join(str(f).split()) for f in lote))
-        t = texto([{"role": "user", "content": pedido}], 70 * len(lote), log)
-        lineas = [x.strip() for x in (t or "").splitlines() if x.strip()]
-        out.extend(lineas if len(lineas) == len(lote) else [None] * len(lote))
-    return out
+    """Las frases (inglés) en español, con Qwen3: [str o None], en el mismo orden. Las repetidas se piden una vez; de a
+    TRADUCIR_LOTE por pedido, numeradas (la que no vuelva con su número queda None)."""
+    import re
+    limpias = [" ".join(str(f).split()) for f in frases]
+    unicas = list(dict.fromkeys(f for f in limpias if f))
+    hechas = {}
+    for a in range(0, len(unicas), TRADUCIR_LOTE):
+        lote = unicas[a:a + TRADUCIR_LOTE]
+        mensajes = [{"role": "system", "content": TRADUCIR_SISTEMA},
+                    {"role": "user", "content": TRADUCIR_EJEMPLO[0]},
+                    {"role": "assistant", "content": TRADUCIR_EJEMPLO[1]},
+                    {"role": "user", "content": "\n".join("%d. %s" % (k, f) for k, f in enumerate(lote, 1))}]
+        t = texto(mensajes, 70 * len(lote), log)
+        for x in (t or "").splitlines():
+            m = re.match(r"\s*(\d+)\s*[.)\-:]\s*(\S.*)", x)
+            if m and 1 <= int(m.group(1)) <= len(lote):
+                hechas.setdefault(lote[int(m.group(1)) - 1], m.group(2).strip().strip("«»\""))
+    return [hechas.get(f) for f in limpias]

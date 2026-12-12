@@ -1,0 +1,237 @@
+# -*- coding: utf-8 -*-
+"""
+probar_en_seco.py - (8-dic, mejora 97, la persona: «aplica el 97») TODAS las plantillas en seco antes de compilar: sin
+DaVinci, sin tarjeta y sin gastar, con el evento ya analizado que haya en DATOS.
+
+  python PROGRAMA/herramientas/probar_en_seco.py            todo (lo llama compilar/windows/construir.ps1)
+  python PROGRAMA/herramientas/probar_en_seco.py largas     solo los videos del programa (1, 3, 15 y 30 min y el vertical)
+  python PROGRAMA/herramientas/probar_en_seco.py plantillas [NOMBRE ...]   solo las plantillas preparadas (o esas)
+  python PROGRAMA/herramientas/probar_en_seco.py automaticas   solo herramientas/probar_automaticas.py plan
+  --completo (al final): también «calcar la referencia» (enciende el motor CLIP y usa la tarjeta: 8-9 min en vez de 2)
+
+Qué mira:
+  · Los videos del programa (Horizontal automático): el plan de 1 min, 1 min vertical, 3, 15 y 30 min se hace entero
+    (armado/nota_plan.py) y ERROR si el plan revienta, sale vacío, corta dos veces seguidas a la misma toma o su nota
+    baja de NOTA_MINIMA.
+  · Cada plantilla preparada (verticales, AUTOMATICO 1-3, BODA 1-14, las de la persona...): se eligen sus tomas como
+    en el armado (armar_ref.elegir_tomas) y ERROR si revienta, no llena ningún hueco, mete una toma descartada, el
+    video de una plantilla, una horizontal / dron / foto en una vertical, o pide un tramo que se sale de la toma.
+  · Las automáticas: su canción, sus cortes al golpe y sus captions (probar_automaticas.py plan).
+
+Sale con 1 si hay ERRORES (los AVISOS no cuentan). Sin material analizado no hay con qué probar: lo dice y sale con 0.
+TRAILER_COMPILAR_IGUAL=1: dice los errores pero sale con 0 (compilar igual, a sabiendas).
+"""
+import copy
+import io
+import json
+import os
+import subprocess
+import sys
+import time
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+PROG = os.path.dirname(AQUI)
+sys.path.insert(0, os.path.join(PROG, "nucleo"))
+
+NOTA_MINIMA = 60                 # la nota del plan (0-100) por debajo de la cual el plan está roto, no «mejorable»
+LARGAS = (("1min", False), ("1min", True), ("3min", False), ("15min", False), ("30min", False))
+A_LA_VEZ = 4                     # plantillas a la vez (procesos): 6-17 s cada una, de a una son 3-4 min
+SE_SALE_S = 0.5                  # un tramo puede pasar el final de la toma hasta esto (redondeos del corte)
+
+
+def _entorno():
+    e = dict(os.environ)
+    e["TRAILER_LIBERAR"] = "0"                   # una prueba nunca cierra programas de la persona
+    e["PYTHONIOENCODING"] = "utf-8"
+    return e
+
+
+def _correr(args, plazo=600):
+    try:
+        r = subprocess.run([sys.executable] + args, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=_entorno(), timeout=plazo)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except subprocess.TimeoutExpired:
+        return 99, "tardó más de %d s" % plazo
+
+
+def analisis_guardado():
+    """({items, fecha}, tipo de evento) del evento que está en DATOS, o (None, None) si no hay nada analizado."""
+    import rutas  # noqa: F401  (pone el código en sys.path)
+    import analizar_material as am
+    import motor
+    try:
+        with open(am._cache_ruta(), encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        return None, None
+    if not [x for x in (j.get("items") or []) if x.get("tipo") == "video" and not x.get("descartar")]:
+        return None, None
+    return {"items": j.get("items") or [], "fecha": j.get("fecha")}, motor.leer_estado().get("tipo_evento", "xv")
+
+
+# ------------------------------------------------------------------------------------------ los videos del programa
+def largas(tipo):
+    errores, avisos, lineas = [], [], []
+    for medida, vertical in LARGAS:
+        nombre = medida + (" vertical" if vertical else "")
+        t0 = time.time()
+        args = [os.path.join(PROG, "armado", "nota_plan.py"), "nota", medida, "--tipo", tipo, "--tope", "seguidas=0"]
+        cod, salida = _correr(args + (["--vertical"] if vertical else []))
+        nota = planos = None
+        for ln in salida.splitlines():
+            if ln.startswith("NOTA "):
+                try:
+                    nota = int(ln.split()[1].split("/")[0])
+                except ValueError:
+                    pass
+            elif ln.startswith('{"planos"'):
+                try:
+                    planos = json.loads(ln).get("planos")
+                except ValueError:
+                    pass
+        if nota is None or not planos:
+            errores.append("%s: el plan no salió (%s)" % (nombre, (salida.strip().splitlines() or ["sin salida"])[-1][:160]))
+        elif cod != 0:
+            falla = next((ln for ln in salida.splitlines() if ln.startswith("FALLA")), "sale con %d" % cod)
+            errores.append("%s: %s" % (nombre, falla[:160]))
+        elif nota < NOTA_MINIMA:
+            errores.append("%s: nota %d de 100 (mínimo %d)" % (nombre, nota, NOTA_MINIMA))
+        elif nota < 85:
+            avisos.append("%s: nota %d de 100" % (nombre, nota))
+        lineas.append("  %-14s %s planos · nota %s · %.0f s" % (nombre, planos or "—", nota if nota is not None else "—",
+                                                               time.time() - t0))
+    return errores, avisos, lineas
+
+
+# -------------------------------------------------------------------------------------------- una plantilla preparada
+def una_plantilla(nombre):
+    """(nombre, errores, avisos, línea). En su proceso: armar_ref guarda cosas entre plantillas (la variedad)."""
+    sys.stdout = io.TextIOWrapper(open(os.devnull, "wb"), encoding="utf-8", errors="replace")   # los avisos del plan
+    os.environ["TRAILER_LIBERAR"] = "0"
+    if os.environ.get("TRAILER_SECO_COMPLETO") != "1":
+        os.environ["TRAILER_SIN_CALCAR"] = "1"       # sin el motor CLIP ni la tarjeta: lo demás del plan, igual
+    errores, avisos = [], []
+    t0 = time.time()
+    try:
+        import rutas
+        import armar_ref
+        import plantilla_ref
+        analisis, tipo = analisis_guardado()
+        info = next((p for p in plantilla_ref.lista(todas=True) if p.get("nombre") == nombre), None)
+        if info is None:
+            return nombre, ["no está"], [], ""
+        if not plantilla_ref.esta_al_dia(info):
+            return nombre, [], ["sin preparar con esta versión: la prepara el armado (no se prueba)"], ""
+        if not info.get("planos"):
+            return nombre, [], [], "  %-22s del programa (se prueba con los videos largos)" % nombre
+        info = copy.deepcopy(info)
+        callado = (lambda *a, **k: None)
+        try:                                         # como el armado: la música que falta y los cortes al golpe
+            falta = armar_ref._musica_que_falta(info, tipo, callado)
+            if falta and not falta.get("completa"):
+                info = armar_ref._cortes_al_golpe(info, falta, float(info.get("fps") or 30.0), callado)
+        except Exception as ex:
+            avisos.append("la música no se pudo medir (%s)" % str(ex)[:80])
+        huecos = len(info.get("planos") or [])
+        elegidas, _final = armar_ref.elegir_tomas(analisis, info, tipo, callado)
+        if not elegidas:
+            errores.append("no llenó ningún hueco (%d planos)" % huecos)
+        elif len(elegidas) < len(info.get("planos") or []):
+            avisos.append("llenó %d de %d huecos" % (len(elegidas), len(info.get("planos") or [])))
+        usos, vertical = {}, bool(info.get("vertical"))
+        for k, e in enumerate(elegidas):
+            it, ini, dur = (e[0] or {}), float(e[1] or 0.0), float(e[2] or 0.0)
+            ruta = it.get("ruta") or ""
+            corto = os.path.basename(ruta)[:40]
+            usos[ruta] = usos.get(ruta, 0) + 1
+            if it.get("descartar"):
+                errores.append("plano %d: toma descartada (%s)" % (k + 1, corto))
+            if rutas.es_video_de_plantilla(ruta):
+                errores.append("plano %d: el video de una plantilla como toma (%s)" % (k + 1, corto))
+            if vertical and not armar_ref.solo_vertical(it):
+                errores.append("plano %d: plantilla vertical con una toma que no es vertical (%s)" % (k + 1, corto))
+            largo = float(it.get("dur") or 0.0)
+            if it.get("tipo") == "video" and largo and (ini < -0.01 or ini > largo):
+                errores.append("plano %d: empieza en %.1f s de una toma de %.1f s (%s)" % (k + 1, ini, largo, corto))
+            elif it.get("tipo") == "video" and largo and ini + dur > largo + SE_SALE_S:
+                avisos.append("plano %d: pide %.1f-%.1f s de una toma de %.1f s (%s)" % (k + 1, ini, ini + dur, largo, corto))
+            if dur <= 0:
+                errores.append("plano %d: sin duración (%s)" % (k + 1, corto))
+        mas = max(usos.values()) if usos else 0
+        if mas > 2:
+            avisos.append("una toma sale %d veces" % mas)
+        linea = "  %-22s %2d planos · %2d tomas distintas%s · %.0f s" % (
+            nombre, len(elegidas), len(usos), " · vertical" if vertical else "", time.time() - t0)
+        return nombre, errores, avisos, linea
+    except Exception as ex:
+        import traceback
+        donde = traceback.extract_tb(ex.__traceback__)[-1]
+        return nombre, ["revienta: %s: %s (%s:%d)" % (type(ex).__name__, str(ex)[:120], os.path.basename(donde.filename),
+                                                      donde.lineno)], avisos, ""
+
+
+def plantillas(solo=()):
+    import rutas  # noqa: F401
+    import plantilla_ref
+    from concurrent.futures import ProcessPoolExecutor
+    nombres = [p["nombre"] for p in plantilla_ref.lista(todas=True) if not solo or p["nombre"] in solo]
+    errores, avisos, lineas = [], [], []
+    with ProcessPoolExecutor(max(1, min(A_LA_VEZ, len(nombres) or 1, (os.cpu_count() or 4) // 2))) as ex:
+        for nombre, e, a, linea in ex.map(una_plantilla, nombres):
+            errores += ["%s: %s" % (nombre, x) for x in e]
+            avisos += ["%s: %s" % (nombre, x) for x in a]
+            if linea:
+                lineas.append(linea)
+    return errores, avisos, lineas
+
+
+# -------------------------------------------------------------------------------------------------- las automáticas
+def automaticas():
+    cod, salida = _correr([os.path.join(AQUI, "probar_automaticas.py"), "plan"])
+    utiles = [ln for ln in salida.splitlines() if ln.strip()]
+    errores = [ln.strip()[:200] for ln in utiles if ln.strip().upper().startswith("ERROR")]
+    if cod != 0 and not errores:
+        errores = ["probar_automaticas: sale con %d (%s)" % (cod, (utiles or ["sin salida"])[-1][:160])]
+    avisos = [ln.strip()[:200] for ln in utiles if ln.strip().upper().startswith("AVISO")]
+    return errores, avisos, ["  " + (utiles[-1][:150] if utiles else "sin salida")]
+
+
+def main():
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    args = [x for x in sys.argv[1:] if x != "--completo"]
+    if "--completo" in sys.argv[1:]:
+        os.environ["TRAILER_SECO_COMPLETO"] = "1"
+    que = args[0] if args else "todo"
+    solo = tuple(args[1:])
+    t0 = time.time()
+    analisis, tipo = analisis_guardado()
+    if analisis is None:
+        print("Pruebas en seco: no hay ningún evento analizado en DATOS; no hay con qué probar las plantillas.")
+        return 0
+    print("Pruebas en seco con el evento analizado (%s, %d archivos):" % (tipo, len(analisis["items"])))
+    errores, avisos = [], []
+    for titulo, clave, corre in (("Videos del programa", "largas", lambda: largas(tipo)),
+                                 ("Plantillas preparadas", "plantillas", lambda: plantillas(solo)),
+                                 ("Automáticas (canción, cortes, captions)", "automaticas", automaticas)):
+        if que not in ("todo", clave):
+            continue
+        print(titulo + ":")
+        e, a, lineas = corre()
+        for ln in lineas:
+            print(ln)
+        errores += e
+        avisos += a
+    for x in avisos:
+        print("  AVISO  " + x)
+    for x in errores:
+        print("  ERROR  " + x)
+    print("Pruebas en seco: %d errores, %d avisos, %.0f s." % (len(errores), len(avisos), time.time() - t0))
+    if errores and os.environ.get("TRAILER_COMPILAR_IGUAL", "").strip() == "1":
+        print("TRAILER_COMPILAR_IGUAL=1: se sigue con esos errores, a sabiendas.")
+        return 0
+    return 1 if errores else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -45,8 +45,9 @@ PESO_GO = [("timeline", 0.04), ("voz", 0.08), ("ia", 0.05), ("diseno", 0.27), ("
 PASOS_VISTA = [("analizar", "Analizar"), ("ia", "IA y oído"), ("armar", "Armar"), ("revisar", "Revisar"),
                ("render", "Renderizar"), ("master", "Masterizar")]
 # texto del registro (o del avance) -> paso de la fila que empieza
+FEED_LARGO_MAX = 600          # letras: lo más largo que se busca en «Lo que hace ahora» (las líneas de datos pasan de mil)
 ETAPAS_VISTA = [("Analizando", "analizar"), ("Revisando el material", "analizar"), ("Viendo cada toma con la IA", "ia"),
-                ("La IA local revisa", "ia"), ("El oído (earshot) escucha", "ia"), ("Conectando con DaVinci", "armar"),
+                ("La IA local revisa", "ia"), ("El oído (earshot) escucha", "ia"), ("La IA mira el detalle", "ia"), ("La IA ve de principio a fin", "ia"), ("Conectando con DaVinci", "armar"),
                 ("Armando timelines", "armar"), ("== Plantillas:", "armar"), ("Revisión antes del render", "revisar"),
                 ("Revisando antes del render", "revisar"), ("Renderizando", "render"), ("Masterizando", "master"),
                 ("Audio masterizado", "master"), ("Escuchando el audio", "master"), ("Revisando con IA", "master"),
@@ -128,6 +129,39 @@ def _tiempo(que):
     """Con TRAILER_TIEMPOS=1 anota en el registro cuanto lleva el arranque (para medir que tarda en abrir)."""
     if os.environ.get("TRAILER_TIEMPOS"):
         registro.info("arranque %-22s %.2f s" % (que, time.perf_counter() - _T_ARRANQUE))
+
+
+_AVISOS_QT = {"vistos": set(), "n": 0}
+AVISOS_QT_MAX = 60       # por sesión (un enlace roto de QML puede avisar en cada cuadro)
+# lo de Qt que sale siempre y no dice nada (Windows al mover la ventana entre pantallas, fuentes sin OpenType…)
+AVISOS_QT_IGNORAR = ("setGeometry: Unable to set geometry", "OpenType support missing", "QFont::setPointSize",
+                     "propagateSizeHints", "Retrying to obtain clipboard", "QWindowsWindow::setDarkBorder")
+
+
+def _avisos_qt_al_registro():
+    """(4-dic, la persona: «que no haya errores y bugs… mejora el log en caso de algún problema que pase en Mac») los
+    avisos de Qt y QML (un enlace roto, un archivo QML que no carga, un sombreador que la tarjeta de la Mac no acepta) se
+    perdían: en el programa instalado no hay consola. Ahora van al registro: cada uno una vez y como mucho
+    AVISOS_QT_MAX; los críticos como error."""
+    from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+
+    def manejar(modo, ctx, msg):
+        try:
+            if modo == QtMsgType.QtDebugMsg or modo == QtMsgType.QtInfoMsg or any(x in msg for x in AVISOS_QT_IGNORAR):
+                return
+            clave = (msg[:200], getattr(ctx, "file", None), getattr(ctx, "line", 0))
+            if clave in _AVISOS_QT["vistos"] or _AVISOS_QT["n"] >= AVISOS_QT_MAX:
+                return
+            _AVISOS_QT["vistos"].add(clave)
+            _AVISOS_QT["n"] += 1
+            donde = ("%s:%s " % (os.path.basename(ctx.file), ctx.line)) if getattr(ctx, "file", None) else ""
+            if modo in (QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
+                registro.error("Qt: %s%s" % (donde, msg))
+            else:
+                registro.info("Qt aviso: %s%s" % (donde, msg))
+        except Exception:
+            pass
+    qInstallMessageHandler(manejar)
 
 
 PORTADA = False         # (1.6.0) el cuadro de arranque (nativo en Windows, de Qt en la Mac): quitado a pedido
@@ -708,7 +742,13 @@ def app():
             con picos de 106 ms: las llamadas a DaVinci no sueltan el candado de Python) el armado en otro proceso;
             aquí solo se oyen sus mensajes. La ventana se queda motor.CANDADO mientras dura (como antes el hilo)."""
             self.padre = padre = trabajo_aparte.Padre()
+            # (7-dic, VISTO en la boda 28-nov: ▶ a las 11:49 con el análisis de fondo aún corriendo; este hilo esperó su
+            # turno, el análisis calló 3 min escribiendo metadatos y a las 12:00 la ventana dio el armado por «sin
+            # señales»: lo «reinició» —no había proceso que matar— y cerró DaVinci a la fuerza) mientras espera su
+            # turno no hay armado que vigilar: _revisar_senal lo deja estar
+            self.esperando_turno = True
             with motor.CANDADO:
+                self.esperando_turno = False
                 if rutas.PARAR.is_set():                 # (29-nov) cancelado o cerrado mientras esperaba su turno
                     self.linea.emit("Cancelado por la persona.")
                     self.fallo.emit(CANCELADO)
@@ -722,6 +762,7 @@ def app():
                         self._oir(padre)
                     finally:
                         padre.cerrar()
+                        padre.esperar_salida()       # (7-dic) que cierre solo: sus IA y su «fin normal»
                         padre.matar()
                     return
             self._en_hilo()
@@ -1648,12 +1689,23 @@ def app():
             QTimer.singleShot(0, self._igualar_tabs)          # ya con el estilo puesto
             # (1.7.8) la gota de vidrio verde de la pestaña activa: se desliza de una pestaña a otra
             self.gota_tabs = piezas.GotaPestanas(nav, self.grupo_tabs)
+            self._atajos()                           # (8-dic, mejora 55)
+            import i18n                              # (8-dic, mejora 68) pestañas, barra y botones ya creados
+            QTimer.singleShot(0, lambda: i18n.traducir_widgets(self))
+            QTimer.singleShot(1500, lambda: i18n.traducir_widgets(self))
             self.punto = QLabel("●")
             self.punto.setStyleSheet("color:%s; font-size:16px; padding: 0 10px;" % TENUE)
             self.punto.setToolTip("DaVinci Resolve")
             hn.addWidget(self.punto)
             self.punto.hide()                        # (1.6.0) DaVinci va en la pastilla de estado
             barra.addWidget(nav)
+            # (5-dic, la persona: «cuando esté armando ocultas el menú para que toda la página de armado se
+            # complete») las pestañas se guardan: _pagina_trabajo las oculta mientras arma (su hueco se queda, para
+            # que la barra de arriba no salte) y vuelven con el Inicio
+            self.nav = nav
+            _sp = nav.sizePolicy()
+            _sp.setRetainSizeWhenHidden(True)
+            nav.setSizePolicy(_sp)
             barra.addStretch(1)
             # la pastilla de estado: «Todo listo» / «Trabajando» / avisos; un clic muestra lo que va haciendo
             self.b_log = QPushButton("Revisando…", objectName="estado", checkable=True)
@@ -1697,6 +1749,12 @@ def app():
             self.b_actualizar.clicked.connect(self._instalar_ahora)
             self.b_actualizar.hide()
             ha.addWidget(self.b_actualizar)
+            # (8-dic, mejora 59) el aviso que se puede arreglar trae su botón («Ver el detalle», «Liberar espacio»)
+            self.b_arreglo = QPushButton("", objectName="boton")
+            self.b_arreglo.setCursor(Qt.PointingHandCursor)
+            self.b_arreglo.clicked.connect(lambda: (self.aviso.hide(), (getattr(self, "_arreglo", None) or (lambda: None))()))
+            self.b_arreglo.hide()
+            ha.addWidget(self.b_arreglo)
             ha.addWidget(self.aviso_h)
             raiz.addWidget(self.aviso)
             self.aviso.hide()                        # (1.6.0) solo aparece un rato con cada aviso (ver _avisar)
@@ -1849,6 +1907,7 @@ def app():
             self.sala = piezas.Sala()
             self.sala.empezar.connect(lambda: self._play())
             self.sala.agregar.connect(self._agregar_carpeta)      # (1.9.32) la ficha «+»: sumar otra carpeta
+            self.sala.quitar.connect(self._quitar_carpeta)        # (8-dic, mejora 64) la «×» de cada ficha
             self.sala.hide()
             v.addWidget(self.sala)
             v.addSpacing(4)
@@ -2023,6 +2082,10 @@ def app():
                 self.barra_qml = barra_qml.BarraQML(self.dock, self._editar_nombre, self._plantillas_barra, self._trailer,
                                                     lambda: self._play())
                 self._refrescar_barra()
+                # (5-dic, la persona: «falta el botón de empezar») la barra nace 0,7 s después de abrir: «Empezar» se
+                # decidía antes (_sub_material) y quedaba apagado hasta que cambiara el material
+                self.barra_qml.poner_empezar(bool(self._en_espera and self.trabajo is None
+                                                  and getattr(self, "copia", None) is None and self._carpetas))
                 f1 = self._f1_barra
                 for b in (self.b_nombre, self.b_plantillas, self.b_trailer):
                     f1.removeWidget(b)
@@ -2056,6 +2119,17 @@ def app():
 
         def _siguiente_qml(self):
             if getattr(self, "_pasos_qml", None):
+                # (2-dic, la persona: «muchos bugs o trabones la interfaz en el armado y al terminar»; VISTO en el
+                # registro: la ventana trabada 9,6 s y 6,4 s armando las páginas que no se ven con el armado ya en
+                # marcha) mientras arma, las páginas que faltan esperan (si se toca su pestaña, se arma al tocarla);
+                # la de trabajo y los popups, no
+                arma = getattr(self, "trabajo", None) is not None
+                if arma and len(self._pasos_qml) <= 3:
+                    QTimer.singleShot(3000, self._siguiente_qml)
+                    return
+                if not arma and time.time() - getattr(self, "_fin_trabajo_t", 0.0) < 8.0:
+                    QTimer.singleShot(2000, self._siguiente_qml)        # recién terminado: que acabe su final
+                    return
                 self._pasos_qml.pop(0)()
                 QTimer.singleShot(PASO_QML_MS, self._siguiente_qml)
             else:
@@ -2187,11 +2261,13 @@ def app():
             m = getattr(self, "seg_musica", None)
             return {"estilos": [b.text() for b in m.botones] if m else [], "estilo": m.actual() if m else -1,
                     "intros": [b.text() for b in self.seg_intro.botones], "intro": self.seg_intro.actual(),
+                    "intros_base": getattr(self, "intros_base", 99),      # (9-dic) las de después van en «Ver más»
                     "speed_ramp": bool(self.est.get("speed_ramp", False)),
                     # (1.9.6) Plantilla 1 (la de siempre) o 2 (como «denis y iris»; solo si esta importada)
                     "plantilla": 2 if self.est.get("plantilla_trailer") == 2 else 1,
                     "base": self.est.get("plantilla_base", True) is not False,   # (1.9.33) la Plantilla 1/2 se puede apagar
                     "plantilla2": self._hay_plantilla_2(),
+                    "solo_auto": motor.solo_plantillas_h(),      # (8-dic noche) sin las tarjetas 1 y 2 ni las de subir
                     # (30-nov) la portada de cada tarjeta y si tiene video para ver con ▶ (se buscan en un hilo)
                     "vistas": {str(k): {"portada": v[0], "video": bool(v[1])}
                                for k, v in self._vistas_plantillas().items()},
@@ -2330,6 +2406,7 @@ def app():
                     self._trae_cap = {i.get("nombre"): bool(i.get("captions")) for i in todas_t}
                     self._propias_t = [i for i in todas_t
                                        if i.get("seccion") in ("trailer", "largo")
+                                       and not plantilla_ref.escondida(i)     # (8-dic noche) solo las automáticas
                                        and i.get("nombre") != motor.PLANTILLA_TRAILER_2]
                 except Exception as ex:
                     registro.info("Plantillas de tráiler: %s" % ex)
@@ -2339,13 +2416,26 @@ def app():
             for i in [x for x in self._propias_t if x.get("seccion") == seccion]:
                 portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
                 dur = float(i.get("dur") or 0)
-                out.append({"nombre": i.get("nombre", ""), "titulo": str(i.get("nombre", "")).title(),
-                            "detalle": "%d:%02d · %d planos · %s%s" % (
-                                int(dur // 60), int(dur % 60), len(i.get("planos") or []),
-                                "vertical" if i.get("vertical") else "horizontal",
-                                " · se arma" if i.get("nombre") in marcadas else ""),
+                # (8-dic noche) las automáticas dicen para qué son y cómo arman, no «N planos · horizontal»; sin
+                # video de ejemplo no hay «Ver ejemplo», y el video largo no lleva «Poner captions»
+                auto, planos = bool(i.get("automatico")), i.get("planos") or []
+                etq = motor.etiqueta_plantilla(i.get("nombre", "")) if auto else ""
+                if i.get("motor"):
+                    det = "%d min · el video del evento, con la voz original de los momentos importantes" % round(dur / 60.0)
+                elif auto:
+                    fotos = sum(1 for p in planos if p.get("foto_intro"))
+                    det = "%d:%02d · %d cortes al ritmo de su canción%s" % (
+                        int(dur // 60), int(dur % 60), len(planos), " · intro con %d fotos" % fotos if fotos else "")
+                else:
+                    det = "%d:%02d · %d planos · %s" % (int(dur // 60), int(dur % 60), len(planos),
+                                                        "vertical" if i.get("vertical") else "horizontal")
+                if etq:
+                    det = "%s · %s" % (etq, det)
+                out.append({"nombre": i.get("nombre", ""), "titulo": motor.titulo_plantilla(i.get("nombre", "")),
+                            "detalle": det + (" · se arma" if i.get("nombre") in marcadas else ""),
                             "portada": QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else "",
-                            "marcada": i.get("nombre") in marcadas,
+                            "marcada": i.get("nombre") in marcadas, "auto": auto, "etiqueta": etq,
+                            "ejemplo": not auto, "captions_ok": not i.get("motor"),
                             "trae_captions": bool(i.get("captions"))})
             return out
 
@@ -2353,11 +2443,11 @@ def app():
             est = motor.leer_estado()
             marcadas = set(est.get(clave) or []) ^ {str(nombre)}
             est[clave] = self.est[clave] = sorted(marcadas)
-            if est.get("plantilla_base", True) is False and not (est.get("plantillas_trailer") or est.get("plantillas_largas")
+            if not motor.solo_plantillas_h() and est.get("plantilla_base", True) is False and not (est.get("plantillas_trailer") or est.get("plantillas_largas")
                                                                  or est.get("plantillas_ref")):
                 est["plantilla_base"] = self.est["plantilla_base"] = True   # (1.9.33) sin ninguna: vuelve la de siempre
             motor.guardar_estado(est)
-            self._avisar("Listo: «%s» %s." % (str(nombre).title(), "se arma con lo demás" if nombre in marcadas
+            self._avisar("Listo: «%s» %s." % (motor.titulo_plantilla(nombre), "se arma con lo demás" if nombre in marcadas
                                               else "ya no se arma"))
             self._refrescar_barra()
 
@@ -2549,7 +2639,7 @@ def app():
                 for i in [x for x in (getattr(self, "_propias_t", None) or []) if x.get("seccion") == seccion]:
                     n = i.get("nombre", "")
                     portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
-                    filas.append(["%s:%s" % (pref, n), str(n).title(), dur_txt(float(i.get("dur") or 0)),
+                    filas.append(["%s:%s" % (pref, n), motor.titulo_plantilla(n), dur_txt(float(i.get("dur") or 0)),
                                   QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else ""])
                     if n in marcadas:
                         pl.append("%s:%s" % (pref, n))
@@ -2557,6 +2647,9 @@ def app():
             # (2-dic, la persona: «no puedo seleccionar ambas cosas, plantilla y el armado») «ambos»: las duraciones
             # del programa Y las plantillas marcadas (la base encendida con plantillas marcadas ya armaba las dos)
             modo = ("plantilla" if not base or self.est.get("plantilla_trailer") == 2 else "ambos") if pl else "auto"
+            if motor.solo_plantillas_h():                # (8-dic noche) solo plantillas: ni «Automático» ni duraciones
+                return {"plantillas": filas, "modo": "plantilla" if pl else "ninguno", "pl": pl,
+                        "solo_plantillas": True}
             if not pl and filas:
                 pl = [filas[0][0]]                       # al pasar a «Con plantilla», ya una elegida
             return {"plantillas": filas, "modo": modo, "pl": pl}
@@ -2571,7 +2664,10 @@ def app():
             propias = [c[2:] for c in pl if c.startswith("t:")]
             largas = [c[2:] for c in pl if c.startswith("l:")]
             est["plantilla2_extra"] = False
-            if modo == "plantilla" and pl:
+            if motor.solo_plantillas_h():                # (8-dic noche) solo las elegidas; la base, nunca
+                est["plantilla_trailer"], est["plantilla_base"] = 1, False
+                est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
+            elif modo == "plantilla" and pl:
                 est["plantilla_trailer"] = 2 if "p2" in pl else 1
                 est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
                 est["plantilla_base"] = "p2" in pl or not (propias or largas)
@@ -2592,6 +2688,8 @@ def app():
             """Si la plantilla 2 del tráiler está (su info.json; sin leer nada pesado). (26-nov, la persona: «deja esta
             [denis y iris] por default»: salía «Falta importar el video de referencia» en el programa instalado) viene
             DE FÁBRICA en recursos/plantillas_ref; la de DATOS, si hay, manda (plantilla_ref.lista)."""
+            if motor.solo_plantillas_h():            # (8-dic noche, la persona: «elimina la 1, la 2 y la 3»)
+                return False
             if not hasattr(self, "_plantilla2"):
                 import plantilla_ref
                 self._plantilla2 = any(
@@ -2604,6 +2702,7 @@ def app():
                     "intro": lambda i: self.seg_intro.botones[int(i)].click(),
                     "oir": lambda i: self._ver_canciones(int(i)),
                     "ver_intro": lambda i: self._ver_intro(int(i)),
+                    "mas_intros": lambda _v: self._mas_intros(),
                     "speed_ramp": lambda si: self._speed_ramp(bool(si)),
                     "mirando": self._mirando_portada,
                     "plantilla": lambda n: self._plantilla_trailer(int(n)),
@@ -2625,7 +2724,7 @@ def app():
             lista = set(est.get("captions_plantillas") or []) ^ {nombre}
             est["captions_plantillas"] = self.est["captions_plantillas"] = sorted(lista)
             motor.guardar_estado(est)
-            nom = "Horizontal 2" if nombre == motor.PLANTILLA_TRAILER_2 else str(nombre).title()
+            nom = "Horizontal 2" if nombre == motor.PLANTILLA_TRAILER_2 else motor.titulo_plantilla(nombre)
             self._avisar("Listo: «%s» %s." % (nom, "lleva captions" if nombre in lista else "sin captions"))
 
         def _mirando_portada(self, url):
@@ -2678,8 +2777,12 @@ def app():
             lista = []
             for i in self.plantillas.infos:
                 portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
-                lista.append({"nombre": i.get("nombre", ""), "dur": round(float(i.get("dur") or 0), 1),
-                              "planos": len(i.get("planos") or []),
+                # (6-dic, pagina «Baraja») «así corta»: donde empieza cada plano despues del primero, de 0 a 1
+                dur = float(i.get("dur") or 0)
+                cortes = [round(float(p.get("ini") or 0) / dur, 4) for p in (i.get("planos") or [])[1:]
+                          if dur > 0 and 0 < float(p.get("ini") or 0) < dur]
+                lista.append({"nombre": i.get("nombre", ""), "dur": round(dur, 1),
+                              "planos": len(i.get("planos") or []), "cortes": cortes,
                               "portada": QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else "",
                               "trae_captions": bool(i.get("captions"))})     # (2-dic) «Poner captions»
             cuenta = getattr(self, "_pl_cuenta", None) or {}
@@ -2729,6 +2832,7 @@ def app():
                 self._avisar("Para una plantilla suelta un video (Reel, TikTok, CapCut).", "warn")
 
         def _datos_ajustes(self):
+            import barra_qml
             ia, oido = self.l_ia.text(), self.l_oido.text()
             return {"interruptores": [{"clave": k, "texto": t, "si": ch.isChecked()} for k, t, ch in (
                         ("igualar", "Igualar luz y color", self.ch_igualar),
@@ -2738,18 +2842,31 @@ def app():
                         ("datos", "Etiquetas y estrellas en los archivos", self.ch_datos),
                         ("4k", "Entregar en 4K", self.ch_4k),
                         ("rescate", "Rescatar tomas movidas", self.ch_rescate),
+                        ("flujo", "Optical Flow", self.ch_flujo),
+                        ("super", "Super Scale x2 Enhanced", self.ch_super),
                         ("proxies", "Proxies para editar", self.ch_proxies),
                         ("cache", "Caché de render para editar", self.ch_cache))] + [
                         # (2-dic) la API para IAs y programas, con su dirección a la vista si está encendida
                         {"clave": "api", "texto": "API para IAs y programas", "si": self.ch_api.isChecked(),
-                         "nota": self._nota_api()}],
+                         "nota": self._nota_api()},
+                        # (7-dic) el aviso al celular, con su código a la vista si está encendido
+                        {"clave": "celular", "texto": "Aviso al celular", "si": self.ch_celular.isChecked(),
+                         "nota": self._nota_celular()},
+                        # (8-dic, mejora 100) menos movimiento: sin adornos que se repiten (lo que informa sigue)
+                        {"clave": "quieto", "texto": "Menos movimiento", "si": bool(barra_qml.movimiento_reducido()),
+                         "nota": "Sin adornos que se repiten ni deslizamientos"},
+                        # (8-dic, mejora 68) la interfaz en inglés (se aplica al volver a abrir)
+                        {"clave": "ingles", "texto": "English", "si": __import__("i18n").ingles(),
+                         "nota": "Interfaz en inglés (al volver a abrir)"}],
                     # (23-nov) su tarjeta «Rendimiento» (icono rayo): lo que el programa cierra y la prioridad
                     "rendimiento": [{"clave": k, "texto": t, "nota": n, "si": ch.isChecked()} for k, t, n, ch in (
                         # (1.9.28, la persona: «no está funcionando nada») los textos dicen lo que de verdad hace
                         # cada uno: Google y Claude NUNCA se cierran (liberar.NUNCA); la prioridad es solo de lo propio
                         # (2-dic, la persona: «dejalo activo siempre… y elimina ese botón») «Cerrar DxO y Retouch» y
                         # «Prioridad alta» ya no están: los dos, siempre (liberar._dxo_activo, liberar.prioridad)
-                        ("liberar", "Cerrar lo pesado", "Photoshop y otros, al armar", self.ch_liberar),)],
+                        # (4-dic) en Mac no cierra nada (liberar.py es de Windows): ahí no sale
+                        ("liberar", "Cerrar lo pesado", "Google, Photoshop, Spotify y otros, al armar", self.ch_liberar),)
+                        if rutas.ES_WIN],
                     "proxies_ruta": rutas.carpeta_proxies() if self.ch_proxies.isChecked() else "",
                     # (19-nov) el ruido de DaVinci (temporal, el que mas limpia), a la vista: antes solo en el menu
                     "ruido_dv": {"texto": self.l_ruido_dv.text(), "hay": not self.b_ruido_quitar.isHidden(),
@@ -2765,6 +2882,55 @@ def app():
                     "buscando": not self.b_buscar.isEnabled(),
                     "licencia": getattr(self, "_lic_resumen", "") or "Licencia"}          # (1.8.4) el boton de vidrio, «ocupado»
 
+        def _nota_celular(self):
+            # (se pide cada 400 ms con Ajustes a la vista: el código va guardado en la ventana, sin leer el disco)
+            t = getattr(self, "_tema_celular", None) or str(self.est.get("celular_tema") or "")
+            if self.ch_celular.isChecked() and t:
+                return "En ntfy: %s" % t                 # (corto: en la ficha cabe entero)
+            return "Te avisa en el teléfono al terminar o fallar"
+
+        def _cambio_celular(self, si):
+            """(7-dic) Ajustes > «Aviso al celular»: se guarda («aviso_celular») y, al encenderlo, el código de este
+            equipo y los pasos para recibirlo (app ntfy), con un botón que manda una prueba."""
+            self.est["aviso_celular"] = bool(si)
+            if not si:
+                self._guardar_clave("aviso_celular", False)
+                self._avisar("Aviso al celular apagado.")
+                return
+            import aviso_celular
+
+            def listo(t, error):                         # el interruptor y el código, guardados JUNTOS en su hilo
+                if error is not None or not t:
+                    self._avisar("No se pudo preparar el aviso al celular: %s" % (error or "sin código"), "warn")
+                    return
+                self._tema_celular = t
+                self._popup_celular()
+            qt_kit.correr_en_hilo(self, lambda: aviso_celular.encender(True), listo, baja=True)
+
+        def _popup_celular(self):
+            """El código de este equipo y cómo recibir los avisos; «Enviar una prueba» la manda en su hilo."""
+            import aviso_celular
+            while True:
+                r = self._popup(
+                    "Aviso al celular\n\n1. Instala en tu teléfono la app gratis «ntfy» (Play Store o App Store).\n"
+                    "2. Ábrela, toca «+» y escribe este código:\n\n      %s\n\n3. Listo: cuando un armado termine o "
+                    "falle te llega el aviso, aunque no estés en la PC.\n\nLos avisos pasan por ntfy.sh y solo dicen el "
+                    "evento y cómo salió; los ve solo quien tenga el código." % self._tema_celular,
+                    ("Enviar una prueba", "Copiar el código", "Listo"), "info", primario=0)
+                if r == 0:
+                    def listo(ok, error):
+                        self._avisar("Prueba enviada: mira tu teléfono." if ok and error is None else
+                                     "No se pudo enviar la prueba (¿hay internet?).", "info" if ok else "warn")
+                    qt_kit.correr_en_hilo(self, lambda: aviso_celular.enviar(
+                        "Prueba de Tráiler automático", "Si ves esto, los avisos llegan a tu celular.", forzar=True,
+                        esperar=True), listo, baja=True)
+                    return
+                if r == 1:
+                    QApplication.clipboard().setText(self._tema_celular)
+                    self._avisar("Código copiado: %s" % self._tema_celular)
+                    continue                           # el popup vuelve: falta «Listo» o la prueba
+                return
+
         def _nota_api(self):
             try:
                 import api_local
@@ -2777,12 +2943,26 @@ def app():
         def _acciones_ajustes(self):
             ch = {"igualar": self.ch_igualar, "vert": self.ch_vert, "liberar": self.ch_liberar,
                   "proxies": self.ch_proxies, "cache": self.ch_cache, "ruido": self.ch_ruido, "nitidez": self.ch_nitidez,
-                  "datos": self.ch_datos, "4k": self.ch_4k, "rescate": self.ch_rescate, "api": self.ch_api}
+                  "datos": self.ch_datos, "4k": self.ch_4k, "rescate": self.ch_rescate, "api": self.ch_api,
+                  "flujo": self.ch_flujo, "super": self.ch_super, "celular": self.ch_celular}
 
             def abrir_proxies(_v):
                 os.makedirs(rutas.carpeta_proxies(), exist_ok=True)
                 rutas.abrir(rutas.carpeta_proxies())
-            return {"interruptor": lambda v: ch[v["clave"]].setChecked(bool(v["si"])),
+            def interruptor(v):
+                if v["clave"] == "ingles":               # (8-dic, mejora 68) se guarda; vale al volver a abrir
+                    import i18n
+                    i18n.poner_idioma("en" if v["si"] else "es")
+                    self._popup("Vuelve a abrir el programa para verlo en %s.\n\nReopen the program to see it in %s."
+                                % (("inglés", "English") if v["si"] else ("español", "Spanish")),
+                                titulo="English" if v["si"] else "Español")
+                    return
+                if v["clave"] == "quieto":               # (8-dic, mejora 100) no es una casilla: va al motor QML
+                    import barra_qml
+                    barra_qml.poner_movimiento_reducido(bool(v["si"]))
+                    return
+                ch[v["clave"]].setChecked(bool(v["si"]))
+            return {"interruptor": interruptor,
                     "abrir_proxies": abrir_proxies,
                     "ruido_dv_guardar": lambda _v: self._guardar_ruido_dv(),
                     "ruido_dv_quitar": lambda _v: self._quitar_ruido_dv(),
@@ -2813,7 +2993,11 @@ def app():
                 if solo == "h":                          # (1.9.33) «Automático» o «Con plantilla»
                     datos.update(self._datos_modo_horizontal())
                 r, res = qml.preguntar(titulo, texto, botones, "info", 0, None, "trailer", datos)
-                if r == 0 and solo == "h" and datos.get("plantillas"):
+                if r == 0 and solo == "h" and res.get("modo") == "ninguno":   # (5-dic) sin horizontal
+                    res["h"] = []
+                    if datos.get("plantillas"):
+                        self._poner_modo_horizontal("auto", [])
+                elif r == 0 and solo == "h" and datos.get("plantillas"):
                     self._poner_modo_horizontal(res.get("modo") or "auto", res.get("pl") or [])
                 if r == 0:
                     for pills, quiero in ((self.pills, res.get("h") or []), (self.pills_v, res.get("v") or [])):
@@ -2855,7 +3039,10 @@ def app():
             # (1.9.33, la persona: «aquí solo deben salir las horizontales y el tiempo que dura y el peso que va a
             # tener») solo la fila horizontal (lo vertical va en su boton), sin el texto del material
             self._sub_material()
-            self._elegir_videos("¿Qué tráiler horizontal sale?", "Cada uno con lo que dura y lo que va a pesar.",
+            # (8-dic noche, la persona, con la captura de las dos líneas de texto: «elimina eso») solo las tarjetas
+            solo_h = motor.solo_plantillas_h()
+            self._elegir_videos("¿Qué video horizontal sale?" if solo_h else "¿Qué tráiler horizontal sale?",
+                                "" if solo_h else "Cada uno con lo que dura y lo que va a pesar.",
                                 ("Listo", "Cancelar"), solo="h")
             self._refrescar_barra()
 
@@ -2865,7 +3052,11 @@ def app():
             if self.trabajo is not None:
                 self.b_log.setChecked(True)
                 return
-            infos = list(getattr(self.plantillas, "infos", None) or [])
+            # (3-dic, la persona, con la captura del cuadro: «un botón de plantilla de boda o XV») las de los dos
+            # tipos: arriba se elige el tipo (el mismo de la página Vertical, «plantillas_categoria») y salen las suyas
+            import plantilla_ref
+            infos = list(getattr(self, "_pl_todas", None) or getattr(self.plantillas, "infos", None) or [])
+            cat_antes = motor.categoria_plantillas(self.est)
             if not infos:
                 r = self._popup("Todavía no tienes plantillas de video. Agrega un Reel, TikTok o CapCut y sale un "
                                 "video más con sus cortes y su música.", ("Agregar plantilla", "Ir a Plantillas",
@@ -2893,11 +3084,23 @@ def app():
                     portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
                     filas.append([n, etiquetas[n], QUrl.fromLocalFile(portada).toString() if os.path.exists(portada)
                                   else "", "%.0f s · %s" % (i.get("dur", 0), motor.texto_peso(
-                                      self._gb_video("1min", vertical=True) * float(i.get("dur", 0) or 0) / 60.0))])
+                                      self._gb_video("1min", vertical=True) * float(i.get("dur", 0) or 0) / 60.0)),
+                                  "" if i.get("automatico") else plantilla_ref.categoria(i)])   # (7-dic) "" = las dos
+                cuenta = {c: sum(1 for f in filas if f[4] in (c, "")) for c in plantilla_ref.CATEGORIAS}
+                cats = [["boda", "Boda", cuenta.get("boda", 0)], ["xv", "XV años", cuenta.get("xv", 0)]]
                 r, res = qml.preguntar(titulo, texto, ("Listo", "Agregar otra", "Cancelar"), "pregunta", 0, None,
-                                       "portadas", {"videos": filas, "varios": True,
+                                       "portadas", {"videos": filas, "varios": True, "categorias": cats,
+                                                    "categoria": cat_antes,
                                                     "elegidos": [n for n in nombres if n in self.plantillas.marcadas]})
                 lista = [n for n in nombres if n in (res.get("elegidos") or [])]
+                cat = str(res.get("categoria") or cat_antes)
+                # (5-dic, la persona: «pulsé todas las plantillas verticales, no armó ninguna») si todas las marcadas
+                # son de un solo tipo, ese es el tipo (antes quedaba «xv» con 14 de boda y el armado las quitaba)
+                tipos = {f[4] for f in filas if f[0] in lista and f[4]}
+                if r == 0 and len(tipos) == 1:
+                    cat = tipos.pop()
+                if r in (0, 1) and cat != cat_antes:
+                    self._categoria_plantillas(cat)       # la página Vertical y el armado usan ese tipo
             else:
                 r, lista = self._elegir_de_videos(titulo, texto, nombres, set(self.plantillas.marcadas), True,
                                                   ("Listo", "Agregar otra", "Cancelar"), etiquetas)
@@ -2921,6 +3124,7 @@ def app():
                 def leer():
                     import plantilla_ref
                     return [i for i in plantilla_ref.lista(todas=True) if i.get("seccion") in ("trailer", "largo")
+                            and not plantilla_ref.escondida(i)       # (8-dic noche) solo las automáticas
                             and i.get("nombre") != motor.PLANTILLA_TRAILER_2]
 
                 def listo(r, e):
@@ -2940,6 +3144,13 @@ def app():
             # lo que dura, como lo va a armar el motor
             partes = ([duraciones(h)] if h else []) + [
                 t + (" · %d:%02d" % (int(sg // 60), int(sg % 60)) if sg else "") for t, sg in pls]
+            if motor.solo_plantillas_h() and (h or pls):
+                # (8-dic noche) el botón ya dice «Horizontal»: al lado, solo lo que dura cada una que sale, de la más
+                # corta a la más larga («3 min, 2:55 y 15 min»), no «Horizontal 2 · 2:55»
+                seg = sorted([float(sg) for _, sg in pls if sg] + [float(motor.SEGUNDOS.get(x, 0)) for x in h])
+                t_ = ["%d min" % round(s / 60.0) if abs(s - 60.0 * round(s / 60.0)) <= 3.0
+                      else "%d:%02d" % (int(s) // 60, int(s) % 60) for s in seg if s]
+                partes = [(", ".join(t_[:-1]) + " y " + t_[-1]) if len(t_) > 1 else t_[0]] if t_ else partes
             if partes:
                 tr = " + ".join(partes) + (" · y vertical" if v else "")
             else:
@@ -2952,6 +3163,8 @@ def app():
             est = self.est
             propias = list(est.get("plantillas_trailer") or []) + list(est.get("plantillas_largas") or [])
             base = est.get("plantilla_base", True) is not False or not (propias or est.get("plantillas_ref"))
+            if motor.solo_plantillas_h():                # (8-dic noche) sin la de siempre ni la Horizontal 2
+                base = False
             dur = {i.get("nombre"): float(i.get("dur") or 0) for i in (getattr(self, "_propias_t", None) or [])}
             vers, pls = [], []
             if base:
@@ -2961,18 +3174,30 @@ def app():
                     vers = self._versiones()
                     if est.get("plantilla2_extra") is True and self._hay_plantilla_2():   # (2-dic) las dos cosas
                         pls.append(("Horizontal 2", 175.0))
-            pls += [(str(n).title(), dur.get(n)) for n in propias]
+            # (8-dic) TRAILER PLANTILLA 6 / 7 = el video de 15 / 30 min del programa: salen como esa duración
+            de_motor = motor.plantillas_de_motor(est)
+            pls += [(motor.titulo_plantilla(n), dur.get(n)) for n in propias if n not in de_motor]
+            if de_motor:
+                vers = [v for v in motor.VERSIONES if v in set(vers) | set(de_motor.values())]
             return vers, pls
 
         def _editar_nombre(self):
             """El nombre del XV o de los novios (y de qué es el evento). «Evento nuevo» deja el programa en blanco."""
             qml = getattr(self, "popup_qml", None)
             if qml is not None and not qml.abierto():      # (1.7) en QML: el tipo en pastillas y el nombre
-                r, res = qml.preguntar("¿De quién es el evento?", "Su nombre sale en los títulos y en el nombre del video.",
+                vista_f = self._fecha_mostrada()
+                r, res = qml.preguntar("¿De quién es el evento?", "Su nombre sale en los títulos y en el nombre del video; "
+                                       "la fecha, en los títulos.",
                                        ("Guardar", "Evento nuevo", "Cancelar"), "info", 0, 2, "nombre",
                                        {"tipos": [t for _, t in TIPOS], "claves": [c for c, _ in TIPOS], "tipo_i": max(0, self.c_tipo.currentIndex()),
-                                        "nombre": self.e_nombre.text()})
-                self._nombre_elegido(r, res.get("tipo_i", self.c_tipo.currentIndex()), res.get("nombre", ""))
+                                        "nombre": self.e_nombre.text(), "fecha": vista_f})
+                # (8-dic, la persona, con la captura de «Frase (opcional)»: «quita eso») el popup ya no manda «frase»:
+                # Popup.qml esconde ese campo y la frase guardada no se toca
+                if r == 0 and res.get("fecha_mala"):
+                    self._avisar("La fecha no es válida (día/mes/año): quedó la de antes.", "warn")
+                self._nombre_elegido(r, res.get("tipo_i", self.c_tipo.currentIndex()), res.get("nombre", ""),
+                                     None if res.get("fecha_mala") or res.get("fecha") == vista_f else res.get("fecha"),
+                                     res.get("frase"))
                 return
             px = piezas.px
             caja = QWidget()
@@ -2988,19 +3213,46 @@ def app():
             v.addWidget(e)
             e.returnPressed.connect(lambda: self.popup_abierto is not None and self.popup_abierto.botones[0].click())
             QTimer.singleShot(250, e.setFocus)
+            iso = self._fecha_mostrada()                # (3-dic) la fecha del evento, día/mes/año
+            ef = QLineEdit("%s/%s/%s" % (iso[8:10], iso[5:7], iso[:4]) if iso else "")
+            ef.setPlaceholderText("Fecha del evento: 21/11/2026")
+            v.addWidget(ef)
             r = piezas.preguntar(self, "¿De quién es el evento?", "El nombre sale en los títulos del video.",
                                  ("Guardar", "Evento nuevo", "Cancelar"), "info", 0, escape=2, contenido=caja)
-            self._nombre_elegido(r, tipos.actual(), e.text())
+            import datetime
+            m = re.match(r"^\s*(\d{1,2})\D(\d{1,2})\D(\d{4})\s*$", ef.text())
+            try:
+                f_n = datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat() if m else None
+            except ValueError:
+                f_n = None
+            self._nombre_elegido(r, tipos.actual(), e.text(), f_n if f_n != iso else None)
 
-        def _nombre_elegido(self, r, tipo_i, nombre):
-            """Lo que se eligio en el popup del nombre: guardar, evento nuevo o nada."""
+        def _fecha_mostrada(self):
+            """(3-dic) La fecha del evento para el cuadro junto al nombre: la que puso la persona o la del material (la
+            del nombre del evento, «XV 2026-11-21»), AAAA-MM-DD o «»."""
+            est = motor.leer_estado()
+            f = motor.fecha_evento(est)
+            if f:
+                return f
+            m = re.search(r"(\d{4}-\d{2}-\d{2})", str(est.get("evento") or ""))
+            return m.group(1) if m else ""
+
+        def _nombre_elegido(self, r, tipo_i, nombre, fecha=None, frase=None):
+            """Lo que se eligio en el popup del nombre: guardar, evento nuevo o nada. fecha (3-dic): AAAA-MM-DD que
+            escribió la persona (None: no la tocó; «»: la borró, vuelve la del material). frase (8-dic, mejora 62):
+            la frase del video (None: no se tocó)."""
             if r == 0:
                 self.c_tipo.setCurrentIndex(max(0, int(tipo_i)))
                 self.e_nombre.setText((nombre or "").strip())
+                cambios = {"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip()}
+                if fecha is not None:
+                    cambios["fecha_evento"] = fecha
+                if frase is not None:
+                    self.e_frase.setText(str(frase).strip())
+                    cambios["frase"] = self.e_frase.text()
+                    self.est["frase"] = cambios["frase"]
                 try:                                        # que quede guardado aunque no se arme todavia
-                    d = motor.leer_estado()
-                    d.update({"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip()})
-                    motor.guardar_estado(d)
+                    motor.poner_datos_evento(cambios)
                 except Exception as ex:
                     registro.info("No se guardo el nombre: %s" % ex)
             elif r == 1:
@@ -3106,6 +3358,57 @@ def app():
             self.pilas[tipo] = pila
             return t
 
+        def _atajos(self):
+            """(8-dic, mejora 55) Atajos: Ctrl+1..4 = Inicio, Horizontal, Vertical, Ajustes · Ctrl+O = agregar la
+            carpeta del evento · Ctrl+Enter = Empezar (solo en la sala de espera). Esc ya cierra los avisos (Popup).
+            Mientras arma no hacen nada (las pestañas están ocultas y no se suelta material)."""
+            from PySide6.QtGui import QShortcut, QKeySequence
+
+            def pestana(nombre):
+                b = self.tabs.get(nombre)
+                if b is not None and b.isVisible() and b.isEnabled() and self.trabajo is None:
+                    b.click()
+
+            def agregar():
+                if self.trabajo is None:
+                    self._agregar_carpeta()
+
+            def empezar():
+                if self.trabajo is None and getattr(self, "_en_espera", False) and getattr(self, "_carpetas", None):
+                    self._play()
+
+            pares = [("Ctrl+%d" % (i + 1), lambda n=n: pestana(n))
+                     for i, n in enumerate(("Inicio", "Tráilers", "Plantillas", "Ajustes"))]
+            pares += [("Ctrl+O", agregar), ("Ctrl+Return", empezar), ("Ctrl+Enter", empezar)]
+            self._atajos_qt = []
+            for tecla, fn in pares:
+                s = QShortcut(QKeySequence(tecla), self)
+                s.setContext(Qt.ApplicationShortcut)
+                s.activated.connect(fn)
+                self._atajos_qt.append(s)
+
+        def _quitar_carpeta(self, ruta):
+            """(8-dic, mejora 64) La «×» de una ficha de la sala: esa carpeta sale del evento (soltada por error). No
+            se borra nada: sus archivos quedan donde están. Sin carpetas, se sale de la sala de espera."""
+            if self.trabajo is not None or self.flujo is not None:
+                return
+            nombre = os.path.basename(str(ruta).rstrip("\\/")) or str(ruta)
+            if not self._si("«%s» sale de este evento.\n\nNo se borra nada: la carpeta y sus archivos se quedan "
+                            "donde están." % nombre, "Quitar", "Dejarla", "aviso", titulo="¿Quitar la carpeta?"):
+                return
+            try:
+                self._carpetas = motor.quitar_carpeta(ruta)
+            except Exception as ex:
+                self._avisar("No se pudo quitar la carpeta: %s" % ex, "error")
+                return
+            registro.info("Sala: carpeta quitada del evento (sin borrar nada): %s" % ruta)
+            if not self._carpetas:
+                self._en_espera = False
+            self._ya_analizado = False
+            self._revisar_material_fondo()
+            self._sub_material()
+            self._avisar("«%s» ya no es parte del evento (no se borró nada)." % nombre)
+
         def _agregar_carpeta(self):
             """(1.6.0) «Agregar carpeta»: como soltarla en la ventana (se usa donde está, sin copiarla)."""
             d = QFileDialog.getExistingDirectory(self, "Agregar la carpeta del evento", os.path.expanduser("~"))
@@ -3123,12 +3426,34 @@ def app():
                 qt_kit.correr_en_hilo(self, lambda t=tanda: miniaturas.varias(t), listo, baja=True)
 
         def _cargar_plan(self):
-            """«Qué entra al video»: el plan de cada version y lo que queda fuera (receta.plan_ventana), en un hilo."""
+            """«Qué entra al video»: el plan de cada version y lo que queda fuera (receta.plan_ventana), en un hilo.
+            (5-dic, la persona: «consume el 100 de cpu y no avanza y va todo trabado»; VISTO: 15 procesos al cerrar, cada
+            plan 148 s con 14 plantillas) UNO a la vez: si se pide otra vez mientras corre, se hace una sola vez al
+            terminar."""
             import analizar_material as am
+            if getattr(self, "_plan_corriendo", False):
+                self._plan_otra_vez = True
+                return
+            self._plan_corriendo, self._plan_otra_vez = True, False
 
             def calcular():
                 import json
                 import importlib.util
+                # (3-dic) en el proceso aparte: 21 s de Python aquí trababan la ventana (motor.plan_ventana)
+                try:
+                    import trabajo_aparte
+                    hecho, res = trabajo_aparte.correr_y_esperar("plan_ventana", {}, lambda m: None)
+                    if hecho:
+                        return res
+                except rutas.Detenido:
+                    return None
+                except Exception as ex:
+                    # (5-dic) nunca se recalcula aquí si el proceso falló o se cerró: aquí eran 148 s de Python que
+                    # trababan la ventana (y al cerrar, cada uno lanzaba el suyo)
+                    registro.info("Qué entra al video: el proceso aparte falló (%s)." % ex)
+                    return None
+                if trabajo_aparte.disponible("plan_ventana"):
+                    return None                  # (5-dic) no se pudo lanzar: tampoco aquí (solo con el aparte apagado)
                 # (26-nov, VISTO en el popup de errores de un equipo recien instalado: «Qué entra al video: [Errno 2] No
                 # such file or directory: ...\analisis\material.json», 2 veces) todavia no hay nada analizado: no es un
                 # error, simplemente no hay plan que mostrar (igual si el analisis esta a medio escribir)
@@ -3146,6 +3471,11 @@ def app():
                                         motor.leer_estado().get("tipo_evento", "xv"))
 
             def listo(res, error):
+                self._plan_corriendo = False
+                if getattr(self, "_plan_otra_vez", False) and not getattr(self, "_cerrando", False):
+                    self._plan_otra_vez = False
+                    QTimer.singleShot(0, self._cargar_plan)   # lo pedido mientras corría: una vez, con lo último
+                    return
                 if error is not None or not res:
                     if error is not None:
                         registro.error("Qué entra al video: %s" % error)
@@ -3270,6 +3600,13 @@ def app():
         def _cargar_plantillas(self):
             def leer():
                 import plantilla_ref
+                try:                                # (7-dic) AUTOMATICO 1-3 y PLANTILLA 4, la primera vez (en este hilo)
+                    import automaticas
+                    if automaticas.faltan():
+                        automaticas.preparar(registro.info)
+                        self._propias_t = None      # Tráilers vuelve a leer «Tus plantillas de tráiler» (PLANTILLA 4)
+                except Exception as ex:
+                    registro.info("Plantillas automáticas: %s" % ex)
                 lista = plantilla_ref.lista()
                 # (30-nov, MEDIDO: 61 ms en el hilo de la ventana al abrir) las portadas se decodifican AQUI (QImage
                 # sirve fuera del hilo de la ventana); ella solo las convierte
@@ -3307,14 +3644,50 @@ def app():
                                                       if n not in ocultas]
                     except Exception as ex:
                         registro.info("Plantillas a la vista: %s" % ex)
+                    # (8-dic, la persona: «solo quédate con automático 1-2-3… en las plantillas verticales») lo que
+                    # quedó marcado de antes y ya no sale (plantilla_ref.escondida) se desmarca; nada se borra
+                    try:
+                        import plantilla_ref as _pr
+                        if _pr.SOLO_AUTOMATICAS:
+                            visibles = {i.get("nombre") for i in res or []}
+                            est = motor.leer_estado()
+                            quedan = [n for n in est.get("plantillas_ref") or [] if n in visibles]
+                            if quedan != (est.get("plantillas_ref") or []):
+                                est["plantillas_ref"] = quedan
+                                motor.guardar_estado(est)
+                            self.est["plantillas_ref"] = [n for n in self.est.get("plantillas_ref") or []
+                                                          if n in visibles]
+                    except Exception as ex:
+                        registro.info("Plantillas verticales a la vista: %s" % ex)
                     # (1-dic, 1.9.29, la persona: «en la página vertical un botón de XV o boda») solo las de la
                     # categoria elegida (plantilla_ref.categoria; sin decirlo, de boda)
                     import plantilla_ref
                     cat = motor.categoria_plantillas(self.est)
-                    self._pl_cuenta = {c: sum(1 for i in res or [] if plantilla_ref.categoria(i) == c)
-                                       for c in plantilla_ref.CATEGORIAS}
-                    todas, res = list(res or []), [i for i in res or [] if plantilla_ref.categoria(i) == cat]
+                    # (7-dic) AUTOMATICO 1-3 (automaticas.py) salen en las dos
+                    de_cat = lambda i, c: i.get("automatico") or plantilla_ref.categoria(i) == c
+                    self._pl_cuenta = {c: sum(1 for i in res or [] if de_cat(i, c)) for c in plantilla_ref.CATEGORIAS}
+                    todas, res = list(res or []), [i for i in res or [] if de_cat(i, cat)]
+                    self._pl_todas = todas                  # (3-dic) el cuadro del Inicio muestra Boda | XV años
                     self.plantillas.poner(res or [], getattr(leer, "imgs", None))
+                    try:                            # (7-dic) AUTOMATICO 1-3 y TRAILER PLANTILLA 4 marcadas por defecto
+                        import automaticas
+                        est = motor.leer_estado()
+                        if automaticas.marcar_por_defecto(est):
+                            motor.guardar_estado(est)
+                            for k in ("plantillas_ref", "plantillas_trailer", "automaticas_defecto"):
+                                self.est[k] = est.get(k)
+                    except Exception as ex:
+                        registro.info("Automáticas por defecto: %s" % ex)
+                    try:                            # (8-dic noche) horizontal: solo las automáticas (sin la 1, la 2
+                        est = motor.leer_estado()   # ni las subidas: nada se borra, solo dejan de salir)
+                        if motor.ordenar_horizontal(est):
+                            motor.guardar_estado(est)
+                        if motor.solo_plantillas_h():
+                            for k in ("plantilla_base", "plantilla_trailer", "plantilla2_extra", "plantillas_trailer",
+                                      "plantillas_largas"):
+                                self.est[k] = est.get(k)
+                    except Exception as ex:
+                        registro.info("Horizontal en orden: %s" % ex)
                     # (1.8.5, la persona: «son 4 plantillas que deben estar seleccionadas por default») mientras la
                     # persona no elija, TODAS marcadas (y guardadas: el motor las lee del estado)
                     elegidas = self.est.get("plantillas_ref") or []
@@ -3337,7 +3710,7 @@ def app():
             est["plantillas_ref"] = self.est["plantillas_ref"] = list(nombres)
             est["plantillas_ref_persona"] = True          # (1.8.5) ya eligio: no se vuelven a marcar todas
             motor.guardar_estado(est)
-            self._avisar("Listo: al armar también sale %s." % ", ".join(n.title() for n in nombres) if nombres
+            self._avisar("Listo: al armar también sale %s." % ", ".join(n.title().replace("Xv ", "XV ") for n in nombres) if nombres
                          else "Listo: sin plantillas de video.")
             self._refrescar_barra()
             self._cargar_plan()                     # su pestaña en «Qué entra al video», con sus huecos
@@ -4075,6 +4448,22 @@ def app():
                                        "DaVinci lo rescata con Motion Deblur antes de armar (más nítido, nunca toca el "
                                        "original). Como mucho 2 momentos de 5 s: unos 2-3 min cada uno, una sola vez.")
             self.ch_rescate.toggled.connect(self._cambio_rescate)
+            # (5-dic, la persona: «aprovecha DaVinci al máximo… optical flow… upscale x2 enhanced, deja la opción de
+            # activar en Ajustes») armado/calidad.py: los dos apagados de fábrica (alargan el render)
+            self.ch_flujo = piezas.Interruptor("")
+            self.ch_flujo.setChecked(bool(self.est.get("flujo_optico", False)))
+            self.ch_flujo.setToolTip("Encendido, DaVinci inventa con Optical Flow (Speed Warp) los cuadros que faltan en "
+                                     "las tomas de otra cadencia (celular, 25 o 30 cuadros en un video de 24): el "
+                                     "movimiento sale fluido, sin saltos ni cuadros repetidos. El render tarda hasta "
+                                     "una vez y media en esos tramos; en los demás, igual.")
+            self.ch_flujo.toggled.connect(lambda si: self._cambio_calidad("flujo_optico", si))
+            self.ch_super = piezas.Interruptor("")
+            self.ch_super.setChecked(bool(self.est.get("super_escala", False)))
+            self.ch_super.setToolTip("Encendido, DaVinci mejora con IA (Super Scale 2x Enhanced) solo las tomas que salen "
+                                     "agrandadas: lo horizontal puesto en un video vertical, los acercamientos, las tomas "
+                                     "pequeñas y todo al entregar en 4K. Un video horizontal normal no cambia ni tarda más; "
+                                     "el vertical tarda cerca del doble en renderizar.")
+            self.ch_super.toggled.connect(lambda si: self._cambio_calidad("super_escala", si))
             # (2-dic, la persona: «en ajustes una que diga API para controlarlo desde Claude Code u otra IA u otro
             # programa») la API local y su MCP (api_local): apagada de fábrica
             self.ch_api = piezas.Interruptor("")
@@ -4083,6 +4472,11 @@ def app():
                                    "órdenes al programa (ver el estado, empezar o continuar un armado, cancelar, "
                                    "agregar material) con su clave. Solo desde esta computadora.")
             self.ch_api.toggled.connect(self._cambio_api)
+            # (7-dic, la persona: «aplica… el aviso al celular») al terminar o fallar, un aviso en el teléfono (ntfy,
+            # aviso_celular): apagado de fábrica; al encenderlo, el código y cómo suscribirse
+            self.ch_celular = piezas.Interruptor("")
+            self.ch_celular.setChecked(bool(self.est.get("aviso_celular", False)))
+            self.ch_celular.toggled.connect(self._cambio_celular)
             lv.setSpacing(px(16))
             for txt, ch in (("Igualar luz y color", self.ch_igualar),
                             ("Usar videos verticales", self.ch_vert),
@@ -4091,6 +4485,8 @@ def app():
                             ("Cerrar programas pesados al armar", self.ch_liberar),
                             ("Proxies para editar", self.ch_proxies),
                             ("Caché de render para editar", self.ch_cache)):
+                if ch is self.ch_liberar and not rutas.ES_WIN:
+                    continue                               # (4-dic) en Mac no cierra nada
                 fila = QHBoxLayout()
                 l = QLabel(txt, objectName="fila_aj")
                 l.setToolTip(ch.toolTip())
@@ -4240,6 +4636,16 @@ def app():
                              "ráfaga que se detiene, «Latido» de dos en dos. Cada una lleva su efecto de sonido y la "
                              "música entra con el impacto.")
             self.intros = ["zoom", "destello", "byn", "rampa", "acelera", "frena", "latido"]   # (1.9.28) +2
+            # (9-dic, la persona: «abajo deja un icono de ver más y metes estas intros») las 10 de composición
+            # (armado/intro_fotos.py) van detrás: en la página se ven en «Ver más» (_mas_intros) y la elegida, de ficha
+            self.intros_base = len(self.intros)
+            nombres_mas = {}
+            try:
+                import intro_fotos
+                nombres_mas = {c: intro_fotos.ESTILOS[c]["nombre"] for c in intro_fotos.ORDEN}
+                self.intros += list(intro_fotos.ORDEN)
+            except Exception as ex:
+                registro.info("Las intros de composición no cargaron: %s" % ex)
             # (1.9.0, la persona: «crea una intro rapid zoom» y que quede POR DEFECTO) una sola vez: la elegida pasa a
             # «Zoom» (se guardaba sola con la música, asi que no se sabe si «Rampa» la eligio ella); luego manda ella
             if not self.est.get("intro_zoom_defecto"):
@@ -4251,7 +4657,7 @@ def app():
                 except Exception as ex:
                     registro.info("No se guardó la intro por defecto: %s" % ex)
             quiero_i = str(self.est.get("intro_tipo", "zoom")).lower()
-            nombres_i = {"byn": "B/N a color"}          # = build_trailers.INTRO_NOMBRES
+            nombres_i = dict(nombres_mas, byn="B/N a color")          # = build_trailers.INTRO_NOMBRES
             self.seg_intro = piezas.Segmentado([nombres_i.get(n, n.capitalize()) for n in self.intros],
                                                self.intros.index(quiero_i) if quiero_i in self.intros else 0)
             self.seg_intro.cambio.connect(lambda _i: self._guardar_musica())
@@ -4292,10 +4698,16 @@ def app():
             self.b_ia.clicked.connect(self._instalar_ia)
             self.p_oido, self.l_oido, self.b_oido = self._fila_estado(li, "Oído")
             self.b_oido.clicked.connect(self._instalar_oido)
+            # (2-dic, Plotline «Your style») tus videos terminados: el programa aprende tu ritmo (armado/estilo.py)
+            self.p_estilo, self.l_estilo, self.b_estilo = self._fila_estado(li, "Tu estilo")
+            self.b_estilo.setText("Abrir carpeta")
+            self.b_estilo.show()
+            self.b_estilo.clicked.connect(self._abrir_estilo)
             li.addStretch(1)
             rej.addWidget(ti, 1, 0, 1, 2)
             QTimer.singleShot(1500, self._revisar_ia)
             QTimer.singleShot(1600, self._revisar_oido)
+            QTimer.singleShot(1700, self._revisar_estilo)
             # --- Disco: lo que ocupa la cache y «Borrar caché»
             td, ld = piezas.tarjeta("Disco", "disco")
             ld.addSpacing(px(10))
@@ -4370,7 +4782,7 @@ def app():
                 if si and clave != "liberar_auto":
                     import liberar
                     if clave == "prioridad_alta":
-                        return ("prioridad", liberar.prioridad(registro.info))
+                        return ("prioridad", liberar.prioridad(registro.info, trabajando=False))
                     return ("cerrar", liberar.cerrar_google_y_claude(registro.info))
                 return None
 
@@ -4420,9 +4832,10 @@ def app():
             self.est[clave] = valor
 
             def hacer():
-                d = motor.leer_estado()
-                d[clave] = valor
-                motor.guardar_estado(d)
+                with motor._CANDADO_ESTADO:          # (7-dic) leer y escribir juntos: otro hilo no lo pisa
+                    d = motor.leer_estado()
+                    d[clave] = valor
+                    motor.guardar_estado(d)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
         def _guardar_datos_evento(self):
@@ -4434,9 +4847,7 @@ def app():
             self.est.update(datos)
 
             def hacer():
-                d = motor.leer_estado()
-                d.update(datos)
-                motor.guardar_estado(d)
+                motor.poner_datos_evento(datos)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
         def _cambio_api(self, si):
@@ -4514,6 +4925,15 @@ def app():
                 motor.guardar_estado(d)
             self.est["rescatar_movidas"] = bool(si)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
+
+        def _cambio_calidad(self, clave, si):
+            """(5-dic) Ajustes > «Optical Flow» y «Super Scale x2 Enhanced»: estado «flujo_optico» / «super_escala»
+            (armado/calidad.py los pone en DaVinci antes del render). El tiempo estimado cambia."""
+            self._guardar_clave(clave, bool(si))
+            try:
+                self._sub_material()                     # la hora estimada junto a los videos
+            except Exception:
+                pass
 
         def _cambio_4k(self, si):
             """(1.9.3) Ajustes > «Entregar en 4K»: estado «entrega_4k» (lo lee build_trailers al encolar el render)."""
@@ -4665,6 +5085,35 @@ def app():
             self.b_mas_aj.setText("Volver" if ver else "Más opciones")
             animacion.aparecer(self.aj_mas if ver else self.aj_principal)
 
+        def _diagnostico(self):
+            """(8-dic, mejora 60) Menú del logo > «Diagnóstico del equipo»: lo del equipo (como en el registro), la
+            memoria de video libre AHORA y el perfil con que trabaja (normal o liviano), en un popup con «Copiar».
+            Se lee en un hilo (registro de Windows y NVML: milisegundos, pero nunca en el hilo de la ventana)."""
+            def leer():
+                import equipo
+                import rendimiento
+                txt = equipo.texto(True)
+                try:
+                    libre = rendimiento.vram_libre_gb()
+                except Exception:
+                    libre = None
+                try:
+                    perfil = rendimiento.perfil()
+                except Exception:
+                    perfil = None
+                extra = ["Memoria de video libre ahora: %s" % ("%.1f GB" % libre if libre is not None else "?"),
+                         "Perfil de trabajo: %s" % (perfil or "?")]
+                return txt + "\n" + "\n".join(extra)
+
+            def listo(txt, error):
+                if error is not None or not txt:
+                    self._avisar("No se pudo leer el equipo: %s" % (error or "sin datos"), "warn")
+                    return
+                if self._popup("Diagnóstico del equipo\n\n" + txt, ("Copiar", "Listo"), "info", primario=1) == 0:
+                    QApplication.clipboard().setText(txt)
+                    self._avisar("Diagnóstico copiado.")
+            qt_kit.correr_en_hilo(self, leer, listo, baja=True)
+
         def _menu_mas(self):
             """(1.6.0) El menu del logo: lo que la maqueta no muestra pero se usa."""
             from PySide6.QtWidgets import QMenu
@@ -4672,11 +5121,29 @@ def app():
             m.addAction("Clasificación del evento", self._clasificacion)
             m.addAction("Abrir DaVinci Resolve", rutas.abrir_resolve)
             m.addAction("Videos terminados", self._abrir_terminado)
+            try:                                 # (8-dic, mejora 56) los últimos eventos terminados, a un clic
+                hechos = sorted((e for e in os.scandir(rutas.SALIDA)
+                                 if e.is_dir() and e.name.startswith(rutas.PREFIJO_TERMINADO)),
+                                key=lambda e: -e.stat().st_mtime)[:8]
+            except OSError:
+                hechos = []
+            if hechos:
+                sm = m.addMenu("Eventos anteriores")
+                for e in hechos:
+                    sm.addAction("%s  ·  %s" % (e.name[len(rutas.PREFIJO_TERMINADO):][:40],
+                                                time.strftime("%d/%m %H:%M", time.localtime(e.stat().st_mtime))),
+                                 lambda c=e.path: rutas.abrir(c))
             m.addAction("Nombres originales", self._restaurar_nombres)
             m.addAction("Carpeta del programa", lambda: rutas.abrir(rutas.PROGRAMA))
+            m.addAction("Diagnóstico del equipo", self._diagnostico)     # (8-dic, mejora 60)
             if rutas.CONGELADO:
                 m.addAction("Cambiar la carpeta de eventos terminados…", self._cambiar_base)
             m.addSeparator()
+            try:                                         # (7-dic) la cola de eventos, con cuántos esperan
+                n_cola = len(motor.leer_cola())
+            except Exception:
+                n_cola = 0
+            m.addAction("Cola de eventos%s…" % (" (%d)" % n_cola if n_cola else ""), self._menu_cola)
             auto = m.addAction("Armar solo al soltar una carpeta")
             auto.setCheckable(True)
             auto.setChecked(self.ch_auto.isChecked())
@@ -4687,6 +5154,8 @@ def app():
                 m.addAction("Ruido de DaVinci: volver al del programa", self._quitar_ruido_dv)
             m.addSeparator()
             m.addAction("Ver lo que va haciendo", lambda: self.b_log.setChecked(not self.b_log.isChecked()))
+            import i18n                                  # (8-dic, mejora 68)
+            i18n.traducir_menu(m)
             m.exec(self.b_logo.mapToGlobal(self.b_logo.rect().bottomLeft()))
 
         def _fila_estado(self, lay, nombre):
@@ -4787,6 +5256,33 @@ def app():
                         "Para instalarlo, en una terminal con uv:\n\n%s\n\n(El comando ya quedó copiado.) "
                         "La primera vez baja su modelo de sonidos (1 GB). Luego abre el programa otra vez."
                         % (oido.PAGINA, oido.INSTALAR), titulo="Instalar el oído")
+
+        # ============================================================== tu estilo (2-dic)
+        def _revisar_estilo(self):
+            """En un hilo: mide los videos nuevos de «Tu estilo» (una vez cada uno) y dice cuántos cuentan."""
+            ocupado = self.trabajo is not None or self.analisis is not None     # medir gasta: no con un armado
+
+            def hacer():
+                import estilo
+                return estilo.resumen() if ocupado else estilo.aprender(registro.info)
+            qt_kit.correr_en_hilo(self, hacer, self._pintar_estilo, baja=True)
+
+        def _pintar_estilo(self, r, error):
+            if error is not None or not r:
+                self.l_estilo.setText("Tu estilo · no se pudo revisar")
+                return
+            n = r.get("n", 0)
+            self.l_estilo.setText("Tu estilo · %s" % ("%d video%s tuyo%s" % (n, "" if n == 1 else "s", "" if n == 1
+                                                                          else "s") if n else "pon tus videos"))
+            self.l_estilo.setToolTip("Pon en la carpeta videos que tú terminaste: las versiones automáticas de un "
+                                     "largo parecido siguen tu ritmo (cuánto dura cada plano al abrir y en medio).")
+            self.p_estilo.setPixmap(piezas.icono("punto", ESMERALDA.name() if n else TENUE, 10))
+
+        def _abrir_estilo(self):
+            import estilo
+            import barra_qml                     # (4-dic, pyflakes) faltaba: el botón daba NameError y no abría
+            barra_qml.abrir_en_hilo(estilo.carpeta())
+            QTimer.singleShot(4000, self._revisar_estilo)
 
         # ============================================================== actualizaciones
         def _buscar_actualizacion(self, manual=False):
@@ -5095,12 +5591,19 @@ def app():
             if foto is not None:
                 self.fundido.empezar(foto)
 
-        def _avisar(self, texto, tipo="info"):
+        def _avisar(self, texto, tipo="info", accion=None):
             """(1.6.0) La franja de avisos ya no queda fija: aparece con cada aviso y se va sola (7 s; 20 s si es un
-            problema). Con una actualizacion lista para instalar se queda."""
-            if getattr(self, "_final_fijo", False) and tipo in ("info", "ok"):
+            problema). Con una actualizacion lista para instalar se queda.
+            accion (8-dic, mejora 59): (texto del botón, función) para arreglarlo desde el aviso."""
+            if getattr(self, "_final_fijo", False) and tipo in ("info", "ok") and not accion:
                 registro.info(texto)                     # (2-dic) la pantalla final ya lo dice: sin franja que la empuje
                 return
+            self._arreglo = accion[1] if accion else None
+            import i18n                                  # (8-dic, mejora 68)
+            texto = i18n.traducir(texto)
+            if accion:
+                self.b_arreglo.setText(i18n.traducir(accion[0]))
+            self.b_arreglo.setVisible(bool(accion))
             self.aviso_t.setText(texto)
             self.aviso_h.setText(time.strftime("%H:%M"))
             repulir(self.aviso, tipo=tipo)
@@ -5110,7 +5613,7 @@ def app():
             if not hasattr(self, "t_aviso"):
                 self.t_aviso = QTimer(self, singleShot=True)
                 self.t_aviso.timeout.connect(lambda: None if self.b_actualizar.isVisible() else self.aviso.hide())
-            self.t_aviso.start(7000 if tipo in ("info", "ok") else 20000)
+            self.t_aviso.start(7000 if tipo in ("info", "ok") and not accion else 20000)
 
         def _estado(self, texto, tipo="ok", ayuda=None):
             """La pastilla de arriba a la derecha: un punto de color y pocas palabras («Todo listo», «Trabajando»)."""
@@ -5191,7 +5694,8 @@ def app():
                 self.titulo.setText(TITULO_INICIO)
 
         def _sub(self, texto, tipo=""):
-            self.sub.setText(texto)
+            import i18n                                  # (8-dic, mejora 68)
+            self.sub.setText(i18n.traducir(texto))
             repulir(self.sub, tipo=tipo)
             # (1.6.0) vacio no ocupa lugar; trabajando no se ve (la maqueta: solo «Trabajando…», pasos y versiones)
             self.sub.setVisible(bool(texto) and self.trabajo is None and not self.panel_trabajo.isVisible())
@@ -5256,7 +5760,7 @@ def app():
                 except Exception:
                     n_pl = 0
                 return motor.estimar_partes(n, gb, self._versiones(), vert, getattr(self, "_con_render", True), nuevos,
-                                            n_pl, aprendido)
+                                            n_pl, aprendido, est=self.est)       # (5-dic) Optical Flow / Super Scale
             except Exception:
                 return None
 
@@ -5270,6 +5774,8 @@ def app():
 
         def _versiones(self):
             """Versiones elegidas del formato horizontal."""
+            if motor.solo_plantillas_h():            # (8-dic noche) sin «la de siempre»: solo el video largo que
+                return motor.versiones_de_plantilla(self.est)    # piden las Horizontal 3 y 4 (15 y 30 min)
             return [v for v, b in self.pills.items() if b.isChecked()]
 
         def _versiones_v(self):
@@ -5332,6 +5838,12 @@ def app():
             """(1.8.2, la persona: «aplica todo») Analiza mientras la persona escribe el nombre y elige: al pulsar
             Empezar casi todo ya esta medido y visto por la IA. Si ya hay uno andando (otra carpeta soltada), el que
             sigue lo encadena al terminar: el analisis es por archivo y lo hecho no se repite."""
+            t = getattr(self, "trabajo", None)
+            if t is not None and t.isRunning():
+                # (4-dic, la persona: «cuando esté renderizando... que solo trabaje el renderizado») con un armado o un
+                # render en marcha la IA no mira material nuevo: espera a que termine (_liberar lo empieza)
+                self._preanalisis_tras_trabajo = True
+                return
             pre = getattr(self, "preanalisis", None)
             if pre is not None and pre.isRunning():
                 self._preanalisis_otra = True
@@ -5348,6 +5860,71 @@ def app():
             elif self.trabajo is None and self._en_espera:
                 self._ya_analizado = True
                 self._sub("Material analizado: pulsa Empezar y va directo a las plantillas.", "ok")
+                self._adelantar_davinci()
+                self._adelantar_plan()
+
+        def _adelantar_plan(self):
+            """(8-dic, la persona: «planifica los espacios para que el armado solo se ponga y listo») Material analizado
+            y esperando «Empezar»: el plan de cada plantilla marcada se hace ya en el proceso aparte, por debajo de lo
+            normal (motor.plan_adelantado); lo que mide queda guardado y el armado solo pone. Si empieza un armado, se
+            para (el armado lo hace él)."""
+            if self.trabajo is not None or getattr(self, "_plan_adelantando", False):
+                return
+            self._plan_adelantando = True
+            import trabajo_aparte
+
+            def hacer():
+                try:
+                    hecho, res = trabajo_aparte.correr_y_esperar("plan_adelantado", {}, registro.info,
+                                                                 seguir=lambda: self.trabajo is None)
+                except rutas.Detenido:
+                    return None
+                return res if hecho else None
+
+            def listo(res, error):
+                self._plan_adelantando = False
+                if error is None and res and self.trabajo is None and self._en_espera:
+                    self._sub("Material analizado y plan hecho (%d plantilla%s): pulsa Empezar y solo se arma." % (
+                        len(res), "" if len(res) == 1 else "s"), "ok")
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
+        def _adelantar_davinci(self):
+            """(8-dic, la persona: «la opción más rápida») Material analizado y esperando «Empezar»: DaVinci se abre ya,
+            ESCONDIDO, en un hilo (motor.abrir_davinci_escondido) y el armado no espera su arranque (20-28 s). Si en
+            motor.ESCONDIDO_MIN no se arma, se cierra; también al cerrar el programa (_apagar_todo)."""
+            if self.trabajo is not None or getattr(self, "_escondido_abriendo", False):
+                return
+            self._escondido_abriendo = True
+
+            def listo(desde, error):
+                self._escondido_abriendo = False
+                if error is None and desde:
+                    self._davinci_escondido = desde
+                    QTimer.singleShot(int(motor.ESCONDIDO_MIN * 60 * 1000),
+                                      lambda d=desde: self._cerrar_davinci_escondido(d))
+            qt_kit.correr_en_hilo(self, lambda: motor.abrir_davinci_escondido(registro.info), listo, baja=True)
+
+        def _cerrar_davinci_escondido(self, desde):
+            """Pasados motor.ESCONDIDO_MIN sin armar: fuera (motor.cerrar_davinci_escondido mira que siga escondido,
+            que sea ESE y que nadie arme: uno a la vista o con un armado nunca se cierra)."""
+            if self.trabajo is not None or getattr(self, "_davinci_escondido", None) != desde:
+                return
+            self._davinci_escondido = None
+            self._cerrar_escondido_aparte(desde)
+
+        def _cerrar_escondido_aparte(self, desde=0.0):
+            """(8-dic) motor.cerrar_davinci_escondido en el proceso aparte (trabajo_aparte): sus llamadas a DaVinci no
+            sueltan el candado de Python y, desde un hilo de aquí, la ventana se trabó 3 s (VISTO al abrir). desde=0:
+            el que haya escondido (uno que quedó de antes). Sin proceso aparte, en el hilo, como antes."""
+            def hacer():
+                if not motor.davinci_sin_ventana_abierto():
+                    return False
+                import trabajo_aparte
+                hecho, res = trabajo_aparte.correr_y_esperar("cerrar_escondido_aparte", {"desde": desde},
+                                                             registro.info)
+                return res if hecho else motor.cerrar_davinci_escondido(
+                    desde or rutas.davinci_sin_ventana_desde(), registro.info)
+            qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
         def _linea_preanalisis(self, m):
             """Si ya se pulso Empezar, el avance del analisis se ve como el del trabajo; si no, en una linea discreta."""
@@ -5419,6 +5996,9 @@ def app():
             rutas.crear_carpetas()
             import apagar                                # (29-nov) lo que dejó una vez anterior (IA, armado, oído)
             qt_kit.correr_en_hilo(self, lambda: apagar.restos(registro.info), lambda r, e: None, baja=True)
+            # (8-dic) un DaVinci ESCONDIDO que quedó de antes (programa cerrado mientras abría o con un armado cortado):
+            # nadie lo ve ni lo usa; se guarda y se cierra con su Quit (nunca con un armado en marcha)
+            self._cerrar_escondido_aparte()
             self._revisar_material_fondo()
             self._estado("Revisando…", "", "Chequeo de arranque…")     # (1.6.0) en la pastilla, no en una franja
             self.cheq = Chequeo()
@@ -5469,7 +6049,7 @@ def app():
             QTimer.singleShot(800, self._revisar_permisos)
             if not getattr(self, "_liberado_al_abrir", False):       # (23-nov) Google y Claude fuera + prioridad alta
                 self._liberado_al_abrir = True
-                qt_kit.correr_en_hilo(self, lambda: __import__("liberar").al_abrir(registro.info),
+                qt_kit.correr_en_hilo(self, lambda: __import__("liberar").al_abrir(registro.info, trabajando=False),
                                       lambda r, e: None, baja=True)
 
         # ---- (1.8.2, la persona: «un popup con todos los permisos... si ya tiene todos ya no sale») permisos.py
@@ -5542,6 +6122,10 @@ def app():
 
         # ---- soltar una carpeta: se mira, se pregunta lo justo, se copia ordenada y se arma el trailer solo
         def dragEnterEvent(self, e):
+            # (7-dic) mientras ARMA: la carpeta de otro evento va a la cola de eventos (_encolar), sin hoja encima
+            if e.mimeData().hasUrls() and self.trabajo is not None and self.flujo is None:
+                e.acceptProposedAction()
+                return
             # (1.6.0) tambien mientras mira o toma otra carpeta: lo soltado espera su turno (_cola_soltar)
             if e.mimeData().hasUrls() and self.trabajo is None and self.flujo in (None, "mirando", "copiando"):
                 e.acceptProposedAction()
@@ -5563,6 +6147,11 @@ def app():
             """Lo soltado (o elegido con «Agregar…», con su tipo): primero se mira sin copiar nada."""
             if getattr(self, "_final_fijo", False) and self.trabajo is None:
                 self._volver_del_final()             # (2-dic) la pantalla final da paso a lo nuevo
+            if self.trabajo is not None and tipo is None and self.flujo is None:
+                # (7-dic, la persona eligió la «cola de eventos») soltado mientras arma = OTRO evento: a la cola (fuera
+                # del soltar: un popup dentro del soltar deja al Explorador esperando)
+                QTimer.singleShot(0, lambda: self._encolar(archivos))
+                return
             if self.trabajo is not None or self.flujo in ("datos", "cuenta", "pregunta"):
                 self._avisar("Espera a que termine lo que está haciendo y vuelve a soltar el material.", "warn")
                 return
@@ -5595,6 +6184,8 @@ def app():
             # evento que hay; si ese ya está terminado (con su EVENTO TERMINADO), lo soltado empieza uno nuevo y el
             # material del anterior se guarda por dentro (no se borra nada)
             anterior = (ev_nombre or terminado) if tipo is None and terminado else None
+            if getattr(self, "_cola_item", None) is not None and not anterior and any(self.material["cuenta"].values()):
+                anterior = ev_nombre or "evento anterior"    # (7-dic) uno de la cola es SIEMPRE otro evento
             # (2-dic, la persona: «siempre se borra el nombre del evento y se pierde el material, no recuerda nada»)
             # volver a soltar las MISMAS carpetas de un evento ya terminado (para armarlo otra vez) no es un evento
             # nuevo: su nombre y su material se quedan
@@ -5673,9 +6264,17 @@ def app():
                 resumen += "\nNo se usan: " + otros
             if res.get("archivado") and res["archivado"][1]:
                 resumen += "\nEvento nuevo: el anterior ya estaba terminado (su material queda guardado por dentro)."
-            if self._evento_nuevo and self._tipo_copia is None:      # los textos del evento anterior no valen
-                for w in (self.e_nombre, self.e_frase, self.e_fecha):
-                    w.setText("")
+            if self._evento_nuevo and self._tipo_copia is None:
+                # (2-dic, la persona: «sigue borrando el nombre cuando lo pongo y luego coloco el material») los textos
+                # son los que quedaron en el estado: motor.archivar_material ya borró los del evento anterior y dejó
+                # los que se escribieron DESPUÉS de terminarlo (antes se vaciaban siempre aquí)
+                try:
+                    est_n = motor.leer_estado()
+                except Exception:
+                    est_n = {}
+                for w, k in ((self.e_nombre, "nombre_xv"), (self.e_frase, "frase"), (self.e_fecha, "fecha_lugar")):
+                    w.setText(str(est_n.get(k) or ""))
+                self.est.update({k: est_n.get(k, "") for k in ("nombre_xv", "frase", "fecha_lugar")})
             try:                                         # (1.6.0) la lista de la sala de espera
                 self._carpetas = [c for c in (motor.leer_estado().get("carpetas") or []) if isinstance(c, str)]
             except Exception:
@@ -5686,7 +6285,27 @@ def app():
             self._revisar_material()
             if self.material["ok"] and not getattr(self, "_ya_analizado", False):
                 self._preanalizar()
+            elif self.material["ok"]:                   # (8-dic) ya analizado: DaVinci escondido, listo para armar
+                self._adelantar_davinci()
             self.l_copia.setText(resumen.split("\n")[0].split("  ·  ")[0])      # corto: cabe en una linea junto al boton
+            item = getattr(self, "_cola_item", None)
+            if item is not None:                         # (7-dic) un evento de la cola: sus datos y a armar, solo
+                self._cola_item = None
+                if self.material["ok"]:
+                    self.e_nombre.setText(item.get("nombre_xv") or "")
+                    self.e_frase.setText("")
+                    self.e_fecha.setText("")
+                    i = self.c_tipo.findData(item.get("tipo_evento"))
+                    if i >= 0:
+                        self.c_tipo.setCurrentIndex(i)
+                    self._falta_datos = False
+                    registro.info("Cola de eventos: «%s» listo, a armar." % motor.nombre_en_cola(item))
+                    self.hoja.ocultar()
+                    self.flujo = None
+                    QTimer.singleShot(0, self._armar_flujo)
+                    return
+                self._cola_fallo(item, "le falta material (%s)" % ", ".join(
+                    "%d %s" % (n, motor.NOMBRE_CARPETA[t].lower()) for t, n in self.material["faltan"]))
             if not self.material["ok"]:
                 self._fin_flujo(resumen.split("\n")[0] + "  ·  todavía falta: " + ", ".join(
                     "%d %s" % (n, motor.NOMBRE_CARPETA[t].lower()) for t, n in self.material["faltan"]), "warn")
@@ -5694,42 +6313,12 @@ def app():
                 # (1.6.0) sala de espera: no arma solo; se pueden soltar mas carpetas y empieza al pulsar el boton
                 self._fin_flujo(resumen.split("\n")[0])          # («suelta otra o pulsa Empezar» ya lo dice la sala)
             elif self._evento_nuevo or not self.e_nombre.text().strip():
-                self._pedir_datos(resumen)
+                # (9-dic, la persona, con la captura del cuadro «¿De quién es el evento?»: «elimina esto») evento nuevo
+                # sin nombres: ya no se piden; queda en la sala y arma con «Empezar» (sin nombre: «MI BODA» / «MIS XV»,
+                # rutas.titulo_videos; quien quiera el nombre lo pone tocando el nombre del evento: _editar_nombre)
+                self._fin_flujo(resumen.split("\n")[0])
             else:
                 self._cuenta_atras(resumen)
-
-        def _pedir_datos(self, resumen):
-            """Evento nuevo: tipo y nombres para los titulos, y a armar."""
-            self.flujo = "datos"
-            w = QWidget()
-            g = QGridLayout(w)
-            g.setContentsMargins(0, 6, 0, 0)
-            g.setHorizontalSpacing(12)
-            g.setVerticalSpacing(10)
-            c = QComboBox()
-            for clave, texto in TIPOS:
-                c.addItem(texto, clave)
-            c.setCurrentIndex(self.c_tipo.currentIndex())
-            e = QLineEdit(self.e_nombre.text())
-            e.setPlaceholderText("Ej.: Valeria  ·  K & R")
-            for i, (etq, wid) in enumerate((("Tipo de evento", c), ("Nombres", e))):
-                l = QLabel(etq)
-                l.setStyleSheet("color:%s; font-weight:600;" % TENUE)
-                g.addWidget(l, i, 0)
-                g.addWidget(wid, i, 1)
-            g.setColumnStretch(1, 1)
-
-            def armar():
-                self.c_tipo.setCurrentIndex(c.currentIndex())
-                self.e_nombre.setText(e.text().strip())
-                self._armar_flujo()
-            e.returnPressed.connect(armar)
-            self._form = (c, e)
-            self.hoja.mostrar("datos", "¿De quién es el evento?", resumen,
-                              [("Armar el tráiler", armar, True),
-                               ("Ahora no", lambda: self._fin_flujo("Material ordenado. Pulsa ▶ cuando quieras armar."),
-                                False)], contenido=w, icono="✓")
-            e.setFocus()
 
         def _cuenta_atras(self, resumen):
             """Mismo evento con material nuevo: arma solo en unos segundos, salvo que se cancele."""
@@ -5766,9 +6355,214 @@ def app():
             self.titulo.setText(TITULO_INICIO)
             self._avisar(texto, tipo)
             self._sub_material()
+            item = getattr(self, "_cola_item", None)
+            if item is not None:                         # (7-dic) el de la cola no llegó a armarse: se salta
+                self._cola_item = None
+                self._cola_fallo(item, texto)
             if self._cola_soltar and self.trabajo is None:           # (1.6.0) la siguiente carpeta que esperaba turno
                 archivos, tipo_c = self._cola_soltar.pop(0)
                 QTimer.singleShot(0, lambda: self._recibir(archivos, tipo_c))
+
+        # ============================================================== cola de eventos (7-dic)
+        # (la persona eligió «cola de eventos: sueltas 2 o 3 eventos y el programa los arma uno tras otro, por ejemplo
+        # de noche») Mientras arma, la carpeta de otro evento que se suelte va a la cola (motor.encolar_evento, con sus
+        # nombres y su tipo); también desde el menú del logo («Cola de eventos»). Al terminar BIEN un armado sigue el
+        # primero de la cola a los 20 s (_seguir_cola): se suelta como evento nuevo (el terminado queda guardado) y se
+        # arma solo con lo elegido (versiones, plantillas, ajustes). Si falla, la cola espera; si a uno le falta
+        # material o su carpeta ya no está, se salta y sigue el siguiente.
+        def _encolar(self, archivos):
+            carpetas = [a for a in archivos if os.path.isdir(a)]
+            if not carpetas:
+                self._avisar("Para la cola de eventos suelta la CARPETA del evento (no archivos sueltos).", "warn")
+                return
+            if self._mismo_material(carpetas):
+                self._avisar("Esa carpeta ya es del evento de ahora: no va a la cola.", "warn")
+                return
+            w = QWidget()
+            g = QGridLayout(w)
+            g.setContentsMargins(0, 6, 0, 0)
+            g.setHorizontalSpacing(12)
+            g.setVerticalSpacing(10)
+            c = QComboBox()
+            for clave, texto in TIPOS:
+                c.addItem(texto, clave)
+            c.setCurrentIndex(self.c_tipo.currentIndex())
+            e = QLineEdit()
+            e.setPlaceholderText("Ej.: Valeria  ·  K & R")
+            for i, (etq, wid) in enumerate((("Tipo de evento", c), ("Nombres", e))):
+                l = QLabel(etq)
+                l.setStyleSheet("color:%s; font-weight:600;" % TENUE)
+                g.addWidget(l, i, 0)
+                g.addWidget(wid, i, 1)
+            g.setColumnStretch(1, 1)
+            nombre_c = os.path.basename(os.path.normpath(carpetas[0]))
+            cuando = "cuando termine lo que está armando" if self.trabajo is not None else "después del próximo armado"
+            QTimer.singleShot(0, e.setFocus)
+            r = piezas.preguntar(self, "Otro evento a la cola",
+                                 "«%s» se arma solo %s, con los mismos videos y plantillas elegidos. ¿De quién es?"
+                                 % (nombre_c, cuando), ("Poner en la cola", "Cancelar"), "info", 0, escape=1,
+                                 contenido=w)
+            if r != 0:
+                return
+            try:
+                cola = motor.encolar_evento(carpetas, e.text().strip(), c.currentData())
+            except Exception as ex:
+                self._avisar("No se pudo poner en la cola: %s" % ex, "error")
+                return
+            nombre = motor.nombre_en_cola(cola[-1])
+            self._sigue_a_la_pagina()                 # (9-dic) «Sigue: …» en la página del armado
+            registro.info("Cola de eventos: + «%s» (%s) · %d en la cola." % (nombre, "; ".join(carpetas), len(cola)))
+            self._avisar("En la cola: «%s» · se arma %s (%d en la cola)." % (nombre, cuando, len(cola)))
+
+        def _menu_cola(self):
+            """El menú del logo > «Cola de eventos»: lo que espera turno; agregar, empezar ya o vaciar.
+            (8-dic, mejora 65) Con lo que tarda cada uno y la hora en que estará todo (sus carpetas se cuentan en un
+            hilo), y «Cambiar el orden»."""
+            try:
+                cola = motor.leer_cola()
+            except Exception:
+                cola = []
+            if cola and not getattr(self, "_cola_medida", None):
+                def medir():
+                    return [motor.medir_evento_cola(e) for e in cola]
+
+                def listo(r, error):
+                    self._cola_medida = r if error is None else [None] * len(cola)
+                    try:
+                        self._menu_cola()
+                    finally:
+                        self._cola_medida = None
+                qt_kit.correr_en_hilo(self, medir, listo, baja=True)
+                return
+            medidas = getattr(self, "_cola_medida", None) or [None] * len(cola)
+            libre = self.trabajo is None and self.copia is None and self.flujo is None
+            sala = bool(getattr(self, "_en_espera", False) and self._carpetas)
+            if cola:
+                prog = getattr(self, "_progreso", None)
+                t = max(time.time(), float(getattr(prog, "_fin", None) or 0) if not libre else 0.0)
+                filas = []
+                for i, (e, m) in enumerate(zip(cola, medidas)):
+                    dur = None
+                    if m and m[0]:
+                        try:
+                            dur = sum(motor.estimar_partes(m[0], m[1], self._versiones(), self._versiones_v() or ["1min"],
+                                                           getattr(self, "_con_render", True), est=self.est).values())
+                        except Exception:
+                            dur = None
+                    if dur:
+                        t += dur
+                    filas.append("%d. %s%s" % (i + 1, motor.nombre_en_cola(e), "  ·  %d videos, ~%d min" % (
+                        m[0], max(1, round(dur / 60.0))) if dur else ""))
+                texto = "Esperan turno:\n\n%s\n\nSe arman solos, uno tras otro, cuando termina bien el armado de antes." % (
+                    "\n".join(filas))
+                if all(medidas) and t > time.time() + 60:
+                    texto += " Todo listo hacia las %s%s." % (time.strftime("%H:%M", time.localtime(t)),
+                                                             "" if time.localtime(t).tm_yday == time.localtime().tm_yday
+                                                             else " de mañana")
+                if libre and sala:
+                    texto += "\n\nAhora hay material en la sala de espera: pulsa Empezar y la cola sigue después."
+            else:
+                texto = ("La cola está vacía.\n\nMientras arma, suelta en la ventana la carpeta de OTRO evento: queda "
+                         "en la cola y se arma solo al terminar. O agrégala aquí.")
+            botones = ["Agregar evento…"] + (["Empezar ahora"] if cola and libre and not sala else []) + (
+                ["Cambiar el orden"] if len(cola) > 1 else []) + (["Vaciar la cola"] if cola else []) + ["Cerrar"]
+            r = self._popup("Cola de eventos\n\n" + texto, tuple(botones), "info")
+            elegido = botones[r] if 0 <= r < len(botones) else "Cerrar"
+            if elegido == "Agregar evento…":
+                carpeta = QFileDialog.getExistingDirectory(self, "Carpeta del evento para la cola",
+                                                           os.path.expanduser("~"))
+                if carpeta:
+                    self._encolar([carpeta])
+            elif elegido == "Empezar ahora":
+                self._empezar_de_cola()
+            elif elegido == "Cambiar el orden":          # (8-dic, mejora 65) cuál va primero
+                nombres = [motor.nombre_en_cola(e)[:28] for e in cola[1:4]]
+                r2 = self._popup("¿Cuál se arma primero?\n\nAhora va primero «%s»." % motor.nombre_en_cola(cola[0]),
+                                 tuple(nombres) + ("Dejarlo así",), "info")
+                if 0 <= r2 < len(nombres):
+                    motor.adelantar_en_cola(r2 + 1)
+                    self._sigue_a_la_pagina()
+                    registro.info("Cola de eventos: «%s» pasa a ser el primero." % motor.nombre_en_cola(cola[r2 + 1]))
+                    self._avisar("Cola: ahora va primero «%s»." % motor.nombre_en_cola(cola[r2 + 1]))
+            elif elegido == "Vaciar la cola":
+                if self._si("¿Quitar los %d eventos de la cola? Sus carpetas no se tocan." % len(cola),
+                            "Vaciar", "Cancelar", "aviso", titulo="Vaciar la cola"):
+                    motor.vaciar_cola()
+                    self._sigue_a_la_pagina()
+                    registro.info("Cola de eventos: vaciada (%d)." % len(cola))
+                    self._avisar("Cola vacía.")
+
+        def _seguir_cola(self, espera_s=20):
+            """Al terminar bien: el siguiente de la cola, en espera_s (da tiempo al «pling» y a ver la pantalla final)."""
+            try:
+                cola = motor.leer_cola()
+            except Exception:
+                cola = []
+            if not cola:
+                return
+            nombre = motor.nombre_en_cola(cola[0])
+            registro.info("Cola de eventos: sigue «%s» en %d s (%d en la cola)." % (nombre, espera_s, len(cola)))
+            self._avisar("Cola de eventos: empiezo «%s» en %d s (%d en la cola)." % (nombre, espera_s, len(cola)))
+            QTimer.singleShot(espera_s * 1000, self._empezar_de_cola)
+
+        def _empezar_de_cola(self):
+            if self.trabajo is not None or self.copia is not None or self.flujo is not None:
+                QTimer.singleShot(15000, self._empezar_de_cola)     # la persona está en algo: un poco después
+                return
+            try:
+                item = motor.sacar_de_cola()
+            except Exception as ex:
+                registro.info("Cola de eventos: no se pudo leer (%s)." % ex)
+                return
+            if not item:
+                return
+            nombre = motor.nombre_en_cola(item)
+            faltan = [c for c in item.get("carpetas") or [] if not os.path.isdir(c)]
+            if faltan:
+                self._cola_fallo(item, "no encontré su carpeta (%s)" % faltan[0])
+                return
+            self._cola_item = item
+            if getattr(self, "_final_fijo", False):
+                self._volver_del_final()
+            try:
+                quedan = len(motor.leer_cola())
+            except Exception:
+                quedan = 0
+            registro.info("Cola de eventos: empieza «%s» (%d más en la cola)." % (nombre, quedan))
+            self._avisar("Cola de eventos: empiezo «%s»%s." % (nombre, " (%d más en la cola)" % quedan if quedan else ""))
+            self._recibir(list(item["carpetas"]))
+
+        def _cola_fallo(self, item, motivo):
+            """Uno de la cola no pudo armarse (material, carpeta): se avisa (también al celular) y sigue el siguiente."""
+            nombre = motor.nombre_en_cola(item)
+            registro.info("Cola de eventos: «%s» se salta: %s" % (nombre, motivo))
+            self._avisar("Cola de eventos: «%s» no se pudo armar (%s). Sigo con el siguiente." % (nombre, motivo), "warn")
+            self._aviso_celular("error", "«%s» de la cola no se pudo armar: %s" % (nombre, motivo), nombre=nombre)
+            QTimer.singleShot(3000, lambda: self._seguir_cola(5))
+
+        def _aviso_celular(self, tipo, texto="", nombre=None):
+            """(7-dic) El aviso al teléfono (aviso_celular, ntfy) si está encendido: al terminar o al fallar (una vez,
+            no cada 2 min como el sonido). Con la cola, dice qué sigue. En su hilo: nunca frena la ventana."""
+            if not getattr(self, "ch_celular", None) or not self.ch_celular.isChecked():
+                return
+            try:
+                import aviso_celular
+                if nombre is None:
+                    nombre = ((self.resultado or {}).get("evento") if tipo == "ok" else "") or \
+                        self.e_nombre.text().strip() or "tu evento"
+                cola = motor.leer_cola()
+                sigue = ("\nSigue en la cola: %s%s." % (motor.nombre_en_cola(cola[0]), " (y %d más)" % (len(cola) - 1)
+                                                         if len(cola) > 1 else "")) if cola else ""
+                if tipo == "ok":
+                    n = len([v for v in ((self.resultado or {}).get("videos") or []) if v[1]])
+                    aviso_celular.enviar("Terminado: %s" % nombre, ("%d video%s listo%s." % (
+                        n, "" if n == 1 else "s", "" if n == 1 else "s") if n else "Armado en DaVinci.") + sigue)
+                else:
+                    salto = "de la cola" in str(texto)          # uno de la cola que se saltó: la cola sigue
+                    aviso_celular.enviar("Error: %s" % nombre, str(texto or "Revisa el programa.")[:400] + (
+                        sigue if salto else "\nLa cola espera a que lo revises." if cola else ""), error=True)
+            except Exception as ex:
+                registro.info("Aviso al celular: %s" % ex)
 
         def _popup(self, texto, botones=("Entendido",), tipo="info", titulo=None, primario=0):
             """(1.6.1) Las preguntas y avisos van en un popup dentro de la ventana (piezas.Popup, diseño de Higgsfield),
@@ -5780,7 +6574,9 @@ def app():
                     titulo, texto = primero, resto
                 else:
                     titulo = {"aviso": "Atención", "pregunta": "Confirma", "error": "Algo falló"}.get(tipo, "Aviso")
-            return piezas.preguntar(self, titulo, texto, botones, tipo, primario)
+            import i18n                                  # (8-dic, mejora 68) en inglés si se eligió
+            return piezas.preguntar(self, i18n.traducir(titulo), i18n.traducir(texto),
+                                    tuple(i18n.traducir(b) for b in botones), tipo, primario)
 
         def _si(self, texto, si="Sí", no="No", tipo="pregunta", titulo=None):
             return self._popup(texto, (si, no), tipo, titulo) == 0
@@ -6104,6 +6900,10 @@ def app():
             if not versiones and not verticales and not sorted(getattr(self.plantillas, "marcadas", None) or []):
                 versiones = list(motor.VERSIONES)
             d = motor.leer_estado()
+            escritos = {"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip(),
+                        "frase": self.e_frase.text().strip(), "fecha_lugar": self.e_fecha.text().strip()}
+            if any(d.get(k, "") != v for k, v in escritos.items()):
+                d["_datos_t"] = time.time()          # (2-dic) la persona los cambió: mandan sobre copias viejas
             d.update({"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip(),
                       "frase": self.e_frase.text().strip(), "fecha_lugar": self.e_fecha.text().strip(),
                       "versiones": versiones, "versiones_vertical": verticales, "ruido": self.s_ruido.value(),
@@ -6115,6 +6915,7 @@ def app():
                       "cerrar_google_claude": True, "prioridad_alta": True,
                       "metadatos_visibles": self.ch_datos.isChecked(),
                       "entrega_4k": self.ch_4k.isChecked(),
+                      "flujo_optico": self.ch_flujo.isChecked(), "super_escala": self.ch_super.isChecked(),
                       "intro_tipo": self._intro_tipo()})
             motor.guardar_estado(d)
             return dict(evento=d.get("evento_manual", ""), nombre_xv=d["nombre_xv"], fecha_lugar=d["fecha_lugar"],
@@ -6275,8 +7076,11 @@ def app():
             # nada no dejaba rastro y no se sabia si llego el clic o si se freno aqui
             registro.info("▶ pulsado%s" % (" (solo)" if auto else ""))
             self._reinicios_auto = 0                     # (2-dic) cada armado nuevo tiene sus REINICIOS_AUTO
+            self._reinicio_auto = False                  # (7-dic) un «reinicio» que no cortó nada no pasa al siguiente
+            self._no_arranco = None                      # (4-dic) el motivo, para la API (el registro se escribe aparte)
 
             def no_arranca(motivo):
+                self._no_arranco = motivo
                 registro.info("▶ no arranca: %s" % motivo)
             if self.trabajo is not None:
                 no_arranca("ya esta trabajando")
@@ -6301,12 +7105,7 @@ def app():
                 no_arranca("aun mira la carpeta soltada")
                 self._avisar("Espera un momento: termino de mirar la carpeta que soltaste.", "warn")
                 return
-            if not auto and self._falta_datos and not self.e_nombre.text().strip():
-                no_arranca("faltan los nombres: se piden")
-                self._falta_datos = False                 # (1.6.0) evento nuevo: de quien es, y a armar
-                self._pedir_datos(self.l_copia.text() or "Material listo.")
-                return
-            self._falta_datos = False
+            self._falta_datos = False                     # (9-dic) los nombres ya no se piden: ▶ arma directo
             self._cola_soltar = []
             if not auto:                                  # ya armado con este material: ¿lo editado o desde cero?
                 armado = self._ya_armado()
@@ -6319,6 +7118,11 @@ def app():
                         self._renderizar_editado()
                         return
             op = self._guardar()
+            # (9-dic) la API puede pedir «armar sin render» para ESTE armado (`api_local.armar(render=False)`): el
+            # interruptor ya no existe en Ajustes (2-dic) y `render: false` se ignoraba (renderizó 5 videos de más)
+            if getattr(self, "_render_pedido", None) is False:
+                op["render"] = False
+            self._render_pedido = None
             if op.get("render", True):
                 try:
                     libre, necesita = motor.espacio_para_render(self._versiones() + self._versiones_v())
@@ -6329,7 +7133,8 @@ def app():
                                     "%.1f GB.\n\nLibera espacio, o arma solo en DaVinci y renderiza después."
                                     % (libre, necesita), "Armar sin renderizar", "Cancelar", "aviso",
                                     titulo="Falta espacio en el disco"):
-                        self._avisar("Sin espacio para renderizar: libera espacio y vuelve a pulsar ▶.", "warn")
+                        self._avisar("Sin espacio para renderizar: libera espacio y vuelve a pulsar ▶.", "warn",
+                                     ("Borrar caché", self._borrar_cache))
                         return
                     op["render"] = False
             self._arrancar(op, bool(op.get("render", True)), "Armando %s…" % self._texto_versiones())
@@ -6383,8 +7188,10 @@ def app():
                 # salen (la Horizontal 3, la Plantilla 2 como video de más) también tienen su fila: su línea en DaVinci
                 # se llama «<NOMBRE> HORIZONTAL» (así la encuentran «lista» y el render)
                 est_v = self.est
-                if est_v.get("plantilla_base", True) is not False:
+                if est_v.get("plantilla_base", True) is not False or motor.solo_plantillas_h():
                     pl_h = list(est_v.get("plantillas_trailer") or []) + list(est_v.get("plantillas_largas") or [])
+                    de_motor = motor.plantillas_de_motor(est_v)      # (8-dic) las 6 y 7 ya van como 15 / 30 min
+                    pl_h = [n for n in pl_h if n not in de_motor]
                     if est_v.get("plantilla2_extra") is True and self._hay_plantilla_2():
                         pl_h.insert(0, motor.PLANTILLA_TRAILER_2)
                     vers += ["%s HORIZONTAL" % str(n).upper() for n in pl_h if "%s HORIZONTAL" % str(n).upper() not in vers]
@@ -6394,6 +7201,7 @@ def app():
                 vers = [motor.rutas.etiqueta_de(t) for t in motor.leer_estado().get("timelines") or []]
             self.versiones.poner_versiones(vers)
             self.versiones.poner_eta("")
+            self._nombres_entrega(vers)
             if funcion is None:                          # (23-nov) «Armando…» recien al armar (antes, mientras analizaba)
                 for v in vers:
                     self.versiones.poner(v, "cola", "En espera")
@@ -6404,7 +7212,17 @@ def app():
                 self.trabajo_qml.poner_final("")
                 self.trabajo_qml.poner_progreso(0.0)
                 self._pagina_trabajo(True)            # (1-dic) el armado ocupa toda la pagina
+                self._fotos_t, self._fotos_n, self._mini_cola = [], [], []   # (5-dic) nada del evento anterior
+                self._rutas_mat, self._mini_sin_ruta, self._mini_no_estan = {}, [], set()   # (9-dic)
+                self.trabajo_qml.poner_fotos([], [])
                 self._fotos_trabajo()
+                try:                                  # (9-dic) en modo liviano la página no corre los adornos
+                    import rendimiento
+                    self.trabajo_qml.raiz.setProperty("liviano", bool(rendimiento.liviano_ya()))
+                    self.trabajo_qml.raiz.setProperty("renombres", {})
+                except Exception:
+                    pass
+                self._sigue_a_la_pagina()
                 self.trabajo_qml.entrar()
             else:
                 import animacion
@@ -6440,6 +7258,7 @@ def app():
             self._funcion_trabajo = funcion
             self._resto = None
             self._eventos = None                         # (1.9.36) lo real de las escenas, desde cero
+            self._juicio_por = {}
             if self.trabajo_qml is not None and hasattr(self.trabajo_qml, "poner_eventos"):
                 self.trabajo_qml.poner_eventos({})
             # (2-dic) «Renderizar lo editado» ni analiza, ni pasa por la IA, ni revisa antes: esos pasos quedan saltados
@@ -6523,16 +7342,212 @@ def app():
                 return
             self.hueco_boton.setVisible(not si)
             self.titulo.setVisible(not si)
+            if getattr(self, "nav", None) is not None:   # (5-dic) armando, sin el menú: la página de armado es todo
+                self.nav.setVisible(not si)
             if hasattr(self, "cielo"):                # (1.9.33) trabajando, el mosaico de atras se queda QUIETO
                 self.cielo.trabajando(si)
+                # (5-dic, propuesta 4 «Mosaico que se ordena») armando, el fondo es el negro con luz carbón: las fotos
+                # del mosaico del Inicio se confundían con el muro de tomas reales de la página de armado
+                self.cielo.mosaico(not si)
             if si:
                 self.sub.hide()
             t.pagina(si)
             self.panel_trabajo.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding if si else QSizePolicy.Preferred)
+            # (5-dic) y a lo ancho también: la página de armado llena la ventana (sin los huecos de los lados)
+            self.panel_trabajo.setMaximumWidth(16777215 if si else piezas.px(1760))   # (5-dic) «px» suelto no existía aquí: NameError al volver al Inicio
+            try:
+                self._fila_p.setStretch(0, 0 if si else 1)
+                self._fila_p.setStretch(2, 0 if si else 1)
+            except Exception:
+                pass
             try:
                 self._v_inicio.setStretchFactor(self._fila_p, 1 if si else 0)
             except Exception:
                 pass
+
+        def _miniatura_de(self, archivo, en_orden=False, t=None):
+            """(3-dic, la persona: «colocas maquillando a la novia y simplemente está parada»: la escena de la IA ponía la
+            foto de OTRA toma cuando la de ese archivo no estaba en la muestra) La miniatura real del archivo que se
+            analiza, hecha en un hilo (una a la vez; si llegan más, solo la última espera). Se suma a las fotos.
+            (7-dic, la persona: «les falta la portada») t = el segundo del video que entra en el tráiler (capítulos
+            «ts»): su miniatura se rehace de ahí y REEMPLAZA la del 40 % del archivo (el piso borroso de un paneo)."""
+            nombres = getattr(self, "_fotos_n", [])
+            rutas_mat = getattr(self, "_rutas_mat", {})
+            if t is not None and archivo:
+                quiere = self.__dict__.setdefault("_mini_t", {})
+                if archivo in quiere:
+                    t = None                         # ya tiene (o espera) la del tráiler: la primera manda
+                else:
+                    quiere[archivo] = t
+            rehacer = t is not None or archivo in getattr(self, "_mini_t", {}) and archivo not in getattr(
+                self, "_mini_hecha_t", ())
+            if (archivo and archivo not in rutas_mat and archivo not in nombres and self.trabajo_qml is not None
+                    and archivo not in getattr(self, "_mini_no_estan", ())):
+                # (9-dic, la persona: «problemas visuales»: la ficha «La IA mira esta toma» salía NEGRA) la lista del
+                # material aún no llegó, o el análisis renombró el archivo («265.jpg» → «FOTO 096 (MAQUILLAJE).jpg»):
+                # se anota y el mapa se pone al día (antes se callaba y esa toma nunca tenía su imagen)
+                faltan = self.__dict__.setdefault("_mini_sin_ruta", [])
+                if archivo not in faltan:
+                    faltan.append(archivo)
+                    del faltan[:-24]
+                self._rutas_mat_al_dia()
+                return
+            if (not archivo or (archivo in nombres and not rehacer) or archivo not in rutas_mat
+                    or self.trabajo_qml is None):
+                return
+            if getattr(self, "_mini_ocupado", False):
+                # (3-dic) una cola corta: los veredictos del armado llegan de golpe y cada toma quiere SU miniatura
+                cola = getattr(self, "_mini_cola", None) or []
+                if en_orden:
+                    # (5-dic) los veredictos se enseñan en el orden en que llegan: sus miniaturas, igual (la cola se
+                    # atiende por el final; la que entra «en orden» va al principio y espera a las de antes)
+                    if archivo not in cola:
+                        self._mini_cola = ([archivo] + cola)[-140:]
+                    return
+                cola = [x for x in cola if x != archivo] + [archivo]
+                self._mini_cola = cola[-140:]         # (5-dic) y cada toma de cada capítulo (12 capítulos x 9)
+                return
+            self._mini_ocupado = True
+            ruta, tipo = rutas_mat[archivo]
+
+            seg = getattr(self, "_mini_t", {}).get(archivo) if tipo != "foto" else None
+
+            def hacer():
+                import miniaturas
+                jpg = miniaturas.varias([(ruta, tipo, seg)], hilos=1, lado=640).get(ruta)   # (5-dic) la foto grande
+                return jpg or (None if os.path.exists(ruta) else False)
+
+            def listo(jpg, error):
+                self._mini_ocupado = False
+                if jpg is False:                     # (9-dic) ya no está ahí: el análisis lo renombró
+                    jpg = None
+                    if getattr(self, "_rutas_mat", {}).get(archivo, (None,))[0] == ruta:
+                        self._rutas_mat.pop(archivo, None)
+                        self._miniatura_de(archivo)
+                if seg is not None:
+                    self.__dict__.setdefault("_mini_hecha_t", set()).add(archivo)
+                if jpg and self.trabajo_qml is not None and archivo in self._fotos_n:
+                    if seg is not None:              # (7-dic) la del tráiler en el lugar de la del 40 %
+                        i = self._fotos_n.index(archivo)
+                        self._fotos_t = self._fotos_t[:i] + [jpg] + self._fotos_t[i + 1:]
+                        self.trabajo_qml.poner_fotos(self._fotos_t, self._fotos_n, getattr(self, "_notas_muro", None))
+                elif jpg and self.trabajo_qml is not None:
+                    self._fotos_t = (self._fotos_t + [jpg])[-400:]
+                    self._fotos_n = (self._fotos_n + [archivo])[-400:]
+                    self.trabajo_qml.poner_fotos(self._fotos_t, self._fotos_n, getattr(self, "_notas_muro", None))
+                cola = getattr(self, "_mini_cola", None) or []
+                if cola:                              # (5-dic) la más nueva primero: es la que se ve en grande
+                    self._mini_cola = cola[:-1]
+                    self._miniatura_de(cola[-1])
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
+        def _rutas_mat_al_dia(self, espera_ms=0):
+            """(9-dic) {archivo: (ruta, tipo)} del material como está AHORA en el disco (en un hilo), más los nombres
+            de antes del último renombrado (`nombres.json`) apuntando al archivo nuevo: las tomas que esperaban su
+            miniatura (`_mini_sin_ruta`) la piden. A lo sumo una pasada cada 3 s; la que no aparece ni así no se
+            vuelve a buscar (`_mini_no_estan`)."""
+            if getattr(self, "_rutas_ocupado", False) or self.trabajo_qml is None:
+                return
+            falta = 3.0 - (time.time() - getattr(self, "_rutas_t", 0.0))
+            if falta > 0 or espera_ms:
+                self._rutas_ocupado = True
+
+                def despues():
+                    self._rutas_ocupado = False
+                    self._rutas_t = 0.0
+                    self._rutas_mat_al_dia()
+                QTimer.singleShot(max(int(espera_ms), int(max(0.0, falta) * 1000) + 20), despues)
+                return
+            self._rutas_ocupado = True
+            pedidas = list(getattr(self, "_mini_sin_ruta", []))
+
+            def hacer():
+                import json
+                import analizar_material
+                tipo_de = {}
+                mapa = {}
+                for t, r in analizar_material.listar(motor.BASE):
+                    mapa[os.path.basename(r)] = (r, t)
+                    tipo_de[os.path.normcase(r)] = t
+                try:
+                    with open(os.path.join(rutas.ANALISIS, "nombres.json"), encoding="utf-8") as f:
+                        ultimo = (json.load(f) or [{}])[-1]
+                    for antes, ahora in ultimo.get("cambios") or []:
+                        t = tipo_de.get(os.path.normcase(ahora))
+                        if t and os.path.basename(antes) not in mapa:
+                            mapa[os.path.basename(antes)] = (ahora, t)
+                except Exception:
+                    pass
+                return mapa
+
+            def listo(mapa, error):
+                self._rutas_ocupado = False
+                self._rutas_t = time.time()
+                if error is not None or not mapa or self.trabajo_qml is None:
+                    return
+                self._rutas_mat = mapa
+                self._mini_pendientes(pedidas)
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
+        def _sigue_a_la_pagina(self):
+            """(9-dic, propuesta 90) El evento que sigue en la cola, a la página del armado («Sigue: …»), o nada."""
+            if self.trabajo_qml is None:
+                return
+            try:
+                cola = motor.leer_cola()
+                sigue = motor.nombre_en_cola(cola[0]) if cola else ""
+            except Exception:
+                sigue = ""
+            try:
+                self.trabajo_qml.raiz.setProperty("sigue", str(sigue or ""))
+            except Exception:
+                pass
+
+        def _renombres_a_la_pagina(self):
+            """(9-dic, propuesta 21) El armado acaba de renombrar el material en su carpeta: la página se entera de
+            {nombre de antes: nombre nuevo} (el último apunte de `nombres.json`, leído en un hilo) y las teselas del
+            muro cambian de nombre en su sitio y viajan a su orden nuevo. Antes se ponen al día los nombres de las
+            miniaturas ya hechas: la misma imagen sirve con el nombre nuevo."""
+            if self.trabajo_qml is None or getattr(self, "_renombres_ocupado", False):
+                return
+            self._renombres_ocupado = True
+
+            def hacer():
+                import json
+                with open(os.path.join(rutas.ANALISIS, "nombres.json"), encoding="utf-8") as f:
+                    ultimo = (json.load(f) or [{}])[-1]
+                return {os.path.basename(x): os.path.basename(y) for x, y in ultimo.get("cambios") or []
+                        if os.path.basename(x) != os.path.basename(y)}
+
+            def listo(mapa, error):
+                self._renombres_ocupado = False
+                if error is not None or not mapa or self.trabajo_qml is None:
+                    return
+                nombres = getattr(self, "_fotos_n", [])
+                if any(n in mapa for n in nombres):
+                    self._fotos_n = [mapa.get(n, n) for n in nombres]
+                    self.trabajo_qml.poner_fotos(getattr(self, "_fotos_t", []), self._fotos_n,
+                                                 getattr(self, "_notas_muro", None))
+                self._rutas_mat_al_dia()
+                try:
+                    self.trabajo_qml.raiz.setProperty("renombres", mapa)
+                except Exception:
+                    pass
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
+        def _mini_pendientes(self, pedidas=None):
+            """(9-dic) Las tomas que esperaban a que el mapa del material estuviera al día piden su miniatura; las
+            que se pidieron ANTES de esa pasada y siguen sin aparecer ya no se buscan."""
+            rutas_mat = getattr(self, "_rutas_mat", {})
+            faltan = getattr(self, "_mini_sin_ruta", [])
+            self._mini_sin_ruta = [n for n in faltan if n not in rutas_mat and n not in (pedidas or ())]
+            if pedidas:
+                self.__dict__.setdefault("_mini_no_estan", set()).update(n for n in pedidas if n not in rutas_mat)
+            for n in faltan:
+                if n in rutas_mat:
+                    self._miniatura_de(n)
+            if self._mini_sin_ruta:                  # llegaron mientras se listaba: otra pasada
+                self._rutas_mat_al_dia()
 
         def _fotos_trabajo(self):
             """(1-dic) Miniaturas reales del material para las escenas del armado (en un hilo: disco y ffmpeg). Del
@@ -6546,11 +7561,16 @@ def app():
                 # el material de ESTE evento (las carpetas soltadas, donde están); antes se leia material.json, que
                 # puede ser del evento anterior. Del analisis solo se toma lo que descarto
                 items = [(r, t) for t, r in analizar_material.listar(motor.BASE)]
+                medidos = {}
                 try:
                     with open(os.path.join(rutas.ANALISIS, "material.json"), encoding="utf-8") as f:
-                        fuera = {os.path.normcase(i["ruta"]) for i in json.load(f).get("items") or []
-                                 if i.get("ruta") and i.get("descartar")}
+                        todos = json.load(f).get("items") or []
+                    fuera = {os.path.normcase(i["ruta"]) for i in todos if i.get("ruta") and i.get("descartar")}
                     items = [x for x in items if os.path.normcase(x[0]) not in fuera] or items
+                    # (7-dic) lo ya medido de ESTE material (por su ruta): la nitidez de cada tesela del muro
+                    estos = {os.path.normcase(r) for r, _ in items}
+                    medidos = {os.path.normcase(i["ruta"]): i for i in todos
+                               if i.get("ruta") and os.path.normcase(i["ruta"]) in estos and not i.get("error")}
                 except Exception:
                     pass
                 fotos = [x for x in items if x[1] == "foto"]
@@ -6563,11 +7583,27 @@ def app():
                 res = miniaturas.varias([(r, t, None) for r, t in elegidos], hilos=2)
                 orden = [(res[r], os.path.basename(r)) for r, _ in elegidos if r in res]
                 orden = orden[::2] + orden[1::2]           # fotos y videos mezclados
-                return [a for a, _ in orden], [b for _, b in orden]
+                notas = {}
+                if medidos:
+                    med = analizar_material.mediana_fotos(list(medidos.values()))
+                    for r, _ in elegidos:
+                        d = medidos.get(os.path.normcase(r))
+                        v = analizar_material.nitidez_pct(d, med) if d else None
+                        if v is not None:
+                            notas[os.path.basename(r)] = v
+                return ([a for a, _ in orden], [b for _, b in orden], {os.path.basename(r): (r, t) for r, t in items},
+                        notas)
 
             def listo(res, error):
-                if error is None and res and res[0] and self.trabajo_qml is not None:
-                    self.trabajo_qml.poner_fotos(res[0], res[1])
+                if error is None and res:
+                    self._rutas_mat = res[2]               # (3-dic) para la miniatura de cada archivo que se analiza
+                    self._rutas_t = time.time()
+                    self._fotos_t, self._fotos_n = list(res[0]), list(res[1])
+                    self._mini_t, self._mini_hecha_t = {}, set()    # (7-dic) los segundos del tráiler, de cero
+                    self._notas_muro = dict(res[3])
+                    if res[0] and self.trabajo_qml is not None:
+                        self.trabajo_qml.poner_fotos(res[0], res[1], res[3])
+                    self._mini_pendientes()                # (9-dic) las que la IA ya miraba mientras se listaba
             qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
 
         def _poner_prog(self, f):
@@ -6578,6 +7614,9 @@ def app():
             self.boton.poner_progreso(f)
             self.escena.progreso(f)
             self._poner_eta(f)
+            import barra_tareas                          # (8-dic, mejora 51) el % en el icono de la barra de tareas
+            self._barra_error = False
+            barra_tareas.poner(self, f, barra_tareas.NORMAL)
 
         def _poner_eta(self, f=None):
             """(1.5.7, la persona: «que me diga en cuánto tiempo va a estar listo») (23-nov) Lo que falta sale de
@@ -6616,6 +7655,7 @@ def app():
                                        for c, d in e["pasos"].items()})
             if self.trabajo_qml is not None:
                 self.trabajo_qml.poner_ahora(e["ahora"])
+                self.trabajo_qml.raiz.setProperty("ventanaVista", not self.isMinimized())   # (5-dic)
             # la primera version dice «Armando…» cuando DaVinci ya esta armando (no mientras analiza)
             if self._funcion_trabajo is None and (pg.davinci or pg.listas) and self.versiones.filas and \
                     all(f.estado == "cola" for f in self.versiones.filas.values()):
@@ -6655,6 +7695,7 @@ def app():
                                        for c, d in e["pasos"].items()})
             if self.trabajo_qml is not None:
                 self.trabajo_qml.poner_inicio(0)
+                self.trabajo_qml.raiz.setProperty("ventanaVista", True)    # (5-dic) el final siempre se mueve
                 self.trabajo_qml.poner_ahora(ahora)
             self._progreso = None
             for t in (getattr(self, "_reloj_eta", None), getattr(self, "_refresco", None)):
@@ -6701,6 +7742,23 @@ def app():
                     pass
             return re.sub(r" - \d{4}-\d{2}-\d{2}$", "", str(video)).strip()
 
+        def _nombres_entrega(self, etiquetas):
+            """(5-dic) La página de armado dice el nombre REAL de cada video («TRAILER FINAL ANA (1 MIN)»,
+            rutas.nombre_entrega) y el del evento arriba («ANA» o «MIS XV», rutas.titulo_videos)."""
+            if self.trabajo_qml is None or not hasattr(self.versiones, "poner_nombres"):
+                return
+            nombres = {}
+            for e in etiquetas or []:
+                try:
+                    nombres[e] = motor.rutas.nombre_entrega(e)
+                except Exception:
+                    pass
+            self.versiones.poner_nombres(nombres)
+            try:
+                self.trabajo_qml.raiz.setProperty("evento", str(motor.rutas.titulo_videos() or ""))
+            except Exception:
+                pass
+
         def _rutas_vista(self, m, filas):
             """(2-dic, la persona: «doble clic para ver el render que terminó desde la interfaz») De que archivo es cada
             tarjeta: «Renderizando 3 timelines: A, B» da la linea de cada version (y de ahi el nombre de su archivo,
@@ -6717,6 +7775,7 @@ def app():
                         self._archivo_etq[motor.rutas.nombre_entrega(t.strip()).upper()] = motor.rutas.etiqueta_de(t.strip())
                     except Exception:
                         pass
+                self._nombres_entrega(list(getattr(self.versiones, "filas", {}) or {}))   # ya con las versiones de la entrega
                 return False                         # (la cuenta del render tambien la lee)
             a = re.match(r"^LISTO: (.+?\.(?:mov|mp4)) ya está terminado", m, re.I)
             if not a:
@@ -6734,7 +7793,12 @@ def app():
 
         def _abrir_video_terminado(self, etq):
             """(2-dic) Doble clic en la tarjeta de un video listo: lo abre el reproductor del sistema (en un hilo). Si
-            solo se sabe su nombre, se busca en VIDEO TERMINADO del evento; si no aparece, se abre esa carpeta."""
+            solo se sabe su nombre, se busca en VIDEO TERMINADO del evento; si no aparece, se abre esa carpeta.
+            (5-dic) Si solo está armada (aún sin render): su vista previa (vista_previa.hacer, en un hilo)."""
+            f = (getattr(self.versiones, "filas", None) or {}).get(etq)
+            if f is not None and getattr(f, "estado", "") == "armada":
+                self._ver_armada(etq)
+                return
             ruta = self.versiones.ruta(etq) if hasattr(self.versiones, "ruta") else ""
             evento = (self.resultado or {}).get("evento") if self.trabajo is None else None
             carpeta_res = (self.resultado or {}).get("carpeta") if self.trabajo is None else None
@@ -6768,6 +7832,27 @@ def app():
                 self._reproducir(r)
             qt_kit.correr_en_hilo(self, buscar, listo, baja=True)
 
+        def _ver_armada(self, etq):
+            """(5-dic) La vista previa de una línea armada, antes del render: las tomas y la música, sin color ni
+            títulos (vista_previa.py). La primera vez tarda unos segundos; luego abre al instante."""
+            if etq in getattr(self, "_haciendo_vista", set()):
+                return
+            self._haciendo_vista = getattr(self, "_haciendo_vista", set()) | {etq}
+            registro.info("Vista previa de %s (armada, sin render)…" % etq)
+
+            def hacer():
+                import vista_previa
+                return vista_previa.hacer(etq)
+
+            def listo(r, error):
+                self._haciendo_vista.discard(etq)
+                if error is not None or not r:
+                    self._popup("No pude hacer la vista previa de %s: %s" % (etq, error or "sin tomas"),
+                                titulo="Vista previa")
+                    return
+                self._reproducir(r)
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
         def _reproducir(self, ruta):
             import barra_qml
             barra_qml.abrir_en_hilo(ruta)
@@ -6786,6 +7871,10 @@ def app():
             """(1.6.0) El estado de cada version: «1min lista» al armarse; en el render, «1min Rendering 45%»."""
             filas = self.versiones.filas
             if self._rutas_vista(m, filas):
+                return
+            a = re.match(r"^Calidad de (.+?): (\d+)/100", m)     # (8-dic, mejora 48/75) para el resumen del final
+            if a:
+                self.__dict__.setdefault("_puntajes", {})[a.group(1)] = int(a.group(2))
                 return
             # (2-dic) el fin de cada video del render («… - VIDEO FINAL HORIZONTAL 3 MIN: Complete  C:\…»): su tarjeta
             # queda «Listo» (antes se quedaba en el ultimo % que se vio: «93 %» con el video ya terminado)
@@ -6808,7 +7897,7 @@ def app():
                 filas[motor.rutas.etiqueta_de(a.group(1))].poner("armada", "Armada")
                 return
             # (19-nov) el VERTICAL 1 min que el armado agrega solo (hay videos verticales): su fila, al anunciarlo
-            if "se arma tambien el VERTICAL 1 min" in m and "VERTICAL 1min" not in filas:
+            if "se arma tambien el vertical 1 min" in m.lower() and "VERTICAL 1min" not in filas:
                 self._agregar_version("VERTICAL 1min")
                 filas = self.versiones.filas
             a = re.search(r"\b((?:VERTICAL )?\d+min) lista", m)
@@ -6847,6 +7936,14 @@ def app():
                 else:
                     f.poner("cola", "En cola")
 
+        @staticmethod
+        def _nombre_version(texto):
+            """«EVENTO - VIDEO FINAL VERTICAL 1 MIN» -> «1 min vertical»; una plantilla, su nombre («Plantilla 1»)."""
+            a = re.search(r"VIDEO FINAL (HORIZONTAL |VERTICAL )?(\d+) MIN", texto)
+            if a:
+                return "%s min%s" % (a.group(2), " vertical" if (a.group(1) or "").startswith("V") else "")
+            return texto.split(" - ")[-1].strip().title()
+
         def _evento_trabajo(self, m):
             """(1.9.36) Lo REAL que muestra la pantalla de trabajo, leido de cada linea del armado (barra_qml
             .TrabajoQML.poner_eventos). Solo manda si cambio algo."""
@@ -6858,16 +7955,155 @@ def app():
                 ev = self._eventos = {"armadas": [], "revisiones": []}
             s = str(m).strip()
             cambio = False
-            a = re.match(r"^IA (\d+)/(\d+)\s+(.+?): (.*)$", s)
+            a = re.match(r"^IA (?:detalle |fin )?(\d+)/(\d+)\s+(.+?): (.*?)(?: \| (\{.*\}))?$", s)
             if a:
                 ev["ia"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": a.group(3),
                             "texto": a.group(4)[:140]}
+                # (8-dic) el pase «de principio a fin» de la IA grande trae lo que vio cuadro por cuadro: la página lo
+                # dibuja (Trabajo.qml, «fin»: cuadros [[segundo, estado]], d = lo que dura, a-b = de dónde a dónde sirve,
+                # e = emoción 1-5, v = veredicto, p = plano, k = cámara, f = fase)
+                if a.group(5):
+                    import json
+                    try:
+                        fin = json.loads(a.group(5))
+                    except ValueError:
+                        fin = None
+                    if isinstance(fin, dict) and isinstance(fin.get("c"), list):
+                        num = lambda v, d=0.0: float(v) if isinstance(v, (int, float)) else d
+                        ev["ia"]["fin"] = {
+                            "c": [{"t": num(c[0]), "e": str(c[1])[:14]} for c in fin["c"][:14]
+                                  if isinstance(c, list) and len(c) >= 2],
+                            "d": num(fin.get("d")), "a": num(fin.get("a")), "b": num(fin.get("b")),
+                            "e": int(num(fin.get("e"))), "v": str(fin.get("v") or "")[:12],
+                            "p": str(fin.get("p") or "").replace("_", " ")[:16],
+                            "k": str(fin.get("k") or "")[:14], "f": str(fin.get("f") or "")[:14]}
+                self._miniatura_de(a.group(3))               # (3-dic) SU miniatura, nunca la de otra toma
                 cambio = True
-            a = re.search(r"(?:VIDEO FINAL (HORIZONTAL |VERTICAL )?(\d+) MIN|(\S.*?)) lista: (\d+) (?:clips|planos)", s)
+            # (7-dic, la persona: «no es igual al ejemplo») las caras de una foto (caras.repaso): sus cajas de 0 a 1, cuál
+            # es la festejada y en cuántas fotos sale; la página la enseña en modo «caras» con sus recuadros
+            a = None if cambio else re.match(r"^caras (.+?) \| (\{.*\})$", s)
+            if a:
+                import json
+                try:
+                    dato = json.loads(a.group(2))
+                except ValueError:
+                    dato = None
+                if isinstance(dato, dict) and isinstance(dato.get("c"), list):
+                    ev["n_caras"] = ev.get("n_caras", 0) + 1
+                    ev["caras"] = dict(dato, id=ev["n_caras"], archivo=a.group(1).strip()[:80])
+                    self._miniatura_de(ev["caras"]["archivo"])
+                    cambio = True
+            # (2-dic, la persona: «no sé qué está haciendo») el archivo que el análisis revisa ahora («  12/65  X.MP4»)
+            a = None if cambio else re.match(r"^(\d+)/(\d+)\s+(\S.*)$", s)
+            if a and int(a.group(2)) > 0 and (" | " in a.group(3) or re.search(r"\.\w{2,4}$", a.group(3).strip())):
+                # (5-dic) solo un ARCHIVO: «34/60 reconocidos (12 s)» de la IA entraba al muro como una toma más
+                # (3-dic) «12/65  X.MP4 | 1920x1080 · 30p · 0:12 · iPhone · nítida 73 % · firme»: la ficha medida
+                archivo, _, ficha = a.group(3).partition(" | ")
+                ev["analiza"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": archivo.strip()[:80],
+                                 "ficha": ficha.strip()[:260]}
+                vistos = ev.setdefault("vistos", [])
+                if not vistos or vistos[0]["archivo"] != ev["analiza"]["archivo"]:
+                    ev["n_visto"] = ev.get("n_visto", 0) + 1
+                    vistos.insert(0, {"id": ev["n_visto"], "archivo": ev["analiza"]["archivo"],
+                                      "ficha": ev["analiza"]["ficha"]})
+                    del vistos[24:]
+                self._miniatura_de(ev["analiza"]["archivo"])
+                cambio = True
+            # (3-dic, la persona: «cómo decide qué toma es buena o mala, todo en tiempo real») el veredicto REAL del
+            # armado por toma («toma X.MP4 | sirve: 12 s buenos de 20 (fuera: movida)» / «toma X | fuera: oscura»)
+            # (5-dic, la persona: «una animación del por qué se descartó el pedazo… o el video», «fotos malas»): la
+            # línea trae al final los datos de la animación: de una toma, su mapa («b12.M4.b30»: tramos buenos y malos
+            # con la letra del motivo, en medios segundos) y lo que dura; de una foto, la caja de la cara que decide,
+            # lo medido (0-100) y, si es repetida, la foto que queda. Las fotos llegan solo las que quedan FUERA
+            a = None if cambio else re.match(r"^(toma|foto) (.+?) \| (sirve|fuera): (.*?)(?: \| (\{.*\}))?$", s)
+            if a:
+                j = ev.setdefault("juicio", {"sirve": 0, "fuera": 0, "motivos": {}, "lista": [], "n": 0})
+                tipo, que, toma, dice = a.group(1), a.group(3), a.group(2).strip(), a.group(4).strip()
+                extra = {}
+                if a.group(5):
+                    import json
+                    try:
+                        extra = json.loads(a.group(5))
+                    except ValueError:
+                        extra = {}
+                # (5-dic) por ARCHIVO: el plan se rehace (y otra vez para el vertical) y repite todas sus líneas; antes
+                # «sirven / fuera» salía doble o triple y cada toma volvía a pasar por el microanálisis
+                por = getattr(self, "_juicio_por", None)
+                if por is None:
+                    por = self._juicio_por = {}
+                if por.get(toma) != (que, dice, tipo):
+                    por[toma] = (que, dice, tipo)
+                    tomas = [v for v in por.values() if v[2] == "toma"]
+                    j["sirve"] = sum(1 for v in tomas if v[0] == "sirve")
+                    j["fuera"] = len(tomas) - j["sirve"]
+                    motivos = {}
+                    for v in tomas:
+                        if v[0] == "fuera":
+                            motivos[v[1]] = motivos.get(v[1], 0) + 1
+                    j["motivos"] = motivos
+                    j["n"] += 1
+                    fila = {"id": j["n"], "archivo": toma[:80], "veredicto": que, "texto": dice[:90], "tipo": tipo,
+                            "mapa": str(extra.get("m") or "")[:900], "dur": float(extra.get("d") or 0.0),
+                            "cara": ",".join("%.4f" % float(x) for x in extra["c"][:4])
+                            if isinstance(extra.get("c"), list) and len(extra["c"]) >= 4 else "",
+                            "valor": int(extra["v"]) if isinstance(extra.get("v"), (int, float)) else -1,
+                            "gemela": str(extra.get("g") or "")[:80]}
+                    j["lista"] = (j["lista"] + [fila])[-12:]
+                    self._miniatura_de(toma, en_orden=True)
+                    if fila["gemela"]:
+                        self._miniatura_de(fila["gemela"], en_orden=True)
+                    cambio = True
+            # «fotos | 294 sirven · 105 fuera | {"repetida": 82, "ojos cerrados": 10}»: la cuenta de TODAS las fotos
+            a = None if cambio else re.match(r"^fotos \| (\d+) sirven · (\d+) fuera(?: \| (\{.*\}))?$", s)
+            if a:
+                j = ev.setdefault("juicio", {"sirve": 0, "fuera": 0, "motivos": {}, "lista": [], "n": 0})
+                cuenta = {}
+                if a.group(3):
+                    import json
+                    try:
+                        cuenta = {str(k)[:40]: int(v) for k, v in json.loads(a.group(3)).items()}
+                    except (ValueError, TypeError, AttributeError):
+                        cuenta = {}
+                nuevo = {"sirven": int(a.group(1)), "fuera": int(a.group(2)), "motivos": cuenta}
+                if j.get("fotos") != nuevo:
+                    j["fotos"] = nuevo
+                    cambio = True
+            # (3-dic, la persona eligió la propuesta 5: «la historia por capítulos») los capítulos del video que se arma
+            # (build_trailers.capitulos_de, con la portada y el abanico de fotos de cada uno) y cuál se llena mientras
+            # DaVinci pone sus planos («capitulo k | i/n»; «capitulos puestos | N» al terminar)
+            a = None if cambio else re.match(r"^capitulos (.+?) \| (\[.*\])$", s)
+            if a:
+                import json
+                try:
+                    lista = [c for c in json.loads(a.group(2)) if isinstance(c, dict) and c.get("t")][:16]
+                except ValueError:
+                    lista = []
+                if lista:
+                    ev["capitulos"] = {"id": (ev.get("capitulos") or {}).get("id", 0) + 1, "lista": lista,
+                                       "version": self._nombre_version(a.group(1)), "k": -1, "f": 0.0,
+                                       "puestos": False}
+                    for c in lista:                   # (5-dic) y cada toma de su fila («tomas»)
+                        ts = c.get("ts") if isinstance(c.get("ts"), dict) else {}
+                        for archivo in [c.get("portada")] + list(c.get("fotos") or []) + list(c.get("tomas") or []):
+                            if archivo:
+                                self._miniatura_de(archivo, t=ts.get(archivo))   # (7-dic) del segundo que entra
+                    cambio = True
+            a = None if cambio else re.match(r"^capitulo (\d+) \| (\d+)/(\d+)$", s)
+            if a and ev.get("capitulos"):
+                ev["capitulos"].update(k=int(a.group(1)), f=int(a.group(2)) / float(max(1, int(a.group(3)))))
+                cambio = True
+            if not cambio and s.startswith("capitulos puestos | ") and ev.get("capitulos"):
+                ev["capitulos"]["puestos"] = True
+                cambio = True
+            # (8-dic) solo si la línea dice « lista: »: sobre la línea larga de los capítulos (2-6 mil letras de JSON)
+            # este patrón probaba cada letra hasta el final (MEDIDO: ~100 ms de tirón en la ventana al llegar la historia)
+            a = re.search(r"(?:VIDEO FINAL (HORIZONTAL |VERTICAL )?(\d+) MIN|(\S.*?)) lista: (\d+) (?:clips|planos)", s) \
+                if " lista: " in s else None
             if a and not cambio:
-                nombre = ("%s min%s" % (a.group(2), " vertical" if (a.group(1) or "").startswith("V") else "")
-                          if a.group(2) else a.group(3).split(" - ")[-1].title())
+                nombre = self._nombre_version(a.group(0).rsplit(" lista: ", 1)[0])
                 ev["armadas"] = (ev["armadas"] + [{"nombre": nombre, "clips": int(a.group(4))}])[-8:]
+                if ev.get("capitulos"):
+                    ev["capitulos"]["puestos"] = True
                 cambio = True
             a = re.match(r"^Audio masterizado: (.+?)\s+\(antes ([-\d.]+) LUFS.*?ahora ([-\d.]+) LUFS", s)
             if a:
@@ -6908,6 +8144,20 @@ def app():
             if a:
                 ev["horas"] = dict((k, v) for k, v in re.findall(r"(MAQUILLAJE|IGLESIA|FIESTA) (\d{1,2}:\d{2})", a.group(1)))
                 cambio = True
+            # (9-dic, propuestas 75 y 98) otro programa entró a la tarjeta de video a mitad del render (la página lo
+            # marca en el cuadro hasta que ese video queda listo) y los avisos que no son error (una pastilla ámbar)
+            a = re.match(r"^AVISO: (.+?) empezó a usar la tarjeta de video", s)
+            if a:
+                ev["gpu"] = {"quien": a.group(1)[:40], "n": (ev.get("gpu") or {}).get("n", 0) + 1}
+                cambio = True
+            elif re.match(r"^(AVISO|Aviso): ", s):
+                ev["n_aviso"] = ev.get("n_aviso", 0) + 1
+                ev["aviso"] = {"t": re.sub(r"^(AVISO|Aviso): ", "", s)[:150], "n": ev["n_aviso"]}
+                cambio = True
+            if s.startswith("LISTO: ") and ev.pop("gpu", None) is not None:
+                cambio = True
+            if s.startswith("Renombrados en su carpeta: "):
+                self._renombres_a_la_pagina()         # (propuesta 21) las teselas viajan a su sitio nuevo
             dicho = self._feed_de(s)
             if dicho:
                 ev["n_feed"] = ev.get("n_feed", 0) + 1
@@ -6927,6 +8177,15 @@ def app():
             (r"VIDEO FINAL (?:HORIZONTAL |(VERTICAL ))?(\d+) MIN ya estaba armada antes del corte", "check",
              lambda m: "%s min%s ya estaba armado" % (m[1], " vertical" if m[0] else "")),
             (r"^La plantilla «(.+?)» ya estaba armada antes del corte", "check", lambda m: "%s ya estaba armada" % m[0]),
+            (r"^La IA mira el detalle de cada toma: (\d+) archivos", "lente",
+             lambda m: "La IA describe %s fotos y videos" % m[0]),
+            (r"^La IA miró el detalle de (\d+) archivos en (\d+) s", "check",
+             lambda m: "La IA describió %s archivos en %s" % (m[0], "%d min" % max(1, round(int(m[1]) / 60.0)))),
+            (r"^La IA ve de principio a fin (\d+) tomas", "lente",
+             lambda m: "La IA grande mira %s tomas de principio a fin" % m[0]),
+            (r"^De principio a fin \(.+?\): (\d+) tomas vistas en (\d+) s", "check",
+             lambda m: "La IA vio %s tomas enteras en %d min: ya sé dónde cortar cada una" % (
+                 m[0], max(1, round(int(m[1]) / 60.0)))),
             (r"^Recuperé el análisis de (\d+) archivos", "check", lambda m: "Ya conocía tus %s archivos: no los vuelvo a analizar" % m[0]),
             (r"^Material YA ANALIZADO: (\d+) videos y (\d+) fotos", "video", lambda m: "%s videos y %s fotos listos para armar" % m),
             (r"^Personas reconocidas en (\d+) archivos.*?: (\d+) personas distintas", "corazon",
@@ -6948,6 +8207,37 @@ def app():
              lambda m: "%s tomas estabilizadas · %s en cámara lenta" % m),
             (r"plantilla: (\d+) de \d+ speed ramps", "brillo", lambda m: "%s speed ramps como la referencia" % m[0]),
             (r"plantilla: (\d+) líneas de caption", "texto", lambda m: "%s textos como la referencia" % m[0]),
+            # (8-dic) el pulido con lo que vio la IA grande (armado/pulido_ia.py): la historia, la emoción y el ritmo
+            (r"plantilla: (\d+) cambios? de momento corridos? al inicio de una frase", "onda",
+             lambda m: "La historia cambia de momento justo donde empieza una frase de la canción"),
+            (r"plantilla: (\d+) planos? planos? cambiados? por lo que más emociona", "brillo",
+             lambda m: "Entró lo que más emociona: %s toma%s que la IA puntuó alto" % (m[0], "" if m[0] == "1" else "s")),
+            (r"plantilla: entra una toma de (.+?) \(esa parte del día no salía\)", "pelicula",
+             lambda m: "Faltaba %s en la historia: ya sale" % m[0]),
+            (r"plantilla: (\d+) cortes? corridos? a otro compás", "onda",
+             lambda m: "%s corte%s movido%s: más tiempo para la toma que lo pide" % (
+                 m[0], "" if m[0] == "1" else "s", "" if m[0] == "1" else "s")),
+            # (4-dic, la persona: «no lo estoy viendo») lo que hace DaVinci ANTES de los capítulos (~5 min en la boda:
+            # abrir, media pool, metadatos, escuchar) y después de ponerlos (color, estabilizar, títulos, sonido)
+            (r"^DaVinci contestó en (\d+) s", "claqueta", lambda m: "DaVinci abierto en %s s" % m[0]),
+            (r"^DaVinci se abre de fondo", "claqueta", lambda m: "DaVinci abriendo mientras ordeno el material"),
+            (r"^DaVinci contestó \(abierto de fondo hace (\d+) s\)", "claqueta", lambda m: "DaVinci listo (abierto hace %s s)" % m[0]),
+            (r"^Voz: Whisper escucha (\d+) videos mientras", "microfono", lambda m: "Escuchando %s videos mientras DaVinci carga" % m[0]),
+            (r"^Media pool: (\d+) archivos en carpetas", "carpeta", lambda m: "Media pool: %s archivos por momento y color" % m[0]),
+            (r"^Metadatos en DaVinci: (\d+) clips", "texto", lambda m: "Descripción y escena en %s clips" % m[0]),
+            (r"^Personas \(IA de DaVinci\): la persona festejada sale en (\d+) fotos y (\d+) videos", "corazon",
+             lambda m: "La festejada sale en %s fotos y %s videos" % m),
+            (r"^Escuchando (\d+) videos con la IA", "microfono", lambda m: "Escuchando %s videos: quién habla y qué dice" % m[0]),
+            (r"^(\d+)/(\d+) escuchados", "microfono", lambda m: "Escuché %s de %s videos" % m),
+            (r"^(\d+) frases? clave marcadas?", "texto", lambda m: "%s frase%s clave en el media pool" % (m[0], "" if m[0] == "1" else "s")),
+            (r"^Ritmo con IA: (\d+) golpes, (\d+) compases .*? en (.+)$", "nota",
+             lambda m: "Ritmo de «%s»: %s golpes" % (re.sub(r"\.(mp3|wav|m4a)$", "", m[2])[:40], m[0])),
+            (r"^(\d+) fotos verticales guardadas de lado", "foto", lambda m: "%s fotos verticales enderezadas" % m[0]),
+            (r"^Música propia \((.+?)\): (\d+) canciones", "nota", lambda m: "Música original %s en lugar de %s canciones" % (m[0].split(" ", 1)[-1].lower(), m[1])),
+            (r"poniendo ruido, nitidez y color en (\d+) planos", "pincel", lambda m: "Ruido, nitidez y color en %s planos" % m[0]),
+            (r"^Estabilizados (\d+) planos", "onda", lambda m: "%s planos estabilizados" % m[0]),
+            (r"poniendo los títulos y textos", "texto", lambda m: "Títulos y textos puestos"),
+            (r"voces y mezcla del sonido", "oido", lambda m: "Voces y música mezcladas"),
             (r"^(?:.+ - )?(.+?) lista: (\d+) (?:clips|planos)", "check", lambda m: "%s armada: %s planos" % (re.sub(r" Horizontal$", "", m[0].title()), m[1])),
             (r"^Renderizando (\d+) timelines?", "pelicula", lambda m: "Renderizando %s video%s" % (m[0], "" if m[0] == "1" else "s")),
             (r"^Fin del render en (\d+) s", "check", lambda m: "Render listo en %d min" % max(1, round(int(m[0]) / 60.0))),
@@ -6955,10 +8245,17 @@ def app():
             (r"^LISTO: (.+?)\.(?:mov|mp4) ya está terminado", "check", lambda m: "Terminado: %s" % m[0]),
             (r"^Revision con IA de .*?: nada fuera de lugar", "check", lambda m: "La IA revisó el video: todo en su sitio"),
             (r"^DaVinci se cerró o dejó de responder", "refrescar", lambda m: "DaVinci se cerró: lo abrí otra vez y sigo"),
+            # (8-dic noche, mejora 81) cuando el vigía cierra DaVinci la persona lo ve en la página, no solo en el registro
+            (r"^VIGIA: .+?: cierro DaVinci", "refrescar",
+             lambda m: "DaVinci dejó de responder: lo cierro y sigo donde iba"),
+            (r"^DaVinci dejó de responder armando «(.+?)».*\((\d+) de (\d+)\)", "refrescar",
+             lambda m: "DaVinci dejó de responder en %s: lo intento otra vez (%s de %s)" % (m[0], m[1], m[2])),
         )
 
         def _feed_de(self, s):
             """(icono, texto) de una linea del armado para «Lo que hace ahora», o None."""
+            if len(s) > FEED_LARGO_MAX:              # (8-dic) una línea de datos (capítulos, fichas): no es un hecho que contar
+                return None
             for patron, icono, decir in self.FEED:
                 a = re.search(patron, s)
                 if a:
@@ -6975,11 +8272,32 @@ def app():
             if t is None:
                 self._reloj_senal.stop()
                 return
+            # (7-dic) aún espera su turno (el análisis de fondo tiene el motor): no hay armado callado, solo en fila. La
+            # cuenta empieza cuando arranque su proceso
+            if getattr(t, "esperando_turno", False):
+                self._ultima_senal = time.time()
+                return
             quieto = time.time() - max(getattr(self, "_ultima_senal", 0.0), getattr(t, "ultima", 0.0))
             if quieto < SIN_SENAL_S or getattr(self, "_reinicio_auto", False):
                 return
+            # (2-dic, VISTO 13:31: con Florence-2, Qwen3 y CLIP mirando las fotos el armado no escribió nada 3 min, el
+            # vigía lo dio por «esperando a DaVinci», cerró DaVinci y lo reinició) si el proceso del armado o lo que
+            # lanzó (las IA, ffmpeg) sigue gastando procesador o disco, está TRABAJANDO: no se corta
+            if self._armado_trabaja(t):
+                self._ultima_senal = time.time()
+                if not getattr(self, "_dicho_callado", False):
+                    self._dicho_callado = True
+                    registro.info("El armado lleva %d min sin escribir pero sigue trabajando (procesador o disco de "
+                                  "sus IA): no se corta." % (quieto // 60))
+                return
             n = getattr(self, "_reinicios_auto", 0)
             if n >= REINICIOS_AUTO:
+                return
+            # (7-dic) armado aparte cuyo proceso aún no arrancó o ya salió: nada que cortar ni que reiniciar (en un hilo,
+            # padre None, sigue como antes: cerrar DaVinci suelta la llamada trabada)
+            padre = getattr(t, "padre", None)
+            if padre is not None and (padre.proc is None or padre.proc.poll() is not None):
+                self._ultima_senal = time.time()
                 return
             self._reinicios_auto = n + 1
             self._reinicio_auto = True
@@ -7001,6 +8319,35 @@ def app():
             def listo(*_):
                 self._cerrando_dv = False
             qt_kit.correr_en_hilo(self, cerrar, listo)
+
+        def _armado_trabaja(self, t):
+            """(2-dic) ¿El proceso del armado y sus hijos (IA, ffmpeg) gastaron procesador o disco desde la última
+            mirada? Mira cada SIN_SENAL_S (en la ventana: Toolhelp y GetProcessTimes, sin consolas)."""
+            try:
+                padre = getattr(t, "padre", None)
+                pid = padre.proc.pid if padre is not None and padre.proc is not None else None
+                if not pid:
+                    return False
+                import apagar
+                import vigilante
+                procs = apagar._procesos()
+                arbol, nuevos = {pid}, [pid]
+                while nuevos:
+                    nuevos = [q for q, (pp, _exe) in procs.items() if pp in arbol and q not in arbol]
+                    arbol.update(nuevos)
+                ahora = {}
+                for q in arbol:
+                    cpu, io = vigilante.actividad(q)
+                    ahora[q] = (cpu or 0.0, io or 0)
+                previo = getattr(self, "_act_armado", None)      # (pid del armado, medida): solo del MISMO armado
+                antes = previo[1] if previo and previo[0] == pid else {}
+                self._act_armado = (pid, ahora)
+                cpu_d = sum(max(0.0, c - antes.get(q, (c, i))[0]) for q, (c, i) in ahora.items())
+                io_d = sum(max(0, i - antes.get(q, (c, i))[1]) for q, (c, i) in ahora.items())
+                # (sin mirada anterior, la primera vez cuenta lo gastado desde que nació el proceso: no se corta)
+                return not antes or cpu_d >= 2.0 or io_d >= 8 * 1024 * 1024
+            except Exception:
+                return False
 
         def _continuar_auto(self):
             """Tras un reinicio por falta de señales: el mismo armado, donde se quedó (motor.leer_pendiente)."""
@@ -7027,7 +8374,7 @@ def app():
                 self._paso_vista(m)
             a = re.match(r"\s+(\d+)/(\d+)\s+(\S.*)$", m)         # avance del analisis: «  12/65  DSC_0012.MP4»
             if a and int(a.group(2)) > 0:
-                self._sub("Analizando %s de %s · %s" % (a.group(1), a.group(2), a.group(3)[:40]))
+                self._sub("Analizando %s de %s · %s" % (a.group(1), a.group(2), a.group(3).split(" | ")[0][:40]))
                 return
             if m.startswith("Esperando a"):              # (1.8.0) DaVinci tarda en abrir / una copia sigue: que se vea
                 self._sub(m)
@@ -7156,8 +8503,12 @@ def app():
             """(1.9.12, la persona: «no es adaptable a diferentes pantallas»; MEDIDO: nacia de 1240 x 860 fijos y en una
             pantalla de 720 de alto util (1080p al 150 %, laptop de 1366 x 768) quedaba cortada por abajo) El tamaño
             sale de la pantalla donde va a abrir: 86 % de su alto util y la proporcion de la maqueta (1,44), sin pasar
-            del 92 % del ancho; centrada. El minimo tampoco puede ser mayor que la pantalla."""
+            del 92 % del ancho; centrada. El minimo tampoco puede ser mayor que la pantalla.
+            (8-dic, mejora 66) Si ya se abrió antes, vuelve al tamaño, sitio y monitor de la última vez (QSettings;
+            Qt la mete dentro si ese monitor ya no está)."""
             from PySide6.QtGui import QGuiApplication
+            if self._restaurar_sitio():
+                return
             try:
                 av = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
             except Exception:
@@ -7172,6 +8523,38 @@ def app():
             ancho = max(self.minimumWidth(), min(int(alto * (1.58 if baja else 1.44)), int(av.width() * 0.92)))
             self.resize(ancho, alto)
             self.move(av.x() + (av.width() - ancho) // 2, av.y() + (av.height() - alto) // 2)
+
+        def _restaurar_sitio(self):
+            """(8-dic, mejora 66) Tamaño, posición y monitor guardados al cerrar. True si se pusieron y caben en
+            alguna pantalla de las que hay ahora (con un monitor desconectado se abre como la primera vez)."""
+            if os.environ.get("TRAILER_SITIO", "1") == "0" or os.environ.get("TRAILER_MEDIR_FLUIDEZ"):
+                return False                       # (9-dic) una ventana de prueba no usa el sitio de la persona
+            try:
+                from PySide6.QtCore import QSettings
+                from PySide6.QtGui import QGuiApplication
+                g = QSettings("TrailerAutomatico", "ventana").value("geometria")
+                if not g or not self.restoreGeometry(g):
+                    return False
+                r = self.frameGeometry()
+                for p in QGuiApplication.screens():
+                    av = p.availableGeometry()
+                    if av.intersected(r).width() >= min(300, r.width()) and av.intersected(r).height() >= 200:
+                        self.setMinimumSize(min(880, av.width()), min(580, av.height()))
+                        return True
+            except Exception:
+                pass
+            return False
+
+        def _guardar_sitio(self):
+            # (9-dic, VISTO: las capturas de prueba dejaron guardado SU tamaño y el programa de la persona abrió así)
+            # una ventana de prueba (medir_fluidez, capturas) nunca guarda el sitio
+            if os.environ.get("TRAILER_SITIO", "1") == "0" or os.environ.get("TRAILER_MEDIR_FLUIDEZ"):
+                return
+            try:
+                from PySide6.QtCore import QSettings
+                QSettings("TrailerAutomatico", "ventana").setValue("geometria", self.saveGeometry())
+            except Exception:
+                pass
 
         def showEvent(self, e):
             super().showEvent(e)
@@ -7261,6 +8644,11 @@ def app():
             # «se siente muy lagueado y trabado»: el mosaico se movia detras de la pantalla de trabajo)
             self.cielo.mosaico(en_inicio)
             self.cielo.horizontal(i == 4)            # (1.9.34) Horizontal: su portada de fondo, hasta arriba
+            if i == 4:
+                # (6-dic, «Carrusel de pantallas») el teclado, a la página: las flechas pasan de pantalla sin tener que
+                # hacer clic antes (el foco se quedaba en la pestaña). La portada de fondo ya no se manda («mirando»)
+                QTimer.singleShot(0, lambda: self.paginas.currentIndex() == 4 and 4 in (getattr(self, "paginas_qml", None) or {})
+                                  and self.paginas_qml[4].widget.setFocus())
             # (1.6.0, la maqueta) la escena de particulas ya no se ve: el astrolabio es la imagen de Higgsfield
             self.escena.setVisible(False)
             self.escena.activar(False)
@@ -7284,7 +8672,7 @@ def app():
             s = max(0.42, min(1.3, min(self.width() / 2048.0, self.height() / 1300.0)))
             forzar, self._escala_forzar = getattr(self, "_escala_forzar", False), False
             if abs(s - piezas.ESCALA) < 0.015 and not forzar:
-                return
+                return False
             # (1.8.9) sin pintar mientras se re-aplica el estilo: cada pieza repulida pedia su repintado (y se veia la
             # ventana a medio cambiar); al final se pinta una sola vez
             self.setUpdatesEnabled(False)
@@ -7300,6 +8688,7 @@ def app():
             # (29-nov, MEDIDO: 50-95 ms de un tirón al soltar el borde o maximizar) en DOS pasos, con la ventana sin
             # pintar entre uno y otro: aquí la hoja (lo más caro); en la vuelta siguiente, las piezas propias y las QML
             QTimer.singleShot(0, self._escalar_2)
+            return True
 
         def _escalar_2(self):
             try:
@@ -7341,7 +8730,25 @@ def app():
             self._poner_tiras()
             if hasattr(self, "boton"):
                 self._ancho_registro()
+                # (3-dic, la persona: «cuando se ajusta a la pantalla hace un trabón y luego se ajusta, se ve fatal»)
+                # un salto de tamaño (maximizar, restaurar, encajar con Win+flecha) se pintaba con la escala de antes
+                # y 350 ms después todo cambiaba de golpe: ahora la escala nueva va ANTES de pintar (sin pintar en medio);
+                # al arrastrar el borde sigue esperando a que se suelte
+                viejo, nuevo = e.oldSize(), e.size()
+                if viejo.isValid() and viejo.width() > 0 and viejo.height() > 0 and (
+                        abs(nuevo.width() - viejo.width()) > 0.12 * viejo.width() or
+                        abs(nuevo.height() - viejo.height()) > 0.12 * viejo.height()):
+                    if hasattr(self, "t_escala"):
+                        self.t_escala.stop()
+                    if self.updatesEnabled():
+                        self.setUpdatesEnabled(False)
+                        QTimer.singleShot(0, self._escalar_salto)
                 QTimer.singleShot(0, self._acomodar)
+
+        def _escalar_salto(self):
+            """(3-dic) La escala nueva tras un salto de tamaño; si no cambió, solo se vuelve a pintar."""
+            if not self._escalar():
+                self.setUpdatesEnabled(True)
 
         def _ancho_registro(self, *_):
             """El panel del registro se angosta para no cortar la pagina (ventana chica, pestaña Material). Si ni asi
@@ -7362,6 +8769,7 @@ def app():
                 pag.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded if libre < 260 else Qt.ScrollBarAlwaysOff)
 
         def _fin(self, res):
+            self._reinicio_auto = False                  # (7-dic) terminó: un fallo después ya no es «reinicio»
             self.resultado = res or {}
             videos = self.resultado.get("videos") or []
             ok = [v for v in videos if v[1]]
@@ -7399,6 +8807,8 @@ def app():
             self.versiones.poner_eta("Terminado a las <b>%s</b>  ·  <span style='color:%s;'>tardó %s</span>" % (
                 time.strftime("%H:%M"), TENUE, progreso.duracion(time.time() - getattr(self, "_t_trabajo", time.time()))))
             self._estado("Todo listo" if bien else "Revisa los videos", "ok" if bien else "warn")
+            if not bien:                               # (7-dic) el aviso dice lo de ESTE armado (no un fallo de antes)
+                self._ultimo_fallo = "Salieron %d de %d videos." % (len(ok), len(videos))
             self._aviso_sonoro("ok" if bien else "error")       # (2-dic) «pling… proyecto terminado» o el error
             if self.trabajo_qml is not None:           # (1-dic) el escenario termina con su palomita
                 self.trabajo_qml.poner_progreso(1.0)
@@ -7409,13 +8819,21 @@ def app():
                 self.escena.terminar(bien, "ok" if bien else "aviso")
                 self.boton.poner_estado("hecho", centro="", tono="ok" if bien else "aviso")
             cerrar()                                   # (1.6.0) sin la explosion de la escena (ya no se ve)
-            self.titulo.setText("¡Listo!")
+            import i18n
+            self.titulo.setText(i18n.traducir("¡Listo!"))
             if videos:
                 self._sub("%d de %d videos en «%s»" % (len(ok), len(videos), os.path.basename(
                     rutas.carpeta_terminado(self.resultado.get("evento", "")))),
                           "ok" if len(ok) == len(videos) else "error")
                 self._avisar("Terminado: %d videos con audio a -14 LUFS%s." % (
                     len(ok), " (con lo que editaste en DaVinci)" if self.resultado.get("editado") else ""))
+                pts = self.__dict__.pop("_puntajes", None) or {}
+                if pts:                                  # (8-dic, mejora 75) el resumen: lo que se ve de cada video
+                    bajo = min(pts, key=pts.get)
+                    self._avisar("Calidad de imagen (cuadros nítidos y con luz): %d/100 de media%s." % (
+                        round(sum(pts.values()) / float(len(pts))),
+                        "; revisa «%s» (%d/100)" % (bajo, pts[bajo]) if pts[bajo] < 85 else ""),
+                        "ok" if pts[bajo] >= 85 else "warn")
                 if not getattr(self, "_final_fijo", False):
                     self.chip_videos.show()
                 self._abrir_videos()
@@ -7430,6 +8848,8 @@ def app():
                 self._avisar("Cada video quedó en su propio proyecto de DaVinci (una sola línea). Pulsa «Editar en "
                              "DaVinci», elige el video y, si retocas algo, «Renderizar lo editado».")
             self._chips_editable()                   # (19-nov) solo si el evento quedo terminado (con sus videos)
+            if bien:
+                self._seguir_cola()                  # (7-dic) el siguiente evento de la cola, si hay
 
         def _indexar_fondo(self):
             """Al final y sin esperar: IntelliSearch (Better, con rostros) para buscar en DaVinci por lo que se ve o por
@@ -7459,9 +8879,22 @@ def app():
                 QTimer.singleShot(4000, self._continuar_auto)
                 return
             self._cerrar_avance("Cancelado" if texto == CANCELADO else "Se detuvo: %s" % texto)
+            try:                                         # (8-dic, mejora 51) rojo en la barra de tareas (no al cancelar)
+                import barra_tareas
+                if texto == CANCELADO:
+                    barra_tareas.quitar(self)
+                else:
+                    self._barra_error = True
+                    barra_tareas.poner(self, max(self._prog, 0.05), barra_tareas.ERROR)
+            except Exception:
+                pass
             activa = next((k for k, e in self.pasos_go.items() if e == "activo"), None)
             if activa:
                 self.escena.paso(activa, "error")
+            if self.trabajo_qml is not None:           # (1-dic) el escenario termina con la cruz; (5-dic) ANTES de
+                # poner el paso en rojo: sin paso activo la escena volvía al muro por debajo del aviso
+                self.trabajo_qml.poner_final("error", "Cancelado: lo ya armado sigue en DaVinci" if texto == CANCELADO
+                                             else "Se detuvo: %s" % str(texto)[:90])
             vista = self.pasos.activo()
             if vista:
                 self.pasos.poner(vista, "error")
@@ -7470,9 +8903,6 @@ def app():
                     f.poner("error", "Cancelado" if texto == CANCELADO else "Se detuvo")
             self.versiones.b_cancelar.setEnabled(False)
             self._ultimo_fallo = texto
-            if self.trabajo_qml is not None:           # (1-dic) el escenario termina con la cruz
-                self.trabajo_qml.poner_final("error", "Cancelado: lo ya armado sigue en DaVinci" if texto == CANCELADO
-                                             else "Se detuvo: %s" % str(texto)[:90])
             self.titulo.setText(TITULO_INICIO)
             if texto == CANCELADO:                     # (1.6.0) lo pidio la persona: no es un error
                 self.escena.terminar(False, "aviso")
@@ -7485,7 +8915,7 @@ def app():
             self.boton.poner_estado("error", centro="Error")
             self._sub("No se pudo terminar: %s" % texto, "error")
             self._estado("Error", "error", texto)
-            self._avisar("Error: %s · el detalle, en el icono del registro (junto a minimizar)" % texto, "error")
+            self._avisar("Error: %s" % texto, "error", ("Ver el detalle", self._ver_registro))
             self.b_log.setChecked(True)
             self._error_nuevo()                       # (23-nov) el punto rojo, ya (no a los 3 s)
             self._aviso_sonoro("error")                # (2-dic) «dun dun… por favor, revisa un error», cada 5 min
@@ -7503,11 +8933,24 @@ def app():
             avisos_sonoros.sonar(tipo)
             texto = getattr(self, "_ultimo_fallo", "") or "Algunos videos no salieron."
             if tipo != "error":
-                n = len([v for v in ((self.resultado or {}).get("videos") or []) if v[1]])
-                self._notificar_sistema("Proyecto terminado", "%s listo%s. Toca para verlo." % (
-                    ("%d video%s" % (n, "" if n == 1 else "s")) if n else "Armado en DaVinci", "s" if n != 1 else ""))
+                hechos = [v for v in ((self.resultado or {}).get("videos") or []) if v[1]]
+                n = len(hechos)
+                titulo_n, texto_n = "Proyecto terminado", "%s listo%s. Toca para verlo." % (
+                    ("%d video%s" % (n, "" if n == 1 else "s")) if n else "Armado en DaVinci", "s" if n != 1 else "")
+                video = next((v[2] for v in hechos if len(v) > 2 and v[2] and os.path.isfile(v[2])), None)
+                if video:
+                    # (8-dic, mejora 58) con la portada del video (el cuadro más nítido y con luz, ~2 s en su hilo)
+                    def portada_aviso():
+                        import portada
+                        return portada.hacer(video, destino=os.path.join(rutas.DATOS, "portada_aviso.jpg"), ancho=360)
+                    qt_kit.correr_en_hilo(self, portada_aviso, lambda r, e: self._notificar_sistema(
+                        titulo_n, texto_n, imagen=r if e is None else None), baja=True)
+                else:
+                    self._notificar_sistema(titulo_n, texto_n)
+                self._aviso_celular("ok")
                 return
             self._notificar_sistema("Hubo un error", "%s · Toca para revisarlo." % str(texto)[:180], error=True)
+            self._aviso_celular("error", texto)
             t = QTimer(self)
             t.setInterval(avisos_sonoros.REPETIR_ERROR_S * 1000)
 
@@ -7545,7 +8988,7 @@ def app():
                         self.b_log.setChecked(True)
             QTimer.singleShot(400, preguntar)
 
-        def _notificar_sistema(self, titulo, texto, error=False):
+        def _notificar_sistema(self, titulo, texto, error=False, imagen=None):
             """(2-dic) La notificación de Windows (o Mac) con el icono del programa, y el botón de la barra de tareas
             parpadeando hasta que la persona traiga la ventana. Tocar la notificación trae la ventana."""
             try:
@@ -7558,8 +9001,12 @@ def app():
                 b = getattr(self, "_bandeja", None)
                 if b is not None:
                     b.show()
-                    b.showMessage(titulo, texto, QSystemTrayIcon.MessageIcon.Critical if error
-                                  else QSystemTrayIcon.MessageIcon.Information, 20000)
+                    if imagen and os.path.isfile(imagen):        # (8-dic, mejora 58) con la portada del video
+                        from PySide6.QtGui import QIcon, QPixmap
+                        b.showMessage(titulo, texto, QIcon(QPixmap(imagen)), 20000)
+                    else:
+                        b.showMessage(titulo, texto, QSystemTrayIcon.MessageIcon.Critical if error
+                                      else QSystemTrayIcon.MessageIcon.Information, 20000)
             except Exception:
                 pass
             try:
@@ -7589,6 +9036,17 @@ def app():
 
         def _liberar(self):
             self.trabajo = None
+            self._fin_trabajo_t = time.time()
+            try:                                         # (8-dic, mejora 51) si falló, el icono queda en rojo
+                import barra_tareas
+                if not getattr(self, "_barra_error", False):
+                    barra_tareas.quitar(self)
+            except Exception:
+                pass
+            if getattr(self, "_preanalisis_tras_trabajo", False):     # (4-dic) lo soltado durante el render
+                self._preanalisis_tras_trabajo = False
+                if self._en_espera and self.material.get("ok"):
+                    QTimer.singleShot(1500, self._preanalizar)
             if getattr(self, "_reloj_eta", None) is not None:
                 self._reloj_eta.stop()
             self._chips_editable()
@@ -7596,6 +9054,16 @@ def app():
             for b in self._pastillas(True):
                 b.setEnabled(True)
             rutas.PARAR.clear()
+            # (5-dic, la persona: «falta el botón de empezar») si el armado falló o se canceló (el evento no quedó
+            # terminado), vuelve la sala de espera con «Empezar» para intentarlo otra vez sin cerrar el programa
+            try:
+                est = motor.leer_estado()
+                if not self._en_espera and self._carpetas and \
+                        (est.get("terminado") or "") != est.get("evento", "-"):
+                    self._en_espera = True
+                    self._sub_material()
+            except Exception as ex:
+                registro.info("No volvió la sala de espera: %s" % ex)
             QTimer.singleShot(6000, lambda: self.titulo.setText(TITULO_INICIO) if self.trabajo is None else None)
             QTimer.singleShot(7000, self._quitar_reserva)      # vuelve el panel de abajo (si la escena no avisa antes)
 
@@ -7687,6 +9155,36 @@ def app():
             finally:
                 vistas_ajustes.callar()
 
+        def _mas_intros(self, clave=None):
+            """(9-dic, la persona: «en la página de Horizontal abajo deja un icono de ver más y metes estas intros, y
+            la que seleccione le aplicas la intro; esto aplica para todos los horizontales») «Ver más» de la fila
+            INTRO: las 10 intros de composición (armado/intro_fotos.py) con su ejemplo en video; «Usar esta intro» la
+            deja elegida (intro_tipo: el armado la hace con las 8 fotos del evento en cada video horizontal)."""
+            import vistas_ajustes
+            try:
+                import intro_fotos
+                # la de siempre va primera: se compara con las nuevas y se vuelve a ella desde aquí
+                lista = [("zoom", "Zoom", "La de siempre: cada foto se aleja suave y los cortes se aceleran hasta "
+                          "el video.") + intro_fotos.muestra("zoom")]
+                lista += [(c, intro_fotos.ESTILOS[c]["nombre"], intro_fotos.ESTILOS[c]["texto"]) + intro_fotos.muestra(c)
+                          for c in intro_fotos.ORDEN if c in self.intros]
+            except Exception as ex:
+                registro.info("Ver más intros: %s" % ex)
+                lista = []
+            if len(lista) < 2:
+                self._avisar("Las intros nuevas no están en esta instalación.", "warn")
+                return
+            vista = vistas_ajustes.VistaMasIntros(lista, clave or self._intro_tipo(), en_uso=self._intro_tipo())
+            try:
+                r = piezas.preguntar(self, "Más intros de fotos",
+                                     "Se hacen con las 8 fotos de tu evento y llevan su propio sonido. La que elijas "
+                                     "sale en todos los videos horizontales.",
+                                     ("Usar esta intro", "Cerrar"), "info", 0, escape=1, contenido=vista)
+            finally:
+                vistas_ajustes.callar()
+            if r == 0 and vista.clave in self.intros:
+                self.seg_intro.botones[self.intros.index(vista.clave)].click()
+
         def _ver_intro(self, n):
             """Doble clic en un tipo de Intro: las 8 fotos entrando con ese ritmo y su sonido (vistas_ajustes.VistaIntro)."""
             import vistas_ajustes
@@ -7694,6 +9192,8 @@ def app():
                       "latido": [7, 3, 7, 3, 7, 3, 7, 3], "zoom": [7, 6, 5, 5, 5, 4, 4, 4],
                       "destello": [7, 6, 5, 5, 5, 4, 4, 4], "byn": [9, 7, 6, 5, 4, 4, 3, 2]}  # = build_trailers.INTROS
             tipo = self.intros[n] if 0 <= n < len(self.intros) else "zoom"
+            if n >= getattr(self, "intros_base", 99):      # (9-dic) las de composición se ven en «Ver más»
+                return self._mas_intros(tipo)
             fotos = []
             try:
                 import analizar_material as am
@@ -7773,6 +9273,8 @@ def app():
                 self._maximizar()
 
         def closeEvent(self, e):
+            if self.isVisible():
+                self._guardar_sitio()                    # (8-dic, mejora 66) para abrir igual la próxima vez
             vivo = self.trabajo is not None and self.trabajo.isRunning()
             if vivo and getattr(self, "_cerrando", False):
                 e.ignore()                               # ya se esta deteniendo: se cierra solo al terminar
@@ -7820,6 +9322,7 @@ def app():
             except Exception:
                 pass
             self.hide()                                # (29-nov) se va ya de la pantalla; lo de abajo tarda 1-3 s
+            registro.dejar_de_vigilar()                # (4-dic) sin falsos «La ventana se trabó» al cerrar
             self._apagar_todo()
             e.accept()
             QApplication.instance().quit()             # (escondida antes, ya no hay «última ventana» que cerrar)
@@ -7827,11 +9330,19 @@ def app():
         def _apagar_todo(self):
             """(29-nov, la persona: «debería cerrar todo, incluso las IA locales, todo lo relacionado al programa»)
             La IA suelta la memoria de video y se cierra lo del programa: apagar.todo (también al salir a la fuerza)."""
+            desde = getattr(self, "_davinci_escondido", None)
+            if desde and self.trabajo is None:       # (8-dic) el DaVinci escondido que nadie usó: su Quit (hasta 8 s)
+                import threading
+                h = threading.Thread(target=motor.cerrar_davinci_escondido, args=(desde, registro.info, False),
+                                     daemon=True)
+                h.start()
+                h.join(8)
             try:
                 import apagar
                 apagar.todo(registro.info)
             except Exception as ex:
                 registro.info("Cierre: no se pudo cerrar todo (%s)" % ex)
+            registro.fin_normal()            # (4-dic) también antes de os._exit (ahí no corre atexit): no fue caída
 
         def _cerrar_ya(self):
             """El trabajo no se detuvo en 30 s (DaVinci no contesta): se guarda lo de la ventana y se sale."""
@@ -7976,6 +9487,7 @@ def app():
         except Exception:
             pass
     rutas.crear_carpetas()
+    _avisos_qt_al_registro()
     win = Ventana()
     _tiempo("ventana armada")
     win.show()
@@ -8029,6 +9541,8 @@ def main():
     try:                                                    # (1.9.35) plantillas por tipo y numero (una vez)
         import plantilla_ref
         plantilla_ref.renombrar_todas(registro.info)
+        import automaticas                                  # (1.9.96) las copias que dejaba renombrar en cada arranque
+        automaticas.limpiar_copias(registro.info)
     except Exception as ex:
         registro.info("No se pudieron renombrar las plantillas: %s" % ex)
     if any(a in args for a in ("--todo", "--una-vez", "--seco")):

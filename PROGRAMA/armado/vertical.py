@@ -115,7 +115,8 @@ def _ia_lista():
         if vision_ia.modelo() and not vision_ia.en_gpu():
             _gasto["apagada"] = True              # en el procesador: 5-10 veces mas lenta; con las caras alcanza
             if _gasto.get("log"):
-                _gasto["log"]("  9:16: la IA de vista no cabe en la tarjeta (DaVinci la ocupa): se encuadra con las caras.")
+                _gasto["log"]("  9:16: la IA de vista no cabe en la tarjeta (%s): se encuadra con las caras." %
+                               vision_ia.quien_ocupa())
     except Exception:
         pass
 
@@ -219,19 +220,21 @@ def _cuadros(ruta, ini, dur, n):
     tam = ANCHO_LEER * alto * 3
     datos = b""
     grande = w > 2 * ANCHO_LEER
-    for gpu in ((["-hwaccel", "auto"],) if grande and estabilizar._GPU["sirve"] else ()) + ([],):
-        try:
-            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + gpu + [
-                "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % max(0.1, dur), "-i", ruta, "-an",
-                "-vf", "fps=%.5f,scale=%d:%d" % (n / max(0.1, dur), ANCHO_LEER, alto),
-                "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
-            datos = r.stdout
-        except Exception:
+    import rendimiento
+    with rendimiento.decodificar(ruta) as tarjeta:   # (7-dic) la FX30 (4:2:2) con NVDEC: con «auto», el procesador
+        for gpu in ((tarjeta,) if grande and estabilizar._GPU["sirve"] else ()) + ([],):
+            try:
+                r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + gpu + [
+                    "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % max(0.1, dur), "-i", ruta, "-an",
+                    "-vf", "fps=%.5f,scale=%d:%d" % (n / max(0.1, dur), ANCHO_LEER, alto),
+                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                    capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
+                datos = r.stdout
+            except Exception:
+                datos = b""
+            if datos and len(datos) % tam == 0:
+                break
             datos = b""
-        if datos and len(datos) % tam == 0:
-            break
-        datos = b""
     k = len(datos) // tam if datos else 0
     if not k:
         return []

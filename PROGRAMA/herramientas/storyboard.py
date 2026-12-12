@@ -62,6 +62,7 @@ def main():
     a.add_argument("--fps", type=float, default=24.0)
     o = a.parse_args()
     planes = planear(o.version, "vertical" if o.vertical else "horizontal", o.evento, o.tipo)
+    from nota_plan import ventana               # (armado/nota_plan.py, por rutas)
     if not planes:
         print("sin plan")
         return 1
@@ -77,7 +78,9 @@ def main():
             it = p["item"]
             dur_s = p["dur_f"] / o.fps * p.get("vel", 1.0)
             ini = p.get("ini", 0.0)
-            inst = [x for x in (it.get("ia") or {}).get("instantes") or [] if ini - 1.5 <= x[0] <= ini + dur_s + 1.5]
+            # (6-dic) lo que SE VE: lo lento va centrado en su ventana y lo de 30 c/s al 80 % (como el armado)
+            ini_v, dur_v = ventana(p, o.fps)
+            inst = [x for x in (it.get("ia") or {}).get("instantes") or [] if ini_v - 1.5 <= x[0] <= ini_v + dur_v + 1.5]
             malos = ["%.0f:%s" % (x[0], x[3] if len(x) > 3 else "?") for x in inst if len(x) > 2 and x[2] is False]
             texto = "%s %5.1fs %s %s%s" % (nombre[:4], pos / o.fps, os.path.basename(it["ruta"])[:34].replace("VIDEO ", ""),
                                           "L" if p.get("vel", 1) < 1 else "", "E" if p.get("estabilizar") else "")
@@ -87,7 +90,7 @@ def main():
                     "PARCHE" if q.get("parche_vivo") else "APOYO ", ini + off / o.fps,
                     ("FOTO " if q.get("tipo") == "foto" else "") + os.path.basename(q["item"]["ruta"])[:34],
                     q["dur_f"] / o.fps))
-            cuadro(it, ini + dur_s / 2.0, texto, os.path.join(tmp, "%03d.jpg" % k))
+            cuadro(it, ini_v + dur_v / 2.0, texto, os.path.join(tmp, "%03d.jpg" % k))
             k += 1
             pos += p["dur_f"]
     cols = 6

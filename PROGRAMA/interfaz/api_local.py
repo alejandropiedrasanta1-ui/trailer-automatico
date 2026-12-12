@@ -121,6 +121,9 @@ def _claude_cli():
     cand = glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Claude-Data", "anthropicpbc.claude_*",
                                   "claude-code", "*", "*", "claude.exe"))
     cand += glob.glob(os.path.join(os.path.expanduser("~"), ".local", "bin", "claude.exe"))
+    if not rutas.ES_WIN:                     # (4-dic) Mac: abierta desde el Finder la app no tiene el PATH de la terminal
+        cand += [p for p in (os.path.expanduser("~/.local/bin/claude"), os.path.expanduser("~/.claude/local/claude"),
+                             "/opt/homebrew/bin/claude", "/usr/local/bin/claude") if os.path.isfile(p)]
     return max(cand, key=os.path.getmtime) if cand else None
 
 
@@ -274,6 +277,19 @@ def _version():
         return ""
 
 
+def _marcar(grupos):
+    """Deja marcadas en la ventana justo las versiones pedidas: [(pastillas, lista o None)]. (5-dic, VISTO: se pidió
+    solo «3min» y armó 1 + 3) Primero se MARCAN las pedidas de los dos formatos y después se quitan las demás: al
+    quitar antes la que estaba, la ventana («siempre al menos una») la volvía a marcar."""
+    for marcar in (True, False):
+        for pills, quiero in grupos:
+            if quiero is None:
+                continue
+            for k, b in pills.items():
+                if (k in quiero) == marcar:
+                    b.setChecked(marcar)
+
+
 def armar(versiones=None, vertical=None, render=None):
     v = _SERVIDOR["ventana"]
     validas = None
@@ -292,14 +308,26 @@ def armar(versiones=None, vertical=None, render=None):
             malas = [x for x in quiero if validas and x not in validas]
             if malas:
                 return {"ok": False, "motivo": "duraciones no válidas: %s (valen %s)" % (malas, sorted(validas or []))}
-            for k, b in pills.items():
-                b.setChecked(k in quiero)
-        if render is not None and hasattr(v, "ch_render"):
-            v.ch_render.setChecked(bool(render))
+        if versiones is not None and vertical is not None and not versiones and not vertical:
+            # (8-dic) SOLO las plantillas elegidas, como en el popup «¿Qué videos salen?» con plantillas (vacio_ok):
+            # con _marcar la ventana («siempre al menos una») volvía a marcar una duración
+            if not (getattr(v.plantillas, "marcadas", None) or []):
+                return {"ok": False, "motivo": "sin duraciones hay que elegir plantillas antes (elegir_plantillas)"}
+            for pills in (v.pills, v.pills_v):
+                for b in pills.values():
+                    b.blockSignals(True)
+                    b.setChecked(False)
+                    b.blockSignals(False)
+            v._cambio_plantillas(vacio_ok=True)
+        else:
+            _marcar(((v.pills, versiones), (v.pills_v, vertical)))
+        v._render_pedido = None if render is None else bool(render)   # (9-dic) solo para este armado: lo lee _play
         v._play(auto=True)
+        v._render_pedido = None
         if v.trabajo is None:
-            motivo = next((l.split("▶ no arranca:", 1)[1].strip() for l in reversed(_ultimas_lineas(15))
-                           if "▶ no arranca:" in l), "no arrancó (mira /api/registro)")
+            # (4-dic, revision) el motivo lo deja _play en la ventana: el registro se escribe en su propio hilo y leerlo
+            # justo despues podia dar el de un intento anterior
+            motivo = getattr(v, "_no_arranco", None) or "no arrancó (mira /api/registro)"
             return {"ok": False, "motivo": motivo}
         return {"ok": True, "mensaje": "armado empezado: %s" % v._texto_versiones()}
     return _y_foto(hacer)
@@ -363,6 +391,7 @@ def ajustes():
     v = _SERVIDOR["ventana"]
 
     def leer():
+        import motor
         d = v._datos_ajustes()
         modo = v._datos_modo_horizontal() if hasattr(v, "_datos_modo_horizontal") else {}
         return {"interruptores": {x["clave"]: {"texto": x["texto"], "si": x["si"]}
@@ -372,7 +401,8 @@ def ajustes():
                 "versiones": v._versiones(), "versiones_verticales": v._versiones_v(),
                 "evento": {"nombre": v.e_nombre.text(), "tipo": v.c_tipo.currentData(),
                            "tipos": [v.c_tipo.itemData(i) for i in range(v.c_tipo.count())],
-                           "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text()},
+                           "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text(),
+                           "fecha": motor.fecha_evento() or ""},
                 "horizontal": {"modo": modo.get("modo"), "elegidas": modo.get("pl") or []}}
     return _en_ventana(leer)
 
@@ -416,8 +446,7 @@ def cambiar_ajustes(interruptores=None, ruido=None, voz=None, versiones=None, ve
             if fuera:
                 malos.append("%s no válidas: %s" % (nombre, fuera))
                 continue
-            for k, b in pills.items():
-                b.setChecked(k in quiero)
+            _marcar(((pills, quiero),))
             hechos.append("%s=%s" % (nombre, quiero))
         if hechos:
             v._guardar()                               # queda en el estado, como al pulsar ▶
@@ -425,8 +454,9 @@ def cambiar_ajustes(interruptores=None, ruido=None, voz=None, versiones=None, ve
     return _y_foto(hacer)
 
 
-def datos_evento(nombre=None, tipo=None, frase=None, tarjeta_final=None):
+def datos_evento(nombre=None, tipo=None, frase=None, tarjeta_final=None, fecha=None):
     v = _SERVIDOR["ventana"]
+    import motor
 
     def hacer():
         if _ocupado(v):
@@ -441,12 +471,24 @@ def datos_evento(nombre=None, tipo=None, frase=None, tarjeta_final=None):
                 v.seg_tipo.poner(i)
             except Exception:
                 pass
+        if fecha is not None:                    # (3-dic) la fecha del evento: AAAA-MM-DD o DD/MM/AAAA; «» la quita
+            import datetime
+            import re
+            t = str(fecha).strip()
+            m = re.match(r"^(\d{1,2})\D(\d{1,2})\D(\d{4})$", t)
+            try:
+                iso = (datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m
+                       else datetime.date.fromisoformat(t)).isoformat() if t else ""
+            except ValueError:
+                return {"ok": False, "motivo": "fecha no válida: %s (AAAA-MM-DD o DD/MM/AAAA)" % t}
+            motor.poner_datos_evento({"fecha_evento": iso})
         for campo, valor in ((v.e_nombre, nombre), (v.e_frase, frase), (v.e_fecha, tarjeta_final)):
             if valor is not None:
                 campo.setText(str(valor).strip())
         v._guardar()
         return {"ok": True, "evento": {"nombre": v.e_nombre.text(), "tipo": v.c_tipo.currentData(),
-                                       "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text()}}
+                                       "frase": v.e_frase.text(), "tarjeta_final": v.e_fecha.text(),
+                                       "fecha": motor.fecha_evento() or ""}}
     return _y_foto(hacer)
 
 
@@ -603,7 +645,8 @@ HERRAMIENTAS = [
      "error y los videos del último armado.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "armar", "description": "Empieza el armado (como pulsar ▶) con el material ya cargado: analiza, arma en "
-     "DaVinci Resolve y renderiza. Sin argumentos usa lo elegido en la ventana.",
+     "DaVinci Resolve y renderiza. Sin argumentos usa lo elegido en la ventana. versiones y vertical vacías ([]) con "
+     "plantillas elegidas (elegir_plantillas) = solo esas plantillas.",
      "inputSchema": {"type": "object", "properties": {
          "versiones": {"type": "array", "items": {"type": "string"},
                        "description": "duraciones horizontales: 1min, 3min, 15min, 30min"},
@@ -625,7 +668,7 @@ HERRAMIENTAS = [
     {"name": "videos", "description": "Los videos terminados del evento actual (ruta y tamaño) y los que se pueden "
      "abrir en DaVinci o renderizar de nuevo («editables»).", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "ajustes", "description": "Lee todos los ajustes: interruptores (igualar, ruido, nitidez, vert, datos, 4k, "
-     "rescate, proxies, cache, liberar, api), nivel de ruido, voz original por versión, duraciones elegidas, datos del "
+     "rescate, flujo = Optical Flow, super = Super Scale x2 Enhanced solo en las tomas que salen agrandadas, proxies, cache, liberar, api), nivel de ruido, voz original por versión, duraciones elegidas, datos del "
      "evento y modo horizontal.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "cambiar_ajustes", "description": "Cambia ajustes como en la ventana (no con un trabajo en marcha). "
      "Ejemplo: {\"interruptores\": {\"4k\": true, \"nitidez\": false}, \"ruido\": 60, \"voz\": {\"15min\": true}, "
@@ -637,9 +680,10 @@ HERRAMIENTAS = [
          "versiones": {"type": "array", "items": {"type": "string"}},
          "vertical": {"type": "array", "items": {"type": "string"}}}}},
     {"name": "datos_evento", "description": "Pone los datos del evento: nombre(s) de la festejada o los novios, tipo "
-     "(xv o boda), frase bajo el nombre y texto de la tarjeta final. Lo vacío no cambia.",
+     "(xv o boda), frase bajo el nombre, texto de la tarjeta final y la fecha del evento (AAAA-MM-DD: la de los títulos; "
+     "«» vuelve a la del material). Lo vacío no cambia.",
      "inputSchema": {"type": "object", "properties": {"nombre": {"type": "string"}, "tipo": {"type": "string"},
-                                                      "frase": {"type": "string"},
+                                                      "frase": {"type": "string"}, "fecha": {"type": "string"},
                                                       "tarjeta_final": {"type": "string"}}}},
     {"name": "plantillas", "description": "Las plantillas: horizontales (modo auto, plantilla o ambos y cuáles van) y "
      "verticales (categoría xv o boda, marcadas y disponibles).", "inputSchema": {"type": "object", "properties": {}}},
@@ -686,7 +730,8 @@ def _llamar(nombre, args):
         return cambiar_ajustes(args.get("interruptores"), args.get("ruido"), args.get("voz"), args.get("versiones"),
                                args.get("vertical"))
     if nombre == "datos_evento":
-        return datos_evento(args.get("nombre"), args.get("tipo"), args.get("frase"), args.get("tarjeta_final"))
+        return datos_evento(args.get("nombre"), args.get("tipo"), args.get("frase"), args.get("tarjeta_final"),
+                            args.get("fecha"))
     if nombre == "plantillas":
         return plantillas()
     if nombre == "elegir_plantillas":
