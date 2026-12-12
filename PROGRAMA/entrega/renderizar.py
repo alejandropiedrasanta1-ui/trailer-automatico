@@ -343,6 +343,17 @@ def _solo_render(log=print):
         apagar.cerrar_ia(log)
     except Exception as ex:
         log("Aviso: no pude cerrar la IA local antes del render (%s)" % ex)
+    # (12-dic, la persona: «mejora la fluidez y rendimiento»; VISTO 10-dic: Retouch4me Arams volvió a abrirse durante la
+    # hora de armado y ocupaba 4,3 GB de la tarjeta en el render: los cortos tardaron 2066 s y la ventana se trabó 6
+    # veces) DxO y Retouch4me, que solo se cerraban al empezar a armar, se cierran OTRA VEZ justo antes del render
+    # (solo ellos: liberar._FORZABLES; TRAILER_LIBERAR=0 lo apaga, como al abrir)
+    try:
+        import liberar
+        quien = sorted(liberar.de_google_y_claude()) if liberar._dxo_activo() else []
+        if quien and liberar.cerrar_google_y_claude(lambda m: None, espera_s=2.0):
+            log("Cerrados antes del render (usaban la tarjeta): %s." % ", ".join(quien))
+    except Exception as ex:
+        log("Aviso: no pude cerrar DxO/Retouch4me antes del render (%s)" % ex)
     import gc
     gc.collect()
     try:                  # lo que no es del programa no se cierra (antivirus, reglas): se dice quién ocupa la tarjeta
