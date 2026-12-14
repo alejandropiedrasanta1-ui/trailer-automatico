@@ -5264,6 +5264,10 @@ def _fiesta_crece(plan, p, mas_f, fps, nuevas):
             fin = min(fin, q0 - SEPARACION)
     if b + mas_f / fps_f > fin + 1e-6:
         return False
+    # (12-dic) sin crecer hacia un cuadro que la IA marcó malo (sin cabeza, al piso...): mejor otro corte de baile
+    if any(b <= float(x[0]) <= b + mas_f / fps_f + 0.5 for x in ((v.get("ia") or {}).get("instantes") or [])
+           if len(x) > 2 and plan.malo_ia(v, x, v.get("tipo") == "dron")):
+        return False
     propias = plan.usados.get(v["ruta"]) or []
     j = next((j for j, w in enumerate(propias) if abs(w[0] - a) < 0.05 and abs(w[1] - b) < 0.05), None)
     p["dur_f"] += mas_f

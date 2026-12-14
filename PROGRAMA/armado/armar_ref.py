@@ -620,6 +620,16 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                                                                  "" if n_ql == 1 else "s"))
         except Exception as ex:
             log("  plantilla: sin los cortes de ida y vuelta (%s)" % ex)
+    try:
+        n_mv, n_bo = sin_trozo_repetido(plan, elegidas)
+        if n_mv:
+            log("  plantilla: %d plano%s enseñaba%s un trozo de su toma que ya había salido: va%s a otra parte buena "
+                "de ella." % (n_mv, "" if n_mv == 1 else "s", "" if n_mv == 1 else "n", "" if n_mv == 1 else "n"))
+        if n_bo:
+            log("  plantilla: %d plano%s se metía%s en el arranque o el final malo de su toma: corrido%s hacia "
+                "dentro." % (n_bo, "" if n_bo == 1 else "s", "" if n_bo == 1 else "n", "" if n_bo == 1 else "s"))
+    except Exception as ex:
+        log("  plantilla: sin revisar los trozos repetidos (%s)" % ex)
     for it_e, ini_e, dur_e in elegidas:                 # (1.8.7) para que las siguientes plantillas usen otras
         if it_e.get("ruta"):
             try:
@@ -643,6 +653,97 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     if con_g:
         return elegidas, final, g
     return elegidas, final
+
+
+TROZO_PISA_S = 0.2       # (12-dic) dos planos de la misma toma que comparten más que esto enseñan lo mismo dos veces
+TROZO_SEPARA_S = 0.5     # el que se mueve queda al menos esto lejos de lo que ya salió de su toma
+
+
+def sin_trozo_repetido(plan, elegidas, paso=0.25):
+    """(12-dic, la persona: «que los videos sean mejor armados»; VISTO en seco en TRAILER PLANTILLA 5 con la boda
+    del 14-nov: la toma 022 en dos planos, 1,2-2,2 s y 0,8-4,8 s —los mismos cuadros dos veces y el segundo metido en
+    lo que su nombre manda recortar— y la 007 igual) Tras todos los cambios de elegir_tomas (la anterior otra vez si un
+    hueco no halla tramo, emoción, variedad, dron...), los planos de una toma que se pisan se colocan OTRA VEZ juntos
+    en sus tramos buenos (Planificador.utiles): el más largo primero, cada uno lo más cerca de donde estaba y lejos
+    (TROZO_SEPARA_S) de los ya puestos; el que no cabe se queda donde estaba. Solo se aplica si lo repetido baja.
+    Cambia elegidas en su sitio y devuelve (cuántos dejaron de repetir, cuántos salieron de un borde malo)."""
+    por_ruta = {}
+    for i, (it, ini, dur) in enumerate(elegidas):
+        if (it or {}).get("ruta") and it.get("tipo") in ("video", "dron"):
+            por_ruta.setdefault(it["ruta"], []).append(i)
+
+    def pisado(ventanas):
+        return sum(max(0.0, min(b1, b2) - max(a1, a2)) for k, (a1, b1) in enumerate(ventanas)
+                   for a2, b2 in ventanas[k + 1:])
+
+    movidos, bordes = 0, 0
+    for ruta, idx in por_ruta.items():
+        antes = [(float(elegidas[i][1] or 0.0), float(elegidas[i][1] or 0.0) + float(elegidas[i][2] or 0.0))
+                 for i in idx]
+        if len(idx) < 2 or pisado(antes) <= TROZO_PISA_S:
+            continue
+        it = elegidas[idx[0]][0]
+        try:
+            buenos = plan.utiles(it)
+        except Exception:
+            buenos = [(0.0, float(it.get("dur") or 0.0))]
+        nuevo, puestos = {}, []
+        for i in sorted(idx, key=lambda i: -float(elegidas[i][2] or 0.0)):
+            ini, dur = float(elegidas[i][1] or 0.0), float(elegidas[i][2] or 0.0)
+            libres = restar_tramos(buenos, [(a - TROZO_SEPARA_S, b + TROZO_SEPARA_S) for a, b in puestos])
+            cands = [a + paso * k for a, b in libres if b - a >= dur for k in range(int((b - a - dur) / paso) + 1)]
+            if cands:
+                ini = min(cands, key=lambda x: abs(x - ini))
+            nuevo[i] = ini
+            puestos.append((ini, ini + dur))
+        despues = [(nuevo[i], nuevo[i] + float(elegidas[i][2] or 0.0)) for i in idx]
+        if pisado(despues) + 1e-6 >= pisado(antes):
+            continue                                 # no mejora: como estaba
+        for i in idx:
+            if abs(nuevo[i] - float(elegidas[i][1] or 0.0)) > 0.05:
+                elegidas[i] = (elegidas[i][0], nuevo[i], elegidas[i][2])
+                movidos += 1
+    # (12-dic, VISTO en PLANTILLA 4: la 007 en 0,3-5,1 s con sus tramos buenos en 2,5-9,0 —su nombre: «RECORTAR 0-2 S»)
+    # juntar cortes de la misma toma o el corte de ida y vuelta alargan un plano sin mirar los BORDES malos de su toma
+    # (arranque malo, final malo, acomodando la cámara): se corre hacia dentro si cabe sin pisar otro plano de la toma.
+    # Solo los bordes: dentro, la fiesta de noche usa a propósito un criterio más suelto (_tramos_vivo).
+    for ruta, idx in por_ruta.items():
+        it = elegidas[idx[0]][0]
+        try:
+            buenos = plan.utiles(it)
+        except Exception:
+            continue
+        if not buenos:
+            continue
+        lo, hi = buenos[0][0], buenos[-1][1]
+        for i in idx:
+            ini, dur = float(elegidas[i][1] or 0.0), float(elegidas[i][2] or 0.0)
+            if hi - lo < dur or (ini >= lo - 0.1 and ini + dur <= hi + 0.1):
+                continue
+            x = min(max(ini, lo), hi - dur)
+            otros = [(float(elegidas[j][1] or 0.0), float(elegidas[j][1] or 0.0) + float(elegidas[j][2] or 0.0))
+                     for j in idx if j != i]
+            if all(min(b, x + dur) - max(a, x) <= TROZO_PISA_S for a, b in otros):
+                elegidas[i] = (elegidas[i][0], x, elegidas[i][2])
+                bordes += 1
+    return movidos, bordes
+
+
+def restar_tramos(tramos, quitar):
+    """[(a, b)] menos [(a, b)]: lo que queda de los tramos sin lo que se quita."""
+    out = list(tramos)
+    for q0, q1 in quitar:
+        nuevo = []
+        for a, b in out:
+            if q1 <= a or q0 >= b:
+                nuevo.append((a, b))
+                continue
+            if q0 > a:
+                nuevo.append((a, q0))
+            if q1 < b:
+                nuevo.append((q1, b))
+        out = nuevo
+    return out
 
 
 # ------------------------------------------------------------------------------- EL MOVIMIENTO DE LA REFERENCIA
