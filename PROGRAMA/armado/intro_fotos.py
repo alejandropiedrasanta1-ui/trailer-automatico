@@ -34,7 +34,7 @@ PISTA = "INTRO FOTOS"
 PISTA_SFX = "INTRO SFX"
 SFX_COLA_S = 2.6                       # lo que suena el SFX después del impacto (con 40 cuadros = lo que dura la rampa)
 DESTELLO_F = 12                        # cuadros del destello blanco con que entra el video
-VERSION = 1                            # al cambiar una animación, sube: rehace los clips guardados
+VERSION = 3                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA)
 
 ESTILOS = {
     "rafaga": {"nombre": "Ráfaga", "cuadros": 40, "corto": "Disparos de cámara",
@@ -63,7 +63,14 @@ _CORTES = {"rafaga": [9, 7, 6, 5, 4, 4, 3, 2]}
 
 
 def es(clave):
-    return str(clave or "").lower() in ESTILOS
+    """Una intro de composición («Ver más»). Las de Ajustes (BASE: Zoom…) no: build_trailers las hace con Fusion."""
+    c = str(clave or "").lower()
+    return c in ESTILOS and not ESTILOS[c].get("base")
+
+
+def es_base(clave):
+    """(11-dic) Una de las 7 de Ajustes (Zoom, Destello, B/N…): en las plantillas horizontales también va como clip."""
+    return str(clave or "").lower() in BASE
 
 
 def nombre(clave):
@@ -84,8 +91,14 @@ _INICIOS = {"rafaga": [0, 9, 16, 22, 27, 31, 35, 38], "polaroids": [9 * k for k 
             "abanico": [8 * k for k in range(8)], "vuelo": [10 * k for k in range(8)]}
 # Si la primera foto dura mucho más que las otras (la apertura con el título): «antes» = la animación espera quieta y
 # arranca a su paso justo antes de la segunda; «despues» = arranca ya y espera con la primera foto puesta.
-_ESPERA = {"polaroids": "antes", "mosaico": "antes", "abanico": "antes", "tira": "antes",
+# (11-dic, VISTO en Horizontal 1 y 2 —primer hueco de 2,4/3,0 s—: con «antes» Polaroids, Mosaico y Abanico abrían
+# con ~2 s de mesa o fondo vacío y solo el título; Polaroids casi negro) ahora la primera foto entra ya
+_ESPERA = {"polaroids": "despues", "mosaico": "despues", "abanico": "despues", "tira": "antes",
            "rafaga": "despues", "glitch": "despues", "giro": "despues", "vuelo": "despues", "muro": "despues"}
+# (12-dic, MEDIDO en Horizontal 1 y 2: la polaroid pegaba en la mesa ~0,8 s después del golpe de la música) cuadros de
+# la animación entre que una foto EMPIEZA a entrar (_INICIOS) y su golpe —el impacto que ya marcan sus SFX en
+# _sonidos—: _nudos pone ese golpe en el borde del hueco. Las que no están pegan al empezar (Ráfaga, Tira, Glitch, Luz).
+_LLEGA = {"polaroids": 4.0, "mosaico": 5.0, "abanico": 4.0, "giro": 1.8, "vuelo": 5.5}
 
 
 def _nudos(clave, n, marcas=None):
@@ -98,6 +111,18 @@ def _nudos(clave, n, marcas=None):
     ani = [float(a) for a in _INICIOS[clave]] + [N]
     pasos = sorted(b - a for a, b in zip(sal[1:-1], sal[2:]))
     med = pasos[len(pasos) // 2] if pasos else 0.0
+    ll = float(_LLEGA.get(clave) or 0)
+    if ll > 0 and med > 0:
+        # (12-dic) el GOLPE de cada foto (aterriza, se asienta, el giro a medias) cae en el borde de su hueco, que es
+        # el golpe de la música; la entrada pasa al final del hueco anterior. La primera foto entra desde el cuadro 0 a
+        # su paso, espera quieta y la segunda entra a su paso para pegar en el borde 1.
+        paso_a = sorted(b - a for a, b in zip(ani[1:-2], ani[2:-1]))[3]
+        r = med / paso_a                                 # cuadros del clip por cuadro de la animación
+        golpe = [0.0] + [a + ll for a in ani[1:-1]] + [N]
+        a1, b1 = sal[0] + ll * r, sal[1] - ll * r
+        if b1 - a1 > 2:
+            return [sal[0], a1, b1] + sal[1:], [0.0, ll, ani[1]] + golpe[1:]
+        return sal, golpe
     espera = _ESPERA.get(clave)
     if espera and med > 0 and sal[1] - sal[0] > 1.5 * med:
         if espera == "antes":
@@ -659,8 +684,71 @@ def _vuelo(L, fotos):
     return dict(N=N, cuadro=cuadro, S=10, obt=0.6, vin=0.3)
 
 
+def _de_siempre(clave):
+    """(11-dic, la persona: «la intro que escoja reemplaza la intro de las plantillas horizontales») Las 7 intros de
+    Ajustes (BASE: Zoom, Destello, B/N…) como clip, para las plantillas horizontales (Horizontal 1 y 2): en los
+    videos del programa las hace build_trailers con Fusion (zoom_rapido, _intro_comp); aquí, lo mismo dibujado. Cada
+    foto ocupa su hueco entero (sin _ESPERA): la primera, la larga del título, se mueve despacio todo su hueco."""
+    cor = list(_CORTES[clave])
+    ini = [sum(cor[:k]) for k in range(9)]
+
+    def hacer(L, fotos):
+        cv2, np = L.cv2, L.np
+        fs = [L.cubrir(f, W, H, nitidez=0.45) for f in fotos]
+        if clave == "byn":
+            fs = [np.repeat(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)[..., None], 3, axis=2) * 1.06 - 0.03 for f in fs]
+        if clave == "destello":
+            yy, xx = np.mgrid[0:H // 6, 0:W // 6].astype(np.float32)
+            diag = xx / (W // 6) + 0.35 * yy / (H // 6)         # la luz que cruza, en diagonal (en chico: es suave)
+            oro = np.array([0.55, 0.82, 1.0], np.float32)       # BGR: dorado cálido
+        N = float(sum(cor))
+
+        def donde(f):
+            i = min(7, max(0, int(np.searchsorted(ini, f, side="right") - 1)))
+            g = f - ini[i]
+            return i, g, c01(g / float(cor[i]))
+
+        def cuadro(f):
+            i, g, u = donde(f)
+            if clave == "zoom":                                  # se aleja parejo hasta su tamaño (zoom_rapido)
+                s = 1 + min(0.315, 0.045 * cor[i]) * (1 - u)
+                img = L.afin(fs[i], W / 2, H / 2, s)
+            elif clave == "destello":                            # se aleja suave de 1,09 y un destello en cada corte
+                img = L.afin(fs[i], W / 2, H / 2, 1.0 + 0.09 * (1 - eo(u)))
+                img = img + oro * (0.55 * math.exp(-g / 1.6))
+                p = -0.35 + 1.75 * f / N
+                luz = cv2.resize(0.30 * np.exp(-((diag - p) ** 2) / 0.012), (W, H), interpolation=cv2.INTER_LINEAR)
+                img = 1 - (1 - np.clip(img, 0, 1)) * (1 - luz[..., None] * oro)
+            elif clave == "byn":                                 # blanco y negro con golpe de zoom
+                img = L.afin(fs[i], W / 2, H / 2, 1.0 + 0.10 * (1 - eo(g / 2.5)))
+                img = img + 0.22 * math.exp(-g / 1.0)
+            else:                                                # rampa, acelera, frena, latido: empuje y latido
+                fuerza = {"acelera": 0.03 + 0.01 * i, "frena": 0.10 - 0.01 * i}.get(clave, 0.06)
+                img = L.afin(fs[i], W / 2, H / 2, 1.0 + fuerza * eio(u))
+                late = (0.26 if i % 2 == 0 else 0.10) if clave == "latido" else 0.16
+                img = img * (1 + late * math.exp(-g / 1.2))
+            return img + 0.45 * c01((f - (N - 4)) / 4.0) ** 2       # se aclara hacia el destello de entrada
+
+        out = dict(N=N, cuadro=cuadro, S=4 if clave == "zoom" else 2, obt=0.5,
+                   grano=0.03 if clave == "byn" else 0.008, vin=0.25)
+        return out
+    return hacer
+
+
+# Las de Ajustes (build_trailers.INTROS: el ritmo natural de sus 8 fotos, en cuadros a 24 c/s). NO entran en ORDEN ni
+# en es(): «Ver más» y build_trailers siguen solo con las de composición; es_base() las deja en las plantillas.
+BASE = {"zoom": ("Zoom", [7, 6, 5, 5, 5, 4, 4, 4]), "destello": ("Destello", [7, 6, 5, 5, 5, 4, 4, 4]),
+        "byn": ("B/N a color", [9, 7, 6, 5, 4, 4, 3, 2]), "rampa": ("Rampa", [5] * 8),
+        "acelera": ("Acelera", [9, 7, 6, 5, 4, 4, 3, 2]), "frena": ("Frena", [2, 3, 4, 4, 5, 6, 7, 9]),
+        "latido": ("Latido", [7, 3, 7, 3, 7, 3, 7, 3])}
+for _c, (_n, _r) in BASE.items():
+    _CORTES[_c] = list(_r)
+    _INICIOS[_c] = [sum(_r[:k]) for k in range(8)]
+    ESTILOS.setdefault(_c, {"nombre": _n, "cuadros": sum(_r), "corto": _n, "texto": "", "base": True})
+
 _HACER = {"rafaga": _rafaga, "polaroids": _polaroids, "tira": _tira, "mosaico": _mosaico, "muro": _muro, "luz": _luz,
           "glitch": _glitch, "giro": _giro, "abanico": _abanico, "vuelo": _vuelo}
+_HACER.update({c: _de_siempre(c) for c in BASE})
 
 
 # ------------------------------------------------------------------ los sonidos de cada una
@@ -668,6 +756,27 @@ def _sonidos(clave):
     """[(sonido del banco, cuadro de la animación, dB, «pico»|«inicio» = qué parte cae en ese cuadro, tope en s)]."""
     N = ESTILOS[clave]["cuadros"]
     P, I = "pico", "inicio"
+    if clave in BASE:
+        # (11-dic) las de Ajustes en una plantilla: un toque en cada corte (que cae en el golpe de SU hueco) y el
+        # impacto al entrar el video. La Zoom, con su riser de siempre (XV_RAMPA_ZOOM: el riser con licencia y el
+        # impacto); las XV_RAMPA* no, porque traen los latidos de SU ritmo y en la plantilla manda el de la canción.
+        # XV_PASO y XV_GOLPE son del programa (recursos/sfx): suenan aunque falte la biblioteca
+        ini = _INICIOS[clave]
+        hay = banco()
+        if clave == "zoom":
+            s = [("Pro Small whoosh 2", ini[k], -18, P, 0.5) for k in range(1, 8)]
+            if "XV_RAMPA_ZOOM" in hay:
+                return s + [("XV_RAMPA_ZOOM", N, -4, P, None)]
+            return s + [("Pro Riser Short 02", N, -11, P, None), ("XV_GOLPE", N, -6, I, None)]
+        if clave == "destello":
+            s = [("XV_BRILLO", ini[k], -15, I, 0.8) for k in range(8)]
+            return s + [("Light Up", N, -12, P, None), ("XV_GOLPE", N, -7, I, None)]
+        if clave == "byn":
+            s = [("Electronic Shutter", ini[k], -14, I, 0.5) for k in range(8)]
+            s += [("XV_PASO", ini[k], -16, I, 0.5) for k in range(8)] if "Electronic Shutter" not in hay else []
+            return s + [("Reverse Wind Riser", N, -10, P, None), ("XV_GOLPE", N, -6, I, None)]
+        s = [("XV_PASO", ini[k], -13 if (clave != "latido" or k % 2 == 0) else -18, I, 0.5) for k in range(8)]
+        return s + [("Pro Riser Short 02", N, -12, P, None), ("XV_GOLPE", N, -6, I, None)]
     if clave == "rafaga":
         ini, clics = [0, 9, 16, 22, 27, 31, 35, 38], ["CAMARA (16)", "CAMARA (17)", "CAMARA (13)", "CAMARA (20)"]
         s = [(clics[i % 4], ini[i], -9, P, None) for i in range(8)]
@@ -676,8 +785,10 @@ def _sonidos(clave):
     if clave == "polaroids":
         s = []
         for k in range(8):
-            s.append(("Pro Cloth whoosh" if k % 2 == 0 else "Pro Cloth whoosh 2", 6 + k * 9.0 - 1, -12, P, None))
-            s.append(("Pro Wooden Table Impact", 6 + k * 9.0, -15, I, None))
+            # (12-dic) el golpe en la mesa a 4 (la caída va suavizada: a 4 ya está quieta; a 6, estirada en una
+            # plantilla, sonaba ~0,25 s tarde)
+            s.append(("Pro Cloth whoosh" if k % 2 == 0 else "Pro Cloth whoosh 2", 4 + k * 9.0 - 1, -12, P, None))
+            s.append(("Pro Wooden Table Impact", 4 + k * 9.0, -15, I, None))
         return s + [("Pro Whoosh Slow 02", N, -12, P, None), ("XV_BRILLO", N, -9, I, None),
                     ("Pro Hit Drum Reverb 01", N, -9, I, None)]
     if clave == "tira":
@@ -693,7 +804,8 @@ def _sonidos(clave):
         for j in range(8):
             s.append(("Pro Punch whoosh" if j % 2 == 0 else "Pro Small whoosh 2", 5 + j * 7.5 - 1, -11, P, None))
             s.append(("Pro Rock Impact Slam Medium", 5 + j * 7.5, -15, I, None))
-        return s + [("Pro Riser 2", N, -11, P, None), ("Whoosh 5", N, -9, P, None), ("Bass Hit 9", N, -5, I, None)]
+        # (11-dic) el Bass Hit por su pico: alineado por el inicio pegaba 0,18 s después de entrar el video
+        return s + [("Pro Riser 2", N, -11, P, None), ("Whoosh 5", N, -9, P, None), ("Bass Hit 9", N, -5, P, None)]
     if clave == "muro":
         s = [("Whoosh 8" if k % 2 == 0 else "Swipe", k * 20.0 + 2, -12, P, 0.9) for k in range(4)]
         return s + [("Riser 5", N, -9, P, None), ("Zoom", N, -9, P, None), ("Hit 3", N, -5, I, None)]
@@ -726,13 +838,36 @@ def _sonidos(clave):
 
 # ------------------------------------------------------------------ video
 def _ffmpeg_video(salida, fps):
-    """ffmpeg que recibe cuadros BGR por la tubería y escribe un MP4 H.264 en Rec.709 (lo que DaVinci espera)."""
-    return subprocess.Popen(
+    """ffmpeg que recibe cuadros BGR por la tubería y escribe un MP4 H.264 en Rec.709 (lo que DaVinci espera).
+    (11-dic, la persona: «las intros de las fotos no se están aplicando a las plantillas horizontales») stdout y stderr
+    PROPIOS, nunca heredados: en el .exe, mediapipe (gestos.py) deja inservible el stderr del proceso del armado y el
+    Popen fallaba con «[WinError 50] Solicitud no compatible» (VISTO 10-dic: la intro elegida no salía ni en los
+    horizontales de build_trailers ni en las plantillas). Lo que diga ffmpeg queda en ff.errores para el aviso."""
+    import tempfile
+    errores = tempfile.TemporaryFile()
+    ff = subprocess.Popen(
         ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "%dx%d" % (W, H),
          "-r", str(fps), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
          "-c:v", "libx264", "-preset", "fast", "-crf", "13", "-threads", "6", "-colorspace", "bt709",
          "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", "-an", salida],
-        stdin=subprocess.PIPE, creationflags=rutas.SIN_VENTANA)
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errores, creationflags=rutas.SIN_VENTANA)
+    ff.errores = errores
+    return ff
+
+
+def _dijo_ffmpeg(ff):
+    """Lo último que escribió ffmpeg en su stderr (una línea, para el aviso) y cierra el archivo."""
+    try:
+        ff.errores.seek(0)
+        t = ff.errores.read().decode("utf-8", "replace").strip().splitlines()
+        return t[-1][:200] if t else ""
+    except Exception:
+        return ""
+    finally:
+        try:
+            ff.errores.close()
+        except Exception:
+            pass
 
 
 def _fotos8(L, rutas_fotos):
@@ -944,7 +1079,8 @@ def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas
                 avance(j, n)
         ff.stdin.close()
         if ff.wait() != 0:
-            raise RuntimeError("ffmpeg no pudo escribir el clip de la intro")
+            dijo = _dijo_ffmpeg(ff)
+            raise RuntimeError("ffmpeg no pudo escribir el clip de la intro" + (": " + dijo if dijo else ""))
     except Exception:
         try:
             ff.kill()
@@ -953,6 +1089,8 @@ def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas
         if os.path.exists(tmp):
             os.remove(tmp)
         raise
+    finally:
+        _dijo_ffmpeg(ff)                          # cierra el archivo de sus errores
     os.replace(tmp, salida)
     return n
 
@@ -966,8 +1104,9 @@ def render_destello(salida, fps=24):
         v = 0.92 * math.exp(-g * (24.0 / fps) / 2.4) * (1.0 - g / float(DESTELLO_F)) ** 0.5
         ff.stdin.write(np.full((H, W, 3), int(round(255 * v)), np.uint8).tobytes())
     ff.stdin.close()
-    if ff.wait() != 0:
-        raise RuntimeError("ffmpeg no pudo escribir el destello")
+    rc, dijo = ff.wait(), _dijo_ffmpeg(ff)
+    if rc != 0:
+        raise RuntimeError("ffmpeg no pudo escribir el destello" + (": " + dijo if dijo else ""))
     os.replace(tmp, salida)
 
 

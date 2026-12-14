@@ -165,6 +165,10 @@ def una_plantilla(nombre):
             nombre, len(elegidas), len(usos), " · vertical" if vertical else "", time.time() - t0)
         return nombre, errores, avisos, linea
     except Exception as ex:
+        if "no hay tomas verticales" in str(ex):
+            # (12-dic) el evento no trae ningún video vertical: no es un fallo del programa (al armar se salta con su
+            # porqué: motor.armar_plantillas_ref), pero tampoco hay con qué probarla
+            return nombre, [], avisos + ["el evento no tiene videos verticales: no se puede probar (al armar se salta)"], ""
         import traceback
         donde = traceback.extract_tb(ex.__traceback__)[-1]
         return nombre, ["revienta: %s: %s (%s:%d)" % (type(ex).__name__, str(ex)[:120], os.path.basename(donde.filename),

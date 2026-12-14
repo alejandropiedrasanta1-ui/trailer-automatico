@@ -5046,6 +5046,14 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
     except Exception as ex:
         log("Aviso: nombres de las plantillas sin contar (%s)" % ex)
     etiquetas = []
+    # (12-dic, VISTO con probar_en_seco en la boda del 27-nov: 87 videos, ninguno vertical) una plantilla vertical solo
+    # se arma con tomas verticales (armar_ref.solo_vertical): sin ninguna, se salta con su porqué en vez de reventar en
+    # armar_ref y, si eran todas, acabar en «DaVinci se cerró armando las plantillas»
+    try:
+        sin_verticales = not any(armar_ref.solo_vertical(i) for i in (analisis or {}).get("items") or [])
+    except Exception:
+        sin_verticales = False
+    saltadas = set()
     usar_proyecto_evento(evento)             # (1.9.39) en el proyecto del evento, con las versiones
     with CANDADO:
         r = conectar_resolve(log)
@@ -5053,6 +5061,11 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
         for n in elegidas:
             if n not in infos:
                 log("AVISO: la plantilla «%s» ya no está; se salta." % n)
+                continue
+            if sin_verticales and (infos.get(n) or {}).get("vertical", True):
+                log("AVISO: «%s» es vertical y este evento no tiene ningún video vertical (las verticales solo usan "
+                    "tomas verticales): se salta." % n)
+                saltadas.add(n)
                 continue
             if (hechas or {}).get(n):            # (1.9.40) armada antes del corte: ya esta en el proyecto
                 log("La plantilla «%s» ya estaba armada antes del corte." % n)
@@ -5100,7 +5113,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                     continue
                 log("AVISO: no se pudo armar la plantilla «%s» (%s)" % (n, ex))
                 break
-    if not etiquetas and any(n in infos for n in elegidas):
+    if not etiquetas and any(n in infos and n not in saltadas for n in elegidas):
         # (1.9.46) antes salia «Terminado: 0 de 0 videos» como si nada: que se vea que fallo (y se puede continuar)
         raise RuntimeError("DaVinci se cerró armando las plantillas y no salió ninguna. Vuelve a pulsar ▶: sigue "
                            "donde se quedó.")

@@ -84,6 +84,17 @@ def _mp():
         return mp
     except Exception:
         return None
+    finally:
+        _curar_salidas()                      # aunque la carga falle a medias: ya rompió el stderr
+
+
+def _curar_salidas():
+    """(11-dic) Cargar mediapipe en el .exe deja inservible el stderr del proceso y todo ffmpeg que lo herede falla con
+    «[WinError 50] Solicitud no compatible» (la intro de fotos no salía en los horizontales): rutas.curar_salidas."""
+    try:
+        rutas.curar_salidas()
+    except Exception:
+        pass
 
 
 def _detector():
@@ -98,6 +109,7 @@ def _detector():
                                               output_face_blendshapes=True,
                                               output_facial_transformation_matrixes=True)
             _det[hilo] = (mp, vision.FaceLandmarker.create_from_options(op))
+            _curar_salidas()                  # (11-dic) por si crearlo también toca el stderr
         return _det[hilo]
 
 

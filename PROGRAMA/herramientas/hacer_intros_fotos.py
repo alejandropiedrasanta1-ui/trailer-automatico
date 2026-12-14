@@ -164,7 +164,9 @@ if __name__ == "__main__":
     claves = [a for a in args if a in IF.ESTILOS or a == "zoom"] or ["zoom"] + IF.ORDEN
     if "--hoja" in args:                             # --hoja <carpeta> [claves] [cuadros]
         k = args.index("--hoja")
-        print(hoja(args[k + 1], [c for c in claves if c != "zoom"], next((int(a) for a in args[k + 2:] if a.isdigit()), 0)))
+        # (11-dic) la Zoom y las otras de Ajustes también, si se piden: en las plantillas horizontales van como clip
+        print(hoja(args[k + 1], [c for c in claves if c != "zoom" or "zoom" in args],
+                   next((int(a) for a in args[k + 2:] if a.isdigit()), 0)))
     elif "--tiempos" in args:
         with tempfile.TemporaryDirectory() as tmp:
             for c in [x for x in claves if x != "zoom"]:

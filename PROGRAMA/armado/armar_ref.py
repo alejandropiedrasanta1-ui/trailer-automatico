@@ -2548,15 +2548,23 @@ VELO_TITULO_PLANTILLA = 0.18           # (1.9.10) velo oscuro detrás del títul
 FOTO_HUECO_S = (1.0, 3.6)              # (1.9.10) una foto va en un hueco de este largo (más corto no se ve; más largo aburre)
 
 
-def _fotos_buenas(plan, vertical):
+def _es_captura(ruta):
+    """Una captura que el programa sacó de un video para la intro (motor.capturas_intro), no una foto del evento."""
+    return os.path.basename(ruta).upper().startswith("CAPTURA") or \
+        os.path.normcase(os.path.abspath(rutas.CAPTURAS)) in os.path.normcase(os.path.abspath(ruta))
+
+
+def _fotos_buenas(plan, vertical, capturas=False):
     """Las fotos del evento que valen para una plantilla (nítidas, bien expuestas, no capturas del video), las de la
-    persona festejada primero. En 9:16 solo verticales."""
-    fotos = [f for f in getattr(plan, "fotos", None) or [] if f.get("ruta") and f.get("nitidez") is not None
-             and f.get("quemado", 0.0) < 0.08 and 0.22 <= f.get("brillo", 0.5) <= 0.62
+    persona festejada primero. En 9:16 solo verticales. capturas=True: SOLO las capturas del video, con las mismas
+    exigencias (para la intro de un evento sin fotos: _fotos_intro)."""
+    # (las capturas ya son los mejores cuadros de sus tomas —motor.capturas_intro— y a veces no traen medidas)
+    fotos = [f for f in getattr(plan, "fotos", None) or [] if f.get("ruta")
+             and (f.get("nitidez") is not None or capturas)
+             and (f.get("quemado") or 0.0) < 0.08 and 0.22 <= (f.get("brillo") or 0.5) <= 0.62
              and (f.get("ia") or {}).get("util") is not False
              and (not vertical or not f.get("horizontal", True))
-             and not os.path.basename(f["ruta"]).upper().startswith("CAPTURA")
-             and os.path.normcase(os.path.abspath(rutas.CAPTURAS)) not in os.path.normcase(os.path.abspath(f["ruta"]))]
+             and _es_captura(f["ruta"]) == bool(capturas)]
     fotos.sort(key=lambda f: (-(bool(f.get("prota")) and len(f.get("caras") or []) <= 3), -bool(f.get("prota")),
                               -float(f.get("nitidez") or 0)))
     return fotos
@@ -2883,6 +2891,11 @@ def _fotos_intro(plan, huecos, vertical):
         return {}
     usadas = _VARIEDAD.setdefault("fotos", set())
     buenas = _fotos_buenas(plan, vertical)
+    if len(buenas) < len(sitios) and not vertical:
+        # (11-dic, la persona: «la intro que escoja reemplaza la intro de las plantillas horizontales»; VISTO: la boda
+        # del 5-dic, 43 videos y ningún JPG) sin fotos, la intro sale de las CAPTURAS del video, como en los videos
+        # del programa (motor.capturas_intro); antes esos huecos se llenaban con tomas y la intro elegida no salía
+        buenas = buenas + _fotos_buenas(plan, vertical, capturas=True)
     libres = [f for f in buenas if f["ruta"] not in usadas][:len(sitios)]
     # (8-dic, PLANTILLA 5) con dos horizontales automáticas en el mismo armado, la segunda se quedaba sin fotos para su
     # intro (la primera gastó las mejores): se completa con las que ya salieron en OTRO video. Dentro de un video
@@ -4081,8 +4094,10 @@ def _intro_composicion(info, fotos_en, derecha, fps, log, texto=None):
         return None
     import intro_fotos
     import motor
-    clave = str(os.environ.get("TRAILER_INTRO") or motor.leer_estado().get("intro_tipo") or "").lower()
-    if not intro_fotos.es(clave):
+    # (11-dic, la persona: «la intro que escoja reemplaza la intro de las plantillas horizontales») también las de
+    # Ajustes (Zoom, la de fábrica, Destello, B/N…: intro_fotos.es_base); antes con ellas iban las fotos sueltas
+    clave = str(os.environ.get("TRAILER_INTRO") or motor.leer_estado().get("intro_tipo") or "zoom").lower()
+    if not (intro_fotos.es(clave) or intro_fotos.es_base(clave)):
         return None
     planos = info.get("planos") or []
     sitios = [k for k, h in enumerate(planos) if h.get("foto_intro")]

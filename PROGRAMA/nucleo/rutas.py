@@ -930,6 +930,45 @@ if ES_WIN and os.environ.get("TRAILER_PRIORIDAD") != "0":
 #                                                    un hijo NO hereda la prioridad alta del programa (liberar.prioridad)
 
 
+def curar_salidas():
+    """(11-dic, la persona: «las intros de las fotos no se están aplicando a las plantillas horizontales») En el .exe,
+    cargar mediapipe (analisis/gestos.py) deja inservible el stderr del proceso del armado: el número sigue ahí pero
+    Windows ya no lo deja duplicar, y todo subprocess.Popen que herede stderr falla con «[WinError 50] Solicitud no
+    compatible» (VISTO: la intro de composición, en build_trailers y en las plantillas, 10-dic). Las salidas estándar
+    que ya no se dejan duplicar vuelven a apuntar a NUL. Devuelve cuántas se curaron (0 fuera de Windows)."""
+    if not ES_WIN:
+        return 0
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetStdHandle.restype = wintypes.HANDLE
+    k.GetStdHandle.argtypes = [wintypes.DWORD]
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.DuplicateHandle.restype = wintypes.BOOL
+    k.DuplicateHandle.argtypes = [wintypes.HANDLE, wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.HANDLE),
+                                  wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                              wintypes.DWORD, wintypes.HANDLE]
+    k.SetStdHandle.restype = wintypes.BOOL
+    k.SetStdHandle.argtypes = [wintypes.DWORD, wintypes.HANDLE]
+    invalido = ctypes.c_void_p(-1).value
+    yo, n = k.GetCurrentProcess(), 0
+    for cual in (-10, -11, -12):                   # entrada, salida y errores
+        h = k.GetStdHandle(cual & 0xFFFFFFFF)
+        if not h or h == invalido:                 # sin salida: subprocess ya hace su propia tubería
+            continue
+        copia = wintypes.HANDLE()
+        if k.DuplicateHandle(yo, h, yo, ctypes.byref(copia), 0, False, 2):     # DUPLICATE_SAME_ACCESS
+            k.CloseHandle(copia)
+            continue
+        nul = k.CreateFileW("NUL", 0xC0000000, 3, None, 3, 0, None)      # leer y escribir, compartido, OPEN_EXISTING
+        if nul and nul != invalido and k.SetStdHandle(cual & 0xFFFFFFFF, nul):
+            n += 1
+    return n
+
+
 def fuentes():
     """(1.5.7) Donde esta el material del evento: las carpetas soltadas, DONDE ESTAN (no se copian; sus archivos se
     renombran en su sitio) y las capturas de la intro. Las carpetas viven en el estado («carpetas»)."""

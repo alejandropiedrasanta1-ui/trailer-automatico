@@ -311,7 +311,10 @@ def armar(versiones=None, vertical=None, render=None):
         if versiones is not None and vertical is not None and not versiones and not vertical:
             # (8-dic) SOLO las plantillas elegidas, como en el popup «¿Qué videos salen?» con plantillas (vacio_ok):
             # con _marcar la ventana («siempre al menos una») volvía a marcar una duración
-            if not (getattr(v.plantillas, "marcadas", None) or []):
+            # (11-dic) también las HORIZONTALES elegidas (Horizontal 1-4): antes solo miraba las verticales
+            h = v._datos_modo_horizontal() if hasattr(v, "_datos_modo_horizontal") else {}
+            if not (getattr(v.plantillas, "marcadas", None) or []) and not (h.get("modo") in ("plantilla", "ambos")
+                                                                         and h.get("pl")):
                 return {"ok": False, "motivo": "sin duraciones hay que elegir plantillas antes (elegir_plantillas)"}
             for pills in (v.pills, v.pills_v):
                 for b in pills.values():

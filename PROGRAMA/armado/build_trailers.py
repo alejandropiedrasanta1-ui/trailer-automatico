@@ -5183,7 +5183,30 @@ def _lejos_en_el_dia(v, cerca):
 def _corte_de_baile(plan, fuentes, d_f, ultimas, cerca=None):
     """Un plano de d_f cuadros de baile: de la toma que baila que no esté entre las últimas, en un tramo útil (el
     criterio de los momentos en vivo: de noche con luces, la vista estricta casi no deja nada) sin lo ya usado,
-    centrado en un segundo de baile. Las tomas se turnan (la menos usada primero). Pieza o None."""
+    centrado en un segundo de baile. Las tomas se turnan (la menos usada primero). Pieza o None.
+    (12-dic) Primero un trozo SIN cuadros que la IA marcó malos (_sin_malos_fiesta); si no hay ninguno, como antes."""
+    return (_corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, True)
+            or _corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, False))
+
+
+def _limpio_fiesta(plan, v, x, l, a, b, t, tope=None):
+    """(12-dic) x si el trozo [x, x+l] está limpio; si no, el inicio limpio dentro de [a, b] más cercano al segundo de
+    baile t (a `tope` s como mucho; por defecto 3 s o el largo del plano, como el corte); None si no hay."""
+    tope = max(3.0, l) if tope is None else tope
+    malos = [float(m[0]) for m in ((v.get("ia") or {}).get("instantes") or [])
+             if len(m) > 2 and plan.malo_ia(v, m, v.get("tipo") == "dron")]
+    if not any(x - 0.5 <= s <= x + l + 0.5 for s in malos):
+        return x
+    pasos = [a + 0.5 * k for k in range(int(max(0.0, b - l - a) / 0.5) + 1)]
+    for y in sorted(pasos, key=lambda y: abs((y + l / 2.0) - t)):
+        if abs((y + l / 2.0) - t) > tope:
+            break
+        if not any(y - 0.5 <= s <= y + l + 0.5 for s in malos):
+            return y
+    return None
+
+
+def _corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, limpio):
     l = d_f / float(plan.fps)
     fuentes = _cerca_en_el_dia(fuentes, cerca)       # el orden se queda: entre las igual de usadas, la más cercana
     for v, ts in sorted(fuentes, key=lambda x: (_lejos_en_el_dia(x[0], cerca), plan.usos.get(x[0]["ruta"], 0))):
@@ -5196,6 +5219,10 @@ def _corte_de_baile(plan, fuentes, d_f, ultimas, cerca=None):
                     continue
                 x = max(a, min(t - l / 2.0, b - l))
                 if a - 1e-6 <= x and x + l <= b + 1e-6 and abs((x + l / 2.0) - t) <= max(3.0, l):
+                    if limpio:
+                        x = _limpio_fiesta(plan, v, x, l, a, b, t)
+                        if x is None:
+                            continue
                     p = plan._pieza(v, x, d_f)
                     p["fiesta_ritmo"] = True
                     return p
@@ -5209,6 +5236,10 @@ def _corte_de_baile(plan, fuentes, d_f, ultimas, cerca=None):
             if b - a >= l:
                 c = min(ts, key=lambda t: abs(t - (a + b) / 2.0))
                 x = max(a, min(c - l / 2.0, b - l))
+                if limpio:
+                    x = _limpio_fiesta(plan, v, x, l, a, b, c, tope=float("inf"))   # aquí vale cualquier parte
+                    if x is None:
+                        continue
                 p = plan._pieza(v, x, d_f)
                 p["fiesta_ritmo"] = True
                 return p
@@ -5239,6 +5270,24 @@ def _fiesta_crece(plan, p, mas_f, fps, nuevas):
     if j is not None:
         propias[j] = (a, a + p["dur_f"] / fps_f)
     return True
+
+
+def _sin_malos_fiesta(plan, v, a, b, largo, paso=0.5, margen=0.5):
+    """(12-dic, la persona: «que los videos sean mejor armados»; MEDIDO con nota_plan en la boda 27-nov: 4 de los 5
+    planos del 30 min con cuadros que la IA marcó malos —sin cabeza, al piso, de cabeza— eran trozos de la fiesta al
+    ritmo) El trozo de `largo` s de la toma v que empieza en `a` o más adelante (sin pasar de b) y no toca ningún
+    instante malo de la IA (Planificador.malo_ia; con el margen de nota_plan._malo). Sin uno limpio, `a` como antes."""
+    inst = [x for x in ((v.get("ia") or {}).get("instantes") or [])
+            if len(x) > 2 and plan.malo_ia(v, x, v.get("tipo") == "dron")]
+    if not inst or b - a < largo:
+        return a
+    ts = [float(x[0]) for x in inst]
+    x = a
+    while x + largo <= b + 1e-6:
+        if not any(x - margen <= t <= x + largo + margen for t in ts):
+            return x
+        x += paso
+    return a
 
 
 def _tapadas_fiesta(nuevas, con_tope=True):
@@ -5400,6 +5449,7 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
                     t += d
                     continue
             v, a, b = fuentes_v[i]
+            a = _sin_malos_fiesta(plan, v, a, b, l)
             q = plan._pieza(v, a, d, marcar=False)
             q["fiesta_ritmo"] = True
             nuevas.append(q)
@@ -9202,13 +9252,20 @@ TEXTOS_FIJOS = [("MIS XV AÑOS", "titulo_largo"), ("MIS XV", "titulo"), ("UN SUE
                 ("TE ELIJO", "intro")]
 
 
-def textos_plantilla(tl, perfil):
+def _junto(s):
+    return "".join(ch for ch in str(s or "").upper() if ch.isalnum())
+
+
+def textos_plantilla(tl, perfil, ya_dicho=None):
     """Cambia los textos fijos de la plantilla (titulo grande 'MIS XV', frase de la intro) por los del
-    tipo de evento. Solo en la timeline del evento: la plantilla no se toca."""
+    tipo de evento. Solo en la timeline del evento: la plantilla no se toca.
+    ya_dicho: (12-dic, VISTO en el de 15 min con «Polaroids»: «Nuestra boda» en la intro y «NUESTRA BODA» 3 s después)
+    el título que ya dijo el caption de la intro de composición: el título grande que diría lo mismo se apaga."""
     reemplazos = perfil.get("plantilla") or {}
     if not reemplazos:
         return 0
     n = 0
+    dicho = _junto(ya_dicho)
     for t in range(1, tl.GetTrackCount("video") + 1):
         if (tl.GetTrackName("video", t) or "").strip().upper() in (PISTA_VIDEOS, PISTA_FOTOS, PISTA_TEXTOS):
             continue
@@ -9235,6 +9292,14 @@ def textos_plantilla(tl, perfil):
                             if nuevo:
                                 herr.SetInput(iid, nuevo.upper() if actual.isupper() else nuevo)
                                 n += 1
+                                nj = _junto(nuevo)       # («Mis XV años» en la intro = «MIS XV» de la plantilla)
+                                if dicho and nj and clave in ("titulo", "titulo_largo") and (nj in dicho or dicho in nj):
+                                    try:
+                                        it.SetClipEnabled(False)
+                                        print("  El título «%s» ya lo dice la intro: el de la plantilla, apagado."
+                                              % nuevo)
+                                    except Exception:
+                                        pass
                             break
     return n
 
@@ -11128,6 +11193,8 @@ def main():
             except Exception:
                 txt_i = None
             info["intro_clip"] = hacer_intro_clip(puestos, fps, txt_i)
+            if info["intro_clip"] and txt_i and os.environ.get("TRAILER_INTRO_TEXTO") != "0":
+                info["intro_titulo"] = txt_i[0]          # (12-dic) para no repetirlo en el título grande
             if not info["intro_clip"]:
                 info["intro_zoom"] = zoom_rapido(puestos, "zoom")
         if INTRO_FUSION:                                # (1.9.0) la intro «Zoom» (Continuo): cada foto se aleja parejo
@@ -11161,7 +11228,7 @@ def main():
                           subtitulo=(perfil.get("frase") or "").replace("{nombre}", NOMBRE_XV).strip())
         fase("poniendo los títulos y textos")
         info["titulos"] = titulos(tl, ver, fps, fecha_txt, perfil, f.year)
-        info["textos_plantilla"] = textos_plantilla(tl, perfil)
+        info["textos_plantilla"] = textos_plantilla(tl, perfil, info.get("intro_titulo"))
         if VERTICAL:                                    # los titulos de la plantilla, enteros dentro del 9:16
             try:
                 info["titulos_vertical"] = titulos_a_vertical(tl)
