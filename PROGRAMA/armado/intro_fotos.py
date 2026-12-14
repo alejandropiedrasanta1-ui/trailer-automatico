@@ -1196,12 +1196,29 @@ def _huella(clave, rutas_fotos, fps, n, marcas=None, cola=0, texto=None):
     if texto and texto[0] and TEXTO:                 # otro nombre u otra línea = otro clip
         h.update(("|texto %s|%s|%s" % (TEXTO_VERSION, texto[0], texto[1])).encode("utf-8", "replace"))
     for r in rutas_fotos:
-        try:
-            st = os.stat(r)
-            h.update(("%s|%d|%d" % (os.path.normcase(r), st.st_size, int(st.st_mtime))).encode("utf-8", "replace"))
-        except OSError:
-            h.update(r.encode("utf-8", "replace"))
+        h.update(_foto_id(r).encode("utf-8", "replace"))
     return h.hexdigest()[:12]
+
+
+def _foto_id(r):
+    """(14-dic, VISTO: en el de 15 min el MISMO clip —igual hasta el byte— se hizo dos veces en un armado, 25-30 s cada
+    vez: una vez llegaba la foto original y otra su copia derecha de fotos_derechas, «<nombre>_<tamaño>.jpg», con otra
+    ruta y otra fecha) una foto = su nombre y su tamaño ORIGINALES, venga como venga; otra foto o una retocada = otro
+    tamaño = otro clip."""
+    base = os.path.splitext(os.path.basename(r))[0]
+    try:
+        import fotos_derechas
+        if os.path.normcase(os.path.abspath(fotos_derechas.CARPETA)) == os.path.normcase(
+                os.path.dirname(os.path.abspath(r))):
+            b, _, tam = base.rpartition("_")
+            if b and tam.isdigit():
+                return "%s|%s" % (b.lower(), tam)
+    except Exception:
+        pass
+    try:
+        return "%s|%d" % (base.lower(), os.path.getsize(r))
+    except OSError:
+        return os.path.normcase(r)
 
 
 def hacer(clave, rutas_fotos, fps=24, n=None, log=print, marcas=None, cola=0, texto=None):
