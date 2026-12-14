@@ -1125,10 +1125,43 @@ def aplicar_orden(zonas, clave, fps):
     return movidos
 
 
+def emo_suave(items):
+    """(mejora 44, «emoción con más de un cuadro») La emoción de las caras de cada 2 s (ia_tomas «emo», HSEmotion) pasa
+    por una mediana de 3: una mueca de un cuadro ya no cuenta como risa, y lo que dura 4 s o más queda igual. Se hace al
+    leer, sobre lo ya analizado (nada se vuelve a analizar), una sola vez por toma («emo_suave»)."""
+    if not _mejora(44):
+        return 0
+    n = 0
+    for it in items:
+        t = it.get("ia_tomas") if isinstance(it, dict) else None
+        if not isinstance(t, dict) or t.get("emo_suave"):
+            continue
+        e = [float(x or 0.0) for x in t.get("emo") or []]
+        if len(e) >= 3:
+            # en las puntas (2 valores) el menor: una mueca del primer o último cuadro tampoco cuenta
+            t["emo"] = [round(sorted(e[max(0, k - 1):k + 2])[(len(e[max(0, k - 1):k + 2]) - 1) // 2], 3)
+                        for k in range(len(e))]
+            n += 1
+        t["emo_suave"] = True
+    return n
+
+
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
 def decisiones(items):
     """(18-nov, «Qué entra al video» de Material) Lo que la persona decidio a mano manda sobre el analisis: las tomas
     de «No la uses» (estado tomas_no) quedan fuera y las de «Úsala de todos modos» (tomas_si) vuelven a entrar aunque
     el analisis las hubiera descartado enteras (sus tramos malos siguen sin usarse)."""
+    try:
+        emo_suave(items)
+    except Exception:
+        pass
     # (1.9.10, VISTO al probar una plantilla) un análisis guardado antes de la regla «plantilla ≠ material» aún trae
     # el video de una plantilla como toma: no entra en NINGÚN armado (tráilers y plantillas pasan por aquí)
     try:
@@ -7113,6 +7146,27 @@ def _tiembla(p, fps):
     return UMBRAL_TEMBLOR <= m <= TEMBLOR_ESTABILIZAR_MAX
 
 
+PAGINA_ESPERA_S = float(os.environ.get("TRAILER_PAGINA_ESPERA_S", 90))
+
+
+def _pagina(nombre, espera=None):
+    """(14-dic, VISTO 2 veces el 12-dic en la línea de 15 min: al pasar a la página Media con 161 planos recién cargados
+    con UltraNR, DaVinci dejó de contestar —su registro: «Main view page is changed»—, el vigía lo cerró a los 20 s y el
+    armado rehízo proyecto, media pool y metadatos: 6-7 min perdidos; cuando lo dejan, vuelve solo a los ~38 s) Cambia de
+    página dándole al vigía PAGINA_ESPERA_S sin contestar SOLO durante el cambio (lo demás sigue con sus 20 s)."""
+    import contextlib
+    try:
+        # el MISMO módulo que usa motor (import normal): con _modulo sería otra copia y sus secciones pisarían las del
+        # armado en secciones.json
+        import vigia_davinci
+        ctx = vigia_davinci.vigilar("cambiar a la página %s" % nombre, tope=None,
+                                    espera=PAGINA_ESPERA_S if espera is None else espera)
+    except Exception:
+        ctx = contextlib.nullcontext()
+    with ctx:
+        return resolve.OpenPage(nombre)
+
+
 def estabilizar(puestos, fps=24, limite_s=None):
     """(16-nov) Estabilizador PROPIO (estabilizar.py) en los planos que tiemblan: mide el movimiento del tramo, quita
     solo el temblor (los paneos quedan), acerca lo minimo (hasta estabilizar.ZOOM_MAX) y lo pone como un Transform de
@@ -7156,8 +7210,10 @@ def estabilizar(puestos, fps=24, limite_s=None):
     sin_visor = os.environ.get("TRAILER_FUSION_SIN_VISOR", "1") != "0" and any(medidas) and not DRY_RUN
     if sin_visor:
         try:
-            resolve.OpenPage("media")
-        except Exception:
+            _pagina("media")
+        except Exception as ex:
+            if type(ex).__name__ == "Trabado":
+                raise
             sin_visor = False
     try:
         for (p, x), c, vel in zip(orden, medidas, velocidades):
@@ -7172,7 +7228,7 @@ def estabilizar(puestos, fps=24, limite_s=None):
     finally:
         if sin_visor:
             try:
-                resolve.OpenPage("edit")
+                _pagina("edit")
             except Exception:
                 pass
     if n:
@@ -10110,11 +10166,14 @@ def organizar_pool(mp, root, evento, items):
                             mp.ImportMedia([{"FilePath": r} for r in faltan[j:j + 100]])
                 color = COLORES.get(mom, "Brown")
                 por_ruta = {os.path.normcase(a_davinci(i["ruta"])): i for i in grupo_sel}
+                # (14-dic) lo recién importado es el archivo de hoy: no hace falta mirar si es «otro con el mismo
+                # nombre» (abría cada foto con PIL y pedía 2-3 datos a DaVinci; en un proyecto desde cero, TODOS)
+                recien = {os.path.normcase(r) for r in faltan}
                 for c in dest.GetClipList() or []:
                     r = c.GetClipProperty("File Path")
                     if r:
                         i_r = por_ruta.get(os.path.normcase(r))
-                        if i_r is not None and _clip_viejo(c, r, i_r):
+                        if i_r is not None and os.path.normcase(r) not in recien and _clip_viejo(c, r, i_r):
                             # (30-nov, VISTO en la boda: «tiene fotos al revés») el nombre ahora es OTRO archivo
                             # (renombrado en su sitio): DaVinci seguia con la foto de antes y su tamaño. Se vuelve a leer
                             if c.ReplaceClip(r):
@@ -10162,13 +10221,22 @@ def metadatos_davinci(pool, items):
     except Exception:
         pass
     n = 0
-    for i in items:
+    usar = [i for i in items if pool.get(os.path.normcase(i["ruta"])) is not None and (i.get("ia") or i.get("momento"))]
+
+    def leer_uno(i):
+        try:
+            return mt.leer(i["ruta"])
+        except Exception:
+            return {}
+    # (14-dic, MEDIDO en la boda del 14-nov: leer lo escrito en el archivo 15-25 ms por clip, 885 clips ~13 s de uno en
+    # uno con DaVinci esperando) los archivos se leen a la vez, antes de hablar con DaVinci
+    with ThreadPoolExecutor(8) as ex_l:
+        escritos = list(ex_l.map(leer_uno, usar))
+    for i, escrito in zip(usar, escritos):
         c = pool.get(os.path.normcase(i["ruta"]))
-        if c is None or not (i.get("ia") or i.get("momento")):
-            continue
         try:
             campos = mt.campos_de(i, voces.get(esc._clave(i["ruta"])) if esc else None)
-            escrito = mt.leer(i["ruta"])         # lo que el analisis dejo en el archivo (con la receta): lo mismo aqui
+            # lo que el analisis dejo en el archivo (con la receta): lo mismo aqui
             if escrito.get("comentario"):
                 campos["comentario"] = escrito["comentario"]
             nuevo = {"Description": campos["titulo"], "Comments": campos["comentario"],

@@ -88,6 +88,13 @@ registrar(17, "respuesta de un cuadro en una línea", False,
           "cuadros")
 registrar(19, "campos cerrados: acción, posa, mejor segundo, quién habla", True,
           "la 12B contesta además qué hacen (bailan/posan/comen/hablan…), si posan, el mejor segundo y si alguien habla")
+registrar(27, "segunda pregunta solo cuando duda", True,
+          "si el detalle de la 12B se contradice (buena con la mitad de los cuadros mal, mala con casi todos bien), "
+          "deja sin decir veredicto, papel o quién, o «qué pasa» es vago, se pregunta otra vez con otros cuadros del "
+          "medio y se queda la respuesta que convence (vision_ia.duda, _mejor_de_dos)")
+registrar(44, "emoción con más de un cuadro", True,
+          "la emoción de las caras de cada 2 s pasa por una mediana de 3 al armar: una mueca suelta no cuenta como "
+          "risa (build_trailers.emo_suave, sobre lo ya analizado)")
 registrar(28, "contexto de las tomas vecinas", True, "la pregunta del detalle dice qué eran la toma anterior y la siguiente")
 registrar(31, "tope de discursos en la fiesta corta", True,
           "en 1 y 3 min los discursos de la fiesta (la IA dice «hablan») llenan como mucho el 20 % de la fiesta")

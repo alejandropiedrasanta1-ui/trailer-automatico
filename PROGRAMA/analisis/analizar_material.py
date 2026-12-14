@@ -3655,6 +3655,9 @@ def _detalle_con_ia(cache, lista, log):
     log("De principio a fin (%s): %d tomas vistas en %.0f s (%d de apoyo —B-roll—, %d arranques o finales que no "
         "sirven, %d malas enteras%s)." % (con, hechas, time.time() - t0, apoyo, puntas, malas,
                                           "; %d sin respuesta: la próxima vez" % fallos if fallos else ""))
+    if getattr(vision_ia, "SEGUNDAS", [0])[0]:   # (mejora 27)
+        log("  La IA dudó en %d tomas y las miró otra vez con otros cuadros: %d quedaron claras."
+            % tuple(vision_ia.SEGUNDAS))
     return hechas
 
 

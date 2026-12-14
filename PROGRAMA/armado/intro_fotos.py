@@ -30,6 +30,7 @@ import wave
 import rutas
 
 W, H, SR = 1920, 1080, 48000
+ADELANTE = max(0, int(os.environ.get("TRAILER_INTRO_ADELANTE", "3")))   # cuadros calculados a la vez (0 = de uno en uno)
 PISTA = "INTRO FOTOS"
 PISTA_SFX = "INTRO SFX"
 SFX_COLA_S = 2.6                       # lo que suena el SFX después del impacto (con 40 cuadros = lo que dura la rampa)
@@ -290,9 +291,21 @@ class _Lienzo:
             img[y0:y1, x0:x1] = tile[y0 - y:y1 - y, x0 - x:x1 - x] * brillo
 
     def acabado(self, img, grano=0.012, vin=0.22):
-        img = img * (1 - vin * self.vin)[..., None]
+        # (14-dic) la viñeta de cada fuerza se calcula una vez (antes, en cada cuadro: 1/3 de lo que tardaba esto)
+        np = self.np
+        caja = self.__dict__.setdefault("_vinf", {})
+        if vin not in caja:
+            v1 = (1 - vin * self.vin)[..., None].astype(np.float32)
+            caja[vin] = (v1, np.ascontiguousarray(np.repeat(v1, 3, 2)))
+        v1, v3 = caja[vin]
+        if img.dtype == np.float32 and img.shape == v3.shape:
+            img = self.cv2.multiply(np.ascontiguousarray(img), v3)     # lo mismo que img * v1, en varios núcleos
+        else:
+            img = img * v1
         if grano:
-            img = img + self.rng.standard_normal((H, W, 1), dtype=self.np.float32) * grano
+            g = self.rng.standard_normal((H, W, 1), dtype=np.float32)
+            g *= grano
+            img += g
         return img
 
 
@@ -306,19 +319,27 @@ def _rafaga(L, fotos):
     N = 40
     fs = [L.cubrir(f, 2208, 1242) for f in fotos]
 
+    rayas = {}
+
     def visor(img, e):
-        m = np.zeros((H, W), np.uint8)
-        a, lado = 90, 80
-        for x, y, dx, dy in ((a, a, 1, 1), (W - a, a, -1, 1), (a, H - a, 1, -1), (W - a, H - a, -1, -1)):
-            cv2.line(m, (x, y), (x + dx * lado, y), 255, 3, cv2.LINE_AA)
-            cv2.line(m, (x, y), (x, y + dy * lado), 255, 3, cv2.LINE_AA)
+        # (14-dic, MEDIDO: 44 % de la intro —0,13 s por muestra— mezclando el cuadro 4K entero para unas rayas finas)
+        # solo los píxeles de las rayas; el dibujo depende de r (60 tamaños), se hace una vez por tamaño. Mismo resultado.
         r = int(150 - 60 * e)
-        cv2.rectangle(m, (W // 2 - r, H // 2 - r), (W // 2 + r, H // 2 + r), 255, 2, cv2.LINE_AA)
-        cv2.line(m, (W // 2 - 14, H // 2), (W // 2 + 14, H // 2), 255, 2, cv2.LINE_AA)
-        cv2.line(m, (W // 2, H // 2 - 14), (W // 2, H // 2 + 14), 255, 2, cv2.LINE_AA)
-        k = (m.astype(np.float32) / 255 * 0.8)[..., None]
+        if r not in rayas:
+            m = np.zeros((H, W), np.uint8)
+            a, lado = 90, 80
+            for x, y, dx, dy in ((a, a, 1, 1), (W - a, a, -1, 1), (a, H - a, 1, -1), (W - a, H - a, -1, -1)):
+                cv2.line(m, (x, y), (x + dx * lado, y), 255, 3, cv2.LINE_AA)
+                cv2.line(m, (x, y), (x, y + dy * lado), 255, 3, cv2.LINE_AA)
+            cv2.rectangle(m, (W // 2 - r, H // 2 - r), (W // 2 + r, H // 2 + r), 255, 2, cv2.LINE_AA)
+            cv2.line(m, (W // 2 - 14, H // 2), (W // 2 + 14, H // 2), 255, 2, cv2.LINE_AA)
+            cv2.line(m, (W // 2, H // 2 - 14), (W // 2, H // 2 + 14), 255, 2, cv2.LINE_AA)
+            ys, xs = np.nonzero(m)
+            rayas[r] = (ys, xs, (m[ys, xs].astype(np.float32) / 255 * 0.8)[:, None])
+        ys, xs, k = rayas[r]
         col = np.array([0.55, 0.9, 1.0] if e >= 0.99 else [1, 1, 1], np.float32)
-        return img * (1 - k) + col * k
+        img[ys, xs] = img[ys, xs] * (1 - k) + col * k     # img es nuevo (cuadro() se lo pasa sumado): se cambia ahí
+        return img
 
     def cuadro(f):
         i = min(7, int(np.searchsorted(ini, f, side="right") - 1))
@@ -1061,15 +1082,31 @@ def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas
     S = max(2, min(int(p.get("S", 4)), int(math.ceil(p.get("S", 4) * N * fps / 24.0 / n)))) if p.get("S", 4) > 1 else 1
     obt = float(p.get("obt", 0.5))
     tmp = salida + ".tmp.mp4"
+
+    def muestras(j):
+        acc = None
+        for k in range(S):
+            f = min(N - 1e-3, float(np.interp(min(j, n - 1) + obt * (k + 0.5) / S, sal, ani)))
+            c = p["cuadro"](f)
+            acc = c if acc is None else acc + c
+        return acc / S
+    # (14-dic, MEDIDO en la Ráfaga de 300 cuadros: 157 s -> ver mapa id=efectos) los cuadros de cada estilo no guardan
+    # nada de uno a otro: los siguientes ADELANTE se calculan en hilos mientras este se termina; el acabado (con el
+    # grano al azar), las letras y ffmpeg siguen aquí y en orden: el clip sale igual hasta el último píxel
+    from concurrent.futures import ThreadPoolExecutor
+    total = n + int(cola)
     ff = _ffmpeg_video(tmp, fps)
+    hilos = ThreadPoolExecutor(ADELANTE) if ADELANTE > 0 else None
+    pend = {}
     try:
-        for j in range(n + int(cola)):
-            acc = None
-            for k in range(S):
-                f = min(N - 1e-3, float(np.interp(min(j, n - 1) + obt * (k + 0.5) / S, sal, ani)))
-                c = p["cuadro"](f)
-                acc = c if acc is None else acc + c
-            img = acc / S
+        for j in range(total):
+            if hilos is None:
+                img = muestras(j)
+            else:
+                for jj in range(j, min(total, j + ADELANTE + 1)):
+                    if jj not in pend:
+                        pend[jj] = hilos.submit(muestras, jj)
+                img = pend.pop(j).result()
             f0 = float(np.interp(min(j, n - 1), sal, ani))
             img = p["post"](img, f0) if "post" in p else L.acabado(img, p.get("grano", 0.012), p.get("vin", 0.22))
             if letras is not None and j < n:
@@ -1090,6 +1127,10 @@ def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas
             os.remove(tmp)
         raise
     finally:
+        if hilos is not None:
+            for fu in pend.values():
+                fu.cancel()
+            hilos.shutdown(wait=True)
         _dijo_ffmpeg(ff)                          # cierra el archivo de sus errores
     os.replace(tmp, salida)
     return n

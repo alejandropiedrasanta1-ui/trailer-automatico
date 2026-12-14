@@ -2128,6 +2128,63 @@ def cambios_de(it):
     return [round((x + y) / 2.0 * paso, 2) for x, y in tramos]
 
 
+def _corridos(tiempos, dur):
+    """(mejora 27) Los mismos segundos con los del MEDIO corridos medio paso: la segunda mirada ve otros cuadros de la
+    toma (los del arranque y el final quedan igual: son los que dicen dónde cortar)."""
+    if len(tiempos) <= 4:
+        return list(tiempos)
+    medio = tiempos[2:-2]
+    paso = (tiempos[-2] - tiempos[1]) / float(len(medio) + 1)
+    tope = tiempos[-2] - 0.3
+    return tiempos[:2] + [min(tope, t + paso / 2.0) for t in medio] + tiempos[-2:]
+
+
+_VAGO = re.compile(r"^(una?s? |las? |los? )?(mujer|hombre|persona|personas|gente|ni[ñn]a|ni[ñn]o|invitad[oa]s?|"
+                   r"escena|imagen|toma|lugar|evento)( .{0,14})?$", re.I)
+
+
+def duda(x):
+    """(mejora 27, «una segunda pregunta solo cuando duda») Lo que en un detalle dice que la IA no está segura, o ''.
+    La respuesta se contradice (veredicto «buena» con la mitad de los cuadros mal, o «mala» con casi todos bien), deja
+    sin contestar el veredicto, el papel o quién sale, o «qué pasa» es vago («Una mujer»)."""
+    if not isinstance(x, dict):
+        return ""
+    est = [e for _t, e in (x.get("cuadros") or [])]
+    n = len(est) or 1
+    malos = sum(1 for e in est if e != "bien")
+    v = x.get("veredicto") or ""
+    if v == "buena" and malos * 2 >= n:
+        return "dice buena con %d de %d cuadros mal" % (malos, n)
+    if v == "mala" and malos * 3 <= n:
+        return "dice mala con %d de %d cuadros bien" % (n - malos, n)
+    falta = [k for k in ("veredicto", "papel", "quien") if not x.get(k)]
+    if falta:
+        return "sin " + ", ".join(falta)
+    q = " ".join(str(x.get("que_pasa") or "").split()).strip(" .")
+    if len(q.split()) < 4 or _VAGO.match(q):
+        return "«qué pasa» vago (%s)" % (q or "vacío")
+    return ""
+
+
+def _mejor_de_dos(a, b):
+    """(mejora 27) De la primera y la segunda mirada, la que no duda; si las dos dudan, la primera, con lo que dijo la
+    segunda al lado. Si no coinciden en el veredicto y ninguna convence, «recortar» (ni entera ni fuera)."""
+    if not isinstance(b, dict):
+        return dict(a, duda=duda(a), segunda="sin respuesta")
+    da, db = duda(a), duda(b)
+    if not db:
+        return dict(b, duda="", segunda="resolvió: %s" % da)
+    r = dict(a, duda=da, segunda="también duda: %s" % db)
+    if a.get("veredicto") and b.get("veredicto") and a["veredicto"] != b["veredicto"]:
+        r["veredicto"] = "recortar"
+        r["sirve"] = True
+        r["mala"] = False
+    for k in ("veredicto", "papel", "quien", "plano", "camara", "fase"):
+        if not r.get(k) and b.get(k):
+            r[k] = b[k]
+    return r
+
+
 def tiempos_detalle(dur, cambios=None):
     """Los segundos que se miran de una toma, según lo que dura: siempre 2 del arranque y 2 del final; del medio, los
     que toquen (menos de 8 s: 6 cuadros en total; de 8 a 25 s: uno cada 2 s; más larga: uno cada 3,5 s; a lo sumo 12).
@@ -2172,7 +2229,7 @@ PROMPT_VECINAS = (
 
 
 def detalle(ruta, dur, log=None, tipo="xv", base=None, nota="", oye="", momento="", antes="", despues="",
-            cambios=None):
+            cambios=None, corrido=False):
     """La toma vista de principio a fin: {"v", "cuadros": [[segundo, estado], ...], "que_pasa", "quien", "plano",
     "camara" (el movimiento), "fase", "papel": "A" | "B", "emocion": 1-5, "veredicto": buena | recortar | mala,
     "sirve", "inicio": bool, "final": bool, "ini_s", "fin_s" (segundos que sobran al arrancar y al terminar), "mala":
@@ -2184,6 +2241,8 @@ def detalle(ruta, dur, log=None, tipo="xv", base=None, nota="", oye="", momento=
     if not nombre or dur <= 0:
         return False
     tiempos = tiempos_detalle(dur, cambios)
+    if corrido:                                  # (mejora 27) la segunda mirada: otros cuadros del medio
+        tiempos = _corridos(tiempos, dur)
     n = len(tiempos)
     nuevos = mejoras.activa(19)                  # accion, clave y mejor
     imgs = []
@@ -2274,6 +2333,7 @@ def _detalle_leido(tiempos, est, d, de, dur, malo, ini_s, fin_s, veredicto, emoc
             "ia": "12B" if (base or grande()) else "E4B"}
 
 
+SEGUNDAS = [0, 0]             # (mejora 27) tomas preguntadas dos veces por duda, y cuántas quedaron resueltas
 DETALLE_A_LA_VEZ_12B = max(1, int(os.environ.get("TRAILER_DETALLE_A_LA_VEZ", "4") or 4))   # tomas a la vez con la 12B
 
 
@@ -2283,6 +2343,7 @@ def detalles(pedidos, log=None, tipo="xv", al_toma=None):
     al_toma(k, detalle): al contestar cada toma (para guardar sobre la marcha: si se corta, lo visto no se pierde)."""
     if not pedidos:
         return None
+    SEGUNDAS[:] = [0, 0]
     with _Servidor12b(log) as url:
         if not url:
             return None
@@ -2292,6 +2353,13 @@ def detalles(pedidos, log=None, tipo="xv", al_toma=None):
             p = tuple(pedidos[k]) + ("", "", "", "", "", None)
             r = detalle(p[0], p[1], log, tipo, base=url, nota=p[2], oye=p[3], momento=p[4], antes=p[5],
                         despues=p[6], cambios=p[7])
+            if isinstance(r, dict) and mejoras.activa(27) and duda(r):
+                # (mejora 27) duda: se le pregunta otra vez con otros cuadros del medio y se queda la que convence
+                r2 = detalle(p[0], p[1], log, tipo, base=url, nota=p[2], oye=p[3], momento=p[4], antes=p[5],
+                             despues=p[6], cambios=p[7], corrido=True)
+                r = _mejor_de_dos(r, r2 if isinstance(r2, dict) else None)
+                SEGUNDAS[0] += 1
+                SEGUNDAS[1] += not r.get("duda")
             if al_toma is not None:
                 al_toma(k, r)
             return r

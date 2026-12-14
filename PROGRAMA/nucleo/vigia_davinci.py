@@ -278,6 +278,10 @@ def principal(padre):
                     mb_s = ((disco - disco_antes) / 1e6 / max(1.0, seg)) if None not in (disco, disco_antes) else 0.0
                     n = len([t for t in cortes if ahora - t < RECIENTE_S])
                     limite = (DISCO_S if mb_s >= DISCO_MB_S else NO_RESPONDE_S) * ESCALA[min(n, len(ESCALA) - 1)]
+                    # (14-dic) un bloque que se sabe pesado (vigilar(..., espera=s)) da más tiempo sin contestar
+                    esperas = [float(s[3]) for s in secs.values() if len(s) > 3 and s[3]]
+                    if esperas:
+                        limite = max(limite, max(esperas))
                     if seg >= limite:
                         motivo = "DaVinci no responde hace %.0f s (%s%s)" % (
                             seg, nombres, ", leyendo o guardando" if mb_s >= DISCO_MB_S else "")
@@ -427,15 +431,17 @@ def donde_estaba(hilo=None, cuantos=5, desde=0.0):
 
 
 @contextlib.contextmanager
-def vigilar(nombre, tope=TOPE_S, log=None):
+def vigilar(nombre, tope=TOPE_S, log=None, espera=None):
     """Mientras dura el bloque, DaVinci se vigila desde fuera. Si se congelo o paso el tope, el vigia lo cierra y aqui
-    sale Trabado (aunque la llamada bloqueada haya devuelto None o lanzado otro error al cerrarse DaVinci)."""
+    sale Trabado (aunque la llamada bloqueada haya devuelto None o lanzado otro error al cerrarse DaVinci).
+    espera: (14-dic) los segundos SIN CONTESTAR que se le dan a DaVinci en este bloque en vez de NO_RESPONDE_S (un paso
+    que se sabe pesado, como cambiar de página con 160 planos con reducción de ruido); None = lo de siempre."""
     _arrancar()
     al_entrar = set(_pids())
     with _candado:
         _vivo["n"] += 1
         sid = "%d.%d" % (os.getpid(), _vivo["n"])
-        _vivo["secciones"][sid] = [nombre, time.time(), tope]
+        _vivo["secciones"][sid] = [nombre, time.time(), tope, espera]
         _guardar_secciones()
     error, t_ini = None, time.time()
     _pila_empezar()
