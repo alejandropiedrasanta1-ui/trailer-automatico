@@ -620,8 +620,20 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                                                                  "" if n_ql == 1 else "s"))
         except Exception as ex:
             log("  plantilla: sin los cortes de ida y vuelta (%s)" % ex)
+    try:                                             # (14-dic) la regla: una toma, en 2 sitios como mucho
+        n_dm = sin_tomas_de_mas(plan, elegidas, momento_de, getattr(elegir_tomas, "fotos", None) or (), calcados,
+                                bool(info.get("automatico")), bool(info.get("vertical")))
+        if n_dm:
+            log("  plantilla: %d plano%s de una toma que salía en más de %d sitios cambiado%s por otra de su momento." % (
+                n_dm, "" if n_dm == 1 else "s", USOS_TOMA, "" if n_dm == 1 else "s"))
+        if getattr(sin_tomas_de_mas, "quedan", 0):
+            log("  plantilla: %d toma%s sigue%s en más de %d sitios: no hay otra buena de ese momento (falta "
+                "material)." % (sin_tomas_de_mas.quedan, "" if sin_tomas_de_mas.quedan == 1 else "s",
+                                "" if sin_tomas_de_mas.quedan == 1 else "n", USOS_TOMA))
+    except Exception as ex:
+        log("  plantilla: sin revisar las tomas de más (%s)" % ex)
     try:
-        n_mv, n_bo = sin_trozo_repetido(plan, elegidas)
+        n_mv, n_bo = sin_trozo_repetido(plan, elegidas, getattr(elegir_tomas, "fotos", None) or ())
         if n_mv:
             log("  plantilla: %d plano%s enseñaba%s un trozo de su toma que ya había salido: va%s a otra parte buena "
                 "de ella." % (n_mv, "" if n_mv == 1 else "s", "" if n_mv == 1 else "n", "" if n_mv == 1 else "n"))
@@ -655,11 +667,91 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     return elegidas, final
 
 
+def sin_tomas_de_mas(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico=False, vertical=False, piso=0.5):
+    """(14-dic, la persona: «sigue puliendo»; regla «sin repetir: 2 usos por toma»; VISTO en seco en HORIZONTAL 3 de
+    la boda 14-nov: la 071 de la fiesta en 3 sitios desde la primera elección —tras elegir, plan.zona ya no da nada y
+    el cambio de repetidas se rinde— con 86 videos para 74 huecos) Tras todos los pasos de elegir_tomas: la toma que
+    sale en más de USOS_TOMA sitios cede sus planos sueltos de menos calidad (nunca el cierre, uno calcado de la
+    referencia ni medio A-apoyo-A) a la mejor parte buena (Planificador.utiles, puntaje ≥ piso, lejos de lo ya visto)
+    de otra toma de su momento que sale menos de USOS_TOMA veces y no es la de al lado; en las automáticas (en orden
+    cronológico), solo una grabada entre el plano de antes y el de después. Si no hay, se queda (falta material:
+    sin_tomas_de_mas.quedan). Cambia elegidas en su sitio y devuelve cuántos cambió."""
+    sin_tomas_de_mas.quedan = 0
+    if plan is None or not hasattr(plan, "puntaje"):
+        return 0
+    piezas = piezas_por_toma(elegidas, fotos)
+    vistos = {r: [(float(elegidas[i][1] or 0.0), float(elegidas[i][1] or 0.0) + float(elegidas[i][2] or 0.0))
+                  for pz in pzs for i in pz] for r, pzs in piezas.items()}
+    ultimo = len(elegidas) - 1
+    n = 0
+
+    def calidad(i):
+        try:
+            return float(plan.puntaje(elegidas[i][0], float(elegidas[i][1] or 0.0), float(elegidas[i][2] or 0.0)))
+        except Exception:
+            return 0.0
+
+    def hora_vecina(i, paso):
+        j = i + paso
+        while 0 <= j < len(elegidas):
+            if j not in fotos and (elegidas[j][0] or {}).get("tipo") == "video":
+                return _instante(elegidas[j][0], elegidas[j][1])
+            j += paso
+        return None
+
+    for ruta in [r for r, pzs in piezas.items() if len(pzs) > USOS_TOMA]:
+        sueltos = [pz[0] for pz in piezas[ruta] if len(pz) == 1 and pz[0] != ultimo and pz[0] not in fijos]
+        sobran = len(piezas[ruta]) - USOS_TOMA
+        for i in sorted(sueltos, key=calidad)[:sobran]:
+            it, ini, dur = elegidas[i]
+            dur = float(dur or 0.0)
+            m = momento_de[i] if i < len(momento_de) and momento_de[i] else it.get("momento")
+            al_lado = {(elegidas[j][0] or {}).get("ruta") for j in (i - 1, i + 1) if 0 <= j < len(elegidas)}
+            t0, t1 = (hora_vecina(i, -1), hora_vecina(i, 1)) if cronologico else (None, None)
+            mejor = None
+            for v in getattr(plan, "vids", None) or []:
+                r = v.get("ruta")
+                if not r or r == ruta or r in al_lado or v.get("tipo") != "video" or v.get("descartar") \
+                        or v.get("ladeada") or len(piezas.get(r, [])) >= USOS_TOMA or (vertical and not solo_vertical(v)):
+                    continue
+                if m and not (v.get("momento") == m or any(mm == m for _a, _b, mm in v.get("tramos") or [])):
+                    continue
+                try:
+                    buenos = plan.utiles(v, [m] if m else None)
+                except Exception:
+                    continue
+                lejos = [(a - INTERCALAR_LEJOS_S, b + INTERCALAR_LEJOS_S) for a, b in vistos.get(r, [])]
+                for a_u, b_u in restar_tramos(buenos, lejos):
+                    x = float(a_u)
+                    while x + dur <= float(b_u) + 1e-6:
+                        h = _instante(v, x) if cronologico else None
+                        if not cronologico or (h is not None and (t0 is None or h >= t0) and (t1 is None or h <= t1)):
+                            try:
+                                sc = float(plan.puntaje(v, x, dur))
+                            except Exception:
+                                sc = 0.0
+                            sc -= 0.08 * len(piezas.get(r, []))          # primero las que menos se ven
+                            if sc >= piso - 0.08 * USOS_TOMA and (mejor is None or sc > mejor[0]):
+                                mejor = (sc, v, x)
+                        x += 0.5
+            if mejor is None:
+                continue
+            _sc, v, x = mejor
+            elegidas[i] = (v, round(x, 3), elegidas[i][2])
+            piezas[ruta] = [pz for pz in piezas[ruta] if pz != [i]]
+            piezas.setdefault(v["ruta"], []).append([i])
+            vistos.setdefault(v["ruta"], []).append((x, x + dur))
+            n += 1
+        if len(piezas[ruta]) > USOS_TOMA:
+            sin_tomas_de_mas.quedan += 1
+    return n
+
+
 TROZO_PISA_S = 0.2       # (12-dic) dos planos de la misma toma que comparten más que esto enseñan lo mismo dos veces
 TROZO_SEPARA_S = 0.5     # el que se mueve queda al menos esto lejos de lo que ya salió de su toma
 
 
-def sin_trozo_repetido(plan, elegidas, paso=0.25):
+def sin_trozo_repetido(plan, elegidas, fotos=(), paso=0.25):
     """(12-dic, la persona: «que los videos sean mejor armados»; VISTO en seco en TRAILER PLANTILLA 5 con la boda
     del 14-nov: la toma 022 en dos planos, 1,2-2,2 s y 0,8-4,8 s —los mismos cuadros dos veces y el segundo metido en
     lo que su nombre manda recortar— y la 007 igual) Tras todos los cambios de elegir_tomas (la anterior otra vez si un
@@ -667,48 +759,55 @@ def sin_trozo_repetido(plan, elegidas, paso=0.25):
     en sus tramos buenos (Planificador.utiles): el más largo primero, cada uno lo más cerca de donde estaba y lejos
     (TROZO_SEPARA_S) de los ya puestos; el que no cabe se queda donde estaba. Solo se aplica si lo repetido baja.
     Cambia elegidas en su sitio y devuelve (cuántos dejaron de repetir, cuántos salieron de un borde malo)."""
-    por_ruta = {}
-    for i, (it, ini, dur) in enumerate(elegidas):
-        if (it or {}).get("ruta") and it.get("tipo") in ("video", "dron"):
-            por_ruta.setdefault(it["ruta"], []).append(i)
+    # (14-dic) por PIEZAS (piezas_por_toma): el A-apoyo-A del corte de ida y vuelta se mueve entero; moverlo por mitades
+    # lo volvía dos sitios de la toma (usos_reales)
+    por_ruta = piezas_por_toma(elegidas, fotos)
+
+    def ventana(pz, x=None):
+        a0 = float(elegidas[pz[0]][1] or 0.0)
+        b0 = float(elegidas[pz[-1]][1] or 0.0) + float(elegidas[pz[-1]][2] or 0.0)
+        return (a0, b0) if x is None else (x, x + b0 - a0)
+
+    def mover(pz, x):
+        d = x - float(elegidas[pz[0]][1] or 0.0)
+        for i in pz:
+            elegidas[i] = (elegidas[i][0], round(float(elegidas[i][1] or 0.0) + d, 3), elegidas[i][2])
 
     def pisado(ventanas):
         return sum(max(0.0, min(b1, b2) - max(a1, a2)) for k, (a1, b1) in enumerate(ventanas)
                    for a2, b2 in ventanas[k + 1:])
 
     movidos, bordes = 0, 0
-    for ruta, idx in por_ruta.items():
-        antes = [(float(elegidas[i][1] or 0.0), float(elegidas[i][1] or 0.0) + float(elegidas[i][2] or 0.0))
-                 for i in idx]
-        if len(idx) < 2 or pisado(antes) <= TROZO_PISA_S:
+    for ruta, piezas in por_ruta.items():
+        antes = [ventana(pz) for pz in piezas]
+        if len(piezas) < 2 or pisado(antes) <= TROZO_PISA_S:
             continue
-        it = elegidas[idx[0]][0]
+        it = elegidas[piezas[0][0]][0]
         try:
             buenos = plan.utiles(it)
         except Exception:
             buenos = [(0.0, float(it.get("dur") or 0.0))]
         nuevo, puestos = {}, []
-        for i in sorted(idx, key=lambda i: -float(elegidas[i][2] or 0.0)):
-            ini, dur = float(elegidas[i][1] or 0.0), float(elegidas[i][2] or 0.0)
+        for n in sorted(range(len(piezas)), key=lambda n: -(antes[n][1] - antes[n][0])):
+            ini, dur = antes[n][0], antes[n][1] - antes[n][0]
             libres = restar_tramos(buenos, [(a - TROZO_SEPARA_S, b + TROZO_SEPARA_S) for a, b in puestos])
             cands = [a + paso * k for a, b in libres if b - a >= dur for k in range(int((b - a - dur) / paso) + 1)]
             if cands:
                 ini = min(cands, key=lambda x: abs(x - ini))
-            nuevo[i] = ini
+            nuevo[n] = ini
             puestos.append((ini, ini + dur))
-        despues = [(nuevo[i], nuevo[i] + float(elegidas[i][2] or 0.0)) for i in idx]
-        if pisado(despues) + 1e-6 >= pisado(antes):
+        if pisado([ventana(pz, nuevo[n]) for n, pz in enumerate(piezas)]) + 1e-6 >= pisado(antes):
             continue                                 # no mejora: como estaba
-        for i in idx:
-            if abs(nuevo[i] - float(elegidas[i][1] or 0.0)) > 0.05:
-                elegidas[i] = (elegidas[i][0], nuevo[i], elegidas[i][2])
-                movidos += 1
+        for n, pz in enumerate(piezas):
+            if abs(nuevo[n] - antes[n][0]) > 0.05:
+                mover(pz, nuevo[n])
+                movidos += len(pz)
     # (12-dic, VISTO en PLANTILLA 4: la 007 en 0,3-5,1 s con sus tramos buenos en 2,5-9,0 —su nombre: «RECORTAR 0-2 S»)
     # juntar cortes de la misma toma o el corte de ida y vuelta alargan un plano sin mirar los BORDES malos de su toma
     # (arranque malo, final malo, acomodando la cámara): se corre hacia dentro si cabe sin pisar otro plano de la toma.
     # Solo los bordes: dentro, la fiesta de noche usa a propósito un criterio más suelto (_tramos_vivo).
-    for ruta, idx in por_ruta.items():
-        it = elegidas[idx[0]][0]
+    for ruta, piezas in por_ruta.items():
+        it = elegidas[piezas[0][0]][0]
         try:
             buenos = plan.utiles(it)
         except Exception:
@@ -716,16 +815,16 @@ def sin_trozo_repetido(plan, elegidas, paso=0.25):
         if not buenos:
             continue
         lo, hi = buenos[0][0], buenos[-1][1]
-        for i in idx:
-            ini, dur = float(elegidas[i][1] or 0.0), float(elegidas[i][2] or 0.0)
-            if hi - lo < dur or (ini >= lo - 0.1 and ini + dur <= hi + 0.1):
+        for n, pz in enumerate(piezas):
+            ini, b0 = ventana(pz)
+            dur = b0 - ini
+            if hi - lo < dur or (ini >= lo - 0.1 and b0 <= hi + 0.1):
                 continue
             x = min(max(ini, lo), hi - dur)
-            otros = [(float(elegidas[j][1] or 0.0), float(elegidas[j][1] or 0.0) + float(elegidas[j][2] or 0.0))
-                     for j in idx if j != i]
+            otros = [ventana(q) for m, q in enumerate(piezas) if m != n]
             if all(min(b, x + dur) - max(a, x) <= TROZO_PISA_S for a, b in otros):
-                elegidas[i] = (elegidas[i][0], x, elegidas[i][2])
-                bordes += 1
+                mover(pz, x)
+                bordes += len(pz)
     return movidos, bordes
 
 
@@ -2379,7 +2478,11 @@ def emocionar(plan, elegidas, huecos, momento_de, fps, rng, fijos=()):
     # con poco material cada toma sale más veces (otras partes): el tope es su parte justa (huecos ÷ videos). (VISTO:
     # con el tope en lo que ya había, el plano general fijo de la pista —16 usos— se llevaba aún más huecos)
     n_vids = len([v for v in getattr(plan, "vids", None) or [] if v.get("tipo") != "dron"]) or 1
-    tope = max(EMOCION_USOS, int(math.ceil(len(elegidas) / float(n_vids)))) + 1
+    # (14-dic, VISTO en seco en HORIZONTAL 3 y TRAILER PLANTILLA 2 de la boda 14-nov —86 videos para 74 y 60 huecos—:
+    # con «+ 1» siempre, una toma de fiesta llegaba a 3 sitios y, tras el cierre, a 4) con material de sobra el tope es
+    # la regla (EMOCION_USOS); la holgura de «+ 1» solo cuando cada toma ya tiene que salir más veces que eso
+    justa = int(math.ceil(len(elegidas) / float(n_vids)))
+    tope = EMOCION_USOS if justa <= EMOCION_USOS else justa + 1
 
     def libre(ruta, ini_p, i):
         """Otra parte de la MISMA toma del hueco no suma usos; otra toma, solo si no pasa su parte justa."""
@@ -2783,6 +2886,32 @@ INTERCALAR_PRIMERO_S = 3.5            # lo mínimo que se ve la toma antes de ir
 INTERCALAR_RESTO_S = 1.8              # lo mínimo que queda de la toma al volver
 INTERCALAR_APOYO_S = 4.5              # la toma de apoyo dura dos compases si caben en esto; si no, uno
 INTERCALAR_USOS = 2                   # una toma no hace de apoyo más de estas veces en el video
+USOS_TOMA = 2                         # (regla) una toma sale en a lo más estos sitios del video (A-apoyo-A cuenta uno)
+
+
+def usos_reales(elegidas, fotos=()):
+    """{ruta: en cuántos sitios sale}: el plano que el corte de ida y vuelta (intercalar_largos) parte en A-apoyo-A
+    cuenta UNO —la toma sigue donde iba—, como lo ve quien mira el video; los huecos de fotos (elegir_tomas.fotos: la
+    intro de fotos y las fotos sueltas; ahí elegidas guarda un video que no se ve) no cuentan."""
+    return {r: len(pz) for r, pz in piezas_por_toma(elegidas, fotos, solo_video=False).items()}
+
+
+def piezas_por_toma(elegidas, fotos=(), solo_video=True):
+    """{ruta: [[índices de elegidas], ...]}: cada PIEZA, los planos que se ven como uno (el A-apoyo-A del corte de ida y
+    vuelta: tras la de apoyo la toma sigue donde iba). Sin los huecos de fotos; con solo_video, solo videos y aéreas."""
+    por_ruta, fin = {}, {}
+    for i, (it, ini, dur) in enumerate(elegidas):
+        r = (it or {}).get("ruta")
+        if not r or i in fotos or (solo_video and it.get("tipo") not in ("video", "dron")):
+            continue
+        ini, dur = float(ini or 0.0), float(dur or 0.0)
+        piezas = por_ruta.setdefault(r, [])
+        if i >= 2 and fin.get(r, (None,))[0] == i - 2 and abs(ini - (fin[r][1] + float(elegidas[i - 1][2] or 0.0))) < 0.1:
+            piezas[-1].append(i)
+        else:
+            piezas.append([i])
+        fin[r] = (i, ini + dur)
+    return por_ruta
 INTERCALAR_LEJOS_S = 3.0              # el tramo de apoyo, a esto de lo que ya se ve de esa toma (otra parte)
 
 
@@ -2814,11 +2943,11 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
                   if v.get("ruta") and v.get("tipo") != "foto" and not v.get("descartar")
                   and (not solo_v or solo_vertical(v))]
 
-    def apoyo(k, largo, momento, evita):
+    def apoyo(k, largo, momento, evita, tope=float("inf")):
         mejor = None
         for v in candidatas:
             r = v["ruta"]
-            if r in evita or de_apoyo.get(r, 0) >= INTERCALAR_USOS:
+            if r in evita or de_apoyo.get(r, 0) >= INTERCALAR_USOS or len(ocupado.get(r, [])) >= tope:
                 continue
             if momento and not (v.get("momento") == momento
                                 or any(mm == momento for _a, _b, mm in v.get("tramos") or [])):
@@ -2869,9 +2998,12 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
         momento = it.get("momento") or (momento_de[k] if momento_de is not None and k < len(momento_de) else None)
         evita = {it["ruta"], ultima} | {(elegidas[j][0] or {}).get("ruta") for j in (k - 1, k + 1) if 0 <= j < len(elegidas)}
         x = None
-        for sin in (evita, evita - {ultima}, {it["ruta"]}):  # si no hay otra, vale la de apoyo de antes o la vecina
-            for c1, c2 in cortes:
-                x = apoyo(k, c2 - c1, momento, sin)
+        # (14-dic, VISTO en seco en TRAILER PLANTILLA 5 de la boda 14-nov: 35 → 63 planos y la 070 de la fiesta en 3
+        # sitios —4 planos— con 38 videos de fiesta) primero una toma que aún no sale USOS_TOMA veces; si no hay, como antes
+        for tope, sin in ((USOS_TOMA, evita), (USOS_TOMA, evita - {ultima}),
+                          (float("inf"), evita), (float("inf"), evita - {ultima}), (float("inf"), {it["ruta"]})):
+            for c1, c2 in cortes:                            # si no hay otra, vale la de apoyo de antes o la vecina
+                x = apoyo(k, c2 - c1, momento, sin, tope)
                 if x is not None:
                     break
             if x is not None:
@@ -3861,8 +3993,23 @@ def _cierre_con_ella(plan, elegidas, huecos, momento_de, fijos=()):
     except Exception:
         pass
     mejor = None
+    # (14-dic) primero una toma de ella que aún no sale EMOCION_USOS veces (VISTO: el cierre llevaba la 048 a 4 sitios)
+    for tope in (EMOCION_USOS, float("inf")):
+        if mejor is None:
+            mejor = _cierre_mejor(plan, dur, m, usados, actual, tope)
+    if mejor is None:
+        return False
+    elegidas[i] = (mejor[1], mejor[2], dur)
+    return True
+
+
+def _cierre_mejor(plan, dur, m, usados, actual, tope):
+    """El tramo de la festejada más emotivo que el actual, entre las tomas que salen menos de tope veces."""
+    mejor = None
     for v in getattr(plan, "vids", None) or []:
         if not v.get("prota") or v.get("tipo") == "dron" or v.get("ladeada") or not v.get("ruta"):
+            continue
+        if len(usados.get(v["ruta"], [])) >= tope:
             continue
         if m and not (v.get("momento") == m or any(mm == m for _a, _b, mm in v.get("tramos") or [])):
             continue
@@ -3880,10 +4027,7 @@ def _cierre_con_ella(plan, elegidas, huecos, momento_de, fijos=()):
                         if sc > actual and (mejor is None or sc > mejor[0]):
                             mejor = (sc, v, t)
                 t += EMOCION_PASO_S
-    if mejor is None:
-        return False
-    elegidas[i] = (mejor[1], mejor[2], dur)
-    return True
+    return mejor
 
 
 # (2-dic, la persona: «coloca abajo poner captions, ya que algunas plantillas no tienen y quisiera poner»; eligió

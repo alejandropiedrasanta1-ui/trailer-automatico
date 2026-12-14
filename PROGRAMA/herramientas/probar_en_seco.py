@@ -158,9 +158,10 @@ def una_plantilla(nombre):
                 avisos.append("plano %d: pide %.1f-%.1f s de una toma de %.1f s (%s)" % (k + 1, ini, ini + dur, largo, corto))
             if dur <= 0:
                 errores.append("plano %d: sin duración (%s)" % (k + 1, corto))
-        mas = max(usos.values()) if usos else 0
-        if mas > 2:
-            avisos.append("una toma sale %d veces" % mas)
+        reales = armar_ref.usos_reales(elegidas, getattr(armar_ref.elegir_tomas, "fotos", None) or ())  # (14-dic) A-apoyo-A = un sitio; los huecos de fotos no cuentan
+        mas = max(reales.values()) if reales else 0
+        if mas > armar_ref.USOS_TOMA:
+            avisos.append("una toma sale en %d sitios" % mas)
         linea = "  %-22s %2d planos · %2d tomas distintas%s · %.0f s" % (
             nombre, len(elegidas), len(usos), " · vertical" if vertical else "", time.time() - t0)
         return nombre, errores, avisos, linea
