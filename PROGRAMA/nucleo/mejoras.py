@@ -376,3 +376,15 @@ registrar(1987, "material.json sin sangría", True,
 registrar(1805, "El timecode confirma la hora", True,
           "una toma con la hora «suelta» que cae entre la anterior y la siguiente de su cámara por timecode se queda con "
           "su hora (boda 5-dic: 2 tomas del maquillaje ya no se reubican fuera de orden).")
+registrar(2002, "Cámara lenta grabada: no se ralentiza", True,
+          "la toma que ya es cámara lenta grabada (lenta_grabada, mejora 1817) va a su velocidad: sin Speed Warp, lento "
+          "natural ni speed ramp, en tráilers y plantillas; el plano final, a velocidad real.")
+registrar(2003, "Sonido de un lado: a los dos", True,
+          "la toma con un canal mudo (audio_un_lado, mejora 1883): cuando entra su audio (voz, en vivo, aplausos, sonido "
+          "natural), el canal vivo va a los dos lados.")
+registrar(2004, "Contrafase: un canal a los dos lados", True,
+          "la toma en contrafase (audio_contrafase): su audio entra con un solo canal a los dos lados y en mono ya no se "
+          "anula (la API no invierte la fase).")
+registrar(2005, "Acortar: solo se vuelve a planear lo que cambió", True,
+          "cada vuelta de acortar_largos vuelve a planear solo las versiones que cambiaron (las 5 juntas en datos_real: "
+          "20 s -> 10 s).")

@@ -139,6 +139,11 @@ def poner(tl, mp, pool, puestos, fps, log=print, evitar=(), con_habla=False):
     tope = max(4, int(total_s / (8.0 if total_s <= 200 else (12.0 if con_habla else 20.0))))
     tl.SetTrackLock("audio", pista, False)
     hechos, ocupado = [], []
+    try:                                         # (mejoras 2003 y 2004) el canal vivo a los dos lados
+        import canales_audio
+    except Exception:
+        canales_audio = None
+    arreglos = {}
     for f, que, p, it in sorted(cand, key=lambda c: -c[0]):
         if len(hechos) >= tope:
             break
@@ -158,6 +163,8 @@ def poner(tl, mp, pool, puestos, fps, log=print, evitar=(), con_habla=False):
             if not nuevo:
                 continue
             nuevo[0].SetProperty("AudioVolume", VOLUMEN_HABLA_DB if que == "habla" else VOLUMEN_DB)
+            if canales_audio is not None:
+                canales_audio.arreglar(nuevo[0], p["item"], arreglos)
             fund = int(min(8, (b - a) // 3))
             nuevo[0].SetFades({"FadeIn": fund, "FadeOut": fund})
         except Exception:
@@ -168,6 +175,8 @@ def poner(tl, mp, pool, puestos, fps, log=print, evitar=(), con_habla=False):
             ULTIMOS["habla"].append((a, b))
     if not hechos:
         log("  ambiente real: %d planos con emoción, pero DaVinci no dejó poner ninguno en «%s»." % (len(cand), PISTA))
+    if arreglos:
+        log("  ambiente real: " + canales_audio.texto(arreglos))
     if hechos:
         cuenta = {}
         for que, _ in hechos:

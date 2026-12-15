@@ -1328,6 +1328,7 @@ Probado con la boda 14-nov: en seco 0 errores; en DaVinci desde el código bien 
 - **979.** metadatos._escribir_jpg ya acorta el XMP
 
 ### Además
+- **2002-2005.** El armado usa lo nuevo del análisis: cámara lenta ya grabada sin volver a ralentizar, sonido de un lado o en contrafase con un canal a los dos lados (sin probar en DaVinci), y acortar vuelve a planear solo lo que cambió (20 -> 10 s).
 - **2001.** La película (Horizontal 5, TRAILER PLANTILLA 8): dura lo que dé el material (10-20 min, se acorta mientras repita), una canción por capítulo, momentos en vivo con su voz; boda 5-dic en seco 17:41, nota 94.
 - **2101 / 2102.** La revisión de tomas giradas del video terminado: cuadros en la tarjeta y caras en 3 hilos (13 min: 43-50 -> 21 s).
 - **TRAILER_NO_ESCRIBIR_MATERIAL=1** (por defecto en storyboard y probar_en_seco): las pruebas no escriben nada en el material (antes 890 escrituras en D: por prueba).

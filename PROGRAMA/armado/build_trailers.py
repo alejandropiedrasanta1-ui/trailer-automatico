@@ -1391,6 +1391,12 @@ def _mejora(n):
         return True
 
 
+def _lenta_grabada(v):
+    """(mejora 2002) La toma YA es cámara lenta grabada (el análisis la marca «lenta_grabada», mejora 1817: capture.fps
+    mayor que los c/s del archivo): ni Speed Warp, ni lento natural, ni speed ramp encima (se vería dos veces lenta)."""
+    return bool((v or {}).get("lenta_grabada")) and _mejora(2002)
+
+
 def decisiones(items):
     """(18-nov, «Qué entra al video» de Material) Lo que la persona decidio a mano manda sobre el analisis: las tomas
     de «No la uses» (estado tomas_no) quedan fuera y las de «Úsala de todos modos» (tomas_si) vuelven a entrar aunque
@@ -2882,13 +2888,16 @@ class Planificador:
                     if e_m is not None:
                         energia[id(p)] = e_m
                     pos += p["dur_f"]
-        cand, con_ella, con_habla, agrandadas = [], [], 0, 0
+        cand, con_ella, con_habla, agrandadas, grabadas = [], [], 0, 0, 0
         natural_viejo = natural                  # (mejora 1699) lo que dejaba el bucle de abajo en `natural`
         for nombre, _, _, piezas in zonas:
             for p in piezas:
                 if p["tipo"] != "video" or p.get("sincro") or p.get("heroe") or p.get("fiesta_ritmo"):
                     continue                     # (3-dic) el pachangón va a velocidad real, al ritmo
                 v = p["item"]
+                if _lenta_grabada(v):            # (mejora 2002) ya es cámara lenta: a su velocidad
+                    grabadas += 1
+                    continue
                 l = p["dur_f"] / float(fps)
                 e = self.media(self.emocion(v), p["ini"], l)
                 # camara lenta donde pasa algo (aplausos, gritos, una frase clave) y la toma esta firme: lento sobre
@@ -2915,7 +2924,8 @@ class Planificador:
                         cand.append((e, nombre, p))
                     elif v.get("prota"):         # sin emocion en el audio, pero sale la persona festejada
                         con_ella.append((self.puntaje(v, p["ini"], l), nombre, p))
-        lentos, por_zona = sum(1 for _, _, _, ps in zonas for p in ps if p.get("heroe")), {}
+        lentos, por_zona = sum(1 for _, _, _, ps in zonas for p in ps
+                               if p.get("heroe") and not _lenta_grabada(p.get("item"))), {}
         tope_zona = max(1, int(math.ceil(max_lentos * LENTO_PARTE_ZONA)))
 
         # (8-dic, mejora 35) entre momentos parecidos, primero lo grabado a 48 c/s o más: su lento es de verdad (sin
@@ -2962,7 +2972,7 @@ class Planificador:
                     vf = float(v.get("fps") or 30)
                     l = p["dur_f"] / float(fps)
                     if p.get("vel") or p.get("sincro") or p.get("heroe") or p.get("final") or vf < 48 or l < LENTO_MIN_S \
-                            or energia.get(id(p), 0.0) >= LENTO_ENERGIA_MAX:
+                            or energia.get(id(p), 0.0) >= LENTO_ENERGIA_MAX or _lenta_grabada(v):
                         continue
                     if _mejora(1667) and self._habla_media(v, p["ini"], l) > HABLA_LENTO_MAX:
                         con_habla += 1           # (mejora 1667) tampoco en lento natural
@@ -2986,6 +2996,9 @@ class Planificador:
         if con_habla:
             print("  %d plano%s con alguien hablando no van en cámara lenta (mejora 1667)." % (
                 con_habla, "" if con_habla == 1 else "s"))
+        if grabadas:
+            print("  %d plano%s ya grabado%s en cámara lenta: a su velocidad, sin ralentizar otra vez (mejora 2002)." % (
+                grabadas, "" if grabadas == 1 else "s", "" if grabadas == 1 else "s"))
         if agrandadas:
             print("  %d plano%s agrandado%s en el 9:16 sin cámara lenta inventada (mejora 1676): solo lento natural." % (
                 agrandadas, "" if agrandadas == 1 else "s", "" if agrandadas == 1 else "s"))
@@ -3057,7 +3070,7 @@ class Planificador:
         pieza o None. evitar: {ruta: [(a, b)]} segundos ya vistos en esta versión que el final no repite (5-dic).
         con_caras: solo tramos donde la IA de las tomas vio alguna cara (si la toma no se miro, vale) y que no son de
         decoracion."""
-        l = dur_f / float(self.fps) * vel               # en lento se gasta menos toma de la que se ve
+        l0 = dur_f / float(self.fps) * vel              # en lento se gasta menos toma de la que se ve
         mejor = None
         evitar = evitar or {}
         hay_prota = prota and any(v.get("prota") for v in self.vids)
@@ -3069,6 +3082,7 @@ class Planificador:
                 break
             if v["tipo"] != "video" or not (v.get("vista") or {}).get("nit") or (hay_prota and not v.get("prota")):
                 continue
+            l = dur_f / float(self.fps) if _lenta_grabada(v) else l0     # (mejora 2002) ya lenta: a su velocidad
             tem, pan = v.get("temblor") or [], (v.get("vista") or {}).get("pan") or []
             vistos = evitar.get(v["ruta"]) or []
             # (6-dic, VISTO en el de 15 min de la boda 14-nov: acababa en camara lenta sobre el letrero «Encuentra tu
@@ -3112,7 +3126,7 @@ class Planificador:
         if mejor is None:
             return None
         p = self._pieza(mejor[1], mejor[2], dur_f, marcar=False)
-        p["vel"] = 0.4 if (mejor[1].get("fps") or 30) >= 48 else vel
+        p["vel"] = 1.0 if _lenta_grabada(mejor[1]) else 0.4 if (mejor[1].get("fps") or 30) >= 48 else vel
         # colocar() centra la parte que se ve dentro de [ini, ini + largo en pantalla]: se corre el inicio para que lo
         # que se vea sea justo el tramo elegido
         p["ini"] = max(0.0, mejor[2] - dur_f / float(self.fps) * (1.0 - p["vel"]) / 2.0)
@@ -5326,11 +5340,11 @@ def acortar_largos(planes, fps, vuelta=0):
     relleno porque no hubo video. (La cuenta previa del material no sirve: en la boda 14-nov daba 31:25 de video para
     25:47 de capítulos y el plan salió con 43 % de fotos: tomas repetidas, el mismo sujeto y lo malo no se ven antes.)
     Si el relleno pasa de LARGO_ACORTAR_MIN_S, la versión se acorta eso (hasta LARGO_MIN_PARTE de la plantilla) y hay
-    que planear otra vez. Devuelve True si cambió algo (ACORTAR).
+    que planear otra vez. Devuelve los sufijos de las versiones que cambiaron (ACORTAR; vacío: nada).
     (7-dic, la persona: «no forzar tanto la media hora solo con fotos»; MEDIDO en el de 30 min de la boda 14-nov: el
     corte al final se comía la fiesta y uno parejo achicaba la ceremonia, que tenía video de sobra) CADA capítulo se
     acorta lo de SUS fotos de relleno y en la vuelta siguiente no crece más que eso (`tope`: su video medido)."""
-    cambio = False
+    cambio = set()
     for ver, _tpl, _intro, zonas in planes:
         if ver["seg"] < LARGO_DESDE_SEG:
             continue
@@ -5369,7 +5383,7 @@ def acortar_largos(planes, fps, vuelta=0):
         print("%s: %s de relleno (%s): el video dura %s en vez de %s, con más video y menos fotos, sin repetir." % (
             ver["sufijo"], _min_seg(de_mas / float(fps)), ", ".join(partes), _min_seg(seg), _min_seg(base)))
         ACORTAR[ver["sufijo"]] = {"seg": seg, "zonas": largos, "tope": {n: l for n, l in largos if quita.get(n)}}
-        cambio = True
+        cambio.add(ver["sufijo"])
     return cambio
 
 
@@ -7509,7 +7523,7 @@ def marcar_rampas(zonas, fps, ver, golpes, plan):
         # (un plano que iba en camara lenta tambien sirve: la rampa termina en esa misma camara lenta)
         return (p.get("tipo") != "video" or p.get("sincro") or p.get("habla") or p.get("heroe")
                 or p.get("final") or p.get("intro") or p.get("rampa") or p.get("multicam") or p.get("estabilizar")
-                or p.get("dron_clave") or de_cabeza(p.get("item")))
+                or p.get("dron_clave") or de_cabeza(p.get("item")) or _lenta_grabada(p.get("item")))
     cand = []
     for zi, (nombre, z0, _z1, piezas) in enumerate(zonas):
         if nombre not in RAMPA_ZONAS:
@@ -9623,6 +9637,10 @@ def _reaccion_real(tl, mp, c, it, v, x, fps):
         r[0].SetFades({"FadeIn": int(0.25 * fps), "FadeOut": int(1.2 * fps)})
     except Exception:
         pass
+    try:                                         # (mejoras 2003 y 2004) el canal vivo a los dos lados
+        _modulo("canales_audio").arreglar(r[0], it)
+    except Exception:
+        pass
     return True
 
 
@@ -9692,12 +9710,19 @@ def poner_voces(tl, mp, pool, voces, fps):
                 puestos.setdefault(int(x.GetStart()), x)
             except Exception:
                 pass
+    try:                                         # (mejoras 2003 y 2004) el canal vivo a los dos lados
+        canales = _modulo("canales_audio")
+    except Exception:
+        canales = None
+    arreglos = {}
     for v, d in pedidos:
         x = puestos.get(int(d["recordFrame"]))
         if x is None:
             continue
         it = v["item"]
         c = d["mediaPoolItem"]
+        if canales is not None:
+            canales.arreglar(x, it, arreglos)
         largo = (tl.GetEndFrame() - st) / float(fps) >= LARGO_DESDE_SEG
         try:
             fi, fo = VOZ_FUNDIDOS_LARGO if largo else VOZ_FUNDIDOS
@@ -9733,6 +9758,8 @@ def poner_voces(tl, mp, pool, voces, fps):
                 v["reaccion_real"] = True
         except Exception:
             pass
+    if arreglos:
+        print(canales.texto(arreglos))
     n_voz = sum(1 for _, _, v in tramos if v.get("papel") not in ("ambiente", "vivo"))    # (30-nov) el ambiente no se aisla
     if n_voz and aisladas < n_voz:               # sin aislamiento por clip: el de la pista entera
         try:
@@ -11546,7 +11573,15 @@ def main():
     ia.aplicar(items)                            # lo ya escuchado en otros armados (cache)
     protas, huella_personas = ia.aplicar_personas(items, None, TIPO_EVENTO)   # y las personas ya reconocidas
 
-    def planificar():
+    def planificar(solo=None, antes=None):
+        """Planea cada versión pendiente. (mejora 2005) Con `solo` (los sufijos que acortar_largos cambió) y `antes`
+        ((planes, reporte["versiones"]) de la vuelta anterior), las demás versiones se quedan como estaban: cada
+        vuelta de acortar ya no vuelve a planear las que no cambiaron (al armar todas juntas, la película daba hasta 8
+        vueltas de las 5 versiones)."""
+        previos = {}
+        if solo and antes and _mejora(2005):
+            previos = {pl[0]["sufijo"]: (pl, rv) for pl, rv in zip(antes[0], antes[1])
+                       if pl[0]["sufijo"] not in solo}
         reporte["versiones"] = []
         globals()["PLANIFICADAS"] = globals().get("PLANIFICADAS", 0) + 1   # (9-dic, mejora 103) cuántas veces se planeó
         plan = Planificador(items, fps)
@@ -11561,6 +11596,10 @@ def main():
             est = None
             aviso("tu estilo: no se pudo leer (%s)" % ex)
         for k, (ver, tpl) in enumerate(pendientes):
+            if ver["sufijo"] in previos:         # (mejora 2005) no cambió: el plan de antes, tal cual
+                planes.append(previos[ver["sufijo"]][0])
+                reporte["versiones"].append(previos[ver["sufijo"]][1])
+                continue
             if est is not None:
                 try:
                     ver, dicho = est.ajustar(ver, VERTICAL)
@@ -12046,12 +12085,13 @@ def main():
     vueltas = PELICULA_VUELTAS if any(v["sufijo"] == PELICULA for v, _t, _i, _z in planes) else 3
     for _vuelta in range(vueltas):
         try:
-            if not acortar_largos(planes, fps, _vuelta):
+            cambiadas = acortar_largos(planes, fps, _vuelta)
+            if not cambiadas:
                 break
         except Exception as ex:
             aviso("no se pudo acortar el video largo (%s)" % ex)
             break
-        plan, planes = planificar()
+        plan, planes = planificar(cambiadas, (planes, list(reporte.get("versiones") or [])))
     globals()["PLANES"] = planes                 # para las pruebas: el plan sin tocar Resolve
     globals()["PLAN"] = plan                     # (30-nov) y el planificador (voces, ambientes y cobertura sin Resolve)
     if plan.accidentales:

@@ -1477,6 +1477,9 @@ def calcar(plan, elegidas, huecos, fps, log=print, info=None):
             # (30-nov, la persona: «tiene speed ramp en algunas tomas y cámara lenta: mira tal cual como se hace»)
             # cada forma de velocidad: normal, lenta entera, o rampa (normal hasta la fraccion fr y luego lenta)
             for forma in CALCAR_FORMAS:
+                if forma != 1.0 and _ya_lenta(v):  # (mejora 2002) ya lenta: solo a su velocidad
+                    continue
+
                 def fuente(q, fm=forma):          # segundo de la toma (desde x) que se ve en la parte q del plano
                     if fm == 1.0:
                         return q * dur
@@ -3393,6 +3396,17 @@ def _medir_vertical(elegidas, info, lentos, analisis, tipo_evento, log):
     return vt, cams
 
 
+def _ya_lenta(it):
+    """(mejora 2002) La toma YA es cámara lenta grabada («lenta_grabada» del análisis): ni lenta ni rampa encima."""
+    if not (it or {}).get("lenta_grabada"):
+        return False
+    try:
+        import mejoras
+        return mejoras.activa(2002)
+    except Exception:
+        return True
+
+
 def _elegir_lentos(elegidas, info, medidas):
     """Los planos en camara lenta: huecos largos (no el primero), 1 de cada 4 como mucho. (2-dic, «le falta más
     emoción») de los más firmes (el 60 % con menos temblor), los MÁS EMOTIVOS (_emocion_tramo); antes, solo los firmes."""
@@ -4398,6 +4412,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     vel_c = getattr(calcar, "vel", None) or {}
     if len(vel_c) >= 0.5 * len(elegidas):          # (30-nov) calcada: lento donde lo tiene la referencia
         lentos = {k for k, v_ in vel_c.items() if v_ < 1.0 and k < len(elegidas)}
+    ya_l = {k for k in lentos if _ya_lenta(elegidas[k][0])}       # (mejora 2002) ya grabadas en lento
+    if ya_l:
+        lentos = set(lentos) - ya_l
+        log("  plantilla: %d toma%s ya grabada%s en cámara lenta: a su velocidad." % (
+            len(ya_l), "" if len(ya_l) == 1 else "s", "" if len(ya_l) == 1 else "s"))
     log("  plantilla: temblor medido en %d tomas (%.0f s); %d en cámara lenta." % (
         sum(1 for m in medidas if m), time.time() - t_med, len(lentos)))
     vt, cams = _medir_vertical(elegidas, info, lentos, analisis, tipo_evento, log)     # (1.9.1) horizontal en 9:16
@@ -4488,7 +4507,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         # y el calcado al que CLIP no le vio diferencia de velocidad (forma normal) pero la referencia si la tiene
         # medida por su movimiento (el CLIP de 5 cuadros casi no distingue una rampa de un plano normal)
         if h_r.get("rampa") and k_r not in rampas_c and k_r not in lentos and (it_r or {}).get("tipo") == "video" and \
-                (round(float(h_r.get("ini", -1)), 2) not in calc_set or vel_cc.get(k_r) == 1.0):
+                not _ya_lenta(it_r) and (round(float(h_r.get("ini", -1)), 2) not in calc_set or vel_cc.get(k_r) == 1.0):
             rampas_c[k_r] = float(h_r["rampa"])
     n_cerca = 0
     try:
