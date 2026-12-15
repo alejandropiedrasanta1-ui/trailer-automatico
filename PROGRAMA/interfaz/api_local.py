@@ -302,6 +302,10 @@ def armar(versiones=None, vertical=None, render=None):
     def hacer():
         if v.trabajo is not None:
             return {"ok": False, "motivo": "ya está trabajando"}
+        # (15-dic, VISTO probando el instalado por la API: «armar» a los 2 s de abrir, con las pastillas de las versiones
+        # aún sin hacer: _marcar no marcó nada y salieron las 4 duraciones y el vertical en vez del 1 min pedido)
+        if (versiones and not v.pills) or (vertical and not v.pills_v):
+            return {"ok": False, "motivo": "la ventana aún está cargando: pídelo otra vez en unos segundos"}
         for pills, quiero in ((v.pills, versiones), (v.pills_v, vertical)):
             if quiero is None:
                 continue

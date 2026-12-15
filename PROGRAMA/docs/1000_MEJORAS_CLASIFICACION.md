@@ -1,0 +1,1019 @@
+# 1000 mejoras: clasificación de cada una
+
+Hecha el 15-dic por los ayudantes que las escribieron, leyendo el código: **YA** (chica y segura), **MEDIANA**, **GRANDE**, **DAVINCI** (solo se prueba armando), **PIDE-BAJAR** y **DECIDE-LA-PERSONA**, con dónde va y cómo probarla. El número de la izquierda es el de su parte; en 1000_MEJORAS.md es ese + el inicio de la parte (A 0, B 200, C 400, D 600, E 800). Lo hecho está en el ESTADO de 1000_MEJORAS.md.
+
+
+## A. Animaciones e interfaz (+0)
+
+- 1 -> MEDIANA · Póster exacto del astrolabio
+- 2 -> MEDIANA · La ventana aparece fundiéndose
+- 3 -> MEDIANA · Entrada coreografiada del Inicio
+- 4 -> MEDIANA · El hueco de la barra, ya pintado
+- 5 -> MEDIANA · QML compilado antes de la primera apertura
+- 6 -> MEDIANA · Las páginas se crean cuando el ratón descansa
+- 7 -> MEDIANA · Fotos del mosaico a su medida
+- 8 -> MEDIANA · Fondo en caché por tamaño de pantalla
+- 9 -> MEDIANA · Letras listas antes de verse
+- 10 -> DECIDE-LA-PERSONA · Guía de la primera vez
+- 11 -> DECIDE-LA-PERSONA · «Continuar» como ficha, no como pregunta
+- 12 -> DECIDE-LA-PERSONA · DaVinci listo, a la vista
+- 13 -> YA · Tiempo hasta usable, anotado
+- 14 -> MEDIANA · Permisos que se palomean
+- 15 -> DECIDE-LA-PERSONA · Actualización lista sin franja
+- 16 -> MEDIANA · Sin «Revisando…» en seco
+- 17 -> MEDIANA · Una sola escala al abrir
+- 18 -> DECIDE-LA-PERSONA · Modo liviano, dicho una vez
+- 19 -> MEDIANA · Cerrar con su animación
+- 20 -> MEDIANA · La ya abierta se presenta
+- 21 -> GRANDE · Del astrolabio al armado, un solo gesto
+- 22 -> GRANDE · Y del armado al Inicio, al revés
+- 23 -> MEDIANA · El astrolabio sigue al ratón
+- 24 -> MEDIANA · El astrolabio dice qué va a hacer
+- 25 -> MEDIANA · El astrolabio reacciona al arrastre
+- 26 -> DECIDE-LA-PERSONA · Un video para el error
+- 27 -> MEDIANA · Mosaico con profundidad
+- 28 -> DECIDE-LA-PERSONA · Mosaico con las fotos del evento
+- 29 -> DECIDE-LA-PERSONA · Mosaico más lento en la sala de espera
+- 30 -> DECIDE-LA-PERSONA · Título sin luz que lo cruza
+- 31 -> MEDIANA · El nombre cambia con cruce
+- 32 -> MEDIANA · Nombre largo que se acomoda
+- 33 -> MEDIANA · Vertical y Horizontal que se abren
+- 34 -> MEDIANA · «Empezar» nace en su sitio
+- 35 -> MEDIANA · «Empezar» espera a la cuenta
+- 36 -> DECIDE-LA-PERSONA · El lápiz del nombre invita una vez
+- 37 -> DECIDE-LA-PERSONA · El tipo de evento a la vista
+- 38 -> DECIDE-LA-PERSONA · Nombre sugerido por la carpeta
+- 39 -> DECIDE-LA-PERSONA · El último video en el Inicio
+- 40 -> DECIDE-LA-PERSONA · «Armar solo al soltar», visible
+- 41 -> DECIDE-LA-PERSONA · Reposo profundo de noche
+- 42 -> MEDIANA · El logo responde
+- 43 -> MEDIANA · «Suelta aquí» a escala
+- 44 -> MEDIANA · Lo que pasará, antes de soltar
+- 45 -> MEDIANA · La cuenta, al instante
+- 46 -> MEDIANA · Un arrastre que no sirve se avisa al arrastrar
+- 47 -> MEDIANA · La ficha avisa si no hay material
+- 48 -> MEDIANA · La copia de USB dentro de su ficha
+- 49 -> DECIDE-LA-PERSONA · Quitar con deshacer
+- 50 -> MEDIANA · «+N más» que se abre
+- 51 -> MEDIANA · Miniaturas en cada ficha
+- 52 -> MEDIANA · Los números suben al llegar
+- 53 -> MEDIANA · Pegar la ruta = soltar
+- 54 -> MEDIANA · La cuenta atrás, visible
+- 55 -> MEDIANA · Al encolar se ve adónde va
+- 56 -> GRANDE · La cola se ordena arrastrando
+- 57 -> MEDIANA · La hora de cada evento, viva
+- 58 -> GRANDE · El plan antes de armar
+- 59 -> DECIDE-LA-PERSONA · Nombres nuevos, a la vista
+- 60 -> MEDIANA · Carpeta de un evento ya terminado
+- 61 -> MEDIANA · Varias a la vez, en cascada desde donde caen
+- 62 -> DECIDE-LA-PERSONA · La sala vacía invita
+- 63 -> MEDIANA · El carrusel se arrastra
+- 64 -> MEDIANA · Trackpad sin saltos
+- 65 -> YA · Soltar en Horizontal con su marco
+- 66 -> GRANDE · Vista rápida al pasar el ratón
+- 67 -> MEDIANA · «Usar esta plantilla» con sello
+- 68 -> MEDIANA · Puntos que se estiran
+- 69 -> MEDIANA · Las vecinas invitan
+- 70 -> YA · Teclas que faltan en el carrusel
+- 71 -> MEDIANA · Las intros de «Ver más» se mueven al mirarlas
+- 72 -> MEDIANA · La música se ve sonar
+- 73 -> DECIDE-LA-PERSONA · Volver a la que está en uso
+- 74 -> MEDIANA · El mazo se baraja al cambiar de categoría
+- 75 -> MEDIANA · Marcar = volar a la bandeja
+- 76 -> MEDIANA · La bandeja se reordena
+- 77 -> MEDIANA · «Así corta» se lee con el ratón
+- 78 -> MEDIANA · Soltar un 9:16 con su silueta
+- 79 -> MEDIANA · El total del vertical, en vivo
+- 80 -> DECIDE-LA-PERSONA · Categoría vacía con invitación
+- 81 -> EXISTE · Teclas del mazo (Enter/Espacio ya marcan en Plantillas.qml; solo faltaría Supr)
+- 82 -> GRANDE · Captions con muestra
+- 83 -> MEDIANA · El resplandor respeta «quieto»
+- 84 -> MEDIANA · Páginas altas centradas
+- 85 -> DECIDE-LA-PERSONA · Horizontal vacía con su invitación
+- 86 -> MEDIANA · Recordar dónde se quedó
+- 87 -> MEDIANA · Medidores en 2×2 cuando no caben
+- 88 -> MEDIANA · La ayuda cruza al cambiar
+- 89 -> DECIDE-LA-PERSONA · Lo cambiado de fábrica, marcado
+- 90 -> DECIDE-LA-PERSONA · Buscar en Ajustes
+- 91 -> MEDIANA · La caché baja al borrar
+- 92 -> MEDIANA · La licencia con su plazo
+- 93 -> DECIDE-LA-PERSONA · La salida se puede tocar
+- 94 -> MEDIANA · Novedades de la versión
+- 95 -> DECIDE-LA-PERSONA · «Menos movimiento» se demuestra
+- 96 -> MEDIANA · El idioma, con reinicio a un clic
+- 97 -> MEDIANA · Aviso al celular con prueba
+- 98 -> MEDIANA · API · MCP viva
+- 99 -> DECIDE-LA-PERSONA · El equipo, como quinto medidor
+- 100 -> DECIDE-LA-PERSONA · Ruido de DaVinci como ficha
+- 101 -> DECIDE-LA-PERSONA · «Armar solo al soltar» como ficha
+- 102 -> MEDIANA · Interruptor con resorte
+- 103 -> MEDIANA · Ajustes no salta arriba
+- 104 -> DECIDE-LA-PERSONA · Dónde salen los videos
+- 105 -> MEDIANA · Iconos que hacen su gesto
+- 106 -> DECIDE-LA-PERSONA · Ajustes entra con lo que importa primero
+- 107 -> YA · Abrir un popup sin fotografiar la ventana
+- 108 -> GRANDE · Un solo sistema de popups
+- 109 -> GRANDE · Popups apilados en QML
+- 110 -> MEDIANA · El popup nace de su botón
+- 111 -> MEDIANA · El alto se anima al cambiar de forma
+- 112 -> MEDIANA · Desplazar en vez de encoger
+- 113 -> MEDIANA · Clic fuera = cerrar (solo avisos)
+- 114 -> MEDIANA · Tab entre botones
+- 115 -> MEDIANA · El error tiembla
+- 116 -> MEDIANA · La franja de avisos flota
+- 117 -> MEDIANA · Avisos repetidos, juntos
+- 118 -> MEDIANA · El «dun dun» con su cuenta
+- 119 -> DECIDE-LA-PERSONA · Un borde que llama sin sonido
+- 120 -> DECIDE-LA-PERSONA · La notificación lleva a su sitio
+- 121 -> GRANDE · El registro, en QML
+- 122 -> MEDIANA · El registro abre en el error nuevo
+- 123 -> MEDIANA · «Copiado», confirmado
+- 124 -> MEDIANA · La clave TA- se ordena sola
+- 125 -> YA · El menú del logo con animación
+- 126 -> YA · El menú del logo sin disco en la ventana
+- 127 -> MEDIANA · Una actualización no interrumpe el armado
+- 128 -> DECIDE-LA-PERSONA · El velo, del color de hoy
+- 129 -> MEDIANA · El calendario abre en el mes de las fotos
+- 130 -> GRANDE · Popups sin bucle anidado
+- 131 -> MEDIANA · Lo que no responde dice por qué
+- 132 -> DECIDE-LA-PERSONA · El volumen de los avisos, en la ventana
+- 133 -> GRANDE · Mini-ventana del armado
+- 134 -> MEDIANA · La bandeja del sistema con su arco
+- 135 -> MEDIANA · Botones en la miniatura de la barra de tareas
+- 136 -> MEDIANA · Insignia en el icono
+- 137 -> EXISTE · El icono parpadea al terminar (QApplication.alert ya parpadea en _notificar_sistema)
+- 138 -> MEDIANA · Lista de saltos
+- 139 -> MEDIANA · Lo que pasó mientras no mirabas
+- 140 -> MEDIANA · El armado a pantalla completa en otro monitor
+- 141 -> MEDIANA · El video terminado, dentro
+- 142 -> MEDIANA · El registro sin salir del armado
+- 143 -> MEDIANA · Las pestañas vuelven en cascada
+- 144 -> MEDIANA · Cancelar y volver sin salto
+- 145 -> MEDIANA · «Editar en DaVinci» mientras abre
+- 146 -> YA · El % en el título de la ventana
+- 147 -> MEDIANA · Nombres para el lector de pantalla
+- 148 -> YA · Botones de icono con nombre
+- 149 -> MEDIANA · Anillo de foco, solo con teclado
+- 150 -> MEDIANA · Orden de Tab con sentido
+- 151 -> YA · El foco vuelve a su sitio
+- 152 -> MEDIANA · Esc en el armado pregunta
+- 153 -> MEDIANA · F1: los atajos
+- 154 -> YA · Ctrl+, abre Ajustes
+- 155 -> MEDIANA · Letra mínima legible
+- 156 -> EXISTE · Zonas de clic de 24 px como mínimo (la «×» ya tiene 6 px de más por lado (Sala, línea 1575): ~25 px a escala 0,42; faltan los puntos)
+- 157 -> MEDIANA · No solo color
+- 158 -> DECIDE-LA-PERSONA · Letra más grande, en Ajustes
+- 159 -> MEDIANA · Alto contraste de Windows
+- 160 -> MEDIANA · Menos transparencia
+- 161 -> MEDIANA · Avisos que se oyen en el lector
+- 162 -> MEDIANA · Contraste medido
+- 163 -> MEDIANA · Pestañas con flechas
+- 164 -> MEDIANA · Nada solo con el ratón encima
+- 165 -> DECIDE-LA-PERSONA · El doble clic con alternativa
+- 166 -> MEDIANA · «Quieto» también en los widgets
+- 167 -> DECIDE-LA-PERSONA · Esquinas redondas de Windows 11
+- 168 -> DECIDE-LA-PERSONA · La sombra del sistema
+- 169 -> MEDIANA · Snap Layouts
+- 170 -> GRANDE · Animaciones nativas de minimizar y maximizar
+- 171 -> YA · La zona de arrastre a escala
+- 172 -> MEDIANA · Cambiar de monitor sin salto
+- 173 -> GRANDE · El ritmo de cada pantalla
+- 174 -> EXISTE · El sitio guardado tiene que existir (_restaurar_sitio ya comprueba que la pantalla existe)
+- 175 -> EXISTE · Tamaño mínimo (setMinimumSize(880, 580) ya está)
+- 176 -> GRANDE · Estirar sin rehacer a cada píxel
+- 177 -> DECIDE-LA-PERSONA · La esquina de estirar se ve
+- 178 -> DECIDE-LA-PERSONA · Mac: los botones a la izquierda
+- 179 -> DECIDE-LA-PERSONA · Mac: el menú de la app
+- 180 -> DECIDE-LA-PERSONA · Mac: ⌘W esconde durante el armado
+- 181 -> DECIDE-LA-PERSONA · Mac: «Reducir movimiento» del sistema
+- 182 -> DECIDE-LA-PERSONA · Mac: los atajos con ⌘
+- 183 -> MEDIANA · Retina de verdad
+- 184 -> DECIDE-LA-PERSONA · Mac: tapada = no vista
+- 185 -> DECIDE-LA-PERSONA · Mac: doble clic en la barra como el sistema
+- 186 -> DECIDE-LA-PERSONA · El filo dice si tiene el foco
+- 187 -> GRANDE · Un Tema.qml único
+- 188 -> GRANDE · Un JSON de diseño para Python y QML
+- 189 -> YA · Tarjeta.qml al día
+- 190 -> MEDIANA · Las reglas de QML, revisadas solas
+- 191 -> MEDIANA · Despertares por segundo en reposo
+- 192 -> YA · El latido de la pastilla escondida, parado
+- 193 -> MEDIANA · Páginas QML por aviso, no por sondeo
+- 194 -> MEDIANA · Fase «popups» en medir_fluidez
+- 195 -> MEDIANA · Fase «soltar»
+- 196 -> MEDIANA · Fase «ajustes»
+- 197 -> YA · La fluidez de cada versión, guardada
+- 198 -> MEDIANA · El vaivén, no solo el p95
+- 199 -> MEDIANA · Ver lo que repinta
+- 200 -> MEDIANA · Capturas que se comparan solas
+
+## B. Rendimiento (+200)
+
+- 1 → MEDIANA · instalador C# + compilar
+- 2 → MEDIANA · compilar y revisar __doc__ del MCP
+- 3 → MEDIANA
+- 4 → MEDIANA
+- 5 → MEDIANA
+- 6 → MEDIANA · trabajo_aparte + ventana; medir fluidez
+- 7 → MEDIANA
+- 8 → MEDIANA
+- 9 → YA, en archivo de otro · interfaz (Cielo)
+- 10 → MEDIANA
+- 11 → MEDIANA
+- 12 → MEDIANA
+- 13 → MEDIANA
+- 14 → GRANDE
+- 15 → MEDIANA
+- 16 → MEDIANA
+- 17 → YA, en archivo de otro · interfaz._revisar_registro; registro.log solo pesa 0,9 MB
+- 18 → MEDIANA
+- 19 → MEDIANA
+- 20 → MEDIANA
+- 21 → MEDIANA
+- 22 → YA, en archivo de otro · motor.examinar_origen
+- 23 → MEDIANA
+- 24 → MEDIANA
+- 25 → MEDIANA
+- 26 → GRANDE
+- 27 → GRANDE
+- 28 → GRANDE
+- 29 → MEDIANA
+- 30 → GRANDE
+- 31 → MEDIANA · librería nueva en el .exe
+- 32 → GRANDE
+- 33 → MEDIANA
+- 34 → YA, en archivo de otro · analizar_material
+- 35 → GRANDE
+- 36 → MEDIANA
+- 37 → YA, en archivo de otro · ia_tomas, orientacion, acciones, motor (hojas)
+- 38 → MEDIANA · cv2.setNumThreads es de todo el proceso: medir
+- 39 → MEDIANA
+- 40 → MEDIANA
+- 41 → MEDIANA
+- 42 → MEDIANA
+- 43 → MEDIANA · vision_ia, pero pide leer stss y medir con Gemma
+- 44 → YA, en archivo de otro · analizar_material._cruce
+- 45 → MEDIANA
+- 46 → MEDIANA
+- 47 → MEDIANA
+- 48 → MEDIANA · probar en DaVinci
+- 49 → DECIDE-LA-PERSONA · bajar ffmpeg
+- 50 → MEDIANA · servidor_llama + banco_ia con la tarjeta
+- 51 → MEDIANA
+- 52 → MEDIANA
+- 53 → MEDIANA
+- 54 → MEDIANA
+- 55 → MEDIANA
+- 56 → MEDIANA
+- 57 → MEDIANA
+- 58 → MEDIANA
+- 59 → MEDIANA
+- 60 → MEDIANA
+- 61 → MEDIANA
+- 62 → MEDIANA
+- 63 → MEDIANA
+- 64 → MEDIANA
+- 65 → MEDIANA
+- 66 → MEDIANA
+- 67 → GRANDE
+- 68 → DECIDE-LA-PERSONA
+- 69 → MEDIANA
+- 70 → MEDIANA
+- 71 → YA · APLICADA (mejora 1271, nucleo/rendimiento.py:sesion_onnx): TransNetV2 4,6 → 0,4 s al crear la sesión
+- 72 → MEDIANA
+- 73 → MEDIANA
+- 74 → MEDIANA
+- 75 → MEDIANA
+- 76 → MEDIANA
+- 77 → GRANDE
+- 78 → DECIDE-LA-PERSONA
+- 79 → MEDIANA
+- 80 → MEDIANA
+- 81 → MEDIANA
+- 82 → MEDIANA
+- 83 → MEDIANA
+- 84 → MEDIANA · los servidores contestan HTTP/1.0
+- 85 → MEDIANA
+- 86 → MEDIANA
+- 87 → MEDIANA
+- 88 → MEDIANA
+- 89 → DECIDE-LA-PERSONA
+- 90 → DECIDE-LA-PERSONA
+- 91 → MEDIANA
+- 92 → MEDIANA
+- 93 → MEDIANA
+- 94 → MEDIANA
+- 95 → MEDIANA
+- 96 → YA, en archivo de otro · motor._conectar_resolve
+- 97 → DECIDE-LA-PERSONA
+- 98 → MEDIANA
+- 99 → DECIDE-LA-PERSONA
+- 100 → GRANDE
+- 101 → GRANDE
+- 102 → GRANDE
+- 103 → MEDIANA
+- 104 → MEDIANA
+- 105 → GRANDE
+- 106 → GRANDE
+- 107 → MEDIANA
+- 108 → GRANDE
+- 109 → GRANDE
+- 110 → MEDIANA
+- 111 → MEDIANA
+- 112 → GRANDE
+- 113 → MEDIANA
+- 114 → MEDIANA
+- 115 → MEDIANA
+- 116 → DECIDE-LA-PERSONA
+- 117 → MEDIANA · sin DaVinci no se prueba
+- 118 → MEDIANA
+- 119 → MEDIANA
+- 120 → DECIDE-LA-PERSONA
+- 121 → MEDIANA
+- 122 → MEDIANA
+- 123 → DECIDE-LA-PERSONA
+- 124 → YA · APLICADA en parte (mejora 1324, entrega/masterizar.py:masterizar): sin la tercera lectura; el WAV aparte queda MEDIANA
+- 125 → MEDIANA
+- 126 → MEDIANA
+- 127 → MEDIANA
+- 128 → MEDIANA
+- 129 → MEDIANA
+- 130 → YA · PROBADA Y DESCARTADA: -skip_frame bidir baja 1,62 → 1,02 s pero da congelados falsos en un clip NVENC con cuadros B; noref no gana
+- 131 → GRANDE
+- 132 → GRANDE
+- 133 → MEDIANA
+- 134 → MEDIANA
+- 135 → DECIDE-LA-PERSONA
+- 136 → DECIDE-LA-PERSONA
+- 137 → MEDIANA
+- 138 → DECIDE-LA-PERSONA
+- 139 → YA · APLICADA (mejora 1339, entrega/editable.py:_orden_proxies en adelantar y _hacer_y_enlazar)
+- 140 → MEDIANA
+- 141 → MEDIANA
+- 142 → MEDIANA
+- 143 → MEDIANA
+- 144 → YA · APLICADA (mejora 1344, entrega/editable.py:_sonda): 42 videos, 297 → 41 ffprobe, 40,4 → 5,5 s, resultados iguales
+- 145 → YA · NO APLICADA: 48 proxies en la carpeta, glob de < 1 ms: sin ganancia
+- 146 → MEDIANA
+- 147 → MEDIANA
+- 148 → MEDIANA
+- 149 → MEDIANA
+- 150 → MEDIANA
+- 151 → DECIDE-LA-PERSONA
+- 152 → MEDIANA · librería nueva en el .exe
+- 153 → GRANDE
+- 154 → GRANDE
+- 155 → GRANDE
+- 156 → YA, en archivo de otro · motor / trabajo_aparte
+- 157 → MEDIANA
+- 158 → GRANDE
+- 159 → MEDIANA
+- 160 → YA, en archivo de otro · trabajo_aparte.hijo
+- 161 → MEDIANA
+- 162 → MEDIANA
+- 163 → MEDIANA
+- 164 → MEDIANA · preajuste es mío, pero sin DaVinci no se prueba
+- 165 → MEDIANA
+- 166 → DECIDE-LA-PERSONA
+- 167 → MEDIANA
+- 168 → MEDIANA
+- 169 → MEDIANA
+- 170 → MEDIANA
+- 171 → MEDIANA
+- 172 → MEDIANA · rendimiento.cortesia es mío; medir en un armado minimizado
+- 173 → MEDIANA
+- 174 → MEDIANA
+- 175 → YA · MEDIDA, NO APLICADA: 360 contra 540 = 4,35 → 4,26 s (NVENC) y 11,1 → 10,5 s (x264), -17 % de peso; lo caro es leer el original
+- 176 → YA, en archivo de otro · motor.HOJA_CUADROS
+- 177 → MEDIANA
+- 178 → DECIDE-LA-PERSONA · Mac: solo si la persona lo pide
+- 179 → DECIDE-LA-PERSONA · Mac
+- 180 → DECIDE-LA-PERSONA · Mac
+- 181 → GRANDE
+- 182 → MEDIANA
+- 183 → YA EXISTE: herramientas/perfil_davinci.py con TRAILER_PERFIL_DV=1 (llamadas por método, total, media, desde dónde)
+- 184 → MEDIANA
+- 185 → MEDIANA
+- 186 → MEDIANA
+- 187 → MEDIANA
+- 188 → MEDIANA
+- 189 → MEDIANA
+- 190 → YA, en archivo de otro · nucleo/vigilante.py
+- 191 → MEDIANA
+- 192 → YA · APLICADA (herramienta nueva herramientas/comparar_tiempos.py)
+- 193 → MEDIANA
+- 194 → YA, en archivo de otro · interfaz (TRAILER_TIEMPOS)
+- 195 → MEDIANA
+- 196 → MEDIANA
+- 197 → MEDIANA
+- 198 → MEDIANA
+- 199 → MEDIANA
+- 200 → YA · APLICADA (mejora 1400, nucleo/registro.py:vigilar_recolector, desde preparar)
+
+## C. IAs locales (+400)
+
+- 1 → MEDIANA · El segundo escrito en cada cuadro
+- 2 → MEDIANA · Cuatro instantes en una imagen
+- 3 → MEDIANA · Recorte de la cara principal como imagen extra
+- 4 → MEDIANA · La seguridad de la 12B sale de sus probabilidades
+- 5 → MEDIANA · «no_se» en los campos cerrados
+- 6 → MEDIANA · Las listas cerradas explicadas en inglés
+- 7 → MEDIANA · El esquema como gramática en llama-server
+- 8 → MEDIANA · Técnica y valor del momento, por separado
+- 9 → MEDIANA · La belleza la juzga la 12B, no LAION
+- 10 → MEDIANA · Emoción 1-5 repartida por evento
+- 11 → MEDIANA · Duelo de dos tomas para el hueco clave
+- 12 → MEDIANA · La mejor de unas fotos casi iguales
+- 13 → MEDIANA · El tipo de evento en la pregunta de cada cuadro
+- 14 → MEDIANA · Sí o no para una clave de CLIP
+- 15 → GRANDE · Las fronteras del día, miradas por la 12B
+- 16 → MEDIANA · Cuántas personas salen
+- 17 → MEDIANA · El equipo de foto al fondo pesa menos
+- 18 → MEDIANA · Tres cuadros seguidos para el estorbo
+- 19 → MEDIANA · La noche aclarada antes de preguntar
+- 20 → MEDIANA · El cuadro entero, sin recortar
+- 21 → MEDIANA · La festejada con foto de referencia
+- 22 → MEDIANA · Pregunta propia para el dron
+- 23 → MEDIANA · La cámara dicha en la pregunta
+- 24 → MEDIANA · «quemada» como estado del cuadro
+- 25 → MEDIANA · El atuendo de la festejada, dicho una vez
+- 26 → MEDIANA · Afinar el mejor instante
+- 27 → MEDIANA · Cada clave contra sus negativas, no contra todas
+- 28 → MEDIANA · Varias frases por clave, promediadas
+- 29 → DECIDE-LA-PERSONA · Un umbral para cada clave (necesita el banco de la 179)
+- 30 → MEDIANA · Negativas sacadas de los falsos medidos
+- 31 → YA · Claves según el tipo de evento
+- 32 → YA (HECHA hoy: mejora 404, nota_plan.CLAVE_MOMENTO) · Claves según la parte del día
+- 33 → YA · Dos cuadros seguidos o uno muy seguro
+- 34 → MEDIANA · El retrato de cada clave en ESTE evento
+- 35 → MEDIANA · Ejemplos guardados entre eventos
+- 36 → MEDIANA · La huella de la persona, no del cuadro entero
+- 37 → MEDIANA · Tejas para los planos abiertos
+- 38 → MEDIANA · SigLIP 2 como segundo voto en la franja dudosa
+- 39 → MEDIANA · X-CLIP en percentiles del evento
+- 40 → MEDIANA · Sin movimiento no hay baile
+- 41 → MEDIANA · Rivales de quietud para X-CLIP
+- 42 → YA · Cada IA para lo que ve bien
+- 43 → YA · LAION dentro de cada tipo de plano
+- 44 → YA · Fotos impresas y cuadros colgados no son gente
+- 45 → DECIDE-LA-PERSONA · Festejada de bautizo, graduación y cumpleaños, solo con su tipo (sin material de ese tipo)
+- 46 → DECIDE-LA-PERSONA · Lo que la familia no querría ver (tema delicado)
+- 47 → MEDIANA · La primera mirada
+- 48 → MEDIANA · El baile con los papás
+- 49 → MEDIANA · Bengalas en la salida
+- 50 → GRANDE · Buscar tomas escribiendo
+- 51 → MEDIANA · Tristeza no es llanto
+- 52 → GRANDE · La cara de siempre de cada persona
+- 53 → MEDIANA · Emoción solo de caras de frente
+- 54 → MEDIANA · Emoción solo de caras nítidas
+- 55 → MEDIANA · La cara que pesa: nítida, grande y de la festejada
+- 56 → MEDIANA · Alegría de grupo
+- 57 → MEDIANA · Los novios se miran
+- 58 → MEDIANA · La festejada sacada de las fotos
+- 59 → MEDIANA · Agrupar caras con el umbral del evento
+- 60 → MEDIANA · Caras que no son del evento
+- 61 → MEDIANA · El vestido de la festejada de ESTE evento
+- 62 → MEDIANA · El velo no la vuelve desconocida
+- 63 → GRANDE · El oficiante, persona conocida
+- 64 → MEDIANA · El personal del evento
+- 65 → MEDIANA · Posado por la forma de las caras
+- 66 → MEDIANA · Brindis, abrazo y manos arriba por la pose
+- 67 → MEDIANA · Risa en el video, por la boca
+- 68 → DECIDE-LA-PERSONA · El bebé no tiene cara de emoción (sin material de bautizo)
+- 69 → MEDIANA · El tamaño mínimo de cara según el formato
+- 70 → MEDIANA · De espaldas, por la pose
+- 71 → MEDIANA · Los nombres del evento como pista para Whisper
+- 72 → MEDIANA · Whisper solo donde hay voz
+- 73 → MEDIANA · Alucinaciones por sus números, no solo por su texto
+- 74 → MEDIANA · Una palabra dudosa no dispara los votos
+- 75 → YA · Las canciones no son habla
+- 76 → MEDIANA · Cuántas voces hay, por toma
+- 77 → GRANDE · La voz del oficiante en todas las tomas
+- 78 → GRANDE · Votos por turnos
+- 79 → MEDIANA · «¿Aceptas…?» anuncia el «sí»
+- 80 → GRANDE · La festejada habla
+- 81 → GRANDE · La boca confirma a quien habla
+- 82 → YA · Frases que terminan en risa o aplauso
+- 83 → MEDIANA · Los nombres bien escritos
+- 84 → YA · Groserías fuera
+- 85 → MEDIANA · Saludo y despedida de un discurso
+- 86 → DECIDE-LA-PERSONA · Ritos de bautizo y graduación en la voz (sin material)
+- 87 → MEDIANA · La voz emocionada
+- 88 → MEDIANA · Las palabras en su sitio
+- 89 → MEDIANA · El animador no es un discurso
+- 90 → MEDIANA · El nombre de la festejada en la frase
+- 91 → MEDIANA · El vals va de 3 en 3
+- 92 → MEDIANA · Los golpes de las plantillas con Beat This!
+- 93 → MEDIANA · Tempo doble o la mitad
+- 94 → MEDIANA · Sin costuras cada 30 s
+- 95 → MEDIANA · Golpes que siguen el tempo
+- 96 → MEDIANA · Golpe dudoso, corte en la frase
+- 97 → MEDIANA · Las frases de la canción, medidas
+- 98 → MEDIANA · El ánimo de cada canción con CLAP
+- 99 → MEDIANA · Cruces en tonos que casan
+- 100 → MEDIANA · Cómo termina la canción
+- 101 → MEDIANA · La letra de la canción, una vez
+- 102 → DECIDE-LA-PERSONA · El corte un cuadro antes del golpe (a oído)
+- 103 → MEDIANA · Más sonidos de emoción
+- 104 → MEDIANA · Sonidos que marcan un momento
+- 105 → MEDIANA · «¡Beso, beso!»
+- 106 → MEDIANA · La escala de CLAP por evento
+- 107 → YA · AST fuera si está CLAP
+- 108 → MEDIANA · El segundo exacto del aplauso
+- 109 → MEDIANA · La iglesia por el eco
+- 110 → MEDIANA · Murmullo no es voz
+- 111 → MEDIANA · Los aplausos de este evento como ejemplo
+- 112 → MEDIANA · Aplausos que no son lluvia ni sartén
+- 113 → DECIDE-LA-PERSONA · El bebé que llora (sin material de bautizo)
+- 114 → MEDIANA · El pitido del micrófono
+- 115 → MEDIANA · Lo que se oye, dicho a la 12B
+- 116 → MEDIANA · El silencio antes del momento
+- 117 → MEDIANA · Un cuadro por plano, no cada N segundos
+- 118 → MEDIANA · Más cuadros donde el análisis dudó
+- 119 → MEDIANA · Lo que rompió el estabilizador o el reencuadre
+- 120 → MEDIANA · La intro de fotos, después del movimiento
+- 121 → GRANDE · Defectos de cámara lenta y Super Scale
+- 122 → MEDIANA · Parpadeos en cámara lenta
+- 123 → GRANDE · La voz va con la boca
+- 124 → MEDIANA · Ninguna palabra cortada
+- 125 → MEDIANA · La voz se entiende tras el aislamiento
+- 126 → MEDIANA · El nombre de la tarjeta final, leído
+- 127 → MEDIANA · El editor que mira la hoja
+- 128 → MEDIANA · Marca de agua también en el render
+- 129 → MEDIANA · Bordes negros a medias
+- 130 → MEDIANA · El flash en el corte
+- 131 → MEDIANA · La nota de calidad con SigLIP
+- 132 → MEDIANA · El momento que el plan pidió, se VE
+- 133 → MEDIANA · Cada capítulo empieza con lo que dice su título
+- 134 → MEDIANA · El final es la fiesta
+- 135 → MEDIANA · La festejada en el render
+- 136 → MEDIANA · Las marcas que la persona ignora enseñan
+- 137 → DECIDE-LA-PERSONA · Cada IA en probabilidad de verdad (necesita el banco de la 179)
+- 138 → MEDIANA · Sumar señales, no quedarse con la más alta
+- 139 → YA · Dos testigos para una clave
+- 140 → GRANDE · Quién acierta más, sin etiquetar
+- 141 → MEDIANA · La 12B condiciona a CLIP en su toma
+- 142 → MEDIANA · La descripción contra la imagen
+- 143 → GRANDE · Los rituales en su orden
+- 144 → GRANDE · La vista ligera aprende de la 12B de ESTE evento
+- 145 → MEDIANA · La vista ligera con más eventos
+- 146 → GRANDE · Lo provisional se repasa
+- 147 → GRANDE · Baile de verdad por cuatro señales
+- 148 → MEDIANA · El beso por tres
+- 149 → MEDIANA · El brindis por tres
+- 150 → MEDIANA · El pastel por tres
+- 151 → MEDIANA · La festejada por tres
+- 152 → MEDIANA · Llanto por tres
+- 153 → MEDIANA · Cabeza dentro del cuadro: no es «sin cabeza»
+- 154 → MEDIANA · Las fotos confirman el video
+- 155 → MEDIANA · Varias cámaras, la misma clave
+- 156 → MEDIANA · El despegue del dron por CLIP
+- 157 → MEDIANA · El texto encima sin la 12B
+- 158 → MEDIANA · La gente, por caras y CLIP juntas
+- 159 → GRANDE · El peso de cada IA según la cámara
+- 160 → PIDE-BAJAR · La misma 12B, más chica, para cuando DaVinci está abierto
+- 161 → MEDIANA · Caber sin bajar nada
+- 162 → MEDIANA · Florence-2, ya instalada, con cajas
+- 163 → MEDIANA · TransNetV2, ya instalada, sobre el material
+- 164 → YA · Qwen3 1,7B (ya en esta PC) con glosario de bodas (solo esta PC; sin subir TRADUCIR_V)
+- 165 → PIDE-BAJAR · Objetos con licencia para el instalado
+- 166 → PIDE-BAJAR · Profundidad para el estorbo
+- 167 → PIDE-BAJAR · Valencia y activación en las caras
+- 168 → PIDE-BAJAR · El segundo exacto de los sonidos
+- 169 → PIDE-BAJAR · Calidad de la voz y cuánto aislarla
+- 170 → PIDE-BAJAR · Huella de voz más fina
+- 171 → PIDE-BAJAR · Whisper grande solo para lo que importa
+- 172 → PIDE-BAJAR · La voz separada de la música para transcribir
+- 173 → PIDE-BAJAR · Acciones con clases cerradas
+- 174 → PIDE-BAJAR · Emoción en la voz
+- 175 → PIDE-BAJAR · Un CLIP más grande para lo nuevo
+- 176 → MEDIANA · El gusto de la persona, aprendido
+- 177 → MEDIANA · Smart Reframe o el propio: el que deja a la festejada
+- 178 → PIDE-BAJAR · Reconocer caras en el instalado sin ArcFace
+- 179 → DECIDE-LA-PERSONA · Banco de la verdad, con las respuestas de la persona
+- 180 → YA · Hoja de cada clave
+- 181 → YA · Hoja de lo descartado
+- 182 → YA · Prueba de las frases de CLIP
+- 183 → MEDIANA · Cada IA apagada, una a la vez
+- 184 → MEDIANA · Costo y aporte de cada IA
+- 185 → YA · ¿A qué imagen señala `mejor`?
+- 186 → MEDIANA · La misma pregunta dos veces
+- 187 → MEDIANA · Los cuadros al revés
+- 188 → MEDIANA · Lo «seguro» de la vista ligera, muestreado
+- 189 → DECIDE-LA-PERSONA · Acierto por condición y por cámara (necesita el banco de la 179)
+- 190 → DECIDE-LA-PERSONA · Banco del oído, a oído
+- 191 → DECIDE-LA-PERSONA · Banco de voz
+- 192 → DECIDE-LA-PERSONA · Error de calibración por IA (necesita el banco de la 179)
+- 193 → DECIDE-LA-PERSONA · Distancia al momento
+- 194 → GRANDE · Cada corrección, a su IA
+- 195 → MEDIANA · Alarma de deriva
+- 196 → DECIDE-LA-PERSONA · Un evento de cada tipo antes de encender (sin material)
+- 197 → DECIDE-LA-PERSONA · Prueba ciega con la persona (elige ella)
+- 198 → MEDIANA · Decisiones de una sola señal, contadas
+- 199 → YA · Calibrar con unos eventos, medir con otro (forma de trabajar, sin código)
+- 200 → YA · Interruptor y medida para cada una (forma de trabajar, sin código)
+
+## D. Montaje profesional (+600)
+
+- 1 → GRANDE | mover zonas contra el estribillo (pulido_ia, zonas_al_compas)
+- 2 → MEDIANA | prompt CLIP nuevo + emoción del que mira
+- 3 → MEDIANA | CLIP «full body in dress» en MAQUILLAJE
+- 4 → MEDIANA | quién es quién por caras en 15/30
+- 5 → MEDIANA | formaciones cada 8 tiempos; tipo de plano por tramo
+- 6 → YA | _tramo_de(que="bengalas") + _toma_final + bono en Planificador.heroe
+- 7 → MEDIANA | CLIP de texto para el plano puente
+- 8 → MEDIANA | cambiar el último plano de cada zona sin romper el orden del día
+- 9 → DECIDE-LA-PERSONA | carpeta nueva SESIÓN PREVIA
+- 10 → DECIDE-LA-PERSONA | carpeta nueva INFANCIA
+- 11 → MEDIANA | sin material de graduación para probar
+- 12 → MEDIANA | canto en vivo: oído + EN_VIVO
+- 13 → MEDIANA | desenlace por momento clave
+- 14 → YA | medida en nota_plan (hacerlo cumplir: MEDIANA)
+- 15 → YA | Planificador.puntaje con cara_alto y caras en el 1 min
+- 16 → MEDIANA | tipo de plano por tramo en la ceremonia
+- 17 → YA | primer plano tras la intro sin decoración
+- 18 → YA | plano quieto antes de loca_f / fiesta_f
+- 19 → MEDIANA | no hay giro de la cara por tramo guardado
+- 20 → MEDIANA | caras por toma, no por tramo
+- 21 → MEDIANA | CLIP de texto
+- 22 → MEDIANA | CLIP de texto
+- 23 → DAVINCI | el corte adelantado se juzga a ojo
+- 24 → MEDIANA | automaticas.replanear; probar_automaticas
+- 25 → MEDIANA | ataques de nota en ritmo.py
+- 26 → MEDIANA | pulido_ia._frases
+- 27 → GRANDE | multicámara
+- 28 → MEDIANA | caída de la emoción al final del tramo
+- 29 → YA | medida «planos < 6 cuadros» en nota_plan; arreglo en _mover_corte si sale > 0
+- 30 → GRANDE | ojos cerrados por cuadro en video (análisis nuevo)
+- 31 → GRANDE | multicámara + compás de la toma
+- 32 → MEDIANA | detectar 3/4 y 6/8
+- 33 → MEDIANA | sostener antes del drop (automaticas)
+- 34 → MEDIANA | luz por cuadro (hoy por medio segundo)
+- 35 → MEDIANA | pan vertical por paso
+- 36 → YA | medida «cortes en 8 s» en nota_plan (aviso)
+- 37 → DAVINCI | comps de la intro
+- 38 → MEDIANA | posición de la cara por tramo
+- 39 → MEDIANA | depende de la 130 (hoy no hay ráfagas)
+- 40 → DAVINCI | cruces en musica_propia.aplicar con la línea
+- 41 → MEDIANA | retiempo de cortes al final
+- 42 → MEDIANA | flujo por plano en el reparto al golpe
+- 43 → MEDIANA | corte dentro de la toma en un barrido
+- 44 → MEDIANA | zonas_al_compas
+- 45 → DAVINCI | encuadre
+- 46 → DAVINCI | encuadre
+- 47 → GRANDE | segundo encuadre de una toma 4K
+- 48 → MEDIANA | caja de la cara por cuadro
+- 49 → MEDIANA | CLIP de texto
+- 50 → MEDIANA | CLIP de texto
+- 51 → MEDIANA | CLIP de texto
+- 52 → DAVINCI | recorte leve
+- 53 → MEDIANA | cambia la regla de lo ladeado
+- 54 → MEDIANA | CLIP de texto
+- 55 → MEDIANA | simetría medida en cuadros
+- 56 → MEDIANA | lente o deformación
+- 57 → MEDIANA | CLIP de texto
+- 58 → GRANDE | multicámara
+- 59 → GRANDE | multicámara
+- 60 → GRANDE | multicámara y miradas
+- 61 → MEDIANA | CLIP de texto
+- 62 → MEDIANA | CLIP de texto
+- 63 → DAVINCI | dirección del acercamiento
+- 64 → MEDIANA | profundidad por toma
+- 65 → YA-ESTABA | LENTO_MIN_S = 1,5 en Planificador.marcar_efectos
+- 66 → MEDIANA | CLIP de texto
+- 67 → YA | Planificador.marcar_efectos + _habla_media
+- 68 → DAVINCI | audio del retime
+- 69 → MEDIANA | metadatos del slow motion del celular
+- 70 → DAVINCI | velocidad por movimiento
+- 71 → MEDIANA | marcar las reacciones
+- 72 → DAVINCI | 105-110 %
+- 73 → MEDIANA | timelapse puente
+- 74 → DAVINCI | ±8 % de retiempo
+- 75 → GRANDE | cadencia de la línea
+- 76 → MEDIANA | marcar_acercados corre después del plan (probar con bt_suelto)
+- 77 → MEDIANA | velocidad del dron
+- 78 → MEDIANA | pico de giro
+- 79 → DAVINCI | tono de sala
+- 80 → DAVINCI | curva de ducking
+- 81 → GRANDE | EQ de Fairlight por la API
+- 82 → DAVINCI | paso alto
+- 83 → MEDIANA | viento
+- 84 → MEDIANA | toses y acoples
+- 85 → MEDIANA | risas tras la frase
+- 86 → DECIDE-LA-PERSONA | faltan sonidos de copa, corcho y confeti en el banco
+- 87 → DAVINCI | SFX contra las palabras
+- 88 → GRANDE | paneo estéreo por la API
+- 89 → MEDIANA | canal muerto
+- 90 → DECIDE-LA-PERSONA | cambia «solo JPG + video»
+- 91 → GRANDE | multicámara de sonido
+- 92 → DAVINCI | cantidad de Voice Isolation
+- 93 → MEDIANA | motor del lente
+- 94 → MEDIANA | voces en lo instrumental
+- 95 → DAVINCI | voz contra los cruces
+- 96 → DAVINCI | dinámica por capítulo
+- 97 → YA-ESTABA | MENSAJES 15/30 (Planificador._mensajes)
+- 98 → DECIDE-LA-PERSONA | votos sin música
+- 99 → MEDIANA | ffmpeg sobre un render viejo
+- 100 → GRANDE | sincronía labial
+- 101 → GRANDE | quitar una estrofa en el compás
+- 102 → GRANDE | tonalidad
+- 103 → GRANDE | beatmatching
+- 104 → DECIDE-LA-PERSONA | huella de audio de la canción del vals
+- 105 → GRANDE | Whisper sobre canciones
+- 106 → MEDIANA | largo de la intro de fotos
+- 107 → MEDIANA | memoria de canciones por evento
+- 108 → DECIDE-LA-PERSONA | pide bajar un modelo de separación
+- 109 → MEDIANA | falsos finales
+- 110 → YA-ESTABA | musica_propia._llenar usa la menos usada (turno)
+- 111 → DAVINCI | marcadores
+- 112 → DECIDE-LA-PERSONA | estilo por tipo de evento
+- 113 → MEDIANA | el mejor minuto
+- 114 → DAVINCI | silencios de la canción
+- 115 → DAVINCI | eco del final
+- 116 → YA-ESTABA | musica_propia._llenar elige la más corta que cubre
+- 117 → DAVINCI | SFX de la intro en el compás
+- 118 → DAVINCI | entrada a mitad de la canción
+- 119 → MEDIANA | popup del nombre
+- 120 → DAVINCI | títulos
+- 121 → DAVINCI | títulos
+- 122 → MEDIANA | textos de perfiles
+- 123 → DAVINCI | textos
+- 124 → DAVINCI | textos
+- 125 → DAVINCI | textos
+- 126 → DAVINCI | textos
+- 127 → DECIDE-LA-PERSONA | frases en inglés
+- 128 → DECIDE-LA-PERSONA | logo
+- 129 → DECIDE-LA-PERSONA | proveedores
+- 130 → DAVINCI | textos
+- 131 → DAVINCI | textos
+- 132 → DAVINCI | textos
+- 133 → DAVINCI | frase_para corre al poner los textos
+- 134 → DAVINCI | textos
+- 135 → DECIDE-LA-PERSONA | «muy pronto»
+- 136 → DECIDE-LA-PERSONA | hashtag
+- 137 → MEDIANA | flash por cuadro
+- 138 → MEDIANA | oclusión
+- 139 → MEDIANA | barridos
+- 140 → MEDIANA | desenfoques
+- 141 → DAVINCI | fundidos
+- 142 → DAVINCI | transiciones
+- 143 → DAVINCI | overlays
+- 144 → DECIDE-LA-PERSONA | reversa
+- 145 → DECIDE-LA-PERSONA | sacudida
+- 146 → DAVINCI | chica: sin overlays ni whoosh en IGLESIA
+- 147 → DAVINCI | fundidos contra la voz
+- 148 → DAVINCI | overlays
+- 149 → DAVINCI | transiciones del pack
+- 150 → MEDIANA | temperatura por toma
+- 151 → MEDIANA | color por cámara en la nota
+- 152 → DECIDE-LA-PERSONA | nodos por cámara en Ajustes
+- 153 → MEDIANA | LOG y HDR
+- 154 → GRANDE | tono de piel
+- 155 → YA | _fiesta_al_ritmo / _corte_de_baile con la luz de v["color"]
+- 156 → MEDIANA | estadística de las fotos
+- 157 → DECIDE-LA-PERSONA | B/N
+- 158 → DAVINCI | nodo probado
+- 159 → MEDIANA | storyboard --vertical
+- 160 → MEDIANA | vertical
+- 161 → MEDIANA | vertical
+- 162 → DECIDE-LA-PERSONA | vertical con otra música
+- 163 → DECIDE-LA-PERSONA | vertical sin música
+- 164 → DECIDE-LA-PERSONA | 4K
+- 165 → DECIDE-LA-PERSONA | otro archivo
+- 166 → DECIDE-LA-PERSONA | otro archivo
+- 167 → GRANDE | same day edit
+- 168 → MEDIANA | hoja comparativa
+- 169 → MEDIANA | versión corta
+- 170 → YA | armar_ref.elegir_tomas + anotar_usos entre plantillas
+- 171 → MEDIANA | intro vertical
+- 172 → MEDIANA | aviso de canción
+- 173 → DECIDE-LA-PERSONA | 3 min vertical
+- 174 → MEDIANA | orden de plantillas
+- 175 → MEDIANA | relleno borroso
+- 176 → MEDIANA | recorte del perfil
+- 177 → DECIDE-LA-PERSONA | plantilla de lo editado
+- 178 → DECIDE-LA-PERSONA | final para YouTube
+- 179 → GRANDE | dípticos
+- 180 → DECIDE-LA-PERSONA | plantilla nueva
+- 181 → DECIDE-LA-PERSONA | plantilla nueva
+- 182 → DECIDE-LA-PERSONA | 60 c/s
+- 183 → MEDIANA | ficha técnica
+- 184 → DECIDE-LA-PERSONA | borrador
+- 185 → GRANDE | cambios por minuto
+- 186 → GRANDE | rearmar un capítulo
+- 187 → GRANDE | otra canción
+- 188 → DAVINCI | sobre el render
+- 189 → DAVINCI | la línea real
+- 190 → MEDIANA | lista del cliente
+- 191 → MEDIANA | CLIP de texto
+- 192 → DECIDE-LA-PERSONA | privacidad de caras
+- 193 → MEDIANA | groserías en elegir_voces
+- 194 → MEDIANA | nombre oído
+- 195 → DECIDE-LA-PERSONA | cambia rutas.nombre_entrega
+- 196 → GRANDE | Media Management
+- 197 → MEDIANA | metadatos
+- 198 → MEDIANA | capítulos en el archivo
+- 199 → DECIDE-LA-PERSONA | texto de entrega
+- 200 → YA | decir_veredictos: resumen «para el próximo evento»
+
+## E. Análisis y metadatos (+800)
+
+- 1 → MEDIANA · Milésimas de cada foto. · la lectura va en la 140; ordenar por hora_ms
+- 2 → MEDIANA · La zona horaria que escribe la cámara. · lectura en la 140; usarla en relojes
+- 3 → MEDIANA · El GPS como reloj patrón. · lectura en 140/149/150
+- 4 → MEDIANA · Timecode de hora del día. · dato en la 154; usarlo en _alinear_horas
+- 5 → MEDIANA · Timecode corrido como orden.
+- 6 → GRANDE · El reloj que se atrasa durante el día.
+- 7 → MEDIANA · ¿La hora es del inicio o del final?
+- 8 → YA · Solapes imposibles. · aviso de solapes en _relojes_basicos (vale para lo analizado)
+- 9 → MEDIANA · La numeración que vuelve a empezar.
+- 10 → MEDIANA · Capítulos de 4 GB unidos.
+- 11 → GRANDE · AVCHD con la hora dentro del flujo.
+- 12 → GRANDE · Destellos del flash como claqueta. · N: solo material nuevo
+- 13 → MEDIANA · El sol como reloj.
+- 14 → MEDIANA · Fotos y videos del mismo aparato comparten reloj.
+- 15 → YA · El día del evento por el nombre de la carpeta. · desempate del día por el nombre de la carpeta en _relojes_basicos (vale para lo analizado)
+- 16 → YA · Más nombres que traen la hora. · más formatos en _hora_de_nombre (material nuevo)
+- 17 → MEDIANA · Cámara lenta: duración real ≠ duración del archivo.
+- 18 → GRANDE · El error de cada hora, en segundos.
+- 19 → MEDIANA · El contador de disparos ordena las fotos exportadas.
+- 20 → MEDIANA · Las cámaras de siempre, con su reloj recordado.
+- 21 → MEDIANA · Cada cuerpo por su número de serie.
+- 22 → MEDIANA · La cámara fija en trípode.
+- 23 → MEDIANA · La distancia focal anuncia el plano.
+- 24 → MEDIANA · Apertura: fondo desenfocado a propósito.
+- 25 → MEDIANA · La toma ya viene estabilizada.
+- 26 → GRANDE · El giroscopio mide el temblor.
+- 27 → MEDIANA · La cámara lenta ya grabada. · dato en la 154 (capture.fps); usarlo en armado
+- 28 → MEDIANA · El ángulo de obturación.
+- 29 → DECIDE-LA-PERSONA · Perfiles Log reconocidos. · Log toca la regla «hoy sin color»
+- 30 → MEDIANA · Bits y croma de cada video. · dato en la 154
+- 31 → MEDIANA · Rango completo o limitado. · dato en la 154; Data Levels en DaVinci
+- 32 → MEDIANA · Primarios de color. · dato en la 154
+- 33 → MEDIANA · Píxeles no cuadrados. · dato en la 154
+- 34 → MEDIANA · Video entrelazado. · N: solo material nuevo
+- 35 → MEDIANA · El lente de la GoPro y de las cámaras de acción.
+- 36 → MEDIANA · Open Gate, 4:3 y DCI: lo que sobra para el vertical.
+- 37 → GRANDE · Zoom óptico durante la toma.
+- 38 → YA · Tomas de 360 grados. · fuera de motor.VIDEO_EXT y aviso de .insv (con la 39)
+- 39 → YA · Los gemelos de la cámara: LRV, LRF y THM. · quitar .lrv/.insv de motor.VIDEO_EXT; enlazarlos como proxy queda MEDIANA
+- 40 → MEDIANA · El ISO de cada toma anuncia el ruido.
+- 41 → MEDIANA · La temperatura de color de la cámara.
+- 42 → MEDIANA · Modo Cine del iPhone.
+- 43 → MEDIANA · Nitidez a resolución real. · N: solo material nuevo
+- 44 → MEDIANA · Resolución real del video. · N: solo material nuevo
+- 45 → GRANDE · Bandas en los degradados. · N: solo material nuevo
+- 46 → MEDIANA · Contraluz en la cara, en video. · N: solo material nuevo
+- 47 → MEDIANA · Luz dura o suave en la cara. · N: solo material nuevo
+- 48 → MEDIANA · Un canal de color reventado. · N: solo material nuevo
+- 49 → MEDIANA · Luz mezclada.
+- 50 → MEDIANA · El balance de blancos que busca.
+- 51 → MEDIANA · Lente empañado.
+- 52 → GRANDE · Piel plastificada. · N: solo material nuevo
+- 53 → MEDIANA · El movimiento de la cámara, por su tipo. · N: solo material nuevo
+- 54 → MEDIANA · Cuánto se mueve la gente, sin la cámara. · N: solo material nuevo
+- 55 → MEDIANA · Temblor fino contra balanceo lento. · N: solo material nuevo
+- 56 → MEDIANA · El foco que viaja a propósito.
+- 57 → MEDIANA · Hacia dónde va la mirada. · N: solo material nuevo
+- 58 → MEDIANA · Simetría y líneas que llevan al centro. · N: solo material nuevo
+- 59 → GRANDE · Luces de fondo desenfocadas. · N: solo material nuevo
+- 60 → GRANDE · Destellos de lente. · N: solo material nuevo
+- 61 → MEDIANA · Filtros del celular en video.
+- 62 → DECIDE-LA-PERSONA · El tono de piel fuera de su línea. · medida para color (hoy sin color); N: solo material nuevo
+- 63 → MEDIANA · Cuadros rotos al decodificar. · N: solo material nuevo
+- 64 → YA · Grabaciones cortadas. · mensaje de grabación cortada en _info_video
+- 65 → MEDIANA · Audio y video de distinto largo. · dato en la 154
+- 66 → GRANDE · Píxel caliente de una cámara. · N: solo material nuevo
+- 67 → GRANDE · Polvo en el sensor de la cámara de fotos. · N: solo material nuevo
+- 68 → MEDIANA · Esquinas oscuras.
+- 69 → GRANDE · Aspas y sombra del dron. · N: solo material nuevo
+- 70 → MEDIANA · Celulares levantados delante. · medir la frase CLIP como la 48
+- 71 → MEDIANA · Video de segunda generación.
+- 72 → MEDIANA · Un video ya editado metido como material.
+- 73 → MEDIANA · Grabaciones de pantalla.
+- 74 → MEDIANA · El mismo video dos veces.
+- 75 → MEDIANA · Barras negras o relleno borroso. · N: solo material nuevo
+- 76 → YA · Extensión que miente. · magic bytes HEIC/MOV en _info_foto
+- 77 → YA · Fotos JPG cortadas. · JPG sin FFD9 en _info_foto
+- 78 → YA · Archivos en la nube sin bajar. · aviso de archivos «solo en línea» al listar
+- 79 → GRANDE · Moiré en pantallas y telas. · N: solo material nuevo
+- 80 → MEDIANA · Saltos dentro de un mismo archivo. · N: solo material nuevo
+- 81 → GRANDE · Grabadoras de audio aparte.
+- 82 → MEDIANA · Canal por canal. · N: solo material nuevo
+- 83 → MEDIANA · Un canal muerto o en contrafase. · N: solo material nuevo
+- 84 → MEDIANA · Huecos y chasquidos. · N: solo material nuevo
+- 85 → MEDIANA · Ganancia automática que bombea. · N: solo material nuevo
+- 86 → GRANDE · Roce y golpes en el micrófono. · N: solo material nuevo
+- 87 → GRANDE · Qué tan clara se oye la voz. · N: solo material nuevo
+- 88 → MEDIANA · Tomas negras con buen sonido.
+- 89 → MEDIANA · Sonidos del día. · N: solo material nuevo
+- 90 → GRANDE · Música en vivo. · N: solo material nuevo
+- 91 → MEDIANA · Las mañanitas y el canto de todos.
+- 92 → MEDIANA · El anuncio del maestro de ceremonias.
+- 93 → MEDIANA · La curva de energía de la fiesta.
+- 94 → MEDIANA · El tempo de la música del salón. · N: solo material nuevo
+- 95 → MEDIANA · El desfase que crece dentro de una toma larga. · N: solo material nuevo
+- 96 → GRANDE · La voz del que graba. · N: solo material nuevo
+- 97 → MEDIANA · Pista de audio vacía.
+- 98 → MEDIANA · El tamaño de cada aplauso.
+- 99 → MEDIANA · Ancho de banda real del audio. · N: solo material nuevo
+- 100 → MEDIANA · Los nombres que ya puso el fotógrafo.
+- 101 → MEDIANA · Qué tan segura es la festejada.
+- 102 → GRANDE · El cambio de vestido. · N: solo material nuevo
+- 103 → GRANDE · La corte: damas y chambelanes. · N: solo material nuevo
+- 104 → GRANDE · Cada persona por su ropa. · N: solo material nuevo
+- 105 → MEDIANA · El equipo en cuadro.
+- 106 → MEDIANA · Dos que se miran. · N: solo material nuevo
+- 107 → MEDIANA · Los abuelos. · N: solo material nuevo
+- 108 → MEDIANA · Mascotas.
+- 109 → DECIDE-LA-PERSONA · La paleta del evento. · colores de títulos: diseño
+- 110 → MEDIANA · Luces de pista.
+- 111 → MEDIANA · Chispas frías, humo bajo y confeti.
+- 112 → MEDIANA · Pantallas del salón.
+- 113 → MEDIANA · El plano de situación.
+- 114 → MEDIANA · La llegada en carro.
+- 115 → MEDIANA · El vuelo del dron, por su telemetría.
+- 116 → GRANDE · El lugar por cómo suena. · N: solo material nuevo
+- 117 → MEDIANA · Se apagan las luces.
+- 118 → GRANDE · Los lugares que se repiten entre eventos.
+- 119 → DECIDE-LA-PERSONA · Etiquetas de color del fotógrafo. · qué etiqueta de color significa favorita/fuera
+- 120 → MEDIANA · Las palabras clave del fotógrafo dicen el momento.
+- 121 → MEDIANA · Las carpetas del fotógrafo dicen el momento.
+- 122 → MEDIANA · Ráfagas por los metadatos.
+- 123 → MEDIANA · Horquillado de exposición.
+- 124 → MEDIANA · La misma foto con otro recorte.
+- 125 → DECIDE-LA-PERSONA · El perfil de color de la foto. · convertir ICC cambia cómo se ven las fotos
+- 126 → MEDIANA · ¿Aguanta el zoom en 4K?
+- 127 → DECIDE-LA-PERSONA · Blanco y negro y virados. · regla de la intro (B/N)
+- 128 → MEDIANA · Collages y marcos.
+- 129 → MEDIANA · Panorámicas.
+- 130 → DECIDE-LA-PERSONA · Fotos escaneadas de la infancia. · bloque de infancia = capítulo nuevo
+- 131 → DECIDE-LA-PERSONA · La sesión previa. · qué hacer con la sesión previa
+- 132 → MEDIANA · Live Photos.
+- 133 → MEDIANA · Motion Photos de Android.
+- 134 → GRANDE · El mapa de profundidad de los retratos.
+- 135 → MEDIANA · Fotos Ultra HDR.
+- 136 → GRANDE · ¿Dónde enfocó la cámara?
+- 137 → MEDIANA · Obturación, ISO y flash como pistas.
+- 138 → MEDIANA · La foto más trabajada.
+- 139 → MEDIANA · El fotógrafo y el segundo fotógrafo.
+- 140 → YA · Un lector de EXIF completo, en la misma apertura. · más etiquetas EXIF en _info_foto (material nuevo; lo viejo con la 190)
+- 141 → GRANDE · MakerNotes, lo justo por marca.
+- 142 → MEDIANA · El XMP de la foto, entero.
+- 143 → YA · El .xmp aparte de los VIDEOS. · .xmp aparte de los videos en build_trailers._estrellas (vale para lo analizado)
+- 144 → YA · Las claves de Apple. · claves de Apple guardadas dentro de la 154
+- 145 → GRANDE · La pista de metadatos del iPhone por cuadro.
+- 146 → MEDIANA · Las claves de Android y Samsung.
+- 147 → MEDIANA · El XML de las cámaras Sony.
+- 148 → GRANDE · La rtmd de Sony.
+- 149 → MEDIANA · El .SRT del dron.
+- 150 → GRANDE · El GPMF de la GoPro.
+- 151 → MEDIANA · MXF de cámaras de cine.
+- 152 → MEDIANA · Las marcas del camarógrafo.
+- 153 → MEDIANA · Los índices de la tarjeta.
+- 154 → YA · Guardar el ffprobe entero. · más campos de ffprobe en _info_video (material nuevo)
+- 155 → MEDIANA · La cadena de edición del archivo.
+- 156 → YA · Fechas del XMP cuando el EXIF viene borrado. · fechas del XMP cuando falta el EXIF en _info_foto (material nuevo)
+- 157 → MEDIANA · Etiquetas de Windows en las fotos.
+- 158 → GRANDE · Una pasada de cabeceras primero.
+- 159 → MEDIANA · IDs únicos para emparejar.
+- 160 → MEDIANA · Lo que la persona marcó en DaVinci. · pide DaVinci
+- 161 → MEDIANA · Los campos de DaVinci que hoy quedan vacíos. · pide DaVinci
+- 162 → MEDIANA · Marcadores en los clips del media pool. · pide DaVinci
+- 163 → MEDIANA · La hora real dentro del archivo.
+- 164 → MEDIANA · Las caras dentro de la foto.
+- 165 → MEDIANA · La ubicación en las fotos sin GPS.
+- 166 → DECIDE-LA-PERSONA · El evento en campos IPTC. · nombre del negocio y derechos
+- 167 → MEDIANA · Palabras clave en árbol.
+- 168 → DECIDE-LA-PERSONA · Etiqueta de color por veredicto. · qué colores por veredicto
+- 169 → MEDIANA · «Usada en…» después del armado.
+- 170 → MEDIANA · XMP aparte para lo que no se puede tocar.
+- 171 → MEDIANA · Marcadores para otros editores.
+- 172 → YA · Lo que el video ya traía no se pisa. · conservar ©nam/©cmt/desc/keyw ajenos en metadatos.escribir
+- 173 → MEDIANA · Capítulos en los videos largos terminados.
+- 174 → DECIDE-LA-PERSONA · Los datos del video terminado. · autor y derechos en el video final
+- 175 → MEDIANA · La lista de fuentes del video terminado.
+- 176 → MEDIANA · El origen dentro de cada copia del programa.
+- 177 → DECIDE-LA-PERSONA · Etiquetas de Finder en Mac. · Mac solo cuando lo pida
+- 178 → YA · Quitar lo que escribió el programa. · metadatos.py restaurar --carpeta + quitar :trailer
+- 179 → YA-ESTABA · El XMP de la foto no pasa de 64 KB. · YA ESTABA: metadatos._escribir_jpg comprime espacios >65000 y no escribe si pasa de 65535
+- 180 → YA · Comprobar que la imagen quedó igual. · comprobar escaneo JPEG idéntico antes de reemplazar
+- 181 → YA · Hoja del material para Excel. · material.csv junto a la ficha en _guardar_fichas (vale para lo analizado)
+- 182 → DECIDE-LA-PERSONA · Resumen de la carpeta al pasar el ratón. · escribir desktop.ini en su carpeta
+- 183 → GRANDE · Una segunda llave por contenido.
+- 184 → DECIDE-LA-PERSONA · En Mac, atributos extendidos. · Mac solo cuando lo pida
+- 185 → MEDIANA · El análisis junto al video terminado.
+- 186 → GRANDE · El catálogo de todos los eventos.
+- 187 → MEDIANA · `material.json` más chico.
+- 188 → MEDIANA · El reexporte hereda lo que no cambia.
+- 189 → MEDIANA · Qué medidas tiene cada archivo.
+- 190 → MEDIANA · Completar lo barato mientras espera.
+- 191 → GRANDE · Una tira de cuadros guardada. · N: solo material nuevo
+- 192 → MEDIANA · La huella de audio guardada. · N: solo material nuevo
+- 193 → MEDIANA · Un diario en vez de reescribir.
+- 194 → MEDIANA · Las correcciones de la persona viajan con el archivo.
+- 195 → MEDIANA · La foto del material.
+- 196 → MEDIANA · Carpetas de solo lectura.
+- 197 → MEDIANA · Podar sin borrar fichas.
+- 198 → MEDIANA · Un evento en un archivo.
+- 199 → MEDIANA · El ahorro, medido.
+- 200 → MEDIANA · La firma de cada ficha.
