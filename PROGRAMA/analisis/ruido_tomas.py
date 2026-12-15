@@ -30,8 +30,53 @@ CACHE = os.path.join(rutas.ANALISIS, "ruido_tomas.json")
 _candado = rutas.__dict__.setdefault("_RUIDO_CANDADO", threading.Lock())      # (1.8.1) el mismo en todas las cargas
 
 
+# (15-dic, mejora 1869, la auditoría de lo vertical) Un video VERTICAL se llevaba también a 1920x1080 «llenando»: un
+# 4K vertical (2160x3840 visto) quedaba a 0,89 de su tamaño y recortado a la franja del medio, y un 4K horizontal a 0,5.
+# MEDIDO con el MISMO video, con y sin la marca de giro (e8/medir_ab.py): con grano, luz 5,6 contra 8,8 y sombra 5,5
+# contra 28,2 (nivel 2 contra 5); muy comprimido, como un celular, 0,45 contra 0,02: la vertical salía con OTRO ruido
+# por estar de pie (en la boda 27-nov, las verticales del iPhone 2,9 y su horizontal 13,1), y eso cambia su peso en el
+# plan (build_trailers._peso_ruido) y su reducción de ruido. Ahora cada toma se mide al tamaño de SU línea: la vertical
+# a 1080x1920 (la línea 9:16), entera, a la misma escala que la horizontal: el mismo video da lo mismo (5,6 y 5,6;
+# 0,45 y 0,46). Lo ya medido no se vuelve a medir (la clave no cambia).
+VERTICAL_LINEA = "scale='if(gt(ih,iw),%d,%d)':'if(gt(ih,iw),%d,%d)':force_original_aspect_ratio=increase:flags=bicubic," \
+    "crop='if(gt(ih,iw),%d,%d)':'if(gt(ih,iw),%d,%d)'" % ((ALTO, ANCHO, ANCHO, ALTO) * 2)
+
+
+def _de_pie():
+    try:
+        import mejoras
+        return mejoras.activa(1869)
+    except Exception:
+        return True
+
+
+def _ppm(b):
+    """La imagen de un PPM (P6, 8 bits) en RGB float, o None."""
+    import numpy as np
+    try:
+        partes = b.split(maxsplit=4)
+        if partes[0] != b"P6" or int(partes[3]) != 255:
+            return None
+        w, h = int(partes[1]), int(partes[2])
+        datos = partes[4]
+        if len(datos) < w * h * 3:
+            return None
+        return np.frombuffer(datos[:w * h * 3], np.uint8).reshape(h, w, 3).astype(np.float32) / 255.0
+    except (IndexError, ValueError):
+        return None
+
+
 def _cuadro(ruta, t):
     import numpy as np
+    if _de_pie():
+        cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-ss", "%.2f" % t, "-i", ruta,
+               "-frames:v", "1", "-vf", VERTICAL_LINEA, "-f", "image2pipe", "-c:v", "ppm", "-pix_fmt", "rgb24", "-"]
+        try:
+            b = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=rutas.SIN_VENTANA).stdout
+        except Exception:
+            return None
+        x = _ppm(b)
+        return x if x is not None and x.shape[0] * x.shape[1] == ANCHO * ALTO else None
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-ss", "%.2f" % t, "-i", ruta, "-frames:v", "1",
            "-vf", "scale=%d:%d:force_original_aspect_ratio=increase:flags=bicubic,crop=%d:%d" % (ANCHO, ALTO, ANCHO, ALTO),
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]

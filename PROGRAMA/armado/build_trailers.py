@@ -155,6 +155,9 @@ LENTOS = {"1min": 3, "3min": 6, "15min": 24, "30min": 40}    # planos en camara 
 # donde sale la persona festejada primero. No en el resumen del principio (va al ritmo), ni en quien habla con su voz.
 LENTO_NATURAL = {"15min": 0.30, "30min": 0.35}
 LENTO_MIN_S = 1.5             # s en pantalla que debe durar un plano para ir en camara lenta (si no, no se aprecia)
+LENTO_MAX_S = 8.0             # (mejora 2007) ...y como mucho esto: MEDIDO en el de 30 min de datos_real, 21 de 25 lentos
+#                               duraban 8-15 s en pantalla (4,5 min de cámara lenta, casi todo Speed Warp): un editor deja
+#                               el lento en 3-8 s; lo más largo va a su velocidad (la toma ya está reservada entera)
 HABLA_LENTO_MAX = 0.45        # (mejora 1667) lo que oye hablar el oído (0-1, como EN_VIVO_HABLA) desde lo que no va lento
 LENTO_PARTE_ZONA = 0.45       # como mucho esta parte de las camaras lentas en un mismo momento (repartidas)
 LENTO_TEMBLOR_MAX = 1.5       # temblor medio maximo para ir lento si la toma es de 48 fps o mas (lento natural)
@@ -194,6 +197,8 @@ CERCANO_BONO = 0.06            # (5-dic) puntaje extra de una toma con la gente 
 PESO_CLAVE_IA, PESO_PROTA_IA, PESO_GENTE_IA, PESO_INUTIL_IA = 1.35, 1.12, 1.05, 0.3
 ACCIDENTAL_SIN_CARAS = 0.35   # un video sin ninguna cara es accidental si sirve menos de esta parte (con caras: 0,15)
 TRAMO_BUENO_S = 4.0           # (14-dic) ...y si no tiene ni este tramo bueno seguido (como analizar_material)
+DETALLE_BUENO_PARTE = 0.8     # (mejora 2006) ...salvo que el detalle de la IA local la dé por «buena» con esta parte de
+#                               sus cuadros «bien» (anillos en su caja, zapatos: detalles con el fondo desenfocado)
 UMBRAL_PLANO = 0.20           # puntaje minimo de un tramo para entrar; por debajo se rellena (dron, fotos) o se
 #                               repite uno bueno, antes que meter una toma floja
 VOCES = {"1min": 1, "3min": 2, "15min": 10, "30min": 22}     # pasajes de voz original (pastor, brindis, discursos)
@@ -1391,6 +1396,19 @@ def _mejora(n):
         return True
 
 
+def _detalle_bueno(v):
+    """(mejora 2006; MEDIDO por el análisis: los anillos en su caja —VIDEO 004, boda 14-nov— y los zapatos con el cojín
+    de los anillos —FX30-2850, boda 5-dic— quedaban «accidentales» con el detalle de la 12B dándolos por «buena» con 6
+    de 6 cuadros «bien») El detalle de la IA local (ia.detalle) da la toma por buena con al menos DETALLE_BUENO_PARTE de
+    sus cuadros «bien»: no es un accidente aunque su nitidez medida sea baja (un detalle con el fondo desenfocado). Lo
+    malo de la toma sigue quedando fuera tramo a tramo."""
+    d = ((v or {}).get("ia") or {}).get("detalle") or {}
+    if d.get("veredicto") != "buena" or d.get("mala") or d.get("sirve") is False:
+        return False
+    cu = [c for c in d.get("cuadros") or [] if isinstance(c, (list, tuple)) and len(c) > 1]
+    return len(cu) >= 3 and sum(1 for c in cu if c[1] == "bien") >= DETALLE_BUENO_PARTE * len(cu) and _mejora(2006)
+
+
 def _lenta_grabada(v):
     """(mejora 2002) La toma YA es cámara lenta grabada (el análisis la marca «lenta_grabada», mejora 1817: capture.fps
     mayor que los c/s del archivo): ni Speed Warp, ni lento natural, ni speed ramp encima (se vería dos veces lenta)."""
@@ -1554,6 +1572,8 @@ class Planificador:
         self._vistas = {}
         self._motivos = {}           # (3-dic) ruta -> Counter de motivos de lo malo (veredicto)
         self._mapas = {}             # (5-dic) ruta -> el motivo de cada medio segundo («» = bueno): mapa_toma
+        self._por_detalle = set()     # (mejora 2006) rutas que entran por el detalle «bueno» de la IA local (vista)
+        self._detalle_acc = set()     # (mejora 2006) ...de ellas, las que eran accidentales (capacidad_f, _distinto)
         self._clip = self.__dict__.get("_clip")   # (30-nov) huellas de CLIP por toma (ia_tomas.leer_huellas), al
         #                                            primer uso (14-dic: las ráfagas de fotos ya pudieron leerlas)
         self.puestos_clip = []        # (30-nov) [(ruta, huella)] de cada plano puesto: lo mismo desde otra camara
@@ -1570,6 +1590,20 @@ class Planificador:
         accidentes = [v for v in self.vids if not v.get("forzada") and (v.get("vista") or {}).get("nit") and self.parte_buena(v) < (
             ACCIDENTAL_SIN_CARAS if v["tipo"] == "video" and v.get("caras") == [] else VIDEO_ACCIDENTAL)
             and self.tramo_bueno_s(v) < TRAMO_BUENO_S]
+        # (mejora 2006) ...salvo el detalle que la IA local vio «bueno» cuadro a cuadro: no es accidental y su vista se
+        # rehace con el rescate de lo que la IA vio bien (bien_vista). Solo las que la vista dejaba sin un tramo bueno de
+        # TRAMO_BUENO_S (accidentales o casi: los zapatos de la boda 5-dic quedaban con 1 s); las demás, como estaban
+        for v in [x for x in self.vids if not x.get("forzada") and (x.get("vista") or {}).get("nit")
+                  and self.tramo_bueno_s(x) < TRAMO_BUENO_S and _detalle_bueno(x)]:
+            self._por_detalle.add(v["ruta"])
+            self._vistas.pop(v["ruta"], None)
+        if self._por_detalle:
+            self._detalle_acc = {v["ruta"] for v in accidentes if v["ruta"] in self._por_detalle}
+            accidentes = [v for v in accidentes if v["ruta"] not in self._por_detalle]
+            print("%d toma%s de detalle que la IA vio buena%s cuadro a cuadro: entra%s con lo que se ve bien: %s" % (
+                len(self._por_detalle), "" if len(self._por_detalle) == 1 else "s",
+                "" if len(self._por_detalle) == 1 else "s", "" if len(self._por_detalle) == 1 else "n",
+                ", ".join(os.path.basename(r) for r in sorted(self._por_detalle)[:4])))
         self.accidentales = []
         self.voz_fuera = []           # (7-dic) accidentales verticales con voz de corrido (para el evento sin sonido)
         self.vids_accidentales = []   # (5-dic) las mismas, enteras: su veredicto («fuera» con su motivo y su mapa)
@@ -1740,6 +1774,11 @@ class Planificador:
         # barrido, zona 3,2 × el cuadro), el enfoque se mide por la zona más nítida / NITZ_RAZON
         rescate_foco = bool(nitz) and not dron and bool(v.get("caras"))
         rescate_ia = not dron and self.bien_vista(v)     # (8-dic tarde) bonita y con los novios: no cae por enfoque
+        # (mejora 2006) un detalle que la IA local dio por «bueno» cuadro a cuadro (anillos, zapatos: el fondo desenfocado
+        # baja la nitidez del cuadro entero y la cámara quieta parecía «grabada sin querer»): el mismo rescate. Lo movido y
+        # el arranque mientras se acomoda la cámara siguen fuera
+        if not dron and v["ruta"] in self.__dict__.get("_por_detalle", ()):
+            rescate_ia = True
         rescatados = set()
         if rescate_ia:       # de noche o con bengalas el enfoque «busca» siempre: de lo hecho sin querer, solo los tirones
             sin_querer = _sin_querer([1.0] * len(nit), [c[0] for c in col], pan, tem)
@@ -2889,6 +2928,7 @@ class Planificador:
                         energia[id(p)] = e_m
                     pos += p["dur_f"]
         cand, con_ella, con_habla, agrandadas, grabadas = [], [], 0, 0, 0
+        largos = set()                           # (mejora 2007) planos de más de LENTO_MAX_S que no van lentos
         natural_viejo = natural                  # (mejora 1699) lo que dejaba el bucle de abajo en `natural`
         for nombre, _, _, piezas in zonas:
             for p in piezas:
@@ -2917,6 +2957,9 @@ class Planificador:
                     con_habla += 1               # (mejora 1667 de las 1000) quien habla, nunca en lento: boca de goma
                     continue
                 if nombre in ("IGLESIA", "FIESTA", "APERTURA") and l >= LENTO_MIN_S and firme:
+                    if l > LENTO_MAX_S and _mejora(2007):
+                        largos.add(id(p))        # (mejora 2007) un lento de más de 8 s se arrastra: a su velocidad
+                        continue
                     if not es_natural and _agrandada(v) > LENTO_AGRANDADA_MAX and _mejora(1676):
                         agrandadas += 1          # (mejora 1676 de las 1000) lento inventado + agrandado: se ensucia
                         continue
@@ -2974,6 +3017,9 @@ class Planificador:
                     if p.get("vel") or p.get("sincro") or p.get("heroe") or p.get("final") or vf < 48 or l < LENTO_MIN_S \
                             or energia.get(id(p), 0.0) >= LENTO_ENERGIA_MAX or _lenta_grabada(v):
                         continue
+                    if l > LENTO_MAX_S and _mejora(2007):
+                        largos.add(id(p))        # (mejora 2007) tampoco el lento natural de más de 8 s
+                        continue
                     if _mejora(1667) and self._habla_media(v, p["ini"], l) > HABLA_LENTO_MAX:
                         con_habla += 1           # (mejora 1667) tampoco en lento natural
                         continue
@@ -2999,6 +3045,9 @@ class Planificador:
         if grabadas:
             print("  %d plano%s ya grabado%s en cámara lenta: a su velocidad, sin ralentizar otra vez (mejora 2002)." % (
                 grabadas, "" if grabadas == 1 else "s", "" if grabadas == 1 else "s"))
+        if largos:
+            print("  %d plano%s de más de %g s sin cámara lenta: el lento se arrastra (mejora 2007)." % (
+                len(largos), "" if len(largos) == 1 else "s", LENTO_MAX_S))
         if agrandadas:
             print("  %d plano%s agrandado%s en el 9:16 sin cámara lenta inventada (mejora 1676): solo lento natural." % (
                 agrandadas, "" if agrandadas == 1 else "s", "" if agrandadas == 1 else "s"))
@@ -3252,7 +3301,12 @@ class Planificador:
             for v in self.vids:
                 if v.get("momento") != momento and not any(m == momento for _, _, m in v.get("tramos") or []):
                     continue
-                total += sum(min(b - a, mx) for a, b in self._tramos_vivo(v, [momento]) if b - a >= lo) * \
+                # (mejora 2006, MEDIDO en datos_real: un detalle rescatado sumaba 7 s «en vivo» al maquillaje del de
+                # 15 min, el capítulo crecía 21 s y se llenaba alargando la 009: nota 96 -> 93) la accidental que vuelve
+                # por el detalle de la IA cuenta solo con lo bueno de verdad (antes no contaba nada)
+                tramos = self.utiles(v, [momento]) if v["ruta"] in self.__dict__.get("_detalle_acc", ()) \
+                    else self._tramos_vivo(v, [momento])
+                total += sum(min(b - a, mx) for a, b in tramos if b - a >= lo) * \
                     distinto.get(v["ruta"], 1.0) * self._cap_deco(v, momento)
             return int(total * self.fps) + int(self.fotos_f(momento) * FOTO_VALE_LARGO)
         foto_vale = FOTO_VALE_CORTO
@@ -3295,6 +3349,8 @@ class Planificador:
         for v in sorted(self.vids, key=lambda x: -float(x.get("dur") or 0.0)):
             if v.get("momento") != momento and not any(m == momento for _, _, m in v.get("tramos") or []):
                 continue
+            if v["ruta"] in self.__dict__.get("_detalle_acc", ()):
+                continue                         # (mejora 2006) la accidental rescatada no le quita lo «nuevo» a otra
             h = self.clip_en(v, float(v.get("dur") or 0.0) / 2.0)
             if h is None:
                 continue
@@ -6751,6 +6807,100 @@ def _mirada_en(it, a, b):
     return mejor
 
 
+SALIR_PICO = 0.4              # (1628) el plano enseña un momento: su cara con emoción llega a esto...
+SALIR_CAIDA = 0.5             # ...y en su último segundo cae a menos de esta parte (se voltea, sale de cuadro)
+SALIR_MOVER_S = 4.0           # el plano se corre antes en su toma como mucho esto (mismo largo, mismos cortes; la
+#                               emoción de cara va cada 2 s: con menos casi nunca alcanza la medida de antes)
+SALIR_PLANO_MIN_S = 3.0       # solo planos de al menos esto (en los cortos no da tiempo a deshacerse)
+
+
+def _se_deshace(it, a, b):
+    """(mejora 1628) (pico, final) de la emoción de cara de [a, b] de la toma: el pico antes del último 1,5 s y lo que
+    queda en su último segundo (el paso de ia_tomas, 2 s, se mira con el que cae más cerca). None si no se sabe."""
+    t = it.get("ia_tomas") or {}
+    paso = float(t.get("paso") or 0.0)
+    if not t.get("emo") or paso <= 0 or b - a < SALIR_PLANO_MIN_S:
+        return None
+    pico = _mirada_en(it, a, b - 1.5)
+    fin_a = b - max(1.0, 0.75 * paso)
+    if pico is None or int(math.ceil(fin_a / paso)) > int((b - 0.1) / paso):
+        return None                              # ninguna medida en el final: no se sabe
+    return pico, _mirada_en(it, fin_a, b - 0.1) or 0.0
+
+
+def salir_a_tiempo(zonas, plan, fps):
+    """(16-dic, mejora 1628 de las 1000: «salir cuando el momento se deshace») Un plano cuya cara con emoción (una
+    sonrisa, una lágrima) se deshace en su último segundo —se voltea, se tapa, sale de cuadro— se corre ANTES en su toma
+    (mismo largo, mismos cortes, sin pisar otro plano ni salir de lo bueno) para cortar mientras el momento sigue vivo.
+    El último plano de cada capítulo lo arregla cierre_en_mirada (1608). Devuelve cuántos planos corrió."""
+    n = 0
+    ventana = _modulo("nota_plan").ventana       # lo que SE VE (lo de 30 c/s en la línea de 24 va al 80 %, lo lento centrado)
+    for nombre, _z0, _z1, piezas in zonas:
+        if nombre not in ZONAS:
+            continue
+        for p in piezas[:-1]:
+            it = p.get("item") or {}
+            if p.get("tipo") != "video" or not it.get("ruta") or _es_final(p) or any(p.get(c) for c in FIJAS_RITMO) \
+                    or p["dur_f"] < SALIR_PLANO_MIN_S * fps:
+                continue
+            a, b = _fuente(p, fps)
+            va, vl = ventana(p, fps)
+            m = _se_deshace(it, va, va + vl)
+            if not m or m[0] < SALIR_PICO or m[1] >= SALIR_CAIDA * m[0]:
+                continue
+            largo, base = b - a, plan.puntaje(it, a, b - a)
+            for k in range(1, int(SALIR_MOVER_S / 0.5) + 1):
+                na = a - 0.5 * k
+                m2 = _se_deshace(it, va - 0.5 * k, va - 0.5 * k + vl)
+                if m2 and m2[1] >= SALIR_CAIDA * m[0] and _tramo_libre(plan, p, na, na + largo, fps) \
+                        and plan.puntaje(it, na, largo) >= CIERRE_PUNTAJE * base:
+                    _mover_uso(plan, p, na, na + largo, fps)
+                    p["ini"] = round(na, 3)
+                    n += 1
+                    break
+    return n
+
+
+def orden_en_toma(zonas, plan, fps):
+    """(16-dic, mejora 2008, la persona: «un video súper profesional para entregar») Dos planos de la MISMA toma en un
+    capítulo van en el orden en que pasó: si el de después enseña una parte anterior de la toma (VISTO en el de 30 min de
+    datos_real: la 009 del maquillaje en el segundo 11 y luego en el 1 —el maquillaje «se deshace»—), se cambian las
+    partes entre los dos planos (cada uno con su largo; los cortes y la música no se mueven), si las dos caben en lo
+    bueno de la toma sin pisar otro plano. Ni en vivo, ni lo sincronizado, ni el final. Devuelve cuántos cambió."""
+    n = 0
+    for nombre, _z0, _z1, piezas in zonas:
+        if nombre not in ZONAS:
+            continue
+        por = {}
+        for p in piezas:
+            it = p.get("item") or {}
+            if p.get("tipo") != "video" or not it.get("ruta") or _es_final(p) or any(p.get(c) for c in FIJAS_RITMO) \
+                    or p.get("ini_exacto") or p.get("rampa") or p.get("en_vivo") or p.get("sincro"):
+                continue
+            por.setdefault(it["ruta"], []).append(p)
+        for ruta, ps in por.items():
+            for _vuelta in range(len(ps) * len(ps)):
+                par = next(((p, q) for i, p in enumerate(ps) for q in ps[i + 1:]
+                            if _fuente(q, fps)[0] < _fuente(p, fps)[0] - 0.5), None)
+                if par is None:
+                    break
+                p, q = par
+                (a1, b1), (a2, b2) = _fuente(p, fps), _fuente(q, fps)
+                c2 = max(a1, a2 + (b1 - a1))      # el de después, justo tras el de antes si se pisarían
+                n1, n2 = (a2, a2 + (b1 - a1)), (c2, c2 + (b2 - a2))
+                us = plan.usados.setdefault(ruta, [])
+                otros = [w for w in us if not _es_propio(w, a1, b1) and not _es_propio(w, a2, b2)]
+                libre = restar(plan.utiles(p["item"]), otros)
+                if n1[1] > n2[0] + 1e-6 or n2[1] > float(p["item"].get("dur") or 0.0) - 0.15 or not all(
+                        any(x0 <= x + 1e-6 and y <= x1 + 1e-6 for x0, x1 in libre) for x, y in (n1, n2)):
+                    ps.remove(q)                 # no cabe: ese par se queda como estaba
+                    continue
+                plan.usados[ruta] = otros + [n1, n2]
+                p["ini"], q["ini"] = round(n1[0], 3), round(n2[0], 3)
+                n += 1
+    return n
+
+
 def cierre_en_mirada(zonas, plan, fps):
     """(16-dic, mejora 1608 de las 1000: «cerrar cada capítulo en una mirada») El último plano de cada capítulo (no el
     final del video) se corre en su toma, con su mismo largo y sus cortes, para que sus últimos 2 s enseñen la cara con
@@ -7442,6 +7592,7 @@ def colocar(mp, secuencia, pool, fps):
             n = max(1, int(math.ceil(d * vf / float(fps) - 1e-6)))
             # (1.9.46) el tramo rescatado (Motion Deblur de DaVinci: motor.rescatar_movidas): si el plano cae dentro,
             # va la copia nitida, que empieza en el segundo «a» de la toma
+            base_toma = 0                        # (15-dic) cuadro de la toma original donde empieza la copia usada
             resc = (p.get("item") or {}).get("rescate")
             if resc:
                 c2 = pool.get(os.path.normcase(resc.get("ruta") or ""))
@@ -7449,6 +7600,7 @@ def colocar(mp, secuencia, pool, fps):
                 if c2 is not None and a_r <= s and s + n <= b_r:
                     c, s = c2, s - a_r
                     p["rescatada"] = True
+                    base_toma = a_r
             # (30-nov, VISTO en el de 30 min de la boda: «pantallazos negros»: un hueco de 4 cuadros en 13:39) si el
             # plano pide cuadros despues del final de la toma, DaVinci lo corta y queda negro: se corre hacia atras lo
             # justo (hasta medio segundo; nunca donde se le ve hablar: perderia la sincronia con su voz)
@@ -7459,6 +7611,12 @@ def colocar(mp, secuencia, pool, fps):
                     tot = 0
                 if tot and s + n > tot and s + n - tot <= int(vf * 0.5) + 1:
                     s = max(0, tot - n)
+            # (15-dic, la persona: «no estabiliza bien los videos y sale todo gelatinoso, tambalea todo»; MEDIDO en el
+            # 15 min de la boda 5-dic: el temblor del video entregado era 1,3-2 veces el de la toma SIN tocar) el clip no
+            # empieza en p["ini"]: a 30 c/s en una línea de 24 va al 80 % y se CENTRA en su ventana (arriba), y al final
+            # de la toma se corre hacia atrás. Lo que sigue cuadro a cuadro (estabilizador, franja 9:16) usaba p["ini"] y
+            # quedaba 0,2-1,5 s corrido: la corrección no quitaba el temblor, sumaba otro. Aquí queda el segundo REAL.
+            p["ini_visto"] = (s + base_toma) / float(vf)
             lote.append(({"mediaPoolItem": c, "startFrame": s, "endFrame": s + n - 1,
                           "mediaType": 1, "trackIndex": pista, "recordFrame": pos}, p))
             if len(lote) >= 60:
@@ -8248,12 +8406,19 @@ def _tiembla(p, fps):
     serie = it.get("temblor") or []
     if not serie:
         return False
-    a = float(p.get("ini", 0.0))
+    a = _ini_visto(p)
     l = p["dur_f"] / float(fps) * p.get("vel", 1.0)
     i0 = min(len(serie) - 1, max(0, int(a / PASO_CALIDAD)))
     i1 = min(len(serie), max(i0 + 1, int(math.ceil((a + l) / PASO_CALIDAD))))
     m = sum(serie[i0:i1]) / float(i1 - i0)
     return UMBRAL_TEMBLOR <= m <= TEMBLOR_ESTABILIZAR_MAX
+
+
+def _ini_visto(p):
+    """(15-dic) Segundo de la toma donde EMPIEZA lo que se ve del plano (lo pone poner_planos al meter el clip: centrado
+    en su ventana si va al 80 % o en lento, corrido si toca el final de la toma). Sin eso, el de la ventana elegida."""
+    v = p.get("ini_visto")
+    return float(v) if v is not None else float(p.get("ini") or 0.0)
 
 
 PAGINA_ESPERA_S = float(os.environ.get("TRAILER_PAGINA_ESPERA_S", 90))
@@ -8300,16 +8465,33 @@ def estabilizar(puestos, fps=24, limite_s=None):
     t0 = time.time()
 
     velocidades = [est.velocidad(x) for _, x in orden]     # 29,97 fps en una linea de 24: al 80 % (cuadro a cuadro)
+    # (15-dic) el segundo de la toma donde empieza el clip, comprobado con DaVinci (GetLeftOffset, en cuadros de la
+    # toma): la corrección tiene que caer en el MISMO cuadro que corrige
+    inicios, n_corr = [], 0
+    for p, x in orden:
+        ini_e = _ini_visto(p)
+        try:
+            izq, vf = x.GetLeftOffset(), float(p["item"].get("fps") or 0)
+            if izq is not None and vf > 0 and not p.get("rescatada"):
+                real = float(izq) / vf
+                if abs(real - ini_e) > 1.5 / vf:
+                    n_corr += 1
+                ini_e = real
+        except Exception:
+            pass
+        inicios.append(ini_e)
+    if n_corr:
+        aviso("Estabilizador: %d planos empezaban en otro cuadro que el planeado: se corrige desde donde empiezan "
+              "de verdad." % n_corr)
 
     def medir(par):
-        (p, _), vel = par
+        (p, _), vel, ini_e = par
         try:
-            return est.calcular(p["item"]["ruta"], p.get("ini", 0.0), p["dur_f"] / float(fps) * vel,
-                                p["item"].get("dur"))
+            return est.calcular(p["item"]["ruta"], ini_e, p["dur_f"] / float(fps) * vel, p["item"].get("dur"))
         except Exception:
             return None
     with ThreadPoolExecutor(ESTAB_PARALELO) as ex:
-        medidas = list(ex.map(medir, zip(orden, velocidades)))
+        medidas = list(ex.map(medir, zip(orden, velocidades, inicios)))
     try:
         est.guardar()                            # (18-nov) lo medido queda para el proximo armado
     except Exception:
@@ -8326,10 +8508,10 @@ def estabilizar(puestos, fps=24, limite_s=None):
                 raise
             sin_visor = False
     try:
-        for (p, x), c, vel in zip(orden, medidas, velocidades):
+        for (p, x), c, vel, ini_e in zip(orden, medidas, velocidades, inicios):
             if not c or (limite_s and time.time() - t0 > limite_s):
                 continue
-            if est.aplicar(x, c, fps, p.get("ini", 0.0), vel, log=aviso):
+            if est.aplicar(x, c, fps, ini_e, vel, log=aviso):
                 n += 1
                 p["estab_zoom"] = c["zoom"]      # (1.9.1) la franja 9:16 lo tiene en cuenta (adaptar_vertical)
                 antes.append(c["antes"])
@@ -8922,7 +9104,7 @@ def adaptar_vertical(puestos, fps, items):
         # (1.9.1) los tres tramos de un speed ramp se miden juntos (todo su tramo): la misma franja fija en los tres
         if p.get("rampa_tramo"):
             return tuple(p["rampa_tramo"])
-        return (float(p.get("ini") or 0.0), p["dur_f"] / float(fps) * vel)
+        return (_ini_visto(p), p["dur_f"] / float(fps) * vel)
 
     claves = {}
     for (p, _x), vel in zip(orden, vels):
@@ -8957,7 +9139,7 @@ def adaptar_vertical(puestos, fps, items):
         if "fija" in cam:
             p["encuadre"] = (z, vt.pan_para(cam["fija"], w, h, ancho_l, alto_l, z, zs), 0.0)    # lo pone acercar()
             fijas += 1
-        elif vt.aplicar_camino(x, cam, fps, float(p.get("ini") or 0.0), vel, zs, z,
+        elif vt.aplicar_camino(x, cam, fps, _ini_visto(p), vel, zs, z,
                                vt.franja(w, h, ancho_l, alto_l), aviso):
             siguen += 1
     print("9:16: %d tomas horizontales en %.0f s: %s." % (len(orden), time.time() - t0, vt.resumen(cams)))
@@ -12002,6 +12184,23 @@ def main():
             movidos = aplicar_orden(zonas, ("V " if VERTICAL else "") + str(ver["sufijo"]), fps)
             if movidos:
                 print("%s: %d planos en el orden que pusiste a mano." % (ver["sufijo"], movidos))
+            if _mejora(2008):                    # (mejora 2008) los planos de una misma toma, en el orden en que pasó
+                try:
+                    n_ord = orden_en_toma(zonas, plan, fps)
+                    if n_ord:
+                        print("%s: %d par%s de planos de la misma toma en el orden en que pasó." % (
+                            ver["sufijo"], n_ord, "" if n_ord == 1 else "es"))
+                except Exception as ex:
+                    aviso("%s: el orden dentro de cada toma sin revisar (%s)" % (ver["sufijo"], ex))
+            if _mejora(1628):                    # (mejora 1628 de las 1000) cortar antes de que el momento se deshaga
+                try:
+                    n_sal = salir_a_tiempo(zonas, plan, fps)
+                    if n_sal:
+                        print("%s: %d plano%s corrido%s antes en su toma para cortar mientras la sonrisa sigue (no "
+                              "cuando se voltea o sale de cuadro)." % (ver["sufijo"], n_sal, "" if n_sal == 1 else "s",
+                                                                       "" if n_sal == 1 else "s"))
+                except Exception as ex:
+                    aviso("%s: los finales de plano sin revisar (%s)" % (ver["sufijo"], ex))
             if _mejora(1608):                    # (mejora 1608 de las 1000) cada capítulo cierra en una mirada
                 try:
                     n_mir = cierre_en_mirada(zonas, plan, fps)

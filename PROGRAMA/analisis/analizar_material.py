@@ -502,9 +502,10 @@ def _temblor_de(desp):
     return [round(float(np.sqrt((rapido[i * SUB:(i + 1) * SUB] ** 2).mean())), 2) for i in range(n)]
 
 
-def _solo_temblor(ruta, dur):
-    """Temblor de un video ya medido con una version anterior (solo gris, sin color ni audio)."""
-    W, H = 192, 108
+def _solo_temblor(ruta, dur, vertical=False):
+    """Temblor de un video ya medido con una version anterior (solo gris, sin color ni audio). (15-dic) La vertical a
+    108x192, como en _medir_video: aplastada a 192x108 su temblor salía x1,85 (MEDIDO, e8/medir_v.py)."""
+    W, H = (108, 192) if vertical else (192, 108)
     import rendimiento
     with rendimiento.decodificar(ruta) as acel:     # (7-dic) 4:2:2 / H.264 de 10 bits con NVDEC
         p = subprocess.Popen(["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error"] + acel + ["-i", ruta,
@@ -626,7 +627,10 @@ def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False, canales=N
                 os.remove(tmp)
             except OSError:
                 pass
-        return _medir_video(ruta, dur, False)
+        # (15-dic, auditoría de lo vertical) con su orientación y su HDR: antes este reintento medía una vertical
+        # APLASTADA a 192x108 (y el HLG sin convertir) y la ficha decía «medida_vertical». MEDIDO con un video
+        # vertical sin audio pedido con audio (e8/medir_v.py): nitidez x1,86 y temblor x1,85 de lo que es
+        return _medir_video(ruta, dur, False, vertical, hlg)
     todo_desp = np.concatenate(desp) if desp else []
     # (1.8.2) sin escalar: 1080x1920 a 108x192 tiene la MISMA densidad que 1920x1080 a 192x108 (10 px reales por px en
     # los dos ejes), asi que el temblor y el barrido quedan en las mismas unidades que los horizontales
@@ -1280,7 +1284,7 @@ def _analizar_archivo(tipo, ruta, previo=None):
                     d[k] = previo.get(k) or []
                 d["audio"] = previo["audio"] if previo.get("audio") is not None else \
                     (_solo_audio(ruta, d["dur"]) if d["audio_pista"] else [])
-                d["temblor"] = previo["temblor"] if previo.get("temblor") is not None else _solo_temblor(ruta, d["dur"])
+                d["temblor"] = previo["temblor"] if previo.get("temblor") is not None else _solo_temblor(ruta, d["dur"], vertical)
             else:
                 d.update(_medir_video(ruta, d["dur"], d["audio_pista"], vertical, hlg, d.get("audio_canales")))
             if vertical:

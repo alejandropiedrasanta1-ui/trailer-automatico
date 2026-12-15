@@ -42,6 +42,25 @@ ZOOM_MAX = 1.08               # nunca se acerca mas que esto en tomas HD (se not
 ZOOM_MAX_4K = 1.18            # (19-nov) en tomas de 4K o mas la linea es HD: sobra resolucion, acercar 18 % no se nota
 ANCHO_4K = 3000               # px del lado mayor desde el que una toma cuenta como 4K
 GIRO_MAX = 3.0                # grados de giro que se corrigen como mucho
+# (15-dic, mejora 1496, la persona: «no estabiliza bien, sale todo gelatinoso, tambalea») «gel» de cada plano = lo que
+# el estabilizador NO puede quitar: la mediana de lo que los puntos del fondo se apartan del movimiento rígido (mover,
+# girar, acercar) de un cuadro al siguiente, en px de la imagen chica por cuadro, por el zoom del plano. Es la
+# gelatina del obturador (la FX30 en 4K lee la imagen en ~0,45 de cuadro: MEDIDO, cizalla contra cambio de velocidad en
+# 1.329 pares de 14 tramos de la boda 5-dic, 0,50 en x y 0,39 en y), lo que vibra dentro del cuadro y el paralaje. Un
+# afín (con cizalla) solo quita ~10 % de eso: no se arregla con el Transform. MEDIDO en 16 planos de 5-dic (FX30 4K):
+# gel ~ 0,08 + 0,22 x antes (r 0,75) y, ya estabilizado, es ~66 veces lo rígido que queda («despues»): lo único que se
+# ve moverse es la gelatina; estabilizar menos NO la baja (está en la toma: con y sin corrección da lo mismo), solo le
+# devuelve el temblor. En el teléfono del 14-nov: 0,13 + 0,13 x antes. ~6 % de los planos pasan de GEL_AVISO.
+# Solo se mide y se guarda (estabilizar.json): el armado puede preferir los tramos con poca (ver mapa id=armado).
+GEL_AVISO = 0.25              # px/cuadro de la imagen chica (~1,25 px en la línea HD): desde aquí la gelatina se nota
+
+
+def _con_gelatina():
+    try:
+        import mejoras
+        return mejoras.activa(1496)
+    except Exception:
+        return True
 
 
 _GPU = {"sirve": True, "fallos": 0}
@@ -200,7 +219,7 @@ def _ajustar(c, u, peso):
     return sol
 
 
-def _puntos(cuadros):
+def _puntos(cuadros, resid=None):
     """(19-nov, la persona: «busca IAs para estabilizar las tomas movidas, mejora ese flujo») El movimiento siguiendo
     puntos (OpenCV: esquinas + Lucas-Kanade + RANSAC, lo que usan vidstab y Gyroflow sin giroscopio): la gente que se
     mueve queda fuera del ajuste. Medido en las 14 tomas mas movidas de la boda, con jueces independientes (flujo
@@ -239,6 +258,10 @@ def _puntos(cuadros):
         tx = M[0, 0] * cx0 + M[0, 1] * cy0 + M[0, 2] - cx0
         ty = M[1, 0] * cx0 + M[1, 1] * cy0 + M[1, 2] - cy0
         out[k - 1] = (tx, ty, math.atan2(M[1, 0], M[0, 0]))
+        if resid is not None and dentro is not None and (dentro.ravel() == 1).any():   # (mejora 1496) la gelatina
+            d = dentro.ravel() == 1
+            q0, q1 = p0[ok].reshape(-1, 2)[d], p1[ok].reshape(-1, 2)[d]
+            resid[k - 1] = float(np.median(np.hypot(*(q1 - (q0 @ M[:, :2].T + M[:, 2])).T)))
         # los puntos que siguen sirviendo pasan al cuadro siguiente (no se buscan de nuevo cada vez)
         p0 = p1[ok][dentro.ravel() == 1].reshape(-1, 1, 2) if dentro is not None else None
     return out, fallan
@@ -247,10 +270,10 @@ def _puntos(cuadros):
 PUNTOS_MIN = 12               # puntos seguidos que hacen falta para fiarse del ajuste (si no, las tejas por fase)
 
 
-def movimiento(cuadros):
+def movimiento(cuadros, resid=None):
     """(tx, ty, giro) de cada cuadro respecto del anterior (n-1 filas), en px de la imagen chica y radianes. Siguiendo
     puntos (_puntos); los pares que asi no se pudieron medir, con las tejas por fase (_fase)."""
-    r = _puntos(cuadros)
+    r = _puntos(cuadros, resid)
     if r is None:
         out, malos = _fase(cuadros, con_fallos=True)
     else:
@@ -446,7 +469,8 @@ def _calcular(ruta, ini, dur, dur_video=None):
         return None
     n, h, w = cuadros.shape
     tope = zoom_max(ruta)
-    mov = movimiento(cuadros)
+    res = np.full(max(0, n - 1), np.nan) if _con_gelatina() else None
+    mov = movimiento(cuadros, res)
     X = np.concatenate([[0.0], np.cumsum(mov[:, 0])])
     Y = np.concatenate([[0.0], np.cumsum(mov[:, 1])])
     A = np.concatenate([[0.0], np.cumsum(mov[:, 2])])
@@ -472,10 +496,13 @@ def _calcular(ruta, ini, dur, dur_video=None):
         z = tope
     tramo = slice(k0, k1)
     corr_mov = np.stack([np.diff(X + cx), np.diff(Y + cy), np.diff(A + ca)], axis=1)
-    return {"t0": a + k0 / fps, "fps": fps,
+    gel = {}
+    if res is not None and np.isfinite(res[k0:k1 - 1]).any():
+        gel = {"gel": round(float(np.nanmedian(res[k0:k1 - 1])) * float(z), 3)}
+    return dict(gel, **{"t0": a + k0 / fps, "fps": fps,
             "cx": (cx[tramo] / w).round(5).tolist(), "cy": (cy[tramo] / h).round(5).tolist(),
             "ang": np.degrees(ca[tramo]).round(4).tolist(), "zoom": round(float(z) * 1.003, 4),
-            "antes": round(temblor(mov[k0:k1 - 1], fps), 3), "despues": round(temblor(corr_mov[k0:k1 - 1], fps), 3)}
+            "antes": round(temblor(mov[k0:k1 - 1], fps), 3), "despues": round(temblor(corr_mov[k0:k1 - 1], fps), 3)})
 
 
 def _valor(corr, t):

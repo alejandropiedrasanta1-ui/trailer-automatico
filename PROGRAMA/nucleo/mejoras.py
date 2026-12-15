@@ -413,3 +413,22 @@ registrar(2103, "Lento contra lo parecido", True,
 registrar(1427, "Anillos solo donde se ve el intercambio", True,
           "CLIP compara «manos poniendo el anillo» con «los anillos en su caja» (ia_tomas.COSAS, con el lazo): boda "
           "14-nov de 71 marcas en 8 tomas quedan 7 en 1; las demás claves igual.")
+registrar(2006, "Detalle bueno según la IA: no es accidental", True,
+          "una toma que el detalle de la IA local da por «buena» con >= 80 % de cuadros «bien» (anillos, zapatos) y que "
+          "la vista dejaba sin 4 s buenos seguidos: no es accidental ni cae por enfoque o «grabada sin querer» (lo "
+          "movido y el arranque siguen fuera); si era accidental, al reparto solo le suma lo bueno.")
+registrar(1628, "Cortar antes de que el momento se deshaga", True,
+          "un plano cuya cara con emoción cae en su último segundo se corre hasta 4 s antes en su toma (mismo largo y "
+          "cortes).")
+registrar(2007, "Cámara lenta de 8 s como mucho", True,
+          "un plano de más de 8 s en pantalla va a su velocidad: el lento se arrastra (30 min de la boda 5-dic: 273 s "
+          "-> 92 s de lento).")
+registrar(2008, "Una toma, en el orden en que pasó", True,
+          "dos planos de la misma toma en un capítulo intercambian sus partes para no volver atrás en el tiempo (cortes "
+          "y música igual).")
+registrar(1869, "El ruido de la vertical, a la escala de su línea", True,
+          "una toma vertical se mide a 1080x1920 como la horizontal a 1920x1080: el mismo video con y sin giro daba "
+          "sombra 5,5 contra 28,2 (nivel 2 contra 5); ahora 5,5 y 5,5.")
+registrar(1496, "Gelatina del obturador medida por plano", True,
+          "el estabilizador guarda en estabilizar.json la «gel» de cada plano (lo que el fondo se aparta del movimiento "
+          "rígido): solo mide, la corrección no cambia. La FX30 4K lee la imagen en ~0,45 de cuadro.")

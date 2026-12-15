@@ -4715,7 +4715,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 if est is not None and medidas[k]:
                     a_estabilizar.append((x, medidas[k], a / sfps, LENTO_VEL))
             elif est is not None and medidas[k]:
-                a_estabilizar.append((x, medidas[k], ini, 1.0))
+                # (15-dic) desde el cuadro donde empieza el clip (int() lo deja hasta 1 cuadro antes de «ini»): con la
+                # corrección corrida un cuadro, el temblor rápido no se quita
+                a_estabilizar.append((x, medidas[k], a / sfps, 1.0))
                 zs = float(medidas[k].get("zoom") or 1.0)
             cam = cams[k] if vt is not None else None
             if cam:                               # (1.9.1) la toma horizontal: la franja de lo importante
@@ -4727,7 +4729,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     except Exception:
                         pass
                 else:                             # se mueve: va en Fusion, detras del estabilizador (3b)
-                    a_mover.append((x, cam, ini, zs, fr))
+                    a_mover.append((x, cam, a / sfps, zs, fr))
             elif hueco.get("plano") and not lento and alto > ancho and \
                     round(float(hueco.get("ini", -1)), 2) not in (getattr(elegir_tomas, "calcados", None) or set()):
                 # (1.9.10) la toma vertical, tan cerca como la referencia (30-nov: no en un plano calcado: ya es ese)
