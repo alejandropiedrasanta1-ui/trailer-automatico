@@ -346,8 +346,8 @@ def _pendiente(d):
         out.add("festejada")
     if x.get("clave_12b") != _clave_12b_v(det):
         out.add("clave")
-    if x.get("clave_lazo") != (_lazo_v() if _con_lazo(x) else None):
-        out.add("lazo")                                  # (mejora 1430)
+    if _cosas_pendientes(x):
+        out.add("lazo")                                  # (mejoras 1430 y 1427: lazo y anillos solo donde se ven)
     if (x.get("emo_gente") != _emo_gente_v() or "gente" in out) and (any(x.get("emo") or ()) or x.get("emo_sin_gente")):
         out.add("emo")
     return out
@@ -1027,7 +1027,7 @@ def mirar(d, clip=True, emo=True):
                     res["clave_fuera"] = fuera
                 _marca(res, "clave_12b", _clave_12b_v(det))
                 if res["clave"] is not None:
-                    _poner_lazo(res, [t for t, _ in cuadros], hs)       # (mejora 1430)
+                    _poner_cosas(res, [t for t, _ in cuadros], hs)      # (mejoras 1430 y 1427)
                 pm = _suave(hs @ mom.T).mean(axis=0)
                 res["mom"] = {MOMENTOS[k][0]: round(float(pm[k]), 3) for k in range(len(MOMENTOS))}
     _emo_con_gente(res)
@@ -1128,51 +1128,88 @@ LAZO_NO = "a photo of a bride and groom at the altar during a wedding ceremony"
 LAZO_DIF = 0.045
 LAZO_V = 1
 FUERA_LAZO = "sin lazo a la vista"
+# (15-dic, mejora 1427 de las 1000: «cada clave contra sus negativas») lo mismo con los «anillos»: CLIP marcaba la CAJA de
+# los anillos en el arreglo (14-nov: 8 videos y 67 cuadros, 003/004 «dos anillos en una caja azul»; fotos de detalle de
+# 14 NOV y 27 NOV) como el intercambio. Manos poniendo el anillo contra los anillos en su caja: con el intercambio
+# 0,031-0,092 (27 NOV, 14 NOV, REU, 5-dic FX30 44-45, BODA 27), la caja o el detalle <= 0,011. Medido en 6 eventos.
+# Probado y NO puesto (no separan): beso (sale más alto el brindis o cantar que el beso de verdad), ramo (el juego de los
+# listones de 5-dic ES el ramo), liga (los hombres con la cajita y los pajecitos salen más alto que el juego de la liga).
+ANILLOS_SI = "a close-up photo of hands exchanging wedding rings"
+ANILLOS_NO = "a close-up photo of wedding rings in an open ring box"
+# clave -> (mejora, la escena CON la cosa, la misma SIN ella, corte, versión)
+COSAS = {"lazo": (1430, LAZO_SI, LAZO_NO, LAZO_DIF, LAZO_V),
+         "anillos": (1427, ANILLOS_SI, ANILLOS_NO, 0.025, 1)}
+
+
+def _fuera_cosa(cl):
+    return "sin %s a la vista" % cl                      # «sin lazo a la vista» = FUERA_LAZO
+
+
+def _cosa_v(cl):
+    m, _si, _no, _dif, v = COSAS[cl]
+    return v if _activa(m) else None
 
 
 def _lazo_v():
-    return LAZO_V if _activa(1430) else None
+    return _cosa_v("lazo")
+
+
+def _con_cosa(x, cl):
+    return any(c[1] == cl for c in x.get("clave") or []) or any(
+        len(c) > 3 and c[3] == _fuera_cosa(cl) for c in x.get("clave_fuera") or [])
 
 
 def _con_lazo(x):
-    return any(c[1] == "lazo" for c in x.get("clave") or []) or any(
-        len(c) > 3 and c[3] == FUERA_LAZO for c in x.get("clave_fuera") or [])
+    return _con_cosa(x, "lazo")
 
 
-def _textos_lazo():
-    if _m.get("lazo") is None:
-        r = _pedir({"textos": [LAZO_SI, LAZO_NO]})
+def _cosas_pendientes(x):
+    """(mejoras 1430 y 1427) True si alguna cosa (lazo, anillos) está por rehacer: encendida, apagada o con otro corte."""
+    return any(x.get("clave_" + cl) != (_cosa_v(cl) if _con_cosa(x, cl) else None) for cl in COSAS)
+
+
+def _textos_cosas():
+    if _m.get("cosas") is None:
+        orden = sorted(COSAS)
+        r = _pedir({"textos": [f for cl in orden for f in COSAS[cl][1:3]]})
         if not r:
             return None
-        _m["lazo"] = _vectores(r["emb"])
-    return _m["lazo"]
+        v = _vectores(r["emb"])
+        _m["cosas"] = {cl: v[2 * i:2 * i + 2] for i, cl in enumerate(orden)}
+    return _m["cosas"]
 
 
-def _poner_lazo(x, ts, hs):
-    """(mejora 1430) Deshace lo de antes (lo que salió por FUERA_LAZO vuelve) y, encendida, saca las marcas de «lazo» de
-    una toma donde el lazo no se ve en ninguno de sus cuadros marcados. Cambia x; None si CLIP falló."""
+def _poner_cosas(x, ts, hs):
+    """(mejoras 1430 lazo y 1427 anillos) Por cada cosa: deshace lo de antes (lo que salió por «sin X a la vista» vuelve)
+    y, encendida, saca las marcas de esa clave de una toma donde la cosa no se ve en ninguno de sus cuadros marcados (la
+    misma escena con la cosa menos sin ella < su corte). Cambia x; None si CLIP falló."""
     import numpy as np
-    vuelve = [list(c[:3]) for c in x.get("clave_fuera") or [] if len(c) > 3 and c[3] == FUERA_LAZO]
-    fu = [c for c in x.get("clave_fuera") or [] if not (len(c) > 3 and c[3] == FUERA_LAZO)]
-    cl = list(x.get("clave") or [])
-    tiene = {_llave(c) for c in cl}
-    cl += [c for c in vuelve if _llave(c) not in tiene]
-    cl.sort(key=lambda c: float(c[0]))
-    lz = [c for c in cl if c[1] == "lazo"]
-    if _lazo_v() is not None and lz and ts is not None and len(ts) and hs is not None:
-        v = _textos_lazo()
-        if v is None:
-            return None
-        tt = np.asarray(ts, dtype=np.float32)
-        filas = [int(np.argmin(np.abs(tt - float(c[0])))) for c in lz]
-        s = np.asarray(hs, dtype=np.float32)[filas] @ v.T
-        if float((s[:, 0] - s[:, 1]).max()) < LAZO_DIF:
-            fu += [list(c[:3]) + [FUERA_LAZO] for c in lz]
-            cl = [c for c in cl if c[1] != "lazo"]
-    x["clave"] = cl
-    _marca(x, "clave_fuera", fu or None)
-    _marca(x, "clave_lazo", _lazo_v() if lz or vuelve else None)
+    for cl_cosa, (_m_, _si, _no, dif, _v) in COSAS.items():
+        tag = _fuera_cosa(cl_cosa)
+        vuelve = [list(c[:3]) for c in x.get("clave_fuera") or [] if len(c) > 3 and c[3] == tag]
+        fu = [c for c in x.get("clave_fuera") or [] if not (len(c) > 3 and c[3] == tag)]
+        cl = list(x.get("clave") or [])
+        tiene = {_llave(c) for c in cl}
+        cl += [c for c in vuelve if _llave(c) not in tiene]
+        cl.sort(key=lambda c: float(c[0]))
+        suyas = [c for c in cl if c[1] == cl_cosa]
+        if _cosa_v(cl_cosa) is not None and suyas and ts is not None and len(ts) and hs is not None:
+            vs = _textos_cosas()
+            if vs is None:
+                return None
+            tt = np.asarray(ts, dtype=np.float32)
+            filas = [int(np.argmin(np.abs(tt - float(c[0])))) for c in suyas]
+            s = np.asarray(hs, dtype=np.float32)[filas] @ vs[cl_cosa].T
+            if float((s[:, 0] - s[:, 1]).max()) < dif:
+                fu += [list(c[:3]) + [tag] for c in suyas]
+                cl = [c for c in cl if c[1] != cl_cosa]
+        x["clave"] = cl
+        _marca(x, "clave_fuera", fu or None)
+        _marca(x, "clave_" + cl_cosa, _cosa_v(cl_cosa) if suyas or vuelve else None)
     return x
+
+
+_poner_lazo = _poner_cosas          # (nombre de la 5.a tanda)
 
 
 def _llave(c):
@@ -1311,7 +1348,7 @@ def _refestejada(tomas, log=print):
             x.update(gente=[round(float(v), 3) for v in g], gente_v=gente_v())
         if "clave" in que and _poner_12b(x, ts, hs, det, tipo) is None:
             break
-        if ("clave" in que or "lazo" in que) and _poner_lazo(x, ts, hs) is None:
+        if ("clave" in que or "lazo" in que) and _poner_cosas(x, ts, hs) is None:
             break
         d["ia_tomas"] = _emo_con_gente(x)
         for q in que:
@@ -1321,7 +1358,7 @@ def _refestejada(tomas, log=print):
         log("IA de las tomas: puesto al día con su huella, sin volver a mirar (%s)." % ", ".join(
             "%s en %d" % ({"festejada": "dónde salen los novios / la festejada", "gente": "la gente",
                            "clave": "los momentos clave con lo que vio la IA grande",
-                           "lazo": "el lazo solo donde se ve",
+                           "lazo": "el lazo y los anillos solo donde se ven",
                            "emo": "la emoción sin gente"}.get(k, k), v) for k, v in sorted(cuenta.items())))
     return n + len(solo_emo)
 

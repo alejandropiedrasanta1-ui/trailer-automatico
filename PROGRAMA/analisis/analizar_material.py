@@ -1773,6 +1773,8 @@ def _horas_sueltas(items, fecha):
         malas = [i for i in g if i.get("tipo") != "foto" and suelta(i)]
         if malas and _mejora(1805):
             malas = _fuera_de_su_tc(malas, g)
+        if malas and _mejora(1867):
+            malas = _fuera_de_su_contador(malas, g)
         if not malas or len(g) - len(malas) < 3:
             continue
         for i in malas:
@@ -1881,6 +1883,47 @@ def _fuera_de_su_tc(malas, g):
         despues = [t for t in buenas if t[0] > tc]
         if not (antes and despues and antes[-1][1] <= h <= despues[0][1]):
             quedan.append(i)
+    return quedan
+
+
+CONTADOR = re.compile(r"^(.*\D)(\d{3,5})$")      # FX30-2789, C0105, IMG_2325, DSC01234 (no VID_20261114_123951)
+CONTADOR_BORDE_MIN = 180      # (mejora 1867) la primera o la última de su cámara: a lo sumo esto de su vecina
+
+
+def _contador(i):
+    """(prefijo, número) del contador de archivos de la cámara en el nombre original, o None."""
+    m = CONTADOR.match(os.path.splitext(os.path.basename(i.get("nombre_original") or i.get("nombre") or ""))[0])
+    return (m.group(1).upper(), int(m.group(2))) if m else None
+
+
+def _fuera_de_su_contador(malas, g):
+    """(15-dic, mejora 1867. VISTO en la BODA 27, una sola Sony FX30 sin timecode: FX30-2789, la ÚLTIMA toma de la
+    noche —baile, 02:51—, quedaba «suelta» por estar 2 h después de la 2788 (00:46), se ubicaba por lo que se ve y caía a
+    las 00:22, ENTRE la 2785 y la 2786, y salía el aviso «una hora lejos de todo lo demás») lo mismo que el timecode
+    (_fuera_de_su_tc) con el contador de archivos de la cámara: si sus tomas en orden de número van en orden de hora
+    (TC_ORDEN_MIN) y la suelta cae entre la de antes y la de después por número, está en su sitio; la primera o la
+    última, si va después (o antes) de su vecina y a menos de CONTADOR_BORDE_MIN (una hora UTC queda a 5-6 h)."""
+    con = sorted(((_contador(i), _dt(i), i) for i in g if _contador(i) and i.get("hora")), key=lambda t: (t[0], t[1]))
+    if len(con) < 6 or len({t[0] for t in con}) < 0.9 * len(con) or len({t[0][0] for t in con}) > 1:
+        return malas
+    ids = {id(i) for i in malas}
+    buenas = [t for t in con if id(t[2]) not in ids]
+    pares = list(zip(buenas, buenas[1:]))
+    if not pares or sum(a[1] <= b[1] for a, b in pares) < TC_ORDEN_MIN * len(pares):
+        return malas
+    borde = datetime.timedelta(minutes=CONTADOR_BORDE_MIN)
+    quedan = []
+    for i in malas:
+        c, h = _contador(i), _dt(i)
+        antes = [t for t in buenas if c and t[0] < c]
+        despues = [t for t in buenas if c and t[0] > c]
+        if c and antes and despues and antes[-1][1] <= h <= despues[0][1]:
+            continue
+        if c and antes and not despues and antes[-1][1] <= h <= antes[-1][1] + borde:
+            continue
+        if c and despues and not antes and despues[0][1] - borde <= h <= despues[0][1]:
+            continue
+        quedan.append(i)
     return quedan
 
 
@@ -3287,7 +3330,7 @@ def clasificar(items, base, log=print):
             # celular se voltea) si queda un tramo BUENO seguido de TRAMO_BUENO_S, la toma se queda: lo malo ya queda
             # fuera tramo a tramo (receta.tramos_fuera / Planificador.ia_tramos)
             if parte >= limite and len(ia.get("instantes") or []) >= 2 and \
-                    _tramo_bueno_s(ia, it["tipo"] == "dron", vision_ia) < TRAMO_BUENO_S:
+                    _tramo_bueno_s(ia, it["tipo"] == "dron", vision_ia, it.get("dur") or 0) < TRAMO_BUENO_S:
                 return "%s en el %.0f%%" % (vision_ia.MOTIVOS.get(motivo, motivo), 100 * parte)
         except Exception:
             pass
@@ -4107,11 +4150,13 @@ PARTE_IA_MAX = 0.6         # la IA no deja fuera mas de esta parte de los archiv
 TRAMO_BUENO_S = 4.0        # (30-nov) una toma con un tramo bueno seguido de esto no se descarta entera
 
 
-def _tramo_bueno_s(ia, dron, vision_ia):
+def _tramo_bueno_s(ia, dron, vision_ia, dur=0.0):
     """(30-nov) Segundos del tramo mas largo de la toma en que la IA no vio nada malo (instantes seguidos buenos)."""
     inst = sorted((x for x in (ia or {}).get("instantes") or [] if len(x) >= 3), key=lambda x: float(x[0]))
     if len(inst) < 2:
         return 0.0
+    if dur and float(dur) > 0 and _mejora(1866):
+        return _tramo_bueno_armado(inst, dron, vision_ia, float(dur))
     paso = min((float(b[0]) - float(a[0]) for a, b in zip(inst, inst[1:]) if float(b[0]) > float(a[0])), default=3.0)
     mejor, ini = 0.0, None
     for x in inst + [None]:
@@ -4122,6 +4167,30 @@ def _tramo_bueno_s(ia, dron, vision_ia):
             fin = float(x[0]) if x is not None else float(inst[-1][0]) + paso
             mejor = max(mejor, fin - ini)
             ini = None
+    return mejor
+
+
+def _tramo_bueno_armado(inst, dron, vision_ia, dur):
+    """(15-dic, VISTO en la boda 27-nov: «VIDEO HORIZONTAL 005», la novia de espaldas acercándose al vestido colgado, de
+    7,6 s, fuera ENTERA —«no se ve ninguna cara en el 50 %»— con un solo cuadro malo a los 1,5 s y el detalle de la 12B
+    diciendo «recortar, usar de 2,4 s al final»: el tramo bueno se contaba desde el cuadro bueno (4,5 s) hasta el
+    siguiente paso (7,5 s), 3 s, y no llegaba a TRAMO_BUENO_S) el tramo bueno se mide como lo corta el armado
+    (build_trailers.Planificador.vista): cada cuadro malo quita medio paso a cada lado —y el que la IA no miró pegado a
+    uno malo también— y lo demás, hasta el final REAL de la toma, se usa. inst: los instantes ya ordenados."""
+    ts = [float(x[0]) for x in inst]
+    difs = sorted(b - a for a, b in zip(ts, ts[1:]))
+    paso = difs[len(difs) // 2] if difs else 3.0          # la mediana, como el armado (_mediana)
+    malos_t = [float(x[0]) for x in inst if vision_ia.cuadro_malo(x, dron)]
+    fuera = []
+    for x in inst:
+        t = float(x[0])
+        sin_mirar = x[2] is None and any(abs(t - m) <= paso * 1.1 for m in malos_t)
+        if vision_ia.cuadro_malo(x, dron) or sin_mirar:
+            fuera.append((max(0.0, t - paso / 2.0), min(dur, t + paso / 2.0)))
+    mejor, desde = 0.0, 0.0
+    for a, b in sorted(fuera) + [(dur, dur)]:
+        mejor = max(mejor, a - desde)
+        desde = max(desde, b)
     return mejor
 
 

@@ -401,3 +401,15 @@ registrar(1176, "Capturas con su origen", True,
 registrar(1430, "El lazo solo donde se ve", True,
           "CLIP compara la misma escena con y sin lazo; sin lazo a la vista la marca sale (clave_fuera). Boda 5-dic: "
           "260 marcas en 15 tomas -> 22 en las 2 donde se ve; aplausos y firma igual.")
+registrar(1866, "El tramo bueno, medido como lo corta el armado", True,
+          "una toma con media toma mala se queda si le quedan 4 s buenos medidos como el armado (medio paso por cuadro "
+          "malo, hasta el final real): boda 27-nov, la novia en el vestido colgado (3,0 -> 4,6 s).")
+registrar(1867, "El número del archivo confirma la hora", True,
+          "una toma «suelta» cuya hora sigue el orden del contador de su cámara (FX30-2789, IMG_2325) no se mueve: "
+          "BODA 27, la última de la noche ya no cae a las 00:22 ni sale aviso falso.")
+registrar(2103, "Lento contra lo parecido", True,
+          "el aviso de etapa lenta compara con trabajos del mismo tamaño y no culpa a la tarjeta del render si lo lento "
+          "fue armar.")
+registrar(1427, "Anillos solo donde se ve el intercambio", True,
+          "CLIP compara «manos poniendo el anillo» con «los anillos en su caja» (ia_tomas.COSAS, con el lazo): boda "
+          "14-nov de 71 marcas en 8 tomas quedan 7 en 1; las demás claves igual.")

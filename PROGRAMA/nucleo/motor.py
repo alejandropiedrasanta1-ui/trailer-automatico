@@ -4016,7 +4016,8 @@ def _etapas_lentas(estimado, real, anteriores):
     try:
         if len(anteriores) < 3:
             return []
-        f = factores_tiempo(anteriores)
+        parecidos = _mejora_parecidos()
+        f = factores_tiempo(anteriores, cerca=estimado if parecidos else None)
         lentas = []
         for k, rs in real.items():
             es = estimado.get(k)
@@ -4027,7 +4028,10 @@ def _etapas_lentas(estimado, real, anteriores):
                 lentas.append((k, rs, costumbre))
         if lentas:
             import registro
-            quien = _ocupaba_la_tarjeta()       # (mejora 94) la causa probable, no solo el dato
+            # (mejora 94) la causa probable, no solo el dato. (mejora 2103) lo que usaba la tarjeta AL EMPEZAR EL RENDER
+            # solo explica el render y lo de después: un armado lento no se le achaca (15-dic: «armar» lo culpaba)
+            quien = _ocupaba_la_tarjeta() if not parecidos or any(k in ("render", "master") for k, _, _ in lentas) \
+                else ""
             causa = ("al empezar el render también usaba la tarjeta: %s" % quien) if quien else \
                 "¿otro programa usaba la tarjeta o el disco?"
             registro.info("Aviso: etapas más lentas que de costumbre: %s (mirar `avance.py tiempos`; %s)." % (", ".join(
@@ -4047,9 +4051,24 @@ def _perfil():
         return "normal"
 
 
-def factores_tiempo(lista=None):
+FACTOR_PARECIDOS = (0.5, 2.0)  # (mejora 2103) trabajo «del mismo tamaño»: el estimado de ese paso entre la mitad y el doble
+
+
+def _mejora_parecidos():
+    try:
+        import mejoras
+        return mejoras.activa(2103)
+    except Exception:
+        return True
+
+
+def factores_tiempo(lista=None, cerca=None):
     """{paso: factor}: la mediana de real/estimado de cada paso en los ultimos trabajos (solo donde el paso corrio de
-    verdad: estimado >= 20 s y real >= 10 s), dentro de FACTOR_TIEMPO. Sin trabajos anteriores: {}."""
+    verdad: estimado >= 20 s y real >= 10 s), dentro de FACTOR_TIEMPO. Sin trabajos anteriores: {}.
+    cerca = {paso: estimado de ESTE trabajo} (mejora 2103, la usa _etapas_lentas): el factor de cada paso sale de los
+    trabajos de tamaño parecido (FACTOR_PARECIDOS) si hay al menos 2. VISTO 15-dic (boda 5-dic, 15 + 30 min y una
+    plantilla): «armar 14:22 en vez de ~5:32 (+159 %)» era la mediana de 11 trabajos, 7 de ellos cortos (1-3 min, real
+    ~0,7 del estimado); los que llevaban 15/30 min tardaron 2,4-3,3 veces su estimado y este 1,8: iba MAS rapido."""
     por = {}
     lista = leer_tiempos() if lista is None else lista
     # (30-nov) el modo liviano (sin la IA grande, 2 videos a la vez) y el normal tardan muy distinto: se aprende de los
@@ -4062,10 +4081,15 @@ def factores_tiempo(lista=None):
         for k, e in (t.get("estimado") or {}).items():
             r = (t.get("real") or {}).get(k)
             if e and r and e >= 20 and r >= 10:
-                por.setdefault(k, []).append(r / float(e))
+                por.setdefault(k, []).append((r / float(e), float(e)))
     out = {}
-    for k, xs in por.items():
-        xs.sort()
+    for k, pares in por.items():
+        c = (cerca or {}).get(k)
+        if c:
+            mios = [p for p in pares if FACTOR_PARECIDOS[0] <= p[1] / float(c) <= FACTOR_PARECIDOS[1]]
+            if len(mios) >= 2:
+                pares = mios
+        xs = sorted(x for x, _ in pares)
         m = xs[len(xs) // 2] if len(xs) % 2 else (xs[len(xs) // 2 - 1] + xs[len(xs) // 2]) / 2.0
         out[k] = max(FACTOR_TIEMPO[0], min(FACTOR_TIEMPO[1], m))
     return out
