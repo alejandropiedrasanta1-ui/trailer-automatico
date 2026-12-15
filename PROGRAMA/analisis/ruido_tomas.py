@@ -131,11 +131,28 @@ def leer_cache():
 
 
 def _guardar(cache):
+    """(15-dic) Como analizar_material._guardar_json: un temporal por proceso e hilo (el motor y el armado guardan este
+    archivo a la vez: con un solo «.tmp» chocaban) y os.replace con reintento si Windows lo tiene abierto."""
+    import time
     os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-    tmp = CACHE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cache, f)
-    os.replace(tmp, CACHE)
+    tmp = "%s.%d-%d.tmp" % (CACHE, os.getpid(), threading.get_ident())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cache, f)
+        for vez in range(80):
+            try:
+                os.replace(tmp, CACHE)
+                return
+            except PermissionError:
+                if vez == 79:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 # clave -> threading.Event de los videos que se estan midiendo ahora. En rutas (un solo modulo para todos): build_trailers
@@ -174,17 +191,90 @@ def _uno(t):
         ev.set()
 
 
+ALIAS_BYTES = 65536    # lo que cambia el tamaño al escribir los metadatos visibles (MEDIDO: 31 a 535 bytes)
+
+
+def _partes(k):
+    """(versión, carpeta, tamaño, fecha) de una clave «v2|ruta|tamaño|fecha»: lo que queda al renombrar en su sitio."""
+    try:
+        v, resto = k.split("|", 1)
+        ruta, tam, mt = resto.rsplit("|", 2)
+        return v, os.path.dirname(ruta), int(tam), int(mt)
+    except ValueError:
+        return None
+
+
+def _con_alias():
+    """Mejora 983 de las 1000 (una segunda llave), para el ruido."""
+    try:
+        import mejoras
+        return mejoras.activa(1983)
+    except Exception:
+        return True
+
+
+def _de_antes(k, indice, repetidas):
+    """La medida guardada del MISMO archivo con otro nombre y metadatos: misma carpeta y fecha, tamaño a menos de
+    ALIAS_BYTES. Si dos archivos de la carpeta tienen hoy la misma fecha, solo con el tamaño exacto. None si hay dudas."""
+    x = _partes(k)
+    if not x:
+        return None
+    v, carpeta, tam, mt = x
+    cand = indice.get((v, carpeta, mt)) or []
+    exactas = [m for t, m in cand if t == tam]
+    if exactas:
+        cand = exactas
+    elif repetidas.get((carpeta, mt), 0) > 1:
+        return None
+    else:
+        cand = [m for t, m in cand if abs(t - tam) <= ALIAS_BYTES]
+    if cand and all(m == cand[0] for m in cand):
+        return cand[0]
+    return None
+
+
 def _faltan(videos):
+    """(15-dic) Lo ya medido también se reconoce RENOMBRADO y con los metadatos escritos: la clave lleva ruta, tamaño y
+    fecha; al armar, los videos se renombran en su carpeta (motor.migrar_claves pasa las claves «nombre|tamaño», no
+    estas) y los metadatos visibles cambian el tamaño en unos bytes (la fecha la conservan). VISTO en la boda del 5-dic
+    (datos del instalado): 89 de sus 97 videos 4K medidos DOS veces, con el nombre de la cámara y con el nuevo, y las
+    89 medidas idénticas (~4,5 s de ffmpeg por video). Ahora se reusa la medida y queda guardada con la clave nueva."""
     cache = leer_cache()
-    res, faltan = {}, []
+    res, faltan, nuevos, indice, repetidas = {}, [], {}, None, None
     for ruta, dur in videos:
         k = _clave(ruta)
         if k is None:
             continue
         if isinstance(cache.get(k), dict):
             res[os.path.normcase(ruta)] = cache[k]
+            continue
+        if indice is None:
+            indice, repetidas = {}, {}
+            for kc, m in (cache.items() if _con_alias() else ()):
+                x = _partes(kc) if isinstance(m, dict) else None
+                if x:
+                    indice.setdefault((x[0], x[1], x[3]), []).append((x[2], m))
+            for carpeta in {os.path.dirname(os.path.abspath(r2)) for r2, _ in videos}:
+                try:                                 # TODA la carpeta, no solo lo que se pide ahora
+                    for e in os.scandir(carpeta):
+                        if e.is_file():
+                            x = (os.path.normcase(carpeta), int(e.stat().st_mtime))
+                            repetidas[x] = repetidas.get(x, 0) + 1
+                except OSError:
+                    pass
+        m = _de_antes(k, indice, repetidas)
+        if m is not None:
+            res[os.path.normcase(ruta)] = nuevos[k] = m
         elif all(k != x[2] for x in faltan):
             faltan.append((ruta, dur, k))
+    if nuevos:
+        with _candado:
+            try:
+                c = leer_cache()
+                c.update(nuevos)
+                _guardar(c)
+            except Exception:
+                pass
     return res, faltan
 
 

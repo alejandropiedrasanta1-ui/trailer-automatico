@@ -367,3 +367,9 @@ registrar(2001, "Película (Horizontal 5)", True,
           "TRAILER PLANTILLA 8: un largo que dura lo que dé el material (10-20 min, se acorta mientras repita), una "
           "canción por capítulo cruzada en el cambio, momentos en vivo con su voz, sin fotos después de la intro y "
           "final de baile o ternura solo si de verdad se vieron.")
+registrar(1983, "Ruido: lo medido sigue al archivo renombrado", True,
+          "el ruido de un video renombrado al armar y con los metadatos escritos no se vuelve a medir (boda 5-dic: 89 de "
+          "97 videos 4K se medían dos veces, unos 4,5 s cada uno).")
+registrar(1987, "material.json sin sangría", True,
+          "el análisis se guarda sin sangría: 7,4 MB en vez de 11,5 (boda 5-dic); cada lectura 13 ms menos y cada "
+          "guardado 22 ms menos.")

@@ -1174,26 +1174,42 @@ Lista pedida el 15-dic («Dame 1000 mejoras de todo tipo: animaciones, rendimien
 
 Cada cambio de conducta lleva su interruptor en `nucleo/mejoras.py` con el número **1000 + n** (`TRAILER_MEJORA_<n>=0` lo apaga); los arreglos sin efecto en el video (fluidez, herramientas) no lo llevan.
 Cómo se hizo: 5 ayudantes clasificaron sus 200 (YA / MEDIANA / GRANDE / DECIDE LA PERSONA) y aplicaron las YA, cada uno en sus archivos, midiendo antes y después; lo que empeoraba o no se podía medir no se dejó encendido.
-Probado con la boda 14-nov: en seco 0 errores (1 min 100, vertical 100, 3 min 100, 15 min 98, 30 min 99; antes 97 y 98); en DaVinci desde el código («PRUEBA VIGIA», 1 min horizontal y vertical con render) bien: «34 de 35 planos iguales; entran 022; salen 023» al rearmar, -14 LUFS, sin negros ni congelados. Compilado e INSTALADO el 1.9.111 (autoprueba del .exe OK, 1268 archivos, DaVinci 21.2.1.7 contesta) y probado de punta a punta por su API con los datos de prueba: 5 de 5 videos (1, 3, 15, 30 min y vertical) a -14 LUFS, calidad de imagen 97/100, sin errores en el registro.
+Probado con la boda 14-nov: en seco 0 errores; en DaVinci desde el código bien (-14 LUFS, sin negros ni congelados). Compilado e INSTALADO el 1.9.111 y probado de punta a punta por su API: 5 de 5 videos a -14 LUFS, calidad 97/100.
+**2.ª y 3.ª tanda (15-dic, «sigue mejorando»):** 5 ayudantes, cada uno en sus archivos, con las MEDIANA que se podían medir sin DaVinci. Compilada e instalada la **1.9.112** (interfaz y análisis de la 2.ª tanda; autoprueba OK). Lo demás, en git para la próxima. Con la boda que la persona armaba (5-dic, 106 archivos) en seco: 0 errores; 1 min 100, vertical 100, 3 min 100, 15 min 96, 30 min 92 (el material no alcanza: 129 planos de 71 tomas), película 94.
 
-### Hechas (55)
+### Hechas (96)
+- **6.** 1006: piezas QML del arranque con el ratón quieto (congelones con el ratón en movimiento 7/2/6 -> 0)
+- **8.** 1008: fondo y foto del mosaico leídos en su hilo (primer cuadro 1427 -> 236 ms, entre otros)
 - **13.** registro: «Lista para usar en N s» (1,3 s)
+- **17.** 1017: una sola escala al abrir con el sitio guardado
 - **70.** Tráilers: Enter usa la plantilla, Espacio la muestra
+- **103.** 1103: Ajustes quieta no rehace su lienzo (CPU con datos nuevos 43-143 % -> 2-4 %)
 - **126.** el menú del logo lee una caché llena en un hilo (sin os.scandir en la ventana)
+- **127.** 1127: el aviso de versión nueva espera a que termine el armado
 - **146.** el % del armado en el título de la ventana (y _traer_la_abierta lo sigue encontrando)
 - **148.** botones con nombre para el Narrador
 - **151.** el foco vuelve a su botón al cerrar un popup
+- **152.** 1152: Esc en el armado pregunta si cancelar
 - **154.** Ctrl+, abre Ajustes
+- **162.** herramientas/contraste.py (WCAG: 24 textos flojos, sin cambiar colores)
 - **166.** «Menos movimiento» también en lo que no es QML
 - **171.** la zona para arrastrar la ventana es la barra real, no 90 px fijos
+- **190.** herramientas/revisar_qml.py (Behavior dentro de Row: 2 casos)
 - **191.** medir_fluidez cuenta los despertares por temporizador: Titulo, Adorno, LineaDia y Cielo dormidos cuando no se ven (Inicio quieto: 905 -> 557 despertares/s, CPU 18 -> 9 %)
 - **192.** el reloj de 90 ms de la pastilla escondida, parado (aviso dormido: CPU 5 -> 1 %)
 - **193.** las páginas QML solo sondean a la vista (7 -> 2 despertares/s)
+- **194.** medir_fluidez: fases popups, raton y teclado
+- **196.** medir_fluidez: fase «ajustes»
 - **197.** medir_fluidez guarda su historia y avisa si algo va más lento
 - **198.** medir_fluidez mide el vaivén entre cuadros
+- **199.** herramientas/ver_repintado.py (TRAILER_VER_REPINTADO=1)
+- **200.** herramientas/comparar_capturas.py (antes | ahora por zonas)
 - **271.** 1271: DirectML o procesador decidido una vez (TransNetV2 4,6 -> 0,4 s)
 - **324.** 1324: masterizar sin leer el video una tercera vez (60 s: 2,16 -> 1,98 s, mismo audio)
+- **325.** 1325: plantillas a MP4 a la vez (4,8-5,0 -> 2,4 s)
+- **329.** 1329: hojas de contacto con los cuadros en la tarjeta (5,4-8,5 -> 4,4-6,1 s)
 - **339.** 1339: proxies difíciles y grandes primero
+- **342.** 1342: proxies de videos girados en la tarjeta (6 girados: 10,1/7,9 -> 8,3/5,2 s)
 - **344.** 1344: una ffprobe por archivo en los proxies (42 videos: 297 -> 41 llamadas, 40 -> 5,5 s)
 - **392.** herramientas/comparar_tiempos.py (OJO: armar x0,67 en la 1.9.105 -> x1,41 en la 1.9.108)
 - **400.** 1400: pausas del recolector de memoria en el registro
@@ -1201,28 +1217,49 @@ Probado con la boda 14-nov: en seco 0 errores (1 min 100, vertical 100, 3 min 10
 - **433.** 1433: una clave en un solo cuadro y poco segura no sube la emoción
 - **442.** 1442: X-CLIP no cuenta en los pasos quietos
 - **444.** 1444: fotos impresas y pantallas no son la festejada (39 de 40 cuadros que salen eran anillos, letreros, la mesa con la foto)
+- **459.** 1459: caras partidas se unen a los protagonistas (5/12 -> 10/12)
+- **460.** 1460: sin emoción donde CLIP no ve gente
+- **462.** 1462: ella sin cara solo si lo dicen la 12B y CLIP
+- **469.** 1469: caras chicas en las verticales (111 -> 165)
 - **475.** 1475: una canción en la fiesta no es habla
 - **484.** 1484: sin groserías en la voz
+- **541.** 1541: la 12B condiciona a CLIP en su toma (8 marcas falsas fuera)
+- **551.** 1551: anillos, letreros y pastel no son la festejada (objeto 59 -> 5 %)
+- **558.** 1558, APAGADA: cosas que CLIP veía como gente (cambiaba tomas de la novia por detalles; tope de objetos listo)
 - **564.** 1564, APAGADA: glosario al traducir (sin medir: Qwen3 no está en esta PC)
 - **580.** herramientas/hoja_claves.py (claves)
 - **581.** herramientas/hoja_claves.py (descartes)
 - **582.** herramientas/probar_frases.py (recalcula claves con las huellas guardadas)
 - **585.** herramientas/sesgo_mejor.py
+- **608.** 1608: cierre de capítulo en una mirada
+- **613.** 1613: acciones con remate
 - **614.** 1614: pulso por capítulo en la nota
 - **617.** 1617: tras la intro, gente (no decoración)
 - **629.** 1629: planos de menos de 6 cuadros, contados (hoy 0)
+- **633.** 1633: corte en la subida y plano sostenido antes
 - **636.** 1636: cortes en 8 s, contados
+- **641.** 1641, APAGADA: el final desacelera (medida con los golpes: sin efecto en esta boda)
+- **644.** 1644: entrada de capítulo de un compás
 - **667.** 1667: quien habla nunca va en cámara lenta (lentos con habla 2/4/10/11 -> 0)
+- **676.** 1676: sin lento inventado en una horizontal agrandada del 9:16
 - **800.** 1800: «para el próximo evento»: tomas fuera y segundos perdidos por motivo
+- **807.** 1807: hora del final de la toma (83 VID_: 16 solapes -> 0)
 - **808.** 1808: aviso de solapes imposibles en una cámara (una línea por grupo)
+- **810.** 1810: capítulos de GoPro en hora
+- **814.** 1814, APAGADA: fotos y videos del mismo aparato, mismo reloj (empeoró 15/30 min)
 - **815.** 1815: el día por el nombre de la carpeta, solo para desempatar
 - **816.** 1816: más nombres que traen la hora
+- **817.** 1817: cámara lenta ya grabada con su duración real
 - **838.** 1838: aviso de tomas 360 sin exportar
 - **839.** 1839: la cola cuenta solo los videos que se analizan (sin .lrv ni .insv)
 - **864.** grabación cortada: mensaje claro
+- **871.** 1871: aviso de videos reenviados o exportados
+- **874.** 1874: el mismo video dos veces: queda el de más calidad
 - **876.** HEIC con nombre .jpg: aviso claro
 - **877.** 1877: JPG cortado fuera, con su porqué
 - **878.** 1878: aviso de archivos solo en la nube
+- **883.** 1883: sonido de un solo lado o en contrafase
+- **932.** 1932: Live Photos del iPhone fuera
 - **940.** 1940: EXIF completo de las fotos (material nuevo)
 - **943.** 1943: estrellas de los videos por su .xmp
 - **944.** dentro de la 954: claves de Apple
@@ -1232,12 +1269,22 @@ Probado con la boda 14-nov: en seco 0 errores (1 min 100, vertical 100, 3 min 10
 - **978.** metadatos.py restaurar --carpeta
 - **980.** 1980: la imagen de la foto queda idéntica al escribir metadatos
 - **981.** 1981: material.csv junto a la ficha
+- **983.** 1983: el ruido medido sigue al archivo renombrado (boda 5-dic: 89 de 97 videos 4K se medían dos veces)
+- **987.** 1987: material.json sin sangría (11,5 -> 7,4 MB)
+- **989.** herramientas/medidas_material.py
+- **995.** 1995: aviso de archivos que faltan desde el análisis
+- **996.** 1996: ficha en DATOS si la carpeta no deja escribir
 
-### Medidas y no puestas, o que no hacían falta (16)
+### Medidas y no puestas, o que no hacían falta (28)
 - **107.** MEDIDO: copiar de la pantalla 21-31 ms contra 14-15 ms del grab(): más lento
 - **125.** no hace falta: Windows ya funde los menús
+- **255.** MEDIDO: top-k 1 en Gemma 14,7 contra 14,6 ms por palabra (ruido)
+- **270.** MEDIDO: la sesión ONNX ya cuesta 0,15-0,2 s
+- **276.** MEDIDO: 1 s de espera en 27 s (lo caro es sacar cuadros)
 - **330.** MEDIDO: -skip_frame bidir daba congelados falsos con NVENC
+- **343.** MEDIDO: 4-6 proxies a la vez no ganan (la tarjeta limita)
 - **345.** no hay nada que ganar (48 proxies)
+- **372.** MEDIDO: con el tope del 85 % el armado nunca se frenó
 - **375.** MEDIDO: proxies 360 en el liviano casi no ganan (lo caro es leer el original)
 - **427.** MEDIDO: sin las otras claves en el denominador todo marca (bendición 6 -> 133)
 - **428.** MEDIDO: beso -42 %, lazo +257 %
@@ -1245,32 +1292,51 @@ Probado con la boda 14-nov: en seco 0 errores (1 min 100, vertical 100, 3 min 10
 - **447.** MEDIDO: 0 de 4 bien
 - **448.** MEDIDO: 0 de 14 bien
 - **449.** MEDIDO: 0 de 3 bien
+- **453.** MEDIDO: quitaba sonrisas reales de perfil
+- **454.** MEDIDO: quitaba risas reales del baile
 - **507.** no: AST es lo único que da habla y música
 - **606.** no hay bengalas ni salida en video en el material de prueba
 - **615.** 71 de 88 tomas tienen alto de cara 0: la medida no sirve
 - **618.** sin canción de 1 min ni golpe de fiesta para probarla
+- **628.** MEDIDO: en 15/30 solo un plano corto por versión
 - **755.** _fiesta_al_ritmo no corre con este final
+- **801.** MEDIDO: no cambia el orden en ninguno de los 372 grupos
+- **821.** MEDIDO: sin ganancia
+- **863.** no: con hwaccel el decodificador tapa los cuadros rotos
+- **865.** no: daría falsas alarmas
 
-### Ya estaban (11)
+### Ya estaban (18)
+- **7.** columnas hechas y sourceSize (mejora 94)
+- **45.** ya va en un hilo
 - **137.** QApplication.alert
 - **174.**
 - **175.**
 - **383.** herramientas/perfil_davinci.py con TRAILER_PERFIL_DV=1
 - **432.** mejora 404 (claves en su momento del día)
+- **602.**
+- **603.**
 - **665.** LENTO_MIN_S 1,5
+- **666.**
+- **671.**
 - **697.** Planificador._mensajes
 - **710.** musica_propia._llenar elige la menos usada
 - **716.** _llenar elige la más corta que cubre
 - **770.** _VARIEDAD en armar_ref
+- **897.** build_trailers.toma_muda
 - **979.** metadatos._escribir_jpg ya acorta el XMP
 
 ### Además
+- **2001.** La película (Horizontal 5, TRAILER PLANTILLA 8): dura lo que dé el material (10-20 min, se acorta mientras repita), una canción por capítulo, momentos en vivo con su voz; boda 5-dic en seco 17:41, nota 94.
+- **2101 / 2102.** La revisión de tomas giradas del video terminado: cuadros en la tarjeta y caras en 3 hilos (13 min: 43-50 -> 21 s).
+- **TRAILER_NO_ESCRIBIR_MATERIAL=1** (por defecto en storyboard y probar_en_seco): las pruebas no escriben nada en el material (antes 890 escrituras en D: por prueba).
+- **_guardar_json / _leer_json**: un temporal por proceso y reintento (dos análisis a la vez fallaban 15-54 veces por corrida; leer durante el reemplazo daba la caché vacía).
+- **import oido** en su hilo (congelaba la ventana hasta 571 ms al abrir).
 - **1699.** Fallo viejo: en `marcar_efectos` la variable del bucle pisaba la parte de lento natural de 15/30 (todo o nada según la última toma).
 
-### Lo que queda (918)
-- **Mediana (617):** 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 17, 19, 20, 23, 24, 25, 27, 31, 32, 33, 34, 35, 42, 43, 44, 45, 46, 47, 48, 50, 51, 52, 53, 54, 55, 57, 60, 61, 63, 64, 65, 67, 68, 69, 71, 72, 74, 75, 76, 77, 78, 79, 83, 84, 86, 87, 88, 91, 92, 94, 96, 97, 98, 102, 103, 105, 110, 111, 112, 113, 114, 115, 116, 117, 118, 122, 123, 124, 127, 129, 131, 134, 135, 136, 138, 139, 140, 141, 142, 143, 144, 145, 147, 149, 150, 152, 153, 155, 157, 159, 160, 161, 162, 163, 164, 169, 172, 183, 189, 190, 194, 195, 196, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 229, 231, 233, 234, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 269, 270, 272, 273, 274, 275, 276, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 291, 292, 293, 294, 295, 296, 298, 303, 304, 307, 310, 311, 313, 314, 315, 317, 318, 319, 321, 322, 325, 326, 327, 328, 329, 333, 334, 337, 340, 341, 342, 343, 346, 347, 348, 349, 350, 352, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 370, 371, 372, 373, 374, 376, 377, 382, 384, 385, 386, 387, 388, 389, 390, 391, 393, 394, 395, 396, 397, 398, 399, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 434, 435, 436, 437, 438, 439, 440, 441, 443, 451, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 464, 465, 466, 467, 469, 470, 471, 472, 473, 474, 476, 479, 482, 483, 485, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 503, 504, 505, 506, 508, 509, 510, 511, 512, 514, 515, 516, 517, 518, 519, 520, 522, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 538, 539, 541, 542, 545, 548, 549, 550, 551, 552, 553, 554, 555, 556, 557, 558, 561, 562, 563, 576, 577, 583, 584, 586, 587, 588, 595, 598, 599, 600, 602, 603, 604, 605, 607, 608, 611, 612, 613, 616, 619, 620, 621, 622, 624, 625, 626, 628, 632, 633, 634, 635, 638, 639, 641, 642, 643, 644, 648, 649, 650, 651, 653, 654, 655, 656, 657, 661, 662, 664, 666, 669, 671, 673, 676, 677, 678, 683, 684, 685, 689, 693, 694, 699, 706, 707, 709, 713, 719, 722, 737, 738, 739, 740, 750, 751, 753, 756, 759, 760, 761, 768, 769, 771, 772, 774, 775, 776, 783, 790, 791, 793, 794, 797, 798, 801, 802, 803, 804, 805, 807, 809, 810, 813, 814, 817, 819, 820, 821, 822, 823, 824, 825, 827, 828, 830, 831, 832, 833, 834, 835, 836, 840, 841, 842, 843, 844, 846, 847, 848, 849, 850, 851, 853, 854, 855, 856, 857, 858, 861, 863, 865, 868, 870, 871, 872, 873, 874, 875, 880, 882, 883, 884, 885, 888, 889, 891, 892, 893, 894, 895, 897, 898, 899, 900, 901, 905, 906, 907, 908, 910, 911, 912, 913, 914, 915, 917, 920, 921, 922, 923, 924, 926, 928, 929, 932, 933, 935, 937, 938, 939, 942, 946, 947, 949, 951, 952, 953, 955, 957, 959, 960, 961, 962, 963, 964, 965, 967, 969, 970, 971, 973, 975, 976, 985, 987, 988, 989, 990, 992, 993, 994, 995, 996, 997, 998, 999, 1000
+### Lo que queda (858)
+- **Mediana (558):** 1, 2, 3, 4, 5, 9, 14, 16, 19, 20, 23, 24, 25, 27, 31, 32, 33, 34, 35, 42, 43, 44, 46, 47, 48, 50, 51, 52, 53, 54, 55, 57, 60, 61, 63, 64, 65, 67, 68, 69, 71, 72, 74, 75, 76, 77, 78, 79, 83, 84, 86, 87, 88, 91, 92, 94, 96, 97, 98, 102, 105, 110, 111, 112, 113, 114, 115, 116, 117, 118, 122, 123, 124, 129, 131, 134, 135, 136, 138, 139, 140, 141, 142, 143, 144, 145, 147, 149, 150, 153, 155, 157, 159, 160, 161, 163, 164, 169, 172, 183, 189, 195, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 229, 231, 233, 234, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 250, 251, 252, 253, 254, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 269, 272, 273, 274, 275, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 291, 292, 293, 294, 295, 296, 298, 303, 304, 307, 310, 311, 313, 314, 315, 317, 318, 319, 321, 322, 326, 327, 328, 333, 334, 337, 340, 341, 346, 347, 348, 349, 350, 352, 356, 357, 359, 360, 361, 362, 363, 364, 365, 367, 368, 369, 370, 371, 373, 374, 376, 377, 382, 384, 385, 386, 387, 388, 389, 390, 391, 393, 394, 395, 396, 397, 398, 399, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 434, 435, 436, 437, 438, 439, 440, 441, 443, 451, 455, 456, 457, 458, 461, 464, 465, 466, 467, 470, 471, 472, 473, 474, 476, 479, 482, 483, 485, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 503, 504, 505, 506, 508, 509, 510, 511, 512, 514, 515, 516, 517, 518, 519, 520, 522, 524, 525, 526, 527, 528, 529, 530, 531, 532, 533, 534, 535, 536, 538, 539, 542, 545, 548, 549, 550, 552, 553, 554, 555, 556, 557, 561, 562, 563, 576, 577, 583, 584, 586, 587, 588, 595, 598, 599, 600, 604, 605, 607, 611, 612, 616, 619, 620, 621, 622, 624, 625, 626, 632, 634, 635, 638, 639, 642, 643, 648, 649, 650, 651, 653, 654, 655, 656, 657, 661, 662, 664, 669, 673, 677, 678, 683, 684, 685, 689, 693, 694, 699, 706, 707, 709, 713, 719, 722, 737, 738, 739, 740, 750, 751, 753, 756, 759, 760, 761, 768, 769, 771, 772, 774, 775, 776, 783, 790, 791, 793, 794, 797, 798, 802, 803, 804, 805, 809, 813, 819, 820, 822, 823, 824, 825, 827, 828, 830, 831, 832, 833, 834, 835, 836, 840, 841, 842, 843, 844, 846, 847, 848, 849, 850, 851, 853, 854, 855, 856, 857, 858, 861, 868, 870, 872, 873, 875, 880, 882, 884, 885, 888, 889, 891, 892, 893, 894, 895, 898, 899, 900, 901, 905, 906, 907, 908, 910, 911, 912, 913, 914, 915, 917, 920, 921, 922, 923, 924, 926, 928, 929, 933, 935, 937, 938, 939, 942, 946, 947, 949, 951, 952, 953, 955, 957, 959, 960, 961, 962, 963, 964, 965, 967, 969, 970, 971, 973, 975, 976, 985, 988, 990, 992, 993, 994, 997, 998, 999, 1000
 - **Decide-la-persona (127):** 10, 11, 12, 15, 18, 26, 28, 29, 30, 36, 37, 38, 39, 40, 41, 49, 59, 62, 73, 80, 85, 89, 90, 93, 95, 99, 100, 101, 104, 106, 119, 120, 128, 132, 158, 165, 167, 168, 177, 178, 179, 180, 181, 182, 184, 185, 186, 249, 268, 278, 289, 290, 297, 299, 316, 320, 323, 335, 336, 338, 351, 366, 378, 379, 380, 429, 445, 446, 468, 486, 502, 513, 537, 579, 589, 590, 591, 592, 593, 596, 597, 609, 610, 686, 690, 698, 704, 708, 712, 727, 728, 729, 735, 736, 744, 745, 752, 757, 762, 763, 764, 765, 766, 773, 777, 778, 780, 781, 782, 784, 792, 795, 799, 829, 862, 909, 919, 925, 927, 930, 931, 966, 968, 974, 977, 982, 984
-- **Grande (115):** 21, 22, 56, 58, 66, 82, 108, 109, 121, 130, 133, 170, 173, 176, 187, 188, 214, 226, 227, 228, 230, 232, 235, 267, 277, 300, 301, 302, 305, 306, 308, 309, 312, 331, 332, 353, 354, 355, 358, 381, 415, 450, 452, 463, 477, 478, 480, 481, 521, 523, 540, 543, 544, 546, 547, 559, 594, 601, 627, 630, 631, 647, 658, 659, 660, 675, 681, 688, 691, 700, 701, 702, 703, 705, 754, 767, 779, 785, 786, 787, 796, 806, 811, 812, 818, 826, 837, 845, 852, 859, 860, 866, 867, 869, 879, 881, 886, 887, 890, 896, 902, 903, 904, 916, 918, 934, 936, 941, 945, 948, 950, 958, 983, 986, 991
+- **Grande (114):** 21, 22, 56, 58, 66, 82, 108, 109, 121, 130, 133, 170, 173, 176, 187, 188, 214, 226, 227, 228, 230, 232, 235, 267, 277, 300, 301, 302, 305, 306, 308, 309, 312, 331, 332, 353, 354, 355, 358, 381, 415, 450, 452, 463, 477, 478, 480, 481, 521, 523, 540, 543, 544, 546, 547, 559, 594, 601, 627, 630, 631, 647, 658, 659, 660, 675, 681, 688, 691, 700, 701, 702, 703, 705, 754, 767, 779, 785, 786, 787, 796, 806, 811, 812, 818, 826, 837, 845, 852, 859, 860, 866, 867, 869, 879, 881, 886, 887, 890, 896, 902, 903, 904, 916, 918, 934, 936, 941, 945, 948, 950, 958, 986, 991
 - **Davinci (44):** 623, 637, 640, 645, 646, 652, 663, 668, 670, 672, 674, 679, 680, 682, 687, 692, 695, 696, 711, 714, 715, 717, 718, 720, 721, 723, 724, 725, 726, 730, 731, 732, 733, 734, 741, 742, 743, 746, 747, 748, 749, 758, 788, 789
 - **Pide-bajar (13):** 560, 565, 566, 567, 568, 569, 570, 571, 572, 573, 574, 575, 578
 - **Existe (2):** 81, 156

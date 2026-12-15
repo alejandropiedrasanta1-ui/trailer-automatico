@@ -2980,6 +2980,16 @@ def _avisos_del_archivo(items):
                 ", ".join("%s (%s)" % (i["nombre"], i["reenviado"]) for i in malos[:3]) + ("…" if len(malos) > 3 else ""))]
 
 
+_MARCA_DOBLE = re.compile(r"\b(Canon|Nikon|Sony|Fujifilm|Panasonic|Olympus|Apple|Samsung|GoPro|DJI|Google|Xiaomi|"
+                          r"Motorola|Huawei|OnePlus|Leica|Ricoh|Pentax|Insta360) \1\b", re.I)
+
+
+def _marca_una_vez(texto):
+    """El EXIF trae la marca en «Make» y otra vez al inicio de «Model» («Canon» + «Canon EOS Rebel T7i»): en el texto
+    de los avisos va una sola vez. Las claves de cámara (_camara) no cambian."""
+    return _MARCA_DOBLE.sub(r"\1", texto)
+
+
 def _avisos_del_sonido(items):
     """(15-dic, mejora 883) Los videos con el sonido de un solo lado o en contrafase (lo midió _dos_canales: solo
     material nuevo): en DaVinci se oyen de un lado, o se anulan al pasarlos a mono."""
@@ -3099,7 +3109,12 @@ def clasificar(items, base, log=print):
                                   datetime.timedelta(minutes=x)).isoformat(timespec="seconds")
                     it["momento"] = m
                     it["por"] = "contenido"
-    avisos += _sonido_desmentido(items)
+    desmentidas = _sonido_desmentido(items)
+    if desmentidas:                                      # (15-dic) sin el «la puse en hora por el SONIDO» de antes
+        malas = {a.split(": la hora que saqué por el sonido", 1)[0] for a in desmentidas}
+        avisos = [a for a in avisos if not any(a.startswith(c + ": el reloj estaba mal; la puse en hora por el SONIDO")
+                                               for c in malas)]
+    avisos += desmentidas
     _segun_lo_que_ve(items, fecha)
     # excepciones a mano, descartes, zonas inutiles y videos largos que cruzan de un momento a otro
     for it in items:
@@ -3240,6 +3255,7 @@ def clasificar(items, base, log=print):
         avisos += _fotos_vivas(items, excep)             # (mejora 932) los 3 s de las Live Photos del iPhone
     except Exception as ex:
         log("Aviso: no se pudieron buscar las Live Photos (%s)" % ex)
+    avisos = [_marca_una_vez(a) for a in avisos]           # (15-dic) «Canon Canon EOS» -> «Canon EOS» en los avisos
     cfg["_avisos"], cfg["_camaras"] = avisos, _resumen_camaras(items)
     for a in avisos:
         log("Aviso: " + a)
@@ -5124,6 +5140,24 @@ def _en_orden(seq, prohibidos=()):
 SONIDO_CONTRA = 3           # tomas que la IA vio en otro momento para dudar de una hora sacada por el sonido
 
 
+def _sin_simultaneas(g, items):
+    """(15-dic) Las «simultaneas» de una cámara cuya hora por el sonido resultó falsa salieron de ESA hora: no valen.
+    VISTO en la boda del 14-nov: MVI_0570 (la fiesta, 16:26) quedaba «simultánea, confirmada por el sonido» con
+    VID_20261114_111559 (el maquillaje, 11:15), y el armado parte un plano en dos ángulos con esas. Se quitan de los dos
+    lados."""
+    rutas_g = {i.get("ruta") for i in g}
+    for i in g:
+        i.pop("simultaneas", None)
+    for i in items:
+        s = i.get("simultaneas")
+        if s:
+            s = [x for x in s if x.get("ruta") not in rutas_g]
+            if s:
+                i["simultaneas"] = s
+            else:
+                i.pop("simultaneas", None)
+
+
 def _sonido_desmentido(items):
     """(26-nov, VISTO en la boda del 14-nov) Una camara puesta en hora por el SONIDO (_sincronizar_por_audio) con un
     desfase falso: 2 coincidencias casuales la dejaron 2 h 17 min tarde, y 4 tomas en las que la IA ve maquillaje y el
@@ -5150,6 +5184,7 @@ def _sonido_desmentido(items):
         if juntas >= SONIDO_CONTRA and (juntas - sola >= SONIDO_CONTRA or sola * 2 <= juntas):
             for i in g:
                 i["reloj"] = "dudoso"
+            _sin_simultaneas(g, items)
             avisos.append("%s: la hora que saqué por el sonido no cuadra con lo que se ve (%d tomas quedaban en otro "
                           "momento): la ordené por lo que se ve." % (camara, juntas))
     return avisos
@@ -5228,7 +5263,7 @@ def renombrar_cache(cambios):
             cache[kn] = d
             n += 1
     todo["cache"] = cache
-    _guardar_json(_cache_ruta(), todo)
+    _guardar_json(_cache_ruta(), todo, indent=_sangria())
     return n
 
 
@@ -5299,11 +5334,19 @@ def _organizar(cache, lista, base, log):
     return cache, res
 
 
+def _sangria():
+    """(15-dic, mejora 987 de las 1000) material.json SIN sangría. MEDIDO con el de la boda del 14-nov (885 archivos):
+    con indent=1, 8,2 MB, guardar 234 ms y leer 184 ms; sin sangría, 5,5 MB, 201 ms y 172 ms (y tras renombrar, que
+    lo guardaba con indent=2: 10,3 MB y 203 ms cada lectura). Lo leen el motor, la ventana, el armado, la revisión y
+    nota_plan: varias lecturas por armado. Ningún lector depende de los saltos de línea (todos usan json.load)."""
+    return None if _mejora(1987) else 1
+
+
 def _guardar(cache, res):
     _guardar_json(_cache_ruta(), {"version": VERSION, "cache": cache, "fecha": res["fecha"], "items": res["items"],
                                   "huella": res.get("huella", ""),
                                   "avisos": res.get("avisos", []), "camaras": res.get("camaras", []),
-                                  "momentos": (res.get("clasificacion") or {}).get("momentos")}, indent=1)
+                                  "momentos": (res.get("clasificacion") or {}).get("momentos")}, indent=_sangria())
 
 
 def _resumen_log(items, log):
