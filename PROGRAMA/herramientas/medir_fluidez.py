@@ -878,6 +878,184 @@ class Guion:
             t += dur
             self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
+    def _programar_actualizacion(self):
+        """(15-dic, mejora 1127) «actualizacion»: con un armado SIMULADO (sin DaVinci ni hilo) llega una versión nueva
+        FALSA (actualizaciones.comprobar cambiada: no se baja nada) como en la búsqueda de cada 4 h: el aviso no debe
+        salir mientras arma; al terminar el armado, sí (en ≤ 10 s)."""
+        from PySide6.QtCore import QThread
+        import actualizaciones
+        w = self.w
+
+        def armar():
+            os.environ["TRAILER_PROBAR_POPUP_ACT"] = "1"
+            actualizaciones.comprobar = lambda *a, **k: {"estado": "nueva", "version": "9.9.9", "notas": "Prueba."}
+            w._ir("Inicio")
+            antes = QThread.start
+            QThread.start = lambda *a, **k: None
+            try:
+                w._arrancar_vista({"evento": "PRUEBA ACTUALIZACION"}, True, "Prueba de la actualización")
+            finally:
+                QThread.start = antes
+
+        def ver(que):
+            def f():
+                self._anotar("%s: aviso de versión nueva %s, trabajando %s" % (
+                    que, "A LA VISTA" if getattr(w, "popup_abierto", None) is not None else "no",
+                    w.trabajo is not None))
+            return f
+
+        def terminar_armado():
+            w.trabajo = None
+
+        pasos = [(6.0, "Inicio quieto", None), (0.5, "armado entra", armar),
+                 (1.5, "busca (cada 4 h)", lambda: w._buscar_actualizacion()), (3.0, "ver armando", ver("armando")),
+                 (8.0, "ver armando 2", ver("armando, 11 s después")), (0.2, "termina el armado", terminar_armado),
+                 (11.0, "ver terminado", ver("armado terminado hace 11 s")),
+                 (0.3, "cerrar aviso", self._cerrar_cualquiera), (1.5, "fin", self._terminar)]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
+    def _programar_ajustes(self):
+        """(15-dic, mejoras 1196 y 1103) «ajustes»: la ventana al tamaño mínimo (880 x 580: Ajustes no cabe y se
+        desplaza), Ajustes bajada a la mitad, 5 s quieta, datos nuevos (como los que llegan cada 400 ms) y vuelta desde
+        el Inicio. Anota dónde quedó el desplazamiento tras cada cosa (no debe moverse), cuántas veces se cambió el alto
+        de la página QML (cada cambio rehace su lienzo) y los congelones. NO toca interruptores (encienden la API, el
+        aviso al celular...)."""
+        from PySide6.QtCore import QEvent as _Ev
+        w = self.w
+        g0 = w.geometry()
+        cuenta = {"alto": 0, "tam": 0}
+
+        def pagina():
+            return getattr(w, "paginas_qml", {}).get(3)
+
+        def barra():
+            return w.paginas.widget(3).verticalScrollBar()
+
+        class _Tam(QObject):
+            def eventFilter(self, o, e):
+                if e.type() == _Ev.Resize:
+                    cuenta["tam"] += 1
+                return False
+
+        def preparar():
+            w.showNormal()
+            w.setGeometry(g0.x(), g0.y(), 880, 580)
+
+        def a_ajustes():
+            w._ir("Ajustes")
+            p = pagina()
+            if p is not None and not getattr(self, "_tam_ajustes", None):
+                self._tam_ajustes = _Tam()
+                p.widget.installEventFilter(self._tam_ajustes)
+                viejo = p._alto
+
+                def alto():
+                    cuenta["alto"] += 1
+                    return viejo()
+                p._alto = alto
+
+        def bajar():
+            b = barra()
+            b.setValue(b.maximum() // 2)
+            self._valor_ajustes = b.value()
+            self._anotar("Ajustes bajada a %d de %d (alto de la página %d)" % (b.value(), b.maximum(),
+                                                                            pagina().widget.height()))
+            cuenta["alto"] = cuenta["tam"] = 0
+            # qué datos cambian solos con la página quieta (cada cambio = d entera al QML, _alto y encajar)
+            p = pagina()
+            leer, antes, cambiaron = p.leer, {}, collections.Counter()
+
+            def espiar():
+                d = leer()
+                for k, v in d.items():
+                    if k in antes and antes[k] != v:
+                        cambiaron[k] += 1
+                antes.clear()
+                antes.update(d)
+                return d
+            p.leer = espiar
+            vaiven = collections.Counter()
+            rango = lambda a_, b_: vaiven.update(["rango %d" % b_])
+            alto_qml = lambda: vaiven.update(["implicitHeight"])
+            b.rangeChanged.connect(rango)
+            p.raiz.implicitHeightChanged.connect(alto_qml)
+            quien = []
+            for dueno, nombre in ((p, "encajar"), (p, "_repasar"), (w, "_ajustar_angosta"), (w.cielo, "al_cambiar"),
+                                  (w, "_escalar_luego")):
+                f = getattr(dueno, nombre, None)
+                if f is not None:
+                    def envuelta(*a_, f=f, n=nombre, **k_):
+                        vaiven.update([n])
+                        return f(*a_, **k_)
+                    setattr(dueno, nombre, envuelta)
+                    quien.append((dueno, nombre, f))
+            pilas = list((getattr(w, "pilas", None) or {}).values())
+            ks = []
+            if pilas:
+                f0 = pilas[0].encoger
+
+                def encoger(k, f0=f0):
+                    ks.append(round(k, 4))
+                    return f0(k)
+                pilas[0].encoger = encoger
+                quien.append((pilas[0], "encoger", f0))
+                self._ks_pilas = ks
+
+            def fin_espia():
+                p.leer = leer
+                b.rangeChanged.disconnect(rango)
+                p.raiz.implicitHeightChanged.disconnect(alto_qml)
+                for dueno, nombre, f in quien:
+                    if dueno is w.cielo:
+                        setattr(dueno, nombre, f)
+                    else:
+                        try:
+                            delattr(dueno, nombre)          # vuelve el método de la clase
+                        except AttributeError:
+                            setattr(dueno, nombre, f)
+                self._anotar("datos que cambiaron solos en 5 s: %s; vaivén: %s; pilas de Material encogidas %d veces %s" % (
+                    ", ".join("%s x%d" % kv for kv in cambiaron.most_common(8)) or "ninguno",
+                    ", ".join("%s x%d" % kv for kv in vaiven.most_common(6)) or "nada", len(ks), ks[-6:]))
+            QTimer.singleShot(4900, fin_espia)
+
+        def ver(que):
+            def f():
+                b = barra()
+                self._anotar("%s: desplazamiento %d de %d (%s), alto rehecho %d veces, lienzo %d" % (
+                    que, b.value(), b.maximum(), "igual" if b.value() == getattr(self, "_valor_ajustes", -1)
+                    else "SE MOVIÓ", cuenta["alto"], cuenta["tam"]))
+                cuenta["alto"] = cuenta["tam"] = 0
+            return f
+
+        def datos_nuevos():
+            p = pagina()
+            leer = p.leer
+            k = {"n": 0}
+
+            def otro():
+                k["n"] += 1
+                d = dict(leer())
+                d["_prueba"] = k["n"]
+                return d
+            p.leer = otro
+            for i in range(5):
+                QTimer.singleShot(i * 450, lambda: p.sincronizar())
+            QTimer.singleShot(5 * 450, lambda: setattr(p, "leer", leer))
+
+        pasos = [(6.0, "Inicio quieto", None), (0.5, "achicar", preparar), (2.0, "a Ajustes", a_ajustes),
+                 (2.5, "bajar", bajar), (0.2, "Ajustes bajada reposo", None), (5.0, "datos nuevos", ver("5 s quieta")),
+                 (0.01, "datos nuevos (llegan)", datos_nuevos), (3.0, "a Inicio", ver("tras datos nuevos")),
+                 (0.01, "a Inicio (va)", lambda: w._ir("Inicio")), (2.0, "volver a Ajustes", a_ajustes),
+                 (2.0, "Ajustes de vuelta", ver("de vuelta desde el Inicio")),
+                 (0.5, "restaurar", lambda: w.setGeometry(g0)), (2.0, "fin", self._terminar)]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
     def _programar_raton(self):
         """(15-dic, mejora 1006) «raton»: el ratón da vueltas sobre la ventana de 0,5 a 9,5 s (cuando se arman las piezas
         QML del arranque: trabajo, popups y 3 páginas) y luego queda quieto, dentro, hasta los 19 s. Un congelón > 50 ms
@@ -1000,6 +1178,10 @@ class Guion:
             return self._programar_raton()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "popups":
             return self._programar_popups()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "actualizacion":
+            return self._programar_actualizacion()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "ajustes":
+            return self._programar_ajustes()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "teclado":
             return self._programar_teclado()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "musica":

@@ -22,6 +22,15 @@ CARPETA = os.path.join(rutas.PROGRAMA, "qml") if getattr(sys, "frozen", False) e
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "qml")
 
 
+def _mejora(n):
+    """El interruptor de una mejora (nucleo/mejoras.py); si no se puede leer, la mejora va encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
 def disponible():
     if os.environ.get("TRAILER_QML") == "0":
         return False
@@ -683,6 +692,7 @@ class PaginaQML:
             QTimer.singleShot(0, self.sincronizar)
         else:
             self.t.stop()
+            self._lienzo_ok = False                 # (mejora 1103) al volver a verse, un _alto rehace su lienzo
             try:
                 if self.raiz.property("activa") is not None and bool(self.raiz.property("activa")):
                     self.raiz.setProperty("activa", False)
@@ -794,9 +804,13 @@ class PaginaQML:
                 self.raiz.setProperty("altoZona", z)
         h = self._alto_real()
         q = self.widget
-        if q.isVisible() and q.height() == h:      # (como TrabajoQML) que rehaga su lienzo si cambio escondido
+        # (como TrabajoQML) que rehaga su lienzo si cambio escondido. (15-dic, mejora 1103, MEDIDO con
+        # «medir_fluidez ajustes»: 5 datos nuevos en Ajustes = 22 _alto y 44 lienzos rehechos, congelones de 276 ms)
+        # solo la primera vez que se ve tras esconderse: a la vista, cada cambio de alto ya rehace el lienzo
+        if q.isVisible() and q.height() == h and not (getattr(self, "_lienzo_ok", False) and _mejora(1103)):
             q.setFixedHeight(h + 1)
         q.setFixedHeight(h)
+        self._lienzo_ok = q.isVisible()
 
     def reescalar(self, ya=False):
         # (1.9.0, medido) cada pagina re-acomoda todo su QML (7-20 ms): la escondida, al entrar (entrar()). Se mira su

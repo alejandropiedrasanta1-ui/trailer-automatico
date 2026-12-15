@@ -5417,9 +5417,13 @@ def app():
 
         # ============================================================== oido (1.5.9)
         def _revisar_oido(self):
-            """En un hilo: ¿esta earshot, el oido que escucha cada toma y el audio final?"""
-            import oido
-            qt_kit.correr_en_hilo(self, oido.estado, self._pintar_oido, baja=True)
+            """En un hilo: ¿esta earshot, el oido que escucha cada toma y el audio final? (15-dic, MEDIDO con
+            medir_fluidez: `import oido` en el hilo de la ventana, a 1,6 s de abrir, llegó a 571 ms con el equipo
+            cargado: shutil y los compresores) el import también va en el hilo."""
+            def estado():
+                import oido
+                return oido.estado()
+            qt_kit.correr_en_hilo(self, estado, self._pintar_oido, baja=True)
 
         def _pintar_oido(self, r, error):
             if error is not None or not r:
@@ -5544,6 +5548,16 @@ def app():
                         self._buscando = True
                         QTimer.singleShot(3000, lambda: listo(r, None))
                         return
+                    # (15-dic, mejora 1127) la búsqueda de cada 4 h no interrumpe un armado (el aviso traía la ventana
+                    # al frente y le quitaba el foco a DaVinci): espera a que termine; si la persona pulsó «Buscar», sí
+                    if self.trabajo is not None and not manual and _mejora(1127):
+                        self._buscando = True
+                        if not getattr(self, "_act_esperando", False):
+                            self._act_esperando = True
+                            registro.info("Actualizacion %s: espera a que termine el armado" % r["version"])
+                        QTimer.singleShot(10000, lambda: listo(r, None))
+                        return
+                    self._act_esperando = False
                     notas = (r.get("notas") or "").strip()
                     self.l_act.setText("Hay una versión nueva: %s." % r["version"])
                     # (30-nov, VISTO probando: el popup salio detras de Chrome y nadie lo veia) la ventana al frente y,
@@ -8807,11 +8821,17 @@ def app():
             if hasattr(self, "gota_tabs"):           # (1.7.9) la gota, en su pestaña ya acomodada
                 QTimer.singleShot(0, self.gota_tabs._recolocar)
 
-        def _ajustar_angosta(self):
+        def _ajustar_angosta(self, _vuelta=0):
             """(1.9.12, MEDIDO en 880 x 580: Material pedia 941 de ancho y habia 836: la tarjeta de Dron y «Agregar
             carpeta» quedaban cortadas) Con la ventana angosta las pilas de fotos de Material se encogen lo justo para
-            que quepa, y las tarjetas de Ajustes usan casi todo el ancho (ancha, vuelven a su 80 % centrado)."""
+            que quepa, y las tarjetas de Ajustes usan casi todo el ancho (ancha, vuelven a su 80 % centrado).
+            (15-dic, mejora 1103, MEDIDO con «medir_fluidez ajustes» a 880 x 580: con Material escondida su ancho no se
+            asienta y las pilas iban 0,94 → 1,0 → … sin parar: esto corría 10 veces por segundo en reposo y cada vuelta
+            re-encajaba Ajustes) las vueltas de las pilas son como mucho 6 y no vuelven a encajar las páginas QML."""
+            nuevo = _mejora(1103)
             for p in (getattr(self, "paginas_qml", None) or {}).values():
+                if nuevo and _vuelta:
+                    break
                 if p.encaja:
                     QTimer.singleShot(0, p.encajar)     # (29-nov) a lo alto: barra_qml.PaginaQML.encajar
                 else:
@@ -8838,7 +8858,8 @@ def app():
             if abs(k - pilas[0].k) > 0.004:
                 for p in pilas:
                     p.encoger(k)
-                QTimer.singleShot(80, self._ajustar_angosta)     # otra vuelta con la medida ya al dia
+                if not nuevo or _vuelta < 6:                      # otra vuelta con la medida ya al dia
+                    QTimer.singleShot(80, lambda: self._ajustar_angosta(_vuelta + 1))
 
         def _centrar_boton(self):
             h = self.hueco_boton

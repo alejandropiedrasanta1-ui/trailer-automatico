@@ -348,3 +348,8 @@ registrar(1462, "Ella sin cara: lo dicen dos", True,
           "una toma sin cara reconocida cuenta como la festejada solo si lo dicen la 12B y CLIP a la vez.")
 registrar(1469, "Caras chicas en las verticales", True,
           "el tamaño mínimo de cara se mide contra el lado corto (en 43 verticales: 111 -> 165 caras, todas reales).")
+registrar(1103, "Ajustes quieta no se rehace", True,
+          "la página QML rehace su lienzo solo al volver a verse (no con cada dato nuevo) y las pilas de Material con la "
+          "ventana angosta dan como mucho 6 vueltas sin re-encajar Ajustes (CPU con datos nuevos 43-143 % -> 2-4 %).")
+registrar(1127, "Aviso de actualización tras el armado", True,
+          "el aviso de versión nueva de la búsqueda de cada 4 h espera a que termine el armado; «Buscar» a mano sale siempre.")
