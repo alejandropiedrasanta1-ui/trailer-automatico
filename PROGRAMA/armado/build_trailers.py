@@ -11419,6 +11419,334 @@ def espaciar_textos(tl, ver, fps):
     return apagados
 
 
+# ------------------------------------------------------------------ (15-dic) cada texto, legible (1723, 1725, 1730, 2105)
+# VISTO en la revision de editor del 15 min de PRUEBA de la boda 5-dic: «Te elijo hoy, mañana y siempre» cruzaba los
+# ojos de la novia y «Para siempre» le tapaba la boca (cada titulo en su sitio fijo, sin mirar caras), dos titulos de la
+# plantilla de 1,4 y 1,6 s seguidos no se alcanzaban a leer, «Dos almas, un mismo camino» y «Que la fiesta nunca
+# termine» salian diminutos y «EL AMOR ES PACIENTE…» blanco sobre fondo claro se lavaba. Lo que no toca DaVinci (cuanto
+# se tarda en leer, caras y luz de un cuadro, la altura que no tapa) esta en analisis/sitio_texto.py.
+# Cada titulo del pack a su tamaño de fabrica, MEDIDO en ese render (1920 x 1080): centro de sus letras ANTES de su
+# ContentXf (x, y desde abajo), alto de las letras, ancho por letra, ancho minimo, alto de la letra y alto del bloque
+# entero (con sus adornos; partes del cuadro)
+MEDIDAS_PACK = {
+    "mWedding 2 Title 03": (0.5, 0.585, 0.26, 0.022, 0.2, 0.065, 0.26),        # «Para siempre» con el año encima
+    "mWedding 2 Title 04": (0.5, 0.495, 0.09, 0.021, 0.2, 0.05, 0.09),         # «Te elijo hoy, mañana y siempre»
+    "mWedding 2 Title 06": (0.5, 0.43, 0.33, 0.02, 0.2, 0.05, 0.33),           # «Gracias por ser parte…» y «GRACIAS»
+    "mWedding 2 Title 07": (0.5, 0.49, 0.09, 0.0215, 0.2, 0.05, 0.09),         # «EL AMOR ES PACIENTE…»
+    "mWedding Title 13": (0.615, 0.5, 0.06, 0.0, 0.31, 0.02, 0.55),            # «Dos almas…» chica; «Bendición» de pie
+    "mWedding 2 Description 01": (0.5, 0.5, 0.05, 0.0093, 0.1, 0.022, 0.05),   # «Cada detalle pensado…» (Center 0,125)
+    "mWedding 2 Description 02": (0.5, 0.5, 0.05, 0.0088, 0.1, 0.018, 0.05),   # «QUE LA FIESTA NUNCA…» (Center 0,14)
+}
+MEDIDA_PACK_OTRA = (0.5, 0.5, 0.12, 0.021, 0.2, 0.0, 0.12)   # un titulo sin medir: ni se mueve ni se agranda (solo halo)
+LETRA_MIN = 0.036              # (1730) alto minimo de la letra en horizontal (39 px en 1080)
+ESCALA_TEXTO_MAX = 2.0         # lo mas que se agranda un titulo
+BLOQUE_MAX = 0.80              # agrandado, el bloque entero cabe en el area segura
+MUESTRAS_TEXTO = (0.2, 0.5, 0.8)   # (1725) donde se mira lo que hay debajo (partes de lo que dura el texto)
+HALO_CLARO = (0.85, 9.0)       # (2105) sobre fondo claro: halo oscuro de la propia letra (opacidad, suavizado)
+
+
+def _texto_de(comp):
+    """El texto mas largo de las herramientas de una composicion ('' si no tiene): una llamada por herramienta."""
+    mejor = ""
+    try:
+        herrs = list((comp.GetToolList(False) or {}).values())
+    except Exception:
+        herrs = []
+    for h in herrs:
+        try:
+            s = h.GetInput("StyledText")
+        except Exception:
+            s = None
+        if isinstance(s, str) and len(s.strip()) > len(mejor):
+            mejor = s.strip()
+    return mejor
+
+
+def _textos_en_linea(tl):
+    """Los textos encendidos de la linea (pistas que no son de tomas ni fotos), por inicio:
+    [{it, a, b (cuadros desde el inicio), texto, comp, nombre, pista}]."""
+    st = tl.GetStartFrame()
+    out = []
+    for t in range(1, tl.GetTrackCount("video") + 1):
+        pista_n = (tl.GetTrackName("video", t) or "").strip().upper()
+        if pista_n in (PISTA_VIDEOS, PISTA_FOTOS):
+            continue
+        for it in tl.GetItemListInTrack("video", t) or []:
+            n = (it.GetName() or "").upper()
+            if any(k in n for k in ("VELO", "FUNDIDO", "SOMBRA", "TRANSIC", "DISSOLVE")):
+                continue
+            try:
+                if it.GetClipEnabled() is False or not it.GetFusionCompCount():
+                    continue
+                comp = it.GetFusionCompByIndex(1)
+            except Exception:
+                continue
+            texto = _texto_de(comp) if comp is not None else ""
+            if texto:
+                out.append({"it": it, "a": it.GetStart() - st, "b": it.GetEnd() - st, "texto": texto, "comp": comp,
+                            "nombre": n, "pista": pista_n})
+    out.sort(key=lambda x: x["a"])
+    return out
+
+
+def leer_a_tiempo(tl, ver, fps):
+    """(mejora 1723) Ningun texto en pantalla menos de lo que se tarda en leer (sitio_texto.lectura_s: 0,35 s por
+    palabra + 1 s, al menos 2 s). El corto se alarga (SetEnd: un titulo de Fusion no da su largo con GetRightOffset)
+    hasta 0,25 s antes del texto siguiente; si no cabe y va pegado a otro, queda el de mas palabras sobre los dos tramos
+    y el otro se apaga; una frase (3 palabras o mas) que ni asi llega a 3/4 de su lectura, fuera. El nombre y la tarjeta
+    final nunca se apagan. Va antes de los velos de la plantilla (siguen a los textos). Devuelve (alargados, apagados)."""
+    if not _mejora(1723):
+        return 0, 0
+    import sitio_texto as sx
+    st = tl.GetStartFrame()
+    fin_linea = int(ver["seg"] * fps) - int(0.5 * fps)
+    aire, pegado, tol = int(0.25 * fps), int(0.5 * fps), int(0.25 * fps)
+    textos = _textos_en_linea(tl)
+    cuenta = {"alargados": 0, "apagados": 0}
+
+    def fijo(x):
+        return x["nombre"].startswith(("TEXTO NOMBRE", "TEXTO FINAL"))
+
+    def siguiente(x):
+        return next((y for y in textos if y is not x and y["a"] > x["a"]), None)
+
+    def alargar(x, quiero):
+        y = siguiente(x)
+        b = min(x["a"] + quiero, fin_linea, (y["a"] - aire) if y else fin_linea)
+        if b <= x["b"]:
+            return False
+        try:
+            if x["it"].SetEnd(st + b):
+                x["b"] = x["it"].GetEnd() - st
+                return True
+        except Exception:
+            pass
+        return False
+
+    def apagar(x, por):
+        try:
+            x["it"].SetClipEnabled(False)
+        except Exception:
+            pass
+        textos.remove(x)
+        cuenta["apagados"] += 1
+        print("  Texto «%s» (%.1f s en %s): %s." % (x["texto"][:40], (x["b"] - x["a"]) / float(fps),
+                                                   _tc(x["a"], fps), por))
+
+    for x in list(textos):
+        if x not in textos:
+            continue
+        quiero = int(round(sx.lectura_s(x["texto"]) * fps))
+        if x["b"] - x["a"] >= quiero - tol:
+            continue
+        if alargar(x, quiero) and x["b"] - x["a"] >= quiero - tol:
+            cuenta["alargados"] += 1
+            continue
+        y = siguiente(x)
+        if y is not None and y["a"] - x["b"] <= pegado and not (fijo(x) and fijo(y)):
+            # seguidos y sin sitio para los dos: queda el de mas palabras (a igual, el primero) sobre los dos tramos
+            if fijo(y) or (not fijo(x) and sx.palabras(y["texto"]) > sx.palabras(x["texto"])):
+                a = x["a"]
+                apagar(x, "no se alcanzaba a leer junto al siguiente; queda «%s»" % y["texto"][:30])
+                try:
+                    if y["it"].SetStart(st + a):        # el que queda empieza donde empezaba el otro
+                        y["a"] = y["it"].GetStart() - st
+                except Exception:
+                    pass
+                textos.sort(key=lambda z: z["a"])
+                continue                                # (el que queda se mira en su turno)
+            apagar(y, "no se alcanzaba a leer junto al anterior; queda «%s»" % x["texto"][:30])
+            if alargar(x, quiero):
+                cuenta["alargados"] += 1
+        if x in textos and not fijo(x) and sx.palabras(x["texto"]) >= 3 and x["b"] - x["a"] < 0.75 * quiero:
+            apagar(x, "no se alcanza a leer (pide %.1f s)" % (quiero / float(fps)))
+    if cuenta["alargados"] or cuenta["apagados"]:
+        print("Textos a tiempo de leer: %d alargados, %d apagados." % (cuenta["alargados"], cuenta["apagados"]))
+    return cuenta["alargados"], cuenta["apagados"]
+
+
+def _tc(f, fps):
+    s = f / float(fps)
+    return "%d:%04.1f" % (s // 60, s % 60)
+
+
+def _punto(v, defecto=(0.5, 0.5)):
+    """(x, y) de un Center de Fusion (dict {1: x, 2: y} o lista)."""
+    try:
+        if isinstance(v, dict):
+            return float(v.get(1, v.get(1.0, defecto[0]))), float(v.get(2, v.get(2.0, defecto[1])))
+        if isinstance(v, (list, tuple)) and len(v) >= 2:
+            return float(v[0]), float(v[1])
+    except Exception:
+        pass
+    return defecto
+
+
+def _halo_claro(comp, propio):
+    """(2105) Fondo claro: halo oscuro y suave de la propia letra (elemento 3 de cada Text+, como
+    legibilidad_plantilla; nunca la herramienta Shadow) y el velo del titulo al maximo."""
+    op, suave = HALO_CLARO
+    try:
+        herrs = list((comp.GetToolList(False, "TextPlus") or {}).values())
+    except Exception:
+        herrs = []
+    for h in herrs:
+        try:
+            h.SetInput("Enabled3", 1)
+            h.SetInput("ElementShape3", 0)
+            for k in ("Red3", "Green3", "Blue3"):
+                h.SetInput(k, 0.0)
+            h.SetInput("Opacity3", 1.0 if propio else op)
+            h.SetInput("SoftnessX3", suave)
+            h.SetInput("SoftnessY3", suave)
+            h.SetInput("Offset3", {1: 0.0, 2: 0.0, 3: 0.0})
+        except Exception:
+            pass
+    try:
+        velo = comp.FindTool("Velo")
+        if velo is not None:
+            velo.SetInput("TopLeftAlpha", 1.0)
+    except Exception:
+        pass
+
+
+def textos_a_su_sitio(tl, fps):
+    """(mejoras 1725, 1730 y 2105) Los titulos del pack (y los propios de disenar_titulo) segun lo que hay debajo:
+    con las caras y la luz de 2-3 cuadros de lo que se ve mientras estan (sitio_texto.mirar: un cuadro con ffmpeg y
+    YuNet, guardado) van a la altura que no tapa caras dentro del area segura (1725); el que sale diminuto se agranda
+    hasta LETRA_MIN (1730) y, si el fondo sigue claro, lleva halo oscuro (2105). Los textos de diseño de la plantilla
+    (sin ContentXf) no se mueven; en 9:16 nada (lo ajusta titulos_a_vertical). Devuelve (movidos, agrandados, halos)."""
+    m25, m30, m05 = _mejora(1725), _mejora(1730), _mejora(2105)
+    if VERTICAL or not (m25 or m30 or m05):
+        return 0, 0, 0
+    import sitio_texto as sx
+    st = tl.GetStartFrame()
+    try:
+        ancho_l = float(tl.GetSetting("timelineResolutionWidth") or 1920)
+        alto_l = float(tl.GetSetting("timelineResolutionHeight") or 1080)
+    except Exception:
+        ancho_l, alto_l = 1920.0, 1080.0
+    planos = []                                      # tomas y fotos encendidas; la pista de arriba primero
+    for t in range(tl.GetTrackCount("video"), 0, -1):
+        if (tl.GetTrackName("video", t) or "").strip().upper() not in (PISTA_VIDEOS, PISTA_FOTOS):
+            continue
+        for x in tl.GetItemListInTrack("video", t) or []:
+            try:
+                if x.GetMediaPoolItem() is not None and x.GetClipEnabled() is not False:
+                    planos.append([x.GetStart() - st, x.GetEnd() - st, x, None])
+            except Exception:
+                pass
+
+    def muestra(f):
+        """(ruta, segundo de la toma, leer, zoom, pan, tilt) de lo que se ve en el cuadro f, o None."""
+        p = next((p for p in planos if p[0] <= f < p[1]), None)
+        if p is None:
+            return None
+        x = p[2]
+        if p[3] is None:                             # una vez por plano
+            try:
+                ruta = x.GetMediaPoolItem().GetClipProperty("File Path") or ""
+                foto = os.path.splitext(ruta)[1].lower() in (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic")
+                vel = float((x.GetSpeed() or {}).get("Percentage", 100.0)) / 100.0 if not foto else 0.0
+                izq = float(x.GetLeftOffset() or 0) if not foto else 0.0
+                prox = rutas.ruta_proxy(ruta) if not foto else ""
+                p[3] = (ruta, foto, vel, izq, prox if prox and os.path.isfile(prox) else None,
+                        float(x.GetProperty("ZoomX") or 1.0), float(x.GetProperty("Pan") or 0.0),
+                        float(x.GetProperty("Tilt") or 0.0))
+            except Exception:
+                p[3] = ("",)
+        if not p[3][0]:
+            return None
+        ruta, foto, vel, izq, prox, zoom, pan, tilt = p[3]
+        seg = 0.0 if foto else round((izq + (f - p[0])) * vel / float(fps), 1)   # (como el estabilizador)
+        return ruta, seg, prox, zoom, pan, tilt
+
+    trabajo = []
+    for x in _textos_en_linea(tl):
+        comp = x["comp"]
+        try:
+            xf = comp.FindTool("ContentXf")
+            # el diseño propio solo en los textos del programa (la plantilla tambien trae Text+ «Template»: MultiText)
+            propio = xf is None and x["pista"] == PISTA_TEXTOS and x["nombre"].startswith("TEXTO")
+            t1 = comp.FindTool("Template") if propio else None
+        except Exception:
+            continue
+        if xf is None and t1 is None:
+            continue                                 # un texto con el diseño de la plantilla: se queda como esta
+        ms = [muestra(x["a"] + int(k * (x["b"] - x["a"]))) for k in MUESTRAS_TEXTO]
+        trabajo.append((x, xf, t1, [m for m in ms if m]))
+    pedidos = {(m[0], m[1]): m[2] for _, _, _, ms in trabajo for m in ms}
+    medidas = {}
+    if pedidos and (m25 or m05):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=3) as ex:
+            for k, v in zip(pedidos, ex.map(lambda k: sx.mirar(k[0], k[1], pedidos[k]), list(pedidos))):
+                medidas[k] = v
+        sx.guardar()
+    movidos = agrandados = halos = 0
+    for x, xf, t1, ms in trabajo:
+        comp = x["comp"]
+        try:
+            if xf is not None:                       # titulo del pack: el bloque segun lo medido de su macro
+                med = next((v for k, v in MEDIDAS_PACK.items() if comp.FindTool(k.replace(" ", "_"))),
+                           MEDIDA_PACK_OTRA)
+                mover = med is not MEDIDA_PACK_OTRA
+                xi, yi, alto_b, por_letra, ancho_min, letra, total_b = med
+                cx, cy = _punto(xf.GetInput("Center"))
+                s0 = float(xf.GetInput("Size") or 1.0)
+                ancho0 = max(ancho_min, len(x["texto"]) * por_letra) * s0
+                f = 1.0
+                if m30 and letra:
+                    f = min(ESCALA_TEXTO_MAX, max(1.0, LETRA_MIN / (letra * s0)), BLOQUE_MAX / (total_b * s0),
+                            max(1.0, 0.9 / max(ancho0, 1e-3)))
+                    f = max(1.0, f)
+                s1 = s0 * f
+                y0 = cy + (yi - 0.5) * s0
+                xc = cx + (xi - 0.5) * s1
+                alto, ancho, total = alto_b * s1, ancho0 * f, total_b * s1
+                xc_ok = (min(max(xc, 0.05 + ancho / 2.0), 0.95 - ancho / 2.0) if ancho < 0.9 else 0.5) if mover else xc
+            else:                                    # diseño propio (disenar_titulo): su Text+ «Template»
+                cx, y0 = _punto(t1.GetInput("Center"))
+                tam = float(t1.GetInput("Size") or 0.08)
+                alto, ancho = tam * (ancho_l / alto_l) * 0.9, min(0.95, len(x["texto"]) * 0.25 * tam)
+                f, s1, xc_ok, xc, mover, total = 1.0, None, cx, cx, True, None
+            vistas = []
+            for ruta, seg, _prox, zoom, pan, tilt in ms:
+                md = medidas.get((ruta, seg))
+                if not md:
+                    continue
+                caras_p = [sx.a_pantalla(c, md["ar"], zoom, pan, tilt, ancho_l, alto_l) for c in md["caras"]]
+                vistas.append((caras_p, (lambda caja, md=md, z=zoom, p=pan, ti=tilt:
+                                         sx.luz_bajo(caja, md, z, p, ti, ancho_l, alto_l))))
+            y1, tapa0, tapa1, luz0, luz1 = sx.elegir_y(y0, alto, ancho, vistas, sx.ALTURAS if (m25 and mover) else (),
+                                                       xc_ok, total)
+            if xf is not None:
+                if f > 1.001:
+                    xf.SetInput("Size", s1)
+                    agrandados += 1
+                if abs(y1 - y0) > 0.005 or abs(xc_ok - xc) > 0.005 or f > 1.001:
+                    xf.SetInput("Center", {1: cx + (xc_ok - xc), 2: y1 - (yi - 0.5) * s1, 3: 0.0})
+            elif abs(y1 - y0) > 0.005:
+                for nm in ("Template", "Subtitulo", "VeloForma"):
+                    h = comp.FindTool(nm)
+                    if h is not None:
+                        hx, hy = _punto(h.GetInput("Center"))
+                        h.SetInput("Center", {1: hx, 2: hy + (y1 - y0), 3: 0.0})
+            if abs(y1 - y0) > 0.005:
+                movidos += 1
+                print("  Texto «%s» (%s): de %.2f a %.2f de alto (tapaba caras %.2f -> %.2f)." % (
+                    x["texto"][:36], _tc(x["a"], fps), y0, y1, tapa0, tapa1))
+            if m05 and luz1 is not None and luz1 >= sx.LUZ_CLARA:
+                _halo_claro(comp, xf is None)
+                halos += 1
+        except Exception as ex:
+            print("  Texto «%s»: no se pudo acomodar (%s)." % (x["texto"][:36], ex))
+    if movidos or agrandados or halos:
+        print("Textos: %d movidos para no tapar caras, %d agrandados (letra minima %.1f %% del alto), %d con halo por "
+              "fondo claro." % (movidos, agrandados, LETRA_MIN * 100, halos))
+    return movidos, agrandados, halos
+
+
 # (1.9.41, la persona: «hay captions con incoherencias: dices "mi primer vals" y muestras un pastel») Una frase que
 # NOMBRA un momento solo va sobre planos donde se ve ese momento (lo que vieron CLIP/X-CLIP y la IA local, o el momento
 # en vivo de la pieza) y nunca sobre un plano que se ve claramente como OTRO momento (el pastel); las generales, con todo.
@@ -13317,6 +13645,10 @@ def main():
                 info["titulos_vertical"] = titulos_a_vertical(tl)
             except Exception as ex:
                 aviso("%s: no se pudieron ajustar los titulos de la plantilla al formato vertical (%s)" % (nombre, ex))
+        try:                                     # (1723) ningun texto menos de lo que se tarda en leer (antes de los velos)
+            info["textos_a_tiempo"] = leer_a_tiempo(tl, ver, fps)
+        except Exception as ex:
+            aviso("%s: no se pudo dar a cada texto su tiempo de lectura (%s)" % (nombre, ex))
         try:
             info["textos_con_halo"] = legibilidad_plantilla(tl)
             info["velos_plantilla"] = velos_plantilla(tl, mp, png, fps, intro_f)
@@ -13333,6 +13665,10 @@ def main():
             info["textos_espaciados"] = espaciar_textos(tl, ver, fps)
         except Exception as ex:
             aviso("%s: no se pudieron espaciar los textos (%s)" % (nombre, ex))
+        try:                                     # (1725, 1730, 2105) sin tapar caras, de tamaño legible y con contraste
+            info["textos_sitio"] = textos_a_su_sitio(tl, fps)
+        except Exception as ex:
+            aviso("%s: no se pudieron acomodar los textos (%s)" % (nombre, ex))
         try:                                     # (1.6.0) los titulos de los capitulos para YouTube (capitulos.py)
             _modulo("capitulos").guardar_titulos(
                 nombre, " · ".join(x for x in (NOMBRE_XV, FRASE or perfil.get("titulo", "")) if x) or "Inicio",

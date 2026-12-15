@@ -501,3 +501,15 @@ registrar(2204, "Empezar sin re-acomodar la fila", True,
           "el hueco de «Empezar» va fuera de la fila del Inicio: se ve igual y la fila no se re-acomoda en cada cuadro.")
 registrar(2205, "Horizontal sin plantillas", True,
           "sin ninguna automática aún se ve la pantalla de subir (antes, el texto sin su pantalla) y sin el punto suelto.")
+# (16-dic) textos: apagados hasta verlos en DaVinci (SetStart/SetEnd en títulos de Fusion, ContentXf dentro del macro,
+# halo de Text+ dentro de los macros)
+registrar(1723, "Ningún texto menos de lo que se tarda en leer", False,
+          "0,35 s por palabra + 1 s (mínimo 2 s): se alarga o, pegado a otro, queda el de más palabras y el otro se "
+          "apaga (build_trailers.leer_a_tiempo).")
+registrar(1725, "Los textos no tapan caras", False,
+          "mira las caras de 3 cuadros bajo cada título del pack y lo sube o baja dentro del área segura "
+          "(textos_a_su_sitio, sitio_texto.elegir_y).")
+registrar(1730, "Un tamaño mínimo de letra", False,
+          "los títulos del pack diminutos se agrandan hasta letra de 3,6 % del alto (x2 como mucho, MEDIDAS_PACK).")
+registrar(2105, "Halo sobre fondo claro", False,
+          "con lo claro detrás del texto >= 0,58: halo oscuro de la propia letra (Text+ elemento 3) y velo al máximo.")
