@@ -328,4 +328,8 @@ registrar(1551, "Anillos, letreros y pastel no son la festejada", True,
           "negativas nuevas de CLIP y tope 0,45 si la 12B dice que la toma es un objeto o el lugar sin momento clave.")
 registrar(1558, "Cosas que CLIP veía como gente", False,
           "negativas para la gente (anillos en caja, mesa puesta, letras, letreros); APAGADA: el plan cambiaba tomas de la "
-          "novia por detalles (falta un tope de detalles por zona).")
+          "novia por detalles. Con ella, en los preparativos los objetos sin la festejada pesan 0,4 y llenan como mucho "
+          "un tercio de los planos (TOPE_OBJETOS_PREPARA).")
+registrar(1633, "Sostener antes del drop", True,
+          "en 1 y 3 min, en la subida fuerte de la canción entra un corte (el más cercano se corre si está a medio "
+          "compás o menos) y el plano de antes se sostiene casi un compás sin cortes.")

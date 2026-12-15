@@ -246,6 +246,7 @@ CAMARA_CHICA_MUESTRAS, CAMARA_CHICA_CARAS = 60, 0.75
 # —tomas largas y quietas, que pesan por sus segundos— y solo 4 la ceremonia) la decoración sin gente llena como mucho
 # TOPE_DECO de los planos de la ceremonia o la fiesta si las tomas con gente alcanzan para el resto, y pesa PESO_DECO
 TOPE_DECO = 0.25
+TOPE_OBJETOS_PREPARA = 0.34    # (con la mejora 1558) los objetos de los preparativos: un tercio de los planos
 PESO_DECO = 0.4
 # (7-dic, VISTO en la boda 27-nov: 59 de los 180 s del tráiler de 3 min eran la familia posando ante el letrero de
 # bienvenida —43 tomas largas, quietas y con caras sonrientes—) lo POSADO (analizar_material.es_posado), igual que la
@@ -3966,6 +3967,13 @@ class Planificador:
         # tomas con gente no alcanzan para el resto)
         de_gente = len(momentos) == 1 and momentos[0] in MOMENTOS_GENTE
         deco = [de_gente and v["tipo"] == "video" and _es_decoracion(v) for v, _ls in cand]
+        # (16-dic, con la mejora 1558: CLIP ya no ve gente en los anillos en su caja ni en el vestido colgado y en el de
+        # 15 min le ganaban a la novia arreglándose) en los PREPARATIVOS los objetos sin la festejada pesan PESO_DECO y
+        # llenan como mucho TOPE_OBJETOS_PREPARA de los planos (o lo que haga falta si las tomas de ella no alcanzan)
+        prepara = list(momentos) == ["MAQUILLAJE"] and _mejora(1558)
+        if prepara:
+            deco = [v["tipo"] == "video" and not v.get("prota") and (_es_decoracion(v) or es_toma_de_detalle(v))
+                    for v, _ls in cand]
         posa = [de_gente and v["tipo"] == "video" and not d and _es_posado(v) for (v, _ls), d in zip(cand, deco)]
         charla = [momentos == ["FIESTA"] and not self.es_largo() and v["tipo"] == "video" and not d and not q
                   and _es_discurso(v) for (v, _ls), d, q in zip(cand, deco, posa)]
@@ -4029,7 +4037,8 @@ class Planificador:
         tope_deco = len(cortes)
         con_gente = sum(t for t, d in zip(topes, deco) if not d)
         if any(deco) and con_gente:
-            tope_deco = max(int(math.ceil(len(cortes) * TOPE_DECO)), len(cortes) - con_gente)
+            tope_deco = max(int(math.ceil(len(cortes) * (TOPE_OBJETOS_PREPARA if prepara else TOPE_DECO))),
+                            len(cortes) - con_gente)
         tope_posa = len(cortes)
         del_momento = sum(t for t, d, q in zip(topes, deco, posa) if not d and not q)
         if any(posa):
@@ -6211,7 +6220,7 @@ def _apartar_de_final(out, q):
 RITARDANDO_S = ((60, 5.0), (180, 8.0))       # (seg del video, segundos antes del plano final); más largos: 10 s
 RITARDANDO_RAZON = 0.85                      # un plano que dura menos que esto por el de antes acelera
 RITARDANDO_MAX_S = ((60, 3.0), (180, 4.5))   # el plano que se alarga no pasa de esto (más largos: 10 s)
-RITARDANDO_QUEDAN = 3                        # el capítulo conserva al menos 3 planos además del final
+RITARDANDO_QUEDAN = 2                        # el capítulo conserva al menos 2 planos además del final
 ENTRADA_MIN_S = ((60, 1.5), (180, 2.5))      # el primer plano de un capítulo sin compases medidos; más largos: 4 s
 ENTRADA_COMPASES = ((180, 1),)               # con compases medidos: 1 en 1 y 3 min; 2 en 15/30
 ENTRADA_MAX_X = 2.5                          # al juntar el segundo plano, el primero no pasa de esto × el mínimo
@@ -6352,6 +6361,70 @@ def ritardando(piezas, plan, fps, seg):
                 del piezas[k]
                 quitados += 1
                 break
+
+
+DROP_HASTA_S = 180          # (mejora 1633) solo en 1 y 3 min: en 15/30 mandan los momentos en vivo
+DROP_MOVER = 0.5           # el corte más cercano se corre a la subida si está a medio compás o menos
+DROP_SOSTENER = 0.9        # antes de la subida, el último plano dura al menos esto de un compás (sin cortes)
+DROP_PLANO_MAX = 2.2       # y no pasa de esto en compases
+
+
+def _fijo(p):
+    return p.get("tipo") == "foto" or _es_final(p) or any(p.get(c) for c in FIJAS_RITMO)
+
+
+def sostener_drop(zonas, plan, fps, subidas, compases):
+    """(16-dic, mejora 1633 de las 1000: «sostener antes del drop») En la subida fuerte de la canción (musica_ia
+    «subida», ritmo.ULTIMO["subidas"]) cae un corte —el más cercano se corre ahí si está a medio compás o menos— y el
+    plano que llega a ella se sostiene casi un compás sin cortes: se junta con el de antes, que sigue en su toma. Tensión
+    y descarga. Los planos fijos (en vivo, voz, el final...) no se tocan. Devuelve cuántas subidas quedaron así."""
+    if not subidas:
+        return 0
+    pasos = sorted(b - a for a, b in zip(compases or (), list(compases or ())[1:]) if b > a)
+    c_len = pasos[len(pasos) // 2] if pasos else int(2.0 * fps)
+    hechos = 0
+    for S in subidas:
+        for nombre, z0, z1, ps in zonas:
+            if nombre not in ZONAS or not z0 < S < z1 or len(ps) < 3:
+                continue
+            pos = [z0]
+            for p in ps:
+                pos.append(pos[-1] + p["dur_f"])
+            k = min(range(1, len(ps)), key=lambda i: abs(pos[i] - S))
+            A, B = ps[k - 1], ps[k]
+            delta = int(S - pos[k])
+            if _fijo(A) or _fijo(B) or abs(delta) > DROP_MOVER * c_len:
+                break
+            if delta > 0:                        # el corte va más tarde: A sigue en su toma, B empieza más tarde
+                if B["dur_f"] - delta < max(int(1.0 * fps), B["dur_f"] // 2) or \
+                        not _alargar_en_su_toma(plan, A, delta, fps):
+                    break
+                qa, qb = _fuente(B, fps)
+                nqa = qa + delta / float(fps) * float(B.get("vel") or 1.0)
+                _mover_uso(plan, B, nqa, qb, fps)
+                B["ini"] = round(nqa, 3)
+                B["dur_f"] -= delta
+            elif delta < 0:                      # el corte va antes: A acaba antes, B empieza antes
+                d = -delta
+                if A["dur_f"] - d < int(1.0 * fps) or not _alargar_en_su_toma(plan, B, d, fps):
+                    break
+                qa, qb = _fuente(A, fps)
+                _mover_uso(plan, A, qa, qb - d / float(fps) * float(A.get("vel") or 1.0), fps)
+                A["dur_f"] -= d
+            # sostener: el plano que llega a la subida empieza casi un compás antes
+            while k >= 2:
+                P, Q = ps[k - 1], ps[k - 2]
+                if P["dur_f"] >= DROP_SOSTENER * c_len or _fijo(P) or _fijo(Q) or \
+                        P["dur_f"] + Q["dur_f"] > DROP_PLANO_MAX * c_len or _es_decoracion(P.get("item") or {}) or \
+                        (k >= 3 and _juntarian_iguales(plan, ps[k - 3], P)) or _paso_unico(plan, ps, k - 2, fps) or \
+                        not _alargar_en_su_toma(plan, P, Q["dur_f"], fps):
+                    break
+                _quitar_uso(plan, Q, fps)
+                del ps[k - 2]
+                k -= 1
+            hechos += 1
+            break
+    return hechos
 
 
 def _paso_unico(plan, piezas, k, fps):
@@ -11669,6 +11742,15 @@ def main():
                             ver["sufijo"], n_rit, "" if n_rit == 1 else "s"))
                 except Exception as ex:
                     aviso("%s: el final sin desacelerar (%s)" % (ver["sufijo"], ex))
+            if _mejora(1633) and golpes and ritmo and ver["seg"] <= DROP_HASTA_S:   # (mejora 1633) antes del drop
+                try:
+                    n_drop = sostener_drop(zonas, plan, fps, ritmo.ULTIMO.get("subidas") or (),
+                                           ritmo.ULTIMO.get("compases") or ())
+                    if n_drop:
+                        print("%s: en la subida de la canción entra un corte y el plano de antes se sostiene (%d)." % (
+                            ver["sufijo"], n_drop))
+                except Exception as ex:
+                    aviso("%s: la subida de la canción sin preparar (%s)" % (ver["sufijo"], ex))
             if _mejora(1617):                    # (mejora 1617) tras la intro, gente (no decoración)
                 try:
                     v_ap = apertura_con_gente(zonas, plan, fps)
