@@ -943,7 +943,11 @@ def aplicar(item, intensidad, medida=None, drx=None, nitido=False, blanda=False)
         nitidez_davinci(item)                    # (1.9.11) el UltraSharpen de DaVinci: apagado de fabrica (TRAILER_ULTRA)
     # (1.9.3) el ruido de DaVinci solo en las tomas con ruido medio o mas; (1-dic) DRX_DESDE = 1: en TODAS las tomas de
     # video, con el ajuste guardado (UltraNR de fabrica)
-    if drx and nivel_para(medida, intensidad) >= DRX_DESDE:
+    # (14-dic, MEDIDO en DaVinci con la Plantilla 5 de la boda 14-nov: 299 s con su reducción y 35 s sin ella = 88 % del
+    # render; con «Quitar ruido» en 100 el +2 del control la ponía en el 90 % de las tomas, y ruidosas de verdad eran el
+    # 15 %. La persona eligió «solo en las ruidosas») la de DaVinci, por el ruido MEDIDO de la toma (nivel_base); el
+    # control sube la fuerza del filtro del programa en las demás, y bajándolo también se la quita a las medidas
+    if drx and min(nivel_base(medida), nivel_para(medida, intensidad)) >= DRX_DESDE:
         g2 = _dos_nodos(item, drx, n2)
         aplicado = g2 is not None
         if not aplicado:
