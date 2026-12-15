@@ -388,3 +388,7 @@ registrar(2004, "Contrafase: un canal a los dos lados", True,
 registrar(2005, "Acortar: solo se vuelve a planear lo que cambió", True,
           "cada vuelta de acortar_largos vuelve a planear solo las versiones que cambiaron (las 5 juntas en datos_real: "
           "20 s -> 10 s).")
+registrar(1595, "Alarma de deriva de la IA de las tomas", True,
+          "al terminar la IA de las tomas compara claves por minuto, caras con emoción, festejada y dispersión de la nota "
+          "con los últimos eventos (DATOS/analisis/ia_normal.json); si algo sale 5 veces más alto o más bajo avisa "
+          "«¿Cambió o se rompió un modelo?». Solo aviso.")

@@ -840,20 +840,44 @@ class Huellas(dict):
         return dict.__getitem__(self, k)
 
 
+_HUELLAS_MEMO = {"de": None, "h": None}
+_HUELLAS_CANDADO = threading.Lock()
+
+
 def leer_huellas():
     """{clave nombre|tamaño: (tiempos, matriz N x 768 float32 de largo 1)} de lo ya mirado (Huellas: .get tolera que
-    el archivo haya cambiado unos bytes)."""
+    el archivo haya cambiado unos bytes).
+    (15-dic, medido por el ayudante de rendimiento: huellas_tomas.json, 26 MB y 5.858 entradas, se leía 2 veces por
+    versión y 6 en la película, 0,16-0,25 s cada vez) queda en memoria por (ruta, fecha, tamaño) del archivo: cada
+    llamada da un diccionario NUEVO (se le puede agregar o quitar) con las MISMAS matrices, de SOLO LECTURA (cambiarlas
+    en su sitio da error en vez de estropear las de los demás). Si el archivo cambia (_guardar_huellas), se lee otra vez."""
+    ruta = _huellas_ruta()
+    try:
+        st = os.stat(ruta)
+        de = (ruta, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return Huellas()
+    if os.environ.get("TRAILER_HUELLAS_MEMO") == "0":             # (para medir: como antes, del disco cada vez)
+        return Huellas(_leer_huellas_disco(ruta))
+    with _HUELLAS_CANDADO:
+        if _HUELLAS_MEMO["de"] != de:
+            _HUELLAS_MEMO["h"], _HUELLAS_MEMO["de"] = _leer_huellas_disco(ruta), de
+        return Huellas(_HUELLAS_MEMO["h"])
+
+
+def _leer_huellas_disco(ruta):
     import numpy as np
     try:
-        with open(_huellas_ruta(), encoding="utf-8") as f:
+        with open(ruta, encoding="utf-8") as f:
             j = json.load(f)
     except Exception:
-        return Huellas()
-    out = Huellas()
+        return {}
+    out = {}
     for k, v in (j.get("h") or {}).items():
         try:
             m = np.frombuffer(base64.b64decode(v["q"]), np.int8).astype(np.float32).reshape(-1, 768)
             m /= np.maximum(1e-6, np.linalg.norm(m, axis=1, keepdims=True))
+            m.flags.writeable = False
             out[k] = (v["t"], m)
         except Exception:
             pass
@@ -1322,4 +1346,68 @@ def analizar(tomas, log=print):
         _guardar_huellas(huellas)
     claves = sum(len((d.get("ia_tomas") or {}).get("clave") or []) for d in faltan)
     log("IA de las tomas lista en %.0f s: %d archivos, %d momentos clave vistos." % (time.time() - t0, hechos, claves))
+    if _activa(1595):
+        try:
+            _vigilar_deriva(faltan, log)
+        except Exception:
+            pass
     return hechos
+
+
+# (15-dic, mejora 1595 de las 1000: «alarma de deriva») si en un evento CLIP, LAION o HSEmotion dan números muy lejos de
+# los de siempre (5 veces más o menos momentos clave por minuto, ninguna cara con emoción, la belleza igual en todo), el
+# modelo cambió o se rompió (como AST, que un día no oía nada): aviso en el registro, no cambia el armado. Lo de siempre
+# es la mediana de los últimos eventos mirados de una vez (>= DERIVA_MIN archivos), en DATOS/analisis/ia_normal.json.
+# MEDIDO con lo guardado: boda 14-nov 4,5 claves por minuto de video, 61 % de cuadros con la festejada, belleza 4,26
+# ± 0,45; boda 5-dic 6,3, 60 %, 4,20 ± 0,25: lejos de avisar entre eventos de verdad.
+DERIVA_MIN = 40
+DERIVA_VECES = 5.0
+DERIVA_GUARDA = 12
+
+
+def _numeros(tomas):
+    vids = [d for d in tomas if d.get("tipo") != "foto" and d.get("ia_tomas")]
+    mins = sum(float(d.get("dur") or 0.0) for d in vids) / 60.0
+    cl = sum(len(d["ia_tomas"].get("clave") or []) for d in vids)
+    emo = [x for d in tomas for x in (d.get("ia_tomas") or {}).get("emo") or []]
+    fest = [x for d in tomas for x in (d.get("ia_tomas") or {}).get("festejada") or [] if x is not None]
+    notas = [x for d in tomas for x in (d.get("ia_tomas") or {}).get("nota") or [] if x is not None]
+    media = sum(notas) / len(notas) if notas else None
+    return {"archivos": len(tomas), "claves_min": round(cl / mins, 3) if mins >= 2.0 else None,
+            "con_cara": round(sum(1 for x in emo if x) / float(len(emo)), 3) if emo else None,
+            "festejada": round(sum(1 for x in fest if x >= 0.5) / float(len(fest)), 3) if fest else None,
+            "nota_dif": round((sum((x - media) ** 2 for x in notas) / len(notas)) ** 0.5, 3) if notas else None}
+
+
+def _vigilar_deriva(tomas, log):
+    """Compara lo de este evento con lo de siempre y lo agrega a la historia (solo si se miró de una vez)."""
+    if len(tomas) < DERIVA_MIN:
+        return
+    ruta = os.path.join(rutas.ANALISIS, "ia_normal.json")
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            hist = json.load(f).get("eventos") or []
+    except Exception:
+        hist = []
+    hoy = _numeros(tomas)
+    nombres = {"claves_min": "momentos clave por minuto (CLIP)", "con_cara": "cuadros con cara y emoción (HSEmotion)",
+               "festejada": "cuadros con la festejada (CLIP)", "nota_dif": "variedad de la belleza (LAION)"}
+    raros = []
+    if len(hist) >= 2:
+        for k, nombre in nombres.items():
+            vals = sorted(h[k] for h in hist if h.get(k) is not None)
+            if hoy.get(k) is None or len(vals) < 2:
+                continue
+            med = vals[len(vals) // 2]
+            if med > 0.02 and (hoy[k] > DERIVA_VECES * med or hoy[k] < med / DERIVA_VECES):
+                raros.append("%s %.2f (lo de siempre: %.2f)" % (nombre, hoy[k], med))
+    if raros:
+        log("Aviso: la IA de las tomas dio números muy distintos a los de siempre: %s. ¿Cambió o se rompió un modelo?"
+            % "; ".join(raros))
+    try:
+        os.makedirs(rutas.ANALISIS, exist_ok=True)
+        with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"v": 1, "eventos": (hist + [dict(hoy, fecha=time.strftime("%Y-%m-%d %H:%M"))])[-DERIVA_GUARDA:]}, f)
+        os.replace(ruta + ".tmp", ruta)
+    except OSError:
+        pass
