@@ -432,3 +432,28 @@ registrar(1869, "El ruido de la vertical, a la escala de su línea", True,
 registrar(1496, "Gelatina del obturador medida por plano", True,
           "el estabilizador guarda en estabilizar.json la «gel» de cada plano (lo que el fondo se aparta del movimiento "
           "rígido): solo mide, la corrección no cambia. La FX30 4K lee la imagen en ~0,45 de cuadro.")
+registrar(1884, "Cada toma medida a su proporción (21:9 sin aplastar)", True,
+          "lo que no es 16:9 se mide con el lado corto en 108 px y su proporción real: un celular 2520x1080 a 252x108 "
+          "(antes 192x108). Nitidez como su recorte 16:9. Solo material nuevo.")
+registrar(1885, "La nitidez por zonas, de pie en las verticales", True,
+          "en una toma de pie la rejilla de nitidez por zonas va en 4x3, no 3x4, para medir lo mismo que acostada "
+          "(13,6 contra 16,3 antes).")
+registrar(1886, "La llegada va con la ceremonia", True,
+          "lo grabado en los 10 min antes de la ceremonia, justo tras una pausa de 20 min o más y sin nada de "
+          "maquillaje, va con la IGLESIA (27-nov: la novia llegando 18:01-18:03 quedaba en el maquillaje).")
+registrar(1031, "El nombre cambia con cruce", True,
+          "el nombre del evento en la barra del Inicio cambia con un fundido cruzado.")
+registrar(1034, "«Empezar» nace en su sitio", True,
+          "«Empezar» crece como píldora desde su sitio, el texto aparece al caber y da un latido.")
+registrar(1052, "Los números suben al llegar", True,
+          "las fichas de la sala cuentan de 0 a lo que trae cada carpeta en 450 ms (solo repinta su ficha).")
+registrar(1088, "La ayuda cruza al cambiar", True,
+          "en Ajustes la ayuda sigue al interruptor al instante y cruza; medidores igual; las fichas no se rehacen en "
+          "cada clic (la perilla ya se desliza).")
+registrar(1102, "Interruptor con resorte", True,
+          "la perilla llega con un resorte corto y cambia de color mientras va; con «menos movimiento», sin resorte.")
+registrar(1113, "Clic fuera del aviso", True,
+          "clic fuera cierra el aviso de un solo botón y sin formulario; si hay que elegir, la tarjeta da un respingo.")
+registrar(2201, "Astrolabio sin cortes al soltar", True,
+          "el astrolabio sigue a su hueco al soltar o quitar carpetas (antes quedaba cortado con una raya recta sobre "
+          "el título): se achica de golpe y crece suave.")

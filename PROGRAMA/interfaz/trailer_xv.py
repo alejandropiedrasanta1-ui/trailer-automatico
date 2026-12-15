@@ -1992,6 +1992,13 @@ def app():
             self.boton.setParent(self.hueco_boton)
             self.boton.clicked.connect(lambda *_: self._play())
             v.addWidget(self.hueco_boton, 1)
+            if _mejora(2201):
+                # (15-dic, mejora 2201, VISTO en capturas: al soltar una carpeta la sala y el texto achican el hueco,
+                # pero el astrolabio seguia del tamaño de antes y el borde del hueco le cortaba el aro de abajo con
+                # una raya recta sobre el titulo) el Resize de hueco_boton (eventFilter) ya no llegaba:
+                # desde 1.8.9 el filtro solo se pone en los QLineEdit. Ahora se pone en el hueco (en el astrolabio no:
+                # pinta 24-60 veces por segundo y cada pintada pasaria por Python; tras cada poner_lado ya se centra)
+                self.hueco_boton.installEventFilter(self)
             # (1.6.0) el titulo entre dos adornos dorados, como en el diseño
             fila_t = QHBoxLayout()
             fila_t.setSpacing(piezas.px(56))
@@ -8815,9 +8822,11 @@ def app():
                 self.escena.setGeometry(self.cielo.rect())
             if hasattr(self, "hoja") and self.hoja.isVisible():
                 self.hoja.setGeometry(self.cielo.rect())
-            pag = self.paginas.widget(0)
-            libre = self.hueco_boton.height() - 4
-            self.boton.poner_lado(int(max(160, min(libre, pag.width() * 0.42))))     # (1.6.0) el astrolabio
+            an = getattr(self, "_anim_astro", None)
+            if an is not None:                       # (mejora 2201) la ventana cambio: el astrolabio va de golpe
+                an.stop()
+            self._ventana_acomodada = self.size()
+            self.boton.poner_lado(self._lado_astro())     # (1.6.0) el astrolabio
             self._centrar_boton()
             self._escalar_luego()
             self._ajustar_angosta()
@@ -8863,6 +8872,40 @@ def app():
                     p.encoger(k)
                 if not nuevo or _vuelta < 6:                      # otra vuelta con la medida ya al dia
                     QTimer.singleShot(80, lambda: self._ajustar_angosta(_vuelta + 1))
+
+        def _lado_astro(self):
+            pag = self.paginas.widget(0)
+            libre = self.hueco_boton.height() - 4
+            return int(max(160, min(libre, pag.width() * 0.42)))
+
+        def _astro_a_su_lado(self):
+            """(15-dic, mejora 2201) El hueco del astrolabio cambio sin que cambie la ventana (la sala de espera al
+            soltar o al quitar carpetas, el texto de abajo): el astrolabio va a su tamaño nuevo. Achicarse, de golpe
+            (junto con el titulo, que tambien sube de golpe, y sin un cuadro cortado por el borde); crecer, suave
+            (280 ms, ya hay sitio). Con «menos movimiento», siempre de golpe."""
+            if not hasattr(self, "boton") or self.size() != getattr(self, "_ventana_acomodada", None):
+                return                               # la ventana cambio: ya viene _acomodar (sin un tamaño de paso)
+            nuevo, actual = self._lado_astro(), self.boton.height()
+            an = getattr(self, "_anim_astro", None)
+            if an is not None and an.state() == QVariantAnimation.Running:
+                if int(an.endValue()) == nuevo:
+                    return
+                an.stop()
+            if abs(nuevo - actual) < 2:
+                self._centrar_boton()
+                return
+            if nuevo < actual or piezas.quieto() or not self.hueco_boton.isVisible():
+                self.boton.poner_lado(nuevo)
+                self._centrar_boton()
+                return
+            if an is None:
+                an = QVariantAnimation(self, duration=280)
+                an.setEasingCurve(QEasingCurve.OutCubic)
+                an.valueChanged.connect(lambda val: (self.boton.poner_lado(int(round(float(val)))), self._centrar_boton()))
+                self._anim_astro = an
+            an.setStartValue(float(actual))
+            an.setEndValue(float(nuevo))
+            an.start()
 
         def _centrar_boton(self):
             h = self.hueco_boton
@@ -9485,7 +9528,8 @@ def app():
                 return True
             if t == QEvent.Resize and (obj is getattr(self, "boton", None) or obj is getattr(self, "hueco_boton", None)):
                 if obj is self.hueco_boton:
-                    QTimer.singleShot(0, self._acomodar)
+                    # (mejora 2201) solo el astrolabio (lo demas ya lo acomoda el resizeEvent de la ventana)
+                    QTimer.singleShot(0, self._astro_a_su_lado if _mejora(2201) else self._acomodar)
                 else:
                     self._centrar_boton()               # el astrolabio crece o se achica con suavidad: siempre al medio
             return super().eventFilter(obj, ev)

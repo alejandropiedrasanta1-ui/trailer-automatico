@@ -820,6 +820,15 @@ def quieto():
         return False
 
 
+def _mejora(n):
+    """El interruptor de una mejora (nucleo/mejoras.py); si no se puede leer, la mejora va encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
 def ms_hasta_luz(desde, hasta):
     """(15-dic, mejora 1191, MEDIDO con medir_fluidez.py y TRAILER_MEDIR_DESPERTARES=1: Titulo y los dos Adorno
     despertaban la ventana 185 veces por segundo en el Inicio, aunque solo pintan mientras pasa la luz, 2,2 s de cada 6)
@@ -1525,7 +1534,16 @@ class Sala(QWidget):
         self._anim.valueChanged.connect(self._paso)
         self._anim_x = QVariantAnimation(self, duration=160, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
         self._anim_x.valueChanged.connect(self._paso_x)
+        self._anim_c = None                    # (mejora 1052) la cuenta que sube: 0 -> 1 en 450 ms
+        self._fc = 1.0
+        self._subiendo = set()                 # las rutas cuya cuenta esta subiendo
         self.reescalar()
+
+    def _paso_c(self, v):
+        self._fc = float(v)
+        for r, clase, i in self._cajas:
+            if clase == "ficha" and i < len(self._rutas) and self._rutas[i] in self._subiendo:
+                self.update(r.adjusted(-2, -2, 2, px(14)).toAlignedRect())
 
     def _paso_x(self, v):
         self._fx = float(v)
@@ -1601,6 +1619,18 @@ class Sala(QWidget):
         def listo(res, error):
             if res:
                 self._cuentas.update(res)
+                # (15-dic, mejora 1052) la cuenta SUBE de 0 a lo que trae (450 ms) en vez de saltar desde «…»; solo
+                # repinta esa ficha. Con «menos movimiento», ya el numero
+                if _mejora(1052) and not quieto() and self.isVisible():
+                    self._subiendo = set(res)
+                    self._fc = 0.0
+                    if self._anim_c is None:
+                        self._anim_c = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=450,
+                                                         easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+                        self._anim_c.valueChanged.connect(self._paso_c)
+                        self._anim_c.finished.connect(lambda: self._subiendo.clear())
+                    self._anim_c.stop()
+                    self._anim_c.start()
                 self.update()
 
         import qt_kit
@@ -1639,7 +1669,8 @@ class Sala(QWidget):
         self._f = float(v)
         self.update()
 
-    def _cuenta_texto(self, ruta):
+    def _cuenta_texto(self, ruta, f=1.0):
+        """f < 1 (mejora 1052): los numeros van por esa fraccion (la palabra, ya la del final: «fotos», no «foto»)."""
         c = self._cuentas.get(ruta)
         if c is None:
             return "…", "carpeta"
@@ -1647,7 +1678,10 @@ class Sala(QWidget):
         if not partes:
             return "Nada que sirva", "carpeta"
         nombres = {"foto": ("foto", "fotos"), "video": ("video", "videos"), "dron": ("dron", "dron")}
-        txt = " · ".join("%d %s" % (n, nombres[t][0 if n == 1 else 1]) for n, t in partes[:2])
+        def cifra(n):                            # (sin «1 videos» de paso: del 0 salta al 2)
+            v = int(round(n * f)) if f < 1 else n
+            return 0 if (v == 1 and n > 1) else v
+        txt = " · ".join("%d %s" % (cifra(n), nombres[t][0 if n == 1 else 1]) for n, t in partes[:2])
         return txt, partes[0][1]
 
     def mouseMoveEvent(self, e):
@@ -1728,6 +1762,9 @@ class Sala(QWidget):
                 continue
             texto, tipo = self._cuenta_texto(self._rutas[i])
             texto = __import__("i18n").traducir(texto)          # (8-dic, mejora 68)
+            medir_t = texto                                     # (mejora 1052) el tamaño se elige con la cuenta final
+            if self._rutas[i] in self._subiendo and self._fc < 1:
+                texto = __import__("i18n").traducir(self._cuenta_texto(self._rutas[i], self._fc)[0])
             icono_t = tipo if tipo in ("foto", "video", "dron") else "carpeta"
             lado = px(28)
             p.drawPixmap(QPointF(r.left() + px(28), r.top() + px(26)), icono(icono_t, ORO, lado))
@@ -1742,7 +1779,7 @@ class Sala(QWidget):
             for tam in (44, 40, 36, 33, 30):
                 p.setFont(self._fuente(tam, QFont.Light))
                 fm = QFontMetricsF(p.font())
-                if fm.horizontalAdvance(texto) <= r.width() - px(50):
+                if fm.horizontalAdvance(medir_t) <= r.width() - px(50):
                     break
             p.drawText(QRectF(r.left() + px(28), r.bottom() - px(84), r.width() - px(50), px(64)),
                        Qt.AlignVCenter | Qt.AlignLeft, fm.elidedText(texto, Qt.ElideRight, r.width() - px(50)))

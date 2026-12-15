@@ -31,6 +31,16 @@ def _mejora(n):
         return True
 
 
+# (15-dic, «pule más las animaciones y la interfaz») las mejoras de pulido que mira el QML: «pulido.m1102» (Interruptor),
+# «m1031»/«m1034» (BarraInicio), «m1088» (Ajustes), «m1113» (Popup). Cada una se apaga con TRAILER_MEJORA_<n>=0.
+PULIDO_QML = (1031, 1034, 1088, 1102, 1113)
+
+
+def pulido():
+    """{"m1102": True, …}: la propiedad de contexto «pulido» del motor QML (se lee una vez, al crearlo)."""
+    return {"m%d" % n: bool(_mejora(n)) for n in PULIDO_QML}
+
+
 def disponible():
     if os.environ.get("TRAILER_QML") == "0":
         return False
@@ -130,6 +140,7 @@ def motor_qml():
             pass
         e = QQmlEngine(QApplication.instance())
         e.rootContext().setContextProperty("quieto", movimiento_reducido())
+        e.rootContext().setContextProperty("pulido", pulido())
         e.addImageProvider("icono", _proveedor())
         _MOTOR["e"] = e
         _MOTOR["prov"].add("icono")

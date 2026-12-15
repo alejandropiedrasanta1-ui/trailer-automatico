@@ -50,6 +50,7 @@ Item {
         velo.opacity = 0; tarjeta.opacity = 0; baja.y = _quieto ? 0 : px(24)
         tarjeta.scale = _quieto ? 1 : 0.96            // (1.8.4) entra creciendo un poco, como los avisos de Apple
         sale.stop()                 // (1.7.8) si aun se estaba cerrando, no pelean por las mismas propiedades
+        respingo.stop()
         entra.restart()
         foco.forceActiveFocus()
     }
@@ -58,6 +59,7 @@ Item {
         cerrando = true
         elegido = i
         entra.stop()                // (1.7.8) Esc a media entrada: sale desde donde estaba
+        respingo.stop()             // (mejora 1113) no pelean por la escala de la tarjeta
         sale.restart()
     }
     property int elegido: -1
@@ -86,8 +88,23 @@ Item {
         anchors.fill: parent
         Image { anchors.fill: parent; source: raiz.fondo; smooth: true; cache: false }
         Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.62) }
-        MouseArea { anchors.fill: parent; hoverEnabled: true }      // lo de atras no recibe clics
+        // lo de atras no recibe clics. (15-dic, mejora 1113) un clic FUERA de la tarjeta: el aviso de un solo botón y sin
+        // formulario se cierra como con Esc; si hay que elegir, la tarjeta da un respingo corto («elige un botón»)
+        MouseArea {
+            anchors.fill: parent; hoverEnabled: true
+            onClicked: (m) => {
+                if (!raiz._p113 || raiz.cerrando || !raiz.abierto || entra.running) return
+                var q = tarjeta.mapFromItem(velo, m.x, m.y)
+                if (q.x >= 0 && q.y >= 0 && q.x <= tarjeta.width && q.y <= tarjeta.height) return
+                if ((raiz.botones || []).length <= 1 && raiz.forma === "" && raiz.tipo !== "pregunta") raiz.cerrar(raiz.esc)
+                else if (!raiz._quieto) respingo.restart()
+            }
+        }
     }
+    readonly property bool _p113: typeof pulido !== "undefined" && !!pulido.m1113
+    SequentialAnimation { id: respingo
+        NumberAnimation { target: tarjeta; property: "scale"; to: 1.018; duration: 90; easing.type: Easing.OutQuad }
+        NumberAnimation { target: tarjeta; property: "scale"; to: 1; duration: 320; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
 
     Item {
         id: foco

@@ -334,8 +334,12 @@ def _vista_cuadros(f, g, lap):
     # (8-dic, mejora 31) «nitz»: el enfoque de la ZONA más nítida (rejilla 3 x 4 del laplaciano). En un retrato con el
     # fondo desenfocado el cuadro entero mide poco aunque la persona esté perfecta. MEDIDO en 14 tomas de la boda
     # 14-nov: nitz ≈ 2,1 × nit en tomas normales (1,65-2,6). El armado solo lo usa para RESCATAR (build_trailers.vista)
-    lh, lw = lap.shape[1] // 3, lap.shape[2] // 4
-    celdas = lap[:, :3 * lh, :4 * lw].reshape(n, 3, lh, 4, lw).transpose(0, 1, 3, 2, 4).reshape(n, 12, -1)
+    # (15-dic, mejora 1885) de pie, la rejilla también de pie (4 x 3): la misma zona que en la toma acostada. MEDIDO con
+    # el mismo video con y sin la marca de giro (e8/medir_forma.py): nitz 16,3 acostado; de pie 13,6 con la rejilla
+    # 3 x 4 (-16 %) y 17,5 con la de 4 x 3 (+8 %: el borde de 1 px del laplaciano cae en el otro lado)
+    filas, cols = (4, 3) if lap.shape[1] > lap.shape[2] and _mejora(1885) else (3, 4)
+    lh, lw = lap.shape[1] // filas, lap.shape[2] // cols
+    celdas = lap[:, :filas * lh, :cols * lw].reshape(n, filas, lh, cols, lw).transpose(0, 1, 3, 2, 4).reshape(n, 12, -1)
     res = {"nit": (lap.reshape(n, -1).var(axis=1) * 1000.0).round(3).tolist(),
            "nitz": (celdas.var(axis=2).max(axis=1) * 1000.0).round(3).tolist(),
            "con": g.reshape(n, -1).std(axis=1).round(3).tolist(),
@@ -502,10 +506,10 @@ def _temblor_de(desp):
     return [round(float(np.sqrt((rapido[i * SUB:(i + 1) * SUB] ** 2).mean())), 2) for i in range(n)]
 
 
-def _solo_temblor(ruta, dur, vertical=False):
+def _solo_temblor(ruta, dur, vertical=False, forma=None):
     """Temblor de un video ya medido con una version anterior (solo gris, sin color ni audio). (15-dic) La vertical a
     108x192, como en _medir_video: aplastada a 192x108 su temblor salía x1,85 (MEDIDO, e8/medir_v.py)."""
-    W, H = (108, 192) if vertical else (192, 108)
+    W, H = forma or ((108, 192) if vertical else (192, 108))
     import rendimiento
     with rendimiento.decodificar(ruta) as acel:     # (7-dic) 4:2:2 / H.264 de 10 bits con NVDEC
         p = subprocess.Popen(["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error"] + acel + ["-i", ruta,
@@ -545,13 +549,13 @@ def _hdr_lut():
         return False
 
 
-def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False, canales=None):
+def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False, canales=None, forma=None):
     """UNA sola lectura del video (a 10 cuadros por segundo, 192x108): temblor con todos los cuadros; calidad, color
     y tramos negros con uno de cada 5 (cada 0,5 s); y el audio. Lee por bloques: no se llena la memoria aunque el
     video dure una hora.
     (1.8.2, auditoria) vertical: 108x192. Antes un video de celular en vertical (1080x1920) se medía APLASTADO a
     192x108: los bordes salian inclinados (eje / giro: una toma derecha podia contar como torcida) y la nitidez mal."""
-    W, H = (108, 192) if vertical else (192, 108)
+    W, H = forma or ((108, 192) if vertical else (192, 108))     # (mejora 1884) forma: _forma_medida
     tam = W * H * 3
     tmp = None
     # (1-dic) hlg: video HDR del iPhone, medido como entra a DaVinci (convertido a Rec.709 con el LUT de hdr.py)
@@ -630,7 +634,7 @@ def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False, canales=N
         # (15-dic, auditoría de lo vertical) con su orientación y su HDR: antes este reintento medía una vertical
         # APLASTADA a 192x108 (y el HLG sin convertir) y la ficha decía «medida_vertical». MEDIDO con un video
         # vertical sin audio pedido con audio (e8/medir_v.py): nitidez x1,86 y temblor x1,85 de lo que es
-        return _medir_video(ruta, dur, False, vertical, hlg)
+        return _medir_video(ruta, dur, False, vertical, hlg, None, forma)
     todo_desp = np.concatenate(desp) if desp else []
     # (1.8.2) sin escalar: 1080x1920 a 108x192 tiene la MISMA densidad que 1920x1080 a 192x108 (10 px reales por px en
     # los dos ejes), asi que el temblor y el barrido quedan en las mismas unidades que los horizontales
@@ -766,6 +770,8 @@ def _info_foto(ruta):
                     d.update(_exif_extra(ex, sub))
                 except Exception:
                     pass
+            w0, h0 = im0.size                            # (15-dic) como se ve: con el giro del EXIF
+            d["ancho_visto"], d["alto_visto"] = (h0, w0) if ex.get(274) in (5, 6, 7, 8) else (w0, h0)
             im0.draft("RGB", (320, 320))
             im = ImageOps.exif_transpose(im0).convert("RGB")
         im.thumbnail((256, 256))
@@ -811,6 +817,53 @@ def _info_foto(ruta):
             if h:
                 d["hora"], d["origen_hora"] = h, "nombre"
     return d
+
+
+# (15-dic, mejora 1884 y la ficha «como se ve») «ancho» y «alto» son los del archivo, SIN girar (lo que ya leen los
+# demás: tomando el mayor y el menor o solo en las horizontales); «ancho_visto» y «alto_visto» son los de la imagen como
+# se ve —con su giro y sus píxeles no cuadrados—, para que nadie tenga que adivinar.
+MEDIDA_CORTO = 108            # el lado corto del cuadro que se mide (un 1080 a 10 px por px; 16:9 -> 192 x 108)
+MEDIDA_LARGO_MAX = 2.5        # la proporción más larga que se respeta al medir (una panorámica más larga, a esto)
+
+
+def _sar(d):
+    try:
+        a, b = (float(x) for x in str(d.get("sar") or "1:1").split(":")[:2])
+        return a / b if a > 0 and b > 0 else 1.0
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _visto(d):
+    """{"ancho_visto", "alto_visto"} de un video como se VE (girado y con sus píxeles no cuadrados), o {}."""
+    try:
+        w, h = float(d.get("ancho") or 0) * _sar(d), float(d.get("alto") or 0)
+    except (TypeError, ValueError):
+        return {}
+    if w <= 0 or h <= 0:
+        return {}
+    if abs(int(float(d.get("rotacion") or 0))) % 180 == 90:
+        w, h = h, w
+    return {"ancho_visto": int(round(w)), "alto_visto": int(round(h))}
+
+
+def _forma_medida(d):
+    """(15-dic, mejora 1884; VISTO en la boda 14-nov: los celulares graban 2520x1080 y se medían aplastados a 192x108,
+    cada píxel medido 13 de ancho y 10 de alto) (W, H) del cuadro que se mide, a la proporción de la toma como se ve:
+    el lado corto a MEDIDA_CORTO (la misma densidad que un 16:9 a 192x108 y una vertical a 108x192, que no cambian).
+    MEDIDO con una textura pareja de 2520x1080 y su recorte 16:9 (e8/medir_forma.py, T y Tc): nitidez 3,49 contra
+    3,52 del recorte (aplastada daba 3,28, -7 %). Solo lo que se mida desde hoy. None = lo de siempre."""
+    if not _mejora(1884):
+        return None
+    vis = _visto(d)
+    if not vis:
+        return None
+    w, h = vis["ancho_visto"], vis["alto_visto"]
+    prop = min(MEDIDA_LARGO_MAX, max(w, h) / float(min(w, h)))
+    if abs(prop - 16.0 / 9.0) < 0.04 * 16.0 / 9.0:       # 16:9 (y 1920x1088): como siempre
+        prop = 16.0 / 9.0
+    largo = int(round(MEDIDA_CORTO * prop / 2.0)) * 2
+    return (MEDIDA_CORTO, largo) if d.get("horizontal") is False else (largo, MEDIDA_CORTO)
 
 
 def _info_video(ruta):
@@ -886,6 +939,7 @@ def _info_video(ruta):
          "audio_pista": any(s.get("codec_type") == "audio" for s in streams),
          "horizontal": (v.get("width") or 16) >= (v.get("height") or 9) if abs(rot) % 180 == 0
          else (v.get("height") or 9) >= (v.get("width") or 16)}
+    d.update(_visto(dict(d, sar=v.get("sample_aspect_ratio"))))
     codificador = str(tags.get("encoder") or "").strip()
     if not modelo and codificador.upper().startswith("DJI"):
         modelo = codificador
@@ -1284,9 +1338,13 @@ def _analizar_archivo(tipo, ruta, previo=None):
                     d[k] = previo.get(k) or []
                 d["audio"] = previo["audio"] if previo.get("audio") is not None else \
                     (_solo_audio(ruta, d["dur"]) if d["audio_pista"] else [])
-                d["temblor"] = previo["temblor"] if previo.get("temblor") is not None else _solo_temblor(ruta, d["dur"], vertical)
+                d["temblor"] = previo["temblor"] if previo.get("temblor") is not None else \
+                    _solo_temblor(ruta, d["dur"], vertical, _forma_medida(d))
             else:
-                d.update(_medir_video(ruta, d["dur"], d["audio_pista"], vertical, hlg, d.get("audio_canales")))
+                forma = _forma_medida(d)
+                d.update(_medir_video(ruta, d["dur"], d["audio_pista"], vertical, hlg, d.get("audio_canales"), forma))
+                if forma and forma not in ((192, 108), (108, 192)):
+                    d["medida_forma"] = list(forma)
             if vertical:
                 d["medida_vertical"] = True
             if hlg:
@@ -2430,9 +2488,36 @@ def _auto_ia(items, fecha):
         antes = sum(w for m, x, w in vs[a:b] if x == "IGLESIA" and m < tramo[0][0])
         if antes < IA_SUELTO_MAX * sum(w for _, w in tramo):
             ini_i = tramo[0][0] - 1
+    mins = sorted(_min(i["hora"], fecha) for i in items if i.get("hora") and i.get("reloj") != "dudoso")
+    if _mejora(1886):
+        ini_i = _con_su_llegada(ini_i, vs, mins)
     if ini_f - ini_i < 10:
         return None
     return [["MAQUILLAJE", "00:00"], ["IGLESIA", _hhmm(ini_i)], ["FIESTA", _hhmm(ini_f)]]
+
+
+LLEGADA_MIN = 10.0            # (mejora 1886) lo grabado hasta esto antes de la ceremonia...
+LLEGADA_PAUSA = 20.0          # ...justo después de una pausa así de larga (el traslado) es la llegada
+
+
+def _con_su_llegada(ini_i, vs, mins):
+    """(15-dic, mejora 1886. VISTO en la boda 27-nov: después de 40 min sin grabar —el traslado—, la novia posando en el
+    lugar y la llegada, de 18:01 a 18:04, quedaban en el MAQUILLAJE y la sesión partida en dos, porque la IGLESIA empezaba
+    en su primer voto, a las 18:07; antes del arreglo del 14-dic cortaba a las 18:02, lo que la persona dio por bueno)
+    lo grabado en los LLEGADA_MIN antes de la ceremonia, si viene tras una pausa de LLEGADA_PAUSA y nada de eso la IA lo
+    ve de maquillaje, es la llegada: va con la ceremonia. En la 14-nov no cambia nada (las fotos de la novia en bata
+    siguen hasta las 12:29, sin pausa, pegadas a la ceremonia)."""
+    t = ini_i + 1
+    cerca = [m for m in mins if t - LLEGADA_MIN <= m < t]
+    if not cerca:
+        return ini_i
+    primero = cerca[0]
+    antes = [m for m in mins if m < primero]
+    if not antes or primero - antes[-1] < LLEGADA_PAUSA:
+        return ini_i
+    if any(x == "MAQUILLAJE" for m, x, _w in vs if primero <= m < t):
+        return ini_i
+    return min(ini_i, primero - 1)
 
 
 # (14-dic, VISTO en la boda 14-nov: ceremonia en el jardín de 12:31 a 15:02 —la entrada con la niña de las flores, los
@@ -5487,6 +5572,8 @@ def _organizar(cache, lista, base, log):
     items, malos = [], []
     for k in sorted(cache):
         d = dict(cache[k])
+        if d.get("tipo") != "foto" and "ancho_visto" not in d:   # (15-dic) lo de antes: en la lista, sin tocar la ficha
+            d.update(_visto(d))                                  # (ni lo guardado en el material) ni leer nada
         if d.get("error") or not d.get("hora"):
             malos.append("%s (%s)" % (d["nombre"], d.get("error", "sin hora")))
             continue

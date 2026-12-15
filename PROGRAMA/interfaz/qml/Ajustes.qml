@@ -27,6 +27,14 @@ Item {
         if (JSON.stringify(d.rendimiento || []) !== JSON.stringify(rendL)) rendL = d.rendimiento || []
     }
     readonly property var todos: interruptoresL.concat(rendL)
+    // (15-dic, mejora 1088, VISTO al tocar un interruptor) cada clic cambia «si» en los datos, «todos» es otra lista y
+    // el Repeater rehacía las 16 fichas un cuadro después: la perilla saltaba al final sin deslizarse y la ficha bajaba
+    // los 3 px de «al pasar el ratón». Ahora el Repeater va por las CLAVES (solo cambia si entra o sale una ficha) y
+    // cada ficha lee su dato de «porClave»
+    readonly property bool cruza: typeof pulido !== "undefined" && !!pulido.m1088
+    property var clavesL: []
+    onTodosChanged: { var c = todos.map(function (x) { return x.clave }); if (JSON.stringify(c) !== JSON.stringify(clavesL)) clavesL = c }
+    readonly property var porClave: { var m = {}; for (var i = 0; i < todos.length; i++) m[todos[i].clave] = todos[i]; return m }
     function px(v) { return Math.round(v * escala) }
     // (1.8.4) con movimiento reducido entra solo fundiendose (sin deslizar); «entro» avisa a las piezas que
     // escalonan su entrada (antes se animaban al crearse la pagina, escondida, y nunca se veia)
@@ -178,8 +186,8 @@ Item {
             columnSpacing: px(22); rowSpacing: px(18)
             readonly property real ancho: (col.width - columnSpacing * 2) / 3
             Repeater {
-                model: raiz.todos
-                Ficha { width: fichas.ancho; dato: modelData; retraso: 120 + index * 25 }
+                model: raiz.cruza ? raiz.clavesL : raiz.todos
+                Ficha { width: fichas.ancho; dato: raiz.cruza ? (raiz.porClave[modelData] || ({})) : modelData; retraso: 120 + index * 25 }
             }
         }
     }
@@ -220,10 +228,11 @@ Item {
             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr(md.titulo); color: "#9DB0B6"
                 font.family: raiz.familia; font.pixelSize: px(26) }
         }
-        Text { x: px(30); y: px(100); width: parent.width - px(60); elide: Text.ElideRight
-            text: qsTr(md.valor); color: md.valorColor; font.family: raiz.familia; font.pixelSize: px(48); font.weight: Font.Bold }
-        Text { x: px(30); y: px(158); width: parent.width - px(60) - (lnk.visible ? lnk.width + px(16) : 0); elide: Text.ElideRight
-            text: qsTr(md.detalle); color: md.detalleColor; font.family: raiz.familia; font.pixelSize: px(23) }
+        // (15-dic, mejora 1088) el valor y su detalle cruzan al cambiar («1080p · H.265» ↔ «4K · H.265», la caché al borrar)
+        TextoCruce { x: px(30); y: px(100); width: parent.width - px(60); elide: Text.ElideRight
+            base: qsTr(md.valor); color: md.valorColor; font.family: raiz.familia; font.pixelSize: px(48); font.weight: Font.Bold }
+        TextoCruce { x: px(30); y: px(158); width: parent.width - px(60) - (lnk.visible ? lnk.width + px(16) : 0); elide: Text.ElideRight
+            base: qsTr(md.detalle); color: md.detalleColor; font.family: raiz.familia; font.pixelSize: px(23) }
         // la barra de lo que ocupa (solo en «Caché»), arriba a la derecha
         Rectangle {
             visible: md.barra >= 0
@@ -287,12 +296,26 @@ Item {
             Text { width: parent.width; elide: Text.ElideRight; text: qsTr(raiz.corto[f.dato.clave] || f.dato.texto || ""); color: "#F1F5F6"
                 font.family: raiz.familia; font.pixelSize: px(26) }
             Text {
+                id: ayudaT
                 width: parent.width; elide: Text.ElideRight; color: "#9DB0B6"
                 font.family: raiz.familia; font.pixelSize: px(19)
                 // los proxies: con ellos encendidos, «Abrir» lleva a su carpeta
                 readonly property bool conAbrir: f.dato.clave === "proxies" && f.encendida && (raiz.d.proxies_ruta || "") !== ""
                 textFormat: Text.StyledText
-                text: qsTr(raiz.textoAyuda(f.dato)) + (conAbrir ? "  ·  <font color='" + (za.containsMouse ? "#E2B04F" : "#FFFFFF") + "'><b>" + qsTr("Abrir") + "</b></font>" : "")
+                // (15-dic, mejora 1088) la ayuda sigue al interruptor al instante (antes esperaba a Python y cambiaba en
+                // seco: «Movimiento fluido sin saltos» ↔ «Speed Warp: render +47 %…») y CRUZA: se apaga y entra la nueva
+                readonly property string base: qsTr(raiz.textoAyuda(raiz.cruza ? ({ "clave": f.dato.clave, "si": f.encendida, "nota": f.dato.nota }) : f.dato))
+                property string visto: ""
+                Component.onCompleted: visto = base
+                onBaseChanged: {
+                    if (!raiz.cruza || visto === "" || !raiz.activa || (typeof quieto !== "undefined" && quieto)) { cruceAy.stop(); opacity = 1; visto = base }
+                    else cruceAy.restart()
+                }
+                SequentialAnimation { id: cruceAy
+                    NumberAnimation { target: ayudaT; property: "opacity"; to: 0; duration: 90; easing.type: Easing.OutQuad }
+                    ScriptAction { script: ayudaT.visto = ayudaT.base }
+                    NumberAnimation { target: ayudaT; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic } }
+                text: (raiz.cruza ? visto : base) + (conAbrir ? "  ·  <font color='" + (za.containsMouse ? "#E2B04F" : "#FFFFFF") + "'><b>" + qsTr("Abrir") + "</b></font>" : "")
                 MouseArea { id: za; anchors.fill: parent; enabled: parent.conAbrir; hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor; onClicked: raiz.accion("abrir_proxies", 0) }
             }
@@ -303,6 +326,25 @@ Item {
             escala: raiz.escala * 0.82; si: !!f.dato.si
             onCambiado: (si) => raiz.accion("interruptor", { "clave": f.dato.clave, "si": si })
         }
+    }
+
+    // ------------------------------------------------------------------ (15-dic, mejora 1088) un texto que cruza
+    // al cambiar: el de antes se apaga (90 ms) y entra el nuevo (180 ms). Sin la mejora, con «quieto» o con la página
+    // escondida, cambia como siempre
+    component TextoCruce: Text {
+        id: tc
+        property string base: ""
+        property string visto: ""
+        text: raiz.cruza ? visto : base
+        Component.onCompleted: visto = base
+        onBaseChanged: {
+            if (!raiz.cruza || visto === "" || !raiz.activa || (typeof quieto !== "undefined" && quieto)) { anim.stop(); opacity = 1; visto = base }
+            else anim.restart()
+        }
+        SequentialAnimation { id: anim
+            NumberAnimation { target: tc; property: "opacity"; to: 0; duration: 90; easing.type: Easing.OutQuad }
+            ScriptAction { script: tc.visto = tc.base }
+            NumberAnimation { target: tc; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic } }
     }
 
     // ------------------------------------------------------------------ la entrada escalonada de cada pieza
