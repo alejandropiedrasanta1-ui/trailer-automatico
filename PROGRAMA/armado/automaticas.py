@@ -76,6 +76,19 @@ TODAS = VERTICALES + HORIZONTALES
 # mezcla de fiesta), con su tarjeta en Tráilers › 15-30 min. info «motor» = la versión que arma (motor._armar_todo)
 LARGAS = {"TRAILER PLANTILLA 6": "15min", "TRAILER PLANTILLA 7": "30min"}
 LARGA_S = {"15min": 900.0, "30min": 1800.0}
+# (15-dic, la persona: «un video espectacular, bien editado, con audio, su música y efectos»; mejora 2001) la PELÍCULA:
+# Horizontal 5 (TRAILER PLANTILLA 8), el video largo que dura lo que dé el material (10-20 min, build_trailers
+# «pelicula»), con su tarjeta en Tráilers › 15-30 min. Sin la mejora 2001 no existe (limpiar_copias quita su tarjeta)
+PELICULA_H = "TRAILER PLANTILLA 8"
+try:
+    import mejoras as _mejoras_p
+    _CON_PELICULA = _mejoras_p.activa(2001)
+except Exception:
+    _CON_PELICULA = True
+if _CON_PELICULA:
+    LARGAS[PELICULA_H] = "pelicula"
+    LARGA_S["pelicula"] = 1200.0
+GRANDE_H = {PELICULA_H: "10-20 MIN"}     # lo que dice en grande su portada (la película dura lo que dé el material)
 LARGA_V = 1                      # al subirlo se rehace su info.json
 # (8-dic noche, la persona: «elimina la 1, la 2 y la 3 de horizontal y renombra las plantillas según el orden») las
 # horizontales que quedan, en su orden: la ventana, los avisos y el archivo del video las llaman Horizontal 1, 2, 3 y 4
@@ -86,6 +99,8 @@ ORDEN_H = HORIZONTALES + tuple(LARGAS)
 # (8-dic noche, la persona: «Horizontal 1, poner una etiqueta que diga PARA XV AÑOS; Horizontal 2, PARA BODAS») solo
 # lo dice (en la portada y en su texto): las dos se arman en cualquier evento si están marcadas
 ETIQUETA_H = {HORIZONTAL: "Para XV años", HORIZONTAL_5: "Para bodas"}
+if PELICULA_H in LARGAS:
+    ETIQUETA_H[PELICULA_H] = "Película"
 
 
 def etiqueta(nombre):
@@ -725,6 +740,7 @@ def _portada(origen, destino, nombre, vertical, log=_log_nada, dur=None):
             s = float(dur or DUR_HORIZONTAL)     # horizontales, que sea el tiempo»): lo que dura, en grande
             grande = "%d MIN" % round(s / 60.0) if abs(s - 60.0 * round(s / 60.0)) <= 3.0 \
                 else "%d:%02d" % (int(s) // 60, int(s) % 60)
+            grande = GRANDE_H.get(nombre.upper(), grande)
         d.text((cx, cy), grande, font=f_num, fill=blanco, anchor="mm")
         abajo = "1 MIN · VERTICAL" if vertical else "%d MIN · HORIZONTAL" % max(1, round(float(dur or DUR_HORIZONTAL) / 60.0))
         if vertical and dur and float(dur) < DUR_VERTICAL - 5:     # (8-dic) la que dura lo que su canción
@@ -1170,6 +1186,8 @@ def _hacer_larga(nombre, version, log=_log_nada):
     info = _info_base(nombre, False, dur, [], "", "larga|%s|%s" % (version, LARGA_V))
     info.update({"seccion": "largo", "motor": version, "larga_v": LARGA_V, "con_audio": True,
                  "origen": "automática (el video de %d min del programa)" % minutos})
+    if version == "pelicula":                    # (mejora 2001) dura lo que dé el material
+        info["origen"] = "automática (la película del programa: 10-20 min, lo que dé el material)"
     origen = None
     try:
         import plantilla_ref
@@ -1186,8 +1204,8 @@ def _hacer_larga(nombre, version, log=_log_nada):
         json.dump(info, f, ensure_ascii=False, indent=1)
     os.replace(tmp, os.path.join(c, "info.json"))
     _VERSION_LARGA.pop(nombre, None)
-    log("  «%s» lista: el video de %d min del programa, con la voz original de los momentos importantes." % (
-        nombre, minutos))
+    log("  «%s» lista: %s del programa, con la voz original de los momentos importantes." % (
+        nombre, "la película (10-20 min)" if version == "pelicula" else "el video de %d min" % minutos))
     return "hecha"
 
 
@@ -1250,6 +1268,8 @@ def limpiar_copias(log=print):
         if d.get("vertical", True):
             misma = [v for v in VERTICALES if _base_anterior(v) and _base_anterior(v) == d.get("base")]
             original = misma[0] if misma else VERTICALES[0]
+        elif n == PELICULA_H:                    # (mejora 2001 apagada) la tarjeta de la película se quita y desmarca
+            original = None
         else:
             original = HORIZONTAL
         try:
@@ -1280,7 +1300,7 @@ def limpiar_copias(log=print):
     except Exception as ex:
         log("Aviso: lo marcado de las plantillas automáticas no se pudo arreglar (%s)." % ex)
     log("Copias sueltas de las plantillas automáticas quitadas: %s." % ", ".join(
-        "%s (= %s)" % (a, b) for a, b in cambios.items()))
+        "%s (= %s)" % (a, b or "quitada") for a, b in cambios.items()))
     return cambios
 
 

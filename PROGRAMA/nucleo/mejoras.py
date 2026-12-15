@@ -363,3 +363,7 @@ registrar(1329, "Hojas de contacto: cuadros en la tarjeta", True,
           "la hoja de contacto elige sus cuadros clave en la tarjeta antes de bajarlos: la misma hoja, más rápido.")
 registrar(1325, "Plantillas a MP4 a la vez", True,
           "las copias a MP4 de las plantillas van a la vez (3 como mucho): los mismos MP4 en la mitad de tiempo.")
+registrar(2001, "Película (Horizontal 5)", True,
+          "TRAILER PLANTILLA 8: un largo que dura lo que dé el material (10-20 min, se acorta mientras repita), una "
+          "canción por capítulo cruzada en el cambio, momentos en vivo con su voz, sin fotos después de la intro y "
+          "final de baile o ternura solo si de verdad se vieron.")

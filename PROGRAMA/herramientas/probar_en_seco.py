@@ -74,7 +74,12 @@ def analisis_guardado():
 # ------------------------------------------------------------------------------------------ los videos del programa
 def largas(tipo):
     errores, avisos, lineas = [], [], []
-    for medida, vertical in LARGAS:
+    try:                                         # (15-dic, mejora 2001) y la película (Horizontal 5)
+        import mejoras
+        extra = ((("pelicula", False),) if mejoras.activa(2001) else ())
+    except Exception:
+        extra = ()
+    for medida, vertical in LARGAS + extra:
         nombre = medida + (" vertical" if vertical else "")
         t0 = time.time()
         args = [os.path.join(PROG, "armado", "nota_plan.py"), "nota", medida, "--tipo", tipo, "--tope", "seguidas=0"]

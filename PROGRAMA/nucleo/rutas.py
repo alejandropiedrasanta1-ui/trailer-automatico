@@ -517,6 +517,8 @@ def nombre_entrega(nombre_linea, minutos=None):
                 sufijo = automaticas.titulo(base_p).upper()
         except Exception:
             pass
+    elif "PELICULA" in e.split():                # (mejora 2001) la película: un VIDEO LARGO; con otro largo, «(PELICULA)»
+        minutos, vertical, sufijo = 20, e.startswith("VERTICAL"), "PELICULA"
     else:
         m = re.search(r"(\d+)\s*MIN", e)
         if not m:
@@ -528,6 +530,8 @@ def nombre_entrega(nombre_linea, minutos=None):
     nombre = "%s %s%s" % ("VIDEO LARGO" if largo else "TRAILER FINAL", titulo_videos(), " VERTICAL" if vertical else "")
 
     def mins(v):
+        if "pelicula" in str(v).lower():
+            return 20
         x = re.search(r"(\d+)", str(v))
         return int(x.group(1)) if x else 0
     iguales = len({v for v in ve.get("vertical" if vertical else "horizontal") or [] if (mins(v) >= LARGO_DESDE_MIN) == largo})

@@ -646,6 +646,124 @@ def _partir_en(todos, corte, papel, fps):
     return out
 
 
+# ---------------------------------------------------------------- (mejora 2001) la película: una canción por capítulo
+# (15-dic, la persona: «un video espectacular, bien editado, con audio, su música y efectos») cada capítulo de la
+# película (build_trailers.musica_capitulos) entra con SU canción original del estilo (la de su papel que menos ha
+# sonado); si el capítulo dura más que ella, sigue otra (primero del mismo papel, luego de uno vecino), nunca la misma
+# seguida; todas se cruzan como siempre (aplicar: CRUCE_SUAVE_S / CRUCE_FIESTA_S en otra pista libre) y la última acaba
+# en su final natural con el video. La música de la plantilla (salvo la de la intro) se quita entera.
+VECINOS = {"epica": ("romantica", "fiesta"), "romantica": ("epica",), "fiesta": ("epica",), "apertura": ("epica",)}
+COLA_CAPITULO_S = 30.0           # la última de un capítulo suena al menos esto (no 8 s de otra canción antes del cambio)
+
+
+def _util(r):
+    """(desde, segundos que se pueden usar) de una pista: de su primer golpe fuerte a su final (como _llenar)."""
+    ent, fin, _imp, ent_f, fin_f = medidas(r)
+    desde = ent_f
+    return desde, max(0.0, (fin_f or fin) - desde)
+
+
+def _llenar_capitulo(papel, cat, dur, fps, turno, final=False):
+    """Los trozos de un capítulo de `dur` cuadros: primero la canción del capítulo y, si no alcanza, las que siguen."""
+    propias = list(cat.get(papel) or [])
+    otras = [r for v in VECINOS.get(papel, ()) for r in cat.get(v) or [] if r not in propias]
+    todas = [r for r in propias + otras if _util(r)[1] >= COLA_MIN_S * 2]
+    if not todas:
+        return []
+    out, pos = [], 0
+    while pos < dur:
+        falta_s = (dur - pos) / float(fps)
+        prev = out[-1]["ruta"] if out else None
+        cand = [r for r in todas if r != prev] or todas
+
+        ya = {z["ruta"] for z in out}
+
+        def orden(r):                            # nunca dos veces en el capítulo; luego la que menos sonó en la película
+            u = _util(r)[1]                      # y, entre iguales, la de su papel
+            cubre = u >= falta_s + 0.3
+            return (r in ya, turno.get(r, 0), 0 if r in propias else 1, 0 if cubre else 1, u if cubre else -u, r)
+        r = min(cand, key=orden)
+        turno[r] = turno.get(r, 0) + 1
+        desde, util_s = _util(r)
+        trozo = min(int(util_s * fps), dur - pos)
+        resto = dur - pos - trozo
+        natural = trozo < dur - pos
+        cola = int(min(COLA_CAPITULO_S, max(COLA_MIN_S, 0.25 * trozo / float(fps))) * fps)
+        if 0 < resto < cola:                     # la que sigue sonaría muy poco: esta se corta antes
+            trozo -= cola - resto
+            natural = False
+        out.append({"ini": pos, "dur": trozo, "ruta": r, "desde_s": desde, "natural": natural})
+        pos += trozo
+    if final and out:                            # la última acaba en su final natural con el video (como _llenar)
+        z = out[-1]
+        d2 = medidas(z["ruta"])[1] - z["dur"] / float(fps)
+        if d2 > z["desde_s"]:
+            z["desde_s"] = round(d2, 3)
+        z["final"] = True
+    return out
+
+
+def _capitulos(capitulos, fps, tipo=None):
+    """[{ini, dur, papel, capitulo, trozos}] de la película (capitulos: [(inicio_f, fin_f, papel, nombre)]); [] sin
+    música propia (queda la de la plantilla)."""
+    cat = catalogo(tipo)
+    if not any(cat.get(p) for p in ("romantica", "epica", "fiesta")):
+        return []
+    turno, out = {}, []
+    for k, (a, b, papel, nombre) in enumerate(capitulos or []):
+        trozos = _llenar_capitulo(papel, cat, int(b) - int(a), fps, turno, final=k == len(capitulos) - 1)
+        if trozos:
+            out.append({"ini": int(a), "dur": int(b) - int(a), "papel": papel, "capitulo": nombre, "trozos": trozos})
+    return out
+
+
+def tramos_capitulos(capitulos, fps, tipo=None):
+    """Los tramos de música de la película para medir su ritmo: [(ruta, desde_s, inicio_s, dur_s)]."""
+    return [(z["ruta"], round(z["desde_s"], 3), round((c["ini"] + z["ini"]) / float(fps), 3), round(z["dur"] / float(fps), 3))
+            for c in _capitulos(capitulos, fps, tipo) for z in c["trozos"]]
+
+
+def plan_capitulos(tl, fps, tipo, capitulos, fin_f=None):
+    """Lo que aplicar() pone en la película: la intro como siempre (plan) y una entrada por capítulo; la primera
+    quita toda la música de la plantilla que no es de la intro (borrar) y las demás entran nuevas, con su volumen."""
+    caps = _capitulos(capitulos, fps, tipo)
+    if not caps:
+        return []
+    st = tl.GetStartFrame()
+    borrar, pista_m, vol = [], None, None
+    for t in range(1, tl.GetTrackCount("audio") + 1):
+        pista = (tl.GetTrackName("audio", t) or "").upper()
+        if not pista.startswith("MUSICA") or "BAJA" in pista or "INTRO" in pista:
+            continue
+        pista_m = pista_m or t
+        grupos = []
+        for it in sorted(tl.GetItemListInTrack("audio", t) or [], key=lambda x: x.GetStart()):
+            nombre = it.GetName() or ""
+            if vol is None:
+                try:
+                    vol = it.GetProperty("AudioVolume")
+                except Exception:
+                    vol = None
+            if grupos and grupos[-1][1] == nombre and it.GetStart() - grupos[-1][3] <= 1:
+                grupos[-1][3] = it.GetEnd()
+            else:
+                grupos.append([t, nombre, it.GetStart(), it.GetEnd()])
+        for g in grupos:
+            if fin_f and g[2] >= st + fin_f - MIN_S * fps:
+                continue                         # aplicar ya quitó lo que empieza después del final
+            borrar.append((g[0], g[1], g[2], min(g[3], st + fin_f) if fin_f else g[3]))
+    if pista_m is None:
+        return []
+    intro = [p for p in plan(tl, fps, tipo, fin_f) if p.get("intro")]
+    out = list(intro)
+    for k, c in enumerate(caps):
+        out.append({"pista": pista_m, "ini": c["ini"], "dur": c["dur"], "papel": c["papel"], "intro": False,
+                    "nombre": "(capitulo %s)" % c["capitulo"], "trozos": c["trozos"],
+                    "borrar": (borrar or None) if k == 0 else None, "cortada": None, "nueva": True,
+                    "entra_f": None, "sale_f": None, "vol": vol})
+    return out
+
+
 def tramos_ritmo(tl, fps, tipo, de_plantilla, fin_f=None, seccion=None):
     """Los tramos de musica para medir el ritmo (ruta, desde_s, inicio_s, dur_s): los de la plantilla, con las canciones
     que se cambian ya cambiadas. La apertura no cuenta (igual que la intro de la plantilla). fin_f: ver plan()."""
@@ -676,10 +794,11 @@ def tramos_ritmo(tl, fps, tipo, de_plantilla, fin_f=None, seccion=None):
     return sorted(out, key=lambda x: x[2])
 
 
-def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print, fin_f=None, seccion=None):
+def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print, fin_f=None, seccion=None, capitulos=None):
     """Cambia las canciones en la linea del evento (activa y asentada). Devuelve cuantas canciones de plantilla cambio.
-    fin_f (3-dic): el video largo acortado: la música de la plantilla que empieza después se quita."""
-    cambios = plan(tl, fps, tipo, fin_f, seccion)
+    fin_f (3-dic): el video largo acortado: la música de la plantilla que empieza después se quita.
+    capitulos (mejora 2001): la película, una canción por capítulo (plan_capitulos)."""
+    cambios = (plan_capitulos(tl, fps, tipo, capitulos, fin_f) if capitulos else []) or plan(tl, fps, tipo, fin_f, seccion)
     if not cambios:
         return 0
     st, hechos, items = tl.GetStartFrame(), 0, {}
@@ -731,7 +850,7 @@ def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print, fin_f=None, seccion=N
                 continue
             fa = (viejos[0].GetFades() or {}).get("FadeIn", 0) if viejos else int(fps * 0.5)
             fo = (viejos[-1].GetFades() or {}).get("FadeOut", 0) if viejos else int(fps)
-            vol = viejos[0].GetProperty("AudioVolume") if viejos else None
+            vol = viejos[0].GetProperty("AudioVolume") if viejos else p.get("vol")
             if viejos and not tl.DeleteClips(viejos, False):
                 continue
             n = len(p["trozos"])

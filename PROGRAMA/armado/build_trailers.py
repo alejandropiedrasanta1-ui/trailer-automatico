@@ -55,7 +55,20 @@ VERSIONES = [
      "grupo": "XV 15min - COLOR", "tr": {"zona": 28, "suave": 18, "suaves_en": (), "apertura": 5, "final": 54}},
     {"plantilla": "TRAILER XV - 30min", "sufijo": "30min", "seg": 1800, "corte": (5.0, 12.0), "apertura": (1.5, 3.0),
      "grupo": "XV 30min - COLOR", "tr": {"zona": 32, "suave": 20, "suaves_en": (), "apertura": 6, "final": 60}},
+    # (15-dic, la persona: «un video espectacular, bien editado, con audio, su música y efectos»; mejora 2001) la
+    # PELÍCULA (Horizontal 5, automaticas.LARGAS «TRAILER PLANTILLA 8»): un largo que dura lo que dé el material, de
+    # PELICULA_MIN_S a PELICULA_MAX_S (acortar_largos lo baja hasta donde no rellena ni repite), con UNA canción por
+    # capítulo (musica_capitulos), sin fotos después de la intro (Planificador.sin_fotos) y lo demás como el de 15 min
+    # (momentos en vivo con su voz, lentos, whoosh y luces en cada capítulo, final de fiesta a negro). Solo sale si se
+    # pide (SOLO) y con la mejora 2001; «plantilla» es la línea que se duplica (pelicula_base: la de 15 o la de 30 min)
+    {"plantilla": "TRAILER XV - 15min", "sufijo": "pelicula", "seg": 1200, "corte": (4.0, 9.0), "apertura": (1.2, 2.5),
+     "grupo": "XV 15min - COLOR", "tr": {"zona": 28, "suave": 18, "suaves_en": (), "apertura": 5, "final": 54}},
 ]
+PELICULA = "pelicula"
+PELICULA_MIN_S, PELICULA_MAX_S = 600, 1200     # 10-20 min: con poco material no se estira, con mucho no pasa de 20
+PELICULA_COMO = "15min"                        # sus medidas por versión (lentos, voces, momentos en vivo...): las del 15
+PELICULA_BASES = (("TRAILER XV - 15min", 900), ("TRAILER XV - 30min", 1800))   # la más corta en la que cabe (acortada)
+PELICULA_MARCAS = "TRAILER XV - 15min"         # los capítulos, en las proporciones de la de 15 min
 # (1.5.7, la persona: «las transiciones están muy bruscas») antes solo habia fundidos entre momentos y en algunas zonas
 # de las versiones largas: todo lo demas era corte seco. Ahora: disolvencia corta en TODOS los cortes (mas corta en la
 # apertura, que va al ritmo), mas larga en las versiones largas, y un fundido a color mas largo al cambiar de momento.
@@ -385,7 +398,8 @@ ZOOM_AEREO = 1.16
 HABLA_OTRA_VEZ_S = 2.5        # s minimos entre una vez y la otra (y de la segunda en pantalla)
 HABLA_MAX_TOMA = 2           # (1.8.7) veces que se ve a quien habla por toma y por version (sus otras frases, sobre otras tomas)
 # ---- Relleno cuando no alcanzan las tomas buenas (mejor que repetir o meter una toma fea)
-RELLENO_FOTOS = ("15min", "30min")   # versiones que se rellenan con fotos del mismo momento (1.8.7: tambien el de 15;
+RELLENO_FOTOS = ("15min", "30min", "pelicula")   # (la película: momentos en vivo sí, fotos no: sin_fotos)
+# versiones que se rellenan con fotos del mismo momento (1.8.7: tambien el de 15;
 #                                      la persona: «si no hay material suficiente lo armas con fotos»)
 # (1.8.7, la persona: «no repitas más de 2 veces una toma ni de la misma escena») Cada toma (archivo) sale como mucho
 # MAX_USOS_TOMA veces en una version, en partes distintas; y la misma ESCENA (casi la misma imagen desde la misma
@@ -2622,6 +2636,8 @@ class Planificador:
         la foto (foto=True) o el tramo libre de otra toma mas cercano en la hora, y entre los cercanos el que mas se
         parece a lo que se oye (huella de CLIP `ref` de quien habla). None si no hay nada a menos de COBERTURA_LEJOS_S."""
         import math as _m
+        if self.sin_fotos():                     # (mejora 2001) la película: bajo la voz, otra toma; nunca una foto
+            foto = False
 
         def cerca(dt):
             return _m.exp(-abs(dt) / COBERTURA_ESCALA_S)
@@ -3183,6 +3199,10 @@ class Planificador:
     def es_largo(self):
         """(1.9.34) La version que se planea es de 15 o 30 min (momentos en vivo, pocas fotos)."""
         return getattr(self, "sufijo", None) in EN_VIVO
+
+    def sin_fotos(self):
+        """(mejora 2001) La película: las 8 fotos de la intro y ninguna más (lo que falte de video, más corta)."""
+        return getattr(self, "sufijo", None) == PELICULA
 
     def sin_sonido(self):
         """(7-dic, boda del 27-nov: la cámara grande grabó sin sonido) ¿Más de MUDA_PARTE de los segundos de video del
@@ -4420,6 +4440,8 @@ class Planificador:
         """Fotos del mismo momento (nitidas, sin quemar, sin repetir) para lo que falta: cada hueco se llena con
         fotos de 3 a 4,5 s. Devuelve los largos que siguen sin llenar. (1.9.28) hi_s: hasta cuanto dura cada foto;
         reusar: tambien las ya usadas en OTRO capitulo (nunca dos veces en este)."""
+        if self.sin_fotos():                     # (mejora 2001) la película: ninguna foto después de la intro
+            return list(largos)
         fps = self.fps
         lo, hi = (int(round(x * fps)) for x in FOTO_RELLENO_S)
         if hi_s:
@@ -5217,6 +5239,8 @@ LARGO_MIN_PARTE = 0.5         # el video largo puede quedar hasta en esto de su 
 LARGO_MIN_S = 660             # y nunca de menos (11 min): sigue siendo largo (LARGO_DESDE_SEG) con su margen
 LARGO_FOTOS_OK = 0.10         # parte de fotos que un capítulo largo lleva de por sí (FOTOS_PARTE_LARGO)
 LARGO_ACORTAR_MIN_S = 30.0    # menos que esto no se acorta
+PELICULA_RESUMEN_DESDE_S = 240.0   # (mejora 2001) el adelanto de la película, de los capítulos con al menos esto
+PELICULA_ACORTAR_MIN_S = 8.0  # (mejora 2001) la película se queda donde no repite: desde 8 s de video repetido, más corta
 
 
 # {sufijo: {"seg": segundos, "zonas": [(nombre, cuadros)], "tope": {capítulo: cuadros}}} de las versiones largas
@@ -5224,7 +5248,7 @@ LARGO_ACORTAR_MIN_S = 30.0    # menos que esto no se acorta
 ACORTAR = {}
 
 
-def video_repetido(zonas, fps):
+def video_repetido(zonas, fps, con_resumen=False):
     """(8-dic, la persona sobre Horizontal 3 y 4: «sin cortes repetidos de la misma toma») {capítulo: cuadros} de video
     que REPITE en los capítulos de un plan de 15/30: el trozo de una toma que ya salió en otro plano (lo que se pisa) y
     los planos de una toma que ya lleva MAX_USOS_TOMA. No cuentan el resumen (adelanto), los momentos en vivo, el
@@ -5235,6 +5259,14 @@ def video_repetido(zonas, fps):
     vistos, usos, out = {}, {}, {}
     for nombre, _z0, _z1, piezas in sorted(zonas, key=lambda z: z[1]):
         if nombre not in ZONAS:
+            # (mejora 2001) la película: lo del adelanto cuenta como uso (cada toma 2 veces en TODO el video)
+            if con_resumen:
+                for p in piezas:
+                    r = (p.get("item") or {}).get("ruta")
+                    if r and p.get("tipo") != "foto":
+                        a = float(p.get("ini") or 0.0)
+                        usos[r] = usos.get(r, 0) + 1
+                        vistos.setdefault(r, []).append((a, a + p["dur_f"] / fps_f))
             continue
         for p in piezas:
             r = (p.get("item") or {}).get("ruta")
@@ -5267,10 +5299,10 @@ def acortar_largos(planes, fps):
     for ver, _tpl, _intro, zonas in planes:
         if ver["seg"] < LARGO_DESDE_SEG:
             continue
-        base = ver.get("seg_plantilla") or ver["seg"]
+        base = PELICULA_MAX_S if ver["sufijo"] == PELICULA else (ver.get("seg_plantilla") or ver["seg"])
         de_mas, partes, quita = 0, [], {}
         try:                                     # (8-dic) y el video que REPITE (sin fotos, el relleno es ese)
-            repite = video_repetido(zonas, fps)
+            repite = video_repetido(zonas, fps, con_resumen=ver["sufijo"] == PELICULA)
         except Exception:
             repite = {}
         for nombre, z0, z1, piezas in zonas:
@@ -5284,9 +5316,10 @@ def acortar_largos(planes, fps):
                 nombre, _min_seg(fotos / float(fps)),
                 " y %s de video repetido" % _min_seg(repite[nombre] / float(fps)) if repite.get(nombre) else "",
                 _min_seg((z1 - z0) / float(fps))))
-        if de_mas < LARGO_ACORTAR_MIN_S * fps:
+        if de_mas < (PELICULA_ACORTAR_MIN_S if ver["sufijo"] == PELICULA else LARGO_ACORTAR_MIN_S) * fps:
             continue
-        seg = max(int(base * LARGO_MIN_PARTE), min(int(base), LARGO_MIN_S), int(ver["seg"] - de_mas / float(fps)))
+        piso = PELICULA_MIN_S if ver["sufijo"] == PELICULA else max(int(base * LARGO_MIN_PARTE), min(int(base), LARGO_MIN_S))
+        seg = max(piso, int(ver["seg"] - de_mas / float(fps)))     # (mejora 2001) la película, de 10 min para arriba
         if seg >= ver["seg"] - 1:
             continue
         k = min(1.0, (ver["seg"] - seg) * fps / float(de_mas))       # con el piso, cada uno solo su parte
@@ -5296,6 +5329,63 @@ def acortar_largos(planes, fps):
         ACORTAR[ver["sufijo"]] = {"seg": seg, "zonas": largos, "tope": {n: l for n, l in largos if quita.get(n)}}
         cambio = True
     return cambio
+
+
+def pelicula_base(ver, tls):
+    """(mejora 2001) La línea del molde que se duplica para la película: la más corta de PELICULA_BASES en la que cabe
+    (la de 15 min hasta 15:00; si dura más, la de 30), con seg_plantilla = lo que dura esa línea: lo de la plantilla que
+    queda después del final se quita y la tarjeta y la música se corren, igual que en un largo acortado. Las plantillas
+    TRAILER XV - * nunca se tocan (se duplican). Devuelve (ver, línea) o (ver, None) si no hay ninguna."""
+    seg = int(ver["seg"])
+    hay = [(n, l) for n, l in PELICULA_BASES if n in tls]
+    if not hay:
+        return ver, None
+    nombre, largo = next(((n, l) for n, l in hay if seg <= l), hay[-1])
+    return dict(ver, plantilla=nombre, seg_plantilla=largo, seg=min(seg, largo)), tls[nombre]
+
+
+def pelicula_marcas(tls, total_f, fps):
+    """(mejora 2001) Los marcadores de la de 15 min (dónde empieza cada capítulo) estirados o encogidos a lo que dura
+    la película: el mismo reparto de la historia en 10 o en 20 min (luego repartir_zonas lo ajusta al material)."""
+    t = tls.get(PELICULA_MARCAS)
+    if t is None:
+        return None
+    largo = dict(PELICULA_BASES).get(PELICULA_MARCAS, 900) * fps
+    k = total_f / float(largo)
+    return {int(round(int(f) * k)): m for f, m in (t.GetMarkers() or {}).items()}
+
+
+# (mejora 2001) la canción de cada capítulo de la película (musica_propia: la original del estilo de ese papel); el de
+# la FIESTA, la del final (MUSICA_FINAL: fiesta si hay baile, épica si es tierno)
+PAPEL_CAPITULO = {"APERTURA": "epica", "MAQUILLAJE": "romantica", "IGLESIA": "romantica", "FIESTA": "fiesta"}
+PELICULA_MUSICA_DESDE = "ACTO 2"     # el primer capítulo suena desde ese marcador (antes, la canción de la intro)
+
+
+def musica_capitulos(zonas_v, ver, tls, fps):
+    """(mejora 2001, la persona: «su música») [(inicio_f, fin_f, papel, capítulo)]: un tramo de música por capítulo de
+    la película, del inicio de cada capítulo al del siguiente (el primero, desde el marcador ACTO 2 de la plantilla,
+    donde acaba la canción de la intro). musica_propia.plan_capitulos pone una canción en cada uno, cruzada con la de
+    antes en el cambio (whoosh y luz caen ahí: whooshes, overlays)."""
+    desde = None
+    t = tls.get(PELICULA_MARCAS)
+    if t is not None:
+        largo = dict(PELICULA_BASES).get(PELICULA_MARCAS, 900) * fps
+        for f, m in sorted((t.GetMarkers() or {}).items()):
+            if str(m.get("name") or "").strip().upper().startswith(PELICULA_MUSICA_DESDE):
+                desde = int(f) if int(f) < 60 * fps else int(round(int(f) * ver["seg"] * fps / float(largo)))
+                break
+    out = []
+    for nombre, z0, z1 in zonas_v:
+        papel = PAPEL_CAPITULO.get(nombre, "romantica")
+        if nombre == "FIESTA" and ver.get("fiesta_modo"):
+            papel = MUSICA_FINAL.get(ver["fiesta_modo"], papel)
+        if not out and desde is not None and z0 < desde < z1 - 20 * fps:
+            z0 = desde
+        if z1 - z0 >= 10 * fps:
+            out.append((int(z0), int(z1), papel, nombre))
+        elif out:                                # un capítulo de segundos: sigue la canción del de antes
+            out[-1] = (out[-1][0], int(z1), out[-1][2], out[-1][3])
+    return out
 
 
 def zonas_seguidas(largos, intro_f, total_f):
@@ -5570,6 +5660,47 @@ def _es_tierno(p):
         return True
     return any(len(x) > 1 and a - 1.0 <= x[0] <= b + 1.0 and set(x[1] or []) & TIERNO_ETIQUETAS
                for x in ((it.get("ia") or {}).get("instantes") or []))
+
+
+def tierno_visto_s(plan):
+    """(mejora 2001) Segundos de la FIESTA con besos, abrazos o risas de verdad (lo que _es_tierno reconoce: claves de
+    ia_tomas o etiquetas de la IA), en cubos de 3 s por toma."""
+    total = 0
+    for v in plan.vids:
+        if v.get("tipo") != "video" or _es_posado(v) or (v.get("momento") != "FIESTA" and
+                                                         not any(m == "FIESTA" for _, _, m in v.get("tramos") or [])):
+            continue
+        ts = [t for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or []) if str(k).lower() in TIERNO_CLAVES]
+        ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 1 and set(x[1] or []) & TIERNO_ETIQUETAS]
+        total += 3 * len({int(float(t) // 3) for t in ts})
+    return float(total)
+
+
+PELICULA_FINAL_MIN_S = 30.0     # (mejora 2001) menos que esto visto (baile o ternura): la película no lleva final aparte
+PELICULA_FINAL_PARTE = 0.8      # y el final dura como mucho esta parte de lo visto (que sean momentos de verdad)
+
+
+def pelicula_final(plan, total_f, fps):
+    """(mejora 2001, «su final tiene que tener momentos de verdad»; VISTO con la boda 5-dic: 0:00 de baile y el de 30
+    min con un final tierno de 4:29 sin un beso ni un abrazo) (modo, cuadro) como fiesta_larga_de, pero el final dura
+    lo que de verdad se vio (baile o ternura, PELICULA_FINAL_PARTE) y sin nada visto no hay final aparte: (None, None)
+    y la FIESTA acaba como todas, en su toma que se funde a negro."""
+    total_s = total_f / float(fps)
+    b = baile_visto_s(plan)
+    if b >= FIESTA_BAILE_POCO_S:
+        modo, largo = "baile", min(FIESTA_LARGA_S if b >= FIESTA_BAILE_MUCHO_S else FIESTA_CORTA_S, total_s / 4.0,
+                                    b * PELICULA_FINAL_PARTE)
+    else:
+        t = tierno_visto_s(plan)
+        if t < PELICULA_FINAL_MIN_S:
+            print("%s de baile y %s de besos, abrazos o risas en la fiesta: la película no lleva final aparte (acaba "
+                  "en una toma de la fiesta que se funde a negro)." % (_min_seg(b), _min_seg(t)))
+            return None, None
+        modo, largo = "tierno", min(FIESTA_CORTA_S, total_s / 6.0, t * PELICULA_FINAL_PARTE)
+    print("%s de baile en la fiesta: el final de la película (%s) es %s, desde el %s." % (
+        _min_seg(b), _min_seg(largo), "FIESTA, solo baile" if modo == "baile" else "tierno (besos, abrazos, risas)",
+        _min_seg(total_s - largo)))
+    return modo, total_f - int(largo * fps)
 
 
 def fiesta_final(piezas, z0, fiesta_f, fps, plan, modo):
@@ -6395,6 +6526,7 @@ def sostener_drop(zonas, plan, fps, subidas, compases):
             delta = int(S - pos[k])
             if _fijo(A) or _fijo(B) or abs(delta) > DROP_MOVER * c_len:
                 break
+            cambio = delta != 0
             if delta > 0:                        # el corte va más tarde: A sigue en su toma, B empieza más tarde
                 if B["dur_f"] - delta < max(int(1.0 * fps), B["dur_f"] // 2) or \
                         not _alargar_en_su_toma(plan, A, delta, fps):
@@ -6422,7 +6554,8 @@ def sostener_drop(zonas, plan, fps, subidas, compases):
                 _quitar_uso(plan, Q, fps)
                 del ps[k - 2]
                 k -= 1
-            hechos += 1
+                cambio = True
+            hechos += 1 if cambio else 0         # la que ya caía en un corte y sin cortes antes no cuenta
             break
     return hechos
 
@@ -8220,7 +8353,7 @@ VOZ_COLA_EXTRA_S = 0.15
 
 def _cola_voz(sufijo, fps):
     """Segundos que se dejan despues de la ultima palabra: el fundido de salida de la voz y un poco mas."""
-    fo = (VOZ_FUNDIDOS_LARGO if sufijo in ("15min", "30min") else VOZ_FUNDIDOS)[1]
+    fo = (VOZ_FUNDIDOS_LARGO if sufijo in ("15min", "30min", PELICULA) else VOZ_FUNDIDOS)[1]
     return fo / float(fps or 24) + VOZ_COLA_EXTRA_S
 
 
@@ -8911,6 +9044,8 @@ def _partir_habla(v, piezas, z0, j, plan, fps):
             nueva = plan._pieza(b, tb, d2)
             nueva.update({"sincro": True, "multicam": True, "reaccion": True})
             break
+    if nueva is None and plan.sin_fotos():               # (mejora 2001) la película: sin fotos, el plano sigue entero
+        return False
     if nueva is None:                                     # una foto de ese momento, la mas cercana en el tiempo
         try:
             hora = _hora(c, t_c)
@@ -11345,6 +11480,8 @@ def main():
     for ver in VERSIONES:
         if SOLO and ver["sufijo"] not in SOLO:
             continue
+        if ver["sufijo"] == PELICULA and (not SOLO or VERTICAL or not _mejora(2001)):
+            continue                             # (mejora 2001) la película solo si se pide, y en horizontal
         if VERTICAL and util_v < ver["seg"] * VERTICAL_MATERIAL_MIN:
             aviso("%s no se arma: hay %s de video que sirve en 9:16 y hacen falta al menos %s." % (
                 etiqueta(ver), _min_seg(util_v), _min_seg(ver["seg"] * VERTICAL_MATERIAL_MIN)))
@@ -11426,13 +11563,19 @@ def main():
                     if n_t in capacidad:
                         capacidad[n_t] = min(capacidad[n_t], l_t)
                         bruto[n_t] = min(bruto.get(n_t, l_t), l_t)
+            es_peli = ver["sufijo"] == PELICULA
+            if es_peli:                          # (mejora 2001) la película: la línea de 15 o 30 min que la contiene
+                ver, tpl_p = pelicula_base(ver, tls)
+                tpl = tpl_p or tpl
+                total_f = int(ver["seg"] * fps)
             if plan.es_largo():                  # (3-dic) el final: la fiesta (baile) o tierno, con su musica
                 try:
-                    modo_f, fiesta_f = fiesta_larga_de(plan, total_f, fps)
-                    ver = dict(ver, fiesta_f=fiesta_f, fiesta_modo=modo_f)
+                    modo_f, fiesta_f = (pelicula_final if es_peli else fiesta_larga_de)(plan, total_f, fps)
+                    if modo_f:
+                        ver = dict(ver, fiesta_f=fiesta_f, fiesta_modo=modo_f)
                 except Exception as ex:
                     aviso("%s: no se pudo medir el baile (%s)" % (ver["sufijo"], ex))
-            if ritmo:
+            if ritmo and not es_peli:            # (la película: sus golpes, con la canción de cada capítulo, abajo)
                 try:
                     # (17-nov) con musica propia el ritmo es el de ESA musica, no el de la cancion de la plantilla
                     fin_v = total_f if ver.get("seg_plantilla") else None
@@ -11442,7 +11585,8 @@ def main():
                     aviso("%s: no se pudo leer el ritmo (%s)" % (ver["sufijo"], ex))
                 if golpes:                       # (15-dic, mejora 335) los compases, para marcarlos en la línea
                     ver = dict(ver, compases_f=list(ritmo.ULTIMO.get("compases") or []))
-            zonas_t = zonas_de(tpl.GetMarkers() or {}, total_f, intro_f_v, fps)
+            zonas_t = zonas_de((pelicula_marcas(tls, total_f, fps) if es_peli else None) or tpl.GetMarkers() or {},
+                               total_f, intro_f_v, fps)
             if aco and aco.get("zonas"):         # (7-dic) acortado: cada capítulo con lo que su video aguantó (no se
                 zonas_t = zonas_seguidas(aco["zonas"], intro_f_v, total_f)  # come el final, la fiesta)
             # (6-dic) en 1 y 3 min el resumen gasta los usos de las tomas: lo que se lleva no cuenta para el capitulo
@@ -11459,7 +11603,17 @@ def main():
                         n_a, a0, _ = zonas_v[k_f - 1]
                         zonas_v[k_f - 1] = (n_a, a0, ver["fiesta_f"])
                         zonas_v[k_f] = ("FIESTA", ver["fiesta_f"], zonas_v[k_f][2])
-            if ver["seg"] > 90 and ritmo and ritmo.ULTIMO.get("compases"):
+            if es_peli:                          # (mejora 2001) una canción por capítulo: la música sigue a la historia
+                try:
+                    ver = dict(ver, musica_capitulos=musica_capitulos(zonas_v, ver, tls, fps))
+                    if ritmo:
+                        golpes = ritmo.golpes(tpl, fps, BASE, log=print, tramos=_modulo("musica_propia").tramos_capitulos(
+                            ver["musica_capitulos"], fps, TIPO_EVENTO))
+                        if golpes:
+                            ver = dict(ver, compases_f=list(ritmo.ULTIMO.get("compases") or []))
+                except Exception as ex:
+                    aviso("%s: no se pudo poner una canción por capítulo (%s)" % (ver["sufijo"], ex))
+            elif ver["seg"] > 90 and ritmo and ritmo.ULTIMO.get("compases"):
                 try:                             # (8-dic, mejora 38) los capitulos movidos, en una frase musical
                     zonas_v, n_fr = zonas_al_compas(zonas_v, zonas_t, ritmo.ULTIMO["compases"], fps,
                                                            (ver.get("fiesta_f"),))
@@ -11485,6 +11639,9 @@ def main():
                     # EN ORDEN: una parte de preparativos, otra de ceremonia y otra de fiesta (segun lo que haya de
                     # cada una), no «lo mejor de todo» junto (abria con el pastel y luego volvia al maquillaje)
                     con = [m for m in ZONAS if capacidad.get(m, 0) > 0]
+                    if es_peli:                  # (mejora 2001) el adelanto de la película gasta usos: solo de los
+                        sobra_c = [m for m in con if capacidad.get(m, 0) >= PELICULA_RESUMEN_DESDE_S * fps]
+                        con = sobra_c if len(sobra_c) >= 2 else con     # capítulos con video de sobra
                     if len(con) >= 2:
                         peso = RESUMEN_PESO
                         total_p = sum(peso[m] for m in con)
@@ -11499,8 +11656,8 @@ def main():
                             queda -= sum(p["dur_f"] for p in p_m)
                     else:
                         piezas, reusos = plan.zona(ZONAS, z1 - z0, ver["apertura"], rng, True, fundir=True)
-                    if ver["seg"] > 180:
-                        plan.usados = reservados
+                    if ver["seg"] > 180 and not es_peli:   # (mejora 2001) en la película el adelanto SÍ gasta sus
+                        plan.usados = reservados             # usos: cada toma, 2 veces en todo el video
                         # (1.8.7) el resumen es un ADELANTO de lo que luego se cuenta completo: sus planos no gastan
                         # los 2 usos de cada toma (con ellos el de 30 min se quedaba sin video para los capitulos)
                         plan.usos, plan.escenas = usos_antes
@@ -11549,7 +11706,7 @@ def main():
                     # (1.9.28, VISTO en el de 30 min de la boda 14-nov: el resumen del principio con el vestido colgado y
                     # las sillas vacias una y otra vez) tambien en el resumen de los largos: lo que use se devuelve al
                     # terminarlo (usados, usos y fotos_usadas vuelven a como estaban), asi que no falta luego
-                    resumen_largo = nombre == "APERTURA" and ver["seg"] > 180
+                    resumen_largo = nombre == "APERTURA" and ver["seg"] > 180 and not es_peli
                     if resumen_largo:            # lo que cambie aqui no se gasta: se devuelve como en el resumen
                         guardado = ({k: list(v) for k, v in plan.usados.items()}, dict(plan.usos), list(plan.escenas),
                                     set(plan.fotos_usadas))
@@ -12050,7 +12207,8 @@ def main():
                 or mp.AddSubFolder(mus, "MUSICA PROPIA")
             info_musica = _modulo("musica_propia").aplicar(tl, mp, propia, fps, TIPO_EVENTO, print,
                                                            int(ver["seg"] * fps) if ver.get("seg_plantilla") else None,
-                                                           seccion_musica(ver))
+                                                           seccion_musica(ver),
+                                                           capitulos=ver.get("musica_capitulos"))   # (mejora 2001)
         except Exception as ex:
             info_musica = 0
             aviso("Música propia: no se pudo cambiar (%s); queda la de la plantilla." % ex)
@@ -12628,6 +12786,16 @@ def main():
     pm.SaveProject()
 
 
+def _medidas_pelicula():
+    """(mejora 2001) La película lleva las medidas por versión del de 15 min (lentos, voces, momentos en vivo, mensajes,
+    rampas, separación de textos...) salvo las que tenga propias; BLOQUE_FOTOS no: va sin fotos."""
+    for d in (RAMPAS_POR_VERSION, LENTOS, LENTO_NATURAL, VOCES, VOZ_DEFECTO, VOZ_LARGO, SUJETO_MAX, AMBIENTES, EN_VIVO,
+              EN_VIVO_MUDA, MENSAJES, LOOK_REC709, VOZ_MINIMO, SEPARACION_TEXTOS_S):
+        if PELICULA_COMO in d:
+            d.setdefault(PELICULA, d[PELICULA_COMO])
+
+
+_medidas_pelicula()
 if not globals().get("SOLO_DEFINIR"):     # (18-nov) receta.tramos_fuera usa las cuentas (Planificador.vista) sin armar nada
     if not DRY_RUN:
         import threading as _th_fases

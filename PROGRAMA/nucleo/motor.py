@@ -186,13 +186,27 @@ def _abrir_proyecto_evento(pm, log):
     return p
 VERSIONES = ["1min", "3min", "15min", "30min"]
 SEGUNDOS = {"1min": 60, "3min": 180, "15min": 900, "30min": 1800}      # lo que dura cada version
+# (15-dic, mejora 2001) la PELÍCULA (Horizontal 5, automaticas.LARGAS «TRAILER PLANTILLA 8»): otra versión del video
+# largo (build_trailers «pelicula»: dura lo que dé el material, 10-20 min; aquí, lo más). Solo sale si su plantilla
+# está marcada en Tráilers › 15-30 min; no va en VERSIONES (la ventana no la ofrece como duración suelta)
+PELICULA = "pelicula"
+SEGUNDOS[PELICULA] = 1200
+
+
+def versiones_largas():
+    """Las versiones que piden las plantillas LARGAS además de VERSIONES: la película, con la mejora 2001."""
+    try:
+        import mejoras
+        return [PELICULA] if mejoras.activa(2001) else []
+    except Exception:
+        return [PELICULA]
 ETIQUETA_VERTICAL = "VERTICAL"      # las lineas del formato vertical: «XV 2026-11-08 - VERTICAL 1min»
 # (1.9.1) el formato vertical usa tambien lo horizontal, recortado a lo importante (build_trailers.HORIZONTAL_EN_VERTICAL)
 SIN_VERTICALES = ("El formato vertical no tiene video suficiente en el material para esa duración. Suelta más "
                   "videos o arma una duración más corta.")
 # Voz original (pastor, brindis, discursos) sobre la musica: como viene cada version en Ajustes. En la de 30 min va
 # siempre y no se pregunta (igual que VOZ_DEFECTO / VOZ_SIEMPRE de build_trailers.py).
-VOZ_DEFECTO = {"1min": False, "3min": False, "15min": True, "30min": True}    # (18-nov) la de 30 tambien se puede apagar
+VOZ_DEFECTO = {"1min": False, "3min": False, "15min": True, "30min": True, "pelicula": True}    # (18-nov) la de 30 tambien se puede apagar
 CARPETAS = am.CARPETAS          # {"foto": .../1 MATERIAL/FOTOS, "video": .../VIDEOS, "dron": .../DRON}
 ESPERA_ESTABLE = 30             # segundos sin cambios antes de armar (copia terminada)
 ESTADO = rutas.ESTADO
@@ -729,6 +743,14 @@ def _puntaje_corto(ruta, dur, log):
             pass
 
 
+def _mejora_hoja_gpu():
+    try:
+        import mejoras
+        return mejoras.activa(1329)
+    except Exception:
+        return True
+
+
 def hojas_de_contacto(evento, videos, log=print):
     """(1.9.34, propuesta 10 elegida: «hoja de contacto automática») Al terminar, de cada video largo una hoja con un
     cuadro cada pocos segundos (EVENTO TERMINADO - <evento>/HOJAS DE CONTACTO/<video>.jpg): se revisa en un minuto sin ver
@@ -741,9 +763,19 @@ def hojas_de_contacto(evento, videos, log=print):
 
     def una(ruta):
         try:
-            d = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
-                               capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
-            dur = float((d.stdout or "0").strip() or 0)
+            sw = None
+            if _mejora_hoja_gpu():
+                d = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=pix_fmt:format=duration", "-of", "json", ruta], capture_output=True, text=True,
+                                   errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
+                j = json.loads(d.stdout or "{}")
+                dur = float((j.get("format") or {}).get("duration") or 0)
+                fmt = ((j.get("streams") or [{}])[0] or {}).get("pix_fmt") or ""
+                sw = {"yuv420p10le": "p010le", "yuv420p": "nv12", "yuvj420p": "nv12"}.get(fmt) if os.name == "nt" else None
+            else:
+                d = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
+                                   capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
+                dur = float((d.stdout or "0").strip() or 0)
             if dur < HOJA_DESDE_S:
                 _puntaje_corto(ruta, dur, log)
                 return False
@@ -756,13 +788,20 @@ def hojas_de_contacto(evento, videos, log=print):
             # (4-dic, MEDIDO con los dos videos largos de una boda: con el procesador 56 s; por la tarjeta 10 s y dos a
             # la vez 6 s, la hoja idéntica píxel a píxel) los cuadros clave por la tarjeta (-hwaccel auto) y, si no
             # puede, con el procesador como antes
-            for acel in (["-hwaccel", "auto"], []):
+            lecturas = [(["-hwaccel", "auto"], filtro), ([], filtro)]
+            if sw:
+                # (15-dic, mejora 1329) los cuadros clave quedan en la tarjeta y fps elige ANTES de bajarlos: bajan solo
+                # los de la hoja. MEDIDO: 13 min 3,6-4,3 s -> 2,8-2,9; 26 min 6,7-7,2 -> 4,9-5,3; la hoja idéntica
+                # byte a byte (mismo md5). Sin NVIDIA falla al momento y sigue como antes
+                lecturas.insert(0, (["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"],
+                                    filtro.replace(",scale=320:-2,", ",hwdownload,format=%s,scale=320:-2," % sw, 1)))
+            for acel, vf in lecturas:
                 try:
                     os.remove(salida)
                 except OSError:
                     pass
                 r = subprocess.run(["ffmpeg", "-v", "error", "-y"] + acel + ["-skip_frame", "nokey", "-i", ruta, "-vf",
-                                    filtro, "-frames:v", "1", "-q:v", "4", salida],
+                                    vf, "-frames:v", "1", "-q:v", "4", salida],
                                    capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
                 if r.returncode == 0 and os.path.isfile(salida) and os.path.getsize(salida) > 0:
                     _decir_puntaje(ruta, puntaje_hoja(salida, 320), log)
@@ -835,7 +874,7 @@ class SinDormir:
 # DaVinci (sin la referencia) va como los demas, ~185 MB/min. Vertical 9:16: los mismos pixeles, lo mismo. En 4K
 # (80 000 kb/s) MEDIDO x3,16 (16 s de dron 4K y la 069: 26,7 -> 84,4 Mb/s). Antes: 0,1/0,25/1,1/2,2 GB (~71 MB/min,
 # de cuando DaVinci sacaba ~9,6 Mb/s) y x2,5 en 4K: el chequeo de espacio se quedaba corto.
-GB_POR_VERSION = {"1min": 0.181, "3min": 0.338, "15min": 2.77, "30min": 5.53}
+GB_POR_VERSION = {"1min": 0.181, "3min": 0.338, "15min": 2.77, "30min": 5.53, "pelicula": 3.7}   # la película: 20 min
 GB_3MIN_PLANTILLA = 0.555
 FACTOR_4K = 3.2
 
@@ -1265,6 +1304,8 @@ def renombrar_material(analisis, log=print):
     dentro de su tipo: «VIDEO HORIZONTAL 001 (CEREMONIA).MP4», «VIDEO VERTICAL 004 (FIESTA).MOV», «DRON 001 (FIESTA).MP4»,
     «FOTO 003 (MAQUILLAJE).JPG». Lo ya medido sigue valiendo (am.renombrar_cache) y los nombres de antes quedan en
     datos/analisis/nombres.json, para poder deshacerlo. Devuelve [(ruta_vieja, ruta_nueva)]."""
+    if os.environ.get("TRAILER_NO_ESCRIBIR_MATERIAL") == "1":   # (15-dic) las pruebas no tocan el material
+        return []
     if leer_estado().get("sin_renombrar"):     # la persona restauro los nombres originales: no se vuelve a renombrar
         return []
     items = [i for i in analisis.get("items") or [] if _de_carpetas_evento(i["ruta"]) and os.path.exists(i["ruta"])]
@@ -3703,7 +3744,7 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
     # (23-nov, MEDIDO: boda de JUTIAPA, 57 videos de GoPro 5,3K, DaVinci ya abierto) el primer video que se arma carga
     # con el media pool y la escucha de DaVinci (ARMADO_PRIMERO). 1 + 3 min = 265 s (185 + 74); 15 + 30 min = 425 s
     # (231 + 167). Con estas cuentas: 277 y 422
-    armado = {"1min": 80, "3min": 75, "15min": 130, "30min": 170}
+    armado = {"1min": 80, "3min": 75, "15min": 130, "30min": 170, "pelicula": 150}
     p["armar"] = (ARMADO_PRIMERO if versiones or verticales else 0) + sum(armado.get(v, 60) for v in versiones) \
         + 35 * len(verticales) + n_videos * 0.3 + 26 * max(0, int(plantillas or 0))
     p["render"] = p["master"] = p["revisar"] = 0.0
@@ -4551,21 +4592,50 @@ def _nombre_evento(evento, previo, analisis, tipo_evento):
     return ev
 
 
+def _mejora_mp4_paralelo():
+    try:
+        import mejoras
+        return mejoras.activa(1325)
+    except Exception:
+        return True
+
+
 def plantillas_a_mp4(videos, log=print):
     """(19-nov, la persona: «entrégame las 4 plantillas en MP4») Los videos de plantilla («PLANTILLA 1 VERTICAL - ...») pasan
     de .mov a .mp4 SIN volver a comprimir (solo video y audio: la pista de codigo de tiempo de DaVinci no entra en MP4 y
     con ella salia un archivo vacio). Devuelve la lista con las rutas nuevas."""
     import subprocess
     out = []
+
+    def _a_mp4(r):
+        return subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", r, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
+                               "-tag:v", "hvc1", "-movflags", "+faststart", os.path.splitext(r)[0] + ".nuevo.mp4"],
+                              capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+
+    def _es(n, ok, r):
+        return ok and r and r.lower().endswith(".mov") and (rutas.es_plantilla(n) or rutas.es_video_plantilla(r))  # 1.9.41
+    previas = {}
+    cuales = list(dict.fromkeys(r for n, ok, r in videos if _es(n, ok, r)))
+    if len(cuales) > 1 and _mejora_mp4_paralelo():
+        # (15-dic, mejora 1325) las copias a MP4 de todas las plantillas a la vez (3 como mucho), antes de una en una;
+        # lo demás (cambiar el nombre, avisar) sigue en orden. MEDIDO con 4 plantillas de 3 min (539 MB): 4,8-5,0 s ->
+        # 2,4 s, los mismos MP4 (md5)
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _una(r):
+            try:
+                return _a_mp4(r)
+            except Exception:
+                return None                      # se repite abajo como antes (y falla como antes)
+        with ThreadPoolExecutor(min(3, len(cuales))) as ex:
+            previas = dict(zip(cuales, ex.map(_una, cuales)))
     for n, ok, r in videos:
-        if ok and r and r.lower().endswith(".mov") and (rutas.es_plantilla(n) or rutas.es_video_plantilla(r)):   # 1.9.41
+        if _es(n, ok, r):
             mp4 = os.path.splitext(r)[0] + ".mp4"
             # (19-nov, visto) al rearmar, el MP4 de antes podia estar abierto (reproductor, revision): se escribe
             # aparte y se cambia al final, con reintentos
             tmp = os.path.splitext(r)[0] + ".nuevo.mp4"
-            p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", r, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
-                                "-tag:v", "hvc1", "-movflags", "+faststart", tmp], capture_output=True, timeout=600,
-                               creationflags=rutas.SIN_VENTANA)
+            p = previas.pop(r, None) or _a_mp4(r)
             listo = p.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 1024 * 1024
             for _i in range(10 if listo else 0):
                 try:
@@ -4694,7 +4764,7 @@ def plantillas_de_motor(est_=None):
         import automaticas
         for n in est_.get("plantillas_largas") or []:
             v = automaticas.version_larga(n)
-            if v in VERSIONES:
+            if v in VERSIONES or v in versiones_largas():
                 out[n] = v
     except Exception:
         pass
@@ -4704,7 +4774,7 @@ def plantillas_de_motor(est_=None):
 def versiones_de_plantilla(est_=None):
     """Las versiones del video largo que piden las plantillas LARGAS marcadas, en su orden («15min», «30min»)."""
     pedidas = set(plantillas_de_motor(est_).values())
-    return [v for v in VERSIONES if v in pedidas]
+    return [v for v in VERSIONES + versiones_largas() if v in pedidas]
 
 
 def plantilla2_extra(est=None):
@@ -5267,14 +5337,21 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     # del video largo del programa (aunque «Automático» esté apagado o no lleve esa duración) y SIEMPRE con la voz
     de_motor = plantillas_de_motor()
     if de_motor:
-        largas_v = [v for v in VERSIONES if v in set(de_motor.values())]
+        todas_v = VERSIONES + versiones_largas()
+        largas_v = [v for v in todas_v if v in set(de_motor.values())]
         if not horizontal:
             horizontal, op["solo"] = True, list(largas_v)
         elif op.get("solo"):
-            op["solo"] = [v for v in VERSIONES if v in set(op["solo"]) | set(largas_v)]
+            op["solo"] = [v for v in todas_v if v in set(op["solo"]) | set(largas_v)]
+        elif PELICULA in largas_v:               # (mejora 2001) «todas» (solo = None) no lleva la película: se pide
+            op["solo"] = list(VERSIONES) + [PELICULA]
         if isinstance(op.get("voz"), dict):
             op["voz"] = dict(op["voz"], **{v: True for v in largas_v})
         for n in sorted(de_motor):
+            if de_motor[n] == PELICULA:
+                log("«%s» = la película del programa: dura lo que dé el material (10-20 min), una canción por "
+                    "capítulo, los momentos en vivo con su voz y ninguna foto después de la intro." % titulo_plantilla(n))
+                continue
             log("«%s» = el video de %s min del programa: momentos en vivo completos con su voz original, piano y "
                 "luego la música de fiesta." % (titulo_plantilla(n), de_motor[n].replace("min", "")))
     if horizontal and not trailer_2 and not tres_min and plantilla2_extra():
