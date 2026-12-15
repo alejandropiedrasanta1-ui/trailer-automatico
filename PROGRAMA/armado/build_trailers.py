@@ -2865,7 +2865,7 @@ class Planificador:
                     if e_m is not None:
                         energia[id(p)] = e_m
                     pos += p["dur_f"]
-        cand, con_ella, con_habla = [], [], 0
+        cand, con_ella, con_habla, agrandadas = [], [], 0, 0
         natural_viejo = natural                  # (mejora 1699) lo que dejaba el bucle de abajo en `natural`
         for nombre, _, _, piezas in zonas:
             for p in piezas:
@@ -2891,6 +2891,9 @@ class Planificador:
                     con_habla += 1               # (mejora 1667 de las 1000) quien habla, nunca en lento: boca de goma
                     continue
                 if nombre in ("IGLESIA", "FIESTA", "APERTURA") and l >= LENTO_MIN_S and firme:
+                    if not es_natural and _agrandada(v) > LENTO_AGRANDADA_MAX and _mejora(1676):
+                        agrandadas += 1          # (mejora 1676 de las 1000) lento inventado + agrandado: se ensucia
+                        continue
                     if e >= UMBRAL_LENTO_MIN:
                         cand.append((e, nombre, p))
                     elif v.get("prota"):         # sin emocion en el audio, pero sale la persona festejada
@@ -2966,6 +2969,9 @@ class Planificador:
         if con_habla:
             print("  %d plano%s con alguien hablando no van en cámara lenta (mejora 1667)." % (
                 con_habla, "" if con_habla == 1 else "s"))
+        if agrandadas:
+            print("  %d plano%s agrandado%s en el 9:16 sin cámara lenta inventada (mejora 1676): solo lento natural." % (
+                agrandadas, "" if agrandadas == 1 else "s", "" if agrandadas == 1 else "s"))
         for _, _, _, piezas in zonas:
             for p in piezas:
                 if p["tipo"] == "foto" or p["tipo"] == "dron":
@@ -6199,6 +6205,325 @@ def _apartar_de_final(out, q):
     return True
 
 
+# (16-dic, mejoras 1641, 1644 y 1613 de las 1000, «el oficio del editor») el final desacelera, cada capítulo tiene
+# entrada y un paso del día no se corta antes de su remate. Solo se quitan o se corren cortes: los que quedan siguen en
+# su golpe, y ningún plano pide un trozo de su toma que sea malo o que ya use otro plano
+RITARDANDO_S = ((60, 5.0), (180, 8.0))       # (seg del video, segundos antes del plano final); más largos: 10 s
+RITARDANDO_RAZON = 0.85                      # un plano que dura menos que esto por el de antes acelera
+RITARDANDO_MAX_S = ((60, 3.0), (180, 4.5))   # el plano que se alarga no pasa de esto (más largos: 10 s)
+RITARDANDO_QUEDAN = 3                        # el capítulo conserva al menos 3 planos además del final
+ENTRADA_MIN_S = ((60, 1.5), (180, 2.5))      # el primer plano de un capítulo sin compases medidos; más largos: 4 s
+ENTRADA_COMPASES = ((180, 1),)               # con compases medidos: 1 en 1 y 3 min; 2 en 15/30
+ENTRADA_MAX_X = 2.5                          # al juntar el segundo plano, el primero no pasa de esto × el mínimo
+REMATE_S = 1.0                               # (1613) lo que se ve del paso después de la última vez que CLIP lo vio
+REMATE_JUNTOS_S = 2.5                        # dos vistas del mismo paso a menos de esto son la misma acción
+REMATE_MOVER_MAX_S = 3.0                     # el plano se corre como mucho esto en su toma (no cambia de momento)
+REMATE_PLANO_MIN_S = 2.0                     # un plano de ráfaga (más corto) no cuenta una acción: no se corre
+ACCIONES_REMATE = {"IGLESIA": ("anillos", "arras", "lazo", "beso", "firma"),
+                   "FIESTA": ("ramo", "pastel", "brindis", "liga", "beso", "velas")}
+FIJAS_RITMO = ("sincro", "habla", "en_vivo", "multicam", "rampa", "cortes_vivo", "reaccion", "cobertura", "bloque_clave",
+               "dron_clave", "intro", "ini_exacto")
+
+
+def _por_largo(tabla, seg, resto):
+    for tope, x in tabla:
+        if seg <= tope:
+            return x
+    return resto
+
+
+def _fuente(p, fps):
+    """(a, b) de la toma que enseña el plano p, con su velocidad."""
+    a = float(p.get("ini") or 0.0)
+    return a, a + p["dur_f"] / float(fps) * float(p.get("vel") or 1.0)
+
+
+def _es_propio(w, pa, pb):
+    return min(w[1], pb) - max(w[0], pa) > 0.5 * max(1e-6, min(w[1] - w[0], pb - pa))
+
+
+def _tramo_libre(plan, p, a, b, fps):
+    """[a, b] de la toma del plano p es bueno (utiles) y no lo usa OTRO plano (el uso del propio p no cuenta)."""
+    it = p.get("item") or {}
+    if p.get("tipo") == "foto" or not it.get("ruta"):
+        return False
+    if a < 0.0 or b > float(it.get("dur") or 0.0) - 0.15:
+        return False
+    pa, pb = _fuente(p, fps)
+    otros = [w for w in plan.usados.get(it["ruta"], []) if not _es_propio(w, pa, pb)]
+    return any(x0 <= a + 1e-6 and b <= x1 + 1e-6 for x0, x1 in restar(plan.utiles(it), otros))
+
+
+def _mover_uso(plan, p, a, b, fps):
+    """El tramo que usa el plano p pasa a ser [a, b] (plan.usados al día; p['ini'] lo cambia quien llama)."""
+    r = (p.get("item") or {}).get("ruta")
+    if p.get("tipo") == "foto" or not r:
+        return
+    pa, pb = _fuente(p, fps)
+    us = plan.usados.setdefault(r, [])
+    k = next((k for k, w in enumerate(us) if _es_propio(w, pa, pb)), None)
+    if k is not None:
+        us.pop(k)
+    us.append((a, b))
+
+
+def _quitar_uso(plan, p, fps):
+    """El plano p ya no va: su toma recupera ese uso y esos segundos."""
+    r = (p.get("item") or {}).get("ruta")
+    if p.get("tipo") == "foto" or not r:
+        return
+    pa, pb = _fuente(p, fps)
+    us = plan.usados.get(r) or []
+    k = next((k for k, w in enumerate(us) if _es_propio(w, pa, pb)), None)
+    if k is not None:
+        us.pop(k)
+        if plan.usos.get(r, 0) > 0:
+            plan.usos[r] -= 1
+
+
+def _alargar_en_su_toma(plan, p, mas_f, fps):
+    """El plano p dura mas_f cuadros más siguiendo en su toma (hacia delante o, si no, empezando antes). True si pudo."""
+    if p.get("tipo") == "foto" or any(p.get(c) for c in FIJAS_RITMO):
+        return False
+    a, b = _fuente(p, fps)
+    extra = mas_f / float(fps) * float(p.get("vel") or 1.0)
+    # el tramo nuevo contiene al de antes: primero sigue hacia delante, luego empieza cada vez un poco antes
+    pasos = max(1, int(math.ceil(extra / 0.25)))
+    for na in [a] + [a - extra * j / float(pasos) for j in range(1, pasos + 1)]:
+        nb = na + (b - a) + extra
+        if _tramo_libre(plan, p, na, nb, fps):
+            _mover_uso(plan, p, na, nb, fps)
+            p["ini"] = round(na, 3)
+            p["dur_f"] += mas_f
+            return True
+    return False
+
+
+def _es_final(p):
+    return bool(p.get("heroe") or p.get("toma_final") or p.get("final"))
+
+
+def _juntarian_iguales(plan, a, b):
+    """Quitar el plano de en medio dejaría juntos a y b, que son la misma toma o se ven como el mismo plano."""
+    if a.get("tipo") == "foto" or b.get("tipo") == "foto":
+        return a.get("item") is b.get("item")
+    try:
+        return Planificador._parecidas(a, b) or plan.se_ven_iguales(a, b)
+    except Exception:
+        return a.get("item") is b.get("item")
+
+
+def ritardando(piezas, plan, fps, seg):
+    """(16-dic, mejora 1641 de las 1000: «el final desacelera») En los últimos RITARDANDO_S antes del plano final
+    ningún plano dura menos que el de antes: el que acelera se junta con el de antes (que sigue en su toma) o con el de
+    después (que empieza antes en la suya, también la toma final). Se quita un corte; los demás siguen en su golpe.
+    Devuelve cuántos cortes quitó."""
+    if len(piezas) < 3 or not _es_final(piezas[-1]):
+        return 0
+    ventana = int(_por_largo(RITARDANDO_S, seg, 10.0) * fps)
+    quitados, probados = 0, set()
+    while True:
+        desde = sum(p["dur_f"] for p in piezas[:-1]) - ventana
+        pos, cand = 0, []
+        for k, p in enumerate(piezas[:-1]):
+            if k > 0 and pos + p["dur_f"] > desde and id(p) not in probados and p.get("tipo") != "foto" \
+                    and p["dur_f"] < piezas[k - 1]["dur_f"] * RITARDANDO_RAZON:
+                cand.append(k)
+            pos += p["dur_f"]
+        if not cand:
+            return quitados
+        k = min(cand, key=lambda i: piezas[i]["dur_f"])
+        p = piezas[k]
+        probados.add(id(p))
+        # (VISTO en el de 3 min: la fiesta quedaba en 2 planos y un cartel de decoración de 6,3 s) el capítulo no se
+        # queda sin planos, no se pierde un paso del día que solo ese plano muestra y no se alarga decoración
+        if len(piezas) - 1 <= RITARDANDO_QUEDAN or any(p.get(c) for c in FIJAS_RITMO) or \
+                _juntarian_iguales(plan, piezas[k - 1], piezas[k + 1]) or _paso_unico(plan, piezas, k, fps):
+            continue
+        for q in (piezas[k - 1], piezas[k + 1]):
+            if q.get("item") is p.get("item") and q.get("tipo") != "foto":
+                continue                         # sería otro trozo de la misma toma: no se junta
+            if q["dur_f"] + p["dur_f"] > _por_largo(RITARDANDO_MAX_S, seg, 10.0) * fps and not _es_final(q):
+                continue
+            if _es_decoracion(q.get("item") or {}):
+                continue
+            if _alargar_en_su_toma(plan, q, p["dur_f"], fps):
+                _quitar_uso(plan, p, fps)
+                del piezas[k]
+                quitados += 1
+                break
+
+
+def _paso_unico(plan, piezas, k, fps):
+    """True si el plano k muestra un paso del día (CLIP seguro) que ningún otro plano del capítulo muestra."""
+    def pasos(p):
+        it = p.get("item") or {}
+        if p.get("tipo") == "foto" or not it.get("ruta"):
+            return set()
+        a, b = _fuente(p, fps)
+        try:
+            return {c for t, c in plan._claves_seguras(it) if a <= t <= b}
+        except Exception:
+            return set()
+    suyos = pasos(piezas[k])
+    if not suyos:
+        return False
+    otros = set()
+    for j, q in enumerate(piezas):
+        if j != k:
+            otros |= pasos(q)
+    return bool(suyos - otros)
+
+
+def entrada_de_capitulo(piezas, plan, fps, seg, z0, z1, golpes=None, compases=()):
+    """(16-dic, mejora 1644 de las 1000: «el primer plano de cada capítulo, dos compases como mínimo») Ningún capítulo
+    abre con un plano de un golpe: el primero dura al menos 1 compás en 1 y 3 min y 2 en 15/30 (sin compases medidos,
+    ENTRADA_MIN_S). El corte se corre al primer golpe desde ahí (el segundo plano empieza más tarde en su toma) o, si el
+    segundo plano es corto, el primero lo absorbe. True si cambió."""
+    if len(piezas) < 3:
+        return False
+    p, q = piezas[0], piezas[1]
+    if p.get("tipo") == "foto" or q.get("tipo") == "foto" or _es_final(q) or \
+            any(p.get(c) or q.get(c) for c in FIJAS_RITMO):
+        return False
+    minimo = int(_por_largo(ENTRADA_MIN_S, seg, 4.0) * fps)
+    cs = sorted(c for c in (compases or ()) if z0 <= c <= z1)
+    if len(cs) >= 3:
+        pasos = sorted(b - a for a, b in zip(cs, cs[1:]))
+        minimo = int(pasos[len(pasos) // 2] * _por_largo(ENTRADA_COMPASES, seg, 2) * 0.9)
+    if p["dur_f"] >= minimo:
+        return False
+    corte = z0 + minimo
+    g = next((g for g in (golpes or ()) if corte <= g < z0 + p["dur_f"] + q["dur_f"]), None)
+    delta = (g if g is not None else corte) - (z0 + p["dur_f"])
+    if q["dur_f"] - delta >= max(int(1.0 * fps), q["dur_f"] // 2):
+        if _alargar_en_su_toma(plan, p, delta, fps):        # el segundo empieza más tarde en su toma
+            qa, qb = _fuente(q, fps)
+            nqa = qa + delta / float(fps) * float(q.get("vel") or 1.0)
+            _mover_uso(plan, q, nqa, qb, fps)
+            q["ini"] = round(nqa, 3)
+            q["dur_f"] -= delta
+            return True
+    if p["dur_f"] + q["dur_f"] <= ENTRADA_MAX_X * minimo and q.get("item") is not p.get("item") and \
+            not _juntarian_iguales(plan, p, piezas[2]) and not _paso_unico(plan, piezas, 1, fps):
+        d_q = q["dur_f"]
+        if _alargar_en_su_toma(plan, p, d_q, fps):
+            _quitar_uso(plan, q, fps)
+            del piezas[1]
+            return True
+    return False
+
+
+def _vistas_de(it, momento):
+    """[(segundo, paso)] de los pasos con remate (ACCIONES_REMATE de su momento) que CLIP vio en la toma."""
+    acc = ACCIONES_REMATE.get(momento) or ()
+    out = []
+    for c in (it.get("ia_tomas") or {}).get("clave") or []:
+        try:
+            t, k = float(c[0] or 0.0), str(c[1]).lower()
+        except (TypeError, ValueError, IndexError):
+            continue
+        if k in acc:
+            out.append((t, k))
+    return sorted(out)
+
+
+def con_remate(zonas, plan, fps):
+    """(16-dic, mejora 1613 de las 1000: «acciones con desenlace») Un plano que enseña un paso del día con remate (el
+    ramo, el pastel, el brindis, la liga, el beso, los anillos...) no se corta antes de que acabe: si CLIP lo sigue
+    viendo después del final del plano, el plano se corre en su toma (mismo largo, mismos cortes) hasta REMATE_S después
+    de la última vez que se ve, sin dejar fuera la vista que tenía. Devuelve cuántos planos corrió."""
+    n = 0
+    for nombre, _z0, _z1, piezas in zonas:
+        if nombre not in ZONAS:                  # el resumen del principio devuelve lo que usa: no se toca
+            continue
+        for p in piezas:
+            it = p.get("item") or {}
+            if p.get("tipo") == "foto" or not it.get("ruta") or _es_final(p) or any(p.get(c) for c in FIJAS_RITMO) \
+                    or p["dur_f"] < REMATE_PLANO_MIN_S * fps:
+                continue
+            vistas = _vistas_de(it, it.get("momento") or nombre)
+            if not vistas:
+                continue
+            a, b = _fuente(p, fps)
+            dentro = [(t, k) for t, k in vistas if a - 0.5 <= t <= b + 0.5]
+            if not dentro:
+                continue
+            t0, k0 = dentro[-1]
+            ultima = t0
+            for t, k in vistas:                  # la acción: las vistas seguidas del mismo paso
+                if k == k0 and t >= ultima and t - ultima <= REMATE_JUNTOS_S:
+                    ultima = t
+            mover = min(ultima + REMATE_S, float(it.get("dur") or 0.0) - 0.2, b + REMATE_MOVER_MAX_S) - b
+            # corrido, el plano sigue enseñando el paso (alguna vista dentro)
+            if mover <= 0.25 or not any(k == k0 and a + mover - 0.5 <= t <= b + mover + 0.5 for t, k in vistas) \
+                    or not _tramo_libre(plan, p, a + mover, b + mover, fps):
+                continue
+            _mover_uso(plan, p, a + mover, b + mover, fps)
+            p["ini"] = round(a + mover, 3)
+            n += 1
+    return n
+
+
+CIERRE_EMO = 0.5             # (mejora 1608) la emoción de cara (HSEmotion, ia_tomas) desde la que un capítulo cierra «en una mirada»
+CIERRE_MEJORA = 0.15         # lo que tiene que subir para correr el plano
+CIERRE_MOVER_S = 4.0         # el último plano se corre como mucho esto en su toma (mismo momento, mismo orden del día)
+CIERRE_PUNTAJE = 0.9         # y no baja de esta parte de su puntaje (nitidez, luz, lo que vio la IA)
+
+
+def _mirada_en(it, a, b):
+    """(mejora 1608) La emoción de cara más alta (0-1) que se ve en [a, b] de la toma, con gente en cuadro y un poco
+    más si es la festejada (ia_tomas: emo, gente y festejada cada `paso` s). None si no se sabe."""
+    t = it.get("ia_tomas") or {}
+    emo, paso = t.get("emo") or [], float(t.get("paso") or 0.0)
+    if not emo or paso <= 0:
+        return None
+    gente, fest = t.get("gente") or [], t.get("festejada") or []
+    mejor = 0.0
+    for i in range(max(0, int(math.ceil(a / paso))), min(len(emo), int(b / paso) + 1)):
+        e = emo[i] if isinstance(emo[i], (int, float)) else 0.0
+        g = gente[i] if i < len(gente) and isinstance(gente[i], (int, float)) else 1.0
+        f = fest[i] if i < len(fest) and isinstance(fest[i], (int, float)) else 0.0
+        if g >= 0.5:
+            mejor = max(mejor, e * (0.75 + 0.25 * f))
+    return mejor
+
+
+def cierre_en_mirada(zonas, plan, fps):
+    """(16-dic, mejora 1608 de las 1000: «cerrar cada capítulo en una mirada») El último plano de cada capítulo (no el
+    final del video) se corre en su toma, con su mismo largo y sus cortes, para que sus últimos 2 s enseñen la cara con
+    más emoción que haya cerca (una lágrima, una sonrisa) y no un plano de paso; sin salir del trozo bueno ni pisar otro
+    plano. Devuelve cuántos capítulos cambió."""
+    n = 0
+    for nombre, _z0, _z1, piezas in zonas:
+        if nombre not in ZONAS or not piezas:
+            continue
+        p = piezas[-1]
+        it = p.get("item") or {}
+        if p.get("tipo") != "video" or _es_final(p) or any(p.get(c) for c in FIJAS_RITMO):
+            continue
+        a, b = _fuente(p, fps)
+        ahora = _mirada_en(it, b - 2.0, b)
+        if ahora is None:
+            continue
+        largo = b - a
+        base = plan.puntaje(it, a, largo)
+        mejor = None
+        for k in range(1, int(CIERRE_MOVER_S / 0.5) + 1):
+            for d in (-0.5 * k, 0.5 * k):
+                na = a + d
+                m = _mirada_en(it, na + largo - 2.0, na + largo) or 0.0
+                if m < max(CIERRE_EMO, ahora + CIERRE_MEJORA) or (mejor and m <= mejor[0]):
+                    continue
+                if _tramo_libre(plan, p, na, na + largo, fps) and plan.puntaje(it, na, largo) >= CIERRE_PUNTAJE * base:
+                    mejor = (m, na)
+        if mejor:
+            _mover_uso(plan, p, mejor[1], mejor[1] + largo, fps)
+            p["ini"] = round(mejor[1], 3)
+            n += 1
+    return n
+
+
 def _toma_final(piezas, z0, final_f, z1, plan):
     """(2-dic) Desde final_f hasta z1 (el final del video) UNA sola toma entera de baile (o, si no hay, la mejor toma
     libre de la fiesta): los planos de antes se quedan hasta final_f y lo que pasaba de ahí sale."""
@@ -6364,6 +6689,12 @@ def apertura_con_gente(zonas, plan, fps):
         mom = p0.get("momento") or v0.get("momento")
         l = p0["dur_f"] / fps_f
         sig = ps[vids[1]].get("orden") if len(vids) > 1 else None
+        # (16-dic, VISTO en el de 15 min: «FALLA seguidas=1») la que entra no es la toma del plano de al lado ni se ve
+        # como él: quedaba un corte a la misma toma
+        todas = [q for _m, _a, _b, ps_v in zonas for q in ps_v]      # el vecino puede estar en el capítulo de al lado
+        k0 = next(i for i, q in enumerate(todas) if q is p0)
+        vecinos = [todas[j] for j in (k0 - 1, k0 + 1) if 0 <= j < len(todas) and todas[j].get("tipo") != "foto"]
+        rutas_vec = {(q.get("item") or {}).get("ruta") for q in vecinos}
         en_version = {}
         for _m, _a, _b, ps_v in zonas:
             for q in ps_v:
@@ -6374,7 +6705,7 @@ def apertura_con_gente(zonas, plan, fps):
         mejor = None
         for v in plan.vids:
             if v.get("tipo") != "video" or v["ruta"] == v0["ruta"] or _es_decoracion(v) or _es_posado(v) \
-                    or plan.usos.get(v["ruta"], 0) >= MAX_USOS_TOMA:
+                    or plan.usos.get(v["ruta"], 0) >= MAX_USOS_TOMA or v["ruta"] in rutas_vec:
                 continue
             for u0, u1 in restar(plan.utiles(v, [mom] if mom else None), en_version.get(v["ruta"], [])):
                 x = u0
@@ -6386,7 +6717,9 @@ def apertura_con_gente(zonas, plan, fps):
                         except Exception:
                             en_orden = True
                         clave = (en_orden, v["ruta"] not in en_version, round(sc + (0.1 if v.get("prota") else 0.0), 2))
-                        if mejor is None or clave > mejor[0]:
+                        if (mejor is None or clave > mejor[0]) and not any(
+                                _juntarian_iguales(plan, plan._pieza(v, x, p0["dur_f"], marcar=False), q)
+                                for q in vecinos):
                             mejor = (clave, v, x)
                     x += 0.5
         if mejor is None:
@@ -7032,6 +7365,19 @@ def poner_rapido(x, p):
         except Exception:
             pass
     return ok
+
+
+LENTO_AGRANDADA_MAX = 1.25    # (mejora 1676) agrandada más que esto en la línea, la toma no va en lento inventado
+
+
+def _agrandada(v):
+    """(16-dic, mejora 1676 de las 1000: «el lento no se suma al zoom digital») Cuánto se agranda la toma en la línea:
+    en el 9:16, una horizontal (no el dron) llena los 1920 de alto con su lado corto (1080p: ×1,78). 1 si no se
+    agranda. Una cámara lenta inventada (Speed Warp) sobre una imagen agrandada sale blanda y con artefactos."""
+    if not VERTICAL or v.get("tipo") == "dron" or not v.get("horizontal", True) or v.get("ladeada"):
+        return 1.0
+    corto = min(float(v.get("ancho") or 0), float(v.get("alto") or 0))
+    return 1920.0 / corto if corto > 0 else 1.0
 
 
 def marcar_acercados(zonas):
@@ -11189,6 +11535,14 @@ def main():
                 multicam = plan.multicamara(piezas)
                 al_golpe += al_ritmo(piezas, z0, z1, golpes, fps, lo,
                                      (ritmo.ULTIMO.get("compases") if ritmo else None) or ())
+                if nombre in ZONAS and _mejora(1644):    # (mejora 1644 de las 1000) el capítulo abre con un plano que sitúa
+                    try:
+                        if entrada_de_capitulo(piezas, plan, fps, ver["seg"], z0, z1, golpes,
+                                               (ritmo.ULTIMO.get("compases") if ritmo and golpes else None) or ()):
+                            print("%s %s: el primer plano abre el capítulo con %.1f s (no de un golpe)." % (
+                                ver["sufijo"], nombre, piezas[0]["dur_f"] / float(fps)))
+                    except Exception as ex:
+                        aviso("%s %s: el primer plano sin alargar (%s)" % (ver["sufijo"], nombre, ex))
                 zonas.append((nombre, z0, z1, piezas))
                 info_z[nombre] = {"seg": round((z1 - z0) / float(fps), 1),
                                   "videos": sum(1 for p in piezas if p["tipo"] != "foto"),
@@ -11307,6 +11661,14 @@ def main():
                         zonas[-1] = (nombre_z, z0, z1, quedan + [h])
             except Exception as ex:
                 aviso("%s: no se pudo preparar el plano final (%s)" % (ver["sufijo"], ex))
+            if _mejora(1641) and zonas:          # (mejora 1641 de las 1000) el final desacelera
+                try:
+                    n_rit = ritardando(zonas[-1][3], plan, fps, ver["seg"])
+                    if n_rit:
+                        print("%s: %d corte%s menos antes del plano final: los planos se alargan hacia el cierre." % (
+                            ver["sufijo"], n_rit, "" if n_rit == 1 else "s"))
+                except Exception as ex:
+                    aviso("%s: el final sin desacelerar (%s)" % (ver["sufijo"], ex))
             if _mejora(1617):                    # (mejora 1617) tras la intro, gente (no decoración)
                 try:
                     v_ap = apertura_con_gente(zonas, plan, fps)
@@ -11318,6 +11680,23 @@ def main():
             movidos = aplicar_orden(zonas, ("V " if VERTICAL else "") + str(ver["sufijo"]), fps)
             if movidos:
                 print("%s: %d planos en el orden que pusiste a mano." % (ver["sufijo"], movidos))
+            if _mejora(1608):                    # (mejora 1608 de las 1000) cada capítulo cierra en una mirada
+                try:
+                    n_mir = cierre_en_mirada(zonas, plan, fps)
+                    if n_mir:
+                        print("%s: %d capítulo%s cierra%s en la cara con más emoción de su último plano." % (
+                            ver["sufijo"], n_mir, "" if n_mir == 1 else "s", "" if n_mir == 1 else "n"))
+                except Exception as ex:
+                    aviso("%s: los cierres de capítulo sin revisar (%s)" % (ver["sufijo"], ex))
+            if _mejora(1613):                    # (mejora 1613 de las 1000) ningún paso del día cortado antes del remate
+                try:
+                    n_rem = con_remate(zonas, plan, fps)
+                    if n_rem:
+                        print("%s: %d plano%s corrido%s en su toma para que el paso se vea entero (el trago, el ramo "
+                              "atrapado, el beso)." % (ver["sufijo"], n_rem, "" if n_rem == 1 else "s",
+                                                        "" if n_rem == 1 else "s"))
+                except Exception as ex:
+                    aviso("%s: los pasos del día sin revisar su remate (%s)" % (ver["sufijo"], ex))
             lentos, estab = plan.marcar_efectos(zonas, fps, LENTOS.get(ver["sufijo"], 2),
                                                 LENTO_NATURAL.get(ver["sufijo"], 0.0),
                                                 (ritmo.ULTIMO.get("partes") if ritmo and golpes else None))

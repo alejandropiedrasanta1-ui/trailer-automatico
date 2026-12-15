@@ -302,3 +302,20 @@ registrar(1995, "Archivos que faltan desde el análisis", True,
           "lo del último análisis del evento que ya no existe: aviso con cuántos y cuáles.")
 registrar(1996, "Ficha en DATOS si la carpeta no deja escribir", True,
           "tarjeta con candado o red sin permiso: la ficha va a DATOS/fichas y se lee de ahí.")
+registrar(1342, "Proxies girados en la tarjeta", True,
+          "los videos de celular girados 90/270 también hacen su proxy todo en la tarjeta (transpose_cuda + scale_cuda); "
+          "si no queda de pie, el camino de siempre (6 girados: 10,1/7,9 s -> 8,3/5,2 s).")
+registrar(1608, "Cierre en una mirada", True,
+          "el último plano de cada capítulo se corre en su toma (hasta 4 s, mismo largo) para acabar en la cara con más "
+          "emoción (HSEmotion >= 0,5).")
+registrar(1613, "Acciones con remate", True,
+          "un plano de 2 s o más con un paso del día se corre en su toma hasta 1 s después de la última vez que CLIP lo "
+          "ve (como mucho 3 s, mismo largo).")
+registrar(1641, "El final desacelera", False,
+          "en los últimos 5/8/10 s antes del plano final, el plano que acelera se junta con su vecino (tope 3/4,5/10 s; "
+          "nunca decoración; el capítulo conserva 3 planos). APAGADA: sin música (en seco) no se pudo medir.")
+registrar(1644, "Entrada de capítulo", True,
+          "el primer plano de cada capítulo dura al menos 1 compás en 1 y 3 min y 2 en 15/30 (sin compases: "
+          "1,5/2,5/4 s).")
+registrar(1676, "Sin lento inventado agrandado", True,
+          "en el 9:16 una horizontal agrandada más de 1,25x no va en cámara lenta inventada; solo lento natural.")

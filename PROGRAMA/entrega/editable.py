@@ -477,6 +477,23 @@ def _de_cabeza(ruta):
         return False
 
 
+def _giro_cuda(ruta):
+    """(15-dic, mejora 1342) El transpose_cuda que deja de pie un video de celular girado 90/270 (rotation -90 ->
+    «clock», 90 -> «cclock»: lo mismo que hace ffmpeg al girarlo solo en el camino lento), o None (apagada o sin giro)."""
+    if not _mejora(1342):
+        return None
+    try:
+        return {270: "clock", 90: "cclock"}.get(int(float(_rotacion(ruta))) % 360)
+    except (TypeError, ValueError):
+        return None
+
+
+def _de_pie(ruta):
+    """El proxy quedó como lo ve DaVinci en un celular vertical: más alto que ancho y sin marca de giro."""
+    g, w, h = _girado(ruta)
+    return not g and h > w > 0 and _rotacion(ruta) == "0"
+
+
 _CANDADOS = {}
 _CANDADO_LISTA = threading.Lock()
 
@@ -537,11 +554,21 @@ def _hacer_proxy(original, log=print, codificador=None, start_tc=None, fps=None)
         # era lo lento (4 veces el tiempo real). Con la tarjeta NVIDIA todo el camino (leer, achicar y comprimir) va a
         # 12 veces; leyendo con la tarjeta y achicando con el procesador, a 7. Si no puede, sigue el camino de antes.
         rapidas = []
+        giro = _giro_cuda(original) if c == "h264_nvenc" and girado else None
         if c == "h264_nvenc" and not girado:            # girado: la via toda en la tarjeta no gira (salia acostado)
             rapidas.append(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-hwaccel", "cuda",
                             "-hwaccel_output_format", "cuda", "-i", original, "-map", "0:v:0", "-map", "0:a?",
                             "-vf", "scale_cuda=-2:%d:format=nv12%s" % (ALTO_PROXY, retiempo), "-c:v", c] + extra +
                            ["-c:a", "pcm_s16le", "-movflags", "+faststart"] + con_tc + [tmp])
+        elif giro:
+            # (15-dic, mejora 1342) el celular en vertical también todo en la tarjeta: se endereza a mano con
+            # transpose_cuda (ffmpeg no gira los cuadros que quedan en la tarjeta) y sin la marca de giro del original
+            # (-display_rotation 0), como sale por el camino lento: derecho y de pie
+            rapidas.append(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-hwaccel", "cuda",
+                            "-hwaccel_output_format", "cuda", "-noautorotate", "-display_rotation:v:0", "0",
+                            "-i", original, "-map", "0:v:0", "-map", "0:a?",
+                            "-vf", "transpose_cuda=dir=%s,scale_cuda=-2:%d:format=nv12%s" % (giro, ALTO_PROXY, retiempo),
+                            "-c:v", c] + extra + ["-c:a", "pcm_s16le", "-movflags", "+faststart"] + con_tc + [tmp])
         if c != "libx264":
             rapidas.append(orden[:4] + ["-hwaccel", "auto"] + orden[4:])
         if cabeza:                                       # (1.8.7) sin enderezar: igual que el original en DaVinci
@@ -550,6 +577,8 @@ def _hacer_proxy(original, log=print, codificador=None, start_tc=None, fps=None)
         for rapida in rapidas:
             r = subprocess.run(rapida, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
             if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
+                if giro and "transpose_cuda" in " ".join(rapida) and not _de_pie(tmp):
+                    continue                             # (mejora 1342) no quedó de pie: el camino de siempre
                 os.replace(tmp, destino)
                 return destino
         r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
