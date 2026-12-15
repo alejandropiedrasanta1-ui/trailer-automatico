@@ -8465,15 +8465,17 @@ def estabilizar(puestos, fps=24, limite_s=None):
     t0 = time.time()
 
     velocidades = [est.velocidad(x) for _, x in orden]     # 29,97 fps en una linea de 24: al 80 % (cuadro a cuadro)
-    # (15-dic) el segundo de la toma donde empieza el clip, comprobado con DaVinci (GetLeftOffset, en cuadros de la
-    # toma): la corrección tiene que caer en el MISMO cuadro que corrige
+    # (15-dic) el segundo de la toma donde empieza el clip, comprobado con DaVinci: la corrección tiene que caer en el
+    # MISMO cuadro que corrige. GetLeftOffset va en cuadros de la LÍNEA a la velocidad del clip (MEDIDO casando cuadros
+    # del render con la toma, correlación 0,99, al 50, 80 y 100 %): segundo de la toma = izq × vel / fps de la línea
+    # (al 80 % de una toma de 29,97 en una línea de 24 da lo mismo que izq / 29,97)
     inicios, n_corr = [], 0
-    for p, x in orden:
+    for (p, x), vel in zip(orden, velocidades):
         ini_e = _ini_visto(p)
         try:
             izq, vf = x.GetLeftOffset(), float(p["item"].get("fps") or 0)
-            if izq is not None and vf > 0 and not p.get("rescatada"):
-                real = float(izq) / vf
+            if izq is not None and vf > 0 and vel > 0 and not p.get("rescatada"):
+                real = float(izq) * vel / float(fps)
                 if abs(real - ini_e) > 1.5 / vf:
                     n_corr += 1
                 ini_e = real
