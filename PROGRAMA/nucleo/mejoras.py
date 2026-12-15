@@ -280,3 +280,25 @@ registrar(1344, "Proxies: una ffprobe por archivo", True,
           "duración, fps, timecode, rotación y audio de una sola ffprobe (297 -> 41 en 42 videos, 40 s -> 5,5 s).")
 registrar(1400, "Pausas del recolector en el registro", True,
           "las de 20 ms o más con su generación y su hilo; como mucho 30 por proceso (registro.vigilar_recolector).")
+# --- 1000 mejoras, 2.ª tanda (15-dic) ---
+registrar(1006, "Piezas QML con el ratón quieto", True,
+          "las piezas QML del arranque y las fotos de _preparar_fotos se crean con el ratón 1 s quieto (tope 10 s); "
+          "un aviso antes de su turno arma ya el popup QML.")
+registrar(1008, "Fotos de fondo en su hilo", True,
+          "fondo_app.jpg y la foto del mosaico se leen en el hilo «fondos» mientras se arma la ventana.")
+registrar(1017, "Una sola escala al abrir", True,
+          "con el sitio guardado, la escala al abrir sale de ese tamaño: no se re-aplica el estilo a los 350 ms.")
+registrar(1152, "Esc en el armado pregunta", True,
+          "Esc durante el armado abre «¿Cancelar el trabajo?» con «Seguir» por defecto.")
+registrar(1807, "Hora del final de la toma", True,
+          "si una cámara se pisa con su hora como inicio y no como final, la hora pasa al inicio (menos la duración).")
+registrar(1814, "Fotos y videos del mismo aparato, mismo reloj", False,
+          "los videos de una cámara alineada por sus fotos toman su corrimiento; empeoró 15/30 min (93/87/97).")
+registrar(1871, "Videos reenviados o exportados", True,
+          "nombre de WhatsApp o codificador de editor con poca calidad: aviso para poner el original.")
+registrar(1874, "El mismo video dos veces", True,
+          "misma duración, luz y sonido: queda la de más calidad y la otra fuera con su porqué.")
+registrar(1995, "Archivos que faltan desde el análisis", True,
+          "lo del último análisis del evento que ya no existe: aviso con cuántos y cuáles.")
+registrar(1996, "Ficha en DATOS si la carpeta no deja escribir", True,
+          "tarjeta con candado o red sin permiso: la ficha va a DATOS/fichas y se lee de ahí.")

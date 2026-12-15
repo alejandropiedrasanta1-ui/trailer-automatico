@@ -128,7 +128,68 @@ def cli(args):
 def _tiempo(que):
     """Con TRAILER_TIEMPOS=1 anota en el registro cuanto lleva el arranque (para medir que tarda en abrir)."""
     if os.environ.get("TRAILER_TIEMPOS"):
-        registro.info("arranque %-22s %.2f s" % (que, time.perf_counter() - _T_ARRANQUE))
+        registro.info("arranque %-22s %.3f s" % (que, time.perf_counter() - _T_ARRANQUE))
+
+
+def _mejora(n):
+    """(15-dic) El interruptor de una de las 1000 mejoras (nucleo/mejoras.py: TRAILER_MEJORA_<n>=0 la apaga). Si no se
+    puede leer, la mejora va encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+# (15-dic, mejora 1008, MEDIDO: leer fondo_app.jpg y la foto del mosaico costaba ~12 ms cada una DENTRO de la primera
+# pintada de la ventana) las dos fotos de fondo se leen en el hilo «fondos» mientras se arma la ventana (QImage suelta
+# el candado de Python al leer: la ventana sigue a toda velocidad); Cielo las toma de aquí y, si aún no están, las lee él
+_FONDOS = {}
+_FONDOS_LISTOS = None            # threading.Event del hilo «fondos» (None: no se lanzó)
+
+
+def _rutas_fondos():
+    """(fondo de la ventana, foto del mosaico del Inicio): las mismas que eligen Cielo._pintar_fondo y
+    Cielo._ruta_foto_mosaico."""
+    fondo = os.path.join(rutas.RECURSOS, "fondo_app.jpg")
+    if not os.path.isfile(fondo):
+        fondo = os.path.join(rutas.RECURSOS, "cielo.jpg")
+    mosaico = os.path.join(rutas.DATOS, "cache", "inicio_mosaico_vista.jpg")
+    if not os.path.isfile(mosaico):
+        mosaico = os.path.join(rutas.RECURSOS, "inicio_mosaico_vista.jpg")
+    return fondo, mosaico
+
+
+def _leer_fondos():
+    from PySide6.QtGui import QImage
+    try:
+        for r in _rutas_fondos():
+            if os.path.isfile(r) and r not in _FONDOS:
+                _FONDOS[r] = QImage(r)
+    except Exception:
+        pass
+    finally:
+        _FONDOS_LISTOS.set()
+
+
+def _lanzar_fondos():
+    global _FONDOS_LISTOS
+    if _FONDOS_LISTOS is not None or not _mejora(1008):
+        return
+    import threading
+    _FONDOS_LISTOS = threading.Event()
+    threading.Thread(target=_leer_fondos, name="fondos", daemon=True).start()
+
+
+def _imagen_fondo(ruta):
+    """La QImage de ruta (vacía si no existe): la que dejó el hilo «fondos» o, si no, leída aquí."""
+    from PySide6.QtGui import QImage
+    if _FONDOS_LISTOS is not None and ruta not in _FONDOS:
+        _FONDOS_LISTOS.wait(0.03)            # a media lectura: esperarla cuesta menos que leerla otra vez
+    img = _FONDOS.pop(ruta, None)
+    if img is None:
+        img = QImage(ruta) if os.path.isfile(ruta) else QImage()
+    return img
 
 
 _AVISOS_QT = {"vistos": set(), "n": 0}
@@ -169,6 +230,11 @@ PORTADA = False         # (1.6.0) el cuadro de arranque (nativo en Windows, de Q
 # entre una y otra el astrolabio, que está despertando, casi no pintaba) más aire entre pasos: se mueve entre ellos
 PASO_QML_MS = 350        # (1.9.32: 130 -> 350, con la ventana atendiendo entre pieza y pieza)
 PRIMERA_QML_MS = 4000    # (1.9.32) la primera pieza QML despues de la barra: con el Inicio ya quieto
+# (15-dic, mejora 1006) y cada una con el ratón QUIETO sobre la ventana: un movimiento temprano (pasar por el astrolabio,
+# ir a una pestaña) nunca coincide con una creación. Moviéndolo sin parar, se crea igual tras RATON_ESPERA_MAX_S
+RATON_QUIETO_S = 1.0
+RATON_MIRA_MS = 250
+RATON_ESPERA_MAX_S = 10.0
 
 
 def _portada_nativa():
@@ -252,16 +318,48 @@ def _traer_la_abierta(pid_dueno=None):
         return False
 
 
+def _tam_guardado(geometria=None):
+    """(15-dic, mejora 1017) (ancho, alto) con que abrirá la ventana si vuelve al sitio de la última vez (las mismas
+    condiciones que Ventana._restaurar_sitio), o None. Se lee con una ventana de prueba SIN mostrar y con las mismas
+    banderas (restoreGeometry da el mismo tamaño). Maximizada o a pantalla completa, None (como antes)."""
+    if os.environ.get("TRAILER_SITIO", "1") == "0" or os.environ.get("TRAILER_MEDIR_FLUIDEZ"):
+        return None
+    try:
+        from PySide6.QtCore import QSettings, Qt as _Qt
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtWidgets import QWidget as _W
+        g = geometria if geometria is not None else QSettings("TrailerAutomatico", "ventana").value("geometria")
+        if not g:
+            return None
+        prueba = _W()
+        prueba.setWindowFlags(_Qt.FramelessWindowHint | _Qt.Window)
+        if not prueba.restoreGeometry(g) or prueba.windowState() & (_Qt.WindowMaximized | _Qt.WindowFullScreen):
+            return None
+        r = prueba.frameGeometry()
+        for p in QGuiApplication.screens():
+            av = p.availableGeometry()
+            if av.intersected(r).width() >= min(300, r.width()) and av.intersected(r).height() >= 200:
+                return max(prueba.width(), min(880, av.width())), max(prueba.height(), min(580, av.height()))
+    except Exception:
+        pass
+    return None
+
+
 def _escala_al_abrir():
     """(2-dic) La escala que tendrá la ventana al abrir: su tamaño (Ventana._tam_inicial: 86 % del alto útil de la
     pantalla —94 % en una baja— con la proporción de la maqueta) entre la maqueta de 2048 x 1300 (Ventana._escalar).
-    None si no se sabe (queda la de fábrica y se re-escala como antes)."""
+    None si no se sabe (queda la de fábrica y se re-escala como antes).
+    (15-dic, mejora 1017) Si vuelve al tamaño de la última vez (_restaurar_sitio), la escala de ESE tamaño: con la
+    ventana estirada o encogida a mano, a los 350 ms de abrir se volvía a aplicar el estilo entero y todo saltaba."""
     try:
         from PySide6.QtGui import QGuiApplication
         av = QGuiApplication.primaryScreen().availableGeometry()
     except Exception:
         return None
-    if av.width() < 200 or av.height() < 200:
+    tam = _tam_guardado() if _mejora(1017) else None
+    if tam is not None:
+        ancho, alto = tam
+    elif av.width() < 200 or av.height() < 200:
         ancho, alto = 1240, 860
     else:
         min_a, min_h = min(880, av.width()), min(580, av.height())
@@ -1471,9 +1569,7 @@ def app():
             if self._mosaico_pm is not None and self._mosaico_pm[:3] == (w, h, escala):
                 return self._mosaico_pm[3]
             if getattr(self, "_img_mosaico", None) is None:
-                from PySide6.QtGui import QImage
-                ruta = self._ruta_foto_mosaico()
-                self._img_mosaico = QImage(ruta) if os.path.isfile(ruta) else QImage()
+                self._img_mosaico = _imagen_fondo(self._ruta_foto_mosaico())     # (mejora 1008) ya leída en su hilo
             img = self._img_mosaico
             if img.isNull():
                 return None
@@ -1500,13 +1596,10 @@ def app():
             # (1.6.0) el cielo de la maqueta: la imagen de Higgsfield (estrellas y nebulosas verdes), sin constelaciones
             img = getattr(self, "_img_cielo", None)
             if img is None:
-                from PySide6.QtGui import QImage
                 # (1.9.32, la persona eligio entre 10 fondos el «negro con luz suave al centro»: recursos/fondo_app.jpg,
                 # negro difuminado con un gris carbon muy leve en el medio, QUIETO; sin el, el cielo de antes)
-                ruta = os.path.join(rutas.RECURSOS, "fondo_app.jpg")
-                if not os.path.isfile(ruta):
-                    ruta = os.path.join(rutas.RECURSOS, "cielo.jpg")
-                self._img_cielo = img = QImage(ruta) if os.path.isfile(ruta) else QImage()
+                # (15-dic, mejora 1008) leída en el hilo «fondos» mientras se armaba la ventana (_rutas_fondos)
+                self._img_cielo = img = _imagen_fondo(_rutas_fondos()[0])
             if not img.isNull():
                 esc = max(w / img.width(), h / img.height())
                 tw, th = img.width() * esc, img.height() * esc
@@ -1522,8 +1615,6 @@ def app():
 
         def paintEvent(self, _):
             w, h, escala = self.width(), self.height(), self.devicePixelRatioF()
-            if self._fondo is None or self._fondo[:3] != (w, h, escala):
-                self._fondo = (w, h, escala, self._pintar_fondo(w, h, escala))
             p = QPainter(self)
             if self._cuadro is not None:        # el cuadro del video (si aun es de otro tamaño, estirado)
                 img = self._cuadro[0]
@@ -1542,6 +1633,10 @@ def app():
             elif self._en_inicio and self._foto_mosaico(w, h, escala) is not None:
                 p.drawPixmap(0, 0, self._foto_mosaico(w, h, escala))     # (1.9.33) al abrir: ya el collage, no negro
             else:
+                # (15-dic, mejora 1008) el fondo se escala solo cuando se pinta: al abrir (Inicio) se ve la foto del
+                # mosaico y escalar este también costaba en la primera pintada
+                if self._fondo is None or self._fondo[:3] != (w, h, escala):
+                    self._fondo = (w, h, escala, self._pintar_fondo(w, h, escala))
                 p.drawPixmap(0, 0, self._fondo[3])
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(Qt.NoPen)
@@ -2125,6 +2220,8 @@ def app():
             # y en los 2 primeros segundos se juntaban 2 s de congelones mientras el Inicio aparecia) las demas paginas
             # se arman cuando el Inicio ya esta quieto; si se toca una pestaña antes, esa se arma al tocarla
             QTimer.singleShot(PRIMERA_QML_MS, self._siguiente_qml)
+            self._raton_moviendose()                     # (mejora 1006) desde aquí se sabe si el ratón se mueve
+            self._raton_espera_t0 = None
             # (1.9.33) proxies o cache de render apagados: lo que quedo de ellos se borra, con el programa ya quieto
             QTimer.singleShot(25000, lambda: self._limpiar_apagados(callado=True))
             # (1.9.33) las plantillas que saldrían, al día con los detectores de hoy, en segundo plano (otro proceso):
@@ -2144,10 +2241,43 @@ def app():
                 if not arma and time.time() - getattr(self, "_fin_trabajo_t", 0.0) < 8.0:
                     QTimer.singleShot(2000, self._siguiente_qml)        # recién terminado: que acabe su final
                     return
+                if self._raton_moviendose():                     # (mejora 1006) con el ratón quieto
+                    QTimer.singleShot(RATON_MIRA_MS, self._siguiente_qml)
+                    return
+                if getattr(self, "_raton_espera_t0", None) is not None:
+                    _tiempo("pieza QML: esperó %.1f s al ratón (%s)" % (time.monotonic() - self._raton_espera_t0,
+                                                                        getattr(self, "_raton_motivo", "")))
+                self._raton_espera_t0 = None
                 self._pasos_qml.pop(0)()
                 QTimer.singleShot(PASO_QML_MS, self._siguiente_qml)
             else:
                 QTimer.singleShot(1500, self._preparar_fotos)
+
+        def _raton_moviendose(self):
+            """(15-dic, mejora 1006) True si el ratón se movió sobre la ventana en el último RATON_QUIETO_S. Sin filtro de
+            eventos: mira dónde está cada vez que se llama (cada RATON_MIRA_MS mientras espera). Fuera de la ventana,
+            minimizada, o tras RATON_ESPERA_MAX_S esperando por la misma pieza: False (se crea)."""
+            if not _mejora(1006):
+                return False
+            from PySide6.QtGui import QCursor
+            ahora, pos = time.monotonic(), QCursor.pos()
+            visto = getattr(self, "_raton_visto", None)
+            if visto is None or visto[0] != pos:
+                self._raton_visto = visto = (pos, ahora)
+            t0 = getattr(self, "_raton_espera_t0", None)
+            if not self.isVisible() or self.isMinimized():
+                self._raton_motivo = "escondida"
+            elif not self.frameGeometry().contains(pos):
+                self._raton_motivo = "fuera"
+            elif ahora - visto[1] >= RATON_QUIETO_S:
+                self._raton_motivo = "quieto"
+            elif t0 is not None and ahora - t0 >= RATON_ESPERA_MAX_S:
+                self._raton_motivo = "tope"
+            else:
+                if t0 is None:
+                    self._raton_espera_t0 = ahora
+                return True
+            return False
 
         def _preparar_fotos(self):
             """(1.9.0, medido) La foto de la ventana que va detras de cada popup (grab) costaba 70-176 ms la primera vez
@@ -2169,6 +2299,10 @@ def app():
                     or self.isMinimized():
                 self._trozos_foto = None                 # (un popup ya hizo su foto; minimizada no hace falta)
                 return
+            if self._raton_moviendose():                 # (mejora 1006) también con el ratón quieto: un trozo
+                QTimer.singleShot(RATON_MIRA_MS, self._foto_trozo)     # pasaba de 100 ms (MEDIDO con «raton»)
+                return
+            self._raton_espera_t0 = None
             try:
                 from PySide6.QtQuickWidgets import QQuickWidget
             except ImportError:
@@ -2221,6 +2355,14 @@ def app():
                     t.raiz.abrirCarpeta.connect(self._abrir_videos)
                 except Exception as ex:
                     registro.info("La pantalla de trabajo en QML no cargó (queda la de siempre): %s" % ex)
+
+        def _asegurar_popup_qml(self):
+            """(15-dic, mejora 1006) Un aviso antes de que le tocara su turno al popup QML (con el ratón en marcha las
+            piezas esperan): se arma ya, así no sale el popup de widgets."""
+            pasos = getattr(self, "_pasos_qml", None)
+            if getattr(self, "popup_qml", None) is None and pasos and self._popup_a_qml in pasos and _mejora(1006):
+                pasos.remove(self._popup_a_qml)
+                self._popup_a_qml()
 
         def _popup_a_qml(self):
             # (1.7, parte 3) los popups en QML (qml/Popup.qml): se crea ya, asi el primero no tarda
@@ -6623,6 +6765,7 @@ def app():
                     titulo, texto = primero, resto
                 else:
                     titulo = {"aviso": "Atención", "pregunta": "Confirma", "error": "Algo falló"}.get(tipo, "Aviso")
+            self._asegurar_popup_qml()
             import i18n                                  # (8-dic, mejora 68) en inglés si se eligió
             return piezas.preguntar(self, i18n.traducir(titulo), i18n.traducir(texto),
                                     tuple(i18n.traducir(b) for b in botones), tipo, primario)
@@ -8464,6 +8607,16 @@ def app():
                 return
             self._cancelar_sin_preguntar()
 
+        def _cancelar_por_tecla(self):
+            """(15-dic, mejora 1152) La misma pregunta que «Cancelar», con «Seguir» por defecto: una Esc sin querer y
+            luego Enter (o Esc otra vez) siguen trabajando."""
+            if self.trabajo is None or getattr(self, "popup_abierto", None) is not None:
+                return
+            r = self._popup("¿Cancelar el trabajo?\n\nLo que ya quedó armado en DaVinci se queda ahí; lo demás se "
+                            "detiene en el paso que va.", ("Cancelar el trabajo", "Seguir"), "aviso", primario=1)
+            if r == 0 and self.trabajo is not None:
+                self._cancelar_sin_preguntar()
+
         def _cancelar_sin_preguntar(self):
             """El corte de «Cancelar» (también desde la API: api_local.cancelar)."""
             if self.trabajo is None:
@@ -8727,6 +8880,7 @@ def app():
             forzar, self._escala_forzar = getattr(self, "_escala_forzar", False), False
             if abs(s - piezas.ESCALA) < 0.015 and not forzar:
                 return False
+            _tiempo("re-escala %.3f -> %.3f" % (piezas.ESCALA, s))     # (mejora 1017) cuántas al abrir (TRAILER_TIEMPOS)
             # (1.8.9) sin pintar mientras se re-aplica el estilo: cada pieza repulida pedia su repintado (y se veia la
             # ventana a medio cambiar); al final se pinta una sola vez
             self.setUpdatesEnabled(False)
@@ -9337,6 +9491,16 @@ def app():
             if self._en_barra(e.position().y()):
                 self._maximizar()
 
+        def keyPressEvent(self, e):
+            # (15-dic, mejora 1152) Esc durante el armado pregunta si cancelarlo (antes no hacía nada en esa página).
+            # Solo llega aquí si nadie la usó: un popup abierto la usa para cerrarse
+            if e.key() == Qt.Key_Escape and not e.isAutoRepeat() and self.trabajo is not None \
+                    and getattr(self, "popup_abierto", None) is None and _mejora(1152):
+                e.accept()
+                QTimer.singleShot(0, self._cancelar_por_tecla)
+                return
+            super().keyPressEvent(e)
+
         def closeEvent(self, e):
             if self.isVisible():
                 self._guardar_sitio()                    # (8-dic, mejora 66) para abrir igual la próxima vez
@@ -9491,6 +9655,7 @@ def app():
         threading.Thread(target=piezas.precargar_mascaras, name="iconos", daemon=True).start()
     except Exception:
         pass
+    _lanzar_fondos()                                        # (mejora 1008) las fotos de fondo, también en su hilo
     _tiempo("modulos de la escena")
     # (1.6.0) Sin portada de Qt tampoco (ni en Windows ni en la Mac): la persona no quiere ningun cuadro al arrancar.
     # Lo de abajo queda por si se vuelve a pedir (PORTADA = True).
@@ -9565,6 +9730,12 @@ def app():
     if os.environ.get("TRAILER_MEDIR_FLUIDEZ"):            # (1.8.9) herramientas/medir_fluidez.py: huecos y cuadros
         import medir_fluidez
         win._medidor = medir_fluidez.Guion(win, qapp, None, os.environ["TRAILER_MEDIR_FLUIDEZ"])
+    if os.environ.get("TRAILER_VER_REPINTADO") == "1":     # (15-dic, mejora 1199) herramientas/ver_repintado.py
+        try:
+            import ver_repintado
+            win._repintado = ver_repintado.Repintado(win, qapp)
+        except Exception as ex:
+            registro.info("ver_repintado no cargó: %s" % ex)
     if os.environ.get("TRAILER_PRUEBA_ARRASTRE"):          # prueba de punta a punta: suelta una carpeta y mira que arme
         import prueba_arrastre
         win._guion = prueba_arrastre.Guion(win, qapp, os.environ["TRAILER_PRUEBA_ARRASTRE"],

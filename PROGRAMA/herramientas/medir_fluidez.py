@@ -9,6 +9,9 @@ equipo tranquilo (Get-Process ffmpeg): otro programa renderizando da congelones 
 
   python PROGRAMA/herramientas/medir_fluidez.py [recorrido|musica|reposo]   (abre la ventana ~40 s, con datos aparte)
 
+(15-dic) «raton» (mejora 1006: el ratón da vueltas sobre la ventana mientras se arman las piezas QML; MUEVE el ratón) y
+«popups» (mejora 1194: abre y cierra cada popup TRAILER_MEDIR_VECES veces; «1º N ms» = del clic a su primer cuadro).
+
 «reposo» (1.9.12, la persona: «si no hay ningún proceso no debería estar trabado»): cada pagina QUIETA 5 s (Inicio,
 Material, Tráilers, Plantillas, Ajustes, y el Inicio y Ajustes con la ventana maximizada): CPU de la ventana y de sus
 ffmpeg, cuadros por segundo e intervalo entre cuadros de cada pieza QML. Con TRAILER_MEDIR_PINTA=1 anota ademas QUIEN
@@ -785,6 +788,125 @@ class Guion:
             t += dur
             self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
 
+    def _cerrar_cualquiera(self):
+        """Cierra el popup que esté abierto (el último botón, como Esc): el de piezas.preguntar o el QML abierto directo
+        (la forma «trailer» de _plantillas_barra no deja popup_abierto)."""
+        if getattr(self.w, "popup_abierto", None) is not None:
+            return self._cerrar_popup()
+        q = getattr(self.w, "popup_qml", None)
+        if q is not None and q.abierto() and q.botones:
+            q.botones[-1].click()
+
+    def _programar_popups(self):
+        """(15-dic, mejora 1194) «popups»: abre y cierra TRAILER_MEDIR_VECES veces (5) cada popup: el aviso (Popup.qml),
+        «¿Qué plantillas salen?» (Popup.qml forma «trailer»), las canciones y la intro (piezas.Popup, de widgets). En cada
+        «abrir …» la línea «qml Popup.qml» dice «1º N ms»: del clic a su primer cuadro; y los congelones de abrir y cerrar."""
+        w = self.w
+        veces = max(1, int(os.environ.get("TRAILER_MEDIR_VECES") or 5))
+        formas = [("aviso", lambda: w._popup("Un aviso corto para medir.", titulo="Prueba de fluidez")),
+                  ("plantillas", w._plantillas_barra),
+                  ("canciones", lambda: w._ver_canciones(4)),
+                  ("intro", lambda: w._ver_intro(0))]
+        pasos = [(6.0, "Inicio quieto", None)]
+        for nombre, abrir in formas:
+            for _ in range(veces):
+                pasos += [(1.0, "abrir " + nombre, lambda a=abrir: QTimer.singleShot(0, a)),
+                          (1.4, "cerrar " + nombre, self._cerrar_cualquiera)]
+        pasos += [(1.5, "fin", self._terminar)]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
+    def _anotar(self, texto):
+        """Una línea suelta al principio del informe (no es un error: lo que se comprobó)."""
+        self.fases.append(("ERROR (no es error) " + texto, time.perf_counter() - self.t0, time.process_time()))
+
+    def _tecla(self, tecla, a=None):
+        """Una tecla de verdad (pulsar y soltar) al control con el foco, o a `a`."""
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QApplication
+        destino = a or QApplication.focusWidget() or self.w
+        for tipo in (QEvent.KeyPress, QEvent.KeyRelease):
+            QApplication.sendEvent(destino, QKeyEvent(tipo, tecla, Qt.NoModifier))
+
+    def _programar_teclado(self):
+        """(15-dic, mejoras 1152 y 1163) «teclado»: ← → sobre las pestañas cambian de página (Qt lo hace solo en un
+        QButtonGroup exclusivo) y Esc en el armado SIMULADO (sin DaVinci ni hilo) abre «¿Cancelar el trabajo?» con
+        «Seguir» por defecto; se cierra con Esc (Seguir) y el trabajo sigue. Lo comprobado sale al principio."""
+        from PySide6.QtCore import QThread
+        w = self.w
+
+        def flecha(tecla):
+            b = w.tabs["Inicio"] if tecla == Qt.Key_Right else w.focusWidget()
+            if b is not None:
+                b.setFocus(Qt.TabFocusReason)
+                self._tecla(tecla, b)
+
+        def ver_pagina(que):
+            foco = w.focusWidget()
+            self._anotar("%s: página %d, foco en %s «%s»" % (que, w.paginas.currentIndex(), type(foco).__name__ if foco
+                                                            else "-", foco.text() if hasattr(foco, "text") else ""))
+
+        def armar():
+            w._ir("Inicio")
+            antes = QThread.start
+            QThread.start = lambda *a, **k: None             # el hilo del armado NO corre
+            try:
+                w._arrancar_vista({"evento": "PRUEBA TECLADO"}, True, "Prueba del teclado")
+            finally:
+                QThread.start = antes
+
+        def ver_popup(que):
+            p = getattr(w, "popup_abierto", None)
+            prim = None
+            try:
+                prim = int(w.popup_qml.raiz.property("primario")) if p is w.popup_qml else getattr(p, "primario", None)
+            except Exception:
+                pass
+            self._anotar("%s: popup %s (primario %s), trabajando %s" % (que, "abierto" if p is not None else "no",
+                                                                     prim, w.trabajo is not None))
+        pasos = [(6.0, "Inicio quieto", None),
+                 (0.5, "flecha derecha", lambda: flecha(Qt.Key_Right)), (1.2, "ver derecha", lambda: ver_pagina("flecha derecha")),
+                 (0.3, "flecha izquierda", lambda: flecha(Qt.Key_Left)), (1.2, "ver izquierda", lambda: ver_pagina("flecha izquierda")),
+                 (0.5, "armado entra", armar), (2.5, "esc", lambda: self._tecla(Qt.Key_Escape)),
+                 (1.2, "ver esc", lambda: ver_popup("Esc en el armado")),
+                 (0.3, "esc otra vez", lambda: self._tecla(Qt.Key_Escape)),
+                 (1.2, "ver seguir", lambda: ver_popup("Esc otra vez")), (1.0, "fin", self._terminar)]
+        t = 0.0
+        for dur, nombre, accion in pasos:
+            t += dur
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
+    def _programar_raton(self):
+        """(15-dic, mejora 1006) «raton»: el ratón da vueltas sobre la ventana de 0,5 a 9,5 s (cuando se arman las piezas
+        QML del arranque: trabajo, popups y 3 páginas) y luego queda quieto, dentro, hasta los 19 s. Un congelón > 50 ms
+        en «moviendo» es una pieza creada con el ratón en marcha (con la mejora 1006 se esperan a «quieto»).
+        OJO: mueve el ratón DE VERDAD; al terminar vuelve a donde estaba."""
+        import math
+        from PySide6.QtGui import QCursor
+        antes = QCursor.pos()
+        mov = QTimer(self.app)
+        mov.setTimerType(Qt.PreciseTimer)
+        mov.setInterval(30)
+        t_ini = []
+
+        def mover():
+            g = self.w.geometry()
+            if not t_ini:
+                t_ini.append(time.perf_counter())
+            a = (time.perf_counter() - t_ini[0]) * 2.2
+            QCursor.setPos(int(g.center().x() + g.width() * 0.25 * math.cos(a)),
+                           int(g.center().y() + g.height() * 0.2 * math.sin(a)))
+        mov.timeout.connect(mover)
+
+        def fin():
+            mov.stop()
+            QCursor.setPos(antes)
+            self._terminar()
+        for t, nombre, accion in ((0.5, "moviendo", mov.start), (9.5, "quieto", mov.stop), (19.0, "fin", fin)):
+            self._a_su_hora(int(t * 1000), lambda n=nombre, a=accion: self._fase(n, a))
+
     def _programar_capturas(self):
         """(1.9.12, «no es adaptable a diferentes pantallas») Foto de cada pagina con la ventana del tamaño pedido:
         TRAILER_MEDIR_TAM = «1366x728» (o «inicial»: el que el programa elige solo; «max»: maximizada) y
@@ -874,6 +996,12 @@ class Guion:
             return
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "reposo":
             return self._programar_reposo()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "raton":
+            return self._programar_raton()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "popups":
+            return self._programar_popups()
+        if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "teclado":
+            return self._programar_teclado()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "musica":
             return self._programar_musica()
         if os.environ.get("TRAILER_MEDIR_FLUIDEZ_RECORRIDO") == "trailers":
@@ -941,8 +1069,10 @@ class Guion:
                     base_iv = iv[:max(2, int(len(iv) * 0.95))]
                     media = sum(base_iv) / len(base_iv)
                     sigma = (sum((x - media) ** 2 for x in base_iv) / len(base_iv)) ** 0.5
+                    # (15-dic, mejora 1194) y del comienzo de la fase a su primer cuadro: en «abrir …» es clic -> se ve
                     q[nom] = (len(t), round(len(t) / max(b - a, 1e-3)), round(iv[len(iv) // 2], 1),
-                              round(iv[int(len(iv) * 0.95)], 1), round(iv[-1], 1), round(sigma, 1))
+                              round(iv[int(len(iv) * 0.95)], 1), round(iv[-1], 1), round(sigma, 1),
+                              round((t[0] - a) * 1000))
             pil = self.pilas.get(n, collections.Counter()).most_common(4)
             datos["fases"].append({"fase": n, "seg": round(b - a, 2), "huecos": len(hs), "max_ms": max(hs) if hs else 0,
                                    "huecos_50": sum(1 for h in hs if h > 50), "cpu": round(cpu), "qml": q,
@@ -965,9 +1095,9 @@ class Guion:
                 for quien, k in self.pinta[n].most_common(8):
                     lineas.append("     pinta %-44s %5.1f/s  %6d px por vez" % (
                         quien[:44], k / max(b - a, 1e-3), self.area[n][quien] // max(1, k)))
-            for nom, (c, fps, p50, p95, mx, sigma) in sorted(q.items()):
-                lineas.append("     qml %-16s %4d cuadros %3d/s  intervalo p50 %5.1f p95 %5.1f max %6.1f ms  vaivén %4.1f" % (
-                    nom, c, fps, p50, p95, mx, sigma))
+            for nom, (c, fps, p50, p95, mx, sigma, primero) in sorted(q.items()):
+                lineas.append("     qml %-16s %4d cuadros %3d/s  intervalo p50 %5.1f p95 %5.1f max %6.1f ms  vaivén %4.1f"
+                              "  1º %4d ms" % (nom, c, fps, p50, p95, mx, sigma, primero))
             for quien, k in getattr(self, "pulido", {}).get(n, collections.Counter()).most_common(6):
                 lineas.append("     pulido x%-4d %s" % (k, quien[:220]))
             for pila, k in pil[:3]:
@@ -1001,6 +1131,10 @@ class Guion:
 
 def main():
     """Abre la ventana con este medidor (datos aparte, con el estado de PROGRAMA/datos) y muestra el informe."""
+    try:                                          # (15-dic) una consola cp1252 no tumba el informe por un «→»
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:
+        pass
     import shutil
     import subprocess
     aqui = os.path.dirname(os.path.abspath(__file__))
@@ -1028,7 +1162,17 @@ def main():
                # dejaba abierto el aviso «Bajando las IA» toda la medición: lo medido llevaba ese popup encima
                TRAILER_IA_DESCARGA=os.environ.get("TRAILER_IA_DESCARGA", "0"),
                PYTHONIOENCODING="utf-8")
-    subprocess.run([sys.executable, os.path.join(programa, "interfaz", "trailer_xv.py")], env=env)
+    # (15-dic, VISTO) si la ventana se cerraba sin informe, se mostraba el de la medición ANTERIOR como si fuera este
+    for viejo in ("fluidez.txt", "fluidez.json"):
+        try:
+            os.remove(os.path.join(base, viejo))
+        except OSError:
+            pass
+    r = subprocess.run([sys.executable, os.path.join(programa, "interfaz", "trailer_xv.py")], env=env)
+    if not os.path.isfile(os.path.join(base, "fluidez.txt")):
+        print("SIN INFORME: la ventana se cerró antes de terminar (código %s); mira %s" % (
+            r.returncode, os.path.join(datos, "registro", "registro.log")))
+        return 2
     with open(os.path.join(base, "fluidez.txt"), encoding="utf-8") as f:
         print(f.read())
     try:

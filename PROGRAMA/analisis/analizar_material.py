@@ -1284,6 +1284,7 @@ def _relojes_basicos(items, ajuste_manual):
         it["hora"] = it["hora_camara"]
         it["reloj"] = "ok"
         it.pop("otro_dia", None)
+        it.pop("hora_es_fin", None)
         for pref, horas in (ajuste_manual or {}).items():
             if it["nombre"].upper().startswith(str(pref).upper()):
                 try:
@@ -1291,6 +1292,10 @@ def _relojes_basicos(items, ajuste_manual):
                     it["reloj"] = "manual"
                 except (TypeError, ValueError):
                     pass
+    try:
+        avisos += _hora_del_final(items)
+    except Exception:
+        pass
     grupos = _grupos(items)
     # 1) archivos sin hora propia que se copiaron todos juntos (fecha de copia): su hora no dice nada
     for k, g in grupos.items():
@@ -1337,7 +1342,11 @@ def _relojes_basicos(items, ajuste_manual):
     base = datetime.datetime.combine(dia, datetime.time())
     refmin = sorted((_dt(i) - base).total_seconds() / 60.0 for i in items
                     if i["reloj"] != "dudoso" and _jornada(_dt(i)) == dia)
-    for k, g in grupos.items():
+    corridos = {}                                   # (mejora 814) cámara -> (corrimiento, horas de su reloj, archivos)
+    orden = list(grupos.items())
+    if _mejora_a_prueba(1814):                      # las cámaras grandes primero: las chicas pueden tomar su reloj
+        orden.sort(key=lambda kv: -len(kv[1]))
+    for k, g in orden:
         fuera = [i for i in g if i["reloj"] != "dudoso" and _jornada(_dt(i)) != dia]
         if not fuera:
             continue
@@ -1364,11 +1373,24 @@ def _relojes_basicos(items, ajuste_manual):
         #     Si hay UN corrimiento con el que caen donde trabajaron las demas camaras, se usa.
         corrido = None if k in en_hora else _reloj_corrido([_dt(i) for i in fuera], refmin, base)
         if corrido is not None:
+            corridos[k] = (corrido, sorted(_dt(i) for i in fuera), fuera)
             for i in fuera:
                 i["hora"] = (_dt(i) + corrido).isoformat(timespec="seconds")
                 i["reloj"] = "corregido"
             avisos.append("%s: el reloj estaba sin poner (marcaba %s) pero corre bien: alineé sus %d archivos con las "
                           "demás cámaras." % (k, d.isoformat(), len(fuera)))
+            continue
+        # (mejora 814) las fotos y los videos de UN aparato comparten su reloj: si las fotos se alinearon (3b), sus
+        # videos —pocos para alinearse solos— toman el mismo corrimiento
+        gemela = None if k in en_hora or not _mejora_a_prueba(1814) else _misma_camara(fuera, corridos)
+        if gemela is not None:
+            k2, corrido = gemela
+            for i in fuera:
+                i["hora"] = (_dt(i) + corrido).isoformat(timespec="seconds")
+                i["reloj"] = "corregido"
+            avisos.append("%s: es el mismo aparato que «%s» (misma marca y sus horas caen entre las de esa cámara, con "
+                          "el mismo reloj sin poner): les puse el mismo corrimiento a sus %d archivo%s."
+                          % (k, k2, len(fuera), "s" if len(fuera) > 1 else ""))
             continue
         # (1.9.3, boda de JUTIAPA: 4 aereas del 18-nov, de OTRA fiesta, entraron al de 15 min) un telefono o un dron
         # toman la hora de la red: si dicen que se grabo DESPUES del dia del evento, es de otro evento -> fuera (lo de
@@ -1439,7 +1461,7 @@ def _solapes(items):
             if i.get("tipo") == "foto" or float(i.get("dur") or 0) <= 0 or i.get("origen_hora") == "archivo":
                 continue
             try:
-                t = datetime.datetime.fromisoformat(str(i.get("hora_camara") or i["hora"])[:19])
+                t = _inicio_camara(i)                    # (mejora 807) la del final ya pasada al inicio
             except (KeyError, ValueError):
                 continue
             vids.append((t, float(i["dur"]), i.get("nombre_original") or i["nombre"]))
@@ -1451,6 +1473,105 @@ def _solapes(items):
                           "final de la toma." % (k, len(pisan), "s" if len(pisan) > 1 else "",
                                                  "n" if len(pisan) > 1 else ""))
     return avisos
+
+
+FIN_PISAN_MIN = 3             # (mejora 807) tomas que se pisan con la hora como inicio para probar que es la del final
+FIN_VIDEOS_MIN = 6            # videos con duración que hacen falta en la cámara para decidirlo
+
+
+def _inicio_camara(it):
+    """(mejora 807) La hora de SU reloj del INICIO de la toma: la de la cámara, o esa menos la duración si esa cámara
+    escribe la hora al parar de grabar (it["hora_es_fin"], lo decide _hora_del_final)."""
+    t = datetime.datetime.fromisoformat(str(it.get("hora_camara") or it["hora"])[:19])
+    if it.get("hora_es_fin"):
+        t -= datetime.timedelta(seconds=float(it.get("dur") or 0))
+    return t
+
+
+def _pisadas(vids):
+    """Cuántas tomas seguidas se pisan: vids = [(inicio, duración en s)]."""
+    vids = sorted(vids)
+    return sum(1 for a, b in zip(vids, vids[1:]) if (b[0] - a[0]).total_seconds() < a[1] - SOLAPE_S)
+
+
+def _hora_del_final(items):
+    """(15-dic, mejora 807 de las 1000; MEDIDO en la boda 14-nov: los 83 «VID_20261114_101425» del Android —la hora del
+    nombre— se pisaban 16 veces tomada como INICIO, hasta 95 s, y ninguna tomada como FINAL, con 2,6 s de hueco mínimo)
+    Algunos celulares escriben la hora al PARAR de grabar (en el nombre o en creation_time). Si en una cámara, con la
+    hora como inicio, al menos FIN_PISAN_MIN tomas se pisan y como final se pisan 4 veces menos, la hora es la del final:
+    it["hora"] pasa al inicio (menos la duración) y queda it["hora_es_fin"]. Se recalcula con lo guardado (nada se mide)
+    y se rehace cada vez desde hora_camara, que no se toca."""
+    if not _mejora(1807):
+        return []
+    avisos = []
+    for k, g in _grupos(items).items():
+        vids = []
+        for i in g:
+            if i.get("tipo") == "foto" or float(i.get("dur") or 0) <= 0 or i.get("origen_hora") == "archivo":
+                continue
+            try:
+                vids.append((i, datetime.datetime.fromisoformat(str(i["hora_camara"])[:19]), float(i["dur"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if len(vids) < FIN_VIDEOS_MIN:
+            continue
+        como_inicio = _pisadas([(t, d) for _, t, d in vids])
+        como_final = _pisadas([(t - datetime.timedelta(seconds=d), d) for _, t, d in vids])
+        if como_inicio < FIN_PISAN_MIN or como_final * 4 > como_inicio:
+            continue
+        for i, _, d in vids:
+            i["hora_es_fin"] = True
+            i["hora"] = (_dt(i) - datetime.timedelta(seconds=d)).isoformat(timespec="seconds")
+        avisos.append("%s: la hora que escribe es la del FINAL de cada toma (%d tomas se pisaban; así, %d): la pasé al "
+                      "inicio." % (k, como_inicio, como_final))
+    return avisos
+
+
+MISMA_CAMARA_MIN = 10.0       # (mejora 814) minutos de SU reloj entre una toma y un archivo de la otra mitad del aparato
+MISMA_CAMARA_PARTE = 0.75     # parte de las tomas que deben caer así entre las de la otra
+# el prefijo que pone cada marca a sus VIDEOS (las fotos traen la marca en el EXIF): Canon MVI_0034.MP4, Sony C0001.MP4
+# y MAH00001.MP4, Fujifilm DSCF0001.MOV, Nikon DSC_0001.MOV, Panasonic/Olympus P1000001.MP4, GoPro GX010001.MP4
+MARCA_PREFIJO = {"MVI": ("CANON",), "C": ("SONY",), "MAH": ("SONY",), "DSC": ("SONY", "NIKON"), "DSCF": ("FUJI",),
+                 "P": ("PANASONIC", "OLYMPUS", "OM DIGITAL"), "GX": ("GOPRO",), "GH": ("GOPRO",), "GOPR": ("GOPRO",)}
+
+
+def _prefijo(it):
+    m = re.match(r"[A-Za-z]+", it.get("nombre_original") or it.get("nombre") or "")
+    return m.group(0).upper() if m else ""
+
+
+def _misma_camara(fuera, corridos):
+    """(15-dic, mejora 814 de las 1000; MEDIDO en la boda 14-nov: la Canon T7i con el reloj sin poner —marcaba el 13—
+    alineó sus 797 fotos, pero sus 4 videos «MVI_», pocos para alinearse solos, quedaban «dudosos» y el sonido les dio
+    una hora falsa; sus horas caen ENTRE las de esas fotos, a menos de 2 min) Las fotos y los videos de un mismo aparato
+    tienen el mismo reloj: (cámara, corrimiento) de la cámara del OTRO tipo ya alineada (3b) que es de la misma marca
+    (MARCA_PREFIJO, el mismo prefijo o el modelo) y entre cuyos archivos caen, con su reloj, MISMA_CAMARA_PARTE de
+    estas tomas a menos de MISMA_CAMARA_MIN; o None."""
+    if not fuera or not corridos:
+        return None
+    tipo = fuera[0].get("tipo")
+    pref = Counter(_prefijo(i) for i in fuera).most_common(1)[0][0]
+    modelo = " ".join(str(i.get("camara") or "") for i in fuera).upper()
+    margen = datetime.timedelta(minutes=MISMA_CAMARA_MIN)
+    for k2, (corrido, horas, otros) in corridos.items():
+        if not otros or (otros[0].get("tipo") == "foto") == (tipo == "foto"):
+            continue                                 # fotos <-> videos (dos cámaras de video no comparten reloj)
+        cam2 = " ".join(sorted({str(i.get("camara") or "").upper() for i in otros}))
+        pref2 = Counter(_prefijo(i) for i in otros).most_common(1)[0][0]
+        marcas = MARCA_PREFIJO.get(pref if tipo != "foto" else pref2, ())
+        cam_foto = cam2 if tipo != "foto" else modelo
+        marca = (pref and pref == pref2) or any(m in cam_foto for m in marcas) or \
+            bool(modelo.strip() and cam2.strip() and (modelo.split()[0] in cam2 or cam2.split()[0] in modelo))
+        if not marca:
+            continue
+        cerca = 0
+        for i in fuera:
+            t = _dt(i)                               # su reloj, como `horas` (aún sin corrimiento)
+            j = bisect.bisect_left(horas, t - margen)
+            cerca += j < len(horas) and horas[j] <= t + margen
+        if cerca >= MISMA_CAMARA_PARTE * len(fuera):
+            return k2, corrido
+    return None
 
 
 def _reloj_corrido(ts, refmin, base, ventana=15.0):
@@ -1573,7 +1694,7 @@ def _desfase_archivo(i):
     """Minutos entre la fecha del archivo y el fin de la toma segun sus metadatos (None si no se puede leer)."""
     try:
         mt = datetime.datetime.fromtimestamp(os.stat(i["ruta"]).st_mtime)
-        return ((mt - datetime.datetime.fromisoformat(i["hora_camara"])).total_seconds() - i.get("dur", 0)) / 60.0
+        return ((mt - _inicio_camara(i)).total_seconds() - i.get("dur", 0)) / 60.0    # (807) su inicio real
     except (OSError, KeyError, ValueError, TypeError):
         return None
 
@@ -2511,6 +2632,134 @@ def guardar_excepcion(nombre, momento):
     _guardar_json(rutas.CLASIFICACION, cfg)
 
 
+REPE_DUR_S = 0.15            # (mejora 874) diferencia de duración entre dos copias de la misma toma
+REPE_LUZ = 0.008             # diferencia media de la luz de cada medio segundo (0-1). MEDIDO: una copia reenviada a 720p
+#                              0,003; dos tomas distintas de la misma duración en la boda 14-nov, 0,015 o más (22 pares)
+REPE_AUDIO_DB = 1.0          # diferencia media del nivel del sonido, centrado (una copia en mono suena 3 dB más bajo)
+REPE_CALIDAD = 0.03          # sin sonido que comparar: diferencia media de la nitidez (copia a 480p: 0,019)
+REPE_MUESTRAS = 4            # medios segundos que hacen falta para comparar (10 si no hay sonido)
+
+
+def _serie(it, k):
+    s = it.get(k) or []
+    if k == "color":
+        return [float(c[0]) for c in s if isinstance(c, (list, tuple)) and c]
+    if k == "audio":
+        return [max(float(x), -60.0) for x in s if isinstance(x, (int, float))]
+    return [float(x) for x in s if isinstance(x, (int, float))]
+
+
+def _dif_media(a, b, centrar=False, minimo=REPE_MUESTRAS):
+    n = min(len(a), len(b))
+    if n < minimo or abs(len(a) - len(b)) > 1:
+        return None
+    a, b = a[:n], b[:n]
+    ma, mb = (sum(a) / n, sum(b) / n) if centrar else (0.0, 0.0)
+    return sum(abs((x - ma) - (y - mb)) for x, y in zip(a, b)) / n
+
+
+def _misma_toma(a, b):
+    """(mejora 874) ¿Son el mismo video (otra carpeta, recortado al cuadro o reenviado)? La misma duración, la misma luz
+    medio segundo a medio segundo y el mismo sonido (o, sin sonido, la misma nitidez en más tiempo)."""
+    if abs(float(a.get("dur") or 0) - float(b.get("dur") or 0)) > REPE_DUR_S:
+        return False
+    luz = _dif_media(_serie(a, "color"), _serie(b, "color"))
+    if luz is None or luz > REPE_LUZ:
+        return False
+    sa, sb = _serie(a, "audio"), _serie(b, "audio")
+    if len(sa) >= REPE_MUESTRAS and np is not None and float(np.std(sa)) >= 1.5 and float(np.std(sb)) >= 1.5:
+        au = _dif_media(sa, sb, centrar=True)
+        return au is not None and au <= REPE_AUDIO_DB
+    cal = _dif_media(_serie(a, "calidad"), _serie(b, "calidad"), minimo=10)
+    return cal is not None and cal <= REPE_CALIDAD and _dif_media(_serie(a, "color"), _serie(b, "color"), minimo=10) \
+        is not None
+
+
+def _videos_repetidos(items, excep=()):
+    """(15-dic, mejora 874 de las 1000) El mismo video dos veces (copiado a otra carpeta, o el original y el reenviado
+    por WhatsApp) sumaba dos tomas y podía salir dos veces en el video. Con lo ya medido (duración, luz, sonido; nada se
+    vuelve a leer) queda la de más calidad (más píxeles, luego más bitrate) y la otra no se usa, con su porqué. No se
+    tocan las que la persona movió a mano ni un par donde solo una ya estaba fuera."""
+    if not _mejora(1874):
+        return []
+    vids = sorted([i for i in items if i.get("tipo") != "foto" and float(i.get("dur") or 0) > 0],
+                  key=lambda i: float(i["dur"]))
+
+    def calidad(i):
+        return (int(i.get("ancho") or 0) * int(i.get("alto") or 0), int(i.get("bitrate") or 0), -len(i["nombre"]),
+                i["nombre"])
+    copias = []
+    for x, a in enumerate(vids):
+        for b in vids[x + 1:]:
+            if float(b["dur"]) - float(a["dur"]) > REPE_DUR_S:
+                break
+            if a.get("copia_de") or b.get("copia_de") or a.get("descartar") or b.get("descartar") or \
+                    a["nombre"].upper() in excep or b["nombre"].upper() in excep or not _misma_toma(a, b):
+                continue
+            buena, copia = (a, b) if calidad(a) >= calidad(b) else (b, a)
+            copia["descartar"], copia["copia_de"] = True, buena["ruta"]
+            copia["por_descarte"] = "copia de «%s» (la misma toma: queda la de más calidad)" % buena["nombre"]
+            copias.append((copia, buena))
+    if not copias:
+        return []
+    return ["%d video%s repetido%s (la misma toma en otra carpeta o reenviada): queda la de más calidad y la otra no "
+            "se usa: %s" % (len(copias), "s" if len(copias) > 1 else "", "s" if len(copias) > 1 else "",
+                            ", ".join("%s = %s" % (c["nombre"], b["nombre"]) for c, b in copias[:3])
+                            + ("…" if len(copias) > 3 else ""))]
+
+
+# (mejora 871) lo que dejan los editores y las apps al exportar (el original de la cámara no trae «encoder» o trae el
+# suyo: DJI, GoPro, Apple...). «Lavf» = ffmpeg (HandBrake, Shutter Encoder, apps de celular)
+EDITORES = re.compile(r"\b(lavf|handbrake|capcut|inshot|vn video|premiere|davinci|resolve|final cut|imovie|clipchamp|"
+                      r"shotcut|kdenlive|filmora|vegas|powerdirector|youcut|kinemaster|splice)", re.I)
+WHATSAPP = re.compile(r"(^|[-_ ])WA\d{4}", re.I)
+REENVIADO_BPP = 0.06         # bits por píxel por cuadro por debajo de los cuales un exporte ya perdió calidad
+#                              (MEDIDO: originales del Android de la boda 0,14; la copia a 720p de WhatsApp 0,027)
+
+
+def _reenviado(it):
+    """(mejora 871) Por qué este video no es el original de la cámara («WhatsApp», «exportado con X») o None. Solo con
+    lo que ya dice el archivo (nombre, codificador, bitrate: datos de material nuevo); nada se mide."""
+    nombres = (it.get("nombre_original") or "", it.get("nombre") or "")
+    if any(WHATSAPP.search(os.path.splitext(n)[0]) for n in nombres):
+        return "reenviado por WhatsApp"
+    cod = str(it.get("codificador") or "")
+    m = EDITORES.search(cod) if cod and not it.get("camara") else None
+    if m is None:
+        return None
+    try:
+        bpp = float(it["bitrate"]) / (float(it["ancho"]) * float(it["alto"]) * float(it.get("fps") or 30))
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
+    if bpp >= REENVIADO_BPP:
+        return None
+    quien = "una app" if m.group(1).lower() == "lavf" else m.group(1)
+    return "comprimido por %s: %.2f bits por píxel" % (quien, bpp)
+
+
+def _avisos_del_archivo(items):
+    """(15-dic, mejora 871 de las 1000) Lo que dicen los propios archivos y conviene saber antes de armar: los videos
+    que no son el original de la cámara (reenviados o exportados de un editor, con menos calidad). Marca
+    it["reenviado"] (el motivo); no saca nada."""
+    if not _mejora(1871):
+        return []
+    malos = []
+    for it in items:
+        if it.get("tipo") == "foto" or it.get("descartar"):
+            continue
+        r = _reenviado(it)
+        if r:
+            it["reenviado"] = r
+            malos.append(it)
+    if not malos:
+        return []
+    return ["%d video%s no %s el original de la cámara (reenviado%s o exportado%s de un editor, con menos calidad): si "
+            "tienes el original, ponlo en su lugar: %s" % (
+                len(malos), "s" if len(malos) > 1 else "", "son" if len(malos) > 1 else "es",
+                "s" if len(malos) > 1 else "", "s" if len(malos) > 1 else "",
+                ", ".join("%s (%s)" % (i["nombre"], i["reenviado"]) for i in malos[:3]) + ("…" if len(malos) > 3 else ""))]
+
+
 def clasificar(items, base, log=print):
     """Relojes -> dia del evento -> horas corridas -> momentos por hora -> los dudosos por contenido y en el orden
     de su camara -> tramos de los videos largos que cruzan de un momento a otro."""
@@ -2734,6 +2983,14 @@ def clasificar(items, base, log=print):
         avisos.append("La IA local dejó fuera %d tomas que no sirven: %s" % (
             len(inutiles), ", ".join("%s (%s)" % (i["nombre"], r) for i, r in inutiles[:4])
             + ("…" if len(inutiles) > 4 else "")))
+    try:
+        avisos += _videos_repetidos(items, excep)        # (mejora 874) la misma toma dos veces: una sola
+    except Exception as ex:
+        log("Aviso: no se pudieron buscar los videos repetidos (%s)" % ex)
+    try:
+        avisos += _avisos_del_archivo(items)             # (mejoras 863, 865, 871) cuadros rotos, audio corrido, reenviados
+    except Exception:
+        pass
     cfg["_avisos"], cfg["_camaras"] = avisos, _resumen_camaras(items)
     for a in avisos:
         log("Aviso: " + a)
@@ -3149,14 +3406,29 @@ def _raices_y_arriba(niveles=3):
     return out
 
 
+def _ficha_aparte(raiz):
+    """(15-dic, mejora 996 de las 1000) Dónde va la ficha de una carpeta que no admite escribir (tarjeta con candado,
+    carpeta de red sin permiso): DATOS/fichas/<carpeta>-<llave de su ruta>.json."""
+    import hashlib
+    llave = os.path.normcase(os.path.abspath(raiz))
+    h = hashlib.blake2b(llave.encode("utf-8", "surrogatepass"), digest_size=8).hexdigest()
+    nombre = re.sub(r'[\\/:*?"<>|]+', " ", os.path.basename(llave.rstrip("\\/")) or "unidad").strip()[:40] or "unidad"
+    return os.path.join(rutas.DATOS, "fichas", "%s-%s.json" % (nombre, h))
+
+
 def _leer_fichas(cache):
     """Completa la cache con las fichas que viajan con el material. Devuelve cuantas tomas recupero."""
     n = 0
     for raiz in _raices_y_arriba():
-        try:
-            with open(os.path.join(raiz, FICHA), encoding="utf-8") as f:
-                ficha = json.load(f).get("cache", {})
-        except Exception:
+        ficha = None
+        for donde in [os.path.join(raiz, FICHA)] + ([_ficha_aparte(raiz)] if _mejora(1996) else []):
+            try:
+                with open(donde, encoding="utf-8") as f:
+                    ficha = json.load(f).get("cache", {})
+                break
+            except Exception:
+                continue
+        if not ficha:
             continue
         for k, v in ficha.items():
             tengo = cache.get(k)
@@ -3196,8 +3468,13 @@ def _guardar_archivo(cache):
                       {"evento": evento, "tomas": sorted(tomas, key=lambda t: t["nombre"] or "")}, indent=None)
 
 
+_AVISADAS_SOLO_LECTURA = set()
+
+
 def _guardar_fichas(cache):
-    """Cada carpeta del evento guarda el analisis de SUS archivos (nombre + tamaño: sirve aunque se mueva la carpeta)."""
+    """Cada carpeta del evento guarda el analisis de SUS archivos (nombre + tamaño: sirve aunque se mueva la carpeta).
+    (mejora 996) Devuelve las carpetas que no admitieron la ficha (su ficha quedó en DATOS/fichas)."""
+    aparte = []
     try:
         _guardar_archivo(cache)
     except Exception:
@@ -3225,7 +3502,16 @@ def _guardar_fichas(cache):
                 import ctypes
                 ctypes.windll.kernel32.SetFileAttributesW(d, 2)      # oculta
         except Exception:
-            pass                        # disco de solo lectura o lleno: el programa sigue con su cache
+            # disco de solo lectura o lleno: el programa sigue con su cache. (mejora 996) Y la ficha va a DATOS, con la
+            # ruta de la carpeta como llave: si se borra la cache, no se vuelve a analizar
+            if _mejora(1996) and not os.path.exists(os.path.join(raiz, FICHA)):
+                try:
+                    _guardar_json(_ficha_aparte(raiz), {"version": VERSION, "carpeta": os.path.abspath(raiz),
+                                                        "cache": suyas}, indent=None)
+                    aparte.append(raiz)
+                except Exception:
+                    pass
+    return aparte
 
 
 def _items_guardados():
@@ -3322,7 +3608,7 @@ def _sincronizar_por_audio(items):
                 r = _cruce(ed, env[id(b)])
                 if r:
                     real = _dt(b) + datetime.timedelta(seconds=r[1] * PASO_AUDIO)
-                    camara_dt = datetime.datetime.fromisoformat(d["hora_camara"])
+                    camara_dt = _inicio_camara(d)          # (mejora 807) el inicio aunque su hora sea la del final
                     desfases.append(((real - camara_dt).total_seconds(), r[0], r[2]))
         if not desfases:
             continue
@@ -3333,8 +3619,7 @@ def _sincronizar_por_audio(items):
             off = sorted(x[0] for x in cerca)[len(cerca) // 2]
             for i in g:
                 if i.get("hora_camara"):
-                    i["hora"] = (datetime.datetime.fromisoformat(i["hora_camara"]) +
-                                 datetime.timedelta(seconds=off)).isoformat(timespec="seconds")
+                    i["hora"] = (_inicio_camara(i) + datetime.timedelta(seconds=off)).isoformat(timespec="seconds")
                     i["reloj"] = "audio"
             avisos.append("%s: el reloj estaba mal; la puse en hora por el SONIDO (coincide con %d tomas de otras camaras)."
                           % (camara, len(cerca)))
@@ -4034,6 +4319,18 @@ def _mejora(n):
         return True
 
 
+def _mejora_a_prueba(n):
+    """Como _mejora, pero APAGADA mientras no esté registrada en mejoras.py ni se encienda con TRAILER_MEJORA_<n>=1:
+    para las que empeoraron la medida y quedan solo para probar (15-dic: 1814)."""
+    try:
+        import mejoras
+        if os.environ.get("TRAILER_MEJORA_%d" % n) in ("0", "1") or n in mejoras.TABLA:
+            return mejoras.activa(n)
+    except Exception:
+        pass
+    return False
+
+
 def _detalle_con_ia(cache, lista, log):
     """(8-dic tarde) La IA local mira cada toma de video de principio a fin (vision_ia.detalle: 2 cuadros del arranque,
     2 del medio y 2 del final): qué pasa exactamente, quién sale, si es toma principal (A-roll) o de apoyo (B-roll), el
@@ -4628,9 +4925,38 @@ def renombrar_cache(cambios):
     return n
 
 
+FALTAN_MISMO_EVENTO = 0.5    # (mejora 995) parte de lo analizado antes que sigue: menos, es otro evento (no se avisa)
+
+
+def _faltan_desde_el_analisis(cache, vivos):
+    """(15-dic, mejora 995 de las 1000) Lo que estaba en el último análisis de ESTE evento y ya no está en su sitio (se
+    movió, se borró, o el disco no está conectado) salía del video sin decir nada. Un aviso con cuántos y cuáles. Solo
+    si al menos FALTAN_MISMO_EVENTO de lo analizado antes sigue (si no, es otro evento) y solo lo que ya no existe en su
+    ruta (lo que existe pero no se soltó esta vez no falta). Nada se mide ni se borra; al guardar, deja de avisarse."""
+    if not _mejora(1995):
+        return []
+    previas = {k: v for k, v in cache.items() if isinstance(v, dict) and v.get("ruta")}
+    if not previas or sum(1 for k in previas if k in vivos) < FALTAN_MISMO_EVENTO * len(previas):
+        return []
+    faltan = sorted((v for k, v in previas.items() if k not in vivos and not os.path.exists(v["ruta"])),
+                    key=lambda v: v.get("nombre") or "")
+    if not faltan:
+        return []
+    vids = sum(1 for v in faltan if v.get("tipo") != "foto")
+    partes = [p for p in ("%d video%s" % (vids, "s" if vids > 1 else "") if vids else "",
+                          "%d foto%s" % (len(faltan) - vids, "s" if len(faltan) - vids > 1 else "")
+                          if len(faltan) > vids else "") if p]
+    return ["Faltan %s desde el último análisis (¿se movieron, se borraron o el disco no está conectado?): %s" % (
+        " y ".join(partes), ", ".join(v.get("nombre") or "?" for v in faltan[:4]) + ("…" if len(faltan) > 4 else ""))]
+
+
 def _organizar(cache, lista, base, log):
     """Del material medido (cache) a la lista ordenada y clasificada que usan las plantillas."""
     vivos = {_clave(r) for _, r in lista}
+    try:
+        se_fueron = _faltan_desde_el_analisis(cache, vivos)     # (mejora 995) antes de olvidarlos
+    except Exception:
+        se_fueron = []
     cache = {k: v for k, v in cache.items() if k in vivos}
     items, malos = [], []
     for k in sorted(cache):
@@ -4655,6 +4981,7 @@ def _organizar(cache, lista, base, log):
         avisos += _avisos_listado()
     except Exception:
         pass
+    avisos += se_fueron
     if malos:
         avisos.append("%d archivo%s dañado%s o incompleto%s (no se usan): %s" % (
             len(malos), "s" if len(malos) > 1 else "", "s" if len(malos) > 1 else "", "s" if len(malos) > 1 else "",
@@ -4967,7 +5294,11 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     except Exception as ex:
         log("Aviso: no se pudieron escribir los metadatos en los videos (%s)" % ex)
     _guardar(cache, res)
-    _guardar_fichas(cache)
+    aparte = _guardar_fichas(cache)
+    if aparte and os.path.normcase(str(aparte)) not in _AVISADAS_SOLO_LECTURA:     # (mejora 996) una vez
+        _AVISADAS_SOLO_LECTURA.add(os.path.normcase(str(aparte)))
+        log("Aviso: %s no deja escribir (¿tarjeta con candado o carpeta de red?): el análisis quedó guardado en el "
+            "programa y no viaja con el material." % ", ".join(os.path.basename(os.path.abspath(r)) or r for r in aparte))
     try:
         os.remove(_parcial_ruta())
     except OSError:
