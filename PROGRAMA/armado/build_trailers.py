@@ -197,6 +197,16 @@ CERCANO_BONO = 0.06            # (5-dic) puntaje extra de una toma con la gente 
 PESO_CLAVE_IA, PESO_PROTA_IA, PESO_GENTE_IA, PESO_INUTIL_IA = 1.35, 1.12, 1.05, 0.3
 ACCIDENTAL_SIN_CARAS = 0.35   # un video sin ninguna cara es accidental si sirve menos de esta parte (con caras: 0,15)
 TRAMO_BUENO_S = 4.0           # (14-dic) ...y si no tiene ni este tramo bueno seguido (como analizar_material)
+GEL_MALO = 0.25               # (mejora 2009) «gel» medido por el estabilizador (estabilizar.GEL_AVISO) desde el que la
+#                               gelatina del obturador se nota: ya estabilizado es lo único que se mueve
+GEL_TEMBLOR_4K = 1.55         # (mejora 2009) sin medir, en una toma de 4K: temblor del análisis (px/cuadro, imagen de 384)
+#                               desde el que se espera esa gelatina. FX30: gel ~ 0,08 + 0,22 x «antes» del estabilizador (0,77
+#                               de «antes» = gel 0,25), y MEDIDO en 265 planos 4K de datos_real: «antes» ~ 0,5 x el temblor del
+#                               análisis (con 0,77 de análisis salía el 66 % de los planos; con 1,55, el 20 %; con «antes», 11 %)
+GEL_ANTES = (0.08, 0.22)      # (mejora 2009) gel ~ a + b x «antes» en 4K, para lo medido antes de que se guardara «gel»
+GEL_ANCHO_4K = 3000           # px del lado mayor desde el que una toma es de 4K (como estabilizar.ANCHO_4K)
+GEL_FACTOR = 0.85             # lo que vale un medio segundo gelatinoso: se prefiere otro tramo si lo hay (no se prohíbe;
+#                               MEDIDO en datos_real: con 0,55 o 0,75 y las demás de la tanda, el de 30 min bajaba a 91)
 DETALLE_BUENO_PARTE = 0.8     # (mejora 2006) ...salvo que el detalle de la IA local la dé por «buena» con esta parte de
 #                               sus cuadros «bien» (anillos en su caja, zapatos: detalles con el fondo desenfocado)
 UMBRAL_PLANO = 0.20           # puntaje minimo de un tramo para entrar; por debajo se rellena (dron, fotos) o se
@@ -705,6 +715,7 @@ def _acciones(v):
     return out
 EN_VIVO_TAPAR = ("piso", "techo", "de_cabeza", "al_reves", "tapado", "nada", "equipo")   # lo que la IA vio y se tapa
 EN_VIVO_TAPAR_MIN_S = 0.8     # lo malo más corto que esto no se tapa (un parche tan corto molesta más)
+VIVO_TAPAR_VISTA = ("movida", "grabada sin querer")   # (mejora 2011) lo que la vista da por malo y en vivo se tapa
 EN_VIVO_TAPAR_MAX_S = 4.5     # cada parche como mucho; un tramo malo más largo lleva varios (foto y toma alternadas)
 EN_VIVO_TAPAR_MARGEN_S = 0.3  # el parche entra un poco antes y sale un poco después de lo malo
 EN_VIVO_TAPAR_PARTE = 0.35    # un tramo con más de esto tapado no es un buen momento en vivo (pesa poco)
@@ -1396,6 +1407,54 @@ def _mejora(n):
         return True
 
 
+_GEL_INDICE = {}
+
+
+def _gel_medido(v):
+    """(mejora 2009) [(a, b, gel o None, antes)] de los planos de esta toma que el estabilizador ya midió
+    (estabilizar.json: clave «archivo|tamaño|ini|dur», con «gel» desde la mejora 1496). [] si no hay nada o no se lee."""
+    try:
+        datos = _modulo("estabilizar")._leer_guardado()
+        pre = "%s|%d" % (os.path.basename(v["ruta"]), os.path.getsize(v["ruta"]))
+    except Exception:
+        return []
+    if _GEL_INDICE.get("id") != (id(datos), len(datos)):
+        idx = {}
+        for k, c in datos.items():
+            if isinstance(c, dict) and isinstance(c.get("gel", c.get("antes")), (int, float)):
+                partes = k.rsplit("|", 2)
+                try:
+                    a, d = float(partes[1]), float(partes[2])
+                except (IndexError, ValueError):
+                    continue
+                g = float(c["gel"]) if isinstance(c.get("gel"), (int, float)) else None
+                idx.setdefault(partes[0], []).append((a, a + d, g, float(c.get("antes") or 0.0)))
+        _GEL_INDICE.clear()
+        _GEL_INDICE.update({"id": (id(datos), len(datos)), "idx": idx})
+    return _GEL_INDICE["idx"].get(pre, [])
+
+
+def _gelatina(v, n):
+    """(16-dic, mejora 2009, la persona: «sale todo gelatinoso, tambalea») Los medios segundos de la toma con gelatina
+    del obturador: lo medido por el estabilizador manda (gel >= GEL_MALO; medido bajo, aunque tiemble, no); sin medir,
+    en una toma de 4K, el temblor del análisis >= GEL_TEMBLOR_4K. set() con la mejora apagada."""
+    if v.get("tipo") != "video" or not _mejora(2009):
+        return set()
+    medido = {}
+    cuatro_k = max(float(v.get("ancho") or 0), float(v.get("alto") or 0)) >= GEL_ANCHO_4K
+    for a, b, g, antes in _gel_medido(v):
+        if g is None:                            # medido antes de la 1496: lo estima su temblor «antes» (solo en 4K)
+            if not cuatro_k:
+                continue
+            g = GEL_ANTES[0] + GEL_ANTES[1] * antes
+        for i in range(max(0, int(a / PASO_CALIDAD)), min(n, int(math.ceil(b / PASO_CALIDAD)))):
+            medido[i] = max(medido.get(i, 0.0), g)
+    tem = v.get("temblor") or []
+    return {i for i in range(n) if (medido[i] >= GEL_MALO if i in medido
+                                    else cuatro_k and i < len(tem) and isinstance(tem[i], (int, float))
+                                    and tem[i] >= GEL_TEMBLOR_4K)}
+
+
 def _detalle_bueno(v):
     """(mejora 2006; MEDIDO por el análisis: los anillos en su caja —VIDEO 004, boda 14-nov— y los zapatos con el cojín
     de los anillos —FX30-2850, boda 5-dic— quedaban «accidentales» con el detalle de la 12B dándolos por «buena» con 6
@@ -1829,6 +1888,9 @@ class Planificador:
                 fp = 1.0 - 0.4 * _lim((p - 3.0) / (p_max - 3.0), 0.0, 1.0)
                 ft = 1.0 - PESO_TEMBLOR * _lim((t - 0.5) / (t_max - 0.5), 0.0, 1.0)     # (1.5.7) firme gana
                 factor.append(fq * ff * fp * ft)
+        if not dron:                                 # (mejora 2009) con gelatina vale menos: se elige otro tramo si lo hay
+            for i in _gelatina(v, len(factor)):
+                factor[i] *= GEL_FACTOR
         if baile:
             # (6-dic, VISTO: el baile de 27 s quedaba en pedazos de 1 s —«b5.M1.b1.M1.b4»— y ningún plano cabía) en un
             # baile, medio segundo «movida» SUELTO entre dos buenos (un giro de la pareja) no parte la toma, salvo un
@@ -3449,6 +3511,13 @@ class Planificador:
             luz = col[i][0] if i < len(col) else 0.3
             if q >= QUEMADO_MAX or p > 1.5 * BARRIDO_MAX or luz < OSCURA_MAX:
                 malo.add(i)
+        if _mejora(2011) and not v.get("forzada"):
+            # (16-dic, mejora 2011; VISTO por el QA en el 15 min entregado de la boda 5-dic: la 058 y la 071 al 100 % con
+            # tramos que la revisión marcó RECORTAR —«grabada sin querer y movida»—, picos de temblor 2,6-2,8 contra 0,41 de
+            # lo estabilizado, y los parches entraban 3 s tarde por ir con los instantes de la IA, cada 3 s) lo movido y lo
+            # grabado sin querer que dice la vista (cada medio segundo) también se tapa, desde que empieza; la voz sigue
+            self.vista(v)
+            malo.update(i for i, m in enumerate(self._mapas.get(v["ruta"]) or []) if m in VIVO_TAPAR_VISTA)
         out = []
         for i in sorted(malo):
             a, b = i * PASO_CALIDAD, (i + 1) * PASO_CALIDAD
@@ -5924,13 +5993,21 @@ def _lejos_en_el_dia(v, cerca):
         return 0
 
 
-def _corte_de_baile(plan, fuentes, d_f, ultimas, cerca=None):
+def _corte_de_baile(plan, fuentes, d_f, ultimas, cerca=None, estricto=None):
     """Un plano de d_f cuadros de baile: de la toma que baila que no esté entre las últimas, en un tramo útil (el
     criterio de los momentos en vivo: de noche con luces, la vista estricta casi no deja nada) sin lo ya usado,
     centrado en un segundo de baile. Las tomas se turnan (la menos usada primero). Pieza o None.
-    (12-dic) Primero un trozo SIN cuadros que la IA marcó malos (_sin_malos_fiesta); si no hay ninguno, como antes."""
-    return (_corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, True)
-            or _corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, False))
+    (12-dic) Primero un trozo SIN cuadros que la IA marcó malos (_sin_malos_fiesta); si no hay ninguno, como antes.
+    (16-dic, mejora 2012) estricto: True = solo lo que la vista da por bueno; False = el criterio de lo en vivo (puede
+    caer en lo que la revisión marca RECORTAR); None = primero lo bueno y, si no hay, como antes."""
+    if estricto is None:
+        if _mejora(2012):
+            q = _corte_de_baile(plan, fuentes, d_f, ultimas, cerca, True)
+            if q is not None:
+                return q
+        estricto = False
+    return (_corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, True, estricto)
+            or _corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, False, estricto))
 
 
 def _limpio_fiesta(plan, v, x, l, a, b, t, tope=None):
@@ -5950,13 +6027,16 @@ def _limpio_fiesta(plan, v, x, l, a, b, t, tope=None):
     return None
 
 
-def _corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, limpio):
+def _corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, limpio, estricto=False):
     l = d_f / float(plan.fps)
+
+    def tramos(v):                               # (mejora 2012) estricto: lo que la vista da por bueno
+        return plan.utiles(v, ["FIESTA"]) if estricto else plan._tramos_vivo(v, ["FIESTA"])
     fuentes = _cerca_en_el_dia(fuentes, cerca)       # el orden se queda: entre las igual de usadas, la más cercana
     for v, ts in sorted(fuentes, key=lambda x: (_lejos_en_el_dia(x[0], cerca), plan.usos.get(x[0]["ruta"], 0))):
         if v["ruta"] in ultimas:
             continue
-        libres = restar(plan._tramos_vivo(v, ["FIESTA"]), plan.usados.get(v["ruta"], []))
+        libres = restar(tramos(v), plan.usados.get(v["ruta"], []))
         for t in ts:
             for a, b in libres:
                 if b - a < l:
@@ -5975,7 +6055,7 @@ def _corte_de_baile_en(plan, fuentes, d_f, ultimas, cerca, limpio):
     for v, ts in sorted(fuentes, key=lambda x: (_lejos_en_el_dia(x[0], cerca), plan.usos.get(x[0]["ruta"], 0))):
         if v["ruta"] in ultimas:
             continue
-        for a, b in sorted(restar(plan._tramos_vivo(v, ["FIESTA"]), plan.usados.get(v["ruta"], [])),
+        for a, b in sorted(restar(tramos(v), plan.usados.get(v["ruta"], [])),
                            key=lambda ab: min(abs((ab[0] + ab[1]) / 2.0 - t) for t in ts)):
             if b - a >= l:
                 c = min(ts, key=lambda t: abs(t - (a + b) / 2.0))
@@ -6073,7 +6153,20 @@ def _otro_de_baile(plan, fuentes, d_f, nuevas, fps):
     agotarse las demás; en el de 30 min, tres veces la misma toma tras un corte). El plano que sigue es de una toma
     que no salió en los últimos FIESTA_VUELVE_TRAS planos ni lleva ya FIESTA_USOS_MAX; si no hay, el plano de antes
     DURA MÁS (menos cortes, no más de lo mismo; al_ritmo lleva luego cada corte al golpe); y solo si tampoco, como
-    antes (la que no esté entre las dos últimas). Devuelve (pieza o None, creció el de antes)."""
+    antes (la que no esté entre las dos últimas). Devuelve (pieza o None, creció el de antes).
+    (16-dic, mejora 2012; VISTO por el QA en el 15 min de la boda 5-dic: 8 planos de la fiesta en tramos que la revisión
+    marcó RECORTAR —«acomodando la cámara», «grabada sin querer», «desenfocada»—) antes de un tramo RECORTAR, otra toma
+    buena (con sus topes), que el de antes dure más o una toma buena aunque pase su tope; lo RECORTAR, solo si no queda."""
+    if _mejora(2012):
+        for ult in (_tapadas_fiesta(nuevas), None, _tapadas_fiesta(nuevas, False),
+                    [x["item"]["ruta"] for x in nuevas[-2:]]):
+            if ult is None:
+                if nuevas and _fiesta_crece(plan, nuevas[-1], d_f, fps, nuevas):
+                    return None, True
+                continue
+            q = _corte_de_baile(plan, fuentes, d_f, ult, estricto=True)
+            if q is not None:
+                return q, False
     q = _corte_de_baile(plan, fuentes, d_f, _tapadas_fiesta(nuevas))
     if q is not None:
         return q, False
@@ -6859,6 +6952,120 @@ def salir_a_tiempo(zonas, plan, fps):
                     n += 1
                     break
     return n
+
+
+ORDEN_SALTO_S = 60.0          # (2010) volver atrás menos que esto no cuenta (relojes de cámaras distintas)
+
+
+def _clave_de(p):
+    """(2010) ¿El plano enseña un paso clave del día (el pastel, los anillos, el brindis...)?"""
+    it = p.get("item") or {}
+    c = ((it.get("ia") or {}).get("detalle") or {}).get("clave") or ""
+    return bool(p.get("clave_vivo") or (c and c != "ninguno"))
+
+
+def _saltos_atras(piezas):
+    """(2010) Lo que la zona vuelve atrás en el tiempo, plano a plano: 1 por salto, 2 si el que llega es un paso clave;
+    y 10 por cada corte a la MISMA toma seguida (MEDIDO: sin esto el de 30 min de datos_real juntaba 18 y bajaba a 76)."""
+    rs = [(p.get("item") or {}).get("ruta") for p in piezas if p.get("tipo") != "foto"]
+    n = 10 * sum(1 for a, b in zip(rs, rs[1:]) if a and a == b)
+    antes = None
+    for p in piezas:
+        o = p.get("orden")
+        if o is None or (p.get("item") or {}).get("reloj") == "dudoso":
+            continue
+        if antes is not None and (antes - o).total_seconds() > ORDEN_SALTO_S:
+            n += 2 if _clave_de(p) else 1
+        antes = o
+    return n
+
+
+def _cabe_en(plan, p, a, b, fuera):
+    """(2010) [a, b] de la toma de p es bueno y libre sin contar los usos `fuera` [(a, b)] (los que se cambian)."""
+    it = p.get("item") or {}
+    if a < 0.0 or b > float(it.get("dur") or 0.0) - 0.15:
+        return False
+    otros = [w for w in plan.usados.get(it["ruta"], []) if not any(_es_propio(w, x, y) for x, y in fuera)]
+    return any(x0 <= a + 1e-6 and b <= x1 + 1e-6 for x0, x1 in restar(plan.utiles(it), otros))
+
+
+def orden_de_huecos(zonas, plan, fps):
+    """(16-dic, mejora 2010, la persona: «plantea mejor el armado, un video súper profesional»; VISTO en el de 15 min de
+    datos_real: el pastel, 20:16, salía después del show de las 20:32) Dentro de cada capítulo lo que pasó antes sale
+    antes: se cambia el CONTENIDO de dos huecos (la toma y su parte, cada una con el largo del hueco al que va), no los
+    huecos: los cortes y la música no se mueven. Nunca un momento en vivo, lo sincronizado, el final, lo cortado al
+    ritmo de la fiesta ni lo fijo (FIJAS_RITMO); un paso clave fuera de orden pesa el doble. Solo si baja lo que la zona
+    vuelve atrás y las dos partes caben en lo bueno de su toma sin pisar otro plano. Devuelve cuántos cambió."""
+    n = 0
+    for nombre, _z0, _z1, piezas in zonas:
+        if nombre not in ZONAS:
+            continue
+        mov = [k for k, p in enumerate(piezas)
+               if p.get("tipo") in ("video", "foto") and (p.get("item") or {}).get("ruta") and p.get("orden") is not None
+               and (p.get("item") or {}).get("reloj") != "dudoso" and not _es_final(p) and not p.get("fiesta_ritmo")
+               and not p.get("clave_vivo") and not any(p.get(c) for c in FIJAS_RITMO if c != "cobertura")]
+        for _vuelta in range(len(mov) * 2):
+            base, mejor = _saltos_atras(piezas), None
+            if not base:
+                break
+            for x, i in enumerate(mov):
+                for j in mov[x + 1:]:
+                    p, q = piezas[i], piezas[j]
+                    if (p["orden"] - q["orden"]).total_seconds() <= ORDEN_SALTO_S:
+                        continue
+                    nuevo = _cambio_de_hueco(plan, p, q, fps)
+                    if nuevo is None:
+                        continue
+                    prueba = list(piezas)
+                    prueba[i], prueba[j] = nuevo
+                    s_n = _saltos_atras(prueba)
+                    if s_n < base and (mejor is None or s_n < mejor[0]):
+                        mejor = (s_n, i, j, nuevo)
+            if mejor is None:
+                break
+            _s, i, j, (np_i, np_j) = mejor
+            for viejo in (piezas[i], piezas[j]):    # fuera los usos viejos de los dos...
+                if viejo.get("tipo") != "foto":
+                    us = plan.usados.setdefault(viejo["item"]["ruta"], [])
+                    va, vb = _fuente(viejo, fps)
+                    k = next((k for k, w in enumerate(us) if _es_propio(w, va, vb)), None)
+                    if k is not None:
+                        us.pop(k)
+            for k, nuevo_p in ((i, np_i), (j, np_j)):    # ...y los nuevos (el mismo objeto de hueco: otros lo apuntan)
+                if nuevo_p.get("tipo") != "foto":
+                    plan.usados.setdefault(nuevo_p["item"]["ruta"], []).append(_fuente(nuevo_p, fps))
+                piezas[k].clear()
+                piezas[k].update(nuevo_p)
+            n += 1
+    return n
+
+
+def _cambio_de_hueco(plan, p, q, fps):
+    """(2010) (lo que queda en el hueco de p, lo que queda en el de q): el contenido de q con el largo del hueco de p y al
+    revés; None si alguna parte no cabe en lo bueno de su toma."""
+    fuera = [_fuente(x, fps) for x in (p, q) if x.get("tipo") != "foto"]
+    out = []
+    for hueco, cont in ((p, q), (q, p)):
+        nuevo = {k: v for k, v in cont.items() if k != "dur_f"}
+        nuevo["dur_f"] = hueco["dur_f"]
+        if cont.get("tipo") != "foto":
+            a0 = float(cont.get("ini") or 0.0)
+            l_viejo, l = cont["dur_f"] / float(fps), hueco["dur_f"] / float(fps)
+            sobra = max(0.0, l - l_viejo)        # desde donde empezaba, terminando donde terminaba o entre medio
+            for a in [a0, a0 + l_viejo - l] + [a0 - 0.5 * k for k in range(1, int(sobra / 0.5) + 1)]:
+                if _cabe_en(plan, cont, a, a + l, fuera):
+                    break
+            else:
+                return None
+            nuevo["ini"] = round(a, 3)
+            nuevo["orden"] = _hora(cont["item"], a)
+        out.append(nuevo)
+    a, b = out
+    if a.get("tipo") != "foto" and b.get("tipo") != "foto" and a["item"].get("ruta") == b["item"].get("ruta"):
+        (x0, x1), (y0, y1) = _fuente(a, fps), _fuente(b, fps)
+        if min(x1, y1) - max(x0, y0) > 0.0:
+            return None                          # la misma toma: las dos partes nuevas no se pisan
+    return a, b
 
 
 def orden_en_toma(zonas, plan, fps):
@@ -12186,6 +12393,14 @@ def main():
             movidos = aplicar_orden(zonas, ("V " if VERTICAL else "") + str(ver["sufijo"]), fps)
             if movidos:
                 print("%s: %d planos en el orden que pusiste a mano." % (ver["sufijo"], movidos))
+            if _mejora(2010):                    # (mejora 2010) en cada capítulo, lo que pasó antes sale antes
+                try:
+                    n_hue = orden_de_huecos(zonas, plan, fps)
+                    if n_hue:
+                        print("%s: %d cambio%s de contenido entre huecos para contar el día en orden (los cortes y la "
+                              "música no se mueven)." % (ver["sufijo"], n_hue, "" if n_hue == 1 else "s"))
+                except Exception as ex:
+                    aviso("%s: el orden del día dentro de cada capítulo sin revisar (%s)" % (ver["sufijo"], ex))
             if _mejora(2008):                    # (mejora 2008) los planos de una misma toma, en el orden en que pasó
                 try:
                     n_ord = orden_en_toma(zonas, plan, fps)

@@ -1346,6 +1346,7 @@ Probado con la boda 14-nov: en seco 0 errores; en DaVinci desde el código bien 
 
 ### Además
 - **2002-2005.** El armado usa lo nuevo del análisis: cámara lenta ya grabada sin volver a ralentizar, sonido de un lado o en contrafase con un canal a los dos lados (sin probar en DaVinci), y acortar vuelve a planear solo lo que cambió (20 -> 10 s).
+- **2009-2012.** Menos gelatina (30 min: 6 -> 2 planos), el día en orden en cada capítulo (pastel antes del show), en vivo se tapa lo movido (15 min: 27 -> 1,5 s sin tapar), fiesta: RECORTAR solo si no queda nada.
 - **2201.** Astrolabio sin cortes al soltar carpetas (el filtro del hueco no se ponía desde la 1.8.9).
 - **2006-2008.** Detalles buenos según la IA no son accidentales; cámara lenta de 8 s como mucho (30 min: 273 -> 92 s de lento); una toma en el orden en que pasó.
 - **Estabilizador (arreglo grave, 15-dic):** la corrección caía 0,1-1,5 s corrida en las tomas de 30 c/s en líneas de 24 (desde la 1.9.1): el 15 min entregado de la boda 5-dic temblaba 1,3-2 veces más que la toma sin tocar. Ahora corrige desde el cuadro real donde empieza el clip (comprobado con DaVinci).

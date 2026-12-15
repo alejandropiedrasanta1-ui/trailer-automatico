@@ -457,3 +457,16 @@ registrar(1113, "Clic fuera del aviso", True,
 registrar(2201, "Astrolabio sin cortes al soltar", True,
           "el astrolabio sigue a su hueco al soltar o quitar carpetas (antes quedaba cortado con una raya recta sobre "
           "el título): se achica de golpe y crece suave.")
+registrar(2009, "Menos gelatina: se prefiere otro tramo", True,
+          "el medio segundo con gelatina del obturador (gel medido >= 0,25; sin medir, en 4K, temblor del análisis "
+          ">= 1,55 o el «antes» guardado) vale x0,85: el armado elige otro tramo si lo hay (30 min de la boda 5-dic: "
+          "6 -> 2 planos gelatinosos).")
+registrar(2010, "El día en orden dentro de cada capítulo", True,
+          "se cambia el contenido de dos huecos (no los huecos: cortes y música igual) para que lo que pasó antes salga "
+          "antes; nunca en vivo, ni el final, ni dos cortes seguidos a la misma toma (15 min: el pastel antes del show).")
+registrar(2011, "En vivo: tapar lo movido y lo grabado sin querer", True,
+          "los momentos en vivo tapan con tomas de apoyo (la voz sigue) también lo que la vista da por movido o grabado "
+          "sin querer, desde que empieza (15 min de la boda 5-dic: 27 s movidos sin tapar -> 1,5 s).")
+registrar(2012, "Fiesta: RECORTAR solo si no queda nada", True,
+          "el corte de baile busca primero un tramo bueno; si no hay, alarga el plano de antes o repite una toma buena; "
+          "un tramo RECORTAR solo al final.")
