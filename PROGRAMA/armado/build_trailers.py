@@ -1407,14 +1407,29 @@ def _mejora(n):
         return True
 
 
+_NP_MOD = []
+
+
+def _nota_plan_mod():
+    """nota_plan cargado UNA vez (16-dic: _modulo() lo volvía a ejecutar por cada momento clave de cada toma)."""
+    if not _NP_MOD:
+        _NP_MOD.append(_modulo("nota_plan"))
+    return _NP_MOD[0]
+
+
 _GEL_INDICE = {}
+_EST_MOD = []        # (16-dic) el módulo del estabilizador UNA vez: _modulo() lo carga de nuevo en cada llamada y con él
+                     # se perdía lo leído; aquí se llama por cada toma y releía los 12 MB de estabilizar.json cada vez
+                     # (MEDIDO: el plan de 1 min pasaba de 9 s a más de 45 s, un armado entero se arrastraba)
 
 
 def _gel_medido(v):
     """(mejora 2009) [(a, b, gel o None, antes)] de los planos de esta toma que el estabilizador ya midió
     (estabilizar.json: clave «archivo|tamaño|ini|dur», con «gel» desde la mejora 1496). [] si no hay nada o no se lee."""
     try:
-        datos = _modulo("estabilizar")._leer_guardado()
+        if not _EST_MOD:
+            _EST_MOD.append(_modulo("estabilizar"))
+        datos = _EST_MOD[0]._leer_guardado()
         pre = "%s|%d" % (os.path.basename(v["ruta"]), os.path.getsize(v["ruta"]))
     except Exception:
         return []
@@ -2308,7 +2323,7 @@ class Planificador:
                 k_e = str(k_e).lower()
                 # (15-dic, mejoras 1431 y 1433 de las 1000) un paso de otro tipo de evento (corona en una boda) no
                 # sube la emoción; uno visto en UN solo cuadro y poco seguro tampoco (un cuadro suelto engaña)
-                if _mejora(1431) and k_e in _modulo("nota_plan").CLAVE_NO_ES_DE.get(str(TIPO_EVENTO).lower(), ()):
+                if _mejora(1431) and k_e in _nota_plan_mod().CLAVE_NO_ES_DE.get(str(TIPO_EVENTO).lower(), ()):
                     continue
                 if _mejora(1433) and p < CLIP_CLAVE_SEGURA and not any(
                         abs(float(t2) - float(t)) <= CLAVE_VECINA_S and str(k2).lower() == k_e
