@@ -392,3 +392,6 @@ registrar(1595, "Alarma de deriva de la IA de las tomas", True,
           "al terminar la IA de las tomas compara claves por minuto, caras con emoción, festejada y dispersión de la nota "
           "con los últimos eventos (DATOS/analisis/ia_normal.json); si algo sale 5 veces más alto o más bajo avisa "
           "«¿Cambió o se rompió un modelo?». Solo aviso.")
+registrar(1976, "Las capturas de la intro, en la hora de su toma", True,
+          "una captura sacada antes de corregir el reloj de su video toma la hora corregida de esa toma (boda 5-dic: 6 "
+          "de 9 capturas caían en otro momento).")

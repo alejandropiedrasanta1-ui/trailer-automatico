@@ -1782,6 +1782,56 @@ def _horas_sueltas(items, fecha):
     return avisos
 
 
+CAPTURA_CAMARA = "CAPTURA DE VIDEO"          # lo que motor._sacar_capturas escribe en el EXIF (Make) de cada captura
+CAPTURA_MOMENTO = {"MAQUILLAJE": "MAQUILLAJE", "CEREMONIA": "IGLESIA", "FIESTA": "FIESTA"}    # motor.MOMENTO_NOMBRE
+CAPTURA_PARTE = 0.6           # parte de las capturas que tienen que caer dentro de su toma por el reloj de la cámara
+
+
+def _capturas_a_su_toma(items, log=print):
+    """(15-dic, mejora 976 de las 1000, «el origen dentro de cada copia», del lado del análisis. VISTO en la boda del
+    5-dic: las 9 capturas de la intro se sacaron cuando los videos de la FX30 aún tenían la hora en UTC; después el
+    análisis les quitó las 5 h, pero las capturas no se vuelven a sacar —lo analizado no se repite— y se quedaron con la
+    hora vieja: 6 de 9 caían en otro momento, las 4 del maquillaje en la CEREMONIA y 2 de la ceremonia en la FIESTA, y el
+    de 15 min usa 6 fotos) motor escribe en cada captura la hora de su toma + el segundo del cuadro. Si las capturas caen
+    dentro de una toma por el RELOJ DE LA CÁMARA (hora_camara) y no por la hora de hoy, con el mismo momento que dice su
+    nombre, toman la hora de hoy de esa toma (+ el mismo segundo). Nada se lee de nuevo."""
+    if not _mejora(1976):
+        return 0
+    caps = [i for i in items if i.get("tipo") == "foto" and str(i.get("camara") or "").upper() == CAPTURA_CAMARA
+            and i.get("hora_camara")]
+    vids = [v for v in items if v.get("tipo") != "foto" and v.get("hora") and v.get("hora_camara")
+            and float(v.get("dur") or 0) > 0]
+    if not caps or not vids:
+        return 0
+    seg = datetime.timedelta
+
+    def fuentes(c, campo):
+        h = datetime.datetime.fromisoformat(c["hora_camara"])
+        m = re.search(r"\((\w+)\)", c.get("nombre") or "")
+        mom = CAPTURA_MOMENTO.get(m.group(1).upper()) if m else None
+        out = []
+        for v in vids:
+            ini = datetime.datetime.fromisoformat(v[campo])
+            if ini <= h <= ini + seg(seconds=float(v["dur"])) and \
+                    (mom is None or mom in ((v.get("ia") or {}).get("momento"), v.get("momento"))):
+                out.append(v)
+        return h, out
+    hoy = sum(1 for c in caps if fuentes(c, "hora")[1])
+    por_reloj = []
+    for c in caps:
+        h, fs = fuentes(c, "hora_camara")
+        if len(fs) == 1 and fs[0]["hora"] != fs[0]["hora_camara"]:
+            por_reloj.append((c, h, fs[0]))
+    if len(por_reloj) <= hoy or len(por_reloj) < CAPTURA_PARTE * len(caps):
+        return 0
+    for c, h, v in por_reloj:
+        t = datetime.datetime.fromisoformat(v["hora"]) + (h - datetime.datetime.fromisoformat(v["hora_camara"]))
+        c["hora"], c["reloj"] = t.isoformat(timespec="seconds"), "corregido"
+    log("Capturas de la intro: %d de %d tenían la hora de su video de ANTES de corregir su reloj; ahora la de hoy."
+        % (len(por_reloj), len(caps)))
+    return len(por_reloj)
+
+
 TC_ORDEN_MIN = 0.9            # (mejora 805) parte de las tomas de la cámara cuyo orden por timecode = orden por hora
 
 
@@ -3105,6 +3155,7 @@ def clasificar(items, base, log=print):
         inicios = _inicios_validos({"momentos": _auto([i for i in items if i["reloj"] != "dudoso"] or items, fecha)})
     avisos += _alinear_horas(items, fecha, inicios, z)
     avisos += _sincronizar_por_audio(items)          # (1.5.7) la hora real de una camara con el reloj mal, por el sonido
+    _capturas_a_su_toma(items, log)                  # (mejora 976) la captura de la intro, en la hora de su video
     avisos += _horas_sueltas(items, fecha)           # (14-dic, mejora 212) una toma con hora imposible
     _claves_unicas(items)                            # (1-dic) con las camaras ya en hora
     confiables = [i for i in items if i["reloj"] != "dudoso"]
@@ -3210,7 +3261,13 @@ def clasificar(items, base, log=print):
         inst = ia.get("instantes") or []
         sin_fallas = bool(inst) and all(len(x) > 1 and not x[1] for x in inst if isinstance(x, (list, tuple)))
         bonita = float(ia.get("belleza") or 0) >= 6
-        if ia.get("util") is False and not it.get("ladeada") and not aerea and not (sin_fallas and bonita):
+        # (15-dic, VISTO en la boda del 5-dic: FX30-2841, la novia en el maquillaje, fuera entera por el «no sirve» de la
+        # primera mirada, mientras el detalle de la 12B —9 cuadros, todos «bien»— decía «buena» y «sirve»; en la hoja
+        # de contacto se ve bien) el detalle, que mira la toma entera, manda sobre la primera mirada
+        de = ia.get("detalle") or {}
+        lo_vio_bien = de.get("sirve") is True and not de.get("mala") and de.get("veredicto") in ("buena", "recortar")
+        if ia.get("util") is False and not it.get("ladeada") and not aerea and not (sin_fallas and bonita) and \
+                not lo_vio_bien:
             return ia.get("escena", "")
         try:
             import vision_ia
@@ -3283,8 +3340,8 @@ def clasificar(items, base, log=print):
     if inutiles:
         for it, r in inutiles:
             it["descartar"], it["por_descarte"] = True, "ia: %s" % r
-        avisos.append("La IA local dejó fuera %d tomas que no sirven: %s" % (
-            len(inutiles), ", ".join("%s (%s)" % (i["nombre"], r) for i, r in inutiles[:4])
+        avisos.append("La IA local dejó fuera %d toma%s que no sirve%s: %s" % (
+            len(inutiles), "s" if len(inutiles) > 1 else "", "n" if len(inutiles) > 1 else "", ", ".join("%s (%s)" % (i["nombre"], r) for i, r in inutiles[:4])
             + ("…" if len(inutiles) > 4 else "")))
     try:
         avisos += _videos_repetidos(items, excep)        # (mejora 874) la misma toma dos veces: una sola
