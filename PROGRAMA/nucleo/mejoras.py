@@ -319,3 +319,13 @@ registrar(1644, "Entrada de capítulo", True,
           "1,5/2,5/4 s).")
 registrar(1676, "Sin lento inventado agrandado", True,
           "en el 9:16 una horizontal agrandada más de 1,25x no va en cámara lenta inventada; solo lento natural.")
+registrar(1460, "Sin emoción donde no hay gente", True,
+          "la emoción de las caras vale 0 en los cuadros donde CLIP no ve gente (fotos impresas, el cuadro del difunto).")
+registrar(1541, "La 12B condiciona a CLIP en su toma", True,
+          "si la 12B dice que en la toma no pasa ningún momento, lo que ella podía nombrar necesita 0,9 en CLIP (fuera la "
+          "mesa de tarjetas como firma y los letreros como beso).")
+registrar(1551, "Anillos, letreros y pastel no son la festejada", True,
+          "negativas nuevas de CLIP y tope 0,45 si la 12B dice que la toma es un objeto o el lugar sin momento clave.")
+registrar(1558, "Cosas que CLIP veía como gente", False,
+          "negativas para la gente (anillos en caja, mesa puesta, letras, letreros); APAGADA: el plan cambiaba tomas de la "
+          "novia por detalles (falta un tope de detalles por zona).")

@@ -56,6 +56,23 @@ CLAVE_MIN = 0.70
 # (7-dic, MEDIDO en la boda del 28-nov) «entrada» con 0,70 marcaba 74 archivos (cualquier foto de la novia caminando);
 # desde 0,85 quedan 30 y el tramo más denso es la entrada de verdad (analizar_material.UNICOS deja solo ese)
 CLAVE_MIN_POR = {"entrada": 0.85}
+# (15-dic, mejora 1541 de las 1000, #141 «la 12B condiciona a CLIP en su toma») la 12B mira la toma entera y dice su
+# momento clave (vision_ia.detalle «clave»); CLIP mira cada 2 s. Si dijo «ninguno», los pasos que ELLA podía nombrar en
+# ese tipo de evento solo cuentan desde CLAVE_12B_SUBE (lo que no está en su lista —aplausos, abrazo, bendición, lazo,
+# liga— sigue igual). Lo quitado queda en «clave_fuera» con su motivo («12b: ninguno»). MEDIDO en la boda 14-nov con las
+# huellas guardadas: salen 7 marcas y las 7 eran cosas (la mesa de las tarjetas y el libro de firmas como «firma», los
+# letreros de madera como «beso», el niño de los anillos como «salida»); en los planes, el 3 min ya no pone un letrero
+# como su «beso» ni el 15 min la mesa de tarjetas como su «firma». Los «anillos» NO (las manos de los novios con los
+# anillos, 073, son ese paso aunque la 12B diga que no pasa nada: sin ellas el 1 min se quedaba sin anillos). Probado y
+# NO puesto: bajar a 0,5 lo que la 12B sí nombró (6 de 8 bien, pero el «primer baile» era la novia mirando una pantalla,
+# y la marca del pastel a 0,58 tapaba la de X-CLIP a 0,93 —analizar_material._claves_con_acciones— y el pastel se iba
+# del 15 y el 30 min). CLAVE_12B: la clave de CLIP -> los nombres de la 12B (vision_ia.DETALLE_CLAVES)
+CLAVE_12B_V = 2                 # (2: la de las pruebas del 15-dic, con lo que bajaba, quedó en los flujos :trailer)
+CLAVE_12B_SUBE = 0.9
+CLAVE_12B = {"beso": ("beso",), "pastel": ("pastel",), "brindis": ("brindis",),
+             "primer baile": ("primer_baile", "vals"), "vals": ("vals", "primer_baile"), "entrada": ("entrada",),
+             "firma": ("firma",), "salida": ("salida",), "ramo": ("ramo",), "zapatillas": ("zapatilla",),
+             "corona": ("coronacion",), "muneca": ("ultima_muneca",), "sorpresa": ("baile_sorpresa",)}
 # (etiqueta, frase para CLIP). Las de etiqueta None compiten pero no marcan (lo de todos los dias de un evento)
 FRASES = (
     ("beso", "a photo of a bride and groom kissing"),
@@ -136,23 +153,98 @@ FESTEJADA_V = 1
 # contar y 39 eran anillos en su caja, letreros, las letras LOVE, la mesa con la foto de los novios y sillas; 1 de los
 # novios bajó 0,50 -> 0,49. Con ella encendida la versión es FESTEJADA_V + 1 (_refestejada lo recalcula con la huella)
 FESTEJADA_NO_1444 = ("a framed photograph on a table", "a printed photo held in hands", "a picture on a screen")
+# (15-dic, mejora 1551 de las 1000, #151 «la festejada por tres») los anillos en su caja, los letreros y el pastel solo
+# NO son la festejada. MEDIDO con las huellas guardadas de la boda 14-nov: en las tomas que la 12B llama «objeto» el 38 %
+# de los cuadros daba festejada >= 0,8 y el 51 % >= 0,5; con estas negativas 28 % y 33 % («lugar» 19 -> 10 %); «novia»
+# (77 %) y «novios» (69 %) no cambian. Probado y NO puesto: «a wedding dress on a hanger» (dejaba los objetos en 9 %, pero
+# bajaba a la novia JUNTO al vestido colgado —051-055, 078 con el velo— de 0,99 a 0,06-0,79: 14 de 18 cuadros que caían
+# de 0,8 eran ella). El vestido solo, los novios de juguete y las letras los baja la segunda voz (abajo).
+FESTEJADA_NO_1551 = ("a close-up photo of wedding rings in a jewelry box", "a photo of a wooden sign with words",
+                     "a photo of a wedding cake without people")
+# y la segunda voz: lo que dijo la 12B de la toma entera (vision_ia.detalle). Si el sujeto es un «objeto» o el «lugar» y
+# no pasa ningún momento clave, ahí no está la festejada (lo que CLIP aún confunde: los novios de juguete del pastel, las
+# letras D&I, el vestido de lado; 21 de 24 en la hoja de lo que quedaba). La tercera (las caras de ArcFace por archivo)
+# NO se usa: la mesa con la foto enmarcada de los novios (048) los «reconoce» y a los novios del pastel (087) no.
+FESTEJADA_TOPE_12B = 0.45      # por debajo de armar_ref.FESTEJADA_MIN (0,5)
+FESTEJADA_QUIEN_NO = ("objeto", "lugar")
+# (15-dic, mejora 1558 de las 1000, #158 «la gente, por caras y CLIP juntas») CLIP veía GENTE en los anillos en su caja
+# (0,97-0,99), la mesa puesta con la foto de los novios, las letras LOVE y los letreros. MEDIDO en la boda 14-nov con las
+# huellas guardadas: en las tomas que la 12B llama «objeto» el 42 % de los cuadros daba gente >= 0,6 (en la hoja de 24,
+# 20 eran cosas); con estas negativas 18 % (hoja: 5 -> 19 aciertos de 24) y «lugar» 56 -> 40 %; «novia» 85 %, «novios»
+# 94 % e «invitados» 97 % no cambian; de 32 cuadros que bajan de 0,6, 29 eran cosas. Las CARAS no suben la gente: de 78
+# cuadros con cara en tomas «objeto», casi todos eran fotos impresas sobre la mesa (las sube la mejora 1460 a nada).
+# Sin «a photo of the ground» ni «a dress on a hanger» (bajaban a los novios caminando y a la novia junto al vestido) y
+# la mesa «vacía» (con «a table set with glasses and a framed photo» bajaban los novios brindando en su mesa).
+# APAGADA DE FÁBRICA: la etiqueta mejora, pero en el plan (nota_del_plan, en seco) los anillos en su caja pasan a ser
+# «detalle» (analizar_material._detalles: gente < 0,3 rescata los cuadros «sin cara») y en el 15 min entran dos tomas de
+# cosas (anillos, vestido) y salen tres de la novia arreglándose (018, 021, 053) y la firma (077); el 30 min gana a la
+# novia (020, 021, 082) pero también 5 tomas de cosas o del lugar. Encenderla cuando el plan pese los detalles aparte.
+GENTE_NO_1558 =("a close-up photo of wedding rings in a jewelry box", "a photo of an empty table setting with glasses and plates",
+                 "a photo of big illuminated letters", "a photo of a wooden sign with words")
+GENTE_V = 1
+# (15-dic, mejora 1460 de las 1000, #60 «caras que no son del evento») la cara de una foto impresa, un cuadro, la figura
+# del pastel o el dibujo de un letrero no da EMOCIÓN: HSEmotion veía 0,8-1,0 en la foto de los novios sobre la mesa (048:
+# 0,92-1,00, 50 cuadros). El cuadro donde CLIP no ve gente (la serie «gente», ya con la 1558) queda con emoción 0; lo de
+# antes se guarda en «emo_sin_gente» ([[cuadro, emoción]]) y vuelve si se apaga. MEDIDO en la boda 14-nov: con gente
+# < 0,3 salen 37 de 1.051 cuadros con cara (19 de ellos >= 0,6) y en la hoja de 32 todos eran fotos impresas, el cuadro
+# del difunto, los novios de juguete del pastel y el vestido; con < 0,4 caían también 2 fotos de la novia junto al
+# vestido colgado (0,37). Probado y NO puesto: CLIP «foto impresa» contra «gente» (atrapaba a los novios en su mesa con
+# las fotos de los niños delante, 0,59-0,98, y a la novia con una foto en la mano)
+EMO_GENTE_MIN = 0.3
+EMO_GENTE_V = 1
+
+
+def _activa(n, fabrica=True):
+    """mejoras.activa(n); una mejora aún sin registrar (mejoras.TABLA) va como `fabrica`, salvo TRAILER_MEJORA_n."""
+    try:
+        import mejoras
+        if int(n) not in getattr(mejoras, "TABLA", {}) and os.environ.get("TRAILER_MEJORA_%d" % int(n)) not in ("0", "1"):
+            return fabrica
+        return mejoras.activa(n)
+    except Exception:
+        return fabrica
 
 
 def _con_1444():
-    try:
-        import mejoras
-        return mejoras.activa(1444)
-    except Exception:
-        return True
+    return _activa(1444)
 
 
 def festejada_v():
-    """La versión de «festejada» de hoy (FESTEJADA_V, +1 con las negativas de la mejora 1444)."""
-    return FESTEJADA_V + (1 if _con_1444() else 0)
+    """La versión de «festejada» de hoy (FESTEJADA_V, +1 con las negativas de la mejora 1444, +4 con las de la 1551:
+    cada combinación, su número; +4 y no +2 porque las pruebas del 15-dic dejaron «4» con otra lista de frases en los
+    flujos :trailer de la boda 14-nov)."""
+    return FESTEJADA_V + (1 if _con_1444() else 0) + (4 if _activa(1551) else 0)
 
 
 def _festejada_no():
-    return tuple(FESTEJADA_NO) + (FESTEJADA_NO_1444 if _con_1444() else ())
+    return tuple(FESTEJADA_NO) + (FESTEJADA_NO_1444 if _con_1444() else ()) + \
+        (FESTEJADA_NO_1551 if _activa(1551) else ())
+
+
+def gente_v():
+    """La versión de «gente» de hoy (GENTE_V, +1 con las negativas de la mejora 1558)."""
+    return GENTE_V + (1 if _activa(1558, False) else 0)
+
+
+def _gente_no():
+    return tuple(GENTE_NO) + (GENTE_NO_1558 if _activa(1558, False) else ())
+
+
+def _detalle(d):
+    """Lo que dijo la IA grande (Gemma 4 12B) de la toma entera (vision_ia.detalle: quien, clave...) o {}. Lo de la E4B
+    (cuando la grande no cabe) no cuenta: lo medido fue con la 12B."""
+    det = (d.get("ia") or {}).get("detalle") if isinstance(d.get("ia"), dict) else None
+    return det if isinstance(det, dict) and det.get("quien") and det.get("ia") == "12B" else {}
+
+
+def _tope_12b(det):
+    """(mejora 1551) True si la 12B dice que en la toma no está la festejada: un objeto o el lugar, sin momento clave."""
+    return bool(det) and det.get("quien") in FESTEJADA_QUIEN_NO and str(det.get("clave") or "ninguno") == "ninguno"
+
+
+def _festejada_12b(det):
+    """La marca de la festejada con la 12B (mejora 1551): con su detalle, 1; sin él (o apagada), None."""
+    return 1 if det and _activa(1551) else None
 
 
 # (1.9.28) CALIDAD con SigLIP 2 (como CLIP-IQA: cada cuadro contra pares de frases buena / mala; DOVER, que lo hace con
@@ -233,6 +325,32 @@ def disponible():
     return os.environ.get("TRAILER_IA_TOMAS") != "0" and (con_clip() or con_emocion())
 
 
+def _emo_gente_v():
+    return EMO_GENTE_V if _activa(1460) else None
+
+
+def _clave_12b_v(det):
+    return CLAVE_12B_V if det.get("clave") == "ninguno" and _activa(1541) else None
+
+
+def _pendiente(d):
+    """(15-dic, mejoras 1541, 1551, 1558 y 1460 de las 1000) Lo que hay que rehacer con la huella guardada (segundos, sin
+    volver a mirar) porque cambiaron las frases o porque la 12B ya miró la toma: un conjunto con «gente», «festejada»,
+    «clave», «emo» (vacío: nada). Encender o apagar una mejora también lo pide (vuelve a lo de antes)."""
+    x = d.get("ia_tomas") or {}
+    det = _detalle(d)
+    out = set()
+    if "gente" in x and x.get("gente_v", GENTE_V) != gente_v():
+        out.add("gente")
+    if "festejada" in x and x.get("festejada_12b") != _festejada_12b(det):
+        out.add("festejada")
+    if x.get("clave_12b") != _clave_12b_v(det):
+        out.add("clave")
+    if (x.get("emo_gente") != _emo_gente_v() or "gente" in out) and (any(x.get("emo") or ()) or x.get("emo_sin_gente")):
+        out.add("emo")
+    return out
+
+
 def falta(d):
     x = d.get("ia_tomas") or {}
     if d.get("error"):
@@ -247,6 +365,8 @@ def falta(d):
     if "gente" not in x and con_clip():
         return True
     if x.get("festejada_v") != festejada_v() and con_clip():   # (7-dic) con su huella (_refestejada) o mirándola
+        return True
+    if x.get("v") == VERSION and _pendiente(d) and con_clip():   # (mejoras 1541/1551/1558/1460) con su huella
         return True
     # (2-dic, VISTO al rearmar la boda 14-nov: sus huellas ya no estaban en huellas_tomas.json y variar_por_imagen no
     # podía ver que el vestido colgado salía 9 veces) mirado, pero sin su huella guardada: se vuelve a mirar
@@ -420,11 +540,12 @@ def _vectores(lista64):
 
 
 def _textos_gente():
-    if _m.get("gente") is None:
-        r = _pedir({"textos": list(GENTE_SI) + list(GENTE_NO)})
+    v = gente_v()
+    if _m.get("gente") is None or _m.get("gente_tv") != v:
+        r = _pedir({"textos": list(GENTE_SI) + list(_gente_no())})
         if not r:
             return None
-        _m["gente"] = _vectores(r["emb"])
+        _m["gente"], _m["gente_tv"] = _vectores(r["emb"]), v
     return _m["gente"]
 
 
@@ -438,13 +559,18 @@ def _textos_festejada():
     return _m["festejada"]
 
 
-def festejada_de(hs):
-    """0-1 por huella de CLIP: cuánto es de la festejada / los novios (contra invitados, cosas, plantas, el lugar)."""
+def festejada_de(hs, det=None):
+    """0-1 por huella de CLIP: cuánto es de la festejada / los novios (contra invitados, cosas, plantas, el lugar). det:
+    lo que dijo la 12B de la toma (mejora 1551: un objeto o el lugar sin momento clave -> hasta FESTEJADA_TOPE_12B)."""
+    import numpy as np
     t = _textos_festejada()
     if t is None or hs is None:
         return None
     pr = _suave(hs @ t.T)
-    return pr[:, :len(FESTEJADA_SI)].sum(axis=1)
+    f = pr[:, :len(FESTEJADA_SI)].sum(axis=1)
+    if _festejada_12b(det) and _tope_12b(det):
+        f = np.minimum(f, FESTEJADA_TOPE_12B)
+    return f
 
 
 def gente_de(hs):
@@ -855,39 +981,156 @@ def mirar(d, clip=True, emo=True):
             res["cal"] = [round(float(x), 3) for x in (1.0 / (1.0 + np.exp(-dif))).mean(axis=1)]
             res["sig"] = 1
         if hs is not None:
+            det = _detalle(d)                    # (al volver a mirar, la 12B ya puede haber dicho lo suyo)
             res["nota"] = [round(n, 2) if n is not None else None for n in notas]
             g = gente_de(hs)
             if g is not None:
                 res["gente"] = [round(float(x), 3) for x in g]
-            f = festejada_de(hs)
+                res["gente_v"] = gente_v()
+            f = festejada_de(hs, det)
             if f is not None:
                 res["festejada"] = [round(float(x), 3) for x in f]
                 res["festejada_v"] = festejada_v()
+                _marca(res, "festejada_12b", _festejada_12b(det))
             txt, mom = _textos()
             if txt is not None:
-                pr = _suave(hs @ txt.T)
-                for j, (t, _) in enumerate(cuadros):
-                    k = int(np.argmax(pr[j]))
-                    if FRASES[k][0] and pr[j, k] >= max(CLAVE_MIN, CLAVE_MIN_POR.get(FRASES[k][0], 0.0)):
-                        res["clave"].append([t, FRASES[k][0], round(float(pr[j, k]), 2)])
+                fuera = []
+                res["clave"] = claves_de([t for t, _ in cuadros], hs, det, fuera=fuera)
+                if fuera:
+                    res["clave_fuera"] = fuera
+                _marca(res, "clave_12b", _clave_12b_v(det))
                 pm = _suave(hs @ mom.T).mean(axis=0)
                 res["mom"] = {MOMENTOS[k][0]: round(float(pm[k]), 3) for k in range(len(MOMENTOS))}
+    _emo_con_gente(res)
     return res, (None if hs is None else ([t for t, _ in cuadros], hs))
 
 
-def claves_de(ts, hs):
-    """[[t, clave, prob]] de los momentos clave de unas huellas de CLIP (las frases de hoy)."""
+def _marca(x, campo, valor):
+    """x[campo] = valor (sin el campo si es None: lo de antes de las mejoras queda igual que antes)."""
+    if valor is None:
+        x.pop(campo, None)
+    else:
+        x[campo] = valor
+
+
+def _emo_con_gente(x):
+    """(mejora 1460) En x (un ia_tomas) la emoción de los cuadros donde CLIP no ve gente (< EMO_GENTE_MIN) va a 0 y lo de
+    antes queda en «emo_sin_gente»; apagada, lo guardado vuelve. Cambia x."""
+    emo = list(x.get("emo") or [])
+    for j, e in x.pop("emo_sin_gente", None) or ():
+        if 0 <= int(j) < len(emo) and not emo[int(j)]:
+            emo[int(j)] = e
+    gente, quitados = x.get("gente") or [], []
+    if _emo_gente_v() and len(gente) == len(emo):
+        for j, (e, g) in enumerate(zip(emo, gente)):
+            if e and g is not None and float(g) < EMO_GENTE_MIN:
+                quitados.append([j, e])
+                emo[j] = 0.0
+    if "emo" in x:
+        x["emo"] = emo
+    if quitados:
+        x["emo_sin_gente"] = quitados
+    _marca(x, "emo_gente", _emo_gente_v())
+    return x
+
+
+def _tipo_evento():
+    try:
+        with open(rutas.ESTADO, encoding="utf-8") as f:
+            return str(json.load(f).get("tipo_evento") or "").lower() or None
+    except Exception:
+        return None
+
+
+def _nombra_la_12b(tipo):
+    """Los momentos que la 12B puede nombrar en ese tipo de evento (vision_ia.claves_de) o None si no se sabe."""
+    try:
+        import vision_ia
+        return set(vision_ia.claves_de(tipo)) if tipo else None
+    except Exception:
+        return None
+
+
+def claves_de(ts, hs, det=None, tipo=None, fuera=None):
+    """[[t, clave, prob]] de los momentos clave de unas huellas de CLIP (las frases de hoy). det: lo que dijo la 12B de
+    la toma (mejora 1541: si dijo «ninguno», lo que ella podía nombrar necesita CLAVE_12B_SUBE en ESA toma; lo que ya
+    no pasa va a `fuera` como [t, clave, prob, «12b: ninguno»])."""
     import numpy as np
     txt, _mom = _textos()
     if txt is None:
         return None
     pr = _suave(hs @ txt.T)
+    dice = str(det.get("clave") or "") if det and _activa(1541) else ""
+    nombra = None
+    if dice == "ninguno":
+        nombra = _nombra_la_12b(tipo or _tipo_evento())
     out = []
     for j, t in enumerate(ts):
         k = int(np.argmax(pr[j]))
-        if FRASES[k][0] and pr[j, k] >= max(CLAVE_MIN, CLAVE_MIN_POR.get(FRASES[k][0], 0.0)):
-            out.append([t, FRASES[k][0], round(float(pr[j, k]), 2)])
+        et = FRASES[k][0]
+        if not et:
+            continue
+        base = max(CLAVE_MIN, CLAVE_MIN_POR.get(et, 0.0))
+        umbral = base
+        suyos = CLAVE_12B.get(et, ())
+        if dice == "ninguno" and suyos and (nombra is None or any(s in nombra for s in suyos)):
+            umbral = max(base, CLAVE_12B_SUBE)          # ella podía nombrarlo y dijo que no pasa
+        p = float(pr[j, k])
+        if p >= umbral:
+            out.append([t, et, round(p, 2)])
+        elif p >= base and fuera is not None:
+            fuera.append([t, et, round(p, 2), FUERA_12B])
     return out
+
+
+MARCA_12B = "12b"                 # [t, clave, p, "12b"]: entró por lo que vio la 12B (hoy no se pone; se quita si hay)
+FUERA_12B = "12b: ninguno"        # en clave_fuera: salió porque la 12B dijo que en esa toma no pasa
+
+
+def _llave(c):
+    return round(float(c[0]), 1), str(c[1])
+
+
+def _quitar_12b(x):
+    """Deshace en x (un ia_tomas) lo que puso la 12B en los momentos clave (sin huella): fuera lo que entró por ella y de
+    vuelta lo que sacó. Cambia x."""
+    x.pop("clave_12b", None)
+    if not any(len(c) > 3 and c[3] in (MARCA_12B, FUERA_12B)
+               for c in list(x.get("clave") or []) + list(x.get("clave_fuera") or [])):
+        return x                                   # nada suyo: queda tal cual
+    cl = [c for c in x.get("clave") or [] if not (len(c) > 3 and c[3] == MARCA_12B)]
+    tiene = {_llave(c) for c in cl}
+    fu = []
+    for c in x.get("clave_fuera") or []:
+        if len(c) > 3 and c[3] == FUERA_12B:
+            if _llave(c) not in tiene:
+                cl.append(list(c[:3]))
+        else:
+            fu.append(c)
+    x["clave"] = cl
+    _marca(x, "clave_fuera", fu or None)
+    x.pop("clave_12b", None)
+    return x
+
+
+def _poner_12b(x, ts, hs, det, tipo):
+    """(mejora 1541) Sobre los momentos clave GUARDADOS de x (no se recalculan: pudieron salir con otras frases), solo lo
+    que cambia la 12B: lo que ella saca va a clave_fuera. None si CLIP falló."""
+    _quitar_12b(x)
+    if _clave_12b_v(det) is None:
+        return x
+    fuera = []
+    con = claves_de(ts, hs, det, tipo, fuera)
+    if con is None:
+        return None
+    sale = {_llave(c) for c in fuera}
+    cl, fu = [], list(x.get("clave_fuera") or [])
+    for c in x.get("clave") or []:
+        (fu.append(list(c[:3]) + [FUERA_12B]) if _llave(c) in sale else cl.append(c))
+    x["clave"] = cl
+    _marca(x, "clave_fuera", fu or None)
+    x["clave_12b"] = _clave_12b_v(det)
+    return x
 
 
 def _reclaves(tomas, log=print):
@@ -909,13 +1152,18 @@ def _reclaves(tomas, log=print):
     if not con_h or not _arrancar(log):
         return 0
     n = 0
+    tipo = _tipo_evento()
     for d, (ts, hs) in con_h:
         rutas.revisar_parada()
-        cl = claves_de(ts, hs)
+        det, fuera = _detalle(d), []
+        cl = claves_de(ts, hs, det, tipo, fuera)
         if cl is None:
             break
         d["ia_tomas"] = dict(d["ia_tomas"], v=VERSION, clave=cl)
         d["ia_tomas"].pop("clave_fuera", None)
+        if fuera:
+            d["ia_tomas"]["clave_fuera"] = fuera
+        _marca(d["ia_tomas"], "clave_12b", _clave_12b_v(det))
         n += 1
     if n:
         log("IA de las tomas: momentos de boda y XV puestos al día en %d archivos (con su huella, sin volver a mirar)." % n)
@@ -923,37 +1171,89 @@ def _reclaves(tomas, log=print):
 
 
 def _refestejada(tomas, log=print):
-    """(7-dic) Las tomas ya miradas (VERSION de hoy) sin «festejada» y con su huella guardada: se calcula con esa huella
-    (segundos) en vez de volver a mirar cada video. Devuelve cuántas quedaron al día."""
+    """(7-dic) Las tomas ya miradas (VERSION de hoy) con «festejada» de otra versión, y desde el 15-dic (mejoras 1541,
+    1551, 1558 y 1460 de las 1000) con «gente» de otra versión o lo que dijo la 12B aún sin usar (_pendiente): con la
+    huella guardada (segundos) en vez de volver a mirar cada video. Devuelve cuántas quedaron al día."""
     import numpy as np
     fv = festejada_v()
-    sin = [d for d in tomas if (d.get("ia_tomas") or {}).get("v") == VERSION
-           and d["ia_tomas"].get("festejada_v") != fv and d.get("ruta")]
-    if not sin or not con_clip():
+    sin = []
+    for d in tomas:
+        x = d.get("ia_tomas") or {}
+        if x.get("v") != VERSION or not d.get("ruta"):
+            continue
+        que = _pendiente(d)
+        if x.get("festejada_v") != fv:
+            que.add("festejada")
+        if que:
+            sin.append((d, que))
+    if not sin:
         return 0
+    solo_emo = [(d, q) for d, q in sin if q == {"emo"}]
+    for d, _q in solo_emo:                   # la emoción sin gente no necesita CLIP
+        d["ia_tomas"] = _emo_con_gente(dict(d["ia_tomas"]))
+    sin = [(d, q) for d, q in sin if q != {"emo"}]
+    if not sin or not con_clip():
+        return len(solo_emo)
     hs_todas = leer_huellas()
     con_h = []
-    for d in sin:
+    for d, que in sin:
         try:
             h = hs_todas.get(_clave(d["ruta"]))
         except OSError:
             h = None
         if h is not None and len(h[0]) == len(h[1]) and len(h[0]):
-            con_h.append((d, h))
+            con_h.append((d, que, h))
     if not con_h or not _arrancar(log):
-        return 0
-    n = 0
-    for d, (_ts, hs) in con_h:
+        return len(solo_emo)
+    n, cuenta, tipo = 0, {}, _tipo_evento()
+    for d, que, (ts, hs) in con_h:
         rutas.revisar_parada()
-        f = festejada_de(np.asarray(hs, dtype=np.float32))
-        if f is None:
+        hs = np.asarray(hs, dtype=np.float32)
+        x, det = dict(d["ia_tomas"]), _detalle(d)
+        if "festejada" in que:
+            f = festejada_de(hs, det)
+            if f is None:
+                break
+            x.update(festejada=[round(float(v), 3) for v in f], festejada_v=fv)
+            _marca(x, "festejada_12b", _festejada_12b(det))
+        if "gente" in que:
+            g = gente_de(hs)
+            if g is None:
+                break
+            x.update(gente=[round(float(v), 3) for v in g], gente_v=gente_v())
+        if "clave" in que and _poner_12b(x, ts, hs, det, tipo) is None:
             break
-        d["ia_tomas"] = dict(d["ia_tomas"], festejada=[round(float(x), 3) for x in f], festejada_v=fv)
+        d["ia_tomas"] = _emo_con_gente(x)
+        for q in que:
+            cuenta[q] = cuenta.get(q, 0) + 1
         n += 1
     if n:
-        log("IA de las tomas: dónde salen la festejada / los novios, en %d archivos (con su huella, sin volver a mirar)."
-            % n)
-    return n
+        log("IA de las tomas: puesto al día con su huella, sin volver a mirar (%s)." % ", ".join(
+            "%s en %d" % ({"festejada": "dónde salen los novios / la festejada", "gente": "la gente",
+                           "clave": "los momentos clave con lo que vio la IA grande",
+                           "emo": "la emoción sin gente"}.get(k, k), v) for k, v in sorted(cuenta.items())))
+    return n + len(solo_emo)
+
+
+def despues_del_detalle(tomas, log=print):
+    """(15-dic, mejoras 1541 y 1551) Para llamar DESPUÉS de que la 12B miró cada toma de principio a fin (detalle): pone
+    al día con la huella guardada lo que depende de lo que ella dijo (momentos clave y festejada), sin volver a mirar
+    nada. tomas: items del cache con «ruta». Sin esto, se hace solo en el armado siguiente (ia_tomas.falta)."""
+    if not disponible() or not con_clip():
+        return 0
+    van = [d for d in tomas if (d.get("ia_tomas") or {}).get("v") == VERSION and _pendiente(d)]
+    if not van:
+        return 0
+    usar()
+    try:
+        return _refestejada(van, log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: los momentos clave no se cruzaron con lo que vio la IA grande (%s)" % ex)
+        return 0
+    finally:
+        soltar()
 
 
 def analizar(tomas, log=print):
