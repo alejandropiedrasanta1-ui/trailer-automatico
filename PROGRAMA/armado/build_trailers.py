@@ -4266,6 +4266,8 @@ class Planificador:
                 piezas.append(p)
                 reusos += 1
                 self.repetidos = getattr(self, "repetidos", 0) + 1
+                if getattr(self, "repetidas", None) is not None:   # (mejora 2001) la película acorta lo que repite
+                    self.repetidas.append(p)
             else:
                 sin_toma.append(d)
         if sin_toma and not self.es_largo():    # (3-dic) en 1 y 3 min, una foto solo si no hay ni una toma que repetir
@@ -5241,6 +5243,22 @@ LARGO_FOTOS_OK = 0.10         # parte de fotos que un capítulo largo lleva de p
 LARGO_ACORTAR_MIN_S = 30.0    # menos que esto no se acorta
 PELICULA_RESUMEN_DESDE_S = 240.0   # (mejora 2001) el adelanto de la película, de los capítulos con al menos esto
 PELICULA_ACORTAR_MIN_S = 8.0  # (mejora 2001) la película se queda donde no repite: desde 8 s de video repetido, más corta
+# (mejora 2001; MEDIDO en la boda 5-dic: 3 vueltas la dejaban en 17:41 con 6 planos que repetían toma o escena —el
+# último recurso de Planificador.zona— y 7 s de «video repetido» contados) la película se acorta hasta que NINGÚN
+# plano repite (cualquier plano repetido, aunque sea 1 s), con más vueltas, sin bajar de PELICULA_MIN_S
+PELICULA_VUELTAS = 8
+# (mejora 2001, «la fiesta más rápida que la ceremonia»; MEDIDO: plano mediano 7,6 s contra 7,0 s) los planos de la
+# fiesta de la película, más cortos (los momentos en vivo con voz y el baile completo se quedan como están)
+PELICULA_FIESTA_RITMO = 0.7
+
+
+def pelicula_corte(ver, nombre):
+    """(mejora 2001) El corte de un capítulo de la película: la FIESTA, PELICULA_FIESTA_RITMO del de la versión (sin
+    bajar de LARGO_DESDE_S el más corto: sigue siendo un capítulo largo, con sus momentos en vivo)."""
+    lo, hi = ver["corte"]
+    if ver.get("sufijo") != PELICULA or nombre != "FIESTA":
+        return ver["corte"]
+    return (max(LARGO_DESDE_S, lo * PELICULA_FIESTA_RITMO), max(LARGO_DESDE_S + 1.0, hi * PELICULA_FIESTA_RITMO))
 
 
 # {sufijo: {"seg": segundos, "zonas": [(nombre, cuadros)], "tope": {capítulo: cuadros}}} de las versiones largas
@@ -5286,7 +5304,24 @@ def video_repetido(zonas, fps, con_resumen=False):
     return out
 
 
-def acortar_largos(planes, fps):
+def repite_por_capitulo(zonas, plan, info_z, ver):
+    """(mejora 2001) {capítulo: cuadros} de los planos del último recurso (Planificador.repetidas: repiten toma o
+    escena) que siguen en el plan; los que ya no se encuentran (otro paso los cambió), a lo más corto del corte."""
+    ids = {id(p) for p in getattr(plan, "repetidas", None) or []}
+    out = {}
+    for nombre, _z0, _z1, piezas in zonas:
+        if nombre not in ZONAS:
+            continue
+        hay = [p for p in piezas if id(p) in ids]
+        f = sum(p["dur_f"] for p in hay)
+        falta = max(0, int((info_z.get(nombre) or {}).get("repetidos") or 0) - len(hay))
+        f += falta * int(ver["corte"][0] * plan.fps)
+        if f:
+            out[nombre] = f
+    return out
+
+
+def acortar_largos(planes, fps, vuelta=0):
     """Mira el plan YA HECHO de cada versión de 15/30: las fotos de los capítulos que pasan de LARGO_FOTOS_OK son
     relleno porque no hubo video. (La cuenta previa del material no sirve: en la boda 14-nov daba 31:25 de video para
     25:47 de capítulos y el plan salió con 43 % de fotos: tomas repetidas, el mismo sujeto y lo malo no se ven antes.)
@@ -5299,12 +5334,18 @@ def acortar_largos(planes, fps):
     for ver, _tpl, _intro, zonas in planes:
         if ver["seg"] < LARGO_DESDE_SEG:
             continue
-        base = PELICULA_MAX_S if ver["sufijo"] == PELICULA else (ver.get("seg_plantilla") or ver["seg"])
+        peli = ver["sufijo"] == PELICULA
+        if vuelta >= 3 and not peli:             # (mejora 2001) las vueltas de más, solo para la película
+            continue
+        base = PELICULA_MAX_S if peli else (ver.get("seg_plantilla") or ver["seg"])
         de_mas, partes, quita = 0, [], {}
         try:                                     # (8-dic) y el video que REPITE (sin fotos, el relleno es ese)
-            repite = video_repetido(zonas, fps, con_resumen=ver["sufijo"] == PELICULA)
+            repite = video_repetido(zonas, fps, con_resumen=peli)
         except Exception:
             repite = {}
+        if peli:                                 # (mejora 2001) y los planos del último recurso (repiten toma o
+            for n_r, f_r in (ver.get("repite_f") or {}).items():    # escena): lo que de verdad se ve dos veces
+                repite[n_r] = max(repite.get(n_r, 0), f_r)
         for nombre, z0, z1, piezas in zonas:
             if nombre not in ZONAS:
                 continue
@@ -5316,13 +5357,14 @@ def acortar_largos(planes, fps):
                 nombre, _min_seg(fotos / float(fps)),
                 " y %s de video repetido" % _min_seg(repite[nombre] / float(fps)) if repite.get(nombre) else "",
                 _min_seg((z1 - z0) / float(fps))))
-        if de_mas < (PELICULA_ACORTAR_MIN_S if ver["sufijo"] == PELICULA else LARGO_ACORTAR_MIN_S) * fps:
+        # (mejora 2001) la película: con UN plano que repite ya se acorta (lo que repite, aunque sea poco)
+        if de_mas < (PELICULA_ACORTAR_MIN_S if peli else LARGO_ACORTAR_MIN_S) * fps and not (peli and de_mas > 0):
             continue
-        piso = PELICULA_MIN_S if ver["sufijo"] == PELICULA else max(int(base * LARGO_MIN_PARTE), min(int(base), LARGO_MIN_S))
-        seg = max(piso, int(ver["seg"] - de_mas / float(fps)))     # (mejora 2001) la película, de 10 min para arriba
-        if seg >= ver["seg"] - 1:
+        piso = PELICULA_MIN_S if peli else max(int(base * LARGO_MIN_PARTE), min(int(base), LARGO_MIN_S))
+        seg = max(piso, int(ver["seg"] - max(de_mas, fps) / float(fps)))   # (mejora 2001) la película, desde 10 min
+        if seg >= ver["seg"] - 1:              # (la película ya en PELICULA_MIN_S: lo dice el aviso de planificar)
             continue
-        k = min(1.0, (ver["seg"] - seg) * fps / float(de_mas))       # con el piso, cada uno solo su parte
+        k = min(1.0, (ver["seg"] - seg) * fps / float(max(1, de_mas)))       # con el piso, cada uno solo su parte
         largos = [(n, (z1 - z0) - int(quita.get(n, 0) * k)) for n, z0, z1, _p in sorted(zonas, key=lambda z: z[1])]
         print("%s: %s de relleno (%s): el video dura %s en vez de %s, con más video y menos fotos, sin repetir." % (
             ver["sufijo"], _min_seg(de_mas / float(fps)), ", ".join(partes), _min_seg(seg), _min_seg(base)))
@@ -11549,6 +11591,7 @@ def main():
             intro = plan.intro(k)
             plan.usados = {}                     # cada version elige de TODO el material: la larga no se queda con las sobras
             plan.usos, plan.escenas, plan.repetidos = {}, [], 0      # (1.8.7) tope de 2 por toma y por escena
+            plan.repetidas = [] if ver["sufijo"] == PELICULA else None  # (mejora 2001) los planos que repiten
             plan.huellas_version = []            # (1.9.28) lo que ya se vio en esta version (variar_por_imagen)
             plan.sujeto_max = SUJETO_MAX.get(ver["sufijo"], SUJETO_MAX_DEFECTO)
             plan.sufijo = ver["sufijo"]          # (1.9.34) 15/30: momentos en vivo y pocas fotos (Planificador.es_largo)
@@ -11682,7 +11725,8 @@ def main():
                     k_z = ZONAS.index(nombre) if nombre in ZONAS else 0
                     if not plan.es_largo() and k_z > 0 and cap_rep.get(nombre, 0) < (z1 - z0) // 4:
                         mom_z.append(ZONAS[k_z - 1])
-                    piezas, reusos = plan.zona(mom_z, z1 - z0, ver["corte"], rng, abre_dron,
+                    corte_z = pelicula_corte(ver, nombre)    # (mejora 2001) la fiesta de la película, más rápida
+                    piezas, reusos = plan.zona(mom_z, z1 - z0, corte_z, rng, abre_dron,
                                                ver["sufijo"] in RELLENO_FOTOS, fundir=True)
                     if reusos and plan.estorbo_duro and not ESTRICTO:
                         # (17-nov) en 1 y 3 min el «estorbo» (alguien delante, pegado al lente) queda fuera, pero la
@@ -11693,7 +11737,7 @@ def main():
                         plan.usados = antes_u
                         plan.usos, plan.escenas, plan.repetidos = dict(antes_c[0]), list(antes_c[1]), antes_c[2]
                         plan.poner_estorbo_duro(False)
-                        p2, r2 = plan.zona(mom_z, z1 - z0, ver["corte"], rng, abre_dron,
+                        p2, r2 = plan.zona(mom_z, z1 - z0, corte_z, rng, abre_dron,
                                            ver["sufijo"] in RELLENO_FOTOS, fundir=True)
                         plan.poner_estorbo_duro(True)
                         if r2 < reusos:
@@ -11701,7 +11745,7 @@ def main():
                         else:
                             plan.usados = con_u
                             plan.usos, plan.escenas, plan.repetidos = con_c
-                    lo = ver["corte"][0]
+                    lo = corte_z[0]
                 try:                             # (30-nov) que no se vea lo mismo tres veces seguidas (CLIP)
                     # (1.9.28, VISTO en el de 30 min de la boda 14-nov: el resumen del principio con el vestido colgado y
                     # las sillas vacias una y otra vez) tambien en el resumen de los largos: lo que use se devuelve al
@@ -11947,7 +11991,12 @@ def main():
                         ver["sufijo"], rampas, "" if rampas == 1 else "s"))
             except Exception as ex:
                 aviso("%s: no se pudo poner el speed ramp (%s)" % (ver["sufijo"], ex))
-            if plan.repetidos:
+            if es_peli:                          # (mejora 2001) lo que repite, por capítulo, para acortar_largos
+                ver = dict(ver, repetidos=plan.repetidos or 0, repite_f=repite_por_capitulo(zonas, plan, info_z, ver))
+            if plan.repetidos and es_peli and ver["seg"] <= PELICULA_MIN_S + 1:
+                aviso("%s: %d planos repiten toma o escena (más de 2 veces) aun en %s, lo más corto: falta material."
+                      % (ver["sufijo"], plan.repetidos, _min_seg(ver["seg"])))
+            elif plan.repetidos:
                 aviso("%s: %d planos pasan de 2 veces la misma toma (no alcanzaron ni las fotos)."
                       % (ver["sufijo"], plan.repetidos))
             planes.append((ver, tpl, intro, zonas))
@@ -11993,9 +12042,11 @@ def main():
         return
     ACORTAR.clear()                              # (7-dic) solo lo medido en ESTE armado
     plan, planes = planificar()
-    for _vuelta in range(3):                     # (3-dic) el largo que no tiene video para todo, más corto (7-dic: 3)
+    # (3-dic) el largo que no tiene video para todo, más corto (7-dic: 3; mejora 2001: la película, hasta PELICULA_VUELTAS)
+    vueltas = PELICULA_VUELTAS if any(v["sufijo"] == PELICULA for v, _t, _i, _z in planes) else 3
+    for _vuelta in range(vueltas):
         try:
-            if not acortar_largos(planes, fps):
+            if not acortar_largos(planes, fps, _vuelta):
                 break
         except Exception as ex:
             aviso("no se pudo acortar el video largo (%s)" % ex)
