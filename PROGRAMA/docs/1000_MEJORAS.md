@@ -1174,7 +1174,7 @@ Lista pedida el 15-dic («Dame 1000 mejoras de todo tipo: animaciones, rendimien
 
 Cada cambio de conducta lleva su interruptor en `nucleo/mejoras.py` con el número **1000 + n** (`TRAILER_MEJORA_<n>=0` lo apaga); los arreglos sin efecto en el video (fluidez, herramientas) no lo llevan.
 Cómo se hizo: 5 ayudantes clasificaron sus 200 (YA / MEDIANA / GRANDE / DECIDE LA PERSONA) y aplicaron las YA, cada uno en sus archivos, midiendo antes y después; lo que empeoraba o no se podía medir no se dejó encendido.
-Probado con la boda 14-nov: en seco 0 errores (1 min 100, vertical 100, 3 min 100, 15 min 98, 30 min 99; antes 97 y 98); en DaVinci (proyecto de prueba «PRUEBA VIGIA», 1 min horizontal y vertical con render) bien: «34 de 35 planos iguales; entran 022; salen 023» al rearmar, -14 LUFS, sin negros ni congelados.
+Probado con la boda 14-nov: en seco 0 errores (1 min 100, vertical 100, 3 min 100, 15 min 98, 30 min 99; antes 97 y 98); en DaVinci desde el código («PRUEBA VIGIA», 1 min horizontal y vertical con render) bien: «34 de 35 planos iguales; entran 022; salen 023» al rearmar, -14 LUFS, sin negros ni congelados. Compilado e INSTALADO el 1.9.111 (autoprueba del .exe OK, 1268 archivos, DaVinci 21.2.1.7 contesta) y probado de punta a punta por su API con los datos de prueba: 5 de 5 videos (1, 3, 15, 30 min y vertical) a -14 LUFS, calidad de imagen 97/100, sin errores en el registro.
 
 ### Hechas (55)
 - **13.** registro: «Lista para usar en N s» (1,3 s)
