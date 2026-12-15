@@ -27,6 +27,7 @@ import os
 import json
 import math
 import subprocess
+import threading
 
 import numpy as np
 
@@ -78,7 +79,8 @@ def _con_gelatina():
 GUARDA_MIN = 0.15             # lo que tiene que bajar el temblor del fondo para estabilizar con toda la fuerza
 GUARDA_PISO = 0.06            # px de la imagen chica: con menos temblor de fondo no se juzga (es ruido de la medida)
 GUARDA_CUADROS = 90           # cuadros del centro del plano que mira el guardián (~3 s; con 60 la medida es más ruidosa)
-_DIS = {}
+_DIS = threading.local()      # (16-dic) un DIS por hilo: compartido entre los 8 hilos de armar_ref._medir_temblor
+                              # corrompía la memoria (Python se cerró con 0xC0000374 en la prueba de DaVinci)
 
 
 def _con_guardian():
@@ -109,12 +111,13 @@ def _temblor_fondo(cuadros, fps):
     del flujo donde hay textura; la mediana de las tres bandas (una con gente no manda)."""
     import cv2
     n, h, w = cuadros.shape
-    if "d" not in _DIS:
-        _DIS["d"] = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
+    dis = getattr(_DIS, "d", None)
+    if dis is None:
+        dis = _DIS.d = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
     zonas = ((slice(0, h // 4), slice(0, w)), (slice(0, h), slice(0, w // 8)), (slice(0, h), slice(w - w // 8, w)))
     mov = np.zeros((len(zonas), max(0, n - 1), 3))
     for k in range(1, n):
-        f = _DIS["d"].calc(cuadros[k - 1], cuadros[k], None)
+        f = dis.calc(cuadros[k - 1], cuadros[k], None)
         g = np.abs(cv2.Sobel(cuadros[k - 1], cv2.CV_16S, 1, 0)).astype(np.int32) + \
             np.abs(cv2.Sobel(cuadros[k - 1], cv2.CV_16S, 0, 1))
         for i, (sy, sx) in enumerate(zonas):
