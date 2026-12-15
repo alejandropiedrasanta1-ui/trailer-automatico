@@ -408,6 +408,42 @@ def _leer_exacto(f, n):
     return b"".join(partes)
 
 
+LADO_MUDO_DB = 30.0           # (mejora 883) un canal tantos dB por debajo del otro: mudo (un micrófono de un solo lado)
+CONTRAFASE = -0.5             # correlación de los dos canales por debajo de esto: uno invertido (en mono se anula)
+LADO_FUERTE_DB = -45.0        # medios segundos que cuentan: los que suenan (lo demás es silencio)
+
+
+def _dos_canales(muestras):
+    """(15-dic, mejora 883 de las 1000) Audio de 2 canales a 8 kHz, intercalado: (mono, {lo que se vio}). El mono es
+    (L+R)/2, igual que el «-ac 1» de antes; salvo en contrafase, donde ese mono se anula y el nivel saldría «mudo»
+    siendo una toma con sonido: ahí se mide (L-R)/2. Marca «audio_un_lado» (izquierdo/derecho: el que suena) y
+    «audio_contrafase»."""
+    st = muestras[:len(muestras) // 2 * 2].astype(np.float32).reshape(-1, 2)
+    izq, der = st[:, 0], st[:, 1]
+    mono = (izq + der) / 2.0
+    out = {}
+    paso = int(8000 * PASO_CALIDAD)
+    n = len(st) // paso
+    if n < 1:
+        return mono, out
+    bl = st[:n * paso].reshape(n, paso, 2) / 32768.0
+    rms = np.sqrt((bl * bl).mean(axis=1)) + 1e-6                    # n x 2
+    fuerte = 20 * np.log10(rms.max(axis=1)) > LADO_FUERTE_DB
+    if fuerte.sum() < 4:
+        return mono, out
+    l, r = bl[fuerte, :, 0].ravel(), bl[fuerte, :, 1].ravel()
+    el, er = float((l * l).mean()) + 1e-12, float((r * r).mean()) + 1e-12
+    dif = 10 * np.log10(el / er)
+    if abs(dif) >= LADO_MUDO_DB:
+        out["audio_un_lado"] = "izquierdo" if dif > 0 else "derecho"
+    else:
+        corr = float((l * r).mean()) / float(np.sqrt(el * er))
+        if corr < CONTRAFASE:
+            out["audio_contrafase"] = round(corr, 2)
+            mono = (izq - der) / 2.0
+    return mono, out
+
+
 def _db_audio(muestras):
     """Nivel (dBFS) de cada medio segundo de audio mono a 8 kHz."""
     paso = int(8000 * PASO_CALIDAD)
@@ -508,7 +544,7 @@ def _hdr_lut():
         return False
 
 
-def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False):
+def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False, canales=None):
     """UNA sola lectura del video (a 10 cuadros por segundo, 192x108): temblor con todos los cuadros; calidad, color
     y tramos negros con uno de cada 5 (cada 0,5 s); y el audio. Lee por bloques: no se llena la memoria aunque el
     video dure una hora.
@@ -527,10 +563,13 @@ def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False):
     deco = rendimiento.decodificar(ruta)
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y", "-threads", "4", "-filter_threads", "1"] + \
         deco.__enter__() + ["-i", ruta, "-map", "0:v:0", "-vf", vf, "-f", "rawvideo", "pipe:1"]
+    # (15-dic, mejora 883) con 2 canales se leen los dos (el nivel sale igual: ffmpeg -ac 1 es (L+R)/2, MEDIDO) para
+    # ver un canal mudo o en contrafase; mono o más de 2 canales, como antes
+    estereo = bool(con_audio and canales == 2 and _mejora(1883))
     if con_audio:
         fd, tmp = tempfile.mkstemp(suffix=".pcm")
         os.close(fd)
-        cmd += ["-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", tmp]
+        cmd += ["-map", "0:a:0", "-ac", "2" if estereo else "1", "-ar", "8000", "-f", "s16le", tmp]
     try:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA,
                              cwd=_hdr().CARPETA if hlg else None)
@@ -600,7 +639,11 @@ def _medir_video(ruta, dur, con_audio=True, vertical=False, hlg=False):
         res["calidad"] = _puntaje_calidad(nit, bri, mov)
     if tmp:
         try:
-            res["audio"] = _db_audio(np.fromfile(tmp, dtype=np.int16))
+            muestras = np.fromfile(tmp, dtype=np.int16)
+            if estereo:
+                muestras, lados = _dos_canales(muestras)
+                res.update(lados)
+            res["audio"] = _db_audio(muestras)
         except Exception:
             res["audio"] = []
         finally:
@@ -1239,7 +1282,7 @@ def _analizar_archivo(tipo, ruta, previo=None):
                     (_solo_audio(ruta, d["dur"]) if d["audio_pista"] else [])
                 d["temblor"] = previo["temblor"] if previo.get("temblor") is not None else _solo_temblor(ruta, d["dur"])
             else:
-                d.update(_medir_video(ruta, d["dur"], d["audio_pista"], vertical, hlg))
+                d.update(_medir_video(ruta, d["dur"], d["audio_pista"], vertical, hlg, d.get("audio_canales")))
             if vertical:
                 d["medida_vertical"] = True
             if hlg:
@@ -1285,6 +1328,9 @@ def _relojes_basicos(items, ajuste_manual):
         it["reloj"] = "ok"
         it.pop("otro_dia", None)
         it.pop("hora_es_fin", None)
+        it.pop("lenta_grabada", None)
+        if it.get("tipo") != "foto" and it.get("dur") and _dur_reloj(it) < float(it["dur"]) - 0.01:
+            it["lenta_grabada"] = round(float(it["dur"]) / _dur_reloj(it), 2)   # (mejora 817) para el armado
         for pref, horas in (ajuste_manual or {}).items():
             if it["nombre"].upper().startswith(str(pref).upper()):
                 try:
@@ -1292,6 +1338,10 @@ def _relojes_basicos(items, ajuste_manual):
                     it["reloj"] = "manual"
                 except (TypeError, ValueError):
                     pass
+    try:                                         # (15-dic, mejora 810) antes que todo lo que mira solapes
+        avisos += _capitulos(items)
+    except Exception:
+        pass
     try:
         avisos += _hora_del_final(items)
     except Exception:
@@ -1464,7 +1514,7 @@ def _solapes(items):
                 t = _inicio_camara(i)                    # (mejora 807) la del final ya pasada al inicio
             except (KeyError, ValueError):
                 continue
-            vids.append((t, float(i["dur"]), i.get("nombre_original") or i["nombre"]))
+            vids.append((t, _dur_reloj(i), i.get("nombre_original") or i["nombre"]))
         vids.sort()
         pisan = [(a[2], b[2]) for a, b in zip(vids, vids[1:])
                  if (b[0] - a[0]).total_seconds() < a[1] - SOLAPE_S]
@@ -1484,14 +1534,95 @@ def _inicio_camara(it):
     escribe la hora al parar de grabar (it["hora_es_fin"], lo decide _hora_del_final)."""
     t = datetime.datetime.fromisoformat(str(it.get("hora_camara") or it["hora"])[:19])
     if it.get("hora_es_fin"):
-        t -= datetime.timedelta(seconds=float(it.get("dur") or 0))
+        t -= datetime.timedelta(seconds=_dur_reloj(it))
     return t
+
+
+LENTA_GRABADA_MIN = 1.5       # (mejora 817) captura / cuadros del archivo desde la que el archivo ya va en cámara lenta
+
+
+def _dur_reloj(it):
+    """(15-dic, mejora 817 de las 1000) Lo que de verdad duró la grabación: en la cámara lenta que el celular Android
+    deja hecha («com.android.capture.fps» 120 o 240 en un archivo de 30 c/s) el archivo dura 4 u 8 veces más que lo
+    que pasó, y con esa duración las tomas siguientes «se pisaban» y la hora del final se corría. Solo material nuevo
+    (fps_captura, mejora 954); sin el dato, la duración del archivo como antes."""
+    dur = float(it.get("dur") or 0)
+    try:
+        fc, fps = float(it.get("fps_captura") or 0), float(it.get("fps") or 0)
+    except (TypeError, ValueError):
+        return dur
+    if fps > 0 and fc >= fps * LENTA_GRABADA_MIN and _mejora(1817):
+        return dur * fps / fc
+    return dur
 
 
 def _pisadas(vids):
     """Cuántas tomas seguidas se pisan: vids = [(inicio, duración en s)]."""
     vids = sorted(vids)
     return sum(1 for a, b in zip(vids, vids[1:]) if (b[0] - a[0]).total_seconds() < a[1] - SOLAPE_S)
+
+
+# (15-dic, mejora 810 de las 1000) Una grabación larga de GoPro se parte en capítulos de ~4 GB (unos 8-12 min):
+# GH010123, GH020123, GH030123 (HERO6 en adelante; GX en HEVC) o GOPR0123, GP010123, GP020123 (las de antes). Cada
+# capítulo puede traer la MISMA hora de creación (la de cuando se apretó grabar): entonces el 2.º y el 3.º caían
+# encima del 1.º (solapes, otro momento del día). Si sus horas coinciden (±CAPITULO_MISMA_S), cada capítulo empieza
+# donde acaba el anterior; si ya traen su propia hora, no se tocan.
+CAPITULO_GOPRO = re.compile(r"^(?:G([HXP])(\d{2})(\d{4})|GOPR(\d{4}))\.", re.I)
+CAPITULO_MISMA_S = 2.0
+
+
+def _capitulo(it):
+    """(familia, número de la grabación, capítulo) de un video de GoPro por su nombre con que llegó, o None."""
+    for n in (it.get("nombre_original"), it.get("nombre")):
+        m = CAPITULO_GOPRO.match(os.path.basename(str(n or "")))
+        if m:
+            if m.group(4):
+                return ("P", m.group(4), 0)                        # GOPR0123: el primero de las de antes
+            fam = m.group(1).upper()
+            return (fam, m.group(3), int(m.group(2)))
+    return None
+
+
+def _capitulos(items):
+    if not _mejora(1810):
+        return []
+    juntos = {}
+    for it in items:
+        if it.get("tipo") == "foto" or not it.get("dur"):
+            continue
+        c = _capitulo(it)
+        if c:
+            juntos.setdefault((c[0], c[1]), []).append((c[2], it))     # (GOPR0123 y GP010123: otro prefijo, misma)
+    puestos, grabaciones = 0, 0
+    for g in juntos.values():
+        if len(g) < 2:
+            continue
+        g.sort(key=lambda x: x[0])
+        if len(set(n for n, _ in g)) < len(g):                 # la numeración se repite (otra tarjeta): no se toca
+            continue
+        cambio = False
+        primero = datetime.datetime.fromisoformat(g[0][1]["hora_camara"])
+        for (_, ant), (_, it) in zip(g, g[1:]):
+            try:
+                propia = datetime.datetime.fromisoformat(it["hora_camara"])
+            except (KeyError, ValueError, TypeError):
+                break
+            if abs((propia - primero).total_seconds()) > CAPITULO_MISMA_S:
+                continue                                       # trae su propia hora
+            nueva = datetime.datetime.fromisoformat(ant["hora_camara"]) + datetime.timedelta(seconds=_dur_reloj(ant))
+            delta = nueva - propia
+            it["hora_camara"] = nueva.isoformat(timespec="seconds")
+            it["hora"] = (_dt(it) + delta).isoformat(timespec="seconds")
+            it["capitulo_de"] = g[0][1].get("nombre")
+            puestos += 1
+            cambio = True
+        grabaciones += cambio
+    if not puestos:
+        return []
+    return ["GoPro: %d capítulo%s de %d grabaci%s larga%s traían la hora del primero (la cámara parte cada 4 GB): "
+            "cada uno empieza donde acaba el anterior." % (puestos, "" if puestos == 1 else "s", grabaciones,
+                                                            "ón" if grabaciones == 1 else "ones",
+                                                            "" if grabaciones == 1 else "s")]
 
 
 def _hora_del_final(items):
@@ -1510,7 +1641,7 @@ def _hora_del_final(items):
             if i.get("tipo") == "foto" or float(i.get("dur") or 0) <= 0 or i.get("origen_hora") == "archivo":
                 continue
             try:
-                vids.append((i, datetime.datetime.fromisoformat(str(i["hora_camara"])[:19]), float(i["dur"])))
+                vids.append((i, datetime.datetime.fromisoformat(str(i["hora_camara"])[:19]), _dur_reloj(i)))
             except (KeyError, TypeError, ValueError):
                 continue
         if len(vids) < FIN_VIDEOS_MIN:
@@ -1694,7 +1825,7 @@ def _desfase_archivo(i):
     """Minutos entre la fecha del archivo y el fin de la toma segun sus metadatos (None si no se puede leer)."""
     try:
         mt = datetime.datetime.fromtimestamp(os.stat(i["ruta"]).st_mtime)
-        return ((mt - _inicio_camara(i)).total_seconds() - i.get("dur", 0)) / 60.0    # (807) su inicio real
+        return ((mt - _inicio_camara(i)).total_seconds() - _dur_reloj(i)) / 60.0     # (807, 817) su inicio real
     except (OSError, KeyError, ValueError, TypeError):
         return None
 
@@ -2570,25 +2701,60 @@ def _guardar_json(ruta, datos, indent=2):
             return
     except OSError:
         pass
-    tmp = ruta + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(texto)
-    # (19-nov, prueba real: ▶ a los 4 s de abrir) si otro hilo lo esta leyendo justo, Windows no deja reemplazarlo
-    # («[WinError 5] Acceso denegado») y el armado se caia: se reintenta un momento
+    # (15-dic, el ayudante de montaje: dos corridas en paralelo chocaban aquí) el temporal era «<ruta>.tmp» para TODOS:
+    # dos procesos escribían el mismo temporal a la vez y el que llegaba segundo a os.replace ya no lo encontraba
+    # (FileNotFoundError) o lo encontraba abierto (PermissionError). MEDIDO (herramienta de choque, 3 procesos × 150
+    # guardados del mismo archivo + uno leyendo): 15-54 fallos; ahora 0. Cada proceso e hilo, su temporal; si Windows
+    # tiene el destino abierto (otro lo lee o lo reemplaza), se reintenta hasta GUARDAR_ESPERA_S, y el temporal nunca
+    # queda tirado
+    import threading
     import time
-    for vez in range(40):
-        try:
-            os.replace(tmp, ruta)
+    tmp = "%s.%d-%d.tmp" % (ruta, os.getpid(), threading.get_ident())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(texto)
+        # (19-nov, prueba real: ▶ a los 4 s de abrir) si otro hilo lo esta leyendo justo, Windows no deja reemplazarlo
+        # («[WinError 5] Acceso denegado») y el armado se caia: se reintenta un momento
+        fin, espera = time.monotonic() + GUARDAR_ESPERA_S, 0.02
+        while True:
             try:
-                st = os.stat(ruta)
-                _ESCRITO[ruta] = (firma, st.st_size, st.st_mtime_ns)
+                os.replace(tmp, ruta)
+                break
+            except PermissionError:
+                if time.monotonic() >= fin:
+                    raise
+                time.sleep(espera)
+                espera = min(espera * 1.5, 0.25)
+        try:
+            st = os.stat(ruta)
+            _ESCRITO[ruta] = (firma, st.st_size, st.st_mtime_ns)
+        except OSError:
+            _ESCRITO.pop(ruta, None)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
             except OSError:
-                _ESCRITO.pop(ruta, None)
-            return
+                pass
+
+
+GUARDAR_ESPERA_S = 8.0          # cuánto se reintenta reemplazar un JSON que Windows tiene abierto (antes 40 × 0,05 s)
+
+
+def _leer_json(ruta):
+    """json.load de un archivo que otro proceso puede estar reemplazando justo: en Windows abrirlo en ese instante da
+    PermissionError (MEDIDO: 15 de 2138 lecturas con 3 procesos guardando). Se reintenta hasta 2 s; lo demás
+    (no existe, JSON roto) sale como antes."""
+    import time
+    fin = time.monotonic() + 2.0
+    while True:
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                return json.load(f)
         except PermissionError:
-            if vez == 39:
+            if time.monotonic() >= fin:
                 raise
-            time.sleep(0.05)
+            time.sleep(0.03)
 
 
 _ESCRITO = {}                                    # ruta -> (firma del texto, tamaño, fecha) de lo último que se escribió
@@ -2630,6 +2796,60 @@ def guardar_excepcion(nombre, momento):
     cfg["archivos"] = arch
     cfg["revisado"] = True
     _guardar_json(rutas.CLASIFICACION, cfg)
+
+
+# (15-dic, mejoras 932 y 959 de las 1000) Una Live Photo del iPhone llega como DOS archivos con el mismo número:
+# IMG_1234.JPG (o .HEIC) y IMG_1234.MOV, los ~3 s que grabó alrededor de la foto (el celular subiendo o bajando). Un
+# video normal del iPhone toma su propio número, así que un .MOV corto con el número de una foto es su Live Photo.
+VIVA_MAX_S = 3.6
+VIVA_FOTO_EXT = (".jpg", ".jpeg", ".heic", ".heif")
+
+
+def _raiz_nombre(n):
+    return os.path.splitext(os.path.basename(str(n or "")))[0].upper()
+
+
+def _fotos_vivas(items, excep=()):
+    if not _mejora(1932):
+        return []
+    fotos = {}
+    for it in items:
+        if it.get("tipo") == "foto":
+            for n in {it.get("nombre_original"), it.get("nombre")}:
+                if n:
+                    fotos.setdefault(_raiz_nombre(n), n)
+    junto = {}                                           # carpeta -> {raíz del nombre: foto} (las HEIC no entran)
+    vivas = []
+    for it in items:
+        if it.get("tipo") != "video" or it.get("descartar") or not (0 < float(it.get("dur") or 0) <= VIVA_MAX_S):
+            continue
+        if str(it.get("nombre") or "").upper() in excep:
+            continue
+        orig = it.get("nombre_original") or it.get("nombre")
+        if not str(orig).lower().endswith(".mov"):
+            continue
+        foto = fotos.get(_raiz_nombre(orig))
+        if not foto and it.get("ruta"):
+            d = os.path.dirname(it["ruta"])
+            if d not in junto:
+                try:
+                    junto[d] = {_raiz_nombre(f): f for f in os.listdir(d) if f.lower().endswith(VIVA_FOTO_EXT)}
+                except OSError:
+                    junto[d] = {}
+            foto = junto[d].get(_raiz_nombre(orig))
+        if not foto:
+            continue
+        it["descartar"] = True
+        it["foto_viva"] = foto
+        it["por_descarte"] = "video de la Live Photo «%s» (los ~3 s que el iPhone graba junto a la foto)" % foto
+        vivas.append(it)
+    if not vivas:
+        return []
+    n = len(vivas)
+    return ["Live Photos del iPhone: %d video%s de ~3 s grabado%s junto a su foto no entra%s como toma%s (la foto sí): "
+            "%s%s" % (n, "" if n == 1 else "s", "" if n == 1 else "s", "" if n == 1 else "n", "" if n == 1 else "s",
+                      ", ".join(str(i.get("nombre_original") or i.get("nombre")) for i in vivas[:5]),
+                      "…" if n > 5 else "")]
 
 
 REPE_DUR_S = 0.15            # (mejora 874) diferencia de duración entre dos copias de la misma toma
@@ -2758,6 +2978,27 @@ def _avisos_del_archivo(items):
                 len(malos), "s" if len(malos) > 1 else "", "son" if len(malos) > 1 else "es",
                 "s" if len(malos) > 1 else "", "s" if len(malos) > 1 else "",
                 ", ".join("%s (%s)" % (i["nombre"], i["reenviado"]) for i in malos[:3]) + ("…" if len(malos) > 3 else ""))]
+
+
+def _avisos_del_sonido(items):
+    """(15-dic, mejora 883) Los videos con el sonido de un solo lado o en contrafase (lo midió _dos_canales: solo
+    material nuevo): en DaVinci se oyen de un lado, o se anulan al pasarlos a mono."""
+    if not _mejora(1883):
+        return []
+    un_lado = [i for i in items if i.get("audio_un_lado") and not i.get("descartar")]
+    contra = [i for i in items if i.get("audio_contrafase") and not i.get("descartar")]
+    avisos = []
+    if un_lado:
+        avisos.append("%d video%s con el sonido de un solo lado (el otro canal mudo: un micrófono a un canal): en "
+                      "DaVinci se oirá%s de ese lado: %s%s" % (
+                          len(un_lado), "s" if len(un_lado) > 1 else "", "n" if len(un_lado) > 1 else "",
+                          ", ".join("%s (%s)" % (i["nombre"], i["audio_un_lado"]) for i in un_lado[:4]),
+                          "…" if len(un_lado) > 4 else ""))
+    if contra:
+        avisos.append("%d video%s con un canal en contrafase (al pasarlo a mono el sonido se anula): %s%s" % (
+            len(contra), "s" if len(contra) > 1 else "", ", ".join(i["nombre"] for i in contra[:4]),
+            "…" if len(contra) > 4 else ""))
+    return avisos
 
 
 def clasificar(items, base, log=print):
@@ -2991,6 +3232,14 @@ def clasificar(items, base, log=print):
         avisos += _avisos_del_archivo(items)             # (mejoras 863, 865, 871) cuadros rotos, audio corrido, reenviados
     except Exception:
         pass
+    try:
+        avisos += _avisos_del_sonido(items)              # (mejora 883) un canal mudo o en contrafase
+    except Exception:
+        pass
+    try:
+        avisos += _fotos_vivas(items, excep)             # (mejora 932) los 3 s de las Live Photos del iPhone
+    except Exception as ex:
+        log("Aviso: no se pudieron buscar las Live Photos (%s)" % ex)
     cfg["_avisos"], cfg["_camaras"] = avisos, _resumen_camaras(items)
     for a in avisos:
         log("Aviso: " + a)
@@ -3019,8 +3268,7 @@ def _cache_ruta():
 
 def _leer_cache():
     try:
-        with open(_cache_ruta(), encoding="utf-8") as f:
-            cache = json.load(f).get("cache", {})
+        cache = _leer_json(_cache_ruta()).get("cache", {})     # (15-dic) sin perder la caché si otro la reemplaza
     except Exception:
         cache = {}
     viejo = {}                          # cache de versiones anteriores: "ruta completa|tamano|fecha"
@@ -3030,8 +3278,7 @@ def _leer_cache():
         viejo[nueva] = v
     try:                                # (17-nov) lo que se alcanzo a analizar antes de un corte (punto de guardado)
         if os.path.getmtime(_parcial_ruta()) > (os.path.getmtime(_cache_ruta()) if os.path.exists(_cache_ruta()) else 0):
-            with open(_parcial_ruta(), encoding="utf-8") as f:
-                viejo.update(json.load(f).get("cache", {}))
+            viejo.update(_leer_json(_parcial_ruta()).get("cache", {}))
     except Exception:
         pass
     return viejo
@@ -3069,10 +3316,35 @@ def _punto_de_guardado(cache, ya=False):
 FLUJO = ":trailer"
 
 
+def escribir_en_material():
+    """(15-dic) False con TRAILER_NO_ESCRIBIR_MATERIAL=1: nada se escribe dentro de las carpetas del material (flujo
+    «:trailer», «.trailer/» con su ficha y material.csv, etiquetas de metadatos.py): todo queda solo en DATOS y la
+    lectura sigue igual. Lo ponen por defecto las pruebas en seco (herramientas/storyboard.py y probar_en_seco.py)."""
+    return os.environ.get("TRAILER_NO_ESCRIBIR_MATERIAL", "").strip() != "1"
+
+
+def _sin_viajeros():
+    """(15-dic) Con TRAILER_NO_ESCRIBIR_MATERIAL=1, lo que escenas_ia deja junto al material («.trailer/voces.json»,
+    «personas.json» y, por caras.guardar_personas, «caras.json») tampoco se escribe: MEDIDO con la foto de D: antes y
+    después de probar_en_seco, era lo único que aún cambiaba. Puente hasta que escenas_ia._guardar_viajero mire la
+    variable él mismo; leer sigue igual."""
+    if escribir_en_material():
+        return
+    try:
+        import escenas_ia
+        if not getattr(escenas_ia._guardar_viajero, "en_seco", False):
+            def _nada(*a, **k):
+                return None
+            _nada.en_seco = True
+            escenas_ia._guardar_viajero = _nada
+    except Exception:
+        pass
+
+
 def _incrustar(d):
     """Deja en el archivo lo que se sabe de el. Solo Windows/NTFS; si no se puede, no pasa nada."""
     ruta = (d or {}).get("ruta")
-    if os.name != "nt" or not ruta or d.get("error"):
+    if os.name != "nt" or not ruta or d.get("error") or not escribir_en_material():
         return False
     try:
         st = os.stat(ruta)
@@ -3190,6 +3462,8 @@ def _metadatos_visibles(cache, items, log, fecha=None):
     Detalles de Windows, en DaVinci, VLC...): metadatos.py, que solo toca la cabecera y guarda la original.
     El archivo crece unos cientos de bytes, y aqui todo lo que lo reconoce por nombre|tamaño se pasa al tamaño nuevo:
     la cache, los demas .json del analisis (personas, voz, ruido...) y su proxy. Devuelve cuantos escribio."""
+    if not escribir_en_material():               # (15-dic) prueba en seco: el material no se toca
+        return 0
     try:
         import motor
         if motor.leer_estado().get("metadatos_visibles", True) is False:
@@ -3482,6 +3756,8 @@ def _guardar_fichas(cache):
     for v in list(cache.values()):               # al terminar, cada archivo se lleva su analisis completo (con el oido)
         if isinstance(v, dict) and v.get("ruta") and os.path.exists(v["ruta"]):
             _incrustar(v)
+    if not escribir_en_material():               # (15-dic) prueba en seco: la ficha y el .csv solo en DATOS (la caché)
+        return aparte
     items_g = _items_guardados() if _mejora(1981) else None
     for raiz in _raices():
         base = os.path.normcase(os.path.abspath(raiz)) + os.sep
@@ -4189,6 +4465,37 @@ def _ia_tomas(cache, lista, log):
     hilo = threading.Thread(target=correr, daemon=True, name="ia_tomas")
     hilo.start()
     return hilo
+
+
+def _despues_del_detalle(cache, lista, log):
+    """(15-dic, del ayudante de IAs: mejoras 1541 y 1551) Tras el detalle de la 12B, ia_tomas.despues_del_detalle pone al
+    día momentos clave y festejada con la huella guardada (sin volver a mirar), y se copia de vuelta como en _ia_tomas:
+    así valen ya en el PRIMER armado y no en el siguiente. Devuelve cuántas tomas quedaron al día."""
+    if not (_mejora(1541) or _mejora(1551)):
+        return 0
+    try:
+        import ia_tomas
+        if not ia_tomas.disponible():
+            return 0
+    except Exception:
+        return 0
+    pares = []
+    for t, r in lista:
+        try:
+            d = cache.get(_clave(r))
+        except OSError:
+            continue
+        if d and d.get("ia_tomas"):
+            pares.append((d, dict(d, ruta=r, tipo=t)))
+    if not pares:
+        return 0
+    n = ia_tomas.despues_del_detalle([c for _, c in pares], log) or 0
+    for d, c in pares:
+        if c.get("ia_tomas") is not d.get("ia_tomas"):
+            d["ia_tomas"] = c["ia_tomas"]
+    if n:
+        log("  %d toma%s al día con lo que vio la IA grande (momentos clave y festejada)." % (n, "" if n == 1 else "s"))
+    return n
 
 
 def _miradas_aparte(cache, lista, log):
@@ -5062,6 +5369,7 @@ _disco_aviso = {}
 
 
 def analizar(base=DEF_BASE, log=print, hilos=None):
+    _sin_viajeros()                             # (15-dic) en seco, nada en las carpetas del material
     try:                                        # (30-nov) equipo chico: sin Gemma, menos cuadros y nucleos libres
         import rendimiento
         rendimiento.aplicar(log)
@@ -5263,6 +5571,12 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         raise
     except Exception as ex:
         log("Aviso: la IA no pudo mirar las tomas de principio a fin (%s)." % ex)
+    try:                                        # (15-dic, mejoras 1541/1551) lo que dijo la 12B, ya en este armado
+        _despues_del_detalle(cache, lista, log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: los momentos clave no se pusieron al día con lo que vio la IA grande (%s)." % ex)
     try:                                        # (23-nov) con las personas ya sabidas: lo que la IA se salto y ya cuenta
         _repasar_saltados(cache, lista, log)
     except rutas.Detenido:
@@ -5310,6 +5624,7 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
 
 def reclasificar(base=DEF_BASE, log=print):
     """Vuelve a ordenar por momento lo ya medido (rapido: no lee los videos). Lo nuevo sin medir queda fuera."""
+    _sin_viajeros()
     lista = [(t, r) for t, r in listar(base)]
     cache = _leer_cache()
     lista = [(t, r) for t, r in lista if _clave(r) in cache]

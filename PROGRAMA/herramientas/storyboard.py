@@ -12,6 +12,7 @@ MALOS con los cuadros que la IA marco en ese tramo (deberia salir vacio).
 """
 import os
 import sys
+os.environ.setdefault("TRAILER_NO_ESCRIBIR_MATERIAL", "1")   # (15-dic) en seco no se escribe NADA en las carpetas del material
 import json
 import math
 import re

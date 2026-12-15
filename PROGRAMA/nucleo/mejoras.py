@@ -333,3 +333,11 @@ registrar(1558, "Cosas que CLIP veía como gente", False,
 registrar(1633, "Sostener antes del drop", True,
           "en 1 y 3 min, en la subida fuerte de la canción entra un corte (el más cercano se corre si está a medio "
           "compás o menos) y el plano de antes se sostiene casi un compás sin cortes.")
+registrar(1810, "Capítulos de GoPro en hora", True,
+          "GH01/GH02… o GOPR/GP01 con la misma hora: cada capítulo empieza donde acaba el anterior.")
+registrar(1817, "Cámara lenta hecha: duración real", True,
+          "capture.fps mayor que los c/s del archivo: relojes y solapes con la duración real; marca lenta_grabada.")
+registrar(1883, "Sonido de un solo lado o en contrafase", True,
+          "estéreo a 2 canales (mismo nivel): marca el canal mudo o la contrafase (y la mide bien), con aviso.")
+registrar(1932, "Live Photos del iPhone fuera", True,
+          "un .MOV de 3,6 s o menos con el número de una foto es su Live Photo: no entra como toma, con aviso.")

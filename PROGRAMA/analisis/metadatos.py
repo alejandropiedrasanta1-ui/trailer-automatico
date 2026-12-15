@@ -36,6 +36,12 @@ def _mejora(n):
     except Exception:
         return True
 RESPALDO = os.path.join(".trailer", "original")
+
+
+def se_puede_escribir():
+    """(15-dic) False con TRAILER_NO_ESCRIBIR_MATERIAL=1 (las pruebas en seco: storyboard.py y probar_en_seco.py lo
+    ponen): ni etiquetas, ni respaldo en .trailer/original, ni restaurar; leer sigue igual."""
+    return os.environ.get("TRAILER_NO_ESCRIBIR_MATERIAL", "").strip() != "1"
 CLAVES = {"titulo": b"\xa9nam", "comentario": b"\xa9cmt", "descripcion": b"desc", "etiquetas": b"keyw"}
 EXT = (".mp4", ".mov", ".m4v")
 
@@ -759,6 +765,8 @@ def _escribir_jpg(ruta, campos):
 
 def _reemplazar_entero(ruta, datos, st):
     """Escribe el archivo nuevo al lado y lo cambia de golpe (si se corta la luz, queda el anterior entero)."""
+    if not se_puede_escribir():
+        raise PermissionError("TRAILER_NO_ESCRIBIR_MATERIAL=1: el material no se toca")
     tmp = ruta + ".escribiendo"
     try:
         with open(tmp, "wb") as f:
@@ -842,6 +850,8 @@ def escribir(ruta, campos):
     """Pone las etiquetas en el archivo. campos: {"titulo", "comentario", "descripcion", "etiquetas", "estrellas"}
     (textos; estrellas «1» a «5»). True si quedaron escritas (o ya estaban iguales); False si el archivo no es de los
     que se pueden tocar sin riesgo."""
+    if not se_puede_escribir():                  # (15-dic) prueba en seco: el material no se toca
+        return False
     if ruta.lower().endswith(EXT_FOTO):
         campos = {k: " ".join(str(v).split()) for k, v in campos.items()
                   if k in ("titulo", "comentario", "etiquetas", "estrellas") and v}
@@ -965,6 +975,9 @@ def restaurar_carpeta(carpeta, log=print):
     y pierde el flujo «:trailer»: originales limpios para entregar. No borra ningun archivo de la persona ni toca un
     byte de imagen; los respaldos de .trailer/original quedan."""
     hechos = flujos = 0
+    if not se_puede_escribir():
+        log("TRAILER_NO_ESCRIBIR_MATERIAL=1: no se restaura nada")
+        return 0
     for r, dirs, fs in os.walk(carpeta):
         dirs[:] = [x for x in dirs if not x.startswith(".")]
         for f in fs:
@@ -987,6 +1000,8 @@ def restaurar_carpeta(carpeta, log=print):
 
 def restaurar(ruta):
     """Deja el archivo exactamente como antes de la primera escritura. True si habia que restaurar y se pudo."""
+    if not se_puede_escribir():
+        return False
     d = _carpeta_respaldo(ruta)
     if ruta.lower().endswith(EXT_FOTO):
         try:

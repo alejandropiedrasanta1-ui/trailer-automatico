@@ -25,6 +25,7 @@ import copy
 import io
 import json
 import os
+os.environ.setdefault("TRAILER_NO_ESCRIBIR_MATERIAL", "1")   # (15-dic) en seco no se escribe NADA en las carpetas del material
 import subprocess
 import sys
 import time
