@@ -5245,6 +5245,9 @@ def plano_blando(plan, p, fps):
             return False
         a = int(float(p.get("ini") or 0.0) / PASO_CALIDAD)
         b = a + max(1, int(round(p["dur_f"] / float(fps) * float(p.get("vel") or 1.0) / PASO_CALIDAD)))
+        if p.get("trozo_tramo"):                 # (2015) los trozos de un plano partido, la misma nitidez
+            a = int(float(p["trozo_tramo"][0]) / PASO_CALIDAD)
+            b = a + max(1, int(round(float(p["trozo_tramo"][1]) / PASO_CALIDAD)))
         tramo = [x for x in nit[a:b] if x > 0] or [x for x in nit if x > 0]
         return bool(tramo) and _mediana(tramo) / ref < FOCO_ABS_BIEN
     except Exception:
@@ -5324,8 +5327,8 @@ def cdl_para(pieza, objetivo, sat_objetivo=None, fps=24.0):
     # (1.8.0, auditoria) el tramo de la toma que SE VE: en camara lenta (vel 0,4) se usa menos toma; antes se medía
     # 2,5 veces mas y un cambio de luz posterior podia entrar en la mediana del color. (1.9.1) Los tres tramos de un
     # speed ramp, con TODO su tramo: el mismo color (si no, se notaria el cambio a la mitad de la toma)
-    ini_c, usa_s = pieza.get("rampa_tramo") or (pieza["ini"], pieza["dur_f"] / float(fps or 24.0) *
-                                                 float(pieza.get("vel") or 1.0))
+    ini_c, usa_s = pieza.get("rampa_tramo") or pieza.get("trozo_tramo") or (
+        pieza["ini"], pieza["dur_f"] / float(fps or 24.0) * float(pieza.get("vel") or 1.0))   # (2015) los trozos, igual
     i0 = max(0, int(ini_c / PASO_CALIDAD))
     i1 = min(len(col), max(i0 + 1, int(math.ceil((ini_c + usa_s) / PASO_CALIDAD))))
     m = col[i0:i1] or col
@@ -7251,6 +7254,81 @@ def acortar_resumen(zonas, fps, tope_s=RESUMEN_LARGO_S, capacidad=None):
     return out
 
 
+RESUMEN_NUEVA_PARTE = 0.85    # (2014) la toma sin usar vale al menos esto del plano que reemplaza (nunca peor de verdad)
+RESUMEN_NUEVA_BITS = 10       # (2014) ni casi la misma imagen (dHash) que un plano a menos de 4 en el resumen
+
+
+def resumen_con_tomas_nuevas(zonas, plan, fps):
+    """(15-dic, mejora 2014; MEDIDO en el de 30 min de la boda 5-dic: nota 92 solo por repetir —129 planos de 70 tomas—:
+    29 de los 39 planos del resumen enseñaban tomas que salen después en su capítulo, y 22 tomas buenas no salían en
+    ninguna parte —19 de la iglesia, cortas o de una escena que ya llenó su 40 %—) Un plano del resumen cuya toma sale
+    en un capítulo pasa a una toma BUENA que no sale en ninguna parte (ni de apoyo en vivo), del mismo momento, con un
+    tramo bueno de su largo que valga al menos RESUMEN_NUEVA_PARTE del suyo y no se vea casi igual que sus vecinos; los
+    más flojos primero, cada toma nueva una vez. El resumen enseña más del día y repite menos. Devuelve cuántos."""
+    fps_f = float(fps)
+    k_ap = next((i for i, z in enumerate(zonas) if z[0] == "APERTURA"), None)
+    if k_ap is None:
+        return 0
+    ap = zonas[k_ap][3]
+    usadas, fuera = set(), set()
+    for n, _a, _b, ps in zonas:
+        for p in ps:
+            r = (p.get("item") or {}).get("ruta")
+            usadas.add(r)
+            if n != "APERTURA":
+                fuera.add(r)
+            for _o, q in p.get("cortes_vivo") or []:
+                usadas.add((q.get("item") or {}).get("ruta"))
+                fuera.add((q.get("item") or {}).get("ruta"))
+    libres = [v for v in plan.vids if v.get("ruta") not in usadas and v.get("tipo") == "video"]
+    if not libres:
+        return 0
+    cand = []
+    for i, p in enumerate(ap):
+        v = p.get("item") or {}
+        if i == 0 or p.get("tipo") != "video" or v.get("ruta") not in fuera or set(p) - PIEZA_MOVIBLE - {"estabilizar"} \
+                or abs(float(p.get("vel") or 1.0) - 1.0) > 1e-6:
+            continue
+        l = p["dur_f"] / fps_f
+        cand.append((plan.puntaje(v, float(p.get("ini") or 0.0), l), i))
+    hechos = 0
+    for pu, i in sorted(cand):
+        p = ap[i]
+        v = p["item"]
+        l = p["dur_f"] / fps_f
+        mom = p.get("momento") or v.get("momento")
+        vecinos = [q.get("hash") for q in ap[max(0, i - 4):i] + ap[i + 1:i + 5] if q.get("hash") is not None]
+        mejor = None
+        for w in libres:
+            if (mom and w.get("momento") != mom) or w.get("horizontal", True) != v.get("horizontal", True):
+                continue
+            tope = max(umbral_plano(w), RESUMEN_NUEVA_PARTE * pu)
+            for u0, u1 in plan.utiles(w, [mom] if mom else None):
+                x = u0
+                while x + l <= u1 + 1e-6:
+                    s = plan.puntaje(w, x, l)
+                    if s >= tope and (mejor is None or s > mejor[0]):
+                        h = plan.huella(w, x + l / 2.0)
+                        if h is None or all(bin(int(h) ^ int(o)).count("1") > RESUMEN_NUEVA_BITS for o in vecinos):
+                            mejor = (s, w, x, h)
+                    x += 0.5
+        if mejor is None:
+            continue
+        _s, w, x, h = mejor
+        libres.remove(w)
+        p["item"] = w
+        p["ini"] = x
+        p["hash"] = h
+        p["momento"] = mom
+        p.pop("estabilizar", None)               # lo decide el temblor de la toma nueva (_tiembla)
+        try:
+            p["orden"] = _hora(w, x)
+        except Exception:
+            p.pop("orden", None)
+        hechos += 1
+    return hechos
+
+
 def resumen_sin_pisar(zonas, plan, fps):
     """(8-dic, la persona sobre Horizontal 3 y 4: «sin cortes repetidos de la misma toma») El resumen del principio de
     15/30 es un adelanto y sus planos no gastan usos: VISTO en el plan de la boda del 27-nov, 26 de sus 46 planos
@@ -7771,7 +7849,8 @@ def colocar(mp, secuencia, pool, fps):
                     except Exception:
                         pass
                 puestos.append((p, x))
-                contar(p)
+                if not p.get("trozo_k"):          # (2015) un plano partido cuenta una vez
+                    contar(p)
             del lote[:]
 
     for pista, pos, p in secuencia:
@@ -7839,14 +7918,68 @@ def colocar(mp, secuencia, pool, fps):
             # de la toma se corre hacia atrás. Lo que sigue cuadro a cuadro (estabilizador, franja 9:16) usaba p["ini"] y
             # quedaba 0,2-1,5 s corrido: la corrección no quitaba el temblor, sumaba otro. Aquí queda el segundo REAL.
             p["ini_visto"] = (s + base_toma) / float(vf)
-            lote.append(({"mediaPoolItem": c, "startFrame": s, "endFrame": s + n - 1,
-                          "mediaType": 1, "trackIndex": pista, "recordFrame": pos}, p))
+            partes = _partir_para_estabilizar(p, c, s, base_toma, vf, vel, pista, pos, fps)
+            if partes:
+                lote.extend(partes)
+            else:
+                lote.append(({"mediaPoolItem": c, "startFrame": s, "endFrame": s + n - 1,
+                              "mediaType": 1, "trackIndex": pista, "recordFrame": pos}, p))
             if len(lote) >= 60:
                 vaciar()
     vaciar()
     if tot_cap:
         print("capitulos puestos | %d" % len(puestos))
     return puestos
+
+
+def _partir_para_estabilizar(p, c, s, base_toma, vf, vel, pista, pos, fps):
+    """(2015) Los clips de un plano largo partido en trozos (trozos_estab), o None si va entero: cada trozo empieza en el
+    cuadro de la toma donde acaba el anterior y lleva trozo_id (sin transición entre ellos), trozo_tramo (todo lo que se
+    ve: mismo color y misma franja 9:16), trozo_grupo (los unidos por cortes a la vista: mismo acercamiento y corrección
+    empalmada) y estabilizar (los que se ven). Solo si el plano se iba a estabilizar o algún trozo tiembla."""
+    if not _trozos_activos():
+        return None
+    try:
+        r = float(vf) * float(vel) / float(fps)
+        trozos = trozos_estab(p, r, fps)
+        if not trozos:
+            return None
+        tid = "t%d_%d" % (pista, pos)
+        tramo = (p["ini_visto"], p["dur_f"] / float(fps) * float(vel))
+        qs, g = [], 0
+        for k, (o, dk, a_vista, se_ve) in enumerate(trozos):
+            if k and not a_vista:
+                g += 1
+            sk = s + int(round(o * r))
+            q = dict(p, dur_f=dk, ini=float(p.get("ini") or 0.0) + (sk - s) / float(vf),
+                     ini_visto=(sk + base_toma) / float(vf), trozo_id=tid, trozo_k=k, trozo_grupo="%s_%d" % (tid, g),
+                     trozo_tramo=tramo, trozo_a_vista=a_vista, trozo_se_ve=se_ve)
+            q.pop("cortes_vivo", None)
+            qs.append((q, sk, o))
+        if not any(q["trozo_se_ve"] for q, _, _ in qs):
+            return None                          # todo tapado por los planos de apoyo: no se ve, no hace falta
+        if not p.get("estabilizar"):
+            sin = [dict(q) for q, _, _ in qs]
+            for q in sin:
+                q.pop("estabilizar", None)
+            if not any(_tiembla(q, fps) for q in sin):
+                return None
+        # un grupo (cortes a la vista) va entero aunque un trozo no se vea; uno escondido por los dos lados y sin nada
+        # a la vista, sin estabilizar
+        vistos = collections.Counter(q["trozo_grupo"] for q, _, _ in qs if q["trozo_se_ve"])
+        tam = collections.Counter(q["trozo_grupo"] for q, _, _ in qs)
+        for q, _, _ in qs:
+            q["estabilizar"] = bool(vistos[q["trozo_grupo"]])
+            q["trozo_en_grupo"] = tam[q["trozo_grupo"]]
+        out = []
+        for q, sk, o in qs:
+            nk = max(1, int(math.ceil(q["dur_f"] * vf / float(fps) - 1e-6)))
+            out.append(({"mediaPoolItem": c, "startFrame": sk, "endFrame": sk + nk - 1, "mediaType": 1,
+                         "trackIndex": pista, "recordFrame": pos + o}, q))
+        return out
+    except Exception as ex:
+        aviso("No se pudo partir un plano largo para estabilizarlo (%s); va entero." % ex)
+        return None
 
 
 def poner_lento(x, p):
@@ -8435,6 +8568,102 @@ def sfx_propios(mp, root):
 ESTAB_MAX_S = 20.0           # (2-dic) planos más largos no se estabilizan (keyframe por cuadro: Fusion se ahogaba)
 ESTAB_PARALELO = 8          # planos que se miden a la vez (ffmpeg con la GPU + numpy; DaVinci no se toca mientras)
 #                              (18-nov, medido: 4 a la vez con el procesador 1,0 s por plano; 8 con la tarjeta, ~0,45)
+# (15-dic, mejora 2015: «momentos en vivo largos sin estabilizar») un plano de más de ESTAB_MAX_S que tiembla se parte en
+# TROZOS de hasta ESTAB_MAX_S (colocar): cortes invisibles en el mismo punto de la toma —cada trozo empieza en el cuadro
+# EXACTO donde acaba el anterior; el sonido no va en estos clips (va aparte: poner_voces)—, de preferencia escondidos
+# debajo de un plano de apoyo (cortes_vivo). Cada trozo lleva su estabilizador (≤ 480 keyframes por curva, como
+# cualquier plano); los que se ven a cada lado de un corte a la vista llevan el MISMO acercamiento y la corrección
+# empalmada (_empalmar_trozos), y van todos o ninguno.
+ESTAB_TROZO_MIN_S = 4.0      # ningún trozo más corto que esto
+ESTAB_TROZO_MARGEN_S = 2.0   # cada trozo se mide con esto de más a cada lado: las dos correcciones casi coinciden en el corte
+ESTAB_EMPALME_S = 1.0        # y lo que queda de diferencia se reparte en este tiempo después del corte (sin salto)
+ESTAB_TAPADO_F = 12          # un corte escondido cae al menos a estos cuadros de los bordes del plano de apoyo (fundidos)
+ESTAB_EXACTO = 0.02          # fracción de cuadro de la toma que se acepta en un corte (29,97 en 24: no todo cuadro cae justo)
+
+
+def _trozos_activos():
+    """(2015) Apagado de fábrica hasta probarlo en DaVinci: sin registrar en mejoras.py va APAGADO (no encendido)."""
+    try:
+        import mejoras
+        if os.environ.get("TRAILER_MEJORA_2015") not in ("0", "1") and 2015 not in mejoras.TABLA:
+            return False
+        return bool(mejoras.activa(2015))
+    except Exception:
+        return False
+
+
+def trozos_estab(p, r, fps):
+    """(2015) Dónde partir un plano largo para estabilizarlo: [(desde, cuadros, corte_a_la_vista, se_ve)] en cuadros de la
+    línea, o None si no va partido. r = cuadros de la toma por cuadro de la línea (29,97 a velocidad real en 24: 1,249;
+    al 80 %: 1). Los cortes van, si se puede, debajo de un plano de apoyo del momento en vivo (a ESTAB_TAPADO_F de sus
+    bordes: ahí no se ve nada); los que quedan a la vista, donde desde × r cae casi en un cuadro entero de la toma
+    (ESTAB_EXACTO; a 29,97 en 24 hay pocos: hasta 0,1, que es lo que ya baila la cadencia 29,97 -> 24). Se elige el
+    reparto con MENOS cortes a la vista y luego menos trozos; cada trozo mide de ESTAB_TROZO_MIN_S a ESTAB_MAX_S."""
+    d = int(p.get("dur_f") or 0)
+    maxf = int(ESTAB_MAX_S * fps)
+    it = p.get("item") or {}
+    if d <= maxf or p.get("tipo") != "video" or it.get("tipo", "video") != "video" or not it.get("horizontal", True) \
+            or p.get("estabilizar") is False or p.get("vestido") or p.get("rampa") or p.get("rampa_id") \
+            or p.get("intro") or p.get("enderezado") or _lento_de_verdad(p) or r <= 0:
+        return None
+    minf = int(ESTAB_TROZO_MIN_S * fps)
+    tapas, cubre = [], []
+    for off, q in p.get("cortes_vivo") or []:
+        a, b = int(off), int(off) + int(q.get("dur_f") or 0)
+        # los mismos que pone la secuencia encima (los demás no se ponen)
+        if (0 < a and b < d) or (q.get("fondo_vivo") and 0 <= a and b <= d):
+            cubre.append((a, b))
+            if b - a > 2 * ESTAB_TAPADO_F:
+                tapas.append((a + ESTAB_TAPADO_F, b - ESTAB_TAPADO_F))
+
+    # candidatos: escondidos (cada 2 cuadros dentro de un plano de apoyo) y a la vista (donde casi cae un cuadro entero)
+    escondido = set()
+    for a, b in tapas:
+        escondido.update(range(max(minf, a), min(d - minf, b) + 1, 2))
+    tol = ESTAB_EXACTO
+    while True:
+        vista = [f for f in range(minf, d - minf + 1) if abs(f * r - round(f * r)) <= tol + 1e-9]
+        if len(vista) * 8 >= d - 2 * minf or tol >= 0.12:
+            break
+        tol += 0.02
+    cand = sorted(escondido | set(vista[::2]) | {d})
+    # el reparto con menos cortes a la vista y luego menos trozos (programación dinámica sobre los candidatos)
+    mejor = {0: ((0, 0), None)}
+    hechos = [0]
+    import bisect
+    for v in cand:
+        costo_v = 0 if (v in escondido or v == d) else 1
+        mejor_v = None
+        i0 = bisect.bisect_left(hechos, v - maxf)
+        for u in hechos[i0:]:
+            if v - u < minf:
+                break
+            (cv, nt), _ = mejor[u]
+            c = (cv + costo_v, nt + 1)
+            if mejor_v is None or c < mejor_v[0] or (c == mejor_v[0] and u > mejor_v[1]):
+                mejor_v = (c, u)
+        if mejor_v is not None:
+            mejor[v] = mejor_v
+            hechos.append(v)
+    if d not in mejor:
+        return None
+    cortes, v = [], mejor[d][1]
+    while v:
+        cortes.append(v)
+        v = mejor[v][1]
+    if not cortes:
+        return None
+    bordes = [0] + sorted(cortes) + [d]
+
+    def tapado(f):
+        return any(a <= f < b for a, b in cubre)
+    out = []
+    for k in range(len(bordes) - 1):
+        o, e = bordes[k], bordes[k + 1]
+        a_vista = k > 0 and not (tapado(o - 1) and tapado(o))
+        se_ve = any(not tapado(f) for f in range(o, e))
+        out.append((o, e - o, a_vista, se_ve))
+    return out
 
 
 def _lento_de_verdad(p):
@@ -8711,11 +8940,17 @@ def estabilizar(puestos, fps=24, limite_s=None):
     def medir(par):
         (p, _), vel, ini_e = par
         try:
+            if p.get("trozo_id"):                # (2015) un trozo de un plano largo: con margen, para empalmar
+                a = max(0.0, ini_e - ESTAB_TROZO_MARGEN_S)
+                return est.calcular(p["item"]["ruta"], a, ini_e - a + p["dur_f"] / float(fps) * vel +
+                                    ESTAB_TROZO_MARGEN_S, p["item"].get("dur"))
             return est.calcular(p["item"]["ruta"], ini_e, p["dur_f"] / float(fps) * vel, p["item"].get("dur"))
         except Exception:
             return None
     with ThreadPoolExecutor(ESTAB_PARALELO) as ex:
         medidas = list(ex.map(medir, zip(orden, velocidades, inicios)))
+    if any(p.get("trozo_grupo") for p, _ in orden):
+        medidas = _empalmar_trozos(orden, medidas, inicios, est)
     try:
         est.guardar()                            # (18-nov) lo medido queda para el proximo armado
     except Exception:
@@ -8731,16 +8966,25 @@ def estabilizar(puestos, fps=24, limite_s=None):
             if type(ex).__name__ == "Trabado":
                 raise
             sin_visor = False
+    grupos_hechos, grupos_mal = set(), set()
     try:
         for (p, x), c, vel, ini_e in zip(orden, medidas, velocidades, inicios):
-            if not c or (limite_s and time.time() - t0 > limite_s):
+            g = p.get("trozo_grupo") if p.get("trozo_en_grupo", 1) > 1 else None
+            # (2015) los trozos unidos por un corte a la vista van todos o ninguno (el tope de tiempo, al empezar)
+            if not c or (limite_s and time.time() - t0 > limite_s and g not in grupos_hechos):
                 continue
             if est.aplicar(x, c, fps, ini_e, vel, log=aviso):
                 n += 1
+                if g:
+                    grupos_hechos.add(g)
                 p["estab_zoom"] = c["zoom"]      # (1.9.1) la franja 9:16 lo tiene en cuenta (adaptar_vertical)
                 antes.append(c["antes"])
                 despues.append(c["despues"])
                 zooms.append(c["zoom"])
+            elif g and g not in grupos_mal:
+                grupos_mal.add(g)
+                aviso("Estabilizador: un trozo de un plano largo (%s, %.0f s de la toma) no se pudo: el corte entre "
+                      "trozos puede notarse." % (os.path.basename(p["item"]["ruta"]), ini_e))
     finally:
         if sin_visor:
             try:
@@ -8752,6 +8996,52 @@ def estabilizar(puestos, fps=24, limite_s=None):
               "medio %.0f%% (maximo %.0f%%)." % (n, time.time() - t0, sum(antes) / n, sum(despues) / n,
                                                  100 * (sum(zooms) / n - 1), 100 * (max(zooms) - 1)))
     return n
+
+
+def _empalmar_trozos(orden, medidas, inicios, est):
+    """(2015) Las correcciones de los trozos de un plano largo unidos por cortes a la vista (trozo_grupo): todos medidos
+    o ninguno; el MISMO acercamiento (el mayor, y lo que pida el empalme, sin pasar del tope de la toma) y, en cada
+    corte, lo que aún difiere la corrección del trozo que entra de la del que sale se reparte en ESTAB_EMPALME_S (sin
+    salto). Las medidas guardadas no se tocan (se copian)."""
+    grupos = collections.OrderedDict()
+    for i, (p, _x) in enumerate(orden):
+        if p.get("trozo_grupo") and p.get("trozo_en_grupo", 1) > 1:
+            grupos.setdefault(p["trozo_grupo"], []).append(i)
+    medidas = list(medidas)
+    for idx in grupos.values():
+        idx.sort(key=lambda i: orden[i][0].get("trozo_k", 0))
+        ks = [orden[i][0].get("trozo_k", 0) for i in idx]
+        if len(idx) != orden[idx[0]][0].get("trozo_en_grupo") or ks != list(range(ks[0], ks[0] + len(ks))) or \
+                any(not medidas[i] for i in idx):
+            for i in idx:
+                medidas[i] = None
+            continue
+        cs = [dict(medidas[i], cx=list(medidas[i]["cx"]), cy=list(medidas[i]["cy"]), ang=list(medidas[i]["ang"]))
+              for i in idx]
+        for a, b, ib in zip(cs, cs[1:], idx[1:]):
+            t_c = inicios[ib]
+            dl = [u - v for u, v in zip(est._valor(a, t_c), est._valor(b, t_c))]
+            for j in range(len(b["cx"])):
+                t = b["t0"] + j / float(b["fps"])
+                w = 1.0 if t <= t_c else max(0.0, 1.0 - (t - t_c) / ESTAB_EMPALME_S)
+                if w > 0:
+                    b["cx"][j] += dl[0] * w
+                    b["cy"][j] += dl[1] * w
+                    b["ang"][j] += dl[2] * w
+        it = orden[idx[0]][0]["item"]
+        z = max(c["zoom"] for c in cs)
+        try:
+            w_, h_ = float(it.get("ancho") or 1920), float(it.get("alto") or 1080)
+            np_ = est.np
+            pide = max(est.zoom_para(np_.asarray(c["cx"]) * w_, np_.asarray(c["cy"]) * h_,
+                                     np_.radians(np_.asarray(c["ang"])), w_, h_) for c in cs) * 1.003
+            z = max(z, min(pide, est.zoom_max(it["ruta"]) * 1.003))
+        except Exception:
+            pass
+        for i, c in zip(idx, cs):
+            c["zoom"] = round(float(z), 4)
+            medidas[i] = c
+    return medidas
 
 
 TIPOS_VOZ = ("VOTOS", "DECLARACION")    # frases sueltas que tambien valen como voz (el "si, acepto" de una boda)
@@ -9328,6 +9618,8 @@ def adaptar_vertical(puestos, fps, items):
         # (1.9.1) los tres tramos de un speed ramp se miden juntos (todo su tramo): la misma franja fija en los tres
         if p.get("rampa_tramo"):
             return tuple(p["rampa_tramo"])
+        if p.get("trozo_tramo"):                 # (2015) los trozos de un plano partido: la misma franja fija
+            return tuple(p["trozo_tramo"])
         return (_ini_visto(p), p["dur_f"] / float(fps) * vel)
 
     claves = {}
@@ -9349,7 +9641,7 @@ def adaptar_vertical(puestos, fps, items):
             fr = vt.franja(float(it.get("ancho") or 1920), float(it.get("alto") or 1080), ancho_l, alto_l,
                            float(p.get("zoom") or 1.0))
             cams.append(vt.camino(medidas.get((it["ruta"],) + tramo(p, vel)), fr, p["dur_f"] / float(fps),
-                                  mover=not _lento_de_verdad(p) and not p.get("rampa")))
+                                  mover=not _lento_de_verdad(p) and not p.get("rampa") and not p.get("trozo_id")))
         except Exception:
             cams.append(None)
     vt.guardar()
@@ -9787,6 +10079,11 @@ def sonido_en_vivo(p, zona, fps):
     if p.get("sonido_evento") or p.get("fondo_vivo"):     # (7-dic) el evento sin sonido: el de este clip es el real
         return True
     it = p.get("item") or {}
+    # (16-dic, mejora 2013, VISTO en la prueba de la boda 5-dic: el vals 071 no grabó sonido —silencio digital de
+    # principio a fin— y salió 2:43 «en vivo con su sonido» con la música casi fuera: el vals MUDO) una toma muda va en
+    # vivo con su imagen y la música de siempre (vivo_mudo), como una toma de apoyo larga; el plan no cambia
+    if _mejora(2013) and toma_muda(it):
+        return False
     a0 = float(p.get("ini") or 0.0)
     b0 = a0 + p["dur_f"] / float(fps)
     return bool(p.get("votos")) or razon_de_sonido(it, a0, b0, zona, [p.get("clave_vivo") or ""], p.get("show"))
@@ -10541,6 +10838,8 @@ def transiciones(tl, pv, zonas, ver, puestos=()):
         pa, pb = pieza_en.get(a.GetStart()), pieza_en.get(corte)
         if pa and pb and pa.get("rampa_id") and pa.get("rampa_id") == pb.get("rampa_id"):
             continue                    # (1.9.1) dentro de un speed ramp: es la misma toma, sin fundido
+        if pa and pb and pa.get("trozo_id") and pa.get("trozo_id") == pb.get("trozo_id"):
+            continue                    # (2015) entre los trozos de un plano largo partido: corte invisible, sin nada
         if pa and pb and pa.get("intro") and pb.get("intro"):
             continue                                     # (1.9.0) entre las fotos de la intro, corte seco: van al ritmo
         rol_t = None
@@ -12282,6 +12581,14 @@ def main():
                 if getattr(plan, "fundidos", 0) > fundidos_0:
                     print("%s %s: %d cortes a la misma toma quitados: esos planos van seguidos, en uno (no había otra "
                           "toma con que separarlos)." % (ver["sufijo"], nombre, plan.fundidos - fundidos_0))
+            if ver["seg"] > 180 and _mejora(2014):   # (2014) antes, tomas buenas que no salen en ninguna parte
+                try:
+                    n_nu = resumen_con_tomas_nuevas(zonas, plan, fps)
+                    if n_nu:
+                        print("%s: %d planos del resumen pasan a tomas buenas que no salían en ninguna parte (repite "
+                              "menos)." % (ver["sufijo"], n_nu))
+                except Exception as ex:
+                    aviso("%s: no se pudo variar el resumen (%s)" % (ver["sufijo"], ex))
             if ver["seg"] > 180:                 # (8-dic) el resumen de 15/30 no enseña el trozo que sale después
                 try:
                     n_res, n_que = resumen_sin_pisar(zonas, plan, fps)
@@ -12863,8 +13170,10 @@ def main():
         if IGUALAR:
             try:
                 guardia = _modulo("color_guardia")
-                pedidos = {id(p): (p["item"]["ruta"], round(float(p.get("ini") or 0.0) + p["dur_f"] / float(fps) *
-                                                            float(p.get("vel") or 1.0) / 2.0, 1))
+                pedidos = {id(p): (p["item"]["ruta"], round(float(p["trozo_tramo"][0]) + float(p["trozo_tramo"][1]) / 2.0, 1)
+                                   if p.get("trozo_tramo") else      # (2015) los trozos: el mismo cuadro, el mismo color
+                                   round(float(p.get("ini") or 0.0) + p["dur_f"] / float(fps) *
+                                         float(p.get("vel") or 1.0) / 2.0, 1))
                            for p, _ in puestos if p["tipo"] != "foto" and p.get("item", {}).get("ruta")}
                 hechas = guardia.cuadros(list(pedidos.values()))
                 img_planos = {k: hechas.get(v) for k, v in pedidos.items()}
@@ -13013,7 +13322,7 @@ def main():
             info["velos_plantilla"] = velos_plantilla(tl, mp, png, fps, intro_f)
         except Exception as ex:
             aviso("%s: no se pudo dar contraste a los textos de la plantilla (%s)" % (nombre, ex))
-        cortes = sorted(x.GetStart() - st for _, x in puestos)
+        cortes = sorted(x.GetStart() - st for p_, x in puestos if not p_.get("trozo_k"))   # (2015) un trozo no es un corte
         try:                                     # capitulos, frases y gracias
             info["textos_nuevos"] = textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes,
                                                  [(v["pos"], v["pos"] + int(round((v["fin"] - v["ini"]) * fps)))
