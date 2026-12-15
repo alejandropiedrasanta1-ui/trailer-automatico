@@ -113,9 +113,13 @@ def _fecha(s):
         return None
 
 
-def _hora_de_nombre(nombre):
-    """Hora escrita en el nombre: DJI_20261107153012, PXL_20261107_153012, 20261107_153012 (Samsung), IMG_20261107_..."""
+def _hora_de_nombre(nombre, mas=False):
+    """Hora escrita en el nombre: DJI_20261107153012, PXL_20261107_153012, 20261107_153012 (Samsung), IMG_20261107_...
+    (15-dic, mejora 816 de las 1000) mas=True, solo al MEDIR material nuevo (no al reclasificar lo ya medido): también
+    «2026-11-14 18.30.05» (Dropbox), «Screenrecorder-2026-11-14-18-30-05», «signal-2026-11-14-183005»."""
     m = re.search(r"(20\d{2})(\d{2})(\d{2})[_-]?(\d{2})(\d{2})(\d{2})", nombre)
+    if not m and mas and _mejora(1816):
+        m = re.search(r"(20\d{2})-(\d{2})-(\d{2})[ _-](\d{2})[.\-]?(\d{2})[.\-]?(\d{2})(?!\d)", nombre)
     if not m:
         return None
     try:
@@ -145,13 +149,30 @@ def _original_util(nombre):
     return nombre if nombre and not _NOMBRE_PROPIO.match(nombre) else None
 
 
+# (14-dic, mejora 291 de las 200) una carpeta «NO USAR» dentro del material: lo que haya ahí no entra nunca (ni se
+# analiza); nada se borra ni se mueve. Sus otros nombres, por si se escribe de otra forma
+CARPETAS_NO_USAR = frozenset(("no usar", "no_usar", "nousar", "no-usar", "descartes", "descartadas", "descartados"))
+
+
+def _no_usar(d):
+    try:
+        import mejoras
+        if not mejoras.activa(291):
+            return False
+    except Exception:
+        pass
+    return d.strip().lower() in CARPETAS_NO_USAR
+
+
 def listar(base):
-    """[(tipo, ruta)] de todo el material, en orden (sin archivos vacios ni ocultos)."""
-    out = []
+    """[(tipo, ruta)] de todo el material, en orden (sin archivos vacios ni ocultos ni lo de una carpeta «NO USAR»)."""
+    out, en_360 = [], set()
     for tipo, raiz in CARPETAS.items():
         for r, dirs, fs in os.walk(raiz):
-            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not _no_usar(d))
             for f in sorted(fs):
+                if f.lower().endswith(EXT_360) and not f.startswith(("~", ".")):
+                    en_360.add(os.path.normcase(os.path.join(r, f)))
                 if f.startswith(("~", ".")) or os.path.splitext(f)[1].lower() not in EXT[tipo]:
                     continue
                 ruta = os.path.join(r, f)
@@ -164,13 +185,16 @@ def listar(base):
     vistos = {os.path.normcase(os.path.abspath(r)) for _, r in out}
     for raiz in rutas.fuentes():
         for r, dirs, fs in os.walk(raiz):
-            dirs[:] = sorted(d for d in dirs if not d.startswith((".", "$")) and d.lower() != "anteriores")
+            dirs[:] = sorted(d for d in dirs if not d.startswith((".", "$")) and d.lower() != "anteriores"
+                             and not _no_usar(d))
             for f in sorted(fs):
                 if f.startswith(("~", ".")):
                     continue
                 ruta = os.path.join(r, f)
                 tipo = tipo_de_archivo(ruta)
                 clave = os.path.normcase(os.path.abspath(ruta))
+                if tipo is None and f.lower().endswith(EXT_360):
+                    en_360.add(os.path.normcase(ruta))
                 if tipo is None or clave in vistos:
                     continue
                 try:
@@ -189,10 +213,48 @@ def listar(base):
     if fuera:
         sacar = set(fuera)
         out = [(t, r) for t, r in out if r not in sacar]
+    listar.en_360 = len(en_360)
+    listar.en_nube = _en_la_nube(out)
     return out
 
 
 listar.de_plantilla = []
+listar.en_360 = 0
+listar.en_nube = []
+# (15-dic, mejora 838 de las 1000) tomas de 360 grados sin exportar: no se analizan (no están en EXT) pero se dicen
+EXT_360 = (".insv", ".360")
+# (15-dic, mejora 878) archivos «solo en línea» de OneDrive / Google Drive: leerlos dispara una descarga lenta o falla
+NUBE_ATRIBUTOS = 0x400000 | 0x40000 | 0x1000      # RECALL_ON_DATA_ACCESS, RECALL_ON_OPEN, OFFLINE
+
+
+def _en_la_nube(lista):
+    """Nombres de los archivos que están en la nube sin bajar (solo Windows; se mira el atributo, no se abren)."""
+    if os.name != "nt" or not _mejora(1878):
+        return []
+    out = []
+    for _, r in lista:
+        try:
+            if getattr(os.stat(r), "st_file_attributes", 0) & NUBE_ATRIBUTOS:
+                out.append(os.path.basename(r))
+        except OSError:
+            pass
+    return out
+
+
+def _avisos_listado():
+    """(mejoras 838 y 878) Lo que el último listar() vio y no se usa: para los avisos del análisis."""
+    avisos = []
+    if listar.en_360 and _mejora(1838):
+        avisos.append("%d toma%s de 360 grados (.insv/.360) sin exportar: no se usa%s; reencuádrala%s en su app y "
+                      "suelta el video exportado." % (listar.en_360, "s" if listar.en_360 > 1 else "",
+                                                     "n" if listar.en_360 > 1 else "", "s" if listar.en_360 > 1 else ""))
+    if listar.en_nube:
+        n = len(listar.en_nube)
+        avisos.append("%d archivo%s está%s solo en la nube (OneDrive/Drive) y se baja%s al leerlo%s, lento: márcalo%s "
+                      "«Mantener siempre en este dispositivo» (%s)." % (
+                          n, "s" if n > 1 else "", "n" if n > 1 else "", "n" if n > 1 else "", "s" if n > 1 else "",
+                          "s" if n > 1 else "", ", ".join(listar.en_nube[:3]) + ("…" if n > 3 else "")))
+    return avisos
 
 
 def no_compatibles(base=None):
@@ -569,6 +631,72 @@ def _solo_audio(ruta, dur):
 
 
 # ------------------------------------------------------------------ analisis de un archivo
+# (15-dic, mejora 940 de las 1000) lo que la cámara ya deja en el EXIF y hoy no se guardaba (solo material nuevo:
+# la foto ya está abierta, no cuesta nada). Las usarán el orden fino, el cuerpo de cada cámara, el plano y la ráfaga.
+EXIF_EXTRA = {0x9291: "subseg", 0x9011: "zona_horaria", 0xA431: "serie", 0xA434: "lente", 0xA405: "focal35", 0x829D: "diafragma",
+              0x829A: "exposicion", 0x8827: "iso", 0x9209: "flash", 0xA420: "id_imagen"}
+
+
+def _exif_extra(ex, sub):
+    out = {}
+    for tag, k in EXIF_EXTRA.items():
+        v = sub.get(tag)
+        if v is None or v == "":
+            continue
+        try:
+            if k == "flash":
+                out[k] = bool(int(v) & 1)
+            elif k in ("diafragma", "exposicion", "focal35"):
+                out[k] = round(float(v), 5)
+            elif k == "iso":
+                out[k] = int(v[0] if isinstance(v, (tuple, list)) else v)
+            else:
+                s = str(v).strip("\x00 ").strip()
+                if s:
+                    out[k] = s[:60]
+        except (TypeError, ValueError, ZeroDivisionError, IndexError):
+            pass
+    autor = str(ex.get(315) or "").strip("\x00 ").strip()
+    if autor:
+        out["autor"] = autor[:60]
+    try:
+        gps = ex.get_ifd(0x8825)
+        if gps and gps.get(2):
+            out["gps"] = True                        # solo si lo trae; la ubicación no se guarda
+    except Exception:
+        pass
+    return out
+
+
+# (15-dic, mejora 956) exportes «solo copyright» y apps que borran el EXIF: la hora de la toma sigue en el XMP
+_XMP_FECHA = re.compile(rb'(?:xmp:CreateDate|photoshop:DateCreated|exif:DateTimeOriginal)(?:="|>)\s*'
+                        rb'(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?)')
+
+
+def _hora_xmp(ruta):
+    try:
+        with open(ruta, "rb") as f:
+            b = f.read(262144)
+    except OSError:
+        return None
+    m = _XMP_FECHA.search(b)
+    if not m:
+        return None
+    s = m.group(1).decode("ascii")
+    dt = _fecha(s if len(s) > 16 else s + ":00")
+    return dt if dt is not None and dt.year >= 2005 else None
+
+
+def _parece_heic(ruta):
+    """(15-dic, mejora 876) una foto HEIC con nombre .jpg (apps que pasan fotos del iPhone)."""
+    try:
+        with open(ruta, "rb") as f:
+            b = f.read(12)
+    except OSError:
+        return False
+    return b[4:8] == b"ftyp" and b[8:12] in (b"heic", b"heix", b"mif1", b"msf1", b"hevc", b"avif")
+
+
 def _info_foto(ruta):
     d = {"hora": None, "origen_hora": "archivo", "horizontal": True, "brillo": 0.5}
     if Image is None:
@@ -586,6 +714,11 @@ def _info_foto(ruta):
             modelo = " ".join(str(ex.get(t) or "").strip("\x00 ") for t in (271, 272)).strip()
             if modelo:
                 d["camara"] = modelo[:40]
+            if _mejora(1940):
+                try:
+                    d.update(_exif_extra(ex, sub))
+                except Exception:
+                    pass
             im0.draft("RGB", (320, 320))
             im = ImageOps.exif_transpose(im0).convert("RGB")
         im.thumbnail((256, 256))
@@ -606,8 +739,16 @@ def _info_foto(ruta):
         d["color"] = c                                   # misma firma que los videos: sirve para clasificar por contenido
     except Exception as ex:                              # HEIC sin soporte, archivo raro: se usa igual, sin medidas
         d["aviso"] = str(ex)[:80]
+        if "truncated" in str(ex) and _mejora(1877):     # (15-dic, mejora 877) media foto gris: la copia quedó a medias
+            d["error"] = "foto cortada (la copia quedó a medias): vuelve a copiarla de la tarjeta"
+        elif _parece_heic(ruta):                         # (mejora 876) el aviso dice qué es, no «cannot identify»
+            d["aviso"] = "es una foto HEIC con nombre .jpg: expórtala como JPG"
+    if d["hora"] is None and _mejora(1956):
+        h = _hora_xmp(ruta)
+        if h:
+            d["hora"], d["origen_hora"], d["hora_de"] = h, "exif", "xmp"
     if d["hora"] is None:
-        h = _hora_de_nombre(os.path.basename(ruta))
+        h = _hora_de_nombre(os.path.basename(ruta), mas=True)
         if h:
             d["hora"], d["origen_hora"] = h, "nombre"
     if d["hora"] is None or not d.get("camara"):
@@ -619,7 +760,7 @@ def _info_foto(ruta):
             original = None
         if original and original != os.path.basename(ruta):
             d["nombre_original"] = original
-            h = _hora_de_nombre(original) if d["hora"] is None else None
+            h = _hora_de_nombre(original, mas=True) if d["hora"] is None else None
             if h:
                 d["hora"], d["origen_hora"] = h, "nombre"
     return d
@@ -636,6 +777,9 @@ def _info_video(ruta):
     v = next((s for s in streams if s.get("codec_type") == "video"
               and not (s.get("disposition") or {}).get("attached_pic")), None)
     if v is None:
+        if "moov atom not found" in (r.stderr or ""):    # (15-dic, mejora 864) se cortó al grabar: el aviso lo dice
+            raise ValueError("grabación cortada (batería o tarjeta llena): le falta el índice; la cámara suele "
+                             "repararla al volver a meter la tarjeta")
         raise ValueError("no tiene imagen (¿archivo dañado o solo audio?)")
     tags = {k.lower(): val for k, val in (fmt.get("tags") or {}).items()}
     num, _, den = (v.get("avg_frame_rate") or v.get("r_frame_rate") or "24/1").partition("/")
@@ -672,13 +816,13 @@ def _info_video(ruta):
             except ValueError:
                 hora = None
     if hora is None:
-        h = _hora_de_nombre(os.path.basename(ruta))
+        h = _hora_de_nombre(os.path.basename(ruta), mas=True)
         if h:
             hora, origen = h, "nombre"
     # (4-dic) ya renombrado: la hora del celular está en el nombre con que llegó, que va en sus metadatos
     original = _original_en_texto(tags.get("comment") or tags.get("description"))
     if hora is None and original:
-        h = _hora_de_nombre(original)
+        h = _hora_de_nombre(original, mas=True)
         if h:
             hora, origen = h, "nombre"
     if hora is None and tags.get("creation_time"):
@@ -713,7 +857,63 @@ def _info_video(ruta):
     # camara (_camara) y la confianza en la hora del telefono (_conf) no dependen de la lista de renombres
     if original and original != os.path.basename(ruta):
         d["nombre_original"] = original
+    if _mejora(1954):
+        try:
+            d.update(_ffprobe_extra(fmt, streams, v, tags))
+        except Exception:
+            pass
     return d
+
+
+# (15-dic, mejoras 954 y 944 de las 1000) lo que ffprobe ya trae y no se guardaba (solo material nuevo: la misma llamada).
+# Lo usarán el rango y los primarios de color, el entrelazado, los píxeles no cuadrados, el timecode, la cámara lenta
+# grabada (fps_captura), el video reenviado (bitrate, codificador) y el audio corrido (audio_dur contra video_dur).
+_FFPROBE_V = (("color_range", "rango"), ("color_primaries", "primarios"), ("color_transfer", "transferencia"),
+              ("color_space", "matriz"), ("pix_fmt", "pix_fmt"), ("field_order", "orden_campos"),
+              ("sample_aspect_ratio", "sar"), ("profile", "perfil_codec"))
+_FFPROBE_TAGS = (("com.android.capture.fps", "fps_captura"), ("com.apple.quicktime.camera.lens_model", "lente"),
+                 ("com.apple.quicktime.camera.focal_length.35mm_equivalent", "focal35"),
+                 ("com.apple.quicktime.full-frame-rate-playback-intent", "velocidad_plena"))
+
+
+def _ffprobe_extra(fmt, streams, v, tags):
+    out = {}
+    for k, campo in _FFPROBE_V:
+        val = v.get(k)
+        if val not in (None, "") and str(val) not in ("unknown", "N/A", "0:1"):
+            out[campo] = str(val)[:24]
+    try:
+        out["bitrate"] = int(fmt.get("bit_rate") or v.get("bit_rate"))
+    except (TypeError, ValueError):
+        pass
+    tc = next((str(s["tags"]["timecode"]) for s in [v] + streams if (s.get("tags") or {}).get("timecode")), None)
+    if tc or tags.get("timecode"):
+        out["tc"] = (tc or str(tags["timecode"]))[:16]
+    vt = v.get("tags") or {}
+    if tags.get("encoder"):
+        out["codificador"] = str(tags["encoder"]).strip()[:40]
+    if vt.get("handler_name"):
+        out["handler"] = str(vt["handler_name"]).strip()[:40]
+    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    for s, campo in ((v, "video_dur"), (a, "audio_dur")):
+        try:
+            out[campo] = round(float(s.get("duration")), 3)
+        except (AttributeError, TypeError, ValueError):
+            pass
+    if a is not None and a.get("channels"):
+        out["audio_canales"] = int(a["channels"])
+    for k, campo in _FFPROBE_TAGS:
+        val = tags.get(k)
+        if val in (None, ""):
+            continue
+        try:
+            out[campo] = float(val) if campo in ("fps_captura", "focal35") else \
+                int(val) if campo == "velocidad_plena" else str(val).strip()[:40]
+        except (TypeError, ValueError):
+            pass
+    if tags.get("com.apple.quicktime.location.iso6709") or tags.get("location"):
+        out["gps"] = True                               # solo si lo trae; la ubicación no se guarda
+    return out
 
 
 def ficha(d):
@@ -789,17 +989,91 @@ def nitidez_pct(d, mediana):
 
 def _foto_mala(d, mediana):
     """El motivo por el que una foto no entra (las reglas de build_trailers._foto_mala) o None."""
+    return motivo_foto(d, mediana)
+
+
+# (14-dic, la persona: «mejora el análisis de detección de descarte de fotos buenas y malas») MEDIDO en las 394 fotos de
+# la boda 14-nov: de las 12 que quedaban fuera por un defecto, 11 eran buenas. Los ojos cerrados eran de una cara CHICA
+# que no es la de la foto (un invitado al fondo en EL BESO del pasillo, el oficiante en los votos, los muñequitos del
+# pastel: gestos.py juzga la más grande que ve, y los novios de perfil o de espaldas no los ve); «oscura» era el retrato
+# del novio en clave baja con la cara bien iluminada; «luces reventadas», los novios con el vestido blanco (lo blanco es
+# el vestido, la cara bien). De los 10 «ojos cerrados» de todo el evento, solo la novia en el maquillaje tenía la cara
+# grande (0,187 del lado corto; los del fondo 0,05-0,10; el oficiante leyendo 0,138, ese sigue fuera).
+CARA_MANDA = 0.12             # la cara que decide los ojos mide esto del lado corto de la foto: si no, no cuenta
+CARA_VISTA = 0.04             # una cara desde este tamaño dice si la luz de la foto está bien (oscura / reventada)
+LUZ_CARA_MIN = 0.35           # la cara con esta luz media (0-1) o más: la foto no es «oscura» (clave baja)
+CARA_REVENTADA = 0.10         # parte de la cara blanca del todo desde la que la cara también está reventada
+QUEMADO_TOPE = 0.60           # con esta parte de la foto reventada, fuera aunque la cara esté bien
+
+
+def _cara_rel(d, m=None):
+    """El tamaño (0-1 del lado corto de la foto) de la cara que decide su mirada, o None si no se guardó."""
+    m = m if m is not None else (d.get("mirada") or {})
+    caja = m.get("caja")
+    try:
+        return float(caja[3] if d.get("horizontal", True) else caja[2])
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def cara_manda(d, m=None):
+    """(14-dic) Los ojos o el foco de esta cara deciden la foto: es grande (CARA_MANDA). Sin su caja, como antes: sí."""
+    r = _cara_rel(d, m)
+    return r is None or r >= CARA_MANDA
+
+
+def ojos_cerrados(d):
     m = d.get("mirada") or {}
-    if m.get("ojos") == "cerrados":
+    return m.get("ojos") == "cerrados" and cara_manda(d, m)
+
+
+def luz_cara(d):
+    """(luz media 0-1, parte blanca del todo) de la cara que decide la mirada, o None. Se mide la primera vez que hace
+    falta (solo las fotos oscuras o reventadas: unas pocas por evento) y queda en d["luz_cara"]."""
+    if "luz_cara" in d:
+        return d["luz_cara"]
+    r = None
+    caja = (d.get("mirada") or {}).get("caja")
+    rel = _cara_rel(d)
+    if caja and rel is not None and rel >= CARA_VISTA and Image is not None and np is not None:
+        try:
+            with Image.open(d["ruta"]) as im0:
+                im0.draft("RGB", (640, 640))
+                im = ImageOps.exif_transpose(im0).convert("L")
+            w, h = im.size
+            c = im.crop((int(caja[0] * w), int(caja[1] * h), int((caja[0] + caja[2]) * w) + 1,
+                         int((caja[1] + caja[3]) * h) + 1))
+            a = np.asarray(c, dtype=np.float32) / 255.0
+            if a.size:
+                r = [round(float(a.mean()), 3), round(float((a > 0.97).mean()), 3)]
+        except Exception:
+            r = None
+    d["luz_cara"] = r
+    return r
+
+
+def motivo_foto(d, mediana, oscura=None, quemada=None, blanda=None):
+    """(14-dic) El motivo por el que una foto no entra, o None: la regla de las fotos de analizar_material y de
+    build_trailers (cada uno con sus umbrales)."""
+    oscura = FOTO_OSCURA if oscura is None else oscura
+    quemada = FOTO_QUEMADA if quemada is None else quemada
+    blanda = FOTO_BLANDA if blanda is None else blanda
+    m = d.get("mirada") or {}
+    if ojos_cerrados(d):
         return "ojos cerrados"
-    if m.get("borrosa"):
+    if m.get("borrosa") and cara_manda(d, m):
         return "cara fuera de foco"
-    if mediana > 0 and d.get("nitidez") is not None and float(d["nitidez"]) < FOTO_BLANDA * mediana:
+    if mediana > 0 and d.get("nitidez") is not None and float(d["nitidez"]) < blanda * mediana:
         return "desenfocada o movida"
-    if d.get("brillo", 0.5) < FOTO_OSCURA:
-        return "oscura"
-    if d.get("quemado", 0.0) >= FOTO_QUEMADA:
-        return "luces reventadas"
+    if float(d.get("brillo", 0.5) if d.get("brillo") is not None else 0.5) < oscura:
+        lc = luz_cara(d)
+        if not (lc and lc[0] >= LUZ_CARA_MIN):
+            return "oscura"
+    q = float(d.get("quemado") or 0.0)
+    if q >= quemada:
+        lc = luz_cara(d) if q < QUEMADO_TOPE else None
+        if not (lc and lc[1] < CARA_REVENTADA):
+            return "luces reventadas"
     return None
 
 
@@ -1047,6 +1321,17 @@ def _relojes_basicos(items, ajuste_manual):
         for i in items:
             votos[_jornada(_dt(i))] += 1
     dia = votos.most_common(1)[0][0]
+    # (15-dic, mejora 815 de las 1000) SOLO desempate: si los dos días con más votos quedan casi iguales (≤ 10 %) y la
+    # carpeta del evento dice uno de los dos («14 NOV ZONA 11 BODA»), gana ese. Nunca elige un día sin votos.
+    if len(votos) > 1 and _mejora(1815):
+        (d1, v1), (d2, v2) = votos.most_common(2)
+        if v2 >= 0.9 * v1:
+            de_carpeta = _dia_de_carpetas(items)
+            elegido = next((x for x in (d1, d2) if (x.month, x.day) in de_carpeta), None)
+            if elegido is not None and len({x for x in (d1, d2) if (x.month, x.day) in de_carpeta}) == 1:
+                dia = elegido
+                avisos.append("El día del evento quedaba casi empatado entre el %s y el %s: lo desempató el nombre de "
+                              "la carpeta (%s)." % (d1.isoformat(), d2.isoformat(), dia.isoformat()))
     # 3) archivos con el reloj en otro dia: si la HORA del dia cuadra con las demas camaras, solo estaba mal la
     #    fecha y se pasa al dia del evento; si no, no se adivina: se ordenan por contenido
     base = datetime.datetime.combine(dia, datetime.time())
@@ -1102,7 +1387,70 @@ def _relojes_basicos(items, ajuste_manual):
             d = Counter(_jornada(_dt(i)) for i in quedan).most_common(1)[0][0]
             avisos.append("%s: %d archivo%s con fecha %s (no es el día del evento): los ordené por contenido."
                           % (k, len(quedan), "s" if len(quedan) > 1 else "", d.isoformat()))
+    try:
+        avisos += _solapes(items)
+    except Exception:
+        pass
     return dia, avisos
+
+
+_MESES = {}
+for _n, _ps in enumerate(("ENE ENERO JAN JANUARY", "FEB FEBRERO FEBRUARY", "MAR MARZO MARCH", "ABR ABRIL APR APRIL",
+                          "MAY MAYO", "JUN JUNIO JUNE", "JUL JULIO JULY", "AGO AGOSTO AUG AUGUST",
+                          "SEP SEPT SEPTIEMBRE SET SETIEMBRE SEPTEMBER", "OCT OCTUBRE OCTOBER",
+                          "NOV NOVIEMBRE NOVEMBER", "DIC DICIEMBRE DEC DECEMBER"), 1):
+    _MESES.update(dict.fromkeys(_ps.split(), _n))
+
+
+def _dia_de_carpetas(items):
+    """(mejora 815) {(mes, día)} que dicen los nombres de las carpetas del material (hasta 4 niveles arriba de cada
+    archivo): «14 NOV …», «14-11-2026», «2026-11-14». Sin año: solo sirve para escoger entre días que ya votaron."""
+    vistas, out = set(), set()
+    for it in items:
+        d = os.path.dirname(str(it.get("ruta") or ""))
+        for _ in range(4):
+            if not d or d in vistas:
+                break
+            vistas.add(d)
+            n = os.path.basename(d).upper()
+            for m in re.finditer(r"(?<!\d)(\d{1,2})[ _.\-]*([A-Z]+)", n):
+                if m.group(2) in _MESES and 1 <= int(m.group(1)) <= 31:
+                    out.add((_MESES[m.group(2)], int(m.group(1))))
+            for m in re.finditer(r"(?<!\d)(\d{1,2})[-_.](\d{1,2})[-_.]20\d{2}(?!\d)", n):
+                out.add((int(m.group(2)), int(m.group(1))))
+            for m in re.finditer(r"(?<!\d)20\d{2}[-_.](\d{1,2})[-_.](\d{1,2})(?!\d)", n):
+                out.add((int(m.group(1)), int(m.group(2))))
+            d = os.path.dirname(d)
+    return out
+
+
+SOLAPE_S = 2.0                # (mejora 808) segundos que dos tomas de una cámara pueden pisarse sin que sea raro
+
+
+def _solapes(items):
+    """(15-dic, mejora 808 de las 1000) Una cámara no graba dos tomas a la vez: si dos videos del mismo grupo se pisan
+    con SU reloj, o son dos aparatos iguales o la hora es la del final de la toma. Solo avisa (no mueve nada)."""
+    if not _mejora(1808):
+        return []
+    avisos = []
+    for k, g in _grupos(items).items():
+        vids = []
+        for i in g:
+            if i.get("tipo") == "foto" or float(i.get("dur") or 0) <= 0 or i.get("origen_hora") == "archivo":
+                continue
+            try:
+                t = datetime.datetime.fromisoformat(str(i.get("hora_camara") or i["hora"])[:19])
+            except (KeyError, ValueError):
+                continue
+            vids.append((t, float(i["dur"]), i.get("nombre_original") or i["nombre"]))
+        vids.sort()
+        pisan = [(a[2], b[2]) for a, b in zip(vids, vids[1:])
+                 if (b[0] - a[0]).total_seconds() < a[1] - SOLAPE_S]
+        if pisan:                                # UNA línea por grupo, sin listar las tomas
+            avisos.append("%s: %d toma%s se pisa%s con su reloj — dos aparatos iguales (o sin modelo) o la hora del "
+                          "final de la toma." % (k, len(pisan), "s" if len(pisan) > 1 else "",
+                                                 "n" if len(pisan) > 1 else ""))
+    return avisos
 
 
 def _reloj_corrido(ts, refmin, base, ventana=15.0):
@@ -1138,6 +1486,46 @@ def _reloj_corrido(ts, refmin, base, ventana=15.0):
     if propia < 0.75 or (lejos and max(lejos) > nota - 0.10):
         return None
     return (base + datetime.timedelta(minutes=off)) - t0
+
+
+HORA_SUELTA_MIN = 60          # (mejora 212) minutos lejos de todo lo demás para que una hora sea «imposible»
+HORA_SUELTA_REF = 20          # archivos con hora fiable que hacen falta para decidirlo
+HORA_SUELTA_VECINOS = 3       # archivos a menos de HORA_SUELTA_MIN para que una hora esté acompañada
+
+
+def _horas_sueltas(items, fecha):
+    """(14-dic, mejora 212 de las 200; VISTO en la boda 14-nov: el niño con los anillos y la firma, con la hora UTC,
+    18:39 y 19:28, más de una hora después del último archivo del día, caían en la FIESTA) Una toma de video cuya hora
+    queda a más de HORA_SUELTA_MIN de cualquier otro archivo con hora fiable, mientras su cámara tiene al menos 3
+    tomas dentro del día, no se cree: queda «dudosa» y se ubica por lo que se ve, en el orden de su cámara."""
+    try:
+        import mejoras
+        if not mejoras.activa(212):
+            return []
+    except Exception:
+        pass
+    fiables = [i for i in items if i.get("reloj") in ("ok", "corregido", "manual") and i.get("hora")]
+    if len(fiables) < HORA_SUELTA_REF:
+        return []
+    mins = sorted((_min(i["hora"], fecha), id(i)) for i in fiables)
+    solo = [m for m, _ in mins]
+
+    def suelta(i):
+        # casi nadie a menos de HORA_SUELTA_MIN (dos tomas sueltas juntas no se acompañan: VISTO, 18:39 y 19:28)
+        m = _min(i["hora"], fecha)
+        cerca = bisect.bisect_right(solo, m + HORA_SUELTA_MIN) - bisect.bisect_left(solo, m - HORA_SUELTA_MIN) - 1
+        return cerca < HORA_SUELTA_VECINOS
+
+    avisos = []
+    for camara, g in _grupos(fiables).items():
+        malas = [i for i in g if i.get("tipo") != "foto" and suelta(i)]
+        if not malas or len(g) - len(malas) < 3:
+            continue
+        for i in malas:
+            i["reloj"] = "dudoso"
+        avisos.append("%s: %d toma(s) con una hora lejos de todo lo demás (%s): las ubiqué por lo que se ve." % (
+            camara, len(malas), ", ".join(str(i.get("hora"))[11:16] for i in malas[:4])))
+    return avisos
 
 
 def _grupos(items):
@@ -1604,7 +1992,7 @@ def _auto_ia(items, fecha):
                 and not _decoracion(i) and not es_posado(i))
     vs = [(m, x, w) for m, x, w in vs if x in ("MAQUILLAJE", "IGLESIA", "FIESTA")]
     if any(sum(1 for _, x, _w in vs if x == mom) < IA_CORTES_MIN for mom in ("MAQUILLAJE", "IGLESIA", "FIESTA")):
-        return None
+        return _auto_ia_sin_fiesta(vs, items, fecha)
     n = len(vs)
     total = sum(w for _, _, w in vs)
     # errores si [0, a) es MAQUILLAJE, [a, b) IGLESIA y [b, n) FIESTA (sumas acumuladas: O(n^2))
@@ -1620,7 +2008,7 @@ def _auto_ia(items, fecha):
             if mejor is None or buenos > mejor[0]:
                 mejor = (buenos, a, b)
     if mejor is None or mejor[0] < 0.8 * total:        # la IA no cuenta un dia en orden: que decidan los de siempre
-        return None
+        return _auto_ia_sin_fiesta(vs, items, fecha)
     _, a, b = mejor
     # (6-dic, VISTO en la boda civil CC: la ceremonia, en las mesas del jardin, la IA chica la vio casi toda como
     # «recepcion» y el mejor corte dejaba de IGLESIA un solo video —el dron de la novia en el balcon— y la firma ante el
@@ -1631,9 +2019,73 @@ def _auto_ia(items, fecha):
     if sum(1 for _, x, _w in vs[a:b] if x == "IGLESIA") < IA_CORTES_MIN:
         return None
     ini_i, ini_f = vs[a][0] - 1, vs[b][0] - 1
+    # (14-dic, VISTO en la boda 14-nov: una sola toma de la novia bajo el arco a las 11:25, una hora antes de que
+    # empezara la ceremonia —12:31—, adelantaba la IGLESIA y 75 fotos de la novia en bata entraban en ella) la
+    # ceremonia empieza en su tramo de más peso; lo suelto de antes, si pesa poco, es de los preparativos
+    tramo = _tramo_ceremonia(vs[a:b])
+    if tramo and tramo[0][0] - 1 > ini_i:
+        antes = sum(w for m, x, w in vs[a:b] if x == "IGLESIA" and m < tramo[0][0])
+        if antes < IA_SUELTO_MAX * sum(w for _, w in tramo):
+            ini_i = tramo[0][0] - 1
     if ini_f - ini_i < 10:
         return None
     return [["MAQUILLAJE", "00:00"], ["IGLESIA", _hhmm(ini_i)], ["FIESTA", _hhmm(ini_f)]]
+
+
+# (14-dic, VISTO en la boda 14-nov: ceremonia en el jardín de 12:31 a 15:02 —la entrada con la niña de las flores, los
+# votos, el beso, la salida— y de la fiesta casi no hay video: Gemma veía 3 tomas «fiesta», las tres EN la ceremonia, y
+# _auto_ia no cortaba; CLIP cortaba IGLESIA 10:43 y FIESTA 11:32: la ceremonia entera caía en la FIESTA y la sesión de
+# la novia con el vestido en la IGLESIA) si la IA cuenta el día en orden SIN fiesta en los videos, la ceremonia es su
+# tramo más denso de tomas de ceremonia (seguidas, sin huecos de más de IA_CEREMONIA_HUECO) y la fiesta empieza al
+# acabar ese tramo. Medido ahí: IGLESIA 12:30, FIESTA 15:03.
+IA_CEREMONIA_HUECO = 60       # minutos sin tomas de ceremonia que cortan su tramo (en la 14-nov, misa con 47 y 51 min sin video)
+IA_CEREMONIA_MIN = 6          # tomas de ceremonia en ese tramo, como poco
+IA_FIESTA_PARTE = 0.10        # parte del material (con hora) que tiene que quedar después de la ceremonia
+
+
+IA_SUELTO_MAX = 0.25          # lo de ceremonia suelto antes de su tramo, si pesa menos que esto de él, no la adelanta
+
+
+def _tramo_ceremonia(vs):
+    """[(minuto, peso)] de las tomas de ceremonia seguidas (sin huecos de más de IA_CEREMONIA_HUECO) de más peso."""
+    tramos, cur = [], []
+    for m, x, w in vs:
+        if x != "IGLESIA":
+            continue
+        if cur and m - cur[-1][0] > IA_CEREMONIA_HUECO:
+            tramos.append(cur)
+            cur = []
+        cur.append((m, w))
+    if cur:
+        tramos.append(cur)
+    return max(tramos, key=lambda t: sum(w for _, w in t), default=None)
+
+
+def _auto_ia_sin_fiesta(vs, items, fecha):
+    """Los cortes cuando la IA no ve la fiesta en los videos (ver arriba), o None."""
+    if len(vs) < 2 * IA_CORTES_MIN:
+        return None
+    total = sum(w for _, _, w in vs)
+    n = len(vs)
+    acum_m, acum_i = [0.0], [0.0]
+    for _, x, w in vs:
+        acum_m.append(acum_m[-1] + (w if x == "MAQUILLAJE" else 0.0))
+        acum_i.append(acum_i[-1] + (w if x == "IGLESIA" else 0.0))
+    mejor = max(((acum_m[a] + acum_i[n] - acum_i[a], a) for a in range(1, n)), default=None)
+    if mejor is None or mejor[0] < 0.8 * total or sum(1 for _, x, _w in vs[:mejor[1]] if x == "MAQUILLAJE") < IA_CORTES_MIN:
+        return None
+    tramo = _tramo_ceremonia(vs[mejor[1]:])
+    if not tramo or len(tramo) < IA_CEREMONIA_MIN:
+        return None
+    ini_i, fin_i = tramo[0][0] - 1, tramo[-1][0] + 1
+    # tiene que haber material DESPUÉS (fotos o videos, IA_FIESTA_PARTE de todo): si no, o el día acaba en la ceremonia o
+    # la IA vio la fiesta entera como ceremonia (el baile en el mismo jardín) y aquí no se corta bien
+    con_hora = [i for i in items if i.get("hora")]
+    if sum(1 for i in con_hora if _min(i["hora"], fecha) > fin_i) < IA_FIESTA_PARTE * len(con_hora):
+        return None
+    if fin_i - ini_i < 10:
+        return None
+    return [["MAQUILLAJE", "00:00"], ["IGLESIA", _hhmm(ini_i)], ["FIESTA", _hhmm(fin_i)]]
 
 
 # (1-dic, XV 21-nov, «mejora el análisis») Con 1 solo video que Gemma viera como ceremonia, _auto_ia no cortaba y la luz y
@@ -1830,6 +2282,12 @@ def _claves_unicas(items):
 # (Gemma: «detalle»). La regla de las caras es para la GENTE; un detalle (vestido, corona, zapatos, anillos) no la lleva.
 DETALLE_GENTE = 0.3                         # CLIP «gente» por debajo de esto: el cuadro es un detalle, no una persona
 DETALLE_MOTIVOS = ("sin_cabeza", "sin_cara")
+# (14-dic, VISTO en la boda 14-nov: «VIDEO HORIZONTAL 073», las manos entrelazadas de los novios con los anillos, fuera
+# ENTERA por «gente sin cabeza» —la E4B y la segunda mirada de la 12B lo dijeron en los 4 cuadros— aunque es el
+# detalle de los anillos; CLIP lo vio así en todos: «anillos» 0,85-0,94) un cuadro que CLIP da con seguridad como un
+# momento-detalle es un detalle. En esa boda solo esos 4 cuadros (de 27 sin cabeza) pasaron la marca.
+DETALLE_CLAVES = ("anillos",)               # ia_tomas: «a close-up photo of hands exchanging wedding rings»
+DETALLE_CLAVE_MIN = 0.85
 
 
 def _detalles(items):
@@ -1845,6 +2303,15 @@ def _detalles(items):
         t = it.get("ia_tomas") or {}
         gente, paso = t.get("gente") or [], float(t.get("paso") or 0)
         prepara = "detalle" in (ia.get("etiquetas") or []) and it.get("momento") == "MAQUILLAJE"
+        claves = []
+        # también las que salieron de los momentos clave (clave_fuera: el cambio de anillos es UNO, en la ceremonia):
+        # como momento no van, pero lo que CLIP vio en el cuadro —manos con anillos de cerca— sigue siendo un detalle
+        for c in list(t.get("clave") or []) + list(t.get("clave_fuera") or []):
+            try:
+                if str(c[1]) in DETALLE_CLAVES and float(c[2]) >= DETALLE_CLAVE_MIN:
+                    claves.append(float(c[0]))
+            except (TypeError, ValueError, IndexError):
+                pass
         nuevo, cambio = [], 0
         for x in inst:
             if len(x) > 3 and x[2] is False and x[3] in DETALLE_MOTIVOS:
@@ -1852,7 +2319,9 @@ def _detalles(items):
                 if gente:
                     j = min(len(gente) - 1, int(round(float(x[0]) / paso))) if paso else 0
                     g = gente[j] if isinstance(gente[j], (int, float)) else None
-                if prepara or (g is not None and g < DETALLE_GENTE):
+                cerca = max(1.0, 0.6 * paso) if paso else 1.0
+                de_clip = any(abs(float(x[0]) - tc) <= cerca for tc in claves)
+                if prepara or de_clip or (g is not None and g < DETALLE_GENTE):
                     nuevo.append([x[0], x[1], True, "detalle"] + list(x[4:]))
                     cambio += 1
                     continue
@@ -1968,20 +2437,40 @@ def _auto_huecos(items, fecha):
 def _guardar_json(ruta, datos, indent=2):
     """Escritura segura: si se corta la luz a la mitad, el archivo anterior queda entero."""
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    # (14-dic, MEDIDO con material.json de 7,8 MB: json.dump al archivo 0,27 s; el texto de una vez con json.dumps 0,06
+    # + escribirlo 0,02; cada pasada del análisis guardaba 5 veces, 2,4 s) el texto de una vez, y si es IGUAL a lo que
+    # este proceso ya dejó en ese archivo (y nadie lo tocó después), no se reescribe
+    texto = json.dumps(datos, ensure_ascii=False, indent=indent)
+    import hashlib
+    firma = hashlib.blake2b(texto.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+    try:
+        st = os.stat(ruta)
+        if _ESCRITO.get(ruta) == (firma, st.st_size, st.st_mtime_ns):
+            return
+    except OSError:
+        pass
     tmp = ruta + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(datos, f, ensure_ascii=False, indent=indent)
+        f.write(texto)
     # (19-nov, prueba real: ▶ a los 4 s de abrir) si otro hilo lo esta leyendo justo, Windows no deja reemplazarlo
     # («[WinError 5] Acceso denegado») y el armado se caia: se reintenta un momento
     import time
     for vez in range(40):
         try:
             os.replace(tmp, ruta)
+            try:
+                st = os.stat(ruta)
+                _ESCRITO[ruta] = (firma, st.st_size, st.st_mtime_ns)
+            except OSError:
+                _ESCRITO.pop(ruta, None)
             return
         except PermissionError:
             if vez == 39:
                 raise
             time.sleep(0.05)
+
+
+_ESCRITO = {}                                    # ruta -> (firma del texto, tamaño, fecha) de lo último que se escribió
 
 
 def leer_clasificacion():
@@ -2069,6 +2558,7 @@ def clasificar(items, base, log=print):
         inicios = _inicios_validos({"momentos": _auto([i for i in items if i["reloj"] != "dudoso"] or items, fecha)})
     avisos += _alinear_horas(items, fecha, inicios, z)
     avisos += _sincronizar_por_audio(items)          # (1.5.7) la hora real de una camara con el reloj mal, por el sonido
+    avisos += _horas_sueltas(items, fecha)           # (14-dic, mejora 212) una toma con hora imposible
     _claves_unicas(items)                            # (1-dic) con las camaras ya en hora
     confiables = [i for i in items if i["reloj"] != "dudoso"]
     if nuevo:                                            # con las camaras ya en hora, los huecos del dia salen mejor
@@ -2715,6 +3205,7 @@ def _guardar_fichas(cache):
     for v in list(cache.values()):               # al terminar, cada archivo se lleva su analisis completo (con el oido)
         if isinstance(v, dict) and v.get("ruta") and os.path.exists(v["ruta"]):
             _incrustar(v)
+    items_g = _items_guardados() if _mejora(1981) else None
     for raiz in _raices():
         base = os.path.normcase(os.path.abspath(raiz)) + os.sep
         suyas = {k: v for k, v in cache.items() if isinstance(v, dict) and not v.get("error")
@@ -2725,11 +3216,52 @@ def _guardar_fichas(cache):
             d = os.path.join(raiz, os.path.dirname(FICHA))
             os.makedirs(d, exist_ok=True)
             _guardar_json(os.path.join(raiz, FICHA), {"version": VERSION, "cache": suyas}, indent=None)
+            if items_g is not None:
+                try:
+                    _csv_material(os.path.join(d, "material.csv"), suyas, items_g)
+                except Exception:
+                    pass
             if os.name == "nt":
                 import ctypes
                 ctypes.windll.kernel32.SetFileAttributesW(d, 2)      # oculta
         except Exception:
             pass                        # disco de solo lectura o lleno: el programa sigue con su cache
+
+
+def _items_guardados():
+    """{ruta normalizada: item} de la última clasificación guardada (momento, descartes, hora real)."""
+    try:
+        with open(_cache_ruta(), encoding="utf-8") as f:
+            its = json.load(f).get("items") or []
+        return {os.path.normcase(os.path.abspath(i.get("ruta") or "")): i for i in its if isinstance(i, dict)}
+    except Exception:
+        return {}
+
+
+def _csv_material(destino, suyas, items_por_ruta):
+    """(15-dic, mejora 981 de las 1000) «.trailer/material.csv» junto a la ficha: una fila por archivo (momento, si queda
+    fuera y por qué, hora real y de la cámara, cámara y lo medido) para abrirlo en Excel sin el programa."""
+    import csv
+    filas = []
+    for v in sorted(suyas.values(), key=lambda x: str(x.get("hora") or "")):
+        it = items_por_ruta.get(os.path.normcase(os.path.abspath(v.get("ruta") or ""))) or {}
+        filas.append([v.get("nombre", ""), it.get("tipo") or v.get("tipo", ""), it.get("momento", ""),
+                      "sí" if it.get("descartar") else "", it.get("por_descarte", ""),
+                      str(it.get("hora") or v.get("hora") or "")[:19].replace("T", " "),
+                      str(it.get("hora_camara") or v.get("hora") or "")[:19].replace("T", " "),
+                      v.get("origen_hora", ""), it.get("reloj", ""), v.get("camara", ""), ficha(v)])
+    tmp = destino + ".escribiendo"
+    try:
+        with open(tmp, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f, delimiter=";")                   # Excel en español separa con «;»
+            w.writerow(["archivo", "tipo", "momento", "fuera", "por qué fuera", "hora real", "hora de la cámara",
+                        "de dónde sale la hora", "reloj", "cámara", "medidas"])
+            w.writerows(filas)
+        os.replace(tmp, destino)
+    finally:
+        if os.path.exists(tmp):                                # la copia a medias es NUESTRA
+            os.remove(tmp)
+    return len(filas)
 
 
 PASO_AUDIO = 0.5             # s por muestra del nivel de audio («audio» de cada video)
@@ -2831,6 +3363,19 @@ def _sincronizar_por_audio(items):
             a.setdefault("simultaneas", []).append({"ruta": b["ruta"], "desde": round(desde, 2), "audio": oido})
             b.setdefault("simultaneas", []).append({"ruta": a["ruta"], "desde": round(-desde, 2), "audio": oido})
     return avisos
+
+
+def _hora_del_nombre_original(cache):
+    """(14-dic, VISTO en la boda 14-nov: «VID_20261114_123951» —el niño con los anillos, en la ceremonia— y
+    «VID_20261114_132820» —la firma— ya renombrados y sin el nombre original en sus metadatos: su hora salió de
+    creation_time, que es UTC, 18:39 y 19:28, y caían en la FIESTA) si se sabe el nombre con que llegó (historial de
+    nombres) y trae la hora del celular, esa hora manda sobre la de los metadatos o la del archivo, como en _info_video."""
+    for d in cache.values():
+        if d.get("origen_hora") not in ("camara", "archivo") or not d.get("nombre_original"):
+            continue
+        h = _hora_de_nombre(d["nombre_original"])
+        if h is not None:
+            d["hora"], d["origen_hora"] = h.isoformat(), "nombre"
 
 
 def _nombres_originales(cache):
@@ -3247,8 +3792,8 @@ def _miradas_con_ia(cache, lista, log, hilos=3):
                 m = m or {"v": getattr(gestos, "MIRADA_V", 1), "g": gv, "ojos": "no_se_ve", "sonrie": False,
                           "mira": False, "fuente": "mediapipe", "fallo": True}
                 d["mirada"] = m
-                cerrados += m.get("ojos") == "cerrados"
-                borrosas += bool(m.get("borrosa"))
+                cerrados += ojos_cerrados(d)                 # (14-dic) solo la cara grande: los del fondo no
+                borrosas += bool(m.get("borrosa")) and cara_manda(d, m)
             log("Ojos, sonrisa y mirada en %d fotos (MediaPipe, %.0f s): %d con los ojos cerrados y %d con la cara fuera "
                 "de foco no entran al video." % (len(falta), time.time() - t0, cerrados, borrosas))
         return
@@ -4106,6 +4651,10 @@ def _organizar(cache, lista, base, log):
     cfg = clasificar(items, base, log)
     avisos = cfg.pop("_avisos", [])
     camaras = cfg.pop("_camaras", [])
+    try:
+        avisos += _avisos_listado()
+    except Exception:
+        pass
     if malos:
         avisos.append("%d archivo%s dañado%s o incompleto%s (no se usan): %s" % (
             len(malos), "s" if len(malos) > 1 else "", "s" if len(malos) > 1 else "", "s" if len(malos) > 1 else "",
@@ -4270,6 +4819,7 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     else:
         vista = None
     _nombres_originales(cache)
+    _hora_del_nombre_original(cache)
     try:                                        # (1.8.2) el ruido de cada video, en el procesador mientras la IA usa la GPU
         import ruido_tomas
         n_r = ruido_tomas.adelantar([(r, (cache.get(_clave(r)) or {}).get("dur")) for t, r in lista if t != "foto"

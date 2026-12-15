@@ -279,6 +279,55 @@ def preparar():
         except Exception as ex:
             _log.info("Caídas: no se pudo revisar fallo_nativo.log (%s)", ex)
     threading.Thread(target=equipo_al_registro, daemon=True, name="equipo").start()
+    vigilar_recolector()
+
+
+# (15-dic, mejora 1400) Las pausas del recolector de Python de GC_PAUSA_MS o más quedan en el registro con su generación
+# (en la ventana salen junto a «La ventana se trabó»). El aviso de gc no escribe nada: solo apunta (anotar dentro del
+# recolector podría pedir el candado de la cola que ya tiene ese hilo); el hilo «recolector» lo pasa al registro cada
+# GC_REVISAR_S. Como mucho GC_AVISOS_MAX por proceso.
+GC_PAUSA_MS = 20.0
+GC_REVISAR_S = 10.0
+GC_AVISOS_MAX = 30
+_GC = {"t": 0.0, "pausas": [], "dichos": 0, "puesto": False}
+
+
+def vigilar_recolector():
+    import gc
+    try:
+        import mejoras
+        if not mejoras.activa(1400):
+            return
+    except Exception:
+        pass
+    if _GC["puesto"]:
+        return
+    _GC["puesto"] = True
+    reloj = time.perf_counter
+
+    def aviso_gc(fase, info):
+        if fase == "start":
+            _GC["t"] = reloj()
+        elif _GC["t"]:
+            ms = (reloj() - _GC["t"]) * 1000.0
+            _GC["t"] = 0.0
+            if ms >= GC_PAUSA_MS and len(_GC["pausas"]) < GC_AVISOS_MAX:
+                _GC["pausas"].append((ms, info.get("generation"), info.get("collected"), threading.get_ident()))
+
+    def pasar():
+        nombres = {}
+        while _GC["dichos"] < GC_AVISOS_MAX:
+            time.sleep(GC_REVISAR_S)
+            if not _GC["pausas"]:
+                continue
+            nombres = {t.ident: t.name for t in threading.enumerate()}
+            while _GC["pausas"] and _GC["dichos"] < GC_AVISOS_MAX:
+                ms, gen, libres, hilo = _GC["pausas"].pop(0)
+                _GC["dichos"] += 1
+                _log.info("Recolector de Python: pausa de %.0f ms (generación %s, %s objetos liberados, hilo %s)",
+                          ms, gen, libres, nombres.get(hilo, hilo))
+    gc.callbacks.append(aviso_gc)
+    threading.Thread(target=pasar, daemon=True, name="recolector").start()
 
 
 def anotar_caidas_nuevas():

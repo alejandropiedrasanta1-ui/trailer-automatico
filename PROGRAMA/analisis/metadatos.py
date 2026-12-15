@@ -19,12 +19,22 @@ El archivo crece unos cientos de bytes: quien lo llama (analizar_material) cambi
 
     python PROGRAMA/analisis/metadatos.py leer <video>
     python PROGRAMA/analisis/metadatos.py restaurar <video>
+    python PROGRAMA/analisis/metadatos.py restaurar --carpeta <carpeta>   (todo lo de la carpeta, y quita «:trailer»)
 """
 import os
 import struct
 import sys
 
 MARCA = "Tráiler automático"
+
+
+def _mejora(n):
+    """El interruptor de cada mejora (nucleo/mejoras.py); sin él (script suelto), encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
 RESPALDO = os.path.join(".trailer", "original")
 CLAVES = {"titulo": b"\xa9nam", "comentario": b"\xa9cmt", "descripcion": b"desc", "etiquetas": b"keyw"}
 EXT = (".mp4", ".mov", ".m4v")
@@ -739,7 +749,12 @@ def _escribir_jpg(ruta, campos):
     carga = XMP_ID + texto.encode("utf-8")
     if len(carga) + 2 > 65535:
         return None
-    return b[:ini] + b"\xff\xe1" + struct.pack(">H", len(carga) + 2) + carga + b[fin:], b[:sos]
+    nuevo = b[:ini] + b"\xff\xe1" + struct.pack(">H", len(carga) + 2) + carga + b[fin:]
+    # (15-dic, mejora 980 de las 1000) antes de escribir: la imagen (desde el inicio del escaneo) tiene que ser la misma,
+    # byte a byte; si no, no se escribe
+    if _mejora(1980) and nuevo[_jpg_cabecera(nuevo)[1]:] != b[sos:]:
+        return None
+    return nuevo, b[:sos]
 
 
 def _reemplazar_entero(ruta, datos, st):
@@ -850,6 +865,11 @@ def escribir(ruta, campos):
         return False
     campos = {k: str(v) for k, v in campos.items() if (k in CLAVES or k == "estrellas") and v}
     ya = leer(ruta)
+    if _mejora(1972):        # (mejora 972) lo que el video ya traía (de la cámara o de la persona) se conserva
+        try:
+            campos = _con_ajenos(campos, _ilst_original(ruta) if MARCA in (ya.get("comentario") or "") else ya)
+        except Exception:
+            pass
     if al_dia(ruta, campos, ya) and ya.get("descripcion", "") == campos.get("descripcion", ""):
         return True
     arriba = _arriba(ruta)
@@ -881,6 +901,88 @@ def escribir(ruta, campos):
         os.fsync(f.fileno())
     os.utime(ruta, ns=(st.st_atime_ns, st.st_mtime_ns))
     return al_dia(ruta, campos)
+
+
+def _ilst_de(moov):
+    """{clave: texto} de udta/meta/ilst de una cabecera «moov» (bytes desde su propio encabezado)."""
+    out = {}
+    try:
+        udta = next(h for h in _atomos(moov, 8, len(moov)) if h[0] == b"udta")
+        meta = next(h for h in _atomos(moov, udta[1] + udta[3], udta[1] + udta[2]) if h[0] == b"meta")
+        ilst = next(h for h in _atomos(moov, meta[1] + meta[3] + 4, meta[1] + meta[2]) if h[0] == b"ilst")
+        al_reves = {v: k for k, v in CLAVES.items()}
+        for t3, p3, n3, cab3 in _atomos(moov, ilst[1] + ilst[3], ilst[1] + ilst[2]):
+            if t3 in al_reves:
+                d = next(h for h in _atomos(moov, p3 + cab3, p3 + n3) if h[0] == b"data")
+                out[al_reves[t3]] = moov[d[1] + d[3] + 8:d[1] + d[2]].decode("utf-8", "replace")
+    except (StopIteration, ValueError, struct.error):
+        pass
+    return out
+
+
+def _ilst_original(ruta):
+    """Lo que el video traía ANTES de la primera escritura (su cola guardada en .trailer/original), o {}."""
+    d = _carpeta_respaldo(ruta)
+    try:
+        resp = next(os.path.join(d, f) for f in os.listdir(d) if f.startswith(os.path.basename(ruta) + ".")
+                    and f.endswith(".cola"))
+        with open(resp, "rb") as f:
+            cola = f.read()[8:]
+        n, t = struct.unpack(">I4s", cola[:8])
+        if t != b"moov":
+            return {}
+        if n == 1:
+            n = struct.unpack(">Q", cola[8:16])[0]
+        return _ilst_de(cola[:n])
+    except (OSError, StopIteration, struct.error):
+        return {}
+
+
+def _con_ajenos(campos, ajenos):
+    """(15-dic, mejora 972 de las 1000) Hasta hoy _moov_nuevo cambiaba el titulo, el comentario, la descripcion y las
+    palabras clave que el video ya traia. Ahora el titulo ajeno se queda, el comentario y la descripcion ajenos van
+    delante de los nuestros («suyo · nuestro») y las palabras se suman. Lo que lleva nuestra MARCA no es ajeno."""
+    import re
+    c = dict(campos)
+    aj = {k: " ".join(str(v).split()) for k, v in (ajenos or {}).items()
+          if k in CLAVES and str(v or "").strip() and MARCA not in str(v)}
+    if aj.get("titulo"):
+        c["titulo"] = aj["titulo"]
+    for k in ("comentario", "descripcion"):
+        if aj.get(k) and not str(c.get(k) or "").startswith(aj[k]):
+            c[k] = aj[k] + (" · " + c[k] if c.get(k) else "")
+    if aj.get("etiquetas"):
+        todas = [e.strip() for e in re.split(r"[;,]", aj["etiquetas"] + ";" + c.get("etiquetas", "")) if e.strip()]
+        c["etiquetas"] = "; ".join(dict.fromkeys(todas))
+    return c
+
+
+TRAILER_FLUJO = ":trailer"          # el flujo NTFS que deja analizar_material._incrustar (es nuestro)
+
+
+def restaurar_carpeta(carpeta, log=print):
+    """(15-dic, mejora 978 de las 1000) Cada foto y video de la carpeta vuelve a su cabecera original (.trailer/original)
+    y pierde el flujo «:trailer»: originales limpios para entregar. No borra ningun archivo de la persona ni toca un
+    byte de imagen; los respaldos de .trailer/original quedan."""
+    hechos = flujos = 0
+    for r, dirs, fs in os.walk(carpeta):
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        for f in fs:
+            ruta = os.path.join(r, f)
+            if not f.lower().endswith(EXT_FOTO + EXT + (".mts", ".m2ts", ".mxf", ".avi", ".mkv", ".wmv")):
+                continue
+            try:
+                hechos += bool(restaurar(ruta))
+            except Exception as ex:
+                log("%s: no se pudo restaurar (%s)" % (f, ex))
+            if os.name == "nt":
+                try:
+                    os.remove(ruta + TRAILER_FLUJO)      # solo el flujo propio; el archivo sigue
+                    flujos += 1
+                except OSError:
+                    pass
+    log("restaurados %d archivos; %d flujos «:trailer» quitados" % (hechos, flujos))
+    return hechos, flujos
 
 
 def restaurar(ruta):
@@ -919,6 +1021,8 @@ def restaurar(ruta):
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "leer":
         print(leer(sys.argv[2]))
+    elif len(sys.argv) > 3 and sys.argv[1] == "restaurar" and sys.argv[2] == "--carpeta":
+        restaurar_carpeta(sys.argv[3])
     elif len(sys.argv) > 2 and sys.argv[1] == "restaurar":
         print(restaurar(sys.argv[2]))
     else:

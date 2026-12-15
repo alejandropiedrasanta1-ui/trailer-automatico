@@ -12,7 +12,7 @@ import json
 MIN_TRAMO = 5.0          # segundos: tramos mas cortos (risers, SFX) no se analizan
 # (1.9.28) lo ultimo que leyo golpes(): los INICIOS DE COMPAS (cuadros de la linea) y las subidas de la cancion, para
 # que el armado prefiera cortar en el «uno» del compas (build_trailers.al_ritmo)
-ULTIMO = {"compases": [], "subidas": []}
+ULTIMO = {"compases": [], "subidas": [], "partes": []}
 
 
 def tramos_musica(tl, fps):
@@ -147,6 +147,7 @@ def golpes(tl, fps, base, log=print, tramos=None):
         except Exception:
             pass
     tiempos, compases, subidas = [], [], []
+    partes = []                                  # (15-dic, mejora 328) [(ini, fin, energía 0-1)] en la línea
     nuevos = False
     try:
         import musica_ia
@@ -185,6 +186,13 @@ def golpes(tl, fps, base, log=print, tramos=None):
                 compases += [ini + x for x in r.get("compases") or [] if x < dur]
                 if r.get("subida") is not None and r["subida"] < dur:
                     subidas.append(ini + r["subida"])
+                for pa in r.get("partes") or []:
+                    try:
+                        a_p, b_p, e_p = float(pa[0]), float(pa[1]), float(pa[2])
+                    except (TypeError, ValueError, IndexError):
+                        continue
+                    if a_p < dur:
+                        partes.append((ini + a_p, ini + min(b_p, dur), e_p))
                 continue
         if bpm:                                 # pista propia: clave con su estilo y tamaño (se llaman igual en cada uno)
             clave = "rejilla|%s/%s|%d|%s|%s" % (os.path.basename(os.path.dirname(ruta)), os.path.basename(ruta),
@@ -224,4 +232,5 @@ def golpes(tl, fps, base, log=print, tramos=None):
             frames.append(fr)
     ULTIMO["compases"] = sorted({int(round(t * fps)) for t in compases})
     ULTIMO["subidas"] = sorted(int(round(t * fps)) for t in subidas)
+    ULTIMO["partes"] = sorted((int(round(a * fps)), int(round(b * fps)), e) for a, b, e in partes)
     return frames

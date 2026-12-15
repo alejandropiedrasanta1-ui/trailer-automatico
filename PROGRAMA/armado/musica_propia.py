@@ -837,4 +837,27 @@ def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print, fin_f=None, seccion=N
     if hechos:
         log("Música propia (%s): %d canciones de la plantilla cambiadas por %d pistas originales (%s)." % (
             estilo_elegido(tipo), hechos, pistas, ", ".join(sorted({p["papel"] for p in cambios}))))
+        avisar_derechos({z["ruta"] for p in cambios for z in p["trozos"]}, log)
     return hechos
+
+
+def con_derechos(ruta):
+    """(15-dic, mejora 273 de las 200) Una canción con derechos: por la regla de la casa lleva « - » y su título en el
+    nombre («ARTISTA - TITULO.mp3»); las pistas originales del programa, no."""
+    return " - " in os.path.splitext(os.path.basename(ruta or ""))[0]
+
+
+def avisar_derechos(rutas_m, log=print):
+    """Avisa una vez por armado si suena una canción con derechos (las redes pueden silenciar o bloquear el video)."""
+    try:
+        import mejoras
+        if not mejoras.activa(273):
+            return []
+    except Exception:
+        pass
+    malas = sorted({os.path.splitext(os.path.basename(r))[0] for r in rutas_m if con_derechos(r)})
+    if malas:
+        log("AVISO: suena%s con derechos (%s): en Instagram, Facebook o YouTube pueden silenciar o bloquear el video; "
+            "para subirlo a redes, mejor una pista original." % ("n canciones" if len(malas) > 1 else " una canción",
+                                                                ", ".join(malas[:3])))
+    return malas

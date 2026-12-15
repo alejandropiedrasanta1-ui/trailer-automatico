@@ -999,6 +999,51 @@ def _retipo(pa):
     return pa
 
 
+# (15-dic, mejoras 1475 y 1484 de las 1000) lo que se oye pero no va de voz original, decidido al pegar lo escuchado (lo
+# guardado no cambia: se apaga con su interruptor y vuelve todo):
+# 1475 una canción no es habla: en la FIESTA, una frase AMOR, XV o DISCURSO donde el oído (AudioSet) oye sobre todo
+#      música en su tramo («musica» >= CANCION_MUSICA y por encima de «habla») es la letra de lo que pone el DJ («te
+#      amo», «para siempre»). VOTOS, DECLARACION y BRINDIS no se tocan; en la ceremonia tampoco (el maestro de
+#      ceremonias habla sobre la música: «damas y caballeros…» con música 0,59 en la boda 14-nov).
+# 1484 groserías e insultos: esa frase, pasaje o corto no va de voz (una palabra no se puede cortar de una frase).
+CANCION_MUSICA = 0.6
+CANCION_TIPOS = ("AMOR", "XV", "DISCURSO")
+GROSERIAS = re.compile(r"\b(put[oa]s?|hijueput\w*|pendej\w*|mierd\w*|cabron(es|as?)?|vergas?|ching\w*|joder|"
+                       r"culer[oa]s?|maric(a|as|on|ones)|malparid\w*|cerotes?|pinches?)\b")
+
+
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _musica_en(it, a, b):
+    """(música, habla) medias del oído (ventanas de 8 s cada 4 s) en el tramo a-b de la toma, o None."""
+    o = it.get("oido") or {}
+    paso, ven, mus, hab = o.get("paso"), o.get("ventana"), o.get("musica") or [], o.get("habla") or []
+    js = [j for j in range(len(mus)) if j * paso < b and j * paso + ven > a] if paso and ven else []
+    if not js:
+        return None
+    return sum(mus[j] for j in js) / len(js), sum(hab[j] for j in js if j < len(hab)) / len(js)
+
+
+def sirve_de_voz(it, x):
+    """(mejoras 1475 y 1484) False si la frase / pasaje / corto x de la toma it es la letra de una canción en la fiesta o
+    trae groserías."""
+    if not isinstance(x, dict):
+        return True
+    if _mejora(1484) and GROSERIAS.search(_normal(x.get("texto") or "")):
+        return False
+    if _mejora(1475) and it.get("momento") == "FIESTA" and x.get("tipo") in CANCION_TIPOS:
+        mh = _musica_en(it, float(x.get("ini") or 0.0), float(x.get("fin") or 0.0))
+        if mh and mh[0] >= CANCION_MUSICA and mh[0] > mh[1]:
+            return False
+    return True
+
+
 def aplicar(items, cache=None):
     """Pega lo que entendio Resolve a los items del analisis: it['frases'], it['pasajes'], it['categoria_audio']."""
     cache = leer_cache() if cache is None else cache
@@ -1011,10 +1056,10 @@ def aplicar(items, cache=None):
         except OSError:
             d = None
         if d:
-            it["frases"] = d.get("frases") or []
+            it["frases"] = [x for x in d.get("frases") or [] if sirve_de_voz(it, x)]
             # (7-dic) lo ya escuchado se vuelve a mirar con los patrones de hoy: un DISCURSO que son votos, VOTOS
-            it["pasajes"] = [_retipo(pa) for pa in d.get("pasajes") or []]
-            it["cortos"] = d.get("cortos") or []
+            it["pasajes"] = [pa for pa in (_retipo(x) for x in d.get("pasajes") or []) if sirve_de_voz(it, pa)]
+            it["cortos"] = [x for x in d.get("cortos") or [] if sirve_de_voz(it, x)]
             it["categoria_audio"] = d.get("categoria", "")
             it["transcrita"] = d.get("tr") == 1     # (2-dic) se escucho (aunque no dijera nada que valga)
             n += len(it["frases"]) + 1000 * len(it["pasajes"]) + 37 * len(it["cortos"])

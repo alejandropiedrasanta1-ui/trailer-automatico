@@ -65,6 +65,9 @@ def correr(nombre, zona, salida):
         json.dump(dict({"renderizar": False}, **({"plantillas_solo7": True} if nombre in APARTE else {})), f)
     env = dict(os.environ, TRAILER_DATOS=datos, TRAILER_BASE=os.path.join(zona, "trabajo_" + nombre), TRAILER_LIBERAR="0",
                TRAILER_AVISOS="0", TRAILER_VISION_MODELO="ninguno", TRAILER_MEDIR_FLUIDEZ=salida, PYTHONIOENCODING="utf-8",
+               # (15-dic, VISTO al medir: con DATOS aparte el programa empezaba a bajar sus IA, ~20 GB, en la carpeta
+               # de la captura, con el aviso «Bajando las IA» encima de todo)
+               TRAILER_IA_DESCARGA=os.environ.get("TRAILER_IA_DESCARGA", "0"),
                RESOLVE_SCRIPT_LIB=os.path.join(zona, "no_hay", "fusionscript"), RESOLVE_SCRIPT_API=os.path.join(zona, "no_hay"))
     if nombre == "inicio":
         env["CAP_MATERIAL"] = material(zona)

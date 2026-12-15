@@ -214,6 +214,14 @@ Item {
     Keys.onPressed: (ev) => {
         if (ev.key === Qt.Key_Home) { raiz.foco = claves[0]; ev.accepted = true }
         else if (ev.key === Qt.Key_End) { raiz.foco = claves[claves.length - 1]; ev.accepted = true }
+        // (15-dic, mejora 1070) Enter = usar la que se mira (en las de subir: elegir el video; la que ya está en uso no
+        // se apaga con Enter, solo con su botón), Espacio = ver su ejemplo
+        else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter) {
+            var k = raiz.focoVivo
+            if (k === "+t" || k === "+l") raiz.subirYa(k); else if (!raiz.dato(k).usada) raiz.usar(k)
+            ev.accepted = true
+        }
+        else if (ev.key === Qt.Key_Space) { if (raiz.dato(raiz.focoVivo).video) raiz.ver(raiz.focoVivo); ev.accepted = true }
     }
     property real ruedaAc: 0
     property real ruedaT: 0

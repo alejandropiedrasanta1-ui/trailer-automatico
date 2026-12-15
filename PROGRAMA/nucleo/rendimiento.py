@@ -640,10 +640,14 @@ def sesion_onnx(ruta, hilos=1, paralelo=1):
     provs = proveedores_onnx()
     if provs[0] != "DmlExecutionProvider":
         return nueva(["CPUExecutionProvider"])
+    clave = _decision_clave(ruta, hilos, paralelo)
+    ya = _decision(clave)
+    if ya == "cpu":
+        return nueva(["CPUExecutionProvider"])
     try:
         with _FILA_DML:                                    # crearla y medirla tambien de a una
             s = nueva(provs)
-            t_dml = _tiempo_run(s)
+            t_dml = None if ya == "dml" else _tiempo_run(s)
     except Exception:
         return nueva(["CPUExecutionProvider"])
     if t_dml is not None:
@@ -651,10 +655,72 @@ def sesion_onnx(ruta, hilos=1, paralelo=1):
             c = nueva(["CPUExecutionProvider"])
             t_cpu = _tiempo_run(c)
             if t_cpu and 1.0 / t_dml < 0.8 * max(1, paralelo) / t_cpu:
+                _decision(clave, "cpu")
                 return c
+            if t_cpu:
+                _decision(clave, "dml")
         except Exception:
             pass
     return _EnFila(s)
+
+
+# (15-dic, mejora 1271) Lo que sesion_onnx mide (¿DirectML o procesador?) se guarda por modelo y equipo en DATOS: cada
+# proceso nuevo lo repetía (MEDIDO en la RTX 5070 Ti: TransNetV2 4,6 s -> 0,2 s al crear la sesión; YuNet y SFace
+# 0,6 -> 0,15 s). Se vuelve a medir si cambia el modelo, onnxruntime, la tarjeta o pasan 30 días.
+_DECIDIDO = {}
+_DECIDIDO_CANDADO = threading.Lock()
+DECISION_DIAS = 30
+
+
+def _decision_ruta():
+    import rutas
+    return os.path.join(rutas.DATOS, "onnx_decisiones.json")
+
+
+def _decision_clave(ruta, hilos, paralelo):
+    try:
+        import onnxruntime as ort
+        st = os.stat(ruta)
+        return "|".join(str(x) for x in (os.path.normcase(os.path.abspath(ruta)), st.st_size, int(st.st_mtime), hilos,
+                                         paralelo, ort.__version__, round(vram_gb(), 1), os.cpu_count()))
+    except Exception:
+        return None
+
+
+def _decision(clave, usa=None):
+    """Sin `usa`: «dml», «cpu» o None (no se sabe). Con `usa`: lo guarda."""
+    import json
+    import time
+    try:
+        import mejoras
+        if not mejoras.activa(1271):
+            return None
+    except Exception:
+        pass
+    if clave is None:
+        return None
+    with _DECIDIDO_CANDADO:
+        if not _DECIDIDO:
+            _DECIDIDO["_"] = 1
+            try:
+                with open(_decision_ruta(), encoding="utf-8") as f:
+                    _DECIDIDO.update(json.load(f))
+            except Exception:
+                pass
+        if usa is None:
+            d = _DECIDIDO.get(clave)
+            ok = isinstance(d, dict) and time.time() - float(d.get("t") or 0) < DECISION_DIAS * 86400
+            return d.get("usa") if ok and d.get("usa") in ("dml", "cpu") else None
+        _DECIDIDO[clave] = {"usa": usa, "t": time.time()}
+        try:
+            ruta = _decision_ruta()
+            tmp = "%s.%d.tmp" % (ruta, os.getpid())
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({k: v for k, v in _DECIDIDO.items() if k != "_"}, f, ensure_ascii=False)
+            os.replace(tmp, ruta)
+        except Exception:
+            pass
+    return usa
 
 
 def proveedor(s):

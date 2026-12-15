@@ -25,6 +25,7 @@ import base64
 import io
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -130,6 +131,30 @@ FESTEJADA_NO = ("a photo of wedding guests sitting at tables", "a photo of a wom
                 "a photo of a plant in a pot", "a photo of a building from above",
                 "a photo of a guest signing a document", "a photo of a woman in a black dress seen from behind")
 FESTEJADA_V = 1
+# (15-dic, mejora 1444 de las 1000) fotos impresas, cuadros y pantallas no son la festejada. MEDIDO con las huellas
+# guardadas de la boda 14-nov (2.052 cuadros; hoja de los 41 que cruzan 0,5, armar_ref.FESTEJADA_MIN): 40 dejan de
+# contar y 39 eran anillos en su caja, letreros, las letras LOVE, la mesa con la foto de los novios y sillas; 1 de los
+# novios bajó 0,50 -> 0,49. Con ella encendida la versión es FESTEJADA_V + 1 (_refestejada lo recalcula con la huella)
+FESTEJADA_NO_1444 = ("a framed photograph on a table", "a printed photo held in hands", "a picture on a screen")
+
+
+def _con_1444():
+    try:
+        import mejoras
+        return mejoras.activa(1444)
+    except Exception:
+        return True
+
+
+def festejada_v():
+    """La versión de «festejada» de hoy (FESTEJADA_V, +1 con las negativas de la mejora 1444)."""
+    return FESTEJADA_V + (1 if _con_1444() else 0)
+
+
+def _festejada_no():
+    return tuple(FESTEJADA_NO) + (FESTEJADA_NO_1444 if _con_1444() else ())
+
+
 # (1.9.28) CALIDAD con SigLIP 2 (como CLIP-IQA: cada cuadro contra pares de frases buena / mala; DOVER, que lo hace con
 # una red propia, tiene licencia solo para uso no comercial): 0-1 por cuadro en res["cal"]
 CALIDAD = (("a sharp, in focus, high quality photo", "a blurry, out of focus, low quality photo"),
@@ -183,8 +208,16 @@ def huellas_voz(audios):
     return _vectores(r["emb"]) if r else None
 
 
+_CON_CLIP = [None, 0.0]
+
+
 def con_clip():
-    return bool(_python() and _clip_snapshot())
+    # (14-dic, MEDIDO: falta() lo pregunta por cada archivo —885 en la boda— y cada vez miraba el disco: 1,6 s por pasada
+    # del análisis) la respuesta vale 30 s
+    import time
+    if _CON_CLIP[0] is None or time.time() - _CON_CLIP[1] > 30.0:
+        _CON_CLIP[:] = [bool(_python() and _clip_snapshot()), time.time()]
+    return _CON_CLIP[0]
 
 
 def con_emocion():
@@ -213,7 +246,7 @@ def falta(d):
     # (1.9.28) sin «gente» (de CLIP) o mirado sin SigLIP 2 y ahora esta: se vuelve a mirar
     if "gente" not in x and con_clip():
         return True
-    if x.get("festejada_v") != FESTEJADA_V and con_clip():   # (7-dic) con su huella (_refestejada) o mirándola
+    if x.get("festejada_v") != festejada_v() and con_clip():   # (7-dic) con su huella (_refestejada) o mirándola
         return True
     # (2-dic, VISTO al rearmar la boda 14-nov: sus huellas ya no estaban en huellas_tomas.json y variar_por_imagen no
     # podía ver que el vestido colgado salía 9 veces) mirado, pero sin su huella guardada: se vuelve a mirar
@@ -396,11 +429,12 @@ def _textos_gente():
 
 
 def _textos_festejada():
-    if _m.get("festejada") is None:
-        r = _pedir({"textos": list(FESTEJADA_SI) + list(FESTEJADA_NO)})
+    v = festejada_v()
+    if _m.get("festejada") is None or _m.get("festejada_tv") != v:
+        r = _pedir({"textos": list(FESTEJADA_SI) + list(_festejada_no())})
         if not r:
             return None
-        _m["festejada"] = _vectores(r["emb"])
+        _m["festejada"], _m["festejada_tv"] = _vectores(r["emb"]), v
     return _m["festejada"]
 
 
@@ -595,15 +629,100 @@ def _huellas_ruta():
     return os.path.join(rutas.ANALISIS, "huellas_tomas.json")
 
 
+# (14-dic, VISTO en la boda 14-nov: 51 de sus 88 videos sin huella para el armado —las letras LOVE de la 043 y la 044
+# salían seguidas porque apartar_iguales no tenía con qué compararlas—) al escribir los metadatos dentro del archivo
+# su tamaño cambia unos bytes (76-230) y la clave «nombre|tamaño» se pasa en los .json; huellas_tomas.json quedó con
+# los tamaños de antes (la IA de las tomas guarda las claves que calculó al mirar). Una clave que no está se busca
+# con el MISMO nombre y un tamaño a no más de HUELLA_TOLERA bytes (la más cercana). Y un video o dron renombrado
+# otra vez mientras la IA lo miraba (8 de esa boda: «VIDEO HORIZONTAL 058 (CEREMONIA).mp4» -> «... 058 B-ROLL ...
+# (FIESTA) - USAR ...»), con el mismo número de toma y ese tamaño (en videos de decenas de MB no se confunde; las
+# fotos, de pocos MB y con números que se repiten en cada evento, no).
+HUELLA_TOLERA = 4096
+_TOMA_PROPIA = re.compile(r"^((?:VIDEO HORIZONTAL|VIDEO VERTICAL|DRON) \d{3,})\b", re.I)
+
+
+def clave_parecida(clave, claves):
+    """La clave guardada de ese archivo aunque su tamaño haya cambiado unos bytes (ver arriba), o None. `claves`: un
+    índice de indice_claves() o cualquier colección de claves (se indexa al vuelo)."""
+    if not clave or "|" not in clave:
+        return None
+    nombre, _, tam = clave.rpartition("|")
+    try:
+        tam = int(tam)
+    except ValueError:
+        return None
+    idx = claves if isinstance(claves, _IndiceClaves) else indice_claves(claves)
+    for lista in (idx.get(nombre, ()), idx.get(_toma_propia(nombre), ())):
+        mejor = None
+        for t, k in lista:
+            d = abs(t - tam)
+            if d <= HUELLA_TOLERA and (mejor is None or d < mejor[0]):
+                mejor = (d, k)
+        if mejor:
+            return mejor[1]
+    return None
+
+
+def _toma_propia(nombre):
+    m = _TOMA_PROPIA.match(nombre or "")
+    return ("#toma", m.group(1).upper()) if m else None
+
+
+class _IndiceClaves(dict):
+    pass
+
+
+def indice_claves(claves):
+    """{nombre: [(tamaño, clave)]} de unas claves «nombre|tamaño»."""
+    idx = _IndiceClaves()
+    for k in claves:
+        nombre, _, tam = str(k).rpartition("|")
+        try:
+            t = int(tam)
+        except ValueError:
+            continue
+        idx.setdefault(nombre, []).append((t, k))
+        toma = _toma_propia(nombre)
+        if toma:
+            idx.setdefault(toma, []).append((t, k))
+    return idx
+
+
+class Huellas(dict):
+    """Las huellas guardadas: .get(clave) encuentra también la de un archivo que cambió unos bytes (clave_parecida)."""
+    _idx = None
+
+    def _guardada(self, clave):
+        if dict.__contains__(self, clave):
+            return clave
+        if self._idx is None:
+            self._idx = indice_claves(self.keys())
+        return clave_parecida(clave, self._idx) if isinstance(clave, str) else None
+
+    def get(self, clave, defecto=None):
+        k = self._guardada(clave)
+        return dict.get(self, k, defecto) if k else defecto
+
+    def __contains__(self, clave):                    # armar_ref: «k in hs and hs[k]»
+        return self._guardada(clave) is not None
+
+    def __missing__(self, clave):
+        k = self._guardada(clave)
+        if k is None:
+            raise KeyError(clave)
+        return dict.__getitem__(self, k)
+
+
 def leer_huellas():
-    """{clave nombre|tamaño: (tiempos, matriz N x 768 float32 de largo 1)} de lo ya mirado."""
+    """{clave nombre|tamaño: (tiempos, matriz N x 768 float32 de largo 1)} de lo ya mirado (Huellas: .get tolera que
+    el archivo haya cambiado unos bytes)."""
     import numpy as np
     try:
         with open(_huellas_ruta(), encoding="utf-8") as f:
             j = json.load(f)
     except Exception:
-        return {}
-    out = {}
+        return Huellas()
+    out = Huellas()
     for k, v in (j.get("h") or {}).items():
         try:
             m = np.frombuffer(base64.b64decode(v["q"]), np.int8).astype(np.float32).reshape(-1, 768)
@@ -691,10 +810,17 @@ def _tiene_huella(ruta):
         except Exception:
             _CLAVES_HUELLAS["claves"] = frozenset()
         _CLAVES_HUELLAS["mtime"] = mt
+        _CLAVES_HUELLAS["idx"] = None
     try:
-        return _clave(ruta) in _CLAVES_HUELLAS["claves"]
+        k = _clave(ruta)
     except OSError:
         return True                              # no se puede leer el archivo: no se pide otra vez
+    if k in _CLAVES_HUELLAS["claves"]:
+        return True
+    # (14-dic) con unos bytes de más o de menos (los metadatos escritos dentro): ya la tiene, no se vuelve a mirar
+    if _CLAVES_HUELLAS.get("idx") is None:
+        _CLAVES_HUELLAS["idx"] = indice_claves(_CLAVES_HUELLAS["claves"])
+    return clave_parecida(k, _CLAVES_HUELLAS["idx"]) is not None
 
 
 # ----------------------------------------------------------------------------------------------- el analisis
@@ -736,7 +862,7 @@ def mirar(d, clip=True, emo=True):
             f = festejada_de(hs)
             if f is not None:
                 res["festejada"] = [round(float(x), 3) for x in f]
-                res["festejada_v"] = FESTEJADA_V
+                res["festejada_v"] = festejada_v()
             txt, mom = _textos()
             if txt is not None:
                 pr = _suave(hs @ txt.T)
@@ -800,8 +926,9 @@ def _refestejada(tomas, log=print):
     """(7-dic) Las tomas ya miradas (VERSION de hoy) sin «festejada» y con su huella guardada: se calcula con esa huella
     (segundos) en vez de volver a mirar cada video. Devuelve cuántas quedaron al día."""
     import numpy as np
+    fv = festejada_v()
     sin = [d for d in tomas if (d.get("ia_tomas") or {}).get("v") == VERSION
-           and d["ia_tomas"].get("festejada_v") != FESTEJADA_V and d.get("ruta")]
+           and d["ia_tomas"].get("festejada_v") != fv and d.get("ruta")]
     if not sin or not con_clip():
         return 0
     hs_todas = leer_huellas()
@@ -821,7 +948,7 @@ def _refestejada(tomas, log=print):
         f = festejada_de(np.asarray(hs, dtype=np.float32))
         if f is None:
             break
-        d["ia_tomas"] = dict(d["ia_tomas"], festejada=[round(float(x), 3) for x in f], festejada_v=FESTEJADA_V)
+        d["ia_tomas"] = dict(d["ia_tomas"], festejada=[round(float(x), 3) for x in f], festejada_v=fv)
         n += 1
     if n:
         log("IA de las tomas: dónde salen la festejada / los novios, en %d archivos (con su huella, sin volver a mirar)."

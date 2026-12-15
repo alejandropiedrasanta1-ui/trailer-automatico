@@ -272,8 +272,23 @@ def _corregir_al_reves(log, jobs, rutas_v, al_reves, revisar_imagen, correr, ter
                     # lo que PUEDE venir al reves: el celular que marca -180 (DaVinci no lo aplica) o lo que el
                     # analisis midio girado. Lo demas, solo el aviso
                     vistos.add((it.GetStart(), it.GetName()))
-                    log("Aviso: %s parece al revés en %d:%02d pero el archivo está derecho: no lo giro (revísalo)." % (
-                        it.GetName(), int(a // 60), int(a % 60)))
+                    try:
+                        import mejoras
+                        quitar = mejoras.activa(405)
+                    except Exception:
+                        quitar = False
+                    if quitar:
+                        # (15-dic, mejora 405; VISTO en el 1 min vertical de PRUEBA VIGIA: la 072 con hojas desenfocadas
+                        # delante «boca abajo» en 0:03, y el cuadro está derecho) si el archivo está derecho y DaVinci no
+                        # lo gira, el video no puede salir al revés: es la medida la que falla. Sin marcador morado
+                        revisar_imagen[nombre] = [s for s in revisar_imagen.get(nombre, []) if abs(s - a) > 0.6]
+                        if not revisar_imagen[nombre]:
+                            revisar_imagen.pop(nombre, None)
+                        log("%s parecía al revés en %d:%02d, pero el archivo está derecho y DaVinci no lo gira: no lo "
+                            "está (sin marcador)." % (it.GetName(), int(a // 60), int(a % 60)))
+                    else:
+                        log("Aviso: %s parece al revés en %d:%02d pero el archivo está derecho: no lo giro (revísalo)."
+                            % (it.GetName(), int(a // 60), int(a % 60)))
                     continue
                 vistos.add((it.GetStart(), it.GetName()))
                 # (1.9.28) el TRAMO entero del plano en segundos del video: para saber despues si sigue marcado
@@ -455,6 +470,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         from concurrent.futures import ThreadPoolExecutor
         revisar, revisar_audio, revisar_imagen, al_reves = {}, {}, {}, {}
         post, en_post = ThreadPoolExecutor(1), {}
+        cuadros_de = {j.get("TimelineName"): _cuadros_trabajo(j) for j in jobs}    # (mejora 394)
 
         def terminar(nombre, ruta):
             # (1.9.38, la persona eligio «más rápido») las tres revisiones solo LEEN el archivo y no dependen una de
@@ -464,6 +480,12 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             # terminen de leer antes de reemplazar el archivo; el audio se revisa ya masterizado
             def imagen():
                 masterizar.verificar_imagen(ruta, log)   # mide saturacion y luz del video final
+                try:                                     # (15-dic, mejora 394) dura lo que su línea en DaVinci
+                    import mejoras
+                    if mejoras.activa(394):
+                        masterizar.revisar_duracion(ruta, cuadros_de.get(nombre), log)
+                except Exception as ex:
+                    log("Aviso: no se pudo medir lo que dura %s (%s)" % (os.path.basename(ruta), ex))
                 try:                                     # (1.6.0) cuadros negros o congelados
                     return [s for s, _, _ in (masterizar.revisar_cortes(ruta, log) or [])]
                 except Exception as ex:

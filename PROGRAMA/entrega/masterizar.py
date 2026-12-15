@@ -39,12 +39,25 @@ def _ff(args, timeout=3600, que="ffmpeg (masterizar)"):
                             creationflags=SIN_VENTANA)
 
 
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _leer_ebur128(texto):
+    """(LUFS integrado, pico verdadero dBTP) del resumen que deja ebur128 al final de una pasada de ffmpeg."""
+    i = re.findall(r"I:\s+(-?[\d.]+) LUFS", texto or "")
+    tp = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", texto or "")
+    return (float(i[-1]) if i else None, float(tp[-1]) if tp else None)
+
+
 def medir(ruta):
     """(LUFS integrado, pico verdadero dBTP) del audio."""
     r = _ff(["-i", ruta, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"])
-    i = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
-    tp = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r.stderr)
-    return (float(i[-1]) if i else None, float(tp[-1]) if tp else None)
+    return _leer_ebur128(r.stderr)
 
 
 def masterizar(ruta, log=print, antes_de_reemplazar=None):
@@ -62,8 +75,13 @@ def masterizar(ruta, log=print, antes_de_reemplazar=None):
               % (j["input_i"], j["input_tp"], j["input_lra"], j["input_thresh"], j["target_offset"]))
     tmp = ruta + ".master" + os.path.splitext(ruta)[1]
     # limitador de seguridad a -2 dBFS: en modo lineal loudnorm no limita y el AAC puede pasar de -1 dBTP
-    comun = ["-af", filtro + ",alimiter=limit=0.79:attack=5:release=60:level=false,aresample=48000",
-             "-c:a", "aac", "-b:a", "320k", "-shortest"]
+    cadena = filtro + ",alimiter=limit=0.79:attack=5:release=60:level=false,aresample=48000"
+    # (15-dic, mejora 1324) lo que quedó se mide en ESTA pasada (ebur128 deja pasar el audio igual, justo antes del AAC):
+    # antes se leía el video entero una tercera vez solo para decirlo en el registro
+    medir_aqui = _mejora(1324)
+    if medir_aqui:
+        cadena += ",ebur128=peak=true"
+    comun = ["-af", cadena, "-c:a", "aac", "-b:a", "320k", "-shortest"]
     r = _ff(["-y", "-i", ruta, "-map", "0", "-c", "copy"] + comun + [tmp])
     if r.returncode != 0:                         # sin la pista de timecode si el contenedor no la acepta
         r = _ff(["-y", "-i", ruta, "-map", "0:v", "-map", "0:a", "-c:v", "copy"] + comun + [tmp])
@@ -96,9 +114,13 @@ def masterizar(ruta, log=print, antes_de_reemplazar=None):
         log("AVISO: %s está abierto en un reproductor y no se pudo reemplazar: el audio masterizado quedó en %s. "
             "Cierra el reproductor y usa ese." % (os.path.basename(ruta), os.path.basename(aparte)))
         return False
-    i, tp = medir(ruta)
-    log("Audio masterizado: %s  (antes %s LUFS / %s dBTP -> ahora %.1f LUFS / %.1f dBTP)" % (
-        os.path.basename(ruta), j["input_i"], j["input_tp"], i if i is not None else 0, tp if tp is not None else 0))
+    i, tp = _leer_ebur128(r.stderr) if medir_aqui else (None, None)
+    nota = " antes del AAC, que suele subir el pico unas décimas" if i is not None else ""
+    if i is None:
+        i, tp = medir(ruta)
+    log("Audio masterizado: %s  (antes %s LUFS / %s dBTP -> ahora %.1f LUFS / %.1f dBTP%s)" % (
+        os.path.basename(ruta), j["input_i"], j["input_tp"], i if i is not None else 0, tp if tp is not None else 0,
+        nota))
     return True
 
 
@@ -188,6 +210,36 @@ def revisar_cortes(ruta, log=print):
     else:
         log("Imagen %s: sin cuadros negros ni congelados." % os.path.basename(ruta))
     return malos
+
+
+DURACION_TOLERA_S = 0.5
+
+
+def duracion_y_fps(ruta):
+    """(segundos, cuadros por segundo) del video, de su cabecera (sin leerlo entero); (None, None) si no se sabe."""
+    r = _ff(["-i", ruta], timeout=60, que="ffmpeg (duración)")
+    d = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", r.stderr or "")
+    f = re.search(r"([\d.]+) fps", r.stderr or "")
+    if not d or not f:
+        return None, None
+    return int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3)), float(f.group(1))
+
+
+def revisar_duracion(ruta, cuadros, log=print):
+    """(15-dic, mejora 394 de las 200) El video que salió del render dura lo que su línea en DaVinci (cuadros = MarkOut -
+    MarkIn del trabajo). Si no (un render cortado a la mitad, la línea más larga de lo que se pidió), lo dice. Devuelve
+    los segundos que faltan (negativo: que sobran) o None si no se pudo medir."""
+    if not cuadros:
+        return None
+    dur, fps = duracion_y_fps(ruta)
+    if not dur or not fps:
+        return None
+    falta = cuadros / fps - dur
+    if abs(falta) > DURACION_TOLERA_S:
+        f = lambda s: "%d:%04.1f" % (int(s) // 60, s % 60)
+        log("AVISO: %s dura %s y su línea en DaVinci %s: el render salió %s." % (
+            os.path.basename(ruta), f(dur), f(cuadros / fps), "cortado" if falta > 0 else "más largo"))
+    return falta
 
 
 def masterizar_carpeta(carpeta, log=print):

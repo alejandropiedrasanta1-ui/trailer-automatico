@@ -66,16 +66,180 @@ def _posado(it):
         return 0
 
 
+def _activa(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def nombre_corto(ruta):
+    """(14-dic, mejora 354 de las 200) «087» de «VIDEO HORIZONTAL 087 B-ROLL ...mp4»; si no, el nombre recortado."""
+    import re
+    base = os.path.splitext(os.path.basename(ruta or ""))[0]
+    m = re.search(r"\b(\d{2,4})\b", base)
+    return m.group(1) if m else base[:18]
+
+
+# (15-dic, mejora 320 de las 200: «falta el beso», «no salen los papás») los pasos del día que vio CLIP (ia_tomas.FRASES);
+# no cuentan las emociones sueltas (aplausos, llanto, abrazo): no son un paso de la historia
+CLAVES_HISTORIA = ("entrada", "bendicion", "anillos", "arras", "lazo", "beso", "firma", "salida", "zapatillas", "corona",
+                   "muneca", "velas", "vals", "primer baile", "brindis", "pastel", "sorpresa", "ramo", "liga", "hora loca")
+CLAVE_HAY_MIN = 3            # una clave «está en el material» si la vio en al menos 3 archivos
+VISTO_IGUAL_CERCA = 4        # (mejora 355) planos hacia delante donde una imagen casi igual se nota
+VISTO_IGUAL_BITS = 6         # dHash de 64 bits: 6 o menos = la misma imagen (el armado usa 10 para «el mismo encuadre»)
+# (15-dic) el momento del día de cada paso: VISTO en la boda 14-nov, «liga» en 4 tomas de la IGLESIA (el novio de
+# rodillas en el altar): fuera de su momento no cuenta
+CLAVE_MOMENTO = {"entrada": ("IGLESIA", "FIESTA"), "bendicion": ("IGLESIA",), "anillos": ("IGLESIA", "MAQUILLAJE"),
+                 "arras": ("IGLESIA",), "lazo": ("IGLESIA",), "beso": ("IGLESIA", "FIESTA"), "firma": ("IGLESIA", "FIESTA"),
+                 "salida": ("IGLESIA",), "zapatillas": ("FIESTA",), "corona": ("FIESTA", "IGLESIA"), "muneca": ("FIESTA",),
+                 "velas": ("FIESTA",), "vals": ("FIESTA",), "primer baile": ("FIESTA",), "brindis": ("FIESTA",),
+                 "pastel": ("FIESTA",), "sorpresa": ("FIESTA",), "ramo": ("FIESTA",), "liga": ("FIESTA",),
+                 "hora loca": ("FIESTA",)}
+# (16-dic, mejoras 1614, 1629 y 1636 de las 1000, «el oficio del editor») medidas que no restan puntos: el pulso de cada
+# capítulo (la fiesta más rápida que la ceremonia), los planos de menos de 6 cuadros (un parpadeo de otra toma) y los
+# cortes seguidos en 8 s (rápido sin marear); y las de 1617 (el video abre con decoración) y 1667 (lento con habla)
+PLANO_MIN_CUADROS = 6
+CORTES_VENTANA_S = 8.0
+CORTES_VENTANA_MAX = 12      # más de 1,5 cortes por segundo durante 8 s marea
+PULSO_MIN_PLANOS = 90        # el pulso por capítulo se compara en 15/30 (en 1 y 3 min hay pocos planos por capítulo)
+LENTO_HABLA = 0.45           # lo que oye el oído (0-1) desde lo que se cuenta como «alguien habla» (EN_VIVO_HABLA)
+
+
+def _mediana(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    return 0.0 if not n else (xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0)
+
+
+def _habla(it, a, l):
+    """Lo que habla la gente (0-1, el oído) en [a, a + l] de la toma; 0 si no se sabe (Planificador._habla_media)."""
+    o = it.get("oido") or {}
+    paso = float(o.get("paso") or 0.0)
+    if paso <= 0:
+        return 0.0
+    i0 = int(a / paso)
+    h = [x for x in (o.get("habla") or [])[i0:max(i0 + 1, int((a + l) / paso))] if isinstance(x, (int, float))]
+    return sum(h) / len(h) if h else 0.0
+
+
+def oficio(zonas, fps=24.0):
+    """{pulso: {capítulo: plano mediano en s}, cortos: [tomas], cortes_8s: máximo de cortes en 8 s, abre_deco: el primer
+    plano de video es decoración sin gente, lento_habla: [tomas lentas con alguien hablando]}. Solo video (no las fotos)."""
+    pulso, cortos, cortes, lento_habla, primero = {}, [], [], [], None
+    for nombre, z0, _z1, piezas in zonas:
+        pos = z0
+        for p in piezas:
+            it = p.get("item") or {}
+            d = p.get("dur_f", 0)
+            if d > 0 and it.get("tipo") != "foto" and p.get("tipo") != "foto":
+                if primero is None:
+                    primero = it
+                if not (p.get("en_vivo") or p.get("sincro") or p.get("cortes_vivo")):
+                    pulso.setdefault(nombre, []).append(d / float(fps))   # el pulso, sin los momentos en vivo
+                if d < PLANO_MIN_CUADROS:
+                    cortos.append(nombre_corto(it.get("ruta")))
+                cortes.append(pos / float(fps))
+                vel = float(p.get("vel") or 1.0)
+                if vel < 1.0 and _habla(it, *ventana(p, fps)) > LENTO_HABLA:
+                    lento_habla.append(nombre_corto(it.get("ruta")))
+            pos += d
+    cortes = sorted(cortes)[1:]                  # el primer plano no es un corte
+    mx, j = 0, 0
+    for i, t in enumerate(cortes):
+        while cortes[j] < t - CORTES_VENTANA_S:
+            j += 1
+        mx = max(mx, i - j + 1)
+    abre_deco = False
+    if primero is not None:
+        try:
+            import analizar_material
+            abre_deco = bool(analizar_material.es_decoracion(primero))
+        except Exception:
+            pass
+    return {"pulso": {k: round(_mediana(v), 2) for k, v in pulso.items()}, "cortos": cortos, "cortes_8s": mx,
+            "abre_deco": abre_deco, "lento_habla": lento_habla}
+
+
+def consejos_oficio(o, n):
+    """Los consejos de oficio() (no restan puntos)."""
+    out = []
+    pul = o.get("pulso") or {}
+    if _activa(1614) and n >= PULSO_MIN_PLANOS and pul.get("FIESTA") and pul.get("IGLESIA") \
+            and pul["FIESTA"] >= pul["IGLESIA"]:
+        out.append("la fiesta no va más rápida que la ceremonia (plano mediano %.1f s contra %.1f s)"
+                   % (pul["FIESTA"], pul["IGLESIA"]))
+    if _activa(1629) and o.get("cortos"):
+        out.append("%d plano(s) de menos de %d cuadros (%s)" % (len(o["cortos"]), PLANO_MIN_CUADROS,
+                                                              ", ".join(o["cortos"][:6])))
+    if _activa(1636) and o.get("cortes_8s", 0) > CORTES_VENTANA_MAX:
+        out.append("%d cortes en %d s seguidos: marea" % (o["cortes_8s"], CORTES_VENTANA_S))
+    if _activa(1617) and o.get("abre_deco"):
+        out.append("el primer plano de video es decoración sin gente")
+    if _activa(1667) and o.get("lento_habla"):
+        out.append("%d plano(s) lentos con alguien hablando (%s)" % (len(o["lento_habla"]), ", ".join(o["lento_habla"][:6])))
+    return out
+
+
+# (15-dic, mejora 1431 de las 1000) pasos que NO son de ese tipo de evento: CLIP ve «corona» o «muñeca» en una boda y
+# «liga» o «arras» en unos XV (tipos sin lista: no se quita nada)
+# (en una boda el «vals» de CLIP —vestido de gala bailando con un hombre— ES el primer baile: no se quita)
+CLAVE_NO_ES_DE = {"boda": ("zapatillas", "corona", "muneca", "velas"),
+                  "xv": ("arras", "lazo", "liga", "ramo", "firma")}
+
+
+def _activa_1431():
+    return _activa(1431)
+
+
+def clave_en_su_momento(k, momento, tipo=None):
+    """El paso k visto en una toma de ese momento del día es creíble (sin momento: sí); con tipo (mejora 1431), además
+    que sea un paso de ese tipo de evento."""
+    if tipo and k in CLAVE_NO_ES_DE.get(str(tipo).lower(), ()) and _activa_1431():
+        return False
+    return not momento or momento in CLAVE_MOMENTO.get(k, (momento,))
+
+
+def claves_de(it):
+    """[(segundo, clave)] de los pasos del día que CLIP vio en la toma o la foto."""
+    out = []
+    for c in (it.get("ia_tomas") or {}).get("clave") or []:
+        try:
+            t, k = float(c[0] or 0.0), str(c[1]).lower()
+        except (TypeError, ValueError, IndexError):
+            continue
+        if k in CLAVES_HISTORIA:
+            out.append((t, k))
+    return out
+
+
+def claves_en_material(items, tipo=None):
+    """{clave: archivos} de las claves que están en CLAVE_HAY_MIN archivos o más (en su momento del día)."""
+    cuenta = {}
+    for it in items:
+        for k in {k for _t, k in claves_de(it) if clave_en_su_momento(k, it.get("momento"), tipo)}:
+            cuenta[k] = cuenta.get(k, 0) + 1
+    return {k: n for k, n in cuenta.items() if n >= CLAVE_HAY_MIN}
+
+
 def medidas(zonas, fps=24.0, es_malo=None):
     """es_malo(item, instante): si ese cuadro de la IA no sirve (el armado pasa el suyo: Planificador.malo_ia, que
     además da por buena la pista de baile en tripie, más la gente delante); sin él, _malo_ia."""
     durs, rutas_, fotos, malos, prota, cercanos, momentos = [], [], 0, 0, 0, 0, set()
     horas, posados, racha, racha_max = [], 0, 0, 0
+    claves_vistas = set()
+    huellas_p = []                               # (15-dic, mejora 355) la huella de imagen (dHash) de cada plano
     for _, p in _piezas(zonas):
         it = p.get("item") or {}
         d = p.get("dur_f", 0) / float(fps)
         if d <= 0:
             continue
+        huellas_p.append((p.get("hash"), it.get("ruta") or "", it.get("tipo")))
+        a_p = float(p.get("ini") or 0.0)         # (mejora 320) los pasos del día que se ven en el plano
+        for t, k in claves_de(it):
+            if it.get("tipo") == "foto" or a_p - 0.5 <= t <= a_p + d + 0.5:
+                claves_vistas.add(k)
         durs.append(d)
         rutas_.append(it.get("ruta") or "")
         # (8-dic noche, mejora 98) la historia en orden y los posados seguidos también se miden en seco
@@ -104,29 +268,56 @@ def medidas(zonas, fps=24.0, es_malo=None):
     for r in rutas_:
         usos[r] = usos.get(r, 0) + 1
     seguidas = sum(1 for a, b in zip(rutas_, rutas_[1:]) if a and a == b)
+    # (mejora 355 de las 200) lo que SE VE igual cerca en la línea (a menos de VISTO_IGUAL_CERCA planos), aunque sea de
+    # otra toma o de otra parte: «la misma imagen dos veces» por huella, no por nombre
+    iguales_cerca, nombres_ig = 0, set()
+    for i, (h1, r1, t1) in enumerate(huellas_p):
+        if h1 is None or t1 == "foto":
+            continue
+        for h2, r2, t2 in huellas_p[i + 1:i + 1 + VISTO_IGUAL_CERCA]:
+            if h2 is not None and t2 != "foto" and bin(int(h1) ^ int(h2)).count("1") <= VISTO_IGUAL_BITS:
+                iguales_cerca += 1
+                nombres_ig.add(nombre_corto(r2))
+                break
+    # (mejora 354) qué tomas: el consejo las nombra para ir a verlas
+    nombres_seg = sorted({nombre_corto(a) for a, b in zip(rutas_, rutas_[1:]) if a and a == b})
+    mas = max(usos, key=usos.get)
     return {"planos": n, "segundos": round(sum(durs), 1), "plano_medio_s": round(media, 2),
             "ritmo_variacion": round(var, 2), "tomas_distintas": len(usos), "mas_usada": max(usos.values()),
-            "seguidas": seguidas, "malos": malos, "fotos": fotos, "prota": prota, "cercanos": cercanos,
+            "seguidas": seguidas, "nombres_seguidas": nombres_seg, "nombre_mas_usada": nombre_corto(mas),
+            "iguales_cerca": iguales_cerca, "nombres_iguales": sorted(nombres_ig),
+            "malos": malos, "fotos": fotos, "prota": prota, "cercanos": cercanos,
             "momentos": sorted(momentos), "saltos_atras": sum(1 for a, b in zip(horas, horas[1:]) if b < a),
-            "posados": posados, "racha_posados": racha_max}
+            "posados": posados, "racha_posados": racha_max, "claves": sorted(claves_vistas)}
 
 
-def nota(zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None):
+def nota(zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None, claves_hay=None, cercanos_hay=False):
     """(nota 0-100, [consejos], medidas). momentos_hay: los momentos con material (para decir cuál falta);
-    estilo_medio: lo que dura tu plano en medio (estilo.para) para comparar el corte."""
+    estilo_medio: lo que dura tu plano en medio (estilo.para) para comparar el corte. (mejora 320) claves_hay: los pasos
+    del día que tiene el material (claves_en_material) y cercanos_hay: si hay tomas de los papás o los padrinos."""
     m = medidas(zonas, fps, es_malo)
     n = m.get("planos", 0)
     if not n:
         return 0, ["el plan no tiene planos"], m
     puntos, consejos = 100.0, []
+    try:                                         # (mejoras 1614, 1629, 1636, 1617 y 1667) medidas de oficio, sin restar
+        o = oficio(zonas, fps)
+        m.update(o)
+        consejos += consejos_oficio(o, n)
+    except Exception:
+        pass
     rep = 1.0 - m["tomas_distintas"] / float(n)
     if rep > 0.25:
         puntos -= min(20, 40 * (rep - 0.25))
-        consejos.append("%d planos de %d tomas: se repite mucho (más material o versión más corta)"
-                        % (n, m["tomas_distintas"]))
+        consejos.append("%d planos de %d tomas: se repite mucho (más material o versión más corta; la que más: %s, %d)"
+                        % (n, m["tomas_distintas"], m["nombre_mas_usada"], m["mas_usada"]))
     if m["seguidas"]:
         puntos -= min(15, 5 * m["seguidas"])
-        consejos.append("%d corte(s) a la MISMA toma seguida" % m["seguidas"])
+        consejos.append("%d corte(s) a la MISMA toma seguida (%s)" % (m["seguidas"], ", ".join(m["nombres_seguidas"])))
+    if m.get("iguales_cerca") and _activa(355):  # (mejora 355)
+        puntos -= min(10, 3 * m["iguales_cerca"])
+        consejos.append("%d plano(s) que se ven casi iguales a uno de los %d de antes (%s)" % (
+            m["iguales_cerca"], VISTO_IGUAL_CERCA, ", ".join(m["nombres_iguales"][:6])))
     if m["malos"]:
         puntos -= min(25, 25.0 * m["malos"] / n * 3)
         consejos.append("%d plano(s) con cuadros que la IA marcó malos (storyboard.py los dice con «MALOS»)" % m["malos"])
@@ -142,6 +333,14 @@ def nota(zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None):
         if faltan:
             puntos -= min(15, 5 * len(faltan))
             consejos.append("momentos con material que no salen: %s" % ", ".join(faltan))
+    if claves_hay:                               # (mejora 320) los pasos del día que tiene el material y no salen
+        faltan_c = [k for k in CLAVES_HISTORIA if k in claves_hay and k not in m["claves"]]
+        if faltan_c:
+            puntos -= min(10, 2 * len(faltan_c))
+            consejos.append("pasos del día que el material tiene y no salen: %s" % ", ".join(faltan_c))
+    if cercanos_hay and not m["cercanos"] and n >= 12:
+        puntos -= 3
+        consejos.append("no salen los papás ni los padrinos (hay tomas de ellos)")
     if estilo_medio and m["plano_medio_s"]:
         r = m["plano_medio_s"] / float(estilo_medio)
         if r > 1.4 or r < 0.7:
@@ -151,9 +350,10 @@ def nota(zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None):
     return int(round(max(0.0, puntos))), consejos, m
 
 
-def texto_nota(nombre, zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None):
+def texto_nota(nombre, zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None, claves_hay=None,
+               cercanos_hay=False):
     """Una línea para el registro: «Nota del plan 1min: 86/100 (ritmo..., ...)»."""
-    puntos, consejos, m = nota(zonas, fps, momentos_hay, estilo_medio, es_malo)
+    puntos, consejos, m = nota(zonas, fps, momentos_hay, estilo_medio, es_malo, claves_hay, cercanos_hay)
     return "Nota del plan %s: %d/100 (%d planos, plano medio %.1f s%s)." % (
         nombre, puntos, m.get("planos", 0), m.get("plano_medio_s", 0.0),
         "; " + "; ".join(consejos) if consejos else ": sin nada que mejorar")
@@ -187,6 +387,50 @@ def _estilo_medio(seg):
 def _huella(zonas, fps):
     return [[nombre, os.path.basename((p.get("item") or {}).get("ruta") or ""), round(float(p.get("ini") or 0), 1),
              round(p.get("dur_f", 0) / float(fps), 2)] for nombre, p in _piezas(zonas)]
+
+
+def _lista_corta(xs, tope=8):
+    xs = sorted(xs)
+    return ", ".join(xs[:tope]) + (" y %d más" % (len(xs) - tope) if len(xs) > tope else "")
+
+
+def cambios(nombre, zonas, fps=24.0, guardar=True):
+    """(15-dic, mejora 399 de las 200) Al rearmar: qué cambió en la línea «nombre» respecto a su armado anterior
+    («12 de 35 planos iguales; entran 023, 041; salen 016»); None la primera vez. Guarda el plan de hoy para la próxima
+    (DATOS/analisis/planes_anteriores)."""
+    import re
+    import rutas
+    ruta = os.path.join(rutas.ANALISIS, "planes_anteriores", re.sub(r'[\\/:*?"<>|]+', "_", nombre) + ".json")
+    hoy = _huella(zonas, fps)
+    antes = None
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            antes = json.load(f).get("plan")
+    except (OSError, ValueError):
+        antes = None
+    if guardar:
+        try:
+            os.makedirs(os.path.dirname(ruta), exist_ok=True)
+            with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"plan": hoy}, f, ensure_ascii=False)
+            os.replace(ruta + ".tmp", ruta)
+        except OSError:
+            pass
+    if not antes:
+        return None
+    if antes == hoy:
+        return "%s: el mismo plan que el armado anterior." % nombre
+    iguales = sum(1 for x in hoy if any(x[1] == y[1] and abs(float(x[2]) - float(y[2])) < 0.5 for y in antes))
+    ta, tb = {x[1] for x in antes if x[1]}, {x[1] for x in hoy if x[1]}
+    txt = "%s, respecto al armado anterior: %d de %d planos iguales" % (nombre, iguales, len(hoy))
+    if len(hoy) != len(antes):
+        txt += " (antes %d)" % len(antes)
+    entran, salen = {nombre_corto(t) for t in tb - ta}, {nombre_corto(t) for t in ta - tb}
+    if entran:
+        txt += "; entran %s" % _lista_corta(entran)
+    if salen:
+        txt += "; salen %s" % _lista_corta(salen)
+    return txt + "."
 
 
 def _dorado(nombre):

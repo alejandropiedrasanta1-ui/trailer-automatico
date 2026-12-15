@@ -59,6 +59,35 @@ class _Pinta(QObject):
         return False
 
 
+class _Despertares(QObject):
+    """(15-dic, mejora 1191) TRAILER_MEDIR_DESPERTARES=1: cuántas veces por segundo despierta un temporizador al hilo
+    de la ventana (cada QTimerEvent), por quién: «QTimer 90 ms · Ventana», «QQuickWidget Ajustes.qml»… Con todo
+    quieto, cada despertar es trabajo de más (y en un portátil, batería). Los relojes del propio medidor no cuentan."""
+
+    def __init__(self, guion):
+        super().__init__()
+        self.g = guion
+
+    def eventFilter(self, o, e):
+        if e.type() == QEvent.Timer:
+            g = self.g
+            try:
+                if o is g.reloj or o is g.t_qml:
+                    return False
+                tipo = type(o).__name__
+                if tipo == "QTimer":
+                    p = o.parent()
+                    clave = "QTimer %d ms · %s" % (o.interval(), type(p).__name__ if p is not None else "sin padre")
+                elif tipo == "QQuickWidget":
+                    clave = "QQuickWidget %s" % (o.source().fileName() or o.objectName())
+                else:
+                    clave = tipo + ("#" + o.objectName() if o.objectName() else "")
+                g.desp[g.fase][clave] += 1
+            except Exception:
+                pass
+        return False
+
+
 class Guion:
     def __init__(self, w, app, carpeta, salida):
         self.w, self.app, self.salida = w, app, salida
@@ -94,6 +123,10 @@ class Guion:
         self.t_qml = QTimer()
         self.t_qml.timeout.connect(self._conectar_qml)
         self.t_qml.start(500)
+        self.desp = collections.defaultdict(collections.Counter)      # (mejora 1191) despertares por fase y quién
+        if os.environ.get("TRAILER_MEDIR_DESPERTARES") == "1":
+            self._filtro_desp = _Despertares(self)
+            app.installEventFilter(self._filtro_desp)
         try:                                                # (4-dic) cada pieza QML nueva, medida desde su primer cuadro
             import barra_qml
             crear = barra_qml._pieza_qml
@@ -903,8 +936,13 @@ class Guion:
                 t = [x[0] for x in ts if x[1] == n]
                 if len(t) > 2:
                     iv = sorted((y - x) * 1000 for x, y in zip(t, t[1:]))
+                    # (15-dic, mejora 1198) y el VAIVÉN: la desviación de los intervalos (sin el 5 % más largo, que ya
+                    # cuenta el p95). Un p95 de 17 ms no ve el tirón regular de 62,5 c/s en una pantalla de 59,94 Hz
+                    base_iv = iv[:max(2, int(len(iv) * 0.95))]
+                    media = sum(base_iv) / len(base_iv)
+                    sigma = (sum((x - media) ** 2 for x in base_iv) / len(base_iv)) ** 0.5
                     q[nom] = (len(t), round(len(t) / max(b - a, 1e-3)), round(iv[len(iv) // 2], 1),
-                              round(iv[int(len(iv) * 0.95)], 1), round(iv[-1], 1))
+                              round(iv[int(len(iv) * 0.95)], 1), round(iv[-1], 1), round(sigma, 1))
             pil = self.pilas.get(n, collections.Counter()).most_common(4)
             datos["fases"].append({"fase": n, "seg": round(b - a, 2), "huecos": len(hs), "max_ms": max(hs) if hs else 0,
                                    "huecos_50": sum(1 for h in hs if h > 50), "cpu": round(cpu), "qml": q,
@@ -915,14 +953,21 @@ class Guion:
             lineas.append("%-18s %4.1fs cpu %3d%% (+ffmpeg %3d%%) | huecos %3d (>50ms %2d) max %6.1f ms%s" % (
                 n, b - a, cpu, cpu_h, len(hs), sum(1 for h in hs if h > 50), max(hs) if hs else 0,
                 "" if self.foco.get(n, True) else "  [sin foco]"))
+            if self.desp.get(n):                         # (mejora 1191) TRAILER_MEDIR_DESPERTARES=1
+                total = sum(self.desp[n].values())
+                datos["fases"][-1]["despertares"] = round(total / max(b - a, 1e-3), 1)
+                datos["fases"][-1]["despertares_quien"] = self.desp[n].most_common(8)
+                lineas.append("     despierta %5.1f/s en total" % (total / max(b - a, 1e-3)))
+                for quien, k in self.desp[n].most_common(5):
+                    lineas.append("     despierta %-40s %5.1f/s" % (quien[:40], k / max(b - a, 1e-3)))
             if self.pinta.get(n):
                 datos["fases"][-1]["pinta"] = self.pinta[n].most_common(12)
                 for quien, k in self.pinta[n].most_common(8):
                     lineas.append("     pinta %-44s %5.1f/s  %6d px por vez" % (
                         quien[:44], k / max(b - a, 1e-3), self.area[n][quien] // max(1, k)))
-            for nom, (c, fps, p50, p95, mx) in sorted(q.items()):
-                lineas.append("     qml %-16s %4d cuadros %3d/s  intervalo p50 %5.1f p95 %5.1f max %6.1f ms" % (
-                    nom, c, fps, p50, p95, mx))
+            for nom, (c, fps, p50, p95, mx, sigma) in sorted(q.items()):
+                lineas.append("     qml %-16s %4d cuadros %3d/s  intervalo p50 %5.1f p95 %5.1f max %6.1f ms  vaivén %4.1f" % (
+                    nom, c, fps, p50, p95, mx, sigma))
             for quien, k in getattr(self, "pulido", {}).get(n, collections.Counter()).most_common(6):
                 lineas.append("     pulido x%-4d %s" % (k, quien[:220]))
             for pila, k in pil[:3]:
@@ -979,11 +1024,79 @@ def main():
         pass
     env = dict(os.environ, TRAILER_DATOS=datos, TRAILER_MEDIR_FLUIDEZ=base, TRAILER_VISION_MODELO="ninguno",
                TRAILER_MEDIR_FLUIDEZ_RECORRIDO=(sys.argv[1] if len(sys.argv) > 1 else "recorrido"),
+               # (15-dic, VISTO) con los datos aparte el programa empezaba a bajar sus IA (20 GB) a fluidez/datos/ia y
+               # dejaba abierto el aviso «Bajando las IA» toda la medición: lo medido llevaba ese popup encima
+               TRAILER_IA_DESCARGA=os.environ.get("TRAILER_IA_DESCARGA", "0"),
                PYTHONIOENCODING="utf-8")
     subprocess.run([sys.executable, os.path.join(programa, "interfaz", "trailer_xv.py")], env=env)
     with open(os.path.join(base, "fluidez.txt"), encoding="utf-8") as f:
         print(f.read())
+    try:
+        # solo se compara con mediciones hechas igual («recorrido+quieto» no es «recorrido»)
+        etiqueta = env["TRAILER_MEDIR_FLUIDEZ_RECORRIDO"] + "".join(
+            "+" + n for n, v in (("quieto", "TRAILER_QUIETO"), ("pinta", "TRAILER_MEDIR_PINTA"),
+                                 ("despertares", "TRAILER_MEDIR_DESPERTARES"), ("con_ia", "TRAILER_IA_DESCARGA"))
+            if env.get(v) == "1")
+        historia(os.path.join(base, "fluidez.json"), etiqueta, programa)
+    except Exception as ex:                      # la historia nunca tumba la medición
+        print("HISTORIA: no se pudo guardar (%s)" % ex)
     return veredicto(os.path.join(base, "fluidez.json"))
+
+
+# (15-dic, mejora 1197) Cada medición deja su resumen en DATOS/fluidez/historia.csv (fecha, versión, recorrido, fase,
+# pieza, p95, cuadros, hueco máximo, CPU) y avisa si una pieza QML va más lenta que en la medición anterior del mismo
+# recorrido: p95 más de un 15 % (y 2 ms) peor. No cambia el veredicto: es para ver la tendencia entre versiones.
+HISTORIA_SUBE = 0.15
+
+
+def historia(ruta_json, recorrido, programa):
+    import csv
+    with open(ruta_json, encoding="utf-8") as f:
+        datos = json.load(f)
+    try:
+        with open(os.path.join(programa, "config", "version.txt"), encoding="utf-8") as f:
+            version = f.read().strip()
+    except OSError:
+        version = "?"
+    ruta = os.path.join(os.path.dirname(ruta_json), "historia.csv")
+    campos = ["fecha", "version", "recorrido", "fase", "pieza", "p95_ms", "cuadros", "hueco_max_ms", "cpu"]
+    antes = []
+    if os.path.exists(ruta):
+        with open(ruta, encoding="utf-8", newline="") as f:
+            antes = [r for r in csv.DictReader(f, delimiter=";") if r.get("recorrido") == recorrido]
+    fecha = time.strftime("%Y-%m-%d %H:%M")
+    filas = []
+    for fa in datos.get("fases") or []:
+        fase = str(fa.get("fase") or "")
+        filas.append({"fecha": fecha, "version": version, "recorrido": recorrido, "fase": fase, "pieza": "(ventana)",
+                      "p95_ms": "", "cuadros": "", "hueco_max_ms": fa.get("max_ms") or 0, "cpu": fa.get("cpu", "")})
+        for pieza, v in (fa.get("qml") or {}).items():
+            if len(v) >= 4:
+                filas.append({"fecha": fecha, "version": version, "recorrido": recorrido, "fase": fase, "pieza": pieza,
+                              "p95_ms": v[3], "cuadros": v[0], "hueco_max_ms": "", "cpu": ""})
+    nuevo = not os.path.exists(ruta)
+    with open(ruta, "a", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=campos, delimiter=";")
+        if nuevo:
+            w.writeheader()
+        w.writerows(filas)
+    if not antes:
+        print("HISTORIA: primera medición de «%s» guardada en %s" % (recorrido, ruta))
+        return
+    ultima = antes[-1]["fecha"]
+    previa = {(r["fase"], r["pieza"]): r for r in antes if r["fecha"] == ultima and r["p95_ms"]}
+    peores = []
+    for r in filas:
+        p = previa.get((r["fase"], r["pieza"]))
+        if not p or r["p95_ms"] == "" or int(r["cuadros"] or 0) < 30 or any(x in r["fase"] for x in _FASES_LIBRES):
+            continue
+        viejo, ahora = float(p["p95_ms"]), float(r["p95_ms"])
+        if ahora > viejo * (1 + HISTORIA_SUBE) and ahora - viejo >= 2.0:
+            peores.append("%s · %s p95 %.1f → %.1f ms" % (r["fase"], r["pieza"], viejo, ahora))
+    print("HISTORIA: comparada con la medición del %s (versión %s)%s" % (
+        ultima, antes[-1]["version"], ": %d pieza(s) más lentas" % len(peores) if peores else ": nada más lento"))
+    for x in peores:
+        print("  - " + x)
 
 
 # (8-dic, mejora 97) La medición también juzga: sale con código 1 si alguna pieza QML pasa de P95_MAX_MS en su p95 o

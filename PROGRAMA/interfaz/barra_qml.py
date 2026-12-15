@@ -519,6 +519,26 @@ class TrabajoQML:
 
 
 # ---------------------------------------------------------------- (1.7, parte 3) los popups (qml/Popup.qml)
+from PySide6.QtCore import QObject as _QObject, QEvent as _QEvent
+
+
+class _AlVerse(_QObject):
+    """(15-dic, mejora 1193) Avisa al mostrarse (True) o esconderse (False) un widget: también cuando lo que se
+    esconde es su página o su ventana (Qt manda Show/Hide a los hijos que se ven o dejan de verse)."""
+
+    def __init__(self, padre, al_cambiar):
+        super().__init__(padre)
+        self._f = al_cambiar
+
+    def eventFilter(self, o, e):
+        t = e.type()
+        if t == _QEvent.Show:
+            self._f(True)
+        elif t == _QEvent.Hide:
+            self._f(False)
+        return False
+
+
 class _Fondo:
     """La foto borrosa de la ventana que va detras del popup (image://fondo/<n>)."""
 
@@ -588,6 +608,7 @@ class PopupQML:
                                         Qt.SmoothTransformation)
         except Exception:
             self.fondo.pm = None
+        foco = piezas.foco_antes()                  # (15-dic, mejora 1151) al cerrar, el foco vuelve a su control
         tapados = piezas.tapar_quick(v)             # la barra y el trabajo (tambien QML) no se ven encima
         detenido = piezas.pausar_debajo(v)          # (7-dic) lo animado de abajo no se ve: ni pinta ni decodifica
         self._n += 1
@@ -617,6 +638,7 @@ class PopupQML:
             self.widget.hide()
             piezas.destapar_quick(tapados)
             piezas.seguir_debajo(detenido)
+            piezas.foco_volver(foco)
         return self._r if self._r is not None else (escape, {})
 
 
@@ -644,9 +666,28 @@ class PaginaQML:
         self.raiz.implicitHeightChanged.connect(self._alto_luego)
         self.t = QTimer(self.widget, interval=400)
         self.t.timeout.connect(self.sincronizar)
-        self.t.start()
+        if self.widget.isVisible():                 # (mejora 1193) si nace escondida, arranca al mostrarse
+            self.t.start()
+        # (15-dic, mejora 1193, MEDIDO con TRAILER_MEDIR_DESPERTARES=1: las 3 páginas despertaban la ventana 7 veces por
+        # segundo aunque no se vieran) el sondeo de 400 ms corre solo con la página a la vista: al esconderse se apaga
+        # (y la página queda «activa: false», como hacía el sondeo), al mostrarse vuelve y sincroniza en el acto
+        self._vista = _AlVerse(self.widget, self._se_ve)
+        self.widget.installEventFilter(self._vista)
         self.reescalar(ya=True)
         self.sincronizar(forzar=True)
+
+    def _se_ve(self, si):
+        if si:
+            if not self.t.isActive():
+                self.t.start()
+            QTimer.singleShot(0, self.sincronizar)
+        else:
+            self.t.stop()
+            try:
+                if self.raiz.property("activa") is not None and bool(self.raiz.property("activa")):
+                    self.raiz.setProperty("activa", False)
+            except Exception:
+                pass
 
     def _accion(self, nombre, valor):
         f = self.acciones.get(nombre)

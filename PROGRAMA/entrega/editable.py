@@ -168,7 +168,81 @@ def ruta_proxy(original):
     return p
 
 
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _orden_proxies(videos):
+    """(15-dic, mejora 1339) Los proxies que más cuestan van primero: 4:2:2 / 10 bits (los que traban al editar,
+    rendimiento._video_dificil) y luego por tamaño, de mayor a menor; con 2-4 a la vez el último que queda solo es uno
+    chico. Apagada: el orden del media pool."""
+    videos = list(videos)
+    if not _mejora(1339):
+        return videos
+    try:
+        import rendimiento
+        dificil = rendimiento._video_dificil
+    except Exception:
+        dificil = lambda r: False
+
+    def clave(r):
+        try:
+            return (not dificil(r), -os.path.getsize(r))
+        except OSError:
+            return (True, 0)
+    return sorted(videos, key=clave)
+
+
+_SONDAS = {}
+
+
+def _sonda(ruta):
+    """(15-dic, mejora 1344) UNA ffprobe por archivo con todo lo que piden los proxies (duración, fps, timecode,
+    rotación, tamaño, códec de audio) en vez de una por dato (hasta 6 por video; cada proceso cuesta 80-150 ms con el
+    antivirus). Se recuerda mientras el archivo no cambie. None (apagada o ffprobe falló): cada dato pregunta como antes."""
+    if not _mejora(1344):
+        return None
+    try:
+        st = os.stat(ruta)
+        clave = (os.path.normcase(ruta), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+    if clave not in _SONDAS:
+        try:
+            import json
+            r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:format_tags=timecode:stream="
+                                "codec_type,codec_name,width,height,r_frame_rate:stream_tags=timecode,rotate:"
+                                "stream_side_data=rotation", "-of", "json", ruta], capture_output=True, text=True,
+                               errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
+            d = json.loads(r.stdout or "{}")
+        except Exception:
+            return None
+        if not d.get("streams"):                 # disco dormido o archivo raro: no se recuerda
+            return None
+        _SONDAS[clave] = d
+    return _SONDAS[clave]
+
+
+def _flujo(d, tipo):
+    return next((s for s in d.get("streams") or [] if s.get("codec_type") == tipo), {})
+
+
+def _rot_de(s):
+    rot = [x.get("rotation") for x in s.get("side_data_list") or [] if "rotation" in x]
+    return rot[0] if rot else (s.get("tags") or {}).get("rotate", 0)
+
+
 def _duracion(ruta):
+    d = _sonda(ruta)
+    if d is not None:
+        try:
+            return float((d.get("format") or {}).get("duration") or 0)
+        except (TypeError, ValueError):
+            return 0.0
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
                            capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
@@ -179,6 +253,11 @@ def _duracion(ruta):
 
 def _timecode(ruta):
     """El codigo de tiempo del video (camaras Sony: «06:46:40:27» en su pista de datos), o ''."""
+    d = _sonda(ruta)
+    if d is not None:
+        tcs = [(s.get("tags") or {}).get("timecode") for s in d.get("streams") or []]
+        tcs.append(((d.get("format") or {}).get("tags") or {}).get("timecode"))
+        return next((t.strip() for t in tcs if t and t.strip()), "")
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream_tags=timecode:format_tags=timecode",
                             "-of", "default=nw=1:nk=1", ruta],
@@ -196,6 +275,11 @@ def _tc_para(original, start_tc=None):
     tc = _timecode(original)
     if not tc:
         return ""
+    d = _sonda(original)
+    if d is not None:
+        if _flujo(d, "video").get("r_frame_rate") in ("30000/1001", "60000/1001"):
+            tc = tc[:8] + ";" + tc[9:]
+        return tc
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
                             "-of", "default=nw=1:nk=1", original],
@@ -210,6 +294,13 @@ def _tc_para(original, start_tc=None):
 @_por_archivo
 def _fps(ruta):
     """Cuadros por segundo (r_frame_rate) del archivo, o 0."""
+    d = _sonda(ruta)
+    if d is not None:
+        try:
+            a, b = ((_flujo(d, "video").get("r_frame_rate") or "").split("/") + ["1"])[:2]
+            return float(a) / float(b or 1)
+        except (TypeError, ValueError, ZeroDivisionError):
+            return 0.0
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
                             "-of", "default=nw=1:nk=1", ruta],
@@ -246,6 +337,9 @@ def _retiempo(ruta, fps):
 
 
 def _audio_proxy(proxy):
+    d = _sonda(proxy)
+    if d is not None:
+        return (_flujo(d, "audio").get("codec_name") or "").strip()
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name",
                             "-of", "default=nw=1:nk=1", proxy],
@@ -334,6 +428,13 @@ _REHECHOS = set()                   # proxies rehechos en esta sesion (hay que v
 @_por_archivo
 def _girado(ruta):
     """True si el video lleva rotacion de 90/270 (celular en vertical: 3840x2160 con rotation -90)."""
+    d = _sonda(ruta)
+    if d is not None:
+        s = _flujo(d, "video")
+        try:
+            return abs(int(float(_rot_de(s) or 0))) % 180 == 90, s.get("width") or 0, s.get("height") or 0
+        except (TypeError, ValueError):
+            return False, 0, 0
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream=width,height:stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
@@ -350,6 +451,12 @@ def _girado(ruta):
 @_por_archivo
 def _rotacion(ruta):
     """(1.8.7) La rotacion que trae el video ("-180", "90"...) como texto («0» de verdad no es un fallo de ffprobe)."""
+    d = _sonda(ruta)
+    if d is not None:
+        try:
+            return str(int(float(_rot_de(_flujo(d, "video")) or 0)))
+        except (TypeError, ValueError):
+            return "0"
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                             "stream_side_data=rotation:stream_tags=rotate", "-of", "json", ruta],
@@ -534,7 +641,7 @@ def adelantar(project, log=print, ya_sin_render=False):
         if rutas.PARAR.is_set():             # (revision) «Cancelar»: los que faltan no se empiezan
             return None
         return hacer_proxy(o, log, cod, tc, fps)
-    futuros = [ex.submit(uno, o, tc, fps) for o, (tc, fps) in faltan.items()]
+    futuros = [ex.submit(uno, o, *faltan[o]) for o in _orden_proxies(faltan)]
     ex.shutdown(wait=False, cancel_futures=False)
     _ADELANTO["trabajo"] = (futuros, t0)
     log("Proxies en segundo plano %s: %d videos." % ("mientras se termina cada video" if ya_sin_render else
@@ -607,9 +714,10 @@ def _hacer_y_enlazar(project, videos, log):
         # (23-nov, la persona: «que no se quede parado»; VISTO: 116 s en «Haciendo proxies…» sin decir nada) por donde va,
         # al menos cada 6 s: al hacerlos y al enlazarlos
         hechos, dicho = {}, time.time()
+        orden = _orden_proxies(videos)
         with ThreadPoolExecutor(PARALELO) as ex:
-            for k, (o, p) in enumerate(zip(list(videos), ex.map(
-                    lambda o: hacer_proxy(o, log, cod, tcs.get(o), fpss.get(o)), list(videos))), 1):
+            for k, (o, p) in enumerate(zip(orden, ex.map(
+                    lambda o: hacer_proxy(o, log, cod, tcs.get(o), fpss.get(o)), orden)), 1):
                 hechos[o] = p
                 if time.time() - dicho >= 6.0 and k < len(videos):
                     dicho = time.time()

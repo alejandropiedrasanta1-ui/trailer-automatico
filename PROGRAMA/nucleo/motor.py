@@ -505,7 +505,18 @@ def adelantar_en_cola(i):
     return cola
 
 
-VIDEO_EXT = (".mp4", ".mov", ".mts", ".m2ts", ".avi", ".mkv", ".insv", ".lrv")
+# (15-dic, mejoras 838 y 839 de las 1000) sin .lrv (la copia chica que hace la GoPro de cada toma: contaba doble) ni
+# .insv (360 sin exportar: no se analiza; analizar_material lo avisa). Solo cuenta lo que de verdad se analiza.
+def _mejora_839():
+    try:
+        import mejoras
+        return mejoras.activa(1839)
+    except Exception:
+        return True
+
+
+VIDEO_EXT = (".mp4", ".mov", ".mts", ".m2ts", ".avi", ".mkv", ".mxf", ".m4v", ".wmv") if _mejora_839() else \
+    (".mp4", ".mov", ".mts", ".m2ts", ".avi", ".mkv", ".insv", ".lrv")
 
 
 def medir_evento_cola(e):
@@ -4203,17 +4214,23 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
         sin_meta = am.SIN_METADATOS.get("si")
         am.SIN_METADATOS["si"] = True
         # (7-dic) si la última pasada va seguro, Qwen3 traduce solo en ella (antes, 120 frases en cada pasada: +100 s)
+        # (14-dic, MEDIDO en la boda 14-nov: 669 de 797 frases por traducir; en cada armado 77-251 s si Qwen3 contesta y
+        # 14 s para 0 si no —DaVinci con la tarjeta—, y lo traducido solo va en los metadatos, no decide nada del montaje)
+        # con la persona esperando el armado NO se traduce en ninguna pasada: lo hace el análisis de la sala de espera
+        # (motor.preanalizar, sin prisa)
         sin_trad = None
         try:
             import florence
             sin_trad = florence.SIN_TRADUCIR.get("si")
-            florence.SIN_TRADUCIR["si"] = sin_trad or not (seco or sin_meta)
+            florence.SIN_TRADUCIR["si"] = True
         except Exception:
             florence = None
         try:
             analisis = am.analizar(BASE, log=log)
             if not analisis.get("items"):
                 log("No hay material para armar.")
+                if florence is not None:
+                    florence.SIN_TRADUCIR["si"] = bool(sin_trad)
                 return None
             if not seco:                          # (8-dic) también en «solo plantillas»: detrás se abre DaVinci igual
                 adelantar_resolve(log)            # el análisis ya está: DaVinci abre mientras se ordena y se planea
@@ -4240,12 +4257,18 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
                         analisis = am.analizar(BASE, log=log)
                     if capturas_intro(analisis, FOTOS_INTRO - fotos, log):
                         otra = True           # solo se miden las capturas nuevas (en la pasada de abajo)
+        except BaseException:
+            if florence is not None:                       # (cortado o sin material: la sala de espera vuelve a traducir)
+                florence.SIN_TRADUCIR["si"] = bool(sin_trad)
+            raise
         finally:
             am.SIN_METADATOS["si"] = sin_meta
+        try:
+            if otra or not (seco or sin_meta):
+                analisis = am.analizar(BASE, log=log)      # la última: todo guardado, solo ordena y escribe metadatos
+        finally:
             if florence is not None:
                 florence.SIN_TRADUCIR["si"] = bool(sin_trad)
-        if otra or not (seco or sin_meta):
-            analisis = am.analizar(BASE, log=log)          # la última: todo guardado, solo ordena y escribe metadatos
         analisis = con_fecha(analisis)        # (3-dic) la fecha que escribió la persona manda
         if analisis.get("fecha_material"):
             log("Fecha del evento: %s (la que pusiste; el material decía %s)." % (analisis["fecha"],

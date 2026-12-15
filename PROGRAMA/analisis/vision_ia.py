@@ -1277,7 +1277,7 @@ _hw = {"fallos": 0}
 # (4-dic) mientras se miden los videos el decodificador de la tarjeta va al 99 %: la primera vista que mira a la vez
 # (analizar_material._VistaTemprana) saca sus cuadros con el procesador (MEDIDO: 0,112 s por cuadro, «auto» 0,118):
 # describir(..., sin_tarjeta=True)
-def _cuadro(ruta, t, lado=448, sin_tarjeta=False):
+def _cuadro(ruta, t, lado=448, sin_tarjeta=False, _antes=True):
     base = ["-ss", "%.2f" % max(0.0, t), "-i", ruta, "-frames:v", "1",
             "-vf", "scale=%d:%d:force_original_aspect_ratio=decrease" % (lado, lado),
             "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]
@@ -1291,14 +1291,30 @@ def _cuadro(ruta, t, lado=448, sin_tarjeta=False):
             _hw["fallos"] = 0
             _guardar_cuadro(ruta, t, r.stdout)
             return base64.b64encode(r.stdout).decode()
-        _hw["fallos"] += 1
+        if _sin_cuadro(r) and _antes and t >= 0.6:
+            # (14-dic, VISTO en la boda 14-nov: el archivo dice 73,11 s y su video acaba a los 72,67) sin cuadro que
+            # codificar = se pidió después del final del video: no es culpa de la tarjeta (contaba para apagarla tras
+            # 3) y el cuadro sale medio segundo antes
+            return _cuadro(ruta, t - 0.6, lado, sin_tarjeta, _antes=False)
+        if not _sin_cuadro(r):
+            _hw["fallos"] += 1
     # (5-dic) con el procesador, 2 hilos por ffmpeg: varios a la vez decodificando 4K con TODOS los núcleos cada uno
     # dejaban el procesador al 100 % y Windows trabado
     r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "2"] + base,
                        capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
     if r.returncode == 0 and r.stdout:
         _guardar_cuadro(ruta, t, r.stdout)
-    return base64.b64encode(r.stdout).decode() if r.returncode == 0 and r.stdout else None
+        return base64.b64encode(r.stdout).decode()
+    if _sin_cuadro(r) and _antes and t >= 0.6:
+        return _cuadro(ruta, t - 0.6, lado, True, _antes=False)
+    return None
+
+
+def _sin_cuadro(r):
+    """ffmpeg terminó sin un solo cuadro (pedido después del final del video): sale bien sin nada, o el codificador no
+    llega a abrirse («Error while opening encoder»)."""
+    err = (r.stderr or b"").decode("utf-8", "replace")
+    return not r.stdout and (r.returncode == 0 or "opening encoder" in err)
 
 
 # (1.8.2, la persona: «aplica todo») los cuadros que ya se sacaron para la IA (cada 3 s de cada toma, 448 px) quedan
@@ -2251,6 +2267,20 @@ def detalle(ruta, dur, log=None, tipo="xv", base=None, nota="", oye="", momento=
             imgs.append(f.result())
         except Exception:
             imgs.append(None)
+    falta = [i for i, x in enumerate(imgs) if not x]
+    if falta and len(falta) <= 2 and len(imgs) == n:
+        # (14-dic, VISTO en la boda 14-nov: VIDEO HORIZONTAL 087, el archivo dice 73,11 s y su video acaba a los 72,67:
+        # el último cuadro, pedido a los 72,7, no existe y la toma quedaba «sin respuesta» en CADA armado) el cuadro
+        # que falta, medio segundo antes (y el segundo que se le dice a la IA, el de ese cuadro)
+        tiempos = list(tiempos)
+        otra_vez = [max(0.0, tiempos[i] - 0.6, (tiempos[i - 1] + 0.05) if i else 0.0) for i in falta]
+        for i, t2, f in zip(falta, otra_vez, cuadros(ruta, otra_vez)):
+            try:
+                imgs[i] = f.result()
+            except Exception:
+                imgs[i] = None
+            if imgs[i]:
+                tiempos[i] = t2
     if len(imgs) != n or not all(imgs):          # sin todos no se sabe cuál es el arranque y cuál el final
         return False
     evento = DETALLE_EVENTO.get(str(tipo or "").lower()) or "un evento (boda, quinceañera, bautizo o fiesta)"

@@ -252,6 +252,25 @@ TRADUCIR_EJEMPLO = ("1. The image shows a bride being helped by her mother to pu
                     "2. Un grupo de personas sentadas a una mesa en una iglesia.\n"
                     "3. Un estuche de anillos blanco sobre una mesa de madera.")
 TRADUCIR_LOTE = 8
+# (15-dic, mejora 1564 de las 1000) lo que más sale en las descripciones de Florence-2 de la boda 14-nov (797 fotos) y no
+# estaba en el glosario: la ropa, el peinado y el lugar. Solo para lo que se traduzca desde hoy (TRADUCIR_V no sube)
+TRADUCIR_GLOSARIO_1564 = (
+    "\nMás glosario: suit = traje; tie = corbata; tuxedo = esmoquin; blazer = saco; hanger = gancho; "
+    "mannequin = maniquí; hairdresser = estilista; hair dryer/dryer = secadora de pelo; getting her hair done = la "
+    "peinan; getting her makeup done = la maquillan; embracing = abrazados; passionately = con pasión; "
+    "exchanging rings = intercambian los anillos; signing a document = firman un documento; ring box = estuche de "
+    "anillos; potted plant = planta en maceta; lush = frondoso; greenery = follaje; gazebo = kiosco; "
+    "brick wall = pared de ladrillo; gate = portón; path = camino; backdrop = fondo decorado; draped = cubierto; "
+    "adorned with = adornado con; sign/board = letrero; mirror = espejo; petals = pétalos.")
+
+
+def _sistema_traducir():
+    try:
+        import mejoras
+        extra = mejoras.activa(1564)
+    except Exception:
+        extra = True
+    return TRADUCIR_SISTEMA + (TRADUCIR_GLOSARIO_1564 if extra else "")
 
 
 def traducir(frases, log=None):
@@ -261,9 +280,10 @@ def traducir(frases, log=None):
     limpias = [" ".join(str(f).split()) for f in frases]
     unicas = list(dict.fromkeys(f for f in limpias if f))
     hechas = {}
+    sistema = _sistema_traducir()
     for a in range(0, len(unicas), TRADUCIR_LOTE):
         lote = unicas[a:a + TRADUCIR_LOTE]
-        mensajes = [{"role": "system", "content": TRADUCIR_SISTEMA},
+        mensajes = [{"role": "system", "content": sistema},
                     {"role": "user", "content": TRADUCIR_EJEMPLO[0]},
                     {"role": "assistant", "content": TRADUCIR_EJEMPLO[1]},
                     {"role": "user", "content": "\n".join("%d. %s" % (k, f) for k, f in enumerate(lote, 1))}]

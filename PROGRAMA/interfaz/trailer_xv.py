@@ -237,7 +237,8 @@ def _traer_la_abierta(pid_dueno=None):
             if pid.value != yo and u.IsWindowVisible(h) and (not pid_dueno or pid.value == pid_dueno):
                 t = ctypes.create_unicode_buffer(120)
                 u.GetWindowTextW(h, t, 120)
-                if t.value == TITULO_APP:
+                # (15-dic, mejora 1146) armando, el título lleva el % delante: «62 % · Tráiler automático»
+                if t.value == TITULO_APP or t.value.endswith(" · " + TITULO_APP):
                     halladas.append(h)
             return True
         u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(ver), 0)
@@ -1149,9 +1150,16 @@ def app():
             self._t_cuadro, self._periodo = 0.0, 0.125
             self._reloj = QTimer(self)
             self._reloj.timeout.connect(self._tic)
-            self._reloj.start(self.PASO_MS)
+            self._reloj.start(self._paso_ms())
 
         PASO_MS = 50        # 20 por segundo: repintar TODA la ventana cuesta 8-12 ms (medido); las nebulosas van lentas
+        # (15-dic, mejora 1191, MEDIDO con TRAILER_MEDIR_DESPERTARES=1: 16-20 despertares por segundo en TODAS las
+        # páginas) sin video ni estrellas que titilan, el reloj solo vigila el ritmo del mosaico (en uso, minimizada,
+        # trabajando): cada 250 ms basta, y lo que cambia de golpe (entrar al Inicio, trabajar) lo pide al momento
+        PASO_QUIETO_MS = 250
+
+        def _paso_ms(self):
+            return self.PASO_MS if (self.VIDEO or self.TITILAN) else self.PASO_QUIETO_MS
         # (18-nov, la persona: «las animaciones de fondo nada fluido y sin sentido», «va algo trabado y lagueado») El
         # video del cielo (nebulosas a 8 cuadros por segundo, fundidas) obligaba a repintar TODA la ventana 20 veces
         # por segundo, con todo lo de encima: eso frenaba botones, paginas y el astrolabio. Ahora el cielo es la imagen
@@ -1288,6 +1296,8 @@ def app():
                     self._nebulosa.rootObject().setProperty("enInicio", self._en_inicio)
                 except Exception:
                     pass
+                # (15-dic, mejora 1191) el ritmo ya (el reloj del cielo ahora salta cada 250 ms)
+                self._ritmo_nebulosa(self.isVisible() and not self.window().isMinimized())
 
         def _ritmo_nebulosa(self, ver):
             """30 cuadros con la ventana en uso, 10 sin foco (ahi suele estar DaVinci usando la tarjeta), 0 minimizada."""
@@ -1328,7 +1338,7 @@ def app():
                     pass
 
         def _tic(self):
-            self.t += self.PASO_MS / 1000.0
+            self.t += self._reloj.interval() / 1000.0
             ver = self.isVisible() and not self.window().isMinimized()      # minimizada no se pinta nada
             self._ritmo_nebulosa(ver)
             if self._nebulosa:                  # la nebulosa lo hace todo en la tarjeta: aqui no se repinta nada
@@ -1387,7 +1397,7 @@ def app():
 
         def pausar(self, si):                   # bajo la escena de Inicio no hace falta animarlo
             # (antes buscaba «el primer QTimer» y era el del cambio de tamaño: el reloj del cielo no se tocaba)
-            self._reloj.stop() if si else self._reloj.start(self.PASO_MS)
+            self._reloj.stop() if si else self._reloj.start(self._paso_ms())
 
         def resizeEvent(self, e):
             super().resizeEvent(e)
@@ -1690,6 +1700,7 @@ def app():
             # (1.7.8) la gota de vidrio verde de la pestaña activa: se desliza de una pestaña a otra
             self.gota_tabs = piezas.GotaPestanas(nav, self.grupo_tabs)
             self._atajos()                           # (8-dic, mejora 55)
+            QTimer.singleShot(6000, self._leer_menu_fondo)       # (15-dic, mejora 1126) el menú del logo, ya leído
             import i18n                              # (8-dic, mejora 68) pestañas, barra y botones ya creados
             QTimer.singleShot(0, lambda: i18n.traducir_widgets(self))
             QTimer.singleShot(1500, lambda: i18n.traducir_widgets(self))
@@ -2094,6 +2105,9 @@ def app():
                 self.dock.setStyleSheet("QFrame#dock { background: transparent; border: none; }")
                 self._pintar_evento()
                 _tiempo("barra QML: puesta")
+                # (15-dic, mejora 1013) siempre, no solo con TRAILER_TIEMPOS: si una versión abre más lento, se ve en el
+                # registro de la persona (desde que arranca Python hasta la barra del Inicio a la vista)
+                registro.info("Lista para usar en %.1f s" % (time.perf_counter() - _T_ARRANQUE))
             except Exception as ex:
                 registro.info("La barra en QML no cargó (quedan los botones de siempre): %s" % ex)
                 self.barra_qml = None
@@ -3379,7 +3393,8 @@ def app():
 
             pares = [("Ctrl+%d" % (i + 1), lambda n=n: pestana(n))
                      for i, n in enumerate(("Inicio", "Tráilers", "Plantillas", "Ajustes"))]
-            pares += [("Ctrl+O", agregar), ("Ctrl+Return", empezar), ("Ctrl+Enter", empezar)]
+            pares += [("Ctrl+O", agregar), ("Ctrl+Return", empezar), ("Ctrl+Enter", empezar),
+                      ("Ctrl+,", lambda: pestana("Ajustes"))]          # (15-dic, mejora 1154) como en Mac y otras apps
             self._atajos_qt = []
             for tecla, fn in pares:
                 s = QShortcut(QKeySequence(tecla), self)
@@ -5114,6 +5129,35 @@ def app():
                     self._avisar("Diagnóstico copiado.")
             qt_kit.correr_en_hilo(self, leer, listo, baja=True)
 
+        @staticmethod
+        def _leer_menu():
+            """(15-dic, mejora 1126) Lo del disco para el menú del logo: ([(nombre, ruta, mtime)] de los 8 EVENTO
+            TERMINADO más nuevos, cuántos eventos hay en la cola). Se llama en un hilo (_leer_menu_fondo)."""
+            try:
+                hechos = []
+                for e in os.scandir(rutas.SALIDA):
+                    if e.is_dir() and e.name.startswith(rutas.PREFIJO_TERMINADO):
+                        hechos.append((e.name, e.path, e.stat().st_mtime))
+                hechos = sorted(hechos, key=lambda h: -h[2])[:8]
+            except OSError:
+                hechos = []
+            try:
+                n_cola = len(motor.leer_cola())
+            except Exception:
+                n_cola = 0
+            return hechos, n_cola
+
+        def _leer_menu_fondo(self):
+            if getattr(self, "_menu_leyendo", False):
+                return
+            self._menu_leyendo = True
+
+            def listo(r, error):
+                self._menu_leyendo = False
+                if error is None and r is not None:
+                    self._menu_datos = r
+            qt_kit.correr_en_hilo(self, self._leer_menu, listo, baja=True)
+
         def _menu_mas(self):
             """(1.6.0) El menu del logo: lo que la maqueta no muestra pero se usa."""
             from PySide6.QtWidgets import QMenu
@@ -5121,28 +5165,25 @@ def app():
             m.addAction("Clasificación del evento", self._clasificacion)
             m.addAction("Abrir DaVinci Resolve", rutas.abrir_resolve)
             m.addAction("Videos terminados", self._abrir_terminado)
-            try:                                 # (8-dic, mejora 56) los últimos eventos terminados, a un clic
-                hechos = sorted((e for e in os.scandir(rutas.SALIDA)
-                                 if e.is_dir() and e.name.startswith(rutas.PREFIJO_TERMINADO)),
-                                key=lambda e: -e.stat().st_mtime)[:8]
-            except OSError:
-                hechos = []
-            if hechos:
+            # (15-dic, mejora 1126) lo que el menú lee del disco (eventos terminados y la cola) lo deja listo un hilo
+            # (_leer_menu_fondo, al abrir el programa y tras cada apertura del menú): con el Escritorio en un disco lento
+            # o de red, el scandir y los stat paraban la ventana al tocar el logo. La primera vez, si aún no llegó, se lee aquí
+            datos = getattr(self, "_menu_datos", None) or self._leer_menu()
+            self._leer_menu_fondo()
+            hechos, n_cola = datos
+            if hechos:                           # (8-dic, mejora 56) los últimos eventos terminados, a un clic
                 sm = m.addMenu("Eventos anteriores")
-                for e in hechos:
-                    sm.addAction("%s  ·  %s" % (e.name[len(rutas.PREFIJO_TERMINADO):][:40],
-                                                time.strftime("%d/%m %H:%M", time.localtime(e.stat().st_mtime))),
-                                 lambda c=e.path: rutas.abrir(c))
+                for nombre, ruta, mtime in hechos:
+                    sm.addAction("%s  ·  %s" % (nombre[len(rutas.PREFIJO_TERMINADO):][:40],
+                                                time.strftime("%d/%m %H:%M", time.localtime(mtime))),
+                                 lambda c=ruta: rutas.abrir(c))
             m.addAction("Nombres originales", self._restaurar_nombres)
             m.addAction("Carpeta del programa", lambda: rutas.abrir(rutas.PROGRAMA))
             m.addAction("Diagnóstico del equipo", self._diagnostico)     # (8-dic, mejora 60)
             if rutas.CONGELADO:
                 m.addAction("Cambiar la carpeta de eventos terminados…", self._cambiar_base)
             m.addSeparator()
-            try:                                         # (7-dic) la cola de eventos, con cuántos esperan
-                n_cola = len(motor.leer_cola())
-            except Exception:
-                n_cola = 0
+            # (7-dic) la cola de eventos, con cuántos esperan (n_cola: de _leer_menu)
             m.addAction("Cola de eventos%s…" % (" (%d)" % n_cola if n_cola else ""), self._menu_cola)
             auto = m.addAction("Armar solo al soltar una carpeta")
             auto.setCheckable(True)
@@ -5586,7 +5627,9 @@ def app():
                     QTimer.singleShot(450, lambda sa=sa: sa.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded))
                 self.paginas.setCurrentIndex(i)
                 return
-            foto = self.paginas.currentWidget().grab() if self.isVisible() and not self.isMinimized() else None
+            # (15-dic, mejora 1166) con «menos movimiento», sin el fundido (ni la foto que lo hace)
+            foto = (self.paginas.currentWidget().grab() if self.isVisible() and not self.isMinimized()
+                    and not piezas.quieto() else None)
             self.paginas.setCurrentIndex(i)
             if foto is not None:
                 self.fundido.empezar(foto)
@@ -5634,8 +5677,14 @@ def app():
             if not hasattr(self, "t_latido"):
                 self.t_latido = QTimer(self, interval=90)
                 self.t_latido.timeout.connect(self._latir_estado)
+            # (15-dic, mejora 1192) la pastilla no se ve desde la 1.9.33: el reloj de 90 ms despertaba la ventana 11 veces
+            # por segundo para nada. Solo corre con la pastilla a la vista; _estado lo vuelve a llamar si reaparece
+            if not self.b_log.isVisible():
+                self.t_latido.stop()
+                return
+            if not self.t_latido.isActive():
                 self.t_latido.start()
-            if self.isMinimized() or not self.b_log.isVisible():     # (1.9.12) escondida («Todo listo») no se dibuja
+            if self.isMinimized():                   # (1.9.12) minimizada no se dibuja
                 return
             f = 0.5 + 0.5 * math.sin(time.monotonic() * (5.0 if tipo == "oro" else 2.0))
             self.b_log.setIcon(QIcon(piezas.punto_latido(color, piezas.px(24), f)))
@@ -7617,6 +7666,11 @@ def app():
             import barra_tareas                          # (8-dic, mejora 51) el % en el icono de la barra de tareas
             self._barra_error = False
             barra_tareas.poner(self, f, barra_tareas.NORMAL)
+            # (15-dic, mejora 1146) el % también en el título: se ve en Alt+Tab y en la vista previa de la barra de
+            # tareas (vuelve a TITULO_APP en _liberar). Solo al cambiar el número entero
+            titulo = "%d %% · %s" % (int(f * 100), TITULO_APP)
+            if self.trabajo is not None and self.windowTitle() != titulo:
+                self.setWindowTitle(titulo)
 
         def _poner_eta(self, f=None):
             """(1.5.7, la persona: «que me diga en cuánto tiempo va a estar listo») (23-nov) Lo que falta sale de
@@ -9037,6 +9091,8 @@ def app():
         def _liberar(self):
             self.trabajo = None
             self._fin_trabajo_t = time.time()
+            if self.windowTitle() != TITULO_APP:         # (15-dic, mejora 1146) sin el % del armado
+                self.setWindowTitle(TITULO_APP)
             try:                                         # (8-dic, mejora 51) si falló, el icono queda en rojo
                 import barra_tareas
                 if not getattr(self, "_barra_error", False):
@@ -9264,12 +9320,21 @@ def app():
         def _maximizar(self):
             self.showNormal() if self.isMaximized() else self.showMaximized()
 
+        def _en_barra(self, y):
+            """(15-dic, mejora 1171) ¿El punto cae en la barra de arriba? Antes «y < 90» px fijos: a escala 0,42 eso
+            entraba en la página (un clic en el Inicio movía la ventana) y a escala 1,3 dejaba fuera el pie de la barra."""
+            try:
+                fin = self.b_logo.mapTo(self, self.b_logo.rect().bottomLeft()).y() + piezas.px(12)
+            except Exception:
+                fin = 90
+            return y < max(24, fin)
+
         def mousePressEvent(self, e):
-            if e.button() == Qt.LeftButton and e.position().y() < 90 and self.windowHandle():
+            if e.button() == Qt.LeftButton and self._en_barra(e.position().y()) and self.windowHandle():
                 self.windowHandle().startSystemMove()
 
         def mouseDoubleClickEvent(self, e):
-            if e.position().y() < 90:
+            if self._en_barra(e.position().y()):
                 self._maximizar()
 
         def closeEvent(self, e):

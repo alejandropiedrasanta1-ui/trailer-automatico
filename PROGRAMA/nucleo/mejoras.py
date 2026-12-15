@@ -123,3 +123,160 @@ registrar(103, "Plantillas: sin repetir el plan previo en el armado", True,
 registrar(104, "IA en GGUF: la pregunta fija de cada cuadro, antes de la imagen", True,
           "el motor recuerda el texto (siempre el mismo) y solo lee la imagen: 1,29 → 1,09 s por cuadro, mismos "
           "aciertos contra la referencia (68-69 de 80; antes 67). Solo cuadro por cuadro: en la toma entera no ayuda.")
+
+# (14-dic) «Aplica todo» sobre la lista de 200 (docs/200_MEJORAS_ANALIZAR_EDITAR_ARMAR.md): el número es 200 + el de la lista
+registrar(212, "Horas imposibles: una toma lejos de todo lo demás queda «dudosa»", True,
+          "una toma de video con menos de 3 archivos a una hora de ella mientras su cámara tiene 3 o más dentro del día "
+          "se ubica por lo que se ve (analizar_material._horas_sueltas). VISTO: dos tomas con la hora UTC, 18:39 y 19:28.")
+registrar(216, "Copias de una foto: queda la de más calidad", True,
+          "la misma foto en dos archivos (misma hora al segundo, dHash a 2 o menos, mismas medidas) deja la del archivo "
+          "más grande (Planificador._sin_repetidas, _copia_foto). VISTO: FINAL 8 MB y FINAL\\export 2,4 MB.")
+registrar(290, "Carpeta FAVORITAS: lo de ahí entra antes", True,
+          "las tomas y fotos dentro de una carpeta «FAVORITAS», «FAVORITOS» o «MEJORES» suben en el puntaje de cada "
+          "tramo y entran primero en la intro de fotos (build_trailers._favorita).")
+registrar(291, "Carpeta NO USAR: lo de ahí no entra", True,
+          "las carpetas «NO USAR», «DESCARTES» y parecidas dentro del material no se leen (analizar_material._no_usar).")
+registrar(305, "Decoración en Iglesia y Fiesta: menos sitio", True,
+          "las tomas de decoración (sin gente) en IGLESIA y FIESTA cuentan con el 35 % de su sitio (Planificador._cap_deco).")
+registrar(327, "En seco: dice por qué no hay cortes al ritmo", True,
+          "sin DaVinci (storyboard) no se mide la canción: el resumen lo dice en vez de «0 cortes al ritmo».")
+registrar(344, "Lo de la apertura pesa menos en su capítulo", True,
+          "una toma usada en la APERTURA de 1 y 3 min pesa el 35 % en el resto del video (PESO_EN_APERTURA).")
+registrar(391, "Revisión final con la vista ligera si la IA grande no cabe", True,
+          "con DaVinci llenando la tarjeta, los cuadros del video final los mira la vista ligera (CLIP + caras): solo "
+          "avisa de lo que decide segura (de cabeza, techo, piso) y confirmado en otro cuadro (revision_ia._con_vista_ligera).")
+registrar(217, "Copias de una foto: gana la retocada", True,
+          "entre dos copias de la misma foto gana la que pasó por un programa de retoque (EXIF «Software»: Lightroom, "
+          "Photoshop, DxO...) y luego la más grande (build_trailers._retocada, _calidad_copia).")
+registrar(223, "Intro: 8 fotos distintas entre sí", True,
+          "dos fotos de la intro que CLIP ve casi iguales (0,92 o más): la segunda se cambia por la más cercana en la "
+          "hora que no se parezca a ninguna (Planificador._intro_variada). Las favoritas no se cambian.")
+registrar(227, "Capturas y fotos de WhatsApp fuera", True,
+          "una foto sin cámara en el EXIF y de menos de 2 MP queda fuera con su porqué (build_trailers._foto_de_redes).")
+registrar(228, "La misma foto en dos tamaños: la grande", True,
+          "la copia para redes (otro tamaño, la misma forma) cuenta como copia y queda la de más píxeles.")
+registrar(230, "Las estrellas de la persona mandan", True,
+          "XMP Rating de Lightroom, Bridge o el Explorador (en la foto o en su .xmp): 4-5 = favorita, -1 = fuera. Las que "
+          "escribe el propio programa (metadatos.py, trailer:estrellas) no cuentan (build_trailers._estrellas).")
+registrar(243, "La misma toma seguida se aparta", True,
+          "dos trozos movibles de la misma toma seguidos se separan si hay con qué (apartar_iguales). MEDIDO en la boda "
+          "14-nov: el de 15 min pasó de 92 a 97 (la 087 dos veces seguida en el resumen).")
+registrar(248, "Sin ida y vuelta A-B-A de la misma toma", True,
+          "la misma toma a dos planos de distancia se aparta si hay con qué (VISTO: 081-076-081 en el de 3 min).")
+registrar(294, "La festejada en cada capítulo", True,
+          "en un capítulo de gente donde sus tomas pesan menos del 30 %, suben hasta ese 30 % (como mucho x2).")
+registrar(351, "No más de 3 cámaras lentas seguidas", True,
+          "de una racha más larga, el de menos emoción vuelve a velocidad real (MEDIDO: el de 15 min tenía 5 seguidas).")
+registrar(401, "Vertical: lo horizontal no queda «flojo» por su forma", True,
+          "el peso de lo horizontal en 9:16 (0,6 / 0,3) sigue eligiendo lo vertical primero, pero ya no baja la nota de "
+          "calidad contra el umbral de un plano bueno (build_trailers.umbral_plano): sin él, el 1 min vertical de una "
+          "boda sin tomas verticales repetía 14 planos con tomas buenas sin usar.")
+registrar(402, "Los cortes largos, a las tomas con tramos largos", True,
+          "al repartir los planos de un capítulo, el corte más largo va a la toma con el tramo libre más largo: antes "
+          "tocaban al azar y un corte de 4 s en una toma con tramos de 3,5 s no cabía y se repetía otra toma.")
+registrar(403, "«Repiten video» solo cuando se repite de verdad", True,
+          "otra parte sin usar de una toma que ya salió una vez (la regla deja 2 por toma) va como nota; el AVISO «planos "
+          "repiten video ya usado» queda para el último recurso, cuando sí se repite.")
+registrar(347, "El 1 y el 3 min, con otros trozos", True,
+          "lo que salió en una versión corta (1 o 3 min) pesa menos en la otra: la misma toma puede salir, con otra parte "
+          "(en la boda 14-nov 20 de los 35 planos del 1 min eran el mismo trozo en el 3 min).")
+registrar(320, "La nota del plan dice qué pasos del día faltan", True,
+          "«pasos del día que el material tiene y no salen: beso, pastel» (lo que CLIP vio en 3 archivos o más) y «no "
+          "salen los papás ni los padrinos» si hay tomas de ellos (nota_plan.claves_en_material).")
+registrar(399, "Al rearmar, qué cambió respecto al armado anterior", True,
+          "cada línea se compara con su último armado: «12 de 35 planos iguales; entran 023, 041; salen 016» "
+          "(nota_plan.cambios; se guarda en DATOS/analisis/planes_anteriores).")
+registrar(404, "El plano de un paso del día, sobre ese instante", True,
+          "si una toma tiene un paso del día seguro (el beso, los anillos, el pastel: CLIP 0,85 o más, en su momento) que "
+          "el capítulo aún no enseña, su plano va sobre ese instante (antes el beso de la 081 estaba en el segundo 2 y el "
+          "plano salía del 10).")
+registrar(394, "El render dura lo que su línea", True,
+          "al salir cada video del render se compara lo que dura con su línea en DaVinci (MarkIn-MarkOut del trabajo): si "
+          "falta o sobra más de medio segundo lo avisa («el render salió cortado», masterizar.revisar_duracion).")
+registrar(405, "Sin marcador de «al revés» si el archivo está derecho", True,
+          "si el video terminado parece boca abajo pero el archivo está derecho y DaVinci no lo gira, no puede salir al "
+          "revés: se quita el marcador morado y lo dice (antes quedaba «revísalo» con un cuadro derecho).")
+registrar(328, "Cámara lenta donde la música baja", True,
+          "con la energía de cada parte de la canción (la IA del ritmo): en lo más fuerte (0,8 o más) los planos van a "
+          "velocidad real y, entre momentos parecidos, el lento va donde la música está más suave.")
+registrar(273, "Aviso de canción con derechos", True,
+          "si en un video suena una canción con derechos (las que llevan « - » y su título en el nombre) avisa que en "
+          "Instagram, Facebook o YouTube pueden silenciar o bloquear el video (musica_propia.avisar_derechos).")
+registrar(355, "La nota del plan ve las imágenes casi iguales", True,
+          "cuenta los planos que se ven casi iguales (huella de imagen, 6 bits o menos) a uno de los 4 de antes aunque "
+          "sean de otra toma, y los nombra (nota_plan.medidas).")
+registrar(335, "Marcadores de compás en la línea", False,
+          "APAGADA de fábrica (pueden estorbar al retocar): un marcador azul en cada compás de la música de cada video, "
+          "para cortar a mano en el tiempo fuerte.")
+registrar(362, "Sin destello de luz sobre un plano ya muy claro", True,
+          "los destellos y luces del cambio de capítulo no van sobre un plano con luz media de 0,55 o más (lo quemarían); "
+          "en un evento de día normal no cambia nada (la boda 14-nov va de 0,29 a 0,51).")
+registrar(1431, "Pasos de otro tipo de evento, fuera", True,
+          "una clave de CLIP que no es de ese evento (corona, muñeca o velas en una boda; arras, lazo, liga, ramo o "
+          "firma en unos XV) no sube la emoción, no cuenta como paso del día ni en la nota (nota_plan.CLAVE_NO_ES_DE).")
+registrar(1433, "Una clave en un solo cuadro y poco segura no sube la emoción", True,
+          "si CLIP vio un paso del día en un solo cuadro (sin otra vista a 2,5 s) y con menos de 0,85, no sube la emoción "
+          "del plano.")
+registrar(1442, "X-CLIP no cuenta en los pasos quietos", True,
+          "X-CLIP ve acciones: en anillos, firma, lazo, arras y corona su clave no cuenta como paso seguro.")
+registrar(1444, "Fotos impresas y pantallas no son la festejada", True,
+          "ia_tomas: 3 frases negativas más para la festejada (foto enmarcada, foto en la mano, pantalla); se recalcula con "
+          "la huella guardada, sin volver a mirar. MEDIDO en la boda 14-nov: 39 de 40 cuadros que dejan de contar eran "
+          "anillos, letreros y la mesa con la foto de los novios.")
+registrar(1475, "Una canción no es habla", True,
+          "escenas_ia.aplicar: en la fiesta, una frase AMOR/XV/DISCURSO con música del oído de 0,6 o más y por encima del "
+          "habla no va de voz original.")
+registrar(1484, "Sin groserías en la voz", True,
+          "escenas_ia.aplicar: frases, pasajes y cortos con groserías no van de voz original.")
+registrar(1564, "Glosario de ropa, peinado y lugar al traducir", False,
+          "APAGADA: ia_local.traducir con más glosario para Qwen3; sin medir (Qwen3 no está en esta PC).")
+registrar(1614, "Pulso por capítulo en la nota", True,
+          "la nota del plan avisa si en 15/30 la fiesta no va más rápida que la ceremonia (sin los momentos en vivo); no resta.")
+registrar(1629, "Planos de menos de 6 cuadros, contados", True,
+          "la nota del plan cuenta y nombra los planos de video de menos de 6 cuadros; no resta.")
+registrar(1636, "Cortes en 8 s, contados", True, "la nota del plan avisa si hay más de 12 cortes en 8 s seguidos; no resta.")
+registrar(1617, "Tras la intro, gente", True,
+          "si el primer plano de video es decoración sin gente, entra el mejor tramo libre de una toma con gente de su "
+          "momento (mismo largo); build_trailers.apertura_con_gente.")
+registrar(1667, "Quien habla, nunca en lento", True,
+          "un plano donde el oído oye hablar (más de 0,45) no va en cámara lenta, ni Speed Warp ni lento natural.")
+registrar(1800, "Para el próximo evento", True,
+          "el plan dice cuántas tomas quedaron fuera y los segundos perdidos por motivo, para quien grabó.")
+registrar(1943, "Estrellas de los videos por su .xmp", True,
+          "un video con 4-5 estrellas en su .xmp de al lado es favorito (no cuentan las que anotó el programa).")
+registrar(1808, "Solapes imposibles en una cámara", True,
+          "aviso si dos videos de un grupo se pisan con su reloj (dos aparatos iguales o la hora del final); no mueve nada.")
+registrar(1815, "Día por el nombre de la carpeta, solo desempate", True,
+          "si los dos días más votados quedan a 10 % o menos y la carpeta dice uno («14 NOV»), gana ese.")
+registrar(1816, "Más nombres con hora (material nuevo)", True,
+          "al medir: «2026-11-14 18.30.05», «Screenrecorder-…-18-30-05», «signal-…-183005».")
+registrar(1838, "Aviso de tomas 360 sin exportar", True, ".insv/.360 en el material: cuántas y que se exporten.")
+registrar(1839, "La cola cuenta solo videos que se analizan", True, "motor.VIDEO_EXT sin .lrv ni .insv, con .mxf/.m4v/.wmv.")
+registrar(1877, "Foto JPG cortada fuera", True, "«image file is truncated» al medir: error con su porqué, no entra.")
+registrar(1878, "Aviso de archivos solo en la nube", True, "atributo «solo en línea» de OneDrive/Drive: aviso, no se abren.")
+registrar(1940, "EXIF completo de las fotos (material nuevo)", True,
+          "subseg, zona_horaria, serie, lente, focal35, diafragma, exposicion, iso, flash, id_imagen, autor, gps sí/no.")
+registrar(1954, "Más datos de ffprobe en los videos (material nuevo)", True,
+          "rango, primarios, transferencia, matriz, pix_fmt, orden_campos, sar, perfil_codec, bitrate, tc, codificador, "
+          "handler, video_dur/audio_dur, audio_canales, fps_captura, claves de Apple, gps sí/no.")
+registrar(1956, "Hora del XMP si falta el EXIF (material nuevo)", True,
+          "xmp:CreateDate / photoshop:DateCreated / exif:DateTimeOriginal antes del nombre.")
+registrar(1972, "No pisar título ni comentario que el video ya traía", True,
+          "título ajeno se queda; comentario y descripción «suyo · nuestro»; palabras sumadas; lo ya pisado vuelve desde "
+          ".trailer/original.")
+registrar(1980, "Imagen de la foto idéntica al escribir metadatos", True, "si el escaneo JPEG cambiara un byte, no se escribe.")
+registrar(1981, "material.csv junto a la ficha", True,
+          ".trailer/material.csv por carpeta: momento, fuera y porqué, horas, cámara, medidas.")
+registrar(1699, "Lento natural de 15/30 sin pisar", True,
+          "la variable del bucle de marcar_efectos ya no pisa la parte de lento natural (0,30 / 0,35 en 15/30): antes salía "
+          "en todos los planos de 60 c/s o en ninguno según la última toma mirada.")
+registrar(1271, "DirectML o procesador, decidido una vez", True,
+          "rendimiento.sesion_onnx guarda por modelo y equipo lo que midió (TransNetV2 4,6 -> 0,4 s al crear la sesión).")
+registrar(1324, "Masterizar sin leer el video una tercera vez", True,
+          "LUFS y pico con ebur128 en la misma pasada que pone el audio (mismo audio, mismos LUFS); el pico es el de antes "
+          "del AAC.")
+registrar(1339, "Proxies: lo difícil y lo grande primero", True, "4:2:2/10 bits primero y luego por tamaño, de mayor a menor.")
+registrar(1344, "Proxies: una ffprobe por archivo", True,
+          "duración, fps, timecode, rotación y audio de una sola ffprobe (297 -> 41 en 42 videos, 40 s -> 5,5 s).")
+registrar(1400, "Pausas del recolector en el registro", True,
+          "las de 20 ms o más con su generación y su hilo; como mucho 30 por proceso (registro.vigilar_recolector).")

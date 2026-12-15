@@ -105,6 +105,9 @@ def reloj_a_la_vista(cls):
 
     def showEvent(self, e):
         mostrar(self, e)
+        f = getattr(self, "_al_mostrarse", None)       # (15-dic) la pieza pone su reloj a punto antes de arrancarlo
+        if f is not None:
+            f()
         r = getattr(self, "_reloj", None)
         if r is not None and not r.isActive():
             r.start()
@@ -684,6 +687,7 @@ class BotonIcono(QPushButton):
         self.tipo, self.rojo = tipo, rojo
         self.setObjectName("cerrar" if rojo else "ctrl")
         self.setToolTip(ayuda)
+        self.setAccessibleName(ayuda)      # (15-dic, mejora 1148) sin texto, el Narrador solo decía «botón»
         self.setCursor(Qt.PointingHandCursor)
         self._punto, self._onda, self._anim = 0.0, -1.0, None
         self.reescalar()
@@ -806,6 +810,42 @@ def brillo_fase():
     return time.monotonic() % BRILLO_CICLO
 
 
+def quieto():
+    """(15-dic, mejora 1166) «Menos movimiento» (Ajustes, Windows o TRAILER_QUIETO), también para las piezas de widgets:
+    hasta ahora solo lo miraba el QML y la gota de las pestañas, el fundido de páginas y las luces seguían animando."""
+    try:
+        import barra_qml
+        return bool(barra_qml.movimiento_reducido())
+    except Exception:
+        return False
+
+
+def ms_hasta_luz(desde, hasta):
+    """(15-dic, mejora 1191, MEDIDO con medir_fluidez.py y TRAILER_MEDIR_DESPERTARES=1: Titulo y los dos Adorno
+    despertaban la ventana 185 veces por segundo en el Inicio, aunque solo pintan mientras pasa la luz, 2,2 s de cada 6)
+    Cada cuánto debe saltar el reloj de una pieza con luz: dentro de su tramo [desde, hasta] de brillo_fase(), a
+    CUADRO_MS como siempre; fuera, duerme hasta poco antes de que vuelva la luz (el reloj grueso de Qt puede llegar un
+    5 % tarde: despierta al 94 % de la espera y se vuelve a calcular). None con «menos movimiento»: la luz no pasa."""
+    if quieto():
+        return None
+    f = brillo_fase()
+    if desde <= f <= hasta:
+        return CUADRO_MS
+    return max(CUADRO_MS, int(((desde - f) % BRILLO_CICLO) * 940) - 50)
+
+
+def poner_reloj(pieza, ms):
+    """El reloj de la pieza (_reloj) a ms, o parado con None; corre solo si la pieza se ve (reloj_a_la_vista)."""
+    r = pieza._reloj
+    if ms is None:
+        r.stop()
+        return
+    if r.interval() != ms:
+        r.setInterval(ms)                    # (si corría, Qt lo vuelve a arrancar con el intervalo nuevo)
+    if not r.isActive() and pieza.isVisible():
+        r.start()
+
+
 def _suave(t):
     t = max(0.0, min(1.0, t))
     return t * t * (3 - 2 * t)
@@ -824,9 +864,9 @@ class Titulo(QWidget):
         self._texto, self._partes = "", [("", False)]
         self._pintado_luz = False
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.setText(texto)
         self._reloj = QTimer(self, interval=CUADRO_MS)
         self._reloj.timeout.connect(self._tic)
+        self.setText(texto)
 
     def text(self):
         return self._texto
@@ -837,18 +877,33 @@ class Titulo(QWidget):
         self._partes = [(m.group(1), False), (m.group(2), True), (m.group(3), False)] if m else [(self._texto, False)]
         self.updateGeometry()
         self.update()
+        self._ajustar_reloj()
 
     def _puntos(self):
         return len(self._partes) == 1 and self._texto.endswith("…")
+
+    def _ajustar_reloj(self):
+        """(15-dic, mejora 1191) Los puntos de «Trabajando…» laten siempre (informan); la luz del oro solo despierta
+        al reloj mientras pasa (ms_hasta_luz); sin oro ni puntos, nada que animar."""
+        if self._puntos():
+            poner_reloj(self, CUADRO_MS)
+        elif any(oro for _, oro in self._partes):
+            poner_reloj(self, ms_hasta_luz(*self.LUZ))
+        else:
+            poner_reloj(self, None)
+
+    def _al_mostrarse(self):
+        self._reloj.setInterval(CUADRO_MS)          # el primer salto vuelve a calcular cuánto dormir
 
     def _tic(self):
         if not self.isVisible() or self.window().isMinimized():
             return
         f = brillo_fase()
-        luz = self.LUZ[0] <= f <= self.LUZ[1] and any(oro for _, oro in self._partes)
+        luz = self.LUZ[0] <= f <= self.LUZ[1] and any(oro for _, oro in self._partes) and not quieto()
         if luz or self._pintado_luz or self._puntos():
             self._pintado_luz = luz
             self.update()
+        self._ajustar_reloj()
 
     def _fuente(self):
         f = QFont(self.font())
@@ -893,7 +948,7 @@ class Titulo(QWidget):
                 g.setColorAt(1.0, QColor("#B98935"))
                 p.fillPath(camino, g)
                 u = (fase - self.LUZ[0]) / (self.LUZ[1] - self.LUZ[0])
-                if 0.0 < u < 1.0:                    # la luz que cruza el oro, en diagonal
+                if 0.0 < u < 1.0 and not quieto():   # la luz que cruza el oro, en diagonal
                     u = _suave(u)
                     bw = caja.height() * 0.55
                     xc = caja.left() - bw + (caja.width() + 2 * bw) * u
@@ -935,14 +990,18 @@ class Adorno(QWidget):
     def reescalar(self):
         self.setFixedSize(px(270), px(20) + px(24))
 
+    def _al_mostrarse(self):
+        self._reloj.setInterval(CUADRO_MS)          # (mejora 1191) el primer salto vuelve a calcular cuánto dormir
+
     def _tic(self):
         if not self.isVisible() or self.window().isMinimized():
             return
         f = brillo_fase()
-        luz = self.ventana[0] <= f <= self.ventana[1]
+        luz = self.ventana[0] <= f <= self.ventana[1] and not quieto()
         if luz or self._pintado_luz:
             self._pintado_luz = luz
             self.update()
+        poner_reloj(self, ms_hasta_luz(*self.ventana))   # (15-dic, mejora 1191) fuera de su luz, duerme
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -968,7 +1027,7 @@ class Adorno(QWidget):
         rombo.closeSubpath()
         p.drawPath(rombo)
         u = (brillo_fase() - self.ventana[0]) / (self.ventana[1] - self.ventana[0])
-        if not 0.0 < u < 1.0:
+        if not 0.0 < u < 1.0 or quieto():
             return
         p.setCompositionMode(QPainter.CompositionMode_Plus)
         lx = w * u                                       # la luz que corre por la linea
@@ -1406,12 +1465,32 @@ def preguntar(ventana, titulo, texto="", botones=("Entendido",), tipo="info", pr
             return qml.preguntar(titulo, texto, botones, tipo, primario, escape)[0]
         finally:
             ventana.popup_abierto = None
+    foco = foco_antes()
     pop = Popup(ventana, titulo, texto, list(botones), tipo, primario, escape, contenido, compacto, lleno)
     ventana.popup_abierto = pop                     # las pruebas lo encuentran aqui (pop.botones[i].click())
     try:
         return pop.esperar()
     finally:
         ventana.popup_abierto = None
+        foco_volver(foco)
+
+
+def foco_antes():
+    """(15-dic, mejora 1151) El control que tenía el foco del teclado antes de abrir un popup (o None)."""
+    try:
+        from PySide6.QtWidgets import QApplication
+        return QApplication.focusWidget()
+    except Exception:
+        return None
+
+
+def foco_volver(w):
+    """Al cerrar el popup, el foco vuelve a ese control (antes quedaba en la ventana y Tab empezaba de cero)."""
+    try:
+        if w is not None and w.isVisible() and w.isEnabled():
+            w.setFocus(Qt.OtherFocusReason)
+    except RuntimeError:                            # ya borrado
+        pass
 
 
 class Sala(QWidget):
@@ -1489,7 +1568,11 @@ class Sala(QWidget):
         if nombres != self.carpetas:
             self.carpetas, self._rutas = nombres, rutas_c
             self._medir()
-            if nombres:
+            if nombres and quieto():                # (15-dic, mejora 1166) «menos movimiento»: ya en su sitio
+                self._anim.stop()
+                self._f = 1.0
+                self.update()
+            elif nombres:
                 self._f = 0.0
                 self._anim.stop()
                 self._anim.start()
@@ -2894,7 +2977,8 @@ class GotaPestanas(QWidget):
         if meta.x() < 1 and meta.y() < 1 and _intento < 40:       # sitio provisional: aun no se acomodo
             QTimer.singleShot(50, lambda: self.ir_a(self._grupo.checkedButton(), False, _intento + 1))
             return
-        if not animar or not self.isVisible() or self.width() < 4:
+        # (15-dic, mejora 1166) con «menos movimiento» la gota salta a su pestaña sin deslizarse
+        if not animar or not self.isVisible() or self.width() < 4 or quieto():
             self._anim.stop()
             self.setGeometry(meta.toAlignedRect())
             self.show()
