@@ -667,7 +667,8 @@ def emocion_de(img):
         x1, y1 = min(w, int(x + cw + m)), min(h, int(y + ch + m))
         # (3-dic, MEDIDO en la boda 14-nov: emoción 0,98-1,00 en tomas de invitados lejos y en una foto impresa sobre
         # la mesa) caras de menos del EMO_CARA_MIN del alto no dicen nada: fuera
-        if x1 - x0 < 24 or y1 - y0 < 24 or ch < EMO_CARA_MIN * h:
+        # (15-dic, mejora 1469) contra el lado corto, como caras.detectar: en un video vertical el alto es el largo
+        if x1 - x0 < 24 or y1 - y0 < 24 or ch < EMO_CARA_MIN * (min(h, w) if _activa(1469) else h):
             continue
         c = np.asarray(Image.fromarray(img[y0:y1, x0:x1]).resize((224, 224), Image.BILINEAR), np.float32) / 255.0
         c = (c - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)

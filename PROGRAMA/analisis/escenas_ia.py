@@ -320,6 +320,9 @@ def _leer_viajero(nombre):
 
 def _guardar_viajero(nombre, datos):
     """Cada carpeta del evento se lleva lo de SUS archivos. Si el disco no deja escribir, el programa sigue con su cache."""
+    # (15-dic) las pruebas (storyboard, probar_en_seco) no escriben nada en el material: solo en la cache de DATOS
+    if os.environ.get("TRAILER_NO_ESCRIBIR_MATERIAL") == "1":
+        return
     for raiz in _raices():
         try:
             suyas = set()
@@ -962,8 +965,11 @@ def aplicar_personas(items, cache=None, tipo="xv"):
         altos = _caras.leer_altos()
     except Exception:
         altos = {}
+    con_velo = _mejora(1462)
     for it in items:
         it["prota"] = None if it.get("caras") is None else any(c in protas for c in it["caras"])
+        if con_velo and it["prota"] is False and _ella_sin_cara(it):
+            it["prota"] = True
         try:
             it["cara_alto"] = altos.get(_clave(it["ruta"]))
         except OSError:
@@ -981,6 +987,25 @@ def aplicar_personas(items, cache=None, tipo="xv"):
     for it in items:
         it["cercano"] = bool(it.get("caras")) and any(c in cercanos for c in it["caras"])
     return protas, (analizados, tuple(protas), tuple(cercanos))
+
+
+# (15-dic, mejora 1462 de las 1000: «el velo no la vuelve desconocida») una toma en que la cara de ella no se reconoce
+# (de espaldas con el velo, de perfil, mirando su vestido) es de ella si lo dicen DOS: la 12B («quien» novia, novios o
+# festejada) y CLIP (festejada >= 0,8 en al menos la mitad de sus cuadros). MEDIDO en la boda 14-nov, con la 1459: tomas
+# de la novia con prota 10/12 -> 12/12 (053 mira su vestido, 082 de espaldas con el velo), de los novios 9/11 -> 10/11
+# (073, las manos con los anillos); objeto, lugar, invitados igual (el vestido colgado tiene CLIP 1,0 pero la 12B dice
+# «objeto»). Las fotos no tienen «quien» de la 12B: quedan como estaban.
+ELLA_QUIEN = ("novia", "novios", "festejada")
+ELLA_CLIP = 0.8
+ELLA_PARTE = 0.5
+
+
+def _ella_sin_cara(it):
+    det = (it.get("ia") or {}).get("detalle") or {}
+    if det.get("ia") != "12B" or det.get("quien") not in ELLA_QUIEN:
+        return False
+    f = (it.get("ia_tomas") or {}).get("festejada") or []
+    return bool(f) and sum(1 for x in f if x >= ELLA_CLIP) >= ELLA_PARTE * len(f)
 
 
 CERCANOS = 4           # caras de la gente cercana (las que más salen con la protagonista)

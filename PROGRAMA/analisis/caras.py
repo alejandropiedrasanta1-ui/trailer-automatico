@@ -114,7 +114,12 @@ def detectar(img, alto_min=None):
     for b in cajas:                                              # una sola caja por cara (se quita la que se encima)
         if all(_encima(b, o) < 0.3 for o in out):
             out.append(b)
-    return [b for b in out if b[3] >= (ALTO_MIN if alto_min is None else alto_min) * h]
+    # (15-dic, mejora 1469 de las 1000) el mínimo se mide contra el lado CORTO: en un video vertical (9:16) el alto es el
+    # lado largo y una cara útil debía medir 1,8 veces más píxeles que en uno horizontal. MEDIDO en las 43 tomas
+    # verticales de la boda 21-nov (129 cuadros): 111 -> 165 caras, las 54 nuevas todas caras de verdad y nítidas (la
+    # novia con su corona en ~20, invitados de frente); en lo horizontal no cambia nada (el alto ya es el lado corto)
+    base = min(h, img.shape[1]) if _con_1469() else h
+    return [b for b in out if b[3] >= (ALTO_MIN if alto_min is None else alto_min) * base]
 
 
 def _encima(a, b):
@@ -297,6 +302,8 @@ def _grupos(por_archivo):
                 al_dia(len(centros) - 1)
             else:
                 de.append(-1)
+    if _con_1459():
+        de = _unir_partidos(todas, de, centros)
     archivos = {}
     for (k, _v), j in zip(todas, de):
         if j >= 0:
@@ -304,6 +311,79 @@ def _grupos(por_archivo):
     orden = sorted(archivos, key=lambda j: (-len(archivos[j]), j))
     nombre = {j: "Persona %d" % (n + 1) for n, j in enumerate(orden)}
     return todas, de, centros, nombre
+
+
+# (15-dic, mejora 1459 de las 1000: «agrupar caras con el umbral del evento») la festejada o el novio partidos en dos
+# personas: de perfil, con velo o besando, su cara queda lejos de la de frente (MISMA) y sale «Persona 4» o «Persona 6»
+# con 15-80 archivos que no cuentan como protagonista. MEDIDO con las huellas guardadas (centro contra centro):
+#  · ArcFace, 5 eventos: los partidos verdaderos a 0,62 (el novio de la boda 14-nov, visto en sus recortes) y 0,65 (la
+#    festejada del XV 21-nov); lo más alto entre personas distintas que llega a las dos primeras, 0,34.
+#  · SFace (lo que va en el instalador), boda 14-nov: novia 1+4 a 0,73 y novio 2+3 a 0,63 (vistos en sus recortes:
+#    de perfil, con velo, besando); dos señoras distintas a 0,57 (por eso solo se une a las DOS primeras: 0,42 lo más
+#    alto que les llega). Un grupo que sale con la grande en la misma foto (otra cara a la vez) es otra persona.
+#  · Prota (escenas_ia.aplicar_personas) contra el «quien» de la 12B, SFace: tomas de la novia 5/12 -> 10/12, de los
+#    novios 9/11 -> 10/11; objeto, lugar e invitados igual (1/35, 0/17, 0/5); fotos con la festejada de CLIP 475 -> 549,
+#    sin ella 62 -> 62. Con 3 archivos se unía la cara de unas fotos impresas de niños de una mesa (UNIR_MIN).
+UNIR_ARCFACE = 0.50
+UNIR_SFACE = 0.60
+UNIR_EN = 2                      # solo se une a los grupos que salen en más archivos (los protagonistas)
+UNIR_JUNTOS = 0.10               # parte de sus fotos en que salen las dos a la vez: más, y son dos personas
+UNIR_MIN = 5                     # archivos del grupo partido: uno de 3 (caras de las fotos impresas de una mesa) no
+FOTO_EXT = (".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff", ".webp")
+
+
+def _con_1469():
+    try:
+        import mejoras
+        return mejoras.activa(1469)
+    except Exception:
+        return True
+
+
+def _con_1459():
+    try:
+        import mejoras
+        return mejoras.activa(1459)
+    except Exception:
+        return True
+
+
+def _unir_partidos(todas, de, centros):
+    """de (grupo de cada huella) con los grupos partidos unidos al protagonista del que son parte. Suma el centro del
+    partido al del protagonista (centros() da entonces la huella media de los dos). Mismo resultado con lo mismo."""
+    import numpy as np
+    archivos, fotos = {}, {}
+    for (k, _v), j in zip(todas, de):
+        if j >= 0:
+            archivos.setdefault(j, set()).add(k)
+            if k.rsplit("|", 1)[0].lower().endswith(FOTO_EXT):
+                fotos.setdefault(j, set()).add(k)
+    orden = sorted(archivos, key=lambda j: (-len(archivos[j]), j))
+    grandes = orden[:UNIR_EN]
+    umbral = UNIR_ARCFACE if CON_ARCFACE else UNIR_SFACE
+
+    def largo1(j):
+        return centros[j] / max(1e-9, float(np.linalg.norm(centros[j])))
+    a = {}
+    for j in orden[UNIR_EN:]:
+        if len(archivos[j]) < UNIR_MIN:
+            break                                                # (en orden: los que siguen son más chicos)
+        mejor, cual = umbral, None
+        for g in grandes:
+            s = float(np.dot(largo1(g), largo1(j)))
+            if s >= mejor:
+                mejor, cual = s, g
+        if cual is None:
+            continue
+        mias = fotos.get(j, set())
+        if len(mias & fotos.get(cual, set())) > UNIR_JUNTOS * max(1, len(mias)):
+            continue
+        a[j] = cual
+    if not a:
+        return de
+    for j, g in sorted(a.items()):
+        centros[g] = centros[g] + centros[j]
+    return [a.get(j, j) for j in de]
 
 
 def _archivo():

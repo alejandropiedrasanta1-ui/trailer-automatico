@@ -341,3 +341,10 @@ registrar(1883, "Sonido de un solo lado o en contrafase", True,
           "estéreo a 2 canales (mismo nivel): marca el canal mudo o la contrafase (y la mide bien), con aviso.")
 registrar(1932, "Live Photos del iPhone fuera", True,
           "un .MOV de 3,6 s o menos con el número de una foto es su Live Photo: no entra como toma, con aviso.")
+registrar(1459, "Caras partidas se unen a los protagonistas", True,
+          "los grupos de cara partidos (perfil, velo) se unen a la festejada o al novio (>= 5 archivos, parecido de "
+          "centros >= 0,50 ArcFace / 0,60 SFace): tomas con «prota» que la 12B ve como novia 5/12 -> 10/12.")
+registrar(1462, "Ella sin cara: lo dicen dos", True,
+          "una toma sin cara reconocida cuenta como la festejada solo si lo dicen la 12B y CLIP a la vez.")
+registrar(1469, "Caras chicas en las verticales", True,
+          "el tamaño mínimo de cara se mide contra el lado corto (en 43 verticales: 111 -> 165 caras, todas reales).")
