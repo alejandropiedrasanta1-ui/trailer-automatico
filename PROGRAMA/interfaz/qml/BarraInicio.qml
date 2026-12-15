@@ -107,9 +107,15 @@ Item {
     }
 
     // ---------------------------------------------------------------- Vertical, Horizontal y Empezar
+    // (15-dic, mejora 2204, revisar_qml: «Behavior on width en un Item dentro de Row», vigente 17 de animaciones) el
+    // hueco de «Empezar» ya no va DENTRO de la fila: al abrirse, la fila se re-acomodaba en cada cuadro (y pedía otro
+    // cuadro más). Ahora va aparte, pegado a la derecha, y la fila entera se corre con su margen: se ve igual
+    readonly property bool _p2204: typeof pulido !== "undefined" && !!pulido.m2204
+    readonly property int _margenDer: Math.round((raiz.height - raiz.alto) / 2)
     Row {
         id: botones
-        anchors.right: parent.right; anchors.rightMargin: Math.round((raiz.height - raiz.alto) / 2)
+        anchors.right: parent.right
+        anchors.rightMargin: raiz._margenDer + (raiz._p2204 && hueco.visible ? hueco.width + spacing : 0)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Math.round(raiz.tam * 0.45)
         Pastilla {
@@ -122,9 +128,15 @@ Item {
             encendida: raiz.trailerOn; detalle: raiz.trailerDetalle
             onClic: raiz.trailerClic()
         }
-        // «Empezar»: entra abriendose a lo ancho (y se va cerrandose) cuando hay sala de espera
+    }
+        // «Empezar»: entra abriendose a lo ancho (y se va cerrandose) cuando hay sala de espera. Sin la mejora 2204 va
+        // dentro de la fila, como antes (parent: botones)
         Item {
             id: hueco
+            parent: raiz._p2204 ? raiz : botones
+            anchors.right: raiz._p2204 ? raiz.right : undefined
+            anchors.rightMargin: raiz._margenDer
+            anchors.verticalCenter: raiz._p2204 ? raiz.verticalCenter : undefined
             height: raiz.alto
             width: raiz.conEmpezar ? empezar.implicitWidth : 0
             visible: width > 1
@@ -174,7 +186,6 @@ Item {
                 MouseArea { id: zE; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: raiz.empezarClic() }
             }
         }
-    }
 
     // ------------------------------------------------------------------ una pastilla de formato (encendida o no)
     component Pastilla: Rectangle {

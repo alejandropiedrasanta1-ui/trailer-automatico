@@ -1343,6 +1343,10 @@ def main():
                # (15-dic, VISTO) con los datos aparte el programa empezaba a bajar sus IA (20 GB) a fluidez/datos/ia y
                # dejaba abierto el aviso «Bajando las IA» toda la medición: lo medido llevaba ese popup encima
                TRAILER_IA_DESCARGA=os.environ.get("TRAILER_IA_DESCARGA", "0"),
+               # (15-dic, VISTO en una prueba: con material soltado y ya analizado, la Sala abrió DaVinci ESCONDIDO
+               # —motor.abrir_davinci_escondido— y quedó abierto al cerrar la ventana de la prueba) medir nunca abre DaVinci
+               TRAILER_ADELANTAR_DAVINCI=os.environ.get("TRAILER_ADELANTAR_DAVINCI", "0"),
+               TRAILER_DAVINCI_SIN_VENTANA=os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "0"),
                PYTHONIOENCODING="utf-8")
     # (15-dic, VISTO) si la ventana se cerraba sin informe, se mostraba el de la medición ANTERIOR como si fuera este
     for viejo in ("fluidez.txt", "fluidez.json"):

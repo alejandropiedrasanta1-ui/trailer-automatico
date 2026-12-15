@@ -503,10 +503,15 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             def audio():                                 # (1.5.9) el oido: clics sueltos, huecos y saturacion
                 try:
                     import oido
-                    return oido.revisar_audio(ruta, log) or []
+                    seg = list(oido.revisar_audio(ruta, log) or [])
                 except Exception as ex:
                     log("Aviso: no se pudo revisar el audio de %s (%s)" % (os.path.basename(ruta), ex))
-                    return []
+                    seg = []
+                try:                                     # (mejora 2104) y lo que casi no suena (no solo el silencio digital)
+                    seg += [a for a, _ in masterizar.tramos_callados(ruta, log)]
+                except Exception:
+                    pass
+                return seg
             a_la_vez = 3
             try:                                         # PC humilde (modo liviano): en fila, como antes
                 import rendimiento

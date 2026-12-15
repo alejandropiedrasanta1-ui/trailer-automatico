@@ -68,6 +68,8 @@ def correr(nombre, zona, salida):
                # (15-dic, VISTO al medir: con DATOS aparte el programa empezaba a bajar sus IA, ~20 GB, en la carpeta
                # de la captura, con el aviso «Bajando las IA» encima de todo)
                TRAILER_IA_DESCARGA=os.environ.get("TRAILER_IA_DESCARGA", "0"),
+               # (15-dic, VISTO) con el material soltado y ya analizado, la Sala abría DaVinci ESCONDIDO y quedaba abierto
+               TRAILER_ADELANTAR_DAVINCI="0", TRAILER_DAVINCI_SIN_VENTANA="0",
                RESOLVE_SCRIPT_LIB=os.path.join(zona, "no_hay", "fusionscript"), RESOLVE_SCRIPT_API=os.path.join(zona, "no_hay"))
     if nombre == "inicio":
         env["CAP_MATERIAL"] = material(zona)

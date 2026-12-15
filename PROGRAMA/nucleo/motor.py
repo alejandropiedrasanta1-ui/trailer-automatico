@@ -1692,6 +1692,44 @@ def capturas_por_origen(items, log=print):
     return hechas
 
 
+def _mejora_1888():
+    try:
+        import mejoras
+        return mejoras.activa(1888)
+    except Exception:
+        return True
+
+
+DETALLE_CAPTURA_S = 1.0          # = build_trailers.DETALLE_CUADRO_S: alrededor de un cuadro que la 12B vio malo
+
+
+def _malo_12b(v):
+    """(15-dic, mejora 1888. VISTO en las bodas guardadas: tomas que la 12B, mirándolas enteras, da por malas de principio
+    a fin —desenfocadas, al piso, sin nadie; 14-nov 6, 27-nov 18— el armado ya no las usa, pero podían dar captura para
+    la intro: aquí solo se miraba la primera mirada, que las daba por útiles) (toda mala, [(a, b)] tramos malos) según
+    el detalle de la 12B, como build_trailers.Planificador.vista: la toma entera si la da por mala; si no, las puntas
+    que vio mal y DETALLE_CAPTURA_S alrededor de cada cuadro de en medio que no vio «bien» (desenfocado, barrido...)."""
+    de = (v.get("ia") or {}).get("detalle") or {}
+    if de.get("ia") != "12B" or v.get("forzada"):
+        return False, []
+    if de.get("mala"):
+        return True, []
+    dur, tramos = float(v.get("dur") or 0.0), []
+    tope = 0.25 * dur
+    try:
+        if de.get("inicio") is False:
+            tramos.append((0.0, min(float(de.get("ini_s") or 1.0), tope)))
+        if de.get("final") is False:
+            tramos.append((dur - min(float(de.get("fin_s") or 1.5), tope), dur))
+        cs = [c for c in de.get("cuadros") or () if isinstance(c, (list, tuple)) and len(c) == 2]
+        if len(cs) >= 6:
+            tramos += [(float(c[0]) - DETALLE_CAPTURA_S, float(c[0]) + DETALLE_CAPTURA_S) for c in cs[1:-1]
+                       if c[1] != "bien"]
+    except (TypeError, ValueError):
+        pass
+    return False, tramos
+
+
 def _sacar_capturas(analisis, cuantas, log, ya, usados):
     """(1.5.7, la persona: «si no hay fotos para la intro tomas capturas del video») Cuadros nitidos de los videos (sin
     quemar, sin barrido, camara firme), uno por video, repartidos entre maquillaje, ceremonia y fiesta. Se guardan POR
@@ -1705,6 +1743,8 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
             and (i.get("ia") or {}).get("util") is not False
             and (i.get("vista") or {}).get("nit") and i.get("hora") and i.get("dur", 0) > 3
             and _clave_video(i) not in ya]                # (8-dic) la toma que ya dio captura, no otra vez
+    malo_12b = {id(i): _malo_12b(i) for i in vids} if _mejora_1888() else {}
+    vids = [i for i in vids if not (malo_12b.get(id(i)) or (False,))[0]]
     horizontales = [i for i in vids if i.get("horizontal", True)]
     vids = horizontales if len(horizontales) >= cuantas else vids
     if not vids:
@@ -1727,10 +1767,11 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
         mejor = None
         # (16-nov) donde la IA vio que no sirve (techo, de cabeza, gente sin cara o sin cabeza...), ninguna captura
         malos_ia = [x[0] for x in (v.get("ia") or {}).get("instantes") or [] if len(x) > 2 and x[2] is False]
+        malos_12b = (malo_12b.get(id(v)) or (False, []))[1]
         for k in range(1, len(nit) - 1):
             t = k * 0.5 + 0.25
             if t < 1.0 or t > v["dur"] - 1.0 or any(a - 1 <= t <= b + 1 for a, b in oscuros) \
-                    or any(abs(t - m) <= 1.6 for m in malos_ia):
+                    or any(abs(t - m) <= 1.6 for m in malos_ia) or any(a <= t <= b for a, b in malos_12b):
                 continue
             q = quem[k] if k < len(quem) else 0.0
             p = max((math.hypot(*pan[j]) if j < len(pan) else 0.0) for j in (k - 1, k, k + 1))

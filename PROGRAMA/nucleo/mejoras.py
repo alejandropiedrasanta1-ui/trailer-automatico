@@ -470,3 +470,34 @@ registrar(2011, "En vivo: tapar lo movido y lo grabado sin querer", True,
 registrar(2012, "Fiesta: RECORTAR solo si no queda nada", True,
           "el corte de baile busca primero un tramo bueno; si no hay, alarga el plano de antes o repite una toma buena; "
           "un tramo RECORTAR solo al final.")
+registrar(1887, "Sin cabeza no saca una toma de un lugar o un objeto", True,
+          "la cabeza cortada de alguien que pasa no saca entera una toma que la 12B ve de un lugar o un objeto, buena y "
+          "con todos sus cuadros bien (MAZATE: la fuente de la recepción; 27-nov: el pastel). La novia sin cabeza "
+          "sigue fuera.")
+registrar(1888, "Las capturas de la intro, solo de lo que la 12B ve bien", True,
+          "ninguna captura para la intro de una toma que la 12B da por mala entera, de sus puntas malas ni de ±1 s de "
+          "un cuadro desenfocado o al piso (bodas guardadas: 5 de 80 candidatas cambian, todas a cuadros que vio bien).")
+registrar(2013, "Una toma muda en vivo suena con la música", True,
+          "un momento en vivo cuya toma no grabó sonido (silencio digital) va con su imagen y la música de siempre, no "
+          "«con su sonido» y la música bajada (prueba de la boda 5-dic: el vals 071 salía 2:43 casi mudo).")
+registrar(2104, "Aviso de tramo callado", True,
+          "al terminar avisa (con marcadores) si el video casi no suena 4 s o más: 26 dB bajo su nivel normal, no solo el "
+          "silencio digital que ya veía el oído (en el 15 min de prueba: 8:23, 2:43 a -49 dB).")
+registrar(2014, "Resumen con tomas que no salen", True,
+          "un plano del resumen de 15/30 cuya toma sale en su capítulo pasa a una toma buena que no salía en ninguna "
+          "parte, del mismo momento y al menos el 85 % de buena, sin verse casi igual que sus vecinos (boda 5-dic: 30 "
+          "min 92 -> 93, 15 min 97 -> 100).")
+registrar(2015, "En vivo largo: estabilizado por trozos", False,
+          "un plano de más de 20 s que tiembla se parte en trozos de hasta 20 s con cortes invisibles (mismo cuadro de "
+          "la toma, sin transición, mismo color y franja; si se puede, bajo un plano de apoyo) y cada trozo lleva su "
+          "estabilizador con el acercamiento y la corrección empalmados. Apagado hasta probarlo en DaVinci (boda 5-dic: "
+          "15/30 min, 336/514 s de vivo sin estabilizar -> 0).")
+registrar(2202, "Ayuda de Ajustes sin cortar", True,
+          "la ayuda de cada ficha de Ajustes va en 2 líneas en vez de cortarse con «…».")
+registrar(2203, "Iconos de Ajustes sin repetir", True,
+          "4K, API, English, caché de render, rescatar movidas y celular con iconos propios dibujados como los demás; "
+          "el de 4K ya no parece una casilla vacía.")
+registrar(2204, "Empezar sin re-acomodar la fila", True,
+          "el hueco de «Empezar» va fuera de la fila del Inicio: se ve igual y la fila no se re-acomoda en cada cuadro.")
+registrar(2205, "Horizontal sin plantillas", True,
+          "sin ninguna automática aún se ve la pantalla de subir (antes, el texto sin su pantalla) y sin el punto suelto.")

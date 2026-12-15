@@ -33,7 +33,9 @@ def _mejora(n):
 
 # (15-dic, «pule más las animaciones y la interfaz») las mejoras de pulido que mira el QML: «pulido.m1102» (Interruptor),
 # «m1031»/«m1034» (BarraInicio), «m1088» (Ajustes), «m1113» (Popup). Cada una se apaga con TRAILER_MEJORA_<n>=0.
-PULIDO_QML = (1031, 1034, 1088, 1102, 1113)
+# Segunda tanda: «m2202» (ayuda en dos líneas) y «m2203» (iconos sin repetir) en Ajustes, «m2204» (BarraInicio sin
+# re-acomodar la fila mientras se abre «Empezar»), «m2205» (Tráilers sin plantillas: la pantalla de subir)
+PULIDO_QML = (1031, 1034, 1088, 1102, 1113, 2202, 2203, 2204, 2205)
 
 
 def pulido():

@@ -2316,6 +2316,9 @@ def app():
             except ImportError:
                 QQuickWidget = type(None)
             t = time.perf_counter()
+            # (15-dic, MEDIDO pieza por pieza) el tirón de «ajustes · achicar» es el PRIMER pintado de Ajustes escondida
+            # (51-65 ms, una vez, ~7.5 s tras abrir; pasa igual sin achicar). Dejarla pendiente hasta el clic lo pasaba
+            # al primer cuadro de la página (6-10 → 73-97 ms): se queda aquí
             while trozos and time.perf_counter() - t < 0.006:
                 w = trozos[0]
                 # (medido) una pagina QML escondida se vuelve a pintar entera al cambiar de tamaño (5-38 ms): va sola

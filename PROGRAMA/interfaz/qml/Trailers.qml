@@ -166,7 +166,11 @@ Item {
     // ---------------------------------------------------------------- el carrusel
     // claves = las plantillas + las dos de subir; `pos` viaja (por tiempo) hasta `indice`, la que se mira; cada pantalla
     // se coloca sola segun cuanto le falta para el centro. `tope`: el empujoncito al querer pasar del final.
-    readonly property var claves: d.solo_auto ? miniaturas : miniaturas.concat(["+t", "+l"])
+    // (15-dic, mejora 2205, VISTO en la ventana con solo las automáticas y aún ninguna hecha —al abrir por primera vez,
+    // mientras el programa las prepara—: abajo decía «Subir plantilla de tráiler» y arriba no había pantalla, solo negro)
+    // sin ninguna, el carrusel muestra la pantalla de subir (la del +), la misma que va al final cuando hay plantillas
+    readonly property bool _p2205: typeof pulido !== "undefined" && !!pulido.m2205
+    readonly property var claves: d.solo_auto ? (miniaturas.length || !_p2205 ? miniaturas : ["+t"]) : miniaturas.concat(["+t", "+l"])
     readonly property int indice: Math.max(0, claves.indexOf(focoVivo))
     property real pos: 0
     property real tope: 0
@@ -348,6 +352,7 @@ Item {
         y: raiz.pantY + raiz.pantH + raiz.pieBase - raiz.px(58)
         spacing: raiz.px(14)
         opacity: raiz.sale(0.56); transform: Translate { y: raiz.px(18) * (1 - raiz.sale(0.56)) }
+        visible: !raiz._p2205 || raiz.claves.length > 1         // (mejora 2205) con una sola pantalla no hay qué pasar
         Repeater {
             model: raiz.claves
             Item {
@@ -778,8 +783,9 @@ Item {
                 width: childrenRect.width; height: childrenRect.height }
             Text { anchors.verticalCenter: parent.verticalCenter; text: o.texto; color: o.elegida ? "#0B0F10" : "#D5DDE0"
                 font.family: raiz.familia; font.pixelSize: px(23); font.weight: o.elegida ? Font.DemiBold : Font.Normal }
+            // revisar_qml: ok (15-dic) solo en la barra «guardados» de Música e Intro, que ya no se crea (1.9.35): no corre
             Item { width: o.conVer && o.elegida ? px(34) : 0; height: 1
-                Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } } }
+                Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } } }  // revisar_qml: ok
         }
         MouseArea { id: zonaO; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
             onClicked: o.elegir(); onDoubleClicked: o.doble() }

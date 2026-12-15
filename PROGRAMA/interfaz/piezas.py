@@ -359,10 +359,62 @@ _ICONOS = {}                         # (tipo, color, lado, grosor) -> QPixmap ya
 SOLO_DIBUJADOS = {"check_lleno", "punto"}
 
 
+# (15-dic, mejora 2203, la persona: «sigue puliendo»; VISTO en Ajustes: el engrane salía en «Programa», «API · MCP» y
+# «English», el disco en «Caché» y «Caché de render», el brillo en «Nitidez» y «Rescatar movidas», y el de «Entregar en
+# 4K» era el cuadrado de maximizar: parecía una casilla vacía) Iconos que faltaban, dibujados con la MISMA regla que los
+# de Lucide (rejilla de 24, línea de 2, puntas y uniones redondas) y convertidos en máscara de 256 px como ellos: salen
+# teñidos y con el mismo degradado. Figuras: ("r", x, y, w, h, radio) · ("l", puntos…) · ("p", puntos…) cerrada ·
+# ("c", cx, cy, r) · ("e", cx, cy, rx, ry).
+_FINOS = {
+    # una pantalla 16:9 con «4K» trazado dentro
+    "pantalla4k": [("r", 2, 4, 20, 16, 2.5), ("l", (9.6, 16), (9.6, 8), (5.6, 13.2), (11, 13.2)),
+                   ("l", (14, 8), (14, 16)), ("l", (18.6, 8), (14.2, 12.3)), ("l", (15.6, 11), (18.6, 16))],
+    "codigo": [("l", (16, 18), (22, 12), (16, 6)), ("l", (8, 6), (2, 12), (8, 18))],           # < / > de «code»
+    "idioma": [("c", 12, 12, 10), ("e", 12, 12, 4.2, 10), ("l", (2, 12), (22, 12))],         # el globo terráqueo
+    "avance": [("p", (13, 19), (22, 12), (13, 5)), ("p", (2, 19), (11, 12), (2, 5))],         # adelantar: fluido
+    "movida": [("c", 16, 12, 5), ("l", (4, 8.5), (8.5, 8.5)), ("l", (2.5, 12), (8.5, 12)),   # algo que se mueve
+               ("l", (4, 15.5), (8.5, 15.5))],
+    "celular": [("r", 5, 2, 14, 20, 2.5), ("l", (11, 18), (13, 18))],
+}
+
+
+def _mascara_fina(tipo):
+    figuras = _FINOS.get(tipo)
+    if figuras is None:
+        return None
+    T = 256
+    k = T / 24.0
+    img = QImage(T, T, QImage.Format_ARGB32_Premultiplied)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(255, 255, 255), 2 * k, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(Qt.NoBrush)
+    for f in figuras:
+        c = QPainterPath()
+        if f[0] == "r":
+            c.addRoundedRect(QRectF(f[1] * k, f[2] * k, f[3] * k, f[4] * k), f[5] * k, f[5] * k)
+        elif f[0] == "c":
+            c.addEllipse(QPointF(f[1] * k, f[2] * k), f[3] * k, f[3] * k)
+        elif f[0] == "e":
+            c.addEllipse(QPointF(f[1] * k, f[2] * k), f[3] * k, f[4] * k)
+        else:
+            c.moveTo(f[1][0] * k, f[1][1] * k)
+            for x, y in f[2:]:
+                c.lineTo(x * k, y * k)
+            if f[0] == "p":
+                c.closeSubpath()
+        p.drawPath(c)
+    p.end()
+    return img
+
+
 def _mascara(tipo):
     if tipo not in _MASCARAS:
         img = None
-        if tipo not in SOLO_DIBUJADOS:
+        if tipo in _FINOS:
+            img = _mascara_fina(tipo)
+        elif tipo not in SOLO_DIBUJADOS:
             try:
                 import rutas
                 archivo = {"globo": "fiesta"}.get(tipo, tipo)

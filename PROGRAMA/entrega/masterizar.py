@@ -242,6 +242,59 @@ def revisar_duracion(ruta, cuadros, log=print):
     return falta
 
 
+# (15-dic, mejora 2104) VISTO en el 15 min de prueba de la boda 5-dic: el vals (8:23-11:06) era un momento en vivo de la
+# 071, una toma que NO grabó sonido (silencio digital entero), y la música bajaba debajo de «su voz»: 2:43 a -48 dB.
+# El oído (oido.revisar_audio) solo avisa del silencio DIGITAL (-70 dBFS) y esto pasaba como «sin huecos».
+CALLADO_BAJO_DB = 26.0     # dB por debajo del nivel de siempre del video (la mediana de sus medios segundos)
+CALLADO_MIN_S = 4.0        # tramo seguido así de bajo que ya se nota (una pausa de 2 s entre canciones no cuenta)
+CALLADO_BORDES_S = (2.0, 6.0)   # la entrada y el fundido final no cuentan
+
+
+def tramos_callados(ruta, log=print):
+    """Tramos de CALLADO_MIN_S o más en que el video terminado casi no suena (CALLADO_BAJO_DB por debajo de lo normal):
+    [(inicio, dur)]. Lo dice en el registro; [] si suena parejo o no se pudo leer."""
+    if not _mejora(2104):
+        return []
+    try:
+        import numpy as np
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", ruta, "-map", "0:a:0", "-vn", "-ac", "1",
+                            "-ar", "8000", "-f", "f32le", "-"], capture_output=True, timeout=900,
+                           creationflags=SIN_VENTANA)
+        x = np.frombuffer(r.stdout[:len(r.stdout) // 4 * 4], np.float32).astype(np.float64)
+    except Exception:
+        return []
+    n = len(x) // 4000                                   # medios segundos
+    if n < 20:
+        return []
+    db = 20 * np.log10(np.sqrt((x[:n * 4000].reshape(n, 4000) ** 2).mean(1)) + 1e-9)
+    sonando = db[db > -60]
+    if not len(sonando):
+        return []
+    bajo = db < float(np.median(sonando)) - CALLADO_BAJO_DB
+    a0, a1 = int(CALLADO_BORDES_S[0] * 2), n - int(CALLADO_BORDES_S[1] * 2)
+    tramos, i = [], a0
+    while i < a1:
+        if bajo[i]:
+            j = i
+            while j < a1 and bajo[j]:
+                j += 1
+            if tramos and i - tramos[-1][1] <= 4:       # un golpe o un whoosh de 2 s no parte el tramo callado
+                tramos[-1][1] = j
+            else:
+                tramos.append([i, j])
+            i = j
+        else:
+            i += 1
+    out = [(i / 2.0, (j - i) / 2.0, float(np.mean(db[i:j]))) for i, j in tramos if (j - i) / 2.0 >= CALLADO_MIN_S]
+    if out:
+        f = lambda s: "%d:%02d" % (int(s) // 60, int(s) % 60)
+        log("AVISO: %s casi no suena en %s: %s. Escúchalo antes de entregar (¿un momento en vivo de una toma que no "
+            "grabó sonido, o la música bajada debajo de una voz que no está?)." % (
+                os.path.basename(ruta), "un tramo" if len(out) == 1 else "%d tramos" % len(out),
+                ", ".join("%s (%s a %.0f dB)" % (f(a), f(d), m) for a, d, m in out[:4])))
+    return [(round(a, 1), d) for a, d, _ in out]
+
+
 def masterizar_carpeta(carpeta, log=print):
     hechos = 0
     for f in sorted(os.listdir(carpeta)):

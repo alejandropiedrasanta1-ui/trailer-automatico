@@ -3420,6 +3420,8 @@ def clasificar(items, base, log=print):
             # fuera tramo a tramo (receta.tramos_fuera / Planificador.ia_tramos)
             if parte >= limite and len(ia.get("instantes") or []) >= 2 and \
                     _tramo_bueno_s(ia, it["tipo"] == "dron", vision_ia, it.get("dur") or 0) < TRAMO_BUENO_S:
+                if motivo in ("sin_cabeza", "sin_cara") and _sin_persona_y_bien(de) and _mejora(1887):
+                    return None
                 return "%s en el %.0f%%" % (vision_ia.MOTIVOS.get(motivo, motivo), 100 * parte)
         except Exception:
             pass
@@ -4232,6 +4234,23 @@ def _nombres_originales(cache):
 
 
 MAX_FOTOS_IA = 200         # con mas fotos que esto, las fotos se ordenan por su hora (EXIF) y la IA mira solo los videos
+DETALLE_SIN_PERSONA = ("lugar", "objeto", "nadie")     # (mejora 1887) lo que la toma enseña, según la 12B
+
+
+def _sin_persona_y_bien(de):
+    """(15-dic, mejora 1887. VISTO en MAZATE y en la boda 27-nov: la fuente del jardín que abre la recepción y el pastel
+    que llevan a la mesa, fuera enteras por «gente sin cabeza»: alguien que pasa con la cabeza fuera del cuadro) la
+    cabeza cortada no es defecto si la toma NO es de personas: la 12B, que la miró entera, dice que enseña un lugar o un
+    objeto, la da por buena y ve bien TODOS sus cuadros. La novia sin cabeza (FX30-2563, la 12B la vio bien) sigue
+    fuera: es de personas. Lo malo de cada instante lo sigue quitando el armado tramo a tramo."""
+    if not isinstance(de, dict) or de.get("ia") != "12B" or de.get("quien") not in DETALLE_SIN_PERSONA:
+        return False
+    if de.get("sirve") is not True or de.get("mala") or de.get("veredicto") not in ("buena", "recortar"):
+        return False
+    cs = [c for c in de.get("cuadros") or () if isinstance(c, (list, tuple)) and len(c) > 1]
+    return len(cs) >= 4 and all(c[1] == "bien" for c in cs)
+
+
 PARTE_MALA_TOMA = 0.5      # si en la revision cuadro por cuadro no sirve esta parte de la toma, fuera la toma entera
 PARTE_MALA_LARGA = 0.8     # en las tomas largas (mas de TOMA_CORTA_S) solo si casi toda es mala: lo bueno de una
 TOMA_CORTA_S = 30.0        # ceremonia de 7 min se usa aunque la mitad sea de espaldas (el armado usa solo los tramos buenos)

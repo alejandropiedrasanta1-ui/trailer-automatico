@@ -89,6 +89,15 @@ Item {
         "datos": "lapiz", "4k": "max", "proxies": "pelicula", "cache": "disco",
         "liberar": "x", "rescate": "brillo", "api": "engrane", "flujo": "refrescar", "super": "chip",
         "celular": "info", "quieto": "reloj" })
+    // (15-dic, mejora 2203) sin iconos repetidos (engrane, disco, brillo) y el de 4K que ya no parece una casilla vacía:
+    // los nuevos van dibujados con la regla de Lucide (piezas._FINOS)
+    readonly property bool p2203: typeof pulido !== "undefined" && !!pulido.m2203
+    readonly property var iconosNuevos: ({ "4k": "pantalla4k", "api": "codigo", "ingles": "idioma", "cache": "avance",
+                                           "rescate": "movida", "celular": "celular" })
+    function iconoDe(clave) { return (p2203 && iconosNuevos[clave]) || iconos[clave] || "engrane" }
+    // (15-dic, mejora 2202) la ayuda de una ficha que no cabe en una línea va en dos (antes se cortaba con «…»:
+    // «Claude Code u otro programa le …», «Google, Photoshop, Spotify y otr…»)
+    readonly property bool p2202: typeof pulido !== "undefined" && !!pulido.m2202
     function textoAyuda(m) {
         if (m.clave === "4k") return m.si ? "3840 × 2160 a 80 Mbps" : "Hoy: 1080p H.265 a 25 Mbps"
         if (ayudaSi[m.clave]) return m.si ? ayudaSi[m.clave] : ayudaNo[m.clave]
@@ -286,7 +295,7 @@ Item {
             color: f.encendida ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
             Behavior on color { ColorAnimation { duration: 220 } }
             Image { anchors.centerIn: parent; width: px(32); height: width
-                source: "image://icono/" + (raiz.iconos[f.dato.clave] || "engrane") + "/" + (f.encendida ? "FFFFFF" : "9DB0B6") + "/" + width
+                source: "image://icono/" + raiz.iconoDe(f.dato.clave) + "/" + (f.encendida ? "FFFFFF" : "9DB0B6") + "/" + width
                 sourceSize: Qt.size(width * 4, height * 4) }
         }
         Column {
@@ -299,6 +308,9 @@ Item {
                 id: ayudaT
                 width: parent.width; elide: Text.ElideRight; color: "#9DB0B6"
                 font.family: raiz.familia; font.pixelSize: px(19)
+                wrapMode: raiz.p2202 ? Text.WordWrap : Text.NoWrap
+                maximumLineCount: raiz.p2202 ? 2 : 2147483647       // (sin la mejora, el de Qt: sin tope)
+                lineHeight: raiz.p2202 ? 0.94 : 1.0
                 // los proxies: con ellos encendidos, «Abrir» lleva a su carpeta
                 readonly property bool conAbrir: f.dato.clave === "proxies" && f.encendida && (raiz.d.proxies_ruta || "") !== ""
                 textFormat: Text.StyledText
