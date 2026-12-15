@@ -353,3 +353,13 @@ registrar(1103, "Ajustes quieta no se rehace", True,
           "ventana angosta dan como mucho 6 vueltas sin re-encajar Ajustes (CPU con datos nuevos 43-143 % -> 2-4 %).")
 registrar(1127, "Aviso de actualización tras el armado", True,
           "el aviso de versión nueva de la búsqueda de cada 4 h espera a que termine el armado; «Buscar» a mano sale siempre.")
+registrar(2101, "Giros: cuadros en la tarjeta", True,
+          "la revisión de tomas al revés del video terminado elige los cuadros en la tarjeta antes de bajarlos (mismos "
+          "píxeles; 13 min: 43-50 s -> 21 s); sin NVIDIA, como antes.")
+registrar(2102, "Giros: caras en 3 hilos", True,
+          "las caras de cada cuadro del video terminado se miran en 3 hilos (2 en el liviano) mientras ffmpeg sigue "
+          "leyendo (mismos votos).")
+registrar(1329, "Hojas de contacto: cuadros en la tarjeta", True,
+          "la hoja de contacto elige sus cuadros clave en la tarjeta antes de bajarlos: la misma hoja, más rápido.")
+registrar(1325, "Plantillas a MP4 a la vez", True,
+          "las copias a MP4 de las plantillas van a la vez (3 como mucho): los mismos MP4 en la mitad de tiempo.")

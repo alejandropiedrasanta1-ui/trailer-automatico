@@ -205,6 +205,55 @@ def _por_ia(img):
 
 REVISAR_CUADROS_MAX = 420        # cuadros que se miran de un video terminado, como mucho (el de 30 min: uno cada 4,3 s)
 REVISAR_FUERTE = 3.0             # veces FUERZA_CUADRO para que UN solo cuadro girado ya cuente (videos largos)
+REVISAR_HILOS = 3                # (mejora 2102) cuadros que se miran a la vez (2 en el liviano)
+
+
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _voto(img):
+    """(giro | None, fuerza del ganador) de un cuadro del video terminado."""
+    import numpy as np
+    # (1.9.34) con caras DERECHAS muy claras el cuadro esta derecho: no hace falta mirar los otros 3 giros (eran
+    # 3/4 del tiempo de esta revision)
+    f0 = _fuerza(np.ascontiguousarray(img))
+    if f0 >= FUERZA_CUADRO * VENTAJA * 2:
+        return (None, 0.0)
+    f = [f0] + [_fuerza(np.ascontiguousarray(np.rot90(img, q))) for q in range(1, 4)]
+    orden = sorted(range(4), key=lambda q: -f[q])
+    if f[orden[0]] >= FUERZA_CUADRO and f[orden[0]] >= VENTAJA * max(f[orden[1]], 0.5):
+        return (orden[0] * 90, f[orden[0]])
+    return (None, 0.0)
+
+
+def _leer_en_vivo(orden, tam, al_cuadro, limite_s=1800):
+    """(mejora 2102) ffmpeg con los cuadros crudos por la tubería: cada cuadro completo va a al_cuadro(bytes) en cuanto
+    llega (las caras se miran mientras ffmpeg sigue leyendo). Devuelve (código de salida, cuadros)."""
+    p = subprocess.Popen(orden, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=rutas.SIN_VENTANA)
+    reloj = threading.Timer(limite_s, p.kill)        # como el timeout de antes: colgado, se corta
+    reloj.daemon = True
+    reloj.start()
+    n = 0
+    try:
+        while True:
+            b = p.stdout.read(tam)
+            if len(b) < tam:
+                break
+            al_cuadro(b)
+            n += 1
+    finally:
+        try:
+            p.stdout.close()
+        except Exception:
+            pass
+        rc = p.wait()
+        reloj.cancel()
+    return rc, n
 
 
 def revisar_video(ruta, log=None):
@@ -218,10 +267,12 @@ def revisar_video(ruta, log=None):
     import numpy as np
     try:
         j = json.loads(subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
-             "-of", "json", ruta], capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA).stdout)
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height,pix_fmt:format=duration", "-of", "json", ruta],
+            capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA).stdout)
         w0, h0 = int(j["streams"][0]["width"]), int(j["streams"][0]["height"])
         dur = float(j["format"]["duration"])
+        fmt = j["streams"][0].get("pix_fmt") or ""
     except Exception:
         return []
     if dur <= 0 or not w0 or not h0:
@@ -234,39 +285,75 @@ def revisar_video(ruta, log=None):
     # VideoToolbox) y solo los cuadros clave (DaVinci pone uno por segundo), 2,8 s y los mismos 420 cuadros). Si no se
     # puede, como antes.
     r = None
+    vf = "fps=1/%.4f,scale=%d:%d" % (paso, w, h)
     # solo los cuadros clave cuando se mira uno cada 2 s o mas (los largos): con uno por segundo perdian cuadros
     # (PROBADO con un tramo girado a proposito de 10 s: con claves no salia, decodificando todo si)
-    claves = (["-hwaccel", "auto", "-skip_frame", "nokey"], ["-skip_frame", "nokey"]) if paso >= 2.0 else ()
-    for acel in claves + (["-hwaccel", "auto"], []):
+    claves = [(["-hwaccel", "auto", "-skip_frame", "nokey"], vf), (["-skip_frame", "nokey"], vf)] if paso >= 2.0 else []
+    lecturas = claves + [(["-hwaccel", "auto"], vf), ([], vf)]
+    # (15-dic, mejora 2101) con -hwaccel auto la tarjeta decodifica pero CADA cuadro (24 por segundo, 6 MB en 10 bits)
+    # baja a la memoria para que fps se quede con uno cada 1-4 s. Con los cuadros en la tarjeta, fps elige ANTES de
+    # bajarlos y solo bajan los que se miran: los mismos píxeles (HEVC decodifica igual en todos lados y la escala es
+    # la misma, en el procesador). MEDIDO en un video de prueba de 13 min (HEVC Main 10, 25 Mbps): 61-67 s -> 31-38 s con
+    # la PC ocupada, el mismo md5 de los 420 cuadros. Sin NVIDIA falla al momento y sigue como antes.
+    sw = {"yuv420p10le": "p010le", "yuv420p": "nv12", "yuvj420p": "nv12"}.get(fmt)
+    if sw and _mejora(2101) and os.name == "nt":
+        vf_gpu = "fps=1/%.4f,hwdownload,format=%s,scale=%d:%d" % (paso, sw, w, h)
+        cuda = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+        lecturas.insert(len(claves), (cuda, vf_gpu))
+        if claves:
+            lecturas.insert(0, (cuda + ["-skip_frame", "nokey"], vf_gpu))
+    minimo = max(1, int(0.8 * min(dur / paso, REVISAR_CUADROS_MAX)))
+    if _mejora(2102):
+        # (15-dic, mejora 2102) las caras de cada cuadro se miran en REVISAR_HILOS hilos y mientras ffmpeg sigue leyendo
+        # (antes: todo el video leído y después cuadro por cuadro, en uno). MEDIDO con los 420 cuadros del video de
+        # prueba: 27-28 s en un hilo, 10-12 s con 2-6, los mismos votos; y la lectura ya no se suma
+        from concurrent.futures import ThreadPoolExecutor
         try:
-            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + acel + ["-i", ruta, "-vf",
-                                "fps=1/%.4f,scale=%d:%d" % (paso, w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                               capture_output=True, timeout=1800, creationflags=rutas.SIN_VENTANA)
+            import rendimiento
+            hilos = 2 if rendimiento.liviano() else REVISAR_HILOS
         except Exception:
-            r = None
-            continue
-        if r.returncode == 0 and len(r.stdout) >= w * h * 3 * max(1, int(0.8 * min(dur / paso, REVISAR_CUADROS_MAX))):
-            break
-    if r is None:
-        return []
-    n = len(r.stdout) // (w * h * 3)
-    if n < 1:
-        return []
-    cuadros = np.frombuffer(r.stdout[:n * w * h * 3], np.uint8).reshape(n, h, w, 3)
-    votos = []                                    # (giro | None, fuerza del ganador)
-    for img in cuadros:
-        # (1.9.34) con caras DERECHAS muy claras el cuadro esta derecho: no hace falta mirar los otros 3 giros (eran
-        # 3/4 del tiempo de esta revision)
-        f0 = _fuerza(np.ascontiguousarray(img))
-        if f0 >= FUERZA_CUADRO * VENTAJA * 2:
-            votos.append((None, 0.0))
-            continue
-        f = [f0] + [_fuerza(np.ascontiguousarray(np.rot90(img, q))) for q in range(1, 4)]
-        orden = sorted(range(4), key=lambda q: -f[q])
-        if f[orden[0]] >= FUERZA_CUADRO and f[orden[0]] >= VENTAJA * max(f[orden[1]], 0.5):
-            votos.append((orden[0] * 90, f[orden[0]]))
-        else:
-            votos.append((None, 0.0))
+            hilos = REVISAR_HILOS
+        tam = w * h * 3
+        votos = None
+        with ThreadPoolExecutor(hilos, thread_name_prefix="revisar_giros") as ex:
+            for k_, (acel, filtro) in enumerate(lecturas):
+                futs = []
+                try:
+                    rc, n = _leer_en_vivo(["ffmpeg", "-hide_banner", "-loglevel", "error"] + acel + ["-i", ruta, "-vf",
+                                          filtro, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], tam,
+                                          lambda b: futs.append(ex.submit(_voto, np.frombuffer(b, np.uint8).reshape(h, w, 3))))
+                except Exception:
+                    for f_ in futs:
+                        f_.cancel()
+                    votos = None
+                    continue
+                votos = futs
+                if (rc == 0 and n >= minimo) or k_ == len(lecturas) - 1:
+                    break                            # la última forma vale con lo que dio (como antes)
+                for f_ in futs:                      # se prueba la siguiente forma: lo de esta no se mira
+                    f_.cancel()
+            if not votos:
+                return []
+            votos = [f_.result() for f_ in votos]
+        n = len(votos)
+    else:
+        for acel, filtro in lecturas:
+            try:
+                r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + acel + ["-i", ruta, "-vf",
+                                    filtro, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                   capture_output=True, timeout=1800, creationflags=rutas.SIN_VENTANA)
+            except Exception:
+                r = None
+                continue
+            if r.returncode == 0 and len(r.stdout) >= w * h * 3 * minimo:
+                break
+        if r is None:
+            return []
+        n = len(r.stdout) // (w * h * 3)
+        if n < 1:
+            return []
+        cuadros = np.frombuffer(r.stdout[:n * w * h * 3], np.uint8).reshape(n, h, w, 3)
+        votos = [_voto(img) for img in cuadros]   # (giro | None, fuerza del ganador)
     tramos, i = [], 0
     while i < n:
         g = votos[i][0]
