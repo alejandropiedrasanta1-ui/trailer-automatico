@@ -373,3 +373,6 @@ registrar(1983, "Ruido: lo medido sigue al archivo renombrado", True,
 registrar(1987, "material.json sin sangría", True,
           "el análisis se guarda sin sangría: 7,4 MB en vez de 11,5 (boda 5-dic); cada lectura 13 ms menos y cada "
           "guardado 22 ms menos.")
+registrar(1805, "El timecode confirma la hora", True,
+          "una toma con la hora «suelta» que cae entre la anterior y la siguiente de su cámara por timecode se queda con "
+          "su hora (boda 5-dic: 2 tomas del maquillaje ya no se reubican fuera de orden).")

@@ -1771,6 +1771,8 @@ def _horas_sueltas(items, fecha):
     avisos = []
     for camara, g in _grupos(fiables).items():
         malas = [i for i in g if i.get("tipo") != "foto" and suelta(i)]
+        if malas and _mejora(1805):
+            malas = _fuera_de_su_tc(malas, g)
         if not malas or len(g) - len(malas) < 3:
             continue
         for i in malas:
@@ -1778,6 +1780,51 @@ def _horas_sueltas(items, fecha):
         avisos.append("%s: %d toma(s) con una hora lejos de todo lo demás (%s): las ubiqué por lo que se ve." % (
             camara, len(malas), ", ".join(str(i.get("hora"))[11:16] for i in malas[:4])))
     return avisos
+
+
+TC_ORDEN_MIN = 0.9            # (mejora 805) parte de las tomas de la cámara cuyo orden por timecode = orden por hora
+
+
+def _tc_s(i):
+    """Segundos del timecode de una toma («HH:MM:SS:FF», o «;» en drop frame), en segundos de timecode; None sin él."""
+    tc, fps = i.get("tc"), float(i.get("fps") or 0)
+    if not tc or fps <= 0:
+        return None
+    try:
+        h, m, s, f = (int(x) for x in re.split(r"[:;.]", str(tc))[:4])
+    except ValueError:
+        return None
+    n = max(1, int(round(fps)))
+    return (((h * 60 + m) * 60 + s) * n + f) / float(n)
+
+
+def _fuera_de_su_tc(malas, g):
+    """(15-dic, mejora 805 de las 1000: el timecode como orden. VISTO en la boda del 5-dic, Sony FX30 con TC «rec
+    run»: FX30-2849 y 2850, del maquillaje, a las 13:00 y 13:02 —la toma de antes a las 12:55 y la siguiente a las
+    14:15— quedaban «sueltas» (hay pocas tomas en el maquillaje), se ubicaban por lo que se ve y la 2849 caía a las 12:09,
+    ANTES de las tomas 2847 y 2848 que se grabaron antes) Una toma de video cuya hora cae entre la de la toma anterior y la
+    de la siguiente de su cámara, ordenadas por TIMECODE, está en su sitio: el timecode y el reloj dicen lo mismo y no se
+    toca. Solo si la cámara tiene timecode que ordena (TC_ORDEN_MIN de sus tomas en el mismo orden que por hora)."""
+    con = sorted(((_tc_s(i), _dt(i), i) for i in g if _tc_s(i) is not None and _dt(i) is not None),
+                 key=lambda t: (t[0], t[1]))
+    if len(con) < 6 or len({t[0] for t in con}) < 0.9 * len(con):
+        return malas
+    ids = {id(i) for i in malas}
+    buenas = [t for t in con if id(t[2]) not in ids]
+    pares = list(zip(buenas, buenas[1:]))
+    if not pares or sum(a[1] <= b[1] for a, b in pares) < TC_ORDEN_MIN * len(pares):
+        return malas
+    quedan = []
+    for i in malas:
+        tc, h = _tc_s(i), _dt(i)
+        if tc is None or h is None:
+            quedan.append(i)
+            continue
+        antes = [t for t in buenas if t[0] < tc]
+        despues = [t for t in buenas if t[0] > tc]
+        if not (antes and despues and antes[-1][1] <= h <= despues[0][1]):
+            quedan.append(i)
+    return quedan
 
 
 def _grupos(items):
