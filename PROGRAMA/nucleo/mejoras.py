@@ -513,3 +513,8 @@ registrar(1730, "Un tamaño mínimo de letra", False,
           "los títulos del pack diminutos se agrandan hasta letra de 3,6 % del alto (x2 como mucho, MEDIDAS_PACK).")
 registrar(2105, "Halo sobre fondo claro", False,
           "con lo claro detrás del texto >= 0,58: halo oscuro de la propia letra (Text+ elemento 3) y velo al máximo.")
+registrar(1497, "Guardián del estabilizador: solo si el fondo queda más quieto", True,
+          "simula la corrección sobre los cuadros chicos y mide el temblor del fondo con flujo denso (bandas del borde); "
+          "si no baja 15 %, media fuerza o sin estabilizar (bailes llenos de gente sin fondo a la vista). Solo en lo que "
+          "se mide nuevo: lo ya guardado se usa tal cual (40 planos de 2 bodas: 3 sin estabilizar, 1 a media fuerza, "
+          "36 idénticos; +0,2 s por plano).")

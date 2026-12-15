@@ -63,6 +63,89 @@ def _con_gelatina():
         return True
 
 
+# (15-dic, mejora 1497; la revisión del 15 min de 5-dic: «082 en 13:00,8 ×7,3 y 084 en 12:21,7 ×4,8: el encuadre salta
+# y cambia de zoom en la fiesta llena de gente y luces») MEDIDO: esos dos NO empeoraban: su fondo quedó -71 % y -73 %
+# (flujo denso DIS en las bandas del borde, render contra toma). Engañó medir el render con los puntos: en 082 un cambio
+# de luz (UN par dio 86 px y 42°; sin él, -65 %) y en 084 el desenfoque de la transición del final y la mujer en primer
+# plano. Los que SÍ empeoraban el fondo (7 de 101 en ese render) eran bailes llenos de gente, sin fondo a la vista.
+# GUARDIÁN: se simula la corrección sobre los cuadros chicos y se mide el temblor del fondo con OTRO método que los
+# puntos (DIS en las bandas de arriba, izquierda y derecha, donde hay textura; la mediana de las tres): si no baja
+# GUARDA_MIN, se prueba a media fuerza; si tampoco, ese plano no se estabiliza (y no se acerca). En 27 planos de 5-dic
+# quitó 3 (079@674, 089@733, 092@790: fondo igual o peor con zoom de 1,16-1,18), dejó 082@722 a media fuerza (bajaba
+# solo 14 %) y los otros 23 idénticos; en 13 del teléfono de 14-nov (todos mejoran) no tocó ninguno. Cuesta ~0,2 s
+# por plano con el procesador (1,19x el cálculo con la lectura incluida). (Probado y NO puesto: un RANSAC propio que pesa las
+# zonas y los bordes del cuadro: la mediana solo bajó 5 % y empeoró 3 de 28.)
+GUARDA_MIN = 0.15             # lo que tiene que bajar el temblor del fondo para estabilizar con toda la fuerza
+GUARDA_PISO = 0.06            # px de la imagen chica: con menos temblor de fondo no se juzga (es ruido de la medida)
+GUARDA_CUADROS = 90           # cuadros del centro del plano que mira el guardián (~3 s; con 60 la medida es más ruidosa)
+_DIS = {}
+
+
+def _con_guardian():
+    try:
+        import mejoras
+        return mejoras.activa(1497)
+    except Exception:
+        return True
+
+
+def _mover(cuadros, cx, cy, ca, z):
+    """La corrección (cx, cy en px de la imagen chica, ca en radianes, z) sobre los cuadros, como el Transform."""
+    import cv2
+    n, h, w = cuadros.shape
+    c = np.array([(w - 1) / 2.0, (h - 1) / 2.0])
+    out = np.empty_like(cuadros)
+    for k in range(n):
+        co, si = math.cos(ca[k]) * z, math.sin(ca[k]) * z
+        R = np.array([[co, -si], [si, co]])
+        t = c + np.array([cx[k], cy[k]]) - R @ c
+        out[k] = cv2.warpAffine(cuadros[k], np.hstack([R, t[:, None]]), (w, h), flags=cv2.INTER_LINEAR,
+                                borderMode=cv2.BORDER_REPLICATE)
+    return out
+
+
+def _temblor_fondo(cuadros, fps):
+    """Temblor del FONDO con flujo denso (DIS, no los puntos): en las bandas de arriba, izquierda y derecha, la mediana
+    del flujo donde hay textura; la mediana de las tres bandas (una con gente no manda)."""
+    import cv2
+    n, h, w = cuadros.shape
+    if "d" not in _DIS:
+        _DIS["d"] = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
+    zonas = ((slice(0, h // 4), slice(0, w)), (slice(0, h), slice(0, w // 8)), (slice(0, h), slice(w - w // 8, w)))
+    mov = np.zeros((len(zonas), max(0, n - 1), 3))
+    for k in range(1, n):
+        f = _DIS["d"].calc(cuadros[k - 1], cuadros[k], None)
+        g = np.abs(cv2.Sobel(cuadros[k - 1], cv2.CV_16S, 1, 0)).astype(np.int32) + \
+            np.abs(cv2.Sobel(cuadros[k - 1], cv2.CV_16S, 0, 1))
+        for i, (sy, sx) in enumerate(zonas):
+            gg = g[sy, sx].ravel()
+            q = int(len(gg) * 0.7)
+            m = gg > np.partition(gg, q)[q]
+            if m.any():
+                mov[i, k - 1, :2] = np.median(f[sy, sx].reshape(-1, 2)[m], axis=0)
+    return float(np.median([temblor(m, fps) for m in mov]))
+
+
+def _guardian(tramo, cx, cy, ca, z, fps):
+    """(fuerza que queda: 1, 0,5 o 0; temblor del fondo antes; después)."""
+    try:
+        if len(tramo) > GUARDA_CUADROS:      # basta el centro del plano: el costo no crece con los planos largos
+            i = (len(tramo) - GUARDA_CUADROS) // 2
+            tramo, cx, cy, ca = (x[i:i + GUARDA_CUADROS] for x in (tramo, cx, cy, ca))
+        h, w = tramo.shape[1:]
+        a = _temblor_fondo(tramo, fps)
+        d = _temblor_fondo(_mover(tramo, cx, cy, ca, z), fps)
+        if a < GUARDA_PISO or d <= a * (1 - GUARDA_MIN):
+            return 1.0, a, d
+        z2 = max(1.0, zoom_para(cx * 0.5, cy * 0.5, ca * 0.5, w, h))
+        d2 = _temblor_fondo(_mover(tramo, cx * 0.5, cy * 0.5, ca * 0.5, z2), fps)
+        if d2 <= a * (1 - GUARDA_MIN / 2):
+            return 0.5, a, d2
+        return 0.0, a, min(d, d2)
+    except Exception:                    # sin OpenCV o algo raro: se deja como estaba
+        return 1.0, 0.0, 0.0
+
+
 _GPU = {"sirve": True, "fallos": 0}
 
 
@@ -447,12 +530,18 @@ def calcular(ruta, ini, dur, dur_video=None):
     except OSError:
         return _calcular(ruta, ini, dur, dur_video)
     datos = _leer_guardado()
+    guardian = _con_guardian()
+    # (mejora 1497) lo guardado antes del guardián (sin «fuerza») se usa tal cual: lo analizado no se vuelve a analizar
+    # (la persona, «por ley»); el guardián mira solo lo que se mide nuevo
     if k in datos:
-        return datos[k] or None
-    c = _calcular(ruta, ini, dur, dur_video)
-    with _candado:
-        datos[k] = c or 0
-        _guardado["sucio"] = True
+        c = datos[k] or None
+    else:
+        c = _calcular(ruta, ini, dur, dur_video)
+        with _candado:
+            datos[k] = c or 0
+            _guardado["sucio"] = True
+    if c and guardian and c.get("fuerza") == 0:
+        return None                        # el guardián vio que el fondo no queda más quieto: no se estabiliza
     return c
 
 
@@ -495,11 +584,19 @@ def _calcular(ruta, ini, dur, dur_video=None):
         cx, cy, ca = cx * f, cy * f, ca * f
         z = tope
     tramo = slice(k0, k1)
+    guarda = {}
+    if _con_guardian():                    # (mejora 1497) ¿de verdad queda más quieto el fondo?
+        f, ga, gd = _guardian(cuadros[tramo], cx[tramo], cy[tramo], ca[tramo], z, fps)
+        guarda = {"fuerza": f, "fondo": [round(ga, 3), round(gd, 3)]}
+        if f == 0.5:
+            cx, cy, ca = cx * f, cy * f, ca * f
+            z = max(1.0, zoom_para(cx[tramo], cy[tramo], ca[tramo], w, h))
+        # con fuerza 0 se guarda la corrección entera (si se apaga la mejora sirve) y calcular() no la usa
     corr_mov = np.stack([np.diff(X + cx), np.diff(Y + cy), np.diff(A + ca)], axis=1)
     gel = {}
     if res is not None and np.isfinite(res[k0:k1 - 1]).any():
         gel = {"gel": round(float(np.nanmedian(res[k0:k1 - 1])) * float(z), 3)}
-    return dict(gel, **{"t0": a + k0 / fps, "fps": fps,
+    return dict(gel, **guarda, **{"t0": a + k0 / fps, "fps": fps,
             "cx": (cx[tramo] / w).round(5).tolist(), "cy": (cy[tramo] / h).round(5).tolist(),
             "ang": np.degrees(ca[tramo]).round(4).tolist(), "zoom": round(float(z) * 1.003, 4),
             "antes": round(temblor(mov[k0:k1 - 1], fps), 3), "despues": round(temblor(corr_mov[k0:k1 - 1], fps), 3)})
