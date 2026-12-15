@@ -346,6 +346,8 @@ def _pendiente(d):
         out.add("festejada")
     if x.get("clave_12b") != _clave_12b_v(det):
         out.add("clave")
+    if x.get("clave_lazo") != (_lazo_v() if _con_lazo(x) else None):
+        out.add("lazo")                                  # (mejora 1430)
     if (x.get("emo_gente") != _emo_gente_v() or "gente" in out) and (any(x.get("emo") or ()) or x.get("emo_sin_gente")):
         out.add("emo")
     return out
@@ -1024,6 +1026,8 @@ def mirar(d, clip=True, emo=True):
                 if fuera:
                     res["clave_fuera"] = fuera
                 _marca(res, "clave_12b", _clave_12b_v(det))
+                if res["clave"] is not None:
+                    _poner_lazo(res, [t for t, _ in cuadros], hs)       # (mejora 1430)
                 pm = _suave(hs @ mom.T).mean(axis=0)
                 res["mom"] = {MOMENTOS[k][0]: round(float(pm[k]), 3) for k in range(len(MOMENTOS))}
     _emo_con_gente(res)
@@ -1110,6 +1114,65 @@ def claves_de(ts, hs, det=None, tipo=None, fuera=None):
 
 MARCA_12B = "12b"                 # [t, clave, p, "12b"]: entró por lo que vio la 12B (hoy no se pone; se quita si hay)
 FUERA_12B = "12b: ninguno"        # en clave_fuera: salió porque la 12B dijo que en esa toma no pasa
+
+# (15-dic, mejora 1430 de las 1000: «negativas sacadas de los falsos medidos») el «lazo» de CLIP marcaba a los novios
+# en el altar o SENTADOS toda la ceremonia (boda 5-dic: 260 cuadros en 15 archivos y el lazo solo se ve en 057 y 061;
+# BODA 27: 380 en 33; 14 NOV REU: 71 fotos de la misa; MAZATE: 58 sin lazo a la vista). Lo que separa es la MISMA escena
+# con y sin el lazo: (lazo a la vista - novios en el altar) en la toma. Medido por archivo (el mayor de sus cuadros
+# marcados): con lazo de verdad 0,049-0,100 (BODA 27: 073, 072, 089, 083, 084, 082, 071, 078; 5-dic: 061 0,100 y 057
+# 0,090; REU: la foto del lazo en la mesa 0,056); sin lazo a la vista <= 0,044 (5-dic 050 0,024 con 74 cuadros, BODA 27
+# 069 0,041 con 75, MAZATE <= 0,011). Una toma sin el lazo a la vista pierde sus marcas de lazo (a clave_fuera con
+# FUERA_LAZO): ya no sale «El lazo» sobre los novios sentados. No toca ninguna otra clave (aplausos, firma: igual).
+LAZO_SI = "a photo of a bride and groom with a large white rosary lasso looped around both of their shoulders"
+LAZO_NO = "a photo of a bride and groom at the altar during a wedding ceremony"
+LAZO_DIF = 0.045
+LAZO_V = 1
+FUERA_LAZO = "sin lazo a la vista"
+
+
+def _lazo_v():
+    return LAZO_V if _activa(1430) else None
+
+
+def _con_lazo(x):
+    return any(c[1] == "lazo" for c in x.get("clave") or []) or any(
+        len(c) > 3 and c[3] == FUERA_LAZO for c in x.get("clave_fuera") or [])
+
+
+def _textos_lazo():
+    if _m.get("lazo") is None:
+        r = _pedir({"textos": [LAZO_SI, LAZO_NO]})
+        if not r:
+            return None
+        _m["lazo"] = _vectores(r["emb"])
+    return _m["lazo"]
+
+
+def _poner_lazo(x, ts, hs):
+    """(mejora 1430) Deshace lo de antes (lo que salió por FUERA_LAZO vuelve) y, encendida, saca las marcas de «lazo» de
+    una toma donde el lazo no se ve en ninguno de sus cuadros marcados. Cambia x; None si CLIP falló."""
+    import numpy as np
+    vuelve = [list(c[:3]) for c in x.get("clave_fuera") or [] if len(c) > 3 and c[3] == FUERA_LAZO]
+    fu = [c for c in x.get("clave_fuera") or [] if not (len(c) > 3 and c[3] == FUERA_LAZO)]
+    cl = list(x.get("clave") or [])
+    tiene = {_llave(c) for c in cl}
+    cl += [c for c in vuelve if _llave(c) not in tiene]
+    cl.sort(key=lambda c: float(c[0]))
+    lz = [c for c in cl if c[1] == "lazo"]
+    if _lazo_v() is not None and lz and ts is not None and len(ts) and hs is not None:
+        v = _textos_lazo()
+        if v is None:
+            return None
+        tt = np.asarray(ts, dtype=np.float32)
+        filas = [int(np.argmin(np.abs(tt - float(c[0])))) for c in lz]
+        s = np.asarray(hs, dtype=np.float32)[filas] @ v.T
+        if float((s[:, 0] - s[:, 1]).max()) < LAZO_DIF:
+            fu += [list(c[:3]) + [FUERA_LAZO] for c in lz]
+            cl = [c for c in cl if c[1] != "lazo"]
+    x["clave"] = cl
+    _marca(x, "clave_fuera", fu or None)
+    _marca(x, "clave_lazo", _lazo_v() if lz or vuelve else None)
+    return x
 
 
 def _llave(c):
@@ -1248,6 +1311,8 @@ def _refestejada(tomas, log=print):
             x.update(gente=[round(float(v), 3) for v in g], gente_v=gente_v())
         if "clave" in que and _poner_12b(x, ts, hs, det, tipo) is None:
             break
+        if ("clave" in que or "lazo" in que) and _poner_lazo(x, ts, hs) is None:
+            break
         d["ia_tomas"] = _emo_con_gente(x)
         for q in que:
             cuenta[q] = cuenta.get(q, 0) + 1
@@ -1256,6 +1321,7 @@ def _refestejada(tomas, log=print):
         log("IA de las tomas: puesto al día con su huella, sin volver a mirar (%s)." % ", ".join(
             "%s en %d" % ({"festejada": "dónde salen los novios / la festejada", "gente": "la gente",
                            "clave": "los momentos clave con lo que vio la IA grande",
+                           "lazo": "el lazo solo donde se ve",
                            "emo": "la emoción sin gente"}.get(k, k), v) for k, v in sorted(cuenta.items())))
     return n + len(solo_emo)
 

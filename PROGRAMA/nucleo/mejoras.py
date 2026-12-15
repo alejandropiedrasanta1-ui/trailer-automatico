@@ -395,3 +395,9 @@ registrar(1595, "Alarma de deriva de la IA de las tomas", True,
 registrar(1976, "Las capturas de la intro, en la hora de su toma", True,
           "una captura sacada antes de corregir el reloj de su video toma la hora corregida de esa toma (boda 5-dic: 6 "
           "de 9 capturas caían en otro momento).")
+registrar(1176, "Capturas con su origen", True,
+          "cada captura de la intro guarda de qué video y qué segundo sale (CAPTURAS/.capturas_origen.json y el EXIF); "
+          "el análisis le pone la hora de hoy de ese video y solo si falta la deduce por el reloj.")
+registrar(1430, "El lazo solo donde se ve", True,
+          "CLIP compara la misma escena con y sin lazo; sin lazo a la vista la marca sale (clave_fuera). Boda 5-dic: "
+          "260 marcas en 15 tomas -> 22 en las 2 donde se ve; aplausos y firma igual.")

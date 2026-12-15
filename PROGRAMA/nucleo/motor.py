@@ -1597,6 +1597,101 @@ def capturas_intro(analisis, cuantas, log=print):
     return n
 
 
+# (15-dic, mejora 1176) De qué video y qué segundo sale cada captura, junto a ellas (y en su EXIF, ImageDescription):
+# el análisis les pone la hora de HOY de su video + ese segundo (analizar_material._capturas_a_su_toma) en vez de
+# deducirlo por el reloj. El video se reconoce por lo que no cambia al renombrarlo: su nombre original y la hora de su
+# cámara, con su duración.
+CAPTURAS_ORIGEN = ".capturas_origen.json"     # {nombre de la captura: origen}; se va con el evento, como la memoria
+
+
+def _origen_de(v, t):
+    try:
+        tam = os.path.getsize(v["ruta"])
+    except (OSError, KeyError, TypeError):
+        tam = None
+    try:
+        return {"ruta": v["ruta"], "nombre_original": v.get("nombre_original") or v.get("nombre"),
+                "hora_camara": v.get("hora_camara"), "dur": round(float(v.get("dur") or 0), 2), "tam": tam,
+                "t": round(float(t), 2)}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _origenes(carpeta, guardar=None):
+    ruta = os.path.join(carpeta, CAPTURAS_ORIGEN)
+    if guardar is None:
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                return json.load(f) or {}
+        except (OSError, ValueError):
+            return {}
+    try:
+        with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(guardar, f, ensure_ascii=False)
+        os.replace(ruta + ".tmp", ruta)
+    except OSError:
+        pass
+
+
+def _video_de_origen(o, vids):
+    """La toma de la que salió la captura, o None si no hay UNA sola que encaje."""
+    def dur_igual(v):
+        try:
+            return abs(float(v.get("dur") or 0) - float(o.get("dur") or 0)) < 0.2
+        except (TypeError, ValueError):
+            return False
+
+    def tam(v):
+        try:
+            return os.path.getsize(v["ruta"])
+        except (OSError, KeyError, TypeError):
+            return None
+    pruebas = (
+        lambda v: o.get("nombre_original") and (v.get("nombre_original") or v.get("nombre")) == o["nombre_original"] and dur_igual(v),
+        lambda v: o.get("hora_camara") and v.get("hora_camara") == o["hora_camara"] and dur_igual(v),
+        lambda v: o.get("ruta") and os.path.normcase(str(v.get("ruta") or "")) == os.path.normcase(o["ruta"]),
+        lambda v: o.get("tam") and dur_igual(v) and tam(v) == o["tam"],
+    )
+    for prueba in pruebas:
+        cuales = [v for v in vids if prueba(v)]
+        if len(cuales) == 1:
+            return cuales[0]
+    return None
+
+
+def capturas_por_origen(items, log=print):
+    """(mejora 1176) A cada captura con su origen guardado: la hora de hoy de su video + el segundo del cuadro. Devuelve
+    los id() de las capturas resueltas así (las demás, el análisis las deduce por el reloj como antes)."""
+    import datetime
+    caps = [i for i in items if i.get("tipo") == "foto" and str(i.get("camara") or "").upper() == "CAPTURA DE VIDEO"
+            and i.get("ruta")]
+    vids = [v for v in items if v.get("tipo") != "foto" and v.get("hora")]
+    if not caps or not vids:
+        return set()
+    por_carpeta, hechas, cambiadas = {}, set(), 0
+    for c in caps:
+        carpeta = os.path.dirname(c["ruta"])
+        if carpeta not in por_carpeta:
+            por_carpeta[carpeta] = _origenes(carpeta)
+        o = por_carpeta[carpeta].get(os.path.basename(c["ruta"]))
+        v = _video_de_origen(o, vids) if o else None
+        if v is None:
+            continue
+        try:
+            hora = (datetime.datetime.fromisoformat(str(v["hora"])) +
+                    datetime.timedelta(seconds=float(o["t"]))).isoformat(timespec="seconds")
+        except (TypeError, ValueError, KeyError):
+            continue
+        if hora != c.get("hora"):
+            c["hora"], c["reloj"] = hora, "corregido"
+            cambiadas += 1
+        hechas.add(id(c))
+    if cambiadas:
+        log("Capturas de la intro: %d de %d puestas en la hora de hoy de su video (guardado al sacarlas)."
+            % (cambiadas, len(caps)))
+    return hechas
+
+
 def _sacar_capturas(analisis, cuantas, log, ya, usados):
     """(1.5.7, la persona: «si no hay fotos para la intro tomas capturas del video») Cuadros nitidos de los videos (sin
     quemar, sin barrido, camara firme), uno por video, repartidos entre maquillaje, ceremonia y fiesta. Se guardan POR
@@ -1661,6 +1756,7 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
                 elegidas.append(por_momento[m].pop(0))
     hechas_rutas = []
     os.makedirs(rutas.CAPTURAS, exist_ok=True)
+    origenes = _origenes(rutas.CAPTURAS)
     hechas = 0
     previas = len([f for f in os.listdir(rutas.CAPTURAS) if f.lower().endswith(".jpg")])
     for n, (_, v, t) in enumerate(sorted(elegidas, key=lambda c: (str(c[1]["hora"]), c[2])), previas + 1):
@@ -1671,6 +1767,9 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
         if r.returncode != 0 or not os.path.exists(salida):
             log("Aviso: no pude sacar la captura de %s" % v["nombre"])
             continue
+        origen = _origen_de(v, t)
+        if origen:
+            origenes[os.path.basename(salida)] = origen
         try:                                   # la hora del cuadro en EXIF: cae en su momento al analizarla
             from PIL import Image
             hora = datetime.datetime.fromisoformat(str(v["hora"])) + datetime.timedelta(seconds=t)
@@ -1679,6 +1778,8 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
                 ex = Image.Exif()
                 ex[306] = hora.strftime("%Y:%m:%d %H:%M:%S")
                 ex[271] = "CAPTURA DE VIDEO"
+                if origen:                     # (mejora 1176) de qué video y qué segundo, también dentro de la captura
+                    ex[270] = "ORIGEN " + json.dumps(origen, ensure_ascii=True)
                 im.save(salida, quality=95, exif=ex)
             os.utime(salida, (hora.timestamp(), hora.timestamp()))
         except Exception as ex:
@@ -1686,6 +1787,8 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
         hechas += 1
         hechas_rutas.append((salida, v))
         usados.append(_clave_video(v))
+    if origenes:
+        _origenes(rutas.CAPTURAS, origenes)
     hechas -= _quedarse_con_las_mejores(hechas_rutas, cuantas, log)
     log("Sin fotos JPG suficientes para la intro: %d capturas de los videos (por dentro, en %s)" % (hechas, rutas.CAPTURAS))
     return hechas

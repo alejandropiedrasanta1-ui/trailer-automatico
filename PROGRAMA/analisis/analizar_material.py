@@ -1797,8 +1797,15 @@ def _capturas_a_su_toma(items, log=print):
     nombre, toman la hora de hoy de esa toma (+ el mismo segundo). Nada se lee de nuevo."""
     if not _mejora(1976):
         return 0
+    hechas = set()
+    if _mejora(1176):            # (mejora 1176) primero lo que motor guardó al sacarla: de qué video y qué segundo
+        try:
+            import motor
+            hechas = motor.capturas_por_origen(items, log)
+        except Exception:
+            hechas = set()
     caps = [i for i in items if i.get("tipo") == "foto" and str(i.get("camara") or "").upper() == CAPTURA_CAMARA
-            and i.get("hora_camara")]
+            and i.get("hora_camara") and id(i) not in hechas]
     vids = [v for v in items if v.get("tipo") != "foto" and v.get("hora") and v.get("hora_camara")
             and float(v.get("dur") or 0) > 0]
     if not caps or not vids:
