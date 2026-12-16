@@ -1680,6 +1680,37 @@ def app():
             self.setCursor(self.CURSORES[bordes])
             self.setAttribute(Qt.WA_NoSystemBackground, True)
             self.setStyleSheet("background: transparent; border: none;")
+            # (15-dic, mejora 1177) la esquina de abajo a la derecha se deja ver: con el ratón encima, tres rayitas de
+            # agarre se funden (120 ms) y se van al salir; quieta no pinta nada (como antes)
+            self._agarre = bordes == (Qt.RightEdge | Qt.BottomEdge) and _mejora(1177)
+            self._alfa = 0.0
+            if self._agarre:
+                self._anim = QVariantAnimation(self, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+                self._anim.valueChanged.connect(self._poner_alfa)
+
+        def _poner_alfa(self, v):
+            self._alfa = float(v)
+            self.update()
+
+        def _fundir(self, hasta, ms):
+            if not self._agarre:
+                return
+            self._anim.stop()
+            if piezas.quieto():
+                self._poner_alfa(hasta)
+                return
+            self._anim.setDuration(ms)
+            self._anim.setStartValue(self._alfa)
+            self._anim.setEndValue(float(hasta))
+            self._anim.start()
+
+        def enterEvent(self, e):
+            self._fundir(1.0, 120)
+            super().enterEvent(e)
+
+        def leaveEvent(self, e):
+            self._fundir(0.0, 220)
+            super().leaveEvent(e)
 
         def colocar(self, grueso, maximizada):
             v = self.parentWidget()
@@ -1701,7 +1732,15 @@ def app():
             self.raise_()
 
         def paintEvent(self, e):
-            pass
+            if not self._agarre or self._alfa <= 0.01:
+                return
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            w, h = float(self.width()), float(self.height())
+            p.setPen(QPen(QColor(255, 255, 255, int(150 * self._alfa)), 1.4, Qt.SolidLine, Qt.RoundCap))
+            for k in (0.30, 0.55, 0.80):                 # tres rayitas en diagonal, de la esquina hacia dentro
+                d = w * k
+                p.drawLine(QPointF(w - 2.5, h - 2.5 - d), QPointF(w - 2.5 - d, h - 2.5))
 
         def mousePressEvent(self, e):
             h = self.window().windowHandle()
@@ -1745,7 +1784,8 @@ def app():
             # --- barra superior (1.6.0: el icono, el nombre y una pastilla de estado en vez de la franja de avisos)
             barra = QHBoxLayout()
             barra.setSpacing(piezas.px(26))
-            self.b_logo = QPushButton(objectName="logo")      # un clic: el menu con lo que no esta en el diseño
+            # un clic: el menu con lo que no esta en el diseño. (15-dic, mejora 1042) responde al ratón: se aclara y se hunde
+            self.b_logo = (piezas.BotonLogo if _mejora(1042) else QPushButton)(objectName="logo")
             self.b_logo.setIcon(icono_app())
             self.b_logo.setIconSize(QSize(piezas.px(72), piezas.px(72)))
             self.b_logo.setCursor(Qt.PointingHandCursor)
@@ -2207,6 +2247,8 @@ def app():
                 f1.addWidget(self.barra_qml.widget, 1)
                 self.dock.setStyleSheet("QFrame#dock { background: transparent; border: none; }")
                 self._pintar_evento()
+                if _mejora(1036):                    # (15-dic) el lápiz invita una vez, ya entrada la barra
+                    QTimer.singleShot(900, lambda: self.paginas.currentIndex() == 0 and self.barra_qml.invitar())
                 _tiempo("barra QML: puesta")
                 # (15-dic, mejora 1013) siempre, no solo con TRAILER_TIEMPOS: si una versión abre más lento, se ve en el
                 # registro de la persona (desde que arranca Python hasta la barra del Inicio a la vista)
@@ -3664,6 +3706,7 @@ def app():
                     b.setVisible(clave in hay)
                 self.plan_v.editable = self.trabajo is None
                 self.plan_v.poner(res)
+                self._ayuda_plan_a_la_vista()
                 actual = next((n for n, (c, _) in enumerate(self.VERS_PLAN) if c == self.plan_v.clave), 0)
                 self.seg_plan.poner(actual)
             qt_kit.correr_en_hilo(self, calcular, listo, baja=True)
@@ -4128,9 +4171,18 @@ def app():
                              "el programa.")
             fila_a.addWidget(ayuda, 1)
             go.addLayout(fila_a)
+            self._ayuda_plan = (ic2, ayuda)
+            self._ayuda_plan_a_la_vista()
             v.addWidget(org, 1)
             self.analisis = None
             return w
+
+        def _ayuda_plan_a_la_vista(self):
+            """(15-dic, mejora 2206, VISTO en las capturas: «Clic en una toma para quitarla…» salía debajo del aviso
+            «Cuando el material esté analizado…», sin ninguna toma que tocar) la ayuda solo con tomas en el plan."""
+            hay = bool((self.plan_v.datos or {}).get("versiones")) or not _mejora(2206)
+            for x in getattr(self, "_ayuda_plan", ()):
+                x.setVisible(hay)
 
         # ============================================================== organizacion (analisis del material)
         def _cargar_organizacion(self):
@@ -5780,6 +5832,8 @@ def app():
             if i == self.paginas.currentIndex():
                 return
             piezas.tocar_uso()                       # (1.9.12) cambiar de pagina es uso: sus adornos se ven al entrar
+            if i == 0 and _mejora(1036) and getattr(self, "barra_qml", None) is not None:
+                QTimer.singleShot(260, self.barra_qml.invitar)   # (mejora 1036) al volver al Inicio, el lápiz invita
             if i in (3, 4, 5) and i not in (getattr(self, "paginas_qml", None) or {}):
                 self._pagina_a_qml(i)                # (29-nov) clic antes de que le tocara su turno al abrir: ya
             QTimer.singleShot(0, self._ajustar_angosta)

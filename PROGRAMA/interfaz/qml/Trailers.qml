@@ -170,6 +170,7 @@ Item {
     // mientras el programa las prepara—: abajo decía «Subir plantilla de tráiler» y arriba no había pantalla, solo negro)
     // sin ninguna, el carrusel muestra la pantalla de subir (la del +), la misma que va al final cuando hay plantillas
     readonly property bool _p2205: typeof pulido !== "undefined" && !!pulido.m2205
+    readonly property bool _p1156: typeof pulido !== "undefined" && !!pulido.m1156
     readonly property var claves: d.solo_auto ? (miniaturas.length || !_p2205 ? miniaturas : ["+t"]) : miniaturas.concat(["+t", "+l"])
     readonly property int indice: Math.max(0, claves.indexOf(focoVivo))
     property real pos: 0
@@ -367,7 +368,11 @@ Item {
                     opacity: Math.min(1, 0.34 + 0.66 * pt.w + 0.3 * pt.enc)
                     Rectangle { anchors.centerIn: parent; width: parent.width; height: Math.max(2, raiz.px(4)); radius: height / 2; color: "white" }
                     Rectangle { anchors.centerIn: parent; height: parent.height; width: Math.max(2, raiz.px(4)); radius: width / 2; color: "white" } }
-                MouseArea { id: zonaPt; anchors.fill: parent; anchors.margins: -raiz.px(6); hoverEnabled: true
+                // (15-dic, mejora 1156) zona de clic de 24 px como mínimo (a escala 0,42 el punto quedaba en ~11 px):
+                // alta 24 y ancha hasta llenar el hueco con la vecina, sin pisarla
+                MouseArea { id: zonaPt; anchors.centerIn: parent; hoverEnabled: true
+                    width: raiz._p1156 ? Math.max(parent.width + 2 * raiz.px(6), Math.min(24, parent.width + puntos.spacing)) : parent.width + 2 * raiz.px(6)
+                    height: raiz._p1156 ? Math.max(parent.height + 2 * raiz.px(6), 24) : parent.height + 2 * raiz.px(6)
                     cursorShape: Qt.PointingHandCursor; onClicked: raiz.foco = modelData }
             }
         }

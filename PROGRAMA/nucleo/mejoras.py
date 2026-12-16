@@ -518,3 +518,26 @@ registrar(1497, "Guardián del estabilizador: solo si el fondo queda más quieto
           "si no baja 15 %, media fuerza o sin estabilizar (bailes llenos de gente sin fondo a la vista). Solo en lo que "
           "se mide nuevo: lo ya guardado se usa tal cual (40 planos de 2 bodas: 3 sin estabilizar, 1 a media fuerza, "
           "36 idénticos; +0,2 s por plano).")
+registrar(2106, "DaVinci que se cierra solo a mitad del render", True,
+          "durante el render se mira que Resolve.exe siga vivo antes de cada llamada a la API; si se cerró solo (16-dic: "
+          "RawFlow/Retouch4me llenó la tarjeta) se dice quién la ocupaba, se espera hasta 10 min a que haya sitio (sin "
+          "cerrar nada ajeno), se abre DaVinci con el proyecto y se renderiza solo lo que faltaba; 2 veces como mucho, "
+          "luego un mensaje con qué hacer (renderizar._Pulso, _tras_caida).")
+registrar(2206, "Ayuda del plan solo con tomas", True,
+          "en Material, «Clic en una toma…» solo sale si el plan ya tiene tomas.")
+registrar(2207, "Pestaña escondida sin píldora", True,
+          "en Material/Textos la píldora de las pestañas se apaga en su sitio y al volver aparece sin deslizarse.")
+registrar(1128, "Velo de los popups neutro", True,
+          "el velo de piezas.Popup pasa del verdoso al negro al 62 %, como Popup.qml.")
+registrar(1030, "Título que respira", True,
+          "el oro del título y el rombo de los adornos se encienden en su sitio, sin la luz que cruza.")
+registrar(1036, "El lápiz invita una vez", True,
+          "con «Pon el nombre», al entrar al Inicio el lápiz gira 8° y vuelve, una sola vez.")
+registrar(1105, "Gesto del icono al encender", True,
+          "en Ajustes, al encender una ficha su icono crece y vuelve; algunos además giran un poco.")
+registrar(1042, "Logo que responde", True,
+          "el logo de arriba se aclara con el ratón encima y se hunde un poco al apretarlo (piezas.BotonLogo).")
+registrar(1156, "Puntos con 24 px de clic", True,
+          "los puntos del carrusel de Tráilers tienen una zona de clic de 24 px como mínimo.")
+registrar(1177, "Esquina de estirar visible", True,
+          "con el ratón encima, la esquina de abajo a la derecha muestra tres rayitas de agarre.")

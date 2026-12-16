@@ -881,6 +881,14 @@ def _mejora(n):
         return True
 
 
+def _color_velo(a=1.0):
+    """(15-dic, mejora 1128) El velo de los popups de widgets, del negro neutro de hoy (el mismo de Popup.qml: negro al
+    62 %); antes era el verdoso de la época vieja, (2, 10, 12) al 65 %."""
+    if _mejora(1128):
+        return QColor(0, 0, 0, int(158 * a))
+    return QColor(2, 10, 12, int(165 * a))
+
+
 def ms_hasta_luz(desde, hasta):
     """(15-dic, mejora 1191, MEDIDO con medir_fluidez.py y TRAILER_MEDIR_DESPERTARES=1: Titulo y los dos Adorno
     despertaban la ventana 185 veces por segundo en el Inicio, aunque solo pintan mientras pasa la luz, 2,2 s de cada 6)
@@ -1009,7 +1017,11 @@ class Titulo(QWidget):
                 g.setColorAt(1.0, QColor("#B98935"))
                 p.fillPath(camino, g)
                 u = (fase - self.LUZ[0]) / (self.LUZ[1] - self.LUZ[0])
-                if 0.0 < u < 1.0 and not quieto():   # la luz que cruza el oro, en diagonal
+                if 0.0 < u < 1.0 and not quieto() and _mejora(1030):
+                    # (15-dic, mejora 1030, la persona: «no me gusta ese barrido de luz») el oro RESPIRA en su sitio: se
+                    # aclara parejo y vuelve (sin nada que lo cruce)
+                    p.fillPath(camino, QColor(255, 244, 214, int(105 * math.sin(math.pi * _suave(u)))))
+                elif 0.0 < u < 1.0 and not quieto():   # la luz que cruza el oro, en diagonal
                     u = _suave(u)
                     bw = caja.height() * 0.55
                     xc = caja.left() - bw + (caja.width() + 2 * bw) * u
@@ -1091,6 +1103,16 @@ class Adorno(QWidget):
         if not 0.0 < u < 1.0 or quieto():
             return
         p.setCompositionMode(QPainter.CompositionMode_Plus)
+        if _mejora(1030):
+            # (15-dic, mejora 1030) sin luz que corra por la línea: el rombo se enciende suave en su sitio y se apaga
+            k = math.sin(math.pi * _suave(u))
+            halo = QRadialGradient(QPointF(x, y), px(22))
+            halo.setColorAt(0.0, QColor(255, 236, 190, int(200 * k)))
+            halo.setColorAt(0.35, QColor(240, 190, 90, int(90 * k)))
+            halo.setColorAt(1.0, QColor(240, 190, 90, 0))
+            p.setBrush(halo)
+            p.drawEllipse(QPointF(x, y), px(22), px(22))
+            return
         lx = w * u                                       # la luz que corre por la linea
         luz = QRadialGradient(QPointF(lx, y), px(26))
         luz.setColorAt(0.0, QColor(255, 236, 190, 230))
@@ -1280,7 +1302,7 @@ class Popup(QWidget):
                                 Qt.SmoothTransformation)
             fondo = chica.scaled(foto.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
             p = QPainter(fondo)                     # (1.9.0) el velo oscuro ya puesto (antes, en cada cuadro)
-            p.fillRect(fondo.rect(), QColor(2, 10, 12, 165))
+            p.fillRect(fondo.rect(), _color_velo())
             p.end()
             self._foto, self._fondo = foto, fondo
             # (1.9.0, medido: abierto se repintaba 70-116 veces por segundo con todo lo de abajo) pinta su rectangulo
@@ -1495,7 +1517,7 @@ class Popup(QWidget):
             p.drawPixmap(QRectF(r), self._fondo, fuente)
             p.setOpacity(1.0)
         else:
-            p.fillRect(r, QColor(2, 10, 12, int(165 * a)))
+            p.fillRect(r, _color_velo(a))
         g = QRectF(self.tarjeta.geometry()).translated(0, self._dy())
         # el resplandor dorado alrededor de la tarjeta, que respira. Lo de dentro de la tarjeta lo tapa ella: el aro
         # del emblema y los botones (60 por segundo) no lo vuelven a dibujar (6 trazos gruesos: ~1,7 ms)
@@ -3004,6 +3026,63 @@ class VistaTitulo(QWidget):
 
 
 # ---------------------------------------------------------------------------------------------------------------- (1.7.8)
+class BotonLogo(QPushButton):
+    """(15-dic, mejora 1042) El logo de arriba como botón que responde: con el ratón encima se aclara (180 ms) y al
+    apretarlo se hunde a 0,97; pintado en su rectángulo (el mismo tamaño y QSS que el QPushButton de antes; quieto se
+    ve igual). Con «quieto», los cambios van de golpe."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._enc = 0.0
+        self._apr = 0.0
+        self._a_enc = QVariantAnimation(self, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        self._a_enc.valueChanged.connect(lambda v: self._poner("_enc", v))
+        self._a_apr = QVariantAnimation(self, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        self._a_apr.valueChanged.connect(lambda v: self._poner("_apr", v))
+        self.pressed.connect(lambda: self._ir(self._a_apr, "_apr", 1.0, 90))
+        self.released.connect(lambda: self._ir(self._a_apr, "_apr", 0.0, 220))
+        self.clicked.connect(lambda: self._ir(self._a_enc, "_enc", 0.0, 200))   # abre el menú: deja de estar encima
+
+    def _poner(self, nombre, v):
+        setattr(self, nombre, float(v))
+        self.update()
+
+    def _ir(self, anim, nombre, hasta, ms):
+        anim.stop()
+        if quieto() or not self.isVisible():
+            self._poner(nombre, hasta)
+            return
+        anim.setDuration(ms)
+        anim.setStartValue(getattr(self, nombre))
+        anim.setEndValue(float(hasta))
+        anim.start()
+
+    def enterEvent(self, e):
+        self._ir(self._a_enc, "_enc", 1.0, 180)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._ir(self._a_enc, "_enc", 0.0, 260)
+        super().leaveEvent(e)
+
+    def paintEvent(self, _):
+        lado = self.iconSize()
+        dpr = self.devicePixelRatioF()
+        pm = self.icon().pixmap(QSize(max(1, int(lado.width() * dpr)), max(1, int(lado.height() * dpr))))
+        if pm.isNull():
+            return
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        k = 1.0 - 0.03 * self._apr
+        w, h = lado.width() * k, lado.height() * k
+        r = QRectF((self.width() - w) / 2.0, (self.height() - h) / 2.0, w, h)
+        p.drawPixmap(r, pm, QRectF(pm.rect()))
+        if self._enc > 0.01:                         # se aclara: el mismo logo sumado encima, tenue
+            p.setCompositionMode(QPainter.CompositionMode_Plus)
+            p.setOpacity(0.25 * self._enc)
+            p.drawPixmap(r, pm, QRectF(pm.rect()))
+
+
 class GotaPestanas(QWidget):
     """(1.7.8, la persona: «pule más la interfaz y las animaciones») La gota de VIDRIO verde de la pestaña activa: va
     DETRAS de las pestañas (que la pintan transparente al estar marcadas) y se DESLIZA de una a otra en 280 ms, como el
@@ -3020,6 +3099,10 @@ class GotaPestanas(QWidget):
         self._anim.finished.connect(self._llego)
         grupo.buttonToggled.connect(lambda b, si: si and self.ir_a(b))
         self._destino = None
+        # (15-dic, mejora 2207) cuánto se ve la gota: se apaga en una pestaña escondida (Material, Textos)
+        self._alfa = 1.0
+        self._anim_alfa = QVariantAnimation(self, duration=180, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        self._anim_alfa.valueChanged.connect(self._poner_alfa)
         # (1.8.9) esto estaba por error dentro de _llego: ahi «barra» no existe y cada pestaña nueva dejaba un error
         # en el registro (y un tiron al escribirlo) sin seguir a la barra cuando cambiaba de tamaño
         barra.installEventFilter(self)
@@ -3049,9 +3132,39 @@ class GotaPestanas(QWidget):
         if self._anim.state() != QVariantAnimation.State.Running:
             self.ir_a(self._grupo.checkedButton(), animar=False)
 
+    def _poner_alfa(self, v):
+        self._alfa = float(v)
+        self.update()
+
+    def _fundir(self, hasta):
+        """(mejora 2207) la gota se apaga o se enciende en su sitio (180 ms; con «quieto», de golpe)."""
+        if abs(self._alfa - hasta) < 0.01 and self._anim_alfa.state() != QVariantAnimation.State.Running:
+            return
+        self._anim_alfa.stop()
+        if quieto() or not self.isVisible():
+            self._poner_alfa(hasta)
+            return
+        self._anim_alfa.setStartValue(self._alfa)
+        self._anim_alfa.setEndValue(float(hasta))
+        self._anim_alfa.start()
+
     def ir_a(self, boton, animar=True, _intento=0):
         if boton is None:
             return
+        # (15-dic, mejora 2207, VISTO en las capturas: en Material —una pestaña escondida— la gota blanca se quedaba en
+        # «Vertical» con su letra ya gris: parecía que se estaba en Vertical) en una pestaña escondida la gota se apaga
+        # en su sitio; al volver a una de las cuatro aparece ya en ella (sin viajar desde la de antes)
+        if _mejora(2207):
+            if boton.isHidden():
+                self._anim.stop()
+                for b in self._grupo.buttons():
+                    self._marcar(b, False)
+                self._destino = None
+                self._fundir(0.0)
+                return
+            if self._alfa < 0.99 and boton.isVisible():
+                animar = False
+                self._fundir(1.0)
         if not boton.isVisible():
             # (1.7.9) al abrir, las pestañas aun no se ven: se reintenta (antes se quedaba arriba a la izquierda,
             # tapando «Inicio», hasta el primer cambio de pestaña)
@@ -3088,8 +3201,11 @@ class GotaPestanas(QWidget):
         return False
 
     def paintEvent(self, _):
+        if self._alfa <= 0.005:
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(self._alfa)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         radio = r.height() / 2.0
         camino = QPainterPath()

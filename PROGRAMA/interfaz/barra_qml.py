@@ -35,7 +35,9 @@ def _mejora(n):
 # «m1031»/«m1034» (BarraInicio), «m1088» (Ajustes), «m1113» (Popup). Cada una se apaga con TRAILER_MEJORA_<n>=0.
 # Segunda tanda: «m2202» (ayuda en dos líneas) y «m2203» (iconos sin repetir) en Ajustes, «m2204» (BarraInicio sin
 # re-acomodar la fila mientras se abre «Empezar»), «m2205» (Tráilers sin plantillas: la pantalla de subir)
-PULIDO_QML = (1031, 1034, 1088, 1102, 1113, 2202, 2203, 2204, 2205)
+# Tercera tanda: «m1036» (el lápiz invita una vez), «m1105» (el icono de una ficha hace su gesto al encenderla),
+# «m1156» (zonas de clic de 24 px como mínimo)
+PULIDO_QML = (1031, 1034, 1036, 1088, 1102, 1105, 1113, 1156, 2202, 2203, 2204, 2205)
 
 
 def pulido():
@@ -240,6 +242,13 @@ class BarraQML:
     def poner_nombre(self, texto, ayuda=""):
         self.raiz.setProperty("nombre", texto)
         self.widget.setToolTip(ayuda)
+
+    def invitar(self):
+        """(15-dic, mejora 1036) Al entrar al Inicio con «Pon el nombre»: el lápiz gira 8° y vuelve, UNA vez."""
+        try:
+            self.raiz.setProperty("invitarN", int(self.raiz.property("invitarN") or 0) + 1)
+        except Exception:
+            pass
 
     def poner_empezar(self, si):
         """(1.9.32) En la sala de espera la barra lleva «Empezar» (propuesta 3, «Fichas con su cuenta»)."""

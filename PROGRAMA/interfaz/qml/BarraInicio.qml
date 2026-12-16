@@ -33,6 +33,9 @@ Item {
     // (15-dic, «pule más las animaciones y la interfaz») mejoras 1031 (el nombre cruza) y 1034 («Empezar» nace en su sitio)
     readonly property bool _p31: typeof pulido !== "undefined" && !!pulido.m1031
     readonly property bool _p34: typeof pulido !== "undefined" && !!pulido.m1034
+    readonly property bool _p1036: typeof pulido !== "undefined" && !!pulido.m1036
+    property int invitarN: 0        // (mejora 1036) barra_qml.invitar() lo sube al entrar al Inicio
+    onInvitarNChanged: if (_p1036 && !_quieto && activa && zonaNombre.invita) { invitaL.restart() }
 
     // entra subiendo y aclarandose
     opacity: 0
@@ -68,8 +71,15 @@ Item {
             spacing: raiz.tam * 0.7
             scale: zN.pressed ? 0.97 : 1
             Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Image { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.8; height: width
-                source: "image://icono/lapiz/E2B04F/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
+            Image { id: lapiz; anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.8; height: width
+                source: "image://icono/lapiz/E2B04F/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true
+                // (15-dic, mejora 1036) con «Pon el nombre», al entrar al Inicio el lápiz gira 8° y vuelve UNA vez (dice
+                // «escribe aquí» sin bucles); con «quieto» o con nombre, nada
+                transformOrigin: Item.BottomLeft
+                SequentialAnimation { id: invitaL
+                    NumberAnimation { target: lapiz; property: "rotation"; to: -8; duration: 170; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: lapiz; property: "rotation"; to: 0; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.4 } }
+            }
             Text {
                 id: tNombre
                 anchors.verticalCenter: parent.verticalCenter

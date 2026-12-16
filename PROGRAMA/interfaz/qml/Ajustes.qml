@@ -98,6 +98,9 @@ Item {
     // (15-dic, mejora 2202) la ayuda de una ficha que no cabe en una línea va en dos (antes se cortaba con «…»:
     // «Claude Code u otro programa le …», «Google, Photoshop, Spotify y otr…»)
     readonly property bool p2202: typeof pulido !== "undefined" && !!pulido.m2202
+    // (15-dic, mejora 1105) el gesto del icono al encender su ficha: cuánto gira cada uno (los demás solo crecen y vuelven)
+    readonly property bool p1105: typeof pulido !== "undefined" && !!pulido.m1105
+    function giroIcono(clave) { return ({ "flujo": 60, "quieto": 30, "super": 45, "nitidez": 20 })[clave] || 0 }
     function textoAyuda(m) {
         if (m.clave === "4k") return m.si ? "3840 × 2160 a 80 Mbps" : "Hoy: 1080p H.265 a 25 Mbps"
         if (ayudaSi[m.clave]) return m.si ? ayudaSi[m.clave] : ayudaNo[m.clave]
@@ -287,17 +290,29 @@ Item {
         Entrada { objetivo: f; retraso: f.retraso }
         // toda la ficha cambia el interruptor
         MouseArea { id: zonaF; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: { sw.v = !sw.v; raiz.accion("interruptor", { "clave": f.dato.clave, "si": sw.v }) } }
+            onClicked: { sw.v = !sw.v; f.gesto(sw.v); raiz.accion("interruptor", { "clave": f.dato.clave, "si": sw.v }) } }
         Rectangle {
             id: caja
             x: px(22); anchors.verticalCenter: parent.verticalCenter
             width: px(58); height: width; radius: px(16)
             color: f.encendida ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
             Behavior on color { ColorAnimation { duration: 220 } }
-            Image { anchors.centerIn: parent; width: px(32); height: width
+            Image { id: icoF; anchors.centerIn: parent; width: px(32); height: width
                 source: "image://icono/" + raiz.iconoDe(f.dato.clave) + "/" + (f.encendida ? "FFFFFF" : "9DB0B6") + "/" + width
-                sourceSize: Qt.size(width * 4, height * 4) }
+                sourceSize: Qt.size(width * 4, height * 4)
+                // (15-dic, mejora 1105) al ENCENDER la ficha con un clic, su icono hace un gesto UNA vez: crece un poco y
+                // vuelve con resorte; los que giran (flujo, reloj, chip, brillo) además giran un poco. Nunca en bucle;
+                // con «quieto» o al llegar datos de Python, nada
+                SequentialAnimation { id: gestoF
+                    ParallelAnimation {
+                        NumberAnimation { target: icoF; property: "scale"; to: 1.22; duration: 150; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: icoF; property: "rotation"; to: raiz.giroIcono(f.dato.clave); duration: 360; easing.type: Easing.OutCubic } }
+                    ParallelAnimation {
+                        NumberAnimation { target: icoF; property: "scale"; to: 1; duration: 360; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
+                        NumberAnimation { target: icoF; property: "rotation"; to: 0; duration: 380; easing.type: Easing.OutCubic } } }
+            }
         }
+        function gesto(si) { if (si && raiz.p1105 && !(typeof quieto !== "undefined" && quieto)) gestoF.restart() }
         Column {
             x: caja.x + caja.width + px(16); anchors.verticalCenter: parent.verticalCenter
             width: sw.x - x - px(16)
@@ -336,7 +351,7 @@ Item {
             id: sw
             anchors.right: parent.right; anchors.rightMargin: px(24); anchors.verticalCenter: parent.verticalCenter
             escala: raiz.escala * 0.82; si: !!f.dato.si
-            onCambiado: (si) => raiz.accion("interruptor", { "clave": f.dato.clave, "si": si })
+            onCambiado: (si) => { f.gesto(si); raiz.accion("interruptor", { "clave": f.dato.clave, "si": si }) }
         }
     }
 
