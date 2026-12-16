@@ -13,6 +13,8 @@ Como, sin perder nada:
     no se cierra en ESPERA_S se queda y se dice en el registro. (2-dic) Salvo DxO y Retouch4me (_FORZABLES): la persona
     pidió que se cierren por completo (DxO PureRAW vive en la bandeja y no hace caso a la X).
   - Estado «liberar_auto» (por defecto si). TRAILER_LIBERAR=0 lo apaga.
+  - (16-dic) Mientras RawFlow procesa un evento (marca %APPDATA%\\RawFlow\\evento_en_marcha.json con su pid vivo:
+    evento_rawflow) NO se cierra nada de su lista «no_cerrar» ni de las carpetas de DxO y Retouch4me: son sus pasos.
 Solo Windows (en la Mac no hace nada).
 """
 import os
@@ -45,6 +47,101 @@ NUNCA = ("resolve.exe", "explorer.exe", "ollama", "llama-server", "trailerautoma
 ESPERA_S = 10.0
 
 
+# ---- (16-dic) RAWFLOW: no cortarle un evento ------------------------------------------------------------------------
+# VISTO el 16-dic a las 02:37: el Tráiler 1.9.117 se abrió y a los 5 s «Cerrados del todo para ir más rápido: DxO, DxO
+# PureRAW (2 procesos)»: cortó a DxO a mitad del paso 2 de un evento real de RawFlow (272 de 423 fotos). RawFlow (5.25)
+# deja, mientras procesa, %APPDATA%\RawFlow\evento_en_marcha.json: {"pid", "evento", "carpeta", "desde", "no_cerrar":
+# [exe, ..., "Retouch4me*" (el * es comienzo)], "que_es"}; solo vale si ese pid (el de RawFlow) sigue vivo y la borra al
+# terminar. Con evento, nada de esa lista ni de las carpetas de DxO/Retouch4me (CARPETAS_FUERA) se cierra.
+NO_CERRAR_RAWFLOW = ("PureRAWv6.exe", "PureRAWv6_saver.exe", "ImagenAI.exe", "Adobe Bridge.exe", "Luminar Neo.exe",
+                     "CineSlide.exe", "JPEGmini Pro.exe", "Retouch4me*")     # por si la marca no trae la lista
+_avisado_rawflow = set()
+
+
+def marca_rawflow():
+    """Ruta de la marca de RawFlow (%APPDATA%\\RawFlow\\evento_en_marcha.json)."""
+    base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+    return os.path.join(base, "RawFlow", "evento_en_marcha.json")
+
+
+def _pid_vivo(pid):
+    """¿Sigue vivo ese proceso? (psutil si está; si no, OpenProcess + GetExitCodeProcess.)"""
+    pid = int(pid)
+    if pid <= 0:
+        return False
+    try:
+        import psutil
+        return bool(psutil.pid_exists(pid))
+    except ImportError:
+        pass
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k32.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ctypes.get_last_error() == 5              # sin permiso (RawFlow como administrador): existe
+    try:
+        codigo = wintypes.DWORD()
+        return bool(k32.GetExitCodeProcess(h, ctypes.byref(codigo))) and codigo.value == 259   # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(h)
+
+
+def evento_rawflow(ruta=None):
+    """El evento que RawFlow está procesando ahora ({"evento", "pid", "no_cerrar": [en minúsculas], ...}) o None: sin
+    marca, con el pid de RawFlow muerto (se cayó) o con cualquier error."""
+    try:
+        import json
+        with open(ruta or marca_rawflow(), encoding="utf-8-sig") as f:
+            d = json.load(f)
+        if not isinstance(d, dict) or not _pid_vivo(d.get("pid")):
+            return None
+        lista = d.get("no_cerrar")
+        if not isinstance(lista, list) or not lista:
+            lista = list(NO_CERRAR_RAWFLOW)
+        d["no_cerrar"] = [str(x).strip().lower() for x in lista if str(x).strip()]
+        d["evento"] = str(d.get("evento") or "un evento")
+        return d
+    except Exception:
+        return None
+
+
+def _de_rawflow(ev, exe, pid=None, ruta=None):
+    """¿Ese proceso es de RawFlow (no se cierra)? Por el nombre del .exe (no_cerrar; «x*» = empieza por x) o por estar
+    en la carpeta de DxO o Retouch4me."""
+    if not ev:
+        return False
+    exe = (exe or "").lower()
+    for n in ev.get("no_cerrar") or ():
+        if (exe.startswith(n[:-1]) if n.endswith("*") else exe == n):
+            return True
+    if ruta is None and pid:
+        try:
+            ruta = _ruta_exe(pid)
+        except Exception:
+            ruta = ""
+    return any(clave in (ruta or "") for clave, _ in CARPETAS_FUERA)
+
+
+def _avisar_rawflow(ev, log):
+    """Lo dice una vez por evento en el registro."""
+    if ev and log and ev["evento"] not in _avisado_rawflow:
+        _avisado_rawflow.add(ev["evento"])
+        log("RawFlow está procesando «%s»: no cierro DxO ni Retouch4me." % ev["evento"])
+
+
 def activo(clave="liberar_auto"):
     """Ajustes > Rendimiento: liberar_auto (pesados al armar). (DxO y Retouch4me, _dxo_activo, y la prioridad alta:
     siempre, sin interruptor desde el 2-dic.)"""
@@ -57,10 +154,13 @@ def activo(clave="liberar_auto"):
         return True
 
 
-def pesados():
-    """{nombre para la persona: {"pids": [...], "mb": RAM total}} de los programas de PESADOS abiertos."""
+def pesados(ev=False):
+    """{nombre para la persona: {"pids": [...], "mb": RAM total}} de los programas de PESADOS abiertos. (16-dic) Sin
+    los de RawFlow mientras procesa un evento (ev: el de evento_rawflow; False = leerlo ahora)."""
     if os.name != "nt":
         return {}
+    if ev is False:
+        ev = evento_rawflow()
     try:
         r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace", timeout=15,
                            creationflags=rutas.SIN_VENTANA)
@@ -75,7 +175,7 @@ def pesados():
         if any(exe.startswith(n) for n in NUNCA) or int(p[1]) == os.getpid():
             continue
         nombre = next((amigable for clave, amigable in PESADOS if exe.startswith(clave)), None)
-        if not nombre:
+        if not nombre or _de_rawflow(ev, exe, int(p[1])):
             continue
         try:
             mb = int("".join(ch for ch in p[4] if ch.isdigit()) or 0) / 1024.0
@@ -113,7 +213,9 @@ def cerrar(log=print, espera_s=ESPERA_S):
     (cerrados, siguen)."""
     if not activo():
         return [], []
-    abiertos = pesados()
+    ev = evento_rawflow()                            # (16-dic) RawFlow procesando: lo suyo no se toca
+    _avisar_rawflow(ev, log)
+    abiertos = pesados(ev)
     if not abiertos:
         return [], []
     import ctypes
@@ -134,14 +236,14 @@ def cerrar(log=print, espera_s=ESPERA_S):
     siguen = {n: d for n, d in abiertos.items() if n not in sin_ventana}
     while siguen and time.time() - t0 < espera_s:
         time.sleep(0.5)
-        ahora = pesados()
+        ahora = pesados(ev)
         siguen = {n: d for n, d in siguen.items() if n in ahora}
     # (2-dic, la persona: «que cierre por completo») DxO y Retouch4me que sigan vivos (en la bandeja o sin hacer caso a
     # la X) se terminan; los demás (Photoshop, Premiere...) pueden tener trabajo sin guardar: solo se avisa
     forzados = []
     if _dxo_activo() and any(n in _FORZABLES for n in list(siguen) + sin_ventana):
         cerrar_google_y_claude(lambda m: None, espera_s=0.0)     # todos sus procesos (también los hijos)
-        quedan = pesados()
+        quedan = pesados(ev)
         forzados = [n for n in list(siguen) + sin_ventana if n in _FORZABLES and n not in quedan]
         siguen = {n: d for n, d in siguen.items() if n not in forzados}
         sin_ventana = [n for n in sin_ventana if n not in forzados]
@@ -274,28 +376,35 @@ def _ruta_exe(pid):
         k32.CloseHandle(h)
 
 
-def de_google_y_claude():
+def de_google_y_claude(ev=False):
     """{nombre: [pids]} de TODOS los procesos de DxO y Retouch4me (por nombre, por su carpeta y sus hijos), sin los
-    que abrieron este programa. (Se sigue llamando así para no perder el nombre de siempre.)"""
+    que abrieron este programa. (Se sigue llamando así para no perder el nombre de siempre.) (16-dic) Sin los de
+    RawFlow mientras procesa un evento (ev: el de evento_rawflow; False = leerlo ahora)."""
     if os.name != "nt":
         return {}
+    if ev is False:
+        ev = evento_rawflow()
     procs = _procesos()
     mios, out = _mis_padres(procs), {}
-    de = {}
+    de, rawflow = {}, set()
     for pid, _, exe in procs:
         if pid in mios or not pid:
             continue
-        nombre = next((n for clave, n in FUERA_AL_ABRIR if exe.startswith(clave)), None)
+        nombre, ruta = next((n for clave, n in FUERA_AL_ABRIR if exe.startswith(clave)), None), None
         if not nombre and any(exe.startswith(x) for x in ("qtwebengine", "crashpad", "elevate")):
             ruta = _ruta_exe(pid)
             nombre = next((n for clave, n in CARPETAS_FUERA if clave in ruta), None)
-        if nombre:
+        if nombre and _de_rawflow(ev, exe, pid, ruta):
+            rawflow.add(pid)
+        elif nombre:
             de[pid] = nombre
     crece = True
     while crece:                                     # los hijos (y nietos) de uno de ellos, también
         crece = False
         for pid, padre, exe in procs:
             if pid not in de and padre in de and pid not in mios and not any(exe.startswith(x) for x in NUNCA):
+                if pid in rawflow or _de_rawflow(ev, exe, pid):
+                    continue
                 de[pid] = de[padre]
                 crece = True
     for pid, nombre in de.items():
@@ -313,7 +422,9 @@ def cerrar_google_y_claude(log=print, espera_s=2.0):
     """Cierra TODOS los procesos de DxO y Retouch4me: la X primero y, lo que quede, terminado. Devuelve cuantos."""
     if not _dxo_activo():
         return 0
-    abiertos = de_google_y_claude()
+    ev = evento_rawflow()                            # (16-dic) RawFlow procesando: lo suyo no se toca
+    _avisar_rawflow(ev, log)
+    abiertos = de_google_y_claude(ev)
     if not abiertos:
         return 0
     import ctypes
@@ -323,19 +434,19 @@ def cerrar_google_y_claude(log=print, espera_s=2.0):
     for h in ventanas:
         u32.PostMessageW(h, 0x0010, 0, 0)
     t0 = time.time()
-    while ventanas and time.time() - t0 < espera_s and de_google_y_claude():   # (2-dic) sin ventana, la X no llega:
+    while ventanas and time.time() - t0 < espera_s and de_google_y_claude(ev):   # (2-dic) sin ventana, la X no llega:
         time.sleep(0.25)                                                       # no se espera
     # (30-nov, un usuario con Kaspersky: «Trojan.Win32.Generic» por COMPORTAMIENTO; la persona: «previene que los
     # antivirus salten alarmas») terminar a la fuerza procesos de OTROS programas es lo que hace un troyano: solo se
     # les pide cerrar con la X. (2-dic, la persona: «que cierre por completo») EXCEPTO DxO y Retouch4me (esta lista,
     # _FORZABLES): lo que de ellos siga vivo tras la X (DxO PureRAW en la bandeja no le hace caso) se termina.
-    quedan = de_google_y_claude()
+    quedan = de_google_y_claude(ev)
     if quedan:
         _terminar([p for l in quedan.values() for p in l])
         t1 = time.time()
-        while time.time() - t1 < 2.0 and de_google_y_claude():
+        while time.time() - t1 < 2.0 and de_google_y_claude(ev):
             time.sleep(0.1)
-    quedan = de_google_y_claude()
+    quedan = de_google_y_claude(ev)
     no = sum(len(l) for l in quedan.values())
     log("Cerrados del todo para ir más rápido: %s (%d procesos%s)." % (
         ", ".join(sorted(abiertos)), len(todos) - no,
