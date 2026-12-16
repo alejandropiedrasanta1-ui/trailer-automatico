@@ -127,6 +127,161 @@ def _cerrar_a_la_fuerza(log=print):
         return False
 
 
+# (16-dic, mejora 2106; VISTO: RawFlow con 3 motores de Retouch4me llenó la tarjeta —1,7 GB libres de 16— y Resolve.exe
+# MURIÓ dos veces a mitad del render, sin nada en ResolveDebug.txt, sin volcado ni evento de Windows: el .mov quedó sin
+# «moov» y el armado acabó en «'NoneType' object is not callable») durante el render se mira que Resolve siga vivo ANTES
+# de cada llamada a la API (muerto, la API da objetos huecos o se cuelga: _Pulso); si se cerró solo se dice quién ocupaba
+# la tarjeta, se espera a que haya sitio y se abre otra vez con el proyecto (guardado antes del render) para renderizar
+# solo lo que faltaba (renderizar._tras_caida). Nunca se cierra el programa ajeno.
+CAIDA_REAPERTURAS = 2       # veces que se abre DaVinci otra vez en un render; a la siguiente caída se dice qué hacer
+CAIDA_ESPERA_S = 600.0      # lo más que se espera a que la tarjeta tenga sitio (10 min)
+CAIDA_MIRAR_S = 10.0        # cada cuánto se mira la tarjeta mientras se espera
+CAIDA_PASO_S = 1.0          # cada cuánto se mira «Cancelar» (y el proceso, al confirmar) mientras se espera
+CAIDA_CONFIRMAR_S = 10.0    # la API lanzó o dio hueco: lo que se mira el proceso antes de darlo por vivo
+CAIDA_LIBRE_GB = 6.0        # lo que DaVinci necesita libre en la tarjeta para renderizar (como mucho, la mitad de ella)
+QUE_HACER = "Cierra el programa que usa la tarjeta de video%s y pulsa «Renderizar lo editado»."
+
+
+class _DavinciCayo(Exception):
+    """Resolve.exe se cerró solo a mitad del render (mejora 2106)."""
+
+
+class DavinciSeCerro(RuntimeError):
+    """DaVinci se cerró solo más veces de las que se abre otra vez: el armado termina diciendo qué hacer."""
+
+
+def _gb(x):
+    return ("%.1f" % x).replace(".", ",")
+
+
+def _libre_en_tarjeta():
+    """(GB libres, GB que DaVinci necesita) en la tarjeta de video ahora; None si no se sabe (sin nvidia-smi)."""
+    try:
+        import vision_ia
+        m = vision_ia.memoria_video()
+        if not m:
+            return None
+        usado, total = float(m[0]), float(m[1])
+        return total - usado, min(CAIDA_LIBRE_GB, total * 0.5)
+    except Exception:
+        return None
+
+
+class _Pulso:
+    """(mejora 2106) ¿Sigue vivo Resolve.exe? Se mira ANTES de cada llamada a la API del render, por su PID
+    (vigia_davinci._pids al empezar cada tanda; luego vigia_davinci._vive, sin abrir procesos). Sin PID (no se ve la
+    lista de procesos) se mira con vigia_davinci.abierto() solo cuando la API ya falló: un tasklist por llamada es caro
+    y una lista que no se ve no puede dar a DaVinci por muerto."""
+
+    def __init__(self):
+        import vigia_davinci
+        self.v = vigia_davinci
+        try:
+            self.pids = list(vigia_davinci._pids() or [])
+        except Exception:
+            self.pids = []
+
+    def vivo(self, fresco=False):
+        if self.pids:
+            try:
+                return any(self.v._vive(x) for x in self.pids)
+            except Exception:
+                pass
+        return bool(self.v.abierto()) if fresco else True
+
+    def mirar(self):
+        """Sin proceso dos miradas seguidas (RENDER_MIRAR_S entre ellas): _DavinciCayo."""
+        if self.vivo():
+            return
+        time.sleep(RENDER_MIRAR_S)
+        if not self.vivo(fresco=True):
+            raise _DavinciCayo("Resolve.exe ya no está")
+
+    def confirmar(self, motivo):
+        """La API lanzó o dio hueco: si el proceso falta dos miradas seguidas, _DavinciCayo; si en CAIDA_CONFIRMAR_S
+        sigue vivo, None (no se cerró: lo de siempre)."""
+        sin, t0 = 0, time.time()
+        while True:
+            sin = 0 if self.vivo(fresco=True) else sin + 1
+            if sin >= 2:
+                return _DavinciCayo(motivo)
+            if time.time() - t0 >= CAIDA_CONFIRMAR_S:
+                return None
+            time.sleep(CAIDA_PASO_S)
+
+    def llamar(self, f, hueco=False):
+        """f() (una llamada a la API) solo con Resolve vivo; si lanza (o da None, con hueco) y el proceso se fue:
+        _DavinciCayo."""
+        self.mirar()
+        try:
+            v = f()
+        except Exception as ex:
+            c = self.confirmar("la API dio «%s»" % ex)
+            if c is not None:
+                raise c from ex
+            raise
+        if v is None and hueco:
+            c = self.confirmar("la API no contestó")
+            if c is not None:
+                raise c
+        return v
+
+
+def _decir_caida(log, caida, faltan):
+    """Lo dice en el registro, con quién ocupaba la tarjeta (_otros_en_tarjeta). Devuelve (quién, casi llena)."""
+    otros = _otros_en_tarjeta() or {}
+    pesados = sorted(((n, gb) for n, gb in otros.items() if gb >= TARJETA_ENTRA_GB), key=lambda x: -x[1])
+    quien = ", ".join("%s %s GB" % (n, _gb(gb)) for n, gb in pesados)
+    s = _libre_en_tarjeta()
+    llena = s is not None and s[0] < s[1]
+    if quien and llena:
+        por = ": la tarjeta de video estaba casi llena (%s)" % quien
+    elif quien:
+        por = " (también usaba la tarjeta de video: %s)" % quien
+    elif llena:
+        por = ": la tarjeta de video estaba casi llena"
+    else:
+        por = ""
+    log("AVISO: DaVinci se cerró solo a mitad del render%s.%s" % (
+        por, " Faltaba: %s." % ", ".join(motor.rutas.etiqueta_de(n) for n in faltan) if faltan else ""))
+    try:
+        import vigilante
+        vigilante.REINICIOS.append((time.time(), "render", "DaVinci se cerró solo"))
+        vigilante.anotar("VIGILANTE: DaVinci se cerró solo a mitad del render (%s)%s." % (
+            caida, "; en la tarjeta: %s" % quien if quien else ""))
+    except Exception:
+        pass
+    return quien, llena
+
+
+def _esperar_sitio(log, quien=""):
+    """(mejora 2106) Con la tarjeta casi llena, espera (CAIDA_ESPERA_S como mucho) a que el otro programa la suelte;
+    nunca lo cierra. Lo dice UNA vez y respeta «Cancelar». True si hay sitio; False si pasó el tope (se sigue igual)."""
+    s = _libre_en_tarjeta()
+    if s is None or s[0] >= s[1]:
+        return True
+    log("Espero a que la tarjeta de video tenga sitio para DaVinci (quedan %s GB libres y necesita unos %s): %s. No "
+        "cierro nada; en cuanto haya sitio sigo solo (%d min como mucho)." % (
+            _gb(s[0]), _gb(s[1]), "si puedes, cierra %s" % quien if quien else "si puedes, cierra lo que la usa",
+            CAIDA_ESPERA_S // 60))
+    t0 = t_m = time.time()
+    while time.time() - t0 < CAIDA_ESPERA_S:
+        if motor.rutas.PARAR.is_set():
+            log("Render detenido: lo pidió la persona.")
+            raise motor.rutas.Detenido()
+        time.sleep(CAIDA_PASO_S)
+        if time.time() - t_m >= CAIDA_MIRAR_S:
+            t_m = time.time()
+            s = _libre_en_tarjeta()
+            if s is None or s[0] >= s[1]:
+                log("La tarjeta de video ya tiene sitio%s: abro DaVinci otra vez." % (
+                    " (%s GB libres)" % _gb(s[0]) if s else ""))
+                return True
+    log("Pasaron %d min y la tarjeta de video sigue casi llena: abro DaVinci igual y lo intento." % (
+        CAIDA_ESPERA_S // 60))
+    return False
+
+
 def _registro_davinci():
     if os.name == "nt":
         return os.path.join(os.environ.get("APPDATA", ""), "Blackmagic Design", "DaVinci Resolve", "Support", "logs",
@@ -471,6 +626,21 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         revisar, revisar_audio, revisar_imagen, al_reves = {}, {}, {}, {}
         post, en_post = ThreadPoolExecutor(1), {}
         cuadros_de = {j.get("TimelineName"): _cuadros_trabajo(j) for j in jobs}    # (mejora 394)
+        # (mejora 2106) DaVinci que se cierra solo a mitad del render: _Pulso y _tras_caida. estados = lo último que dijo
+        # DaVinci de cada trabajo; ya_hechos = los que terminaron antes de una caída (tras reabrir no se repiten)
+        try:
+            import mejoras
+            vigilar_caida = mejoras.activa(2106)
+        except Exception:
+            vigilar_caida = False
+        caidas, estados, lanzados, ya_hechos = {"n": 0}, {}, set(), set()
+        nombre_de_id = {j["JobId"]: j["TimelineName"] for j in jobs}
+        proy_nombre = None
+        if vigilar_caida:
+            try:
+                proy_nombre = p.GetName()
+            except Exception:
+                pass
 
         def terminar(nombre, ruta):
             # (1.9.38, la persona eligio «más rápido») las tres revisiones solo LEEN el archivo y no dependen una de
@@ -552,10 +722,81 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                     en_post[j["TimelineName"]] = post.submit(terminar, j["TimelineName"], ruta)
 
         def correr(cuales):
-            """Renderiza esos trabajos y espera. False si DaVinci no pudo ni empezar. (5-dic) Con «Super Scale x2
-            Enhanced» encendido va por TANDAS (calidad.tandas): el Super Scale es del clip y lo comparten todas las
-            líneas, así que cada línea se renderiza con las tomas como ELLA las necesita (la horizontal de 1080, punto
-            por punto y a su velocidad de siempre; la vertical, con sus tomas agrandadas mejoradas)."""
+            """Renderiza esos trabajos y espera. False si DaVinci no pudo ni empezar. (mejora 2106) Si DaVinci se
+            cierra solo a mitad, _tras_caida lo abre otra vez y renderiza lo que faltaba."""
+            if caidas["n"]:                       # (mejora 2106) DaVinci reabierto: los trabajos tienen otro JobId
+                ahora = {j["TimelineName"]: j["JobId"] for j in jobs}
+                cuales = [ahora.get(nombre_de_id.get(x), x) for x in cuales]
+            try:
+                return _correr(cuales)
+            except _DavinciCayo as caida:
+                return _tras_caida(caida, cuales)
+
+        def _tras_caida(caida, cuales):
+            """(mejora 2106) Resolve.exe se cerró solo a mitad del render: se dice (con quién ocupaba la tarjeta), se
+            espera a que la tarjeta tenga sitio, se abre DaVinci con el proyecto (guardado antes del render:
+            build_trailers y motor tras armar cada línea, revision_previa, «Renderizar lo editado») y se renderiza
+            otra vez SOLO lo que no había terminado (su .mov roto se reescribe). Como mucho CAIDA_REAPERTURAS veces;
+            a la siguiente caída, DavinciSeCerro con lo que hay que hacer (en vez de un error de la API)."""
+            nonlocal r, p
+            if motor.rutas.PARAR.is_set():
+                log("Render detenido: lo pidió la persona.")
+                raise motor.rutas.Detenido()
+            ya_hechos.update(n for n in lanzados if estados.get(n) == "Complete")
+            faltan = [j["TimelineName"] for j in jobs if j["JobId"] in cuales and j["TimelineName"] not in ya_hechos]
+            quien, llena = _decir_caida(log, caida, faltan)
+            if caidas["n"] >= CAIDA_REAPERTURAS:
+                msg = "DaVinci se cerró solo a mitad del render %d veces%s. %s" % (
+                    caidas["n"] + 1, " (la tarjeta de video estaba casi llena)" if llena else "",
+                    QUE_HACER % (" (%s)" % quien if quien else ""))
+                log("ERROR: " + msg)
+                raise DavinciSeCerro(msg)
+            caidas["n"] += 1
+            _esperar_sitio(log, quien if llena else "")
+            log("Abro DaVinci otra vez (%d de %d) con el proyecto del evento%s." % (
+                caidas["n"], CAIDA_REAPERTURAS, " y renderizo lo que faltaba" if faltan else ""))
+            try:
+                motor._CONEXION["r"] = None       # la conexión de antes era del DaVinci caído: ni tocarla
+                r = motor.conectar_resolve(log)
+                pm = r.GetProjectManager()
+                p = pm.GetCurrentProject()
+                if proy_nombre and (p is None or p.GetName() != proy_nombre):
+                    ev_n, ev_c = motor.proyecto_evento()
+                    carpeta = (motor._PROYECTO_VIDEO.get("carpeta") if proy_nombre == motor._PROYECTO_VIDEO.get("nombre")
+                               else ev_c if proy_nombre == ev_n else None)
+                    p = motor.cargar_proyecto(pm, proy_nombre, carpeta) or p
+                if p is None:
+                    raise RuntimeError("DaVinci abrió sin proyecto")
+                cola = {j.get("TimelineName"): j for j in p.GetRenderJobList() or []}
+                sin_cola = [n for n in faltan if n not in cola]
+                if sin_cola:                       # (no debería: la cola se guarda con el proyecto) se pone otra vez
+                    lineas = {p.GetTimelineByIndex(i).GetName(): p.GetTimelineByIndex(i)
+                              for i in range(1, p.GetTimelineCount() + 1)}
+                    for n in sin_cola:
+                        if n in lineas and motor.encolar_render(p, lineas[n], evento):
+                            log("%s no estaba en la cola de render: lo pongo otra vez." % n)
+                    cola = {j.get("TimelineName"): j for j in p.GetRenderJobList() or []}
+                for j in jobs:                     # los trabajos siguen en la cola del proyecto guardado
+                    if j["TimelineName"] in cola:
+                        j.update(cola[j["TimelineName"]])
+                        nombre_de_id[j["JobId"]] = j["TimelineName"]
+                r.OpenPage("deliver")
+            except motor.rutas.Detenido:
+                raise
+            except Exception as ex:
+                msg = "DaVinci se cerró solo a mitad del render y no pude abrirlo otra vez (%s). %s" % (
+                    ex, QUE_HACER % (" (%s)" % quien if quien else ""))
+                log("ERROR: " + msg)
+                raise DavinciSeCerro(msg)
+            if not faltan:
+                return True
+            return correr([j["JobId"] for j in jobs if j["TimelineName"] in faltan])
+
+        def _correr(cuales):
+            """(5-dic) Con «Super Scale x2 Enhanced» encendido va por TANDAS (calidad.tandas): el Super Scale es del
+            clip y lo comparten todas las líneas, así que cada línea se renderiza con las tomas como ELLA las necesita
+            (la horizontal de 1080, punto por punto y a su velocidad de siempre; la vertical, con sus tomas agrandadas
+            mejoradas)."""
             cuales = list(cuales)
             try:
                 import calidad
@@ -580,7 +821,15 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                 editable.esperar_adelanto(log)
             except Exception:
                 pass
-            if not p.StartRendering(cuales, False):
+            # (mejora 2106) Resolve.exe vivo antes de cada llamada a la API (muerto, da huecos o se cuelga)
+            pulso = _Pulso() if vigilar_caida else None
+            ver = pulso.llamar if pulso is not None else (lambda f, hueco=False: f())
+            for j in jobs:
+                if j["JobId"] in cuales:          # lo de un render anterior de esta línea ya no vale
+                    lanzados.add(j["TimelineName"])
+                    estados.pop(j["TimelineName"], None)
+                    ya_hechos.discard(j["TimelineName"])
+            if not ver(lambda: p.StartRendering(cuales, False)):
                 return False
             ultimo = ""
             # (1.8.0, auditoria) si el % no se mueve en RENDER_QUIETO_S, DaVinci se quedo pegado (NVENC, un clip roto):
@@ -597,14 +846,16 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                 mir = vigilante.quieto_davinci()
             except Exception:
                 vigilante, mir = None, None
-            while p.IsRenderingInProgress():
+            while ver(lambda: p.IsRenderingInProgress(), hueco=True):
                 if motor.rutas.PARAR.is_set():       # (1.6.0) «Cancelar»: se detiene el render en DaVinci
-                    p.StopRendering()
+                    ver(lambda: p.StopRendering())
                     log("Render detenido: lo pidió la persona.")
                     raise motor.rutas.Detenido()
                 estado, total, crece = [], 0.0, False
                 for j in jobs:
-                    s = p.GetRenderJobStatus(j["JobId"]) or {}
+                    s = ver(lambda: p.GetRenderJobStatus(j["JobId"])) or {}
+                    if s.get("JobStatus"):
+                        estados[j["TimelineName"]] = s.get("JobStatus")
                     pct = float(s.get("CompletionPercentage", 0) or 0)
                     total += pct if s.get("JobStatus") != "Complete" else 100.0
                     estado.append("%s %s %d%%" % (motor.rutas.etiqueta_de(j["TimelineName"]), s.get("JobStatus", "?"), pct))
@@ -639,19 +890,25 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                         vigilante.anotar("VIGILANTE: el render de DaVinci no avanzó en %.0f s (ni %%, ni archivo, ni "
                                          "procesador): lo reinicio y sigue con lo que faltaba." % q)
                     for _ in range(4):               # (1.8.7) con la tarjeta llena la primera orden no siempre llega
-                        p.StopRendering()
+                        ver(lambda: p.StopRendering())
                         time.sleep(4)
-                        if not p.IsRenderingInProgress():
+                        if not ver(lambda: p.IsRenderingInProgress(), hueco=True):
                             break
                     break
                 _vigilar_tarjeta(tarjeta, log)
                 time.sleep(RENDER_MIRAR_S)
+            if pulso is not None:                    # (mejora 2106) cómo quedó cada uno (el último pudo acabar entre
+                for j in jobs:                       # dos miradas): lo terminado antes de una caída no se repite
+                    st = (ver(lambda: p.GetRenderJobStatus(j["JobId"])) or {}).get("JobStatus") if j["JobId"] in cuales else None
+                    if st:
+                        estados[j["TimelineName"]] = st
             # (4-dic, la persona: «cuando esté renderizando... que solo trabaje el renderizado») cada video se termina
             # (masterizado, revisiones) DESPUÉS de todo el render, no mientras DaVinci hace el siguiente
             return True
 
         def fallados():
-            return [j for j in jobs if (p.GetRenderJobStatus(j["JobId"]) or {}).get("JobStatus") != "Complete"]
+            return [j for j in jobs if j["TimelineName"] not in ya_hechos       # (mejora 2106) ya salió antes de caer
+                    and (p.GetRenderJobStatus(j["JobId"]) or {}).get("JobStatus") != "Complete"]
         _solo_render(log)                         # (4-dic) mientras se renderiza, solo DaVinci
         # (8-dic noche, mejora 85, la persona: «aplica el 85»; VISTO: 5 videos cortos 12 min DESPUÉS del de 15 min,
         # solos ~4,5) primero los cortos y al final los largos (>= LARGO_CUADROS), en dos órdenes de render: los cortos
@@ -725,7 +982,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                         j.update(cola[j["TimelineName"]])
                 r.OpenPage("deliver")
                 correr([j["JobId"] for j in jobs if j["TimelineName"] in nombres])
-            except motor.rutas.Detenido:
+            except (motor.rutas.Detenido, DavinciSeCerro):
                 raise
             except Exception as ex:
                 log("Aviso: no pude reiniciar DaVinci para renderizar (%s). Ciérralo, ábrelo y pulsa «Renderizar lo "
@@ -739,6 +996,8 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
         res = []
         for j in jobs:
             s = p.GetRenderJobStatus(j["JobId"]) or {}
+            if j["TimelineName"] in ya_hechos:       # (mejora 2106) salió antes de que DaVinci se cerrara solo
+                s = dict(s, JobStatus="Complete")
             ruta = os.path.join(j.get("TargetDir", ""), j.get("OutputFilename", ""))
             tam = os.path.getsize(ruta) / 1e6 if os.path.exists(ruta) else 0
             ok = s.get("JobStatus") == "Complete" and tam > 0
@@ -781,7 +1040,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
     if any(g == 180 for t in al_reves.values() for _, _, g in t) and not motor.rutas.PARAR.is_set():
         try:
             _corregir_al_reves(log, jobs, {n_: ru_ for n_, ok_, ru_ in res if ok_}, al_reves, revisar_imagen, correr, terminar, evento)
-        except motor.rutas.Detenido:
+        except (motor.rutas.Detenido, DavinciSeCerro):
             raise
         except Exception as ex:
             log("Aviso: no pude girar sola la toma al revés (%s): queda marcada en la línea." % ex)

@@ -152,43 +152,99 @@ def _guardian(tramo, cx, cy, ca, z, fps):
 _GPU = {"sirve": True, "fallos": 0}
 
 
+# (16-dic, mejora 1498) EL MISMO RITMO en _info y leer(): ffmpeg entrega los cuadros (rawvideo) al r_frame_rate de la
+# toma, duplicando donde el teléfono no grabó un cuadro, y aquí se contaban al avg_frame_rate. En las cámaras son iguales
+# (5-dic: 97 de 97 tomas), pero en 64 de 87 tomas del teléfono de 14-nov no (066: llegan a 30 y se contaban a 27,16):
+# índice y segundo no casaban, la corrección se estiraba hasta un 10 % y caía corrida (MEDIDO: releer el mismo tramo
+# desde t0 daba otros cuadros). Ahora fps = r_frame_rate (el de los cuadros que de verdad llegan; si es raro, el
+# promedio, y entonces leer() se lo pide a ffmpeg con «-r»). Lo guardado con el ritmo viejo NO se vuelve a medir:
+# calcular() le corrige t0 y fps (_ritmo_guardado).
 _INFO = {}
 
 
-def _info(ruta):
-    """(1.8.0, auditoria) fps, ancho y alto (ya girados) de la toma con UN ffprobe por archivo: antes eran 3 por plano
-    (122 ms cada uno, ~0,37 s de los ~0,61 s que tarda estabilizar un plano)."""
+def _con_ritmo():
+    try:
+        import mejoras
+        return mejoras.activa(1498)
+    except Exception:
+        return True
+
+
+def _fraccion(txt):
+    try:
+        a, _, b = (txt or "").partition("/")
+        v = float(a) / float(b or 1)
+        return v if v > 0 else None
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def _sonda(ruta):
+    """{"avg", "r", "r_txt", "r_bueno", "w", "h"} de la toma con UN ffprobe por archivo (guardado en _INFO)."""
     if ruta in _INFO:
         return _INFO[ruta]
     d = {}
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                            "stream=width,height,avg_frame_rate:stream_side_data=rotation", "-of", "default=nw=1",
-                            ruta], capture_output=True, text=True, errors="replace", timeout=30, creationflags=rutas.SIN_VENTANA)
+                            "stream=width,height,avg_frame_rate,r_frame_rate:stream_side_data=rotation", "-of",
+                            "default=nw=1", ruta], capture_output=True, text=True, errors="replace", timeout=30,
+                           creationflags=rutas.SIN_VENTANA)
         for linea in r.stdout.splitlines():
             k, _, v = linea.partition("=")
             d.setdefault(k.strip(), v.strip())
     except Exception:
         pass
-    try:
-        a, _, b = (d.get("avg_frame_rate") or "30/1").partition("/")
-        fps = float(a) / float(b or 1)
-    except (ValueError, ZeroDivisionError):
-        fps = 30.0
+    avg = _fraccion(d.get("avg_frame_rate") or "30/1") or 30.0
+    rr = _fraccion(d.get("r_frame_rate"))
     try:
         w, h = int(d["width"]), int(d["height"])
         if abs(int(float(d.get("rotation", 0) or 0))) % 180 == 90:
             w, h = h, w
     except (KeyError, ValueError):
         w = h = 0
+    s = {"avg": avg, "r": rr or avg, "r_txt": d.get("r_frame_rate") or "",
+         "r_bueno": bool(rr and 5.0 <= rr <= 240.0 and 0.5 <= rr / avg <= 2.0), "w": w, "h": h}
     if w and h:                       # un fallo pasajero (disco dormido) no queda guardado
-        _INFO[ruta] = (fps, w, h)
-    return fps, w, h
+        _INFO[ruta] = s
+    return s
+
+
+def _ritmo(ruta):
+    """(fps con que se cuentan los cuadros, lo que hay que pedirle a ffmpeg con «-r» o None)."""
+    s = _sonda(ruta)
+    if not _con_ritmo() or abs(s["avg"] - s["r"]) < 0.01:
+        return s["avg"], None             # la cámara (o la mejora apagada): como siempre
+    if s["r_bueno"]:
+        return s["r"], ["-r", s["r_txt"]]
+    return s["avg"], ["-r", "%.6f" % s["avg"]]
+
+
+def _info(ruta):
+    """(1.8.0, auditoria) fps, ancho y alto (ya girados) de la toma con UN ffprobe por archivo: antes eran 3 por plano
+    (122 ms cada uno, ~0,37 s de los ~0,61 s que tarda estabilizar un plano). (mejora 1498) fps = el de los cuadros
+    que entrega leer()."""
+    s = _sonda(ruta)
+    return _ritmo(ruta)[0], s["w"], s["h"]
+
+
+def _ritmo_guardado(c, ruta, ini):
+    """(mejora 1498) Lo guardado antes con el ritmo viejo en una toma de ritmo variable: el valor k de su lista es el
+    del cuadro que llegó en el segundo a + k / r_frame_rate, no a + k / promedio. Se corrige SIN leer el video: el
+    mismo primer cuadro (k0), su segundo y el fps de verdad. Lo que el promedio dejó corto al final (~avg/r del plano)
+    queda con el último valor (_valor)."""
+    if not (c and _con_ritmo()):
+        return c
+    s = _sonda(ruta)
+    if not s["r_bueno"] or abs(s["avg"] - s["r"]) < 0.01 or abs(float(c.get("fps", 0)) - s["avg"]) > 1e-3:
+        return c                           # cámara, o ya medido con el ritmo de verdad
+    k0 = int(round(min(max(float(ini), 0.0), MARGEN_S) * c["fps"]))
+    a = c["t0"] - k0 / c["fps"]
+    return dict(c, t0=a + k0 / s["r"], fps=s["r"])
 
 
 def leer(ruta, ini, dur, ancho=ANCHO):
     """Los cuadros del tramo, en gris y chicos: (array n x alto x ancho uint8, fps) o (None, fps)."""
-    fps = _info(ruta)[0]
+    fps, pedir = _ritmo(ruta)
     if not (5.0 <= fps <= 240.0):
         fps = 30.0
     # (18-nov, la persona: «mejora el proceso en paralelo con GPU al 100») leer el tramo era lo mas lento del armado
@@ -205,7 +261,7 @@ def leer(ruta, ini, dur, ancho=ANCHO):
         for gpu in ((tarjeta,) if _GPU["sirve"] else ()) + ([],):
             try:
                 r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + gpu + [
-                                    "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur, "-i", ruta, "-an",
+                                    "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur, "-i", ruta, "-an"] + (pedir or []) + [
                                     "-vf", "scale=%d:%d,format=gray" % (ancho, alto), "-f", "rawvideo", "-pix_fmt",
                                     "gray", "-"],
                                    capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
@@ -545,7 +601,7 @@ def calcular(ruta, ini, dur, dur_video=None):
             _guardado["sucio"] = True
     if c and guardian and c.get("fuerza") == 0:
         return None                        # el guardián vio que el fondo no queda más quieto: no se estabiliza
-    return c
+    return _ritmo_guardado(c, ruta, ini)
 
 
 def _calcular(ruta, ini, dur, dur_video=None):

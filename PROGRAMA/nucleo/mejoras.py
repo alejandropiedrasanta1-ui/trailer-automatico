@@ -541,3 +541,7 @@ registrar(1156, "Puntos con 24 px de clic", True,
           "los puntos del carrusel de Tráilers tienen una zona de clic de 24 px como mínimo.")
 registrar(1177, "Esquina de estirar visible", True,
           "con el ratón encima, la esquina de abajo a la derecha muestra tres rayitas de agarre.")
+registrar(1498, "Estabilizador: el mismo ritmo que entrega ffmpeg (teléfonos VFR)", True,
+          "estabilizar cuenta los cuadros al r_frame_rate con que ffmpeg los entrega (no al promedio): en los teléfonos "
+          "de ritmo variable la corrección ya no cae estirada ni corrida (066, 070, 072 de 14-nov empeoraban y ahora "
+          "mejoran); lo guardado se recoloca sin leer el video. Las cámaras, idénticas.")
