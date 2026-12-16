@@ -267,6 +267,15 @@ TORCIDA = (25, 0.20, 0.16)    # giro minimo, pico minimo y eje maximo: camara la
 # como baile, el barrido y el temblor aguantan más; el enfoque se exige igual
 BAILE_IA = frozenset(("baile", "primer_baile"))
 BARRIDO_BAILE, TEMBLOR_BAILE = 6.5, 4.8
+# (16-dic, mejora 2310; la persona: «no quiero ninguna toma movida»; VISTO por el ayudante en la boda 5-dic: el vals 085
+# entraba con barridos de 5-9 y temblor de 4-6 —y era el plano final del 1 y del 3 min, en cámara lenta—) el baile
+# aguanta menos (sin volver a lo de cualquier toma: la pareja que llena el cuadro mueve la imagen); y en cámara lenta
+# (también el plano final) ningún medio segundo pasa de LENTO_*_PICO: la media dejaba pasar un golpe fuerte entre
+# medios segundos firmes, y en lento se ve el doble
+BARRIDO_BAILE_2310, TEMBLOR_BAILE_2310 = 5.5, 4.2
+LENTO_TEMBLOR_PICO, LENTO_BARRIDO_PICO = 2.0, 3.0
+HEROE_FIRME_PARTE = 0.5        # (mejora 2310) el plano final firme gana si vale al menos esto del mejor
+BAILE_SUELTO_2310 = 1.3        # el medio segundo movido suelto del baile se perdona hasta esto × el límite (antes 2)
 # (6-dic) una cámara con pocas tomas (la segunda cámara del baile) también se mide contra su enfoque si tiene al menos
 # CAMARA_CHICA_MUESTRAS medios segundos y caras en CAMARA_CHICA_CARAS de sus tomas (VISTO: 4 tomas de una cámara a 1080p,
 # nítidas, «desenfocadas» frente a la principal)
@@ -364,6 +373,10 @@ PESO_EN_APERTURA = 0.35
 # con poco de la gente, el capitulo se acorta y su tiempo pasa a los otros (repartir_zonas)
 CAP_DECO = 0.35
 ENFOQUE_CAIDA = 0.40           # el enfoque cae a esta parte del de 2 s alrededor: desenfoque momentaneo o tiron
+# (16-dic, mejora 2312; VISTO por el ayudante en la boda 5-dic: la 024 a los 26 s, un destello de sol que lava la imagen:
+# nitidez 25 contra 36-42 al lado —0,6, no 0,4— con el contraste de 0,22 a 0,16) la caída del enfoque cuenta desde
+# DESTELLO_CAIDA si a la vez el contraste baja de DESTELLO_CON × el de alrededor o la luz sube más de DESTELLO_LUZ
+DESTELLO_CAIDA, DESTELLO_CON, DESTELLO_LUZ = 0.65, 0.8, 0.04
 VEREDICTO_MIN_S = 2.0         # (3-dic) con menos tiempo bueno que esto la toma queda «fuera» en la pantalla de trabajo
 BORDE_MALO = 0.5              # s que se evitan a cada lado de un tramo malo (la camara aun se esta acomodando)
 # (5-dic, la persona: «mejora el descarte de tomas o pedazos de tomas… una animación del por qué se descartó el pedazo»)
@@ -389,6 +402,12 @@ ARRANQUE_FIRME_S = 1.5        # s seguidos firmes desde los que la toma «ya gra
 # quedan). MEDIDO en la boda 14-nov (87 tomas, 4981 medios segundos): 96 tirones (la camara reacomodandose, vistos en
 # sus cuadros), 1 luz que se acomoda, 1 enfoque que busca. `_sin_querer`
 SACUDIDA_X, SACUDIDA_MIN = 3.0, 1.3     # tiron: temblor de ese medio segundo > 3x el de la toma (y > 1,3)
+# (16-dic, mejora 2311; VISTO por el ayudante en la boda 5-dic: la 075, plano fijo de los novios, barre 2,7 a los 7 s y se
+# mete en las hojas; la 087, la mesa del pastel, barre 3,2 a los 60,5 s con borrón; ninguno pasaba: el temblor 1,3 no es
+# MAYOR que 1,3 y en la 087 «desordenada» 3 × su mediana es 2,7) un tirón también es un BARRIDO corto (≤ TIRON_LARGO
+# medios segundos sobre TIRON_MUEVE, alguno sobre TIRON_PAN) con la cámara quieta antes y después (mediana de 2 s <
+# TIRON_QUIETO); un movimiento que sigue ya es un paneo (lo mira la mejora 2309)
+TIRON_PAN, TIRON_MUEVE, TIRON_QUIETO, TIRON_LARGO = 2.0, 1.2, 0.8, 3
 LUZ_ACOMODA = 0.15            # luz: cambia esto en 1,5 s en un solo sentido, con la camara quieta, y luego se queda
 LUZ_QUIETA = 0.03
 FOCO_BUSCA = 0.7              # enfoque: dos caidas a menos de esto del maximo en 2,5 s, con la camara quieta
@@ -1862,7 +1881,8 @@ class Planificador:
         if VERTICAL and not dron and not v.get("horizontal", True) and 0 < getattr(self, "_ref_vertical", 0.0) < ref_ev:
             ref_ev = self._ref_vertical              # lo vertical, contra la mejor cámara que grabó en vertical
         baile = not dron and bool(BAILE_IA & set((v.get("ia") or {}).get("etiquetas") or ()))
-        p_max, t_max = (BARRIDO_BAILE, TEMBLOR_BAILE) if baile else (BARRIDO_MAX, TEMBLOR_MAX)
+        p_max, t_max = (((BARRIDO_BAILE_2310, TEMBLOR_BAILE_2310) if _mejora(2310) else (BARRIDO_BAILE, TEMBLOR_BAILE))
+                        if baile else (BARRIDO_MAX, TEMBLOR_MAX))
         abs_min = FOCO_ABS_VERTICAL if (not VERTICAL and not v.get("horizontal", True)) else FOCO_ABS_MIN
         # (16-nov) lo que la IA vio que no sirve en la revision cuadro por cuadro (techo, piso, de cabeza, gente sin
         # cabeza o sin ninguna cara): fuera ese tramo (medio paso antes y despues de cada cuadro malo)
@@ -1916,6 +1936,8 @@ class Planificador:
         motivos = collections.Counter()
         malo, factor, por = [], [], []               # por: el motivo de cada medio segundo malo («» = bueno)
         sin_querer = set() if dron else _sin_querer(nit, [c[0] for c in col], pan, tem)
+        destello = not dron and _mejora(2312)
+        con_v = vi.get("con") or []
         nitz = vi.get("nitz") or []
         # (8-dic, mejora 31) retrato con el fondo desenfocado: la persona nítida y el resto no. Solo en tomas CON CARAS
         # y con la cámara quieta (una toma movida también tiene una zona «nítida»: VISTO en la 049 de la boda, el piso
@@ -1946,6 +1968,11 @@ class Planificador:
             # menos de la mitad de lo que tiene 2 s antes y despues
             cerca = max(nit[max(0, i - 4):i + 5])
             tiron = cerca > 0 and nit[i] < ENFOQUE_CAIDA * cerca and cerca >= 0.4 * ref
+            if not tiron and destello and cerca > 0 and nit[i] < DESTELLO_CAIDA * cerca and cerca >= 0.4 * ref:
+                con_c = con_v[max(0, i - 4):i + 5]
+                luz_c = [c[0] for c in col[max(0, i - 4):i + 5]]
+                tiron = ((i < len(con_v) and con_c and con_v[i] < DESTELLO_CON * _mediana(con_c))
+                         or (luz_c and luz - _mediana(luz_c) > DESTELLO_LUZ))
             desenf = foco < FOCO_MIN or foco_ev < abs_min
             if desenf and rescate_ia and foco_ev >= RESCATE_FOCO:
                 desenf = False
@@ -1988,7 +2015,8 @@ class Planificador:
                 if por[i] == "movida" and not malo[i - 1] and not malo[i + 1]:
                     p = math.hypot(pan[i][0], pan[i][1]) if i < len(pan) else 0.0
                     t = tem[i] if i < len(tem) else 0.0
-                    if p <= 2.0 * p_max and t <= 2.0 * t_max:
+                    suelto = BAILE_SUELTO_2310 if _mejora(2310) else 2.0
+                    if p <= suelto * p_max and t <= suelto * t_max:
                         malo[i], por[i] = False, ""
                         factor[i] = 0.5 * min(factor[i - 1], factor[i + 1])
                         motivos["movida"] -= 1
@@ -3082,6 +3110,18 @@ class Planificador:
                         f[i] = PESO_SONRISA
         return f
 
+    def lento_sin_golpes(self, v, a, l):
+        """(mejora 2310) ¿Ningún medio segundo del tramo [a, a+l] pasa de LENTO_TEMBLOR_PICO de temblor ni de
+        LENTO_BARRIDO_PICO de barrido? (True con la mejora apagada)"""
+        if not _mejora(2310):
+            return True
+        tem = v.get("temblor") or []
+        pan = (v.get("vista") or {}).get("pan") or []
+        i0 = max(0, int(float(a) / PASO_CALIDAD))
+        i1 = max(i0 + 1, int(math.ceil((float(a) + float(l)) / PASO_CALIDAD)))
+        return (max([float(x) for x in tem[i0:i1]] or [0.0]) <= LENTO_TEMBLOR_PICO
+                and max([math.hypot(q[0], q[1]) for q in pan[i0:i1]] or [0.0]) <= LENTO_BARRIDO_PICO)
+
     def media(self, serie, a, l):
         if not serie:
             return 0.0
@@ -3158,7 +3198,8 @@ class Planificador:
                 pan = [math.hypot(q[0], q[1]) for q in (v.get("vista") or {}).get("pan") or []]
                 firme = (self.media(v.get("temblor") or [], p["ini"], l) <= (LENTO_TEMBLOR_MAX if es_natural
                                                                             else LENTO_TEMBLOR_WARP)
-                         and self.media(pan, p["ini"], l) <= (BARRIDO_MAX / 2.0 if es_natural else LENTO_BARRIDO_WARP))
+                         and self.media(pan, p["ini"], l) <= (BARRIDO_MAX / 2.0 if es_natural else LENTO_BARRIDO_WARP)
+                         and self.lento_sin_golpes(v, p["ini"], l))
                 if energia.get(id(p), 0.0) >= LENTO_ENERGIA_MAX:
                     continue                     # (mejora 328) en lo más fuerte de la canción, a velocidad real
                 if _mejora(1667) and self._habla_media(v, p["ini"], l) > HABLA_LENTO_MAX:
@@ -3233,7 +3274,7 @@ class Planificador:
                         continue
                     pan = [math.hypot(q[0], q[1]) for q in (v.get("vista") or {}).get("pan") or []]
                     if self.media(v.get("temblor") or [], p["ini"], l) > LENTO_TEMBLOR_MAX or \
-                            self.media(pan, p["ini"], l) > BARRIDO_MAX / 2.0:
+                            self.media(pan, p["ini"], l) > BARRIDO_MAX / 2.0 or not self.lento_sin_golpes(v, p["ini"], l):
                         continue
                     belleza = float(((v.get("ia") or {}).get("belleza")) or 5) / 10.0
                     sc = self.media(self.emocion(v), p["ini"], l) + (0.35 if v.get("prota") else 0.0) + 0.3 * belleza
@@ -3321,14 +3362,15 @@ class Planificador:
         return {"tipo": "foto", "item": f, "dur_f": dur_f, "orden": _hora(f), "momento": f.get("momento"),
                 "relleno": True, "final": True, "hash": int(f["dhash"], 16) if f.get("dhash") else None}
 
-    def heroe(self, dur_f, vel=FINAL_VEL, momentos=("IGLESIA", "FIESTA"), prota=True, evitar=None, con_caras=False):
+    def heroe(self, dur_f, vel=FINAL_VEL, momentos=("IGLESIA", "FIESTA"), prota=True, evitar=None, con_caras=False,
+              firme=False):
         """El plano del FINAL: el mejor tramo del evento para cerrar (emotivo, firme, sin quemar), que ira en camara
         lenta. De `momentos` (la ceremonia o la fiesta), no de dron; prota=False: aunque no salga la festejada. Devuelve la
         pieza o None. evitar: {ruta: [(a, b)]} segundos ya vistos en esta versión que el final no repite (5-dic).
         con_caras: solo tramos donde la IA de las tomas vio alguna cara (si la toma no se miro, vale) y que no son de
-        decoracion."""
+        decoracion. firme (mejora 2310): solo un tramo sin golpes (lento_sin_golpes), o None."""
         l0 = dur_f / float(self.fps) * vel              # en lento se gasta menos toma de la que se ve
-        mejor = None
+        mejor = mejor_firme = None                      # (mejora 2310) primero el tramo sin golpes (va en lento)
         evitar = evitar or {}
         hay_prota = prota and any(v.get("prota") for v in self.vids)
         libres_h = [v for v in self.vids if self.puede_usar(v)]      # (1.8.7) mejor una toma que no salio 2 veces
@@ -3340,6 +3382,8 @@ class Planificador:
             if v["tipo"] != "video" or not (v.get("vista") or {}).get("nit") or (hay_prota and not v.get("prota")):
                 continue
             l = dur_f / float(self.fps) if _lenta_grabada(v) else l0     # (mejora 2002) ya lenta: a su velocidad
+            if _mejora(2310) and not _lenta_grabada(v) and (v.get("fps") or 30) >= 48:
+                l = dur_f / float(self.fps) * 0.4      # (mejora 2310) a 48 c/s o más va al 40 %: lo que de verdad se ve
             tem, pan = v.get("temblor") or [], (v.get("vista") or {}).get("pan") or []
             vistos = evitar.get(v["ruta"]) or []
             # (6-dic, VISTO en el de 15 min de la boda 14-nov: acababa en camara lenta sobre el letrero «Encuentra tu
@@ -3379,7 +3423,16 @@ class Planificador:
                             sc *= HEROE_SIN_CARAS
                     if mejor is None or sc > mejor[0]:
                         mejor = (sc, v, x)
+                    if (mejor_firme is None or sc > mejor_firme[0]) and self.lento_sin_golpes(v, x, l) \
+                            and _mejora(2310):
+                        mejor_firme = (sc, v, x)
                     x += 0.5
+        # sin pedir «firme», lo firme gana solo si vale al menos HEROE_FIRME_PARTE de lo mejor (una mesa decorada
+        # firme no le gana a los novios: VISTO en el 3 min de la boda 5-dic)
+        if mejor_firme is not None and (firme or mejor_firme[0] >= HEROE_FIRME_PARTE * mejor[0]):
+            mejor = mejor_firme
+        elif firme and _mejora(2310):
+            return None
         if mejor is None:
             return None
         p = self._pieza(mejor[1], mejor[2], dur_f, marcar=False)
@@ -5376,6 +5429,21 @@ def _sin_querer(nit, luz, pan, tem):
     t_med = _mediana(tem[:n])
     mov = [math.hypot(pan[k][0], pan[k][1]) for k in range(n)]
     out = set()
+    con_tiron = _mejora(2311)
+    if con_tiron:                                    # (mejora 2311) el barrido corto entre dos tramos quietos
+        i = 0
+        while i < n:
+            if mov[i] <= TIRON_MUEVE:
+                i += 1
+                continue
+            j = i
+            while j + 1 < n and mov[j + 1] > TIRON_MUEVE:
+                j += 1
+            antes, despues = mov[max(0, i - 4):i], mov[j + 1:j + 5]
+            if j - i + 1 <= TIRON_LARGO and max(mov[i:j + 1]) > TIRON_PAN and len(antes) >= 2 and len(despues) >= 2 \
+                    and _mediana(antes) < TIRON_QUIETO and _mediana(despues) < TIRON_QUIETO:
+                out.update(range(i - 1, j + 2))
+            i = j + 1
     for i in range(n):
         if tem[i] > max(SACUDIDA_X * t_med, SACUDIDA_MIN):
             out.update((i - 1, i, i + 1))
@@ -13438,15 +13506,24 @@ def main():
                     # «Encuentra tu mesa», lo unico de la fiesta sin ver) primero con caras y sin repetir; luego con
                     # caras sin repetir lo del ultimo minuto (los novios bailando otra vez, en lento, cierran bien);
                     # luego como antes
-                    h = plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=vistos, con_caras=True) or \
-                        plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False, evitar=vistos, con_caras=True) or \
-                        plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=recientes, con_caras=True) or \
-                        plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False, evitar=recientes, con_caras=True) or \
-                        plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=vistos) or \
-                        plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False, evitar=vistos) or \
-                        plan.heroe(z1 - c0, momentos=("FIESTA",)) or \
-                        plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False) or plan.heroe(z1 - c0) or \
-                        plan.foto_final(z1 - c0)
+                    # (mejora 2310) primero, con caras, un tramo sin golpes (va en lento: VISTO el vals 085 de la boda
+                    # 5-dic con temblor 6 cerrando el 1 min; sin caras cerraba el 3 min en una mesa decorada); si no
+                    # hay ninguno, como antes
+                    def _cadena_final(firme=False):
+                        fm = {"firme": True} if firme else {}
+                        h_ = (plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=vistos, con_caras=True, **fm) or
+                              plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False, evitar=vistos, con_caras=True, **fm) or
+                              plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=recientes, con_caras=True, **fm) or
+                              plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False, evitar=recientes, con_caras=True,
+                                         **fm))
+                        if h_ is not None or firme:
+                            return h_
+                        return (plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=vistos) or
+                                plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False, evitar=vistos) or
+                                plan.heroe(z1 - c0, momentos=("FIESTA",)) or
+                                plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False))
+                    h = (_cadena_final(firme=True) if _mejora(2310) else None) or _cadena_final() or \
+                        plan.heroe(z1 - c0) or plan.foto_final(z1 - c0)
                     if h is not None:
                         pos, quedan = z0, []
                         for p in con_sitio:
