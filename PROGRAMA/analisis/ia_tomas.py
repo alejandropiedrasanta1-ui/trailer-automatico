@@ -333,6 +333,20 @@ def _xclip_grande():
     return __import__("ia_propia").modelo("xclip_grande")
 
 
+def _dino_snapshot():
+    """(16-dic, mejora 2304) DINOv2 base (facebook/dinov2-base, 330 MB, Apache 2.0) para la huella de «mismo sitio y
+    ángulo» de cada cuadro (huellas_dino.json), o None. Chica: también con poca memoria de video; no en el procesador
+    (CLIP_CPU) ni en el modo liviano."""
+    if not _activa(2304) or CLIP_CPU:
+        return None
+    try:
+        if __import__("rendimiento").liviano():
+            return None
+    except Exception:
+        return None
+    return __import__("ia_propia").modelo("dinov2")
+
+
 def _wavlm_snapshot():
     return __import__("ia_propia").modelo("wavlm")
 
@@ -486,13 +500,15 @@ def _arrancar_ya(log=None):
         _m["sig_grande"] = bool(sig) and os.path.normcase(sig) == os.path.normcase(
             __import__("ia_propia").modelo("siglip_grande") or "")
         xg = _xclip_grande()
+        dno = _dino_snapshot()
         wav = _wavlm_snapshot()
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
                               "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
                              + (["--cpu"] if CLIP_CPU else []) + (["--siglip", sig] if sig else [])
                              # (3-dic) sin NVIDIA: la huella por ONNX Runtime (DirectML o el procesador), aqui el .onnx
                              + ["--onnx", os.path.join(__import__("ia_propia").CARPETA, "onnx")]
-                             + (["--wavlm", wav] if wav else []) + (["--xclip2", xg] if xg else []),
+                             + (["--wavlm", wav] if wav else []) + (["--xclip2", xg] if xg else [])
+                             + (["--dino", dno] if dno else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
     except OSError:
@@ -679,9 +695,9 @@ def vistas_de(sg, st):
     return [[VISTAS[k][0], round(float(pm[k]), 3)] for k in np.argsort(-pm) if pm[k] >= u]
 
 
-def _clip(imgs, con_sig=None):
+def _clip(imgs, con_sig=None, con_dino=None):
     """(huellas N x 768, notas N) de imagenes RGB (arrays) o (None, None). con_sig: una lista donde quedan las huellas
-    de SigLIP 2 (si esta cargado)."""
+    de SigLIP 2 (si esta cargado); con_dino, las de DINOv2 (mejora 2304)."""
     import numpy as np
     from PIL import Image
     hs, ns = [], []
@@ -701,6 +717,8 @@ def _clip(imgs, con_sig=None):
         ns.extend(r.get("nota") or [None] * len(lote))
         if con_sig is not None and r.get("emb2"):
             con_sig.append(_vectores(r["emb2"]))
+        if con_dino is not None and r.get("emb3"):
+            con_dino.append(_vectores(r["emb3"]))
     return (np.concatenate(hs) if hs else None), ns
 
 
@@ -993,11 +1011,13 @@ class _CandadoArchivo:
                 pass
 
 
-def _guardar_huellas(nuevas):
+def _guardar_huellas(nuevas, ruta=None):
+    """Agrega {clave: (tiempos, matriz N x 768)} a huellas_tomas.json (o a `ruta`: huellas_dino.json, mejora 2304)."""
     import numpy as np
-    with _candado_huellas, _CandadoArchivo(_huellas_ruta()):
+    ruta = ruta or _huellas_ruta()
+    with _candado_huellas, _CandadoArchivo(ruta):
         try:
-            with open(_huellas_ruta(), encoding="utf-8") as f:
+            with open(ruta, encoding="utf-8") as f:
                 j = json.load(f)
         except Exception:
             j = {}
@@ -1007,11 +1027,33 @@ def _guardar_huellas(nuevas):
             h[k] = {"t": t, "q": base64.b64encode(q.astype(np.int8).tobytes()).decode("ascii")}
         try:
             os.makedirs(rutas.ANALISIS, exist_ok=True)
-            with open(_huellas_ruta() + ".tmp", "w", encoding="utf-8") as f:
+            with open(ruta + ".tmp", "w", encoding="utf-8") as f:
                 json.dump({"v": VERSION, "h": h}, f)
-            os.replace(_huellas_ruta() + ".tmp", _huellas_ruta())
+            os.replace(ruta + ".tmp", ruta)
         except OSError:
             pass
+
+
+def _dino_ruta():
+    return os.path.join(rutas.ANALISIS, "huellas_dino.json")
+
+
+_DINO_MEMO = {"de": None, "h": None}
+
+
+def leer_huellas_dino():
+    """(16-dic, mejora 2304) Como leer_huellas, las de DINOv2 (huellas_dino.json): {clave: (tiempos, N x 768)}. Solo
+    del material analizado con DINOv2; lo de antes no la tiene (no se vuelve a mirar) y el armado sigue con CLIP."""
+    ruta = _dino_ruta()
+    try:
+        st = os.stat(ruta)
+        de = (ruta, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return Huellas()
+    with _HUELLAS_CANDADO:
+        if _DINO_MEMO["de"] != de:
+            _DINO_MEMO["h"], _DINO_MEMO["de"] = _leer_huellas_disco(ruta), de
+        return Huellas(_DINO_MEMO["h"])
 
 
 def _clave(ruta):
@@ -1065,9 +1107,10 @@ def mirar(d, clip=True, emo=True):
                 emos.append(None)
     res["emo"] = [round(e, 3) if e is not None else 0.0 for e in emos]
     hs = None
+    dinos = []
     if clip:
         sigs = []
-        hs, notas = _clip([img for _, img in cuadros], sigs)
+        hs, notas = _clip([img for _, img in cuadros], sigs, dinos)
         st = _textos_siglip() if sigs else None
         if hs is not None and st is not None and sum(len(x) for x in sigs) == len(cuadros):
             # (1.9.28) SigLIP 2, solo la CALIDAD (pares buena / mala). MEDIDO en 256 cuadros de la boda 14-nov: lo peor
@@ -1105,7 +1148,10 @@ def mirar(d, clip=True, emo=True):
                 pm = _suave(hs @ mom.T).mean(axis=0)
                 res["mom"] = {MOMENTOS[k][0]: round(float(pm[k]), 3) for k in range(len(MOMENTOS))}
     _emo_con_gente(res)
-    return res, (None if hs is None else ([t for t, _ in cuadros], hs))
+    dn = None
+    if hs is not None and dinos and sum(len(x) for x in dinos) == len(cuadros):      # (mejora 2304)
+        dn = ([t for t, _ in cuadros], np.concatenate(dinos))
+    return res, (None if hs is None else ([t for t, _ in cuadros], hs)), dn
 
 
 def _marca(x, campo, valor):
@@ -1493,6 +1539,7 @@ def analizar(tomas, log=print):
         " y ".join(x for x, s in (("belleza y momentos clave (CLIP)", clip), ("emoción en las caras", emo)) if s),
         nv, len(faltan) - nv, donde.get(_m.get("onnx"), "") if clip else ""))
     huellas, hechos = {}, 0
+    dinos = {}                                   # (mejora 2304) las de DINOv2, en huellas_dino.json
 
     def uno(d):
         rutas.revisar_parada()
@@ -1513,14 +1560,24 @@ def analizar(tomas, log=print):
                         huellas[_clave(d["ruta"])] = r[1]
                     except OSError:
                         pass
+                if len(r) > 2 and r[2] is not None:
+                    try:
+                        dinos[_clave(d["ruta"])] = r[2]
+                    except OSError:
+                        pass
             if len(huellas) >= 40:
                 _guardar_huellas(huellas)
                 huellas = {}
+            if len(dinos) >= 40:
+                _guardar_huellas(dinos, _dino_ruta())
+                dinos = {}
             if n == len(faltan) or time.time() - dicho >= 6.0:
                 dicho = time.time()
                 log("  IA de las tomas %d/%d" % (n, len(faltan)))
     if huellas:
         _guardar_huellas(huellas)
+    if dinos:
+        _guardar_huellas(dinos, _dino_ruta())
     claves = sum(len((d.get("ia_tomas") or {}).get("clave") or []) for d in faltan)
     log("IA de las tomas lista en %.0f s: %d archivos, %d momentos clave vistos." % (time.time() - t0, hechos, claves))
     if _activa(1595):

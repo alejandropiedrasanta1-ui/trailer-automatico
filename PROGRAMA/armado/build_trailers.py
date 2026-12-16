@@ -498,6 +498,13 @@ IGUAL_OBJETO_CLIP = 0.93
 # con que cambiarlos) dos planos SIN gente seguidos desde aqui son el mismo sujeto: apartar_iguales los separa con lo
 # que haya en medio (la novia maquillandose, los anillos)
 SUJETO_SEGUIDO_CLIP = 0.84
+# (16-dic, mejora 2304; la persona: «mete más IAs locales para el análisis y el armado») DINOv2 (huellas_dino.json)
+# dice «el mismo sitio y ángulo» mejor que CLIP: MEDIDO en 42 pares de planos seguidos de los planes de 15 y 30 min de
+# la boda 5-dic revisados a ojo, desde 0,76 encuentra 14 de las 19 repeticiones (el peinado o el vestido desde otra
+# toma, la mesa de las tarjetas) sin ningún corte bueno (el más alto, 0,74); CLIP con VARIEDAD_CLIP 8 de 19, y entre
+# 0,79 y 0,87 no separa una repetición de un plano abierto -> detalle. Se SUMA a CLIP (CLIP solo no cambia) y solo
+# cuando los dos planos tienen su huella (lo analizado antes no la tiene: no se vuelve a mirar)
+DINO_MISMO = 0.76
 # lo que puede llevar un plano para que apartar_iguales lo mueva o lo corra (no los en vivo, con voz, el heroe, los
 # bloques de fotos ni lo marcado para otra cosa)
 PIEZA_MOVIBLE = PIEZA_FUNDIBLE | {"variedad", "cobertura", "relleno", "fiesta_ritmo"}
@@ -1588,6 +1595,16 @@ def _sin_acentos(t):
     return "".join(c for c in t if unicodedata.category(c) != "Mn")
 
 
+def _cuadro_huella(h, t):
+    """La fila de (tiempos, matriz) de unas huellas más cercana al segundo t, o None."""
+    if not h or not h[0]:
+        return None
+    tiempos, m = h
+    paso = (tiempos[-1] - tiempos[0]) / (len(tiempos) - 1) if len(tiempos) > 1 else 0.0
+    j = int(round((t - tiempos[0]) / paso)) if paso > 0 else 0
+    return m[max(0, min(len(tiempos) - 1, j))]
+
+
 class Planificador:
     dice = None                   # (2-dic, Plotline) huella de CLIP de lo que se dice bajo la pieza que se busca
 
@@ -2439,13 +2456,45 @@ class Planificador:
             except OSError:
                 k = None
             self._clip_ruta[v["ruta"]] = k
-        h = self._clip.get(k) if k else None
-        if not h or not h[0]:
+        return _cuadro_huella(self._clip.get(k) if k else None, t)
+
+    def dino_en(self, v, t):
+        """(16-dic, mejora 2304) La huella de DINOv2 de la toma en el segundo t (el cuadro más cercano) o None: solo el
+        material analizado con DINOv2 la tiene."""
+        if self.__dict__.get("_dino") is None:
+            try:
+                import ia_tomas
+                self._dino = ia_tomas.leer_huellas_dino() if _mejora(2304) else {}
+            except Exception:
+                self._dino = {}
+        if not self._dino or not v.get("ruta"):
             return None
-        tiempos, m = h
-        paso = (tiempos[-1] - tiempos[0]) / (len(tiempos) - 1) if len(tiempos) > 1 else 0.0
-        j = int(round((t - tiempos[0]) / paso)) if paso > 0 else 0
-        return m[max(0, min(len(tiempos) - 1, j))]
+        rk = self.__dict__.get("_dino_ruta")
+        if rk is None:
+            rk = self._dino_ruta = {}
+        k = rk.get(v["ruta"], 0)
+        if k == 0:
+            try:
+                k = "%s|%d" % (os.path.basename(v["ruta"]), os.path.getsize(v["ruta"]))
+            except OSError:
+                k = None
+            rk[v["ruta"]] = k
+        return _cuadro_huella(self._dino.get(k) if k else None, t)
+
+    def dino_pieza(self, p):
+        """(mejora 2304) La huella de DINOv2 del medio del plano (la foto) o None."""
+        it = p.get("item") or {}
+        if not it.get("ruta"):
+            return None
+        if p.get("tipo") == "foto":
+            return self.dino_en(it, 0.0)
+        return self.dino_en(it, float(p.get("ini") or 0.0) + p.get("dur_f", 0) / (2.0 * self.fps))
+
+    def mismo_sitio(self, a, b):
+        """(mejora 2304) Dos planos desde el mismo sitio y ángulo según DINOv2 (>= DINO_MISMO); False si alguno no tiene
+        su huella."""
+        da, db = self.dino_pieza(a), self.dino_pieza(b)
+        return da is not None and db is not None and float(da @ db) >= DINO_MISMO
 
     def _puestos(self):
         """(8-dic, MEDIDO con cProfile en la boda 27-nov: el plan de las 4 duraciones 73 s, de ellos parecido_otra 42 s
@@ -2601,7 +2650,7 @@ class Planificador:
         de ese momento, cercana en la hora, que se vea distinta (cobertura con `evitar`). foto_max_s (6-dic, VISTO en el
         resumen del de 15 min del XV 21-nov: un plano de 6,7 s cambiado por una FOTO de 6,7 s): un plano mas largo no
         se cambia por una foto. Devuelve cuantos cambio."""
-        n, prev = 0, []
+        n, prev, prevd = 0, [], []
         todas = getattr(self, "huellas_version", None)
         if todas is None:
             todas = self.huellas_version = []
@@ -2620,8 +2669,13 @@ class Planificador:
             # (1.9.28, VISTO en el de 15 min de la boda 14-nov: el vestido colgado ~18 veces en los primeros 4,5 min, 9
             # clips distintos que se ven igual) ademas de los de al lado, el MISMO sujeto en toda la version: tope
             iguales = [o for o in todas if float(h @ o) >= VARIEDAD_SUJETO_CLIP] if h is not None else []
+            # (16-dic, mejora 2304) o el mismo sitio y ángulo que uno de al lado según DINOv2 (si los dos la tienen)
+            dp = self.dino_pieza(p)
+            cerca_d = [o for o in prevd[-VARIEDAD_VENTANA:] if o is not None]
+            mismo_d = dp is not None and bool(cerca_d) and max(float(dp @ o) for o in cerca_d) >= DINO_MISMO
             if sobra_posa or (h is not None and not self._protegida(p) and (
-                    (cerca and max(float(h @ o) for o in cerca) >= VARIEDAD_CLIP) or len(iguales) >= tope)):
+                    (cerca and max(float(h @ o) for o in cerca) >= VARIEDAD_CLIP) or mismo_d
+                    or len(iguales) >= tope)):
                 cerca = cerca + iguales[-8:]
                 nueva = None
                 # primero lo otro (foto <-> video); (1.9.34) en 15/30 primero otra TOMA (el video del evento, no fotos)
@@ -2656,7 +2710,8 @@ class Planificador:
                     # sujeto; con gente no (en la fiesta todo el baile se parece: quedaria pura decoracion)
                     nueva = self.cobertura(p.get("momento"), p.get("orden"), None, p["dur_f"], foto=foto, evitar=cerca,
                                            sin=sin_t, sujeto=iguales if len(iguales) >= tope and self._sin_gente(p)
-                                           else None, lleno=(todas, tope), sin_posados=sin_posados)
+                                           else None, lleno=(todas, tope), sin_posados=sin_posados,
+                                           evitar_d=cerca_d)
                     if nueva is not None:
                         break
                 if nueva is not None:
@@ -2664,12 +2719,14 @@ class Planificador:
                     self._soltar(p)
                     piezas[k] = nueva
                     h = self.clip_pieza(nueva)
+                    dp = self.dino_pieza(nueva)
                     n += 1
                     clase = _clase_pieza(nueva)
             if clase:
                 van_c[clase] = van_c.get(clase, 0) + 1
             if h is not None:
                 prev.append(h)
+                prevd.append(dp)
                 todas.append(h)
         return n
 
@@ -2694,7 +2751,7 @@ class Planificador:
         if a.get("item") is b.get("item"):
             return False
         ha, hb = self.clip_pieza(a), self.clip_pieza(b)
-        return ha is not None and hb is not None and float(ha @ hb) >= IGUAL_SEGUIDA_CLIP
+        return (ha is not None and hb is not None and float(ha @ hb) >= IGUAL_SEGUIDA_CLIP) or self.mismo_sitio(a, b)
 
     def apartar_iguales(self, piezas, alcance=4):
         """(7-dic, VISTO en el de 3 min de la boda 14-nov: las letras LOVE de la 043 y de la 044 —dos tomas desde casi el
@@ -2710,7 +2767,12 @@ class Planificador:
         tienen cientos de planos).
         Devuelve (cuantos aparto, cuantos pares seguidos quedan)."""
         h = {id(p): self.clip_pieza(p) for p in piezas}
+        hd = {id(p): self.dino_pieza(p) for p in piezas}         # (mejora 2304)
         sola, memo = {}, {}
+
+        def mismo_d(a, b):     # el mismo sitio y ángulo según DINOv2 (los dos con su huella)
+            da, db = hd.get(id(a)), hd.get(id(b))
+            return da is not None and db is not None and float(da @ db) >= DINO_MISMO
 
         def sin_gente(p):
             if id(p) not in sola:
@@ -2722,7 +2784,7 @@ class Planificador:
             return -1.0 if ha is None or hb is None else float(ha @ hb)
 
         def igual(a, b):
-            return a.get("item") is not b.get("item") and parecido(a, b) >= IGUAL_SEGUIDA_CLIP
+            return a.get("item") is not b.get("item") and (parecido(a, b) >= IGUAL_SEGUIDA_CLIP or mismo_d(a, b))
 
         def par(a, b):        # dos seguidos: 10 el mismo trozo, 3 el mismo encuadre, 2 el mismo sujeto sin gente
             clave = (id(a), id(b))
@@ -2736,7 +2798,8 @@ class Planificador:
                     c = 4 if _mejora(243) and movible(a) and movible(b) else 0
                 else:
                     x = parecido(a, b)
-                    c = 3 if x >= IGUAL_SEGUIDA_CLIP else                         2 if x >= SUJETO_SEGUIDO_CLIP and sin_gente(a) and sin_gente(b) else 0
+                    c = 3 if x >= IGUAL_SEGUIDA_CLIP or mismo_d(a, b) else \
+                        2 if x >= SUJETO_SEGUIDO_CLIP and sin_gente(a) and sin_gente(b) else 0
                 memo[clave] = c
             return memo[clave]
 
@@ -2808,7 +2871,7 @@ class Planificador:
                 return
 
     def cobertura(self, momento, hora, ref, dur_f, foto=True, evitar=None, sin=(), sujeto=None, lleno=None,
-                  sin_posados=False):
+                  sin_posados=False, evitar_d=None):
         """(30-nov, la persona: «que las tomas del video se acompañen con las fotos de ese momento relacionado» en los
         de 15 y 30, «con la voz original o tomas largas donde hay audio») Una pieza de ESE momento para ir bajo una voz:
         la foto (foto=True) o el tramo libre de otra toma mas cercano en la hora, y entre los cercanos el que mas se
@@ -2823,9 +2886,12 @@ class Planificador:
         def parecido(h):
             return 0.0 if ref is None or h is None else max(0.0, float(h @ ref))
 
-        def repetida(h):                       # (30-nov) se ve igual a lo que hay al lado (variar_por_imagen)
+        def repetida(h, d=None):               # (30-nov) se ve igual a lo que hay al lado (variar_por_imagen)
             if h is None:
                 return False
+            # (16-dic, mejora 2304) o, con DINOv2, desde el mismo sitio y ángulo que lo de al lado (evitar_d)
+            if d is not None and evitar_d and max(float(d @ o) for o in evitar_d) >= DINO_MISMO:
+                return True
             # (7-dic, VISTO en el de 3 min de la boda 14-nov: el vestido colgado 5 de 9 planos del maquillaje; el que
             # pasaba su tope se cambiaba por OTRO vestido, a 0,85 del primero) si el plano se cambia por pasar el tope
             # de su sujeto (sujeto = sus huellas en la version), el nuevo tampoco puede ser ese sujeto
@@ -2852,7 +2918,7 @@ class Planificador:
                 if abs(dt) > COBERTURA_LEJOS_S:
                     continue
                 hf = self.clip_en(f, 0.0)
-                if repetida(hf):
+                if repetida(hf, self.dino_en(f, 0.0) if evitar_d else None):
                     continue
                 it = f.get("ia_tomas") or {}
                 sc = cerca(dt) * (1.0 + COBERTURA_PARECIDO * parecido(hf)) * lo_dicho(hf) * \
@@ -2896,7 +2962,7 @@ class Planificador:
                 if pt < umbral_plano(v):
                     continue
                 hv = self.clip_en(v, x + l / 2.0)
-                if repetida(hv):
+                if repetida(hv, self.dino_en(v, x + l / 2.0) if evitar_d else None):
                     continue
                 # (7-dic, VISTO en el de 3 min de la boda 14-nov: la novia maquillandose cambiada por OTRO vestido
                 # colgado) lleno = (huellas de la version, tope): un plano sin gente de un sujeto que ya salio su tope

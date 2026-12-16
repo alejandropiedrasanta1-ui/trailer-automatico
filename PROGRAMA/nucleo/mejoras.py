@@ -631,3 +631,8 @@ registrar(2303, "X-CLIP grande junto con el de siempre", True,
           "con tarjeta NVIDIA y el modelo grande bajado (2,3 GB), lo que pasa en cada tramo de 4 s (bailan, entran al "
           "altar, discurso…) es la media de X-CLIP base y grande: medido en 60 tramos de una boda, lo que da por seguro "
           "acierta 77 % (antes 62 %) y los «vals» falsos bajan de 12 a 4. Solo en el material nuevo.")
+registrar(2304, "Mismo sitio y ángulo con DINOv2", True,
+          "con tarjeta NVIDIA y DINOv2 bajado (330 MB), cada toma guarda también la huella de DINOv2 y el armado no pone "
+          "seguidos dos planos del mismo sitio y ángulo (el peinado, el vestido, la mesa de las tarjetas desde otra toma): "
+          "medido en 42 pares seguidos revisados a ojo, encuentra 14 de 19 repeticiones sin ningún falso (con CLIP, 8 de "
+          "19). Solo en el material nuevo; sin su huella, como antes.")
