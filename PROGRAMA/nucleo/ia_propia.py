@@ -53,6 +53,11 @@ HF = {"gemma": ("models--google--gemma-4-E4B-it", ("model.safetensors", "config.
       "gemma_12b": ("models--google--gemma-4-12B-it", ("model.safetensors", "config.json", "tokenizer.json")),
       "clip": ("models--openai--clip-vit-large-patch14", ("model.safetensors", "config.json", "tokenizer.json")),
       "siglip": ("models--google--siglip2-base-patch16-224", ("model.safetensors", "config.json")),
+      # (16-dic, mejoras 2302 y 2303; la persona: «dame más IAs para que analicen el video en local») las grandes, solo
+      # si están en DATOS/ia/modelos (no se bajan solas: plan() va por el manifiesto, no por esta lista)
+      "siglip_grande": ("models--google--siglip2-so400m-patch14-384", ("model.safetensors", "config.json",
+                                                                        "tokenizer.json")),
+      "xclip_grande": ("models--microsoft--xclip-large-patch14", ("model.safetensors", "config.json", "tokenizer.json")),
       "wavlm": ("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")),
       "whisper": ("models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", ("model.bin", "config.json", "tokenizer.json")),
       "florence": ("models--florence-community--Florence-2-base", ("model.safetensors", "config.json", "tokenizer.json"))}

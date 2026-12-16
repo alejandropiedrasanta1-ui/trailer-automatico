@@ -277,6 +277,10 @@ VISTAS = (("anillos", "anillos de boda en una caja"), ("vestido", "vestido de no
           ("pista de baile", "pista de baile con luces de colores"), ("firma", "persona firmando un documento"),
           ("velo", "novia con velo"), ("globos", "globos de colores"), ("toga", "toga y birrete de graduación"))
 VISTA_MIN = 0.10
+# (16-dic, mejora 2302) con SigLIP 2 grande (so400m-384) el mismo umbral: MEDIDO por el motor en las 36 tomas de la prueba
+# de IntelliSearch, a 0,10 la palabra de su tipo sale en 26 de 33 (la base 24) con 42 palabras en total (la base 36);
+# arregla «letrero» en la caja de tarjetas y suma niños, micrófono y fotos enmarcadas. A 0,05: 28/33 pero 55 palabras
+VISTA_MIN_GRANDE = 0.10
 
 _m = {"proc": None, "probado": 0.0, "textos": None, "momentos": None}
 _candado = threading.Lock()
@@ -298,9 +302,35 @@ def _clip_snapshot():
     return __import__("ia_propia").modelo("clip")
 
 
+def _grandes_caben():
+    """(16-dic, mejoras 2302/2303) las IA grandes de las tomas solo con NVIDIA, sin el modo liviano ni el ahorro de
+    memoria de video (tarjetas de menos de 8 GB)."""
+    if CLIP_CPU or os.environ.get("TRAILER_VRAM_AHORRO") == "1":
+        return False
+    try:
+        return not __import__("rendimiento").liviano()
+    except Exception:
+        return False
+
+
 def _siglip_snapshot():
-    """(1.9.28) SigLIP 2 (google/siglip2-base-patch16-224, 1,5 GB) o None."""
-    return __import__("ia_propia").modelo("siglip")
+    """(1.9.28) SigLIP 2 (google/siglip2-base-patch16-224, 1,5 GB) o None. (16-dic, mejora 2302) con NVIDIA y la grande
+    en DATOS/ia/modelos/siglip_grande (google/siglip2-so400m-patch14-384, 4,5 GB, Apache 2.0), esa: MEDIDO en las 36
+    tomas de la prueba de IntelliSearch, buscar en español con 1-2 palabras 67 -> 88 %, frase larga 94 -> 100 %."""
+    ip = __import__("ia_propia")
+    if _activa(2302) and _grandes_caben():
+        g = ip.modelo("siglip_grande")
+        if g:
+            return g
+    return ip.modelo("siglip")
+
+
+def _xclip_grande():
+    """(16-dic, mejora 2303) X-CLIP grande (microsoft/xclip-large-patch14, 2,3 GB, MIT) para mirar las acciones JUNTO
+    con la base (acciones.py), o None."""
+    if not (_activa(2303) and _grandes_caben()):
+        return None
+    return __import__("ia_propia").modelo("xclip_grande")
 
 
 def _wavlm_snapshot():
@@ -451,13 +481,18 @@ def _arrancar_ya(log=None):
     env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONIOENCODING="utf-8")
     try:
         sig = _siglip_snapshot() if os.environ.get("TRAILER_SIGLIP") != "0" else None
+        # (16-dic) las frases de SigLIP se piden otra vez a ESTE motor: con la grande (mejora 2302) cambian de tamaño
+        _m["sig_textos"] = None
+        _m["sig_grande"] = bool(sig) and os.path.normcase(sig) == os.path.normcase(
+            __import__("ia_propia").modelo("siglip_grande") or "")
+        xg = _xclip_grande()
         wav = _wavlm_snapshot()
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
                               "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
                              + (["--cpu"] if CLIP_CPU else []) + (["--siglip", sig] if sig else [])
                              # (3-dic) sin NVIDIA: la huella por ONNX Runtime (DirectML o el procesador), aqui el .onnx
                              + ["--onnx", os.path.join(__import__("ia_propia").CARPETA, "onnx")]
-                             + (["--wavlm", wav] if wav else []),
+                             + (["--wavlm", wav] if wav else []) + (["--xclip2", xg] if xg else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
     except OSError:
@@ -640,7 +675,8 @@ def vistas_de(sg, st):
     p = 1.0 / (1.0 + np.exp(-(np.asarray(sg, np.float32) @ np.asarray(st["vistas"], np.float32).T
                               * float(st["escala"]) + float(st["sesgo"]))))
     pm = p.max(axis=0)
-    return [[VISTAS[k][0], round(float(pm[k]), 3)] for k in np.argsort(-pm) if pm[k] >= VISTA_MIN]
+    u = VISTA_MIN_GRANDE if _m.get("sig_grande") else VISTA_MIN
+    return [[VISTAS[k][0], round(float(pm[k]), 3)] for k in np.argsort(-pm) if pm[k] >= u]
 
 
 def _clip(imgs, con_sig=None):
@@ -1041,7 +1077,7 @@ def mirar(d, clip=True, emo=True):
             cal = sg @ st["calidad"].T * st["escala"]
             dif = cal[:, 0::2] - cal[:, 1::2]
             res["cal"] = [round(float(x), 3) for x in (1.0 / (1.0 + np.exp(-dif))).mean(axis=1)]
-            res["sig"] = 1
+            res["sig"] = 2 if _m.get("sig_grande") else 1      # (16-dic) 2 = con SigLIP 2 grande (mejora 2302)
             vistas = vistas_de(sg, st)
             if vistas:
                 res["vistas"] = vistas

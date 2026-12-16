@@ -156,6 +156,7 @@ def main():
     ap.add_argument("--padre", type=int, default=0)
     ap.add_argument("--siglip", default="")
     ap.add_argument("--wavlm", default="")
+    ap.add_argument("--xclip2", default="")           # (16-dic, mejora 2303) X-CLIP grande, junto con la base
     ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
     ap.add_argument("--onnx", default="")              # (3-dic) carpeta de los .onnx (sin NVIDIA: ONNX Runtime)
     a = ap.parse_args()
@@ -184,6 +185,7 @@ def main():
     voz = {"m": None, "fe": None}
     flo = {"m": None, "p": None}
     xc = {"m": None, "p": None, "textos": None, "emb": None}
+    xg = {"m": None, "ent": None, "textos": None, "falla": False}
     # (6-dic, la persona: «optimiza los modelos para que no gasten tanto… para laptops»; MEDIDO en el modo liviano: este
     # motor llegaba a 4,1 GB de video en el «detalle» con Florence-2 y X-CLIP cargados a la vez más lo que torch aparta y
     # no devuelve: no cabe en una tarjeta de 4 GB) TRAILER_VRAM_AHORRO=1 (lo pone rendimiento.aplicar con menos de 8 GB
@@ -221,8 +223,35 @@ def main():
             cuadros = [np.asarray(Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB")) for x in v]
             pv = xc["p"](videos=[cuadros], return_tensors="pt")["pixel_values"].to(disp, tipo)
             r = xc["m"](pixel_values=pv, **xc["ent"])
-            out.append([round(float(x), 4) for x in r.logits_per_video.softmax(dim=-1)[0].float().cpu()])
+            pr = r.logits_per_video.softmax(dim=-1)[0].float()
+            g = grande(pv, textos)
+            if g is not None:
+                pr = (pr + g) / 2
+            out.append([round(float(x), 4) for x in pr.cpu()])
         return out
+
+    def grande(pv, textos):
+        """(16-dic, mejora 2303) las probabilidades de X-CLIP grande (microsoft/xclip-large-patch14) para la MISMA
+        ventana, o None. MEDIDO en 60 ventanas de 4 s de la boda 2025-12-17 revisadas a ojo: sola acierta lo mismo que
+        la base (28/60) pero se equivoca en otras; la media de las dos acierta 30/60 y, en lo que dice seguro (>= 0,45),
+        77 % bien contra 62 % de la base (12 «vals» falsos de la base bajan a 4). Misma entrada (8 x 224, ImageNet)."""
+        if not a.xclip2 or xg["falla"] or not os.path.isdir(a.xclip2):
+            return None
+        try:
+            if xg["m"] is None:
+                from transformers import XCLIPModel, AutoTokenizer
+                xg["m"] = XCLIPModel.from_pretrained(a.xclip2, dtype=tipo).to(disp).eval()
+                xg["tok"] = AutoTokenizer.from_pretrained(a.xclip2)
+            if xg["textos"] != textos:
+                ent = xg["tok"](textos, return_tensors="pt", padding=True)
+                xg["textos"], xg["ent"] = textos, {k: v.to(disp) for k, v in ent.items()}
+            r = xg["m"](pixel_values=pv, **xg["ent"])
+            return r.logits_per_video.softmax(dim=-1)[0].float()
+        except Exception:
+            xg["falla"] = True                  # sin memoria de video o el modelo dañado: sigue la base sola
+            xg["m"] = None
+            vaciar()
+            return None
 
     def florence(imgs):
         """(1-dic) Florence-2 (florence.py): que se ve en cada foto, en ingles. Se carga la primera vez (1,4 s)."""
@@ -289,6 +318,8 @@ def main():
             try:
                 with torch.inference_mode():
                     res = {"probs": acciones(p["xclip"], p.get("textos") or [])}
+                    if xg["m"] is not None:
+                        res["grande"] = 1
             except Exception as ex:
                 res = {"error": str(ex)[:300]}
             if ahorro:

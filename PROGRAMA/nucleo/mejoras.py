@@ -606,3 +606,11 @@ registrar(2027, "Toma en vivo enlazada con su sonido", True,
 registrar(2301, "Palabras de lo que se ve (SigLIP 2)", True,
           "al analizar, SigLIP 2 pone en español lo que ve en cada toma (anillos, vestido, letras LOVE, velo…) en las "
           "Palabras clave del clip de DaVinci y en el archivo de buscar.py; medido mejor que IntelliSearch para buscar en español.")
+registrar(2302, "SigLIP 2 grande para lo que se ve", True,
+          "con tarjeta NVIDIA y el modelo grande bajado (so400m, 4,5 GB), la calidad de cada cuadro y las palabras de lo "
+          "que se ve salen de SigLIP 2 grande: medido, encuentra en español 88 % con una o dos palabras (la base 67 %). "
+          "Solo en el material nuevo: lo ya analizado no se vuelve a mirar.")
+registrar(2303, "X-CLIP grande junto con el de siempre", True,
+          "con tarjeta NVIDIA y el modelo grande bajado (2,3 GB), lo que pasa en cada tramo de 4 s (bailan, entran al "
+          "altar, discurso…) es la media de X-CLIP base y grande: medido en 60 tramos de una boda, lo que da por seguro "
+          "acierta 77 % (antes 62 %) y los «vals» falsos bajan de 12 a 4. Solo en el material nuevo.")

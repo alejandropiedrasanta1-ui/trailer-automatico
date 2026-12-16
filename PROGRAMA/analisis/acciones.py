@@ -184,10 +184,11 @@ def analizar(pares, log=print, avisar=None):
             sig = adelantar(sig)
             if not vs:
                 continue
-            top = []
+            top, grande = [], False
             for a in range(0, len(vs), 4):
                 res = ia_tomas._pedir({"xclip": [c for _, c in vs[a:a + 4]], "textos": textos}) or {}
                 probs = res.get("probs")
+                grande = grande or bool(res.get("grande"))
                 if not isinstance(probs, list):
                     if hechos == 0 and a == 0:
                         log("Aviso: X-CLIP no respondió (%s): las acciones quedan sin mirar." % res.get("error", "?"))
@@ -197,6 +198,8 @@ def analizar(pares, log=print, avisar=None):
                     k = max(range(len(pr)), key=lambda i: pr[i])
                     top.append([round(t, 2), ACCIONES[k][0], round(float(pr[k]), 3)])
             d["acciones"] = {"v": VERSION, "paso": VENTANA_S, "top": top}
+            if grande:
+                d["acciones"]["m"] = "base+grande"           # (16-dic, mejora 2303) la media de X-CLIP base y grande
             hechos += 1
             if avisar:                               # (2-dic) la pantalla de trabajo: este video y lo que más pasa
                 avisar(r, resumen(top), True)
