@@ -20,7 +20,7 @@ function Foto($n) {
 $os = Get-CimInstance Win32_OperatingSystem
 "equipo: $($os.Caption) $($os.Version) · $env:PROCESSOR_ARCHITECTURE · usuario $env:USERNAME · idioma $((Get-Culture).Name)" |
     Tee-Object -FilePath "$SAL\resultado.txt" -Append
-$REL = "https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest/download"
+$REL = "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download"
 $man = Invoke-RestMethod "$REL/version.json"
 $ver = $man.estable.version
 $exe = Join-Path $env:TEMP "Actualizar_Trailer_automatico_$ver.exe"
@@ -64,7 +64,16 @@ $reg = "$DAT\registro\registro.log"
 Copy-Item $reg "$SAL\registro.log" -ErrorAction SilentlyContinue
 $err = Select-String -Path $reg -Pattern "Traceback|ERROR " -ErrorAction SilentlyContinue
 if (-not $err) { Ok "registro sin errores" } else { Falla ("errores en el registro: " + (($err | Select-Object -First 2 | ForEach-Object { $_.Line }) -join " | ")) }
-if (Test-Path "$DAT\registro\fallo_nativo.log" ) { if ((Get-Item "$DAT\registro\fallo_nativo.log").Length -gt 0) { Falla "fallo nativo (faulthandler)" } }
+# (7-dic) desde el 4-dic el archivo de caidas lleva una cabecera por proceso («=== fecha · version · quien · pid») y
+# «--- fin normal» al salir: ya nunca esta vacio. Caida = una pila de faulthandler que no es de las excepciones que
+# Windows o Qt atrapan y siguen (registro.NO_FATALES). El archivo va a los resultados.
+$fn = "$DAT\registro\fallo_nativo.log"
+if (Test-Path $fn) {
+    Copy-Item $fn "$SAL\fallo_nativo.log" -ErrorAction SilentlyContinue
+    $noFatales = '0x8001010d|0x80010108|0x80010012|0x8001010e|0x40010006|0x406d1388|0xe06d7363|0x40080201|0x80000003'
+    $caida = Get-Content $fn -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Fatal Python error|fatal exception|Segmentation fault' -and $_ -notmatch $noFatales } | Select-Object -First 1
+    if ($caida) { Falla ("fallo nativo (faulthandler): " + $caida.Trim()) } else { Ok "sin caidas nativas (faulthandler)" }
+}
 Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep 3
 

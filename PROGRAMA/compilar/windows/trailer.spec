@@ -31,14 +31,36 @@ if FFMPEG:
 
 modulos = [os.path.splitext(os.path.basename(f))[0] for f in propios if not f.endswith("trailer_xv.py")]
 
+def _directml():
+    try:
+        import onnxruntime
+        dll = os.path.join(os.path.dirname(onnxruntime.__file__), "capi", "DirectML.dll")
+        return [(dll, os.path.join("onnxruntime", "capi"))] if os.path.isfile(dll) else []
+    except Exception:
+        return []
+
+
+def _mediapipe():
+    """(5-dic) La libreria de MediaPipe (ojos cerrados, sonrisa y mirada de las fotos: analisis/gestos.py). PyInstaller
+    solo se llevaba su codigo Python: el programa instalado «tenia» MediaPipe pero cada foto fallaba callada y NUNCA
+    se supo de unos ojos cerrados (registro: siempre «0 con los ojos cerrados»)."""
+    try:
+        from PyInstaller.utils.hooks import collect_dynamic_libs
+        return collect_dynamic_libs("mediapipe")
+    except Exception:
+        return []
+
+
 a = Analysis(
     [os.path.join(PROG, "interfaz", "trailer_xv.py")],
     pathex=[os.path.join(PROG, g) for g in GRUPOS],
-    binaries=[],
+    # (4-dic) onnxruntime-directml: los modelos ONNX van en la tarjeta (rendimiento.sesion_onnx); su DirectML.dll
+    binaries=_directml() + _mediapipe(),
     datas=datas,
     # onnxruntime: el recorte de persona (armado/recorte.py, modelo RVM en recursos/modelos)
     hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "winreg", "logging.handlers", "faulthandler",
-                             "onnxruntime", "winsound", "tempfile", "cv2", "compression.zstd"],      # winsound: oir canciones e intros (Ajustes)
+                             "onnxruntime", "winsound", "tempfile", "cv2", "compression.zstd",
+                             "mediapipe.tasks.python.vision"],      # winsound: oir canciones e intros (Ajustes)
     # (1.6.2) onnxruntime arrastraba torch entero (el instalador paso de 560 MB a 1,1 GB): el recorte solo usa la sesion
     excludes=["torch", "torchvision", "torchaudio", "transformers", "sympy", "onnx", "tensorboard", "tensorflow",
               "onnxruntime.transformers", "onnxruntime.quantization", "onnxruntime.training", "onnxruntime.tools",

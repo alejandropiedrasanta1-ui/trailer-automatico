@@ -136,6 +136,8 @@ def renombrar_todas(log=print):
                 d = json.load(f)
         except (OSError, ValueError):
             continue
+        if d.get("automatico"):     # (1.9.96) AUTOMATICO 1-3 y TRAILER PLANTILLA 4 se llaman asi: renombrarlas en cada
+            continue                # arranque las DUPLICABA (automaticas.preparar las volvia a hacer: BODA 22-28...)
         if n in FABRICA_VIEJA:
             nuevo = FABRICA_VIEJA[n]
         else:
@@ -181,7 +183,7 @@ def _nombre_limpio(n):
 def _probe(ruta):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
                         "format=duration:stream=codec_type,width,height,r_frame_rate:stream_side_data=rotation",
-                        "-of", "json", ruta], capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                        "-of", "json", ruta], capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
     j = json.loads(r.stdout or "{}")
     v = next((s for s in j.get("streams") or [] if s.get("codec_type") == "video"), {})
     a = any(s.get("codec_type") == "audio" for s in j.get("streams") or [])
@@ -199,7 +201,7 @@ def _franjas(ruta, dur):
     video trae fijas (cropdetect a 1 cuadro por segundo, el recorte que mas se repite), o '' si no tiene."""
     from collections import Counter
     p = subprocess.run(["ffmpeg", "-v", "info", "-i", ruta, "-vf", "fps=1,cropdetect=24:2:0", "-f", "null", "-"],
-                       capture_output=True, text=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+                       capture_output=True, text=True, errors="replace", timeout=600, creationflags=rutas.SIN_VENTANA)
     vistos = Counter(re.findall(r"crop=(\d+:\d+:\d+:\d+)", p.stderr or ""))
     if not vistos:
         return ""
@@ -735,6 +737,49 @@ PASOS_PREPARAR = ("Cortes, fundidos y franjas de cine", "Cómo es cada plano (la
                   "Cámara lenta y speed ramp", "Huella de imagen de cada plano", "Lista para armar")
 
 
+def _firma(ruta, dur=None):
+    """(3-dic) 2 cuadros por segundo en 16x16 grises: sirve para saber si dos videos son el mismo (recodificado)."""
+    import numpy as np
+    args = ["ffmpeg", "-v", "quiet", "-i", ruta]
+    if dur:
+        args += ["-t", "%.2f" % min(float(dur), 90.0)]
+    r = subprocess.run(args + ["-vf", "fps=2,scale=16:16,format=gray", "-f", "rawvideo", "-"], capture_output=True,
+                       timeout=180, creationflags=rutas.SIN_VENTANA)
+    a = np.frombuffer(r.stdout or b"", np.uint8)
+    return a[:len(a) // 256 * 256].reshape(-1, 256).astype(np.float32)
+
+
+def repetida(ruta, log=print):
+    """(3-dic, la persona: «verifica que no estén plantillas repetidas») El nombre de la plantilla que ya es ESTE video
+    (misma duración ±0.3 s y casi todos sus cuadros iguales, aunque se haya recodificado o tenga otro nombre), o None."""
+    import numpy as np
+    try:
+        dur = _probe(ruta)[0]
+    except Exception:
+        return None
+    firma = None
+    for i in lista(todas=True):
+        if abs(float(i.get("dur") or 0) - dur) > 0.3 or not i.get("carpeta"):
+            continue
+        try:
+            ref = next((os.path.join(i["carpeta"], f) for f in os.listdir(i["carpeta"])
+                        if f.lower().startswith("referencia.")), None)
+            if not ref:
+                continue
+            if firma is None:
+                firma = _firma(ruta, dur)
+            otra = _firma(ref, dur)
+            if not len(firma) or not len(otra):
+                continue
+            d = np.abs(firma[:, None, :] - otra[None, :, :]).mean(2)
+            if (d.min(1) < 6).mean() > 0.8:
+                log("Esa plantilla ya está: %s (mismo video)" % i.get("nombre"))
+                return i.get("nombre")
+        except Exception as ex:
+            log("Comparar con %s: %s" % (i.get("nombre"), ex))
+    return None
+
+
 def preparar(ruta, seccion=None, avance=None, log=print, nombre=None):
     """(30-nov, la persona: «necesito mejor análisis cuando suba una plantilla y haga la animación de como preparando la
     plantilla y ya tenga lista el armado para empezar a armarlo en DaVinci») Al SUBIR una plantilla se hace todo lo que
@@ -747,6 +792,13 @@ def preparar(ruta, seccion=None, avance=None, log=print, nombre=None):
             except Exception:
                 pass
     paso(0)
+    ya = repetida(ruta, log) if nombre is None else None
+    if ya:                                       # (3-dic) no se duplica: queda la que ya estaba (y sale marcada)
+        info = next((i for i in lista(todas=True) if i.get("nombre") == ya), None)
+        if info:
+            info = dict(info, repetida=True)
+            paso(len(PASOS_PREPARAR) - 1)
+            return info
     info = importar(ruta, nombre=nombre, log=log, seccion=seccion)
     info["carpeta"] = os.path.join(carpeta(), info["nombre"])
     if seccion in ("trailer", "largo"):
@@ -1104,6 +1156,64 @@ def textos_de_la_referencia(info, ruta, log=print):
     return n
 
 
+MOV_V = 1                      # (5-dic) version del movimiento de cámara medido en cada plano (info["mov"])
+MOV_PARTE = (0.15, 0.85)       # se mide en el medio del plano (los bordes los mueven los fundidos y transiciones)
+
+
+def movimientos(info, ruta, log=print):
+    """(5-dic, la persona: «me interesa entregar reels bonitos… si es una plantilla que me gustó, tienes que analizarla
+    y adaptarla para que el material entre ahí») Hacia dónde se mueve la CÁMARA en cada plano de la referencia: paneo a
+    un lado, sube o baja, se acerca o se aleja, o quieta. Con la MISMA medida que el barrido del material
+    (analizar_material._desplazamientos: correlación de fase a 10 c/s, 192x108 o 108x192 en vertical, px por cuadro), así
+    se pueden comparar. pl["mov"] = [dx, dy, zoom] (zoom > 0: se acerca). Devuelve cuántos planos se movían."""
+    import numpy as np
+    import analizar_material as am
+    vertical = bool(info.get("vertical", True))
+    W, H = (108, 192) if vertical else (192, 108)
+    m_fr = re.match(r"crop=(\d+):(\d+):(\d+):(\d+)", str(info.get("franjas") or ""))
+    filtro = "crop=iw:ih*%s/%s:0:ih*%s/%s," % (m_fr.group(2), info.get("alto") or 1080, m_fr.group(4),
+                                             info.get("alto") or 1080) if m_fr else ""
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-threads", "4", "-i", ruta, "-vf",
+                            filtro + "fps=%d,scale=%d:%d,format=gray" % (am.FPS_TEMBLOR, W, H), "-f", "rawvideo", "-"],
+                           capture_output=True, timeout=900, creationflags=rutas.SIN_VENTANA)
+        v = np.frombuffer(r.stdout, np.uint8)
+        v = v[: (len(v) // (W * H)) * W * H].reshape(-1, H, W).astype(np.float32) / 255.0
+    except Exception:
+        return 0
+    if len(v) < 4:
+        return 0
+    fps = float(am.FPS_TEMBLOR)
+    mitad = W // 2
+    n = 0
+    for pl in info.get("planos") or []:
+        pl.pop("mov", None)
+        dur = float(pl["dur"])
+        a = int((float(pl["ini"]) + MOV_PARTE[0] * dur) * fps)
+        b = int((float(pl["ini"]) + MOV_PARTE[1] * dur) * fps)
+        if b - a < 3 or pl.get("entra") == "negro" and dur < 0.6:
+            continue
+        g = v[a:b]
+        d = am._desplazamientos(None, g)
+        if not len(d):
+            continue
+        # el zoom: las dos mitades se van hacia afuera (se acerca) o hacia adentro (se aleja)
+        izq = am._desplazamientos(None, g[:, :, :mitad])
+        der = am._desplazamientos(None, g[:, :, mitad:])
+        zoom = float(np.median(der[:, 0]) - np.median(izq[:, 0])) / 2.0 if len(izq) and len(der) else 0.0
+        dx, dy = float(np.median(d[:, 0])), float(np.median(d[:, 1]))
+        pl["mov"] = [round(dx, 2), round(dy, 2), round(zoom, 2)]
+        n += (dx * dx + dy * dy) ** 0.5 >= MOV_QUIETA or abs(zoom) >= MOV_QUIETA
+    info["mov"] = MOV_V
+    if log:
+        log("Plantilla «%s»: movimiento de cámara medido en la referencia (%d de %d planos se mueven)." % (
+            info.get("nombre") or "", n, len(info.get("planos") or [])))
+    return n
+
+
+MOV_QUIETA = 0.35              # px por cuadro: menos es cámara quieta (el pulso de la mano no cuenta)
+
+
 VEL_V = 1                      # (30-nov) version de la velocidad medida de cada plano (info["vel"])
 RAMPA_CAIDA = 2.8              # el movimiento cae esto o mas a mitad del plano: speed ramp (normal -> camara lenta)
 RAMPA_MOV_MIN = 1.5            # y antes se movia al menos esto (diferencia media entre cuadros, 0-255)
@@ -1391,8 +1501,8 @@ def _con_chico(info, log=print):
 
 def _con_clip(info, log):
     """(30-nov) Las huellas de CLIP y la velocidad de cada plano, si faltan (una vez; quedan en el info.json)."""
-    if (info.get("clip") == CLIP_V and info.get("vel") == VEL_V and info.get("textos") == TEXTOS_V) \
-            or not info.get("carpeta"):
+    if (info.get("clip") == CLIP_V and info.get("vel") == VEL_V and info.get("textos") == TEXTOS_V
+            and info.get("mov") == MOV_V) or not info.get("carpeta"):
         return info
     try:
         ref = [os.path.join(info["carpeta"], f) for f in os.listdir(info["carpeta"]) if f.lower().startswith("referencia.")]
@@ -1401,6 +1511,9 @@ def _con_clip(info, log):
             cambio = True
         if ref and info.get("vel") != VEL_V:
             velocidades(info, ref[0], log)
+            cambio = True
+        if ref and info.get("mov") != MOV_V:                     # (5-dic) hacia dónde se mueve la cámara
+            movimientos(info, ref[0], log)
             cambio = True
         if ref and info.get("clip") != CLIP_V and huellas_clip(info, ref[0], log):
             cambio = True
@@ -1414,7 +1527,7 @@ def _con_clip(info, log):
 
 def esta_al_dia(info):
     """(1.9.33) ¿La plantilla ya esta leida con los detectores de hoy? (si si, al_dia no hace nada: es instantaneo)."""
-    if not info.get("carpeta"):
+    if not info.get("carpeta") or info.get("automatico"):   # (7-dic) automaticas.py: sin referencia que releer
         return True
     if info.get("detector") != DETECTOR or info.get("tipos") != TIPOS:
         return False
@@ -1494,6 +1607,8 @@ def al_dia(info, log=print):
     """(1.9.10) La plantilla leída con un detector anterior (sin fundidos a negro, con destellos contados como cortes)
     se vuelve a leer de su «referencia» y se guarda; lo demás (nombre, sección, música, portada) no cambia. Devuelve
     el info de hoy (el mismo si ya lo estaba o si no se puede releer). (30-nov) Y con la huella de CLIP de cada plano."""
+    if info.get("automatico"):                       # (7-dic) automaticas.py: no hay referencia que leer
+        return info
     if (info.get("detector") == DETECTOR and info.get("tipos") == TIPOS) or not info.get("carpeta"):
         return _con_grises(_con_chico(_con_edicion(_con_clip(info, log), log), log), log)
     try:
@@ -1562,6 +1677,30 @@ def _con_edicion(info, log=print):
     return info
 
 
+# (8-dic, la persona: «elimina las otras plantillas, solo quédate con automático 1-2-3», «en las plantillas verticales»)
+# en la página de plantillas verticales solo salen AUTOMATICO 1-3: las demás (BODA n, XV n, de fábrica o de la persona)
+# no se ven, no se marcan ni se arman. No se borra nada: de BODA 14, BODA 1 y BODA 4 sale la canción de cada automática
+# (automaticas.MUSICA_FIJA). Para traerlas de vuelta: SOLO_AUTOMATICAS = False.
+SOLO_AUTOMATICAS = True
+
+
+# (8-dic noche, la persona, mirando «Horizontal 1» en Tráilers: «elimina la 1, la 2 y la 3 de horizontal y renombra las
+# plantillas según el orden») en HORIZONTAL solo salen las automáticas del programa (TRAILER PLANTILLA 4-7, que la
+# ventana llama Horizontal 1-4: automaticas.titulo): ni la de siempre (1, 3, 15 y 30 min con las plantillas de DaVinci),
+# ni «Denis e Iris» (TRAILER PLANTILLA 2), ni las que subió la persona (HORIZONTAL 3…). No se borra nada (de la
+# PLANTILLA 2 sale la canción de la Horizontal 2). Para traerlas de vuelta: SOLO_AUTOMATICAS_H = False.
+SOLO_AUTOMATICAS_H = True
+
+
+def escondida(d):
+    """¿Una plantilla que ya no sale? Verticales: todas menos AUTOMATICO 1-3. Horizontales (Tráilers y 15-30 min):
+    todas menos las automáticas del programa (SOLO_AUTOMATICAS_H)."""
+    if not d or d.get("automatico"):
+        return False
+    horizontal = d.get("seccion") in ("trailer", "largo") or not d.get("vertical", True)
+    return bool(SOLO_AUTOMATICAS_H if horizontal else SOLO_AUTOMATICAS)
+
+
 def lista(todas=False):
     """[info] de las plantillas importadas, por nombre. (1.9.6) Las de Tráilers (info «seccion» = «trailer», p. ej. la
     PLANTILLA 2 del tráiler hecha de «denis y iris») no salen en la página Plantillas: solo con todas=True (el armado)."""
@@ -1583,8 +1722,10 @@ def lista(todas=False):
                             # manda el que está al día con los detectores de esta versión; si los dos, el más nuevo
                             ok_a = esta_al_dia(dict(a, carpeta=os.path.join(base, n)))
                             ok_f = esta_al_dia(dict(d, carpeta=os.path.join(base, n)))
-                            if (ok_a and not ok_f) or (ok_a == ok_f and os.path.getmtime(aparte) >=
-                                                       os.path.getmtime(os.path.join(base, n, "info.json"))):
+                            # (5-dic) los textos revisados a mano de fábrica mandan sobre lo medido antes en el equipo
+                            mano = int(d.get("captions_a_mano") or 0) > int(a.get("captions_a_mano") or 0)
+                            if not mano and ((ok_a and not ok_f) or (ok_a == ok_f and os.path.getmtime(aparte) >=
+                                                                     os.path.getmtime(os.path.join(base, n, "info.json")))):
                                 d = a
                     except (OSError, ValueError):
                         pass
@@ -1597,7 +1738,23 @@ def lista(todas=False):
     for viejo, nuevo in FABRICA_VIEJA.items():   # (1.9.35) una de fabrica vieja que quedo junto a la renombrada
         if viejo in por_nombre and nuevo in por_nombre:
             del por_nombre[viejo]
-    return [por_nombre[n] for n in sorted(por_nombre, key=_orden_natural)]
+    # (3-dic, la persona: «verifica que no estén plantillas repetidas»; MEDIDO: BODA 15-21 de la persona eran BODA 5,
+    # 6, 7, 9, 10, 11 y 12 de fábrica, el mismo video —repetida() lo confirmó cuadro a cuadro—) una de la persona con
+    # la MISMA duración (±0.05 s) y la misma forma que una de fábrica no sale (los cortes no: se releen distinto): queda la de fábrica.
+    # No se borra nada: su carpeta sigue en DATOS/plantillas_ref.
+    def huella(d):
+        return (bool(d.get("vertical", True)), d.get("seccion") or "")
+    fab = [d for d in por_nombre.values() if d.get("fabrica")]
+    for n in list(por_nombre):
+        d = por_nombre[n]
+        if d.get("fabrica") or d.get("automatico"):
+            continue
+        igual = next((f for f in fab if f.get("nombre") != n and huella(f) == huella(d)
+                      and abs(float(f.get("dur") or 0) - float(d.get("dur") or 0)) <= 0.05), None)
+        if igual is not None:
+            del por_nombre[n]
+    return [por_nombre[n] for n in sorted(por_nombre, key=_orden_natural)
+            if todas or not escondida(por_nombre[n])]
 
 
 # (1-dic, 1.9.29, la persona: «en la página vertical un botón de XV o boda; la de XV solo es 1, el resto es de bodas»)

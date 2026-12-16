@@ -138,11 +138,11 @@ def programa_abierto():
         except Exception:
             return False
     try:
-        r = subprocess.run(["pgrep", "-f", bin_instalado()], capture_output=True, text=True, timeout=15)
+        r = subprocess.run(["pgrep", "-f", bin_instalado()], capture_output=True, text=True, errors="replace", timeout=15)
         for pid in r.stdout.split():
             if int(pid) == os.getpid():
                 continue
-            a = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True, timeout=15).stdout
+            a = subprocess.run(["ps", "-o", "args=", "-p", pid], capture_output=True, text=True, errors="replace", timeout=15).stdout
             if a.strip() and "--tarea" not in a:
                 return True
     except Exception:
@@ -172,9 +172,9 @@ def instalando():
 def usuario_mac():
     """(nombre, uid) de quien esta frente a la Mac, o None."""
     try:
-        nombre = subprocess.run(["stat", "-f%Su", "/dev/console"], capture_output=True, text=True, timeout=10).stdout.strip()
+        nombre = subprocess.run(["stat", "-f%Su", "/dev/console"], capture_output=True, text=True, errors="replace", timeout=10).stdout.strip()
         if nombre and nombre != "root":
-            return nombre, int(subprocess.run(["id", "-u", nombre], capture_output=True, text=True, timeout=10).stdout.strip())
+            return nombre, int(subprocess.run(["id", "-u", nombre], capture_output=True, text=True, errors="replace", timeout=10).stdout.strip())
     except Exception:
         pass
     return None
@@ -223,7 +223,7 @@ def _reemplazar_app(origen, destino=None):
     for p in (nuevo, viejo):
         shutil.rmtree(p, ignore_errors=True)
     try:
-        r = subprocess.run(["/usr/bin/ditto", origen, nuevo], capture_output=True, text=True, timeout=1800)
+        r = subprocess.run(["/usr/bin/ditto", origen, nuevo], capture_output=True, text=True, errors="replace", timeout=1800)
         if r.returncode != 0:
             raise RuntimeError("ditto: %s" % (r.stderr or "").strip()[-200:])
         subprocess.run(["/usr/bin/xattr", "-dr", "com.apple.quarantine", nuevo], capture_output=True, timeout=300)
@@ -252,7 +252,7 @@ def _instalar_mac(dmg, reabrir=False):
         open(SIN_ABRIR_MAC, "w").close()
     try:
         r = subprocess.run(["hdiutil", "attach", dmg, "-nobrowse", "-noverify", "-readonly", "-mountpoint", montaje],
-                           capture_output=True, text=True, timeout=300)
+                           capture_output=True, text=True, errors="replace", timeout=300)
         if r.returncode != 0:
             raise RuntimeError("no se pudo abrir el .dmg: %s" % r.stderr[-200:])
         pkgs = [f for f in os.listdir(montaje) if f.endswith(".pkg")]
@@ -262,12 +262,12 @@ def _instalar_mac(dmg, reabrir=False):
             # disco de «Doble clic para instalar» (1.5.7): la app va comprimida dentro del instalador
             descomprimido = tempfile.mkdtemp(prefix="trailer_zip_")
             app = os.path.join(descomprimido, "TrailerAutomatico.app")
-            r = subprocess.run(["/usr/bin/ditto", "-x", "-k", zip_app, app], capture_output=True, text=True, timeout=1800)
+            r = subprocess.run(["/usr/bin/ditto", "-x", "-k", zip_app, app], capture_output=True, text=True, errors="replace", timeout=1800)
             if r.returncode != 0:
                 raise RuntimeError("no se pudo descomprimir el programa del .dmg: %s" % r.stderr[-200:])
         if root and pkgs:
             r = subprocess.run(["/usr/sbin/installer", "-pkg", os.path.join(montaje, pkgs[0]), "-target", "/"],
-                               capture_output=True, text=True, timeout=1800)
+                               capture_output=True, text=True, errors="replace", timeout=1800)
             _log("installer: %s" % (r.stdout + r.stderr).strip()[-300:])
             if r.returncode != 0:
                 raise RuntimeError("el instalador fallo")
@@ -503,7 +503,7 @@ def _asegurar_agente_mac():
     os.replace(plist + ".tmp", plist)
     if cargado:
         subprocess.run(["/bin/launchctl", "bootout", objetivo], capture_output=True, timeout=30)
-    r = subprocess.run(["/bin/launchctl", "bootstrap", "gui/%d" % os.getuid(), plist], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["/bin/launchctl", "bootstrap", "gui/%d" % os.getuid(), plist], capture_output=True, text=True, errors="replace", timeout=60)
     if r.returncode != 0:
         raise RuntimeError("launchctl: %s" % (r.stderr or r.stdout).strip()[:200])
     return "programada cada %d h" % CADA_H

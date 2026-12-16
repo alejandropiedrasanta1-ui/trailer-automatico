@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-oido.py - (1.5.9) El oido del programa: earshot (github.com/Leonxlnx/earshot) escucha el audio en la CPU, sin internet.
+oido.py - (1.5.9) El oido del programa: earshot (github.com/Leonxlnx/earshot) escucha el audio sin internet (en la
+  tarjeta si hay NVIDIA, desde el 4-dic; si no, en la CPU).
 
   - Analisis: cada toma en ventanas de 8 s cada 4 s con el clasificador de AudioSet (AST, 527 sonidos): aplausos,
     vitores, risas, llanto, habla, musica y campanas (0-1). Queda en el cache del analisis («oido») y el armado lo usa
@@ -55,6 +56,126 @@ import numpy as np
 SIN_VENTANA = 0x08000000 if os.name == "nt" else 0
 
 
+def espectro_rapido():
+    """(4-dic) El espectrograma de transformers (audio_utils.spectrogram, el que usan AST y CLAP sin torchaudio) va cuadro
+    a cuadro en Python; este hace lo mismo de una vez con torch (mismo float64, mismo redondeo a complex64). MEDIDO en
+    2 min de una toma real: CLAP 0,5-1,3 -> 0,11-0,16 s y AST 1,2-1,5 -> 0,05-0,08 s; diferencia 4e-6. Lo que no cubre (otro power, dither...) va al original."""
+    import math
+    import importlib
+    import torch
+    from transformers import audio_utils
+    original = getattr(audio_utils.spectrogram, "_original", audio_utils.spectrogram)
+
+    def spectrogram(waveform, window, frame_length, hop_length, fft_length=None, power=1.0, center=True,
+                    pad_mode="reflect", onesided=True, dither=0.0, preemphasis=None, mel_filters=None, mel_floor=1e-10,
+                    log_mel=None, reference=1.0, min_value=1e-10, db_range=None, remove_dc_offset=False,
+                    dtype=np.float32):
+        x = np.asarray(waveform)
+        if (dither or not onesided or power != 2.0 or mel_filters is None or log_mel not in ("log", "dB")
+                or db_range is not None or x.ndim != 1 or len(window) != frame_length):
+            return original(waveform, window, frame_length, hop_length, fft_length=fft_length, power=power,
+                            center=center, pad_mode=pad_mode, onesided=onesided, dither=dither,
+                            preemphasis=preemphasis, mel_filters=mel_filters, mel_floor=mel_floor, log_mel=log_mel,
+                            reference=reference, min_value=min_value, db_range=db_range,
+                            remove_dc_offset=remove_dc_offset, dtype=dtype)
+        fft_length = fft_length or frame_length
+        x = x.astype(np.float64)
+        if center:
+            x = np.pad(x, [(frame_length // 2, frame_length // 2)], mode=pad_mode)
+        n = int(1 + math.floor((x.size - frame_length) / hop_length))
+        if n < 1:
+            return original(waveform, window, frame_length, hop_length, fft_length=fft_length, power=power,
+                            center=False, onesided=onesided, preemphasis=preemphasis, mel_filters=mel_filters,
+                            mel_floor=mel_floor, log_mel=log_mel, reference=reference, min_value=min_value,
+                            remove_dc_offset=remove_dc_offset, dtype=dtype)
+        fr = torch.from_numpy(x).unfold(0, frame_length, hop_length)[:n]
+        if remove_dc_offset:
+            fr = fr - fr.mean(1, keepdim=True)
+        if preemphasis is not None:
+            fr = torch.cat([fr[:, :1] * (1 - preemphasis), fr[:, 1:] - preemphasis * fr[:, :-1]], 1)
+        fr = fr * torch.from_numpy(np.asarray(window, np.float64))
+        s = torch.fft.rfft(fr, n=fft_length).to(torch.complex64)
+        p = s.abs().double() ** 2
+        m = torch.clamp(torch.from_numpy(np.asarray(mel_filters, np.float64)).T @ p.T, min=mel_floor)
+        if log_mel == "log":
+            m = torch.log(m)
+        else:
+            m = 10.0 * torch.log10(torch.clamp(m, min=min_value)) - 10.0 * math.log10(max(reference, min_value))
+        return m.numpy().astype(dtype)
+    spectrogram._original = original
+    audio_utils.spectrogram = spectrogram
+    for nombre in ("transformers.models.clap.feature_extraction_clap",
+                   "transformers.models.audio_spectrogram_transformer.feature_extraction_audio_spectrogram_transformer"):
+        try:
+            importlib.import_module(nombre).spectrogram = spectrogram
+        except Exception:
+            pass
+
+
+def traer_earshot(pkg):
+    # (4-dic) con el Python del motor de IA (torch con CUDA): de la instalacion de earshot solo su paquete; torch,
+    # transformers y numpy salen del motor (mezclar los dos site-packages rompe las extensiones compiladas)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("earshot", os.path.join(pkg, "__init__.py"),
+                                                  submodule_search_locations=[pkg])
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["earshot"] = mod
+    spec.loader.exec_module(mod)
+
+
+class EnTarjeta:
+    """El modelo de earshot en la tarjeta: entra lo de la CPU y sale a la CPU (earshot hace .numpy() al final).
+    Medido (4-dic, RTX 5070 Ti): AST de una toma de 130 s, 34 s en el procesador y 2,7 s aqui. Sin memoria de video
+    (Gemma la llena) vuelve al procesador y sigue."""
+    def __init__(self, m):
+        import torch
+        self.torch, self.m, self.gpu = torch, m.to("cuda"), True
+
+    def _correr(self, fn, kw):
+        torch = self.torch
+        if self.gpu:
+            try:
+                o = getattr(self.m, fn)(**{k: (v.to("cuda") if hasattr(v, "to") else v) for k, v in kw.items()})
+                if torch.is_tensor(o):
+                    return o.cpu()
+                for k in ("logits", "pooler_output"):
+                    if getattr(o, k, None) is not None:
+                        setattr(o, k, getattr(o, k).cpu())
+                return o
+            except torch.OutOfMemoryError:
+                self.gpu = False
+                self.m.to("cpu")
+                torch.cuda.empty_cache()
+        return getattr(self.m, fn)(**kw)
+
+    def __call__(self, **kw):
+        return self._correr("__call__", kw)
+
+    def get_audio_features(self, **kw):
+        return self._correr("get_audio_features", kw)
+
+    def get_text_features(self, **kw):
+        return self._correr("get_text_features", kw)
+
+    def __getattr__(self, n):
+        return getattr(self.m, n)
+
+
+def a_tarjeta(t, modelo):
+    if t.get("tarjeta") and not isinstance(modelo.model, EnTarjeta):
+        try:
+            import torch
+            # con menos de 2 GB libres (Gemma u otro programa ya la llenan) Windows pasa lo que no cabe a la RAM y todo
+            # lo de la tarjeta se arrastra, Gemma tambien: entonces se queda en el procesador
+            if torch.cuda.is_available() and torch.cuda.mem_get_info()[0] >= float(t.get("libre_gb") or 2) * 2 ** 30:
+                modelo.model = EnTarjeta(modelo.model)
+            else:
+                t["tarjeta"] = False
+                sys.stderr.write("sin tarjeta: poca memoria de video libre" + chr(10))
+        except Exception as ex:
+            sys.stderr.write("sin tarjeta: %s" % ex + chr(10))
+
+
 def decir(**k):
     sys.stdout.write(json.dumps(k) + "\n")
     sys.stdout.flush()
@@ -99,10 +220,19 @@ def escuchar(t):
     from earshot import audio
     from earshot.models import ast
     m = ast.get()
+    a_tarjeta(t, m)
+    try:
+        espectro_rapido()
+    except Exception as ex:
+        sys.stderr.write("espectrograma de siempre: %s" % ex + chr(10))
     grupos = {g: [m.index[l] for l in labs if l in m.index] for g, labs in t["grupos"].items()}
     decir(listo=True, faltan=[l for labs in t["grupos"].values() for l in labs if l not in m.index])
     sr, ven, paso = 16000, float(t["ventana"]), float(t["paso"])
+    solo_clap = set(t.get("solo_clap") or [])
     for ruta in t["tomas"]:
+        if ruta in solo_clap:                        # lo de AudioSet ya estaba: solo el oido nuevo
+            oir_clap(t, ruta)
+            continue
         try:
             r = subprocess.run(ffmpeg(t, ruta, sr, "s16le"), capture_output=True, stdin=subprocess.DEVNULL,
                                creationflags=SIN_VENTANA)
@@ -144,11 +274,92 @@ def escuchar(t):
                 for g, idx in grupos.items()})
         except Exception as ex:
             decir(ruta=ruta, error=("%s: %s" % (ex.__class__.__name__, ex))[:200])
+            continue
+        oir_clap(t, ruta)
+
+
+CLAP = {"malo": None}
+
+
+def con_latido(fn):
+    # lo largo (la 1a vez CLAP baja su modelo, ~600 MB) en un hilo, diciendo «vivo» cada 5 s: el vigia no lo corta
+    r = {}
+
+    def corre():
+        try:
+            r["v"] = fn()
+        except Exception as ex:
+            r["e"] = ex
+    h = threading.Thread(target=corre, daemon=True)
+    h.start()
+    while h.is_alive():
+        h.join(5)
+        if h.is_alive():
+            decir(vivo=1)
+    if "e" in r:
+        raise r["e"]
+    return r.get("v")
+
+
+def _limpiar_decodificado(antes):
+    # earshot guarda el audio de cada toma decodificado (cientos de MB por toma): se borra lo que dejo esta toma
+    d = os.path.join(os.environ.get("EARSHOT_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "earshot"),
+                     "decoded")
+    try:
+        for f in os.listdir(d):
+            if f not in antes:
+                try:
+                    os.remove(os.path.join(d, f))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+def _decodificados():
+    d = os.path.join(os.environ.get("EARSHOT_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "earshot"),
+                     "decoded")
+    try:
+        return set(os.listdir(d))
+    except OSError:
+        return set()
+
+
+def oir_clap(t, ruta):
+    # (2-dic) el oido nuevo de earshot 1.0 (CLAP): busca cada sonido por su descripcion en toda la toma y dice si de
+    # verdad esta («strong», «plausible»): oye bajo la musica lo que el clasificador de AudioSet no
+    if not t.get("clap"):
+        return
+    if CLAP["malo"]:
+        decir(ruta=ruta, clap_error=CLAP["malo"])
+        return
+    antes = _decodificados()
+    try:
+        from earshot import api
+        if t.get("tarjeta"):
+            from earshot.models import clap
+            con_latido(lambda: a_tarjeta(t, clap.get()))
+        out = {}
+        for g, q in t["clap"].items():
+            res = con_latido(lambda: api.find(ruta, q, top=int(t.get("clap_top") or 3)))
+            out[g] = [[round(float(s["start"]), 2), round(float(s["end"]), 2), round(float(s.get("z") or 0), 2),
+                       s.get("verdict")] for s in (res or {}).get("segments") or []
+                      if s.get("verdict") in ("strong", "plausible")]
+        decir(ruta=ruta, clap=out)
+    except Exception as ex:
+        msg = ("%s: %s" % (ex.__class__.__name__, ex))[:200]
+        if "cache" in msg or "download" in msg.lower() or "offline" in msg.lower() or "Missing" in msg:
+            CLAP["malo"] = msg                       # sin su modelo no se insiste con cada toma
+        decir(ruta=ruta, clap_error=msg)
+    finally:
+        _limpiar_decodificado(antes)
 
 
 if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf-8") as f:
         tarea = json.load(f)
+    if tarea.get("earshot_pkg"):
+        traer_earshot(tarea["earshot_pkg"])
     if tarea.get("padre"):
         threading.Thread(target=vigilar_padre, args=(int(tarea["padre"]),), daemon=True).start()
     escuchar(tarea)
@@ -201,15 +412,78 @@ def estado():
     bajado = os.path.isdir(hf) and any("ast-finetuned-audioset" in n for n in os.listdir(hf))
     if not bajado:
         return ("Instalado. La primera vez baja su modelo de sonidos (1 GB); luego todo es local.", True)
-    return ("Listo: escucha aplausos, vítores, risas y discursos en cada toma y revisa clics y huecos en el audio "
-            "final.", True)
+    if clap_activo() and not any("clap" in n.lower() for n in os.listdir(hf)):
+        return ("Listo con el oído de siempre. Al analizar baja también el oído nuevo (CLAP, 600 MB, una vez): oye los "
+                "aplausos, gritos y risas aunque suene la música.", True)
+    return ("Listo: escucha aplausos, vítores, risas y discursos en cada toma (también bajo la música, con el oído "
+            "nuevo) y revisa clics y huecos en el audio final.", True)
+
+
+def _paquete_earshot(py):
+    """La carpeta del paquete earshot junto a ese Python (Lib/site-packages/earshot), o None."""
+    import glob
+    raiz = os.path.dirname(os.path.dirname(py))
+    for d in [os.path.join(raiz, "Lib", "site-packages", "earshot")] + glob.glob(
+            os.path.join(raiz, "lib", "python*", "site-packages", "earshot")):
+        if os.path.isfile(os.path.join(d, "__init__.py")):
+            return d
+    return None
+
+
+def _python_tarjeta(py):
+    """(4-dic) El Python del motor de IA si hay NVIDIA: earshot trae torch solo para el procesador y escuchar 12 min de
+    audio tardaba 9 min (AST: 34 s por toma de 130 s; en la tarjeta 2,7 s). TRAILER_OIDO_TARJETA=0 lo apaga."""
+    if os.environ.get("TRAILER_OIDO_TARJETA") == "0" or os.environ.get("TRAILER_EARSHOT_PY"):
+        return None, None
+    try:
+        import ia_propia
+        if ia_propia.variante() != "win-cuda":
+            return None, None
+        motor, pkg = ia_propia.python_torch(), _paquete_earshot(py)
+        return (motor, pkg) if motor and pkg else (None, None)
+    except Exception:
+        return None, None
+
+
+def _libre_necesario():
+    """(5-dic, VISTO: la PC se trabó hasta reiniciarla con la tarjeta de 16 GB a 15,8 —Gemma, que crece de 9,4 a
+    12,2 GB al revisar, + CLIP + el oído—; con la memoria de video desbordada Windows arrastra TODO, también la
+    pantalla) GB libres que pide el oído para ir en la tarjeta: 2, y 2,5 más si Gemma está cargada en una tarjeta de
+    menos de 20 GB (lo que Gemma aún va a crecer)."""
+    try:
+        import vision_ia
+        v = vision_ia._pedir_uno("/api/version", timeout=1.0, base=vision_ia.url_gemma())
+        if v.get("cargado"):
+            m = vision_ia.memoria_video()
+            if m and m[1] < 20.0:
+                return 4.5
+    except Exception:
+        pass
+    return 2.0
 
 
 def _correr(trabajo, recibir, log, nombre):
-    """Corre el AYUDANTE con el Python de earshot; recibir(dict) por cada linea. True si llego al final."""
+    """Corre el AYUDANTE (en la tarjeta si se puede; si alli no arranca, con el Python de earshot); recibir(dict) por
+    cada linea. True si llego al final."""
     py = python_earshot()
     if not py:
         return False
+    motor, pkg = _python_tarjeta(py)
+    if motor:
+        oyo = [False]
+
+        def recibir_t(m):
+            oyo[0] = True
+            recibir(m)
+        fin = _correr_con(motor, dict(trabajo, tarjeta=True, earshot_pkg=pkg, libre_gb=_libre_necesario()), recibir_t,
+                          log, nombre)
+        if fin or oyo[0] or rutas.PARAR.is_set():
+            return fin
+        log("  oído: en la tarjeta no arrancó%s; sigue en el procesador." % _motivo_fallo(nombre))
+    return _correr_con(py, trabajo, recibir, log, nombre)
+
+
+def _correr_con(py, trabajo, recibir, log, nombre):
     carpeta = os.path.join(rutas.DATOS, "oido")
     os.makedirs(carpeta, exist_ok=True)
     script = os.path.join(carpeta, "ayudante_earshot.py")
@@ -287,10 +561,71 @@ def _motivo_fallo(nombre):
     return " (%s)" % lineas[-1][:160]
 
 
+# (2-dic, la persona: «usa earshot para los videos y armados, porque cada proyecto es diferente») el oido nuevo de
+# earshot 1.0 (CLAP, ~600 MB que baja solo la 1a vez): busca cada sonido POR SU DESCRIPCION en toda la toma y dice si de
+# verdad esta. MEDIDO: en la boda del 14-nov el clasificador de AudioSet no oyo nada en 88 tomas (aplausos 0,07 como
+# mucho; cuenta desde 0,3) y en el XV del 21-nov tampoco (0,09); CLAP, en el XV, oyo los gritos al partir el pastel, los
+# aplausos de la bendicion y la risa en el maquillaje (vistos en sus cuadros), y en el maquillaje de la boda dijo «no
+# match» a los aplausos. Lo que dice «strong» o «plausible» se suma a las series de 8 s (CLAP_VALOR): la emocion del
+# armado y el ambiente real ya lo usan tal cual. En el modo liviano no se usa (es CPU). TRAILER_CLAP=0 lo apaga.
+CLAP_V = 1
+CLAP_BUSCAR = {"aplausos": "people applauding", "vitores": "crowd cheering and shouting", "risas": "people laughing"}
+CLAP_VALOR = {"strong": 0.6, "plausible": 0.3}      # «se oye» en una ventana: el ambiente real (AMBIENTE_MIN 0,4) solo pone lo «strong»; lo «plausible» pesa poco en la emocion
+CLAP_TOP = 3                                         # los mejores momentos de cada sonido en cada toma
+
+
+def clap_activo():
+    if os.environ.get("TRAILER_CLAP", "") == "0":
+        return False
+    try:
+        import rendimiento
+        return not rendimiento.liviano()
+    except Exception:
+        return True
+
+
+def _falta_clap(o):
+    return bool(o.get("v")) and not o.get("error") and o.get("clap_v", 0) < CLAP_V
+
+
+CALLADA_DB = -50.0            # (3-dic) el 90 % de la toma por debajo de esto: no hay nada que oir (dron, sin microfono)
+
+
+def callada(d):
+    """¿La toma no suena? (su nivel medido al analizar, cada medio segundo). MEDIDO en 114 tomas de 2 eventos: las
+    reales van de -30 a -10 dBFS y solo el dron daba -120; el oido gastaba ~8 s en cada una para no oir nada."""
+    a = sorted(x for x in (d.get("audio") or []) if isinstance(x, (int, float)))
+    return bool(a) and a[int(len(a) * 0.9)] < CALLADA_DB
+
+
 def falta(d):
-    """¿La toma (entrada del cache del analisis) esta por escuchar?"""
-    return (d.get("tipo") != "foto" and d.get("audio_pista", True) is not False and not d.get("error")
-            and d.get("dur", 0) >= MIN_DUR_S and (d.get("oido") or {}).get("v", 0) < VERSION)
+    """¿La toma (entrada del cache del analisis) esta por escuchar? (o le falta el oido nuevo, CLAP)"""
+    if not (d.get("tipo") != "foto" and d.get("audio_pista", True) is not False and not d.get("error")
+            and d.get("dur", 0) >= MIN_DUR_S and not callada(d)):
+        return False
+    o = d.get("oido") or {}
+    return o.get("v", 0) < VERSION or (clap_activo() and _falta_clap(o))
+
+
+def mezclar_clap(o):
+    """Lo que oyo CLAP («clap»: {grupo: [[ini, fin, z, veredicto]]}) dentro de las series de 8 s cada 4 s: cada ventana
+    que lo toca vale al menos CLAP_VALOR. Lo de AudioSet solo queda en «sin_clap»."""
+    paso, ven = float(o.get("paso") or PASO_S), float(o.get("ventana") or VENTANA_S)
+    crudo = o.setdefault("sin_clap", {})
+    for g, segs in (o.get("clap") or {}).items():
+        serie = o.get(g)
+        if not isinstance(serie, list) or not serie:
+            continue
+        if g not in crudo:
+            crudo[g] = list(serie)
+        serie = list(crudo[g])
+        for a, b, _z, ver in segs:
+            val = CLAP_VALOR.get(ver, 0.0)
+            for k in range(len(serie)):
+                if k * paso < b and k * paso + ven > a and serie[k] < val:
+                    serie[k] = val
+        o[g] = serie
+    return o
 
 
 def _oyo(d):
@@ -306,8 +641,11 @@ def escuchar(tomas, log=print):
     if not tomas or not python_earshot():
         return 0
     por_ruta = {d["ruta"]: d for d in tomas}
-    log("El oído (earshot) escucha %d tomas (%.0f min de audio): aplausos, vítores, risas, discursos, música..." % (
-        len(tomas), sum(d.get("dur", 0.0) for d in tomas) / 60.0))
+    con_clap = clap_activo()
+    solo_clap = [d["ruta"] for d in tomas if (d.get("oido") or {}).get("v", 0) >= VERSION]
+    log("El oído (earshot) escucha %d tomas (%.0f min de audio): aplausos, vítores, risas, discursos, música...%s" % (
+        len(tomas), sum(d.get("dur", 0.0) for d in tomas) / 60.0,
+        " Con el oído nuevo (CLAP) busca cada sonido aunque suene la música." if con_clap else ""))
     t0, hechas, dicho = time.time(), [0], [time.time()]
 
     def recibir(m):
@@ -318,7 +656,18 @@ def escuchar(tomas, log=print):
         d = por_ruta.get(m.get("ruta"))
         if d is None:
             return
-        if m.get("error"):
+        if "clap" in m or "clap_error" in m:
+            o = d.get("oido") or {}
+            if "clap" in m:
+                o["clap"] = m["clap"]
+                o["clap_v"] = CLAP_V
+                mezclar_clap(o)
+            else:                                    # sin su modelo o un fallo: 2 veces y ya no se insiste
+                o["clap_intentos"] = o.get("clap_intentos", 0) + 1
+                if o["clap_intentos"] >= 2:
+                    o["clap_v"] = CLAP_V
+            d["oido"] = o
+        elif m.get("error"):
             # (1.8.0, auditoria) solo «sin audio» es para siempre; otro fallo (disco dormido, plazo) se vuelve a
             # escuchar la proxima vez y, si falla 2 veces, ya no se repite
             n_int = (d.get("oido") or {}).get("intentos", 0) + 1
@@ -326,6 +675,8 @@ def escuchar(tomas, log=print):
             d["oido"] = dict({"error": m["error"], "intentos": n_int}, **({"v": VERSION} if fijo else {}))
         else:
             d["oido"] = dict({"v": VERSION, "paso": PASO_S, "ventana": VENTANA_S}, **m.get("series", {}))
+            if con_clap:
+                return                               # se cuenta cuando llegue lo del oido nuevo
         hechas[0] += 1
         # (23-nov, «que no se quede parado») cada 10 tomas eran ~2,5 min sin decir nada: tambien cada 6 s
         if hechas[0] % 10 == 0 or hechas[0] == len(tomas) or time.time() - dicho[0] >= 6.0:
@@ -336,6 +687,8 @@ def escuchar(tomas, log=print):
     # en el armado. Simulado con lo ya escuchado (XV 8-nov, 922 ventanas): 39 % menos y ninguna deteccion perdida
     tarea = {"grupos": GRUPOS, "ventana": VENTANA_S, "paso": PASO_S, "afinar": list(UMBRAL), "piso": PISO_AFINAR,
              "tomas": [d["ruta"] for d in sorted(tomas, key=lambda d: -d.get("dur", 0.0))]}
+    if con_clap:
+        tarea.update(clap=CLAP_BUSCAR, clap_top=CLAP_TOP, solo_clap=solo_clap)
     _correr(tarea, recibir, log, "escuchar")
     if not hechas[0]:
         # (27-nov, MEDIDO en el XV 21-nov) earshot instalado sin torch se caia al cargar el modelo y aqui salia

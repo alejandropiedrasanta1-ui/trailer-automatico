@@ -187,6 +187,8 @@ def sujeto_aereo(ruta, t):
         if k and k in c:
             return c[k] if isinstance(c[k], list) else None
     res = None
+    if os.environ.get("TRAILER_PLAN_VISTA") == "1":   # (5-dic) «Qué entra al video»: nunca arranca la IA grande
+        return None
     if _IA["gastado"] >= IA_TOPE_S:          # (2-dic) sin tiempo de IA en esta versión: al centro, sin guardar
         _IA["saltados"] += 1
         return None

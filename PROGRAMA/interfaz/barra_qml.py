@@ -22,6 +22,31 @@ CARPETA = os.path.join(rutas.PROGRAMA, "qml") if getattr(sys, "frozen", False) e
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "qml")
 
 
+def _mejora(n):
+    """El interruptor de una mejora (nucleo/mejoras.py); si no se puede leer, la mejora va encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+# (15-dic, «pule más las animaciones y la interfaz») las mejoras de pulido que mira el QML: «pulido.m1102» (Interruptor),
+# «m1031»/«m1034» (BarraInicio), «m1088» (Ajustes), «m1113» (Popup). Cada una se apaga con TRAILER_MEJORA_<n>=0.
+# Segunda tanda: «m2202» (ayuda en dos líneas) y «m2203» (iconos sin repetir) en Ajustes, «m2204» (BarraInicio sin
+# re-acomodar la fila mientras se abre «Empezar»), «m2205» (Tráilers sin plantillas: la pantalla de subir)
+# Tercera tanda: «m1036» (el lápiz invita una vez), «m1105» (el icono de una ficha hace su gesto al encenderla),
+# «m1156» (zonas de clic de 24 px como mínimo). Cuarta: «m1035» («Empezar» espera a la cuenta), «m1139» (el final
+# se repite si terminó sin que nadie lo viera)
+# Quinta: «m1157» (el video que no salió lleva «×»), «m1165» (un clic en la miniatura del final abre el video)
+PULIDO_QML = (1031, 1034, 1035, 1036, 1088, 1102, 1105, 1113, 1139, 1156, 1157, 1165, 2202, 2203, 2204, 2205)
+
+
+def pulido():
+    """{"m1102": True, …}: la propiedad de contexto «pulido» del motor QML (se lee una vez, al crearlo)."""
+    return {"m%d" % n: bool(_mejora(n)) for n in PULIDO_QML}
+
+
 def disponible():
     if os.environ.get("TRAILER_QML") == "0":
         return False
@@ -60,6 +85,8 @@ def movimiento_reducido():
     fuerza (pruebas). Con menos movimiento se paran los adornos que se repiten; lo que informa sigue."""
     if not _QUIETO:
         v = os.environ.get("TRAILER_QUIETO")
+        if v is None:                    # (8-dic, mejora 100) Ajustes > «Menos movimiento» manda sobre Windows
+            v = menos_movimiento_guardado()
         if v is not None:
             _QUIETO.append(v == "1")
         elif sys.platform == "win32":
@@ -75,6 +102,32 @@ def movimiento_reducido():
     return _QUIETO[0]
 
 
+def menos_movimiento_guardado():
+    """«1» / «0» si la persona lo eligió en Ajustes; None = como diga Windows. QSettings: liviano, sin el estado."""
+    try:
+        from PySide6.QtCore import QSettings
+        v = QSettings("TrailerAutomatico", "ventana").value("menos_movimiento")
+        return None if v in (None, "") else ("1" if str(v).lower() in ("1", "true") else "0")
+    except Exception:
+        return None
+
+
+def poner_movimiento_reducido(si):
+    """(8-dic, mejora 100) Ajustes > «Menos movimiento»: se guarda y las piezas QML lo toman YA (la propiedad
+    «quieto» del motor compartido); las de widgets lo toman al volver a abrir."""
+    try:
+        from PySide6.QtCore import QSettings
+        QSettings("TrailerAutomatico", "ventana").setValue("menos_movimiento", "1" if si else "0")
+    except Exception:
+        pass
+    if _QUIETO:
+        _QUIETO[0] = bool(si)
+    else:
+        _QUIETO.append(bool(si))
+    if _MOTOR["e"] is not None:
+        _MOTOR["e"].rootContext().setContextProperty("quieto", bool(si))
+
+
 _MOTOR = {"e": None, "prov": set()}
 
 
@@ -86,12 +139,53 @@ def motor_qml():
     if _MOTOR["e"] is None:
         from PySide6.QtQml import QQmlEngine
         from PySide6.QtWidgets import QApplication
+        try:                                     # (8-dic, mejora 68) los qsTr() en inglés si se eligió
+            import i18n
+            i18n.instalar(QApplication.instance())
+        except Exception:
+            pass
         e = QQmlEngine(QApplication.instance())
         e.rootContext().setContextProperty("quieto", movimiento_reducido())
+        e.rootContext().setContextProperty("pulido", pulido())
         e.addImageProvider("icono", _proveedor())
         _MOTOR["e"] = e
         _MOTOR["prov"].add("icono")
     return _MOTOR["e"]
+
+
+VISTAS = []    # (8-dic, mejora 76) [(archivo, QQuickView)] de las piezas en ventana propia (medir_fluidez las mide)
+
+
+def _vista_qml(archivo, padre, fondo="#0B0D0E"):
+    """(8-dic, mejora 76, la persona eligió «al final, con interruptor») La pieza en una QQuickView DENTRO de la ventana
+    (createWindowContainer): Qt la dibuja con SU hilo de dibujo (render loop «threaded») en vez de en el hilo de la
+    ventana como un QQuickWidget. Solo con TRAILER_TRABAJO_VENTANA=1 (de fábrica, apagado): una ventana nativa no es
+    transparente (se pinta con `fondo` y no con el cielo de detrás) y lo que se dibuja ENCIMA como capa (los popups en
+    QQuickWidget) queda debajo de ella. Devuelve el contenedor (QWidget) con .rootObject() como un QQuickWidget."""
+    from PySide6.QtQuick import QQuickView
+    from PySide6.QtWidgets import QWidget
+    from PySide6.QtGui import QColor
+    v = QQuickView(motor_qml(), None)
+    v.setResizeMode(QQuickView.SizeRootObjectToView)
+    v.setColor(QColor(fondo))
+    v.setSource(QUrl.fromLocalFile(os.path.join(CARPETA, archivo)))
+    if v.status() == QQuickView.Error:
+        raise RuntimeError("; ".join(e.toString() for e in v.errors()))
+    caja = QWidget.createWindowContainer(v, padre)
+    caja.rootObject = v.rootObject
+    caja.quickWindow = lambda: v
+    caja.source = v.source
+    caja._vista = v
+    VISTAS.append((archivo, v))
+    try:
+        v.rootObject().setProperty("familia", padre.font().family())
+    except Exception:
+        pass
+    return caja
+
+
+def trabajo_en_ventana():
+    return os.environ.get("TRAILER_TRABAJO_VENTANA") == "1"
 
 
 def _pieza_qml(archivo, padre, proveedores=None):
@@ -151,6 +245,21 @@ class BarraQML:
         self.raiz.setProperty("nombre", texto)
         self.widget.setToolTip(ayuda)
 
+    def poner_contando(self, si):
+        """(15-dic, mejora 1035) La sala aún cuenta lo que trae: «Empezar» lleva un arco en vez del play y no arma."""
+        try:
+            if bool(self.raiz.property("contando")) != bool(si):
+                self.raiz.setProperty("contando", bool(si))
+        except Exception:
+            pass
+
+    def invitar(self):
+        """(15-dic, mejora 1036) Al entrar al Inicio con «Pon el nombre»: el lápiz gira 8° y vuelve, UNA vez."""
+        try:
+            self.raiz.setProperty("invitarN", int(self.raiz.property("invitarN") or 0) + 1)
+        except Exception:
+            pass
+
     def poner_empezar(self, si):
         """(1.9.32) En la sala de espera la barra lleva «Empezar» (propuesta 3, «Fichas con su cuenta»)."""
         if bool(self.raiz.property("conEmpezar")) != bool(si):
@@ -171,7 +280,8 @@ class BarraQML:
 class PasosQML:
     def __init__(self, vista, pasos, estado=None):
         self._v = vista
-        self.pasos = list(pasos)
+        import i18n                              # (8-dic, mejora 68)
+        self.pasos = [(c, i18n.traducir(n)) for c, n in pasos]
         self.estado = dict(estado) if estado else {c: "pendiente" for c, _ in self.pasos}
         self.detalles = {}                       # (23-nov) clave -> {detalle, tiempo, pct, desde} (interfaz/progreso.py)
 
@@ -239,6 +349,9 @@ class _FilaQML:
         self.ruta = ""                           # (2-dic) el video terminado (doble clic en su tarjeta lo abre)
 
     def poner(self, estado, texto, pct=None, detalle=""):
+        import piezas                            # (8-dic, mejora 73) «Listo · 2:05»
+        import i18n
+        texto = i18n.traducir(piezas.con_tiempo(self, estado, texto))
         self.estado, self.texto, self.detalle = estado, texto, detalle or ""
         if pct is not None:
             self.pct = max(0.0, min(1.0, pct))
@@ -271,11 +384,13 @@ class VersionesQML:
     def __init__(self, vista):
         self._v = vista
         self.filas = {}
+        self.nombres = {}                        # (5-dic) etiqueta -> nombre de entrega («TRAILER FINAL ANA (1 MIN)»)
         self.b_cancelar = _BotonQML(self)
 
     def _enviar(self):
         self._v.raiz.setProperty("versiones", [{"etq": e, "estado": f.estado, "texto": f.texto, "pct": f.pct,
-                                                "detalle": f.detalle, "hora": f.hora, "ruta": bool(f.ruta)}
+                                                "detalle": f.detalle, "hora": f.hora, "ruta": bool(f.ruta),
+                                                "nombre": self.nombres.get(e, "")}
                                                for e, f in self.filas.items()])
 
     def poner_ruta(self, etiqueta, ruta):
@@ -289,6 +404,13 @@ class VersionesQML:
     def ruta(self, etiqueta):
         f = self.filas.get(etiqueta)
         return f.ruta if f is not None else ""
+
+    def poner_nombres(self, nombres):
+        """(5-dic) {version: «TRAILER FINAL ANA (1 MIN)»}: el nombre con que sale cada video. Solo manda si cambió."""
+        nombres = dict(nombres or {})
+        if nombres != self.nombres:
+            self.nombres = nombres
+            self._enviar()
 
     def poner_horas(self, horas):
         """(2-dic) {version: «sale ~11:44»}: cuando sale cada video del render. Solo manda si cambio algo."""
@@ -339,7 +461,13 @@ class TrabajoQML:
     """La pantalla de trabajo: self.widget (QQuickWidget), self.pasos y self.versiones (adaptadores)."""
 
     def __init__(self, padre, pasos, al_cancelar, previo_pasos=None, previo_versiones=None):
-        self.widget = _pieza_qml("Trabajo.qml", padre)
+        if trabajo_en_ventana():                 # (8-dic, mejora 76) con su propio hilo de dibujo
+            try:
+                self.widget = _vista_qml("Trabajo.qml", padre)
+            except Exception:
+                self.widget = _pieza_qml("Trabajo.qml", padre)
+        else:
+            self.widget = _pieza_qml("Trabajo.qml", padre)
         self.raiz = self.widget.rootObject()
         self.raiz.cancelarClic.connect(al_cancelar)
         # (1.9.38) la hoja REVISAR se abre con el visor de fotos de la PC. (2-dic) en un hilo: ShellExecute en el hilo de
@@ -357,6 +485,7 @@ class TrabajoQML:
         self.versiones._enviar()
 
     def entrar(self):
+        self.raiz.setProperty("ventanaVista", True)
         self.raiz.entrar()
         QTimer.singleShot(0, self._alto)
 
@@ -376,9 +505,11 @@ class TrabajoQML:
         if abs(float(self.raiz.property("progreso") or 0.0) - f) >= 0.002:
             self.raiz.setProperty("progreso", f)
 
-    def poner_fotos(self, rutas_jpg, nombres=None):
+    def poner_fotos(self, rutas_jpg, nombres=None, notas=None):
         """Miniaturas del material (rutas de .jpg) para las escenas; [] = tarjetas de color. (1.9.36) nombres: el archivo
-        de cada una (la escena de la IA muestra la toma que esta mirando de verdad)."""
+        de cada una (la escena de la IA muestra la toma que esta mirando de verdad). (7-dic) notas: {archivo: nitidez
+        0-100} de lo ya analizado: la ola del muro enseña la de cada tesela, como en el ejemplo."""
+        self.raiz.setProperty("notasMuro", dict(notas or {}))
         self.raiz.setProperty("fotosNombres", list(nombres or []))
         self.raiz.setProperty("fotos", [QUrl.fromLocalFile(r).toString() for r in rutas_jpg or []])
 
@@ -393,10 +524,15 @@ class TrabajoQML:
         self.raiz.setProperty("finalTexto", texto or "")
         self.raiz.setProperty("final", estado or "")
 
+    def repetir_final(self):
+        """(15-dic, mejora 1139) El final terminó sin verse: se repite una vez (destello y tarjetas en cascada)."""
+        self.raiz.setProperty("repetirN", int(self.raiz.property("repetirN") or 0) + 1)
+
     def pagina(self, si):
         """Trabajando, la pieza ocupa toda la pagina (crece con ella); si no, su alto de siempre."""
         from PySide6.QtWidgets import QSizePolicy
         self._pagina = bool(si)
+        self.raiz.setProperty("enPagina", bool(si))   # (5-dic) fuera de la página, Trabajo.qml no mueve nada
         q = self.widget
         if si:
             q.setMinimumHeight(0)
@@ -428,6 +564,26 @@ class TrabajoQML:
 
 
 # ---------------------------------------------------------------- (1.7, parte 3) los popups (qml/Popup.qml)
+from PySide6.QtCore import QObject as _QObject, QEvent as _QEvent
+
+
+class _AlVerse(_QObject):
+    """(15-dic, mejora 1193) Avisa al mostrarse (True) o esconderse (False) un widget: también cuando lo que se
+    esconde es su página o su ventana (Qt manda Show/Hide a los hijos que se ven o dejan de verse)."""
+
+    def __init__(self, padre, al_cambiar):
+        super().__init__(padre)
+        self._f = al_cambiar
+
+    def eventFilter(self, o, e):
+        t = e.type()
+        if t == _QEvent.Show:
+            self._f(True)
+        elif t == _QEvent.Hide:
+            self._f(False)
+        return False
+
+
 class _Fondo:
     """La foto borrosa de la ventana que va detras del popup (image://fondo/<n>)."""
 
@@ -497,7 +653,9 @@ class PopupQML:
                                         Qt.SmoothTransformation)
         except Exception:
             self.fondo.pm = None
+        foco = piezas.foco_antes()                  # (15-dic, mejora 1151) al cerrar, el foco vuelve a su control
         tapados = piezas.tapar_quick(v)             # la barra y el trabajo (tambien QML) no se ven encima
+        detenido = piezas.pausar_debajo(v)          # (7-dic) lo animado de abajo no se ve: ni pinta ni decodifica
         self._n += 1
         r = self.raiz
         r.setProperty("escala", piezas.ESCALA)
@@ -524,6 +682,8 @@ class PopupQML:
             self._bucle = None
             self.widget.hide()
             piezas.destapar_quick(tapados)
+            piezas.seguir_debajo(detenido)
+            piezas.foco_volver(foco)
         return self._r if self._r is not None else (escape, {})
 
 
@@ -544,17 +704,48 @@ class PaginaQML:
             self.raiz.soltado.connect(lambda urls: soltar([QUrl(u).toLocalFile() for u in urls]))
         self._ultimo = None
         self.k, self.encaja, self._c = 1.0, False, None    # encajar(): cuánto se encogió; _c = alto / escala
-        self.raiz.implicitHeightChanged.connect(self._alto)
+        # (4-dic, VISTO con los avisos de Qt en el registro: «Binding loop detected for property implicitHeight / alto /
+        # y» en Tráilers y Plantillas) _alto pone altoZona, que vuelve a mover implicitHeight DENTRO de su propio aviso:
+        # se hace al terminar el aviso, una vez aunque lleguen varios
+        self._alto_pedido = False
+        self.raiz.implicitHeightChanged.connect(self._alto_luego)
         self.t = QTimer(self.widget, interval=400)
         self.t.timeout.connect(self.sincronizar)
-        self.t.start()
+        if self.widget.isVisible():                 # (mejora 1193) si nace escondida, arranca al mostrarse
+            self.t.start()
+        # (15-dic, mejora 1193, MEDIDO con TRAILER_MEDIR_DESPERTARES=1: las 3 páginas despertaban la ventana 7 veces por
+        # segundo aunque no se vieran) el sondeo de 400 ms corre solo con la página a la vista: al esconderse se apaga
+        # (y la página queda «activa: false», como hacía el sondeo), al mostrarse vuelve y sincroniza en el acto
+        self._vista = _AlVerse(self.widget, self._se_ve)
+        self.widget.installEventFilter(self._vista)
         self.reescalar(ya=True)
         self.sincronizar(forzar=True)
+
+    def _se_ve(self, si):
+        if si:
+            if not self.t.isActive():
+                self.t.start()
+            QTimer.singleShot(0, self.sincronizar)
+        else:
+            self.t.stop()
+            self._lienzo_ok = False                 # (mejora 1103) al volver a verse, un _alto rehace su lienzo
+            try:
+                if self.raiz.property("activa") is not None and bool(self.raiz.property("activa")):
+                    self.raiz.setProperty("activa", False)
+            except Exception:
+                pass
 
     def _accion(self, nombre, valor):
         f = self.acciones.get(nombre)
         if f is None:
             return
+        # (2-dic, VISTO en el registro: «'QJSValue' object is not subscriptable» al tocar un interruptor de Ajustes) lo
+        # que manda QML como objeto JS llega a Python como QJSValue: se pasa a dict/list de Python
+        if hasattr(valor, "toVariant"):
+            try:
+                valor = valor.toVariant()
+            except Exception:
+                pass
         try:                                        # despues del clic: lo que abre popups no corre dentro de QML
             QTimer.singleShot(0, lambda: (f(valor), self.sincronizar(forzar=True)))
         except Exception:
@@ -633,6 +824,15 @@ class PaginaQML:
         resto = max(0, zona.widget().minimumSizeHint().height() - q.height())
         return max(0, zona.viewport().height() - resto - 1)
 
+    def _alto_luego(self):
+        if not self._alto_pedido:
+            self._alto_pedido = True
+            QTimer.singleShot(0, self._alto_ya)
+
+    def _alto_ya(self):
+        self._alto_pedido = False
+        self._alto()
+
     def _alto(self):
         if self.raiz.property("altoZona") is not None:
             z = self._zona_alto()
@@ -640,9 +840,13 @@ class PaginaQML:
                 self.raiz.setProperty("altoZona", z)
         h = self._alto_real()
         q = self.widget
-        if q.isVisible() and q.height() == h:      # (como TrabajoQML) que rehaga su lienzo si cambio escondido
+        # (como TrabajoQML) que rehaga su lienzo si cambio escondido. (15-dic, mejora 1103, MEDIDO con
+        # «medir_fluidez ajustes»: 5 datos nuevos en Ajustes = 22 _alto y 44 lienzos rehechos, congelones de 276 ms)
+        # solo la primera vez que se ve tras esconderse: a la vista, cada cambio de alto ya rehace el lienzo
+        if q.isVisible() and q.height() == h and not (getattr(self, "_lienzo_ok", False) and _mejora(1103)):
             q.setFixedHeight(h + 1)
         q.setFixedHeight(h)
+        self._lienzo_ok = q.isVisible()
 
     def reescalar(self, ya=False):
         # (1.9.0, medido) cada pagina re-acomoda todo su QML (7-20 ms): la escondida, al entrar (entrar()). Se mira su

@@ -45,9 +45,37 @@ def _reg(raiz, clave, valor):
         return None
 
 
+def _sysctl(nombre, tipo="str"):
+    """(4-dic, la persona: «mejora el log en caso de algún problema que pase en Mac») un dato del kernel de macOS
+    (sysctlbyname), sin abrir procesos. None si no hay."""
+    try:
+        import ctypes
+        import ctypes.util
+        libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.dylib")
+        n = ctypes.c_size_t(0)
+        k = nombre.encode("ascii")
+        if libc.sysctlbyname(k, None, ctypes.byref(n), None, ctypes.c_size_t(0)) != 0 or not n.value:
+            return None
+        buf = ctypes.create_string_buffer(n.value)
+        if libc.sysctlbyname(k, buf, ctypes.byref(n), None, ctypes.c_size_t(0)) != 0:
+            return None
+        crudo = buf.raw[:n.value]
+        if tipo == "int":
+            return int.from_bytes(crudo[:8], "little")
+        return crudo.split(b"\0", 1)[0].decode("utf-8", "replace").strip()
+    except Exception:
+        return None
+
+
+def _rosetta():
+    """True si el programa corre traducido por Rosetta en un Mac con chip de Apple (va mucho más lento)."""
+    return rutas.ES_MAC and _sysctl("sysctl.proc_translated", "int") == 1
+
+
 def _sistema():
     if rutas.ES_MAC:
-        return "macOS %s (%s)" % (platform.mac_ver()[0] or "?", platform.machine())
+        return "macOS %s (%s%s)" % (platform.mac_ver()[0] or "?", platform.machine(),
+                                    ", CON ROSETTA: el programa de Intel en un Mac con chip de Apple" if _rosetta() else "")
     if os.name != "nt":
         return platform.platform()
     import winreg
@@ -79,9 +107,17 @@ def _ram():
             return round(m.ullTotalPhys / 2 ** 30, 1), round(m.ullAvailPhys / 2 ** 30, 1)
     try:
         total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-        return round(total / 2 ** 30, 1), None
     except Exception:
         return None, None
+    libre = None
+    if rutas.ES_MAC:
+        # (4-dic) lo libre de verdad + lo que macOS suelta al momento (especulativo y purgable); lo «inactivo» también
+        # se puede soltar, así que esto es lo MÍNIMO libre
+        pag = _sysctl("hw.pagesize", "int") or os.sysconf("SC_PAGE_SIZE")
+        cuentas = [_sysctl("vm.page_%s_count" % k, "int") for k in ("free", "speculative", "purgeable")]
+        if cuentas[0] is not None:
+            libre = round(sum(c or 0 for c in cuentas) * pag / 2 ** 30, 1)
+    return round(total / 2 ** 30, 1), libre
 
 
 def _cpu():
@@ -90,11 +126,21 @@ def _cpu():
         n = _reg(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString")
         if n:
             return " ".join(str(n).split())
+    if rutas.ES_MAC:                             # (4-dic) «arm» no dice nada: «Apple M2 Pro (8 de rendimiento + 4)»
+        marca = _sysctl("machdep.cpu.brand_string")
+        p, e = _sysctl("hw.perflevel0.physicalcpu", "int"), _sysctl("hw.perflevel1.physicalcpu", "int")
+        if marca:
+            return marca + ((" (%d de rendimiento + %d de eficiencia)" % (p, e)) if p and e else "")
     return platform.processor() or platform.machine()
 
 
 def _gpus():
     """[(nombre, memoria GB o None, version del driver)] de las tarjetas de video (registro de Windows)."""
+    if rutas.ES_MAC:                             # (4-dic) en un chip de Apple el video es el del chip (memoria unificada)
+        marca = _sysctl("machdep.cpu.brand_string") or ""
+        if marca.startswith("Apple"):
+            return [("GPU de %s (Metal, memoria unificada con la RAM)" % marca, None, "")]
+        return []
     if os.name != "nt":
         return []
     import winreg
@@ -128,6 +174,20 @@ def _gpus():
 
 def _davinci():
     """La version de DaVinci Resolve instalada (lo que dice Windows en «Programas»), o None."""
+    if rutas.ES_MAC:                             # (4-dic) la versión que dice su Info.plist
+        import plistlib
+        apps = [getattr(rutas, "RESOLVE_APP", ""), "/Applications/DaVinci Resolve/DaVinci Resolve.app",
+                "/Applications/DaVinci Resolve.app", os.path.expanduser("~/Applications/DaVinci Resolve/DaVinci Resolve.app")]
+        for app in dict.fromkeys(a for a in apps if a):
+            try:
+                with open(os.path.join(app, "Contents", "Info.plist"), "rb") as f:
+                    p = plistlib.load(f)
+            except Exception:
+                continue
+            texto = " ".join(str(p.get(k) or "") for k in ("CFBundleName", "CFBundleGetInfoString", "CFBundleIdentifier"))
+            return "DaVinci Resolve%s %s (%s)" % (" Studio" if "studio" in texto.lower() else "",
+                                                 p.get("CFBundleShortVersionString") or p.get("CFBundleVersion") or "?", app)
+        return None
     if os.name != "nt":
         return None
     import winreg
@@ -192,12 +252,20 @@ def _disco():
 
 
 def _encendido_h():
+    if rutas.ES_MAC:                             # (4-dic) kern.boottime: {segundos (8 bytes), microsegundos}
+        t = _sysctl("kern.boottime", "int")
+        return round((time.time() - t) / 3600.0, 1) if t else None
     try:
         import ctypes
         ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
         return round(ctypes.windll.kernel32.GetTickCount64() / 3.6e6, 1)
     except Exception:
         return None
+
+
+def _scripting():
+    lib = getattr(rutas, "SCRIPT_LIB", "") or ""
+    return "%s (%s)" % (lib or "?", "está" if lib and os.path.exists(lib) else "NO ESTÁ")
 
 
 def datos(fresco=False):
@@ -235,6 +303,19 @@ def datos(fresco=False):
         return dict(d)
 
 
+def _tipos_nucleo(hilos):
+    """«12 núcleos» como siempre; (4-dic) en un procesador hibrido (Intel 12.ª gen o mas, Apple Silicon) «28 hilos: 8
+    núcleos de rendimiento + 12 de eficiencia» (os.cpu_count cuenta hilos)."""
+    try:
+        import rendimiento
+        r, e, _h = rendimiento.nucleos()
+        if e:
+            return "%s hilos: %d núcleos de rendimiento + %d de eficiencia" % (hilos or "?", r, e)
+    except Exception:
+        pass
+    return "%s núcleos" % (hilos or "?")
+
+
 def texto(fresco=True):
     """Las lineas del equipo para un reporte."""
     d = datos(fresco)
@@ -244,11 +325,14 @@ def texto(fresco=True):
         "Programa: %s %s (%s) — %s" % (d.get("programa"), d.get("version"),
                                      "instalado" if d.get("instalado") else "desde el código", d.get("ejecutable")),
         "Sistema: %s" % (d.get("sistema") or "?"),
-        "Procesador: %s (%s núcleos) · RAM: %s GB (%s GB libres)" % (
-            d.get("cpu") or "?", d.get("nucleos") or "?", d.get("ram_gb") or "?",
+        "Procesador: %s (%s) · RAM: %s GB (%s GB libres)" % (
+            d.get("cpu") or "?", _tipos_nucleo(d.get("nucleos")), d.get("ram_gb") or "?",
             d.get("ram_libre_gb") if d.get("ram_libre_gb") is not None else "?"),
         "Video: %s" % gpus,
         "DaVinci: %s" % (d.get("davinci") or "no se encontró instalado"),
+        # (4-dic) sin esta biblioteca el programa no puede hablar con DaVinci («No pude conectar con DaVinci»)
+        "Scripting de DaVinci: %s" % _scripting(),
+        "Datos del programa: %s" % getattr(rutas, "DATOS", "?"),
         "Antivirus activo: %s" % (", ".join(d.get("antivirus") or []) or "ninguno reconocido"),
         "Disco: %s" % ("; ".join(d.get("disco") or []) or "?"),
     ]

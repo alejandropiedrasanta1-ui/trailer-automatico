@@ -37,7 +37,7 @@ NOTA_IMAGEN = ("Aquí el video se queda en negro o congelado (un hueco en la lí
 
 def _duracion(ruta):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", ruta],
-                       capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
+                       capture_output=True, text=True, errors="replace", timeout=60, creationflags=rutas.SIN_VENTANA)
     try:
         return float(json.loads(r.stdout)["format"]["duration"])
     except Exception:
@@ -215,7 +215,8 @@ def hoja_revisar(ruta, malos, cuadros, log=print):
     quita (es nuestra, del render anterior). Nunca frena la entrega."""
     try:
         import vision_ia
-        carpeta = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ruta))), CARPETA_REVISAR)
+        # (7-dic) por dentro del programa: en EVENTO TERMINADO solo los videos
+        carpeta = rutas.por_dentro(rutas.evento_de_video(ruta), CARPETA_REVISAR)
         salida = os.path.join(carpeta, os.path.splitext(os.path.basename(ruta))[0] + ".jpg")
         if not malos:
             if os.path.isfile(salida):
@@ -249,6 +250,56 @@ def hoja_revisar(ruta, malos, cuadros, log=print):
         return None
 
 
+def _ligera_lista():
+    try:
+        import mejoras
+        import vista_ligera
+        return mejoras.activa(391) and vista_ligera.disponible()
+    except Exception:
+        return False
+
+
+def _con_vista_ligera(ligera, malos, cuadros, vistos, cuantos, log):
+    """(14-dic, mejora 391 de las 200) Con la IA grande fuera de la tarjeta (DaVinci la ocupa tras el render) la revisión
+    del video final se quedaba en «lo visto al analizar». Ahora esos cuadros los mira la vista ligera (CLIP + caras,
+    ~0,15 s por cuadro) y solo cuenta lo que ella decide segura (de cabeza, techo, piso: lo que acierta en eventos que
+    no vio), confirmado en un segundo cuadro de la misma toma como hace la IA grande."""
+    try:
+        import mejoras
+        if not mejoras.activa(391):
+            return
+        import vista_ligera
+        import ia_tomas
+        if not vista_ligera.disponible():
+            return
+    except Exception:
+        return
+    import time
+    t0 = time.time()
+    ia_tomas.usar()
+    try:
+        def malo(ruta, t):
+            j = vista_ligera.juzgar(cuadros.jpg64(ruta, t, 448), log)
+            return j["motivo"] if j and j.get("seguro") and j.get("motivo") else ""
+        hallados = []
+        for ruta, t in ligera:
+            m = malo(ruta, t)
+            cuantos[ruta] = cuantos.get(ruta, 0) + 1
+            if m:
+                t2 = _otro_cuadro((vistos or {}).get(ruta), t)
+                if t2 is None or malo(ruta, t2):
+                    hallados.append((ruta, t, m))
+        for ruta, t, m in hallados:
+            if not any(abs(t - x) < 0.5 for x, _ in malos[ruta]):
+                malos[ruta].append((t, m))
+        log("Revisión con la vista ligera (sin la IA grande): %d cuadros en %.0f s, %d avisos." % (
+            len(ligera), time.time() - t0, len(hallados)))
+    except Exception as ex:
+        log("Aviso: la vista ligera no pudo revisar (%s)" % ex)
+    finally:
+        ia_tomas.soltar()
+
+
 def revisar(ruta, log=print):
     """[segundos] del video final donde la IA local ve algo que no deberia ir; None si no hay IA local."""
     return revisar_varios([ruta], log).get(ruta)
@@ -263,8 +314,15 @@ def revisar_varios(rutas_, log=print, vistos=None):
         import vision_ia
     except Exception:
         return {}
-    modelo = vision_ia.modelo(log)
-    if not modelo:
+    # (8-dic noche, VISTO: «Revision con IA: 0 cuadros de 3 videos») con todo ya visto al analizar no hay preguntas:
+    # la IA no se enciende para nada (antes se abría su servidor de nuevo, recién cerrado para el render); con Gemma
+    # en el equipo se enciende más abajo, y solo si queda algún cuadro por preguntar
+    hay_gemma = vision_ia.gemma_instalada()
+    modelo = vision_ia.MODELO_GEMMA if hay_gemma else vision_ia.modelo(log)
+    # (14-dic, mejora 391; VISTO en la prueba del 1 min: «Sin IA grande (solo 4,1 GB libres)» y la revisión no se hacía)
+    # sin ninguna IA grande, la vista ligera mira la muestra chica
+    sin_grande = not modelo
+    if sin_grande and not _ligera_lista():
         return {}
     import time
     t0 = time.time()
@@ -296,9 +354,28 @@ def revisar_varios(rutas_, log=print, vistos=None):
     # perdian TODAS las marcas de la revision (desde 1.9.34). Ahora la muestra usada queda aqui.
     maximo = CUADROS_MAX
     pedidos, cuantos, saltados, todos = repartir(maximo)
-    if pedidos and not vision_ia.en_gpu():
-        maximo = CUADROS_SIN_GPU                                         # DaVinci llenando la GPU: una muestra
+    ligera = []                                  # (mejora 391) lo que mira la vista ligera si la IA grande no puede
+    if sin_grande:
+        maximo = CUADROS_SIN_GPU
         pedidos, cuantos, saltados, todos = repartir(maximo)
+        ligera, pedidos, cuantos = list(pedidos), [], {r: 0 for r in rutas_}
+    elif pedidos and hay_gemma:
+        modelo = vision_ia.modelo(log)
+        if not modelo:                           # no cabe ahora en la tarjeta: queda lo visto al analizar
+            log("Revisión con IA: la IA local no está disponible ahora (%s): queda lo visto al analizar." %
+                vision_ia.quien_ocupa())
+            ligera = list(pedidos)
+            modelo, pedidos, cuantos = vision_ia.MODELO_GEMMA, [], {r: 0 for r in rutas_}
+    if pedidos and not vision_ia.en_gpu():
+        # (3-dic, la persona: «analiza cuál IA no sirve y descártala, consume recursos y no hace nada»; MEDIDO en su
+        # registro: fuera de la GPU, 13-23 s POR CUADRO en el procesador, todos los núcleos llenos —Windows trabado—
+        # para revisar 2-4 cuadros que ya se habían visto al analizar) sin la GPU no se pregunta: lo visto al analizar
+        # y la revisión técnica (negros, congelados, audio) siguen
+        log("Revisión con IA: el modelo no cabe en la tarjeta (%s): queda lo visto al analizar." % vision_ia.quien_ocupa())
+        maximo = CUADROS_SIN_GPU
+        pedidos, cuantos, saltados, todos = repartir(maximo)
+        ligera = list(pedidos)
+        pedidos, cuantos = [], {r: 0 for r in rutas_}        # (la búsqueda de tomas al revés, barata, sigue)
 
     cuadros = _Cuadros()
 
@@ -312,17 +389,19 @@ def revisar_varios(rutas_, log=print, vistos=None):
         except Exception:
             return ruta, t, ""
     malos = {r: [] for r in rutas_}
-    with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+    with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
         for ruta, t, motivo in ex.map(uno, pedidos):
             if motivo:
                 malos[ruta].append((t, motivo))
+    if ligera:
+        _con_vista_ligera(ligera, malos, cuadros, vistos, cuantos, log)
     # (1.8.7, MEDIDO en NUESTRA BODA) segunda mirada: cada aviso se confirma con otro cuadro de la misma toma (una cabeza
     # delante del lente sigue ahi 1 s despues; «gente sin cabeza» en el baile, de noche y de lejos, no se repetia)
     otra = {(r, t): _otro_cuadro((vistos or {}).get(r), t) for r in rutas_ for t, _ in malos[r]}
     pedir = [(r, t2) for (r, _t), t2 in otra.items() if t2 is not None]
     if pedir:
         segunda = set()
-        with ThreadPoolExecutor(vision_ia.PARALELO) as ex:
+        with ThreadPoolExecutor(vision_ia.a_la_vez()) as ex:
             for ruta, t2, motivo in ex.map(uno, pedir):
                 if motivo:
                     segunda.add((ruta, t2))
@@ -364,8 +443,9 @@ def revisar_varios(rutas_, log=print, vistos=None):
             log("Revision con IA de %s: nada fuera de lugar (%d cuadros)." % (os.path.basename(ruta), cuantos[ruta]))
         out[ruta] = [t for t, _ in m]
     s = time.time() - t0
+    n_vistos = len(pedidos) + len(ligera)
     log("Revision con IA: %d cuadros de %d videos en %.0f s (%.2f s por cuadro, %d a la vez%s%s)." % (
-        len(pedidos), len(rutas_), s, s / max(1, len(pedidos)), vision_ia.PARALELO,
+        n_vistos, len(rutas_), s, s / max(1, n_vistos), vision_ia.PARALELO,
         "" if maximo == CUADROS_MAX else ", modelo fuera de la GPU: muestra chica",
         ", %d ya vistos al analizar" % saltados if saltados else ""))
     return out

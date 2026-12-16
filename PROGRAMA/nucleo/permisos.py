@@ -143,7 +143,7 @@ def _como_admin(ordenes):
     externo = ("$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden "
                "-ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','%s'; exit $p.ExitCode" % cod)
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-Command", externo], capture_output=True, text=True,
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", externo], capture_output=True, text=True, errors="replace",
                            timeout=300, creationflags=SIN_VENTANA)
         return r.returncode == 0
     except Exception:
@@ -196,7 +196,7 @@ def _mac_pantalla():
 def _mac_automatizacion():
     try:
         r = subprocess.run(["/usr/bin/osascript", "-e", 'tell application "System Events" to return name of first '
-                            'application process'], capture_output=True, text=True, timeout=8)
+                            'application process'], capture_output=True, text=True, errors="replace", timeout=8)
     except Exception:
         return None
     if r.returncode == 0:
@@ -250,7 +250,12 @@ def _discos():
                 continue
             try:
                 os.listdir(raiz)
-            except PermissionError:
+            except PermissionError as ex:
+                # (5-dic, VISTO en esta PC: G:, el lector de tarjetas VACÍO, contesta «El dispositivo no está listo»
+                # —winerror 21— como PermissionError: el popup salía en cada arranque y «Dar permisos» no podía
+                # arreglar nada) sin disco puesto no es falta de permiso
+                if getattr(ex, "winerror", None) in (21, 1005):     # no está listo / sin sistema de archivos
+                    continue
                 return False
             except OSError:
                 pass                                                         # lector sin disco

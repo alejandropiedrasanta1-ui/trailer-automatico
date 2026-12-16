@@ -36,8 +36,13 @@ FUENTES_EN_PROTEGIDOS = ("FogtwoNo5.ttf",)       # (2-dic) las LEMON MILK van en
 
 def _protegidos():
     out = []
-    for f in sorted(os.listdir(os.path.join(RECURSOS, "audio"))):
-        out.append(os.path.join("audio", f))
+    # (5-dic) con sus subcarpetas: recursos/audio/SFX/<TIPO>/ es el banco de SFX reales (armado/banco_sfx.py)
+    base = os.path.join(RECURSOS, "audio")
+    for raiz, carpetas, fs in os.walk(base):
+        carpetas.sort()
+        for f in sorted(fs):
+            if f.lower() != "desktop.ini" and not f.startswith("."):
+                out.append(os.path.relpath(os.path.join(raiz, f), RECURSOS))
     for f in FUENTES_EN_PROTEGIDOS:
         if os.path.exists(os.path.join(RECURSOS, "fuentes", f)):
             out.append(os.path.join("fuentes", f))

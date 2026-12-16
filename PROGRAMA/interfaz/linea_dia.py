@@ -46,7 +46,10 @@ def hhmm(minutos):
     return "%02d:%02d" % ((minutos // 60) % 24, minutos % 60)
 
 
+@piezas.reloj_a_la_vista
 class LineaDia(QWidget):
+    # (15-dic, mejora 1191, MEDIDO: 21 despertares por segundo SIEMPRE, con la página Material escondida desde la 1.6)
+    # su reloj de 33 ms corre solo mientras se ve (reloj_a_la_vista lo arranca al mostrarse)
     limites_cambiados = Signal(dict)
     cuentas_vivas = Signal(dict)
     pide_minis = Signal(list)
@@ -70,7 +73,6 @@ class LineaDia(QWidget):
         self._destellos = []         # (1.6.0) [(pastilla, punto de la toma, punto de la pastilla)] de los momentos clave
         self._reloj = QTimer(self, interval=33)
         self._reloj.timeout.connect(self._tic)
-        self._reloj.start()
         self.reescalar()
 
     def _tic(self):

@@ -19,13 +19,29 @@ El archivo crece unos cientos de bytes: quien lo llama (analizar_material) cambi
 
     python PROGRAMA/analisis/metadatos.py leer <video>
     python PROGRAMA/analisis/metadatos.py restaurar <video>
+    python PROGRAMA/analisis/metadatos.py restaurar --carpeta <carpeta>   (todo lo de la carpeta, y quita «:trailer»)
 """
 import os
 import struct
 import sys
 
 MARCA = "Tráiler automático"
+
+
+def _mejora(n):
+    """El interruptor de cada mejora (nucleo/mejoras.py); sin él (script suelto), encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
 RESPALDO = os.path.join(".trailer", "original")
+
+
+def se_puede_escribir():
+    """(15-dic) False con TRAILER_NO_ESCRIBIR_MATERIAL=1 (las pruebas en seco: storyboard.py y probar_en_seco.py lo
+    ponen): ni etiquetas, ni respaldo en .trailer/original, ni restaurar; leer sigue igual."""
+    return os.environ.get("TRAILER_NO_ESCRIBIR_MATERIAL", "").strip() != "1"
 CLAVES = {"titulo": b"\xa9nam", "comentario": b"\xa9cmt", "descripcion": b"desc", "etiquetas": b"keyw"}
 EXT = (".mp4", ".mov", ".m4v")
 
@@ -142,6 +158,12 @@ def _clip(item, ref=None):
     if gente and sorted(gente)[len(gente) // 2] < 0.3:
         partes.append("sin gente (detalle o lugar)")
         et.append("detalle")
+    # (16-dic, mejora 2301) lo que vio SigLIP 2 en palabras (ia_tomas.vistas_de): a las Palabras clave, para buscar
+    # en DaVinci en español lo que Gemma no nombró (vestido colgado, letras LOVE, velo…)
+    vistas = [str(x[0]) for x in t.get("vistas") or [] if isinstance(x, (list, tuple)) and x and x[0]]
+    if vistas:
+        partes.append("se ve: " + ", ".join(vistas))
+        et.extend(v for v in vistas if v not in et)
     if p_nota is None:
         return partes, et, None
     puntaje = 0.6 * p_nota + 0.25 * (p_cal if p_cal is not None else 0.5) + (0.15 if pico >= EMO_FUERTE else 0.0)
@@ -283,6 +305,14 @@ def _sonido(item, voz):
     return "; ".join(partes), et
 
 
+def _coma(x):
+    """1.5 -> «1,5»; 2.0 -> «2» (segundos como se escriben en español)."""
+    try:
+        return ("%.1f" % float(x or 0)).rstrip("0").rstrip(".").replace(".", ",")
+    except (TypeError, ValueError):
+        return "0"
+
+
 def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     """Lo que se escribe de una toma analizada (item del analisis): titulo, comentario, descripcion y etiquetas.
     voz: lo que DaVinci entendio al escucharla (escenas_ia: «pasajes»); caras: las personas reconocidas (personas.json).
@@ -360,7 +390,32 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     receta = receta or {}
     ajustes = [x for x in (("color " + receta["color"]) if receta.get("color") else "",
                            ("reducción de ruido " + receta["ruido"]) if receta.get("ruido") else "") if x]
-    grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("CONTENIDO", " · ".join(cont)),
+    # (8-dic tarde, la persona: «si hay tomas malas que hay que recortar anótalo también en los metadatos») el papel
+    # de la toma (A-roll / B-roll, analizar_material.papel) y dónde se corta (receta.cortes)
+    papel_t = {"B": "B-roll (toma de apoyo)", "A": "A-roll (toma principal)"}.get(receta.get("papel") or "", "")
+    det = ia.get("detalle") or {}
+    visto = [p for p in (
+        ("cuadro por cuadro: " + ", ".join("%s s %s" % (_coma(c[0]), str(c[1]).replace("_", " "))
+                                           for c in det.get("cuadros") or () if len(c) == 2))
+        if det.get("cuadros") else "",
+        str(det.get("que_pasa") or "").strip(),
+        ("sujeto: " + str(det.get("quien")).replace("_", " ")) if det.get("quien") else "",
+        {"gran_general": "gran plano general", "general": "plano general", "medio": "plano medio",
+         "primer_plano": "primer plano", "detalle": "plano detalle"}.get(det.get("plano") or "", ""),
+        {"fija": "cámara fija", "paneo": "paneo", "siguiendo": "la cámara sigue a alguien",
+         "suave": "movimiento suave y estable", "caminando": "cámara en mano, caminando",
+         "desordenada": "cámara desordenada"}.get(det.get("camara") or "", ""),
+        {"preparativos": "fase: preparativos", "ceremonia": "fase: ceremonia", "sesion": "fase: sesión de retratos",
+         "recepcion": "fase: recepción", "fiesta": "fase: fiesta"}.get(det.get("fase") or "", ""),
+        ("emoción %d de 5" % det["emocion"]) if isinstance(det.get("emocion"), int) else "",
+        ("el arranque no sirve (sobran %s s)" % _coma(det.get("ini_s"))) if det.get("inicio") is False else "",
+        ("el final no sirve (sobran %s s)" % _coma(det.get("fin_s"))) if det.get("final") is False else "",
+        ("veredicto de la IA: " + det["veredicto"]) if det.get("veredicto") else "",
+        "toma mala de principio a fin" if det.get("mala") else "",
+        {"12B": "vista por Gemma 4 12B", "E4B": "vista por Gemma 4 E4B"}.get(det.get("ia") or "", "")) if p]
+    grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("TIPO DE TOMA", papel_t),
+              ("CORTES", receta.get("cortes") or ""), ("DE PRINCIPIO A FIN (IA)", " · ".join(visto)),
+              ("CONTENIDO", " · ".join(cont)),
               ("SE VE (IA)", flo_es if flo_es and not escena else ""),
               ("SE VE (IA, en inglés)", flo if flo and not flo_es and not escena else ""),
               ("SE VE", ", ".join(et_f)),
@@ -706,17 +761,34 @@ def _escribir_jpg(ruta, campos):
     carga = XMP_ID + texto.encode("utf-8")
     if len(carga) + 2 > 65535:
         return None
-    return b[:ini] + b"\xff\xe1" + struct.pack(">H", len(carga) + 2) + carga + b[fin:], b[:sos]
+    nuevo = b[:ini] + b"\xff\xe1" + struct.pack(">H", len(carga) + 2) + carga + b[fin:]
+    # (15-dic, mejora 980 de las 1000) antes de escribir: la imagen (desde el inicio del escaneo) tiene que ser la misma,
+    # byte a byte; si no, no se escribe
+    if _mejora(1980) and nuevo[_jpg_cabecera(nuevo)[1]:] != b[sos:]:
+        return None
+    return nuevo, b[:sos]
 
 
 def _reemplazar_entero(ruta, datos, st):
     """Escribe el archivo nuevo al lado y lo cambia de golpe (si se corta la luz, queda el anterior entero)."""
+    if not se_puede_escribir():
+        raise PermissionError("TRAILER_NO_ESCRIBIR_MATERIAL=1: el material no se toca")
     tmp = ruta + ".escribiendo"
-    with open(tmp, "wb") as f:
-        f.write(datos)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, ruta)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(datos)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, ruta)
+    except BaseException:
+        # (4-dic, VISTO en D:\14 NOV ZONA 11 BODA\ORIGINAL\FOTOS: 25 «FOTO nnn.jpg.escribiendo» de 1,9 MB del 3-dic, todos
+        # en 6 s: la foto estaba abierta en otro programa y os.replace fallo) la copia es NUESTRA: se quita; la foto
+        # queda como estaba
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     os.utime(ruta, ns=(st.st_atime_ns, st.st_mtime_ns))
     if os.name == "nt":                          # la fecha de creacion tambien, como estaba
         try:
@@ -784,6 +856,8 @@ def escribir(ruta, campos):
     """Pone las etiquetas en el archivo. campos: {"titulo", "comentario", "descripcion", "etiquetas", "estrellas"}
     (textos; estrellas «1» a «5»). True si quedaron escritas (o ya estaban iguales); False si el archivo no es de los
     que se pueden tocar sin riesgo."""
+    if not se_puede_escribir():                  # (15-dic) prueba en seco: el material no se toca
+        return False
     if ruta.lower().endswith(EXT_FOTO):
         campos = {k: " ".join(str(v).split()) for k, v in campos.items()
                   if k in ("titulo", "comentario", "etiquetas", "estrellas") and v}
@@ -807,6 +881,11 @@ def escribir(ruta, campos):
         return False
     campos = {k: str(v) for k, v in campos.items() if (k in CLAVES or k == "estrellas") and v}
     ya = leer(ruta)
+    if _mejora(1972):        # (mejora 972) lo que el video ya traía (de la cámara o de la persona) se conserva
+        try:
+            campos = _con_ajenos(campos, _ilst_original(ruta) if MARCA in (ya.get("comentario") or "") else ya)
+        except Exception:
+            pass
     if al_dia(ruta, campos, ya) and ya.get("descripcion", "") == campos.get("descripcion", ""):
         return True
     arriba = _arriba(ruta)
@@ -840,8 +919,95 @@ def escribir(ruta, campos):
     return al_dia(ruta, campos)
 
 
+def _ilst_de(moov):
+    """{clave: texto} de udta/meta/ilst de una cabecera «moov» (bytes desde su propio encabezado)."""
+    out = {}
+    try:
+        udta = next(h for h in _atomos(moov, 8, len(moov)) if h[0] == b"udta")
+        meta = next(h for h in _atomos(moov, udta[1] + udta[3], udta[1] + udta[2]) if h[0] == b"meta")
+        ilst = next(h for h in _atomos(moov, meta[1] + meta[3] + 4, meta[1] + meta[2]) if h[0] == b"ilst")
+        al_reves = {v: k for k, v in CLAVES.items()}
+        for t3, p3, n3, cab3 in _atomos(moov, ilst[1] + ilst[3], ilst[1] + ilst[2]):
+            if t3 in al_reves:
+                d = next(h for h in _atomos(moov, p3 + cab3, p3 + n3) if h[0] == b"data")
+                out[al_reves[t3]] = moov[d[1] + d[3] + 8:d[1] + d[2]].decode("utf-8", "replace")
+    except (StopIteration, ValueError, struct.error):
+        pass
+    return out
+
+
+def _ilst_original(ruta):
+    """Lo que el video traía ANTES de la primera escritura (su cola guardada en .trailer/original), o {}."""
+    d = _carpeta_respaldo(ruta)
+    try:
+        resp = next(os.path.join(d, f) for f in os.listdir(d) if f.startswith(os.path.basename(ruta) + ".")
+                    and f.endswith(".cola"))
+        with open(resp, "rb") as f:
+            cola = f.read()[8:]
+        n, t = struct.unpack(">I4s", cola[:8])
+        if t != b"moov":
+            return {}
+        if n == 1:
+            n = struct.unpack(">Q", cola[8:16])[0]
+        return _ilst_de(cola[:n])
+    except (OSError, StopIteration, struct.error):
+        return {}
+
+
+def _con_ajenos(campos, ajenos):
+    """(15-dic, mejora 972 de las 1000) Hasta hoy _moov_nuevo cambiaba el titulo, el comentario, la descripcion y las
+    palabras clave que el video ya traia. Ahora el titulo ajeno se queda, el comentario y la descripcion ajenos van
+    delante de los nuestros («suyo · nuestro») y las palabras se suman. Lo que lleva nuestra MARCA no es ajeno."""
+    import re
+    c = dict(campos)
+    aj = {k: " ".join(str(v).split()) for k, v in (ajenos or {}).items()
+          if k in CLAVES and str(v or "").strip() and MARCA not in str(v)}
+    if aj.get("titulo"):
+        c["titulo"] = aj["titulo"]
+    for k in ("comentario", "descripcion"):
+        if aj.get(k) and not str(c.get(k) or "").startswith(aj[k]):
+            c[k] = aj[k] + (" · " + c[k] if c.get(k) else "")
+    if aj.get("etiquetas"):
+        todas = [e.strip() for e in re.split(r"[;,]", aj["etiquetas"] + ";" + c.get("etiquetas", "")) if e.strip()]
+        c["etiquetas"] = "; ".join(dict.fromkeys(todas))
+    return c
+
+
+TRAILER_FLUJO = ":trailer"          # el flujo NTFS que deja analizar_material._incrustar (es nuestro)
+
+
+def restaurar_carpeta(carpeta, log=print):
+    """(15-dic, mejora 978 de las 1000) Cada foto y video de la carpeta vuelve a su cabecera original (.trailer/original)
+    y pierde el flujo «:trailer»: originales limpios para entregar. No borra ningun archivo de la persona ni toca un
+    byte de imagen; los respaldos de .trailer/original quedan."""
+    hechos = flujos = 0
+    if not se_puede_escribir():
+        log("TRAILER_NO_ESCRIBIR_MATERIAL=1: no se restaura nada")
+        return 0
+    for r, dirs, fs in os.walk(carpeta):
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        for f in fs:
+            ruta = os.path.join(r, f)
+            if not f.lower().endswith(EXT_FOTO + EXT + (".mts", ".m2ts", ".mxf", ".avi", ".mkv", ".wmv")):
+                continue
+            try:
+                hechos += bool(restaurar(ruta))
+            except Exception as ex:
+                log("%s: no se pudo restaurar (%s)" % (f, ex))
+            if os.name == "nt":
+                try:
+                    os.remove(ruta + TRAILER_FLUJO)      # solo el flujo propio; el archivo sigue
+                    flujos += 1
+                except OSError:
+                    pass
+    log("restaurados %d archivos; %d flujos «:trailer» quitados" % (hechos, flujos))
+    return hechos, flujos
+
+
 def restaurar(ruta):
     """Deja el archivo exactamente como antes de la primera escritura. True si habia que restaurar y se pudo."""
+    if not se_puede_escribir():
+        return False
     d = _carpeta_respaldo(ruta)
     if ruta.lower().endswith(EXT_FOTO):
         try:
@@ -876,6 +1042,8 @@ def restaurar(ruta):
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "leer":
         print(leer(sys.argv[2]))
+    elif len(sys.argv) > 3 and sys.argv[1] == "restaurar" and sys.argv[2] == "--carpeta":
+        restaurar_carpeta(sys.argv[3])
     elif len(sys.argv) > 2 and sys.argv[1] == "restaurar":
         print(restaurar(sys.argv[2]))
     else:

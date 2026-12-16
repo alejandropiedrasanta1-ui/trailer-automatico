@@ -33,7 +33,7 @@ import urllib.request
 import rutas
 import firma_ed25519
 
-URL_MANIFIESTO = "https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/latest/download/version.json"
+URL_MANIFIESTO = "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json"
 # claves PUBLICAS que pueden firmar el manifiesto (id -> hex). Las privadas NUNCA van al repositorio: ~/TrailerAutomatico_claves
 CLAVES_FIRMA = {
     "be15d909": "e5ff9690acd6b4422fe1e0f80508d36a84c449ce543c6d1ea36f27db80470896",   # principal
@@ -70,7 +70,7 @@ def clave_plataforma():
         maq = platform.machine().lower()
         if maq == "x86_64":                                   # Rosetta: el proceso dice x86_64 en una Mac con chip Apple
             try:
-                r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, timeout=5)
+                r = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True, errors="replace", timeout=5)
                 if r.stdout.strip() == "1":
                     maq = "arm64"
             except Exception:
@@ -80,11 +80,7 @@ def clave_plataforma():
 
 
 def _contexto_ssl():
-    try:
-        import certifi
-        return ssl.create_default_context(cafile=certifi.where())
-    except Exception:
-        return ssl.create_default_context()
+    return rutas.contexto_ssl()             # (4-dic) en Mac tambien con /etc/ssl/cert.pem
 
 
 def _abrir(url, timeout):

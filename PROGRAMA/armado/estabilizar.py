@@ -27,6 +27,7 @@ import os
 import json
 import math
 import subprocess
+import threading
 
 import numpy as np
 
@@ -42,48 +43,208 @@ ZOOM_MAX = 1.08               # nunca se acerca mas que esto en tomas HD (se not
 ZOOM_MAX_4K = 1.18            # (19-nov) en tomas de 4K o mas la linea es HD: sobra resolucion, acercar 18 % no se nota
 ANCHO_4K = 3000               # px del lado mayor desde el que una toma cuenta como 4K
 GIRO_MAX = 3.0                # grados de giro que se corrigen como mucho
+# (15-dic, mejora 1496, la persona: «no estabiliza bien, sale todo gelatinoso, tambalea») «gel» de cada plano = lo que
+# el estabilizador NO puede quitar: la mediana de lo que los puntos del fondo se apartan del movimiento rígido (mover,
+# girar, acercar) de un cuadro al siguiente, en px de la imagen chica por cuadro, por el zoom del plano. Es la
+# gelatina del obturador (la FX30 en 4K lee la imagen en ~0,45 de cuadro: MEDIDO, cizalla contra cambio de velocidad en
+# 1.329 pares de 14 tramos de la boda 5-dic, 0,50 en x y 0,39 en y), lo que vibra dentro del cuadro y el paralaje. Un
+# afín (con cizalla) solo quita ~10 % de eso: no se arregla con el Transform. MEDIDO en 16 planos de 5-dic (FX30 4K):
+# gel ~ 0,08 + 0,22 x antes (r 0,75) y, ya estabilizado, es ~66 veces lo rígido que queda («despues»): lo único que se
+# ve moverse es la gelatina; estabilizar menos NO la baja (está en la toma: con y sin corrección da lo mismo), solo le
+# devuelve el temblor. En el teléfono del 14-nov: 0,13 + 0,13 x antes. ~6 % de los planos pasan de GEL_AVISO.
+# Solo se mide y se guarda (estabilizar.json): el armado puede preferir los tramos con poca (ver mapa id=armado).
+GEL_AVISO = 0.25              # px/cuadro de la imagen chica (~1,25 px en la línea HD): desde aquí la gelatina se nota
+
+
+def _con_gelatina():
+    try:
+        import mejoras
+        return mejoras.activa(1496)
+    except Exception:
+        return True
+
+
+# (15-dic, mejora 1497; la revisión del 15 min de 5-dic: «082 en 13:00,8 ×7,3 y 084 en 12:21,7 ×4,8: el encuadre salta
+# y cambia de zoom en la fiesta llena de gente y luces») MEDIDO: esos dos NO empeoraban: su fondo quedó -71 % y -73 %
+# (flujo denso DIS en las bandas del borde, render contra toma). Engañó medir el render con los puntos: en 082 un cambio
+# de luz (UN par dio 86 px y 42°; sin él, -65 %) y en 084 el desenfoque de la transición del final y la mujer en primer
+# plano. Los que SÍ empeoraban el fondo (7 de 101 en ese render) eran bailes llenos de gente, sin fondo a la vista.
+# GUARDIÁN: se simula la corrección sobre los cuadros chicos y se mide el temblor del fondo con OTRO método que los
+# puntos (DIS en las bandas de arriba, izquierda y derecha, donde hay textura; la mediana de las tres): si no baja
+# GUARDA_MIN, se prueba a media fuerza; si tampoco, ese plano no se estabiliza (y no se acerca). En 27 planos de 5-dic
+# quitó 3 (079@674, 089@733, 092@790: fondo igual o peor con zoom de 1,16-1,18), dejó 082@722 a media fuerza (bajaba
+# solo 14 %) y los otros 23 idénticos; en 13 del teléfono de 14-nov (todos mejoran) no tocó ninguno. Cuesta ~0,2 s
+# por plano con el procesador (1,19x el cálculo con la lectura incluida). (Probado y NO puesto: un RANSAC propio que pesa las
+# zonas y los bordes del cuadro: la mediana solo bajó 5 % y empeoró 3 de 28.)
+GUARDA_MIN = 0.15             # lo que tiene que bajar el temblor del fondo para estabilizar con toda la fuerza
+GUARDA_PISO = 0.06            # px de la imagen chica: con menos temblor de fondo no se juzga (es ruido de la medida)
+GUARDA_CUADROS = 90           # cuadros del centro del plano que mira el guardián (~3 s; con 60 la medida es más ruidosa)
+_DIS = threading.local()      # (16-dic) un DIS por hilo: compartido entre los 8 hilos de armar_ref._medir_temblor
+                              # corrompía la memoria (Python se cerró con 0xC0000374 en la prueba de DaVinci)
+
+
+def _con_guardian():
+    try:
+        import mejoras
+        return mejoras.activa(1497)
+    except Exception:
+        return True
+
+
+def _mover(cuadros, cx, cy, ca, z):
+    """La corrección (cx, cy en px de la imagen chica, ca en radianes, z) sobre los cuadros, como el Transform."""
+    import cv2
+    n, h, w = cuadros.shape
+    c = np.array([(w - 1) / 2.0, (h - 1) / 2.0])
+    out = np.empty_like(cuadros)
+    for k in range(n):
+        co, si = math.cos(ca[k]) * z, math.sin(ca[k]) * z
+        R = np.array([[co, -si], [si, co]])
+        t = c + np.array([cx[k], cy[k]]) - R @ c
+        out[k] = cv2.warpAffine(cuadros[k], np.hstack([R, t[:, None]]), (w, h), flags=cv2.INTER_LINEAR,
+                                borderMode=cv2.BORDER_REPLICATE)
+    return out
+
+
+def _temblor_fondo(cuadros, fps):
+    """Temblor del FONDO con flujo denso (DIS, no los puntos): en las bandas de arriba, izquierda y derecha, la mediana
+    del flujo donde hay textura; la mediana de las tres bandas (una con gente no manda)."""
+    import cv2
+    n, h, w = cuadros.shape
+    dis = getattr(_DIS, "d", None)
+    if dis is None:
+        dis = _DIS.d = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
+    zonas = ((slice(0, h // 4), slice(0, w)), (slice(0, h), slice(0, w // 8)), (slice(0, h), slice(w - w // 8, w)))
+    mov = np.zeros((len(zonas), max(0, n - 1), 3))
+    for k in range(1, n):
+        f = dis.calc(cuadros[k - 1], cuadros[k], None)
+        g = np.abs(cv2.Sobel(cuadros[k - 1], cv2.CV_16S, 1, 0)).astype(np.int32) + \
+            np.abs(cv2.Sobel(cuadros[k - 1], cv2.CV_16S, 0, 1))
+        for i, (sy, sx) in enumerate(zonas):
+            gg = g[sy, sx].ravel()
+            q = int(len(gg) * 0.7)
+            m = gg > np.partition(gg, q)[q]
+            if m.any():
+                mov[i, k - 1, :2] = np.median(f[sy, sx].reshape(-1, 2)[m], axis=0)
+    return float(np.median([temblor(m, fps) for m in mov]))
+
+
+def _guardian(tramo, cx, cy, ca, z, fps):
+    """(fuerza que queda: 1, 0,5 o 0; temblor del fondo antes; después)."""
+    try:
+        if len(tramo) > GUARDA_CUADROS:      # basta el centro del plano: el costo no crece con los planos largos
+            i = (len(tramo) - GUARDA_CUADROS) // 2
+            tramo, cx, cy, ca = (x[i:i + GUARDA_CUADROS] for x in (tramo, cx, cy, ca))
+        h, w = tramo.shape[1:]
+        a = _temblor_fondo(tramo, fps)
+        d = _temblor_fondo(_mover(tramo, cx, cy, ca, z), fps)
+        if a < GUARDA_PISO or d <= a * (1 - GUARDA_MIN):
+            return 1.0, a, d
+        z2 = max(1.0, zoom_para(cx * 0.5, cy * 0.5, ca * 0.5, w, h))
+        d2 = _temblor_fondo(_mover(tramo, cx * 0.5, cy * 0.5, ca * 0.5, z2), fps)
+        if d2 <= a * (1 - GUARDA_MIN / 2):
+            return 0.5, a, d2
+        return 0.0, a, min(d, d2)
+    except Exception:                    # sin OpenCV o algo raro: se deja como estaba
+        return 1.0, 0.0, 0.0
 
 
 _GPU = {"sirve": True, "fallos": 0}
 
 
+# (16-dic, mejora 1498) EL MISMO RITMO en _info y leer(): ffmpeg entrega los cuadros (rawvideo) al r_frame_rate de la
+# toma, duplicando donde el teléfono no grabó un cuadro, y aquí se contaban al avg_frame_rate. En las cámaras son iguales
+# (5-dic: 97 de 97 tomas), pero en 64 de 87 tomas del teléfono de 14-nov no (066: llegan a 30 y se contaban a 27,16):
+# índice y segundo no casaban, la corrección se estiraba hasta un 10 % y caía corrida (MEDIDO: releer el mismo tramo
+# desde t0 daba otros cuadros). Ahora fps = r_frame_rate (el de los cuadros que de verdad llegan; si es raro, el
+# promedio, y entonces leer() se lo pide a ffmpeg con «-r»). Lo guardado con el ritmo viejo NO se vuelve a medir:
+# calcular() le corrige t0 y fps (_ritmo_guardado).
 _INFO = {}
 
 
-def _info(ruta):
-    """(1.8.0, auditoria) fps, ancho y alto (ya girados) de la toma con UN ffprobe por archivo: antes eran 3 por plano
-    (122 ms cada uno, ~0,37 s de los ~0,61 s que tarda estabilizar un plano)."""
+def _con_ritmo():
+    try:
+        import mejoras
+        return mejoras.activa(1498)
+    except Exception:
+        return True
+
+
+def _fraccion(txt):
+    try:
+        a, _, b = (txt or "").partition("/")
+        v = float(a) / float(b or 1)
+        return v if v > 0 else None
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def _sonda(ruta):
+    """{"avg", "r", "r_txt", "r_bueno", "w", "h"} de la toma con UN ffprobe por archivo (guardado en _INFO)."""
     if ruta in _INFO:
         return _INFO[ruta]
     d = {}
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                            "stream=width,height,avg_frame_rate:stream_side_data=rotation", "-of", "default=nw=1",
-                            ruta], capture_output=True, text=True, timeout=30, creationflags=rutas.SIN_VENTANA)
+                            "stream=width,height,avg_frame_rate,r_frame_rate:stream_side_data=rotation", "-of",
+                            "default=nw=1", ruta], capture_output=True, text=True, errors="replace", timeout=30,
+                           creationflags=rutas.SIN_VENTANA)
         for linea in r.stdout.splitlines():
             k, _, v = linea.partition("=")
             d.setdefault(k.strip(), v.strip())
     except Exception:
         pass
-    try:
-        a, _, b = (d.get("avg_frame_rate") or "30/1").partition("/")
-        fps = float(a) / float(b or 1)
-    except (ValueError, ZeroDivisionError):
-        fps = 30.0
+    avg = _fraccion(d.get("avg_frame_rate") or "30/1") or 30.0
+    rr = _fraccion(d.get("r_frame_rate"))
     try:
         w, h = int(d["width"]), int(d["height"])
         if abs(int(float(d.get("rotation", 0) or 0))) % 180 == 90:
             w, h = h, w
     except (KeyError, ValueError):
         w = h = 0
+    s = {"avg": avg, "r": rr or avg, "r_txt": d.get("r_frame_rate") or "",
+         "r_bueno": bool(rr and 5.0 <= rr <= 240.0 and 0.5 <= rr / avg <= 2.0), "w": w, "h": h}
     if w and h:                       # un fallo pasajero (disco dormido) no queda guardado
-        _INFO[ruta] = (fps, w, h)
-    return fps, w, h
+        _INFO[ruta] = s
+    return s
+
+
+def _ritmo(ruta):
+    """(fps con que se cuentan los cuadros, lo que hay que pedirle a ffmpeg con «-r» o None)."""
+    s = _sonda(ruta)
+    if not _con_ritmo() or abs(s["avg"] - s["r"]) < 0.01:
+        return s["avg"], None             # la cámara (o la mejora apagada): como siempre
+    if s["r_bueno"]:
+        return s["r"], ["-r", s["r_txt"]]
+    return s["avg"], ["-r", "%.6f" % s["avg"]]
+
+
+def _info(ruta):
+    """(1.8.0, auditoria) fps, ancho y alto (ya girados) de la toma con UN ffprobe por archivo: antes eran 3 por plano
+    (122 ms cada uno, ~0,37 s de los ~0,61 s que tarda estabilizar un plano). (mejora 1498) fps = el de los cuadros
+    que entrega leer()."""
+    s = _sonda(ruta)
+    return _ritmo(ruta)[0], s["w"], s["h"]
+
+
+def _ritmo_guardado(c, ruta, ini):
+    """(mejora 1498) Lo guardado antes con el ritmo viejo en una toma de ritmo variable: el valor k de su lista es el
+    del cuadro que llegó en el segundo a + k / r_frame_rate, no a + k / promedio. Se corrige SIN leer el video: el
+    mismo primer cuadro (k0), su segundo y el fps de verdad. Lo que el promedio dejó corto al final (~avg/r del plano)
+    queda con el último valor (_valor)."""
+    if not (c and _con_ritmo()):
+        return c
+    s = _sonda(ruta)
+    if not s["r_bueno"] or abs(s["avg"] - s["r"]) < 0.01 or abs(float(c.get("fps", 0)) - s["avg"]) > 1e-3:
+        return c                           # cámara, o ya medido con el ritmo de verdad
+    k0 = int(round(min(max(float(ini), 0.0), MARGEN_S) * c["fps"]))
+    a = c["t0"] - k0 / c["fps"]
+    return dict(c, t0=a + k0 / s["r"], fps=s["r"])
 
 
 def leer(ruta, ini, dur, ancho=ANCHO):
     """Los cuadros del tramo, en gris y chicos: (array n x alto x ancho uint8, fps) o (None, fps)."""
-    fps = _info(ruta)[0]
+    fps, pedir = _ritmo(ruta)
     if not (5.0 <= fps <= 240.0):
         fps = 30.0
     # (18-nov, la persona: «mejora el proceso en paralelo con GPU al 100») leer el tramo era lo mas lento del armado
@@ -95,21 +256,24 @@ def leer(ruta, ini, dur, ancho=ANCHO):
     if not alto:
         return None, fps
     datos = b""
-    for gpu in ((["-hwaccel", "auto"],) if _GPU["sirve"] else ()) + ([],):
-        try:
-            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + gpu + [
-                                "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur, "-i", ruta, "-an",
-                                "-vf", "scale=%d:%d,format=gray" % (ancho, alto), "-f", "rawvideo", "-pix_fmt", "gray", "-"],
-                               capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
-            datos = r.stdout
-        except Exception:
-            datos = b""
-        if datos:
-            break
-        if gpu:
-            _GPU["fallos"] += 1
-            if _GPU["fallos"] >= 3:          # esta PC no decodifica con la tarjeta: no se insiste
-                _GPU["sirve"] = False
+    import rendimiento
+    with rendimiento.decodificar(ruta) as tarjeta:   # (7-dic) la FX30 (4:2:2) con NVDEC: con «auto», el procesador
+        for gpu in ((tarjeta,) if _GPU["sirve"] else ()) + ([],):
+            try:
+                r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + gpu + [
+                                    "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur, "-i", ruta, "-an"] + (pedir or []) + [
+                                    "-vf", "scale=%d:%d,format=gray" % (ancho, alto), "-f", "rawvideo", "-pix_fmt",
+                                    "gray", "-"],
+                                   capture_output=True, timeout=300, creationflags=rutas.SIN_VENTANA)
+                datos = r.stdout
+            except Exception:
+                datos = b""
+            if datos:
+                break
+            if gpu:
+                _GPU["fallos"] += 1
+                if _GPU["fallos"] >= 3:          # esta PC no decodifica con la tarjeta: no se insiste
+                    _GPU["sirve"] = False
     if not datos:
         return None, fps
     if len(datos) % (ancho * alto):
@@ -197,7 +361,7 @@ def _ajustar(c, u, peso):
     return sol
 
 
-def _puntos(cuadros):
+def _puntos(cuadros, resid=None):
     """(19-nov, la persona: «busca IAs para estabilizar las tomas movidas, mejora ese flujo») El movimiento siguiendo
     puntos (OpenCV: esquinas + Lucas-Kanade + RANSAC, lo que usan vidstab y Gyroflow sin giroscopio): la gente que se
     mueve queda fuera del ajuste. Medido en las 14 tomas mas movidas de la boda, con jueces independientes (flujo
@@ -236,6 +400,10 @@ def _puntos(cuadros):
         tx = M[0, 0] * cx0 + M[0, 1] * cy0 + M[0, 2] - cx0
         ty = M[1, 0] * cx0 + M[1, 1] * cy0 + M[1, 2] - cy0
         out[k - 1] = (tx, ty, math.atan2(M[1, 0], M[0, 0]))
+        if resid is not None and dentro is not None and (dentro.ravel() == 1).any():   # (mejora 1496) la gelatina
+            d = dentro.ravel() == 1
+            q0, q1 = p0[ok].reshape(-1, 2)[d], p1[ok].reshape(-1, 2)[d]
+            resid[k - 1] = float(np.median(np.hypot(*(q1 - (q0 @ M[:, :2].T + M[:, 2])).T)))
         # los puntos que siguen sirviendo pasan al cuadro siguiente (no se buscan de nuevo cada vez)
         p0 = p1[ok][dentro.ravel() == 1].reshape(-1, 1, 2) if dentro is not None else None
     return out, fallan
@@ -244,10 +412,10 @@ def _puntos(cuadros):
 PUNTOS_MIN = 12               # puntos seguidos que hacen falta para fiarse del ajuste (si no, las tejas por fase)
 
 
-def movimiento(cuadros):
+def movimiento(cuadros, resid=None):
     """(tx, ty, giro) de cada cuadro respecto del anterior (n-1 filas), en px de la imagen chica y radianes. Siguiendo
     puntos (_puntos); los pares que asi no se pudieron medir, con las tejas por fase (_fase)."""
-    r = _puntos(cuadros)
+    r = _puntos(cuadros, resid)
     if r is None:
         out, malos = _fase(cuadros, con_fallos=True)
     else:
@@ -361,15 +529,34 @@ def _clave(ruta, ini, dur):
     return "%s|%d|%.2f|%.2f" % (os.path.basename(ruta), os.path.getsize(ruta), ini, dur)
 
 
+def _del_disco():
+    try:
+        with open(_archivo(), encoding="utf-8") as f:
+            j = json.load(f)
+        return j.get("planos", {}) if j.get("version") == VERSION else {}
+    except Exception:
+        return {}
+
+
+def _fecha_disco():
+    try:
+        return os.path.getmtime(_archivo())
+    except OSError:
+        return None
+
+
 def _leer_guardado():
+    """Lo medido. (9-dic, mejora 102) Si OTRO proceso guardó desde la última lectura (el plan de las plantillas, que
+    corre a la vez que el armado), lo suyo se junta con lo de aquí: lo de la memoria manda."""
     with _candado:
+        fecha = _fecha_disco()
         if _guardado["datos"] is None:
-            try:
-                with open(_archivo(), encoding="utf-8") as f:
-                    j = json.load(f)
-                _guardado["datos"] = j.get("planos", {}) if j.get("version") == VERSION else {}
-            except Exception:
-                _guardado["datos"] = {}
+            _guardado["datos"] = _del_disco()
+            _guardado["fecha"] = fecha
+        elif fecha != _guardado.get("fecha"):
+            for k, v in _del_disco().items():
+                _guardado["datos"].setdefault(k, v)
+            _guardado["fecha"] = fecha
         return _guardado["datos"]
 
 
@@ -380,9 +567,14 @@ def guardar():
             return
         try:
             os.makedirs(rutas.ANALISIS, exist_ok=True)
-            with open(_archivo() + ".tmp", "w", encoding="utf-8") as f:
+            if _fecha_disco() != _guardado.get("fecha"):       # (9-dic) otro proceso guardó: lo suyo no se pierde
+                for k, v in _del_disco().items():
+                    _guardado["datos"].setdefault(k, v)
+            tmp = "%s.%d.tmp" % (_archivo(), os.getpid())
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"version": VERSION, "planos": _guardado["datos"]}, f, default=rutas.a_json)
-            os.replace(_archivo() + ".tmp", _archivo())
+            os.replace(tmp, _archivo())
+            _guardado["fecha"] = _fecha_disco()
             _guardado["sucio"] = False
         except (OSError, TypeError, ValueError):
             pass
@@ -397,13 +589,19 @@ def calcular(ruta, ini, dur, dur_video=None):
     except OSError:
         return _calcular(ruta, ini, dur, dur_video)
     datos = _leer_guardado()
+    guardian = _con_guardian()
+    # (mejora 1497) lo guardado antes del guardián (sin «fuerza») se usa tal cual: lo analizado no se vuelve a analizar
+    # (la persona, «por ley»); el guardián mira solo lo que se mide nuevo
     if k in datos:
-        return datos[k] or None
-    c = _calcular(ruta, ini, dur, dur_video)
-    with _candado:
-        datos[k] = c or 0
-        _guardado["sucio"] = True
-    return c
+        c = datos[k] or None
+    else:
+        c = _calcular(ruta, ini, dur, dur_video)
+        with _candado:
+            datos[k] = c or 0
+            _guardado["sucio"] = True
+    if c and guardian and c.get("fuerza") == 0:
+        return None                        # el guardián vio que el fondo no queda más quieto: no se estabiliza
+    return _ritmo_guardado(c, ruta, ini)
 
 
 def _calcular(ruta, ini, dur, dur_video=None):
@@ -419,7 +617,8 @@ def _calcular(ruta, ini, dur, dur_video=None):
         return None
     n, h, w = cuadros.shape
     tope = zoom_max(ruta)
-    mov = movimiento(cuadros)
+    res = np.full(max(0, n - 1), np.nan) if _con_gelatina() else None
+    mov = movimiento(cuadros, res)
     X = np.concatenate([[0.0], np.cumsum(mov[:, 0])])
     Y = np.concatenate([[0.0], np.cumsum(mov[:, 1])])
     A = np.concatenate([[0.0], np.cumsum(mov[:, 2])])
@@ -444,11 +643,22 @@ def _calcular(ruta, ini, dur, dur_video=None):
         cx, cy, ca = cx * f, cy * f, ca * f
         z = tope
     tramo = slice(k0, k1)
+    guarda = {}
+    if _con_guardian():                    # (mejora 1497) ¿de verdad queda más quieto el fondo?
+        f, ga, gd = _guardian(cuadros[tramo], cx[tramo], cy[tramo], ca[tramo], z, fps)
+        guarda = {"fuerza": f, "fondo": [round(ga, 3), round(gd, 3)]}
+        if f == 0.5:
+            cx, cy, ca = cx * f, cy * f, ca * f
+            z = max(1.0, zoom_para(cx[tramo], cy[tramo], ca[tramo], w, h))
+        # con fuerza 0 se guarda la corrección entera (si se apaga la mejora sirve) y calcular() no la usa
     corr_mov = np.stack([np.diff(X + cx), np.diff(Y + cy), np.diff(A + ca)], axis=1)
-    return {"t0": a + k0 / fps, "fps": fps,
+    gel = {}
+    if res is not None and np.isfinite(res[k0:k1 - 1]).any():
+        gel = {"gel": round(float(np.nanmedian(res[k0:k1 - 1])) * float(z), 3)}
+    return dict(gel, **guarda, **{"t0": a + k0 / fps, "fps": fps,
             "cx": (cx[tramo] / w).round(5).tolist(), "cy": (cy[tramo] / h).round(5).tolist(),
             "ang": np.degrees(ca[tramo]).round(4).tolist(), "zoom": round(float(z) * 1.003, 4),
-            "antes": round(temblor(mov[k0:k1 - 1], fps), 3), "despues": round(temblor(corr_mov[k0:k1 - 1], fps), 3)}
+            "antes": round(temblor(mov[k0:k1 - 1], fps), 3), "despues": round(temblor(corr_mov[k0:k1 - 1], fps), 3)})
 
 
 def _valor(corr, t):
@@ -469,6 +679,47 @@ def velocidad(item, defecto=1.0):
         return float((item.GetSpeed() or {}).get("Percentage", defecto * 100.0)) / 100.0
     except Exception:
         return defecto
+
+
+def fps_toma(item):
+    """(mejora 1499) Cuadros por segundo de la toma segun DaVinci (propiedad FPS del clip del media pool), o None."""
+    try:
+        mp = item.GetMediaPoolItem()
+        v = float(str(mp.GetClipProperty("FPS") or "").split()[0].replace(",", "."))
+        return v if 5.0 <= v <= 240.0 else None
+    except Exception:
+        return None
+
+
+def paso_comp(item, fps_linea, vel):
+    """(mejora 1499) -> (segundos de la toma por cuadro del comp, cuadros del comp que cubre el clip).
+    MEDIDO el 16-dic en DaVinci («PRUEBA TROZOS Y TEXTOS»): el comp de Fusion de un clip va en cuadros de la TOMA, no
+    de la linea (un trozo de 458 cuadros al 100 % de una toma de 29,97 en una linea de 24: comp 0-570). Al 80 % es lo
+    mismo cuadro a cuadro; a velocidad real cada cuadro del comp es 1/29,97 s y hay 1,25 veces mas: con vel / fps de la
+    linea la correccion caia en otro cuadro y se acababa al 80 % del clip (el fondo temblaba +150 % en vez de -75 %)."""
+    dur = int(item.GetDuration() or 0)
+    ft = None
+    try:
+        import mejoras
+        if mejoras.activa(1499):
+            ft = fps_toma(item)
+    except Exception:
+        ft = fps_toma(item)
+    if not ft or vel <= 0:
+        return vel / float(fps_linea), dur
+    return 1.0 / ft, int(round(dur * vel * ft / float(fps_linea)))
+
+
+def base_comp(f0):
+    """(mejora 1499) El cuadro del comp que es el primero del clip: SIEMPRE el 0 (MEDIDO el 16-dic: COMPN_GlobalStart =
+    -cuadros de la toma antes del clip). COMPN_RenderStart vale 0 en un comp nuevo, pero tras hacerlo suyo (export e
+    import) trae margen: -3, -6, -12; tomarlo por el primero corria la correccion (y la franja 9:16, que va despues
+    del estabilizador) esos cuadros antes."""
+    try:
+        import mejoras
+        return 0 if mejoras.activa(1499) else f0
+    except Exception:
+        return 0
 
 
 def aplicar(item, corr, fps_linea, ini, vel=None, log=None):
@@ -498,8 +749,10 @@ def aplicar(item, corr, fps_linea, ini, vel=None, log=None):
         # Fusion al crearlo puede ser mas corto que el plano (0-27 en uno de 37): se ponen keys en TODO el plano
         at = comp.GetAttrs() or {}
         f0 = int(at.get("COMPN_RenderStart", 0) or 0)
-        f1 = f0 + int(item.GetDuration() or 0) + 1
-        base = f0                                 # el cuadro 0 del plano = el segundo «ini» de la toma
+        paso, n_comp = paso_comp(item, fps_linea, vel)
+        base = base_comp(f0)                      # el cuadro 0 del plano = el segundo «ini» de la toma
+        f0 = min(f0, base)
+        f1 = base + n_comp + 1
         f0 -= 2
         tr.Center = comp.XYPath()
         camino = tr.Center.GetConnectedOutput().GetTool()
@@ -508,7 +761,7 @@ def aplicar(item, corr, fps_linea, ini, vel=None, log=None):
         tr.Angle = comp.BezierSpline()
         kx, ky, ka = {}, {}, {}
         for f in range(f0, f1 + 1):
-            cx, cy, ang = _valor(corr, ini + (f - base) * vel / float(fps_linea))
+            cx, cy, ang = _valor(corr, ini + (f - base) * paso)
             kx[f] = {1: 0.5 + cx}                 # Fusion: x hacia la derecha, y hacia ARRIBA
             ky[f] = {1: 0.5 - cy}
             ka[f] = {1: -ang}                     # Fusion: angulo + = antihorario

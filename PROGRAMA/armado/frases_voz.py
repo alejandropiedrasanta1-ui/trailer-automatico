@@ -205,17 +205,21 @@ def charla_en(item, ini_s, fin_s, fuerza=0.0):
     return bool(habla) and max(habla) >= HABLA_CHARLA and max(habla) >= fuerza
 
 
-def charla_tramos(item, ini_s, fin_s, margen=0.15):
+def charla_tramos(item, ini_s, fin_s, margen=0.15, permitido=None):
     """(2-dic, la persona: «no pongas conversaciones sin sentido», en los momentos en vivo) Los tramos [(a, b)] de
     [ini_s, fin_s] donde se dice algo sin sentido o una frase que el borde del tramo parte: ahi el audio en vivo se
     calla (y vuelve la musica). Solo con transcripcion (el oido, con ventanas de 8 s, partiria de mas)."""
     # en vivo se juzga el discurso ENTERO (el anuncio del maestro de ceremonias: «Y es el ingreso de la quinceañera»
     # sola no dice mucho, dentro de su anuncio si); la frase partida por el borde, siempre fuera
+    # (2-dic, REGLA de la persona: «solo voz si alguien está dando una prédica, no conversaciones») permitido(pasaje):
+    # lo que no pasa (charla, el fotógrafo guiando) se calla entero, tenga sentido o no; los «cortos», siempre
     malas = []
-    for grupo in (item.get("pasajes") or [], item.get("cortos") or []):
+    for es_corto, grupo in ((False, item.get("pasajes") or []), (True, item.get("cortos") or [])):
         for pa in grupo:
             us = unidades(pa.get("oraciones") or [], item.get("dur"))
             vale = importa(" ".join(u[3] for u in us), pa.get("tipo")) >= IMPORTA_MIN
+            if permitido is not None and (es_corto or not permitido(pa)):
+                vale = False
             for u in us:
                 if u[1] <= ini_s + 0.05 or u[0] >= fin_s - 0.05:
                     continue

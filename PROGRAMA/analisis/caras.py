@@ -44,6 +44,13 @@ if CON_ARCFACE:
     MISMA = MISMA_ARCFACE = 0.40     # ArcFace (MEDIDO en el XV 21-nov, ver la nota del mapa: tema analisis)
 CUADROS_VIDEO = 6                # cuadros que se miran de cada video (repartidos)
 HILOS = max(2, min(8, (os.cpu_count() or 4) - 2))
+try:                                 # (4-dic) un procesador grande, mas a la vez (i5-12400 sigue en 8)
+    # (5-dic) i7-14700F: 9, no 14: corre a la vez que el oído (8) y la IA de las tomas; con 14 el procesador iba al
+    # 100 % y Windows se trababa
+    import rendimiento as _rend
+    HILOS = max(HILOS, _rend.a_la_vez(2, 10, 0.65))
+except Exception:
+    pass
 PLANTILLA = ((38.2946, 51.6963), (73.5318, 51.5014), (56.0252, 71.7366), (41.5493, 92.3655), (70.7299, 92.2041))
 
 _ses = {}
@@ -66,12 +73,9 @@ def disponible():
 def _sesion(nombre):
     with _candado:
         if nombre not in _ses:
-            import onnxruntime as ort
-            op = ort.SessionOptions()
-            op.log_severity_level = 3
-            op.intra_op_num_threads = 1          # el paralelo va por archivos (HILOS), no dentro de cada cara
-            _ses[nombre] = ort.InferenceSession(nombre if os.path.isabs(nombre) else _ruta(nombre), op,
-                                                providers=["CPUExecutionProvider"])
+            import rendimiento
+            # un hilo por sesion: el paralelo va por archivos (HILOS). (4-dic) con DirectML, la tarjeta (en fila)
+            _ses[nombre] = rendimiento.sesion_onnx(nombre if os.path.isabs(nombre) else _ruta(nombre), 1, HILOS)
         return _ses[nombre]
 
 
@@ -110,7 +114,12 @@ def detectar(img, alto_min=None):
     for b in cajas:                                              # una sola caja por cara (se quita la que se encima)
         if all(_encima(b, o) < 0.3 for o in out):
             out.append(b)
-    return [b for b in out if b[3] >= (ALTO_MIN if alto_min is None else alto_min) * h]
+    # (15-dic, mejora 1469 de las 1000) el mínimo se mide contra el lado CORTO: en un video vertical (9:16) el alto es el
+    # lado largo y una cara útil debía medir 1,8 veces más píxeles que en uno horizontal. MEDIDO en las 43 tomas
+    # verticales de la boda 21-nov (129 cuadros): 111 -> 165 caras, las 54 nuevas todas caras de verdad y nítidas (la
+    # novia con su corona en ~20, invitados de frente); en lo horizontal no cambia nada (el alto ya es el lado corto)
+    base = min(h, img.shape[1]) if _con_1469() else h
+    return [b for b in out if b[3] >= (ALTO_MIN if alto_min is None else alto_min) * base]
 
 
 def _encima(a, b):
@@ -208,10 +217,18 @@ def _imagenes(item):
 
 def huellas_de(item):
     """Las huellas de las personas DISTINTAS que salen en el archivo: [[128 numeros], ...] ([] = nadie de frente)."""
+    return _mirar(item)[0]
+
+
+def _mirar(item):
+    """(8-dic, mejora 37) (huellas, alto): las huellas de huellas_de y el alto de la cara MAS GRANDE (parte del alto
+    de la imagen), la mediana de los cuadros mirados (un cuadro sin cara cuenta 0): >= CERRADO_ALTO es un primer plano."""
     import numpy as np
-    juntas = []
+    juntas, altos = [], []
     for img in _imagenes(item):
-        for cara in detectar(img):
+        vistas = detectar(img)
+        altos.append(max((c[3] for c in vistas), default=0.0) / float(max(1, img.shape[0])))
+        for cara in vistas:
             try:
                 v = huella(img, cara[4])
             except Exception:
@@ -222,7 +239,8 @@ def huellas_de(item):
                     break
             else:
                 juntas.append([v.copy()])
-    return [[round(float(x), 4) for x in (g[0] / np.linalg.norm(g[0]))] for g in juntas]
+    return ([[round(float(x), 4) for x in (g[0] / np.linalg.norm(g[0]))] for g in juntas],
+            round(float(np.median(altos)), 3) if altos else 0.0)
 
 
 def agrupar(por_archivo):
@@ -284,6 +302,8 @@ def _grupos(por_archivo):
                 al_dia(len(centros) - 1)
             else:
                 de.append(-1)
+    if _con_1459():
+        de = _unir_partidos(todas, de, centros)
     archivos = {}
     for (k, _v), j in zip(todas, de):
         if j >= 0:
@@ -293,12 +313,95 @@ def _grupos(por_archivo):
     return todas, de, centros, nombre
 
 
+# (15-dic, mejora 1459 de las 1000: «agrupar caras con el umbral del evento») la festejada o el novio partidos en dos
+# personas: de perfil, con velo o besando, su cara queda lejos de la de frente (MISMA) y sale «Persona 4» o «Persona 6»
+# con 15-80 archivos que no cuentan como protagonista. MEDIDO con las huellas guardadas (centro contra centro):
+#  · ArcFace, 5 eventos: los partidos verdaderos a 0,62 (el novio de la boda 14-nov, visto en sus recortes) y 0,65 (la
+#    festejada del XV 21-nov); lo más alto entre personas distintas que llega a las dos primeras, 0,34.
+#  · SFace (lo que va en el instalador), boda 14-nov: novia 1+4 a 0,73 y novio 2+3 a 0,63 (vistos en sus recortes:
+#    de perfil, con velo, besando); dos señoras distintas a 0,57 (por eso solo se une a las DOS primeras: 0,42 lo más
+#    alto que les llega). Un grupo que sale con la grande en la misma foto (otra cara a la vez) es otra persona.
+#  · Prota (escenas_ia.aplicar_personas) contra el «quien» de la 12B, SFace: tomas de la novia 5/12 -> 10/12, de los
+#    novios 9/11 -> 10/11; objeto, lugar e invitados igual (1/35, 0/17, 0/5); fotos con la festejada de CLIP 475 -> 549,
+#    sin ella 62 -> 62. Con 3 archivos se unía la cara de unas fotos impresas de niños de una mesa (UNIR_MIN).
+UNIR_ARCFACE = 0.50
+UNIR_SFACE = 0.60
+UNIR_EN = 2                      # solo se une a los grupos que salen en más archivos (los protagonistas)
+UNIR_JUNTOS = 0.10               # parte de sus fotos en que salen las dos a la vez: más, y son dos personas
+UNIR_MIN = 5                     # archivos del grupo partido: uno de 3 (caras de las fotos impresas de una mesa) no
+FOTO_EXT = (".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff", ".webp")
+
+
+def _con_1469():
+    try:
+        import mejoras
+        return mejoras.activa(1469)
+    except Exception:
+        return True
+
+
+def _con_1459():
+    try:
+        import mejoras
+        return mejoras.activa(1459)
+    except Exception:
+        return True
+
+
+def _unir_partidos(todas, de, centros):
+    """de (grupo de cada huella) con los grupos partidos unidos al protagonista del que son parte. Suma el centro del
+    partido al del protagonista (centros() da entonces la huella media de los dos). Mismo resultado con lo mismo."""
+    import numpy as np
+    archivos, fotos = {}, {}
+    for (k, _v), j in zip(todas, de):
+        if j >= 0:
+            archivos.setdefault(j, set()).add(k)
+            if k.rsplit("|", 1)[0].lower().endswith(FOTO_EXT):
+                fotos.setdefault(j, set()).add(k)
+    orden = sorted(archivos, key=lambda j: (-len(archivos[j]), j))
+    grandes = orden[:UNIR_EN]
+    umbral = UNIR_ARCFACE if CON_ARCFACE else UNIR_SFACE
+
+    def largo1(j):
+        return centros[j] / max(1e-9, float(np.linalg.norm(centros[j])))
+    a = {}
+    for j in orden[UNIR_EN:]:
+        if len(archivos[j]) < UNIR_MIN:
+            break                                                # (en orden: los que siguen son más chicos)
+        mejor, cual = umbral, None
+        for g in grandes:
+            s = float(np.dot(largo1(g), largo1(j)))
+            if s >= mejor:
+                mejor, cual = s, g
+        if cual is None:
+            continue
+        mias = fotos.get(j, set())
+        if len(mias & fotos.get(cual, set())) > UNIR_JUNTOS * max(1, len(mias)):
+            continue
+        a[j] = cual
+    if not a:
+        return de
+    for j, g in sorted(a.items()):
+        centros[g] = centros[g] + centros[j]
+    return [a.get(j, j) for j in de]
+
+
 def _archivo():
     return os.path.join(rutas.ANALISIS, "caras.json")
 
 
 def _clave(ruta):
     return "%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
+
+
+def leer_altos():
+    """(8-dic, mejora 37) {clave: alto de la cara mas grande} de lo ya mirado (caras.json); {} si no hay."""
+    try:
+        with open(_archivo(), encoding="utf-8") as f:
+            j = json.load(f)
+        return j.get("altos", {}) if j.get("version") == VERSION else {}
+    except Exception:
+        return {}
 
 
 def leer():
@@ -348,7 +451,7 @@ def reconocer(items, log=print):
     """Las personas de cada archivo del evento: {clave: [personas]}. Lo ya visto (caras.json) no se vuelve a mirar."""
     if not disponible():
         return None
-    guardado = leer()
+    guardado, altos = leer(), leer_altos()
     faltan, claves = [], {}
     for it in items:
         try:
@@ -356,7 +459,8 @@ def reconocer(items, log=print):
         except OSError:
             continue
         claves[k] = it
-        if k not in guardado and not it.get("error"):
+        # (8-dic, mejora 37) un video ya mirado antes de guardar el alto de la cara se mira otra vez (una sola vez)
+        if (k not in guardado or (it.get("tipo") != "foto" and k not in altos)) and not it.get("error"):
             faltan.append((k, it))
     t0 = time.time()
     if faltan:
@@ -366,16 +470,17 @@ def reconocer(items, log=print):
         def uno(par):
             rutas.revisar_parada()
             try:
-                return par[0], huellas_de(par[1])
+                return par[0], _mirar(par[1])
             except rutas.Detenido:
                 raise
             except Exception:
-                return par[0], None
+                return par[0], (None, None)
         dicho = t0
         with ThreadPoolExecutor(HILOS) as ex:
-            for n, (k, h) in enumerate(ex.map(uno, faltan), 1):
+            for n, (k, (h, alto)) in enumerate(ex.map(uno, faltan), 1):
                 if h is not None:
                     guardado[k] = h
+                    altos[k] = alto
                 # (23-nov, «que no se quede parado») de 100 en 100 eran ~35 s sin decir nada: tambien cada 6 s
                 if n % 100 == 0 or n == len(faltan) or time.time() - dicho >= 6.0:
                     dicho = time.time()
@@ -383,7 +488,7 @@ def reconocer(items, log=print):
         try:
             os.makedirs(rutas.ANALISIS, exist_ok=True)
             with open(_archivo() + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"version": VERSION, "huellas": guardado}, f)
+                json.dump({"version": VERSION, "huellas": guardado, "altos": altos}, f)
             os.replace(_archivo() + ".tmp", _archivo())
         except OSError:
             pass
@@ -393,3 +498,81 @@ def reconocer(items, log=print):
         log("Personas reconocidas en %d archivos en %.0f s: %d personas distintas; sale alguien de frente en %d." % (
             len(faltan), time.time() - t0, len({p for v in personas.values() for p in v}), con))
     return personas
+
+
+def repaso(items, log=print, quien="la festejada", protas=1, n=3):
+    """(7-dic, la persona: «pule más las animaciones… no es igual al ejemplo») Unas fotos de la festejada con TODAS sus
+    caras pasan por la pantalla de trabajo (modo «caras» de Trabajo.qml, como en la propuesta 4). Por foto, una línea
+    «caras ARCHIVO | {"c": [[x, y, ancho, alto], ...], "p": [i, ...], "en": N, "de": M, "q": quien}»: las cajas de YuNet
+    de 0 a 1 sobre la foto derecha, cuáles son la festejada (o los novios: protas) por su huella, y en cuántas fotos sale
+    de cuántas. Solo con lo que ya guardó reconocer() (caras.json); sin huellas no manda nada. ~0,3 s por foto."""
+    import numpy as np
+    if not disponible():
+        return 0
+    guardado = leer()
+    por, de_k = {}, {}
+    for it in items:
+        if it.get("error") or it.get("descartar") or not it.get("ruta"):
+            continue
+        try:
+            k = _clave(it["ruta"])
+        except OSError:
+            continue
+        if k in guardado:
+            por[k], de_k[k] = guardado[k], it
+    if not por:
+        return 0
+    quienes, cs = agrupar(por), centros(por)
+    nombres = [x for x in ("Persona %d" % (i + 1) for i in range(max(1, protas))) if x in cs]
+    fotos = [k for k in por if de_k[k].get("tipo") == "foto"]
+    con = [k for k in fotos if any(x in quienes.get(k, []) for x in nombres)]
+    if not con:
+        return 0
+    # las que más cuentan: con gente junto a ella, nítidas, y de momentos distintos
+    con.sort(key=lambda k: (-min(4, len(quienes.get(k, []))), -float(de_k[k].get("nitidez") or 0)))
+    # candidatas de momentos distintos primero; se enseñan solo las que tienen a la festejada reconocida en su caja
+    cand, momentos = [], set()
+    for vuelta in (0, 1):
+        for k in con:
+            m = str(de_k[k].get("momento") or "")
+            if k not in cand and (vuelta == 1 or m not in momentos):
+                momentos.add(m)
+                cand.append(k)
+    hechas = []
+    for k in cand[:n * 4]:
+        it = de_k[k]
+        try:
+            img = _imagenes(it)[0]
+            cajas = detectar(img)
+        except Exception:
+            continue
+        if not cajas:
+            continue
+        h, w = img.shape[:2]
+        cajas = sorted(cajas, key=lambda b: -b[3])[:12]            # las más grandes primero (las del fondo sobran)
+        prota = []
+        for nm in nombres:                                         # la cara que más se le parece a cada protagonista
+            mejor, cual = MISMA, -1
+            for i, b in enumerate(cajas):
+                if i in prota:
+                    continue
+                try:
+                    v = huella(img, b[4])
+                except Exception:
+                    continue
+                s = float(np.dot(cs[nm][0], v))
+                if s >= mejor:
+                    mejor, cual = s, i
+            if cual >= 0:
+                prota.append(cual)
+        if not prota:
+            continue
+        hechas.append((str(it.get("hora") or ""), os.path.basename(it["ruta"]), {
+            "c": [[round(min(1.0, max(0.0, float(b[0]) / w)), 4), round(min(1.0, max(0.0, float(b[1]) / h)), 4),
+                   round(min(1.0, float(b[2]) / w), 4), round(min(1.0, float(b[3]) / h), 4)] for b in cajas],
+            "p": prota, "en": len(con), "de": len(fotos), "q": quien}))
+        if len(hechas) >= n:
+            break
+    for _hora, nombre, dato in sorted(hechas):
+        log("caras %s | %s" % (nombre, json.dumps(dato, ensure_ascii=False, separators=(",", ":"))))
+    return len(hechas)

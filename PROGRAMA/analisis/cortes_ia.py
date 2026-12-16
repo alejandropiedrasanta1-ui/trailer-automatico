@@ -24,10 +24,8 @@ def disponible():
 
 def _modelo():
     if "s" not in _sesion:
-        import onnxruntime as ort
-        op = ort.SessionOptions()
-        op.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)
-        _sesion["s"] = ort.InferenceSession(MODELO, op, providers=["CPUExecutionProvider"])
+        import rendimiento
+        _sesion["s"] = rendimiento.sesion_onnx(MODELO, max(1, (os.cpu_count() or 4) // 2))   # (4-dic) DirectML
     return _sesion["s"]
 
 

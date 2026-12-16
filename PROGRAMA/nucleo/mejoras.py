@@ -1,0 +1,695 @@
+# -*- coding: utf-8 -*-
+"""mejoras.py - Un interruptor por mejora (8-dic-2026, las «100 mejoras de análisis y rapidez», la 100).
+
+La persona: «aplica todo». Cada mejora de velocidad o de análisis que cambia lo que el programa hace lleva aquí su
+número, para poder volver atrás si en un evento real sale peor, sin tocar el código:
+
+    TRAILER_MEJORA_<n>=0   la apaga (o =1 la enciende) en esa corrida
+    DATOS/mejoras.json     {"9": false, ...} la deja así en ese equipo (lo que no esté, como viene de fábrica)
+
+`mejoras.activa(9)` lo dice. Es liviano a propósito (lo importa la ventana): nada de numpy ni de IA.
+La lista entera, con lo que hace cada una y cómo quedó medida: PROGRAMA/docs/100_MEJORAS_ANALISIS_Y_RAPIDEZ.md.
+"""
+import json
+import os
+
+# número: (nombre corto, encendida de fábrica, qué cambia)
+TABLA = {}
+
+
+def registrar(n, nombre, de_fabrica, que):
+    TABLA[int(n)] = (nombre, bool(de_fabrica), que)
+
+
+_guardado = None
+
+
+def _del_equipo():
+    """Lo que la persona dejó en DATOS/mejoras.json (se lee una vez)."""
+    global _guardado
+    if _guardado is None:
+        _guardado = {}
+        try:
+            import rutas
+            ruta = os.path.join(rutas.DATOS, "mejoras.json")
+            if os.path.isfile(ruta):
+                with open(ruta, encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict):
+                    _guardado = {str(k): bool(v) for k, v in d.items()}
+        except Exception:
+            _guardado = {}
+    return _guardado
+
+
+def activa(n):
+    """True si la mejora n va encendida: la variable manda, luego lo guardado en el equipo, luego la fábrica."""
+    n = int(n)
+    v = os.environ.get("TRAILER_MEJORA_%d" % n)
+    if v in ("0", "1"):
+        return v == "1"
+    g = _del_equipo()
+    if str(n) in g:
+        return g[str(n)]
+    return TABLA.get(n, ("", True, ""))[1]
+
+
+def resumen():
+    """[(n, nombre, encendida, de fábrica, qué)] para el registro y para la herramienta de pruebas."""
+    return [(n, t[0], activa(n), t[1], t[2]) for n, t in sorted(TABLA.items())]
+
+
+def apagadas():
+    """«9 (cuadros escogidos), 84 (ruido solo donde hay)» de las que NO van como de fábrica, o ''."""
+    return ", ".join("%d (%s)" % (n, nom) for n, nom, on, fab, _ in resumen() if on != fab)
+
+
+# --- las que cambian lo que se hace (las demás de la lista son herramientas, avisos o arreglos sin vuelta atrás) ---
+registrar(1, "menos cuadros en tomas cortas", True,
+          "el pase de detalle de la 12B mira 4 cuadros en tomas de menos de 3 s y 5 en las de menos de 5 s (antes 6)")
+registrar(2, "no gastar a la 12B en lo ya malo", False,
+          "la toma que las medidas dan por mala de punta a punta no pasa por el pase de detalle (la persona pidió que "
+          "la 12B mire todo: apagada de fábrica)")
+registrar(4, "respuesta más corta", True, "«que_pasa» de 8 a 13 palabras (antes 10 a 18): escribir es lo que más tarda")
+registrar(5, "lotes por peso en la IA grande", True,
+          "el servidor de la 12B junta hasta 12 preguntas cortas (un cuadro) en una pasada; las largas, las que quepan")
+registrar(11, "primero las tomas que el video va a querer", True, "el pase de detalle mira antes lo no descartado y lo más bonito")
+registrar(8, "detalle solo donde hay duda", False,
+          "las tomas firmes y cortas ya vistas por la primera vista no pasan por el detalle (la persona pidió mirar "
+          "cada toma: apagada de fábrica)")
+registrar(9, "un cuadro por vista distinta", False,
+          "del medio de la toma el detalle mira un cuadro por vista distinta (huellas de cada medio segundo). MEDIDO "
+          "en la boda del 27-nov: 28 cuadros menos de 1 362 (2 %): no vale el riesgo, apagada de fábrica")
+registrar(3, "menos casillas por imagen en el detalle", False,
+          "TRAILER_DETALLE_CASILLAS=140. MEDIDO: 10 % más rápido pero el veredicto coincide en 16 de 20 en vez de 19")
+registrar(17, "respuesta de un cuadro en una línea", False,
+          "en la revisión cuadro por cuadro la IA grande contesta 8 valores en una línea en vez de un JSON (4 veces "
+          "menos palabras que escribir). MEDIDO: 3 veces más rápida pero pierde etiquetas de momentos en 1 de cada 6 "
+          "cuadros")
+registrar(19, "campos cerrados: acción, posa, mejor segundo, quién habla", True,
+          "la 12B contesta además qué hacen (bailan/posan/comen/hablan…), si posan, el mejor segundo y si alguien habla")
+registrar(27, "segunda pregunta solo cuando duda", True,
+          "si el detalle de la 12B se contradice (buena con la mitad de los cuadros mal, mala con casi todos bien), "
+          "deja sin decir veredicto, papel o quién, o «qué pasa» es vago, se pregunta otra vez con otros cuadros del "
+          "medio y se queda la respuesta que convence (vision_ia.duda, _mejor_de_dos)")
+registrar(44, "emoción con más de un cuadro", True,
+          "la emoción de las caras de cada 2 s pasa por una mediana de 3 al armar: una mueca suelta no cuenta como "
+          "risa (build_trailers.emo_suave, sobre lo ya analizado)")
+registrar(28, "contexto de las tomas vecinas", True, "la pregunta del detalle dice qué eran la toma anterior y la siguiente")
+registrar(31, "tope de discursos en la fiesta corta", True,
+          "en 1 y 3 min los discursos de la fiesta (la IA dice «hablan») llenan como mucho el 20 % de la fiesta")
+registrar(63, "tomas de medio segundo fuera", True, "un video de 0,5 s o menos queda fuera con su porqué y no gasta la IA")
+registrar(73, "Speed Warp solo si faltan cuadros", True,
+          "en las plantillas, la cámara lenta de una toma de 48 c/s o más usa sus cuadros reales (sin Speed Warp)")
+registrar(85, "Render: los cortos primero y los largos al final", True,
+          "Dos órdenes de render: primero los videos de menos de 10 min y después los largos (renderizar.LARGO_CUADROS). "
+          "VISTO el 8-dic: 5 cortos tardaron 12 min después del de 15 min (solos ~4,5).")
+registrar(6, "la IA grande en GGUF con llama.cpp", True,
+          "si DATOS/ia tiene el modelo en GGUF (gguf/gemma_12b_qat) y el motor (llama_cpp/<versión>/llama-server.exe), "
+          "la IA grande va por analisis/servidor_llama.py en vez de bitsandbytes (vision_ia.gemma_gguf). MEDIDO "
+          "(banco_ia, 8-dic): de principio a fin 17,6 -> 10,2-11,1 s por toma, cuadro por cuadro 3,15 -> 2,79 s; "
+          "coincide con la de antes en 15 de 20 veredictos (da por buenas tomas que la otra daba por desenfocadas: en "
+          "las 3 miradas a ojo, estaban bien). Sin esos archivos no cambia nada.")
+registrar(101, "Revisión antes del render: no volver a pedir un video ya visto bien", True,
+          "un video que DaVinci ya enseñó con imagen no se le pide otra vez (ni en otra línea ni al rearmar): "
+          "revision_previa._vistos, datos/analisis/revision_previa_vistos.json. MEDIDO antes: 174 s por 5 líneas.")
+registrar(102, "El plan de las plantillas a la vez que DaVinci abre y arma lo demás", True,
+          "motor._plan_a_la_vez lanza plan_adelantado en su proceso al empezar el armado; lo medido (temblor) queda "
+          "guardado y las plantillas solo se ponen. MEDIDO antes: 117 s de temblor en Horizontal 1 y 2.")
+registrar(103, "Plantillas: sin repetir el plan previo en el armado", True,
+          "la primera plantilla de cada formato ya no planea otra vez los 4 videos del programa (15 s cada vez) solo "
+          "para saber el plano final: lo deja el plan adelantado de ese mismo armado (armar_ref._planes_de, "
+          "datos/analisis/plan_previo_final.json con la ficha del armado). Sin el plan adelantado (102) no cambia nada.")
+registrar(104, "IA en GGUF: la pregunta fija de cada cuadro, antes de la imagen", True,
+          "el motor recuerda el texto (siempre el mismo) y solo lee la imagen: 1,29 → 1,09 s por cuadro, mismos "
+          "aciertos contra la referencia (68-69 de 80; antes 67). Solo cuadro por cuadro: en la toma entera no ayuda.")
+
+# (14-dic) «Aplica todo» sobre la lista de 200 (docs/200_MEJORAS_ANALIZAR_EDITAR_ARMAR.md): el número es 200 + el de la lista
+registrar(212, "Horas imposibles: una toma lejos de todo lo demás queda «dudosa»", True,
+          "una toma de video con menos de 3 archivos a una hora de ella mientras su cámara tiene 3 o más dentro del día "
+          "se ubica por lo que se ve (analizar_material._horas_sueltas). VISTO: dos tomas con la hora UTC, 18:39 y 19:28.")
+registrar(216, "Copias de una foto: queda la de más calidad", True,
+          "la misma foto en dos archivos (misma hora al segundo, dHash a 2 o menos, mismas medidas) deja la del archivo "
+          "más grande (Planificador._sin_repetidas, _copia_foto). VISTO: FINAL 8 MB y FINAL\\export 2,4 MB.")
+registrar(290, "Carpeta FAVORITAS: lo de ahí entra antes", True,
+          "las tomas y fotos dentro de una carpeta «FAVORITAS», «FAVORITOS» o «MEJORES» suben en el puntaje de cada "
+          "tramo y entran primero en la intro de fotos (build_trailers._favorita).")
+registrar(291, "Carpeta NO USAR: lo de ahí no entra", True,
+          "las carpetas «NO USAR», «DESCARTES» y parecidas dentro del material no se leen (analizar_material._no_usar).")
+registrar(305, "Decoración en Iglesia y Fiesta: menos sitio", True,
+          "las tomas de decoración (sin gente) en IGLESIA y FIESTA cuentan con el 35 % de su sitio (Planificador._cap_deco).")
+registrar(327, "En seco: dice por qué no hay cortes al ritmo", True,
+          "sin DaVinci (storyboard) no se mide la canción: el resumen lo dice en vez de «0 cortes al ritmo».")
+registrar(344, "Lo de la apertura pesa menos en su capítulo", True,
+          "una toma usada en la APERTURA de 1 y 3 min pesa el 35 % en el resto del video (PESO_EN_APERTURA).")
+registrar(391, "Revisión final con la vista ligera si la IA grande no cabe", True,
+          "con DaVinci llenando la tarjeta, los cuadros del video final los mira la vista ligera (CLIP + caras): solo "
+          "avisa de lo que decide segura (de cabeza, techo, piso) y confirmado en otro cuadro (revision_ia._con_vista_ligera).")
+registrar(217, "Copias de una foto: gana la retocada", True,
+          "entre dos copias de la misma foto gana la que pasó por un programa de retoque (EXIF «Software»: Lightroom, "
+          "Photoshop, DxO...) y luego la más grande (build_trailers._retocada, _calidad_copia).")
+registrar(223, "Intro: 8 fotos distintas entre sí", True,
+          "dos fotos de la intro que CLIP ve casi iguales (0,92 o más): la segunda se cambia por la más cercana en la "
+          "hora que no se parezca a ninguna (Planificador._intro_variada). Las favoritas no se cambian.")
+registrar(227, "Capturas y fotos de WhatsApp fuera", True,
+          "una foto sin cámara en el EXIF y de menos de 2 MP queda fuera con su porqué (build_trailers._foto_de_redes).")
+registrar(228, "La misma foto en dos tamaños: la grande", True,
+          "la copia para redes (otro tamaño, la misma forma) cuenta como copia y queda la de más píxeles.")
+registrar(230, "Las estrellas de la persona mandan", True,
+          "XMP Rating de Lightroom, Bridge o el Explorador (en la foto o en su .xmp): 4-5 = favorita, -1 = fuera. Las que "
+          "escribe el propio programa (metadatos.py, trailer:estrellas) no cuentan (build_trailers._estrellas).")
+registrar(243, "La misma toma seguida se aparta", True,
+          "dos trozos movibles de la misma toma seguidos se separan si hay con qué (apartar_iguales). MEDIDO en la boda "
+          "14-nov: el de 15 min pasó de 92 a 97 (la 087 dos veces seguida en el resumen).")
+registrar(248, "Sin ida y vuelta A-B-A de la misma toma", True,
+          "la misma toma a dos planos de distancia se aparta si hay con qué (VISTO: 081-076-081 en el de 3 min).")
+registrar(294, "La festejada en cada capítulo", True,
+          "en un capítulo de gente donde sus tomas pesan menos del 30 %, suben hasta ese 30 % (como mucho x2).")
+registrar(351, "No más de 3 cámaras lentas seguidas", True,
+          "de una racha más larga, el de menos emoción vuelve a velocidad real (MEDIDO: el de 15 min tenía 5 seguidas).")
+registrar(401, "Vertical: lo horizontal no queda «flojo» por su forma", True,
+          "el peso de lo horizontal en 9:16 (0,6 / 0,3) sigue eligiendo lo vertical primero, pero ya no baja la nota de "
+          "calidad contra el umbral de un plano bueno (build_trailers.umbral_plano): sin él, el 1 min vertical de una "
+          "boda sin tomas verticales repetía 14 planos con tomas buenas sin usar.")
+registrar(402, "Los cortes largos, a las tomas con tramos largos", True,
+          "al repartir los planos de un capítulo, el corte más largo va a la toma con el tramo libre más largo: antes "
+          "tocaban al azar y un corte de 4 s en una toma con tramos de 3,5 s no cabía y se repetía otra toma.")
+registrar(403, "«Repiten video» solo cuando se repite de verdad", True,
+          "otra parte sin usar de una toma que ya salió una vez (la regla deja 2 por toma) va como nota; el AVISO «planos "
+          "repiten video ya usado» queda para el último recurso, cuando sí se repite.")
+registrar(347, "El 1 y el 3 min, con otros trozos", True,
+          "lo que salió en una versión corta (1 o 3 min) pesa menos en la otra: la misma toma puede salir, con otra parte "
+          "(en la boda 14-nov 20 de los 35 planos del 1 min eran el mismo trozo en el 3 min).")
+registrar(320, "La nota del plan dice qué pasos del día faltan", True,
+          "«pasos del día que el material tiene y no salen: beso, pastel» (lo que CLIP vio en 3 archivos o más) y «no "
+          "salen los papás ni los padrinos» si hay tomas de ellos (nota_plan.claves_en_material).")
+registrar(399, "Al rearmar, qué cambió respecto al armado anterior", True,
+          "cada línea se compara con su último armado: «12 de 35 planos iguales; entran 023, 041; salen 016» "
+          "(nota_plan.cambios; se guarda en DATOS/analisis/planes_anteriores).")
+registrar(404, "El plano de un paso del día, sobre ese instante", True,
+          "si una toma tiene un paso del día seguro (el beso, los anillos, el pastel: CLIP 0,85 o más, en su momento) que "
+          "el capítulo aún no enseña, su plano va sobre ese instante (antes el beso de la 081 estaba en el segundo 2 y el "
+          "plano salía del 10).")
+registrar(394, "El render dura lo que su línea", True,
+          "al salir cada video del render se compara lo que dura con su línea en DaVinci (MarkIn-MarkOut del trabajo): si "
+          "falta o sobra más de medio segundo lo avisa («el render salió cortado», masterizar.revisar_duracion).")
+registrar(405, "Sin marcador de «al revés» si el archivo está derecho", True,
+          "si el video terminado parece boca abajo pero el archivo está derecho y DaVinci no lo gira, no puede salir al "
+          "revés: se quita el marcador morado y lo dice (antes quedaba «revísalo» con un cuadro derecho).")
+registrar(328, "Cámara lenta donde la música baja", True,
+          "con la energía de cada parte de la canción (la IA del ritmo): en lo más fuerte (0,8 o más) los planos van a "
+          "velocidad real y, entre momentos parecidos, el lento va donde la música está más suave.")
+registrar(273, "Aviso de canción con derechos", True,
+          "si en un video suena una canción con derechos (las que llevan « - » y su título en el nombre) avisa que en "
+          "Instagram, Facebook o YouTube pueden silenciar o bloquear el video (musica_propia.avisar_derechos).")
+registrar(355, "La nota del plan ve las imágenes casi iguales", True,
+          "cuenta los planos que se ven casi iguales (huella de imagen, 6 bits o menos) a uno de los 4 de antes aunque "
+          "sean de otra toma, y los nombra (nota_plan.medidas).")
+registrar(335, "Marcadores de compás en la línea", False,
+          "APAGADA de fábrica (pueden estorbar al retocar): un marcador azul en cada compás de la música de cada video, "
+          "para cortar a mano en el tiempo fuerte.")
+registrar(362, "Sin destello de luz sobre un plano ya muy claro", True,
+          "los destellos y luces del cambio de capítulo no van sobre un plano con luz media de 0,55 o más (lo quemarían); "
+          "en un evento de día normal no cambia nada (la boda 14-nov va de 0,29 a 0,51).")
+registrar(1431, "Pasos de otro tipo de evento, fuera", True,
+          "una clave de CLIP que no es de ese evento (corona, muñeca o velas en una boda; arras, lazo, liga, ramo o "
+          "firma en unos XV) no sube la emoción, no cuenta como paso del día ni en la nota (nota_plan.CLAVE_NO_ES_DE).")
+registrar(1433, "Una clave en un solo cuadro y poco segura no sube la emoción", True,
+          "si CLIP vio un paso del día en un solo cuadro (sin otra vista a 2,5 s) y con menos de 0,85, no sube la emoción "
+          "del plano.")
+registrar(1442, "X-CLIP no cuenta en los pasos quietos", True,
+          "X-CLIP ve acciones: en anillos, firma, lazo, arras y corona su clave no cuenta como paso seguro.")
+registrar(1444, "Fotos impresas y pantallas no son la festejada", True,
+          "ia_tomas: 3 frases negativas más para la festejada (foto enmarcada, foto en la mano, pantalla); se recalcula con "
+          "la huella guardada, sin volver a mirar. MEDIDO en la boda 14-nov: 39 de 40 cuadros que dejan de contar eran "
+          "anillos, letreros y la mesa con la foto de los novios.")
+registrar(1475, "Una canción no es habla", True,
+          "escenas_ia.aplicar: en la fiesta, una frase AMOR/XV/DISCURSO con música del oído de 0,6 o más y por encima del "
+          "habla no va de voz original.")
+registrar(1484, "Sin groserías en la voz", True,
+          "escenas_ia.aplicar: frases, pasajes y cortos con groserías no van de voz original.")
+registrar(1564, "Glosario de ropa, peinado y lugar al traducir", False,
+          "APAGADA: ia_local.traducir con más glosario para Qwen3; sin medir (Qwen3 no está en esta PC).")
+registrar(1614, "Pulso por capítulo en la nota", True,
+          "la nota del plan avisa si en 15/30 la fiesta no va más rápida que la ceremonia (sin los momentos en vivo); no resta.")
+registrar(1629, "Planos de menos de 6 cuadros, contados", True,
+          "la nota del plan cuenta y nombra los planos de video de menos de 6 cuadros; no resta.")
+registrar(1636, "Cortes en 8 s, contados", True, "la nota del plan avisa si hay más de 12 cortes en 8 s seguidos; no resta.")
+registrar(1617, "Tras la intro, gente", True,
+          "si el primer plano de video es decoración sin gente, entra el mejor tramo libre de una toma con gente de su "
+          "momento (mismo largo); build_trailers.apertura_con_gente.")
+registrar(1667, "Quien habla, nunca en lento", True,
+          "un plano donde el oído oye hablar (más de 0,45) no va en cámara lenta, ni Speed Warp ni lento natural.")
+registrar(1800, "Para el próximo evento", True,
+          "el plan dice cuántas tomas quedaron fuera y los segundos perdidos por motivo, para quien grabó.")
+registrar(1943, "Estrellas de los videos por su .xmp", True,
+          "un video con 4-5 estrellas en su .xmp de al lado es favorito (no cuentan las que anotó el programa).")
+registrar(1808, "Solapes imposibles en una cámara", True,
+          "aviso si dos videos de un grupo se pisan con su reloj (dos aparatos iguales o la hora del final); no mueve nada.")
+registrar(1815, "Día por el nombre de la carpeta, solo desempate", True,
+          "si los dos días más votados quedan a 10 % o menos y la carpeta dice uno («14 NOV»), gana ese.")
+registrar(1816, "Más nombres con hora (material nuevo)", True,
+          "al medir: «2026-11-14 18.30.05», «Screenrecorder-…-18-30-05», «signal-…-183005».")
+registrar(1838, "Aviso de tomas 360 sin exportar", True, ".insv/.360 en el material: cuántas y que se exporten.")
+registrar(1839, "La cola cuenta solo videos que se analizan", True, "motor.VIDEO_EXT sin .lrv ni .insv, con .mxf/.m4v/.wmv.")
+registrar(1877, "Foto JPG cortada fuera", True, "«image file is truncated» al medir: error con su porqué, no entra.")
+registrar(1878, "Aviso de archivos solo en la nube", True, "atributo «solo en línea» de OneDrive/Drive: aviso, no se abren.")
+registrar(1940, "EXIF completo de las fotos (material nuevo)", True,
+          "subseg, zona_horaria, serie, lente, focal35, diafragma, exposicion, iso, flash, id_imagen, autor, gps sí/no.")
+registrar(1954, "Más datos de ffprobe en los videos (material nuevo)", True,
+          "rango, primarios, transferencia, matriz, pix_fmt, orden_campos, sar, perfil_codec, bitrate, tc, codificador, "
+          "handler, video_dur/audio_dur, audio_canales, fps_captura, claves de Apple, gps sí/no.")
+registrar(1956, "Hora del XMP si falta el EXIF (material nuevo)", True,
+          "xmp:CreateDate / photoshop:DateCreated / exif:DateTimeOriginal antes del nombre.")
+registrar(1972, "No pisar título ni comentario que el video ya traía", True,
+          "título ajeno se queda; comentario y descripción «suyo · nuestro»; palabras sumadas; lo ya pisado vuelve desde "
+          ".trailer/original.")
+registrar(1980, "Imagen de la foto idéntica al escribir metadatos", True, "si el escaneo JPEG cambiara un byte, no se escribe.")
+registrar(1981, "material.csv junto a la ficha", True,
+          ".trailer/material.csv por carpeta: momento, fuera y porqué, horas, cámara, medidas.")
+registrar(1699, "Lento natural de 15/30 sin pisar", True,
+          "la variable del bucle de marcar_efectos ya no pisa la parte de lento natural (0,30 / 0,35 en 15/30): antes salía "
+          "en todos los planos de 60 c/s o en ninguno según la última toma mirada.")
+registrar(1271, "DirectML o procesador, decidido una vez", True,
+          "rendimiento.sesion_onnx guarda por modelo y equipo lo que midió (TransNetV2 4,6 -> 0,4 s al crear la sesión).")
+registrar(1324, "Masterizar sin leer el video una tercera vez", True,
+          "LUFS y pico con ebur128 en la misma pasada que pone el audio (mismo audio, mismos LUFS); el pico es el de antes "
+          "del AAC.")
+registrar(1339, "Proxies: lo difícil y lo grande primero", True, "4:2:2/10 bits primero y luego por tamaño, de mayor a menor.")
+registrar(1344, "Proxies: una ffprobe por archivo", True,
+          "duración, fps, timecode, rotación y audio de una sola ffprobe (297 -> 41 en 42 videos, 40 s -> 5,5 s).")
+registrar(1400, "Pausas del recolector en el registro", True,
+          "las de 20 ms o más con su generación y su hilo; como mucho 30 por proceso (registro.vigilar_recolector).")
+# --- 1000 mejoras, 2.ª tanda (15-dic) ---
+registrar(1006, "Piezas QML con el ratón quieto", True,
+          "las piezas QML del arranque y las fotos de _preparar_fotos se crean con el ratón 1 s quieto (tope 10 s); "
+          "un aviso antes de su turno arma ya el popup QML.")
+registrar(1008, "Fotos de fondo en su hilo", True,
+          "fondo_app.jpg y la foto del mosaico se leen en el hilo «fondos» mientras se arma la ventana.")
+registrar(1017, "Una sola escala al abrir", True,
+          "con el sitio guardado, la escala al abrir sale de ese tamaño: no se re-aplica el estilo a los 350 ms.")
+registrar(1152, "Esc en el armado pregunta", True,
+          "Esc durante el armado abre «¿Cancelar el trabajo?» con «Seguir» por defecto.")
+registrar(1807, "Hora del final de la toma", True,
+          "si una cámara se pisa con su hora como inicio y no como final, la hora pasa al inicio (menos la duración).")
+registrar(1814, "Fotos y videos del mismo aparato, mismo reloj", False,
+          "los videos de una cámara alineada por sus fotos toman su corrimiento; empeoró 15/30 min (93/87/97).")
+registrar(1871, "Videos reenviados o exportados", True,
+          "nombre de WhatsApp o codificador de editor con poca calidad: aviso para poner el original.")
+registrar(1874, "El mismo video dos veces", True,
+          "misma duración, luz y sonido: queda la de más calidad y la otra fuera con su porqué.")
+registrar(1995, "Archivos que faltan desde el análisis", True,
+          "lo del último análisis del evento que ya no existe: aviso con cuántos y cuáles.")
+registrar(1996, "Ficha en DATOS si la carpeta no deja escribir", True,
+          "tarjeta con candado o red sin permiso: la ficha va a DATOS/fichas y se lee de ahí.")
+registrar(1342, "Proxies girados en la tarjeta", True,
+          "los videos de celular girados 90/270 también hacen su proxy todo en la tarjeta (transpose_cuda + scale_cuda); "
+          "si no queda de pie, el camino de siempre (6 girados: 10,1/7,9 s -> 8,3/5,2 s).")
+registrar(1608, "Cierre en una mirada", True,
+          "el último plano de cada capítulo se corre en su toma (hasta 4 s, mismo largo) para acabar en la cara con más "
+          "emoción (HSEmotion >= 0,5).")
+registrar(1613, "Acciones con remate", True,
+          "un plano de 2 s o más con un paso del día se corre en su toma hasta 1 s después de la última vez que CLIP lo "
+          "ve (como mucho 3 s, mismo largo).")
+registrar(1641, "El final desacelera", False,
+          "en los últimos 5/8/10 s antes del plano final, el plano que acelera se junta con su vecino (tope 3/4,5/10 s; "
+          "nunca decoración; el capítulo conserva 3 planos). APAGADA: sin música (en seco) no se pudo medir.")
+registrar(1644, "Entrada de capítulo", True,
+          "el primer plano de cada capítulo dura al menos 1 compás en 1 y 3 min y 2 en 15/30 (sin compases: "
+          "1,5/2,5/4 s).")
+registrar(1676, "Sin lento inventado agrandado", True,
+          "en el 9:16 una horizontal agrandada más de 1,25x no va en cámara lenta inventada; solo lento natural.")
+registrar(1460, "Sin emoción donde no hay gente", True,
+          "la emoción de las caras vale 0 en los cuadros donde CLIP no ve gente (fotos impresas, el cuadro del difunto).")
+registrar(1541, "La 12B condiciona a CLIP en su toma", True,
+          "si la 12B dice que en la toma no pasa ningún momento, lo que ella podía nombrar necesita 0,9 en CLIP (fuera la "
+          "mesa de tarjetas como firma y los letreros como beso).")
+registrar(1551, "Anillos, letreros y pastel no son la festejada", True,
+          "negativas nuevas de CLIP y tope 0,45 si la 12B dice que la toma es un objeto o el lugar sin momento clave.")
+registrar(1558, "Cosas que CLIP veía como gente", False,
+          "negativas para la gente (anillos en caja, mesa puesta, letras, letreros); APAGADA: el plan cambiaba tomas de la "
+          "novia por detalles. Con ella, en los preparativos los objetos sin la festejada pesan 0,4 y llenan como mucho "
+          "un tercio de los planos (TOPE_OBJETOS_PREPARA).")
+registrar(1633, "Sostener antes del drop", True,
+          "en 1 y 3 min, en la subida fuerte de la canción entra un corte (el más cercano se corre si está a medio "
+          "compás o menos) y el plano de antes se sostiene casi un compás sin cortes.")
+registrar(1810, "Capítulos de GoPro en hora", True,
+          "GH01/GH02… o GOPR/GP01 con la misma hora: cada capítulo empieza donde acaba el anterior.")
+registrar(1817, "Cámara lenta hecha: duración real", True,
+          "capture.fps mayor que los c/s del archivo: relojes y solapes con la duración real; marca lenta_grabada.")
+registrar(1883, "Sonido de un solo lado o en contrafase", True,
+          "estéreo a 2 canales (mismo nivel): marca el canal mudo o la contrafase (y la mide bien), con aviso.")
+registrar(1932, "Live Photos del iPhone fuera", True,
+          "un .MOV de 3,6 s o menos con el número de una foto es su Live Photo: no entra como toma, con aviso.")
+registrar(1459, "Caras partidas se unen a los protagonistas", True,
+          "los grupos de cara partidos (perfil, velo) se unen a la festejada o al novio (>= 5 archivos, parecido de "
+          "centros >= 0,50 ArcFace / 0,60 SFace): tomas con «prota» que la 12B ve como novia 5/12 -> 10/12.")
+registrar(1462, "Ella sin cara: lo dicen dos", True,
+          "una toma sin cara reconocida cuenta como la festejada solo si lo dicen la 12B y CLIP a la vez.")
+registrar(1469, "Caras chicas en las verticales", True,
+          "el tamaño mínimo de cara se mide contra el lado corto (en 43 verticales: 111 -> 165 caras, todas reales).")
+registrar(1103, "Ajustes quieta no se rehace", True,
+          "la página QML rehace su lienzo solo al volver a verse (no con cada dato nuevo) y las pilas de Material con la "
+          "ventana angosta dan como mucho 6 vueltas sin re-encajar Ajustes (CPU con datos nuevos 43-143 % -> 2-4 %).")
+registrar(1127, "Aviso de actualización tras el armado", True,
+          "el aviso de versión nueva de la búsqueda de cada 4 h espera a que termine el armado; «Buscar» a mano sale siempre.")
+registrar(2101, "Giros: cuadros en la tarjeta", True,
+          "la revisión de tomas al revés del video terminado elige los cuadros en la tarjeta antes de bajarlos (mismos "
+          "píxeles; 13 min: 43-50 s -> 21 s); sin NVIDIA, como antes.")
+registrar(2102, "Giros: caras en 3 hilos", True,
+          "las caras de cada cuadro del video terminado se miran en 3 hilos (2 en el liviano) mientras ffmpeg sigue "
+          "leyendo (mismos votos).")
+registrar(1329, "Hojas de contacto: cuadros en la tarjeta", True,
+          "la hoja de contacto elige sus cuadros clave en la tarjeta antes de bajarlos: la misma hoja, más rápido.")
+registrar(1325, "Plantillas a MP4 a la vez", True,
+          "las copias a MP4 de las plantillas van a la vez (3 como mucho): los mismos MP4 en la mitad de tiempo.")
+registrar(2001, "Película (Horizontal 5)", True,
+          "TRAILER PLANTILLA 8: un largo que dura lo que dé el material (10-20 min, se acorta mientras repita), una "
+          "canción por capítulo cruzada en el cambio, momentos en vivo con su voz, sin fotos después de la intro y "
+          "final de baile o ternura solo si de verdad se vieron.")
+registrar(1983, "Ruido: lo medido sigue al archivo renombrado", True,
+          "el ruido de un video renombrado al armar y con los metadatos escritos no se vuelve a medir (boda 5-dic: 89 de "
+          "97 videos 4K se medían dos veces, unos 4,5 s cada uno).")
+registrar(1987, "material.json sin sangría", True,
+          "el análisis se guarda sin sangría: 7,4 MB en vez de 11,5 (boda 5-dic); cada lectura 13 ms menos y cada "
+          "guardado 22 ms menos.")
+registrar(1805, "El timecode confirma la hora", True,
+          "una toma con la hora «suelta» que cae entre la anterior y la siguiente de su cámara por timecode se queda con "
+          "su hora (boda 5-dic: 2 tomas del maquillaje ya no se reubican fuera de orden).")
+registrar(2002, "Cámara lenta grabada: no se ralentiza", True,
+          "la toma que ya es cámara lenta grabada (lenta_grabada, mejora 1817) va a su velocidad: sin Speed Warp, lento "
+          "natural ni speed ramp, en tráilers y plantillas; el plano final, a velocidad real.")
+registrar(2003, "Sonido de un lado: a los dos", True,
+          "la toma con un canal mudo (audio_un_lado, mejora 1883): cuando entra su audio (voz, en vivo, aplausos, sonido "
+          "natural), el canal vivo va a los dos lados.")
+registrar(2004, "Contrafase: un canal a los dos lados", True,
+          "la toma en contrafase (audio_contrafase): su audio entra con un solo canal a los dos lados y en mono ya no se "
+          "anula (la API no invierte la fase).")
+registrar(2005, "Acortar: solo se vuelve a planear lo que cambió", True,
+          "cada vuelta de acortar_largos vuelve a planear solo las versiones que cambiaron (las 5 juntas en datos_real: "
+          "20 s -> 10 s).")
+registrar(1595, "Alarma de deriva de la IA de las tomas", True,
+          "al terminar la IA de las tomas compara claves por minuto, caras con emoción, festejada y dispersión de la nota "
+          "con los últimos eventos (DATOS/analisis/ia_normal.json); si algo sale 5 veces más alto o más bajo avisa "
+          "«¿Cambió o se rompió un modelo?». Solo aviso.")
+registrar(1976, "Las capturas de la intro, en la hora de su toma", True,
+          "una captura sacada antes de corregir el reloj de su video toma la hora corregida de esa toma (boda 5-dic: 6 "
+          "de 9 capturas caían en otro momento).")
+registrar(1176, "Capturas con su origen", True,
+          "cada captura de la intro guarda de qué video y qué segundo sale (CAPTURAS/.capturas_origen.json y el EXIF); "
+          "el análisis le pone la hora de hoy de ese video y solo si falta la deduce por el reloj.")
+registrar(1430, "El lazo solo donde se ve", True,
+          "CLIP compara la misma escena con y sin lazo; sin lazo a la vista la marca sale (clave_fuera). Boda 5-dic: "
+          "260 marcas en 15 tomas -> 22 en las 2 donde se ve; aplausos y firma igual.")
+registrar(1866, "El tramo bueno, medido como lo corta el armado", True,
+          "una toma con media toma mala se queda si le quedan 4 s buenos medidos como el armado (medio paso por cuadro "
+          "malo, hasta el final real): boda 27-nov, la novia en el vestido colgado (3,0 -> 4,6 s).")
+registrar(1867, "El número del archivo confirma la hora", True,
+          "una toma «suelta» cuya hora sigue el orden del contador de su cámara (FX30-2789, IMG_2325) no se mueve: "
+          "BODA 27, la última de la noche ya no cae a las 00:22 ni sale aviso falso.")
+registrar(2103, "Lento contra lo parecido", True,
+          "el aviso de etapa lenta compara con trabajos del mismo tamaño y no culpa a la tarjeta del render si lo lento "
+          "fue armar.")
+registrar(1427, "Anillos solo donde se ve el intercambio", True,
+          "CLIP compara «manos poniendo el anillo» con «los anillos en su caja» (ia_tomas.COSAS, con el lazo): boda "
+          "14-nov de 71 marcas en 8 tomas quedan 7 en 1; las demás claves igual.")
+registrar(2006, "Detalle bueno según la IA: no es accidental", True,
+          "una toma que el detalle de la IA local da por «buena» con >= 80 % de cuadros «bien» (anillos, zapatos) y que "
+          "la vista dejaba sin 4 s buenos seguidos: no es accidental ni cae por enfoque o «grabada sin querer» (lo "
+          "movido y el arranque siguen fuera); si era accidental, al reparto solo le suma lo bueno.")
+registrar(1628, "Cortar antes de que el momento se deshaga", True,
+          "un plano cuya cara con emoción cae en su último segundo se corre hasta 4 s antes en su toma (mismo largo y "
+          "cortes).")
+registrar(2007, "Cámara lenta de 8 s como mucho", True,
+          "un plano de más de 8 s en pantalla va a su velocidad: el lento se arrastra (30 min de la boda 5-dic: 273 s "
+          "-> 92 s de lento).")
+registrar(2008, "Una toma, en el orden en que pasó", True,
+          "dos planos de la misma toma en un capítulo intercambian sus partes para no volver atrás en el tiempo (cortes "
+          "y música igual).")
+registrar(1869, "El ruido de la vertical, a la escala de su línea", True,
+          "una toma vertical se mide a 1080x1920 como la horizontal a 1920x1080: el mismo video con y sin giro daba "
+          "sombra 5,5 contra 28,2 (nivel 2 contra 5); ahora 5,5 y 5,5.")
+registrar(1496, "Gelatina del obturador medida por plano", True,
+          "el estabilizador guarda en estabilizar.json la «gel» de cada plano (lo que el fondo se aparta del movimiento "
+          "rígido): solo mide, la corrección no cambia. La FX30 4K lee la imagen en ~0,45 de cuadro.")
+registrar(1884, "Cada toma medida a su proporción (21:9 sin aplastar)", True,
+          "lo que no es 16:9 se mide con el lado corto en 108 px y su proporción real: un celular 2520x1080 a 252x108 "
+          "(antes 192x108). Nitidez como su recorte 16:9. Solo material nuevo.")
+registrar(1885, "La nitidez por zonas, de pie en las verticales", True,
+          "en una toma de pie la rejilla de nitidez por zonas va en 4x3, no 3x4, para medir lo mismo que acostada "
+          "(13,6 contra 16,3 antes).")
+registrar(1886, "La llegada va con la ceremonia", True,
+          "lo grabado en los 10 min antes de la ceremonia, justo tras una pausa de 20 min o más y sin nada de "
+          "maquillaje, va con la IGLESIA (27-nov: la novia llegando 18:01-18:03 quedaba en el maquillaje).")
+registrar(1031, "El nombre cambia con cruce", True,
+          "el nombre del evento en la barra del Inicio cambia con un fundido cruzado.")
+registrar(1034, "«Empezar» nace en su sitio", True,
+          "«Empezar» crece como píldora desde su sitio, el texto aparece al caber y da un latido.")
+registrar(1052, "Los números suben al llegar", True,
+          "las fichas de la sala cuentan de 0 a lo que trae cada carpeta en 450 ms (solo repinta su ficha).")
+registrar(1088, "La ayuda cruza al cambiar", True,
+          "en Ajustes la ayuda sigue al interruptor al instante y cruza; medidores igual; las fichas no se rehacen en "
+          "cada clic (la perilla ya se desliza).")
+registrar(1102, "Interruptor con resorte", True,
+          "la perilla llega con un resorte corto y cambia de color mientras va; con «menos movimiento», sin resorte.")
+registrar(1113, "Clic fuera del aviso", True,
+          "clic fuera cierra el aviso de un solo botón y sin formulario; si hay que elegir, la tarjeta da un respingo.")
+registrar(2201, "Astrolabio sin cortes al soltar", True,
+          "el astrolabio sigue a su hueco al soltar o quitar carpetas (antes quedaba cortado con una raya recta sobre "
+          "el título): se achica de golpe y crece suave.")
+registrar(2009, "Menos gelatina: se prefiere otro tramo", True,
+          "el medio segundo con gelatina del obturador (gel medido >= 0,25; sin medir, en 4K, temblor del análisis "
+          ">= 1,55 o el «antes» guardado) vale x0,85: el armado elige otro tramo si lo hay (30 min de la boda 5-dic: "
+          "6 -> 2 planos gelatinosos).")
+registrar(2010, "El día en orden dentro de cada capítulo", True,
+          "se cambia el contenido de dos huecos (no los huecos: cortes y música igual) para que lo que pasó antes salga "
+          "antes; nunca en vivo, ni el final, ni dos cortes seguidos a la misma toma (15 min: el pastel antes del show).")
+registrar(2011, "En vivo: tapar lo movido y lo grabado sin querer", True,
+          "los momentos en vivo tapan con tomas de apoyo (la voz sigue) también lo que la vista da por movido o grabado "
+          "sin querer, desde que empieza (15 min de la boda 5-dic: 27 s movidos sin tapar -> 1,5 s).")
+registrar(2012, "Fiesta: RECORTAR solo si no queda nada", True,
+          "el corte de baile busca primero un tramo bueno; si no hay, alarga el plano de antes o repite una toma buena; "
+          "un tramo RECORTAR solo al final.")
+registrar(1887, "Sin cabeza no saca una toma de un lugar o un objeto", True,
+          "la cabeza cortada de alguien que pasa no saca entera una toma que la 12B ve de un lugar o un objeto, buena y "
+          "con todos sus cuadros bien (MAZATE: la fuente de la recepción; 27-nov: el pastel). La novia sin cabeza "
+          "sigue fuera.")
+registrar(1888, "Las capturas de la intro, solo de lo que la 12B ve bien", True,
+          "ninguna captura para la intro de una toma que la 12B da por mala entera, de sus puntas malas ni de ±1 s de "
+          "un cuadro desenfocado o al piso (bodas guardadas: 5 de 80 candidatas cambian, todas a cuadros que vio bien).")
+registrar(2013, "Una toma muda en vivo suena con la música", True,
+          "un momento en vivo cuya toma no grabó sonido (silencio digital) va con su imagen y la música de siempre, no "
+          "«con su sonido» y la música bajada (prueba de la boda 5-dic: el vals 071 salía 2:43 casi mudo).")
+registrar(2104, "Aviso de tramo callado", True,
+          "al terminar avisa (con marcadores) si el video casi no suena 4 s o más: 26 dB bajo su nivel normal, no solo el "
+          "silencio digital que ya veía el oído (en el 15 min de prueba: 8:23, 2:43 a -49 dB).")
+registrar(2014, "Resumen con tomas que no salen", True,
+          "un plano del resumen de 15/30 cuya toma sale en su capítulo pasa a una toma buena que no salía en ninguna "
+          "parte, del mismo momento y al menos el 85 % de buena, sin verse casi igual que sus vecinos (boda 5-dic: 30 "
+          "min 92 -> 93, 15 min 97 -> 100).")
+registrar(2015, "En vivo largo: estabilizado por trozos", False,
+          "un plano de más de 20 s que tiembla se parte en trozos de hasta 20 s con cortes invisibles (mismo cuadro de "
+          "la toma, sin transición, mismo color y franja; si se puede, bajo un plano de apoyo) y cada trozo lleva su "
+          "estabilizador con el acercamiento y la corrección empalmados. Apagado hasta probarlo en DaVinci (boda 5-dic: "
+          "15/30 min, 336/514 s de vivo sin estabilizar -> 0).")
+registrar(2202, "Ayuda de Ajustes sin cortar", True,
+          "la ayuda de cada ficha de Ajustes va en 2 líneas en vez de cortarse con «…».")
+registrar(2203, "Iconos de Ajustes sin repetir", True,
+          "4K, API, English, caché de render, rescatar movidas y celular con iconos propios dibujados como los demás; "
+          "el de 4K ya no parece una casilla vacía.")
+registrar(2204, "Empezar sin re-acomodar la fila", True,
+          "el hueco de «Empezar» va fuera de la fila del Inicio: se ve igual y la fila no se re-acomoda en cada cuadro.")
+registrar(2205, "Horizontal sin plantillas", True,
+          "sin ninguna automática aún se ve la pantalla de subir (antes, el texto sin su pantalla) y sin el punto suelto.")
+# (16-dic) textos: apagados hasta verlos en DaVinci (SetStart/SetEnd en títulos de Fusion, ContentXf dentro del macro,
+# halo de Text+ dentro de los macros)
+registrar(1723, "Ningún texto menos de lo que se tarda en leer", False,
+          "0,35 s por palabra + 1 s (mínimo 2 s): se alarga o, pegado a otro, queda el de más palabras y el otro se "
+          "apaga (build_trailers.leer_a_tiempo).")
+registrar(1725, "Los textos no tapan caras", False,
+          "mira las caras de 3 cuadros bajo cada título del pack y lo sube o baja dentro del área segura "
+          "(textos_a_su_sitio, sitio_texto.elegir_y).")
+registrar(1730, "Un tamaño mínimo de letra", False,
+          "los títulos del pack diminutos se agrandan hasta letra de 3,6 % del alto (x2 como mucho, MEDIDAS_PACK).")
+registrar(2105, "Halo sobre fondo claro", False,
+          "con lo claro detrás del texto >= 0,58: halo oscuro de la propia letra (Text+ elemento 3) y velo al máximo.")
+registrar(1497, "Guardián del estabilizador: solo si el fondo queda más quieto", True,
+          "simula la corrección sobre los cuadros chicos y mide el temblor del fondo con flujo denso (bandas del borde); "
+          "si no baja 15 %, media fuerza o sin estabilizar (bailes llenos de gente sin fondo a la vista). Solo en lo que "
+          "se mide nuevo: lo ya guardado se usa tal cual (40 planos de 2 bodas: 3 sin estabilizar, 1 a media fuerza, "
+          "36 idénticos; +0,2 s por plano).")
+registrar(2106, "DaVinci que se cierra solo a mitad del render", True,
+          "durante el render se mira que Resolve.exe siga vivo antes de cada llamada a la API; si se cerró solo (16-dic: "
+          "RawFlow/Retouch4me llenó la tarjeta) se dice quién la ocupaba, se espera hasta 10 min a que haya sitio (sin "
+          "cerrar nada ajeno), se abre DaVinci con el proyecto y se renderiza solo lo que faltaba; 2 veces como mucho, "
+          "luego un mensaje con qué hacer (renderizar._Pulso, _tras_caida).")
+registrar(2206, "Ayuda del plan solo con tomas", True,
+          "en Material, «Clic en una toma…» solo sale si el plan ya tiene tomas.")
+registrar(2207, "Pestaña escondida sin píldora", True,
+          "en Material/Textos la píldora de las pestañas se apaga en su sitio y al volver aparece sin deslizarse.")
+registrar(1128, "Velo de los popups neutro", True,
+          "el velo de piezas.Popup pasa del verdoso al negro al 62 %, como Popup.qml.")
+registrar(1030, "Título que respira", True,
+          "el oro del título y el rombo de los adornos se encienden en su sitio, sin la luz que cruza.")
+registrar(1036, "El lápiz invita una vez", True,
+          "con «Pon el nombre», al entrar al Inicio el lápiz gira 8° y vuelve, una sola vez.")
+registrar(1105, "Gesto del icono al encender", True,
+          "en Ajustes, al encender una ficha su icono crece y vuelve; algunos además giran un poco.")
+registrar(1042, "Logo que responde", True,
+          "el logo de arriba se aclara con el ratón encima y se hunde un poco al apretarlo (piezas.BotonLogo).")
+registrar(1156, "Puntos con 24 px de clic", True,
+          "los puntos del carrusel de Tráilers tienen una zona de clic de 24 px como mínimo.")
+registrar(1177, "Esquina de estirar visible", True,
+          "con el ratón encima, la esquina de abajo a la derecha muestra tres rayitas de agarre.")
+registrar(1498, "Estabilizador: el mismo ritmo que entrega ffmpeg (teléfonos VFR)", True,
+          "estabilizar cuenta los cuadros al r_frame_rate con que ffmpeg los entrega (no al promedio): en los teléfonos "
+          "de ritmo variable la corrección ya no cae estirada ni corrida (066, 070, 072 de 14-nov empeoraban y ahora "
+          "mejoran); lo guardado se recoloca sin leer el video. Las cámaras, idénticas.")
+registrar(2016, "La familia reunida, una vez", True,
+          "en 3, 15 y 30 min, si ningún plano enseña a la familia posando con los protagonistas, su mejor toma entra en "
+          "su capítulo en el puesto de un plano de la misma hora (boda 5-dic: entra en el 3 y el 15 min, nota igual).")
+registrar(2017, "Vertical: mejor subir que barrer de lado", True,
+          "en el 9:16, una toma horizontal con paneo lateral rápido pesa menos (hasta la mitad) y la que sube o baja, un "
+          "poco más (boda 5-dic: paneo lateral rápido del 18 % al 8 % del 1 min vertical, nota 100).")
+registrar(2018, "Cada frase de la canción remata arriba", True,
+          "en las automáticas, el último plano de cada frase de 4 compases es el que más emociona de esa frase y de su "
+          "momento (nunca deja la misma toma seguida).")
+registrar(2019, "Intro del vertical con fotos verticales", True,
+          "en el 9:16 la intro usa fotos verticales; si no alcanzan, cada una entra en vez de la horizontal de su hora.")
+registrar(1035, "«Empezar» espera a la cuenta", True,
+          "mientras la sala cuenta lo que trae cada carpeta, «Empezar» lleva un arco que gira y no arma (tope 15 s).")
+registrar(1047, "Ficha sin material en ámbar", True,
+          "carpeta sin nada que sirva: filo ámbar y «!»; si ninguna trae video, las de fotos dicen «· sin videos».")
+registrar(1061, "Fichas desde donde se soltó", True,
+          "al soltar, las fichas de la sala salen del punto de caída, la más cercana primero.")
+registrar(1139, "El final no visto se repite", True,
+          "si terminó con la ventana minimizada o en otro programa, al volver se repiten una vez el destello y las tarjetas.")
+registrar(1143, "Pestañas vuelven en cascada", True,
+          "al volver del armado, las pestañas aparecen una tras otra (40 ms) y la píldora llega al final.")
+registrar(1019, "Cerrar con fundido", True,
+          "sin trabajo, la ventana se funde en 140 ms antes del cierre de siempre (no con la página del armado a la vista).")
+registrar(1499, "Estabilizador a velocidad real: los cuadros de la toma", True,
+          "el comp de Fusion de un clip va en cuadros de la TOMA (medido en DaVinci: 458 cuadros al 100 % de 29,97 = comp "
+          "de 571): la corrección y la franja 9:16 se ponen a 1/fps de la toma por cuadro, en todo el clip y desde su cuadro 0 (no desde el margen que trae el comp ya hecho suyo: -3 a -12 cuadros; al 80 % en un comp nuevo no cambia nada).")
+registrar(1165, "Un clic en la miniatura abre", True,
+          "en el final, un clic en la miniatura con play de un video listo lo abre; el doble clic en toda la tarjeta sigue igual.")
+registrar(1157, "No salió con su «×»", True,
+          "la tarjeta del video que no salió lleva una «×» roja junto a «No salió» (no solo el color), como el listo lleva su check.")
+registrar(2020, "Intro con el mismo revelado", True,
+          "las 8 fotos de la intro con luz y saturación parecidas: la que se aleja de las demás (saturación > 0,08 o luz > 0,10 de "
+          "la mediana) pasa a la parecida más cercana en hora, de la misma forma (no toca el color).")
+registrar(2021, "Boda: el video largo cierra con su música", True,
+          "en 15/30 de una boda con final de baile, los últimos 45 s dejan el mix de la fiesta: una romántica del estilo "
+          "(de piano si la hay) entra cruzándose 4 s y acaba en su final natural con el fundido a negro, sobre besos, "
+          "abrazos y risas (una pareja: «la música del final no tiene relación con el estilo de nuestra boda»).")
+registrar(2022, "Avisar si la cámara grabó sin sonido", True,
+          "al analizar, si ningún video trae sonido (o una cámara casi ninguno: pista vacía o sin pista) se avisa primero "
+          "en Material: los votos, discursos y lo en vivo necesitan el audio de otro aparato (boda 5-dic: 95 de 95).")
+registrar(2023, "Lo tierno también con X-CLIP", True,
+          "besos y abrazos que X-CLIP ve seguros («a couple kissing», «two people hugging», desde 0,45) cuentan como "
+          "ternura: el final tierno y el cierre de la boda los encuentran (antes solo las claves y etiquetas de la IA).")
+registrar(2107, "Render siempre con «H.265 Master»", True,
+          "todo video sale con el preajuste «H.265 Master» de DaVinci (la persona: «SIEMPRE USA ESTE»), a 1920x1080 "
+          "o 3840x2160 con «Entregar en 4K» y el vertical a su tamaño; si DaVinci no lo tiene, el de antes "
+          "(TRAILER AUTOMATICO 1080p/4K).")
+registrar(2024, "Cada clip con su plano (DaVinci)", True,
+          "lo que DaVinci pone de un lote se empareja por su pista y cuadro, no por el orden: si rechaza uno, los "
+          "siguientes ya no reciben el largo, la cámara lenta o el giro del vecino; lo que falta se pide solo y se avisa.")
+registrar(2025, "Pistas con nombre", True,
+          "al final del armado, toda pista sin nombre se llama por lo que lleva (TOMAS, FOTOS, TEXTOS, AJUSTE, EFECTOS, "
+          "VOZ, MUSICA, MUSICA DE LA PLANTILLA, SFX); las de la plantilla de la persona no se tocan.")
+registrar(2026, "Marcadores de capítulo donde quedó cada uno", True,
+          "los marcadores MAQUILLAJE/IGLESIA/FIESTA de la plantilla se quitan de la línea del evento y van donde empieza "
+          "cada capítulo de verdad, con su color y su largo; más el final de la fiesta y el cierre de la boda.")
+registrar(2027, "Toma en vivo enlazada con su sonido", True,
+          "la toma que suena con su voz queda enlazada con su imagen en la línea: al retocarla se mueven juntas.")
+registrar(2028, "Toma de reloj dudoso en su hora del día", True,
+          "en las plantillas automáticas, una toma con la hora dudosa se queda en su hora si cae dentro de su momento (si no, "
+          "al medio, con su espacio entre ellas) y cada momento empieza "
+          "cuando acabó el anterior (la decoración del salón grabada en la mañana ya no adelanta la fiesta): VISTO en "
+          "Horizontal 2, el baile de las 15:37 caía entre los preparativos y la ceremonia.")
+registrar(2029, "Apoyo de ida y vuelta, cerca de su hora", True,
+          "en las plantillas automáticas, la toma de apoyo que abre un plano largo se graba a 20 min o menos de él (si no "
+          "hay, a 1 h; si tampoco, a cualquier hora de su momento antes que salir más de 2 veces): VISTO en Horizontal 2, "
+          "la decoración de las 12:03 se abría con el baile de las 16:15.")
+registrar(2030, "Cambiar un plano por otro momento, solo hasta su parte", True,
+          "en las plantillas automáticas, un plano que se cambia (sin los novios, o la misma toma dos veces seguidas) por "
+          "uno de OTRO momento, solo a uno que no pase de su parte; si no, se queda o se une a su toma: VISTO en "
+          "Horizontal 2, la ceremonia se iba a los preparativos (la caja de los anillos 8 veces: 40 % del video).")
+registrar(2031, "La toma que entra, sin lo que se ve mal", True,
+          "en las plantillas automáticas, un plano no enseña lo que se ve mal en medio de su toma (al piso, movida, sin "
+          "gente): la toma que entra lo evita y al final se corre a su parte buena; la fiesta de noche, como antes. VISTO en "
+          "Horizontal 2: 5 s de pasto de la 070 en plena ceremonia.")
+registrar(2032, "Una frase en blanco y negro", True,
+          "en las horizontales automáticas, la parte más suave de la canción en la ceremonia o los preparativos, con las "
+          "tomas que más emocionan o su momento clave (votos, anillos, entrada), va en blanco y negro (una frase; dos en "
+          "videos de 2:30 o más). Es de la edición: sale también sin color. La fiesta, a color.")
+registrar(2033, "Planos al ritmo de la fuerza de la canción", True,
+          "en las plantillas automáticas, el largo de los planos sigue la fuerza de cada frase de la canción: donde pega, "
+          "planos más cortos (y el doble corte de medio compás solo ahí); donde baja, más largos (hasta 7 s). "
+          "MEDIDO en Horizontal 1: el largo y la fuerza no tenían nada que ver (Spearman -0,07); ahora -0,51.")
+registrar(2035, "Lo más suave de la canción, planos de hasta 10 s", True,
+          "en las plantillas automáticas, en las frases más suaves de la canción los planos pueden durar hasta ~10 s sin "
+          "cortarse en ida y vuelta (la persona: «sí, hasta ~10 s en lo suave»); lo demás sigue con 7 s como mucho. "
+          "MEDIDO: el largo contra la fuerza de la canción, de -0,04/+0,08 a -0,19/-0,08 en Horizontal 1 y 2.")
+registrar(2034, "Cada toma con la energía de su parte de la canción", True,
+          "en las plantillas automáticas, con lo que mide el análisis (movimiento de la imagen, acciones, aplausos y "
+          "vítores, la cámara según la IA): en lo fuerte de la canción, el tramo que se mueve o la fiesta; en lo suave, lo "
+          "quieto o el detalle. Primero otro tramo de la MISMA toma; si no lo tiene, otra toma de su momento grabada "
+          "entre las de al lado. MEDIDO en Horizontal 2: la energía de la toma y la de la canción, Spearman -0,06.")
+registrar(2301, "Palabras de lo que se ve (SigLIP 2)", True,
+          "al analizar, SigLIP 2 pone en español lo que ve en cada toma (anillos, vestido, letras LOVE, velo…) en las "
+          "Palabras clave del clip de DaVinci y en el archivo de buscar.py; medido mejor que IntelliSearch para buscar en español.")
+registrar(2302, "SigLIP 2 grande para lo que se ve", True,
+          "con tarjeta NVIDIA y el modelo grande bajado (so400m, 4,5 GB), la calidad de cada cuadro y las palabras de lo "
+          "que se ve salen de SigLIP 2 grande: medido, encuentra en español 88 % con una o dos palabras (la base 67 %). "
+          "Solo en el material nuevo: lo ya analizado no se vuelve a mirar.")
+registrar(2303, "X-CLIP grande junto con el de siempre", True,
+          "con tarjeta NVIDIA y el modelo grande bajado (2,3 GB), lo que pasa en cada tramo de 4 s (bailan, entran al "
+          "altar, discurso…) es la media de X-CLIP base y grande: medido en 60 tramos de una boda, lo que da por seguro "
+          "acierta 77 % (antes 62 %) y los «vals» falsos bajan de 12 a 4. Solo en el material nuevo.")
+registrar(2304, "Mismo sitio y ángulo con DINOv2", True,
+          "con tarjeta NVIDIA y DINOv2 bajado (330 MB), cada toma guarda también la huella de DINOv2 y el armado no pone "
+          "seguidos dos planos del mismo sitio y ángulo (el peinado, el vestido, la mesa de las tarjetas desde otra toma): "
+          "medido en 42 pares seguidos revisados a ojo, encuentra 14 de 19 repeticiones sin ningún falso (con CLIP, 8 de "
+          "19). Solo en el material nuevo; sin su huella, como antes.")
+registrar(2305, "Plantillas: ni dos planos seguidos desde el mismo sitio", True,
+          "en las plantillas, al final, dos planos seguidos de tomas distintas que se ven igual (o desde el mismo sitio "
+          "según DINOv2) -> uno pasa a otra toma buena de su momento; en las automáticas, grabada entre el plano de antes "
+          "y el de después (el orden del día no se rompe). VISTO: el orden cronológico juntaba el peinado desde tres "
+          "tomas seguidas y la caja de los anillos dos veces.")
+registrar(2306, "Plantillas automáticas: el inicio es un avance de todo el día", True,
+          "los primeros planos tras las fotos de la intro (~9 % de la plantilla, hasta una frase de la canción) llevan lo "
+          "que más emociona de cada momento (preparativos, ceremonia, fiesta), en orden del día y sin repetir lo que sale "
+          "después (la persona: «un poquito de maquillaje, un poquito del vals… para hacer la intro junto con las fotos»). "
+          "VISTO: en Horizontal 1 los primeros 17 s eran solo preparativos, la caja de los anillos 6 veces.")
+registrar(2307, "Plantillas: no el mismo tema una y otra vez", True,
+          "en cada 5 planos seguidos, como mucho 2 de tomas distintas del mismo tema (otra toma del vestido colgado, de la "
+          "caja de los anillos: CLIP de la toma entera >= 0,86); el que pasa va a otra toma de su momento, a su hora. "
+          "VISTO: en Horizontal 1, unos 40 s alternando el vestido colgado y la caja de los anillos. Y nunca más de 2 "
+          "planos de decoración (sin gente) seguidos (VISTO: 6 de lugar preparado en la ceremonia).")
+registrar(2308, "Plantillas: ningún plano en lo que se ve mal de su toma", True,
+          "al ordenar por la hora, una toma que pasa a un hueco más largo toma su parte buena (no se estira hasta lo "
+          "movido, al piso o desenfocado); y al final, el plano que aún enseña más de 0,5 s de lo malo se corre a lo "
+          "bueno de su toma o va a otra toma de su momento, a su hora. VISTO: 7 planos así en Horizontal 1 y 8 en "
+          "Horizontal 2 (la 070 al pasto, la 067 barriendo al piso, la 073 desenfocada).")
+registrar(2309, "Ni una cámara que arranca o para a medio plano", True,
+          "un tramo donde la cámara pasa de quieta a moverse (o al revés) dentro del plano vale menos (×0,6): gana el "
+          "tramo todo quieto o todo en movimiento, también en el dron (la persona: «que no esté quieta en un paneo de "
+          "un dron y luego en el segundo tal haga un paneo»). VISTO: 7 de 21 planos malos en la boda 5-dic.")
+registrar(2310, "Baile y cámara lenta sin golpes", True,
+          "el baile aguanta menos barrido y temblor (5,5 y 4,2 en vez de 6,5 y 4,8; medio segundo movido suelto se perdona hasta 1,3 veces, antes 2) y en cámara lenta —también el plano "
+          "final del 1 y 3 min— ningún medio segundo pasa de temblor 2 ni barrido 3 (antes solo la media). VISTO: el "
+          "vals 085 de la boda 5-dic cerraba el 1 min en lento con temblor 6.")
+registrar(2311, "Ni un tirón en un plano quieto", True,
+          "un barrido corto (hasta 1,5 s) con la cámara quieta antes y después es un tirón: fuera ese tramo. VISTO: la "
+          "075 (novios, plano fijo) y la 087 (pastel) en la boda 5-dic.")
+registrar(2312, "Ni un destello ni desenfoque de un momento", True,
+          "si el enfoque cae a 2/3 del de alrededor y a la vez baja el contraste o sube la luz (sol que lava la imagen, "
+          "alguien que cruza), fuera ese medio segundo; antes solo con la caída a menos de la mitad. VISTO: la 024 a los "
+          "26 s en la boda 5-dic.")
+registrar(2313, "La IA revisa cada medio segundo lo que puede ir en cámara lenta", True,
+          "al analizar material nuevo, la IA grande (Gemma 4 12B) mira cada medio segundo firme de cada toma (lo que "
+          "puede ir en lento o de plano final): algo borroso que cruza delante (un celular, una mano, alguien pegado al "
+          "lente), la persona de espaldas o borrosa. Eso no va en cámara lenta ni de plano final. "
+          "Tarda más (~0,6 s por cuadro). VISTO: el celular de un invitado en el final del 1 y 3 min de la boda 5-dic.")

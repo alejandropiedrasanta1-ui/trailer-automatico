@@ -27,6 +27,14 @@ Item {
         if (JSON.stringify(d.rendimiento || []) !== JSON.stringify(rendL)) rendL = d.rendimiento || []
     }
     readonly property var todos: interruptoresL.concat(rendL)
+    // (15-dic, mejora 1088, VISTO al tocar un interruptor) cada clic cambia «si» en los datos, «todos» es otra lista y
+    // el Repeater rehacía las 16 fichas un cuadro después: la perilla saltaba al final sin deslizarse y la ficha bajaba
+    // los 3 px de «al pasar el ratón». Ahora el Repeater va por las CLAVES (solo cambia si entra o sale una ficha) y
+    // cada ficha lee su dato de «porClave»
+    readonly property bool cruza: typeof pulido !== "undefined" && !!pulido.m1088
+    property var clavesL: []
+    onTodosChanged: { var c = todos.map(function (x) { return x.clave }); if (JSON.stringify(c) !== JSON.stringify(clavesL)) clavesL = c }
+    readonly property var porClave: { var m = {}; for (var i = 0; i < todos.length; i++) m[todos[i].clave] = todos[i]; return m }
     function px(v) { return Math.round(v * escala) }
     // (1.8.4) con movimiento reducido entra solo fundiendose (sin deslizar); «entro» avisa a las piezas que
     // escalonan su entrada (antes se animaban al crearse la pagina, escondida, y nunca se veia)
@@ -67,15 +75,35 @@ Item {
         "vert": "Los del celular entran al horizontal", "datos": "Momento y calidad en el archivo",
         "proxies": "En Videos › PROXIES", "cache": "DaVinci fluido al retocar",
         "rescate": "Motion Deblur en lo clave" })
+    // (5-dic) lo que cuestan en el render, MEDIDO (armado/calidad.py)
+    readonly property var ayudaSi: ({
+        "flujo": "Speed Warp: render +47 % donde inventa", "super": "IA solo en las tomas agrandadas" })
+    readonly property var ayudaNo: ({
+        "flujo": "Movimiento fluido sin saltos", "super": "Más detalle en vertical y 4K" })
     // en la ficha, los nombres largos en corto (el de Python sigue igual)
     readonly property var corto: ({ "datos": "Etiquetas y estrellas", "cache": "Caché de render",
-                                    "rescate": "Rescatar movidas", "api": "API · MCP" })
+                                    "rescate": "Rescatar movidas", "api": "API · MCP", "celular": "Aviso al celular",
+                                    "super": "Super Scale x2" })
     readonly property var iconos: ({
         "igualar": "pincel", "ruido": "onda", "nitidez": "brillo", "vert": "claqueta",
         "datos": "lapiz", "4k": "max", "proxies": "pelicula", "cache": "disco",
-        "liberar": "x", "rescate": "brillo", "api": "engrane" })
+        "liberar": "x", "rescate": "brillo", "api": "engrane", "flujo": "refrescar", "super": "chip",
+        "celular": "info", "quieto": "reloj" })
+    // (15-dic, mejora 2203) sin iconos repetidos (engrane, disco, brillo) y el de 4K que ya no parece una casilla vacía:
+    // los nuevos van dibujados con la regla de Lucide (piezas._FINOS)
+    readonly property bool p2203: typeof pulido !== "undefined" && !!pulido.m2203
+    readonly property var iconosNuevos: ({ "4k": "pantalla4k", "api": "codigo", "ingles": "idioma", "cache": "avance",
+                                           "rescate": "movida", "celular": "celular" })
+    function iconoDe(clave) { return (p2203 && iconosNuevos[clave]) || iconos[clave] || "engrane" }
+    // (15-dic, mejora 2202) la ayuda de una ficha que no cabe en una línea va en dos (antes se cortaba con «…»:
+    // «Claude Code u otro programa le …», «Google, Photoshop, Spotify y otr…»)
+    readonly property bool p2202: typeof pulido !== "undefined" && !!pulido.m2202
+    // (15-dic, mejora 1105) el gesto del icono al encender su ficha: cuánto gira cada uno (los demás solo crecen y vuelven)
+    readonly property bool p1105: typeof pulido !== "undefined" && !!pulido.m1105
+    function giroIcono(clave) { return ({ "flujo": 60, "quieto": 30, "super": 45, "nitidez": 20 })[clave] || 0 }
     function textoAyuda(m) {
         if (m.clave === "4k") return m.si ? "3840 × 2160 a 80 Mbps" : "Hoy: 1080p H.265 a 25 Mbps"
+        if (ayudaSi[m.clave]) return m.si ? ayudaSi[m.clave] : ayudaNo[m.clave]
         if (m.nota) return m.nota.charAt(0).toUpperCase() + m.nota.slice(1)
         return ayuda[m.clave] || ""
     }
@@ -129,7 +157,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter; spacing: px(16)
                 Image { anchors.verticalCenter: parent.verticalCenter; width: px(32); height: width
                     source: "image://icono/rayo/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4) }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "Interruptores"; color: "#E2B04F"
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Interruptores"); color: "#E2B04F"
                     font.family: raiz.familia; font.pixelSize: px(28); font.weight: Font.DemiBold
                     font.capitalization: Font.AllUppercase; font.letterSpacing: px(5) }
             }
@@ -139,7 +167,7 @@ Item {
                 visible: false
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 spacing: px(10)
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "Voz original en"; color: "#9DB0B6"
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Voz original en"); color: "#9DB0B6"
                     font.family: raiz.familia; font.pixelSize: px(28); rightPadding: px(8) }
                 Repeater {
                     model: raiz.vozL
@@ -152,7 +180,7 @@ Item {
                         scale: zv.pressed ? 0.95 : 1
                         Behavior on scale { NumberAnimation { duration: zv.pressed ? 90 : 300; easing.type: zv.pressed || (typeof quieto !== "undefined" && quieto) ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
                         // (1.7.8, auditoria) texto oscuro sobre verde y el mismo peso: la pastilla no cambia de ancho
-                        Text { id: tv; anchors.centerIn: parent; text: modelData.texto
+                        Text { id: tv; anchors.centerIn: parent; text: qsTr(modelData.texto)
                             color: pv.v ? "#04150D" : "white"
                             Behavior on color { ColorAnimation { duration: 180 } }
                             font.family: raiz.familia; font.pixelSize: px(26); font.weight: Font.DemiBold }
@@ -170,8 +198,8 @@ Item {
             columnSpacing: px(22); rowSpacing: px(18)
             readonly property real ancho: (col.width - columnSpacing * 2) / 3
             Repeater {
-                model: raiz.todos
-                Ficha { width: fichas.ancho; dato: modelData; retraso: 120 + index * 25 }
+                model: raiz.cruza ? raiz.clavesL : raiz.todos
+                Ficha { width: fichas.ancho; dato: raiz.cruza ? (raiz.porClave[modelData] || ({})) : modelData; retraso: 120 + index * 25 }
             }
         }
     }
@@ -198,6 +226,9 @@ Item {
         border.width: 1; border.color: Qt.rgba(1, 1, 1, clicable && zonaMd.containsMouse ? 0.20 : 0.09)
         scale: clicable && zonaMd.pressed ? 0.98 : 1
         Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        // (8-dic, mejora 85) al pasar el ratón se eleva 3 px (se asienta al apretar); con «quieto», no
+        transform: Translate { y: md.clicable && zonaMd.containsMouse && !zonaMd.pressed && !quieto ? -px(3) : 0
+            Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } } }
         Entrada { objetivo: md; retraso: md.retraso }
         Row {
             x: px(30); y: px(28); spacing: px(16)
@@ -206,13 +237,14 @@ Item {
                     source: "image://icono/" + md.icono + "/E2B04F/" + width; sourceSize: Qt.size(width * 4, height * 4)
                     // (el de «Programa» gira mientras busca)
                     RotationAnimation on rotation { running: md.ocupado && raiz.activa; loops: Animation.Infinite; from: 0; to: 360; duration: 1400 } } }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: md.titulo; color: "#9DB0B6"
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr(md.titulo); color: "#9DB0B6"
                 font.family: raiz.familia; font.pixelSize: px(26) }
         }
-        Text { x: px(30); y: px(100); width: parent.width - px(60); elide: Text.ElideRight
-            text: md.valor; color: md.valorColor; font.family: raiz.familia; font.pixelSize: px(48); font.weight: Font.Bold }
-        Text { x: px(30); y: px(158); width: parent.width - px(60) - (lnk.visible ? lnk.width + px(16) : 0); elide: Text.ElideRight
-            text: md.detalle; color: md.detalleColor; font.family: raiz.familia; font.pixelSize: px(23) }
+        // (15-dic, mejora 1088) el valor y su detalle cruzan al cambiar («1080p · H.265» ↔ «4K · H.265», la caché al borrar)
+        TextoCruce { x: px(30); y: px(100); width: parent.width - px(60); elide: Text.ElideRight
+            base: qsTr(md.valor); color: md.valorColor; font.family: raiz.familia; font.pixelSize: px(48); font.weight: Font.Bold }
+        TextoCruce { x: px(30); y: px(158); width: parent.width - px(60) - (lnk.visible ? lnk.width + px(16) : 0); elide: Text.ElideRight
+            base: qsTr(md.detalle); color: md.detalleColor; font.family: raiz.familia; font.pixelSize: px(23) }
         // la barra de lo que ocupa (solo en «Caché»), arriba a la derecha
         Rectangle {
             visible: md.barra >= 0
@@ -230,7 +262,7 @@ Item {
             id: lnk
             visible: md.enlace !== ""
             anchors.right: parent.right; anchors.rightMargin: px(30); y: px(156)
-            text: md.enlace; color: zl.containsMouse ? "#E2B04F" : "#FFFFFF"
+            text: qsTr(md.enlace); color: zl.containsMouse ? "#E2B04F" : "#FFFFFF"
             font.family: raiz.familia; font.pixelSize: px(25); font.weight: Font.Bold; font.underline: zl.containsMouse
             Behavior on color { ColorAnimation { duration: 150 } }
             scale: zl.pressed ? 0.95 : 1
@@ -253,33 +285,64 @@ Item {
         Behavior on border.color { ColorAnimation { duration: 220 } }
         scale: zonaF.pressed ? 0.985 : 1
         Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        transform: Translate { y: zonaF.containsMouse && !zonaF.pressed && !quieto ? -px(3) : 0     // (mejora 85)
+            Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } } }
         Entrada { objetivo: f; retraso: f.retraso }
         // toda la ficha cambia el interruptor
         MouseArea { id: zonaF; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: { sw.v = !sw.v; raiz.accion("interruptor", { "clave": f.dato.clave, "si": sw.v }) } }
+            onClicked: { sw.v = !sw.v; f.gesto(sw.v); raiz.accion("interruptor", { "clave": f.dato.clave, "si": sw.v }) } }
         Rectangle {
             id: caja
             x: px(22); anchors.verticalCenter: parent.verticalCenter
             width: px(58); height: width; radius: px(16)
             color: f.encendida ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
             Behavior on color { ColorAnimation { duration: 220 } }
-            Image { anchors.centerIn: parent; width: px(32); height: width
-                source: "image://icono/" + (raiz.iconos[f.dato.clave] || "engrane") + "/" + (f.encendida ? "FFFFFF" : "9DB0B6") + "/" + width
-                sourceSize: Qt.size(width * 4, height * 4) }
+            Image { id: icoF; anchors.centerIn: parent; width: px(32); height: width
+                source: "image://icono/" + raiz.iconoDe(f.dato.clave) + "/" + (f.encendida ? "FFFFFF" : "9DB0B6") + "/" + width
+                sourceSize: Qt.size(width * 4, height * 4)
+                // (15-dic, mejora 1105) al ENCENDER la ficha con un clic, su icono hace un gesto UNA vez: crece un poco y
+                // vuelve con resorte; los que giran (flujo, reloj, chip, brillo) además giran un poco. Nunca en bucle;
+                // con «quieto» o al llegar datos de Python, nada
+                SequentialAnimation { id: gestoF
+                    ParallelAnimation {
+                        NumberAnimation { target: icoF; property: "scale"; to: 1.22; duration: 150; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: icoF; property: "rotation"; to: raiz.giroIcono(f.dato.clave); duration: 360; easing.type: Easing.OutCubic } }
+                    ParallelAnimation {
+                        NumberAnimation { target: icoF; property: "scale"; to: 1; duration: 360; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
+                        NumberAnimation { target: icoF; property: "rotation"; to: 0; duration: 380; easing.type: Easing.OutCubic } } }
+            }
         }
+        function gesto(si) { if (si && raiz.p1105 && !(typeof quieto !== "undefined" && quieto)) gestoF.restart() }
         Column {
             x: caja.x + caja.width + px(16); anchors.verticalCenter: parent.verticalCenter
             width: sw.x - x - px(16)
             spacing: px(2)
-            Text { width: parent.width; elide: Text.ElideRight; text: raiz.corto[f.dato.clave] || f.dato.texto || ""; color: "#F1F5F6"
+            Text { width: parent.width; elide: Text.ElideRight; text: qsTr(raiz.corto[f.dato.clave] || f.dato.texto || ""); color: "#F1F5F6"
                 font.family: raiz.familia; font.pixelSize: px(26) }
             Text {
+                id: ayudaT
                 width: parent.width; elide: Text.ElideRight; color: "#9DB0B6"
                 font.family: raiz.familia; font.pixelSize: px(19)
+                wrapMode: raiz.p2202 ? Text.WordWrap : Text.NoWrap
+                maximumLineCount: raiz.p2202 ? 2 : 2147483647       // (sin la mejora, el de Qt: sin tope)
+                lineHeight: raiz.p2202 ? 0.94 : 1.0
                 // los proxies: con ellos encendidos, «Abrir» lleva a su carpeta
                 readonly property bool conAbrir: f.dato.clave === "proxies" && f.encendida && (raiz.d.proxies_ruta || "") !== ""
                 textFormat: Text.StyledText
-                text: raiz.textoAyuda(f.dato) + (conAbrir ? "  ·  <font color='" + (za.containsMouse ? "#E2B04F" : "#FFFFFF") + "'><b>Abrir</b></font>" : "")
+                // (15-dic, mejora 1088) la ayuda sigue al interruptor al instante (antes esperaba a Python y cambiaba en
+                // seco: «Movimiento fluido sin saltos» ↔ «Speed Warp: render +47 %…») y CRUZA: se apaga y entra la nueva
+                readonly property string base: qsTr(raiz.textoAyuda(raiz.cruza ? ({ "clave": f.dato.clave, "si": f.encendida, "nota": f.dato.nota }) : f.dato))
+                property string visto: ""
+                Component.onCompleted: visto = base
+                onBaseChanged: {
+                    if (!raiz.cruza || visto === "" || !raiz.activa || (typeof quieto !== "undefined" && quieto)) { cruceAy.stop(); opacity = 1; visto = base }
+                    else cruceAy.restart()
+                }
+                SequentialAnimation { id: cruceAy
+                    NumberAnimation { target: ayudaT; property: "opacity"; to: 0; duration: 90; easing.type: Easing.OutQuad }
+                    ScriptAction { script: ayudaT.visto = ayudaT.base }
+                    NumberAnimation { target: ayudaT; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic } }
+                text: (raiz.cruza ? visto : base) + (conAbrir ? "  ·  <font color='" + (za.containsMouse ? "#E2B04F" : "#FFFFFF") + "'><b>" + qsTr("Abrir") + "</b></font>" : "")
                 MouseArea { id: za; anchors.fill: parent; enabled: parent.conAbrir; hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor; onClicked: raiz.accion("abrir_proxies", 0) }
             }
@@ -288,8 +351,27 @@ Item {
             id: sw
             anchors.right: parent.right; anchors.rightMargin: px(24); anchors.verticalCenter: parent.verticalCenter
             escala: raiz.escala * 0.82; si: !!f.dato.si
-            onCambiado: (si) => raiz.accion("interruptor", { "clave": f.dato.clave, "si": si })
+            onCambiado: (si) => { f.gesto(si); raiz.accion("interruptor", { "clave": f.dato.clave, "si": si }) }
         }
+    }
+
+    // ------------------------------------------------------------------ (15-dic, mejora 1088) un texto que cruza
+    // al cambiar: el de antes se apaga (90 ms) y entra el nuevo (180 ms). Sin la mejora, con «quieto» o con la página
+    // escondida, cambia como siempre
+    component TextoCruce: Text {
+        id: tc
+        property string base: ""
+        property string visto: ""
+        text: raiz.cruza ? visto : base
+        Component.onCompleted: visto = base
+        onBaseChanged: {
+            if (!raiz.cruza || visto === "" || !raiz.activa || (typeof quieto !== "undefined" && quieto)) { anim.stop(); opacity = 1; visto = base }
+            else anim.restart()
+        }
+        SequentialAnimation { id: anim
+            NumberAnimation { target: tc; property: "opacity"; to: 0; duration: 90; easing.type: Easing.OutQuad }
+            ScriptAction { script: tc.visto = tc.base }
+            NumberAnimation { target: tc; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic } }
     }
 
     // ------------------------------------------------------------------ la entrada escalonada de cada pieza

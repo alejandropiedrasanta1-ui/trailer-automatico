@@ -73,6 +73,9 @@ Item {
             anchors.centerIn: parent
             rotation: -7
             readonly property real anchoCol: (width - mosaico.hueco * (mosaico.columnas - 1)) / mosaico.columnas
+            // (8-dic, mejora 94) cada tira se decodifica al ancho al que se pinta (no a su tamaño completo: 4 copias
+            // por columna); en pasos de 64 px para no volver a leerla con cada pixel al cambiar el tamaño
+            readonly property int anchoFoto: Math.max(64, Math.ceil(anchoCol * Screen.devicePixelRatio / 64) * 64)
             Repeater {
                 model: raiz.fotos
                 Item {
@@ -95,6 +98,7 @@ Item {
                                 width: lienzo.anchoCol
                                 height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : lienzo.height
                                 source: col.url
+                                sourceSize.width: lienzo.anchoFoto
                                 asynchronous: true
                                 smooth: true
                                 opacity: status === Image.Ready ? 1 : 0
@@ -103,6 +107,7 @@ Item {
                     }
                     // (todas las copias miden lo mismo: la primera da la vuelta)
                     Image { id: tira; visible: false; width: lienzo.anchoCol; source: col.url; asynchronous: true
+                        sourceSize.width: lienzo.anchoFoto
                         height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : 0
                         property bool contada: false
                         onStatusChanged: if (status === Image.Ready && !contada) { contada = true; raiz.listas++ } }

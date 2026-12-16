@@ -33,11 +33,54 @@ import rutas
 # «Analizar» de Material iban en un hilo de la ventana: MEDIDO (scratch liviano/gil_analisis.py, muestra de 43 archivos,
 # 130 s) el hilo de la ventana tuvo 31 huecos de más de 50 ms, 5 de más de 250 ms y uno de 764 ms (el análisis no suelta
 # el candado de Python mientras guarda, ordena o mide). En su proceso, la ventana ya no lo nota.
-FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla", "plantillas_al_dia")
+FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla", "plantillas_al_dia",
+             "plan_ventana", "cerrar_escondido_aparte",   # (8-dic) cerrar el DaVinci escondido sin trabar la ventana
+             "plan_adelantado")                           # (8-dic) el plan de cada plantilla antes de «Empezar»
+DE_FONDO = ("analizar_aparte", "plantillas_al_dia", "plan_ventana", "plan_adelantado")   # por debajo de lo normal
 ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
 # (2-dic) el hijo manda ("latido",) cada LATIDO_S desde un hilo suyo: si una llamada a DaVinci se queda sin volver,
 # tiene el candado de Python y el latido se calla. La ventana (trailer_xv._revisar_senal) lo corta y sigue donde iba
 LATIDO_S = 15.0
+# (7-dic, VISTO en fallo_nativo_trabajo.log de la persona: 11 procesos «trabajo» de 11:18 a 11:50 sin «fin normal», y
+# parecían caídos) la ventana mataba al hijo EN CUANTO llegaba su «fin», mientras él aún dormía sus 0,2 s antes de cerrar:
+# nunca llegaba a su atexit (fin_normal, apagar Gemma). Ahora se le dan SALIDA_S para salir solo (Padre.esperar_salida)
+# y solo lo que quede se mata; así un trabajo sin «fin normal» sí es una caída
+SALIDA_S = 6.0
+# (8-dic) la caja negra del hijo: tras este silencio anota dónde está cada hilo (hijo.caja_negra)
+SILENCIO_PILA_S = 240.0
+
+
+def _pilas(max_marcos=7):
+    """Dónde está cada hilo de este proceso, corto: los últimos marcos de cada pila (archivo:línea función)."""
+    import traceback
+    nombres = {t.ident: t.name for t in threading.enumerate()}
+    yo, partes = threading.get_ident(), []
+    for ident, marco in sys._current_frames().items():
+        if ident == yo:
+            continue
+        pila = traceback.extract_stack(marco)[-max_marcos:]
+        if not any(os.path.basename(m.filename) in _PROPIOS for m in pila):
+            continue                                 # hilos de librerías esperando su turno: no dicen nada
+        partes.append("  [%s] " % nombres.get(ident, ident) + " > ".join(
+            "%s:%d %s" % (os.path.basename(m.filename), m.lineno, m.name) for m in pila))
+    return "\n".join(partes) or "  (ningún hilo del programa)"
+
+
+def _propios():
+    res = set()
+    for g in getattr(rutas, "GRUPOS", ()):
+        d = os.path.join(rutas.PROGRAMA, g)
+        if os.path.isdir(d):
+            res.update(f for f in os.listdir(d) if f.endswith(".py"))
+    if not res:                                      # instalado: todo junto en _MEIPASS
+        res.update(f for f in os.listdir(rutas.PROGRAMA) if f.endswith(".py"))
+    return res
+
+
+try:
+    _PROPIOS = _propios()
+except Exception:
+    _PROPIOS = set()
 
 
 def disponible(funcion):
@@ -125,6 +168,20 @@ class Padre:
         except (OSError, BrokenPipeError, EOFError):
             pass
 
+    def esperar_salida(self, segundos=SALIDA_S):
+        """(7-dic) Tras «fin», «cancelado» o «fallo» el hijo cierra solo (apaga sus IA y anota «fin normal»): se le dan
+        unos segundos antes de matar() lo que quede. True si salió solo."""
+        p = self.proc
+        if p is None:
+            return True
+        try:
+            p.wait(segundos)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+        except Exception:
+            return False
+
     def matar(self):
         """El armado y lo que él arrancó (vigía, oído, IA, ffmpeg)."""
         p = self.proc
@@ -186,6 +243,7 @@ def correr_y_esperar(nombre, op, log, avance=None, seguir=None):
                 raise RuntimeError("el proceso del análisis se cerró de golpe (código %s)" % (m[1],))
     finally:
         padre.cerrar()
+        padre.esperar_salida()                       # (7-dic) que cierre solo: sus IA y su «fin normal»
         padre.matar()
 
 
@@ -213,8 +271,8 @@ def hijo(direccion):
     try:
         import faulthandler                          # si DaVinci tumba este Python, queda la pila (fallo_nativo.log)
         os.makedirs(os.path.dirname(rutas.REGISTRO), exist_ok=True)
-        faulthandler.enable(open(os.path.join(os.path.dirname(rutas.REGISTRO), "fallo_nativo.log"), "a",
-                                 encoding="utf-8"), all_threads=True)
+        import registro                              # (4-dic) con su cabecera: fecha, versión, «trabajo», pid
+        faulthandler.enable(registro.abrir_fallo_nativo("trabajo"), all_threads=True)
     except Exception:
         pass
     if sys.stdout is None:
@@ -228,6 +286,7 @@ def hijo(direccion):
     conn = listener.accept()
     vigia.cancel()
     candado = threading.Lock()
+    silencio = {"t": time.time(), "pila": False}
 
     def enviar(m):
         with candado:
@@ -238,10 +297,27 @@ def hijo(direccion):
                     conn.send(("fin", json.loads(json.dumps(m[1], default=str))))
                 else:
                     raise
+        if m and m[0] != "latido":                   # (8-dic, VISTO: saltaba en el render y en las plantillas,
+            silencio["t"], silencio["pila"] = time.time(), False      # que escriben por «linea» y «avance»)
 
     import registro
     registro._log.handlers[:] = [_AlCanal(enviar)]
     registro._log.setLevel(logging.INFO)
+
+    def caja_negra():
+        """(8-dic, VISTO: 20 min parado en «Escuchando 35 videos» a 0 % y sin saber dónde) si el armado pasa
+        SILENCIO_PILA_S sin escribir, anota UNA vez en el registro dónde está cada hilo (lo de este programa)."""
+        while True:
+            time.sleep(30)
+            if silencio["pila"] or time.time() - silencio["t"] < SILENCIO_PILA_S:
+                continue
+            try:
+                enviar(("reg", logging.INFO, "Caja negra: el armado lleva %.0f min sin escribir; está en:\n%s" %
+                        ((time.time() - silencio["t"]) / 60.0, _pilas())))
+            except Exception:
+                return                               # la ventana ya no está
+            silencio["pila"] = True
+    threading.Thread(target=caja_negra, daemon=True, name="caja_negra").start()
 
     def gancho(tipo, valor, tb):
         import traceback
@@ -251,7 +327,10 @@ def hijo(direccion):
                                                                                    a.exc_traceback)
     _, nombre, op = conn.recv()
     # (2-dic) la puesta al día de las plantillas al abrir, igual: es de fondo y no debe frenar a la persona ni al render
-    if nombre in ("analizar_aparte", "plantillas_al_dia") and os.name == "nt":
+    if nombre in ("plan_ventana", "plan_adelantado"):   # (5-dic) «Qué entra al video» es una vista: sin la IA grande
+        os.environ["TRAILER_PLAN_VISTA"] = "1"
+    # (5-dic, la persona: «consume el 100 de cpu y no avanza y va todo trabado») «Qué entra al video», también abajo
+    if nombre in DE_FONDO and os.name == "nt":
         # (30-nov) el análisis corre mientras la persona usa la ventana (escribe el nombre, elige versiones): TODO este
         # proceso y lo que lance (ffmpeg, la IA) por debajo de lo normal. Con el equipo libre tarda lo mismo; con la
         # persona trabajando, ella pasa primero. (El armado sigue con su prioridad: liberar.prioridad.)
@@ -265,6 +344,29 @@ def hijo(direccion):
             rendimiento._hijos_abajo()
         except Exception:
             pass
+    elif nombre in DE_FONDO:
+        try:
+            os.nice(5)                           # (4-dic) en Mac igual: este proceso y sus hijos (lo heredan) por debajo
+        except (AttributeError, OSError):
+            pass
+    # (7-dic, la persona: «no me gusta que ponga al 100 el cpu… que vaya al 85 o 90 pero no tan al tope y se siente
+    # trabado») en CUALQUIER trabajo aparte (también el armado): tope duro de procesador para él y lo que lance, y sus
+    # ffmpeg / IA por debajo de lo normal (antes el armado los subía a ALTA: liberar.prioridad)
+    try:
+        import rendimiento
+        rendimiento.tope_cpu(registro.info)
+        if os.name == "nt":
+            rendimiento._hijos_abajo()
+    except Exception:
+        pass
+    # (5-dic, mejoras 10-12) en cualquier trabajo aparte: si la persona usa la PC, lo pesado del programa le deja
+    # núcleos rápidos libres y lee el disco en prioridad baja (rendimiento.cortesia). Lo de fondo, disco bajo siempre
+    try:
+        import rendimiento
+        rendimiento.cortesia(disco_siempre_bajo=nombre in DE_FONDO,
+                             log=registro.info)
+    except Exception:
+        pass
 
     def oir():                                       # «Cancelar» o la ventana cerrada: se para en el siguiente aviso
         while True:

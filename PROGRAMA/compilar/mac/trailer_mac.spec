@@ -33,11 +33,26 @@ if FFMPEG:
             datas.append((os.path.join(FFMPEG, exe), "ffmpeg"))
 modulos = [os.path.splitext(os.path.basename(f))[0] for f in propios if not f.endswith("trailer_xv.py")]
 
+def _mediapipe():
+    """(5-dic) La libreria de MediaPipe (ojos cerrados, sonrisa y mirada de las fotos: analisis/gestos.py). PyInstaller
+    solo se llevaba su codigo Python: el programa instalado «tenia» MediaPipe pero cada foto fallaba callada y NUNCA
+    se supo de unos ojos cerrados (registro: siempre «0 con los ojos cerrados»)."""
+    try:
+        from PyInstaller.utils.hooks import collect_dynamic_libs
+        return collect_dynamic_libs("mediapipe")
+    except Exception:
+        return []
+
+
 a = Analysis(
     [os.path.join(PROG, "interfaz", "trailer_xv.py")],
     pathex=[os.path.join(PROG, g) for g in GRUPOS],
+    binaries=_mediapipe(),
     datas=datas,
-    hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "logging.handlers", "faulthandler", "onnxruntime"],
+    # (4-dic) como Windows: cv2 (OpenCV), compression.zstd (grado de 2 nodos, Python 3.14), certifi (HTTPS)
+    hiddenimports=modulos + ["PIL.Image", "PIL.ImageOps", "numpy", "logging.handlers", "faulthandler", "onnxruntime",
+                             "tempfile", "cv2", "compression.zstd", "certifi",
+                             "mediapipe.tasks.python.vision"],
     excludes=["torch", "torchvision", "torchaudio", "transformers", "sympy", "onnx", "tensorboard", "tensorflow",
               "onnxruntime.transformers", "onnxruntime.quantization", "onnxruntime.training", "onnxruntime.tools",
               "librosa", "numba", "llvmlite", "scipy", "sklearn", "matplotlib", "pandas", "tkinter", "IPython",

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "base": "https://github.com/AlejandroPiedrasanta/trailer-automatico-releases/releases/download/ia-1/",
+ "base": "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/ia-1/",
  "paquetes": [
   {
    "id": "motor",
@@ -11,20 +11,37 @@
     "win-cuda": {
      "archivo": "motor-win-cuda.zip",
      "formato": "zip",
-     "tam": 2195489681,
-     "sha256": "475b46335b72cc5986facbe85ce101d2778823f168c788a8c04653d000b87fdf",
+     "tam": 2195543606,
+     "sha256": "ea76a44abb84d1fbf837c49305da99f526ea38475937a019ba27f249296be545",
      "fuentes": [
       {
        "partes": [
         {
          "url": "motor-win-cuda.zip.p00",
          "tam": 1992294400,
-         "sha256": "953ea515db956408c42931ed7d861b0612ffa208f063756fa8768ba58d81ac55"
+         "sha256": "9e1975815a5c27a016321e47a47acce4b9519694fda7075c337d06e9e2d6c122"
         },
         {
          "url": "motor-win-cuda.zip.p01",
-         "tam": 203195281,
-         "sha256": "5abce6f8e283852f0990d90bee7ec83e42789732b8081a720ae59c64102a5088"
+         "tam": 203249206,
+         "sha256": "919b8ed096f9d467c83ca2ce164ab4de938540f3673b2f9b12d2f58ff10b93da"
+        }
+       ]
+      }
+     ]
+    },
+    "win-cpu": {
+     "archivo": "motor-win-cpu.zip",
+     "formato": "zip",
+     "tam": 243913214,
+     "sha256": "ea05043cefcd950b87dd95e48b29f6a4c42779af92d2597a9b6cedaef1c705d8",
+     "fuentes": [
+      {
+       "partes": [
+        {
+         "url": "motor-win-cpu.zip.p00",
+         "tam": 243913214,
+         "sha256": "ea05043cefcd950b87dd95e48b29f6a4c42779af92d2597a9b6cedaef1c705d8"
         }
        ]
       }
@@ -533,6 +550,85 @@
      "fuentes": [
       {
        "url": "https://huggingface.co/google/gemma-4-E4B-it/resolve/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c/tokenizer_config.json"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "gemma_chica",
+   "que": "Gemma 4 E2B (la IA que ve las tomas, la chica)",
+   "requiere": "motor",
+   "licencia": "Apache-2.0",
+   "origen": "https://huggingface.co/google/gemma-4-E2B-it (revision 4adf15748de9e1a0097b6274cee9c15836c41c37)",
+   "archivos": [
+    {
+     "nombre": "chat_template.jinja",
+     "tam": 18569,
+     "sha256": "0a2c8073c878ab1da004bee933a998606537bbb62016310352c7285c3f01c5b5",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/chat_template.jinja"
+      }
+     ]
+    },
+    {
+     "nombre": "config.json",
+     "tam": 4954,
+     "sha256": "1b28f3d2c3100f6c594754b81107428bd7b822a7f48272ca681dae9d2ec38330",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "generation_config.json",
+     "tam": 208,
+     "sha256": "d4226bbe3117d2d253ba4609720ba82c6c4ce4627a9a6ae05387c78983ac03de",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/generation_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "model.safetensors",
+     "tam": 10246621918,
+     "sha256": "2db5482b20d746879bb3ef79b5203e9075a2e2b98f54ec7c2f281c1477ddc550",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "processor_config.json",
+     "tam": 1689,
+     "sha256": "32bdf45d2ad4cc29a0822ddd157a182de76644f0419a6228d151495256e9813c",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/processor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 32155733,
+     "sha256": "ab26b2add729e6f645bd869f228f14190a06615538f3be6f7786f33d13d78ad2",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer_config.json",
+     "tam": 3082,
+     "sha256": "9f4fec4b1dc6ecddf8f4a92e9caea5971c0e67d81309f3f9066a2bee8c362633",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/google/gemma-4-E2B-it/resolve/4adf15748de9e1a0097b6274cee9c15836c41c37/tokenizer_config.json"
       }
      ]
     }

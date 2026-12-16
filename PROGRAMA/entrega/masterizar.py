@@ -39,16 +39,32 @@ def _ff(args, timeout=3600, que="ffmpeg (masterizar)"):
                             creationflags=SIN_VENTANA)
 
 
-def medir(ruta):
-    """(LUFS integrado, pico verdadero dBTP) del audio."""
-    r = _ff(["-i", ruta, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"])
-    i = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
-    tp = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r.stderr)
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _leer_ebur128(texto):
+    """(LUFS integrado, pico verdadero dBTP) del resumen que deja ebur128 al final de una pasada de ffmpeg."""
+    i = re.findall(r"I:\s+(-?[\d.]+) LUFS", texto or "")
+    tp = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", texto or "")
     return (float(i[-1]) if i else None, float(tp[-1]) if tp else None)
 
 
-def masterizar(ruta, log=print):
-    base = "loudnorm=I=%g:TP=%g:LRA=%g" % (OBJETIVO_LUFS, PICO_MAX, RANGO)
+def medir(ruta):
+    """(LUFS integrado, pico verdadero dBTP) del audio."""
+    r = _ff(["-i", ruta, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"])
+    return _leer_ebur128(r.stderr)
+
+
+def masterizar(ruta, log=print, antes_de_reemplazar=None):
+    """antes_de_reemplazar: (8-dic) se llama justo antes de poner el audio nuevo en su sitio. renderizar revisa la
+    imagen del mismo archivo A LA VEZ que esto (el video se copia tal cual) y aquí espera a que termine de leerlo:
+    Windows no deja reemplazar un archivo que otro programa tiene abierto."""
+    base ="loudnorm=I=%g:TP=%g:LRA=%g" % (OBJETIVO_LUFS, PICO_MAX, RANGO)
     r = _ff(["-i", ruta, "-vn", "-af", base + ":print_format=json", "-f", "null", "-"])
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
     if not m:
@@ -59,11 +75,21 @@ def masterizar(ruta, log=print):
               % (j["input_i"], j["input_tp"], j["input_lra"], j["input_thresh"], j["target_offset"]))
     tmp = ruta + ".master" + os.path.splitext(ruta)[1]
     # limitador de seguridad a -2 dBFS: en modo lineal loudnorm no limita y el AAC puede pasar de -1 dBTP
-    comun = ["-af", filtro + ",alimiter=limit=0.79:attack=5:release=60:level=false,aresample=48000",
-             "-c:a", "aac", "-b:a", "320k", "-shortest"]
+    cadena = filtro + ",alimiter=limit=0.79:attack=5:release=60:level=false,aresample=48000"
+    # (15-dic, mejora 1324) lo que quedó se mide en ESTA pasada (ebur128 deja pasar el audio igual, justo antes del AAC):
+    # antes se leía el video entero una tercera vez solo para decirlo en el registro
+    medir_aqui = _mejora(1324)
+    if medir_aqui:
+        cadena += ",ebur128=peak=true"
+    comun = ["-af", cadena, "-c:a", "aac", "-b:a", "320k", "-shortest"]
     r = _ff(["-y", "-i", ruta, "-map", "0", "-c", "copy"] + comun + [tmp])
     if r.returncode != 0:                         # sin la pista de timecode si el contenedor no la acepta
         r = _ff(["-y", "-i", ruta, "-map", "0:v", "-map", "0:a", "-c:v", "copy"] + comun + [tmp])
+    if antes_de_reemplazar is not None:
+        try:
+            antes_de_reemplazar()
+        except Exception:
+            pass
     if r.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) < 1000:
         log("AVISO: no se pudo masterizar %s" % os.path.basename(ruta))
         if os.path.exists(tmp):
@@ -88,9 +114,13 @@ def masterizar(ruta, log=print):
         log("AVISO: %s está abierto en un reproductor y no se pudo reemplazar: el audio masterizado quedó en %s. "
             "Cierra el reproductor y usa ese." % (os.path.basename(ruta), os.path.basename(aparte)))
         return False
-    i, tp = medir(ruta)
-    log("Audio masterizado: %s  (antes %s LUFS / %s dBTP -> ahora %.1f LUFS / %.1f dBTP)" % (
-        os.path.basename(ruta), j["input_i"], j["input_tp"], i if i is not None else 0, tp if tp is not None else 0))
+    i, tp = _leer_ebur128(r.stderr) if medir_aqui else (None, None)
+    nota = " antes del AAC, que suele subir el pico unas décimas" if i is not None else ""
+    if i is None:
+        i, tp = medir(ruta)
+    log("Audio masterizado: %s  (antes %s LUFS / %s dBTP -> ahora %.1f LUFS / %.1f dBTP%s)" % (
+        os.path.basename(ruta), j["input_i"], j["input_tp"], i if i is not None else 0, tp if tp is not None else 0,
+        nota))
     return True
 
 
@@ -119,7 +149,7 @@ def _leer_imagen(ruta):
         if r.returncode == 0 and "SATAVG" in r.stdout:
             break
     if clave and r is not None and r.returncode == 0:
-        if len(_LECTURAS) > 4:
+        if len(_LECTURAS) > 16:                  # (4-dic) varios videos se terminan a la vez: que no se pisen
             _LECTURAS.clear()
         _LECTURAS[clave] = r
     return r
@@ -180,6 +210,89 @@ def revisar_cortes(ruta, log=print):
     else:
         log("Imagen %s: sin cuadros negros ni congelados." % os.path.basename(ruta))
     return malos
+
+
+DURACION_TOLERA_S = 0.5
+
+
+def duracion_y_fps(ruta):
+    """(segundos, cuadros por segundo) del video, de su cabecera (sin leerlo entero); (None, None) si no se sabe."""
+    r = _ff(["-i", ruta], timeout=60, que="ffmpeg (duración)")
+    d = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", r.stderr or "")
+    f = re.search(r"([\d.]+) fps", r.stderr or "")
+    if not d or not f:
+        return None, None
+    return int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3)), float(f.group(1))
+
+
+def revisar_duracion(ruta, cuadros, log=print):
+    """(15-dic, mejora 394 de las 200) El video que salió del render dura lo que su línea en DaVinci (cuadros = MarkOut -
+    MarkIn del trabajo). Si no (un render cortado a la mitad, la línea más larga de lo que se pidió), lo dice. Devuelve
+    los segundos que faltan (negativo: que sobran) o None si no se pudo medir."""
+    if not cuadros:
+        return None
+    dur, fps = duracion_y_fps(ruta)
+    if not dur or not fps:
+        return None
+    falta = cuadros / fps - dur
+    if abs(falta) > DURACION_TOLERA_S:
+        f = lambda s: "%d:%04.1f" % (int(s) // 60, s % 60)
+        log("AVISO: %s dura %s y su línea en DaVinci %s: el render salió %s." % (
+            os.path.basename(ruta), f(dur), f(cuadros / fps), "cortado" if falta > 0 else "más largo"))
+    return falta
+
+
+# (15-dic, mejora 2104) VISTO en el 15 min de prueba de la boda 5-dic: el vals (8:23-11:06) era un momento en vivo de la
+# 071, una toma que NO grabó sonido (silencio digital entero), y la música bajaba debajo de «su voz»: 2:43 a -48 dB.
+# El oído (oido.revisar_audio) solo avisa del silencio DIGITAL (-70 dBFS) y esto pasaba como «sin huecos».
+CALLADO_BAJO_DB = 26.0     # dB por debajo del nivel de siempre del video (la mediana de sus medios segundos)
+CALLADO_MIN_S = 4.0        # tramo seguido así de bajo que ya se nota (una pausa de 2 s entre canciones no cuenta)
+CALLADO_BORDES_S = (2.0, 6.0)   # la entrada y el fundido final no cuentan
+
+
+def tramos_callados(ruta, log=print):
+    """Tramos de CALLADO_MIN_S o más en que el video terminado casi no suena (CALLADO_BAJO_DB por debajo de lo normal):
+    [(inicio, dur)]. Lo dice en el registro; [] si suena parejo o no se pudo leer."""
+    if not _mejora(2104):
+        return []
+    try:
+        import numpy as np
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", ruta, "-map", "0:a:0", "-vn", "-ac", "1",
+                            "-ar", "8000", "-f", "f32le", "-"], capture_output=True, timeout=900,
+                           creationflags=SIN_VENTANA)
+        x = np.frombuffer(r.stdout[:len(r.stdout) // 4 * 4], np.float32).astype(np.float64)
+    except Exception:
+        return []
+    n = len(x) // 4000                                   # medios segundos
+    if n < 20:
+        return []
+    db = 20 * np.log10(np.sqrt((x[:n * 4000].reshape(n, 4000) ** 2).mean(1)) + 1e-9)
+    sonando = db[db > -60]
+    if not len(sonando):
+        return []
+    bajo = db < float(np.median(sonando)) - CALLADO_BAJO_DB
+    a0, a1 = int(CALLADO_BORDES_S[0] * 2), n - int(CALLADO_BORDES_S[1] * 2)
+    tramos, i = [], a0
+    while i < a1:
+        if bajo[i]:
+            j = i
+            while j < a1 and bajo[j]:
+                j += 1
+            if tramos and i - tramos[-1][1] <= 4:       # un golpe o un whoosh de 2 s no parte el tramo callado
+                tramos[-1][1] = j
+            else:
+                tramos.append([i, j])
+            i = j
+        else:
+            i += 1
+    out = [(i / 2.0, (j - i) / 2.0, float(np.mean(db[i:j]))) for i, j in tramos if (j - i) / 2.0 >= CALLADO_MIN_S]
+    if out:
+        f = lambda s: "%d:%02d" % (int(s) // 60, int(s) % 60)
+        log("AVISO: %s casi no suena en %s: %s. Escúchalo antes de entregar (¿un momento en vivo de una toma que no "
+            "grabó sonido, o la música bajada debajo de una voz que no está?)." % (
+                os.path.basename(ruta), "un tramo" if len(out) == 1 else "%d tramos" % len(out),
+                ", ".join("%s (%s a %.0f dB)" % (f(a), f(d), m) for a, d, m in out[:4])))
+    return [(round(a, 1), d) for a, d, _ in out]
 
 
 def masterizar_carpeta(carpeta, log=print):

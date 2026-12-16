@@ -30,6 +30,14 @@ Item {
 
     readonly property bool _quieto: typeof quieto !== "undefined" && quieto
     readonly property int alto: Math.round(height * 0.74)       // las pastillas de dentro
+    // (15-dic, «pule más las animaciones y la interfaz») mejoras 1031 (el nombre cruza) y 1034 («Empezar» nace en su sitio)
+    readonly property bool _p31: typeof pulido !== "undefined" && !!pulido.m1031
+    readonly property bool _p34: typeof pulido !== "undefined" && !!pulido.m1034
+    readonly property bool _p1036: typeof pulido !== "undefined" && !!pulido.m1036
+    property bool contando: false   // (mejora 1035) Python: la sala aún cuenta lo que trae cada carpeta
+    readonly property bool _espera: contando && typeof pulido !== "undefined" && !!pulido.m1035
+    property int invitarN: 0        // (mejora 1036) barra_qml.invitar() lo sube al entrar al Inicio
+    onInvitarNChanged: if (_p1036 && !_quieto && activa && zonaNombre.invita) { invitaL.restart() }
 
     // entra subiendo y aclarandose
     opacity: 0
@@ -65,14 +73,44 @@ Item {
             spacing: raiz.tam * 0.7
             scale: zN.pressed ? 0.97 : 1
             Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Image { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.8; height: width
-                source: "image://icono/lapiz/E2B04F/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
+            Image { id: lapiz; anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.8; height: width
+                source: "image://icono/lapiz/E2B04F/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true
+                // (15-dic, mejora 1036) con «Pon el nombre», al entrar al Inicio el lápiz gira 8° y vuelve UNA vez (dice
+                // «escribe aquí» sin bucles); con «quieto» o con nombre, nada
+                transformOrigin: Item.BottomLeft
+                SequentialAnimation { id: invitaL
+                    NumberAnimation { target: lapiz; property: "rotation"; to: -8; duration: 170; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: lapiz; property: "rotation"; to: 0; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.4 } }
+            }
             Text {
+                id: tNombre
                 anchors.verticalCenter: parent.verticalCenter
-                text: raiz.nombre
-                color: zonaNombre.invita ? "#8E9A9E" : "#F1F5F6"
+                // (15-dic, mejora 1031) al cambiar el nombre (otro evento soltado o lo escribe la persona) el de antes
+                // sube y se apaga (110 ms) y el nuevo entra desde abajo (220 ms); sin la mejora o con «quieto», en seco
+                readonly property string base: qsTr(raiz.nombre)
+                property string visto: ""
+                property bool invitaVisto: false
+                Component.onCompleted: { visto = base; invitaVisto = zonaNombre.invita }
+                onBaseChanged: {
+                    if (!raiz._p31 || visto === "" || raiz._quieto || !raiz.activa) {
+                        cruceN.stop(); opacity = 1; subeN.y = 0; visto = base; invitaVisto = zonaNombre.invita
+                    } else cruceN.restart()
+                }
+                transform: Translate { id: subeN; y: 0 }
+                SequentialAnimation { id: cruceN
+                    ParallelAnimation {
+                        NumberAnimation { target: tNombre; property: "opacity"; to: 0; duration: 110; easing.type: Easing.OutQuad }
+                        NumberAnimation { target: subeN; property: "y"; to: -Math.round(raiz.tam * 0.3); duration: 110; easing.type: Easing.OutQuad } }
+                    ScriptAction { script: { tNombre.visto = tNombre.base; tNombre.invitaVisto = zonaNombre.invita; subeN.y = Math.round(raiz.tam * 0.35) } }
+                    ParallelAnimation {
+                        NumberAnimation { target: tNombre; property: "opacity"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: subeN; property: "y"; to: 0; duration: 240; easing.type: Easing.OutQuint } }
+                }
+                readonly property bool _invita: raiz._p31 ? invitaVisto : zonaNombre.invita
+                text: raiz._p31 ? visto : base
+                color: _invita ? "#8E9A9E" : "#F1F5F6"
                 font.family: raiz.familia; font.pixelSize: raiz.tam
-                font.weight: zonaNombre.invita ? Font.Normal : Font.DemiBold
+                font.weight: _invita ? Font.Normal : Font.DemiBold
                 elide: Text.ElideRight
                 width: Math.min(implicitWidth, zonaNombre.width - raiz.tam * 4)
             }
@@ -81,9 +119,15 @@ Item {
     }
 
     // ---------------------------------------------------------------- Vertical, Horizontal y Empezar
+    // (15-dic, mejora 2204, revisar_qml: «Behavior on width en un Item dentro de Row», vigente 17 de animaciones) el
+    // hueco de «Empezar» ya no va DENTRO de la fila: al abrirse, la fila se re-acomodaba en cada cuadro (y pedía otro
+    // cuadro más). Ahora va aparte, pegado a la derecha, y la fila entera se corre con su margen: se ve igual
+    readonly property bool _p2204: typeof pulido !== "undefined" && !!pulido.m2204
+    readonly property int _margenDer: Math.round((raiz.height - raiz.alto) / 2)
     Row {
         id: botones
-        anchors.right: parent.right; anchors.rightMargin: Math.round((raiz.height - raiz.alto) / 2)
+        anchors.right: parent.right
+        anchors.rightMargin: raiz._margenDer + (raiz._p2204 && hueco.visible ? hueco.width + spacing : 0)
         anchors.verticalCenter: parent.verticalCenter
         spacing: Math.round(raiz.tam * 0.45)
         Pastilla {
@@ -96,35 +140,77 @@ Item {
             encendida: raiz.trailerOn; detalle: raiz.trailerDetalle
             onClic: raiz.trailerClic()
         }
-        // «Empezar»: entra abriendose a lo ancho (y se va cerrandose) cuando hay sala de espera
+    }
+        // «Empezar»: entra abriendose a lo ancho (y se va cerrandose) cuando hay sala de espera. Sin la mejora 2204 va
+        // dentro de la fila, como antes (parent: botones)
         Item {
             id: hueco
+            parent: raiz._p2204 ? raiz : botones
+            anchors.right: raiz._p2204 ? raiz.right : undefined
+            anchors.rightMargin: raiz._margenDer
+            anchors.verticalCenter: raiz._p2204 ? raiz.verticalCenter : undefined
             height: raiz.alto
             width: raiz.conEmpezar ? empezar.implicitWidth : 0
             visible: width > 1
-            clip: true
-            Behavior on width { NumberAnimation { duration: raiz._quieto ? 0 : 320; easing.type: Easing.OutCubic } }
+            // (15-dic, mejora 1034) antes el botón entero se asomaba recortado por un borde recto (el «clip» del hueco
+            // le cortaba la punta redonda) y el texto pasaba de lado. Ahora es una píldora que CRECE desde su sitio (la
+            // punta derecha quieta, las dos puntas redondas siempre), el texto se enciende cuando ya cabe y, ya abierta,
+            // da UN latido suave para que se vea. Sin la mejora, como antes; con «quieto», sin latido
+            clip: !raiz._p34
+            Behavior on width { NumberAnimation { duration: raiz._quieto ? 0 : (raiz._p34 ? 360 : 320); easing.type: Easing.OutCubic } }
+            Connections {
+                target: raiz
+                function onConEmpezarChanged() {
+                    if (raiz.conEmpezar && raiz._p34 && !raiz._quieto && raiz.activa) latidoE.restart()
+                    else { latidoE.stop(); empezar.latidoS = 1 }
+                }
+            }
+            SequentialAnimation { id: latidoE
+                PauseAnimation { duration: 520 }
+                NumberAnimation { target: empezar; property: "latidoS"; to: 1.05; duration: 220; easing.type: Easing.InOutQuad }
+                NumberAnimation { target: empezar; property: "latidoS"; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
             Rectangle {
                 id: empezar
                 implicitWidth: filaE.implicitWidth + raiz.tam * 2.6
-                width: implicitWidth; height: parent.height; radius: height / 2
+                property real latidoS: 1
+                anchors.right: raiz._p34 ? parent.right : undefined
+                width: raiz._p34 ? hueco.width : implicitWidth; height: parent.height; radius: height / 2
                 color: zE.containsMouse ? "#FFFFFF" : "#F4F5F5"
-                opacity: raiz.conEmpezar ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                opacity: raiz._p34 ? Math.min(1, hueco.width / Math.max(1, height)) : (raiz.conEmpezar ? 1 : 0)
+                Behavior on opacity { enabled: !raiz._p34; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
                 scale: zE.pressed ? 0.96 : 1
                 Behavior on scale { NumberAnimation { duration: zE.pressed ? 90 : 260; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
+                transform: Scale { origin.x: empezar.width / 2; origin.y: empezar.height / 2; xScale: empezar.latidoS; yScale: empezar.latidoS }
                 Row {
                     id: filaE
-                    anchors.centerIn: parent; spacing: raiz.tam * 0.55
-                    Image { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.62; height: width
-                        source: "image://icono/play/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Empezar"; color: "#0B0D0E"
+                    // (mejora 1034) el texto queda en su sitio final (a la derecha) y se enciende al caber
+                    anchors.centerIn: raiz._p34 ? undefined : parent
+                    anchors.right: raiz._p34 ? parent.right : undefined
+                    anchors.rightMargin: Math.round(raiz.tam * 1.3)
+                    anchors.verticalCenter: raiz._p34 ? parent.verticalCenter : undefined
+                    opacity: raiz._p34 ? Math.max(0, Math.min(1, (hueco.width - filaE.implicitWidth - raiz.tam * 1.3) / Math.max(1, raiz.tam * 1.3))) : 1
+                    spacing: raiz.tam * 0.55
+                    Item { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.62; height: width
+                        Image { anchors.fill: parent; visible: !raiz._espera
+                            source: "image://icono/play/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
+                        // (15-dic, mejora 1035) mientras la sala cuenta lo que trae cada carpeta: un arco que gira en el
+                        // sitio del play (y el clic no arma). Gira solo a la vista; con «quieto», quieto
+                        Canvas { id: arcoE; anchors.fill: parent; visible: raiz._espera
+                            onPaint: { var c = getContext("2d"); c.reset(); c.lineWidth = Math.max(1.5, width * 0.14)
+                                c.lineCap = "round"; c.strokeStyle = "#0B0D0E"; c.beginPath()
+                                c.arc(width / 2, height / 2, width * 0.36, -Math.PI / 2, Math.PI); c.stroke() }
+                            onWidthChanged: requestPaint()
+                            RotationAnimator on rotation { from: 0; to: 360; duration: 900; loops: Animation.Infinite
+                                running: raiz._espera && raiz.activa && !raiz._quieto && hueco.visible } }
+                    }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Empezar"); color: "#0B0D0E"
                         font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 1.02); font.weight: Font.DemiBold }
                 }
-                MouseArea { id: zE; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: raiz.empezarClic() }
+                MouseArea { id: zE; anchors.fill: parent; hoverEnabled: true
+                    cursorShape: raiz._espera ? Qt.BusyCursor : Qt.PointingHandCursor
+                    onClicked: if (!raiz._espera) raiz.empezarClic() }
             }
         }
-    }
 
     // ------------------------------------------------------------------ una pastilla de formato (encendida o no)
     component Pastilla: Rectangle {
@@ -154,7 +240,7 @@ Item {
                 color: p.encendida ? "#FFFFFF" : "#8E9A9E"
                 Behavior on color { ColorAnimation { duration: 200 } }
                 font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.92); font.weight: p.encendida ? Font.DemiBold : Font.Normal }
-            Text { anchors.verticalCenter: parent.verticalCenter; visible: p.encendida && p.detalle !== ""; text: p.detalle
+            Text { anchors.verticalCenter: parent.verticalCenter; visible: p.encendida && p.detalle !== ""; text: qsTr(p.detalle)
                 color: "#9DA9AD"; font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.66) }
         }
         MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: p.clic() }

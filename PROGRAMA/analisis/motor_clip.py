@@ -61,6 +61,93 @@ def _tensor(f):
     return f
 
 
+def _vista(m, clip=True):
+    """La parte de imagen de CLIP (o de SigLIP) como un solo modulo, pixeles -> huella, para pasarla a ONNX."""
+    import torch
+
+    class Vista(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.m = m
+
+        def forward(self, px):
+            if clip:
+                return self.m.visual_projection(self.m.vision_model(pixel_values=px).pooler_output)
+            return _tensor(self.m.get_image_features(pixel_values=px))
+    return Vista().eval()
+
+
+def _onnx(nombre, modulo, ejemplo, carpeta, hilos=0, otra=True):
+    """(3-dic, la persona: «optimizaciones para computadoras de bajos recursos») sin NVIDIA, la huella de imagen va por
+    ONNX Runtime: con DirectML usa la tarjeta que haya (Intel, AMD, NVIDIA sin CUDA) y si no, el procesador.
+    MEDIDO CLIP L/14 en esta PC (cuadros de 336 px): torch en el procesador 0,56 s por cuadro, ONNX en el procesador
+    0,38, ONNX con DirectML 0,027; la huella sale igual (coseno 1,0000). El .onnx se exporta UNA vez a carpeta.
+    -> (funcion(pixeles) -> huella, proveedor) o None si no hay onnxruntime o algo falla (sigue torch)."""
+    import torch
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        return None
+    ruta = os.path.join(carpeta, nombre + ".onnx")
+    recien = False
+    try:
+        os.makedirs(carpeta, exist_ok=True)
+        if not os.path.isfile(ruta):
+            tmp = os.path.join(carpeta, nombre + ".parte.onnx")
+            with torch.inference_mode():
+                torch.onnx.export(modulo, (ejemplo,), tmp, input_names=["px"], output_names=["emb"],
+                                  dynamic_axes={"px": {0: "n"}, "emb": {0: "n"}}, opset_version=17, dynamo=False)
+            os.replace(tmp, ruta)
+            recien = True
+        provs = ["CPUExecutionProvider"]
+        if os.name == "nt" and os.environ.get("TRAILER_DML") != "0" and \
+                "DmlExecutionProvider" in ort.get_available_providers():
+            provs.insert(0, "DmlExecutionProvider")
+        so = ort.SessionOptions()
+        so.enable_mem_pattern = False                   # DirectML lo pide
+        so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        if hilos:
+            so.intra_op_num_threads = hilos
+        s = ort.InferenceSession(ruta, so, providers=provs)
+
+        def correr(px):
+            return torch.from_numpy(s.run(None, {"px": px.float().cpu().numpy()})[0])
+        # lo que salga tiene que ser lo MISMO que con torch (si no, la huella no se compara con las guardadas)
+        with torch.inference_mode():
+            ref = modulo(ejemplo).float()
+        cos = torch.nn.functional.cosine_similarity(correr(ejemplo), ref, dim=-1).min()
+        if float(cos) < 0.999:
+            raise RuntimeError("ONNX no da lo mismo (coseno %.4f)" % float(cos))
+        return correr, s.get_providers()[0]
+    except Exception:
+        # (4-dic) el .onnx guardado no sirvio (otro modelo en la misma carpeta, o roto): se hace de nuevo UNA vez
+        if otra and not recien and os.path.isfile(ruta):
+            try:
+                os.remove(ruta)
+            except OSError:
+                return None
+            return _onnx(nombre, modulo, ejemplo, carpeta, hilos, otra=False)
+        return None
+
+
+def _gpu_abajo():
+    """(1.9.96, la persona: «va muy trabado»; MEDIDO: la tarjeta al 97 % con la IA y la ventana del programa, que se
+    dibuja con ella, esperando su turno) Este proceso, en la tarjeta de video, POR DEBAJO de lo normal (la prioridad de
+    Windows por proceso: cada uno fija la suya; la ventana va en alta, rendimiento.gpu_prioridad). Sin efecto en Mac.
+    TRAILER_GPU_PRIORIDAD=0 lo apaga."""
+    if os.name != "nt" or os.environ.get("TRAILER_GPU_PRIORIDAD") == "0":
+        return
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32")
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        f = ctypes.WinDLL("gdi32").D3DKMTSetProcessSchedulingPriorityClass
+        f.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        f(k.GetCurrentProcess(), 1)
+    except Exception:
+        pass
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--modelo", required=True)
@@ -69,8 +156,12 @@ def main():
     ap.add_argument("--padre", type=int, default=0)
     ap.add_argument("--siglip", default="")
     ap.add_argument("--wavlm", default="")
+    ap.add_argument("--xclip2", default="")           # (16-dic, mejora 2303) X-CLIP grande, junto con la base
+    ap.add_argument("--dino", default="")             # (16-dic, mejora 2304) DINOv2: mismo sitio y ángulo
     ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
+    ap.add_argument("--onnx", default="")              # (3-dic) carpeta de los .onnx (sin NVIDIA: ONNX Runtime)
     a = ap.parse_args()
+    _gpu_abajo()
     if a.libs:
         sys.path.insert(0, a.libs)
     if a.padre:
@@ -81,6 +172,8 @@ def main():
     from transformers import CLIPModel, CLIPProcessor
     disp = "cuda" if torch.cuda.is_available() and not a.cpu else "cpu"
     tipo = torch.float16 if disp == "cuda" else torch.float32
+    if disp == "cpu" and os.environ.get("TRAILER_HILOS_IA", "").isdigit():
+        torch.set_num_threads(int(os.environ["TRAILER_HILOS_IA"]))   # (3-dic) liviano: la mitad de los nucleos
     modelo = CLIPModel.from_pretrained(a.modelo, torch_dtype=tipo).to(disp).eval()
     proc = CLIPProcessor.from_pretrained(a.modelo)
     capas = None
@@ -93,9 +186,26 @@ def main():
     voz = {"m": None, "fe": None}
     flo = {"m": None, "p": None}
     xc = {"m": None, "p": None, "textos": None, "emb": None}
+    xg = {"m": None, "ent": None, "textos": None, "falla": False}
+    dn = {"m": None, "falla": False}
+    # (6-dic, la persona: «optimiza los modelos para que no gasten tanto… para laptops»; MEDIDO en el modo liviano: este
+    # motor llegaba a 4,1 GB de video en el «detalle» con Florence-2 y X-CLIP cargados a la vez más lo que torch aparta y
+    # no devuelve: no cabe en una tarjeta de 4 GB) TRAILER_VRAM_AHORRO=1 (lo pone rendimiento.aplicar con menos de 8 GB
+    # de video): Florence-2 y X-CLIP nunca a la vez (el que no se usa se suelta) y tras cada pedido se devuelve a la
+    # tarjeta lo apartado que ya no se usa
+    ahorro = os.environ.get("TRAILER_VRAM_AHORRO") == "1" and disp == "cuda"
+
+    def vaciar():
+        if disp == "cuda":
+            import gc
+            gc.collect()
+            torch.cuda.empty_cache()
 
     def acciones(ventanas, textos):
         """(1-dic) X-CLIP (acciones.py): [[prob por texto]] de cada ventana de 8 cuadros (jpg b64). Se carga la 1.a vez."""
+        if ahorro and flo["m"] is not None:
+            flo["m"] = flo["p"] = None
+            vaciar()
         if xc["m"] is None:
             import glob
             from transformers import XCLIPModel, XCLIPProcessor
@@ -115,11 +225,75 @@ def main():
             cuadros = [np.asarray(Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB")) for x in v]
             pv = xc["p"](videos=[cuadros], return_tensors="pt")["pixel_values"].to(disp, tipo)
             r = xc["m"](pixel_values=pv, **xc["ent"])
-            out.append([round(float(x), 4) for x in r.logits_per_video.softmax(dim=-1)[0].float().cpu()])
+            pr = r.logits_per_video.softmax(dim=-1)[0].float()
+            g = grande(pv, textos)
+            if g is not None:
+                pr = (pr + g) / 2
+            out.append([round(float(x), 4) for x in pr.cpu()])
         return out
+
+    def grande(pv, textos):
+        """(16-dic, mejora 2303) las probabilidades de X-CLIP grande (microsoft/xclip-large-patch14) para la MISMA
+        ventana, o None. MEDIDO en 60 ventanas de 4 s de la boda 2025-12-17 revisadas a ojo: sola acierta lo mismo que
+        la base (28/60) pero se equivoca en otras; la media de las dos acierta 30/60 y, en lo que dice seguro (>= 0,45),
+        77 % bien contra 62 % de la base (12 «vals» falsos de la base bajan a 4). Misma entrada (8 x 224, ImageNet)."""
+        if not a.xclip2 or xg["falla"] or not os.path.isdir(a.xclip2):
+            return None
+        try:
+            if xg["m"] is None:
+                from transformers import XCLIPModel, AutoTokenizer
+                xg["m"] = XCLIPModel.from_pretrained(a.xclip2, dtype=tipo).to(disp).eval()
+                xg["tok"] = AutoTokenizer.from_pretrained(a.xclip2)
+            if xg["textos"] != textos:
+                ent = xg["tok"](textos, return_tensors="pt", padding=True)
+                xg["textos"], xg["ent"] = textos, {k: v.to(disp) for k, v in ent.items()}
+            r = xg["m"](pixel_values=pv, **xg["ent"])
+            return r.logits_per_video.softmax(dim=-1)[0].float()
+        except Exception:
+            xg["falla"] = True                  # sin memoria de video o el modelo dañado: sigue la base sola
+            xg["m"] = None
+            vaciar()
+            return None
+
+    def dino(ims):
+        """(16-dic, mejora 2304) La huella de DINOv2 base (CLS tras la última normalización) de cada imagen, o None.
+        CLIP dice «qué hay»; DINOv2, «cómo está puesto»: MEDIDO en 42 pares de planos seguidos de la boda 5-dic
+        revisados a ojo, con >= 0,76 encuentra 14 de 19 «mismo sitio y ángulo» (el peinado desde otra toma, el vestido,
+        la mesa de las tarjetas) sin ningún falso; CLIP con su >= 0,88 solo 8 y entre 0,79 y 0,87 no los separa de un
+        corte bueno (plano abierto -> detalle). La imagen entera, sin recortar: el lado corto a 224 y el largo al múltiplo
+        de 14 (16:9 -> 392 x 224), ImageNet."""
+        if not a.dino or dn["falla"] or not os.path.isdir(a.dino):
+            return None
+        try:
+            if dn["m"] is None:
+                from transformers import Dinov2Model
+                dn["m"] = Dinov2Model.from_pretrained(a.dino, dtype=tipo).to(disp).eval()
+            media = np.array([0.485, 0.456, 0.406], np.float32)
+            desv = np.array([0.229, 0.224, 0.225], np.float32)
+            out = [None] * len(ims)
+            grupos = {}
+            for i, im in enumerate(ims):
+                w, h = im.size
+                largo = max(224, min(518, int(round(224.0 * max(w, h) / max(1, min(w, h)) / 14)) * 14))
+                grupos.setdefault((largo, 224) if w >= h else (224, largo), []).append(i)
+            for (w, h), idx in grupos.items():
+                px = np.stack([((np.asarray(ims[i].resize((w, h), Image.BICUBIC), np.float32) / 255.0 - media) / desv)
+                               .transpose(2, 0, 1) for i in idx])
+                f = dn["m"](pixel_values=torch.from_numpy(px).to(disp, tipo)).pooler_output
+                for i, x in zip(idx, f):
+                    out[i] = x
+            return torch.stack(out)
+        except Exception:
+            dn["falla"] = True                  # sin memoria de video o el modelo dañado: sin esta huella, como antes
+            dn["m"] = None
+            vaciar()
+            return None
 
     def florence(imgs):
         """(1-dic) Florence-2 (florence.py): que se ve en cada foto, en ingles. Se carga la primera vez (1,4 s)."""
+        if ahorro and xc["m"] is not None:
+            xc.update(m=None, p=None, textos=None, ent=None)
+            vaciar()
         if flo["m"] is None:
             import glob
             from transformers import AutoProcessor as _AP, Florence2ForConditionalGeneration
@@ -144,8 +318,25 @@ def main():
             sig_proc = AutoProcessor.from_pretrained(a.siglip)
         except Exception:
             sig = sig_proc = None
+    ox = ox2 = None
+    if disp == "cpu" and a.onnx:
+        import hashlib
+        hil = int(os.environ["TRAILER_HILOS_IA"]) if os.environ.get("TRAILER_HILOS_IA", "").isdigit() else 0
+
+        def lado(pr):
+            t = getattr(getattr(pr, "image_processor", None), "crop_size", None) or \
+                getattr(getattr(pr, "image_processor", None), "size", None) or {}
+            return int(t.get("height") or 224) if isinstance(t, dict) else 224
+
+        def llave(ruta):
+            return hashlib.md5(os.path.abspath(ruta).lower().encode()).hexdigest()[:10]
+        ox = _onnx("clip-" + llave(a.modelo), _vista(modelo), torch.rand(1, 3, lado(proc), lado(proc)), a.onnx, hil)
+        if sig is not None:
+            ox2 = _onnx("siglip-" + llave(a.siglip), _vista(sig, clip=False),
+                        torch.rand(1, 3, lado(sig_proc), lado(sig_proc)), a.onnx, hil)
     sal = sys.stdout
-    sal.write(json.dumps({"listo": 1, "disp": disp, "siglip": sig is not None}) + "\n")
+    sal.write(json.dumps({"listo": 1, "disp": disp, "siglip": sig is not None,
+                          "onnx": ox[1] if ox else None}) + "\n")
     sal.flush()
 
     def a64(t):
@@ -163,8 +354,12 @@ def main():
             try:
                 with torch.inference_mode():
                     res = {"probs": acciones(p["xclip"], p.get("textos") or [])}
+                    if xg["m"] is not None:
+                        res["grande"] = 1
             except Exception as ex:
                 res = {"error": str(ex)[:300]}
+            if ahorro:
+                vaciar()
             sal.write(json.dumps(res) + "\n")
             sal.flush()
             continue
@@ -174,12 +369,14 @@ def main():
                     res = {"textos": florence(p["florence"])}
             except Exception as ex:
                 res = {"error": str(ex)[:300]}
+            if ahorro:
+                vaciar()
             sal.write(json.dumps(res) + "\n")
             sal.flush()
             continue
         try:
             with torch.inference_mode():
-                f2 = None
+                f2 = f3 = None
                 if p.get("voces") is not None:
                     if voz["m"] is None:
                         from transformers import AutoFeatureExtractor, WavLMForXVector
@@ -200,11 +397,14 @@ def main():
                 elif p.get("imgs"):
                     ims = [Image.open(io.BytesIO(base64.b64decode(x))).convert("RGB") for x in p["imgs"]]
                     ent = proc(images=ims, return_tensors="pt")
-                    f = modelo.get_image_features(pixel_values=ent["pixel_values"].to(disp, tipo))
+                    f = ox[0](ent["pixel_values"]) if ox else \
+                        modelo.get_image_features(pixel_values=ent["pixel_values"].to(disp, tipo))
                     if sig is not None:
                         e2 = sig_proc(images=ims, return_tensors="pt")
-                        f2 = sig.get_image_features(**{k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp))
+                        f2 = ox2[0](e2["pixel_values"]) if ox2 and set(e2.keys()) == {"pixel_values"} else \
+                            sig.get_image_features(**{k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp))
                                                        for k, v in e2.items()})
+                    f3 = dino(ims)
                 else:
                     ent = proc(text=p.get("textos") or [""], return_tensors="pt", padding=True, truncation=True)
                     f = modelo.get_text_features(input_ids=ent["input_ids"].to(disp),
@@ -213,6 +413,8 @@ def main():
             res = {"emb": a64(f)}
             if f2 is not None:
                 res["emb2"] = a64(f2)
+            if f3 is not None:
+                res["emb3"] = a64(f3)
             if p.get("textos2") is not None:
                 res["escala"] = float(sig.logit_scale.exp().float().cpu())
                 res["sesgo"] = float(sig.logit_bias.float().cpu())

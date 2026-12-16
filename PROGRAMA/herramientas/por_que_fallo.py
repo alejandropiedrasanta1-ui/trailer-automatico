@@ -48,7 +48,9 @@ _LINEA = re.compile(r"\|\s*([\w.]+)\s*\|\s*(\w+)\s*\|\s*(\d{4}-\d\d-\d\d \d\d:\d
 
 def _lineas_programa():
     """[(hora, [líneas renderizadas en orden])] de «Renderizando N timelines: A, B» del registro del programa."""
-    base = os.environ.get("TRAILER_DATOS") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "TrailerAutomatico")
+    base = os.environ.get("TRAILER_DATOS") or (
+        os.path.expanduser("~/Library/Application Support/TrailerAutomatico") if sys.platform == "darwin"   # (4-dic) Mac
+        else os.path.join(os.environ.get("LOCALAPPDATA", ""), "TrailerAutomatico"))
     ruta = os.path.join(base, "registro", "registro.log")
     out = []
     try:

@@ -68,7 +68,8 @@ def activo():
         return False
     try:
         import motor
-        return motor.leer_estado().get("ambiente", True) is not False
+        # (3-dic, la persona: «las tomas de b-roll no deben tener audio, todo sin audio»): apagado de fábrica
+        return motor.leer_estado().get("ambiente", False) is True
     except Exception:
         return True
 
@@ -89,7 +90,14 @@ def fuerza(item, ini_s, dur_s, con_habla=False):
         return habla * 0.9, "habla"
     if mejor > 0 and _charla(item, ini_s, dur_s, mejor):
         return 0.0, ""                           # (2-dic, «no pongas conversaciones sin sentido») platican encima
+    # (2-dic, REGLA de la persona: «solo voz si alguien está dando una prédica, no conversaciones») con alguien hablando
+    # claro en el tramo, el sonido real no va (antes solo si la charla tapaba al aplauso)
+    if habla >= HABLA_SIN_AMBIENTE and not con_habla:
+        return 0.0, ""
     return (0.0, "") if habla > 0.8 and mejor < 0.7 else (mejor, que)
+
+
+HABLA_SIN_AMBIENTE = 0.5
 
 
 def poner(tl, mp, pool, puestos, fps, log=print, evitar=(), con_habla=False):
@@ -131,6 +139,11 @@ def poner(tl, mp, pool, puestos, fps, log=print, evitar=(), con_habla=False):
     tope = max(4, int(total_s / (8.0 if total_s <= 200 else (12.0 if con_habla else 20.0))))
     tl.SetTrackLock("audio", pista, False)
     hechos, ocupado = [], []
+    try:                                         # (mejoras 2003 y 2004) el canal vivo a los dos lados
+        import canales_audio
+    except Exception:
+        canales_audio = None
+    arreglos = {}
     for f, que, p, it in sorted(cand, key=lambda c: -c[0]):
         if len(hechos) >= tope:
             break
@@ -150,6 +163,8 @@ def poner(tl, mp, pool, puestos, fps, log=print, evitar=(), con_habla=False):
             if not nuevo:
                 continue
             nuevo[0].SetProperty("AudioVolume", VOLUMEN_HABLA_DB if que == "habla" else VOLUMEN_DB)
+            if canales_audio is not None:
+                canales_audio.arreglar(nuevo[0], p["item"], arreglos)
             fund = int(min(8, (b - a) // 3))
             nuevo[0].SetFades({"FadeIn": fund, "FadeOut": fund})
         except Exception:
@@ -160,6 +175,8 @@ def poner(tl, mp, pool, puestos, fps, log=print, evitar=(), con_habla=False):
             ULTIMOS["habla"].append((a, b))
     if not hechos:
         log("  ambiente real: %d planos con emoción, pero DaVinci no dejó poner ninguno en «%s»." % (len(cand), PISTA))
+    if arreglos:
+        log("  ambiente real: " + canales_audio.texto(arreglos))
     if hechos:
         cuenta = {}
         for que, _ in hechos:

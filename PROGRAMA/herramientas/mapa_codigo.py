@@ -4,6 +4,7 @@ mapa_codigo.py - Consultar el codigo POR TEMA sin leer archivos enteros (para ah
 
   mapa [palabras]     temas que encajan (compacto); mapa id=<tema> da el detalle: lo VIGENTE (lo que vale hoy, 2-dic),
                       archivos, simbolos por archivo con su linea, temas conectados y el TITULO de las 10 notas mas nuevas
+  mapa id=<tema> vigente [N ...|palabras]   la(s) regla(s) vigente(s) ENTERA(S) (en «mapa id» salen cortas)
   mapa id=<tema> nota 3 [7 ...]   esa(s) nota(s) entera(s)  ·  notas: todas  ·  buscar <palabras>: las que las dicen
                       ·  historia: los titulos de las notas viejas
   conexiones [modulo|tema]   que modulos usa y quien lo usa (sacado del codigo) y sus temas; sin nada, los centrales
@@ -12,6 +13,8 @@ mapa_codigo.py - Consultar el codigo POR TEMA sin leer archivos enteros (para ah
   modulo <archivo>    que es un archivo: su descripcion y sus funciones/clases con linea
   llamadas <nombre>   quien usa esa funcion/clase (archivo:linea: codigo)
   generar             reescribe el mapa de temas de CLAUDE.md desde docs/mapa.json y avisa de simbolos que ya no existen
+  anotar <tema> vigente|nota <texto|@archivo>   escribe en el mapa y regenera (sin scripts): vigente <N> <texto> la
+                      cambia · quitar <N …> · simbolos a.b c.d · en un @archivo, «---» separa varias entradas
 
 Uso:  python PROGRAMA/herramientas/mapa_codigo.py mapa color   |   mapa id=color buscar guardian   |   conexiones vertical
       |   simbolo cdl_para   |   donde texto   |   llamadas armar_todo
@@ -234,7 +237,9 @@ def _simbolos_por_archivo(t):
         r = [x for x in r if x[2] in mios] or r        # con el mismo nombre en varios archivos: el del tema
         ruta = r[0][2].replace("PROGRAMA/", "", 1)
         por.setdefault(ruta, []).append("%s %d" % (r[0][0], r[0][3]))
-    filas = ["  %s: %s" % (ruta, ", ".join(xs)) for ruta, xs in por.items()]
+    filas = ["  %s: %s%s" % (ruta, ", ".join(xs[:SIMBOLOS_POR_ARCHIVO]),
+                             " (+%d: «modulo %s»)" % (len(xs) - SIMBOLOS_POR_ARCHIVO, ruta.split("/")[-1])
+                             if len(xs) > SIMBOLOS_POR_ARCHIVO else "") for ruta, xs in por.items()]
     if faltan:
         filas.append("  (NO ENCONTRADOS: %s)" % ", ".join(faltan))
     return filas
@@ -250,7 +255,16 @@ def _relacionados(t, temas, n=6):
 NOTAS_RECIENTES = 10               # (2-dic) «mapa id=» lista solo las ultimas; las viejas con «historia»
 
 
-def mapa(*palabras, id=None, notas=None, buscar=None, historia=False):
+VIGENTE_CORTO = 230               # caracteres de cada regla vigente en «mapa id=X»
+SIMBOLOS_POR_ARCHIVO = 14          # los demas: «modulo <archivo>»
+
+
+def _corta(v):
+    v = " ".join(v.split())
+    return v if len(v) <= VIGENTE_CORTO else v[:VIGENTE_CORTO].rsplit(" ", 1)[0] + " …"
+
+
+def mapa(*palabras, id=None, notas=None, buscar=None, historia=False, vigente=None):
     """(1.9.2, la persona: «crea el mapa para ahorrar tokens sin que se relea todo, mejora las conexiones») «mapa
     id=<tema>» da el resumen, los archivos, los simbolos por archivo, los temas conectados y SOLO el titulo de cada
     nota numerada (antes imprimia las notas enteras: «tiempos» eran ~6.800 tokens). notas = [numeros] o "todas" la(s)
@@ -274,9 +288,18 @@ def mapa(*palabras, id=None, notas=None, buscar=None, historia=False):
             viejas = todas[:max(0, len(todas) - NOTAS_RECIENTES)]
             return "\n".join("  %d. %s" % (i, _titulo(n)) for i, n in enumerate(viejas, 1)) or "No hay notas viejas."
         filas = ["## %s — %s" % (t["id"], t["resumen"])]
+        if vigente is not None:                  # (2-dic) la(s) regla(s) vigente(s) ENTERA(S): por numero o palabra
+            vs = list(enumerate(t.get("vigente") or [], 1))
+            nums = [int(x) for x in vigente if x.isdigit()]
+            pal = [_norm(x) for x in vigente if not x.isdigit()]
+            vs = [(i, v) for i, v in vs if (not nums or i in nums) and all(w in _norm(v) for w in pal)]
+            return "\n".join("%d. %s" % x for x in vs) or "Ninguna regla vigente de «%s» con eso." % id
         if t.get("vigente"):                     # (2-dic) lo que vale HOY, primero: casi siempre basta con esto
-            filas.append("VIGENTE:")
-            filas += ["  - %s" % v for v in t["vigente"]]
+            # (2-dic, la persona: «ahorra tokens y mejora todo para no gastar tokens o relectura») CORTA: cada regla en
+            # una linea (su titulo en negrita y el comienzo); entera con «mapa id=X vigente N» o «vigente <palabras>».
+            # «armado» pasaba de 12 mil caracteres a ~3 mil.
+            filas.append("VIGENTE (corto; entera: «mapa id=%s vigente N» o «vigente <palabras>»):" % t["id"])
+            filas += ["  %d. %s" % (i, _corta(v)) for i, v in enumerate(t["vigente"], 1)]
         filas.append("archivos: " + ", ".join(a.replace("PROGRAMA/", "", 1) for a in t["archivos"]))
         filas += _simbolos_por_archivo(t)
         rel = _relacionados(t, temas)
@@ -323,6 +346,75 @@ def generar():
     return "Mapa de CLAUDE.md: %d temas.%s" % (len(temas), ("\nAVISOS:\n" + "\n".join(avisos)) if avisos else " Todo existe.")
 
 
+def _textos_de(trozos):
+    """El texto de una orden «anotar»: las palabras tal cual o, si es @archivo (UTF-8), su contenido; en un archivo,
+    una línea «---» separa varias entradas (así van varias notas de una vez, con acentos y comillas sin pelear con
+    la consola)."""
+    if len(trozos) == 1 and trozos[0].startswith("@"):
+        crudo = Path(trozos[0][1:]).read_text(encoding="utf-8-sig")
+        return [" ".join(p.split()) for p in re.split(r"(?m)^\s*---\s*$", crudo) if p.strip()]
+    return [" ".join(" ".join(trozos).split())] if trozos else []
+
+
+def anotar(tema, que, *resto):
+    """(9-dic, la persona: «actualiza y ahorra tokens para el mapa y no relea el proyecto») Escribe en docs/mapa.json
+    sin hacer un script cada vez, respetando su formato, y regenera CLAUDE.md:
+      anotar <tema> vigente <texto|@archivo>        regla nueva        ·  anotar <tema> vigente <N> <texto|@archivo>  la cambia
+      anotar <tema> nota <texto|@archivo>           nota nueva (lo primero que dice es su título)
+      anotar <tema> quitar <N> [N ...]              quita esas reglas vigentes (un pendiente que se cerró)
+      anotar <tema> simbolos a.b c.d …              símbolos nuevos del tema (modulo.nombre)
+      anotar <tema> resumen <texto>                 la línea del tema en el mapa de CLAUDE.md"""
+    crudo = MAPA.read_bytes().decode("utf-8")
+    salto = "\r\n" if "\r\n" in crudo else "\n"
+    final = salto if crudo.endswith("\n") else ""
+    temas = json.loads(crudo)
+    t = next((x for x in temas if x["id"] == tema), None)
+    if t is None:
+        return "No hay tema «%s». Temas: %s" % (tema, ", ".join(x["id"] for x in temas))
+    resto = list(resto)
+    if que == "vigente":
+        n = int(resto.pop(0)) if resto and resto[0].isdigit() else None
+        textos = _textos_de(resto)
+        if not textos:
+            return "Falta el texto."
+        if n is not None:
+            if not 1 <= n <= len(t["vigente"]):
+                return "%s tiene %d reglas vigentes." % (tema, len(t["vigente"]))
+            t["vigente"][n - 1] = textos[0]
+            hecho = "regla %d cambiada" % n
+        else:
+            t.setdefault("vigente", []).extend(textos)
+            hecho = "%d regla(s) nueva(s) (la última es la %d)" % (len(textos), len(t["vigente"]))
+    elif que == "nota":
+        textos = _textos_de(resto)
+        if not textos:
+            return "Falta el texto."
+        t.setdefault("notas", []).extend(textos)
+        hecho = "%d nota(s) nueva(s)" % len(textos)
+    elif que == "quitar":
+        nums = sorted({int(x) for x in resto if x.isdigit()}, reverse=True)
+        if not nums or nums[0] > len(t["vigente"]):
+            return "%s tiene %d reglas vigentes." % (tema, len(t["vigente"]))
+        for n in nums:
+            del t["vigente"][n - 1]
+        hecho = "%d regla(s) quitada(s)" % len(nums)
+    elif que == "resumen":                           # la línea del tema en CLAUDE.md
+        textos = _textos_de(resto)
+        if not textos:
+            return "Falta el texto."
+        t["resumen"] = textos[0]
+        hecho = "resumen cambiado"
+    elif que == "simbolos":
+        nuevos = [s for s in resto if s not in t.setdefault("simbolos", [])]
+        t["simbolos"].extend(nuevos)
+        hecho = "%d símbolo(s) nuevo(s)" % len(nuevos)
+    else:
+        return anotar.__doc__
+    with open(MAPA, "w", encoding="utf-8", newline="") as f:
+        f.write(json.dumps(temas, ensure_ascii=False, indent=1).replace("\n", salto) + final)
+    return "%s: %s. %s" % (tema, hecho, generar())
+
+
 def main(args):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -333,8 +425,10 @@ def main(args):
     if orden == "mapa":
         ids = [a[3:] for a in resto if a.startswith("id=")]
         otras = [a for a in resto if not a.startswith("id=")]
-        if ids and otras and otras[0] in ("nota", "notas", "buscar", "historia"):
-            if otras[0] == "historia":
+        if ids and otras and otras[0] in ("nota", "notas", "buscar", "historia", "vigente"):
+            if otras[0] == "vigente":
+                print(mapa(id=ids[0], vigente=otras[1:]))
+            elif otras[0] == "historia":
                 print(mapa(id=ids[0], historia=True))
             elif otras[0] == "buscar":
                 print(mapa(id=ids[0], buscar=otras[1:]))
@@ -356,6 +450,8 @@ def main(args):
         print(llamadas(resto[0]))
     elif orden == "generar":
         print(generar())
+    elif orden == "anotar":
+        print(anotar(*resto) if len(resto) >= 2 else anotar.__doc__)
     else:
         print(__doc__)
 

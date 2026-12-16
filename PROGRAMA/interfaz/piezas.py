@@ -105,6 +105,9 @@ def reloj_a_la_vista(cls):
 
     def showEvent(self, e):
         mostrar(self, e)
+        f = getattr(self, "_al_mostrarse", None)       # (15-dic) la pieza pone su reloj a punto antes de arrancarlo
+        if f is not None:
+            f()
         r = getattr(self, "_reloj", None)
         if r is not None and not r.isActive():
             r.start()
@@ -170,6 +173,12 @@ def _dibujar(p, tipo, col, s, grosor=None):
             L((x0, y0), (x1, y1))
         for cx, cy in ((0.20, 0.27), (0.80, 0.27), (0.20, 0.73), (0.80, 0.73)):
             O(cx, cy, 0.16, 0.055)
+    elif tipo == "calendario":                   # (3-dic) la fecha del evento
+        R(0.10, 0.18, 0.80, 0.70, 0.10)
+        L((0.10, 0.38), (0.90, 0.38))
+        L((0.32, 0.10), (0.32, 0.26))
+        L((0.68, 0.10), (0.68, 0.26))
+        relleno = [(0.32, 0.56, 0.05), (0.50, 0.56, 0.05), (0.68, 0.56, 0.05), (0.32, 0.72, 0.05), (0.50, 0.72, 0.05)]
     elif tipo == "reloj":
         O(0.5, 0.5, 0.40)
         L((0.5, 0.26), (0.5, 0.5), (0.67, 0.62))
@@ -183,6 +192,10 @@ def _dibujar(p, tipo, col, s, grosor=None):
         O(0.5, 0.5, 0.42)
         L((0.5, 0.46), (0.5, 0.71))
         relleno = [(0.5, 0.31, 0.05)]
+    elif tipo == "atencion":                    # (15-dic, mejora 1047) el «info» al revés: «!» en su círculo
+        O(0.5, 0.5, 0.42)
+        L((0.5, 0.29), (0.5, 0.55))
+        relleno = [(0.5, 0.70, 0.05)]
     elif tipo == "chip":
         R(0.24, 0.24, 0.52, 0.52, 0.10)
         for t in (0.37, 0.5, 0.63):
@@ -350,10 +363,62 @@ _ICONOS = {}                         # (tipo, color, lado, grosor) -> QPixmap ya
 SOLO_DIBUJADOS = {"check_lleno", "punto"}
 
 
+# (15-dic, mejora 2203, la persona: «sigue puliendo»; VISTO en Ajustes: el engrane salía en «Programa», «API · MCP» y
+# «English», el disco en «Caché» y «Caché de render», el brillo en «Nitidez» y «Rescatar movidas», y el de «Entregar en
+# 4K» era el cuadrado de maximizar: parecía una casilla vacía) Iconos que faltaban, dibujados con la MISMA regla que los
+# de Lucide (rejilla de 24, línea de 2, puntas y uniones redondas) y convertidos en máscara de 256 px como ellos: salen
+# teñidos y con el mismo degradado. Figuras: ("r", x, y, w, h, radio) · ("l", puntos…) · ("p", puntos…) cerrada ·
+# ("c", cx, cy, r) · ("e", cx, cy, rx, ry).
+_FINOS = {
+    # una pantalla 16:9 con «4K» trazado dentro
+    "pantalla4k": [("r", 2, 4, 20, 16, 2.5), ("l", (9.6, 16), (9.6, 8), (5.6, 13.2), (11, 13.2)),
+                   ("l", (14, 8), (14, 16)), ("l", (18.6, 8), (14.2, 12.3)), ("l", (15.6, 11), (18.6, 16))],
+    "codigo": [("l", (16, 18), (22, 12), (16, 6)), ("l", (8, 6), (2, 12), (8, 18))],           # < / > de «code»
+    "idioma": [("c", 12, 12, 10), ("e", 12, 12, 4.2, 10), ("l", (2, 12), (22, 12))],         # el globo terráqueo
+    "avance": [("p", (13, 19), (22, 12), (13, 5)), ("p", (2, 19), (11, 12), (2, 5))],         # adelantar: fluido
+    "movida": [("c", 16, 12, 5), ("l", (4, 8.5), (8.5, 8.5)), ("l", (2.5, 12), (8.5, 12)),   # algo que se mueve
+               ("l", (4, 15.5), (8.5, 15.5))],
+    "celular": [("r", 5, 2, 14, 20, 2.5), ("l", (11, 18), (13, 18))],
+}
+
+
+def _mascara_fina(tipo):
+    figuras = _FINOS.get(tipo)
+    if figuras is None:
+        return None
+    T = 256
+    k = T / 24.0
+    img = QImage(T, T, QImage.Format_ARGB32_Premultiplied)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(255, 255, 255), 2 * k, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(Qt.NoBrush)
+    for f in figuras:
+        c = QPainterPath()
+        if f[0] == "r":
+            c.addRoundedRect(QRectF(f[1] * k, f[2] * k, f[3] * k, f[4] * k), f[5] * k, f[5] * k)
+        elif f[0] == "c":
+            c.addEllipse(QPointF(f[1] * k, f[2] * k), f[3] * k, f[3] * k)
+        elif f[0] == "e":
+            c.addEllipse(QPointF(f[1] * k, f[2] * k), f[3] * k, f[4] * k)
+        else:
+            c.moveTo(f[1][0] * k, f[1][1] * k)
+            for x, y in f[2:]:
+                c.lineTo(x * k, y * k)
+            if f[0] == "p":
+                c.closeSubpath()
+        p.drawPath(c)
+    p.end()
+    return img
+
+
 def _mascara(tipo):
     if tipo not in _MASCARAS:
         img = None
-        if tipo not in SOLO_DIBUJADOS:
+        if tipo in _FINOS:
+            img = _mascara_fina(tipo)
+        elif tipo not in SOLO_DIBUJADOS:
             try:
                 import rutas
                 archivo = {"globo": "fiesta"}.get(tipo, tipo)
@@ -678,6 +743,7 @@ class BotonIcono(QPushButton):
         self.tipo, self.rojo = tipo, rojo
         self.setObjectName("cerrar" if rojo else "ctrl")
         self.setToolTip(ayuda)
+        self.setAccessibleName(ayuda)      # (15-dic, mejora 1148) sin texto, el Narrador solo decía «botón»
         self.setCursor(Qt.PointingHandCursor)
         self._punto, self._onda, self._anim = 0.0, -1.0, None
         self.reescalar()
@@ -800,6 +866,59 @@ def brillo_fase():
     return time.monotonic() % BRILLO_CICLO
 
 
+def quieto():
+    """(15-dic, mejora 1166) «Menos movimiento» (Ajustes, Windows o TRAILER_QUIETO), también para las piezas de widgets:
+    hasta ahora solo lo miraba el QML y la gota de las pestañas, el fundido de páginas y las luces seguían animando."""
+    try:
+        import barra_qml
+        return bool(barra_qml.movimiento_reducido())
+    except Exception:
+        return False
+
+
+def _mejora(n):
+    """El interruptor de una mejora (nucleo/mejoras.py); si no se puede leer, la mejora va encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _color_velo(a=1.0):
+    """(15-dic, mejora 1128) El velo de los popups de widgets, del negro neutro de hoy (el mismo de Popup.qml: negro al
+    62 %); antes era el verdoso de la época vieja, (2, 10, 12) al 65 %."""
+    if _mejora(1128):
+        return QColor(0, 0, 0, int(158 * a))
+    return QColor(2, 10, 12, int(165 * a))
+
+
+def ms_hasta_luz(desde, hasta):
+    """(15-dic, mejora 1191, MEDIDO con medir_fluidez.py y TRAILER_MEDIR_DESPERTARES=1: Titulo y los dos Adorno
+    despertaban la ventana 185 veces por segundo en el Inicio, aunque solo pintan mientras pasa la luz, 2,2 s de cada 6)
+    Cada cuánto debe saltar el reloj de una pieza con luz: dentro de su tramo [desde, hasta] de brillo_fase(), a
+    CUADRO_MS como siempre; fuera, duerme hasta poco antes de que vuelva la luz (el reloj grueso de Qt puede llegar un
+    5 % tarde: despierta al 94 % de la espera y se vuelve a calcular). None con «menos movimiento»: la luz no pasa."""
+    if quieto():
+        return None
+    f = brillo_fase()
+    if desde <= f <= hasta:
+        return CUADRO_MS
+    return max(CUADRO_MS, int(((desde - f) % BRILLO_CICLO) * 940) - 50)
+
+
+def poner_reloj(pieza, ms):
+    """El reloj de la pieza (_reloj) a ms, o parado con None; corre solo si la pieza se ve (reloj_a_la_vista)."""
+    r = pieza._reloj
+    if ms is None:
+        r.stop()
+        return
+    if r.interval() != ms:
+        r.setInterval(ms)                    # (si corría, Qt lo vuelve a arrancar con el intervalo nuevo)
+    if not r.isActive() and pieza.isVisible():
+        r.start()
+
+
 def _suave(t):
     t = max(0.0, min(1.0, t))
     return t * t * (3 - 2 * t)
@@ -818,9 +937,9 @@ class Titulo(QWidget):
         self._texto, self._partes = "", [("", False)]
         self._pintado_luz = False
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        self.setText(texto)
         self._reloj = QTimer(self, interval=CUADRO_MS)
         self._reloj.timeout.connect(self._tic)
+        self.setText(texto)
 
     def text(self):
         return self._texto
@@ -831,18 +950,33 @@ class Titulo(QWidget):
         self._partes = [(m.group(1), False), (m.group(2), True), (m.group(3), False)] if m else [(self._texto, False)]
         self.updateGeometry()
         self.update()
+        self._ajustar_reloj()
 
     def _puntos(self):
         return len(self._partes) == 1 and self._texto.endswith("…")
+
+    def _ajustar_reloj(self):
+        """(15-dic, mejora 1191) Los puntos de «Trabajando…» laten siempre (informan); la luz del oro solo despierta
+        al reloj mientras pasa (ms_hasta_luz); sin oro ni puntos, nada que animar."""
+        if self._puntos():
+            poner_reloj(self, CUADRO_MS)
+        elif any(oro for _, oro in self._partes):
+            poner_reloj(self, ms_hasta_luz(*self.LUZ))
+        else:
+            poner_reloj(self, None)
+
+    def _al_mostrarse(self):
+        self._reloj.setInterval(CUADRO_MS)          # el primer salto vuelve a calcular cuánto dormir
 
     def _tic(self):
         if not self.isVisible() or self.window().isMinimized():
             return
         f = brillo_fase()
-        luz = self.LUZ[0] <= f <= self.LUZ[1] and any(oro for _, oro in self._partes)
+        luz = self.LUZ[0] <= f <= self.LUZ[1] and any(oro for _, oro in self._partes) and not quieto()
         if luz or self._pintado_luz or self._puntos():
             self._pintado_luz = luz
             self.update()
+        self._ajustar_reloj()
 
     def _fuente(self):
         f = QFont(self.font())
@@ -887,7 +1021,11 @@ class Titulo(QWidget):
                 g.setColorAt(1.0, QColor("#B98935"))
                 p.fillPath(camino, g)
                 u = (fase - self.LUZ[0]) / (self.LUZ[1] - self.LUZ[0])
-                if 0.0 < u < 1.0:                    # la luz que cruza el oro, en diagonal
+                if 0.0 < u < 1.0 and not quieto() and _mejora(1030):
+                    # (15-dic, mejora 1030, la persona: «no me gusta ese barrido de luz») el oro RESPIRA en su sitio: se
+                    # aclara parejo y vuelve (sin nada que lo cruce)
+                    p.fillPath(camino, QColor(255, 244, 214, int(105 * math.sin(math.pi * _suave(u)))))
+                elif 0.0 < u < 1.0 and not quieto():   # la luz que cruza el oro, en diagonal
                     u = _suave(u)
                     bw = caja.height() * 0.55
                     xc = caja.left() - bw + (caja.width() + 2 * bw) * u
@@ -929,14 +1067,18 @@ class Adorno(QWidget):
     def reescalar(self):
         self.setFixedSize(px(270), px(20) + px(24))
 
+    def _al_mostrarse(self):
+        self._reloj.setInterval(CUADRO_MS)          # (mejora 1191) el primer salto vuelve a calcular cuánto dormir
+
     def _tic(self):
         if not self.isVisible() or self.window().isMinimized():
             return
         f = brillo_fase()
-        luz = self.ventana[0] <= f <= self.ventana[1]
+        luz = self.ventana[0] <= f <= self.ventana[1] and not quieto()
         if luz or self._pintado_luz:
             self._pintado_luz = luz
             self.update()
+        poner_reloj(self, ms_hasta_luz(*self.ventana))   # (15-dic, mejora 1191) fuera de su luz, duerme
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -962,9 +1104,19 @@ class Adorno(QWidget):
         rombo.closeSubpath()
         p.drawPath(rombo)
         u = (brillo_fase() - self.ventana[0]) / (self.ventana[1] - self.ventana[0])
-        if not 0.0 < u < 1.0:
+        if not 0.0 < u < 1.0 or quieto():
             return
         p.setCompositionMode(QPainter.CompositionMode_Plus)
+        if _mejora(1030):
+            # (15-dic, mejora 1030) sin luz que corra por la línea: el rombo se enciende suave en su sitio y se apaga
+            k = math.sin(math.pi * _suave(u))
+            halo = QRadialGradient(QPointF(x, y), px(22))
+            halo.setColorAt(0.0, QColor(255, 236, 190, int(200 * k)))
+            halo.setColorAt(0.35, QColor(240, 190, 90, int(90 * k)))
+            halo.setColorAt(1.0, QColor(240, 190, 90, 0))
+            p.setBrush(halo)
+            p.drawEllipse(QPointF(x, y), px(22), px(22))
+            return
         lx = w * u                                       # la luz que corre por la linea
         luz = QRadialGradient(QPointF(lx, y), px(26))
         luz.setColorAt(0.0, QColor(255, 236, 190, 230))
@@ -1084,6 +1236,48 @@ def tapar_quick(ventana):
     return out
 
 
+def pausar_debajo(ventana):
+    """(7-dic, VISTO en el registro de la persona: 9 trabones de 1-3 s con el aviso «El armado quedó a medias» abierto
+    horas) Un aviso QML tapa TODA la ventana con su foto fija: lo animado de abajo (los relojes a 60 c/s de cada pieza y
+    los videos del astrolabio y del cielo) no se ve, y seguia pintando y decodificando. Se detiene y vuelve igual al
+    cerrarlo (las animaciones van por tiempo con el paso acotado: no saltan). Devuelve lo detenido (para seguir_debajo)."""
+    relojes, pelis = [], []
+    if ventana is None:
+        return relojes, pelis
+    try:
+        hijos = ventana.findChildren(QWidget)
+    except RuntimeError:
+        return relojes, pelis
+    for w in hijos:
+        r = getattr(w, "_reloj", None)
+        if isinstance(r, QTimer) and r.isActive():
+            r.stop()
+            relojes.append(r)
+        p = getattr(w, "_peli", None)
+        if p is not None and hasattr(p, "pausar") and hasattr(p, "en_pausa"):
+            try:
+                if not p.en_pausa():
+                    p.pausar(True)
+                    pelis.append(p)
+            except Exception:
+                pass
+    return relojes, pelis
+
+
+def seguir_debajo(detenido):
+    relojes, pelis = detenido or ([], [])
+    for r in relojes:
+        try:
+            r.start()
+        except RuntimeError:                            # ya borrado
+            pass
+    for p in pelis:
+        try:
+            p.pausar(False)
+        except Exception:
+            pass
+
+
 def destapar_quick(escondidas):
     for q in escondidas or []:
         try:
@@ -1112,7 +1306,7 @@ class Popup(QWidget):
                                 Qt.SmoothTransformation)
             fondo = chica.scaled(foto.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
             p = QPainter(fondo)                     # (1.9.0) el velo oscuro ya puesto (antes, en cada cuadro)
-            p.fillRect(fondo.rect(), QColor(2, 10, 12, 165))
+            p.fillRect(fondo.rect(), _color_velo())
             p.end()
             self._foto, self._fondo = foto, fondo
             # (1.9.0, medido: abierto se repintaba 70-116 veces por segundo con todo lo de abajo) pinta su rectangulo
@@ -1327,7 +1521,7 @@ class Popup(QWidget):
             p.drawPixmap(QRectF(r), self._fondo, fuente)
             p.setOpacity(1.0)
         else:
-            p.fillRect(r, QColor(2, 10, 12, int(165 * a)))
+            p.fillRect(r, _color_velo(a))
         g = QRectF(self.tarjeta.geometry()).translated(0, self._dy())
         # el resplandor dorado alrededor de la tarjeta, que respira. Lo de dentro de la tarjeta lo tapa ella: el aro
         # del emblema y los botones (60 por segundo) no lo vuelven a dibujar (6 trazos gruesos: ~1,7 ms)
@@ -1358,12 +1552,32 @@ def preguntar(ventana, titulo, texto="", botones=("Entendido",), tipo="info", pr
             return qml.preguntar(titulo, texto, botones, tipo, primario, escape)[0]
         finally:
             ventana.popup_abierto = None
+    foco = foco_antes()
     pop = Popup(ventana, titulo, texto, list(botones), tipo, primario, escape, contenido, compacto, lleno)
     ventana.popup_abierto = pop                     # las pruebas lo encuentran aqui (pop.botones[i].click())
     try:
         return pop.esperar()
     finally:
         ventana.popup_abierto = None
+        foco_volver(foco)
+
+
+def foco_antes():
+    """(15-dic, mejora 1151) El control que tenía el foco del teclado antes de abrir un popup (o None)."""
+    try:
+        from PySide6.QtWidgets import QApplication
+        return QApplication.focusWidget()
+    except Exception:
+        return None
+
+
+def foco_volver(w):
+    """Al cerrar el popup, el foco vuelve a ese control (antes quedaba en la ventana y Tab empezaba de cero)."""
+    try:
+        if w is not None and w.isVisible() and w.isEnabled():
+            w.setFocus(Qt.OtherFocusReason)
+    except RuntimeError:                            # ya borrado
+        pass
 
 
 class Sala(QWidget):
@@ -1377,7 +1591,10 @@ class Sala(QWidget):
     solo repinta al pasar el raton por la ficha «+»."""
     empezar = Signal()                         # (ya no se emite: «Empezar» esta en la barra)
     agregar = Signal()
+    quitar = Signal(str)                       # (8-dic, mejora 64) la «×» de una ficha: esa carpeta sale del evento
+    contado = Signal()                         # (15-dic, mejora 1035) terminó (o se rindió) una cuenta
     MAX = 4                                    # fichas a la vista; las demas se cuentan en «+N más»
+    CONTAR_TOPE_S = 15.0                       # (mejora 1035) más que esto contando y «Empezar» ya no espera
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1387,12 +1604,67 @@ class Sala(QWidget):
         self._cajas = []                       # [(QRectF, clase, i)]  clase: «ficha» | «resto» | «mas»
         self._mas = QRectF()
         self._encima = self._apretado = False
+        self._sobre = -1                       # (mejora 64) la ficha bajo el raton (enseña su «×»)
+        self._sobre_x = self._apretado_x = False
+        self._fx = 0.0                         # el fundido de la «×»: 0 -> 1 en 160 ms
         self._f = 1.0                          # la entrada: 0 -> 1
         self.setMouseTracking(True)
         self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=520,
                                        easingCurve=QEasingCurve(QEasingCurve.Linear))
         self._anim.valueChanged.connect(self._paso)
+        self._anim_x = QVariantAnimation(self, duration=160, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        self._anim_x.valueChanged.connect(self._paso_x)
+        self._anim_c = None                    # (mejora 1052) la cuenta que sube: 0 -> 1 en 450 ms
+        self._fc = 1.0
+        self._subiendo = set()                 # las rutas cuya cuenta esta subiendo
+        self._hilos_c = 0                      # (mejora 1035) cuentas en marcha
+        self._contando_desde = 0.0
         self.reescalar()
+
+    def poner_origen(self, punto):
+        """(15-dic, mejora 1061) Donde se soltó (en coordenadas de la sala): las fichas NUEVAS de la próxima entrada
+        salen de ahí, la más cercana primero (60 ms entre una y otra), en vez de subir todas desde abajo. Vale 10 s."""
+        self._origen = (QPointF(punto), time.time())
+
+    def contando(self):
+        """(15-dic, mejora 1035) ¿Falta alguna cuenta? «Empezar» espera (con su arco) para no armar una carpeta vacía;
+        con un tope de CONTAR_TOPE_S por si una carpeta de red tarda: entonces ya no espera."""
+        return self._hilos_c > 0 and time.time() - self._contando_desde < self.CONTAR_TOPE_S
+
+    def _paso_c(self, v):
+        self._fc = float(v)
+        for r, clase, i in self._cajas:
+            if clase == "ficha" and i < len(self._rutas) and self._rutas[i] in self._subiendo:
+                self.update(r.adjusted(-2, -2, 2, px(14)).toAlignedRect())
+
+    def _paso_x(self, v):
+        self._fx = float(v)
+        if 0 <= self._sobre < len(self._cajas):
+            self.update(self._cajas[self._sobre][0].adjusted(-4, -4, 4, px(16)).toAlignedRect())
+        else:
+            self.update()
+
+    def _rect_x(self, r):
+        lado = px(30)
+        return QRectF(r.right() - px(22) - lado, r.top() + px(22), lado, lado)
+
+    def _ficha_en(self, pos):
+        for r, clase, i in self._cajas:
+            if clase == "ficha" and r.contains(pos):
+                return i, r
+        return -1, None
+
+    def _mostrar_x(self, i):
+        if i == self._sobre:
+            return
+        self._sobre = i
+        self._anim_x.stop()
+        self._anim_x.setStartValue(0.0)
+        self._anim_x.setEndValue(1.0)
+        self._fx = 0.0
+        if i >= 0:
+            self._anim_x.start()
+        self.update()
 
     def reescalar(self):
         self.setFixedHeight(px(176))
@@ -1406,8 +1678,15 @@ class Sala(QWidget):
         if nombres != self.carpetas:
             self.carpetas, self._rutas = nombres, rutas_c
             self._medir()
-            if nombres:
+            if nombres and quieto():                # (15-dic, mejora 1166) «menos movimiento»: ya en su sitio
+                self._anim.stop()
+                self._f = 1.0
+                self.update()
+            elif nombres:
                 self._f = 0.0
+                o = getattr(self, "_origen", None)        # (mejora 1061) de donde se soltó, si fue hace poco
+                self._desde = o[0] if (o and time.time() - o[1] < 10.0 and _mejora(1061)) else None
+                self._origen = None
                 self._anim.stop()
                 self._anim.start()
         self.setVisible(bool(nombres))
@@ -1418,6 +1697,9 @@ class Sala(QWidget):
         """Cuanto trae cada carpeta (fotos JPG, videos y dron, como analizar_material.tipo_de_archivo), en un hilo."""
         for r in rutas_c:
             self._cuentas[r] = None
+        self._hilos_c += 1
+        self._contando_desde = time.time()
+        QTimer.singleShot(int(self.CONTAR_TOPE_S * 1000) + 100, self.contado.emit)   # el tope también avisa
 
         def trabajo():
             import analizar_material
@@ -1433,8 +1715,22 @@ class Sala(QWidget):
             return res
 
         def listo(res, error):
+            self._hilos_c = max(0, self._hilos_c - 1)
+            QTimer.singleShot(0, self.contado.emit)          # (mejora 1035) después de poner las cuentas
             if res:
                 self._cuentas.update(res)
+                # (15-dic, mejora 1052) la cuenta SUBE de 0 a lo que trae (450 ms) en vez de saltar desde «…»; solo
+                # repinta esa ficha. Con «menos movimiento», ya el numero
+                if _mejora(1052) and not quieto() and self.isVisible():
+                    self._subiendo = set(res)
+                    self._fc = 0.0
+                    if self._anim_c is None:
+                        self._anim_c = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=450,
+                                                         easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+                        self._anim_c.valueChanged.connect(self._paso_c)
+                        self._anim_c.finished.connect(lambda: self._subiendo.clear())
+                    self._anim_c.stop()
+                    self._anim_c.start()
                 self.update()
 
         import qt_kit
@@ -1473,7 +1769,8 @@ class Sala(QWidget):
         self._f = float(v)
         self.update()
 
-    def _cuenta_texto(self, ruta):
+    def _cuenta_texto(self, ruta, f=1.0):
+        """f < 1 (mejora 1052): los numeros van por esa fraccion (la palabra, ya la del final: «fotos», no «foto»)."""
         c = self._cuentas.get(ruta)
         if c is None:
             return "…", "carpeta"
@@ -1481,33 +1778,50 @@ class Sala(QWidget):
         if not partes:
             return "Nada que sirva", "carpeta"
         nombres = {"foto": ("foto", "fotos"), "video": ("video", "videos"), "dron": ("dron", "dron")}
-        txt = " · ".join("%d %s" % (n, nombres[t][0 if n == 1 else 1]) for n, t in partes[:2])
+        def cifra(n):                            # (sin «1 videos» de paso: del 0 salta al 2)
+            v = int(round(n * f)) if f < 1 else n
+            return 0 if (v == 1 and n > 1) else v
+        txt = " · ".join("%d %s" % (cifra(n), nombres[t][0 if n == 1 else 1]) for n, t in partes[:2])
         return txt, partes[0][1]
 
     def mouseMoveEvent(self, e):
-        encima = self._mas.contains(e.position())
-        if encima != self._encima:
-            self._encima = encima
-            self.setCursor(Qt.PointingHandCursor if encima else Qt.ArrowCursor)
+        pos = e.position()
+        encima = self._mas.contains(pos)
+        i, r = self._ficha_en(pos)
+        self._mostrar_x(i)
+        sobre_x = r is not None and self._rect_x(r).adjusted(-6, -6, 6, 6).contains(pos)
+        if encima != self._encima or sobre_x != self._sobre_x:
+            self._encima, self._sobre_x = encima, sobre_x
+            self.setCursor(Qt.PointingHandCursor if (encima or sobre_x) else Qt.ArrowCursor)
             self.update(self._mas.adjusted(-4, -4, 4, 4).toAlignedRect())
+            if r is not None:
+                self.update(r.adjusted(-4, -4, 4, 4).toAlignedRect())
 
     def leaveEvent(self, e):
-        if self._encima or self._apretado:
-            self._encima = self._apretado = False
+        if self._encima or self._apretado or self._sobre >= 0:
+            self._encima = self._apretado = self._sobre_x = self._apretado_x = False
+            self._mostrar_x(-1)
             self.unsetCursor()
             self.update()
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.LeftButton and self._mas.contains(e.position()):
+        if e.button() != Qt.LeftButton:
+            return
+        if self._mas.contains(e.position()):
             self._apretado = True
             self.update(self._mas.adjusted(-4, -4, 4, 4).toAlignedRect())
+        elif self._sobre_x:
+            self._apretado_x = True
 
     def mouseReleaseEvent(self, e):
         if self._apretado and self._mas.contains(e.position()):
             self._apretado = False
             self.update()
             QTimer.singleShot(0, self.agregar.emit)     # el dialogo, despues del clic
-        self._apretado = False
+        elif self._apretado_x and self._sobre_x and 0 <= self._sobre < len(self._rutas):
+            ruta = self._rutas[self._sobre]
+            QTimer.singleShot(0, lambda: self.quitar.emit(ruta))
+        self._apretado = self._apretado_x = False
 
     def paintEvent(self, _):
         if not self.carpetas:
@@ -1515,14 +1829,29 @@ class Sala(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         n = len(self._cajas)
+        # (15-dic, mejora 1047) el aviso de «sin videos», ya en la ficha: la carpeta sin nada que sirva queda en ámbar
+        # con su «!», y si NINGUNA trae video (el evento pide al menos uno: motor.MINIMOS) también las de solo fotos,
+        # con «· sin videos» en su cuenta. Color y forma (el «!»), no solo color
+        cs = [self._cuentas.get(r) for r in self._rutas]
+        sin_videos = (_mejora(1047) and bool(cs) and all(c is not None for c in cs)
+                      and sum(c.get("video", 0) + c.get("dron", 0) for c in cs) == 0)
+        desde = getattr(self, "_desde", None) if self._f < 1 else None
+        if desde is not None:                    # (mejora 1061) la más cercana a donde se soltó entra primero
+            cerca = sorted(range(n), key=lambda j: abs(self._cajas[j][0].center().x() - desde.x()))
+            turno = {j: t for t, j in enumerate(cerca)}
         for k, (r0, clase, i) in enumerate(self._cajas):
             # entrada escalonada: cada ficha empieza un poco despues y sube mientras aparece
-            f = max(0.0, min(1.0, self._f * (1 + 0.35 * (n - 1)) - 0.35 * k))
+            kk = turno[k] if desde is not None else k
+            f = max(0.0, min(1.0, self._f * (1 + 0.35 * (n - 1)) - 0.35 * kk))
             f = 1 - (1 - f) ** 3
             if f <= 0:
                 continue
             p.setOpacity(f)
-            r = r0.translated(0, (1 - f) * px(12))
+            if desde is not None:                # sale de ahí (a medio camino) y llega a su sitio
+                d = desde - r0.center()
+                r = r0.translated(d.x() * (1 - f) * 0.55, max(-px(60), min(px(60), d.y())) * (1 - f) * 0.55)
+            else:
+                r = r0.translated(0, (1 - f) * px(12))
             if clase == "mas":
                 if self._apretado:
                     r = r.adjusted(px(3), px(3), -px(3), -px(3))
@@ -1547,20 +1876,45 @@ class Sala(QWidget):
                 p.drawText(r, Qt.AlignCenter, "+%d más" % (len(self.carpetas) - self.MAX))
                 continue
             texto, tipo = self._cuenta_texto(self._rutas[i])
+            texto = __import__("i18n").traducir(texto)          # (8-dic, mejora 68)
+            c_i = self._cuentas.get(self._rutas[i])
+            ambar = c_i is not None and _mejora(1047) and (not any(c_i.values()) or sin_videos)
+            cola = (" · " + __import__("i18n").traducir("sin videos")) if ambar and any(c_i.values()) else ""
+            texto += cola
+            medir_t = texto                                     # (mejora 1052) el tamaño se elige con la cuenta final
+            if self._rutas[i] in self._subiendo and self._fc < 1:
+                texto = __import__("i18n").traducir(self._cuenta_texto(self._rutas[i], self._fc)[0]) + cola
             icono_t = tipo if tipo in ("foto", "video", "dron") else "carpeta"
             lado = px(28)
-            p.drawPixmap(QPointF(r.left() + px(28), r.top() + px(26)), icono(icono_t, ORO, lado))
+            if ambar:                                           # (mejora 1047) filo ámbar y su «!»
+                p.setPen(QPen(QColor(AMBAR), max(1.0, px(2.4))))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), px(26), px(26))
+                icono_t = "atencion"
+            p.drawPixmap(QPointF(r.left() + px(28), r.top() + px(26)), icono(icono_t, AMBAR if ambar else ORO, lado))
             p.setPen(QColor("#9DA9AD"))
             p.setFont(self._fuente(21, QFont.DemiBold, 2.4))
             fm = QFontMetricsF(p.font())
             nombre = fm.elidedText(self.carpetas[i].upper(), Qt.ElideMiddle, r.width() - px(100))
             p.drawText(QRectF(r.left() + px(70), r.top() + px(22), r.width() - px(90), px(36)),
                        Qt.AlignVCenter | Qt.AlignLeft, nombre)
-            p.setPen(QColor("#F1F5F6"))
-            p.setFont(self._fuente(44, QFont.Light))
-            fm = QFontMetricsF(p.font())
+            p.setPen(QColor(AMBAR if ambar else "#F1F5F6"))
+            # (8-dic, mejora 69) «18 fotos · 3 vi…»: la cuenta se achica lo justo (hasta 30) antes de cortarse
+            for tam in (44, 40, 36, 33, 30):
+                p.setFont(self._fuente(tam, QFont.Light))
+                fm = QFontMetricsF(p.font())
+                if fm.horizontalAdvance(medir_t) <= r.width() - px(50):
+                    break
             p.drawText(QRectF(r.left() + px(28), r.bottom() - px(84), r.width() - px(50), px(64)),
                        Qt.AlignVCenter | Qt.AlignLeft, fm.elidedText(texto, Qt.ElideRight, r.width() - px(50)))
+            if i == self._sobre and self._fx > 0:       # (mejora 64) la «×» de quitar, con su fundido
+                rx = self._rect_x(r)
+                p.setOpacity(f * self._fx)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 255, 255, 40 if self._sobre_x else 18))
+                p.drawEllipse(rx.adjusted(-px(5), -px(5), px(5), px(5)))
+                p.drawPixmap(rx.topLeft(), icono("x", "#F1F5F6" if self._sobre_x else "#9DA9AD", int(rx.width())))
+                p.setOpacity(f)
 
 
 @reloj_a_la_vista
@@ -2109,6 +2463,26 @@ class Pasos(QWidget):
             p.drawText(QRectF(x - px(150), y + r + px(10), px(300), px(50)), Qt.AlignHCenter | Qt.AlignTop, texto)
 
 
+
+def con_tiempo(fila, estado, texto):
+    """(8-dic, mejora 73) Lo que tardó CADA versión en su tarjeta: «Listo · 2:05» = su armado (de «Armando» a
+    «Armada») + su render (del primer % a «Listo»), sin la espera en cola. Lo usan las dos tarjetas (Qt y QML)."""
+    ahora = time.monotonic()
+    t = fila.__dict__.setdefault("_tiempos", {})
+    if estado == "armando":
+        t.setdefault("arm", ahora)
+    elif estado == "armada" and "arm" in t:
+        t.setdefault("d_arm", ahora - t["arm"])
+    elif estado == "render":
+        t.setdefault("ren", ahora)
+    elif estado == "listo" and "arm" in t and "d" not in t:
+        d_arm = t.get("d_arm", t.get("ren", ahora) - t["arm"])
+        t["d"] = d_arm + (ahora - t["ren"] if "ren" in t else 0.0)
+    if estado == "listo" and t.get("d", 0) >= 1 and "·" not in texto:
+        d = int(round(t["d"]))
+        texto = "%s · %d:%02d" % (texto, d // 60, d % 60)
+    return texto
+
 class _FilaVersion(QWidget):
     """Una version en el avance (como la maqueta): claqueta, «15 min · 62% · plano 87 de 140», barra y palomita.
     (1.6.0) Viva: la barra avanza suave con un brillo que la recorre, «Armando…» sin porcentaje es una luz que va y
@@ -2131,6 +2505,8 @@ class _FilaVersion(QWidget):
     def poner(self, estado, texto, pct=None, detalle=""):
         if estado == "listo" and self.estado != "listo":
             self._t_listo = time.monotonic()
+        import i18n                              # (8-dic, mejora 68)
+        texto = i18n.traducir(con_tiempo(self, estado, texto))
         self.estado, self.texto, self.detalle = estado, texto, detalle or ""
         if pct is not None:
             self.pct = max(0.0, min(1.0, pct))
@@ -2700,6 +3076,99 @@ class VistaTitulo(QWidget):
 
 
 # ---------------------------------------------------------------------------------------------------------------- (1.7.8)
+def aparecer_en_cascada(widgets, paso_ms=40, ms=220, al_final=None):
+    """(15-dic, mejora 1143) Widgets CHICOS (las pestañas, ~150x40) aparecen uno tras otro con fundido. Cada uno lleva
+    su QGraphicsOpacityEffect solo mientras entra y se le quita al terminar (nada pintando de más). Con «quieto», ya."""
+    from PySide6.QtWidgets import QGraphicsOpacityEffect
+    ws = [w for w in widgets if w.graphicsEffect() is None]
+    if quieto() or not ws:
+        if al_final is not None:
+            al_final()
+        return
+    for w in ws:
+        ef = QGraphicsOpacityEffect(w)
+        ef.setOpacity(0.0)
+        w.setGraphicsEffect(ef)
+
+    def uno(k, w):
+        try:
+            ef = w.graphicsEffect()
+        except RuntimeError:                     # ya borrado
+            return
+        if ef is None:
+            return
+        a = QVariantAnimation(w, startValue=0.0, endValue=1.0, duration=ms,
+                              easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        a.valueChanged.connect(lambda v: ef.setOpacity(float(v)))
+
+        def fin():
+            if w.graphicsEffect() is ef:
+                w.setGraphicsEffect(None)
+            if k == len(ws) - 1 and al_final is not None:
+                al_final()
+        a.finished.connect(fin)
+        a.start(QVariantAnimation.DeleteWhenStopped)
+    for k, w in enumerate(ws):
+        QTimer.singleShot(paso_ms * k, lambda k=k, w=w: uno(k, w))
+
+
+class BotonLogo(QPushButton):
+    """(15-dic, mejora 1042) El logo de arriba como botón que responde: con el ratón encima se aclara (180 ms) y al
+    apretarlo se hunde a 0,97; pintado en su rectángulo (el mismo tamaño y QSS que el QPushButton de antes; quieto se
+    ve igual). Con «quieto», los cambios van de golpe."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._enc = 0.0
+        self._apr = 0.0
+        self._a_enc = QVariantAnimation(self, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        self._a_enc.valueChanged.connect(lambda v: self._poner("_enc", v))
+        self._a_apr = QVariantAnimation(self, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        self._a_apr.valueChanged.connect(lambda v: self._poner("_apr", v))
+        self.pressed.connect(lambda: self._ir(self._a_apr, "_apr", 1.0, 90))
+        self.released.connect(lambda: self._ir(self._a_apr, "_apr", 0.0, 220))
+        self.clicked.connect(lambda: self._ir(self._a_enc, "_enc", 0.0, 200))   # abre el menú: deja de estar encima
+
+    def _poner(self, nombre, v):
+        setattr(self, nombre, float(v))
+        self.update()
+
+    def _ir(self, anim, nombre, hasta, ms):
+        anim.stop()
+        if quieto() or not self.isVisible():
+            self._poner(nombre, hasta)
+            return
+        anim.setDuration(ms)
+        anim.setStartValue(getattr(self, nombre))
+        anim.setEndValue(float(hasta))
+        anim.start()
+
+    def enterEvent(self, e):
+        self._ir(self._a_enc, "_enc", 1.0, 180)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._ir(self._a_enc, "_enc", 0.0, 260)
+        super().leaveEvent(e)
+
+    def paintEvent(self, _):
+        lado = self.iconSize()
+        dpr = self.devicePixelRatioF()
+        pm = self.icon().pixmap(QSize(max(1, int(lado.width() * dpr)), max(1, int(lado.height() * dpr))))
+        if pm.isNull():
+            return
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        k = 1.0 - 0.03 * self._apr
+        w, h = lado.width() * k, lado.height() * k
+        r = QRectF((self.width() - w) / 2.0, (self.height() - h) / 2.0, w, h)
+        p.drawPixmap(r, pm, QRectF(pm.rect()))
+        if self._enc > 0.01:                         # se aclara: el mismo logo sumado encima, tenue
+            p.setCompositionMode(QPainter.CompositionMode_Plus)
+            p.setOpacity(0.25 * self._enc)
+            p.drawPixmap(r, pm, QRectF(pm.rect()))
+
+
 class GotaPestanas(QWidget):
     """(1.7.8, la persona: «pule más la interfaz y las animaciones») La gota de VIDRIO verde de la pestaña activa: va
     DETRAS de las pestañas (que la pintan transparente al estar marcadas) y se DESLIZA de una a otra en 280 ms, como el
@@ -2716,6 +3185,10 @@ class GotaPestanas(QWidget):
         self._anim.finished.connect(self._llego)
         grupo.buttonToggled.connect(lambda b, si: si and self.ir_a(b))
         self._destino = None
+        # (15-dic, mejora 2207) cuánto se ve la gota: se apaga en una pestaña escondida (Material, Textos)
+        self._alfa = 1.0
+        self._anim_alfa = QVariantAnimation(self, duration=180, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        self._anim_alfa.valueChanged.connect(self._poner_alfa)
         # (1.8.9) esto estaba por error dentro de _llego: ahi «barra» no existe y cada pestaña nueva dejaba un error
         # en el registro (y un tiron al escribirlo) sin seguir a la barra cuando cambiaba de tamaño
         barra.installEventFilter(self)
@@ -2745,9 +3218,39 @@ class GotaPestanas(QWidget):
         if self._anim.state() != QVariantAnimation.State.Running:
             self.ir_a(self._grupo.checkedButton(), animar=False)
 
+    def _poner_alfa(self, v):
+        self._alfa = float(v)
+        self.update()
+
+    def _fundir(self, hasta):
+        """(mejora 2207) la gota se apaga o se enciende en su sitio (180 ms; con «quieto», de golpe)."""
+        if abs(self._alfa - hasta) < 0.01 and self._anim_alfa.state() != QVariantAnimation.State.Running:
+            return
+        self._anim_alfa.stop()
+        if quieto() or not self.isVisible():
+            self._poner_alfa(hasta)
+            return
+        self._anim_alfa.setStartValue(self._alfa)
+        self._anim_alfa.setEndValue(float(hasta))
+        self._anim_alfa.start()
+
     def ir_a(self, boton, animar=True, _intento=0):
         if boton is None:
             return
+        # (15-dic, mejora 2207, VISTO en las capturas: en Material —una pestaña escondida— la gota blanca se quedaba en
+        # «Vertical» con su letra ya gris: parecía que se estaba en Vertical) en una pestaña escondida la gota se apaga
+        # en su sitio; al volver a una de las cuatro aparece ya en ella (sin viajar desde la de antes)
+        if _mejora(2207):
+            if boton.isHidden():
+                self._anim.stop()
+                for b in self._grupo.buttons():
+                    self._marcar(b, False)
+                self._destino = None
+                self._fundir(0.0)
+                return
+            if self._alfa < 0.99 and boton.isVisible():
+                animar = False
+                self._fundir(1.0)
         if not boton.isVisible():
             # (1.7.9) al abrir, las pestañas aun no se ven: se reintenta (antes se quedaba arriba a la izquierda,
             # tapando «Inicio», hasta el primer cambio de pestaña)
@@ -2762,7 +3265,8 @@ class GotaPestanas(QWidget):
         if meta.x() < 1 and meta.y() < 1 and _intento < 40:       # sitio provisional: aun no se acomodo
             QTimer.singleShot(50, lambda: self.ir_a(self._grupo.checkedButton(), False, _intento + 1))
             return
-        if not animar or not self.isVisible() or self.width() < 4:
+        # (15-dic, mejora 1166) con «menos movimiento» la gota salta a su pestaña sin deslizarse
+        if not animar or not self.isVisible() or self.width() < 4 or quieto():
             self._anim.stop()
             self.setGeometry(meta.toAlignedRect())
             self.show()
@@ -2783,8 +3287,11 @@ class GotaPestanas(QWidget):
         return False
 
     def paintEvent(self, _):
+        if self._alfa <= 0.005:
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(self._alfa)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         radio = r.height() / 2.0
         camino = QPainterPath()
