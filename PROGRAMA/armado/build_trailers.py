@@ -11619,6 +11619,8 @@ ESCALA_TEXTO_MAX = 2.0         # lo mas que se agranda un titulo
 BLOQUE_MAX = 0.80              # agrandado, el bloque entero cabe en el area segura
 MUESTRAS_TEXTO = (0.2, 0.5, 0.8)   # (1725) donde se mira lo que hay debajo (partes de lo que dura el texto)
 HALO_CLARO = (0.85, 9.0)       # (2105) sobre fondo claro: halo oscuro de la propia letra (opacidad, suavizado)
+SOMBRA_PACK = (0.9, 0.8, 0.012)    # (2105) la Drop Shadow del pack sobre fondo claro: fuerza, suavidad, corrimiento
+#                                    (de fabrica 0,5 / 0,55 / 0,05 y apagada)
 
 
 def _texto_de(comp):
@@ -11759,9 +11761,28 @@ def _punto(v, defecto=(0.5, 0.5)):
 
 
 def _halo_claro(comp, propio):
-    """(2105) Fondo claro: halo oscuro y suave de la propia letra (elemento 3 de cada Text+, como
-    legibilidad_plantilla; nunca la herramienta Shadow) y el velo del titulo al maximo."""
+    """(2105) Fondo claro: sombra suave pegada a la letra. En los titulos del pack, su propia «Drop Shadow» (la
+    ResolveFX DropShadow de cada macro, apagada de fabrica con Blend 0: es el control «Drop Shadow» del pack; NO es la
+    herramienta Shadow de Fusion): encendida, mas fuerte, mas suave y casi sin corrimiento (un halo). (15-dic, VISTO en
+    DaVinci: el elemento 3 de los Text+ de los macros, encendido, no se ve: su letra sale de un Follower y se arma con
+    varios Text+.) Sin esa DropShadow (Title 13, diseño propio): el halo del elemento 3 de cada Text+, como
+    legibilidad_plantilla. Y el velo del titulo al maximo."""
     op, suave = HALO_CLARO
+    try:
+        ds = comp.FindTool("DropShadow")
+    except Exception:
+        ds = None
+    if ds is not None:
+        try:
+            for k, v in (("Blend", 1.0), ("shadowStrength", SOMBRA_PACK[0]), ("shadowBlur", SOMBRA_PACK[1]),
+                         ("ShadowDistance", SOMBRA_PACK[2])):
+                ds.SetInput(k, v)
+            velo = comp.FindTool("Velo")
+            if velo is not None:
+                velo.SetInput("TopLeftAlpha", 1.0)
+            return
+        except Exception:
+            pass
     try:
         herrs = list((comp.GetToolList(False, "TextPlus") or {}).values())
     except Exception:

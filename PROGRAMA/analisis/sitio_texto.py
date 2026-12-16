@@ -25,7 +25,7 @@ import threading
 
 import rutas
 
-VERSION = 1
+VERSION = 2                  # 2 (15-dic): la luz por celda es su mediana (unas letras finas no la suben)
 LEER_POR_PALABRA = 0.35      # (mejora 1723) s por palabra...
 LEER_BASE = 1.0              # ...más esto (entrar, ubicar el texto)...
 LEER_MIN = 2.0               # ...y nunca menos que esto
@@ -35,6 +35,7 @@ CARA_CRECE = 0.35            # la caja de la cara crece esto por cada lado (fren
 MARGEN_TEXTO = 0.015         # aire alrededor de la caja del texto
 LUZ_CLARA = 0.58             # (mejora 2105) lo claro detrás del texto (luz_bajo) desde esto: el blanco se lava
 LUZ_MEJOR = 0.12             # otra altura sin caras con lo claro al menos esto más oscuro: se prefiere
+TAPA_MEJOR = 0.05            # sin sitio libre de caras: moverse solo si tapa al menos esto menos
 GRILLA = (18, 32)            # la luz del cuadro, en filas x columnas (una línea de texto: 1-2 filas)
 CLARO_PARTE = 0.75           # la luz «de lo claro» detrás del texto: la que deja abajo a esta parte del área
 ANCHO_PANTALLA, ALTO_PANTALLA = 1920.0, 1080.0
@@ -106,7 +107,8 @@ def _cuadro(ruta, t, lado=960):
 
 
 def medir_imagen(img):
-    """{"ar": ancho/alto, "caras": [[x0, y0, x1, y1] de 0 a 1, y desde arriba], "luz": GRILLA de luz media 0-1}."""
+    """{"ar": ancho/alto, "caras": [[x0, y0, x1, y1] de 0 a 1, y desde arriba], "luz": GRILLA de luz 0-1 (la mediana
+    de cada celda: unas letras blancas finas encima no la suben)}."""
     import numpy as np
     h, w = img.shape[:2]
     caras_v = []
@@ -120,7 +122,7 @@ def medir_imagen(img):
     g = img.astype(np.float32) @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32) / 255.0
     f, c = GRILLA
     hh, ww = (h // f) * f, (w // c) * c
-    luz = g[:hh, :ww].reshape(f, hh // f, c, ww // c).mean(axis=(1, 3))
+    luz = np.median(g[:hh, :ww].reshape(f, hh // f, c, ww // c).transpose(0, 2, 1, 3).reshape(f, c, -1), axis=2)
     return {"ar": round(w / float(h), 4), "caras": caras_v, "luz": [[round(float(v), 3) for v in fila] for fila in luz]}
 
 
@@ -221,8 +223,12 @@ def elegir_y(y_ahora, alto, ancho, vistas, alturas=ALTURAS, cx=0.5, alto_total=N
     """(mejoras 1725 y 2105) La altura (centro, desde abajo) para un texto de ese alto y ancho (partes de la pantalla;
     alto_total: el del bloque entero si es más que el de sus letras, para no sacarlo del área segura).
     vistas: [(caras de pantalla, función luz(caja) -> 0-1 o None)] de los cuadros que quedan debajo del texto.
-    Se queda donde está si ahí no tapa caras y el fondo no es claro; si tapa, la altura que menos tapa (dentro del área
-    segura); si solo el fondo es claro, otra altura sin caras con el fondo LUZ_MEJOR más oscuro.
+    Se queda donde está si ahí no tapa caras y el fondo no es claro. Si tapa, entre las alturas SIN caras manda la luz
+    (15-dic, VISTO en DaVinci: «Te elijo hoy, mañana y siempre» bajó de la cara de la novia a su bata blanca y «hoy,
+    mañana y» no se leía): nunca una clara si hay otra que no lo es (de esas, la más cerca de su sitio) y, si todas son
+    claras, la de menos luz; si ninguna queda sin caras, de las que tapan menos la que menos tapa sin ser clara (si no
+    hay, la que menos tapa). Si no tapa pero el fondo es claro, otra sin caras con lo claro LUZ_MEJOR más oscuro (la que
+    no es clara más cerca, o la más oscura). Sobre fondo claro build_trailers enciende la sombra (_halo_claro).
     Devuelve (y, tapa_antes, tapa_despues, luz_antes, luz_despues)."""
     def medir(y):
         caja = caja_texto(y, alto, ancho, cx)
@@ -235,12 +241,28 @@ def elegir_y(y_ahora, alto, ancho, vistas, alturas=ALTURAS, cx=0.5, alto_total=N
     cand = [y for y in cand if SEGURA[0] <= y - media and y + media <= SEGURA[1]] or [y_ahora]
     med = {y: medir(y) for y in cand}
     t0, l0 = med.get(y_ahora, medir(y_ahora))
+
+    def luz(y):
+        return med[y][1] if med[y][1] is not None else LUZ_CLARA - 0.01      # sin saber: ni clara ni oscura
+
+    def de_las_libres(libres):
+        oscuras = [y for y in libres if luz(y) < LUZ_CLARA]
+        if oscuras:
+            return min(oscuras, key=lambda y: abs(y - y_ahora))
+        return min(libres, key=lambda y: (luz(y), abs(y - y_ahora)))
     mejor = y_ahora
+    libres = [y for y in cand if med[y][0] <= 1e-3]
     if t0 > 1e-3:
-        mejor = min(cand, key=lambda y: (round(med[y][0], 2), abs(y - y_ahora)))
+        if libres:
+            mejor = de_las_libres(libres)
+        else:                                    # ninguna sin caras: de las que tapan menos, mejor una que no sea clara
+            menos = [y for y in cand if med[y][0] < t0 - TAPA_MEJOR]
+            no_claras = [y for y in menos if luz(y) < LUZ_CLARA]
+            if no_claras or menos:
+                mejor = min(no_claras or menos, key=lambda y: (round(med[y][0], 2), round(luz(y), 2), abs(y - y_ahora)))
     elif l0 is not None and l0 >= LUZ_CLARA:
-        limpias = [y for y in cand if med[y][0] <= 1e-3 and med[y][1] is not None and med[y][1] <= l0 - LUZ_MEJOR]
+        limpias = [y for y in libres if luz(y) <= l0 - LUZ_MEJOR]
         if limpias:
-            mejor = min(limpias, key=lambda y: (med[y][1], abs(y - y_ahora)))
+            mejor = de_las_libres(limpias)
     t1, l1 = med.get(mejor, (t0, l0))
     return mejor, t0, t1, l0, l1
