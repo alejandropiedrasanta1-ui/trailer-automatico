@@ -620,6 +620,23 @@ registrar(2031, "La toma que entra, sin lo que se ve mal", True,
           "en las plantillas automáticas, un plano no enseña lo que se ve mal en medio de su toma (al piso, movida, sin "
           "gente): la toma que entra lo evita y al final se corre a su parte buena; la fiesta de noche, como antes. VISTO en "
           "Horizontal 2: 5 s de pasto de la 070 en plena ceremonia.")
+registrar(2032, "Una frase en blanco y negro", True,
+          "en las horizontales automáticas, la parte más suave de la canción en la ceremonia o los preparativos, con las "
+          "tomas que más emocionan o su momento clave (votos, anillos, entrada), va en blanco y negro (una frase; dos en "
+          "videos de 2:30 o más). Es de la edición: sale también sin color. La fiesta, a color.")
+registrar(2033, "Planos al ritmo de la fuerza de la canción", True,
+          "en las plantillas automáticas, el largo de los planos sigue la fuerza de cada frase de la canción: donde pega, "
+          "planos más cortos (y el doble corte de medio compás solo ahí); donde baja, más largos (hasta 7 s). "
+          "MEDIDO en Horizontal 1: el largo y la fuerza no tenían nada que ver (Spearman -0,07); ahora -0,51.")
+registrar(2035, "Lo más suave de la canción, planos de hasta 10 s", True,
+          "en las plantillas automáticas, en las frases más suaves de la canción los planos pueden durar hasta ~10 s sin "
+          "cortarse en ida y vuelta (la persona: «sí, hasta ~10 s en lo suave»); lo demás sigue con 7 s como mucho. "
+          "MEDIDO: el largo contra la fuerza de la canción, de -0,04/+0,08 a -0,19/-0,08 en Horizontal 1 y 2.")
+registrar(2034, "Cada toma con la energía de su parte de la canción", True,
+          "en las plantillas automáticas, con lo que mide el análisis (movimiento de la imagen, acciones, aplausos y "
+          "vítores, la cámara según la IA): en lo fuerte de la canción, el tramo que se mueve o la fiesta; en lo suave, lo "
+          "quieto o el detalle. Primero otro tramo de la MISMA toma; si no lo tiene, otra toma de su momento grabada "
+          "entre las de al lado. MEDIDO en Horizontal 2: la energía de la toma y la de la canción, Spearman -0,06.")
 registrar(2301, "Palabras de lo que se ve (SigLIP 2)", True,
           "al analizar, SigLIP 2 pone en español lo que ve en cada toma (anillos, vestido, letras LOVE, velo…) en las "
           "Palabras clave del clip de DaVinci y en el archivo de buscar.py; medido mejor que IntelliSearch para buscar en español.")

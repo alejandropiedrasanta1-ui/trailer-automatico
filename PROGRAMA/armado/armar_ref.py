@@ -629,6 +629,16 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                     n_ar, "" if n_ar == 1 else "s", "" if n_ar == 1 else "n"))
         except Exception as ex:
             log("  plantilla: sin rematar las frases (%s)" % ex)
+        try:                                         # (2034) cada plano con la energía que pide su parte de la canción
+            import pulido_ia
+            n_en, n_eo = pulido_ia.energia_al_compas(plan, elegidas, huecos, info,
+                                                     max(0.5, float(g.get("UMBRAL_PLANO", 0.2) or 0.2)))
+            if n_en or n_eo:
+                log("  plantilla: al compás de la canción: %d plano%s con el tramo de su toma que se mueve como la "
+                    "música (fuerte: movimiento, vals, aplausos; suave: lo quieto) y %d con otra toma de su momento, a "
+                    "su hora." % (n_en, "" if n_en == 1 else "s", n_eo))
+        except Exception as ex:
+            log("  plantilla: sin la energía al compás (%s)" % ex)
     try:                                             # (14-dic) la regla: una toma, en 2 sitios como mucho
         n_dm = sin_tomas_de_mas(plan, elegidas, momento_de, getattr(elegir_tomas, "fotos", None) or (), calcados,
                                 bool(info.get("automatico")), bool(info.get("vertical")))
@@ -669,6 +679,16 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                                                   "" if n_bo == 1 else "s"))
     except Exception as ex:
         log("  plantilla: sin revisar los trozos repetidos (%s)" % ex)
+    if info.get("automatico") and info.get("ritmo") and not vertical:
+        try:                                         # (2032) con los planos definitivos: una frase en blanco y negro
+            import pulido_ia
+            bn_f = pulido_ia.frase_en_blanco_y_negro(plan, elegidas, huecos, info)
+            if bn_f:
+                info["planos"] = list(huecos)
+                log("  plantilla: en blanco y negro %s (la parte más suave de la canción, con lo que más emociona)." %
+                    " y ".join("%d-%d s" % (a, b) for a, b in bn_f))
+        except Exception as ex:
+            log("  plantilla: sin el blanco y negro (%s)" % ex)
     for it_e, ini_e, dur_e in elegidas:                 # (1.8.7) para que las siguientes plantillas usen otras
         if it_e.get("ruta"):
             try:
@@ -3151,6 +3171,10 @@ def unir_corridas(elegidas, huecos, momento_de=None, fotos=None):
 
 
 LARGO_MAX_S = 7.0                     # intercalar_largos: un plano más largo lleva un corte de ida y vuelta
+LARGO_RITMO_EXP = 1.2                 # (mejora 2033) ... ese tope × (fuerza de su parte de la canción)^-esto
+LARGO_RITMO = (0.7, 1.4)              # ... entre estas veces: lo fuerte, desde 4,9 s; lo más suave, hasta 9,8 s (mejora
+#                                       2035, la persona, 16-dic: «sí, hasta ~10 s en lo suave»), pero solo en una parte con
+LARGO_SUAVE_F = 0.8                   # esta fuerza o menos; lo demás, los 7 s de «ningún plano eterno» (9-dic)
 INTERCALAR_PRIMERO_S = 3.5            # lo mínimo que se ve la toma antes de irse a la de apoyo
 INTERCALAR_RESTO_S = 1.8              # lo mínimo que queda de la toma al volver
 INTERCALAR_APOYO_S = 4.5              # la toma de apoyo dura dos compases si caben en esto; si no, uno
@@ -3188,6 +3212,10 @@ INTERCALAR_LEJOS_S = 3.0              # el tramo de apoyo, a esto de lo que ya s
 # que pasar de USOS_TOMA (sin repetir: 2 usos por toma)
 INTERCALAR_CERCA_S = 1200.0
 INTERCALAR_CERCA_MAX_S = 3600.0
+# (16-dic, VISTO en seco en Horizontal 2 con las tomas que elige la 2304/2305: «cualquier hora de su momento» volvía a
+# abrir la decoración de las 12:03 con el baile de las 16:15 —la fiesta es un momento de 5 h—) a cualquier hora, pero
+# una toma de reloj fiable a esto como mucho; las de reloj dudoso valen (su hora no se sabe)
+INTERCALAR_LEJOS_MAX_S = 7200.0
 
 
 def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None, piso=0.5):
@@ -3232,6 +3260,11 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
                 t_v0 = _instante(v, 0.0)
                 if t_v0 is None or t_v0 > t_ref + cerca or t_v0 + float(v.get("dur") or 0.0) < t_ref - cerca:
                     continue
+            elif t_ref is not None and v.get("reloj") != "dudoso" and v.get("tipo") != "dron":
+                t_v0 = _instante(v, 0.0)                     # a cualquier hora, pero no a medio día de distancia
+                if t_v0 is not None and (t_v0 > t_ref + INTERCALAR_LEJOS_MAX_S
+                                         or t_v0 + float(v.get("dur") or 0.0) < t_ref - INTERCALAR_LEJOS_MAX_S):
+                    continue
             if momento and not (v.get("momento") == momento
                                 or any(mm == momento for _a, _b, mm in v.get("tramos") or [])):
                 continue                                     # la boda no se mezcla: el apoyo es de ese rato del día
@@ -3261,13 +3294,38 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
                     x += 0.5
         return mejor
 
+    # (mejora 2033, MEDIDO en seco: con el tope fijo de 7 s lo SUAVE de la canción —donde van los planos largos— salía
+    # partido en ida y vuelta y con más cortes que lo fuerte: el largo contra la fuerza pasaba de -0,45 a +0,09 en
+    # Horizontal 1) el tope sigue la fuerza de su parte de la canción (LARGO_RITMO_EXP): lo fuerte se corta antes, lo
+    # suave respira (hasta LARGO_RITMO[1] veces, ~10 s; los planos del plan de la canción, hasta automaticas.RITMO_TOPE_S)
+    r_lt = info.get("ritmo") or {}
+    gs_lt, ac_lt = r_lt.get("golpes") or [], r_lt.get("acentos") or []
+
+    def _fz_lt(a, b):
+        xs = [float(x) for g, x in zip(gs_lt, ac_lt) if a - 0.05 <= float(g) < b - 0.05]
+        return sum(xs) / len(xs) if xs and sum(xs) > 0 else None
+    ref_lt = None
+    if gs_lt and len(gs_lt) == len(ac_lt) and _mejora_2033():
+        brutos = [x for x in (_fz_lt(float(h_["ini"]), float(h_["fin"])) for h_ in huecos if not h_.get("foto_intro")) if x]
+        ref_lt = math.exp(sum(math.log(x) for x in brutos) / len(brutos)) if brutos else None
+
+    def tope_largo(a, b):
+        x = _fz_lt(a, b) if ref_lt else None
+        if not x:
+            return LARGO_MAX_S
+        try:
+            f_ = x / ref_lt
+            hi_ = LARGO_RITMO[1] if (f_ <= LARGO_SUAVE_F and _mejora_2035()) else 1.0
+            return LARGO_MAX_S * min(hi_, max(LARGO_RITMO[0], f_ ** -LARGO_RITMO_EXP))
+        except Exception:
+            return LARGO_MAX_S
     n, k, ultima = 0, 0, None
     while k < min(len(elegidas), len(huecos)) - 1:           # el del cierre no se toca
         it, ini, dur = elegidas[k]
         h = huecos[k]
         it = it or {}
         h_ini, h_fin = float(h["ini"]), float(h["fin"])
-        if (h_fin - h_ini <= LARGO_MAX_S or not it.get("ruta") or it.get("tipo") == "foto" or h.get("foto_intro")
+        if (h_fin - h_ini <= tope_largo(h_ini, h_fin) or not it.get("ruta") or it.get("tipo") == "foto" or h.get("foto_intro")
                 or h.get("final_fiesta") or (fotos and k in fotos)):
             k += 1
             ultima = None
@@ -3735,6 +3793,22 @@ def _mejora_2030():
     try:
         import mejoras
         return mejoras.activa(2030)
+    except Exception:
+        return True
+
+
+def _mejora_2035():
+    try:
+        import mejoras
+        return mejoras.activa(2035)
+    except Exception:
+        return True
+
+
+def _mejora_2033():
+    try:
+        import mejoras
+        return mejoras.activa(2033)
     except Exception:
         return True
 

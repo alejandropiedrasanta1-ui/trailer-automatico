@@ -30,10 +30,13 @@ if __name__ == "__main__":
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
 import rutas  # noqa: E402
 
-AUTO_V = 6                       # al subirlo se rehacen todas (3: cortes en golpes fuertes, ritmo guardado, sin dron;
+AUTO_V = 7                       # al subirlo se rehacen todas (3: cortes en golpes fuertes, ritmo guardado, sin dron;
 #                                  4: cortes por frases de 4 compases y canciones con golpes que se oyen;
 #                                  5: cada AUTOMATICO con SU canción fija y lo que ella dure;
-#                                  6: medios compases medidos = el compás es el doble: Boda 14 corta por frases)
+#                                  6: medios compases medidos = el compás es el doble: Boda 14 corta por frases;
+#                                  7: el largo de los planos sigue la fuerza de cada frase, mejora 2033 —con la misma
+#                                     canción solo se rehacen los cortes con su ritmo guardado: _solo_cortes—)
+AUTO_V_RITMO = 5                 # desde esta versión el info.json guarda el ritmo entero (golpes, compases, acentos)
 FPS = 30.0
 VERTICALES = ("AUTOMATICO 1", "AUTOMATICO 2", "AUTOMATICO 3")
 # (VISTO al probar) «PLANTILLA 4» a secas es un nombre viejo de fábrica (plantilla_ref.FABRICA_VIEJA: hoy BODA 4) y
@@ -85,6 +88,17 @@ try:
     _CON_PELICULA = _mejoras_p.activa(2001)
 except Exception:
     _CON_PELICULA = True
+
+
+def _mejora(n):
+    """mejoras.activa(n); True si no se puede saber."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
 if _CON_PELICULA:
     LARGAS[PELICULA_H] = "pelicula"
     LARGA_S["pelicula"] = 1200.0
@@ -289,6 +303,15 @@ COMPAS_DOBLE = 0.25              # con esta parte de pasos del doble de la media
 COMPAS_FIABLE = 0.7              # los compases medidos valen si al menos 70 % dura lo mismo (±15 %)
 PULSO_MIN = 4.0                  # fuerza media de los golpes (flujo del espectro sobre la mediana de la canción): batería 8-12, piano suave 2
 MEDIO_ACENTO = 0.8               # el medio compás de un doble corte: un golpe al menos así de fuerte (x la mediana de los golpes)
+RITMO_EXP = 0.8                  # (mejora 2033) el largo buscado de la frase × fuerza^-esto (suave: más largo; fuerte: más corto)
+RITMO_LARGO = (0.65, 1.35)      # ... entre estos veces lo de siempre
+RITMO_DOBLE_MIN = 1.0            # el doble corte de medio compás, solo en una frase al menos así de fuerte
+RITMO_TOPE_S = 6.8               # lo suave alarga los planos hasta esto como mucho (armar_ref.LARGO_MAX_S, 7 s, los parte
+#                                  en ida y vuelta: MEDIDO, lo suave acababa con MÁS cortes que lo fuerte)
+# (mejora 2035, la persona, 16-dic: «sí, hasta ~10 s en lo suave», solo en las frases más suaves) una frase con esta
+# fuerza o menos (sobre la media geométrica de las frases) alarga sus planos hasta RITMO_TOPE_SUAVE_S
+RITMO_SUAVE_F = 0.8
+RITMO_TOPE_SUAVE_S = 9.6
 
 
 def acentos(ruta, golpes):
@@ -413,6 +436,27 @@ def _planos_por_frase(golpes, cs, subida, dur, corte, intro_fotos, rng, acento):
     def es_frase(i):
         return (i - ancla) % FRASE_COMPASES == 0
 
+    # (mejora 2033, la persona: «mejora las tomas al ritmo de la música»; MEDIDO en Horizontal 1 y 2: el largo de los
+    # planos no seguía la fuerza de la canción —Spearman -0,07 y 0,01: solo cambiaba antes y después de la subida—) la
+    # fuerza de cada frase: la media de los acentos de sus golpes sobre la de la canción (1 = como toda la canción)
+    import math as _m
+    al_ritmo = _mejora(2033) and bool(golpes)
+    muy_suave = _mejora(2035)
+
+    def _bruta(a, b):
+        xs = [acento(g) for g in golpes if cs[a] - 0.05 <= g < cs[b] - 0.05]
+        return sum(xs) / len(xs) if xs and sum(xs) > 0 else None
+    # sobre la media GEOMÉTRICA de las frases: los largos suben y bajan sin alargar el video (MEDIDO: sobre la media de
+    # los golpes, Horizontal 1 y 2 salían 10-15 % más largos de plano y con 6-10 planos menos)
+    _fs = [_bruta(i, min(len(cs) - 1, i + FRASE_COMPASES)) for i in range(len(cs) - 1) if es_frase(i)] if al_ritmo else []
+    _fs = [x for x in _fs if x]
+    ref_f = _m.exp(sum(_m.log(x) for x in _fs) / len(_fs)) if _fs else 0.0
+    al_ritmo = al_ritmo and ref_f > 0
+
+    def fuerza_frase(a, b):
+        x = _bruta(a, b)
+        return x / ref_f if x and ref_f > 0 else 1.0
+
     def sin_frase_entre(a, i):
         """True si entre a y el compás i no empieza ninguna frase (el plano a-cs[i] no se come un corte de frase)."""
         return not any(es_frase(j) for j in range(len(cs)) if a + 0.05 < cs[j] < cs[i] - 0.05)
@@ -462,6 +506,11 @@ def _planos_por_frase(golpes, cs, subida, dur, corte, intro_fotos, rng, acento):
         objetivo = (lo + hi) / 2.0
         # (8-dic, PROBADO: a 178 bpm salían 43 planos de una frase cada uno) lo buscado varía un poco en cada frase
         objetivo_f = objetivo * math.exp(rng.uniform(-0.35, 0.35))
+        fuerza_f = fuerza_frase(k, sig_frase) if al_ritmo else 1.0
+        if al_ritmo:                              # (mejora 2033) la frase suave, planos largos; la fuerte, cortos
+            mult = min(RITMO_LARGO[1], max(RITMO_LARGO[0], fuerza_f ** -RITMO_EXP))
+            tope_f = RITMO_TOPE_SUAVE_S if (fuerza_f <= RITMO_SUAVE_F and muy_suave) else RITMO_TOPE_S
+            objetivo_f = objetivo_f * mult if mult <= 1.0 else min(objetivo_f * mult, max(objetivo_f, tope_f))
         # pocas tomas (replanear con rangos largos): dos frases en un plano, sin pasar por encima de la subida
         if (objetivo >= 1.6 * FRASE_COMPASES * m and es_frase(k)
                 and not (k < ancla < sig_frase + FRASE_COMPASES)):
@@ -470,6 +519,8 @@ def _planos_por_frase(golpes, cs, subida, dur, corte, intro_fotos, rng, acento):
         # el doble corte de medio compás: después de la subida, o si el compás es mucho más largo que lo buscado
         # (canción lenta: PROBADO, a 80 bpm todos los planos salían de un compás)
         despues = (bool(subida) and cs[k] >= subida - 0.2) or m > 1.2 * objetivo
+        if al_ritmo and fuerza_f < RITMO_DOBLE_MIN:    # (mejora 2033) el doble corte, solo donde la canción pega
+            despues = False
         mejor = None
         for forma in _formas(n, despues) if n <= 2 * FRASE_COMPASES else [(n,)]:
             largos, cortes_, i, valida = [], [], k, True
@@ -811,6 +862,40 @@ def _pulso_guardado(nombre):
         return 0.0
 
 
+def _solo_cortes(nombre, base_de, vertical, intro_fotos, log):
+    """(16-dic, AUTO_V 7) La misma canción, ya hecha con una versión de antes que guarda su ritmo entero: solo se
+    rehacen los cortes (planos_al_golpe con el ritmo guardado), sin volver a convertir ni medir la música. True si
+    quedó al día."""
+    c = carpeta(nombre)
+    try:
+        with open(os.path.join(c, "info.json"), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return False
+    r = d.get("ritmo") or {}
+    if (not d.get("automatico") or d.get("base_de") != base_de or int(d.get("auto_v") or 0) < AUTO_V_RITMO
+            or not os.path.isfile(os.path.join(c, "musica.m4a")) or not r.get("golpes")
+            or len(r.get("acentos") or []) != len(r["golpes"]) or not d.get("dur")):
+        return False
+    try:
+        planos = planos_al_golpe(r["golpes"], r.get("compases"), r.get("subida"), float(d["dur"]),
+                                 CORTE_VERTICAL if vertical else CORTE_HORIZONTAL, intro_fotos,
+                                 semilla=sum(ord(ch) for ch in nombre), acentos_=r.get("acentos"))
+    except Exception as ex:
+        log("  «%s»: sin rehacer los cortes (%s): se hace entera." % (nombre, ex))
+        return False
+    if not planos:
+        return False
+    d["planos"], d["auto_v"] = planos, AUTO_V
+    tmp = os.path.join(c, "info.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, os.path.join(c, "info.json"))
+    log("Plantilla automática «%s»: %d planos rehechos al ritmo de su canción (la música no cambia)." % (
+        nombre, len(planos)))
+    return True
+
+
 def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos=0, pulso_min=0.0, fija=False):
     """"hecha", "ya" (estaba al día), "flojo" (sus golpes casi no se oyen: pulso < pulso_min; nada se guarda) o None
     (su canción no sirve: no se pudo hacer la música)."""
@@ -821,6 +906,11 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
             return "flojo"
         _portada_al_dia(nombre, vertical, portada, log)
         return "ya"
+    if _solo_cortes(nombre, base_de, vertical, intro_fotos, log):
+        if pulso_min and _pulso_guardado(nombre) < pulso_min:
+            return "flojo"
+        _portada_al_dia(nombre, vertical, portada, log)
+        return "hecha"
     try:                                       # una carpeta de la persona con ese nombre NUNCA se pisa
         with open(os.path.join(c, "info.json"), encoding="utf-8") as f:
             if not json.load(f).get("automatico"):

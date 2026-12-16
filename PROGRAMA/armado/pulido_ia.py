@@ -289,6 +289,57 @@ def peso(it):
     return w
 
 
+# (mejora 2034, la persona: «coordínate con el análisis y coloca la toma donde debe ir») la ENERGÍA de un tramo, 0-1,
+# de lo que el análisis ya midió: cuánto se mueve la imagen (vista["pan"], px por cuadro cada 0,5 s), qué pasa (las
+# acciones cada 4 s: vals, entrada… o bendición, discurso), lo que se oye (aplausos, vítores, risas) y la cámara (IA)
+ENERGIA_MOV = 1.5            # px por cuadro de barrido que dan la mitad de la energía del movimiento
+ENERGIA_ACCION = {"vals": 0.8, "aplausos": 0.9, "entrada": 0.65, "caminar": 0.6, "brindis": 0.6, "pastel": 0.5,
+                  "nada": 0.4, "beso": 0.35, "abrazo": 0.35, "posar": 0.25, "maquillaje": 0.2, "discurso": 0.2,
+                  "bendicion": 0.15}
+ENERGIA_CAMARA = {"siguiendo": 0.8, "caminando": 0.8, "desordenada": 0.6, "suave": 0.45, "fija": 0.2}
+ENERGIA_PESOS = (0.45, 0.3, 0.25)    # movimiento, acción, cámara (lo que se oye suma encima)
+
+
+def energia(it, ini, dur):
+    """0-1: cuánta energía tiene el tramo [ini, ini+dur] de una toma (0 quieto y callado, 1 movido y con fiesta); None
+    si no es un video o no tiene nada medido."""
+    import math
+    it = it or {}
+    if it.get("tipo") != "video":
+        return None
+    a, b = float(ini or 0.0), float(ini or 0.0) + max(0.1, float(dur or 0.0))
+    partes, pesos = [], []
+    pan = (it.get("vista") or {}).get("pan") or []
+    trozo = [math.hypot(q[0], q[1]) for q in pan[int(a / 0.5):int(math.ceil(b / 0.5))] if q and len(q) >= 2]
+    if trozo:
+        mv = sum(trozo) / len(trozo)
+        partes.append(mv / (mv + ENERGIA_MOV))
+        pesos.append(ENERGIA_PESOS[0])
+    ac = it.get("acciones") or {}
+    paso = float(ac.get("paso") or 4.0)
+    xs = [ENERGIA_ACCION.get(str(t[1]), 0.4) for t in ac.get("top") or []
+          if len(t) >= 2 and float(t[0]) < b and float(t[0]) + paso > a]
+    if xs:
+        partes.append(sum(xs) / len(xs))
+        pesos.append(ENERGIA_PESOS[1])
+    cam = ENERGIA_CAMARA.get(str(det(it).get("camara") or "").lower())
+    if cam is not None:
+        partes.append(cam)
+        pesos.append(ENERGIA_PESOS[2])
+    if not partes:
+        return None
+    e = sum(p * w for p, w in zip(partes, pesos)) / sum(pesos)
+    oi = it.get("oido") or {}
+    paso_o = float(oi.get("paso") or 4.0)
+    fiesta = 0.0
+    for k in ("aplausos", "vitores", "risas"):
+        vs = oi.get(k) or []
+        sel = [float(x) for j, x in enumerate(vs) if j * paso_o < b and j * paso_o + paso_o > a and isinstance(x, (int, float))]
+        if sel:
+            fiesta = max(fiesta, max(sel))
+    return round(min(1.0, e + 0.25 * fiesta), 3)
+
+
 def _acomodar(plan, it, ini, dur_antes, dur, umbral):
     """El segundo desde el que la toma da «dur» (corrida hacia atrás si hace falta) sin salir de lo que sirve ni perder
     calidad; None si no da."""
@@ -434,6 +485,210 @@ def frases_terminan_arriba(plan, elegidas, huecos, info, umbral=0.5):
         elegidas[j] = (iu, yu, dj)
         hechos += 1
     return hechos
+
+
+ENERGIA_GANA = 0.12          # (2034) lo que tiene que acercarse la energía del tramo a la que pide su parte de la canción
+ENERGIA_CALIDAD = 0.85       # el tramo nuevo vale al menos esto del que había (puntaje del planificador)
+ENERGIA_OTRA = 0.2           # si su toma no tiene un tramo así y sigue tan lejos: otra toma de su momento, a su hora
+ENERGIA_CAMBIOS = 0.15       # como mucho esta parte de los planos cambia de toma
+ENERGIA_CANDIDATAS = 30      # tomas que se miran para cambiar una (las que más emocionan y más bonitas primero)
+ENERGIA_MISMA_S = 90.0       # en su misma toma, el tramo nuevo a esto de su hora como mucho (o entre los de al lado)
+ENERGIA_OTRA_S = 120.0       # otra toma: entre la hora de los planos de al lado, o a esto de la del plano que cambia
+CLAVE_NADA = ("", "nada", "ninguno", "ninguna", "none", "otro", "otra")
+
+
+def _fuerzas(info, huecos, n):
+    """{k: fuerza de la canción en el hueco k} (media de los acentos de sus golpes sobre la media geométrica de los
+    huecos: 1 = como el video entero). {} sin acentos medidos."""
+    import math
+    r = (info or {}).get("ritmo") or {}
+    gs, ac = r.get("golpes") or [], r.get("acentos") or []
+    if not gs or len(gs) != len(ac):
+        return {}
+    bruto = {}
+    for k in range(n):
+        a, b = float(huecos[k]["ini"]), float(huecos[k]["fin"])
+        xs = [float(x) for g, x in zip(gs, ac) if a - 0.05 <= float(g) < b - 0.05]
+        if xs and sum(xs) > 0 and not huecos[k].get("foto_intro"):
+            bruto[k] = sum(xs) / len(xs)
+    if not bruto:
+        return {}
+    ref = math.exp(sum(math.log(x) for x in bruto.values()) / len(bruto))
+    return {k: x / ref for k, x in bruto.items()}
+
+
+def pide(f):
+    """La energía (0-1) que pide la canción con esta fuerza (1 = la media del video: 0,5)."""
+    import math
+    return 0.5 + 0.3 * math.tanh(1.6 * math.log(max(1e-3, f)))
+
+
+def energia_al_compas(plan, elegidas, huecos, info, umbral=0.5):
+    """(16-dic, mejora 2034; la persona: «coordínate con el análisis y coloca la toma donde debe ir»; MEDIDO en
+    Horizontal 2 con la boda 14-nov: la energía de la toma y la fuerza de la canción no tenían nada que ver, Spearman
+    -0,06, y en lo más fuerte de la canción caían tomas quietas) Cada plano, con la energía que pide su parte de la
+    canción (pide): lo fuerte, el tramo que se mueve, el vals, los aplausos; lo suave, el quieto, la bendición, el
+    detalle. Primero DENTRO DE SU TOMA: otro tramo bueno de su momento, cerca de su hora (ENERGIA_MISMA_S), sin pisar
+    los otros planos de esa toma y valiendo ENERGIA_CALIDAD de lo que valía; las dos A de un A-apoyo-A se corren juntas
+    (la ida y vuelta sigue siendo continua). Si su toma no lo tiene, OTRA toma de su momento grabada entre el plano de
+    antes y el de después (el apoyo: cerca de la hora de su A), nunca en lugar de la que más emociona ni de una con su
+    momento clave de la IA. Ni la intro, ni la apertura, ni el cierre. Cambia elegidas en su sitio; (dentro de su
+    toma, otra toma). energia_al_compas.razones: por qué se quedó cada plano."""
+    import armar_ref as ar
+    from collections import Counter
+    energia_al_compas.razones = por = Counter()
+    energia_al_compas.por_plano = donde = {}
+
+    def _anota(k_, que):
+        por[que] += 1
+        donde[k_] = que
+    n = min(len(elegidas), len(huecos))
+    if n < 4 or not hasattr(plan, "puntaje") or not _mejora_activa(2034):
+        return 0, 0
+    fz = _fuerzas(info, huecos, n)
+    if not fz:
+        return 0, 0
+    ruta = [(elegidas[j][0] or {}).get("ruta") for j in range(n)]
+    mismos = otras = 0
+    tope = max(1, int(ENERGIA_CAMBIOS * n))
+    hecho = set()
+
+    def puntaje(v, x, d):
+        try:
+            return float(plan.puntaje(v, x, d))
+        except Exception:
+            return None
+
+    def buenos(v):
+        try:
+            return plan.utiles(v)
+        except Exception:
+            return [(0.3, float(v.get("dur") or 0.0) - 0.3)]
+
+    def vale(v, x, d, otros, m0, t0, t1, t_k, holgura, con_ella, piso):
+        """None si el tramo no sirve; si sirve, su energía."""
+        if x < 0 or x + d > float(v.get("dur") or 0.0) + 0.01:
+            return None
+        if any(x < b - 0.05 and a < x + d - 0.05 for a, b in otros):
+            return None
+        if ar._momento_en(v, x) != m0:
+            return None
+        if v.get("reloj") != "dudoso":
+            t = ar._instante(v, x)
+            if t is not None and ((t0 is not None and t < t0) or (t1 is not None and t > t1)) \
+                    and not (t_k is not None and abs(t - t_k) <= holgura):
+                return None
+        if con_ella:
+            f = ar._festejada(v, x, d)
+            if f is not None and f < ar.FESTEJADA_MIN:
+                return None
+        sc = puntaje(v, x, d)
+        if sc is None or sc < piso:
+            return None
+        return energia(v, x, d)
+
+    def dentro(x, d, rangos):
+        return any(a - 0.01 <= x and x + d <= b + 0.01 for a, b in rangos)
+
+    for k in range(1, n - 1):
+        if k in hecho:
+            continue
+        h = huecos[k]
+        it, x0, d = elegidas[k]
+        it = it or {}
+        if k not in fz or h.get("foto_intro") or it.get("tipo") != "video" or not it.get("ruta"):
+            _anota(k, "no es toma")
+            continue
+        x0, d = float(x0 or 0.0), float(d or 0.0)
+        # la A de un A-apoyo-A (con su pareja en k+2): las dos se corren juntas dentro de su toma
+        grupo = [k]
+        if k + 2 < n - 1 and huecos[k + 1].get("apoyo") and ruta[k + 2] == ruta[k] and ruta[k + 1] != ruta[k] \
+                and k + 2 in fz:
+            grupo = [k, k + 2]
+        elif ruta[k - 1] == ruta[k] or ruta[k + 1] == ruta[k] or (k >= 2 and ruta[k - 2] == ruta[k]):
+            _anota(k, "toma corrida")
+            continue
+        piezas = [(j, float(elegidas[j][1] or 0.0), float(elegidas[j][2] or 0.0), pide(fz[j])) for j in grupo]
+        e_ant = [energia(it, x, dj) for _j, x, dj, _q in piezas]
+        if any(e is None for e in e_ant):
+            _anota(k, "sin medir")
+            continue
+        largo = sum(p[2] for p in piezas)
+        c0 = sum(abs(e - p[3]) * p[2] for e, p in zip(e_ant, piezas)) / largo
+        if c0 < ENERGIA_GANA:
+            _anota(k, "ya va")
+            hecho.update(grupo)
+            continue
+        m0 = ar._momento_en(it, x0)
+        t0, t1 = _vecinas(ar, elegidas, k)
+        t_k = _hora(ar, it, x0)
+        f0 = ar._festejada(it, x0, d)
+        con_ella = f0 is not None and f0 >= ar.FESTEJADA_MIN and not h.get("apoyo")
+        pisos = []
+        for _j, x, dj, _q in piezas:
+            q = puntaje(it, x, dj)
+            pisos.append(max(umbral, ENERGIA_CALIDAD * q) if q is not None else None)
+        if any(p is None for p in pisos):
+            _anota(k, "sin medir")
+            continue
+        otros = [(float(elegidas[j][1] or 0.0), float(elegidas[j][1] or 0.0) + float(elegidas[j][2] or 0.0))
+                 for j in range(len(elegidas)) if j not in grupo and (elegidas[j][0] or {}).get("ruta") == it["ruta"]]
+        rangos = buenos(it)
+        # a) dentro de su toma: todo el grupo corrido lo mismo (paso de 0,5 s)
+        mejor = None
+        largo_t = float(it.get("dur") or 0.0)
+        lo, hi = -min(p[1] for p in piezas), largo_t - max(p[1] + p[2] for p in piezas)
+        paso = lo + ((-lo) % 0.5)
+        while paso <= hi + 1e-6:
+            if abs(paso) > 0.01:
+                cs_, ok = 0.0, True
+                for (j, x, dj, q), piso in zip(piezas, pisos):
+                    if not dentro(x + paso, dj, rangos):
+                        ok = False
+                        break
+                    e = vale(it, x + paso, dj, otros, m0, t0, t1, t_k, ENERGIA_MISMA_S, con_ella, piso)
+                    if e is None:
+                        ok = False
+                        break
+                    cs_ += abs(e - q) * dj
+                if ok and (mejor is None or cs_ / largo < mejor[0]):
+                    mejor = (cs_ / largo, paso)
+            paso += 0.5
+        if mejor and c0 - mejor[0] >= ENERGIA_GANA:
+            for j, x, dj, _q in piezas:
+                elegidas[j] = (it, round(x + mejor[1], 3), dj)
+            mismos += len(piezas)
+            c0 = mejor[0]
+        else:
+            por["su toma no tiene" if mejor is None else "su toma, poco mejor"] += 1
+        hecho.update(grupo)
+        # b) otra toma: solo un plano suelto (el apoyo de un A-apoyo-A también)
+        if len(grupo) > 1 or c0 < ENERGIA_OTRA or otras >= tope or emocion(it) >= EMO_ALTA \
+                or str(det(it).get("clave") or "").lower() not in CLAVE_NADA or claves_de_la_ia(it):
+            continue
+        if h.get("apoyo"):                           # el apoyo: cerca de la hora de su A (como intercalar_largos)
+            t_a = _hora(ar, elegidas[k - 1][0], elegidas[k - 1][1])
+            cerca = float(getattr(ar, "INTERCALAR_CERCA_S", 1200.0))
+            t0, t1 = (None, None) if t_a is None else (t_a - cerca, t_a + cerca)
+        q_q = piezas[0][3]
+        mejor = None
+        for v in _candidatas(ar, plan, elegidas, lambda v: ar._momento_en(v, 0.0) == m0)[:ENERGIA_CANDIDATAS]:
+            if float(v.get("dur") or 0.0) < d + 0.6:
+                continue
+            for a, b in buenos(v):
+                x = float(a)
+                while x + d <= float(b) + 0.01:
+                    e = vale(v, x, d, (), m0, t0, t1, t_k, ENERGIA_OTRA_S, con_ella, pisos[0])
+                    if e is not None and c0 - abs(e - q_q) >= ENERGIA_GANA and (mejor is None or abs(e - q_q) < mejor[0]):
+                        mejor = (abs(e - q_q), v, x)
+                    x += 0.5
+        if mejor:
+            elegidas[k] = (mejor[1], round(mejor[2], 3), d)
+            ruta[k] = mejor[1].get("ruta")
+            otras += 1
+        else:
+            _anota(k, "ninguna otra toma")
+    return mismos, otras
 
 
 # ------------------------------------------------------------------------------------------------ los títulos
@@ -586,3 +841,67 @@ def capitulos(elegidas, huecos, info=None, perfil=None, fotos=None):
                     "z": g["z"], "h": min(h for h in horas if len(h) == 5) if any(len(h) == 5 for h in horas) else "",
                     "ia": {x: ia[x] for x in tomas if x in ia}, "em": {x: em[x] for x in tomas if x in em}})
     return out, cap_de
+
+
+# ------------------------------------------------------------------------------------------------ el blanco y negro
+# (16-dic, mejora 2032, la persona: «agrega tomas en blanco y negro») en las horizontales automáticas, una frase de la
+# canción en blanco y negro: la más SUAVE (fuerza de la canción baja) de la ceremonia o los preparativos, con las tomas
+# que más emocionan (IA) o con su momento clave (votos, anillos, entrada). Con el camino de siempre del B/N de las
+# plantillas (hueco «bn»: Saturation 0 en DaVinci, también sin color: es de la edición, nota 38 de color)
+BN_PLANOS = (2, 5)           # una frase de 2 a 5 planos
+BN_MIN_S = 90.0              # solo en videos de al menos esto (los reels de 1 min, a color)
+BN_FRASES_S = 150.0          # desde este largo, dos frases (separadas al menos BN_SEPARA_S)
+BN_SEPARA_S = 40.0
+BN_FUERZA_MAX = 1.0          # la frase no más fuerte que la media del video
+BN_CLAVES = ("votos", "anillos", "entrada", "firma", "bendicion", "beso", "abrazo", "llanto", "vestido", "padre")
+BN_FUERA = ("FIESTA",)       # ningún plano de estos momentos (la fiesta va a color)
+
+
+def frase_en_blanco_y_negro(plan, elegidas, huecos, info):
+    """Marca «bn» en los huecos de la frase (o las dos frases) que van en blanco y negro (huecos nuevos: dict(h,
+    bn=True)). Ni la intro de fotos, ni el primer plano, ni los dos últimos, ni la subida de la canción, ni la fiesta;
+    los planos de la frase, todos videos, sin que su toma siga en el plano de antes o el de después (no cambia de
+    color a media toma). Devuelve [(ini, fin)] de cada frase puesta en B/N."""
+    import armar_ref as ar
+    n = min(len(elegidas), len(huecos))
+    dur = float((info or {}).get("dur") or 0.0)
+    if n < 8 or dur < BN_MIN_S or (info or {}).get("vertical") or not _mejora_activa(2032):
+        return []
+    _cs, frases, subida = _frases(info)
+    fz = _fuerzas(info, huecos, n)
+    if not frases or not fz:
+        return []
+    fr = sorted(frases) + [dur]
+    ruta = [(elegidas[j][0] or {}).get("ruta") for j in range(n)]
+    cand = []
+    for a, b in zip(fr, fr[1:]):
+        if subida is not None and abs(a - subida) <= CORTE_TOL:
+            continue
+        idx = [k for k in range(1, n - 2) if a - CORTE_TOL <= float(huecos[k]["ini"]) and float(huecos[k]["fin"]) <= b + CORTE_TOL]
+        if not (BN_PLANOS[0] <= len(idx) <= BN_PLANOS[1]) or idx != list(range(idx[0], idx[-1] + 1)):
+            continue
+        if any(huecos[k].get("foto_intro") or (elegidas[k][0] or {}).get("tipo") != "video" or k not in fz
+               or ar._momento_en(elegidas[k][0], elegidas[k][1]) in BN_FUERA
+               or fase(elegidas[k][0]) in ("fiesta", "recepcion") for k in idx):
+            continue
+        if ruta[idx[0] - 1] in {ruta[k] for k in idx} or (idx[-1] + 1 < n and ruta[idx[-1] + 1] in {ruta[k] for k in idx}):
+            continue
+        largo = sum(float(huecos[k]["dur"]) for k in idx)
+        f = sum(fz[k] * float(huecos[k]["dur"]) for k in idx) / largo
+        if f > BN_FUERZA_MAX:
+            continue
+        emo = sum(emocion(elegidas[k][0]) for k in idx) / len(idx)
+        clave = any(str(det(elegidas[k][0]).get("clave") or "").lower() in BN_CLAVES
+                    or claves_de_la_ia(elegidas[k][0]) & set(BN_CLAVES) for k in idx)
+        cand.append((0.5 * emo / 5.0 + 0.5 * (1.0 - min(1.5, f) / 1.5) + (0.15 if clave else 0.0), a, b, idx))
+    cand.sort(key=lambda c: -c[0])
+    puestas = []
+    for _s, a, b, idx in cand:
+        if len(puestas) >= (2 if dur >= BN_FRASES_S else 1):
+            break
+        if any(a < b2 + BN_SEPARA_S and a2 < b + BN_SEPARA_S for a2, b2 in puestas):
+            continue
+        for k in idx:
+            huecos[k] = dict(huecos[k], bn=True)
+        puestas.append((a, b))
+    return sorted(puestas)
