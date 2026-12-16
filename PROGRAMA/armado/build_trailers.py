@@ -8060,8 +8060,8 @@ def _sitio(x):
 def emparejar(mp, devueltos, pedidos, reintentar=True):
     """(mejora 2024, 16-dic, la persona: «mejora la comunicación con DaVinci… aún más») Lo que devuelve
     AppendToTimeline con su pedido [(clipInfo, pieza)] POR SU SITIO (pista y cuadro), no por el orden: si DaVinci no pone
-    uno del lote devuelve una lista más corta y, emparejado por orden, cada pieza siguiente recibía el clip del vecino (su
-    largo, su cámara lenta, su giro y su color iban al plano equivocado). Lo que no puso se pide otra vez solo; lo que ni
+    uno del lote (MEDIDO en DaVinci 21.2.1: un rango al revés) deja None en su lugar de la lista y, por orden, ajustar(None)
+    tumbaba la versión entera; una pista que no existe la pone en la 1 (aquí se reconoce por su cuadro). Lo que no puso se pide otra vez solo; lo que ni
     así entra queda fuera y se dice. Devuelve [(clip, (clipInfo, pieza))] en el orden del pedido."""
     devueltos = list(devueltos or [])
     if not _mejora(2024):
@@ -8097,6 +8097,7 @@ def emparejar(mp, devueltos, pedidos, reintentar=True):
             perdidos.append(p)
     if faltan:
         dichos = [os.path.basename(str((q.get("item") or {}).get("ruta") or "?")) for q in perdidos]
+        dichos = [d if len(d) <= 48 else d[:45] + "…" for d in dichos]
         print("DaVinci no puso %d de %d clips del lote: %d entraron al pedirlos solos%s." % (
             len(faltan), len(pedidos), len(faltan) - len(perdidos),
             "; quedan fuera: " + ", ".join(dichos[:4]) + ("…" if len(dichos) > 4 else "") if perdidos else ""))
