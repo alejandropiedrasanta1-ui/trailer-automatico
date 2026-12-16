@@ -5446,6 +5446,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             log("  plantilla: %d planos con el color calcado de la referencia (sin base ni CDL)." % n_calc)
     except Exception as ex:
         log("  plantilla: color sin grupo (%s)" % ex)
+    # 5b) (mejoras 2025 y 2027, 16-dic, la persona: «más ordenado… una estructura de video más profesional») las pistas
+    # sin nombre por lo que llevan (TOMAS, MUSICA DE LA PLANTILLA…) y la toma en vivo enlazada con su sonido
+    try:
+        import orden_linea
+        orden_linea.nombrar_pistas(tl, fps, log)
+        orden_linea.enlazar_en_vivo(tl, log)
+    except Exception as ex:
+        log("  plantilla: no se pudo ordenar la línea (%s)" % ex)
     # 6) render en cola, como las demas lineas
     total = int(round(float(info.get("dur") or 0) * fps))
     tl.SetMarkInOut(st, st + total - 1, "all")

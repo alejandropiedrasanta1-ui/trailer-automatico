@@ -592,3 +592,14 @@ registrar(2107, "Render siempre con «H.265 Master»", True,
           "todo video sale con el preajuste «H.265 Master» de DaVinci (la persona: «SIEMPRE USA ESTE»), a 1920x1080 "
           "o 3840x2160 con «Entregar en 4K» y el vertical a su tamaño; si DaVinci no lo tiene, el de antes "
           "(TRAILER AUTOMATICO 1080p/4K).")
+registrar(2024, "Cada clip con su plano (DaVinci)", True,
+          "lo que DaVinci pone de un lote se empareja por su pista y cuadro, no por el orden: si rechaza uno, los "
+          "siguientes ya no reciben el largo, la cámara lenta o el giro del vecino; lo que falta se pide solo y se avisa.")
+registrar(2025, "Pistas con nombre", True,
+          "al final del armado, toda pista sin nombre se llama por lo que lleva (TOMAS, FOTOS, TEXTOS, AJUSTE, EFECTOS, "
+          "VOZ, MUSICA, MUSICA DE LA PLANTILLA, SFX); las de la plantilla de la persona no se tocan.")
+registrar(2026, "Marcadores de capítulo donde quedó cada uno", True,
+          "los marcadores MAQUILLAJE/IGLESIA/FIESTA de la plantilla se quitan de la línea del evento y van donde empieza "
+          "cada capítulo de verdad, con su color y su largo; más el final de la fiesta y el cierre de la boda.")
+registrar(2027, "Toma en vivo enlazada con su sonido", True,
+          "la toma que suena con su voz queda enlazada con su imagen en la línea: al retocarla se mueven juntas.")

@@ -8048,6 +8048,67 @@ def capitulos_de(intro, zonas, fps, perfil=None):
     return out
 
 
+def _sitio(x):
+    """(mejora 2024) (pista, cuadro de inicio) de un clip de la línea, o None."""
+    try:
+        tt = x.GetTrackTypeAndIndex() or []
+        return (int(tt[1]) if len(tt) > 1 else None, int(x.GetStart()))
+    except Exception:
+        return None
+
+
+def emparejar(mp, devueltos, pedidos, reintentar=True):
+    """(mejora 2024, 16-dic, la persona: «mejora la comunicación con DaVinci… aún más») Lo que devuelve
+    AppendToTimeline con su pedido [(clipInfo, pieza)] POR SU SITIO (pista y cuadro), no por el orden: si DaVinci no pone
+    uno del lote devuelve una lista más corta y, emparejado por orden, cada pieza siguiente recibía el clip del vecino (su
+    largo, su cámara lenta, su giro y su color iban al plano equivocado). Lo que no puso se pide otra vez solo; lo que ni
+    así entra queda fuera y se dice. Devuelve [(clip, (clipInfo, pieza))] en el orden del pedido."""
+    devueltos = list(devueltos or [])
+    if not _mejora(2024):
+        return list(zip(devueltos, pedidos))
+    sitios = {}
+    for x in devueltos:
+        k = _sitio(x)
+        if k is not None:
+            sitios.setdefault(k, x)
+            sitios.setdefault((None, k[1]), x)
+    if not sitios and len(devueltos) == len(pedidos):      # DaVinci no dijo dónde quedó: como antes
+        return list(zip(devueltos, pedidos))
+    pares, faltan = [], []
+    for info, p in pedidos:
+        x = sitios.pop((info.get("trackIndex"), int(info["recordFrame"])), None) or \
+            sitios.pop((None, int(info["recordFrame"])), None)
+        if x is not None:
+            pares.append((x, (info, p)))
+        else:
+            faltan.append((info, p))
+    perdidos = []
+    for info, p in faltan:
+        x = None
+        if reintentar:
+            try:
+                r = mp.AppendToTimeline([info]) or []
+                x = r[0] if r else None
+            except Exception:
+                x = None
+        if x is not None:
+            pares.append((x, (info, p)))
+        else:
+            perdidos.append(p)
+    if faltan:
+        dichos = [os.path.basename(str((q.get("item") or {}).get("ruta") or "?")) for q in perdidos]
+        print("DaVinci no puso %d de %d clips del lote: %d entraron al pedirlos solos%s." % (
+            len(faltan), len(pedidos), len(faltan) - len(perdidos),
+            "; quedan fuera: " + ", ".join(dichos[:4]) + ("…" if len(dichos) > 4 else "") if perdidos else ""))
+        if perdidos:
+            aviso("%d plano%s no entr%s a la línea (DaVinci no los aceptó): %s" % (
+                len(perdidos), "s" if len(perdidos) > 1 else "", "aron" if len(perdidos) > 1 else "ó",
+                ", ".join(dichos[:4])))
+    orden = {id(p): k for k, (_, p) in enumerate(pedidos)}
+    pares.sort(key=lambda t: orden.get(id(t[1][1]), 0))
+    return pares
+
+
 def colocar(mp, secuencia, pool, fps):
     """Coloca [(pista, frame, pieza)] en orden. Devuelve [(pieza, timeline_item)].
     Las fotos se ponen de una en una y se recortan (Resolve les da duracion fija). Los videos van en
@@ -8074,7 +8135,7 @@ def colocar(mp, secuencia, pool, fps):
     def vaciar():
         if lote:
             r = mp.AppendToTimeline([i for i, _ in lote]) or []
-            for x, (_, p) in zip(r, lote):
+            for x, (_, p) in emparejar(mp, r, lote):    # (mejora 2024) por su sitio, no por el orden
                 if p.get("vel", 1.0) < 1.0:
                     p["lento_ok"] = poner_lento(x, p)
                 elif p.get("vel", 1.0) > 1.0:            # (1.9.1) el tramo rapido de un speed ramp
@@ -14176,6 +14237,24 @@ def main():
                 info["musica_bajada"] += bajar_musica(tl, mp, en_vivo, fps, MUSICA_EN_VIVO)
         except Exception as ex:
             aviso("%s: no se pudo bajar la musica bajo la voz (%s)" % (nombre, ex))
+
+        # (mejoras 2025-2027, 16-dic, la persona: «más ordenado… una estructura de video más profesional») pistas con
+        # nombre, marcadores de capítulo donde quedó cada uno y la toma en vivo enlazada con su sonido (orden_linea.py)
+        try:
+            fase("ordenando la línea: pistas, capítulos y tomas en vivo")
+            extra_m = []
+            if ver.get("fiesta_f"):
+                extra_m.append((int(ver["fiesta_f"]), "FINAL DE BAILE" if ver.get("fiesta_modo") == "baile"
+                                else "FINAL TIERNO", "Desde aquí, el final de la fiesta y su música."))
+            if ver.get("cierre_f"):
+                extra_m.append((int(ver["cierre_f"]), "CIERRE", "Una romántica del estilo hasta el final (mejora 2021)."))
+            try:
+                zonas_m = list(zonas_v)
+            except NameError:
+                zonas_m = None
+            _modulo("orden_linea").ordenar(tl, fps, zonas_m, extra_m, None, print)
+        except Exception as ex:
+            aviso("%s: no se pudo ordenar la línea (%s)" % (nombre, ex))
 
         fase("dejando el render en cola y la plantilla editable")
         total_f = int(ver["seg"] * fps)
