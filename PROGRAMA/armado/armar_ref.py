@@ -3036,7 +3036,8 @@ def piezas_por_toma(elegidas, fotos=(), solo_video=True):
 INTERCALAR_LEJOS_S = 3.0              # el tramo de apoyo, a esto de lo que ya se ve de esa toma (otra parte)
 # (mejora 2029, VISTO en seco en Horizontal 2 de la boda 5-dic: la decoración del salón de las 12:03 se abría con el baile
 # de las 16:15, «del mismo momento» FIESTA, y el video volvía 4 h atrás) el apoyo, grabado cerca de la hora del plano que
-# abre: primero a esto o menos; si no hay, a INTERCALAR_CERCA_MAX_S; si tampoco, el plano se queda como estaba
+# abre: primero a esto o menos; si no hay, a INTERCALAR_CERCA_MAX_S; si tampoco, a cualquier hora de su momento antes
+# que pasar de USOS_TOMA (sin repetir: 2 usos por toma)
 INTERCALAR_CERCA_S = 1200.0
 INTERCALAR_CERCA_MAX_S = 3600.0
 
@@ -3149,11 +3150,12 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
                         break
         # (14-dic, VISTO en seco en TRAILER PLANTILLA 5 de la boda 14-nov: 35 → 63 planos y la 070 de la fiesta en 3
         # sitios —4 planos— con 38 videos de fiesta) primero una toma que aún no sale USOS_TOMA veces; si no hay, como antes.
-        # (mejora 2029) en cada paso, primero a 20 min y luego a 1 h: antes que la cercanía, no pasar de USOS_TOMA (VISTO
-        # en Horizontal 2: con la cercanía primero, la 072 de la ceremonia salía en 4 sitios)
+        # (mejora 2029) en cada paso, primero a 20 min, luego a 1 h y luego a cualquier hora de su momento: antes que la
+        # cercanía, no pasar de USOS_TOMA (VISTO en Horizontal 2: con la cercanía primero, la 072 de la ceremonia salía en
+        # 4 sitios; sin «cualquier hora», la 078 —los votos— en 3, y ahora entra la 084, de las 13:38)
         for tope, sin in ((USOS_TOMA, evita), (USOS_TOMA, evita - {ultima}),
                           (float("inf"), evita), (float("inf"), evita - {ultima}), (float("inf"), {it["ruta"]})):
-            for cerca in ((INTERCALAR_CERCA_S, INTERCALAR_CERCA_MAX_S) if t_ref is not None else (None,)):
+            for cerca in ((INTERCALAR_CERCA_S, INTERCALAR_CERCA_MAX_S, None) if t_ref is not None else (None,)):
                 for c1, c2 in cortes:                        # si no hay otra, vale la de apoyo de antes o la vecina
                     x = apoyo(k, c2 - c1, momento, sin, tope, t_ref, cerca)
                     if x is not None:

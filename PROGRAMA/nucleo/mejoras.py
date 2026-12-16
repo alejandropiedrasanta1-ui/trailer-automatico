@@ -610,8 +610,8 @@ registrar(2028, "Toma de reloj dudoso en su hora del día", True,
           "Horizontal 2, el baile de las 15:37 caía entre los preparativos y la ceremonia.")
 registrar(2029, "Apoyo de ida y vuelta, cerca de su hora", True,
           "en las plantillas automáticas, la toma de apoyo que abre un plano largo se graba a 20 min o menos de él (si no "
-          "hay, a 1 h; si tampoco, el plano se queda): VISTO en Horizontal 2, la decoración de las 12:03 se abría con el "
-          "baile de las 16:15.")
+          "hay, a 1 h; si tampoco, a cualquier hora de su momento antes que salir más de 2 veces): VISTO en Horizontal 2, "
+          "la decoración de las 12:03 se abría con el baile de las 16:15.")
 registrar(2030, "Cambiar un plano por otro momento, solo hasta su parte", True,
           "en las plantillas automáticas, un plano que se cambia (sin los novios, o la misma toma dos veces seguidas) por "
           "uno de OTRO momento, solo a uno que no pase de su parte; si no, se queda o se une a su toma: VISTO en "
