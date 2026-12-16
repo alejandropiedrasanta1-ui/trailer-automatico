@@ -837,7 +837,7 @@ MISMO_SITIO_HOLGURA_S = 300.0   # (mejora 2305) la toma que entra puede ser de h
 
 def sin_mismo_sitio_seguido(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico=False, vertical=False,
                             piso=0.5):
-    """(16-dic, mejora 2305; la persona: «sí, conéctalo», DINOv2 a las plantillas. MEDIDO en seco con la boda 5-dic:
+    """(16-dic, mejora 2305; la persona: «sí, conéctalo», DINOv2 a las plantillas. MEDIDO en seco con la boda 14-nov:
     variar deja 0 pares seguidos que se ven igual, pero en las automáticas en_orden_cronologico los vuelve a juntar —el
     peinado desde tres tomas seguidas, la caja de los anillos dos veces, los novios sentados—: Plantilla 4 de 0 a 5,
     Plantilla 5 de 0 a 3 y con intercalar_largos 6) Tras todos los pasos: dos planos seguidos de tomas DISTINTAS que se
@@ -956,7 +956,7 @@ AVANCE_PLANO_MAX_S = 6.5        # el avance acaba antes de un plano más largo q
 def avance_de_todo(plan, elegidas, huecos, info, fotos=(), fijos=(), vertical=False, piso=0.5):
     """(16-dic, mejora 2306; la persona: «si los primeros inicios dice un poquito de tomas de maquillaje, un poquito de
     tomas del vals, un poquito de todo eso para hacer la intro junto con las fotos, entonces estas tomas tienen que ir
-    acá». VISTO en seco en Horizontal 1 de la boda 5-dic: los primeros 17 s, 11 planos rápidos, todos de preparativos
+    acá». VISTO en seco en Horizontal 1 de la boda 14-nov: los primeros 17 s, 11 planos rápidos, todos de preparativos
     —la caja de los anillos 6 veces—) En las automáticas, los primeros planos tras las fotos de la intro (AVANCE_PARTE
     de la plantilla, hasta el inicio de una frase de la canción) son un AVANCE del día: lo que más emociona de cada
     momento que tiene tomas buenas, en orden del día (preparativos, ceremonia, fiesta; cuántos de cada uno según
@@ -1419,7 +1419,7 @@ def _otra_de_su_momento(plan, elegidas, i, piezas, vistos, momento_de, fotos=(),
 
 def sin_tramo_malo(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico=False, vertical=False, piso=0.5):
     """(16-dic, mejora 2308; la persona: «no quiero ninguna toma movida, ni tomas que apunten al piso o al techo»;
-    VISTO en seco en la boda 5-dic: 7 planos de Horizontal 1 y 8 de Horizontal 2 en lo que el propio programa da por
+    VISTO en seco en la boda 14-nov: 7 planos de Horizontal 1 y 8 de Horizontal 2 en lo que el propio programa da por
     malo —la 070 al pasto y ladeada, la 067 barriendo al piso, la 073 desenfocada—: al ordenar por la hora, una toma
     pensada para un hueco corto pasaba a uno largo y se estiraba hasta su parte mala, y el repaso de lo repetido solo
     la corría si cabía) Al final de elegir_tomas, todo plano de video que enseña más de RECORTE_TOLERA_S de lo que se ve
@@ -3934,7 +3934,7 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
         # (mejora 2029) en cada paso, primero a 20 min, luego a 1 h y luego a cualquier hora de su momento: antes que la
         # cercanía, no pasar de USOS_TOMA (VISTO en Horizontal 2: con la cercanía primero, la 072 de la ceremonia salía en
         # 4 sitios; sin «cualquier hora», la 078 —los votos— en 3, y ahora entra la 084, de las 13:38)
-        # (16-dic, mejora 2305; MEDIDO en seco con la boda 5-dic: el apoyo salía desde el mismo sitio que el plano que
+        # (16-dic, mejora 2305; MEDIDO en seco con la boda 14-nov: el apoyo salía desde el mismo sitio que el plano que
         # abre —otra cámara del peinado, la caja de los anillos otra vez—: un salto de ida y otro de vuelta) primero todo
         # sin un apoyo que se vea igual o desde el mismo sitio (CLIP o DINOv2); si no hay, como antes (no queda eterno)
         no_como = None

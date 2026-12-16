@@ -676,20 +676,25 @@ registrar(2308, "Plantillas: ningún plano en lo que se ve mal de su toma", True
 registrar(2309, "Ni una cámara que arranca o para a medio plano", True,
           "un tramo donde la cámara pasa de quieta a moverse (o al revés) dentro del plano vale menos (×0,6): gana el "
           "tramo todo quieto o todo en movimiento, también en el dron (la persona: «que no esté quieta en un paneo de "
-          "un dron y luego en el segundo tal haga un paneo»). VISTO: 7 de 21 planos malos en la boda 5-dic.")
+          "un dron y luego en el segundo tal haga un paneo»). VISTO: 7 de 21 planos malos en la boda 14-nov.")
 registrar(2310, "Baile y cámara lenta sin golpes", True,
           "el baile aguanta menos barrido y temblor (5,5 y 4,2 en vez de 6,5 y 4,8; medio segundo movido suelto se perdona hasta 1,3 veces, antes 2) y en cámara lenta —también el plano "
           "final del 1 y 3 min— ningún medio segundo pasa de temblor 2 ni barrido 3 (antes solo la media). VISTO: el "
-          "vals 085 de la boda 5-dic cerraba el 1 min en lento con temblor 6.")
+          "vals 085 de la boda 14-nov cerraba el 1 min en lento con temblor 6.")
 registrar(2311, "Ni un tirón en un plano quieto", True,
           "un barrido corto (hasta 1,5 s) con la cámara quieta antes y después es un tirón: fuera ese tramo. VISTO: la "
-          "075 (novios, plano fijo) y la 087 (pastel) en la boda 5-dic.")
+          "075 (novios, plano fijo) y la 087 (pastel) en la boda 14-nov.")
 registrar(2312, "Ni un destello ni desenfoque de un momento", True,
           "si el enfoque cae a 2/3 del de alrededor y a la vez baja el contraste o sube la luz (sol que lava la imagen, "
           "alguien que cruza), fuera ese medio segundo; antes solo con la caída a menos de la mitad. VISTO: la 024 a los "
-          "26 s en la boda 5-dic.")
+          "26 s en la boda 14-nov.")
 registrar(2313, "La IA revisa cada medio segundo lo que puede ir en cámara lenta", True,
           "al analizar material nuevo, la IA grande (Gemma 4 12B) mira cada medio segundo firme de cada toma (lo que "
           "puede ir en lento o de plano final): algo borroso que cruza delante (un celular, una mano, alguien pegado al "
           "lente), la persona de espaldas o borrosa. Eso no va en cámara lenta ni de plano final. "
-          "Tarda más (~0,6 s por cuadro). VISTO: el celular de un invitado en el final del 1 y 3 min de la boda 5-dic.")
+          "Tarda más (~0,6 s por cuadro). VISTO: el celular de un invitado en el final del 1 y 3 min de la boda 14-nov.")
+registrar(2314, "La toma final del 1 min, con gente y sin nada delante", True,
+          "en el de 1 min con tu canción, la toma que cierra (la fiesta hasta el fundido a negro) es primero una toma "
+          "con gente y sin nada delante, de espaldas o borroso; si la fiesta no tiene esos segundos limpios seguidos, "
+          "la parte limpia de la mejor toma con caras, más lenta y con Speed Warp; la decoración solo si no queda otra. VISTO "
+          "en DaVinci: el 1 min de la boda 14-nov cerraba en la mesa del pastel.")

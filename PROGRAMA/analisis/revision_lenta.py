@@ -2,7 +2,7 @@
 """Lo que puede ir en CÁMARA LENTA, revisado por la IA grande cada medio segundo (16-dic, mejora 2313).
 
 La persona: «no quiero tomas malas… que sea profesional el análisis, aunque tarde» y «sí, hazlo» (revisar cada medio
-segundo, al analizar, los tramos que pueden ir en cámara lenta o al final). VISTO en la boda 5-dic: el plano final del
+segundo, al analizar, los tramos que pueden ir en cámara lenta o al final). VISTO en la boda 14-nov: el plano final del
 1 y del 3 min (la 086, los novios, en lento) llevaba a los 8 s el celular de un invitado cruzando delante, borroso. Ni las
 medidas (nitidez igual, luz +0,05) ni Gemma lo veían: la revisión cuadro por cuadro mira uno cada ~3 s (miró 7,75 s,
 «bien») y su «estorbo» exige que tape un tercio de la imagen. MEDIDO con la pregunta de aquí (PROMPT): estorbo en 8 y
@@ -133,7 +133,7 @@ def _preguntar(ruta, t):
 
 def _solo_lugar(que):
     """¿Lo que la IA dice que hay delante son solo plantas, flores o adornos del lugar (un marco), sin nadie ni nada de
-    las personas? MEDIDO en la boda 5-dic con la pregunta ya afinada: de 157 «estorbos», 98 eran hojas de palma o de
+    las personas? MEDIDO en la boda 14-nov con la pregunta ya afinada: de 157 «estorbos», 98 eran hojas de palma o de
     plantas y flores delante, el encuadre a propósito del jardín (062, 063, 072: los invitados vistos entre palmas)."""
     q = " %s " % " ".join(str(que or "").lower().split())
     if any(p in q for p in PERSONAS):
@@ -192,7 +192,7 @@ def poner_tramos(lim):
 
 def afinar(ruta, lim):
     """Dónde entra y sale de verdad lo que CRUZA delante (AFINAR): en cada borde con un cuadro limpio al lado se mira
-    a 1/4 de paso y luego a 1/8 (2 cuadros por borde). VISTO en la 086 de la boda 5-dic: 7,75 s limpio, 8,25 s el
+    a 1/4 de paso y luego a 1/8 (2 cuadros por borde). VISTO en la 086 de la boda 14-nov: 7,75 s limpio, 8,25 s el
     celular, y el celular entra a los 7,95 s: con el borde a la mitad (8,0) el final enseñaba su orilla."""
     from concurrent.futures import ThreadPoolExecutor
     limpios = set(_limpios(lim))

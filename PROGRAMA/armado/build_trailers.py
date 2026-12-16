@@ -267,7 +267,7 @@ TORCIDA = (25, 0.20, 0.16)    # giro minimo, pico minimo y eje maximo: camara la
 # como baile, el barrido y el temblor aguantan más; el enfoque se exige igual
 BAILE_IA = frozenset(("baile", "primer_baile"))
 BARRIDO_BAILE, TEMBLOR_BAILE = 6.5, 4.8
-# (16-dic, mejora 2310; la persona: «no quiero ninguna toma movida»; VISTO por el ayudante en la boda 5-dic: el vals 085
+# (16-dic, mejora 2310; la persona: «no quiero ninguna toma movida»; VISTO por el ayudante en la boda 14-nov: el vals 085
 # entraba con barridos de 5-9 y temblor de 4-6 —y era el plano final del 1 y del 3 min, en cámara lenta—) el baile
 # aguanta menos (sin volver a lo de cualquier toma: la pareja que llena el cuadro mueve la imagen); y en cámara lenta
 # (también el plano final) ningún medio segundo pasa de LENTO_*_PICO: la media dejaba pasar un golpe fuerte entre
@@ -277,14 +277,14 @@ LENTO_TEMBLOR_PICO, LENTO_BARRIDO_PICO = 2.0, 3.0
 HEROE_FIRME_PARTE = 0.5        # (mejora 2310) el plano final firme gana si vale al menos esto del mejor
 BAILE_SUELTO_2310 = 1.3        # el medio segundo movido suelto del baile se perdona hasta esto × el límite (antes 2)
 # (16-dic, mejora 2313; la persona: «sí, hazlo» —que la IA revise cada medio segundo lo que puede ir en lento—; VISTO: el
-# final del 1 y 3 min de la boda 5-dic, en lento, con el celular de un invitado cruzando delante) lo que la 12B vio en
+# final del 1 y 3 min de la boda 14-nov, en lento, con el celular de un invitado cruzando delante) lo que la 12B vio en
 # ia["limpio"] (analisis/revision_lenta.py): un tramo con algo borroso delante, de espaldas o borroso no va en cámara lenta
 # ni de plano final (sucio_en); el plano final que solo queda así vale HEROE_SUCIO. A velocidad normal no quita nada
 # (MEDIDO: en la primera pregunta la mitad de los «estorbos» eran manos de la maquillista, burbujas u orquídeas; con la
 # pregunta afinada quedó 1 de 6 de esos y 6 de 8 de los buenos: lo que se equivoca solo cuesta un lento, no material)
 HEROE_SUCIO = 0.3
 SUCIO_PASO_S = 0.5             # sin tramo guardado, lo sucio llega hasta el cuadro revisado de al lado
-# (mejora 2313, MEDIDO en la boda 5-dic: la fiesta solo tenía dos tomas para cerrar; la 085 tiembla y la 086, la buena,
+# (mejora 2313, MEDIDO en la boda 14-nov: la fiesta solo tenía dos tomas para cerrar; la 085 tiembla y la 086, la buena,
 # lleva el celular a los 8,25 s y alguien de espaldas a los 5,75) si el final solo cabe con algo sucio, va la parte
 # limpia MÁS LENTA con Speed Warp (una toma de 24 c/s al 50 % ya va con 12 cuadros reales por segundo; aquí, firme como
 # pide Speed Warp —LENTO_*_WARP—, hasta 10: el 3 min de esa boda, 1,375 s limpios para 7,5 s de final, son 11)
@@ -386,7 +386,7 @@ PESO_EN_APERTURA = 0.35
 # con poco de la gente, el capitulo se acorta y su tiempo pasa a los otros (repartir_zonas)
 CAP_DECO = 0.35
 ENFOQUE_CAIDA = 0.40           # el enfoque cae a esta parte del de 2 s alrededor: desenfoque momentaneo o tiron
-# (16-dic, mejora 2312; VISTO por el ayudante en la boda 5-dic: la 024 a los 26 s, un destello de sol que lava la imagen:
+# (16-dic, mejora 2312; VISTO por el ayudante en la boda 14-nov: la 024 a los 26 s, un destello de sol que lava la imagen:
 # nitidez 25 contra 36-42 al lado —0,6, no 0,4— con el contraste de 0,22 a 0,16) la caída del enfoque cuenta desde
 # DESTELLO_CAIDA si a la vez el contraste baja de DESTELLO_CON × el de alrededor o la luz sube más de DESTELLO_LUZ
 DESTELLO_CAIDA, DESTELLO_CON, DESTELLO_LUZ = 0.65, 0.8, 0.04
@@ -415,7 +415,7 @@ ARRANQUE_FIRME_S = 1.5        # s seguidos firmes desde los que la toma «ya gra
 # quedan). MEDIDO en la boda 14-nov (87 tomas, 4981 medios segundos): 96 tirones (la camara reacomodandose, vistos en
 # sus cuadros), 1 luz que se acomoda, 1 enfoque que busca. `_sin_querer`
 SACUDIDA_X, SACUDIDA_MIN = 3.0, 1.3     # tiron: temblor de ese medio segundo > 3x el de la toma (y > 1,3)
-# (16-dic, mejora 2311; VISTO por el ayudante en la boda 5-dic: la 075, plano fijo de los novios, barre 2,7 a los 7 s y se
+# (16-dic, mejora 2311; VISTO por el ayudante en la boda 14-nov: la 075, plano fijo de los novios, barre 2,7 a los 7 s y se
 # mete en las hojas; la 087, la mesa del pastel, barre 3,2 a los 60,5 s con borrón; ninguno pasaba: el temblor 1,3 no es
 # MAYOR que 1,3 y en la 087 «desordenada» 3 × su mediana es 2,7) un tirón también es un BARRIDO corto (≤ TIRON_LARGO
 # medios segundos sobre TIRON_MUEVE, alguno sobre TIRON_PAN) con la cámara quieta antes y después (mediana de 2 s <
@@ -436,14 +436,14 @@ TOPE_DRON = 0.15              # parte de los planos de una zona que puede ser de
 DRON_DESPEGUE_S, DRON_ATERRIZA_S = 10.0, 3.0
 DRON_PANEO = (0.35, 2.6)      # px por cuadro de un paneo parejo (192 de ancho): sube el puntaje; quieto, baja
 # (16-dic, mejora 2309; la persona: «no quiero que esté quieta en un paneo de un dron, quede quieto y luego ya en el
-# segundo tal haga un paneo»; VISTO por el ayudante en la boda 5-dic: 7 de 21 planos malos eran una cámara que ARRANCA o
+# segundo tal haga un paneo»; VISTO por el ayudante en la boda 14-nov: 7 de 21 planos malos eran una cámara que ARRANCA o
 # PARA dentro del plano —el dron de 2,7 a 0,01 en H1, la 042 de 0,2 a 2,9 en 3 min, la 082 de 0,04 a 2,8—, también el
 # dron, que antes estaba exento) un tramo con algún medio segundo quieto (barrido < ARRANCA_QUIETO) y otro moviéndose
 # (> ARRANCA_MUEVE) vale ARRANCA_PESO de su puntaje: gana el tramo todo quieto o todo en movimiento
 ARRANCA_QUIETO, ARRANCA_MUEVE = 0.5, 1.8
 ARRANCA_PESO = 0.6
 ARRANCA_LARGO_MAX = 6.0      # en el puntaje, solo planos hasta esto (en uno largo de la película seguir la acción es normal:
-#                               MEDIDO: con todos, la película de la boda 5-dic quedaba con 087 dos veces seguida)
+#                               MEDIDO: con todos, la película de la boda 14-nov quedaba con 087 dos veces seguida)
 # (1.8.7, «la persona que habla, un par de tomas que la enfoque») quien habla se ve DOS veces: al empezar (algo
 # acercado, se ve donde esta) y hacia el final de la voz (mas cerca); las aereas se centran en lo importante
 ZOOM_HABLA = (1.12, 1.38)     # primera vez (contexto) / segunda (cerca)
@@ -3484,7 +3484,7 @@ class Planificador:
                         mejor_firme = (sc, v, x)
                     x += 0.5
         # sin pedir «firme», lo firme gana solo si vale al menos HEROE_FIRME_PARTE de lo mejor (una mesa decorada
-        # firme no le gana a los novios: VISTO en el 3 min de la boda 5-dic)
+        # firme no le gana a los novios: VISTO en el 3 min de la boda 14-nov)
         if mejor_firme is not None and (firme or mejor_firme[0] >= HEROE_FIRME_PARTE * mejor[0]):
             mejor = mejor_firme
         elif firme and mejor_lento is not None and _mejora(2313):
@@ -6044,12 +6044,15 @@ def _es_loca(p):
     return bool(set(acc) & ACCION_BAILE) or bool(etq & {"baile", "risas"})
 
 
-def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None):
+def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None, final_limpia=False):
     """(2-dic) Un tramo LIBRE y bueno de una toma de la FIESTA donde se ve `que` («vals»: el primer baile de la IA o de
     CLIP; «loca»: X-CLIP «bailar» o la IA «baile/risas»), de dur_f cuadros, que no esté en `ya` (rutas). Pieza o None.
     evitar: {ruta: [(a, b)]} segundos de esa toma que ya salen en la versión (5-dic: la toma final del de 1 min volvía a
-    pasar lo que se acababa de ver): el tramo no los pisa."""
+    pasar lo que se acababa de ver): el tramo no los pisa.
+    final_limpia (mejora 2314): es la toma que cierra el video: nada de decoración sin gente ni un tramo con algo
+    delante, de espaldas o borroso (lo que marcó la IA de la mejora 2313)."""
     l = dur_f / float(plan.fps)
+    final_limpia = final_limpia and _mejora(2314)
     evitar = evitar or {}
     mejor = None
     for v in plan.vids:
@@ -6062,6 +6065,8 @@ def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None):
         # 5 planos por posados en el trono —sonríen y se abrazan para la foto—, 4 seguidos, con el tope de posados del
         # reparto en 3) un posado no es un momento tierno ni de baile
         if que != "vals" and _es_posado(v):
+            continue
+        if final_limpia and _es_decoracion(v):
             continue
         if que == "vals":
             ts = [t for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or []) if str(k).lower() in ("vals", "primer baile")]
@@ -6089,6 +6094,8 @@ def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None):
                 if x < a - 1e-6 or x + l > b + 1e-6:
                     continue
                 if any(x < ub - 0.05 and x + l > ua + 0.05 for ua, ub in usados):
+                    continue
+                if final_limpia and plan.sucio_en(v, x, l):
                     continue
                 sc = plan.puntaje(v, x, l)
                 if sc >= (umbral_plano(v) if minimo is None else minimo) and (mejor is None or sc > mejor[0]):
@@ -7546,13 +7553,30 @@ def _toma_final(piezas, z0, final_f, z1, plan):
             evitar.setdefault(it["ruta"], []).append((ini, ini + p["dur_f"] / float(plan.fps) * float(p.get("vel") or 1.0)))
         pos += p["dur_f"]
     ya = set(evitar)
-    # otra parte (libre) de una toma ya usada también vale: lo que importa es que sea baile y entera
-    q = _tramo_de(plan, "loca", necesita, ya) or _tramo_de(plan, "loca", necesita, set(), evitar=evitar) \
-        or _tramo_de(plan, "loca", necesita, set(), sin_tope=True, evitar=evitar) \
-        or _tramo_de(plan, "loca", necesita, set()) or _tramo_de(plan, "loca", necesita, set(), sin_tope=True) \
-        or _tramo_de(plan, "cualquiera", necesita, set(), sin_tope=True, evitar=evitar) \
-        or _tramo_de(plan, "cualquiera", necesita, set(), sin_tope=True) \
-        or _tramo_de(plan, "cualquiera", necesita, set(), minimo=0.0, sin_tope=True)
+
+    def cadena(**fl):
+        # otra parte (libre) de una toma ya usada también vale: lo que importa es que sea baile y entera
+        return _tramo_de(plan, "loca", necesita, ya, **fl) or _tramo_de(plan, "loca", necesita, set(), evitar=evitar, **fl) \
+            or _tramo_de(plan, "loca", necesita, set(), sin_tope=True, evitar=evitar, **fl) \
+            or _tramo_de(plan, "loca", necesita, set(), **fl) or _tramo_de(plan, "loca", necesita, set(), sin_tope=True, **fl) \
+            or _tramo_de(plan, "cualquiera", necesita, set(), sin_tope=True, evitar=evitar, **fl) \
+            or _tramo_de(plan, "cualquiera", necesita, set(), sin_tope=True, **fl) \
+            or _tramo_de(plan, "cualquiera", necesita, set(), minimo=0.0, sin_tope=True, **fl)
+    q = None
+    if _mejora(2314):
+        # (mejora 2314, 16-dic, VISTO en DaVinci con el 1 min de la boda 14-nov: cerraba 5,8 s en la mesa del pastel —la
+        # 087, decoración sin gente— porque la fiesta no tenía 5,8 s seguidos de baile limpios: la 086 tiene el celular
+        # de un invitado en 7,9-8,4 s y la 085 tiembla) primero una toma con gente y sin nada delante; si no hay, la parte
+        # limpia de la mejor toma con caras, más lenta y con Speed Warp (heroe firme, como el final del 3 min, que en
+        # DaVinci salió bien: la 086 6,5-7,9 s sin el celular); la decoración solo si no queda otra
+        q = cadena(final_limpia=True)
+        if q is None:
+            q = (plan.heroe(necesita, momentos=("FIESTA",), evitar=evitar, con_caras=True, firme=True) or
+                 plan.heroe(necesita, momentos=("FIESTA",), prota=False, evitar=evitar, con_caras=True, firme=True))
+            if q is not None:
+                print("  la toma final: ninguna de la fiesta tiene %.1f s seguidos limpios: va la parte limpia en lento."
+                      % (necesita / float(plan.fps)))
+    q = q or cadena()
     if q is None:
         largos = sorted(((b - a, v.get("nombre")) for v in plan.vids if v.get("momento") == "FIESTA"
                          for a, b in plan.libres(v, ["FIESTA"])), reverse=True)[:3]
@@ -8336,6 +8360,27 @@ def emparejar(mp, devueltos, pedidos, reintentar=True):
     return pares
 
 
+def _rehallar(info):
+    """(16-dic, VISTO en DaVinci 21.2.1 con el 3 min de la boda 14-nov, 4 intentos seguidos: «Trimming item on V1
+    because it overlaps previous items» y luego «Unable to perform action 'Clip de video … 067'»: el clip anterior
+    del lote pasaba 1 cuadro por redondeo, DaVinci rehízo el 067 y el que había devuelto ya no valía —GetDuration()
+    None— y ajustar() tumbaba la versión) el clip que quedó en la pista y el cuadro del pedido (±2 cuadros; primero
+    el de la misma toma), o None."""
+    try:
+        tl_ = resolve.GetProjectManager().GetCurrentProject().GetCurrentTimeline()
+        pista, cuadro = int(info.get("trackIndex") or 1), int(info["recordFrame"])
+        try:
+            nombre = info["mediaPoolItem"].GetName()
+        except Exception:
+            nombre = None
+        cerca = [y for y in tl_.GetItemListInTrack("video", pista) or []
+                 if abs(int(y.GetStart() or -99) - cuadro) <= 2 and y.GetDuration() is not None]
+        cerca.sort(key=lambda y: (y.GetName() != nombre, abs(int(y.GetStart()) - cuadro)))
+        return cerca[0] if cerca else None
+    except Exception:
+        return None
+
+
 def colocar(mp, secuencia, pool, fps):
     """Coloca [(pista, frame, pieza)] en orden. Devuelve [(pieza, timeline_item)].
     Las fotos se ponen de una en una y se recortan (Resolve les da duracion fija). Los videos van en
@@ -8362,7 +8407,13 @@ def colocar(mp, secuencia, pool, fps):
     def vaciar():
         if lote:
             r = mp.AppendToTimeline([i for i, _ in lote]) or []
-            for x, (_, p) in emparejar(mp, r, lote):    # (mejora 2024) por su sitio, no por el orden
+            for x, (info_x, p) in emparejar(mp, r, lote):    # (mejora 2024) por su sitio, no por el orden
+                if x.GetDuration() is None:          # (16-dic) DaVinci lo rehízo: el que quedó en su sitio
+                    x = _rehallar(info_x)
+                    if x is None:
+                        aviso("DaVinci no dejó tocar un plano de %s: queda como lo puso" % os.path.basename(
+                            str((p.get("item") or {}).get("ruta") or "?"))[:60])
+                        continue
                 if p.get("vel", 1.0) < 1.0:
                     p["lento_ok"] = poner_lento(x, p)
                 elif p.get("vel", 1.0) > 1.0:            # (1.9.1) el tramo rapido de un speed ramp
@@ -13569,7 +13620,7 @@ def main():
                     # caras sin repetir lo del ultimo minuto (los novios bailando otra vez, en lento, cierran bien);
                     # luego como antes
                     # (mejora 2310) primero, con caras, un tramo sin golpes (va en lento: VISTO el vals 085 de la boda
-                    # 5-dic con temblor 6 cerrando el 1 min; sin caras cerraba el 3 min en una mesa decorada); si no
+                    # 14-nov con temblor 6 cerrando el 1 min; sin caras cerraba el 3 min en una mesa decorada); si no
                     # hay ninguno, como antes
                     def _cadena_final(firme=False):
                         fm = {"firme": True} if firme else {}
