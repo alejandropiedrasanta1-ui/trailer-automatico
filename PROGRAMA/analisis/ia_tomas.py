@@ -16,7 +16,7 @@ CLIP corre en la GPU con el Python de CineCaptions (motor_clip.py, como servidor
 (onnxruntime). Sin CLIP hace solo la emocion; sin nada, nada (el armado no cambia).
 
 Queda en el cache de cada archivo: d["ia_tomas"] = {"v", "paso", "nota": [...], "emo": [...], "clave": [[t, que, p]],
-"mom": {MAQUILLAJE, IGLESIA, FIESTA}} (fotos: un solo valor en cada lista) y las huellas en datos/analisis/huellas_tomas.json.
+"mom": {MAQUILLAJE, IGLESIA, FIESTA}, "vistas": [[palabra, p]] (mejora 2301)} (fotos: un solo valor en cada lista) y las huellas en datos/analisis/huellas_tomas.json.
 
     analizar(tomas, log)  -> mira las que faltan (falta(d)); apagar() suelta la GPU
     TRAILER_IA_TOMAS=0 lo apaga
@@ -256,6 +256,27 @@ CALIDAD = (("a sharp, in focus, high quality photo", "a blurry, out of focus, lo
 MOMENTOS = (("MAQUILLAJE", "a photo of a woman getting ready, makeup and hair styling"),
             ("IGLESIA", "a photo of a religious ceremony inside a church"),
             ("FIESTA", "a photo of a reception party with guests, music and dancing"))
+# (16-dic, mejora 2301, la persona: «compara las IA locales y la IA Better de IntelliSearch: cuál sí te sirve») LO QUE SE
+# VE, en palabras para buscar en DaVinci (Palabras clave del clip) y en el archivo. MEDIDO en 36 tomas de la boda 14-nov
+# revisadas a ojo: IntelliSearch Better ve lo mismo que CLIP/SigLIP (agrupa 0,80 contra 0,81-0,83) y su buscador no se
+# puede leer por el API; buscando en ESPAÑOL, CLIP acierta 45 %, SigLIP 2 (multilingüe) 91 %, y las palabras de Gemma
+# + SigLIP 33 de 33. En 88 tomas: SigLIP casi nunca contradice a Gemma; de 11 palabras que solo puso SigLIP, 9 bien.
+# Frases en español a propósito; umbral alto (probabilidad propia de SigLIP): pocas palabras, pero ciertas.
+VISTAS = (("anillos", "anillos de boda en una caja"), ("vestido", "vestido de novia colgado"),
+          ("maquillaje", "maquillaje y peinado de una mujer"), ("baile", "pareja bailando"),
+          ("letras LOVE", "letras LOVE iluminadas"), ("niños", "un niño"),
+          ("micrófono", "una persona hablando por micrófono"), ("sillas", "sillas blancas vacías en la ceremonia"),
+          ("invitados", "invitados sentados"), ("caja de tarjetas", "caja de madera para tarjetas"),
+          ("fotos enmarcadas", "fotos enmarcadas en la mesa"), ("manos", "manos de cerca"),
+          ("letrero", "letrero en un caballete"), ("pastel", "pastel de boda"), ("beso", "una pareja besándose"),
+          ("brindis", "brindis con copas de champán"), ("ramo", "ramo de flores de la novia"),
+          ("zapatos", "zapatos de mujer"), ("iglesia", "interior de una iglesia con bancas"),
+          ("altar", "altar decorado con flores"), ("auto", "auto decorado para la boda"),
+          ("chispas", "chispas o fuegos artificiales"), ("corona", "corona o tiara"),
+          ("toma aérea", "vista aérea desde un dron"), ("mesa decorada", "mesa de banquete decorada"),
+          ("pista de baile", "pista de baile con luces de colores"), ("firma", "persona firmando un documento"),
+          ("velo", "novia con velo"), ("globos", "globos de colores"), ("toga", "toga y birrete de graduación"))
+VISTA_MIN = 0.10
 
 _m = {"proc": None, "probado": 0.0, "textos": None, "momentos": None}
 _candado = threading.Lock()
@@ -599,13 +620,27 @@ def _textos_siglip():
     """(1.9.28) {"frases", "momentos", "calidad": [(buena, mala)], "escala", "sesgo"} de SigLIP 2 o None."""
     if _m.get("sig_textos") is None and _m.get("siglip"):
         r = _pedir({"textos2": [f for _, f in FRASES] + [f for _, f in MOMENTOS] +
-                    [x for par in CALIDAD for x in par]})
+                    [x for par in CALIDAD for x in par] + [f for _, f in VISTAS]})
         if r:
             v = _vectores(r["emb"])
             a, b = len(FRASES), len(FRASES) + len(MOMENTOS)
-            _m["sig_textos"] = {"frases": v[:a], "momentos": v[a:b], "calidad": v[b:], "escala": r["escala"],
-                                "sesgo": r["sesgo"]}
+            c = b + 2 * len(CALIDAD)
+            _m["sig_textos"] = {"frases": v[:a], "momentos": v[a:b], "calidad": v[b:c], "vistas": v[c:],
+                                "escala": r["escala"], "sesgo": r["sesgo"]}
     return _m.get("sig_textos")
+
+
+def vistas_de(sg, st):
+    """(mejora 2301) [[palabra, probabilidad]] de lo que SigLIP 2 ve en algún cuadro (huellas sg N x 768 contra las
+    frases de VISTAS), de la más segura a la menos; [] si no ve nada o la mejora está apagada."""
+    import numpy as np
+    if sg is None or not len(sg) or st is None or st.get("vistas") is None or not len(st["vistas"]) \
+            or not _activa(2301):
+        return []
+    p = 1.0 / (1.0 + np.exp(-(np.asarray(sg, np.float32) @ np.asarray(st["vistas"], np.float32).T
+                              * float(st["escala"]) + float(st["sesgo"]))))
+    pm = p.max(axis=0)
+    return [[VISTAS[k][0], round(float(pm[k]), 3)] for k in np.argsort(-pm) if pm[k] >= VISTA_MIN]
 
 
 def _clip(imgs, con_sig=None):
@@ -1007,6 +1042,9 @@ def mirar(d, clip=True, emo=True):
             dif = cal[:, 0::2] - cal[:, 1::2]
             res["cal"] = [round(float(x), 3) for x in (1.0 / (1.0 + np.exp(-dif))).mean(axis=1)]
             res["sig"] = 1
+            vistas = vistas_de(sg, st)
+            if vistas:
+                res["vistas"] = vistas
         if hs is not None:
             det = _detalle(d)                    # (al volver a mirar, la 12B ya puede haber dicho lo suyo)
             res["nota"] = [round(n, 2) if n is not None else None for n in notas]

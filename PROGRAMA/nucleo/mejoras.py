@@ -603,3 +603,6 @@ registrar(2026, "Marcadores de capítulo donde quedó cada uno", True,
           "cada capítulo de verdad, con su color y su largo; más el final de la fiesta y el cierre de la boda.")
 registrar(2027, "Toma en vivo enlazada con su sonido", True,
           "la toma que suena con su voz queda enlazada con su imagen en la línea: al retocarla se mueven juntas.")
+registrar(2301, "Palabras de lo que se ve (SigLIP 2)", True,
+          "al analizar, SigLIP 2 pone en español lo que ve en cada toma (anillos, vestido, letras LOVE, velo…) en las "
+          "Palabras clave del clip de DaVinci y en el archivo de buscar.py; medido mejor que IntelliSearch para buscar en español.")

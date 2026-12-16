@@ -4036,8 +4036,13 @@ def _guardar_archivo(cache):
             continue
         ia = v.get("ia") or {}
         inst = ia.get("instantes") or []
+        det = ia.get("detalle") if isinstance(ia.get("detalle"), dict) else {}
         tomas.append({"nombre": v.get("nombre"), "ruta": v.get("ruta"), "tipo": v.get("tipo"),
                       "momento": v.get("momento"), "dur": round(float(v.get("dur") or 0), 1), "fecha": v.get("fecha"),
+                      # (16-dic, mejora 2301) también qué pasa (Gemma) y lo que vio SigLIP 2, para buscar.py
+                      "que_pasa": str(det.get("que_pasa") or ""),
+                      "vistas": [str(x[0]) for x in (v.get("ia_tomas") or {}).get("vistas") or []
+                                 if isinstance(x, (list, tuple)) and x],
                       "escena": ia.get("escena", ""), "etiquetas": ia.get("etiquetas") or [],
                       "belleza": ia.get("belleza"), "sirve": ia.get("util", True),
                       "clave": sorted({e for x in inst for e in (x[1] or [])}),

@@ -158,6 +158,12 @@ def _clip(item, ref=None):
     if gente and sorted(gente)[len(gente) // 2] < 0.3:
         partes.append("sin gente (detalle o lugar)")
         et.append("detalle")
+    # (16-dic, mejora 2301) lo que vio SigLIP 2 en palabras (ia_tomas.vistas_de): a las Palabras clave, para buscar
+    # en DaVinci en español lo que Gemma no nombró (vestido colgado, letras LOVE, velo…)
+    vistas = [str(x[0]) for x in t.get("vistas") or [] if isinstance(x, (list, tuple)) and x and x[0]]
+    if vistas:
+        partes.append("se ve: " + ", ".join(vistas))
+        et.extend(v for v in vistas if v not in et)
     if p_nota is None:
         return partes, et, None
     puntaje = 0.6 * p_nota + 0.25 * (p_cal if p_cal is not None else 0.5) + (0.15 if pico >= EMO_FUERTE else 0.0)
