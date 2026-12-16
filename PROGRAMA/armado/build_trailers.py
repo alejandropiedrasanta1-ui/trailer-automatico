@@ -7536,6 +7536,144 @@ def cierre_en_mirada(zonas, plan, fps):
     return n
 
 
+FINAL_VECINO_MAX_S = 4.0   # (mejora 2315) el vecino con gente que se queda con el tiempo del plano que sale, hasta esto
+
+
+def _final_con_prioridad(piezas, z0, final_f, necesita, plan, evitar):
+    """(mejora 2315, 16-dic, VISTO en DaVinci con el 1 min de la boda 14-nov: la única parte limpia de los novios en la
+    fiesta —la 086 de 6,5 a 7,9 s; a los 7,9 s cruza el celular de un invitado— ya salía ANTES en ese mismo minuto a
+    velocidad normal, así que el final no podía usarla —ni repetir segundos ni pasar de 2 usos— y cerraba en la mesa
+    del pastel, la 087) El final manda: la parte limpia en lento (heroe firme) como si los planos de esta zona no
+    estuvieran puestos; los de la zona que enseñan esos mismos segundos pasan a otra toma de la fiesta (sin pisar lo ya
+    visto ni pasar de MAX_USOS_TOMA). Cambia `piezas` en su sitio y devuelve la pieza final, o None (todo como estaba)."""
+    fps = float(plan.fps)
+    zona, pos = [], z0
+    for k, p in enumerate(piezas):
+        if pos >= final_f:
+            break
+        if p.get("tipo") != "foto" and (p.get("item") or {}).get("ruta"):
+            zona.append(k)
+        pos += p["dur_f"]
+    if not zona:
+        return None
+    usos0 = dict(plan.usos)
+    for k in zona:                      # como si los planos de esta zona aún no estuvieran puestos
+        r = piezas[k]["item"]["ruta"]
+        plan.usos[r] = max(0, plan.usos.get(r, 0) - 1)
+    try:
+        h = (plan.heroe(necesita, momentos=("FIESTA",), con_caras=True, firme=True) or
+             plan.heroe(necesita, momentos=("FIESTA",), prota=False, con_caras=True, firme=True))
+    finally:
+        plan.usos.clear()
+        plan.usos.update(usos0)
+    if h is None:
+        return None
+    r_h = h["item"]["ruta"]
+    largo = necesita / fps
+    medio = float(h["ini"]) + largo / 2.0          # colocar() centra lo que se ve en [ini, ini + largo]
+    visto = (medio - largo * float(h.get("vel") or 1.0) / 2.0, medio + largo * float(h.get("vel") or 1.0) / 2.0)
+    pisan = []
+    for k in zona:
+        p = piezas[k]
+        if p["item"]["ruta"] != r_h:
+            continue
+        a = float(p.get("ini") or 0.0)
+        b = a + p["dur_f"] / fps * float(p.get("vel") or 1.0)
+        if a < visto[1] - 0.05 and b > visto[0] + 0.05:
+            if any(p.get(c) for c in FIJAS_AL_FINAL) or p.get("bloque_clave") or p.get("trozo_k"):
+                return None                 # ese plano va en su instante: no se toca
+            pisan.append(k)
+    if usos0.get(r_h, 0) - len(pisan) + 1 > MAX_USOS_TOMA:
+        return None
+    # lo que cambia en el plan, para dejarlo como estaba si algún plano no encuentra con qué cambiarse
+    antes = ({r: list(u) for r, u in plan.usados.items()}, dict(plan.usos), len(plan.escenas), len(plan.puestos_clip),
+             set(getattr(plan, "claves_zona", None) or ()))
+    evitar2 = {r: list(u) for r, u in evitar.items()}
+    evitar2.setdefault(r_h, []).append(visto)
+    ya = {piezas[k]["item"]["ruta"] for k in zona if k not in pisan}
+    nuevas, alargados = {}, []          # alargados: (plano, ini, dur_f) de antes, por si hay que volver atrás
+
+    def alargar(j, d, atras, deco_ok, tope_s):
+        """El plano j, vecino del que sale, se queda también con sus d cuadros (atras: empieza antes en su toma; si no,
+        sigue después: los cortes de antes y de después no se mueven del golpe), si esos segundos de su toma son buenos
+        y no salen ya en otro plano; deco_ok: aunque sea decoración sin gente; tope_s: sin pasar de ese largo. True si
+        se pudo."""
+        if j not in zona or j in pisan or j in nuevas:
+            return False
+        w = piezas[j]
+        v = w.get("item") or {}
+        if w.get("tipo") == "foto" or not v.get("ruta") or float(w.get("vel") or 1.0) != 1.0 or \
+                any(w.get(c) for c in FIJAS_AL_FINAL) or w.get("bloque_clave") or w.get("trozo_k") or \
+                (not deco_ok and _es_decoracion(v)) or (tope_s and (w["dur_f"] + d) / fps > tope_s):
+            return False
+        a = float(w.get("ini") or 0.0)
+        b = a + w["dur_f"] / fps
+        na, nb = (a - d / fps, b) if atras else (a, b + d / fps)
+        us = plan.usados.get(v["ruta"]) or []
+        propio = min(range(len(us)), key=lambda i: abs(us[i][0] - a), default=None)
+        otros = [u for i, u in enumerate(us) if i != propio or abs(us[i][0] - a) >= 0.05]
+        otros += [u for u in evitar2.get(v["ruta"]) or [] if not (abs(u[0] - a) < 0.05)]
+        if na < 0 or not any(x0 <= na + 1e-6 and nb <= x1 + 1e-6 for x0, x1 in restar(plan.utiles(v), otros)):
+            return False
+        if propio is not None and abs(us[propio][0] - a) < 0.05:
+            us[propio] = (na, nb)
+        alargados.append((w, w.get("ini"), w["dur_f"]))
+        w["ini"], w["dur_f"] = na, w["dur_f"] + d
+        evitar2.setdefault(v["ruta"], []).append((na, nb))
+        return True
+
+    for k in pisan:
+        p = piezas[k]
+        plan.usos[r_h] = max(0, plan.usos.get(r_h, 0) - 1)
+        a = float(p.get("ini") or 0.0)
+        us = plan.usados.get(r_h) or []
+        j = min(range(len(us)), key=lambda i: abs(us[i][0] - a), default=None)
+        if j is not None and abs(us[j][0] - a) < 0.05:
+            us.pop(j)
+        q = (_tramo_de(plan, "loca", p["dur_f"], ya | {r_h}, evitar=evitar2) or
+             _tramo_de(plan, "loca", p["dur_f"], {r_h}, evitar=evitar2) or
+             _tramo_de(plan, "cualquiera", p["dur_f"], ya | {r_h}, evitar=evitar2) or
+             _tramo_de(plan, "cualquiera", p["dur_f"], {r_h}, evitar=evitar2))
+        if q is None and any(alargar(j, p["dur_f"], atras, deco_ok, tope_s)      # primero un vecino con gente
+                             for deco_ok, tope_s in ((False, FINAL_VECINO_MAX_S), (True, None))
+                             for j, atras in ((k - 1, False), (k + 1, True))):
+            nuevas[k] = None                 # sale: su vecino se queda con su tiempo
+            continue
+        if q is None:
+            for w, ini_w, dur_w in reversed(alargados):
+                w["ini"], w["dur_f"] = ini_w, dur_w
+            plan.usados.clear()
+            plan.usados.update(antes[0])
+            plan.usos.clear()
+            plan.usos.update(antes[1])
+            del plan.escenas[antes[2]:]
+            del plan.puestos_clip[antes[3]:]
+            if getattr(plan, "claves_zona", None) is not None:
+                plan.claves_zona.clear()
+                plan.claves_zona.update(antes[4])
+            return None
+        for c in ("_cap", "orden_dia"):
+            if c in p:
+                q[c] = p[c]
+        ya.add(q["item"]["ruta"])
+        r_q = q["item"]["ruta"]
+        a_q = float(q["ini"])
+        evitar2.setdefault(r_q, []).append((a_q, a_q + q["dur_f"] / fps))
+        nuevas[k] = q
+    for k in sorted(nuevas, reverse=True):
+        if nuevas[k] is None:
+            piezas.pop(k)
+        else:
+            piezas[k] = nuevas[k]
+    plan.usos[r_h] = plan.usos.get(r_h, 0) + 1
+    plan.usados.setdefault(r_h, []).append(visto)
+    n_fuera = sum(1 for q in nuevas.values() if q is None)
+    print("  la toma final: la parte limpia de %s (%.1f-%.1f s) va al final en lento; de antes, %d plano(s) que la "
+          "enseñaban pasan a otra toma de la fiesta y %d sale(n) (su vecino dura más)." % (
+              h["item"].get("nombre") or os.path.basename(r_h), visto[0], visto[1], len(pisan) - n_fuera, n_fuera))
+    return h
+
+
 def _toma_final(piezas, z0, final_f, z1, plan):
     """(2-dic) Desde final_f hasta z1 (el final del video) UNA sola toma entera de baile (o, si no hay, la mejor toma
     libre de la fiesta): los planos de antes se quedan hasta final_f y lo que pasaba de ahí sale."""
@@ -7576,6 +7714,8 @@ def _toma_final(piezas, z0, final_f, z1, plan):
             if q is not None:
                 print("  la toma final: ninguna de la fiesta tiene %.1f s seguidos limpios: va la parte limpia en lento."
                       % (necesita / float(plan.fps)))
+        if q is None and _mejora(2315):
+            q = _final_con_prioridad(piezas, z0, final_f, necesita, plan, evitar)
     q = q or cadena()
     if q is None:
         largos = sorted(((b - a, v.get("nombre")) for v in plan.vids if v.get("momento") == "FIESTA"
@@ -7601,7 +7741,8 @@ def _toma_final(piezas, z0, final_f, z1, plan):
         pos += p["dur_f"]
     q["toma_final"] = True
     if out and out[-1].get("tipo") != "foto" and out[-1].get("item") is q["item"]:
-        if not _absorber_antes_final(out, q, plan):
+        # (mejora 2315) una final en lento no absorbe el plano de antes (esa cuenta es a velocidad normal)
+        if (float(q.get("vel") or 1.0) < 1.0 and _mejora(2315)) or not _absorber_antes_final(out, q, plan):
             _apartar_de_final(out, q)            # (7-dic) si no, cambia de lugar con el de antes
     out.append(q)
     print("  la toma final: %s desde su segundo %.1f, %.1f s sin cortes." % (

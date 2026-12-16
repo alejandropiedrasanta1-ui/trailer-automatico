@@ -698,3 +698,8 @@ registrar(2314, "La toma final del 1 min, con gente y sin nada delante", True,
           "con gente y sin nada delante, de espaldas o borroso; si la fiesta no tiene esos segundos limpios seguidos, "
           "la parte limpia de la mejor toma con caras, más lenta y con Speed Warp; la decoración solo si no queda otra. VISTO "
           "en DaVinci: el 1 min de la boda 14-nov cerraba en la mesa del pastel.")
+registrar(2315, "El final del 1 min manda sobre los planos de antes", True,
+          "si la única parte limpia de los novios en la fiesta ya salía antes en el mismo minuto, ahora va al final en "
+          "cámara lenta y los planos de antes que la enseñaban pasan a otra toma de la fiesta (sin repetir segundos ni "
+          "pasar de 2 usos por toma). VISTO en DaVinci: el 1 min de la boda 14-nov cerraba en la mesa del pastel porque "
+          "la 086 limpia ya estaba usada a velocidad normal.")
