@@ -603,6 +603,23 @@ registrar(2026, "Marcadores de capítulo donde quedó cada uno", True,
           "cada capítulo de verdad, con su color y su largo; más el final de la fiesta y el cierre de la boda.")
 registrar(2027, "Toma en vivo enlazada con su sonido", True,
           "la toma que suena con su voz queda enlazada con su imagen en la línea: al retocarla se mueven juntas.")
+registrar(2028, "Toma de reloj dudoso en su hora del día", True,
+          "en las plantillas automáticas, una toma con la hora dudosa se queda en su hora si cae dentro de su momento (si no, "
+          "al medio, con su espacio entre ellas) y cada momento empieza "
+          "cuando acabó el anterior (la decoración del salón grabada en la mañana ya no adelanta la fiesta): VISTO en "
+          "Horizontal 2, el baile de las 15:37 caía entre los preparativos y la ceremonia.")
+registrar(2029, "Apoyo de ida y vuelta, cerca de su hora", True,
+          "en las plantillas automáticas, la toma de apoyo que abre un plano largo se graba a 20 min o menos de él (si no "
+          "hay, a 1 h; si tampoco, el plano se queda): VISTO en Horizontal 2, la decoración de las 12:03 se abría con el "
+          "baile de las 16:15.")
+registrar(2030, "Cambiar un plano por otro momento, solo hasta su parte", True,
+          "en las plantillas automáticas, un plano que se cambia (sin los novios, o la misma toma dos veces seguidas) por "
+          "uno de OTRO momento, solo a uno que no pase de su parte; si no, se queda o se une a su toma: VISTO en "
+          "Horizontal 2, la ceremonia se iba a los preparativos (la caja de los anillos 8 veces: 40 % del video).")
+registrar(2031, "La toma que entra, sin lo que se ve mal", True,
+          "en las plantillas automáticas, un plano no enseña lo que se ve mal en medio de su toma (al piso, movida, sin "
+          "gente): la toma que entra lo evita y al final se corre a su parte buena; la fiesta de noche, como antes. VISTO en "
+          "Horizontal 2: 5 s de pasto de la 070 en plena ceremonia.")
 registrar(2301, "Palabras de lo que se ve (SigLIP 2)", True,
           "al analizar, SigLIP 2 pone en español lo que ve en cada toma (anillos, vestido, letras LOVE, velo…) en las "
           "Palabras clave del clip de DaVinci y en el archivo de buscar.py; medido mejor que IntelliSearch para buscar en español.")

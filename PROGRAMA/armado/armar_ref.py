@@ -647,8 +647,9 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
             log("  plantilla: %d plano%s enseñaba%s un trozo de su toma que ya había salido: va%s a otra parte buena "
                 "de ella." % (n_mv, "" if n_mv == 1 else "s", "" if n_mv == 1 else "n", "" if n_mv == 1 else "n"))
         if n_bo:
-            log("  plantilla: %d plano%s se metía%s en el arranque o el final malo de su toma: corrido%s hacia "
-                "dentro." % (n_bo, "" if n_bo == 1 else "s", "" if n_bo == 1 else "n", "" if n_bo == 1 else "s"))
+            log("  plantilla: %d plano%s se metía%s en lo que se ve mal de su toma (el arranque, el final, al piso): "
+                "corrido%s a su parte buena." % (n_bo, "" if n_bo == 1 else "s", "" if n_bo == 1 else "n",
+                                                  "" if n_bo == 1 else "s"))
     except Exception as ex:
         log("  plantilla: sin revisar los trozos repetidos (%s)" % ex)
     for it_e, ini_e, dur_e in elegidas:                 # (1.8.7) para que las siguientes plantillas usen otras
@@ -834,6 +835,44 @@ def sin_trozo_repetido(plan, elegidas, fotos=(), paso=0.25):
             if all(min(b, x + dur) - max(a, x) <= TROZO_PISA_S for a, b in otros):
                 mover(pz, x)
                 bordes += len(pz)
+    # (mejora 2031, VISTO en la hoja de Horizontal 2 de la boda 5-dic: la 070 de 52,5 a 58,5 s —su nombre: «RECORTAR
+    # 53,5-90 S (AL PISO O SIN GENTE Y MOVIDA)»—, 5 s de pasto en plena ceremonia: el corte de ida y vuelta la alargaba)
+    # también lo malo de EN MEDIO: un plano que enseña más de RECORTE_TOLERA_S de lo que se ve mal de su toma se corre al
+    # sitio más cercano donde no lo enseña (la pieza entera, sin pisar otro plano de la toma); si no hay, se queda. La
+    # fiesta no: de noche usa a propósito un criterio más suelto (_tramos_vivo)
+    if _mejora_2031():
+        for ruta, piezas in por_ruta.items():
+            it = elegidas[piezas[0][0]][0]
+            if it.get("tipo") in ("foto", "dron"):
+                continue
+            try:
+                buenos = plan.utiles(it)
+            except Exception:
+                continue
+            largo = float(it.get("dur") or 0.0)
+            if not buenos or not largo:
+                continue
+            for n, pz in enumerate(piezas):
+                a0, b0 = ventana(pz)
+                if _momento_en(it, a0) == "FIESTA":
+                    continue
+                trozos = [(float(elegidas[i][1] or 0.0) - a0, float(elegidas[i][2] or 0.0)) for i in pz]
+
+                def malo(x):
+                    return sum(d - sum(max(0.0, min(b, x + r + d) - max(a, x + r)) for a, b in buenos)
+                               for r, d in trozos)
+                if malo(a0) <= RECORTE_TOLERA_S:
+                    continue
+                otros = [ventana(q) for m, q in enumerate(piezas) if m != n]
+                mejor, x = None, 0.0
+                while x + (b0 - a0) <= largo + 1e-6:
+                    if (mejor is None or abs(x - a0) < abs(mejor - a0)) and malo(x) <= RECORTE_TOLERA_S \
+                            and all(min(b, x + b0 - a0) - max(a, x) <= TROZO_PISA_S for a, b in otros):
+                        mejor = x
+                    x += paso
+                if mejor is not None:
+                    mover(pz, mejor)
+                    bordes += len(pz)
     return movidos, bordes
 
 
@@ -1748,6 +1787,8 @@ ESCENA_MIN = 3
 # la planta del árbol, la señora al teléfono, la mesa de regalos, testigos firmando, invitados): se cambia. MEDIDO en
 # 29 tramos de la boda del 28-nov vistos a ojo: los novios 0,55-0,99; lo suelto 0,00-0,48
 FESTEJADA_MIN = 0.5
+SUELTO_OTRO_HOLGURA = 1.25             # (mejora 2030) un plano sin ellos, de otro momento solo hasta su parte × esto + 1
+RECORTE_TOLERA_S = 0.5                 # (mejora 2031) lo que puede pisar de lo que se ve mal el tramo que entra
 CIERRE_FESTEJADA = 0.6                 # el último plano, bien de ella / ellos
 CIERRE_DESPUES = 0.15                  # el cierre de la festejada: lo que resta cada plano grabado después de él
 CIERRE_REPITE = 0.3                    # y lo que resta si su toma ya sale antes (otro tramo, sin pisarlo)
@@ -1797,11 +1838,35 @@ def en_orden_cronologico(elegidas, huecos, tipo_evento="xv", plan=None, umbral=0
     fiables = [d for d in datos.values() if d[3] is not None]
     origen = min((d[3] for d in fiables), default=0.0)
     fiab_ev, dud_ev = {}, {}                         # momento -> horas (principio y fin) de las tomas del evento
+    fiab_ini = {}                                    # (mejora 2028) momento -> hora de inicio de cada toma fiable
     for v in getattr(plan, "vids", None) or []:
         t_v = _instante(v, 0.0) if v.get("tipo") not in ("foto", "dron") else None
         if t_v is not None:
-            (dud_ev if v.get("reloj") == "dudoso" else fiab_ev).setdefault(_momento_en(v, 0.0), []).extend(
+            m_v = _momento_en(v, 0.0)
+            (dud_ev if v.get("reloj") == "dudoso" else fiab_ev).setdefault(m_v, []).extend(
                 (t_v, t_v + float(v.get("dur") or 0.0)))
+            if v.get("reloj") != "dudoso":
+                fiab_ini.setdefault(m_v, []).append(t_v)
+    dudosa_en_su_tramo = _mejora_2028()
+
+    def desde_el_anterior(m, lo, hi):
+        """(mejora 2028, VISTO en Horizontal 2 de la boda 5-dic: la decoración del salón, grabada a las 10:40 y dada por
+        FIESTA, hacía empezar la fiesta antes que la ceremonia y la 085 —el baile de las 15:37, reloj dudoso— caía entre
+        los preparativos y la ceremonia) el tramo de un momento empieza en su primera toma fiable grabada DESPUÉS de la
+        mitad del momento anterior del día (la mediana de sus inicios: lo grabado en la mañana para otro momento, como la
+        decoración, no cuenta), si aun así le queda más de un minuto. MEDIDO en la boda 5-dic: la fiesta pasa de
+        10:40-16:16 a 15:07-16:16 (la ceremonia, mediana 12:34)."""
+        r = RANGO_DIA.get(m)
+        if r is None:
+            return lo
+        previos = [m2 for m2 in fiab_ini if RANGO_DIA.get(m2, 99) < r and len(fiab_ini[m2]) >= 3]
+        if not previos:
+            return lo
+        anterior = max(previos, key=lambda m2: RANGO_DIA[m2])
+        ini_ant = sorted(fiab_ini[anterior])
+        mitad = ini_ant[len(ini_ant) // 2]
+        nuevo = min((t for t in fiab_ini.get(m) or () if t >= mitad), default=lo)
+        return nuevo if lo < nuevo < hi - 60.0 else lo
 
     def mediana(xs):
         xs = sorted(xs)
@@ -1824,6 +1889,20 @@ def en_orden_cronologico(elegidas, huecos, tipo_evento="xv", plan=None, umbral=0
             tramo = sorted(fiab_ev.get(m) or ()) or sorted(d[3] for d in fiables if d[0] == m)
             if tramo:
                 lo, hi = tramo[0], tramo[-1]
+                if dudosa_en_su_tramo:
+                    lo = desde_el_anterior(m, lo, hi)
+                    # (mejora 2028) las tomas dudosas del momento, centradas en su tramo y con el espacio que hay entre
+                    # ellas (su reloj corre bien aunque no esté en hora); apretadas solo si no caben. Antes se estiraban
+                    # a todo el tramo: con UNA sola, su principio y su fin contaban como dos tomas y su primer trozo
+                    # caía al empezar el momento; con dos (la 069 de las 12:57 y la 084 de las 13:38, en la boda 5-dic)
+                    # la primera iba antes del salón vacío de las 10:36). Si ya caen dentro del tramo, su hora se
+                    # queda (la 069, la novia en el altar a las 12:57, salía antes de la entrada de las 12:39)
+                    if suyas and lo <= suyas[0] and suyas[-1] <= hi:
+                        return bruta
+                    if suyas:
+                        ancho = suyas[-1] - suyas[0]
+                        apriete = min(1.0, (hi - lo) / ancho) if ancho > 1.0 else 1.0
+                        return (lo + hi) / 2.0 + (bruta - (suyas[0] + suyas[-1]) / 2.0) * apriete
                 if len(suyas) < 2 or suyas[-1] - suyas[0] < 1.0:
                     return (lo + hi) / 2.0
                 return lo + (bruta - suyas[0]) / (suyas[-1] - suyas[0]) * (hi - lo)
@@ -1873,7 +1952,7 @@ def en_orden_cronologico(elegidas, huecos, tipo_evento="xv", plan=None, umbral=0
     usadas = {e[0].get("ruta") for e in elegidas}
 
     def otra_toma(a, t0=None, t1=None, sin_dron=False, a_cualquier_hora=False, otra_parte=False, minimo=None,
-                  vale_t=None, otro_momento=False, dudosas=False):
+                  vale_t=None, otro_momento=False, dudosas=False, solo_momentos=None):
         """(VISTO en la boda del 28-nov: la última toma, de 19:26, en dos trozos seguidos; la única salida era atrasar
         una de 18:57, 29 min fuera de orden) En vez de mover planos: OTRA toma sin usar del mismo momento, grabada
         entre el plano de antes y el de después del trozo a cambiar (orden[a]) —o entre t0 y t1; o a cualquier hora,
@@ -1894,6 +1973,7 @@ def en_orden_cronologico(elegidas, huecos, tipo_evento="xv", plan=None, umbral=0
         piso = umbral if minimo is None else minimo
         # (7-dic, VISTO en la de 3 min de la boda del 27-nov: 25 cambios «sin los novios» traían de vuelta los grupos
         # posando —salen los novios con la familia— y quedaban en 21 %) con el tope de lo posado lleno, ni uno más
+        malo_fuera = _mejora_2031()
         n_pos = sum(1 for k, e in enumerate(orden) if k != a and _posado(e[0]))
         sin_posado = n_pos >= max(1, int(math.ceil(TOPE_POSADO_PL * len(orden))))
         for v in getattr(plan, "vids", None) or []:
@@ -1904,15 +1984,28 @@ def en_orden_cronologico(elegidas, huecos, tipo_evento="xv", plan=None, umbral=0
             if not v.get("ruta") or len(suyos) > 1 or (suyos and not otra_parte) \
                     or v.get("tipo") == "foto" or (v.get("reloj") == "dudoso" and not dudosas) \
                     or float(v.get("dur") or 0.0) < dur + 0.6 or (not otro_momento and _momento_en(v, 0.0) != m) \
+                    or (solo_momentos is not None and _momento_en(v, 0.0) not in solo_momentos) \
                     or (sin_dron and v.get("tipo") == "dron") or (sin_posado and _posado(v)):
                 continue
             x = 0.3
+            # (mejora 2031, VISTO en la hoja de Horizontal 2 de la boda 5-dic: la 070 de 52,5 a 58,5 s —su nombre:
+            # «RECORTAR 53,5-90 S (AL PISO O SIN GENTE Y MOVIDA)»—, 5 s de pasto) el tramo que entra, sin más de
+            # RECORTE_TOLERA_S en lo que se ve mal de su toma (Planificador.utiles). La fiesta no: de noche usa a
+            # propósito un criterio más suelto (_tramos_vivo)
+            buenos_v = None
+            if malo_fuera and _momento_en(v, 0.0) != "FIESTA":
+                try:
+                    buenos_v = plan.utiles(v)
+                except Exception:
+                    buenos_v = None
             # (7-dic, VISTO en la de 3 min del 28-nov: la 056, de 154 s, mirada cada 6 s no daba con sus tramos de los
             # novios —los de la serie «festejada» van cada 2 s— y quedaban 4 aéreas seguidas) como mucho cada 2 s
             paso = min(2.0, max(0.5, (float(v["dur"]) - dur) / 24.0)) if a_cualquier_hora else 0.5
             while x + dur <= float(v["dur"]) - 0.3:
                 t = hora_en(v, x, dur) if v.get("reloj") == "dudoso" else _instante(v, x)
                 if t is not None and (a_cualquier_hora or t0 <= t <= t1) \
+                        and (not buenos_v or dur - sum(max(0.0, min(b_u, x + dur) - max(a_u, x))
+                                                       for a_u, b_u in buenos_v) <= RECORTE_TOLERA_S) \
                         and all(x + dur + 1.0 <= i0 or x >= i0 + d0 + 1.0 for i0, d0 in suyos) \
                         and (vale_t is None or vale_t(t)) and suya(v, x, dur):
                     try:
@@ -2016,15 +2109,31 @@ def en_orden_cronologico(elegidas, huecos, tipo_evento="xv", plan=None, umbral=0
     # sueltos) un plano sin la festejada / los novios (festejada < FESTEJADA_MIN) se cambia por uno de ellos: de esa
     # hora si hay; si no, de su momento, que va a SU hora; otro tramo de una ya puesta; uno menos bueno; de otro momento
     antes_fin = lambda t: t_fin is None or t <= t_fin
+    # (mejora 2030, VISTO en seco en Horizontal 2 de la boda 5-dic: 5 planos de la ceremonia —la misma toma dos veces
+    # seguidas— se cambiaban por preparativos: la caja de los anillos en 8 planos, el vestido colgado en otros 8, 40 %
+    # del video) un plano que se cambia por uno de OTRO momento, solo a uno que no pase de su parte (los planos que
+    # traía × SUELTO_OTRO_HOLGURA + 1); si no hay, el plano se queda (o se une a su toma)
+    from collections import Counter as _Cs
+    base_m = _Cs(datos[id(e)][0] for e in orden) if _mejora_2030() else None
+
+    def libres_m():
+        """(mejora 2030) Los momentos que aún no pasan de su parte (None: cualquiera)."""
+        if base_m is None:
+            return None
+        ahora_m = _Cs(datos[id(e2)][0] for e2 in orden)
+        return {m2 for m2, n2 in base_m.items() if ahora_m[m2] < n2 * SUELTO_OTRO_HOLGURA + 1}
+
     for k in range(len(orden)):
         e = orden[k]
         if e is fin or e[0].get("tipo") in ("dron", "foto") or suya(e[0], e[1], e[2]):
             continue
+        libres = libres_m()
         o = otra_toma(k, sin_dron=True) \
             or otra_toma(k, sin_dron=True, a_cualquier_hora=True, vale_t=antes_fin) \
             or otra_toma(k, sin_dron=True, a_cualquier_hora=True, otra_parte=True, vale_t=antes_fin) \
             or otra_toma(k, sin_dron=True, a_cualquier_hora=True, minimo=DRON_PISO, vale_t=antes_fin) \
-            or otra_toma(k, sin_dron=True, a_cualquier_hora=True, minimo=DRON_PISO, vale_t=antes_fin, otro_momento=True)
+            or otra_toma(k, sin_dron=True, a_cualquier_hora=True, minimo=DRON_PISO, vale_t=antes_fin, otro_momento=True,
+                         solo_momentos=libres)
         if o is not None:
             poner(k, o[1], o[2])
             en_orden_cronologico.sueltos += 1
@@ -2191,7 +2300,7 @@ def en_orden_cronologico(elegidas, huecos, tipo_evento="xv", plan=None, umbral=0
                 sin_k.pop(min(range(len(sin_k)), key=lambda i: abs(sin_k[i] - c_k)))
             o = otra_toma(k, sin_dron=True, a_cualquier_hora=True, vale_t=lambda t: cabe_escena(t, sin_k)) \
                 or otra_toma(k, sin_dron=True, a_cualquier_hora=True, vale_t=lambda t: cabe_escena(t, sin_k),
-                             otro_momento=True)
+                             otro_momento=True, solo_momentos=libres_m())
             if o is not None:
                 antes_o = list(orden)
                 poner(k, o[1], o[2])
@@ -2925,6 +3034,11 @@ def piezas_por_toma(elegidas, fotos=(), solo_video=True):
         fin[r] = (i, ini + dur)
     return por_ruta
 INTERCALAR_LEJOS_S = 3.0              # el tramo de apoyo, a esto de lo que ya se ve de esa toma (otra parte)
+# (mejora 2029, VISTO en seco en Horizontal 2 de la boda 5-dic: la decoración del salón de las 12:03 se abría con el baile
+# de las 16:15, «del mismo momento» FIESTA, y el video volvía 4 h atrás) el apoyo, grabado cerca de la hora del plano que
+# abre: primero a esto o menos; si no hay, a INTERCALAR_CERCA_MAX_S; si tampoco, el plano se queda como estaba
+INTERCALAR_CERCA_S = 1200.0
+INTERCALAR_CERCA_MAX_S = 3600.0
 
 
 def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None, piso=0.5):
@@ -2945,6 +3059,7 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
     if len(compases) < 4:
         return 0
     intercalar_largos.quedan = 0
+    cerca_hora = _mejora_2029()
     de_apoyo, ocupado = {}, {}
     for it, ini, dur in elegidas:
         r = (it or {}).get("ruta")
@@ -2955,12 +3070,18 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
                   if v.get("ruta") and v.get("tipo") != "foto" and not v.get("descartar")
                   and (not solo_v or solo_vertical(v))]
 
-    def apoyo(k, largo, momento, evita, tope=float("inf")):
+    def apoyo(k, largo, momento, evita, tope=float("inf"), t_ref=None, cerca=None):
         mejor = None
         for v in candidatas:
             r = v["ruta"]
             if r in evita or de_apoyo.get(r, 0) >= INTERCALAR_USOS or len(ocupado.get(r, [])) >= tope:
                 continue
+            if cerca is not None and t_ref is not None:      # (mejora 2029) cerca de la hora del plano que abre
+                if v.get("reloj") == "dudoso" or v.get("tipo") == "dron":
+                    continue
+                t_v0 = _instante(v, 0.0)
+                if t_v0 is None or t_v0 > t_ref + cerca or t_v0 + float(v.get("dur") or 0.0) < t_ref - cerca:
+                    continue
             if momento and not (v.get("momento") == momento
                                 or any(mm == momento for _a, _b, mm in v.get("tramos") or [])):
                 continue                                     # la boda no se mezcla: el apoyo es de ese rato del día
@@ -2972,6 +3093,10 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
             for u_a, u_b in rangos:
                 x = float(u_a)
                 while x + largo <= float(u_b) + 1e-6:
+                    t_x = _instante(v, x) if cerca is not None and t_ref is not None else None
+                    if t_x is not None and abs(t_x - t_ref) > cerca:
+                        x += 0.5
+                        continue
                     if all(x + largo <= o_a - lejos or x >= o_b + lejos for o_a, o_b in ocupado.get(r, [])):
                         # la de apoyo no tiene que llevar a la festejada (los invitados, un detalle, el lugar)
                         try:
@@ -3010,12 +3135,29 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
         momento = it.get("momento") or (momento_de[k] if momento_de is not None and k < len(momento_de) else None)
         evita = {it["ruta"], ultima} | {(elegidas[j][0] or {}).get("ruta") for j in (k - 1, k + 1) if 0 <= j < len(elegidas)}
         x = None
+        # (mejora 2029) la hora del plano que abre (la del corte de ida); con reloj dudoso, la de su vecino más cercano
+        # de reloj fiable (VISTO: la 069, dudosa, se abría con una toma de las 13:49 entre planos de las 12:34)
+        t_ref = None
+        if cerca_hora and it.get("reloj") != "dudoso":
+            t_ref = _instante(it, float(ini) + (cortes[0][0] - h_ini))
+        elif cerca_hora:
+            for j in sorted((j for j in range(len(elegidas)) if j != k), key=lambda j: abs(j - k))[:6]:
+                e_j = elegidas[j][0] or {}
+                if e_j.get("ruta") and e_j.get("tipo") not in ("foto", "dron") and e_j.get("reloj") != "dudoso":
+                    t_ref = _instante(e_j, float(elegidas[j][1] or 0.0))
+                    if t_ref is not None:
+                        break
         # (14-dic, VISTO en seco en TRAILER PLANTILLA 5 de la boda 14-nov: 35 → 63 planos y la 070 de la fiesta en 3
-        # sitios —4 planos— con 38 videos de fiesta) primero una toma que aún no sale USOS_TOMA veces; si no hay, como antes
+        # sitios —4 planos— con 38 videos de fiesta) primero una toma que aún no sale USOS_TOMA veces; si no hay, como antes.
+        # (mejora 2029) en cada paso, primero a 20 min y luego a 1 h: antes que la cercanía, no pasar de USOS_TOMA (VISTO
+        # en Horizontal 2: con la cercanía primero, la 072 de la ceremonia salía en 4 sitios)
         for tope, sin in ((USOS_TOMA, evita), (USOS_TOMA, evita - {ultima}),
                           (float("inf"), evita), (float("inf"), evita - {ultima}), (float("inf"), {it["ruta"]})):
-            for c1, c2 in cortes:                            # si no hay otra, vale la de apoyo de antes o la vecina
-                x = apoyo(k, c2 - c1, momento, sin, tope)
+            for cerca in ((INTERCALAR_CERCA_S, INTERCALAR_CERCA_MAX_S) if t_ref is not None else (None,)):
+                for c1, c2 in cortes:                        # si no hay otra, vale la de apoyo de antes o la vecina
+                    x = apoyo(k, c2 - c1, momento, sin, tope, t_ref, cerca)
+                    if x is not None:
+                        break
                 if x is not None:
                     break
             if x is not None:
@@ -3403,6 +3545,42 @@ def _medir_vertical(elegidas, info, lentos, analisis, tipo_evento, log):
         log("  plantilla: %d tomas horizontales en 9:16 (%.0f s): %s." % (len(horiz), time.time() - t0,
                                                                           vt.resumen(horiz)))
     return vt, cams
+
+
+def _mejora_2028():
+    """(mejora 2028) La hora estimada de una toma de reloj dudoso, dentro de SU tramo del día (en_orden_cronologico)."""
+    try:
+        import mejoras
+        return mejoras.activa(2028)
+    except Exception:
+        return True
+
+
+def _mejora_2029():
+    """(mejora 2029) El apoyo de ida y vuelta, grabado cerca de la hora del plano que abre (intercalar_largos)."""
+    try:
+        import mejoras
+        return mejoras.activa(2029)
+    except Exception:
+        return True
+
+
+def _mejora_2030():
+    """(mejora 2030) El reparto de las automáticas por escenas distintas de cada momento (elegir_tomas)."""
+    try:
+        import mejoras
+        return mejoras.activa(2030)
+    except Exception:
+        return True
+
+
+def _mejora_2031():
+    """(mejora 2031) La toma que entra en el orden del día, sin pisar lo que se ve mal de ella (en_orden_cronologico)."""
+    try:
+        import mejoras
+        return mejoras.activa(2031)
+    except Exception:
+        return True
 
 
 def _ya_lenta(it):
