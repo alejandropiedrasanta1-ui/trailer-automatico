@@ -403,6 +403,15 @@ TOPE_DRON = 0.15              # parte de los planos de una zona que puede ser de
 # prefieren los tramos con un paneo parejo (ni quieto ni brusco) y el plano se centra en lo importante (encuadre.py)
 DRON_DESPEGUE_S, DRON_ATERRIZA_S = 10.0, 3.0
 DRON_PANEO = (0.35, 2.6)      # px por cuadro de un paneo parejo (192 de ancho): sube el puntaje; quieto, baja
+# (16-dic, mejora 2309; la persona: «no quiero que esté quieta en un paneo de un dron, quede quieto y luego ya en el
+# segundo tal haga un paneo»; VISTO por el ayudante en la boda 5-dic: 7 de 21 planos malos eran una cámara que ARRANCA o
+# PARA dentro del plano —el dron de 2,7 a 0,01 en H1, la 042 de 0,2 a 2,9 en 3 min, la 082 de 0,04 a 2,8—, también el
+# dron, que antes estaba exento) un tramo con algún medio segundo quieto (barrido < ARRANCA_QUIETO) y otro moviéndose
+# (> ARRANCA_MUEVE) vale ARRANCA_PESO de su puntaje: gana el tramo todo quieto o todo en movimiento
+ARRANCA_QUIETO, ARRANCA_MUEVE = 0.5, 1.8
+ARRANCA_PESO = 0.6
+ARRANCA_LARGO_MAX = 6.0      # en el puntaje, solo planos hasta esto (en uno largo de la película seguir la acción es normal:
+#                               MEDIDO: con todos, la película de la boda 5-dic quedaba con 087 dos veces seguida)
 # (1.8.7, «la persona que habla, un par de tomas que la enfoque») quien habla se ve DOS veces: al empezar (algo
 # acercado, se ve donde esta) y hacia el final de la voz (mas cerca); las aereas se centran en lo importante
 ZOOM_HABLA = (1.12, 1.38)     # primera vez (contexto) / segunda (cerca)
@@ -3399,7 +3408,29 @@ class Planificador:
         bono = CERCANO_BONO if v.get("cercano") and not v.get("prota") else 0.0
         if _favorita(v):                         # (mejora 290 de las 200) lo que la persona puso en «FAVORITAS»
             bono += FAVORITA_BONO
-        return (pref[i1] - pref[i0]) / float(i1 - i0) + bono
+        p = (pref[i1] - pref[i0]) / float(i1 - i0)
+        if _mejora(2309) and l <= ARRANCA_LARGO_MAX and self._arranca(v, i0, i1):
+            p *= ARRANCA_PESO
+        return p + bono
+
+    def arranca_en(self, v, a, l):
+        """(mejora 2309) ¿La cámara arranca o para dentro del tramo [a, a+l] (segundos)? False con la mejora apagada."""
+        if not _mejora(2309):
+            return False
+        i0 = max(0, int(float(a) / PASO_CALIDAD))
+        i1 = max(i0 + 1, int(math.ceil((float(a) + float(l)) / PASO_CALIDAD)))
+        return self._arranca(v, i0, i1)
+
+    def _arranca(self, v, i0, i1):
+        """(mejora 2309) ¿En los medios segundos [i0, i1) la cámara pasa de quieta a moverse (o al revés)?"""
+        memo = self.__dict__.setdefault("_pan_m", {})
+        pan = memo.get(v["ruta"])
+        if pan is None:
+            pan = [math.hypot(float(q[0]), float(q[1])) for q in ((v.get("vista") or {}).get("pan") or [])
+                   if q is not None and len(q) >= 2]
+            memo[v["ruta"]] = pan
+        trozo = pan[i0:i1]
+        return len(trozo) >= 2 and min(trozo) < ARRANCA_QUIETO and max(trozo) > ARRANCA_MUEVE
 
     def _intro_variada(self, sel, pool):
         """(14-dic, mejora 223 de las 200) Las 8 fotos de la intro, sin dos que CLIP vea casi iguales (dos retratos del

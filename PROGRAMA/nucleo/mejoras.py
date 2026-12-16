@@ -658,3 +658,22 @@ registrar(2305, "Plantillas: ni dos planos seguidos desde el mismo sitio", True,
           "según DINOv2) -> uno pasa a otra toma buena de su momento; en las automáticas, grabada entre el plano de antes "
           "y el de después (el orden del día no se rompe). VISTO: el orden cronológico juntaba el peinado desde tres "
           "tomas seguidas y la caja de los anillos dos veces.")
+registrar(2306, "Plantillas automáticas: el inicio es un avance de todo el día", True,
+          "los primeros planos tras las fotos de la intro (~9 % de la plantilla, hasta una frase de la canción) llevan lo "
+          "que más emociona de cada momento (preparativos, ceremonia, fiesta), en orden del día y sin repetir lo que sale "
+          "después (la persona: «un poquito de maquillaje, un poquito del vals… para hacer la intro junto con las fotos»). "
+          "VISTO: en Horizontal 1 los primeros 17 s eran solo preparativos, la caja de los anillos 6 veces.")
+registrar(2307, "Plantillas: no el mismo tema una y otra vez", True,
+          "en cada 5 planos seguidos, como mucho 2 de tomas distintas del mismo tema (otra toma del vestido colgado, de la "
+          "caja de los anillos: CLIP de la toma entera >= 0,86); el que pasa va a otra toma de su momento, a su hora. "
+          "VISTO: en Horizontal 1, unos 40 s alternando el vestido colgado y la caja de los anillos. Y nunca más de 2 "
+          "planos de decoración (sin gente) seguidos (VISTO: 6 de lugar preparado en la ceremonia).")
+registrar(2308, "Plantillas: ningún plano en lo que se ve mal de su toma", True,
+          "al ordenar por la hora, una toma que pasa a un hueco más largo toma su parte buena (no se estira hasta lo "
+          "movido, al piso o desenfocado); y al final, el plano que aún enseña más de 0,5 s de lo malo se corre a lo "
+          "bueno de su toma o va a otra toma de su momento, a su hora. VISTO: 7 planos así en Horizontal 1 y 8 en "
+          "Horizontal 2 (la 070 al pasto, la 067 barriendo al piso, la 073 desenfocada).")
+registrar(2309, "Ni una cámara que arranca o para a medio plano", True,
+          "un tramo donde la cámara pasa de quieta a moverse (o al revés) dentro del plano vale menos (×0,6): gana el "
+          "tramo todo quieto o todo en movimiento, también en el dron (la persona: «que no esté quieta en un paneo de "
+          "un dron y luego en el segundo tal haga un paneo»). VISTO: 7 de 21 planos malos en la boda 5-dic.")
