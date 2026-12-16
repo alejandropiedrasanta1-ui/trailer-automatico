@@ -641,6 +641,23 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                                 "" if sin_tomas_de_mas.quedan == 1 else "n", USOS_TOMA))
     except Exception as ex:
         log("  plantilla: sin revisar las tomas de más (%s)" % ex)
+    if _mejora_2305():                               # (16-dic) ni dos seguidos desde el mismo sitio (CLIP o DINOv2)
+        try:
+            n_ms = sin_mismo_sitio_seguido(plan, elegidas, momento_de, getattr(elegir_tomas, "fotos", None) or (),
+                                           calcados, bool(info.get("automatico")), bool(info.get("vertical")),
+                                           max(0.5, float(g.get("UMBRAL_PLANO", 0.2) or 0.2)))
+            if n_ms:
+                log("  plantilla: %d plano%s que se veía%s desde el mismo sitio que el de al lado cambiado%s por otra "
+                    "toma de su momento." % (n_ms, "" if n_ms == 1 else "s", "" if n_ms == 1 else "n",
+                                             "" if n_ms == 1 else "s"))
+            if getattr(sin_mismo_sitio_seguido, "quedan", 0):
+                log("  plantilla: %d par%s seguido%s desde el mismo sitio se queda%s: no hay otra toma buena de ese "
+                    "momento a esa hora." % (sin_mismo_sitio_seguido.quedan,
+                                             "" if sin_mismo_sitio_seguido.quedan == 1 else "es",
+                                             "" if sin_mismo_sitio_seguido.quedan == 1 else "s",
+                                             "" if sin_mismo_sitio_seguido.quedan == 1 else "n"))
+        except Exception as ex:
+            log("  plantilla: sin revisar los planos desde el mismo sitio (%s)" % ex)
     try:
         n_mv, n_bo = sin_trozo_repetido(plan, elegidas, getattr(elegir_tomas, "fotos", None) or ())
         if n_mv:
@@ -754,6 +771,119 @@ def sin_tomas_de_mas(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico
             n += 1
         if len(piezas[ruta]) > USOS_TOMA:
             sin_tomas_de_mas.quedan += 1
+    return n
+
+
+MISMO_SITIO_HOLGURA_S = 300.0   # (mejora 2305) la toma que entra puede ser de hasta 5 min antes/después de sus vecinos
+
+
+def sin_mismo_sitio_seguido(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico=False, vertical=False,
+                            piso=0.5):
+    """(16-dic, mejora 2305; la persona: «sí, conéctalo», DINOv2 a las plantillas. MEDIDO en seco con la boda 5-dic:
+    variar deja 0 pares seguidos que se ven igual, pero en las automáticas en_orden_cronologico los vuelve a juntar —el
+    peinado desde tres tomas seguidas, la caja de los anillos dos veces, los novios sentados—: Plantilla 4 de 0 a 5,
+    Plantilla 5 de 0 a 3 y con intercalar_largos 6) Tras todos los pasos: dos planos seguidos de tomas DISTINTAS que se
+    ven igual (CLIP >= VARIEDAD_CLIP) o desde el mismo sitio (DINOv2 >= DINO_MISMO, mejora 2304) -> el segundo (si no se
+    puede, el primero) pasa a la mejor parte buena (Planificador.utiles, puntaje >= piso, lejos de lo ya visto) de otra
+    toma de su momento que sale menos de USOS_TOMA veces, no es la de al lado y no se ve igual a ninguno de los dos de
+    al lado; en las automáticas, grabada entre el plano de antes y el de después (el orden del día no se rompe) y, si no
+    hay, hasta MISMO_SITIO_HOLGURA_S fuera. Nunca el cierre, uno calcado ni medio A-apoyo-A (el apoyo ya se elige sin el
+    mismo sitio en intercalar_largos). Si no hay, se queda (sin_mismo_sitio_seguido.quedan). MEDIDO en seco (pares
+    seguidos que se ven igual o desde el mismo sitio, sin -> con): Plantilla 2 2 -> 0, Plantilla 4 9 -> 2, Plantilla 5
+    7 -> 1; vueltas atrás de más de 1 h, las mismas (con 2 min de holgura la 4 quedaba en 6). Devuelve cuántos cambió."""
+    sin_mismo_sitio_seguido.quedan = 0
+    if plan is None or not hasattr(plan, "puntaje") or not hasattr(plan, "clip_en"):
+        return 0
+    piezas = piezas_por_toma(elegidas, fotos)
+    vistos = {r: [(float(elegidas[i][1] or 0.0), float(elegidas[i][1] or 0.0) + float(elegidas[i][2] or 0.0))
+                  for pz in pzs for i in pz] for r, pzs in piezas.items()}
+    sueltos = {pz[0] for pzs in piezas.values() for pz in pzs if len(pz) == 1}
+    ultimo = len(elegidas) - 1
+
+    def huella(i):
+        it = elegidas[i][0] or {}
+        if not it.get("ruta"):
+            return None, None
+        t = 0.0 if it.get("tipo") == "foto" else float(elegidas[i][1] or 0.0) + float(elegidas[i][2] or 0.0) / 2.0
+        return _huellas_en(plan, it, t)
+
+    def ruta_de(i):
+        return (elegidas[i][0] or {}).get("ruta")
+
+    def iguales(i, j):
+        return ruta_de(i) and ruta_de(j) and ruta_de(i) != ruta_de(j) and _repite(huella(i), [huella(j)])
+
+    def hora_vecina(i, paso):
+        j = i + paso
+        while 0 <= j < len(elegidas):
+            if j not in fotos and (elegidas[j][0] or {}).get("tipo") == "video":
+                return _instante(elegidas[j][0], elegidas[j][1])
+            j += paso
+        return None
+
+    def movible(i):
+        it = elegidas[i][0] or {}
+        return i != ultimo and i not in fijos and i not in fotos and i in sueltos and it.get("tipo") == "video"
+
+    def cambiar(i, holgura=0.0):
+        it, ini, dur = elegidas[i]
+        dur = float(dur or 0.0)
+        ruta = it.get("ruta")
+        m = momento_de[i] if i < len(momento_de) and momento_de[i] else it.get("momento")
+        lados = [j for j in (i - 1, i + 1) if 0 <= j < len(elegidas)]
+        al_lado = {ruta_de(j) for j in lados}
+        h_lados = [huella(j) for j in lados]
+        t0, t1 = (hora_vecina(i, -1), hora_vecina(i, 1)) if cronologico else (None, None)
+        mejor = None
+        for v in getattr(plan, "vids", None) or []:
+            r = v.get("ruta")
+            if not r or r == ruta or r in al_lado or v.get("tipo") != "video" or v.get("descartar") \
+                    or v.get("ladeada") or len(piezas.get(r, [])) >= USOS_TOMA or (vertical and not solo_vertical(v)):
+                continue
+            if m and not (v.get("momento") == m or any(mm == m for _a, _b, mm in v.get("tramos") or [])):
+                continue
+            try:
+                buenos = plan.utiles(v, [m] if m else None)
+            except Exception:
+                continue
+            lejos = [(a - INTERCALAR_LEJOS_S, b + INTERCALAR_LEJOS_S) for a, b in vistos.get(r, [])]
+            for a_u, b_u in restar_tramos(buenos, lejos):
+                x = float(a_u)
+                while x + dur <= float(b_u) + 1e-6:
+                    cand, x = x, x + 0.5
+                    if cronologico:
+                        h = _instante(v, cand)
+                        if h is None or (t0 is not None and h < t0 - holgura) or (t1 is not None and h > t1 + holgura):
+                            continue
+                    try:
+                        sc = float(plan.puntaje(v, cand, dur)) - 0.08 * len(piezas.get(r, []))
+                    except Exception:
+                        continue
+                    if sc < piso - 0.08 * USOS_TOMA or (mejor is not None and sc <= mejor[0]):
+                        continue
+                    if _repite(_huellas_en(plan, v, cand + dur / 2.0), h_lados):
+                        continue
+                    mejor = (sc, v, cand)
+        if mejor is None:
+            return False
+        _sc, v, x = mejor
+        piezas[ruta] = [pz for pz in piezas.get(ruta, []) if pz != [i]]
+        piezas.setdefault(v["ruta"], []).append([i])
+        vistos.setdefault(v["ruta"], []).append((x, x + dur))
+        elegidas[i] = (v, round(x, 3), elegidas[i][2])
+        sueltos.add(i)
+        return True
+
+    n = 0
+    for k in range(1, len(elegidas)):
+        if not iguales(k - 1, k):
+            continue
+        # primero entre la hora de antes y la de después; si no hay, hasta MISMO_SITIO_HOLGURA_S fuera (en el mismo rato
+        # del día no se nota; un salto desde el mismo sitio, sí)
+        if any(movible(j) and cambiar(j, hg) for hg in (0.0, MISMO_SITIO_HOLGURA_S) for j in (k, k - 1)):
+            n += 1
+        else:
+            sin_mismo_sitio_seguido.quedan += 1
     return n
 
 
@@ -1604,6 +1734,29 @@ MARGEN_CALCAR = 0.3                   # s del principio y el final de cada toma 
 
 VARIEDAD_CLIP = 0.88                   # (30-nov) dos tomas «se ven igual» desde este coseno de CLIP...
 VARIEDAD_VENTANA = 3                   # ... contra las de los huecos de antes
+# (16-dic, mejora 2304; la persona: «sí, conéctalo» a las plantillas) o desde el MISMO sitio y ángulo según DINOv2
+# (como build_trailers.DINO_MISMO: medido 14 de 19 repeticiones sin falsos; CLIP con su 0,88, 8 de 19). Se SUMA a CLIP
+# y solo cuenta si los dos tienen su huella (Planificador.dino_en: None con la mejora apagada o lo analizado antes)
+DINO_MISMO = 0.76
+
+
+def _huellas_en(plan, it, t):
+    """(huella de CLIP, huella de DINOv2) de la toma en el segundo t; cada una o None."""
+    h = plan.clip_en(it, t)
+    d = plan.dino_en(it, t) if hasattr(plan, "dino_en") else None
+    return h, d
+
+
+def _repite(hd, cerca):
+    """¿(clip, dino) se ve igual (CLIP >= VARIEDAD_CLIP) o desde el mismo sitio (DINOv2 >= DINO_MISMO) que alguna de
+    `cerca` [(clip, dino)]?"""
+    h, d = hd
+    for o, od in cerca:
+        if h is not None and o is not None and float(h @ o) >= VARIEDAD_CLIP:
+            return True
+        if d is not None and od is not None and float(d @ od) >= DINO_MISMO:
+            return True
+    return False
 
 
 SEGUIDA_VENTANA = 2            # (5-dic) la misma toma no vuelve en los 2 huecos siguientes
@@ -2272,9 +2425,9 @@ def en_orden_cronologico(elegidas, huecos, tipo_evento="xv", plan=None, umbral=0
             if p[0].get("camara") and p[0].get("camara") == q[0].get("camara"):
                 return True
             try:
-                hp = plan.clip_en(p[0], float(p[1]) + float(p[2]) / 2.0)
-                hq = plan.clip_en(q[0], float(q[1]) + float(q[2]) / 2.0)
-                if hp is not None and hq is not None and float(hp @ hq) >= VARIEDAD_CLIP:
+                hp = _huellas_en(plan, p[0], float(p[1]) + float(p[2]) / 2.0)
+                hq = _huellas_en(plan, q[0], float(q[1]) + float(q[2]) / 2.0)
+                if _repite(hp, [hq]):            # (mejora 2304) o desde el mismo sitio según DINOv2
                     return True
             except Exception:
                 pass
@@ -2446,14 +2599,13 @@ def variar(plan, elegidas, huecos, momento_de, fps, rng, fijos=()):
         return 0
     vistas = {e[0].get("ruta") for e in elegidas}
 
-    def huella(e):
-        return plan.clip_en(e[0], float(e[1] or 0.0) + e[2] / 2.0)
+    def huella(e):                       # (clip, dino): (mejora 2304) también el mismo sitio según DINOv2
+        return _huellas_en(plan, e[0], float(e[1] or 0.0) + e[2] / 2.0)
     hs = [huella(e) for e in elegidas]
     n = 0
     for i, (it, ini, dur) in enumerate(list(elegidas)):
-        cerca = [h for h in hs[max(0, i - VARIEDAD_VENTANA):i] if h is not None]
-        if i in fijos or hs[i] is None or not cerca or it.get("tipo") == "dron" or \
-                max(float(hs[i] @ o) for o in cerca) < VARIEDAD_CLIP:
+        cerca = [h for h in hs[max(0, i - VARIEDAD_VENTANA):i] if h[0] is not None]
+        if i in fijos or hs[i][0] is None or not cerca or it.get("tipo") == "dron" or not _repite(hs[i], cerca):
             continue
         m = momento_de[i] if i < len(momento_de) else None
         ref = [e for e in (huecos[i].get("etiquetas") if i < len(huecos) else None) or [] if PESO_ETIQUETA.get(e)]
@@ -2470,8 +2622,8 @@ def variar(plan, elegidas, huecos, momento_de, fps, rng, fijos=()):
                 continue
             if p.get("dur_f", 0) < int(dur * fps) - 1:
                 continue
-            hp = plan.clip_en(item, float(p.get("ini") or 0.0) + dur / 2.0)
-            if hp is None or max(float(hp @ o) for o in cerca) >= VARIEDAD_CLIP:
+            hp = _huellas_en(plan, item, float(p.get("ini") or 0.0) + dur / 2.0)
+            if hp[0] is None or _repite(hp, cerca):
                 continue
             sc = puntos_parecido(ref, item) + _puntos_clip(hc, plan, item, p.get("ini"), dur)
             if mejor is None or sc > mejor[0]:
@@ -2628,8 +2780,8 @@ def emocionar(plan, elegidas, huecos, momento_de, fps, rng, fijos=()):
         cerca = []
         if con_clip:
             for e in elegidas[max(0, i - VARIEDAD_VENTANA):i]:
-                h = plan.clip_en(e[0], float(e[1] or 0.0) + e[2] / 2.0)
-                if h is not None:
+                h = _huellas_en(plan, e[0], float(e[1] or 0.0) + e[2] / 2.0)
+                if h[0] is not None:
                     cerca.append(h)
         # (MEDIDO: tras elegir, plan.zona ya no da nada —cada toma llegó a su tope de usos—) los tramos buenos de cada
         # toma de ese momento (plan.utiles: sin lo que se ve mal), cada EMOCION_PASO_S, con calidad no peor
@@ -2668,10 +2820,8 @@ def emocionar(plan, elegidas, huecos, momento_de, fps, rng, fijos=()):
                         pass
                     if puntos_parecido(ref, v) + _puntos_clip(hc, plan, v, cand_t, dur) < parecido - EMOCION_PARECIDO:
                         continue
-                    if cerca:
-                        hp = plan.clip_en(v, cand_t + dur / 2.0)
-                        if hp is not None and max(float(hp @ o) for o in cerca) >= VARIEDAD_CLIP:
-                            continue
+                    if cerca and _repite(_huellas_en(plan, v, cand_t + dur / 2.0), cerca):
+                        continue
                     mejor = (sc, {"item": v, "ini": cand_t})
         if mejor is None:
             continue
@@ -2719,8 +2869,8 @@ def menos_posado(plan, elegidas, huecos, momento_de, fijos=()):
         cerca = []
         if con_clip:
             for e in elegidas[max(0, i - VARIEDAD_VENTANA):i] + elegidas[i + 1:i + 1 + VARIEDAD_VENTANA]:
-                h = plan.clip_en(e[0], float(e[1] or 0.0) + e[2] / 2.0)
-                if h is not None:
+                h = _huellas_en(plan, e[0], float(e[1] or 0.0) + e[2] / 2.0)
+                if h[0] is not None:
                     cerca.append(h)
         mejor = None
         for v in getattr(plan, "vids", None) or []:
@@ -2748,10 +2898,8 @@ def menos_posado(plan, elegidas, huecos, momento_de, fijos=()):
                     gente = _gente(v, cand, dur)
                     if gente is not None and gente < EMOCION_GENTE:
                         continue
-                    if cerca:
-                        hp = plan.clip_en(v, cand + dur / 2.0)
-                        if hp is not None and max(float(hp @ o) for o in cerca) >= VARIEDAD_CLIP:
-                            continue
+                    if cerca and _repite(_huellas_en(plan, v, cand + dur / 2.0), cerca):
+                        continue
                     mejor = (sc, v, cand)
         if mejor is None:
             continue
@@ -3071,7 +3219,8 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
                   if v.get("ruta") and v.get("tipo") != "foto" and not v.get("descartar")
                   and (not solo_v or solo_vertical(v))]
 
-    def apoyo(k, largo, momento, evita, tope=float("inf"), t_ref=None, cerca=None):
+    def apoyo(k, largo, momento, evita, tope=float("inf"), t_ref=None, cerca=None, no_como=None):
+        # no_como (mejora 2305): [(clip, dino)] del plano que abre: el apoyo no se ve igual ni desde el mismo sitio
         mejor = None
         for v in candidatas:
             r = v["ruta"]
@@ -3106,7 +3255,8 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
                             sc = 0.0
                         if sc >= piso:
                             sc -= 0.08 * len(ocupado.get(r, []))  # primero las que menos se ven
-                            if mejor is None or sc > mejor[0]:
+                            if (mejor is None or sc > mejor[0]) and not (
+                                    no_como and _repite(_huellas_en(plan, v, x + largo / 2.0), no_como)):
                                 mejor = (sc, v, x)
                     x += 0.5
         return mejor
@@ -3153,11 +3303,24 @@ def intercalar_largos(plan, elegidas, huecos, info, momento_de=None, fotos=None,
         # (mejora 2029) en cada paso, primero a 20 min, luego a 1 h y luego a cualquier hora de su momento: antes que la
         # cercanía, no pasar de USOS_TOMA (VISTO en Horizontal 2: con la cercanía primero, la 072 de la ceremonia salía en
         # 4 sitios; sin «cualquier hora», la 078 —los votos— en 3, y ahora entra la 084, de las 13:38)
-        for tope, sin in ((USOS_TOMA, evita), (USOS_TOMA, evita - {ultima}),
-                          (float("inf"), evita), (float("inf"), evita - {ultima}), (float("inf"), {it["ruta"]})):
-            for cerca in ((INTERCALAR_CERCA_S, INTERCALAR_CERCA_MAX_S, None) if t_ref is not None else (None,)):
-                for c1, c2 in cortes:                        # si no hay otra, vale la de apoyo de antes o la vecina
-                    x = apoyo(k, c2 - c1, momento, sin, tope, t_ref, cerca)
+        # (16-dic, mejora 2305; MEDIDO en seco con la boda 5-dic: el apoyo salía desde el mismo sitio que el plano que
+        # abre —otra cámara del peinado, la caja de los anillos otra vez—: un salto de ida y otro de vuelta) primero todo
+        # sin un apoyo que se vea igual o desde el mismo sitio (CLIP o DINOv2); si no hay, como antes (no queda eterno)
+        no_como = None
+        if _mejora_2305() and hasattr(plan, "clip_en"):
+            try:
+                h_a = _huellas_en(plan, it, float(ini) + (cortes[0][0] - h_ini) / 2.0)
+                no_como = [h_a] if h_a[0] is not None or h_a[1] is not None else None
+            except Exception:
+                no_como = None
+        for evitar_igual in ((no_como, None) if no_como else (None,)):
+            for tope, sin in ((USOS_TOMA, evita), (USOS_TOMA, evita - {ultima}),
+                              (float("inf"), evita), (float("inf"), evita - {ultima}), (float("inf"), {it["ruta"]})):
+                for cerca in ((INTERCALAR_CERCA_S, INTERCALAR_CERCA_MAX_S, None) if t_ref is not None else (None,)):
+                    for c1, c2 in cortes:                    # si no hay otra, vale la de apoyo de antes o la vecina
+                        x = apoyo(k, c2 - c1, momento, sin, tope, t_ref, cerca, evitar_igual)
+                        if x is not None:
+                            break
                     if x is not None:
                         break
                 if x is not None:
@@ -3581,6 +3744,15 @@ def _mejora_2031():
     try:
         import mejoras
         return mejoras.activa(2031)
+    except Exception:
+        return True
+
+
+def _mejora_2305():
+    """(mejora 2305) Ni dos planos seguidos desde el mismo sitio, al final (sin_mismo_sitio_seguido)."""
+    try:
+        import mejoras
+        return mejoras.activa(2305)
     except Exception:
         return True
 

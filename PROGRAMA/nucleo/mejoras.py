@@ -636,3 +636,8 @@ registrar(2304, "Mismo sitio y ángulo con DINOv2", True,
           "seguidos dos planos del mismo sitio y ángulo (el peinado, el vestido, la mesa de las tarjetas desde otra toma): "
           "medido en 42 pares seguidos revisados a ojo, encuentra 14 de 19 repeticiones sin ningún falso (con CLIP, 8 de "
           "19). Solo en el material nuevo; sin su huella, como antes.")
+registrar(2305, "Plantillas: ni dos planos seguidos desde el mismo sitio", True,
+          "en las plantillas, al final, dos planos seguidos de tomas distintas que se ven igual (o desde el mismo sitio "
+          "según DINOv2) -> uno pasa a otra toma buena de su momento; en las automáticas, grabada entre el plano de antes "
+          "y el de después (el orden del día no se rompe). VISTO: el orden cronológico juntaba el peinado desde tres "
+          "tomas seguidas y la caja de los anillos dos veces.")
