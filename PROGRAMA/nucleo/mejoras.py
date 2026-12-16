@@ -548,3 +548,11 @@ registrar(1498, "Estabilizador: el mismo ritmo que entrega ffmpeg (teléfonos VF
 registrar(2016, "La familia reunida, una vez", True,
           "en 3, 15 y 30 min, si ningún plano enseña a la familia posando con los protagonistas, su mejor toma entra en "
           "su capítulo en el puesto de un plano de la misma hora (boda 5-dic: entra en el 3 y el 15 min, nota igual).")
+registrar(2017, "Vertical: mejor subir que barrer de lado", True,
+          "en el 9:16, una toma horizontal con paneo lateral rápido pesa menos (hasta la mitad) y la que sube o baja, un "
+          "poco más (boda 5-dic: paneo lateral rápido del 18 % al 8 % del 1 min vertical, nota 100).")
+registrar(2018, "Cada frase de la canción remata arriba", True,
+          "en las automáticas, el último plano de cada frase de 4 compases es el que más emociona de esa frase y de su "
+          "momento (nunca deja la misma toma seguida).")
+registrar(2019, "Intro del vertical con fotos verticales", True,
+          "en el 9:16 la intro usa fotos verticales; si no alcanzan, cada una entra en vez de la horizontal de su hora.")

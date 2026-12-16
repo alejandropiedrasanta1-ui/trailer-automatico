@@ -620,6 +620,15 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                                                                  "" if n_ql == 1 else "s"))
         except Exception as ex:
             log("  plantilla: sin los cortes de ida y vuelta (%s)" % ex)
+        try:                                         # (2018) con los cortes definitivos: cada frase remata arriba
+            import pulido_ia
+            n_ar = pulido_ia.frases_terminan_arriba(plan, elegidas, huecos, info,
+                                                    max(0.5, float(g.get("UMBRAL_PLANO", 0.2) or 0.2)))
+            if n_ar:
+                log("  plantilla: %d frase%s de la canción remata%s con su plano que más emociona." % (
+                    n_ar, "" if n_ar == 1 else "s", "" if n_ar == 1 else "n"))
+        except Exception as ex:
+            log("  plantilla: sin rematar las frases (%s)" % ex)
     try:                                             # (14-dic) la regla: una toma, en 2 sitios como mucho
         n_dm = sin_tomas_de_mas(plan, elegidas, momento_de, getattr(elegir_tomas, "fotos", None) or (), calcados,
                                 bool(info.get("automatico")), bool(info.get("vertical")))

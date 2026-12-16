@@ -828,6 +828,13 @@ except Exception:
 # toma es HD (607 px estirados a 1080: blando), menos todavia.
 HORIZONTAL_EN_VERTICAL = bool(globals().get("HORIZONTALES_EN_VERTICAL", True))
 PESO_HORIZONTAL_V = 0.6
+# (2017, la 759 de las 1000; MEDIDO en el 1 min vertical de la boda 5-dic: 18 % de los medios segundos con paneo lateral
+# rápido, 7 de 31 planos) en el 9:16 de una horizontal se ve un tercio del ancho: un paneo lateral de 1,6 px por cuadro
+# (192 de ancho) cruza la franja como un barrido de 4,5 en horizontal (BARRIDO_MAX). Pesa menos desde V_LATERAL[0] hasta
+# V_LATERAL_PESO en V_LATERAL[1]; subir o bajar (grúa, dron que sube) se ve bien en lo angosto: V_SUBE
+V_LATERAL = (0.8, 1.6)
+V_LATERAL_PESO = 0.5
+V_SUBE = 1.1
 PESO_HORIZONTAL_V_HD = 0.3
 
 
@@ -2232,6 +2239,14 @@ class Planificador:
             for i in range(len(cal)):
                 x = pan[i] if i < len(pan) else 0.0
                 mov[i] = 1.15 if DRON_PANEO[0] <= x <= DRON_PANEO[1] else (0.8 if x < DRON_PANEO[0] * 0.5 else 1.0)
+        if VERTICAL and v.get("horizontal", True) and _mejora(2017):   # (2017) en 9:16, mejor subir que barrer de lado
+            for i, q in enumerate(((v.get("vista") or {}).get("pan") or [])[:len(cal)]):
+                dx, dy = abs(float(q[0])), abs(float(q[1]))
+                if dx > dy:
+                    mov[i] *= 1.0 - (1.0 - V_LATERAL_PESO) * _lim((dx - V_LATERAL[0]) / (V_LATERAL[1] - V_LATERAL[0]),
+                                                                 0.0, 1.0)
+                elif dy >= V_LATERAL[0] and dy >= 2.0 * dx:
+                    mov[i] *= V_SUBE
         return [c * gente * tramo_ia[i] * mov[i] * (factor[i] if i < len(factor) else 1.0) *
                 (0.85 + 0.35 * (emo[i] if i < len(emo) else 0.0)) for i, c in enumerate(cal)]
 
@@ -3310,6 +3325,11 @@ class Planificador:
         con_ella = [f for f in cand if f.get("prota")]           # la intro es de la persona festejada
         if len(con_ella) >= 2 * n:
             cand = con_ella
+        # (2019, la 771 de las 1000) en el 9:16 la intro, con fotos VERTICALES (enteras, sin perder dos tercios de una
+        # horizontal recortada): si alcanzan, solo ellas; si no, todas las que haya entran (abajo)
+        vert_i = [f for f in cand if f.get("horizontal") is False] if VERTICAL and _mejora(2019) else []
+        if len(vert_i) >= n:
+            cand = vert_i
         nit = sorted(f["nitidez"] for f in cand if f.get("nitidez") is not None)
         if len(nit) > 3 * n:                        # fuera las movidas o desenfocadas (el 30 % menos nitido)
             corte = nit[int(len(nit) * 0.3)]
@@ -3330,6 +3350,16 @@ class Planificador:
         else:
             sel = espaciadas(libres if len(libres) >= n else cand, n, 0.2 + 0.19 * k)
         sel = self._intro_variada(sel, [f for f in (libres if len(libres) >= n else cand)])
+        if 0 < len(vert_i) < n:                  # (2019) pocas verticales: cada una en vez de la horizontal de su hora
+            for f in vert_i:
+                hs = [h for h in sel if h.get("horizontal") is not False]
+                if f in sel or not hs:
+                    continue
+                try:
+                    h = min(hs, key=lambda h_: abs((_hora(h_) - _hora(f)).total_seconds()))
+                except Exception:
+                    h = hs[-1]
+                sel[sel.index(h)] = f
         for f in sel:
             self.fotos_usadas.add(f["ruta"])
         sel.sort(key=lambda f: f["hora"])

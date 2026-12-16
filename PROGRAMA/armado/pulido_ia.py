@@ -373,6 +373,69 @@ def cortes_a_la_toma(plan, elegidas, huecos, info, umbral=0.5):
     return corridos
 
 
+FRASE_ARRIBA_GANA = 1        # (2018) la que remata la frase emociona al menos esto más (IA, 1-5) que la que cerraba
+
+
+def _mejora_activa(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def frases_terminan_arriba(plan, elegidas, huecos, info, umbral=0.5):
+    """(15-dic, mejora 2018: la 626 de las 1000, «cada frase musical termina arriba»; MEDIDO en TRAILER PLANTILLA 4 y 5:
+    en 7 de 38 frases de la boda 5-dic y 16 de 38 de la 14-nov el plano que cierra la frase de 4 compases emocionaba un
+    punto menos que otro de la MISMA frase y el mismo momento) El último plano de cada frase es el que más emociona de
+    esa frase (IA 1-5, al menos FRASE_ARRIBA_GANA más): se cambian de puesto, cada toma con un tramo bueno del largo de
+    su hueco nuevo (_acomodar), sin dejar la misma toma seguida. Ni la intro de fotos, ni el primer plano, ni el cierre.
+    Cambia elegidas en su sitio; cuántas frases cambió."""
+    import armar_ref as ar
+    _cs, frases, _sub = _frases(info)
+    n = min(len(elegidas), len(huecos))
+    if not frases or n < 4 or not hasattr(plan, "puntaje") or not _mejora_activa(2018):
+        return 0
+    fr = sorted(frases)
+    hechos = 0
+    for a, b in zip(fr, fr[1:] + [float("inf")]):
+        idx = [k for k in range(1, n - 1) if a - CORTE_TOL <= float(huecos[k]["ini"]) < b - CORTE_TOL
+               and not huecos[k].get("foto_intro")]
+        if len(idx) < 2:
+            continue
+        u = idx[-1]
+        if b != float("inf") and abs(float(huecos[u]["fin"]) - b) > CORTE_TOL:
+            continue                                 # el último no llega al final de la frase: no la remata
+        iu, xu, du = elegidas[u]
+        if (iu or {}).get("tipo") != "video" or not det(iu):
+            continue
+        m = ar._momento_en(iu, xu)
+        mejor = None
+        for j in idx[:-1]:
+            ij, xj, dj = elegidas[j]
+            if (ij or {}).get("tipo") != "video" or not det(ij) or ij.get("ruta") == iu.get("ruta") \
+                    or ar._momento_en(ij, xj) != m or emocion(ij) < emocion(iu) + FRASE_ARRIBA_GANA:
+                continue
+            if mejor is not None and (emocion(ij), j) <= (emocion(mejor[0][0]), mejor[1]):
+                continue
+            mejor = (elegidas[j], j)
+        if mejor is None:
+            continue
+        (ij, xj, dj), j = mejor
+        # ninguna toma seguida de sí misma en sus puestos nuevos
+        lado_u = {(elegidas[k][0] or {}).get("ruta") for k in (u - 1, u + 1) if 0 <= k < n and k != j}
+        lado_j = {(elegidas[k][0] or {}).get("ruta") for k in (j - 1, j + 1) if 0 <= k < n and k != u}
+        if ij.get("ruta") in lado_u or iu.get("ruta") in lado_j:
+            continue
+        yj, yu = _acomodar(plan, ij, xj, dj, du, umbral), _acomodar(plan, iu, xu, du, dj, umbral)
+        if yj is None or yu is None:
+            continue
+        elegidas[u] = (ij, yj, du)
+        elegidas[j] = (iu, yu, dj)
+        hechos += 1
+    return hechos
+
+
 # ------------------------------------------------------------------------------------------------ los títulos
 def claves_de_la_ia(it):
     """Los momentos que la IA grande nombra en «qué pasa» (beso, anillos, baile, pastel…), solo en tomas cortas (lo que
