@@ -276,6 +276,19 @@ BARRIDO_BAILE_2310, TEMBLOR_BAILE_2310 = 5.5, 4.2
 LENTO_TEMBLOR_PICO, LENTO_BARRIDO_PICO = 2.0, 3.0
 HEROE_FIRME_PARTE = 0.5        # (mejora 2310) el plano final firme gana si vale al menos esto del mejor
 BAILE_SUELTO_2310 = 1.3        # el medio segundo movido suelto del baile se perdona hasta esto × el límite (antes 2)
+# (16-dic, mejora 2313; la persona: «sí, hazlo» —que la IA revise cada medio segundo lo que puede ir en lento—; VISTO: el
+# final del 1 y 3 min de la boda 5-dic, en lento, con el celular de un invitado cruzando delante) lo que la 12B vio en
+# ia["limpio"] (analisis/revision_lenta.py): un tramo con algo borroso delante, de espaldas o borroso no va en cámara lenta
+# ni de plano final (sucio_en); el plano final que solo queda así vale HEROE_SUCIO. A velocidad normal no quita nada
+# (MEDIDO: en la primera pregunta la mitad de los «estorbos» eran manos de la maquillista, burbujas u orquídeas; con la
+# pregunta afinada quedó 1 de 6 de esos y 6 de 8 de los buenos: lo que se equivoca solo cuesta un lento, no material)
+HEROE_SUCIO = 0.3
+SUCIO_PASO_S = 0.5             # sin tramo guardado, lo sucio llega hasta el cuadro revisado de al lado
+# (mejora 2313, MEDIDO en la boda 5-dic: la fiesta solo tenía dos tomas para cerrar; la 085 tiembla y la 086, la buena,
+# lleva el celular a los 8,25 s y alguien de espaldas a los 5,75) si el final solo cabe con algo sucio, va la parte
+# limpia MÁS LENTA con Speed Warp (una toma de 24 c/s al 50 % ya va con 12 cuadros reales por segundo; aquí, firme como
+# pide Speed Warp —LENTO_*_WARP—, hasta 10: el 3 min de esa boda, 1,375 s limpios para 7,5 s de final, son 11)
+FINAL_REAL_MIN = 10.0
 # (6-dic) una cámara con pocas tomas (la segunda cámara del baile) también se mide contra su enfoque si tiene al menos
 # CAMARA_CHICA_MUESTRAS medios segundos y caras en CAMARA_CHICA_CARAS de sus tomas (VISTO: 4 tomas de una cámara a 1080p,
 # nítidas, «desenfocadas» frente a la principal)
@@ -3110,9 +3123,34 @@ class Planificador:
                         f[i] = PESO_SONRISA
         return f
 
+    def sucios(self, v):
+        """(mejora 2313) [(desde, hasta, motivo)] lo que la 12B vio mal al revisar lo que puede ir en lento: «estorbo»
+        (algo borroso delante), «espaldas» o «borrosa», entre los cuadros revisados limpios de cada lado
+        (revision_lenta.poner_tramos). [] si la toma no se revisó (material de antes: como siempre)."""
+        lim = (v.get("ia") or {}).get("limpio") or {}
+        out = []
+        for m in lim.get("malos") or ():
+            try:
+                t_s = float(m[0])
+                out.append((float(m[3]), float(m[4]), str(m[1])) if len(m) > 4 else
+                           (t_s - SUCIO_PASO_S, t_s + SUCIO_PASO_S, str(m[1])))
+            except (TypeError, ValueError, IndexError):
+                pass
+        return out
+
+    def sucio_en(self, v, a, l):
+        """(mejora 2313) ¿El tramo [a, a+l] toca algo que la 12B vio delante, de espaldas o borroso?"""
+        if not _mejora(2313):
+            return False
+        a, b = float(a), float(a) + float(l)
+        return any(s_a < b - 1e-6 and s_b > a + 1e-6 for s_a, s_b, _m in self.sucios(v))
+
     def lento_sin_golpes(self, v, a, l):
         """(mejora 2310) ¿Ningún medio segundo del tramo [a, a+l] pasa de LENTO_TEMBLOR_PICO de temblor ni de
-        LENTO_BARRIDO_PICO de barrido? (True con la mejora apagada)"""
+        LENTO_BARRIDO_PICO de barrido? (True con la mejora apagada). (mejora 2313) Y la 12B no vio en él nada delante,
+        a nadie de espaldas ni nada borroso."""
+        if self.sucio_en(v, a, l):
+            return False
         if not _mejora(2310):
             return True
         tem = v.get("temblor") or []
@@ -3371,6 +3409,7 @@ class Planificador:
         decoracion. firme (mejora 2310): solo un tramo sin golpes (lento_sin_golpes), o None."""
         l0 = dur_f / float(self.fps) * vel              # en lento se gasta menos toma de la que se ve
         mejor = mejor_firme = None                      # (mejora 2310) primero el tramo sin golpes (va en lento)
+        mejor_lento = None                              # (mejora 2313) (puntaje, toma, desde, largo) más lento y limpio
         evitar = evitar or {}
         hay_prota = prota and any(v.get("prota") for v in self.vids)
         libres_h = [v for v in self.vids if self.puede_usar(v)]      # (1.8.7) mejor una toma que no salio 2 veces
@@ -3421,6 +3460,23 @@ class Planificador:
                                 x += 0.5
                                 continue
                             sc *= HEROE_SIN_CARAS
+                    if self.sucio_en(v, x, l):
+                        sc *= HEROE_SUCIO        # (mejora 2313) algo delante, de espaldas o borroso
+                        if firme and not _lenta_grabada(v):
+                            # (mejora 2313) lo limpio desde x, más corto (irá más lento con Speed Warp): firme como
+                            # pide Speed Warp y con al menos FINAL_REAL_MIN cuadros reales por segundo
+                            l_min = dur_f / float(self.fps) * min(1.0, FINAL_REAL_MIN / float(v.get("fps") or 30))
+                            l2 = min([l - 0.25] + [s_a - x for s_a, s_b, _m in self.sucios(v) if s_b > x + 1e-6])
+                            while l2 >= l_min - 0.02:            # (59,94 c/s: 11,99 cuadros reales vale)
+                                if self.lento_sin_golpes(v, x, l2):
+                                    pan_m = [math.hypot(q[0], q[1]) for q in pan]
+                                    if self.media(tem, x, l2) <= LENTO_TEMBLOR_WARP and \
+                                            self.media(pan_m, x, l2) <= LENTO_BARRIDO_WARP:
+                                        sc2 = sc / HEROE_SUCIO * l2 / l
+                                        if mejor_lento is None or sc2 > mejor_lento[0]:
+                                            mejor_lento = (sc2, v, x, l2)
+                                    break
+                                l2 -= 0.25
                     if mejor is None or sc > mejor[0]:
                         mejor = (sc, v, x)
                     if (mejor_firme is None or sc > mejor_firme[0]) and self.lento_sin_golpes(v, x, l) \
@@ -3431,12 +3487,17 @@ class Planificador:
         # firme no le gana a los novios: VISTO en el 3 min de la boda 5-dic)
         if mejor_firme is not None and (firme or mejor_firme[0] >= HEROE_FIRME_PARTE * mejor[0]):
             mejor = mejor_firme
+        elif firme and mejor_lento is not None and _mejora(2313):
+            mejor = mejor_lento                         # (mejora 2313) la parte limpia, más lenta
         elif firme and _mejora(2310):
             return None
         if mejor is None:
             return None
         p = self._pieza(mejor[1], mejor[2], dur_f, marcar=False)
         p["vel"] = 1.0 if _lenta_grabada(mejor[1]) else 0.4 if (mejor[1].get("fps") or 30) >= 48 else vel
+        if len(mejor) > 3:                              # (mejora 2313) lo que dura lo limpio, con Speed Warp
+            p["vel"] = round(mejor[3] / (dur_f / float(self.fps)), 4)
+            p["warp"] = True
         # colocar() centra la parte que se ve dentro de [ini, ini + largo en pantalla]: se corre el inicio para que lo
         # que se vea sea justo el tramo elegido
         p["ini"] = max(0.0, mejor[2] - dur_f / float(self.fps) * (1.0 - p["vel"]) / 2.0)
@@ -8505,7 +8566,8 @@ def poner_lento(x, p):
                               "StretchKeyframesToFit": False, "RippleTimeline": False}))
     except Exception:
         ok = False
-    if ok and (p["item"].get("fps") or 30) < 48 and not p.get("conformado"):
+    # (mejora 2313) también una de 48 c/s o más si va tan lenta que le faltan cuadros (el final sin lo sucio)
+    if ok and ((p["item"].get("fps") or 30) < 48 or p.get("warp")) and not p.get("conformado"):
         try:
             x.SetProperty("RetimeProcess", resolve.RETIME_OPTICAL_FLOW)
             x.SetProperty("MotionEstimation", resolve.MOTION_EST_SPEED_WARP_BETTER if SPEED_WARP_MEJOR else

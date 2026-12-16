@@ -688,3 +688,8 @@ registrar(2312, "Ni un destello ni desenfoque de un momento", True,
           "si el enfoque cae a 2/3 del de alrededor y a la vez baja el contraste o sube la luz (sol que lava la imagen, "
           "alguien que cruza), fuera ese medio segundo; antes solo con la caída a menos de la mitad. VISTO: la 024 a los "
           "26 s en la boda 5-dic.")
+registrar(2313, "La IA revisa cada medio segundo lo que puede ir en cámara lenta", True,
+          "al analizar material nuevo, la IA grande (Gemma 4 12B) mira cada medio segundo firme de cada toma (lo que "
+          "puede ir en lento o de plano final): algo borroso que cruza delante (un celular, una mano, alguien pegado al "
+          "lente), la persona de espaldas o borrosa. Eso no va en cámara lenta ni de plano final. "
+          "Tarda más (~0,6 s por cuadro). VISTO: el celular de un invitado en el final del 1 y 3 min de la boda 5-dic.")

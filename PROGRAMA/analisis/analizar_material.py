@@ -4992,6 +4992,34 @@ def _mejora_a_prueba(n):
     return False
 
 
+def _marcar_lenta(d, detalle):
+    """(16-dic, mejora 2313) La toma que la 12B acaba de mirar de principio a fin queda pendiente de la revisión de lo
+    que puede ir en cámara lenta (revision_lenta): solo el material NUEVO pasa por ella, no lo analizado antes."""
+    if not isinstance(detalle, dict) or detalle.get("ia") != "12B" or not _mejora(2313):
+        return
+    try:
+        import revision_lenta
+        revision_lenta.marcar(d)
+    except Exception:
+        pass
+
+
+def _lentos_con_ia(cache, lista, log):
+    """(16-dic, mejora 2313) Lo que puede ir en cámara lenta, cada medio segundo con la 12B (revision_lenta): algo
+    borroso que cruza delante, de espaldas o borroso. Solo las tomas marcadas por _marcar_lenta; sin la 12B, quedan
+    pendientes."""
+    if not _mejora(2313):
+        return 0
+    import revision_lenta
+    pend = [cache[_clave(r)] for t, r in lista if t != "foto" and _clave(r) in cache
+            and revision_lenta.pendiente(cache[_clave(r)])]
+    if not pend:
+        return 0
+    n = revision_lenta.revisar(pend, log, al_toma=lambda d: _punto_de_guardado(cache))
+    _punto_de_guardado(cache, True)
+    return n
+
+
 def _detalle_con_ia(cache, lista, log):
     """(8-dic tarde) La IA local mira cada toma de video de principio a fin (vision_ia.detalle: 2 cuadros del arranque,
     2 del medio y 2 del final): qué pasa exactamente, quién sale, si es toma principal (A-roll) o de apoyo (B-roll), el
@@ -5055,6 +5083,7 @@ def _detalle_con_ia(cache, lista, log):
     def avance(k, x):                            # desde los hilos que preguntan: lo visto se guarda sobre la marcha
         if isinstance(x, dict):
             pend[k][0]["ia"]["detalle"] = x
+            _marcar_lenta(pend[k][0], x)
         vistas[0] += 1
         # (8-dic, la persona: «pule las animaciones del armado ahora que ya sabes cómo va a ser… el análisis más
         # complejo») lo que la IA vio de ESTA toma, para la página de armado (trailer_xv._evento_trabajo, Trabajo.qml):
@@ -5148,6 +5177,7 @@ def _detalle_con_ia(cache, lista, log):
     for (d, r), x in zip(pend, res):
         if isinstance(x, dict):
             d["ia"]["detalle"] = x
+            _marcar_lenta(d, x)
             hechas += 1
             apoyo += x.get("papel") == "B"
             puntas += (x.get("inicio") is False) + (x.get("final") is False)
@@ -5954,6 +5984,12 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         raise
     except Exception as ex:
         log("Aviso: la IA no pudo mirar las tomas de principio a fin (%s)." % ex)
+    try:                                        # (16-dic, mejora 2313) lo que puede ir en lento, cada medio segundo
+        _lentos_con_ia(cache, lista, log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: la IA no pudo revisar lo que puede ir en cámara lenta (%s)." % ex)
     try:                                        # (15-dic, mejoras 1541/1551) lo que dijo la 12B, ya en este armado
         _despues_del_detalle(cache, lista, log)
     except rutas.Detenido:
