@@ -545,3 +545,6 @@ registrar(1498, "Estabilizador: el mismo ritmo que entrega ffmpeg (teléfonos VF
           "estabilizar cuenta los cuadros al r_frame_rate con que ffmpeg los entrega (no al promedio): en los teléfonos "
           "de ritmo variable la corrección ya no cae estirada ni corrida (066, 070, 072 de 14-nov empeoraban y ahora "
           "mejoran); lo guardado se recoloca sin leer el video. Las cámaras, idénticas.")
+registrar(2016, "La familia reunida, una vez", True,
+          "en 3, 15 y 30 min, si ningún plano enseña a la familia posando con los protagonistas, su mejor toma entra en "
+          "su capítulo en el puesto de un plano de la misma hora (boda 5-dic: entra en el 3 y el 15 min, nota igual).")

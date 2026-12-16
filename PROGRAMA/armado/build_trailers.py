@@ -7329,6 +7329,103 @@ def resumen_con_tomas_nuevas(zonas, plan, fps):
     return hechos
 
 
+FAMILIA_CON = ("novia", "novio", "festejada")   # (2016) la familia posando CON los protagonistas
+FAMILIA_HORA_S = 120          # (2016) el puesto: entre la hora de sus vecinos, con este margen
+
+
+def _es_familia(v):
+    """(2016) La toma es la familia reunida posando con los protagonistas (la IA grande: «posan», con «familia» y la
+    novia, el novio o la festejada). Un invitado con su bebé o los novios sentados con la familia al fondo, no."""
+    ia = (v or {}).get("ia") or {}
+    e = set(ia.get("etiquetas") or [])
+    return (v or {}).get("tipo") == "video" and (ia.get("detalle") or {}).get("accion") == "posan" \
+        and "familia" in e and bool(e & set(FAMILIA_CON))
+
+
+def familia_una_vez(zonas, plan, fps):
+    """(15-dic, mejora 2016: la 621 de las 1000, «la familia junta una vez»; MEDIDO en la boda 5-dic: la 025 «un grupo
+    de invitados y la familia posan» —5,5 s buenos— y otras dos de la familia posando no salían ni en 3, ni en 15 ni en
+    30 min; sí cuatro posados de los padrinos) Si ningún plano (ni de apoyo en vivo) enseña a la familia reunida, la
+    mejor toma de la familia entra en SU capítulo en el puesto de un plano movible de la misma hora (entre la de sus
+    vecinos): primero otro posado, luego uno cuya toma sale en otro sitio (no se pierde ninguna), luego el más cercano;
+    con un tramo bueno de su largo y sin verse casi igual que sus vecinos. Devuelve el nombre de la toma o None."""
+    fps_f = float(fps)
+    cuenta = collections.Counter()
+    for _n, _a, _b, ps in zonas:
+        for p in ps:
+            cuenta[(p.get("item") or {}).get("ruta")] += 1
+            for _o, q in p.get("cortes_vivo") or []:
+                cuenta[(q.get("item") or {}).get("ruta")] += 1
+    fams = [v for v in plan.vids if _es_familia(v)]
+    if not fams or any(cuenta.get(v.get("ruta")) for v in fams):
+        return None
+
+    def seg(o, h):
+        try:
+            return abs((o - h).total_seconds())
+        except Exception:
+            return None
+
+    mejor = None
+    for n, _a, _b, ps in zonas:
+        if n == "APERTURA":
+            continue
+        for i in range(1, len(ps) - 1):
+            p = ps[i]
+            v = p.get("item") or {}
+            if p.get("tipo") != "video" or set(p) - PIEZA_MOVIBLE - {"estabilizar"} or Planificador._protegida(p) \
+                    or abs(float(p.get("vel") or 1.0) - 1.0) > 1e-6:
+                continue
+            mom = p.get("momento") or v.get("momento")
+            l = p["dur_f"] / fps_f
+            vecinos = [q.get("hash") for q in ps[max(0, i - 4):i] + ps[i + 1:i + 5] if q.get("hash") is not None]
+            for w in fams:
+                if w.get("momento") != mom or w.get("horizontal", True) != v.get("horizontal", True):
+                    continue
+                try:
+                    hw = _hora(w)
+                except Exception:
+                    continue
+                # el puesto: su hora cae entre la de los vecinos (el día sigue en orden) y cerca de la del plano
+                d_ant, d_sig = ps[i - 1].get("orden"), ps[i + 1].get("orden")
+                try:
+                    if (d_ant is not None and (hw - d_ant).total_seconds() < -FAMILIA_HORA_S) or \
+                            (d_sig is not None and (d_sig - hw).total_seconds() < -FAMILIA_HORA_S):
+                        continue
+                except Exception:
+                    continue
+                cerca = seg(p.get("orden"), hw)
+                clave = (0 if _clase_pieza(p) == "posado" else 1, 0 if cuenta.get(v.get("ruta"), 0) > 1 else 1,
+                         cerca if cerca is not None else 1e9)
+                if mejor is not None and clave >= mejor[0]:
+                    continue
+                tope = umbral_plano(w)
+                hallado = None
+                for u0, u1 in plan.utiles(w, [mom] if mom else None):
+                    x = u0
+                    while x + l <= u1 + 1e-6:
+                        s = plan.puntaje(w, x, l)
+                        if s >= tope and (hallado is None or s > hallado[0]):
+                            h = plan.huella(w, x + l / 2.0)
+                            if h is None or all(bin(int(h) ^ int(o)).count("1") > RESUMEN_NUEVA_BITS for o in vecinos):
+                                hallado = (s, x, h)
+                        x += 0.5
+                if hallado:
+                    mejor = (clave, p, w, hallado[1], hallado[2])
+    if mejor is None:
+        return None
+    _c, p, w, x, h = mejor
+    p["item"] = w
+    p["ini"] = x
+    p["hash"] = h
+    p.pop("estabilizar", None)                   # lo decide el temblor de la toma nueva (_tiembla)
+    try:
+        p["orden"] = _hora(w, x)
+    except Exception:
+        p.pop("orden", None)
+    return w.get("nombre") or os.path.basename(w.get("ruta") or "")
+
+
 def resumen_sin_pisar(zonas, plan, fps):
     """(8-dic, la persona sobre Horizontal 3 y 4: «sin cortes repetidos de la misma toma») El resumen del principio de
     15/30 es un adelanto y sus planos no gastan usos: VISTO en el plan de la boda del 27-nov, 26 de sus 46 planos
@@ -7932,6 +8029,45 @@ def colocar(mp, secuencia, pool, fps):
     return puestos
 
 
+def _fps_exacto(f):
+    """29,97 / 59,94 / 23,976 -> 30000/1001, 60000/1001, 24000/1001 (lo que usa DaVinci); los demás, tal cual."""
+    f = float(f)
+    for n in (24, 30, 48, 60, 120):
+        if abs(f - n / 1.001) < 0.006:
+            return n / 1.001
+    return f
+
+
+def inicios_trozos(s, offs, vf, vel, fps):
+    """(2015) Cuadro de la toma donde empieza cada trozo (offs: dónde empieza cada uno en cuadros de la línea; el primero
+    0) para que en DaVinci cada trozo siga EXACTO donde acabó el anterior. DaVinci guarda el inicio de un clip en cuadros
+    ENTEROS de la línea, izq = piso(inicio / r) (MEDIDO en el 15 min de prueba: 14 de 14 cortes; redondear cada trozo por
+    su lado dejaba 3 corridos un cuadro), así que hace falta izq_k = izq_0 + offs[k] (se acumula en enteros de la línea):
+    de los cuadros enteros de la toma que caen en ese cuadro de la línea con margen (con 29,97 y con 30000/1001) se toma
+    el más cercano a donde seguiría la toma sin cortar; el primero, si cae en un borde, se corre al medio (menos de un
+    cuadro). 1:1 (r = 1: conformado al 80 % o mismos fps) DaVinci guarda el cuadro de la toma tal cual: inicio + offs."""
+    s = int(s)
+    rs = [float(vf) * float(vel) / float(fps), _fps_exacto(vf) * float(vel) / float(fps)]
+    if min(abs(x - 1.0) for x in rs) < 1e-6:
+        return [s + int(o) for o in offs]
+    ancho = int(math.ceil(max(rs))) + 2
+
+    def cae(m, L, eps):
+        return all(L + eps <= m / x < L + 1 - eps for x in rs)
+
+    def elegir(x, L):
+        for eps in (0.01, 0.0):
+            cands = [m for m in range(int(math.floor(x)) - ancho, int(math.ceil(x)) + ancho + 1)
+                     if m >= 0 and cae(m, L, eps)]
+            if cands:
+                return min(cands, key=lambda m: (abs(m - x), m))
+        return max(0, int(round(x)))
+
+    L0 = int(math.floor(s / rs[1] + 1e-9))
+    s0 = s if cae(s, L0, 0.25) else elegir((L0 + 0.5) * rs[1], L0)
+    return [elegir(s0 + int(o) * rs[1], L0 + int(o)) if o else s0 for o in offs]
+
+
 def _partir_para_estabilizar(p, c, s, base_toma, vf, vel, pista, pos, fps):
     """(2015) Los clips de un plano largo partido en trozos (trozos_estab), o None si va entero: cada trozo empieza en el
     cuadro de la toma donde acaba el anterior y lleva trozo_id (sin transición entre ellos), trozo_tramo (todo lo que se
@@ -7941,16 +8077,20 @@ def _partir_para_estabilizar(p, c, s, base_toma, vf, vel, pista, pos, fps):
         return None
     try:
         r = float(vf) * float(vel) / float(fps)
+        # solo donde se sabe seguir exacto (inicios_trozos): 1:1 o a velocidad real con más cuadros que la línea
+        if not (abs(r - 1.0) < 1e-3 or (abs(float(vel) - 1.0) < 1e-6 and r > 1.0)):
+            return None
         trozos = trozos_estab(p, r, fps)
         if not trozos:
             return None
         tid = "t%d_%d" % (pista, pos)
         tramo = (p["ini_visto"], p["dur_f"] / float(fps) * float(vel))
         qs, g = [], 0
+        inicios = inicios_trozos(s, [t_[0] for t_ in trozos], vf, vel, fps)
         for k, (o, dk, a_vista, se_ve) in enumerate(trozos):
             if k and not a_vista:
                 g += 1
-            sk = s + int(round(o * r))
+            sk = inicios[k]
             q = dict(p, dur_f=dk, ini=float(p.get("ini") or 0.0) + (sk - s) / float(vf),
                      ini_visto=(sk + base_toma) / float(vf), trozo_id=tid, trozo_k=k, trozo_grupo="%s_%d" % (tid, g),
                      trozo_tramo=tramo, trozo_a_vista=a_vista, trozo_se_ve=se_ve)
@@ -7971,9 +8111,15 @@ def _partir_para_estabilizar(p, c, s, base_toma, vf, vel, pista, pos, fps):
         for q, _, _ in qs:
             q["estabilizar"] = bool(vistos[q["trozo_grupo"]])
             q["trozo_en_grupo"] = tam[q["trozo_grupo"]]
+        try:
+            tot = int(float(c.GetClipProperty("Frames") or 0))
+        except Exception:
+            tot = 0
         out = []
         for q, sk, o in qs:
             nk = max(1, int(math.ceil(q["dur_f"] * vf / float(fps) - 1e-6)))
+            if tot and sk + nk > tot:
+                nk = max(1, tot - sk)            # el último no pide cuadros después del final de la toma
             out.append(({"mediaPoolItem": c, "startFrame": sk, "endFrame": sk + nk - 1, "mediaType": 1,
                          "trackIndex": pista, "recordFrame": pos + o}, q))
         return out
@@ -12927,6 +13073,13 @@ def main():
                                                       if n_que else ""))
                 except Exception as ex:
                     aviso("%s: no se pudo revisar el resumen (%s)" % (ver["sufijo"], ex))
+            if ver["seg"] >= 150 and _mejora(2016):  # (2016) la familia reunida sale una vez en 3, 15 y 30 min
+                try:
+                    fam = familia_una_vez(zonas, plan, fps)
+                    if fam:
+                        print("%s: la familia reunida entra una vez (%s)." % (ver["sufijo"], fam[:60]))
+                except Exception as ex:
+                    aviso("%s: no se pudo poner a la familia (%s)" % (ver["sufijo"], ex))
             try:                                 # el FINAL: un solo plano, el mejor, en camara lenta
                 marcas = {(m.get("name") or "").strip().upper(): int(f) for f, m in (tpl.GetMarkers() or {}).items()}
                 antes = FINAL_ANTES_S if ver["seg"] > 60 else 0.5       # en el de 1 minuto cada segundo cuenta
