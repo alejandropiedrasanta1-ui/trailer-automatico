@@ -34,6 +34,8 @@ Item {
     readonly property bool _p31: typeof pulido !== "undefined" && !!pulido.m1031
     readonly property bool _p34: typeof pulido !== "undefined" && !!pulido.m1034
     readonly property bool _p1036: typeof pulido !== "undefined" && !!pulido.m1036
+    property bool contando: false   // (mejora 1035) Python: la sala aún cuenta lo que trae cada carpeta
+    readonly property bool _espera: contando && typeof pulido !== "undefined" && !!pulido.m1035
     property int invitarN: 0        // (mejora 1036) barra_qml.invitar() lo sube al entrar al Inicio
     onInvitarNChanged: if (_p1036 && !_quieto && activa && zonaNombre.invita) { invitaL.restart() }
 
@@ -188,12 +190,25 @@ Item {
                     anchors.verticalCenter: raiz._p34 ? parent.verticalCenter : undefined
                     opacity: raiz._p34 ? Math.max(0, Math.min(1, (hueco.width - filaE.implicitWidth - raiz.tam * 1.3) / Math.max(1, raiz.tam * 1.3))) : 1
                     spacing: raiz.tam * 0.55
-                    Image { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.62; height: width
-                        source: "image://icono/play/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
+                    Item { anchors.verticalCenter: parent.verticalCenter; width: raiz.icono * 0.62; height: width
+                        Image { anchors.fill: parent; visible: !raiz._espera
+                            source: "image://icono/play/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4); smooth: true }
+                        // (15-dic, mejora 1035) mientras la sala cuenta lo que trae cada carpeta: un arco que gira en el
+                        // sitio del play (y el clic no arma). Gira solo a la vista; con «quieto», quieto
+                        Canvas { id: arcoE; anchors.fill: parent; visible: raiz._espera
+                            onPaint: { var c = getContext("2d"); c.reset(); c.lineWidth = Math.max(1.5, width * 0.14)
+                                c.lineCap = "round"; c.strokeStyle = "#0B0D0E"; c.beginPath()
+                                c.arc(width / 2, height / 2, width * 0.36, -Math.PI / 2, Math.PI); c.stroke() }
+                            onWidthChanged: requestPaint()
+                            RotationAnimator on rotation { from: 0; to: 360; duration: 900; loops: Animation.Infinite
+                                running: raiz._espera && raiz.activa && !raiz._quieto && hueco.visible } }
+                    }
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Empezar"); color: "#0B0D0E"
                         font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 1.02); font.weight: Font.DemiBold }
                 }
-                MouseArea { id: zE; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: raiz.empezarClic() }
+                MouseArea { id: zE; anchors.fill: parent; hoverEnabled: true
+                    cursorShape: raiz._espera ? Qt.BusyCursor : Qt.PointingHandCursor
+                    onClicked: if (!raiz._espera) raiz.empezarClic() }
             }
         }
 

@@ -192,6 +192,10 @@ def _dibujar(p, tipo, col, s, grosor=None):
         O(0.5, 0.5, 0.42)
         L((0.5, 0.46), (0.5, 0.71))
         relleno = [(0.5, 0.31, 0.05)]
+    elif tipo == "atencion":                    # (15-dic, mejora 1047) el «info» al revés: «!» en su círculo
+        O(0.5, 0.5, 0.42)
+        L((0.5, 0.29), (0.5, 0.55))
+        relleno = [(0.5, 0.70, 0.05)]
     elif tipo == "chip":
         R(0.24, 0.24, 0.52, 0.52, 0.10)
         for t in (0.37, 0.5, 0.63):
@@ -1588,7 +1592,9 @@ class Sala(QWidget):
     empezar = Signal()                         # (ya no se emite: «Empezar» esta en la barra)
     agregar = Signal()
     quitar = Signal(str)                       # (8-dic, mejora 64) la «×» de una ficha: esa carpeta sale del evento
+    contado = Signal()                         # (15-dic, mejora 1035) terminó (o se rindió) una cuenta
     MAX = 4                                    # fichas a la vista; las demas se cuentan en «+N más»
+    CONTAR_TOPE_S = 15.0                       # (mejora 1035) más que esto contando y «Empezar» ya no espera
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1611,7 +1617,19 @@ class Sala(QWidget):
         self._anim_c = None                    # (mejora 1052) la cuenta que sube: 0 -> 1 en 450 ms
         self._fc = 1.0
         self._subiendo = set()                 # las rutas cuya cuenta esta subiendo
+        self._hilos_c = 0                      # (mejora 1035) cuentas en marcha
+        self._contando_desde = 0.0
         self.reescalar()
+
+    def poner_origen(self, punto):
+        """(15-dic, mejora 1061) Donde se soltó (en coordenadas de la sala): las fichas NUEVAS de la próxima entrada
+        salen de ahí, la más cercana primero (60 ms entre una y otra), en vez de subir todas desde abajo. Vale 10 s."""
+        self._origen = (QPointF(punto), time.time())
+
+    def contando(self):
+        """(15-dic, mejora 1035) ¿Falta alguna cuenta? «Empezar» espera (con su arco) para no armar una carpeta vacía;
+        con un tope de CONTAR_TOPE_S por si una carpeta de red tarda: entonces ya no espera."""
+        return self._hilos_c > 0 and time.time() - self._contando_desde < self.CONTAR_TOPE_S
 
     def _paso_c(self, v):
         self._fc = float(v)
@@ -1666,6 +1684,9 @@ class Sala(QWidget):
                 self.update()
             elif nombres:
                 self._f = 0.0
+                o = getattr(self, "_origen", None)        # (mejora 1061) de donde se soltó, si fue hace poco
+                self._desde = o[0] if (o and time.time() - o[1] < 10.0 and _mejora(1061)) else None
+                self._origen = None
                 self._anim.stop()
                 self._anim.start()
         self.setVisible(bool(nombres))
@@ -1676,6 +1697,9 @@ class Sala(QWidget):
         """Cuanto trae cada carpeta (fotos JPG, videos y dron, como analizar_material.tipo_de_archivo), en un hilo."""
         for r in rutas_c:
             self._cuentas[r] = None
+        self._hilos_c += 1
+        self._contando_desde = time.time()
+        QTimer.singleShot(int(self.CONTAR_TOPE_S * 1000) + 100, self.contado.emit)   # el tope también avisa
 
         def trabajo():
             import analizar_material
@@ -1691,6 +1715,8 @@ class Sala(QWidget):
             return res
 
         def listo(res, error):
+            self._hilos_c = max(0, self._hilos_c - 1)
+            QTimer.singleShot(0, self.contado.emit)          # (mejora 1035) después de poner las cuentas
             if res:
                 self._cuentas.update(res)
                 # (15-dic, mejora 1052) la cuenta SUBE de 0 a lo que trae (450 ms) en vez de saltar desde «…»; solo
@@ -1803,14 +1829,29 @@ class Sala(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         n = len(self._cajas)
+        # (15-dic, mejora 1047) el aviso de «sin videos», ya en la ficha: la carpeta sin nada que sirva queda en ámbar
+        # con su «!», y si NINGUNA trae video (el evento pide al menos uno: motor.MINIMOS) también las de solo fotos,
+        # con «· sin videos» en su cuenta. Color y forma (el «!»), no solo color
+        cs = [self._cuentas.get(r) for r in self._rutas]
+        sin_videos = (_mejora(1047) and bool(cs) and all(c is not None for c in cs)
+                      and sum(c.get("video", 0) + c.get("dron", 0) for c in cs) == 0)
+        desde = getattr(self, "_desde", None) if self._f < 1 else None
+        if desde is not None:                    # (mejora 1061) la más cercana a donde se soltó entra primero
+            cerca = sorted(range(n), key=lambda j: abs(self._cajas[j][0].center().x() - desde.x()))
+            turno = {j: t for t, j in enumerate(cerca)}
         for k, (r0, clase, i) in enumerate(self._cajas):
             # entrada escalonada: cada ficha empieza un poco despues y sube mientras aparece
-            f = max(0.0, min(1.0, self._f * (1 + 0.35 * (n - 1)) - 0.35 * k))
+            kk = turno[k] if desde is not None else k
+            f = max(0.0, min(1.0, self._f * (1 + 0.35 * (n - 1)) - 0.35 * kk))
             f = 1 - (1 - f) ** 3
             if f <= 0:
                 continue
             p.setOpacity(f)
-            r = r0.translated(0, (1 - f) * px(12))
+            if desde is not None:                # sale de ahí (a medio camino) y llega a su sitio
+                d = desde - r0.center()
+                r = r0.translated(d.x() * (1 - f) * 0.55, max(-px(60), min(px(60), d.y())) * (1 - f) * 0.55)
+            else:
+                r = r0.translated(0, (1 - f) * px(12))
             if clase == "mas":
                 if self._apretado:
                     r = r.adjusted(px(3), px(3), -px(3), -px(3))
@@ -1836,19 +1877,28 @@ class Sala(QWidget):
                 continue
             texto, tipo = self._cuenta_texto(self._rutas[i])
             texto = __import__("i18n").traducir(texto)          # (8-dic, mejora 68)
+            c_i = self._cuentas.get(self._rutas[i])
+            ambar = c_i is not None and _mejora(1047) and (not any(c_i.values()) or sin_videos)
+            cola = (" · " + __import__("i18n").traducir("sin videos")) if ambar and any(c_i.values()) else ""
+            texto += cola
             medir_t = texto                                     # (mejora 1052) el tamaño se elige con la cuenta final
             if self._rutas[i] in self._subiendo and self._fc < 1:
-                texto = __import__("i18n").traducir(self._cuenta_texto(self._rutas[i], self._fc)[0])
+                texto = __import__("i18n").traducir(self._cuenta_texto(self._rutas[i], self._fc)[0]) + cola
             icono_t = tipo if tipo in ("foto", "video", "dron") else "carpeta"
             lado = px(28)
-            p.drawPixmap(QPointF(r.left() + px(28), r.top() + px(26)), icono(icono_t, ORO, lado))
+            if ambar:                                           # (mejora 1047) filo ámbar y su «!»
+                p.setPen(QPen(QColor(AMBAR), max(1.0, px(2.4))))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), px(26), px(26))
+                icono_t = "atencion"
+            p.drawPixmap(QPointF(r.left() + px(28), r.top() + px(26)), icono(icono_t, AMBAR if ambar else ORO, lado))
             p.setPen(QColor("#9DA9AD"))
             p.setFont(self._fuente(21, QFont.DemiBold, 2.4))
             fm = QFontMetricsF(p.font())
             nombre = fm.elidedText(self.carpetas[i].upper(), Qt.ElideMiddle, r.width() - px(100))
             p.drawText(QRectF(r.left() + px(70), r.top() + px(22), r.width() - px(90), px(36)),
                        Qt.AlignVCenter | Qt.AlignLeft, nombre)
-            p.setPen(QColor("#F1F5F6"))
+            p.setPen(QColor(AMBAR if ambar else "#F1F5F6"))
             # (8-dic, mejora 69) «18 fotos · 3 vi…»: la cuenta se achica lo justo (hasta 30) antes de cortarse
             for tam in (44, 40, 36, 33, 30):
                 p.setFont(self._fuente(tam, QFont.Light))
@@ -3026,6 +3076,42 @@ class VistaTitulo(QWidget):
 
 
 # ---------------------------------------------------------------------------------------------------------------- (1.7.8)
+def aparecer_en_cascada(widgets, paso_ms=40, ms=220, al_final=None):
+    """(15-dic, mejora 1143) Widgets CHICOS (las pestañas, ~150x40) aparecen uno tras otro con fundido. Cada uno lleva
+    su QGraphicsOpacityEffect solo mientras entra y se le quita al terminar (nada pintando de más). Con «quieto», ya."""
+    from PySide6.QtWidgets import QGraphicsOpacityEffect
+    ws = [w for w in widgets if w.graphicsEffect() is None]
+    if quieto() or not ws:
+        if al_final is not None:
+            al_final()
+        return
+    for w in ws:
+        ef = QGraphicsOpacityEffect(w)
+        ef.setOpacity(0.0)
+        w.setGraphicsEffect(ef)
+
+    def uno(k, w):
+        try:
+            ef = w.graphicsEffect()
+        except RuntimeError:                     # ya borrado
+            return
+        if ef is None:
+            return
+        a = QVariantAnimation(w, startValue=0.0, endValue=1.0, duration=ms,
+                              easingCurve=QEasingCurve(QEasingCurve.OutCubic))
+        a.valueChanged.connect(lambda v: ef.setOpacity(float(v)))
+
+        def fin():
+            if w.graphicsEffect() is ef:
+                w.setGraphicsEffect(None)
+            if k == len(ws) - 1 and al_final is not None:
+                al_final()
+        a.finished.connect(fin)
+        a.start(QVariantAnimation.DeleteWhenStopped)
+    for k, w in enumerate(ws):
+        QTimer.singleShot(paso_ms * k, lambda k=k, w=w: uno(k, w))
+
+
 class BotonLogo(QPushButton):
     """(15-dic, mejora 1042) El logo de arriba como botón que responde: con el ratón encima se aclara (180 ms) y al
     apretarlo se hunde a 0,97; pintado en su rectángulo (el mismo tamaño y QSS que el QPushButton de antes; quieto se

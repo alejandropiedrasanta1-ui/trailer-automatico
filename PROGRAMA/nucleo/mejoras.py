@@ -556,3 +556,15 @@ registrar(2018, "Cada frase de la canción remata arriba", True,
           "momento (nunca deja la misma toma seguida).")
 registrar(2019, "Intro del vertical con fotos verticales", True,
           "en el 9:16 la intro usa fotos verticales; si no alcanzan, cada una entra en vez de la horizontal de su hora.")
+registrar(1035, "«Empezar» espera a la cuenta", True,
+          "mientras la sala cuenta lo que trae cada carpeta, «Empezar» lleva un arco que gira y no arma (tope 15 s).")
+registrar(1047, "Ficha sin material en ámbar", True,
+          "carpeta sin nada que sirva: filo ámbar y «!»; si ninguna trae video, las de fotos dicen «· sin videos».")
+registrar(1061, "Fichas desde donde se soltó", True,
+          "al soltar, las fichas de la sala salen del punto de caída, la más cercana primero.")
+registrar(1139, "El final no visto se repite", True,
+          "si terminó con la ventana minimizada o en otro programa, al volver se repiten una vez el destello y las tarjetas.")
+registrar(1143, "Pestañas vuelven en cascada", True,
+          "al volver del armado, las pestañas aparecen una tras otra (40 ms) y la píldora llega al final.")
+registrar(1019, "Cerrar con fundido", True,
+          "sin trabajo, la ventana se funde en 140 ms antes del cierre de siempre (no con la página del armado a la vista).")

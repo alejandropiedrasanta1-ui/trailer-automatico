@@ -2062,6 +2062,7 @@ def app():
             self.sala.empezar.connect(lambda: self._play())
             self.sala.agregar.connect(self._agregar_carpeta)      # (1.9.32) la ficha «+»: sumar otra carpeta
             self.sala.quitar.connect(self._quitar_carpeta)        # (8-dic, mejora 64) la «×» de cada ficha
+            self.sala.contado.connect(self._empezar_espera_cuenta)   # (15-dic, mejora 1035)
             self.sala.hide()
             v.addWidget(self.sala)
             v.addSpacing(4)
@@ -2217,6 +2218,19 @@ def app():
             self._pintar_evento()
             return w
 
+        def _empezar_espera_cuenta(self):
+            """(15-dic, mejora 1035) Mientras la sala cuenta lo que trae cada carpeta, «Empezar» lleva su arco y no arma
+            (así no se arma una carpeta vacía y se ve por qué no responde todavía)."""
+            b = getattr(self, "barra_qml", None)
+            if b is not None:
+                b.poner_contando(bool(_mejora(1035) and hasattr(self, "sala") and self.sala.contando()))
+
+        def _empezar_barra(self):
+            """«Empezar» de la barra: con la cuenta a medias (mejora 1035), espera."""
+            if _mejora(1035) and hasattr(self, "sala") and self.sala.contando():
+                return
+            self._play()
+
         def _barra_a_qml(self):
             """(1.7, la persona: «quédate con QML / Qt Quick por partes; es más rápido») la barra del Inicio pasa a
             la de QML (barra_qml.py, la pinta la tarjeta grafica). Va despues de abrir: crearla y su primer cuadro
@@ -2234,12 +2248,13 @@ def app():
                 # (1.8.5) Plantillas elige las de la pagina Plantillas (antes abria los proyectos de DaVinci, que
                 # siguen en «Editar en DaVinci» / «Renderizar lo editado»)
                 self.barra_qml = barra_qml.BarraQML(self.dock, self._editar_nombre, self._plantillas_barra, self._trailer,
-                                                    lambda: self._play())
+                                                    self._empezar_barra)
                 self._refrescar_barra()
                 # (5-dic, la persona: «falta el botón de empezar») la barra nace 0,7 s después de abrir: «Empezar» se
                 # decidía antes (_sub_material) y quedaba apagado hasta que cambiara el material
                 self.barra_qml.poner_empezar(bool(self._en_espera and self.trabajo is None
                                                   and getattr(self, "copia", None) is None and self._carpetas))
+                self._empezar_espera_cuenta()
                 f1 = self._f1_barra
                 for b in (self.b_nombre, self.b_plantillas, self.b_trailer):
                     f1.removeWidget(b)
@@ -6091,6 +6106,7 @@ def app():
                 self.sala.poner(self._carpetas if espera else [])
             if getattr(self, "barra_qml", None) is not None:      # (1.9.32) «Empezar» va en la barra
                 self.barra_qml.poner_empezar(bool(espera and self._carpetas))
+                self._empezar_espera_cuenta()
             self._titulo_espera(espera)
             if self.trabajo is not None or self.flujo is not None:
                 return
@@ -6412,6 +6428,11 @@ def app():
             archivos = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
             if archivos:
                 e.acceptProposedAction()
+                if _mejora(1061) and hasattr(self, "sala"):   # (15-dic) las fichas nuevas salen de donde cayó
+                    try:
+                        self.sala.poner_origen(self.sala.mapFrom(self, e.position().toPoint()))
+                    except Exception:
+                        pass
                 self._recibir(archivos)
 
         def _recibir(self, archivos, tipo=None):
@@ -7615,7 +7636,10 @@ def app():
             self.hueco_boton.setVisible(not si)
             self.titulo.setVisible(not si)
             if getattr(self, "nav", None) is not None:   # (5-dic) armando, sin el menú: la página de armado es todo
+                vuelve = not si and self.nav.isHidden()
                 self.nav.setVisible(not si)
+                if vuelve and _mejora(1143):
+                    self._pestanas_en_cascada()
             if hasattr(self, "cielo"):                # (1.9.33) trabajando, el mosaico de atras se queda QUIETO
                 self.cielo.trabajando(si)
                 # (5-dic, propuesta 4 «Mosaico que se ordena») armando, el fondo es el negro con luz carbón: las fotos
@@ -7636,6 +7660,18 @@ def app():
                 self._v_inicio.setStretchFactor(self._fila_p, 1 if si else 0)
             except Exception:
                 pass
+
+        def _pestanas_en_cascada(self):
+            """(15-dic, mejora 1143) Al volver del armado, las pestañas reaparecen una tras otra (40 ms, fundido de
+            220 ms) y la píldora llega al final a la suya; antes volvían todas de golpe."""
+            vis = [self.tabs[t] for t in self.ORDEN_VISTA if t in self.tabs and not self.tabs[t].isHidden()]
+            g = getattr(self, "gota_tabs", None)
+            if piezas.quieto() or not vis:
+                return
+            if g is not None:
+                g._anim_alfa.stop()
+                g._poner_alfa(0.0)
+            piezas.aparecer_en_cascada(vis, 40, 220, al_final=(lambda: g._fundir(1.0)) if g is not None else None)
 
         def _miniatura_de(self, archivo, en_orden=False, t=None):
             """(3-dic, la persona: «colocas maquillando a la novia y simplemente está parada»: la escena de la IA ponía la
@@ -8851,6 +8887,18 @@ def app():
                 self._oye_pantalla = True
                 h.screenChanged.connect(self._cambio_pantalla)
 
+        def changeEvent(self, e):
+            super().changeEvent(e)
+            # (15-dic, mejora 1139) volvió a la ventana con un final que no se vio: se repite (ya restaurada y pintando)
+            if (e.type() == QEvent.ActivationChange and getattr(self, "_final_sin_ver", False) and self.isActiveWindow()
+                    and not self.isMinimized()):
+                self._final_sin_ver = False
+                QTimer.singleShot(350, self._repetir_final)
+
+        def _repetir_final(self):
+            if getattr(self, "_final_fijo", False) and self.trabajo is None and self.trabajo_qml is not None:
+                self.trabajo_qml.repetir_final()
+
         def _cambio_pantalla(self, pantalla):
             """(1.9.12) La ventana paso a otro monitor (otro tamaño u otra escala de Windows): si no cabe en el nuevo
             se encoge y se mete dentro, y todo se vuelve a medir y a dibujar con la nitidez de esa pantalla (iconos y
@@ -9146,6 +9194,9 @@ def app():
                 self.trabajo_qml.poner_progreso(1.0)
                 self.trabajo_qml.poner_final("ok" if bien else "aviso",
                                              "" if bien else "%d de %d videos salieron" % (len(ok), len(videos)))
+                # (15-dic, mejora 1139) terminó sin que nadie lo viera (minimizada o en otro programa): al volver a la
+                # ventana, el final se repite una vez (changeEvent → _repetir_final)
+                self._final_sin_ver = _mejora(1139) and (self.isMinimized() or not self.isActiveWindow())
 
             def cerrar():
                 self.escena.terminar(bien, "ok" if bien else "aviso")
@@ -9655,6 +9706,20 @@ def app():
                 self._escondida_al_cerrar = True
                 self.hide()
                 e.ignore()
+                return
+            # (15-dic, mejora 1019) sin trabajo, cerrar se siente instantáneo y suave: la ventana se funde en 140 ms
+            # (setWindowOpacity: lo compone Windows/Mac, no es un efecto de Qt) y luego sigue el cierre de siempre
+            # (esconder y apagar lo de atrás). No con la página del armado a la vista (va en su propia ventana nativa)
+            if (_mejora(1019) and self.trabajo is None and not getattr(self, "_fundida_al_cerrar", False)
+                    and self.isVisible() and not self.isMinimized() and not piezas.quieto()
+                    and not self.panel_trabajo.isVisible()):
+                self._fundida_al_cerrar = True
+                e.ignore()
+                a = QVariantAnimation(self, startValue=1.0, endValue=0.0, duration=140,
+                                      easingCurve=QEasingCurve(QEasingCurve.InCubic))
+                a.valueChanged.connect(lambda v: self.setWindowOpacity(float(v)))
+                a.finished.connect(self.close)
+                a.start(QVariantAnimation.DeleteWhenStopped)
                 return
             try:
                 self._guardar()

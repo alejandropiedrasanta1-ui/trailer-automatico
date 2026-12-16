@@ -53,6 +53,11 @@ Item {
     property string final: ""         // "" trabajando · "ok" · "aviso" · "error"
     property string finalTexto: ""
     signal cancelarClic()
+    // (15-dic, mejora 1139) el final terminó sin que nadie lo viera (ventana minimizada o en otro programa): al
+    // volver, Python sube repetirN y el destello, la luz del cuadro y las tarjetas en cascada se repiten UNA vez
+    property int repetirN: 0
+    signal repetirFinal()
+    onRepetirNChanged: if (repetirN > 0 && typeof pulido !== "undefined" && !!pulido.m1139 && (final === "ok" || final === "aviso")) repetirFinal()
     signal abrirArchivo(string ruta)  // la hoja REVISAR: la abre Python con el visor de fotos
     signal abrirVideo(string etq)     // doble clic en la tarjeta de un video listo o armado
     signal volverClic()
@@ -2684,6 +2689,7 @@ Item {
                         Connections {
                             target: raiz
                             function onFinalChanged() { if ((raiz.final === "ok" || raiz.final === "aviso") && raiz.vivo) fiestaFinal.restart() }
+                            function onRepetirFinal() { if (raiz.vivo) fiestaFinal.restart() }      // (mejora 1139)
                         }
                         SequentialAnimation {
                             id: fiestaFinal
@@ -3169,6 +3175,7 @@ Item {
             function onFinalChanged() {
                 if ((raiz.final === "ok" || raiz.final === "aviso") && tv.listo) tv.celebrar(450 + 150 * tv.orden)
             }
+            function onRepetirFinal() { if (tv.listo) tv.celebrar(450 + 150 * tv.orden) }      // (mejora 1139)
         }
         // (9-dic, propuestas 82 y 83) el estado cruza al cambiar y «salió HH:MM» entra deslizando
         property real cambioE: 1

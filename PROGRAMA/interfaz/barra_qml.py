@@ -36,8 +36,9 @@ def _mejora(n):
 # Segunda tanda: «m2202» (ayuda en dos líneas) y «m2203» (iconos sin repetir) en Ajustes, «m2204» (BarraInicio sin
 # re-acomodar la fila mientras se abre «Empezar»), «m2205» (Tráilers sin plantillas: la pantalla de subir)
 # Tercera tanda: «m1036» (el lápiz invita una vez), «m1105» (el icono de una ficha hace su gesto al encenderla),
-# «m1156» (zonas de clic de 24 px como mínimo)
-PULIDO_QML = (1031, 1034, 1036, 1088, 1102, 1105, 1113, 1156, 2202, 2203, 2204, 2205)
+# «m1156» (zonas de clic de 24 px como mínimo). Cuarta: «m1035» («Empezar» espera a la cuenta), «m1139» (el final
+# se repite si terminó sin que nadie lo viera)
+PULIDO_QML = (1031, 1034, 1035, 1036, 1088, 1102, 1105, 1113, 1139, 1156, 2202, 2203, 2204, 2205)
 
 
 def pulido():
@@ -242,6 +243,14 @@ class BarraQML:
     def poner_nombre(self, texto, ayuda=""):
         self.raiz.setProperty("nombre", texto)
         self.widget.setToolTip(ayuda)
+
+    def poner_contando(self, si):
+        """(15-dic, mejora 1035) La sala aún cuenta lo que trae: «Empezar» lleva un arco en vez del play y no arma."""
+        try:
+            if bool(self.raiz.property("contando")) != bool(si):
+                self.raiz.setProperty("contando", bool(si))
+        except Exception:
+            pass
 
     def invitar(self):
         """(15-dic, mejora 1036) Al entrar al Inicio con «Pon el nombre»: el lápiz gira 8° y vuelve, UNA vez."""
@@ -513,6 +522,10 @@ class TrabajoQML:
         """«ok», «aviso», «error» o "" (trabajando)."""
         self.raiz.setProperty("finalTexto", texto or "")
         self.raiz.setProperty("final", estado or "")
+
+    def repetir_final(self):
+        """(15-dic, mejora 1139) El final terminó sin verse: se repite una vez (destello y tarjetas en cascada)."""
+        self.raiz.setProperty("repetirN", int(self.raiz.property("repetirN") or 0) + 1)
 
     def pagina(self, si):
         """Trabajando, la pieza ocupa toda la pagina (crece con ella); si no, su alto de siempre."""
