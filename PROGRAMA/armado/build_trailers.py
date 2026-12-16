@@ -5672,9 +5672,11 @@ def zonas_seguidas(largos, intro_f, total_f):
 
 
 def seccion_musica(ver):
-    """(3-dic) (cuadro, papel) desde donde la música es la del final (fiesta o épica), o None."""
+    """(3-dic) (cuadro, papel) desde donde la música es la del final (fiesta o épica), o None.
+    (mejora 2021) Con el cierre de la boda: (cuadro, papel, cuadro del cierre) -> musica_propia._cierre_suave."""
     if ver.get("fiesta_f") and ver.get("fiesta_modo"):
-        return (int(ver["fiesta_f"]), MUSICA_FINAL.get(ver["fiesta_modo"], "fiesta"))
+        base = (int(ver["fiesta_f"]), MUSICA_FINAL.get(ver["fiesta_modo"], "fiesta"))
+        return base + (int(ver["cierre_f"]),) if ver.get("cierre_f") else base
     return None
 
 
@@ -5845,6 +5847,7 @@ def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None):
             ts = [t for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or []) if str(k).lower() in TIERNO_CLAVES]
             ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 1
                    and set(x[1] or []) & TIERNO_ETIQUETAS]
+            ts += _tierno_xclip(v)
         else:
             ts = [t for t, q in _acciones(v) if q in ACCION_BAILE]
             ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 1
@@ -5876,6 +5879,16 @@ FIESTA_LARGA_S = 600.0        # 10 min (del 20 al 30); en el de 15 min, como muc
 FIESTA_CORTA_S = 300.0        # 5 min (del 25 al 30); en el de 15 min, como mucho un sexto
 TIERNO_CLAVES = ("beso", "abrazo")
 TIERNO_ETIQUETAS = {"beso", "risas", "lagrimas"}
+TIERNO_ACCIONES = ("beso", "abrazo")   # (mejora 2023) lo que X-CLIP ve como tierno («a couple kissing», «two people hugging»)
+
+
+def _tierno_xclip(v):
+    """(mejora 2023, 16-dic) Segundos de la toma donde X-CLIP ve un beso o un abrazo seguro (_acciones: desde
+    ACCION_SEGURA). Antes solo contaban las claves de ia_tomas y las etiquetas de la IA: en la boda 5-dic, 0 s de
+    ternura en toda la fiesta."""
+    if not _mejora(2023):
+        return []
+    return [t for t, q in _acciones(v) if q in TIERNO_ACCIONES]
 MUSICA_FINAL = {"baile": "fiesta", "tierno": "epica"}     # papel de la musica del final (musica_propia)
 
 
@@ -5930,6 +5943,8 @@ def _es_tierno(p):
     if any(a - 1.0 <= t <= b + 1.0 and str(k).lower() in TIERNO_CLAVES
            for t, k, *_ in ((it.get("ia_tomas") or {}).get("clave") or [])):
         return True
+    if any(a - 1.0 <= t <= b + 1.0 for t in _tierno_xclip(it)):     # (mejora 2023) X-CLIP: beso o abrazo
+        return True
     return any(len(x) > 1 and a - 1.0 <= x[0] <= b + 1.0 and set(x[1] or []) & TIERNO_ETIQUETAS
                for x in ((it.get("ia") or {}).get("instantes") or []))
 
@@ -5944,6 +5959,7 @@ def tierno_visto_s(plan):
             continue
         ts = [t for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or []) if str(k).lower() in TIERNO_CLAVES]
         ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 1 and set(x[1] or []) & TIERNO_ETIQUETAS]
+        ts += _tierno_xclip(v)
         total += 3 * len({int(float(t) // 3) for t in ts})
     return float(total)
 
@@ -5975,10 +5991,58 @@ def pelicula_final(plan, total_f, fps):
     return modo, total_f - int(largo * fps)
 
 
-def fiesta_final(piezas, z0, fiesta_f, fps, plan, modo):
+CIERRE_BODA_S = 45.0          # (mejora 2021) lo que dura el cierre de la boda en 15/30: tierno y con una romántica
+CIERRE_BAILE_MIN_S = 60.0     # el baile con el mix suena al menos esto antes del cierre (si no, no hay cierre)
+
+
+def _cierre_tierno(out, z0, fiesta_f, fps, plan, ya):
+    """(mejora 2021, 16-dic; una pareja: «la selección musical al final del video no tiene ninguna relación con el estilo
+    de nuestra boda y da la impresión de haber sido editado a la carrera») Los últimos CIERRE_BODA_S del 15/30 de una
+    boda con final de baile: desde el corte más cercano (que no parta un momento en vivo) los planos de baile se cambian
+    por besos, abrazos y risas (_tramo_de «tierno»; la toma final y el héroe quedan) y ahí la música pasa del mix a una
+    romántica del estilo que acaba en su final natural (musica_propia._cierre_suave). Devuelve el cuadro del corte o
+    None."""
+    fin_v = z0 + sum(p["dur_f"] for p in out)
+    meta = fin_v - int(CIERRE_BODA_S * fps)
+    if meta - fiesta_f < CIERRE_BAILE_MIN_S * fps:
+        return None
+    pos, mejor = z0, None
+    for k, p in enumerate(out[:-1]):
+        pos += p["dur_f"]
+        if p.get("en_vivo") or out[k + 1].get("en_vivo"):
+            continue
+        if mejor is None or abs(pos - meta) < abs(mejor[1] - meta):
+            mejor = (k, pos)
+    if mejor is None or abs(mejor[1] - meta) > 8 * fps:
+        return None
+    k0, c = mejor
+    cambiadas = 0
+    for k in range(k0 + 1, len(out)):
+        p = out[k]
+        if p.get("final") or p.get("heroe") or p.get("en_vivo") or p.get("dron_clave") or _es_tierno(p):
+            continue
+        q = _tramo_de(plan, "tierno", p["dur_f"], ya)
+        if q is not None:
+            ya.add(q["item"]["ruta"])
+            out[k] = q
+            cambiadas += 1
+    n_t = sum(1 for p in out[k0 + 1:] if _es_tierno(p))
+    print("Cierre de la boda: desde el %s, una romántica del estilo hasta el final (no el mix) y %d de %d planos con "
+          "besos, abrazos o risas (%d cambiados)." % (_min_seg(c / float(fps)), n_t, len(out) - k0 - 1, cambiadas))
+    return c
+
+
+def fiesta_final(piezas, z0, fiesta_f, fps, plan, modo, info=None):
     """(3-dic) La FIESTA de 15/30: desde fiesta_f solo lo del final (baile, o besos/abrazos/risas): lo que no lo es se
     cambia por un tramo que sí (_tramo_de) y lo que no se pudo cambiar va antes de ese punto; la foto final y el héroe
     quedan al final. Un corte cae en fiesta_f si no parte un momento en vivo."""
+    if piezas and fiesta_f <= z0 and info is not None and modo == "baile" and TIPO_EVENTO == "boda" and _mejora(2021):
+        try:                                     # (mejora 2021) toda la FIESTA es ya el final: el cierre igual
+            piezas = list(piezas)
+            info["cierre_f"] = _cierre_tierno(piezas, z0, z0, fps, plan,
+                                              {p["item"]["ruta"] for p in piezas if p.get("item")})
+        except Exception as ex:
+            print("Cierre de la boda: no se pudo (%s)" % ex)
     if not piezas or fiesta_f <= z0:
         return piezas
     es = _es_loca if modo == "baile" else _es_tierno
@@ -6027,6 +6091,11 @@ def fiesta_final(piezas, z0, fiesta_f, fps, plan, modo):
             mejor = (k, pos)
     if mejor is not None and mejor[1] != fiesta_f and abs(mejor[1] - fiesta_f) < 3 * fps:
         _mover_corte(out, mejor[0], fiesta_f - mejor[1], fps)
+    if info is not None and modo == "baile" and TIPO_EVENTO == "boda" and _mejora(2021):
+        try:
+            info["cierre_f"] = _cierre_tierno(out, z0, fiesta_f, fps, plan, ya)
+        except Exception as ex:
+            print("Cierre de la boda: no se pudo (%s)" % ex)
     n_si = sum(p["dur_f"] for p in out if es(p))
     print("Final de la fiesta (%s): %d planos cambiados; %s de %s se ven %s." % (
         modo, cambiadas, _min_seg(n_si / float(fps)), _min_seg((z0 + sum(p["dur_f"] for p in out) - fiesta_f) / float(fps)),
@@ -13107,7 +13176,8 @@ def main():
                     piezas = vals_y_fiesta_loca(piezas, z0, loca_f, fps, plan, final_f, z1)
                 if nombre == "FIESTA" and ver.get("fiesta_f"):     # (3-dic) 15/30: el final de baile o tierno
                     try:
-                        piezas = fiesta_final(piezas, z0, ver["fiesta_f"], fps, plan, ver["fiesta_modo"])
+                        ver.pop("cierre_f", None)
+                        piezas = fiesta_final(piezas, z0, ver["fiesta_f"], fps, plan, ver["fiesta_modo"], info=ver)
                     except Exception as ex:
                         aviso("%s: no se pudo armar el final de la fiesta (%s)" % (ver["sufijo"], ex))
                 try:                                 # (7-dic) dos tomas que se ven como el mismo plano, no seguidas

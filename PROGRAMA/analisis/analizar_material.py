@@ -3226,11 +3226,53 @@ def _marca_una_vez(texto):
     return _MARCA_DOBLE.sub(r"\1", texto)
 
 
+SIN_SONIDO_DB = -90.0         # (mejora 2022) _db_audio da -120 dB con las muestras en cero: la pista está, pero vacía
+SIN_SONIDO_PARTE = 0.9        # parte de los videos de una cámara sin sonido desde la que se avisa
+SIN_SONIDO_MIN = 3            # videos de la cámara para avisar
+
+
+def _sin_sonido(i):
+    """(mejora 2022) El video no trae sonido: sin pista de audio, o con la pista en silencio digital todo el rato."""
+    a = [x for x in (i.get("audio") or []) if isinstance(x, (int, float))]
+    if a:
+        return max(a) <= SIN_SONIDO_DB
+    return i.get("audio_canales") in (0, None) and not i.get("audio_pista")
+
+
+def _avisos_sin_sonido(items):
+    """(mejora 2022, 16-dic; una pareja pidió los votos y su entrada «con el audio original» y las 97 tomas de la boda
+    5-dic traían la pista vacía: -91 dB medido con ffmpeg) La cámara que grabó SIN sonido se dice al analizar, no al
+    entregar: los votos, los discursos y lo en vivo necesitan el audio de otro aparato (grabadora, solapa, celular, DJ),
+    y el video largo irá solo con música. Lo medido ya está en el análisis (audio por medio segundo): no se mide nada."""
+    if not _mejora(2022):
+        return []
+    vids = [i for i in items if i.get("tipo") == "video" and not i.get("descartar") and float(i.get("dur") or 0) >= 2]
+    if len(vids) < SIN_SONIDO_MIN:
+        return []
+    mudos = [i for i in vids if _sin_sonido(i)]
+    if len(mudos) == len(vids):
+        return ["NINGÚN video trae sonido (%d de %d con la pista vacía o sin pista): la cámara grabó sin audio. Los "
+                "votos, los discursos y lo en vivo no se van a oír; el video largo irá solo con música. Si se grabó el "
+                "sonido con otro aparato (grabadora, micrófono de solapa, celular o el DJ), agrégalo al material."
+                % (len(mudos), len(vids))]
+    avisos = []
+    for k, g in _grupos(vids).items():
+        m = [i for i in g if _sin_sonido(i)]
+        if len(g) >= SIN_SONIDO_MIN and len(m) >= SIN_SONIDO_PARTE * len(g):
+            avisos.append("%s: %d de %d videos sin sonido (la pista vacía o sin pista): esa cámara grabó sin audio; "
+                          "lo que se habla en ellos no se va a oír." % (k, len(m), len(g)))
+    return avisos
+
+
 def _avisos_del_sonido(items):
     """(15-dic, mejora 883) Los videos con el sonido de un solo lado o en contrafase (lo midió _dos_canales: solo
     material nuevo): en DaVinci se oyen de un lado, o se anulan al pasarlos a mono."""
+    try:
+        sin = _avisos_sin_sonido(items)
+    except Exception:
+        sin = []
     if not _mejora(1883):
-        return []
+        return sin
     un_lado = [i for i in items if i.get("audio_un_lado") and not i.get("descartar")]
     contra = [i for i in items if i.get("audio_contrafase") and not i.get("descartar")]
     avisos = []
@@ -3244,7 +3286,7 @@ def _avisos_del_sonido(items):
         avisos.append("%d video%s con un canal en contrafase (al pasarlo a mono el sonido se anula): %s%s" % (
             len(contra), "s" if len(contra) > 1 else "", ", ".join(i["nombre"] for i in contra[:4]),
             "…" if len(contra) > 4 else ""))
-    return avisos
+    return sin + avisos
 
 
 def clasificar(items, base, log=print):
@@ -3501,6 +3543,9 @@ def clasificar(items, base, log=print):
     except Exception as ex:
         log("Aviso: no se pudieron buscar las Live Photos (%s)" % ex)
     avisos = [_marca_una_vez(a) for a in avisos]           # (15-dic) «Canon Canon EOS» -> «Canon EOS» en los avisos
+    # (mejora 2022) la cámara sin sonido va PRIMERO: la pantalla de Material enseña solo los 6 primeros avisos
+    avisos = [a for a in avisos if "sin sonido" in a or a.startswith("NINGÚN video trae sonido")] + \
+             [a for a in avisos if not ("sin sonido" in a or a.startswith("NINGÚN video trae sonido"))]
     cfg["_avisos"], cfg["_camaras"] = avisos, _resumen_camaras(items)
     for a in avisos:
         log("Aviso: " + a)

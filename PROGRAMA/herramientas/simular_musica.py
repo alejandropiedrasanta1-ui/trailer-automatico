@@ -2,7 +2,7 @@
 una línea de mentira (sin DaVinci; como DaVinci, lo que se pisa en una misma pista se BORRA y se avisa con «!!»), la pasa a
 audio con ffmpeg (los mismos cortes, cruces y fundidos) y mide el hueco de volumen (0,5 s) en cada cambio de canción.
     TRAILER_DATOS=%LOCALAPPDATA%/TrailerAutomatico python PROGRAMA/herramientas/simular_musica.py salida.mp3 [fiesta_min]
-Otra línea: LINEA=linea.json ([[pista, [[nombre, ini_s, fin_s], ...]], ...]) LARGO=<s> TIPO=xv|boda, fiesta_min 0.
+El cierre de la boda (mejora 2021): CIERRE=<s>. Otra línea: LINEA=linea.json ([[pista, [[nombre, ini_s, fin_s], ...]], ...]) LARGO=<s> TIPO=xv|boda, fiesta_min 0.
 La plantilla de 3 min (molde): MUSICA INTRO 0-14,7; MUSICA 1 «Kollen - Forza» 14-56 y 115-180; MUSICA 2 (cruce)
 «Yo te extrañaré» 54-117."""
 import os, sys, json, subprocess
@@ -81,7 +81,8 @@ tl = TL(json.loads(open(os.environ["LINEA"], encoding="utf-8").read())) if os.en
          ("MUSICA 2", [("02 ROMANTICA A.mp3", 300, 900), ("03 FIESTA A.mp3", 1400, 1800)]),
          ("MUSICA 3", [])])
 n = mp_.aplicar(tl, MP(tl), Carpeta(), F, os.environ.get("TIPO", "boda"), print, None,
-                (int(fiesta_min * 60 * F), "fiesta") if fiesta_min > 0 else None)
+                ((int(fiesta_min * 60 * F), "fiesta") + ((int(float(os.environ["CIERRE"]) * F),) if os.environ.get("CIERRE")
+                                                          else ())) if fiesta_min > 0 else None)   # (mejora 2021) CIERRE=<s>
 puestos = sorted([(x.a, i, x) for i, xs in tl.items.items() for x in xs if x.ruta], key=lambda t: t[0])
 print("canciones puestas:", len(puestos))
 for a, i, x in puestos:

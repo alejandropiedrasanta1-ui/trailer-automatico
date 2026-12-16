@@ -578,3 +578,17 @@ registrar(1157, "No salió con su «×»", True,
 registrar(2020, "Intro con el mismo revelado", True,
           "las 8 fotos de la intro con luz y saturación parecidas: la que se aleja de las demás (saturación > 0,08 o luz > 0,10 de "
           "la mediana) pasa a la parecida más cercana en hora, de la misma forma (no toca el color).")
+registrar(2021, "Boda: el video largo cierra con su música", True,
+          "en 15/30 de una boda con final de baile, los últimos 45 s dejan el mix de la fiesta: una romántica del estilo "
+          "(de piano si la hay) entra cruzándose 4 s y acaba en su final natural con el fundido a negro, sobre besos, "
+          "abrazos y risas (una pareja: «la música del final no tiene relación con el estilo de nuestra boda»).")
+registrar(2022, "Avisar si la cámara grabó sin sonido", True,
+          "al analizar, si ningún video trae sonido (o una cámara casi ninguno: pista vacía o sin pista) se avisa primero "
+          "en Material: los votos, discursos y lo en vivo necesitan el audio de otro aparato (boda 5-dic: 95 de 95).")
+registrar(2023, "Lo tierno también con X-CLIP", True,
+          "besos y abrazos que X-CLIP ve seguros («a couple kissing», «two people hugging», desde 0,45) cuentan como "
+          "ternura: el final tierno y el cierre de la boda los encuentran (antes solo las claves y etiquetas de la IA).")
+registrar(2107, "Render siempre con «H.265 Master»", True,
+          "todo video sale con el preajuste «H.265 Master» de DaVinci (la persona: «SIEMPRE USA ESTE»), a 1920x1080 "
+          "o 3840x2160 con «Entregar en 4K» y el vertical a su tamaño; si DaVinci no lo tiene, el de antes "
+          "(TRAILER AUTOMATICO 1080p/4K).")

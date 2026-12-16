@@ -566,6 +566,8 @@ def plan(tl, fps, tipo=None, fin_f=None, seccion=None):
     todos = _unir_cortos(todos, tl, fps)
     if seccion:
         todos = _partir_en(todos, st + int(seccion[0]), seccion[1], fps)
+        if len(seccion) > 2 and seccion[2]:      # (mejora 2021) la boda cierra con una romántica de su estilo
+            todos = _cierre_suave(todos, st + int(seccion[2]), fps)
     out = []
     ultimo_fin = max([g["fin"] for g in todos if "INTRO" not in g["nombre_pista"]] or [0])
     for g in sorted(todos, key=lambda g: g["ini"]):        # en el orden en que suenan: no repite la misma seguida
@@ -588,7 +590,8 @@ def plan(tl, fps, tipo=None, fin_f=None, seccion=None):
             lista = [r for r in lista if "PIANO" in os.path.basename(r).upper()] or lista
         if g.get("mezcla"):                      # (3-dic) el mix de la persona, de corrido, hasta el final
             ent = medidas(g["mezcla"])[0]
-            trozos = [{"ini": 0, "dur": dur, "ruta": g["mezcla"], "desde_s": ent, "natural": False, "final": True}]
+            trozos = [{"ini": 0, "dur": dur, "ruta": g["mezcla"], "desde_s": ent, "natural": False,
+                       "final": not g.get("antes_del_cierre")}]
         else:
             trozos = _llenar(papel, lista, dur, fps, turno, final) if lista else []
         if trozos:
@@ -643,6 +646,40 @@ def _partir_en(todos, corte, papel, fps):
         out.append({"pista": pista, "nombre_pista": base["nombre_pista"], "nombre": os.path.basename(mezcla),
                     "ini": ini, "fin": fin, "papel": "fiesta", "mezcla": mezcla, "nueva": True,
                     "borrar": borrar_tarde or None, "entra_f": cruce if libres else int(fps)})
+    return out
+
+
+def _cierre_suave(todos, c, fps):
+    """(mejora 2021, 16-dic; una pareja: «la selección musical al final del video no tiene ninguna relación con el estilo
+    de nuestra boda y da la impresión de haber sido editado a la carrera») En la boda, el video largo NO acaba con el mix
+    de la fiesta: desde `c` (cuadro de la línea, en un corte: build_trailers.fiesta_final lo deja en ver["cierre_f"])
+    suena una romántica del estilo (de piano si la hay), que entra cruzándose CRUCE_S con lo que sonaba (en otra pista
+    libre) y acaba en su final NATURAL con el fundido a negro (plan: es la última, _llenar final=True). Lo que sonaba
+    se apaga en el cruce; la música de plantilla de después se borra."""
+    cruce = int(CRUCE_S * fps)
+    fin = max([g["fin"] for g in todos if "INTRO" not in g["nombre_pista"]] or [0])
+    if not c or fin - c < 2 * MIN_S * fps:
+        return todos
+    out, borrar, base, desde = [], [], None, c
+    for g in todos:
+        if "INTRO" in g["nombre_pista"] or g["fin"] <= c + MIN_S * fps:
+            out.append(g)
+            continue
+        base = base or g
+        if g["ini"] >= c - MIN_S * fps:               # todo después del cierre se quita (lo de plantilla, se borra)
+            desde = min(desde, g["ini"])              # la que empezaba un poco antes: el cierre entra ahí (sin hueco)
+            if not (g.get("mezcla") or g.get("nueva")):
+                borrar += g.get("borrar") or [(g["pista"], g["nombre"], g["ini"], g["fin"])]
+            elif g.get("borrar"):
+                borrar += g["borrar"]
+            continue
+        # cruza el cierre: suena hasta c + el cruce y se apaga en él (la de plantilla se borra entera: «cortada»)
+        out.append(dict(g, fin=c + cruce, cortada=True, sale_f=cruce, antes_del_cierre=True))
+    if base is None:
+        return todos
+    out.append({"pista": base["pista"], "nombre_pista": base["nombre_pista"], "nombre": "", "ini": desde, "fin": fin,
+                "papel": "romantica", "piano": True, "nueva": True, "entra_f": cruce, "borrar": borrar or None,
+                "cierre": True})
     return out
 
 
