@@ -681,6 +681,47 @@ def velocidad(item, defecto=1.0):
         return defecto
 
 
+def fps_toma(item):
+    """(mejora 1499) Cuadros por segundo de la toma segun DaVinci (propiedad FPS del clip del media pool), o None."""
+    try:
+        mp = item.GetMediaPoolItem()
+        v = float(str(mp.GetClipProperty("FPS") or "").split()[0].replace(",", "."))
+        return v if 5.0 <= v <= 240.0 else None
+    except Exception:
+        return None
+
+
+def paso_comp(item, fps_linea, vel):
+    """(mejora 1499) -> (segundos de la toma por cuadro del comp, cuadros del comp que cubre el clip).
+    MEDIDO el 16-dic en DaVinci («PRUEBA TROZOS Y TEXTOS»): el comp de Fusion de un clip va en cuadros de la TOMA, no
+    de la linea (un trozo de 458 cuadros al 100 % de una toma de 29,97 en una linea de 24: comp 0-570). Al 80 % es lo
+    mismo cuadro a cuadro; a velocidad real cada cuadro del comp es 1/29,97 s y hay 1,25 veces mas: con vel / fps de la
+    linea la correccion caia en otro cuadro y se acababa al 80 % del clip (el fondo temblaba +150 % en vez de -75 %)."""
+    dur = int(item.GetDuration() or 0)
+    ft = None
+    try:
+        import mejoras
+        if mejoras.activa(1499):
+            ft = fps_toma(item)
+    except Exception:
+        ft = fps_toma(item)
+    if not ft or vel <= 0:
+        return vel / float(fps_linea), dur
+    return 1.0 / ft, int(round(dur * vel * ft / float(fps_linea)))
+
+
+def base_comp(f0):
+    """(mejora 1499) El cuadro del comp que es el primero del clip: SIEMPRE el 0 (MEDIDO el 16-dic: COMPN_GlobalStart =
+    -cuadros de la toma antes del clip). COMPN_RenderStart vale 0 en un comp nuevo, pero tras hacerlo suyo (export e
+    import) trae margen: -3, -6, -12; tomarlo por el primero corria la correccion (y la franja 9:16, que va despues
+    del estabilizador) esos cuadros antes."""
+    try:
+        import mejoras
+        return 0 if mejoras.activa(1499) else f0
+    except Exception:
+        return 0
+
+
 def aplicar(item, corr, fps_linea, ini, vel=None, log=None):
     """Pone la correccion en el clip de la linea: un Transform de Fusion («ESTABILIZADOR») entre MediaIn y MediaOut,
     con un keyframe por cuadro (centro y giro) y el zoom justo. Cada cuadro del comp avanza vel / fps_linea segundos
@@ -708,8 +749,10 @@ def aplicar(item, corr, fps_linea, ini, vel=None, log=None):
         # Fusion al crearlo puede ser mas corto que el plano (0-27 en uno de 37): se ponen keys en TODO el plano
         at = comp.GetAttrs() or {}
         f0 = int(at.get("COMPN_RenderStart", 0) or 0)
-        f1 = f0 + int(item.GetDuration() or 0) + 1
-        base = f0                                 # el cuadro 0 del plano = el segundo «ini» de la toma
+        paso, n_comp = paso_comp(item, fps_linea, vel)
+        base = base_comp(f0)                      # el cuadro 0 del plano = el segundo «ini» de la toma
+        f0 = min(f0, base)
+        f1 = base + n_comp + 1
         f0 -= 2
         tr.Center = comp.XYPath()
         camino = tr.Center.GetConnectedOutput().GetTool()
@@ -718,7 +761,7 @@ def aplicar(item, corr, fps_linea, ini, vel=None, log=None):
         tr.Angle = comp.BezierSpline()
         kx, ky, ka = {}, {}, {}
         for f in range(f0, f1 + 1):
-            cx, cy, ang = _valor(corr, ini + (f - base) * vel / float(fps_linea))
+            cx, cy, ang = _valor(corr, ini + (f - base) * paso)
             kx[f] = {1: 0.5 + cx}                 # Fusion: x hacia la derecha, y hacia ARRIBA
             ky[f] = {1: 0.5 - cy}
             ka[f] = {1: -ang}                     # Fusion: angulo + = antihorario

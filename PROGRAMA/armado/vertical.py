@@ -665,15 +665,18 @@ def aplicar_camino(x, cam, fps_linea, ini, vel=1.0, zs=1.0, zoom=1.0, fr=None, l
             mo.ConnectInput("Input", tr)
         at = comp.GetAttrs() or {}
         f0 = int(at.get("COMPN_RenderStart", 0) or 0)
-        f1 = f0 + int(x.GetDuration() or 0) + 1
-        base = f0
+        import estabilizar                        # (1499) el comp va en cuadros de la toma, no de la linea
+        paso, n_comp = estabilizar.paso_comp(x, fps_linea, vel)
+        base = estabilizar.base_comp(f0)          # (1499) el cuadro 0 es el primero del clip, haya margen o no
+        f0 = min(f0, base)
+        f1 = base + n_comp + 1
         tr.Center = comp.XYPath()
         camino_xy = tr.Center.GetConnectedOutput().GetTool()
         camino_xy.X = comp.BezierSpline()
         camino_xy.Y = comp.BezierSpline()
         kx, ky = {}, {}
         for f in range(f0 - 2, f1 + 1):
-            c = en(cam, ini + (f - base) * vel / float(fps_linea))
+            c = en(cam, ini + (f - base) * paso)
             dx = max(-tope, min(tope, (0.5 - c) * zs))
             kx[f] = {1: 0.5 + dx}                 # Fusion: x hacia la derecha
             ky[f] = {1: 0.5}

@@ -195,6 +195,7 @@ OIDO_PESO_VOLUMEN = 0.5       # con el oido, el volumen solo vale la mitad
 MULTICAM_MAX, MULTICAM_MIN_S, MULTICAM_EMOCION = 3, 2.4, 0.6
 CERCANO_BONO = 0.06            # (5-dic) puntaje extra de una toma con la gente cercana (puntaje va de 0 a 1,2)
 PESO_CLAVE_IA, PESO_PROTA_IA, PESO_GENTE_IA, PESO_INUTIL_IA = 1.35, 1.12, 1.05, 0.3
+INTRO_REVELADO = (0.08, 0.10)  # (2020, la 756) saturación y luz: más lejos de la mediana de la intro, «otro revelado»
 ACCIDENTAL_SIN_CARAS = 0.35   # un video sin ninguna cara es accidental si sirve menos de esta parte (con caras: 0,15)
 TRAMO_BUENO_S = 4.0           # (14-dic) ...y si no tiene ni este tramo bueno seguido (como analizar_material)
 GEL_MALO = 0.25               # (mejora 2009) «gel» medido por el estabilizador (estabilizar.GEL_AVISO) desde el que la
@@ -1277,6 +1278,46 @@ def _es_discurso(v):
         else:
             _DISCURSO[clave] = bool(_DISCURSO_RE.search(str(ia.get("escena") or "") + " " + str(det.get("que_pasa") or "")))
     return _DISCURSO[clave]
+
+
+def _revelado(f):
+    """(2020) (luz, saturación) de una foto (su firma de color) o None."""
+    c = f.get("color") or []
+    c = c[0] if c and isinstance(c[0], (list, tuple)) else c
+    try:
+        return float(c[0]), float(c[2])
+    except (IndexError, TypeError, ValueError):
+        return None
+
+
+def _intro_mismo_revelado(sel, resto):
+    """(15-dic, mejora 2020: la 756 de las 1000, «fotos de la intro con el mismo revelado»; MEDIDO en el 1 min de la
+    boda 14-nov: saturación 0,22-0,47 y luz 0,33-0,53 entre las 8 —una del Lightroom entre las de cámara—) La foto de la
+    intro cuya luz o saturación se aleja de la mediana de las 8 más de INTRO_REVELADO pasa a la que más se parece de las
+    que quedan (misma forma, la más cercana en la hora entre las que caen dentro). Devuelve la lista nueva."""
+    med = [_revelado(f) for f in sel]
+    vals = [m for m in med if m]
+    if len(vals) < 4 or not resto:
+        return sel
+    ml = sorted(m[0] for m in vals)[len(vals) // 2]
+    ms = sorted(m[1] for m in vals)[len(vals) // 2]
+
+    def lejos(m):
+        return m is None or abs(m[0] - ml) > INTRO_REVELADO[1] or abs(m[1] - ms) > INTRO_REVELADO[0]
+    sel, libres = list(sel), list(resto)
+    for i, f in enumerate(sel):
+        if not lejos(_revelado(f)):
+            continue
+        buenas = [g for g in libres if not lejos(_revelado(g)) and g.get("horizontal") == f.get("horizontal")]
+        if not buenas:
+            continue
+        try:
+            g = min(buenas, key=lambda g_: abs((_hora(g_) - _hora(f)).total_seconds()))
+        except Exception:
+            g = buenas[0]
+        sel[i] = g
+        libres.remove(g)
+    return sel
 
 
 def _clase_toma(v):
@@ -3360,6 +3401,8 @@ class Planificador:
                 except Exception:
                     h = hs[-1]
                 sel[sel.index(h)] = f
+        if _mejora(2020):                        # (2020) las 8 con el mismo revelado
+            sel = _intro_mismo_revelado(sel, [f for f in (libres if len(libres) >= n else cand) if f not in sel])
         for f in sel:
             self.fotos_usadas.add(f["ruta"])
         sel.sort(key=lambda f: f["hora"])

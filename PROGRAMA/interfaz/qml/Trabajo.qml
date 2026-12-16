@@ -57,6 +57,8 @@ Item {
     // volver, Python sube repetirN y el destello, la luz del cuadro y las tarjetas en cascada se repiten UNA vez
     property int repetirN: 0
     signal repetirFinal()
+    readonly property bool p1165: typeof pulido !== "undefined" && !!pulido.m1165   // un clic en la miniatura abre
+    readonly property bool p1157: typeof pulido !== "undefined" && !!pulido.m1157   // el que no salió lleva «×»
     onRepetirNChanged: if (repetirN > 0 && typeof pulido !== "undefined" && !!pulido.m1139 && (final === "ok" || final === "aviso")) repetirFinal()
     signal abrirArchivo(string ruta)  // la hoja REVISAR: la abre Python con el visor de fotos
     signal abrirVideo(string etq)     // doble clic en la tarjeta de un video listo o armado
@@ -3257,11 +3259,18 @@ Item {
             x: tv.tx; y: linea.y + raiz.u(3); width: raiz.u(12); height: width
             source: "image://icono/check/F4F5F5/" + Math.max(8, Math.round(width)); sourceSize: Qt.size(width * 4, height * 4)
         }
+        // (15-dic, mejora 1157) no solo color: el que no salió lleva su «×» (como el listo lleva su check)
+        readonly property bool errorConX: raiz.p1157 && tv.e === "error" && !tv.abriendo
+        Image {
+            visible: tv.errorConX
+            x: tv.tx; y: linea.y + raiz.u(3); width: raiz.u(12); height: width
+            source: "image://icono/x/FF8A80/" + Math.max(8, Math.round(width)); sourceSize: Qt.size(width * 4, height * 4)
+        }
         Text {
             id: linea
-            x: tv.tx + (tv.seAbre && !tv.abriendo ? raiz.u(18) : 0); y: tv.amplia ? raiz.u(46) : raiz.u(24)
+            x: tv.tx + ((tv.seAbre && !tv.abriendo) || tv.errorConX ? raiz.u(18) : 0); y: tv.amplia ? raiz.u(46) : raiz.u(24)
             opacity: 0.2 + 0.8 * tv.cambioE; transform: Translate { y: raiz.u(6) * (1 - tv.cambioE) }
-            width: tv.tw - (tv.seAbre && !tv.abriendo ? raiz.u(18) : 0); elide: Text.ElideRight
+            width: tv.tw - ((tv.seAbre && !tv.abriendo) || tv.errorConX ? raiz.u(18) : 0); elide: Text.ElideRight
             textFormat: Text.StyledText
             readonly property string colorEstado: tv.seAbre ? "#F4F5F5" : tv.e === "error" ? "#FF8A80"
                                                   : tv.corriendo ? "#E2B04F" : tv.e === "cola" ? "#6C767A" : "#C9D2D5"
@@ -3290,13 +3299,23 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: tv.seAbre ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onDoubleClicked: {
-                if (!tv.seAbre) return
-                tv.abriendo = true
-                quitaAbriendo.restart()
-                tv.celebrar(0)
-                raiz.abrirVideo(tv.dato.etq || "")
+            // (15-dic, mejora 1165) el doble clic con alternativa: la miniatura con su play es un botón y UN clic en ella
+            // lo abre (en trackpads el doble clic falla); el doble clic en toda la tarjeta sigue igual
+            onClicked: (mouse) => {
+                if (!raiz.p1165 || !tv.seAbre || tv.abriendo) return
+                if (mouse.x < mini.x || mouse.x > mini.x + mini.width || mouse.y < mini.y || mouse.y > mini.y + mini.height) return
+                tv.abrir()
             }
+            onDoubleClicked: {
+                if (!tv.seAbre || (raiz.p1165 && tv.abriendo)) return
+                tv.abrir()
+            }
+        }
+        function abrir() {
+            tv.abriendo = true
+            quitaAbriendo.restart()
+            tv.celebrar(0)
+            raiz.abrirVideo(tv.dato.etq || "")
         }
         Timer { id: quitaAbriendo; interval: 1600; onTriggered: tv.abriendo = false }
     }

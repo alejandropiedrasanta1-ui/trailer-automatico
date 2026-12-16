@@ -568,3 +568,13 @@ registrar(1143, "Pestañas vuelven en cascada", True,
           "al volver del armado, las pestañas aparecen una tras otra (40 ms) y la píldora llega al final.")
 registrar(1019, "Cerrar con fundido", True,
           "sin trabajo, la ventana se funde en 140 ms antes del cierre de siempre (no con la página del armado a la vista).")
+registrar(1499, "Estabilizador a velocidad real: los cuadros de la toma", True,
+          "el comp de Fusion de un clip va en cuadros de la TOMA (medido en DaVinci: 458 cuadros al 100 % de 29,97 = comp "
+          "de 571): la corrección y la franja 9:16 se ponen a 1/fps de la toma por cuadro, en todo el clip y desde su cuadro 0 (no desde el margen que trae el comp ya hecho suyo: -3 a -12 cuadros; al 80 % en un comp nuevo no cambia nada).")
+registrar(1165, "Un clic en la miniatura abre", True,
+          "en el final, un clic en la miniatura con play de un video listo lo abre; el doble clic en toda la tarjeta sigue igual.")
+registrar(1157, "No salió con su «×»", True,
+          "la tarjeta del video que no salió lleva una «×» roja junto a «No salió» (no solo el color), como el listo lleva su check.")
+registrar(2020, "Intro con el mismo revelado", True,
+          "las 8 fotos de la intro con luz y saturación parecidas: la que se aleja de las demás (saturación > 0,08 o luz > 0,10 de "
+          "la mediana) pasa a la parecida más cercana en hora, de la misma forma (no toca el color).")
