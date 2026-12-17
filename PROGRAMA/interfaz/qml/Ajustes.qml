@@ -79,7 +79,7 @@ Item {
     readonly property var ayudaSi: ({
         "flujo": "Speed Warp: render +47 % donde inventa", "super": "IA solo en las tomas agrandadas" })
     readonly property var ayudaNo: ({
-        "flujo": "Movimiento fluido sin saltos", "super": "Más detalle en vertical y 4K" })
+        "flujo": "Movimiento fluido sin saltos", "super": "Más detalle en lo vertical" })
     // en la ficha, los nombres largos en corto (el de Python sigue igual)
     readonly property var corto: ({ "datos": "Etiquetas y estrellas", "cache": "Caché de render",
                                     "rescate": "Rescatar movidas", "api": "API · MCP", "celular": "Aviso al celular",

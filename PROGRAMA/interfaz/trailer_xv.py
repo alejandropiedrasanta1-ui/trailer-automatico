@@ -3083,7 +3083,6 @@ def app():
                         ("nitidez", "Nitidez", self.ch_nitidez),
                         ("vert", "Usar videos verticales", self.ch_vert),
                         ("datos", "Etiquetas y estrellas en los archivos", self.ch_datos),
-                        ("4k", "Entregar en 4K", self.ch_4k),
                         ("rescate", "Rescatar tomas movidas", self.ch_rescate),
                         ("flujo", "Optical Flow", self.ch_flujo),
                         ("super", "Super Scale x2 Enhanced", self.ch_super),
@@ -4677,6 +4676,10 @@ def app():
                                   "YouTube. El render tarda como una vez y media y el video pesa el doble (~150 MB por "
                                   "minuto). Para WhatsApp e Instagram no hace falta. Las plantillas de redes siguen en HD.")
             self.ch_4k.toggled.connect(self._cambio_4k)
+            # (17-dic, mejora 2333, la persona con la captura de Ajustes: «elimina eso») «Entregar en 4K» ya no sale en
+            # Ajustes: siempre 1080p H.265 a 25 Mbps. Quien lo tenía encendido no se queda en 4K sin poder apagarlo.
+            if _mejora(2333) and self.ch_4k.isChecked():
+                self.ch_4k.setChecked(False)
             # (1.9.46, la persona: «aplica todo» de DaVinci 21.2.1) Motion Deblur en los momentos clave movidos
             self.ch_rescate = piezas.Interruptor("")
             self.ch_rescate.setChecked(self.est.get("rescatar_movidas", True) is not False)
@@ -4717,7 +4720,6 @@ def app():
             for txt, ch in (("Igualar luz y color", self.ch_igualar),
                             ("Usar videos verticales", self.ch_vert),
                             ("Etiquetas y estrellas en los archivos", self.ch_datos),
-                            ("Entregar en 4K", self.ch_4k),
                             ("Cerrar programas pesados al armar", self.ch_liberar),
                             ("Proxies para editar", self.ch_proxies),
                             ("Caché de render para editar", self.ch_cache)):
@@ -7659,8 +7661,11 @@ def app():
             self.hueco_boton.setVisible(not si)
             self.titulo.setVisible(not si)
             if getattr(self, "nav", None) is not None:   # (5-dic) armando, sin el menú: la página de armado es todo
-                vuelve = not si and self.nav.isHidden()
-                self.nav.setVisible(not si)
+                # (17-dic, mejora 2334, la persona: «deja el menú en la página de armado») el menú se queda a la vista
+                # mientras arma (las páginas que faltan se arman al tocar su pestaña, _siguiente_qml)
+                ver = not si or _mejora(2334)
+                vuelve = ver and self.nav.isHidden()
+                self.nav.setVisible(ver)
                 if vuelve and _mejora(1143):
                     self._pestanas_en_cascada()
             if hasattr(self, "cielo"):                # (1.9.33) trabajando, el mosaico de atras se queda QUIETO

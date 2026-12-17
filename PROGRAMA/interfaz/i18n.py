@@ -102,7 +102,7 @@ EN = {
     "Los del celular entran al horizontal": "Phone clips go into the horizontal",
     "Momento y calidad en el archivo": "Moment and quality in the file", "Motion Deblur en lo clave":
         "Motion Deblur on key shots", "Movimiento fluido sin saltos": "Smooth motion without jumps",
-    "Más detalle en vertical y 4K": "More detail in vertical and 4K", "Rescatar movidas": "Rescue shaky shots",
+    "Más detalle en lo vertical": "More detail in vertical clips", "Rescatar movidas": "Rescue shaky shots",
     "Speed Warp: render +47 % donde inventa": "Speed Warp: render +47 % where it interpolates",
     "Super Scale x2": "Super Scale x2", "UltraNR en todas las tomas": "UltraNR on every shot",
     "UltraSharpen (IA) en el nodo 2": "UltraSharpen (AI) on node 2", "Hoy: 1080p H.265 a 25 Mbps":

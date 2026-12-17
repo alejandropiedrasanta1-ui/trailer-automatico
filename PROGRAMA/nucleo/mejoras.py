@@ -718,6 +718,12 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2334, "El menú se queda en la página de armado", True,
+          "Desde el 5-dic, al armar se escondían las pestañas de arriba (Inicio, Horizontal, Vertical, Ajustes) para "
+          "que la página de armado ocupara todo. La persona las quiere a la vista: ya no se esconden.")
+registrar(2333, "Sin «Entregar en 4K» en Ajustes", True,
+          "La persona lo pidió quitar: los videos salen siempre en 1080p H.265 a 25 Mbps. Si estaba encendido, se apaga "
+          "al abrir (ya no hay dónde apagarlo).")
 registrar(2332, "Los cuadros siempre con el diseño nuevo", True,
           "Tocar el nombre del evento (o algo que pregunta) en los primeros segundos al abrir, o con el ratón en "
           "marcha, sacaba el cuadro viejo de widgets porque el nuevo aún no se había armado. Ahora se arma al momento; "

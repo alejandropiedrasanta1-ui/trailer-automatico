@@ -3,7 +3,9 @@
 La persona: «pon un sonido de error que hace dun dun… sube al máximo el volumen… y cuando termine un pling, un sonido de
 felicidad, se logró… si no se escucha, cada 5 minutos… mejor una voz que diga "por favor, revisar un error"… "proyecto
 terminado"». recursos/avisos: AVISO_ERROR.wav («dun dun» + la voz) y AVISO_TERMINADO.wav («pling» + la voz), hechos con
-herramientas/hacer_avisos.py (sonidos propios + la voz de Windows en español). Antes de sonar, el volumen general sin
+herramientas/hacer_avisos.py (sonidos propios + una voz en español). (17-dic, la persona: «mejora los anuncios con voz»)
+la voz de mujer de Piper es_MX-claude-high (natural, dataset Apache-2.0) en vez de la de Windows: «¡Listo! Tu proyecto
+está terminado.» y «Atención: hubo un error. Revisa el programa, por favor.», los dos a -18 LUFS. Antes de sonar, el volumen general sin
 silencio y en VOLUMEN_AVISO (30 %, volumen.py). Todo en su propio hilo: la ventana solo da la orden.
 TRAILER_AVISOS=0 los calla (pruebas)."""
 import os
