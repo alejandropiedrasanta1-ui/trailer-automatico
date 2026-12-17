@@ -158,6 +158,7 @@ def main():
     ap.add_argument("--wavlm", default="")
     ap.add_argument("--xclip2", default="")           # (16-dic, mejora 2303) X-CLIP grande, junto con la base
     ap.add_argument("--dino", default="")             # (16-dic, mejora 2304) DINOv2: mismo sitio y ángulo
+    ap.add_argument("--florence", default="")         # (17-dic, mejora 2329) Florence-2 de DATOS/ia (ia_propia)
     ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
     ap.add_argument("--onnx", default="")              # (3-dic) carpeta de los .onnx (sin NVIDIA: ONNX Runtime)
     a = ap.parse_args()
@@ -301,6 +302,11 @@ def main():
                 os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
             snaps = sorted(glob.glob(os.path.join(hub, "models--florence-community--Florence-2-base", "snapshots", "*")),
                            key=os.path.getmtime, reverse=True)
+            # (17-dic, mejora 2329; VISTO: desde el 15-dic TODOS los análisis decían «Florence-2 no respondió (?)» y las
+            # fotos quedaban sin descripción: el programa la baja a DATOS/ia/modelos/florence —ia_propia— y aquí solo se
+            # buscaba en la caché de Hugging Face) primero la carpeta que manda ia_tomas
+            if a.florence and os.path.isfile(os.path.join(a.florence, "config.json")):
+                snaps = [a.florence] + snaps
             if not snaps:
                 raise RuntimeError("sin Florence-2")
             flo["m"] = Florence2ForConditionalGeneration.from_pretrained(snaps[0], dtype=tipo).to(disp).eval()

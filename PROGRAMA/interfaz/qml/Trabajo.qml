@@ -353,8 +353,9 @@ Item {
         return prisa ? 400 : 820
     }
     function _alMuro(j) {
+        if (!j || !j.archivo) return            // (17-dic) un veredicto sin archivo dejaba una tesela con nombre undefined
         var i = ponerEnMuro(j.archivo)
-        mMuro.set(i, { "juicio": j.veredicto, "motivo": j.veredicto === "fuera" ? (j.texto || "") : "", "tira": j.mapa || "",
+        mMuro.set(i, { "juicio": j.veredicto || "", "motivo": j.veredicto === "fuera" ? (j.texto || "") : "", "tira": j.mapa || "",
                        "marca": mMuro.get(i).marca + 1 })
     }
     function _tic() {
@@ -1073,7 +1074,7 @@ Item {
                                     readonly property bool encima: raiz.sobreTesela === i       // 26: bajo el ratón
                                     property real alza: encima ? 1 : 0
                                     Behavior on alza { enabled: raiz.vivo; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                    onEncimaChanged: if (encima) { pista.px = gx; pista.py = gy; pista.t1 = nombre; pista.t2 = model.dice
+                                    onEncimaChanged: if (encima) { pista.px = gx; pista.py = gy; pista.t1 = nombre || ""; pista.t2 = model.dice || ""
                                                                    pista.t3 = motivoV !== "" ? "fuera: " + motivoV : nitV >= 0 ? "nitidez " + nitV + " %" : "" }
                                     property real giro: 0
                                     property real destello: 0

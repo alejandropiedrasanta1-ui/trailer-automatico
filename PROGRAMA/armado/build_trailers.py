@@ -126,6 +126,15 @@ ZOOM_INTRO_VEL = 0.045            # cuanto se aleja por cuadro, parejo: cada fot
 ZOOM_INTRO_OBTURADOR = 180.0      # desenfoque de movimiento como el de una camara (con 360 se embarraba)
 ZOOM_INTRO_BORDES = 0.25          # viñeta fija: cuanto mas oscuros quedan los bordes (0 = nada)
 ZONAS = ["MAQUILLAJE", "IGLESIA", "FIESTA"]
+
+
+def _orden_zona(z):
+    """(17-dic, VISTO en la boda 13-dic: «VIDEO FINAL HORIZONTAL 15 MIN: no se pudo elegir la voz (list.index(x): x not
+    in list)» y el de 15 min salió SIN ninguna voz) desde el 2-dic la frase de apertura de 15/30 va en «APERTURA», que no
+    está en ZONAS: al ordenar las voces, el resumen va primero y lo desconocido al final, sin romper."""
+    return -1 if z == "APERTURA" else (ZONAS.index(z) if z in ZONAS else len(ZONAS))
+
+
 # (18-nov) cuanto del resumen del principio va a cada momento (el dia en orden: preparativos, ceremonia y fiesta)
 RESUMEN_PESO = {"MAQUILLAJE": 0.25, "IGLESIA": 0.30, "FIESTA": 0.45}
 COLORES = {"MAQUILLAJE": "Purple", "IGLESIA": "Green", "FIESTA": "Pink", "DESCARTADOS": "Brown"}
@@ -10134,7 +10143,7 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
                              "oraciones": ors, "papel": "historia", "momento_voz": zona, "respaldo": True})
             tiempo[zona] = tiempo.get(zona, 0.0) + (b - a)
     pesos_papel = {"apertura": 0, "historia": 1, "cierre": 2}
-    elegidas.sort(key=lambda e: (ZONAS.index(e["zona"]), pesos_papel[e["papel"]], _hora(e["item"], e["ini"])))
+    elegidas.sort(key=lambda e: (_orden_zona(e["zona"]), pesos_papel[e["papel"]], _hora(e["item"], e["ini"])))
     return elegidas
 
 
@@ -14236,7 +14245,7 @@ def main():
                 aviso("%s: no se pudo elegir el sonido ambiente (%s)" % (nombre, ex))
             if amb:
                 orden_p = {"apertura": 0, "historia": 1, "ambiente": 1, "cierre": 2}
-                elegidas_v = sorted(elegidas_v + amb, key=lambda e: (ZONAS.index(e["zona"]), orden_p[e["papel"]],
+                elegidas_v = sorted(elegidas_v + amb, key=lambda e: (_orden_zona(e["zona"]), orden_p[e["papel"]],
                                                                      _hora(e["item"], e["ini"])))
             voces_plan = ubicar_voces(elegidas_v, zonas, plan, fps)
             try:                                 # (30-nov) fotos y tomas de ESE momento bajo cada voz

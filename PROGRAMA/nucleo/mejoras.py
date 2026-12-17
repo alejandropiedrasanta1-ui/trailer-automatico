@@ -718,6 +718,15 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2329, "Florence-2 vuelve a describir las fotos", True,
+          "desde el 15-dic todos los análisis decían «Florence-2 no respondió (?)» y las fotos quedaban sin "
+          "descripción: el programa la baja a DATOS/ia/modelos/florence y el motor de la IA solo la buscaba en la caché "
+          "de Hugging Face. Ahora el motor recibe esa carpeta.")
+registrar(2328, "La tarjeta de video no culpa a un programa que no la usa", True,
+          "Windows daba a la grabación de NVIDIA 13,2 GB de la tarjeta con la tarjeta entera en 1,6 GB: los avisos del "
+          "render y de la revisión con IA culpaban a la grabación de NVIDIA aunque la tenía DaVinci (que, abierto por "
+          "el programa, contaba como suyo). Ahora DaVinci siempre se nombra y un contador que dice más de lo que de "
+          "verdad está ocupado no culpa a nadie.")
 registrar(2327, "La intro Tira corre con estela continua", True,
           "estirada a la canción, la Tira hacía 3 muestras por cuadro y en lo más rápido de cada paso se veían 3 copias "
           "sueltas de la foto, a ~40 px, en vez de una estela. Mientras la película solo corre se mueve en línea recta: "

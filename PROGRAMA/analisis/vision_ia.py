@@ -909,6 +909,9 @@ AJENO_GB = 0.4                # (4-dic) desde cuánto un programa ajeno cuenta c
 # encendida: la fuga conocida de dwm. dwm, explorer y csrss NO contaban como ajenos (lo normal es < 1 GB) y el aviso
 # culpaba a DaVinci) dwm desde DWM_FUGA_GB sí se nombra, con lo que lo arregla
 DWM_FUGA_GB = 3.0
+# (17-dic, mejora 2328) programas que dibujan sobre el escritorio: su contador se queda con lo compartido, como el de dwm
+SOBRE_ESCRITORIO = ("la grabación de NVIDIA",)
+VICIADO_MIN_GB = 1.0          # un contador viciado se nombra solo si lo que queda sin explicar llega a esto
 DWM_NOMBRE = "Windows (el escritorio, dwm.exe)"
 DWM_ARREGLO = ("reinicia el controlador de video con Win + Ctrl + Mayús + B (la pantalla parpadea un segundo; mejor sin "
                "nada renderizando) o reinicia la PC")
@@ -992,9 +995,14 @@ def _vram_por_programa(usado=None):
         else:
             break
     propios = {raiz, os.getpid()}
+    # (17-dic, mejora 2328) DaVinci lo abre este programa (rutas.abrir_resolve) y quedaba de «hijo»: sus 12 GB contaban
+    # como nuestros y el aviso culpaba a otro («la grabación de NVIDIA la ocupa» con DaVinci recién renderizado)
+    davinci_ajeno = mejoras.activa(2328)
     for _ in range(5):                           # hijos, nietos...
-        propios |= {pid for pid, (padre, _n) in procs.items() if padre in propios}
+        propios |= {pid for pid, (padre, _n) in procs.items()
+                    if padre in propios and not (davinci_ajeno and _n.lower() == "resolve.exe")}
     sumas = {}
+    escritorio = 0.0                             # (mejora 2328) lo de dwm, explorer y csrss: también ocupa la tarjeta
     propio = sum(b for pid, b in por_pid.items() if pid in propios) / 2.0 ** 30
     for pid, b in por_pid.items():
         if pid in propios or pid not in procs:
@@ -1004,10 +1012,32 @@ def _vram_por_programa(usado=None):
             sumas[DWM_NOMBRE] = sumas.get(DWM_NOMBRE, 0) + b / 2.0 ** 30
             continue
         if exe.lower() in ("dwm.exe", "explorer.exe", "csrss.exe"):
+            escritorio += b / 2.0 ** 30
             continue
         nombre = next((amable for clave, amable in PESADOS_GPU if clave.lower() in exe.lower()),
                       re.sub(r"\.exe$", "", exe, flags=re.I))
         sumas[nombre] = sumas.get(nombre, 0) + b / 2.0 ** 30
+    if usado is not None and mejoras.activa(2328):
+        # (17-dic, MEDIDO: Windows daba a «NVIDIA Overlay» 13,2 GB dedicados —y a dwm 32— con la tarjeta ENTERA en 1,6 de
+        # 15,9 GB según nvidia-smi; en TODOS los armados del 16-dic el aviso del render decía «cierra la grabación de NVIDIA
+        # (13,2 GB)» y la revisión con IA «la grabación de NVIDIA la ocupa» aunque la tenía DaVinci) el contador de un
+        # programa que dibuja sobre el escritorio se queda con lo que alguna vez compartió, como el de dwm. El que dice más
+        # de lo que hay ocupado (sin lo nuestro) no es creíble: se le deja, a lo sumo, lo que no explican los demás
+        cabe = max(0.0, float(usado) - propio)
+        esc = escritorio if escritorio <= cabe + 0.5 else 0.0
+        viciados = [k for k, v in sumas.items() if k != DWM_NOMBRE and v > cabe + 0.5]
+        if sum(v for k, v in sumas.items() if k != DWM_NOMBRE) + esc > cabe + 0.5:
+            # entre todos dicen más de lo que hay: el sospechoso es el que dibuja sobre el escritorio (con DaVinci
+            # renderizado, 12 GB de verdad + 13,2 del contador viciado de la grabación de NVIDIA)
+            viciados += [k for k in sumas if k in SOBRE_ESCRITORIO and k not in viciados]
+        if viciados:
+            creible = sum(v for k, v in sumas.items() if k != DWM_NOMBRE and k not in viciados)
+            resto = max(0.0, cabe - creible - esc) / len(viciados)
+            for k in viciados:
+                if resto < VICIADO_MIN_GB:       # lo que queda sin explicar es poco: no se culpa a nadie
+                    del sumas[k]
+                else:
+                    sumas[k] = min(sumas[k], resto)
     if usado is not None and DWM_NOMBRE in sumas:
         # (8-dic noche, MEDIDO: Windows daba a dwm.exe 14,0 GB «dedicados» con la tarjeta en 1,2 de 15,9 GB según
         # nvidia-smi y la IA grande cargada y contestando a su ritmo: el programa creyó que «no cabía», dejó la revisión

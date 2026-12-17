@@ -502,13 +502,20 @@ def _arrancar_ya(log=None):
         xg = _xclip_grande()
         dno = _dino_snapshot()
         wav = _wavlm_snapshot()
+        flo = None
+        try:                                     # (mejora 2329) Florence-2 donde la baja el programa (DATOS/ia)
+            import mejoras
+            if mejoras.activa(2329):
+                flo = __import__("florence")._snapshot()
+        except Exception:
+            flo = None
         p = subprocess.Popen([py, rutas.codigo("motor_clip.py"), "--modelo", snap, "--libs", libs,
                               "--estetica", _modelo(ESTETICA), "--padre", str(os.getpid())]
                              + (["--cpu"] if CLIP_CPU else []) + (["--siglip", sig] if sig else [])
                              # (3-dic) sin NVIDIA: la huella por ONNX Runtime (DirectML o el procesador), aqui el .onnx
                              + ["--onnx", os.path.join(__import__("ia_propia").CARPETA, "onnx")]
                              + (["--wavlm", wav] if wav else []) + (["--xclip2", xg] if xg else [])
-                             + (["--dino", dno] if dno else []),
+                             + (["--dino", dno] if dno else []) + (["--florence", flo] if flo else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
     except OSError:
