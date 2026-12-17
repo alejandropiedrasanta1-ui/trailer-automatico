@@ -6225,9 +6225,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         try:
             import intro_fotos as _if_i
             _if_i.poner_destello(resolve, tl, mp, intro_c["dir"], intro_c["hecho"], intro_c["bordes"][-1])
-            con_s = _if_i.poner_sfx(tl, mp, intro_c["dir"], intro_c["hecho"], 0, fps)
+            # (16-dic, mejora 2322) el sonido de la intro, a la altura de la canción mientras dura (no a 0 dB)
+            vol_s = _if_i.volumen_sfx(intro_c["hecho"], os.path.join(info["carpeta"], "musica.m4a"),
+                                      intro_c["bordes"][-1] / float(fps))
+            con_s = _if_i.poner_sfx(tl, mp, intro_c["dir"], intro_c["hecho"], 0, fps, volumen=vol_s)
             log("  plantilla: intro «%s» hecha con las %d fotos%s." % (
-                _if_i.nombre(intro_c["hecho"]["clave"]), len(intro_c["bordes"]) - 1, " y su sonido" if con_s else ""))
+                _if_i.nombre(intro_c["hecho"]["clave"]), len(intro_c["bordes"]) - 1,
+                (" y su sonido (%+.1f dB, a la altura de la canción)" % vol_s if vol_s is not None else " y su sonido")
+                if con_s else ""))
         except Exception as ex:
             log("  plantilla: el destello o el sonido de la intro no entraron (%s)" % ex)
     # 5a) (19-nov, la persona: «aplica reducción de ruido y mejorar el color de la toma... sin saturación, reglas de

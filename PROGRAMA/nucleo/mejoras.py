@@ -718,6 +718,16 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2322, "El sonido de la intro, a la altura de la canción de la plantilla", True,
+          "en Horizontal 1 y 2 el sonido de la intro entraba a 0 dB aunque la canción sonara fuerte: con la de "
+          "Horizontal 2 (-11,2 LUFS en la intro, WAV a -18) cada toque subía 0,7 dB sobre ella (no se oía). Ahora "
+          "intro_fotos.volumen_sfx lo deja 2 dB bajo la canción en ese tramo, sin pasar su pico ni bajarlo de 0 dB "
+          "(Horizontal 2: +5 dB, toques +1,6 dB y golpe final +5,2).")
+registrar(2321, "La intro pasa al crédito por negro, sin destello gris", True,
+          "en los videos del programa (1, 3, 15 y 30 min, película) la intro de fotos no pasa al video sino al crédito "
+          "del molde («UN FILM DE CINEMA PRODUCTIONS», que abre desde negro): el destello blanco en «Pantalla» se veía "
+          "sobre ese negro como 8 cuadros de gris lavado (MEDIDO en el de 15 min de la boda 13-dic). intro_fotos."
+          "_credito_despues: con el crédito ahí no va destello; en Horizontal 1 y 2 (pasan al video) sigue.")
 registrar(2320, "Las intros de las horizontales: fotos de todo el día y caras enteras", True,
           "Horizontal 1 y 2 eligen sus 8 fotos de la intro como la intro de los videos del programa (Planificador.intro:"
           " repartidas por el día, sin dos casi iguales, sin ojos cerrados, favoritas primero; armar_ref."

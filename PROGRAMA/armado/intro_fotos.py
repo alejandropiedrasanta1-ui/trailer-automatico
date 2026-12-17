@@ -1372,6 +1372,58 @@ def poner_destello(resolve, tl, mp, carpeta_mp, hecho, en_f):
     return bool(d)
 
 
+# (mejora 2322) el sonido de la intro, tanto bajo la canción de la plantilla en ese tramo (los SFX de mezcla.OBJETIVOS
+# van 4,5 bajo la música; aquí el sonido es protagonista: MEDIDO con Horizontal 2, a 4,5 cada toque subía 1,0 dB sobre
+# la canción —no se oye— y a 2, con el tope del pico, 1,6 dB y el golpe final 5,2)
+SFX_BAJO_MUSICA_DB = 2.0
+SFX_VOLUMEN = (0.0, 9.0)               # lo más que se baja / sube (nunca más bajo que antes: en Horizontal 1 ya se oía)
+SFX_PICO_MAX = -1.0                    # dBFS: el pico del sonido de la intro, ya subido, si no se sabe el de la canción
+
+
+def _lufs_pico(ruta, ini=0.0, dur=None):
+    """(LUFS integrados, pico en dBFS) de un tramo de audio, o (None, None)."""
+    import re
+    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-ss", "%.3f" % max(0.0, ini)]
+    if dur:
+        cmd += ["-t", "%.3f" % dur]
+    try:
+        r = subprocess.run(cmd + ["-i", ruta, "-vn", "-af", "ebur128=peak=sample", "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+                           creationflags=getattr(rutas, "SIN_VENTANA", 0))
+    except Exception:
+        return None, None
+    i = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    p = re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", r.stderr)
+    lufs = float(i[-1]) if i else None
+    pico = float(p[-1]) if p and p[-1] != "-inf" else None
+    return (lufs if lufs is not None and lufs > -60 else None), pico
+
+
+def volumen_sfx(hecho, musica, hasta_s):
+    """(16-dic, mejora 2322) La ganancia (dB) del sonido de la intro en una PLANTILLA para que quede SFX_BAJO_MUSICA_DB
+    bajo lo que suena la canción mientras dura la intro (0-hasta_s), sin que su pico pase del de la canción en ese
+    tramo (el golpe final no suena más fuerte que ella; todo va en coma flotante hasta masterizar, que limita). Antes
+    iba a 0 dB: MEDIDO con la boda 13-dic, el WAV a -21 LUFS y la canción de Horizontal 2 a -11,2 LUFS (pico +0,6) en
+    sus primeros 10 s: los toques de cada foto no se oían; la de Horizontal 1, a -18,8 (pico -5,0), casi a la par.
+    None si no se puede medir o con la mejora apagada (queda a 0 dB, como antes)."""
+    try:
+        import mejoras
+        if not mejoras.activa(2322):
+            return None
+    except Exception:
+        pass
+    if not hecho or not hecho.get("sfx") or not os.path.isfile(str(musica)):
+        return None
+    m, pico_m = _lufs_pico(musica, 0.0, max(1.0, float(hasta_s)))
+    s, pico = _lufs_pico(hecho["sfx"])
+    if m is None or s is None:
+        return None
+    g = (m - SFX_BAJO_MUSICA_DB) - s
+    if pico is not None:
+        g = min(g, (pico_m if pico_m is not None else SFX_PICO_MAX) - pico)
+    return round(max(SFX_VOLUMEN[0], min(SFX_VOLUMEN[1], g)), 1)
+
+
 def poner_sfx(tl, mp, carpeta_mp, hecho, ini_f=0, fps=24, volumen=None):
     """El sonido de la intro en su pista de audio (PISTA_SFX: se crea si falta) desde ini_f. Para las líneas que no
     pasan por sfx.momentos (las plantillas: armar_ref). True si quedó."""
@@ -1428,6 +1480,39 @@ def poner(resolve, tl, mp, carpeta_mp, hecho, ini_f=0, log=print):
             nuevo[0].SetRightOffset((nuevo[0].GetRightOffset() or 0) + sobra)
     except Exception:
         pass
+    if _credito_despues(tl, st + int(ini_f) + n):
+        # (16-dic, mejora 2321) en los videos del programa la intro no pasa al video sino al crédito del molde («UN FILM
+        # DE CINEMA PRODUCTIONS», que abre desde negro): el destello en «Pantalla» sobre ese negro se veía como 8
+        # cuadros de gris lavado (MEDIDO en el de 15 min de la boda 13-dic: luma 217 → 143 → 95 → 65 → 46 → 34 → 28)
+        log("Intro «%s»: puesta sobre las 8 fotos (%d cuadros); pasa al crédito por negro, sin destello." % (
+            nombre(hecho["clave"]), n))
+        return True
     poner_destello(resolve, tl, mp, carpeta_mp, hecho, int(ini_f) + n)
     log("Intro «%s»: puesta sobre las 8 fotos (%d cuadros)." % (nombre(hecho["clave"]), n))
     return True
+
+
+CREDITO = ("MULTITEXT",)                # el crédito de la intro en los moldes (build_trailers.ACTIVAR_SIEMPRE)
+
+
+def _credito_despues(tl, en):
+    """¿El crédito del molde está en pantalla al acabar la intro (cuadro `en` de la línea) o entra en el medio segundo
+    siguiente? (mejora 2321; en el de 15 min de la boda 13-dic se lee desde 1,96 s y la intro acaba a 1,67 s)"""
+    try:
+        import mejoras
+        if not mejoras.activa(2321):
+            return False
+    except Exception:
+        pass
+    try:
+        fps = float(tl.GetSetting("timelineFrameRate") or 24)
+    except Exception:
+        fps = 24.0
+    for t in range(1, (tl.GetTrackCount("video") or 0) + 1):
+        for it in tl.GetItemListInTrack("video", t) or []:
+            try:
+                if (it.GetName() or "").strip().upper() in CREDITO and it.GetStart() - 0.5 * fps <= en < it.GetEnd():
+                    return True
+            except Exception:
+                continue
+    return False
