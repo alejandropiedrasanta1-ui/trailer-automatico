@@ -36,6 +36,7 @@ PISTA_SFX = "INTRO SFX"
 SFX_COLA_S = 2.6                       # lo que suena el SFX después del impacto (con 40 cuadros = lo que dura la rampa)
 DESTELLO_F = 12                        # cuadros del destello blanco con que entra el video
 VERSION = 3                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA)
+AY_VERTICAL = 0.34                     # (mejora 2320) dónde se recorta una foto vertical en un cuadro apaisado (0 arriba)
 
 ESTILOS = {
     "rafaga": {"nombre": "Ráfaga", "cuadros": 40, "corto": "Disparos de cámara",
@@ -220,11 +221,17 @@ class _Lienzo:
             im = cv2.resize(im, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
         return im.astype(np.float32) / 255.0
 
-    def cubrir(self, im, w, h, ax=0.5, ay=0.5, nitidez=0.6):
+    def cubrir(self, im, w, h, ax=0.5, ay=None, nitidez=0.6):
         cv2, np = self.cv2, self.np
         ih, iw = im.shape[:2]
         s = max(w / iw, h / ih)
         nw, nh = int(math.ceil(iw * s)), int(math.ceil(ih * s))
+        if ay is None:
+            # (16-dic, mejora 2320) una foto VERTICAL en un cuadro apaisado (las intros a pantalla completa de las
+            # horizontales: se ve el 37 % de su alto) se recortaba por el medio y la cara quedaba en el borde de arriba
+            # o fuera: MEDIDO en la boda 13-dic, la cara de las 72 verticales está a 0,28-0,42 de su alto (mediana
+            # 0,34); con AY_VERTICAL se ven todas
+            ay = AY_VERTICAL if ih > iw and nh > 1.5 * h and _mejora_2320() else 0.5
         g = cv2.resize(im, (nw, nh), interpolation=cv2.INTER_LANCZOS4 if s > 1 else cv2.INTER_AREA)
         if nitidez and s > 1.4:                     # foto chica agrandada: un poco de nitidez
             g = np.clip(g + nitidez * (g - cv2.GaussianBlur(g, (0, 0), s * 0.5)), 0, 1)
@@ -1238,7 +1245,30 @@ def _huella(clave, rutas_fotos, fps, n, marcas=None, cola=0, texto=None):
         h.update(("|texto %s|%s|%s" % (TEXTO_VERSION, texto[0], texto[1])).encode("utf-8", "replace"))
     for r in rutas_fotos:
         h.update(_foto_id(r).encode("utf-8", "replace"))
+    if _mejora_2320() and any(_es_vertical(r) for r in rutas_fotos):
+        h.update(b"|caras arriba")                   # (mejora 2320) solo se rehacen los clips con fotos verticales
     return h.hexdigest()[:12]
+
+
+def _es_vertical(r):
+    """¿La foto, derecha, es más alta que ancha? (solo lee la cabecera)"""
+    try:
+        from PIL import Image
+        with Image.open(r) as im:
+            w, h = im.size
+            if (im.getexif() or {}).get(274) in (5, 6, 7, 8):     # EXIF: girada 90°
+                w, h = h, w
+        return h > w
+    except Exception:
+        return False
+
+
+def _mejora_2320():
+    try:
+        import mejoras
+        return mejoras.activa(2320)
+    except Exception:
+        return True
 
 
 def _foto_id(r):

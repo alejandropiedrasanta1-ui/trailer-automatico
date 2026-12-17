@@ -718,6 +718,12 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2320, "Las intros de las horizontales: fotos de todo el día y caras enteras", True,
+          "Horizontal 1 y 2 eligen sus 8 fotos de la intro como la intro de los videos del programa (Planificador.intro:"
+          " repartidas por el día, sin dos casi iguales, sin ojos cerrados, favoritas primero; armar_ref."
+          "_fotos_intro_del_dia). VISTO en seco con la boda 13-dic: Horizontal 1 salía con 7 fotos de los mismos 2 s y "
+          "en el armado de verdad Horizontal 2 llevó 4 de la firma. Y una foto VERTICAL en una intro a pantalla completa "
+          "se recorta a la altura de las caras (intro_fotos.AY_VERTICAL, no por el medio: salía la novia sin cabeza).")
 registrar(2319, "La revisión de la cámara lenta se ve avanzar", True,
           "la IA que revisa cada medio segundo lo que puede ir en cámara lenta (2313) dice cuánto tarda, avisa al terminar "
           "cada toma y la página del armado la cuenta («La IA revisa la cámara lenta · 12 de 43», su % y lo que falta). "

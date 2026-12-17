@@ -84,6 +84,7 @@ _VARIEDAD = {"tomas": [], "frases": set()}
 def reiniciar_variedad():
     _VARIEDAD["tomas"] = []
     _VARIEDAD["frases"] = set()
+    _VARIEDAD["intros"] = 0
 
 
 _PLANES_G = {}      # (8-dic) el plan previo (receta._planes) de este material y formato, una vez y no por plantilla
@@ -4066,6 +4067,43 @@ def _final_vertical(plan, elegidas, largo):
     return None
 
 
+def _mejora_2320():
+    """(mejora 2320) Las 8 fotos de la intro de las horizontales, repartidas por el día (_fotos_intro_del_dia)."""
+    try:
+        import mejoras
+        return mejoras.activa(2320)
+    except Exception:
+        return True
+
+
+def _fotos_intro_del_dia(plan, buenas, n, usadas):
+    """(16-dic, la persona: «pule más las intros para poder adaptarse a las plantillas horizontales») Las n fotos de la
+    intro como las elige la intro de los videos del programa (Planificador.intro: repartidas por el día, sin dos casi
+    iguales —_intro_variada—, sin ojos cerrados, las menos nítidas y menos bellas fuera, las FAVORITAS primero y con el
+    mismo revelado). Antes iban las n más nítidas: VISTO en seco con la boda 13-dic, Horizontal 1 salía con 7 fotos de
+    los mismos 2 s (la novia saludando a su mamá, 16:18:18-20) y Horizontal 2 con dos casi iguales; en el armado de
+    verdad, 4 de la firma. [] si no se puede (van las más nítidas, como antes)."""
+    if not hasattr(plan, "intro") or not hasattr(plan, "fotos_usadas") or len(buenas) < n:
+        return []
+    guardado = (plan.fotos, plan.fotos_usadas)
+    k = _VARIEDAD.get("intros", 0)                 # la 2.ª plantilla del armado, otro desfase (como 1 y 3 min)
+    try:
+        plan.fotos = sorted(buenas, key=lambda f: str(f.get("hora") or ""))
+        plan.fotos_usadas = set(usadas)
+        sel = [p["item"] for p in plan.intro(k)]   # (saca len(INTRO_CORTES) = 8, como los huecos de la intro)
+    except Exception:
+        return []
+    finally:
+        plan.fotos, plan.fotos_usadas = guardado
+    _VARIEDAD["intros"] = k + 1
+    vistas, out = set(), []
+    for f in sel:
+        if f.get("ruta") and f["ruta"] not in vistas:
+            vistas.add(f["ruta"])
+            out.append(f)
+    return out[:n]
+
+
 def _fotos_intro(plan, huecos, vertical):
     """(7-dic, PLANTILLA 4: «fotos en la intro») {hueco: foto} para los huecos marcados «foto_intro» (automaticas.py),
     las mejores fotos del evento en el orden del día (la intro cuenta el día de corrido). Sin fotos: {} (van tomas)."""
@@ -4079,7 +4117,9 @@ def _fotos_intro(plan, huecos, vertical):
         # del 5-dic, 43 videos y ningún JPG) sin fotos, la intro sale de las CAPTURAS del video, como en los videos
         # del programa (motor.capturas_intro); antes esos huecos se llenaban con tomas y la intro elegida no salía
         buenas = buenas + _fotos_buenas(plan, vertical, capturas=True)
-    libres = [f for f in buenas if f["ruta"] not in usadas][:len(sitios)]
+    libres = _fotos_intro_del_dia(plan, buenas, len(sitios), usadas) if _mejora_2320() else []
+    if len(libres) < len(sitios):
+        libres = [f for f in buenas if f["ruta"] not in usadas][:len(sitios)]
     # (8-dic, PLANTILLA 5) con dos horizontales automáticas en el mismo armado, la segunda se quedaba sin fotos para su
     # intro (la primera gastó las mejores): se completa con las que ya salieron en OTRO video. Dentro de un video
     # ninguna foto se repite (cada hueco lleva una distinta) ni hay fotos después de la intro
