@@ -35,8 +35,10 @@ import rutas
 # el candado de Python mientras guarda, ordena o mide). En su proceso, la ventana ya no lo nota.
 FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_plantilla", "plantillas_al_dia",
              "plan_ventana", "cerrar_escondido_aparte",   # (8-dic) cerrar el DaVinci escondido sin trabar la ventana
-             "plan_adelantado")                           # (8-dic) el plan de cada plantilla antes de «Empezar»
-DE_FONDO = ("analizar_aparte", "plantillas_al_dia", "plan_ventana", "plan_adelantado")   # por debajo de lo normal
+             "plan_adelantado",                           # (8-dic) el plan de cada plantilla antes de «Empezar»
+             "automaticas_preparar")                      # (17-dic, mejora 2346) AUTOMATICO 1-3 al abrir
+DE_FONDO = ("analizar_aparte", "plantillas_al_dia", "plan_ventana", "plan_adelantado",   # por debajo de lo normal
+            "automaticas_preparar")
 ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
 # (2-dic) el hijo manda ("latido",) cada LATIDO_S desde un hilo suyo: si una llamada a DaVinci se queda sin volver,
 # tiene el candado de Python y el latido se calla. La ventana (trailer_xv._revisar_senal) lo corta y sigue donde iba
@@ -403,7 +405,11 @@ def hijo(direccion):
     try:
         if nombre not in FUNCIONES:
             raise RuntimeError("trabajo desconocido: %s" % nombre)
-        res = getattr(motor, nombre)(log, avance, **op)
+        if nombre == "automaticas_preparar":      # (17-dic, mejora 2346) no es de motor: las plantillas automáticas
+            import automaticas
+            res = automaticas.preparar(log)
+        else:
+            res = getattr(motor, nombre)(log, avance, **op)
         enviar(("fin", res))
     except rutas.Detenido:
         enviar(("cancelado",))

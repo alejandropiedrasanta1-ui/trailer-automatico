@@ -718,6 +718,10 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2346, "Las plantillas automáticas se preparan en su propio proceso", True,
+          "AUTOMATICO 1-3 y las plantillas 4 y 5 se hacen aparte (trabajo_aparte), no en un hilo de la ventana: "
+          "al cargar la IA del ritmo (ONNX) se quedaba con el candado de Python ~0,65 s y la ventana se congelaba "
+          "al abrir (la primera vez tras actualizar).")
 registrar(2345, "La revisión del video terminado, en palabras", True,
           "Las pastillas de lo que se revisó al terminar cada video dicen qué video y qué salió («1 min · la IA vio "
           "240 cuadros: todo bien», «3 min · audio limpio») en vez de la línea del registro cortada.")

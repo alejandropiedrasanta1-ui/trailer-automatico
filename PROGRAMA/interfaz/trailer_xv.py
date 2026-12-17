@@ -3881,7 +3881,21 @@ def app():
                 try:                                # (7-dic) AUTOMATICO 1-3 y PLANTILLA 4, la primera vez (en este hilo)
                     import automaticas
                     if automaticas.faltan():
-                        automaticas.preparar(registro.info)
+                        # (17-dic, mejora 2346, MEDIDO con un muestreo de todos los hilos) en este hilo, la IA del
+                        # ritmo (musica_ia: ONNX) se quedaba con el candado de Python ~0,65 s al crear su sesión y la
+                        # ventana se congelaba al abrir; en su proceso (trabajo_aparte, por debajo de lo normal), no
+                        hecho = False
+                        if _mejora(2346):
+                            import trabajo_aparte
+                            try:
+                                hecho, _ = trabajo_aparte.correr_y_esperar("automaticas_preparar", {}, registro.info)
+                            except RuntimeError as ex:      # el proceso falló: aquí, como antes
+                                registro.info("Plantillas automáticas aparte: %s; van en este hilo." % ex)
+                            except rutas.Detenido:          # cancelado o la ventana se cierra: la próxima vez
+                                registro.info("Plantillas automáticas en pausa: se hacen la próxima vez.")
+                                hecho = True
+                        if not hecho:
+                            automaticas.preparar(registro.info)
                         self._propias_t = None      # Tráilers vuelve a leer «Tus plantillas de tráiler» (PLANTILLA 4)
                 except Exception as ex:
                     registro.info("Plantillas automáticas: %s" % ex)
