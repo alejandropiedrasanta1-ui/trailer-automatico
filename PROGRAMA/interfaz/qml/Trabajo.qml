@@ -59,6 +59,7 @@ Item {
     signal repetirFinal()
     readonly property bool p1165: typeof pulido !== "undefined" && !!pulido.m1165   // un clic en la miniatura abre
     readonly property bool p1157: typeof pulido !== "undefined" && !!pulido.m1157   // el que no salió lleva «×»
+    readonly property bool p2342: typeof pulido !== "undefined" && !!pulido.m2342   // (17-dic) velo de la ficha, tarjeta con aire
     onRepetirNChanged: if (repetirN > 0 && typeof pulido !== "undefined" && !!pulido.m1139 && (final === "ok" || final === "aviso")) repetirFinal()
     signal abrirArchivo(string ruta)  // la hoja REVISAR: la abre Python con el visor de fotos
     signal abrirVideo(string etq)     // doble clic en la tarjeta de un video listo o armado
@@ -1716,6 +1717,22 @@ Item {
                                 text: "+" + micro.masN + (micro.masN === 1 ? " toma limpia, directo al muro" : " tomas limpias, directo al muro")
                                 color: raiz.oro; font.family: raiz.familia; font.pixelSize: 13; font.weight: Font.DemiBold
                             }
+                            // (17-dic, mejora 2342, «sigue puliendo la interfaz») VISTO en las capturas: el muro tenue
+                            // (18 %) quedaba justo detrás de las letras de la ficha y sus cifras («94») chocaban con la
+                            // nitidez «94 %». Un velo redondo y suave solo detrás de la ficha (sin bordes: se funde con el
+                            // muro de alrededor y no tapa la foto). Se pinta UNA vez; entra y sale con el microanálisis
+                            Canvas {
+                                visible: raiz.p2342
+                                x: 596; y: -64; width: 540; height: 548
+                                onPaint: {
+                                    var c = getContext("2d"); c.reset(); c.save()
+                                    c.translate(width / 2, height / 2); c.scale(1, height / width)
+                                    var g = c.createRadialGradient(0, 0, 0, 0, 0, width / 2)
+                                    g.addColorStop(0, "rgba(10,11,12,0.9)"); g.addColorStop(0.68, "rgba(10,11,12,0.8)")
+                                    g.addColorStop(1, "rgba(10,11,12,0)")
+                                    c.fillStyle = g; c.beginPath(); c.arc(0, 0, width / 2, 0, 2 * Math.PI); c.fill(); c.restore()
+                                }
+                            }
                             // ================= la ficha: lo que se midió
                             Item {
                                 x: 634; width: 346; height: 400
@@ -2311,7 +2328,8 @@ Item {
                         // ---- «por qué va aquí»: la toma que acaba de caer, su capítulo y la cuenta real de planos
                         Item {
                             id: porque
-                            x: 245; y: 486; width: 660; height: 58; z: 40
+                            // (mejora 2342) 10 px más abajo: con el capítulo en la 4.ª fila quedaba pegada a sus tomas
+                            x: 245; y: raiz.p2342 ? 496 : 486; width: 660; height: 58; z: 40
                             readonly property var c: capas.pqCap >= 0 && capas.pqCap < capas.nc ? raiz.caps[capas.pqCap] : null
                             readonly property color tinte: raiz.coloresCap[Math.max(0, capas.pqCap) % 4]
                             opacity: c !== null && capas.pqNombre !== "" && !capas.revisa && raiz.fase === "caps" ? 1 : 0

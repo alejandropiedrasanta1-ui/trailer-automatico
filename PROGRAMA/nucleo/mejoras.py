@@ -718,6 +718,9 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2342, "Interfaz: ficha legible, Ajustes alineado", True,
+          "En el análisis, un velo suave detrás de la ficha (el muro tenue chocaba con sus letras); en Ajustes, los "
+          "títulos de cada fila a la misma altura aunque la ayuda ocupe dos líneas; la tarjeta del capítulo con aire.")
 registrar(2341, "La cámara con su nombre", True,
           "Los Samsung no escriben su modelo y los Xiaomi un código («25080RABDG»): en la XV del 13-dic 26 videos "
           "quedaron sin cámara. Ahora se lee la marca y el nombre comercial del archivo («REDMI Note 15 Pro 5G», "

@@ -39,7 +39,8 @@ def _mejora(n):
 # «m1156» (zonas de clic de 24 px como mínimo). Cuarta: «m1035» («Empezar» espera a la cuenta), «m1139» (el final
 # se repite si terminó sin que nadie lo viera)
 # Quinta: «m1157» (el video que no salió lleva «×»), «m1165» (un clic en la miniatura del final abre el video)
-PULIDO_QML = (1031, 1034, 1035, 1036, 1088, 1102, 1105, 1113, 1139, 1156, 1157, 1165, 2202, 2203, 2204, 2205)
+# Sexta (17-dic): «m2342» (velo de la ficha del microanálisis, títulos de Ajustes alineados, tarjeta del capítulo)
+PULIDO_QML = (1031, 1034, 1035, 1036, 1088, 1102, 1105, 1113, 1139, 1156, 1157, 1165, 2202, 2203, 2204, 2205, 2342)
 
 
 def pulido():

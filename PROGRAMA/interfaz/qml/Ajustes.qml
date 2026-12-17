@@ -98,6 +98,7 @@ Item {
     // (15-dic, mejora 2202) la ayuda de una ficha que no cabe en una línea va en dos (antes se cortaba con «…»:
     // «Claude Code u otro programa le …», «Google, Photoshop, Spotify y otr…»)
     readonly property bool p2202: typeof pulido !== "undefined" && !!pulido.m2202
+    readonly property bool p2342: typeof pulido !== "undefined" && !!pulido.m2342
     // (15-dic, mejora 1105) el gesto del icono al encender su ficha: cuánto gira cada uno (los demás solo crecen y vuelven)
     readonly property bool p1105: typeof pulido !== "undefined" && !!pulido.m1105
     function giroIcono(clave) { return ({ "flujo": 60, "quieto": 30, "super": 45, "nitidez": 20 })[clave] || 0 }
@@ -314,10 +315,17 @@ Item {
         }
         function gesto(si) { if (si && raiz.p1105 && !(typeof quieto !== "undefined" && quieto)) gestoF.restart() }
         Column {
-            x: caja.x + caja.width + px(16); anchors.verticalCenter: parent.verticalCenter
+            id: textosF
+            x: caja.x + caja.width + px(16)
+            // (17-dic, mejora 2342) VISTO: centrada, la ficha con la ayuda en DOS líneas subía su título y en la misma
+            // fila quedaban a distinta altura («Caché de render» y «API · MCP»). Ahora TODAS se centran como si la ayuda
+            // fuera de línea y media: el título siempre a la misma altura y la segunda línea, si la hay, cabe con aire
+            anchors.verticalCenter: raiz.p2342 ? undefined : parent.verticalCenter
+            y: Math.max(px(10), Math.round((f.height - tituloF.height - spacing
+                                            - 1.5 * ayudaT.height / Math.max(1, ayudaT.lineCount)) / 2))
             width: sw.x - x - px(16)
             spacing: px(2)
-            Text { width: parent.width; elide: Text.ElideRight; text: qsTr(raiz.corto[f.dato.clave] || f.dato.texto || ""); color: "#F1F5F6"
+            Text { id: tituloF; width: parent.width; elide: Text.ElideRight; text: qsTr(raiz.corto[f.dato.clave] || f.dato.texto || ""); color: "#F1F5F6"
                 font.family: raiz.familia; font.pixelSize: px(26) }
             Text {
                 id: ayudaT
