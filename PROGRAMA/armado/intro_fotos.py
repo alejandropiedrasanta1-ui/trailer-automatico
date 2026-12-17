@@ -25,6 +25,7 @@ import hashlib
 import math
 import os
 import subprocess
+import weakref
 import wave
 
 import rutas
@@ -209,6 +210,9 @@ class _Lienzo:
         yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
         r = np.sqrt(((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / math.sqrt(2)
         self.vin = np.clip((r - 0.35) / 0.65, 0, 1) ** 2
+        # (mejora 2323) caras por id de la foto leída / del recorte, con una referencia débil a la imagen (no la retiene:
+        # los recortes de paso, como los de Luz antes del velo, son de 36 MB)
+        self._caras, self._focos = {}, {}
 
     def leer(self, ruta, tope=2600):
         cv2, np = self.cv2, self.np
@@ -219,7 +223,11 @@ class _Lienzo:
         if max(h, w) > tope:
             s = tope / float(max(h, w))
             im = cv2.resize(im, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
-        return im.astype(np.float32) / 255.0
+        out = im.astype(np.float32) / 255.0
+        cs = _caras_de(im)
+        if cs:
+            self._caras[id(out)] = (weakref.ref(out), cs)
+        return out
 
     def cubrir(self, im, w, h, ax=0.5, ay=None, nitidez=0.6):
         cv2, np = self.cv2, self.np
@@ -236,7 +244,36 @@ class _Lienzo:
         if nitidez and s > 1.4:                     # foto chica agrandada: un poco de nitidez
             g = np.clip(g + nitidez * (g - cv2.GaussianBlur(g, (0, 0), s * 0.5)), 0, 1)
         x, y = int(round((nw - w) * ax)), int(round((nh - h) * ay))
-        return np.ascontiguousarray(g[y:y + h, x:x + w])
+        par = self._caras.get(id(im))
+        cs = par[1] if par is not None and par[0]() is im else None
+        foco = None
+        if cs:
+            # (mejora 2323) el recorte deja dentro las caras (con su frente y pelo); ax/ay solo dicen hacia dónde
+            # se prefiere cuando caben de varias maneras
+            (x0, y0, _x1, _y1), foco = _ventana_caras(cs, w / float(nw), h / float(nh), ax, ay)
+            x, y = int(round(x0 * nw)), int(round(y0 * nh))
+        x, y = min(max(0, x), nw - w), min(max(0, y), nh - h)
+        out = np.ascontiguousarray(g[y:y + h, x:x + w])
+        if foco is not None:                        # las caras, en píxeles del recorte (para los zooms: hacia)
+            self._focos[id(out)] = (weakref.ref(out), [(c[0] * nw - x, c[1] * nh - y, c[2] * nw, c[3] * nh) for c in cs])
+        return out
+
+    def hacia(self, im, s, tam=(W, H)):
+        """(mejora 2323) Dónde poner el centro de im (afin) al agrandarla s veces: sin caras, el centro del cuadro
+        (como antes: todo zoom iba al centro y la cabeza de la novia, en lo alto de la foto, se cortaba al empezar cada
+        foto de Zoom); con caras, _centro_zoom."""
+        par = self._focos.get(id(im))
+        if par is None or par[0]() is not im:
+            return tam[0] / 2.0, tam[1] / 2.0
+        ih, iw = im.shape[:2]
+        return _centro_zoom(par[1], iw, ih, s, tam)
+
+    def con_caras(self, nueva, de):
+        """(mejora 2323) nueva (hecha de «de», del mismo tamaño: un velo, en blanco y negro) con sus caras."""
+        par = self._focos.get(id(de))
+        if par is not None and par[0]() is de and nueva.shape[:2] == de.shape[:2]:
+            self._focos[id(nueva)] = (weakref.ref(nueva), par[1])
+        return nueva
 
     def afin(self, im, cx, cy, s=1.0, ang=0.0, tam=(W, H), reflejo=False):
         cv2 = self.cv2
@@ -353,7 +390,7 @@ def _rafaga(L, fotos):
         g = f - ini[i]
         e = eo(g / 3.0)
         s = (1 / 1.15) * (1.15 - 0.10 * e - 0.004 * g)
-        img = L.afin(fs[i], W / 2, H / 2, s, (1.8 if i % 2 else -1.8) * (1 - e), reflejo=True)
+        img = L.afin(fs[i], *L.hacia(fs[i], s), s=s, ang=(1.8 if i % 2 else -1.8) * (1 - e), reflejo=True)
         return visor(img + 0.8 * math.exp(-g / 1.1), e)
 
     return dict(N=N, cuadro=cuadro, S=4, obt=0.5)
@@ -425,13 +462,18 @@ def _tira(L, fotos):
         for y in (18, HS - 18 - 34):
             cv2.rectangle(tira, (x, y), (x + 46, y + 34), (0.80, 0.84, 0.86, 1), -1)
     xc = []
+    # (mejora 2324) los cuadros de las puntas (0 y 9) iban vacíos: VISTO en la hoja de la boda 13-dic, al empezar y al
+    # acabar (el zoom sobre la última) un hueco oscuro de un cuarto del ancho, como si faltara una foto. Ahora la
+    # película sigue: en la punta de la izquierda la última foto y en la de la derecha la primera (en gris, a medias)
+    puntas = {0: 7, 9: 0} if _mejora_2324() else {}
     for j in range(10):
         x0 = GAP + j * (FW + GAP)
-        if 1 <= j <= 8:
-            gris = L.cubrir(fotos[j - 1], FW, FH) @ np.array([0.114, 0.587, 0.299], np.float32)
-            gris = np.clip((gris - 0.5) * 1.18 + 0.52, 0, 1)
+        if 1 <= j <= 8 or j in puntas:
+            gris = L.cubrir(fotos[j - 1 if 1 <= j <= 8 else puntas[j]], FW, FH) @ np.array([0.114, 0.587, 0.299], np.float32)
+            gris = np.clip((gris - 0.5) * 1.18 + 0.52, 0, 1) * (0.55 if j in puntas else 1.0)
             tira[MAR:MAR + FH, x0:x0 + FW, :3] = gris[..., None] * np.array([0.80, 0.93, 1.0], np.float32)
-            xc.append(x0 + FW / 2)
+            if 1 <= j <= 8:
+                xc.append(x0 + FW / 2)
         else:
             tira[MAR:MAR + FH, x0:x0 + FW, :3] = 0.07
     g = np.linspace(0, 1, H, dtype=np.float32)[:, None]
@@ -538,13 +580,14 @@ def _luz(L, fotos):
     fs = []
     for f in fotos:
         im = L.cubrir(f, 2304, 1296, nitidez=0.35)
-        fs.append(1 - (1 - im) * (1 - 0.32 * cv2.GaussianBlur(im, (0, 0), 22)))      # un velo de luz
+        fs.append(L.con_caras(1 - (1 - im) * (1 - 0.32 * cv2.GaussianBlur(im, (0, 0), 22)), im))   # un velo de luz
     luces = _luces(L)
 
     def foto(k, f):
         v = (f - (k * paso - D)) / (paso + 2 * D)
         s = (1.04 + 0.09 * v) if k % 2 == 0 else (1.13 - 0.09 * v)
-        return L.afin(fs[k], W / 2 + (40 - 80 * v) * (1 if k % 2 else -1), H / 2, s / 1.2, 0, reflejo=True)
+        cx, cy = L.hacia(fs[k], s / 1.2)
+        return L.afin(fs[k], cx + (40 - 80 * v) * (1 if k % 2 else -1), cy, s / 1.2, 0, reflejo=True)
 
     def cuadro(f):
         k = min(7, int(f / paso))
@@ -584,7 +627,8 @@ def _glitch(L, fotos):
         i = min(7, int(f / hb))
         g = f - i * hb
         s = (1 / 1.15) * (1.16 - 0.10 * eo(g / 2.5) + 0.005 * g)
-        img = L.afin(fs[i], W / 2 + 9 * math.sin(f * 2.1 + i), H / 2 + 7 * math.cos(f * 1.7 + 2 * i), s, 0, reflejo=True)
+        cx, cy = L.hacia(fs[i], s)
+        img = L.afin(fs[i], cx + 9 * math.sin(f * 2.1 + i), cy + 7 * math.cos(f * 1.7 + 2 * i), s, 0, reflejo=True)
         tinte = np.array([1.10, 0.95, 1.06] if i % 2 else [0.97, 1.02, 1.10], np.float32)
         return glitch(img * tinte, math.exp(-g / 1.0), int(f * 7919)) + 0.5 * c01((f - (N - 3)) / 3.0) ** 2
 
@@ -597,7 +641,8 @@ def _giro(L, fotos):
 
     def toma(i, f):
         g = f - i * hb
-        return L.afin(fs[i], W / 2, H / 2, (1 / 1.25) * (1.05 + 0.004 * g), 0.2 * g, reflejo=True)
+        s = (1 / 1.25) * (1.05 + 0.004 * g)
+        return L.afin(fs[i], *L.hacia(fs[i], s), s=s, ang=0.2 * g, reflejo=True)
 
     def cuadro(f):
         i = min(7, int(f / hb))
@@ -724,7 +769,8 @@ def _de_siempre(clave):
         cv2, np = L.cv2, L.np
         fs = [L.cubrir(f, W, H, nitidez=0.45) for f in fotos]
         if clave == "byn":
-            fs = [np.repeat(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)[..., None], 3, axis=2) * 1.06 - 0.03 for f in fs]
+            fs = [L.con_caras(np.repeat(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)[..., None], 3, axis=2) * 1.06 - 0.03, f)
+                  for f in fs]
         if clave == "destello":
             yy, xx = np.mgrid[0:H // 6, 0:W // 6].astype(np.float32)
             diag = xx / (W // 6) + 0.35 * yy / (H // 6)         # la luz que cruza, en diagonal (en chico: es suave)
@@ -740,19 +786,22 @@ def _de_siempre(clave):
             i, g, u = donde(f)
             if clave == "zoom":                                  # se aleja parejo hasta su tamaño (zoom_rapido)
                 s = 1 + min(0.315, 0.045 * cor[i]) * (1 - u)
-                img = L.afin(fs[i], W / 2, H / 2, s)
+                img = L.afin(fs[i], *L.hacia(fs[i], s), s=s)
             elif clave == "destello":                            # se aleja suave de 1,09 y un destello en cada corte
-                img = L.afin(fs[i], W / 2, H / 2, 1.0 + 0.09 * (1 - eo(u)))
+                s = 1.0 + 0.09 * (1 - eo(u))
+                img = L.afin(fs[i], *L.hacia(fs[i], s), s=s)
                 img = img + oro * (0.55 * math.exp(-g / 1.6))
                 p = -0.35 + 1.75 * f / N
                 luz = cv2.resize(0.30 * np.exp(-((diag - p) ** 2) / 0.012), (W, H), interpolation=cv2.INTER_LINEAR)
                 img = 1 - (1 - np.clip(img, 0, 1)) * (1 - luz[..., None] * oro)
             elif clave == "byn":                                 # blanco y negro con golpe de zoom
-                img = L.afin(fs[i], W / 2, H / 2, 1.0 + 0.10 * (1 - eo(g / 2.5)))
+                s = 1.0 + 0.10 * (1 - eo(g / 2.5))
+                img = L.afin(fs[i], *L.hacia(fs[i], s), s=s)
                 img = img + 0.22 * math.exp(-g / 1.0)
             else:                                                # rampa, acelera, frena, latido: empuje y latido
                 fuerza = {"acelera": 0.03 + 0.01 * i, "frena": 0.10 - 0.01 * i}.get(clave, 0.06)
-                img = L.afin(fs[i], W / 2, H / 2, 1.0 + fuerza * eio(u))
+                s = 1.0 + fuerza * eio(u)
+                img = L.afin(fs[i], *L.hacia(fs[i], s), s=s)
                 late = (0.26 if i % 2 == 0 else 0.10) if clave == "latido" else 0.16
                 img = img * (1 + late * math.exp(-g / 1.2))
             return img + 0.45 * c01((f - (N - 4)) / 4.0) ** 2       # se aclara hacia el destello de entrada
@@ -1247,6 +1296,10 @@ def _huella(clave, rutas_fotos, fps, n, marcas=None, cola=0, texto=None):
         h.update(_foto_id(r).encode("utf-8", "replace"))
     if _mejora_2320() and any(_es_vertical(r) for r in rutas_fotos):
         h.update(b"|caras arriba")                   # (mejora 2320) solo se rehacen los clips con fotos verticales
+    if _mejora_2323():
+        h.update(b"|caras dentro")                   # (mejora 2323) recortes y zooms hacia las caras
+    if clave == "tira" and _mejora_2324():
+        h.update(b"|tira sin puntas vacias")         # (mejora 2324)
     return h.hexdigest()[:12]
 
 
@@ -1269,6 +1322,97 @@ def _mejora_2320():
         return mejoras.activa(2320)
     except Exception:
         return True
+
+
+def _mejora_2323():
+    try:
+        import mejoras
+        return mejoras.activa(2323)
+    except Exception:
+        return True
+
+
+def _mejora_2324():
+    try:
+        import mejoras
+        return mejoras.activa(2324)
+    except Exception:
+        return True
+
+
+def _caras_de(im):
+    """(mejora 2323) Las caras principales de una foto (BGR uint8), [(x, y, ancho, alto)] en 0-1: las de alto >= la
+    mitad de la más grande (YuNet, caras.detectar: ~20 ms por foto; la intro se hace una vez y queda en su caché).
+    [] sin caras, sin el modelo o con la mejora apagada."""
+    if not _mejora_2323():
+        return []
+    try:
+        import caras
+        if not caras.disponible():
+            return []
+        h, w = im.shape[:2]
+        cs = caras.detectar(im[:, :, ::-1].copy())
+    except Exception:
+        return []
+    if not cs:
+        return []
+    mx = max(c[3] for c in cs)
+    return [(c[0] / w, c[1] / h, c[2] / w, c[3] / h) for c in cs if c[3] >= 0.5 * mx]
+
+
+def _ventana_caras(cs, fw, fh, ax=0.5, ay=0.5):
+    """(mejora 2323) La parte de la foto que se ve (fw x fh, en 0-1) para que entren las caras cs con su frente y pelo
+    (30 % de su alto arriba) y su barbilla: de las posiciones en que caben, la más cerca de ax/ay (como se recortaba
+    antes); si no caben todas, la más grande; si ni esa, centrada en ella. -> ((x0, y0, x1, y1), (fx, fy) el centro
+    de las caras, dentro de lo que se ve)."""
+    grande = max(cs, key=lambda c: c[3])
+
+    def eje(cajas, f, ancla, antes, despues):
+        tope = max(0.0, 1.0 - f)
+        for cc in (cajas, [grande]):
+            p0 = max(0.0, min(c[0] - antes * c[1] for c in cc))
+            p1 = min(1.0, max(c[0] + (1 + despues) * c[1] for c in cc))
+            if p1 - p0 <= f:
+                return min(max(ancla * tope, p1 - f, 0.0), min(p0, tope))
+        return min(max(grande[0] + grande[1] / 2.0 - f / 2.0, 0.0), tope)
+
+    x0 = eje([(c[0], c[2]) for c in cs], fw, ax, 0.15, 0.15)
+    y0 = eje([(c[1], c[3]) for c in cs], fh, ay, 0.30, 0.15)
+    fx = (min(c[0] for c in cs) + max(c[0] + c[2] for c in cs)) / 2.0
+    fy = (min(c[1] for c in cs) + max(c[1] + c[3] for c in cs)) / 2.0
+    fx, fy = min(max(fx, x0), x0 + fw), min(max(fy, y0), y0 + fh)
+    return (x0, y0, x0 + fw, y0 + fh), (fx, fy)
+
+
+def _centro_zoom(cs, iw, ih, s, tam=(W, H)):
+    """(mejora 2323) Centro (cx, cy) para afin de una imagen iw x ih con caras cs [(x, y, ancho, alto) en sus
+    píxeles] agrandada s veces en un cuadro tam: el centro de las caras queda donde se veía sin zoom (el zoom va hacia
+    ellas), pero corrido lo justo para que entren todas con su frente y barbilla; si a esa escala no caben, centradas
+    y sin salirse la más grande; y siempre sin dejar ver el borde de la imagen. Todo cambia de a poco con s (sin saltos
+    entre cuadros de un mismo zoom). MEDIDO con las 499 fotos de la boda 13-dic: con Zoom (1,315 al empezar) hacia el
+    centro, una cara principal salía cortada en el 60 % de las fotos."""
+    grande = max(cs, key=lambda c: c[3])
+    sc = max(tam[0] / float(iw), tam[1] / float(ih))               # la escala a la que la imagen cubre el cuadro
+    out = []
+    for k, i_, lado, antes, despues in ((0, iw, tam[0], 0.15, 0.15), (1, ih, tam[1], 0.30, 0.15)):
+        def rango(cc):
+            a = max(0.0, min(c[k] - antes * c[k + 2] for c in cc))
+            b = min(float(i_), max(c[k] + (1 + despues) * c[k + 2] for c in cc))
+            return -s * (a - i_ / 2.0), lado - s * (b - i_ / 2.0)    # cx con el que a y b quedan dentro del cuadro
+        f = (min(c[k] for c in cs) + max(c[k] + c[k + 2] for c in cs)) / 2.0
+        v = lado / 2.0 + (sc - s) * (f - i_ / 2.0)                  # el centro de las caras, quieto
+        lo, hi = rango(cs)
+        if lo <= hi:
+            v = min(max(v, lo), hi)
+        else:
+            lo_g, hi_g = rango([grande])
+            v = (lo + hi) / 2.0
+            if lo_g <= hi_g:
+                v = min(max(v, lo_g), hi_g)
+        if s * i_ >= lado:                                          # sin que se vea el borde
+            v = min(max(v, lado - s * i_ / 2.0), s * i_ / 2.0)
+        out.append(v)
+    return out[0], out[1]
 
 
 def _foto_id(r):

@@ -718,6 +718,13 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2324, "La intro Tira sin cuadros vacíos en las puntas", True,
+          "los cuadros de las puntas de la película de la intro Tira iban vacíos y al empezar y al acabar se veía un "
+          "hueco oscuro de un cuarto del ancho. Ahora llevan la última y la primera foto, en gris y más oscuras.")
+registrar(2323, "Las intros de fotos recortan y hacen zoom sin cortar caras", True,
+          "el recorte de cada foto de las intros iba al centro (o a una altura fija) y los zooms hacia el centro del "
+          "cuadro: la cabeza de la novia en lo alto de la foto de la firma se cortaba. Ahora intro_fotos busca las "
+          "caras (YuNet) al leer cada foto y el recorte (_ventana_caras) y los zooms (_Lienzo.hacia) las dejan dentro.")
 registrar(2322, "El sonido de la intro, a la altura de la canción de la plantilla", True,
           "en Horizontal 1 y 2 el sonido de la intro entraba a 0 dB aunque la canción sonara fuerte: con la de "
           "Horizontal 2 (-11,2 LUFS en la intro, WAV a -18) cada toque subía 0,7 dB sobre ella (no se oía). Ahora "
