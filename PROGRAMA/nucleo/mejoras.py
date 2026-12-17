@@ -718,6 +718,20 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2327, "La intro Tira corre con estela continua", True,
+          "estirada a la canción, la Tira hacía 3 muestras por cuadro y en lo más rápido de cada paso se veían 3 copias "
+          "sueltas de la foto, a ~40 px, en vez de una estela. Mientras la película solo corre se mueve en línea recta: "
+          "ahora la estela es la película desenfocada a lo largo con una sola muestra (más suave y más rápido).")
+registrar(2326, "Las intros de fotos no quedan a medias ni cuelgan el armado", True,
+          "cada intro escribía su archivo de paso con el mismo nombre (dos armados a la vez se lo pisaban), un clip "
+          "vacío o cortado en la caché quedaba para siempre, sin espacio ffmpeg fallaba tras un minuto de dibujar y "
+          "dejaba el .tmp, y un ffmpeg colgado colgaba el armado. Ahora: archivo de paso por proceso, el clip guardado "
+          "se mira antes de usarlo, el espacio se mira antes de empezar, ffmpeg tiene un tope de espera y los restos "
+          "viejos se borran.")
+registrar(2325, "Las intros de fotos se hacen más rápido", True,
+          "render_video calculaba en hilos solo las muestras de cada cuadro; el acabado (viñeta y grano), las letras y "
+          "el paso a 8 bits iban de uno en uno. Ahora cada hilo entrega el cuadro listo (cada uno con su grano), los "
+          "cuadros iguales se dibujan una vez y los hilos van según el procesador (rendimiento.a_la_vez).")
 registrar(2324, "La intro Tira sin cuadros vacíos en las puntas", True,
           "los cuadros de las puntas de la película de la intro Tira iban vacíos y al empezar y al acabar se veía un "
           "hueco oscuro de un cuarto del ancho. Ahora llevan la última y la primera foto, en gris y más oscuras.")

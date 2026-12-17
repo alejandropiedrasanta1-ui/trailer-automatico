@@ -32,6 +32,7 @@ import rutas
 
 W, H, SR = 1920, 1080, 48000
 ADELANTE = max(0, int(os.environ.get("TRAILER_INTRO_ADELANTE", "3")))   # cuadros calculados a la vez (0 = de uno en uno)
+ADELANTE_MAX, ADELANTE_PARTE = 6, 0.4  # (mejora 2325) sin TRAILER_INTRO_ADELANTE: según el procesador (_adelante)
 PISTA = "INTRO FOTOS"
 PISTA_SFX = "INTRO SFX"
 SFX_COLA_S = 2.6                       # lo que suena el SFX después del impacto (con 40 cuadros = lo que dura la rampa)
@@ -334,9 +335,11 @@ class _Lienzo:
         if x1 > x0 and y1 > y0:
             img[y0:y1, x0:x1] = tile[y0 - y:y1 - y, x0 - x:x1 - x] * brillo
 
-    def acabado(self, img, grano=0.012, vin=0.22):
+    def acabado(self, img, grano=0.012, vin=0.22, rng=None):
         # (14-dic) la viñeta de cada fuerza se calcula una vez (antes, en cada cuadro: 1/3 de lo que tardaba esto)
+        # (mejora 2325) rng: el azar del grano de ESE cuadro (render_video lo hace en hilos: cada cuadro con el suyo)
         np = self.np
+        rng = rng if rng is not None else self.rng
         caja = self.__dict__.setdefault("_vinf", {})
         if vin not in caja:
             v1 = (1 - vin * self.vin)[..., None].astype(np.float32)
@@ -347,7 +350,7 @@ class _Lienzo:
         else:
             img = img * v1
         if grano:
-            g = self.rng.standard_normal((H, W, 1), dtype=np.float32)
+            g = rng.standard_normal((H, W, 1), dtype=np.float32)
             g *= grano
             img += g
         return img
@@ -490,14 +493,45 @@ def _tira(L, fotos):
         capa = cv2.warpAffine(tira, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
         return L.sobre(fondo, capa) + 0.45 * z ** 3
 
-    def post(img, f):
-        img = img * (1 + 0.035 * math.sin(f * 2.4) + 0.02 * L.rng.standard_normal())
+    def post(img, f, rng=None):
+        rng = rng if rng is not None else L.rng
+        img = img * (1 + 0.035 * math.sin(f * 2.4) + 0.02 * rng.standard_normal())
         for _ in range(2):                           # rayas de película
-            x = int(L.rng.integers(0, W))
+            x = int(rng.integers(0, W))
             img[:, x:x + 2] += 0.10
-        return L.acabado(img, 0.02, 0.3)
+        return L.acabado(img, 0.02, 0.3, rng)
 
-    return dict(N=N, cuadro=cuadro, S=16, obt=0.7, post=post)
+    def pos(f):
+        if f >= 7 * paso:
+            return xc[7]
+        i = min(6, int(f / paso))
+        return xc[i] + (xc[i + 1] - xc[i]) * eio5((f - i * paso) / paso)
+
+    def estela(f0, f1):
+        """(17-dic, mejora 2327, la persona: «sigue puliendo») El cuadro con la película corriendo de f0 a f1 (lo que
+        dura el obturador). VISTO en la hoja de la boda 27-nov: con la intro estirada a la canción quedaban 3 muestras
+        por cuadro y en lo más rápido de cada paso (~160 px por cuadro) se veían 3 copias sueltas de la foto, a ~40 px,
+        en vez de una estela. Mientras la película solo corre (sin el zoom del final) se mueve en línea recta a lo
+        largo de sí misma: la estela es la película desenfocada a lo largo, con UNA muestra (además, más rápido)."""
+        if f1 > 7 * paso:                            # el zoom del final gira y crece: con muestras, como siempre
+            return None
+        X = pos(0.5 * (f0 + f1))
+        k = int(round(abs(pos(f1) - pos(f0))))
+        x0 = max(0, int(X - W / 2.0 - k - 160))      # solo lo que se ve (la película entera son 142 MB)
+        x1 = min(tira.shape[1], int(X + W / 2.0 + k + 160))
+        src = tira[:, x0:x1]
+        if k >= 3:
+            src = cv2.blur(src, (k, 1), borderType=cv2.BORDER_CONSTANT)
+        M = cv2.getRotationMatrix2D((X - x0, HS / 2.0), -3.0, 1.0)
+        M[0, 2] += W / 2 - (X - x0)
+        M[1, 2] += H / 2 - HS / 2.0
+        capa = cv2.warpAffine(src, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        return L.sobre(fondo, capa)
+
+    out = dict(N=N, cuadro=cuadro, S=16, obt=0.7, post=post)
+    if _mejora_2325() and _mejora_2327():
+        out["estela"] = estela
+    return out
 
 
 def _mosaico(L, fotos):
@@ -922,10 +956,15 @@ def _ffmpeg_video(salida, fps):
     horizontales de build_trailers ni en las plantillas). Lo que diga ffmpeg queda en ff.errores para el aviso."""
     import tempfile
     errores = tempfile.TemporaryFile()
+    # (17-dic, mejora 2325) «faster» en vez de «fast»: MEDIDO con los mismos cuadros (Zoom y Tira de 328 cuadros, CRF 13)
+    # 10,6 -> 6,7 s y 14,5 -> 10,0 s, PSNR 47,8 -> 47,3 y 46,8 -> 46,1 dB (SSIM 0,992 -> 0,991): invisible, y el clip
+    # aún pasa por el render de DaVinci. Con las intros ya hechas en hilos, ffmpeg era casi la mitad de lo que tardan.
+    # «veryfast» perdía 1,5-2,3 dB (el grano de la Tira): no.
+    preset = "faster" if _mejora_2325() else "fast"
     ff = subprocess.Popen(
         ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "%dx%d" % (W, H),
          "-r", str(fps), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-         "-c:v", "libx264", "-preset", "fast", "-crf", "13", "-threads", "6", "-colorspace", "bt709",
+         "-c:v", "libx264", "-preset", preset, "-crf", "13", "-threads", "6", "-colorspace", "bt709",
          "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", "-an", salida],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=errores, creationflags=rutas.SIN_VENTANA)
     ff.errores = errores
@@ -1059,6 +1098,20 @@ class _Texto:
             return np.clip(s, 0, 0.82)
         self.a1, self.a2 = a1[self.y0:].copy(), a2[self.y0:].copy()
         self.s1, self.s2 = sombra(a1)[self.y0:].copy(), sombra(a2)[self.y0:].copy()
+        # (17-dic, mejora 2325) solo las columnas donde hay letras o sombra, con aire para lo que crecen (la de golpe
+        # cae de 1,22 veces) y se corren (glitch, 16 px): MEDIDO, las letras eran 51 ms de cada cuadro sobre los
+        # 1920 px de ancho aunque el nombre ocupe la mitad. Fuera de esas columnas no cambiaba nada.
+        self.xa, self.xb = 0, W
+        if _mejora_2325():
+            cols = np.where((self.a1 + self.a2 + self.s1 + self.s2).max(axis=0) > 0)[0]
+            if len(cols):
+                lejos = max(self.cx - cols[0], cols[-1] + 1 - self.cx)
+                aire = int(math.ceil(0.25 * lejos)) + 40
+                self.xa, self.xb = max(0, int(cols[0]) - aire), min(W, int(cols[-1]) + 1 + aire)
+                self.a1, self.a2, self.s1, self.s2 = (np.ascontiguousarray(c[:, self.xa:self.xb])
+                                                      for c in (self.a1, self.a2, self.s1, self.s2))
+                self.xs = self.xs[self.xa:self.xb].copy()
+        self.cxl = self.cx - self.xa                 # el centro, en las columnas que se tocan
         self.tinta = np.array(_TINTA_TEXTO.get(clave, (1.0, 1.0, 1.0)), np.float32)
         self.peso = np.clip(self.s1 + self.s2, 0, 1)          # dónde mirar lo claro que está el fondo
         self.peso_t = float(self.peso.sum()) or 1.0
@@ -1068,7 +1121,7 @@ class _Texto:
     def _mover(self, capa, cy, escala, dy, dx=0.0):
         if abs(escala - 1) < 1e-4 and abs(dy) < 0.05 and abs(dx) < 0.05:
             return capa
-        m = self.np.array([[escala, 0, (1 - escala) * self.cx + dx], [0, escala, (1 - escala) * cy + dy]], self.np.float32)
+        m = self.np.array([[escala, 0, (1 - escala) * self.cxl + dx], [0, escala, (1 - escala) * cy + dy]], self.np.float32)
         return self.cv2.warpAffine(capa, m, (capa.shape[1], capa.shape[0]), flags=self.cv2.INTER_LINEAR)
 
     def poner(self, img, j):
@@ -1102,7 +1155,7 @@ class _Texto:
             filo = 70.0
             cortina = np.clip(((self.medio2 + filo) * p2 - np.abs(self.xs - self.cx)) / filo + 1, 0, 1)[None, :]
             a2, s2 = a2 * cortina, s2 * cortina
-        zona = img[self.y0:]
+        zona = img[self.y0:, self.xa:self.xb]
         # sobre un fondo claro (un flash, una foto blanca, el papel de una polaroid) la sombra aprieta más
         claro = float((zona.mean(axis=2) * self.peso).sum()) / self.peso_t
         fuerza = 1.0 + 0.9 * c01((claro - 0.45) / 0.35)
@@ -1137,7 +1190,9 @@ def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas
     # estirada, cada cuadro se mueve menos: hacen falta menos muestras para la misma estela
     S = max(2, min(int(p.get("S", 4)), int(math.ceil(p.get("S", 4) * N * fps / 24.0 / n)))) if p.get("S", 4) > 1 else 1
     obt = float(p.get("obt", 0.5))
-    tmp = salida + ".tmp.mp4"
+    tmp = _tmp(salida)
+    if _mejora_2325():
+        return _render_hilos(L, p, n, N, S, obt, sal, ani, letras, fps, tmp, salida, avance, int(cola))
 
     def muestras(j):
         acc = None
@@ -1192,16 +1247,137 @@ def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas
     return n
 
 
+def _adelante():
+    """Cuántos cuadros se hacen a la vez. TRAILER_INTRO_ADELANTE manda; si no, (mejora 2325) según el procesador
+    (rendimiento.a_la_vez: 3 en el modo liviano o con poca RAM, como antes)."""
+    if os.environ.get("TRAILER_INTRO_ADELANTE"):
+        return ADELANTE
+    try:
+        import rendimiento
+        return int(rendimiento.a_la_vez(3, ADELANTE_MAX, ADELANTE_PARTE))
+    except Exception:
+        return ADELANTE
+
+
+def _render_hilos(L, p, n, N, S, obt, sal, ani, letras, fps, tmp, salida, avance, cola):
+    """(17-dic, mejora 2325, la persona: «mejora la optimización») render_video con TODO el cuadro en los hilos: antes
+    solo las muestras iban en hilos y el acabado (viñeta y grano), las letras y el paso a 8 bits seguían de uno en uno
+    en el hilo del armado. Ahora cada hilo entrega el cuadro ya listo para ffmpeg, con el grano de SU cuadro (al azar
+    igual, con su propia semilla: el clip no cambia de aspecto), y los cuadros IGUALES (la espera quieta de la Tira con
+    un primer hueco largo, la cola) se dibujan una vez. MEDIDO: ver mapa id=efectos."""
+    import collections
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    np = L.np
+    total = n + cola
+
+    estela = p.get("estela")                      # (mejora 2327) el estilo hace él la estela de todo el obturador
+
+    def tiempos(j):
+        fs_ = tuple(min(N - 1e-3, float(np.interp(min(j, n - 1) + obt * (k + 0.5) / S, sal, ani))) for k in range(S))
+        if estela is None:
+            return fs_
+        ab = tuple(min(N - 1e-3, float(np.interp(min(j, n - 1) + t, sal, ani))) for t in (0.0, obt))
+        return ab + fs_
+
+    claves = [tiempos(j) for j in range(total)]
+    usos = collections.Counter(claves)
+    memo, cerrojo = {}, threading.Lock()
+
+    def muestras(fs_):
+        if estela is not None:
+            img = estela(fs_[0], fs_[1])
+            if img is not None:
+                return img
+            fs_ = fs_[2:]
+        acc = None
+        for f in fs_:
+            c = p["cuadro"](f)
+            acc = c if acc is None else acc + c
+        return acc / S
+
+    def base(j):
+        k = claves[j]
+        if usos[k] < 2:
+            return muestras(k)
+        with cerrojo:                             # el mismo cuadro en varios: se dibuja una vez y se suelta al usarse
+            ent = memo.setdefault(k, [threading.Lock(), None, usos[k]])
+        with ent[0]:
+            if ent[1] is None:
+                ent[1] = muestras(k)
+            img, ent[2] = ent[1], ent[2] - 1
+        if ent[2] <= 0:
+            with cerrojo:
+                memo.pop(k, None)
+        return img                                # (nadie lo cambia: el acabado devuelve uno nuevo)
+
+    def listo(j):
+        img = base(j)
+        rng = np.random.default_rng((9, j))
+        f0 = float(np.interp(min(j, n - 1), sal, ani))
+        img = p["post"](img, f0, rng) if "post" in p else L.acabado(img, p.get("grano", 0.012), p.get("vin", 0.22), rng)
+        if letras is not None and j < n:
+            img = letras.poner(np.ascontiguousarray(img, np.float32), j)
+        np.clip(img, 0, 1, out=img)               # lo mismo que (clip(img) * 255 + 0.5) sin 3 copias de 25 MB
+        img *= 255
+        img += 0.5
+        return img.astype(np.uint8).tobytes()
+
+    adel = max(1, _adelante())
+    ff = _ffmpeg_video(tmp, fps)
+    hilos = ThreadPoolExecutor(adel)
+    pend = {}
+    try:
+        for j in range(total):
+            for jj in range(j, min(total, j + adel + 1)):
+                if jj not in pend:
+                    pend[jj] = hilos.submit(listo, jj)
+            ff.stdin.write(pend.pop(j).result())
+            if avance and j % 10 == 0:
+                avance(j, n)
+        ff.stdin.close()
+        rc = ff.wait(timeout=ESPERA_FFMPEG_S if _mejora_2326() else None)
+        if rc != 0:
+            dijo = _dijo_ffmpeg(ff)
+            raise RuntimeError("ffmpeg no pudo escribir el clip de la intro" + (": " + dijo if dijo else ""))
+    except Exception:
+        try:
+            ff.kill()
+        except Exception:
+            pass
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    finally:
+        for fu in pend.values():
+            fu.cancel()
+        hilos.shutdown(wait=True)
+        _dijo_ffmpeg(ff)
+    os.replace(tmp, salida)
+    return n
+
+
 def render_destello(salida, fps=24):
     """El destello blanco con que entra el video (va en la pista LUZ, en «Pantalla»: negro = no cambia nada)."""
     import numpy as np
-    tmp = salida + ".tmp.mp4"
+    tmp = _tmp(salida)
     ff = _ffmpeg_video(tmp, fps)
-    for g in range(DESTELLO_F):
-        v = 0.92 * math.exp(-g * (24.0 / fps) / 2.4) * (1.0 - g / float(DESTELLO_F)) ** 0.5
-        ff.stdin.write(np.full((H, W, 3), int(round(255 * v)), np.uint8).tobytes())
-    ff.stdin.close()
-    rc, dijo = ff.wait(), _dijo_ffmpeg(ff)
+    try:
+        for g in range(DESTELLO_F):
+            v = 0.92 * math.exp(-g * (24.0 / fps) / 2.4) * (1.0 - g / float(DESTELLO_F)) ** 0.5
+            ff.stdin.write(np.full((H, W, 3), int(round(255 * v)), np.uint8).tobytes())
+        ff.stdin.close()
+        rc = ff.wait(timeout=ESPERA_FFMPEG_S)
+    except Exception:
+        try:
+            ff.kill()
+        except Exception:
+            pass
+        _dijo_ffmpeg(ff)
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    dijo = _dijo_ffmpeg(ff)
     if rc != 0:
         raise RuntimeError("ffmpeg no pudo escribir el destello" + (": " + dijo if dijo else ""))
     os.replace(tmp, salida)
@@ -1222,11 +1398,27 @@ def banco():
     return _IDX
 
 
+_AUDIO = {}
+
+
 def _leer_audio(ruta):
+    """El sonido en estéreo a SR. (mejora 2325) Lo leído queda en memoria para la siguiente intro del mismo armado
+    (Horizontal 1 y 2, el de 1 y 3 min…: los mismos whoosh e impactos; cada uno era un ffmpeg nuevo)."""
     import numpy as np
+    try:
+        clave = (ruta, os.path.getsize(ruta), os.path.getmtime(ruta))
+    except OSError:
+        clave = None
+    if clave is not None and clave in _AUDIO and _mejora_2325():
+        return _AUDIO[clave].copy()
     crudo = subprocess.run(["ffmpeg", "-v", "error", "-i", ruta, "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"],
                            capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA).stdout
-    return np.frombuffer(crudo[:len(crudo) // 8 * 8], np.float32).reshape(-1, 2).copy()
+    y = np.frombuffer(crudo[:len(crudo) // 8 * 8], np.float32).reshape(-1, 2).copy()
+    if clave is not None and len(y) and _mejora_2325():
+        if sum(len(v) for v in _AUDIO.values()) * 8 > 200 * 1024 * 1024:
+            _AUDIO.clear()                        # tope: ~200 MB de sonidos en memoria
+        _AUDIO[clave] = y.copy()
+    return y
 
 
 def mezclar_sfx(eventos, n_intro, fps, salida, a_clip=None):
@@ -1277,7 +1469,7 @@ def mezclar_sfx(eventos, n_intro, fps, salida, a_clip=None):
     k = int(0.5 * SR)
     b[-k:] *= np.linspace(1, 0, k, dtype=np.float32)[:, None] ** 1.5
     b *= 0.6 / (np.abs(b).max() + 1e-6)             # como las rampas XV_RAMPA_*: pico a -4,5 dB
-    tmp = salida + ".tmp"
+    tmp = _tmp(salida, ".tmp")
     with wave.open(tmp, "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(2)
@@ -1300,6 +1492,8 @@ def _huella(clave, rutas_fotos, fps, n, marcas=None, cola=0, texto=None):
         h.update(b"|caras dentro")                   # (mejora 2323) recortes y zooms hacia las caras
     if clave == "tira" and _mejora_2324():
         h.update(b"|tira sin puntas vacias")         # (mejora 2324)
+    if clave == "tira" and _mejora_2325() and _mejora_2327():
+        h.update(b"|tira estela continua")           # (mejora 2327)
     return h.hexdigest()[:12]
 
 
@@ -1338,6 +1532,82 @@ def _mejora_2324():
         return mejoras.activa(2324)
     except Exception:
         return True
+
+
+def _mejora_2325():
+    try:
+        import mejoras
+        return mejoras.activa(2325)
+    except Exception:
+        return True
+
+
+def _mejora_2326():
+    try:
+        import mejoras
+        return mejoras.activa(2326)
+    except Exception:
+        return True
+
+
+def _mejora_2327():
+    try:
+        import mejoras
+        return mejoras.activa(2327)
+    except Exception:
+        return True
+
+
+# (17-dic, mejora 2326, la persona: «previene fallos») lo que podía dejar la intro a medias o colgar el armado
+ESPERA_FFMPEG_S = 180                  # ffmpeg ya recibió todos los cuadros: si no termina en esto, está colgado
+RESTOS_HORAS = 6                       # los .tmp de un armado cortado (luz, cierre) se borran pasado esto
+MB_POR_CUADRO = 0.35                   # lo que ocupa un cuadro de intro en el MP4 (MEDIDO: Ráfaga 325 cuadros, 100 MB)
+
+
+def _tmp(salida, ext=".tmp.mp4"):
+    """El archivo de paso de `salida`. (mejora 2326) Con el número de ESTE proceso: dos armados a la vez (o el ejemplo
+    de la ventana) con la misma intro escribían el mismo .tmp y ffmpeg -y se lo pisaba a medias."""
+    return "%s.%d%s" % (salida, os.getpid(), ext) if _mejora_2326() else salida + ext
+
+
+def _sirve(ruta, minimo):
+    """¿El archivo ya hecho está entero? (mejora 2326) Antes bastaba con que existiera: uno vacío o cortado (disco
+    lleno, antivirus) quedaba para siempre en la caché y la intro salía negra o no entraba."""
+    try:
+        return os.path.getsize(ruta) >= (minimo if _mejora_2326() else 0)
+    except OSError:
+        return False
+
+
+def _limpiar_restos(d):
+    """(mejora 2326) Los .tmp de un armado cortado a media intro (hasta 100 MB cada uno) quedaban para siempre en
+    intros_fotos. Solo los de este programa (*.tmp*) y viejos: uno de hace menos de RESTOS_HORAS puede ser de otro
+    armado que está escribiendo ahora."""
+    if not _mejora_2326():
+        return
+    import time
+    lim = time.time() - RESTOS_HORAS * 3600
+    for f in glob.glob(os.path.join(d, "*.tmp*")):
+        try:
+            if os.path.getmtime(f) < lim:
+                os.remove(f)
+        except OSError:
+            pass
+
+
+def _hay_espacio(d, cuadros):
+    """(mejora 2326) Sin espacio, ffmpeg fallaba tras ~1 min de dibujar y dejaba el .tmp: se avisa antes, claro."""
+    if not _mejora_2326():
+        return
+    import shutil
+    try:
+        libre = shutil.disk_usage(d).free
+    except OSError:
+        return
+    falta = int((cuadros * MB_POR_CUADRO + 50) * 1024 * 1024)
+    if libre < falta:
+        raise RuntimeError("no hay espacio en el disco para la intro (quedan %d MB, hacen falta %d MB)" % (
+            libre // (1024 * 1024), falta // (1024 * 1024)))
 
 
 def _caras_de(im):
@@ -1453,22 +1723,24 @@ def hacer(clave, rutas_fotos, fps=24, n=None, log=print, marcas=None, cola=0, te
     sal, ani = _nudos(clave, n, marcas)
     base = os.path.join(carpeta(), "INTRO %s %s" % (clave.upper(), _huella(clave, rutas_fotos, fps, n, marcas, cola, texto)))
     video, sfx, destello = base + ".mp4", base + ".wav", os.path.join(carpeta(), "DESTELLO ENTRADA %d.mp4" % fps)
-    if not os.path.isfile(video):
+    _limpiar_restos(carpeta())
+    if not _sirve(video, 64 * 1024):
         import time
+        _hay_espacio(carpeta(), n + int(cola))
         t0 = time.time()
         render_video(clave, rutas_fotos, video, fps, n, marcas=marcas, cola=cola, texto=texto)
         log("Intro «%s»: clip de %d cuadros hecho con las fotos del evento en %.0f s%s." % (
             nombre(clave), n, time.time() - t0, (", con «%s» de apertura" % texto[0]) if texto else ""))
     else:
         log("Intro «%s»: el clip ya estaba hecho con estas fotos." % nombre(clave))
-    if not os.path.isfile(sfx):
+    if not _sirve(sfx, 1024):
         try:
             eventos = _sonidos(clave)
             if not mezclar_sfx(eventos, n, fps, sfx, a_clip=lambda c: _a_clip(c, sal, ani)):
                 log("Intro «%s»: sin la biblioteca de sonidos; suena la rampa de siempre." % nombre(clave))
         except Exception as ex:
             log("Intro «%s»: no se pudo mezclar su sonido (%s); suena la rampa de siempre." % (nombre(clave), ex))
-    if not os.path.isfile(destello):
+    if not _sirve(destello, 1024):
         try:
             render_destello(destello, fps)
         except Exception as ex:
