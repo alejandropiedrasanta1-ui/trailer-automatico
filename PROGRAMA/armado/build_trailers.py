@@ -1504,6 +1504,17 @@ def emo_suave(items):
     return n
 
 
+def _ritmo_a_pantalla(ver, ritmo):
+    """(17-dic, mejora 2344) «ritmo <sufijo> | {json}»: la canción de esta versión (golpes, compases, partes) para
+    la banda «La música» de la pantalla de trabajo (Ventana._evento_trabajo)."""
+    try:
+        dato = getattr(ritmo, "ULTIMO", {}).get("pantalla")
+        if dato and _mejora(2344):
+            print("ritmo %s | %s" % (ver["sufijo"], json.dumps(dato, ensure_ascii=False, separators=(",", ":"))))
+    except Exception:
+        pass
+
+
 def _mejora(n):
     try:
         import mejoras
@@ -13517,6 +13528,7 @@ def main():
                     aviso("%s: no se pudo leer el ritmo (%s)" % (ver["sufijo"], ex))
                 if golpes:                       # (15-dic, mejora 335) los compases, para marcarlos en la línea
                     ver = dict(ver, compases_f=list(ritmo.ULTIMO.get("compases") or []))
+                    _ritmo_a_pantalla(ver, ritmo)
             zonas_t = zonas_de((pelicula_marcas(tls, total_f, fps) if es_peli else None) or tpl.GetMarkers() or {},
                                total_f, intro_f_v, fps)
             if aco and aco.get("zonas"):         # (7-dic) acortado: cada capítulo con lo que su video aguantó (no se
@@ -13543,6 +13555,7 @@ def main():
                             ver["musica_capitulos"], fps, TIPO_EVENTO))
                         if golpes:
                             ver = dict(ver, compases_f=list(ritmo.ULTIMO.get("compases") or []))
+                            _ritmo_a_pantalla(ver, ritmo)
                 except Exception as ex:
                     aviso("%s: no se pudo poner una canción por capítulo (%s)" % (ver["sufijo"], ex))
             elif ver["seg"] > 90 and ritmo and ritmo.ULTIMO.get("compases"):

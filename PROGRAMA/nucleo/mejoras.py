@@ -718,6 +718,10 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2344, "«La música» sobre los capítulos", True,
+          "Mientras DaVinci llena los capítulos, arriba se ve la canción del video como una pista: sus golpes y "
+          "compases (la IA del ritmo), la fuerza de cada parte, dónde empieza cada capítulo (un rombo de oro si cae "
+          "en un compás), los golpes por minuto y hasta dónde llenó DaVinci, que late con cada plano puesto.")
 registrar(2343, "Micro animaciones de la cámara lenta y del día", True,
           "La revisión de la cámara lenta (hasta 37 min) se ve toma a toma: su tira con lo sucio en rojo (de espaldas, "
           "algo delante, borrosa), el tramo limpio en oro y los segundos limpios contando. Al ordenar el material, "

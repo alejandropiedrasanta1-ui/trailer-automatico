@@ -61,6 +61,7 @@ Item {
     readonly property bool p1157: typeof pulido !== "undefined" && !!pulido.m1157   // el que no salió lleva «×»
     readonly property bool p2342: typeof pulido !== "undefined" && !!pulido.m2342   // (17-dic) velo de la ficha, tarjeta con aire
     readonly property bool p2343: typeof pulido !== "undefined" && !!pulido.m2343   // (17-dic) «Tu día» y la cámara lenta
+    readonly property bool p2344: typeof pulido !== "undefined" && !!pulido.m2344   // (17-dic) «La música» sobre los capítulos
     onRepetirNChanged: if (repetirN > 0 && typeof pulido !== "undefined" && !!pulido.m1139 && (final === "ok" || final === "aviso")) repetirFinal()
     signal abrirArchivo(string ruta)  // la hoja REVISAR: la abre Python con el visor de fotos
     signal abrirVideo(string etq)     // doble clic en la tarjeta de un video listo o armado
@@ -203,6 +204,7 @@ Item {
     property int capId: -1
     property var caps: []
     property string capVersion: ""
+    property var capRitmo: null       // (17-dic, mejora 2344) su canción (ritmo.py: golpes, compases, partes, bpm)
     property int capK: -1
     property real capF: 0
     property bool capPuestos: false
@@ -490,7 +492,7 @@ Item {
         }
         // los capítulos del video que se arma y por cuál va DaVinci
         var cp = ev.capitulos
-        if (!cp) { if (capId !== -1) { capId = -1; caps = []; capVersion = ""; capK = -1; capF = 0; capPuestos = false } }
+        if (!cp) { if (capId !== -1) { capId = -1; caps = []; capVersion = ""; capK = -1; capF = 0; capPuestos = false; capRitmo = null } }
         else {
             if (cp.id !== capId) {
                 capId = cp.id; capVersion = cp.version || ""
@@ -508,6 +510,8 @@ Item {
                 for (var z = 0; z < mMuro.count; z++) if (mMuro.get(z).juicio === "fuera") _vaciar(z)   // las descartadas no van al mazo
             }
             capK = cp.k; capF = cp.f; capPuestos = !!cp.puestos
+            var rt = cp.ritmo || null      // (mejora 2344) solo si cambia: la banda vuelve a entrar con otra canción
+            if ((rt ? rt.n + "|" + rt.ng + "|" + rt.d : "") !== (capRitmo ? capRitmo.n + "|" + capRitmo.ng + "|" + capRitmo.d : "")) capRitmo = rt
         }
     }
     function _norm(o, campos) { var r = {}; for (var k in campos) r[k] = (o && o[k] !== undefined && o[k] !== null) ? o[k] : campos[k]; return r }
@@ -606,7 +610,7 @@ Item {
         _colaA = []; _soltarTurno()
         mModo = ""; mNombre = ""; mFicha = ""; mTexto = ""; mVeredicto = ""; mMapa = ""; mCara = ""; mGemela = ""; mValor = -1; mFin = null; mId++
         marco.srcA = ""; marco.srcB = ""
-        capId = -1; caps = []; capVersion = ""; capK = -1; capF = 0; capPuestos = false; _tomasDe = ({}); _etqCuadro = ""
+        capId = -1; caps = []; capVersion = ""; capK = -1; capF = 0; capPuestos = false; capRitmo = null; _tomasDe = ({}); _etqCuadro = ""
         _verVista = ""; _logro = ""; _escenaVista = escena
         pasosVistos = false; recienEntra = true; vePasos.restart(); finEntra.restart()
         fase = faseCalc
@@ -2142,7 +2146,7 @@ Item {
                             : raiz.capPuestos ? nc - 1 : Math.max(0, raiz.capK)
                         property real corre: Math.max(0, Math.min(nc - 4, foco - 2)) * paso
                         Behavior on corre { enabled: raiz.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
-                        function verY(y) { return raiz.seg(y, -50, 16) * (1 - raiz.seg(y, 424, 474)) }
+                        function verY(y) { return (musica.hay ? raiz.seg(y, -6, 46) : raiz.seg(y, -50, 16)) * (1 - raiz.seg(y, 424, 474)) }
                         property real fund: raiz.fase === "cuadro" ? 1 : 0       // al renderizar todo se funde en el cuadro
                         Behavior on fund { NumberAnimation { duration: 600; easing.type: Easing.InOutCubic } }
                         property int _ich: 0
@@ -2368,6 +2372,162 @@ Item {
                             }
                         }
                         Chispas { id: chA } Chispas { id: chB } Chispas { id: chC } Chispas { id: chD }
+
+                        // (17-dic, mejora 2344, la persona: «sigue puliendo más») «LA MÚSICA»: la canción del video sobre sus
+                        // capítulos, como una pista de audio: sus golpes y compases (la IA del ritmo, ritmo.py), la fuerza de
+                        // cada parte, dónde empieza cada capítulo (oro si cae en un compás) y hasta dónde llenó DaVinci, con un
+                        // golpe por plano puesto. Entra una vez por canción (1,5 s); nada corre solo
+                        Item {
+                            id: musica
+                            readonly property var r: raiz.p2344 && !raiz.liviano ? raiz.capRitmo : null   // en modo liviano, sin adornos nuevos
+                            readonly property bool hay: !!r && (Number(r.d) || 0) > 0 && !!r.g && r.g.length > 0 && capas.nc > 0
+                            x: 62; y: 0; width: 830; height: 36; z: 35
+                            opacity: hay ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 300 } }
+                            visible: opacity > 0.01
+                            readonly property real ancho: 740
+                            readonly property var inicios: {
+                                var b = [], t = 0
+                                for (var i = 0; i < capas.nc; i++) { b.push(t); t += Number(raiz.caps[i].seg) || 0 }
+                                b.push(t)
+                                return b
+                            }
+                            readonly property real total: Math.max(1, inicios[inicios.length - 1] || 0, r ? Number(r.d) || 0 : 0)
+                            function xDe(t) { return Math.max(0, Math.min(1, t / total)) * ancho }
+                            function mmss(t) { var s = Math.max(0, Math.round(t)); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + s % 60 }
+                            // hasta dónde llenó DaVinci: los capítulos puestos y lo que va del que llena
+                            readonly property real lleno: raiz.capPuestos ? inicios[capas.nc] || total
+                                : raiz.capK < 0 ? 0 : (inicios[raiz.capK] || 0) + raiz.capF * (Number((raiz.caps[raiz.capK] || {}).seg) || 0)
+                            // la fuerza de la canción en t (sus partes, 0-1); sin partes, media
+                            function fuerza(t) {
+                                var p = r && r.p ? r.p : []
+                                for (var i = 0; i < p.length; i++) if (t >= p[i][0] && t < p[i][1]) return Math.max(0, Math.min(1, Number(p[i][2]) || 0))
+                                return 0.5
+                            }
+                            function enCompas(t) {
+                                var c = r && r.c ? r.c : []
+                                for (var i = 0; i < c.length; i++) if (Math.abs(c[i] - t) < 0.15) return true
+                                return false
+                            }
+                            readonly property var golpes: {
+                                var g = r && r.g ? r.g : [], o = []
+                                for (var i = 0; i < g.length; i++) o.push({ "x": xDe(g[i]), "h": 3 + 8 * fuerza(g[i]) })
+                                return o
+                            }
+                            readonly property var compases: { var c = r && r.c ? r.c : [], o = []; for (var i = 0; i < c.length; i++) o.push(xDe(c[i])); return o }
+                            property real e: 1
+                            readonly property string clave: r ? r.n + "|" + r.ng + "|" + r.d : ""
+                            onClaveChanged: { capa = 0; if (clave !== "") { if (raiz.vivo && !raiz.quieto_) { e = 0; entraM.restart() } else e = 1 } }
+                            // los golpes nacen DESPUÉS de las filas y de a una capa por cuadro (MEDIDO con medir_fluidez armado:
+                            // ~430 rayas en el mismo cuadro que las filas subían «capítulos llegan» de 18 a 19,5 ms)
+                            property int capa: 0
+                            Timer { interval: 16; repeat: true; running: musica.hay && musica.capa < 2 && capas.filasListas >= capas.nc
+                                onTriggered: musica.capa++ }
+                            NumberAnimation { id: entraM; target: musica; property: "e"; from: 0; to: 1; duration: 1500 }
+                            property real golpe: 0
+                            NumberAnimation { id: golpeM; target: musica; property: "golpe"; from: 1; to: 0; duration: 460; easing.type: Easing.OutCubic }
+                            Connections { target: capas; function onPuestosTodosChanged() { if (musica.hay && raiz.vivo && !raiz.quieto_) golpeM.restart() } }
+
+                            // la letra: «LA MÚSICA · canción» y, a la derecha, sus golpes por minuto y compases contando
+                            Text {
+                                id: tituloM
+                                text: "LA MÚSICA"; color: raiz.oro; font.family: raiz.familia; font.pixelSize: 10; font.bold: true
+                                font.letterSpacing: 2.2; opacity: raiz.oc(raiz.seg(musica.e, 0, 0.25))
+                            }
+                            Text {
+                                x: tituloM.implicitWidth + 10; y: -1; width: musica.ancho - x - 190; elide: Text.ElideRight
+                                text: musica.r ? musica.r.n + ((musica.r.k || 1) > 1 ? "  y " + (musica.r.k - 1) + " más" : "") : ""
+                                color: raiz.claro; font.family: raiz.familia; font.pixelSize: 11; font.weight: Font.DemiBold
+                                opacity: raiz.oc(raiz.seg(musica.e, 0.08, 0.35))
+                                transform: Translate { x: -8 * (1 - raiz.oc(raiz.seg(musica.e, 0.08, 0.35))) }
+                            }
+                            Text {
+                                readonly property real k: raiz.oc(raiz.seg(musica.e, 0.15, 0.75))
+                                x: musica.ancho - implicitWidth; y: -1
+                                text: !musica.r ? "" : ((musica.r.bpm || 0) > 0 ? Math.round(musica.r.bpm * k) + " por minuto  ·  " : "")
+                                      + Math.round((musica.r.nc || 0) * k) + " compases"
+                                color: raiz.gris; font.family: raiz.familia; font.pixelSize: 11
+                                opacity: raiz.oc(raiz.seg(musica.e, 0.15, 0.4))
+                            }
+                            // la pista: las partes (su fuerza, muy tenue), los golpes en gris y, encima, lo ya lleno en oro
+                            Item {
+                                id: pistaM
+                                y: 15; width: musica.ancho; height: 14
+                                // se dibuja de izquierda a derecha al entrar
+                                Item {
+                                    width: musica.ancho * raiz.oc(raiz.seg(musica.e, 0.1, 0.8)); height: parent.height; clip: true
+                                    Repeater {
+                                        model: musica.capa >= 1 ? musica.golpes : []
+                                        Rectangle { x: modelData.x; width: 1; height: modelData.h; y: (pistaM.height - height) / 2; color: raiz.gris; opacity: 0.38 }
+                                    }
+                                    Repeater {
+                                        model: musica.capa >= 1 ? musica.compases : []
+                                        Rectangle { x: modelData; width: 1; height: 14; y: 0; color: raiz.claro; opacity: 0.32 }
+                                    }
+                                }
+                                Item {
+                                    width: Math.min(musica.ancho * raiz.oc(raiz.seg(musica.e, 0.1, 0.8)), musica.xDe(musica.lleno)); height: parent.height; clip: true
+                                    Behavior on width { enabled: raiz.vivo && musica.e >= 1; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                                    Repeater {
+                                        model: musica.capa >= 2 ? musica.golpes : []
+                                        Rectangle { x: modelData.x; width: 1; height: modelData.h; y: (pistaM.height - height) / 2; color: raiz.oro; opacity: 0.85 }
+                                    }
+                                    Repeater {
+                                        model: musica.capa >= 2 ? musica.compases : []
+                                        Rectangle { x: modelData; width: 1; height: 14; y: 0; color: raiz.oro }
+                                    }
+                                }
+                            }
+                            // los capítulos sobre la canción: su barra de color crece uno tras otro; el que empieza en un compás
+                            // lleva su rombo de oro, que se asienta en su sitio cuando DaVinci llega a él
+                            Repeater {
+                                model: raiz.caps
+                                Item {
+                                    readonly property real a: musica.inicios[index] || 0
+                                    readonly property real b: musica.inicios[index + 1] || a
+                                    readonly property real k: raiz.oc(raiz.seg(musica.e, 0.3 + 0.5 * index / Math.max(1, capas.nc), 0.5 + 0.5 * index / Math.max(1, capas.nc)))
+                                    readonly property bool listo: raiz.capPuestos || index < raiz.capK
+                                    readonly property bool compas: index > 0 && musica.enCompas(a)
+                                    Rectangle {
+                                        x: musica.xDe(parent.a) + 1; y: 33; height: 2; radius: 1
+                                        width: Math.max(1, (musica.xDe(parent.b) - musica.xDe(parent.a) - 2) * parent.k)
+                                        color: raiz.coloresCap[index % 4]
+                                        opacity: parent.listo ? 0.9 : index === raiz.capK ? 0.65 : 0.25
+                                        Behavior on opacity { NumberAnimation { duration: 300 } }
+                                    }
+                                    Rectangle {
+                                        visible: parent.compas
+                                        property real llega: parent.listo || index === raiz.capK ? 1 : 0
+                                        Behavior on llega { enabled: raiz.vivo; NumberAnimation { duration: 520; easing.type: Easing.OutBack } }
+                                        x: musica.xDe(parent.a) - 3 + 7 * (1 - llega); y: 31; width: 6; height: 6
+                                        rotation: 45; antialiasing: true
+                                        color: raiz.oro
+                                        opacity: parent.k * (0.45 + 0.55 * llega)
+                                    }
+                                }
+                            }
+                            // hasta dónde va: una raya fina y su punto, que late con cada plano que DaVinci pone
+                            Item {
+                                x: musica.xDe(musica.lleno); y: 12; width: 1; height: 24
+                                Behavior on x { enabled: raiz.vivo && musica.e >= 1; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                                opacity: raiz.oc(raiz.seg(musica.e, 0.75, 1)) * (raiz.capK >= 0 || raiz.capPuestos ? 1 : 0)
+                                Rectangle { width: 1; height: parent.height; color: raiz.blanco; opacity: 0.7 }
+                                Rectangle {
+                                    x: -width / 2 + 0.5; y: 10 - height / 2 + 0.5; width: 8 + 14 * (1 - musica.golpe); height: width; radius: width / 2
+                                    color: "transparent"; border.width: 1; border.color: raiz.oro; opacity: 0.6 * musica.golpe
+                                }
+                                Rectangle {
+                                    x: -width / 2 + 0.5; y: 10 - height / 2 + 0.5; width: 6; height: 6; radius: 3; color: raiz.blanco
+                                    scale: 1 + 0.6 * musica.golpe
+                                }
+                            }
+                            Text {
+                                x: musica.ancho + 12; y: 14
+                                text: musica.mmss(musica.lleno) + " de " + musica.mmss(musica.total)
+                                color: raiz.gris; font.family: raiz.familia; font.pixelSize: 11
+                                opacity: raiz.oc(raiz.seg(musica.e, 0.6, 1))
+                            }
+                        }
 
                         // (9-dic, propuesta 55) «x de y planos»: gira solo la cifra que cambia, con su barrita fina
                         Item {

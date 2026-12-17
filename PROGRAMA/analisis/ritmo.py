@@ -129,6 +129,46 @@ def _golpes_rejilla(ruta, src, dur, bpm):
     return [round(float(t), 3) for t in (np.arange(fase, len(flujo), p) * paso + win / 2.0 / sr) if t < dur]
 
 
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _nombre_cancion(ruta):
+    """«02 ROMANTICA A.mp3» -> «Romantica A»; una canción con su título («Artista - Título») queda como está."""
+    import re
+    n = re.sub(r"^\d{1,3}[ ._-]+", "", os.path.splitext(os.path.basename(ruta))[0]).strip() or os.path.basename(ruta)
+    if n.isupper():                     # «ROMANTICA B IGLESIA» -> «Romantica B Iglesia»
+        n = " ".join(w if len(w) == 1 else w.capitalize() for w in n.split())
+    return n[:44]
+
+
+def _para_pantalla(tramos, tiempos, compases, partes, subidas):
+    """(17-dic, mejora 2344) La canción de una línea, corta, para la pantalla de trabajo: golpes y compases en segundos
+    de la línea (hasta 240 y 80), sus partes con su energía, los golpes por minuto y la canción principal."""
+    g = sorted(tiempos)
+    if not tramos or len(g) < 8:
+        return None
+    pasos = sorted(b - a for a, b in zip(g, g[1:]) if 0.25 < b - a < 2.0)
+    bpm = int(round(60.0 / pasos[len(pasos) // 2])) if pasos else 0
+    c = sorted({round(x, 2) for x in compases})
+    rutas_t = []
+    for t in sorted(tramos, key=lambda t: t[2]):
+        if t[0] not in rutas_t:
+            rutas_t.append(t[0])
+    principal = max(tramos, key=lambda t: t[3])[0]
+    kg = max(1, -(-len(g) // 240))
+    kc = max(1, -(-len(c) // 80))
+    return {"n": _nombre_cancion(principal), "k": len(rutas_t), "bpm": bpm, "ng": len(g), "nc": len(c),
+            "i": round(min(t[2] for t in tramos), 2), "d": round(max(t[2] + t[3] for t in tramos), 2),
+            "g": [round(x, 2) for x in g[::kg]], "c": c[::kc],
+            "p": [[round(a, 1), round(b, 1), round(float(e), 2)] for a, b, e in sorted(partes)[:24]],
+            "s": [round(x, 1) for x in sorted(subidas)[:6]]}
+
+
 def golpes(tl, fps, base, log=print, tramos=None):
     """Frames de la timeline (desde 0) donde cae un golpe de musica. tramos: los de otra musica (musica_propia) en
     lugar de los de la linea."""
@@ -233,4 +273,9 @@ def golpes(tl, fps, base, log=print, tramos=None):
     ULTIMO["compases"] = sorted({int(round(t * fps)) for t in compases})
     ULTIMO["subidas"] = sorted(int(round(t * fps)) for t in subidas)
     ULTIMO["partes"] = sorted((int(round(a * fps)), int(round(b * fps)), e) for a, b, e in partes)
+    # (17-dic, mejora 2344) lo que la pantalla de trabajo dibuja de la canción («La música» sobre los capítulos)
+    try:
+        ULTIMO["pantalla"] = _para_pantalla(tramos, tiempos, compases, partes, subidas) if _mejora(2344) else None
+    except Exception:
+        ULTIMO["pantalla"] = None
     return frames

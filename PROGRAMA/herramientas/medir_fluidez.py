@@ -643,6 +643,11 @@ class Guion:
                         w._linea('  toma %s | sirve: 20 s buenos | {"m":"b40","d":20.0}' % tomas[i])
             return f
 
+        golpes_p = [round(0.3 + 0.625 * i, 2) for i in range(287)]
+        ritmo_prueba = {"n": "Romantica A", "k": 1, "bpm": 96, "ng": 287, "nc": 72, "i": 0.0, "d": 180.0,
+                        "g": golpes_p[::2], "c": [round(0.3 + 2.5 * i, 2) for i in range(72)],
+                        "p": [[0, 40, 0.4], [40, 110, 0.6], [110, 180, 0.9]], "s": [110.0]}
+
         def llenar():                                        # tres avisos por capitulo, como los da DaVinci
             t = 0
             for k in range(len(caps)):
@@ -654,7 +659,9 @@ class Guion:
                  (0.2, "foto prepara", lambda: self._grab("armado_prepara")),
                  (0.5, "veredictos 1", veredictos(0, 20)), (0.6, "veredictos 2", veredictos(20, 40)),
                  (1.6, "foto eligiendo", lambda: self._grab("armado_eligiendo")), (4.0, "eligiendo", None),
-                 (0.5, "capitulos llegan", lambda: w._linea("capitulos VIDEO FINAL HORIZONTAL 3 MIN | " + _json.dumps(caps))),
+                 # (17-dic, mejora 2344) con su canción: la banda «La música» entra y late con cada plano puesto
+                 (0.5, "capitulos llegan", lambda: (w._linea("ritmo 3min | " + _json.dumps(ritmo_prueba)),
+                                                    w._linea("capitulos VIDEO FINAL HORIZONTAL 3 MIN | " + _json.dumps(caps)))),
                  (1.6, "foto capitulos", lambda: self._grab("armado_capitulos")),
                  (0.4, "llenando", llenar), (len(caps) * 1.35 + 0.4, "foto llenos", lambda: self._grab("armado_llenos")),
                  (0.3, "puestos", lambda: w._linea("capitulos puestos | %d" % len(caps))),

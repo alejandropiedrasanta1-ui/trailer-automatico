@@ -8435,11 +8435,27 @@ def app():
                     ev["capitulos"] = {"id": (ev.get("capitulos") or {}).get("id", 0) + 1, "lista": lista,
                                        "version": self._nombre_version(a.group(1)), "k": -1, "f": 0.0,
                                        "puestos": False}
+                    # (17-dic, mejora 2344) la canción de ESTE video («ritmo <sufijo> | {…}», build_trailers)
+                    v = re.search(r"(\d+)\s*MIN\b", a.group(1).upper())   # «… - 3min» o «VIDEO FINAL … 3 MIN»
+                    clave = (v.group(1) + "min") if v else ("pelicula" if "PELICULA" in a.group(1).upper() else "")
+                    ev["capitulos"].update(clave=clave, ritmo=(ev.get("_ritmos") or {}).get(clave))
                     for c in lista:                   # (5-dic) y cada toma de su fila («tomas»)
                         ts = c.get("ts") if isinstance(c.get("ts"), dict) else {}
                         for archivo in [c.get("portada")] + list(c.get("fotos") or []) + list(c.get("tomas") or []):
                             if archivo:
                                 self._miniatura_de(archivo, t=ts.get(archivo))   # (7-dic) del segundo que entra
+                    cambio = True
+            a = None if cambio else re.match(r"^ritmo (\S+) \| (\{.*\})$", s)
+            if a:
+                import json
+                try:
+                    dato = json.loads(a.group(2))
+                except ValueError:
+                    dato = None
+                if isinstance(dato, dict) and dato.get("g"):
+                    ev.setdefault("_ritmos", {})[a.group(1)] = dato
+                    if ev.get("capitulos") and ev["capitulos"].get("clave") == a.group(1):
+                        ev["capitulos"]["ritmo"] = dato
                     cambio = True
             a = None if cambio else re.match(r"^capitulo (\d+) \| (\d+)/(\d+)$", s)
             if a and ev.get("capitulos"):
@@ -8522,7 +8538,7 @@ def app():
                               + ev.get("feed", []))[:8]
                 cambio = True
             if cambio:
-                t.poner_eventos(ev)
+                t.poner_eventos({k: v for k, v in ev.items() if not k.startswith("_")})   # (2344) «_»: solo de Python
 
         # (1.9.43) lo que se cuenta en «Lo que hace ahora»: (patron, icono, como se dice). Solo hechos reales del armado
         FEED = (
