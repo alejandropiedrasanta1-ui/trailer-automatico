@@ -134,6 +134,18 @@ def _calificar(t, tipo_evento, modelo):
     return c
 
 
+def _nombre(modelo):
+    """(17-dic) El nombre de la IA que de verdad contesta: «gemma-4-e4b-it:cinecaptions» es solo la etiqueta del
+    servidor propio, que tiene encendida la GRANDE (12B); el registro decía e4b y parecía la chica."""
+    try:
+        import vision_ia
+        if modelo == vision_ia.MODELO_GEMMA and vision_ia.grande():
+            return "Gemma 4 12B"
+    except Exception:
+        pass
+    return modelo
+
+
 def repartir(trozos, califs, n):
     """Con la calificacion de cada trozo: apertura, historia (de la mejor a la peor, a lo sumo n) y cierre."""
     notas = [(c["emocion"] if c and c.get("se_entiende") else 0) for c in califs]
@@ -190,6 +202,6 @@ def elegir(trozos, n, tipo_evento="boda", minutos=15, log=print):
     entiende = sum(1 for c in califs if c and c.get("se_entiende"))
     elegidas = len(res["historia"]) + (res["apertura"] is not None) + (res["cierre"] is not None)
     log("Guion de la voz con la IA local (%s): de %d frases se entienden %d y valen %d (%d preguntadas en %.0f s%s)."
-        % (modelo, len(trozos), entiende, elegidas, len(faltan) - fallos, time.time() - t0,
+        % (_nombre(modelo), len(trozos), entiende, elegidas, len(faltan) - fallos, time.time() - t0,
            ", %d sin respuesta" % fallos if fallos else ""))
     return res

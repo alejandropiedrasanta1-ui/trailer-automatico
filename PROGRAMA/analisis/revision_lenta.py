@@ -34,7 +34,16 @@ PASO = 0.5                     # medio segundo, como las medidas de la vista (bu
 TEMBLOR_PICO, BARRIDO_PICO = 2.0, 3.0     # = build_trailers.LENTO_TEMBLOR_PICO / LENTO_BARRIDO_PICO
 SEGUIDOS_MIN = 2               # tramos firmes de al menos 1 s (un lento de 1,5 s en pantalla gasta 0,75 s de toma)
 A_LA_VEZ = 8                   # cuadros preguntados a la vez (como vision_ia.segunda_mirada)
-MOTIVOS = ("estorbo", "espaldas", "borrosa")
+MOTIVOS = ("estorbo", "espaldas", "borrosa", "sin_ver")    # sin_ver: la IA no contestó ni a la segunda (mejora 2336)
+# (17-dic, mejora 2336, la persona: «sigue mejorando las inteligencias locales») DE LEJOS Y LUEGO DE CERCA: en la XV del
+# 13-dic esta revisión fue 30 de los 42 min de IA (3184 cuadros) y la ceremonia entera en trípode (8 min, 957 cuadros)
+# se llevó 9,5 min con 857 cuadros de espaldas o con cabezas delante. En un tramo firme de LARGO_MIN medios segundos o
+# más se mira primero uno de cada SALTO; entre dos vistos MALOS (ninguno «borrosa», que dura poco) lo de en medio queda
+# malo sin preguntar; entre uno limpio o sin respuesta y cualquiera, se pregunta cada medio segundo como siempre. Nunca da
+# por limpio algo sin verlo. SIMULADO con las respuestas reales de ese evento (scratchpad sim_lento.py): 782 cuadros
+# menos (7 min) y solo 36 limpios (2,3 %) quedan fuera, 3 trocitos de 1 s o más dentro de tramos malos.
+SALTO = 3
+LARGO_MIN = 16
 AFINAR = ("estorbo",)          # lo que entra de golpe: su borde se busca a 1/8 de paso (afinar)
 PROMPT = (
     "Cuadro de un video de boda o quinceañera que va a ir en CÁMARA LENTA en un tráiler profesional: tiene que estar "
@@ -173,6 +182,55 @@ def _motivo(r):
     return ""
 
 
+def _mejora_2336():
+    try:
+        import mejoras
+        return mejoras.activa(2336)
+    except Exception:
+        return True
+
+
+def _mirar(ruta, ts):
+    """[respuesta o None] de cada segundo de ts, A_LA_VEZ a la vez."""
+    from concurrent.futures import ThreadPoolExecutor
+    if not ts:
+        return []
+    with ThreadPoolExecutor(A_LA_VEZ) as ex:
+        return list(ex.map(lambda t: _preguntar(ruta, t), ts))
+
+
+def _grupos(ts):
+    """Los segundos de ts partidos en sus tramos firmes (seguidos de PASO en PASO)."""
+    out = []
+    for t in ts:
+        if out and t - out[-1][-1] <= PASO * 1.5:
+            out[-1].append(t)
+        else:
+            out.append([t])
+    return out
+
+
+def _de_lejos(ruta, ts):
+    """(mejora 2336) ({segundo: respuesta o None}, {segundo: motivo deducido}): de lejos y luego de cerca (SALTO)."""
+    grupos = _grupos(ts)
+    marcas = [sorted(set(range(0, len(g), SALTO)) | {len(g) - 1}) if len(g) >= LARGO_MIN else list(range(len(g)))
+              for g in grupos]
+    lejos = [g[i] for g, idx in zip(grupos, marcas) for i in idx]
+    res = dict(zip(lejos, _mirar(ruta, lejos)))
+    deducidos, cerca = {}, []
+    for g, idx in zip(grupos, marcas):
+        for i, j in zip(idx, idx[1:]):
+            if j - i < 2:
+                continue
+            a, b = _motivo(res.get(g[i])), _motivo(res.get(g[j]))
+            if a and b and "borrosa" not in (a, b):
+                deducidos.update((g[k], a) for k in range(i + 1, j))
+            else:
+                cerca += g[i + 1:j]
+    res.update(zip(cerca, _mirar(ruta, cerca)))
+    return res, deducidos
+
+
 def _rejilla(lim):
     """Los segundos revisados (el centro de cada medio segundo de los tramos «vistos»)."""
     out = []
@@ -242,7 +300,6 @@ def revisar(tomas, log=print, al_toma=None):
     IA GRANDE encendida (vision_ia.grande); sin ella no hace nada (quedan pendientes). al_toma(d): al terminar cada una
     (para guardar sobre la marcha)."""
     import vision_ia
-    from concurrent.futures import ThreadPoolExecutor
     if not tomas:
         return 0
     if not vision_ia.modelo(log) or not vision_ia.grande():
@@ -260,30 +317,44 @@ def revisar(tomas, log=print, al_toma=None):
     cuenta = _mejora_2319()
     log("La IA revisa cada medio segundo lo que puede ir en cámara lenta (%d cuadros de %d tomas%s): algo borroso que "
         "cruza delante, de espaldas o borroso…" % (total, sum(1 for p in plan if p[1]),
-                                                   ", unos %d min" % max(1, round(total * S_CUADRO / 60.0))
+                                                   ", unos %d min" % max(1, round(total * S_CUADRO * (
+                                                       0.8 if _mejora_2336() else 1.0) / 60.0))
                                                    if cuenta and total else ""))
     candado = threading.Lock()
-    hechas, vistos_n = [0], [0]
+    hechas, vistos_n, deducidos_n = [0], [0], [0]
+    nuevo = _mejora_2336()
 
     def una(p):
         d, ts, tramos = p
         malos = []
+        deducidos = {}
         if ts:
-            with ThreadPoolExecutor(A_LA_VEZ) as ex:
-                res = list(ex.map(lambda t: _preguntar(d["ruta"], t), ts))
-            for t, r in zip(ts, res):
-                m = _motivo(r)
+            if nuevo:
+                res, deducidos = _de_lejos(d["ruta"], ts)
+                # (mejora 2336) sin respuesta = otra oportunidad; antes contaba como LIMPIO y podía ir en lento
+                otra = [t for t in ts if t not in deducidos and res.get(t) is None]
+                res.update((t, r) for t, r in zip(otra, _mirar(d["ruta"], otra)) if r is not None)
+            else:
+                res = dict(zip(ts, _mirar(d["ruta"], ts)))
+            preguntados = [t for t in ts if t not in deducidos]
+            sin_respuesta = sum(1 for t in preguntados if res.get(t) is None)
+            if sin_respuesta > len(preguntados) // 2:     # la IA no contestó: queda pendiente para otra vez
+                return None
+            for t in ts:
+                if t in deducidos:
+                    malos.append([t, deducidos[t], ""])
+                    continue
+                r = res.get(t)
+                m = _motivo(r) or ("sin_ver" if nuevo and r is None else "")
                 if m:
                     malos.append([t, m, " ".join(str((r or {}).get("que_hay_delante") or "").split())[:40]])
-            sin_respuesta = sum(1 for r in res if r is None)
-            if sin_respuesta > len(ts) // 2:      # la IA no contestó: queda pendiente para otra vez
-                return None
         lim = afinar(d["ruta"], {"v": LIMPIO_V, "paso": PASO, "ia": "12B", "vistos": tramos, "malos": malos})
         malos = lim["malos"]
         with candado:
             d.setdefault("ia", {})["limpio"] = lim
             hechas[0] += 1
             vistos_n[0] += len(ts)
+            deducidos_n[0] += len(deducidos)
             if malos:
                 log("  IA lenta %d/%d  %s: %s" % (hechas[0], len(plan), os.path.basename(str(d.get("ruta"))),
                                                   ", ".join("%s %.2f s%s" % (m[1], m[0], " (%s)" % m[2] if m[2] and
@@ -299,5 +370,7 @@ def revisar(tomas, log=print, al_toma=None):
     for p in plan:
         una(p)
     malos = sum(len((p[0].get("ia") or {}).get("limpio", {}).get("malos") or []) for p in plan)
-    log("Cámara lenta revisada: %d cuadros, %d con algo delante, de espaldas o borrosos." % (vistos_n[0], malos))
+    log("Cámara lenta revisada: %d cuadros, %d con algo delante, de espaldas o borrosos%s." % (
+        vistos_n[0], malos, " (%d preguntados; %d entre dos malos, sin preguntar)" % (
+            vistos_n[0] - deducidos_n[0], deducidos_n[0]) if deducidos_n[0] else ""))
     return hechas[0]
