@@ -6544,6 +6544,19 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         orden_linea.enlazar_en_vivo(tl, log)
     except Exception as ex:
         log("  plantilla: no se pudo ordenar la línea (%s)" % ex)
+    if info.get("solo") == "dron" and con_fundidos:
+        # (mejora 2350, VISTO en la prueba: la imagen acababa de golpe con la música ya apagada) el VIDEO DRON no es una
+        # plantilla calcada: su último plano se funde a negro con el fundido de su música, como el final de las versiones
+        try:
+            import video_dron
+            ult = max((x for x in tl.GetItemListInTrack("video", PISTA_V) or [] if x.GetMediaPoolItem() is not None),
+                      key=lambda x: x.GetStart())
+            n_f = min(int(round(video_dron.FUNDIDO_S * fps)), max(2, ult.GetDuration() - 1))
+            if not any(ult.AddTransition({"type": "Cross Dissolve", "category": "simple", "position": "end",
+                                          "alignment": al, "duration": n_f}) for al in ("left", "center")):
+                log("  video de dron: no se pudo poner el fundido a negro del final.")
+        except Exception as ex:
+            log("  video de dron: sin fundido a negro al final (%s)" % ex)
     # 6) render en cola, como las demas lineas
     total = int(round(float(info.get("dur") or 0) * fps))
     tl.SetMarkInOut(st, st + total - 1, "all")
