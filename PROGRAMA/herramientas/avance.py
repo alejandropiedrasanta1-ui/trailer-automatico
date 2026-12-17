@@ -18,6 +18,7 @@ INICIO = "== Analizando material =="
 # etapas que no llevan «== ==» en el registro: (nombre, como empieza la linea)
 MARCAS = (("IA: primera vista", "La IA local mira"), ("IA: cuadro por cuadro", "La IA local revisa cada toma"),
           ("IA: de principio a fin", "La IA ve de principio a fin"),
+          ("IA: cámara lenta", "La IA revisa cada medio segundo"),
           ("Oido", "El oído (earshot) escucha"), ("Media pool", "Media pool:"),
           ("Personas (DaVinci)", "Reconociendo a las personas"))
 

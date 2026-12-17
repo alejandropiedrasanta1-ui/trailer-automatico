@@ -55,10 +55,21 @@ FORMATO = {"type": "object", "properties": {"que_hay_delante": {"type": "string"
            "required": ["que_hay_delante", "estorbo", "espaldas", "nitido"]}
 
 
+S_CUADRO = 0.55                # s por cuadro con A_LA_VEZ (MEDIDO 16-dic: 3979 cuadros en 37 min, Gemma 4 12B)
+
+
 def _activa():
     try:
         import mejoras
         return mejoras.activa(2313)
+    except Exception:
+        return True
+
+
+def _mejora_2319():
+    try:
+        import mejoras
+        return mejoras.activa(2319)
     except Exception:
         return True
 
@@ -243,8 +254,14 @@ def revisar(tomas, log=print, al_toma=None):
         ts = [round((i + 0.5) * PASO, 2) for a, b in tramos for i in range(a, b + 1)]
         plan.append((d, ts, [[round(a * PASO, 2), round((b + 1) * PASO, 2)] for a, b in tramos]))
     total = sum(len(p[1]) for p in plan)
-    log("La IA revisa cada medio segundo lo que puede ir en cámara lenta (%d cuadros de %d tomas): algo borroso que "
-        "cruza delante, de espaldas o borroso…" % (total, sum(1 for p in plan if p[1])))
+    # (16-dic, la persona: «creo que se trabó el análisis») 3979 cuadros de 39 tomas tardaron 37 min (0,55 s por
+    # cuadro) y la página del armado se quedaba en «Analizar 0 %»: se dice cuánto tarda y cada toma avisa al terminar
+    # (interfaz/progreso.py la cuenta: pista «IA lenta»)
+    cuenta = _mejora_2319()
+    log("La IA revisa cada medio segundo lo que puede ir en cámara lenta (%d cuadros de %d tomas%s): algo borroso que "
+        "cruza delante, de espaldas o borroso…" % (total, sum(1 for p in plan if p[1]),
+                                                   ", unos %d min" % max(1, round(total * S_CUADRO / 60.0))
+                                                   if cuenta and total else ""))
     candado = threading.Lock()
     hechas, vistos_n = [0], [0]
 
@@ -271,8 +288,9 @@ def revisar(tomas, log=print, al_toma=None):
                 log("  IA lenta %d/%d  %s: %s" % (hechas[0], len(plan), os.path.basename(str(d.get("ruta"))),
                                                   ", ".join("%s %.2f s%s" % (m[1], m[0], " (%s)" % m[2] if m[2] and
                                                                              m[2] != "nada" else "") for m in malos[:6])))
-            elif hechas[0] % 20 == 0:
-                log("  IA lenta %d/%d" % (hechas[0], len(plan)))
+            elif cuenta or hechas[0] % 20 == 0:
+                log("  IA lenta %d/%d  %s: %s" % (hechas[0], len(plan), os.path.basename(str(d.get("ruta"))),
+                                                  "limpia" if ts else "sin tramos firmes"))
         if al_toma is not None:
             al_toma(d)
         return lim

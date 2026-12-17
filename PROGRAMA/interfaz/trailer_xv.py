@@ -48,7 +48,8 @@ PASOS_VISTA = [("analizar", "Analizar"), ("ia", "IA y oído"), ("armar", "Armar"
 # texto del registro (o del avance) -> paso de la fila que empieza
 FEED_LARGO_MAX = 600          # letras: lo más largo que se busca en «Lo que hace ahora» (las líneas de datos pasan de mil)
 ETAPAS_VISTA = [("Analizando", "analizar"), ("Revisando el material", "analizar"), ("Viendo cada toma con la IA", "ia"),
-                ("La IA local revisa", "ia"), ("El oído (earshot) escucha", "ia"), ("La IA mira el detalle", "ia"), ("La IA ve de principio a fin", "ia"), ("Conectando con DaVinci", "armar"),
+                ("La IA local revisa", "ia"), ("El oído (earshot) escucha", "ia"), ("La IA mira el detalle", "ia"), ("La IA ve de principio a fin", "ia"),
+                ("La IA revisa cada medio segundo", "ia"), ("Conectando con DaVinci", "armar"),
                 ("Armando timelines", "armar"), ("== Plantillas:", "armar"), ("Revisión antes del render", "revisar"),
                 ("Revisando antes del render", "revisar"), ("Renderizando", "render"), ("Masterizando", "master"),
                 ("Audio masterizado", "master"), ("Escuchando el audio", "master"), ("Revisando con IA", "master"),
@@ -8527,6 +8528,13 @@ def app():
              lambda m: "La IA describió %s archivos en %s" % (m[0], "%d min" % max(1, round(int(m[1]) / 60.0)))),
             (r"^La IA ve de principio a fin (\d+) tomas", "lente",
              lambda m: "La IA grande mira %s tomas de principio a fin" % m[0]),
+            # (16-dic, mejora 2319) la revisión de la cámara lenta (37 min en la boda 13-dic): que se vea que trabaja
+            (r"^La IA revisa cada medio segundo lo que puede ir en cámara lenta \((\d+) cuadros de (\d+) tomas"
+             r"(?:, unos (\d+) min)?", "lente",
+             lambda m: "La IA revisa la cámara lenta: %s cuadros de %s tomas%s" % (
+                 m[0], m[1], " (unos %s min)" % m[2] if m[2] else "")),
+            (r"^Cámara lenta revisada: (\d+) cuadros, (\d+) con algo", "check",
+             lambda m: "Cámara lenta revisada: %s cuadros, %s no van en lento" % m),
             (r"^De principio a fin \(.+?\): (\d+) tomas vistas en (\d+) s", "check",
              lambda m: "La IA vio %s tomas enteras en %d min: ya sé dónde cortar cada una" % (
                  m[0], max(1, round(int(m[1]) / 60.0)))),

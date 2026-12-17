@@ -27,7 +27,7 @@ EST_VERTICAL_SOLO = 150.0     # el vertical de 1 min que se agrega solo (23-nov,
 EST_PLANTILLA = 26.0          # cada plantilla de referencia (23-nov, medido: 4 en 104 s)
 DUR_DEFECTO = 180.0           # s de video de una version sin duracion conocida (una plantilla)
 _CUENTA = re.compile(r"^\s*(\d+)/(\d+)\s+(\S.*)$")                                   # «  605/654  DSC_4998.MP4»
-_PISTA = re.compile(r"^\s*(personas|IA revisión|IA detalle|IA fin|IA|oído)\s+(\d+)/(\d+)\b\s*(.*)$")   # «  IA 10/57  X.MP4: ...»
+_PISTA = re.compile(r"^\s*(personas|IA revisión|IA detalle|IA fin|IA lenta|IA|oído)\s+(\d+)/(\d+)\b\s*(.*)$")   # «  IA 10/57  X.MP4: ...»
 _LISTA = re.compile(r"^(.*?) lista: \d+ (?:clips|planos)")                         # «... 1 MIN lista: 58 clips»
 _RENDER = re.compile(r"^\s*(?:\d+ s\s+)?(.+?) (\w+) (\d+)%\s*$")                   # «  95 s  1min Rendering 45%»
 _ESTADOS_RENDER = ("Rendering", "Complete", "Ready", "Queued", "Failed", "Cancelled")
@@ -38,8 +38,11 @@ _VIDEO = re.compile(r"\.(mp4|mov|mxf|m4v|avi|mts|m2ts|mkv|insv|lrv|3gp|webm)\b",
 # (8-dic) «fin»: la IA grande mira cada toma de principio a fin DESPUÉS de lo demás (boda del 27-nov, 161 tomas:
 # 643 s la primera vista + 2632 s cuadro por cuadro; el pase entero, unos 10 s por toma): cuenta desde el principio,
 # o el paso llegaría al 100 % y se quedaría ahí media hora
-PESO_PISTA = {"personas": 1.0, "vista": 2.5, "oido": 2.0, "detalle": 1.5, "fin": 1.2}
-_NOMBRE_PISTA = {"personas": "personas", "IA": "ia", "IA revisión": "revision", "IA detalle": "detalle", "IA fin": "fin", "oído": "oido"}
+# (16-dic, mejora 2319) «lenta»: la IA grande revisa cada medio segundo lo que puede ir en cámara lenta (revision_lenta;
+# boda 13-dic: 3979 cuadros de 39 tomas en 37 min, con el material ya analizado: la página se quedaba en «Analizar 0 %»)
+PESO_PISTA = {"personas": 1.0, "vista": 2.5, "oido": 2.0, "detalle": 1.5, "fin": 1.2, "lenta": 2.5}
+_NOMBRE_PISTA = {"personas": "personas", "IA": "ia", "IA revisión": "revision", "IA detalle": "detalle", "IA fin": "fin",
+                 "IA lenta": "lenta", "oído": "oido"}
 
 
 def duracion(s):
@@ -388,6 +391,8 @@ class Progreso:
             partes.append("La IA describe cada foto y video" + cuenta(p["detalle"]))
         if "fin" in p and not p["fin"]["fin"]:      # (8-dic) el pase de la IA grande: cuadros, cortes y veredicto
             partes.append("La IA mira cada toma de principio a fin" + cuenta(p["fin"]))
+        if "lenta" in p and not p["lenta"]["fin"]:  # (16-dic, mejora 2319) cada medio segundo de lo que va en lento
+            partes.append("La IA revisa la cámara lenta" + cuenta(p["lenta"]))
         for clave, nombre in (("personas", "personas"), ("oido", "oído")):
             if clave in p and not p[clave]["fin"]:
                 partes.append(nombre + cuenta(p[clave]))
@@ -416,15 +421,25 @@ class Progreso:
                                        ("La IA local revisa cada toma", "revision", None),
                                        ("La IA mira el detalle de cada toma", "detalle", r"(\d+) archivos"),
                                        ("La IA ve de principio a fin", "fin", r"a fin (\d+) tomas"),
+                                       ("La IA revisa cada medio segundo", "lenta", None),
                                        ("El oído (earshot) escucha", "oido", r"escucha (\d+) tomas")):
             if m.startswith(empieza):
                 self._pista(nombre, t, 0, _num(m, total) if total else None)
+                dura = _num(m, r", unos (\d+) min\)") if nombre == "lenta" else None
+                if dura:
+                    self.pistas["lenta"]["dura"] = dura * 60.0
+                if dura and self.activo() == "ia":
+                    # (16-dic, mejora 2319) la revisión lenta dice cuánto tarda (37 min en la boda 13-dic): el paso se
+                    # estima con eso y el % de todo avanza con ella (antes «IA y oído» contaba 2 min y el total se
+                    # quedaba en 8 % media hora)
+                    self.est["ia"] = max(self.est.get("ia", 0.0), (t - self.desde.get("ia", t)) + dura * 60.0)
                 if nombre == "ia" and "gemma" in m.lower():
                     self.espera_fin = True
                 pista = True
         for termina, nombre in (("Personas reconocidas", "personas"), ("La IA local vio", "ia"),
                                 ("La IA local revisó", "revision"), ("El oído escuchó", "oido"),
-                                ("La IA miró el detalle", "detalle"), ("De principio a fin (", "fin")):
+                                ("La IA miró el detalle", "detalle"), ("De principio a fin (", "fin"),
+                                ("Cámara lenta revisada", "lenta")):
             if m.startswith(termina):
                 self._pista(nombre, t, fin=True)
                 pista = True
@@ -573,6 +588,12 @@ class Progreso:
             # el triple): siempre se mueve y nunca pasa de lo que de verdad va a decir el aviso
             visto = q["n"] + paso * (1.0 - math.exp(-ritmo * max(0.0, t - q["tn"]) / paso))
             return min(1.0, visto / float(tot))
+        q = p.get("lenta")
+        if q and q.get("dura") and not q["fin"] and all(v["fin"] for k, v in p.items() if k != "lenta"):
+            # (16-dic, mejora 2319) solo queda la revisión lenta y dijo cuánto tarda: el paso va por tiempo (lo de antes
+            # vale lo que tardó; con su peso fijo, un «detalle» de 11 s valía de golpe el 37 % del paso)
+            antes = max(0.0, q["t0"] - self.desde.get("ia", q["t0"]))
+            return (antes + fr("lenta") * q["dura"]) / (antes + q["dura"])
         partes = []
         if "personas" in p:
             partes.append(("personas", fr("personas")))
@@ -585,6 +606,8 @@ class Progreso:
             partes.append(("detalle", fr("detalle")))
         if "fin" in p or self.espera_fin:
             partes.append(("fin", fr("fin") if "fin" in p else 0.0))
+        if "lenta" in p:
+            partes.append(("lenta", fr("lenta")))
         return sum(PESO_PISTA[k] * v for k, v in partes) / sum(PESO_PISTA[k] for k, _ in partes)
 
     def _sub(self, c, t):

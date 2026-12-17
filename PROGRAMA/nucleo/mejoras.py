@@ -718,3 +718,8 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2319, "La revisión de la cámara lenta se ve avanzar", True,
+          "la IA que revisa cada medio segundo lo que puede ir en cámara lenta (2313) dice cuánto tarda, avisa al terminar "
+          "cada toma y la página del armado la cuenta («La IA revisa la cámara lenta · 12 de 43», su % y lo que falta). "
+          "VISTO por la persona («creo que se trabó el análisis»): 3979 cuadros de 39 tomas en 37 min con «IA y oído» "
+          "quieto al 100 % y sin una línea nueva durante minutos.")
