@@ -718,6 +718,10 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2343, "Micro animaciones de la cámara lenta y del día", True,
+          "La revisión de la cámara lenta (hasta 37 min) se ve toma a toma: su tira con lo sucio en rojo (de espaldas, "
+          "algo delante, borrosa), el tramo limpio en oro y los segundos limpios contando. Al ordenar el material, "
+          "«Tu día» nace sobre el muro: maquillaje, iglesia y fiesta con su hora y sus barras que crecen.")
 registrar(2342, "Interfaz: ficha legible, Ajustes alineado", True,
           "En el análisis, un velo suave detrás de la ficha (el muro tenue chocaba con sus letras); en Ajustes, los "
           "títulos de cada fila a la misma altura aunque la ayuda ocupe dos líneas; la tarjeta del capítulo con aire.")

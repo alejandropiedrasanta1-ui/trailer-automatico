@@ -8296,7 +8296,8 @@ def app():
                 ev = self._eventos = {"armadas": [], "revisiones": []}
             s = str(m).strip()
             cambio = False
-            a = re.match(r"^IA (?:detalle |fin )?(\d+)/(\d+)\s+(.+?): (.*?)(?: \| (\{.*\}))?$", s)
+            # (17-dic, mejora 2343) también «IA lenta»: la revisión de la cámara lenta, con su tira (revision_lenta)
+            a = re.match(r"^IA (?:detalle |fin |lenta )?(\d+)/(\d+)\s+(.+?): (.*?)(?: \| (\{.*\}))?$", s)
             if a:
                 ev["ia"] = {"n": int(a.group(1)), "total": int(a.group(2)), "archivo": a.group(3),
                             "texto": a.group(4)[:140]}
@@ -8318,6 +8319,17 @@ def app():
                             "e": int(num(fin.get("e"))), "v": str(fin.get("v") or "")[:12],
                             "p": str(fin.get("p") or "").replace("_", " ")[:16],
                             "k": str(fin.get("k") or "")[:14], "f": str(fin.get("f") or "")[:14]}
+                        if fin.get("lento"):              # (mejora 2343) segundos limpios y cuadros sucios
+                            ev["ia"]["fin"].update(lento=True, l=num(fin.get("l")), m=int(num(fin.get("m"))))
+                            # el texto de la ficha en palabras, no el del registro («espaldas 6.75 s, estorbo 13.25 s»)
+                            nombres = {"estorbo": "algo delante", "delante": "algo delante", "espaldas": "de espaldas",
+                                       "borrosa": "borrosa", "sin_ver": "sin ver"}
+                            dice = []
+                            for mot in re.findall(r"(\w+) \d+(?:\.\d+)? s", a.group(4)):
+                                if nombres.get(mot, mot) not in dice:
+                                    dice.append(nombres.get(mot, mot))
+                            ev["ia"]["texto"] = ("Fuera del lento: " + ", ".join(dice)) if dice else \
+                                "Limpia: puede ir en lento de principio a fin"
                 self._miniatura_de(a.group(3))               # (3-dic) SU miniatura, nunca la de otra toma
                 cambio = True
             # (7-dic, la persona: «no es igual al ejemplo») las caras de una foto (caras.repaso): sus cajas de 0 a 1, cuál
@@ -8480,6 +8492,9 @@ def app():
             if a:
                 ev.setdefault("momentos", {})[a.group(1)] = {"fotos": int(a.group(2)), "videos": int(a.group(3)),
                                                             "dron": int(a.group(4)), "min": float(a.group(5))}
+                h = re.search(r" · (\d{1,2}:\d{2}) a (\d{1,2}:\d{2})$", s)     # (mejora 2343) sus horas
+                if h:
+                    ev["momentos"][a.group(1)].update(desde=h.group(1), hasta=h.group(2))
                 cambio = True
             a = re.match(r"^Clasificaci[oó]n automatica creada.*?\):\s*(.+)$", s)
             if a:
@@ -8535,6 +8550,13 @@ def app():
              lambda m: "La IA vio %s tomas enteras en %d min: ya sé dónde cortar cada una" % (
                  m[0], max(1, round(int(m[1]) / 60.0)))),
             (r"^Recuperé el análisis de (\d+) archivos", "check", lambda m: "Ya conocía tus %s archivos: no los vuelvo a analizar" % m[0]),
+            # (17-dic, mejora 2343) lo nuevo del análisis también se cuenta, con su icono y su cifra
+            (r"^Gemma 4 12B tradujo al español (\d+) descripciones de fotos en (\d+) s", "texto",
+             lambda m: "Describí %s fotos en español en %s s" % m),
+            (r"^Momentos clave que la IA vio y no existen en un evento «(\w+)».*?: (.+?)\.$", "x",
+             lambda m: "Quité momentos que no existen en %s: %s" % (
+                 {"xv": "unos XV", "boda": "una boda", "bautizo": "un bautizo", "graduacion": "una graduación",
+                  "cumpleanos": "un cumpleaños"}.get(m[0], "este evento"), m[1].replace("_", " "))),
             (r"^Material YA ANALIZADO: (\d+) videos y (\d+) fotos", "video", lambda m: "%s videos y %s fotos listos para armar" % m),
             (r"^Personas reconocidas en (\d+) archivos.*?: (\d+) personas distintas", "corazon",
              lambda m: "Reconocí %s personas en %s archivos" % (m[1], m[0])),

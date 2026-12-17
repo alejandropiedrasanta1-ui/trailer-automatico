@@ -6030,9 +6030,12 @@ def _resumen_log(items, log):
     for mom in MOMENTOS:
         sel = [i for i in items if i["momento"] == mom and not i["descartar"]]
         vids = [i for i in sel if i["tipo"] != "foto"]
-        log("%-10s %3d fotos | %2d videos (%2d dron) | %5.1f min de video" % (
+        # (17-dic, mejora 2343) con sus horas («· 13:36 a 13:44»): la página del armado dibuja «Tu día»
+        horas = sorted(str(i.get("hora"))[11:16] for i in sel if i.get("hora") and i.get("reloj") != "dudoso")
+        log("%-10s %3d fotos | %2d videos (%2d dron) | %5.1f min de video%s" % (
             mom, sum(1 for i in sel if i["tipo"] == "foto"), len(vids),
-            sum(1 for i in vids if i["tipo"] == "dron"), sum(i["dur"] for i in vids) / 60.0))
+            sum(1 for i in vids if i["tipo"] == "dron"), sum(i["dur"] for i in vids) / 60.0,
+            " · %s a %s" % (horas[0], horas[-1]) if horas and _mejora(2343) else ""))
 
 
 VIDEOS_A_LA_VEZ = None        # (30-nov) el modo liviano lo baja a 2 (rendimiento.aplicar); None = segun los nucleos

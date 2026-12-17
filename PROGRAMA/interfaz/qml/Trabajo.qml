@@ -60,6 +60,7 @@ Item {
     readonly property bool p1165: typeof pulido !== "undefined" && !!pulido.m1165   // un clic en la miniatura abre
     readonly property bool p1157: typeof pulido !== "undefined" && !!pulido.m1157   // el que no salió lleva «×»
     readonly property bool p2342: typeof pulido !== "undefined" && !!pulido.m2342   // (17-dic) velo de la ficha, tarjeta con aire
+    readonly property bool p2343: typeof pulido !== "undefined" && !!pulido.m2343   // (17-dic) «Tu día» y la cámara lenta
     onRepetirNChanged: if (repetirN > 0 && typeof pulido !== "undefined" && !!pulido.m1139 && (final === "ok" || final === "aviso")) repetirFinal()
     signal abrirArchivo(string ruta)  // la hoja REVISAR: la abre Python con el visor de fotos
     signal abrirVideo(string etq)     // doble clic en la tarjeta de un video listo o armado
@@ -155,7 +156,8 @@ Item {
     // {c: [{t, e}] cuadros, d: lo que dura, a-b: de dónde a dónde sirve, e: emoción 1-5, v: veredicto, p, k, f}
     property var mFin: null
     readonly property var estadoCuadro: ({ "bien": "bien", "borrosa": "borrosa", "barrida": "barrida", "tapada": "tapada",
-        "piso": "al piso", "techo": "al techo", "espaldas": "de espaldas", "sin_sujeto": "sin nadie", "oscura": "oscura" })
+        "piso": "al piso", "techo": "al techo", "espaldas": "de espaldas", "sin_sujeto": "sin nadie", "oscura": "oscura",
+        "delante": "algo delante", "sin_ver": "sin ver" })     // (mejora 2343) los de la cámara lenta
     property int _carasId: 0
     readonly property var nombreMotivo: ({ "P": "al piso o sin gente", "L": "ladeada", "O": "oscura", "Q": "luces reventadas",
                                            "M": "movida", "S": "grabada sin querer", "D": "desenfocada", "A": "acomodando la cámara",
@@ -1274,6 +1276,68 @@ Item {
                             }
                         }
 
+                        // ---- (17-dic, mejora 2343, la persona: «agrega más micro animaciones por procesos y análisis»)
+                        //      TU DÍA: al ordenar el material por momentos (analizar_material._resumen_log), arriba del
+                        //      muro nace la línea del día: cada momento con su hora, su barra (a lo ancho, según cuántos
+                        //      archivos tiene) que crece uno tras otro y sus fotos y videos contando. Antes estos datos
+                        //      llegaban a la página (eventos.momentos) y no se dibujaban
+                        Item {
+                            id: dia
+                            x: 85; y: 16; width: 980; height: 80; z: 30
+                            readonly property var mo: raiz.eventos.momentos || null
+                            readonly property var lista: {
+                                var r = [], orden = ["MAQUILLAJE", "IGLESIA", "FIESTA"], tot = 0, i, m
+                                if (!mo) return r
+                                for (i = 0; i < orden.length; i++) {
+                                    m = mo[orden[i]]
+                                    if (m && (m.fotos + m.videos) > 0) { r.push({ "n": orden[i], "m": m }); tot += m.fotos + m.videos }
+                                }
+                                // el ancho de cada uno según sus archivos, sin bajar de 18 % (el nombre y la hora caben)
+                                var resto = 1 - 0.18 * r.length, x = 0
+                                for (i = 0; i < r.length; i++) {
+                                    r[i].w = 0.18 + resto * (r[i].m.fotos + r[i].m.videos) / Math.max(1, tot)
+                                    r[i].x = x; x += r[i].w
+                                }
+                                return r
+                            }
+                            readonly property string clave: mo ? JSON.stringify(mo) : ""
+                            property real e: 0
+                            onClaveChanged: {
+                                if (clave === "") { creceD.stop(); e = 0 }
+                                else if (raiz.vivo && !raiz.quieto_) creceD.restart()
+                                else e = 1
+                            }
+                            NumberAnimation { id: creceD; target: dia; property: "e"; from: 0; to: 1; duration: 1600 }
+                            visible: raiz.p2343 && lista.length > 0 && e > 0
+                            opacity: raiz.oc(raiz.seg(e, 0, 0.2)) * (1 - 0.55 * raiz.microVis)
+                            Text { text: "TU DÍA"; color: raiz.oro; font.family: raiz.familia; font.pixelSize: 12
+                                font.weight: Font.DemiBold; font.letterSpacing: 3 }
+                            Repeater {
+                                model: dia.lista.length
+                                Item {
+                                    readonly property var it: dia.lista[index]
+                                    readonly property real k: raiz.oc(raiz.seg(dia.e, 0.12 + 0.2 * index, 0.5 + 0.2 * index))
+                                    readonly property color tinta: raiz.coloresCap[(index + 1) % 4]
+                                    x: dia.width * it.x + (index > 0 ? 6 : 0); y: 22
+                                    width: dia.width * it.w - (index > 0 ? 6 : 0); height: 56
+                                    opacity: Math.min(1, k * 1.6)
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                        text: it.n.charAt(0) + it.n.slice(1).toLowerCase() + (it.m.desde ? "   " + it.m.desde : "")
+                                        color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 14; font.weight: Font.DemiBold
+                                        transform: Translate { y: 6 * (1 - k) } }
+                                    Rectangle { y: 22; width: parent.width; height: 6; radius: 3; color: "#1A1E20" }
+                                    Rectangle { y: 22; width: parent.width * k; height: 6; radius: 3; color: tinta }
+                                    // el punto que corre por la barra mientras crece
+                                    Rectangle { x: parent.width * k - 5; y: 20; width: 10; height: 10; radius: 5; color: raiz.blanco
+                                        opacity: Math.sin(Math.PI * k) * 0.9; visible: opacity > 0.02 }
+                                    Text { y: 34; width: parent.width; elide: Text.ElideRight
+                                        text: Math.round(it.m.fotos * k) + (it.m.fotos === 1 ? " foto" : " fotos")
+                                              + (it.m.videos > 0 ? "  ·  " + Math.round(it.m.videos * k) + (it.m.videos === 1 ? " video" : " videos") : "")
+                                              + (it.m.hasta && it.m.hasta !== it.m.desde ? "  ·  hasta " + it.m.hasta : "")
+                                        color: raiz.gris; font.family: raiz.familia; font.pixelSize: 12 }
+                                }
+                            }
+                        }
                         // ---- MICROANÁLISIS: la toma de ahora en grande, con lo que se MIDIÓ de ella (980 x 420)
                         Item {
                             id: micro
@@ -1740,7 +1804,7 @@ Item {
                                 // (9-dic, propuestas 29 y 30) el título cruza al cambiar de modo y el nombre, de toma a toma
                                 Cruce {
                                     width: parent.width; dura: 240; viaje: 5
-                                    texto: micro.fin ? "LA IA MIRA  ·  DE PRINCIPIO A FIN" : raiz.mModo === "ia" ? "LA IA MIRA ESTA TOMA" : micro.caras ? "CARAS  ·  IA" : micro.fuera ? "MICROANÁLISIS  ·  DESCARTE"
+                                    texto: micro.fin && micro.fin.lento ? "LA IA REVISA  ·  CÁMARA LENTA" : micro.fin ? "LA IA MIRA  ·  DE PRINCIPIO A FIN" : raiz.mModo === "ia" ? "LA IA MIRA ESTA TOMA" : micro.caras ? "CARAS  ·  IA" : micro.fuera ? "MICROANÁLISIS  ·  DESCARTE"
                                           : micro.juicio && micro.cuenta ? "MICROANÁLISIS  ·  SE RECORTA" : "MICROANÁLISIS"
                                     tinta: micro.fuera ? raiz.rojo : raiz.oro
                                     tam: 13; espacio: 3; peso: Font.DemiBold
@@ -1865,7 +1929,10 @@ Item {
                                     readonly property real dur: Math.max(0.1, f.d, n > 0 ? f.c[n - 1].t : 0)
                                     readonly property real lectura: raiz.seg(micro.lee, 0, 0.55)
                                     readonly property int bajo: n > 0 ? Math.min(n - 1, Math.floor(lectura * n)) : -1
-                                    readonly property bool mala: f.v === "mala"
+                                    // (17-dic, mejora 2343) la revisión de la cámara lenta usa esta misma tira: los puntos rojos
+                                    // son lo sucio (de espaldas, algo delante, borrosa), el oro el tramo limpio más largo
+                                    readonly property bool lento: !!f.lento
+                                    readonly property bool mala: f.v === "mala" || (lento && (f.l || 0) < 2)
                                     readonly property bool recorta: !mala && f.b > f.a && (f.v === "recortar" || f.a > 0.3 || f.b < dur - 0.3)
                                     readonly property string como: [f.f, f.p, f.k !== "" ? "cámara " + f.k : ""].filter(function (x) { return x !== "" }).join("  ·  ")
                                     // la tira de la toma: lo que sirve en oro y un punto por cada cuadro que la IA miró
@@ -1907,12 +1974,18 @@ Item {
                                         readonly property var c: finV.bajo >= 0 ? finV.f.c[finV.bajo] : null
                                         readonly property bool leyendo: micro.lee < 0.6
                                         text: leyendo ? (c ? "cuadro " + (finV.bajo + 1) + " de " + finV.n + "  ·  " + (raiz.estadoCuadro[c.e] || c.e) : "")
+                                              : finV.lento ? (finV.mala ? "muy poco limpio para ir en lento"
+                                                              : "lo más largo limpio: de " + raiz.seg1(finV.f.a) + " a " + raiz.seg1(finV.f.b))
                                               : finV.mala ? "ningún pedazo sirve"
                                               : finV.f.b > finV.f.a ? "sirve de " + raiz.seg1(finV.f.a) + " a " + raiz.seg1(finV.f.b) : ""
                                         color: (leyendo && c && c.e !== "bien") || (!leyendo && finV.mala) ? raiz.rojo : raiz.claro
                                         font.family: raiz.familia; font.pixelSize: 15 }
                                     // cómo es la toma
-                                    Text { y: 72; width: parent.width; elide: Text.ElideRight; text: finV.como
+                                    // (mejora 2343) en la cámara lenta: los segundos limpios cuentan hasta su cifra
+                                    Text { y: 72; width: parent.width; elide: Text.ElideRight
+                                        readonly property real k: raiz.oc(raiz.seg(micro.lee, 0.62, 0.9))
+                                        text: !finV.lento ? finV.como : raiz.seg1((finV.f.l || 0) * k) + " limpios de " + raiz.seg1(finV.dur)
+                                            + ((finV.f.m || 0) > 0 ? "  ·  " + Math.round(finV.f.m * k) + (finV.f.m === 1 ? " cuadro sucio" : " cuadros sucios") : "")
                                         readonly property real ve: raiz.oc(raiz.seg(micro.lee, 0.62, 0.78))
                                         opacity: ve; transform: Translate { x: 22 * (1 - raiz.oc(raiz.seg(micro.lee, 0.62, 0.78))) }
                                         color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.DemiBold }
@@ -1936,7 +2009,7 @@ Item {
                                     // el veredicto de la IA
                                     Rectangle {
                                         y: 158; height: 44; radius: 22; width: Math.min(parent.width, finT.implicitWidth + 60)
-                                        visible: finV.f.v !== ""
+                                        visible: finV.f.v !== "" || finV.lento
                                         color: finV.mala ? "#331A0A08" : "#14FFFFFF"
                                         border.width: 1.5; border.color: finV.mala ? raiz.rojo : finV.recorta ? raiz.oro : raiz.blanco
                                         opacity: raiz.seg(micro.lee, 0.82, 0.88)
@@ -1947,7 +2020,8 @@ Item {
                                             visible: !finV.mala; t: raiz.seg(micro.lee, 0.86, 0.99) }
                                         Text { id: finT; x: 43; anchors.verticalCenter: parent.verticalCenter
                                             width: Math.min(implicitWidth, 346 - 60); elide: Text.ElideRight
-                                            text: finV.mala ? "mala  ·  no se usa"
+                                            text: finV.lento ? (finV.mala ? "no va en cámara lenta" : "va en cámara lenta  ·  " + raiz.seg1(finV.f.l || 0))
+                                                  : finV.mala ? "mala  ·  no se usa"
                                                   : finV.recorta ? "se recorta  ·  " + raiz.seg1(finV.f.a).replace(" s", "") + " a " + raiz.seg1(finV.f.b)
                                                   : "buena  ·  entra entera"
                                             color: finV.mala ? raiz.rojo : raiz.blanco

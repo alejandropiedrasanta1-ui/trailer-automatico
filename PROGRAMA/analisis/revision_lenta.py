@@ -83,6 +83,46 @@ def _mejora_2319():
         return True
 
 
+def _mejora_2343():
+    try:
+        import mejoras
+        return mejoras.activa(2343)
+    except Exception:
+        return True
+
+
+# (17-dic, mejora 2343, la persona: «agrega más micro animaciones por procesos y análisis») la página del armado no
+# enseñaba NADA propio de esta revisión (37 min en la boda 13-dic: solo una línea en «Lo que hace ahora»). Cada toma
+# revisada manda lo que la página dibuja con la tira de «de principio a fin» (Trabajo.qml, finV): los cuadros sucios
+# con su motivo, unos limpios, lo que dura, el tramo limpio más largo y los segundos limpios
+_ESTADO_PANTALLA = {"estorbo": "delante", "espaldas": "espaldas", "borrosa": "borrosa", "sin_ver": "sin_ver"}
+
+
+def para_pantalla(d, lim):
+    """{"c": [[segundo, estado]] (≤ 14), "d": dura, "a"-"b": el tramo limpio más largo, "l": segundos limpios,
+    "m": cuadros sucios, "lento": 1} para la línea «IA lenta» (trailer_xv._evento_trabajo)."""
+    malos = sorted(lim.get("malos") or [], key=lambda m: float(m[0]))
+    limpios = _limpios(lim)
+    tramos, ini, ant = [], None, None
+    for t in limpios:                                    # los limpios seguidos (medio segundo entre uno y otro)
+        if ini is None or t - ant > PASO * 1.01:
+            if ini is not None:
+                tramos.append((ini, ant))
+            ini = t
+        ant = t
+    if ini is not None:
+        tramos.append((ini, ant))
+    tramos = [(max(0.0, a - PASO / 2), b + PASO / 2) for a, b in tramos]
+    largo = max(tramos, key=lambda x: x[1] - x[0]) if tramos else (0.0, 0.0)
+    paso = max(1, int(math.ceil(len(malos) / 10.0)))
+    c = [[round(float(m[0]), 2), _ESTADO_PANTALLA.get(str(m[1]), "tapada")] for m in malos[::paso]][:10]
+    for a, b in sorted(tramos, key=lambda x: x[0] - x[1])[:14 - len(c)][:4]:
+        c.append([round((a + b) / 2, 2), "bien"])
+    dur = float(d.get("dur") or 0) or (max([x[1] for x in tramos] + [float(m[0]) for m in malos] + [0.0]) + PASO)
+    return {"c": sorted(c), "d": round(dur, 2), "a": round(largo[0], 2), "b": round(largo[1], 2),
+            "l": round(len(limpios) * PASO, 1), "m": len(malos), "lento": 1}
+
+
 def tramos_firmes(d):
     """[(i0, i1)] medios segundos (i1 incluido) firmes de una toma, de al menos SEGUIDOS_MIN seguidos."""
     vi = d.get("vista") or {}
@@ -355,7 +395,15 @@ def revisar(tomas, log=print, al_toma=None):
             hechas[0] += 1
             vistos_n[0] += len(ts)
             deducidos_n[0] += len(deducidos)
-            if malos:
+            if ts and _mejora_2343():
+                try:                             # (mejora 2343) cada toma, con lo que la página dibuja
+                    pant = " | " + json.dumps(para_pantalla(d, lim), separators=(",", ":"))
+                except Exception:
+                    pant = ""
+                log("  IA lenta %d/%d  %s: %s%s" % (
+                    hechas[0], len(plan), os.path.basename(str(d.get("ruta"))),
+                    ", ".join("%s %.2f s" % (m[1], m[0]) for m in malos[:6]) if malos else "limpia", pant))
+            elif malos:
                 log("  IA lenta %d/%d  %s: %s" % (hechas[0], len(plan), os.path.basename(str(d.get("ruta"))),
                                                   ", ".join("%s %.2f s%s" % (m[1], m[0], " (%s)" % m[2] if m[2] and
                                                                              m[2] != "nada" else "") for m in malos[:6])))
