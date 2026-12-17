@@ -105,7 +105,7 @@ Item {
     function oc(f) { f = Math.max(0, Math.min(1, f)); return 1 - Math.pow(1 - f, 3) }
     function ob(f) { f = Math.max(0, Math.min(1, f)); var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(f - 1, 3) + c1 * Math.pow(f - 1, 2) }
     function ruido(i) { var x = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x) }
-    function nitDe(f) { var m = /n[ií]tida (\d+) %/.exec(f || ""); return m ? parseInt(m[1]) : -1 }
+    function nitDe(f) { var m = /(?:n[ií]tida|calidad) (\d+) %/.exec(f || ""); return m ? parseInt(m[1]) : -1 }
     function _clave(s) { return String(s || "").toLowerCase().replace(/\s+/g, "") }
     // «3min», «3 min», «VERTICAL 1min» y «1 min vertical» son el mismo video
     function _claveVideo(s) {
@@ -1290,9 +1290,9 @@ Item {
                             readonly property var partes: raiz.mFicha !== "" ? raiz.mFicha.split(" · ") : []
                             // (7-dic) como en el ejemplo, tres renglones: tamaño (cuadros, duración) y cámara · la
                             // exposición de la foto · la hora y su momento
-                            readonly property var datos: partes.filter(function (p) { return !/^n[ií]tida |^m[ií]n \d|^firme$|^tiembla |oscuros$|^no se pudo|^luz \d|^hora |^fuera: |^sirve: |^f\/|^1\/\d+$|^ISO |^\d+ mm$|^\d+(,\d+)? s$/.test(p) })
+                            readonly property var datos: partes.filter(function (p) { return !/^n[ií]tida |^m[ií]n \d|^firme$|^tiembla |oscuros$|^no se pudo|^luz \d|^hora |^fuera: |^sirve: |^f\/|^1\/\d+$|^ISO |^\d+ mm$|^\d+(,\d+)? s$|^calidad \d|^(H\.26[45]|ProRes|AV1|VP9|MPEG-4|DNxHR)( \d+ bits)?$|^\d+ bits$|^\d+ Mbps$|^HLG$|^PQ$|^cámara lenta$|^grabada a \d+p$|^sin audio$/.test(p) })
                             readonly property string linea1: datos.map(function (p) { return p.replace(/^(\d+)x(\d+)$/, "$1 × $2") }).join("  ·  ")
-                            readonly property string linea2: partes.filter(function (p) { return /^f\/|^1\/\d+$|^ISO |^\d+ mm$|^\d+(,\d+)? s$/.test(p) }).join("  ·  ")
+                            readonly property string linea2: partes.filter(function (p) { return /^f\/|^1\/\d+$|^ISO |^\d+ mm$|^\d+(,\d+)? s$|^(H\.26[45]|ProRes|AV1|VP9|MPEG-4|DNxHR)( \d+ bits)?$|^\d+ bits$|^\d+ Mbps$|^HLG$|^PQ$|^cámara lenta$|^grabada a \d+p$|^sin audio$/.test(p) }).join("  ·  ")
                             readonly property string linea3: parte(/^hora /)
                             function numero(re) { var m = re.exec(raiz.mFicha); return m ? parseInt(m[1]) : -1 }
                             readonly property int minimo: numero(/(?:^| · )m[ií]n (\d+) %/)
@@ -1767,7 +1767,8 @@ Item {
                                     // (9-dic, propuesta 36) la barra llega con un rebote corto; el número no baila
                                     readonly property real vb: Math.min(100, Math.max(0, micro.nit) * raiz.ob(raiz.seg(micro.mide, 0.2, 1)))
                                     readonly property bool bajo: micro.fuera || (micro.minimo >= 0 && micro.nit >= 0 && micro.nit < micro.minimo)
-                                    Text { text: qsTr("Nitidez"); color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
+                                    // (17-dic, mejora 2335) en un video lo medido es la calidad (nitidez, luz y firmeza), no solo la nitidez
+                                    Text { text: /(?:^| · )calidad \d+ %/.test(raiz.mFicha) ? qsTr("Calidad") : qsTr("Nitidez"); color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
                                     Text { anchors.right: parent.right; text: Math.round(medidor.v) + " %"
                                         color: medidor.bajo ? raiz.rojo : raiz.blanco; font.family: raiz.familia; font.pixelSize: 20; font.weight: Font.Bold }
                                     Rectangle { y: 30; width: parent.width; height: 10; radius: 5; color: "#1A1E20" }

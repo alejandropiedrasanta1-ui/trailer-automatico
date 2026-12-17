@@ -718,6 +718,10 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2335, "La ficha del análisis con datos exactos y más detalles", True,
+          "En los videos el número se llamaba «Nitidez» y era la calidad (nitidez, luz y firmeza): ahora dice «Calidad». "
+          "«N s oscuros» contaba tramos y no segundos. Y suma lo técnico real del archivo: códec y bits, Mbps, HLG, "
+          "cámara lenta o «grabada a 120p», «sin audio».")
 registrar(2334, "El menú se queda en la página de armado", True,
           "Desde el 5-dic, al armar se escondían las pestañas de arriba (Inicio, Horizontal, Vertical, Ajustes) para "
           "que la página de armado ocupara todo. La persona las quiere a la vista: ya no se esconden.")

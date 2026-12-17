@@ -83,7 +83,7 @@ EN = {
     "Todo listo": "All done", "Revisa los videos": "Check the videos", "Trabajando": "Working", "Error": "Error",
     "¡Listo!": "Done!", "LO QUE HACE AHORA": "WHAT IT'S DOING NOW", "VIDEOS": "VIDEOS",
     "VIDEOS VERTICALES": "VERTICAL VIDEOS", "MÚSICA": "MUSIC", "INTRO": "INTRO", "IA": "AI", "Luz": "Light",
-    "Nitidez": "Sharpness", "QUEDA ESTA": "KEEPING THIS ONE", "FUERA": "OUT", "EN TU EVENTO": "IN YOUR EVENT",
+    "Nitidez": "Sharpness", "Calidad": "Quality", "QUEDA ESTA": "KEEPING THIS ONE", "FUERA": "OUT", "EN TU EVENTO": "IN YOUR EVENT",
     "EN TODAS": "IN ALL", "Speed ramp": "Speed ramp", "así corta": "how it cuts", "capítulo ": "chapter ",
     "mínimo ": "minimum ", "los demás: ": "the rest: ", "Voz original en": "Original voice in",
     # Ajustes

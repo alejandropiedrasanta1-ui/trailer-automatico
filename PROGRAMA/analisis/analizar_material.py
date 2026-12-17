@@ -1032,7 +1032,8 @@ def _info_video(ruta):
 # grabada (fps_captura), el video reenviado (bitrate, codificador) y el audio corrido (audio_dur contra video_dur).
 _FFPROBE_V = (("color_range", "rango"), ("color_primaries", "primarios"), ("color_transfer", "transferencia"),
               ("color_space", "matriz"), ("pix_fmt", "pix_fmt"), ("field_order", "orden_campos"),
-              ("sample_aspect_ratio", "sar"), ("profile", "perfil_codec"))
+              ("sample_aspect_ratio", "sar"), ("profile", "perfil_codec"),
+              ("codec_name", "codec"))         # (17-dic, mejora 2335) el códec, para la ficha (tecnica)
 _FFPROBE_TAGS = (("com.android.capture.fps", "fps_captura"), ("com.apple.quicktime.camera.lens_model", "lente"),
                  ("com.apple.quicktime.camera.focal_length.35mm_equivalent", "focal35"),
                  ("com.apple.quicktime.full-frame-rate-playback-intent", "velocidad_plena"))
@@ -1078,7 +1079,42 @@ def _ffprobe_extra(fmt, streams, v, tags):
     return out
 
 
-def ficha(d):
+_CODECS = {"hevc": "H.265", "h264": "H.264", "prores": "ProRes", "av1": "AV1", "vp9": "VP9", "mpeg4": "MPEG-4",
+           "dnxhd": "DNxHR"}
+
+
+def tecnica(d):
+    """(17-dic, mejora 2335, la persona: «mejora más detalles del análisis») Lo técnico REAL de un video, leído por
+    ffprobe al analizarlo (solo lo que trae: el material de antes del 15-dic no tiene códec ni bits): «H.265 10 bits»,
+    «100 Mbps», «HLG», «grabada a 120p» (Android: el archivo dice 30), «cámara lenta» (90p o más), «sin audio»."""
+    out = []
+    codec = _CODECS.get(str(d.get("codec") or "").lower(), "")
+    m = re.search(r"(\d+)(?:le|be)$", str(d.get("pix_fmt") or ""))
+    bits = int(m.group(1)) if m else (8 if str(d.get("pix_fmt") or "").startswith(("yuv420p", "yuvj420p", "nv12")) else 0)
+    if codec or bits:
+        out.append(" ".join(x for x in (codec, "%d bits" % bits if bits else "") if x))
+    try:
+        mbps = float(d.get("bitrate") or 0) / 1e6
+    except (TypeError, ValueError):
+        mbps = 0.0
+    if mbps >= 0.5:
+        out.append("%d Mbps" % max(1, round(mbps)))
+    if d.get("hdr") in ("HLG", "PQ"):
+        out.append(str(d["hdr"]))
+    try:
+        fps, fc = float(d.get("fps") or 0), float(d.get("fps_captura") or 0)
+    except (TypeError, ValueError):
+        fps, fc = 0.0, 0.0
+    if fps > 0 and fc > fps * 1.5:
+        out.append("grabada a %dp" % round(fc))
+    elif fps >= 90:
+        out.append("cámara lenta")
+    if d.get("audio_pista") is False:
+        out.append("sin audio")
+    return out
+
+
+def ficha(d, exif=False):
     """(3-dic) Lo medido de un archivo en una línea corta y real: «1920x1080 · 30p · 0:12 · iPhone 14 Plus · nítida 81 %
     · firme» (o «tiembla 3 s», «2 s oscuros», «no se pudo leer»). Para la pantalla de trabajo."""
     if d.get("error"):
@@ -1094,16 +1130,31 @@ def ficha(d):
             p.append("%d:%02d" % (int(dur) // 60, int(dur) % 60))
     if d.get("camara"):
         p.append(" ".join(dict.fromkeys(str(d["camara"]).split()))[:24])   # «Canon Canon EOS» -> «Canon EOS»
+    exacta = _mejora(2335)
     cal = [float(x) for x in (d.get("calidad") or []) if isinstance(x, (int, float))]
     if cal:
-        p.append("nítida %d %%" % round(100 * sum(cal) / len(cal)))
+        # (17-dic, mejora 2335, la persona: «datos más precisos y reales en el análisis») en un video no es la nitidez:
+        # es la CALIDAD de cada medio segundo (nitidez contra sus propios mejores momentos × luz × firmeza,
+        # _puntaje_calidad); decía «nítida» y la pantalla «Nitidez»
+        p.append(("calidad %d %%" if exacta and d.get("tipo") != "foto" else "nítida %d %%")
+                 % round(100 * sum(cal) / len(cal)))
     tem = [float(x) for x in (d.get("temblor") or []) if isinstance(x, (int, float))]
     if tem:
         malos = sum(1 for x in tem if x > 2.6) * 0.5      # medios segundos con más temblor del que se arregla
         p.append("tiembla %.0f s" % malos if malos >= 1 else "firme")
     osc = d.get("oscuros") or []
     if osc:
-        p.append("%d s oscuros" % max(1, round(len(osc) * 0.5)))
+        # (mejora 2335) «oscuros» son TRAMOS [desde, hasta] (_tramos_negros): se contaban los tramos x 0,5 s (un tramo
+        # negro de 40 s decía «1 s oscuros»); ahora los segundos de verdad
+        tramos = [x for x in osc if isinstance(x, (list, tuple)) and len(x) == 2]
+        seg = sum(max(0.0, float(b) - float(a)) for a, b in tramos) if exacta and tramos else len(osc) * 0.5
+        p.append("%d s oscuros" % max(1, round(seg)))
+    if exacta and d.get("tipo") != "foto":
+        p += tecnica(d)
+    elif exacta and exif and d.get("tipo") == "foto":
+        # (mejora 2335) la exposición de la foto (f/, 1/x, ISO, mm) también al analizarla, no solo en el repaso: se lee
+        # la cabecera (una de cada 25 fotos se enseña: _analizar, «uno»)
+        p += _exif_toma(d.get("ruta") or "")[2]
     luz = luz_pct(d)                                  # (7-dic) como en el ejemplo: la luz medida y la hora de la toma
     if luz is not None:
         p.append("luz %d %%" % luz)
@@ -5912,7 +5963,7 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
                 if hechos[0] % 25 == 0 or par[0] != "foto":
                     # (3-dic, la persona: «animaciones reales: lo que de verdad analiza y los metadatos de las tomas»)
                     # tras « | », la ficha MEDIDA de ese archivo (la pantalla de trabajo la muestra con su miniatura)
-                    log("  %d/%d  %s | %s" % (hechos[0], len(faltan), d["nombre"], ficha(d)))
+                    log("  %d/%d  %s | %s" % (hechos[0], len(faltan), d["nombre"], ficha(d, exif=True)))
             return par[1], d
         videos = [p for p in faltan if p[0] != "foto"]
         fotos = [p for p in faltan if p[0] == "foto"]
