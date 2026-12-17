@@ -718,6 +718,19 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2339, "La clasificación con su resumen", True,
+          "CLASIFICACION_EVENTO.json suma un resumen para leer: por momento del día, de qué hora a qué hora, fotos, "
+          "videos y minutos, cámaras, cómo se decidió cada archivo (hora, lo que se ve, la IA o a mano), los momentos "
+          "clave que vio la IA con su hora y los archivos que conviene revisar.")
+registrar(2338, "Metadatos más detallados", True,
+          "Dentro de cada video y en DaVinci: lo técnico real (códec, bits, Mbps, HLG), cuántos segundos quedaron "
+          "limpios para cámara lenta y por qué no lo demás, y palabras clave con la fase del día, el momento clave, "
+          "el tipo de plano y si es toma principal o de apoyo. En una XV dice «festejada» donde la IA escribió «novia» y "
+          "«vals» en vez de «primer_baile»; lo que SigLIP ve con menos de 30 % de seguridad ya no va de etiqueta.")
+registrar(2337, "Los momentos clave según el tipo de evento", True,
+          "La IA que revisa cuadro por cuadro elige de una lista de boda: en una XV marcaba «votos» en 245 cuadros "
+          "(invitados sentados en la ceremonia) y salían en las etiquetas, en DaVinci y hasta un SFX «(votos)». Se "
+          "quitan los que no existen en ese evento; lo guardado queda igual por si el tipo cambia.")
 registrar(2336, "La cámara lenta revisada de lejos y luego de cerca", True,
           "En los tramos largos la IA grande mira primero cada 1,5 s y solo pregunta cada medio segundo donde hace "
           "falta (lo de en medio de dos cuadros malos queda malo sin preguntar): unos 7 min menos por evento. Un cuadro "

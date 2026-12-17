@@ -160,7 +160,8 @@ def _clip(item, ref=None):
         et.append("detalle")
     # (16-dic, mejora 2301) lo que vio SigLIP 2 en palabras (ia_tomas.vistas_de): a las Palabras clave, para buscar
     # en DaVinci en español lo que Gemma no nombró (vestido colgado, letras LOVE, velo…)
-    vistas = [str(x[0]) for x in t.get("vistas") or [] if isinstance(x, (list, tuple)) and x and x[0]]
+    vistas = [str(x[0]) for x in t.get("vistas") or [] if isinstance(x, (list, tuple)) and x and x[0]
+              and (len(x) < 2 or not _mejora(2338) or float(x[1] or 0) >= VISTA_ETIQUETA)]
     if vistas:
         partes.append("se ve: " + ", ".join(vistas))
         et.extend(v for v in vistas if v not in et)
@@ -313,6 +314,64 @@ def _coma(x):
         return "0"
 
 
+LENTO_NOMBRES = {"estorbo": "algo delante", "espaldas": "de espaldas", "borrosa": "borrosa", "sin_ver": "sin ver"}
+FASES = {"preparativos": "preparativos", "ceremonia": "ceremonia", "sesion": "sesión de retratos",
+         "recepcion": "recepción", "fiesta": "fiesta"}
+PLANOS = {"gran_general": "gran plano general", "general": "plano general", "medio": "plano medio",
+          "primer_plano": "primer plano", "detalle": "plano detalle"}
+
+
+def _lento(item):
+    """(17-dic, mejora 2338) (texto, etiquetas) de lo que la 12B revisó para la cámara lenta (revision_lenta): cuántos
+    segundos firmes quedaron limpios y por qué se quedó fuera lo demás."""
+    lim = (item.get("ia") or {}).get("limpio") or {}
+    try:
+        vistos = [(float(a), float(b)) for a, b in lim.get("vistos") or []]
+        malos = [m for m in lim.get("malos") or [] if len(m) > 4]
+        sucios = sorted((float(m[3]), float(m[4])) for m in malos)
+    except (TypeError, ValueError):
+        return "", []
+    if not vistos:
+        return "", []
+    total, sucio, fin = sum(b - a for a, b in vistos), 0.0, None
+    for a, b in sucios:                                 # lo sucio sin contar dos veces lo que se pisa
+        a = max(a, fin) if fin is not None else a
+        if b > a:
+            sucio += b - a
+        fin = b if fin is None else max(fin, b)
+    limpio = max(0.0, total - sucio)
+    motivos = {}
+    for m in malos:
+        motivos[str(m[1])] = motivos.get(str(m[1]), 0) + 1
+    texto = "%s s limpios de %s s firmes revisados" % (_coma(limpio), _coma(total))
+    if motivos:
+        texto += " (fuera: %s)" % ", ".join("%s %s s" % (LENTO_NOMBRES.get(k, k), _coma(n * float(lim.get("paso") or 0.5)))
+                                           for k, n in sorted(motivos.items(), key=lambda kv: -kv[1]))
+    return texto, (["cámara lenta limpia"] if limpio >= 2.0 else [])
+
+
+VISTA_ETIQUETA = 0.3            # (mejora 2338) lo que SigLIP ve con menos seguridad es ruido: en la XV del 13-dic
+#                                «maquillaje» 0,12-0,23 en fotos de la ceremonia y de la fiesta y en la fogata; las
+#                                fotos del maquillaje, 0,42-0,91; «pista de baile» buena desde 0,31
+
+
+def _nombre_clave(k):
+    """(mejora 2338) Cómo se escribe un momento clave: «primer baile» (en una XV, «vals»), «lágrimas»."""
+    k = str(k)
+    if k == "primer_baile" and str(_tipo_evento() or "").lower() == "xv":
+        return "vals"
+    return {"lagrimas": "lágrimas", "ultima_muneca": "última muñeca", "coronacion": "coronación",
+            "bendicion": "bendición", "pinata": "piñata"}.get(k, k.replace("_", " "))
+
+
+def _como_xv(texto):
+    """(mejora 2338) En una XV no hay novia: la 12B le dice así a la festejada por el vestido."""
+    import re
+    texto = re.sub(r"\bnovia\b", "festejada", texto)
+    texto = re.sub(r"\bNovia\b", "Festejada", texto)
+    return re.sub(r"\bNOVIA\b", "FESTEJADA", texto)
+
+
 def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     """Lo que se escribe de una toma analizada (item del analisis): titulo, comentario, descripcion y etiquetas.
     voz: lo que DaVinci entendio al escucharla (escenas_ia: «pasajes»); caras: las personas reconocidas (personas.json).
@@ -326,7 +385,7 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     clave = {}
     for x in inst:
         for e in x[1] or []:
-            clave.setdefault(str(e), []).append(x[0])
+            clave.setdefault(_nombre_clave(e) if _mejora(2338) else str(e), []).append(x[0])
     cont = [p for p in (momento, escena) if p]
     if etiquetas:
         cont.append("se ve: " + ", ".join(etiquetas))
@@ -383,6 +442,13 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     if item.get("hora"):
         tec.append("grabado " + str(item["hora"]).replace("T", " ")[:16] +
                    (" (reloj corregido)" if item.get("reloj") == "corregido" else ""))
+    detallado = _mejora(2338)
+    if detallado and item.get("tipo") != "foto":
+        try:                                        # códec y bits, Mbps, HLG, «grabada a 120p», «sin audio»
+            import analizar_material
+            tec.extend(analizar_material.tecnica(item))
+        except Exception:
+            pass
     if item.get("nombre_original") and item.get("nombre_original") != item.get("nombre"):
         tec.append("nombre original " + str(item["nombre_original"]))
     # (18-nov, la persona: «sugerir: estas tomas podrían ir en las plantillas tal en el minuto tal, corrección de color
@@ -413,8 +479,17 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         ("veredicto de la IA: " + det["veredicto"]) if det.get("veredicto") else "",
         "toma mala de principio a fin" if det.get("mala") else "",
         {"12B": "vista por Gemma 4 12B", "E4B": "vista por Gemma 4 E4B"}.get(det.get("ia") or "", "")) if p]
+    lento, et_l = _lento(item) if detallado else ("", [])
+    et_d = []
+    if detallado:                                   # para buscar en DaVinci y en el Explorador
+        et_d = [x for x in (FASES.get(det.get("fase") or "", ""),
+                            str(det.get("clave") or "").replace("_", " ") if det.get("clave") not in (None, "", "ninguno")
+                            else "",
+                            PLANOS.get(det.get("plano") or "", ""),
+                            {"B": "B-roll", "A": "A-roll"}.get(receta.get("papel") or "", "")) if x]
     grupos = [("ANALIZADO", "sí (no hace falta volver a analizarlo)"), ("TIPO DE TOMA", papel_t),
               ("CORTES", receta.get("cortes") or ""), ("DE PRINCIPIO A FIN (IA)", " · ".join(visto)),
+              ("CÁMARA LENTA (IA)", lento),
               ("CONTENIDO", " · ".join(cont)),
               ("SE VE (IA)", flo_es if flo_es and not escena else ""),
               ("SE VE (IA, en inglés)", flo if flo and not flo_es and not escena else ""),
@@ -423,7 +498,7 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
               ("SONIDO", sonido), ("PERSONAS", "; ".join(personas)), ("TÉCNICO", ", ".join(tec))]
     comentario = " | ".join("%s: %s" % (n, t) for n, t in grupos if t) + " | " + MARCA
     todas = ([momento] if momento else []) + etiquetas + sorted(clave) + et_c + et_f + et_i + et_s + \
-        (["festejada"] if item.get("prota") else []) + (["sirve"] if sirve else ["no sirve"])
+        (["festejada"] if item.get("prota") else []) + et_d + et_l + (["sirve"] if sirve else ["no sirve"])
     titulo = escena
     if not titulo:
         # (1.9.3) sin lo que ve la IA (con mas de 200 fotos no las mira: MAX_FOTOS_IA) el titulo decia solo
@@ -444,6 +519,9 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
             titulo += " · " + " y ".join(objetos[:2])
         elif "detalle" in et_c:
             titulo += " · detalle"
+    if detallado and str(_tipo_evento() or "").lower() == "xv":
+        titulo, comentario = _como_xv(titulo), _como_xv(comentario)
+        todas = [_como_xv(e) for e in todas]
     return {"titulo": titulo, "comentario": comentario, "descripcion": momento,
             "etiquetas": "; ".join(dict.fromkeys(todas)), "estrellas": str(_estrellas(item, sirve, ref, clip))}
 

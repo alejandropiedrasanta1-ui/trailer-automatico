@@ -3108,6 +3108,116 @@ def _leer_json(ruta):
 _ESCRITO = {}                                    # ruta -> (firma del texto, tamaño, fecha) de lo último que se escribió
 
 
+COMO_SE_CLASIFICO = {"hora": "por la hora", "contenido": "por lo que se ve (reloj dudoso)", "ia": "por la IA",
+                     "manual": "a mano"}
+
+
+def _resumen_clasificacion(cfg, items):
+    """(17-dic, mejora 2339, la persona: «sigue puliendo los análisis y metadatos y clasificación, todo más detallado»)
+    En CLASIFICACION_EVENTO.json, solo para leer (se rehace en cada análisis; lo que se corrige sigue siendo
+    «momentos», «archivos», «descartar»…): por momento, de qué hora a qué hora, fotos, videos y minutos, cámaras,
+    cómo se decidió cada archivo y los momentos clave que vio la 12B de principio a fin; y los archivos que vale la pena
+    revisar (los que se pusieron por lo que se ve porque su reloj era dudoso)."""
+    import re
+
+    def corto(nombre):                              # «VIDEO HORIZONTAL 019», no el nombre entero con sus cortes
+        n = str(nombre or "")
+        mm = re.match(r"^((?:VIDEO \w+|DRON|FOTO|VIDEO)\s+\d+)", n)
+        return mm.group(1) if mm else n[:40]
+
+    def como(por):
+        por = str(por or "hora")
+        if por.startswith("ia (") or por.startswith("ia:"):
+            return "por la IA " + por[2:].strip(" :")
+        return COMO_SE_CLASIFICO.get(por, por)
+    try:
+        fecha = datetime.date.fromisoformat(str(cfg.get("fecha")))
+        inicios = _inicios_validos(cfg)
+    except (TypeError, ValueError):
+        fecha, inicios = None, None
+    por_m, fuera, otra_hora = {}, 0, []
+    for it in items:
+        if it.get("descartar"):
+            fuera += 1
+            continue
+        m = str(it.get("momento") or "SIN MOMENTO")
+        r = por_m.setdefault(m, {"horas": [], "fotos": 0, "videos": 0, "seg": 0.0, "como": Counter(),
+                                 "camaras": Counter(), "claves": []})
+        hora = str(it.get("hora") or "")
+        if len(hora) >= 16:
+            r["horas"].append(hora)
+        if it.get("tipo") == "foto":
+            r["fotos"] += 1
+        else:
+            r["videos"] += 1
+            r["seg"] += float(it.get("dur") or 0)
+        r["como"][como(it.get("por"))] += 1
+        if fecha and inicios and len(hora) >= 16 and it.get("por") not in (None, "hora"):
+            try:                                    # quedó en otro momento que el de su hora: a mirar
+                m_hora = _momento_por_hora(_min(hora, fecha), inicios)
+                if m_hora != m:
+                    otra_hora.append((corto(it.get("nombre")), hora[11:16], "(hora de %s), puesto en %s %s" % (
+                        m_hora, m, como(it.get("por")))))
+            except Exception:
+                pass
+        r["camaras"][_marca_una_vez(str(it.get("camara") or "sin cámara"))] += 1
+        det = (it.get("ia") or {}).get("detalle") or {}
+        if det.get("clave") not in (None, "", "ninguno") and len(hora) >= 16:
+            try:
+                cuando = datetime.datetime.fromisoformat(hora[:19]) + datetime.timedelta(
+                    seconds=float(det.get("mejor_s") or 0))
+                r["claves"].append((cuando, "%s %s · %s (%s)" % (
+                    str(det["clave"]).replace("_", " "), cuando.strftime("%H:%M"), corto(it.get("nombre")),
+                    "%d:%02d" % divmod(int(float(det.get("mejor_s") or 0)), 60))))
+            except (TypeError, ValueError):
+                pass
+    salida = {}
+    for m in [x for x in MOMENTOS if x in por_m] + sorted(x for x in por_m if x not in MOMENTOS):
+        r = por_m[m]
+        hs = sorted(r["horas"])
+        salida[m] = {"desde": hs[0][11:16] if hs else "", "hasta": hs[-1][11:16] if hs else "",
+                     "fotos": r["fotos"], "videos": r["videos"], "minutos_de_video": round(r["seg"] / 60.0, 1),
+                     "como_se_decidio": dict(r["como"].most_common()), "camaras": dict(r["camaras"].most_common()),
+                     "momentos_clave": [t for _, t in sorted(r["claves"])][:12]}
+    cfg["resumen"] = {"ayuda": "Solo para leer: se rehace en cada análisis. Para corregir, cambia «momentos», "
+                               "«archivos» o «descartar» de arriba.",
+                      "momentos": salida, "descartados": fuera,
+                      "revisar": (sorted("%s: reloj dudoso, puesto en %s por lo que se ve" % (
+                          corto(it.get("nombre")), it.get("momento")) for it in items
+                          if it.get("por") == "contenido" and not it.get("descartar")) + _seguidos(otra_hora))[:60]}
+    _guardar_json(rutas.CLASIFICACION, cfg)
+
+
+def _seguidos(filas):
+    """[(«FOTO 159», «17:08», por qué)] -> «FOTO 159 a 178 (20): de 17:08 a 17:29 (hora de IGLESIA), puesto en…»: los
+    archivos seguidos con el mismo porqué, en una línea."""
+    import re
+
+    def num(n):
+        mm = re.match(r"^(.*?)(\d+)$", n)
+        return (mm.group(1), int(mm.group(2))) if mm else (n, None)
+    out, grupo = [], []
+
+    def cerrar():
+        if not grupo:
+            return
+        (n0, h0, por), n1 = grupo[0], grupo[-1][0]
+        if len(grupo) == 1:
+            out.append("%s: a las %s %s" % (n0, h0, por))
+        else:
+            out.append("%s a %s (%d): de %s a %s %s" % (n0, num(n1)[1], len(grupo), min(g[1] for g in grupo),
+                                                       max(g[1] for g in grupo), por))
+    for f in sorted(filas, key=lambda f: (num(f[0])[0], num(f[0])[1] or 0)):
+        if grupo:
+            (pa, na), (pb, nb) = num(grupo[-1][0]), num(f[0])
+            if not (pa == pb and na is not None and nb is not None and nb - na <= 2 and f[2] == grupo[-1][2]):
+                cerrar()
+                grupo = []
+        grupo.append(f)
+    cerrar()
+    return out
+
+
 def leer_clasificacion():
     try:
         with open(rutas.CLASIFICACION, encoding="utf-8") as f:
@@ -3658,6 +3768,11 @@ def clasificar(items, base, log=print):
     # (mejora 2022) la cámara sin sonido va PRIMERO: la pantalla de Material enseña solo los 6 primeros avisos
     avisos = [a for a in avisos if "sin sonido" in a or a.startswith("NINGÚN video trae sonido")] + \
              [a for a in avisos if not ("sin sonido" in a or a.startswith("NINGÚN video trae sonido"))]
+    if _mejora(2339):
+        try:
+            _resumen_clasificacion(cfg, items)
+        except Exception as ex:
+            log("Aviso: no se pudo escribir el resumen de la clasificación (%s)" % ex)
     cfg["_avisos"], cfg["_camaras"] = avisos, _resumen_camaras(items)
     for a in avisos:
         log("Aviso: " + a)
@@ -5772,6 +5887,31 @@ def _faltan_desde_el_analisis(cache, vivos):
         " y ".join(partes), ", ".join(v.get("nombre") or "?" for v in faltan[:4]) + ("…" if len(faltan) > 4 else ""))]
 
 
+def _momentos_del_evento(items, log):
+    """(mejora 2337) Quita de la LISTA (no de lo guardado en cache) los momentos clave del cuadro por cuadro que no
+    existen en este tipo de evento: «votos» o «anillos» en una XV (vision_ia.instantes_del_evento)."""
+    try:
+        import motor
+        import vision_ia
+        tipo = motor.leer_estado().get("tipo_evento")
+    except Exception:
+        return 0
+    quitados, cuales = 0, Counter()
+    for d in items:
+        ia = d.get("ia")
+        if isinstance(ia, dict) and ia.get("instantes"):
+            inst, q = vision_ia.instantes_del_evento(ia["instantes"], tipo)
+            if q:
+                cuales.update(e for x in ia["instantes"] if isinstance(x, (list, tuple)) and len(x) > 1
+                              for e in x[1] or [] if not vision_ia.instante_vale(e, tipo))
+                d["ia"] = dict(ia, instantes=inst)      # copia: el ia de la cache sigue con todo
+                quitados += q
+    if quitados:
+        log("Momentos clave que la IA vio y no existen en un evento «%s», fuera de las etiquetas y del armado: %s." % (
+            tipo, ", ".join("%s %d" % (k.replace("_", " "), n) for k, n in cuales.most_common())))
+    return quitados
+
+
 def _organizar(cache, lista, base, log):
     """Del material medido (cache) a la lista ordenada y clasificada que usan las plantillas."""
     vivos = {_clave(r) for _, r in lista}
@@ -5792,6 +5932,8 @@ def _organizar(cache, lista, base, log):
             malos.append("%s (sin duración)" % d["nombre"])
             continue
         items.append(d)
+    if _mejora(2337):
+        _momentos_del_evento(items, log)
     for m in malos:
         log("No se pudo leer %s: no se usa." % m)
     if not items:

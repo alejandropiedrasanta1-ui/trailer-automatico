@@ -1418,6 +1418,36 @@ MOTIVOS = {"techo": "apunta al techo", "piso": "apunta al piso", "pared": "apunt
 # en cada cuadro solo interesan los momentos clave (para saber EN QUE SEGUNDO estan): la lista entera de etiquetas hacia
 # la respuesta larga y lenta («vestido, traje, zapatos» en casi todos)
 MOMENTOS_CLAVE = ("beso", "anillos", "votos", "primer_baile", "pastel", "brindis", "entrada", "lagrimas", "risas", "baile")
+# (17-dic, mejora 2337, la persona: «sigue puliendo los análisis y metadatos y clasificación») La lista de arriba es la
+# misma para TODOS los eventos y la 12B elige de ella aunque no pase: en la XV del 13-dic marcó «votos» en 245 cuadros
+# (invitados sentados en la ceremonia del jardín; VISTO en la hoja de cuadros) y «primer_baile» a la festejada
+# caminando por el pasillo; luego salían «votos» en las etiquetas, en DaVinci y hasta un SFX «(votos)» en el de 15 min.
+# Los momentos que solo existen en ciertos eventos (primer_baile = el vals de la XV; los anillos, también de los
+# padrinos de anillo de la XV):
+INSTANTE_SOLO = {"votos": ("boda",), "anillos": ("boda", "xv"), "primer_baile": ("boda", "xv")}
+
+
+def instante_vale(clave, tipo):
+    """¿Ese momento clave del cuadro por cuadro puede pasar en ese tipo de evento? Sin tipo conocido: sí."""
+    solo = INSTANTE_SOLO.get(str(clave))
+    t = str(tipo or "").lower()
+    return not solo or not t or t in solo
+
+
+def instantes_del_evento(inst, tipo):
+    """(mejora 2337) (copia de ia["instantes"] sin los momentos que no existen en ese evento, cuántos quitó). Lo
+    guardado no se toca: si el tipo de evento cambia, vuelven."""
+    if not tipo or str(tipo).lower() == "boda":
+        return inst, 0
+    out, quitados = [], 0
+    for x in inst or []:
+        if isinstance(x, (list, tuple)) and len(x) > 1 and x[1]:
+            et = [e for e in x[1] if instante_vale(e, tipo)]
+            if len(et) != len(x[1]):
+                quitados += len(x[1]) - len(et)
+                x = [x[0], et] + list(x[2:])
+        out.append(x)
+    return out, quitados
 PROMPT_INSTANTE = (
     "Cuadro de un video de un evento (boda, quinceañera o bautizo). Mira hacia DÓNDE apunta la cámara y a la gente. "
     "Responde SOLO un JSON con:\n"
