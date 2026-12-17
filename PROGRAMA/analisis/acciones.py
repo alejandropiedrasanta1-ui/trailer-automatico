@@ -84,6 +84,9 @@ def disponible():
         import ia_tomas
         if ia_tomas.CLIP_CPU or not ia_tomas.con_clip():
             return False
+        # (17-dic, mejora 2331) la base no la baja el programa: sin ella, mira la grande (DATOS/ia/modelos/xclip_grande)
+        if _snapshot() is None and ia_tomas._activa(2331):
+            return ia_tomas._xclip_grande() is not None
     except Exception:
         return False
     return _snapshot() is not None

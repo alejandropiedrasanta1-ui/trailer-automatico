@@ -515,7 +515,8 @@ def _arrancar_ya(log=None):
                              # (3-dic) sin NVIDIA: la huella por ONNX Runtime (DirectML o el procesador), aqui el .onnx
                              + ["--onnx", os.path.join(__import__("ia_propia").CARPETA, "onnx")]
                              + (["--wavlm", wav] if wav else []) + (["--xclip2", xg] if xg else [])
-                             + (["--dino", dno] if dno else []) + (["--florence", flo] if flo else []),
+                             + (["--dino", dno] if dno else []) + (["--florence", flo] if flo else [])
+                             + (["--xclip_sin_base"] if xg and _activa(2331) else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
     except OSError:

@@ -185,6 +185,7 @@ def _abrir_proyecto_evento(pm, log):
             pass
     return p
 VERSIONES = ["1min", "3min", "15min", "30min"]
+RENOMBRAR_ESPERAS_S = (1.0, 3.0)   # (mejora 2330) reintentos de un archivo del material que otro programa tiene abierto
 SEGUNDOS = {"1min": 60, "3min": 180, "15min": 900, "30min": 1800}      # lo que dura cada version
 # (15-dic, mejora 2001) la PELÍCULA (Horizontal 5, automaticas.LARGAS «TRAILER PLANTILLA 8»): otra versión del video
 # largo (build_trailers «pelicula»: dura lo que dé el material, 10-20 min; aquí, lo más). Solo sale si su plantilla
@@ -1375,14 +1376,42 @@ def renombrar_material(analisis, log=print):
     hist.append({"fecha": time.strftime("%Y-%m-%d %H:%M:%S"), "cambios": final})
     am._guardar_json(registro, hist)
     # en dos pasos (a un nombre de paso y luego al final): asi dos archivos pueden intercambiar su numero sin pisarse
-    pasos, hechos = [], []
+    pasos, hechos, ocupados = [], [], []
+    try:
+        import mejoras
+        reintentar = mejoras.activa(2330)
+    except Exception:
+        reintentar = False
     for n, (a, b) in enumerate(final):
         tmp = os.path.join(os.path.dirname(a), "~renombrando %d%s" % (n, os.path.splitext(a)[1]))
         try:
             os.rename(a, tmp)
             pasos.append((a, tmp, b))
         except OSError as ex:
-            log("Aviso: no pude renombrar %s (%s)" % (os.path.basename(a), ex))
+            if reintentar and getattr(ex, "winerror", None) in (32, 33):
+                ocupados.append((n, a, b, ex))
+            else:
+                log("Aviso: no pude renombrar %s (%s)" % (os.path.basename(a), ex))
+    # (17-dic, mejora 2330; VISTO: 8 de 97 videos el 15-dic y 6 el 16-dic con «WinError 32 … está siendo utilizado por
+    # otro proceso» justo al acabar el análisis: lo que aún los leía —el ruido, el antivirus, las miniaturas de Windows—
+    # los suelta en segundos) los ocupados se reintentan un par de veces antes de darse por perdidos
+    for espera in (RENOMBRAR_ESPERAS_S if ocupados else ()):
+        time.sleep(espera)
+        quedan = []
+        for n, a, b, ex in ocupados:
+            tmp = os.path.join(os.path.dirname(a), "~renombrando %d%s" % (n, os.path.splitext(a)[1]))
+            try:
+                os.rename(a, tmp)
+                pasos.append((a, tmp, b))
+            except OSError as ex2:
+                quedan.append((n, a, b, ex2))
+        ocupados = quedan
+        if not ocupados:
+            break
+    if ocupados:                              # una línea, no una por archivo
+        log("Aviso: %d archivo(s) siguen ocupados por otro programa y quedan con su nombre (se renombran la próxima "
+            "vez): %s" % (len(ocupados), ", ".join(os.path.basename(a) for _n, a, _b, _e in ocupados[:6])
+                          + ("…" if len(ocupados) > 6 else "")))
     for a, tmp, b in pasos:
         try:
             os.rename(tmp, b)

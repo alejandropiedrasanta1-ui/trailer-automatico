@@ -3725,7 +3725,10 @@ def app():
                     self.VERS_PLAN[k] = par
                     self.seg_plan.botones[k].setText(par[1])
                 if res.get("error_plantillas"):
-                    registro.error("Qué entra al video (plantillas): %s" % res["error_plantillas"])
+                    # (17-dic) «no hay tomas verticales para AUTOMATICO 1» es lo normal en un evento sin celular: salía 14
+                    # veces como ERROR y encendía el aviso de «hay un error nuevo» en el icono del registro
+                    (registro.aviso if str(res["error_plantillas"]).startswith("no hay tomas verticales")
+                     else registro.error)("Qué entra al video (plantillas): %s" % res["error_plantillas"])
                 for (clave, _t), b in zip(self.VERS_PLAN, self.seg_plan.botones):
                     b.setVisible(clave in hay)
                 self.plan_v.editable = self.trabajo is None

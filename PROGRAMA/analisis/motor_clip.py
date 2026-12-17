@@ -158,6 +158,7 @@ def main():
     ap.add_argument("--wavlm", default="")
     ap.add_argument("--xclip2", default="")           # (16-dic, mejora 2303) X-CLIP grande, junto con la base
     ap.add_argument("--dino", default="")             # (16-dic, mejora 2304) DINOv2: mismo sitio y ángulo
+    ap.add_argument("--xclip_sin_base", action="store_true")   # (17-dic, mejora 2331) sin la base, la grande sola
     ap.add_argument("--florence", default="")         # (17-dic, mejora 2329) Florence-2 de DATOS/ia (ia_propia)
     ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
     ap.add_argument("--onnx", default="")              # (3-dic) carpeta de los .onnx (sin NVIDIA: ONNX Runtime)
@@ -214,6 +215,11 @@ def main():
                 os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface"), "hub")
             snaps = sorted(glob.glob(os.path.join(hub, "models--microsoft--xclip-base-patch32", "snapshots", "*")),
                            key=os.path.getmtime, reverse=True)
+            # (17-dic, mejora 2331) la base solo existe si quedó en la caché de Hugging Face (el programa no la baja):
+            # en una PC nueva, la grande —que sí baja, con su preprocesador— mira sola (acierta lo mismo, 28/60)
+            if not snaps and a.xclip_sin_base and a.xclip2 and \
+                    os.path.isfile(os.path.join(a.xclip2, "preprocessor_config.json")):
+                snaps, xc["grande"] = [a.xclip2], True
             if not snaps:
                 raise RuntimeError("sin X-CLIP")
             xc["m"] = XCLIPModel.from_pretrained(snaps[0], dtype=tipo).to(disp).eval()
@@ -227,7 +233,7 @@ def main():
             pv = xc["p"](videos=[cuadros], return_tensors="pt")["pixel_values"].to(disp, tipo)
             r = xc["m"](pixel_values=pv, **xc["ent"])
             pr = r.logits_per_video.softmax(dim=-1)[0].float()
-            g = grande(pv, textos)
+            g = None if xc.get("grande") else grande(pv, textos)     # (la grande ya es la que mira)
             if g is not None:
                 pr = (pr + g) / 2
             out.append([round(float(x), 4) for x in pr.cpu()])

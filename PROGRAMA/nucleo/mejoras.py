@@ -718,6 +718,14 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2331, "Las acciones de cada toma también en una PC nueva", True,
+          "X-CLIP base (qué pasa en cada tramo: vals, brindis, pastel…) no está entre lo que baja el programa: solo "
+          "funcionaba si ya estaba en la caché de Hugging Face. Sin ella, ahora mira X-CLIP grande sola (la que sí se "
+          "baja; acierta lo mismo que la base).")
+registrar(2330, "El material ocupado un instante también se renombra", True,
+          "al armar, 8 de 97 videos (15-dic) y 6 (16-dic) se quedaban con su nombre de cámara: Windows decía que otro "
+          "programa los tenía abiertos justo al acabar el análisis. Ahora se reintentan a 1 s y a 3 s, y lo que siga "
+          "ocupado sale en un solo aviso.")
 registrar(2329, "Florence-2 vuelve a describir las fotos", True,
           "desde el 15-dic todos los análisis decían «Florence-2 no respondió (?)» y las fotos quedaban sin "
           "descripción: el programa la baja a DATOS/ia/modelos/florence y el motor de la IA solo la buscaba en la caché "

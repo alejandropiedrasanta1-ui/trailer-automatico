@@ -65,7 +65,12 @@ def correr_en_hilo(contexto, trabajo, al_terminar, baja=False):
             r, e = trabajo(), None
         except BaseException as ex:
             r, e = None, ex
-        m.listo.emit(r, e)
+        try:
+            m.listo.emit(r, e)
+        except RuntimeError:
+            # (17-dic, VISTO 14-dic: «Error en el hilo … RuntimeError: Signal source has been deleted» al cerrar con un
+            # trabajo en su hilo) la ventana ya no está: no hay a quién entregarlo, y no es un error de la persona
+            _VIVOS.discard(m)
     threading.Thread(target=correr, daemon=True).start()
 
 
