@@ -10414,21 +10414,39 @@ def adaptar_vertical(puestos, fps, items):
         except Exception:
             cams.append(None)
     vt.guardar()
-    fijas = siguen = 0
+    fijas = siguen = parejas = 0
     for ((p, x), vel), cam in zip(zip(orden, vels), cams):
         if not cam:
             continue
         it = p["item"]
         w, h = float(it.get("ancho") or 1920), float(it.get("alto") or 1080)
         z, zs = float(p.get("zoom") or 1.0), float(p.get("estab_zoom") or 1.0)
+        if (p.get("toma_final") or p.get("final")) and z <= 1.0 and zs <= 1.0 and _mejora(2316) and abrir_pareja(
+                p, x, vt.pareja(medidas.get((it["ruta"],) + tramo(p, vel)), vt.franja(w, h, ancho_l, alto_l)), w, h):
+            parejas += 1
+            continue
         if "fija" in cam:
             p["encuadre"] = (z, vt.pan_para(cam["fija"], w, h, ancho_l, alto_l, z, zs), 0.0)    # lo pone acercar()
             fijas += 1
         elif vt.aplicar_camino(x, cam, fps, _ini_visto(p), vel, zs, z,
                                vt.franja(w, h, ancho_l, alto_l), aviso):
             siguen += 1
-    print("9:16: %d tomas horizontales en %.0f s: %s." % (len(orden), time.time() - t0, vt.resumen(cams)))
+    print("9:16: %d tomas horizontales en %.0f s: %s%s." % (len(orden), time.time() - t0, vt.resumen(cams),
+                                                         "; el final abierto para los dos novios" if parejas else ""))
     return fijas, siguen
+
+
+def abrir_pareja(p, x, pj, w, h):
+    """(mejora 2316) El final en 9:16 con los novios lejos uno del otro (vertical.pareja): un comp de Fusion en el clip
+    (vertical.aplicar_pareja) los deja enteros a los dos, con la toma desenfocada y oscura arriba y abajo. El clip queda
+    sin acercar ni correr (la linea recorta el centro del comp). Si DaVinci no lo toma, queda la franja de siempre.
+    True si quedo abierto."""
+    if not pj or not _modulo("vertical").aplicar_pareja(x, pj, w, h, aviso):
+        return False
+    p["encuadre"] = (1.0, 0.0, 0.0)                       # lo pone acercar(): ni zoom ni Pan sobre el comp
+    p["vestido"] = p["pareja_916"] = True                 # sin enfoque de cine (el Depth Map veria el fondo)
+    p["estabilizar"] = False
+    return True
 
 
 def aereas_antes(planes, fps):

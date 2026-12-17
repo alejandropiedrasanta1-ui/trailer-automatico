@@ -703,3 +703,8 @@ registrar(2315, "El final del 1 min manda sobre los planos de antes", True,
           "cámara lenta y los planos de antes que la enseñaban pasan a otra toma de la fiesta (sin repetir segundos ni "
           "pasar de 2 usos por toma). VISTO en DaVinci: el 1 min de la boda 14-nov cerraba en la mesa del pastel porque "
           "la 086 limpia ya estaba usada a velocidad normal.")
+registrar(2316, "Final vertical con los dos novios", True,
+          "en el VERTICAL 9:16, si la toma final tiene a los dos novios y no caben juntos en el recorte, el plano se "
+          "abre lo justo para los dos (hasta el 60 % del ancho) y arriba y abajo se llenan con la misma imagen "
+          "desenfocada y algo más oscura (un comp de Fusion, vertical.aplicar_pareja). VISTO en el vertical 1 min de "
+          "la boda 14-nov: el final dejaba solo al novio.")

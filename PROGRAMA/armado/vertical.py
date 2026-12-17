@@ -577,6 +577,33 @@ def camino(medida, fr, dur_linea, foco=None, mover=True):
     return {"t": [round(float(t), 3) for t in ts], "c": [round(float(c), 4) for c in suave]}
 
 
+# (mejora 2316, 16-dic, VISTO en el VERTICAL 1 min de la boda 14-nov: el final —los novios en la 086, sus caras a 0,29 y
+# 0,64 del ancho— dejaba solo al novio: la franja ve el 31,6 % del ancho) en el final, si la pareja no cabe en la franja,
+# el plano se abre lo justo para los dos y lo de arriba y abajo se llena con su imagen desenfocada (Blanking Fill)
+PAREJA_MARGEN = 0.6               # a cada lado, tanto como el ancho medio de sus caras (los hombros)
+PAREJA_ANCHO_MAX = 0.6            # lo mas que se abre: el 60 % del ancho (la imagen ocupa ~53 % del alto)
+PAREJA_CUADROS = 0.5              # los dos tienen que salir en al menos esta parte de los cuadros medidos
+
+
+def pareja(medida, fr):
+    """Si en el tramo salen DOS de los protagonistas (los novios) y no caben juntos en la franja fr: {"centro": c,
+    "ancho": a} con la parte del ancho de la toma que los deja enteros (con sus hombros); si no, None."""
+    filas = [[c for c in f if len(c) >= 6 and c[5]] for f in (medida or {}).get("caras") or []]
+    dos = [f for f in filas if len(f) >= 2]
+    if not filas or len(dos) < PAREJA_CUADROS * len(filas):
+        return None
+    x0s = sorted(min(c[1] for c in f) for f in dos)
+    x1s = sorted(max(c[2] for c in f) for f in dos)
+    anchos = sorted(c[2] - c[1] for f in dos for c in f)
+    a = x0s[int(0.2 * (len(x0s) - 1))]               # casi lo mas a la izquierda y a la derecha que llegan
+    b = x1s[int(round(0.8 * (len(x1s) - 1)))]
+    m = PAREJA_MARGEN * anchos[len(anchos) // 2]
+    a, b = max(0.0, a - m), min(1.0, b + m)
+    if b - a <= fr or b - a > PAREJA_ANCHO_MAX:
+        return None
+    return {"centro": round((a + b) / 2.0, 4), "ancho": round(b - a, 4)}
+
+
 def centro_medio(cam):
     """El centro de la franja (fija, o el promedio si se mueve), o 0,5."""
     if not cam:
@@ -637,6 +664,87 @@ def unidad_pan(w, h, ancho=1080, alto=1920):
     if not (w and h and ancho and alto):
         return 1.0
     return max(1.0, (float(alto) * w / h) / float(ancho)) if float(alto) > float(ancho) else 1.0
+
+
+PAREJA_FONDO_ZOOM = 1.15         # el fondo, un poco mas grande (sin bordes del desenfoque)
+PAREJA_DESENFOQUE = 40.0          # desenfoque del fondo en una toma de 960 de ancho (crece con la toma)
+PAREJA_FONDO_LUZ = 0.7            # el fondo algo mas oscuro: la pareja manda
+
+
+def aplicar_pareja(x, pj, w, h, log=None):
+    """(mejora 2316) El final abierto para los dos novios, en un comp de Fusion del clip: detras, la toma algo mas grande,
+    desenfocada y oscura; delante, la toma achicada para que la parte pj["ancho"] quepa en la franja del 9:16, con su
+    centro pj["centro"] al medio. La linea 9:16 sigue recortando el centro del comp (Scaling de siempre, zoom 1, Pan 0).
+    MEDIDO en DaVinci 21.2 (16-dic, PRUEBA PAREJA 916, la 086 de la boda 14-nov): el efecto «Relleno» (Blanking Fill)
+    deshacia el zoom del Inspector (la pareja salia chica y el fondo embarrado) y un comp armado por script no llega al
+    render si no se exporta y se vuelve a importar (estabilizar._hacer_suyo). True si quedo."""
+    if not pj:
+        return False
+    w, h = float(max(w, h)), float(min(w, h))
+    fr = franja(w, h)
+    s = fr / max(fr, float(pj["ancho"]))
+    c = float(pj["centro"])
+    cx = max(0.5 + fr / 2.0 - s / 2.0, min(0.5 - fr / 2.0 + s / 2.0, 0.5 - (c - 0.5) * s))
+    try:
+        comp = x.GetFusionCompByIndex(1) if x.GetFusionCompCount() else None
+        comp = comp or x.AddFusionComp()
+    except Exception:
+        comp = None
+    if comp is None:
+        return False
+    comp.Lock()
+    try:
+        mi, mo = comp.FindTool("MediaIn1"), comp.FindTool("MediaOut1")
+        if mi is None or mo is None:
+            return False
+        antes = mo.Input.GetConnectedOutput()
+        src = antes.GetTool() if antes is not None else mi
+        fondo = comp.AddTool("Transform", -32768, -32768)
+        fondo.SetAttrs({"TOOLS_Name": "PAREJA_FONDO"})
+        fondo.ConnectInput("Input", src)
+        fondo.SetInput("Size", PAREJA_FONDO_ZOOM)
+        fondo.SetInput("Center", {1: 0.5 - (c - 0.5) * PAREJA_FONDO_ZOOM, 2: 0.5, 3: 0.0})
+        borroso = comp.AddTool("Blur", -32768, -32768)
+        borroso.SetAttrs({"TOOLS_Name": "PAREJA_DESENFOQUE"})
+        borroso.ConnectInput("Input", fondo)
+        borroso.SetInput("XBlurSize", PAREJA_DESENFOQUE * w / 960.0)
+        oscuro = comp.AddTool("BrightnessContrast", -32768, -32768)
+        oscuro.SetAttrs({"TOOLS_Name": "PAREJA_OSCURO"})
+        oscuro.ConnectInput("Input", borroso)
+        oscuro.SetInput("Gain", PAREJA_FONDO_LUZ)
+        frente = comp.AddTool("Transform", -32768, -32768)
+        frente.SetAttrs({"TOOLS_Name": "PAREJA"})
+        frente.ConnectInput("Input", src)
+        frente.SetInput("Size", s)
+        frente.SetInput("Center", {1: cx, 2: 0.5, 3: 0.0})
+        unir = comp.AddTool("Merge", -32768, -32768)
+        unir.SetAttrs({"TOOLS_Name": "PAREJA_UNIR"})
+        unir.ConnectInput("Background", oscuro)
+        unir.ConnectInput("Foreground", frente)
+        mo.ConnectInput("Input", unir)
+    except Exception as ex:
+        if log:
+            log("Aviso: no se pudo abrir el final para los dos (%s)" % ex)
+        return False
+    finally:
+        comp.Unlock()
+    import tempfile
+    ruta = os.path.join(tempfile.gettempdir(), "trailer_pareja_%d_%d.comp" % (os.getpid(), id(x) % 100000))
+    try:                                          # exportarlo y volverlo a importar lo hace llegar al render
+        if not x.ExportFusionComp(ruta, 1) or x.ImportFusionComp(ruta) is None:
+            if log:
+                log("Aviso: DaVinci no tomó el final abierto para los dos: queda el recorte de siempre.")
+            return False
+        try:                                      # el importado es el que vale (como packs.py)
+            x.LoadFusionCompByName(x.GetFusionCompNameList()[-1])
+        except Exception:
+            pass
+        return True
+    finally:
+        try:
+            os.remove(ruta)                       # (el .comp temporal es nuestro)
+        except OSError:
+            pass
 
 
 def aplicar_camino(x, cam, fps_linea, ini, vel=1.0, zs=1.0, zoom=1.0, fr=None, log=None):
