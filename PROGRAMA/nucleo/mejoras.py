@@ -718,6 +718,10 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2332, "Los cuadros siempre con el diseño nuevo", True,
+          "Tocar el nombre del evento (o algo que pregunta) en los primeros segundos al abrir, o con el ratón en "
+          "marcha, sacaba el cuadro viejo de widgets porque el nuevo aún no se había armado. Ahora se arma al momento; "
+          "el cuadro viejo del nombre ya no existe.")
 registrar(2331, "Las acciones de cada toma también en una PC nueva", True,
           "X-CLIP base (qué pasa en cada tramo: vals, brindis, pastel…) no está entre lo que baja el programa: solo "
           "funcionaba si ya estaba en la caché de Hugging Face. Sin ella, ahora mira X-CLIP grande sola (la que sí se "

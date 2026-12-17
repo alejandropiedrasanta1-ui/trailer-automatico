@@ -2433,13 +2433,23 @@ def app():
                 except Exception as ex:
                     registro.info("La pantalla de trabajo en QML no cargó (queda la de siempre): %s" % ex)
 
-        def _asegurar_popup_qml(self):
+        def _asegurar_popup_qml(self, siempre=False):
             """(15-dic, mejora 1006) Un aviso antes de que le tocara su turno al popup QML (con el ratón en marcha las
-            piezas esperan): se arma ya, así no sale el popup de widgets."""
+            piezas esperan): se arma ya, así no sale el popup de widgets. siempre: sin mirar la 1006 (mejora 2332)."""
             pasos = getattr(self, "_pasos_qml", None)
-            if getattr(self, "popup_qml", None) is None and pasos and self._popup_a_qml in pasos and _mejora(1006):
+            if getattr(self, "popup_qml", None) is None and pasos and self._popup_a_qml in pasos and (
+                    siempre or _mejora(1006)):
                 pasos.remove(self._popup_a_qml)
                 self._popup_a_qml()
+
+        def _popup_qml_al_momento(self):
+            """(17-dic, mejora 2332, la persona con la captura del cuadro viejo del nombre: «elimina esa interfaz y solo
+            deja la nueva») Cualquier pregunta tocada antes de que el popup QML se armara (los 4 primeros segundos, o
+            con el ratón en marcha) salía con el diseño de widgets: ahora el de QML se arma en ese momento.
+            piezas.preguntar lo llama; devuelve el popup QML o None."""
+            if _mejora(2332):
+                self._asegurar_popup_qml(siempre=True)
+            return getattr(self, "popup_qml", None)
 
         def _popup_a_qml(self):
             # (1.7, parte 3) los popups en QML (qml/Popup.qml): se crea ya, asi el primero no tarda
@@ -3416,9 +3426,14 @@ def app():
             return vers, pls
 
         def _editar_nombre(self):
-            """El nombre del XV o de los novios (y de qué es el evento). «Evento nuevo» deja el programa en blanco."""
-            qml = getattr(self, "popup_qml", None)
-            if qml is not None and not qml.abierto():      # (1.7) en QML: el tipo en pastillas y el nombre
+            """El nombre del XV o de los novios (y de qué es el evento). «Evento nuevo» deja el programa en blanco.
+            (17-dic, mejora 2332, la persona: «elimina esa interfaz y solo deja la nueva») solo el cuadro QML: el de
+            widgets (pastillas chicas, «El nombre sale en los títulos del video.») ya no existe; se arma al momento."""
+            qml = self._popup_qml_al_momento()
+            if qml is None:
+                registro.aviso("El cuadro del nombre (QML) no cargó: no se abre el viejo.")
+                return
+            if not qml.abierto():                          # (1.7) en QML: el tipo en pastillas y el nombre
                 vista_f = self._fecha_mostrada()
                 r, res = qml.preguntar("¿De quién es el evento?", "Su nombre sale en los títulos y en el nombre del video; "
                                        "la fecha, en los títulos.",
@@ -3433,33 +3448,6 @@ def app():
                                      None if res.get("fecha_mala") or res.get("fecha") == vista_f else res.get("fecha"),
                                      res.get("frase"))
                 return
-            px = piezas.px
-            caja = QWidget()
-            caja.setStyleSheet(self._hoja())        # el popup pone su estilo: aqui, el de la ventana
-            v = QVBoxLayout(caja)
-            v.setContentsMargins(0, 0, 0, 0)
-            v.setSpacing(px(26))
-            tipos = piezas.Pastillas([t for _, t in TIPOS], self.c_tipo.currentIndex(), nombre="pill_tipo", espacio=10)
-            piezas.sin_recorte(tipos.botones)
-            v.addWidget(tipos, 0, Qt.AlignHCenter)
-            e = QLineEdit(self.e_nombre.text())
-            e.setPlaceholderText("Valeria  ·  Ana y Luis")
-            v.addWidget(e)
-            e.returnPressed.connect(lambda: self.popup_abierto is not None and self.popup_abierto.botones[0].click())
-            QTimer.singleShot(250, e.setFocus)
-            iso = self._fecha_mostrada()                # (3-dic) la fecha del evento, día/mes/año
-            ef = QLineEdit("%s/%s/%s" % (iso[8:10], iso[5:7], iso[:4]) if iso else "")
-            ef.setPlaceholderText("Fecha del evento: 21/11/2026")
-            v.addWidget(ef)
-            r = piezas.preguntar(self, "¿De quién es el evento?", "El nombre sale en los títulos del video.",
-                                 ("Guardar", "Evento nuevo", "Cancelar"), "info", 0, escape=2, contenido=caja)
-            import datetime
-            m = re.match(r"^\s*(\d{1,2})\D(\d{1,2})\D(\d{4})\s*$", ef.text())
-            try:
-                f_n = datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat() if m else None
-            except ValueError:
-                f_n = None
-            self._nombre_elegido(r, tipos.actual(), e.text(), f_n if f_n != iso else None)
 
         def _fecha_mostrada(self):
             """(3-dic) La fecha del evento para el cuadro junto al nombre: la que puso la persona o la del material (la

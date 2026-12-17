@@ -1546,6 +1546,8 @@ def preguntar(ventana, titulo, texto="", botones=("Entendido",), tipo="info", pr
     (1.7) Sin pieza propia, sale el de QML (barra_qml.PopupQML) si la ventana ya lo tiene y no hay otro abierto.
     compacto = sin emblema ni titulo (la pieza de dentro trae su cabecera: el registro)."""
     qml = getattr(ventana, "popup_qml", None)
+    if qml is None and contenido is None and hasattr(ventana, "_popup_qml_al_momento"):
+        qml = ventana._popup_qml_al_momento()       # (17-dic, mejora 2332) aún no armado: ya, nunca el viejo
     if contenido is None and qml is not None and not qml.abierto():
         ventana.popup_abierto = qml                 # las pruebas: pop.botones[i].click()
         try:

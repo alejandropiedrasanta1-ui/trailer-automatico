@@ -421,10 +421,21 @@ Item {
                     }
                 }
                 Row {                                    // atajos
+                    id: atajos
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: px(16)
+                    // (17-dic, la persona: «deja sábado y domingo mejor») los eventos son en fin de semana: el sábado del
+                    // último fin de semana ya empezado y su domingo (si aún no llega, el de antes)
+                    function finde(domingo) {
+                        var hoy = new Date(); hoy.setHours(12, 0, 0, 0)
+                        var s = new Date(hoy); s.setDate(hoy.getDate() - (hoy.getDay() - 6 + 7) % 7)
+                        if (!domingo) return s
+                        var d = new Date(s); d.setDate(s.getDate() + 1)
+                        if (d > hoy) d.setDate(d.getDate() - 7)
+                        return d
+                    }
                     Repeater {
-                        model: ["Hoy", "Ayer"]
+                        model: ["Sábado", "Domingo"]
                         Rectangle {
                             width: tx.implicitWidth + px(44); height: px(52); radius: height / 2
                             color: za.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
@@ -433,7 +444,7 @@ Item {
                             Text { id: tx; anchors.centerIn: parent; text: modelData; color: "white"
                                 font.family: raiz.familia; font.pixelSize: px(24); font.weight: Font.DemiBold }
                             MouseArea { id: za; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: { var d = new Date(); d.setDate(d.getDate() - index); cal.elegir(d.getFullYear(), d.getMonth(), d.getDate()) } }
+                                onClicked: { var d = atajos.finde(index === 1); cal.elegir(d.getFullYear(), d.getMonth(), d.getDate()) } }
                         }
                     }
                 }
