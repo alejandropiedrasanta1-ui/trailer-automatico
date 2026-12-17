@@ -1004,6 +1004,13 @@ def _info_video(ruta):
     codificador = str(tags.get("encoder") or "").strip()
     if not modelo and codificador.upper().startswith("DJI"):
         modelo = codificador
+    marca, comercial = _marca_de(tags)
+    if marca and _mejora(2341):                      # (17-dic) el celular que grabó, aunque no diga el modelo
+        d["marca"] = marca
+        if comercial:
+            d["modelo_nombre"] = comercial
+        if not modelo:
+            modelo = marca
     if modelo:
         d["camara"] = modelo[:40]
     # (1.9.3) video HDR (iPhone y celulares nuevos graban HLG / Dolby Vision de fabrica). (1-dic) El HLG entra convertido
@@ -1037,6 +1044,52 @@ _FFPROBE_V = (("color_range", "rango"), ("color_primaries", "primarios"), ("colo
 _FFPROBE_TAGS = (("com.android.capture.fps", "fps_captura"), ("com.apple.quicktime.camera.lens_model", "lente"),
                  ("com.apple.quicktime.camera.focal_length.35mm_equivalent", "focal35"),
                  ("com.apple.quicktime.full-frame-rate-playback-intent", "velocidad_plena"))
+
+
+# (17-dic, mejora 2341, la persona: «sigue puliendo… metadatos… todo más detallado») VISTO en la XV del 13-dic: 26 de los
+# 36 videos quedaron SIN cámara (los Samsung no escriben el modelo, solo «com.samsung.android.utc_offset»: se juntaban con
+# cualquier otra cámara sin nombre para corregir el reloj) y el Xiaomi salía «25080RABDG» aunque el archivo dice
+# «REDMI Note 15 Pro 5G». Solo material nuevo (es la misma llamada a ffprobe: lo ya analizado no se vuelve a leer).
+_MARCAS_TAG = (("com.android.manufacturer", None), ("com.apple.quicktime.make", None), ("make", None),
+               ("com.samsung.android.", "Samsung"), ("com.xiaomi.", "Xiaomi"), ("com.huawei.", "Huawei"),
+               ("com.motorola.", "Motorola"), ("com.oneplus.", "OnePlus"), ("com.oppo.", "OPPO"), ("com.vivo.", "vivo"))
+_COMERCIAL_TAG = ("com.xiaomi.product.marketname", "com.android.product.marketname", "com.huawei.product.marketname",
+                  "com.oplus.product.marketname")
+
+
+def _marca_de(tags):
+    """(marca, nombre comercial) del celular por las etiquetas del archivo: («Xiaomi», «REDMI Note 15 Pro 5G»),
+    («Samsung», None) o (None, None)."""
+    marca = None
+    for k, fija in _MARCAS_TAG:
+        if fija is None:
+            val = str(tags.get(k) or "").strip()
+            if val:
+                marca = val[:24]
+                break
+        elif any(t.startswith(k) for t in tags):
+            marca = fija
+            break
+    comercial = next((str(tags[k]).strip()[:40] for k in _COMERCIAL_TAG if str(tags.get(k) or "").strip()), None)
+    if marca and marca.lower() in ("samsung", "xiaomi", "apple", "google", "motorola", "huawei", "oneplus", "oppo"):
+        marca = marca.capitalize() if marca.lower() not in ("oneplus", "oppo") else {"oneplus": "OnePlus",
+                                                                                       "oppo": "OPPO"}[marca.lower()]
+    return marca, comercial
+
+
+def nombre_camara(item):
+    """(mejora 2341) La cámara para leer: «REDMI Note 15 Pro 5G», «Samsung», «DJI NEO2», «iPhone 15 Pro»; None sin
+    ninguna."""
+    cam, marca, com = item.get("camara"), item.get("marca"), item.get("modelo_nombre")
+    if cam:                                      # el EXIF junta Make y Model: «Canon Canon EOS Rebel T7»
+        cam = re.sub(r"^(\S+)\s+\1\b", r"\1", str(cam), flags=re.I)
+    if com:
+        return com if not marca or marca.lower() in com.lower() or com.upper().startswith("REDMI") else \
+            "%s %s" % (marca, com)
+    if cam and marca and marca.lower() not in str(cam).lower() and \
+            not str(cam).lower().startswith(("iphone", "ipad", "pixel", "galaxy", "redmi", "poco", "moto")):
+        return "%s %s" % (marca, cam)
+    return cam or marca
 
 
 def _ffprobe_extra(fmt, streams, v, tags):
@@ -3160,7 +3213,7 @@ def _resumen_clasificacion(cfg, items):
                         m_hora, m, como(it.get("por")))))
             except Exception:
                 pass
-        r["camaras"][_marca_una_vez(str(it.get("camara") or "sin cámara"))] += 1
+        r["camaras"][_marca_una_vez(str(nombre_camara(it) or "sin cámara"))] += 1
         det = (it.get("ia") or {}).get("detalle") or {}
         if det.get("clave") not in (None, "", "ninguno") and len(hora) >= 16:
             try:

@@ -437,8 +437,15 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         tec.append(("%.2f" % float(item["fps"])).rstrip("0").rstrip(".") + " c/s")
     if item.get("dur"):
         tec.append("dura " + _t(float(item["dur"])))
-    if item.get("camara"):
-        tec.append("cámara " + str(item["camara"]))
+    if item.get("camara") or item.get("marca"):
+        cam = item.get("camara")
+        if _mejora(2341):
+            try:
+                import analizar_material
+                cam = analizar_material.nombre_camara(item) or cam
+            except Exception:
+                pass
+        tec.append("cámara " + str(cam))
     if item.get("hora"):
         tec.append("grabado " + str(item["hora"]).replace("T", " ")[:16] +
                    (" (reloj corregido)" if item.get("reloj") == "corregido" else ""))
@@ -513,7 +520,9 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
         claves = [e for e in et_c if e not in ("emoción", "de las más bonitas", "detalle")]
         objetos = [e for e in et_f if e not in ("festejada", "novia", "grupo", "pareja", "niños", "sonrisa", "de noche",
                                                "jardín", "luces", "sillas", "mesas", "fotógrafo")]
-        if claves:
+        if flo_es and _mejora(2340):              # (17-dic) lo que se ve, en español (Florence-2 + la 12B)
+            titulo = "%s · %s" % (momento.capitalize(), flo_es.rstrip(". ")) if momento else flo_es.rstrip(". ")
+        elif claves:
             titulo += " · " + claves[0]
         elif objetos:                             # (1-dic) lo que vio Florence-2: «Maquillaje · foto · zapatos y corona»
             titulo += " · " + " y ".join(objetos[:2])

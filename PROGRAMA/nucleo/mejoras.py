@@ -718,6 +718,14 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2341, "La cámara con su nombre", True,
+          "Los Samsung no escriben su modelo y los Xiaomi un código («25080RABDG»): en la XV del 13-dic 26 videos "
+          "quedaron sin cámara. Ahora se lee la marca y el nombre comercial del archivo («REDMI Note 15 Pro 5G», "
+          "«Samsung») y cada celular corrige su reloj por separado. Solo material nuevo.")
+registrar(2340, "Las fotos descritas en español", True,
+          "Florence-2 describe las fotos en inglés y las traducía una IA chica que ya no está: en la XV del 13-dic las "
+          "322 quedaron en inglés en sus metadatos. Ahora las traduce Gemma 4 12B al analizar (en una XV, «la "
+          "festejada») y el título de cada foto dice lo que se ve.")
 registrar(2339, "La clasificación con su resumen", True,
           "CLASIFICACION_EVENTO.json suma un resumen para leer: por momento del día, de qué hora a qué hora, fotos, "
           "videos y minutos, cámaras, cómo se decidió cada archivo (hora, lo que se ve, la IA o a mano), los momentos "

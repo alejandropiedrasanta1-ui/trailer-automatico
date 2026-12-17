@@ -156,6 +156,89 @@ TRADUCIR_V = 2
 SIN_TRADUCIR = {"si": False}
 
 
+# (17-dic, mejora 2340, la persona: «sigue puliendo») VISTO en la XV del 13-dic: «Florence-2 describió 322 fotos» y las
+# 322 quedaron en INGLÉS en sus metadatos («The image shows a woman holding a makeup brush…»): traducía Qwen3 1,7B (las
+# IAs chicas de esta PC, ia_local), que ya no está desde que la persona pidió solo la grande. Ahora traduce Gemma 4 12B,
+# que a esta hora ya está en la tarjeta: TRADUCIR_LOTE_12B frases por pedido, A_LA_VEZ_12B pedidos a la vez, con un JSON
+# de exactamente N traducciones (sin números que se pierdan). Qwen3 solo si no hay 12B.
+TRADUCIR_LOTE_12B = 12
+A_LA_VEZ_12B = 4
+TRADUCIR_MAX_12B = 600
+EVENTO_12B = {"xv": "una fiesta de XV años (quinceañera)", "boda": "una boda", "bautizo": "un bautizo",
+              "graduacion": "una graduación", "cumpleanos": "un cumpleaños"}
+PROMPT_12B = (
+    "Traduce al español natural de Latinoamérica estas %(n)d descripciones de fotos de %(evento)s. Cada una es una "
+    "oración: tradúcela entera, sin agregar ni quitar nada, y sin empezar por «La imagen muestra» (empieza por lo que "
+    "se ve). Ropa y objetos con su nombre de aquí (heels = zapatillas de tacón, bouquet = ramo).%(xv)s Responde SOLO un "
+    "JSON {\"es\": [...]} con exactamente %(n)d traducciones, en el mismo orden:\n")
+
+
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _tipo():
+    try:
+        import motor
+        return str(motor.leer_estado().get("tipo_evento") or "").lower()
+    except Exception:
+        return ""
+
+
+def _hay_12b(encender=False):
+    """(mejora 2340) ¿Puede traducir Gemma 4 12B? encender=False solo mira si está en el equipo (para contar)."""
+    if not _mejora(2340):
+        return False
+    try:
+        import vision_ia
+        if not encender:
+            return bool(vision_ia.gemma_12b())
+        return bool(vision_ia.modelo()) and vision_ia.grande()
+    except Exception:
+        return False
+
+
+def _traducir_12b(frases, tipo=""):
+    """[str o None] en el mismo orden: las frases en inglés al español con Gemma 4 12B (las repetidas, una vez)."""
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+    import vision_ia
+    limpias = [" ".join(str(f).split()) for f in frases]
+    unicas = list(dict.fromkeys(f for f in limpias if f))
+    lotes = [unicas[a:a + TRADUCIR_LOTE_12B] for a in range(0, len(unicas), TRADUCIR_LOTE_12B)]
+    xv = (" Es una fiesta de XV años, no una boda: a la quinceañera (aunque diga «bride») llámala «la festejada», a "
+          "quien diga «groom», «su chambelán», y lo de «wedding» es de la fiesta (wedding dress = vestido de gala)."
+          if tipo == "xv" else "")
+
+    def uno(lote):
+        rutas.revisar_parada()
+        n = len(lote)
+        formato = {"type": "object", "required": ["es"], "properties": {
+            "es": {"type": "array", "minItems": n, "maxItems": n, "items": {"type": "string"}}}}
+        texto = PROMPT_12B % {"n": n, "evento": EVENTO_12B.get(tipo, "un evento"), "xv": xv} + \
+            "\n".join("%d. %s" % (k, f) for k, f in enumerate(lote, 1))
+        cuerpo = {"model": vision_ia.MODELO_GEMMA, "stream": False, "format": formato, "keep_alive": "10m",
+                  "options": {"temperature": 0, "num_predict": 70 * n + 40, "num_ctx": vision_ia.NUM_CTX},
+                  "messages": [{"role": "user", "content": texto}]}
+        try:
+            d = json.loads(vision_ia._pedir("/api/chat", cuerpo, timeout=180.0)["message"]["content"])
+            es = [" ".join(str(x).split()).strip("«»\"") for x in d.get("es") or []]
+        except rutas.Detenido:
+            raise
+        except Exception:
+            return {}
+        return {f: t for f, t in zip(lote, es) if t} if len(es) == n else {}
+    hechas = {}
+    with ThreadPoolExecutor(A_LA_VEZ_12B) as ex:
+        for r in ex.map(uno, lotes):
+            hechas.update(r)
+    return [hechas.get(f) for f in limpias]
+
+
 def _falta_traducir(fl):
     """¿Esta descripción de Florence-2 se pide traducir? Sin traducción o traducida con un pedido viejo, y sin
     TRADUCIR_INTENTOS fallos con el pedido de hoy."""
@@ -178,14 +261,16 @@ def por_traducir(pares, nuevas=0):
     de la pantalla de trabajo. 0 sin las IAs de esta PC."""
     if SIN_TRADUCIR.get("si"):
         return 0
+    grande = _hay_12b()
     try:
         import ia_local
-        if not ia_local.disponible():
+        if not grande and not ia_local.disponible():
             return 0
     except Exception:
-        return 0
+        if not grande:
+            return 0
     ya = len([1 for d, _r in pares if _falta_traducir(d.get("florence"))])
-    return min(TRADUCIR_MAX, ya + int(nuevas or 0))
+    return min(TRADUCIR_MAX_12B if grande else TRADUCIR_MAX, ya + int(nuevas or 0))
 
 
 def traducir(pares, log=print, avisar=None):
@@ -204,22 +289,31 @@ def traducir(pares, log=print, avisar=None):
     # (7-dic) primero las que no tienen ninguna; luego las traducidas con un pedido viejo (TRADUCIR_V)
     pend = sorted([(d, _r) for d, _r in pares if _falta_traducir(d.get("florence"))],
                   key=lambda p: bool(p[0]["florence"].get("es")))
-    if not pend or not ia_local.disponible():
+    if not pend:
         return 0
+    grande = _hay_12b() and _hay_12b(encender=True)        # (mejora 2340) la 12B antes que una IA chica
+    if not grande and not ia_local.disponible():
+        return 0
+    tipo = _tipo()
+
+    def traductor(frases):
+        return _traducir_12b(frases, tipo) if grande else ia_local.traducir(frases, log)
     # (1-dic, MEDIDO: 47 s cada 8 frases enteras, 34 min para 343 fotos) solo la PRIMERA oración (lo que se ve; el resto
     # es el fondo) y como mucho TRADUCIR_MAX por análisis: lo que falta sigue en el próximo
-    pend = pend[:TRADUCIR_MAX]
+    pend = pend[:TRADUCIR_MAX_12B if grande else TRADUCIR_MAX]
     t0, n = time.time(), 0
-    ia_local.usar()
+    if not grande:
+        ia_local.usar()
+    paso = TRADUCIR_LOTE_12B * A_LA_VEZ_12B * 2 if grande else 32
     try:
-        for a in range(0, len(pend), 32):
+        for a in range(0, len(pend), paso):
             rutas.revisar_parada()
-            lote = pend[a:a + 32]
+            lote = pend[a:a + paso]
             bien = 0
-            for (d, r), t in zip(lote, ia_local.traducir([primera_oracion(d["florence"]["en"]) for d, _r in lote], log)):
+            for (d, r), t in zip(lote, traductor([primera_oracion(d["florence"]["en"]) for d, _r in lote])):
                 fl = d["florence"]
                 if t:
-                    d["florence"] = dict(fl, es=t, es_v=TRADUCIR_V)
+                    d["florence"] = dict(fl, es=t, es_v=TRADUCIR_V, **({"es_con": "12B"} if grande else {}))
                     n += 1
                     bien += 1
                     if avisar:
@@ -230,9 +324,11 @@ def traducir(pares, log=print, avisar=None):
             if not bien:
                 break
     finally:
-        ia_local.soltar()
+        if not grande:
+            ia_local.soltar()
     if n and log:
-        log("Qwen3 tradujo al español %d descripciones de fotos en %.0f s." % (n, time.time() - t0))
+        log("%s tradujo al español %d descripciones de fotos en %.0f s." % (
+            "Gemma 4 12B" if grande else "Qwen3", n, time.time() - t0))
     return n
 
 
