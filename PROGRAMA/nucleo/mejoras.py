@@ -708,3 +708,8 @@ registrar(2316, "Final vertical con los dos novios", True,
           "abre lo justo para los dos (hasta el 60 % del ancho) y arriba y abajo se llenan con la misma imagen "
           "desenfocada y algo más oscura (un comp de Fusion, vertical.aplicar_pareja). VISTO en el vertical 1 min de "
           "la boda 14-nov: el final dejaba solo al novio.")
+registrar(2317, "La Osmo Pocket de DJI cuenta como video, no como dron", True,
+          "los videos que se llaman DJI_ (o están en una carpeta DRON) se cuentan como dron salvo que el propio archivo "
+          "diga que los grabó una cámara de mano de DJI (Osmo Pocket, Action, Ronin): se lee al momento, sin ffprobe. "
+          "VISTO por la persona: 42 videos de la Osmo Pocket 4P en la carpeta VIDEO contaban como dron y el Inicio "
+          "decía «Falta material: 1 video».")

@@ -41,19 +41,80 @@ EXT = {"foto": {".jpg", ".jpeg"},
        "video": {".mp4", ".mov", ".mkv", ".avi", ".mxf", ".m4v", ".mts", ".m2ts", ".wmv"}}
 EXT["dron"] = EXT["video"]
 CARPETAS_DRON = ("dron", "drone", "aereo", "aéreo", "aerea", "aérea", "mavic")
+DJI_DE_MANO = r"osmo|pocket|action|ronin|mic"     # camaras de mano de DJI: se llaman DJI_ pero no vuelan
+_DJI_MANO = {}                                    # {(ruta, tamano, fecha): True/False/None} lo leido del archivo
+
+
+def _caja_mp4(f, ini, fin, buscar):
+    """(inicio del contenido, fin) de la caja `buscar` entre ini y fin de un MP4/MOV; None si no esta."""
+    import struct
+    pos = ini
+    while pos + 8 <= fin:
+        f.seek(pos)
+        cab = f.read(16)
+        if len(cab) < 8:
+            return None
+        tam, tipo = struct.unpack(">I4s", cab[:8])
+        h = 8
+        if tam == 1 and len(cab) >= 16:
+            tam, h = struct.unpack(">Q", cab[8:16])[0], 16
+        elif tam == 0:
+            tam = fin - pos
+        if tam < h:
+            return None
+        if tipo == buscar:
+            return pos + h, pos + tam
+        pos += tam
+    return None
+
+
+def _dji_de_mano(ruta):
+    """(16-dic) True si el archivo dice que lo grabo una camara de mano de DJI (Osmo Pocket, Action, Ronin), False si
+    otra de DJI (dron), None si no se sabe. Lee solo el «©too» de moov/udta/meta/ilst (lo que ffprobe da como encoder):
+    unos cientos de bytes, sin ffprobe, para poder contar el material al momento; se recuerda por archivo."""
+    try:
+        st = os.stat(ruta)
+    except OSError:
+        return None
+    llave = (ruta, st.st_size, st.st_mtime)
+    if llave in _DJI_MANO:
+        return _DJI_MANO[llave]
+    texto = ""
+    try:
+        with open(ruta, "rb") as f:
+            c = _caja_mp4(f, 0, st.st_size, b"moov")
+            for nombre in (b"udta", b"meta"):
+                c = c and _caja_mp4(f, c[0], c[1], nombre)
+            if c:
+                f.seek(c[0] + 4)                  # «meta» de QuickTime (sin version) o de ISO (4 bytes de version)
+                c = _caja_mp4(f, c[0] + (0 if f.read(4) == b"hdlr" else 4), c[1], b"ilst")
+            for nombre in (b"\xa9too", b"data"):
+                c = c and _caja_mp4(f, c[0], c[1], nombre)
+            if c and c[1] - c[0] > 8:
+                f.seek(c[0] + 8)
+                texto = f.read(min(120, c[1] - c[0] - 8)).decode("utf-8", "ignore")
+    except (OSError, ValueError):
+        texto = ""
+    r = bool(re.search(DJI_DE_MANO, texto, re.I)) if texto.upper().startswith("DJI") else None
+    _DJI_MANO[llave] = r
+    return r
 
 
 def tipo_de_archivo(ruta):
     """'foto', 'video' o 'dron' segun la extension. Dron: archivos DJI_ o «DRON ...» (ya renombrados) o dentro de una
-    carpeta llamada DRON, Drone, Aereo, Mavic... None si no sirve."""
+    carpeta llamada DRON, Drone, Aereo, Mavic... salvo que el archivo diga que es de una camara de mano de DJI (Osmo
+    Pocket: tambien se llama DJI_). None si no sirve."""
     ext = os.path.splitext(ruta)[1].lower()
     if ext in EXT["foto"]:
         return "foto"
     if ext in EXT["video"]:
-        if os.path.basename(ruta).upper().startswith(("DJI_", "DJI-", "DRON ")):
-            return "dron"
         carpeta = os.path.basename(os.path.dirname(ruta)).lower()
-        return "dron" if any(p in carpeta for p in CARPETAS_DRON) else "video"
+        if os.path.basename(ruta).upper().startswith(("DJI_", "DJI-", "DRON ")) or \
+                any(p in carpeta for p in CARPETAS_DRON):
+            # (16-dic, VISTO por la persona: 42 videos de la Osmo Pocket 4P en la carpeta VIDEO contaban como dron y
+            # el Inicio decía «Falta material: 1 video») lo que dice el archivo manda sobre el nombre y la carpeta
+            return "video" if _mejora(2317) and _dji_de_mano(ruta) else "dron"
+        return "video"
     return None
 MOMENTOS = ["MAQUILLAJE", "IGLESIA", "FIESTA"]
 ARCHIVO_CLASIF = os.path.basename(rutas.CLASIFICACION)
@@ -953,7 +1014,7 @@ def _info_video(ruta):
     # dron aunque el archivo se haya renombrado o este en VIDEOS: DJI lo escribe en el archivo (no las camaras de mano
     # de DJI: Osmo, Pocket, Action, Ronin)
     if codificador.upper().startswith("DJI"):
-        d["es_dron"] = not re.search(r"osmo|pocket|action|ronin|mic", codificador, re.I)
+        d["es_dron"] = not re.search(DJI_DE_MANO, codificador, re.I)
     # (4-dic) el nombre con que llego, del propio archivo (metadatos.campos_de lo escribe al renombrar): con el, la
     # camara (_camara) y la confianza en la hora del telefono (_conf) no dependen de la lista de renombres
     if original and original != os.path.basename(ruta):
