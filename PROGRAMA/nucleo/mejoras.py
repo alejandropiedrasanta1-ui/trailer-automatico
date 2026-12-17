@@ -713,3 +713,8 @@ registrar(2317, "La Osmo Pocket de DJI cuenta como video, no como dron", True,
           "diga que los grabó una cámara de mano de DJI (Osmo Pocket, Action, Ronin): se lee al momento, sin ffprobe. "
           "VISTO por la persona: 42 videos de la Osmo Pocket 4P en la carpeta VIDEO contaban como dron y el Inicio "
           "decía «Falta material: 1 video».")
+registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True,
+          "la página del armado (Trabajo.qml, a toda la ventana y sin menú) se armaba 4 s después de abrir y con el ratón "
+          "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
+          "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
+          "persona con la 1.9.122: ▶ 2 s después de abrir.")

@@ -2421,6 +2421,14 @@ def app():
                     t.raiz.abrirVideo.connect(self._abrir_video_terminado)
                     t.raiz.volverClic.connect(self._volver_del_final)
                     t.raiz.abrirCarpeta.connect(self._abrir_videos)
+                    if getattr(self, "trabajo", None) is not None and _mejora(2318):
+                        # (16-dic, mejora 2318) nació con el armado ya en marcha (▶ antes de que la barra QML
+                        # existiera): entra a toda la ventana con el avance, los nombres y el evento que ya tenía
+                        self._entrar_pagina_trabajo(getattr(self, "_prog", 0.0))
+                        self._nombres_entrega(list(self.versiones.filas))
+                        if getattr(self, "_t_trabajo", None):
+                            t.poner_inicio(self._t_trabajo)
+                        t.raiz.setProperty("editado", getattr(self, "_funcion_trabajo", None) is not None)
                 except Exception as ex:
                     registro.info("La pantalla de trabajo en QML no cargó (queda la de siempre): %s" % ex)
 
@@ -7449,7 +7457,44 @@ def app():
                 self._fallo(str(ex))
                 self._liberar()
 
+        def _entrar_pagina_trabajo(self, prog):
+            """La página del armado (Trabajo.qml) a toda la ventana: al empezar o (16-dic, mejora 2318) cuando la
+            página nace con el armado ya en marcha."""
+            t = self.trabajo_qml
+            t.poner_final("")
+            t.poner_progreso(prog)
+            self._pagina_trabajo(True)            # (1-dic) el armado ocupa toda la pagina
+            self._fotos_t, self._fotos_n, self._mini_cola = [], [], []   # (5-dic) nada del evento anterior
+            self._rutas_mat, self._mini_sin_ruta, self._mini_no_estan = {}, [], set()   # (9-dic)
+            t.poner_fotos([], [])
+            self._fotos_trabajo()
+            try:                                  # (9-dic) en modo liviano la página no corre los adornos
+                import rendimiento
+                t.raiz.setProperty("liviano", bool(rendimiento.liviano_ya()))
+                t.raiz.setProperty("renombres", {})
+            except Exception:
+                pass
+            self._sigue_a_la_pagina()
+            t.entrar()
+
+        def _trabajo_qml_ya(self):
+            """(16-dic, mejora 2318) La página del armado se arma YA si aún no existe (se quita de las piezas que esperan
+            a que el Inicio esté quieto): ~0,3 s, al pulsar ▶."""
+            pend = getattr(self, "_pasos_qml", None) or []
+            if self._trabajo_a_qml in pend:
+                pend.remove(self._trabajo_a_qml)
+            self._trabajo_a_qml()
+
         def _arrancar_vista(self, op, con_render, texto, funcion=None):
+            # (16-dic, VISTO por la persona: «la página de armado no es la que debe ser, es la vieja») la página del
+            # armado en QML nace 4 s después de la barra (PRIMERA_QML_MS) y con el ratón quieto: con ▶ antes (en el
+            # registro: «Lista para usar» 19:32:11, «▶ pulsado» 19:32:13) el armado salía en la de widgets, con el menú,
+            # el título y el mosaico del Inicio. Ahora se arma al pulsar.
+            if self.trabajo_qml is None and self.barra_qml is not None and _mejora(2318):
+                try:
+                    self._trabajo_qml_ya()
+                except Exception:
+                    registro.error("Página del armado al pulsar: %s" % traceback.format_exc())
             self.registro.clear()
             self._final_fijo = False                     # (2-dic) la pantalla final de antes ya no se queda
             self._archivo_etq = {}                       # (2-dic) «TRAILER FINAL ANA (1 MIN)» -> «1min» (_rutas_vista)
@@ -7502,21 +7547,7 @@ def app():
                 self.versiones.poner(vers[0], "armando", "En cola")
             self.panel_trabajo.show()
             if self.trabajo_qml is not None:          # (1.7) en QML aparecen solos (un efecto de Qt no le llega)
-                self.trabajo_qml.poner_final("")
-                self.trabajo_qml.poner_progreso(0.0)
-                self._pagina_trabajo(True)            # (1-dic) el armado ocupa toda la pagina
-                self._fotos_t, self._fotos_n, self._mini_cola = [], [], []   # (5-dic) nada del evento anterior
-                self._rutas_mat, self._mini_sin_ruta, self._mini_no_estan = {}, [], set()   # (9-dic)
-                self.trabajo_qml.poner_fotos([], [])
-                self._fotos_trabajo()
-                try:                                  # (9-dic) en modo liviano la página no corre los adornos
-                    import rendimiento
-                    self.trabajo_qml.raiz.setProperty("liviano", bool(rendimiento.liviano_ya()))
-                    self.trabajo_qml.raiz.setProperty("renombres", {})
-                except Exception:
-                    pass
-                self._sigue_a_la_pagina()
-                self.trabajo_qml.entrar()
+                self._entrar_pagina_trabajo(0.0)
             else:
                 import animacion
                 animacion.aparecer(self.panel_trabajo, 450)  # (1.6.0) los pasos y las versiones aparecen suaves
