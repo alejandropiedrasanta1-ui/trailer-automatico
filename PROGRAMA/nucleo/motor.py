@@ -5410,6 +5410,77 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
     return etiquetas
 
 
+def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
+    """(17-dic, mejora 2350; la persona: «si hay tomas con dron, después de armar los videos haz un video de las tomas
+    con dron de 30 segundos o 1 minuto con las mejores tomas y ponle música») Con los videos ya armados, el VIDEO DRON
+    (armado/video_dron.py): una línea más del evento con lo mejor del dron al golpe de una épica del estilo, de 1 min
+    (90 s o más de dron que se ve bien) o 30 s (36 s o más), y su render en cola. Sin dron (o con muy poco), nada.
+    Devuelve [su etiqueta] o []. hecha: la etiqueta si ya se armó antes de un corte (no se rehace)."""
+    if not evento:
+        return []
+    import video_dron
+    if not video_dron.activo():
+        return []
+    if hecha:
+        log("%s - %s ya estaba armada antes del corte." % (evento, video_dron.NOMBRE))
+        return [hecha]
+    try:                                     # el análisis completo (con la «vista» de cada medio segundo), como las plantillas
+        with open(am._cache_ruta(), encoding="utf-8") as f:
+            j = json.load(f)
+        analisis = {"items": j.get("items") or [], "fecha": j.get("fecha")}
+    except (OSError, ValueError):
+        analisis = am.leer_ultimo()
+    if not video_dron.tomas((analisis or {}).get("items")):
+        return []
+    analisis = con_fecha(analisis)
+    import armar_ref
+    _esperar_plan(log)
+    plan = armar_ref.planificador(analisis, tipo_evento)
+    drones = [v for v in plan.vids if v.get("tipo") == "dron"]
+    util = video_dron.util_s(plan, drones)
+    dur = video_dron.duracion(util)
+    if not dur:
+        log("Video de dron: de %d toma%s de dron solo %.0f s se ven bien (hacen falta %.0f para uno de 30 s): no sale." % (
+            len(drones), "" if len(drones) == 1 else "s", util, video_dron.MEDIO_MINUTO_DESDE_S))
+        return []
+    info = video_dron.preparar(tipo_evento, dur, log)
+    if not info:
+        return []
+    # la ventana agrega su fila al leer «se arma tambien el VIDEO DRON» (trailer_xv._versiones_vista)
+    log("Hay %.0f s de dron que se ven bien: se arma tambien el VIDEO DRON de %s con lo mejor, al golpe de «%s»." % (
+        util, "1 min" if float(info.get("dur") or 0) >= 45 else "%.0f s" % float(info.get("dur") or 0),
+        os.path.splitext(info.get("cancion") or "")[0]))
+    usar_proyecto_evento(evento)
+    with CANDADO:
+        r = conectar_resolve(log)
+        p = r.GetProjectManager().GetCurrentProject()
+        for intento in (1, 2, 3):
+            try:
+                if intento > 1 or not _resolve_vivo(r, p):
+                    if intento > 1:
+                        _CONEXION["r"] = None
+                    r = conectar_resolve(log)
+                    p = r.GetProjectManager().GetCurrentProject()
+                linea = armar_ref.armar(r, p, info, evento, analisis, rutas.videos_terminados(evento), tipo_evento, log,
+                                        nombre_archivo=rutas.nombre_entrega("%s - %s" % (evento, video_dron.NOMBRE)),
+                                        con_texto=False, con_destellos=False, con_fundidos=True, con_captions=False)
+                et = rutas.etiqueta_de(linea)
+                try:
+                    r.GetProjectManager().SaveProject()
+                    _anotar_en("plantillas", et, sub=video_dron.NOMBRE)
+                except Exception:
+                    pass
+                return [et]
+            except Exception as ex:
+                if intento < 3 and ("NoneType" in str(ex) or "no puso los planos" in str(ex)):
+                    log("DaVinci dejó de responder armando el video de dron: me conecto de nuevo (%d de 3)." % (intento + 1))
+                    time.sleep(6)
+                    continue
+                log("AVISO: no se pudo armar el video de dron (%s)" % ex)
+                return []
+    return []
+
+
 def _resolve_vivo(r, p):
     """(1.9.33) ¿DaVinci sigue contestando? (con la conexion caida sus metodos son None)."""
     try:
@@ -5640,6 +5711,12 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         _anotar(etapa="armando las plantillas", evento=evento)
         etiquetas += armar_plantillas_ref(evento, op.get("tipo_evento", "xv"), log, tres_min=tres_min,
                                           hechas=pend.get("plantillas") or {})  # (18-nov; 1.9.40 las ya armadas)
+        try:                                     # (mejora 2350) y el VIDEO DRON, si hay dron que se ve bien
+            _anotar(etapa="armando el video de dron", evento=evento)
+            etiquetas += armar_video_dron(evento, op.get("tipo_evento", "xv"), log,
+                                          hecha=(pend.get("plantillas") or {}).get("VIDEO DRON"))
+        except Exception as ex:
+            log("Aviso: el video de dron no se armó (%s)" % ex)
         if not etiquetas:                        # (5-dic) nada armado: que se diga, no «Terminado: 0 de 0»
             raise RuntimeError("No se armó ningún video: ninguna plantilla ni duración elegida pudo salir.")
         # (8-dic noche, VISTO en la boda del 27-nov con la línea de 15 min: DaVinci 23 s sin contestar al pasar de línea,

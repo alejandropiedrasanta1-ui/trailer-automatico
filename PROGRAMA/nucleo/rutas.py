@@ -429,6 +429,8 @@ def es_plantilla(nombre_linea):
     e = etiqueta_de(nombre_linea).upper()
     if e.startswith("PLANTILLA"):
         return True
+    if e.startswith("VIDEO DRON"):           # (mejora 2350) el video de dron: su .drp y su MP4, como una plantilla
+        return True
     if re.match(r"(VERTICAL )?\d+\s*MIN$", e):
         return False
     base_e = e[:-len(" HORIZONTAL")] if e.endswith(" HORIZONTAL") else e
@@ -501,6 +503,8 @@ def nombre_entrega(nombre_linea, minutos=None):
     «TRAILER FINAL ANA (1 MIN)», «TRAILER FINAL ANA (PLANTILLA 1)»."""
     import re
     e = etiqueta_de(nombre_linea).upper()
+    if e.startswith("VIDEO DRON"):           # (mejora 2350, la persona: «un video de las tomas con dron») uno por evento
+        return limpiar_nombre("VIDEO DRON %s" % titulo_videos(), "VIDEO DRON")
     plantilla = es_plantilla(nombre_linea)
     ve = _versiones_entrega()
     pls = [x for x in ve.get("plantillas") or [] if isinstance(x, dict)]
@@ -560,6 +564,8 @@ def nombre_video(nombre_linea):
         n = re.match(r"PLANTILLA\s*(\d+)", e)
         if n:                                        # (26-nov) «MI BODA 3», «ANA Y LUIS 3»: titulo_videos + su número
             return "%s %s" % (titulo_videos(), n.group(1))
+        if e.startswith("VIDEO DRON"):           # (mejora 2350) «VIDEO DRON - 2026-12-13»
+            return "VIDEO DRON - %s" % (f.group(0) if f else _t.strftime("%Y-%m-%d"))
         base = limpiar_nombre(e.replace(" HORIZONTAL", ""), "PLANTILLA")
         return "%s %s - %s" % (base, "HORIZONTAL" if "HORIZONTAL" in e else "VERTICAL",
                                f.group(0) if f else _t.strftime("%Y-%m-%d"))

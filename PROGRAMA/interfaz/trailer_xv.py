@@ -8307,6 +8307,17 @@ def app():
             if "se arma tambien el vertical 1 min" in m.lower() and "VERTICAL 1min" not in filas:
                 self._agregar_version("VERTICAL 1min")
                 filas = self.versiones.filas
+            # (mejora 2350) el VIDEO DRON que el armado suma solo (hay dron que se ve bien): su fila, con su nombre real
+            if "se arma tambien el video dron" in m.lower() and "VIDEO DRON" not in filas:
+                self._agregar_version("VIDEO DRON")
+                filas = self.versiones.filas
+                try:
+                    self._nombres_entrega(list(filas))
+                except Exception:
+                    pass
+                if "VIDEO DRON" in filas:
+                    filas["VIDEO DRON"].poner("armando", "Armando…")
+                return
             a = re.search(r"\b((?:VERTICAL )?\d+min) lista", m)
             b = re.search(r"VIDEO FINAL (VERTICAL |HORIZONTAL )?(\d+) MIN lista", m, re.I)    # nombre de linea de la 1.5.7
             etq = a.group(1) if a else (("VERTICAL " if (b.group(1) or "").upper().startswith("V") else "") + b.group(2)

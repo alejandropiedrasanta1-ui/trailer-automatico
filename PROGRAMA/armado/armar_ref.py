@@ -224,6 +224,20 @@ def _final_guardado(clave, items):
         return None
 
 
+def planificador(analisis, tipo_evento, vertical=False):
+    """(mejora 2350) El planificador de los tráilers con el material del evento (como en elegir_tomas): para medir
+    cuánto de una toma se ve bien (Planificador.utiles) antes de armar."""
+    import importlib.util
+    s = importlib.util.spec_from_file_location("receta", rutas.codigo("receta.py"))
+    receta = importlib.util.module_from_spec(s)
+    s.loader.exec_module(receta)
+    g = _planes_de(receta, analisis, tipo_evento, "vertical" if vertical else "horizontal")
+    fps = float(getattr(receta, "FPS", 24))
+    plan = g["Planificador"](g["decisiones"](list(analisis.get("items") or [])), fps)
+    plan.vids = [v for v in plan.vids if not v.get("ladeada")]
+    return plan
+
+
 def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     """[(item, ini, dur_s)] una por hueco (sin el final con logo), en el orden del dia, y el plano final.
     (19-nov, visto en la Plantilla 3) Antes se tomaban planos de ~1 s del plan de 1 / 3 min y se ALARGABAN al hueco
@@ -259,6 +273,10 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                     "" if len(fuera_i) == 1 else "n", ", ".join((i.get("nombre") or "")[:26] for i in fuera_i[:6])))
     plan = g["Planificador"](items, fps)
     plan.vids = [v for v in plan.vids if not v.get("ladeada")]     # (26-nov) las acostadas solo se enderezan en el video 16:9
+    if info.get("solo") == "dron":                   # (mejora 2350) el VIDEO DRON: lo mejor del dron, al golpe (video_dron)
+        import video_dron
+        elegidas = video_dron.elegir(plan, info, log)
+        return (elegidas, None, g) if con_g else (elegidas, None)
     plan.usados = {}
     # (1.8.7) lo que ya salio en otra plantilla no esta libre (otra parte de la toma si) y su imagen cuenta como escena
     # ya vista: cada plantilla sale con tomas distintas
@@ -5455,7 +5473,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     t0 = time.time()
     mp = project.GetMediaPool()
     root = mp.GetRootFolder()
-    nombre = "%s - %s%s" % (evento, info["nombre"], "" if info.get("vertical", True) else " HORIZONTAL")
+    nombre = "%s - %s%s" % (evento, info["nombre"], "" if info.get("vertical", True) or info.get("solo") == "dron"
+                            else " HORIZONTAL")      # (mejora 2350) «<evento> - VIDEO DRON»
     fps = float(info.get("fps") or 30.0)
     ancho, alto = (1080, 1920) if info.get("vertical", True) else (1920, 1080)
     falta_musica = None

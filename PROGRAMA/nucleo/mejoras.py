@@ -722,6 +722,11 @@ registrar(2346, "Las plantillas automáticas se preparan en su propio proceso", 
           "AUTOMATICO 1-3 y las plantillas 4 y 5 se hacen aparte (trabajo_aparte), no en un hilo de la ventana: "
           "al cargar la IA del ritmo (ONNX) se quedaba con el candado de Python ~0,65 s y la ventana se congelaba "
           "al abrir (la primera vez tras actualizar).")
+registrar(2350, "Video de las tomas con dron", True,
+          "Si el evento tiene tomas de dron que se ven bien, al terminar los videos se arma uno más, «VIDEO DRON», "
+          "solo con lo mejor del dron (sin despegue ni aterrizaje, paneos parejos, lo más bonito), al golpe de la "
+          "canción épica del estilo de música: de 1 min si hay 90 s o más de dron bueno, si no de 30 s. Sale con los "
+          "demás en VIDEO TERMINADO y con su .drp para editarlo.")
 registrar(2345, "La revisión del video terminado, en palabras", True,
           "Las pastillas de lo que se revisó al terminar cada video dicen qué video y qué salió («1 min · la IA vio "
           "240 cuadros: todo bien», «3 min · audio limpio») en vez de la línea del registro cortada.")
