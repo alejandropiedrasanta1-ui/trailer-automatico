@@ -133,6 +133,58 @@ def _tiempo(que):
         registro.info("arranque %-22s %.3f s" % (que, time.perf_counter() - _T_ARRANQUE))
 
 
+def _video_corto(archivo):
+    """(17-dic, mejora 2345) «TRAILER FINAL MIS XV (1 MIN).mov» -> «1 min»; «… VERTICAL.mov» -> «vertical»; «… (PLANTILLA 1)»
+    -> «plantilla 1»; si no, el nombre sin «TRAILER FINAL»/«VIDEO LARGO» ni extensión."""
+    n = re.sub(r"\.(mov|mp4|mxf)$", "", os.path.basename(archivo.strip()), flags=re.I)
+    m = re.search(r"\((\d+) MIN\)", n, re.I)
+    v = " vertical" if re.search(r"\bVERTICAL\b", n, re.I) else ""
+    if m:
+        return "%s min%s" % (m.group(1), v)
+    m = re.search(r"\((PLANTILLA \d+)\)", n, re.I)
+    if m:
+        return m.group(1).lower() + v
+    if v:
+        return "vertical"
+    return re.sub(r"^(TRAILER FINAL|VIDEO LARGO)\s+", "", n, flags=re.I)[:28]
+
+
+def _texto_revision(s):
+    """(17-dic, mejora 2345, «sigue puliendo») lo que se revisó del video terminado, en palabras y corto, para su pastilla
+    (antes iba la línea del registro cortada: «LISTO: TRAILER FINAL MIS XV ya está terminado e…», sin su «(1 MIN)»).
+    None: la línea no es de la revisión."""
+    a = re.match(r"^LISTO: (.+?) ya está terminado", s)
+    if a:
+        return "%s · terminado" % _video_corto(a.group(1))
+    a = re.match(r"^Imagen (.+?): saturacion .*?\((ok|ALTA)\) \| luz .*?\((ok|REVISAR)\)", s)
+    if a:
+        mal = [x for x, y in (("muy saturado", a.group(2) == "ALTA"), ("luz fuera de rango", a.group(3) == "REVISAR")) if y]
+        return "%s · %s" % (_video_corto(a.group(1)), " y ".join(mal) if mal else "color y luz en su punto")
+    a = re.match(r"^Imagen (.+?): sin cuadros negros ni congelados", s)
+    if a:
+        return "%s · sin cuadros negros ni congelados" % _video_corto(a.group(1))
+    a = re.match(r"^Imagen (.+?): (.+?)\. Quedan marcadores", s)
+    if a:
+        n = len(re.findall(r"(?:negro|congelado) [\d.]+ s en", a.group(2)))
+        return "%s · %d %s" % (_video_corto(a.group(1)), n or 1, "tramos negros o congelados" if n != 1 else "tramo negro o congelado")
+    a = re.match(r"^Revision con IA de (.+?): nada fuera de lugar \((\d+) cuadros\)", s)
+    if a:
+        return "%s · la IA vio %s cuadros: todo bien" % (_video_corto(a.group(1)), a.group(2))
+    a = re.match(r"^REVISAR \(IA\) (.+?): (.+)$", s)
+    if a:
+        n = len(re.findall(r"\d+:\d{2} ", a.group(2)))
+        return "%s · la IA marcó %d %s" % (_video_corto(a.group(1)), n, "momentos" if n != 1 else "momento")
+    a = re.match(r"^Audio de (.+?): (.+?)\.?$", s)
+    if a:
+        if "sin clics" in a.group(2):
+            return "%s · audio limpio" % _video_corto(a.group(1))
+        return "%s · audio: %s" % (_video_corto(a.group(1)), re.sub(r"\s*\(.*?\)", "", a.group(2))[:60])
+    a = re.match(r"^AVISO: TOMA AL REV[ÉE]S en (.+?):", s)
+    if a:
+        return "%s · al revés: marcada para girarla" % os.path.basename(a.group(1))[:28]
+    return None
+
+
 def _mejora(n):
     """(15-dic) El interruptor de una de las 1000 mejoras (nucleo/mejoras.py: TRAILER_MEJORA_<n>=0 la apaga). Si no se
     puede leer, la mejora va encendida."""
@@ -8499,7 +8551,12 @@ def app():
                     else:                                  # «Imagen …»: (ok) o «sin cuadros negros ni congelados»
                         bien = not re.search(r"ALTA|REVISAR", s) and ("ok" in s or "sin cuadros" in s)
                     texto = re.sub(r"\s*\(.*?\)\s*", " ", s).replace(".mov", "").replace(".mp4", "")
-                    ev["revisiones"] = (ev["revisiones"] + [{"texto": texto[:110], "ok": bool(bien)}])[-7:]
+                    if _mejora(2345):                  # (17-dic) en palabras y con su video («1 min»)
+                        texto = _texto_revision(s) or texto
+                    rv = {"texto": texto[:110], "ok": bool(bien)}
+                    if " · " in texto and _mejora(2345):     # el video y lo que dice («1 min» · «audio limpio»)
+                        rv.update(v=texto.split(" · ", 1)[0], corto=texto.split(" · ", 1)[1][:100])
+                    ev["revisiones"] = (ev["revisiones"] + [rv])[-7:]
                     cambio = True
                     break
             # (1.9.43, la persona: «la página de armado pule más, que tenga animaciones o análisis reales de lo que

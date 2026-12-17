@@ -42,8 +42,9 @@ def _mejora(n):
 # Sexta (17-dic): «m2342» (velo de la ficha del microanálisis, títulos de Ajustes alineados, tarjeta del capítulo)
 # Séptima (17-dic): «m2343» («Tu día» sobre el muro y la revisión de la cámara lenta con su tira)
 # Octava (17-dic): «m2344» («La música» sobre los capítulos: golpes, compases y hasta dónde llenó DaVinci)
+# Novena (17-dic): «m2345» (las pastillas de la revisión: el video solo en la primera de cada uno)
 PULIDO_QML = (1031, 1034, 1035, 1036, 1088, 1102, 1105, 1113, 1139, 1156, 1157, 1165, 2202, 2203, 2204, 2205, 2342,
-              2343, 2344)
+              2343, 2344, 2345)
 
 
 def pulido():

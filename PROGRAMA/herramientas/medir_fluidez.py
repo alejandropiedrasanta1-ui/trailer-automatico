@@ -489,6 +489,10 @@ class Guion:
                 w._linea("  1 s  " + " | ".join(
                     "%s %s %d%%" % (e, "Complete" if i <= k else "Ready", 100 if i <= k else 0) for i, e in enumerate(etq)))
                 w._linea("Audio masterizado: %s  (antes -17.9 LUFS / -1 dBTP -> ahora -13.9 LUFS / -1.0 dBTP)" % archivos[k])
+                # (17-dic) y lo que se revisa de cada video, como lo da la entrega (sus pastillas, mejora 2345)
+                w._linea("Imagen %s: sin cuadros negros ni congelados." % archivos[k])
+                w._linea("Revision con IA de %s: nada fuera de lugar (240 cuadros)." % archivos[k])
+                w._linea("Audio de %s: sin clics, huecos ni saturación" % archivos[k])
                 w._linea("LISTO: %s ya está terminado en su carpeta." % archivos[k])
             return f
 
@@ -1448,6 +1452,10 @@ CONGELON_MAX_MS = float(os.environ.get("TRAILER_CONGELON_MAX", "120"))
 _FASES_LIBRES = ("arranque", "abrir", "entra", "inicio", "foto")
 # piezas que van a menos cuadros A PROPÓSITO: el mosaico del Inicio, 30 c/s (intervalo normal 33 ms)
 _LIMITE_PIEZA = {"Nebulosa.qml": 40.0}
+# (17-dic) fases QUIETAS a propósito («render quieto (entre avisos)», «… quieto»): la página pinta solo a saltos (el REC
+# parpadea como una cámara) y el intervalo entre esos cuadros (~650 ms) no es un tirón: ahí cuenta cuántos cuadros
+# pide, no su p95 (el congelón sí se juzga). Antes salía «NO PASA … p95 649 ms» con todo bien
+_FASES_QUIETAS = ("quieto",)
 
 
 def veredicto(ruta_json):
@@ -1463,6 +1471,8 @@ def veredicto(ruta_json):
         if any(x in n for x in _FASES_LIBRES):
             continue
         for pieza, v in (fa.get("qml") or {}).items():
+            if any(x in n for x in _FASES_QUIETAS):
+                continue
             if len(v) >= 4 and v[0] >= 30 and v[3] > _LIMITE_PIEZA.get(pieza, P95_MAX_MS):
                 malos.append("%s · %s p95 %.1f ms" % (n, pieza, v[3]))
         # (8-dic) el congelón que hizo el propio medidor al sacar su foto (grab() en la pila) no cuenta

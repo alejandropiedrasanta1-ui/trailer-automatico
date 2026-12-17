@@ -62,6 +62,7 @@ Item {
     readonly property bool p2342: typeof pulido !== "undefined" && !!pulido.m2342   // (17-dic) velo de la ficha, tarjeta con aire
     readonly property bool p2343: typeof pulido !== "undefined" && !!pulido.m2343   // (17-dic) «Tu día» y la cámara lenta
     readonly property bool p2344: typeof pulido !== "undefined" && !!pulido.m2344   // (17-dic) «La música» sobre los capítulos
+    readonly property bool p2345: typeof pulido !== "undefined" && !!pulido.m2345   // (17-dic) la revisión: el video una vez
     onRepetirNChanged: if (repetirN > 0 && typeof pulido !== "undefined" && !!pulido.m1139 && (final === "ok" || final === "aviso")) repetirFinal()
     signal abrirArchivo(string ruta)  // la hoja REVISAR: la abre Python con el visor de fotos
     signal abrirVideo(string etq)     // doble clic en la tarjeta de un video listo o armado
@@ -2851,7 +2852,10 @@ Item {
                                     Image { visible: parent.e === "aviso"; x: 11; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14
                                         source: "image://icono/aviso/E2B04F/28" }
                                     Palomita { visible: parent.ok; x: 11; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; t: parent.f }
-                                    Text { id: revT; x: 32; anchors.verticalCenter: parent.verticalCenter; text: modelData.texto || ""
+                                    // (mejora 2345) la del mismo video que la de antes no repite «3 min ·»
+                                    Text { id: revT; x: 32; anchors.verticalCenter: parent.verticalCenter
+                                        text: raiz.p2345 && index > 0 && modelData.corto && modelData.v === (revisionP.lista[index - 1] || {}).v
+                                              ? modelData.corto : modelData.texto || ""
                                         width: Math.min(implicitWidth, 320); elide: Text.ElideRight
                                         color: parent.ok ? raiz.blanco : parent.e === "aviso" ? raiz.oro : raiz.gris
                                         font.family: raiz.familia; font.pixelSize: 13; font.weight: Font.DemiBold }

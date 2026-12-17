@@ -718,6 +718,9 @@ registrar(2318, "La página del armado nueva aunque se pulse ▶ al abrir", True
           "quieto: con ▶ antes salía la página vieja (menú, título y el mosaico del Inicio). Ahora se arma al pulsar ▶ y, "
           "si aún así nace con el armado en marcha, entra a toda la ventana con el avance que ya llevaba. VISTO por la "
           "persona con la 1.9.122: ▶ 2 s después de abrir.")
+registrar(2345, "La revisión del video terminado, en palabras", True,
+          "Las pastillas de lo que se revisó al terminar cada video dicen qué video y qué salió («1 min · la IA vio "
+          "240 cuadros: todo bien», «3 min · audio limpio») en vez de la línea del registro cortada.")
 registrar(2344, "«La música» sobre los capítulos", True,
           "Mientras DaVinci llena los capítulos, arriba se ve la canción del video como una pista: sus golpes y "
           "compases (la IA del ritmo), la fuerza de cada parte, dónde empieza cada capítulo (un rombo de oro si cae "
