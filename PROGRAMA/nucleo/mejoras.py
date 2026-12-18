@@ -868,3 +868,6 @@ registrar(2358, "La voz se transcribe con Whisper large-v3 completo", True,
 registrar(2359, "Los momentos clave con SigLIP 2 grande", True,
           "los momentos clave de cada toma (vals, pastel, brindis, beso…) salen de SigLIP 2 grande en vez de CLIP: en "
           "60 cuadros del XV y la boda acierta 14 momentos con 4 falsos, contra 5 con 7 falsos de CLIP")
+registrar(2360, "El momento del día con SigLIP 2 grande", True,
+          "preparativos, ceremonia o fiesta de cada toma con SigLIP 2 grande en vez de CLIP: reconoce la ceremonia al "
+          "aire libre (11 de 18 cuadros contra 1 de CLIP)")

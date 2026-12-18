@@ -1182,7 +1182,7 @@ def mirar(d, clip=True, emo=True):
     res["emo"] = [round(e, 3) if e is not None else 0.0 for e in emos]
     hs = None
     dinos, dinos3 = [], []
-    sg_claves = None
+    sg_claves = sg_mom = None
     if clip:
         sigs = []
         hs, notas = _clip([img for _, img in cuadros], sigs, dinos, dinos3)
@@ -1194,6 +1194,8 @@ def mirar(d, clip=True, emo=True):
             sg = np.concatenate(sigs)
             if _m.get("sig_grande") and _activa(2359):       # (mejora 2359) los momentos clave, con SigLIP 2 grande
                 sg_claves = (sg, st)
+            if _m.get("sig_grande") and _activa(2360):       # (mejora 2360) y el momento del día
+                sg_mom = (sg, st)
             cal = sg @ st["calidad"].T * st["escala"]
             dif = cal[:, 0::2] - cal[:, 1::2]
             res["cal"] = [round(float(x), 3) for x in (1.0 / (1.0 + np.exp(-dif))).mean(axis=1)]
@@ -1224,7 +1226,15 @@ def mirar(d, clip=True, emo=True):
                 _marca(res, "clave_12b", _clave_12b_v(det))
                 if res["clave"] is not None:
                     _poner_cosas(res, [t for t, _ in cuadros], hs)      # (mejoras 1430 y 1427)
-                pm = _suave(hs @ mom.T).mean(axis=0)
+                # (17-dic, mejora 2360) el momento del día con SigLIP 2 grande: MEDIDO en 46 cuadros del XV 13-dic y la
+                # boda 27-nov con su momento claro, CLIP acierta 27 (la ceremonia al aire libre 1 de 18: la ve fiesta) y
+                # SigLIP 37 (ceremonia 11 de 18, preparativos 4 de 4, fiesta 22 de 24; sus 2 fiestas vistas preparativos
+                # no llegan a FOTO_OTRO_MOMENTO, así que ninguna foto cambia de capítulo por ellas)
+                if sg_mom is not None:
+                    pm = _suave(sg_mom[0] @ sg_mom[1]["momentos"].T, float(sg_mom[1].get("escala") or 100.0)).mean(axis=0)
+                    res["mom_sig"] = 1
+                else:
+                    pm = _suave(hs @ mom.T).mean(axis=0)
                 res["mom"] = {MOMENTOS[k][0]: round(float(pm[k]), 3) for k in range(len(MOMENTOS))}
     _emo_con_gente(res)
     dn = None
