@@ -333,18 +333,22 @@ def _xclip_grande():
     return __import__("ia_propia").modelo("xclip_grande")
 
 
-def _dino_snapshot():
-    """(16-dic, mejora 2304) DINOv2 base (facebook/dinov2-base, 330 MB, Apache 2.0) para la huella de «mismo sitio y
-    ángulo» de cada cuadro (huellas_dino.json), o None. Chica: también con poca memoria de video; no en el procesador
-    (CLIP_CPU) ni en el modo liviano."""
-    if not _activa(2304) or CLIP_CPU:
+def _dino3_snapshot():
+    """(17-dic, mejora 2355; la persona: «usa siempre los modelos grandes») DINOv3 grande (facebook/dinov3-vitl16-
+    pretrain-lvd1689m, 1,2 GB, DINOv3 License: uso comercial) para la huella de «mismo sitio y ángulo» JUNTO con DINOv2
+    (huellas_dino3.json): lo analizado antes solo tiene la de DINOv2 y con esa se compara. MEDIDO en 52 tomas del XV 13-dic
+    y la boda 27-nov: con el mismo acierto que DINOv2 a 0,76, a 0,82 junta 5 pares que de verdad son el mismo sitio
+    (cabina de fotos, sillas del jardín, la pista) y DINOv2 junta 4 de los que 2 no lo son. Solo si está en
+    DATOS/ia/modelos (el repo pide la aprobación de Meta: no se baja solo); con las mismas condiciones que DINOv2.
+    (17-dic, la persona: «ya elimina DINOv2 y deja DINOv3») DINOv2 ya no se carga: solo esta."""
+    if not _activa(2304) or not _activa(2355) or CLIP_CPU:
         return None
     try:
         if __import__("rendimiento").liviano():
             return None
     except Exception:
         return None
-    return __import__("ia_propia").modelo("dinov2")
+    return __import__("ia_propia").modelo("dinov3_grande")
 
 
 def _wavlm_snapshot():
@@ -500,7 +504,8 @@ def _arrancar_ya(log=None):
         _m["sig_grande"] = bool(sig) and os.path.normcase(sig) == os.path.normcase(
             __import__("ia_propia").modelo("siglip_grande") or "")
         xg = _xclip_grande()
-        dno = _dino_snapshot()
+        dno = None                               # (17-dic) DINOv2 fuera: solo DINOv3 grande (mejora 2355)
+        dn3 = _dino3_snapshot()
         wav = _wavlm_snapshot()
         flo = None
         try:                                     # (mejora 2329) Florence-2 donde la baja el programa (DATOS/ia)
@@ -516,6 +521,7 @@ def _arrancar_ya(log=None):
                              + ["--onnx", os.path.join(__import__("ia_propia").CARPETA, "onnx")]
                              + (["--wavlm", wav] if wav else []) + (["--xclip2", xg] if xg else [])
                              + (["--dino", dno] if dno else []) + (["--florence", flo] if flo else [])
+                             + (["--dino3", dn3] if dn3 else [])
                              + (["--xclip_sin_base"] if xg and _activa(2331) else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
@@ -703,7 +709,7 @@ def vistas_de(sg, st):
     return [[VISTAS[k][0], round(float(pm[k]), 3)] for k in np.argsort(-pm) if pm[k] >= u]
 
 
-def _clip(imgs, con_sig=None, con_dino=None):
+def _clip(imgs, con_sig=None, con_dino=None, con_dino3=None):
     """(huellas N x 768, notas N) de imagenes RGB (arrays) o (None, None). con_sig: una lista donde quedan las huellas
     de SigLIP 2 (si esta cargado); con_dino, las de DINOv2 (mejora 2304)."""
     import numpy as np
@@ -727,6 +733,8 @@ def _clip(imgs, con_sig=None, con_dino=None):
             con_sig.append(_vectores(r["emb2"]))
         if con_dino is not None and r.get("emb3"):
             con_dino.append(_vectores(r["emb3"]))
+        if con_dino3 is not None and r.get("emb4"):          # (mejora 2355) DINOv3 grande
+            con_dino3.append(_vectores(r["emb4"]))
     return (np.concatenate(hs) if hs else None), ns
 
 
@@ -964,7 +972,7 @@ def leer_huellas():
         return Huellas(_HUELLAS_MEMO["h"])
 
 
-def _leer_huellas_disco(ruta):
+def _leer_huellas_disco(ruta, largo=768):
     import numpy as np
     try:
         with open(ruta, encoding="utf-8") as f:
@@ -974,7 +982,7 @@ def _leer_huellas_disco(ruta):
     out = {}
     for k, v in (j.get("h") or {}).items():
         try:
-            m = np.frombuffer(base64.b64decode(v["q"]), np.int8).astype(np.float32).reshape(-1, 768)
+            m = np.frombuffer(base64.b64decode(v["q"]), np.int8).astype(np.float32).reshape(-1, largo)
             m /= np.maximum(1e-6, np.linalg.norm(m, axis=1, keepdims=True))
             m.flags.writeable = False
             out[k] = (v["t"], m)
@@ -1046,6 +1054,28 @@ def _dino_ruta():
     return os.path.join(rutas.ANALISIS, "huellas_dino.json")
 
 
+def _dino3_ruta():
+    return os.path.join(rutas.ANALISIS, "huellas_dino3.json")
+
+
+_DINO3_MEMO = {"de": None, "h": None}
+
+
+def leer_huellas_dino3():
+    """(17-dic, mejora 2355) Como leer_huellas_dino, las de DINOv3 grande (huellas_dino3.json, N x 1024). Solo del
+    material analizado desde la mejora 2355."""
+    ruta = _dino3_ruta()
+    try:
+        st = os.stat(ruta)
+        de = (ruta, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return Huellas()
+    with _HUELLAS_CANDADO:
+        if _DINO3_MEMO["de"] != de:
+            _DINO3_MEMO["h"], _DINO3_MEMO["de"] = _leer_huellas_disco(ruta, 1024), de
+        return Huellas(_DINO3_MEMO["h"])
+
+
 _DINO_MEMO = {"de": None, "h": None}
 
 
@@ -1115,10 +1145,10 @@ def mirar(d, clip=True, emo=True):
                 emos.append(None)
     res["emo"] = [round(e, 3) if e is not None else 0.0 for e in emos]
     hs = None
-    dinos = []
+    dinos, dinos3 = [], []
     if clip:
         sigs = []
-        hs, notas = _clip([img for _, img in cuadros], sigs, dinos)
+        hs, notas = _clip([img for _, img in cuadros], sigs, dinos, dinos3)
         st = _textos_siglip() if sigs else None
         if hs is not None and st is not None and sum(len(x) for x in sigs) == len(cuadros):
             # (1.9.28) SigLIP 2, solo la CALIDAD (pares buena / mala). MEDIDO en 256 cuadros de la boda 14-nov: lo peor
@@ -1159,7 +1189,10 @@ def mirar(d, clip=True, emo=True):
     dn = None
     if hs is not None and dinos and sum(len(x) for x in dinos) == len(cuadros):      # (mejora 2304)
         dn = ([t for t, _ in cuadros], np.concatenate(dinos))
-    return res, (None if hs is None else ([t for t, _ in cuadros], hs)), dn
+    dn3 = None
+    if hs is not None and dinos3 and sum(len(x) for x in dinos3) == len(cuadros):    # (mejora 2355)
+        dn3 = ([t for t, _ in cuadros], np.concatenate(dinos3))
+    return res, (None if hs is None else ([t for t, _ in cuadros], hs)), dn, dn3
 
 
 def _marca(x, campo, valor):
@@ -1548,6 +1581,7 @@ def analizar(tomas, log=print):
         nv, len(faltan) - nv, donde.get(_m.get("onnx"), "") if clip else ""))
     huellas, hechos = {}, 0
     dinos = {}                                   # (mejora 2304) las de DINOv2, en huellas_dino.json
+    dinos3 = {}                                  # (mejora 2355) las de DINOv3 grande, en huellas_dino3.json
 
     def uno(d):
         rutas.revisar_parada()
@@ -1573,12 +1607,20 @@ def analizar(tomas, log=print):
                         dinos[_clave(d["ruta"])] = r[2]
                     except OSError:
                         pass
+                if len(r) > 3 and r[3] is not None:
+                    try:
+                        dinos3[_clave(d["ruta"])] = r[3]
+                    except OSError:
+                        pass
             if len(huellas) >= 40:
                 _guardar_huellas(huellas)
                 huellas = {}
             if len(dinos) >= 40:
                 _guardar_huellas(dinos, _dino_ruta())
                 dinos = {}
+            if len(dinos3) >= 40:
+                _guardar_huellas(dinos3, _dino3_ruta())
+                dinos3 = {}
             if n == len(faltan) or time.time() - dicho >= 6.0:
                 dicho = time.time()
                 log("  IA de las tomas %d/%d" % (n, len(faltan)))
@@ -1586,6 +1628,8 @@ def analizar(tomas, log=print):
         _guardar_huellas(huellas)
     if dinos:
         _guardar_huellas(dinos, _dino_ruta())
+    if dinos3:
+        _guardar_huellas(dinos3, _dino3_ruta())
     claves = sum(len((d.get("ia_tomas") or {}).get("clave") or []) for d in faltan)
     log("IA de las tomas lista en %.0f s: %d archivos, %d momentos clave vistos." % (time.time() - t0, hechos, claves))
     if _activa(1595):

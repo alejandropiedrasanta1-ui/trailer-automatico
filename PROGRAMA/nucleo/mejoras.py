@@ -853,3 +853,6 @@ registrar(2354, "El ruido ya medido se reconoce aunque el video cambie de nombre
           "renombrados del programa, con la misma fecha y casi el mismo tamaño). VISTO el 17-dic: al volver a la XV "
           "del 13-dic después de armar otro evento se midió otra vez el ruido de sus 36 videos, porque los copiados del "
           "celular comparten fecha y no se sabía cuál era cuál.")
+registrar(2355, "«Mismo sitio y ángulo» con DINOv3 grande en el material nuevo", True,
+          "DINOv3 grande (Meta, ViT-L) en lugar de DINOv2 para no poner seguidas dos tomas desde el mismo sitio; lo "
+          "analizado antes queda solo con CLIP (no se vuelve a analizar)")

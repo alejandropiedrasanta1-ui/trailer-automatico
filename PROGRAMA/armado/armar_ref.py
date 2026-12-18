@@ -2339,7 +2339,7 @@ VARIEDAD_VENTANA = 3                   # ... contra las de los huecos de antes
 # (16-dic, mejora 2304; la persona: «sí, conéctalo» a las plantillas) o desde el MISMO sitio y ángulo según DINOv2
 # (como build_trailers.DINO_MISMO: medido 14 de 19 repeticiones sin falsos; CLIP con su 0,88, 8 de 19). Se SUMA a CLIP
 # y solo cuenta si los dos tienen su huella (Planificador.dino_en: None con la mejora apagada o lo analizado antes)
-DINO_MISMO = 0.76
+DINO_MISMO = 0.82                      # (17-dic, mejora 2355) el de DINOv3 grande (build_trailers.DINO_MISMO)
 
 
 def _huellas_en(plan, it, t):

@@ -58,7 +58,8 @@ HF = {"gemma": ("models--google--gemma-4-E4B-it", ("model.safetensors", "config.
       "siglip_grande": ("models--google--siglip2-so400m-patch14-384", ("model.safetensors", "config.json",
                                                                         "tokenizer.json")),
       "xclip_grande": ("models--microsoft--xclip-large-patch14", ("model.safetensors", "config.json", "tokenizer.json")),
-      "dinov2": ("models--facebook--dinov2-base", ("model.safetensors", "config.json")),     # (mejora 2304)
+      # (17-dic, mejora 2355) DINOv3 grande: el repo pide la aprobación de Meta; solo si está en DATOS/ia/modelos
+      "dinov3_grande": ("models--facebook--dinov3-vitl16-pretrain-lvd1689m", ("model.safetensors", "config.json")),
       "wavlm": ("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")),
       "whisper": ("models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", ("model.bin", "config.json", "tokenizer.json")),
       "florence": ("models--florence-community--Florence-2-base", ("model.safetensors", "config.json", "tokenizer.json"))}

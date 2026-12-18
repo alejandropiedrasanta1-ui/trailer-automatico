@@ -554,7 +554,13 @@ SUJETO_SEGUIDO_CLIP = 0.84
 # toma, la mesa de las tarjetas) sin ningún corte bueno (el más alto, 0,74); CLIP con VARIEDAD_CLIP 8 de 19, y entre
 # 0,79 y 0,87 no separa una repetición de un plano abierto -> detalle. Se SUMA a CLIP (CLIP solo no cambia) y solo
 # cuando los dos planos tienen su huella (lo analizado antes no la tiene: no se vuelve a mirar)
-DINO_MISMO = 0.76
+# (17-dic, la persona: «ya elimina DINOv2 y deja DINOv3») ahora es el corte de DINOv3 grande (DINO3_MISMO)
+DINO_MISMO = 0.82
+# (17-dic, mejora 2355; la persona: «usa siempre los modelos grandes») DINOv3 grande (huellas_dino3.json): MEDIDO en 52
+# tomas del XV 13-dic y la boda 27-nov, 0,82 encuentra lo mismo que DINOv2 a 0,76 (36 de 52 parejas de la misma toma) y
+# lo que junta de más es de verdad el mismo sitio (5 de 5 a ojo: la cabina de fotos, las sillas del jardín, la pista);
+# lo que solo junta DINOv2, 2 de 4 eran tomas distintas
+DINO3_MISMO = DINO_MISMO
 # lo que puede llevar un plano para que apartar_iguales lo mueva o lo corra (no los en vivo, con voz, el heroe, los
 # bloques de fotos ni lo marcado para otra cosa)
 PIEZA_MOVIBLE = PIEZA_FUNDIBLE | {"variedad", "cobertura", "relleno", "fiesta_ritmo"}
@@ -2532,9 +2538,11 @@ class Planificador:
         """(16-dic, mejora 2304) La huella de DINOv2 de la toma en el segundo t (el cuadro más cercano) o None: solo el
         material analizado con DINOv2 la tiene."""
         if self.__dict__.get("_dino") is None:
+            # (17-dic, la persona: «ya elimina DINOv2 y deja DINOv3») solo las de DINOv3 grande (huellas_dino3.json,
+            # mejora 2355); lo analizado con DINOv2 no se vuelve a mirar y queda solo con CLIP
             try:
                 import ia_tomas
-                self._dino = ia_tomas.leer_huellas_dino() if _mejora(2304) else {}
+                self._dino = ia_tomas.leer_huellas_dino3() if _mejora(2304) and _mejora(2355) else {}
             except Exception:
                 self._dino = {}
         if not self._dino or not v.get("ruta"):

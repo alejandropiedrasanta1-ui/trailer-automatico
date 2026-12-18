@@ -157,6 +157,7 @@ def main():
     ap.add_argument("--siglip", default="")
     ap.add_argument("--wavlm", default="")
     ap.add_argument("--xclip2", default="")           # (16-dic, mejora 2303) X-CLIP grande, junto con la base
+    ap.add_argument("--dino3", default="")            # (17-dic, mejora 2355) DINOv3 grande, junto con DINOv2
     ap.add_argument("--dino", default="")             # (16-dic, mejora 2304) DINOv2: mismo sitio y ángulo
     ap.add_argument("--xclip_sin_base", action="store_true")   # (17-dic, mejora 2331) sin la base, la grande sola
     ap.add_argument("--florence", default="")         # (17-dic, mejora 2329) Florence-2 de DATOS/ia (ia_propia)
@@ -190,6 +191,7 @@ def main():
     xc = {"m": None, "p": None, "textos": None, "emb": None}
     xg = {"m": None, "ent": None, "textos": None, "falla": False}
     dn = {"m": None, "falla": False}
+    dn3 = {"m": None, "falla": False}         # (mejora 2355)
     # (6-dic, la persona: «optimiza los modelos para que no gasten tanto… para laptops»; MEDIDO en el modo liviano: este
     # motor llegaba a 4,1 GB de video en el «detalle» con Florence-2 y X-CLIP cargados a la vez más lo que torch aparta y
     # no devuelve: no cabe en una tarjeta de 4 GB) TRAILER_VRAM_AHORRO=1 (lo pone rendimiento.aplicar con menos de 8 GB
@@ -262,37 +264,41 @@ def main():
             vaciar()
             return None
 
-    def dino(ims):
+    def dino(ims, v3=False):
         """(16-dic, mejora 2304) La huella de DINOv2 base (CLS tras la última normalización) de cada imagen, o None.
         CLIP dice «qué hay»; DINOv2, «cómo está puesto»: MEDIDO en 42 pares de planos seguidos de la boda 5-dic
         revisados a ojo, con >= 0,76 encuentra 14 de 19 «mismo sitio y ángulo» (el peinado desde otra toma, el vestido,
         la mesa de las tarjetas) sin ningún falso; CLIP con su >= 0,88 solo 8 y entre 0,79 y 0,87 no los separa de un
         corte bueno (plano abierto -> detalle). La imagen entera, sin recortar: el lado corto a 224 y el largo al múltiplo
         de 14 (16:9 -> 392 x 224), ImageNet."""
-        if not a.dino or dn["falla"] or not os.path.isdir(a.dino):
+        # (17-dic, mejora 2355; la persona: «usa siempre los modelos grandes») v3: DINOv3 grande (ViT-L/16), igual pero
+        # con parches de 16 y en bfloat16 (MEDIDO: en float16 da nan)
+        st, carpeta, paso = (dn3, a.dino3, 16) if v3 else (dn, a.dino, 14)
+        tp = torch.bfloat16 if v3 and disp == "cuda" else tipo
+        if not carpeta or st["falla"] or not os.path.isdir(carpeta):
             return None
         try:
-            if dn["m"] is None:
-                from transformers import Dinov2Model
-                dn["m"] = Dinov2Model.from_pretrained(a.dino, dtype=tipo).to(disp).eval()
+            if st["m"] is None:
+                from transformers import AutoModel, Dinov2Model
+                st["m"] = (AutoModel if v3 else Dinov2Model).from_pretrained(carpeta, dtype=tp).to(disp).eval()
             media = np.array([0.485, 0.456, 0.406], np.float32)
             desv = np.array([0.229, 0.224, 0.225], np.float32)
             out = [None] * len(ims)
             grupos = {}
             for i, im in enumerate(ims):
                 w, h = im.size
-                largo = max(224, min(518, int(round(224.0 * max(w, h) / max(1, min(w, h)) / 14)) * 14))
+                largo = max(224, min(518, int(round(224.0 * max(w, h) / max(1, min(w, h)) / paso)) * paso))
                 grupos.setdefault((largo, 224) if w >= h else (224, largo), []).append(i)
             for (w, h), idx in grupos.items():
                 px = np.stack([((np.asarray(ims[i].resize((w, h), Image.BICUBIC), np.float32) / 255.0 - media) / desv)
                                .transpose(2, 0, 1) for i in idx])
-                f = dn["m"](pixel_values=torch.from_numpy(px).to(disp, tipo)).pooler_output
+                f = st["m"](pixel_values=torch.from_numpy(px).to(disp, tp)).pooler_output.float()
                 for i, x in zip(idx, f):
                     out[i] = x
             return torch.stack(out)
         except Exception:
-            dn["falla"] = True                  # sin memoria de video o el modelo dañado: sin esta huella, como antes
-            dn["m"] = None
+            st["falla"] = True                  # sin memoria de video o el modelo dañado: sin esta huella, como antes
+            st["m"] = None
             vaciar()
             return None
 
@@ -388,7 +394,7 @@ def main():
             continue
         try:
             with torch.inference_mode():
-                f2 = f3 = None
+                f2 = f3 = f4 = None
                 if p.get("voces") is not None:
                     if voz["m"] is None:
                         from transformers import AutoFeatureExtractor, WavLMForXVector
@@ -417,6 +423,7 @@ def main():
                             sig.get_image_features(**{k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp))
                                                        for k, v in e2.items()})
                     f3 = dino(ims)
+                    f4 = dino(ims, True)
                 else:
                     ent = proc(text=p.get("textos") or [""], return_tensors="pt", padding=True, truncation=True)
                     f = modelo.get_text_features(input_ids=ent["input_ids"].to(disp),
@@ -427,6 +434,8 @@ def main():
                 res["emb2"] = a64(f2)
             if f3 is not None:
                 res["emb3"] = a64(f3)
+            if f4 is not None:
+                res["emb4"] = a64(f4)
             if p.get("textos2") is not None:
                 res["escala"] = float(sig.logit_scale.exp().float().cpu())
                 res["sesgo"] = float(sig.logit_bias.float().cpu())
