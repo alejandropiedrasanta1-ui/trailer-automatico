@@ -5859,5 +5859,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         ok = [v for v in salida["videos"] if v[1]]
         log("== Terminado: %d de %d videos ==" % (len(ok), len(salida["videos"])))
         for v in salida["videos"]:
-            log("  %s %s" % ("OK   " if v[1] else "FALLO", v[2] if len(v) > 2 and v[2] else v[0]))
+            motivo = "" if v[1] else (getattr(renderizar, "MOTIVO_FALLO", {}) or {}).get(v[2] if len(v) > 2 else "")
+            log("  %s %s%s" % ("OK   " if v[1] else "FALLO", v[2] if len(v) > 2 and v[2] else v[0],
+                               (" (%s)" % motivo) if motivo else ""))     # (18-dic) por qué, si se sabe
         return salida

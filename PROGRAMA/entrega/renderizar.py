@@ -555,6 +555,31 @@ def _solo_render(log=print):
         pass
 
 
+# (18-dic, VISTO en la XV: el vertical salió bien de DaVinci a las 12:53 y a las 12:54 lo mandaron a la papelera desde
+# el Explorador; el final decía «FALLO» a secas, como si el render hubiera fallado) ruta: por qué ese video no está
+MOTIVO_FALLO = {}
+
+
+def _sin_archivo(ruta, log):
+    """Un video que DaVinci dio por terminado y ya no está en su carpeta: si está en la Papelera de reciclaje, cuándo
+    se borró (papelera.buscar); lo anota en MOTIVO_FALLO para el resumen del final y avisa qué hacer."""
+    try:
+        import papelera
+        en = papelera.buscar(ruta)
+    except Exception:
+        en = None
+    nombre = os.path.basename(ruta)
+    if en:
+        hora = en[0].strftime(" a las %H:%M") if en[0] else ""
+        MOTIVO_FALLO[ruta] = "salió bien de DaVinci, pero lo borraron%s: está en la Papelera de reciclaje" % hora
+        log("Aviso: «%s» salió bien de DaVinci, pero lo mandaron a la Papelera de reciclaje%s (el programa no borra "
+            "videos). Restáuralo desde la papelera o sácalo otra vez con «Renderizar lo editado»." % (nombre, hora))
+    else:
+        MOTIVO_FALLO[ruta] = "salió bien de DaVinci, pero ya no está en su carpeta (se movió o se borró)"
+        log("Aviso: «%s» salió bien de DaVinci, pero ya no está en su carpeta (se movió o se borró). Sácalo otra vez "
+            "con «Renderizar lo editado»." % nombre)
+
+
 def renderizar(log=print, evento=None, progreso=None, solo=None):
     """Renderiza los trabajos en cola del evento. progreso(pct, texto) es opcional. Devuelve [(timeline, ok, ruta)].
     solo: ["3min", "VERTICAL 1min", ...] = solo esas versiones, por su etiqueta (lo que va tras « - » en el nombre de
@@ -1002,6 +1027,8 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             tam = os.path.getsize(ruta) / 1e6 if os.path.exists(ruta) else 0
             ok = s.get("JobStatus") == "Complete" and tam > 0
             log("%s: %s  %s (%.0f MB)" % (j["TimelineName"], s.get("JobStatus"), ruta, tam))
+            if s.get("JobStatus") == "Complete" and not os.path.exists(ruta):
+                _sin_archivo(ruta, log)              # (18-dic) DaVinci lo hizo y ya no está: decir qué pasó
             res.append((j["TimelineName"], ok, ruta))
         # DaVinci queda en Edicion con la linea del evento abierta: lista para retocar lo que no guste
         abierta = motor.dejar_editable(r, p, evento, [motor.rutas.etiqueta_de(j["TimelineName"]) for j in jobs])
