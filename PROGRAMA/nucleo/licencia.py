@@ -319,9 +319,26 @@ def _vigente(datos, ahora=None):
     return 0 <= ahora - float(datos["ultima_ok"]) < LIC_DIAS_SIN_INTERNET * 86400
 
 
+def _anotar_visto(datos):
+    """(17-dic, auditoría) La hora más nueva vista se guardaba SOLO al verificar con internet: sin red, atrasando el
+    reloj a justo después de la última verificación, la licencia valía para siempre. Ahora cada uso la anota (como mucho
+    cada 10 min): atrasar el reloj por debajo de la última vez que se usó deja de valer (_vigente)."""
+    try:
+        if datos and time.time() - float(datos.get("visto") or 0.0) > 600:
+            _guardar(datos)
+    except Exception:
+        pass
+
+
 def vigente():
     """True si el programa puede trabajar ahora en esta computadora (sin red: lo guardado)."""
-    return saltar() or _vigente(local())
+    if saltar():
+        return True
+    datos = local()
+    if not _vigente(datos):
+        return False
+    _anotar_visto(datos)
+    return True
 
 
 def toca_revalidar(horas=None):
@@ -342,6 +359,7 @@ def exigir():
 # ---------------------------------------------------------------- activar / comprobar / desactivar
 def _sin_conexion(datos, exc):
     if _vigente(datos):
+        _anotar_visto(datos)
         return Resultado(True, "sin_conexion_ok", "Sin conexión: la licencia se verificará al conectarte.", datos)
     return Resultado(False, "sin_conexion", "%s Conéctate a internet para verificar tu licencia." % exc, datos)
 
