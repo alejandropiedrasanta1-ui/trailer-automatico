@@ -5413,8 +5413,8 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
 def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
     """(17-dic, mejora 2350; la persona: «si hay tomas con dron, después de armar los videos haz un video de las tomas
     con dron de 30 segundos o 1 minuto con las mejores tomas y ponle música») Con los videos ya armados, el VIDEO DRON
-    (armado/video_dron.py): una línea más del evento con lo mejor del dron al golpe de una épica del estilo, de 1 min
-    (90 s o más de dron que se ve bien) o 30 s (36 s o más), y su render en cola. Sin dron (o con muy poco), nada.
+    (armado/video_dron.py): una línea más del evento con lo mejor del dron sobre una épica del estilo, de 15 a 30 s, cada
+    toma de dron una sola vez y seguida (su mejor tramo), y su render en cola. Sin dron (o con muy poco), nada.
     Devuelve [su etiqueta] o []. hecha: la etiqueta si ya se armó antes de un corte (no se rehace)."""
     if not evento:
         return []
@@ -5437,19 +5437,20 @@ def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
     _esperar_plan(log)
     plan = armar_ref.planificador(analisis, tipo_evento)
     drones = [v for v in plan.vids if v.get("tipo") == "dron"]
-    util = video_dron.util_s(plan, drones)
-    dur = video_dron.duracion(util)
+    # (la persona, al ver la prueba: «de 15 a 30 segundos y no tomas cortadas de la misma toma, se ve mal») cada toma
+    # UNA vez y seguida (video_dron.repartir); dura lo que sumen, de 15 a 30 s
+    dur, reparto = video_dron.repartir(plan, drones, log)
     if not dur:
-        log("Video de dron: de %d toma%s de dron solo %.0f s se ven bien (hacen falta %.0f para uno de 30 s): no sale." % (
-            len(drones), "" if len(drones) == 1 else "s", util, video_dron.MEDIO_MINUTO_DESDE_S))
+        log("Video de dron: %s: no sale." % reparto)
         return []
     info = video_dron.preparar(tipo_evento, dur, log)
     if not info:
         return []
+    video_dron.cortes(info, reparto, log)
     # la ventana agrega su fila al leer «se arma tambien el VIDEO DRON» (trailer_xv._versiones_vista)
-    log("Hay %.0f s de dron que se ven bien: se arma tambien el VIDEO DRON de %s con lo mejor, al golpe de «%s»." % (
-        util, "1 min" if float(info.get("dur") or 0) >= 45 else "%.0f s" % float(info.get("dur") or 0),
-        os.path.splitext(info.get("cancion") or "")[0]))
+    log("Hay %d toma%s de dron que se ve%s bien: se arma tambien el VIDEO DRON de %.0f s, cada toma una vez y seguida, "
+        "con «%s»." % (len(reparto), "" if len(reparto) == 1 else "s", "" if len(reparto) == 1 else "n",
+                       float(info.get("dur") or 0), os.path.splitext(info.get("cancion") or "")[0]))
     usar_proyecto_evento(evento)
     with CANDADO:
         r = conectar_resolve(log)

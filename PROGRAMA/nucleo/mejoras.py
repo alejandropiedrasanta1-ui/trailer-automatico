@@ -724,8 +724,8 @@ registrar(2346, "Las plantillas automáticas se preparan en su propio proceso", 
           "al abrir (la primera vez tras actualizar).")
 registrar(2350, "Video de las tomas con dron", True,
           "Si el evento tiene tomas de dron que se ven bien, al terminar los videos se arma uno más, «VIDEO DRON», "
-          "solo con lo mejor del dron (sin despegue ni aterrizaje, paneos parejos, lo más bonito), al golpe de la "
-          "canción épica del estilo de música: de 1 min si hay 90 s o más de dron bueno, si no de 30 s. Sale con los "
+          "solo con lo mejor del dron (sin despegue ni aterrizaje, paneos parejos, lo más bonito) sobre la canción "
+          "épica del estilo de música: de 15 a 30 s, cada toma una sola vez y seguida (sin trozos de la misma toma). Sale con los "
           "demás en VIDEO TERMINADO y con su .drp para editarlo.")
 registrar(2345, "La revisión del video terminado, en palabras", True,
           "Las pastillas de lo que se revisó al terminar cada video dicen qué video y qué salió («1 min · la IA vio "

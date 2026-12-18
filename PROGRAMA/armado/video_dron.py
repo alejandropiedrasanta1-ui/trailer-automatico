@@ -1,47 +1,42 @@
 # -*- coding: utf-8 -*-
 """video_dron.py - (17-dic, mejora 2350; la persona: «si hay tomas con dron, después de armar los videos haz un video de
-las tomas con dron de 30 segundos o 1 minuto con las mejores tomas y ponle música»)
+las tomas con dron de 30 segundos o 1 minuto con las mejores tomas y ponle música»; y después, viendo la prueba: «el
+video de dron debe ser de 15 a 30 segundos y no tomas cortadas de la misma toma, se ve mal»)
 
 El VIDEO DRON: al terminar de armar los videos del evento, si hay tomas de dron buenas, una línea más en el proyecto del
-evento («<evento> - VIDEO DRON», horizontal) solo con lo mejor del dron, al golpe de una canción épica del estilo de
-música elegido, y su render con los demás («VIDEO DRON <nombre>.mp4» en VIDEO TERMINADO, su .drp para editarlo).
+evento («<evento> - VIDEO DRON», horizontal) solo con lo mejor del dron, sobre una canción épica del estilo de música
+elegido, y su render con los demás («VIDEO DRON <nombre>.mp4» en VIDEO TERMINADO, su .drp para editarlo).
 
 Cómo se arma (lo arma armar_ref.armar como una plantilla automática más; elegir_tomas, con info «solo» = «dron», pide
 las tomas a elegir()):
-  - cuánto dron bueno hay: lo útil de cada toma según el planificador de los tráilers (Planificador.utiles: sin el
-    despegue ni el aterrizaje, sin lo desenfocado, movido o quemado). Con UN_MINUTO_DESDE_S o más, 1 min; con
-    MEDIO_MINUTO_DESDE_S o más, 30 s; con menos no sale (se dice por qué).
-  - la música: la épica del estilo (musica_propia.catalogo: «04 EPICA…», con lo que la persona agregó o quitó); para
-    1 min, si hay una «CORTA» de ~1 min, entera (acaba sola); si no, un trozo que empieza en un compás para que la
-    subida caiga hacia el 40 % del video, con fundido de FUNDIDO_S al final. Se hace una vez (DATOS/video_dron).
-  - los cortes: al golpe de esa música (automaticas.planos_al_golpe, por frases de 4 compases), algo más largos que los
-    de un tráiler (CORTE: lo aéreo luce lento).
-  - cada plano: el tramo de dron que más vale para su largo (Planificador.puntaje: belleza, paneo parejo, sin arrancar
-    ni parar dentro del plano), cerca de su sitio en la historia del día (los primeros planos, lo primero que se grabó;
-    los últimos, lo último), sin repetir un tramo (SEPARA_S entre dos de la misma toma) y alternando tomas.
+  - CADA TOMA DE DRON SALE UNA SOLA VEZ Y SEGUIDA: un plano de su mejor tramo continuo que se ve bien (Planificador.utiles:
+    sin despegue ni aterrizaje, sin lo desenfocado, movido o quemado; Planificador.puntaje: belleza, paneo parejo), de
+    PLANO_MIN_S a PLANO_MAX_S. Nunca dos trozos de la misma toma (se ve mal). Las tomas, en el orden del día.
+  - dura lo que sumen esos planos, entre DUR_MIN_S y DUR_MAX_S (con más tomas buenas de las que caben, las mejores; con
+    menos de DUR_MIN_S de dron seguido que se vea bien, no sale y se dice por qué).
+  - la música: la épica del estilo (musica_propia.catalogo: «04 EPICA…», con lo que la persona agregó o quitó), un trozo
+    que empieza en un compás para que la subida caiga hacia el 40 % del video, con fundido de FUNDIDO_S al final (la
+    imagen se funde a negro con ella). Se hace una vez por canción y largo (DATOS/video_dron).
+  - el paso de una toma a otra: en un compás de esa música (si no, en un golpe), con un fundido corto (FUNDE_S).
 """
 import json
-import math
 import os
 import subprocess
 
 import rutas
 
 NOMBRE = "VIDEO DRON"
-UN_MINUTO_DESDE_S = 90.0         # segundos de dron bueno para el de 1 min (con 60 s justos se repetiría lo mismo)
-MEDIO_MINUTO_DESDE_S = 36.0      # ... y para el de 30 s; con menos no sale
+DUR_MIN_S, DUR_MAX_S = 15.0, 30.0     # (la persona: «de 15 a 30 segundos»)
+PLANO_MIN_S = 5.0                # una toma entra si tiene al menos esto SEGUIDO que se ve bien
+PLANO_MAX_S = 12.0               # y sale como mucho esto (un plano seguido, sin cortes dentro)
+FUNDE_S = 0.6                    # de una toma a la siguiente, un fundido corto
+CORTE_HOLGURA_S = 1.6            # el paso de toma se corre como mucho esto para caer en un compás (o en un golpe)
 FUNDIDO_S = 2.0                  # la canción se apaga al final (la imagen se funde a negro con ella)
 ENTRA_S = 0.25                   # la canción cortada a medias entra con este fundido (sin chasquido)
-CORTE = ((3.4, 6.0), (2.4, 4.8))  # largo de los planos (s) antes y después de la subida
 SUBIDA_EN = 0.4                  # la subida de la canción, hacia esta parte del video
-CORTA_HOLGURA_S = 12.0           # una «EPICA CORTA» sirve entera si dura el video ± esto
-SEPARA_S = 1.5                   # entre dos tramos de la misma toma, al menos esto
-HISTORIA_ANCHO = 0.3             # qué tanto se aparta un plano de su sitio en la historia del día (gaussiana)
-MISMA_SEGUIDA = 0.85             # el mismo dron que el plano de antes vale esto
-USO_TOMA = 0.92                  # cada vez que ya salió esa toma, esto
-ATRAS = 0.7                      # un tramo ANTES de lo ya usado de esa toma (volver atrás en el vuelo), esto
+CORTA_HOLGURA_S = 6.0            # una «EPICA CORTA» sirve entera si dura el video ± esto
 PASO_S = 0.5
-VERSION = 1                      # al subirlo se rehace la música y los cortes
+VERSION = 2                      # al subirlo se rehace la música (2: de 15 a 30 s, una toma = un plano)
 
 
 def _mejora(n):
@@ -73,17 +68,125 @@ def tomas(items):
 
 
 def util_s(plan, drones):
-    """Segundos de dron que se ven bien (Planificador.utiles)."""
+    """Segundos de dron que se ven bien (Planificador.utiles), para el registro."""
     return sum(b - a for v in drones for a, b in plan.utiles(v))
 
 
-def duracion(util):
-    """60, 30 o None según cuánto dron bueno hay."""
-    if util >= UN_MINUTO_DESDE_S:
-        return 60.0
-    if util >= MEDIO_MINUTO_DESDE_S:
-        return 30.0
-    return None
+# ------------------------------------------------------------------------------------------------- las tomas
+def mejor_tramo(plan, v, largo):
+    """(puntaje, segundo) del mejor tramo SEGUIDO de «largo» s de la toma que se ve bien, o (None, None)."""
+    mejor = (None, None)
+    for a, b in plan.utiles(v):
+        x = a
+        while x + largo <= b + 1e-6:
+            sc = plan.puntaje(v, x, largo)
+            if mejor[0] is None or sc > mejor[0]:
+                mejor = (sc, x)
+            x += PASO_S
+    return mejor
+
+
+def repartir(plan, drones, log=print):
+    """(dur, [(toma, largo, seguido)]) en el orden del día: cada toma una vez, con su tramo seguido más largo (hasta
+    PLANO_MAX_S); las mejores si no caben todas en DUR_MAX_S. (None, motivo) si no llega a DUR_MIN_S."""
+    cands = []
+    for v in drones:
+        seguido = max([b - a for a, b in plan.utiles(v)] or [0.0])
+        if seguido < PLANO_MIN_S:
+            continue
+        largo = min(seguido, PLANO_MAX_S)
+        sc, _x = mejor_tramo(plan, v, largo)
+        if sc is not None:
+            cands.append([sc, v, largo, seguido])
+    cands.sort(key=lambda c: -c[0])
+    cands = cands[:int(DUR_MAX_S // PLANO_MIN_S)]
+    while cands:
+        total = sum(c[2] for c in cands)
+        if total <= DUR_MAX_S + 1e-6:
+            break
+        k = DUR_MAX_S / total                       # no caben: todas un poco más cortas...
+        if min(c[2] for c in cands) * k >= PLANO_MIN_S or len(cands) == 1:
+            for c in cands:
+                c[2] *= k
+            break
+        cands.pop()                                 # ...y si alguna queda corta, fuera la que menos vale
+    total = sum(c[2] for c in cands)
+    for c in cands:                                 # (una sola toma, o pocas) se alargan con lo que tienen seguido
+        if total >= DUR_MIN_S:                      # hasta llegar a DUR_MIN_S
+            break
+        mas = min(c[3] - c[2], DUR_MIN_S - total)
+        c[2] += mas
+        total += mas
+    if total < DUR_MIN_S - 1e-6:
+        return None, ("de %d toma%s de dron solo %.0f s se ven bien seguidos (tramos de %.0f s o más; hacen falta %.0f)"
+                      % (len(drones), "" if len(drones) == 1 else "s", total, PLANO_MIN_S, DUR_MIN_S))
+    cands.sort(key=lambda c: (c[1].get("hora") or "", c[1].get("ruta") or ""))
+    return float(int(min(total, DUR_MAX_S) + 1e-6)), [(c[1], c[2], c[3]) for c in cands]   # en segundos enteros, hacia abajo
+
+
+def cortes(info, reparto, log=print):
+    """Los planos de info (uno por toma, en su orden) con el paso de una toma a otra en un compás de la música (o un
+    golpe) cerca de donde le toca por su largo; cada plano entre PLANO_MIN_S y lo que esa toma tiene seguido. Deja
+    info["planos"] e info["dron_tomas"] (la ruta de la toma de cada plano)."""
+    dur = float(info["dur"])
+    reparto = list(reparto)
+    while len(reparto) > 1 and len(reparto) * (PLANO_MIN_S - 0.5) > dur:   # la canción quedó más corta: menos tomas
+        reparto.remove(min(reparto, key=lambda r: r[1]))
+    largos = [l for _v, l, _s in reparto]
+    total = sum(largos) or 1.0
+    ritmo = info.get("ritmo") or {}
+    compases = sorted(float(c) for c in ritmo.get("compases") or [])
+    golpes = sorted(float(g) for g in ritmo.get("golpes") or [])
+    marcas, acum, previo = [0.0], 0.0, 0.0
+    for k in range(len(reparto) - 1):
+        acum += largos[k]
+        quiero = dur * acum / total
+        _v, _l, seguido = reparto[k]
+        lo = max(previo + PLANO_MIN_S - 0.5, dur - sum(x[2] for x in reparto[k + 1:]))   # lo que queda cabe
+        hi = min(previo + seguido, dur - (len(reparto) - k - 1) * (PLANO_MIN_S - 0.5))
+        elegido = None
+        for lista in (compases, golpes):
+            buenos = [c for c in lista if lo <= c <= hi and abs(c - quiero) <= CORTE_HOLGURA_S]
+            if buenos:
+                elegido = min(buenos, key=lambda c: abs(c - quiero))
+                break
+        if elegido is None:
+            elegido = max(lo, min(hi, quiero))
+        marcas.append(round(elegido, 3))
+        previo = elegido
+    marcas.append(dur)
+    planos = []
+    for k in range(len(reparto)):
+        a, b = marcas[k], marcas[k + 1]
+        p = {"ini": a, "fin": b, "dur": round(b - a, 3), "entra": "inicio" if k == 0 else "fundido"}
+        if k:
+            p["trans"] = FUNDE_S
+        planos.append(p)
+    info["planos"] = planos
+    info["dron_tomas"] = [v["ruta"] for v, _l, _s in reparto]
+    log("  video de dron: %d toma%s, una vez cada una y seguida: %s." % (
+        len(planos), "" if len(planos) == 1 else "s", ", ".join("%.1f s" % p["dur"] for p in planos)))
+    return planos
+
+
+def elegir(plan, info, log=print):
+    """[(item, ini, dur)] una por plano de info["planos"]: de SU toma (info["dron_tomas"]), su mejor tramo seguido de
+    ese largo. RuntimeError si una toma ya no tiene un tramo así."""
+    por_ruta = {v["ruta"]: v for v in getattr(plan, "vids", []) if v.get("tipo") == "dron"}
+    elegidas = []
+    for p, ruta in zip(info.get("planos") or [], info.get("dron_tomas") or []):
+        v = por_ruta.get(ruta)
+        l = float(p["dur"])
+        _sc, x = mejor_tramo(plan, v, l) if v is not None else (None, None)
+        if x is None:
+            raise RuntimeError("la toma de dron «%s» ya no tiene %.1f s seguidos que se vean bien" % (
+                os.path.basename(ruta or ""), l))
+        elegidas.append((v, x, l))
+    if len(elegidas) != len(info.get("planos") or []):
+        raise RuntimeError("faltan tomas para los planos del video de dron")
+    log("  video de dron: %s." % " · ".join("%s %.1f-%.1f s" % (
+        (v.get("nombre_original") or os.path.basename(v["ruta"]))[:24], x, x + l) for v, x, l in elegidas))
+    return elegidas
 
 
 # ------------------------------------------------------------------------------------------------- la música
@@ -97,7 +200,8 @@ def _durar(ruta):
 
 
 def cancion(tipo_evento, dur):
-    """(ruta, largo) de la épica del estilo para este video: para 1 min, una «CORTA» de su largo si la hay."""
+    """(ruta, largo) de la épica del estilo para este video: una «CORTA» de su largo si la hay; si no, la primera que
+    alcance."""
     import musica_propia
     epicas = list((musica_propia.catalogo(tipo_evento) or {}).get("epica") or [])
     if not epicas:
@@ -107,13 +211,14 @@ def cancion(tipo_evento, dur):
         except Exception:
             epicas = []
     con_largo = [(r, _durar(r)) for r in sorted(epicas, key=lambda r: os.path.basename(r).upper())]
-    con_largo = [(r, l) for r, l in con_largo if l >= min(dur, 20.0)]
+    con_largo = [(r, l) for r, l in con_largo if l >= min(dur, 10.0)]
     if not con_largo:
         return None, 0.0
     cortas = [(r, l) for r, l in con_largo if "CORTA" in os.path.basename(r).upper() and abs(l - dur) <= CORTA_HOLGURA_S]
     if cortas:
         return cortas[0]
-    largas = [(r, l) for r, l in con_largo if l >= dur] or con_largo
+    largas = [(r, l) for r, l in con_largo if l >= dur and "CORTA" not in os.path.basename(r).upper()] or \
+        [(r, l) for r, l in con_largo if l >= dur] or con_largo
     return largas[0]
 
 
@@ -152,8 +257,8 @@ def _hacer_musica(ruta, desde, dur, salida, log=print):
 
 
 def preparar(tipo_evento, dur, log=print):
-    """La info (como la de una plantilla automática) del VIDEO DRON de «dur» s: su música y sus cortes al golpe. Se
-    rehace solo si cambia la canción, el largo o VERSION. None si no hay canción épica."""
+    """La info (como la de una plantilla automática, sin planos: los pone cortes()) del VIDEO DRON de «dur» s: su música
+    y su ritmo. Se rehace solo si cambia la canción, el largo o VERSION. None si no hay canción épica."""
     import automaticas
     ruta, largo = cancion(tipo_evento, dur)
     if not ruta:
@@ -173,107 +278,20 @@ def preparar(tipo_evento, dur, log=print):
     except (OSError, ValueError):
         pass
     desde = _desde(ruta, largo, dur)
-    dur = min(dur, max(10.0, largo - desde))      # una épica más corta que el video: dura lo que ella
+    dur = min(dur, max(DUR_MIN_S, largo - desde))     # una épica más corta que el video: dura lo que ella
     if not _hacer_musica(ruta, desde, dur, musica, log):
         return None
     golpes, compases, subida = automaticas._ritmo(musica, dur)
-    try:
-        fuerza = automaticas.acentos(musica, golpes) if golpes else []
-    except Exception:
-        fuerza = []
-    planos = automaticas.planos_al_golpe(golpes, compases, subida, dur, CORTE, 0, semilla=sum(map(ord, NOMBRE)),
-                                         acentos_=fuerza)
-    info = automaticas._info_base(NOMBRE, False, dur, planos, None, clave)
+    info = automaticas._info_base(NOMBRE, False, dur, [], None, clave)
     info.update({"solo": "dron", "clave": clave, "seccion": "dron", "cancion": os.path.basename(ruta),
                  "cancion_desde": round(desde, 2), "musica_hasta_de": os.path.getsize(musica),
                  "ritmo": {"golpes": [round(g, 3) for g in golpes], "compases": [round(x, 3) for x in compases],
-                           "subida": subida, "acentos": fuerza}})
+                           "subida": subida}})
     tmp = os.path.join(c, "info.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(info, f, ensure_ascii=False, indent=1)
     os.replace(tmp, os.path.join(c, "info.json"))
     info["carpeta"] = c
-    log("Video de dron: «%s» desde %d:%02d, %.0f s, %d planos al golpe." % (
-        os.path.splitext(os.path.basename(ruta))[0], int(desde) // 60, int(desde) % 60, dur, len(planos)))
+    log("Video de dron: «%s» desde %d:%02d, %.0f s." % (
+        os.path.splitext(os.path.basename(ruta))[0], int(desde) // 60, int(desde) % 60, dur))
     return info
-
-
-# ------------------------------------------------------------------------------------------------- las tomas
-def _restar(intervalos, quitar):
-    out = []
-    for a, b in intervalos:
-        partes = [(a, b)]
-        for qa, qb in quitar:
-            nuevas = []
-            for x, y in partes:
-                if qb <= x or qa >= y:
-                    nuevas.append((x, y))
-                    continue
-                if qa > x:
-                    nuevas.append((x, qa))
-                if qb < y:
-                    nuevas.append((qb, y))
-            partes = nuevas
-        out += [(x, y) for x, y in partes if y - x > 1e-6]
-    return out
-
-
-def elegir(plan, info, log=print):
-    """[(item, ini, dur)] una por plano de info["planos"]: lo mejor del dron para su largo, cerca de su sitio en la
-    historia del día, sin repetir un tramo y alternando tomas. RuntimeError si un plano se queda sin tramo."""
-    drones = sorted([v for v in getattr(plan, "vids", []) if v.get("tipo") == "dron"],
-                    key=lambda v: (v.get("hora") or "", v.get("ruta") or ""))
-    utiles = {v["ruta"]: plan.utiles(v) for v in drones}
-    total = sum(b - a for v in drones for a, b in utiles[v["ruta"]])
-    if total <= 0:
-        raise RuntimeError("no hay tomas de dron que se vean bien")
-    # dónde cae cada segundo útil en la historia (0 = lo primero que voló el dron, 1 = lo último)
-    antes, inicio = 0.0, {}
-    for v in drones:
-        inicio[v["ruta"]] = []
-        for a, b in utiles[v["ruta"]]:
-            inicio[v["ruta"]].append((a, b, antes))
-            antes += b - a
-
-    def posicion(v, x):
-        for a, b, ac in inicio[v["ruta"]]:
-            if a - 1e-6 <= x <= b + 1e-6:
-                return (ac + x - a) / total
-        return 0.5
-
-    planos = list(info.get("planos") or [])
-    largo_total = sum(float(p["dur"]) for p in planos) or 1.0
-    usados = {v["ruta"]: [] for v in drones}
-    elegidas, t0, previo = [], 0.0, None
-    for p in planos:
-        l = float(p["dur"])
-        sitio = (t0 + l / 2.0) / largo_total
-        mejor = None
-        for v in drones:
-            ya = usados[v["ruta"]]
-            libres = _restar(utiles[v["ruta"]], [(a - SEPARA_S, b + SEPARA_S) for a, b in ya])
-            hasta_ya = max([b for _a, b in ya] or [0.0])
-            for a, b in libres:
-                x = a
-                while x + l <= b + 1e-6:
-                    sc = plan.puntaje(v, x, l) * math.exp(-((posicion(v, x + l / 2.0) - sitio) / HISTORIA_ANCHO) ** 2)
-                    sc *= USO_TOMA ** len(ya)
-                    if v is previo:
-                        sc *= MISMA_SEGUIDA
-                    if ya and x < hasta_ya:
-                        sc *= ATRAS
-                    if mejor is None or sc > mejor[0]:
-                        mejor = (sc, v, x)
-                    x += PASO_S
-        if mejor is None:
-            raise RuntimeError("el dron no alcanza para %d planos (se quedó sin tramo en el %d)" % (
-                len(planos), len(elegidas) + 1))
-        _sc, v, x = mejor
-        usados[v["ruta"]].append((x, x + l))
-        elegidas.append((v, x, l))
-        previo = v
-        t0 += l
-    log("  video de dron: %d planos de %d toma%s de dron (%.0f s buenos de %.0f s grabados)." % (
-        len(elegidas), len({e[0]["ruta"] for e in elegidas}), "" if len(drones) == 1 else "s", total,
-        sum(float(v.get("dur") or 0) for v in drones)))
-    return elegidas
