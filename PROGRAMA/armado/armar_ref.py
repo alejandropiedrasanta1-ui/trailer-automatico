@@ -316,6 +316,8 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
         _intro_corta(info, log)                      # (mejora 2366) la intro de fotos a un golpe por foto
     if fotos_intro_v and not _intro_en_vertical(info, log):
         fotos_intro_v = []                           # (mejora 2365) sin sitio para la intro: como siempre
+    if vertical and info.get("automatico"):
+        _ritmo_variado(info, log)                    # (mejora 2368) sin metralleta pareja
     huecos = list(info["planos"])
     zonas = [m for m in ("MAQUILLAJE", "IGLESIA", "FIESTA") if plan.capacidad_f(m, (1.0, 3.0)) > 0]
     if not zonas:
@@ -5580,6 +5582,64 @@ def _intro_corta(info, log=print):
     log("Plantilla «%s»: intro de %d fotos en %.1f s (antes %.1f) y %d plano%s de video al compás hasta el %.1f s "
         "(mejora 2366)." % (info.get("nombre") or "", k, nuevo_fin, fin, len(videos), "" if len(videos) == 1 else "s", fin))
     return True
+
+
+RACHA_PAREJA = 3                 # (mejora 2368) planos seguidos del mismo largo desde los que se reparten en un ciclo
+CICLO_SUAVE = (2, 1, 1, 3, 1, 2)                     # en compases
+CICLO_FUERTE = (1, 0.5, 0.5, 2, 1, 1, 0.5, 0.5, 3)
+PULSO_RAFAGA = 4.0               # (= automaticas.PULSO_MIN) desde este pulso la canción marca el golpe: ráfagas
+PAREJO_S = 0.15                  # «el mismo largo»: a menos de esto
+
+
+def _ritmo_variado(info, log=print):
+    """(18-dic, mejora 2368; la persona: «que llame la atención, que retenga a la gente»; MEDIDO: en AUTOMATICO 1 19 de
+    26 planos duraban 1,9 s, una metralleta pareja —variedad 0,35—) En una vertical automática, cada racha de
+    RACHA_PAREJA o más planos del mismo largo (un compás) se reparte en un CICLO de largos (en compases): suave
+    (pulso < PULSO_RAFAGA) 2-1-1-3-1-2, respiros largos; fuerte, 1-½-½-2-1-1-½-½-3, ráfagas en el golpe. Los cortes caen
+    en el compás (o su mitad) y el largo de la racha no cambia. Ni el primero (el título), ni el último (el final), ni
+    los de la intro. Cambia info (una vez). Devuelve cuántas rachas cambió."""
+    if not _mejora_n(2368) or info.get("ritmo_variado"):
+        return 0
+    pl = list(info.get("planos") or [])
+    if len(pl) < 6:
+        return 0
+    fuerte = float((info.get("ritmo") or {}).get("pulso") or 0.0) >= PULSO_RAFAGA
+    ciclo = CICLO_FUERTE if fuerte else CICLO_SUAVE
+    out, k, rachas = [], 0, 0
+    while k < len(pl):
+        j = k
+        while j + 1 < len(pl) and abs(float(pl[j + 1]["dur"]) - float(pl[k]["dur"])) < PAREJO_S:
+            j += 1
+        a0, a1 = k, j
+        if a0 == 0:
+            a0 = 1                                   # el título, como estaba
+        if a1 == len(pl) - 1:
+            a1 -= 1                                  # el final, como estaba
+        racha = pl[a0:a1 + 1]
+        if len(racha) >= RACHA_PAREJA and not any(p.get("foto_intro") or p.get("titulo") for p in racha):
+            out += pl[k:a0]
+            d = float(racha[0]["dur"])
+            t0, t1 = float(racha[0]["ini"]), float(racha[-1]["fin"])
+            t, c, nuevos = t0, rachas, []
+            while t1 - t > 1e-3:
+                u = ciclo[c % len(ciclo)] * d
+                c += 1
+                if t1 - (t + u) < 0.5 * d:          # lo que quedaría al final, junto al último
+                    u = t1 - t
+                nuevos.append(dict(racha[0], ini=round(t, 3), fin=round(t + u, 3), dur=round(u, 3), entra="corte"))
+                t += u
+            out += nuevos
+            out += pl[a1 + 1:j + 1]
+            rachas += 1
+        else:
+            out += pl[k:j + 1]
+        k = j + 1
+    if rachas:
+        info["planos"] = out
+        info["ritmo_variado"] = True
+        log("Plantilla «%s»: %d racha%s de planos del mismo largo con un ciclo de largos %s (mejora 2368)." % (
+            info.get("nombre") or "", rachas, "" if rachas == 1 else "s", "con ráfagas" if fuerte else "con respiros"))
+    return rachas
 
 
 def _intro_composicion(info, fotos_en, derecha, fps, log, texto=None):

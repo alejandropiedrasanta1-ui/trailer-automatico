@@ -893,3 +893,6 @@ registrar(2367, "En vivo, solo lo que se dice (propuesta 2)", False,
           "en los videos de 15 y 30 min y la película, un momento en vivo de una prédica, unos votos o un discurso va "
           "desde un poco antes de la primera palabra hasta un poco después de la última (sin minutos de ceremonia "
           "callada alrededor); se eligen los mejores según el largo del video")
+registrar(2368, "Cortes con más variedad en las verticales (propuesta 2)", False,
+          "en las verticales automáticas, cuando hay 3 o más planos seguidos del mismo largo, dos se juntan en uno del "
+          "doble: respiros entre las ráfagas, los cortes siguen en el compás")
