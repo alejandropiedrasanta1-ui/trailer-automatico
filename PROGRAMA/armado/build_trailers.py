@@ -561,6 +561,29 @@ DINO_MISMO = 0.82
 # lo que junta de más es de verdad el mismo sitio (5 de 5 a ojo: la cabina de fotos, las sillas del jardín, la pista);
 # lo que solo junta DINOv2, 2 de 4 eran tomas distintas
 DINO3_MISMO = DINO_MISMO
+# (17-dic, auditoría) lo YA analizado guarda su huella de DINOv2 (huellas_dino.json): se sigue LEYENDO (el modelo DINOv2
+# ya no se carga ni se baja) con su corte de siempre. MEDIDO en seco con la XV 13-dic (analizada antes): sin esas huellas
+# las Plantillas 4 y 5 repetían una toma 3 veces (antes ≤ 2) y el aviso de repetidas pasó de 1 a 3. Dos huellas solo se
+# comparan si son del MISMO modelo (_HuellaDino)
+DINO2_MISMO = 0.76
+
+
+class _HuellaDino:
+    """(17-dic) La huella de «mismo sitio y ángulo» de un cuadro: la de DINOv3 grande (v3, lo analizado desde la mejora
+    2355) o la guardada de DINOv2 (v2, lo analizado antes). `a @ b` compara las del mismo modelo y lo da en la escala de
+    DINOv3 (el corte DINO_MISMO aquí y en armar_ref sirve igual): v2 corrida en DINO_MISMO - DINO2_MISMO; sin ninguna en
+    común, -1 (no se juntan)."""
+    __slots__ = ("v2", "v3")
+
+    def __init__(self, v2, v3):
+        self.v2, self.v3 = v2, v3
+
+    def __matmul__(self, o):
+        if self.v3 is not None and o.v3 is not None:
+            return float(self.v3 @ o.v3)
+        if self.v2 is not None and o.v2 is not None:
+            return float(self.v2 @ o.v2) + DINO_MISMO - DINO2_MISMO
+        return -1.0
 # lo que puede llevar un plano para que apartar_iguales lo mueva o lo corra (no los en vivo, con voz, el heroe, los
 # bloques de fotos ni lo marcado para otra cosa)
 PIEZA_MOVIBLE = PIEZA_FUNDIBLE | {"variedad", "cobertura", "relleno", "fiesta_ritmo"}
@@ -2538,14 +2561,20 @@ class Planificador:
         """(16-dic, mejora 2304) La huella de DINOv2 de la toma en el segundo t (el cuadro más cercano) o None: solo el
         material analizado con DINOv2 la tiene."""
         if self.__dict__.get("_dino") is None:
-            # (17-dic, la persona: «ya elimina DINOv2 y deja DINOv3») solo las de DINOv3 grande (huellas_dino3.json,
-            # mejora 2355); lo analizado con DINOv2 no se vuelve a mirar y queda solo con CLIP
+            # (17-dic, la persona: «ya elimina DINOv2 y deja DINOv3») las de DINOv3 grande (huellas_dino3.json, mejora
+            # 2355) y, de lo analizado antes, la huella de DINOv2 ya guardada (sin cargar DINOv2): _HuellaDino
             try:
                 import ia_tomas
                 self._dino = ia_tomas.leer_huellas_dino3() if _mejora(2304) and _mejora(2355) else {}
             except Exception:
                 self._dino = {}
-        if not self._dino or not v.get("ruta"):
+            try:
+                import ia_tomas
+                self._dino2 = ia_tomas.leer_huellas_dino() if _mejora(2304) else {}
+            except Exception:
+                self._dino2 = {}
+        d2 = self.__dict__.get("_dino2") or {}
+        if not (self._dino or d2) or not v.get("ruta"):
             return None
         rk = self.__dict__.get("_dino_ruta")
         if rk is None:
@@ -2557,7 +2586,11 @@ class Planificador:
             except OSError:
                 k = None
             rk[v["ruta"]] = k
-        return _cuadro_huella(self._dino.get(k) if k else None, t)
+        if not k:
+            return None
+        h3 = _cuadro_huella(self._dino.get(k), t)
+        h2 = None if h3 is not None else _cuadro_huella(d2.get(k), t)
+        return None if h2 is None and h3 is None else _HuellaDino(h2, h3)
 
     def dino_pieza(self, p):
         """(mejora 2304) La huella de DINOv2 del medio del plano (la foto) o None."""
