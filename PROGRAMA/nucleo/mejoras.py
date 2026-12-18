@@ -856,3 +856,6 @@ registrar(2354, "El ruido ya medido se reconoce aunque el video cambie de nombre
 registrar(2355, "«Mismo sitio y ángulo» con DINOv3 grande en el material nuevo", True,
           "DINOv3 grande (Meta, ViT-L) en lugar de DINOv2 para no poner seguidas dos tomas desde el mismo sitio; lo "
           "analizado antes queda solo con CLIP (no se vuelve a analizar)")
+registrar(2356, "Las acciones con X-CLIP grande, VideoPrism y SigLIP 2 juntos", True,
+          "qué pasa en cada tramo (baile, vals, entrada, discurso…) con la media de X-CLIP grande, VideoPrism LvT "
+          "grande (Google) y SigLIP 2 grande: en 27 tramos del XV 13-dic acierta 20 contra 15 de X-CLIP sola")

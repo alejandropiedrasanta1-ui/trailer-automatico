@@ -59,6 +59,9 @@ HF = {"gemma": ("models--google--gemma-4-E4B-it", ("model.safetensors", "config.
                                                                         "tokenizer.json")),
       "xclip_grande": ("models--microsoft--xclip-large-patch14", ("model.safetensors", "config.json", "tokenizer.json")),
       # (17-dic, mejora 2355) DINOv3 grande: el repo pide la aprobación de Meta; solo si está en DATOS/ia/modelos
+      # (17-dic, mejora 2356) VideoPrism LvT grande (Apache 2.0): el formato de transformers está en refs/pr/2 del repo
+      "videoprism_lvt": ("models--google--videoprism-lvt-large-f8r288", ("model.safetensors", "config.json",
+                                                                         "tokenizer.json")),
       "dinov3_grande": ("models--facebook--dinov3-vitl16-pretrain-lvd1689m", ("model.safetensors", "config.json")),
       "wavlm": ("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")),
       "whisper": ("models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", ("model.bin", "config.json", "tokenizer.json")),

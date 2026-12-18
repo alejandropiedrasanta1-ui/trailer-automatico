@@ -506,6 +506,7 @@ def _arrancar_ya(log=None):
         xg = _xclip_grande()
         dno = None                               # (17-dic) DINOv2 fuera: solo DINOv3 grande (mejora 2355)
         dn3 = _dino3_snapshot()
+        vpr = __import__("ia_propia").modelo("videoprism_lvt") if xg and _activa(2356) else None
         wav = _wavlm_snapshot()
         flo = None
         try:                                     # (mejora 2329) Florence-2 donde la baja el programa (DATOS/ia)
@@ -522,6 +523,8 @@ def _arrancar_ya(log=None):
                              + (["--wavlm", wav] if wav else []) + (["--xclip2", xg] if xg else [])
                              + (["--dino", dno] if dno else []) + (["--florence", flo] if flo else [])
                              + (["--dino3", dn3] if dn3 else [])
+                             # (mejora 2356) las acciones con X-CLIP grande + VideoPrism + SigLIP 2
+                             + (["--videoprism", vpr, "--mezcla_acciones"] if vpr else [])
                              + (["--xclip_sin_base"] if xg and _activa(2331) else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)

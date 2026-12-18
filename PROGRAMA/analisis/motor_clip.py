@@ -160,6 +160,9 @@ def main():
     ap.add_argument("--dino3", default="")            # (17-dic, mejora 2355) DINOv3 grande, junto con DINOv2
     ap.add_argument("--dino", default="")             # (16-dic, mejora 2304) DINOv2: mismo sitio y ángulo
     ap.add_argument("--xclip_sin_base", action="store_true")   # (17-dic, mejora 2331) sin la base, la grande sola
+    # (17-dic, mejora 2356) las acciones con la MEZCLA de X-CLIP grande, VideoPrism LvT grande y SigLIP 2 grande
+    ap.add_argument("--videoprism", default="")
+    ap.add_argument("--mezcla_acciones", action="store_true")
     ap.add_argument("--florence", default="")         # (17-dic, mejora 2329) Florence-2 de DATOS/ia (ia_propia)
     ap.add_argument("--cpu", action="store_true")     # (30-nov) tarjetas de menos de 2,5 GB: CLIP en el procesador
     ap.add_argument("--onnx", default="")              # (3-dic) carpeta de los .onnx (sin NVIDIA: ONNX Runtime)
@@ -192,6 +195,8 @@ def main():
     xg = {"m": None, "ent": None, "textos": None, "falla": False}
     dn = {"m": None, "falla": False}
     dn3 = {"m": None, "falla": False}         # (mejora 2355)
+    vp = {"m": None, "tok": None, "textos": None, "t": None, "falla": False}     # (mejora 2356) VideoPrism
+    sa = {"textos": None, "t": None, "falla": False}                            # (mejora 2356) SigLIP en las acciones
     # (6-dic, la persona: «optimiza los modelos para que no gasten tanto… para laptops»; MEDIDO en el modo liviano: este
     # motor llegaba a 4,1 GB de video en el «detalle» con Florence-2 y X-CLIP cargados a la vez más lo que torch aparta y
     # no devuelve: no cabe en una tarjeta de 4 GB) TRAILER_VRAM_AHORRO=1 (lo pone rendimiento.aplicar con menos de 8 GB
@@ -222,6 +227,10 @@ def main():
             if not snaps and a.xclip_sin_base and a.xclip2 and \
                     os.path.isfile(os.path.join(a.xclip2, "preprocessor_config.json")):
                 snaps, xc["grande"] = [a.xclip2], True
+            # (17-dic, mejora 2356; la persona: «usa los mejores modelos y grandes») con la mezcla, la grande SIEMPRE (la
+            # base fuera aunque esté en la caché)
+            if a.mezcla_acciones and a.xclip2 and os.path.isfile(os.path.join(a.xclip2, "preprocessor_config.json")):
+                snaps, xc["grande"] = [a.xclip2], True
             if not snaps:
                 raise RuntimeError("sin X-CLIP")
             xc["m"] = XCLIPModel.from_pretrained(snaps[0], dtype=tipo).to(disp).eval()
@@ -238,8 +247,65 @@ def main():
             g = None if xc.get("grande") else grande(pv, textos)     # (la grande ya es la que mira)
             if g is not None:
                 pr = (pr + g) / 2
+            if a.mezcla_acciones:                # (mejora 2356) + VideoPrism y SigLIP 2, la media de los que haya
+                ims = [Image.fromarray(c) for c in cuadros]
+                otras = [x for x in (prisma(ims, textos), siglip_acc(ims, textos)) if x is not None]
+                if otras:
+                    pr = (pr + sum(x.to(pr.device) for x in otras)) / (1 + len(otras))
             out.append([round(float(x), 4) for x in pr.cpu()])
         return out
+
+    def prisma(ims, textos):
+        """(17-dic, mejora 2356) Probabilidades de VideoPrism LvT grande (google/videoprism-lvt-large-f8r288, Apache 2.0,
+        2,3 GB; en bfloat16 1,9 GB) para la ventana de 8 cuadros, o None. MEDIDO en 27 ventanas de 4 s del XV 13-dic
+        etiquetadas a ojo (las 14 ACCIONES): X-CLIP grande sola 15/27 (seguras >= 0,45: 13 de 21 bien), VideoPrism 15/27,
+        SigLIP 2 grande cuadro a cuadro 18/27, PE-Core L 17/27, X-CLIP grande de 16 cuadros y la de Kinetics-600 11/27;
+        la MEDIA de X-CLIP grande + VideoPrism + SigLIP 2: 20/27 y seguras 16 de 21 bien. Entrada 8 x 288 sin
+        normalizar (0..1), como su processor_config; el texto tal cual (con «a video of» no mejora)."""
+        if not a.videoprism or vp["falla"] or not os.path.isdir(a.videoprism):
+            return None
+        try:
+            tp = torch.bfloat16 if disp == "cuda" else torch.float32
+            if vp["m"] is None:
+                from transformers import AutoTokenizer, VideoPrismClipModel
+                vp["m"] = VideoPrismClipModel.from_pretrained(a.videoprism, dtype=tp).to(disp).eval()
+                vp["tok"] = AutoTokenizer.from_pretrained(a.videoprism)
+            if vp["textos"] != textos:
+                e = vp["tok"](list(textos), padding="max_length", max_length=64, truncation=True, return_tensors="pt")
+                t = vp["m"].get_text_features(input_ids=e["input_ids"].to(disp), attention_mask=e["attention_mask"].to(disp))
+                vp["t"] = torch.nn.functional.normalize(t.pooler_output.float().reshape(len(textos), -1), dim=-1)
+                vp["textos"] = textos
+            px = np.stack([np.asarray(im.resize((288, 288), Image.BICUBIC), np.float32) / 255.0 for im in ims])
+            v = vp["m"].get_video_features(pixel_values_videos=torch.from_numpy(px.transpose(0, 3, 1, 2)[None]).to(disp, tp))
+            v = torch.nn.functional.normalize(v.pooler_output.float().reshape(1, -1), dim=-1)
+            return (v @ vp["t"].T / 0.01).softmax(dim=-1)[0]
+        except Exception:
+            vp["falla"] = True                  # sin memoria de video o el modelo dañado: sin él, como antes
+            vp["m"] = None
+            vaciar()
+            return None
+
+    def siglip_acc(ims, textos):
+        """(17-dic, mejora 2356) Probabilidades de SigLIP 2 grande (el que ya está cargado para la calidad) con la media
+        de las huellas de los 8 cuadros de la ventana (x 100, como CLIP), o None (sin SigLIP o con ONNX)."""
+        if sig is None or sa["falla"]:
+            return None
+        try:
+            if sa["textos"] != textos:
+                e = sig_proc(text=[t.lower() for t in textos], return_tensors="pt", padding="max_length", max_length=64,
+                             truncation=True)
+                t = sig.get_text_features(**{k: v.to(disp) for k, v in e.items()})
+                t = t.pooler_output if hasattr(t, "pooler_output") else t
+                sa["t"], sa["textos"] = torch.nn.functional.normalize(t.float(), dim=-1), textos
+            e = sig_proc(images=ims, return_tensors="pt")
+            f = sig.get_image_features(**{k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp))
+                                          for k, v in e.items()})
+            f = torch.nn.functional.normalize((f.pooler_output if hasattr(f, "pooler_output") else f).float(), dim=-1)
+            v = torch.nn.functional.normalize(f.mean(0, keepdim=True), dim=-1)
+            return (v @ sa["t"].T * 100.0).softmax(dim=-1)[0]
+        except Exception:
+            sa["falla"] = True
+            return None
 
     def grande(pv, textos):
         """(16-dic, mejora 2303) las probabilidades de X-CLIP grande (microsoft/xclip-large-patch14) para la MISMA

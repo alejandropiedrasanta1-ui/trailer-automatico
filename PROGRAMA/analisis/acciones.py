@@ -25,6 +25,7 @@ CUADROS = 8                     # X-CLIP base mira 8 cuadros por video
 VENTANA_S = 4.0                 # 8 cuadros en 4 s (2 por segundo)
 MAX_VENTANAS = 90               # tomas muy largas: las ventanas se reparten (6 min a 4 s)
 LADO = 224
+LADO_MEZCLA = 288               # (17-dic, mejora 2356) VideoPrism mira a 288 (X-CLIP la achica a 224; SigLIP 2 la agranda)
 ADELANTO = 2                    # (4-dic) videos cuyos cuadros se leen por adelantado mientras la tarjeta mira otro
 ACCIONES = (
     ("vals", "a girl in a ball gown dancing a waltz with a man"),
@@ -52,6 +53,16 @@ DICHO = {"vals": "bailan el vals", "baile": "bailan", "beso": "se besan", "abraz
          "brindis": "brindan", "bendicion": "bendición", "entrada": "entrada por el pasillo", "discurso": "alguien habla",
          "aplausos": "aplauden", "maquillaje": "la maquillan o peinan", "caminar": "caminan", "posar": "posan",
          "nada": "el lugar, sin gente"}
+
+
+def _mezcla():
+    """(17-dic, mejora 2356) ¿Mira la mezcla X-CLIP grande + VideoPrism + SigLIP 2 (ia_tomas le pasa VideoPrism al motor)?"""
+    try:
+        import ia_tomas
+        return bool(ia_tomas._activa(2356) and ia_tomas._xclip_grande() and
+                    __import__("ia_propia").modelo("videoprism_lvt"))
+    except Exception:
+        return False
 
 
 def resumen(top):
@@ -130,8 +141,9 @@ def _ventanas(ruta, dur):
     (3-dic) Antes abría un ffmpeg por ventana (hasta 90 por video, ~15 s solo en arrancar y buscar); ahora las tomas de
     hasta 6 min se leen de UNA pasada, con la tarjeta, y se cortan de 8 en 8. Las más largas siguen saltando."""
     n = max(1, int(dur // VENTANA_S))
-    vf = "fps=%g,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d" % (CUADROS / VENTANA_S, LADO, LADO,
-                                                                                LADO, LADO)
+    lado = LADO_MEZCLA if _mezcla() else LADO
+    vf = "fps=%g,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d" % (CUADROS / VENTANA_S, lado, lado,
+                                                                                lado, lado)
     out = []
     if n <= MAX_VENTANAS:
         todos = _ffmpeg(ruta, [], vf)
@@ -201,7 +213,9 @@ def analizar(pares, log=print, avisar=None):
                     k = max(range(len(pr)), key=lambda i: pr[i])
                     top.append([round(t, 2), ACCIONES[k][0], round(float(pr[k]), 3)])
             d["acciones"] = {"v": VERSION, "paso": VENTANA_S, "top": top}
-            if grande:
+            if _mezcla():
+                d["acciones"]["m"] = "mezcla"                # (mejora 2356) X-CLIP grande + VideoPrism + SigLIP 2
+            elif grande:
                 d["acciones"]["m"] = "base+grande"           # (16-dic, mejora 2303) la media de X-CLIP base y grande
             hechos += 1
             if avisar:                               # (2-dic) la pantalla de trabajo: este video y lo que más pasa
