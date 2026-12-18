@@ -883,19 +883,19 @@ registrar(2363, "Discursos, prédicas y bendiciones en vivo, completos", True,
 registrar(2364, "Horizontal 1 con música de fiesta al final", True,
           "la Horizontal 1 suena con su épica y, hacia el final, cambia a la canción de fiesta del estilo; los huecos "
           "desde ese cambio van con tomas de la fiesta")
-registrar(2365, "Intro de fotos en las verticales (propuesta 2)", False,
+registrar(2365, "Intro de fotos en las verticales (opción)", False,
           "las plantillas verticales automáticas empiezan con 8 fotos del evento al golpe de su canción y la intro de "
           "composición dibujada en 9:16 (ráfaga, glitch, giro, luz o muro); después, solo tomas verticales")
-registrar(2366, "Intro de fotos más corta en las horizontales (propuesta 2)", False,
+registrar(2366, "Intro de fotos más corta en las horizontales", True,
           "en las horizontales automáticas cada foto de la intro dura un golpe (unos 5 s en vez de 11) y el tiempo que "
           "sobra va en planos de video al compás: el video arranca antes")
-registrar(2367, "En vivo, solo lo que se dice (propuesta 2)", False,
+registrar(2367, "En vivo, solo lo que se dice", True,
           "en los videos de 15 y 30 min y la película, un momento en vivo de una prédica, unos votos o un discurso va "
           "desde un poco antes de la primera palabra hasta un poco después de la última (sin minutos de ceremonia "
           "callada alrededor); se eligen los mejores según el largo del video")
 registrar(2368, "Cortes con más variedad en las verticales (propuesta 2)", False,
           "en las verticales automáticas, cuando hay 3 o más planos seguidos del mismo largo, dos se juntan en uno del "
           "doble: respiros entre las ráfagas, los cortes siguen en el compás")
-registrar(2369, "Tomas de apoyo en los discursos largos (propuesta 2)", False,
+registrar(2369, "Tomas de apoyo en los discursos largos", True,
           "en los videos largos, mientras alguien habla largo (prédica, discurso, bendición), una toma de apoyo de ese "
           "momento cada 12 s —caras, la gente, otra cámara— y vuelve a quien habla; la voz sigue entera")

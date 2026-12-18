@@ -52,6 +52,22 @@ def revisar_plan(inf, donde, planos, ritmo, dur, n_tomas=None):
     if not planos:
         inf.error(donde, "sin planos")
         return
+    if ritmo.get("partes"):
+        # (18-dic, mejora 2364) una mezcla (su canción y la fiesta): cada parte con SU ritmo, como au._planear; las
+        # reglas del final solo en la última
+        partes = ritmo["partes"]
+        for k, pa in enumerate(partes):
+            a, b = float(pa["desde"]), min(float(pa["hasta"]), dur)
+            sub = [dict(q, ini=round(float(q["ini"]) - a, 3), fin=round(float(q["fin"]) - a, 3))
+                   for q in planos if a - 1e-3 <= float(q["ini"]) < b - 1e-3]
+            if not sub or abs(float(sub[-1]["fin"]) - (b - a)) > 1e-3:
+                inf.error(donde, "la parte %d de la mezcla no acaba en un corte (%.2f)" % (k + 1, b))
+                continue
+            if k < len(partes) - 1:
+                sub[-1] = dict(sub[-1], final_fiesta=True, dur=max(float(sub[-1]["dur"]), au.FINAL_S[0]))
+            revisar_plan(inf, "%s · parte %d" % (donde, k + 1), sub, pa, b - a,
+                         n_tomas if k == len(partes) - 1 else None)
+        return
     golpes = sorted(float(g) for g in ritmo.get("golpes") or [])
     subida = ritmo.get("subida")
     if abs(planos[0]["ini"]) > 1e-3:
@@ -189,10 +205,9 @@ def plan():
             canciones.setdefault(" · ".join(x for x in clave if x), []).append(nombre)
         revisar_plan(inf, nombre, info.get("planos") or [], r, dur)
         # lo que haría el programa hoy con esa canción (si la plantilla es vieja, así quedará)
-        nuevos = au.planos_al_golpe(r.get("golpes"), r.get("compases"), r.get("subida"), dur,
-                                    au.CORTE_VERTICAL if vertical else au.CORTE_HORIZONTAL,
-                                    sum(1 for p in info.get("planos") or [] if p.get("foto_intro")),
-                                    sum(ord(ch) for ch in nombre), r.get("acentos"))
+        nuevos = au._planear(r, dur, au.CORTE_VERTICAL if vertical else au.CORTE_HORIZONTAL,
+                             sum(1 for p in info.get("planos") or [] if p.get("foto_intro")),
+                             sum(ord(ch) for ch in nombre))
         revisar_plan(inf, nombre + " (hoy)", nuevos, r, dur)
         info2 = dict(info, planos=nuevos, ritmo=r)
         for n in (8, 12, 16, 20, 25, 30, 40):

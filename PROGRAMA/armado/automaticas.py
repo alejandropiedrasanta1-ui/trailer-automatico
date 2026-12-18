@@ -234,7 +234,7 @@ def _cancion_horizontal(tipo_evento, log=_log_nada):
 # (armar_ref) pone la fiesta desde ahí si el evento tiene tomas de fiesta. Con la mejora 2364 apagada, una sola canción
 CRUCE_FIESTA_S = 1.5
 FIESTA_PARTE = (0.25, 0.4)       # la fiesta, entre esta parte del video (de 3 min: 45-72 s)
-FIESTA_H_V = 1                   # al subirlo se rehace la mezcla
+FIESTA_H_V = 2                   # al subirlo se rehace la mezcla (2: los cortes de cada parte con SU ritmo)
 
 
 def _fiesta_horizontal(tipo_evento):
@@ -313,6 +313,12 @@ def _mezcla_con_fiesta(epica, fiesta, dur, carpeta_p, log=_log_nada, nombre=HORI
     log("  «%s»: «%s» hasta el %.1f s y luego «%s» (fiesta) hasta el final." % (
         nombre, os.path.splitext(os.path.basename(epica))[0], cambio, os.path.splitext(os.path.basename(fiesta))[0]))
     return wav, round(cambio, 3)
+
+
+def _partes_mezcla(epica, fiesta, cambio, dur):
+    """Las dos partes de la mezcla: la épica desde su principio hasta el cambio, y la fiesta desde su principio."""
+    return [{"desde": 0.0, "hasta": float(cambio), "ruta": epica, "en": 0.0},
+            {"desde": float(cambio), "hasta": float(dur), "ruta": fiesta, "en": 0.0}]
 
 
 def _poner_fiesta_desde(nombre, cambio):
@@ -832,6 +838,56 @@ def golpes_fuertes(golpes, compases):
     return sorted(out)
 
 
+def _planear(r, dur, corte, intro_fotos=0, semilla=0):
+    """planos_al_golpe con el ritmo guardado r. (18-dic, mejora 2364; MEDIDO en la Horizontal 1 del XV 13-dic: con la
+    épica y la fiesta en una sola canción el análisis no encontraba compases fiables —dos tempos— y cortaba golpe a golpe:
+    61 % de los cortes en un golpe, antes 91 %) con r["partes"] (una mezcla), cada parte con el ritmo de SU canción y
+    las dos juntas; el final de la primera no se funde (sigue la otra)."""
+    partes = r.get("partes")
+    if not partes:
+        return planos_al_golpe(r["golpes"], r.get("compases"), r.get("subida"), dur, corte, intro_fotos,
+                               semilla=semilla, acentos_=r.get("acentos"))
+    out = []
+    for k, pa in enumerate(partes):
+        a, b = float(pa["desde"]), min(float(pa["hasta"]), dur)
+        if b - a < 1.0:
+            continue
+        pl = planos_al_golpe(pa.get("golpes"), pa.get("compases"), pa.get("subida"), b - a, corte,
+                             intro_fotos if k == 0 else 0, semilla=semilla + k, acentos_=pa.get("acentos"))
+        if k < len(partes) - 1 and pl:
+            pl[-1].pop("final_fiesta", None)
+        for q in pl:
+            q.update(ini=round(float(q["ini"]) + a, 3), fin=round(float(q["fin"]) + a, 3))
+            if out:
+                q["entra"] = "corte"
+        out += pl
+    return out
+
+
+def _ritmo_partes(partes, dur):
+    """(mejora 2364) [{desde, hasta, golpes, compases, subida, acentos}] de una mezcla: cada parte medida sobre SU
+    canción (ruta, desde dónde suena en ella), en segundos de la parte. [] si no se pudo."""
+    out = []
+    for pa in partes:
+        a, b = float(pa["desde"]), min(float(pa["hasta"]), dur)
+        try:
+            import musica_ia
+            r = musica_ia.analizar(pa["ruta"], float(pa.get("en") or 0.0), b - a) or {}
+        except Exception:
+            return []
+        gs = [float(g) for g in r.get("golpes") or [] if 0 <= float(g) <= b - a]
+        if len(gs) < 8:
+            return []
+        try:
+            fuerza = acentos(pa["ruta"], [g + float(pa.get("en") or 0.0) for g in gs])
+        except Exception:
+            fuerza = []
+        out.append({"desde": a, "hasta": b, "golpes": [round(g, 3) for g in gs],
+                    "compases": [round(float(c), 3) for c in r.get("compases") or [] if 0 <= float(c) <= b - a],
+                    "subida": r.get("subida"), "acentos": fuerza if len(fuerza) == len(gs) else []})
+    return out
+
+
 def replanear(info, n_tomas):
     """(7-dic, la persona viendo AUTOMATICO 1-3 de la boda del 27-nov: «los cortes son de la misma toma y no están al
     ritmo de la música»; MEDIDO: 31-37 cortes para unas 25 tomas verticales buenas: la misma toma seguía corrida hasta 4
@@ -850,8 +906,7 @@ def replanear(info, n_tomas):
     nuevos = None
     for k in range(1, 60):
         f = 1.0 + ALARGAR_PASO * k
-        nuevos = planos_al_golpe(r["golpes"], r.get("compases"), r.get("subida"), float(info["dur"]),
-                                 tuple((lo * f, hi * f) for lo, hi in corte), n_fotos, semilla, r.get("acentos"))
+        nuevos = _planear(r, float(info["dur"]), tuple((lo * f, hi * f) for lo, hi in corte), n_fotos, semilla)
         if len(nuevos) - n_fotos <= meta:
             break
     return nuevos
@@ -1017,9 +1072,8 @@ def _solo_cortes(nombre, base_de, vertical, intro_fotos, log):
             or len(r.get("acentos") or []) != len(r["golpes"]) or not d.get("dur")):
         return False
     try:
-        planos = planos_al_golpe(r["golpes"], r.get("compases"), r.get("subida"), float(d["dur"]),
-                                 CORTE_VERTICAL if vertical else CORTE_HORIZONTAL, intro_fotos,
-                                 semilla=sum(ord(ch) for ch in nombre), acentos_=r.get("acentos"))
+        planos = _planear(r, float(d["dur"]), CORTE_VERTICAL if vertical else CORTE_HORIZONTAL, intro_fotos,
+                          semilla=sum(ord(ch) for ch in nombre))
     except Exception as ex:
         log("  «%s»: sin rehacer los cortes (%s): se hace entera." % (nombre, ex))
         return False
@@ -1035,7 +1089,8 @@ def _solo_cortes(nombre, base_de, vertical, intro_fotos, log):
     return True
 
 
-def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos=0, pulso_min=0.0, fija=False):
+def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos=0, pulso_min=0.0, fija=False,
+           partes=None):
     """"hecha", "ya" (estaba al día), "flojo" (sus golpes casi no se oyen: pulso < pulso_min; nada se guarda) o None
     (su canción no sirve: no se pudo hacer la música)."""
     c = carpeta(nombre)
@@ -1106,8 +1161,12 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
         except OSError:
             pass
     corte = CORTE_VERTICAL if vertical else CORTE_HORIZONTAL
-    planos = planos_al_golpe(golpes, compases, subida, dur, corte, intro_fotos,
-                             semilla=sum(ord(ch) for ch in nombre), acentos_=fuerza)
+    ritmo_p = _ritmo_partes(partes, dur) if partes else []      # (mejora 2364) la mezcla: cada parte con su ritmo
+    if ritmo_p:
+        planos = _planear({"partes": ritmo_p}, dur, corte, intro_fotos, semilla=sum(ord(ch) for ch in nombre))
+    else:
+        planos = planos_al_golpe(golpes, compases, subida, dur, corte, intro_fotos,
+                                 semilla=sum(ord(ch) for ch in nombre), acentos_=fuerza)
     info = _info_base(nombre, vertical, dur, planos, base, base_de)
     info["musica_hasta_de"] = os.path.getsize(os.path.join(c, MUSICA_NUEVA) if pendiente else musica)
     if fija:
@@ -1119,6 +1178,8 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
     info["ritmo"] = {"golpes": [round(g, 3) for g in golpes], "compases": [round(c, 3) for c in compases],
                      "subida": subida,                  # (7-dic) para replanear con el material de cada evento
                      "acentos": fuerza, "pulso": pul}   # (8-dic) qué tanto se oye cada golpe
+    if ritmo_p:
+        info["ritmo"]["partes"] = ritmo_p
     try:
         if _portada(portada, os.path.join(c, "portada.jpg"), nombre, vertical, log, dur):
             info["portada_v"] = PORTADA_V
@@ -1222,18 +1283,20 @@ def _hacer_fija_h(nombre, log, tipo_evento=None):
         log("Aviso: la canción de «%s» dura %.0f s: muy corta para «%s»." % (b["nombre"], largo, nombre))
         return None
     dur = round(min(largo, DUR_MAX_H), 2)
-    cambio, hasta = None, dur
+    cambio, hasta, partes = None, dur, None
     if _mejora(2364):                            # (18-dic) su canción y, al final, la fiesta (como la Horizontal 1)
         fiesta = _fiesta_horizontal(tipo_evento)
         if fiesta:
+            epica = origen
             mezcla, cambio = _mezcla_con_fiesta(origen, fiesta, dur, os.path.join(carpeta(nombre), "_mezcla"), log,
                                                 nombre=nombre)
             if mezcla:
                 origen, hasta = mezcla, None
+                partes = _partes_mezcla(epica, fiesta, cambio, dur)
             else:
                 cambio = None
     r = _hacer(nombre, False, dur, origen, hasta, b["nombre"], os.path.join(b["carpeta"], "portada.jpg"), log,
-               intro_fotos=INTRO_FOTOS, fija=True)
+               intro_fotos=INTRO_FOTOS, fija=True, partes=partes)
     _poner_fiesta_desde(nombre, cambio)
     return r
 
@@ -1369,19 +1432,21 @@ def preparar(log=print, tipo_evento=None):
             import plantilla_ref
             p2 = next((p for p in plantilla_ref.lista(todas=True) if p.get("seccion") == "trailer"
                        and os.path.isfile(os.path.join(p.get("carpeta") or "", "portada.jpg"))), None)
-            cambio = None
+            cambio, partes = None, None
             if _mejora(2364):                    # (18-dic) la épica y, al final, la fiesta
                 fiesta = _fiesta_horizontal(tipo_evento)
                 if fiesta:
+                    epica = origen
                     mezcla, cambio = _mezcla_con_fiesta(origen, fiesta, DUR_HORIZONTAL,
                                                         os.path.join(carpeta(HORIZONTAL), "_mezcla"), log)
                     if mezcla:
                         origen, hasta = mezcla, None
+                        partes = _partes_mezcla(epica, fiesta, cambio, DUR_HORIZONTAL)
                     else:
                         cambio = None
             hechas += _hacer(HORIZONTAL, False, DUR_HORIZONTAL, origen, hasta, "",
                              os.path.join(p2["carpeta"], "portada.jpg") if p2 else None, log,
-                             intro_fotos=INTRO_FOTOS) == "hecha"
+                             intro_fotos=INTRO_FOTOS, partes=partes) == "hecha"
             _poner_fiesta_desde(HORIZONTAL, cambio)
         else:
             log("Aviso: «%s» sin canción del programa para 3 min." % HORIZONTAL)
