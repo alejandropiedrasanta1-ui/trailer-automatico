@@ -947,7 +947,7 @@ def _recortar_base(pm, tmp, carpeta, lineas, log):
                       and not _es_linea(c, [t.GetName() for t in quedan])]
             for k in range(0, len(sobran), 200):
                 mp.DeleteClips(sobran[k:k + 200])
-            pm.SaveProject()
+            rutas.guardar_proyecto(pm)
             ok = pm.ExportProject(nombre, salida, True)
             pm.CloseProject(p)
             _borrar_proyecto(pm, nombre)
@@ -1151,7 +1151,7 @@ def _por_drt(resolve, evento, lineas, log=print):
         mapa = {}
         log("Aviso: no se pudo leer el orden del media pool (%s): las plantillas quedan sin carpetas." % ex)
     log("Orden del media pool leído: %d clips en %.1f s." % (len(mapa), time.time() - t_mapa))
-    pm.SaveProject()
+    rutas.guardar_proyecto(pm)
     hechos, fallan = [], [l for l in lineas if l not in drts]
     # (8-dic noche, mejora 70) en qué PASO de qué video va: si DaVinci se cae o se traba, el registro lo dice (antes
     # solo «'NoneType' object is not callable (editable.py:1103)», la línea del `finally`)
@@ -1232,7 +1232,7 @@ def _por_drt(resolve, evento, lineas, log=print):
                         pass
                     t_prox = time.time()
                     paso("guardar y exportar el .drp")
-                    pm.SaveProject()
+                    rutas.guardar_proyecto(pm)
                     drp = os.path.join(destino, video + ".drp")
                     if _exportar_drp(pm, nombre, drp):
                         hechos.append(drp)
@@ -1299,7 +1299,7 @@ def _proyecto_por_video(resolve, evento, lineas, log=print):
             return []
     except Exception:
         pass
-    pm.SaveProject()
+    rutas.guardar_proyecto(pm)
     destino = rutas.plantillas_evento(evento)
     os.makedirs(destino, exist_ok=True)
     tmp = os.path.join(tempfile.gettempdir(), "trailer_proyecto_%d.drp" % os.getpid())
@@ -1377,7 +1377,7 @@ def _proyecto_por_video(resolve, evento, lineas, log=print):
                     mp.DeleteClips(sobran[k:k + 200])
                 marca("clips")
                 cache(p, lambda m: None)
-                pm.SaveProject()
+                rutas.guardar_proyecto(pm)
                 marca("guardar")
                 drp = os.path.join(destino, video + ".drp")
                 if _exportar_drp(pm, nombre, drp):

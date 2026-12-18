@@ -99,7 +99,7 @@ def proyecto_con_lineas(resolve, evento, log=print):
     pm = resolve.GetProjectManager()
     actual = pm.GetCurrentProject()
     if actual is not None and not _sin_titulo(actual.GetName()):
-        pm.SaveProject()
+        rutas.guardar_proyecto(pm)
     carpeta = rutas.limpiar_nombre(evento)
     p = cargar_proyecto(pm, evento, carpeta)
     if p is not None and lineas_del_evento(p, evento):
@@ -679,7 +679,7 @@ def _guardar_proyecto(log=print):
             pm = r.GetProjectManager()
             p = pm.GetCurrentProject()
             if p is not None and not _sin_titulo(p.GetName()):
-                pm.SaveProject()
+                rutas.guardar_proyecto(pm)
     except Exception as ex:
         log("Aviso: no se pudo guardar el proyecto de DaVinci (%s)" % ex)
 
@@ -2711,7 +2711,7 @@ def cerrar_davinci_escondido(desde, log=print, esperar=True):
             if p.IsRenderingInProgress():
                 return False
             if not _sin_titulo(p.GetName()):
-                pm.SaveProject()
+                rutas.guardar_proyecto(pm)
         r.Quit()
         _CONEXION["r"] = None
         if not esperar:
@@ -2902,7 +2902,7 @@ def _conectar_resolve(log, quedarse=False):
         if actual is None or actual.GetName() != ev_nombre or rehacer or otra_base:
             log("Abriendo el proyecto %s..." % ev_nombre)
             if actual is not None and not _sin_titulo(actual.GetName()):
-                pm.SaveProject()
+                rutas.guardar_proyecto(pm)
             if BASE_DATOS in bases and otra_base:
                 pm.SetCurrentDatabase({"DbType": "Disk", "DbName": BASE_DATOS})
             if _abrir_proyecto_evento(pm, log) is None:
@@ -2916,7 +2916,7 @@ def _conectar_resolve(log, quedarse=False):
         # Solo se guarda un proyecto con nombre de verdad. Guardar el "Untitled Project" que Resolve abre al
         # arrancar hace salir el cuadro "Crear proyecto" y la API se queda esperando para siempre.
         if actual is not None and not _sin_titulo(actual.GetName()):
-            pm.SaveProject()
+            rutas.guardar_proyecto(pm)
         if BASE_DATOS in bases:
             if not pm.SetCurrentDatabase({"DbType": "Disk", "DbName": BASE_DATOS}):
                 log("AVISO: DaVinci no quiso pasar a la base «%s» (sigue en «%s»)." % (
@@ -3221,7 +3221,7 @@ def davinci_con_ventana(log, cargar=True):
                     carpeta = pm.GetCurrentFolder() or None
                 except Exception:
                     carpeta = None
-                pm.SaveProject()
+                rutas.guardar_proyecto(pm)
         except Exception as ex:
             log("Aviso: no pude guardar el proyecto antes de abrir DaVinci con ventana (%s)." % ex)
         try:
@@ -3336,7 +3336,7 @@ def aplicar_ruido(log, intensidad):
                 n += 1
                 nv = ruido.nivel_para(medida, intensidad)
                 cuenta[nv] = cuenta.get(nv, 0) + 1
-        r.GetProjectManager().SaveProject()
+        rutas.guardar_proyecto(r.GetProjectManager())
         log("Reduccion de ruido %d (%s) aplicada a %d clips en %d timelines: %s." % (
             int(intensidad), ruido.nivel(intensidad), n, n_tl,
             ", ".join("%d %s" % (cuenta[k], ruido.NOMBRES[k]) for k in sorted(cuenta)) or "sin clips"))
@@ -3706,7 +3706,7 @@ def abrir_proyecto_video(resolve, evento, video, log=print, marcar=True):
         raise RuntimeError("DaVinci está renderizando: espera a que termine.")
     carpeta = rutas.limpiar_nombre(evento)
     if actual is not None and not _sin_titulo(actual.GetName()):
-        pm.SaveProject()
+        rutas.guardar_proyecto(pm)
     pm.GotoRootFolder()
     if carpeta not in (pm.GetFolderListInCurrentFolder() or []):
         pm.CreateFolder(carpeta)
@@ -3754,7 +3754,7 @@ def abrir_proyecto_video(resolve, evento, video, log=print, marcar=True):
         except Exception as ex:
             log("Aviso: no se pudieron enlazar los proxies de %s (%s)" % (video, ex))
         if cambio:
-            pm.SaveProject()
+            rutas.guardar_proyecto(pm)
             drp = os.path.join(rutas.plantillas_evento(evento), video + ".drp")
             if os.path.exists(drp):
                 _exportar_drp(pm, p.GetName(), drp)
@@ -3774,7 +3774,7 @@ def abrir_proyecto_video(resolve, evento, video, log=print, marcar=True):
         try:
             import revision_ia
             n = revision_ia.marcar(tl, marcas[1], marcas[0])
-            pm.SaveProject()
+            rutas.guardar_proyecto(pm)
             drp = os.path.join(rutas.plantillas_evento(evento), video + ".drp")
             if os.path.exists(drp):
                 _exportar_drp(pm, p.GetName(), drp)    # el .drp tambien los lleva
@@ -3853,7 +3853,7 @@ def renderizar_videos_editados(log, evento, videos, paso=lambda pct, texto: None
                     log("AVISO: %s no se pudo poner en la cola de render." % video)
                     continue
                 etiqueta = _etiqueta(tl.GetName())
-                resolve.GetProjectManager().SaveProject()
+                rutas.guardar_proyecto(resolve.GetProjectManager())
             base = 45 + int(50.0 * k / max(1, len(videos)))
             res = renderizar.renderizar(log, evento, lambda pct, texto: paso(base + int(pct * 0.5 / len(videos)), texto),
                                         [etiqueta])
@@ -3868,7 +3868,7 @@ def renderizar_videos_editados(log, evento, videos, paso=lambda pct, texto: None
                 if pm.GetCurrentProject().GetName() != _PROYECTO_VIDEO["nombre"]:   # nunca EVENTOS CINEMA entero
                     log("Aviso: DaVinci no quedó en el proyecto de %s: su .drp no se actualiza." % video)
                     continue
-                pm.SaveProject()
+                rutas.guardar_proyecto(pm)
                 if _exportar_drp(pm, pm.GetCurrentProject().GetName(), drp):
                     log("Proyecto editable de %s actualizado." % video)
     finally:
@@ -3942,7 +3942,7 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
                 else:
                     log("AVISO: %s no se pudo poner en la cola de render." % tl.GetName())
             if "untitled" not in (project.GetName() or "").lower():      # guardar «Untitled Project» cuelga la API
-                resolve.GetProjectManager().SaveProject()
+                rutas.guardar_proyecto(resolve.GetProjectManager())
         if not etiquetas:
             raise RuntimeError("DaVinci no aceptó ningún trabajo de render.")
         rutas.revisar_parada()               # (1.6.0) «Cancelar»
@@ -5457,7 +5457,7 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
                     # (2-dic) «Poner captions» en la tarjeta de la plantilla (si no trae los suyos)
                     con_captions=n in (est_.get("captions_plantillas") or []))))
                 try:                             # (1.9.40) guardada en DaVinci y anotada: un corte ya no la pierde
-                    r.GetProjectManager().SaveProject()
+                    rutas.guardar_proyecto(r.GetProjectManager())
                     _anotar_en("plantillas", etiquetas[-1], sub=n)
                 except Exception:
                     pass
@@ -5543,7 +5543,7 @@ def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
                                         con_texto=False, con_destellos=False, con_fundidos=True, con_captions=False)
                 et = rutas.etiqueta_de(linea)
                 try:
-                    r.GetProjectManager().SaveProject()
+                    rutas.guardar_proyecto(r.GetProjectManager())
                     _anotar_en("plantillas", et, sub=video_dron.NOMBRE)
                 except Exception:
                     pass

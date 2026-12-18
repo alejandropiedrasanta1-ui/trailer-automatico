@@ -568,6 +568,13 @@ DINO3_MISMO = DINO_MISMO
 DINO2_MISMO = 0.76
 
 
+
+def _guardar_proyecto(pm):
+    """(17-dic, auditoría; regla: nunca pm.SaveProject() sobre «Untitled Project» —sale «Crear proyecto» y la API se
+    cuelga—) Guarda el proyecto abierto solo si tiene nombre de verdad (como motor._sin_titulo). Hoy el motor siempre
+    abre el del evento antes de armar, pero aquí no se miraba."""
+    return rutas.guardar_proyecto(pm)
+
 class _HuellaDino:
     """(17-dic) La huella de «mismo sitio y ángulo» de un cuadro: la de DINOv3 grande (v3, lo analizado desde la mejora
     2355) o la guardada de DINOv2 (v2, lo analizado antes). `a @ b` compara las del mismo modelo y lo da en la escala de
@@ -14068,7 +14075,7 @@ def main():
     # primer pase ya guarda las lineas como estaban antes de tocar nada
     marca = (project.GetName(), getattr(rutas, "_armado_id", None))
     try:
-        pm.SaveProject()
+        _guardar_proyecto(pm)
         if ya_armado and not (marca[1] and getattr(rutas, "_respaldo_armado", None) == marca):
             dir_r = rutas.RESPALDOS
             os.makedirs(dir_r, exist_ok=True)
@@ -14852,11 +14859,11 @@ def main():
         fase("guardando el proyecto")
         if _motor_c is not None and not DRY_RUN:     # (2-dic) guardada en DaVinci y anotada: un corte ya no la pierde
             try:
-                pm.SaveProject()
+                _guardar_proyecto(pm)
                 _motor_c._anotar_en("versiones", nombre)
             except Exception as ex:
                 aviso("%s: no se pudo anotar como lista (%s)" % (nombre, ex))
-    pm.SaveProject()
+    _guardar_proyecto(pm)
 
 
 def _medidas_pelicula():

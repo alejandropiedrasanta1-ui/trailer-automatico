@@ -398,7 +398,7 @@ def revisar(evento, etiquetas, log=print):
             _hoja(tl, evento, malos, fps, log)
         try:
             if not motor._sin_titulo(p.GetName()):
-                r.GetProjectManager().SaveProject()
+                rutas.guardar_proyecto(r.GetProjectManager())
         except Exception:
             pass
     if getattr(revisar_linea, "sabidos", 0):

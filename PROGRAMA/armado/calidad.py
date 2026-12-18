@@ -363,7 +363,7 @@ def aplicar(evento, etiquetas=None, log=print):
         if cambio:
             try:
                 if not motor._sin_titulo(p.GetName()):
-                    r.GetProjectManager().SaveProject()
+                    rutas.guardar_proyecto(r.GetProjectManager())
             except Exception:
                 pass
     return cambio

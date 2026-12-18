@@ -89,7 +89,7 @@ def _reiniciar_davinci(resolve, project, log=print, espera_s=120):
     salga. Abrirlo de nuevo es de motor.conectar_resolve."""
     try:
         if project is not None and project.GetName() != "Untitled Project":
-            resolve.GetProjectManager().SaveProject()
+            motor.rutas.guardar_proyecto(resolve.GetProjectManager())
     except Exception:
         pass
     try:
@@ -601,7 +601,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                     p.SetCurrentTimeline(tl_j)            # los cambios de clips, solo en la línea activa
                     arreglados += packs.arreglar_titulos(tl_j, log)
             if arreglados and not motor._sin_titulo(p.GetName()):
-                r.GetProjectManager().SaveProject()
+                motor.rutas.guardar_proyecto(r.GetProjectManager())
         except Exception as ex:
             log("Aviso: no se pudieron revisar los títulos antes del render (%s)" % ex)
         tpl = [p.GetTimelineByIndex(i) for i in range(1, p.GetTimelineCount() + 1)

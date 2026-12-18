@@ -195,6 +195,20 @@ def _escritorio():
     return os.path.expanduser("~")
 
 
+def guardar_proyecto(pm):
+    """(17-dic, auditoría; regla: nunca pm.SaveProject() sobre «Untitled Project» —sale «Crear proyecto» y la API de
+    DaVinci se cuelga—) pm.SaveProject() solo si el proyecto abierto tiene nombre de verdad; si no, False sin tocarlo.
+    Todas las llamadas del programa pasan por aquí."""
+    try:
+        p = pm.GetCurrentProject()
+        n = str(p.GetName() if p is not None else "").strip().lower()
+    except Exception:
+        return False
+    if not n or n.startswith(("untitled project", "proyecto sin t", "sin titulo", "sin título")):
+        return False
+    return pm.SaveProject()
+
+
 def leer_config():
     """(17-dic, auditoría) Los ajustes. La ventana y el proceso del armado leen, cambian un ajuste y guardan: si la
     lectura fallaba un instante (el otro lo estaba reemplazando) devolvía {} y lo que se guardaba después dejaba
