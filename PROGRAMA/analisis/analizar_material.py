@@ -5161,15 +5161,31 @@ def _miradas_aparte(cache, lista, log):
     return hilo
 
 
-def _soltar_gemma_si_llena(cache, lista, log):
+def _soltar_gemma_si_llena(cache, lista, log, fotos_f=(), videos_a=()):
     """(4-dic, MEDIDO en la RTX 5070 Ti de 16 GB: Florence-2 se cargaba con Gemma aún en la tarjeta —hasta 15,8 de 16,3
     GB; con 8 preguntas juntas Gemma reserva 1,2 GB más—) Antes de Florence-2 y X-CLIP en una tarjeta chica, Gemma
     se suelta si la memoria de video va llena y ya no hay cuadros que repasar con ella (las personas ya están guardadas).
-    Si algo la pide después (el armado), se carga en ese momento."""
+    Si algo la pide después (el armado), se carga en ese momento.
+    (17-dic, MEDIDO por proceso en un análisis aislado: antes del detalle la tarjeta iba al 78 % —Gemma 12B 9,6 GB— y no
+    se soltaba; luego el motor subía a 7,9 GB con las IA grandes —~5 sin ellas— y Windows le sacaba a Gemma 3,3 GB a la
+    memoria normal) también se suelta si lo que va a cargar el detalle (ia_tomas.vram_detalle_gb) no entra debajo de
+    vision_ia.TARJETA_LLENA, siempre que haya detalle que mirar."""
     try:
         import vision_ia
         m = vision_ia.memoria_video()
-        if not m or not m[1] or m[0] / m[1] <= 0.85:
+        if not m or not m[1]:
+            return
+        falta = 0.0
+        try:
+            import florence
+            import acciones
+            import ia_tomas
+            if (florence.disponible() and any(florence.falta(d) for d, _r in fotos_f)) or \
+                    (acciones.disponible() and any(acciones.falta(d) for d, _r in videos_a)):
+                falta = ia_tomas.vram_detalle_gb()
+        except Exception:
+            falta = 0.0
+        if m[0] / m[1] <= 0.85 and (m[0] + falta) / m[1] <= vision_ia.TARJETA_LLENA:
             return
         if _saltados_por_mirar(cache, lista, vision_ia):
             return
@@ -6256,7 +6272,7 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         ver_tomas.join()
     if not a_la_vez:                            # tarjeta chica: después de Gemma, como antes
         if ver_caras is None or (not ver_caras["hilo"].is_alive() and ver_caras.get("guardadas")):
-            _soltar_gemma_si_llena(cache, lista, log)          # (con las personas ya guardadas)
+            _soltar_gemma_si_llena(cache, lista, log, fotos_f, videos_a)      # (con las personas ya guardadas)
         empezar_detalle()
         ver_detalle = _detalle_aparte(fotos_f, videos_a, log, detalle)
     if ver_detalle:

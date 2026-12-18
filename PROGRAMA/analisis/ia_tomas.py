@@ -328,6 +328,16 @@ def tarjeta_para_grandes():
         return False
 
 
+# (17-dic, MEDIDO por proceso con el contador de Windows en un análisis aislado, RTX 5070 Ti de 16 GB) lo que llega a
+# ocupar el motor de CLIP en el «detalle» (Florence-2 y las acciones): con las IA grandes 7,9 GB; sin ellas ~5 GB
+VRAM_DETALLE_GB = (8.0, 5.0)
+
+
+def vram_detalle_gb():
+    """(17-dic) Memoria de video que va a necesitar el «detalle» (analizar_material._soltar_gemma_si_llena)."""
+    return VRAM_DETALLE_GB[0] if tarjeta_para_grandes() else VRAM_DETALLE_GB[1]
+
+
 def _siglip_snapshot():
     """(1.9.28) SigLIP 2 (google/siglip2-base-patch16-224, 1,5 GB) o None. (16-dic, mejora 2302) con NVIDIA y la grande
     en DATOS/ia/modelos/siglip_grande (google/siglip2-so400m-patch14-384, 4,5 GB, Apache 2.0), esa: MEDIDO en las 36
