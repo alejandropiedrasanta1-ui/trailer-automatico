@@ -10497,6 +10497,17 @@ def _corto(it):
 LINEA_V = [1080, 1920]           # (1.9.1) el tamaño de la linea 9:16 (lo pone poner_vertical)
 
 
+def _a_unidad_pan(pan_tilt, it):
+    """(18-dic; VISTO en el VERTICAL de 1 min del XV 13-dic, 1,8 s en NEGRO con una tira de la carpa a la derecha: el dron
+    corrido 1166 px se movía 3684) encuadre.acercar da píxeles de la línea, y en la 9:16 el Pan/Tilt de DaVinci va en
+    otra unidad (vertical.unidad_pan: 3,16 px por unidad con un 16:9), como ya hacían vertical.pan_para y
+    armar_ref._centrar_aereo. (pan, tilt) en la unidad de DaVinci."""
+    import vertical as _vt
+    w, h = float(it.get("ancho") or 1920), float(it.get("alto") or 1080)
+    u = _vt.unidad_pan(w, h, LINEA_V[0], LINEA_V[1]) or 1.0
+    return round(pan_tilt[0] / u, 1), round(pan_tilt[1] / u, 1)
+
+
 def _linea_v(it):
     """(ancho, alto, proporcion de la toma) para encuadre.acercar en la linea 9:16."""
     w, h = float(it.get("ancho") or 1920), float(it.get("alto") or 1080)
@@ -10669,7 +10680,7 @@ def enfocar(zonas, fps):
                             # la 1.a vez y la 2.a un poco, si la toma lo da nitido; se corre hasta su cara
                             z = 1.0 if p["habla"] != 2 or _corto(it) * 9.0 / 16.0 / ZOOM_HABLA[0] < 1080 \
                                 else ZOOM_HABLA[0]
-                            pan, tilt = enc.acercar(c[0], c[1], z, (0.5, 0.42), *_linea_v(it))
+                            pan, tilt = _a_unidad_pan(enc.acercar(c[0], c[1], z, (0.5, 0.42), *_linea_v(it)), it)
                         else:
                             pan, tilt = enc.acercar(c[0], c[1], z, (0.5, 0.42))
                         p["encuadre"] = (z, pan, tilt)
@@ -10680,7 +10691,7 @@ def enfocar(zonas, fps):
                         # (1.9.1) en 9:16 la franja de la aerea se corre a lo importante sin acercar (como en las
                         # plantillas, armar_ref._centrar_aereo): antes salia con la cuenta del 16:9 y casi no se movia
                         if s and abs(s[0] - 0.5) > 0.03:
-                            pan, _t = enc.acercar(s[0], 0.5, 1.0, (0.5, 0.5), *_linea_v(it))
+                            pan, _t = _a_unidad_pan(enc.acercar(s[0], 0.5, 1.0, (0.5, 0.5), *_linea_v(it)), it)
                             p["encuadre"] = (1.0, pan, 0.0)
                             n_a += 1
                     elif s and (abs(s[0] - 0.5) > 0.12 or abs(s[1] - 0.5) > 0.12):
