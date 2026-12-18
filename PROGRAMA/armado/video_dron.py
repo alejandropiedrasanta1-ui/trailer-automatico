@@ -309,7 +309,9 @@ def cancion(tipo_evento, dur):
         except Exception:
             epicas = []
     con_largo = [(r, _durar(r)) for r in sorted(epicas, key=lambda r: os.path.basename(r).upper())]
-    con_largo = [(r, l) for r, l in con_largo if l >= min(dur, 10.0)]
+    # (17-dic, auditoría) desde DUR_MIN_S (antes 10 s): con una épica de 10-15 s el video duraba 15 y la música se acababa
+    # antes, sin su fundido final
+    con_largo = [(r, l) for r, l in con_largo if l >= min(dur, DUR_MIN_S)]
     if not con_largo:
         return None, 0.0
     cortas = [(r, l) for r, l in con_largo if "CORTA" in os.path.basename(r).upper() and abs(l - dur) <= CORTA_HOLGURA_S]
