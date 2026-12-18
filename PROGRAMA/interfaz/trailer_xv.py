@@ -2708,14 +2708,25 @@ def app():
                     self._propias_t = []
             marcadas = set(self.est.get("plantillas_largas" if seccion == "largo" else "plantillas_trailer") or [])
             out = []
-            for i in [x for x in self._propias_t if x.get("seccion") == seccion]:
+            try:                                 # (18-dic) en el orden de la ventana: Horizontal 0 (1 min), 1, 2…
+                import automaticas
+                orden_h = list(automaticas.ORDEN_H)
+            except Exception:
+                orden_h = []
+            propias = sorted([x for x in self._propias_t if x.get("seccion") == seccion],
+                             key=lambda x: (orden_h.index(str(x.get("nombre", "")).upper())
+                                            if str(x.get("nombre", "")).upper() in orden_h else len(orden_h),
+                                            str(x.get("nombre", ""))))
+            for i in propias:
                 portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
                 dur = float(i.get("dur") or 0)
                 # (8-dic noche) las automáticas dicen para qué son y cómo arman, no «N planos · horizontal»; sin
                 # video de ejemplo no hay «Ver ejemplo», y el video largo no lleva «Poner captions»
                 auto, planos = bool(i.get("automatico")), i.get("planos") or []
                 etq = motor.etiqueta_plantilla(i.get("nombre", "")) if auto else ""
-                if i.get("motor"):
+                if i.get("motor") == "1min":         # (18-dic) la Horizontal 0: sin voz original (regla del 1 min)
+                    det = "1 min · intro de fotos, su canción y la fiesta al final · también sale en vertical 9:16"
+                elif i.get("motor"):
                     det = "%d min · el video del evento, con la voz original de los momentos importantes" % round(dur / 60.0)
                 elif auto:
                     fotos = sum(1 for p in planos if p.get("foto_intro"))
