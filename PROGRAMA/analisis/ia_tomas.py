@@ -1240,10 +1240,39 @@ def _tiene_huella(ruta):
 
 
 # ----------------------------------------------------------------------------------------------- el analisis
-def mirar(d, clip=True, emo=True):
-    """Lo de un archivo (d: item del cache con ruta, tipo, dur): (resultado para d["ia_tomas"], huellas o None)."""
+def _lote_fotos(fotos, ex):
+    """(17-dic, mejora 2362) {id(d): pre} de unas fotos: leídas en paralelo (ex) y miradas por el motor JUNTAS (CLIP,
+    SigLIP y DINO en un pedido de hasta LOTE). Lo que no salga entero se deja fuera (esa foto se mira sola)."""
     import numpy as np
-    cuadros, paso = _cuadros(d)
+    leidas = [(d, r) for d, r in zip(fotos, ex.map(lambda d_: _cuadros(d_), fotos)) if r and r[0]]
+    if not leidas:
+        return {}
+    imgs = [r[0][0][1] for _d, r in leidas]
+    sigs, dinos, dinos3 = [], [], []
+    hs, notas = _clip(imgs, sigs, dinos, dinos3)
+    if hs is None or len(hs) != len(imgs):
+        return {}
+    n = len(imgs)
+
+    def juntas(lista):
+        if not lista:
+            return None
+        m = np.concatenate(lista)
+        return m if len(m) == n else None
+    sg, d2, d3 = juntas(sigs), juntas(dinos), juntas(dinos3)
+    out = {}
+    for i, (d, (cuadros, paso)) in enumerate(leidas):
+        out[id(d)] = {"cuadros": cuadros[:1], "paso": paso, "hs": hs[i:i + 1], "notas": list(notas[i:i + 1]),
+                      "sigs": [sg[i:i + 1]] if sg is not None else [], "dinos": [d2[i:i + 1]] if d2 is not None else [],
+                      "dinos3": [d3[i:i + 1]] if d3 is not None else []}
+    return out
+
+
+def mirar(d, clip=True, emo=True, pre=None):
+    """Lo de un archivo (d: item del cache con ruta, tipo, dur): (resultado para d["ia_tomas"], huellas o None).
+    pre: lo ya leído y mirado por el motor en lote (_lote_fotos), o None."""
+    import numpy as np
+    cuadros, paso = (pre["cuadros"], pre["paso"]) if pre else _cuadros(d)
     if not cuadros:
         raise RuntimeError("sin cuadros de %s" % os.path.basename(d["ruta"]))
     res = {"v": VERSION, "paso": paso, "nota": [], "emo": [], "clave": [], "mom": {}}
@@ -1261,7 +1290,11 @@ def mirar(d, clip=True, emo=True):
     sg_claves = sg_mom = sg_todo = None
     if clip:
         sigs = []
-        hs, notas = _clip([img for _, img in cuadros], sigs, dinos, dinos3)
+        if pre and pre.get("hs") is not None:        # (17-dic) ya mirada con las demás fotos de su lote
+            hs, notas = pre["hs"], pre["notas"]
+            sigs, dinos, dinos3 = list(pre["sigs"]), list(pre["dinos"]), list(pre["dinos3"])
+        else:
+            hs, notas = _clip([img for _, img in cuadros], sigs, dinos, dinos3)
         st = _textos_siglip() if sigs else None
         if hs is not None and st is not None and sum(len(x) for x in sigs) == len(cuadros):
             # (1.9.28) SigLIP 2, solo la CALIDAD (pares buena / mala). MEDIDO en 256 cuadros de la boda 14-nov: lo peor
@@ -1777,8 +1810,38 @@ def analizar(tomas, log=print):
         except Exception:
             return d, None
 
+    pre_de = {}
+
+    def uno_con(d):
+        rutas.revisar_parada()
+        try:
+            return d, mirar(d, clip, emo, pre=pre_de.get(id(d)))
+        except rutas.Detenido:
+            raise
+        except Exception:
+            return d, None
+
+    def en_orden(ex):
+        # (17-dic, «mejora la rapidez»; MEDIDO con 59 fotos de 6000x4000 de la boda 27-nov) las FOTOS en lotes de LOTE: se
+        # leen en paralelo y van al motor en UN pedido (antes un pedido por foto, y el motor atiende de a uno); después
+        # cada una sigue como siempre. Los videos, como antes
+        fotos = [d for d in faltan if d.get("tipo") == "foto"] if clip and _activa(2362) else []
+        resto = [d for d in faltan if id(d) not in {id(x) for x in fotos}]
+        for k in range(0, len(fotos), LOTE):
+            lote = fotos[k:k + LOTE]
+            pre_de.clear()
+            try:
+                pre_de.update(_lote_fotos(lote, ex))
+            except rutas.Detenido:
+                raise
+            except Exception:
+                pre_de.clear()                       # (sin lote: cada foto se mira sola, como antes)
+            yield from ex.map(uno_con, lote)
+        pre_de.clear()
+        yield from ex.map(uno, resto)
+
     with ThreadPoolExecutor(HILOS) as ex:
-        for n, (d, r) in enumerate(ex.map(uno, faltan), 1):
+        for n, (d, r) in enumerate(en_orden(ex), 1):
             if r is not None:
                 d["ia_tomas"] = r[0]
                 hechos += 1

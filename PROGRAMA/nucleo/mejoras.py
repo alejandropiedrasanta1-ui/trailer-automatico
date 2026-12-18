@@ -874,3 +874,6 @@ registrar(2360, "El momento del día con SigLIP 2 grande", True,
 registrar(2361, "Dónde sale la festejada, con SigLIP 2 grande", True,
           "cuánto de cada cuadro es de la quinceañera o los novios, con SigLIP 2 grande en vez de CLIP: en 57 cuadros la "
           "ve en 25 de 30 con 5 falsos (CLIP 24 con 9) y, donde está segura (0,9), en 18 sin falsos (CLIP 12 con 5)")
+registrar(2362, "Las fotos van en lotes a la IA de las tomas", True,
+          "las fotos se leen en paralelo y van juntas al motor de CLIP, SigLIP y DINO (un pedido por lote en vez de uno "
+          "por foto): la IA de las tomas mira las fotos más rápido, con el mismo resultado")
