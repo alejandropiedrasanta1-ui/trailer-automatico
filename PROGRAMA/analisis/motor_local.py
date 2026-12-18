@@ -19,6 +19,9 @@ Lineas JSON por stdin / stdout (como motor_clip.py). Cada modelo se carga la pri
   {"profundidad": {"imgs": [jpg b64], "salidas": [ruta .npy], "ia": DATOS/ia}} -> {"profundidad": [ruta | None]}
         Depth Anything 3 Mono-Large (ByteDance, Apache-2.0; DATOS/ia/modelos/da3_mono_large, su código en
         DATOS/ia/libs_da3 sin sus dependencias pesadas): la profundidad de cada foto a 504 px (18-dic, intro «Fotos en 3D»)
+  {"quien_habla": {"video", "t0", "dur", "yunet", "lr_asd", "libs"}} -> {"caras": [[cx, cy, alto, puntaje, parte]]}
+        LR-ASD (MIT, IJCV 2025; DATOS/ia/modelos/lr_asd): cada cara del tramo, seguida, con su puntaje de «habla»
+        (> 0 = habla; la boca y el sonido a la vez) y la parte del tiempo que habla (18-dic, encuadre.quien_habla)
   {"fin": 1}
 """
 import argparse
@@ -166,6 +169,114 @@ def main():
             out.append(ruta)
         return out
 
+    def quien_habla(d):
+        """(18-dic) LR-ASD: las caras de [t0, t0 + dur] del video (YuNet, seguidas por solapamiento), recortadas como su
+        Columbia_test (cropScale 0,40; 224 en gris, el centro de 112) a 25 c/s, con el MFCC de 13 a 100 c/s del audio.
+        [[cx, cy, alto (0-1, mediana), puntaje medio, parte del tiempo con puntaje > 0]] por cara de al menos 1 s."""
+        import math
+        import subprocess
+        import cv2
+        if "asd" not in m:
+            sys.path.insert(0, d["libs"])
+            sys.path.insert(0, d["lr_asd"])
+            from model.Model import ASD_Model
+            from loss import lossAV, lossV
+
+            class Red(torch.nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    self.model, self.lossAV, self.lossV = ASD_Model(), lossAV(), lossV()
+            red = Red().eval()
+            sd = torch.load(os.path.join(d["lr_asd"], "weight", "pretrain_AVA.model"), map_location="cpu")
+            mio = red.state_dict()
+            for k, v in sd.items():
+                k2 = k if k in mio else k.replace("module.", "")
+                if k2 in mio and mio[k2].shape == v.shape:
+                    mio[k2].copy_(v)
+            m["asd"] = red
+        import python_speech_features as psf
+        red, t0, dur, alto = m["asd"], float(d["t0"]), float(d["dur"]), 720
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.3f" % t0, "-t", "%.3f" % dur, "-i", d["video"], "-vf",
+                            "fps=25,scale=-2:%d" % alto, "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True)
+        a = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.3f" % t0, "-t", "%.3f" % dur, "-i", d["video"], "-ac", "1",
+                            "-ar", "16000", "-f", "s16le", "-"], capture_output=True).stdout
+        n_px = len(r.stdout) // 3
+        if not n_px or not a:
+            return []
+        ancho = None
+        for w_ in range(2, 8000, 2):                  # el ancho que da cuadros enteros de 720 de alto
+            if n_px % (w_ * alto) == 0 and abs(n_px // (w_ * alto) - dur * 25) <= 3:
+                ancho = w_
+                break
+        if ancho is None:
+            return []
+        fr = np.frombuffer(r.stdout, np.uint8).reshape(-1, alto, ancho, 3)
+        audio = np.frombuffer(a, np.int16)
+        det = cv2.FaceDetectorYN.create(d["yunet"], "", (ancho, alto), 0.7)
+        pistas = []
+
+        def solapa(p_, q_):
+            ix = max(0, min(p_[0] + p_[2], q_[0] + q_[2]) - max(p_[0], q_[0]))
+            iy = max(0, min(p_[1] + p_[3], q_[1] + q_[3]) - max(p_[1], q_[1]))
+            i = ix * iy
+            return i / (p_[2] * p_[3] + q_[2] * q_[3] - i + 1e-6)
+        for i, f in enumerate(fr):
+            _, cs = det.detect(f)
+            for c in ([] if cs is None else [tuple(map(float, x[:4])) for x in cs if x[2] * x[3] >= (alto * 0.035) ** 2]):
+                mejor = max(((solapa(pt["b"][-1], c), pt) for pt in pistas if i - pt["f"][-1] <= 5),
+                            key=lambda x: x[0], default=(0, None))
+                if mejor[0] > 0.3 and mejor[1]["f"][-1] != i:
+                    pt = mejor[1]
+                    for g in range(pt["f"][-1] + 1, i):       # un hueco corto se rellena
+                        u = (g - pt["f"][-1]) / float(i - pt["f"][-1])
+                        pt["f"].append(g)
+                        pt["b"].append(tuple(pt["b"][-1][j] * (1 - u) + c[j] * u for j in range(4)))
+                    pt["f"].append(i)
+                    pt["b"].append(c)
+                else:
+                    pistas.append({"f": [i], "b": [c]})
+        out = []
+        for pt in [p_ for p_ in pistas if len(p_["f"]) >= 25]:
+            b = np.array(pt["b"])
+            s, cx, cy = np.maximum(b[:, 2], b[:, 3]) / 2, b[:, 0] + b[:, 2] / 2, b[:, 1] + b[:, 3] / 2
+            caras, cs_ = [], 0.40
+            for j, fi in enumerate(pt["f"]):
+                bs = s[j]
+                bsi = int(bs * (1 + 2 * cs_))
+                im = np.pad(fr[fi], ((bsi, bsi), (bsi, bsi), (0, 0)), "constant", constant_values=110)
+                my, mx = cy[j] + bsi, cx[j] + bsi
+                cara = im[int(my - bs):int(my + bs * (1 + 2 * cs_)), int(mx - bs * (1 + cs_)):int(mx + bs * (1 + cs_))]
+                if cara.size == 0:
+                    cara = np.full((224, 224, 3), 110, np.uint8)
+                g = cv2.cvtColor(cv2.resize(cara, (224, 224)), cv2.COLOR_BGR2GRAY)
+                caras.append(g[56:168, 56:168])
+            caras = np.array(caras)
+            a0, a1 = pt["f"][0] / 25.0, (pt["f"][-1] + 1) / 25.0
+            mf = psf.mfcc(audio[int(a0 * 16000):int(a1 * 16000)], 16000, numcep=13, winlen=0.025, winstep=0.010)
+            largo = min((mf.shape[0] - mf.shape[0] % 4) / 100.0, caras.shape[0] / 25.0)
+            mf, caras = mf[:int(round(largo * 100))], caras[:int(round(largo * 25))]
+            todos = []
+            for dd in (1, 1, 1, 2, 2, 2, 3, 3, 4, 5, 6):
+                sc = []
+                for i in range(int(math.ceil(largo / dd))):
+                    ia = torch.FloatTensor(mf[i * dd * 100:(i + 1) * dd * 100]).unsqueeze(0)
+                    iv = torch.FloatTensor(caras[i * dd * 25:(i + 1) * dd * 25]).unsqueeze(0)
+                    if ia.shape[1] < 4 or iv.shape[1] < 1:
+                        continue
+                    o = red.model.forward_audio_visual_backend(red.model.forward_audio_frontend(ia),
+                                                               red.model.forward_visual_frontend(iv))
+                    sc.extend(red.lossAV.forward(o, labels=None))
+                if sc:
+                    todos.append(sc[:caras.shape[0]])
+            if not todos:
+                continue
+            k_ = min(len(x) for x in todos)
+            sc = np.mean([x[:k_] for x in todos], axis=0)
+            out.append([round(float(np.median(cx)) / ancho, 4), round(float(np.median(cy)) / alto, 4),
+                        round(float(np.median(2 * s)) / alto, 4), round(float(np.mean(sc)), 3),
+                        round(float(np.mean(sc > 0)), 3)])
+        return out
+
     def diarizar(d):
         """pyannote speaker-diarization-community-1 (CC-BY-4.0, con condiciones aceptadas en Hugging Face):
         [[ini, fin, hablante]] del audio (float32 16 kHz en un .npy)."""
@@ -216,6 +327,8 @@ def main():
                     res = {"turnos": diarizar(p["diarizar"])}
                 elif p.get("profundidad") is not None:
                     res = {"profundidad": profundidad(p["profundidad"])}
+                elif p.get("quien_habla") is not None:
+                    res = {"caras": quien_habla(p["quien_habla"])}
                 elif p.get("texto") is not None:
                     res = {"texto": texto(p["texto"])}
                 else:

@@ -274,6 +274,27 @@ def profundidad(imgs, log=None):
     return out
 
 
+LR_ASD = os.path.join(rutas.DATOS, "ia", "modelos", "lr_asd", "LR-ASD-main")
+LIBS_ASD = os.path.join(rutas.DATOS, "ia", "libs_asd")
+
+
+def asd_disponible():
+    """(18-dic) ¿Está LR-ASD (quién habla en pantalla: DATOS/ia/modelos/lr_asd y python_speech_features en libs_asd)?"""
+    return disponible() and os.path.isfile(os.path.join(LR_ASD, "weight", "pretrain_AVA.model")) \
+        and os.path.isdir(os.path.join(LIBS_ASD, "python_speech_features"))
+
+
+def quien_habla(video, t0, dur, log=None):
+    """(18-dic) [[cx, cy, alto, puntaje, parte]] de cada cara de [t0, t0 + dur] con LR-ASD (puntaje > 0 = habla: la boca
+    y el sonido a la vez), o None si no está o no se pudo."""
+    if not asd_disponible():
+        return None
+    r = _pedir({"quien_habla": {"video": video, "t0": float(t0), "dur": float(dur), "lr_asd": LR_ASD, "libs": LIBS_ASD,
+                                "yunet": os.path.join(rutas.RECURSOS, "modelos", "face_detection_yunet_2023mar.onnx")}},
+               log, limite_s=120.0)
+    return None if r is None else r.get("caras")
+
+
 def texto(mensajes, maximo=200, log=None):
     r = _pedir({"texto": {"mensajes": mensajes, "max": maximo}}, log)
     return (r or {}).get("texto")

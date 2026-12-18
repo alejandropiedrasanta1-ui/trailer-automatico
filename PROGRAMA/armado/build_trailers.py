@@ -10971,6 +10971,19 @@ def enfocar(zonas, fps):
     for _nombre, _z0, _z1, piezas in zonas:
         for p in piezas:
             it = p.get("item") or {}
+            # (18-dic, mejoras 2370 y 2374) el acercamiento de un discurso sin otra toma va a la cara de QUIEN HABLA
+            # (LR-ASD; si no, la boca que se mueve), no al centro; si no se sabe quién, queda al centro como estaba
+            for _o, q in p.get("cortes_vivo") or []:
+                if q.get("acercado_vivo") and not q.get("encuadre") and not VERTICAL:
+                    try:
+                        c = enc.quien_habla(q["item"]["ruta"], float(q.get("ini") or 0.0) + q["dur_f"] / (2.0 * fps))
+                        if c:
+                            z = float(q.get("zoom") or VIVO_ACERCAR_HD)
+                            pan, tilt = enc.acercar(c[0], c[1], z, (0.5, 0.42))
+                            q["encuadre"] = (z, pan, tilt)
+                            n_c += 1
+                    except Exception:
+                        pass
             if p["tipo"] == "foto" or not it.get("horizontal", True) or p.get("final") or p.get("heroe"):
                 continue
             medio = float(p.get("ini") or 0.0) + p["dur_f"] / (2.0 * fps)      # el centro de la ventana (tambien en lento)

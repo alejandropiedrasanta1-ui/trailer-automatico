@@ -908,6 +908,9 @@ registrar(2371, "Video de dron solo con lo bonito", True,
 registrar(2372, "Títulos de las intros de fotos más legibles", True,
           "detrás del nombre y su línea, un velo oscuro ancho y suave (no se ve como caja) que oscurece más cuanto más "
           "claro está el fondo: la letra script se lee sobre fotos claras, el sepia de la película o el mural")
+registrar(2374, "Quién habla, con la boca y el sonido (LR-ASD)", True,
+          "para encuadrar a quien habla (y los acercamientos de los discursos), la IA LR-ASD mira a la vez la boca de "
+          "cada cara y el sonido: no confunde a quien sonríe o mastica con quien habla. Solo en esta PC (motor local)")
 registrar(2373, "Coreografías y palabras siempre completas", True,
           "en los videos largos, una coreografía (vals, baile sorpresa, primer baile) va entera con su música, también "
           "si se grabó en varias partes seguidas; completa o nada. Y sus tomas (también las de otra cámara de ese "
