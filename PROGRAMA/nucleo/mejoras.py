@@ -859,3 +859,6 @@ registrar(2355, "«Mismo sitio y ángulo» con DINOv3 grande en el material nuev
 registrar(2356, "Las acciones con X-CLIP grande, VideoPrism y SigLIP 2 juntos", True,
           "qué pasa en cada tramo (baile, vals, entrada, discurso…) con la media de X-CLIP grande, VideoPrism LvT "
           "grande (Google) y SigLIP 2 grande: en 27 tramos del XV 13-dic acierta 20 contra 15 de X-CLIP sola")
+registrar(2357, "Las fotos se describen con Florence-2 grande", True,
+          "Florence-2 grande en lugar de la base para decir qué se ve en cada foto cuando son demasiadas para Gemma: "
+          "acierta quién tiene el micrófono y cuántas personas hay donde la base se equivocaba")

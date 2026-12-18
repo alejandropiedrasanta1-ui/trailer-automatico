@@ -44,6 +44,18 @@ NOVIA = r"\bbride\b|newlywed"
 def _snapshot():
     try:                                # (1-dic) primero lo propio (DATOS/ia, lo baja el programa: ia_propia)
         import ia_propia
+        # (17-dic, mejora 2357; la persona: «usa los mejores modelos y grandes») Florence-2 GRANDE si está
+        # (florence-community/Florence-2-large, MIT, 1,6 GB; DATOS/ia/modelos/florence_grande). MEDIDO en 8 cuadros del
+        # XV 13-dic y la boda 27-nov revisados a ojo: acierta donde la base se equivoca (quién tiene el micrófono, «un
+        # hombre y dos mujeres» y no «un hombre y una mujer»), 0,18 s por foto contra 0,66 y 4,8 GB de video contra 2,1
+        try:
+            import mejoras
+            if mejoras.activa(2357):
+                g = ia_propia.modelo("florence_grande")
+                if g:
+                    return g
+        except Exception:
+            pass
         return ia_propia.modelo("florence")
     except ImportError:
         pass
