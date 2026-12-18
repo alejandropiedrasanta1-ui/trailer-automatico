@@ -1476,7 +1476,9 @@ def version_larga(nombre):
     try:
         fecha = os.path.getmtime(ruta)
     except OSError:
-        return ""
+        # (18-dic) la tarjeta aún no está hecha (la primera vez la hace preparar, que va DESPUÉS de decidir las versiones
+        # al armar): las del programa piden su versión igual; una carpeta de la persona con ese nombre ya existiría
+        return DEL_PROGRAMA.get(nombre, "") if not os.path.isdir(carpeta(nombre)) else ""
     tengo = _VERSION_LARGA.get(nombre)
     if tengo and tengo[0] == fecha:
         return tengo[1]
