@@ -754,6 +754,21 @@ MUDA_PARTE = 0.6              # con más de esta parte de los segundos de video 
 EN_VIVO_MUDA = {"15min": (8.0, 6), "30min": (8.0, 8)}    # (mínimo s, momentos por capítulo) del evento sin sonido
 FONDO_CORTE_S = 5.0           # cada pedazo de imagen de la cámara grande encima de la voz del celular
 EN_VIVO_HUECO_S = 8.0         # un tramo malo (desenfocado un instante) de hasta esto no corta un momento en vivo
+# (18-dic, mejora 2373; REGLA de la persona: «es algo lógico: las coreografías siempre deben estar completas, igual que
+# las palabras, los votos, bendiciones y sermones: es lo más importante»; VISTO con el revisor de momentos en el XV
+# 13-dic: el baile sorpresa grabado en 3 partes —023, 024, 025— entraba solo la tercera y las otras troceadas bajo la
+# música de fiesta; la 027 y la 028, otras cámaras de la coreografía 026, troceadas después; en la película la 026 se
+# cortaba a los 164 de 190 s y el discurso de la 014 salía sin su voz) una COREOGRAFÍA (la IA ve vals, baile sorpresa o
+# primer baile: COREO_CLAVES) va en vivo ENTERA con su música, también si se grabó en partes seguidas de la misma
+# cámara (a menos de COREO_HUECO_S: lo malo de en medio se tapa); completa o nada (puede ocupar el capítulo entero). Y
+# en los largos, fuera del resumen de 15/30, ni sus tomas ni las de otra cámara de ese instante ni lo que se dice
+# importante salen troceados bajo la música (Planificador.reservado)
+COREO_CLAVES = ("vals", "baile_sorpresa", "primer_baile")
+COREO_CLAVES_CLIP = ("vals", "primer baile", "baile sorpresa")
+COREO_HUECO_S = 15.0
+COREO_PARTE_MIN_S = 6.0
+COREO_MIN_S = 20.0
+RESERVA_VOZ_S = 0.5
 EN_VIVO_SHOW = ("vals", "baile", "show", "coreograf", "sorpresa", "danza")   # lo que la IA ve en un show de baile
 EN_VIVO_CORTE_S = 4.5         # s de cada toma o foto encima de un discurso
 EN_VIVO_CORTE_CADA_S = 40.0   # una cada tanto (el primero despues de esto), como mucho EN_VIVO_CORTES_MAX
@@ -880,6 +895,10 @@ FOTO_VALE_LARGO = 0.15        # en 15/30 una foto cuenta esto en el reparto de l
 FOTOS_PARTE_CORTO = 0.0
 FOTO_VALE_CORTO = 0.0
 ALARGAR_LARGO_S = 30.0        # en 15/30, antes que fotos, un plano de video puede durar hasta esto
+# (18-dic, VISTO en la línea real del de 15 min del XV 13-dic: un plano del DRON 001 de 79 s —planos seguidos de la
+# misma aérea fundidos sin tope— tapaba la prédica) dos planos de la misma toma juntos nunca pasan de ALARGAR_LARGO_S
+# en los largos, ni de DRON_JUNTO_MAX_S si son del dron
+DRON_JUNTO_MAX_S = 15.0
 # (8-dic noche, VISTO en el 15 min de la boda del 27-nov, la camara grande sin sonido: un plano fijo del oficiante 35 s
 # y otro de la ceremonia 36 s, mudos, solo con la musica) una toma que no grabo sonido no tiene por que durar tanto: no
 # hay nada que oir. Hasta esto; lo que falte lo resuelve acortar_largos (el video dura menos, sin estirar)
@@ -1632,6 +1651,21 @@ def _gelatina(v, n):
                                     and tem[i] >= GEL_TEMBLOR_4K)}
 
 
+def _coreo_rescatable(v):
+    """(18-dic, mejora 2373; VISTO en el XV 13-dic: la 019, la festejada y una dama bailando en la pista —49 s, de noche
+    con luces de escenario—, quedaba fuera por «accidental» con el detalle de la 12B diciendo «sirve», veredicto
+    «recortar» y 9 de 12 cuadros «bien») Una coreografía (la IA ve vals, baile sorpresa o primer baile, y bailan) que la
+    IA no da por mala y ve «bien» en al menos la mitad de sus cuadros no es un accidente: entra con lo que se ve bien
+    (y en vivo lo malo se tapa)."""
+    d = ((v or {}).get("ia") or {}).get("detalle") or {}
+    if not _mejora(2373) or str(d.get("clave") or "").lower() not in COREO_CLAVES or d.get("accion") not in (None, "bailan"):
+        return False
+    if d.get("veredicto") == "mala" or d.get("mala") or d.get("sirve") is False:
+        return False
+    cu = [c for c in d.get("cuadros") or [] if isinstance(c, (list, tuple)) and len(c) > 1]
+    return len(cu) >= 3 and sum(1 for c in cu if c[1] == "bien") >= 0.5 * len(cu)
+
+
 def _detalle_bueno(v):
     """(mejora 2006; MEDIDO por el análisis: los anillos en su caja —VIDEO 004, boda 14-nov— y los zapatos con el cojín
     de los anillos —FX30-2850, boda 5-dic— quedaban «accidentales» con el detalle de la 12B dándolos por «buena» con 6
@@ -1840,7 +1874,7 @@ class Planificador:
         # rehace con el rescate de lo que la IA vio bien (bien_vista). Solo las que la vista dejaba sin un tramo bueno de
         # TRAMO_BUENO_S (accidentales o casi: los zapatos de la boda 5-dic quedaban con 1 s); las demás, como estaban
         for v in [x for x in self.vids if not x.get("forzada") and (x.get("vista") or {}).get("nit")
-                  and self.tramo_bueno_s(x) < TRAMO_BUENO_S and _detalle_bueno(x)]:
+                  and self.tramo_bueno_s(x) < TRAMO_BUENO_S and (_detalle_bueno(x) or _coreo_rescatable(x))]:
             self._por_detalle.add(v["ruta"])
             self._vistas.pop(v["ruta"], None)
         if self._por_detalle:
@@ -2395,7 +2429,83 @@ class Planificador:
         return u
 
     def libres(self, v, momentos=None):
-        return restar(self.utiles(v, momentos), self.usados.get(v["ruta"], []))
+        u = restar(self.utiles(v, momentos), self.usados.get(v["ruta"], []))
+        if getattr(self, "reservar", False) and v.get("tipo") == "video":     # (mejora 2373)
+            u = restar(u, self.reservado(v))
+        return u
+
+    def _es_coreo(self, v):
+        """(mejora 2373) ¿La IA ve en la toma una coreografía (vals, baile sorpresa, primer baile)?"""
+        if v.get("tipo") != "video":
+            return False
+        if str(((v.get("ia") or {}).get("detalle") or {}).get("clave") or "").lower() in COREO_CLAVES:
+            return True
+        return any(str(k).lower() in COREO_CLAVES_CLIP and r and isinstance(r[0], (int, float)) and r[0] >= CLAVE_VIVO_MIN
+                   for _t, k, *r in ((v.get("ia_tomas") or {}).get("clave") or []))
+
+    def _tramo_coreo(self, v):
+        """(mejora 2373) (a, b): el tramo de baile más largo de la toma (lo que sirve unido con huecos de hasta
+        COREO_HUECO_S: lo malo de en medio se tapa), o None."""
+        memo = self.__dict__.setdefault("_coreo_t", {})
+        if v["ruta"] not in memo:
+            u = []
+            for a, b in restar(self.utiles(v, None, False), self._malos_vivo(v)):
+                if u and a - u[-1][1] <= COREO_HUECO_S:
+                    u[-1] = (u[-1][0], b)
+                else:
+                    u.append((a, b))
+            memo[v["ruta"]] = next(((a, b) for a, b in sorted(u, key=lambda x: x[0] - x[1])
+                                    if b - a >= COREO_PARTE_MIN_S and baile_de_verdad(v, a, b)), None)
+        return memo[v["ruta"]]
+
+    def coreografias(self):
+        """(mejora 2373) [[(toma, a, b, hora_a, hora_b), ...]]: cada coreografía con sus partes en orden (tomas de la misma
+        cámara una tras otra, a menos de COREO_HUECO_S), de al menos COREO_MIN_S en total."""
+        if "_coreos" not in self.__dict__:
+            partes = []
+            for v in self.vids:
+                t = self._tramo_coreo(v) if self._es_coreo(v) else None
+                if t:
+                    try:
+                        partes.append((v, t[0], t[1], _hora(v, t[0]), _hora(v, t[1])))
+                    except Exception:
+                        pass
+            partes.sort(key=lambda q: q[3])
+            grupos = []
+            for q in partes:
+                u = grupos[-1][-1] if grupos else None
+                try:
+                    hueco = (_hora(q[0]) - _hora(u[0], float(u[0].get("dur") or 0))).total_seconds() if u else None
+                except Exception:
+                    hueco = None
+                if u and hueco is not None and -1.0 <= hueco <= COREO_HUECO_S \
+                        and (q[0].get("camara") or "") == (u[0].get("camara") or ""):
+                    grupos[-1].append(q)
+                else:
+                    grupos.append([q])
+            self._coreos = [g for g in grupos if sum(b - a for _v, a, b, _h0, _h1 in g) >= COREO_MIN_S]
+        return self._coreos
+
+    def reservado(self, v):
+        """(mejora 2373) Lo de la toma v que solo entra ENTERO y en vivo, nunca como plano suelto bajo la música: lo que
+        se dice importante (prédica, discurso, votos, brindis) y las coreografías, también las vistas desde otra cámara
+        al mismo instante. [(a, b)] en segundos de la toma."""
+        memo = self.__dict__.setdefault("_reserva", {})
+        if v["ruta"] not in memo:
+            r = [(max(0.0, float(pa["ini"]) - RESERVA_VOZ_S), float(pa["fin"]) + RESERVA_VOZ_S)
+                 for pa in v.get("pasajes") or [] if pa.get("tipo") in VOZ_ENTERA_TIPOS + ("BRINDIS",)
+                 and float(pa["fin"]) - float(pa["ini"]) >= VOZ_VIVO_MIN_S]
+            try:
+                v0, dur = _hora(v), float(v.get("dur") or 0.0)
+                for g in self.coreografias():
+                    for _w, _a, _b, h0, h1 in g:
+                        x0, x1 = (h0 - v0).total_seconds(), (h1 - v0).total_seconds()
+                        if x1 > 0 and x0 < dur:
+                            r.append((max(0.0, x0), min(dur, x1)))
+            except Exception:
+                pass
+            memo[v["ruta"]] = sorted(r)
+        return memo[v["ruta"]]
 
     def _serie(self, v):
         """Puntaje de cada medio segundo: calidad (nitidez, luz, sin temblor) x lo que se ve (enfoque real, luces
@@ -4338,6 +4448,20 @@ class Planificador:
                         l = min(l, EN_VIVO_MUDO_MAX_S)
                         hay = []
                     cand.append((mejor[0] * (l ** 0.5), v, x0, l, hay, fondo_v, del_evento))
+        # (mejora 2373) cada coreografía de estos momentos es un candidato (sus partes van juntas: abajo)
+        coreos = {}
+        if _mejora(2373) and not muda:
+            rutas_vz = {v["ruta"] for v in vz}
+            for g in self.coreografias():
+                if not all(w["ruta"] in rutas_vz for w, *_r in g):
+                    continue
+                for w, *_r in g:
+                    coreos[w["ruta"]] = g
+                if not any(c[1]["ruta"] in {w["ruta"] for w, *_r in g} for c in cand):
+                    tot = sum(b - a for _w, a, b, _h0, _h1 in g)
+                    sc = max(self.puntaje(w, a, b - a) for w, a, b, _h0, _h1 in g)
+                    if sc >= umbral_plano(g[0][0]):
+                        cand.append((sc * 1.5 * (tot ** 0.5), g[0][0], g[0][1], g[0][2] - g[0][1], [], False, False))
         cand.sort(key=lambda t: -t[0])
         # primero un momento de cada clave que haya (entrada, vals, votos, brindis...), luego por puntaje
         orden_c, ya = [], set()
@@ -4348,13 +4472,16 @@ class Planificador:
                 ya.add(id(c))
         orden_c += [c for c in cand if id(c) not in ya]
         piezas, puesto, tomas, horas = [], 0, set(), []
+        n_mom = 0                                # (mejora 2373) momentos puestos (una coreografía en partes cuenta uno)
         varios = _mejora(2367)                   # (mejora 2367) la prédica en dos partes: dos momentos de su toma
         ya_v = {}
         for sc, v, x, l, hay, fondo_v, del_evento in orden_c:
             # (mejora 2367) los de voz (prédica, discursos) tienen 3 lugares más: manda el tope de tiempo del capítulo
             habla_c = varios and any(pa.get("tipo") in VOZ_ENTERA_TIPOS + ("BRINDIS",) and pa["ini"] < x + l and pa["fin"] > x
                                      for pa in v.get("pasajes") or [])
-            if len(piezas) >= n_max + ((1 if self.sufijo == "15min" else 3) if habla_c else 0):
+            g_c = coreos.get(v["ruta"])
+            # (mejora 2373) una coreografía tiene los mismos lugares de más que lo que se dice
+            if n_mom >= n_max + ((1 if self.sufijo == "15min" else 3) if (habla_c or g_c) else 0):
                 continue
             if v["ruta"] in tomas and (not varios or any(x < b_ and a_ < x + l for a_, b_ in ya_v.get(v["ruta"], ()))):
                 continue
@@ -4364,6 +4491,31 @@ class Planificador:
                     continue
             except Exception:
                 h0 = h1 = None
+            if g_c:
+                # (mejora 2373) la coreografía ENTERA con su música, también si se grabó en partes (en orden); completa
+                # o nada: puede ocupar el capítulo entero si es lo primero
+                if any(w["ruta"] in tomas for w, *_r in g_c):
+                    continue
+                lf_g = sum(int((b - a) * fps) for _w, a, b, _h0, _h1 in g_c)
+                if lf_g > ((int(dur_f) - puesto) if not piezas else (tope - puesto)):
+                    continue
+                for w, a, b, q0, q1 in g_c:
+                    lf_w = int((b - a) * fps)
+                    p = self._pieza(w, a, lf_w)
+                    p.update({"en_vivo": True, "sincro": True, "show": True, "coreografia": len(g_c),
+                              "clave_vivo": hay[0] if hay else ("sorpresa" if "sorpresa" in str(
+                                  ((w.get("ia") or {}).get("detalle") or {}).get("clave")) else "baile")})
+                    parches = self._parches_vivo(w, a, lf_w)
+                    if parches:
+                        p["cortes_vivo"] = sorted(parches, key=lambda c: c[0])
+                        p["parches_vivo"] = len(parches)
+                    piezas.append(p)
+                    tomas.add(w["ruta"])
+                    ya_v.setdefault(w["ruta"], []).append((a, b))
+                    horas.append((q0, q1))
+                    puesto += lf_w
+                n_mom += 1
+                continue
             lf = int(l * fps)
             # (17-dic, REGLA de la persona: «todos los discursos o palabras o bendiciones o cosas importantes deben estar
             # completos»; VISTO en el de 30 min del XV 13-dic: la prédica del pastor iba del 389,8 al 452,2 s de su toma
@@ -4373,11 +4525,13 @@ class Planificador:
             habla_imp = _mejora(2363) and any(
                 pa.get("tipo") in VOZ_ENTERA_TIPOS + ("BRINDIS",) and pa["ini"] < x + l and pa["fin"] > x
                 for pa in v.get("pasajes") or [])
-            cabe = (int(dur_f) - puesto) if habla_imp and not piezas else (tope - puesto)
+            # (mejora 2373) un show de baile tampoco se corta: puede ocupar el capítulo entero y, si ni así cabe, no va
+            show_c = _mejora(2373) and self._es_show(v, x, l)
+            cabe = (int(dur_f) - puesto) if (habla_imp or show_c) and not piezas else (tope - puesto)
             if lf > cabe:
                 # (1.9.34) completo o nada: un baile o un discurso no se corta; solo si es el primero y ni asi cabe
                 # en el capitulo, va lo que cabe
-                if piezas or cabe < int(mn * fps):
+                if piezas or cabe < int(mn * fps) or show_c:
                     continue
                 lf = cabe
                 if habla_imp:
@@ -4438,6 +4592,7 @@ class Planificador:
             tomas.add(v["ruta"])
             ya_v.setdefault(v["ruta"], []).append((x, x + lf / float(fps)))
             puesto += lf
+            n_mom += 1
         return piezas
 
     def fotos_de_clave(self, clave, momentos, n_max, ya=()):
@@ -5178,6 +5333,10 @@ class Planificador:
             d = a["dur_f"] + b["dur_f"]
             l = d / fps
             tope_l = min(tope_s or ALARGAR_LARGO_S, ALARGAR_MUDA_S) if self.es_largo() and toma_muda(v) else tope_s
+            if tope_l is None and self.es_largo():
+                tope_l = ALARGAR_LARGO_S
+            if v.get("tipo") == "dron":
+                tope_l = min(tope_l or DRON_JUNTO_MAX_S, DRON_JUNTO_MAX_S)
             if tope_l and l > tope_l:            # (8-dic) juntos pasarian del plano mas largo que se admite (una toma
                 # muda, ALARGAR_MUDA_S, la junte quien la junte: VISTO dos de 15 s de la misma hechos uno de 30)
                 i += 1
@@ -6502,6 +6661,9 @@ def _baile_libre(plan):
                                         not any(m == "FIESTA" for _, _, m in v.get("tramos") or [])):
             continue
         ts = _baile_ts(plan, v, baile)
+        if getattr(plan, "reservar", False) and ts:   # (mejora 2373) una coreografía no se trocea en el pachangón
+            res = plan.reservado(v)
+            ts = [x for x in ts if not any(a - 2.0 <= x <= b + 2.0 for a, b in res)]
         if ts:
             out.append((v, ts))
     return sorted(out, key=lambda x: -len(x[1]))
@@ -6710,6 +6872,110 @@ def _otro_de_baile(plan, fuentes, d_f, nuevas, fps):
     if q is not None:
         return q, False
     return _corte_de_baile(plan, fuentes, d_f, [x["item"]["ruta"] for x in nuevas[-2:]]), False
+
+
+def revisar_completos(zonas, plan, fps):
+    """(18-dic, mejora 2373; REGLA de la persona: «las coreografías siempre deben estar completas, igual que las palabras,
+    los votos, bendiciones y sermones») Lo importante que entra en un largo, ¿entra ENTERO y con su sonido? Las prédicas,
+    discursos, votos y brindis (pasajes) y las coreografías (Planificador.coreografias) de las tomas que salen en vivo:
+    ([(qué, toma, a, b, lo que entra)] cortados, cuántos enteros). Lo que no entra (no cabía: completo o nada) no cuenta."""
+    piezas = [p for _n, _a, _b, ps in zonas for p in ps]
+    vivos, antes = {}, None
+    for p in piezas:                             # dos piezas en vivo pegadas en la línea y en su toma cuentan como una
+        if p.get("en_vivo") and not (p.get("vivo_mudo_fiesta") or p.get("vivo_mudo")):
+            r = (p.get("item") or {}).get("ruta")
+            x = float(p.get("ini") or 0.0)
+            y = x + p["dur_f"] / float(fps)
+            tr = vivos.setdefault(r, [])
+            if antes is not None and antes[0] == r and tr and abs(tr[-1][1] - x) <= 0.15:
+                tr[-1] = (tr[-1][0], y)
+            else:
+                tr.append((x, y))
+            antes = (r, y)
+        else:
+            antes = None
+    momentos = []
+    for v in plan.vids:
+        if v["ruta"] not in vivos:
+            continue
+        momentos += [(pa.get("tipo"), v, float(pa["ini"]), float(pa["fin"])) for pa in v.get("pasajes") or []
+                     if pa.get("tipo") in VOZ_ENTERA_TIPOS + ("BRINDIS",) and pa["fin"] - pa["ini"] >= VOZ_VIVO_MIN_S]
+    for g in plan.coreografias() if _mejora(2373) else []:
+        momentos += [("COREOGRAFIA", w, a, b) for w, a, b, _h0, _h1 in g if w["ruta"] in vivos]
+    cortados, enteros = [], 0
+    for que, v, a, b in momentos:
+        tr = vivos[v["ruta"]]
+        if any(x <= a + 0.6 and y >= b - 0.6 for x, y in tr):
+            enteros += 1
+        elif any(x < b and y > a for x, y in tr):
+            cortados.append((que, os.path.basename(v["ruta"]), a, b, [(x, y) for x, y in tr if x < b and y > a]))
+    return cortados, enteros
+
+
+def sin_lo_reservado(zonas, plan, fps, con_resumen=False):
+    """(18-dic, mejora 2373) El repaso final de un largo: un plano suelto (no en vivo) que cae en lo que solo va ENTERO
+    y en vivo (Planificador.reservado: una coreografía, también desde otra cámara, o lo que se dice importante) pasa a
+    otra parte libre de su momento —de su toma o de otra, lo más cerca en la hora y nunca la de al lado—; el resumen del
+    principio de 15/30 puede asomarlo (con_resumen=False: no se toca). (cambiados, se quedan: no había otra)."""
+    if not getattr(plan, "reservar", False):
+        return 0, 0
+    n = queda = 0
+    for nombre, _z0, _z1, piezas in zonas:
+        if nombre == "APERTURA" and not con_resumen:
+            continue
+        for k, p in enumerate(piezas):
+            it = p.get("item") or {}
+            if p.get("tipo") != "video" or it.get("tipo") != "video" or p.get("en_vivo") or p.get("intro"):
+                continue
+            a = float(p.get("ini") or 0.0)
+            l = p["dur_f"] / float(fps) * float(p.get("vel") or 1.0)
+            if not any(a < y and a + l > x for x, y in plan.reservado(it)):
+                continue
+            mom = p.get("momento") or it.get("momento")
+            try:
+                h = _hora(it, a + l / 2.0)
+            except Exception:
+                h = None
+            al_lado = {(piezas[j].get("item") or {}).get("ruta") for j in (k - 1, k + 1) if 0 <= j < len(piezas)}
+            mejor = None
+            for w in sorted(plan.vids, key=lambda w: not plan.puede_usar(w)):
+                if w.get("tipo") != "video" or w.get("descartar") or (w["ruta"] in al_lado and w is not it):
+                    continue
+                if mom and not (w.get("momento") == mom or any(m == mom for _a, _b, m in w.get("tramos") or [])):
+                    continue
+                if mejor is not None and mejor[3] and not plan.puede_usar(w):
+                    break                               # ya hay una sin repetir: mejor que repetir
+                usa = w is it or plan.puede_usar(w)
+                for u0, u1 in plan.libres(w, [mom] if mom else None):
+                    if u1 - u0 < l:
+                        continue
+                    x = u0
+                    if h is not None:
+                        try:
+                            x = min(max(u0, (h - _hora(w)).total_seconds() - l / 2.0), u1 - l)
+                        except Exception:
+                            x = u0
+                    try:
+                        dt = abs((_hora(w, x + l / 2.0) - h).total_seconds()) if h is not None else 0.0
+                    except Exception:
+                        dt = 0.0
+                    sc = float(plan.puntaje(w, x, l)) - 0.15 * min(1.0, dt / 900.0)
+                    if mejor is None or (usa, sc) > (mejor[3], mejor[0]):
+                        mejor = (sc, w, x, usa)
+            if mejor is None:
+                queda += 1
+                continue
+            _sc, w, x, _usa = mejor
+            plan.usados[it["ruta"]] = [(u, v) for u, v in plan.usados.get(it["ruta"], [])
+                                      if not (abs(u - a) < 0.05 and abs(v - (a + l)) < 0.05)]
+            plan.usos[it["ruta"]] = max(0, plan.usos.get(it["ruta"], 0) - 1)
+            q = plan._pieza(w, x, int(round(l * fps)))
+            nueva = dict(p)
+            nueva.update({kk: q[kk] for kk in ("tipo", "item", "ini", "orden", "momento", "hash")})
+            nueva["sin_reservado"] = True
+            piezas[k] = nueva
+            n += 1
+    return n, queda
 
 
 def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
@@ -13769,6 +14035,8 @@ def main():
             loca_f = final_f = None
             if ver["seg"] <= 90:                         # (2-dic) el de 1 min con la canción de la persona
                 zonas_v, loca_f, final_f = zonas_1min(zonas_v, total_f, fps)
+            # (mejora 2373) en los largos lo importante (coreografías, lo que se dice) solo entra entero y en vivo
+            plan.reservar = _mejora(2373) and ver["seg"] > 180
             for nombre, z0, z1 in zonas_v:
                 fundidos_0 = getattr(plan, "fundidos", 0)
                 repetidos_0 = getattr(plan, "repetidos", 0) or 0
@@ -13780,6 +14048,9 @@ def main():
                     fotos_antes = set(plan.fotos_usadas)
                     if ver["seg"] > 180:                 # (1.8.7) en el adelanto de los largos, cada toma una vez
                         plan.tope_toma = 1
+                        # (mejora 2373) el adelanto puede asomar la coreografía o un discurso (luego va entero): el
+                        # de 15/30 no gasta nada; el de la película, eso tampoco (abajo)
+                        plan.reservar = False
                     # (18-nov, la persona: «mejora el armado para crear historias») el resumen tambien cuenta el dia
                     # EN ORDEN: una parte de preparativos, otra de ceremonia y otra de fiesta (segun lo que haya de
                     # cada una), no «lo mejor de todo» junto (abria con el pastel y luego volvia al maquillaje)
@@ -13813,6 +14084,18 @@ def main():
                         plan.en_apertura = {p["item"]["ruta"] for p in piezas
                                             if p.get("tipo") != "foto" and (p.get("item") or {}).get("ruta")}
                     plan.tope_toma = None
+                    plan.reservar = _mejora(2373) and ver["seg"] > 180
+                    if plan.reservar and es_peli:        # (mejora 2373) lo que asoma de lo que va entero, sin gastar
+                        for p_ap in piezas:
+                            it_ap = p_ap.get("item") or {}
+                            if p_ap.get("tipo") != "video" or not it_ap.get("ruta"):
+                                continue
+                            a_ap = float(p_ap.get("ini") or 0.0)
+                            b_ap = a_ap + p_ap["dur_f"] / float(fps)
+                            if any(a_ap < y and b_ap > x for x, y in plan.reservado(it_ap)):
+                                plan.usados[it_ap["ruta"]] = [
+                                    (u, w) for u, w in plan.usados.get(it_ap["ruta"], [])
+                                    if not (abs(u - a_ap) < 0.05 and abs(w - b_ap) < 0.05)]
                     lo = ver["apertura"][0]
                 else:
                     antes_u = {k: list(v) for k, v in plan.usados.items()}
@@ -14132,6 +14415,16 @@ def main():
                                                         "" if n_rem == 1 else "s"))
                 except Exception as ex:
                     aviso("%s: los pasos del día sin revisar su remate (%s)" % (ver["sufijo"], ex))
+            try:                                 # (mejora 2373) nada troceado de una coreografía o de lo que se dice
+                n_rs, q_rs = sin_lo_reservado(zonas, plan, fps)
+                if n_rs or q_rs:
+                    print("%s: %d plano%s que troceaba%s una coreografía o lo que se dice (eso va entero y en vivo) "
+                          "cambiado%s por otra parte de su momento%s." % (
+                              ver["sufijo"], n_rs, "" if n_rs == 1 else "s", "" if n_rs == 1 else "n",
+                              "" if n_rs == 1 else "s", "; %d se queda%s: no había otra" % (q_rs, "" if q_rs == 1 else "n")
+                              if q_rs else ""))
+            except Exception as ex:
+                aviso("%s: sin revisar lo que va entero (%s)" % (ver["sufijo"], ex))
             lentos, estab = plan.marcar_efectos(zonas, fps, LENTOS.get(ver["sufijo"], 2),
                                                 LENTO_NATURAL.get(ver["sufijo"], 0.0),
                                                 (ritmo.ULTIMO.get("partes") if ritmo and golpes else None))
@@ -14151,6 +14444,11 @@ def main():
             elif plan.repetidos:
                 aviso("%s: %d planos pasan de 2 veces la misma toma (no alcanzaron ni las fotos)."
                       % (ver["sufijo"], plan.repetidos))
+            if ver["seg"] > 180:
+                try:                             # (mejora 2373) lo importante, ¿entero? (se dice con el plan final)
+                    ver = dict(ver, completos=revisar_completos(zonas, plan, fps))
+                except Exception as ex:
+                    aviso("%s: sin revisar lo importante (%s)" % (ver["sufijo"], ex))
             planes.append((ver, tpl, intro, zonas))
             if _mejora(347) and not plan.es_largo():         # (mejora 347) la otra versión corta elige otros trozos
                 for _n, _a, _b, ps_v in zonas:
@@ -14205,6 +14503,14 @@ def main():
             aviso("no se pudo acortar el video largo (%s)" % ex)
             break
         plan, planes = planificar(cambiadas, (planes, list(reporte.get("versiones") or [])))
+    for ver_c, _t, _i, _z in planes:            # (mejora 2373) lo importante del plan FINAL de cada largo
+        cortados, enteros = ver_c.get("completos") or ([], 0)
+        for que, nom, a_c, b_c, tr in cortados:
+            aviso("%s: %s de %s (%.1f-%.1f s) entra CORTADO: solo %s." % (
+                ver_c["sufijo"], que.lower(), nom[:40], a_c, b_c, ", ".join("%.1f-%.1f" % (x, y) for x, y in tr)))
+        if enteros and not cortados:
+            print("%s: lo importante, entero y con su sonido: %d (prédicas, discursos, votos, brindis y coreografías)."
+                  % (ver_c["sufijo"], enteros))
     globals()["PLANES"] = planes                 # para las pruebas: el plan sin tocar Resolve
     globals()["PLAN"] = plan                     # (30-nov) y el planificador (voces, ambientes y cobertura sin Resolve)
     if plan.accidentales:

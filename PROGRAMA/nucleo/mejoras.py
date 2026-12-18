@@ -908,3 +908,7 @@ registrar(2371, "Video de dron solo con lo bonito", True,
 registrar(2372, "Títulos de las intros de fotos más legibles", True,
           "detrás del nombre y su línea, un velo oscuro ancho y suave (no se ve como caja) que oscurece más cuanto más "
           "claro está el fondo: la letra script se lee sobre fotos claras, el sepia de la película o el mural")
+registrar(2373, "Coreografías y palabras siempre completas", True,
+          "en los videos largos, una coreografía (vals, baile sorpresa, primer baile) va entera con su música, también "
+          "si se grabó en varias partes seguidas; completa o nada. Y sus tomas (también las de otra cámara de ese "
+          "instante), los votos, las prédicas, bendiciones y discursos nunca salen troceados bajo la música")

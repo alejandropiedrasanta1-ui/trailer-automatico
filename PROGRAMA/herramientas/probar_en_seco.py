@@ -99,6 +99,10 @@ def largas(tipo):
                     planos = json.loads(ln).get("planos")
                 except ValueError:
                     pass
+        # (18-dic, mejora 2373; REGLA de la persona: coreografías, votos, prédicas y discursos siempre completos)
+        for ln in salida.splitlines():
+            if "entra CORTADO" in ln:
+                errores.append("%s: %s" % (nombre, ln.strip()[:200]))
         if nota is None or not planos:
             errores.append("%s: el plan no salió (%s)" % (nombre, (salida.strip().splitlines() or ["sin salida"])[-1][:160]))
         elif cod != 0:
