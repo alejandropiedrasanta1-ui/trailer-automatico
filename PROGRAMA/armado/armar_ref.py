@@ -5531,16 +5531,45 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     a_mover = []                                  # (clip, camino, segundo de la toma, zoom del estabilizador, franja)
     a_mover_ref = []                              # (clip, plan_movimiento): tomas quietas que se mueven como la referencia
     # la linea anterior de esta plantilla (rearmar): fuera
-    viejas = [project.GetTimelineByIndex(i) for i in range(1, project.GetTimelineCount() + 1)
-              if project.GetTimelineByIndex(i).GetName() == nombre]
+    def _con_nombre():
+        return [project.GetTimelineByIndex(i) for i in range(1, project.GetTimelineCount() + 1)
+                if project.GetTimelineByIndex(i).GetName() == nombre]
+
+    def _soltar_abierta():
+        # (17-dic, auditoría) Resolve NO borra la línea abierta (build_trailers lo hace igual): al rearmar con la línea
+        # vieja a la vista, DeleteTimelines no hacía nada, CreateEmptyTimeline con el mismo nombre daba None y los
+        # reintentos del motor («no puso los planos») fallaban igual. Se abre otra antes de borrar
+        try:
+            actual = project.GetCurrentTimeline()
+            if actual is not None and actual.GetName() == nombre:
+                otra = next((project.GetTimelineByIndex(i) for i in range(1, project.GetTimelineCount() + 1)
+                             if project.GetTimelineByIndex(i).GetName() != nombre), None)
+                if otra is not None:
+                    project.SetCurrentTimeline(otra)
+        except Exception:
+            pass
+    viejas = _con_nombre()
     if viejas:
+        _soltar_abierta()
         mp.DeleteTimelines(viejas)
     eventos = next((f for f in root.GetSubFolderList() or [] if "EVENTOS" in f.GetName()), root)
     mp.SetCurrentFolder(_carpeta(mp, eventos, evento))
-    tl = mp.CreateEmptyTimeline(nombre)
+    quedan = bool(viejas) and bool(_con_nombre())    # era la única línea del proyecto: no se pudo soltar
+    tl = None
+    for _intento in range(4):                     # justo después de borrar, Resolve a veces tarda en soltar el nombre
+        tl = mp.CreateEmptyTimeline(nombre + " (nueva)" if quedan else nombre)
+        if tl is not None:
+            break
+        time.sleep(1.5)
     if tl is None:
         raise RuntimeError("DaVinci no creó la línea %s" % nombre)
     project.SetCurrentTimeline(tl)
+    if quedan:                                    # la nueva ya abierta: la vieja se puede borrar y la nueva toma su nombre
+        try:
+            mp.DeleteTimelines(_con_nombre())
+            tl.SetName(nombre)
+        except Exception:
+            pass
     for k, v in (("useCustomSettings", "1"), ("timelineResolutionWidth", str(ancho)),
                  ("timelineResolutionHeight", str(alto)), ("timelineFrameRate", ("%g" % fps)),
                  ("timelineOutputResolutionWidth", str(ancho)), ("timelineOutputResolutionHeight", str(alto))):
