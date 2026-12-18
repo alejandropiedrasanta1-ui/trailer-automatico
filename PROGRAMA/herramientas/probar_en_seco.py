@@ -158,7 +158,8 @@ def una_plantilla(nombre):
                 errores.append("plano %d: toma descartada (%s)" % (k + 1, corto))
             if rutas.es_video_de_plantilla(ruta):
                 errores.append("plano %d: el video de una plantilla como toma (%s)" % (k + 1, corto))
-            if vertical and not armar_ref.solo_vertical(it):
+            if vertical and not armar_ref.solo_vertical(it) and not (     # (mejora 2365) las fotos de su intro, sí
+                    (info.get("planos") or [{}] * (k + 1))[k].get("foto_intro") and it.get("tipo") == "foto"):
                 errores.append("plano %d: plantilla vertical con una toma que no es vertical (%s)" % (k + 1, corto))
             largo = float(it.get("dur") or 0.0)
             if it.get("tipo") == "video" and largo and (ini < -0.01 or ini > largo):

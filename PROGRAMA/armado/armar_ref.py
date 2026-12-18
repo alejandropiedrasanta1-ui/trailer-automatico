@@ -252,6 +252,9 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     fps = float(getattr(receta, "FPS", 24))
     items = g["decisiones"](list(analisis.get("items") or []))    # (sin videos de plantilla: decisiones los saca)
     vertical = bool(info.get("vertical", True))
+    fotos_intro_v = []
+    if vertical and info.get("automatico") and _intro_en_vertical(info, log):
+        fotos_intro_v = [i for i in items if i.get("tipo") == "foto"]     # (mejora 2365) solo para su intro
     if vertical:
         # (7-dic, la persona: «los verticales solo aceptan las tomas verticales, ya no acepta tomas horizontales ni las
         # de dron, tampoco acepta fotos; nueva regla: aplica para todas las plantillas verticales y las automáticas del
@@ -531,7 +534,10 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     elegir_tomas.fotos = {}
     try:                                             # (1.9.10) 1 a 3 fotos del evento, solo si el evento trae fotos
         # (30-nov) calcada la referencia, las fotos son las que ELLA tiene (calcar.fotos), no 3 repartidas
-        if vertical:                                 # (7-dic) plantilla vertical: ninguna foto (solo_vertical)
+        if vertical and fotos_intro_v:               # (mejora 2365) fotos SOLO en su intro, dibujada en vertical
+            plan_f = g["Planificador"](fotos_intro_v, fps)
+            elegir_tomas.fotos = _fotos_intro(plan_f, huecos, False)
+        elif vertical:                               # (7-dic) plantilla vertical: ninguna foto (solo_vertical)
             elegir_tomas.fotos = {}
         elif info.get("automatico"):                 # (7-dic) automaticas.py: fotos SOLO en su intro (si la tiene)
             elegir_tomas.fotos = _fotos_intro(plan, huecos, bool(info.get("vertical", True)))
@@ -5479,6 +5485,51 @@ def captions_propios(tl, mp, root, g, info, fps, con_toma, tipo_evento, log=prin
     return n
 
 
+INTRO_V_FOTOS = 8                # (mejora 2365) las fotos de la intro de una vertical, una por golpe
+INTRO_V_S = (3.0, 6.0)           # lo que puede durar esa intro
+
+
+def _intro_en_vertical(info, log=print):
+    """(18-dic, mejora 2365; la persona: «en las verticales puedes poner la opción de crear intros con fotos, así como
+    las horizontales en forma vertical») Una vertical AUTOMÁTICA empieza con 8 fotos del evento al golpe de su canción
+    (los planos de los primeros INTRO_V_S segundos se rehacen como huecos «foto_intro», hasta un corte que ya tenía) y
+    encima, la intro de composición en 9:16 (_intro_composicion). Cambia info (una vez). True si la lleva."""
+    if info.get("intro_v"):
+        return True
+    try:
+        import mejoras
+        if not mejoras.activa(2365):
+            return False
+    except Exception:
+        return False
+    planos = list(info.get("planos") or [])
+    if not planos or any(p.get("foto_intro") for p in planos):
+        return False
+    golpes = [float(x) for x in (info.get("ritmo") or {}).get("golpes") or [] if float(x) > 0.25]
+    paso = (golpes[-1] - golpes[0]) / max(1, len(golpes) - 1) if len(golpes) > 1 else 0.5
+    quiero = golpes[INTRO_V_FOTOS] if len(golpes) > INTRO_V_FOTOS else INTRO_V_FOTOS * paso
+    cortes = [float(p["fin"]) for p in planos[:-1] if INTRO_V_S[0] <= float(p["fin"]) <= INTRO_V_S[1]]
+    if not cortes:
+        return False
+    fin = min(cortes, key=lambda c: abs(c - quiero))
+    dentro = [g for g in golpes if 0.3 < g < fin - 0.3]
+    if len(dentro) >= INTRO_V_FOTOS - 1:            # 7 bordes en golpes repartidos parejo
+        bordes = [dentro[int(round(k * (len(dentro) - 1) / float(INTRO_V_FOTOS - 2)))] for k in range(INTRO_V_FOTOS - 1)]
+    else:
+        bordes = [fin * k / float(INTRO_V_FOTOS) for k in range(1, INTRO_V_FOTOS)]
+    bordes = [0.0] + sorted(set(round(b, 3) for b in bordes)) + [round(fin, 3)]
+    if len(bordes) != INTRO_V_FOTOS + 1 or min(b - a for a, b in zip(bordes, bordes[1:])) < 0.25:
+        bordes = [round(fin * k / float(INTRO_V_FOTOS), 3) for k in range(INTRO_V_FOTOS + 1)]
+    resto = [p for p in planos if float(p["ini"]) >= fin - 1e-3]
+    intro = [{"ini": a, "fin": b, "dur": round(b - a, 3), "entra": "corte", "foto_intro": True}
+             for a, b in zip(bordes, bordes[1:])]
+    info["planos"] = intro + resto
+    info["intro_v"] = True
+    log("Plantilla «%s»: empieza con %d fotos del evento al golpe (%.1f s) y su intro en vertical (mejora 2365)." % (
+        info.get("nombre") or "", INTRO_V_FOTOS, fin))
+    return True
+
+
 def _intro_composicion(info, fotos_en, derecha, fps, log, texto=None):
     """(9-dic, la persona: «en la página de Horizontal abajo deja un icono de ver más y metes estas intros, y la que
     seleccione le aplicas la intro; esto aplica para todos los horizontales») Si en «Ver más» hay elegida una intro de
@@ -5487,15 +5538,19 @@ def _intro_composicion(info, fotos_en, derecha, fps, log, texto=None):
     lo mismo que esos huecos, con cada foto entrando donde empieza el suyo (los golpes de la canción). Devuelve
     {"hecho", "sitios", "bordes"} o None (van las fotos sueltas, como siempre). texto: (nombre, línea) del caption
     de apertura dentro del clip; no va si la plantilla ya pone un caption suyo durante la intro (no van dos)."""
-    if info.get("vertical", True):
-        return None
     import intro_fotos
     import motor
+    vertical = bool(info.get("vertical", True))
+    if vertical and not info.get("intro_v"):        # (mejora 2365) solo la vertical con su intro de fotos
+        return None
     # (11-dic, la persona: «la intro que escoja reemplaza la intro de las plantillas horizontales») también las de
     # Ajustes (Zoom, la de fábrica, Destello, B/N…: intro_fotos.es_base); antes con ellas iban las fotos sueltas
     clave = str(os.environ.get("TRAILER_INTRO") or motor.leer_estado().get("intro_tipo") or "zoom").lower()
     if not (intro_fotos.es(clave) or intro_fotos.es_base(clave)):
         return None
+    if vertical:                                     # a 1080x1920; las que no caben en 9:16, como ráfaga
+        intro_fotos = intro_fotos.vertical()
+        clave = intro_fotos.clave_vertical(clave if intro_fotos.es(clave) else "rafaga")
     planos = info.get("planos") or []
     sitios = [k for k, h in enumerate(planos) if h.get("foto_intro")]
     if len(sitios) < 2 or sitios != list(range(len(sitios))) or any(k not in fotos_en for k in sitios):

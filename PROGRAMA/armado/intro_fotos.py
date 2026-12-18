@@ -24,6 +24,7 @@ import glob
 import hashlib
 import math
 import os
+import sys
 import subprocess
 import weakref
 import wave
@@ -145,9 +146,39 @@ def _a_clip(c, sal, ani):
 
 
 def carpeta():
-    d = os.path.join(rutas.DATOS, "intros_fotos")
+    d = os.path.join(rutas.DATOS, "intros_fotos" if W >= H else os.path.join("intros_fotos", "vertical"))
     os.makedirs(d, exist_ok=True)
     return d
+
+
+# (18-dic, mejora 2365; la persona: «en las verticales puedes poner la opción de crear intros con fotos, así como las
+# horizontales en forma vertical») las intros a 1080x1920 para las plantillas VERTICALES: el mismo código con W y H
+# cambiados (vertical()). MEDIDO en una hoja con 8 fotos de la boda 27-nov: ráfaga, glitch, giro, luz y muro llenan
+# el cuadro; tira, polaroids, mosaico, abanico y vuelo están pensadas para apaisado (tarjetas chicas en mucho vacío,
+# la película cruzada debajo del texto): en vertical van como ráfaga
+VERTICALES_OK = ("rafaga", "glitch", "giro", "luz", "muro")
+_VERTICAL = {}
+
+
+def vertical():
+    """Este módulo dibujando a 1080x1920 (otra copia, una vez); sus clips van a intros_fotos/vertical."""
+    if W < H:
+        return sys.modules[__name__]
+    if "m" not in _VERTICAL:
+        import types
+        with open(__file__, encoding="utf-8") as f:
+            src = f.read().replace("W, H, SR = 1920, 1080, 48000", "W, H, SR = 1080, 1920, 48000", 1)
+        m = types.ModuleType(__name__ + "_vertical")
+        m.__file__ = __file__
+        exec(compile(src, __file__, "exec"), m.__dict__)
+        _VERTICAL["m"] = m
+    return _VERTICAL["m"]
+
+
+def clave_vertical(clave):
+    """La intro que va en vertical para la elegida (las que no caben en 9:16 van como ráfaga)."""
+    clave = str(clave or "").lower()
+    return clave if clave in VERTICALES_OK or es_base(clave) else "rafaga"
 
 
 def _audios():
@@ -364,7 +395,7 @@ def _rafaga(L, fotos):
     cor = _CORTES["rafaga"]
     ini = np.cumsum([0] + cor)
     N = 40
-    fs = [L.cubrir(f, 2208, 1242) for f in fotos]
+    fs = [L.cubrir(f, int(W * 1.15), int(H * 1.15)) for f in fotos]
 
     rayas = {}
 
@@ -613,7 +644,7 @@ def _luz(L, fotos):
     paso, D, N = 10.0, 6.0, 80
     fs = []
     for f in fotos:
-        im = L.cubrir(f, 2304, 1296, nitidez=0.35)
+        im = L.cubrir(f, int(W * 1.2), int(H * 1.2), nitidez=0.35)
         fs.append(L.con_caras(1 - (1 - im) * (1 - 0.32 * cv2.GaussianBlur(im, (0, 0), 22)), im))   # un velo de luz
     luces = _luces(L)
 
@@ -640,7 +671,7 @@ def _luz(L, fotos):
 def _glitch(L, fotos):
     np = L.np
     hb, N = 5.0, 40
-    fs = [L.cubrir(f, 2208, 1242) for f in fotos]
+    fs = [L.cubrir(f, int(W * 1.15), int(H * 1.15)) for f in fotos]
 
     def glitch(img, gl, semilla):
         if gl < 0.03:
@@ -671,7 +702,7 @@ def _glitch(L, fotos):
 
 def _giro(L, fotos):
     hb, T, N = 5.0, 3.6, 40
-    fs = [L.cubrir(f, 2400, 1350) for f in fotos]
+    fs = [L.cubrir(f, int(W * 1.25), int(H * 1.25)) for f in fotos]
 
     def toma(i, f):
         g = f - i * hb

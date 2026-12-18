@@ -883,3 +883,6 @@ registrar(2363, "Discursos, prédicas y bendiciones en vivo, completos", True,
 registrar(2364, "Horizontal 1 con música de fiesta al final", True,
           "la Horizontal 1 suena con su épica y, hacia el final, cambia a la canción de fiesta del estilo; los huecos "
           "desde ese cambio van con tomas de la fiesta")
+registrar(2365, "Intro de fotos en las verticales (propuesta 2)", False,
+          "las plantillas verticales automáticas empiezan con 8 fotos del evento al golpe de su canción y la intro de "
+          "composición dibujada en 9:16 (ráfaga, glitch, giro, luz o muro); después, solo tomas verticales")
