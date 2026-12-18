@@ -5493,7 +5493,8 @@ def captions_propios(tl, mp, root, g, info, fps, con_toma, tipo_evento, log=prin
 
 
 INTRO_V_FOTOS = 8                # (mejora 2365) las fotos de la intro de una vertical, una por golpe
-INTRO_V_S = (3.0, 6.0)           # lo que puede durar esa intro
+INTRO_V_S = (2.4, 7.5)           # lo que puede durar esa intro (18-dic: AUTOMATICO 2 no tenía corte entre 3 y 6 s)
+INTRO_V_FOTO_MIN = 0.38          # lo menos que dura cada foto de esa intro
 
 
 def _intro_en_vertical(info, log=print):
@@ -5511,7 +5512,8 @@ def _intro_en_vertical(info, log=print):
     golpes = [float(x) for x in (info.get("ritmo") or {}).get("golpes") or [] if float(x) > 0.25]
     paso = (golpes[-1] - golpes[0]) / max(1, len(golpes) - 1) if len(golpes) > 1 else 0.5
     quiero = golpes[INTRO_V_FOTOS] if len(golpes) > INTRO_V_FOTOS else INTRO_V_FOTOS * paso
-    cortes = [float(p["fin"]) for p in planos[:-1] if INTRO_V_S[0] <= float(p["fin"]) <= INTRO_V_S[1]]
+    cortes = [float(p["fin"]) for p in planos[:-1] if INTRO_V_S[0] <= float(p["fin"]) <= INTRO_V_S[1]
+              and float(p["fin"]) / INTRO_V_FOTOS >= INTRO_V_FOTO_MIN]
     if not cortes:
         return False
     fin = min(cortes, key=lambda c: abs(c - quiero))
