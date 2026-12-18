@@ -889,3 +889,7 @@ registrar(2365, "Intro de fotos en las verticales (propuesta 2)", False,
 registrar(2366, "Intro de fotos más corta en las horizontales (propuesta 2)", False,
           "en las horizontales automáticas cada foto de la intro dura un golpe (unos 5 s en vez de 11) y el tiempo que "
           "sobra va en planos de video al compás: el video arranca antes")
+registrar(2367, "En vivo, solo lo que se dice (propuesta 2)", False,
+          "en los videos de 15 y 30 min y la película, un momento en vivo de una prédica, unos votos o un discurso va "
+          "desde un poco antes de la primera palabra hasta un poco después de la última (sin minutos de ceremonia "
+          "callada alrededor); se eligen los mejores según el largo del video")

@@ -227,6 +227,7 @@ def medidas(zonas, fps=24.0, es_malo=None):
     """es_malo(item, instante): si ese cuadro de la IA no sirve (el armado pasa el suyo: Planificador.malo_ia, que
     además da por buena la pista de baile en tripie, más la gente delante); sin él, _malo_ia."""
     durs, rutas_, fotos, malos, prota, cercanos, momentos = [], [], 0, 0, 0, 0, set()
+    tapados = []                                 # (mejora 2367) el plano abre tapado con una toma de apoyo
     horas, posados, racha, racha_max = [], 0, 0, 0
     claves_vistas = set()
     huellas_p = []                               # (15-dic, mejora 355) la huella de imagen (dHash) de cada plano
@@ -242,6 +243,7 @@ def medidas(zonas, fps=24.0, es_malo=None):
                 claves_vistas.add(k)
         durs.append(d)
         rutas_.append(it.get("ruta") or "")
+        tapados.append(bool(p.get("abre_con_apoyo")))
         # (8-dic noche, mejora 98) la historia en orden y los posados seguidos también se miden en seco
         if it.get("tipo") != "foto" and it.get("hora") and it.get("reloj") != "dudoso":
             horas.append(str(it["hora"]))
@@ -267,7 +269,7 @@ def medidas(zonas, fps=24.0, es_malo=None):
     usos = {}
     for r in rutas_:
         usos[r] = usos.get(r, 0) + 1
-    seguidas = sum(1 for a, b in zip(rutas_, rutas_[1:]) if a and a == b)
+    seguidas = sum(1 for a, b, tb in zip(rutas_, rutas_[1:], tapados[1:]) if a and a == b and not tb)
     # (mejora 355 de las 200) lo que SE VE igual cerca en la línea (a menos de VISTO_IGUAL_CERCA planos), aunque sea de
     # otra toma o de otra parte: «la misma imagen dos veces» por huella, no por nombre
     iguales_cerca, nombres_ig = 0, set()
@@ -280,7 +282,7 @@ def medidas(zonas, fps=24.0, es_malo=None):
                 nombres_ig.add(nombre_corto(r2))
                 break
     # (mejora 354) qué tomas: el consejo las nombra para ir a verlas
-    nombres_seg = sorted({nombre_corto(a) for a, b in zip(rutas_, rutas_[1:]) if a and a == b})
+    nombres_seg = sorted({nombre_corto(a) for a, b, tb in zip(rutas_, rutas_[1:], tapados[1:]) if a and a == b and not tb})
     mas = max(usos, key=usos.get)
     return {"planos": n, "segundos": round(sum(durs), 1), "plano_medio_s": round(media, 2),
             "ritmo_variacion": round(var, 2), "tomas_distintas": len(usos), "mas_usada": max(usos.values()),

@@ -4255,6 +4255,8 @@ class Planificador:
             if fondo_v:
                 d_v = float(v.get("dur") or 0.0)
                 tramos_v = [(max(0.0, p0 - 0.5), min(d_v or p1 + 0.5, p1 + 0.5)) for p0, p1 in voz_v]
+            elif voz_v and _mejora(2367):
+                tramos_v = tramos_de_voz(tramos_v, voz_v)       # (mejora 2367) ceñido a lo que se dice
             for a, b in tramos_v:
                 con_voz = any(p0 < b and p1 > a for p0, p1 in voz_v)
                 if b - a < (min(mn, VOZ_VIVO_MIN_S) if con_voz else mn):
@@ -4312,10 +4314,15 @@ class Planificador:
                 ya.add(id(c))
         orden_c += [c for c in cand if id(c) not in ya]
         piezas, puesto, tomas, horas = [], 0, set(), []
+        varios = _mejora(2367)                   # (mejora 2367) la prédica en dos partes: dos momentos de su toma
+        ya_v = {}
         for sc, v, x, l, hay, fondo_v, del_evento in orden_c:
-            if len(piezas) >= n_max:
-                break
-            if v["ruta"] in tomas:
+            # (mejora 2367) los de voz (prédica, discursos) tienen 3 lugares más: manda el tope de tiempo del capítulo
+            habla_c = varios and any(pa.get("tipo") in VOZ_ENTERA_TIPOS + ("BRINDIS",) and pa["ini"] < x + l and pa["fin"] > x
+                                     for pa in v.get("pasajes") or [])
+            if len(piezas) >= n_max + (3 if habla_c else 0):
+                continue
+            if v["ruta"] in tomas and (not varios or any(x < b_ and a_ < x + l for a_, b_ in ya_v.get(v["ruta"], ()))):
                 continue
             try:                                 # el mismo instante desde otra camara: uno solo en vivo
                 h0, h1 = _hora(v, x), _hora(v, x + l)
@@ -4381,10 +4388,21 @@ class Planificador:
             if parches or cortes:
                 p["cortes_vivo"] = sorted(parches + cortes, key=lambda c: c[0])
                 p["parches_vivo"] = len(parches)
+            if varios and v["ruta"] in tomas and not fondo_v:
+                # (mejora 2367) otra parte de la MISMA toma (la prédica en dos partes): abre tapada con una toma de apoyo
+                # de ese momento mientras su voz sigue (si quedan pegadas no se ve el salto); sin apoyo, no entra
+                ap = self._cortes_vivo(v, x, max(lf, int(2 * EN_VIVO_CORTE_CADA_S * fps))) or []
+                if not ap:
+                    continue
+                pz = ap[0][1]
+                resto = [c for c in p.get("cortes_vivo") or [] if c[0] >= int(pz.get("dur_f") or 0)]
+                p["cortes_vivo"] = [(0, pz)] + resto
+                p["abre_con_apoyo"] = True
             piezas.append(p)
             if h0 is not None:
                 horas.append((h0, h1))
             tomas.add(v["ruta"])
+            ya_v.setdefault(v["ruta"], []).append((x, x + lf / float(fps)))
             puesto += lf
         return piezas
 
@@ -11052,6 +11070,33 @@ def voces_en_vivo(zonas, fps):
 
 VIVO_PEDAZO_MIN_S = 1.5
 VOZ_ENTERA_TIPOS = ("VOTOS", "DECLARACION", "DISCURSO", "PASTOR")
+VOZ_CLUSTER_S = 15.0         # (mejora 2367) lo que se dice con pausas de menos de esto va en el mismo momento en vivo
+VOZ_CLUSTER_ANTES_S, VOZ_CLUSTER_DESPUES_S = 1.0, 1.5
+
+
+def tramos_de_voz(tramos, voz):
+    """(18-dic, mejora 2367; la persona: «que sean clips completos de las locuciones, del sermón… los mejores momentos de
+    los sermones»; VISTO en el de 30 min del XV 13-dic: el momento en vivo del pastor eran 248 s de su toma y la
+    transcripción solo tenía su prédica en 62) Los tramos de una toma CON voz de corrido (votos, prédica, discurso) se
+    vuelven los grupos de lo que se dice (pausas de menos de VOZ_CLUSTER_S), desde un poco antes de la primera palabra
+    hasta un poco después de la última; cada grupo es un momento en vivo posible (el armado elige los mejores según lo
+    que quepa). Los tramos sin voz, igual (bailes, shows)."""
+    out = []
+    for a, b in tramos:
+        dentro = sorted((max(a, p0), min(b, p1)) for p0, p1 in voz if p0 < b and p1 > a)
+        if not dentro:
+            out.append((a, b))
+            continue
+        grupos = [list(dentro[0])]
+        for p0, p1 in dentro[1:]:
+            if p0 - grupos[-1][1] <= VOZ_CLUSTER_S:
+                grupos[-1][1] = max(grupos[-1][1], p1)
+            else:
+                grupos.append([p0, p1])
+        out += [(max(a, g0 - VOZ_CLUSTER_ANTES_S), min(b, g1 + VOZ_CLUSTER_DESPUES_S)) for g0, g1 in grupos]
+    return out
+
+
 VOZ_ENTERA_HUECO_S = 6.0      # lo que se dice a menos de esto (el voto de la novia tras el del novio) va junto
 VOZ_ENTERA_ANTES_S = 0.6      # antes de la primera palabra
 VOZ_ENTERA_COLA_S = 1.0       # despues de la ultima
