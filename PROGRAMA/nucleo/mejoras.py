@@ -886,3 +886,6 @@ registrar(2364, "Horizontal 1 con música de fiesta al final", True,
 registrar(2365, "Intro de fotos en las verticales (propuesta 2)", False,
           "las plantillas verticales automáticas empiezan con 8 fotos del evento al golpe de su canción y la intro de "
           "composición dibujada en 9:16 (ráfaga, glitch, giro, luz o muro); después, solo tomas verticales")
+registrar(2366, "Intro de fotos más corta en las horizontales (propuesta 2)", False,
+          "en las horizontales automáticas cada foto de la intro dura un golpe (unos 5 s en vez de 11) y el tiempo que "
+          "sobra va en planos de video al compás: el video arranca antes")

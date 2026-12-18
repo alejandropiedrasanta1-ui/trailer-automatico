@@ -253,7 +253,7 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     items = g["decisiones"](list(analisis.get("items") or []))    # (sin videos de plantilla: decisiones los saca)
     vertical = bool(info.get("vertical", True))
     fotos_intro_v = []
-    if vertical and info.get("automatico") and _intro_en_vertical(info, log):
+    if vertical and info.get("automatico") and _mejora_n(2365):
         fotos_intro_v = [i for i in items if i.get("tipo") == "foto"]     # (mejora 2365) solo para su intro
     if vertical:
         # (7-dic, la persona: «los verticales solo aceptan las tomas verticales, ya no acepta tomas horizontales ni las
@@ -311,6 +311,11 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                 info["planos"] = nuevos
         except Exception as ex:
             log("  plantilla: los cortes de siempre (%s)" % ex)
+    # (18-dic) la intro, DESPUÉS de replanear (que rehace los planos desde el ritmo)
+    if not vertical and info.get("automatico"):
+        _intro_corta(info, log)                      # (mejora 2366) la intro de fotos a un golpe por foto
+    if fotos_intro_v and not _intro_en_vertical(info, log):
+        fotos_intro_v = []                           # (mejora 2365) sin sitio para la intro: como siempre
     huecos = list(info["planos"])
     zonas = [m for m in ("MAQUILLAJE", "IGLESIA", "FIESTA") if plan.capacidad_f(m, (1.0, 3.0)) > 0]
     if not zonas:
@@ -5494,15 +5499,11 @@ def _intro_en_vertical(info, log=print):
     las horizontales en forma vertical») Una vertical AUTOMÁTICA empieza con 8 fotos del evento al golpe de su canción
     (los planos de los primeros INTRO_V_S segundos se rehacen como huecos «foto_intro», hasta un corte que ya tenía) y
     encima, la intro de composición en 9:16 (_intro_composicion). Cambia info (una vez). True si la lleva."""
-    if info.get("intro_v"):
-        return True
-    try:
-        import mejoras
-        if not mejoras.activa(2365):
-            return False
-    except Exception:
+    if not _mejora_n(2365):
         return False
     planos = list(info.get("planos") or [])
+    if planos and planos[0].get("foto_intro") and info.get("intro_v"):
+        return True                                  # (ya la lleva)
     if not planos or any(p.get("foto_intro") for p in planos):
         return False
     golpes = [float(x) for x in (info.get("ritmo") or {}).get("golpes") or [] if float(x) > 0.25]
@@ -5527,6 +5528,57 @@ def _intro_en_vertical(info, log=print):
     info["intro_v"] = True
     log("Plantilla «%s»: empieza con %d fotos del evento al golpe (%.1f s) y su intro en vertical (mejora 2365)." % (
         info.get("nombre") or "", INTRO_V_FOTOS, fin))
+    return True
+
+
+INTRO_CORTA_MIN_S = 1.2          # (mejora 2366) lo menos que dura un plano de video nuevo tras la intro corta
+
+
+def _mejora_n(n):
+    """mejoras.activa(n); False si no se puede saber (las de la propuesta 2 van apagadas de fábrica)."""
+    try:
+        import mejoras
+        return bool(mejoras.activa(n))
+    except Exception:
+        return False
+
+
+def _intro_corta(info, log=print):
+    """(18-dic, mejora 2366; la persona: «verifica con cuál llama la atención, cuál retiene a la gente»; MEDIDO con el
+    juez de retención en la Horizontal 1 del XV 13-dic: el primer corte de video llegaba a los 10,9 s, 8 fotos de 2
+    golpes) La intro de fotos de una horizontal automática a UN golpe por foto (~5 s); lo que sobra hasta donde acababa,
+    en planos de video al compás de la canción. Cambia info (una vez). True si la acortó."""
+    if not _mejora_n(2366):
+        return False
+    planos = list(info.get("planos") or [])
+    k = 0
+    while k < len(planos) and planos[k].get("foto_intro"):
+        k += 1
+    if k < 4:
+        return False
+    fin = float(planos[k - 1]["fin"])
+    ritmo = info.get("ritmo") or {}
+    golpes = [float(x) for x in ritmo.get("golpes") or [] if 0.25 < float(x) < fin]
+    if len(golpes) < k:
+        return False
+    bordes = [0.0] + golpes[:k]                      # una foto por golpe
+    nuevo_fin = bordes[-1]
+    if fin - nuevo_fin < INTRO_CORTA_MIN_S:
+        return abs(fin - nuevo_fin) < 0.05           # (ya estaba corta: True)
+    cs = [float(x) for x in ritmo.get("compases") or [] if nuevo_fin + INTRO_CORTA_MIN_S <= float(x) <= fin - INTRO_CORTA_MIN_S]
+    cortes_v = [nuevo_fin]
+    for c in cs:
+        if c - cortes_v[-1] >= INTRO_CORTA_MIN_S:
+            cortes_v.append(c)
+    cortes_v.append(fin)
+    intro = [dict(planos[j], ini=round(a, 3), fin=round(b, 3), dur=round(b - a, 3))
+             for j, (a, b) in enumerate(zip(bordes, bordes[1:]))]
+    videos = [{"ini": round(a, 3), "fin": round(b, 3), "dur": round(b - a, 3), "entra": "corte"}
+              for a, b in zip(cortes_v, cortes_v[1:])]
+    info["planos"] = intro + videos + planos[k:]
+    info["intro_corta"] = True
+    log("Plantilla «%s»: intro de %d fotos en %.1f s (antes %.1f) y %d plano%s de video al compás hasta el %.1f s "
+        "(mejora 2366)." % (info.get("nombre") or "", k, nuevo_fin, fin, len(videos), "" if len(videos) == 1 else "s", fin))
     return True
 
 
