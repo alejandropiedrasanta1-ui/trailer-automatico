@@ -5029,7 +5029,8 @@ def plantillas_de_motor(est_=None):
     out = {}
     try:
         import automaticas
-        for n in est_.get("plantillas_largas") or []:
+        # (18-dic) y la de 1 min (Horizontal 0, automaticas.MOTOR_H), que va con los tráilers
+        for n in list(est_.get("plantillas_trailer") or []) + list(est_.get("plantillas_largas") or []):
             v = automaticas.version_larga(n)
             if v in VERSIONES or v in versiones_largas():
                 out[n] = v

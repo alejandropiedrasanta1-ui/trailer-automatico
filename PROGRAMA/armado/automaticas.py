@@ -107,12 +107,21 @@ LARGA_V = 1                      # al subirlo se rehace su info.json
 # (8-dic noche, la persona: «elimina la 1, la 2 y la 3 de horizontal y renombra las plantillas según el orden») las
 # horizontales que quedan, en su orden: la ventana, los avisos y el archivo del video las llaman Horizontal 1, 2, 3 y 4
 # (sus carpetas siguen siendo TRAILER PLANTILLA 4-7: una «HORIZONTAL 3» de la persona ya existe y nunca se pisa)
-ORDEN_H = HORIZONTALES + tuple(LARGAS)
+# (18-dic, la persona: «te faltó la plantilla 0, la de 1 minuto, la que tenía la intro, la musiquita y luego la música
+# de fiesta al final… vuélvela a poner en la página de horizontal») el video de 1 MIN del programa (build_trailers «1min»:
+# intro de fotos, su canción y la de fiesta al final; con él sale su VERTICAL 9:16 con la misma música) como una tarjeta
+# más de los TRÁILERS: «Horizontal 0» (TRAILER PLANTILLA 9). Se arma como las largas: pide esa versión al motor
+# (motor.plantillas_de_motor), no huecos de armar_ref. Se escondió el 8-dic al dejar solo las automáticas en horizontal
+CORTA_H = "TRAILER PLANTILLA 9"
+MOTOR_H = {CORTA_H: "1min"}
+LARGA_S["1min"] = 60.0
+DEL_PROGRAMA = dict(MOTOR_H, **LARGAS)          # todas las que piden un video del programa
+ORDEN_H = (CORTA_H,) + HORIZONTALES + tuple(LARGAS)
 
 
 # (8-dic noche, la persona: «Horizontal 1, poner una etiqueta que diga PARA XV AÑOS; Horizontal 2, PARA BODAS») solo
 # lo dice (en la portada y en su texto): las dos se arman en cualquier evento si están marcadas
-ETIQUETA_H = {HORIZONTAL: "Para XV años", HORIZONTAL_5: "Para bodas"}
+ETIQUETA_H = {HORIZONTAL: "Para XV años", HORIZONTAL_5: "Para bodas", CORTA_H: "Intro, fotos y fiesta"}
 if PELICULA_H in LARGAS:
     ETIQUETA_H[PELICULA_H] = "Película"
 
@@ -132,10 +141,11 @@ def solo_h():
 
 
 def titulo(nombre):
-    """Cómo se llama una plantilla en la ventana: «Horizontal 1» (TRAILER PLANTILLA 4) … «Horizontal 4» (la 7)."""
+    """Cómo se llama una plantilla en la ventana: «Horizontal 0» (la de 1 min, TRAILER PLANTILLA 9), «Horizontal 1»
+    (TRAILER PLANTILLA 4) … «Horizontal 4» (la 7)."""
     n = str(nombre or "").strip()
     if n.upper() in ORDEN_H and solo_h():
-        return "Horizontal %d" % (ORDEN_H.index(n.upper()) + 1)
+        return "Horizontal %d" % ORDEN_H.index(n.upper())
     return n.title()
 
 
@@ -1234,7 +1244,7 @@ def preparar(log=print, tipo_evento=None):
             raise
         except Exception as ex:
             log("Aviso: no se pudo preparar «%s» (%s)." % (nombre, ex))
-    for nombre, version in LARGAS.items():       # (8-dic) las de 15 y 30 min: el video largo del programa
+    for nombre, version in DEL_PROGRAMA.items():  # (8-dic) las de 15 y 30 min: el video largo del programa (y la 0)
         try:
             hechas += _hacer_larga(nombre, version, log) == "hecha"
         except rutas.Detenido:
@@ -1274,8 +1284,10 @@ def _hacer_larga(nombre, version, log=_log_nada):
     minutos = int(round(dur / 60.0))
     os.makedirs(c, exist_ok=True)
     info = _info_base(nombre, False, dur, [], "", "larga|%s|%s" % (version, LARGA_V))
-    info.update({"seccion": "largo", "motor": version, "larga_v": LARGA_V, "con_audio": True,
-                 "origen": "automática (el video de %d min del programa)" % minutos})
+    info.update({"seccion": "trailer" if nombre in MOTOR_H else "largo", "motor": version, "larga_v": LARGA_V,
+                 "con_audio": True, "origen": "automática (el video de %d min del programa)" % minutos})
+    if nombre in MOTOR_H:                        # (18-dic) la 0: el de 1 min, con los tráilers
+        info["origen"] = "automática (el video de 1 min del programa: intro de fotos, su canción y la fiesta al final)"
     if version == "pelicula":                    # (mejora 2001) dura lo que dé el material
         info["origen"] = "automática (la película del programa: 10-20 min, lo que dé el material)"
     origen = None
@@ -1294,8 +1306,9 @@ def _hacer_larga(nombre, version, log=_log_nada):
         json.dump(info, f, ensure_ascii=False, indent=1)
     os.replace(tmp, os.path.join(c, "info.json"))
     _VERSION_LARGA.pop(nombre, None)
-    log("  «%s» lista: %s del programa, con la voz original de los momentos importantes." % (
-        nombre, "la película (10-20 min)" if version == "pelicula" else "el video de %d min" % minutos))
+    log("  «%s» lista: %s del programa%s." % (
+        nombre, "la película (10-20 min)" if version == "pelicula" else "el video de %d min" % minutos,
+        "" if nombre in MOTOR_H else ", con la voz original de los momentos importantes"))
     return "hecha"
 
 
@@ -1305,7 +1318,7 @@ _VERSION_LARGA = {}               # nombre -> (fecha de su info.json, versión):
 def version_larga(nombre):
     """«15min» / «30min» si esa plantilla es una LARGA del programa (info «motor»); '' si no lo es o si la carpeta con
     ese nombre es de la persona."""
-    if nombre not in LARGAS:
+    if nombre not in DEL_PROGRAMA:
         return ""
     ruta = os.path.join(carpeta(nombre), "info.json")
     try:
@@ -1340,7 +1353,7 @@ def limpiar_copias(log=print):
         nombres = os.listdir(base)
     except OSError:
         return {}
-    propias = set(TODAS) | set(LARGAS)
+    propias = set(TODAS) | set(DEL_PROGRAMA)
     cambios = {}
     for n in sorted(nombres):
         c = os.path.join(base, n)
@@ -1403,7 +1416,7 @@ def faltan():
                     return True
         except (OSError, ValueError):
             return True
-    for n, version in LARGAS.items():            # (8-dic) las de 15 y 30 min (una de la persona con ese nombre: nada)
+    for n, version in DEL_PROGRAMA.items():      # (8-dic) las de 15 y 30 min (una de la persona con ese nombre: nada)
         if _larga_al_dia(n, version) in (None, "vieja"):
             return True
     return False
@@ -1421,11 +1434,11 @@ def marcar_por_defecto(est):
     # marcaron alguna vez): las de antes que la persona quitó no se vuelven a marcar
     ya = int(est.get("automaticas_defecto") or 0) >= DEFECTO_V
     marcadas = set(est.get("automaticas_marcadas") or ((VERTICALES + (HORIZONTAL,)) if ya else ()))
-    nuevas = [n for n in TODAS if n not in marcadas and os.path.isfile(os.path.join(carpeta(n), "info.json"))]
+    nuevas = [n for n in TODAS + (CORTA_H,) if n not in marcadas and os.path.isfile(os.path.join(carpeta(n), "info.json"))]
     if not nuevas:
         return False
     ocultas = set(est.get("plantillas_ocultas") or [])
-    for clave, nombres in (("plantillas_ref", VERTICALES), ("plantillas_trailer", HORIZONTALES)):
+    for clave, nombres in (("plantillas_ref", VERTICALES), ("plantillas_trailer", (CORTA_H,) + HORIZONTALES)):
         lista = list(est.get(clave) or [])
         for n in nombres:
             if n in nuevas and n not in lista and n not in ocultas:
