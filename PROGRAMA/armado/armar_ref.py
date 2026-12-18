@@ -274,6 +274,12 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     plan = g["Planificador"](items, fps)
     plan.vids = [v for v in plan.vids if not v.get("ladeada")]     # (26-nov) las acostadas solo se enderezan en el video 16:9
     if info.get("solo") == "dron":                   # (mejora 2350) el VIDEO DRON: lo mejor del dron, al golpe (video_dron)
+        # (17-dic, auditoría) lo de CADA plantilla se reinicia más abajo, pero el dron sale antes: armar() usaba las fotos
+        # de la intro, los calcados, los lentos y las rampas de la plantilla armada justo antes en el mismo proceso
+        # (motor arma el dron tras armar_plantillas_ref) y podía poner fotos del evento en lugar de tomas de dron
+        elegir_tomas.fotos, elegir_tomas.calcados = {}, set()
+        elegir_tomas.plan, elegir_tomas.paso_calidad = plan, g.get("PASO_CALIDAD", 0.5)
+        calcar.fotos, calcar.vel, calcar.rampa = {}, {}, {}
         import video_dron
         elegidas = video_dron.elegir(plan, info, log)
         return (elegidas, None, g) if con_g else (elegidas, None)
