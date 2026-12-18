@@ -7,6 +7,7 @@ DaVinci, sin tarjeta y sin gastar, con el evento ya analizado que haya en DATOS.
   python PROGRAMA/herramientas/probar_en_seco.py largas     solo los videos del programa (1, 3, 15 y 30 min y el vertical)
   python PROGRAMA/herramientas/probar_en_seco.py plantillas [NOMBRE ...]   solo las plantillas preparadas (o esas)
   python PROGRAMA/herramientas/probar_en_seco.py automaticas   solo herramientas/probar_automaticas.py plan
+  python PROGRAMA/herramientas/probar_en_seco.py dron          solo el VIDEO DRON (video_dron.py: momentos, cortes, zoom)
   --completo (al final): también «calcar la referencia» (enciende el motor CLIP y usa la tarjeta: 8-9 min en vez de 2)
 
 Qué mira:
@@ -17,6 +18,8 @@ Qué mira:
     en el armado (armar_ref.elegir_tomas) y ERROR si revienta, no llena ningún hueco, mete una toma descartada, el
     video de una plantilla, una horizontal / dron / foto en una vertical, o pide un tramo que se sale de la toma.
   · Las automáticas: su canción, sus cortes al golpe y sus captions (probar_automaticas.py plan).
+  · El VIDEO DRON (si hay tomas de dron): 15-30 s, cada momento en lo que se ve bien de su toma, sin pisarse ni volver
+    atrás, ninguno igual al de antes, cortes en golpes de la música y zoom en cada plano (dron()).
 
 Sale con 1 si hay ERRORES (los AVISOS no cuentan). Sin material analizado no hay con qué probar: lo dice y sale con 0.
 TRAILER_COMPILAR_IGUAL=1: dice los errores pero sale con 0 (compilar igual, a sabiendas).
@@ -197,6 +200,80 @@ def plantillas(solo=()):
     return errores, avisos, lineas
 
 
+# ----------------------------------------------------------------------------------------------- el VIDEO DRON
+def dron(analisis, tipo):
+    """(17-dic, mejora 2350, la persona: «verifica que no haya errores») El VIDEO DRON en seco: sus momentos, la música
+    (en una carpeta aparte, no en DATOS), los cortes y el zoom de cada plano. ERROR si revienta, dura fuera de 15-30 s,
+    un tramo se sale de lo que se ve bien de su toma, dos de la misma toma se pisan o vuelven atrás, dos seguidos se ven
+    iguales o un plano queda sin zoom. Sin tomas de dron, no sale (bien)."""
+    import tempfile
+    errores, avisos = [], []
+    t0 = time.time()
+    try:
+        import rutas  # noqa: F401
+        import video_dron
+        import armar_ref
+        tomas = [v for v in video_dron.tomas(analisis["items"]) if os.path.isfile(v.get("ruta") or "")]
+        if not tomas:
+            return [], [], ["  sin tomas de dron (o ya no están en su carpeta): no se hace, como debe ser"]
+        _out = sys.stdout
+        sys.stdout = io.TextIOWrapper(open(os.devnull, "wb"), encoding="utf-8", errors="replace")
+        try:
+            plan = armar_ref.planificador(analisis, tipo)
+        finally:
+            sys.stdout = _out
+        drones = [v for v in plan.vids if v.get("tipo") == "dron" and os.path.isfile(v.get("ruta") or "")]
+        callado = lambda *a, **k: None                                  # noqa: E731
+        dur, reparto = video_dron.repartir(plan, drones, callado)
+        if not dur:
+            return [], ["no sale: %s" % reparto], ["  no sale (poco dron bueno)"]
+        carpeta = tempfile.mkdtemp(prefix="seco_dron_")
+        video_dron.carpeta = lambda: carpeta                            # la música, fuera de DATOS
+        info = video_dron.preparar(tipo, dur, callado)
+        if not info:
+            return ["sin canción épica en el estilo de música"], [], []
+        planos = video_dron.cortes(info, reparto, callado)
+        elegidas = video_dron.elegir(plan, info, callado)
+        d = float(info["dur"])
+        if not video_dron.DUR_MIN_S - 0.01 <= d <= video_dron.DUR_MAX_S + 0.01:
+            errores.append("dura %.1f s (de %.0f a %.0f)" % (d, video_dron.DUR_MIN_S, video_dron.DUR_MAX_S))
+        if abs(sum(p["dur"] for p in planos) - d) > 0.05 or len(elegidas) != len(planos):
+            errores.append("los planos no llenan el video (%d planos, %.1f de %.1f s)" % (
+                len(planos), sum(p["dur"] for p in planos), d))
+        ritmo = info.get("ritmo") or {}
+        marcas = [float(x) for x in (ritmo.get("compases") or []) + (ritmo.get("golpes") or [])]
+        por_toma = {}
+        for k, ((v, x, l), p) in enumerate(zip(elegidas, planos)):
+            corto = (v.get("nombre_original") or os.path.basename(v["ruta"]))[:28]
+            if l < video_dron.PLANO_MIN_S - 0.31:
+                errores.append("plano %d: %.1f s, muy corto (%s)" % (k + 1, l, corto))
+            if not any(a - 0.05 <= x and x + l <= b + SE_SALE_S for a, b in plan.utiles(v)):
+                errores.append("plano %d: %.1f-%.1f s se sale de lo que se ve bien de la toma (%s)" % (k + 1, x, x + l, corto))
+            por_toma.setdefault(v["ruta"], []).append((x, l, k + 1, corto))
+            if k and marcas and min(abs(p["ini"] - m) for m in marcas) > 0.05:
+                avisos.append("plano %d: el corte en %.2f s no cae en un golpe de la música" % (k + 1, p["ini"]))
+            if video_dron.movimiento(info, k) is None:
+                errores.append("plano %d: sin zoom (%s)" % (k + 1, corto))
+            if k:
+                v0, x0, l0 = elegidas[k - 1]
+                h0, h1 = video_dron._huellas(v0, x0, l0), video_dron._huellas(v, x, l)
+                if h0 and h1 and video_dron._se_parece(h1, [{"_h": h0}]):
+                    errores.append("planos %d y %d se ven iguales (%s)" % (k, k + 1, corto))
+        for trozos in por_toma.values():
+            for (x0, l0, k0, c0), (x1, l1, k1, _c1) in zip(trozos, trozos[1:]):
+                if x1 < x0 + l0 - 0.01:
+                    errores.append("planos %d y %d: la misma toma se pisa o vuelve atrás (%s)" % (k0, k1, c0))
+        linea = "  %.0f s · %d momentos de %d toma%s · «%s» · %.0f s" % (
+            d, len(planos), len(por_toma), "" if len(por_toma) == 1 else "s",
+            os.path.splitext(info.get("cancion") or "")[0], time.time() - t0)
+        return errores, avisos, [linea]
+    except Exception as ex:
+        import traceback
+        donde = traceback.extract_tb(ex.__traceback__)[-1]
+        return ["revienta: %s: %s (%s:%d)" % (type(ex).__name__, str(ex)[:120], os.path.basename(donde.filename),
+                                              donde.lineno)], avisos, []
+
+
 # -------------------------------------------------------------------------------------------------- las automáticas
 def automaticas():
     cod, salida = _correr([os.path.join(AQUI, "probar_automaticas.py"), "plan"])
@@ -224,7 +301,8 @@ def main():
     errores, avisos = [], []
     for titulo, clave, corre in (("Videos del programa", "largas", lambda: largas(tipo)),
                                  ("Plantillas preparadas", "plantillas", lambda: plantillas(solo)),
-                                 ("Automáticas (canción, cortes, captions)", "automaticas", automaticas)):
+                                 ("Automáticas (canción, cortes, captions)", "automaticas", automaticas),
+                                 ("Video de dron", "dron", lambda: dron(analisis, tipo))):
         if que not in ("todo", clave):
             continue
         print(titulo + ":")

@@ -8307,6 +8307,12 @@ def app():
             if "se arma tambien el vertical 1 min" in m.lower() and "VERTICAL 1min" not in filas:
                 self._agregar_version("VERTICAL 1min")
                 filas = self.versiones.filas
+            # (mejora 2350) el VIDEO DRON que no se pudo armar (motor.armar_video_dron / _armar_todo): su fila lo dice ya
+            # (sin render, al final quedaba «Armada en DaVinci»)
+            if "VIDEO DRON" in filas and "video de dron" in m.lower() and \
+                    ("no se pudo armar" in m.lower() or "no se armó" in m.lower()):
+                filas["VIDEO DRON"].poner("error", "No se armó")
+                return
             # (mejora 2350) el VIDEO DRON que el armado suma solo (hay dron que se ve bien): su fila, con su nombre real
             if "se arma tambien el video dron" in m.lower() and "VIDEO DRON" not in filas:
                 self._agregar_version("VIDEO DRON")
