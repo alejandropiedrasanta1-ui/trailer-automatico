@@ -239,6 +239,41 @@ def diarizar(audio, sr=16000, log=None):
     return (r or {}).get("turnos")
 
 
+PROFUNDIDAD = os.path.join(rutas.DATOS, "ia", "profundidad")      # (18-dic) caché: una vez por foto (huella del jpg)
+
+
+def profundidad_disponible():
+    """(18-dic) ¿Está Depth Anything 3 Mono-Large (DATOS/ia/modelos/da3_mono_large y su código en DATOS/ia/libs_da3)?"""
+    base = os.path.join(rutas.DATOS, "ia")
+    return disponible() and os.path.isfile(os.path.join(base, "modelos", "da3_mono_large", "model.safetensors")) \
+        and os.path.isdir(os.path.join(base, "libs_da3", "depth_anything_3"))
+
+
+def profundidad(imgs, log=None):
+    """(18-dic, intro «Fotos en 3D») [profundidad float32 (más = más lejos, 504 px el lado largo) | None por imagen RGB]
+    con Depth Anything 3 Mono-Large; cada foto se calcula una vez (caché por la huella de su jpg en DATOS/ia/profundidad).
+    None si no está."""
+    import hashlib
+    import numpy as np
+    if not profundidad_disponible():
+        return None
+    bs = [_b64(i, 1008) for i in imgs]
+    rutas_p = [os.path.join(PROFUNDIDAD, hashlib.sha1(b.encode("ascii")).hexdigest()[:20] + ".npy") for b in bs]
+    faltan = [k for k, r in enumerate(rutas_p) if not os.path.isfile(r)]
+    if faltan:
+        r = _pedir({"profundidad": {"imgs": [bs[k] for k in faltan], "salidas": [rutas_p[k] for k in faltan],
+                                    "ia": os.path.join(rutas.DATOS, "ia")}}, log)
+        if not r:
+            return None
+    out = []
+    for r in rutas_p:
+        try:
+            out.append(np.load(r).astype(np.float32))
+        except (OSError, ValueError):
+            out.append(None)
+    return out
+
+
 def texto(mensajes, maximo=200, log=None):
     r = _pedir({"texto": {"mensajes": mensajes, "max": maximo}}, log)
     return (r or {}).get("texto")

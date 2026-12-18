@@ -16,6 +16,9 @@ Lineas JSON por stdin / stdout (como motor_clip.py). Cada modelo se carga la pri
         Qwen3 1,7B (Alibaba, Apache-2.0), sin «pensar»: traducciones y frases cortas
   {"diarizar": {"npy": ruta, "sr": 16000}}  -> {"turnos": [[ini, fin, hablante]]}
         pyannote speaker-diarization-community-1 (CC-BY-4.0; condiciones aceptadas en Hugging Face por la persona)
+  {"profundidad": {"imgs": [jpg b64], "salidas": [ruta .npy], "ia": DATOS/ia}} -> {"profundidad": [ruta | None]}
+        Depth Anything 3 Mono-Large (ByteDance, Apache-2.0; DATOS/ia/modelos/da3_mono_large, su código en
+        DATOS/ia/libs_da3 sin sus dependencias pesadas): la profundidad de cada foto a 504 px (18-dic, intro «Fotos en 3D»)
   {"fin": 1}
 """
 import argparse
@@ -128,6 +131,41 @@ def main():
                                                  round(xs.max() / w, 4), round(ys.max() / h, 4)]
         return cajas
 
+    def profundidad(d):
+        """(18-dic) Depth Anything 3 Mono-Large: la profundidad (más = más lejos) de cada imagen, a 504 px el lado largo
+        (múltiplo de 14, como su API), guardada en float16 en la ruta pedida. Solo la red y sus pesos: su paquete
+        pide numpy<2, xformers, open3d… y no se instala."""
+        if "da3" not in m:
+            base = d["ia"]
+            sys.path.insert(0, os.path.join(base, "libs_da3"))
+            from depth_anything_3.cfg import create_object
+            from safetensors.torch import load_file
+            mod = os.path.join(base, "modelos", "da3_mono_large")
+            with open(os.path.join(mod, "config.json"), encoding="utf-8") as f:
+                net = create_object(json.load(f)["config"]).eval()
+            sd = load_file(os.path.join(mod, "model.safetensors"))
+            net.load_state_dict({(k[6:] if k.startswith("model.") else k): v for k, v in sd.items()}, strict=True)
+            m["da3"] = net.to(disp)
+        media, desv = np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224, 0.225], np.float32)
+        out = []
+        for b, ruta in zip(d["imgs"], d["salidas"]):
+            im = img(b)
+            w, h = im.size
+            s = 504.0 / max(w, h)
+            nw, nh = max(14, int(round(w * s / 14)) * 14), max(14, int(round(h * s / 14)) * 14)
+            x = (np.asarray(im.resize((nw, nh), Image.BICUBIC), np.float32) / 255.0 - media) / desv
+            x = torch.from_numpy(x.transpose(2, 0, 1)[None, None].copy()).to(disp)
+            if disp == "cuda":
+                with torch.autocast("cuda", dtype=torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16):
+                    r = m["da3"](x, None, None, [], False, False, "saddle_balanced")
+            else:
+                r = m["da3"](x, None, None, [], False, False, "saddle_balanced")
+            prof = r["depth"].float().squeeze().cpu().numpy().astype(np.float16)
+            os.makedirs(os.path.dirname(ruta), exist_ok=True)
+            np.save(ruta, prof)
+            out.append(ruta)
+        return out
+
     def diarizar(d):
         """pyannote speaker-diarization-community-1 (CC-BY-4.0, con condiciones aceptadas en Hugging Face):
         [[ini, fin, hablante]] del audio (float32 16 kHz en un .npy)."""
@@ -155,6 +193,10 @@ def main():
         return tok.decode(sale[0][ent["input_ids"].shape[1]:], skip_special_tokens=True).strip()
 
     sal = sys.stdout
+    # (18-dic, VISTO con Depth Anything 3: su registro escribe «[INFO] using MLP layer as FFN» por stdout y ia_local lo
+    # leía como la respuesta: el pedido salía vacío) lo que impriman las librerías va a stderr (DEVNULL); las
+    # respuestas, solo por `sal`
+    sys.stdout = sys.stderr
     sal.write(json.dumps({"listo": 1, "disp": disp}) + "\n")
     sal.flush()
     for linea in sys.stdin:
@@ -172,6 +214,8 @@ def main():
                     res = {"cajas": seguir(p["seguir"])}
                 elif p.get("diarizar") is not None:
                     res = {"turnos": diarizar(p["diarizar"])}
+                elif p.get("profundidad") is not None:
+                    res = {"profundidad": profundidad(p["profundidad"])}
                 elif p.get("texto") is not None:
                     res = {"texto": texto(p["texto"])}
                 else:

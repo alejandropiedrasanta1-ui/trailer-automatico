@@ -62,6 +62,10 @@ ESTILOS = {
                 "texto": "Las fotos salen de un mazo y se abren en abanico; el mazo se cierra y entra el video."},
     "vuelo": {"nombre": "Vuelo", "cuadros": 80, "corto": "La cámara vuela entre fotos",
               "texto": "La cámara vuela hacia adelante entre fotos que flotan con luces de fondo; la última llena la pantalla."},
+    # (18-dic, intro «Fotos en 3D»; la persona: «sigue puliendo las intros de las plantillas de fotos», con Depth Anything 3)
+    "profundidad": {"nombre": "Fotos en 3D", "cuadros": 80, "corto": "La cámara entra en cada foto",
+                    "texto": "Cada foto cobra profundidad: las personas se separan del fondo y la cámara se mete entre "
+                             "ellas; la última se abre con un destello hacia el video."},
 }
 ORDEN = list(ESTILOS)
 _CORTES = {"rafaga": [9, 7, 6, 5, 4, 4, 3, 2]}
@@ -156,7 +160,7 @@ def carpeta():
 # cambiados (vertical()). MEDIDO en una hoja con 8 fotos de la boda 27-nov: ráfaga, glitch, giro, luz y muro llenan
 # el cuadro; tira, polaroids, mosaico, abanico y vuelo están pensadas para apaisado (tarjetas chicas en mucho vacío,
 # la película cruzada debajo del texto): en vertical van como ráfaga
-VERTICALES_OK = ("rafaga", "glitch", "giro", "luz", "muro")
+VERTICALES_OK = ("rafaga", "glitch", "giro", "luz", "muro", "profundidad")
 _VERTICAL = {}
 
 
@@ -668,6 +672,88 @@ def _luz(L, fotos):
     return dict(N=N, cuadro=cuadro, S=1, obt=0.0, grano=0.01, vin=0.3)
 
 
+# (18-dic) «Fotos en 3D»: cuánto entra la cámara (lo cercano más que el fondo) y cuánto se corre de lado
+P3D_MARGEN = 1.16                 # cada foto, así de más grande que el cuadro: aire para correrla sin bordes
+P3D_ZOOM = (0.03, 0.11)           # cuánto se agranda en su tramo lo más lejano / lo más cercano
+P3D_LADO = (0.020, 0.008)         # cuánto se corre lo más cercano (parte del ancho / del alto), de un lado al otro
+
+
+def _disparidad_3d(L, fs):
+    """(18-dic, «Fotos en 3D») [cercanía 0-1 por foto, del tamaño de la foto] con Depth Anything 3 (ia_local, solo esta PC); si no
+    está o falla, una aproximación: las caras y lo de abajo, cerca; lo de arriba, lejos."""
+    cv2, np = L.cv2, L.np
+    prof = None
+    try:
+        import ia_local
+        prof = ia_local.profundidad([(np.clip(f[:, :, ::-1], 0, 1) * 255).astype(np.uint8) for f in fs])
+    except Exception:
+        prof = None
+    out = []
+    for k, f in enumerate(fs):
+        h, w = f.shape[:2]
+        d = prof[k] if prof and k < len(prof) else None
+        if d is not None and d.size:
+            c = 1.0 / np.maximum(d.astype(np.float32), 1e-3)
+            lo, hi = np.percentile(c, 2), np.percentile(c, 98)
+            c = np.clip((c - lo) / max(1e-6, hi - lo), 0, 1)
+            c = cv2.GaussianBlur(cv2.resize(c, (w, h), interpolation=cv2.INTER_CUBIC), (0, 0), max(2.0, w / 400.0))
+        else:
+            yy = np.linspace(0, 1, h, dtype=np.float32)[:, None] * np.ones((1, w), np.float32)
+            c = 0.15 + 0.45 * yy
+            par = L._focos.get(id(f))
+            for (x0, y0, cw, ch) in (par[1] if par is not None and par[0]() is f else []):
+                yy2, xx2 = np.ogrid[0:h, 0:w]
+                c = np.maximum(c, 0.95 * np.exp(-(((xx2 - (x0 + cw / 2)) / (1.6 * cw)) ** 2
+                                                  + ((yy2 - (y0 + ch)) / (2.6 * ch)) ** 2)).astype(np.float32))
+        out.append(np.clip(c, 0, 1).astype(np.float32))
+    return out
+
+
+def _profundidad(L, fotos):
+    """(18-dic) Fotos en 3D: cada foto con su profundidad (Depth Anything 3): la cámara entra hacia las
+    caras y se corre un poco —de un lado en una foto, del otro en la siguiente— y lo cercano se agranda y se mueve más
+    que el fondo; fundido corto entre fotos y la última se abre con un destello hacia el video."""
+    cv2, np = L.cv2, L.np
+    paso, D, N = 10.0, 3.0, 80
+    FW, FH = int(W * P3D_MARGEN), int(H * P3D_MARGEN)
+    fs = [L.cubrir(f, FW, FH, nitidez=0.35) for f in fotos]
+    cerca = _disparidad_3d(L, fs)
+    ox, oy = (FW - W) / 2.0, (FH - H) / 2.0
+    ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
+    prep = []
+    for k, f in enumerate(fs):
+        cs = cerca[k][int(oy):int(oy) + H, int(ox):int(ox) + W]
+        par = L._focos.get(id(f))
+        caras = par[1] if par is not None and par[0]() is f else []
+        if caras:                                # hacia las caras (su centro, en el cuadro)
+            fx = sum(x0 + cw / 2.0 for x0, _y0, cw, _ch in caras) / len(caras) - ox
+            fy = sum(y0 + ch / 2.0 for _x0, y0, _cw, ch in caras) / len(caras) - oy
+            fx, fy = min(max(fx, 0.25 * W), 0.75 * W), min(max(fy, 0.25 * H), 0.75 * H)
+        else:
+            fx, fy = W / 2.0, H / 2.0
+        prep.append((np.ascontiguousarray(cs), fx, fy, 1.0 if k % 2 == 0 else -1.0))
+
+    def foto(k, f):
+        cs, fx, fy, lado = prep[k]
+        e = eio(c01((f - (k * paso - D)) / (paso + 2 * D)))
+        z = 1.0 + e * (P3D_ZOOM[0] + (P3D_ZOOM[1] - P3D_ZOOM[0]) * cs)
+        dx = lado * (2 * e - 1) * P3D_LADO[0] * W * cs
+        dy = (1 - 2 * e) * P3D_LADO[1] * H * cs
+        mx = fx + (xs - fx) / z + ox - dx
+        my = fy + (ys - fy) / z + oy - dy
+        return cv2.remap(fs[k], mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+
+    def cuadro(f):
+        k = min(7, int(f / paso))
+        img = foto(k, f)
+        a = c01((f - ((k + 1) * paso - D / 2)) / D)
+        if a > 0 and k < 7:
+            img = img * (1 - eio(a)) + foto(k + 1, f) * eio(a)
+        return img * (1 + 0.04 * math.exp(-(f % paso) / 3.0)) + 0.6 * c01((f - (N - 7)) / 7.0) ** 3
+
+    return dict(N=N, cuadro=cuadro, S=2, obt=0.5, grano=0.01, vin=0.25)
+
+
 def _glitch(L, fotos):
     np = L.np
     hb, N = 5.0, 40
@@ -889,7 +975,7 @@ for _c, (_n, _r) in BASE.items():
     ESTILOS.setdefault(_c, {"nombre": _n, "cuadros": sum(_r), "corto": _n, "texto": "", "base": True})
 
 _HACER = {"rafaga": _rafaga, "polaroids": _polaroids, "tira": _tira, "mosaico": _mosaico, "muro": _muro, "luz": _luz,
-          "glitch": _glitch, "giro": _giro, "abanico": _abanico, "vuelo": _vuelo}
+          "glitch": _glitch, "giro": _giro, "abanico": _abanico, "vuelo": _vuelo, "profundidad": _profundidad}
 _HACER.update({c: _de_siempre(c) for c in BASE})
 
 
@@ -973,6 +1059,10 @@ def _sonidos(clave):
         s = [(ws[k % 3], k * 8.0, -14, I, 0.6) for k in range(8)]
         return s + [("Pro Ramp Reverse 01", N, -10, P, None), ("XV_BRILLO", N, -9, I, None),
                     ("Pro Hit Impact Slam 01", N, -7, I, None)]
+    if clave == "profundidad":                   # (18-dic, Fotos en 3D) un aire suave al pasar de una foto a otra
+        ws = ["Pro Space whoosh", "Pro Whoosh Slow 02", "Whoosh 4"]
+        s = [(ws[k % 3], k * 10.0 + 9.0, -15, P, 0.8) for k in range(7)]
+        return s + [("Riser 8", N, -10, P, None), ("XV_BRILLO", N, -9, I, None), ("Hit 5", N, -6, I, None)]
     ws = ["Whoosh 4", "Pro Whoosh Flashback 04", "Pro SFX Whoosh Ghostly Growl 02", "Whoosh 7"]      # vuelo
     s = [(ws[k % 4], k * 10.0 + 5.5, -13, P, 0.8) for k in range(7)]
     return s + [("Riser 8", N, -10, P, None), ("Pro Woosh Effect 24", N, -9, P, None), ("Hit 5", N, -5, I, None)]
