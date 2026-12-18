@@ -931,12 +931,19 @@ VERTICAL = str(globals().get("FORMATO") or "").lower().startswith("v")
 # (9-dic, la persona: «en la página de Horizontal abajo deja un icono de ver más y metes estas intros, y la que
 # seleccione le aplicas la intro; esto aplica para todos los horizontales») Las 10 intros «de composición»
 # (intro_fotos.py: polaroids, mosaico, abanico…): la intro se hace con las 8 fotos del evento como UN clip que va
-# encima de ellas (hacer_intro_clip). Solo en horizontal: en 9:16 sale la «zoom» de siempre.
+# encima de ellas (hacer_intro_clip). (18-dic, mejora 2376) también en 9:16, dibujada a 1080x1920 (antes, ahí salía la «zoom»).
 INTRO_CLIP = None
 try:
     import intro_fotos as _intro_fotos
     if _intro_fotos.es(INTRO_TIPO):
-        if VERTICAL:
+        # (18-dic, mejora 2376, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o
+        # verticales») en 9:16 también: el clip se dibuja a 1080x1920 (hacer_intro_clip con intro_fotos.vertical())
+        try:                                         # (aquí aún no existe _mejora: se pregunta directo)
+            import mejoras as _mej
+            _con_2376 = _mej.activa(2376)
+        except Exception:
+            _con_2376 = True
+        if VERTICAL and not _con_2376:
             INTRO_TIPO, INTRO_ZOOM, INTRO_FUSION, INTRO_CORTES = "zoom", True, True, list(INTROS["zoom"])
         else:
             INTRO_CLIP = INTRO_TIPO
@@ -9947,8 +9954,11 @@ def hacer_intro_clip(puestos, fps, texto=None):
         bordes = [0]
         for p, _ in fotos:
             bordes.append(bordes[-1] + int(p["dur_f"]))
-        return _modulo("intro_fotos").hacer(INTRO_CLIP, rutas_f, fps, bordes[-1], print,
-                                            marcas=bordes if len(bordes) == 9 else None, texto=texto)
+        m = _modulo("intro_fotos")
+        if VERTICAL:                                 # (18-dic, mejora 2376) a 1080x1920, con su diseño vertical
+            m = m.vertical()
+        return m.hacer(INTRO_CLIP, rutas_f, fps, bordes[-1], print,
+                       marcas=bordes if len(bordes) == 9 else None, texto=texto)
     except Exception as ex:
         aviso("Intro «%s»: no se pudo hacer con las fotos (%s); queda la de zoom." % (INTRO_CLIP, ex))
         return None

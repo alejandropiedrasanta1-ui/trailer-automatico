@@ -38,7 +38,7 @@ PISTA = "INTRO FOTOS"
 PISTA_SFX = "INTRO SFX"
 SFX_COLA_S = 2.6                       # lo que suena el SFX después del impacto (con 40 cuadros = lo que dura la rampa)
 DESTELLO_F = 12                        # cuadros del destello blanco con que entra el video
-VERSION = 4                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA; 4: 18-dic, giro/tira/polaroids/vuelo)
+VERSION = 5                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA; 4: 18-dic, giro/tira/polaroids/vuelo; 5: las 11 en vertical)
 AY_VERTICAL = 0.34                     # (mejora 2320) dónde se recorta una foto vertical en un cuadro apaisado (0 arriba)
 
 ESTILOS = {
@@ -159,8 +159,12 @@ def carpeta():
 # horizontales en forma vertical») las intros a 1080x1920 para las plantillas VERTICALES: el mismo código con W y H
 # cambiados (vertical()). MEDIDO en una hoja con 8 fotos de la boda 27-nov: ráfaga, glitch, giro, luz y muro llenan
 # el cuadro; tira, polaroids, mosaico, abanico y vuelo están pensadas para apaisado (tarjetas chicas en mucho vacío,
-# la película cruzada debajo del texto): en vertical van como ráfaga
-VERTICALES_OK = ("rafaga", "glitch", "giro", "luz", "muro", "profundidad")
+# la película cruzada debajo del texto): en vertical van como ráfaga. (18-dic, la persona: «que cualquiera que se escoja
+# se adapte a las plantillas horizontales o verticales») cada una tiene ya su diseño 9:16 (W < H dentro de su función:
+# la tira corre de arriba abajo, el mosaico es de 2×4, el abanico más cerrado y encima del título, las polaroids en
+# tres filas y el vuelo con tarjetas verticales): van todas
+VERTICALES_OK = ("rafaga", "glitch", "giro", "luz", "muro", "profundidad", "tira", "polaroids", "mosaico", "abanico",
+                 "vuelo")
 _VERTICAL = {}
 
 
@@ -454,15 +458,19 @@ def _mesa(L):
 
 def _polaroids(L, fotos):
     paso, lead, N = 9.0, 6, 80
+    lado = 380 if W >= H else 440                    # (18-dic) en 9:16, más grandes: llenan el alto
     cards = []
     for f in fotos:
-        c = L.tarjeta(L.cubrir(f, 380, 380, ay=0.3), borde=20, abajo=80)
+        c = L.tarjeta(L.cubrir(f, lado, lado, ay=0.3), borde=20, abajo=80)
         cards.append((c, L.sombra(c)))
     # (18-dic; VISTO en la hoja: las de (730, 800) y (1180, 810) y la grande del final caían sobre el título —abajo al
     # centro— y «Valeria» se perdía sobre el borde blanco) abajo al centro no cae ninguna: las dos de allí suben al
     # medio y la grande del final, más arriba y algo menor (su borde de abajo queda encima del título)
     slots = [(310, 300, -9, 1.0), (1590, 770, 7, 1.0), (640, 470, -5, 1.0), (1250, 290, 6, 1.0),
              (300, 790, 8, 1.0), (1610, 300, -7, 1.0), (1320, 520, -4, 1.0), (960, 430, 3, 1.25)]
+    if W < H:                                        # (18-dic) en 9:16: tres filas, todas encima del título (~0,7 del alto)
+        slots = [(290, 300, -9, 1.0), (790, 330, 7, 1.0), (300, 690, -5, 1.0), (790, 650, 6, 1.0),
+                 (270, 1040, 8, 1.0), (810, 1020, -7, 1.0), (560, 480, -4, 1.0), (540, 690, 3, 1.3)]
     hechas = {0: _mesa(L)}
 
     def poner(img, k, e, a):
@@ -503,6 +511,18 @@ TIRA_CORRE = 0.6     # (18-dic; VISTO cuadro a cuadro: la película corría los 
 def _tira(L, fotos):
     cv2, np = L.cv2, L.np
     paso, N = 5.0, 40
+    # (18-dic) en 9:16 la película se dibuja acostada en un lienzo apaisado (WL × HL) con cada foto recortada en
+    # vertical y girada, y el cuadro se gira 90° al final: corre de arriba abajo con las fotos derechas
+    vertical = W < H
+    WL, HL = (H, W) if vertical else (W, H)
+
+    def foto_tira(fo):
+        if vertical:
+            return cv2.rotate(np.ascontiguousarray(L.cubrir(fo, FH, FW)), cv2.ROTATE_90_COUNTERCLOCKWISE)
+        return L.cubrir(fo, FW, FH)
+
+    def girar(img):
+        return np.ascontiguousarray(cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)) if vertical else img
     FW, FH, GAP, MAR = 1120, 630, 48, 70
     HS = FH + 2 * MAR
     ancho = GAP + 10 * (FW + GAP)
@@ -520,26 +540,26 @@ def _tira(L, fotos):
     for j in range(10):
         x0 = GAP + j * (FW + GAP)
         if 1 <= j <= 8 or j in puntas:
-            gris = L.cubrir(fotos[j - 1 if 1 <= j <= 8 else puntas[j]], FW, FH) @ np.array([0.114, 0.587, 0.299], np.float32)
+            gris = foto_tira(fotos[j - 1 if 1 <= j <= 8 else puntas[j]]) @ np.array([0.114, 0.587, 0.299], np.float32)
             gris = np.clip((gris - 0.5) * 1.18 + 0.52, 0, 1) * (0.55 if j in puntas else 1.0)
             tira[MAR:MAR + FH, x0:x0 + FW, :3] = gris[..., None] * np.array([0.80, 0.93, 1.0], np.float32)
             if 1 <= j <= 8:
                 xc.append(x0 + FW / 2)
         else:
             tira[MAR:MAR + FH, x0:x0 + FW, :3] = 0.07
-    g = np.linspace(0, 1, H, dtype=np.float32)[:, None]
-    fondo = (np.array([0.05, 0.07, 0.10], np.float32) * (1.2 - 0.5 * g)[..., None]) * np.ones((H, W, 3), np.float32)
+    g = np.linspace(0, 1, HL, dtype=np.float32)[:, None]
+    fondo = (np.array([0.05, 0.07, 0.10], np.float32) * (1.2 - 0.5 * g)[..., None]) * np.ones((HL, WL, 3), np.float32)
 
     def cuadro(f):
         i = min(6, int(f / paso))
         u = (f - i * paso) / paso
         X = xc[i] + (xc[i + 1] - xc[i]) * eio5(c01(u / TIRA_CORRE)) if f < 7 * paso else xc[7]
         z = ei((f - 7 * paso) / (N - 7 * paso)) if f > 7 * paso else 0.0
-        M = cv2.getRotationMatrix2D((X, HS / 2.0), -3.0 * (1 - z), 1.0 + (W / FW - 1.0) * z)
-        M[0, 2] += W / 2 - X
-        M[1, 2] += H / 2 - HS / 2.0
-        capa = cv2.warpAffine(tira, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
-        return L.sobre(fondo, capa) + 0.45 * z ** 3
+        M = cv2.getRotationMatrix2D((X, HS / 2.0), -3.0 * (1 - z), 1.0 + (WL / FW - 1.0) * z)
+        M[0, 2] += WL / 2 - X
+        M[1, 2] += HL / 2 - HS / 2.0
+        capa = cv2.warpAffine(tira, M, (WL, HL), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        return girar(L.sobre(fondo, capa) + 0.45 * z ** 3)
 
     def post(img, f, rng=None):
         rng = rng if rng is not None else L.rng
@@ -565,16 +585,16 @@ def _tira(L, fotos):
             return None
         X = pos(0.5 * (f0 + f1))
         k = int(round(abs(pos(f1) - pos(f0))))
-        x0 = max(0, int(X - W / 2.0 - k - 160))      # solo lo que se ve (la película entera son 142 MB)
-        x1 = min(tira.shape[1], int(X + W / 2.0 + k + 160))
+        x0 = max(0, int(X - WL / 2.0 - k - 160))     # solo lo que se ve (la película entera son 142 MB)
+        x1 = min(tira.shape[1], int(X + WL / 2.0 + k + 160))
         src = tira[:, x0:x1]
         if k >= 3:
             src = cv2.blur(src, (k, 1), borderType=cv2.BORDER_CONSTANT)
         M = cv2.getRotationMatrix2D((X - x0, HS / 2.0), -3.0, 1.0)
-        M[0, 2] += W / 2 - (X - x0)
-        M[1, 2] += H / 2 - HS / 2.0
-        capa = cv2.warpAffine(src, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
-        return L.sobre(fondo, capa)
+        M[0, 2] += WL / 2 - (X - x0)
+        M[1, 2] += HL / 2 - HS / 2.0
+        capa = cv2.warpAffine(src, M, (WL, HL), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        return girar(L.sobre(fondo, capa))
 
     out = dict(N=N, cuadro=cuadro, S=16, obt=0.7, post=post)
     if _mejora_2325() and _mejora_2327():
@@ -585,14 +605,15 @@ def _tira(L, fotos):
 def _mosaico(L, fotos):
     cv2, np = L.cv2, L.np
     hb, lead, N = 7.5, 5, 80
-    TW, TH = 480, 540
+    cols = 4 if W >= H else 2                        # (18-dic) en 9:16 la rejilla es de 2 x 4 (540 x 480)
+    TW, TH = W // cols, H // (8 // cols)
     tiles = [L.cubrir(f, TW - 8, TH - 8, ay=0.3) for f in fotos]
     orden = [0, 5, 2, 7, 4, 1, 6, 3]
     dirs = [(0, -1), (0, 1), (-1, 0), (1, 0), (0, 1), (0, -1), (1, 0), (-1, 0)]
     mural = np.zeros((H, W, 3), np.float32)
     mural[:] = 0.02
     for k in range(8):
-        L.pegar(mural, tiles[k], (k % 4) * TW + 4, (k // 4) * TH + 4)
+        L.pegar(mural, tiles[k], (k % cols) * TW + 4, (k // cols) * TH + 4)
     gris = cv2.GaussianBlur(mural, (0, 0), 14)
     fondo = (0.5 * gris + 0.5 * gris.mean(2, keepdims=True)) * 0.26 + 0.015
     f_ult = lead + 7 * hb
@@ -605,7 +626,7 @@ def _mosaico(L, fotos):
                 continue
             e = eo(g / 5.0)
             dx, dy = dirs[j]
-            L.pegar(img, tiles[k], (k % 4) * TW + 4 + dx * (1 - e) * 760, (k // 4) * TH + 4 + dy * (1 - e) * 760,
+            L.pegar(img, tiles[k], (k % cols) * TW + 4 + dx * (1 - e) * 760, (k // cols) * TH + 4 + dy * (1 - e) * 760,
                     1 + (0.9 * math.exp(-max(0.0, g - 5) / 1.5) if g >= 4 else 0.0))
         u = c01((f - f_ult - 4) / (N - f_ult - 4))
         return L.afin(img, W / 2, H / 2, 1.0 + 0.05 * u + 0.5 * ei(u), 0, reflejo=True) + 0.6 * u ** 4
@@ -834,15 +855,19 @@ def _abanico(L, fotos):
     cv2, np = L.cv2, L.np
     hb, N = 8.0, 80
     PASO_A, PX, PY, R = 10.5, 960.0, 1770.0, 1190.0
+    tam, fondo_tam = (400, 600), (480, 270)
+    if W < H:                                        # (18-dic) en 9:16: el arco más cerrado, en medio y encima del título
+        PASO_A, PX, PY, R = 8.5, 540.0, 1400.0, 600.0
+        tam, fondo_tam = (420, 630), (270, 480)
     cards, fondos = [], []
     for f in fotos:
-        c = L.tarjeta(L.cubrir(f, 400, 600, ay=0.3), borde=12)
+        c = L.tarjeta(L.cubrir(f, tam[0], tam[1], ay=0.3), borde=12)
         # tarjeta y sombra en UNA capa (la sombra corrida abajo a la derecha): la mitad de trabajo por cuadro
         sm = L.sombra(c, 14, 0.45, 40)
         sm = cv2.warpAffine(sm, np.float32([[1, 0, 10], [0, 1, 16]]), (sm.shape[1], sm.shape[0]))
         sm[40:-40, 40:-40] = c + sm[40:-40, 40:-40] * (1 - c[..., 3:4])
         cards.append(sm)
-        b = cv2.GaussianBlur(L.cubrir(f, 480, 270, nitidez=0), (0, 0), 16)
+        b = cv2.GaussianBlur(L.cubrir(f, fondo_tam[0], fondo_tam[1], nitidez=0), (0, 0), 16)
         fondos.append(cv2.resize(b, (W, H), interpolation=cv2.INTER_CUBIC) * 0.42 + 0.02)
     f_cierre = 7 * hb + 9
 
@@ -871,7 +896,7 @@ def _abanico(L, fotos):
         if quieta:
             quietas[n] = img
         if c > 0:
-            img = L.afin(img, W / 2, H / 2 + (H / 2 - 580) * 1.9 * ei(c), 1 + 1.0 * ei(c), 0, reflejo=True) + 0.6 * c ** 4
+            img = L.afin(img, W / 2, H / 2 + (H / 2 - (PY - R)) * 1.9 * ei(c), 1 + 1.0 * ei(c), 0, reflejo=True) + 0.6 * c ** 4
         return img
 
     return dict(N=N, cuadro=cuadro, S=8, obt=0.5)
@@ -896,6 +921,9 @@ def _vuelo(L, fotos):
     paso, N, F = 10.0, 80, 1.0          # (18-dic) F 0,9 → 1,0: cada foto llega un 11 % más grande (casi la mitad del ancho)
     cards = [L.tarjeta(L.cubrir(f, 900, 600, ay=0.35), borde=8) for f in fotos]
     offs = [(-470, -150), (470, 150), (-420, 190), (450, -170), (-480, 40), (430, -120), (-260, -60), (0, 0)]
+    if W < H:                                        # (18-dic) en 9:16: tarjetas verticales que llegan de arriba y abajo
+        cards = [L.tarjeta(L.cubrir(f, 640, 860, ay=0.35), borde=8) for f in fotos]
+        offs = [(-170, -380), (170, 330), (190, -300), (-170, 360), (40, -420), (-140, 300), (-60, -200), (0, -40)]
     fondo = _bokeh(L)
 
     def camara(f):

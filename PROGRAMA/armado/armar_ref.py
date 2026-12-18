@@ -5682,6 +5682,14 @@ def _ritmo_variado(info, log=print):
     return rachas
 
 
+def _mejora_2376():
+    try:
+        import mejoras
+        return mejoras.activa(2376)
+    except Exception:
+        return True
+
+
 def _intro_composicion(info, fotos_en, derecha, fps, log, texto=None):
     """(9-dic, la persona: «en la página de Horizontal abajo deja un icono de ver más y metes estas intros, y la que
     seleccione le aplicas la intro; esto aplica para todos los horizontales») Si en «Ver más» hay elegida una intro de
@@ -5700,9 +5708,9 @@ def _intro_composicion(info, fotos_en, derecha, fps, log, texto=None):
     clave = str(os.environ.get("TRAILER_INTRO") or motor.leer_estado().get("intro_tipo") or "zoom").lower()
     if not (intro_fotos.es(clave) or intro_fotos.es_base(clave)):
         return None
-    if vertical:                                     # a 1080x1920; las que no caben en 9:16, como ráfaga
+    if vertical:                                     # a 1080x1920 (18-dic, mejora 2376: todas, también las de Ajustes)
         intro_fotos = intro_fotos.vertical()
-        clave = intro_fotos.clave_vertical(clave if intro_fotos.es(clave) else "rafaga")
+        clave = intro_fotos.clave_vertical(clave if (intro_fotos.es(clave) or _mejora_2376()) else "rafaga")
     planos = info.get("planos") or []
     sitios = [k for k, h in enumerate(planos) if h.get("foto_intro")]
     if len(sitios) < 2 or sitios != list(range(len(sitios))) or any(k not in fotos_en for k in sitios):

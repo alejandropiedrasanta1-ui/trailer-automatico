@@ -11,6 +11,7 @@ la música de intro de un estilo desde su principio (como la coloca el programa:
     python PROGRAMA/herramientas/hacer_intros_fotos.py            todas
     python PROGRAMA/herramientas/hacer_intros_fotos.py giro luz   solo esas
     python PROGRAMA/herramientas/hacer_intros_fotos.py --tiempos  cuánto tarda cada clip (sin escribir ejemplos)
+    python PROGRAMA/herramientas/hacer_intros_fotos.py --hoja <carpeta> [claves] [--vertical]   5 cuadros de cada una
 """
 import math
 import os
@@ -127,19 +128,22 @@ def ejemplo(clave, tmp):
     return j, sal_v
 
 
-def hoja(carpeta, claves, cuadros=0):
+def hoja(carpeta, claves, cuadros=0, vertical=False):
     """(9-dic) Para MIRAR un cambio en las intros sin DaVinci ni música: 5 cuadros de cada una (la entrada del caption,
-    ya asentado y su salida) en `carpeta`/hoja.jpg. cuadros: otro largo (300 = las plantillas, a 30 c/s)."""
+    ya asentado y su salida) en `carpeta`/hoja.jpg. cuadros: otro largo (300 = las plantillas, a 30 c/s). (18-dic)
+    vertical: a 1080x1920, como en las plantillas verticales (intro_fotos.vertical())."""
     import cv2
     import numpy as np
+    M = IF.vertical() if vertical else IF
+    tam = (203, 360) if vertical else (640, 360)
     fps = 30 if cuadros else 24
     os.makedirs(carpeta, exist_ok=True)
     filas = []
     for c in claves:
         t0 = time.time()
         v = os.path.join(carpeta, c + ".mp4")
-        n = IF.render_video(c, [foto(x) for x in FOTOS.get(c, BODA)], v, fps=fps, n=cuadros or None,
-                            texto=TEXTO_XV if c in FOTOS else TEXTO_BODA)
+        n = M.render_video(c, [foto(x) for x in FOTOS.get(c, BODA)], v, fps=fps, n=cuadros or None,
+                           texto=TEXTO_XV if c in FOTOS else TEXTO_BODA)
         cap, fotogramas = cv2.VideoCapture(v), []
         while True:
             ok, im = cap.read()
@@ -147,11 +151,12 @@ def hoja(carpeta, claves, cuadros=0):
                 break
             fotogramas.append(im)
         cap.release()
-        j0, e, s, fin = IF.tiempos_texto(n, fps)
+        j0, e, s, fin = M.tiempos_texto(n, fps)
         quiero = [int(j0 + 0.3 * e), int(j0 + 0.7 * e), int(j0 + 1.5 * e), int(fin - s), int(fin - 0.4 * s)]
-        fila = np.hstack([cv2.resize(fotogramas[min(len(fotogramas) - 1, q)], (640, 360), interpolation=cv2.INTER_AREA)
+        fila = np.hstack([cv2.resize(fotogramas[min(len(fotogramas) - 1, q)], tam, interpolation=cv2.INTER_AREA)
                           for q in quiero])
-        cv2.putText(fila, "%s  %d cuadros  %s" % (c, n, quiero), (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+        cv2.putText(fila, "%s  %d" % (c, n) if vertical else "%s  %d cuadros  %s" % (c, n, quiero), (10, 24),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
         filas.append(fila)
         print("%-10s %3d cuadros  %5.1f s" % (c, n, time.time() - t0), flush=True)
     sal = os.path.join(carpeta, "hoja.jpg")
@@ -166,7 +171,7 @@ if __name__ == "__main__":
         k = args.index("--hoja")
         # (11-dic) la Zoom y las otras de Ajustes también, si se piden: en las plantillas horizontales van como clip
         print(hoja(args[k + 1], [c for c in claves if c != "zoom" or "zoom" in args],
-                   next((int(a) for a in args[k + 2:] if a.isdigit()), 0)))
+                   next((int(a) for a in args[k + 2:] if a.isdigit()), 0), vertical="--vertical" in args))
     elif "--tiempos" in args:
         with tempfile.TemporaryDirectory() as tmp:
             for c in [x for x in claves if x != "zoom"]:
