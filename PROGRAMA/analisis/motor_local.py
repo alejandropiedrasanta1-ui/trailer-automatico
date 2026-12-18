@@ -9,7 +9,7 @@ al instalador, a la actualizacion ni al repositorio (ia_local.py lo arranca solo
 
 Lineas JSON por stdin / stdout (como motor_clip.py). Cada modelo se carga la primera vez que se le pide:
   {"personas": [jpg b64]}                 -> {"personas": [[[x0, y0, x1, y1, conf, cabeza 0-1], ...] por imagen]} (0-1)
-        YOLO11 pose (Ultralytics, AGPL-3.0): cuerpos enteros, tambien de espaldas; «cabeza» = nariz u ojos u orejas
+        YOLO26 pose (Ultralytics, AGPL-3.0): cuerpos enteros, tambien de espaldas; «cabeza» = nariz u ojos u orejas
   {"seguir": {"cuadros": [jpg b64], "caja": [x0, y0, x1, y1], "desde": i}} -> {"cajas": [[x0, y0, x1, y1] | None]}
         SAM 2.1 tiny (Meta, Apache-2.0): la persona de esa caja, cuadro a cuadro hacia los dos lados
   {"texto": {"mensajes": [{"role", "content"}], "max": n}} -> {"texto": "..."}
@@ -64,7 +64,7 @@ def _hf(repo):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--padre", type=int, default=0)
-    ap.add_argument("--yolo", default="")             # yolo11s-pose.pt (en DATOS/ia_local/modelos)
+    ap.add_argument("--yolo", default="")             # yolo26s-pose.pt (o yolo11s-pose.pt; en DATOS/ia_local/modelos)
     a = ap.parse_args()
     if a.padre:
         threading.Thread(target=_vigilar_padre, args=(a.padre,), daemon=True).start()
@@ -80,7 +80,7 @@ def main():
     def personas(imgs):
         if "yolo" not in m:
             from ultralytics import YOLO
-            m["yolo"] = YOLO(a.yolo or "yolo11s-pose.pt")
+            m["yolo"] = YOLO(a.yolo or "yolo26s-pose.pt")
         out = []
         for b in imgs:
             im = img(b)

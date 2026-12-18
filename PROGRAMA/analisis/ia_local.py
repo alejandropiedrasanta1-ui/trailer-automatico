@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-ia_local.py - Las IAs SOLO DE ESTA PC (motor_local.py en DATOS/ia_local/venv): YOLO11 pose, SAM 2.1, Qwen3 1,7B.
+ia_local.py - Las IAs SOLO DE ESTA PC (motor_local.py en DATOS/ia_local/venv): YOLO26 pose, SAM 2.1, Qwen3 1,7B.
 
 (1-dic, la persona: «será solo para este, ya no lo pones en el instalador») El Python con PyTorch, torchvision y
 ultralytics vive en DATOS/ia_local (lo armó Claude en esta PC: venv + pip). En otro equipo no existe y todo esto no hace
@@ -22,7 +22,10 @@ import rutas
 CARPETA = os.path.join(rutas.DATOS, "ia_local")
 PYTHON = os.path.join(CARPETA, "venv", "Scripts", "python.exe") if os.name == "nt" else \
     os.path.join(CARPETA, "venv", "bin", "python")
-YOLO = os.path.join(CARPETA, "modelos", "yolo11s-pose.pt")
+# (17-dic, la persona: «sí, actualízalas») YOLO26 pose (Ultralytics 8.4): más rápido y certero que YOLO11, mismas
+# salidas (caja + 17 puntos). Si falta el archivo, sigue con YOLO11.
+YOLO = next((p for p in (os.path.join(CARPETA, "modelos", n) for n in ("yolo26s-pose.pt", "yolo11s-pose.pt"))
+             if os.path.isfile(p)), os.path.join(CARPETA, "modelos", "yolo26s-pose.pt"))
 
 _m = {"proc": None, "probado": 0.0}
 _candado = threading.Lock()

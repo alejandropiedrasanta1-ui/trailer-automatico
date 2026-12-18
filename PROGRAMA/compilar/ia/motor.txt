@@ -1,11 +1,11 @@
 # Motor de las IA grandes (Gemma 4, CLIP, SigLIP 2, WavLM): lo que usan servidor_gemma.py y motor_clip.py.
-# Las mismas versiones que el motor_qwen de CineCaptions (probado en Windows con RTX 5070 Ti). torch va aparte
+# Nacieron del motor_qwen de CineCaptions; desde el 17-dic van más nuevas (probado en Windows con RTX 5070 Ti). torch va aparte
 # (preparar_ia.py elige el indice: cu132 / cpu en Windows, PyPI en Mac).
 transformers==5.27.1
 accelerate==1.16.0
 safetensors==0.8.0
 tokenizers==0.23.3
-huggingface_hub==2.7.0
+huggingface_hub==2.8.0
 numpy==2.5.5
 pillow==13.0.0
 sentencepiece==0.2.3

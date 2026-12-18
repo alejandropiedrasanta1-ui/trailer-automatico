@@ -38,7 +38,7 @@ MANIFIESTO = os.path.join(PROGRAMA, "config", "ia.json")
 REPO = "alejandropiedrasanta1-ui/trailer-automatico-releases"
 TAG = "ia-1"
 PIEZA_MB = 1900
-TORCH = "2.15.0"
+TORCH = "2.16.0"
 INDICE_TORCH = {"win-cuda": ("https://download.pytorch.org/whl/cu132", "+cu132"),
                 "win-cpu": ("https://download.pytorch.org/whl/cpu", "+cpu"),
                 "mac-arm64": (None, "")}
