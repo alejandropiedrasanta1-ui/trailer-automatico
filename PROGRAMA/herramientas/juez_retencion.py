@@ -185,7 +185,9 @@ def retencion(m, gancho_ia=None):
     interes = 0.35 * vivo + 0.25 * movn + 0.2 * dbn + 0.2 * novn
     r, curva = 1.0, []
     for k in range(seg):
-        base = 0.04 if k < 3 else 0.0055          # el gancho: los primeros 3 s se va más gente
+        # el gancho: los primeros 3 s se va más gente. Un video LARGO (15-30 min, el de la familia) se mira con intención:
+        # su riesgo base baja con el largo (× (180 / dur)^0,75)
+        base = 0.04 if k < 3 else 0.0055 * min(1.0, (180.0 / max(dur, 1.0)) ** 0.75)
         if k < 3 and gancho_ia is not None:
             base *= (11.0 - float(gancho_ia)) / 6.0
         riesgo = base * (1.45 - interes[k])
@@ -301,11 +303,21 @@ def nota(m, ia, curva):
 def juzgar(ruta, ia=True, log=print, destino=None):
     m = medir(ruta)
     base = destino or os.path.splitext(ruta)[0]
-    v = preguntar_ia(ruta, m, base + ".juez.jpg", log) if ia else None
+    firma = [os.path.getsize(ruta), int(os.path.getmtime(ruta))]
+    v = None
+    try:                                         # lo que ya dijo la IA de ESTE mismo archivo
+        with open(base + ".juez.json", encoding="utf-8") as f:
+            viejo = json.load(f)
+        if viejo.get("firma") == firma and viejo.get("ia"):
+            v = viejo["ia"]
+    except (OSError, ValueError):
+        pass
+    if v is None and ia:
+        v = preguntar_ia(ruta, m, base + ".juez.jpg", log)
     curva = retencion(m, (v or {}).get("gancho"))
     total, partes = nota(m, v, curva)
     out = {k: x for k, x in m.items() if not k.startswith("_")}
-    out.update(video=os.path.basename(ruta), retencion_final=curva[-1] if curva else None,
+    out.update(firma=firma, video=os.path.basename(ruta), retencion_final=curva[-1] if curva else None,
                retencion_10s=curva[min(9, len(curva) - 1)] if curva else None, curva=curva, ia=v, nota=total,
                partes=partes)
     with open(base + ".juez.json", "w", encoding="utf-8") as f:
