@@ -2797,7 +2797,9 @@ def app():
             «preparando» (Popup.qml): la plantilla en SU formato, con sus propios cuadros pasando bajo un escaner, sus
             cortes apareciendo y los pasos; al terminar, el sello «Lista para tu proyecto» y se cierra solo. Si el
             popup QML esta ocupado, el de widgets de siempre (_preparar_plantillas_widgets)."""
-            qml = getattr(self, "popup_qml", None)
+            # (18-dic, la persona, con la captura del cuadro viejo de «Tráiler»: «sale eso en vez de lo nuevo») si el
+            # popup QML aún no se armó (recién abierto el programa o con el ratón en marcha), se arma ya (mejora 2332)
+            qml = self._popup_qml_al_momento()
             if qml is None or qml.abierto() or not archivos:
                 return self._preparar_plantillas_widgets(archivos, seccion, listo)
             import vistas_ajustes
@@ -2940,9 +2942,19 @@ def app():
                 filas.append(["p2", "Horizontal 2 · «Denis e Iris»", dur_txt(175.0), v[0] or ""])
                 if self.est.get("plantilla_trailer") == 2 or self.est.get("plantilla2_extra") is True:
                     pl.append("p2")
+            try:                                 # (18-dic, como la página de Tráilers) Horizontal 0 (1 min), 1, 2…
+                import automaticas
+                orden_h = [str(x).upper() for x in automaticas.ORDEN_H]
+            except Exception:
+                orden_h = []
+
+            def lugar(x):
+                n_ = str(x.get("nombre", "")).upper()
+                return (orden_h.index(n_) if n_ in orden_h else len(orden_h), str(x.get("nombre", "")))
             for pref, seccion, clave_est in (("t", "trailer", "plantillas_trailer"), ("l", "largo", "plantillas_largas")):
                 marcadas = set(self.est.get(clave_est) or [])
-                for i in [x for x in (getattr(self, "_propias_t", None) or []) if x.get("seccion") == seccion]:
+                for i in sorted([x for x in (getattr(self, "_propias_t", None) or []) if x.get("seccion") == seccion],
+                                key=lugar):
                     n = i.get("nombre", "")
                     portada = os.path.join(i.get("carpeta", ""), "portada.jpg")
                     filas.append(["%s:%s" % (pref, n), motor.titulo_plantilla(n), dur_txt(float(i.get("dur") or 0)),
@@ -3285,7 +3297,9 @@ def app():
             """(19-nov) El formato y las duraciones, en un popup (antes, una fila fija en el Inicio). Devuelve el boton."""
             if self.trabajo is not None:
                 return None
-            qml = getattr(self, "popup_qml", None)
+            # (18-dic, la persona, con la captura del cuadro viejo de «Tráiler»: «sale eso en vez de lo nuevo») si el
+            # popup QML aún no se armó (recién abierto el programa o con el ratón en marcha), se arma ya (mejora 2332)
+            qml = self._popup_qml_al_momento()
             if qml is not None and not qml.abierto():  # (1.7) en QML: el formato y sus duraciones, en pastillas
                 vacio_ok = bool(self.plantillas.marcadas)      # (1.8.5) con plantillas, el tráiler puede quedar fuera
                 # (1-dic, la persona: «que lo muestre el programa a la hora de armar») debajo de cada duracion, lo que
@@ -3376,7 +3390,9 @@ def app():
             titulo = "¿Qué plantillas salen?"
             # (1.9.33, la persona: «igual para vertical»: lo que dura y lo que va a pesar)
             texto = "Cada una con lo que dura y lo que va a pesar. Toca una para ponerla o quitarla."
-            qml = getattr(self, "popup_qml", None)
+            # (18-dic, la persona, con la captura del cuadro viejo de «Tráiler»: «sale eso en vez de lo nuevo») si el
+            # popup QML aún no se armó (recién abierto el programa o con el ratón en marcha), se arma ya (mejora 2332)
+            qml = self._popup_qml_al_momento()
             if qml is not None and not qml.abierto():
                 # (1.9.12, la persona, con la captura de 22 pastillas sin imagen: «no entiendo esto») cada plantilla
                 # con su portada, su nombre y lo que dura; dice cuantas salen y deja marcar todas o ninguna
@@ -7386,7 +7402,9 @@ def app():
             Devuelve la lista elegida ([] = cancelar). Con varios botones (tupla): (numero del boton, lista)."""
             def etiqueta(v):                     # etiquetas: {valor: texto} (Plantillas de varios eventos)
                 return (etiquetas or {}).get(v) or self._etiqueta_video(v)
-            qml = getattr(self, "popup_qml", None)
+            # (18-dic, la persona, con la captura del cuadro viejo de «Tráiler»: «sale eso en vez de lo nuevo») si el
+            # popup QML aún no se armó (recién abierto el programa o con el ratón en marcha), se arma ya (mejora 2332)
+            qml = self._popup_qml_al_momento()
             if qml is not None and not qml.abierto():      # (1.7) en QML: una pastilla por video
                 botones = boton if isinstance(boton, tuple) else (boton, "Cancelar")
                 r, res = qml.preguntar(titulo, texto, botones, "pregunta", 0, None, "videos",
