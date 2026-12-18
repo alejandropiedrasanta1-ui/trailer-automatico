@@ -877,3 +877,6 @@ registrar(2361, "Dónde sale la festejada, con SigLIP 2 grande", True,
 registrar(2362, "Las fotos van en lotes a la IA de las tomas", True,
           "las fotos se leen en paralelo y van juntas al motor de CLIP, SigLIP y DINO (un pedido por lote en vez de uno "
           "por foto): la IA de las tomas mira las fotos más rápido, con el mismo resultado")
+registrar(2363, "Discursos, prédicas y bendiciones en vivo, completos", True,
+          "un momento en vivo con prédica, discurso, votos, bendición o brindis suena entero: ya no se callan las frases "
+          "de en medio (la voz se cortaba y la música subía en cada hueco)")

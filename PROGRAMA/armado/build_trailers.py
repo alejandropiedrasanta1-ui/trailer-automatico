@@ -4324,12 +4324,33 @@ class Planificador:
             except Exception:
                 h0 = h1 = None
             lf = int(l * fps)
-            if lf > tope - puesto:
+            # (17-dic, REGLA de la persona: «todos los discursos o palabras o bendiciones o cosas importantes deben estar
+            # completos»; VISTO en el de 30 min del XV 13-dic: la prédica del pastor iba del 389,8 al 452,2 s de su toma
+            # y el momento en vivo acababa en el 432,4: el tope del capítulo —EN_VIVO parte 0,85— la cortaba) un momento
+            # con prédica, discurso, votos o brindis puede ocupar el capítulo ENTERO; si ni así cabe, acaba al final de
+            # una frase, nunca a mitad
+            habla_imp = _mejora(2363) and any(
+                pa.get("tipo") in VOZ_ENTERA_TIPOS + ("BRINDIS",) and pa["ini"] < x + l and pa["fin"] > x
+                for pa in v.get("pasajes") or [])
+            cabe = (int(dur_f) - puesto) if habla_imp and not piezas else (tope - puesto)
+            if lf > cabe:
                 # (1.9.34) completo o nada: un baile o un discurso no se corta; solo si es el primero y ni asi cabe
                 # en el capitulo, va lo que cabe
-                if piezas or tope - puesto < int(mn * fps):
+                if piezas or cabe < int(mn * fps):
                     continue
-                lf = tope - puesto
+                lf = cabe
+                if habla_imp:
+                    # no cabe entero: la ventana ACABA tras lo último importante que se dice (completo) y empieza lo
+                    # antes que quepa; lo que se diga justo donde empieza no entra a medias (empieza tras ello)
+                    imp = sorted([pa for pa in v.get("pasajes") or [] if pa.get("tipo") in VOZ_ENTERA_TIPOS + ("BRINDIS",)
+                                  and pa["ini"] < x + l and pa["fin"] > x], key=lambda pa: pa["ini"])
+                    fin_v = min(x + l, float(imp[-1]["fin"]) + VOZ_ENTERA_COLA_S)
+                    ini_v = max(x, fin_v - cabe / float(fps))
+                    for pa in imp:
+                        if float(pa["ini"]) < ini_v < float(pa["fin"]):
+                            ini_v = float(pa["fin"]) + 0.3
+                    if (fin_v - ini_v) * fps >= int(mn * fps):
+                        x, lf = ini_v, int((fin_v - ini_v) * fps)       # (lo usado se anota en _pieza, con esta)
             p = self._pieza(v, x, lf)
             p.update({"en_vivo": True, "sincro": True, "clave_vivo": hay[0] if hay else ""})
             # show de baile (lo que vio la IA o la musica manda sobre la voz): limpio; si no (un discurso, un
@@ -8590,6 +8611,34 @@ def _rehallar(info):
         return None
 
 
+FPS_ESTANDAR = (23.976, 24.0, 25.0, 29.97, 30.0, 47.952, 48.0, 50.0, 59.94, 60.0, 100.0, 119.88, 120.0)
+_FPS_CLIP = {}
+
+
+def fps_de(c, it):
+    """(18-dic, la persona: «siempre ve si el material es de 24 o 30») Los cuadros por segundo con que DaVinci cuenta los
+    cuadros de ESE clip (su propiedad FPS), para pasar segundos de la toma a cuadros de la fuente. Antes se usaba el fps
+    MEDIDO al analizar (cuadros / duración: 59,707 en una toma de 59,94): en un momento en vivo de 4 min la imagen y la
+    voz caían ~1 s antes de lo planeado y la última palabra podía quedar fuera. Sin DaVinci, el estándar más cercano
+    (24, 29,97, 30, 59,94, 60…) si está a menos del 1 %."""
+    k = (id(c), str((it or {}).get("ruta") or "")) if c is not None else None
+    if k is not None and k in _FPS_CLIP:
+        return _FPS_CLIP[k]
+    v = 0.0
+    try:
+        m = re.match(r"\s*([\d.]+)", str(c.GetClipProperty("FPS") or "")) if c is not None else None
+        v = float(m.group(1)) if m else 0.0
+    except Exception:
+        v = 0.0
+    if v <= 0:
+        medido = float((it or {}).get("fps") or 30.0)
+        cerca = min(FPS_ESTANDAR, key=lambda s: abs(s - medido))
+        v = cerca if abs(cerca - medido) / cerca < 0.01 else medido
+    if k is not None:
+        _FPS_CLIP[k] = v
+    return v
+
+
 def colocar(mp, secuencia, pool, fps):
     """Coloca [(pista, frame, pieza)] en orden. Devuelve [(pieza, timeline_item)].
     Las fotos se ponen de una en una y se recortan (Resolve les da duracion fija). Los videos van en
@@ -8660,7 +8709,7 @@ def colocar(mp, secuencia, pool, fps):
                 puestos.append((p, r[0]))
                 contar(p)
         else:
-            vf = p["item"]["fps"]
+            vf = fps_de(c, p["item"])
             vel = p.get("vel", 1.0)
             if p.get("sincro"):                  # se le ve hablar con su voz: a velocidad real
                 vel = 1.0
@@ -10980,6 +11029,14 @@ def voces_en_vivo(zonas, fps):
             # y la voz del celular con la imagen de la cámara grande encima (_fondo_vivo) suenan enteros
             if p.get("votos") or p.get("fondo_vivo"):
                 malos = []
+            # (17-dic, REGLA de la persona: «todos los discursos o palabras o bendiciones o cosas importantes deben estar
+            # completos»; VISTO en el de 30 min del XV 13-dic: en «Unas palabras» se callaban las frases ENTRE los
+            # pasajes del pastor —70 de 155 s en la toma de 479 s, 64 de 88 en la de 144 s— y en cada hueco la música
+            # volvía a subir: la voz «se cortaba» y la música sonaba encima) si en el momento en vivo hay prédica,
+            # discurso, votos, bendición o brindis, suena ENTERO; solo un momento sin nada de eso calla la charla
+            elif _mejora(2363) and any(habla_que_suena(pa, nombre) and float(pa["ini"]) < b0 and float(pa["fin"]) > a0
+                                       for pa in p["item"].get("pasajes") or []):
+                malos = []
             pedazos, t = [], a0
             for ma, mb in malos + [(b0, b0)]:
                 if ma - t >= VIVO_PEDAZO_MIN_S or (not malos and ma > t):
@@ -11179,7 +11236,7 @@ def _reaccion_real(tl, mp, c, it, v, x, fps):
                   if (tl.GetTrackName("audio", t) or "").strip().upper() == "EXTRA AUDIO 1"), None)
     if pista is None:
         return False
-    vf = float(it.get("fps") or 30)
+    vf = fps_de(c, it)
     rec = x.GetEnd() - int(0.3 * fps)
     largo = int(round((dur + 0.3) * fps))
     if any(y.GetStart() < rec + largo and rec < y.GetEnd() for y in tl.GetItemListInTrack("audio", pista) or []):
@@ -11256,7 +11313,7 @@ def poner_voces(tl, mp, pool, voces, fps):
         c = pool.get(os.path.normcase(it["ruta"]))
         if c is None:
             continue
-        vf = float(it.get("fps") or 30)
+        vf = fps_de(c, it)
         s = int(round(v["ini"] * vf))
         e = s + int(round((v["fin"] - v["ini"]) * vf))
         pedidos.append((v, {"mediaPoolItem": c, "startFrame": s, "endFrame": e, "mediaType": 2,
