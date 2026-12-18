@@ -30,6 +30,21 @@ def _python():
 
 
 def _snapshot():
+    # (17-dic, mejora 2358; la persona: «usa los mejores modelos y grandes») Whisper large-v3 COMPLETO si está
+    # (Systran/faster-whisper-large-v3, MIT, 3 GB; DATOS/ia/modelos/whisper_grande) en lugar del turbo. MEDIDO en 4
+    # tramos de 30 s (sermón y padre del XV 13-dic al aire libre, el animador de la fiesta, uno de la boda 27-nov SIN voz):
+    # en el que no tiene voz el turbo inventa «Gracias por ver el video» y el completo no dice nada; entiende «Y ese
+    # consejo» (el turbo: «Y hace consejo») y su confianza sube (animador -0,21 -> -0,16, oficiante -0,25 -> -0,17).
+    # Tarda 1,8 veces lo del turbo en el procesador. No en el modo liviano (no cabe en tarjetas chicas)
+    try:
+        import mejoras
+        import rendimiento
+        if mejoras.activa(2358) and not rendimiento.liviano():
+            g = __import__("ia_propia").modelo("whisper_grande")
+            if g:
+                return g
+    except Exception:
+        pass
     return __import__("ia_propia").modelo("whisper")
 
 

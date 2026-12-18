@@ -65,6 +65,7 @@ HF = {"gemma": ("models--google--gemma-4-E4B-it", ("model.safetensors", "config.
       "dinov3_grande": ("models--facebook--dinov3-vitl16-pretrain-lvd1689m", ("model.safetensors", "config.json")),
       "wavlm": ("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")),
       "whisper": ("models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", ("model.bin", "config.json", "tokenizer.json")),
+      "whisper_grande": ("models--Systran--faster-whisper-large-v3", ("model.bin", "config.json", "tokenizer.json")),
       "florence_grande": ("models--florence-community--Florence-2-large", ("model.safetensors", "config.json",
                                                                              "tokenizer.json")),     # (mejora 2357)
       "florence": ("models--florence-community--Florence-2-base", ("model.safetensors", "config.json", "tokenizer.json"))}

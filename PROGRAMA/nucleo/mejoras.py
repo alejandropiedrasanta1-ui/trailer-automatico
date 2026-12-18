@@ -862,3 +862,6 @@ registrar(2356, "Las acciones con X-CLIP grande, VideoPrism y SigLIP 2 juntos", 
 registrar(2357, "Las fotos se describen con Florence-2 grande", True,
           "Florence-2 grande en lugar de la base para decir qué se ve en cada foto cuando son demasiadas para Gemma: "
           "acierta quién tiene el micrófono y cuántas personas hay donde la base se equivocaba")
+registrar(2358, "La voz se transcribe con Whisper large-v3 completo", True,
+          "Whisper large-v3 completo en lugar del turbo: no inventa frases donde no hay voz («Gracias por ver el "
+          "video») y entiende mejor los discursos al aire libre")
