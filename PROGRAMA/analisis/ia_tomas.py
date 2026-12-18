@@ -313,6 +313,21 @@ def _grandes_caben():
         return False
 
 
+TARJETA_GRANDES_GB = 12.0      # (17-dic) desde cuánta memoria de video van la mezcla de acciones y Florence-2 grande
+
+
+def tarjeta_para_grandes():
+    """(17-dic, mejoras 2356 y 2357) ¿Caben las IA grandes del «detalle» (VideoPrism en las acciones, Florence-2
+    grande)? MEDIDO con la RTX 5070 Ti de 16 GB: el motor llega a 7,1 GB con todo (antes 5,0); con Florence grande en una
+    tarjeta de 8-10 GB no entra. Con menos de TARJETA_GRANDES_GB siguen X-CLIP grande sola y Florence base."""
+    if not _grandes_caben():
+        return False
+    try:
+        return (__import__("rendimiento").vram_gb() or 0) >= TARJETA_GRANDES_GB
+    except Exception:
+        return False
+
+
 def _siglip_snapshot():
     """(1.9.28) SigLIP 2 (google/siglip2-base-patch16-224, 1,5 GB) o None. (16-dic, mejora 2302) con NVIDIA y la grande
     en DATOS/ia/modelos/siglip_grande (google/siglip2-so400m-patch14-384, 4,5 GB, Apache 2.0), esa: MEDIDO en las 36
@@ -335,8 +350,8 @@ def _xclip_grande():
 
 def _dino3_snapshot():
     """(17-dic, mejora 2355; la persona: «usa siempre los modelos grandes») DINOv3 grande (facebook/dinov3-vitl16-
-    pretrain-lvd1689m, 1,2 GB, DINOv3 License: uso comercial) para la huella de «mismo sitio y ángulo» JUNTO con DINOv2
-    (huellas_dino3.json): lo analizado antes solo tiene la de DINOv2 y con esa se compara. MEDIDO en 52 tomas del XV 13-dic
+    pretrain-lvd1689m, 1,2 GB, DINOv3 License: uso comercial) para la huella de «mismo sitio y ángulo»
+    (huellas_dino3.json); lo analizado antes solo tenía la de DINOv2 y queda solo con CLIP. MEDIDO en 52 tomas del XV 13-dic
     y la boda 27-nov: con el mismo acierto que DINOv2 a 0,76, a 0,82 junta 5 pares que de verdad son el mismo sitio
     (cabina de fotos, sillas del jardín, la pista) y DINOv2 junta 4 de los que 2 no lo son. Solo si está en
     DATOS/ia/modelos (el repo pide la aprobación de Meta: no se baja solo); con las mismas condiciones que DINOv2.
@@ -506,7 +521,8 @@ def _arrancar_ya(log=None):
         xg = _xclip_grande()
         dno = None                               # (17-dic) DINOv2 fuera: solo DINOv3 grande (mejora 2355)
         dn3 = _dino3_snapshot()
-        vpr = __import__("ia_propia").modelo("videoprism_lvt") if xg and _activa(2356) else None
+        vpr = __import__("ia_propia").modelo("videoprism_lvt") if xg and _activa(2356) and tarjeta_para_grandes() \
+            else None
         wav = _wavlm_snapshot()
         flo = None
         try:                                     # (mejora 2329) Florence-2 donde la baja el programa (DATOS/ia)

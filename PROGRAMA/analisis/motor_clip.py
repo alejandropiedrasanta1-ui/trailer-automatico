@@ -157,7 +157,7 @@ def main():
     ap.add_argument("--siglip", default="")
     ap.add_argument("--wavlm", default="")
     ap.add_argument("--xclip2", default="")           # (16-dic, mejora 2303) X-CLIP grande, junto con la base
-    ap.add_argument("--dino3", default="")            # (17-dic, mejora 2355) DINOv3 grande, junto con DINOv2
+    ap.add_argument("--dino3", default="")            # (17-dic, mejora 2355) DINOv3 grande (DINOv2 ya no se pasa)
     ap.add_argument("--dino", default="")             # (16-dic, mejora 2304) DINOv2: mismo sitio y ángulo
     ap.add_argument("--xclip_sin_base", action="store_true")   # (17-dic, mejora 2331) sin la base, la grande sola
     # (17-dic, mejora 2356) las acciones con la MEZCLA de X-CLIP grande, VideoPrism LvT grande y SigLIP 2 grande

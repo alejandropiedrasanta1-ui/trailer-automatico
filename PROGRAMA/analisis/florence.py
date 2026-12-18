@@ -50,7 +50,8 @@ def _snapshot():
         # hombre y dos mujeres» y no «un hombre y una mujer»), 0,18 s por foto contra 0,66 y 4,8 GB de video contra 2,1
         try:
             import mejoras
-            if mejoras.activa(2357):
+            import ia_tomas
+            if mejoras.activa(2357) and ia_tomas.tarjeta_para_grandes():
                 g = ia_propia.modelo("florence_grande")
                 if g:
                     return g

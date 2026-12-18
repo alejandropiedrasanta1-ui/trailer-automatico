@@ -59,7 +59,7 @@ def _mezcla():
     """(17-dic, mejora 2356) ¿Mira la mezcla X-CLIP grande + VideoPrism + SigLIP 2 (ia_tomas le pasa VideoPrism al motor)?"""
     try:
         import ia_tomas
-        return bool(ia_tomas._activa(2356) and ia_tomas._xclip_grande() and
+        return bool(ia_tomas._activa(2356) and ia_tomas._xclip_grande() and ia_tomas.tarjeta_para_grandes() and
                     __import__("ia_propia").modelo("videoprism_lvt"))
     except Exception:
         return False
