@@ -1342,6 +1342,12 @@ def _nombre_vigente(ruta, nombre):
         return False                         # el nombre corto de antes, o el nuevo no trae nada más: se decide normal
     if os.path.splitext(ruta)[1].lower() != os.path.splitext(nombre)[1].lower():
         return False
+    # (18-dic, VISTO en la XV 13-dic: la 019 —la festejada y una dama bailando— se llamaba «… - TOMA MALA, NO USAR
+    # (DESENFOCADA Y GRABADA SIN QUERER)» y el de 30 min la usaba: desde la mejora 2373 una coreografía que la IA ve bien
+    # ya no es accidental, pero su nombre de antes seguía) el veredicto «toma mala, no usar» sí cambia el nombre, en los
+    # dos sentidos: que el archivo diga «no usar» y salga en el video (o al revés) confunde
+    if ("TOMA MALA" in viejo.upper()) != ("TOMA MALA" in os.path.splitext(nombre)[0].upper()):
+        return False
     return _cabeza_nombre(viejo) == _cabeza_nombre(nombre)
 
 

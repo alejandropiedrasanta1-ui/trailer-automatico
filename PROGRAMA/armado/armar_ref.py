@@ -836,31 +836,39 @@ def sin_tomas_de_mas(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico
             al_lado = {(elegidas[j][0] or {}).get("ruta") for j in (i - 1, i + 1) if 0 <= j < len(elegidas)}
             t0, t1 = (hora_vecina(i, -1), hora_vecina(i, 1)) if cronologico else (None, None)
             mejor = None
-            for v in getattr(plan, "vids", None) or []:
-                r = v.get("ruta")
-                if not r or r == ruta or r in al_lado or v.get("tipo") != "video" or v.get("descartar") \
-                        or v.get("ladeada") or len(piezas.get(r, [])) >= USOS_TOMA or (vertical and not solo_vertical(v)):
-                    continue
-                if m and not (v.get("momento") == m or any(mm == m for _a, _b, mm in v.get("tramos") or [])):
-                    continue
-                try:
-                    buenos = plan.utiles(v, [m] if m else None)
-                except Exception:
-                    continue
-                lejos = [(a - INTERCALAR_LEJOS_S, b + INTERCALAR_LEJOS_S) for a, b in vistos.get(r, [])]
-                for a_u, b_u in restar_tramos(buenos, lejos):
-                    x = float(a_u)
-                    while x + dur <= float(b_u) + 1e-6:
-                        h = _instante(v, x) if cronologico else None
-                        if not cronologico or (h is not None and (t0 is None or h >= t0) and (t1 is None or h <= t1)):
-                            try:
-                                sc = float(plan.puntaje(v, x, dur))
-                            except Exception:
-                                sc = 0.0
-                            sc -= 0.08 * len(piezas.get(r, []))          # primero las que menos se ven
-                            if sc >= piso - 0.08 * USOS_TOMA and (mejor is None or sc > mejor[0]):
-                                mejor = (sc, v, x)
-                        x += 0.5
+            # (18-dic, VISTO en la XV 13-dic: la Horizontal 1 —TRAILER PLANTILLA 4— con «1 toma sigue en más de 2 sitios:
+            # no hay otra buena de ese momento») en las automáticas la que entra ya va grabada entre el plano de antes y
+            # el de después: si ninguna de su momento cabe, una de otro momento a esa hora (el borde ceremonia/fiesta)
+            pasadas = (True, False) if (cronologico and m and (t0 is not None or t1 is not None)) else (True,)
+            for con_momento in pasadas:
+                if mejor is not None:
+                    break
+                for v in getattr(plan, "vids", None) or []:
+                    r = v.get("ruta")
+                    if not r or r == ruta or r in al_lado or v.get("tipo") != "video" or v.get("descartar") \
+                            or v.get("ladeada") or len(piezas.get(r, [])) >= USOS_TOMA or (vertical and not solo_vertical(v)):
+                        continue
+                    if con_momento and m and not (v.get("momento") == m
+                                                  or any(mm == m for _a, _b, mm in v.get("tramos") or [])):
+                        continue
+                    try:
+                        buenos = plan.utiles(v, [m] if (m and con_momento) else None)
+                    except Exception:
+                        continue
+                    lejos = [(a - INTERCALAR_LEJOS_S, b + INTERCALAR_LEJOS_S) for a, b in vistos.get(r, [])]
+                    for a_u, b_u in restar_tramos(buenos, lejos):
+                        x = float(a_u)
+                        while x + dur <= float(b_u) + 1e-6:
+                            h = _instante(v, x) if cronologico else None
+                            if not cronologico or (h is not None and (t0 is None or h >= t0) and (t1 is None or h <= t1)):
+                                try:
+                                    sc = float(plan.puntaje(v, x, dur))
+                                except Exception:
+                                    sc = 0.0
+                                sc -= 0.08 * len(piezas.get(r, []))          # primero las que menos se ven
+                                if sc >= piso - 0.08 * USOS_TOMA and (mejor is None or sc > mejor[0]):
+                                    mejor = (sc, v, x)
+                            x += 0.5
             if mejor is None:
                 continue
             _sc, v, x = mejor
