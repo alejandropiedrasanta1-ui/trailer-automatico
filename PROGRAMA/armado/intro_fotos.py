@@ -38,7 +38,7 @@ PISTA = "INTRO FOTOS"
 PISTA_SFX = "INTRO SFX"
 SFX_COLA_S = 2.6                       # lo que suena el SFX después del impacto (con 40 cuadros = lo que dura la rampa)
 DESTELLO_F = 12                        # cuadros del destello blanco con que entra el video
-VERSION = 3                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA)
+VERSION = 4                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA; 4: 18-dic, giro/tira/polaroids/vuelo)
 AY_VERTICAL = 0.34                     # (mejora 2320) dónde se recorta una foto vertical en un cuadro apaisado (0 arriba)
 
 ESTILOS = {
@@ -394,6 +394,9 @@ class _Lienzo:
 # Cada estilo: f(L, fotos) -> dict(N, cuadro(f), S, obt, [post]); sus sonidos, en _sonidos().
 # cuadro(f) da la imagen (float, BGR) del cuadro f (0..N, con decimales: de ahí la estela). El final de todas se aclara
 # hacia el blanco: el video entra con un destello (DESTELLO_F cuadros en la pista LUZ).
+RAFAGA_FLASH = 0.55
+
+
 def _rafaga(L, fotos):
     cv2, np = L.cv2, L.np
     cor = _CORTES["rafaga"]
@@ -429,7 +432,9 @@ def _rafaga(L, fotos):
         e = eo(g / 3.0)
         s = (1 / 1.15) * (1.15 - 0.10 * e - 0.004 * g)
         img = L.afin(fs[i], *L.hacia(fs[i], s), s=s, ang=(1.8 if i % 2 else -1.8) * (1 - e), reflejo=True)
-        return visor(img + 0.8 * math.exp(-g / 1.1), e)
+        # (18-dic; VISTO cuadro a cuadro: el flash de cada foto dejaba 7 de los 40 cuadros casi blancos —y el título
+        # borrado en ellos—) el clic de cámara, más corto y sin encandilar: 0,55 en vez de 0,8, y se apaga antes
+        return visor(img + RAFAGA_FLASH * math.exp(-g / 0.9), e)
 
     return dict(N=N, cuadro=cuadro, S=4, obt=0.5)
 
@@ -453,8 +458,11 @@ def _polaroids(L, fotos):
     for f in fotos:
         c = L.tarjeta(L.cubrir(f, 380, 380, ay=0.3), borde=20, abajo=80)
         cards.append((c, L.sombra(c)))
-    slots = [(310, 300, -9, 1.0), (1590, 770, 7, 1.0), (730, 800, -5, 1.0), (1250, 290, 6, 1.0),
-             (300, 790, 8, 1.0), (1610, 300, -7, 1.0), (1180, 810, -4, 1.0), (960, 540, 3, 1.32)]
+    # (18-dic; VISTO en la hoja: las de (730, 800) y (1180, 810) y la grande del final caían sobre el título —abajo al
+    # centro— y «Valeria» se perdía sobre el borde blanco) abajo al centro no cae ninguna: las dos de allí suben al
+    # medio y la grande del final, más arriba y algo menor (su borde de abajo queda encima del título)
+    slots = [(310, 300, -9, 1.0), (1590, 770, 7, 1.0), (640, 470, -5, 1.0), (1250, 290, 6, 1.0),
+             (300, 790, 8, 1.0), (1610, 300, -7, 1.0), (1320, 520, -4, 1.0), (960, 430, 3, 1.25)]
     hechas = {0: _mesa(L)}
 
     def poner(img, k, e, a):
@@ -485,6 +493,11 @@ def _polaroids(L, fotos):
         return L.afin(img, W / 2, H / 2, z, 0, reflejo=True) + 0.6 * u ** 3
 
     return dict(N=N, cuadro=cuadro, S=6, obt=0.5)
+
+
+TIRA_CORRE = 0.6     # (18-dic; VISTO cuadro a cuadro: la película corría los 5 cuadros de cada foto y ~60 % de la intro
+#                      era estela) la parte de cada paso en que la película avanza; el resto se queda quieta sobre la foto,
+#                      como un proyector que corre a saltos
 
 
 def _tira(L, fotos):
@@ -520,7 +533,7 @@ def _tira(L, fotos):
     def cuadro(f):
         i = min(6, int(f / paso))
         u = (f - i * paso) / paso
-        X = xc[i] + (xc[i + 1] - xc[i]) * eio5(u) if f < 7 * paso else xc[7]
+        X = xc[i] + (xc[i + 1] - xc[i]) * eio5(c01(u / TIRA_CORRE)) if f < 7 * paso else xc[7]
         z = ei((f - 7 * paso) / (N - 7 * paso)) if f > 7 * paso else 0.0
         M = cv2.getRotationMatrix2D((X, HS / 2.0), -3.0 * (1 - z), 1.0 + (W / FW - 1.0) * z)
         M[0, 2] += W / 2 - X
@@ -540,7 +553,7 @@ def _tira(L, fotos):
         if f >= 7 * paso:
             return xc[7]
         i = min(6, int(f / paso))
-        return xc[i] + (xc[i + 1] - xc[i]) * eio5((f - i * paso) / paso)
+        return xc[i] + (xc[i + 1] - xc[i]) * eio5(c01((f - i * paso) / paso / TIRA_CORRE))
 
     def estela(f0, f1):
         """(17-dic, mejora 2327, la persona: «sigue puliendo») El cuadro con la película corriendo de f0 a f1 (lo que
@@ -787,7 +800,10 @@ def _glitch(L, fotos):
 
 
 def _giro(L, fotos):
-    hb, T, N = 5.0, 3.6, 40
+    # (18-dic, la persona: «mejora todas las intros de las fotos»; VISTO cuadro a cuadro: de los 5 cuadros de cada foto,
+    # 3,6 eran el remolino —la foto quieta se veía 1,4 cuadros— y con el obturador a 0,9 todo quedaba embarrado) el
+    # remolino dura 2,4 cuadros: cada foto se ve el doble de quieta; la estela, 0,65
+    hb, T, N = 5.0, 2.4, 40
     fs = [L.cubrir(f, int(W * 1.25), int(H * 1.25)) for f in fotos]
 
     def toma(i, f):
@@ -811,7 +827,7 @@ def _giro(L, fotos):
         a = eio((g / T - 0.3) / 0.4)
         return sale * (1 - a) + entra * a + fin
 
-    return dict(N=N, cuadro=cuadro, S=14, obt=0.9)
+    return dict(N=N, cuadro=cuadro, S=14, obt=0.65)
 
 
 def _abanico(L, fotos):
@@ -877,7 +893,7 @@ def _bokeh(L):
 
 
 def _vuelo(L, fotos):
-    paso, N, F = 10.0, 80, 0.9
+    paso, N, F = 10.0, 80, 1.0          # (18-dic) F 0,9 → 1,0: cada foto llega un 11 % más grande (casi la mitad del ancho)
     cards = [L.tarjeta(L.cubrir(f, 900, 600, ay=0.35), borde=8) for f in fotos]
     offs = [(-470, -150), (470, 150), (-420, 190), (450, -170), (-480, 40), (430, -120), (-260, -60), (0, 0)]
     fondo = _bokeh(L)
