@@ -794,6 +794,16 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     return elegidas, final
 
 
+def _ventana_ordenada(t0, t1):
+    """(18-dic, VISTO en seco con la boda 6-dic, Horizontal 1: la 088 seguía en 3 sitios, 1 par desde el mismo sitio y 32
+    planos del mismo tema «se quedan (no hay otra)») La hora del plano de antes y la del de después, de menor a mayor:
+    en el tramo final de fiesta (al ritmo, no a la hora) el de antes se grabó 47 min DESPUÉS que el de después y la
+    ventana [antes, después] salía vacía —ninguna toma cabía y los repasos se rendían sin buscar—."""
+    if t0 is not None and t1 is not None and t0 > t1:
+        return t1, t0
+    return t0, t1
+
+
 def sin_tomas_de_mas(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico=False, vertical=False, piso=0.5):
     """(14-dic, la persona: «sigue puliendo»; regla «sin repetir: 2 usos por toma»; VISTO en seco en HORIZONTAL 3 de
     la boda 14-nov: la 071 de la fiesta en 3 sitios desde la primera elección —tras elegir, plan.zona ya no da nada y
@@ -829,18 +839,24 @@ def sin_tomas_de_mas(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico
     for ruta in [r for r, pzs in piezas.items() if len(pzs) > USOS_TOMA]:
         sueltos = [pz[0] for pz in piezas[ruta] if len(pz) == 1 and pz[0] != ultimo and pz[0] not in fijos]
         sobran = len(piezas[ruta]) - USOS_TOMA
-        for i in sorted(sueltos, key=calidad)[:sobran]:
+        # (18-dic, VISTO en seco con la boda 6-dic: la 088 en los planos 60, 64 y 67 —el 67, el cierre—; solo se probaba
+        # el 60, el de menos calidad, y sin sustituta se rendía) si el peor no tiene con qué cambiarse, el siguiente
+        for i in sorted(sueltos, key=calidad):
+            if sobran <= 0:
+                break
             it, ini, dur = elegidas[i]
             dur = float(dur or 0.0)
             m = momento_de[i] if i < len(momento_de) and momento_de[i] else it.get("momento")
             al_lado = {(elegidas[j][0] or {}).get("ruta") for j in (i - 1, i + 1) if 0 <= j < len(elegidas)}
-            t0, t1 = (hora_vecina(i, -1), hora_vecina(i, 1)) if cronologico else (None, None)
+            t0, t1 = _ventana_ordenada(*((hora_vecina(i, -1), hora_vecina(i, 1)) if cronologico else (None, None)))
             mejor = None
             # (18-dic, VISTO en la XV 13-dic: la Horizontal 1 —TRAILER PLANTILLA 4— con «1 toma sigue en más de 2 sitios:
             # no hay otra buena de ese momento») en las automáticas la que entra ya va grabada entre el plano de antes y
             # el de después: si ninguna de su momento cabe, una de otro momento a esa hora (el borde ceremonia/fiesta)
-            pasadas = (True, False) if (cronologico and m and (t0 is not None or t1 is not None)) else (True,)
-            for con_momento in pasadas:
+            pasadas = [(0.0, True)]
+            if cronologico and (t0 is not None or t1 is not None):     # (18-dic) y a su hora, de otro momento; luego
+                pasadas += ([(0.0, False)] if m else []) + [(MISMO_SITIO_HOLGURA_S, True)]   # hasta 5 min fuera
+            for holgura, con_momento in pasadas:
                 if mejor is not None:
                     break
                 for v in getattr(plan, "vids", None) or []:
@@ -860,7 +876,8 @@ def sin_tomas_de_mas(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico
                         x = float(a_u)
                         while x + dur <= float(b_u) + 1e-6:
                             h = _instante(v, x) if cronologico else None
-                            if not cronologico or (h is not None and (t0 is None or h >= t0) and (t1 is None or h <= t1)):
+                            if not cronologico or (h is not None and (t0 is None or h >= t0 - holgura)
+                                                   and (t1 is None or h <= t1 + holgura)):
                                 try:
                                     sc = float(plan.puntaje(v, x, dur))
                                 except Exception:
@@ -877,6 +894,7 @@ def sin_tomas_de_mas(plan, elegidas, momento_de, fotos=(), fijos=(), cronologico
             piezas.setdefault(v["ruta"], []).append([i])
             vistos.setdefault(v["ruta"], []).append((x, x + dur))
             n += 1
+            sobran -= 1
         if len(piezas[ruta]) > USOS_TOMA:
             sin_tomas_de_mas.quedan += 1
     return n
@@ -933,7 +951,7 @@ def sin_mismo_sitio_seguido(plan, elegidas, momento_de, fotos=(), fijos=(), cron
         it = elegidas[i][0] or {}
         return i != ultimo and i not in fijos and i not in fotos and i in sueltos and it.get("tipo") == "video"
 
-    def cambiar(i, holgura=0.0):
+    def cambiar(i, holgura=0.0, con_momento=True):
         it, ini, dur = elegidas[i]
         dur = float(dur or 0.0)
         ruta = it.get("ruta")
@@ -941,17 +959,18 @@ def sin_mismo_sitio_seguido(plan, elegidas, momento_de, fotos=(), fijos=(), cron
         lados = [j for j in (i - 1, i + 1) if 0 <= j < len(elegidas)]
         al_lado = {ruta_de(j) for j in lados}
         h_lados = [huella(j) for j in lados]
-        t0, t1 = (hora_vecina(i, -1), hora_vecina(i, 1)) if cronologico else (None, None)
+        t0, t1 = _ventana_ordenada(*((hora_vecina(i, -1), hora_vecina(i, 1)) if cronologico else (None, None)))
         mejor = None
         for v in getattr(plan, "vids", None) or []:
             r = v.get("ruta")
             if not r or r == ruta or r in al_lado or v.get("tipo") != "video" or v.get("descartar") \
                     or v.get("ladeada") or len(piezas.get(r, [])) >= USOS_TOMA or (vertical and not solo_vertical(v)):
                 continue
-            if m and not (v.get("momento") == m or any(mm == m for _a, _b, mm in v.get("tramos") or [])):
+            if con_momento and m and not (v.get("momento") == m
+                                          or any(mm == m for _a, _b, mm in v.get("tramos") or [])):
                 continue
             try:
-                buenos = plan.utiles(v, [m] if m else None)
+                buenos = plan.utiles(v, [m] if (m and con_momento) else None)
             except Exception:
                 continue
             lejos = [(a - INTERCALAR_LEJOS_S, b + INTERCALAR_LEJOS_S) for a, b in vistos.get(r, [])]
@@ -988,7 +1007,10 @@ def sin_mismo_sitio_seguido(plan, elegidas, momento_de, fotos=(), fijos=(), cron
             continue
         # primero entre la hora de antes y la de después; si no hay, hasta MISMO_SITIO_HOLGURA_S fuera (en el mismo rato
         # del día no se nota; un salto desde el mismo sitio, sí)
-        if any(movible(j) and cambiar(j, hg) for hg in (0.0, MISMO_SITIO_HOLGURA_S) for j in (k, k - 1)):
+        # (18-dic) y en las automáticas, a su hora aunque sea de otro momento (VISTO en la boda 6-dic: «2 pares seguidos
+        # desde el mismo sitio se quedan: no hay otra toma buena de ese momento a esa hora»)
+        intentos = [(0.0, True), (MISMO_SITIO_HOLGURA_S, True)] + ([(0.0, False)] if cronologico else [])
+        if any(movible(j) and cambiar(j, hg, cm) for hg, cm in intentos for j in (k, k - 1)):
             n += 1
         else:
             sin_mismo_sitio_seguido.quedan += 1
@@ -1413,43 +1435,51 @@ def _otra_de_su_momento(plan, elegidas, i, piezas, vistos, momento_de, fotos=(),
     al_lado = {ruta_de(j) for j in (i - 1, i + 1) if 0 <= j < len(elegidas)}
     h_lados = [_huellas_en(plan, elegidas[j][0], float(elegidas[j][1] or 0.0) + float(elegidas[j][2] or 0.0) / 2.0)
                for j in (i - 1, i + 1) if 0 <= j < len(elegidas) and ruta_de(j) and j not in fotos]
-    t0, t1 = (hora_vecina(-1), hora_vecina(1)) if cronologico else (None, None)
+    t0, t1 = _ventana_ordenada(*((hora_vecina(-1), hora_vecina(1)) if cronologico else (None, None)))
     mejor = None
-    for v in getattr(plan, "vids", None) or []:
-        r = v.get("ruta")
-        if not r or r == ruta or r in al_lado or v.get("tipo") != tipo or v.get("descartar") \
-                or v.get("ladeada") or len(piezas.get(r, [])) >= USOS_TOMA or (vertical and not solo_vertical(v)):
-            continue
-        if m and not (v.get("momento") == m or any(len(t_) > 2 and t_[2] == m for t_ in v.get("tramos") or [])):
-            continue
-        if cronologico and v.get("reloj") == "dudoso":
-            continue                                 # su hora no vale para ponerla en su sitio del día
-        if vale is not None and not vale(v):
-            continue
-        try:
-            buenos = plan.utiles(v, [m] if m else None)
-        except Exception:
-            continue
-        lejos = [(a - INTERCALAR_LEJOS_S, b + INTERCALAR_LEJOS_S) for a, b in vistos.get(r, [])]
-        for a_u, b_u in restar_tramos(buenos, lejos):
-            x = float(a_u)
-            while x + dur <= float(b_u) + 1e-6:
-                cand, x = x, x + 0.5
-                if cronologico:
-                    h = _instante(v, cand)
-                    if h is None or (t0 is not None and h < t0 - holgura) or (t1 is not None and h > t1 + holgura):
+    # (18-dic, VISTO en la Horizontal 2 de la boda 6-dic: «1 se queda (no hay otra)» en lo que se ve mal y 27 del mismo
+    # tema) en las automáticas la que entra ya va grabada entre el plano de antes y el de después: si ninguna de su
+    # momento cabe, una de otro momento a esa hora (el borde de dos momentos), como en sin_tomas_de_mas
+    pasadas = (True, False) if (cronologico and m and (t0 is not None or t1 is not None)) else (True,)
+    for con_momento in pasadas:
+        if mejor is not None:
+            break
+        for v in getattr(plan, "vids", None) or []:
+            r = v.get("ruta")
+            if not r or r == ruta or r in al_lado or v.get("tipo") != tipo or v.get("descartar") \
+                    or v.get("ladeada") or len(piezas.get(r, [])) >= USOS_TOMA or (vertical and not solo_vertical(v)):
+                continue
+            if con_momento and m and not (v.get("momento") == m
+                                          or any(len(t_) > 2 and t_[2] == m for t_ in v.get("tramos") or [])):
+                continue
+            if cronologico and v.get("reloj") == "dudoso":
+                continue                                 # su hora no vale para ponerla en su sitio del día
+            if vale is not None and not vale(v):
+                continue
+            try:
+                buenos = plan.utiles(v, [m] if (m and con_momento) else None)
+            except Exception:
+                continue
+            lejos = [(a - INTERCALAR_LEJOS_S, b + INTERCALAR_LEJOS_S) for a, b in vistos.get(r, [])]
+            for a_u, b_u in restar_tramos(buenos, lejos):
+                x = float(a_u)
+                while x + dur <= float(b_u) + 1e-6:
+                    cand, x = x, x + 0.5
+                    if cronologico:
+                        h = _instante(v, cand)
+                        if h is None or (t0 is not None and h < t0 - holgura) or (t1 is not None and h > t1 + holgura):
+                            continue
+                    try:
+                        sc = float(plan.puntaje(v, cand, dur)) - 0.08 * len(piezas.get(r, []))
+                    except Exception:
                         continue
-                try:
-                    sc = float(plan.puntaje(v, cand, dur)) - 0.08 * len(piezas.get(r, []))
-                except Exception:
-                    continue
-                if sc < piso - 0.08 * USOS_TOMA or (mejor is not None and sc <= mejor[0]):
-                    continue
-                if _arranca_en(plan, v, cand, dur):
-                    continue
-                if h_lados and _repite(_huellas_en(plan, v, cand + dur / 2.0), h_lados):
-                    continue
-                mejor = (sc, v, cand)
+                    if sc < piso - 0.08 * USOS_TOMA or (mejor is not None and sc <= mejor[0]):
+                        continue
+                    if _arranca_en(plan, v, cand, dur):
+                        continue
+                    if h_lados and _repite(_huellas_en(plan, v, cand + dur / 2.0), h_lados):
+                        continue
+                    mejor = (sc, v, cand)
     if mejor is None:
         return False
     _sc, v, x = mejor
