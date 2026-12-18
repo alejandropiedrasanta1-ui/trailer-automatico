@@ -848,3 +848,8 @@ registrar(2352, "Un archivo ya nombrado no se vuelve a renombrar", True,
           "(maquillaje, ceremonia, fiesta) o su papel (A-roll, B-roll), o si aún tiene el nombre corto. Lo que la IA "
           "afina después va en los metadatos de dentro. VISTO el 17-dic: cada armado renombraba 19-25 videos porque "
           "cambiaba una palabra de lo que vio la IA, y eso hacía pasar el análisis otra vez (31 s de receta y metadatos).")
+registrar(2354, "El ruido ya medido se reconoce aunque el video cambie de nombre", True,
+          "la medida del ruido de cada video se reconoce también por la historia de nombres del archivo (los "
+          "renombrados del programa, con la misma fecha y casi el mismo tamaño). VISTO el 17-dic: al volver a la XV "
+          "del 13-dic después de armar otro evento se midió otra vez el ruido de sus 36 videos, porque los copiados del "
+          "celular comparten fecha y no se sabía cuál era cuál.")

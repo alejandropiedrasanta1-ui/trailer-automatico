@@ -6188,7 +6188,9 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     _hora_del_nombre_original(cache)
     try:                                        # (1.8.2) el ruido de cada video, en el procesador mientras la IA usa la GPU
         import ruido_tomas
-        n_r = ruido_tomas.adelantar([(r, (cache.get(_clave(r)) or {}).get("dur")) for t, r in lista if t != "foto"
+        # (17-dic, mejora 2354) con el nombre de la cámara: lo medido se reconoce aunque se haya movido la carpeta
+        n_r = ruido_tomas.adelantar([(r, (cache.get(_clave(r)) or {}).get("dur"),
+                                      (cache.get(_clave(r)) or {}).get("nombre_original")) for t, r in lista if t != "foto"
                                      and not (cache.get(_clave(r)) or {}).get("error")
                                      # (8-dic) uno de 0,1 s no se puede medir y «faltaba» en cada armado
                                      and float((cache.get(_clave(r)) or {}).get("dur") or 4.0) > 0.5])

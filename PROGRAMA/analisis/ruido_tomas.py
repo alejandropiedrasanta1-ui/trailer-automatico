@@ -258,6 +258,15 @@ def _con_alias():
         return True
 
 
+def _por_historia():
+    """Mejora 2354: el ruido ya medido se reconoce por la historia de nombres del archivo."""
+    try:
+        import mejoras
+        return mejoras.activa(2354)
+    except Exception:
+        return True
+
+
 def _de_antes(k, indice, repetidas):
     """La medida guardada del MISMO archivo con otro nombre y metadatos: misma carpeta y fecha, tamaño a menos de
     ALIAS_BYTES. Si dos archivos de la carpeta tienen hoy la misma fecha, solo con el tamaño exacto. None si hay dudas."""
@@ -278,6 +287,54 @@ def _de_antes(k, indice, repetidas):
     return None
 
 
+def _nombres_de_antes():
+    """{ruta nueva (normcase): ruta vieja (normcase)} de los renombrados del programa (datos/analisis/nombres.json)."""
+    try:
+        with open(os.path.join(rutas.ANALISIS, "nombres.json"), encoding="utf-8") as f:
+            hist = json.load(f)
+    except Exception:
+        return {}
+    atras = {}
+    for e in hist if isinstance(hist, list) else ():
+        for par in (e or {}).get("cambios") or ():
+            try:
+                atras[os.path.normcase(os.path.abspath(par[1]))] = os.path.normcase(os.path.abspath(par[0]))
+            except (TypeError, IndexError):
+                pass
+    return atras
+
+
+def _por_su_historia(k, por_nombre, atras, otros=()):
+    """(17-dic, mejora 2354) La medida del MISMO archivo por sus NOMBRES, en cualquier carpeta: el de hoy, los que tuvo
+    antes de que el programa lo renombrara (nombres.json) y el de la cámara (nombre_original del análisis), con la
+    misma fecha y el tamaño a menos de ALIAS_BYTES (los metadatos visibles). Como la caché del análisis («nombre|tamaño»,
+    sin carpeta): aguanta que la persona mueva o renombre la carpeta del evento. VISTO en la XV del 13-dic: sus videos,
+    copiados del celular en el mismo par de segundos, comparten fecha (_de_antes no sabía cuál era cuál) y la carpeta
+    pasó de «D:\\13 XV\\VIDEO\\drive-download…\\Videos» a «D:\\13 DIC\\Videos»: al volver a ese evento se midió otra
+    vez el ruido de los 36. Medido con lo guardado: sin esto 4 de 34 reconocidos; con esto, ver mapa id=tiempos."""
+    x = _partes(k)
+    if not x:
+        return None
+    v, _carpeta, tam, mt = x
+    ruta = os.path.normcase(os.path.abspath(k.split("|", 1)[1].rsplit("|", 2)[0]))
+    nombres, vistas = [os.path.basename(ruta)], set()
+    for _ in range(40):                              # hacia atrás, los nombres que tuvo
+        if ruta in vistas:
+            break
+        vistas.add(ruta)
+        ruta = atras.get(ruta)
+        if not ruta:
+            break
+        nombres.append(os.path.basename(ruta))
+    nombres += [os.path.normcase(str(o)) for o in otros if o]
+    cand = []
+    for n in dict.fromkeys(nombres):
+        cand += [m for t, m in por_nombre.get((v, n, mt)) or () if abs(t - tam) <= ALIAS_BYTES]
+    if cand and all(m == cand[0] for m in cand):
+        return cand[0]
+    return None
+
+
 def _faltan(videos):
     """(15-dic) Lo ya medido también se reconoce RENOMBRADO y con los metadatos escritos: la clave lleva ruta, tamaño y
     fecha; al armar, los videos se renombran en su carpeta (motor.migrar_claves pasa las claves «nombre|tamaño», no
@@ -286,7 +343,9 @@ def _faltan(videos):
     89 medidas idénticas (~4,5 s de ffmpeg por video). Ahora se reusa la medida y queda guardada con la clave nueva."""
     cache = leer_cache()
     res, faltan, nuevos, indice, repetidas = {}, [], {}, None, None
-    for ruta, dur in videos:
+    por_nombre, atras = None, {}
+    for video in videos:
+        ruta, dur, otros = video[0], video[1], tuple(video[2:])  # (ruta, dur[, nombre de la cámara])
         k = _clave(ruta)
         if k is None:
             continue
@@ -299,7 +358,7 @@ def _faltan(videos):
                 x = _partes(kc) if isinstance(m, dict) else None
                 if x:
                     indice.setdefault((x[0], x[1], x[3]), []).append((x[2], m))
-            for carpeta in {os.path.dirname(os.path.abspath(r2)) for r2, _ in videos}:
+            for carpeta in {os.path.dirname(os.path.abspath(v2[0])) for v2 in videos}:
                 try:                                 # TODA la carpeta, no solo lo que se pide ahora
                     for e in os.scandir(carpeta):
                         if e.is_file():
@@ -308,6 +367,15 @@ def _faltan(videos):
                 except OSError:
                     pass
         m = _de_antes(k, indice, repetidas)
+        if m is None and _por_historia():
+            if por_nombre is None:
+                por_nombre, atras = {}, _nombres_de_antes()
+                for kc, mc in cache.items():
+                    x = _partes(kc) if isinstance(mc, dict) else None
+                    if x:
+                        nc = os.path.basename(kc.split("|", 1)[1].rsplit("|", 2)[0])
+                        por_nombre.setdefault((x[0], nc, x[3]), []).append((x[2], mc))
+            m = _por_su_historia(k, por_nombre, atras, otros)
         if m is not None:
             res[os.path.normcase(ruta)] = nuevos[k] = m
         elif all(k != x[2] for x in faltan):
