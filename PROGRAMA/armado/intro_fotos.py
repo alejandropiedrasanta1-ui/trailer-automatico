@@ -1034,11 +1034,18 @@ def _fotos8(L, rutas_fotos):
 # boda») y su línea de abajo van DENTRO del clip, en el tercio inferior (las caras quedan libres), con sombra pegada a
 # las letras; entran cuando la intro ya arrancó y se van antes del destello. TRAILER_INTRO_TEXTO=0 lo quita.
 TEXTO = os.environ.get("TRAILER_INTRO_TEXTO", "1") != "0"
-TEXTO_VERSION = 3                      # al cambiar el diseño del caption, sube: rehace los clips con texto
+TEXTO_VERSION = 4                      # al cambiar el diseño del caption, sube: rehace los clips con texto (4: el velo, 2372)
 _LETRA_TEXTO = {"glitch": "LEMONMILK-Bold.otf", "rafaga": "LEMONMILK-Bold.otf"}   # las demás: la script de los títulos
 _TINTA_TEXTO = {"tira": (0.80, 0.90, 0.97)}                                        # BGR: crema sobre el sepia
 _ALTO_TEXTO = {"tira": 0.640}          # centro del título (fracción del alto): en la tira, dentro del fotograma
 TEXTO_SALE = 0.93                      # parte del clip donde ya no queda letra (el acercamiento final va limpio)
+# (18-dic, mejora 2372; la persona: «que los textos se lean bien»; VISTO en la hoja de las 10: la script blanca y fina
+# casi no se leía sobre las fotos claras de Luz suave y Giro, el sepia borroso de Película y el mural de Mosaico) detrás
+# del título, un VELO oscuro ancho y suave (el alfa de las letras desenfocado VELO_SIGMA px: no se ve como caja) que
+# oscurece VELO_BASE y hasta VELO_BASE + VELO_CLARO cuanto más claro está el fondo detrás
+VELO_SIGMA = 70.0
+VELO_BASE = 0.20
+VELO_CLARO = 0.32
 
 
 def texto_apertura(nombre, sub="", frase_perfil="", anio=""):
@@ -1121,7 +1128,8 @@ class _Texto:
         a1 = np.asarray(im1, np.float32) / 255.0
         a2 = np.asarray(im2, np.float32) / 255.0
         filas = np.where((a1 + a2).max(axis=1) > 0)[0]
-        self.y0 = max(0, int(filas[0]) - 110)        # solo esta franja se toca en cada cuadro
+        velo_si = _mejora_2372()
+        self.y0 = max(0, int(filas[0]) - (int(3.2 * VELO_SIGMA) if velo_si else 110))   # solo esta franja se toca
         self.cx, self.cy1, self.cy2 = W / 2.0, arriba + alto1 / 2.0 - self.y0, cy2 - self.y0
 
         def sombra(al):
@@ -1129,23 +1137,30 @@ class _Texto:
             return np.clip(s, 0, 0.82)
         self.a1, self.a2 = a1[self.y0:].copy(), a2[self.y0:].copy()
         self.s1, self.s2 = sombra(a1)[self.y0:].copy(), sombra(a2)[self.y0:].copy()
+        if velo_si:                                  # (mejora 2372) el velo: las letras muy desenfocadas, hasta 1
+            ve = cv2.GaussianBlur(np.clip(a1 + a2, 0, 1), (0, 0), VELO_SIGMA)[self.y0:]
+            self.velo = np.clip(ve / max(1e-6, float(ve.max())), 0, 1) ** 0.8
+            self.velo[self.velo < 0.01] = 0.0
+        else:
+            self.velo = np.zeros_like(self.s1)
         # (17-dic, mejora 2325) solo las columnas donde hay letras o sombra, con aire para lo que crecen (la de golpe
         # cae de 1,22 veces) y se corren (glitch, 16 px): MEDIDO, las letras eran 51 ms de cada cuadro sobre los
         # 1920 px de ancho aunque el nombre ocupe la mitad. Fuera de esas columnas no cambiaba nada.
         self.xa, self.xb = 0, W
         if _mejora_2325():
-            cols = np.where((self.a1 + self.a2 + self.s1 + self.s2).max(axis=0) > 0)[0]
+            cols = np.where((self.a1 + self.a2 + self.s1 + self.s2 + self.velo).max(axis=0) > 0)[0]
             if len(cols):
                 lejos = max(self.cx - cols[0], cols[-1] + 1 - self.cx)
                 aire = int(math.ceil(0.25 * lejos)) + 40
                 self.xa, self.xb = max(0, int(cols[0]) - aire), min(W, int(cols[-1]) + 1 + aire)
-                self.a1, self.a2, self.s1, self.s2 = (np.ascontiguousarray(c[:, self.xa:self.xb])
-                                                      for c in (self.a1, self.a2, self.s1, self.s2))
+                self.a1, self.a2, self.s1, self.s2, self.velo = (np.ascontiguousarray(c[:, self.xa:self.xb])
+                                                                 for c in (self.a1, self.a2, self.s1, self.s2, self.velo))
                 self.xs = self.xs[self.xa:self.xb].copy()
         self.cxl = self.cx - self.xa                 # el centro, en las columnas que se tocan
         self.tinta = np.array(_TINTA_TEXTO.get(clave, (1.0, 1.0, 1.0)), np.float32)
         self.peso = np.clip(self.s1 + self.s2, 0, 1)          # dónde mirar lo claro que está el fondo
         self.peso_t = float(self.peso.sum()) or 1.0
+        self.velo_t = float(self.velo.sum())
         self.n = int(n)
         self.j0, self.e, self.sale, self.fin = tiempos_texto(n, fps)
 
@@ -1190,6 +1205,10 @@ class _Texto:
         # sobre un fondo claro (un flash, una foto blanca, el papel de una polaroid) la sombra aprieta más
         claro = float((zona.mean(axis=2) * self.peso).sum()) / self.peso_t
         fuerza = 1.0 + 0.9 * c01((claro - 0.45) / 0.35)
+        if self.velo_t > 0:                          # (mejora 2372) el velo ancho detrás del título
+            claro_v = float((zona.mean(axis=2) * self.velo).sum()) / self.velo_t
+            ve = (VELO_BASE + VELO_CLARO * c01((claro_v - 0.30) / 0.40)) * max(v1, v2)
+            zona *= (1 - ve * self.velo)[..., None]
         zona *= (1 - np.clip((s1 * v1 + s2 * v2) * fuerza, 0, 0.92))[..., None]
         corre = int(round(16 * (1 - p1))) if self.parte else 0
         if corre:                                    # glitch: el azul y el rojo de las letras entran corridos
@@ -1569,6 +1588,14 @@ def _mejora_2325():
     try:
         import mejoras
         return mejoras.activa(2325)
+    except Exception:
+        return True
+
+
+def _mejora_2372():
+    try:
+        import mejoras
+        return mejoras.activa(2372)
     except Exception:
         return True
 

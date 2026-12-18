@@ -504,7 +504,7 @@ def app():
     _tiempo("PySide6 importado")
 
     ESMERALDA = QColor("#F2F4F5")     # (1.9.32) el acento, blanco
-    TEXTO, TENUE, AMBAR, ROJO = "#EAF2F0", "#8FA3A8", "#F2B84B", "#F07A6A"
+    TEXTO, TENUE, AMBAR, ROJO = "#EAF2F0", "#97ABB0", "#F2B84B", "#F58E80"
     # ---- fuentes (medido el 2026-11-16 en una PC con 628 familias; todo esto era «tiempo de carga» al abrir)
     #  1. La primera vez que Qt mide un texto arma la lista de fuentes de la PC: 0,2 s.
     #  2. Si un estilo pide una LISTA de familias («Cascadia Mono», «Consolas», ...) o un texto trae un simbolo que su

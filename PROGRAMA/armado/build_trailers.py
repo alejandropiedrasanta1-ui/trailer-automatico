@@ -761,6 +761,13 @@ EN_VIVO_CORTES_MAX = 2       # «un par», sin abusar
 EN_VIVO_APOYO_CADA_S = 12.0   # (mejora 2369) una toma de apoyo cada tanto en lo que se dice largo
 EN_VIVO_APOYO_S = 4.0
 EN_VIVO_APOYO_PARTE = 0.4     # sin tapar más de esto del plano (se ve a quien habla)
+# (18-dic, mejora 2370; MEDIDO con el juez en el render del de 30 min del XV 13-dic: 43 s seguidos del mismo encuadre de
+# los invitados mientras hablaba el oficiante —de 5 apoyos entró 1: la ceremonia ya había gastado sus tomas—) el apoyo
+# que no encuentra otra toma es la MISMA toma en el mismo instante, acercada x VIVO_ACERCAR (en sincronía con la voz;
+# no repite nada): el plano abierto y el cerrado alternan, como con dos cámaras
+VIVO_ACERCAR = 1.28
+VIVO_ACERCAR_HD = 1.18        # una fuente de 1080p (menos de ACERCAR_ANCHO_MIN de ancho): lo que no se ve blando
+VIVO_ACERCAR_ANCHO_MIN = 1900
 EN_VIVO_AUDIO_MIN_DB = -32.0  # con menos sonido que esto (de media) no es un momento con sonido
 EN_VIVO_CLAVES = ("vals", "baile", "discurso", "brindis", "habla", "bendicion", "sorpresa", "pastel", "llegada",
                   "entrada", "votos", "anillos", "misa", "sermon", "sacerdote", "pastor", "padre", "oracion",
@@ -4143,6 +4150,18 @@ class Planificador:
         p["cobertura"] = True
         return p
 
+    def _acercada(self, v, t0, d):
+        """(mejora 2370) La misma toma v en el mismo instante t0 (segundos), d cuadros, acercada (VIVO_ACERCAR, o
+        VIVO_ACERCAR_HD en 1080p): en sincronía con su voz o su música. None si no se puede acercar (vertical, chica)."""
+        ancho_v = max(float(v.get("ancho") or 0), float(v.get("alto") or 0))
+        if not _mejora(2370) or VERTICAL or v.get("tipo") != "video" or not v.get("horizontal", True) \
+                or v.get("ladeada") or ancho_v < VIVO_ACERCAR_ANCHO_MIN:
+            return None
+        q = self._pieza(v, t0, d, marcar=False)
+        q["zoom"] = VIVO_ACERCAR if ancho_v >= ACERCAR_ANCHO_MIN else VIVO_ACERCAR_HD
+        q["acercado_vivo"] = True
+        return q
+
     def _cortes_vivo(self, v, a, lf):
         """(1.9.34) Un discurso o un brindis en vivo: un par de TOMAS DE APOYO (otra camara, la gente; nunca fotos) de ese
         momento, cercanas en la hora, ENCIMA del plano (pista de arriba) mientras su voz sigue; luego vuelve la toma. [(cuadro desde el inicio del
@@ -4177,6 +4196,8 @@ class Planificador:
                 nueva = None
             if nueva is None:
                 nueva = self._apoyo_cercano(v, hora, d)
+            if nueva is None:
+                nueva = self._acercada(v, t - d / (2.0 * fps), d)
             if nueva is not None:
                 nueva["corte_vivo"] = True
                 out.append((int(round((t - a) * fps)) - d // 2, nueva))
@@ -4266,7 +4287,10 @@ class Planificador:
                 d_v = float(v.get("dur") or 0.0)
                 tramos_v = [(max(0.0, p0 - 0.5), min(d_v or p1 + 0.5, p1 + 0.5)) for p0, p1 in voz_v]
             elif voz_v and _mejora(2367):
-                tramos_v = tramos_de_voz(tramos_v, voz_v)       # (mejora 2367) ceñido a lo que se dice
+                # (mejora 2367) ceñido a lo que se dice; (18-dic, la persona: «las coreografías… lo dejes, son momentos
+                # especiales») salvo un baile de verdad (coreografía, vals: el animador que habla no lo recorta)
+                baile_t = [(a_t, b_t) for a_t, b_t in tramos_v if baile_de_verdad(v, a_t, b_t)]
+                tramos_v = sorted(baile_t + tramos_de_voz([x for x in tramos_v if x not in baile_t], voz_v))
             for a, b in tramos_v:
                 con_voz = any(p0 < b and p1 > a for p0, p1 in voz_v)
                 if b - a < (min(mn, VOZ_VIVO_MIN_S) if con_voz else mn):
@@ -6703,8 +6727,13 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
     fin = [p for p in out[k0:] if p.get("final") or p.get("heroe")]
     # (7-dic, boda 27-nov: el discurso de la fiesta, la voz del celular con la imagen de la cámara grande encima,
     # caía después de fiesta_f y se rearmaba como baile: se perdía) lo que se HABLA no se rearma: va antes del baile
+    # (18-dic, la persona: «me reportan que en las coreografías no está la música original y se corta; ya te había
+    # dicho que lo dejes, son momentos especiales») un SHOW de baile en vivo (coreografía, vals, baile sorpresa:
+    # _es_show) tampoco: va ENTERO, con su música original, antes del baile al ritmo (antes se partía en planos de 2-4 s
+    # con el mix encima)
     habla = [p for p in out[k0:] if p not in fin and p.get("en_vivo")
-             and (p.get("fondo_vivo") or p.get("votos") or (p.get("sonido_evento") and not p.get("show")))]
+             and (p.get("fondo_vivo") or p.get("votos") or p.get("show")
+                  or (p.get("sonido_evento") and not p.get("show")))]
     viejo = [p for p in out[k0:] if p not in fin and p not in habla]
     total = sum(p["dur_f"] for p in viejo)
     # lo que se va a rearmar se SUELTA (VISTO en el XV 21-nov: dos bailes en vivo de 130 y 268 s ocupaban sus tomas y
@@ -14471,6 +14500,11 @@ def main():
                       "corrido que se entiendan." % (nombre, len(con_pos), "" if len(con_pos) == 1 else "s", de_resp))
         fase("encuadrando a quien habla y las aéreas")
         marcar_acercados(zonas)
+        n_av = sum(1 for _n, _a, _b, ps in zonas for p in ps for _o, q in p.get("cortes_vivo") or []
+                   if q.get("acercado_vivo"))
+        if n_av:                                 # (mejora 2370)
+            print("%s: %d corte%s de apoyo en lo que se dice largo son la misma toma acercada (no quedaba otra toma de "
+                  "ese momento)." % (nombre, n_av, "" if n_av == 1 else "s"))
         try:                                     # (1.8.7) quien habla, enfocado; las aereas, centradas en lo importante
             n_c, n_a = enfocar(zonas, fps)
             if n_c or n_a:

@@ -29,7 +29,7 @@ COLOR = {"MAQUILLAJE": QColor("#8B57E0"), "IGLESIA": QColor("#1FA36A"), "FIESTA"
 COLOR_OSCURO = {"MAQUILLAJE": QColor("#5B33A8"), "IGLESIA": QColor("#0F7A4D"), "FIESTA": QColor("#A82E6C")}
 NOMBRE = {"MAQUILLAJE": "Maquillaje", "IGLESIA": "Iglesia", "FIESTA": "Fiesta"}
 ICONO = {"MAQUILLAJE": "pincel", "IGLESIA": "iglesia", "FIESTA": "fiesta"}
-TENUE = QColor("#8FA3A8")
+TENUE = QColor("#97ABB0")
 # momentos clave (etiquetas de vision_ia y «aplausos» del oido): texto e icono
 CLAVES = {"entrada": ("Entrada", "brillo"), "anillos": ("Anillos", "anillo"), "votos": ("Votos", "anillo"),
           "beso": ("Beso", "corazon"), "aplausos": ("Aplausos", "aplausos"), "brindis": ("Brindis", "copa"),

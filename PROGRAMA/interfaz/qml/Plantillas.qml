@@ -232,7 +232,7 @@ Item {
                         }
                     }
                     Text { y: px(233); visible: (modelData.cortes || []).length > 0
-                        text: qsTr("así corta"); color: "#6F7A7E"; opacity: cortes.k
+                        text: qsTr("así corta"); color: "#A6B0B4"; opacity: cortes.k
                         font.family: raiz.familia; font.pixelSize: px(16); font.letterSpacing: px(1.5) }
                 }
             }
@@ -432,7 +432,7 @@ Item {
                 Column { anchors.bottom: cuantos.bottom; anchors.bottomMargin: px(17); spacing: px(1)
                     Text { text: raiz.enUso === 1 ? "video vertical" : "videos verticales"; color: "#E5ECEE"
                         font.family: raiz.familia; font.pixelSize: px(24) }
-                    Text { text: raiz.enUso > 0 ? raiz.minseg(raiz.segundos) + " en total" : "ninguna en uso"; color: "#8C979B"
+                    Text { text: raiz.enUso > 0 ? raiz.minseg(raiz.segundos) + " en total" : "ninguna en uso"; color: "#A6B0B4"
                         font.family: raiz.familia; font.pixelSize: px(19) } }
             }
             // (1.9.42, la persona: «en vertical agrega la opción de seleccionar todo o deseleccionar») marca todas las de
@@ -481,7 +481,7 @@ Item {
                         text: raiz.nombreTitulo(model.nombre); color: "#F1F5F6"
                         font.family: raiz.familia; font.pixelSize: px(23); font.weight: Font.Medium }
                     Text { x: px(74); y: px(50); width: parent.width - x - px(62); elide: Text.ElideRight
-                        text: raiz.detalle(model); color: "#8C979B"
+                        text: raiz.detalle(model); color: "#A6B0B4"
                         font.family: raiz.familia; font.pixelSize: px(18) }
                     MouseArea { id: zonaFila; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onClicked: carrusel.ir(model.idx) }
@@ -511,7 +511,7 @@ Item {
             }
             Text { visible: raiz.lista.length > 0 && raiz.enUso === 0
                 x: px(38); y: px(200); width: parent.width - px(76); wrapMode: Text.WordWrap
-                text: qsTr("Marca las plantillas que quieras: cada una sale como un video más."); color: "#8C979B"; lineHeight: 1.25
+                text: qsTr("Marca las plantillas que quieras: cada una sale como un video más."); color: "#A6B0B4"; lineHeight: 1.25
                 font.family: raiz.familia; font.pixelSize: px(22) }
 
             // abajo: las opciones (para todas las plantillas) y «Agregar plantilla»
@@ -523,7 +523,7 @@ Item {
                 Item { visible: raiz.lista.length > 0; width: parent.width; height: px(28)      // sin plantillas las opciones aun no sirven
                     Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.08) } }
                 Text { visible: raiz.lista.length > 0 && raiz.opcionesL.length > 0; height: px(41)
-                    text: qsTr("EN TODAS"); color: "#6F7A7E"
+                    text: qsTr("EN TODAS"); color: "#A6B0B4"
                     font.family: raiz.familia; font.pixelSize: px(17); font.letterSpacing: px(4) }
                 Repeater {
                     model: raiz.lista.length > 0 ? raiz.opcionesL : []

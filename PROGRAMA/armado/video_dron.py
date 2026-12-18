@@ -37,6 +37,11 @@ PLANO_S = 4.5                    # cada momento, ~2 compases (el corte se corre 
 PLANO_MIN_S = 3.0                # un plano nunca menos que esto
 PLANO_MAX_S = 12.0               # con poco dron, un momento se alarga hasta esto
 MAX_PLANOS = 7
+# (18-dic, mejora 2371; la persona: «sigue puliendo la plantilla de dron»; MEDIDO en el XV 13-dic: para llenar 30 s
+# entraban el dron flotando quieto —movimiento 0,01, valía 0,22— y otro casi quieto —0,29— junto a momentos de 0,58; el
+# juez: «muchos planos estáticos») pasado DUR_MIN_S, un momento que vale menos de VALE_MIN_PARTE del mejor ya no entra:
+# el video dura menos (de 15 a 30 s) y solo con lo bonito
+VALE_MIN_PARTE = 0.5
 MISMA_SEPARA_S = 10.0            # dos momentos de la misma toma, al menos esto uno de otro en la toma (otra vista)
 FUNDE_MISMA_S = 0.5              # entre dos momentos de la misma toma, un fundido corto (de toma a toma, corte seco)
 USO_TOMA = 0.9                   # cada vez que ya salió esa toma, su momento vale esto
@@ -152,6 +157,7 @@ def repartir(plan, drones, log=print):
                 x += PASO_S
     cands.sort(key=lambda c: -c[0])
     elegidos, usos = [], {}
+    tope_vale = None                                    # (mejora 2371) lo que vale el mejor momento
     while len(elegidos) < MAX_PLANOS and sum(e["largo"] for e in elegidos) < DUR_MAX_S - 1e-6:
         mejor = None
         for c in cands:
@@ -167,6 +173,13 @@ def repartir(plan, drones, log=print):
             if mejor is None or val > mejor[0]:
                 mejor = (val, c)
         if mejor is None:
+            break
+        if tope_vale is None:
+            tope_vale = mejor[0]
+        elif (_mejora(2371) and sum(e["largo"] for e in elegidos) >= DUR_MIN_S - 1e-6
+              and mejor[0] < VALE_MIN_PARTE * tope_vale):
+            log("Video de dron: %d momentos bonitos; los que quedan valen menos de la mitad (quietos o feos): no entran."
+                % len(elegidos))
             break
         sc, v, x, largo, a, b, m = mejor[1]
         elegidos.append({"ruta": v["ruta"], "ini": round(x, 2), "largo": largo, "lo": round(a, 2), "hi": round(b, 2),

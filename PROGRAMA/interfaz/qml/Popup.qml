@@ -380,7 +380,7 @@ Item {
                     Repeater {
                         model: ["L", "M", "M", "J", "V", "S", "D"]
                         Text { width: colCal.width / 7; horizontalAlignment: Text.AlignHCenter; text: modelData
-                            color: Qt.rgba(1, 1, 1, 0.45); font.family: raiz.familia; font.pixelSize: px(24); font.weight: Font.DemiBold }
+                            color: Qt.rgba(1, 1, 1, 0.47); font.family: raiz.familia; font.pixelSize: px(24); font.weight: Font.DemiBold }
                     }
                 }
                 Grid {
@@ -1014,7 +1014,7 @@ Item {
                     KeyNavigation.tab: campoF
                     Component.onCompleted: forceActiveFocus()
                     Text { visible: !campo.text; anchors.verticalCenter: parent.verticalCenter
-                        text: "Por ejemplo: " + fn.yo.ejemplo; color: Qt.rgba(1, 1, 1, 0.35)
+                        text: "Por ejemplo: " + fn.yo.ejemplo; color: Qt.rgba(1, 1, 1, 0.55)
                         font.family: raiz.familia; font.pixelSize: px(36) }
                 }
             }
@@ -1126,7 +1126,7 @@ Item {
                         Keys.onEscapePressed: raiz.cerrar(raiz.esc)
                         KeyNavigation.backtab: campoF
                         Text { visible: !campoFr.text; anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Por ejemplo: Hoy empieza mi historia"); color: Qt.rgba(1, 1, 1, 0.35)
+                            text: qsTr("Por ejemplo: Hoy empieza mi historia"); color: Qt.rgba(1, 1, 1, 0.55)
                             font.family: raiz.familia; font.pixelSize: px(32) }
                     }
                 }
@@ -1319,7 +1319,7 @@ Item {
             Text {
                 visible: rueda.contentHeight > rueda.height + 1
                 width: parent.width; horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Hay más abajo: usa la rueda"); color: "#73858B"
+                text: qsTr("Hay más abajo: usa la rueda"); color: "#A6B0B4"
                 font.family: raiz.familia; font.pixelSize: px(22)
             }
         }

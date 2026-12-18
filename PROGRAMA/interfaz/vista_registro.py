@@ -38,7 +38,7 @@ MAX_TARJETAS = 80           # por armado, lo mas nuevo (mas y se nota al abrir)
 MAX_ARMADOS = 40            # en la columna de la izquierda
 POR_CUADRO = 2              # tarjetas por cuadro (medido: cada una son ~4 ms entre crearla, vestirla y colocarla)
 TANDA_S = 0.005             # y nunca mas de esto creando (piezas.CUADRO_MS = 16 ms)
-ROJO, AMBAR, TENUE, ORO, VERDE, GRIS = "#F07A6A", "#F2B84B", "#9C978E", "#E2B04F", "#4FD39A", "#8E99A3"
+ROJO, AMBAR, TENUE, ORO, VERDE, GRIS = "#F58E80", "#F2B84B", "#9C978E", "#E2B04F", "#4FD39A", "#8E99A3"
 COLOR_RESULTADO = {"ok": VERDE, "parcial": AMBAR, "fallo": ROJO, "cancelado": AMBAR, "cortado": AMBAR,
                    "en curso": ORO, "": GRIS}
 TEXTO_RESULTADO = {"cancelado": "cancelado", "cortado": "se cortó", "fallo": "falló", "en curso": "en curso"}

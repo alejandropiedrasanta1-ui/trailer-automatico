@@ -98,7 +98,7 @@ Item {
     readonly property color oro: "#E2B04F"
     readonly property color blanco: "#F4F5F5"
     readonly property color claro: "#C9D2D5"
-    readonly property color gris: "#8C979B"
+    readonly property color gris: "#A4AEB2"
     readonly property color tenue: "#9DB0B6"
     readonly property color rojo: "#E0523F"
     readonly property color verde: "#FFFFFF"
@@ -1154,7 +1154,7 @@ Item {
                                     Rectangle { anchors.fill: parent; radius: 6.5; color: "#121618" }
                                     Text { anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
                                         visible: imgT.status !== Image.Ready
-                                        text: tes.nombre; color: "#5C676B"; font.family: raiz.familia; font.pixelSize: 11 }
+                                        text: tes.nombre; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 11 }
                                     Image { id: imgT; anchors.fill: parent; anchors.margins: 2; source: tes.url; fillMode: Image.PreserveAspectCrop
                                         asynchronous: true; sourceSize: Qt.size(264, 176) }
                                     Rectangle { anchors.fill: parent; anchors.margins: 2; color: "#C40F1113"; visible: tes.juicioV === "fuera" }
@@ -2347,7 +2347,7 @@ Item {
                                         Rectangle { anchors.fill: parent; radius: 5; color: "#121618" }
                                         Text { anchors.centerIn: parent; width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
                                             visible: imgC.status !== Image.Ready
-                                            text: tc.nombre; color: "#5C676B"; font.family: raiz.familia; font.pixelSize: 10 }
+                                            text: tc.nombre; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 10 }
                                         Image { id: imgC; anchors.fill: parent; anchors.margins: 1.5; source: tc.url; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(196, 130) }
                                         Rectangle { anchors.fill: parent; radius: 5; color: "transparent"; border.width: 2
                                             border.color: tc.v >= 1 ? fila.tinte : "#4A5459" }

@@ -899,3 +899,12 @@ registrar(2368, "Cortes con más variedad en las verticales (propuesta 2)", Fals
 registrar(2369, "Tomas de apoyo en los discursos largos", True,
           "en los videos largos, mientras alguien habla largo (prédica, discurso, bendición), una toma de apoyo de ese "
           "momento cada 12 s —caras, la gente, otra cámara— y vuelve a quien habla; la voz sigue entera")
+registrar(2370, "Acercamiento en los discursos sin otra toma", False,
+          "en los videos largos, cuando alguien habla largo y no queda otra toma de apoyo de ese momento, el corte es "
+          "la misma toma acercada en el mismo instante (como una segunda cámara); los bailes siguen limpios")
+registrar(2371, "Video de dron solo con lo bonito", True,
+          "en el VIDEO DRON, pasados los 15 s, un momento que vale menos de la mitad del mejor (el dron flotando quieto, "
+          "una vista fea) ya no entra para llenar los 30 s: el video dura un poco menos y solo con lo bonito")
+registrar(2372, "Títulos de las intros de fotos más legibles", True,
+          "detrás del nombre y su línea, un velo oscuro ancho y suave (no se ve como caja) que oscurece más cuanto más "
+          "claro está el fondo: la letra script se lee sobre fotos claras, el sepia de la película o el mural")

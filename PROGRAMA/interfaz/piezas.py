@@ -41,10 +41,10 @@ ORO_CLARO = "#F6E3B4"
 ESMERALDA = "#F2F4F5"          # (1.9.32: el acento verde pasa a blanco, como el instalador)
 VERDE_TXT = "#2BD388"
 TEXTO = "#EEF4F5"
-TENUE = "#8FA3A8"
+TENUE = "#97ABB0"            # (18-dic) 4,20 -> 4,62:1 sobre el vidrio (contraste.py)
 AZULADO = "#8FA9C0"
 AMBAR = "#F2B84B"
-ROJO = "#F07A6A"
+ROJO = "#F58E80"             # (18-dic) 4,06 -> 4,78:1
 OSCURO = "#04150D"
 
 ESCALA = 0.605                       # la ventana la cambia al cambiar de tamaño (ancho / 2048 de la maqueta)
