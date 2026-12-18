@@ -449,6 +449,13 @@ def _pendiente(d):
         out.add("clave")
     if _cosas_pendientes(x):
         out.add("lazo")                                  # (mejoras 1430 y 1427: lazo y anillos solo donde se ven)
+    # (17-dic, auditoría) lo que salió de SigLIP 2 grande con su mejora ya APAGADA vuelve a CLIP (con la huella de CLIP)
+    if x.get("clave_sig") and not _activa(2359):
+        out.add("clave_clip")
+    if x.get("mom_sig") and not _activa(2360):
+        out.add("mom_clip")
+    if x.get("festejada_sig") and not _activa(2361):
+        out.add("festejada")
     if (x.get("emo_gente") != _emo_gente_v() or "gente" in out) and (any(x.get("emo") or ()) or x.get("emo_sin_gente")):
         out.add("emo")
     return out
@@ -803,7 +810,9 @@ def _clip(imgs, con_sig=None, con_dino=None, con_dino3=None):
             b = io.BytesIO()
             im.save(b, "JPEG", quality=90)
             lote.append(base64.b64encode(b.getvalue()).decode("ascii"))
-        r = _pedir({"imgs": lote})
+        # (17-dic, auditoría) DINOv3 grande solo cuando se pide su huella (el análisis): el armado pide imágenes con
+        # DaVinci abierto y no la usa (1,2 GB de tarjeta de más)
+        r = _pedir({"imgs": lote, "dino": con_dino is not None or con_dino3 is not None})
         if not r:
             return None, None
         hs.append(_vectores(r["emb"]))
@@ -1581,6 +1590,7 @@ def _reclaves(tomas, log=print):
             break
         d["ia_tomas"] = dict(d["ia_tomas"], v=VERSION, clave=cl)
         d["ia_tomas"].pop("clave_fuera", None)
+        d["ia_tomas"].pop("clave_sig", None)          # (17-dic, auditoría) rehechos con CLIP: ya no son de SigLIP
         if fuera:
             d["ia_tomas"]["clave_fuera"] = fuera
         _marca(d["ia_tomas"], "clave_12b", _clave_12b_v(det))
@@ -1645,7 +1655,7 @@ def _refestejada(tomas, log=print):
             if h2 is not None and st is not None and len(h2[0]) == len(ts):
                 sg, sgt = np.asarray(h2[1], dtype=np.float32), st
         if "festejada" in que:
-            usa = sg is not None and bool(x.get("festejada_sig"))
+            usa = sg is not None and bool(x.get("festejada_sig")) and _activa(2361)
             f = festejada_de(hs, det, sg if usa else None)
             if not usa:
                 x.pop("festejada_sig", None)
@@ -1658,10 +1668,30 @@ def _refestejada(tomas, log=print):
             if g is None:
                 break
             x.update(gente=[round(float(v), 3) for v in g], gente_v=gente_v())
-        if "clave" in que and _poner_12b(x, ts, hs, det, tipo,
-                                         sig=(sg, sgt) if sg is not None and x.get("clave_sig") else None) is None:
+        clip_entera = "clave_clip" in que or (x.get("clave_sig") and sg is None and "clave" in que)
+        if clip_entera:
+            # (17-dic, auditoría) sin SigLIP (mejora 2359 apagada o sin su huella) los momentos se rehacen ENTEROS con CLIP
+            # y su corte: cruzar los «fuera» de CLIP con momentos de SigLIP mezclaba los dos
+            fuera = []
+            cl = claves_de(ts, hs, det, tipo, fuera)
+            if cl is None:
+                break
+            x["clave"] = cl
+            _marca(x, "clave_fuera", fuera or None)
+            _marca(x, "clave_12b", _clave_12b_v(det))
+            x.pop("clave_sig", None)
+        elif "clave" in que and _poner_12b(x, ts, hs, det, tipo,
+                                           sig=(sg, sgt) if sg is not None and x.get("clave_sig") and _activa(2359)
+                                           else None) is None:
             break
-        if ("clave" in que or "lazo" in que) and _poner_cosas(x, ts, hs) is None:
+        if "mom_clip" in que:                   # (17-dic) la mejora 2360 apagada: el momento del día, con CLIP
+            _txt, mom = _textos()
+            if mom is None:
+                break
+            pm = _suave(hs @ mom.T).mean(axis=0)
+            x["mom"] = {MOMENTOS[k][0]: round(float(pm[k]), 3) for k in range(len(MOMENTOS))}
+            x.pop("mom_sig", None)
+        if ("clave" in que or "clave_clip" in que or "lazo" in que) and _poner_cosas(x, ts, hs) is None:
             break
         d["ia_tomas"] = _emo_con_gente(x)
         for q in que:
@@ -1672,7 +1702,9 @@ def _refestejada(tomas, log=print):
             "%s en %d" % ({"festejada": "dónde salen los novios / la festejada", "gente": "la gente",
                            "clave": "los momentos clave con lo que vio la IA grande",
                            "lazo": "el lazo y los anillos solo donde se ven",
-                           "emo": "la emoción sin gente"}.get(k, k), v) for k, v in sorted(cuenta.items())))
+                           "emo": "la emoción sin gente", "clave_clip": "los momentos clave otra vez con CLIP",
+                           "mom_clip": "el momento del día otra vez con CLIP"}.get(k, k), v)
+            for k, v in sorted(cuenta.items())))
     return n + len(solo_emo)
 
 

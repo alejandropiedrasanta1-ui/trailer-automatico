@@ -488,8 +488,9 @@ def main():
                         f2 = ox2[0](e2["pixel_values"]) if ox2 and set(e2.keys()) == {"pixel_values"} else \
                             sig.get_image_features(**{k: (v.to(disp, tipo) if v.is_floating_point() else v.to(disp))
                                                        for k, v in e2.items()})
-                    f3 = dino(ims)
-                    f4 = dino(ims, True)
+                    if p.get("dino", True):          # (17-dic) el armado no pide la huella de DINO: no se carga
+                        f3 = dino(ims)
+                        f4 = dino(ims, True)
                 else:
                     ent = proc(text=p.get("textos") or [""], return_tensors="pt", padding=True, truncation=True)
                     f = modelo.get_text_features(input_ids=ent["input_ids"].to(disp),
