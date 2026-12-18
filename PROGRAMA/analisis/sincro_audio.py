@@ -39,12 +39,22 @@ def _cache():
 
 
 def _guardar():
+    # (17-dic, auditoría) con un temporal: escrito directo, un corte a la mitad dejaba el archivo roto y la lectura se
+    # quedaba con {} (se volvía a medir todo y se pisaba lo de antes)
+    tmp = "%s.%d.tmp" % (_ruta_cache(), os.getpid())
     try:
         os.makedirs(os.path.dirname(_ruta_cache()), exist_ok=True)
-        with open(_ruta_cache(), "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(_CACHE["d"] or {}, f)
+        os.replace(tmp, _ruta_cache())
     except OSError:
         pass
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def _audio(ruta, ini, dur):

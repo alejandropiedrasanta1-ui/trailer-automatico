@@ -1993,10 +1993,13 @@ FORMATO_TOMA = {"type": "object", "properties": {
 
 
 def describir(tipo, ruta, dur=0.0, log=None, sin_tarjeta=False):
-    """Lo que la IA ve en esa toma (3 cuadros de un video, o la foto), o None si no se pudo."""
+    """Lo que la IA ve en esa toma (3 cuadros de un video, o la foto), o None si no se pudo (False: la IA no está)."""
     nombre = modelo(log)
     if not nombre:
-        return None
+        # (17-dic, auditoría) sin IA (Gemma caída y sin poder arrancar con la tarjeta llena) es «no contestó» (False: no
+        # gasta intento, analizar_material._anotar_vista); con None, al segundo tropiezo la toma quedaba PARA SIEMPRE
+        # «vista, sin datos» (momento OTRO, sin escena ni etiquetas)
+        return False
     if tipo == "foto":
         imgs = [_foto(ruta)]
     else:

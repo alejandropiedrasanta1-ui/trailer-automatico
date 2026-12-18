@@ -187,6 +187,7 @@ def golpes(tl, fps, base, log=print, tramos=None):
         except Exception:
             pass
     tiempos, compases, subidas = [], [], []
+    fallidas = set()                             # (17-dic, auditoría) lo que falló vale [] AHORA pero no se guarda
     partes = []                                  # (15-dic, mejora 328) [(ini, fin, energía 0-1)] en la línea
     nuevos = False
     try:
@@ -246,6 +247,7 @@ def golpes(tl, fps, base, log=print, tramos=None):
                 except Exception as ex:
                     log("Aviso: no se pudo poner en rejilla el ritmo de %s (%s)" % (os.path.basename(ruta), ex))
                     cache[clave] = []
+                    fallidas.add(clave)
         if clave not in cache:
             try:
                 try:
@@ -260,11 +262,25 @@ def golpes(tl, fps, base, log=print, tramos=None):
             except Exception as ex:
                 log("Aviso: no se pudo analizar el ritmo de %s (%s)" % (os.path.basename(ruta), ex))
                 cache[clave] = []
+                fallidas.add(clave)
         tiempos += [ini + x for x in cache[clave] if x < dur]
     if nuevos:
+        # (17-dic, auditoría) sin lo que falló (antes su [] quedaba guardado y esa canción ya no tenía golpes NUNCA) y
+        # con un temporal (cortado a la mitad, la lectura se tragaba el error y se perdía toda la caché)
         os.makedirs(os.path.dirname(cache_ruta), exist_ok=True)
-        with open(cache_ruta, "w", encoding="utf-8") as f:
-            json.dump(cache, f)
+        tmp = "%s.%d.tmp" % (cache_ruta, os.getpid())
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({k: v for k, v in cache.items() if k not in fallidas}, f)
+            os.replace(tmp, cache_ruta)
+        except OSError:
+            pass
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     frames = []
     for t in sorted(tiempos):
         fr = int(round(t * fps))

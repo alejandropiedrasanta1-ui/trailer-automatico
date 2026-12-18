@@ -4171,21 +4171,37 @@ def _metadatos_visibles(cache, items, log, fecha=None):
             n = os.path.basename(ruta)
             if "%s|%d" % (n, antes) in cache:
                 cache["%s|%d" % (n, ahora)] = cache.pop("%s|%d" % (n, antes))
-        try:                                     # los demas .json que guardan algo por nombre|tamaño
+        # los demas .json que guardan algo por nombre|tamaño. (17-dic, auditoría) UNO POR UNO: con un solo try, el primer
+        # «Acceso denegado» (otro hilo lo leía) dejaba sin pasar los que seguían —escenas, personas, orientación,
+        # estabilizar— y como metadatos_huellas.json sí se guardaba, no se repetía: esas tomas se volvían a analizar.
+        # Temporal de este proceso e hilo y reintentos, como _guardar_json
+        try:
             por_tam = _tamanos_nuevos(cambios)
-            for f in os.listdir(rutas.ANALISIS):
-                if not f.endswith(".json") or f in ("material.json", "material_parcial.json"):
-                    continue
-                p = os.path.join(rutas.ANALISIS, f)
-                with open(p, encoding="utf-8") as h:
-                    texto = h.read()
-                nuevo = _pasar_tamanos(texto, por_tam)
-                if nuevo != texto:
-                    with open(p + ".tmp", "w", encoding="utf-8") as h:
-                        h.write(nuevo)
-                    os.replace(p + ".tmp", p)
+            nombres_json = [f for f in os.listdir(rutas.ANALISIS) if f.endswith(".json")
+                            and f not in ("material.json", "material_parcial.json")]
         except Exception:
-            pass
+            por_tam, nombres_json = None, []
+        for f in nombres_json:
+            p = os.path.join(rutas.ANALISIS, f)
+            for vez in range(5):
+                try:
+                    with open(p, encoding="utf-8") as h:
+                        texto = h.read()
+                    nuevo = _pasar_tamanos(texto, por_tam)
+                    if nuevo != texto:
+                        tmp = "%s.%d-%d.tmp" % (p, os.getpid(), threading.get_ident())
+                        with open(tmp, "w", encoding="utf-8") as h:
+                            h.write(nuevo)
+                        try:
+                            os.replace(tmp, p)
+                        finally:
+                            if os.path.exists(tmp):
+                                os.remove(tmp)
+                    break
+                except PermissionError:
+                    __import__("time").sleep(0.1 * (vez + 1))
+                except Exception:
+                    break
         rutas.olvidar_guardado()                 # (26-nov) y lo que ya estaba leido en memoria, con las claves viejas
         try:                                     # el proxy lleva en su nombre la huella de nombre + tamaño
             for ruta, antes, ahora in cambios:
@@ -6139,6 +6155,16 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     if recuperadas:
         log("Recuperé el análisis de %d archivos (va guardado junto al material): no se vuelven a analizar."
             % recuperadas)
+    # (17-dic, auditoría) un archivo que desaparece entre listar() y aquí (memoria USB que se suelta, algo movido o
+    # renombrado a mano) hacía caer TODO el análisis con FileNotFoundError en _clave: se salta y se avisa
+    sigue = [(t, r) for t, r in lista if os.path.isfile(r)]
+    if len(sigue) < len(lista):
+        log("Aviso: %d archivo(s) ya no están donde estaban (se movieron, se borraron o la memoria se soltó): no se "
+            "analizan ahora: %s" % (len(lista) - len(sigue), ", ".join(
+                os.path.basename(r) for _t, r in lista if not os.path.isfile(r))[:300]))
+        lista = sigue
+        if not lista:
+            return {"fecha": None, "items": [], "huella": "", "clasificacion": {}, "avisos": [], "camaras": []}
     for _, r in lista:                  # la ruta guardada sigue al archivo
         if _clave(r) in cache:
             cache[_clave(r)]["ruta"] = r
