@@ -196,7 +196,10 @@ def _hay_12b(encender=False):
     try:
         import vision_ia
         if not encender:
-            return bool(vision_ia.gemma_12b())
+            # (17-dic, VISTO: con la 12B solo en GGUF —esta PC: sin la carpeta de 4 bits— gemma_12b() daba None, se
+            # creía que no había 12B y traducía Qwen3 1,7B, la IA chica que la persona pidió no usar, 120 por armado)
+            # la 12B en cualquiera de sus dos formatos
+            return bool(vision_ia.solo_grande() if _mejora(2351) else vision_ia.gemma_12b())
         return bool(vision_ia.modelo()) and vision_ia.grande()
     except Exception:
         return False

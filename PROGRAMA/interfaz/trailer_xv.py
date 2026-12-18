@@ -8662,6 +8662,9 @@ def app():
                  {"xv": "unos XV", "boda": "una boda", "bautizo": "un bautizo", "graduacion": "una graduación",
                   "cumpleanos": "un cumpleaños"}.get(m[0], "este evento"), m[1].replace("_", " "))),
             (r"^Material YA ANALIZADO: (\d+) videos y (\d+) fotos", "video", lambda m: "%s videos y %s fotos listos para armar" % m),
+            # (17-dic) entró material a un evento ya analizado: solo eso se analiza
+            (r"^Material NUEVO: (\d+) archivos? .*?los otros (\d+) ya", "check",
+             lambda m: "Material nuevo: analizo solo %s; los otros %s ya estaban" % m),
             (r"^Personas reconocidas en (\d+) archivos.*?: (\d+) personas distintas", "corazon",
              lambda m: "Reconocí %s personas en %s archivos" % (m[1], m[0])),
             (r"^Clasificaci[oó]n automatica creada.*?\):\s*(.+)$", "reloj", lambda m: "Ordené tu día: " + " · ".join("%s %s" % (k.lower(), h) for k, h in

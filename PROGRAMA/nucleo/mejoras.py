@@ -839,3 +839,12 @@ registrar(2319, "La revisión de la cámara lenta se ve avanzar", True,
           "cada toma y la página del armado la cuenta («La IA revisa la cámara lenta · 12 de 43», su % y lo que falta). "
           "VISTO por la persona («creo que se trabó el análisis»): 3979 cuadros de 39 tomas en 37 min con «IA y oído» "
           "quieto al 100 % y sin una línea nueva durante minutos.")
+registrar(2351, "Las fotos se traducen con la IA grande también en GGUF", True,
+          "las descripciones de las fotos las traduce Gemma 4 12B aunque esté solo en GGUF (llama.cpp). VISTO el 17-dic: "
+          "con la 12B en GGUF el programa creía que no había IA grande y traducía Qwen3 1,7B (una IA chica) de a 120 "
+          "fotos por armado, «La IA mira el detalle: 120 archivos» en cada armado.")
+registrar(2352, "Un archivo ya nombrado no se vuelve a renombrar", True,
+          "un archivo que ya lleva su nombre completo del programa lo conserva: solo se renombra si cambia su momento "
+          "(maquillaje, ceremonia, fiesta) o su papel (A-roll, B-roll), o si aún tiene el nombre corto. Lo que la IA "
+          "afina después va en los metadatos de dentro. VISTO el 17-dic: cada armado renombraba 19-25 videos porque "
+          "cambiaba una palabra de lo que vio la IA, y eso hacía pasar el análisis otra vez (31 s de receta y metadatos).")

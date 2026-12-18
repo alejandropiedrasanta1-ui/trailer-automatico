@@ -6143,6 +6143,14 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         log("Material YA ANALIZADO: %d videos y %d fotos (no se vuelven a analizar): directo a las plantillas." % (n_v, n_f))
     if faltan:
         nuevos = sum(1 for _, r in faltan if _clave(r) not in cache)
+        if 0 < nuevos < len(lista):
+            # (17-dic, la persona: «material nuevo: que diga que hay material nuevo y que va a analizar solo el material
+            # nuevo») el evento ya estaba analizado y entró algo: se dice cuánto y que lo demás no se toca
+            n_v = sum(1 for t, r in faltan if t != "foto" and _clave(r) not in cache)
+            log("Material NUEVO: %d archivo%s (%d video%s y %d foto%s): solo se analiza%s %s; los otros %d ya estaban "
+                "analizados." % (nuevos, "" if nuevos == 1 else "s", n_v, "" if n_v == 1 else "s", nuevos - n_v,
+                                 "" if nuevos - n_v == 1 else "s", "" if nuevos == 1 else "n",
+                                 "ese" if nuevos == 1 else "esos", len(lista) - nuevos))
         log("Analizando %d archivos%s (de %d)..." % (
             len(faltan), " nuevos" if nuevos == len(faltan) else " (%d nuevos, el resto se completa)" % nuevos, len(lista)))
         hechos = [0]

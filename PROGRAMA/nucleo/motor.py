@@ -1298,6 +1298,26 @@ def nombre_detallado(base, i, nota, tipo_evento, ext, carpeta):
     return nombre + ext
 
 
+def _cabeza_nombre(nombre):
+    """«VIDEO HORIZONTAL 007 B-ROLL (TOMA DE APOYO) (FIESTA) - LO QUE VE…» -> «VIDEO HORIZONTAL 007 B-ROLL (TOMA DE
+    APOYO) (FIESTA)»: el tipo, el número, el papel y el momento (lo de antes del primer « - »)."""
+    return os.path.splitext(os.path.basename(nombre))[0].split(" - ", 1)[0].strip().upper()
+
+
+def _nombre_vigente(ruta, nombre):
+    """(17-dic, mejora 2352, la persona: «lo que ya está analizado, que no lo vuelva a analizar») ¿El nombre que ya
+    tiene sirve? Sí si ya es un nombre COMPLETO del programa (con « - » y lo que vio el análisis) con el mismo tipo,
+    número, papel y momento que el nuevo, y la misma extensión: lo que la IA afina después (una palabra más de lo que
+    ve, un tramo de corte) va en los metadatos de dentro, no en un renombrado. VISTO el 17-dic: 19-25 videos
+    renombrados en cada armado por eso, y cada renombrado hacía pasar el análisis otra vez."""
+    viejo = os.path.splitext(os.path.basename(ruta))[0]
+    if " - " not in viejo or " - " not in os.path.splitext(nombre)[0]:
+        return False                         # el nombre corto de antes, o el nuevo no trae nada más: se decide normal
+    if os.path.splitext(ruta)[1].lower() != os.path.splitext(nombre)[1].lower():
+        return False
+    return _cabeza_nombre(viejo) == _cabeza_nombre(nombre)
+
+
 def renombrar_material(analisis, log=print):
     """(1.5.7, la persona: «simplemente renombras todos los archivos: si son dron, dron; si es video vertical, video
     vertical; si es horizontal también; y entre paréntesis si es maquillaje, ceremonia o fiesta; nunca borres ningún
@@ -1327,6 +1347,11 @@ def renombrar_material(analisis, log=print):
     # momento) y los nuevos siguen despues del ultimo numero de su tipo.
     patron = re.compile(r"^(FOTO|DRON|VIDEO HORIZONTAL|VIDEO VERTICAL) (\d{3,})(?: .*)?$", re.I)
     tipo_evento = leer_estado().get("tipo_evento", "xv")
+    try:
+        import mejoras
+        estable = mejoras.activa(2352)
+    except Exception:
+        estable = True
     notas = {}
     try:                                      # (8-dic tarde) el papel y los cortes de cada toma (receta.cortes)
         mod_r, _tipo_r = am._receta()
@@ -1354,6 +1379,8 @@ def renombrar_material(analisis, log=print):
             nombre = nombre_detallado("%s %03d" % (t, k), i, notas.get(os.path.normcase(i["ruta"])), tipo_evento, ext,
                                       os.path.dirname(i["ruta"]))
             nuevo = os.path.join(os.path.dirname(i["ruta"]), nombre)
+            if estable and _nombre_vigente(i["ruta"], nombre):
+                continue
             if os.path.normcase(nuevo) != os.path.normcase(i["ruta"]):
                 plan.append((i["ruta"], nuevo))
     if not plan:
