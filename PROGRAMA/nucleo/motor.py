@@ -646,9 +646,20 @@ def _ya_renderizados(pend):
     return out
 
 
+def _vertical_solo_elegido():
+    """(18-dic, mejora 2375, la persona: «no lo activé y no tuvo que salir ninguno», tras un armado que sacó el VERTICAL
+    1 min sin elegir ningún vertical) ¿El vertical de 1 min sale solo si se elige en «Vertical»? (apagada: siempre)"""
+    try:
+        import mejoras
+        return mejoras.activa(2375)
+    except Exception:
+        return False
+
+
 def _vertical_1min(pedidas):
     """(7-dic, la persona: «el video de 1 minuto tiene que también funcionar en horizontal y en vertical, así con la
-    misma música») Con el de 1 min horizontal armado sale SIEMPRE su VERTICAL 1 min, haya o no videos verticales (antes,
+    misma música»; 18-dic: solo con la mejora 2375 apagada, ver _vertical_solo_elegido)
+    Con el de 1 min horizontal armado sale SIEMPRE su VERTICAL 1 min, haya o no videos verticales (antes,
     1.5.7, solo con verticales): lo vertical entero y lo horizontal recortado a lo importante (vertical.py). La música es
     la misma: la de la plantilla de 1 min o la canción de la persona (musica_propia._plan_1min y zonas_1min no miran el
     formato). None si no va; si va, de qué se arma (para el registro)."""
@@ -5699,8 +5710,9 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                     "capítulo, los momentos en vivo con su voz y ninguna foto después de la intro." % titulo_plantilla(n))
                 continue
             if de_motor[n] == "1min":               # (18-dic) la Horizontal 0
-                log("«%s» = el video de 1 min del programa: intro de fotos, su canción y la fiesta al final (y su "
-                    "vertical 9:16 con la misma música)." % titulo_plantilla(n))
+                log("«%s» = el video de 1 min del programa: intro de fotos, su canción y la fiesta al final%s."
+                    % (titulo_plantilla(n), "" if _vertical_solo_elegido() else
+                       " (y su vertical 9:16 con la misma música)"))
                 continue
             log("«%s» = el video de %s min del programa: momentos en vivo completos con su voz original, piano y "
                 "luego la música de fiesta." % (titulo_plantilla(n), de_motor[n].replace("min", "")))
@@ -5711,7 +5723,8 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     pases = [] if solo_ref else ([("horizontal", op.get("solo"))] if horizontal or not vertical else [])
     if vertical:
         pases.append(("vertical", [v for v in VERSIONES if v in vertical]))
-    auto_vertical = op.pop("auto_vertical", True)
+    # (18-dic, mejora 2375) el VERTICAL 1 min ya no se suma solo al de 1 min horizontal: solo los verticales elegidos
+    auto_vertical = op.pop("auto_vertical", True) and not _vertical_solo_elegido()
     est = leer_estado()                      # (19-nov) se rearma: las lineas cambian y los proyectos por video viejos
     est.update({"editando": [], "editando_evento": None, "proyecto_video": None,      # ya no valen hasta el render
                 "marcas_ia": {}})

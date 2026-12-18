@@ -908,6 +908,10 @@ registrar(2371, "Video de dron solo con lo bonito", True,
 registrar(2372, "Títulos de las intros de fotos más legibles", True,
           "detrás del nombre y su línea, un velo oscuro ancho y suave (no se ve como caja) que oscurece más cuanto más "
           "claro está el fondo: la letra script se lee sobre fotos claras, el sepia de la película o el mural")
+registrar(2375, "El vertical de 1 min solo si lo eliges", True,
+          "(18-dic, la persona: «no lo activé y no tuvo que salir ninguno») con el de 1 min horizontal ya no sale solo "
+          "su VERTICAL 1 min: salen solo los verticales que elijas en «Vertical». Apagada, como desde el 7-dic: el de "
+          "1 min sale siempre también en vertical, con la misma música")
 registrar(2374, "Quién habla, con la boca y el sonido (LR-ASD)", True,
           "para encuadrar a quien habla (y los acercamientos de los discursos), la IA LR-ASD mira a la vez la boca de "
           "cada cara y el sonido: no confunde a quien sonríe o mastica con quien habla. Solo en esta PC (motor local)")
