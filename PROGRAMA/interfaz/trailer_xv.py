@@ -4839,10 +4839,16 @@ def app():
                     if trabajando or not motor.resolve_abierto():
                         return None
                     import ruido
-                    r = motor._dvr().scriptapp("Resolve")
-                    p = r.GetProjectManager().GetCurrentProject() if r else None
-                    tl = p.GetCurrentTimeline() if p else None
-                    return ruido.encender_nodo1_linea(tl, bool(si), registro.info) if tl else None
+                    # (17-dic, auditoría) solo la línea de un EVENTO (nunca una plantilla ni el molde) y con el candado de DaVinci:
+                    # sin él, pulsar ▶ enseguida dejaba este hilo cambiando nodos mientras el armado cambiaba de proyecto
+                    if not motor.CANDADO.acquire(timeout=1):
+                        return None
+                    try:
+                        r = motor._dvr().scriptapp("Resolve")
+                        tl = motor.linea_de_evento_abierta(r)
+                        return ruido.encender_nodo1_linea(tl, bool(si), registro.info) if tl else None
+                    finally:
+                        motor.CANDADO.release()
 
                 def listo(n, error):
                     extra = "" if error is not None or n is None else " (en la línea abierta de DaVinci: %d tomas)" % n
@@ -4870,10 +4876,16 @@ def app():
                     import ruido
                     if not motor.resolve_abierto() or not os.path.isfile(ruido.RUTA_NODO2):
                         return None
-                    r = motor._dvr().scriptapp("Resolve")
-                    p = r.GetProjectManager().GetCurrentProject() if r else None
-                    tl = p.GetCurrentTimeline() if p else None
-                    return ruido.encender_nodo2_linea(tl, bool(si), registro.info) if tl else None
+                    # (17-dic, auditoría) solo la línea de un EVENTO (nunca una plantilla ni el molde) y con el candado de DaVinci:
+                    # sin él, pulsar ▶ enseguida dejaba este hilo cambiando nodos mientras el armado cambiaba de proyecto
+                    if not motor.CANDADO.acquire(timeout=1):
+                        return None
+                    try:
+                        r = motor._dvr().scriptapp("Resolve")
+                        tl = motor.linea_de_evento_abierta(r)
+                        return ruido.encender_nodo2_linea(tl, bool(si), registro.info) if tl else None
+                    finally:
+                        motor.CANDADO.release()
 
                 def listo(n, error):
                     extra = "" if error is not None or n is None else " (en la línea abierta de DaVinci: %d tomas)" % n
@@ -5120,10 +5132,16 @@ def app():
                 if not motor.resolve_abierto():
                     return None
                 import ruido
-                r = motor._dvr().scriptapp("Resolve")
-                p = r.GetProjectManager().GetCurrentProject() if r else None
-                tl = p.GetCurrentTimeline() if p else None
-                return ruido.encender_nodo3_linea(tl, bool(si), registro.info) if tl else None
+                # (17-dic, auditoría) solo la línea de un EVENTO (nunca una plantilla ni el molde) y con el candado de DaVinci:
+                # sin él, pulsar ▶ enseguida dejaba este hilo cambiando nodos mientras el armado cambiaba de proyecto
+                if not motor.CANDADO.acquire(timeout=1):
+                    return None
+                try:
+                    r = motor._dvr().scriptapp("Resolve")
+                    tl = motor.linea_de_evento_abierta(r)
+                    return ruido.encender_nodo3_linea(tl, bool(si), registro.info) if tl else None
+                finally:
+                    motor.CANDADO.release()
 
             def listo(n, error):
                 extra = "" if error is not None or n is None else " (en la línea abierta de DaVinci: %d tomas)" % n

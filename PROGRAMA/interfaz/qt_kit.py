@@ -49,7 +49,14 @@ class _Mensajero(QObject):
             try:
                 self._al_terminar(r, e)
             except Exception:
-                pass
+                # (17-dic, auditoría) antes se perdía sin rastro (79 llamadas): un error en un «listo» dejaba un botón o
+                # una marca trabados y nadie sabía por qué. Al registro, sin tumbar la ventana
+                try:
+                    import logging
+                    logging.getLogger("trailer").exception("Error al terminar un trabajo en hilo (%s)" % getattr(
+                        self._al_terminar, "__qualname__", "?"))
+                except Exception:
+                    pass
 
 
 _VIVOS = set()

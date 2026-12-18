@@ -213,6 +213,22 @@ ESPERA_ESTABLE = 30             # segundos sin cambios antes de armar (copia ter
 ESTADO = rutas.ESTADO
 CANDADO = threading.Lock()      # una sola conversacion con Resolve a la vez
 
+
+def linea_de_evento_abierta(r):
+    """(17-dic, auditoría) La línea abierta en DaVinci SOLO si es de un evento, o None. Ruido, Nitidez e Igualar desde
+    Ajustes tocaban la línea abierta sin mirar cuál era: con EVENTOS CINEMA y «TRAILER XV - 1min» a la vista, cambiaban
+    los nodos de cada toma de la PLANTILLA (las plantillas no se tocan). Quien llama toma CANDADO."""
+    try:
+        p = r.GetProjectManager().GetCurrentProject() if r else None
+        if p is None or str(p.GetName() or "").strip().upper() == PROYECTO.upper():
+            return None
+        tl = p.GetCurrentTimeline()
+        if tl is None or str(tl.GetName() or "").strip().upper().startswith("TRAILER XV -"):
+            return None
+        return tl
+    except Exception:
+        return None
+
 # (5-dic, VISTO: dos armados a la vez en el MISMO DaVinci —el motor corriendo desde dos sitios— se pisaron: cada uno
 # rehacía su proyecto «desde cero» y al otro se le iba el media pool («'NoneType' object has no attribute
 # 'GetSubFolderList'», 4 intentos y error los dos). El CANDADO de arriba es solo de ESTE proceso.) Un turno por equipo:
