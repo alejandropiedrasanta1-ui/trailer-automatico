@@ -7594,7 +7594,7 @@ def app():
                         pl_h.insert(0, motor.PLANTILLA_TRAILER_2)
                     vers += ["%s HORIZONTAL" % str(n).upper() for n in pl_h if "%s HORIZONTAL" % str(n).upper() not in vers]
             elif op.get("videos"):                   # (19-nov) solo los videos elegidos (los demas no salen en rojo)
-                vers = [self._etiqueta_video(op.get("evento"), v) for v in op["videos"]]
+                vers = [self._etiqueta_linea(op.get("evento"), v) for v in op["videos"]]
             else:                                    # renderizar lo editado: las lineas del evento (estado de AHORA)
                 vers = [motor.rutas.etiqueta_de(t) for t in motor.leer_estado().get("timelines") or []]
             self.versiones.poner_versiones(vers)
@@ -8135,8 +8135,10 @@ def app():
             self._acomodar()
 
         @staticmethod
-        def _etiqueta_video(evento, video):
-            """(2-dic, VISTO: la tarjeta de la plantilla «HORIZONTAL 3 HORIZONTAL - 2026-11-21» salia como «2026-11-21» y
+        def _etiqueta_linea(evento, video):
+            """(17-dic, auditoría: se llamaba _etiqueta_video, igual que la de UN argumento de más arriba; esta, definida
+            después en la misma clase, la PISABA y el popup de Plantillas —abrir en DaVinci— y las pastillas de cada video
+            llamaban con un argumento: TypeError) (2-dic, VISTO: la tarjeta de la plantilla «HORIZONTAL 3 HORIZONTAL - 2026-11-21» salia como «2026-11-21» y
             nunca avanzaba) la etiqueta de la linea de un video del evento: «VIDEO FINAL HORIZONTAL 3 MIN» -> «3min»; el
             de una plantilla, su linea en DaVinci («HORIZONTAL 3 HORIZONTAL», sin la fecha que lleva su archivo)."""
             if str(video).upper().startswith("VIDEO FINAL"):
