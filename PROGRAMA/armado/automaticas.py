@@ -227,6 +227,135 @@ def _cancion_horizontal(tipo_evento, log=_log_nada):
     return cand[0][1], None
 
 
+# (18-dic, la persona: «la plantilla horizontal 1 es la misma música para todo y eso está re mal… ya que es en la noche
+# debería haber otra música de fiesta… pon una música que ya tenga la librería al final de fiesta») la Horizontal 1 suena
+# con SU épica y, en una frontera de compás hacia el final, cruza (CRUCE_FIESTA_S) a la canción de FIESTA del mismo
+# estilo (la «CORTA», con su propio final) hasta el final. info «fiesta_desde» = el segundo del cambio: el armado
+# (armar_ref) pone la fiesta desde ahí si el evento tiene tomas de fiesta. Con la mejora 2364 apagada, una sola canción
+CRUCE_FIESTA_S = 1.5
+FIESTA_PARTE = (0.25, 0.4)       # la fiesta, entre esta parte del video (de 3 min: 45-72 s)
+FIESTA_H_V = 1                   # al subirlo se rehace la mezcla
+
+
+def _fiesta_horizontal(tipo_evento):
+    """La canción de FIESTA del estilo del evento para el final de la Horizontal 1 (la «CORTA» primero), o None."""
+    import musica_propia
+    q = musica_propia.POR_TIPO.get(str(tipo_evento or "xv").lower(), "EMOTIVO")
+    estilo = musica_propia.estilo_elegido(tipo_evento) or next((n for n in musica_propia.estilos() if q in n.upper()), "")
+    cand = [p["ruta"] for p in (musica_propia.pistas(estilo) if estilo else [])
+            if not p["quitada"] and p["papel"] == "fiesta" and os.path.isfile(p["ruta"])]
+    if not cand:
+        return None
+    return sorted(cand, key=lambda r: ("CORTA" not in os.path.basename(r).upper(), -_durar(r)))[0]
+
+
+def _mezcla_con_fiesta(epica, fiesta, dur, carpeta_p, log=_log_nada, nombre=HORIZONTAL):
+    """(ruta del WAV, segundo del cambio) de la épica con la fiesta al final, o (None, None). Se rehace solo si cambia
+    alguna de las dos canciones (o FIESTA_H_V)."""
+    largo_e, largo_f = _durar(epica), _durar(fiesta)
+    if largo_e <= 0 or largo_f <= 10:
+        return None, None
+    parte = min(max(largo_f - 0.5, dur * FIESTA_PARTE[0]), dur * FIESTA_PARTE[1])
+    objetivo = dur - parte
+    compases = []
+    try:
+        import musica_ia
+        compases = list((musica_ia.analizar(epica, 0.0, None) or {}).get("compases") or [])
+    except Exception:
+        compases = []
+    en_rango = [c for c in compases if dur * (1 - FIESTA_PARTE[1]) <= c <= dur * (1 - FIESTA_PARTE[0]) and c < largo_e - 2]
+    cambio = min(en_rango, key=lambda c: abs(c - objetivo)) if en_rango else min(objetivo, largo_e - 2.0)
+    firma = "%s|%d|%s|%d|%.2f|%d|%d" % (os.path.basename(epica), os.path.getsize(epica), os.path.basename(fiesta),
+                                         os.path.getsize(fiesta), cambio, int(dur), FIESTA_H_V)
+    # (18-dic, MEDIDO: la fiesta entraba 5 dB por debajo de la canción de la Horizontal 2, y la mezcla del armado nivela
+    # el clip entero) la fiesta, a la altura de los 30 s de la canción de antes del cambio (energía media)
+    ganancia = 0.0
+    try:
+        import numpy as np
+
+        def rms(ruta, ini, largo):
+            x = np.frombuffer(subprocess.run(
+                ["ffmpeg", "-v", "error", "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % largo, "-i", ruta, "-ac", "1",
+                 "-ar", "8000", "-f", "f32le", "-"], capture_output=True, timeout=120,
+                creationflags=rutas.SIN_VENTANA).stdout, np.float32)
+            return 20 * np.log10(float(np.sqrt(np.mean(x ** 2))) + 1e-9) if len(x) else None
+        a_db, b_db = rms(epica, cambio - 30.0, 30.0), rms(fiesta, 0.0, min(30.0, largo_f))
+        if a_db is not None and b_db is not None:
+            ganancia = max(-8.0, min(8.0, a_db - b_db))
+    except Exception:
+        ganancia = 0.0
+    firma += "|%.1f" % ganancia
+    import hashlib
+    # el nombre lleva la firma: otra canción de fiesta con el mismo largo da otro archivo y la plantilla se rehace
+    wav = os.path.join(carpeta_p, "mezcla_%s.wav" % hashlib.sha1(firma.encode("utf-8")).hexdigest()[:10])
+    if os.path.isfile(wav):
+        return wav, round(cambio, 3)
+    os.makedirs(carpeta_p, exist_ok=True)
+    for viejo in os.listdir(carpeta_p):          # las mezclas de antes (hechas por el programa en su carpeta _mezcla)
+        if viejo.startswith("mezcla_") and viejo.endswith((".wav", ".tmp.wav")):
+            try:
+                os.remove(os.path.join(carpeta_p, viejo))
+            except OSError:
+                pass
+    d = CRUCE_FIESTA_S
+    resto = dur - cambio + 2.0                   # (un poco de más: _hacer_musica corta a dur con su fundido)
+    tmp = wav + ".tmp.wav"
+    filtro = ("[0:a]atrim=0:%.3f,asetpts=PTS-STARTPTS,aresample=44100,aformat=channel_layouts=stereo[a];"
+              "[1:a]atrim=0:%.3f,asetpts=PTS-STARTPTS,aresample=44100,aformat=channel_layouts=stereo,volume=%.2fdB,"
+              "alimiter=limit=0.95,apad=whole_dur=%.3f[b];"
+              "[a][b]acrossfade=d=%.3f:c1=tri:c2=tri[o]") % (cambio + d, resto, ganancia, resto, d)
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", epica, "-i", fiesta, "-filter_complex", filtro, "-map", "[o]",
+                        "-c:a", "pcm_s16le", tmp], capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+    if r.returncode != 0 or not os.path.isfile(tmp):
+        log("Aviso: no se pudo mezclar la épica con la fiesta (%s)." % (r.stderr or b"")[-160:].decode("utf-8", "replace"))
+        return None, None
+    os.replace(tmp, wav)
+    log("  «%s»: «%s» hasta el %.1f s y luego «%s» (fiesta) hasta el final." % (
+        nombre, os.path.splitext(os.path.basename(epica))[0], cambio, os.path.splitext(os.path.basename(fiesta))[0]))
+    return wav, round(cambio, 3)
+
+
+def _poner_fiesta_desde(nombre, cambio):
+    """Anota info «fiesta_desde» (y en la que espera a DaVinci, si la hay)."""
+    for rel in ("info.json", INFO_NUEVA):
+        ruta = os.path.join(carpeta(nombre), rel)
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                info = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if cambio is None:
+            if info.pop("fiesta_desde", None) is None:
+                continue
+        elif info.get("fiesta_desde") == cambio and any(abs(float(q.get("ini") or 0) - cambio) < 0.05
+                                                         for q in info.get("planos") or []):
+            continue
+        else:
+            info["fiesta_desde"] = cambio
+            # la imagen cambia con la música: el plano que cruza el cambio se parte ahí (los dos de al menos 1 s); si
+            # el cambio cae a menos de 1 s de un corte, ese corte se corre al cambio
+            pl = info.get("planos") or []
+            for k, q in enumerate(pl):
+                a0, b0 = float(q.get("ini") or 0.0), float(q.get("fin") or 0.0)
+                if not (a0 < cambio < b0):
+                    continue
+                if cambio - a0 >= 1.0 and b0 - cambio >= 1.0:
+                    q2 = dict(q, ini=round(cambio, 3), dur=round(b0 - cambio, 3), entra="corte")
+                    q.update(fin=round(cambio, 3), dur=round(cambio - a0, 3))
+                    pl.insert(k + 1, q2)
+                elif cambio - a0 < 1.0 and k > 0:
+                    pl[k - 1].update(fin=round(cambio, 3), dur=round(cambio - float(pl[k - 1]["ini"]), 3))
+                    q.update(ini=round(cambio, 3), dur=round(b0 - cambio, 3))
+                elif k + 1 < len(pl):
+                    q.update(fin=round(cambio, 3), dur=round(cambio - a0, 3))
+                    pl[k + 1].update(ini=round(cambio, 3), dur=round(float(pl[k + 1]["fin"]) - cambio, 3))
+                break
+        tmp = ruta + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(info, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, ruta)
+
+
 # (8-dic, la persona: «mejora la música para que no sea tan repetitiva»; VISTO: AUTOMATICO 3 con la canción de BODA 13
 # —30 s— pegada dos veces y AUTOMATICO 2 con la de BODA 6 —53 s— alargada consigo misma; eligió «canción completa») la
 # canción de una plantilla vertical solo vale si llena el minuto ella sola; si no, una canción completa del programa del
@@ -1080,7 +1209,7 @@ def _hacer_fija(nombre, log):
                   fija=True)
 
 
-def _hacer_fija_h(nombre, log):
+def _hacer_fija_h(nombre, log, tipo_evento=None):
     """(8-dic) Una horizontal automática con la canción de SU plantilla (MUSICA_FIJA_H), tal como suena en ella y del
     largo de esa canción; la intro, de fotos (INTRO_FOTOS) y ninguna foto después. "hecha", "ya" o None."""
     b = _plantilla(MUSICA_FIJA_H.get(nombre) or "")
@@ -1093,8 +1222,20 @@ def _hacer_fija_h(nombre, log):
         log("Aviso: la canción de «%s» dura %.0f s: muy corta para «%s»." % (b["nombre"], largo, nombre))
         return None
     dur = round(min(largo, DUR_MAX_H), 2)
-    return _hacer(nombre, False, dur, origen, dur, b["nombre"], os.path.join(b["carpeta"], "portada.jpg"), log,
-                  intro_fotos=INTRO_FOTOS, fija=True)
+    cambio, hasta = None, dur
+    if _mejora(2364):                            # (18-dic) su canción y, al final, la fiesta (como la Horizontal 1)
+        fiesta = _fiesta_horizontal(tipo_evento)
+        if fiesta:
+            mezcla, cambio = _mezcla_con_fiesta(origen, fiesta, dur, os.path.join(carpeta(nombre), "_mezcla"), log,
+                                                nombre=nombre)
+            if mezcla:
+                origen, hasta = mezcla, None
+            else:
+                cambio = None
+    r = _hacer(nombre, False, dur, origen, hasta, b["nombre"], os.path.join(b["carpeta"], "portada.jpg"), log,
+               intro_fotos=INTRO_FOTOS, fija=True)
+    _poner_fiesta_desde(nombre, cambio)
+    return r
 
 
 def _base_anterior(nombre):
@@ -1228,9 +1369,20 @@ def preparar(log=print, tipo_evento=None):
             import plantilla_ref
             p2 = next((p for p in plantilla_ref.lista(todas=True) if p.get("seccion") == "trailer"
                        and os.path.isfile(os.path.join(p.get("carpeta") or "", "portada.jpg"))), None)
+            cambio = None
+            if _mejora(2364):                    # (18-dic) la épica y, al final, la fiesta
+                fiesta = _fiesta_horizontal(tipo_evento)
+                if fiesta:
+                    mezcla, cambio = _mezcla_con_fiesta(origen, fiesta, DUR_HORIZONTAL,
+                                                        os.path.join(carpeta(HORIZONTAL), "_mezcla"), log)
+                    if mezcla:
+                        origen, hasta = mezcla, None
+                    else:
+                        cambio = None
             hechas += _hacer(HORIZONTAL, False, DUR_HORIZONTAL, origen, hasta, "",
                              os.path.join(p2["carpeta"], "portada.jpg") if p2 else None, log,
                              intro_fotos=INTRO_FOTOS) == "hecha"
+            _poner_fiesta_desde(HORIZONTAL, cambio)
         else:
             log("Aviso: «%s» sin canción del programa para 3 min." % HORIZONTAL)
     except rutas.Detenido:
@@ -1239,7 +1391,7 @@ def preparar(log=print, tipo_evento=None):
         log("Aviso: no se pudo preparar «%s» (%s)." % (HORIZONTAL, ex))
     for nombre in MUSICA_FIJA_H:                 # (8-dic) las horizontales con la canción de una plantilla
         try:
-            hechas += _hacer_fija_h(nombre, log) == "hecha"
+            hechas += _hacer_fija_h(nombre, log, tipo_evento) == "hecha"
         except rutas.Detenido:
             raise
         except Exception as ex:

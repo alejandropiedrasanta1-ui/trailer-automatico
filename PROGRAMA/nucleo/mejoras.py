@@ -880,3 +880,6 @@ registrar(2362, "Las fotos van en lotes a la IA de las tomas", True,
 registrar(2363, "Discursos, prédicas y bendiciones en vivo, completos", True,
           "un momento en vivo con prédica, discurso, votos, bendición o brindis suena entero: ya no se callan las frases "
           "de en medio (la voz se cortaba y la música subía en cada hueco)")
+registrar(2364, "Horizontal 1 con música de fiesta al final", True,
+          "la Horizontal 1 suena con su épica y, hacia el final, cambia a la canción de fiesta del estilo; los huecos "
+          "desde ese cambio van con tomas de la fiesta")

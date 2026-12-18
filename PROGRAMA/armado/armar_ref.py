@@ -381,6 +381,10 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                     "la subida si queda cerca)." % (n_fr, "" if n_fr == 1 else "s", "" if n_fr == 1 else "s"))
         except Exception as ex:
             log("  plantilla: cambios de momento sin llevar a la frase (%s)" % ex)
+    try:                                             # (18-dic, mejora 2364) la fiesta, donde cambia la música
+        momento_de = _fiesta_desde_cambio(info, huecos, momento_de, plan, zonas, log)
+    except Exception as ex:
+        log("  plantilla: la fiesta sin llevar al cambio de música (%s)" % ex)
     rng = random.Random(4242 + sum(ord(ch) for ch in str(info.get("nombre") or "")))    # (1.8.7) otra por plantilla
     # (19-nov, visto: 6 tomas distintas en 20 huecos) hueco por hueco el planificador no sabe que tomas ya puso: se le
     # pide la ZONA ENTERA de cada momento (su manera de variar), con planos al menos tan largos como el hueco mas largo,
@@ -4089,6 +4093,41 @@ def _final_vertical(plan, elegidas, largo):
         if mejor is not None:
             return {"item": mejor[1], "ini": mejor[2]}
     return None
+
+
+def _fiesta_desde_cambio(info, huecos, momento_de, plan, zonas, log=print):
+    """(18-dic, la persona: «es la misma música para todo… ya que es en la noche debería haber otra música de fiesta»;
+    mejora 2364) La Horizontal 1 cambia a la canción de fiesta en info «fiesta_desde»: si el evento tiene tomas de fiesta,
+    los huecos desde ahí son de la FIESTA; los de antes se quedan como los repartió el día (MEDIDO en seco con el XV
+    13-dic: pasar a la ceremonia la fiesta de antes del cambio dejaba la ceremonia sin tomas y el orden del día metía la
+    fiesta aún antes, a los 74 s; así la fiesta empieza a los 93 s y la música de fiesta entra a los 120). Sin tomas de
+    fiesta o sin ese dato, como estaba."""
+    fd = info.get("fiesta_desde")
+    if fd is None or "FIESTA" not in zonas:
+        return momento_de
+    try:
+        import mejoras
+        if not mejoras.activa(2364):
+            return momento_de
+    except Exception:
+        pass
+    n_f = sum(1 for v in plan.vids if v.get("tipo") != "foto" and (v.get("momento") == "FIESTA" or any(
+        len(t_) > 2 and t_[2] == "FIESTA" for t_ in v.get("tramos") or [])))
+    if n_f < 2:
+        log("  plantilla: la canción cambia a la fiesta en el %.0f s, pero el evento casi no tiene tomas de fiesta: "
+            "sigue el reparto del día." % float(fd))
+        return momento_de
+    nuevo, t, cambiados = [], 0.0, 0
+    for h, m in zip(huecos, momento_de):
+        medio = t + float(h["dur"]) / 2.0
+        t += float(h["dur"])
+        m2 = "FIESTA" if medio >= float(fd) else m
+        cambiados += m2 != m
+        nuevo.append(m2)
+    if cambiados:
+        log("  plantilla: la fiesta desde el %.0f s, donde la música cambia a la de fiesta (%d hueco%s)." % (
+            float(fd), cambiados, "" if cambiados == 1 else "s"))
+    return nuevo
 
 
 def _mejora_2320():
