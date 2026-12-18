@@ -865,3 +865,6 @@ registrar(2357, "Las fotos se describen con Florence-2 grande", True,
 registrar(2358, "La voz se transcribe con Whisper large-v3 completo", True,
           "Whisper large-v3 completo en lugar del turbo: no inventa frases donde no hay voz («Gracias por ver el "
           "video») y entiende mejor los discursos al aire libre")
+registrar(2359, "Los momentos clave con SigLIP 2 grande", True,
+          "los momentos clave de cada toma (vals, pastel, brindis, beso…) salen de SigLIP 2 grande en vez de CLIP: en "
+          "60 cuadros del XV y la boda acierta 14 momentos con 4 falsos, contra 5 con 7 falsos de CLIP")

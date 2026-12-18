@@ -56,6 +56,13 @@ CLAVE_MIN = 0.70
 # (7-dic, MEDIDO en la boda del 28-nov) «entrada» con 0,70 marcaba 74 archivos (cualquier foto de la novia caminando);
 # desde 0,85 quedan 30 y el tramo más denso es la entrada de verdad (analizar_material.UNICOS deja solo ese)
 CLAVE_MIN_POR = {"entrada": 0.85}
+# (17-dic, mejora 2359; la persona: «usa los mejores modelos y grandes») con SigLIP 2 GRANDE (so400m, el que ya mira la
+# calidad de cada cuadro) los momentos clave salen de SU huella y sus frases (escala propia, ~110) desde este corte.
+# MEDIDO en 60 cuadros del XV 13-dic y la boda 27-nov etiquetados a ojo (32 con un momento clave): CLIP con 0,70 da 5
+# bien y 7 falsos (casi todos «aplausos» en invitados sentados); SigLIP 2 grande con 0,70, 8 bien y 5 falsos, y con 0,60,
+# 14 bien y 4 falsos (contando «vals» en los novios bailando, que en la boda es el primer baile). CLIP queda si no está
+# la grande (la base ya se midió peor: 1 de 6)
+CLAVE_MIN_SIG = 0.60
 # (15-dic, mejora 1541 de las 1000, #141 «la 12B condiciona a CLIP en su toma») la 12B mira la toma entera y dice su
 # momento clave (vision_ia.detalle «clave»); CLIP mira cada 2 s. Si dijo «ninguno», los pasos que ELLA podía nombrar en
 # ese tipo de evento solo cuentan desde CLAVE_12B_SUBE (lo que no está en su lista —aplausos, abrazo, bendición, lazo,
@@ -1175,6 +1182,7 @@ def mirar(d, clip=True, emo=True):
     res["emo"] = [round(e, 3) if e is not None else 0.0 for e in emos]
     hs = None
     dinos, dinos3 = [], []
+    sg_claves = None
     if clip:
         sigs = []
         hs, notas = _clip([img for _, img in cuadros], sigs, dinos, dinos3)
@@ -1184,6 +1192,8 @@ def mirar(d, clip=True, emo=True):
             # fue piso, barridos y desenfoque; lo mejor, detalles nitidos (correlacion con LAION 0,16: mide otra cosa).
             # Los momentos clave siguen con CLIP: con SigLIP, en 6 cuadros revisados a ojo, CLIP acerto 3 y SigLIP 1
             sg = np.concatenate(sigs)
+            if _m.get("sig_grande") and _activa(2359):       # (mejora 2359) los momentos clave, con SigLIP 2 grande
+                sg_claves = (sg, st)
             cal = sg @ st["calidad"].T * st["escala"]
             dif = cal[:, 0::2] - cal[:, 1::2]
             res["cal"] = [round(float(x), 3) for x in (1.0 / (1.0 + np.exp(-dif))).mean(axis=1)]
@@ -1206,7 +1216,9 @@ def mirar(d, clip=True, emo=True):
             txt, mom = _textos()
             if txt is not None:
                 fuera = []
-                res["clave"] = claves_de([t for t, _ in cuadros], hs, det, fuera=fuera)
+                res["clave"] = claves_de([t for t, _ in cuadros], hs, det, fuera=fuera, sig=sg_claves)
+                if sg_claves is not None:
+                    res["clave_sig"] = 1                     # (mejora 2359) salieron de SigLIP 2 grande
                 if fuera:
                     res["clave_fuera"] = fuera
                 _marca(res, "clave_12b", _clave_12b_v(det))
@@ -1270,15 +1282,22 @@ def _nombra_la_12b(tipo):
         return None
 
 
-def claves_de(ts, hs, det=None, tipo=None, fuera=None):
+def claves_de(ts, hs, det=None, tipo=None, fuera=None, sig=None):
     """[[t, clave, prob]] de los momentos clave de unas huellas de CLIP (las frases de hoy). det: lo que dijo la 12B de
     la toma (mejora 1541: si dijo «ninguno», lo que ella podía nombrar necesita CLAVE_12B_SUBE en ESA toma; lo que ya
-    no pasa va a `fuera` como [t, clave, prob, «12b: ninguno»])."""
+    no pasa va a `fuera` como [t, clave, prob, «12b: ninguno»]). sig = (huellas de SigLIP 2 grande, _textos_siglip()):
+    con ellas, en vez de CLIP (mejora 2359, desde CLAVE_MIN_SIG)."""
     import numpy as np
-    txt, _mom = _textos()
-    if txt is None:
-        return None
-    pr = _suave(hs @ txt.T)
+    if sig is not None:
+        sg, st = sig
+        pr = _suave(sg @ st["frases"].T, float(st.get("escala") or 100.0))
+        minimo = CLAVE_MIN_SIG
+    else:
+        txt, _mom = _textos()
+        if txt is None:
+            return None
+        pr = _suave(hs @ txt.T)
+        minimo = CLAVE_MIN
     dice = str(det.get("clave") or "") if det and _activa(1541) else ""
     nombra = None
     if dice == "ninguno":
@@ -1289,7 +1308,7 @@ def claves_de(ts, hs, det=None, tipo=None, fuera=None):
         et = FRASES[k][0]
         if not et:
             continue
-        base = max(CLAVE_MIN, CLAVE_MIN_POR.get(et, 0.0))
+        base = max(minimo, CLAVE_MIN_POR.get(et, 0.0))
         umbral = base
         suyos = CLAVE_12B.get(et, ())
         if dice == "ninguno" and suyos and (nombra is None or any(s in nombra for s in suyos)):
