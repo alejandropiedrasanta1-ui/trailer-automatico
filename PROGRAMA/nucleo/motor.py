@@ -1318,6 +1318,25 @@ def _nombre_vigente(ruta, nombre):
     return _cabeza_nombre(viejo) == _cabeza_nombre(nombre)
 
 
+def _mover_sin_pisar(a, b):
+    """(17-dic, auditoría) os.rename que NUNCA pisa: en Mac y Linux os.rename sobrescribe el destino sin avisar (en
+    Windows falla). Con el material de la persona eso perdía un video: si el paso 1 de un archivo fallaba y su nombre
+    era el destino de otro, el paso 2 lo pisaba; y un «~renombrando N» que quedó de un corte se pisaba la vez siguiente."""
+    if os.path.lexists(b) and os.path.normcase(os.path.abspath(a)) != os.path.normcase(os.path.abspath(b)):
+        raise FileExistsError(17, "ya existe", b)
+    os.rename(a, b)
+
+
+def _paso_libre(a, n, prefijo="~renombrando"):
+    """El nombre de paso «~renombrando N.ext» junto a `a` que no exista (otro de un corte anterior no se toca)."""
+    carpeta, ext = os.path.dirname(a), os.path.splitext(a)[1]
+    tmp, k = os.path.join(carpeta, "%s %d%s" % (prefijo, n, ext)), 1
+    while os.path.lexists(tmp):
+        tmp = os.path.join(carpeta, "%s %d-%d%s" % (prefijo, n, k, ext))
+        k += 1
+    return tmp
+
+
 def renombrar_material(analisis, log=print):
     """(1.5.7, la persona: «simplemente renombras todos los archivos: si son dron, dron; si es video vertical, video
     vertical; si es horizontal también; y entre paréntesis si es maquillaje, ceremonia o fiesta; nunca borres ningún
@@ -1410,9 +1429,9 @@ def renombrar_material(analisis, log=print):
     except Exception:
         reintentar = False
     for n, (a, b) in enumerate(final):
-        tmp = os.path.join(os.path.dirname(a), "~renombrando %d%s" % (n, os.path.splitext(a)[1]))
+        tmp = _paso_libre(a, n)
         try:
-            os.rename(a, tmp)
+            _mover_sin_pisar(a, tmp)
             pasos.append((a, tmp, b))
         except OSError as ex:
             if reintentar and getattr(ex, "winerror", None) in (32, 33):
@@ -1426,9 +1445,9 @@ def renombrar_material(analisis, log=print):
         time.sleep(espera)
         quedan = []
         for n, a, b, ex in ocupados:
-            tmp = os.path.join(os.path.dirname(a), "~renombrando %d%s" % (n, os.path.splitext(a)[1]))
+            tmp = _paso_libre(a, n)
             try:
-                os.rename(a, tmp)
+                _mover_sin_pisar(a, tmp)
                 pasos.append((a, tmp, b))
             except OSError as ex2:
                 quedan.append((n, a, b, ex2))
@@ -1441,11 +1460,11 @@ def renombrar_material(analisis, log=print):
                           + ("…" if len(ocupados) > 6 else "")))
     for a, tmp, b in pasos:
         try:
-            os.rename(tmp, b)
+            _mover_sin_pisar(tmp, b)
             hechos.append((a, b))
         except OSError as ex:
             try:
-                os.rename(tmp, a)
+                _mover_sin_pisar(tmp, a)
             except OSError:
                 pass
             log("Aviso: no pude renombrar %s (%s)" % (os.path.basename(a), ex))
@@ -1575,21 +1594,21 @@ def restaurar_nombres(log=print):
             and os.path.normcase(hoy_r) != os.path.normcase(orig)]
     pasos, hechos = [], []
     for n, (a, b) in enumerate(plan):
-        tmp = os.path.join(os.path.dirname(a), "~restaurando %d%s" % (n, os.path.splitext(a)[1]))
+        tmp = _paso_libre(a, n, "~restaurando")
         try:
-            os.rename(a, tmp)
+            _mover_sin_pisar(a, tmp)
             pasos.append((a, tmp, b))
         except OSError:
             pass
     for a, tmp, b in pasos:
         destino = b if not os.path.exists(b) else a
         try:
-            os.rename(tmp, destino)
+            _mover_sin_pisar(tmp, destino)
             if destino == b:
                 hechos.append((a, b))
         except OSError:
             try:
-                os.rename(tmp, a)
+                _mover_sin_pisar(tmp, a)
             except OSError:
                 pass
     if hechos:

@@ -82,10 +82,19 @@ def _procesos():
 def _creado(pid):
     """Hora de creación del proceso (para no confundirlo con otro que reusó el pid), o None si no existe."""
     if os.name != "nt":
+        # (17-dic, auditoría) en Mac devolvía 0,0 para CUALQUIER proceso vivo: tras un reinicio, el número anotado de un
+        # proceso nuestro que ya no existe podía ser el de otro programa y «restos» lo terminaba. La hora de arranque
+        # que da ps (al segundo, siempre igual para el mismo proceso) los distingue
         try:
             os.kill(pid, 0)
-            return 0.0
         except OSError:
+            return None
+        try:
+            import subprocess
+            r = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True,
+                               errors="replace", timeout=5)
+            return r.stdout.strip() or None
+        except Exception:
             return None
     import ctypes
     from ctypes import wintypes

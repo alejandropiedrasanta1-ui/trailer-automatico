@@ -274,6 +274,40 @@ def _ruta_exe(pid):
         k32.CloseHandle(h)
 
 
+AYUDANTES = ("qtwebengine", "crashpad", "elevate", "conhost")    # lo que DxO / Retouch4me abren de lo suyo
+
+
+def _nacido(pid):
+    """(17-dic, auditoría) Cuándo nació un proceso (FILETIME, entero) o None (solo consulta)."""
+    import ctypes
+    from ctypes import wintypes
+    k32, h = _abrir(pid, 0x1000)
+    if not h:
+        return None
+    try:
+        c, x, k, u = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+        k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        if not k32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(x), ctypes.byref(k), ctypes.byref(u)):
+            return None
+        return (c.dwHighDateTime << 32) | c.dwLowDateTime
+    finally:
+        k32.CloseHandle(h)
+
+
+def _hijo_suyo(pid, padre, exe, nombre):
+    """(17-dic, auditoría) ¿pid es de verdad un hijo de DxO / Retouch4me que se puede cerrar? Windows RECICLA los números
+    de proceso: un programa cuyo padre murió hace rato pasaba por hijo de DxO si DxO heredó ese número, y se terminaba a
+    la fuerza; y los programas que DxO abre (Photoshop con «Exportar a aplicación», el navegador) también caían. Solo
+    cuenta si nació DESPUÉS que su padre y es de la carpeta de ese programa o uno de sus ayudantes."""
+    a, b = _nacido(pid), _nacido(padre)
+    if a is None or b is None or a < b:
+        return False
+    if any(exe.startswith(x) for x in AYUDANTES):
+        return True
+    ruta = _ruta_exe(pid)
+    return any(clave in ruta for clave, _n in CARPETAS_FUERA)
+
+
 def de_google_y_claude():
     """{nombre: [pids]} de TODOS los procesos de DxO y Retouch4me (por nombre, por su carpeta y sus hijos), sin los
     que abrieron este programa. (Se sigue llamando así para no perder el nombre de siempre.)"""
@@ -295,7 +329,8 @@ def de_google_y_claude():
     while crece:                                     # los hijos (y nietos) de uno de ellos, también
         crece = False
         for pid, padre, exe in procs:
-            if pid not in de and padre in de and pid not in mios and not any(exe.startswith(x) for x in NUNCA):
+            if pid not in de and padre in de and pid not in mios and not any(exe.startswith(x) for x in NUNCA) \
+                    and _hijo_suyo(pid, padre, exe, de[padre]):
                 de[pid] = de[padre]
                 crece = True
     for pid, nombre in de.items():
