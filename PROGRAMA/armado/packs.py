@@ -105,7 +105,9 @@ TITULOS = {
     "nombres": ["mWedding 2 Title 03", "mWedding Title 04", "mWedding Lower3rd 04", "mWedding Lower3rd 10"],
     "fecha": ["mWedding 2 Date 01"],
     "capitulo": ["mWedding 2 Title 03", "mWedding 2 Title 04", "mWedding Title 06"],
-    "frase": ["mWedding 2 Description 01", "mWedding 2 Title 07", "mWedding Title 13", "mWedding 2 Description 02"],
+    # (18-dic) sin «mWedding Title 13»: su frase es diminuta junto a su palabra vertical, que ocupa el 70 % del alto y no
+    # deja agrandarla (MEDIDO: a lo más ×1,27, la frase en ~2 % del alto: no se lee)
+    "frase": ["mWedding 2 Description 01", "mWedding 2 Title 07", "mWedding 2 Description 02"],
     "gracias": ["mWedding 2 Title 06", "mWedding Title 07"],
     "final": ["mWedding 2 Date 02", "mWedding Lower3rd 05"],
     "icono": ["mWedding Add-on %02d" % k for k in range(1, 11)],
@@ -523,8 +525,121 @@ VELO = 0.4                       # lo oscuro del velo detras de los titulos del 
 # CENTRO del cuadro (0,95 x 0,5) que salía entero antes que las letras, aunque la frase fuera abajo. Ahora su forma
 # es la propia letra desenfocada (Blur del macro): una sombra suave pegada a cada letra, que entra con ella y va
 # donde vaya el texto. Si el Blur no se puede poner, queda el óvalo de antes.
-VELO_SOMBRA = 0.9                # lo oscuro de la sombra pegada a las letras (por la letra desenfocada: ~0,3-0,4)
-VELO_SOMBRA_BLUR = 14            # cuánto se desenfoca la letra para hacer su sombra
+VELO_SOMBRA = 0.6                # lo oscuro de la sombra pegada a las letras
+VELO_SOMBRA_BLUR = 10            # cuánto se desenfoca la letra para hacer su sombra (px)
+# (18-dic, la persona: «que los textos se lean bien»; PROBADO en DaVinci, proyecto PRUEBA TEXTOS: la frase de
+# «mWedding 2 Description 01» —serif fina— sobre el vestido blanco no se leía; la letra desenfocada usada TAL CUAL de
+# máscara daba una sombra casi nula: una letra fina desenfocada 14 px se queda en ~5 % de alfa) la letra desenfocada
+# pasa por una BitmapMask (su alfa, High VELO_SOMBRA_ALTO: lo que pase de eso, sombra entera) con el borde difuminado
+# (SoftEdge VELO_SOMBRA_BORDE): un halo oscuro y suave pegado a las letras, que entra y sale con ellas (no un óvalo ni
+# una caja). (la persona, al verla con High 0,12, desenfoque 18 y 0,8: «no tan brusco las sombras»: manchas oscuras
+# alrededor de la letra script; 0,5/30/0,55 ya no se veía; 0,15/10/borde 0,02/0,6 = suave y se lee sobre el encaje)
+VELO_SOMBRA_ALTO = 0.15
+VELO_SOMBRA_BORDE = 0.02
+VELO_SOMBRA_SIN_MASCARA = (14, 0.9)   # (desenfoque, oscuro) si no hay BitmapMask: la sombra de antes
+# (18-dic, la persona: «MÁS GRANDE EL TEXTO, CASI NI SE LEE») MEDIDO en DaVinci (proyecto PRUEBA TEXTOS: cada título
+# sobre negro con textos de una XV, y otra vez con «Content Scale» 1,5 para saber desde dónde crece; herramienta en el
+# mapa, tema pack): cuánto se agranda cada título con su «Content Scale» (la letra principal en ~5 % del alto del cuadro;
+# los de letra ya grande casi no cambian) · dónde quedan sus letras a escala 1 (x0, x1, y0, y1, fracción del cuadro, y
+# hacia abajo) · el punto desde el que crece (su «Content Position», y hacia abajo) · el largo de cada línea (CAMPOS) con
+# que se midió: si el texto real es más largo, la caja se ensancha igual. Nunca se sale: pasado el margen se corre
+# («Content Position») y, si no cabe, se achica (hasta ESCALA_TITULO_MIN). En vertical, ver agrandar()
+TAMANO_TITULO = {
+    "mWedding 2 Title 03":         (1.3, (0.252, 0.748, 0.313, 0.691), (0.5, 0.5), [4, 23, 22]),
+    "mWedding Title 04":           (1.35, (0.139, 0.602, 0.447, 0.557), (0.5, 0.5), [12, 7]),
+    "mWedding Lower3rd 04":        (1.6, (0.075, 0.351, 0.707, 0.858), (0.214, 0.785), [7, 23]),
+    "mWedding Lower3rd 10":        (1.7, (0.173, 0.286, 0.731, 0.831), (0.177, 0.794), [7, 11]),
+    "mWedding 2 Date 01":          (1.25, (0.398, 0.601, 0.381, 0.658), (0.5, 0.5), [9, 11]),
+    "mWedding 2 Title 04":         (1.1, (0.241, 0.758, 0.469, 0.533), (0.5, 0.5), [23]),
+    "mWedding 2 Description 01":   (2.4, (0.358, 0.641, 0.867, 0.891), (0.5, 0.874), [36]),
+    "mWedding 2 Title 07":         (1.0, (0.157, 0.843, 0.469, 0.548), (0.5, 0.5), [34]),
+    "mWedding Title 13":           (1.25, (0.416, 0.841, 0.153, 0.848), (0.5, 0.5), [12, 36]),
+    "mWedding 2 Description 02":   (2.0, (0.354, 0.645, 0.849, 0.876), (0.5, 0.858), [36]),
+    "mWedding 2 Title 06":         (1.1, (0.170, 0.828, 0.472, 0.549), (0.5, 0.5), [33, 7]),
+    "mWedding Title 07":           (2.0, (0.322, 0.608, 0.330, 0.631), (0.5, 0.5), [2, 33]),
+    "mWedding 2 Date 02":          (1.4, (0.355, 0.643, 0.467, 0.886), (0.5, 0.5), [14, 7, 9]),
+    "mWedding Lower3rd 05":        (2.0, (0.130, 0.254, 0.757, 0.859), (0.192, 0.793), [10, 7]),
+}
+MARGEN_TITULO = (0.05, 0.06)     # (a los lados, arriba y abajo) que las letras no pasen de ahí
+MARGEN_TITULO_V = (0.05, 0.08)   # en vertical (arriba y abajo, lo que tapan las apps del celular)
+ESCALA_TITULO_MIN = 0.6
+ESCALA_TITULO_MIN_V = 0.3        # en vertical se achica más antes que cortar las letras
+ESCALAS_PUESTAS = {}             # nombre: la última escala puesta (para las pruebas)
+
+
+def _largo_linea(s):
+    return max([len(x) for x in str(s or "").splitlines()] or [0])
+
+
+def agrandar(comp, macro, nombre, datos):
+    """(18-dic) El título del pack a su tamaño legible (TAMANO_TITULO), sin que sus letras salgan del cuadro: corre su
+    «Content Position» si se pasa del margen y lo achica si ni así cabe. Devuelve la escala puesta o None."""
+    medida = TAMANO_TITULO.get(nombre)
+    if not medida or macro is None:
+        return None
+    try:
+        an = float(comp.GetPrefs("Comp.FrameFormat.Width") or 0)
+        al = float(comp.GetPrefs("Comp.FrameFormat.Height") or 0)
+    except Exception:
+        an = al = 0.0
+    if an <= 0 or al <= 0:                       # sin saber el cuadro: se queda como viene
+        return None
+    # (18-dic, MEDIDO en una línea 1080x1920, PRUEBA TEXTOS) en vertical el «mLetterbox» del título (modo llenar, 1)
+    # agranda su diseño 16:9 hasta el alto: la letra guarda su tamaño respecto del alto, pero solo se ve el centro del
+    # ancho del diseño (v = 31,6 %): los títulos se cortaban por los lados y los Lower3rd quedaban fuera del cuadro.
+    # Todo se cuenta en el diseño 16:9: lo visible es [0,5 - v/2, 0,5 + v/2] de ancho y el alto entero
+    v, (mx, my), piso = 1.0, MARGEN_TITULO, ESCALA_TITULO_MIN
+    if al > an:
+        mx, my = MARGEN_TITULO_V
+        piso = ESCALA_TITULO_MIN_V
+        try:
+            cajas = list((comp.GetToolList(False, "Letterbox") or {}).values())
+            llenar = all(int(c.GetInput("Mode") or 0) == 1 for c in cajas) if cajas else True
+        except Exception:
+            llenar = True
+        if llenar:
+            v = min(1.0, (an / al) * (1080.0 / 1920.0))
+    lo_x, hi_x = 0.5 - v / 2 + mx * v, 0.5 + v / 2 - mx * v
+    lo_y, hi_y = my, 1 - my
+    esc, (x0, x1, y0, y1), (px, py), refs = medida
+    ids = {}
+    for i in (macro.GetInputList() or {}).values():
+        a = i.GetAttrs()
+        ids.setdefault(a.get("INPS_Name"), (a.get("INPS_ID"), i))
+    if "Content Scale" not in ids or ids["Content Scale"][1].GetConnectedOutput() is not None:
+        return None                              # sin el control (o animado): no se toca
+    r = 1.0
+    for campo, ref in zip(CAMPOS.get(nombre, []), refs):
+        if ref:
+            r = max(r, _largo_linea(valor(campo, datos)) / float(ref))
+    cx, w = (x0 + x1) / 2.0, (x1 - x0) * r
+    x0, x1 = cx - w / 2.0, cx + w / 2.0
+    esc = max(piso, min(esc, (hi_x - lo_x) / max(w, 1e-3), (hi_y - lo_y) / max(y1 - y0, 1e-3)))
+
+    def corrimiento(a, b, p, lo, hi):
+        a, b = p + (a - p) * esc, p + (b - p) * esc
+        if b - a > hi - lo:                      # ni en el piso cabe (un texto larguísimo): centrado
+            return (lo + hi) / 2.0 - (a + b) / 2.0
+        return (lo - a) if a < lo else (hi - b) if b > hi else 0.0
+    dx, dy = corrimiento(x0, x1, px, lo_x, hi_x), corrimiento(y0, y1, py, lo_y, hi_y)
+    pos = ids.get("Content Position")
+    if dx or dy:
+        if pos is not None and pos[1].GetConnectedOutput() is None:
+            v = macro.GetInput(pos[0])
+            v = [v[k] for k in sorted(v)] if isinstance(v, dict) else list(v)
+            macro.SetInput(pos[0], {1: float(v[0]) + dx, 2: float(v[1]) - dy, 3: 0.0})   # (en Fusion, y hacia arriba)
+        else:                                    # no se puede correr: lo que quepa desde su punto
+            for a, b, p, lo, hi in ((x0, x1, px, lo_x, hi_x), (y0, y1, py, lo_y, hi_y)):
+                if not lo < p < hi:                  # su punto queda fuera de lo visible: ni agrandado entra
+                    return None
+                if a < p:
+                    esc = min(esc, (p - lo) / (p - a))
+                if b > p:
+                    esc = min(esc, (hi - p) / (b - p))
+            esc = max(piso, esc)
+    macro.SetInput(ids["Content Scale"][0], round(esc, 3))
+    ESCALAS_PUESTAS[nombre] = (round(esc, 3), round(dx, 3), round(dy, 3))
+    return esc
 
 
 def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
@@ -581,6 +696,10 @@ def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
         except Exception:
             pass
         llenar_campos(macro, ranuras_vivas(macro), nombre, datos)
+        try:                                         # (18-dic) a un tamaño que se lea, sin salirse del cuadro
+            agrandar(comp, macro, nombre, datos)
+        except Exception:
+            pass
         salida = comp.FindTool("MediaOut1")
         mezcla = comp.FindTool("VeloMerge")
         if mezcla is not None:
@@ -592,8 +711,23 @@ def titulo_en_item(item, nombre, datos, carpeta_tmp=None):
                     blur.SetAttrs({"TOOLS_Name": "VeloSombra"})
                     blur.SetInput("XBlurSize", float(VELO_SOMBRA_BLUR))
                     blur.ConnectInput("Input", macro)
-                    if velo_t.ConnectInput("EffectMask", blur) is not False:
-                        velo_t.SetInput("TopLeftAlpha", float(VELO_SOMBRA))
+                    mascara = blur
+                    try:                            # (18-dic) la letra desenfocada, reforzada (VELO_SOMBRA_ALTO)
+                        bm = comp.FindTool("VeloLetras") or comp.AddTool("BitmapMask", -32768, -32768)
+                        bm.SetAttrs({"TOOLS_Name": "VeloLetras"})
+                        if bm.ConnectInput("Image", blur) is not False:
+                            for k_, v_ in (("Channel", "Alpha"), ("Low", 0.0), ("High", float(VELO_SOMBRA_ALTO)),
+                                           ("SoftEdge", float(VELO_SOMBRA_BORDE))):
+                                bm.SetInput(k_, v_)
+                            mascara = bm
+                    except Exception:
+                        mascara = blur
+                    oscuro = float(VELO_SOMBRA)
+                    if mascara is blur:                  # sin BitmapMask: la sombra de antes
+                        blur.SetInput("XBlurSize", float(VELO_SOMBRA_SIN_MASCARA[0]))
+                        oscuro = float(VELO_SOMBRA_SIN_MASCARA[1])
+                    if velo_t.ConnectInput("EffectMask", mascara) is not False:
+                        velo_t.SetInput("TopLeftAlpha", oscuro)
             except Exception:
                 pass
         if salida is not None:
