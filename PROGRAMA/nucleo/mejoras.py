@@ -871,3 +871,6 @@ registrar(2359, "Los momentos clave con SigLIP 2 grande", True,
 registrar(2360, "El momento del día con SigLIP 2 grande", True,
           "preparativos, ceremonia o fiesta de cada toma con SigLIP 2 grande en vez de CLIP: reconoce la ceremonia al "
           "aire libre (11 de 18 cuadros contra 1 de CLIP)")
+registrar(2361, "Dónde sale la festejada, con SigLIP 2 grande", True,
+          "cuánto de cada cuadro es de la quinceañera o los novios, con SigLIP 2 grande en vez de CLIP: en 57 cuadros la "
+          "ve en 25 de 30 con 5 falsos (CLIP 24 con 9) y, donde está segura (0,9), en 18 sin falsos (CLIP 12 con 5)")

@@ -683,14 +683,57 @@ def _textos_festejada():
     return _m["festejada"]
 
 
-def festejada_de(hs, det=None):
+# (17-dic, mejora 2361; la persona: «usa los mejores modelos y grandes») la festejada con SigLIP 2 GRANDE y las mismas
+# frases: con su escala (~110) y la balanza CORRIDA hacia «no es ella» en FESTEJADA_SIG_CORRIDO (logit), para que sea
+# tajante como CLIP (el armado usa 0,5 FESTEJADA_MIN, 0,8 BROLL_FESTEJADA, 0,9 el nombre «SALE LA FESTEJADA» y 0,95
+# RESCATE_FESTEJADA). MEDIDO en 57 cuadros del XV 13-dic y la boda 27-nov etiquetados a ojo (30 con la quinceañera, la
+# novia o los novios; AUC CLIP 0,77, SigLIP 0,93), bien/falsos en 0,5 · 0,8 · 0,9 · 0,95: CLIP 24/9 · 16/7 · 12/5 · 6/4;
+# SigLIP corrido 3: 25/5 · 23/3 · 18/0 · 14/0 (sin correr 30/14: casi todo 1,0; corrido 2: 29/8 · 25/5 · 23/3 · 20/1).
+# Con una escala baja (18) acertaba en 0,5 pero dejaba todo entre 0,35 y 0,6: los cortes altos no se alcanzaban nunca
+FESTEJADA_SIG_CORRIDO = 3.0
+# y solo para SigLIP, la niña de las flores (VISTO en la entrada del XV 13-dic: la niña de vestido blanco con su canasta
+# por el pasillo daba 0,4-0,9; con estas dos, 0,0-0,04, los niños bailando 0,01-0,24 y la quinceañera sentada con la
+# oficiante sigue en 0,88-0,97). En los 57 cuadros: 25/3 · 21/2 · 14/0 · 11/0 (sigue ganando a CLIP en cada corte)
+FESTEJADA_NO_SIG = ("a photo of a little flower girl in a white dress", "a photo of a little girl walking down the aisle")
+
+
+def _textos_festejada_sig():
+    """(mejora 2361) Las frases de la festejada en SigLIP 2 grande (como _textos_festejada), o None."""
+    v = festejada_v()
+    if _m.get("festejada_sig") is None or _m.get("festejada_sig_tv") != v:
+        if not _m.get("sig_grande"):
+            return None
+        r = _pedir({"textos2": list(FESTEJADA_SI) + list(_festejada_no()) + list(FESTEJADA_NO_SIG)})
+        if not r:
+            return None
+        _m["festejada_sig"], _m["festejada_sig_tv"] = _vectores(r["emb"]), v
+    return _m["festejada_sig"]
+
+
+def festejada_de(hs, det=None, sg=None):
     """0-1 por huella de CLIP: cuánto es de la festejada / los novios (contra invitados, cosas, plantas, el lugar). det:
-    lo que dijo la 12B de la toma (mejora 1551: un objeto o el lugar sin momento clave -> hasta FESTEJADA_TOPE_12B)."""
+    lo que dijo la 12B de la toma (mejora 1551: un objeto o el lugar sin momento clave -> hasta FESTEJADA_TOPE_12B).
+    sg: las huellas de SigLIP 2 grande de los mismos cuadros (mejora 2361), en vez de CLIP."""
     import numpy as np
-    t = _textos_festejada()
-    if t is None or hs is None:
-        return None
-    pr = _suave(hs @ t.T)
+    if sg is not None:
+        t, st = _textos_festejada_sig(), _textos_siglip()
+        if t is None or st is None:
+            return None
+        x = (sg @ t.T) * float(st.get("escala") or 100.0)
+        n = len(FESTEJADA_SI)
+
+        def lse(a):
+            m = a.max(axis=1, keepdims=True)
+            return (m + np.log(np.exp(a - m).sum(axis=1, keepdims=True)))[:, 0]
+        f = 1.0 / (1.0 + np.exp(-(lse(x[:, :n]) - lse(x[:, n:]) - FESTEJADA_SIG_CORRIDO)))
+        if _festejada_12b(det) and _tope_12b(det):
+            f = np.minimum(f, FESTEJADA_TOPE_12B)
+        return f
+    else:
+        t = _textos_festejada()
+        if t is None or hs is None:
+            return None
+        pr = _suave(hs @ t.T)
     f = pr[:, :len(FESTEJADA_SI)].sum(axis=1)
     if _festejada_12b(det) and _tope_12b(det):
         f = np.minimum(f, FESTEJADA_TOPE_12B)
@@ -1009,6 +1052,7 @@ def leer_huellas():
 
 
 def _leer_huellas_disco(ruta, largo=768):
+    """{clave: (tiempos, N x largo normalizada)}; largo None = el que tenga cada una (bytes / cuadros)."""
     import numpy as np
     try:
         with open(ruta, encoding="utf-8") as f:
@@ -1018,7 +1062,8 @@ def _leer_huellas_disco(ruta, largo=768):
     out = {}
     for k, v in (j.get("h") or {}).items():
         try:
-            m = np.frombuffer(base64.b64decode(v["q"]), np.int8).astype(np.float32).reshape(-1, largo)
+            m = np.frombuffer(base64.b64decode(v["q"]), np.int8).astype(np.float32)
+            m = m.reshape(len(v["t"]), -1) if largo is None else m.reshape(-1, largo)
             m /= np.maximum(1e-6, np.linalg.norm(m, axis=1, keepdims=True))
             m.flags.writeable = False
             out[k] = (v["t"], m)
@@ -1095,6 +1140,28 @@ def _dino3_ruta():
 
 
 _DINO3_MEMO = {"de": None, "h": None}
+
+
+def _sig_ruta():
+    return os.path.join(rutas.ANALISIS, "huellas_sig.json")
+
+
+_SIG_MEMO = {"de": None, "h": None}
+
+
+def leer_huellas_sig():
+    """(17-dic, mejoras 2359-2361) Las huellas de SigLIP 2 grande de cada cuadro (huellas_sig.json): con ellas se
+    rehacen los momentos clave y la festejada que salieron de SigLIP (_refestejada) en vez de con CLIP."""
+    ruta = _sig_ruta()
+    try:
+        st = os.stat(ruta)
+        de = (ruta, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return Huellas()
+    with _HUELLAS_CANDADO:
+        if _SIG_MEMO["de"] != de:
+            _SIG_MEMO["h"], _SIG_MEMO["de"] = _leer_huellas_disco(ruta, None), de
+        return Huellas(_SIG_MEMO["h"])
 
 
 def leer_huellas_dino3():
@@ -1182,7 +1249,7 @@ def mirar(d, clip=True, emo=True):
     res["emo"] = [round(e, 3) if e is not None else 0.0 for e in emos]
     hs = None
     dinos, dinos3 = [], []
-    sg_claves = sg_mom = None
+    sg_claves = sg_mom = sg_todo = None
     if clip:
         sigs = []
         hs, notas = _clip([img for _, img in cuadros], sigs, dinos, dinos3)
@@ -1196,6 +1263,8 @@ def mirar(d, clip=True, emo=True):
                 sg_claves = (sg, st)
             if _m.get("sig_grande") and _activa(2360):       # (mejora 2360) y el momento del día
                 sg_mom = (sg, st)
+            if _m.get("sig_grande"):                          # (17-dic) su huella se guarda (huellas_sig.json)
+                sg_todo = sg
             cal = sg @ st["calidad"].T * st["escala"]
             dif = cal[:, 0::2] - cal[:, 1::2]
             res["cal"] = [round(float(x), 3) for x in (1.0 / (1.0 + np.exp(-dif))).mean(axis=1)]
@@ -1210,11 +1279,15 @@ def mirar(d, clip=True, emo=True):
             if g is not None:
                 res["gente"] = [round(float(x), 3) for x in g]
                 res["gente_v"] = gente_v()
-            f = festejada_de(hs, det)
+            fsig = sg_todo is not None and _activa(2361)
+            f = festejada_de(hs, det, sg_todo if fsig else None)
+            if f is None and fsig:
+                fsig, f = False, festejada_de(hs, det)
             if f is not None:
                 res["festejada"] = [round(float(x), 3) for x in f]
                 res["festejada_v"] = festejada_v()
                 _marca(res, "festejada_12b", _festejada_12b(det))
+                _marca(res, "festejada_sig", 1 if fsig else None)       # (mejora 2361) salió de SigLIP 2 grande
             txt, mom = _textos()
             if txt is not None:
                 fuera = []
@@ -1243,7 +1316,10 @@ def mirar(d, clip=True, emo=True):
     dn3 = None
     if hs is not None and dinos3 and sum(len(x) for x in dinos3) == len(cuadros):    # (mejora 2355)
         dn3 = ([t for t, _ in cuadros], np.concatenate(dinos3))
-    return res, (None if hs is None else ([t for t, _ in cuadros], hs)), dn, dn3
+    sgh = None
+    if hs is not None and sg_todo is not None and len(sg_todo) == len(cuadros):
+        sgh = ([t for t, _ in cuadros], sg_todo)
+    return res, (None if hs is None else ([t for t, _ in cuadros], hs)), dn, dn3, sgh
 
 
 def _marca(x, campo, valor):
@@ -1457,14 +1533,14 @@ def _quitar_12b(x):
     return x
 
 
-def _poner_12b(x, ts, hs, det, tipo):
+def _poner_12b(x, ts, hs, det, tipo, sig=None):
     """(mejora 1541) Sobre los momentos clave GUARDADOS de x (no se recalculan: pudieron salir con otras frases), solo lo
     que cambia la 12B: lo que ella saca va a clave_fuera. None si CLIP falló."""
     _quitar_12b(x)
     if _clave_12b_v(det) is None:
         return x
     fuera = []
-    con = claves_de(ts, hs, det, tipo, fuera)
+    con = claves_de(ts, hs, det, tipo, fuera, sig=sig)       # (mejora 2359) con SigLIP si de ahí salieron
     if con is None:
         return None
     sale = {_llave(c) for c in fuera}
@@ -1550,12 +1626,29 @@ def _refestejada(tomas, log=print):
     if not con_h or not _arrancar(log):
         return len(solo_emo)
     n, cuenta, tipo = 0, {}, _tipo_evento()
+    sg_todas = None
     for d, que, (ts, hs) in con_h:
         rutas.revisar_parada()
         hs = np.asarray(hs, dtype=np.float32)
         x, det = dict(d["ia_tomas"]), _detalle(d)
+        # (17-dic, mejoras 2359-2361) lo que salió de SigLIP 2 grande se rehace con SU huella (huellas_sig.json); si no
+        # está o no se carga la grande, con CLIP como antes y sin la marca
+        sg = sgt = None
+        if x.get("clave_sig") or x.get("festejada_sig"):
+            if sg_todas is None:
+                sg_todas = leer_huellas_sig()
+            try:
+                h2 = sg_todas.get(_clave(d["ruta"]))
+            except OSError:
+                h2 = None
+            st = _textos_siglip() if h2 is not None and _m.get("sig_grande") else None
+            if h2 is not None and st is not None and len(h2[0]) == len(ts):
+                sg, sgt = np.asarray(h2[1], dtype=np.float32), st
         if "festejada" in que:
-            f = festejada_de(hs, det)
+            usa = sg is not None and bool(x.get("festejada_sig"))
+            f = festejada_de(hs, det, sg if usa else None)
+            if not usa:
+                x.pop("festejada_sig", None)
             if f is None:
                 break
             x.update(festejada=[round(float(v), 3) for v in f], festejada_v=fv)
@@ -1565,7 +1658,8 @@ def _refestejada(tomas, log=print):
             if g is None:
                 break
             x.update(gente=[round(float(v), 3) for v in g], gente_v=gente_v())
-        if "clave" in que and _poner_12b(x, ts, hs, det, tipo) is None:
+        if "clave" in que and _poner_12b(x, ts, hs, det, tipo,
+                                         sig=(sg, sgt) if sg is not None and x.get("clave_sig") else None) is None:
             break
         if ("clave" in que or "lazo" in que) and _poner_cosas(x, ts, hs) is None:
             break
@@ -1640,6 +1734,7 @@ def analizar(tomas, log=print):
     huellas, hechos = {}, 0
     dinos = {}                                   # (mejora 2304) las de DINOv2, en huellas_dino.json
     dinos3 = {}                                  # (mejora 2355) las de DINOv3 grande, en huellas_dino3.json
+    sigs_h = {}                                  # (17-dic) las de SigLIP 2 grande, en huellas_sig.json
 
     def uno(d):
         rutas.revisar_parada()
@@ -1670,6 +1765,11 @@ def analizar(tomas, log=print):
                         dinos3[_clave(d["ruta"])] = r[3]
                     except OSError:
                         pass
+                if len(r) > 4 and r[4] is not None:
+                    try:
+                        sigs_h[_clave(d["ruta"])] = r[4]
+                    except OSError:
+                        pass
             if len(huellas) >= 40:
                 _guardar_huellas(huellas)
                 huellas = {}
@@ -1679,6 +1779,9 @@ def analizar(tomas, log=print):
             if len(dinos3) >= 40:
                 _guardar_huellas(dinos3, _dino3_ruta())
                 dinos3 = {}
+            if len(sigs_h) >= 40:
+                _guardar_huellas(sigs_h, _sig_ruta())
+                sigs_h = {}
             if n == len(faltan) or time.time() - dicho >= 6.0:
                 dicho = time.time()
                 log("  IA de las tomas %d/%d" % (n, len(faltan)))
@@ -1688,6 +1791,8 @@ def analizar(tomas, log=print):
         _guardar_huellas(dinos, _dino_ruta())
     if dinos3:
         _guardar_huellas(dinos3, _dino3_ruta())
+    if sigs_h:
+        _guardar_huellas(sigs_h, _sig_ruta())
     claves = sum(len((d.get("ia_tomas") or {}).get("clave") or []) for d in faltan)
     log("IA de las tomas lista en %.0f s: %d archivos, %d momentos clave vistos." % (time.time() - t0, hechos, claves))
     if _activa(1595):
