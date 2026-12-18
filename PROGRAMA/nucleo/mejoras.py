@@ -896,3 +896,6 @@ registrar(2367, "En vivo, solo lo que se dice (propuesta 2)", False,
 registrar(2368, "Cortes con más variedad en las verticales (propuesta 2)", False,
           "en las verticales automáticas, cuando hay 3 o más planos seguidos del mismo largo, dos se juntan en uno del "
           "doble: respiros entre las ráfagas, los cortes siguen en el compás")
+registrar(2369, "Tomas de apoyo en los discursos largos (propuesta 2)", False,
+          "en los videos largos, mientras alguien habla largo (prédica, discurso, bendición), una toma de apoyo de ese "
+          "momento cada 12 s —caras, la gente, otra cámara— y vuelve a quien habla; la voz sigue entera")

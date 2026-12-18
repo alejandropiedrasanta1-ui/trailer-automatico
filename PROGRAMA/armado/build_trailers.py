@@ -758,6 +758,9 @@ EN_VIVO_SHOW = ("vals", "baile", "show", "coreograf", "sorpresa", "danza")   # l
 EN_VIVO_CORTE_S = 4.5         # s de cada toma o foto encima de un discurso
 EN_VIVO_CORTE_CADA_S = 40.0   # una cada tanto (el primero despues de esto), como mucho EN_VIVO_CORTES_MAX
 EN_VIVO_CORTES_MAX = 2       # «un par», sin abusar
+EN_VIVO_APOYO_CADA_S = 12.0   # (mejora 2369) una toma de apoyo cada tanto en lo que se dice largo
+EN_VIVO_APOYO_S = 4.0
+EN_VIVO_APOYO_PARTE = 0.4     # sin tapar más de esto del plano (se ve a quien habla)
 EN_VIVO_AUDIO_MIN_DB = -32.0  # con menos sonido que esto (de media) no es un momento con sonido
 EN_VIVO_CLAVES = ("vals", "baile", "discurso", "brindis", "habla", "bendicion", "sorpresa", "pastel", "llegada",
                   "entrada", "votos", "anillos", "misa", "sermon", "sacerdote", "pastor", "padre", "oracion",
@@ -4148,6 +4151,13 @@ class Planificador:
         l = lf / float(fps)
         n = min(EN_VIVO_CORTES_MAX, int(l // EN_VIVO_CORTE_CADA_S))
         out, d = [], int(EN_VIVO_CORTE_S * fps)
+        if _mejora(2369):
+            # (18-dic, mejora 2369; MEDIDO con el juez en el XV 13-dic: 84 s del plano general fijo de las sillas mientras
+            # hablaba el pastor en el de 15 min, y casi 2 min de la bendición en un solo encuadre en el de 30) en lo que
+            # se dice largo, una toma de apoyo cada EN_VIVO_APOYO_CADA_S (caras, la gente, otra cámara) mientras la voz
+            # sigue, sin pasar de EN_VIVO_APOYO_PARTE del plano
+            d = int(EN_VIVO_APOYO_S * fps)
+            n = min(int(l // EN_VIVO_APOYO_CADA_S), int(EN_VIVO_APOYO_PARTE * l / EN_VIVO_APOYO_S))
         ref = self.clip_en(v, a + l / 2.0)
         for k in range(n):
             t = a + l * (k + 1) / float(n + 1)
@@ -4320,7 +4330,7 @@ class Planificador:
             # (mejora 2367) los de voz (prédica, discursos) tienen 3 lugares más: manda el tope de tiempo del capítulo
             habla_c = varios and any(pa.get("tipo") in VOZ_ENTERA_TIPOS + ("BRINDIS",) and pa["ini"] < x + l and pa["fin"] > x
                                      for pa in v.get("pasajes") or [])
-            if len(piezas) >= n_max + (3 if habla_c else 0):
+            if len(piezas) >= n_max + ((1 if self.sufijo == "15min" else 3) if habla_c else 0):
                 continue
             if v["ruta"] in tomas and (not varios or any(x < b_ and a_ < x + l for a_, b_ in ya_v.get(v["ruta"], ()))):
                 continue
