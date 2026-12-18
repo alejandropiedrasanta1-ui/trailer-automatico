@@ -5698,6 +5698,10 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
                 log("«%s» = la película del programa: dura lo que dé el material (10-20 min), una canción por "
                     "capítulo, los momentos en vivo con su voz y ninguna foto después de la intro." % titulo_plantilla(n))
                 continue
+            if de_motor[n] == "1min":               # (18-dic) la Horizontal 0
+                log("«%s» = el video de 1 min del programa: intro de fotos, su canción y la fiesta al final (y su "
+                    "vertical 9:16 con la misma música)." % titulo_plantilla(n))
+                continue
             log("«%s» = el video de %s min del programa: momentos en vivo completos con su voz original, piano y "
                 "luego la música de fiesta." % (titulo_plantilla(n), de_motor[n].replace("min", "")))
     if horizontal and not trailer_2 and not tres_min and plantilla2_extra():
