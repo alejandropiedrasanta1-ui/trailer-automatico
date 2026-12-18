@@ -196,19 +196,60 @@ def _escritorio():
 
 
 def leer_config():
-    try:
-        with open(CONFIG, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    """(17-dic, auditoría) Los ajustes. La ventana y el proceso del armado leen, cambian un ajuste y guardan: si la
+    lectura fallaba un instante (el otro lo estaba reemplazando) devolvía {} y lo que se guardaba después dejaba
+    config.json sin la carpeta de terminados, la caché de DaVinci… Ahora reintenta y, si sigue ilegible, usa la copia
+    del último guardado bueno (config.json.bak)."""
+    import time
+    for vez in range(4):
+        try:
+            with open(CONFIG, encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            break
+        except Exception:
+            time.sleep(0.05 * (vez + 1))
+    if os.path.exists(CONFIG):
+        try:
+            with open(CONFIG + ".bak", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
 
 
 def guardar_config(d):
+    """(17-dic, auditoría) Con un temporal de ESTE proceso e hilo (el «config.json.tmp» de todos chocaba entre la ventana
+    y el armado, como el que se arregló en analizar_material._guardar_json el 15-dic) y reintentando si Windows tiene
+    el archivo abierto; deja también la copia config.json.bak."""
+    import threading
+    import time
     os.makedirs(DATOS, exist_ok=True)
-    tmp = CONFIG + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, CONFIG)
+    texto = json.dumps(d, ensure_ascii=False, indent=2)
+    tmp = "%s.%d-%d.tmp" % (CONFIG, os.getpid(), threading.get_ident())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(texto)
+        fin = time.monotonic() + 3.0
+        while True:
+            try:
+                os.replace(tmp, CONFIG)
+                break
+            except PermissionError:
+                if time.monotonic() > fin:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    try:
+        with open(CONFIG + ".bak", "w", encoding="utf-8") as f:
+            f.write(texto)
+    except OSError:
+        pass
 
 
 def _base():

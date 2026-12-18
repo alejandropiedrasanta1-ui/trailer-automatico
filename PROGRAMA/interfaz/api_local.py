@@ -803,7 +803,17 @@ class _Manejador(BaseHTTPRequestHandler):
 
     def _permitido(self):
         origen = self.headers.get("Origin")
-        if origen and not origen.startswith(("http://127.0.0.1", "http://localhost")):
+        # (17-dic, auditoría) con startswith pasaba «http://localhost.otro-sitio.com»: el ANFITRIÓN exacto (la clave
+        # sigue protegiendo igual)
+        anfitrion = ""
+        if origen:
+            try:
+                from urllib.parse import urlsplit
+                u = urlsplit(origen)
+                anfitrion = (u.hostname or "") if u.scheme in ("http", "https") else ""
+            except ValueError:
+                anfitrion = ""
+        if origen and anfitrion not in ("127.0.0.1", "localhost", "::1"):
             self._responder(403, {"error": "desde una página web, no"})
             return False
         dada = (self.headers.get("Authorization") or "").replace("Bearer ", "", 1).strip() or \

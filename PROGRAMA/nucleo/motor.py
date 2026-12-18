@@ -4878,8 +4878,15 @@ def plantillas_a_mp4(videos, log=print):
             # (19-nov, visto) al rearmar, el MP4 de antes podia estar abierto (reproductor, revision): se escribe
             # aparte y se cambia al final, con reintentos
             tmp = os.path.splitext(r)[0] + ".nuevo.mp4"
-            p = previas.pop(r, None) or _a_mp4(r)
-            listo = p.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 1024 * 1024
+            # (17-dic, auditoría) sin try, un ffmpeg que pasaba de 10 min (TimeoutExpired) tumbaba la ENTREGA con los
+            # videos ya renderizados: ahora queda el .mov y se avisa
+            try:
+                p = previas.pop(r, None) or _a_mp4(r)
+            except Exception as ex:
+                p, error_mp4 = None, str(ex)
+            else:
+                error_mp4 = ""
+            listo = p is not None and p.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 1024 * 1024
             for _i in range(10 if listo else 0):
                 try:
                     os.replace(tmp, mp4)
@@ -4898,7 +4905,8 @@ def plantillas_a_mp4(videos, log=print):
                 r = mp4
             else:
                 log("Aviso: no se pudo pasar a MP4 %s (queda el .mov; %s)" % (
-                    os.path.basename(r), (p.stderr or b"").decode("utf-8", "replace").strip()[-200:] or "el MP4 de antes está abierto"))
+                    os.path.basename(r), error_mp4[-200:] or (getattr(p, "stderr", None) or b"").decode(
+                        "utf-8", "replace").strip()[-200:] or "el MP4 de antes está abierto"))
         out.append((n, ok, r))
     return out
 
