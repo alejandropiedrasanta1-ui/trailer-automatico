@@ -59,11 +59,35 @@ def usar():
         _usos["n"] += 1
 
 
-def soltar():
+_RETENER = {"hasta": 0.0}
+
+
+def soltar(retener_s=0.0):
+    """Deja de usar el motor; el último que lo suelta lo apaga. (17-dic, MEDIDO: «quién habla» con pyannote soltaba el
+    motor en CADA toma y la siguiente lo volvía a arrancar y cargar: 15 s por toma de 30 s; con el motor vivo, 3 tomas en
+    1,3 s) retener_s: queda vivo esos segundos por si llega otra (se apaga solo después si nadie lo pidió)."""
+    import time
     with _candado_usos:
         _usos["n"] = max(0, _usos["n"] - 1)
         ultimo = _usos["n"] == 0
-    if ultimo:
+        if retener_s:
+            _RETENER["hasta"] = max(_RETENER["hasta"], time.time() + float(retener_s))
+        espera = _RETENER["hasta"] - time.time()
+    if not ultimo:
+        return
+    if espera > 0:
+        t = threading.Timer(espera + 0.5, _apagar_si_quieto)
+        t.daemon = True
+        t.start()
+    else:
+        apagar(esperar=False)
+
+
+def _apagar_si_quieto():
+    import time
+    with _candado_usos:
+        quieto = _usos["n"] == 0 and time.time() >= _RETENER["hasta"]
+    if quieto:
         apagar(esperar=False)
 
 

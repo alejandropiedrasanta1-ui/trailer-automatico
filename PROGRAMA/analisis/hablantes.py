@@ -57,6 +57,9 @@ def agrupar(embs, umbral=MISMA_VOZ):
     return [orden[g] for g in grupo]
 
 
+RETENER_S = 20.0               # (17-dic) el motor local queda vivo entre toma y toma (Whisper tarda 1-3 s por toma)
+
+
 def _con_pyannote(au, segmentos):
     """(1-dic, la persona aceptó sus condiciones en Hugging Face; solo en ESTA PC, ia_local) QUIEN HABLA con pyannote
     speaker-diarization-community-1: cada frase de Whisper toma el hablante con mas tiempo encima de ella (o el turno mas
@@ -69,7 +72,7 @@ def _con_pyannote(au, segmentos):
         try:
             turnos = ia_local.diarizar(au, SR)
         finally:
-            ia_local.soltar()
+            ia_local.soltar(retener_s=RETENER_S)       # (17-dic) la toma siguiente llega en segundos
     except Exception:
         return None
     if not turnos:
