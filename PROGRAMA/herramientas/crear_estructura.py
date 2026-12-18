@@ -242,6 +242,9 @@ def construir(spec, issues):
     for k, (t0, etiqueta, _c) in enumerate(spec["actos"]):
         textos.append((t0 + 1.0, "TEXTO NOMBRE XV" if k == 0 else "TEXTO " + etiqueta.split(" - ")[0]))
     textos.append((max(T - 7.0, 16.0), "TEXTO FINAL - FECHA Y LUGAR"))
+    # (17-dic, auditoría; regla del proyecto: NUNCA InsertFusionTitleIntoTimeline) los textos de relleno ya no se ponen:
+    # esa llamada inserta desplazando pistas y la regla la prohíbe. Las plantillas de hoy traen sus títulos
+    textos = []
     n_txt = 0
     for (t, etiqueta) in textos:
         try:

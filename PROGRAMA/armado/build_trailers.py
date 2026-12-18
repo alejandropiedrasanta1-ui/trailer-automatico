@@ -268,7 +268,7 @@ TEMBLOR_MAX = 2.6             # (1.9.28: probado 1,8 -> el de 30 min de la boda 
 #                               3 en una de cada cuatro tomas; con 5 entraba lo que el estabilizador deformaba)
 FOCO_DRON = 0.65              # el dron, contra SU enfoque tipico: por debajo va borroso (movido al girar o acelerar)
 BARRIDO_DRON = 3.2            # y barre mas despacio que una camara en mano: desde aqui es una pasada borrosa
-PESO_VERTICAL = 0.35          # en el video horizontal, un video vertical (lados rellenos) pesa esto: solo si hace falta
+# (17-dic, auditoría) PESO_VERTICAL estaba aquí también (0,35) y más abajo (0,5): valía el de abajo. Solo queda ese
 OSCURA_MAX = 0.07             # luz media con la que ya no se ve nada
 TORCIDA = (25, 0.20, 0.16)    # giro minimo, pico minimo y eje maximo: camara ladeada o apuntando al piso
 # (6-dic, VISTO en la boda 14-nov: el primer baile —la pareja de cerca, cámara en mano girando con ellos, nítido a tamaño
