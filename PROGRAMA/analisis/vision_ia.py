@@ -531,6 +531,9 @@ def solo_grande():
 
 
 GGUF_CARPETA = "gemma_12b_qat"                # DATOS/ia/gguf/<esta>: el .gguf del modelo y su mmproj-*.gguf (la vista)
+# (18-dic) para PROBAR otra IA en GGUF con el mismo motor y las mismas preguntas (banco_ia.py correr qwen9
+# TRAILER_GGUF_CARPETA=qwen35_9b): otra carpeta de DATOS/ia/gguf. Sin la variable, la de siempre
+GGUF_CARPETA = os.environ.get("TRAILER_GGUF_CARPETA", "").strip() or GGUF_CARPETA
 
 
 def gemma_gguf():
