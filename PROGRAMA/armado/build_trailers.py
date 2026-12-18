@@ -3632,6 +3632,11 @@ class Planificador:
                             any(x < ub - 0.05 and x + l > ua + 0.05 for ua, ub in vistos):
                         x += 0.5
                         continue
+                    # (18-dic; VISTO en la película del XV 13-dic: el plano final era la festejada hablando en el brindis
+                    # al 40 %: «boca de goma») el héroe va en lento: quien habla, nunca (mejora 1667)
+                    if _mejora(1667) and not _lenta_grabada(v) and self._habla_media(v, x, l) > HABLA_LENTO_MAX:
+                        x += 0.5
+                        continue
                     emo = self.media(self.emocion(v), x, l)
                     quieto = 1.0 - 0.5 * _lim(self.media(tem, x, l) / 3.0, 0.0, 1.0)
                     i0 = int(x / PASO_CALIDAD)
@@ -5389,6 +5394,9 @@ class Planificador:
                 for u0, u1 in self.utiles(v, momentos, margen=MARGEN / 2.0):
                     k2 = (u1 - u0) / l
                     if u1 > s0 and u0 < s1 and FUNDIR_VEL_MIN <= k2 < k and (lento is None or k2 > lento[0]):
+                        # (18-dic) quien habla, nunca más lento (mejora 1667: boca de goma)
+                        if _mejora(1667) and self._habla_media(v, u0, u1 - u0) > HABLA_LENTO_MAX:
+                            continue
                         lento = (k2, u0, u1)
                 if lento is None:
                     i += 1
@@ -6433,6 +6441,8 @@ def baile_visto_s(plan):
         if v.get("tipo") != "video" or (v.get("momento") != "FIESTA" and
                                         not any(m == "FIESTA" for _, _, m in v.get("tramos") or [])):
             continue
+        if _sin_baile_ia(v):                     # (mejora 2373) la IA grande no ve baile: X-CLIP solo se equivoca
+            continue
         ts = [t for t, q in _acciones(v) if q in ACCION_BAILE]
         ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 1 and "baile" in (x[1] or [])]
         # (3-dic) y lo que CLIP ve como baile en sus huellas (cada 2 s): sin X-CLIP ni la IA grande casi no se veía
@@ -6442,6 +6452,12 @@ def baile_visto_s(plan):
                 ts += [float(t) for t, s in zip(tiempos, m @ baile) if s >= BAILE_CLIP_MIN]
         except Exception:
             pass
+        if _mejora(2373) and ts and hasattr(plan, "reservado"):
+            # (18-dic; VISTO en la película del XV 13-dic: casi todo el baile era coreografía —va entera y en vivo— y el
+            # final «solo baile» se llenaba con la fogata de la 032 ocho veces) el baile de una coreografía no cuenta para
+            # el pachangón: solo el baile suelto que sí se puede cortar al ritmo
+            res = plan.reservado(v)
+            ts = [x for x in ts if not any(a <= x <= b for a, b in res)]
         total += 3 * len({int(t // 3) for t in ts})
     return float(total)
 
@@ -6639,8 +6655,23 @@ def fiesta_final(piezas, z0, fiesta_f, fps, plan, modo, info=None):
 FIESTA_CORTES_S = (2.0, 2.0, 4.0, 2.0, 3.0, 2.0, 4.0, 2.0)   # el pachangón: planos de 2-4 s (al_ritmo los lleva al golpe)
 
 
+def _sin_baile_ia(v):
+    """(18-dic, mejora 2373; VISTO en la película del XV 13-dic: la 032, gente alrededor de una fogata, 8 veces en el final
+    «solo baile» porque X-CLIP veía «vals») La IA grande miró la toma (ia.detalle) y no ve baile en ella (ni acción
+    «bailan» ni un instante «baile»): X-CLIP y CLIP solos no bastan para llamarla baile (como baile_de_verdad)."""
+    if not _mejora(2373):
+        return False
+    ia = v.get("ia") or {}
+    de = ia.get("detalle") or {}
+    if not de.get("accion"):
+        return False
+    return de.get("accion") != "bailan" and not any(len(x) > 1 and "baile" in (x[1] or []) for x in ia.get("instantes") or [])
+
+
 def _baile_ts(plan, v, baile=None):
     """Los segundos de la toma donde se ve bailar: X-CLIP «bailar», la IA «baile» y CLIP en sus huellas."""
+    if _sin_baile_ia(v):
+        return []
     ts = [t for t, q in _acciones(v) if q in ACCION_BAILE]
     ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 1 and "baile" in (x[1] or [])]
     try:
@@ -6925,7 +6956,8 @@ def sin_lo_reservado(zonas, plan, fps, con_resumen=False):
             continue
         for k, p in enumerate(piezas):
             it = p.get("item") or {}
-            if p.get("tipo") != "video" or it.get("tipo") != "video" or p.get("en_vivo") or p.get("intro"):
+            if p.get("tipo") != "video" or it.get("tipo") != "video" or p.get("en_vivo") or p.get("intro") \
+                    or p.get("heroe") or p.get("final"):        # el plano de cierre (uno, en lento) no trocea nada
                 continue
             a = float(p.get("ini") or 0.0)
             l = p["dur_f"] / float(fps) * float(p.get("vel") or 1.0)
@@ -6959,7 +6991,7 @@ def sin_lo_reservado(zonas, plan, fps, con_resumen=False):
                         dt = abs((_hora(w, x + l / 2.0) - h).total_seconds()) if h is not None else 0.0
                     except Exception:
                         dt = 0.0
-                    sc = float(plan.puntaje(w, x, l)) - 0.15 * min(1.0, dt / 900.0)
+                    sc = float(plan.puntaje(w, x, l)) - 0.15 * min(1.0, dt / 900.0) - 0.12 * plan.usos.get(w["ruta"], 0)
                     if mejor is None or (usa, sc) > (mejor[3], mejor[0]):
                         mejor = (sc, w, x, usa)
             if mejor is None:
