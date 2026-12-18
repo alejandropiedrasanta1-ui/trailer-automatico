@@ -5784,6 +5784,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         if r:
             x = r[0]
             puestos.append((x, hueco))
+            if info.get("solo") == "dron":         # (mejora 2350, la persona: «no tomas quietas: agrégale una animación
+                try:                              # de zoom in, etc.») cada plano del VIDEO DRON con su zoom animado
+                    import video_dron
+                    pm_d = video_dron.movimiento(info, k, largo_f / fps)
+                    if pm_d:
+                        a_mover_ref.append((x, pm_d))
+                except Exception:
+                    pass
             try:                                  # (19-nov) el dron horizontal llena el 9:16 (sin franjas negras)
                 if not x.SetProperties({"Scaling": resolve.SCALE_FILL}):
                     x.SetProperty("Scaling", resolve.SCALE_FILL)
@@ -5932,7 +5940,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             n_ref += bool(aplicar_movimiento(x, pm, log))
         except Exception:
             pass
-    if a_mover_ref:
+    if a_mover_ref and info.get("solo") == "dron":
+        log("  video de dron: %d de %d planos con su zoom animado." % (n_ref, len(a_mover_ref)))
+    elif a_mover_ref:
         log("  plantilla: %d de %d tomas quietas con el movimiento de cámara de la referencia." % (n_ref, len(a_mover_ref)))
     if sin_visor:
         try:

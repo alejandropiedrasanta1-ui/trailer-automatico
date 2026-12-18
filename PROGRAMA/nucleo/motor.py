@@ -5413,8 +5413,8 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
 def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
     """(17-dic, mejora 2350; la persona: «si hay tomas con dron, después de armar los videos haz un video de las tomas
     con dron de 30 segundos o 1 minuto con las mejores tomas y ponle música») Con los videos ya armados, el VIDEO DRON
-    (armado/video_dron.py): una línea más del evento con lo mejor del dron sobre una épica del estilo, de 15 a 30 s, cada
-    toma de dron una sola vez y seguida (su mejor tramo), y su render en cola. Sin dron (o con muy poco), nada.
+    (armado/video_dron.py): una línea más del evento con lo mejor del dron sobre una épica del estilo, de 15 a 30 s: los
+    momentos más bonitos y distintos, al compás y con zoom animado, y su render en cola. Sin dron (o con muy poco), nada.
     Devuelve [su etiqueta] o []. hecha: la etiqueta si ya se armó antes de un corte (no se rehace)."""
     if not evento:
         return []
@@ -5436,9 +5436,14 @@ def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
     import armar_ref
     _esperar_plan(log)
     plan = armar_ref.planificador(analisis, tipo_evento)
-    drones = [v for v in plan.vids if v.get("tipo") == "dron"]
-    # (la persona, al ver la prueba: «de 15 a 30 segundos y no tomas cortadas de la misma toma, se ve mal») cada toma
-    # UNA vez y seguida (video_dron.repartir); dura lo que sumen, de 15 a 30 s
+    # (la persona: «el video de dron es solo si hay videos con dron; si no, no se hace») y que sigan en su carpeta: con
+    # las tomas movidas la línea salía vacía (VISTO en la prueba del 17-dic)
+    drones = [v for v in plan.vids if v.get("tipo") == "dron" and os.path.isfile(v.get("ruta") or "")]
+    if not drones:
+        log("Video de dron: las tomas de dron ya no están en su carpeta: no sale.")
+        return []
+    # (la persona, al ver las pruebas: «de 15 a 30 segundos», «no tomas cortadas de la misma toma», «más tomas bonitas
+    # y que siga el ritmo de la música») los momentos más bonitos y distintos, al compás (video_dron.repartir)
     dur, reparto = video_dron.repartir(plan, drones, log)
     if not dur:
         log("Video de dron: %s: no sale." % reparto)
@@ -5448,9 +5453,10 @@ def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
         return []
     video_dron.cortes(info, reparto, log)
     # la ventana agrega su fila al leer «se arma tambien el VIDEO DRON» (trailer_xv._versiones_vista)
-    log("Hay %d toma%s de dron que se ve%s bien: se arma tambien el VIDEO DRON de %.0f s, cada toma una vez y seguida, "
-        "con «%s»." % (len(reparto), "" if len(reparto) == 1 else "s", "" if len(reparto) == 1 else "n",
-                       float(info.get("dur") or 0), os.path.splitext(info.get("cancion") or "")[0]))
+    n_t = len({p["ruta"] for p in info.get("dron_tomas") or []})
+    log("Hay %d toma%s de dron que se ve%s bien: se arma tambien el VIDEO DRON de %.0f s, %d momentos al compás con "
+        "zoom, con «%s»." % (n_t, "" if n_t == 1 else "s", "" if n_t == 1 else "n", float(info.get("dur") or 0),
+                             len(info.get("planos") or []), os.path.splitext(info.get("cancion") or "")[0]))
     usar_proyecto_evento(evento)
     with CANDADO:
         r = conectar_resolve(log)
