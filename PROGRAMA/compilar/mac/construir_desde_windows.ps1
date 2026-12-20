@@ -29,7 +29,9 @@ if ($LASTEXITCODE) { throw 'GitHub no aceptó la compilación' }
 $id = $null
 for ($i = 0; $i -lt 40 -and -not $id; $i++) {
     Start-Sleep -Seconds 3
-    $id = gh run list --workflow mac.yml -L 5 --json databaseId --jq '.[].databaseId' |
+    # (20-dic) solo la suya por el nombre (run-name de mac.yml: «… publico» o «… completo»)
+    $id = gh run list --workflow mac.yml -L 5 --json databaseId,displayTitle `
+        --jq ".[] | select(.displayTitle | endswith(`"$(if ($Publico) { 'publico' } else { 'completo' })`")) | .databaseId" |
         Where-Object { $_ -and ($antes -notcontains $_) } | Select-Object -Last 1
 }
 if (-not $id) { throw 'GitHub no empezó la compilación' }

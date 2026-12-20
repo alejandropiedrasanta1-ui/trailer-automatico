@@ -55,8 +55,10 @@ if (-not $SinMac) {
         $id = $null
         for ($i = 0; $i -lt 30 -and -not $id; $i++) {
             Start-Sleep 5
-            $id = gh run list --repo $REPO_CODIGO --workflow "Instaladores Mac" --limit 5 --json databaseId,headSha,event `
-                --jq "[.[] | select(.headSha == `"$sha`" and .event == `"workflow_dispatch`")] | .[].databaseId" |
+            # (20-dic) y solo la que se llama «publico» (run-name de mac.yml): lanzada en el mismo segundo que la del
+            # .dmg completo, las dos eran nuevas y se tomaba la otra
+            $id = gh run list --repo $REPO_CODIGO --workflow "Instaladores Mac" --limit 5 --json databaseId,headSha,event,displayTitle `
+                --jq "[.[] | select(.headSha == `"$sha`" and .event == `"workflow_dispatch`" and (.displayTitle | endswith(`"publico`")))] | .[].databaseId" |
                 Where-Object { $_ -and ($antes -notcontains $_) } | Select-Object -Last 1
         }
         if (-not $id) { throw "No encuentro la compilacion de Mac en GitHub" }

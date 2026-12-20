@@ -5,6 +5,9 @@
 #   publico = true: la version para las actualizaciones publicas (sin musica, SFX ni fuente con licencia), la que sube
 #   PROGRAMA/herramientas/publicar_version.ps1 al repositorio trailer-automatico-releases.
 name: Instaladores Mac
+# (20-dic) el nombre dice cuál es: con las dos lanzadas en el mismo segundo, publicar_version.ps1 y
+# construir_desde_windows.ps1 tomaban la MISMA y a la publicación le faltaba su «Actualizar_».dmg
+run-name: Instaladores Mac ${{ inputs.publico && 'publico' || 'completo' }}
 on:
   workflow_dispatch:
     inputs:
