@@ -805,6 +805,19 @@ def cabina_de(hs):
     return float(np.median(s[:, :n].max(axis=1) - s[:, n:].max(axis=1)))
 
 
+def es_cabina(it):
+    """¿La toma (un item del material) es de la cabina de fotos? Las que por su hora son de los preparativos no
+    cuentan (el cuarto donde se arreglan, de paredes blancas, es lo que más se le parece: 0,033). La usan
+    armar_ref.en_cabina (plantillas) y build_trailers.Planificador (1 y 3 min del Horizontal Automático)."""
+    x = (it or {}).get("ia_tomas") or {}
+    if x.get("cabina_v") is None or it.get("momento") == "MAQUILLAJE" or not _activa(2377):
+        return False
+    try:
+        return float(x.get("cabina") or 0.0) >= CABINA_DIF
+    except (TypeError, ValueError):
+        return False
+
+
 def _poner_cabina(x, hs):
     """Deja en x (un ia_tomas) «cabina» y «cabina_v» (o los quita con la mejora apagada). False si CLIP falló."""
     if cabina_v() is None:

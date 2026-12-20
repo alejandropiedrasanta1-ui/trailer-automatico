@@ -3757,12 +3757,11 @@ def en_cabina(it):
     (ia_tomas.cabina_de, de su huella guardada), no de rebote por «maquillaje»: con las IA grandes del 17-dic la regla
     de la hora dejó de verla y AUTOMATICO 1 de la boda del 27-nov salió con 12 s de cabina. Las que por su hora son de
     los preparativos no cuentan (el cuarto donde se arreglan, de paredes blancas, es lo que más se le parece: 0,033)."""
-    x = (it or {}).get("ia_tomas") or {}
-    if x.get("cabina_v") is None or it.get("momento") == "MAQUILLAJE" or not _mejora_n(2377):
+    if not ((it or {}).get("ia_tomas") or {}).get("cabina_v"):
         return False
     try:
         import ia_tomas
-        return float(x.get("cabina") or 0.0) >= ia_tomas.CABINA_DIF
+        return ia_tomas.es_cabina(it)
     except Exception:
         return False
 

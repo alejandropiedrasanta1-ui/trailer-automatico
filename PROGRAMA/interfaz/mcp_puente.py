@@ -133,6 +133,12 @@ def _local(msg):
         return {"jsonrpc": "2.0", "id": i, "result": {}}
     if m == "tools/list":
         return {"jsonrpc": "2.0", "id": i, "result": {"tools": api_local.HERRAMIENTAS}}
+    if m != "tools/call":
+        # (20-dic, auditoría del registro: al abrir una sesión de Claude Code el programa se abría solo y se cerraba a
+        # los 11 s) los clientes preguntan al conectar por lo que este servidor no tiene (resources/list, prompts/list,
+        # resources/templates/list…); eso pasaba al programa y, cerrado, lo ABRÍA. Lo único que justifica abrirlo es
+        # llamar a una herramienta: lo demás se contesta aquí con lo mismo que diría el programa (api_local._mcp)
+        return {"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": "método no soportado: %s" % m}}
     return None
 
 

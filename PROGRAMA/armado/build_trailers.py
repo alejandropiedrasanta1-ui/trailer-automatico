@@ -1865,6 +1865,7 @@ class Planificador:
         #                                            primer uso (14-dic: las ráfagas de fotos ya pudieron leerlas)
         self.puestos_clip = []        # (30-nov) [(ruta, huella)] de cada plano puesto: lo mismo desde otra camara
         self.de_otra_version = {}     # (mejora 347) ruta -> [(a, b)] de lo que salió en otra versión corta
+        self.sin_cabina = False       # (20-dic, mejora 2377) en 1 y 3 min la cabina de fotos queda fuera (poner_sin_cabina)
         self.estorbo_duro = False     # (16-nov) en 1 y 3 min el estorbo tambien queda fuera (poner_estorbo_duro)
         self._firmas = {}
         self._mismos = {}             # (5-dic) mismo_encuadre ya resuelto por par de rutas
@@ -2032,6 +2033,13 @@ class Planificador:
                         ia_malo.add(i)
             except Exception:
                 pass
+        # (20-dic, mejora 2377) la cabina de fotos, fuera de 1 y 3 min (poner_sin_cabina); en 15/30 y la película, el video del evento, queda
+        cabina = False
+        if self.sin_cabina and not dron:
+            try:
+                cabina = bool(__import__("ia_tomas").es_cabina(v))
+            except Exception:
+                cabina = False
         punta_ini, punta_fin = set(), set()          # (8-dic tarde) el arranque / el final que la IA vio malos
         toda_mala = False                            # la IA vio la toma mala de principio a fin (4 de 6 cuadros)
         det_malo = {}                                # medio segundo -> motivo, por un cuadro malo a media toma
@@ -2099,13 +2107,14 @@ class Planificador:
                 rescatados.add(i)
             m = (desenf or q >= QUEMADO_MAX or p > p_max or t > t_max
                  or luz < OSCURA_MAX or torcida or tiron or i in ia_malo or i in sin_querer
-                 or i in punta_ini or i in punta_fin or toda_mala or i in det_malo
+                 or i in punta_ini or i in punta_fin or toda_mala or cabina or i in det_malo
                  or (dron and (foco < FOCO_DRON or p > BARRIDO_DRON)))
             if m and v.get("forzada") and i not in ia_malo:
                 m = False        # (18-nov) «Úsala de todos modos»: la persona la vio y la quiere; solo manda lo que vio la IA
             mot = ""
             if m:                # (3-dic) el motivo, para el veredicto de la toma en la pantalla de trabajo
-                mot = ("al piso o sin gente" if i in ia_malo else "mala de principio a fin" if toda_mala
+                mot = ("al piso o sin gente" if i in ia_malo else "cabina de fotos" if cabina
+                       else "mala de principio a fin" if toda_mala
                        else det_malo[i] if i in det_malo else "arranque malo" if i in punta_ini
                        else "final malo" if i in punta_fin else "ladeada" if torcida else "oscura" if luz < OSCURA_MAX
                        else "luces reventadas" if q >= QUEMADO_MAX else "movida" if p > p_max or t > t_max
@@ -2242,6 +2251,14 @@ class Planificador:
         # (5-dic) con los segundos de cada motivo («fuera: 4 s movida, 2 s acomodando la cámara»)
         return "sirve", "%.0f s buenos de %.0f (fuera: %s)" % (util, dur, ", ".join(
             "%s %s" % (_seg_corto(n * PASO_CALIDAD), m) for m, n in mot.most_common(2)))
+
+    def poner_sin_cabina(self, sin):
+        """(20-dic, mejora 2377) En 1 y 3 min (hasta SIN_CABINA_HASTA_S) la cabina de fotos queda fuera; en 15/30 y la
+        película, el video del evento, se queda. Va aparte del estorbo duro: en modo estricto ese vale para TODAS las
+        versiones (MEDIDO en seco: con él, el de 15 min perdía sus 6 tomas de la cabina). Limpia lo ya calculado."""
+        if bool(sin) != self.sin_cabina:
+            self.sin_cabina = bool(sin)
+            self._vistas, self._pref = {}, {}
 
     def poner_estorbo_duro(self, duro):
         """(16-nov) En las versiones cortas (1 y 3 min) solo entra lo limpio: el estorbo (gente borrosa pegada al
@@ -5910,6 +5927,7 @@ PESO_ESTORBO = 0.12         # cuanto vale un tramo con estorbo frente a uno limp
 #                               9 veces en un minuto el hombro borroso con huipil: ahora queda bajo UMBRAL_PLANO y el
 #                               armado prefiere repetir una toma buena o rellenar, como pide la regla del montaje)
 ESTRICTO = os.environ.get("TRAILER_ESTRICTO", "1") != "0"     # (18-nov) reglas estrictas: nada dudoso aunque falte material
+SIN_CABINA_HASTA_S = 180      # (20-dic, mejora 2377) hasta qué duración la cabina de fotos queda fuera del video
 ESTORBO_DURO_HASTA_S = int(os.environ.get("TRAILER_ESTORBO_DURO_S", 99999 if ESTRICTO else 180))    # (16-nov) en las versiones de hasta 3 min el estorbo queda fuera del todo (solo lo limpio)
 
 
@@ -13996,6 +14014,7 @@ def main():
             total_f = int(ver["seg"] * fps)
             golpes = []
             plan.poner_estorbo_duro(ver["seg"] <= ESTORBO_DURO_HASTA_S)
+            plan.poner_sin_cabina(ver["seg"] <= SIN_CABINA_HASTA_S)
             # (1.9.28, MEDIDO en la boda 14-nov: armando 1, 15 y 30 min juntos, el de 30 repetia 119 planos; solo, 25) las
             # fotos ya usadas no pasan de una version a otra: cada version elige de TODO el material
             plan.fotos_usadas = set()

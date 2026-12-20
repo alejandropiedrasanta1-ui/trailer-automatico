@@ -5177,7 +5177,38 @@ def _miradas_aparte(cache, lista, log):
     return hilo
 
 
-def _soltar_gemma_si_llena(cache, lista, log, fotos_f=(), videos_a=()):
+def _tomas_tras_gemma(cache, lista, a_la_vez):
+    """(20-dic, mejora 2378) ¿La IA de las tomas espera a que Gemma termine? Solo si las dos no caben a la vez en la
+    tarjeta (menos de TARJETA_DETALLE_GB), la IA grande va a mirar algo (primera vista o cuadro a cuadro: lo mismo que
+    decide `_ver_con_ia`) y hay tomas por mirar. Con todo ya analizado, modo liviano o tarjeta grande: como antes."""
+    if a_la_vez:
+        return False
+    try:
+        import mejoras
+        import vision_ia
+        if not mejoras.activa(2378) or vision_ia.modo_vista() == "ligera" or not vision_ia.memoria_video():
+            return False
+        import ia_tomas
+        if not ia_tomas.disponible() or not any(
+                _clave(r) in cache and ia_tomas.falta(cache[_clave(r)]) for _t, r in lista):
+            return False
+        pocas_fotos = sum(1 for t, _ in lista if t == "foto") <= MAX_FOTOS_IA
+        for t, r in lista:
+            d = cache.get(_clave(r))
+            if not d or d.get("error"):
+                continue
+            ia = d.get("ia") or {}
+            if ia.get("v", 0) < vision_ia.VERSION and (t != "foto" or pocas_fotos):
+                return True
+            if (t != "foto" or pocas_fotos) and (t == "foto" or d.get("dur", 0) >= vision_ia.INSTANTES_DESDE_S) \
+                    and ia.get("instantes_v", 0) < vision_ia.INSTANTES_V:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _soltar_gemma_si_llena(cache, lista, log, fotos_f=(), videos_a=(), tomas=False):
     """(4-dic, MEDIDO en la RTX 5070 Ti de 16 GB: Florence-2 se cargaba con Gemma aún en la tarjeta —hasta 15,8 de 16,3
     GB; con 8 preguntas juntas Gemma reserva 1,2 GB más—) Antes de Florence-2 y X-CLIP en una tarjeta chica, Gemma
     se suelta si la memoria de video va llena y ya no hay cuadros que repasar con ella (las personas ya están guardadas).
@@ -5196,7 +5227,7 @@ def _soltar_gemma_si_llena(cache, lista, log, fotos_f=(), videos_a=()):
             import florence
             import acciones
             import ia_tomas
-            if (florence.disponible() and any(florence.falta(d) for d, _r in fotos_f)) or \
+            if tomas or (florence.disponible() and any(florence.falta(d) for d, _r in fotos_f)) or \
                     (acciones.disponible() and any(acciones.falta(d) for d, _r in videos_a)):
                 falta = ia_tomas.vram_detalle_gb()
         except Exception:
@@ -6252,7 +6283,13 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         pass
     ver_caras = _caras(cache, lista, log)       # (18-nov) las personas, con la IA propia, a la vez que lo demas
     oir = _oir(cache, lista, log)               # (1.5.9) el oido (CPU) escucha mientras la IA local (GPU) mira
-    ver_tomas = _ia_tomas(cache, lista, log)    # (30-nov) belleza, momentos clave y emocion (CLIP + HSEmotion)
+    a_la_vez = _detalle_a_la_vez()
+    # (20-dic, mejora 2378; MEDIDO en el registro del análisis desde cero del 18-dic, RTX 5070 Ti de 16 GB: mientras la IA
+    # de las tomas corría a la vez que Gemma —21:45 a 21:53— la revisión cuadro a cuadro bajó de ~120 a ~15 cuadros por
+    # minuto y la ventana se trabó 43 veces; al terminar ella, ni un trabón y otra vez ~120) en una tarjeta donde no caben
+    # las dos, la IA de las tomas mira DESPUÉS de Gemma, justo antes del detalle (el mismo motor de CLIP)
+    tomas_despues = _tomas_tras_gemma(cache, lista, a_la_vez)
+    ver_tomas = None if tomas_despues else _ia_tomas(cache, lista, log)   # (30-nov) belleza, momentos clave y emocion
     # (2-dic, la persona: «no sé qué está haciendo ni tiene animación de análisis… incoherencia con los tiempos»; VISTO:
     # Florence-2 131 s + Qwen3 171 s + X-CLIP sin decir nada hasta terminar, la pantalla en «Analizar · Revisando»,
     # «este paso: menos de 1 min» y el armado callado 3 min) estas IAs avisan al empezar cuántos archivos van a mirar y
@@ -6272,7 +6309,6 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
             detalle.empezar(n_f + n_t + n_a)
         except Exception:
             pass
-    a_la_vez = _detalle_a_la_vez()
     ver_detalle = None
     if a_la_vez:                                # (4-dic) tarjeta grande: Florence-2 y X-CLIP a la vez que Gemma
         empezar_detalle()
@@ -6298,7 +6334,13 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
         ver_tomas.join()
     if not a_la_vez:                            # tarjeta chica: después de Gemma, como antes
         if ver_caras is None or (not ver_caras["hilo"].is_alive() and ver_caras.get("guardadas")):
-            _soltar_gemma_si_llena(cache, lista, log, fotos_f, videos_a)      # (con las personas ya guardadas)
+            _soltar_gemma_si_llena(cache, lista, log, fotos_f, videos_a, tomas_despues)   # (personas ya guardadas)
+        if tomas_despues:                       # (mejora 2378) ya sin Gemma trabajando en la tarjeta
+            rutas.revisar_parada()
+            ver_tomas = _ia_tomas(cache, lista, log)
+            if ver_tomas:
+                log("La IA de las tomas mira ahora (a la vez que la IA grande no caben en esta tarjeta)...")
+                ver_tomas.join()
         empezar_detalle()
         ver_detalle = _detalle_aparte(fotos_f, videos_a, log, detalle)
     if ver_detalle:

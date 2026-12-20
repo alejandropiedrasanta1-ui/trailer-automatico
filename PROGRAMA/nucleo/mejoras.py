@@ -912,6 +912,11 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2378, "La IA de las tomas mira después de la IA grande si no caben juntas", True,
+          "(20-dic, auditoría del registro del 18-dic, tarjeta de 16 GB: con las dos a la vez la revisión cuadro a "
+          "cuadro iba 8 veces más lenta y la ventana se trabó 43 veces en 8 min) con una tarjeta de menos de 20 GB y "
+          "la IA grande con algo que mirar, la IA de las tomas (belleza, momentos, emoción) espera a que termine. "
+          "Apagada, como antes: las dos a la vez")
 registrar(2377, "La cabina de fotos, vista directo por la IA", True,
           "(20-dic, auditoría de los videos de la boda 27-nov: 3 planos de la cabina en AUTOMATICO 1 y 2 en la PLANTILLA "
           "5) cada toma lleva cuánto parece la cabina de fotos (paredes blancas inflables, gente posando con sombreros) "
