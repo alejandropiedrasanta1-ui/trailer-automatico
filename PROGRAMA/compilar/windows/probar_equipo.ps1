@@ -89,7 +89,12 @@ $g = Start-Process $exe -PassThru
 $g.WaitForExit(240000) | Out-Null
 Start-Sleep 6
 Foto "2_despues_del_instalador_con_ventana"
-if ($g.HasExited) { Ok ("el instalador con ventana se cerro solo ({0:N0} s)" -f ((Get-Date) - $t0).TotalSeconds) } else { Falla "el instalador con ventana no se cerro"; Stop-Process -Id $g.Id -Force }
+# (20-dic) el motivo: el instalador lo deja en %TEMP%\trailer_instalador.log (antes solo estaba en «Ver detalles»: en la
+# 1.9.131 fallo en los 3 Windows y hubo que deducirlo de la captura y del registro del programa)
+$ilog = Join-Path ([IO.Path]::GetTempPath()) "trailer_instalador.log"
+Copy-Item $ilog "$SAL\instalador.log" -ErrorAction SilentlyContinue
+$motivo = (Get-Content $ilog -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match 'NO SE PUDO|ERROR' } | Select-Object -Last 1)
+if ($g.HasExited) { Ok ("el instalador con ventana se cerro solo ({0:N0} s)" -f ((Get-Date) - $t0).TotalSeconds) } else { Falla ("el instalador con ventana no se cerro" + $(if ($motivo) { ": $motivo" } else { "" })); Stop-Process -Id $g.Id -Force }
 $abierto = Get-Process TrailerAutomatico -ErrorAction SilentlyContinue
 if ($abierto) { Ok "el programa se abrio solo al terminar" } else { Falla "el programa no se abrio al terminar" }
 Get-Process TrailerAutomatico -ErrorAction SilentlyContinue | Stop-Process -Force

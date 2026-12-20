@@ -38,7 +38,7 @@ PISTA = "INTRO FOTOS"
 PISTA_SFX = "INTRO SFX"
 SFX_COLA_S = 2.6                       # lo que suena el SFX después del impacto (con 40 cuadros = lo que dura la rampa)
 DESTELLO_F = 12                        # cuadros del destello blanco con que entra el video
-VERSION = 5                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA; 4: 18-dic, giro/tira/polaroids/vuelo; 5: las 11 en vertical)
+VERSION = 6                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA; 4: 18-dic, giro/tira/polaroids/vuelo; 5: las 11 en vertical; 6: 20-dic, abanico y vuelo sobre el título)
 AY_VERTICAL = 0.34                     # (mejora 2320) dónde se recorta una foto vertical en un cuadro apaisado (0 arriba)
 
 ESTILOS = {
@@ -854,8 +854,11 @@ def _giro(L, fotos):
 def _abanico(L, fotos):
     cv2, np = L.cv2, L.np
     hb, N = 8.0, 80
-    PASO_A, PX, PY, R = 10.5, 960.0, 1770.0, 1190.0
-    tam, fondo_tam = (400, 600), (480, 270)
+    # (20-dic, VISTO en la hoja: el abanico iba bajo —PY 1770, cartas de 400x600—, las cartas de los lados salían
+    # cortadas por abajo, el título caía ENCIMA de las fotos y el tercio de arriba quedaba vacío) el arco sube y las
+    # cartas bajan un 10 %: caben enteras y su borde de abajo (arco de radio R - 282) queda sobre el título (705)
+    PASO_A, PX, PY, R = 10.5, 960.0, 1535.0, 1190.0
+    tam, fondo_tam = (360, 540), (480, 270)
     if W < H:                                        # (18-dic) en 9:16: el arco más cerrado, en medio y encima del título
         PASO_A, PX, PY, R = 8.5, 540.0, 1400.0, 600.0
         tam, fondo_tam = (420, 630), (270, 480)
@@ -920,10 +923,14 @@ def _bokeh(L):
 def _vuelo(L, fotos):
     paso, N, F = 10.0, 80, 1.0          # (18-dic) F 0,9 → 1,0: cada foto llega un 11 % más grande (casi la mitad del ancho)
     cards = [L.tarjeta(L.cubrir(f, 900, 600, ay=0.35), borde=8) for f in fotos]
-    offs = [(-470, -150), (470, 150), (-420, 190), (450, -170), (-480, 40), (430, -120), (-260, -60), (0, 0)]
-    if W < H:                                        # (18-dic) en 9:16: tarjetas verticales que llegan de arriba y abajo
+    offs = [(-470, -110), (470, 150), (-420, 190), (450, -120), (-480, 40), (430, -90), (-260, -60), (0, 0)]
+    # (20-dic, VISTO en la hoja: la última foto se quedaba en el centro y su borde de abajo cruzaba el título mientras
+    # se leía) el punto hacia el que vuelan sube: la última queda ENTERA sobre el título hasta que este se va
+    cy = H / 2 - 170
+    if W < H:                                       # (18-dic) en 9:16: tarjetas verticales que llegan de arriba y abajo
         cards = [L.tarjeta(L.cubrir(f, 640, 860, ay=0.35), borde=8) for f in fotos]
-        offs = [(-170, -380), (170, 330), (190, -300), (-170, 360), (40, -420), (-140, 300), (-60, -200), (0, -40)]
+        offs = [(-170, -380), (170, 330), (190, -300), (-170, 360), (40, -420), (-140, 300), (-60, -200), (0, 0)]
+        cy = H / 2 - 130
     fondo = _bokeh(L)
 
     def camara(f):
@@ -945,7 +952,7 @@ def _vuelo(L, fotos):
             if a <= 0.01:
                 continue
             ox, oy = offs[k]
-            L.capa(img, cards[k], W / 2 + ox * s, H / 2 + oy * s, s, (3 if k % 2 else -3) * (1 - min(1.0, s)), a,
+            L.capa(img, cards[k], W / 2 + ox * s, cy + oy * s, s, (3 if k % 2 else -3) * (1 - min(1.0, s)), a,
                    luz=0.30 + 0.70 * eio((s - 0.2) / 0.7))
         return img + 0.55 * c01((f - 7 * paso) / paso) ** 4
 

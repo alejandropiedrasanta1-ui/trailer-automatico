@@ -116,8 +116,14 @@ static class Instalador
         }
         if (desinstalar && Path.GetFileName(Assembly.GetExecutingAssembly().Location).ToLowerInvariant() == "desinstalar.exe")
             Destino = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        if (!Vista)
+            Anotar("=== " + (desinstalar ? "Desinstalar" : "Instalar") + " " + VERSION + (silencioso ? " en silencio" : " con ventana") + " en " + Destino);
         if (silencioso)
-            return (desinstalar ? Desinstalar(null) : Instalar(null)) == null ? 0 : 1;
+        {
+            string r = desinstalar ? Desinstalar(null) : Instalar(null);
+            Anotar(r == null ? "Terminado bien." : "NO SE PUDO: " + r);
+            return r == null ? 0 : 1;
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new Ventana(desinstalar));
@@ -142,7 +148,22 @@ static class Instalador
     }
 
     static void P(IVista v, int i, EstadoPaso e, int pr) { if (v != null) v.PasoCambiado(i, e, pr); }
-    static void L(IVista v, string t) { if (v != null) v.Log(t); }
+    static void L(IVista v, string t) { Anotar(t); if (v != null) v.Log(t); }
+
+    /// <summary>(20-dic, VISTO: en silencio el instalador salía con 1 sin decir por qué, y con ventana el motivo solo
+    /// estaba en «Ver detalles») cada instalación deja su recorrido y su motivo en %TEMP%\trailer_instalador.log
+    /// (se empieza de nuevo al pasar de 200 KB). Nunca hace fallar la instalación.</summary>
+    public static readonly string ARCHIVO_LOG = Path.Combine(Path.GetTempPath(), "trailer_instalador.log");
+    public static void Anotar(string t)
+    {
+        if (Vista) return;
+        try
+        {
+            if (File.Exists(ARCHIVO_LOG) && new FileInfo(ARCHIVO_LOG).Length > 200 * 1024) File.Delete(ARCHIVO_LOG);
+            File.AppendAllText(ARCHIVO_LOG, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + t + "\r\n", System.Text.Encoding.UTF8);
+        }
+        catch { }
+    }
 
     // ------------------------------------------------------------------ el zip pegado al final
     static long[] Carga(string exe)
@@ -279,7 +300,10 @@ static class Instalador
                 foreach (System.Management.ManagementObject o in s.Get())
                 {
                     string linea = o["CommandLine"] as string;
-                    if (linea != null && linea.IndexOf("--trabajo", StringComparison.OrdinalIgnoreCase) >= 0)
+                    // (20-dic) «--preparacion» (trabajo_aparte.PREPARACIONES: AUTOMATICO 1-3 al abrir, el plan
+                    // adelantado...) no es un armado: se corta con el programa y se rehace la próxima vez
+                    if (linea != null && linea.IndexOf("--trabajo", StringComparison.OrdinalIgnoreCase) >= 0
+                        && linea.IndexOf("--preparacion", StringComparison.OrdinalIgnoreCase) < 0)
                         return true;
                 }
             }
@@ -971,6 +995,7 @@ class Ventana : Form, IVista
         trabajando = false;
         terminado = true;
         error = res != null;
+        Instalador.Anotar(error ? "NO SE PUDO: " + res : "Terminado bien.");
         bool avisos = false;
         foreach (Paso p in pasos) if (p.Estado == EstadoPaso.Aviso) avisos = true;
         banner.Estado = error ? 3 : 2;

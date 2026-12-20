@@ -39,7 +39,13 @@ FUNCIONES = ("armar_todo", "renderizar_editado", "analizar_aparte", "preparar_pl
              "automaticas_preparar")                      # (17-dic, mejora 2346) AUTOMATICO 1-3 al abrir
 DE_FONDO = ("analizar_aparte", "plantillas_al_dia", "plan_ventana", "plan_adelantado",   # por debajo de lo normal
             "automaticas_preparar")
-ESPERA_CONECTAR_S = 90.0                             # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
+# (20-dic, VISTO en «Pruebas en varios equipos» de la 1.9.131: «el instalador con ventana no se cerró» en los 3 Windows)
+# lo que el programa hace SOLO al abrir o al tener el material (nadie lo pidió y cortarlo no pierde nada: se rehace la
+# próxima vez) lleva «--preparacion» en su línea: el instalador (Instalador.cs, ArmadoCorriendo) contaba todo «--trabajo»
+# como un armado y se negaba a instalar («Hay un armado corriendo») mientras se preparaban AUTOMATICO 1-3 al abrir
+PREPARACIONES = ("plantillas_al_dia", "plan_ventana", "plan_adelantado", "automaticas_preparar")
+MARCA_PREPARACION = "--preparacion"
+ESPERA_CONECTAR_S = 90.0                           # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
 # (2-dic) el hijo manda ("latido",) cada LATIDO_S desde un hilo suyo: si una llamada a DaVinci se queda sin volver,
 # tiene el candado de Python y el latido se calla. La ventana (trailer_xv._revisar_senal) lo corta y sigue donde iba
 LATIDO_S = 15.0
@@ -114,7 +120,7 @@ class Padre:
         except Exception as ex:
             return "las opciones no se pueden pasar al proceso del armado (%s)" % ex
         direccion, clave = _direccion(), secrets.token_hex(16)
-        cmd = self._cmd(direccion)
+        cmd = self._cmd(direccion, nombre)
         import apagar
         env = dict(os.environ, TRAILER_TRABAJO_CLAVE=clave, TRAILER_DATOS=rutas.DATOS, PYTHONIOENCODING="utf-8",
                    TRAILER_DUENO=str(apagar.dueno()))     # lo que arranque el armado se va con la ventana
@@ -140,10 +146,11 @@ class Padre:
         return None
 
     @staticmethod
-    def _cmd(direccion):
+    def _cmd(direccion, nombre=None):
+        marca = [MARCA_PREPARACION] if nombre in PREPARACIONES else []      # va DESPUÉS de la dirección (hijo la lee ahí)
         if getattr(sys, "frozen", False):
-            return [sys.executable, "--trabajo", direccion]
-        return [sys.executable, os.path.join(rutas.PROGRAMA, "interfaz", "trailer_xv.py"), "--trabajo", direccion]
+            return [sys.executable, "--trabajo", direccion] + marca
+        return [sys.executable, os.path.join(rutas.PROGRAMA, "interfaz", "trailer_xv.py"), "--trabajo", direccion] + marca
 
     def recibir(self, espera=0.25):
         """Un mensaje del hijo, None si no llegó nada en `espera`, o ("cerrado", código) si el hijo ya no está."""
