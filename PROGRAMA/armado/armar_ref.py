@@ -274,6 +274,13 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                 "ceremonia o fiesta, como en la cabina de fotos): %s." % (
                     info.get("nombre") or "", len(fuera_i), "" if len(fuera_i) == 1 else "s",
                     "" if len(fuera_i) == 1 else "n", ", ".join((i.get("nombre") or "")[:26] for i in fuera_i[:6])))
+    else:                                            # (20-dic, mejora 2377) la cabina de fotos, fuera de TODA plantilla
+        fuera_i = [i for i in items if en_cabina(i)]
+        if fuera_i and len(fuera_i) < len(items):
+            items = [i for i in items if not en_cabina(i)]
+            log("Plantilla «%s»: %d toma%s de la cabina de fotos, fuera: %s." % (
+                info.get("nombre") or "", len(fuera_i), "" if len(fuera_i) == 1 else "s",
+                ", ".join((i.get("nombre") or "")[:26] for i in fuera_i[:6])))
     plan = g["Planificador"](items, fps)
     plan.vids = [v for v in plan.vids if not v.get("ladeada")]     # (26-nov) las acostadas solo se enderezan en el video 16:9
     if info.get("solo") == "dron":                   # (mejora 2350) el VIDEO DRON: lo mejor del dron, al golpe (video_dron)
@@ -3745,11 +3752,26 @@ def incoherente(it):
 MAQUILLAJE_TARDE_S = 900.0             # (8-dic) preparativos 15 min después de empezar la ceremonia: no cuadran
 
 
+def en_cabina(it):
+    """(20-dic, auditoría; mejora 2377) ¿La toma es de la cabina de fotos? Lo dice la IA de las tomas mirando lo que ES
+    (ia_tomas.cabina_de, de su huella guardada), no de rebote por «maquillaje»: con las IA grandes del 17-dic la regla
+    de la hora dejó de verla y AUTOMATICO 1 de la boda del 27-nov salió con 12 s de cabina. Las que por su hora son de
+    los preparativos no cuentan (el cuarto donde se arreglan, de paredes blancas, es lo que más se le parece: 0,033)."""
+    x = (it or {}).get("ia_tomas") or {}
+    if x.get("cabina_v") is None or it.get("momento") == "MAQUILLAJE" or not _mejora_n(2377):
+        return False
+    try:
+        import ia_tomas
+        return float(x.get("cabina") or 0.0) >= ia_tomas.CABINA_DIF
+    except Exception:
+        return False
+
+
 def incoherentes(items):
     """Las rutas de las tomas que no cuadran con su hora (incoherente) y, por el CONTEXTO, la que queda en medio de
     dos de ellas de su misma cámara a menos de ESCENA_S de cada una (VISTO en la boda del 27-nov: la V026, una pareja de
     invitados en la cabina, entre la V025 y la V027 del mismo minuto; la IA la vio «pareja sonriendo»)."""
-    malas = {i.get("ruta") for i in items if i.get("ruta") and incoherente(i)}
+    malas = {i.get("ruta") for i in items if i.get("ruta") and (incoherente(i) or en_cabina(i))}
     # (8-dic, VISTO en la PLANTILLA 4 de la boda del 27-dic: la H116 —la cabina, «ayuda con el peinado»— salía en 2:28
     # porque la IA ya le había cambiado el momento a MAQUILLAJE y incoherente solo mira las de ceremonia o fiesta) por
     # la HORA: lo que la IA ve de preparativos grabado más de MAQUILLAJE_TARDE_S después de que empezó la ceremonia

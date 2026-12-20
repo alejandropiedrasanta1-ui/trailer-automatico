@@ -449,6 +449,8 @@ def _pendiente(d):
         out.add("clave")
     if _cosas_pendientes(x):
         out.add("lazo")                                  # (mejoras 1430 y 1427: lazo y anillos solo donde se ven)
+    if x.get("cabina_v") != cabina_v():
+        out.add("cabina")                                # (mejora 2377: la cabina de fotos, con la huella guardada)
     # (17-dic, auditoría) lo que salió de SigLIP 2 grande con su mejora ya APAGADA vuelve a CLIP (con la huella de CLIP)
     if x.get("clave_sig") and not _activa(2359):
         out.add("clave_clip")
@@ -755,6 +757,65 @@ def gente_de(hs):
         return None
     pr = _suave(hs @ t.T)
     return pr[:, :len(GENTE_SI)].sum(axis=1)
+
+
+# (20-dic, auditoría de lo entregado; mejora 2377) LA CABINA DE FOTOS, VISTA DIRECTO. VISTO en los videos de la boda del
+# 27-nov armados el 19-dic: AUTOMATICO 1 con 3 planos de la cabina (0:33-0:45, 12 s de 62) y la PLANTILLA 5 con 2
+# (2:13 y 2:17). La regla de antes (armar_ref.incoherente) la sacaba de rebote —la IA veía «maquillaje» por el fondo
+# blanco— y dejó de verla con las IA grandes del 17-dic (SigLIP 2 dice FIESTA 0,90-0,99 y las acciones «posan»).
+# Ahora se mide lo que ES: por cuadro, la mejor frase de cabina menos la mejor de fiesta, y la MEDIANA de la toma.
+# MEDIDO con las huellas guardadas (187 archivos de esa boda, mirados uno a uno en una hoja): las 10 tomas de la cabina
+# dan 0,054-0,132 (V025-V028, H116-H119 y las desenfocadas H061 y H120) y la siguiente, el cuarto donde maquillan a la
+# novia (cortinas blancas), 0,033; todo lo demás <= 0,023. Corte 0,045. Sale de la huella de CLIP ya guardada (segundos,
+# sin volver a mirar nada: _refestejada). Quién la usa: armar_ref.en_cabina (fuera de todas las plantillas).
+CABINA_SI = ("a photo of people posing with funny hats and sunglasses inside a white inflatable photo booth",
+             "a photo of party guests posing for the camera inside a photo booth with props",
+             "a photo of people inside a white inflatable cube tent with quilted walls")
+CABINA_NO = ("a photo of guests dancing at a wedding party",
+             "a photo of a bride and groom at their wedding reception",
+             "a photo of people at a wedding party at night")
+CABINA_DIF = 0.045
+CABINA_V = 1
+
+
+def cabina_v():
+    return CABINA_V if _activa(2377) else None
+
+
+def _textos_cabina():
+    if _m.get("cabina") is None:
+        r = _pedir({"textos": list(CABINA_SI) + list(CABINA_NO)})
+        if not r:
+            return None
+        _m["cabina"] = _vectores(r["emb"])
+    return _m["cabina"]
+
+
+def cabina_de(hs):
+    """Cuánto es la toma de la cabina de fotos (>= CABINA_DIF: lo es): la mediana, cuadro a cuadro, de la mejor frase
+    de cabina menos la mejor de fiesta. hs: sus huellas de CLIP. None si CLIP falló."""
+    import numpy as np
+    if hs is None or not len(hs):
+        return None
+    t = _textos_cabina()
+    if t is None:
+        return None
+    s = np.asarray(hs, dtype=np.float32) @ t.T
+    n = len(CABINA_SI)
+    return float(np.median(s[:, :n].max(axis=1) - s[:, n:].max(axis=1)))
+
+
+def _poner_cabina(x, hs):
+    """Deja en x (un ia_tomas) «cabina» y «cabina_v» (o los quita con la mejora apagada). False si CLIP falló."""
+    if cabina_v() is None:
+        x.pop("cabina", None)
+        x.pop("cabina_v", None)
+        return True
+    c = cabina_de(hs)
+    if c is None:
+        return False
+    x.update(cabina=round(c, 3), cabina_v=cabina_v())
+    return True
 
 
 def _textos():
@@ -1321,6 +1382,7 @@ def mirar(d, clip=True, emo=True, pre=None):
             if g is not None:
                 res["gente"] = [round(float(x), 3) for x in g]
                 res["gente_v"] = gente_v()
+            _poner_cabina(res, hs)               # (mejora 2377)
             fsig = sg_todo is not None and _activa(2361)
             f = festejada_de(hs, det, sg_todo if fsig else None)
             if f is None and fsig:
@@ -1701,6 +1763,8 @@ def _refestejada(tomas, log=print):
             if g is None:
                 break
             x.update(gente=[round(float(v), 3) for v in g], gente_v=gente_v())
+        if "cabina" in que and not _poner_cabina(x, hs):
+            break
         clip_entera = "clave_clip" in que or (x.get("clave_sig") and sg is None and "clave" in que)
         if clip_entera:
             # (17-dic, auditoría) sin SigLIP (mejora 2359 apagada o sin su huella) los momentos se rehacen ENTEROS con CLIP
@@ -1735,6 +1799,7 @@ def _refestejada(tomas, log=print):
             "%s en %d" % ({"festejada": "dónde salen los novios / la festejada", "gente": "la gente",
                            "clave": "los momentos clave con lo que vio la IA grande",
                            "lazo": "el lazo y los anillos solo donde se ven",
+                           "cabina": "la cabina de fotos",
                            "emo": "la emoción sin gente", "clave_clip": "los momentos clave otra vez con CLIP",
                            "mom_clip": "el momento del día otra vez con CLIP"}.get(k, k), v)
             for k, v in sorted(cuenta.items())))

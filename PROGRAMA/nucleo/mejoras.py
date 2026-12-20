@@ -912,6 +912,11 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2377, "La cabina de fotos, vista directo por la IA", True,
+          "(20-dic, auditoría de los videos de la boda 27-nov: 3 planos de la cabina en AUTOMATICO 1 y 2 en la PLANTILLA "
+          "5) cada toma lleva cuánto parece la cabina de fotos (paredes blancas inflables, gente posando con sombreros) "
+          "contra la fiesta, sacado de su huella guardada, sin volver a mirar; las que lo son no entran a NINGUNA "
+          "plantilla. Apagada, como antes: solo las automáticas y solo si la IA las veía «maquillaje» o preparativos")
 registrar(2375, "El vertical de 1 min solo si lo eliges", True,
           "(18-dic, la persona: «no lo activé y no tuvo que salir ninguno») con el de 1 min horizontal ya no sale solo "
           "su VERTICAL 1 min: salen solo los verticales que elijas en «Vertical». Apagada, como desde el 7-dic: el de "

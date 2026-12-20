@@ -45,6 +45,28 @@ DE_FONDO = ("analizar_aparte", "plantillas_al_dia", "plan_ventana", "plan_adelan
 # como un armado y se negaba a instalar («Hay un armado corriendo») mientras se preparaban AUTOMATICO 1-3 al abrir
 PREPARACIONES = ("plantillas_al_dia", "plan_ventana", "plan_adelantado", "automaticas_preparar")
 MARCA_PREPARACION = "--preparacion"
+
+# (20-dic, auditoría del registro) El 19-dic a las 04:20:41, en pleno render de 8 videos: «el proceso del armado se cerró
+# de golpe (código 1073807364; lo más probable, DaVinci se cerró en medio de una llamada)». El registro de Windows dice
+# otra cosa: a las 04:20:40 shutdown.exe apagó la PC (un apagado programado). 1073807364 = 0x40010004
+# (DBG_TERMINATE_PROCESS) es el código con que Windows cierra los procesos al apagar, reiniciar o cerrar la sesión.
+APAGADO_WINDOWS = (0x40010004,)
+
+
+def motivo_cierre(codigo, que="armado"):
+    """Por qué se cerró el proceso aparte, dicho como es: Windows apagándose no es DaVinci cayéndose."""
+    try:
+        n = int(codigo) & 0xFFFFFFFF
+    except (TypeError, ValueError):
+        n = None
+    if n in APAGADO_WINDOWS:
+        return ("Windows se apagó, se reinició o cerró la sesión a mitad del %s (código %s): no fue un fallo del "
+                "programa ni de DaVinci. %s" % (que, codigo, "Al abrir el programa se ofrece continuar donde quedó."
+                                                if que == "armado" else "Lo ya analizado quedó guardado."))
+    if que == "armado":
+        return ("el proceso del armado se cerró de golpe (código %s; lo más probable, DaVinci se cerró en medio de "
+                "una llamada)" % (codigo,))
+    return "el proceso del %s se cerró de golpe (código %s)" % (que, codigo)
 ESPERA_CONECTAR_S = 90.0                           # el hijo carga numpy, motor... (en un disco lento, la 1a vez)
 # (2-dic) el hijo manda ("latido",) cada LATIDO_S desde un hilo suyo: si una llamada a DaVinci se queda sin volver,
 # tiene el candado de Python y el latido se calla. La ventana (trailer_xv._revisar_senal) lo corta y sigue donde iba
@@ -249,7 +271,7 @@ def correr_y_esperar(nombre, op, log, avance=None, seguir=None):
             elif que == "cerrado":
                 if rutas.PARAR.is_set() or padre._parado:
                     raise rutas.Detenido()
-                raise RuntimeError("el proceso del análisis se cerró de golpe (código %s)" % (m[1],))
+                raise RuntimeError(motivo_cierre(m[1], "análisis"))
     finally:
         padre.cerrar()
         padre.esperar_salida()                       # (7-dic) que cierre solo: sus IA y su «fin normal»

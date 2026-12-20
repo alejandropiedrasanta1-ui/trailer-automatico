@@ -954,8 +954,8 @@ def app():
                             self.linea.emit("Cancelado por la persona.")
                             self.fallo.emit(CANCELADO)
                         else:
-                            texto = ("el proceso del armado se cerró de golpe (código %s; lo más probable, DaVinci "
-                                     "se cerró en medio de una llamada)" % (m[1],))
+                            import trabajo_aparte
+                            texto = trabajo_aparte.motivo_cierre(m[1])      # (20-dic) Windows apagándose no es DaVinci
                             registro.error("Armado: %s" % texto)
                             self.linea.emit("No se pudo terminar: %s" % texto)
                             self.fallo.emit(texto)
