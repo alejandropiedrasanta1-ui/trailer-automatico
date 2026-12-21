@@ -6537,6 +6537,12 @@ def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None, fi
         if not ts:
             continue
         usados = evitar.get(v["ruta"]) or []
+        # (21-dic, mejora 2510; VISTO con storyboard en el 30 min de la boda 19-dic: los 4 planos «MALOS» de la nota
+        # eran del cierre tierno —037 y 032 con «sin_cabeza» en su tramo—) gana un tramo sin instantes malos de la IA
+        # (como _sin_malos_fiesta); uno con malos solo si la fiesta no tiene otro
+        malos = ([float(x[0]) for x in ((v.get("ia") or {}).get("instantes") or [])
+                  if len(x) > 2 and plan.malo_ia(v, x, v.get("tipo") == "dron")]
+                 if _mejora(2510) and hasattr(plan, "malo_ia") else [])
         for a, b in plan.libres(v, ["FIESTA"]):
             # junto a cada instante pedido; si pisa lo ya usado, justo después de lo usado (o antes)
             xs = [max(a, min(t - l / 2.0, b - l)) for t in ts]
@@ -6553,8 +6559,9 @@ def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None, fi
                     continue
                 if cierre:
                     sc *= plan.bonito(v, x, l)
-                if mejor is None or sc > mejor[0]:
-                    mejor = (sc, v, x)
+                limpio = not any(x - 0.5 <= t <= x + l + 0.5 for t in malos)
+                if mejor is None or (limpio, sc) > (mejor[3], mejor[0]):
+                    mejor = (sc, v, x, limpio)
     return plan._pieza(mejor[1], mejor[2], dur_f) if mejor else None
 
 
@@ -6974,6 +6981,12 @@ def _fiesta_crece(plan, p, mas_f, fps, nuevas):
     return True
 
 
+def _toca_malo(plan, v, a, largo, margen=0.5):
+    """(mejora 2510) Si el trozo [a, a + largo] de v toca un instante malo de la IA (con el margen de nota_plan._malo)."""
+    return any(a - margen <= float(x[0]) <= a + largo + margen for x in ((v.get("ia") or {}).get("instantes") or [])
+               if len(x) > 2 and plan.malo_ia(v, x, v.get("tipo") == "dron"))
+
+
 def _sin_malos_fiesta(plan, v, a, b, largo, paso=0.5, margen=0.5):
     """(12-dic, la persona: «que los videos sean mejor armados»; MEDIDO con nota_plan en la boda 27-nov: 4 de los 5
     planos del 30 min con cuadros que la IA marcó malos —sin cabeza, al piso, de cabeza— eran trozos de la fiesta al
@@ -7275,6 +7288,18 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
                     continue
             v, a, b = fuentes_v[i]
             a = _sin_malos_fiesta(plan, v, a, b, l)
+            if _mejora(2510) and _toca_malo(plan, v, a, l):
+                # (21-dic, mejora 2510; VISTO con storyboard en el 30 min de la boda 19-dic: la 037 en 3 planos del
+                # pachangón con «sin_cabeza» —su toma no tenía trozo limpio y se quedaba igual—) otra toma de la
+                # ventana con un trozo limpio de ese largo (sin las tapadas: ni ida y vuelta ni de más)
+                for i2 in orden_f:
+                    v2, a2, b2 = fuentes_v[i2]
+                    if i2 == i or b2 - a2 < l or v2["ruta"] in tapadas:
+                        continue
+                    x2 = _sin_malos_fiesta(plan, v2, a2, b2, l)
+                    if not _toca_malo(plan, v2, x2, l):
+                        i, v, a, b = i2, v2, x2, b2
+                        break
             q = plan._pieza(v, a, d, marcar=False)
             q["fiesta_ritmo"] = True
             nuevas.append(q)
@@ -8660,6 +8685,71 @@ def misma_toma_separada(zonas):
     if _mejora(2508):
         n += _separar_lejos(zonas, normal, relleno)
     return n
+
+
+CLAVE_FOTO_MIN = 0.6       # (mejora 2511) lo seguro que CLIP vio el paso en la foto para ponerla por él
+
+
+def claves_por_foto(zonas, plan, fps):
+    """(21-dic, mejora 2511; VISTO en seco en el 30 min de la boda 19-dic: «pasos del día que el material tiene y no
+    salen: liga» —la liga solo está en 5 fotos (CLIP 0,61-0,78), en ningún video, y en 15/30 las fotos son relleno—) En
+    los videos largos, cada paso del día que el material tiene (nota_plan.claves_en_material) y el plan no enseña entra
+    con su mejor FOTO (CLIP ≥ CLAVE_FOTO_MIN, no usada): toma el sitio de la foto de RELLENO de su momento más cercana
+    en la hora. Misma duración: los cortes no se mueven. Devuelve los pasos puestos."""
+    import nota_plan
+    fotos = list(getattr(plan, "fotos", None) or [])
+    if not fotos:
+        return []
+    hay = nota_plan.claves_en_material(list(plan.vids) + fotos, TIPO_EVENTO)
+    vistas = set(nota_plan.medidas(zonas, fps).get("claves") or [])
+    usadas = {(p.get("item") or {}).get("ruta") for _n, _a, _b, ps in zonas for p in ps if isinstance(p, dict)}
+    puestos = []
+    for k in [k for k in nota_plan.CLAVES_HISTORIA if k in hay and k not in vistas]:
+        momentos = nota_plan.CLAVE_MOMENTO.get(k)
+        cands = []
+        for f in fotos:
+            if f.get("ruta") in usadas or f.get("descartar") or not nota_plan.clave_en_su_momento(k, f.get("momento"),
+                                                                                                  TIPO_EVENTO):
+                continue
+            sc = max([float(c[2]) for c in (f.get("ia_tomas") or {}).get("clave") or []
+                      if len(c) > 2 and str(c[1]).lower() == k] or [0.0])
+            if sc >= CLAVE_FOTO_MIN:
+                cands.append((sc, f))
+        if not cands:
+            continue
+        _sc, f = max(cands, key=lambda x: x[0])
+        try:
+            h_f = _hora(f, 0.0)
+        except Exception:
+            h_f = None
+        mejor = None
+        for nombre, _a, _b, ps in zonas:
+            if momentos and nombre not in momentos:
+                continue
+            for j, p in enumerate(ps):
+                if not (isinstance(p, dict) and p.get("tipo") == "foto" and p.get("relleno")) \
+                        or Planificador._protegida(p) or set(p) - PIEZA_MOVIBLE:
+                    continue
+                try:
+                    dt = abs((_hora(p["item"], 0.0) - h_f).total_seconds()) if h_f is not None else 0.0
+                except Exception:
+                    dt = 0.0
+                if mejor is None or dt < mejor[0]:
+                    mejor = (dt, ps, j)
+        if mejor is None:
+            continue
+        _dt, ps, j = mejor
+        nueva = dict(ps[j])
+        nueva["item"] = f
+        nueva["orden"] = h_f if h_f is not None else ps[j].get("orden")
+        try:
+            nueva["hash"] = plan.huella(f, 0.0)
+        except Exception:
+            nueva["hash"] = None
+        ps[j] = nueva
+        usadas.add(f.get("ruta"))
+        puestos.append(k)
+    return puestos
 
 
 SEPARAR_HASTA = 3          # (mejora 2508) a cuántos planos puede estar el relleno que separa dos de la misma toma
@@ -14922,6 +15012,14 @@ def main():
                               if q_rs else ""))
             except Exception as ex:
                 aviso("%s: sin revisar lo que va entero (%s)" % (ver["sufijo"], ex))
+            if plan.es_largo() and _mejora(2511):   # (mejora 2511) el paso del día que no se ve, con su mejor foto
+                try:
+                    k_f = claves_por_foto(zonas, plan, fps)
+                    if k_f:
+                        print("%s: %s, que no se veía%s, con su mejor foto en el sitio de una foto de relleno." % (
+                            ver["sufijo"], ", ".join(k_f), "" if len(k_f) == 1 else "n"))
+                except Exception as ex:
+                    aviso("%s: los pasos del día en fotos sin revisar (%s)" % (ver["sufijo"], ex))
             lentos, estab = plan.marcar_efectos(zonas, fps, LENTOS.get(ver["sufijo"], 2),
                                                 LENTO_NATURAL.get(ver["sufijo"], 0.0),
                                                 (ritmo.ULTIMO.get("partes") if ritmo and golpes else None))

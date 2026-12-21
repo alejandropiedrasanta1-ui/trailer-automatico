@@ -227,6 +227,7 @@ def medidas(zonas, fps=24.0, es_malo=None):
     """es_malo(item, instante): si ese cuadro de la IA no sirve (el armado pasa el suyo: Planificador.malo_ia, que
     además da por buena la pista de baile en tripie, más la gente delante); sin él, _malo_ia."""
     durs, rutas_, fotos, malos, prota, cercanos, momentos = [], [], 0, 0, 0, 0, set()
+    malos_vivo = 0                               # (21-dic) los malos de un momento en vivo (va entero)
     tapados = []                                 # (mejora 2367) el plano abre tapado con una toma de apoyo
     horas, posados, racha, racha_max = [], 0, 0, 0
     claves_vistas = set()
@@ -254,7 +255,12 @@ def medidas(zonas, fps=24.0, es_malo=None):
         if it.get("tipo") == "foto":
             fotos += 1
         elif _malo(p, fps, es_malo):
-            malos += 1
+            # (21-dic; VISTO en el 30 min de la boda 19-dic: 3 de los 4 «malos» eran bailes EN VIVO de 3 min con algún
+            # «sin_cabeza» suelto) lo en vivo va entero por regla: no se puede cambiar, se cuenta aparte y no baja nota
+            if p.get("en_vivo"):
+                malos_vivo += 1
+            else:
+                malos += 1
         if it.get("prota"):
             prota += 1
         elif it.get("cercano"):
@@ -288,7 +294,7 @@ def medidas(zonas, fps=24.0, es_malo=None):
             "ritmo_variacion": round(var, 2), "tomas_distintas": len(usos), "mas_usada": max(usos.values()),
             "seguidas": seguidas, "nombres_seguidas": nombres_seg, "nombre_mas_usada": nombre_corto(mas),
             "iguales_cerca": iguales_cerca, "nombres_iguales": sorted(nombres_ig),
-            "malos": malos, "fotos": fotos, "prota": prota, "cercanos": cercanos,
+            "malos": malos, "malos_vivo": malos_vivo, "fotos": fotos, "prota": prota, "cercanos": cercanos,
             "momentos": sorted(momentos), "saltos_atras": sum(1 for a, b in zip(horas, horas[1:]) if b < a),
             "posados": posados, "racha_posados": racha_max, "claves": sorted(claves_vistas)}
 
