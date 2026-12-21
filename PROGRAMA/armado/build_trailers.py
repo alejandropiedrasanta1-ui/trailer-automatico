@@ -8883,6 +8883,18 @@ def claves_por_foto(zonas, plan, fps):
     return puestos
 
 
+def claves_en_video(plan):
+    """(mejora 2513) {clave: archivos} de los pasos del día que se pueden enseñar con VIDEO: en 1 y 3 min los que ven
+    los videos (nota_plan.CLAVE_HAY_MIN); en la película (sin fotos) los que el material tiene contando las fotos
+    —que confirman el paso— y que al menos un video enseña."""
+    import nota_plan
+    if not plan.es_largo():
+        return nota_plan.claves_en_material(list(plan.vids), TIPO_EVENTO)
+    hay = nota_plan.claves_en_material(list(plan.vids) + list(getattr(plan, "fotos", None) or []), TIPO_EVENTO)
+    en_v = {k for v in plan.vids for _t, k in nota_plan.claves_de(v)}
+    return {k: n for k, n in hay.items() if k in en_v}
+
+
 def claves_por_video(zonas, plan, fps):
     """(21-dic, mejora 2513; VISTO en seco en el 3 min de la boda 19-dic: «pasos del día que el material tiene y no
     salen: sorpresa» —en 4 videos de la fiesta, la 039 con CLIP 0,92—) En 1 y 3 min (las fotos solo en la intro), cada
@@ -8892,7 +8904,7 @@ def claves_por_video(zonas, plan, fps):
     protegido, ni el cierre, ni uno que ya enseña otro paso, ni junto a la misma toma). Misma duración: los cortes no se
     mueven. Devuelve los pasos puestos."""
     import nota_plan
-    hay = nota_plan.claves_en_material(list(plan.vids), TIPO_EVENTO)
+    hay = claves_en_video(plan)
     vistas = set(nota_plan.medidas(zonas, fps).get("claves") or [])
     puestos = []
     for k in [k for k in nota_plan.CLAVES_HISTORIA if k in hay and k not in vistas]:
@@ -15250,7 +15262,8 @@ def main():
                             ver["sufijo"], ", ".join(k_f), "" if len(k_f) == 1 else "n"))
                 except Exception as ex:
                     aviso("%s: los pasos del día en fotos sin revisar (%s)" % (ver["sufijo"], ex))
-            if not plan.es_largo() and _mejora(2513):   # (mejora 2513) y en 1 y 3 min, con un trozo de su video
+            # (mejora 2513) y en 1 y 3 min y la película (sin fotos), con un trozo de su video
+            if (not plan.es_largo() or ver["sufijo"] == PELICULA) and _mejora(2513):
                 try:
                     k_v = claves_por_video(zonas, plan, fps)
                     if k_v:
@@ -15308,6 +15321,9 @@ def main():
                 # en 1 y 3 min las fotos solo van en la intro: cuentan los pasos que hay en VIDEO
                 hay_c = nota_plan.claves_en_material(list(plan.vids) + (list(plan.fotos) if plan.es_largo() else []),
                                                      TIPO_EVENTO) if _mejora(320) else None
+                if hay_c and ver["sufijo"] == PELICULA and _mejora(2513):
+                    hay_c = claves_en_video(plan)    # (mejora 2513) la película no lleva fotos: lo que solo está en fotos
+                    # (la liga de la boda 19-dic) no lo puede enseñar y no cuenta como «falta»
                 hay_cerca = _mejora(320) and any(i.get("cercano") and not i.get("prota") for i in plan.vids)
                 print(nota_plan.texto_nota(ver["sufijo"], zonas, getattr(plan, "fps", 24.0) or 24.0,
                                            es_malo=_malo_nota, claves_hay=hay_c, cercanos_hay=hay_cerca))
