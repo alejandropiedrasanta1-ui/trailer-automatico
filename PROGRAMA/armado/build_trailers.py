@@ -7034,6 +7034,84 @@ def _escala_fiesta(plan, total_f, fps, tomas=()):
     return min(tope, round(escala, 1))
 
 
+def _limpiar_pachangon(nuevas, plan, fps):
+    """(21-dic, mejora 2510; VISTO en seco en el 45 min de la boda 19-dic: con solo lo limpio no se llenaba la fiesta y
+    la 2.ª vuelta dejaba 10 planos con «sin_cabeza») Ya armado el pachangón, cada plano que toca un instante malo de la
+    IA se cambia por un trozo LIMPIO del mismo largo de otra toma de baile (_corte_de_baile_en con limpio=True; primero
+    lo que la vista da por buena) que no sea de los FIESTA_VUELVE_TRAS planos de cada lado ni pase FIESTA_USOS_MAX.
+    Mismo largo: los cortes no se mueven. Devuelve cuántos cambió."""
+    fuentes = None
+    n = 0
+    for k, p in enumerate(nuevas):
+        v = p.get("item") or {}
+        if p.get("tipo") != "video" or not v.get("ruta"):
+            continue
+        a = float(p.get("ini") or 0.0)
+        l = p["dur_f"] / float(fps)
+        if not _toca_malo(plan, v, a, l):
+            continue
+        if fuentes is None:
+            fuentes = _baile_libre(plan)
+        cuenta = {}
+        for x in nuevas:
+            r = (x.get("item") or {}).get("ruta")
+            cuenta[r] = cuenta.get(r, 0) + 1
+        lejos = {(x.get("item") or {}).get("ruta") for x in nuevas[max(0, k - FIESTA_VUELVE_TRAS):k + FIESTA_VUELVE_TRAS + 1]
+                 if x is not p}
+        lejos |= {r for r, c in cuenta.items() if c >= FIESTA_USOS_MAX and r != v["ruta"]}
+        antes = _estado_plan(plan)
+        propias = plan.usados.get(v["ruta"]) or []
+        plan.usados[v["ruta"]] = [(x, y) for x, y in propias if not (abs(x - a) < 0.05 and abs(y - (a + l)) < 0.05)]
+        plan.usos[v["ruta"]] = max(0, plan.usos.get(v["ruta"], 0) - 1)
+        q = (_corte_de_baile_en(plan, fuentes, p["dur_f"], list(lejos), None, True, True)
+             or _corte_de_baile_en(plan, fuentes, p["dur_f"], list(lejos), None, True, False))
+        if q is None or _toca_malo(plan, q["item"], float(q.get("ini") or 0.0), l):
+            _estado_plan(plan, antes)
+            continue
+        nuevas[k] = q
+        n += 1
+    return n
+
+
+def _avisa_limpios(nuevas, plan, fps):
+    """(mejora 2510) _limpiar_pachangon con su línea en el registro (nunca tumba el armado)."""
+    if not _mejora(2510):
+        return
+    try:
+        n = _limpiar_pachangon(nuevas, plan, fps)
+        quedan = sum(1 for p in nuevas if p.get("tipo") == "video" and (p.get("item") or {}).get("ruta")
+                     and _toca_malo(plan, p["item"], float(p.get("ini") or 0.0), p["dur_f"] / float(fps)))
+        if n or quedan:
+            print("La fiesta al ritmo: %d plano%s con cuadros malos (sin cabeza, al piso…) cambiado%s por un trozo "
+                  "limpio de otra toma de baile%s." % (n, "" if n == 1 else "s", "" if n == 1 else "s",
+                                                       "; %d se queda%s: no había otro" % (quedan, "" if quedan == 1 else "n")
+                                                       if quedan else ""))
+    except Exception as ex:
+        print("La fiesta al ritmo: sin repasar los cuadros malos (%s)" % ex)
+
+
+_LIMPIO_PRIMERO = [True]       # (mejora 2510) _otro_de_baile busca primero lo limpio (la 2.ª vuelta de la fiesta, no)
+
+
+def _estado_plan(plan, poner=None):
+    """(mejora 2510) Lo que _pieza cambia en el plan (usados, usos, escenas, puestos_clip, claves_zona), copiado; con
+    poner, lo devuelve a como estaba (para rehacer el pachangón desde el mismo punto)."""
+    if poner is None:
+        return {"usados": {k: list(v) for k, v in plan.usados.items()}, "usos": dict(plan.usos),
+                "escenas": list(getattr(plan, "escenas", None) or []),
+                "puestos_clip": list(getattr(plan, "puestos_clip", None) or []),
+                "claves_zona": (set(plan.claves_zona) if getattr(plan, "claves_zona", None) is not None else None)}
+    plan.usados = {k: list(v) for k, v in poner["usados"].items()}
+    plan.usos = dict(poner["usos"])
+    if hasattr(plan, "escenas"):
+        plan.escenas = list(poner["escenas"])
+    if hasattr(plan, "puestos_clip"):
+        plan.puestos_clip = list(poner["puestos_clip"])
+    if poner["claves_zona"] is not None:
+        plan.claves_zona = set(poner["claves_zona"])
+    return poner
+
+
 def _otro_de_baile(plan, fuentes, d_f, nuevas, fps):
     """(8-dic, la persona sobre Horizontal 3 y 4: «sin cortes repetidos de la misma toma») VISTO en el plan de la boda
     del 27-nov: con pocas tomas de baile el pachangón volvía 16 veces a la del pastel y 16 a la mesa (A-B-A-B al
@@ -7043,7 +7121,22 @@ def _otro_de_baile(plan, fuentes, d_f, nuevas, fps):
     antes (la que no esté entre las dos últimas). Devuelve (pieza o None, creció el de antes).
     (16-dic, mejora 2012; VISTO por el QA en el 15 min de la boda 5-dic: 8 planos de la fiesta en tramos que la revisión
     marcó RECORTAR —«acomodando la cámara», «grabada sin querer», «desenfocada»—) antes de un tramo RECORTAR, otra toma
-    buena (con sus topes), que el de antes dure más o una toma buena aunque pase su tope; lo RECORTAR, solo si no queda."""
+    buena (con sus topes), que el de antes dure más o una toma buena aunque pase su tope; lo RECORTAR, solo si no queda.
+    (21-dic, mejora 2510; VISTO en seco en el 45 min de la boda 19-dic: 10 planos del pachangón con «sin_cabeza»: con
+    los topes de siempre _corte_de_baile daba un trozo con cuadros malos antes de probar que el de antes durara más u
+    otra toma con el tope relajado) primero TODO lo limpio (sin instantes malos de la IA), en el mismo orden; luego lo
+    de antes."""
+    if _mejora(2510) and _LIMPIO_PRIMERO[0]:
+        ultimas2 = [x["item"]["ruta"] for x in nuevas[-2:]]
+        for estricto in ((True, False) if _mejora(2012) else (False,)):
+            for ult in (_tapadas_fiesta(nuevas), None, _tapadas_fiesta(nuevas, False), ultimas2):
+                if ult is None:
+                    if estricto and nuevas and _fiesta_crece(plan, nuevas[-1], d_f, fps, nuevas):
+                        return None, True
+                    continue
+                q = _corte_de_baile_en(plan, fuentes, d_f, ult, None, True, estricto)
+                if q is not None:
+                    return q, False
     if _mejora(2012):
         for ult in (_tapadas_fiesta(nuevas), None, _tapadas_fiesta(nuevas, False),
                     [x["item"]["ruta"] for x in nuevas[-2:]]):
@@ -7300,6 +7393,20 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
                     if not _toca_malo(plan, v2, x2, l):
                         i, v, a, b = i2, v2, x2, b2
                         break
+                else:
+                    # (21-dic, VISTO en seco en el 45 min de la boda 19-dic: 10 planos con «sin_cabeza», todos del
+                    # pachangón —la IA marca uno cada 3-6 s en la pista y los trozos de las tomas de antes no tenían 4-8 s
+                    # limpios—) ninguna de la ventana: un trozo LIMPIO de otra toma de baile (_corte_de_baile_en con
+                    # limpio=True: primero lo que la vista da por bueno); si tampoco, se queda el de antes
+                    if extra is None:
+                        extra = _baile_libre(plan)
+                    q = (_corte_de_baile_en(plan, extra, d, tapadas, cerca, True, True)
+                         or _corte_de_baile_en(plan, extra, d, tapadas, cerca, True, False))
+                    if q is not None:
+                        nuevas.append(q)
+                        ultima = None
+                        t += d
+                        continue
             q = plan._pieza(v, a, d, marcar=False)
             q["fiesta_ritmo"] = True
             nuevas.append(q)
@@ -7333,6 +7440,7 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
                 nuevas[-1]["dur_f"] += falta
             print("La fiesta al ritmo: %d planos de %d tomas de baile desde el %s." % (
                 len(nuevas), len({id(x["item"]) for x in nuevas}), _min_seg(fiesta_f / float(fps))))
+            _avisa_limpios(nuevas, plan, fps)
             return out[:k0] + habla + nuevas + fin
         nuevas, t, j = [], 0, 0
         for p in viejo:                          # no alcanzó: se suelta y se busca baile en toda la fiesta
@@ -7343,18 +7451,31 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
                                            if not (abs(x - a) < 0.05 and abs(y - b) < 0.05)]
                 plan.usos[it["ruta"]] = max(0, plan.usos.get(it["ruta"], 0) - 1)
     fuentes = _baile_libre(plan)
-    while total - t >= int(1.5 * fps):
-        d = min(int(FIESTA_CORTES_S[j % len(FIESTA_CORTES_S)] * escala * fps), total - t)
-        j += 1
-        q, crecio = _otro_de_baile(plan, fuentes, d, nuevas, fps)
-        if crecio:
-            t += d
-            continue
-        if q is None:
+    # (21-dic, mejora 2510; VISTO en seco en el 45 min de la boda 19-dic: buscando solo lo limpio se troceaban las tomas
+    # de baile y no llegaba —3:18 de 4:53—: la fiesta quedaba sin cortes al ritmo) primero lo limpio; si no llena, otra
+    # vez desde el mismo punto como antes (lo que se puso en la primera vuelta se devuelve)
+    base = _estado_plan(plan)
+    for limpio_1 in ((True, False) if _mejora(2510) else (False,)):
+        _estado_plan(plan, base)
+        nuevas, t, j, ultimas = [], 0, 0, []
+        _LIMPIO_PRIMERO[0] = limpio_1
+        try:
+            while total - t >= int(1.5 * fps):
+                d = min(int(FIESTA_CORTES_S[j % len(FIESTA_CORTES_S)] * escala * fps), total - t)
+                j += 1
+                q, crecio = _otro_de_baile(plan, fuentes, d, nuevas, fps)
+                if crecio:
+                    t += d
+                    continue
+                if q is None:
+                    break
+                nuevas.append(q)
+                ultimas = (ultimas + [q["item"]["ruta"]])[-2:]
+                t += d
+        finally:
+            _LIMPIO_PRIMERO[0] = True
+        if t >= total * 0.8:
             break
-        nuevas.append(q)
-        ultimas = (ultimas + [q["item"]["ruta"]])[-2:]
-        t += d
     if t < total * 0.8:                          # no hubo material para armarla de nuevo: queda lo de antes
         print("La fiesta al ritmo: solo hubo %s de baile libre para %s: queda como estaba." % (
             _min_seg(t / float(fps)), _min_seg(total / float(fps))))
@@ -7366,6 +7487,7 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
     if nuevas and total > t:
         nuevas[-1]["dur_f"] += total - t
     print("La fiesta al ritmo: %d planos de baile desde el %s." % (len(nuevas), _min_seg(fiesta_f / float(fps))))
+    _avisa_limpios(nuevas, plan, fps)
     return out[:k0] + habla + nuevas + fin
 
 
