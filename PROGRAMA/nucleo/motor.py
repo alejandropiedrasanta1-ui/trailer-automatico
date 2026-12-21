@@ -2117,6 +2117,22 @@ def guardar_plan(rep):
     if rep:
         am._guardar_json(os.path.join(rutas.ANALISIS, "plan_previo.json"),
                          {"evento": rep.get("evento"), "versiones": rep.get("versiones", [])})
+        try:                                     # (mejora 2391) y en la bóveda del evento, con las de las plantillas
+            import boveda
+            boveda.guardar_estructura("VIDEOS DEL PROGRAMA", {"evento": rep.get("evento"),
+                                                              "versiones": rep.get("versiones", [])}, am._raices())
+        except Exception:
+            pass
+
+
+def boveda_tras_armar(log=print):
+    """(21-dic, mejora 2391) Lo que se midió ARMANDO (voces, encuadre, cortes) queda también junto al material: otro
+    armado, otra PC o un «Borrar caché» ya no lo vuelven a medir. No lanza nunca."""
+    try:
+        import boveda
+        boveda.poner_al_dia(am._raices(), log)
+    except Exception:
+        pass
 
 
 def plan_previo(analisis, log=print, solo=None, tipo_evento="xv", evento="", verticales=True,
@@ -5293,7 +5309,70 @@ def plan_adelantado(log=print, avance=None):
                   "tomas": len({(e[0] or {}).get("ruta") for e in elegidas}), "s": round(time.time() - t0, 1)}
         log("Plan adelantado de «%s»: %d planos con %d tomas, medido en %.0f s (el armado ya solo pone)." % (
             titulo_plantilla(n), out[n]["planos"], out[n]["tomas"], out[n]["s"]))
+    try:
+        estructuras_del_resto(analisis, tipo, set(nombres), log)
+    except rutas.Detenido:
+        raise
+    except Exception:
+        pass
     return out or None
+
+
+ESTRUCTURAS_TOPE_S = 120.0         # como mucho, de fondo, en las plantillas que no están marcadas
+
+
+def estructuras_del_resto(analisis, tipo, ya=(), log=print):
+    """(21-dic, mejora 2391; la persona: «dentro de los metadatos puedes hacer la estructura de todas las plantillas
+    horizontales y verticales para que ya solo lo lea el programa… ya deben de estar listas») Tras el plan de las
+    marcadas, el de las DEMÁS plantillas que le sirven a este evento (las verticales solo si hay tomas verticales; las del
+    programa —Horizontal 0, 3, 4, 5 y 6— van en «VIDEOS DEL PROGRAMA»): solo elegir las tomas (MEDIDO: 1,5 s cada una con
+    el plan previo ya hecho), cada una por su cuenta, y su estructura queda en la bóveda (armar_ref.SOLO_ESTRUCTURA: no
+    toca usos_plantillas.json ni mide temblor). Devuelve cuántas dejó."""
+    import copy
+    try:
+        import mejoras
+        if not mejoras.activa(2391):
+            return 0
+    except Exception:
+        return 0
+    import armar_ref
+    import plantilla_ref
+    items = analisis.get("items") or []
+    hay_vertical = any(armar_ref.solo_vertical(i) for i in items)
+
+    def callado(*_a, **_k):
+        return None
+    t0, hechas = time.time(), 0
+    armar_ref.SOLO_ESTRUCTURA = True
+    try:
+        for info in plantilla_ref.lista(todas=True):
+            n = info.get("nombre")
+            if not n or n in ya or info.get("motor") or plantilla_ref.escondida(info):
+                continue
+            if info.get("vertical", True) and not hay_vertical:
+                continue
+            if time.time() - t0 > ESTRUCTURAS_TOPE_S:
+                break
+            try:
+                if not plantilla_ref.esta_al_dia(info):
+                    continue
+                armar_ref.reiniciar_variedad()
+                armar_ref.elegir_tomas(analisis, copy.deepcopy(info), tipo, callado)
+                hechas += 1
+            except rutas.Detenido:
+                raise
+            except Exception:
+                continue
+    finally:
+        armar_ref.SOLO_ESTRUCTURA = False
+        try:
+            armar_ref.reiniciar_variedad()
+        except Exception:
+            pass
+    if hechas:
+        log("Estructura de %d plantilla%s más, lista en los metadatos del evento (%.0f s)." % (
+            hechas, "" if hechas == 1 else "s", time.time() - t0))
+    return hechas
 
 
 def plantillas_al_dia(log=print, avance=None):
@@ -5850,6 +5929,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         salida = {"evento": evento, "videos": [], "carpeta": rutas.carpeta_terminado(evento) if evento else rutas.SALIDA,
                   "avisos": avisos}
         if not render:
+            boveda_tras_armar(log)
             paso(100, "Armado en DaVinci")
             log("== Terminado: armado en DaVinci, sin renderizar ==")     # (18-nov) el fin de verdad, para avance.py
             return salida
@@ -5878,6 +5958,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         renderizar.poner_revision_ia(log, paso)      # (18-nov) la IA reviso mientras se hacian las plantillas
         quitar_mov_sobrantes(log)                    # (9-dic) ya nadie lee el .mov: queda solo el MP4
         abrir_al_terminar(evento, log, solo=[v[0] for v in salida["videos"] or []])   # (1.9.41) de ESTE armado
+        boveda_tras_armar(log)
         paso(100, "Listo")
         ok = [v for v in salida["videos"] if v[1]]
         log("== Terminado: %d de %d videos ==" % (len(ok), len(salida["videos"])))

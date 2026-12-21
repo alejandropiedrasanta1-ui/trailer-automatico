@@ -1968,6 +1968,10 @@ def aplicar_movimiento(x, mov, log=None):
 
 
 USOS_PLANTILLAS = "usos_plantillas.json"
+# (21-dic, mejora 2391) True mientras motor.estructuras_del_resto planea las plantillas que NO están marcadas: su plan va
+# a la bóveda, pero no a usos_plantillas.json (los metadatos de cada toma dicen en qué plantillas SALIÓ, no en cuáles
+# podría salir)
+SOLO_ESTRUCTURA = False
 
 
 def anotar_usos(info, huecos, elegidas):
@@ -1975,6 +1979,9 @@ def anotar_usos(info, huecos, elegidas):
     esta plantilla queda en DATOS/analisis/usos_plantillas.json ({plantilla: [[ruta, segundo de la plantilla, desde de
     la toma, lo que muestra el plano]]}); los metadatos de cada toma lo dicen («PLANTILLA XV 1 en 0:13 (desde 0:02 de la
     toma)»: receta.usos_ref). Calcularlo aparte, sin DaVinci, costaba 227 s por 3 plantillas."""
+    if SOLO_ESTRUCTURA:
+        estructura_a_la_boveda(info, huecos, elegidas)
+        return
     try:
         import rutas
         ruta = os.path.join(rutas.ANALISIS, USOS_PLANTILLAS)
@@ -1991,6 +1998,41 @@ def anotar_usos(info, huecos, elegidas):
         with open(ruta + ".tmp", "w", encoding="utf-8") as f:
             json.dump(todo, f, ensure_ascii=False)
         os.replace(ruta + ".tmp", ruta)
+    except Exception:
+        pass
+    estructura_a_la_boveda(info, huecos, elegidas)
+
+
+def estructura_a_la_boveda(info, huecos, elegidas):
+    """(21-dic, mejora 2391; la persona: «dentro de los metadatos puedes hacer la estructura de todas las plantillas
+    horizontales y verticales para que ya solo lo lea el programa») El plan de esta plantilla, plano a plano (en qué
+    segundo va, cuánto dura, qué toma, desde dónde, su momento y lo que muestra), queda en la bóveda del evento y junto
+    al material (boveda.guardar_estructura). Las tomas van por nombre y tamaño, no por ruta. No lanza nunca."""
+    try:
+        import boveda
+        import rutas
+        planos = []
+        for k, ((it, ini, dur), h) in enumerate(zip(elegidas, huecos), 1):
+            if not it or not it.get("ruta"):
+                continue
+            try:
+                tam = os.path.getsize(it["ruta"])
+            except OSError:
+                tam = 0
+            planos.append({"n": k, "en": round(float(h.get("ini") or 0.0), 2), "dura": round(float(dur or 0.0), 2),
+                           "toma": os.path.basename(it["ruta"]), "tam": tam, "desde": round(float(ini or 0.0), 2),
+                           "tipo": it.get("tipo") or "", "momento": it.get("momento") or "",
+                           "que": h.get("que") or ", ".join((h.get("etiquetas") or [])[:2])})
+        if not planos:
+            return
+        try:
+            raices = [r for r in rutas.fuentes() if os.path.isdir(r)]
+        except Exception:
+            raices = []
+        boveda.guardar_estructura(str(info.get("nombre") or "?"), {
+            "vertical": bool(info.get("vertical", True)), "automatica": bool(info.get("automatico")),
+            "dura": round(float(info.get("dur") or info.get("duracion") or 0.0), 2), "motor": info.get("motor") or "",
+            "tomas": len({p["toma"] for p in planos}), "planos": planos}, raices)
     except Exception:
         pass
 

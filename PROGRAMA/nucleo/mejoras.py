@@ -912,6 +912,14 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2392, "Videos largos: la misma toma nunca dos veces seguida", True,
+          "(21-dic, visto en el plan de 45 min de la boda 19-dic) dos planos seguidos de la misma toma se separan con "
+          "el plano de relleno de al lado. Apagada, pueden quedar juntos cuando uno venía alargado")
+registrar(2391, "Lo medido al armar y la estructura de cada plantilla, junto al material", True,
+          "(21-dic, la persona: «deja en la carpeta de videos los metadatos necesarios para que ya no vuelvas a "
+          "analizarlos» y «la estructura de todas las plantillas») la bóveda se pone al día también al terminar de "
+          "armar (voces, cortes, encuadre) y guarda el plan de cada plantilla, plano a plano. Apagada, la bóveda solo "
+          "se pone al día al terminar el análisis")
 registrar(2390, "Horizontal 6: el video de 45 minutos", True,
           "(21-dic, la persona: «crea una plantilla horizontal 6 de 45 minutos») una tarjeta más en Tráilers › 15-30 "
           "min: el video largo del programa (momentos en vivo con su voz, piano y la fiesta al final) en 45 min. "

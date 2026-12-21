@@ -8609,6 +8609,43 @@ def resumen_sin_pisar(zonas, plan, fps):
 DISCURSO_HOLGURA_S = 600.0     # (mejora 2383) la toma que entra en vez de un discurso seguido: a ≤ 10 min de sus vecinos
 
 
+MISMA_TOMA_SUELTA = {"alargado", "estabilizar"}      # lo que puede llevar de más un plano «normal» de esa pareja
+
+
+def misma_toma_separada(zonas):
+    """(21-dic, mejora 2392; VISTO en el plan de 45 min de la boda 19-dic: la 023 dos veces seguida —478 s y 437 s de la
+    toma— con una foto de relleno justo después; apartar_iguales no la movía porque uno de los dos venía alargado) En
+    los videos largos, dos planos seguidos de la MISMA toma se separan con el plano de RELLENO que tienen al lado (pasa
+    en medio). Solo se mueve relleno (nunca lo en vivo, con voz ni protegido), los dos de la pareja tienen que ser
+    planos normales (un momento en vivo partido no se toca) y no puede quedar otra pareja igual. Los largos no cambian:
+    solo el orden de dos vecinos. Devuelve cuántas parejas separó."""
+    def normal(p):
+        return (isinstance(p, dict) and p.get("tipo") != "foto" and p.get("item") is not None
+                and not Planificador._protegida(p) and not (set(p) - PIEZA_MOVIBLE - MISMA_TOMA_SUELTA))
+
+    def relleno(p):
+        return (isinstance(p, dict) and p.get("relleno") and not Planificador._protegida(p)
+                and not (set(p) - PIEZA_MOVIBLE))
+
+    def item(ps, i):
+        return ps[i].get("item") if 0 <= i < len(ps) and isinstance(ps[i], dict) else None
+    n = 0
+    for _m, _a, _b, ps in zonas:
+        for k in range(1, len(ps)):
+            a, b = ps[k - 1], ps[k]
+            if not (normal(a) and normal(b) and a.get("item") is b.get("item")):
+                continue
+            if k + 1 < len(ps) and relleno(ps[k + 1]) and item(ps, k + 1) is not a.get("item") \
+                    and item(ps, k + 2) is not b.get("item"):
+                ps[k], ps[k + 1] = ps[k + 1], ps[k]              # a · relleno · b
+                n += 1
+            elif k >= 2 and relleno(ps[k - 2]) and item(ps, k - 2) is not a.get("item") \
+                    and item(ps, k - 3) is not a.get("item"):
+                ps[k - 2], ps[k - 1] = ps[k - 1], ps[k - 2]      # a · relleno · b
+                n += 1
+    return n
+
+
 def discursos_separados(zonas, plan, fps):
     """(20-dic, mejora 2383; VISTO en el storyboard del 1 min de la boda 27-nov: 068 · 069 · 070, la mesa de los novios
     con alguien de pie hablando, tres planos seguidos casi iguales —CLIP 0,96 y 0,90—, y 075 · 076 otra vez; el tope del
@@ -14721,6 +14758,14 @@ def main():
                             ver["sufijo"], n_ord, "" if n_ord == 1 else "es"))
                 except Exception as ex:
                     aviso("%s: el orden dentro de cada toma sin revisar (%s)" % (ver["sufijo"], ex))
+            if plan.es_largo() and _mejora(2392):    # (mejora 2392) la misma toma, nunca dos veces seguida
+                try:
+                    n_sep = misma_toma_separada(zonas)
+                    if n_sep:
+                        print("%s: %d pareja%s de planos seguidos de la misma toma, con otro plano en medio." % (
+                            ver["sufijo"], n_sep, "" if n_sep == 1 else "s"))
+                except Exception as ex:
+                    aviso("%s: la misma toma seguida sin separar (%s)" % (ver["sufijo"], ex))
             if _mejora(1628):                    # (mejora 1628 de las 1000) cortar antes de que el momento se deshaga
                 try:
                     n_sal = salir_a_tiempo(zonas, plan, fps)
