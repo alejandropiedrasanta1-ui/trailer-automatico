@@ -38,7 +38,7 @@ PROG = os.path.dirname(AQUI)
 sys.path.insert(0, os.path.join(PROG, "nucleo"))
 
 NOTA_MINIMA = 60                 # la nota del plan (0-100) por debajo de la cual el plan está roto, no «mejorable»
-LARGAS = (("1min", False), ("1min", True), ("3min", False), ("15min", False), ("30min", False))
+LARGAS = (("1min", False), ("1min", True), ("3min", False), ("15min", False), ("30min", False), ("45min", False))
 A_LA_VEZ = 4                     # plantillas a la vez (procesos): 6-17 s cada una, de a una son 3-4 min
 SE_SALE_S = 0.5                  # un tramo puede pasar el final de la toma hasta esto (redondeos del corte)
 

@@ -102,6 +102,12 @@ def _mejora(n):
 if _CON_PELICULA:
     LARGAS[PELICULA_H] = "pelicula"
     LARGA_S["pelicula"] = 1200.0
+# (21-dic, mejora 2390; la persona: «crea una plantilla horizontal 6 de 45 minutos») Horizontal 6 (TRAILER PLANTILLA
+# 10): el video largo del programa en 45 min (build_trailers «45min»), con su tarjeta en Tráilers › 15-30 min
+LARGA_45_H = "TRAILER PLANTILLA 10"
+if _mejora(2390):
+    LARGAS[LARGA_45_H] = "45min"
+    LARGA_S["45min"] = 2700.0
 GRANDE_H = {PELICULA_H: "10-20 MIN"}     # lo que dice en grande su portada (la película dura lo que dé el material)
 LARGA_V = 1                      # al subirlo se rehace su info.json
 # (8-dic noche, la persona: «elimina la 1, la 2 y la 3 de horizontal y renombra las plantillas según el orden») las

@@ -126,7 +126,7 @@ _FRASES = (
 _CALLADAS = ("Carpeta de trabajo", "Instalacion", "Metadatos escritos", "Midiendo", "Aviso", "AVISO", "VIGIA", "Zonas",
              "Lo que DaVinci", "Renombrados", "Prioridad", "Con el video que hay", "Hay ", "▶", "[preanalisis]",
              "MAQUILLAJE ", "IGLESIA ", "FIESTA ", "Formato vertical", "La IA local", "El oído escuchó", "plantilla:",
-             "1min", "3min", "15min", "30min", "VERTICAL ", "Orden del media pool", "DaVinci quedó", "== Terminado",
+             "1min", "3min", "15min", "30min", "45min", "VERTICAL ", "Orden del media pool", "DaVinci quedó", "== Terminado",
              # (1.9.33, la persona: «los procesos de cada paso… son muy falsos») lo interno no se muestra como si fuera
              # lo que hace: avisos de la ventana, la IA que se eligio, detalles del armado y las lecturas de plantillas
              "La ventana", "IA local para", "nitidez", "Plantilla «", "Ritmo con IA", "Voz:", "Música propia",

@@ -38,7 +38,8 @@ TITULO_APP = "Tráiler automático"
 # (1.9.42, la persona: «solo deja boda o XV años») los demas perfiles siguen en perfiles_evento.json, sin mostrarse
 TIPOS = [("xv", "XV años"), ("boda", "Boda")]
 VERSION_TEXTO = {"1min": "1 min", "3min": "3 min", "15min": "15 min", "30min": "30 min",
-                 "pelicula": "Película"}       # (15-dic, mejora 2001) la Horizontal 5: dura lo que dé el material
+                 "pelicula": "Película",       # (15-dic, mejora 2001) la Horizontal 5: dura lo que dé el material
+                 "45min": "45 min"}            # (21-dic, mejora 2390) la Horizontal 6
 # Las fases del boton GO (las claves son las de la escena de CineCaptions: cada una enciende una pieza del astrolabio)
 PASOS_GO = [("timeline", "Revisar material"), ("voz", "Abrir DaVinci"), ("ia", "Plan y ritmo"),
             ("diseno", "Armar versiones"), ("sfx", "Renderizar"), ("resolve", "Audio final")]
@@ -8726,7 +8727,7 @@ def app():
              lambda m: "Dejé fuera %s: %s" % (m[1], m[2])),
             (r"^Midiendo el ruido de (\d+) videos", "onda", lambda m: "Midiendo el ruido de %s videos" % m[0]),
             (r"^Liberando memoria para armar: cierro (.+?) \(", "refrescar", lambda m: "Cerré %s para ir más rápido" % m[0]),
-            (r"^(1min|3min|15min|30min|pelicula): APERTURA (\d+), MAQUILLAJE (\d+), IGLESIA (\d+), FIESTA (\d+)", "pelicula",
+            (r"^(1min|3min|15min|30min|45min|pelicula): APERTURA (\d+), MAQUILLAJE (\d+), IGLESIA (\d+), FIESTA (\d+)", "pelicula",
              lambda m: "Plan de %s: %d planos" % ("la película" if m[0] == "pelicula" else m[0].replace("min", " min"),
                                                    sum(int(x) for x in m[1:]))),
             (r"^Proyecto nuevo de DaVinci para (.+?):", "claqueta", lambda m: "Proyecto nuevo en DaVinci: %s" % m[0]),

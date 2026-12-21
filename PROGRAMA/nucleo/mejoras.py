@@ -912,6 +912,10 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2390, "Horizontal 6: el video de 45 minutos", True,
+          "(21-dic, la persona: «crea una plantilla horizontal 6 de 45 minutos») una tarjeta más en Tráilers › 15-30 "
+          "min: el video largo del programa (momentos en vivo con su voz, piano y la fiesta al final) en 45 min. "
+          "Apagada, la tarjeta no existe")
 registrar(2389, "Vals, bailes y coreografías sin nada encima", True,
           "(21-dic, la persona: «si es un vals, una coreografía o un baile no metas cortes ni fotos encima: tienen "
           "que verse tal y como son») un baile en vivo va limpio de principio a fin: ni tomas de apoyo, ni fotos, ni "

@@ -55,6 +55,12 @@ VERSIONES = [
      "grupo": "XV 15min - COLOR", "tr": {"zona": 28, "suave": 18, "suaves_en": (), "apertura": 5, "final": 54}},
     {"plantilla": "TRAILER XV - 30min", "sufijo": "30min", "seg": 1800, "corte": (5.0, 12.0), "apertura": (1.5, 3.0),
      "grupo": "XV 30min - COLOR", "tr": {"zona": 32, "suave": 20, "suaves_en": (), "apertura": 6, "final": 60}},
+    # (21-dic, mejora 2390; la persona: «crea una plantilla horizontal 6 de 45 minutos») el de 45 MIN (Horizontal 6,
+    # automaticas.LARGAS «TRAILER PLANTILLA 10»): el video largo como el de 30 (momentos en vivo con su voz, piano y la
+    # fiesta al final) en 45 min. Se duplica la línea de 30 min del molde y se alarga (seg_plantilla = LARGO_45_BASE_S:
+    # los capítulos, a escala; el cierre y la música se corren). Solo sale si se pide (SOLO) y con la mejora 2390
+    {"plantilla": "TRAILER XV - 30min", "sufijo": "45min", "seg": 2700, "corte": (5.0, 12.0), "apertura": (1.5, 3.0),
+     "grupo": "XV 30min - COLOR", "tr": {"zona": 32, "suave": 20, "suaves_en": (), "apertura": 6, "final": 60}},
     # (15-dic, la persona: «un video espectacular, bien editado, con audio, su música y efectos»; mejora 2001) la
     # PELÍCULA (Horizontal 5, automaticas.LARGAS «TRAILER PLANTILLA 8»): un largo que dura lo que dé el material, de
     # PELICULA_MIN_S a PELICULA_MAX_S (acortar_largos lo baja hasta donde no rellena ni repite), con UNA canción por
@@ -69,6 +75,10 @@ PELICULA_MIN_S, PELICULA_MAX_S = 600, 1200     # 10-20 min: con poco material no
 PELICULA_COMO = "15min"                        # sus medidas por versión (lentos, voces, momentos en vivo...): las del 15
 PELICULA_BASES = (("TRAILER XV - 15min", 900), ("TRAILER XV - 30min", 1800))   # la más corta en la que cabe (acortada)
 PELICULA_MARCAS = "TRAILER XV - 15min"         # los capítulos, en las proporciones de la de 15 min
+LARGO_45 = "45min"                             # (mejora 2390) la Horizontal 6
+LARGO_45_BASE_S = 1800                         # dura la línea del molde que se duplica (la de 30 min)
+LARGO_45_COMO = "30min"                        # sus medidas por versión: las del de 30, × LARGO_45_X las que cuentan cosas
+LARGO_45_X = 1.5
 # (1.5.7, la persona: «las transiciones están muy bruscas») antes solo habia fundidos entre momentos y en algunas zonas
 # de las versiones largas: todo lo demas era corte seco. Ahora: disolvencia corta en TODOS los cortes (mas corta en la
 # apertura, que va al ritmo), mas larga en las versiones largas, y un fundido a color mas largo al cambiar de momento.
@@ -480,7 +490,7 @@ ZOOM_AEREO = 1.16
 HABLA_OTRA_VEZ_S = 2.5        # s minimos entre una vez y la otra (y de la segunda en pantalla)
 HABLA_MAX_TOMA = 2           # (1.8.7) veces que se ve a quien habla por toma y por version (sus otras frases, sobre otras tomas)
 # ---- Relleno cuando no alcanzan las tomas buenas (mejor que repetir o meter una toma fea)
-RELLENO_FOTOS = ("15min", "30min", "pelicula")   # (la película: momentos en vivo sí, fotos no: sin_fotos)
+RELLENO_FOTOS = ("15min", "30min", "45min", "pelicula")   # (la película: momentos en vivo sí, fotos no: sin_fotos)
 # versiones que se rellenan con fotos del mismo momento (1.8.7: tambien el de 15;
 #                                      la persona: «si no hay material suficiente lo armas con fotos»)
 # (1.8.7, la persona: «no repitas más de 2 veces una toma ni de la misma escena») Cada toma (archivo) sale como mucho
@@ -6264,6 +6274,19 @@ def pelicula_base(ver, tls):
     return dict(ver, plantilla=nombre, seg_plantilla=largo, seg=min(seg, largo)), tls[nombre]
 
 
+def marcas_a_escala(tpl, total_f, base_f):
+    """(mejora 2390) Los marcadores de la línea del molde estirados a lo que dura el video (el de 45 min sobre la
+    línea de 30): el mismo reparto de la historia. None si la línea no trae marcadores."""
+    try:
+        marcas = tpl.GetMarkers() or {}
+    except Exception:
+        return None
+    if not marcas or not base_f:
+        return None
+    k = total_f / float(base_f)
+    return {int(round(int(f) * k)): m for f, m in marcas.items()}
+
+
 def pelicula_marcas(tls, total_f, fps):
     """(mejora 2001) Los marcadores de la de 15 min (dónde empieza cada capítulo) estirados o encogidos a lo que dura
     la película: el mismo reparto de la historia en 10 o en 20 min (luego repartir_zonas lo ajusta al material)."""
@@ -10569,7 +10592,7 @@ VOZ_COLA_EXTRA_S = 0.15
 
 def _cola_voz(sufijo, fps):
     """Segundos que se dejan despues de la ultima palabra: el fundido de salida de la voz y un poco mas."""
-    fo = (VOZ_FUNDIDOS_LARGO if sufijo in ("15min", "30min", PELICULA) else VOZ_FUNDIDOS)[1]
+    fo = (VOZ_FUNDIDOS_LARGO if sufijo in ("15min", "30min", PELICULA, LARGO_45) else VOZ_FUNDIDOS)[1]
     return fo / float(fps or 24) + VOZ_COLA_EXTRA_S
 
 
@@ -14170,6 +14193,8 @@ def main():
             continue
         if ver["sufijo"] == PELICULA and (not SOLO or VERTICAL or not _mejora(2001)):
             continue                             # (mejora 2001) la película solo si se pide, y en horizontal
+        if ver["sufijo"] == LARGO_45 and (not SOLO or VERTICAL or not _mejora(2390)):
+            continue                             # (mejora 2390) el de 45 min, igual: solo si se pide
         if VERTICAL and util_v < ver["seg"] * VERTICAL_MATERIAL_MIN:
             aviso("%s no se arma: hay %s de video que sirve en 9:16 y hacen falta al menos %s." % (
                 etiqueta(ver), _min_seg(util_v), _min_seg(ver["seg"] * VERTICAL_MATERIAL_MIN)))
@@ -14270,6 +14295,9 @@ def main():
                 ver, tpl_p = pelicula_base(ver, tls)
                 tpl = tpl_p or tpl
                 total_f = int(ver["seg"] * fps)
+            es_45 = ver["sufijo"] == LARGO_45
+            if es_45 and not ver.get("seg_plantilla"):   # (mejora 2390) más largo que su línea del molde
+                ver = dict(ver, seg_plantilla=LARGO_45_BASE_S)
             if plan.es_largo():                  # (3-dic) el final: la fiesta (baile) o tierno, con su musica
                 try:
                     modo_f, fiesta_f = (pelicula_final if es_peli else fiesta_larga_de)(plan, total_f, fps)
@@ -14288,7 +14316,9 @@ def main():
                 if golpes:                       # (15-dic, mejora 335) los compases, para marcarlos en la línea
                     ver = dict(ver, compases_f=list(ritmo.ULTIMO.get("compases") or []))
                     _ritmo_a_pantalla(ver, ritmo)
-            zonas_t = zonas_de((pelicula_marcas(tls, total_f, fps) if es_peli else None) or tpl.GetMarkers() or {},
+            zonas_t = zonas_de((pelicula_marcas(tls, total_f, fps) if es_peli else
+                                marcas_a_escala(tpl, total_f, LARGO_45_BASE_S * fps) if es_45 else None)
+                               or tpl.GetMarkers() or {},
                                total_f, intro_f_v, fps)
             if aco and aco.get("zonas"):         # (7-dic) acortado: cada capítulo con lo que su video aguantó (no se
                 zonas_t = zonas_seguidas(aco["zonas"], intro_f_v, total_f)  # come el final, la fiesta)
@@ -15641,6 +15671,28 @@ def _medidas_pelicula():
 
 
 _medidas_pelicula()
+
+
+def _medidas_45():
+    """(mejora 2390) El de 45 min lleva las medidas por versión del de 30: las que cuentan cosas (voces, lentos, rampas,
+    momentos en vivo, fotos por bloque, mensajes), × LARGO_45_X; las demás, iguales."""
+    x = LARGO_45_X
+    for d in (RAMPAS_POR_VERSION, LENTOS, VOCES, BLOQUE_FOTOS, VOZ_MINIMO, AMBIENTES):
+        if LARGO_45_COMO in d:
+            d.setdefault(LARGO_45, int(round(d[LARGO_45_COMO] * x)))
+    for d in (LENTO_NATURAL, VOZ_DEFECTO, VOZ_LARGO, SUJETO_MAX, LOOK_REC709, SEPARACION_TEXTOS_S):
+        if LARGO_45_COMO in d:
+            d.setdefault(LARGO_45, d[LARGO_45_COMO])
+    if LARGO_45_COMO in EN_VIVO:
+        mn, mx, parte, n = EN_VIVO[LARGO_45_COMO]
+        EN_VIVO.setdefault(LARGO_45, (mn, mx, parte, int(round(n * x))))
+    if LARGO_45_COMO in EN_VIVO_MUDA:
+        EN_VIVO_MUDA.setdefault(LARGO_45, (EN_VIVO_MUDA[LARGO_45_COMO][0], int(round(EN_VIVO_MUDA[LARGO_45_COMO][1] * x))))
+    if LARGO_45_COMO in MENSAJES:
+        MENSAJES.setdefault(LARGO_45, (int(round(MENSAJES[LARGO_45_COMO][0] * x)), MENSAJES[LARGO_45_COMO][1]))
+
+
+_medidas_45()
 if not globals().get("SOLO_DEFINIR"):     # (18-nov) receta.tramos_fuera usa las cuentas (Planificador.vista) sin armar nada
     if not DRY_RUN:
         import threading as _th_fases

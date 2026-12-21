@@ -192,22 +192,26 @@ SEGUNDOS = {"1min": 60, "3min": 180, "15min": 900, "30min": 1800}      # lo que 
 # está marcada en Tráilers › 15-30 min; no va en VERSIONES (la ventana no la ofrece como duración suelta)
 PELICULA = "pelicula"
 SEGUNDOS[PELICULA] = 1200
+# (21-dic, mejora 2390; la persona: «crea una plantilla horizontal 6 de 45 minutos») el de 45 MIN (Horizontal 6,
+# automaticas.LARGAS «TRAILER PLANTILLA 10»): como la película, solo sale si su plantilla está marcada
+LARGO_45 = "45min"
+SEGUNDOS[LARGO_45] = 2700
 
 
 def versiones_largas():
     """Las versiones que piden las plantillas LARGAS además de VERSIONES: la película, con la mejora 2001."""
     try:
         import mejoras
-        return [PELICULA] if mejoras.activa(2001) else []
+        return ([PELICULA] if mejoras.activa(2001) else []) + ([LARGO_45] if mejoras.activa(2390) else [])
     except Exception:
-        return [PELICULA]
+        return [PELICULA, LARGO_45]
 ETIQUETA_VERTICAL = "VERTICAL"      # las lineas del formato vertical: «XV 2026-11-08 - VERTICAL 1min»
 # (1.9.1) el formato vertical usa tambien lo horizontal, recortado a lo importante (build_trailers.HORIZONTAL_EN_VERTICAL)
 SIN_VERTICALES = ("El formato vertical no tiene video suficiente en el material para esa duración. Suelta más "
                   "videos o arma una duración más corta.")
 # Voz original (pastor, brindis, discursos) sobre la musica: como viene cada version en Ajustes. En la de 30 min va
 # siempre y no se pregunta (igual que VOZ_DEFECTO / VOZ_SIEMPRE de build_trailers.py).
-VOZ_DEFECTO = {"1min": False, "3min": False, "15min": True, "30min": True, "pelicula": True}    # (18-nov) la de 30 tambien se puede apagar
+VOZ_DEFECTO = {"1min": False, "3min": False, "15min": True, "30min": True, "pelicula": True, "45min": True}    # (18-nov) la de 30 tambien se puede apagar
 CARPETAS = am.CARPETAS          # {"foto": .../1 MATERIAL/FOTOS, "video": .../VIDEOS, "dron": .../DRON}
 ESPERA_ESTABLE = 30             # segundos sin cambios antes de armar (copia terminada)
 ESTADO = rutas.ESTADO
@@ -902,7 +906,7 @@ class SinDormir:
 # DaVinci (sin la referencia) va como los demas, ~185 MB/min. Vertical 9:16: los mismos pixeles, lo mismo. En 4K
 # (80 000 kb/s) MEDIDO x3,16 (16 s de dron 4K y la 069: 26,7 -> 84,4 Mb/s). Antes: 0,1/0,25/1,1/2,2 GB (~71 MB/min,
 # de cuando DaVinci sacaba ~9,6 Mb/s) y x2,5 en 4K: el chequeo de espacio se quedaba corto.
-GB_POR_VERSION = {"1min": 0.181, "3min": 0.338, "15min": 2.77, "30min": 5.53, "pelicula": 3.7}   # la película: 20 min
+GB_POR_VERSION = {"1min": 0.181, "3min": 0.338, "15min": 2.77, "30min": 5.53, "pelicula": 3.7, "45min": 8.3}   # la película: 20 min
 GB_3MIN_PLANTILLA = 0.555
 FACTOR_4K = 3.2
 
@@ -3996,7 +4000,7 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
     # (23-nov, MEDIDO: boda de JUTIAPA, 57 videos de GoPro 5,3K, DaVinci ya abierto) el primer video que se arma carga
     # con el media pool y la escucha de DaVinci (ARMADO_PRIMERO). 1 + 3 min = 265 s (185 + 74); 15 + 30 min = 425 s
     # (231 + 167). Con estas cuentas: 277 y 422
-    armado = {"1min": 80, "3min": 75, "15min": 130, "30min": 170, "pelicula": 150}
+    armado = {"1min": 80, "3min": 75, "15min": 130, "30min": 170, "pelicula": 150, "45min": 230}
     p["armar"] = (ARMADO_PRIMERO if versiones or verticales else 0) + sum(armado.get(v, 60) for v in versiones) \
         + 35 * len(verticales) + n_videos * 0.3 + 26 * max(0, int(plantillas or 0))
     p["render"] = p["master"] = p["revisar"] = 0.0
@@ -5706,8 +5710,8 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
             horizontal, op["solo"] = True, list(largas_v)
         elif op.get("solo"):
             op["solo"] = [v for v in todas_v if v in set(op["solo"]) | set(largas_v)]
-        elif PELICULA in largas_v:               # (mejora 2001) «todas» (solo = None) no lleva la película: se pide
-            op["solo"] = list(VERSIONES) + [PELICULA]
+        elif [v for v in largas_v if v not in VERSIONES]:   # (mejoras 2001 y 2390) «todas» (solo = None) no lleva la
+            op["solo"] = list(VERSIONES) + [v for v in largas_v if v not in VERSIONES]   # película ni el de 45: se piden
         if isinstance(op.get("voz"), dict):
             op["voz"] = dict(op["voz"], **{v: True for v in largas_v})
         for n in sorted(de_motor):
