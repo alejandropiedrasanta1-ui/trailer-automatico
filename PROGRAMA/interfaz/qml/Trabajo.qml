@@ -590,7 +590,8 @@ Item {
     function portadaDe(etq, orden) {
         var n = nombresDe(etq)
         for (var i = 0; i < n.length; i++) { var x = fotoDe(n[i]); if (x) return x }
-        return fotos.length ? fotos[orden % fotos.length] : ""
+        // (21-dic, VISTO en el registro: «Unable to assign [undefined] to QUrl») la fila que se va tiene index -1
+        return fotos.length ? (fotos[((orden % fotos.length) + fotos.length) % fotos.length] || "") : ""
     }
     readonly property var tomasCuadro: {
         var n = nombresDe(_etqCuadro), r = [], i, x
@@ -3427,7 +3428,7 @@ Item {
             if (raiz.quieto_ || !raiz.visible) return
             fiesta.stop()
             cel = 0
-            esperaF.duration = espera
+            esperaF.duration = Math.max(0, espera)
             fiesta.start()
         }
         Connections {                           // el final: todas las listas se encienden en cascada
@@ -3452,7 +3453,7 @@ Item {
         opacity: 0
         Component.onCompleted: { _antes = e; entraT.start() }
         SequentialAnimation { id: entraT
-            PauseAnimation { duration: raiz.quieto_ ? 0 : 60 * tv.orden }
+            PauseAnimation { duration: raiz.quieto_ ? 0 : 60 * Math.max(0, tv.orden) }   // (21-dic) index -1 al irse
             NumberAnimation { target: tv; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic } }
 
         Rectangle {
