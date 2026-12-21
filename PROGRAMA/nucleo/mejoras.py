@@ -912,6 +912,10 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2508, "La misma toma nunca seguida, ni junto a un momento en vivo", True,
+          "(21-dic, VISTO en seco en el de 30 y 45 min de la boda 19-dic: la 023 en vivo y justo detrás otro plano de "
+          "la 023) si dos planos seguidos son de la misma toma y uno es en vivo o el relleno de al lado no basta, el "
+          "plano normal se cambia por un relleno a 3 planos o menos. Apagada, esa pareja se queda")
 registrar(2507, "Títulos del pack solo si su animación cabe", True,
           "(21-dic, VISTO: el VIDEO DRON falló dos veces al 95 % —«KFS cannot get Parameter … at time 110», su tarjeta "
           "final de 92 cuadros con un título del pack de 120—) un título de mWedding va solo en un clip al menos tan "

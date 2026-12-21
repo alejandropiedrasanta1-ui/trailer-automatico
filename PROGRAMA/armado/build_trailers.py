@@ -8626,7 +8626,13 @@ def misma_toma_separada(zonas):
     los videos largos, dos planos seguidos de la MISMA toma se separan con el plano de RELLENO que tienen al lado (pasa
     en medio). Solo se mueve relleno (nunca lo en vivo, con voz ni protegido), los dos de la pareja tienen que ser
     planos normales (un momento en vivo partido no se toca) y no puede quedar otra pareja igual. Los largos no cambian:
-    solo el orden de dos vecinos. Devuelve cuántas parejas separó."""
+    solo el orden de dos vecinos. Devuelve cuántas parejas separó.
+    (21-dic, mejora 2508; VISTO en seco en el de 30 y 45 min de la boda 19-dic: la 023 EN VIVO —la ceremonia, 1-37 s—
+    y justo detrás otro plano de la 023 —194 s—, con la 023 otra vez dos planos después: el en vivo no se mueve y el
+    vecino de relleno dejaba otra pareja) Con la mejora encendida, uno de la pareja puede ser en vivo o protegido (se
+    queda quieto) y el relleno puede venir de hasta SEPARAR_HASTA planos: se prueba cada cambio de un plano normal de
+    la pareja con un relleno cercano y se queda el que deja menos parejas (y, a igualdad, menos planos de una toma
+    fuera del orden en que pasó)."""
     def normal(p):
         return (isinstance(p, dict) and p.get("tipo") != "foto" and p.get("item") is not None
                 and not Planificador._protegida(p) and not (set(p) - PIEZA_MOVIBLE - MISMA_TOMA_SUELTA))
@@ -8651,6 +8657,59 @@ def misma_toma_separada(zonas):
                     and item(ps, k - 3) is not a.get("item"):
                 ps[k - 2], ps[k - 1] = ps[k - 1], ps[k - 2]      # a · relleno · b
                 n += 1
+    if _mejora(2508):
+        n += _separar_lejos(zonas, normal, relleno)
+    return n
+
+
+SEPARAR_HASTA = 3          # (mejora 2508) a cuántos planos puede estar el relleno que separa dos de la misma toma
+
+
+def _separar_lejos(zonas, normal, relleno):
+    """(mejora 2508) Lo que misma_toma_separada no separó con el vecino: por cada pareja que queda, el plano NORMAL de
+    la pareja (el otro puede ser en vivo) se cambia por un relleno a SEPARAR_HASTA planos o menos; vale el cambio que
+    baja el costo de la zona (10 por pareja + 1 por plano de una toma antes que otro anterior de la misma toma)."""
+    def ruta(p):
+        return ((p.get("item") or {}).get("ruta") or "") if isinstance(p, dict) else ""
+
+    def costo(ps):
+        parejas = sum(1 for x, y in zip(ps, ps[1:]) if ruta(x) and ruta(x) == ruta(y)
+                      and not (isinstance(y, dict) and y.get("abre_con_apoyo")))
+        vistos, fuera = {}, 0
+        for p in ps:
+            r = ruta(p)
+            if not r or not isinstance(p, dict) or p.get("tipo") == "foto":
+                continue
+            t = float(p.get("ini") or 0.0)
+            fuera += sum(1 for u in vistos.get(r, ()) if u > t + 0.5)
+            vistos.setdefault(r, []).append(t)
+        return 10 * parejas + fuera
+    n = 0
+    for _m, _a, _b, ps in zonas:
+        for _vuelta in range(len(ps)):
+            base = costo(ps)
+            if base < 10:
+                break
+            mejor = None
+            for k in range(1, len(ps)):
+                if not (ruta(ps[k]) and ruta(ps[k]) == ruta(ps[k - 1])) or ps[k].get("abre_con_apoyo"):
+                    continue
+                for m in (k - 1, k):
+                    if not normal(ps[m]):
+                        continue
+                    for j in range(max(0, m - SEPARAR_HASTA), min(len(ps), m + SEPARAR_HASTA + 1)):
+                        if j in (k - 1, k) or not relleno(ps[j]):
+                            continue
+                        ps[m], ps[j] = ps[j], ps[m]
+                        c = costo(ps)
+                        ps[m], ps[j] = ps[j], ps[m]
+                        if c // 10 < base // 10 and (mejor is None or (c, abs(j - m)) < mejor[:2]):
+                            mejor = (c, abs(j - m), m, j)
+            if mejor is None:
+                break
+            _c, _d, m, j = mejor
+            ps[m], ps[j] = ps[j], ps[m]
+            n += 1
     return n
 
 

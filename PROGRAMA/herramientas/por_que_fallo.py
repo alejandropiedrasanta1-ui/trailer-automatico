@@ -20,8 +20,9 @@ import sys
 PISTAS = [
     (r"Could not find font", "falta una letra en el equipo: packs.arreglar_titulos la cambia por otro estilo de su "
                              "familia antes del render; o instalarla"),
-    (r"KFS cannot get Parameter|KeyStretcher", "título del pack más corto que su animación (KeyStretcher): "
-                                               "packs.arreglar_titulos alarga el rango de su composición"),
+    (r"KFS cannot get Parameter|KeyStretcher", "título del pack más corto que su animación (KeyStretcher): desde "
+                                               "la mejora 2507 packs.utilizable no lo pone en un clip más corto; "
+                                               "alargar el rango NO basta"),
     (r"NVENC|codec cannot be initialized|Nvidia codec", "el codificador de la tarjeta no abre: reiniciar DaVinci "
                                                         "(renderizar ya lo hace) y mirar la memoria de video"),
     (r"Media Offline|offline", "un clip sin su archivo: reenlazar (motor.reenlazar)"),
@@ -89,6 +90,29 @@ def _clips_en(nombre_linea, tc):
     return out or ["  (ningún clip en ese timecode)"]
 
 
+def _sin_render_error(eventos, minutos):
+    """(21-dic, VISTO: el VIDEO DRON quedó «Failed» al 95 % y el registro NO tenía «Render Error», solo cientos de
+    «KFS cannot get Parameter … at time 110»: la herramienta decía «ningún fallo») Sin «Render Error», los ERROR de
+    DaVinci que casan con una pista conocida, agrupados, con su hora y su pista."""
+    causas, horas = {}, {}
+    for t, quien, nivel, txt in eventos:
+        if nivel != "ERROR" or quien == "GPU.SingleBoardMgr" or not any(re.search(p, txt, re.I) for p, _ in PISTAS):
+            continue
+        clave = re.sub(r"at time \d+", "at time N", txt)[:150]
+        causas[clave] = causas.get(clave, 0) + 1
+        horas.setdefault(clave, [t, t])[1] = t
+    if not causas:
+        return "Ningún «Render Error» de DaVinci en los últimos %d min." % minutos
+    filas = ["Ningún «Render Error» en los últimos %d min, pero DaVinci anotó errores que hacen fallar un render:" % minutos]
+    for c, n in sorted(causas.items(), key=lambda x: -x[1])[:6]:
+        a, b = horas[c]
+        filas.append("  %4d× %s–%s  %s" % (n, a.strftime("%H:%M:%S"), b.strftime("%H:%M:%S"), c))
+    todo = " ".join(causas)
+    for p in [p for pat, p in PISTAS if re.search(pat, todo, re.I)][:2]:
+        filas.append("  → %s" % p)
+    return "\n".join(filas)
+
+
 def explicar(minutos=180, ruta=None):
     """OJO: DaVinci empieza un ResolveDebug.txt nuevo cada vez que abre: lo de antes de reabrirlo ya no está."""
     ruta = ruta or _registro_davinci()
@@ -110,7 +134,7 @@ def explicar(minutos=180, ruta=None):
             eventos.append((t, m.group(1), m.group(2), m.group(4).strip()))
     fallos = [(i, e) for i, e in enumerate(eventos) if "Render Error" in e[3]]
     if not fallos:
-        return "Ningún «Render Error» de DaVinci en los últimos %d min." % minutos
+        return _sin_render_error(eventos, minutos)
     renders = _lineas_programa()
     filas = []
     for i, (t, _q, _n, texto) in fallos:
