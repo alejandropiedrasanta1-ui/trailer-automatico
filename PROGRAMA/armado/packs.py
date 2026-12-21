@@ -341,14 +341,28 @@ def cuadros_animacion(texto):
 
 
 def utilizable(nombre, dur=None, texto=None):
-    """None si el título del pack sirve (todas sus letras en el equipo); si no, el motivo. (Un clip más corto que su
-    animación sí sirve: titulo_en_item alarga el rango de su composición, PROBADO en DaVinci.)"""
+    """None si el título del pack sirve (todas sus letras en el equipo y, con la mejora 2507, su animación cabe en un
+    clip de `dur` cuadros); si no, el motivo. (Apagada la 2507, un clip más corto se aceptaba alargando el rango de su
+    composición en titulo_en_item: el 21-dic eso no bastó y el render falló.)"""
     texto = texto if texto is not None else setting("Titles", nombre)
     if not texto:
         return "no está en el pack"
     faltan = faltan_fuentes(texto)
     if faltan:
         return "falta la letra %s en el equipo" % ", ".join(faltan)
+    # (21-dic, mejora 2507; VISTO dos veces el 21-dic: el VIDEO DRON «Failed» al 95 % con «KFS cannot get Parameter for
+    # Fotogramas clave at time 110» —su tarjeta final de 92 cuadros con un título de 120, aunque el rango de la
+    # composición ya llegaba a 122—) alargar la composición no siempre basta: el título va solo si su animación cabe
+    # en el clip; si no, otro del mismo papel o el diseño propio
+    try:
+        import mejoras
+        estricto = mejoras.activa(2507)
+    except Exception:
+        estricto = True
+    if estricto and dur:
+        n_anim = cuadros_animacion(texto)
+        if n_anim and n_anim > int(dur):
+            return "su animación (%d cuadros) no cabe en el clip de %d" % (n_anim, int(dur))
     return None
 
 

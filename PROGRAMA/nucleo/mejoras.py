@@ -912,6 +912,11 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2507, "Títulos del pack solo si su animación cabe", True,
+          "(21-dic, VISTO: el VIDEO DRON falló dos veces al 95 % —«KFS cannot get Parameter … at time 110», su tarjeta "
+          "final de 92 cuadros con un título del pack de 120—) un título de mWedding va solo en un clip al menos tan "
+          "largo como su animación; si no, otro del mismo papel que quepa o el diseño propio. Apagada, se alargaba la "
+          "composición (no siempre basta: el render falla)")
 registrar(2506, "VIDEO TERMINADO en carpetas", True,
           "(21-dic, la persona: «ordena mejor las carpetas del evento») al terminar el armado (y «Renderizar lo "
           "editado») cada video pasa a su carpeta dentro de VIDEO TERMINADO: 1 TRAILERS, 2 VERTICALES, 3 VIDEOS LARGOS y "

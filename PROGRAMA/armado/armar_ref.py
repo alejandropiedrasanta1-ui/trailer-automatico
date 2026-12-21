@@ -4541,9 +4541,6 @@ def _medir_temblor(elegidas, info, log):
     except Exception as ex:
         log("  plantilla: sin estabilizador (%s)" % ex)
         return None, [None] * len(elegidas)
-    if est.apagado():                            # (mejora 2503) ninguna toma se estabiliza: ni zoom ni gelatina
-        log("  plantilla: sin estabilizar las tomas (como se grabaron).")
-        return None, [None] * len(elegidas)
     from concurrent.futures import ThreadPoolExecutor
 
     def medir(par):
@@ -6276,6 +6273,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         log("capitulos ? | sin contar: %s" % ex)
     t_med = time.time()
     est, medidas = _medir_temblor(elegidas, info, log)
+    # (mejora 2503) ninguna toma se estabiliza (ni zoom ni gelatina), pero lo medido sigue eligiendo las tomas firmes
+    # para la cámara lenta (_elegir_lentos): sin medir, el 21-dic la Horizontal 2 salió con 0 lentos en vez de 15
+    sin_estab = est is not None and est.apagado()
+    if sin_estab:
+        log("  plantilla: sin estabilizar las tomas (como se grabaron); lo medido solo elige los lentos.")
     lentos = _elegir_lentos(elegidas, info, medidas)
     vel_c = getattr(calcar, "vel", None) or {}
     if len(vel_c) >= 0.5 * len(elegidas):          # (30-nov) calcada: lento donde lo tiene la referencia
@@ -6575,7 +6577,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 con_toma.append((r2[0], item, b1 / sfps, (b2 - b1) / sfps * LENTO_VEL))
                 if _poner_lento(resolve, r2[0], item, fps):
                     n_rampas += 1
-                if est is not None and medidas[k]:       # (30-nov) las dos partes, cada una a su velocidad
+                if est is not None and medidas[k] and not sin_estab:   # (30-nov) las dos partes, a su velocidad
                     a_estabilizar.append((r1[0], medidas[k], a1 / sfps, 1.0))
                     a_estabilizar.append((r2[0], medidas[k], b1 / sfps, LENTO_VEL))
                 pos_f += largo_f
@@ -6633,9 +6635,9 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     log("  plantilla: plano lento %d quedó de %d cuadros (hueco %d)." % (k + 1, x.GetDuration(), largo_f))
                 # (30-nov, la persona: «mejora la estabilidad») el lento tambien, a su velocidad (antes iba sin
                 # estabilizar: justo los planos largos y emotivos)
-                if est is not None and medidas[k]:
+                if est is not None and medidas[k] and not sin_estab:
                     a_estabilizar.append((x, medidas[k], a / sfps, LENTO_VEL))
-            elif est is not None and medidas[k]:
+            elif est is not None and medidas[k] and not sin_estab:
                 # (15-dic) desde el cuadro donde empieza el clip (int() lo deja hasta 1 cuadro antes de «ini»): con la
                 # corrección corrida un cuadro, el temblor rápido no se quita
                 a_estabilizar.append((x, medidas[k], a / sfps, 1.0))
