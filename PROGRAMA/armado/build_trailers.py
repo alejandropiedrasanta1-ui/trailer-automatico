@@ -8883,6 +8883,105 @@ def claves_por_foto(zonas, plan, fps):
     return puestos
 
 
+def claves_por_video(zonas, plan, fps):
+    """(21-dic, mejora 2513; VISTO en seco en el 3 min de la boda 19-dic: «pasos del día que el material tiene y no
+    salen: sorpresa» —en 4 videos de la fiesta, la 039 con CLIP 0,92—) En 1 y 3 min (las fotos solo en la intro), cada
+    paso del día que los VIDEOS tienen (nota_plan.claves_en_material) y el plan no enseña entra: un instante SEGURO del
+    paso (Planificador._claves_seguras) en una toma que aún se puede usar, en su parte buena y sin cuadros malos, con
+    puntaje de plano bueno, toma el sitio del plano NORMAL de su momento más cercano en la hora (no en vivo, ni
+    protegido, ni el cierre, ni uno que ya enseña otro paso, ni junto a la misma toma). Misma duración: los cortes no se
+    mueven. Devuelve los pasos puestos."""
+    import nota_plan
+    hay = nota_plan.claves_en_material(list(plan.vids), TIPO_EVENTO)
+    vistas = set(nota_plan.medidas(zonas, fps).get("claves") or [])
+    puestos = []
+    for k in [k for k in nota_plan.CLAVES_HISTORIA if k in hay and k not in vistas]:
+        momentos = nota_plan.CLAVE_MOMENTO.get(k)
+        cands = []
+        for v in plan.vids:                      # (las que ya no se pueden usar, solo para correr su propio plano)
+            if v.get("tipo") != "video" or v.get("descartar"):
+                continue
+            cands += [(v, t) for t, kk in plan._claves_seguras(v) if kk == k]
+        if not cands:
+            continue
+        cuenta_c = {}                            # cuántos planos enseñan cada paso (como lo cuenta nota_plan)
+        for _n, _a, _b, ps in zonas:
+            for p in ps:
+                if isinstance(p, dict) and p.get("item"):
+                    a_c, l_c = float(p.get("ini") or 0.0), p.get("dur_f", 0) / float(fps)
+                    for kk in {kk for t, kk in nota_plan.claves_de(p["item"])
+                               if p.get("tipo") == "foto" or a_c - 0.5 <= t <= a_c + l_c + 0.5}:
+                        cuenta_c[kk] = cuenta_c.get(kk, 0) + 1
+        mejor = None
+        for nombre, _a, _b, ps in zonas:
+            # (VISTO en el 3 min: el único sitio de la sorpresa en la fiesta era el plano que enseña el primer baile) el
+            # RESUMEN del principio cuenta el día entero: también sirve, después de los planos de su capítulo
+            resumen = nombre == "APERTURA"
+            if momentos and nombre not in momentos and not resumen:
+                continue
+            for j, p in enumerate(ps):
+                if not isinstance(p, dict) or p.get("tipo") != "video" or p.get("en_vivo") or p.get("final") \
+                        or p.get("heroe") or p.get("intro") or Planificador._protegida(p) or set(p) - PIEZA_MOVIBLE:
+                    continue
+                if resumen and momentos and (p.get("momento") or (p.get("item") or {}).get("momento")) not in momentos:
+                    continue                     # en el resumen, en lugar de un plano de ese mismo momento
+                it_p = p.get("item") or {}
+                a_p = float(p.get("ini") or 0.0)
+                l = p["dur_f"] / float(fps)
+                if l < 1.0 or any(cuenta_c.get(kk, 0) <= 1 for t, kk in nota_plan.claves_de(it_p)
+                                  if a_p - 0.5 <= t <= a_p + l + 0.5):
+                    continue                     # el ÚNICO plano que enseña otro paso del día: no se quita
+                vecinas = {(ps[i].get("item") or {}).get("ruta") for i in (j - 1, j + 1)
+                           if 0 <= i < len(ps) and isinstance(ps[i], dict)}
+                mom_l = list(momentos) if (resumen and momentos) else [nombre]   # el resumen: lo libre de su momento
+                for v, t in cands:
+                    # (VISTO en el 3 min: la 039 ya salía 2 veces —en un trozo sin la sorpresa— y su sorpresa segura a
+                    # los 116 s quedaba fuera) el plano de esa misma toma se puede CORRER a su paso: no gasta otro uso
+                    if v is not it_p and (v["ruta"] in vecinas or not plan.puede_usar(v)):
+                        continue
+                    if v is it_p:
+                        propias = plan.usados.get(v["ruta"]) or []
+                        plan.usados[v["ruta"]] = [(u, w) for u, w in propias
+                                                  if not (abs(u - a_p) < 0.05 and abs(w - (a_p + l)) < 0.05)]
+                        try:
+                            libres_v = plan.libres(v, mom_l)
+                        finally:
+                            plan.usados[v["ruta"]] = propias
+                    else:
+                        libres_v = plan.libres(v, mom_l)
+                    for u0, u1 in libres_v:
+                        if u1 - u0 < l or not (u0 <= t <= u1):
+                            continue
+                        x = max(u0, min(t - l / 2.0, u1 - l))
+                        if not (x + 0.3 <= t <= x + l - 0.3) or _toca_malo(plan, v, x, l):
+                            continue
+                        sc = float(plan.puntaje(v, x, l))
+                        if sc < umbral_plano(v):
+                            continue
+                        try:
+                            dt = abs((_hora(v, t) - _hora(it_p, a_p + l / 2.0)).total_seconds())
+                        except Exception:
+                            dt = 0.0
+                        clave_m = (resumen, dt, -sc)
+                        if mejor is None or clave_m < mejor[0]:
+                            mejor = (clave_m, ps, j, v, x)
+        if mejor is None:
+            continue
+        _c, ps, j, v, x = mejor
+        p = ps[j]
+        it_p, a_p = p.get("item") or {}, float(p.get("ini") or 0.0)
+        l = p["dur_f"] / float(fps)
+        plan.usados[it_p.get("ruta")] = [(u, w) for u, w in plan.usados.get(it_p.get("ruta"), [])
+                                         if not (abs(u - a_p) < 0.05 and abs(w - (a_p + l)) < 0.05)]
+        plan.usos[it_p.get("ruta")] = max(0, plan.usos.get(it_p.get("ruta"), 0) - 1)
+        q = plan._pieza(v, x, p["dur_f"])
+        nueva = dict(p)
+        nueva.update({kk: q[kk] for kk in ("tipo", "item", "ini", "orden", "momento", "hash")})
+        ps[j] = nueva
+        puestos.append(k)
+    return puestos
+
+
 SEPARAR_HASTA = 3          # (mejora 2508) a cuántos planos puede estar el relleno que separa dos de la misma toma
 
 
@@ -15151,6 +15250,14 @@ def main():
                             ver["sufijo"], ", ".join(k_f), "" if len(k_f) == 1 else "n"))
                 except Exception as ex:
                     aviso("%s: los pasos del día en fotos sin revisar (%s)" % (ver["sufijo"], ex))
+            if not plan.es_largo() and _mejora(2513):   # (mejora 2513) y en 1 y 3 min, con un trozo de su video
+                try:
+                    k_v = claves_por_video(zonas, plan, fps)
+                    if k_v:
+                        print("%s: %s, que no se veía%s, con su momento en video en el sitio de otro plano de ese "
+                              "momento." % (ver["sufijo"], ", ".join(k_v), "" if len(k_v) == 1 else "n"))
+                except Exception as ex:
+                    aviso("%s: los pasos del día en video sin revisar (%s)" % (ver["sufijo"], ex))
             lentos, estab = plan.marcar_efectos(zonas, fps, LENTOS.get(ver["sufijo"], 2),
                                                 LENTO_NATURAL.get(ver["sufijo"], 0.0),
                                                 (ritmo.ULTIMO.get("partes") if ritmo and golpes else None))

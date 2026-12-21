@@ -912,6 +912,11 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2513, "Los pasos del día también en 1 y 3 min", True,
+          "(21-dic, VISTO en seco: el 3 min de la boda 19-dic no enseñaba la sorpresa, grabada en 4 videos de la fiesta) "
+          "en 1 y 3 min, un paso del día que los videos tienen y el tráiler no enseña entra con su trozo de video en el "
+          "sitio de otro plano de su momento o del resumen del inicio (misma duración; nunca el único plano de otro paso). "
+          "Apagada, faltaba")
 registrar(2512, "La película no pierde la ceremonia al acortarse", True,
           "(21-dic, VISTO en seco con la boda 19-dic: la iglesia de la película bajaba de 447 a 95 s y perdía la "
           "ceremonia en vivo de la toma principal) al acortar la película, un capítulo nunca queda más corto que sus "
