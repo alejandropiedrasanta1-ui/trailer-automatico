@@ -45,6 +45,9 @@ def main(args):
     if "--con-davinci" not in args:                     # como si DaVinci no estuviera instalado: no se toca tu proyecto
         env["RESOLVE_SCRIPT_LIB"] = os.path.join(zona, "no_hay", "fusionscript")
         env["RESOLVE_SCRIPT_API"] = os.path.join(zona, "no_hay")
+        # (21-dic) desde la 1.9.27 el programa busca DaVinci por su cuenta si esa ruta no está: sin esto se armaba y
+        # renderizaba en el DaVinci de verdad (rutas: TRAILER_SIN_DAVINCI)
+        env["TRAILER_SIN_DAVINCI"] = "1"
     material = os.path.join(zona, "para soltar")
     os.makedirs(material)
     r = subprocess.run(orden + ["--tarea", "material_prueba", material], env=env)

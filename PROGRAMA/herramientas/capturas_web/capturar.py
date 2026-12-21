@@ -26,7 +26,8 @@ WEB_IMG = os.path.join(os.path.dirname(os.path.dirname(PROG)), "WEB CINEMA PRODU
 GUIONES = {"inicio": "guion_inicio", "trabajo": "guion_trabajo", "ajustes": "guion_ajustes"}
 # (6-dic) solo si se piden por su nombre (no son para la web): «vertical» prueba la página Vertical («Baraja») con las
 # plantillas de fábrica: pasa cartas, marca, cambia de categoría, mide los cuadros y deja vertical_*.png + medida.txt
-APARTE = {"vertical": "guion_vertical", "popups": "guion_popups"}   # (21-dic) popups: cada tipo de popup
+APARTE = {"vertical": "guion_vertical", "popups": "guion_popups",   # (21-dic) popups: cada tipo de popup
+          "horizontal": "guion_horizontal"}                         # (21-dic) la página Horizontal (Tráilers, Videos largos)
 A_LA_WEB = {"inicio": ["app-inicio.webp", "centro/app-trailer.webp"], "analizando": ["app-analizando.webp"],
             "capitulos": ["app-capitulos.webp", "centro/mini-trailer.webp"], "ajustes": ["app-ajustes.webp"]}
 
@@ -70,7 +71,8 @@ def correr(nombre, zona, salida):
                TRAILER_IA_DESCARGA=os.environ.get("TRAILER_IA_DESCARGA", "0"),
                # (15-dic, VISTO) con el material soltado y ya analizado, la Sala abría DaVinci ESCONDIDO y quedaba abierto
                TRAILER_ADELANTAR_DAVINCI="0", TRAILER_DAVINCI_SIN_VENTANA="0",
-               RESOLVE_SCRIPT_LIB=os.path.join(zona, "no_hay", "fusionscript"), RESOLVE_SCRIPT_API=os.path.join(zona, "no_hay"))
+               RESOLVE_SCRIPT_LIB=os.path.join(zona, "no_hay", "fusionscript"), RESOLVE_SCRIPT_API=os.path.join(zona, "no_hay"),
+               TRAILER_SIN_DAVINCI="1")      # (21-dic) sin esto el programa encuentra el DaVinci de siempre por su cuenta
     if nombre == "inicio":
         env["CAP_MATERIAL"] = material(zona)
     if nombre == "vertical":                    # una de XV años (solo info y portada de una de fábrica) para ver «XV 1»

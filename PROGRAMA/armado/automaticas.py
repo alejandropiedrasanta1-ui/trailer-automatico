@@ -1159,7 +1159,11 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
     os.makedirs(c, exist_ok=True)
     musica = os.path.join(c, "musica.m4a")
     # (8-dic) se prueba aparte: una canción que no sirve no pisa la música de la plantilla que ya estaba hecha
-    prueba = os.path.join(c, "musica_prueba.m4a")
+    # (21-dic, VISTO probando la página Vertical: dos preparaciones de AUTOMATICO 1 a la vez —la ventana lanzaba otra
+    # cada vez que se abría la página— chocaban en «musica_prueba.m4a» con WinError 32 y la plantilla no se hacía con
+    # ninguna canción) una prueba POR proceso e hilo: nunca la pisa otra
+    import threading
+    prueba = os.path.join(c, "musica_prueba_%d_%d.m4a" % (os.getpid(), threading.get_ident() % 100000))
     try:
         if not _hacer_musica(origen, hasta, dur, prueba, log, alargar=not fija):
             return None

@@ -83,6 +83,16 @@ def _video(ruta, dt, fuente, dur=6, tam="640x360", audio=True, meta=None):
             ("color=c=black:s=%s:r=30" % tam) if fuente == "negro" else "%s=s=%s:r=30" % (fuente, tam)]
     if audio:
         base += ["-f", "lavfi", "-t", str(dur), "-i", "sine=f=%d" % (220 + 40 * (len(ruta) % 9))]
+    if fuente != "negro":
+        # (21-dic, VISTO: con 6 fuentes de prueba para 17 videos, el detector de copias —más nuevo que esta prueba—
+        # apartaba 12 como «la misma toma reenviada»: el maquillaje se quedaba sin videos, el vertical sin material y
+        # Material con 34) cada video, DISTINTO: su tono y tres cajas en sitios suyos (semilla: su nombre)
+        rnd = random.Random(os.path.basename(ruta))
+        ancho, alto = (int(x) for x in tam.split("x"))
+        cajas = ",".join("drawbox=x=%d:y=%d:w=%d:h=%d:color=0x%06x@0.95:t=fill" % (
+            rnd.randrange(ancho * 2 // 3), rnd.randrange(alto * 2 // 3), ancho // 4, alto // 4, rnd.randrange(1 << 24))
+            for _ in range(3))
+        base += ["-vf", "hue=h=%d:s=1.3,%s" % (rnd.randrange(360), cajas)]
     cola = []
     for k, v in (meta or {}).items():
         cola += ["-metadata", "%s=%s" % (k, v)]
@@ -271,7 +281,9 @@ class Guion:
             self._vio_copia = True
             self.foto("3_copiando")
         if w.flujo in ("datos", "cuenta") or (w.flujo is None and w.copia is None and w.trabajo is None):
-            self._revisar_copia(w)
+            # (21-dic) solo antes de la orden: al armar los archivos se renombran en su sitio (el del emoji ya no está)
+            if not getattr(self, "_orden_dada", False):
+                self._revisar_copia(w)
             if w.flujo == "datos":
                 self.foto("4_datos_del_evento")
                 self.ok("pide el tipo de evento y los nombres")
@@ -295,6 +307,7 @@ class Guion:
                 # la orden de la persona, FUERA de este tic (7-dic): si abre un aviso que espera (la clave de la
                 # licencia en el compilado), en Windows este reloj no vuelve a sonar hasta que se cierre
                 from PySide6.QtCore import QTimer
+                self._orden_dada = True
                 QTimer.singleShot(0, w._play)
                 return
             else:
@@ -304,6 +317,10 @@ class Guion:
                     self.foto("5_pide_licencia")
                     self.ok("instalado sin licencia: «Empezar» pide la clave y no arma (el armado se prueba con el codigo)")
                     return self._terminar()
+                if getattr(w, "_ultimo_fallo", None) or w.resultado:
+                    # (21-dic, VISTO: con el material ya analizado en la sala, el armado sin DaVinci empieza y acaba
+                    # —con el aviso claro— en ~15 s, entre dos miradas de este reloj) sí armó: a ver el análisis y el plan
+                    return self._pasar("armado")
                 self.falla("despues de la orden no pidio los datos ni armo: %s" % w.aviso_t.text())
                 return self._terminar()
             self._pasar("armado")
@@ -376,8 +393,11 @@ class Guion:
             if nuevo in nombres:
                 nombres.setdefault(viejo, nombres[nuevo])
         import re
+        # (21-dic) hoy el nombre lleva además A-ROLL/B-ROLL y lo que dijo la revisión («- BUENA COMPLETA, 6 S», «- TOMA
+        # MALA, NO USAR (DESENFOCADA)»): la prueba solo aceptaba el nombre corto de la 1.5.7
         bien_nombre = [n for n in renombres.values() if re.match(
-            r"^(FOTO|DRON|VIDEO (VERTICAL|HORIZONTAL)) \d{3} \((MAQUILLAJE|CEREMONIA|FIESTA)\)\.\w+$", n)]
+            r"^(FOTO|DRON|VIDEO (VERTICAL|HORIZONTAL)) \d{3}( [AB]-ROLL \([^)]*\))? \((MAQUILLAJE|CEREMONIA|FIESTA)\)"
+            r"( - .*)?\.\w+$", n)]
         if renombres and len(bien_nombre) == len(renombres):
             self.ok("renombrados en su carpeta con tipo y momento: %d (p. ej. «%s»)" % (len(renombres), sorted(bien_nombre)[0]))
         else:

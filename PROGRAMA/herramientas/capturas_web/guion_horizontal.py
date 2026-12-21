@@ -333,7 +333,7 @@ def main():
     env = dict(os.environ, TRAILER_DATOS=datos, TRAILER_BASE=os.path.join(zona, "trabajo"), TRAILER_LIBERAR="0",
                TRAILER_AVISOS="0", TRAILER_EN_USO="1", TRAILER_VISION_MODELO="ninguno", TRAILER_MEDIR_FLUIDEZ=salida,
                PYTHONIOENCODING="utf-8", RESOLVE_SCRIPT_LIB=os.path.join(zona, "no_hay", "fusionscript"),
-               RESOLVE_SCRIPT_API=os.path.join(zona, "no_hay"))
+               RESOLVE_SCRIPT_API=os.path.join(zona, "no_hay"), TRAILER_SIN_DAVINCI="1")
     sal = os.path.join(salida, "salida_programa.txt")
     with open(sal, "w", encoding="utf-8") as f:
         subprocess.run([sys.executable, "-c", LANZAR % {"aqui": AQUI, "prog": PROG}], env=env, timeout=300,

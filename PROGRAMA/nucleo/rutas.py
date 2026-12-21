@@ -1021,6 +1021,20 @@ def buscar_davinci():
     return lib
 
 
+if os.environ.get("TRAILER_SIN_DAVINCI") == "1":
+    # (21-dic, VISTO probando: probar_arrastre «sin DaVinci» le daba una RESOLVE_SCRIPT_LIB que no existe, pero desde la
+    # 1.9.27 buscar_davinci encontraba el de siempre y el evento de mentira se armaba Y renderizaba en el DaVinci de la
+    # persona —un proyecto «XV 2026-10-17» de más—) las pruebas lo piden así: como si DaVinci no estuviera instalado
+    # (ni se conecta ni se abre)
+    SCRIPT_LIB = os.path.join(DATOS, "sin_davinci", "fusionscript.dll")
+    RESOLVE_APP = os.path.join(DATOS, "sin_davinci", "Resolve.exe")
+
+    def carpetas_davinci():
+        return []
+
+    def buscar_davinci():
+        return ""
+
 if ES_WIN and os.environ.get("TRAILER_PROBAR_DAVINCI_EN"):
     # prueba: DaVinci instalado SOLO en esa carpeta (p. ej. un enlace a la de verdad), como el cliente de Z:
     _PRUEBA_DV = os.environ["TRAILER_PROBAR_DAVINCI_EN"]

@@ -200,6 +200,8 @@ def _mejora(n):
         return True
 
 
+import threading as _threading
+_CANDADO_AUTOMATICAS = _threading.Lock()   # (21-dic) una sola preparación de las plantillas automáticas a la vez
 APAGAR_AVISO_S = 60              # (21-dic, mejora 2509) aviso con «No apagar» antes de pedir el apagado a Windows
 
 
@@ -3805,7 +3807,10 @@ def app():
                 except Exception as ex:
                     # (5-dic) nunca se recalcula aquí si el proceso falló o se cerró: aquí eran 148 s de Python que
                     # trababan la ventana (y al cerrar, cada uno lanzaba el suyo)
-                    registro.info("Qué entra al video: el proceso aparte falló (%s)." % ex)
+                    # (21-dic, VISTO en el registro: «falló (código 1)» justo cuando la ventana se cerraba: el cierre
+                    # corta los procesos del programa) al cerrar no es un fallo: no se anota
+                    if not getattr(self, "_cerrando", False):
+                        registro.info("Qué entra al video: el proceso aparte falló (%s)." % ex)
                     return None
                 if trabajo_aparte.disponible("plan_ventana"):
                     return None                  # (5-dic) no se pudo lanzar: tampoco aquí (solo con el aparte apagado)
@@ -3959,9 +3964,14 @@ def app():
         def _cargar_plantillas(self):
             def leer():
                 import plantilla_ref
+                candado = False
                 try:                                # (7-dic) AUTOMATICO 1-3 y PLANTILLA 4, la primera vez (en este hilo)
                     import automaticas
-                    if automaticas.faltan():
+                    # (21-dic, VISTO probando la página Vertical: cada vez que se abría la página salía OTRO proceso a
+                    # preparar las automáticas mientras el de antes seguía, y chocaban en sus archivos) una a la vez:
+                    # si ya hay una preparando, esta solo lee la lista
+                    candado = automaticas.faltan() and _CANDADO_AUTOMATICAS.acquire(blocking=False)
+                    if candado:
                         # (17-dic, mejora 2346, MEDIDO con un muestreo de todos los hilos) en este hilo, la IA del
                         # ritmo (musica_ia: ONNX) se quedaba con el candado de Python ~0,65 s al crear su sesión y la
                         # ventana se congelaba al abrir; en su proceso (trabajo_aparte, por debajo de lo normal), no
@@ -3980,6 +3990,9 @@ def app():
                         self._propias_t = None      # Tráilers vuelve a leer «Tus plantillas de tráiler» (PLANTILLA 4)
                 except Exception as ex:
                     registro.info("Plantillas automáticas: %s" % ex)
+                finally:
+                    if candado:
+                        _CANDADO_AUTOMATICAS.release()
                 lista = plantilla_ref.lista()
                 # (30-nov, MEDIDO: 61 ms en el hilo de la ventana al abrir) las portadas se decodifican AQUI (QImage
                 # sirve fuera del hilo de la ventana); ella solo las convierte
@@ -10082,6 +10095,7 @@ def app():
                 self._guardar()
             except Exception:
                 pass
+            self._cerrando = True                            # (21-dic) se cierra: lo que se corte ya no es un fallo
             pre = getattr(self, "preanalisis", None)
             if pre is not None and pre.isRunning():          # (1.8.2) el analisis previo se corta (lo hecho ya
                 rutas.PARAR.set()                            # esta guardado por archivo) y se espera un poco
@@ -10106,6 +10120,7 @@ def app():
         def _apagar_todo(self):
             """(29-nov, la persona: «debería cerrar todo, incluso las IA locales, todo lo relacionado al programa»)
             La IA suelta la memoria de video y se cierra lo del programa: apagar.todo (también al salir a la fuerza)."""
+            self._cerrando = True                    # (21-dic) lo que se corta ahora no es un fallo (Qué entra al video)
             desde = getattr(self, "_davinci_escondido", None)
             if desde and self.trabajo is None:       # (8-dic) el DaVinci escondido que nadie usó: su Quit (hasta 8 s)
                 import threading
