@@ -4140,6 +4140,7 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
             log("== Renderizando lo editado en su proyecto: %s ==" % ", ".join(editando))
             paso(45, "Renderizando")
             videos = renderizar_videos_editados(log, evento, editando, paso)
+            videos = rutas.ordenar_videos(evento, videos, log)     # (mejora 2506) cada uno en su carpeta
             paso(100, "Listo")
             marcar_terminado(evento, videos)
             return {"evento": evento, "videos": videos, "carpeta": rutas.carpeta_terminado(evento), "avisos": [],
@@ -4172,6 +4173,7 @@ def renderizar_editado(log, avance=None, evento=None, videos=None):
         marcar_terminado(evento, videos)
         preparar_edicion(evento, log)
         renderizar.poner_revision_ia(log)             # (18-nov) la IA reviso mientras se hacian las plantillas
+        videos = rutas.ordenar_videos(evento, videos, log)     # (mejora 2506) cada uno en su carpeta
         abrir_al_terminar(evento, log)
         return {"evento": evento, "videos": videos, "carpeta": rutas.carpeta_terminado(evento), "avisos": [],
                 "editado": True}
@@ -6198,6 +6200,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         preparar_edicion(evento, log, solo=[v[0] for v in salida["videos"] or []])
         renderizar.poner_revision_ia(log, paso)      # (18-nov) la IA reviso mientras se hacian las plantillas
         quitar_mov_sobrantes(log)                    # (9-dic) ya nadie lee el .mov: queda solo el MP4
+        salida["videos"] = rutas.ordenar_videos(evento, salida["videos"], log)   # (mejora 2506) en sus carpetas
         abrir_al_terminar(evento, log, solo=[v[0] for v in salida["videos"] or []])   # (1.9.41) de ESTE armado
         boveda_tras_armar(log)
         paso(100, "Listo")

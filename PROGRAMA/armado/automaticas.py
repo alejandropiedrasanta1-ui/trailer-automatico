@@ -220,6 +220,25 @@ def _cristiana():
         return False
 
 
+class _sin_cristiana_h(object):
+    """(21-dic, mejora 2502; la persona: «música cristiana en todas las plantillas horizontales manteniendo el armado,
+    solo se reemplaza la música») Las horizontales automáticas se preparan SIEMPRE con su canción de siempre (mismos
+    cortes, misma base_de: encender o apagar la opción no las rehace); con «Música cristiana» la música se cambia al
+    armar (musica_cristiana.hacer, en armar_ref). Mientras dura, musica_propia.cristiana() dice que no."""
+    def __enter__(self):
+        self.antes = os.environ.get("TRAILER_MUSICA_CRISTIANA")
+        if _mejora(2502):
+            os.environ["TRAILER_MUSICA_CRISTIANA"] = "0"
+        return self
+
+    def __exit__(self, *_a):
+        if self.antes is None:
+            os.environ.pop("TRAILER_MUSICA_CRISTIANA", None)
+        else:
+            os.environ["TRAILER_MUSICA_CRISTIANA"] = self.antes
+        return False
+
+
 def _cancion_horizontal(tipo_evento, log=_log_nada, saltar=0):
     """(ruta, None) de una canción del programa para la PLANTILLA 4 (3 min): la del estilo del tipo de evento que mejor
     llena 3 minutos (épica o romántica; si ninguna llega, la más larga, que se alarga con ella misma)."""
@@ -1356,7 +1375,8 @@ def preparar(log=print, tipo_evento=None):
     libres = [b for b in bases if b["nombre"].upper() not in fijas]   # la canción de una no va a otra
     programa = None                              # (8-dic) las canciones completas del programa, al pedirlas
     try:
-        origen_h, hasta_h = _cancion_horizontal(tipo_evento, log)
+        with _sin_cristiana_h():                  # (mejora 2502) su canción de siempre: el armado no cambia
+            origen_h, hasta_h = _cancion_horizontal(tipo_evento, log)
     except Exception:
         origen_h, hasta_h = None, None
     flojas_vistas = set()                        # (8-dic) las ya medidas flojas no se vuelven a medir
@@ -1460,7 +1480,8 @@ def preparar(log=print, tipo_evento=None):
                        and os.path.isfile(os.path.join(p.get("carpeta") or "", "portada.jpg"))), None)
             cambio, partes = None, None
             if _mejora(2364):                    # (18-dic) la épica y, al final, la fiesta
-                fiesta = _fiesta_horizontal(tipo_evento)
+                with _sin_cristiana_h():
+                    fiesta = _fiesta_horizontal(tipo_evento)
                 if fiesta:
                     epica = origen
                     mezcla, cambio = _mezcla_con_fiesta(origen, fiesta, DUR_HORIZONTAL,
@@ -1482,7 +1503,8 @@ def preparar(log=print, tipo_evento=None):
         log("Aviso: no se pudo preparar «%s» (%s)." % (HORIZONTAL, ex))
     for nombre in MUSICA_FIJA_H:                 # (8-dic) las horizontales con la canción de una plantilla
         try:
-            hechas += _hacer_fija_h(nombre, log, tipo_evento) == "hecha"
+            with _sin_cristiana_h():             # (mejora 2502) con su canción: la cristiana va al armar
+                hechas += _hacer_fija_h(nombre, log, tipo_evento) == "hecha"
         except rutas.Detenido:
             raise
         except Exception as ex:

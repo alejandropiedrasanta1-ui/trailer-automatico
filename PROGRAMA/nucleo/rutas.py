@@ -401,6 +401,86 @@ def videos_terminados(evento):
     return os.path.join(carpeta_terminado(evento), VIDEOS_EVENTO)
 
 
+# (21-dic, mejora 2506; la persona: «ordena mejor las carpetas del evento») VIDEO TERMINADO por dentro, en grupos: los
+# videos se renderizan en VIDEO TERMINADO como siempre y, al terminar el armado (o «Renderizar lo editado»), cada uno
+# pasa a su carpeta (ordenar_videos). Quien busca los videos mira también dentro (videos_del_evento, evento_de_video).
+SUB_VIDEOS = ("1 TRAILERS", "2 VERTICALES", "3 VIDEOS LARGOS", "4 DRON")
+EXT_VIDEO = (".mp4", ".mov")
+
+
+def videos_en_grupos():
+    try:
+        import mejoras
+        return mejoras.activa(2506)
+    except Exception:
+        return False
+
+
+def subcarpeta_video(nombre):
+    """La carpeta de VIDEO TERMINADO donde va un video, por su nombre (rutas.nombre_entrega o nombre_video)."""
+    import re
+    n = os.path.splitext(os.path.basename(str(nombre or "")))[0].upper()
+    if n.startswith("VIDEO DRON"):
+        return SUB_VIDEOS[3]
+    if "VERTICAL" in n.replace("HORIZONTAL", ""):
+        return SUB_VIDEOS[1]
+    m = re.search(r"(\d+)\s*MIN", n)
+    if n.startswith("VIDEO LARGO") or "PELICULA" in n or (m and int(m.group(1)) >= LARGO_DESDE_MIN):
+        return SUB_VIDEOS[2]
+    return SUB_VIDEOS[0]
+
+
+def videos_del_evento(evento):
+    """Todos los videos de VIDEO TERMINADO del evento: los sueltos y los de sus carpetas (SUB_VIDEOS)."""
+    base = videos_terminados(evento)
+    out = []
+    for d in [base] + [os.path.join(base, s) for s in SUB_VIDEOS]:
+        try:
+            out += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.lower().endswith(EXT_VIDEO)
+                    and os.path.isfile(os.path.join(d, f))]
+        except OSError:
+            pass
+    return out
+
+
+def ordenar_videos(evento, videos=None, log=print):
+    """Pasa cada video suelto de VIDEO TERMINADO a su carpeta (SUB_VIDEOS); el de este armado reemplaza al de antes con
+    el mismo nombre (como al rearmar). Nunca toca otra carpeta (p. ej. «VIDEO TERMINADO (ANTES …)»). videos: la lista
+    [(linea, ok, ruta)] del armado, que vuelve con las rutas nuevas. Apagada la mejora 2506, todo queda como está."""
+    if not evento or not videos_en_grupos():
+        return videos
+    base = videos_terminados(evento)
+    nuevas, movidos = {}, 0
+    try:
+        sueltos = [f for f in os.listdir(base) if f.lower().endswith(EXT_VIDEO) and os.path.isfile(os.path.join(base, f))]
+    except OSError:
+        sueltos = []
+    for f in sueltos:
+        o = os.path.join(base, f)
+        d = os.path.join(base, subcarpeta_video(f), f)
+        try:
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            os.replace(o, d)
+            nuevas[os.path.normcase(o)] = d
+            movidos += 1
+        except OSError as ex:
+            log("Aviso: %s quedó suelto en VIDEO TERMINADO (%s)." % (f, ex))
+    if movidos:
+        log("VIDEO TERMINADO en carpetas: %d video%s a %s." % (
+            movidos, "" if movidos == 1 else "s", ", ".join(sorted({os.path.basename(os.path.dirname(x))
+                                                                    for x in nuevas.values()}))))
+    if videos is None:
+        return None
+    out = []
+    for v in videos:
+        v = list(v)
+        if len(v) > 2 and v[2]:
+            r = str(v[2])
+            v[2] = nuevas.get(os.path.normcase(r)) or nuevas.get(os.path.normcase(os.path.splitext(r)[0] + ".mp4")) or r
+        out.append(tuple(v))
+    return out
+
+
 PLANTILLAS_DENTRO = "plantillas_eventos"           # (7-dic) DATOS/plantillas_eventos/<evento>: los .drp de cada video
 
 
@@ -441,9 +521,14 @@ def por_dentro(evento, que):
 
 
 def evento_de_video(ruta):
-    """El evento de un video terminado (…/EVENTO TERMINADO - <evento>/VIDEO TERMINADO/<video>)."""
-    n = os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(ruta))))
-    return n[len(PREFIJO_TERMINADO):] if n.startswith(PREFIJO_TERMINADO) else n
+    """El evento de un video terminado (…/EVENTO TERMINADO - <evento>/VIDEO TERMINADO[/<carpeta>]/<video>)."""
+    d = os.path.dirname(os.path.abspath(ruta))
+    for _ in range(3):                           # (mejora 2506) también desde 1 TRAILERS, 2 VERTICALES…
+        d = os.path.dirname(d)
+        n = os.path.basename(d)
+        if n.startswith(PREFIJO_TERMINADO):
+            return n[len(PREFIJO_TERMINADO):]
+    return os.path.basename(os.path.dirname(os.path.dirname(os.path.abspath(ruta))))
 
 
 def eventos_plantillas_dentro():

@@ -947,13 +947,9 @@ def videos(corto=False):
         return {"evento": None, "videos": [], "editables": []}
     d = rutas.videos_terminados(ev)
     out = []
-    try:
-        nombres = sorted(os.listdir(d))
-    except OSError:
-        nombres = []
-    for f in nombres:
+    for p in rutas.videos_del_evento(ev):        # (mejora 2506) también los de 1 TRAILERS, 2 VERTICALES…
+        f = os.path.basename(p)
         if f.lower().endswith((".mp4", ".mov")):
-            p = os.path.join(d, f)
             try:
                 s = os.stat(p)
             except OSError:

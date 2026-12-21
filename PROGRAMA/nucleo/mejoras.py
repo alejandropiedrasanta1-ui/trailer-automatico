@@ -912,6 +912,18 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2506, "VIDEO TERMINADO en carpetas", True,
+          "(21-dic, la persona: «ordena mejor las carpetas del evento») al terminar el armado (y «Renderizar lo "
+          "editado») cada video pasa a su carpeta dentro de VIDEO TERMINADO: 1 TRAILERS, 2 VERTICALES, 3 VIDEOS LARGOS y "
+          "4 DRON (el de antes con el mismo nombre se reemplaza, como al rearmar). Apagada, todos juntos")
+registrar(2505, "Media pool sin nada suelto", True,
+          "(21-dic, la persona: «ordena mejor las carpetas») en DaVinci, el sonido y el destello de la intro de fotos van "
+          "en EFECTOS › INTRO FOTOS, y las tomas y fotos que importa una plantilla en VIDEO › evento › momento › cámara "
+          "(FOTOS › evento › momento), como las del programa. Apagada, quedaban sueltas en la raíz de su carpeta")
+registrar(2504, "Horizontal: tráilers y videos largos separados", True,
+          "(21-dic, la persona: «ordena mejor las plantillas») en la página Horizontal los puntos del carrusel van en dos "
+          "grupos con su nombre, TRÁILERS (Horizontal 0-2) y VIDEOS LARGOS (15 min en adelante); el que se mira, más "
+          "claro. Los nombres Horizontal 0-6 no cambian. Apagada, una sola fila de puntos")
 registrar(2503, "Ninguna toma se estabiliza", True,
           "(21-dic, la persona: «en ninguna plantilla estabilices las tomas, ya que haces cosas raras como zoom extremo o "
           "efecto gelatina») ni las plantillas ni los videos del programa ponen el estabilizador propio: cada toma va "

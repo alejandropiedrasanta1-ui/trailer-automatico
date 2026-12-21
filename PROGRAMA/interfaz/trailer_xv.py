@@ -2612,6 +2612,8 @@ def app():
             try:
                 videos = [v for v in glob.glob(os.path.join(rutas.SALIDA, "EVENTO TERMINADO - *", "VIDEO TERMINADO",
                                                             "*.mov"))
+                          + glob.glob(os.path.join(rutas.SALIDA, "EVENTO TERMINADO - *", "VIDEO TERMINADO", "*",
+                                                   "*.mov"))     # (mejora 2506) en sus carpetas
                           if re.search(r"VIDEO FINAL (HORIZONTAL )?(1|15|30) MIN\.mov$", v, re.I)
                           or (re.search(r"[\\/](TRAILER FINAL|VIDEO LARGO) [^\\/]*\.mov$", v, re.I)  # (1.9.41)
                               and "VERTICAL" not in os.path.basename(v).upper())]
@@ -8330,6 +8332,7 @@ def app():
                 ev = evento or motor.leer_estado().get("evento") or ""
                 carpetas = [rutas.videos_terminados(ev)] if ev else []
                 carpetas += glob.glob(os.path.join(rutas.SALIDA, "EVENTO TERMINADO - *", "VIDEO TERMINADO"))
+                carpetas += [os.path.join(c, s) for c in list(carpetas) for s in rutas.SUB_VIDEOS]   # (mejora 2506)
                 if nombre:
                     for c in carpetas:
                         for x in (os.path.join(c, nombre), os.path.join(c, os.path.splitext(nombre)[0] + ".mp4")):

@@ -73,6 +73,30 @@ def _carpeta(mp, padre, nombre):
     return next((f for f in padre.GetSubFolderList() or [] if f.GetName() == nombre), None) or mp.AddSubFolder(padre, nombre)
 
 
+_MOMENTO_POOL = {"MAQUILLAJE": "01 MAQUILLAJE", "IGLESIA": "02 IGLESIA", "FIESTA": "03 FIESTA",
+                 "DESCARTADOS": "99 DESCARTADOS"}      # como build_trailers.CARPETAS_MOMENTO
+
+
+def _carpeta_toma(mp, root, evento, it, top):
+    """(21-dic, mejora 2505; la persona: «ordena mejor las carpetas») Dónde va en el media pool una toma que la plantilla
+    importa: «03 VIDEO\\<evento>\\02 IGLESIA\\CAMARA|CELULAR|DRON» o «04 FOTOS\\<evento>\\03 FIESTA», como las ordena
+    build_trailers.organizar_pool (antes caía suelta en «03 VIDEO» / «04 FOTOS»). Apagada, la raíz de siempre."""
+    raiz = _carpeta(mp, root, top)
+    try:
+        import mejoras
+        if not mejoras.activa(2505):
+            return raiz
+    except Exception:
+        pass
+    mom = "DESCARTADOS" if it.get("descartar") else str(it.get("momento") or "").upper()
+    f = _carpeta(mp, _carpeta(mp, raiz, str(evento or "EVENTO")), _MOMENTO_POOL.get(mom, "00 SIN MOMENTO"))
+    if top == "03 VIDEO":
+        fu = "DRON" if it.get("tipo") == "dron" or it.get("origen_hora") == "dji" else \
+            ("CELULAR" if it.get("origen_hora") == "iphone" else "CAMARA")
+        f = _carpeta(mp, f, fu)
+    return f
+
+
 PESO_MOMENTO = {"MAQUILLAJE": 0.25, "IGLESIA": 0.30, "FIESTA": 0.45}     # como la apertura de las versiones
 
 
@@ -6345,10 +6369,18 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         por_ruta = {os.path.normcase(c.GetClipProperty("File Path") or ""): c for c in _clips(root)}
         _POR_RUTA.update(marca=marca, clips=por_ruta)
     faltan = [it.get("ruta") for it, _a, _b in elegidas if it.get("ruta") and os.path.normcase(it["ruta"]) not in por_ruta]
-    if faltan:
-        mp.SetCurrentFolder(_carpeta(mp, root, "03 VIDEO"))
-        for c in mp.ImportMedia(sorted(set(faltan))) or []:
-            por_ruta[os.path.normcase(c.GetClipProperty("File Path") or "")] = c
+    if faltan:                                    # (mejora 2505) cada una en su carpeta: evento, momento y cámara
+        grupos, vistos = {}, set()
+        for it, _a, _b in elegidas:
+            r_ = it.get("ruta")
+            if r_ and r_ in faltan and r_ not in vistos:
+                vistos.add(r_)
+                dest = _carpeta_toma(mp, root, evento, it, "03 VIDEO")
+                grupos.setdefault(dest.GetUniqueId(), (dest, []))[1].append(r_)
+        for dest, lista in grupos.values():
+            mp.SetCurrentFolder(dest)
+            for c in mp.ImportMedia(sorted(lista)) or []:
+                por_ruta[os.path.normcase(c.GetClipProperty("File Path") or "")] = c
     # (1.9.10) un clip del pool que DaVinci leyó de OTRO video con este nombre (otro evento) sale BOCA ABAJO en el
     # render: se relee antes de usarlo (rutas.clip_al_dia), una vez por armado
     frescos, releidos = _POR_RUTA.setdefault("frescos", set()), 0
@@ -6403,11 +6435,19 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         try:
             hay_f = {os.path.normcase(derecha(f["ruta"])) for f in fotos_en.values()}
             falt_f = sorted(r for r in hay_f if r not in por_ruta)
-            if falt_f:
-                mp.SetCurrentFolder(_carpeta(mp, root, "04 FOTOS"))
-                for c_f in mp.ImportMedia([derecha(f["ruta"]) for f in fotos_en.values()
-                                           if os.path.normcase(derecha(f["ruta"])) in falt_f]) or []:
-                    por_ruta[os.path.normcase(c_f.GetClipProperty("File Path") or "")] = c_f
+            if falt_f:                            # (mejora 2505) en su carpeta: evento y momento
+                grupos_f = {}
+                for f in fotos_en.values():
+                    r_f = derecha(f["ruta"])
+                    if os.path.normcase(r_f) in falt_f:
+                        dest_f = _carpeta_toma(mp, root, evento, f, "04 FOTOS")
+                        lista_f = grupos_f.setdefault(dest_f.GetUniqueId(), (dest_f, []))[1]
+                        if r_f not in lista_f:
+                            lista_f.append(r_f)
+                for dest_f, lista_f in grupos_f.values():
+                    mp.SetCurrentFolder(dest_f)
+                    for c_f in mp.ImportMedia(lista_f) or []:
+                        por_ruta[os.path.normcase(c_f.GetClipProperty("File Path") or "")] = c_f
             clips_foto = {k_f: por_ruta.get(os.path.normcase(derecha(f["ruta"]))) for k_f, f in fotos_en.items()}
         except Exception as ex:
             log("  plantilla: no se pudieron traer las fotos (%s)" % ex)

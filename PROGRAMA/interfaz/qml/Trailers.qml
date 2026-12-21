@@ -171,6 +171,10 @@ Item {
     // sin ninguna, el carrusel muestra la pantalla de subir (la del +), la misma que va al final cuando hay plantillas
     readonly property bool _p2205: typeof pulido !== "undefined" && !!pulido.m2205
     readonly property bool _p1156: typeof pulido !== "undefined" && !!pulido.m1156
+    // (21-dic, mejora 2504; la persona: «ordena mejor las plantillas») los puntos en dos grupos con su nombre: los
+    // tráilers (1-3 min) y los videos largos (15-45 min); el grupo que se mira, más claro
+    readonly property bool _p2504: typeof pulido !== "undefined" && !!pulido.m2504
+    function grupoDe(k) { return k.indexOf("t:") === 0 ? "TRÁILERS" : (k.indexOf("l:") === 0 ? "VIDEOS LARGOS" : "") }
     readonly property var claves: d.solo_auto ? (miniaturas.length || !_p2205 ? miniaturas : ["+t"]) : miniaturas.concat(["+t", "+l"])
     readonly property int indice: Math.max(0, claves.indexOf(focoVivo))
     property real pos: 0
@@ -361,17 +365,27 @@ Item {
                 readonly property real w: raiz.peso(index)
                 readonly property bool mas: modelData.charAt(0) === "+"
                 readonly property real enc: zonaPt.containsMouse ? 1 : 0
-                width: mas ? raiz.px(22) : raiz.px(14) + raiz.px(44) * w; height: raiz.px(40)
-                Rectangle { visible: !pt.mas; anchors.centerIn: parent; width: parent.width; height: Math.max(3, raiz.px(6)); radius: height / 2
+                readonly property string grupo: raiz.grupoDe(modelData)
+                readonly property bool abre: raiz._p2504 && grupo !== "" && raiz.claves.length > 1
+                                             && (index === 0 || raiz.grupoDe(raiz.claves[index - 1]) !== grupo)
+                readonly property real extra: abre ? etqG.implicitWidth + raiz.px(index ? 34 : 14) : 0
+                readonly property real punto: mas ? raiz.px(22) : raiz.px(14) + raiz.px(44) * w
+                width: punto + extra; height: raiz.px(40)
+                Text { id: etqG; visible: pt.abre; x: index ? raiz.px(20) : 0; anchors.verticalCenter: parent.verticalCenter
+                    text: pt.grupo; color: "white"; font.family: raiz.familia; font.pixelSize: raiz.px(15)
+                    font.letterSpacing: raiz.px(3)
+                    opacity: raiz.grupoDe(raiz.focoVivo) === pt.grupo ? 0.78 : 0.34
+                    Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } }
+                Rectangle { visible: !pt.mas; anchors.verticalCenter: parent.verticalCenter; x: pt.extra; width: pt.punto; height: Math.max(3, raiz.px(6)); radius: height / 2
                     color: "white"; opacity: Math.min(1, 0.28 + 0.72 * pt.w + 0.3 * pt.enc) }
-                Item { visible: pt.mas; anchors.centerIn: parent; width: raiz.px(18); height: width
+                Item { visible: pt.mas; anchors.verticalCenter: parent.verticalCenter; x: pt.extra + (pt.punto - width) / 2; width: raiz.px(18); height: width
                     opacity: Math.min(1, 0.34 + 0.66 * pt.w + 0.3 * pt.enc)
                     Rectangle { anchors.centerIn: parent; width: parent.width; height: Math.max(2, raiz.px(4)); radius: height / 2; color: "white" }
                     Rectangle { anchors.centerIn: parent; height: parent.height; width: Math.max(2, raiz.px(4)); radius: width / 2; color: "white" } }
                 // (15-dic, mejora 1156) zona de clic de 24 px como mínimo (a escala 0,42 el punto quedaba en ~11 px):
                 // alta 24 y ancha hasta llenar el hueco con la vecina, sin pisarla
-                MouseArea { id: zonaPt; anchors.centerIn: parent; hoverEnabled: true
-                    width: raiz._p1156 ? Math.max(parent.width + 2 * raiz.px(6), Math.min(24, parent.width + puntos.spacing)) : parent.width + 2 * raiz.px(6)
+                MouseArea { id: zonaPt; anchors.centerIn: parent; anchors.horizontalCenterOffset: pt.extra / 2; hoverEnabled: true
+                    width: raiz._p1156 ? Math.max(pt.punto + 2 * raiz.px(6), Math.min(24, pt.punto + puntos.spacing)) : pt.punto + 2 * raiz.px(6)
                     height: raiz._p1156 ? Math.max(parent.height + 2 * raiz.px(6), 24) : parent.height + 2 * raiz.px(6)
                     cursorShape: Qt.PointingHandCursor; onClicked: raiz.foco = modelData }
             }

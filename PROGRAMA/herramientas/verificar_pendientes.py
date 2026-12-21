@@ -91,8 +91,9 @@ def videos(evento, horas):
         carpetas = [c for c in glob.glob(os.path.join(esc, rutas.PREFIJO_TERMINADO + "*")) if os.path.getmtime(c) >= lim]
     out = []
     for c in carpetas:
-        out += sorted(glob.glob(os.path.join(c, "VIDEO TERMINADO", "*.mov")) +
-                      glob.glob(os.path.join(c, "VIDEO TERMINADO", "*.mp4")))
+        for sub in ("", "*"):                     # (mejora 2506) y dentro de 1 TRAILERS, 2 VERTICALES…
+            out += sorted(glob.glob(os.path.join(c, "VIDEO TERMINADO", sub, "*.mov")) +
+                          glob.glob(os.path.join(c, "VIDEO TERMINADO", sub, "*.mp4")))
     return out
 
 

@@ -2033,12 +2033,25 @@ def _pista(tl):
     return pista
 
 
+def _carpeta_intro(mp, carpeta_mp):
+    """(21-dic, mejora 2505; la persona: «ordena mejor las carpetas») lo de la intro de fotos (su sonido y su destello)
+    en EFECTOS › INTRO FOTOS, no suelto en la raíz de EFECTOS. Apagada (o si no se puede), la carpeta de siempre."""
+    try:
+        import mejoras
+        if not mejoras.activa(2505):
+            return carpeta_mp
+        return next((f for f in carpeta_mp.GetSubFolderList() or [] if f.GetName() == "INTRO FOTOS"), None) \
+            or mp.AddSubFolder(carpeta_mp, "INTRO FOTOS") or carpeta_mp
+    except Exception:
+        return carpeta_mp
+
+
 def clip_sfx(mp, carpeta_mp, hecho):
     """El WAV de la intro en el media pool (o None)."""
     if not hecho or not hecho.get("sfx"):
         return None
     import overlays
-    return overlays._clip(mp, carpeta_mp, hecho["sfx"])
+    return overlays._clip(mp, _carpeta_intro(mp, carpeta_mp), hecho["sfx"])
 
 
 def poner_destello(resolve, tl, mp, carpeta_mp, hecho, en_f):
@@ -2047,7 +2060,7 @@ def poner_destello(resolve, tl, mp, carpeta_mp, hecho, en_f):
     if not hecho or not hecho.get("destello"):
         return False
     import overlays
-    c2 = overlays._clip(mp, carpeta_mp, hecho["destello"])
+    c2 = overlays._clip(mp, _carpeta_intro(mp, carpeta_mp), hecho["destello"])
     luz = overlays._pista_luz(tl) if c2 is not None else None
     if luz is None:
         return False
