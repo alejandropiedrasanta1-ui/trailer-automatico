@@ -3636,9 +3636,12 @@ def clasificar(items, base, log=print):
              if str(v).upper() in MOMENTOS}
     fuera = {str(x).upper() for x in cfg.get("descartar") or []}
     inutil = {str(k).upper(): v for k, v in (cfg.get("zonas_inutiles") or {}).items()}
-    for it in confiables:
+    con_mom_hora = _mejora(2410)     # (21-dic, mejora 2410) lo que tocaba SOLO por la hora, para avisar si la IA lo
+    for it in confiables:            # contradice en muchas tomas (derivados._ia_contra_hora lo pasa a it["der"])
         it["momento"] = _momento_por_hora(_min(it["hora"], fecha), inicios)
         it["por"] = "hora"
+        if con_mom_hora:
+            it["mom_hora"] = it["momento"]
     # los dudosos: por contenido (vecinos parecidos ya clasificados) y en el orden de su propia camara
     dudosos = [i for i in items if i["reloj"] == "dudoso"]
     if dudosos:
@@ -4860,6 +4863,23 @@ def _de_nuevo_con_la_grande(cache, lista, log, vision_ia):
     return tomas + cuadros
 
 
+def _fotos_para_la_ia(cache, lista, faltan):
+    """(21-dic, mejora 2402) De las fotos que la IA aún no miró (`faltan`), las representantes de su tramo
+    (derivados.fotos_para_ia sobre TODAS las fotos del evento, para que el reparto no dependa de cuáles faltan). []
+    si algo falla: queda como antes, sin fotos."""
+    try:
+        import derivados
+        fotos = []
+        for t, r in lista:
+            d = cache.get(_clave(r)) if t == "foto" else None
+            if d and not d.get("error"):
+                fotos.append(dict(d, ruta=r))
+        rep = {os.path.normcase(g["rep"]["ruta"]) for g in derivados.fotos_para_ia(fotos)}
+        return [p for p in faltan if os.path.normcase(p[1]) in rep]
+    except Exception:
+        return []
+
+
 def _ver_con_ia(cache, lista, log):
     """(1.5.7) Lo que VE la IA local en cada toma (vision_ia, Qwen3-VL en Ollama): momento, escena, etiquetas y si sirve.
     Una vez por archivo (queda en el cache, «ia»). Sin IA local no hace nada."""
@@ -4871,13 +4891,23 @@ def _ver_con_ia(cache, lista, log):
     _de_nuevo_con_la_grande(cache, lista, log, vision_ia)
     falta = [(t, r) for t, r in lista if _clave(r) in cache and not cache[_clave(r)].get("error")
              and (cache[_clave(r)].get("ia") or {}).get("v", 0) < vision_ia.VERSION]
+    fotos_rep = []
     if sum(1 for t, _ in lista if t == "foto") > MAX_FOTOS_IA:
+        if _mejora(2402):
+            fotos_rep = _fotos_para_la_ia(cache, lista, [p for p in falta if p[0] == "foto"])
         falta = [p for p in falta if p[0] != "foto"]
     pocas_fotos = sum(1 for t, _ in lista if t == "foto") <= MAX_FOTOS_IA       # (16-nov) las fotos tambien
     largos = [(t, r) for t, r in lista if (t != "foto" or pocas_fotos) and _clave(r) in cache
               and not cache[_clave(r)].get("error")
               and (t == "foto" or cache[_clave(r)].get("dur", 0) >= vision_ia.INSTANTES_DESDE_S)
               and (cache[_clave(r)].get("ia") or {}).get("instantes_v", 0) < vision_ia.INSTANTES_V]
+    # (21-dic, mejora 2402; MEDIDO en la boda 19-dic: 486 fotos y la IA grande solo había mirado 7) con más fotos que
+    # MAX_FOTOS_IA la IA mira UNA foto por tramo de fotos seguidas (derivados.fotos_para_ia: 60 como mucho) y las demás
+    # toman el momento de la vista más cercana en la hora (_por_lo_visto). Solo cuando la IA igual se va a encender
+    # por los videos: en un evento YA analizado no se enciende solo por las fotos («lo analizado no se vuelve a
+    # analizar»). SIN PROBAR con la IA de verdad (21-dic): TRAILER_MEJORA_2402=0 lo deja como antes.
+    if fotos_rep and (falta or largos):
+        falta = falta + fotos_rep
     # (8-dic noche, VISTO 22:11: rearmar un evento YA analizado —nada que mirar— encendía igual el servidor de la IA
     # grande: hasta 30 s de arranque y 2,4 GB de memoria para no preguntarle nada) solo se enciende si hay algo que ver
     hay_que_ver = bool(falta or largos) or any(
@@ -6150,6 +6180,15 @@ def _organizar(cache, lista, base, log):
             len(malos), "s" if len(malos) > 1 else "", "s" if len(malos) > 1 else "", "s" if len(malos) > 1 else "",
             ", ".join(malos[:4]) + ("…" if len(malos) > 4 else "")))
     items.sort(key=lambda i: i["hora"])
+    # (21-dic, mejoras 2401-2412 y las de los módulos hermanos) datos NUEVOS sacados de lo ya analizado, sin tarjeta y
+    # sin leer el material: lugar por GPS, traslado, luz del día, subcapítulo y confianza del momento, en it["der"]
+    # (se guarda con el item en material.json; la caché de cada archivo no se toca). No cambia ningún momento.
+    try:
+        import derivados
+        derivados.aplicar(items, log)
+        avisos += derivados.avisos()
+    except Exception as ex:
+        log("Aviso: no se pudieron sacar los datos derivados del análisis (%s)." % ex)
     res = {"fecha": cfg["fecha"], "items": items, "huella": huella(base), "clasificacion": cfg,
            "avisos": avisos, "camaras": camaras}
     return cache, res
@@ -6510,6 +6549,12 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     cache, res = _organizar(cache, lista, base, log)
     if _time.time() - _t0 >= 5:                 # (7-dic) lo que pasaba aqui era callado (194 s sin decir nada)
         log("Lo analizado guardado y ordenado en %.0f s." % (_time.time() - _t0))
+    try:                                        # (21-dic) lo que las mejoras 2413-2452 miden del archivo (ffmpeg)
+        _medir_derivados(res.get("items") or [], log)
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: no se midió la calidad por tramos, las fotos ni el sonido de las tomas (%s)." % ex)
     try:                                        # (18-nov) lo entendido de cada video, escrito dentro del archivo
         # (2-dic, la persona: «si ya abrió, que rápido lo arme… tarda bastante en pensar qué hacer»; MEDIDO: cada
         # reintento reescribía 158 archivos, 8 s, y DaVinci volvía a poner sus metadatos, 15 s) al CONTINUAR un armado
@@ -6535,6 +6580,43 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     if res["items"]:
         _resumen_log(res["items"], log)
     return res
+
+
+MEDIR_TOPE_S = 150.0          # (21-dic) por módulo y análisis; lo que falte se mide en el próximo (lo medido se guarda)
+
+
+def _medir_derivados(items, log):
+    """(21-dic, «100 mejoras de análisis y metadatos») Lo que derivados_calidad (13-26: ruido, quemados, parpadeo,
+    bandas… tramo por tramo), derivados_fotos (luz de la cara, ojos, color) y derivados_voz (nota de la voz, viento,
+    saturado, canal) necesitan LEER del archivo: en el procesador, sin tarjeta, una vez por archivo (su caché por
+    «nombre|tamaño») y con tope de tiempo. Estaban hechos pero sin enganchar: sin esto esos datos no salían nunca.
+    MEDIDO (boda 19-dic, 47 videos y 486 fotos): ~1 s por toma, ~0,24 s por foto, el sonido 17 s. Luego se vuelven a
+    sacar los datos derivados con lo medido."""
+    if not items:
+        return
+    tope = MEDIR_TOPE_S
+    try:
+        import rendimiento
+        if rendimiento.liviano():
+            tope = MEDIR_TOPE_S / 3.0
+    except Exception:
+        pass
+    import time as _time
+    t0, algo = _time.time(), False
+    for nombre in ("derivados_calidad", "derivados_fotos", "derivados_voz"):
+        rutas.revisar_parada()
+        try:
+            r = __import__(nombre).medir(items, log=log, tope_s=tope) or {}
+            algo = algo or bool(r if isinstance(r, int) else (r.get("medidas") or r.get("medidos")))
+        except Exception as ex:
+            log("Aviso: %s no pudo medir (%s)." % (nombre, str(ex)[:120]))
+    if algo:
+        try:
+            import derivados
+            derivados.aplicar(items, None)
+        except Exception:
+            pass
+        log("Medido del archivo para los datos derivados en %.0f s." % (_time.time() - t0))
 
 
 def reclasificar(base=DEF_BASE, log=print):

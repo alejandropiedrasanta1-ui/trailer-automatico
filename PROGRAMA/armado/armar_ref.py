@@ -1979,6 +1979,7 @@ USOS_PLANTILLAS = "usos_plantillas.json"
 # a la bóveda, pero no a usos_plantillas.json (los metadatos de cada toma dicen en qué plantillas SALIÓ, no en cuáles
 # podría salir)
 SOLO_ESTRUCTURA = False
+FIRMA_ESTRUCTURA = None      # (mejora 2486) la firma con que motor.estructuras_del_resto planea: va con la estructura
 
 
 def anotar_usos(info, huecos, elegidas):
@@ -2039,7 +2040,8 @@ def estructura_a_la_boveda(info, huecos, elegidas):
         boveda.guardar_estructura(str(info.get("nombre") or "?"), {
             "vertical": bool(info.get("vertical", True)), "automatica": bool(info.get("automatico")),
             "dura": round(float(info.get("dur") or info.get("duracion") or 0.0), 2), "motor": info.get("motor") or "",
-            "tomas": len({p["toma"] for p in planos}), "planos": planos}, raices)
+            "tomas": len({p["toma"] for p in planos}), "planos": planos,
+            **({"firma": FIRMA_ESTRUCTURA} if FIRMA_ESTRUCTURA else {})}, raices)
     except Exception:
         pass
 
@@ -5329,6 +5331,100 @@ def _entrada_y_final(tl, mp, root, g, info, fps, st, final_desde, con_texto, nom
         log("  plantilla: %s." % ", ".join(hechos))
 
 
+# (21-dic, mejora 2501; la persona: «pule la plantilla de dron para que tenga intro y final») el VIDEO DRON empezaba y
+# acababa solo con imagen: ahora abre con el NOMBRE del evento sobre el primer vuelo (y un golpe grave al entrar) y
+# cierra con la TARJETA FINAL (nombre y fecha) sobre el último plano, que se aleja y se funde a negro con la música
+DRON_TITULO_DESDE_S = 0.6          # el nombre entra cuando ya se ve el vuelo (no en el primer cuadro)
+DRON_TITULO_S = (2.4, 4.2)         # lo que dura en pantalla (mínimo para leerse, máximo)
+DRON_FINAL_S = (2.6, 5.0)          # la tarjeta final
+DRON_FINAL_DESDE_S = 0.4           # tras el corte al último plano
+DRON_ENTRE_S = 1.5                 # aire entre el nombre y la tarjeta final en un video corto
+_MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+          "noviembre", "diciembre")
+
+
+def _fecha_larga(fecha):
+    """«2026-12-19…» -> «19 de diciembre de 2026» (o "" si no se entiende)."""
+    try:
+        a, m, d = str(fecha or "")[:10].split("-")
+        return "%d de %s de %s" % (int(d), _MESES[int(m) - 1], a)
+    except (ValueError, IndexError):
+        return ""
+
+
+def dron_textos(g, tipo_evento, nombre_xv, frase, fecha_lugar, analisis):
+    """((título, línea) de la apertura, (título, línea) de la tarjeta final) del VIDEO DRON; un par vacío no va."""
+    p1, p2 = _textos(g, tipo_evento, nombre_xv, frase, analisis)
+    p1 = " ".join(str(p1 or "").split())
+    if not p1:
+        return ("", ""), ("", "")
+    fecha = " ".join(str(fecha_lugar or "").split()) or _fecha_larga(analisis.get("fecha"))
+    return (p1, p2 or fecha), (p1, fecha)
+
+
+def dron_tiempos(planos_f, total_f, fps):
+    """(cuadro, largo) de la apertura y de la tarjeta final, en cuadros desde el inicio de la línea, o None la que no
+    cabe. planos_f: [(inicio, largo)] de cada plano. La apertura nunca pisa la tarjeta final (DRON_ENTRE_S entre las
+    dos) y la tarjeta va sobre el último plano, hasta casi el final (la imagen se funde a negro debajo)."""
+    if not planos_f or total_f <= 0:
+        return None, None
+    a_u, l_u = planos_f[-1]
+    fin = total_f - int(0.15 * fps)
+    f_ini = a_u + int(DRON_FINAL_DESDE_S * fps)
+    f_ini = min(f_ini, fin - int(DRON_FINAL_S[0] * fps))
+    f_ini = max(f_ini, fin - int(DRON_FINAL_S[1] * fps))
+    final = (f_ini, fin - f_ini) if fin - f_ini >= int(DRON_FINAL_S[0] * fps) else None
+    t_ini = int(DRON_TITULO_DESDE_S * fps)
+    tope = (final[0] if final else fin) - int(DRON_ENTRE_S * fps)
+    t_dur = min(int(DRON_TITULO_S[1] * fps), tope - t_ini)
+    titulo = (t_ini, t_dur) if t_dur >= int(DRON_TITULO_S[0] * fps) else None
+    return titulo, final
+
+
+def dron_intro_y_final(tl, mp, root, g, info, fps, nombre_xv, frase, fecha_lugar, tipo_evento, analisis, log=print):
+    """La apertura (TEXTO NOMBRE) y la tarjeta final (TEXTO FINAL) del VIDEO DRON en su pista TEXTOS, con el título del
+    pack si está (si no, el del programa), y su golpe grave al entrar cada una (banco_sfx.disenar, pista DISEÑO
+    SONORO). Devuelve lo que puso."""
+    if not _mejora_n(2501):
+        return []
+    st = tl.GetStartFrame()
+    planos = sorted((x for x in tl.GetItemListInTrack("video", PISTA_V) or [] if x.GetMediaPoolItem() is not None),
+                    key=lambda x: x.GetStart())
+    total_f = int(round(float(info.get("dur") or 0.0) * fps))
+    titulo, final = dron_tiempos([(x.GetStart() - st, x.GetDuration()) for x in planos], total_f, fps)
+    (a1, a2), (f1, f2) = dron_textos(g, tipo_evento, nombre_xv, frase, fecha_lugar, analisis)
+    hechos, golpe_t, golpe_f = [], None, None
+    if (titulo and a1) or (final and f1):
+        png = g["png_texto"](mp, root, False)
+        if png is not None:
+            tl.AddTrack("video")
+            pt = tl.GetTrackCount("video")
+            tl.SetTrackName("video", pt, "TEXTOS")
+            if titulo and a1 and g["nuevo_texto"](tl, mp, png, pt, titulo[0], titulo[1], "TEXTO NOMBRE", a1, a2,
+                                                  False, fps):
+                hechos.append("«%s» al entrar" % a1)
+                golpe_t = titulo[0]
+            if final and f1 and g["nuevo_texto"](tl, mp, png, pt, final[0], final[1], "TEXTO FINAL", f1, f2, False,
+                                                  fps):
+                hechos.append("tarjeta final")
+                golpe_f = planos[-1].GetStart() - st if planos else final[0]
+    if golpe_t is not None or golpe_f is not None:
+        try:
+            import banco_sfx
+            if banco_sfx.hay():
+                efe = _carpeta(mp, _carpeta(mp, root, "06 EFECTOS"), "SFX BANCO")
+                c = banco_sfx.disenar(tl, mp, efe, fps, float(info.get("dur") or 0.0), titulo=golpe_t, final=golpe_f,
+                                      log=None)
+                if c:
+                    banco_sfx.ajustar(tl, fps, log=lambda *_a: None)
+                    hechos.append("%d golpe%s" % (sum(c.values()), "" if sum(c.values()) == 1 else "s"))
+        except Exception as ex:
+            log("  video de dron: sin golpes en el título (%s)" % ex)
+    if hechos:
+        log("  video de dron: %s." % ", ".join(hechos))
+    return hechos
+
+
 def _bonito(plan, v, t, dur):
     """(21-dic, mejora 2395; la persona: «mejora los finales de las plantillas») Lo bonito del tramo para CERRAR, como
     en los videos del programa (mejora 2384, Planificador.bonito: beso, primer baile, vals y bengalas arriba; un
@@ -6103,7 +6199,8 @@ def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print):
 
 
 def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", log=print, nombre_archivo=None,
-          nombre_xv="", frase="", con_texto=True, con_destellos=True, con_fundidos=True, con_captions=False):
+          nombre_xv="", frase="", con_texto=True, con_destellos=True, con_fundidos=True, con_captions=False,
+          fecha_lugar=""):
     """Arma la linea de la plantilla y deja su render en cola. Devuelve el nombre de la linea. con_captions (2-dic):
     si la plantilla no trae captions, van los del programa (captions_propios)."""
     t0 = time.time()
@@ -7230,6 +7327,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         orden_linea.enlazar_en_vivo(tl, log)
     except Exception as ex:
         log("  plantilla: no se pudo ordenar la línea (%s)" % ex)
+    if info.get("solo") == "dron":                # (21-dic, mejora 2501) su apertura con el nombre y su tarjeta final
+        try:
+            dron_intro_y_final(tl, mp, root, g, info, fps, nombre_xv, frase, fecha_lugar, tipo_evento, analisis, log)
+        except Exception as ex:
+            log("  video de dron: sin título de entrada ni tarjeta final (%s)" % ex)
     if info.get("solo") == "dron" and con_fundidos:
         # (mejora 2350, VISTO en la prueba: la imagen acababa de golpe con la música ya apagada) el VIDEO DRON no es una
         # plantilla calcada: su último plano se funde a negro con el fundido de su música, como el final de las versiones

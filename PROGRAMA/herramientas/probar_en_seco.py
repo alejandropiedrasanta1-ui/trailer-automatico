@@ -74,6 +74,47 @@ def analisis_guardado():
     return {"items": j.get("items") or [], "fecha": j.get("fecha")}, motor.leer_estado().get("tipo_evento", "xv")
 
 
+def _datos_instalado():
+    """(21-dic; pendiente del 20-dic: «el candado de pruebas en seco de construir.ps1 no prueba nada») La carpeta de
+    datos del programa INSTALADO si tiene un evento analizado: desde el código (al compilar) DATOS es PROGRAMA/datos,
+    casi siempre sin evento, y la prueba decía «no hay con qué probar» y seguía compilando. None si no hay."""
+    if sys.platform == "darwin":
+        base = os.path.expanduser("~/Library/Application Support/TrailerAutomatico")
+    else:
+        base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TrailerAutomatico")
+    try:
+        with open(os.path.join(base, "analisis", "material.json"), encoding="utf-8") as f:
+            items = json.load(f).get("items") or []
+    except (OSError, ValueError):
+        return None
+    return base if any(x.get("tipo") == "video" and not x.get("descartar") for x in items) else None
+
+
+def _con_copia(base):
+    """Las mismas pruebas con una COPIA de su análisis (y sus plantillas) en una carpeta aparte: la prueba nunca
+    escribe en los datos de la persona (ni en su material: TRAILER_NO_ESCRIBIR_MATERIAL). Devuelve lo que devuelva."""
+    import shutil
+    import tempfile
+    zona = tempfile.mkdtemp(prefix="seco_")
+    try:
+        shutil.copytree(os.path.join(base, "analisis"), os.path.join(zona, "analisis"),
+                        ignore=shutil.ignore_patterns("cuadros", "planes_anteriores", "*.tmp"))
+        for sub in ("plantillas_ref", "plantillas_ref_huellas", "musica", "musica_automaticas", "video_dron"):
+            if os.path.isdir(os.path.join(base, sub)):
+                shutil.copytree(os.path.join(base, sub), os.path.join(zona, sub))
+        print("Pruebas en seco: el código no tiene evento analizado; se prueba con una COPIA del del programa "
+              "instalado (%s)." % base, flush=True)
+        e = dict(os.environ, TRAILER_DATOS=zona, TRAILER_NO_ESCRIBIR_MATERIAL="1", TRAILER_LIBERAR="0",
+                 PYTHONIOENCODING="utf-8")
+        return subprocess.run([sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env=e).returncode
+    except Exception as ex:
+        print("Pruebas en seco: AVISO: no se pudo copiar el evento del programa instalado (%s): se compila SIN "
+              "probar las plantillas." % ex)
+        return 0
+    finally:
+        shutil.rmtree(zona, ignore_errors=True)
+
+
 # ------------------------------------------------------------------------------------------ los videos del programa
 def largas(tipo):
     errores, avisos, lineas = [], [], []
@@ -300,7 +341,11 @@ def main():
     t0 = time.time()
     analisis, tipo = analisis_guardado()
     if analisis is None:
-        print("Pruebas en seco: no hay ningún evento analizado en DATOS; no hay con qué probar las plantillas.")
+        otro = _datos_instalado()
+        if otro and not os.environ.get("TRAILER_DATOS"):
+            return _con_copia(otro)
+        print("Pruebas en seco: AVISO: no hay ningún evento analizado en DATOS; no hay con qué probar las plantillas "
+              "(se compila SIN probarlas).")
         return 0
     print("Pruebas en seco con el evento analizado (%s, %d archivos):" % (tipo, len(analisis["items"])))
     errores, avisos = [], []

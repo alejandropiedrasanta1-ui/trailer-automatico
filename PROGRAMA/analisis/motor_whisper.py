@@ -18,6 +18,8 @@ import sys
 import threading
 import time
 
+IDIOMA_SEGURO = 0.85     # (mejora 2451) con menos seguridad, la toma se transcribe en español como siempre
+
 
 def _vigilar_padre(pid):
     import ctypes
@@ -106,8 +108,21 @@ def main():
                     sal.flush()
                     continue
                 raise RuntimeError("sin audio")
+            # (21-dic, mejora 2451; «100 mejoras de análisis y metadatos», n.º 51) el idioma de la toma: con «detectar»,
+            # Whisper oye primero qué se habla (en lo que es voz) y si es OTRO idioma con seguridad (IDIOMA_SEGURO)
+            # transcribe en ese, no a la fuerza en español; lo dudoso (kaqchikel no lo conoce: da un idioma al azar con
+            # poca seguridad) sigue en español
+            idioma, idioma_p = p.get("idioma") or "es", None
+            if p.get("detectar") and not p.get("idioma") and len(audio) > 16000 * 2:
+                try:
+                    lg, idioma_p, _todos = modelo.detect_language(audio, vad_filter=True)
+                    if lg and lg != "es" and float(idioma_p or 0) >= IDIOMA_SEGURO:
+                        idioma = lg
+                except Exception:
+                    idioma_p = None
+
             def correr():
-                segs, _ = modelo.transcribe(audio, language=p.get("idioma") or "es", word_timestamps=True,
+                segs, _ = modelo.transcribe(audio, language=idioma, word_timestamps=True,
                                             vad_filter=True, condition_on_previous_text=False, beam_size=5)
                 return [{"ini": round(s.start, 2), "fin": round(s.end, 2), "texto": s.text.strip(),
                          "palabras": [[round(w.start, 2), round(w.end, 2), w.word.strip()] for w in (s.words or [])]}
@@ -120,6 +135,10 @@ def main():
                 modelo, disp = cargar((("cpu", "int8"),))          # la GPU no sirvio: en la CPU desde ahora
                 out = correr()
             res = {"segmentos": out}
+            if p.get("detectar"):
+                res["idioma"] = idioma
+                if idioma_p is not None:
+                    res["idioma_p"] = round(float(idioma_p), 2)
         except Exception as ex:
             res = {"error": str(ex)[:300]}
         sal.write(json.dumps(res, ensure_ascii=False) + "\n")

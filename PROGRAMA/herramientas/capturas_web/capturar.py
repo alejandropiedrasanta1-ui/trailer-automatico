@@ -26,7 +26,7 @@ WEB_IMG = os.path.join(os.path.dirname(os.path.dirname(PROG)), "WEB CINEMA PRODU
 GUIONES = {"inicio": "guion_inicio", "trabajo": "guion_trabajo", "ajustes": "guion_ajustes"}
 # (6-dic) solo si se piden por su nombre (no son para la web): «vertical» prueba la página Vertical («Baraja») con las
 # plantillas de fábrica: pasa cartas, marca, cambia de categoría, mide los cuadros y deja vertical_*.png + medida.txt
-APARTE = {"vertical": "guion_vertical"}
+APARTE = {"vertical": "guion_vertical", "popups": "guion_popups"}   # (21-dic) popups: cada tipo de popup
 A_LA_WEB = {"inicio": ["app-inicio.webp", "centro/app-trailer.webp"], "analizando": ["app-analizando.webp"],
             "capitulos": ["app-capitulos.webp", "centro/mini-trailer.webp"], "ajustes": ["app-ajustes.webp"]}
 

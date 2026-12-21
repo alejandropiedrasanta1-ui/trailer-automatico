@@ -1305,9 +1305,132 @@ def _partes_nombre(i, nota, tipo_evento):
     return cabeza, opc, cola
 
 
+def _mejora_nombre(n, sin=True):
+    """El interruptor de una mejora de los nombres (mejoras.py); si no se puede leer, `sin`."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return sin
+
+
+# (21-dic, mejora 2464; MEDIDO en la boda 19-dic: 20 de 47 videos con el nombre cortado a media palabra o con un
+# paréntesis abierto —«… Y 192-210 S (AL.MOV», «… (GRABADA S.MOV»—) los cortes no se cortan por letras: si no caben, se
+# quita su ÚLTIMA parte ENTERA (un tramo «Y 192-210 S (AL PISO O SIN GENTE)» de RECORTAR, un «, 87-96 S» de USAR) y el
+# «(+N)» del final dice cuántos tramos más hay (enteros, en los metadatos de dentro: grupo CORTES).
+_MAS_NOMBRE = re.compile(r" \(\+(\d+)\)$")
+NOMBRE_FRASE_PALABRAS = 6     # (mejora 2463) palabras de la frase del nombre corto
+
+
+def _fuera_de_parentesis(texto, sep):
+    """texto partido por `sep`, solo donde no está dentro de un paréntesis («(MOVIDA Y LADEADA)» no se parte)."""
+    out, nivel, ini, k = [], 0, 0, 0
+    while k < len(texto):
+        c = texto[k]
+        if c == "(":
+            nivel += 1
+        elif c == ")":
+            nivel = max(0, nivel - 1)
+        elif nivel == 0 and texto.startswith(sep, k):
+            out.append(texto[ini:k])
+            k += len(sep)
+            ini = k
+            continue
+        k += 1
+    out.append(texto[ini:])
+    return out
+
+
+def _una_parte_menos(parte, que):
+    """Una parte de los cortes con su último trozo ENTERO de menos, o None si no hay qué quitarle.
+    que = "tramos": «RECORTAR a (m) Y b (m) Y c (m) (+2)» -> «RECORTAR a (m) Y b (m) (+3)»; «USAR a S, b S (+1)» ->
+    «USAR a S (+2)» (siempre queda un tramo). que = "motivos": el motivo del final, «(M Y N)» -> «(M)» -> sin motivo."""
+    m = _MAS_NOMBRE.search(parte)
+    mas = int(m.group(1)) if m else 0
+    cuerpo = parte[:m.start()] if m else parte
+    if que == "tramos":
+        sep = " Y " if cuerpo.startswith("RECORTAR ") else ", " if cuerpo.startswith("USAR ") else None
+        trozos = _fuera_de_parentesis(cuerpo, sep) if sep else []
+        return sep.join(trozos[:-1]) + " (+%d)" % (mas + 1) if len(trozos) > 1 else None
+    if cuerpo.endswith(")") and "(" in cuerpo:
+        a = cuerpo.rindex("(")
+        dentro = cuerpo[a + 1:-1]
+        if " Y " in dentro:
+            return "%s(%s)%s" % (cuerpo[:a], dentro.rsplit(" Y ", 1)[0], m.group(0) if m else "")
+        return cuerpo[:a].rstrip() + (m.group(0) if m else "")
+    return None
+
+
+def _cortes_que_caben(cola, cabe):
+    """(mejora 2464) Los cortes acortados por partes ENTERAS hasta que `cabe(cola)`: primero tramos (del final de
+    RECORTAR hacia USAR, dejando uno en cada parte), después motivos y, si ni así, partes enteras desde la última (la
+    primera —«USAR…», «TOMA MALA, NO USAR»— se queda)."""
+    cola = list(cola)
+    for que in ("tramos", "motivos"):
+        for k in range(len(cola) - 1, -1, -1):
+            while not cabe(cola):
+                nueva = _una_parte_menos(cola[k], que)
+                if nueva is None:
+                    break
+                cola[k] = nueva
+            if cabe(cola):
+                return cola
+    while len(cola) > 1 and not cabe(cola):
+        cola.pop()
+    return cola
+
+
+def _corte_limpio(nombre, tope):
+    """El último recurso (un tope mínimo): hasta la última palabra ENTERA que cabe, sin palabra suelta al final y sin
+    dejar un paréntesis abierto."""
+    if len(nombre) <= tope:
+        return nombre
+    t = nombre[:tope + 1].rsplit(" ", 1)[0] if " " in nombre[:tope + 1] else nombre[:tope]
+    while t.count("(") > t.count(")"):
+        t = t[:t.rindex("(")]
+    return _sin_cola_suelta(t.rstrip(" -,(")) or nombre[:tope]
+
+
+def nombre_cortado(nombre):
+    """(mejora 2464) True si un nombre del programa quedó cortado por letras: un paréntesis sin cerrar, o lo último de
+    sus cortes no es un tramo entero («… Y 84», «… Y 27-3»). Para medir y para avisar; no renombra nada."""
+    n = os.path.splitext(os.path.basename(str(nombre or "")))[0] if re.search(r"\.\w{2,4}$", str(nombre or "")) \
+        else str(nombre or "")
+    if n.count("(") != n.count(")"):
+        return True
+    cola = n.rsplit(" - ", 1)[-1] if " - " in n else ""
+    if cola.startswith(("USAR ", "RECORTAR ")):
+        return not re.search(r"( S|\)|\(\+\d+\))$", cola)
+    return False
+
+
+def nombre_corto(base, i, tipo_evento, ext):
+    """(21-dic, mejora 2463, APAGADA de fábrica: la persona pidió el 8-dic que el nombre lo diga todo) El nombre corto:
+    tipo y número, momento y una frase de NOMBRE_FRASE_PALABRAS palabras con lo que se ve —«VIDEO HORIZONTAL 015
+    (CEREMONIA) - EL SACERDOTE BENDICE A LOS NOVIOS»—; el papel, los cortes y sus motivos van DENTRO del archivo
+    (metadatos.py: TIPO DE TOMA, CORTES, RESUMEN)."""
+    mom = MOMENTO_NOMBRE.get(i.get("momento"))
+    ia = i.get("ia") or {}
+    det = ia.get("detalle") or {}
+    frase = _para_nombre(det.get("que_pasa")) or _para_nombre(ia.get("escena")) or \
+        _para_nombre((i.get("florence") or {}).get("es"))
+    if not frase:                                    # sin lo que ve la IA: su momento clave más seguro, si lo hay
+        try:
+            claves = [c for c in (i.get("ia_tomas") or {}).get("clave") or () if len(c) == 3
+                      and float(c[2]) >= NOMBRE_CLAVE_MIN]
+            frase = _para_nombre(max(claves, key=lambda c: float(c[2]))[1]) if claves else ""
+        except (TypeError, ValueError):
+            frase = ""
+    frase = _sin_cola_suelta(" ".join(frase.split(" ")[:NOMBRE_FRASE_PALABRAS]))
+    return base + (" (%s)" % mom if mom else "") + (" - " + frase if frase else "") + ext
+
+
 def nombre_detallado(base, i, nota, tipo_evento, ext, carpeta):
     """El nombre nuevo de un archivo del evento (base = «VIDEO VERTICAL 007»): entero si cabe; si no, se acortan las
-    partes opcionales desde la última (nunca el papel, el momento ni los cortes)."""
+    partes opcionales desde la última (nunca el papel ni el momento) y, si aún no cabe, los cortes por partes ENTERAS
+    (mejora 2464: nunca a media palabra ni con un paréntesis abierto)."""
+    if _mejora_nombre(2463, False):
+        return nombre_corto(base, i, tipo_evento, ext)
     cabeza, opc, cola = _partes_nombre(i, nota, tipo_evento)
     tope = max(60, NOMBRE_RUTA_MAX - len(carpeta) - 1 - len(ext))
     try:                                             # y que su proxy («nombre_tamaño_proxy.mov») quepa en su carpeta
@@ -1325,7 +1448,14 @@ def nombre_detallado(base, i, nota, tipo_evento, ext, carpeta):
         else:
             opc.pop()
     if len(nombre) > tope:                           # ni así: los cortes, hasta donde quepan
-        nombre = nombre[:tope].rstrip(" -,(")
+        if _mejora_nombre(2464):                     # por partes ENTERAS (un tramo, un motivo), nunca por letras
+            try:
+                cola = _cortes_que_caben(cola, lambda c: len(base + cabeza + "".join(" - " + p for p in opc + c)) <= tope)
+                nombre = _corte_limpio(base + cabeza + "".join(" - " + p for p in opc + cola), tope)
+            except Exception:
+                nombre = nombre[:tope].rstrip(" -,(")
+        else:
+            nombre = nombre[:tope].rstrip(" -,(")
     return nombre + ext
 
 
@@ -1694,19 +1824,71 @@ def capturas_intro(analisis, cuantas, log=print):
     VUELVE A ANALIZAR: con el mismo material las capturas ya se sacaron; con videos nuevos, solo de los que nunca
     dieron captura. Devuelve cuántas hizo."""
     firma = sorted(k for k in (_clave_video(i) for i in analisis.get("items") or [] if i.get("tipo") == "video") if k)
+    # (21-dic, mejora 2478, lista de 100 n.º 78; VISTO en la boda del 27-nov: al armar otro evento las capturas se van
+    # con el anterior y al volver quedaba «Faltan fotos» hasta sacarlas y mirarlas otra vez) si aquí no hay capturas,
+    # vuelven de la bóveda (junto a los videos o DATOS/metadatos/<EVENTO>/capturas) con su memoria, sin tocar la IA
+    bov, recuperadas = _boveda_capturas(), 0
+    if bov:
+        try:
+            recuperadas = bov.capturas_recuperar(rutas.CAPTURAS, am._raices_y_arriba(), firma, log)
+        except Exception:
+            recuperadas = 0
     mem = _capturas_memoria()
     if not mem and os.path.isdir(rutas.CAPTURAS) and any(
             f.upper().startswith("CAPTURA") and f.lower().endswith(".jpg") for f in os.listdir(rutas.CAPTURAS)):
         mem = {"material": firma}            # capturas de antes de esta memoria: son de este evento (se van con él)
         _capturas_memoria(mem)
-    if firma and mem.get("material") == firma:
-        log("Capturas para la intro: ya sacadas de este material (no se repiten).")
-        return 0
+    if bov and firma and mem.get("material") and mem.get("material") != firma:
+        # (mejora 2478) la memoria es «tamaño|duración» de cada video, y al escribirle los metadatos su tamaño cambia
+        # unos bytes: los MISMOS videos (uno a uno, con esa tolerancia) son el mismo material
+        try:
+            if bov.misma_firma(mem["material"], firma):
+                mem = dict(mem, material=firma)
+                _capturas_memoria(mem)
+        except Exception:
+            pass
+    if recuperadas or (firma and mem.get("material") == firma):
+        if not recuperadas:
+            log("Capturas para la intro: ya sacadas de este material (no se repiten).")
+        _capturas_a_la_boveda(bov, analisis)
+        # las recuperadas cuentan como nuevas (el análisis las mide en su pasada) y con ellas no se sacan más ahora: si
+        # el material trae videos de más y aún faltan fotos, el armado siguiente saca solo de los que no dieron captura
+        return recuperadas
     ya = set(mem.get("videos") or [])
+    if bov:
+        try:
+            ya |= bov.claves_de_hoy(ya, firma)   # la toma que ya dio captura, también con su tamaño de hoy
+        except Exception:
+            pass
     usados = []
     n = _sacar_capturas(analisis, cuantas, log, ya, usados)
     _capturas_memoria({"material": firma, "videos": sorted(ya | {k for k in usados if k})})
+    _capturas_a_la_boveda(bov, analisis)
     return n
+
+
+def _boveda_capturas():
+    """(21-dic, mejora 2478) boveda.py si las capturas de la intro van a la bóveda; None con la mejora apagada."""
+    try:
+        import mejoras
+        if not mejoras.activa(2478):
+            return None
+        import boveda
+        return boveda
+    except Exception:
+        return None
+
+
+def _capturas_a_la_boveda(bov, analisis):
+    """(mejora 2478) Las capturas de hoy y su memoria, a la bóveda del evento y junto a los videos. Solo copia lo que
+    cambió (con todo al día, unos milisegundos). No lanza nunca."""
+    if not bov:
+        return
+    try:
+        bov.capturas_guardar(rutas.CAPTURAS, am._raices(),
+                             [i.get("ruta") for i in analisis.get("items") or [] if i.get("tipo") == "video"])
+    except Exception:
+        pass
 
 
 # (15-dic, mejora 1176) De qué video y qué segundo sale cada captura, junto a ellas (y en su EXIF, ImageDescription):
@@ -5342,7 +5524,15 @@ def estructuras_del_resto(analisis, tipo, ya=(), log=print):
 
     def callado(*_a, **_k):
         return None
-    t0, hechas = time.time(), 0
+    t0, hechas, iguales = time.time(), 0, 0
+    guardadas, base = {}, None
+    try:
+        if mejoras.activa(2486):        # (mejora 2486) lo ya guardado con la misma firma no se vuelve a planear
+            import boveda
+            guardadas = boveda.estructuras([r for r in rutas.fuentes() if os.path.isdir(r)])
+            base = _firma_base_estructura(analisis, tipo)
+    except Exception:
+        guardadas, base = {}, None
     armar_ref.SOLO_ESTRUCTURA = True
     try:
         for info in plantilla_ref.lista(todas=True):
@@ -5356,8 +5546,16 @@ def estructuras_del_resto(analisis, tipo, ya=(), log=print):
             try:
                 if not plantilla_ref.esta_al_dia(info):
                     continue
+                firma = _firma_estructura(base, info) if base else None
+                if firma and (guardadas.get(n) or {}).get("firma") == firma:
+                    iguales += 1                 # (mejora 2486) nada cambió: se queda la guardada
+                    continue
                 armar_ref.reiniciar_variedad()
-                armar_ref.elegir_tomas(analisis, copy.deepcopy(info), tipo, callado)
+                armar_ref.FIRMA_ESTRUCTURA = firma
+                try:
+                    armar_ref.elegir_tomas(analisis, copy.deepcopy(info), tipo, callado)
+                finally:
+                    armar_ref.FIRMA_ESTRUCTURA = None
                 hechas += 1
             except rutas.Detenido:
                 raise
@@ -5372,7 +5570,47 @@ def estructuras_del_resto(analisis, tipo, ya=(), log=print):
     if hechas:
         log("Estructura de %d plantilla%s más, lista en los metadatos del evento (%.0f s)." % (
             hechas, "" if hechas == 1 else "s", time.time() - t0))
+    if iguales:
+        log("Estructura de %d plantilla%s sin cambios: se usa la guardada (mismo material, plantilla y opciones)."
+            % (iguales, "" if iguales == 1 else "s"))
     return hechas
+
+
+def _firma_base_estructura(analisis, tipo):
+    """(21-dic, mejora 2486; «100 mejoras de análisis y metadatos», n.º 86) Lo que, si cambia, cambia el plan de una
+    plantilla: el material (cada archivo con su momento, si está fuera y sus cortes), el tipo de evento, la versión del
+    programa y las mejoras apagadas. Antes la estructura de las plantillas no marcadas se guardaba pero se volvía a
+    planear en cada armado (1,5 s cada una)."""
+    import hashlib
+    h = hashlib.sha1()
+    for it in sorted(analisis.get("items") or [], key=lambda i: str(i.get("nombre") or "")):
+        h.update(json.dumps([it.get("nombre"), it.get("tipo"), it.get("momento"), bool(it.get("descartar")),
+                             it.get("usar"), it.get("dur")], ensure_ascii=False, default=str).encode("utf-8"))
+    try:
+        import mejoras
+        apagadas = mejoras.apagadas()             # «9 (…), 84 (…)»: las que no van como de fábrica
+    except Exception:
+        apagadas = ""
+    h.update(json.dumps([tipo, _version_programa(), apagadas], default=str).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _version_programa():
+    try:
+        with open(os.path.join(rutas.CONFIG_PROG, "version.txt"), encoding="utf-8") as f:
+            return f.read().strip()
+    except Exception:
+        return "?"
+
+
+def _firma_estructura(base, info):
+    """La firma de una plantilla en este evento: la del material y las opciones más la de la plantilla misma."""
+    import hashlib
+    try:
+        return hashlib.sha1((base + json.dumps(info, sort_keys=True, ensure_ascii=False, default=str))
+                            .encode("utf-8")).hexdigest()
+    except Exception:
+        return None
 
 
 def plantillas_al_dia(log=print, avance=None):
@@ -5639,9 +5877,12 @@ def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
                         _CONEXION["r"] = None
                     r = conectar_resolve(log)
                     p = r.GetProjectManager().GetCurrentProject()
+                est_d = leer_estado()           # (mejora 2501) el nombre y la fecha de su apertura y su tarjeta final
                 linea = armar_ref.armar(r, p, info, evento, analisis, rutas.videos_terminados(evento), tipo_evento, log,
                                         nombre_archivo=rutas.nombre_entrega("%s - %s" % (evento, video_dron.NOMBRE)),
-                                        con_texto=False, con_destellos=False, con_fundidos=True, con_captions=False)
+                                        con_texto=False, con_destellos=False, con_fundidos=True, con_captions=False,
+                                        nombre_xv=est_d.get("nombre_xv") or "", frase=est_d.get("frase") or "",
+                                        fecha_lugar=est_d.get("fecha_lugar") or "")
                 et = rutas.etiqueta_de(linea)
                 try:
                     rutas.guardar_proyecto(r.GetProjectManager())

@@ -63,7 +63,9 @@ def _foto(ruta, salida, lado=LADO):
 def _ffmpeg(ruta, salida, t, lado=LADO):
     cmd = [shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
     if t is not None:
-        cmd += ["-ss", "%.2f" % max(0.0, t)]
+        # (21-dic, la persona: «en las animaciones de análisis carga el video y deja el espacio en gris») solo se
+        # decodifica el cuadro clave: MEDIDO con los 4K del iPhone de la boda 19-dic, 0,29-0,38 s -> 0,12-0,19 s
+        cmd += ["-skip_frame", "nokey", "-ss", "%.2f" % max(0.0, t)]
     cmd += ["-i", ruta, "-frames:v", "1", "-vf", "scale=%d:-2" % lado, "-q:v", "5", salida]
     try:
         r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=60,

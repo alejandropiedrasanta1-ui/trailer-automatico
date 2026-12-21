@@ -34,7 +34,19 @@ import rutas
 PISTA = "DISEÑO SONORO"
 PISTA_SUBIDAS = "DISEÑO SONORO 2"     # los risers: su pico cae donde entra el golpe (en una pista no se pisan)
 CACHE = os.path.join(rutas.DATOS, "sfx_banco.json")
-MEDIDA_V = 1
+MEDIDA_V = 2                          # (21-dic, mejoras 2495 y 2496) la medida trae además «ataque» y «claro»
+# (21-dic, mejora 2495; MEDIDO: de 167 archivos servían 84) un GOLPE cuyo volumen llega a 6 dB de su máximo en este
+# tiempo es un golpe aunque su máximo caiga después (el grave «florece» 0,16-1,5 s tras el ataque): los ya aceptados
+# miden de 0,00 a 0,06 s; los lentos que siguen fuera, de 0,14 a 0,24
+GOLPE_ATAQUE_MAX_S = 0.06
+# un obturador se mide por lo que SUENA, no por lo que dura el archivo (traen hasta 2 s de silencio detrás): los ya
+# aceptados suenan de 0,26 a 0,84 s
+CAMARA_SUENA_MAX_S = 1.0
+# (mejora 2499) el cuerpo de un sonido: desde que empieza hasta esto después de su pico; eso no pisa un momento en vivo
+CUERPO_COLA_S = 1.0
+# (mejora 2496) la música «clara» en un instante: su centro espectral pasa de esto (la mediana de las 40 canciones de
+# los estilos, medida el 21-dic; ver color_musica)
+COLOR_CLARO_HZ = 1100.0
 # carpeta -> tipo (CINE se reparte por la forma de cada sonido)
 CARPETAS = {"WHOOSH": "whoosh", "RISER": "riser", "GOLPE": "golpe", "CINE": None, "CAMARA": "camara"}
 # fuerza (dB RMS en 400 ms alrededor del pico) a la que suena cada uso. La música va a -18 LUFS (mezcla.OBJETIVOS)
@@ -81,6 +93,14 @@ def reiniciar(semilla=None):
 _RNG = random.Random()
 
 
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
 def _carpetas():
     # (9-dic, VISTO con la 1.9.103 instalada: ningún whoosh del banco en su registro) instalado en Windows rutas.AUDIO
     # es DATOS/audio y ahí solo llegan los archivos sueltos (rutas.guardar_protegidos): la carpeta SFX se queda en
@@ -108,7 +128,10 @@ def _leer(ruta, sr=22050):
 
 
 def medir(ruta):
-    """{dur, pico, sube, baja, fuerza, grave} de un sonido (s y dB); None si no se puede leer."""
+    """{dur, ini, fin, pico, sube, baja, fuerza, grave, ataque, claro} de un sonido (s y dB); None si no se puede leer.
+    ataque (mejora 2495): segundos desde que empieza a sonar hasta llegar a 6 dB de su máximo. claro (mejora 2496): el
+    centro de su espectro (Hz) en los 400 ms de alrededor del pico: bajo = oscuro (un golpe grave, 40-200), alto =
+    claro (aire, brillo: 2000-5000)."""
     import numpy as np
     sr = 22050
     x = _leer(ruta, sr)
@@ -130,11 +153,14 @@ def medir(ruta):
     if sp is not None:
         f = np.fft.rfftfreq(seg.size, 1.0 / sr)
         grave = float((sp[f < 250] ** 2).sum() / ((sp ** 2).sum() + 1e-12))
+        claro = float(((sp ** 2) * f).sum() / ((sp ** 2).sum() + 1e-12))
     else:
-        grave = 0.0
+        grave, claro = 0.0, 0.0
+    ataque = max(0, int(np.argmax(db >= db.max() - 6.0)) - ini)
     return {"dur": round(x.size / float(sr), 3), "ini": round(ini / 50.0, 2), "fin": round(fin / 50.0, 2),
             "pico": round(pk / 50.0, 2), "sube": round((pk - ini) / 50.0, 2), "baja": round((fin - pk) / 50.0, 2),
-            "fuerza": round(float(fuerza), 1), "grave": round(grave, 2)}
+            "fuerza": round(float(fuerza), 1), "grave": round(grave, 2), "ataque": round(ataque / 50.0, 2),
+            "claro": int(round(claro))}
 
 
 def clasificar(m, pista=None):
@@ -143,12 +169,19 @@ def clasificar(m, pista=None):
         return None
     dur, sube, baja = m["dur"], m["sube"], m["baja"]
     riser = sube >= 0.8 and baja <= 0.6 * sube
+    recuperar = _mejora(2495)
     if pista == "camara":
-        return "camara" if dur <= 1.5 else None
+        if dur <= 1.5:
+            return "camara"
+        # (21-dic, mejora 2495) el archivo dura más por el silencio de detrás: cuenta lo que suena
+        return "camara" if recuperar and m.get("fin", dur) - m.get("ini", 0.0) <= CAMARA_SUENA_MAX_S else None
     if pista == "riser":
         return "riser" if riser else None
     if pista == "golpe":
-        return "golpe" if sube <= 0.15 else None
+        if sube <= 0.15:
+            return "golpe"
+        # (21-dic, mejora 2495) ataque seco y máximo tardío: sigue siendo un golpe (banco() lo ancla en su ataque)
+        return "golpe" if recuperar and m.get("ataque", 9.0) <= GOLPE_ATAQUE_MAX_S else None
     if pista == "whoosh":                          # el whoosh seco (sin subida) no sirve para un fundido
         if riser:
             return "riser"
@@ -173,6 +206,8 @@ def banco(log=None):
         cache = {"_v": MEDIDA_V}
     out, nuevos = {}, 0
     vistos = set()
+    fuera = []                                    # (mejora 2495) [(ruta, motivo)] de lo que no entra: descartes()
+    recuperar = _mejora(2495)
     for d, pista in _carpetas():
         for f in sorted(os.listdir(d)):
             if not f.lower().endswith((".wav", ".mp3", ".aif", ".aiff", ".flac", ".m4a")):
@@ -189,16 +224,32 @@ def banco(log=None):
                 cache[clave] = m
                 nuevos += 1
             if not m:
+                fuera.append((ruta, "no se puede leer"))
                 continue
             huella = (round(m["dur"], 2), m["pico"], m["fuerza"])  # el mismo sonido con otro nombre: una vez
             if huella in vistos:
+                fuera.append((ruta, "repetido (el mismo sonido con otro nombre)"))
                 continue
             vistos.add(huella)
             tipo = clasificar(m, pista)
             if FUERA.search(os.path.splitext(f)[0]):
+                fuera.append((ruta, "no va en una boda ni en unos XV (por su nombre)"))
                 continue
-            if tipo and m["dur"] <= LARGO_MAX_S.get(tipo, 6.0) + 4.0:
+            largo = m["dur"]
+            if recuperar and tipo in ("golpe", "camara"):          # (mejora 2495) sin el silencio de detrás del archivo
+                largo = min(largo, m.get("fin", largo) - m.get("ini", 0.0))
+            if tipo and largo <= LARGO_MAX_S.get(tipo, 6.0) + 4.0:
+                if tipo == "golpe" and m["sube"] > 0.15 and m.get("ataque") is not None:
+                    # (mejora 2495) golpe de máximo tardío: se pone por su ATAQUE (lo que se oye como el golpe), no por
+                    # su máximo, o sonaría antes del corte
+                    p = round(m.get("ini", 0.0) + m["ataque"], 2)
+                    m = dict(m, pico=p, sube=m["ataque"], baja=round(m.get("fin", m["dur"]) - p, 2), recuperado=True)
+                elif recuperar and tipo == "camara" and m["dur"] > 1.5:
+                    m = dict(m, recuperado=True)
                 out.setdefault(tipo, []).append((ruta, m))
+            else:
+                fuera.append((ruta, _motivo_forma(m, pista) if not tipo else "demasiado largo (%.1f s)" % largo))
+    _MEDIDAS["_fuera"] = fuera
     if nuevos:
         try:
             os.makedirs(os.path.dirname(CACHE), exist_ok=True)
@@ -210,6 +261,29 @@ def banco(log=None):
             log("Banco de SFX: %d sonidos medidos por primera vez." % nuevos)
     _MEDIDAS["_banco"] = out
     return out
+
+
+def _motivo_forma(m, pista):
+    """Por qué la forma de un sonido no sirve para lo que dice su carpeta, en llano (mejora 2495)."""
+    sube, baja = m["sube"], m["baja"]
+    if pista == "camara":
+        return "obturador largo (suena %.1f s)" % (m.get("fin", m["dur"]) - m.get("ini", 0.0))
+    if pista == "golpe":
+        return "golpe blando (tarda %.2f s en llegar a su fuerza)" % m.get("ataque", sube)
+    if pista == "riser":
+        return "no termina en su pico (sube %.1f s y luego suena %.1f s más)" % (sube, baja) if sube >= 0.8 else \
+            "subida muy corta (%.2f s)" % sube
+    if pista == "whoosh":
+        return "whoosh seco, sin subida (%.2f s): no sirve para un fundido" % sube if sube < 0.12 else \
+            "whoosh de subida larga (%.1f s)" % sube
+    return "mezcla de subida y golpe en un solo archivo (sube %.1f s, cae %.1f s): no es whoosh, ni golpe ni subida" % (
+        sube, baja)
+
+
+def descartes():
+    """(21-dic, mejora 2495) [(ruta, motivo)] de cada sonido del banco que NO se usa, tal como salió de banco()."""
+    banco()
+    return list(_MEDIDAS.get("_fuera") or [])
 
 
 def hay():
@@ -228,19 +302,41 @@ def _por_subida():
         return True
 
 
-def elegir(tipo, largo_max=None, grave=None, sube_max=None):
+def _suena_s(m):
+    """Lo que SUENA un sonido (sin el silencio de delante y de detrás del archivo)."""
+    return max(0.0, float(m.get("fin", m["dur"])) - float(m.get("ini", 0.0)))
+
+
+def _por_color(lista, claro):
+    """(mejora 2496) La mitad más CLARA (claro=True) o más OSCURA (False) de esos sonidos, por el centro de su
+    espectro; la lista entera si son menos de 6 (no vale la pena partirla) o si falta la medida."""
+    con = [x for x in lista if x[1].get("claro") is not None]
+    if len(con) < 6 or len(con) < len(lista):
+        return lista
+    medio = sorted(x[1]["claro"] for x in con)[len(con) // 2]
+    return [x for x in con if (x[1]["claro"] >= medio) == bool(claro)] or lista
+
+
+def elegir(tipo, largo_max=None, grave=None, sube_max=None, claro=None):
     """(ruta, medida) del sonido de ese tipo menos usado en este evento (nunca el mismo que el anterior); None.
     sube_max (21-dic, mejora 2397; MEDIDO: de 19 subidas del banco solo 8 duran ≤ 3 s, pero 17 SUBEN en ≤ 3,5 s y
     poner(al="fin") ya les recorta la cabeza): las que terminan en su pico se eligen por lo que tardan en subir, no por
-    lo que dura el archivo: el doble de variedad y menos veces la misma subida en un evento."""
+    lo que dura el archivo: el doble de variedad y menos veces la misma subida en un evento.
+    claro (21-dic, mejora 2496): True = de los más claros (aire, brillo), False = de los más oscuros; None (lo de
+    siempre) = cualquiera. Para que el sonido no caiga donde ya está la música (color_musica)."""
     lista = banco().get(tipo) or []
     if sube_max:
         lista = [x for x in lista if x[1].get("sube", 99.0) <= sube_max] or lista
     elif largo_max:
-        lista = [x for x in lista if x[1]["dur"] <= largo_max] or lista
+        if tipo in ("golpe", "camara") and _mejora(2495):  # (mejora 2495) por lo que suena, no por el archivo
+            lista = [x for x in lista if min(x[1]["dur"], _suena_s(x[1])) <= largo_max] or lista
+        else:
+            lista = [x for x in lista if x[1]["dur"] <= largo_max] or lista
     if grave is not None:
         con = [x for x in lista if (x[1].get("grave", 0) >= 0.3) == grave]
         lista = con or lista
+    if claro is not None and _mejora(2496):
+        lista = _por_color(lista, claro)
     if not lista:
         return None
     ult = _ULTIMO.get(tipo)
@@ -298,16 +394,20 @@ def pista(tl, nombre=PISTA):
 
 
 def poner(tl, mp, carpeta, t, tipo, cuadro, fps, ocupado, nivel=None, largo_max=None, grave=None, al="pico",
-          fundir=True, objetivo_db=None):
+          fundir=True, objetivo_db=None, golpes=None, evitar=None, claro=None):
     """Un sonido de `tipo` con su PICO (al="pico") o su FIN (al="fin", risers) en `cuadro` (desde el inicio de la
-    línea). ocupado: [(a, b)] cuadros ya usados en la pista (se agrega). Devuelve el nombre del sonido o None."""
+    línea). ocupado: [(a, b)] cuadros ya usados en la pista (se agrega). Devuelve el nombre del sonido o None.
+    (21-dic) golpes (mejora 2497): los golpes de la canción (cuadros desde el inicio de la línea); una subida
+    (al="fin") EMPIEZA en uno de ellos, recortando su cabeza (lo más flojo) como mucho un tercio. evitar (mejora 2499):
+    [(a, b)] momentos en vivo; el CUERPO del sonido (de su inicio a CUERPO_COLA_S tras su pico) no los pisa. claro
+    (mejora 2496): ver elegir. Sin esos tres, hace lo de siempre."""
     st = tl.GetStartFrame()
     fin_tl = tl.GetEndFrame() - st
     largo_max = largo_max or LARGO_MAX_S.get(tipo)
     if al == "fin" and largo_max and _por_subida():
-        el = elegir(tipo, None, grave, sube_max=largo_max + SUBE_HOLGURA_S)
+        el = elegir(tipo, None, grave, sube_max=largo_max + SUBE_HOLGURA_S, claro=claro)
     else:
-        el = elegir(tipo, largo_max, grave)
+        el = elegir(tipo, largo_max, grave, claro=claro)
     if el is None:
         return None
     ruta, m = el
@@ -329,6 +429,14 @@ def poner(tl, mp, carpeta, t, tipo, cuadro, fps, ocupado, nivel=None, largo_max=
     if ini < 0:                                   # no cabe antes del inicio: se recorta su cabeza
         a_s += -ini / float(fps)
         ini = 0
+    if al == "fin" and golpes and _mejora(2497):
+        # (21-dic, mejora 2497) la subida entra en un golpe de la canción: el primero tras su inicio, si no le quita
+        # más de un tercio (su cabeza es lo más flojo y además entra con fundido)
+        tercio = int(round((b_s - a_s) * fps)) // 3
+        g = min((int(x) for x in golpes if ini < int(x) <= ini + tercio), default=None)
+        if g is not None:
+            a_s += (g - ini) / float(fps)
+            ini = g
     dur = int(round((b_s - a_s) * fps))
     if ini + dur > fin_tl:
         dur = fin_tl - ini
@@ -337,6 +445,13 @@ def poner(tl, mp, carpeta, t, tipo, cuadro, fps, ocupado, nivel=None, largo_max=
     if any(a < ini + dur and ini < b for a, b in ocupado):
         _USOS[ruta] = max(0, _USOS.get(ruta, 1) - 1)
         return None
+    if evitar and _mejora(2499):
+        # (21-dic, mejora 2499) nada sobre un momento en vivo: antes solo se miraba el cuadro del pico (una subida de
+        # 3 s que termina 0,6 s después de un baile en vivo sonaba 2,4 s encima de él)
+        fin_cuerpo = min(ini + dur, ini + int(round((ancla - a_s + CUERPO_COLA_S) * fps)))
+        if any(a < fin_cuerpo and ini < b for a, b in evitar):
+            _USOS[ruta] = max(0, _USOS.get(ruta, 1) - 1)
+            return None
     s0 = int(round(a_s * afps))
     s1 = max(s0 + 1, int(round((a_s + dur / float(fps)) * afps)) - 1)
     r = mp.AppendToTimeline([{"mediaPoolItem": clip, "startFrame": s0, "endFrame": s1, "mediaType": 2,
@@ -373,12 +488,70 @@ def _fuera(c, evitar, fps, margen_s=0.5):
     return all(not (a - m <= c <= b + m) for a, b in evitar or [])
 
 
+_COLOR = {}                   # ruta de una canción -> centro de su espectro (Hz) cada 0,5 s
+
+
+def color_musica(ruta, t_s):
+    """(21-dic, mejora 2496) El centro del espectro (Hz) de esa canción alrededor del segundo t_s (±1 s): alto = suena
+    clara (platillos, voces, todo lleno), bajo = oscura (piano, graves). None si no se puede leer. Se mide una vez por
+    canción y armado (~0,3 s)."""
+    import numpy as np
+    if ruta not in _COLOR:
+        c = None
+        try:
+            sr = 16000
+            x = _leer(ruta, sr)
+            if x is not None:
+                h = sr // 2
+                n = x.size // h
+                esp = np.abs(np.fft.rfft(x[:n * h].reshape(n, h) * np.hanning(h), axis=1)) ** 2
+                f = np.fft.rfftfreq(h, 1.0 / sr)
+                c = (esp * f).sum(1) / (esp.sum(1) + 1e-12)
+        except Exception:
+            c = None
+        _COLOR[ruta] = c
+    c = _COLOR[ruta]
+    if c is None or not len(c):
+        return None
+    i = int(t_s * 2)
+    tramo = c[max(0, i - 2):i + 2]
+    return float(tramo.mean()) if len(tramo) else None
+
+
+def _claro_para(tl, c, fps):
+    """(mejora 2496) Qué color de sonido conviene en el cuadro `c` de la línea: True (claro) si la música que suena ahí
+    es oscura, False (oscuro) si es clara, None si no hay música, no se puede medir o la mejora está apagada."""
+    if not _mejora(2496):
+        return None
+    try:
+        st = tl.GetStartFrame()
+        for k in range(1, tl.GetTrackCount("audio") + 1):
+            if "MUSICA" not in (tl.GetTrackName("audio", k) or "").upper():
+                continue
+            for it in tl.GetItemListInTrack("audio", k) or []:
+                if not (it.GetStart() <= st + c < it.GetEnd()):
+                    continue
+                mpi = it.GetMediaPoolItem()
+                ruta = mpi.GetClipProperty("File Path") if mpi else ""
+                if not ruta or not os.path.isfile(ruta):
+                    continue
+                s = it.GetLeftOffset() / _fps_clip(mpi, fps) + (st + c - it.GetStart()) / float(fps)
+                hz = color_musica(ruta, s)
+                if hz is not None:
+                    return hz < COLOR_CLARO_HZ
+    except Exception:
+        pass
+    return None
+
+
 def disenar(tl, mp, carpeta, fps, duracion_s, transiciones=(), titulo=None, fiesta=None, final=None,
-            fotos=(), evitar=(), log=print):
+            fotos=(), evitar=(), log=print, golpes=None):
     """La capa de diseño sonoro del video automático. Todo en cuadros desde el inicio de la línea:
       transiciones: [(cuadro del corte, motivo)] (build_trailers.transiciones: «lento», «suave», «luz», «foto»,
                     «capitulo»...); titulo: donde entra el nombre; fiesta: el corte a la fiesta; final: donde empieza
-                    el último fundido; fotos: donde entra cada foto de la intro; evitar: tramos con voz original.
+                    el último fundido; fotos: donde entra cada foto de la intro; evitar: tramos con voz original o
+                    con un momento en vivo (mejora 2499: tampoco el cuerpo del sonido los pisa, ver poner);
+                    golpes (mejora 2497): los golpes de la canción, para que la subida de la fiesta entre en uno.
     Devuelve {tipo: n}."""
     if not hay():
         return {}
@@ -390,13 +563,14 @@ def disenar(tl, mp, carpeta, fps, duracion_s, transiciones=(), titulo=None, fies
     ocupado = [(x.GetStart() - tl.GetStartFrame(), x.GetEnd() - tl.GetStartFrame())
                for x in tl.GetItemListInTrack("audio", t) or []]
     hechos, cuenta = [], {}
+    evitar = list(evitar or [])
 
     def uno(tipo, c, **k):
         if c is None or not _fuera(c, evitar, fps):
             return False
         if not _libre(c, hechos, fps):
             return False
-        n = poner(tl, mp, carpeta, t, tipo, c, fps, ocupado, **k)
+        n = poner(tl, mp, carpeta, t, tipo, c, fps, ocupado, evitar=evitar, **k)
         if n:
             hechos.append(c)
             cuenta[k.get("nivel") or tipo] = cuenta.get(k.get("nivel") or tipo, 0) + 1
@@ -407,7 +581,8 @@ def disenar(tl, mp, carpeta, fps, duracion_s, transiciones=(), titulo=None, fies
         uno("golpe", titulo, grave=True)
     if fiesta is not None and fiesta > 5 * fps:
         t2 = pista(tl, PISTA_SUBIDAS) if _fuera(fiesta, evitar, fps) else None
-        if t2 and poner(tl, mp, carpeta, t2, "riser", fiesta, fps, [], al="fin", largo_max=3.0):
+        if t2 and poner(tl, mp, carpeta, t2, "riser", fiesta, fps, [], al="fin", largo_max=3.0, golpes=golpes,
+                        evitar=evitar):
             cuenta["riser"] = cuenta.get("riser", 0) + 1
         uno("golpe", fiesta)
     if final is not None:
@@ -423,7 +598,8 @@ def disenar(tl, mp, carpeta, fps, duracion_s, transiciones=(), titulo=None, fies
         ult = -10 ** 9
         for c, motivo in sorted(transiciones or []):
             if motivo in ("suave", "luz", "foto") and c - ult >= WHOOSH_CADA_S * fps:
-                if uno("whoosh", c, nivel="whoosh_suave", largo_max=2.2):
+                # (21-dic, mejora 2496) el aire, del color que no cae donde ya está la música en ese instante
+                if uno("whoosh", c, nivel="whoosh_suave", largo_max=2.2, claro=_claro_para(tl, c, fps)):
                     ult = c
     # 4) las fotos de la intro: obturadores de verdad, cada uno distinto
     for c in fotos or []:
@@ -595,7 +771,7 @@ def reel(tl, mp, carpeta, fps, cortes_suaves, musica_ref=None, evitar=(), log=pr
                 obj = 10 * np.log10(float((10 ** (tramo / 10.0)).mean()) + 1e-12) + vol_m - REEL_BAJO_MUSICA_DB
                 obj = max(-30.0, min(-12.0, obj))
         if poner(tl, mp, carpeta, t, "whoosh", c, fps, ocupado, nivel="whoosh_suave", largo_max=2.2,
-                 objetivo_db=obj):
+                 objetivo_db=obj, evitar=evitar):
             n += 1
             ult = c
     if log and (n or ya):

@@ -201,6 +201,139 @@ def medidas(ruta):
     return _medidas[k]
 
 
+# ---------------------------------------------------------------- (21-dic, mejoras 2487-2494) la ficha de cada canción
+# analisis/musica_ficha.py mide UNA vez cada canción (volumen entero, pico real, tono, partes, energía, finales) y lo
+# guarda en datos/analisis/musica_ficha.json. Aquí, lo que el armado necesita a mano. Nada de esto lanza.
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def ficha(ruta):
+    """La ficha de la canción (musica_ficha.ficha) o {}."""
+    try:
+        import musica_ficha
+        return musica_ficha.ficha(ruta) or {}
+    except Exception:
+        return {}
+
+
+def baja_pico(ruta, ganancia_db=None, tope=-1.0):
+    """(mejora 2488) Cuántos dB hay que BAJAR esta canción (≥ 0) para que su pico real no pase de `tope` dBTP con
+    `ganancia_db` puesta (None: la que le dará mezcla.nivelar al llevarla a -18 LUFS). MEDIDO el 21-dic: de las 40
+    canciones de los estilos, ninguna pasa de -1 dBTP ya nivelada (la peor queda en -2,1: todas suenan más fuerte que
+    -18 LUFS y nivelar las BAJA); de las 42 de «Tu música» pasa una (Nuvole Bianche en vivo: -25,5 LUFS con pico -5,3,
+    nivelada sube 7,5 dB y su pico queda en +2,2). 0.0 si cabe o no hay medida."""
+    try:
+        import musica_ficha
+        return musica_ficha.baja_pico(ruta, ganancia_db, tope)
+    except Exception:
+        return 0.0
+
+
+def sin_letra(ruta):
+    """(mejora 2492) True si se SABE que la canción no lleva letra: una pista original del programa (instrumentales
+    por encargo: están en recursos/musica/<estilo> y no llevan « - » en el nombre), o lo dice su nombre («(PIANO)»,
+    «INSTRUMENTAL»…) o suena a piano solo (musica_ficha.letra). False = no se sabe (trátala como cantada)."""
+    if not _mejora(2492):
+        return False
+    try:
+        if not con_derechos(ruta) and os.path.normcase(os.path.abspath(ruta)).startswith(
+                os.path.normcase(os.path.abspath(CARPETA)) + os.sep) and BIBLIOTECA not in ruta:
+            return True
+        import musica_ficha
+        return musica_ficha.letra(ruta) == "no"
+    except Exception:
+        return False
+
+
+def _choque(previa, r):
+    """(mejora 2490) 0 si `r` combina con la canción que suena antes (mismo tono, su relativo o uno vecino en el
+    círculo de quintas), 1 si choca. 0 también sin canción previa, sin medida o con la mejora apagada: solo desempata."""
+    if not previa or previa == r or not _mejora(2490):
+        return 0
+    try:
+        import musica_ficha
+        c = musica_ficha.combinan(previa, r)
+        return 0 if c is None or c else 1
+    except Exception:
+        return 0
+
+
+# (mejora 2494) qué canciones lleva ya cada video del evento, para repartirlas: datos/analisis/musica_usos.json =
+# {"evento": nombre, "videos": {"3min": ["4 EMOTIVO/02 ROMANTICA A.mp3", ...]}}. El «video» es su duración (1min, 3min,
+# 15min, 30min; «V» si es vertical): la línea de la plantilla (tramos_ritmo) y la del evento (aplicar) se llaman
+# distinto, pero duran lo mismo. Otro evento = cuenta nueva.
+USOS = "musica_usos.json"
+_VISTO = {}                      # lo que vio tramos_ritmo: aplicar reparte con LO MISMO (los cortes van a esa música)
+
+
+def _cancion(ruta):
+    return os.path.basename(os.path.dirname(ruta)) + "/" + os.path.basename(ruta)
+
+
+def _evento():
+    try:
+        with open(rutas.ESTADO, encoding="utf-8") as f:
+            e = json.load(f)
+        return str(e.get("evento") or e.get("huella") or "")
+    except Exception:
+        return ""
+
+
+def _video(tl, fps, fin_f=None):
+    """«1min» / «3min» / «15min» / «30min» (+ «V» en vertical) de esa línea."""
+    try:
+        seg = (fin_f or (tl.GetEndFrame() - tl.GetStartFrame())) / float(fps)
+    except Exception:
+        return ""
+    v = "1min" if seg < 100 else "3min" if seg < 600 else "15min" if seg < 1320 else "30min"
+    try:
+        if int(tl.GetSetting("timelineResolutionHeight")) > int(tl.GetSetting("timelineResolutionWidth")):
+            v += "V"
+    except Exception:
+        pass
+    return v
+
+
+def _leer_usos():
+    try:
+        with open(os.path.join(rutas.ANALISIS, USOS), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d.get("videos"), dict) and d.get("evento") == _evento() else {"videos": {}}
+    except Exception:
+        return {"videos": {}}
+
+
+def usos_evento(video=""):
+    """{canción («carpeta/nombre»): en cuántos OTROS videos de este evento suena ya}; {} con la mejora apagada."""
+    if not _mejora(2494):
+        return {}
+    out = {}
+    for v, lista in _leer_usos()["videos"].items():
+        if v != video:
+            for c in set(lista or []):
+                out[c] = out.get(c, 0) + 1
+    return out
+
+
+def _anotar_usos(video, rutas_m):
+    if not video or not _mejora(2494):
+        return
+    try:
+        d = _leer_usos()
+        d["evento"] = _evento()
+        d["videos"][video] = sorted({_cancion(r) for r in rutas_m})
+        os.makedirs(rutas.ANALISIS, exist_ok=True)
+        with open(os.path.join(rutas.ANALISIS, USOS), "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
 def catalogo(tipo=None):
     """{papel: [rutas]} de las pistas del estilo elegido (por una palabra del nombre del archivo), con lo que la
     persona agrego o quito en el popup de canciones (pistas)."""
@@ -298,8 +431,13 @@ def biblioteca():
     return out
 
 
-def papel_sugerido(ruta):
-    """El papel mas probable de una cancion nueva, por su nombre y su carpeta (la persona lo cambia si no)."""
+INTRO_MAX_S = 45.0               # (21-dic) una canción así de corta, sin papel en el nombre, va de INTRO
+
+
+def papel_sugerido(ruta, medir=False):
+    """El papel mas probable de una cancion nueva, por su nombre y su carpeta (la persona lo cambia si no). medir
+    (21-dic): mide su largo si aún no está en musica_ficha (ffmpeg: NUNCA desde el hilo de la ventana, que lo llama
+    sin medir y usa solo lo ya medido)."""
     import re
     n = (ruta or "").upper().replace("\\", "/")
     if papel_archivo(os.path.basename(n)):
@@ -308,6 +446,22 @@ def papel_sugerido(ruta):
         return "epica"
     if "/FIESTA/" in n or any(p in n for p in ("DANCE", "MACARENA", "CALMA", "PALETA", "AFTERMOVIE")):
         return "fiesta"
+    # (21-dic, la persona: «mejora la música cristiana») las palabras de las canciones cristianas: la adoración que sube
+    # es la épica, la alabanza alegre la fiesta, el himno y el piano lo suave (preparativos y ceremonia)
+    if re.search(r"ADORACI|WORSHIP|MAJEST|PODEROS|GLORIA|\bSANTO\b|ESP[IÍ]RITU|AVIVAMIENTO", n):
+        return "epica"
+    if re.search(r"HIMNO|HYMN|ORACI[OÓ]N|\bPAZ\b|PIANO|INSTRUMENTAL|VALS|BENDICI", n):
+        return "romantica"
+    if re.search(r"ALABANZA|PRAISE|CELEBRA|J[UÚ]BILO|GOZO|DANZA|ALEGR|FIESTA|CUMBIA", n):
+        return "fiesta"
+    # sin nada en el nombre: una canción de 45 s o menos es una INTRO (MEDIDO: las del programa duran 20-35 s y las
+    # demás 60 s o más); la energía y el tempo NO separan una romántica de una de fiesta (medido con las 40: se solapan)
+    try:
+        import musica_ficha
+        if 3.0 < float(musica_ficha.ficha(ruta, medir_si_falta=medir).get("dur") or 0) <= INTRO_MAX_S:
+            return "apertura"
+    except Exception:
+        pass
     return "romantica"
 
 
@@ -375,9 +529,20 @@ FINAL_FUNDIDO_LARGO_S = 4.0      # (3-dic) en 15/30: igual que build_trailers.FI
 FINAL_FUNDIDO_CORTO_S = 3.0      # (3-dic) en el de 3 min: igual que build_trailers.FINAL_NEGRO_CORTO_S
 
 
-def _llenar(papel, lista, dur, fps, turno, final=False):
+def _llenar(papel, lista, dur, fps, turno, final=False, previa=None, usos=None):
     """Los trozos [{ini (cuadros desde el inicio del tramo), dur, ruta, desde_s, natural}] que llenan un tramo de `dur`
-    cuadros con las pistas de ese papel."""
+    cuadros con las pistas de ese papel.
+    (21-dic) Entre candidatas IGUAL de usadas en este video desempatan, por este orden: la que combina de tono con la
+    que suena antes (`previa`: la última canción del tramo de antes; mejora 2490) y la que menos suena en los otros
+    videos del evento (`usos`, mejora 2494). MEDIDO en una línea de mentira (scratch ag7/p_musica.py: 3, 15 y 1 min
+    seguidos): con Emotivo, los cruces que chocan de tono bajan de 1 a 0 en el de 3 min y de 3 a 1 en el de 15 (el que
+    queda no tiene otra candidata) y las canciones repetidas entre el de 3 y el de 15, de 2 a 1; con Juvenil (7
+    canciones), de 2 choques a 1 y las mismas repetidas. Sin `usos` ni `previa`, o con las mejoras apagadas, elige lo
+    de siempre."""
+    usos = usos or {}
+
+    def extra(r, antes):                         # (choque de tono, otros videos del evento): (0, 0) = como antes
+        return _choque(antes, r), usos.get(_cancion(r), 0)
     falta_s = dur / float(fps)
     util = {}
     for r in lista:
@@ -402,10 +567,12 @@ def _llenar(papel, lista, dur, fps, turno, final=False):
         cubren = [r for r in buenas if util[r][1] >= falta_s + 0.3]
         # la menos usada hasta ahora (turno = usos por pista): si alguna cubre lo que falta, la mas corta de esas;
         # si no, la mas larga, que suena hasta su final natural y deja entrar a la siguiente
+        antes = out[-1]["ruta"] if out else previa
         if cubren:
-            r = min(cubren, key=lambda r: (turno.get(r, 0), util[r][1]))
+            r = min(cubren, key=lambda r: (turno.get(r, 0),) + extra(r, antes) + (util[r][1],))
         else:
-            r = min(buenas, key=lambda r: (turno.get(r, 0) + (1 if out and out[-1]["ruta"] == r else 0), -util[r][1]))
+            r = min(buenas, key=lambda r: (turno.get(r, 0) + (1 if out and out[-1]["ruta"] == r else 0),)
+                    + extra(r, antes) + (-util[r][1],))
         turno[r] = turno.get(r, 0) + 1
         trozo = min(int(util[r][1] * fps), dur - pos)
         resto = dur - pos - trozo
@@ -587,14 +754,17 @@ def _unir_cortos(todos, tl, fps):
     return [g for g in todos if "INTRO" in g["nombre_pista"]] + unidos
 
 
-def plan(tl, fps, tipo=None, fin_f=None, seccion=None):
+def plan(tl, fps, tipo=None, fin_f=None, seccion=None, usos=None):
     """Que cancion de la linea se cambia por cuales: [{pista, ini (cuadros desde el inicio), dur, papel, intro, nombre,
     trozos}]. Los trozos seguidos de una misma cancion (la intro viene partida) cuentan como un solo tramo.
     (3-dic) fin_f: el video largo se ACORTÓ a fin_f cuadros (build_trailers.acortar_largo): lo que empieza después no
     va y la canción que cruza ese punto se llena solo hasta ahí (es la última: se apaga suave).
     (3-dic, la persona: «una música suavecita, elegante, y a partir del minuto 20 el pachangón») seccion = (cuadro,
     papel): desde ese cuadro la música es de ese papel (fiesta, o épica en un final tierno) y antes nunca es de fiesta
-    (romántica); la canción que cruza ese punto se parte ahí."""
+    (romántica); la canción que cruza ese punto se parte ahí.
+    (21-dic, mejora 2494) usos: {canción: en cuántos otros videos del evento suena} (usos_evento); None = lo lee aquí."""
+    if usos is None:
+        usos = usos_evento(_video(tl, fps, fin_f))
     cat = catalogo(tipo)
     if not cat and not cancion_1min():            # (2-dic) la canción del de 1 min va con cualquier estilo
         return []
@@ -647,7 +817,8 @@ def plan(tl, fps, tipo=None, fin_f=None, seccion=None):
             trozos = [{"ini": 0, "dur": dur, "ruta": g["mezcla"], "desde_s": ent, "natural": False,
                        "final": not g.get("antes_del_cierre")}]
         else:
-            trozos = _llenar(papel, lista, dur, fps, turno, final) if lista else []
+            previa = out[-1]["trozos"][-1]["ruta"] if out and out[-1].get("trozos") else None
+            trozos = _llenar(papel, lista, dur, fps, turno, final, previa=previa, usos=usos) if lista else []
         if trozos:
             p = {"pista": g["pista"], "ini": ini - st, "dur": dur, "papel": papel, "intro": intro, "nombre": g["nombre"],
                  "trozos": trozos, "borrar": g.get("borrar"), "cortada": g.get("cortada"), "nueva": g.get("nueva"),
@@ -754,8 +925,10 @@ def _util(r):
     return desde, max(0.0, (fin_f or fin) - desde)
 
 
-def _llenar_capitulo(papel, cat, dur, fps, turno, final=False):
-    """Los trozos de un capítulo de `dur` cuadros: primero la canción del capítulo y, si no alcanza, las que siguen."""
+def _llenar_capitulo(papel, cat, dur, fps, turno, final=False, previa=None):
+    """Los trozos de un capítulo de `dur` cuadros: primero la canción del capítulo y, si no alcanza, las que siguen.
+    (21-dic, mejora 2490) previa: la canción con que acabó el capítulo de antes; entre candidatas igual de usadas y del
+    mismo papel, primero la que combina de tono con la que suena antes."""
     propias = list(cat.get(papel) or [])
     otras = [r for v in VECINOS.get(papel, ()) for r in cat.get(v) or [] if r not in propias]
     todas = [r for r in propias + otras if _util(r)[1] >= COLA_MIN_S * 2]
@@ -772,7 +945,8 @@ def _llenar_capitulo(papel, cat, dur, fps, turno, final=False):
         def orden(r):                            # nunca dos veces en el capítulo; luego la que menos sonó en la película
             u = _util(r)[1]                      # y, entre iguales, la de su papel
             cubre = u >= falta_s + 0.3
-            return (r in ya, turno.get(r, 0), 0 if r in propias else 1, 0 if cubre else 1, u if cubre else -u, r)
+            return (r in ya, turno.get(r, 0), 0 if r in propias else 1, _choque(prev or previa, r),
+                    0 if cubre else 1, u if cubre else -u, r)
         r = min(cand, key=orden)
         turno[r] = turno.get(r, 0) + 1
         desde, util_s = _util(r)
@@ -802,7 +976,8 @@ def _capitulos(capitulos, fps, tipo=None):
         return []
     turno, out = {}, []
     for k, (a, b, papel, nombre) in enumerate(capitulos or []):
-        trozos = _llenar_capitulo(papel, cat, int(b) - int(a), fps, turno, final=k == len(capitulos) - 1)
+        trozos = _llenar_capitulo(papel, cat, int(b) - int(a), fps, turno, final=k == len(capitulos) - 1,
+                                  previa=out[-1]["trozos"][-1]["ruta"] if out else None)
         if trozos:
             out.append({"ini": int(a), "dur": int(b) - int(a), "papel": papel, "capitulo": nombre, "trozos": trozos})
     return out
@@ -861,7 +1036,10 @@ def tramos_ritmo(tl, fps, tipo, de_plantilla, fin_f=None, seccion=None):
     if fin_f:
         fin_s = fin_f / float(fps)
         de_plantilla = [(r, s, i, min(d, fin_s - i)) for r, s, i, d in de_plantilla if i < fin_s - 1.0]
-    cambios = [p for p in plan(tl, fps, tipo, fin_f, seccion) if not p["intro"]]
+    # (21-dic, mejora 2494) lo que ya suena en los otros videos del evento se mira UNA vez aquí y aplicar() reparte con
+    # lo mismo: los cortes se ponen a los golpes de ESTAS canciones y tienen que ser las que luego se ponen
+    _VISTO["usos"] = usos_evento(_video(tl, fps, fin_f))
+    cambios = [p for p in plan(tl, fps, tipo, fin_f, seccion, usos=_VISTO["usos"]) if not p["intro"]]
     if not cambios:
         return de_plantilla
     if cambios[0].get("papel") == "1min":         # (2-dic) toda la música es esa canción: su ritmo, de principio a fin
@@ -889,7 +1067,9 @@ def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print, fin_f=None, seccion=N
     """Cambia las canciones en la linea del evento (activa y asentada). Devuelve cuantas canciones de plantilla cambio.
     fin_f (3-dic): el video largo acortado: la música de la plantilla que empieza después se quita.
     capitulos (mejora 2001): la película, una canción por capítulo (plan_capitulos)."""
-    cambios = (plan_capitulos(tl, fps, tipo, capitulos, fin_f) if capitulos else []) or plan(tl, fps, tipo, fin_f, seccion)
+    visto = _VISTO.pop("usos", None)             # (mejora 2494) lo que vio tramos_ritmo para este video (o None)
+    cambios = (plan_capitulos(tl, fps, tipo, capitulos, fin_f) if capitulos else []) or \
+        plan(tl, fps, tipo, fin_f, seccion, usos=visto)
     if not cambios:
         return 0
     st, hechos, items = tl.GetStartFrame(), 0, {}
@@ -1048,6 +1228,8 @@ def aplicar(tl, mp, carpeta_mp, fps, tipo=None, log=print, fin_f=None, seccion=N
         log("Música propia (%s): %d canciones de la plantilla cambiadas por %d pistas originales (%s)." % (
             estilo_elegido(tipo), hechos, pistas, ", ".join(sorted({p["papel"] for p in cambios}))))
         avisar_derechos({z["ruta"] for p in cambios for z in p["trozos"]}, log)
+        # (21-dic, mejora 2494) las canciones de este video quedan apuntadas: el siguiente del evento estrena otras
+        _anotar_usos(_video(tl, fps, fin_f), {z["ruta"] for p in cambios if not p["intro"] for z in p["trozos"]})
     return hechos
 
 

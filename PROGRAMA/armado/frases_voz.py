@@ -49,11 +49,160 @@ IMPORTANTES_MIN = 2         # un discurso o charla necesita al menos 2 palabras 
 HABLA_CHARLA = 0.7          # (0-1 del oido) desde aqui en un tramo se oye a alguien hablar
 NOMBRES = set()             # el nombre de la persona festejada (lo pone build_trailers): decirlo tambien importa
 
+# (21-dic, mejora 2439; MEDIDO en la boda 19-dic: 2 de las 3 frases transcritas «empezaban a media oración» y el evento
+# dio 0 voces clave) dónde EMPIEZA de verdad una frase lo dice el audio (analisis/derivados_voz.medir busca el silencio
+# de antes): con eso una frase que la transcripción cortó se adelanta hasta su pausa en vez de descartarse
+PAUSA_INICIO_TOMA_S = 0.8   # al principio de la toma: tanto silencio antes de la primera palabra = empieza ahí
+RETRO_MAX_S = 6.0           # hacia atrás, como mucho esto (más lejos ya es otra frase)
+
+# (21-dic, mejora 2443) palabras que suben una frase SEGÚN EL TIPO DE EVENTO (lo de siempre sigue en IMPORTANTES).
+# Prefijos (como IMPORTANTES) y, las cortas, palabras exactas (EXACTAS_EVENTO: «paz», «fe» no pueden ser prefijo).
+# MEDIDO en la boda 19-dic: «…y que no falte lo necesario en nuestro hogar» y «Líbranos de todos los males, Señor, y
+# concede la paz… por tu misericordia» valían 0 (una sola palabra de IMPORTANTES): con «hogar», «paz» y
+# «misericordia» valen 1,0
+CLAVES_EVENTO = {
+    "boda": ("declar", "marido", "alianza", "hogar", "votos", "promes", "enfermedad", "prosperidad", "adversidad",
+             "testig", "elijo", "escojo", "recibo", "etern", "unidos", "union", "misericordia", "fidelidad",
+             "compromis", "sagrad", "evangelio", "santific"),
+    "xv": ("quincean", "senorita", "chambelan", "corona", "zapatilla", "muneca", "juventud", "etapa", "ninez",
+           "misericordia", "sagrad"),
+    "bautizo": ("ahijad", "cristian", "renunci", "pecado", "sagrad", "misericordia", "bautism", "criatura", "angel"),
+    "graduacion": ("titulo", "diploma", "esfuerzo", "meta", "carrera", "estudi", "generacion", "promocion", "triunf",
+                   "exito", "licenciad", "ingenier", "maestr", "profesion", "sacrific"),
+    "cumpleanos": ("pastel", "velas", "regalo", "sorpresa", "mananitas", "festej"),
+}
+EXACTAS_EVENTO = {
+    "boda": {"paz", "fe", "une", "unen"},
+    "xv": {"paz", "fe", "nina"},
+    "bautizo": {"paz", "fe", "agua", "luz", "vela", "creo"},
+    "graduacion": {"logro"},
+    "cumpleanos": {"vela"},
+}
+# fórmulas enteras (sobre el texto sin acentos): (patrón, puntos, cómo se llama). Los puntos son para ordenar frases
+# (derivados_voz: der["voz_puntos"]); una fórmula de 3 puntos es «la» frase del evento
+FORMULAS_EVENTO = {
+    "boda": ((r"\b(si,? )?(la |lo |te )?acepto\b", 3, "acepto"), (r"\blos declaro\b", 3, "los declaro"),
+             (r"\bmarido y mujer\b|\besposo y esposa\b", 3, "marido y mujer"),
+             (r"\bpuede[ns]? besar\b", 3, "puede besar a la novia"),
+             (r"\bte (recibo|tomo|acepto|elijo|escojo) (a ti|como)\b", 3, "te recibo"),
+             (r"\ben la salud\b|\ben la (enfermedad|prosperidad|adversidad)\b", 2, "en la salud y en la enfermedad"),
+             (r"\btodos los dias de (mi|nuestra) vida\b|\bhasta que la muerte\b", 2, "todos los días de mi vida"),
+             (r"\b(recibe|te entrego) est[ae] (anillo|alianza|argolla)\b", 2, "el anillo"),
+             (r"\blo que dios (ha unido|unio)\b", 2, "lo que Dios ha unido"),
+             (r"\bte (prometo|amo)\b", 2, "te prometo"), (r"\bbrind(emos|is|o por)\b|\bsalud\b", 2, "brindis"),
+             (r"\b(vivan|que vivan) los novios\b", 2, "vivan los novios"),
+             (r"\b(muchas )?gracias\b", 1, "gracias")),
+    "xv": ((r"\bmis (quince|xv)\b|\bquince anos\b", 3, "mis quince años"),
+           (r"\bbrind(emos|is|o por)\b|\bsalud\b", 2, "brindis"),
+           (r"\b(ultima|ultimo) (muneca|juguete)\b|\bcambio de zapatilla", 2, "última muñeca"),
+           (r"\bfeliz cumpleanos\b|\bfelicidades\b", 2, "felicidades"),
+           (r"\b(mi|nuestra) (hija|princesa|nina)\b", 2, "mi hija"), (r"\b(muchas )?gracias\b", 1, "gracias")),
+    "bautizo": ((r"\byo te bautizo\b", 3, "yo te bautizo"),
+                (r"\ben el nombre del padre\b", 2, "en el nombre del Padre"),
+                (r"\b(renuncian|renuncio|si,? creo|creen en)\b", 2, "renuncias y credo"),
+                (r"\b(muchas )?gracias\b", 1, "gracias")),
+    "graduacion": ((r"\b(les|los|te) (entrego|otorgo|confiero)\b|\bse le otorga\b", 3, "entrega del título"),
+                   (r"\b(lo|la) logr(e|aste|amos|aron)\b", 2, "lo logramos"),
+                   (r"\bfelicidades\b|\bfelicitaciones\b", 2, "felicidades"),
+                   (r"\b(muchas )?gracias\b", 1, "gracias")),
+    "cumpleanos": ((r"\bfeliz cumpleanos\b|\blas mananitas\b", 3, "feliz cumpleaños"),
+                   (r"\bpide (un|tu) deseo\b", 2, "pide un deseo"),
+                   (r"\bbrind(emos|is|o por)\b|\bsalud\b", 2, "brindis"), (r"\b(muchas )?gracias\b", 1, "gracias")),
+}
+EVENTO = {"tipo": None, "puesto": False, "t": -1e9}   # el tipo de evento (poner_evento o el estado del programa)
+
+
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def poner_evento(tipo):
+    """(21-dic, mejora 2443) El tipo de evento (xv, boda, bautizo, graduacion, cumpleanos) para sus palabras clave.
+    Con None se vuelve a leer del estado del programa."""
+    EVENTO["tipo"] = str(tipo or "").lower() or None
+    EVENTO["puesto"] = EVENTO["tipo"] is not None
+    EVENTO["t"] = -1e9
+
+
+def tipo_evento():
+    """El tipo de evento: el que se puso (poner_evento) o el del estado del programa (rutas.ESTADO, releído como
+    mucho cada 10 s: la ventana vive entre un evento y otro); None si no se sabe."""
+    if EVENTO["puesto"]:
+        return EVENTO["tipo"]
+    import time
+    ahora = time.monotonic()
+    if ahora - EVENTO["t"] > 10.0:
+        EVENTO["t"] = ahora
+        try:
+            import json
+            import rutas
+            with open(rutas.ESTADO, encoding="utf-8") as f:
+                EVENTO["tipo"] = str(json.load(f).get("tipo_evento") or "").lower() or None
+        except Exception:
+            EVENTO["tipo"] = None
+    return EVENTO["tipo"]
+
+
+def _clave_evento(w, tipo):
+    return w.startswith(CLAVES_EVENTO.get(tipo, ())) or w in EXACTAS_EVENTO.get(tipo, ())
+
+
+def puntos(texto, tipo=None):
+    """(21-dic, mejora 2443) (puntos, [fórmulas y palabras]) de lo que una frase dice PARA ESTE tipo de evento: cada
+    fórmula entera («sí, acepto», «los declaro», «brindemos») sus puntos y cada palabra clave distinta, medio punto
+    (2 como mucho). Solo ordena frases: no decide qué entra."""
+    tipo = str(tipo or tipo_evento() or "").lower()
+    n = _normal(texto)
+    total, que = 0.0, []
+    for patron, pts, nombre in FORMULAS_EVENTO.get(tipo, ()):
+        if re.search(patron, n):
+            total += pts
+            que.append(nombre)
+    sueltas = []
+    for w in _palabras(texto):
+        if len(w) >= 2 and _clave_evento(w, tipo) and w not in sueltas and w != "si":
+            sueltas.append(w)
+    total += min(2.0, 0.5 * len(sueltas))
+    return round(total, 1), que + sueltas[:4]
+
+
+def nombres_en(texto, nombres=None):
+    """(21-dic, mejora 2444) Los nombres del evento que se dicen en una frase, en orden y sin repetir (nombres: los
+    que se buscan, ya sin acentos; sin ellos, los de poner_nombres)."""
+    buscados = set(nombres) if nombres is not None else NOMBRES
+    out = []
+    for w in _palabras(texto):
+        if w in buscados and w not in out:
+            out.append(w)
+    return out
+
 
 def poner_nombres(texto):
     """Las palabras del nombre del evento («NATALIA RAMIREZ», «ANA Y LUIS») cuentan como importantes."""
     NOMBRES.clear()
     NOMBRES.update(w for w in _palabras(texto) if len(w) >= 3 and not w.isdigit() and w not in CONECTORES)
+
+
+def arranques_de(item):
+    """(21-dic, mejora 2439) Lo que el audio dice de dónde EMPIEZA cada frase de la toma: [[t_transcrito, t_real,
+    pausa_s, estado]] (estado: «pausa» hay silencio justo antes · «atras» venía hablando: la frase empieza en t_real ·
+    «toma» la cámara se encendió con la persona ya hablando · «seguido»/«ruido» no se ve). Lo deja
+    derivados_voz.aplicar en it["der"]["voz_ini"]; si aún no pasó por ahí, se lee de su caché. None si no hay nada
+    medido o el interruptor está apagado (y todo queda como antes)."""
+    if not isinstance(item, dict) or not _mejora(2439):
+        return None
+    d = (item.get("der") or {}).get("voz_ini")
+    if d is None:
+        try:
+            import derivados_voz
+            d = derivados_voz.arranques(item)
+        except Exception:
+            d = None
+    return d or None
 
 
 def _normal(t):
@@ -77,11 +226,54 @@ def _empieza_mayus(texto):
     return bool(m) and m.group(0).isupper() and m.start() == 0
 
 
-def unidades(oraciones, dur=None):
+def _arrancar(us, arranques, con_mayus):
+    """(21-dic, mejora 2439) «La frase empieza donde empieza»: las frases de us que no empezaban de verdad (ok_ini
+    False) se miran con lo medido en el audio (arranques_de). Tres casos:
+      - «atras»: la persona venía hablando y la transcripción no lo trae (Whisper cortó): la frase se ADELANTA hasta
+        el silencio anterior (t_real), si no pisa la frase transcrita de antes ni pasa de RETRO_MAX_S;
+      - «pausa» al principio de la toma: la transcripción la puso en 0,0 s pero antes de la primera palabra hay
+        PAUSA_INICIO_TOMA_S o más de silencio: empieza ahí de verdad (no venía hablando al encender la cámara);
+      - «pausa» con el texto en minúscula: vale si el silencio es de frase (PAUSA_FRASE_S) y no arranca con «y/que…».
+    «toma», «seguido» y «ruido» no cambian nada: sigue sin empezar (mejor sin voz que cortada)."""
+    for k, u in enumerate(us):
+        if u[4]:
+            continue
+        m = None
+        for x in arranques:
+            try:
+                if abs(float(x[0]) - u[0]) <= 0.06:
+                    m = (float(x[1]), float(x[2]), str(x[3]))
+                    break
+            except (TypeError, ValueError, IndexError):
+                continue
+        if m is None:
+            continue
+        t_real, pausa, estado = m
+        primera = (_palabras(u[3]) or [""])[0]
+        minus = con_mayus and not _empieza_mayus(u[3])
+        if t_real - pausa <= 0.06 and pausa < PAUSA_INICIO_TOMA_S:
+            continue                             # el silencio del arranque de la cámara, y corto: no prueba nada
+        if t_real >= u[1] - 0.3:
+            continue                             # el audio no cuadra con esta frase
+        if estado == "atras":
+            antes = us[k - 1][1] if k else None
+            if t_real < INICIO_TOMA_S or u[0] - t_real > RETRO_MAX_S or (antes is not None and t_real < antes - 0.05):
+                continue
+            u[0], u[4] = round(t_real, 2), True
+        elif estado == "pausa":
+            if minus and (pausa < PAUSA_FRASE_S or primera in CONECTORES):
+                continue
+            if u[0] < INICIO_TOMA_S and pausa < PAUSA_INICIO_TOMA_S:
+                continue
+            u[0], u[4] = round(max(u[0], t_real), 2), True
+
+
+def unidades(oraciones, dur=None, arranques=None):
     """Junta los segmentos guardados [[ini, fin, n, texto(, ...)]] en FRASES: [[ini, fin, n, texto, ok_ini, ok_fin]].
     ok_ini: empieza de verdad (no a media frase ni con la camara ya grabando a alguien hablando); ok_fin: acaba de
     verdad (punto, pausa o mayuscula despues, sin «y/de/que…» colgando, y no cortada por el final de la toma).
-    Segmentos sin texto (cache muy vieja): cada uno es una frase y se da por buena."""
+    Segmentos sin texto (cache muy vieja): cada uno es una frase y se da por buena.
+    (21-dic, mejora 2439) arranques (arranques_de(item)): lo medido en el audio corrige el inicio (_arrancar)."""
     segs = [o for o in oraciones or [] if len(o) >= 3]
     if not segs:
         return []
@@ -110,6 +302,11 @@ def unidades(oraciones, dur=None):
         ok_ini = a >= INICIO_TOMA_S and not (con_mayus and not _empieza_mayus(g[0][3]))
         ok_fin = ult not in CONECTORES and (_acaba_frase(texto) or not (dur and b >= float(dur) - FIN_TOMA_S))
         out.append([a, b, sum(int(o[2]) for o in g), texto, ok_ini, ok_fin])
+    if arranques:
+        try:
+            _arrancar(out, arranques, con_mayus)
+        except Exception:
+            pass
     return out
 
 
@@ -121,6 +318,11 @@ def importa(texto, tipo=None):
     if n < MIN_PALABRAS:
         return 0.0
     imp = sum(1 for w in pal if (len(w) >= 2 and w.startswith(IMPORTANTES)) or w in NOMBRES)
+    if _mejora(2443):                            # (21-dic) las palabras clave de ESTE tipo de evento también cuentan
+        ev = tipo_evento()
+        if ev:
+            imp += sum(1 for w in pal if len(w) >= 2 and w != "si" and _clave_evento(w, ev)
+                       and not w.startswith(IMPORTANTES) and w not in NOMBRES)
     rell = sum(1 for w in pal if w in MULETILLAS) / float(n)
     distintas = len(set(pal)) / float(n)
     preguntas = str(texto).count("?")
@@ -142,9 +344,10 @@ def importa(texto, tipo=None):
 def unidades_de(item):
     """Todas las frases que se transcribieron de una toma (pasajes y cortos), en orden."""
     out = []
+    arr = arranques_de(item)                     # (21-dic, mejora 2439) dónde empieza cada frase, por el audio
     for grupo in (item.get("pasajes") or [], item.get("cortos") or []):
         for pa in grupo:
-            for u in unidades(pa.get("oraciones") or [], item.get("dur")):
+            for u in unidades(pa.get("oraciones") or [], item.get("dur"), arr):
                 out.append(u + [pa.get("tipo")])
     out.sort(key=lambda u: u[0])
     return out
@@ -214,9 +417,10 @@ def charla_tramos(item, ini_s, fin_s, margen=0.15, permitido=None):
     # (2-dic, REGLA de la persona: «solo voz si alguien está dando una prédica, no conversaciones») permitido(pasaje):
     # lo que no pasa (charla, el fotógrafo guiando) se calla entero, tenga sentido o no; los «cortos», siempre
     malas = []
+    arr = arranques_de(item)                     # (21-dic, mejora 2439)
     for es_corto, grupo in ((False, item.get("pasajes") or []), (True, item.get("cortos") or [])):
         for pa in grupo:
-            us = unidades(pa.get("oraciones") or [], item.get("dur"))
+            us = unidades(pa.get("oraciones") or [], item.get("dur"), arr)
             vale = importa(" ".join(u[3] for u in us), pa.get("tipo")) >= IMPORTA_MIN
             if permitido is not None and (es_corto or not permitido(pa)):
                 vale = False

@@ -912,6 +912,213 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2501, "VIDEO DRON con apertura y tarjeta final", True,
+          "(21-dic, la persona: «pule la plantilla de dron para que tenga intro y final») el nombre del evento sobre el "
+          "primer vuelo y la tarjeta final (nombre y fecha) sobre el último plano, cada uno con su golpe grave "
+          "(armar_ref.dron_intro_y_final)")
+registrar(2500, "Lista 21-dic n.º 100: Informe del sonido en cada video", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 100; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2499, "Lista 21-dic n.º 99: Nada de SFX sobre un momento en vivo", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 99; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2498, "Lista 21-dic n.º 98: SFX según lo que se ve", False,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 98; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md) SIN HACER: cambia una regla de la persona («sin "
+          "vítores de biblioteca»); espera su sí. Este interruptor aún no cambia nada")
+registrar(2497, "Lista 21-dic n.º 97: Subidas al compás", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 97; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2496, "Lista 21-dic n.º 96: Color del sonido", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 96; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2495, "Lista 21-dic n.º 95: Por qué se descarta la mitad del banco", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 95; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2494, "Lista 21-dic n.º 94: Canciones repetidas entre videos del mismo evento", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 94; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2493, "Lista 21-dic n.º 93: Dónde puede terminar", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 93; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2492, "Lista 21-dic n.º 92: Con letra o sin letra", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 92; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2491, "Lista 21-dic n.º 91: Energía en el tiempo", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 91; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2490, "Lista 21-dic n.º 90: Tono de cada canción", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 90; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2489, "Lista 21-dic n.º 89: Partes de la canción", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 89; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2488, "Lista 21-dic n.º 88: Picos sobre 0 dB", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 88; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2487, "Lista 21-dic n.º 87: Volumen de cada canción guardado", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 87; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2486, "Lista 21-dic n.º 86: La estructura guardada se reutiliza cuando nada cambió", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 86; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2485, "Lista 21-dic n.º 85: Reanalizar solo lo nuevo de una IA", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 85; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2484, "Lista 21-dic n.º 84: Reconocer el material aunque cambie de nombre y de carpeta", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 84; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2483, "Lista 21-dic n.º 83: Comprobación de la bóveda", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 83; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2482, "Lista 21-dic n.º 82: Copia de la bóveda en otro disco", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 82; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2481, "Lista 21-dic n.º 81: Limpieza de eventos viejos, con botón", False,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 81; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md) APAGADA de fábrica: cambia una regla de la persona")
+registrar(2480, "Lista 21-dic n.º 80: Cachés por evento", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 80; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2479, "Lista 21-dic n.º 79: Una sola entrada por archivo", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 79; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2478, "Lista 21-dic n.º 78: Las capturas de la intro, junto al material", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 78; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2477, "Lista 21-dic n.º 77: El ruido, el volumen y la sincronía también viajan con el material", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 77; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2476, "Lista 21-dic n.º 76: Exportar la ficha del evento", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 76; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2475, "Lista 21-dic n.º 75: Metadatos en un archivo de al lado cuando no se puede escribir dentro", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 75; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2474, "Lista 21-dic n.º 74: Comprobar que lo escrito se puede leer", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 74; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2473, "Lista 21-dic n.º 73: Lo que decidiste a mano manda y queda marcado", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 73; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2472, "Lista 21-dic n.º 72: Fecha y motivo de cada cambio", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 72; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2471, "Lista 21-dic n.º 71: Versión del análisis en cada archivo", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 71; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2470, "Lista 21-dic n.º 70: Lugar con nombre", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 70; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2469, "Lista 21-dic n.º 69: Personas con su papel en el campo de personas", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 69; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2468, "Lista 21-dic n.º 68: Color de etiqueta por momento", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 68; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2467, "Lista 21-dic n.º 67: Estrellas", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 67; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2466, "Lista 21-dic n.º 66: Palabras clave estándar", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 66; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2465, "Lista 21-dic n.º 65: Un resumen de una línea, pensado para leer", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 65; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2464, "Lista 21-dic n.º 64: Nunca cortar un nombre a media palabra", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 64; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2463, "Lista 21-dic n.º 63: Nombre corto y completo en los metadatos", False,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 63; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md) APAGADA de fábrica: cambia una regla de la persona")
+registrar(2462, "Lista 21-dic n.º 62: Lente y distancia", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 62; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2461, "Lista 21-dic n.º 61: Foto de grupo completa", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 61; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2460, "Lista 21-dic n.º 60: Fotos de detalle", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 60; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2459, "Lista 21-dic n.º 59: Color dominante y tono", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 59; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2458, "Lista 21-dic n.º 58: Fotos ya editadas o no", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 58; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2457, "Lista 21-dic n.º 57: Fotos verticales de verdad", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 57; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2456, "Lista 21-dic n.º 56: Recorte sugerido para 9:16 y 16:9", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 56; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2455, "Lista 21-dic n.º 55: Ojos cerrados de cualquiera, no solo de la principal", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 55; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2454, "Lista 21-dic n.º 54: Luz de la cara en todas", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 54; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2453, "Lista 21-dic n.º 53: Ráfagas: la mejor de cada una", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 53; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2452, "Lista 21-dic n.º 52: El texto entero de cada discurso, guardado junto al material", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 52; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2451, "Lista 21-dic n.º 51: Idioma de cada frase", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 51; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2450, "Lista 21-dic n.º 50: Silencio real", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 50; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2449, "Lista 21-dic n.º 49: Audio en un solo canal", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 49; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2448, "Lista 21-dic n.º 48: Sonido saturado", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 48; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2447, "Lista 21-dic n.º 47: Viento y golpes al micrófono", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 47; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2446, "Lista 21-dic n.º 46: Música del salón reconocida como música", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 46; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2445, "Lista 21-dic n.º 45: Risas y aplausos con su segundo exacto", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 45; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2444, "Lista 21-dic n.º 44: Nombres dichos en voz alta", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 44; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2443, "Lista 21-dic n.º 43: Palabras clave por tipo de evento", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 43; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2442, "Lista 21-dic n.º 42: Calidad de la voz en nota", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 42; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2441, "Lista 21-dic n.º 41: Quién habla, por la voz", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 41; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2440, "Lista 21-dic n.º 40: La voz manda sobre el momento", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 40; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2439, "Lista 21-dic n.º 39: La frase empieza donde empieza", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 39; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2438, "Lista 21-dic n.º 38: El fotógrafo y su equipo, fuera", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 38; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2437, "Lista 21-dic n.º 37: Posados marcados por medida", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 37; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2436, "Lista 21-dic n.º 36: Cuántas personas hay", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 36; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2435, "Lista 21-dic n.º 35: La misma persona con otra ropa", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 35; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md) YA SE CUMPLÍA: las personas se agrupan por la huella de la "
+          "CARA (caras.agrupar, ArcFace/SFace, y la 1459 une a la misma de perfil o con velo); la ropa no cuenta. Este "
+          "interruptor no cambia nada")
+registrar(2434, "Lista 21-dic n.º 34: Niños y mayores", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 34; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2433, "Lista 21-dic n.º 33: Personas tapando al sujeto", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 33; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2432, "Lista 21-dic n.º 32: Sonrisa y ojos abiertos por tramo en video", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 32; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2431, "Lista 21-dic n.º 31: Hacia dónde miran", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 31; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2430, "Lista 21-dic n.º 30: Tamaño de la cara por tramo", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 30; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2429, "Lista 21-dic n.º 29: Quién falta en el video", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 29; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2428, "Lista 21-dic n.º 28: Papeles de la familia", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 28; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2427, "Lista 21-dic n.º 27: Los dos novios como pareja principal", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 27; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2426, "Lista 21-dic n.º 26: Cuadros repetidos o congelados dentro de la toma", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 26; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2425, "Lista 21-dic n.º 25: Estabilización que ya trae el archivo", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 25; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2424, "Lista 21-dic n.º 24: Zoom digital del celular", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 24; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2423, "Lista 21-dic n.º 23: Dedo, correa o mano en una esquina", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 23; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2422, "Lista 21-dic n.º 22: Velocidad del movimiento", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 22; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2421, "Lista 21-dic n.º 21: Tipo de movimiento de cámara", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 21; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2420, "Lista 21-dic n.º 20: Horizonte torcido en grados", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 20; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2419, "Lista 21-dic n.º 19: Ruido por tramo", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 19; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2418, "Lista 21-dic n.º 18: Quemado en la piel y en el vestido", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 18; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2417, "Lista 21-dic n.º 17: Parpadeo de luces LED", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 17; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2416, "Lista 21-dic n.º 16: Respiración del foco", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 16; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2415, "Lista 21-dic n.º 15: Foco en el sujeto, no en el cuadro", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 15; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2414, "Lista 21-dic n.º 14: El mejor segundo, en todas las tomas", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 14; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2413, "Lista 21-dic n.º 13: Belleza por tramo también en el detalle", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 13; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2412, "Lista 21-dic n.º 12: El dron, con la hora de su propio registro", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 12; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2411, "Lista 21-dic n.º 11: Relojes de varias cámaras, alineados por el sonido", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 11; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2410, "Lista 21-dic n.º 10: Aviso cuando la IA y la hora no cuadran en muchas tomas", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 10; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2409, "Lista 21-dic n.º 9: Confianza del momento, guardada", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 9; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2408, "Lista 21-dic n.º 8: Subcapítulos dentro de cada momento", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 8; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2407, "Lista 21-dic n.º 7: Luz del lugar como pista", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 7; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2406, "Lista 21-dic n.º 6: Hora de puesta de sol del día y del lugar", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 6; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2405, "Lista 21-dic n.º 5: Detectar el traslado", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 5; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2404, "Lista 21-dic n.º 4: Las fotos sin GPS heredan el lugar del video más cercano en hora", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 4; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2403, "Lista 21-dic n.º 3: El lugar por GPS separa iglesia y salón", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 3; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2402, "Lista 21-dic n.º 2: Las fotos también las mira la IA grande, por tandas", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 2; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
+registrar(2401, "Lista 21-dic n.º 1: El nombre del archivo sigue al momento corregido", True,
+          "(21-dic, «100 mejoras de análisis y metadatos», n.º 1; docs/100_MEJORAS_ANALISIS_Y_METADATOS.md)")
 registrar(2397, "SFX: más variedad de subidas", True,
           "(21-dic, medido en el banco: solo 8 de 19 subidas duraban ≤ 3 s) las subidas que terminan en un golpe se "
           "eligen por lo que tardan en subir (17 sirven) y se les recorta la cabeza. Apagada, solo las cortas")

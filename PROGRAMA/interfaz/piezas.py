@@ -1356,7 +1356,8 @@ class Popup(QWidget):
             v.setContentsMargins(px(60), px(46), px(60), px(50))
         else:
             v.addWidget(self.emblema, 0, Qt.AlignHCenter)
-            t = QLabel(titulo, objectName="pt")
+            # (21-dic) el título sin punto final, como en el popup de QML («…» sí se queda)
+            t = QLabel(titulo[:-1] if titulo.endswith(".") and not titulo.endswith("..") else titulo, objectName="pt")
             t.setAlignment(Qt.AlignCenter)
             t.setWordWrap(True)
             v.addWidget(t)

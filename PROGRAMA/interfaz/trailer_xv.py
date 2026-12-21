@@ -7844,6 +7844,37 @@ def app():
                 g._poner_alfa(0.0)
             piezas.aparecer_en_cascada(vis, 40, 220, al_final=(lambda: g._fundir(1.0)) if g is not None else None)
 
+        MINI_ADELANTE = 8        # (21-dic) miniaturas que se hacen ANTES de que el análisis llegue a esos archivos
+
+        def _mini_adelantar(self, archivo):
+            """(21-dic, la persona: «en las animaciones de análisis carga el video y deja el espacio en gris; mejor pon un
+            frame de la toma que analizas») la ficha esperaba a que se hiciera la miniatura de la toma DESPUÉS de leer su
+            línea, en cola con las demás: con videos 4K quedaba gris un rato. Ahora las de los MINI_ADELANTE archivos que
+            siguen en la lista se hacen de fondo (de a una tanda, en su hilo, prioridad baja) y quedan en la caché de
+            miniaturas: al llegar el análisis a cada uno, su cuadro sale al momento."""
+            if getattr(self, "_mini_adel_ocupado", False) or self.trabajo_qml is None:
+                return
+            rutas_mat = getattr(self, "_rutas_mat", {}) or {}
+            orden = list(rutas_mat)
+            if archivo not in rutas_mat:
+                return
+            i = orden.index(archivo)
+            hechos = self.__dict__.setdefault("_mini_adel_hechos", set())
+            sig = [a for a in orden[i + 1:i + 1 + self.MINI_ADELANTE] if a not in hechos]
+            if not sig:
+                return
+            hechos.update(sig)
+            pedidos = [(rutas_mat[a][0], rutas_mat[a][1], None) for a in sig]
+            self._mini_adel_ocupado = True
+
+            def hacer():
+                import miniaturas
+                return len(miniaturas.varias(pedidos, hilos=1, lado=640))
+
+            def listo(_n, _error):
+                self._mini_adel_ocupado = False
+            qt_kit.correr_en_hilo(self, hacer, listo, baja=True)
+
         def _miniatura_de(self, archivo, en_orden=False, t=None):
             """(3-dic, la persona: «colocas maquillando a la novia y simplemente está parada»: la escena de la IA ponía la
             foto de OTRA toma cuando la de ese archivo no estaba en la muestra) La miniatura real del archivo que se
@@ -8523,6 +8554,7 @@ def app():
                                       "ficha": ev["analiza"]["ficha"]})
                     del vistos[24:]
                 self._miniatura_de(ev["analiza"]["archivo"])
+                self._mini_adelantar(ev["analiza"]["archivo"])
                 cambio = True
             # (3-dic, la persona: «cómo decide qué toma es buena o mala, todo en tiempo real») el veredicto REAL del
             # armado por toma («toma X.MP4 | sirve: 12 s buenos de 20 (fuera: movida)» / «toma X | fuera: oscura»)

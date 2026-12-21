@@ -124,7 +124,7 @@ def crudo(ruta, log=None, limite_s=None):
             return None
         p = _m["proc"]
         try:
-            p.stdin.write(json.dumps({"ruta": ruta}) + "\n")
+            p.stdin.write(json.dumps({"ruta": ruta, "detectar": _detectar()}) + "\n")
             p.stdin.flush()
             r = {}
             h = threading.Thread(target=lambda: r.update(linea=p.stdout.readline()), daemon=True)
@@ -147,7 +147,19 @@ def crudo(ruta, log=None, limite_s=None):
         except Exception as ex:
             if log:
                 log("Aviso: no se pudo separar quién habla en %s (%s)" % (os.path.basename(ruta), str(ex)[:80]))
-    return {"segmentos": j["segmentos"], "voces": voces}
+    out = {"segmentos": j["segmentos"], "voces": voces}
+    if j.get("idioma"):                     # (mejora 2451) el idioma en que se transcribió («es», «en»…)
+        out["idioma"] = j["idioma"]
+    return out
+
+
+def _detectar():
+    """(21-dic, mejora 2451) ¿Whisper oye primero en qué idioma se habla? (n.º 51 de las «100 mejoras de análisis»)"""
+    try:
+        import mejoras
+        return bool(mejoras.activa(2451))
+    except Exception:
+        return False
 
 
 def a_resolve(c, fps):
@@ -162,4 +174,7 @@ def a_resolve(c, fps):
         if voces:
             seg["speaker"] = voces[n]
         out.append(seg)
-    return {"segments": out}
+    r = {"segments": out}
+    if c.get("idioma"):
+        r["idioma"] = c["idioma"]
+    return r

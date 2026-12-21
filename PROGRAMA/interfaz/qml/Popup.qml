@@ -23,8 +23,16 @@ Item {
     signal respuesta(int boton, string json)
     function px(v) { return Math.round(v * escala) }
 
-    readonly property var colorTipo: ({ "aviso": "F2B84B", "pregunta": "E2B04F", "info": "FFFFFF", "error": "E5534B", "ok": "FFFFFF" })
-    readonly property string colorEmblema: colorTipo[tipo] || "FFFFFF"
+    readonly property var colorTipo: ({ "aviso": "F2B84B", "pregunta": "E2B04F", "info": "FFFFFF", "error": "E5534B", "ok": "5CD69A" })
+    // (21-dic, la persona: «mejora todos los pop ups emergentes») un aviso de que algo SALIÓ BIEN («Listo…», «Videos
+    // listos», «Hecho…») lleva la palomita verde y no la «i»: se reconoce de un vistazo
+    readonly property string tipoVisto: tipo === "info" && /^\s*(listo|lista|hecho|terminad|guardad|videos? listos?|prueba enviada)/i.test(titulo) ? "ok" : tipo
+    readonly property string colorEmblema: colorTipo[tipoVisto] || "FFFFFF"
+    // el aro del emblema, del color de lo que pasa: rojo un fallo, ámbar un aviso, verde lo que salió bien; dorado lo demás
+    readonly property color colorAro: tipoVisto === "error" ? "#E5534B" : tipoVisto === "aviso" ? "#F2B84B"
+                                    : tipoVisto === "ok" ? "#5CD69A" : "#C9A267"
+    // el título sin el punto final («DaVinci no contestó.» -> «DaVinci no contestó»); los puntos suspensivos se quedan
+    readonly property string tituloVisto: /[^.]\.$/.test(titulo) ? titulo.slice(0, -1) : titulo
 
     // el resultado de la forma (lo llenan los formularios)
     property var resultado: ({})
@@ -49,6 +57,8 @@ Item {
         resultado = JSON.parse(JSON.stringify(datos || {}))
         velo.opacity = 0; tarjeta.opacity = 0; baja.y = _quieto ? 0 : px(24)
         tarjeta.scale = _quieto ? 1 : 0.96            // (1.8.4) entra creciendo un poco, como los avisos de Apple
+        simbolo.scale = _quieto ? 1 : 0.45
+        sacude.x = 0
         sale.stop()                 // (1.7.8) si aun se estaba cerrando, no pelean por las mismas propiedades
         respingo.stop()
         entra.restart()
@@ -70,6 +80,19 @@ Item {
         NumberAnimation { target: tarjeta; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
         NumberAnimation { target: baja; property: "y"; to: 0; duration: 260; easing.type: Easing.OutQuint }
         NumberAnimation { target: tarjeta; property: "scale"; to: 1; duration: 260; easing.type: Easing.OutQuint }
+        // (21-dic) el emblema entra con un salto corto (antes crecía junto con la tarjeta, sin vida)
+        SequentialAnimation {
+            PauseAnimation { duration: 90 }
+            NumberAnimation { target: simbolo; property: "scale"; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.4 }
+        }
+        // (21-dic) un fallo se nota: la tarjeta tiembla una vez, corto (nunca con la ventana quieta de las pruebas)
+        SequentialAnimation {
+            PauseAnimation { duration: 220 }
+            NumberAnimation { target: sacude; property: "x"; to: raiz.tipoVisto === "error" && !raiz._quieto ? px(14) : 0; duration: 55; easing.type: Easing.OutQuad }
+            NumberAnimation { target: sacude; property: "x"; to: raiz.tipoVisto === "error" && !raiz._quieto ? -px(10) : 0; duration: 80; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: sacude; property: "x"; to: raiz.tipoVisto === "error" && !raiz._quieto ? px(5) : 0; duration: 70; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: sacude; property: "x"; to: 0; duration: 90; easing.type: Easing.OutQuad }
+        }
     }
     SequentialAnimation {
         id: sale
@@ -78,6 +101,7 @@ Item {
             NumberAnimation { target: tarjeta; property: "opacity"; to: 0; duration: 140; easing.type: Easing.OutQuad }
             NumberAnimation { target: baja; property: "y"; to: raiz._quieto ? 0 : px(24); duration: 140; easing.type: Easing.OutCubic }
             NumberAnimation { target: tarjeta; property: "scale"; to: raiz._quieto ? 1 : 0.98; duration: 140; easing.type: Easing.OutCubic }
+            NumberAnimation { target: sacude; property: "x"; to: 0; duration: 100 }
         }
         ScriptAction { script: { raiz.abierto = false; raiz.respuesta(raiz.elegido, JSON.stringify(raiz.resultado)) } }
     }
@@ -127,6 +151,7 @@ Item {
         readonly property real encaje: Math.min(1, (raiz.height - px(40)) / Math.max(1, height))
         transform: [
             Translate { id: baja; y: 0 },
+            Translate { id: sacude; x: 0 },
             Scale { origin.x: tarjeta.width / 2; origin.y: tarjeta.height / 2; xScale: tarjeta.encaje; yScale: tarjeta.encaje }
         ]
         width: raiz.forma === "portadas" ? Math.min(raiz.width - px(48), px(1560))
@@ -179,13 +204,17 @@ Item {
                 Rectangle {
                     anchors.fill: parent; radius: width / 2
                     color: Qt.rgba(0, 0, 0, 0.35)
-                    border.width: px(4); border.color: "#C9A267"
+                    border.width: px(4); border.color: raiz.colorAro
+                }
+                Rectangle {     // (21-dic) un velo del color del aviso dentro del aro: el tipo se lee antes que el texto
+                    anchors.fill: parent; anchors.margins: px(4); radius: width / 2
+                    color: raiz.colorAro; opacity: raiz.tipoVisto === "info" || raiz.tipoVisto === "pregunta" ? 0.06 : 0.13
                 }
                 Shape {
                     anchors.fill: parent
                     RotationAnimation on rotation { running: raiz._vivo; loops: Animation.Infinite; from: 0; to: 360; duration: 2600 }
                     ShapePath {
-                        strokeColor: Qt.rgba(1, 0.93, 0.75, 0.95); strokeWidth: px(4); fillColor: "transparent"
+                        strokeColor: Qt.lighter(raiz.colorAro, 1.35); strokeWidth: px(4); fillColor: "transparent"
                         capStyle: ShapePath.RoundCap
                         PathAngleArc { centerX: px(75); centerY: px(75); radiusX: px(73); radiusY: px(73)
                             startAngle: 0; sweepAngle: 70 }
@@ -195,48 +224,52 @@ Item {
                 Item {
                     id: simbolo
                     anchors.fill: parent
-                    scale: 0.6 + 0.4 * tarjeta.opacity
+                    scale: 1
                     readonly property color col: "#" + raiz.colorEmblema
                     readonly property real s: width
                     Text {
                         anchors.centerIn: parent
-                        visible: raiz.tipo === "pregunta" || raiz.tipo === "info"
-                        text: raiz.tipo === "pregunta" ? "?" : "i"
+                        visible: raiz.tipoVisto === "pregunta" || raiz.tipoVisto === "info"
+                        text: raiz.tipoVisto === "pregunta" ? "?" : "i"
                         color: simbolo.col
                         font.family: raiz.familia; font.pixelSize: simbolo.s * 0.56; font.bold: true
                     }
                     Shape {
                         anchors.fill: parent
-                        visible: raiz.tipo === "aviso" || raiz.tipo === "error"
+                        visible: raiz.tipoVisto === "aviso" || raiz.tipoVisto === "error"
                         ShapePath {
                             strokeColor: simbolo.col; strokeWidth: Math.max(2, px(7)); fillColor: "transparent"
                             capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                            startX: raiz.tipo === "aviso" ? simbolo.s * 0.5 : simbolo.s * 0.35
-                            startY: raiz.tipo === "aviso" ? simbolo.s * 0.26 : simbolo.s * 0.35
-                            PathLine { x: raiz.tipo === "aviso" ? simbolo.s * 0.76 : simbolo.s * 0.65
-                                       y: raiz.tipo === "aviso" ? simbolo.s * 0.69 : simbolo.s * 0.65 }
-                            PathMove { x: raiz.tipo === "aviso" ? simbolo.s * 0.76 : simbolo.s * 0.65
-                                       y: raiz.tipo === "aviso" ? simbolo.s * 0.69 : simbolo.s * 0.35 }
-                            PathLine { x: raiz.tipo === "aviso" ? simbolo.s * 0.24 : simbolo.s * 0.35
-                                       y: raiz.tipo === "aviso" ? simbolo.s * 0.69 : simbolo.s * 0.65 }
-                            PathLine { x: raiz.tipo === "aviso" ? simbolo.s * 0.5 : simbolo.s * 0.35
-                                       y: raiz.tipo === "aviso" ? simbolo.s * 0.26 : simbolo.s * 0.65 }
-                            PathMove { x: simbolo.s * 0.5; y: raiz.tipo === "aviso" ? simbolo.s * 0.42 : simbolo.s * 0.5 }
-                            PathLine { x: simbolo.s * 0.5; y: raiz.tipo === "aviso" ? simbolo.s * 0.54 : simbolo.s * 0.5 }
+                            startX: raiz.tipoVisto === "aviso" ? simbolo.s * 0.5 : simbolo.s * 0.35
+                            startY: raiz.tipoVisto === "aviso" ? simbolo.s * 0.26 : simbolo.s * 0.35
+                            PathLine { x: raiz.tipoVisto === "aviso" ? simbolo.s * 0.76 : simbolo.s * 0.65
+                                       y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.69 : simbolo.s * 0.65 }
+                            PathMove { x: raiz.tipoVisto === "aviso" ? simbolo.s * 0.76 : simbolo.s * 0.65
+                                       y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.69 : simbolo.s * 0.35 }
+                            PathLine { x: raiz.tipoVisto === "aviso" ? simbolo.s * 0.24 : simbolo.s * 0.35
+                                       y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.69 : simbolo.s * 0.65 }
+                            PathLine { x: raiz.tipoVisto === "aviso" ? simbolo.s * 0.5 : simbolo.s * 0.35
+                                       y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.26 : simbolo.s * 0.65 }
+                            PathMove { x: simbolo.s * 0.5; y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.42 : simbolo.s * 0.5 }
+                            PathLine { x: simbolo.s * 0.5; y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.54 : simbolo.s * 0.5 }
                         }
                     }
                     Rectangle {     // el punto del !
-                        visible: raiz.tipo === "aviso"
+                        visible: raiz.tipoVisto === "aviso"
                         width: Math.max(3, px(8)); height: width; radius: width / 2
                         color: simbolo.col
                         x: simbolo.s * 0.5 - width / 2; y: simbolo.s * 0.62 - height / 2
                     }
-                    Image {
-                        anchors.centerIn: parent
-                        visible: raiz.tipo === "ok"
-                        width: px(70); height: width
-                        source: "image://icono/check/" + raiz.colorEmblema + "/" + width
-                        sourceSize: Qt.size(width * 4, height * 4)
+                    Shape {     // (21-dic) la palomita grande, del trazo del ! y la cruz (antes un icono chico con su aro)
+                        anchors.fill: parent
+                        visible: raiz.tipoVisto === "ok"
+                        ShapePath {
+                            strokeColor: simbolo.col; strokeWidth: Math.max(2, px(8)); fillColor: "transparent"
+                            capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                            startX: simbolo.s * 0.31; startY: simbolo.s * 0.52
+                            PathLine { x: simbolo.s * 0.45; y: simbolo.s * 0.66 }
+                            PathLine { x: simbolo.s * 0.70; y: simbolo.s * 0.38 }
+                        }
                     }
                 }
             }
@@ -244,7 +277,7 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: raiz.titulo
+                text: raiz.tituloVisto
                 color: "white"
                 font.family: raiz.familia; font.pixelSize: px(64); font.weight: Font.ExtraBold
             }
@@ -254,9 +287,9 @@ Item {
                 horizontalAlignment: raiz.texto.indexOf("•") >= 0 ? Text.AlignLeft : Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 text: raiz.texto.replace(/(\d+) (min|s|%|MB|GB)/g, "$1\u00a0$2")      // (1.7.9) «3 min» no se parte
-                color: "#B9C6C9"
-                font.family: raiz.familia; font.pixelSize: px(34)
-                lineHeight: 1.15
+                color: "#C8D1D3"           // (21-dic) un poco más claro y con más aire entre líneas: se lee mejor
+                font.family: raiz.familia; font.pixelSize: px(35)
+                lineHeight: 1.22
             }
 
             // la forma (si la hay)

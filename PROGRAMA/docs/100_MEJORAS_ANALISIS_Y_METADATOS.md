@@ -1,6 +1,7 @@
 # 100 mejoras propuestas: análisis y metadatos (21-dic-2026)
 
-Son PROPUESTAS: ninguna está hecha, salvo las 4 de «Hechas hoy» al final. La ganancia (alta / media / baja) es mi
+Estado (21-dic, tarde): HECHAS en el código (mejoras 2401-2500, un interruptor cada una) y probadas en seco; la 35 ya se cumplía y la 98 espera tu sí. Abajo, las propuestas como se escribieron.
+La ganancia (alta / media / baja) es mi
 estimación; donde hay número, está medido. Las marcadas **(decides tú)** tocan una regla tuya y no las haría sin tu sí.
 No repito lo de las listas anteriores (`100_MEJORAS_ANALISIS_Y_RAPIDEZ.md`, `200_MEJORAS_ANALIZAR_EDITAR_ARMAR.md`,
 `1000_MEJORAS.md`).

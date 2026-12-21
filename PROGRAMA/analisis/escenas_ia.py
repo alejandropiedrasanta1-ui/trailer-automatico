@@ -675,6 +675,8 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                         datos["pasajes"] = pasajes_de(tr, ini_tc, fps, it.get("dur", 0))
                         datos["cortos"] = cortos_de(tr, ini_tc, fps, it.get("dur", 0), datos["pasajes"])
                         datos["tr"] = 1
+                        if tr.get("idioma"):     # (mejora 2451) en qué idioma se habla («es», «en»…)
+                            datos["idioma"] = tr["idioma"]
                     except Exception as ex:
                         log("  %s: no se pudo transcribir (%s)" % (it["nombre"], ex))
                 cache[k] = datos
@@ -1087,5 +1089,7 @@ def aplicar(items, cache=None):
             it["cortos"] = [x for x in d.get("cortos") or [] if sirve_de_voz(it, x)]
             it["categoria_audio"] = d.get("categoria", "")
             it["transcrita"] = d.get("tr") == 1     # (2-dic) se escucho (aunque no dijera nada que valga)
+            if d.get("idioma"):                     # (mejora 2451) solo si Whisper lo oyó (las de antes no lo traen)
+                it["idioma_voz"] = d["idioma"]
             n += len(it["frases"]) + 1000 * len(it["pasajes"]) + 37 * len(it["cortos"])
     return n

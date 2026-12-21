@@ -10659,7 +10659,7 @@ def _frases_voz():
     return _FV[0]
 
 
-def _trozos(pasaje, lo, hi, cola=0.0, dur=None):
+def _trozos(pasaje, lo, hi, cola=0.0, dur=None, arranques=None):
     """Parte un pasaje de habla en trozos de lo..hi segundos cortados en limites de FRASE: [(ini, fin, palabras)],
     con su margen (_con_margen). Una frase mas larga que hi entra entera si no pasa de hi x LARGO_FRASE_X; si pasa,
     no se usa (cortarla corta lo que dice).
@@ -10668,7 +10668,9 @@ def _trozos(pasaje, lo, hi, cola=0.0, dur=None):
     que empieza de verdad (no con la camara ya grabando a alguien a media frase), acaba en una que acaba de verdad y
     dice algo (frases_voz.importa: nada de charla suelta, muletillas ni letra de cancion)."""
     fv = _frases_voz()
-    us = fv.unidades(pasaje.get("oraciones") or [], dur)
+    # (21-dic, mejora 2439) arranques = frases_voz.arranques_de(item): la frase que la transcripción cortó a media
+    # oración empieza donde el audio dice que empieza (el silencio de antes), en vez de descartarse
+    us = fv.unidades(pasaje.get("oraciones") or [], dur, arranques)
     if us and any(len(o) > 3 and str(o[3]).strip() for o in pasaje.get("oraciones") or []):
         tope = hi * LARGO_FRASE_X
         res, i = [], 0
@@ -10751,7 +10753,8 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
                 continue
             if mom == "FIESTA" and pa["tipo"] == "DISCURSO" and pa.get("claves", 0) < 2:
                 continue                         # en la fiesta suena musica con letra: eso no es un discurso
-            trozos = sorted(_trozos(pa, lo, hi, cola, it.get("dur")), key=lambda t: -(t[2] / max(0.1, t[1] - t[0])))
+            trozos = sorted(_trozos(pa, lo, hi, cola, it.get("dur"), _frases_voz().arranques_de(it)),
+                            key=lambda t: -(t[2] / max(0.1, t[1] - t[0])))
             voz = 0.7 + 0.3 * (habla.get(pa.get("hablante"), 0.0) / mas_habla if mas_habla > 0 else 1.0)
             for k, (a, b, pal) in enumerate(trozos):
                 ritmo = min(1.0, pal / max(0.1, b - a) / 2.5)          # habla clara y seguida
