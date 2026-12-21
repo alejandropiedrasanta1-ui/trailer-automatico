@@ -426,6 +426,50 @@ Item {
             onClicked: raiz.accion("mas_intros", 0) }
     }
 
+    // (21-dic, mejora 2393, la persona: «en la página horizontal, una opción para cambiar a música cristiana en todas
+    // las plantillas») a la izquierda, a la altura de «Intro · Ver más»: una pastilla con su cruz y su interruptor.
+    // Si llega a los puntos, queda sin la letra.
+    Item {
+        id: cristiana
+        objectName: "musicaCristiana"
+        readonly property real entero: cruzC.width + txtC.implicitWidth + intC.width + raiz.px(24) + raiz.px(48)
+        readonly property bool chica: raiz.margen + entero > puntos.x - raiz.px(24)
+        width: chica ? cruzC.width + intC.width + raiz.px(12) + raiz.px(44) : entero; height: raiz.px(62)
+        x: raiz.margen
+        y: raiz.pantY + raiz.pantH + raiz.pieBase - raiz.px(69)
+        opacity: raiz.sale(0.6); transform: Translate { y: raiz.px(18) * (1 - raiz.sale(0.6)) }
+        Rectangle {
+            anchors.fill: parent; radius: height / 2
+            color: zonaC.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04)
+            Behavior on color { ColorAnimation { duration: 180 } }
+            border.width: 1
+            border.color: intC.v ? Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.60)
+                                 : Qt.rgba(1, 1, 1, zonaC.containsMouse ? 0.30 : 0.14)
+            Behavior on border.color { ColorAnimation { duration: 220 } }
+        }
+        MouseArea { id: zonaC; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+        Row {
+            anchors.centerIn: parent; spacing: raiz.px(12)
+            Item {                                   // la cruz: crece un poco al encender
+                id: cruzC
+                anchors.verticalCenter: parent.verticalCenter; width: raiz.px(20); height: raiz.px(28)
+                scale: intC.v ? 1 : 0.84; opacity: intC.v ? 1 : 0.7
+                Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2.0 } }
+                Behavior on opacity { NumberAnimation { duration: 200 } }
+                Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: raiz.px(4); height: parent.height
+                    radius: width / 2; color: "#E2B04F" }
+                Rectangle { y: raiz.px(7); width: parent.width; height: raiz.px(4); radius: height / 2; color: "#E2B04F" }
+            }
+            Text { id: txtC; anchors.verticalCenter: parent.verticalCenter; visible: !cristiana.chica
+                text: qsTr("Música cristiana"); color: intC.v ? "#FFFFFF" : "#D5DDE0"
+                Behavior on color { ColorAnimation { duration: 160 } }
+                font.family: raiz.familia; font.pixelSize: raiz.px(22) }
+            Interruptor { id: intC; anchors.verticalCenter: parent.verticalCenter; escala: raiz.escala
+                si: !!raiz.d.cristiana
+                onCambiado: (si) => raiz.accion("cristiana", si) }
+        }
+    }
+
     // ---------------------------------------------------------------- guardado, sin verse
     // (1.9.33 y 1.9.35, la persona: «elimina eso») la barra de Música e Intro y el Speed ramp ya no se ven: quedan las
     // de siempre (la música segun el tipo de evento, la intro Zoom, el speed ramp apagado). Aqui siguen enteros, sin

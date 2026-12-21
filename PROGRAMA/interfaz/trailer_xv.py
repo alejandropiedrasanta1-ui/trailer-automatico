@@ -2563,6 +2563,7 @@ def app():
                     "intros": [b.text() for b in self.seg_intro.botones], "intro": self.seg_intro.actual(),
                     "intros_base": getattr(self, "intros_base", 99),      # (9-dic) las de después van en «Ver más»
                     "speed_ramp": bool(self.est.get("speed_ramp", False)),
+                    "cristiana": bool(self.est.get("musica_cristiana", False)),   # (21-dic, mejora 2393)
                     # (1.9.6) Plantilla 1 (la de siempre) o 2 (como «denis y iris»; solo si esta importada)
                     "plantilla": 2 if self.est.get("plantilla_trailer") == 2 else 1,
                     "base": self.est.get("plantilla_base", True) is not False,   # (1.9.33) la Plantilla 1/2 se puede apagar
@@ -3027,6 +3028,7 @@ def app():
                     "ver_intro": lambda i: self._ver_intro(int(i)),
                     "mas_intros": lambda _v: self._mas_intros(),
                     "speed_ramp": lambda si: self._speed_ramp(bool(si)),
+                    "cristiana": lambda si: self._musica_cristiana(bool(si)),
                     "mirando": self._mirando_portada,
                     "plantilla": lambda n: self._plantilla_trailer(int(n)),
                     "ver_plantilla": lambda n: self._ver_plantilla(int(n)),
@@ -3091,6 +3093,29 @@ def app():
             est["speed_ramp"] = self.est["speed_ramp"] = bool(si)
             motor.guardar_estado(est)
             self._avisar("Listo: %s." % ("con speed ramp en algunas tomas de acción" if si else "sin speed ramp"))
+
+        def _musica_cristiana(self, si):
+            """(21-dic, mejora 2393; la persona: «en la página horizontal, una opción para cambiar a música cristiana en
+            todas las plantillas, para personas religiosas, y nada de reguetón o banda») Lo lee musica_propia.cristiana:
+            todo suena con el estilo CRISTIANA (sin canciones todavía, el CLÁSICO) y sin el mix de fiesta."""
+            est = motor.leer_estado()
+            est["musica_cristiana"] = self.est["musica_cristiana"] = bool(si)
+            motor.guardar_estado(est)
+            if not si:
+                self._avisar("Listo: la música de siempre.")
+                return
+            n = 0
+            try:
+                import musica_propia
+                n = len(musica_propia.canciones_cristianas())
+            except Exception:
+                pass
+            if n:
+                self._avisar("Listo: música cristiana en todas las plantillas (%d canci%s), sin el mix de fiesta."
+                             % (n, "ón" if n == 1 else "ones"))
+            else:
+                self._avisar("Listo: sin reguetón ni banda. Aún no hay canciones cristianas: mientras tanto suena el "
+                             "estilo Clásico. Agrégalas en Ajustes › Música › Cristiana.")
 
         PLANTILLAS_OPCIONES = {"plantillas_texto": "Título con los nombres", "plantillas_destellos": "Destellos de luz",
                                "plantillas_fundidos": "Transiciones"}

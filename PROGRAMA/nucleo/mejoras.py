@@ -912,6 +912,10 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2393, "Música cristiana en todas las plantillas (página Horizontal)", True,
+          "(21-dic, la persona: «una opción para cambiar a música cristiana en todas las plantillas, para personas "
+          "religiosas, y nada de reguetón o banda») con el interruptor encendido todo suena con el estilo CRISTIANA "
+          "(sin canciones todavía, el CLÁSICO), sin el mix de fiesta. Apagada, el interruptor no hace nada")
 registrar(2392, "Videos largos: la misma toma nunca dos veces seguida", True,
           "(21-dic, visto en el plan de 45 min de la boda 19-dic) dos planos seguidos de la misma toma se separan con "
           "el plano de relleno de al lado. Apagada, pueden quedar juntos cuando uno venía alargado")

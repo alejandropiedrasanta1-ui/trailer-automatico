@@ -211,7 +211,16 @@ def _cancion_de_plantilla(p, log=_log_nada):
     return musica, (float(hasta) if hasta else float(p.get("dur") or 0) or None)
 
 
-def _cancion_horizontal(tipo_evento, log=_log_nada):
+def _cristiana():
+    """(mejora 2393) ¿«Música cristiana» encendida? Entonces ninguna automática lleva la canción de una plantilla."""
+    try:
+        import musica_propia
+        return bool(musica_propia.cristiana())
+    except Exception:
+        return False
+
+
+def _cancion_horizontal(tipo_evento, log=_log_nada, saltar=0):
     """(ruta, None) de una canción del programa para la PLANTILLA 4 (3 min): la del estilo del tipo de evento que mejor
     llena 3 minutos (épica o romántica; si ninguna llega, la más larga, que se alarga con ella misma)."""
     import musica_propia
@@ -230,7 +239,7 @@ def _cancion_horizontal(tipo_evento, log=_log_nada):
     if not cand:
         return None, None
     cand.sort(key=lambda c: c[0], reverse=True)
-    return cand[0][1], None
+    return cand[min(int(saltar or 0), len(cand) - 1)][1], None     # (mejora 2393) saltar=1: otra, para la Horizontal 2
 
 
 # (18-dic, la persona: «la plantilla horizontal 1 es la misma música para todo y eso está re mal… ya que es en la noche
@@ -1284,6 +1293,13 @@ def _hacer_fija_h(nombre, log, tipo_evento=None):
         log("Aviso: «%s» sin la plantilla «%s» (su canción): no se hace." % (nombre, MUSICA_FIJA_H.get(nombre)))
         return None
     origen = os.path.join(b["carpeta"], "musica.m4a")
+    base_n = b["nombre"]
+    if _cristiana():                             # (mejora 2393) otra canción del estilo cristiano, no la de la plantilla
+        otra, _h = _cancion_horizontal(tipo_evento, log, saltar=1)
+        if not otra:
+            log("Aviso: «%s» sin canción del estilo cristiano: no se hace." % nombre)
+            return None
+        origen, base_n = otra, ""
     largo = _durar(origen)
     if largo < DUR_MIN_H:
         log("Aviso: la canción de «%s» dura %.0f s: muy corta para «%s»." % (b["nombre"], largo, nombre))
@@ -1301,7 +1317,7 @@ def _hacer_fija_h(nombre, log, tipo_evento=None):
                 partes = _partes_mezcla(epica, fiesta, cambio, dur)
             else:
                 cambio = None
-    r = _hacer(nombre, False, dur, origen, hasta, b["nombre"], os.path.join(b["carpeta"], "portada.jpg"), log,
+    r = _hacer(nombre, False, dur, origen, hasta, base_n, os.path.join(b["carpeta"], "portada.jpg"), log,
                intro_fotos=INTRO_FOTOS, fija=True, partes=partes)
     _poner_fiesta_desde(nombre, cambio)
     return r
@@ -1344,9 +1360,13 @@ def preparar(log=print, tipo_evento=None):
     except Exception:
         origen_h, hasta_h = None, None
     flojas_vistas = set()                        # (8-dic) las ya medidas flojas no se vuelven a medir
+    cristiana = _cristiana()                     # (mejora 2393) solo canciones del estilo cristiano
+    if cristiana:
+        libres = []
+        log("Música cristiana: las plantillas automáticas se hacen con las canciones de ese estilo.")
     for k_v, nombre in enumerate(VERTICALES):
         try:                                     # (8-dic) primero la canción que la persona le puso a cada una
-            r = _hacer_fija(nombre, log)
+            r = None if cristiana else _hacer_fija(nombre, log)
         except rutas.Detenido:
             raise
         except Exception as ex:

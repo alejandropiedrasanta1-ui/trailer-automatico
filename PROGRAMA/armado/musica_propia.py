@@ -66,10 +66,56 @@ def estilo_guardado(est, tipo):
     return ""
 
 
+# (21-dic, mejora 2393; la persona: «en la página horizontal, una opción para cambiar a música cristiana en todas las
+# plantillas, para personas religiosas, y nada de reguetón o banda») con la opción encendida (estado «musica_cristiana»)
+# TODO suena con el estilo CRISTIANA («5 CRISTIANA»: las canciones las pone la persona en Ajustes › Música, o en
+# DATOS/musica/5 CRISTIANA con su papel en el nombre —01 INTRO, 02 ROMANTICA, 03 FIESTA, 04 EPICA—); mientras no tenga
+# ninguna, con el CLASICO (instrumental). Y nunca el mix de fiesta ni la canción suelta del de 1 min, que son de fiesta.
+CRISTIANA = "CRISTIANA"
+CRISTIANA_SIN = "CLASICO"
+
+
+def cristiana():
+    """¿Está encendida «Música cristiana»? (TRAILER_MUSICA_CRISTIANA=1/0 manda sobre el estado)."""
+    v = os.environ.get("TRAILER_MUSICA_CRISTIANA", "").strip()
+    try:
+        import mejoras
+        if not mejoras.activa(2393):
+            return False
+    except Exception:
+        pass
+    if v in ("0", "1"):
+        return v == "1"
+    try:
+        import motor
+        return bool(motor.leer_estado().get("musica_cristiana"))
+    except Exception:
+        return False
+
+
+def canciones_cristianas():
+    """[pista] las canciones que hay hoy en el estilo CRISTIANA (del programa o de la persona), sin las quitadas."""
+    c = next((n for n in estilos() if CRISTIANA in n.upper()), "")
+    return [p for p in pistas(c) if not p["quitada"]] if c else []
+
+
+def estilo_cristiano():
+    """El estilo que suena con «Música cristiana»: CRISTIANA si ya tiene canciones; si no, CLASICO; si no, ''."""
+    hay = estilos()
+    c = next((n for n in hay if CRISTIANA in n.upper()), "")
+    if c and any(not p["quitada"] for p in pistas(c)):
+        return c
+    return next((n for n in hay if CRISTIANA_SIN in n.upper()), "")
+
+
 def estilo_elegido(tipo=None):
     """El estilo de Ajustes para este tipo de evento (estilo_guardado) o TRAILER_MUSICA_ESTILO; «Auto», el del tipo
-    (POR_TIPO); sin elegir, EMOTIVO; si no existe, el primero."""
+    (POR_TIPO); sin elegir, EMOTIVO; si no existe, el primero. (mejora 2393) Con «Música cristiana», el cristiano."""
     hay = estilos()
+    if cristiana():
+        e = estilo_cristiano()
+        if e:
+            return e
     quiero = os.environ.get("TRAILER_MUSICA_ESTILO", "")
     if not quiero:
         try:
@@ -92,6 +138,8 @@ def estilo_elegido(tipo=None):
             except Exception:
                 tipo = "xv"
         q = POR_TIPO.get(str(tipo or "xv").lower(), "")
+    if q and CRISTIANA in q:                                # elegido en Ajustes y todavía sin canciones: el clásico
+        return estilo_cristiano() or (hay[0] if hay else "")
     return next((n for n in hay if q and q in n.upper()), hay[0] if hay else "")
 
 
@@ -421,7 +469,10 @@ CRUCE_S = 4.0                 # (3-dic) la última de piano y la fiesta se cruza
 def mezcla_fiesta():
     """(3-dic, la persona: «de 20 minutos al 30 este mix; del 20 para abajo música de boda, piano; haz bien el corte de
     canciones, que no se note») El mix de fiesta de la persona para el final de 15/30 (el más nuevo de
-    DATOS/musica_fiesta), o None. Tiene dueño: vive en sus datos, nunca en el repositorio ni en el instalador."""
+    DATOS/musica_fiesta), o None. Tiene dueño: vive en sus datos, nunca en el repositorio ni en el instalador.
+    (mejora 2393) Con «Música cristiana», ninguno: la fiesta suena con las canciones de FIESTA de ese estilo."""
+    if cristiana():
+        return None
     d = os.path.join(rutas.DATOS, CARPETA_FIESTA)
     try:
         fs = [os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(EXT)]
@@ -432,7 +483,10 @@ def mezcla_fiesta():
 
 def cancion_1min():
     """(2-dic, la persona: «hice una yo, escúchala y aplícala para el video de un minuto») La canción de los videos de
-    1 min (la más nueva de DATOS/musica_1min), o None. Es de la persona: vive en sus datos, nunca en el repositorio."""
+    1 min (la más nueva de DATOS/musica_1min), o None. Es de la persona: vive en sus datos, nunca en el repositorio.
+    (mejora 2393) Con «Música cristiana», ninguna: el de 1 min suena con el estilo cristiano."""
+    if cristiana():
+        return None
     d = os.path.join(rutas.DATOS, CARPETA_1MIN)
     try:
         fs = [os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith(EXT)]
