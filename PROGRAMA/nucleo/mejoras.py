@@ -912,6 +912,12 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2502, "Música cristiana en las plantillas horizontales, con su mismo armado", True,
+          "(21-dic, la persona: «sonará en todas las plantillas horizontales manteniendo el armado, solo se reemplaza "
+          "la música») con «Música cristiana» encendida, una plantilla horizontal de referencia se arma con sus mismos "
+          "cortes y debajo suena una pista cristiana a su medida: épica o romántica y, desde el corte donde empieza la "
+          "fiesta, la de fiesta; los golpes acomodados a sus cortes y al volumen de su canción (musica_cristiana.py). "
+          "Apagada, esas plantillas suenan con su canción")
 registrar(2501, "VIDEO DRON con apertura y tarjeta final", True,
           "(21-dic, la persona: «pule la plantilla de dron para que tenga intro y final») el nombre del evento sobre el "
           "primer vuelo y la tarjeta final (nombre y fecha) sobre el último plano, cada uno con su golpe grave "

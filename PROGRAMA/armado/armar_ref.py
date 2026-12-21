@@ -5091,11 +5091,16 @@ def _musica_para_davinci(info, musica, log=print):
         return musica
 
 
+def _musica_de(info):
+    """La música que suena en el video de la plantilla: la cristiana hecha a su medida (mejora 2502) o su musica.m4a."""
+    return info.get("musica_cristiana") or os.path.join(info.get("carpeta") or "", "musica.m4a")
+
+
 def _poner_musica(mp, tl, root, info, falta, st, fps, log=print):
     """La música de la plantilla (hasta donde suena, si se corta) y las canciones que siguen, en pistas «MUSICA»
     alternas para que se crucen, al mismo volumen que la de la plantilla. Devuelve cuántos clips puso."""
-    musica = os.path.join(info["carpeta"], "musica.m4a")
-    if info.get("automatico"):
+    musica = _musica_de(info)
+    if info.get("automatico") and not info.get("musica_cristiana"):
         musica = _musica_para_davinci(info, musica, log)
     mp.SetCurrentFolder(_carpeta(mp, _carpeta(mp, root, "05 MUSICA"), "PLANTILLAS"))
     m = mp.ImportMedia([musica]) or []
@@ -6211,13 +6216,22 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     fps = float(info.get("fps") or 30.0)
     ancho, alto = (1080, 1920) if info.get("vertical", True) else (1920, 1080)
     falta_musica = None
-    try:                                          # (2-dic) la música de la plantilla que se corta (TikTok): sigue otra
-        falta_musica = _musica_que_falta(info, tipo_evento, log)
-        if falta_musica and not falta_musica.get("completa"):   # y los cortes de esa parte, a su ritmo (antes de
-            info = _cortes_al_golpe(info, falta_musica, fps, log)  # elegir las tomas); con la canción completa, los suyos
+    musica_cr = None
+    try:                                          # (mejora 2502) «Música cristiana»: el mismo armado, otra música
+        import musica_cristiana
+        musica_cr = musica_cristiana.hacer(info, tipo_evento, log)
     except Exception as ex:
-        log("  plantilla: no se pudo completar la música (%s)" % ex)
-        falta_musica = None
+        log("Aviso: plantilla «%s»: sin música cristiana (%s): suena la suya." % (info.get("nombre"), ex))
+    if musica_cr:
+        info = dict(info, musica_cristiana=musica_cr)
+    else:
+        try:                                      # (2-dic) la música de la plantilla que se corta (TikTok): sigue otra
+            falta_musica = _musica_que_falta(info, tipo_evento, log)
+            if falta_musica and not falta_musica.get("completa"):   # y los cortes de esa parte, a su ritmo (antes
+                info = _cortes_al_golpe(info, falta_musica, fps, log)  # de elegir las tomas); con la completa, los suyos
+        except Exception as ex:
+            log("  plantilla: no se pudo completar la música (%s)" % ex)
+            falta_musica = None
     elegidas, final, g = elegir_tomas(analisis, info, tipo_evento, log, con_g=True)
     # (8-dic) la historia de la plantilla, para la página de armado (como «capitulos …» de las versiones): sus
     # momentos del día con cada toma y lo que la IA grande vio en ella; «capitulo k | i/n» al poner cada plano
@@ -6657,7 +6671,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 if r:
                     puestos.append((r[0], {"entra": "fundido"}))
     # 3) la musica de la plantilla, entera; (2-dic) si se corta antes que el video, hasta ahí y siguen canciones
-    musica = os.path.join(info["carpeta"], "musica.m4a")
+    musica = _musica_de(info)
     if not (os.path.exists(musica) and os.path.getsize(musica) >= 1000):      # (1.8.0) que no salga muda sin avisar
         log("Aviso: la plantilla «%s» no tiene su música: el video sale sin canción." % info.get("nombre", ""))
     else:
@@ -6936,7 +6950,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             if banco_sfx.hay():
                 efe_s = _carpeta(mp, root, "06 EFECTOS")
                 banco_sfx.reel(tl, mp, _carpeta(mp, efe_s, "SFX BANCO"), fps, cortes_suaves,
-                               os.path.join(info.get("carpeta") or "", "musica.m4a"), log=log)
+                               _musica_de(info), log=log)
         except Exception as ex:
             log("  plantilla: sin whoosh en los fundidos (%s)" % ex)
     try:
@@ -7017,7 +7031,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             import intro_fotos as _if_i
             _if_i.poner_destello(resolve, tl, mp, intro_c["dir"], intro_c["hecho"], intro_c["bordes"][-1])
             # (16-dic, mejora 2322) el sonido de la intro, a la altura de la canción mientras dura (no a 0 dB)
-            vol_s = _if_i.volumen_sfx(intro_c["hecho"], os.path.join(info["carpeta"], "musica.m4a"),
+            vol_s = _if_i.volumen_sfx(intro_c["hecho"], _musica_de(info),
                                       intro_c["bordes"][-1] / float(fps))
             con_s = _if_i.poner_sfx(tl, mp, intro_c["dir"], intro_c["hecho"], 0, fps, volumen=vol_s)
             log("  plantilla: intro «%s» hecha con las %d fotos%s." % (
