@@ -89,6 +89,11 @@ Item {
     ListModel { id: bandeja }
     property int enUso: 0
     property real segundos: 0
+    // (21-dic, mejora 2518) el VERTICAL 1 min del programa (interruptor de la bandeja) también cuenta en «EN TU EVENTO»;
+    // enUso sigue siendo solo las plantillas (lo usa «Todas»)
+    readonly property bool v1min: !!d.vertical1min
+    readonly property int totalVideos: enUso + (v1min ? 1 : 0)
+    readonly property real totalSeg: segundos + (v1min ? 60 : 0)
     property string _nombres: ""
     function sincBandeja(deCero) {
         // (al crearse la pagina los avisos llegan antes que «lista» y «marcadas»: se leen de su origen)
@@ -421,18 +426,18 @@ Item {
                 font.family: raiz.familia; font.pixelSize: px(17); font.weight: Font.DemiBold; font.letterSpacing: px(5) }
             Row {
                 x: px(38); y: px(64); spacing: px(15)
-                Text { id: cuantos; text: raiz.enUso; color: "#FFFFFF"
+                Text { id: cuantos; text: raiz.totalVideos; color: "#FFFFFF"
                     font.family: raiz.familia; font.pixelSize: px(79); font.weight: Font.Light
                     transformOrigin: Item.Bottom
                     // el numero da un pequeño salto cuando cambia
                     SequentialAnimation { id: salta
                         NumberAnimation { target: cuantos; property: "scale"; to: 1.16; duration: 110; easing.type: Easing.OutQuad }
                         NumberAnimation { target: cuantos; property: "scale"; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
-                    Connections { target: raiz; function onEnUsoChanged() { if (!raiz._quieto && raiz.ent >= 1) salta.restart() } } }
+                    Connections { target: raiz; function onTotalVideosChanged() { if (!raiz._quieto && raiz.ent >= 1) salta.restart() } } }
                 Column { anchors.bottom: cuantos.bottom; anchors.bottomMargin: px(17); spacing: px(1)
-                    Text { text: raiz.enUso === 1 ? "video vertical" : "videos verticales"; color: "#E5ECEE"
+                    Text { text: raiz.totalVideos === 1 ? "video vertical" : "videos verticales"; color: "#E5ECEE"
                         font.family: raiz.familia; font.pixelSize: px(24) }
-                    Text { text: raiz.enUso > 0 ? raiz.minseg(raiz.segundos) + " en total" : "ninguna en uso"; color: "#A6B0B4"
+                    Text { text: raiz.totalVideos > 0 ? raiz.minseg(raiz.totalSeg) + " en total" : "ninguna en uso"; color: "#A6B0B4"
                         font.family: raiz.familia; font.pixelSize: px(19) } }
             }
             // (1.9.42, la persona: «en vertical agrega la opción de seleccionar todo o deseleccionar») marca todas las de
@@ -520,6 +525,18 @@ Item {
                 x: px(38); width: parent.width - px(76)
                 y: parent.height - height - px(30)
                 spacing: 0
+                // (21-dic, mejora 2518; la persona: «SALE UNA PLANTILLA VERTICAL Y NO ESCOGÍ NINGUNA») el VERTICAL 1 min
+                // del programa, A LA VISTA: antes se elegía en un popup que ya no se abre y quedaba marcado sin verse
+                Item { visible: raiz.d.vertical1min !== undefined; width: pie.width; height: px(51)
+                    Image { anchors.verticalCenter: parent.verticalCenter; width: px(26); height: width
+                        source: "image://icono/celular/9DB0B6/" + width; sourceSize: Qt.size(width * 4, height * 4) }
+                    Text { x: px(44); width: parent.width - x - px(96); elide: Text.ElideRight
+                        anchors.verticalCenter: parent.verticalCenter; text: qsTr("Video de 1 min en vertical")
+                        color: "#E5ECEE"; font.family: raiz.familia; font.pixelSize: px(22) }
+                    Interruptor { objectName: "vertical1min"
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        escala: raiz.f * 0.64; si: raiz.v1min
+                        onCambiado: (si) => raiz.accion("vertical1min", si) } }
                 Item { visible: raiz.lista.length > 0; width: parent.width; height: px(28)      // sin plantillas las opciones aun no sirven
                     Rectangle { width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.08) } }
                 Text { visible: raiz.lista.length > 0 && raiz.opcionesL.length > 0; height: px(41)

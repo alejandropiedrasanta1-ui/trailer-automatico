@@ -912,6 +912,11 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2518, "El vertical de 1 min, a la vista en la página Vertical", True,
+          "(21-dic, la persona: «SALE UNA PLANTILLA VERTICAL Y NO ESCOGÍ NINGUNA») el VIDEO VERTICAL de 1 min del "
+          "programa se elegía en un popup que ya no se abría: podía quedar marcado sin verse. Ahora tiene su "
+          "interruptor «Video de 1 min en vertical» en la bandeja de la página Vertical y cuenta en «EN TU EVENTO». "
+          "Apagada, no se ve (como antes)")
 registrar(2517, "Render en segundo plano: esperar a que DaVinci tome el siguiente", True,
           "(21-dic, VISTO en la prueba de todas las plantillas: con los trabajos «Ready for background render» el "
           "vigilante cortaba el render a los 20 s y daba por fallados 8 de 9) mientras haya trabajos en la cola de "

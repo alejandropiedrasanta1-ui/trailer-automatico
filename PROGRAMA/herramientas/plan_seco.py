@@ -11,6 +11,9 @@ que se escribieron sueltas el 21-dic para encontrar por qué un plano entra mal,
                                                                              se puede usar (segura, usos, parte libre)
     python PROGRAMA/herramientas/plan_seco.py pasos 45min malos|toma NNN     en qué repaso del armado entra (se mira tras la
                                                                              fiesta al ritmo y tras cada repaso de los largos)
+    python PROGRAMA/herramientas/plan_seco.py elecciones                     (21-dic) lo que saldría en el próximo armado
+                                                                             con lo marcado: duraciones horizontales y
+                                                                             verticales y plantillas (las funciones del motor)
 Con TRAILER_DATOS a una COPIA del análisis y TRAILER_NO_ESCRIBIR_MATERIAL=1 no toca nada de la persona (probar_en_seco
 hace la copia sola; a mano: robocopy de DATOS/analisis, plantillas_ref, musica...). Los segundos salen con los cuadros
 por segundo de la LÍNEA (plan.fps), no los del material.
@@ -183,6 +186,24 @@ def pasos(version, tipo, que, num=None):
     exec(compile(src, ruta, "exec"), g)
 
 
+def elecciones():
+    """(21-dic, la persona: «verifica que escoja las plantillas verticales u horizontales cuando las escoges») Lo que
+    saldría con lo guardado en estado_programa.json, con las MISMAS funciones del motor que usa el armado."""
+    import motor
+    est = motor.leer_estado()
+    h = motor.versiones_de_plantilla(est) if motor.solo_plantillas_h() else \
+        [v for v in motor.VERSIONES if v in (est.get("versiones") or [])]
+    v = [x for x in motor.VERSIONES if x in (est.get("versiones_vertical") or [])]
+    if not motor._vertical_solo_elegido() and "1min" in h and "1min" not in v:
+        v.append("1min (sale solo con el de 1 min: mejora 2375 apagada)")
+    pl = motor._plantillas_a_armar(est)[0]
+    print("horizontal (duraciones del programa): %s" % (", ".join(h) or "—"))
+    print("vertical (duraciones del programa):   %s" % (", ".join(v) or "—"))
+    print("plantillas:                           %s" % (", ".join(pl) or "—"))
+    print("marcado: plantillas_ref=%s · plantillas_trailer=%s · plantillas_largas=%s" % (
+        est.get("plantillas_ref"), est.get("plantillas_trailer"), est.get("plantillas_largas")))
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -192,6 +213,9 @@ def main():
         i = args.index("--tipo")
         tipo = args[i + 1]
         del args[i:i + 2]
+    if args[:1] == ["elecciones"]:
+        elecciones()
+        return 0
     if len(args) < 2:
         print(__doc__)
         return 1

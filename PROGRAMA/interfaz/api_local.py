@@ -820,7 +820,9 @@ def plantillas():
                                                for f in h.get("plantillas") or []]},
                 "vertical": {"categoria": motor.categoria_plantillas(v.est),
                              "marcadas": sorted(getattr(pl, "marcadas", None) or []),
-                             "disponibles": [i.get("nombre") for i in getattr(pl, "infos", None) or []]}}
+                             "disponibles": [i.get("nombre") for i in getattr(pl, "infos", None) or []],
+                             # (21-dic, mejora 2518) el VIDEO VERTICAL de 1 min del programa (interruptor de la página)
+                             "video_1min": "1min" in (v._versiones_v() if hasattr(v, "_versiones_v") else [])}}
     return _en_ventana(leer)
 
 

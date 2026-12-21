@@ -3160,14 +3160,36 @@ def app():
                               "portada": QUrl.fromLocalFile(portada).toString() if os.path.isfile(portada) else "",
                               "trae_captions": bool(i.get("captions"))})     # (2-dic) «Poner captions»
             cuenta = getattr(self, "_pl_cuenta", None) or {}
-            return {"lista": lista, "marcadas": sorted(self.plantillas.marcadas),
+            extra = {}
+            if _mejora(2518) and "1min" in self.pills_v:
+                # (21-dic, mejora 2518; la persona: «SALE UNA PLANTILLA VERTICAL Y NO ESCOGÍ NINGUNA») el VERTICAL 1 min
+                # del programa solo se elegía en el popup de duraciones, que desde la 1.9.33 se abre solo con lo
+                # horizontal: quedaba marcado (la API, una versión vieja) SIN VERSE en ningún sitio. Ahora, aquí
+                extra["vertical1min"] = bool(self.pills_v["1min"].isChecked())
+            return dict(extra, **{"lista": lista, "marcadas": sorted(self.plantillas.marcadas),
                     "captions": list(self.est.get("captions_plantillas") or []),
                     "opciones": [{"clave": k, "texto": self.PLANTILLAS_OPCIONES.get(k, k), "si": ch.isChecked()}
                                  for k, ch in self.ch_pl.items()],
                     # (1-dic, 1.9.29) el boton XV | Boda: cual se ve y cuantas hay de cada una
                     "categoria": motor.categoria_plantillas(self.est),
                     "categorias": [{"clave": c, "texto": t, "n": int(cuenta.get(c, 0))}
-                                   for c, t in (("boda", "Boda"), ("xv", "XV años"))]}
+                                   for c, t in (("boda", "Boda"), ("xv", "XV años"))]})
+
+        def _poner_vertical_1min(self, si):
+            """(mejora 2518) El interruptor «Video de 1 min en vertical» de la página Vertical: la duración «1 min» del
+            formato vertical (pills_v), guardada ya como en el popup de duraciones."""
+            b = self.pills_v.get("1min")
+            if b is None or self.trabajo is not None or b.isChecked() == bool(si):
+                return
+            b.setChecked(bool(si))                   # (toggled -> _cambio_plantillas: palomitas, texto y la hora)
+            try:
+                d = motor.leer_estado()
+                d.update({"versiones": self._versiones(), "versiones_vertical": self._versiones_v()})
+                motor.guardar_estado(d)
+            except Exception as ex:
+                registro.info("No se guardó el vertical de 1 min: %s" % ex)
+            self._avisar("Listo: %s el video de 1 min en vertical." % ("al armar sale también" if si else "ya no sale"))
+            self._refrescar_barra()
 
         def _acciones_plantillas(self):
             def marcar(nombre):
@@ -3183,6 +3205,7 @@ def app():
             return {"marcar": marcar,
                     "todas": lambda v: todas(bool(v)),
                     "opcion": lambda v: self.ch_pl[v["clave"]].setChecked(bool(v["si"])),
+                    "vertical1min": lambda v: self._poner_vertical_1min(bool(v)),     # (mejora 2518)
                     "agregar": lambda _v: self._elegir_plantilla(),
                     "categoria": lambda v: self._categoria_plantillas(str(v)),
                     "ver": lambda v: self._ver_plantilla_ref(str(v)),
