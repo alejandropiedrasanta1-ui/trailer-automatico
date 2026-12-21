@@ -776,6 +776,13 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
                     " y ".join("%d-%d s" % (a, b) for a, b in bn_f))
         except Exception as ex:
             log("  plantilla: sin el blanco y negro (%s)" % ex)
+    try:                                             # (mejora 2395) el cierre de las automáticas: lo más bonito
+        v_fin = _final_bonito(plan, elegidas, huecos)
+        if v_fin is not None:
+            log("  plantilla: el último plano es lo más bonito de la fiesta (%s)." % (
+                v_fin.get("nombre") or os.path.basename(v_fin.get("ruta") or ""))[:150])
+    except Exception as ex:
+        log("  plantilla: el último plano sin revisar (%s)" % ex)
     for it_e, ini_e, dur_e in elegidas:                 # (1.8.7) para que las siguientes plantillas usen otras
         if it_e.get("ruta"):
             try:
@@ -5226,6 +5233,80 @@ def _fin_natural(ruta):
 # fundidos desde o hacia negro: la primera imagen entra entera y la foto final se queda hasta el último cuadro.
 
 
+SFX_AUTO_MARGEN_S = 1.0           # nada a menos de esto del final de la intro de fotos (trae su propio sonido)
+SFX_AUTO_TRAMO_S = 6.0            # un cambio de momento cuenta si el de antes y el nuevo duran al menos esto seguidos
+
+
+def sfx_automatica(tl, mp, root, info, fps, elegidas, lentos=(), log=print):
+    """(21-dic, mejora 2394; la persona: «mejora… los SFX de todas las plantillas») Las plantillas AUTOMÁTICAS
+    (Horizontal 1 y 2, AUTOMATICO 1-3) cortan todo «al corte»: el whoosh de los fundidos (banco_sfx.reel) nunca les
+    tocaba y sonaban solo con su música. Ahora llevan el diseño sonoro de los videos del programa (banco_sfx.disenar,
+    pista «DISEÑO SONORO»): subida que termina en un golpe donde la canción pasa a la de FIESTA (info «fiesta_desde»,
+    si el evento tiene tomas de fiesta), un aire suave en cada cambio de momento del día, un golpe grave suave donde
+    entra una cámara lenta y otro al empezar el último plano. Nunca sobre la intro de fotos (trae su SFX dentro) ni
+    sobre una voz (pista VOZ). Las plantillas de la persona no se tocan: su música ya trae sus sonidos. Devuelve
+    {tipo: cuántos} o {}."""
+    if not (SFX_REEL and info.get("automatico") and not info.get("solo") and _mejora_n(2394)):
+        return {}
+    import banco_sfx
+    if not banco_sfx.hay():
+        return {}
+    huecos = list(info.get("planos") or [])
+    pares = [(e, h) for e, h in zip(elegidas, huecos) if e and e[0]]
+    if len(pares) < 4:
+        return {}
+    st = tl.GetStartFrame()
+
+    def cuadro(h):
+        return int(round(float(h.get("ini") or 0.0) * fps))
+    evitar = []
+    fin_intro = max([float(h.get("fin") or 0.0) for _e, h in pares if h.get("foto_intro")] or [0.0])
+    if fin_intro:
+        evitar.append((0, int(round((fin_intro + SFX_AUTO_MARGEN_S) * fps))))
+    try:                                             # las voces clave (mejora 2385): nada encima
+        for k in range(1, int(tl.GetTrackCount("audio") or 0) + 1):
+            if str(tl.GetTrackName("audio", k) or "").strip().upper().startswith("VOZ"):
+                evitar += [(x.GetStart() - st, x.GetEnd() - st) for x in tl.GetItemListInTrack("audio", k) or []]
+    except Exception:
+        pass
+    # los capítulos de verdad: tandas seguidas del mismo momento del día de al menos SFX_AUTO_TRAMO_S (VISTO en seco
+    # con la boda 19-dic: el avance del principio cambia de momento cada 2-3 s y salían 9 «cambios» en la Horizontal 1)
+    tandas = []                                      # [momento, cuadro donde empieza, segundos]
+    for (it, _ini, _dur), h in pares:
+        if h.get("foto_intro") or it.get("tipo") == "foto":
+            continue
+        m = it.get("momento") or (tandas[-1][0] if tandas else "")
+        if tandas and tandas[-1][0] == m:
+            tandas[-1][2] += float(h.get("dur") or 0.0)
+        else:
+            tandas.append([m, cuadro(h), float(h.get("dur") or 0.0)])
+    trans = [(b[1], "suave") for a, b in zip(tandas, tandas[1:])
+             if a[2] >= SFX_AUTO_TRAMO_S and b[2] >= SFX_AUTO_TRAMO_S]        # cambia el capítulo: un aire que pasa
+    cambios = {c for c, _m in trans}
+    for k, ((it, _ini, _dur), h) in enumerate(pares):
+        if k in (lentos or ()) and not h.get("foto_intro") and cuadro(h) not in cambios:
+            trans.append((cuadro(h), "lento"))       # entra una cámara lenta: golpe grave suave
+    fiesta = None
+    try:
+        fd = float(info.get("fiesta_desde") or 0.0)
+        if fd > 0 and any((e[0] or {}).get("momento") == "FIESTA" for e, _h in pares):
+            fiesta = int(round(fd * fps))
+    except (TypeError, ValueError):
+        fiesta = None
+    final = cuadro(pares[-1][1])
+    efe = _carpeta(mp, _carpeta(mp, root, "06 EFECTOS"), "SFX BANCO")
+    cuenta = banco_sfx.disenar(tl, mp, efe, fps, float(info.get("dur") or 0.0), transiciones=trans, fiesta=fiesta,
+                               final=final, evitar=evitar, log=None)
+    if cuenta:
+        try:
+            banco_sfx.ajustar(tl, fps, log=lambda *_a: None)
+        except Exception:
+            pass
+        log("  plantilla: diseño sonoro (%s)." % ", ".join(
+            "%d %s" % (v, k.replace("_", " ")) for k, v in sorted(cuenta.items())))
+    return cuenta or {}
+
+
 def _entrada_y_final(tl, mp, root, g, info, fps, st, final_desde, con_texto, nombre_xv, frase, tipo_evento, analisis,
                      log=print):
     """La tarjeta final del pack sobre la foto final. (2-dic, la persona: «que no exista ningún cuadro negro») ya sin
@@ -5248,6 +5329,86 @@ def _entrada_y_final(tl, mp, root, g, info, fps, st, final_desde, con_texto, nom
         log("  plantilla: %s." % ", ".join(hechos))
 
 
+def _bonito(plan, v, t, dur):
+    """(21-dic, mejora 2395; la persona: «mejora los finales de las plantillas») Lo bonito del tramo para CERRAR, como
+    en los videos del programa (mejora 2384, Planificador.bonito: beso, primer baile, vals y bengalas arriba; un
+    discurso, abajo): multiplica el puntaje del último plano de las plantillas. 1.0 con la mejora apagada."""
+    if not _mejora_n(2395):
+        return 1.0
+    try:
+        return float(plan.bonito(v, t, dur))
+    except Exception:
+        return 1.0
+
+
+FINAL_BONITO_GANA = 1.15        # el tramo nuevo le tiene que ganar por esto al que ya cerraba
+FINAL_BONITO_APARTE_S = 1.0     # y quedar así de lejos de lo ya usado de su toma
+FINAL_BONITO_PRUEBA = 12        # cuántos candidatos se prueban contra el tope de usos por toma
+
+
+def _final_bonito(plan, elegidas, huecos):
+    """(21-dic, mejora 2395; la persona: «mejora los finales de las plantillas»; VISTO en seco con la boda 19-dic: las
+    Horizontal 1 y 2 cerraban con el pastel —lo último que pasó: los planos van en el orden del día— habiendo primer
+    baile) El último plano de una AUTOMÁTICA (hueco «final_fiesta», el que se funde a negro) es, como en los videos del
+    programa, el tramo más bonito de la FIESTA: emoción medida + la festejada, por lo bonito que vio la IA (_bonito:
+    beso, primer baile, vals, bengalas…), con gente, sin dron y sin repetir lo que ya salió de esa toma. Solo cambia si
+    le gana por FINAL_BONITO_GANA al que estaba. Devuelve la toma nueva o None."""
+    if not _mejora_n(2395) or plan is None or not elegidas or len(huecos) < len(elegidas):
+        return None
+    i = len(elegidas) - 1
+    if not huecos[i].get("final_fiesta"):
+        return None
+    it, ini, dur = elegidas[i]
+    usados = {}
+    for j, e in enumerate(elegidas):
+        if j != i and e[0].get("ruta"):
+            usados.setdefault(e[0]["ruta"], []).append((float(e[1] or 0.0), float(e[1] or 0.0) + float(e[2] or 0.0)))
+
+    def puntos(v, t):
+        return (_emocion_tramo(plan, v, t, dur) + (1.0 if v.get("prota") else 0.0)) * _bonito(plan, v, t, dur)
+    actual = puntos(it, ini) if it.get("tipo") != "foto" else 0.0
+    candidatos = []
+    for v in getattr(plan, "vids", None) or []:
+        if v.get("tipo") == "dron" or v.get("ladeada") or not v.get("ruta"):
+            continue
+        if not (v.get("momento") == "FIESTA" or any(mm == "FIESTA" for _a, _b, mm in v.get("tramos") or [])):
+            continue
+        try:
+            buenos = plan.utiles(v, ["FIESTA"])
+        except Exception:
+            continue
+        for a_u, b_u in buenos:
+            t = a_u
+            while t + dur <= b_u:
+                if all(t + dur + FINAL_BONITO_APARTE_S <= ua or t >= ub + FINAL_BONITO_APARTE_S
+                       for ua, ub in usados.get(v["ruta"], [])):
+                    gente = _gente(v, t, dur)
+                    if gente is None or gente >= EMOCION_GENTE:
+                        sc = puntos(v, t)
+                        if sc > actual * FINAL_BONITO_GANA:
+                            candidatos.append((sc, len(candidatos), v, t))
+                t += EMOCION_PASO_S
+    # el mejor que no deje ninguna toma en más sitios de los que ya había (usos_reales: A-apoyo-A cuenta uno)
+    fotos_h = getattr(elegir_tomas, "fotos", None) or ()
+
+    def tope_usos():
+        try:
+            reales = usos_reales(elegidas, fotos_h)
+            return max(reales.values()) if reales else 0
+        except Exception:
+            return 0
+    antes = (it, ini, dur)
+    limite = max(USOS_TOMA, tope_usos())
+    for _sc, _k, v, t in sorted(candidatos, key=lambda c: (-c[0], c[1]))[:FINAL_BONITO_PRUEBA]:
+        if v is it and abs(t - float(ini or 0.0)) < 0.5:
+            return None                              # el de ahora ya es el mejor que cabe
+        elegidas[i] = (v, t, dur)
+        if tope_usos() <= limite:
+            return v
+        elegidas[i] = antes
+    return None
+
+
 def _cierre_con_ella(plan, elegidas, huecos, momento_de, fijos=()):
     """El último plano antes de la foto final: la festejada (prota), lo más emotivo de su momento (_emocion_tramo),
     con gente y sin repetir lo ya usado de esa toma. True si lo cambió."""
@@ -5262,7 +5423,7 @@ def _cierre_con_ella(plan, elegidas, huecos, momento_de, fijos=()):
     for j, e in enumerate(elegidas):
         if j != i and e[0].get("ruta"):
             usados.setdefault(e[0]["ruta"], []).append(float(e[1] or 0.0))
-    actual = _emocion_tramo(plan, it, ini, dur) + (1.0 if it.get("prota") else 0.0)
+    actual = (_emocion_tramo(plan, it, ini, dur) + (1.0 if it.get("prota") else 0.0)) * _bonito(plan, it, ini, dur)
     try:                                          # una toma de otro momento del día no cierra (VISTO: la ceremonia
         if m and plan.momento_en(it, ini + dur / 2.0) != m:            # al final de la fiesta): cualquiera
             actual = 0.0                                                # de ella en su momento gana
@@ -5299,7 +5460,7 @@ def _cierre_mejor(plan, dur, m, usados, actual, tope):
                 if all(abs(t - u) >= OTRA_PARTE_S for u in usados.get(v["ruta"], [])):
                     gente = _gente(v, t, dur)
                     if gente is None or gente >= EMOCION_GENTE:
-                        sc = _emocion_tramo(plan, v, t, dur) + 1.0
+                        sc = (_emocion_tramo(plan, v, t, dur) + 1.0) * _bonito(plan, v, t, dur)
                         if sc > actual and (mejor is None or sc > mejor[0]):
                             mejor = (sc, v, t)
                 t += EMOCION_PASO_S
@@ -7055,6 +7216,12 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         voces_clave(tl, mp, por_ruta, analisis.get("items") or [], info, g, fps, log)
     except Exception as ex:
         log("  plantilla: sin voces clave (%s)" % ex)
+    # 5a3) (21-dic, mejora 2394) diseño sonoro de las automáticas: subida y golpe donde entra la fiesta, aire en cada
+    # cambio de momento, golpe grave suave en la cámara lenta y al empezar el último plano
+    try:
+        sfx_automatica(tl, mp, root, info, fps, elegidas, lentos, log)
+    except Exception as ex:
+        log("  plantilla: sin diseño sonoro (%s)" % ex)
     # 5b) (mejoras 2025 y 2027, 16-dic, la persona: «más ordenado… una estructura de video más profesional») las pistas
     # sin nombre por lo que llevan (TOMAS, MUSICA DE LA PLANTILLA…) y la toma en vivo enlazada con su sonido
     try:

@@ -912,6 +912,14 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2395, "Plantillas: el último plano es el momento más bonito", True,
+          "(21-dic, la persona: «mejora los finales de las plantillas») el cierre de cada plantilla pesa lo bonito del "
+          "tramo (beso, primer baile, vals, bengalas) como en los videos del programa (mejora 2384). Apagada, solo la "
+          "emoción medida y que salga la festejada")
+registrar(2394, "Plantillas automáticas con diseño sonoro", True,
+          "(21-dic, la persona: «mejora los SFX de todas las plantillas») Horizontal 1 y 2 y AUTOMATICO 1-3 llevan "
+          "subida y golpe donde entra la fiesta, aire en cada cambio de momento y golpe suave en la cámara lenta y en "
+          "el último plano. Apagada, suenan solo con su música")
 registrar(2393, "Música cristiana en todas las plantillas (página Horizontal)", True,
           "(21-dic, la persona: «una opción para cambiar a música cristiana en todas las plantillas, para personas "
           "religiosas, y nada de reguetón o banda») con el interruptor encendido todo suena con el estilo CRISTIANA "
