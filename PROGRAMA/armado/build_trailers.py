@@ -236,6 +236,14 @@ VOCES = {"1min": 1, "3min": 2, "15min": 10, "30min": 22}     # pasajes de voz or
 VOZ_DEFECTO = {"1min": False, "3min": False, "15min": True, "30min": True}
 VOZ_SIEMPRE = ()             # (18-nov, la persona: «que pueda desactivar el sonido de 30 min») ya ninguna es obligada
 VOZ_LARGO = {"1min": (3.0, 7.0), "3min": (4.0, 9.0), "15min": (8.0, 22.0), "30min": (10.0, 30.0)}  # s de cada pasaje
+# (21-dic, mejora 2385; la persona: «quiero que el video, la plantilla de 3 minutos, también tenga sonido», y eligió
+# «voces clave» en Horizontal 1 y 2) las HORIZONTALES AUTOMÁTICAS de ~3 min (TRAILER PLANTILLA 4 y 5, armar_ref) llevan
+# hasta 2 frases de voz original sobre su música, con las reglas de siempre (elegir_voces). Van con este nombre de
+# versión; los videos de 1 y 3 min del PROGRAMA siguen sin voz (regla del 2-dic)
+PLANTILLA_VOZ = "plantilla3"
+VOCES[PLANTILLA_VOZ] = 2
+VOZ_LARGO[PLANTILLA_VOZ] = (4.0, 9.0)
+VOZ_DEFECTO[PLANTILLA_VOZ] = True
 #             (1.8.7: 15 min 6-16 -> 8-22 s; 30 min 8-24 -> 10-30 s: que se entienda la idea completa)
 # ---- Tomas malas: medidas ABSOLUTAS del analizador ("vista" de cada medio segundo). No se comparan con el propio
 # video: un video entero grabado por accidente (camara colgando, apuntando al piso) ya no puntua como uno bueno.
@@ -6162,6 +6170,12 @@ def acortar_largos(planes, fps, vuelta=0):
         if ver["seg"] < LARGO_DESDE_SEG:
             continue
         peli = ver["sufijo"] == PELICULA
+        # (21-dic, mejora 2387; REGLA de la persona: «respeta las plantillas y sus tiempos: si dice 30 minutos son 30
+        # minutos»; VISTO ese día: el de 15 min de la boda 19-dic salió de 13:47) el de 15 y el de 30 duran lo que
+        # dicen: ya no se acortan aunque lleven relleno (fotos hasta FOTOS_PARTE_FALTA y, si no alcanza, video que
+        # repite). La película sí: su largo es «lo que alcance sin repetir» (mejora 2001)
+        if not peli and _mejora(2387):
+            continue
         if vuelta >= 3 and not peli:             # (mejora 2001) las vueltas de más, solo para la película
             continue
         base = PELICULA_MAX_S if peli else (ver.get("seg_plantilla") or ver["seg"])
@@ -10493,6 +10507,9 @@ def voz_activa(sufijo):
     lo que viene por defecto (activada en el de 15 minutos)."""
     # (2-dic, REGLA de la persona: «en el armado de 1 minuto no debe tener voz original de nada… ni el video de 3
     # minutos») el de 1 y el de 3 min (también los verticales) nunca, aunque esté encendida en Ajustes
+    if sufijo == PLANTILLA_VOZ:                  # (mejora 2385) las horizontales automáticas de ~3 min: encendida,
+        elegido = globals().get("VOZ")           # salvo que en Ajustes se apague la voz del de 3 min
+        return _mejora(2385) and not (isinstance(elegido, dict) and elegido.get("3min") is False)
     if str(sufijo).split()[-1] in ("1min", "3min"):
         return False
     if sufijo in VOZ_SIEMPRE:
@@ -10654,7 +10671,9 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
                         continue
                     a_, b_ = _con_margen(ent[0], ent[1], [], 0, 0, cola, it.get("dur"))
                     cand.append((fr["puntaje"] * 0.9, it, fr["tipo"], a_, b_, "IGLESIA", [], ent[2]))
-    cand = [c for c in cand if es_predica(c[1], c[2], c[3], c[4], c[5])]     # (2-dic) solo la prédica
+    # (2-dic) solo la prédica; (21-dic, mejora 2385) en las plantillas de 3 min, también los votos (es_voz_clave)
+    vale_voz = es_voz_clave if sufijo == PLANTILLA_VOZ else es_predica
+    cand = [c for c in cand if vale_voz(c[1], c[2], c[3], c[4], c[5])]
     cand.sort(key=lambda t: -t[0])
     largo_v = n >= 4                             # los videos largos (15 y 30 min) cuentan una historia con la voz
     pool = []                                    # sin dos trozos pegados del mismo momento
@@ -10784,6 +10803,7 @@ def elegir_voces(items, sufijo, zonas, fps, excluir=()):
 # voz por version y, sin ese pasaje, ninguna y sin avisar. Con el interruptor encendido cada version lleva al menos
 # VOZ_MINIMO voces: si los discursos de corrido no alcanzan, entra lo mejor que haya de un momento importante.
 VOZ_MINIMO = {"1min": 1, "3min": 2, "15min": 5, "30min": 9}      # (30-nov: 15 3 -> 5, 30 4 -> 9)
+VOZ_MINIMO[PLANTILLA_VOZ] = 1
 VOZ_NOTA_LARGO = 2            # (30-nov) nota de la IA editora (0-10) desde la que una frase que se entiende entra en los
 #                               largos para llegar al minimo (antes 4: en la boda 14-nov quedaban 2 de 7)
 VOZ_PARTE_RESPALDO = 0.8      # una voz de respaldo puede llenar hasta esta parte de su capitulo (la normal: VOZ_PARTE_ZONA)
@@ -10875,6 +10895,27 @@ def _voces_respaldo(items, de_zona, primera, lo, hi, fps, excluir=(), cola=0.0):
 # maquillaje (ahí habla quien graba), ni votos sueltos, brindis, «cortos» ni lo que solo oye el oído
 PREDICA_TIPOS = ("PASTOR",)
 PREDICA_DISCURSO_MIN_S = 12.0    # un DISCURSO en la iglesia cuenta como prédica si alguien habla de corrido tanto
+
+
+VOZ_CLAVE_DISCURSO_MIN_S = 4.0   # (mejora 2385) en la ceremonia, alguien que habla de corrido al menos esto
+
+
+def es_voz_clave(it, tipo, a, b, zona):
+    """(21-dic, mejora 2385; la persona: «en las plantillas de 3 minutos las voces, en boda, pueden ser los votos o las
+    palabras del pastor: voces clave con sentido; no cortes el audio sin sentido») Lo que puede sonar sobre la música en
+    una horizontal automática de 3 min: la prédica (como es_predica), los VOTOS y el «sí, acepto» (TIPOS_VOZ), y en la
+    CEREMONIA quien habla de corrido VOZ_CLAVE_DISCURSO_MIN_S o más (el rito: «…que no falte lo necesario en nuestro
+    hogar»). Nunca en el maquillaje (ahí habla el fotógrafo) ni los discursos y brindis de la fiesta. La frase va
+    siempre entera (_trozos / frases_voz.frase_entera)."""
+    if zona == "MAQUILLAJE" or (it or {}).get("momento") == "MAQUILLAJE":
+        return False
+    if tipo in PREDICA_TIPOS or tipo in TIPOS_VOZ:
+        return True
+    if tipo == "DISCURSO" and zona == "IGLESIA":
+        for pa in (it or {}).get("pasajes") or []:
+            if pa.get("tipo") in ("DISCURSO", "PASTOR") and pa["ini"] <= a + 0.5 and pa["fin"] >= b - 0.5:
+                return pa["fin"] - pa["ini"] >= VOZ_CLAVE_DISCURSO_MIN_S
+    return False
 
 
 def es_predica(it, tipo, a, b, zona):

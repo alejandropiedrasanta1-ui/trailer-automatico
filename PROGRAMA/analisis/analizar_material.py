@@ -5924,6 +5924,53 @@ def _sonido_desmentido(items):
     return avisos
 
 
+VISTO_MIN = 6                # (mejora 2386) con menos tomas vistas por la IA no hay con qué fijar el orden del día
+VISTO_ANTES_S = 1800.0       # lo de más de media hora antes de lo primero que la IA vio sigue con su momento por la hora
+
+
+def _por_lo_visto(seq, prohibidos=(), por_hora=True):
+    """(21-dic, mejora 2386) Los momentos de una secuencia cuando lo que la IA NO vio (fotos, con más de MAX_FOTOS_IA)
+    es más que lo que vio: el orden del día (_en_orden) se saca SOLO de lo visto, y cada archivo sin ver toma el momento
+    del visto más cercano en la hora (por_hora; en una secuencia de reloj dudoso, el más cercano en su orden). Lo de más
+    de VISTO_ANTES_S antes de lo primero que la IA vio conserva su momento por la hora si es anterior en el día (los
+    preparativos que solo retrató el fotógrafo). None si no aplica (pocas vistas, o las vistas son mayoría): _en_orden."""
+    vistos = [k for k, it in enumerate(seq) if (it.get("ia") or {}).get("momento") in MOMENTOS]
+    if len(vistos) < VISTO_MIN or len(seq) - len(vistos) <= len(vistos):
+        return None
+    ms_v = _en_orden([seq[k] for k in vistos], prohibidos)
+
+    def t(k):
+        if not por_hora:
+            return float(k)
+        try:
+            return datetime.datetime.fromisoformat(str(seq[k]["hora"])).replace(tzinfo=None).timestamp()
+        except (KeyError, TypeError, ValueError, OSError):
+            return None
+    out = [None] * len(seq)
+    for k, m in zip(vistos, ms_v):
+        out[k] = m
+    for i in range(len(seq)):
+        if out[i] is not None:
+            continue
+        antes = [k for k in vistos if k < i]
+        despues = [k for k in vistos if k > i]
+        if antes and despues:
+            a, b = antes[-1], despues[0]
+            ti, ta, tb = t(i), t(a), t(b)
+            cerca_a = (ti - ta <= tb - ti) if None not in (ti, ta, tb) else (i - a <= b - i)
+            out[i] = out[a] if cerca_a else out[b]
+        elif antes:
+            out[i] = out[antes[-1]]
+        else:
+            m, suyo = out[despues[0]], seq[i].get("momento")
+            ti, tb = t(i), t(despues[0])
+            if por_hora and None not in (ti, tb) and tb - ti > VISTO_ANTES_S and suyo in MOMENTOS \
+                    and MOMENTOS.index(suyo) < MOMENTOS.index(m):
+                m = suyo
+            out[i] = m
+    return out
+
+
 def _segun_lo_que_ve(items, fecha):
     """(1.5.7) Lo que ve la IA local manda sobre la hora y el color (que siempre repartian tres momentos, aunque el evento
     no tuviera maquillaje). Las tomas que la IA no sabe (OTRO) y tienen el reloj dudoso toman el momento de sus vecinas.
@@ -5947,11 +5994,22 @@ def _segun_lo_que_ve(items, fecha):
     # si la IA vio casi todo y NO vio preparativos (maquillaje, vestido, traje), el evento no los tiene: no se fuerzan
     # (antes siempre habia tres momentos y la ceremonia acababa como MAQUILLAJE)
     # (cuentan los preparativos que el orden del dia CONFIRMA: una toma suelta de la fiesta que la IA creyo «traje» no)
-    resultado = [_en_orden(seq) for seq in secuencias]
+    # (21-dic, mejora 2386; VISTO en la boda 19-dic, SIN preparativos: 486 fotos que la IA no mira —más de MAX_FOTOS_IA—
+    # repartidas en tres momentos solo por la hora, contra 50 videos que la IA sí vio —iglesia 16:04-17:30, salón desde
+    # las 17:45—: cambiarle el momento a cada foto costaba 0,3 y contradecir a la IA 1, así que 175 fotos le ganaban a 18
+    # videos y la ceremonia entera quedó «MAQUILLAJE» y la primera hora del salón «IGLESIA»; el tráiler alternaba iglesia
+    # y salón) donde lo que la IA NO vio es más que lo que vio, el orden del día sale SOLO de lo visto y lo demás toma el
+    # momento de lo visto más cercano en la hora (_por_lo_visto); y «la IA vio casi todo» se cuenta sobre lo que ella mira
+    por_visto = _mejora(2386)
+
+    def ordenar(seq, prohibidos=(), por_hora=True):
+        return (_por_lo_visto(seq, prohibidos, por_hora) if por_visto else None) or _en_orden(seq, prohibidos)
+    resultado = [ordenar(seq, (), k == 0 and bool(confiables)) for k, seq in enumerate(secuencias)]
     confirmados = any(m == "MAQUILLAJE" and (it.get("ia") or {}).get("momento") == "MAQUILLAJE"
                       for seq, ms in zip(secuencias, resultado) for it, m in zip(seq, ms))
-    if not confirmados and sum(1 for i in items if (i.get("ia") or {}).get("v")) >= 0.6 * len(items):
-        resultado = [_en_orden(seq, ("MAQUILLAJE",)) for seq in secuencias]
+    mirables = [i for i in items if i.get("tipo") != "foto" or (i.get("ia") or {}).get("v")] if por_visto else items
+    if not confirmados and sum(1 for i in mirables if (i.get("ia") or {}).get("v")) >= 0.6 * len(mirables):
+        resultado = [ordenar(seq, ("MAQUILLAJE",), k == 0 and bool(confiables)) for k, seq in enumerate(secuencias)]
     for seq, ms in zip(secuencias, resultado):
         for it, m in zip(seq, ms):
             ia = (it.get("ia") or {}).get("momento")

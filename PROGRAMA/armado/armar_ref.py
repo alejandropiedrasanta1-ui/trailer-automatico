@@ -5757,6 +5757,148 @@ def _intro_composicion(info, fotos_en, derecha, fps, log, texto=None):
     return {"hecho": hecho, "sitios": set(sitios), "bordes": bordes, "texto": texto}
 
 
+VOZ_CLAVE_INI_S = 8.0          # (mejora 2385) ninguna voz en los primeros segundos (la intro y el título)
+VOZ_CLAVE_FIN_S = 6.0          # ni sobre el final
+VOZ_CLAVE_SEPARA_S = 5.0       # entre una voz y la siguiente, la música sola al menos esto
+VOZ_CLAVE_MIN_S = 120.0        # las plantillas de menos (1 min) siguen solo con su música
+
+
+def voces_clave(tl, mp, por_ruta, items, info, g, fps, log=print):
+    """(21-dic, mejora 2385; la persona: «quiero que el video, la plantilla de 3 minutos, también tenga sonido», y
+    eligió «voces clave» en Horizontal 1 y 2) En una HORIZONTAL AUTOMÁTICA de 2 min o más (TRAILER PLANTILLA 4 y 5),
+    hasta 2 frases de voz original suenan sobre la música, que baja debajo. Las frases son las de siempre
+    (`build_trailers.elegir_voces` con la versión `PLANTILLA_VOZ`: solo quien habla de corrido —la prédica, los votos—,
+    la frase entera, nunca groserías ni la letra de una canción). Dónde va cada una, mirando la línea YA armada: 1) en
+    SINCRONÍA, si un plano enseña esa misma toma a velocidad normal mientras se dice (la voz empieza donde la imagen
+    llega a su primera palabra, o un poco antes del corte); 2) si no, al empezar el plano de ESE momento del día más
+    cercano en la hora, que no sea de su misma toma (se vería hablar sin sincronía). Ninguna en los primeros
+    VOZ_CLAVE_INI_S ni en los últimos VOZ_CLAVE_FIN_S, y VOZ_CLAVE_SEPARA_S de música sola entre dos. Las pone
+    `poner_voces` (pista VOZ, aislada y nivelada) y `bajar_musica` baja la canción sin escalón. Devuelve cuántas puso."""
+    if not info.get("automatico") or info.get("vertical", True) or info.get("solo") \
+            or float(info.get("dur") or 0.0) < VOZ_CLAVE_MIN_S:
+        return 0
+    if "PLANTILLA_VOZ" not in g or not g["voz_activa"](g["PLANTILLA_VOZ"]):
+        return 0
+    videos = [it for it in items if it.get("tipo") != "foto" and it.get("ruta")]
+    if not any("pasajes" in it for it in videos):         # lo que se entendió de cada toma (transcripción guardada)
+        import escenas_ia
+        escenas_ia.aplicar(items)
+    st = tl.GetStartFrame()
+    de_clip = {}
+    for it in videos:
+        c = por_ruta.get(os.path.normcase(it["ruta"]))
+        if c is not None:
+            try:
+                de_clip[c.GetUniqueId()] = (it, c)
+            except Exception:
+                pass
+    planos = []                                           # lo que de verdad quedó en la pista de las tomas
+    for x in tl.GetItemListInTrack("video", PISTA_V) or []:
+        try:
+            mpi = x.GetMediaPoolItem()
+            par = de_clip.get(mpi.GetUniqueId()) if mpi is not None else None
+        except Exception:
+            par = None
+        if par is None:
+            continue
+        it, c = par
+        try:
+            vf = float(g["fps_de"](c, it))
+            s0 = x.GetSourceStartFrame() / vf
+            a, d = int(x.GetStart() - st), int(x.GetDuration())
+        except Exception:
+            continue
+        s1 = vel = None
+        try:
+            s1 = x.GetSourceEndFrame() / vf
+            vel = (s1 - s0) / max(1e-6, d / float(fps))
+        except Exception:
+            pass
+        try:
+            mom = g["Planificador"].momento_en(it, s0)
+        except Exception:
+            mom = it.get("momento")
+        planos.append({"a": a, "d": d, "it": it, "s0": s0, "s1": s1, "vel": vel, "mom": mom})
+    if not planos:
+        return 0
+    planos.sort(key=lambda p: p["a"])
+    zonas = []
+    for m in ("IGLESIA", "FIESTA"):
+        suyos = [p for p in planos if p["mom"] == m]
+        if suyos:
+            zonas.append((m, min(p["a"] for p in suyos), max(p["a"] + p["d"] for p in suyos), []))
+    if not zonas:
+        return 0
+    voces = g["elegir_voces"](items, g["PLANTILLA_VOZ"], zonas, fps, ())
+    if not voces:
+        log("  plantilla: sin voces clave (en este evento nadie habla de corrido en la ceremonia ni en la fiesta).")
+        return 0
+    total = int(tl.GetEndFrame() - st)
+    desde, hasta = int(VOZ_CLAVE_INI_S * fps), total - int(VOZ_CLAVE_FIN_S * fps)
+    for v in voces:                                       # dónde querría ir cada una
+        largo = int(round((v["fin"] - v["ini"]) * fps))
+        ruta_v = v["item"].get("ruta")
+        opciones = []
+        for p in planos:                                  # 1) en sincronía con su imagen
+            if p["it"].get("ruta") == ruta_v and p["vel"] is not None and abs(p["vel"] - 1.0) <= 0.03 \
+                    and p["s0"] < v["fin"] - 0.5 and p["s1"] > v["ini"] + 0.5:
+                opciones.append((p["a"] + int(round((v["ini"] - p["s0"]) * fps)), True))
+        t_v = _instante(v["item"], v["ini"])
+
+        def lejos(p):
+            t_p = _instante(p["it"], p["s0"])
+            return abs(t_p - t_v) if t_p is not None and t_v is not None else 9e9
+        for p in sorted((p for p in planos if p["mom"] == v["zona"] and p["it"].get("ruta") != ruta_v), key=lejos):
+            opciones.append((p["a"], False))              # 2) al empezar un plano de ese momento, cerca en la hora
+        v["_opciones"], v["_largo"] = opciones, largo
+    def a_destiempo(v, pos, largo):
+        """(VISTO en la prueba en DaVinci con la boda 19-dic: la voz empezaba sobre otra toma y seguía sobre un plano de
+        SU toma que enseñaba otro segundo: se le vería hablar sin sincronía) ¿Algún plano de la toma de la voz, de los
+        que quedan bajo ella, enseña otro instante del que se oye (o va en lento)?"""
+        for p in planos:
+            if p["it"].get("ruta") != v["item"].get("ruta") or p["a"] >= pos + largo or p["a"] + p["d"] <= pos:
+                continue
+            if p["vel"] is None or abs(p["vel"] - 1.0) > 0.03:
+                return True
+            junto = max(pos, p["a"])                      # el primer cuadro en que se ven y se oyen a la vez
+            if abs((p["s0"] + (junto - p["a"]) / float(fps)) - (v["ini"] + (junto - pos) / float(fps))) > 0.1:
+                return True
+        return False
+
+    puestas, ocupado = [], []
+    for v in voces:
+        for pos, sincro in v.pop("_opciones"):
+            largo = v["_largo"]
+            sep = int(VOZ_CLAVE_SEPARA_S * fps)
+            if pos < desde or pos + largo > hasta or any(pos < b + sep and pos + largo > a - sep for a, b in ocupado) \
+                    or a_destiempo(v, pos, largo):
+                continue
+            v["pos"], v["sincro"] = pos, sincro
+            ocupado.append((pos, pos + largo))
+            puestas.append(v)
+            break
+        v.pop("_largo", None)
+    if not puestas:
+        log("  plantilla: sin voces clave (ninguna cabe sin pisar la intro, el final ni otra voz).")
+        return 0
+    tramos = g["poner_voces"](tl, mp, por_ruta, puestas, fps)
+    if not tramos:
+        log("  plantilla: las voces clave no se pudieron poner en la línea.")
+        return 0
+    bajadas = 0
+    try:
+        bajadas = g["bajar_musica"](tl, mp, tramos, fps)
+    except Exception as ex:
+        log("  plantilla: la música no se pudo bajar debajo de la voz (%s)" % ex)
+    for a, b, v in tramos:
+        log("  plantilla: voz clave a los %d s (%.1f s, %s%s): «%s»" % (
+            (a - st) / fps, (b - a) / float(fps), str(v.get("tipo") or "").lower(),
+            ", en sincronía con su imagen" if v.get("sincro") else "", " ".join(str(v.get("texto") or "").split())[:80]))
+    log("  plantilla: %d %s clave sobre la música (baja debajo en %d tramo%s)." % (
+        len(tramos), "voz" if len(tramos) == 1 else "voces", bajadas, "" if bajadas == 1 else "s"))
+    return len(tramos)
+
+
 def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", log=print, nombre_archivo=None,
           nombre_xv="", frase="", con_texto=True, con_destellos=True, con_fundidos=True, con_captions=False):
     """Arma la linea de la plantilla y deja su render en cola. Devuelve el nombre de la linea. con_captions (2-dic):
@@ -6866,6 +7008,11 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             log("  plantilla: %d planos con el color calcado de la referencia (sin base ni CDL)." % n_calc)
     except Exception as ex:
         log("  plantilla: color sin grupo (%s)" % ex)
+    # 5a2) (21-dic, mejora 2385) voces clave en las horizontales automáticas de ~3 min, con la línea ya armada
+    try:
+        voces_clave(tl, mp, por_ruta, analisis.get("items") or [], info, g, fps, log)
+    except Exception as ex:
+        log("  plantilla: sin voces clave (%s)" % ex)
     # 5b) (mejoras 2025 y 2027, 16-dic, la persona: «más ordenado… una estructura de video más profesional») las pistas
     # sin nombre por lo que llevan (TOMAS, MUSICA DE LA PLANTILLA…) y la toma en vivo enlazada con su sonido
     try:

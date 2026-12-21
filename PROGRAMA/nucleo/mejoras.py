@@ -912,6 +912,20 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2387, "El video de 15 y el de 30 min duran lo que dicen", True,
+          "(21-dic, la persona: «respeta las plantillas y sus tiempos: si dice 30 minutos son 30 minutos»; el de 15 "
+          "min de la boda 19-dic salió de 13:47) ya no se acortan cuando el material no alcanza: se llenan con fotos "
+          "del momento y, si tampoco alcanza, con otra parte de las tomas. Apagada, como antes: más cortos, sin relleno")
+registrar(2386, "Los momentos del día salen de lo que la IA vio, no de las fotos sin mirar", True,
+          "(21-dic, visto en la boda 19-dic, sin preparativos: 486 fotos sin mirar le ganaban a los 50 videos que la "
+          "IA vio y la ceremonia quedó «maquillaje») cuando hay más archivos sin mirar que mirados, el paso de un "
+          "momento al siguiente lo marcan los vistos y lo demás toma el momento del visto más cercano en la hora. "
+          "Apagada, como antes: todos votan")
+registrar(2385, "Voces clave en las horizontales automáticas de 3 min", True,
+          "(21-dic, la persona: «quiero que el video, la plantilla de 3 minutos, también tenga sonido»; eligió voces "
+          "clave en Horizontal 1 y 2) hasta dos frases de voz original (quien habla de corrido: la prédica, los "
+          "votos) suenan sobre la música, que baja debajo; en sincronía si se ve a quien habla. Se apaga también con "
+          "la voz del de 3 min en Ajustes. Apagada, solo música")
 registrar(2384, "El plano final es el momento más bonito", True,
           "(20-dic, la persona: «sí, aplica para cualquier material, para el momento más bonito»; el 1 min de la boda "
           "27-nov cerraba en la mesa con alguien hablando) el cierre premia lo que la IA vio en esos cuadros (beso, "
