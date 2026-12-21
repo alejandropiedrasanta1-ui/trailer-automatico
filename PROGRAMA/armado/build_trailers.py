@@ -488,6 +488,10 @@ RELLENO_FOTOS = ("15min", "30min", "pelicula")   # (la película: momentos en vi
 # camara: la camara fija de la ceremonia, la misma mesa) tambien como mucho MAX_USOS_ESCENA. Si asi no alcanza: dron,
 # fotos del momento, fotos de todo el evento y solo al final se repite (avisando).
 MAX_USOS_TOMA = 2
+# (21-dic, mejora 2388) antes de rellenar con fotos, una toma larga da más partes: una por cada OTRA_PARTE_CADA_S
+OTRA_PARTE_CADA_S = 45.0      # segundos de toma por cada parte de más
+OTRA_PARTE_TOPE = 6           # y nunca más de estas partes de más por toma
+OTRA_PARTE_LEJOS_S = 8.0      # la parte nueva, a esta distancia o más de lo ya visto de su toma
 MAX_USOS_ESCENA = 2
 # (6-dic) Lo que puede llevar un plano para fundirse con el siguiente de la MISMA toma (Planificador._fundir_seguidas):
 # los momentos en vivo, con su voz, los bloques de fotos y los ya marcados para otra cosa no se tocan
@@ -2965,6 +2969,12 @@ class Planificador:
                 if p["tipo"] != "foto" and sum(q["dur_f"] for q in piezas if q["tipo"] == "foto") + p["dur_f"] > \
                         parte_f * total_f:
                     orden_f = (False,)           # (1.9.34) ya hay fotos de sobra: se queda el video
+                # (21-dic, mejora 2388; REGLA de la persona: «solo rellenas con fotos si es necesario para llegar a los
+                # tiempos»; MEDIDO en el de 15 min de la boda 19-dic: 30 de sus 46 fotos —2:36— entraban AQUÍ, en vez de
+                # un plano de video que se parecía al de al lado, con 53 min grabados) en 15/30 un video que solo se
+                # PARECE al vecino se cambia por otra toma o se queda: la foto, solo si ese sujeto ya pasó su tope
+                if self.es_largo() and p["tipo"] != "foto" and len(iguales) < tope and _mejora(2388):
+                    orden_f = (False,)
                 # (6-dic, VISTO en la hoja de 1 min: el plano cambiado «por otro que se ve distinto» era otra parte de la
                 # toma de al lado = dos planos seguidos de la misma toma) ni la de antes ni la de después
                 lado = {(q.get("item") or {}).get("ruta") for q in piezas[max(0, k - 1):k + 2] if q is not p}
@@ -4580,7 +4590,11 @@ class Planificador:
                     p.update({"en_vivo": True, "sincro": True, "show": True, "coreografia": len(g_c),
                               "clave_vivo": hay[0] if hay else ("sorpresa" if "sorpresa" in str(
                                   ((w.get("ia") or {}).get("detalle") or {}).get("clave")) else "baile")})
-                    parches = self._parches_vivo(w, a, lf_w)
+                    # (21-dic, mejora 2389; REGLA de la persona: «si es un vals, una coreografía o un baile no metas cortes
+                    # ni fotos encima: se mira fatal; tienen que verse tal y como son»; MEDIDO en el plan de 15 min de la
+                    # boda 19-dic: el primer baile con 3 parches y otro baile de 140 s con 14) un baile va LIMPIO: ni
+                    # siquiera lo malo se tapa
+                    parches = [] if _mejora(2389) else self._parches_vivo(w, a, lf_w)
                     if parches:
                         p["cortes_vivo"] = sorted(parches, key=lambda c: c[0])
                         p["parches_vivo"] = len(parches)
@@ -4626,7 +4640,8 @@ class Planificador:
             # show de baile (lo que vio la IA o la musica manda sobre la voz): limpio; si no (un discurso, un
             # brindis): un par de tomas o fotos de ese momento encima, su voz sigue
             p["show"] = self._es_show(v, x, lf / float(fps))
-            parches = self._parches_vivo(v, x, lf)          # (2-dic) lo malo, tapado (también en un show)
+            # (2-dic) lo malo, tapado; (21-dic, mejora 2389) en un show de baile NO: se ve tal como es
+            parches = [] if (p["show"] and _mejora(2389)) else self._parches_vivo(v, x, lf)
             # (2-dic, la persona: «en el video largo los videos de votos se cortan, pasa en cualquier armado»; VISTO en
             # el de 30 min de la boda 14-nov: a mitad de «Prometo buscar a Dios contigo…» entraba 4,5 s otra toma de
             # apoyo) los VOTOS (o el «sí, acepto») van limpios como un baile: sin tomas de apoyo encima
@@ -5001,6 +5016,21 @@ class Planificador:
         if sobran and largo_v and lo >= LARGO_DESDE_S:
             # (1.9.34) en 15/30, antes que fotos, los planos de video duran mucho mas (hasta ALARGAR_LARGO_S)
             sobran = self._alargar(piezas, sobran, filtro, max(hi * LARGO_X, ALARGAR_LARGO_S), (lo + hi) / 2.0)
+        if sobran and largo_v and _mejora(2388):
+            # (21-dic, mejora 2388; REGLA de la persona: «solo rellenas con fotos si es necesario para llegar a los
+            # tiempos»; MEDIDO en el de 15 min de la boda 19-dic: 3:15 de fotos con 53 min grabados y solo 11:12
+            # distintos en el video —de una toma de 8 min se veían 9 s—) ANTES que cualquier foto, otra parte que aún
+            # no salió de una toma con gente de ese momento (lejos de lo ya visto de ella y sin llenar su escena)
+            falta_v = []
+            for d in sobran:
+                p = self._otra_parte([v for v in vz if self.cabe_escena(v, d)], d, filtro, deco_max=MAX_USOS_TOMA,
+                                     antes_de_fotos=True)
+                if p:
+                    self.cabe_escena(p["item"], p["dur_f"], sumar=True)
+                    piezas.append(p)
+                else:
+                    falta_v.append(d)
+            sobran = falta_v
         aparte = []
         if sobran:
             # (1.9.34) y las fotos, solo de acento: como mucho FOTOS_PARTE_LARGO del capitulo (lo que pase, otra parte
@@ -5613,7 +5643,7 @@ class Planificador:
             libres = [x for x in restar(libres, [(s - SEPARACION, s + l + SEPARACION)]) if x[1] - x[0] >= l * 0.5]
         return res, falta
 
-    def _otra_parte(self, vids, lf, momentos=None, deco_max=None):
+    def _otra_parte(self, vids, lf, momentos=None, deco_max=None, antes_de_fotos=False):
         """(1.9.34) En 15/30, en vez de otra foto: la mejor parte que AUN NO salio de una toma de ese momento, aunque
         la toma ya haya dado sus planos (es otra parte: no se ve dos veces lo mismo). None si no queda. (7-dic) Con
         deco_max: un plano sin gente (decoración) solo de una toma que aún no da deco_max planos."""
@@ -5626,10 +5656,17 @@ class Planificador:
             # (2-dic, VISTO en el de 30 min de la boda 14-nov: con el criterio flojo de los momentos en vivo entraron 10
             # partes seguidas de la misma toma caminando al piso) con el criterio ESTRICTO de cualquier plano (vista:
             # desenfocado, movido, al piso...), con puntaje de plano bueno y como mucho OTRA_PARTE_MAX por toma
-            if otras.get(v["ruta"], 0) >= OTRA_PARTE_MAX:
+            tope_o, ya_v = OTRA_PARTE_MAX, self.usados.get(v["ruta"], [])
+            if antes_de_fotos:
+                # (mejora 2388) una toma LARGA da una parte más por cada OTRA_PARTE_CADA_S de video (hasta
+                # OTRA_PARTE_TOPE), y la parte nueva queda a OTRA_PARTE_LEJOS_S o más de lo ya visto de ella: se ve
+                # otro rato del mismo momento, no lo mismo otra vez
+                tope_o = min(OTRA_PARTE_TOPE, OTRA_PARTE_MAX + int(float(v.get("dur") or 0.0) // OTRA_PARTE_CADA_S))
+                ya_v = [(q0 - OTRA_PARTE_LEJOS_S, q1 + OTRA_PARTE_LEJOS_S) for q0, q1 in ya_v]
+            if otras.get(v["ruta"], 0) >= tope_o:
                 continue
             deco_llena = deco_max is not None and self.usos.get(v["ruta"], 0) >= deco_max
-            for a, b in restar(self.utiles(v, momentos, True), self.usados.get(v["ruta"], [])):
+            for a, b in restar(self.utiles(v, momentos, True), ya_v):
                 x = a
                 while x + l <= b + 1e-6:
                     sc = self.puntaje(v, x, l)

@@ -912,6 +912,15 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2389, "Vals, bailes y coreografías sin nada encima", True,
+          "(21-dic, la persona: «si es un vals, una coreografía o un baile no metas cortes ni fotos encima: tienen "
+          "que verse tal y como son») un baile en vivo va limpio de principio a fin: ni tomas de apoyo, ni fotos, ni "
+          "parches sobre lo que se ve mal. Sobre votos, sermones y palabras sigue habiendo tomas de apoyo. Apagada, "
+          "como antes: lo malo del baile se tapaba")
+registrar(2388, "Fotos solo si hacen falta: antes, otra parte de las tomas", True,
+          "(21-dic, la persona: «solo rellenas con fotos si es necesario para llegar a los tiempos»; el de 15 min de "
+          "la boda 19-dic llevaba 3:15 de fotos con 53 min grabados) en 15 y 30 min, antes de poner una foto entra "
+          "otra parte que aún no salió de una toma larga con gente de ese momento. Apagada, primero las fotos")
 registrar(2387, "El video de 15 y el de 30 min duran lo que dicen", True,
           "(21-dic, la persona: «respeta las plantillas y sus tiempos: si dice 30 minutos son 30 minutos»; el de 15 "
           "min de la boda 19-dic salió de 13:47) ya no se acortan cuando el material no alcanza: se llenan con fotos "
