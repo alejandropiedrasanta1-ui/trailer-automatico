@@ -6129,6 +6129,7 @@ PELICULA_ACORTAR_MIN_S = 8.0  # (mejora 2001) la película se queda donde no rep
 # último recurso de Planificador.zona— y 7 s de «video repetido» contados) la película se acorta hasta que NINGÚN
 # plano repite (cualquier plano repetido, aunque sea 1 s), con más vueltas, sin bajar de PELICULA_MIN_S
 PELICULA_VUELTAS = 8
+PELICULA_VIVO_HOLGURA = 1.25  # (mejora 2512) un capítulo de la película no baja de sus momentos en vivo × esto
 # (mejora 2001, «la fiesta más rápida que la ceremonia»; MEDIDO: plano mediano 7,6 s contra 7,0 s) los planos de la
 # fiesta de la película, más cortos (los momentos en vivo con voz y el baile completo se quedan como están)
 PELICULA_FIESTA_RITMO = 0.7
@@ -6239,6 +6240,14 @@ def acortar_largos(planes, fps, vuelta=0):
                 continue
             fotos = sum(p["dur_f"] for p in piezas if p.get("tipo") == "foto" and not p.get("final") and not p.get("heroe"))
             sobra = max(0, fotos - int(LARGO_FOTOS_OK * (z1 - z0))) + repite.get(nombre, 0)
+            if peli and _mejora(2512):
+                # (21-dic, mejora 2512; VISTO en seco con la boda 19-dic: la IGLESIA de la película bajaba vuelta a
+                # vuelta de 447 a 95 s por su video repetido y a los 114 s la ceremonia en vivo de la 023 —45 s con su
+                # voz— dejaba su sitio a una toma de apoyo; REGLA de la persona: «las palabras, los votos, bendiciones y
+                # sermones: es lo más importante») un capítulo no baja de lo que duran sus momentos en vivo más
+                # PELICULA_VIVO_HOLGURA: antes que perderlos, un poco de video que repite
+                vivo_f = sum(p["dur_f"] for p in piezas if p.get("en_vivo"))
+                sobra = min(sobra, max(0, (z1 - z0) - int(vivo_f * PELICULA_VIVO_HOLGURA)))
             de_mas += sobra
             quita[nombre] = sobra
             partes.append("%s %s de fotos%s en %s" % (
