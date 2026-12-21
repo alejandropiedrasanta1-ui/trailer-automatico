@@ -3583,7 +3583,11 @@
    "tramos_ritmo",
    "automaticas.PULSO_MIN",
    "musica_propia.avisar_derechos",
-   "musica_propia.con_derechos"
+   "musica_propia.con_derechos",
+   "musica_propia.cristiana",
+   "musica_propia.estilo_cristiano",
+   "musica_propia.canciones_cristianas",
+   "automaticas._cristiana"
   ],
   "notas": [
    "(17-nov, la persona: «la musica no es acorde, hay cortes feos, crea musica para reutilizarla») Las plantillas XV traen canciones de boda (Perfect wedding version, Un pacto con Dios), covers de saxo y un MIX de DJ de 1 hora (sus cambios internos = cortes feos); todas con dueño.",
@@ -3846,7 +3850,12 @@
    "analizar_material._a_la_boveda",
    "analizar_material._carpeta_de",
    "metadatos._carpetas",
-   "analisis/boveda.py: poner_al_dia, guardar_estructura, estructuras, _prefijo; armado/armar_ref.py: estructura_a_la_boveda; nucleo/motor.py: boveda_tras_armar, estructuras_del_resto"
+   "boveda.poner_al_dia",
+   "boveda.guardar_estructura",
+   "boveda.estructuras",
+   "armar_ref.estructura_a_la_boveda",
+   "motor.boveda_tras_armar",
+   "motor.estructuras_del_resto"
   ],
   "notas": [
    "(26-nov) METADATOS COMPROBADOS en una copia de la boda del 14-nov con el analisis de Gemma: «Metadatos escritos dentro de 865 fotos y videos». Con ffprobe en un video: title (la escena), comment (ANALIZADO · CONTENIDO · PLANTILLAS...), description (el momento) y keywords; el video se lee entero (295 de 295 cuadros). En una foto (metadatos.leer): titulo, comentario con IMAGEN / PERSONAS / TECNICO, etiquetas y estrellas. En DaVinci: «Metadatos en DaVinci: 415 clips». OJO: escribirlos cambia el tamaño -> la clave; ver rutas.olvidar_guardado (tema tiempos).",
