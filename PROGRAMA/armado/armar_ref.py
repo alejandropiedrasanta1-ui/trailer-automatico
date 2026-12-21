@@ -4517,6 +4517,9 @@ def _medir_temblor(elegidas, info, log):
     except Exception as ex:
         log("  plantilla: sin estabilizador (%s)" % ex)
         return None, [None] * len(elegidas)
+    if est.apagado():                            # (mejora 2503) ninguna toma se estabiliza: ni zoom ni gelatina
+        log("  plantilla: sin estabilizar las tomas (como se grabaron).")
+        return None, [None] * len(elegidas)
     from concurrent.futures import ThreadPoolExecutor
 
     def medir(par):

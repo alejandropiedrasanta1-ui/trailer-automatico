@@ -10434,6 +10434,9 @@ def estabilizar(puestos, fps=24, limite_s=None):
     except Exception as ex:
         aviso("No se pudo cargar el estabilizador (%s)" % ex)
         return 0
+    if est.apagado():                            # (mejora 2503) ninguna toma se estabiliza: ni zoom ni gelatina
+        print("Sin estabilizar las tomas (mejora 2503): van como se grabaron.", flush=True)
+        return 0
     # (2-dic, VISTO 3 veces en la línea de 30 min: DaVinci «sin responder» en este paso hasta que el vigía lo cerraba;
     # esa línea lleva momentos en vivo ENTEROS de hasta 7 min y el Transform lleva un keyframe por cuadro: ~11.000 por
     # curva en un plano así, y Fusion se ahogaba. La de 3 min, 11 planos cortos en 5 s) solo planos de hasta

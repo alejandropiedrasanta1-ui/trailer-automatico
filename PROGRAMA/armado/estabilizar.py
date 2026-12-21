@@ -56,6 +56,19 @@ GIRO_MAX = 3.0                # grados de giro que se corrigen como mucho
 GEL_AVISO = 0.25              # px/cuadro de la imagen chica (~1,25 px en la línea HD): desde aquí la gelatina se nota
 
 
+def apagado():
+    """(21-dic, mejora 2503; la persona: «en ninguna plantilla estabilices las tomas, ya que haces cosas raras como zoom
+    extremo o efecto gelatina») True = ninguna toma se estabiliza (ni se mide para eso): ni en las plantillas
+    (armar_ref) ni en los videos del programa (build_trailers.estabilizar). TRAILER_ESTABILIZAR=1 lo vuelve a poner."""
+    if os.environ.get("TRAILER_ESTABILIZAR", "").strip() == "1":
+        return False
+    try:
+        import mejoras
+        return mejoras.activa(2503)
+    except Exception:
+        return True
+
+
 def _con_gelatina():
     try:
         import mejoras

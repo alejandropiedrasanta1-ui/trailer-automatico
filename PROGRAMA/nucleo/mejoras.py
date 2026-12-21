@@ -912,6 +912,10 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2503, "Ninguna toma se estabiliza", True,
+          "(21-dic, la persona: «en ninguna plantilla estabilices las tomas, ya que haces cosas raras como zoom extremo o "
+          "efecto gelatina») ni las plantillas ni los videos del programa ponen el estabilizador propio: cada toma va "
+          "como se grabó (siguen prefiriéndose las tomas firmes). Apagada, se estabilizan los planos que tiemblan")
 registrar(2502, "Música cristiana en las plantillas horizontales, con su mismo armado", True,
           "(21-dic, la persona: «sonará en todas las plantillas horizontales manteniendo el armado, solo se reemplaza "
           "la música») con «Música cristiana» encendida, una plantilla horizontal de referencia se arma con sus mismos "
