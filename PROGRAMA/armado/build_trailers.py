@@ -8272,7 +8272,7 @@ def _toma_final(piezas, z0, final_f, z1, plan):
     # (5-dic) lo que ya sale antes del final en este tramo: primero una toma que no salga; si no hay, otra parte de una
     # ya usada pero SIN pisar sus segundos ya vistos (VISTO en la boda 21-nov: la final volvía a pasar 3,4-9,9 s de la
     # toma 020 justo después de tres planos de esos mismos segundos); solo al final, como antes
-    evitar, pos = {}, z0
+    evitar, pos, previa = {}, z0, None
     for p in piezas:
         if pos >= final_f:
             break
@@ -8280,16 +8280,24 @@ def _toma_final(piezas, z0, final_f, z1, plan):
         if p.get("tipo") != "foto" and it.get("ruta"):
             ini = float(p.get("ini") or 0.0)
             evitar.setdefault(it["ruta"], []).append((ini, ini + p["dur_f"] / float(plan.fps) * float(p.get("vel") or 1.0)))
+        previa = it.get("ruta") if p.get("tipo") != "foto" else None
         pos += p["dur_f"]
     ya = set(evitar)
+    # (21-dic, VISTO con la prueba en seco al compilar la 1.9.133, boda 19-dic: el 1 min cerraba con la 033 —el primer
+    # baile, lo más bonito— justo después de un plano de la MISMA 033: dos cortes seguidos a la misma toma) otra parte de
+    # una toma ya usada vale, pero nunca la del plano de justo antes; solo el último recurso la admite
+    no_previa = {previa} if previa else set()
 
     def cadena(**fl):
         # otra parte (libre) de una toma ya usada también vale: lo que importa es que sea baile y entera
         fl["cierre"] = True                      # (mejora 2384) es la que cierra el video: el momento más bonito
-        return _tramo_de(plan, "loca", necesita, ya, **fl) or _tramo_de(plan, "loca", necesita, set(), evitar=evitar, **fl) \
-            or _tramo_de(plan, "loca", necesita, set(), sin_tope=True, evitar=evitar, **fl) \
-            or _tramo_de(plan, "loca", necesita, set(), **fl) or _tramo_de(plan, "loca", necesita, set(), sin_tope=True, **fl) \
-            or _tramo_de(plan, "cualquiera", necesita, set(), sin_tope=True, evitar=evitar, **fl) \
+        return _tramo_de(plan, "loca", necesita, ya, **fl) or _tramo_de(plan, "loca", necesita, no_previa, evitar=evitar, **fl) \
+            or _tramo_de(plan, "loca", necesita, no_previa, sin_tope=True, evitar=evitar, **fl) \
+            or _tramo_de(plan, "loca", necesita, no_previa, **fl) \
+            or _tramo_de(plan, "loca", necesita, no_previa, sin_tope=True, **fl) \
+            or _tramo_de(plan, "cualquiera", necesita, no_previa, sin_tope=True, evitar=evitar, **fl) \
+            or _tramo_de(plan, "cualquiera", necesita, no_previa, sin_tope=True, **fl) \
+            or _tramo_de(plan, "loca", necesita, set(), sin_tope=True, **fl) \
             or _tramo_de(plan, "cualquiera", necesita, set(), sin_tope=True, **fl) \
             or _tramo_de(plan, "cualquiera", necesita, set(), minimo=0.0, sin_tope=True, **fl)
     q = None
@@ -14666,11 +14674,15 @@ def main():
                     # en esta versión; si no hay, como antes
                     con_sitio = _hacer_sitio(piezas, sum(p["dur_f"] for p in piezas) - (c0 - z0),   # (6-dic)
                                              plan.se_ven_iguales)
-                    vistos, recientes, pos_v = {}, {}, z0
+                    vistos, recientes, pos_v, previa_v = {}, {}, z0, None
                     for p in con_sitio:
                         if pos_v >= c0:
                             break
                         it_v = p.get("item") or {}
+                        # el plano que de verdad queda justo antes del final: el que cruza c0 se queda si le quedan 0,8 s
+                        # o más; si no, se lo come el de antes (como al armar «quedan» abajo)
+                        if not (pos_v + p["dur_f"] > c0 and c0 - pos_v < int(0.8 * fps) and previa_v is not None):
+                            previa_v = it_v.get("ruta") if p.get("tipo") != "foto" else ""
                         if p.get("tipo") != "foto" and it_v.get("ruta"):
                             a_v = float(p.get("ini") or 0.0)
                             tramo_v = (a_v, a_v + p["dur_f"] / float(fps) * float(p.get("vel") or 1.0))
@@ -14685,6 +14697,13 @@ def main():
                     # (mejora 2310) primero, con caras, un tramo sin golpes (va en lento: VISTO el vals 085 de la boda
                     # 14-nov con temblor 6 cerrando el 1 min; sin caras cerraba el 3 min en una mesa decorada); si no
                     # hay ninguno, como antes
+                    # (21-dic, VISTO con la prueba en seco al compilar la 1.9.133, boda 19-dic: el 1 min cerraba en lento
+                    # con la 033 —el primer baile— justo después de un plano de la MISMA 033: dos cortes seguidos a la
+                    # misma toma) la toma del plano de justo antes queda fuera entera, salvo en el último recurso
+                    if previa_v:
+                        vistos = dict(vistos, **{previa_v: [(-1.0, 1e9)]})
+                        recientes = dict(recientes, **{previa_v: [(-1.0, 1e9)]})
+
                     def _cadena_final(firme=False):
                         fm = {"firme": True} if firme else {}
                         h_ = (plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=vistos, con_caras=True, **fm) or
