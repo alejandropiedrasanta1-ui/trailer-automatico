@@ -13,6 +13,20 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import motor  # noqa: E402
 
 RENDER_TRABADO_S = float(os.environ.get("TRAILER_RENDER_TRABADO_S", 20))   # (2-dic) vigilante: ver correr()
+# (21-dic, mejora 2517; VISTO en la prueba de todas las plantillas: DaVinci 21 deja los trabajos «Ready for background
+# render» y los hace OTRO proceso —Resolve.exe -bgr— que tarda en tomar cada uno; el vigilante veía el % quieto y al
+# DaVinci de la ventana sin procesador, cortaba a los 20 s y daba por fallados 8 de 9) con trabajos en esa cola y
+# ninguno «Rendering», el vigilante espera esto antes de cortar (el tope largo, RENDER_QUIETO_S, sigue igual)
+RENDER_COLA_FONDO_S = 180.0
+
+
+def _mejora(n):
+    """El interruptor de una mejora (nucleo/mejoras.py); si no se puede leer, encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
 RENDER_MIRAR_S = 1.0          # (2-dic) era 5 s: cada video terminado pasa a masterizarse hasta 4 s antes
 # (7-dic, la persona: «al terminar un proyecto solo los videos terminados dame») en VIDEO TERMINADO solo los videos: sin
 # «- CAPITULOS YOUTUBE.txt» ni «- PORTADA.jpg» al lado (los .drp para editar van por dentro: rutas.plantillas_evento)
@@ -877,10 +891,15 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                     log("Render detenido: lo pidió la persona.")
                     raise motor.rutas.Detenido()
                 estado, total, crece = [], 0.0, False
+                en_fondo, corriendo = False, False   # (mejora 2517) trabajos en la cola de render en segundo plano
                 for j in jobs:
                     s = ver(lambda: p.GetRenderJobStatus(j["JobId"])) or {}
                     if s.get("JobStatus"):
                         estados[j["TimelineName"]] = s.get("JobStatus")
+                    st_j = str(s.get("JobStatus") or "")
+                    corriendo = corriendo or st_j == "Rendering"
+                    en_fondo = en_fondo or ("background" in st_j.lower() and "cancel" not in st_j.lower()
+                                            and "fail" not in st_j.lower() and "complete" not in st_j.lower())
                     pct = float(s.get("CompletionPercentage", 0) or 0)
                     total += pct if s.get("JobStatus") != "Complete" else 100.0
                     estado.append("%s %s %d%%" % (motor.rutas.etiqueta_de(j["TimelineName"]), s.get("JobStatus", "?"), pct))
@@ -903,11 +922,14 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                     ultimo = linea
                 if progreso:
                     progreso(int(total / len(jobs)), "Renderizando")
+                # (mejora 2517) esperando a que el render en segundo plano tome el siguiente: más plazo
+                trabado_s = (RENDER_COLA_FONDO_S if en_fondo and not corriendo and _mejora(2517)
+                             else RENDER_TRABADO_S)
                 if total > visto + 0.01 or crece:
                     visto, t_visto = max(visto, total), time.time()
                 elif time.time() - t_visto > RENDER_QUIETO_S or (
-                        mir is not None and time.time() - t_visto > RENDER_TRABADO_S
-                        and mir.quieto() >= RENDER_TRABADO_S):
+                        mir is not None and time.time() - t_visto > trabado_s
+                        and mir.quieto() >= trabado_s):
                     q = time.time() - t_visto
                     log("El render lleva %.0f s sin avanzar: lo detengo y lo intento otra vez." % q)
                     if vigilante is not None:

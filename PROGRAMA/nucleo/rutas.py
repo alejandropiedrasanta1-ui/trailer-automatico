@@ -552,6 +552,11 @@ def etiqueta_de(nombre_linea):
     m = re.match(r"VIDEO FINAL (VERTICAL |HORIZONTAL )?(\d+) MIN$", e, re.I)
     if m:
         return ("VERTICAL " if (m.group(1) or "").upper().startswith("V") else "") + "%smin" % m.group(2)
+    # (21-dic, VISTO en la prueba de todas las plantillas: la línea «… - VIDEO FINAL HORIZONTAL PELICULA» daba su nombre
+    # entero —su .drt salió «VIDEO FINAL HORIZONTAL VIDEO FINAL HORIZONTAL PELICULA» y no casaba con la versión
+    # «pelicula» de la ventana—) la película es «pelicula», como su versión
+    if re.match(r"VIDEO FINAL (HORIZONTAL )?PEL[IÍ]CULA$", e, re.I):
+        return "pelicula"
     return e
 
 

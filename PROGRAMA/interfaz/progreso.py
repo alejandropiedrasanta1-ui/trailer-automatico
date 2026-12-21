@@ -31,6 +31,8 @@ _PISTA = re.compile(r"^\s*(personas|IA revisión|IA detalle|IA fin|IA lenta|IA|o
 _LISTA = re.compile(r"^(.*?) lista: \d+ (?:clips|planos)")                         # «... 1 MIN lista: 58 clips»
 _RENDER = re.compile(r"^\s*(?:\d+ s\s+)?(.+?) (\w+) (\d+)%\s*$")                   # «  95 s  1min Rendering 45%»
 _ESTADOS_RENDER = ("Rendering", "Complete", "Ready", "Queued", "Failed", "Cancelled")
+_FONDO_LISTO = re.compile(r" Ready for background render( \d+%)\s*$", re.I)       # DaVinci 21: en la cola de fondo
+_FONDO_ESTADO = re.compile(r" Background Render (\w+)( \d+%)\s*$", re.I)        # «… Background Render Cancelled 0%»
 _FIN_JOB = re.compile(r"^(.+?): (Complete|Failed|Cancelled)\s")                    # «… 3 MIN: Complete  C:\…»
 _VIDEO = re.compile(r"\.(mp4|mov|mxf|m4v|avi|mts|m2ts|mkv|insv|lrv|3gp|webm)\b", re.I)
 # «IA y oído»: tres pistas a la vez; lo que pesa cada una (medido 23-nov, boda de 654 archivos: 265 / 850 / 713 s)
@@ -481,6 +483,10 @@ class Progreso:
         # la cola de render de DaVinci: «  95 s  1min Rendering 45% | 3min Ready 0%» (cada parte, su version)
         partes = []
         for x in m.split(" | "):
+            # (21-dic, VISTO en la prueba de todas las plantillas: DaVinci 21 da «Ready for background render» y
+            # «Background Render Cancelled»: salía un video fantasma «… Background Render» que contaba como ya salido)
+            x = _FONDO_LISTO.sub(r" Ready\1", x)
+            x = _FONDO_ESTADO.sub(r" \1\2", x)
             r = _RENDER.match(x)
             if r and r.group(2) in _ESTADOS_RENDER:
                 partes.append(r.groups())
@@ -488,9 +494,11 @@ class Progreso:
             for etq, est, pct in partes:
                 if etq not in self.orden_render:
                     self.orden_render.append(etq)
-                if est in ("Complete", "Failed", "Cancelled"):
+                if est == "Complete":
                     self._salio(etq, t)
                     continue
+                # (21-dic) «Failed»/«Cancelled» en la cola no es que salió: el render lo reintenta (el final de cada
+                # uno, bien o mal, lo dice «…: Complete|Failed» —_FIN_JOB— y el fin del trabajo)
                 v = int(pct) / 100.0 if est == "Rendering" else 0.0
                 self.partes[etq] = max(self.partes.get(etq, 0.0), v)
             self._poner_render()

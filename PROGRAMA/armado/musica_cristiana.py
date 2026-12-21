@@ -41,6 +41,7 @@ AJUSTE_MAX = 0.08               # la canción se acelera o frena hasta esto para
 BUSCA_COMPASES = 4              # el arranque se busca en estos compases desde su primer golpe fuerte
 GOLPE_TOL_S = 0.045              # un corte «cae en el golpe» a esto o menos (poco más de un cuadro a 30)
 GANANCIA = (-10.0, 10.0)
+SIEMPRE_SU_MUSICA = ("TRAILER PLANTILLA 5",)     # (mejora 2516) Horizontal 2: nunca otra música que la suya
 
 
 def _mejora(n):
@@ -63,6 +64,10 @@ def aplica(info):
         return False
     if not info.get("automatico"):
         return True
+    # (21-dic, mejora 2516; la persona: «LA PLANTILLA HORIZONTAL 2 es la música que tiene, no debe tener otra») Horizontal 2
+    # (TRAILER PLANTILLA 5) suena SIEMPRE con su canción, también con la música cristiana encendida
+    if _mejora(2516) and str(info.get("nombre") or "").upper() in SIEMPRE_SU_MUSICA:
+        return False
     try:                                         # las horizontales automáticas (Horizontal 1 y 2): mismo armado
         import automaticas
         return str(info.get("nombre") or "").upper() in automaticas.HORIZONTALES

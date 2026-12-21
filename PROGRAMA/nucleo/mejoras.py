@@ -912,6 +912,14 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2517, "Render en segundo plano: esperar a que DaVinci tome el siguiente", True,
+          "(21-dic, VISTO en la prueba de todas las plantillas: con los trabajos «Ready for background render» el "
+          "vigilante cortaba el render a los 20 s y daba por fallados 8 de 9) mientras haya trabajos en la cola de "
+          "render en segundo plano y ninguno renderizando, el vigilante espera 3 min antes de cortar. Apagada, 20 s")
+registrar(2516, "Horizontal 2 siempre con su música", True,
+          "(21-dic, la persona: «LA PLANTILLA HORIZONTAL 2 es la música que tiene, no debe tener otra») con la música "
+          "cristiana encendida, Horizontal 2 (TRAILER PLANTILLA 5) sigue con su canción; las demás horizontales sí "
+          "cambian. Apagada, también Horizontal 2 sonaba con la cristiana")
 registrar(2515, "En la fiesta al ritmo, la toma vuelve 2 s más adelante", True,
           "(21-dic, VISTO en seco en la película de la boda 19-dic: la misma toma volvía 0,5 s después y se veía casi "
           "igual) cuando el baile alterna entre tomas como multicámara, la que vuelve sigue al menos 2 s más adelante. "
