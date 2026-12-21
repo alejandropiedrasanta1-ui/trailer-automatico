@@ -183,6 +183,14 @@ FINAL_ANTES_S = 1.5           # s antes del marcador CIERRE en que entra el plan
 FINAL_VEL = 0.5               # velocidad del plano final (Speed Warp de Resolve inventa los cuadros que faltan)
 FINAL_NOVIOS_S = 5.0          # (1.8.7) en los largos, los novios en camara lenta antes de la foto final (sin aerea)
 FINAL_NOVIOS_MAX = 8.0        # y como mucho esto (si el ultimo plano era largo, conserva su parte)
+# (20-dic, mejora 2384) lo que hace BONITO un cierre, por lo que la IA grande vio en esos cuadros (vision_ia.MOMENTOS_CLAVE)
+# o dijo de la toma entera (vision_ia.DETALLE_CLAVES, de cualquier tipo de evento): 0-1; lo que no está, 0
+FINAL_BONITO = {"beso": 1.0, "primer_baile": 1.0, "vals": 1.0, "bengalas": 0.9, "baile_sorpresa": 0.9, "baile": 0.8,
+                "abrazo": 0.8, "lagrimas": 0.8, "coronacion": 0.8, "ultima_muneca": 0.7, "birrete": 0.7, "risas": 0.6,
+                "diploma": 0.6, "agua": 0.6, "brindis": 0.5, "ramo": 0.5, "velas": 0.5, "pinata": 0.5, "bendicion": 0.5,
+                "anillos": 0.5, "sonrisa": 0.4, "pastel": 0.4, "entrada": 0.4, "zapatilla": 0.4, "votos": 0.3,
+                "salida": 0.3}
+FINAL_BONITO_PESO = 0.6        # un beso o el primer baile en el tramo vale × 1,6
 HEROE_SIN_CARAS = 0.25        # (6-dic) lo que vale para el plano final un tramo donde la IA de las tomas no vio ni una cara
 POSADO_EMO = 0.5              # (7-dic, boda 27-nov) la emoción de una toma de gente POSANDO (sonríen a la cámara: no es
                               # un momento) y lo que vale para el plano final
@@ -3612,6 +3620,33 @@ class Planificador:
         return {"tipo": "foto", "item": f, "dur_f": dur_f, "orden": _hora(f), "momento": f.get("momento"),
                 "relleno": True, "final": True, "hash": int(f["dhash"], 16) if f.get("dhash") else None}
 
+    def bonito(self, v, x, l):
+        """(20-dic, mejora 2384; la persona, al preguntarle si el 1 min cerraba con baile o beso en vez de la mesa con
+        alguien hablando: «sí, aplica para cualquier material, para el momento más bonito») Cuánto vale el tramo [x, x+l]
+        de la toma como CIERRE (multiplica el puntaje del plano final, `heroe`), con lo que la IA grande ya dijo y sin
+        nombres de un evento en particular: 1) lo que pasa en esos cuadros (`ia["instantes"]`: beso, primer baile, vals,
+        baile, lágrimas, risas, brindis… `FINAL_BONITO`; el más alto, × FINAL_BONITO_PESO) y el momento clave de la toma
+        entera (`detalle["clave"]`, a la mitad); 2) la emoción (1-5) y la belleza (1-10) que le puso a la toma; 3) un
+        DISCURSO (gente sentada oyendo a quien habla) vale PESO_DISCURSO: no es imagen de cierre."""
+        ia = v.get("ia") or {}
+        det = ia.get("detalle") if isinstance(ia.get("detalle"), dict) else {}
+        w = 0.0
+        for q in ia.get("instantes") or ():
+            try:
+                if len(q) > 2 and q[2] is not False and x - 0.5 <= float(q[0]) <= x + l + 0.5:
+                    w = max([w] + [FINAL_BONITO.get(str(e), 0.0) for e in (q[1] or ())])
+            except (TypeError, ValueError):
+                continue
+        w = max(w, 0.5 * FINAL_BONITO.get(str(det.get("clave") or ""), 0.0))
+        f = 1.0 + FINAL_BONITO_PESO * w
+        if isinstance(det.get("emocion"), int):
+            f *= 0.85 + 0.075 * (_lim(det["emocion"], 1, 5) - 1)          # 1 → 0,85 … 5 → 1,15
+        if isinstance(ia.get("belleza"), (int, float)):
+            f *= 0.8 + 0.04 * _lim(float(ia["belleza"]), 1.0, 10.0)        # 5 → 1,0 · 8 → 1,12
+        if v.get("momento") == "FIESTA" and _es_discurso(v):
+            f *= PESO_DISCURSO
+        return f
+
     def heroe(self, dur_f, vel=FINAL_VEL, momentos=("IGLESIA", "FIESTA"), prota=True, evitar=None, con_caras=False,
               firme=False):
         """El plano del FINAL: el mejor tramo del evento para cerrar (emotivo, firme, sin quemar), que ira en camara
@@ -3624,6 +3659,7 @@ class Planificador:
         mejor_lento = None                              # (mejora 2313) (puntaje, toma, desde, largo) más lento y limpio
         evitar = evitar or {}
         hay_prota = prota and any(v.get("prota") for v in self.vids)
+        mas_bonito = _mejora(2384)
         libres_h = [v for v in self.vids if self.puede_usar(v)]      # (1.8.7) mejor una toma que no salio 2 veces
         # (3-dic, XV 21-nov de 3 min sin fotos: las libres eran del maquillaje y el final quedaba en foto) si ninguna
         # libre sirve, cualquiera de la iglesia o la fiesta
@@ -3668,6 +3704,8 @@ class Planificador:
                     sc = self.puntaje(v, x, l) * (0.6 + 0.8 * emo) * quieto * (1.0 - 0.5 * _lim(barre / 6.0, 0.0, 1.0))
                     if posado:
                         sc *= POSADO_EMO
+                    if mas_bonito:                   # (mejora 2384) el cierre, el momento más bonito
+                        sc *= self.bonito(v, x, l)
                     if deco:
                         sc *= HEROE_SIN_CARAS
                     elif emo_t and paso_t > 0:
@@ -6377,15 +6415,18 @@ def _es_loca(p):
     return bool(set(acc) & ACCION_BAILE) or bool(etq & {"baile", "risas"})
 
 
-def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None, final_limpia=False):
+def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None, final_limpia=False, cierre=False):
     """(2-dic) Un tramo LIBRE y bueno de una toma de la FIESTA donde se ve `que` («vals»: el primer baile de la IA o de
     CLIP; «loca»: X-CLIP «bailar» o la IA «baile/risas»), de dur_f cuadros, que no esté en `ya` (rutas). Pieza o None.
     evitar: {ruta: [(a, b)]} segundos de esa toma que ya salen en la versión (5-dic: la toma final del de 1 min volvía a
     pasar lo que se acababa de ver): el tramo no los pisa.
     final_limpia (mejora 2314): es la toma que cierra el video: nada de decoración sin gente ni un tramo con algo
-    delante, de espaldas o borroso (lo que marcó la IA de la mejora 2313)."""
+    delante, de espaldas o borroso (lo que marcó la IA de la mejora 2313).
+    cierre (mejora 2384): es la toma que CIERRA el video: gana el momento más bonito (Planificador.bonito multiplica el
+    puntaje: beso, primer baile, risas… y un discurso vale la mitad) y «cualquiera» también prueba junto a cada uno."""
     l = dur_f / float(plan.fps)
     final_limpia = final_limpia and _mejora(2314)
+    cierre = cierre and _mejora(2384)
     evitar = evitar or {}
     mejor = None
     for v in plan.vids:
@@ -6407,6 +6448,9 @@ def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None, fi
                    and set(x[1] or []) & {"primer_baile", "vals"}]
         elif que == "cualquiera":
             ts = [(a + b) / 2.0 for a, b in plan.libres(v, ["FIESTA"])]
+            if cierre:                           # (mejora 2384) y junto a lo más bonito que la IA vio en la toma
+                ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 2 and x[2] is not False
+                       and any(FINAL_BONITO.get(str(e), 0.0) >= 0.8 for e in (x[1] or []))]
         elif que == "tierno":                    # (3-dic) besos, abrazos y risas
             ts = [t for t, k, *_ in ((v.get("ia_tomas") or {}).get("clave") or []) if str(k).lower() in TIERNO_CLAVES]
             ts += [x[0] for x in ((v.get("ia") or {}).get("instantes") or []) if len(x) > 1
@@ -6431,7 +6475,11 @@ def _tramo_de(plan, que, dur_f, ya, minimo=None, sin_tope=False, evitar=None, fi
                 if final_limpia and plan.sucio_en(v, x, l):
                     continue
                 sc = plan.puntaje(v, x, l)
-                if sc >= (umbral_plano(v) if minimo is None else minimo) and (mejor is None or sc > mejor[0]):
+                if sc < (umbral_plano(v) if minimo is None else minimo):
+                    continue
+                if cierre:
+                    sc *= plan.bonito(v, x, l)
+                if mejor is None or sc > mejor[0]:
                     mejor = (sc, v, x)
     return plan._pieza(mejor[1], mejor[2], dur_f) if mejor else None
 
@@ -8163,6 +8211,7 @@ def _toma_final(piezas, z0, final_f, z1, plan):
 
     def cadena(**fl):
         # otra parte (libre) de una toma ya usada también vale: lo que importa es que sea baile y entera
+        fl["cierre"] = True                      # (mejora 2384) es la que cierra el video: el momento más bonito
         return _tramo_de(plan, "loca", necesita, ya, **fl) or _tramo_de(plan, "loca", necesita, set(), evitar=evitar, **fl) \
             or _tramo_de(plan, "loca", necesita, set(), sin_tope=True, evitar=evitar, **fl) \
             or _tramo_de(plan, "loca", necesita, set(), **fl) or _tramo_de(plan, "loca", necesita, set(), sin_tope=True, **fl) \

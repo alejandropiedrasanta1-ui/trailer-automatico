@@ -912,6 +912,11 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2384, "El plano final es el momento más bonito", True,
+          "(20-dic, la persona: «sí, aplica para cualquier material, para el momento más bonito»; el 1 min de la boda "
+          "27-nov cerraba en la mesa con alguien hablando) el cierre premia lo que la IA vio en esos cuadros (beso, "
+          "primer baile, vals, baile, lágrimas, risas…), la emoción y la belleza que le puso a la toma, y un discurso "
+          "vale la mitad. Apagada, como antes: lo más firme y con más emoción en las caras")
 registrar(2383, "Dos discursos nunca seguidos en 1 y 3 min", True,
           "(20-dic, visto en el storyboard del 1 min de la boda 27-nov: tres planos seguidos de la mesa de los novios "
           "con alguien hablando, casi iguales) en los videos de 1 y 3 min, el segundo discurso seguido se cambia por "
