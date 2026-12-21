@@ -508,6 +508,8 @@ def _leer_ventana():
          "material_listo": bool((getattr(v, "material", None) or {}).get("ok")),
          "versiones": v._versiones(), "versiones_verticales": v._versiones_v(),
          "ultimo_error": getattr(v, "_ultimo_fallo", None),
+         # (21-dic, mejora 2509) si la PC se apaga cuando este armado termine bien (y la cola quede vacía)
+         "apagar_al_terminar": bool(getattr(v, "_apagar_al_final", False)),
          "videos_ultimo_armado": [{"linea": n, "ok": bool(si), "archivo": r}
                                   for n, si, r in (res.get("videos") or [])]}
     if pop is not None:
@@ -589,7 +591,7 @@ def _marcar(grupos):
                     b.setChecked(marcar)
 
 
-def armar(versiones=None, vertical=None, render=None):
+def armar(versiones=None, vertical=None, render=None, apagar=None):
     v = _SERVIDOR["ventana"]
     validas = None
     try:
@@ -635,7 +637,11 @@ def armar(versiones=None, vertical=None, render=None):
             # justo despues podia dar el de un intento anterior
             motivo = getattr(v, "_no_arranco", None) or "no arrancó: «registro» dice por qué"
             return {"ok": False, "motivo": motivo}
-        return {"ok": True, "mensaje": "armado empezado: %s" % v._texto_versiones()}
+        # (21-dic, mejora 2509) como el menú del logo > «Apagar la PC al terminar»: solo este armado, solo si sale bien
+        if apagar is not None and hasattr(v, "_poner_apagar"):
+            v._poner_apagar(bool(apagar))
+        return {"ok": True, "mensaje": "armado empezado: %s%s" % (
+            v._texto_versiones(), "; la PC se apaga al terminar bien" if getattr(v, "_apagar_al_final", False) else "")}
     return _y_foto(hacer)
 
 
@@ -1052,7 +1058,9 @@ HERRAMIENTAS = [
        "y se reemplazan sus videos. Con las dos listas vacías, solo las plantillas elegidas.",
        {"versiones": _d(_LISTA_DUR, "Duraciones horizontales que se arman; [] = ninguna"),
         "vertical": _d(_LISTA_DUR, "Duraciones verticales 9:16 que se arman; [] = ninguna"),
-        "render": _d({"type": "boolean"}, "false = solo armar en DaVinci, sin renderizar (de fábrica, true)")},
+        "render": _d({"type": "boolean"}, "false = solo armar en DaVinci, sin renderizar (de fábrica, true)"),
+        "apagar": _d({"type": "boolean"}, "true = apagar la PC cuando este armado termine BIEN y la cola de eventos "
+                                          "quede vacía (avisa 60 s antes con «No apagar»; de fábrica, no)")},
        destruye=True),
     _h("continuar", "Continuar el armado a medias",
        "Sigue el armado que quedó a medias (se cerró el programa, DaVinci o la PC) sin repetir lo ya armado ni "
@@ -1129,7 +1137,7 @@ HERRAMIENTAS = [
 _ESQUEMAS = {h["name"]: h["inputSchema"] for h in HERRAMIENTAS}
 _HACER = {
     "estado": lambda a: estado(),
-    "armar": lambda a: armar(a.get("versiones"), a.get("vertical"), a.get("render")),
+    "armar": lambda a: armar(a.get("versiones"), a.get("vertical"), a.get("render"), a.get("apagar")),
     "continuar": lambda a: continuar(),
     "cancelar": lambda a: cancelar(),
     "agregar_material": lambda a: material(a.get("carpetas")),

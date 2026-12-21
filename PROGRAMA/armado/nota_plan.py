@@ -317,8 +317,11 @@ def nota(zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es_malo=None, cl
     rep = 1.0 - m["tomas_distintas"] / float(n)
     if rep > 0.25:
         puntos -= min(20, 40 * (rep - 0.25))
-        consejos.append("%d planos de %d tomas: se repite mucho (más material o versión más corta; la que más: %s, %d)"
-                        % (n, m["tomas_distintas"], m["nombre_mas_usada"], m["mas_usada"]))
+        # (21-dic; REGLA de la persona, mejora 2387: «si dice 30 minutos son 30 minutos») en los largos no se aconseja
+        # una versión más corta: lo que falta es material (la película ya se acorta sola hasta donde no repite)
+        consejos.append("%d planos de %d tomas: se repite mucho (%s; la que más: %s, %d)"
+                        % (n, m["tomas_distintas"], "falta material: más tomas del evento" if m.get("segundos", 0) >= 600
+                           else "más material o versión más corta", m["nombre_mas_usada"], m["mas_usada"]))
     if m["seguidas"]:
         puntos -= min(15, 5 * m["seguidas"])
         consejos.append("%d corte(s) a la MISMA toma seguida (%s)" % (m["seguidas"], ", ".join(m["nombres_seguidas"])))
@@ -441,6 +444,23 @@ def cambios(nombre, zonas, fps=24.0, guardar=True):
     return txt + "."
 
 
+def _claves_hay(o):
+    """(21-dic) Los pasos del día que tiene el material, contados como en el armado (build_trailers, al dejar la nota en
+    el registro): en 1 y 3 min solo los videos; en 15/30/45 también las fotos; en la película, lo que un video enseña
+    (claves_en_video). Antes la prueba en seco no los contaba: un paso que faltaba no bajaba la nota."""
+    import storyboard
+    g = getattr(storyboard.planear, "g", None) or {}
+    plan = g.get("PLAN")
+    if plan is None:
+        return None
+    try:
+        if o.version == g.get("PELICULA") and "claves_en_video" in g and _activa(2513):
+            return g["claves_en_video"](plan)
+        return claves_en_material(list(plan.vids) + (list(plan.fotos) if plan.es_largo() else []), o.tipo)
+    except Exception:
+        return None
+
+
 def _dorado(nombre):
     import rutas
     return os.path.join(rutas.DATOS, "pruebas", "planes_dorados", nombre + ".json")
@@ -466,7 +486,7 @@ def main():
         return 1
     zonas = planes[0][3]
     seg = sum(p.get("dur_f", 0) for _, p in _piezas(zonas)) / o.fps
-    puntos, consejos, m = nota(zonas, o.fps, _momentos_hay(), _estilo_medio(seg))
+    puntos, consejos, m = nota(zonas, o.fps, _momentos_hay(), _estilo_medio(seg), claves_hay=_claves_hay(o))
     if o.que == "nota":
         print("NOTA %d/100" % puntos)
         print(json.dumps(m, ensure_ascii=False))

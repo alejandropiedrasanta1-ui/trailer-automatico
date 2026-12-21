@@ -149,10 +149,14 @@ def largas(tipo):
         elif cod != 0:
             falla = next((ln for ln in salida.splitlines() if ln.startswith("FALLA")), "sale con %d" % cod)
             errores.append("%s: %s" % (nombre, falla[:160]))
-        elif nota < NOTA_MINIMA:
-            errores.append("%s: nota %d de 100 (mínimo %d)" % (nombre, nota, NOTA_MINIMA))
-        elif nota < 85:
-            avisos.append("%s: nota %d de 100" % (nombre, nota))
+        else:
+            # (21-dic) el porqué de una nota baja: los consejos de nota_plan («- …» tras la línea NOTA), no solo el número
+            porque = [ln.strip()[2:] for ln in salida.splitlines() if ln.startswith(" - ")]
+            porque = (" (" + "; ".join(x[:160] for x in porque[:3]) + ")") if porque else ""
+            if nota < NOTA_MINIMA:
+                errores.append("%s: nota %d de 100 (mínimo %d)%s" % (nombre, nota, NOTA_MINIMA, porque))
+            elif nota < 85:
+                avisos.append("%s: nota %d de 100%s" % (nombre, nota, porque))
         lineas.append("  %-14s %s planos · nota %s · %.0f s" % (nombre, planos or "—", nota if nota is not None else "—",
                                                                time.time() - t0))
     return errores, avisos, lineas

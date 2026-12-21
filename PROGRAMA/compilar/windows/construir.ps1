@@ -107,13 +107,12 @@ $cs = Join-Path $trabajo "Instalador.cs"
 (Get-Content "$win\Instalador.cs" -Raw -Encoding utf8).Replace("__VERSION__", $ver) | Set-Content $cs -Encoding utf8BOM
 $base_exe = Join-Path $trabajo "instalador_base.exe"
 $b = Join-Path $win "banner"
-if (-not (Test-Path "$b\banner.jpg")) { python "$win\banner.py" "$b\banner.jpg" }
+# (21-dic) sin banner.jpg ni astro_*.png: eran de la clase Banner (el astrolabio), sin usar desde la 1.9.29 (Pelicula):
+# 633 KB de los 1,1 MB del instalador que nadie leía
 & $csc /nologo /target:winexe /codepage:65001 /optimize+ "/out:$base_exe" "/win32icon:$icono\icono.ico" `
     "/win32manifest:$win\app.manifest" /reference:System.IO.Compression.dll /reference:System.Windows.Forms.dll `
-    /reference:System.Drawing.dll /reference:System.Management.dll "/resource:$b\banner.jpg,banner.jpg" "/resource:$icono\icono.png,logo.png" `
-    "/resource:$b\marca.png,marca.png" "/resource:$b\astro_runas.png,astro_runas.png" "/resource:$b\astro_engr.png,astro_engr.png" `
-    "/resource:$b\astro_fili.png,astro_fili.png" "/resource:$b\astro_nucleo.png,astro_nucleo.png" `
-    "/resource:$b\peli_fondo.jpg,peli_fondo.jpg" "/resource:$b\peli_1.jpg,peli_1.jpg" "/resource:$b\peli_2.jpg,peli_2.jpg" `
+    /reference:System.Drawing.dll /reference:System.Management.dll "/resource:$icono\icono.png,logo.png" `
+    "/resource:$b\marca.png,marca.png" "/resource:$b\peli_fondo.jpg,peli_fondo.jpg" "/resource:$b\peli_1.jpg,peli_1.jpg" "/resource:$b\peli_2.jpg,peli_2.jpg" `
     "/resource:$b\peli_3.jpg,peli_3.jpg" "/resource:$b\peli_4.jpg,peli_4.jpg" "/resource:$b\peli_5.jpg,peli_5.jpg" `
     "/resource:$b\peli_6.jpg,peli_6.jpg" "/resource:$b\peli_7.jpg,peli_7.jpg" $cs
 if ($LASTEXITCODE -ne 0) { throw "csc fallo" }

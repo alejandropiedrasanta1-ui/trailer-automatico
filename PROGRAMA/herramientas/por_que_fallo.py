@@ -113,14 +113,40 @@ def _sin_render_error(eventos, minutos):
     return "\n".join(filas)
 
 
-def explicar(minutos=180, ruta=None):
-    """OJO: DaVinci empieza un ResolveDebug.txt nuevo cada vez que abre: lo de antes de reabrirlo ya no está."""
-    ruta = ruta or _registro_davinci()
+def _registros_davinci(desde):
+    """(21-dic) DaVinci empieza un ResolveDebug.txt nuevo cada vez que abre, pero guarda los de antes en
+    logs/LogArchive/ResolveDebug_N.txt (VISTO: el 1, el más nuevo): los archivados tocados desde `desde`, del más viejo
+    al más nuevo, y al final el de ahora. Así un render que falló antes de reabrir DaVinci (el armado lo reinicia al
+    fallar) también se explica."""
+    actual = _registro_davinci()
+    archivo = os.path.join(os.path.dirname(actual), "LogArchive")
+    viejos = []
     try:
-        lineas = _cola(ruta)
-    except OSError as ex:
-        return "No se pudo leer el registro de DaVinci (%s)" % ex
+        for n in os.listdir(archivo):
+            if re.match(r"ResolveDebug_\d+\.txt$", n, re.I):
+                r = os.path.join(archivo, n)
+                if datetime.datetime.fromtimestamp(os.path.getmtime(r)) >= desde:
+                    viejos.append(r)
+    except OSError:
+        pass
+    viejos.sort(key=os.path.getmtime)
+    return viejos + [actual]
+
+
+def explicar(minutos=180, ruta=None):
+    """Los fallos de render de los últimos `minutos` en el registro de DaVinci (el de ahora y los archivados) o en
+    `ruta` (otro ResolveDebug, para pruebas)."""
     desde = datetime.datetime.now() - datetime.timedelta(minutes=minutos)
+    lineas, leidos = [], 0
+    for r in ([ruta] if ruta else _registros_davinci(desde)):
+        try:
+            lineas += _cola(r)
+            leidos += 1
+        except OSError as ex:
+            if ruta:
+                return "No se pudo leer el registro de DaVinci (%s)" % ex
+    if not leidos:
+        return "No se pudo leer el registro de DaVinci (%s)" % _registro_davinci()
     eventos = []                              # (hora, quién, nivel, texto)
     for l in lineas:
         m = _LINEA.search(l)

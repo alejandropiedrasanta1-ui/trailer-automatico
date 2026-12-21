@@ -37,6 +37,7 @@ def planear(version, formato="horizontal", evento="", tipo="xv"):
          "TIPO_EVENTO": tipo, "VERTICALES": True, "FORMATO": formato, "print": lambda *a, **k: print(*a)}
     with open(ruta, encoding="utf-8") as f:
         exec(compile(f.read(), ruta, "exec"), g)
+    planear.g = g                    # (21-dic) todo lo de build_trailers (PLAN, funciones) para nota_plan y plan_seco
     return g.get("PLANES") or []
 
 
@@ -63,7 +64,7 @@ def main():
     a.add_argument("--fps", type=float, default=24.0)
     o = a.parse_args()
     planes = planear(o.version, "vertical" if o.vertical else "horizontal", o.evento, o.tipo)
-    from nota_plan import ventana               # (armado/nota_plan.py, por rutas)
+    from nota_plan import ventana, _malo_ia     # (armado/nota_plan.py, por rutas)
     if not planes:
         print("sin plan")
         return 1
@@ -81,10 +82,13 @@ def main():
             ini = p.get("ini", 0.0)
             # (6-dic) lo que SE VE: lo lento va centrado en su ventana y lo de 30 c/s al 80 % (como el armado)
             ini_v, dur_v = ventana(p, o.fps)
-            inst = [x for x in (it.get("ia") or {}).get("instantes") or [] if ini_v - 1.5 <= x[0] <= ini_v + dur_v + 1.5]
-            malos = ["%.0f:%s" % (x[0], x[3] if len(x) > 3 else "?") for x in inst if len(x) > 2 and x[2] is False]
-            texto = "%s %5.1fs %s %s%s" % (nombre[:4], pos / o.fps, os.path.basename(it["ruta"])[:34].replace("VIDEO ", ""),
-                                          "L" if p.get("vel", 1) < 1 else "", "E" if p.get("estabilizar") else "")
+            # (21-dic) MALOS con la MISMA regla que la nota y el armado (nota_plan._malo_ia: al dron no se le piden caras;
+            # margen de 0,5 s): antes salía el «sin_cabeza» de las aéreas y lo que caía a 1,5 s fuera del plano
+            inst = [x for x in (it.get("ia") or {}).get("instantes") or [] if ini_v - 0.5 <= x[0] <= ini_v + dur_v + 0.5]
+            malos = ["%.0f:%s" % (x[0], x[3] if len(x) > 3 else "?") for x in inst if _malo_ia(it, x)]
+            texto = "%s %5.1fs %s %s%s%s" % (nombre[:4], pos / o.fps, os.path.basename(it["ruta"])[:34].replace("VIDEO ", ""),
+                                            "L" if p.get("vel", 1) < 1 else "", "E" if p.get("estabilizar") else "",
+                                            " VIVO" if p.get("en_vivo") else "")   # lo en vivo va entero: no se cambia
             print("%-60s ini=%6.1f dur=%4.1f %s" % (texto, ini, dur_s, ("MALOS " + ",".join(malos)) if malos else ""))
             for off, q in p.get("cortes_vivo") or []:   # (2-dic) lo que va ENCIMA de un momento en vivo
                 print("      %s %6.1fs  %-40s %4.1f s" % (

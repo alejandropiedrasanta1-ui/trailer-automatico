@@ -627,6 +627,7 @@ PIEZA_MOVIBLE = PIEZA_FUNDIBLE | {"variedad", "cobertura", "relleno", "fiesta_ri
 # (8-dic) en 15/30 (Horizontal 3 y 4) dos planos de la misma toma se juntan en uno aunque uno haya entrado por variedad
 PIEZA_JUNTABLE = PIEZA_FUNDIBLE | {"variedad", "cobertura"}
 FIESTA_USOS_MAX = 3           # (8-dic) el pachangón: la misma toma, como mucho estas veces
+FIESTA_VUELVE_SALTO_S = 2.0   # (mejora 2515) y cuando vuelve, al menos esto más adelante en su toma (antes 0,5 s)
 FIESTA_VUELVE_TRAS = 4        # y solo vuelve después de estos planos de otras tomas (sin ida y vuelta A-B-A-B)
 # (8-dic noche, VISTO en el 15 min de la boda del 27-nov: el pachangón daba TRES vueltas enteras a la noche —discursos,
 # fotos con invitados, baile, pastel y otra vez los discursos—: la mesa del brindis volvía 5-6 veces) las tomas se
@@ -7419,7 +7420,10 @@ def _fiesta_al_ritmo(out, z0, fiesta_f, fps, plan):
             q = plan._pieza(v, a, d, marcar=False)
             q["fiesta_ritmo"] = True
             nuevas.append(q)
-            fuentes_v[i][1] = a + l + 0.5           # la que vuelve, un poco más adelante (no es la continuación exacta)
+            # la que vuelve, un poco más adelante (no es la continuación exacta); (21-dic, mejora 2515; VISTO en seco en
+            # la película de la boda 19-dic: la 041 volvía 0,5 s después, tres planos más allá, y se veía casi igual
+            # —cámara quieta en la pista—) FIESTA_VUELVE_SALTO_S más adelante: se nota que pasó el tiempo
+            fuentes_v[i][1] = a + l + (FIESTA_VUELVE_SALTO_S if _mejora(2515) else 0.5)
             ultima, k = i, i + 1
             t += d
         if total - t < int(1.5 * fps) or t >= total * 0.8:
@@ -8545,6 +8549,63 @@ def acortar_resumen(zonas, fps, tope_s=RESUMEN_LARGO_S, capacidad=None):
 
 RESUMEN_NUEVA_PARTE = 0.85    # (2014) la toma sin usar vale al menos esto del plano que reemplaza (nunca peor de verdad)
 RESUMEN_NUEVA_BITS = 10       # (2014) ni casi la misma imagen (dHash) que un plano a menos de 4 en el resumen
+
+
+def resumen_sin_pasar_usos(zonas, plan, fps):
+    """(21-dic, mejora 2514; VISTO en seco en el 3 min de la boda 19-dic: la 026 en el resumen, en la fiesta y cerrando
+    en lento —el único cierre con caras y sin temblor—: 3 usos, la regla es 2 por toma) En 1 y 3 min, ya puesto el
+    cierre: el plano del RESUMEN cuya toma pasa de MAX_USOS_TOMA usos en la versión pasa a otra toma del mismo momento
+    que aún no llegó a MAX_USOS_TOMA, con un tramo libre de su largo y puntaje de plano bueno, que no sea la de al lado
+    ni se vea casi igual que sus vecinos. Misma duración. Devuelve cuántos cambió."""
+    fps_f = float(fps)
+    k_ap = next((i for i, z in enumerate(zonas) if z[0] == "APERTURA"), None)
+    if k_ap is None:
+        return 0
+    ap = zonas[k_ap][3]
+    cuenta = {}
+    for _n, _a, _b, ps in zonas:
+        for p in ps:
+            r = (p.get("item") or {}).get("ruta") if p.get("tipo") != "foto" else None
+            if r:
+                cuenta[r] = cuenta.get(r, 0) + 1
+    hechos = 0
+    for i, p in enumerate(ap):
+        v = p.get("item") or {}
+        if i == 0 or p.get("tipo") != "video" or cuenta.get(v.get("ruta"), 0) <= MAX_USOS_TOMA \
+                or set(p) - PIEZA_MOVIBLE - {"estabilizar"} or abs(float(p.get("vel") or 1.0) - 1.0) > 1e-6:
+            continue
+        l = p["dur_f"] / fps_f
+        mom = p.get("momento") or v.get("momento")
+        al_lado = {(ap[j].get("item") or {}).get("ruta") for j in (i - 1, i + 1) if 0 <= j < len(ap)}
+        vecinos = [q.get("hash") for q in ap[max(0, i - 4):i] + ap[i + 1:i + 5] if q.get("hash") is not None]
+        mejor = None
+        for w in plan.vids:
+            if w.get("tipo") != "video" or w.get("descartar") or w["ruta"] in al_lado \
+                    or cuenta.get(w["ruta"], 0) >= MAX_USOS_TOMA or (mom and w.get("momento") != mom) \
+                    or w.get("horizontal", True) != v.get("horizontal", True):
+                continue
+            for u0, u1 in plan.libres(w, [mom] if mom else None):
+                x = u0
+                while x + l <= u1 + 1e-6:
+                    s = plan.puntaje(w, x, l)
+                    if s >= umbral_plano(w) and (mejor is None or s > mejor[0]) and not _toca_malo(plan, w, x, l):
+                        h = plan.huella(w, x + l / 2.0)
+                        if h is None or all(bin(int(h) ^ int(o)).count("1") > RESUMEN_NUEVA_BITS for o in vecinos):
+                            mejor = (s, w, x)
+                    x += 0.5
+        if mejor is None:
+            continue
+        _s, w, x = mejor
+        a = float(p.get("ini") or 0.0)
+        plan.usados[v["ruta"]] = [(u, z) for u, z in plan.usados.get(v["ruta"], [])
+                                  if not (abs(u - a) < 0.05 and abs(z - (a + l)) < 0.05)]
+        plan.usos[v["ruta"]] = max(0, plan.usos.get(v["ruta"], 0) - 1)
+        q = plan._pieza(w, x, p["dur_f"])
+        p.update({kk: q[kk] for kk in ("tipo", "item", "ini", "orden", "momento", "hash")})
+        cuenta[v["ruta"]] -= 1
+        cuenta[w["ruta"]] = cuenta.get(w["ruta"], 0) + 1
+        hechos += 1
+    return hechos
 
 
 def resumen_con_tomas_nuevas(zonas, plan, fps):
@@ -15094,12 +15155,30 @@ def main():
                     # (21-dic, VISTO con la prueba en seco al compilar la 1.9.133, boda 19-dic: el 1 min cerraba en lento
                     # con la 033 —el primer baile— justo después de un plano de la MISMA 033: dos cortes seguidos a la
                     # misma toma) la toma del plano de justo antes queda fuera entera, salvo en el último recurso
+                    # (21-dic, mejora 2514; VISTO en seco en el 3 min de la boda 19-dic: la 026 en el resumen, en la fiesta
+                    # y otra vez cerrando en lento: 3 usos, la regla es 2 por toma) en 1 y 3 min primero un cierre de una
+                    # toma que aún no salió MAX_USOS_TOMA veces; si no hay ninguno, como antes
+                    llenas = {}
+                    if not plan.es_largo() and _mejora(2514):
+                        cuenta_t = {r_v: len(tr_v) for r_v, tr_v in vistos.items()}
+                        for _nz, _az, _bz, ps_z in zonas[:-1]:      # y los capítulos de antes (el resumen también)
+                            for p in ps_z:
+                                r_z = (p.get("item") or {}).get("ruta") if p.get("tipo") != "foto" else None
+                                if r_z:
+                                    cuenta_t[r_z] = cuenta_t.get(r_z, 0) + 1
+                        llenas = {r_v: [(-1.0, 1e9)] for r_v, n_v in cuenta_t.items() if n_v >= MAX_USOS_TOMA}
                     if previa_v:
                         vistos = dict(vistos, **{previa_v: [(-1.0, 1e9)]})
                         recientes = dict(recientes, **{previa_v: [(-1.0, 1e9)]})
 
                     def _cadena_final(firme=False):
                         fm = {"firme": True} if firme else {}
+                        if llenas:                       # (mejora 2514) sin pasar de 2 usos por toma, con caras
+                            ev = dict(vistos, **llenas)
+                            h_ = (plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=ev, con_caras=True, **fm) or
+                                  plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False, evitar=ev, con_caras=True, **fm))
+                            if h_ is not None:
+                                return h_
                         h_ = (plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=vistos, con_caras=True, **fm) or
                               plan.heroe(z1 - c0, momentos=("FIESTA",), prota=False, evitar=vistos, con_caras=True, **fm) or
                               plan.heroe(z1 - c0, momentos=("FIESTA",), evitar=recientes, con_caras=True, **fm) or
@@ -15194,6 +15273,14 @@ def main():
             movidos = aplicar_orden(zonas, ("V " if VERTICAL else "") + str(ver["sufijo"]), fps)
             if movidos:
                 print("%s: %d planos en el orden que pusiste a mano." % (ver["sufijo"], movidos))
+            if not plan.es_largo() and _mejora(2514):   # (mejora 2514) 2 usos por toma: el resumen cede
+                try:
+                    n_us = resumen_sin_pasar_usos(zonas, plan, fps)
+                    if n_us:
+                        print("%s: %d plano%s del resumen pasa%s a otra toma: la suya ya salía %d veces." % (
+                            ver["sufijo"], n_us, "" if n_us == 1 else "s", "" if n_us == 1 else "n", MAX_USOS_TOMA))
+                except Exception as ex:
+                    aviso("%s: el resumen sin revisar los usos por toma (%s)" % (ver["sufijo"], ex))
             if _mejora(2010):                    # (mejora 2010) en cada capítulo, lo que pasó antes sale antes
                 try:
                     n_hue = orden_de_huecos(zonas, plan, fps)

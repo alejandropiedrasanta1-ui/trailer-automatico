@@ -912,6 +912,14 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2515, "En la fiesta al ritmo, la toma vuelve 2 s más adelante", True,
+          "(21-dic, VISTO en seco en la película de la boda 19-dic: la misma toma volvía 0,5 s después y se veía casi "
+          "igual) cuando el baile alterna entre tomas como multicámara, la que vuelve sigue al menos 2 s más adelante. "
+          "Película: nota 82 -> 85. Apagada, 0,5 s")
+registrar(2514, "El cierre del 1 y el 3 min, sin pasar de 2 usos por toma", True,
+          "(21-dic, VISTO en seco: el 3 min de la boda 19-dic cerraba en lento con la 026, que ya salía 2 veces) el "
+          "plano final se busca primero en una toma que aún no salió 2 veces; si no hay ninguno con caras, como antes. "
+          "Apagada, solo se evitaba repetir el trozo ya visto")
 registrar(2513, "Los pasos del día también en 1 y 3 min", True,
           "(21-dic, VISTO en seco: el 3 min de la boda 19-dic no enseñaba la sorpresa, grabada en 4 videos de la fiesta) "
           "en 1 y 3 min, un paso del día que los videos tienen y el tráiler no enseña entra con su trozo de video en el "
