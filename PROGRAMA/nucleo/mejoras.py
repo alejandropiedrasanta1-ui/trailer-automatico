@@ -912,6 +912,10 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2383, "Dos discursos nunca seguidos en 1 y 3 min", True,
+          "(20-dic, visto en el storyboard del 1 min de la boda 27-nov: tres planos seguidos de la mesa de los novios "
+          "con alguien hablando, casi iguales) en los videos de 1 y 3 min, el segundo discurso seguido se cambia por "
+          "otra toma de la fiesta. Apagada, solo el tope del 20 %")
 registrar(2382, "La revisión de cámara lenta no pregunta lo que ya se sabe malo", True,
           "(20-dic, medido con la boda 27-nov: 9 % de los cuadros, unos 6 min de IA) la toma que la IA grande dio por "
           "mala de principio a fin, y el arranque y el final que dijo que sobran, no se le vuelven a preguntar cada "

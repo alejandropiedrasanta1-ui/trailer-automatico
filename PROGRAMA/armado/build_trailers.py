@@ -8483,6 +8483,98 @@ def resumen_sin_pisar(zonas, plan, fps):
     return cambiados, quedan
 
 
+DISCURSO_HOLGURA_S = 600.0     # (mejora 2383) la toma que entra en vez de un discurso seguido: a ≤ 10 min de sus vecinos
+
+
+def discursos_separados(zonas, plan, fps):
+    """(20-dic, mejora 2383; VISTO en el storyboard del 1 min de la boda 27-nov: 068 · 069 · 070, la mesa de los novios
+    con alguien de pie hablando, tres planos seguidos casi iguales —CLIP 0,96 y 0,90—, y 075 · 076 otra vez; el tope del
+    20 % de la fiesta se cumplía, 5 de 21) En 1 y 3 min, dos DISCURSOS de tomas distintas nunca van seguidos: de cada
+    tanda se queda el primero y los demás pasan al mejor tramo libre de otra toma de su momento que no sea discurso,
+    posado ni decoración, grabada entre sus vecinos o a no más de DISCURSO_HOLGURA_S de ellos (antes la que cae justo
+    entre los dos y la que aún no sale en la versión: el día sigue en orden); mismo
+    largo, los cortes no se mueven. Va con la fiesta ya definitiva (vals_y_fiesta_loca la rehace después de
+    variar_por_imagen: MEDIDO, ahí la tanda aún no existía) y ANTES de orden_de_huecos, que deja el día en orden.
+    Sin otra toma, el plano se queda. Devuelve cuántos cambió."""
+    fps_f = float(fps)
+    todas = [q for _m, _a, _b, ps_v in zonas for q in ps_v]
+    en_version = {}
+    for q in todas:
+        r_q = (q.get("item") or {}).get("ruta")
+        if r_q and q.get("tipo") != "foto":
+            a_q = float(q.get("ini") or 0.0)
+            en_version.setdefault(r_q, []).append((a_q - 0.3, a_q + q["dur_f"] / fps_f + 0.3))
+    n = 0
+    for _n, _z0, _z1, ps in zonas:
+        clases = [_clase_pieza(q) for q in ps]           # como llegan: de cada tanda se queda el PRIMERO
+        for i in range(1, len(ps)):
+            p, ant = ps[i], ps[i - 1]
+            v0 = p.get("item") or {}
+            if clases[i] != "discurso" or clases[i - 1] != "discurso" or not v0.get("ruta") \
+                    or v0.get("ruta") == (ant.get("item") or {}).get("ruta") or set(p) - PIEZA_MOVIBLE:
+                continue
+            try:
+                if plan._protegida(p):
+                    continue
+            except Exception:
+                pass
+            mom = p.get("momento") or v0.get("momento")
+            l = p["dur_f"] / fps_f
+            k0 = next(j for j, q in enumerate(todas) if q is p)
+            vecinos = [todas[j] for j in (k0 - 1, k0 + 1) if 0 <= j < len(todas) and todas[j].get("tipo") != "foto"]
+            rutas_vec = {(q.get("item") or {}).get("ruta") for q in vecinos}
+            t_a = todas[k0 - 1].get("orden") if k0 > 0 else None
+            t_b = todas[k0 + 1].get("orden") if k0 + 1 < len(todas) else None
+            mejor = None
+            for v in plan.vids:
+                if v.get("tipo") != "video" or v["ruta"] == v0["ruta"] or v["ruta"] in rutas_vec \
+                        or _clase_toma(v) or _es_decoracion(v) or plan.usos.get(v["ruta"], 0) >= MAX_USOS_TOMA:
+                    continue
+                if v.get("reloj") == "dudoso":
+                    continue
+                if mom and v.get("momento") != mom:          # (MEDIDO: sin esto entraba la salida de la ceremonia —059—
+                    continue                                 # en medio de la fiesta: utiles no mira de qué momento es)
+                try:
+                    libres = restar(plan.utiles(v, [mom] if mom else None), en_version.get(v["ruta"], []))
+                except Exception:
+                    continue
+                for u0, u1 in libres:
+                    x = u0
+                    while x + l <= u1 + 1e-6:
+                        sc = plan.puntaje(v, x, l)
+                        if sc >= umbral_plano(v):
+                            # (MEDIDO: sin exigir la hora entraba el pastel —21:25— tras el discurso de las 19:55, y
+                            # orden_de_huecos no lo arregla: la fiesta va cortada al ritmo) la que entra es de ESOS
+                            # minutos: entre sus vecinos o a no más de DISCURSO_HOLGURA_S de ellos; de reloj fiable
+                            try:
+                                h_x = _hora(v, x)
+                                fuera = max((t_a - h_x).total_seconds() if t_a is not None else 0.0,
+                                            (h_x - t_b).total_seconds() if t_b is not None else 0.0, 0.0)
+                            except Exception:
+                                fuera = None
+                            if fuera is None or fuera > DISCURSO_HOLGURA_S:
+                                x += 0.5
+                                continue
+                            clave = (fuera == 0.0, v["ruta"] not in en_version,
+                                     round(sc + (0.1 if v.get("prota") else 0.0), 2))
+                            if (mejor is None or clave > mejor[0]) and not any(
+                                    _juntarian_iguales(plan, plan._pieza(v, x, p["dur_f"], marcar=False), q)
+                                    for q in vecinos):
+                                mejor = (clave, v, x)
+                        x += 0.5
+            if mejor is None:
+                continue
+            try:
+                plan._soltar(p)
+            except Exception:
+                pass
+            ps[i] = plan._pieza(mejor[1], mejor[2], p["dur_f"])
+            todas[k0] = ps[i]
+            en_version.setdefault(mejor[1]["ruta"], []).append((mejor[2] - 0.3, mejor[2] + l + 0.3))
+            n += 1
+    return n
+
+
 def apertura_con_gente(zonas, plan, fps):
     """(16-dic, mejora 1617 de las 1000) El primer plano de video, el que sigue a la intro de fotos, no es decoración sin
     gente: VISTO en la boda 14-nov, el 1 min abría con la 023 y el 3 min con la 009 (detalles del maquillaje). Ese hueco
@@ -14444,6 +14536,15 @@ def main():
                             ver["sufijo"], v_ap.get("nombre") or os.path.basename(v_ap["ruta"])))
                 except Exception as ex:
                     aviso("%s: el primer plano sin cambiar (%s)" % (ver["sufijo"], ex))
+            if ver["seg"] <= SIN_CABINA_HASTA_S and _mejora(2383):   # (mejora 2383) dos discursos nunca seguidos
+                try:
+                    n_dis = discursos_separados(zonas, plan, fps)
+                    if n_dis:
+                        print("%s: %d discurso%s seguido%s de otro cambiado%s por otra toma de su momento." % (
+                            ver["sufijo"], n_dis, "" if n_dis == 1 else "s", "" if n_dis == 1 else "s",
+                            "" if n_dis == 1 else "s"))
+                except Exception as ex:
+                    aviso("%s: los discursos seguidos sin separar (%s)" % (ver["sufijo"], ex))
             movidos = aplicar_orden(zonas, ("V " if VERTICAL else "") + str(ver["sufijo"]), fps)
             if movidos:
                 print("%s: %d planos en el orden que pusiste a mano." % (ver["sufijo"], movidos))
