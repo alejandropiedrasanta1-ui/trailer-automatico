@@ -200,6 +200,28 @@ def _mejora(n):
         return True
 
 
+APAGAR_AVISO_S = 60              # (21-dic, mejora 2509) aviso con «No apagar» antes de pedir el apagado a Windows
+
+
+def orden_apagar(si):
+    """(mejora 2509) Pide al sistema apagar la PC (si=True) o cancela el apagado ya pedido (si=False). En un hilo: nunca
+    en el de la ventana. Windows: shutdown /s /t 60 con su aviso (sin /f: lo que no está guardado puede frenarlo) y
+    /a lo cancela. Mac: System Events (sin cuenta atrás: el aviso del programa ya la dio; cancelar no aplica)."""
+    import subprocess
+    if os.name == "nt":
+        args = (["shutdown", "/s", "/t", "60", "/c", "Tráiler automático terminó: la PC se apaga en 1 minuto."]
+                if si else ["shutdown", "/a"])
+        r = subprocess.run(args, capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    elif si:
+        r = subprocess.run(["osascript", "-e", 'tell application "System Events" to shut down'], capture_output=True,
+                           text=True)
+    else:
+        return True
+    if r.returncode != 0 and si:
+        raise RuntimeError((r.stderr or r.stdout or "código %d" % r.returncode).strip()[:120])
+    return True
+
+
 # (15-dic, mejora 1008, MEDIDO: leer fondo_app.jpg y la foto del mosaico costaba ~12 ms cada una DENTRO de la primera
 # pintada de la ventana) las dos fotos de fondo se leen en el hilo «fondos» mientras se arma la ventana (QImage suelta
 # el candado de Python al leer: la ventana sigue a toda velocidad); Cielo las toma de aquí y, si aún no están, las lee él
@@ -5555,6 +5577,11 @@ def app():
             auto.setCheckable(True)
             auto.setChecked(self.ch_auto.isChecked())
             auto.toggled.connect(self.ch_auto.setChecked)
+            if _mejora(2509):                            # (21-dic) apagar al terminar: una vez, no se guarda
+                apg = m.addAction("Apagar la PC al terminar")
+                apg.setCheckable(True)
+                apg.setChecked(bool(getattr(self, "_apagar_al_final", False)))
+                apg.toggled.connect(self._poner_apagar)
             dv = self.l_ruido_dv.text()
             m.addAction("Ruido de DaVinci: usar el del clip actual", self._guardar_ruido_dv).setToolTip(dv)
             if self.b_ruido_quitar.isVisible() or "clip" in dv:
@@ -9511,6 +9538,58 @@ def app():
             self._chips_editable()                   # (19-nov) solo si el evento quedo terminado (con sus videos)
             if bien:
                 self._seguir_cola()                  # (7-dic) el siguiente evento de la cola, si hay
+                self._apagar_si_toca()               # (21-dic, mejora 2509) y si no queda nada, apagar si se pidió
+
+        def _poner_apagar(self, si):
+            """(21-dic, mejora 2509; la persona apagaba la PC a mano con shutdown y una vez cortó un render) Menú del
+            logo > «Apagar la PC al terminar»: vale para ESTE armado (no se guarda: al abrir otra vez está apagado).
+            Solo apaga si el armado termina bien y la cola de eventos queda vacía; avisa APAGAR_AVISO_S antes con
+            «No apagar» y Windows aún da su minuto (shutdown /t 60; «No apagar» lo cancela con shutdown /a)."""
+            self._apagar_al_final = bool(si)
+            registro.info("Apagar la PC al terminar: %s." % ("pedido" if si else "quitado"))
+            self._avisar("Al terminar bien (y sin eventos en la cola) la PC se apaga sola." if si else
+                         "La PC ya no se apaga al terminar.")
+
+        def _apagar_si_toca(self):
+            if not getattr(self, "_apagar_al_final", False):
+                return
+            try:
+                if motor.leer_cola():
+                    return                               # la cola sigue: se apaga tras el último
+            except Exception:
+                pass
+            self._apagar_al_final = False
+            self._apagado_cancelado = False
+            registro.info("Apagar la PC al terminar: en %d s." % APAGAR_AVISO_S)
+            self._avisar("Todo listo: la PC se apaga en %d s." % APAGAR_AVISO_S, "warn", ("No apagar", self._no_apagar))
+            self._aviso_celular("ok", "Terminado: la PC se apaga en %d s." % APAGAR_AVISO_S)
+            QTimer.singleShot(APAGAR_AVISO_S * 1000, self._apagar_ya)
+
+        def _no_apagar(self):
+            self._apagado_cancelado = True
+            self._apagar_al_final = False
+            if getattr(self, "_apagando", False):        # Windows ya cuenta su minuto: se cancela
+                self._apagando = False
+                qt_kit.correr_en_hilo(self, lambda: orden_apagar(False), lambda _r, _e: None, baja=True)
+            registro.info("Apagar la PC al terminar: cancelado.")
+            self._avisar("La PC no se apaga.")
+
+        def _apagar_ya(self):
+            if getattr(self, "_apagado_cancelado", False):
+                return
+            if self.trabajo is not None or self.copia is not None or self.flujo is not None:
+                registro.info("Apagar la PC al terminar: no, hay otro trabajo en marcha.")
+                self._avisar("La PC no se apaga: empezó otro trabajo.", "warn")
+                return
+            self._apagando = True
+
+            def listo(_r, error):
+                if error is not None:
+                    self._apagando = False
+                    self._avisar("No se pudo apagar la PC: %s" % error, "warn")
+            registro.info("Apagar la PC al terminar: apagando.")
+            qt_kit.correr_en_hilo(self, lambda: orden_apagar(True), listo, baja=True)
+            self._avisar("Apagando la PC en 1 minuto…", "warn", ("No apagar", self._no_apagar))
 
         def _indexar_fondo(self):
             """Al final y sin esperar: IntelliSearch (Better, con rostros) para buscar en DaVinci por lo que se ve o por

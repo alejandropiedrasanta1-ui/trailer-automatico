@@ -912,6 +912,10 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2509, "Apagar la PC al terminar", True,
+          "(21-dic; la persona apagaba a mano con shutdown y una vez cortó un render) menú del logo > «Apagar la PC al "
+          "terminar»: vale para ese armado, solo si termina bien y la cola queda vacía; avisa 60 s antes con «No "
+          "apagar» y Windows da su minuto. Apagada, el menú no lo ofrece")
 registrar(2508, "La misma toma nunca seguida, ni junto a un momento en vivo", True,
           "(21-dic, VISTO en seco en el de 30 y 45 min de la boda 19-dic: la 023 en vivo y justo detrás otro plano de "
           "la 023) si dos planos seguidos son de la misma toma y uno es en vivo o el relleno de al lado no basta, el "

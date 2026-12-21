@@ -63,6 +63,7 @@ EN = {
     "Nombres originales": "Original file names", "Carpeta del programa": "Program folder",
     "Cambiar la carpeta de eventos terminados…": "Change the finished-events folder…",
     "Armar solo al soltar una carpeta": "Build as soon as a folder is dropped",
+    "Apagar la PC al terminar": "Shut down the PC when done",
     "Ruido de DaVinci: usar el del clip actual": "DaVinci noise: use the current clip's",
     "Ruido de DaVinci: volver al del programa": "DaVinci noise: back to the program's",
     "Ver lo que va haciendo": "See what it's doing", "Agregar evento…": "Add event…", "Empezar ahora": "Start now",
