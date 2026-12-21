@@ -99,6 +99,45 @@ def ref_evento(items):
     return out
 
 
+_EVENTO = {"t": 0.0, "v": ""}
+_CARPETA_MOMENTO = {"MAQUILLAJE": "01 MAQUILLAJE", "IGLESIA": "02 IGLESIA", "FIESTA": "03 FIESTA"}   # = build_trailers
+
+
+def _evento():
+    """El nombre del evento (se recuerda 30 s, como _tipo_evento)."""
+    import time
+    if time.time() - _EVENTO["t"] > 30:
+        try:
+            import motor
+            _EVENTO["v"] = str(motor.leer_estado().get("evento") or "").strip()
+        except Exception:
+            _EVENTO["v"] = ""
+        _EVENTO["t"] = time.time()
+    return _EVENTO["v"]
+
+
+def _carpetas(item):
+    """(20-dic, mejora 2380; la persona: «deja carpetas en los metadatos para que no se pierdan nunca») A qué carpeta
+    pertenece cada foto y video, escrito DENTRO del archivo: el evento, la carpeta en la que llegó («carpeta_original»,
+    que el análisis anota una vez y no cambia aunque se mueva) y su carpeta del media pool de DaVinci (la misma que arma
+    `build_trailers.organizar_pool`: 03 VIDEO o 04 FOTOS / evento / momento / CAMARA, CELULAR o DRON). Si los archivos se
+    mezclan o se pasan a otro disco sueltos, cada uno sigue diciendo de dónde es."""
+    evento = _evento()
+    partes = []
+    if evento:
+        partes.append("evento " + evento)
+    orig = str(item.get("carpeta_original") or "").strip()
+    if orig:
+        partes.append("llegó en " + orig)
+    mom = "99 DESCARTADOS" if item.get("descartar") else _CARPETA_MOMENTO.get(str(item.get("momento") or ""))
+    if mom:
+        foto = item.get("tipo") == "foto"
+        fuente = "" if foto else ("DRON" if item.get("tipo") == "dron" or item.get("origen_hora") == "dji"
+                                  else "CELULAR" if item.get("origen_hora") == "iphone" else "CAMARA")
+        partes.append("en DaVinci " + " / ".join(x for x in ("04 FOTOS" if foto else "03 VIDEO", evento, mom, fuente) if x))
+    return " · ".join(partes)
+
+
 _TIPO = {"t": 0.0, "v": None}
 
 
@@ -502,7 +541,8 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
               ("SE VE (IA, en inglés)", flo if flo and not flo_es and not escena else ""),
               ("SE VE", ", ".join(et_f)),
               ("PLANTILLAS", receta.get("usos") or ""), ("AJUSTES SUGERIDOS", "; ".join(ajustes)), ("IMAGEN", imagen),
-              ("SONIDO", sonido), ("PERSONAS", "; ".join(personas)), ("TÉCNICO", ", ".join(tec))]
+              ("SONIDO", sonido), ("PERSONAS", "; ".join(personas)),
+              ("CARPETAS", _carpetas(item) if _mejora(2380) else ""), ("TÉCNICO", ", ".join(tec))]
     comentario = " | ".join("%s: %s" % (n, t) for n, t in grupos if t) + " | " + MARCA
     todas = ([momento] if momento else []) + etiquetas + sorted(clave) + et_c + et_f + et_i + et_s + \
         (["festejada"] if item.get("prota") else []) + et_d + et_l + (["sirve"] if sirve else ["no sirve"])

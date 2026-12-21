@@ -912,6 +912,23 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2382, "La revisión de cámara lenta no pregunta lo que ya se sabe malo", True,
+          "(20-dic, medido con la boda 27-nov: 9 % de los cuadros, unos 6 min de IA) la toma que la IA grande dio por "
+          "mala de principio a fin, y el arranque y el final que dijo que sobran, no se le vuelven a preguntar cada "
+          "medio segundo: quedan como no vistos y nunca van en cámara lenta. Apagada, se pregunta todo")
+registrar(2381, "El tope de grupos posando vale hasta el final de la plantilla", True,
+          "(20-dic, medido en seco con la boda 27-nov: las pasadas de «mismo tema» y «lo que se ve mal» metían otra "
+          "vez grupos posando, 11 de 70 planos en la Plantilla 4) con el tope del 10 % lleno, esas pasadas eligen una "
+          "toma que no sea de gente posando. Apagada, como antes")
+registrar(2380, "Las carpetas de cada toma, dentro de sus metadatos", True,
+          "(20-dic, la persona: «deja carpetas en los metadatos para que no se pierdan nunca») cada foto y video lleva "
+          "escrito el evento, la carpeta en la que llegó y su carpeta del media pool de DaVinci (grupo CARPETAS del "
+          "comentario). Apagada, sin ese grupo. Al encenderla o apagarla los metadatos se reescriben una vez")
+registrar(2379, "Bóveda de metadatos: una carpeta por evento y todo junto al material", True,
+          "(20-dic, la persona: «deja carpetas en los metadatos para que no se pierdan nunca») DATOS/metadatos/<EVENTO> "
+          "guarda el análisis del evento con una copia por día, y junto al material (.trailer/boveda) van las huellas "
+          "de la IA, los cortes de escena y los giros de sus archivos; lo que falte en el programa se recupera de ahí. "
+          "Apagada, como antes: solo la ficha .trailer/analisis.json")
 registrar(2378, "La IA de las tomas mira después de la IA grande si no caben juntas", True,
           "(20-dic, auditoría del registro del 18-dic, tarjeta de 16 GB: con las dos a la vez la revisión cuadro a "
           "cuadro iba 8 veces más lenta y la ventana se trabó 43 veces en 8 min) con una tarjeta de menos de 20 GB y "

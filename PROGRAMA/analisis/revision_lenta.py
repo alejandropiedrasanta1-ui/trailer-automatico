@@ -230,6 +230,39 @@ def _mejora_2336():
         return True
 
 
+def _mejora_2382():
+    try:
+        import mejoras
+        return mejoras.activa(2382)
+    except Exception:
+        return True
+
+
+def ya_malos(d, ts):
+    """(20-dic, mejora 2382; MEDIDO con el análisis de la boda 27-nov: 705 de los 7873 medios segundos firmes, 9 %, unos
+    6 min de IA) {segundo: por qué} de los medios segundos que el análisis YA sabe que no sirven y por eso no se le
+    preguntan a la IA: toda la toma si la 12B la dio por mala de principio a fin o dijo que no sirve, y el arranque y
+    el final que la 12B dijo que sobran (detalle: ini_s / fin_s). Quedan como «sin_ver», lo mismo que un cuadro que la
+    IA no contestó: NUNCA van en cámara lenta ni de plano final (no se da nada por limpio sin verlo)."""
+    ia = d.get("ia") if isinstance(d.get("ia"), dict) else {}
+    det = ia.get("detalle") if isinstance(ia.get("detalle"), dict) else {}
+    if det.get("mala") or ia.get("util") is False:
+        return {t: "toma mala" for t in ts}
+    try:
+        dur = float(d.get("dur") or 0.0)
+        ini = float(det.get("ini_s") or 0.0) if det.get("inicio") is False else 0.0
+        fin = float(det.get("fin_s") or 0.0) if det.get("final") is False else 0.0
+    except (TypeError, ValueError):
+        return {}
+    out = {}
+    for t in ts:
+        if ini > 0 and t < ini:
+            out[t] = "arranque que no sirve"
+        elif fin > 0 and dur > 0 and t > dur - fin:
+            out[t] = "final que no sirve"
+    return out
+
+
 def _mirar(ruta, ts):
     """[respuesta o None] de cada segundo de ts, A_LA_VEZ a la vez."""
     from concurrent.futures import ThreadPoolExecutor
@@ -345,12 +378,14 @@ def revisar(tomas, log=print, al_toma=None):
     if not vision_ia.modelo(log) or not vision_ia.grande():
         log("La revisión de lo que puede ir en cámara lenta necesita la IA grande (Gemma 4 12B): queda para después.")
         return 0
-    plan = []                                     # (toma, [segundos], [tramos en segundos])
+    plan = []                                     # (toma, [segundos], [tramos en segundos], {segundo ya sabido malo})
+    sin_sabidos = _mejora_2382()
     for d in tomas:
         tramos = tramos_firmes(d) if se_mira(d) else []
         ts = [round((i + 0.5) * PASO, 2) for a, b in tramos for i in range(a, b + 1)]
-        plan.append((d, ts, [[round(a * PASO, 2), round((b + 1) * PASO, 2)] for a, b in tramos]))
-    total = sum(len(p[1]) for p in plan)
+        plan.append((d, ts, [[round(a * PASO, 2), round((b + 1) * PASO, 2)] for a, b in tramos],
+                     ya_malos(d, ts) if sin_sabidos else {}))
+    total = sum(len(p[1]) - len(p[3]) for p in plan)
     # (16-dic, la persona: «creo que se trabó el análisis») 3979 cuadros de 39 tomas tardaron 37 min (0,55 s por
     # cuadro) y la página del armado se quedaba en «Analizar 0 %»: se dice cuánto tarda y cada toma avisa al terminar
     # (interfaz/progreso.py la cuenta: pista «IA lenta»)
@@ -361,26 +396,30 @@ def revisar(tomas, log=print, al_toma=None):
                                                        0.8 if _mejora_2336() else 1.0) / 60.0))
                                                    if cuenta and total else ""))
     candado = threading.Lock()
-    hechas, vistos_n, deducidos_n = [0], [0], [0]
+    hechas, vistos_n, deducidos_n, sabidos_n = [0], [0], [0], [0]
     nuevo = _mejora_2336()
 
     def una(p):
-        d, ts, tramos = p
+        d, ts, tramos, sabidos = p
         malos = []
         deducidos = {}
         if ts:
+            ts_ia = [t for t in ts if t not in sabidos]   # (mejora 2382) lo que ya se sabe malo no se pregunta
             if nuevo:
-                res, deducidos = _de_lejos(d["ruta"], ts)
+                res, deducidos = _de_lejos(d["ruta"], ts_ia)
                 # (mejora 2336) sin respuesta = otra oportunidad; antes contaba como LIMPIO y podía ir en lento
-                otra = [t for t in ts if t not in deducidos and res.get(t) is None]
+                otra = [t for t in ts_ia if t not in deducidos and res.get(t) is None]
                 res.update((t, r) for t, r in zip(otra, _mirar(d["ruta"], otra)) if r is not None)
             else:
-                res = dict(zip(ts, _mirar(d["ruta"], ts)))
-            preguntados = [t for t in ts if t not in deducidos]
+                res = dict(zip(ts_ia, _mirar(d["ruta"], ts_ia)))
+            preguntados = [t for t in ts_ia if t not in deducidos]
             sin_respuesta = sum(1 for t in preguntados if res.get(t) is None)
             if sin_respuesta > len(preguntados) // 2:     # la IA no contestó: queda pendiente para otra vez
                 return None
             for t in ts:
+                if t in sabidos:
+                    malos.append([t, "sin_ver", sabidos[t]])
+                    continue
                 if t in deducidos:
                     malos.append([t, deducidos[t], ""])
                     continue
@@ -395,6 +434,7 @@ def revisar(tomas, log=print, al_toma=None):
             hechas[0] += 1
             vistos_n[0] += len(ts)
             deducidos_n[0] += len(deducidos)
+            sabidos_n[0] += len(sabidos)
             if ts and _mejora_2343():
                 try:                             # (mejora 2343) cada toma, con lo que la página dibuja
                     pant = " | " + json.dumps(para_pantalla(d, lim), separators=(",", ":"))
@@ -419,6 +459,8 @@ def revisar(tomas, log=print, al_toma=None):
         una(p)
     malos = sum(len((p[0].get("ia") or {}).get("limpio", {}).get("malos") or []) for p in plan)
     log("Cámara lenta revisada: %d cuadros, %d con algo delante, de espaldas o borrosos%s." % (
-        vistos_n[0], malos, " (%d preguntados; %d entre dos malos, sin preguntar)" % (
-            vistos_n[0] - deducidos_n[0], deducidos_n[0]) if deducidos_n[0] else ""))
+        vistos_n[0], malos, " (%d preguntados; %d entre dos malos%s, sin preguntar)" % (
+            vistos_n[0] - deducidos_n[0] - sabidos_n[0], deducidos_n[0],
+            " y %d que el análisis ya sabía malos" % sabidos_n[0] if sabidos_n[0] else "")
+        if deducidos_n[0] or sabidos_n[0] else ""))
     return hechas[0]

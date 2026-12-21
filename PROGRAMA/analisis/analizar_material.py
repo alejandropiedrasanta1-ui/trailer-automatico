@@ -4042,6 +4042,12 @@ def _huella_campos(campos):
 SIN_METADATOS = {"si": False}      # (2-dic) motor lo enciende al continuar un armado
 
 
+def _carpeta_de(ruta):
+    """«27 NOV BODA / ORIGINAL VIDEO / HORIZONTAL»: las tres últimas carpetas de un archivo (sin la letra del disco)."""
+    partes = [p for p in re.split(r"[\\/]", os.path.dirname(os.path.abspath(ruta))) if p and not p.endswith(":")]
+    return " / ".join(partes[-3:])
+
+
 def _metadatos_visibles(cache, items, log, fecha=None):
     """(18-nov, la persona: «no hay metadatos en los videos y deberían estar») Lo que se entiende de cada VIDEO queda
     escrito dentro del archivo original como etiquetas normales (titulo y comentario que se ven en Propiedades >
@@ -4119,6 +4125,11 @@ def _metadatos_visibles(cache, items, log, fecha=None):
         ruta = it["ruta"]
         try:
             k = _clave(ruta)
+            d_c = cache.get(k)                   # (20-dic, mejora 2380) la carpeta en la que llegó: una vez y no cambia
+            if isinstance(d_c, dict):
+                if not d_c.get("carpeta_original"):
+                    d_c["carpeta_original"] = _carpeta_de(ruta)
+                it.setdefault("carpeta_original", d_c["carpeta_original"])
             ref = {"nitidez": ref_fotos} if it.get("tipo") == "foto" else {
                 "nit": refs.get((it.get("camara") or "?", it.get("ancho"), it.get("tipo")))}
             ref.update(ref_ia.get("foto" if it.get("tipo") == "foto" else "video") or {})
@@ -4364,6 +4375,7 @@ def _guardar_fichas(cache):
         if isinstance(v, dict) and v.get("ruta") and os.path.exists(v["ruta"]):
             _incrustar(v)
     if not escribir_en_material():               # (15-dic) prueba en seco: la ficha y el .csv solo en DATOS (la caché)
+        _a_la_boveda(cache, False)
         return aparte
     items_g = _items_guardados() if _mejora(1981) else None
     for raiz in _raices():
@@ -4394,7 +4406,18 @@ def _guardar_fichas(cache):
                     aparte.append(raiz)
                 except Exception:
                     pass
+    _a_la_boveda(cache, True)
     return aparte
+
+
+def _a_la_boveda(cache, en_material):
+    """(20-dic, mejora 2379) La bóveda de metadatos (boveda.py): el análisis del evento con copias fechadas en
+    DATOS/metadatos/<EVENTO> y, junto al material, las huellas, cortes y giros de SUS archivos. No lanza nunca."""
+    try:
+        import boveda
+        boveda.guardar(cache, _raices(), en_material)
+    except Exception:
+        pass
 
 
 def _items_guardados():
@@ -6183,6 +6206,17 @@ def analizar(base=DEF_BASE, log=print, hilos=None):
     if not os.environ.get("TRAILER_SIN_RECUPERAR"):          # (1.8.2) las pruebas «desde cero» no lo recuperan
         recuperadas = _leer_fichas(cache)   # (17-nov) el analisis que viaja con el material («.trailer» en su carpeta)
         recuperadas += _leer_incrustados(cache, lista)      # y el incrustado en cada archivo
+        try:                                # (20-dic, mejora 2379) y lo que falte, de la bóveda de metadatos
+            import boveda
+            claves_b = []
+            for _t, r in lista:
+                try:
+                    claves_b.append(_clave(r))
+                except OSError:
+                    pass
+            boveda.recuperar(cache, claves_b, _raices_y_arriba(), log)
+        except Exception:
+            pass
     if recuperadas:
         log("Recuperé el análisis de %d archivos (va guardado junto al material): no se vuelven a analizar."
             % recuperadas)

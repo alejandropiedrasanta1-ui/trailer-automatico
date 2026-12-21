@@ -1444,6 +1444,14 @@ def _otra_de_su_momento(plan, elegidas, i, piezas, vistos, momento_de, fotos=(),
                for j in (i - 1, i + 1) if 0 <= j < len(elegidas) and ruta_de(j) and j not in fotos]
     t0, t1 = _ventana_ordenada(*((hora_vecina(-1), hora_vecina(1)) if cronologico else (None, None)))
     mejor = None
+    # (20-dic, mejora 2381; MEDIDO en seco con la boda 27-nov: menos_posado y en_orden_cronologico dejaban los grupos
+    # posando en su tope —7 de 70 en la PLANTILLA 4— y estas dos pasadas, que van después, los subían a 11; en la 5, de
+    # 5 a 9 de 64) con el tope de lo posado lleno, la que entra no es otro grupo posando (como en_orden_cronologico)
+    sin_posado = False
+    if _mejora_n(2381):
+        n_pos = sum(1 for k, e in enumerate(elegidas) if k != i and _posado(e[0] or {})
+                    and (e[0] or {}).get("tipo") not in ("dron", "foto"))
+        sin_posado = n_pos >= max(1, int(math.ceil(TOPE_POSADO_PL * len(elegidas))))
     # (18-dic, VISTO en la Horizontal 2 de la boda 6-dic: «1 se queda (no hay otra)» en lo que se ve mal y 27 del mismo
     # tema) en las automáticas la que entra ya va grabada entre el plano de antes y el de después: si ninguna de su
     # momento cabe, una de otro momento a esa hora (el borde de dos momentos), como en sin_tomas_de_mas
@@ -1462,6 +1470,8 @@ def _otra_de_su_momento(plan, elegidas, i, piezas, vistos, momento_de, fotos=(),
             if cronologico and v.get("reloj") == "dudoso":
                 continue                                 # su hora no vale para ponerla en su sitio del día
             if vale is not None and not vale(v):
+                continue
+            if sin_posado and _posado(v):
                 continue
             try:
                 buenos = plan.utiles(v, [m] if (m and con_momento) else None)
