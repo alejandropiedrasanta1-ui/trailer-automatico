@@ -217,10 +217,26 @@ def hay():
     return bool(b.get("whoosh")) and bool(b.get("golpe"))
 
 
-def elegir(tipo, largo_max=None, grave=None):
-    """(ruta, medida) del sonido de ese tipo menos usado en este evento (nunca el mismo que el anterior); None."""
+SUBE_HOLGURA_S = 0.5          # (mejora 2397) una subida puede tardar esto más que su hueco: se le recorta la cabeza
+
+
+def _por_subida():
+    try:
+        import mejoras
+        return mejoras.activa(2397)
+    except Exception:
+        return True
+
+
+def elegir(tipo, largo_max=None, grave=None, sube_max=None):
+    """(ruta, medida) del sonido de ese tipo menos usado en este evento (nunca el mismo que el anterior); None.
+    sube_max (21-dic, mejora 2397; MEDIDO: de 19 subidas del banco solo 8 duran ≤ 3 s, pero 17 SUBEN en ≤ 3,5 s y
+    poner(al="fin") ya les recorta la cabeza): las que terminan en su pico se eligen por lo que tardan en subir, no por
+    lo que dura el archivo: el doble de variedad y menos veces la misma subida en un evento."""
     lista = banco().get(tipo) or []
-    if largo_max:
+    if sube_max:
+        lista = [x for x in lista if x[1].get("sube", 99.0) <= sube_max] or lista
+    elif largo_max:
         lista = [x for x in lista if x[1]["dur"] <= largo_max] or lista
     if grave is not None:
         con = [x for x in lista if (x[1].get("grave", 0) >= 0.3) == grave]
@@ -288,7 +304,10 @@ def poner(tl, mp, carpeta, t, tipo, cuadro, fps, ocupado, nivel=None, largo_max=
     st = tl.GetStartFrame()
     fin_tl = tl.GetEndFrame() - st
     largo_max = largo_max or LARGO_MAX_S.get(tipo)
-    el = elegir(tipo, largo_max, grave)
+    if al == "fin" and largo_max and _por_subida():
+        el = elegir(tipo, None, grave, sube_max=largo_max + SUBE_HOLGURA_S)
+    else:
+        el = elegir(tipo, largo_max, grave)
     if el is None:
         return None
     ruta, m = el

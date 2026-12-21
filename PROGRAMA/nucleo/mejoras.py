@@ -912,6 +912,13 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2397, "SFX: más variedad de subidas", True,
+          "(21-dic, medido en el banco: solo 8 de 19 subidas duraban ≤ 3 s) las subidas que terminan en un golpe se "
+          "eligen por lo que tardan en subir (17 sirven) y se les recorta la cabeza. Apagada, solo las cortas")
+registrar(2396, "Bailes en vivo sin salto de volumen", True,
+          "(21-dic, medido en el video de 15 min de la boda 19-dic: el primer baile en vivo sonaba 3,8 LU sobre la "
+          "música de fondo, con +6 LU en un segundo al entrar) cada baile en vivo queda 2 dB más bajo y entra en "
+          "1,2 s. Apagada, como antes (los discursos y votos no cambian en ningún caso)")
 registrar(2395, "Plantillas: el último plano es el momento más bonito", True,
           "(21-dic, la persona: «mejora los finales de las plantillas») el cierre de cada plantilla pesa lo bonito del "
           "tramo (beso, primer baile, vals, bengalas) como en los videos del programa (mejora 2384). Apagada, solo la "

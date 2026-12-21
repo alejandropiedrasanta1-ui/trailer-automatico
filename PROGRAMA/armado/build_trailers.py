@@ -11731,6 +11731,7 @@ def voces_en_vivo(zonas, fps):
             for pa, pb, ultimo in pedazos:
                 out.append({"item": p["item"], "ini": pa, "fin": pb, "zona": nombre,
                             "tipo": "EN VIVO", "texto": "", "oraciones": [], "papel": "vivo", "momento_voz": nombre,
+                            "show": bool(p.get("show")),       # (mejora 2396) un baile: suena con la música del salón
                             "pos": ini[k] + int(round((pa - a0) * fps)), "cola_vivo": cola if ultimo else 0.3,
                             "sin_charla": len(malos)})
     return out
@@ -12005,6 +12006,36 @@ def pulir_voz(x, aislar=None):
     return ok
 
 
+# (21-dic, mejora 2396; la persona: «mejora los SFX y la música»; MEDIDO en su video de 15 min de la boda 19-dic con
+# ebur128: la música de fondo va a -15,3 LUFS y el primer baile EN VIVO —138 s con la música del salón— a -11,5: 3,8 LU
+# más fuerte, con un salto de +6 LU en un segundo al entrar y -5 al salir) un baile en vivo es música, no voz: queda a
+# unos 2 LU sobre la música de fondo (como la voz aislada, mezcla.VOZ_DAVINCI) y entra en 1,2 s en vez de 0,5 (los 0,5 s
+# eran para no comerse las primeras palabras de un discurso). Los discursos y votos en vivo no cambian.
+VIVO_SHOW_BAJA_DB = 2.0
+VIVO_SHOW_ENTRA_S = 1.2
+VIVO_SHOWS = set()            # el cuadro donde empieza cada baile en vivo de la línea que se está armando
+
+
+def bajar_shows(tl):
+    """(mejora 2396) Tras nivelar: cada baile en vivo (VIVO_SHOWS), VIVO_SHOW_BAJA_DB más bajo. Devuelve cuántos."""
+    n = 0
+    if not VIVO_SHOWS or not _mejora(2396):
+        return 0
+    for t in range(1, int(tl.GetTrackCount("audio") or 0) + 1):
+        if "VOZ" not in str(tl.GetTrackName("audio", t) or "").upper():
+            continue
+        for x in tl.GetItemListInTrack("audio", t) or []:
+            if x.GetStart() not in VIVO_SHOWS:
+                continue
+            try:
+                vol = float(x.GetProperty("AudioVolume") or 0.0)
+                g = round(vol - VIVO_SHOW_BAJA_DB, 1)
+                n += bool(x.SetProperty("AudioVolume", g) or x.SetProperty("Volume", g))
+            except Exception:
+                pass
+    return n
+
+
 def poner_voces(tl, mp, pool, voces, fps):
     """Pone cada voz ya ubicada (v['pos']) en la pista VOZ (solo el audio), con fundidos y pulida (aislamiento de voz
     y nivelador de dialogo). Devuelve [(inicio, fin, voz)] en frames de timeline (para bajar la musica debajo)."""
@@ -12018,6 +12049,7 @@ def poner_voces(tl, mp, pool, voces, fps):
     tl.SetTrackLock("audio", t, False)
     st = tl.GetStartFrame()
     tramos, aisladas = [], 0
+    VIVO_SHOWS.clear()
     # (8-dic, mejora 14) todas las voces en UNA llamada a DaVinci (antes una por voz); cada clip puesto se reconoce
     # por donde empieza (en la pista VOZ no se enciman). La que DaVinci no puso se salta, como antes
     pedidos = []
@@ -12070,7 +12102,11 @@ def poner_voces(tl, mp, pool, voces, fps):
             # el discurso empezaba con sus primeras palabras casi mudas— y sale en hasta 2 s dentro de su cola
             try:
                 sale = min(2.0, max(0.3, float(v.get("cola_vivo", 2.0))))
-                x.SetFades({"FadeIn": int(0.5 * fps), "FadeOut": int(sale * fps)})
+                entra = 0.5
+                if v.get("show") and _mejora(2396):  # (mejora 2396) un baile no tiene «primeras palabras»: entra suave
+                    entra = min(VIVO_SHOW_ENTRA_S, max(0.5, (x.GetEnd() - x.GetStart()) / float(fps) / 4.0))
+                    VIVO_SHOWS.add(x.GetStart())
+                x.SetFades({"FadeIn": int(entra * fps), "FadeOut": int(sale * fps)})
             except Exception:
                 pass
             tramos.append((x.GetStart(), x.GetEnd(), v))
@@ -15576,6 +15612,13 @@ def main():
             info["mezcla"] = _modulo("mezcla").nivelar(tl, fps, BASE, print)
         except Exception as ex:
             aviso("%s: no se pudo nivelar el sonido (%s)" % (nombre, ex))
+        try:                                     # (mejora 2396) los bailes en vivo, sin salto sobre la música de fondo
+            n_sh = bajar_shows(tl)
+            if n_sh:
+                print("%s: %d baile%s en vivo %.0f dB más cerca de la música de fondo (sin salto al entrar)." % (
+                    nombre, n_sh, "" if n_sh == 1 else "s", VIVO_SHOW_BAJA_DB))
+        except Exception as ex:
+            aviso("%s: los bailes en vivo sin acercar a la música (%s)" % (nombre, ex))
         try:                                     # (5-dic) el diseño sonoro, a su distancia de la música ya nivelada
             if _banco_sfx() is not None:
                 _banco_sfx().ajustar(tl, fps, print)
