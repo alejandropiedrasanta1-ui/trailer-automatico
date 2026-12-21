@@ -21,6 +21,10 @@ import sys
 import math
 import time
 _T_ARRANQUE = time.perf_counter()        # para medir cuanto tarda en abrir (ver _tiempo)
+if "--mcp" in sys.argv[1:]:              # (20-dic) el puente MCP no usa el motor, el registro ni Qt: sin cargarlos
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
+    import mcp_puente                    # contesta ~130 ms antes a quien conecta (main() lo sigue atendiendo igual)
+    sys.exit(mcp_puente.principal())
 import random
 import traceback
 
