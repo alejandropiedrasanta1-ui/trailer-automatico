@@ -11,7 +11,10 @@ la música de intro de un estilo desde su principio (como la coloca el programa:
     python PROGRAMA/herramientas/hacer_intros_fotos.py            todas
     python PROGRAMA/herramientas/hacer_intros_fotos.py giro luz   solo esas
     python PROGRAMA/herramientas/hacer_intros_fotos.py --tiempos  cuánto tarda cada clip (sin escribir ejemplos)
-    python PROGRAMA/herramientas/hacer_intros_fotos.py --hoja <carpeta> [claves] [--vertical]   5 cuadros de cada una
+    python PROGRAMA/herramientas/hacer_intros_fotos.py --hoja <carpeta> [claves] [300] [--vertical]   5 cuadros de cada una
+    python PROGRAMA/herramientas/hacer_intros_fotos.py --detalle <carpeta> [claves] [--vertical]   12 cuadros de cada
+                                                       .mp4 que dejó --hoja (la intro entera: detalle_<clave>.jpg)
+    (sin opciones REHACE los ejemplos de «Ver más»: pisa recursos/audio/INTROS y recursos/intros_fotos)
 """
 import math
 import os
@@ -164,10 +167,54 @@ def hoja(carpeta, claves, cuadros=0, vertical=False):
     return sal
 
 
+def detalle(carpeta, claves, vertical=False, cuantos=12):
+    """(20-dic) La intro ENTERA de un vistazo: `cuantos` cuadros repartidos de cada <clave>.mp4 que --hoja dejó en
+    `carpeta` (el primero y el último incluidos: el arranque y el cuadro que casa con el corte al video), en
+    `carpeta`/detalle_<clave>.jpg, cada cuadro con su número. La hoja solo enseña los 5 cuadros del caption."""
+    import cv2
+    import numpy as np
+    tam, col = ((270, 480), 6) if vertical else ((480, 270), 4)
+    hechas = []
+    for c in claves:
+        cap, fotogramas = cv2.VideoCapture(os.path.join(carpeta, c + ".mp4")), []
+        while True:
+            ok, im = cap.read()
+            if not ok:
+                break
+            fotogramas.append(im)
+        cap.release()
+        if not fotogramas:
+            continue
+        n = len(fotogramas)
+        celdas = []
+        for q in sorted({int(round(i * (n - 1) / float(cuantos - 1))) for i in range(cuantos)}):
+            ch = cv2.resize(fotogramas[q], tam, interpolation=cv2.INTER_AREA)
+            cv2.putText(ch, str(q), (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4)
+            cv2.putText(ch, str(q), (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+            celdas.append(ch)
+        while len(celdas) % col:
+            celdas.append(np.zeros_like(celdas[0]))
+        sal = os.path.join(carpeta, "detalle_%s.jpg" % c)
+        cv2.imencode(".jpg", np.vstack([np.hstack(celdas[i:i + col]) for i in range(0, len(celdas), col)]),
+                     [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tofile(sal)
+        hechas.append(sal)
+    return hechas
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
+    conocidas = ("--hoja", "--detalle", "--tiempos", "--vertical")
+    if any(a.startswith("-") and a not in conocidas for a in args):
+        # (20-dic) «--help» o una opción mal escrita REHACÍA los ejemplos de «Ver más» (pisa recursos/…): ahora solo
+        # enseña la ayuda
+        print(__doc__)
+        sys.exit(0 if any(a in ("-h", "--help", "--ayuda") for a in args) else 2)
     claves = [a for a in args if a in IF.ESTILOS or a == "zoom"] or ["zoom"] + IF.ORDEN
-    if "--hoja" in args:                             # --hoja <carpeta> [claves] [cuadros]
+    if "--detalle" in args:                          # --detalle <carpeta> [claves] [--vertical]: de los .mp4 de --hoja
+        k = args.index("--detalle")
+        print("\n".join(detalle(args[k + 1], [c for c in claves if c != "zoom" or "zoom" in args],
+                                vertical="--vertical" in args)))
+    elif "--hoja" in args:                           # --hoja <carpeta> [claves] [cuadros]
         k = args.index("--hoja")
         # (11-dic) la Zoom y las otras de Ajustes también, si se piden: en las plantillas horizontales van como clip
         print(hoja(args[k + 1], [c for c in claves if c != "zoom" or "zoom" in args],

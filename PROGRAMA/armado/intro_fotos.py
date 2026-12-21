@@ -38,7 +38,7 @@ PISTA = "INTRO FOTOS"
 PISTA_SFX = "INTRO SFX"
 SFX_COLA_S = 2.6                       # lo que suena el SFX después del impacto (con 40 cuadros = lo que dura la rampa)
 DESTELLO_F = 12                        # cuadros del destello blanco con que entra el video
-VERSION = 6                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA; 4: 18-dic, giro/tira/polaroids/vuelo; 5: las 11 en vertical; 6: 20-dic, abanico y vuelo sobre el título)
+VERSION = 7                            # al cambiar una animación, sube: rehace los clips guardados (2: 11-dic, _ESPERA; 3: 12-dic, _LLEGA; 4: 18-dic, giro/tira/polaroids/vuelo; 5: las 11 en vertical; 6: 20-dic, abanico y vuelo sobre el título; 7: 20-dic, vuelo/abanico/polaroids enteros en el cuadro, mosaico sin caras bajo el título)
 AY_VERTICAL = 0.34                     # (mejora 2320) dónde se recorta una foto vertical en un cuadro apaisado (0 arriba)
 
 ESTILOS = {
@@ -458,19 +458,26 @@ def _mesa(L):
 
 def _polaroids(L, fotos):
     paso, lead, N = 9.0, 6, 80
-    lado = 380 if W >= H else 440                    # (18-dic) en 9:16, más grandes: llenan el alto
+    # (20-dic, VISTO en 9:16: con 440 las de los lados salían cortadas por el borde del cuadro y la fila de abajo rozaba
+    # el título) 400: caben las dos columnas con margen
+    lado = 380 if W >= H else 400                    # (18-dic) en 9:16, más grandes: llenan el alto
+    GRANDE = 1.25 if W >= H else 1.3                 # la última, la que se acerca al final
     cards = []
-    for f in fotos:
-        c = L.tarjeta(L.cubrir(f, lado, lado, ay=0.3), borde=20, abajo=80)
-        cards.append((c, L.sombra(c)))
+    for k_, f in enumerate(fotos):
+        # (20-dic) la grande del final se hacía con la foto de 380 px y se agrandaba 1,25: blanda justo la que más se
+        # mira (y luego se le acerca la cámara). Ahora se recorta ya a su tamaño
+        e_ = GRANDE if k_ == 7 else 1.0
+        c = L.tarjeta(L.cubrir(f, int(lado * e_), int(lado * e_), ay=0.3), borde=int(20 * e_), abajo=int(80 * e_))
+        cards.append((c, L.sombra(c, 18 * e_, 0.55, int(50 * e_))))
     # (18-dic; VISTO en la hoja: las de (730, 800) y (1180, 810) y la grande del final caían sobre el título —abajo al
     # centro— y «Valeria» se perdía sobre el borde blanco) abajo al centro no cae ninguna: las dos de allí suben al
     # medio y la grande del final, más arriba y algo menor (su borde de abajo queda encima del título)
     slots = [(310, 300, -9, 1.0), (1590, 770, 7, 1.0), (640, 470, -5, 1.0), (1250, 290, 6, 1.0),
-             (300, 790, 8, 1.0), (1610, 300, -7, 1.0), (1320, 520, -4, 1.0), (960, 430, 3, 1.25)]
+             (300, 790, 8, 1.0), (1610, 300, -7, 1.0), (1320, 520, -4, 1.0), (960, 405, 3, 1.0)]
     if W < H:                                        # (18-dic) en 9:16: tres filas, todas encima del título (~0,7 del alto)
-        slots = [(290, 300, -9, 1.0), (790, 330, 7, 1.0), (300, 690, -5, 1.0), (790, 650, 6, 1.0),
-                 (270, 1040, 8, 1.0), (810, 1020, -7, 1.0), (560, 480, -4, 1.0), (540, 690, 3, 1.3)]
+        slots = [(295, 335, -9, 1.0), (785, 350, 7, 1.0), (300, 700, -5, 1.0), (790, 665, 6, 1.0),
+                 (285, 1015, 8, 1.0), (800, 1000, -7, 1.0), (560, 500, -4, 1.0), (540, 680, 3, 1.0)]
+    px, py = slots[7][0], slots[7][1] - 40 * GRANDE  # el centro de la FOTO de la grande (sin la franja de papel)
     hechas = {0: _mesa(L)}
 
     def poner(img, k, e, a):
@@ -497,10 +504,16 @@ def _polaroids(L, fotos):
                 img = poner(img, k, eo(g), min(1.0, g * 3))
         f0 = lead + 7 * paso + 3
         u = c01((f - f0) / (N - f0))
-        z = (1.04 - 0.04 * f / N) * (1 + 0.62 * ei(u))
-        return L.afin(img, W / 2, H / 2, z, 0, reflejo=True) + 0.6 * u ** 3
+        # (20-dic, VISTO: el acercamiento final iba al centro del cuadro y se quedaba en 1,6: el último cuadro era la
+        # mesa con la grande arriba y medio fuera) ahora va HACIA la foto de la grande, que acaba centrada y llenando
+        # el alto (el ancho en 9:16): «la última se acerca hasta llenar la pantalla»
+        zs, zf, t = 1.04 - 0.04 * f / N, 1 + 1.0 * ei(u), eio(u)
+        x1, y1 = W / 2 + (px - W / 2) * zs, H / 2 + (py - H / 2) * zs
+        return L.afin(img, x1 + (W / 2 - x1) * (zf + t), y1 + (H / 2 - y1) * (zf + t), zs * zf, 0,
+                      reflejo=True) + 0.6 * u ** 3
 
-    return dict(N=N, cuadro=cuadro, S=6, obt=0.5)
+    # mas: en el acercamiento final, el doble de muestras (los bordes blancos corren y la estela se veía a saltos)
+    return dict(N=N, cuadro=cuadro, S=6, obt=0.5, mas=lambda f: 2 if f > lead + 7 * paso + 5 else 1)
 
 
 TIRA_CORRE = 0.6     # (18-dic; VISTO cuadro a cuadro: la película corría los 5 cuadros de cada foto y ~60 % de la intro
@@ -608,6 +621,29 @@ def _mosaico(L, fotos):
     cols = 4 if W >= H else 2                        # (18-dic) en 9:16 la rejilla es de 2 x 4 (540 x 480)
     TW, TH = W // cols, H // (8 // cols)
     tiles = [L.cubrir(f, TW - 8, TH - 8, ay=0.3) for f in fotos]
+    # (20-dic, VISTO en la hoja: el mural llena la pantalla y el título caía sobre la cara de la foto que tocara debajo
+    # —la «V» de Valeria cruzando la cara de la celda de abajo al centro—) qué foto va en cada celda se elige: bajo
+    # el título (su franja: del alto de las letras a la línea de abajo, el 60 % del ancho; en 9:16 el 84 %) van las
+    # fotos cuya cara queda fuera de él; con todo igual, cada una en su sitio de siempre
+    by0, by1 = H * 0.735 - 98, H * 0.735 + 162
+    bx0, bx1 = (W * 0.20, W * 0.80) if W >= H else (W * 0.08, W * 0.92)
+
+    def tapa(i, c):
+        par = L._focos.get(id(tiles[i]))
+        if par is None or par[0]() is not tiles[i]:
+            return 0.0
+        ox, oy, t = (c % cols) * TW + 4, (c // cols) * TH + 4, 0.0
+        for (x, y, w, h) in par[1]:
+            ix = max(0.0, min(ox + x + w, bx1) - max(ox + x, bx0))
+            iy = max(0.0, min(oy + y + h, by1) - max(oy + y, by0))
+            t += ix * iy / max(1.0, w * h)
+        return t
+    tapan = [[tapa(i, c) for c in range(8)] for i in range(8)]
+    if any(tapan[k][k] > 0.02 for k in range(8)):
+        import itertools
+        mejor = min(itertools.permutations(range(8)),
+                    key=lambda p_: sum(tapan[i][c] + (0.01 if i != c else 0.0) for c, i in enumerate(p_)))
+        tiles = [tiles[i] for i in mejor]
     orden = [0, 5, 2, 7, 4, 1, 6, 3]
     dirs = [(0, -1), (0, 1), (-1, 0), (1, 0), (0, 1), (0, -1), (1, 0), (-1, 0)]
     mural = np.zeros((H, W, 3), np.float32)
@@ -627,7 +663,8 @@ def _mosaico(L, fotos):
             e = eo(g / 5.0)
             dx, dy = dirs[j]
             L.pegar(img, tiles[k], (k % cols) * TW + 4 + dx * (1 - e) * 760, (k // cols) * TH + 4 + dy * (1 - e) * 760,
-                    1 + (0.9 * math.exp(-max(0.0, g - 5) / 1.5) if g >= 4 else 0.0))
+                    # (20-dic, VISTO: al encajar, cada foto brillaba 1,9 veces —las claras, dos cuadros en blanco—) 1,5
+                    1 + (0.5 * math.exp(-max(0.0, g - 5) / 1.5) if g >= 4 else 0.0))
         u = c01((f - f_ult - 4) / (N - f_ult - 4))
         return L.afin(img, W / 2, H / 2, 1.0 + 0.05 * u + 0.5 * ei(u), 0, reflejo=True) + 0.6 * u ** 4
 
@@ -857,14 +894,31 @@ def _abanico(L, fotos):
     # (20-dic, VISTO en la hoja: el abanico iba bajo —PY 1770, cartas de 400x600—, las cartas de los lados salían
     # cortadas por abajo, el título caía ENCIMA de las fotos y el tercio de arriba quedaba vacío) el arco sube y las
     # cartas bajan un 10 %: caben enteras y su borde de abajo (arco de radio R - 282) queda sobre el título (705)
-    PASO_A, PX, PY, R = 10.5, 960.0, 1535.0, 1190.0
+    # (20-dic, 2.ª pasada, VISTO en el detalle: abierto del todo, las cartas de las puntas se salían del cuadro —74 px
+    # por lado en apaisado y 113 en 9:16, con la esquina cortada—) el abanico se cierra un poco y CABE entero (42 px de
+    # margen en apaisado; en 9:16, cartas un 5 % menores); como cada carta enseña solo su parte izquierda (la tapa la
+    # siguiente), la cara se recorta hacia ahí (lado) y la última, que se ve entera, centrada
+    PASO_A, PX, PY, R = 8.8, 960.0, 1535.0, 1190.0
     tam, fondo_tam = (360, 540), (480, 270)
+    VIS, ZF = 0.27, 1.0                              # dónde cae la cara en la carta (parte de su ancho): lo que se ve
     if W < H:                                        # (18-dic) en 9:16: el arco más cerrado, en medio y encima del título
-        PASO_A, PX, PY, R = 8.5, 540.0, 1400.0, 600.0
-        tam, fondo_tam = (420, 630), (270, 480)
+        PASO_A, PX, PY, R = 6.2, 540.0, 1400.0, 600.0
+        tam, fondo_tam = (400, 600), (270, 480)
+        VIS, ZF = 0.5, 1.7                           # (ahí cada carta enseña una tira: la cara, centrada)
+
+    def lado(fo, k):
+        par = L._caras.get(id(fo))
+        if k == 7 or par is None or par[0]() is not fo:
+            return 0.5
+        ih, iw = fo.shape[:2]
+        fw = tam[0] / (iw * max(tam[0] / float(iw), tam[1] / float(ih)))
+        if fw >= 0.999:
+            return 0.5
+        c = max(par[1], key=lambda q: q[3])
+        return c01((c[0] + c[2] / 2.0 - VIS * fw) / (1.0 - fw))
     cards, fondos = [], []
-    for f in fotos:
-        c = L.tarjeta(L.cubrir(f, tam[0], tam[1], ay=0.3), borde=12)
+    for k_, f in enumerate(fotos):
+        c = L.tarjeta(L.cubrir(f, tam[0], tam[1], ax=lado(f, k_), ay=0.3), borde=12)
         # tarjeta y sombra en UNA capa (la sombra corrida abajo a la derecha): la mitad de trabajo por cuadro
         sm = L.sombra(c, 14, 0.45, 40)
         sm = cv2.warpAffine(sm, np.float32([[1, 0, 10], [0, 1, 16]]), (sm.shape[1], sm.shape[0]))
@@ -899,7 +953,10 @@ def _abanico(L, fotos):
         if quieta:
             quietas[n] = img
         if c > 0:
-            img = L.afin(img, W / 2, H / 2 + (H / 2 - (PY - R)) * 1.9 * ei(c), 1 + 1.0 * ei(c), 0, reflejo=True) + 0.6 * c ** 4
+            # (20-dic) en 9:16 el mazo cerrado acababa como una carta de 840 px en medio del cuadro: ahí se acerca
+            # hasta llenar el ancho (ZF 1,7); en apaisado ya llenaba el alto
+            img = L.afin(img, W / 2, H / 2 + (H / 2 - (PY - R)) * (0.9 + ZF) * ei(c), 1 + ZF * ei(c), 0,
+                         reflejo=True) + 0.6 * c ** 4
         return img
 
     return dict(N=N, cuadro=cuadro, S=8, obt=0.5)
@@ -923,20 +980,30 @@ def _bokeh(L):
 def _vuelo(L, fotos):
     paso, N, F = 10.0, 80, 1.0          # (18-dic) F 0,9 → 1,0: cada foto llega un 11 % más grande (casi la mitad del ancho)
     cards = [L.tarjeta(L.cubrir(f, 900, 600, ay=0.35), borde=8) for f in fotos]
-    offs = [(-470, -110), (470, 150), (-420, 190), (450, -120), (-480, 40), (430, -90), (-260, -60), (0, 0)]
     # (20-dic, VISTO en la hoja: la última foto se quedaba en el centro y su borde de abajo cruzaba el título mientras
     # se leía) el punto hacia el que vuelan sube: la última queda ENTERA sobre el título hasta que este se va
-    cy = H / 2 - 170
-    if W < H:                                       # (18-dic) en 9:16: tarjetas verticales que llegan de arriba y abajo
+    # (20-dic, 2.ª pasada, VISTO en el detalle —hacer_intros_fotos.py --detalle—: la foto de cada parada, a 1,11 de su
+    # tamaño, salía CORTADA por el borde del cuadro —70 px de lado y 94 por arriba—, y en 9:16 las que llegaban de
+    # abajo se paraban ENCIMA del título) cada foto se para a su tamaño (camara: sin el 0,1 de más) y ENTERA: en
+    # apaisado de 40 a 956 px (la que sigue asoma al otro lado, de 962 en adelante) y todas sobre el título; en 9:16
+    # arriba o en medio, nunca más abajo del punto de fuga (la última ahí: es la que llena la pantalla)
+    offs = [(-462, -14), (462, 12), (-462, 10), (462, -14), (-462, 6), (462, -10), (-462, 0), (0, 0)]
+    cy = H / 2 - 190
+    if W < H:                                       # (18-dic) en 9:16: tarjetas verticales
         cards = [L.tarjeta(L.cubrir(f, 640, 860, ay=0.35), borde=8) for f in fotos]
-        offs = [(-170, -380), (170, 330), (190, -300), (-170, 360), (40, -420), (-140, 300), (-60, -200), (0, 0)]
+        offs = [(-150, -330), (150, -40), (150, -300), (-150, 0), (60, -330), (-150, -60), (-80, -250), (0, 0)]
         cy = H / 2 - 130
     fondo = _bokeh(L)
 
     def camara(f):
         b = min(7, int(f / paso))
         u = (f - b * paso) / paso
-        return b + 0.1 + 0.4 * u + 0.6 * eio3(u) if b < 7 else 7.1 + 0.50 * ei(u)
+        if b < 7:
+            return b + 0.4 * u + 0.6 * eio3(u)
+        # (20-dic) el acercamiento final iba como 1/(0,9 - 0,5 u³): casi todo en los 2 últimos cuadros (el borde de la
+        # tarjeta corría 260 px en un cuadro y la estela se veía como 10 marcos sueltos). Ahora la foto crece pareja
+        # y acelerando, de 1 a 2,5 veces: la misma llegada, con estela continua
+        return 8.0 - F / (1.0 + 1.5 * u * u)
 
     def cuadro(f):
         zc = camara(f)
@@ -948,11 +1015,16 @@ def _vuelo(L, fotos):
             s = F / d
             if s < 0.12 or s > 6:
                 continue
-            a = eio((s - 0.13) / 0.2) * (1 - eio((s - 1.9) / 1.8) if k < 7 else 1.0)
+            # (20-dic, VISTO: la que pasaba junto a la cámara seguía hasta 3,7 veces su tamaño —un velo gris a toda
+            # pantalla, con la foto en cuadritos y el título debajo—) se va antes: ya no queda nada a 2,35
+            a = eio((s - 0.13) / 0.2) * (1 - eio((s - 1.45) / 0.9) if k < 7 else 1.0)
             if a <= 0.01:
                 continue
             ox, oy = offs[k]
-            L.capa(img, cards[k], W / 2 + ox * s, cy + oy * s, s, (3 if k % 2 else -3) * (1 - min(1.0, s)), a,
+            # (20-dic) la última, al acercarse, baja al centro del cuadro: el último cuadro es la foto centrada y a
+            # toda pantalla (en 9:16 quedaba una franja del fondo abajo); el título ya se fue cuando lo cruza
+            yk = cy + (H / 2 - cy) * eio((f - 7 * paso) / paso) if k == 7 else cy
+            L.capa(img, cards[k], W / 2 + ox * s, yk + oy * s, s, (3 if k % 2 else -3) * (1 - min(1.0, s)), a,
                    luz=0.30 + 0.70 * eio((s - 0.2) / 0.7))
         return img + 0.55 * c01((f - 7 * paso) / paso) ** 4
 
@@ -1463,9 +1535,11 @@ def _render_hilos(L, p, n, N, S, obt, sal, ani, letras, fps, tmp, salida, avance
     total = n + cola
 
     estela = p.get("estela")                      # (mejora 2327) el estilo hace él la estela de todo el obturador
+    mas = p.get("mas")                            # (20-dic) mas(f) -> por cuánto van las muestras en ese cuadro
 
     def tiempos(j):
-        fs_ = tuple(min(N - 1e-3, float(np.interp(min(j, n - 1) + obt * (k + 0.5) / S, sal, ani))) for k in range(S))
+        Sj = S * max(1, int(mas(float(np.interp(min(j, n - 1), sal, ani))))) if mas is not None and S > 1 else S
+        fs_ = tuple(min(N - 1e-3, float(np.interp(min(j, n - 1) + obt * (k + 0.5) / Sj, sal, ani))) for k in range(Sj))
         if estela is None:
             return fs_
         ab = tuple(min(N - 1e-3, float(np.interp(min(j, n - 1) + t, sal, ani))) for t in (0.0, obt))
@@ -1485,7 +1559,7 @@ def _render_hilos(L, p, n, N, S, obt, sal, ani, letras, fps, tmp, salida, avance
         for f in fs_:
             c = p["cuadro"](f)
             acc = c if acc is None else acc + c
-        return acc / S
+        return acc / len(fs_)
 
     def base(j):
         k = claves[j]
