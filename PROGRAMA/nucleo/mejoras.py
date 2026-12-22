@@ -912,6 +912,11 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2519, "Quién ocupa la RAM cuando se acaba", True,
+          "(21-dic, la persona: «mejorar todas las IA… aplica todo»; pendiente del 15-dic) con menos de 2 GB de RAM "
+          "libres el registro anota los programas que más memoria tienen pedida (cada 2 min mientras dure) y, al "
+          "recuperarse, cuánto duró: el 15-dic llegó a 0,1 GB mientras la IA veía las tomas y no se supo quién la "
+          "llenó. Apagada, no se vigila")
 registrar(2518, "El vertical de 1 min, a la vista en la página Vertical", True,
           "(21-dic, la persona: «SALE UNA PLANTILLA VERTICAL Y NO ESCOGÍ NINGUNA») el VIDEO VERTICAL de 1 min del "
           "programa se elegía en un popup que ya no se abría: podía quedar marcado sin verse. Ahora tiene su "

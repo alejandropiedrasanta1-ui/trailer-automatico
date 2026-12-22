@@ -280,6 +280,53 @@ def preparar():
             _log.info("Caídas: no se pudo revisar fallo_nativo.log (%s)", ex)
     threading.Thread(target=equipo_al_registro, daemon=True, name="equipo").start()
     vigilar_recolector()
+    vigilar_memoria()
+
+
+# (21-dic, mejora 2519) Cuando la RAM se acaba, el registro dice QUIÉN la ocupa. El 15-dic llegó a 0,1 GB durante «La IA
+# ve de principio a fin», la ventana se trabó ~40 veces y no se supo quién la llenó. Un hilo por proceso con registro
+# mira la RAM libre cada RAM_REVISAR_S (una llamada al sistema) y SOLO cuando baja de `rendimiento.RAM_BAJA_GB` cuenta
+# los programas (`rendimiento.quien_ocupa_ram`, sin consolas), como mucho una vez cada RAM_REPETIR_S; al recuperarse
+# dice cuánto duró y lo más bajo que llegó.
+RAM_REVISAR_S = 20.0
+RAM_REPETIR_S = 120.0
+_RAM = {"puesto": False}
+
+
+def vigilar_memoria():
+    try:
+        import mejoras
+        if not mejoras.activa(2519):
+            return
+    except Exception:
+        pass
+    if _RAM["puesto"] or sys.platform != "win32":
+        return
+    _RAM["puesto"] = True
+
+    def bucle():
+        desde, dicho, minimo = None, 0.0, None
+        while True:
+            time.sleep(RAM_REVISAR_S)
+            import rendimiento                   # aquí y no arriba: nada pesado antes de la ventana
+            libre = rendimiento.ram_libre_gb()
+            if libre is None:
+                return
+            ahora = time.time()
+            if libre < rendimiento.RAM_BAJA_GB:
+                desde = desde or ahora
+                minimo = libre if minimo is None else min(minimo, libre)
+                if ahora - dicho >= RAM_REPETIR_S:
+                    dicho = ahora
+                    quien = ", ".join("%s%s %.1f GB" % (exe, " ×%d" % c if c > 1 else "", gb)
+                                      for exe, gb, c in rendimiento.quien_ocupa_ram())
+                    _log.info("AVISO: memoria RAM casi llena: %.1f GB libres. Los que más tienen pedida: %s.",
+                              libre, quien or "no se pudo leer")
+            elif desde is not None and libre >= rendimiento.RAM_BAJA_GB + 1.0:
+                _log.info("Memoria RAM recuperada: %.1f GB libres (estuvo casi llena %d s; lo más bajo, %.1f GB).",
+                          libre, ahora - desde, minimo)
+                desde, minimo = None, None
+    threading.Thread(target=bucle, daemon=True, name="memoria").start()
 
 
 # (15-dic, mejora 1400) Las pausas del recolector de Python de GC_PAUSA_MS o más quedan en el registro con su generación

@@ -952,6 +952,50 @@ def ram_libre_gb():
 
 
 RAM_APRETADA_GB = 4.0      # menos libre: lo que corre a la vez vuelve al mínimo (la PC empieza a usar el disco)
+RAM_BAJA_GB = 2.0          # (21-dic, mejora 2519) menos libre: el registro anota QUIÉN la ocupa (registro.vigilar_memoria)
+
+
+def quien_ocupa_ram(n=6):
+    """(21-dic, mejora 2519; pendiente del 15-dic: la RAM llegó a 0,1 GB mientras «La IA ve de principio a fin», la
+    ventana se trabó ~40 veces y no se supo quién la llenó) Los n programas que más memoria tienen pedida AHORA:
+    [(exe, GB, procesos)], los del mismo nombre sumados («trailerautomatico.exe ×4»). Windows, por la API: la foto de
+    procesos de `apagar._procesos` y, de cada uno, solo mirar (PROCESS_QUERY_LIMITED_INFORMATION); nunca una consola.
+    Se cuenta la memoria PEDIDA (PagefileUsage) y no la que tiene en RAM: con la RAM llena Windows manda al disco la
+    de todos y el que la llenó parecería pequeño. En otro sistema, o si algo falla, []."""
+    if os.name != "nt":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+        import apagar
+
+        class _Memoria(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                        ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                        ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k.K32GetProcessMemoryInfo.argtypes = (wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD)
+        k.CloseHandle.argtypes = (wintypes.HANDLE,)
+        suma = {}
+        for pid, (_, exe) in apagar._procesos().items():
+            h = k.OpenProcess(0x1000, False, pid)
+            if not h:
+                continue                                 # los del sistema no se dejan mirar: no son los que la llenan
+            try:
+                m = _Memoria()
+                m.cb = ctypes.sizeof(_Memoria)
+                if k.K32GetProcessMemoryInfo(h, ctypes.byref(m), m.cb):
+                    pedida, cuantos = suma.get(exe, (0, 0))
+                    suma[exe] = (pedida + m.PagefileUsage, cuantos + 1)
+            finally:
+                k.CloseHandle(h)
+        return [(exe, b / 1024.0 ** 3, c) for exe, (b, c) in sorted(suma.items(), key=lambda x: -x[1][0])[:n]]
+    except Exception:
+        return []
 
 
 def con_bateria():
