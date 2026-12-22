@@ -11,6 +11,13 @@ cuánto tarda y si contesta lo mismo. Sin esto no se sabe si «más rápido» sa
                                                                  variables) y guarda tiempos y respuestas
     python PROGRAMA/herramientas/banco_ia.py comparar <a> [<b>]  <a> contra <b> (sin <b>: contra la referencia)
     python PROGRAMA/herramientas/banco_ia.py lista               las corridas guardadas
+    python PROGRAMA/herramientas/banco_ia.py juzgar [<a> <b> …]  cada corrida (sin nombres: todas) contra la VERDAD:
+                                                                 lo que alguien vio mirando las tomas (verdad.json).
+                                                                 No usa la tarjeta
+
+«comparar» mide si dos respuestas COINCIDEN, y eso no dice cuál acierta (18-dic: la Gemma de hoy coincidía con su
+propia referencia menos que Qwen). «juzgar» mide si ACIERTAN, y sobre todo los dos errores que cuestan: dar por mala
+una toma que sirve (se pierde) y dar por buena entera una que trae un tramo al piso o tapado (entra basura).
 
 Queda en DATOS/banco_ia. Usa la tarjeta (~9,5 GB): nunca con un armado o un render en marcha. No toca el análisis
 guardado del evento (lo analizado no se vuelve a analizar): las respuestas del banco viven aparte.
@@ -18,6 +25,7 @@ guardado del evento (lo analizado no se vuelve a analizar): las respuestas del b
 import inspect
 import json
 import os
+import re
 import sys
 import time
 
@@ -285,11 +293,77 @@ def lista():
     return 0
 
 
+# ------------------------------------------------------------------------------------------- contra la VERDAD
+# (21-dic, la persona: «sigue mejorando las IA locales») verdad.json, junto al banco: de cada toma, lo que VALE en cada
+# campo (un valor o varios) según alguien que la miró, y «basura»: trae un tramo que no sirve (al piso, al techo,
+# tapado). Las tomas se reconocen por su comienzo («VIDEO HORIZONTAL 034») y su duración, no por la ruta: el programa
+# renombra el archivo con lo que ve y la carpeta se mueve.
+VERDAD = ("veredicto", "fase", "quien", "plano", "camara")
+
+
+def _clave_toma(ruta):
+    m = re.match(r"((?:VIDEO \w+|DRON|\w+) \d{3})", os.path.basename(ruta))
+    return m.group(1) if m else os.path.basename(ruta)[:24]
+
+
+def _vale(dicho, vale):
+    """True/False si lo que dijo la IA está entre lo que vale; None si de ese campo no hay verdad (no se cuenta)."""
+    if vale is None:
+        return None
+    return dicho in (vale if isinstance(vale, list) else [vale])
+
+
+def juzgar(nombres=()):
+    try:
+        verdad = _leer("verdad")
+    except OSError:
+        print("No hay verdad.json en %s: alguien tiene que mirar las tomas del banco y escribirla." % _carpeta())
+        return 1
+    banco = _leer("banco")
+    de = {(v["clave"], round(float(v["dur"]))): v for v in verdad["tomas"]}
+    nombres = list(nombres) or sorted(f[8:-5] for f in os.listdir(_carpeta()) if f.startswith("corrida_"))
+    filas = [("referencia", None, {t["ruta"]: (t["ref"], t["dur"]) for t in banco["tomas"]})]
+    for n in nombres:
+        c = _leer("corrida_" + n)
+        filas.append((n, c.get("total_s"), {t["ruta"]: (t["r"], t["dur"]) for t in c["tomas"]}))
+    print("Verdad: %s (%s), %d tomas." % (verdad.get("quien", "?"), verdad.get("hecho", "?"), len(de)))
+    print("%-14s %s  tira buenas  deja basura  segundos" % ("", "  ".join("%-9s" % c for c in VERDAD)))
+    for nombre, total, resp in filas:
+        bien, hay = {c: 0 for c in VERDAD}, {c: 0 for c in VERDAD}
+        tira, deja, n_basura, n_sirven = [], [], 0, 0
+        for ruta, (r, dur) in resp.items():
+            v = de.get((_clave_toma(ruta), round(float(dur))))
+            if not v or not r:
+                continue
+            for c in VERDAD:
+                ok = _vale(r.get(c), v.get(c))
+                if ok is not None:
+                    hay[c] += 1
+                    bien[c] += ok
+            corto = _clave_toma(ruta).split()[-1]
+            if "mala" not in (v["veredicto"] if isinstance(v["veredicto"], list) else [v["veredicto"]]):
+                n_sirven += 1
+                if r.get("veredicto") == "mala" or r.get("mala"):
+                    tira.append(corto)
+            if v.get("basura"):                    # la deja pasar si la da por buena Y no marca ningún cuadro malo
+                n_basura += 1                      # (con cuadros malos el programa ya saca los tramos que sirven)
+                if r.get("veredicto") == "buena" and _malos(r, dur) < 0.1:
+                    deja.append(corto)
+        print("%-14s %s  %-11s  %-11s  %s" % (
+            nombre[:14], "  ".join("%-9s" % ("%d/%d" % (bien[c], hay[c])) for c in VERDAD),
+            "%d/%d" % (len(tira), n_sirven), "%d/%d" % (len(deja), n_basura), ("%.0f" % total) if total else "-"))
+        if tira or deja:
+            print("%-14s   tira: %s · deja pasar: %s" % ("", " ".join(tira) or "-", " ".join(deja) or "-"))
+    return 0
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if not a or a[0] not in ("elegir", "correr", "comparar", "lista"):
+    if not a or a[0] not in ("elegir", "correr", "comparar", "lista", "juzgar"):
         print(__doc__)
         sys.exit(1)
+    if a[0] == "juzgar":
+        sys.exit(juzgar(a[1:]))
     if a[0] == "elegir":
         sys.exit(elegir(int(a[1]) if len(a) > 1 else 20))
     if a[0] == "correr":
