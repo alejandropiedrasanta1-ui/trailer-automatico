@@ -81,23 +81,32 @@ def indice():
 
 
 _INDICE = []
+_NOMBRES = []                       # (21-dic) (nombre normalizado, modulo) de cada simbolo, hecho UNA vez: normalizar
+_HALLADO = {}                       # todo el indice en cada busqueda hacia que «generar» tardara minutos; y lo ya
+                                    # buscado no se busca otra vez («mapa id=» prueba hasta 4 niveles de apretado)
 
 
 def _buscar(nombre):
     if not _INDICE:                 # una sola vez: «generar» busca 400 simbolos y rehacerlo cada vez tardaba 3 min
         _INDICE.extend(indice())
-    idx = _INDICE
+        _NOMBRES.extend((_norm(s[0]), Path(s[2]).stem.lower()) for s in _INDICE)
+    if nombre in _HALLADO:
+        return _HALLADO[nombre]
+    idx = list(zip(_INDICE, _NOMBRES))
     # (1.9.2) «modulo.nombre» (vertical.medir, caras._grupos): el de ESE archivo (hay medir() en varios)
     pre, _, resto = nombre.partition(".")
-    if resto and any(Path(s[2]).stem.lower() == pre.lower() for s in idx):
-        en = [s for s in idx if Path(s[2]).stem.lower() == pre.lower()]
+    pre = pre.lower()
+    if resto and any(m == pre for _, (_, m) in idx):
+        en = [(s, k) for s, (k, m) in idx if m == pre]
         n = _norm(resto)
-        return [s for s in en if _norm(s[0]) == n or _norm(s[0]).endswith("." + n)] or \
-            [s for s in en if n in _norm(s[0])]
-    n = _norm(nombre)
-    # el nombre tal cual antes que un metodo con ese nombre (medir() del modulo antes que _medir_temblor.medir)
-    exactos = [s for s in idx if _norm(s[0]) == n] + [s for s in idx if _norm(s[0]).endswith("." + n)]
-    return exactos or [s for s in idx if n in _norm(s[0])]
+        r = [s for s, k in en if k == n or k.endswith("." + n)] or [s for s, k in en if n in k]
+    else:
+        n = _norm(nombre)
+        # el nombre tal cual antes que un metodo con ese nombre (medir() del modulo antes que _medir_temblor.medir)
+        r = [s for s, (k, _) in idx if k == n] + [s for s, (k, _) in idx if k.endswith("." + n)]
+        r = r or [s for s, (k, _) in idx if n in k]
+    _HALLADO[nombre] = r
+    return r
 
 
 def donde(nombre):
@@ -120,7 +129,9 @@ def simbolo(nombre, desde=0, lineas=160):
     return cab + "\n" + "\n".join("%5d %s" % (i + 1, texto[i]) for i in range(ini, fin)) + cola
 
 
-def modulo(nombre):
+def modulo(nombre, *palabras):
+    """Que es un archivo y sus funciones/clases con linea. (21-dic) Con palabras, solo las que las llevan en el nombre o
+    en el docstring; sin ellas, como mucho FILAS_MODULO (un archivo de 15 mil lineas daba cientos de filas)."""
     p = next((x for x in _archivos() if x.stem.lower() == nombre.lower().replace(".py", "")), None)
     if p is None:
         return "No hay modulo «%s»." % nombre
@@ -128,10 +139,13 @@ def modulo(nombre):
     doc = (ast.get_docstring(arbol) or "").strip().splitlines()
     rel = p.relative_to(BASE).as_posix()
     filas = ["%s (%d lineas)" % (rel, len(p.read_text(encoding="utf-8").splitlines()))] + ["  " + l for l in doc[:8]]
-    for nom, t, r, a, b, d in indice():
-        if r == rel:
-            filas.append("  %5d %s %s%s" % (a, t[:6], nom, ("  — " + d[:80]) if d else ""))
-    return "\n".join(filas)
+    ws = [_norm(w) for w in palabras]
+    mias = ["  %5d %s %s%s" % (a, t[:6], nom, ("  — " + d[:80]) if d else "") for nom, t, r, a, b, d in indice()
+            if r == rel and all(w in _norm(nom + " " + (d or "")) for w in ws)]
+    if len(mias) > FILAS_MODULO:
+        mias = mias[:FILAS_MODULO] + ["  … y %d más: «modulo %s <palabras>» o «donde <nombre>»" % (
+            len(mias) - FILAS_MODULO, p.stem)]
+    return "\n".join(filas + (mias or ["  (nada con %s)" % " ".join(palabras)]))
 
 
 def llamadas(nombre):
@@ -225,8 +239,9 @@ def _titulo(nota):
     return t[:corte if corte > 60 else TITULO_NOTA] + "…"
 
 
-def _simbolos_por_archivo(t):
+def _simbolos_por_archivo(t, tope=None):
     """Los simbolos del tema agrupados por archivo, con su linea: «armado/vertical.py: medir 160, camino 252»."""
+    SIMBOLOS_POR_ARCHIVO = tope or globals()["SIMBOLOS_POR_ARCHIVO"]
     por, faltan = {}, []
     mios = set(t.get("archivos", []))
     for s in t.get("simbolos", []):
@@ -257,11 +272,23 @@ NOTAS_RECIENTES = 10               # (2-dic) «mapa id=» lista solo las ultimas
 
 VIGENTE_CORTO = 230               # caracteres de cada regla vigente en «mapa id=X»
 SIMBOLOS_POR_ARCHIVO = 14          # los demas: «modulo <archivo>»
+# (21-dic, la persona: «un plan para ahorrar tokens, que no relea el proyecto nunca… aplica todo») TOPE de «mapa id=X»:
+# «pendientes» daba 26.742 caracteres y «armado» 15.396. Si la vista pasa del tope se aprieta sola, nivel a nivel
+# (regla mas corta, menos simbolos por archivo, menos notas) hasta dejar cada regla en su TITULO. Nunca esconde una
+# regla: la entera sigue en «vigente N». «generar» avisa de los temas que ni asi caben (hay que cerrar o podar).
+TOPE = 4000
+NIVELES = ((VIGENTE_CORTO, SIMBOLOS_POR_ARCHIVO, NOTAS_RECIENTES), (160, 10, 8), (110, 7, 5), (0, 5, 4))
+TITULO_REGLA = 72                  # caracteres del titulo de una regla en el nivel mas apretado (ancho 0)
+FILAS_MODULO = 150                 # «modulo build_trailers» daba cientos de filas: el resto, con palabras
 
 
-def _corta(v):
+def _corta(v, ancho=VIGENTE_CORTO):
     v = " ".join(v.split())
-    return v if len(v) <= VIGENTE_CORTO else v[:VIGENTE_CORTO].rsplit(" ", 1)[0] + " …"
+    if not ancho:                                # solo el titulo: lo que va en negrita al empezar la regla
+        fin = v.find("**", 2) if v.startswith("**") else -1
+        v = v[2:fin] if fin > 2 else v
+        return v if len(v) <= TITULO_REGLA else v[:TITULO_REGLA].rsplit(" ", 1)[0] + "…"
+    return v if len(v) <= ancho else v[:ancho].rsplit(" ", 1)[0] + " …"
 
 
 def mapa(*palabras, id=None, notas=None, buscar=None, historia=False, vigente=None):
@@ -285,31 +312,40 @@ def mapa(*palabras, id=None, notas=None, buscar=None, historia=False, vigente=No
             hay = [(i, n) for i, n in enumerate(todas, 1) if all(w in _norm(n) for w in ws)]
             return "\n".join("%d. %s" % x for x in hay) or "Ninguna nota de «%s» dice %s." % (id, " ".join(buscar))
         if historia:                             # (2-dic) los titulos de las notas viejas, a pedido
-            viejas = todas[:max(0, len(todas) - NOTAS_RECIENTES)]
+            viejas = todas[:max(0, len(todas) - NIVELES[-1][2])]     # todas menos las que SIEMPRE salen en «mapa id=»
             return "\n".join("  %d. %s" % (i, _titulo(n)) for i, n in enumerate(viejas, 1)) or "No hay notas viejas."
-        filas = ["## %s — %s" % (t["id"], t["resumen"])]
         if vigente is not None:                  # (2-dic) la(s) regla(s) vigente(s) ENTERA(S): por numero o palabra
             vs = list(enumerate(t.get("vigente") or [], 1))
             nums = [int(x) for x in vigente if x.isdigit()]
             pal = [_norm(x) for x in vigente if not x.isdigit()]
             vs = [(i, v) for i, v in vs if (not nums or i in nums) and all(w in _norm(v) for w in pal)]
             return "\n".join("%d. %s" % x for x in vs) or "Ninguna regla vigente de «%s» con eso." % id
-        if t.get("vigente"):                     # (2-dic) lo que vale HOY, primero: casi siempre basta con esto
-            # (2-dic, la persona: «ahorra tokens y mejora todo para no gastar tokens o relectura») CORTA: cada regla en
-            # una linea (su titulo en negrita y el comienzo); entera con «mapa id=X vigente N» o «vigente <palabras>».
-            # «armado» pasaba de 12 mil caracteres a ~3 mil.
-            filas.append("VIGENTE (corto; entera: «mapa id=%s vigente N» o «vigente <palabras>»):" % t["id"])
-            filas += ["  %d. %s" % (i, _corta(v)) for i, v in enumerate(t["vigente"], 1)]
-        filas.append("archivos: " + ", ".join(a.replace("PROGRAMA/", "", 1) for a in t["archivos"]))
-        filas += _simbolos_por_archivo(t)
         rel = _relacionados(t, temas)
-        if rel:
-            filas.append("conectado con: " + ", ".join("%s (%d)" % x for x in rel))
-        desde = max(0, len(todas) - NOTAS_RECIENTES)
-        filas.append("notas (%d; entera: «mapa id=%s nota N», todas: «notas», por palabra: «buscar <palabras>»%s):" % (
-            len(todas), t["id"], (", las %d más viejas: «historia»" % desde) if desde else ""))
-        filas += ["  %d. %s" % (i, _titulo(n)) for i, n in enumerate(todas, 1) if i > desde]
-        return "\n".join(filas)
+        vig = t.get("vigente") or []
+
+        def vista(ancho, por_archivo, n_notas):
+            filas = ["## %s — %s" % (t["id"], t["resumen"])]
+            if vig:                                  # (2-dic) lo que vale HOY, primero: casi siempre basta con esto
+                # (2-dic, la persona: «ahorra tokens y mejora todo para no gastar tokens o relectura») CORTA: cada
+                # regla en una linea; entera con «mapa id=X vigente N» o «vigente <palabras>».
+                filas.append("VIGENTE (%s; entera: «mapa id=%s vigente N» o «vigente <palabras>»):" % (
+                    "corto" if ancho else "%d reglas, solo su título" % len(vig), t["id"]))
+                filas += ["  %d. %s" % (i, _corta(v, ancho)) for i, v in enumerate(vig, 1)]
+            filas.append("archivos: " + ", ".join(a.replace("PROGRAMA/", "", 1) for a in t["archivos"]))
+            filas += _simbolos_por_archivo(t, por_archivo)
+            if rel:
+                filas.append("conectado con: " + ", ".join("%s (%d)" % x for x in rel))
+            desde = max(0, len(todas) - n_notas)
+            filas.append("notas (%d; entera: «mapa id=%s nota N», todas: «notas», por palabra: «buscar <palabras>»%s):" % (
+                len(todas), t["id"], (", las más viejas: «historia»") if desde else ""))
+            filas += ["  %d. %s" % (i, _titulo(n)) for i, n in enumerate(todas, 1) if i > desde]
+            return "\n".join(filas)
+
+        for nivel in NIVELES:                        # (21-dic) el primer nivel que cabe en el TOPE; si ninguno, el ultimo
+            texto = vista(*nivel)
+            if len(texto) <= TOPE:
+                break
+        return texto
     if not palabras:
         return "\n".join("%-18s %s" % (t["id"], t["resumen"]) for t in temas)
     ws = [_norm(w) for w in palabras]
@@ -335,7 +371,13 @@ def generar():
         for s in t.get("simbolos", []):
             if not _buscar(s):
                 avisos.append("%s: no existe el simbolo %s" % (t["id"], s))
-    bloque = [INICIO] + ["- **%s**: %s" % (t["id"], t["resumen"]) for t in temas] + [FIN]
+    # (21-dic) los temas que ni apretados caben en el TOPE: se avisa hasta que se cierren o se poden sus reglas
+    avisos += ["%s: «mapa id=%s» da %d caracteres (tope %d): cerrar lo resuelto o podar sus reglas vigentes" % (
+        i, i, c, TOPE) for c, i in sorted(((len(mapa(id=t["id"])), t["id"]) for t in temas), reverse=True)
+        if c > TOPE * 1.25]                          # un cuarto de margen: por unas letras no se da la lata
+    # (21-dic) en CLAUDE.md solo los NOMBRES de los temas (eran ~4.400 caracteres en cada sesion); con su descripcion:
+    # «mapa» sin palabras, o «mapa <palabras>» para el que toca
+    bloque = [INICIO, " · ".join("`%s`" % t["id"] for t in temas), FIN]
     texto = CLAUDE.read_text(encoding="utf-8")
     i, j = texto.find(INICIO), texto.find(FIN)
     if i >= 0 and j > i:
@@ -445,7 +487,7 @@ def main(args):
     elif orden == "simbolo":
         print(simbolo(resto[0], resto[1] if len(resto) > 1 else 0))
     elif orden == "modulo":
-        print(modulo(resto[0]))
+        print(modulo(*resto))
     elif orden == "llamadas":
         print(llamadas(resto[0]))
     elif orden == "generar":
