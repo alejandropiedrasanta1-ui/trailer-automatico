@@ -80,6 +80,44 @@ def medir(ruta):
     return _leer_ebur128(r.stderr)
 
 
+def _medir_rapido(ruta):
+    """(24-dic, mejora 2889; MEDIDO en el de 30 min de la boda 62: 37 s -> 6,6) Lo que loudnorm necesita saber del audio, medido por
+    ebur128 —la misma norma— sin pasar por el normalizador, que trabaja a 192 kHz solo para tirar el resultado. COMPARADO
+    muestra a muestra: el audio final es el mismo con 0,08 dB de ganancia de diferencia. (medidas, texto de ffmpeg) o (None, «»)."""
+    r = _ff(["-i", ruta, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"])
+    m = re.search(r"Summary:.*?I:\s+(-?[\d.]+) LUFS\s+Threshold:\s+(-?[\d.]+) LUFS.*?LRA:\s+([\d.]+) LU\b.*?Peak:\s+(-?[\d.]+) dBFS",
+                  r.stderr or "", re.S)
+    if not m or float(m.group(1)) <= -69.0:      # mudo o sin resumen: como siempre
+        return None, ""
+    return {"input_i": m.group(1), "input_thresh": m.group(2), "input_lra": m.group(3), "input_tp": m.group(4),
+            "target_offset": "0"}, r.stderr
+
+
+def _en_dos_pasos(ruta, tmp, filtro):
+    """(24-dic, mejora 2889; VISTO en el armado de prueba de la boda 62: con la medida rápida sola los videos quedaban entre -13,4 y
+    -14,3 LUFS, porque loudnorm, cuando el pico no cabe, corrige con lo que él mismo midió) El audio normalizado sale suelto y se
+    mide al salir; al codificarlo se le pone justo lo que le falta para OBJETIVO_LUFS. El resultado de ffmpeg, o None si no se
+    pudo (y entonces, como siempre)."""
+    suelto = ruta + ".master.wav"
+    limite = "alimiter=limit=0.79:attack=5:release=60:level=false"
+    try:
+        r = _ff(["-y", "-i", ruta, "-vn", "-af", filtro + "," + limite + ",aresample=48000,ebur128", "-c:a", "pcm_f32le", suelto])
+        i, _tp = _leer_ebur128(r.stderr)
+        if r.returncode != 0 or i is None or abs(OBJETIVO_LUFS - i) > 3.0:
+            return None
+        cadena = "volume=%.2fdB,%s,aresample=48000,ebur128=peak=true" % (OBJETIVO_LUFS - i, limite)
+        r = _ff(["-y", "-i", ruta, "-i", suelto, "-map", "0:v", "-map", "1:a", "-map", "0:d?", "-map_metadata", "0",
+                 "-map_metadata:s:a:0", "0:s:a:0", "-c", "copy", "-af", cadena, "-c:a", "aac", "-b:a", "320k", "-shortest", tmp])
+        return r if r.returncode == 0 else None
+    except Exception:
+        return None
+    finally:
+        try:
+            os.remove(suelto)
+        except OSError:
+            pass
+
+
 def masterizar(ruta, log=print, antes_de_reemplazar=None):
     """antes_de_reemplazar: (8-dic) se llama justo antes de poner el audio nuevo en su sitio. renderizar revisa la
     imagen del mismo archivo A LA VEZ que esto (el video se copia tal cual) y aquí espera a que termine de leerlo:
@@ -88,13 +126,16 @@ def masterizar(ruta, log=print, antes_de_reemplazar=None):
     # (22-dic, mejora 2626) ebur128 delante deja pasar el audio igual y dice el volumen de cada momento: MEDIDO, loudnorm
     # mide lo mismo a la centésima y la pasada tarda 0,4 s más en un video de 3 min
     con_curva = _mejora(2626)
-    r = _ff(["-i", ruta, "-vn", "-af", ("ebur128," if con_curva else "") + base + ":print_format=json", "-f", "null", "-"])
-    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
-    if not m:
-        log("AVISO: no se pudo medir el audio de %s" % os.path.basename(ruta))
-        return False
-    j = json.loads(m.group(0))
-    curva = _curva(r.stderr) if con_curva else []
+    j, dicho = _medir_rapido(ruta) if _mejora(2889) else (None, "")
+    dicho_rapido = j is not None
+    if j is None:
+        r = _ff(["-i", ruta, "-vn", "-af", ("ebur128," if con_curva else "") + base + ":print_format=json", "-f", "null", "-"])
+        m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
+        if not m:
+            log("AVISO: no se pudo medir el audio de %s" % os.path.basename(ruta))
+            return False
+        j, dicho = json.loads(m.group(0)), r.stderr
+    curva = _curva(dicho) if con_curva else []
     filtro = (base + ":measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true"
               % (j["input_i"], j["input_tp"], j["input_lra"], j["input_thresh"], j["target_offset"]))
     tmp = ruta + ".master" + os.path.splitext(ruta)[1]
@@ -106,7 +147,9 @@ def masterizar(ruta, log=print, antes_de_reemplazar=None):
     if medir_aqui:
         cadena += ",ebur128=peak=true"
     comun = ["-af", cadena, "-c:a", "aac", "-b:a", "320k", "-shortest"]
-    r = _ff(["-y", "-i", ruta, "-map", "0", "-c", "copy"] + comun + [tmp])
+    r = _en_dos_pasos(ruta, tmp, filtro) if dicho_rapido and medir_aqui else None
+    if r is None:
+        r = _ff(["-y", "-i", ruta, "-map", "0", "-c", "copy"] + comun + [tmp])
     if r.returncode != 0:                         # sin la pista de timecode si el contenedor no la acepta
         r = _ff(["-y", "-i", ruta, "-map", "0:v", "-map", "0:a", "-c:v", "copy"] + comun + [tmp])
     if antes_de_reemplazar is not None:

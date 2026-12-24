@@ -6098,8 +6098,9 @@ def plan_adelantado(log=print, avance=None, juez=False, a_la_vista=False):
         except Exception as ex:
             log("El juez no pudo adelantar su revisión (%s): la hace el armado." % ex)
     try:
-        estructuras_del_resto(analisis, tipo, set(nombres), log,
-                              ESTRUCTURAS_ARMANDO_S if a_la_vista and mejoras.activa(2702) else ESTRUCTURAS_TOPE_S)
+        if not (juez and a_la_vista and mejoras.activa(2887)):       # (24-dic) con la persona esperando el armado, no: en la espera
+            estructuras_del_resto(analisis, tipo, set(nombres), log,
+                                  ESTRUCTURAS_ARMANDO_S if a_la_vista and mejoras.activa(2702) else ESTRUCTURAS_TOPE_S)
     except rutas.Detenido:
         raise
     except Exception:
@@ -6176,12 +6177,12 @@ def _juez_adelantado(analisis, est_, tipo, plantillas, planear, log=print, avanc
 
     def toca(que):
         """(2707) ¿Puede haber cambiado su plan? No, si no pidió nada y desde entonces nadie ha mirado nada más."""
-        quietos[que + "|va"] = len(juez_plan._memoria())
+        quietos[que + "|va"] = juez_plan.sabe()
         return not hasta_el_final or quietos.get(que) != quietos[que + "|va"]
 
     def hecho(que):
         antes_ = quietos.pop(que + "|va")
-        quietos[que] = antes_ if len(juez_plan._memoria()) == antes_ else None
+        quietos[que] = antes_ if juez_plan.sabe() == antes_ else None
 
     # (23-dic, mejora 2825; VISTO en la boda 62: 68 minutos y nadie sabía de qué video) qué video se planea y en qué vuelta,
     # a la página del armado: el orden es este mismo
@@ -6265,9 +6266,9 @@ def _juez_adelantado(analisis, est_, tipo, plantillas, planear, log=print, avanc
                 t_mas = t_mas or time.time()
                 if time.time() - t_mas > JUEZ_DE_MAS_S:
                     break
-            sabidos, n0 = len(juez_plan._memoria()), juez_plan.mirados()
+            sabidos, n0 = juez_plan.sabe(), juez_plan.mirados()
             una_vuelta()
-            if len(juez_plan._memoria()) == sabidos or (mejoras.activa(2813) and juez_plan.mirados() - n0 < JUEZ_BASTA):
+            if juez_plan.sabe() == sabidos or (mejoras.activa(2813) and juez_plan.mirados() - n0 < JUEZ_BASTA):
                 break
     finally:
         acaba.set()
@@ -6344,6 +6345,8 @@ def _juez_de_corrido(log):
         log("Aviso: el juez no pudo mirar antes de armar (%s): mira mientras arma, como antes." % ex)
     if not juez_plan._MEM["nueva"]:              # lo que miró el ayudante está en el disco: aquí se vuelve a leer
         juez_plan._MEM.update(cuadros=None, pesos=None)
+    if not juez_plan._FOTOS["nueva"]:
+        juez_plan._FOTOS["d"] = None
     nuevos = (res or {}).get("juez")
     if nuevos == 0:
         log("El juez ya había revisado las tomas de este armado (%.0f s en comprobarlo)." % (time.time() - t0))
@@ -6385,6 +6388,8 @@ def estructuras_del_resto(analisis, tipo, ya=(), log=print, tope=ESTRUCTURAS_TOP
     except Exception:
         guardadas, base = {}, None
     armar_ref.SOLO_ESTRUCTURA = True
+    import juez_plan
+    juez_plan.SIN_MOTORES[0] = mejoras.activa(2887)      # (24-dic, MEDIDO: 25 s con la persona esperando el armado, por UNA)
     try:
         for info in plantilla_ref.lista(todas=True):
             n = info.get("nombre")
@@ -6413,7 +6418,7 @@ def estructuras_del_resto(analisis, tipo, ya=(), log=print, tope=ESTRUCTURAS_TOP
             except Exception:
                 continue
     finally:
-        armar_ref.SOLO_ESTRUCTURA = False
+        armar_ref.SOLO_ESTRUCTURA = juez_plan.SIN_MOTORES[0] = False
         try:
             armar_ref.reiniciar_variedad()
         except Exception:

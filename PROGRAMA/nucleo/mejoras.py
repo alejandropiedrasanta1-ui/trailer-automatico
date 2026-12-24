@@ -42,10 +42,27 @@ def _del_equipo():
     return _guardado
 
 
+_LLAVES = {}                    # {n: la clave de su variable tal como la guarda os.environ}
+_ENTORNO = getattr(os.environ, "_data", None)
+
+
+def _variable(n):
+    """«0», «1»… de TRAILER_MEJORA_n, o None. (24-dic, MEDIDO: un plan vertical pregunta 1,3 millones de veces si algo está
+    encendido, y armar el nombre y codificarlo cada vez era lo que costaba) la clave se arma una vez; el valor, siempre fresco."""
+    try:
+        k = _LLAVES.get(n)
+        if k is None:
+            k = _LLAVES[n] = os.environ.encodekey("TRAILER_MEJORA_%d" % n)
+        v = _ENTORNO.get(k)
+        return v if v is None or isinstance(v, str) else os.environ.decodevalue(v)
+    except Exception:
+        return os.environ.get("TRAILER_MEJORA_%d" % n)
+
+
 def activa(n):
     """True si la mejora n va encendida: la variable manda, luego lo guardado en el equipo, luego la fábrica."""
     n = int(n)
-    v = os.environ.get("TRAILER_MEJORA_%d" % n)
+    v = _variable(n)
     if v in ("0", "1"):
         return v == "1"
     g = _del_equipo()
@@ -2344,6 +2361,19 @@ registrar(2845, "Cada escena entera y a su hora", True,
           "por el baile; la salida de la iglesia antes de la misa) en los videos largos cada escena se cuenta de principio a fin "
           "antes de pasar a la otra: las partes de una misma toma van en un plano seguido, y lo que se veía dos veces cede su "
           "tiempo a lo que falta (orden_escenas). Apagada, como antes")
+registrar(2886, "El recorte vertical no busca dos veces lo que no está", True,
+          "(24-dic, MEDIDO en la boda 62: 480 de los 633 s de la revisión eran del vertical de 1 min) si la IA ya buscó a la pareja "
+          "o a la festejada en un trozo y no está, se anota y no se vuelve a buscar en cada plan. Apagada, como antes")
+registrar(2889, "El volumen, medido en la sexta parte del tiempo", True,
+          "(24-dic, MEDIDO en el de 30 min de la boda 62: 37 s, ahora 6,6) antes de dejar el audio a -14 LUFS se mide con la misma "
+          "norma pero sin pasar por el normalizador; el audio que queda es el mismo. Apagada, como antes")
+registrar(2888, "El juez también mira las fotos", True,
+          "(24-dic, VISTO en el de 30 min de la boda 62: una espalda tapando media foto durante 12 s, unos altavoces, una movida) "
+          "las fotos que van a salir las mira la IA una vez, como a los videos: las tapadas, de espaldas, movidas o vacías no "
+          "entran y va otra de su momento. Apagada, como antes")
+registrar(2887, "Las demás plantillas, sin hacer esperar", True,
+          "(24-dic, MEDIDO: 25 s) al empezar a armar, la estructura de las plantillas que no se van a armar se hace con lo que el "
+          "juez ya recuerda, sin encender las IA. Apagada, como antes")
 registrar(2809, "La revisión final entiende todas las cámaras", True,
           "(23-dic, VISTO en la boda del 14-nov: «53 de 170 planos sin que el juez los haya mirado», y sí los había mirado) "
           "antes de renderizar, los planos de las cámaras que no cuentan desde cero se cruzan con lo que la IA vio de ellos: sin "

@@ -1902,6 +1902,10 @@ class Planificador:
     dice = None                   # (2-dic, Plotline) huella de CLIP de lo que se dice bajo la pieza que se busca
 
     def __init__(self, items, fps):
+        # (24-dic, VISTO en el armado real de la boda 62) la vara de los largos (2800) se quedaba puesta del plan de antes: el de
+        # 30 min que se armaba no era el que miró el juez (la 002, 4 s buenos y luego 9) y el vertical de 1 min nacía con la vara
+        # blanda. Cada plan empieza con la de siempre; poner_cara_larga la cambia si toca
+        __import__("juez_plan").EN_LARGO[0] = False
         self.fps = fps
         self.items = items                               # (22-dic, 2600) todas: con ellas mide la franja 9:16 el armado
         # videos verticales (celular parado) no entran al montaje 16:9; quedan clasificados en el media pool
@@ -2586,7 +2590,8 @@ class Planificador:
     def _foto_mala(f, mediana):
         """El motivo por el que una foto no entra, o None. (14-dic) La regla es la de analizar_material.motivo_foto:
         los ojos y el foco solo de la cara grande; oscura o reventada mirando también la luz de la cara."""
-        return _am().motivo_foto(f, mediana, BRILLO_MIN_INTRO, FOTO_QUEMADA, FOTO_BLANDA)
+        return _am().motivo_foto(f, mediana, BRILLO_MIN_INTRO, FOTO_QUEMADA, FOTO_BLANDA) \
+            or __import__("juez_plan").foto_mala(f)      # (24-dic, mejora 2888) lo que el juez ya vio de ella
 
     def veredicto_foto(self, f):
         """(«sirve» | «fuera», texto, datos para la pantalla de trabajo): c = la caja [x, y, ancho, alto] de la cara
@@ -19678,6 +19683,17 @@ def main():
                     ver = dict(ver, completos=revisar_completos(zonas, plan, fps))
                 except Exception as ex:
                     aviso("%s: sin revisar lo importante (%s)" % (ver["sufijo"], ex))
+            if plan.es_largo() and _mejora(2888):    # (24-dic) las fotos, cuando ya están todas en su sitio
+                try:
+                    n_fo, q_fo = __import__("juez_plan").fotos_al_dia(zonas, plan, globals(), print)
+                    if n_fo:
+                        print("%s: %d foto%s tapada%s, de espaldas o vacía%s, cambiada%s por otra de su momento." % (
+                            (ver["sufijo"], n_fo) + ("" if n_fo == 1 else "s",) * 4))
+                    if q_fo:
+                        print("%s: %d foto%s que el juez no quiere se queda%s: no hay otra de ese momento." % (
+                            ver["sufijo"], q_fo, "" if q_fo == 1 else "s", "" if q_fo == 1 else "n"))
+                except Exception as ex:
+                    aviso("%s: las fotos del plan, sin repasar (%s)" % (ver["sufijo"], ex))
             planes.append((ver, tpl, intro, zonas))
             if _mejora(347) and not plan.es_largo():         # (mejora 347) la otra versión corta elige otros trozos
                 for _n, _a, _b, ps_v in zonas:

@@ -223,9 +223,80 @@ def _memoria():
 
 
 def mirados():
-    """Cuántos cuadros de la memoria MIRÓ el juez: sin lo medido, lo de la vista ligera ni lo dado por visto (2777)."""
-    return sum(1 for k, v in _memoria().items() if not str(k).startswith(("mov|", "vl"))
-               and not (len(v) > 2 and str(v[2]).startswith(YA_VISTO)))
+    """Cuántos cuadros de la memoria MIRÓ el juez: sin lo medido, lo de la vista ligera ni lo dado por visto (2777); y fotos."""
+    return len(_fotos_vistas()) + sum(1 for k, v in _memoria().items() if not str(k).startswith(("mov|", "vl"))
+                                      and not (len(v) > 2 and str(v[2]).startswith(YA_VISTO)))
+
+
+# (24-dic, mejora 2888; VISTO plano a plano en el de 30 min de la boda 62: de sus 70 fotos, una docena tenía la espalda de
+# alguien tapando media imagen —F371, F372, F577: 4, 7 y 12 s—, unos altavoces con una nuca, una movida) el juez solo miraba
+# los videos. Las fotos que el plan elige se miran con la misma pregunta, una sola vez en la vida de cada una; las malas no
+# entran en el plan siguiente (Planificador._foto_mala). En su archivo: el índice de los cuadros recorre todas sus claves
+FOTOS_MEM = "juez_fotos.json"
+FOTOS_MAX = 160                                  # fotos nuevas por plan, como mucho
+FOTO_FUERA = ("algo delante", "cortada o de espaldas")      # con esto no entra ni con buena nota: hay cientos donde elegir
+_FOTOS = {"d": None, "nueva": False}
+
+
+def _leer_fotos():
+    try:
+        import json
+        import rutas
+        import vision_ia
+        with open(os.path.join(rutas.ANALISIS, FOTOS_MEM), encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("version") == vision_ia.JUEZ_VERSION:
+            return dict(d.get("fotos") or {})
+    except Exception:
+        pass
+    return {}
+
+
+def _fotos_vistas():
+    """{clave de la foto: [nota, motivo, qué se ve]} de lo que el juez ya miró."""
+    if _FOTOS["d"] is None:
+        _FOTOS["d"] = _leer_fotos()
+    return _FOTOS["d"]
+
+
+def _clave_foto(it):
+    """Lo que no cambia aunque el programa la renombre o le escriba sus datos: cómo se ve y cuándo se hizo."""
+    return "%s|%s" % (it.get("dhash") or "", it.get("hora_camara") or it.get("nombre_original")
+                      or os.path.basename(it.get("ruta") or ""))
+
+
+def foto_mala(it):
+    """(mejora 2888) Por qué el juez no quiere esa foto, o None (también si no la ha mirado)."""
+    if not _activa(2888):
+        return None
+    v = _fotos_vistas().get(_clave_foto(it))
+    if not v:
+        return None
+    import vision_ia
+    return v[1] if v[0] <= vision_ia.JUEZ_NOTA_MALA or v[1] in FOTO_FUERA else None
+
+
+def _guardar_fotos():
+    if not _FOTOS["nueva"]:
+        return
+    try:
+        import json
+        import rutas
+        import vision_ia
+        todo = _leer_fotos()                     # lo que otro proceso haya guardado mientras tanto
+        todo.update(_FOTOS["d"] or {})
+        ruta = os.path.join(rutas.ANALISIS, FOTOS_MEM)
+        with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"version": vision_ia.JUEZ_VERSION, "fotos": todo}, f, ensure_ascii=False)
+        os.replace(ruta + ".tmp", ruta)
+        _FOTOS.update(d=todo, nueva=False)
+    except Exception:
+        pass
+
+
+def sabe():
+    """Cuánto recuerda el juez, de videos y de fotos: si no crece, el plan no puede cambiar (motor._juez_adelantado)."""
+    return len(_memoria()) + len(_fotos_vistas())
 
 
 def _leer_memoria():
@@ -441,6 +512,7 @@ GRANDE_MALO = ("techo", "piso", "pared", "tapado", "equipo", "nada", "de_cabeza"
 # en la raya vale de recambio de un plano malo sin vuelta
 MOTIVOS_LEVES = ("floja", "cortada o de espaldas")
 PERDON_IA_S, PERDON_LADO_S, PERDON_PARTE = 1.6, 8.0, (3, 0.6)      # (mejora 2800) _Fresco._perdona
+SIN_MOTORES = [False]              # (2887) planes que no se van a armar ahora: el juez, solo con lo que recuerda
 EN_LARGO = [False]                 # (2800) el plan de ahora es un video largo (Planificador.poner_cara_larga)
 LARGO_S = 200.0                    # y una línea ya armada, si dura más que esto (vara)
 
@@ -1030,7 +1102,7 @@ class _Fresco:
         # plantilla se planean las 4 duraciones del programa —armar_ref._planes_de— y el juez las repasaba todas con
         # sus motores, más la plantilla) solo_memoria: un plan que no se arma (el previo, el adelantado, la ventana)
         # no enciende ningún motor ni saca cuadros: lo medido y lo que el juez ya recuerda
-        self.solo_memoria = bool(solo_memoria) and _activa(2527)
+        self.solo_memoria = bool(solo_memoria or SIN_MOTORES[0]) and _activa(2527)
         self.log, self.n, self.listo, self.vl = log, 0, None, None
         self.mov, self.grande, self.n_grande, self.barridos = 0, None, 0, 0
         self.n_juez, self.n_mem, self.t_juez, self.pesos = 0, 0, 0.0, {}
@@ -1042,6 +1114,7 @@ class _Fresco:
         self.estan, self.pedidos = {}, 0             # (2601) {ruta: ¿está el video en su sitio?}; lo preguntado a la IA
         self.sin_mov = set()                         # (2601) los trozos que no dieron medida de movimiento
         self.notas = {}                              # (2777) {ruta: [(segundo, nota, qué se ve)]} de la IA al analizar
+        self._valen = {}                             # (24-dic) vale_de_recambio
         self.fino = False                            # (2714) 1 y 3 min: ni un cuadro con la nota de la raya
         import rutas
         este = getattr(rutas, "_armado_id", None)
@@ -1543,6 +1616,47 @@ class _Fresco:
             _guardar_memoria()
             rutas.revisar_parada()
 
+    def mirar_fotos(self, fotos):
+        """(mejora 2888) Las fotos del plan que el juez aún no conoce, de vision_ia.PARALELO en PARALELO."""
+        if not self.todo or not _activa(2888) or not self._con_motores():
+            return
+        try:
+            import base64
+            import concurrent.futures
+            import rutas
+            import vision_ia
+            faltan = {}
+            for it in fotos:
+                if it.get("ruta") and _clave_foto(it) not in _fotos_vistas():
+                    faltan.setdefault(_clave_foto(it), it["ruta"])
+            faltan = list(faltan.items())[:FOTOS_MAX]
+            if not faltan or not self._abrir() or not self.grande:
+                return
+            lado = vision_ia.LADO_FINO if _activa(2550) else vision_ia.JUEZ_LADO
+
+            def mira(f):
+                if rutas.PARAR.is_set():
+                    return None
+                img = vision_ia._foto(f[1], lado)
+                d = vision_ia.juez_cuadro(self.grande, img, crudo=True) if img else None
+                if d and DICE[0] is not None:
+                    d["_jpg"] = base64.b64decode(img)
+                return d
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(getattr(vision_ia, "PARALELO", 4)))) as ex:
+                for n, ((k, ruta), d) in enumerate(zip(faltan, ex.map(mira, faltan))):
+                    nota, motivo = vision_ia.leer_juez(d) if d else (None, "")
+                    if nota is None:
+                        continue
+                    _fotos_vistas()[k] = [nota, motivo, str(d.get("que_se_ve") or "")[:90]]
+                    _FOTOS["nueva"] = True
+                    _a_la_pagina(ruta, 0.0, d, n + 1, len(faltan))
+                    if AVANCE[0] is not None:
+                        AVANCE[0](n + 1, len(faltan))
+            _a_la_pagina()
+        except Exception:
+            pass
+        _guardar_fotos()
+
     def _revive(self, cuantos):
         """(22-dic, mejora 2601; VISTO en el armado del XV 19-dic: la IA grande dejó de contestar a media revisión y 7 de
         los 37 planos de la Horizontal 1 pasaron sin que NADIE los mirara —uno con una espalda tapando medio cuadro, otro
@@ -1592,7 +1706,7 @@ class _Fresco:
             r = self._nota_cuadro(it, t2, justo=True)
             if r and r[0] > mala:
                 mem[self._clave(it, t)] = list(mem[self._clave(it, t2)])
-                _MEM["nueva"], self._indice, n = True, None, n + 1
+                _MEM["nueva"], self._indice, n, self._valen = True, None, n + 1, {}
         return n
 
     def visto(self, it, a, l):
@@ -1726,6 +1840,26 @@ class _Fresco:
             if _se_ve_en(h0, h1, r[2], r[1]):        # (en la orilla de la toma sale a medias)
                 ve += 0.5 if x0 <= PIE_ORILLA or x1 >= 1.0 - PIE_ORILLA else 1.0
         return "cortada o de espaldas" if n >= 2 and ve < PIE_ENTERA * n else ""
+
+    def vale_de_recambio(self, plan, w, x, l):
+        """¿Se puede proponer ese trozo como recambio, con lo que YA se sabe de él? No mira nada nuevo. (24-dic, MEDIDO: un plan
+        vertical preguntaba 160.000 veces, seis o más por los mismos trozos: cada recambio que el juez rechaza vuelve a recorrer
+        todas las tomas) Se recuerda mientras no crezca lo que se sabe: la memoria del juez, las franjas medidas o la vara."""
+        import vertical
+        de = (id(plan), len(_memoria()), len(_CAMS), len(vertical._cache), EN_LARGO[0], self.fino, self.linea)
+        if self._valen.get("de") != de:
+            self._valen = {"de": de}
+        k = (w["ruta"], round(x, 4), round(l, 4))
+        r = self._valen.get(k)
+        if r is None:
+            # (2537) lo que el juez de cuadros ya tiene por malo en su memoria ni se propone: antes se proponía el limpio más
+            # cercano, el juez lo rechazaba y esa toma ya no se volvía a probar para este plano. (2806, 2808) ni donde ya se
+            # sabe que no salen, o lo que no es de su hora
+            r = self._valen[k] = bool(
+                veredicto(plan, w, x, l)["limpio"]
+                and not (_activa(2537) and (self.mancha(w, x, l) or self.cubierto(w, x, l)))
+                and not (self._franja_sin_nadie(w, x, l) or self._no_cuadra(w)))
+        return r
 
     def _franja_sin_nadie(self, it, a, l):
         """(23-dic, mejora 2806) El motivo si la franja 9:16 de ese trozo, ya medida, no enseña a los novios o a la festejada
@@ -2903,14 +3037,8 @@ def _otro_trozo(plan, piezas, k, fps, g, evitar=(), fresco=None, dron=False, lad
             for x in sorted(pasos, key=lambda x: abs(x - x0))[:40]:
                 if w is it and abs(x - a) < l:
                     continue                     # el mismo trozo malo, corrido un poco
-                if not veredicto(plan, w, x, l)["limpio"]:
+                if not (veredicto(plan, w, x, l)["limpio"] if fresco is None else fresco.vale_de_recambio(plan, w, x, l)):
                     continue
-                # (2537) lo que el juez de cuadros ya tiene por malo en su memoria ni se propone: antes se proponía
-                # el limpio más cercano, el juez lo rechazaba y esa toma ya no se volvía a probar para este plano
-                if fresco is not None and _activa(2537) and (fresco.mancha(w, x, l) or fresco.cubierto(w, x, l)):
-                    continue
-                if fresco is not None and (fresco._franja_sin_nadie(w, x, l) or fresco._no_cuadra(w)):
-                    continue                         # (2806, 2808) ya se sabe que ahí no salen, o que no es de su hora
                 try:
                     dt = abs((hora(w, x + l / 2.0) - h).total_seconds()) if h is not None else 0.0
                 except Exception:
@@ -3487,6 +3615,49 @@ def _apoyos(plan, p, fps, g, r, pos_f):
         p["cortes_vivo"] = nuevos
         if "parches_vivo" in p:
             p["parches_vivo"] = sum(1 for _o, q in nuevos if q.get("parche_vivo"))
+
+
+FOTOS_OTRA_VEZ = 4               # (2888) las veces que se mira lo que entra en el sitio de una foto mala
+
+
+def fotos_al_dia(zonas, plan, g, log=None):
+    """(24-dic, mejora 2888) Lo último del plan de un largo: el juez mira todas sus fotos —también las que tapan un momento en vivo
+    y las que pusieron los pasos de después de su revisión: en el armado de prueba de la boda 62 eran 27 de 78— y la mala deja su
+    sitio a la buena de su momento más cercana en hora que no salga ya. Las de un bloque (el vals en fotos) se miran y no se
+    cambian: el plan siguiente ya no las elige. -> (cambiadas, las malas que se quedan). Sin motores, con lo que recuerda."""
+    if not _activa(2888):
+        return 0, 0
+    fotos = [q for _n, _z0, _z1, ps in zonas for p in ps for q in [p] + [c for _o, c in p.get("cortes_vivo") or []]
+             if q.get("tipo") == "foto" and (q.get("item") or {}).get("ruta")
+             and not (q.get("final") or q.get("heroe") or q.get("intro"))]
+    if not fotos:
+        return 0, 0
+    fresco = _Fresco(log, bool(g.get("DRY_RUN")) and not (os.environ.get("TRAILER_JUEZ_CUADROS") == "1" and g.get("SOLO")))
+    hora, otro_momento = g["_hora"], g["_foto_de_otro_momento"]
+    cambiadas = set()
+    for _vez in range(FOTOS_OTRA_VEZ):
+        fresco.mirar_fotos([q["item"] for q in fotos])
+        malas = [q for q in fotos if foto_mala(q["item"]) and not q.get("bloque_clave")]
+        antes = len(cambiadas)
+        for q in malas:
+            it, puestas = q["item"], {x["item"]["ruta"] for x in fotos}
+            mom = q.get("momento") or it.get("momento")
+            try:
+                h = hora(it)
+                libres = [f for f in plan.fotos_evento if f.get("momento") == mom and f["ruta"] not in puestas and not foto_mala(f)
+                          and f.get("quemado", 0.0) < 0.12 and f.get("brillo", 0.5) >= g["BRILLO_MIN_INTRO"]
+                          and not otro_momento(f, [mom])]
+                f = min(libres, key=lambda x: abs((hora(x) - h).total_seconds()), default=None)
+            except Exception:
+                f = None
+            if f is None:
+                continue
+            q.update(item=f, orden=hora(f), hash=int(f["dhash"], 16) if f.get("dhash") else None)
+            plan.fotos_usadas.add(f["ruta"])
+            cambiadas.add(id(q))
+        if len(cambiadas) == antes and not malas:
+            break
+    return len(cambiadas), sum(1 for q in fotos if foto_mala(q["item"]))
 
 
 def repasar(zonas, plan, fps, g, log=None):
@@ -4250,7 +4421,7 @@ def _franja_guardada(it, a, l):
     """(2605) El centro de la franja 9:16 que el armado midió para ese trozo (analisis/vertical.json), el más parecido
     en la toma; None si no midió ninguno cerca."""
     import vertical
-    pre = "%s|%d|" % (os.path.basename(it["ruta"]), os.path.getsize(it["ruta"]))
+    pre = "%s|%d|" % (os.path.basename(it["ruta"]), vertical.peso(it["ruta"]))
     mejor = None
     for k, m in list(vertical._leer().items()):
         if k.startswith(pre):

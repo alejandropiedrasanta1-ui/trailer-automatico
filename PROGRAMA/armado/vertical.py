@@ -150,6 +150,12 @@ def _ia_lista():
             pass
 
 
+def _sin_la_grande():
+    """(mejora 2886) ¿Este armado va sin la IA grande (no cabe en la tarjeta) o ya gastó su tiempo?"""
+    _ia_lista()
+    return bool(_gasto["apagada"] or _gastado() > _gasto.get("tope", IA_PRESUPUESTO_S))
+
+
 def _gastado():
     """Los segundos de reloj que la IA lleva contestando en este armado (varias preguntas a la vez cuentan una vez)."""
     return _gasto["s"] + (time.time() - _gasto["desde"] if _gasto["vuelo"] else 0.0)
@@ -239,13 +245,27 @@ def _por_toma():
     return _sabidas["por"]
 
 
+_PESOS = {}
+PESO_VALE_S = 20.0
+
+
+def peso(ruta):
+    """El tamaño del archivo, preguntado al disco como mucho cada PESO_VALE_S. (24-dic, MEDIDO en la boda 62: 76.000 preguntas por
+    plan vertical; con otros hilos trabajando, cada una cedía el turno y eran 75 de los 264 s del juez) OSError si no está."""
+    ahora = time.monotonic()
+    v = _PESOS.get(ruta)
+    if v is None or ahora - v[1] > PESO_VALE_S:
+        v = _PESOS[ruta] = (os.path.getsize(ruta), ahora)
+    return v[0]
+
+
 def _de_su_toma(item):
     """Lo guardado de ese archivo (_por_toma); si el video ya no está en su sitio, por su nombre."""
     with _candado:
         los = _por_toma().get(os.path.basename(item.get("ruta") or "")) or []
     if los:
         try:
-            tam = str(os.path.getsize(item["ruta"]))
+            tam = str(peso(item["ruta"]))
             los = [x for x in los if x[2] == tam]
         except OSError:
             pass
@@ -617,7 +637,7 @@ def _quien(gente, pr):
 
 def _ia_local(cuadros, i, tipo, res):
     """[[segundo, [1, x0, x1, y0, y1]] por cuadro] de la festejada seguida con SAM 2.1, o None si no hay IAs locales o
-    no se la encuentra. La elegida: la persona que tiene la cara reconocida por SFace en ese cuadro; si no, la que CLIP
+    no se pudo mirar; [] si miraron y no está. La elegida: la persona que tiene la cara reconocida por SFace en ese cuadro; si no, la que CLIP
     vea mas como ella (QUIEN_CLIP contra QUIEN_OTRO)."""
     try:
         import ia_local
@@ -628,7 +648,7 @@ def _ia_local(cuadros, i, tipo, res):
         try:
             gente = (ia_local.personas([cuadros[i][1]]) or [None])[0]
             if not gente:
-                return None
+                return None if gente is None else []
             gente = [g for g in gente if (g[2] - g[0]) * (g[3] - g[1]) >= 0.01]
             prota = [c for c in (res.get("caras") or [[]] * (i + 1))[i] if c[5]]
             elegida = None
@@ -651,17 +671,16 @@ def _ia_local(cuadros, i, tipo, res):
                 pr = ia_tomas._suave(hs @ tx.T)[:, 0]
                 k = _quien(gente, pr)
                 if k is None:
-                    return None
+                    return []
                 elegida = gente[k]
             if elegida is None:
-                return None
+                return []
             cajas = _su_cuerpo(ia_local.seguir([img for _, img in cuadros], elegida[:4], i), elegida, i)
         finally:
             ia_local.soltar()
         if not cajas:
             return None
-        out = [[round(float(t), 3), [1, c[0], c[2], c[1], c[3]]] for (t, _), c in zip(cuadros, cajas) if c]
-        return out or None
+        return [[round(float(t), 3), [1, c[0], c[2], c[1], c[3]]] for (t, _), c in zip(cuadros, cajas) if c]
     except Exception:
         return None
 
@@ -743,6 +762,13 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
                                              n, _firma_protas(ps), tipo, int(bool(ia)))
     except OSError:
         return None
+    # (24-dic, mejora 2886; MEDIDO en la boda 62: 480 de los 633 s del juez y casi un minuto de cada plan vertical) si la IA grande
+    # no está y las de esta PC ya buscaron en este tramo sin dar con ella, no se vuelve a leer la toma para acabar igual
+    if ia and _activa(2886):
+        with _candado:
+            sin_ella, igual = _leer().get("loc|" + k), _leer().get(k)
+        if sin_ella is not None and _sin_la_grande():
+            return igual or sabida(item, ini, dur, str(_firma_protas(ps)), tipo) or sin_ella
     ahi = bool(ia) and ella_ahi(item, ini, dur)      # (mejora 2588)
     por_cabeza = bool(ia) and tipo in CABEZA and _activa(2644)
     with _candado:
@@ -806,6 +832,9 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
                     _seguir_prota(res)
                 else:
                     sin_ia = True                     # sin IA (o sin tiempo): lo de las caras y no se guarda
+                    if seguidas is not None and _activa(2886):      # …salvo que aquí ya se buscó y no está
+                        with _candado:
+                            _leer()["loc|" + k] = res
             else:
                 res["ia"].append([round(cuadros[i][0], 3), caja])
                 _seguir_prota(res)
