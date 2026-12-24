@@ -2364,6 +2364,16 @@ registrar(2845, "Cada escena entera y a su hora", True,
 registrar(2886, "El recorte vertical no busca dos veces lo que no está", True,
           "(24-dic, MEDIDO en la boda 62: 480 de los 633 s de la revisión eran del vertical de 1 min) si la IA ya buscó a la pareja "
           "o a la festejada en un trozo y no está, se anota y no se vuelve a buscar en cada plan. Apagada, como antes")
+registrar(2894, "El video del dron entra volando", True,
+          "(24-dic, la persona: «mejora su intro»; VISTO en la boda 62: segundo y medio quieto y la fecha tapando la fachada) abre "
+          "de negro con el vuelo a toda velocidad, que se frena en un golpe de la canción cuando ya se ve el lugar entero; ahí "
+          "entra la fecha o la frase, en el cielo, sin tapar nada. Apagada, como antes")
+registrar(2893, "El dron, como lo montaría un editor", True,
+          "(24-dic, la persona: «mejora el armado del dron, que deje de tomas malas o estáticas sin sentido»; VISTO en la boda 62: "
+          "un muro con una camioneta y el nombre encima de los novios) se mide cuánto vuela cada toma de verdad (una vuelta "
+          "alrededor de la iglesia contaba como quieta) y la IA mira qué hay en el cuadro: fuera muros, carros, lo cortado y lo "
+          "quieto sin nadie; un paseo lento va más rápido, y con el dron quieto el cuadro se cierra sobre los novios. Apagada, "
+          "como antes")
 registrar(2892, "El resumen y la fachada, a su hora", True,
           "(24-dic, VISTO en el de 30 min de la boda 62: la salida de la iglesia en medio de la bendición de la casa y la fachada "
           "después de que ella ya iba por el pasillo) el resumen del principio de los videos largos también va en el orden del "

@@ -347,18 +347,26 @@ def dron(analisis, tipo):
         ritmo = info.get("ritmo") or {}
         marcas = [float(x) for x in (ritmo.get("compases") or []) + (ritmo.get("golpes") or [])]
         por_toma = {}
+        piezas = info.get("dron_tomas") or []
         for k, ((v, x, l), p) in enumerate(zip(elegidas, planos)):
             corto = (v.get("nombre_original") or os.path.basename(v["ruta"]))[:28]
+            pz = piezas[k] if k < len(piezas) else {}
+            if pz.get("rampa"):                                     # (2894) el vuelo de entrada: cortito y sin zoom, a propósito
+                f = l * float(pz.get("vel") or 1.0)
+                if k + 1 < len(elegidas) and abs(x + f - elegidas[k + 1][1]) > 0.05:
+                    errores.append("la entrada no sigue de corrido del trozo %d al %d (%s)" % (k + 1, k + 2, corto))
+                continue
+            f = l * float(pz.get("vel") or 1.0)                     # (2893) lo que gasta de la toma, a su velocidad
             if l < video_dron.PLANO_MIN_S - 0.31:
                 errores.append("plano %d: %.1f s, muy corto (%s)" % (k + 1, l, corto))
-            if not any(a - 0.05 <= x and x + l <= b + SE_SALE_S for a, b in plan.utiles(v)):
-                errores.append("plano %d: %.1f-%.1f s se sale de lo que se ve bien de la toma (%s)" % (k + 1, x, x + l, corto))
-            por_toma.setdefault(v["ruta"], []).append((x, l, k + 1, corto))
+            if not any(a - 0.05 <= x and x + f <= b + SE_SALE_S for a, b in plan.utiles(v)):
+                errores.append("plano %d: %.1f-%.1f s se sale de lo que se ve bien de la toma (%s)" % (k + 1, x, x + f, corto))
+            por_toma.setdefault(v["ruta"], []).append((x, f, k + 1, corto))
             if k and marcas and min(abs(p["ini"] - m) for m in marcas) > 0.05:
                 avisos.append("plano %d: el corte en %.2f s no cae en un golpe de la música" % (k + 1, p["ini"]))
             if video_dron.movimiento(info, k) is None:
                 errores.append("plano %d: sin zoom (%s)" % (k + 1, corto))
-            if k:
+            if k and not pz.get("tras_rampa"):
                 v0, x0, l0 = elegidas[k - 1]
                 h0, h1 = video_dron._huellas(v0, x0, l0), video_dron._huellas(v, x, l)
                 if h0 and h1 and video_dron._se_parece(h1, [{"_h": h0}]):

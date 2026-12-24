@@ -2584,7 +2584,7 @@ def plan_movimiento(item, ini, hueco, vertical=True):
             "y": (0.5 + dy / 2.0, 0.5 - dy / 2.0)}
 
 
-def aplicar_movimiento(x, mov, log=None):
+def aplicar_movimiento(x, mov, log=None, fps=None):
     """Pone el movimiento (plan_movimiento) en el clip de la línea: un Transform «MOVIMIENTO REF» de Fusion con un
     keyframe al principio y otro al final (lineal, como un paneo de cámara), después de lo que ya llegue a MediaOut (el
     estabilizador), y lo hace suyo para que llegue al render. True si quedó."""
@@ -2611,6 +2611,13 @@ def aplicar_movimiento(x, mov, log=None):
         at = comp.GetAttrs() or {}
         f0 = int(at.get("COMPN_RenderStart", 0) or 0)
         f1 = f0 + max(1, int(x.GetDuration() or 1) - 1)
+        if fps and _mejora_n(2893):
+            # el comp va en cuadros de la TOMA (estabilizar.paso_comp): con una de 30 en una línea de 24 el movimiento se
+            # acababa al 80 % del plano y el resto quedaba quieto
+            import estabilizar
+            _paso, n_c = estabilizar.paso_comp(x, fps, float(mov.get("vel") or 1.0))
+            f0 = estabilizar.base_comp(f0)
+            f1 = f0 + max(1, int(n_c) - 1)
         tr.Center = comp.XYPath()
         camino = tr.Center.GetConnectedOutput().GetTool()
         camino.X = comp.BezierSpline()
@@ -6557,8 +6564,14 @@ def dron_intro_y_final(tl, mp, root, g, info, fps, nombre_xv, frase, fecha_lugar
                     key=lambda x: x.GetStart())
     total_f = int(round(float(info.get("dur") or 0.0) * fps))
     propia = _mejora_n(2541)                      # su apertura propia: una línea (diseño de frase), sin golpe
+    import video_dron
+    llega = video_dron.entra_en(info) if propia and _mejora_n(2894) else None
     titulo, final = dron_tiempos([(x.GetStart() - st, x.GetDuration()) for x in planos], total_f, fps,
-                                 DRON_LINEA_DESDE_S if propia else DRON_TITULO_DESDE_S)
+                                 llega if llega is not None else DRON_LINEA_DESDE_S if propia else DRON_TITULO_DESDE_S)
+    if llega is not None and titulo:                 # (2894) se va antes del cambio de plano
+        abre = next((p for p, q in zip(info.get("planos") or [], info.get("dron_tomas") or []) if q.get("tras_rampa")), None)
+        if abre:
+            titulo = (titulo[0], max(int(DRON_TITULO_S[0] * fps), min(titulo[1], int((abre["fin"] - 0.1) * fps) - titulo[0])))
     (a1, a2), (f1, f2) = dron_textos(g, tipo_evento, nombre_xv, frase, fecha_lugar, analisis)
     hechos, golpe_t, golpe_f = [], None, None
     con_frase = bool(propia and getattr(dron_textos, "con_frase", False))
@@ -6573,16 +6586,35 @@ def dron_intro_y_final(tl, mp, root, g, info, fps, nombre_xv, frase, fecha_lugar
             if titulo and a1 and g["nuevo_texto"](tl, mp, png, pt, titulo[0], titulo[1], rol_a, a1, a2, con_frase,
                                                   fps):
                 hechos.append("«%s» al entrar%s" % (a1, " (su apertura propia, sin el nombre)" if propia else ""))
+                sitio = video_dron.sitio_apertura(info) if _mejora_n(2894) else 0.0
+                if sitio:
+                    alto_l = float(tl.GetSetting("timelineResolutionHeight") or 1080)
+                    for x_t in tl.GetItemListInTrack("video", pt) or []:
+                        if x_t.GetStart() - st == titulo[0]:
+                            x_t.SetProperty("Tilt", round(sitio * alto_l, 1))
+                            hechos.append("en el cielo, sin tapar el lugar" if sitio > 0 else "debajo, sin tapar el lugar")
                 golpe_t = None if propia else titulo[0]
             if final and f1 and g["nuevo_texto"](tl, mp, png, pt, final[0], final[1], rol_f, f1, f2, False, fps):
                 hechos.append("tarjeta final con «%s»" % f1 if propia else "tarjeta final")
+                if _mejora_n(2893):                    # (24-dic) por encima de los novios, no sobre sus caras
+                    sube, chica = video_dron.subir_titulo(info)
+                    if sube > 0.0:
+                        alto_l = float(tl.GetSetting("timelineResolutionHeight") or 1080)
+                        for x_t in tl.GetItemListInTrack("video", pt) or []:
+                            if x_t.GetStart() - st == final[0]:
+                                if chica < 1.0:
+                                    x_t.SetProperty("ZoomX", chica)
+                                    x_t.SetProperty("ZoomY", chica)
+                                x_t.SetProperty("Tilt", round(sube * alto_l, 1))
+                                hechos.append("el nombre, por encima de los novios")
                 golpe_f = planos[-1].GetStart() - st if planos else final[0]
-    if golpe_t is not None or golpe_f is not None:
+    if golpe_t is not None or golpe_f is not None or llega is not None:
         try:
             import banco_sfx
             if banco_sfx.hay():
                 efe = _carpeta(mp, _carpeta(mp, root, "06 EFECTOS"), "SFX BANCO")
-                c = banco_sfx.disenar(tl, mp, efe, fps, float(info.get("dur") or 0.0), titulo=golpe_t, final=golpe_f,
+                aire = [(int(round(llega * fps)), "suave")] if llega is not None else ()    # (2894) el frenazo, con su aire
+                c = banco_sfx.disenar(tl, mp, efe, fps, float(info.get("dur") or 0.0), aire, titulo=golpe_t, final=golpe_f,
                                       log=None)
                 if c:
                     banco_sfx.ajustar(tl, fps, log=lambda *_a: None)
@@ -7784,6 +7816,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         lentos = set(lentos) - ya_l
         log("  plantilla: %d toma%s ya grabada%s en cámara lenta: a su velocidad." % (
             len(ya_l), "" if len(ya_l) == 1 else "s", "" if len(ya_l) == 1 else "s"))
+    if info.get("solo") == "dron" and any(p.get("sujeto") for p in info.get("dron_tomas") or []):
+        lentos = set()                                # (2893) cada momento del dron ya trae su velocidad (video_dron.velocidad_de)
     log("  plantilla: temblor medido en %d tomas (%.0f s); %d en cámara lenta." % (
         sum(1 for m in medidas if m), time.time() - t_med, len(lentos)))
     vt, cams = _medir_vertical(elegidas, info, lentos, analisis, tipo_evento, log)     # (1.9.1) horizontal en 9:16
@@ -8139,16 +8173,28 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         r = mp.AppendToTimeline([{"mediaPoolItem": c, "startFrame": a, "endFrame": b, "mediaType": 1,
                                   "trackIndex": PISTA_V, "recordFrame": st + pos_f}]) or []
         if r:
-            x = r[0]
+            x, vel_d = r[0], 1.0
             puestos.append((x, hueco))
             if info.get("solo") == "dron":         # (mejora 2350, la persona: «no tomas quietas: agrégale una animación
                 try:                              # de zoom in, etc.») cada plano del VIDEO DRON con su zoom animado
                     import video_dron
+                    vel_d = video_dron.velocidad_de(info, k)
+                    if vel_d != 1.0:                  # (2893) un paseo lento por el lugar, más rápido: que se sienta el vuelo
+                        if x.SetSpeed({"Percentage": round(vel_d * 100.0, 2), "PitchCorrection": False,
+                                       "StretchKeyframesToFit": False, "RippleTimeline": False}):
+                            # a toda velocidad los cuadros se mezclan (como el barrido de una cámara); si no, tal cual
+                            x.SetProperty("RetimeProcess", getattr(resolve, "RETIME_FRAME_BLEND", 2) if vel_d >= 1.8 and
+                                          _mejora_n(2894) else getattr(resolve, "RETIME_NEAREST", 1))
+                            if x.GetDuration() != largo_f:
+                                log("  video de dron: el plano %d quedó de %d cuadros (hueco %d)." % (
+                                    k + 1, x.GetDuration(), largo_f))
+                        else:
+                            vel_d = 1.0
                     pm_d = video_dron.movimiento(info, k, largo_f / fps)
                     if pm_d:
-                        a_mover_ref.append((x, pm_d))
-                except Exception:
-                    pass
+                        a_mover_ref.append((x, dict(pm_d, vel=vel_d)))
+                except Exception as ex:
+                    log("  video de dron: el plano %d, sin su movimiento (%s)." % (k + 1, ex))
             try:                                  # (19-nov) el dron horizontal llena el 9:16 (sin franjas negras)
                 if not x.SetProperties({"Scaling": resolve.SCALE_FILL}):
                     x.SetProperty("Scaling", resolve.SCALE_FILL)
@@ -8173,10 +8219,12 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                 # estabilizar: justo los planos largos y emotivos)
                 if est is not None and medidas[k] and not sin_estab:
                     a_estabilizar.append((x, medidas[k], a / sfps, LENTO_VEL))
+            elif info.get("solo") == "dron" and video_dron.entra_en(info) is not None and k <= 3:
+                pass                              # (2894) el vuelo de entrada, de corrido: sin el acercón del estabilizador
             elif est is not None and medidas[k] and not sin_estab:
                 # (15-dic) desde el cuadro donde empieza el clip (int() lo deja hasta 1 cuadro antes de «ini»): con la
                 # corrección corrida un cuadro, el temblor rápido no se quita
-                a_estabilizar.append((x, medidas[k], a / sfps, 1.0))
+                a_estabilizar.append((x, medidas[k], a / sfps, vel_d))
                 zs = float(medidas[k].get("zoom") or 1.0)
             cam = cams[k] if vt is not None else None
             if vt is None and cams[k]:            # (2608) línea horizontal: la toma de pie, a la altura de la cara
@@ -8296,7 +8344,7 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
     n_ref = 0
     for x, pm in a_mover_ref:
         try:
-            n_ref += bool(aplicar_movimiento(x, pm, log))
+            n_ref += bool(aplicar_movimiento(x, pm, log, fps))
         except Exception:
             pass
     if a_mover_ref and info.get("solo") == "dron":
@@ -8967,6 +9015,13 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
             if not any(ult.AddTransition({"type": "Cross Dissolve", "category": "simple", "position": "end",
                                           "alignment": al, "duration": n_f}) for al in ("left", "center")):
                 log("  video de dron: no se pudo poner el fundido a negro del final.")
+            if video_dron.entra_en(info) is not None:                   # (2894) y entra de negro
+                pri = min((x for x in tl.GetItemListInTrack("video", PISTA_V) or [] if x.GetMediaPoolItem() is not None),
+                          key=lambda x: x.GetStart())
+                n_e = min(int(round(video_dron.ENTRADA_NEGRO_S * fps)), max(2, pri.GetDuration() - 1))
+                if not any(pri.AddTransition({"type": "Cross Dissolve", "category": "simple", "position": "start",
+                                              "alignment": al, "duration": n_e}) for al in ("right", "center")):
+                    log("  video de dron: no se pudo poner la entrada desde negro.")
         except Exception as ex:
             log("  video de dron: sin fundido a negro al final (%s)" % ex)
     if info.get("automatico") and not info.get("solo") and _mejora_n(2542):

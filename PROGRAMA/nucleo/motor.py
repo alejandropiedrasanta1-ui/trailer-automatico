@@ -6270,6 +6270,11 @@ def _juez_adelantado(analisis, est_, tipo, plantillas, planear, log=print, avanc
             una_vuelta()
             if juez_plan.sabe() == sabidos or (mejoras.activa(2813) and juez_plan.mirados() - n0 < JUEZ_BASTA):
                 break
+        try:                                         # (24-dic, mejora 2893) y las tomas del dron, con su propia pregunta
+            import video_dron
+            video_dron.mirar_antes(analisis, tipo, log)
+        except Exception as ex:
+            log("El juez, antes de armar: las tomas de dron, sin mirar (%s)." % ex)
     finally:
         acaba.set()
         juez_plan.AVANCE[0], juez_plan.EN_ESPERA[0] = None, False
@@ -6749,7 +6754,8 @@ def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
     n_t = len({p["ruta"] for p in info.get("dron_tomas") or []})
     log("Hay %d toma%s de dron que se ve%s bien: se arma tambien el VIDEO DRON de %.0f s, %d momentos al compás con "
         "zoom, con «%s»." % (n_t, "" if n_t == 1 else "s", "" if n_t == 1 else "n", float(info.get("dur") or 0),
-                             len(info.get("planos") or []), os.path.splitext(info.get("cancion") or "")[0]))
+                             sum(1 for p in info.get("dron_tomas") or [] if not p.get("rampa")),
+                             os.path.splitext(info.get("cancion") or "")[0]))
     usar_proyecto_evento(evento)
     with CANDADO:
         r = conectar_resolve(log)
