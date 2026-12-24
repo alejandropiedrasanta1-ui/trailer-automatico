@@ -357,6 +357,16 @@ def _a_la_pagina(etq, cuadro, datos, luz, ok, log, carpetas):
         pass
 
 
+def _resumen(avisos, sin_ver):
+    """Cómo acabó la revisión: «todo bien», «3 avisos», «1 aviso y 2 videos sin revisar» (lo leen la página y el registro)."""
+    partes = []
+    if avisos:
+        partes.append("%d aviso%s" % (avisos, "" if avisos == 1 else "s"))
+    if sin_ver:
+        partes.append("%d video%s sin revisar" % (sin_ver, "" if sin_ver == 1 else "s"))
+    return " y ".join(partes) or "todo bien"
+
+
 def _del_juez(timeline, log):
     """(22-dic, mejora 2605; VISTO corte por corte en el XV 19-dic: la revisión del video terminado dijo «nada fuera de
     lugar» en tres videos con 14 planos malos, y de siete planos no había visto un cuadro nadie) [(cuadro, motivo,
@@ -517,7 +527,7 @@ def revisar(evento, etiquetas, log=print):
         return 0
     import motor
     t0 = time.time()
-    total = 0
+    total = sin_ver = 0                          # sin_ver: los videos que no se pudieron revisar (24-dic: salían «todo bien»)
     with motor.CANDADO:
         r = motor.conectar_resolve(log)
         p = r.GetProjectManager().GetCurrentProject()
@@ -533,6 +543,7 @@ def revisar(evento, etiquetas, log=print):
             try:
                 malos = sorted(revisar_linea(r, p, tl, log), key=lambda m: m[0])
             except Exception as ex:
+                sin_ver += 1
                 log("Aviso: no pude revisar «%s» antes del render (%s)" % (tl.GetName(), ex))
                 continue
             if not malos:
@@ -559,5 +570,5 @@ def revisar(evento, etiquetas, log=print):
     if getattr(revisar_linea, "sabidos", 0):
         log("Revisión antes del render: %d videos que DaVinci ya había enseñado bien no se le pidieron otra vez (%d "
             "cuadros pedidos)." % (revisar_linea.sabidos, getattr(revisar_linea, "pedidos", 0)))
-    log("Revisión antes del render en %.0f s: %s." % (time.time() - t0, "%d avisos" % total if total else "todo bien"))
+    log("Revisión antes del render en %.0f s: %s." % (time.time() - t0, _resumen(total, sin_ver)))
     return total

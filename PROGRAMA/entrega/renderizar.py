@@ -1284,9 +1284,10 @@ def poner_revision_ia(log=print, progreso=None):
             if motor.es_proyecto_de_trabajo(p.GetName()) and pendientes:     # (1.9.39) o el del evento
                 # (19-nov) los proyectos por video ya estaban hechos: cada uno los recibe al abrirse
                 # (motor.abrir_proyecto_video)
-                est = motor.leer_estado()
-                est["marcas_ia"] = dict(est.get("marcas_ia") or {}, **pendientes)
-                motor.guardar_estado(est)
+                with motor._CANDADO_ESTADO:
+                    est = motor.leer_estado()
+                    est["marcas_ia"] = dict(est.get("marcas_ia") or {}, **pendientes)
+                    motor.guardar_estado(est)
     except Exception as ex:
         log("Aviso: no se pudieron poner los marcadores de la revision con IA (%s)" % ex)
     return len(revisar)

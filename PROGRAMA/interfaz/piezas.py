@@ -1563,18 +1563,20 @@ def preguntar(ventana, titulo, texto="", botones=("Entendido",), tipo="info", pr
     if qml is None and contenido is None and hasattr(ventana, "_popup_qml_al_momento"):
         qml = ventana._popup_qml_al_momento()       # (17-dic, mejora 2332) aún no armado: ya, nunca el viejo
     if contenido is None and qml is not None and not qml.abierto():
+        antes = getattr(ventana, "popup_abierto", None)     # (24-dic) uno dentro de otro: al cerrarse vuelve el de abajo
         ventana.popup_abierto = qml                 # las pruebas: pop.botones[i].click()
         try:
             return qml.preguntar(titulo, texto, botones, tipo, primario, escape)[0]
         finally:
-            ventana.popup_abierto = None
+            ventana.popup_abierto = antes
     foco = foco_antes()
     pop = Popup(ventana, titulo, texto, list(botones), tipo, primario, escape, contenido, compacto, lleno)
+    antes = getattr(ventana, "popup_abierto", None)
     ventana.popup_abierto = pop                     # las pruebas lo encuentran aqui (pop.botones[i].click())
     try:
         return pop.esperar()
     finally:
-        ventana.popup_abierto = None
+        ventana.popup_abierto = antes
         foco_volver(foco)
 
 

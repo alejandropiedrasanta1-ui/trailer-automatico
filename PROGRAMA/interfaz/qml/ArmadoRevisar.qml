@@ -80,7 +80,7 @@ Item {
             var m = con[va], f = datos.fotos[m.e] || []
             for (i = 0; i < f.length; i++) if (f[Math.floor(f.length / 2 + i) % f.length]) { luz = f[Math.floor(f.length / 2 + i) % f.length]; break }
         }
-        if (m27 && vs.some(function (v) { return (v.avisos || []).length > 0 })) { if (_sellado) { _sellado = false; pausaSello.stop(); sello.quitar() } return }
+        if (m27 && vs.some(function (v) { return (v.avisos || []).length > 0 || v.malos > 0 || v.s === "sin" })) { if (_sellado) { _sellado = false; pausaSello.stop(); sello.quitar() } return }
         if (bien !== "" && !_sellado) { _sellado = true; if (vivo) pausaSello.restart(); else sello.poner() }
         else if (bien === "" && _sellado) { _sellado = false; pausaSello.stop(); sello.quitar() }
     }
@@ -174,10 +174,10 @@ Item {
                     x: rv.m27 ? 0 : hoja.width - width; y: rv.m27 ? 27 : 4; spacing: 8
                     readonly property int malos: hoja.v.malos || 0       // (los que DaVinci no enseñó bien: marcados en la línea)
                     ArmadoTilde { y: 1; f: hoja.f; visible: hoja.f > 0 && estado.malos === 0; tono: rv.oro }
-                    Rectangle { y: 7; width: 9; height: 9; radius: 4.5; color: rv.m27 ? rv.ambar : rv.rojo; visible: hoja.esBien && estado.malos > 0 }
-                    Dato { text: hoja.esBien ? (estado.malos ? estado.malos + (estado.malos === 1 ? " plano por mirar" : " planos por mirar")
+                    Rectangle { y: 7; width: 9; height: 9; radius: 4.5; color: rv.m27 ? rv.ambar : rv.rojo; visible: hoja.v.s === "sin" || hoja.esBien && estado.malos > 0 }
+                    Dato { text: hoja.v.s === "sin" ? "no se pudo revisar" : hoja.esBien ? (estado.malos ? estado.malos + (estado.malos === 1 ? " plano por mirar" : " planos por mirar")
                                                              : hoja.planos + " planos bien") : hoja.v.s === "mira" ? "DaVinci lo enseña" : "espera"
-                        color: rv.m27 && hoja.esBien && estado.malos ? rv.ambar : hoja.esBien ? rv.blanco : hoja.v.s === "mira" ? rv.oro : rv.gris }
+                        color: hoja.v.s === "sin" || rv.m27 && hoja.esBien && estado.malos ? rv.ambar : hoja.esBien ? rv.blanco : hoja.v.s === "mira" ? rv.oro : rv.gris }
                 }
                 Item {
                     id: sitio

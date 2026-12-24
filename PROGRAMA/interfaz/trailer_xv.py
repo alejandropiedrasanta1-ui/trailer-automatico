@@ -356,8 +356,10 @@ FEED_2850 = (
     (r"^plantilla: temblor medido en (\d+) tomas.*?; (\d+) en cámara lenta", "onda",
      lambda m: "Medí cuánto se mueven %s · %s en cámara lenta" % (_plural(m[0], "toma", "tomas"), m[1])),
     (r"^== Revisión antes del render: (\d+) líneas?", "lente", lambda m: "Reviso %s plano a plano antes de renderizar" % _plural(m[0], "video", "videos")),
-    (r"^Revisión antes del render en \d+ s: (?:(\d+) avisos?|.+)", "check", lambda m: "Revisé todos los planos: %s" % (
-        _plural(m[0], "por mirar", "por mirar") if m[0] else "todo bien")),
+    (r"^Revisión antes del render en \d+ s: (?:(\d+) avisos?)?(?: y )?(?:(\d+) videos? sin revisar)?", "check",
+     lambda m: ("Revisé los planos: %s" % " · ".join(
+         ([_plural(m[0], "por mirar", "por mirar")] if m[0] else []) + [_plural(m[1], "video sin revisar", "videos sin revisar")]))
+     if m[1] else "Revisé todos los planos: %s" % (_plural(m[0], "por mirar", "por mirar") if m[0] else "todo bien")),
     (r"^Audio masterizado: (.+?)\s+\(antes ([-\d.]+) LUFS.*?ahora ([-\d.]+) LUFS", "onda",
      lambda m: "Volumen de %s: de %s a %s LUFS" % ((_video_corto(m[0]),) + tuple(("%.1f" % float(x)).replace(".", ",").replace("-", "−") for x in m[1:]))),
     (r"^LISTO: (.+?) ya está terminado", "check", lambda m: "Terminado: %s" % _video_corto(m[0])),
@@ -3013,13 +3015,14 @@ def app():
             return out
 
         def _marcar_plantilla_trailer(self, nombre, clave="plantillas_trailer"):
-            est = motor.leer_estado()
-            marcadas = set(est.get(clave) or []) ^ {str(nombre)}
-            est[clave] = self.est[clave] = sorted(marcadas)
-            if not motor.solo_plantillas_h() and est.get("plantilla_base", True) is False and not (est.get("plantillas_trailer") or est.get("plantillas_largas")
-                                                                 or est.get("plantillas_ref")):
-                est["plantilla_base"] = self.est["plantilla_base"] = True   # (1.9.33) sin ninguna: vuelve la de siempre
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                marcadas = set(est.get(clave) or []) ^ {str(nombre)}
+                est[clave] = self.est[clave] = sorted(marcadas)
+                if not motor.solo_plantillas_h() and est.get("plantilla_base", True) is False and not (est.get("plantillas_trailer") or est.get("plantillas_largas")
+                                                                     or est.get("plantillas_ref")):
+                    est["plantilla_base"] = self.est["plantilla_base"] = True   # (1.9.33) sin ninguna: vuelve la de siempre
+                motor.guardar_estado(est)
             self._avisar("Listo: «%s» %s." % (motor.titulo_plantilla(nombre), "se arma con lo demás" if nombre in marcadas
                                               else "ya no se arma"))
             self._refrescar_barra()
@@ -3172,13 +3175,14 @@ def app():
                     import plantilla_ref
                     secc = {i.get("nombre"): i.get("seccion") for i in plantilla_ref.lista(todas=True)}
                     largas = [n for n in res if secc.get(n) == "largo"]
-                    est = motor.leer_estado()
-                    for clave, nombres in (("plantillas_trailer", [n for n in res if n not in largas]),
-                                           ("plantillas_largas", largas)):
-                        if nombres:
-                            est[clave] = sorted(set(est.get(clave) or []) | set(nombres))
-                            self.est[clave] = est[clave]
-                    motor.guardar_estado(est)
+                    with motor._CANDADO_ESTADO:
+                        est = motor.leer_estado()
+                        for clave, nombres in (("plantillas_trailer", [n for n in res if n not in largas]),
+                                               ("plantillas_largas", largas)):
+                            if nombres:
+                                est[clave] = sorted(set(est.get(clave) or []) | set(nombres))
+                                self.est[clave] = est[clave]
+                        motor.guardar_estado(est)
                 except Exception as ex:
                     registro.info("No se marco la plantilla de tráiler nueva: %s" % ex)
                 self._propias_t = None
@@ -3245,28 +3249,29 @@ def app():
             duraciones; tus plantillas con la base apagada: motor.base_apagada).
             (2-dic) «ambos»: las duraciones del programa y además las plantillas elegidas (la Plantilla 2 como un video
             más: motor.plantilla2_extra). «auto» ya no arma el de 3 min como la Plantilla 2 (motor.tres_como_referencia)."""
-            est = motor.leer_estado()
-            propias = [c[2:] for c in pl if c.startswith("t:")]
-            largas = [c[2:] for c in pl if c.startswith("l:")]
-            est["plantilla2_extra"] = False
-            if motor.solo_plantillas_h():                # (8-dic noche) solo las elegidas; la base, nunca
-                est["plantilla_trailer"], est["plantilla_base"] = 1, False
-                est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
-            elif modo == "plantilla" and pl:
-                est["plantilla_trailer"] = 2 if "p2" in pl else 1
-                est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
-                est["plantilla_base"] = "p2" in pl or not (propias or largas)
-            elif modo == "ambos" and pl:
-                est["plantilla_trailer"], est["plantilla_base"] = 1, True
-                est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
-                est["plantilla2_extra"] = "p2" in pl
-            else:
-                est["plantilla_trailer"], est["plantilla_base"] = 1, True
-                est["plantillas_trailer"], est["plantillas_largas"] = [], []
-            for k in ("plantilla_trailer", "plantillas_trailer", "plantillas_largas", "plantilla_base",
-                      "plantilla2_extra"):
-                self.est[k] = est[k]
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                propias = [c[2:] for c in pl if c.startswith("t:")]
+                largas = [c[2:] for c in pl if c.startswith("l:")]
+                est["plantilla2_extra"] = False
+                if motor.solo_plantillas_h():                # (8-dic noche) solo las elegidas; la base, nunca
+                    est["plantilla_trailer"], est["plantilla_base"] = 1, False
+                    est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
+                elif modo == "plantilla" and pl:
+                    est["plantilla_trailer"] = 2 if "p2" in pl else 1
+                    est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
+                    est["plantilla_base"] = "p2" in pl or not (propias or largas)
+                elif modo == "ambos" and pl:
+                    est["plantilla_trailer"], est["plantilla_base"] = 1, True
+                    est["plantillas_trailer"], est["plantillas_largas"] = propias, largas
+                    est["plantilla2_extra"] = "p2" in pl
+                else:
+                    est["plantilla_trailer"], est["plantilla_base"] = 1, True
+                    est["plantillas_trailer"], est["plantillas_largas"] = [], []
+                for k in ("plantilla_trailer", "plantillas_trailer", "plantillas_largas", "plantilla_base",
+                          "plantilla2_extra"):
+                    self.est[k] = est[k]
+                motor.guardar_estado(est)
             self._refrescar_barra()
             self._plan_al_dia()
 
@@ -3308,10 +3313,11 @@ def app():
             -> armar_ref.captions_propios). Solo para las que no traen los suyos."""
             if nombre in ("p2", "2"):
                 nombre = motor.PLANTILLA_TRAILER_2
-            est = motor.leer_estado()
-            lista = set(est.get("captions_plantillas") or []) ^ {nombre}
-            est["captions_plantillas"] = self.est["captions_plantillas"] = sorted(lista)
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                lista = set(est.get("captions_plantillas") or []) ^ {nombre}
+                est["captions_plantillas"] = self.est["captions_plantillas"] = sorted(lista)
+                motor.guardar_estado(est)
             nom = "Horizontal 2" if nombre == motor.PLANTILLA_TRAILER_2 else motor.titulo_plantilla(nombre)
             self._avisar("Listo: «%s» %s." % (nom, "lleva captions" if nombre in lista else "sin captions"))
 
@@ -3352,18 +3358,20 @@ def app():
 
         def _speed_ramp(self, si):
             """(1.9.1, la persona: «agrega la opción en Tráiler de speed ramp») Lo lee build_trailers (SPEED_RAMP)."""
-            est = motor.leer_estado()
-            est["speed_ramp"] = self.est["speed_ramp"] = bool(si)
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                est["speed_ramp"] = self.est["speed_ramp"] = bool(si)
+                motor.guardar_estado(est)
             self._avisar("Listo: %s." % ("con speed ramp en algunas tomas de acción" if si else "sin speed ramp"))
 
         def _musica_cristiana(self, si):
             """(21-dic, mejora 2393; la persona: «en la página horizontal, una opción para cambiar a música cristiana en
             todas las plantillas, para personas religiosas, y nada de reguetón o banda») Lo lee musica_propia.cristiana:
             todo suena con el estilo CRISTIANA (sin canciones todavía, el CLÁSICO) y sin el mix de fiesta."""
-            est = motor.leer_estado()
-            est["musica_cristiana"] = self.est["musica_cristiana"] = bool(si)
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                est["musica_cristiana"] = self.est["musica_cristiana"] = bool(si)
+                motor.guardar_estado(est)
             if not si:
                 self._avisar("Listo: la música de siempre.")
                 return
@@ -3423,9 +3431,10 @@ def app():
                 return
             b.setChecked(bool(si))                   # (toggled -> _cambio_plantillas: palomitas, texto y la hora)
             try:
-                d = motor.leer_estado()
-                d.update({"versiones": self._versiones(), "versiones_vertical": self._versiones_v()})
-                motor.guardar_estado(d)
+                with motor._CANDADO_ESTADO:
+                    d = motor.leer_estado()
+                    d.update({"versiones": self._versiones(), "versiones_vertical": self._versiones_v()})
+                    motor.guardar_estado(d)
             except Exception as ex:
                 registro.info("No se guardó el vertical de 1 min: %s" % ex)
             self._avisar("Listo: %s el video de 1 min en vertical." % ("al armar sale también" if si else "ya no sale"))
@@ -3648,9 +3657,10 @@ def app():
                     self._ver_formato(f)
                     self._cambio_plantillas(vacio_ok=vacio_ok)   # palomitas, texto y la hora en que estara listo
                     try:                                         # (1.8.5) que quede guardado aunque no se arme aun
-                        d = motor.leer_estado()
-                        d.update({"versiones": self._versiones(), "versiones_vertical": self._versiones_v()})
-                        motor.guardar_estado(d)
+                        with motor._CANDADO_ESTADO:
+                            d = motor.leer_estado()
+                            d.update({"versiones": self._versiones(), "versiones_vertical": self._versiones_v()})
+                            motor.guardar_estado(d)
                     except Exception as ex:
                         registro.info("No se guardo el tráiler elegido: %s" % ex)
                 self._sub_material()
@@ -4128,16 +4138,17 @@ def app():
 
         def _toma_decidida(self, nombre, que):
             """La persona quito una toma del video o pidio usar una descartada: al estado, y el plan se rehace."""
-            est = motor.leer_estado()
-            no = [n for n in est.get("tomas_no") or [] if n != nombre]
-            si = [n for n in est.get("tomas_si") or [] if n != nombre]
-            if que == "no":
-                no.append(nombre)
-            elif que == "si":
-                si.append(nombre)
-            est["tomas_no"], est["tomas_si"] = no, si
-            self.est["tomas_no"], self.est["tomas_si"] = no, si
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                no = [n for n in est.get("tomas_no") or [] if n != nombre]
+                si = [n for n in est.get("tomas_si") or [] if n != nombre]
+                if que == "no":
+                    no.append(nombre)
+                elif que == "si":
+                    si.append(nombre)
+                est["tomas_no"], est["tomas_si"] = no, si
+                self.est["tomas_no"], self.est["tomas_si"] = no, si
+                motor.guardar_estado(est)
             self._avisar({"no": "Listo: «%s» no entra al video.", "si": "Listo: «%s» se usa de todos modos.",
                           "auto": "Listo: «%s» vuelve a lo que decidió el programa."}[que] % nombre)
             self._cargar_plan()
@@ -4368,10 +4379,11 @@ def app():
             qt_kit.correr_en_hilo(self, leer, listo, baja=True)
 
         def _plantillas_elegidas(self, nombres):
-            est = motor.leer_estado()
-            est["plantillas_ref"] = self.est["plantillas_ref"] = list(nombres)
-            est["plantillas_ref_persona"] = True          # (1.8.5) ya eligio: no se vuelven a marcar todas
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                est["plantillas_ref"] = self.est["plantillas_ref"] = list(nombres)
+                est["plantillas_ref_persona"] = True          # (1.8.5) ya eligio: no se vuelven a marcar todas
+                motor.guardar_estado(est)
             self._avisar("Listo: al armar también sale %s." % ", ".join(n.title().replace("Xv ", "XV ").replace("Automatico", "Automático" if _mejora(2833) else "Automatico")
                                                                           for n in nombres) if nombres
                          else "Listo: sin plantillas de video.")
@@ -4380,9 +4392,10 @@ def app():
             self._cargar_plan()                     # su pestaña en «Qué entra al video», con sus huecos
 
         def _plantillas_opcion(self, clave, nombre, si):
-            est = motor.leer_estado()
-            est[clave] = self.est[clave] = bool(si)
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                est[clave] = self.est[clave] = bool(si)
+                motor.guardar_estado(est)
             self._avisar("Listo: plantillas %s «%s»." % ("con" if si else "sin", nombre.lower()))
 
         def _elegir_plantilla(self):
@@ -4407,10 +4420,11 @@ def app():
                 except Exception as ex:
                     registro.info("No se puso la categoria de la plantilla nueva: %s" % ex)
                 try:                                   # (1.8.5) la que se agrega sale marcada
-                    est = motor.leer_estado()
-                    est["plantillas_ref"] = sorted(set(est.get("plantillas_ref") or []) | set(res))
-                    self.est["plantillas_ref"] = est["plantillas_ref"]
-                    motor.guardar_estado(est)
+                    with motor._CANDADO_ESTADO:
+                        est = motor.leer_estado()
+                        est["plantillas_ref"] = sorted(set(est.get("plantillas_ref") or []) | set(res))
+                        self.est["plantillas_ref"] = est["plantillas_ref"]
+                        motor.guardar_estado(est)
                 except Exception as ex:
                     registro.info("No se marco la plantilla nueva: %s" % ex)
                 self._cargar_plantillas()
@@ -4418,21 +4432,23 @@ def app():
 
         def _tomas_cambiadas(self):
             """El slider «Cuántas tomas»: al estado (build_trailers.factor_planos) y el plan se rehace."""
-            est = motor.leer_estado()
-            est["tomas_ritmo"] = self.est["tomas_ritmo"] = int(self.s_tomas.value())
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                est["tomas_ritmo"] = self.est["tomas_ritmo"] = int(self.s_tomas.value())
+                motor.guardar_estado(est)
             self._cargar_plan()
 
         def _plan_reordenado(self, clave, ids):
             """La persona arrastro una toma a otro lugar (o pidio el orden del programa): al estado y el plan se rehace."""
-            est = motor.leer_estado()
-            orden = dict(est.get("orden_planos") or {})
-            if ids:
-                orden[clave] = ids
-            else:
-                orden.pop(clave, None)
-            est["orden_planos"] = self.est["orden_planos"] = orden
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                orden = dict(est.get("orden_planos") or {})
+                if ids:
+                    orden[clave] = ids
+                else:
+                    orden.pop(clave, None)
+                est["orden_planos"] = self.est["orden_planos"] = orden
+                motor.guardar_estado(est)
             self._avisar("Listo: el %s va en el orden que pusiste." % clave.replace("V ", "vertical ").replace("min", " min")
                          if ids else "Listo: vuelve al orden del programa.")
             self._cargar_plan()
@@ -4991,17 +5007,18 @@ def app():
             """Guarda al momento lo elegido en Ajustes > Sonido (música e intro): el armado lo lee del estado."""
             if getattr(self, "_poniendo_musica", False):
                 return                               # (lo puso el cambio de tipo de evento, no la persona)
-            est = motor.leer_estado()
-            # (1.9.3) por tipo de evento: lo elegido para un XV no suena en una boda (musica_propia.estilo_guardado)
-            por = dict(est.get("musica_estilo_tipo") or {})
-            if not por and est.get("musica_estilo_persona") and est.get("musica_estilo"):
-                por["xv"] = est["musica_estilo"]       # lo elegido antes de 1.9.3 queda para XV
-            por[self._tipo_musica()] = self._estilo_musica()
-            est["musica_estilo_tipo"] = self.est["musica_estilo_tipo"] = por
-            est["musica_estilo"] = self.est["musica_estilo"] = self._estilo_musica()
-            est["musica_estilo_persona"] = self.est["musica_estilo_persona"] = True   # (1.8.5) ya eligio
-            est["intro_tipo"] = self.est["intro_tipo"] = self._intro_tipo()
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                # (1.9.3) por tipo de evento: lo elegido para un XV no suena en una boda (musica_propia.estilo_guardado)
+                por = dict(est.get("musica_estilo_tipo") or {})
+                if not por and est.get("musica_estilo_persona") and est.get("musica_estilo"):
+                    por["xv"] = est["musica_estilo"]       # lo elegido antes de 1.9.3 queda para XV
+                por[self._tipo_musica()] = self._estilo_musica()
+                est["musica_estilo_tipo"] = self.est["musica_estilo_tipo"] = por
+                est["musica_estilo"] = self.est["musica_estilo"] = self._estilo_musica()
+                est["musica_estilo_persona"] = self.est["musica_estilo_persona"] = True   # (1.8.5) ya eligio
+                est["intro_tipo"] = self.est["intro_tipo"] = self._intro_tipo()
+                motor.guardar_estado(est)
 
         def _tipo_musica(self):
             c = getattr(self, "c_tipo", None)
@@ -5205,9 +5222,10 @@ def app():
                 trabajando = self.trabajo is not None
 
                 def hacer():
-                    d = motor.leer_estado()
-                    d["ruido"] = valor
-                    motor.guardar_estado(d)
+                    with motor._CANDADO_ESTADO:
+                        d = motor.leer_estado()
+                        d["ruido"] = valor
+                        motor.guardar_estado(d)
                     if trabajando or not motor.resolve_abierto():
                         return None
                     import ruido
@@ -5339,9 +5357,10 @@ def app():
             if not self.est.get("intro_zoom_defecto"):
                 self.est["intro_tipo"], self.est["intro_zoom_defecto"] = "zoom", True
                 try:
-                    d = motor.leer_estado()
-                    d["intro_tipo"], d["intro_zoom_defecto"] = "zoom", True
-                    motor.guardar_estado(d)
+                    with motor._CANDADO_ESTADO:
+                        d = motor.leer_estado()
+                        d["intro_tipo"], d["intro_zoom_defecto"] = "zoom", True
+                        motor.guardar_estado(d)
                 except Exception as ex:
                     registro.info("No se guardó la intro por defecto: %s" % ex)
             quiero_i = str(self.est.get("intro_tipo", "zoom")).lower()
@@ -5464,9 +5483,10 @@ def app():
             """(23-nov) Ajustes > Rendimiento: se guarda ya (vale desde la proxima vez que se abra) y, al encender la
             prioridad o el cierre, se aplica en el momento. El disco y los procesos, en un hilo."""
             def hacer():
-                d = motor.leer_estado()
-                d[clave] = bool(si)
-                motor.guardar_estado(d)
+                with motor._CANDADO_ESTADO:
+                    d = motor.leer_estado()
+                    d[clave] = bool(si)
+                    motor.guardar_estado(d)
                 if si and clave != "liberar_auto":
                     import liberar
                     if clave == "prioridad_alta":
@@ -5615,9 +5635,10 @@ def app():
         def _cambio_rescate(self, si):
             """(1.9.46) Ajustes > «Rescatar tomas movidas»: estado «rescatar_movidas» (motor.rescatar_movidas)."""
             def hacer():
-                d = motor.leer_estado()
-                d["rescatar_movidas"] = bool(si)
-                motor.guardar_estado(d)
+                with motor._CANDADO_ESTADO:
+                    d = motor.leer_estado()
+                    d["rescatar_movidas"] = bool(si)
+                    motor.guardar_estado(d)
             self.est["rescatar_movidas"] = bool(si)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
@@ -5633,9 +5654,10 @@ def app():
         def _cambio_4k(self, si):
             """(1.9.3) Ajustes > «Entregar en 4K»: estado «entrega_4k» (lo lee build_trailers al encolar el render)."""
             def hacer():
-                d = motor.leer_estado()
-                d["entrega_4k"] = bool(si)
-                motor.guardar_estado(d)
+                with motor._CANDADO_ESTADO:
+                    d = motor.leer_estado()
+                    d["entrega_4k"] = bool(si)
+                    motor.guardar_estado(d)
             self.est["entrega_4k"] = bool(si)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
             try:
@@ -5647,9 +5669,10 @@ def app():
             """(24-nov) Ajustes > «Etiquetas y estrellas en los archivos»: se guarda ya (estado «metadatos_visibles»,
             el que mira analizar_material._metadatos_visibles). El disco, en un hilo."""
             def hacer():
-                d = motor.leer_estado()
-                d["metadatos_visibles"] = bool(si)
-                motor.guardar_estado(d)
+                with motor._CANDADO_ESTADO:
+                    d = motor.leer_estado()
+                    d["metadatos_visibles"] = bool(si)
+                    motor.guardar_estado(d)
             self.est["metadatos_visibles"] = bool(si)
             qt_kit.correr_en_hilo(self, hacer, lambda r, e: None, baja=True)
 
@@ -6994,6 +7017,21 @@ def app():
                 pass
             return res
 
+        def _contar_material(self):
+            """motor.revisar_material en su hilo; espera el resultado con la ventana viva. None si falló o si se cierra."""
+            from PySide6.QtCore import QEventLoop
+            bucle, caja = QEventLoop(), {}
+
+            def listo(res, error):
+                caja["res"], caja["error"] = res, error
+                bucle.quit()
+            qt_kit.correr_en_hilo(self, motor.revisar_material, listo)
+            if not caja:
+                bucle.exec()
+            if caja.get("error") is not None:
+                self._avisar("No pude revisar 1 MATERIAL: %s" % caja["error"], "error")
+            return caja.get("res")
+
         def _revisar_material(self, hecho=None):
             try:
                 self.material = hecho or motor.revisar_material()
@@ -7808,9 +7846,10 @@ def app():
                 ("Entendido", "Ahora no"), "info", "Bajando las IA del programa")
             if r == 1 and not parar.is_set():
                 parar.set()
-                est = motor.leer_estado()
-                est["ia_descarga_despues"] = time.time()
-                motor.guardar_estado(est)
+                with motor._CANDADO_ESTADO:
+                    est = motor.leer_estado()
+                    est["ia_descarga_despues"] = time.time()
+                    motor.guardar_estado(est)
                 registro.info("IA: la persona eligió bajarlas más tarde")
 
         def _ofrecer_continuar(self):
@@ -7890,9 +7929,10 @@ def app():
                         pass
                     self._avisar("Carpeta copiada: pégala en las exclusiones de %s." % av)
                 elif r == 1:
-                    est = motor.leer_estado()
-                    est["antivirus_excepcion"] = sorted(set(est.get("antivirus_excepcion") or []) | {av})
-                    motor.guardar_estado(est)
+                    with motor._CANDADO_ESTADO:
+                        est = motor.leer_estado()
+                        est["antivirus_excepcion"] = sorted(set(est.get("antivirus_excepcion") or []) | {av})
+                        motor.guardar_estado(est)
                     registro.info("Antivirus %s: la persona dice que agrego la excepcion" % av)
             qt_kit.correr_en_hilo(self, ver, listo, baja=True)
 
@@ -8003,25 +8043,26 @@ def app():
             # (1.8.2) sin versiones pero con plantillas marcadas: SOLO las plantillas (antes salian tambien las 4)
             if not versiones and not verticales and not sorted(getattr(self.plantillas, "marcadas", None) or []):
                 versiones = list(motor.VERSIONES)
-            d = motor.leer_estado()
-            escritos = {"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip(),
-                        "frase": self.e_frase.text().strip(), "fecha_lugar": self.e_fecha.text().strip()}
-            if any(d.get(k, "") != v for k, v in escritos.items()):
-                d["_datos_t"] = time.time()          # (2-dic) la persona los cambió: mandan sobre copias viejas
-            d.update({"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip(),
-                      "frase": self.e_frase.text().strip(), "fecha_lugar": self.e_fecha.text().strip(),
-                      "versiones": versiones, "versiones_vertical": verticales, "ruido": self.s_ruido.value(),
-                      "igualar": self.ch_igualar.isChecked(), "renderizar": True,
-                      "armar_al_soltar": self.ch_auto.isChecked(),
-                      "voz": {k: ch.isChecked() for k, ch in self.ch_voz.items()},
-                      "usar_verticales": self.ch_vert.isChecked(), "musica_estilo": self._estilo_musica(),
-                      "liberar_auto": self.ch_liberar.isChecked(),
-                      "cerrar_google_claude": True, "prioridad_alta": True,
-                      "metadatos_visibles": self.ch_datos.isChecked(),
-                      "entrega_4k": self.ch_4k.isChecked(),
-                      "flujo_optico": self.ch_flujo.isChecked(), "super_escala": self.ch_super.isChecked(),
-                      "intro_tipo": self._intro_tipo()})
-            motor.guardar_estado(d)
+            with motor._CANDADO_ESTADO:
+                d = motor.leer_estado()
+                escritos = {"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip(),
+                            "frase": self.e_frase.text().strip(), "fecha_lugar": self.e_fecha.text().strip()}
+                if any(d.get(k, "") != v for k, v in escritos.items()):
+                    d["_datos_t"] = time.time()          # (2-dic) la persona los cambió: mandan sobre copias viejas
+                d.update({"tipo_evento": self.c_tipo.currentData(), "nombre_xv": self.e_nombre.text().strip(),
+                          "frase": self.e_frase.text().strip(), "fecha_lugar": self.e_fecha.text().strip(),
+                          "versiones": versiones, "versiones_vertical": verticales, "ruido": self.s_ruido.value(),
+                          "igualar": self.ch_igualar.isChecked(), "renderizar": True,
+                          "armar_al_soltar": self.ch_auto.isChecked(),
+                          "voz": {k: ch.isChecked() for k, ch in self.ch_voz.items()},
+                          "usar_verticales": self.ch_vert.isChecked(), "musica_estilo": self._estilo_musica(),
+                          "liberar_auto": self.ch_liberar.isChecked(),
+                          "cerrar_google_claude": True, "prioridad_alta": True,
+                          "metadatos_visibles": self.ch_datos.isChecked(),
+                          "entrega_4k": self.ch_4k.isChecked(),
+                          "flujo_optico": self.ch_flujo.isChecked(), "super_escala": self.ch_super.isChecked(),
+                          "intro_tipo": self._intro_tipo()})
+                motor.guardar_estado(d)
             return dict(evento=d.get("evento_manual", ""), nombre_xv=d["nombre_xv"], fecha_lugar=d["fecha_lugar"],
                         frase=d["frase"], tipo_evento=d["tipo_evento"], ruido=d["ruido"], igualar=d["igualar"],
                         voz=d["voz"], verticales=d["usar_verticales"],
@@ -8201,7 +8242,22 @@ def app():
                 no_arranca("todavia copia material")
                 self._avisar("Espera a que termine de copiar el material.", "warn")
                 return
-            self._revisar_material()
+            # (24-dic) contar los archivos, en su hilo: con el evento en una USB o un disco dormido trababa la ventana
+            if getattr(self, "_contando_play", False):
+                no_arranca("ya esta empezando")
+                return
+            self._contando_play = True
+            try:
+                hecho = self._contar_material()
+            finally:
+                self._contando_play = False
+            if hecho is None:
+                no_arranca("no se pudo contar el material")
+                return
+            if self.trabajo is not None or self.copia is not None:      # mientras contaba empezó otra cosa
+                no_arranca("empezo otro trabajo mientras contaba el material")
+                return
+            self._revisar_material(hecho)
             if not self.material["ok"]:
                 no_arranca("falta material (%s)" % (self.material.get("falta") or self.material.get("motivo") or "?"))
                 self._avisar("Falta material: suelta la carpeta del evento y vuelve a pulsar ▶.", "warn")
@@ -10707,9 +10763,10 @@ def app():
             self.b_registro.marcar(False)
             self.b_registro.setToolTip("Registro de errores")
             self._errores_vistos = registro.errores()
-            est = motor.leer_estado()
-            est["registro_visto"] = self.est["registro_visto"] = time.strftime("%Y-%m-%d %H:%M:%S")
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                est["registro_visto"] = self.est["registro_visto"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                motor.guardar_estado(est)
 
         def _revisar_registro(self):
             """Al abrir el programa: ¿hay un error en el registro de despues de la ultima vez que se miro? (en un hilo:
@@ -10937,9 +10994,10 @@ def app():
                 vistas_ajustes.callar()
             if r != 0 or vista.clave == self._final_tipo():
                 return
-            est = motor.leer_estado()
-            est["final_tipo"] = self.est["final_tipo"] = "" if vista.clave == self.FINAL_IGUAL else vista.clave
-            motor.guardar_estado(est)
+            with motor._CANDADO_ESTADO:
+                est = motor.leer_estado()
+                est["final_tipo"] = self.est["final_tipo"] = "" if vista.clave == self.FINAL_IGUAL else vista.clave
+                motor.guardar_estado(est)
             self._avisar("Listo: el tráiler cierra %s. Se ve al volver a armar." % (
                 {self.FINAL_IGUAL: "igual que tu intro", self.FINAL_FIESTA: "con la última toma de la fiesta"}.get(vista.clave)
                 or "con «%s»" % self._final_nombre()), "ok")

@@ -125,6 +125,7 @@ _REV_BIEN = re.compile(r"^Antes del render: «(.+?)» bien")
 _REV_HUECOS = re.compile(r"^Antes del render: «(.+?)»: (\d+) huecos? sin imagen tapados?")
 _REV_TITULOS = re.compile(r"^Antes del render: «(.+?)»: (\d+) títulos? con su animación completa")
 _REV_MAL = re.compile(r"^REVISAR \(ANTES DEL RENDER\) «(.+?)»: (\d+) planos?:")
+_REV_SIN = re.compile(r"^Aviso: no pude revisar «(.+?)» antes del render")
 _REV_DICE = re.compile(r"(\d+:\d\d) (.+?)(?=, \d+:\d\d |\. Quedan marcadores| …|$)")
 
 
@@ -1389,6 +1390,21 @@ class Datos:
         self.revisar = dict(self.revisar, videos=vs)
         self._manda(revisar=dict(self.revisar))
 
+    def _sin_revisar(self, s):
+        """(24-dic) Un video que la revisión no pudo mirar: se dice, en vez de darlo por bueno."""
+        m = _REV_SIN.match(s)
+        if not m or not self.revisar:
+            return
+        etq = rutas.etiqueta_de(m.group(1))
+        vs = [dict(v) for v in self.revisar["videos"]]
+        for i, v in enumerate(vs):
+            if v["e"] == etq:
+                v["s"] = "sin"
+                if i + 1 < len(vs) and vs[i + 1]["s"] == "espera":
+                    vs[i + 1]["s"] = "mira"
+        self.revisar = dict(self.revisar, videos=vs)
+        self._manda(revisar=dict(self.revisar))
+
     def _planos_mal(self, etq, avisos):
         """[{s: segundo, x: por qué, a: toma, k: su plano en la línea}] de lo que la revisión pide mirar (23-dic, mejora 2827)."""
         x = self.lineas.get(etq) or {}
@@ -1405,7 +1421,7 @@ class Datos:
         m = _REV_FIN.match(s)
         if m and self.revisar:
             self.revisar = dict(self.revisar, seg=int(m.group(1)), bien=m.group(2),
-                                videos=[dict(v, s="bien") for v in self.revisar["videos"]])
+                                videos=[dict(v, s="sin" if v["s"] == "sin" else "bien") for v in self.revisar["videos"]])
             self._manda(revisar=dict(self.revisar))
 
     def _revisado(self, d):
@@ -1688,7 +1704,7 @@ class Datos:
                  ("plantilla: intro «", _intro), ("plantilla: diseño sonoro (", _sonoro), ("plantilla: ", _pone), ("Final: fundido", _pone),
                  ("9:16: ", _pone), ("Overlays del pack", _pone), ("Efectos del pack: ", _pone),
                  ("SFX de emoción:", _emocion), ("== Revisión antes", _revisa), ("Antes del render:", _antes_render),
-                 ("REVISAR (ANTES DEL RENDER)", _antes_render),
+                 ("REVISAR (ANTES DEL RENDER)", _antes_render), ("Aviso: no pude revisar «", _sin_revisar),
                  ("Revisión antes del render en", _revision_fin), ("volumen ", _volumen), ("Audio masterizado:", _masterizado),
                  ("Imagen ", _imagen), ("Audio de ", _audio), ("Calidad de ", _calidad), ("Revision con IA de", _ia_final),
                  ("Revisión con IA de", _ia_final), ("OK ", _ok))

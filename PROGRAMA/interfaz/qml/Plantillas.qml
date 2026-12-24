@@ -159,7 +159,7 @@ Item {
         Rectangle {
             id: cats
             readonly property var lista: raiz.d.categorias || []
-            readonly property int cual: Math.max(0, lista.map(function (c) { return c.clave }).indexOf(raiz.d.categoria || "boda"))
+            readonly property int cual: Math.max(0, (lista || []).map(function (c) { return c.clave }).indexOf(raiz.d.categoria || "boda"))
             readonly property real anchoP: px(183)
             width: lista.length * anchoP + px(10); height: px(59)
             visible: lista.length > 1

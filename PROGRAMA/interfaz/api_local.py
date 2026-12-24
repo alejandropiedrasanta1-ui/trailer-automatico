@@ -50,9 +50,10 @@ def clave(est=None, crear=True):
     if not c and crear:
         import secrets
         c = secrets.token_urlsafe(24)
-        d = motor.leer_estado()
-        d["api_clave"] = c
-        motor.guardar_estado(d)
+        with motor._CANDADO_ESTADO:
+            d = motor.leer_estado()
+            d["api_clave"] = c
+            motor.guardar_estado(d)
     return c
 
 

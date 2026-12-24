@@ -500,6 +500,11 @@ def poner_datos_evento(cambios):
 
 
 def guardar_estado(d):
+    with _CANDADO_ESTADO:                  # (24-dic) comparar con lo del disco y escribir, sin que otro hilo se cuele
+        _guardar_estado(d)
+
+
+def _guardar_estado(d):
     try:
         actual = leer_estado()
         if float(actual.get("_datos_t") or 0) > float(d.get("_datos_t") or 0):

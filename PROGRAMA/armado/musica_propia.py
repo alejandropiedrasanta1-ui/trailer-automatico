@@ -542,12 +542,13 @@ def devolver(estilo, nombre):
 
 def _marcar_quitada(estilo, nombre, si):
     import motor
-    est = motor.leer_estado()
-    q = dict(est.get("musica_quitadas") or {})
-    lista = [x for x in (q.get(estilo) or []) if x != nombre] + ([nombre] if si else [])
-    q[estilo] = lista
-    est["musica_quitadas"] = q
-    motor.guardar_estado(est)
+    with motor._CANDADO_ESTADO:
+        est = motor.leer_estado()
+        q = dict(est.get("musica_quitadas") or {})
+        lista = [x for x in (q.get(estilo) or []) if x != nombre] + ([nombre] if si else [])
+        q[estilo] = lista
+        est["musica_quitadas"] = q
+        motor.guardar_estado(est)
 
 
 def papel_de(nombre_clip, nombre_pista):
