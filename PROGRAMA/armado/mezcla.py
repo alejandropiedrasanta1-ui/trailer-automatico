@@ -37,6 +37,11 @@ def objetivo_de(pista):
     return next((v for k, v in OBJETIVOS if k in p), None)
 
 
+def es_voz_limpia(ruta):
+    """(22-dic, mejora 2575) ¿Es una voz ya separada de la música y del murmullo (analisis/voz_limpia)?"""
+    return os.path.basename(os.path.dirname(ruta or "")).lower() == "voz_limpia"
+
+
 def medir_lufs(ruta, ini, dur):
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-ss", "%.3f" % max(0.0, ini), "-t", "%.3f" % dur,
                         "-i", ruta, "-vn", "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True,
@@ -66,7 +71,9 @@ def nivelar(tl, fps, base, log=print):
             if not ruta or not os.path.exists(ruta):
                 continue
             dur = it.GetDuration() / float(fps)
-            (largos if dur >= MIN_SEG else cortos).append((t, obj, it, ruta, it.GetLeftOffset() / float(fps), dur))
+            # (mejora 2575) la voz limpia se mide ya sin el ambiente: va al nivel de la voz aislada, no a -10
+            suyo = VOZ_DAVINCI if es_voz_limpia(ruta) else obj
+            (largos if dur >= MIN_SEG else cortos).append((t, suyo, it, ruta, it.GetLeftOffset() / float(fps), dur))
     ganancia_de = {}
     n = 0
 

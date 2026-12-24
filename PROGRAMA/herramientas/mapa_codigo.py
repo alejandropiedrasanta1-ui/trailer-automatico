@@ -6,7 +6,7 @@ mapa_codigo.py - Consultar el codigo POR TEMA sin leer archivos enteros (para ah
                       archivos, simbolos por archivo con su linea, temas conectados y el TITULO de las 10 notas mas nuevas
   mapa id=<tema> vigente [N ...|palabras]   la(s) regla(s) vigente(s) ENTERA(S) (en «mapa id» salen cortas)
   mapa id=<tema> nota 3 [7 ...]   esa(s) nota(s) entera(s)  ·  notas: todas  ·  buscar <palabras>: las que las dicen
-                      ·  historia: los titulos de las notas viejas
+                      ·  historia: los titulos de las notas viejas · titulos: los de todas las reglas
   conexiones [modulo|tema]   que modulos usa y quien lo usa (sacado del codigo) y sus temas; sin nada, los centrales
   donde <nombre>      archivo:lineas, tipo y primera linea del docstring de cada funcion/clase que coincide (sin codigo)
   simbolo <nombre> [desde]   el CODIGO de esa funcion/clase/metodo solamente (Clase.metodo tambien vale)
@@ -291,7 +291,7 @@ def _corta(v, ancho=VIGENTE_CORTO):
     return v if len(v) <= ancho else v[:ancho].rsplit(" ", 1)[0] + " …"
 
 
-def mapa(*palabras, id=None, notas=None, buscar=None, historia=False, vigente=None):
+def mapa(*palabras, id=None, notas=None, buscar=None, historia=False, vigente=None, titulos=False):
     """(1.9.2, la persona: «crea el mapa para ahorrar tokens sin que se relea todo, mejora las conexiones») «mapa
     id=<tema>» da el resumen, los archivos, los simbolos por archivo, los temas conectados y SOLO el titulo de cada
     nota numerada (antes imprimia las notas enteras: «tiempos» eran ~6.800 tokens). notas = [numeros] o "todas" la(s)
@@ -311,6 +311,8 @@ def mapa(*palabras, id=None, notas=None, buscar=None, historia=False, vigente=No
             ws = [_norm(w) for w in buscar]
             hay = [(i, n) for i, n in enumerate(todas, 1) if all(w in _norm(n) for w in ws)]
             return "\n".join("%d. %s" % x for x in hay) or "Ninguna nota de «%s» dice %s." % (id, " ".join(buscar))
+        if titulos:                              # (22-dic) los de todas las reglas vigentes, a pedido
+            return "\n".join("  %d. %s" % (i, _corta(v, 0)) for i, v in enumerate(t.get("vigente") or [], 1)) or "Sin reglas."
         if historia:                             # (2-dic) los titulos de las notas viejas, a pedido
             viejas = todas[:max(0, len(todas) - NIVELES[-1][2])]     # todas menos las que SIEMPRE salen en «mapa id=»
             return "\n".join("  %d. %s" % (i, _titulo(n)) for i, n in enumerate(viejas, 1)) or "No hay notas viejas."
@@ -323,14 +325,16 @@ def mapa(*palabras, id=None, notas=None, buscar=None, historia=False, vigente=No
         rel = _relacionados(t, temas)
         vig = t.get("vigente") or []
 
-        def vista(ancho, por_archivo, n_notas):
+        def vista(ancho, por_archivo, n_notas, salta=0):
             filas = ["## %s — %s" % (t["id"], t["resumen"])]
             if vig:                                  # (2-dic) lo que vale HOY, primero: casi siempre basta con esto
                 # (2-dic, la persona: «ahorra tokens y mejora todo para no gastar tokens o relectura») CORTA: cada
                 # regla en una linea; entera con «mapa id=X vigente N» o «vigente <palabras>».
-                filas.append("VIGENTE (%s; entera: «mapa id=%s vigente N» o «vigente <palabras>»):" % (
-                    "corto" if ancho else "%d reglas, solo su título" % len(vig), t["id"]))
-                filas += ["  %d. %s" % (i, _corta(v, ancho)) for i, v in enumerate(vig, 1)]
+                filas.append("VIGENTE (%s; entera: «mapa id=%s vigente N» o «vigente <palabras>»%s):" % (
+                    "corto" if ancho else "%d reglas, solo su título" % len(vig), t["id"],
+                    "; aquí las %d más nuevas, todos los títulos: «mapa id=%s titulos»" % (len(vig) - salta, t["id"])
+                    if salta else ""))
+                filas += ["  %d. %s" % (i, _corta(v, ancho)) for i, v in enumerate(vig, 1) if i > salta]
             filas.append("archivos: " + ", ".join(a.replace("PROGRAMA/", "", 1) for a in t["archivos"]))
             filas += _simbolos_por_archivo(t, por_archivo)
             if rel:
@@ -345,6 +349,11 @@ def mapa(*palabras, id=None, notas=None, buscar=None, historia=False, vigente=No
             texto = vista(*nivel)
             if len(texto) <= TOPE:
                 break
+        # (22-dic) «pendientes» (108 reglas) daba 6.557 solo de títulos en CADA consulta: si ni así cabe, los más nuevos
+        salta = 0
+        while (len(texto) > TOPE * 1.25 or salta) and len(texto) > TOPE and salta < len(vig) - 10:
+            salta += 5
+            texto = vista(*NIVELES[-1], salta=salta)
         return texto
     if not palabras:
         return "\n".join("%-18s %s" % (t["id"], t["resumen"]) for t in temas)
@@ -396,6 +405,34 @@ def _textos_de(trozos):
         crudo = Path(trozos[0][1:]).read_text(encoding="utf-8-sig")
         return [" ".join(p.split()) for p in re.split(r"(?m)^\s*---\s*$", crudo) if p.strip()]
     return [" ".join(" ".join(trozos).split())] if trozos else []
+
+
+@__import__("contextlib").contextmanager
+def _de_a_uno():
+    """(22-dic) Varias sesiones anotan a la vez en el mismo mapa.json: pasa una y la otra espera (antes, la segunda
+    guardaba lo que había leído y borraba lo de la primera). Un candado de más de 60 s es de una que se cayó."""
+    import os
+    import time
+    ruta, t0 = RAIZ / "datos" / "mapa.candado", time.time()     # (con BASE dejaba una carpeta en la raíz)
+    ruta.parent.mkdir(exist_ok=True)
+    while True:
+        try:
+            fd = os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except OSError:
+            try:
+                if time.time() - ruta.stat().st_mtime > 60:
+                    ruta.unlink()
+            except OSError:
+                pass
+            if time.time() - t0 > 90:
+                raise SystemExit("El mapa lo está escribiendo otra sesión: no se anotó, repetir.")
+            time.sleep(0.2)
+    try:
+        yield
+    finally:
+        os.close(fd)
+        ruta.unlink(missing_ok=True)
 
 
 def anotar(tema, que, *resto):
@@ -467,11 +504,13 @@ def main(args):
     if orden == "mapa":
         ids = [a[3:] for a in resto if a.startswith("id=")]
         otras = [a for a in resto if not a.startswith("id=")]
-        if ids and otras and otras[0] in ("nota", "notas", "buscar", "historia", "vigente"):
+        if ids and otras and otras[0] in ("nota", "notas", "buscar", "historia", "vigente", "titulos"):
             if otras[0] == "vigente":
                 print(mapa(id=ids[0], vigente=otras[1:]))
             elif otras[0] == "historia":
                 print(mapa(id=ids[0], historia=True))
+            elif otras[0] == "titulos":
+                print(mapa(id=ids[0], titulos=True))
             elif otras[0] == "buscar":
                 print(mapa(id=ids[0], buscar=otras[1:]))
             elif otras[0] == "notas" or len(otras) == 1:
@@ -493,7 +532,11 @@ def main(args):
     elif orden == "generar":
         print(generar())
     elif orden == "anotar":
-        print(anotar(*resto) if len(resto) >= 2 else anotar.__doc__)
+        if len(resto) < 2:
+            print(anotar.__doc__)
+        else:
+            with _de_a_uno():
+                print(anotar(*resto))
     else:
         print(__doc__)
 

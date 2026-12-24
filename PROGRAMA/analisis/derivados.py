@@ -524,9 +524,10 @@ def _luz_del_lugar(items, lugares, log):
 
 # ------------------------------------------------------------------ (2408) el subcapítulo dentro del momento
 ORDEN_SUB = {"IGLESIA": ("entrada", "lectura", "votos", "lazo", "anillos", "bendición", "beso", "firma", "salida"),
-             "FIESTA": ("entrada", "primer baile", "vals", "brindis", "comida", "pastel", "ramo", "liga",
+             "FIESTA": ("bendición de la familia", "entrada", "primer baile", "vals", "baile con la mamá", "brindis",
+                        "comida", "pastel", "ramo", "liga",
                         "última muñeca", "zapatilla", "coronación", "baile sorpresa", "velas", "piñata", "bengalas",
-                        "baile libre")}
+                        "hora loca", "baile libre")}
 # lo que dicen la 12B (detalle.clave, instantes, etiquetas) y CLIP (ia_tomas.clave) -> (momento, subcapítulo);
 # momento None = vale en los dos (la entrada a la iglesia y la entrada al salón)
 CLAVE_SUB = {
@@ -550,6 +551,32 @@ SUB_SOLO = {"votos": ("boda",), "anillos": ("boda", "xv"), "beso": ("boda",), "f
             "vals": ("xv",), "última muñeca": ("xv",), "zapatilla": ("xv",), "coronación": ("xv",),
             "baile sorpresa": ("xv",), "velas": ("cumpleanos",), "piñata": ("cumpleanos",),
             "agua": ("bautizo",), "vela": ("bautizo",), "diploma": ("graduacion",), "birrete": ("graduacion",)}
+# (22-dic, mejora 2597) los testigos del subcapítulo de un video: ver _subs_con_testigos
+TESTIGO_PARTE = 0.4            # el cuadro por cuadro lo ve en esta parte de lo que miró: un testigo entero…
+TESTIGO_ALGO = 0.15            # …y desde esta, medio
+TESTIGO_CLIP = 0.2             # CLIP lo ve en esta parte de la toma: un testigo entero; si lo ve en menos, medio
+SUB_FUERZA = 1.5               # lo que hace falta para darlo por bueno (un testigo y medio)…
+SUB_FUERZA_DE = {"votos": 2.5, "anillos": 2.0}      # …y lo que la 12B ve en toda pareja de pie ante el altar, más
+SUB_VECINO = 1.0               # con esto basta si otra toma a menos de UNICO_HUECO_S lo muestra de verdad
+SUB_DE_VOZ = {"votos": "votos", "declaración": "votos", "lectura": "lectura", "bendición final": "bendición",
+              "brindis": "brindis"}          # lo que se oye (derivados_voz.momento_de_voz) y su subcapítulo: un testigo
+SUB_RATO_S = 6.0               # un subcapítulo de paso dentro de una toma larga: visto seguido al menos tanto
+# (23-dic, mejora 2840; VISTO en la boda del 14-nov: la bendición en la casa —los familiares ponen pétalos a los novios de
+# rodillas, 16 tomas— salía «pastel», «brindis» o nada; el lanzamiento de la liga, «brindis»; el novio con su mamá, «primer
+# baile») lo que dicen las frases de frases_capitulo contra las huellas ya guardadas. (momento, capítulo): (frase, parte
+# de la toma desde la que manda sola, desde la que ayuda, cuánto ayuda). MEDIDO en 183 tomas de dos bodas: ver ahí
+FRASE_SUB = {("FIESTA", "bendición de la familia"): ("bendice", 0.5, 0.3, 1.0), ("FIESTA", "liga"): ("liga", 0.8, 0.0, 0.0),
+             ("FIESTA", "ramo"): ("ramo", 0.6, 0.15, 1.0), ("FIESTA", "pastel"): ("pastel", 0.45, 0.25, 0.5),
+             ("FIESTA", "brindis"): ("brindis", 0.8, 0.3, 1.0), ("FIESTA", "entrada"): ("entra_salon", 9.0, 0.6, 1.0),
+             ("FIESTA", "hora loca"): ("hora_loca", 9.0, 0.5, 1.0), ("IGLESIA", "votos"): ("votos", 9.0, 0.6, 1.0)}
+FRASE_FUERZA = 4.0             # lo que pesa una frase que manda sola: más que todo lo que la contradiga
+FRASE_INCIENSO = 0.2           # llegan entre el humo del incienso, pegados a la bendición: es su principio
+MAMA_MAS = 2.0                 # el novio con otra mujer (2,5 a 5,2; los novios y los grupos con la novia, <= 0,5)…
+MAMA_ALGO = 0.9                # con esto ya no es la novia: ni «primer baile» ni «vals»; vale si pega con otra toma segura
+MAMA_GRUPO = 0.0               # …y no son varias parejas a la vez (0,0 o menos; la pista llena, 0,8 a 4)
+ANILLOS_PARTE = 0.6            # se dicen los votos de la mano: con los anillos en tantos cuadros, es el cambio de anillos
+FRASE_ENTRA = 0.4              # caminan hacia el altar por el pasillo
+FRASE_BAILA = 0.5              # la pista bailando, aunque el detalle no lo diga
 FASE_MOM = {"ceremonia": "IGLESIA", "recepcion": "FIESTA", "fiesta": "FIESTA", "preparativos": "MAQUILLAJE"}
 CLIP_MIN = 0.8
 
@@ -563,10 +590,15 @@ def _tipo_evento():
         return ""
 
 
-def _sub_de(clave, base, tipo=""):
+def _sub_de(clave, base, tipo="", testigos=False):
     """(momento, subcapítulo) de una palabra de la IA si vale en el momento `base` (None = el que diga la palabra) y
     en ese tipo de evento."""
-    par = CLAVE_SUB.get(str(clave or "").strip().lower())
+    clave = str(clave or "").strip().lower()
+    par = CLAVE_SUB.get(clave)
+    if testigos and clave.replace(" ", "_") == "hora_loca":
+        par = ("FIESTA", "hora loca")
+    elif testigos and tipo == "xv" and par and par[1] == "primer baile":
+        par = ("FIESTA", "vals")                           # en una XV el primer baile ES el vals (metadatos._nombre_clave)
     if not par or (tipo and par[1] in SUB_SOLO and tipo not in SUB_SOLO[par[1]]):
         return None
     mom = par[0] or (base if base in ORDEN_SUB else None)
@@ -575,11 +607,278 @@ def _sub_de(clave, base, tipo=""):
     return mom, par[1]
 
 
+# (23-dic, mejora 2841; VISTO en la boda del 14-nov: «El brindis» sobre la novia bailando con sombreros —2 cuadros de 40—,
+# «La salida» sobre la entrada al salón —2 de 36—, «pastel» y «firma» en la bendición de la familia) los momentos clave
+# de CLIP (ia_tomas.clave: de ahí salen los títulos y las frases) contra el capítulo de la toma: fuera los de otro
+# capítulo si la toma es segura (la frase manda) o si salen en menos de CLAVE_SUELTA de ella; y se suman los que CLIP no
+# conoce (la liga lanzada, la bendición de la familia, la entrada al salón). Lo quitado queda en clave_fuera, como siempre
+MARCA_CAP = "capítulo"
+CLAVE_SUELTA = 0.2
+CLAVE_FRASE = {"bendición de la familia": ("bendice", "bendicion"), "liga": ("liga", "liga"), "ramo": ("ramo", "ramo"),
+               "pastel": ("pastel", "pastel"), "brindis": ("brindis", "brindis"), "entrada": ("entra_salon", "entrada")}
+CLAVE_FRASE_MIN = 0.6          # la parte del cuadro que se lleva esa frase
+SEGUROS = ("bendición de la familia", "liga", "ramo", "baile con la mamá")
+QUIEN_SUB = {"bendición de la familia": "novios y su familia", "liga": "novio", "ramo": "novia",
+             "baile con la mamá": "novio y su mamá"}
+
+
+def _deshacer_capitulo(items):
+    """Los momentos clave como estaban antes de _claves_por_capitulo: el capítulo se calcula siempre con lo original."""
+    for it in items:
+        t = it.get("ia_tomas") or {}
+        fuera = t.get("clave_fuera") or []
+        if any(len(x) > 3 and x[-1] == MARCA_CAP for x in fuera) or \
+                any(len(x) > 3 and x[3] == MARCA_CAP for x in t.get("clave") or []):
+            clave = [x for x in t.get("clave") or [] if not (len(x) > 3 and x[3] == MARCA_CAP)] + \
+                [list(x[:-1]) for x in fuera if len(x) > 3 and x[-1] == MARCA_CAP]
+            clave.sort(key=lambda x: float(x[0] or 0))
+            it["ia_tomas"] = dict(t, clave=clave, clave_fuera=[x for x in fuera if not (len(x) > 3 and x[-1] == MARCA_CAP)])
+
+
+def _claves_por_capitulo(items, frases, tipo):
+    """Ver arriba. Cambia it["ia_tomas"] por una copia (la caché no se toca). -> (quitados, sumados)."""
+    quitados = sumados = 0
+    for it in items:
+        d = it.get("der") or {}
+        if it.get("tipo") == "foto" or not d.get("sub"):
+            continue
+        caps = {d["sub"]} | {x[2] for x in d.get("subs") or ()}
+        t = it.get("ia_tomas") or {}
+        clave = [x for x in t.get("clave") or [] if len(x) > 1]
+        n = max(1.0, float(it.get("dur") or 0) / float(t.get("paso") or 2.0))
+        veces = {}
+        for x in clave:
+            veces[x[1]] = veces.get(x[1], 0) + 1
+        quedan, fuera = [], list(t.get("clave_fuera") or [])
+        for x in clave:
+            par = CLAVE_SUB.get(str(x[1]).lower())
+            suyo = not par or par[1] in caps or par[1] in ("beso", "baile libre") and d["sub"] not in SEGUROS[:3] or \
+                (par[1] == "bendición" and "bendición de la familia" in caps) or \
+                (par[1] in ("vals", "primer baile") and caps & {"vals", "primer baile", "baile libre", "hora loca"})
+            if suyo or (d["sub"] not in SEGUROS and veces[x[1]] / n >= CLAVE_SUELTA):
+                quedan.append(x)
+            else:
+                fuera.append(list(x) + [MARCA_CAP])
+                quitados += 1
+        fr = frases.get(id(it)) or {}
+        g, nombre = CLAVE_FRASE.get(d["sub"], ("", "")) if d.get("sub_mom") == "FIESTA" else ("", "")
+        antes = len(quedan)
+        if g and fr:
+            tiene = [float(x[0] or 0) for x in quedan if x[1] == nombre]
+            for s, p in zip(fr["_ts"], fr["_t"][g]):
+                if float(p) >= CLAVE_FRASE_MIN and not any(abs(s - y) < 2.0 for y in tiene):
+                    quedan.append([round(s, 1), nombre, round(float(p), 2), MARCA_CAP])
+                    tiene.append(s)
+        sumados += len(quedan) - antes
+        if len(quedan) != antes or len(fuera) != len(t.get("clave_fuera") or []):
+            quedan.sort(key=lambda x: float(x[0] or 0))
+            it["ia_tomas"] = dict(t, clave=quedan, clave_fuera=fuera)
+    return quitados, sumados
+
+
+def _subs_con_testigos(items, tipo, frases=None):
+    """(22-dic, mejora 2597; MEDIDO en las 50 tomas del XV 19-dic, vistas una por una: el capítulo acertaba 35 —la misa
+    entera y las fotos en el altar decían «entrada»; quien abraza a la festejada, «primer baile»; un saxofonista,
+    «brindis»— porque bastaban DOS cuadros sueltos de 40) El subcapítulo de cada VIDEO, con testigos: lo que dijo la 12B
+    al verlo de principio a fin (1), la parte de sus cuadros sueltos en que se ve (1 desde TESTIGO_PARTE, medio desde
+    TESTIGO_ALGO), lo que ve CLIP (1 o medio), las etiquetas de la primera mirada (medio) y lo que se oye (1). Hace falta
+    SUB_FUERZA (SUB_FUERZA_DE para los votos y los anillos: en la boda 19-dic la 12B decía «votos» en 8 tomas de la misa
+    y solo lo era 1), o SUB_VECINO con otra toma cercana que lo muestre bien. Lo que pasa una vez en la noche (el vals, el
+    pastel) y que CLIP ve claro en otras tomas del evento, no se cree donde CLIP no lo ve ni una vez. La «entrada» a la
+    iglesia es la primera; caminando por el pasillo cuando ya no queda ceremonia, la salida.
+    -> [(item, fuerza)] de los videos que quedan con subcapítulo."""
+    frases = frases or {}
+    vistos = []                                            # [item, {sub: fuerza}, {sub: parte de CLIP}, base, línea]
+    mandan = {}                                            # (2840) {id(item): el capítulo que una frase da por seguro}
+    for it in items:
+        if it.get("tipo") == "foto":
+            continue
+        ia = it.get("ia") or {}
+        det = ia.get("detalle") or {}
+        base = FASE_MOM.get(det.get("fase")) or (it.get("momento") if it.get("momento") in MOMENTOS else None)
+        fr = frases.get(id(it)) or {}
+        if fr and it.get("momento") == "FIESTA" and (
+                fr["bendice"] >= FRASE_SUB[("FIESTA", "bendición de la familia")][1] or fr["incienso"] >= FRASE_INCIENSO):
+            base = "FIESTA"                                # «rocía agua bendita en la ceremonia», y es en la casa
+        if base == "MAQUILLAJE":
+            continue
+        inst = [x for x in ia.get("instantes") or [] if isinstance(x, (list, tuple)) and len(x) > 1]
+        mirados = sum(1 for x in inst if len(x) < 3 or x[2] is not None) or 1
+        cuadros, linea = {}, []
+        for x in inst:
+            for p in {_sub_de(e, base, tipo, True) for e in x[1] or []} - {None}:
+                cuadros[p] = cuadros.get(p, 0) + 1
+                linea.append((float(x[0]), p))
+        tm = it.get("ia_tomas") or {}
+        n_clip = max(1.0, float(it.get("dur") or 0) / float(tm.get("paso") or 2.0))
+        clip = {}
+        for c in tm.get("clave") or ():
+            p = _sub_de(c[1], base, tipo, True) if isinstance(c, (list, tuple)) and len(c) > 1 else None
+            if p:
+                clip[p] = clip.get(p, 0) + 1
+        etiq = {_sub_de(e, base, tipo, True) for e in ia.get("etiquetas") or []}
+        dicho = _sub_de(det.get("clave"), base, tipo, True)
+        if dicho == ("IGLESIA", "salida"):                  # un cuadro suelto no distingue entrar de salir por el pasillo
+            cuadros[dicho] = cuadros.get(dicho, 0) + cuadros.pop(("IGLESIA", "entrada"), 0)
+        voz = (it.get("der") or {}).get("momento_por_voz") or ()
+        oido = None
+        if len(voz) > 2 and voz[1] in SUB_DE_VOZ:          # («brindemos un aplauso» no es brindis: derivados_voz.FESTEJO)
+            oido = (voz[0], SUB_DE_VOZ[voz[1]])
+            if (base in ORDEN_SUB and oido[0] != base) or (tipo and tipo not in SUB_SOLO.get(oido[1], (tipo,))):
+                oido = None
+        fuerza = {}
+        for p in set(cuadros) | set(clip) | etiq | {dicho, oido}:
+            if not p or p[1] == "baile libre":
+                continue
+            parte, de_clip = cuadros.get(p, 0) / mirados, clip.get(p, 0) / n_clip
+            f = (1.0 if p == dicho else 0.0) + (0.5 if p in etiq else 0.0) + (1.0 if p == oido else 0.0)
+            f += 1.0 if parte >= TESTIGO_PARTE else 0.5 if parte >= TESTIGO_ALGO else 0.0
+            f += 1.0 if de_clip >= TESTIGO_CLIP else 0.5 if clip.get(p) else 0.0
+            if p[1] == "hora loca" and cuadros.get(("FIESTA", "baile libre"), 0) >= TESTIGO_PARTE * mirados:
+                f += 0.5                                   # la 12B no tiene esa palabra: que al menos vea bailar
+            fuerza[p] = f
+        baila = cuadros.get(("FIESTA", "baile libre"), 0) >= TESTIGO_PARTE * mirados
+        if fr:
+            for p, (g, sola, ayuda, cuanto) in FRASE_SUB.items():
+                if p[0] != base:
+                    continue
+                if fr[g] >= sola:
+                    mandan[id(it)] = p
+                elif ayuda and fr[g] >= ayuda and not (
+                        p[1] == "votos" and cuadros.get(("IGLESIA", "anillos"), 0) >= ANILLOS_PARTE * mirados):
+                    fuerza[p] = fuerza.get(p, 0.0) + cuanto
+                    clip.setdefault(p, 0.01)               # la frase la ve: no hace falta que además la vea CLIP
+            if base == "FIESTA" and fr["incienso"] >= FRASE_INCIENSO:
+                p = ("FIESTA", "bendición de la familia")
+                fuerza[p] = fuerza.get(p, 0.0) + 1.0
+                clip.setdefault(p, 0.01)
+            if base == "FIESTA" and id(it) not in mandan and fr["_mama"] >= MAMA_MAS and fr["_grupo"] <= MAMA_GRUPO \
+                    and det.get("quien") in ("novios", "novio") and det.get("accion") != "comen":
+                mandan[id(it)] = ("FIESTA", "baile con la mamá")
+            elif base == "FIESTA" and fr["_mama"] >= MAMA_ALGO and det.get("quien") in ("novios", "novio"):
+                for p in (("FIESTA", "primer baile"), ("FIESTA", "vals")):
+                    fuerza.pop(p, None)
+                fuerza[("FIESTA", "baile con la mamá")] = 1.0
+                clip.setdefault(("FIESTA", "baile con la mamá"), 0.01)
+            if id(it) in mandan:                           # lo demás que se dijo de esa toma lo contradice
+                fuerza = {mandan[id(it)]: FRASE_FUERZA}
+                linea = []
+            elif base == "FIESTA" and det.get("accion") != "posan" and \
+                    fr["parejas"] + fr["baile"] + fr["hora_loca"] >= FRASE_BAILA:
+                baila = True
+        vistos.append([it, fuerza, {p: n / n_clip for p, n in clip.items()}, base, linea, baila])
+    claros = {}                                            # lo de una vez que CLIP ve claro en alguna toma del evento
+    for it, fuerza, clip, _b, _l, _ba in vistos:
+        for p, f in fuerza.items():
+            if p[1] in UNA_VEZ and f >= 2.5 and clip.get(p, 0) >= TESTIGO_CLIP:
+                claros[p] = claros.get(p, 0) + 1
+
+    def cree(p, f, clip, minimo=None):
+        if f >= FRASE_FUERZA:
+            return True                                    # (2840) lo dice una frase que manda sola
+        return f >= max(minimo or 0.0, SUB_FUERZA_DE.get(p[1], minimo or SUB_FUERZA)) and not (
+            claros.get(p) and not clip.get(p))
+
+    def tramo(it):
+        t = _dt(it) if _fiable(it) else None
+        return (t, t + datetime.timedelta(seconds=float(it.get("dur") or 0))) if t is not None else None
+    firmes = {}                                            # {subcapítulo: [(empieza, acaba)]} de lo que se cree solo
+    for it, fuerza, clip, _b, _l, _ba in vistos:
+        buenos = [p for p, f in fuerza.items() if cree(p, f, clip)]
+        if buenos and tramo(it):
+            firmes.setdefault(max(sorted(buenos), key=lambda p: fuerza[p]), []).append(tramo(it))
+
+    def al_lado(p, it):
+        t = tramo(it)
+        return bool(t) and any((max(t[0], a) - min(t[1], b)).total_seconds() <= UNICO_HUECO_S for a, b in firmes.get(p) or ())
+    con = []
+    for it, fuerza, clip, base, linea, baila in vistos:
+        det = (it.get("ia") or {}).get("detalle") or {}
+        etq = (it.get("ia") or {}).get("etiquetas") or []
+        por, buenos = "testigos", {p: f for p, f in fuerza.items() if cree(p, f, clip)}
+        if not buenos:
+            por, buenos = "al lado", {p: f for p, f in fuerza.items() if cree(p, f, clip, SUB_VECINO) and al_lado(p, it)}
+        par = max(sorted(buenos), key=lambda p: buenos[p]) if buenos else None
+        f = buenos.get(par, 0.0)
+        if par is None and base == "FIESTA":
+            if det.get("accion") == "comen" and {"comida", "mesa"} & set(etq):
+                par, por, f = ("FIESTA", "comida"), "accion", 1.0
+            elif baila or det.get("accion") == "bailan":
+                par, por, f = ("FIESTA", "baile libre"), "accion", 1.0
+        elif par is None and base == "IGLESIA" and det.get("accion") == "hablan":
+            par, por, f = ("IGLESIA", "lectura"), "accion", 1.0
+        if par is None:
+            continue
+        it["der"].update(sub=par[1], sub_mom=par[0], sub_por=por)
+        if frases and (mandan.get(id(it)) == par or (por == "al lado" and par[1] in ("baile con la mamá", "ramo"))):
+            it["der"]["sub_firme"] = 1                     # (2840) seguro: manda sobre la frase y las claves
+        con.append((it, f))
+        # los tramos de una toma larga que pasa por varios: solo los que también se creen, vistos seguidos un rato
+        baile = par[1] in ("vals", "primer baile", "hora loca")            # bailando el vals «se baila»: no es otro capítulo
+        en_t = {}
+        for t, p in sorted(linea):
+            if p[0] == par[0] and (p == par or (fuerza.get(p, 0) >= 1.0 and not (baile and p[1] == "baile libre"))) \
+                    and (t not in en_t or p == par):
+                en_t[t] = p[1]
+        tramos = []
+        for t, s in sorted(en_t.items()):
+            if tramos and tramos[-1][2] == s:
+                tramos[-1][1] = t
+            else:
+                tramos.append([t, t, s])
+        tramos = [x for x in tramos if x[1] - x[0] >= SUB_RATO_S]
+        juntos = []
+        for x in tramos:
+            if juntos and juntos[-1][2] == x[2]:
+                juntos[-1][1] = x[1]
+            else:
+                juntos.append(list(x))
+        if len({x[2] for x in juntos}) >= 2:
+            it["der"]["subs"] = [[round(a, 1), round(b, 1), s] for a, b, s in juntos][:12]
+    # la salida de la iglesia: una «entrada» caminando, con ceremonia antes y ya nada de ella (altar, rito, palabras) después
+    dentro = []
+    for it, _f, _c, base, _l, _ba in vistos:
+        ia = it.get("ia") or {}
+        if base == "IGLESIA" and tramo(it) and ((ia.get("detalle") or {}).get("accion") in ("ritual", "hablan")
+                                                or {"altar", "bancas", "sacerdote"} & set(ia.get("etiquetas") or [])):
+            dentro.append(tramo(it)[0])
+    for it, _f in con:
+        d = it["der"]
+        # (23-dic, mejora 2840; VISTO: el cortejo entrando y la novia bajando de la camioneta decían «salida») y al revés:
+        # nadie sale de la iglesia con toda la ceremonia por delante
+        if d.get("sub") == "salida" and d.get("sub_mom") == "IGLESIA" and tramo(it) and _mejora(2840) \
+                and sum(t > tramo(it)[0] for t in dentro) >= 3 and sum(t < tramo(it)[0] for t in dentro) < 3:
+            if ((frases.get(id(it)) or {}).get("entra_iglesia") or 0.0) >= FRASE_ENTRA:
+                d.update(sub="entrada", sub_por="antes de la ceremonia")
+            else:
+                for c in ("sub", "sub_mom", "sub_por"):
+                    d.pop(c, None)
+            d.pop("subs", None)
+            continue
+        if d.get("sub") == "entrada" and d.get("sub_mom") == "IGLESIA" and tramo(it) \
+                and ((it.get("ia") or {}).get("detalle") or {}).get("accion") == "caminan" \
+                and sum(t < tramo(it)[0] for t in dentro) >= 3 and not any(t > tramo(it)[0] for t in dentro):
+            d.update(sub="salida", sub_por="lo último de la ceremonia")
+            d.pop("subs", None)
+    return con
+
+
 def _subcapitulos(items):
     cuenta = 0
     tipo = _tipo_evento()
-    con = []                                               # (item, peso) de los que llevan sub, para lo que pasa una vez
+    testigos = _mejora(2597)
+    frases = {}
+    _deshacer_capitulo(items)
+    if testigos and tipo == "boda" and _mejora(2840):
+        try:
+            import frases_capitulo
+            frases = frases_capitulo.partes(items)
+        except Exception:
+            frases = {}
+    con = _subs_con_testigos(items, tipo, frases) if testigos else []     # (item, peso) de los que llevan sub: lo que pasa una vez
     for it in items:
+        if testigos and it.get("tipo") != "foto":
+            continue
         ia = it.get("ia") or {}
         det = ia.get("detalle") or {}
         base = FASE_MOM.get(det.get("fase")) or (it.get("momento") if it.get("momento") in MOMENTOS else None)
@@ -687,6 +986,12 @@ def _subcapitulos(items):
                         for c in ("sub", "sub_mom", "sub_por"):
                             it["der"].pop(c, None)
                     it["der"].pop("subs", None)
+    if testigos and _mejora(2841):
+        _claves_por_capitulo(items, frases, tipo)
+    if testigos and _mejora(2844):                         # quién sale, con su papel (la 12B dice «novios» de la mamá)
+        for it in items:
+            if it.get("tipo") != "foto" and it["der"].get("sub") in QUIEN_SUB and it["der"].get("sub_mom") == "FIESTA":
+                it["der"]["quien"] = QUIEN_SUB[it["der"]["sub"]]
     # las fotos sin subcapítulo toman el del video que se grababa a esa hora en su mismo momento
     vids = sorted(((_dt(it), it) for it in items if it.get("tipo") != "foto" and "sub" in it["der"] and _fiable(it)
                    and _dt(it) is not None), key=lambda p: p[0])
@@ -1108,7 +1413,7 @@ def aplicar(items, log=None):
         paso("la luz del día", lambda: _luz_del_dia(items, log))
     if _mejora(2407):
         paso("la luz de cada lugar", lambda: _luz_del_lugar(items, lugares, None))
-    if _mejora(2408):
+    if _mejora(2408) and not _mejora(2597):                 # (22-dic, 2597) con testigos va al final: la voz es uno
         paso("los subcapítulos", lambda: _subcapitulos(items))
     conf = (paso("la confianza del momento", lambda: _confianza(items, lugares)) if _mejora(2409) else None) or {}
     if _mejora(2410):
@@ -1160,6 +1465,17 @@ def aplicar(items, log=None):
                     log("Aviso: %s falló y se sigue sin sus datos (%s)." % (nombre, ex))
                 except Exception:
                     pass
+    if _mejora(2408) and _mejora(2597):
+        paso("los subcapítulos", lambda: _subcapitulos(items))
+        for campo in ("sub", "subs"):
+            n = sum(1 for it in items if campo in (it.get("der") or {}))
+            if n:
+                cuenta[campo] = n
+    if _mejora(2787):                                      # (23-dic) qué escena del día es cada toma, con su principio y fin
+        def escenas():
+            import escenas_dia
+            return escenas_dia.aplicar(items, _tipo_evento())
+        RESUMEN["escenas"] = paso("las escenas del día", escenas) or 0
     for it in items:
         if not it.get("der"):
             it.pop("der", None)                            # nada que decir: el item, como antes
@@ -1176,6 +1492,30 @@ def avisos():
 def _minutos(n):
     n = abs(int(n))
     return "%d min" % n if n < 60 else "%d h %02d min" % (n // 60, n % 60)
+
+
+# (22-dic, mejora 2596) cómo se mueve la cámara, en palabras: manda lo MEDIDO (derivados_calidad: der.mov) y la 12B solo
+# matiza lo que los píxeles no distinguen. MEDIDO en las 50 tomas del XV 19-dic vistas a ojo: lo que dice la 12B acierta
+# 31 (llama «desordenada» a la que gira despacio y «fija» a la que camina); lo medido, 46
+CAMARA_MEDIDA = {"quieta": "cámara fija", "paneo": "paneo", "inclinación": "la cámara sube o baja",
+                 "se acerca": "la cámara se acerca", "se aleja": "la cámara se aleja",
+                 "sigue al sujeto": "la cámara sigue a alguien", "caminando": "cámara en mano, caminando",
+                 "sacudida": "cámara movida"}
+CAMARA_IA = {"fija": "cámara fija", "paneo": "paneo", "siguiendo": "la cámara sigue a alguien",
+             "suave": "movimiento suave y estable", "caminando": "cámara en mano, caminando",
+             "desordenada": "cámara desordenada"}
+
+
+def camara(it):
+    """«cámara fija», «paneo», «la cámara sigue a alguien»… de esa toma ("" si no se sabe)."""
+    d = it.get("der") if isinstance(it.get("der"), dict) else {}
+    ia = ((it.get("ia") or {}).get("detalle") or {}).get("camara") or ""
+    mov = d.get("mov")
+    if mov in CAMARA_MEDIDA:
+        return CAMARA_MEDIDA[mov]
+    if mov == "en movimiento":
+        return CAMARA_IA[ia] if ia in ("paneo", "siguiendo", "suave", "caminando") else "cámara en movimiento"
+    return CAMARA_IA.get(ia, "")
 
 
 def lineas(it):

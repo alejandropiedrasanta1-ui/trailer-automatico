@@ -16,14 +16,35 @@ $icono = Join-Path $compilar "icono"
 $ver = (Get-Content "$prog\config\version.txt" -Raw).Trim()
 $trabajo = Join-Path $env:TEMP "trailer_automatico_build"
 $dist = Join-Path $trabajo "dist"
-$salida = Join-Path $base "3 INSTALADORES\Windows"
+# (23-dic) el instalador queda SIEMPRE en la carpeta principal: compilando desde un worktree quedaba dentro de él y se
+# iba con él al quitarlo
+$comun = git -C $base rev-parse --path-format=absolute --git-common-dir 2>$null
+$principal = if ($comun -and (Split-Path $comun -Leaf) -eq ".git") { Split-Path $comun -Parent } else { $base }
+$salida = Join-Path $principal "3 INSTALADORES\Windows"
 $t0 = Get-Date
 function Paso($m) { Write-Host ("[{0:mm\:ss}] {1}" -f ((Get-Date) - $t0), $m) }
 
 Paso "Version $ver"
+# (23-dic) una zona de pruebas puesta en esta consola no entra en el compilado: las pruebas en seco escribirían en ella y la
+# autoprueba miraría otros datos. Para probar las plantillas con ESA zona sin tocarla: TRAILER_SECO_DE=<carpeta de datos>
+foreach ($v in "TRAILER_DATOS", "TRAILER_BASE", "TRAILER_SALIDA", "TRAILER_SIN_DAVINCI", "TRAILER_PRUEBA_ARRASTRE") {
+    if (Test-Path "Env:$v") { Paso "  sin $v (era de una prueba)"; Remove-Item "Env:$v" }
+}
+$puesta = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TrailerAutomatico" -ErrorAction SilentlyContinue).DisplayVersion
+if ($puesta -eq $ver) { Write-Warning "La $ver ya está instalada en esta PC: si el programa cambió, sube config\version.txt" }
 New-Item -ItemType Directory -Force $trabajo, $salida | Out-Null
 
 if (-not $SoloInstalador) {
+# (8-dic, la persona: «animaciones que al compilarse se pierden, o análisis») nada del programa se queda fuera: desde
+# un worktree, para si la carpeta principal tiene código/QML/recursos sin commit (herramientas/revisar_compilado.py)
+# (23-dic) va lo PRIMERO (el motor de las IAs se copiaba a DATOS antes de saber si era el viejo) y antes trae al worktree
+# lo que git no guarda: la música, los SFX, las fuentes y las plantillas con licencia (en la principal no hace nada)
+Paso "Que no se pierda nada (lo sin commit y lo que git no guarda)"
+python "$prog\herramientas\revisar_compilado.py" traer
+if ($LASTEXITCODE -ne 0) { throw "No se pudo traer la música, los SFX, las fuentes y las plantillas con licencia" }
+python "$prog\herramientas\revisar_compilado.py" antes
+if ($LASTEXITCODE -ne 0) { throw "Se perdería trabajo (lista arriba). TRAILER_COMPILAR_IGUAL=1 compila igual." }
+
 Paso "Icono"
 python "$icono\icono.py" "$icono\icono.ico"
 python "$prog\herramientas\hacer_portada.py"      # recursos\portada.bmp: lo que se ve al instante al abrir el programa
@@ -36,16 +57,11 @@ if (Test-Path (Join-Path $iaLocal "venv")) {
     Paso "Motor de las IAs de esta PC al dia en $iaLocal"
 }
 
-# (8-dic, la persona: «animaciones que al compilarse se pierden, o análisis») nada del programa se queda fuera: desde
-# un worktree, para si la carpeta principal tiene código/QML/recursos sin commit (herramientas/revisar_compilado.py)
-Paso "Que no se pierda nada (lo sin commit)"
-python "$prog\herramientas\revisar_compilado.py" antes
-if ($LASTEXITCODE -ne 0) { throw "Se perdería trabajo sin commit (lista arriba). TRAILER_COMPILAR_IGUAL=1 compila igual." }
-
 # (8-dic, mejora 97, la persona: «aplica el 97») TODAS las plantillas en seco con el evento analizado de esta PC: los
 # videos del programa (1, 3, 15 y 30 min y el vertical), cada plantilla preparada y las automáticas. Sin DaVinci ni
 # tarjeta, ~3,5 min. Un ERROR para el compilado (los avisos no); sin evento analizado no prueba nada y sigue.
-# TRAILER_SIN_PRUEBAS=1 lo salta; TRAILER_COMPILAR_IGUAL=1 compila aunque falle.
+# TRAILER_SIN_PRUEBAS=1 lo salta; TRAILER_COMPILAR_IGUAL=1 compila aunque falle. Desde el código no hay evento: va con una
+# COPIA del último del programa instalado o de la zona de TRAILER_SECO_DE (hasta el 21-dic no probaba nada y seguía).
 if ($env:TRAILER_SIN_PRUEBAS -ne "1") {
     Paso "Pruebas en seco de todas las plantillas (~3,5 min)"
     python "$prog\herramientas\probar_en_seco.py"

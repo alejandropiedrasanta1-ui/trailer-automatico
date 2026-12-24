@@ -418,21 +418,36 @@ class Fundido(QWidget):
         super().__init__(sobre)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.hide()
-        self._pm, self._v = None, 0.0
+        self._pm, self._v, self._espera = None, 0.0, False
         self._anim = QVariantAnimation(self, startValue=1.0, endValue=0.0, duration=280)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(self._paso)
         self._anim.finished.connect(self._listo)
 
-    def empezar(self, pm):
+    def empezar(self, pm, ms=0):
+        """ms (23-dic, mejora 2830): lo que dura; y así el fundido espera al primer cuadro pintado: la página QML que entra
+        tarda hasta 130 ms en pintar la primera vez y se comía el fundido entero."""
         if pm is None or pm.isNull():
             return
         self._pm = pm
+        self._espera = bool(ms)
         self.setGeometry(self.parentWidget().rect())
         self.raise_()
         self.show()
         self._anim.stop()
-        self._anim.start()
+        if not self._espera:
+            self._anim.start()
+            return
+        # (VISTO cuadro a cuadro: al volver al Inicio la foto entraba con la opacidad con que acabó la vez anterior, 0, y se
+        # encendía dos cuadros después: página nueva, página vieja, página nueva) entera desde el primer cuadro
+        self._anim.setDuration(int(ms))
+        self._v = 1.0
+        QTimer.singleShot(250, self._ya)              # si nadie la pinta (tapada, minimizada), se va igual
+
+    def _ya(self):
+        self._espera = False
+        if self._pm is not None and self._anim.state() != QVariantAnimation.State.Running:
+            self._anim.start()
 
     def _paso(self, v):
         self._v = float(v)
@@ -445,6 +460,9 @@ class Fundido(QWidget):
     def paintEvent(self, _):
         if self._pm is None:
             return
+        if self._espera:                              # (mejora 2830) ya se pintó: desde aquí corre el tiempo
+            self._espera = False
+            QTimer.singleShot(0, self._ya)
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.setOpacity(max(0.0, self._v))

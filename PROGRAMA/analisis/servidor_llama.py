@@ -15,6 +15,8 @@ cierra (vision_ia lo vuelve a abrir cuando haga falta). Si quien lo abrió (--pa
                              [--padre PID]
 
 TRAILER_LLAMA_PARALELO (4): preguntas a la vez · TRAILER_LLAMA_CTX (8192): casillas por pregunta ·
+TRAILER_LLAMA_MEMORIA (q8_0): cómo guarda su memoria de trabajo · TRAILER_LLAMA_UB: casillas que lee de golpe ·
+TRAILER_LLAMA_ACELERA (3): palabras que adelanta el acelerador (0 = sin él) ·
 TRAILER_LLAMA_IMAGEN (280): casillas por imagen · TRAILER_GEMMA_REPOSO (90) · TRAILER_GEMMA_CIERRE (600).
 """
 import argparse
@@ -37,6 +39,25 @@ NOMBRE = sg.NOMBRE
 PARALELO = max(1, int(os.environ.get("TRAILER_LLAMA_PARALELO", "4") or 4))
 CTX = max(2048, int(os.environ.get("TRAILER_LLAMA_CTX", "8192") or 8192))
 IMAGEN = int(os.environ.get("TRAILER_LLAMA_IMAGEN", "280") or 280)
+# (22-dic, mejora 2557; MEDIDO en el armado real del XV 19-dic: con DaVinci abierto la tarjeta se pasó de sus 16 GB,
+# Windows sacaba trozos del modelo a la memoria normal en cada palabra y el juez iba a 30 s por pregunta en vez de 2)
+# De los 9,4 GB del motor, 2,5 son la memoria de trabajo de las PARALELO preguntas, y 2,0 de esos no bajan reservando
+# menos casillas (la ventana corta de Gemma: 1.536 por pregunta siempre; con CTX 2048, solo 0,36 GB menos). Guardada en
+# 8 bits ocupa la mitad: 8,4 GB, y contesta lo mismo (64 cuadros del juez: la decisión cambia en 1; entre dos corridas
+# IGUALES cambia en 2, por el orden en que se juntan). «f16» = como antes.
+MEMORIA = os.environ.get("TRAILER_LLAMA_MEMORIA", "q8_0").strip() or "f16"
+# Las casillas que lee de golpe (-ub; el suyo, 512): NUNCA menos que IMAGEN, una imagen se lee entera o se cae. Justo por
+# encima, el motor vuelve más cerca de la imagen al repetir el texto de la pregunta: relee ~292 casillas por cuadro en
+# vez de 517 (deja su marca -ub + 4 casillas antes del final). 0 = el suyo.
+LEE = int(os.environ.get("TRAILER_LLAMA_UB", "") or (IMAGEN + 8 + 31) // 32 * 32)
+# (22-dic, mejora 2559; la persona: «Sí, bájalo y pruébalo») EL ACELERADOR: un modelo chico hecho para la 12B (su
+# «assistant» QAT de 242 MB, en <carpeta del modelo>/acelerador/mtp-*.gguf) adelanta ACELERA palabras y la grande las
+# confirma de una pasada: lo que no confirma se tira y manda la suya. Usa la misma memoria de trabajo y vale con
+# imágenes y con varias preguntas a la vez. MEDIDO: juez, 0,71 -> 0,55 s por cuadro
+# (con 2 o 3 no gana); toma entera, 2,78 -> 2,55 s; contesta como entre dos corridas iguales sin él
+ACELERA = int(os.environ.get("TRAILER_LLAMA_ACELERA", "") or 4)
+# con menos sitio libre que esto, sin él: lo primero es que quepa la grande
+ACELERA_LIBRE_GB = float(os.environ.get("TRAILER_LLAMA_ACELERA_LIBRE", "") or 9.7)
 REPOSO_S = float(os.environ.get("TRAILER_GEMMA_REPOSO", "90"))
 CIERRE_S = float(os.environ.get("TRAILER_GEMMA_CIERRE", "600"))
 GRAMATICA = os.environ.get("TRAILER_LLAMA_GRAMATICA", "1").strip() != "0"   # obligar el JSON con la gramática
@@ -62,6 +83,7 @@ _h = {"proc": None, "ultimo": time.time(), "en_vuelo": 0, "args": None, "url": N
 _candado = threading.Lock()                  # encender / apagar el motor
 _cuenta_lock = threading.Lock()
 _cuenta = {"preguntas": 0, "errores": 0, "t_leer": 0.0, "t_escribir": 0.0, "pasos": 0, "casillas": 0, "cargas": 0,
+           "adelantadas": 0, "aceptadas": 0,
            "t_carga": 0.0}
 
 
@@ -149,19 +171,76 @@ def _cola_del_motor(cuantas=3):
         return ""
 
 
+def _libre_gb():
+    """Memoria de video libre ahora (GB) de la NVIDIA con más libre, por NVML (sin abrir procesos); None si no se sabe.
+    (La misma cuenta que rendimiento.vram_libre_gb: este puente corre suelto en otro Python.)"""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        class _Mem(ctypes.Structure):
+            _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
+        nv = ctypes.WinDLL(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvml.dll"))
+        if nv.nvmlInit_v2() != 0:
+            return None
+        try:
+            n, libre = ctypes.c_uint(0), []
+            if nv.nvmlDeviceGetCount_v2(ctypes.byref(n)) != 0:
+                return None
+            for i in range(n.value):
+                h, m = ctypes.c_void_p(), _Mem()
+                if nv.nvmlDeviceGetHandleByIndex_v2(i, ctypes.byref(h)) == 0 and \
+                        nv.nvmlDeviceGetMemoryInfo(h, ctypes.byref(m)) == 0:
+                    libre.append(m.free / 1024.0 ** 3)
+            return max(libre) if libre else None
+        finally:
+            nv.nvmlShutdown()
+    except Exception:
+        return None
+
+
+def _entrar():
+    """El motor encendido y la pregunta contada en vuelo (mientras haya una, nadie lo apaga)."""
+    with _candado:
+        _cargar()
+        _h["en_vuelo"] += 1
+
+
+def _acelerador(a, libre):
+    """(mejora 2559) El modelo chico que adelanta palabras, o None: apagado, no está, ya falló con este motor (uno viejo no
+    lo conoce y se cierra al arrancar) o no cabe junto a la grande."""
+    if ACELERA <= 0 or _h.get("sin_acelerador") or (libre is not None and libre < ACELERA_LIBRE_GB):
+        return None
+    try:
+        d = os.path.join(os.path.dirname(a.modelo), "acelerador")
+        return next((os.path.join(d, x) for x in sorted(os.listdir(d))
+                     if x.lower().startswith("mtp") and x.lower().endswith(".gguf")), None)
+    except OSError:
+        return None
+
+
 def _cargar():
     """Enciende el motor (carga el modelo en la tarjeta) si no lo está. Con _candado tomado."""
     if _listo():
         return
     _soltar()
     a = _h["args"]
-    t0 = time.time()
+    t0, libre = time.time(), _libre_gb()
     orden = [a.motor, "-m", a.modelo, "-ngl", "999", "-c", str(CTX * PARALELO), "-np", str(PARALELO),
              "--host", "127.0.0.1", "--port", str(a.puerto + 20), "--reasoning-budget", "0"]
+    if MEMORIA != "f16":
+        orden += ["-ctk", MEMORIA, "-ctv", MEMORIA]
+    if LEE >= IMAGEN:
+        orden += ["-ub", str(LEE)]
     if LOTE > 0:
         orden += ["-b", str(LOTE)]
     if CACHE_RAM:
         orden += ["--cache-ram", CACHE_RAM]
+    acel = _acelerador(a, libre)
+    _h["acelerando"] = bool(acel)
+    if acel:
+        orden += ["--model-draft", acel, "--spec-type", "draft-mtp", "--spec-draft-n-max", str(ACELERA)]
     orden += EXTRA
     if a.mmproj:
         orden += ["--mmproj", a.mmproj, "--image-min-tokens", str(IMAGEN), "--image-max-tokens", str(IMAGEN)]
@@ -171,14 +250,22 @@ def _cargar():
     _atar_al_puente(_h["proc"])
     while time.time() - t0 < ARRANQUE_S:
         if not _vivo():
+            if acel:                             # con él no arrancó (un motor viejo, o no cupo): sin él, como antes
+                print("Llama: el motor no arrancó con el acelerador (%s): va sin él." % (_cola_del_motor() or "sin decir por qué"),
+                      file=sys.stderr, flush=True)
+                _h["sin_acelerador"] = True
+                _soltar()
+                return _cargar()
             raise MotorNoCarga("llama-server se cerró al arrancar (código %s): %s" % (
                 _h["proc"].poll(), _cola_del_motor() or "mira llama.log"))
         if _listo():
             with _cuenta_lock:
                 _cuenta["cargas"] += 1
                 _cuenta["t_carga"] += time.time() - t0
-            print("Llama: modelo cargado en %.0f s (%d preguntas a la vez, %d casillas cada una, %d por imagen)." % (
-                time.time() - t0, PARALELO, CTX, IMAGEN), file=sys.stderr, flush=True)
+            print("Llama: modelo cargado en %.0f s (%d preguntas a la vez, %d casillas cada una, %d por imagen%s%s)." % (
+                time.time() - t0, PARALELO, CTX, IMAGEN, ", con acelerador" if acel else "",
+                "; había %.1f GB libres" % libre if libre is not None else ""),
+                file=sys.stderr, flush=True)
             return
         time.sleep(0.5)
     _soltar()
@@ -209,22 +296,24 @@ def _formato(formato):
     return {"type": "json_object"} if formato else None
 
 
-def _preguntar(mensajes, opciones, formato):
+def _preguntar(mensajes, opciones, formato, gramatica=None):
+    """gramatica: (22-dic, mejora 2548) otro esquema con el que obligar la respuesta (la pista de las claves, que es
+    parte de la pregunta, sigue siendo la de `formato`); si el motor no la entiende, con `formato`; si tampoco, sin
+    obligar."""
     cuerpo = {"messages": mensajes, "max_tokens": int(opciones.get("num_predict") or 200),
               "temperature": float(opciones.get("temperature") or 0), "cache_prompt": True, "stream": False}
     if opciones.get("seed") is not None:
         cuerpo["seed"] = int(opciones["seed"])
-    rf = _formato(formato)
-    with _candado:
-        _cargar()
-        _h["en_vuelo"] += 1
+    formas = [f for f in (_formato(gramatica) if gramatica else None, _formato(formato)) if f] + [None]
+    _entrar()
     try:
-        try:
-            r = _pedir("/v1/chat/completions", dict(cuerpo, response_format=rf) if rf else cuerpo)
-        except urllib.error.HTTPError as ex:
-            if not rf or ex.code not in (400, 422, 500):
-                raise
-            r = _pedir("/v1/chat/completions", cuerpo)       # ese esquema no lo entiende la gramática: sin obligar
+        for rf in formas:
+            try:
+                r = _pedir("/v1/chat/completions", dict(cuerpo, response_format=rf) if rf else cuerpo)
+                break
+            except urllib.error.HTTPError as ex:             # ese esquema no lo entiende la gramática: el que sigue
+                if not rf or ex.code not in (400, 422, 500):
+                    raise
         t = r.get("timings") or {}
         with _cuenta_lock:
             _cuenta["preguntas"] += 1
@@ -232,6 +321,8 @@ def _preguntar(mensajes, opciones, formato):
             _cuenta["t_escribir"] += float(t.get("predicted_ms") or 0.0) / 1000.0
             _cuenta["pasos"] += int(t.get("predicted_n") or 0)
             _cuenta["casillas"] += int(t.get("prompt_n") or 0)
+            _cuenta["adelantadas"] += int(t.get("draft_n") or 0)
+            _cuenta["aceptadas"] += int(t.get("draft_n_accepted") or 0)
         return ((r.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     except Exception:
         with _cuenta_lock:
@@ -246,8 +337,13 @@ def _preguntar(mensajes, opciones, formato):
 def _chat(cuerpo):
     mensajes, todos = [], cuerpo.get("messages") or []
     for n, msg in enumerate(todos):
-        contenido = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64}}
-                     for b64 in msg.get("images") or []]
+        # rotulos: (22-dic, mejora 2554) una línea delante de cada imagen («Imagen 3 (segundo 4,5):»), para que en una
+        # toma de 12 cuadros la IA sepa de cuál habla
+        contenido, rotulos = [], msg.get("rotulos") or []
+        for i, b64 in enumerate(msg.get("images") or []):
+            if i < len(rotulos):
+                contenido.append({"type": "text", "text": str(rotulos[i])})
+            contenido.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64}})
         texto = msg.get("content") or ""
         if n == len(todos) - 1:
             texto += sg._pista(cuerpo.get("format"))
@@ -257,7 +353,7 @@ def _chat(cuerpo):
             contenido.append({"type": "text", "text": texto})
         mensajes.append({"role": "assistant" if msg.get("role") == "assistant" else
                          "system" if msg.get("role") == "system" else "user", "content": contenido})
-    texto = _preguntar(mensajes, cuerpo.get("options") or {}, cuerpo.get("format"))
+    texto = _preguntar(mensajes, cuerpo.get("options") or {}, cuerpo.get("format"), cuerpo.get("gramatica"))
     if cuerpo.get("format"):
         texto = sg._cajas_xy(sg._json_de(texto))
     return {"model": NOMBRE, "message": {"role": "assistant", "content": texto}, "done": True}
@@ -306,7 +402,9 @@ class Pedido(BaseHTTPRequestHandler):
             with _cuenta_lock:
                 c = dict(_cuenta)
             self._responder(dict(c, version=VERSION, motor="llama.cpp", grande=True, chica=False, cargado=_vivo(),
-                                 lote=PARALELO, solas=c["preguntas"], juntas=0, ctx=CTX, imagen=IMAGEN,
+                                 lote=PARALELO, solas=c["preguntas"], juntas=0,
+                                 ctx=CTX, imagen=IMAGEN, memoria=MEMORIA, lee=LEE,
+                                 acelera=ACELERA if _h.get("acelerando") else 0,
                                  texto_primero=TEXTO_PRIMERO,
                                  modelo=os.path.basename(_h["args"].modelo)))
         elif self.path == "/api/tags":

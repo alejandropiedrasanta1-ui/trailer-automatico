@@ -13,6 +13,13 @@ Item {
     function px(v) { return Math.round(v * escala) }
     readonly property bool _resorte: typeof pulido !== "undefined" && !!pulido.m1102 && !(typeof quieto !== "undefined" && quieto)
     width: px(96); height: px(52)
+    // (23-dic, mejora 2832) con el teclado: Tab llega aquí, Espacio o Enter lo cambian, y un aro dice dónde se está
+    activeFocusOnTab: typeof pulido !== "undefined" && !!pulido.m2832
+    function cambia() { i.v = !i.v; i.cambiado(i.v) }
+    Keys.onSpacePressed: cambia()
+    Keys.onReturnPressed: cambia()
+    Keys.onEnterPressed: cambia()
+    Anillo { de: i; aire: i.px(7); grosor: i.px(4) }
 
     Vidrio {
         anchors.fill: parent
@@ -46,5 +53,5 @@ Item {
         layer.effect: MultiEffect { shadowEnabled: true; shadowBlur: 0.5; shadowOpacity: 0.4; shadowVerticalOffset: 2 }
     }
     MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-        onClicked: { i.v = !i.v; i.cambiado(i.v) } }
+        onClicked: i.cambia() }
 }

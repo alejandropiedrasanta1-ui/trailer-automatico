@@ -73,11 +73,15 @@ Item {
     // (6-dic) «XV 1» sigue «XV 1» (salia «Xv 1»)
     function nombreTitulo(n) { var t = nombreBonito(n)
         if (t !== t.toUpperCase()) return t
-        return t.toLowerCase().replace(/(^|\s)\S/g, function (m) { return m.toUpperCase() }).replace(/(^|\s)Xv(?=\s|$)/g, "$1XV") }
+        // (23-dic, mejora 2833) «Automatico 1» lleva su tilde; por dentro el nombre no cambia
+        return t.toLowerCase().replace(/(^|\s)\S/g, function (m) { return m.toUpperCase() }).replace(/(^|\s)Xv(?=\s|$)/g, "$1XV")
+                .replace(/^Automatico(?=\s|$)/, _p2833 ? "Automático" : "Automatico") }
+    readonly property bool _p2833: typeof pulido !== "undefined" && !!pulido.m2833
     // (1.9.29) el ritmo por cortes por segundo
     function ritmo(p) { var c = (p.planos || 0) / Math.max(1, p.dur || 0)
         return c > 0.75 ? "ritmo rápido" : (c > 0.45 ? "ritmo medio" : "ritmo tranquilo") }
-    function detalle(p) { return Math.round(p.dur || 0) + " s · " + (p.planos || 0) + " planos · " + ritmo(p) }
+    // (mejora 2833, VISTO: «25 s» al lado de su portada, que dice «24 S»: 24,5 redondeado de dos maneras)
+    function detalle(p) { return Math.round((p.dur || 0) - (_p2833 ? 0.01 : 0)) + " s · " + (p.planos || 0) + " planos · " + ritmo(p) }
     function dos(n) { return (n < 10 ? "0" : "") + n }
     function minseg(s) { s = Math.round(s); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + dos(s % 60) + " s" }
     function iconoOpcion(k) { return k === "plantillas_texto" ? "texto" : (k === "plantillas_destellos" ? "brillo" : "video") }
@@ -312,9 +316,11 @@ Item {
                         NumberAnimation { target: flota; property: "y"; to: -px(10); duration: 1400; easing.type: Easing.InOutSine }
                         NumberAnimation { target: flota; property: "y"; to: 0; duration: 1400; easing.type: Easing.InOutSine } } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; color: "#F1F5F6"
-                    text: qsTr("Suelta aquí un video"); font.family: raiz.familia; font.pixelSize: px(40); font.weight: Font.DemiBold }
+                    // (23-dic, mejora 2834) mientras el programa hace sus plantillas, lo dice (y cuál va)
+                    text: raiz.d.prepara ? qsTr("Preparando tus plantillas") : qsTr("Suelta aquí un video"); font.family: raiz.familia; font.pixelSize: px(40); font.weight: Font.DemiBold }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; color: "#9DB0B6"
-                    text: qsTr("Reel, TikTok o CapCut: se copian sus cortes y su música")
+                    text: raiz.d.prepara ? raiz.d.prepara : qsTr("Reel, TikTok o CapCut: se copian sus cortes y su música")
+                    width: Math.min(implicitWidth, zonaVacia.width - px(80)); elide: Text.ElideRight
                     font.family: raiz.familia; font.pixelSize: px(30) }
             }
         }

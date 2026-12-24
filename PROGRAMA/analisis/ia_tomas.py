@@ -128,6 +128,35 @@ FRASES = (
     (None, "a photo of a person talking"),
     (None, "a photo of a photographer holding a camera"),
 )
+# (22-dic, mejora 2560) MÁS FRASES, solo para SigLIP 2 grande, y la decisión por FAMILIAS (_por_familia). MEDIDO a ojo y a
+# ciegas en tres eventos (XV 19-dic, XV 13-dic y una boda): 463 cuadros en tres muestras (la tercera, de cuadros que no se
+# habían mirado al elegir las frases) y 290 ventanas de 4 s, ya con la 12B y los filtros de analizar_material. Marcas
+# ciertas 141 -> 226, FALSAS 114 -> 42, momentos de verdad sin marcar 95 -> 23; en las ventanas el brindis 0 -> 10 de 13,
+# el abrazo 1 -> 5 de 7 y el baile 14 -> 32 de 43. Lo que más se corrige: «velas» era SIEMPRE falsa (la quinceañera
+# sentada en misa junto a la corona de Adviento, una fogata), «sorpresa» eran parejas bailando, y nadie veía el brindis de
+# la familia parada con copas. Quitadas una por una: estas son las que hacen falta. Probado y NO puesto (no cambia o quita
+# más ciertas que falsas): filas de gente parada, la pista vacía, siluetas, la madrina con el anillo, el beso de la mamá,
+# la novia con el ramo en la mano, misa sentada, gente que aplaude
+FRASES_2560 = (
+    (None, "a photo of a girl in a ball gown kneeling in a church"),
+    (None, "a photo of people around a campfire at night"),
+    (None, "a photo of a live band playing on a stage"),
+    (None, "a photo of people waving ribbon wands"),
+    (None, "a photo of a girl in a ball gown posing with her family at the church altar"),
+    ("baile", "a photo of couples dancing together at a party"),
+    ("baile", "a photo of a crowd of people dancing on a dance floor"),
+    ("entrada", "a photo of a girl in a ball gown walking down the church aisle"),
+    ("abrazo", "a photo of a girl in a ball gown hugging her mother"),
+    ("brindis", "a photo of a family toasting with a girl in a ball gown"),
+    ("pastel", "a photo of people eating cake"),
+)
+# el vals, la coreografía y la pista llena se reparten la probabilidad entre ellas y ninguna pasaba el corte: juntas sí
+CLAVE_FAMILIA = {"vals": "bailar", "primer baile": "bailar", "baile": "bailar", "sorpresa": "bailar",
+                 "hora loca": "bailar"}
+CLAVE_JUNTAS = ("bailar", "abrazo")       # bailar abrazados: el corte lo pasan entre las dos y se llama como la mayor
+# lo que ya tiene sus rivales no espera a la 12B (mejora 1541, abajo): MEDIDO con estas frases, donde ella dijo «ninguno»
+# su corte de 0,9 sacaba 42 marcas ciertas (el baile sorpresa, la pista, el brindis a contraluz) y 4 falsas
+CLAVE_SIN_12B = frozenset(CLAVE_FAMILIA) | {e for e, _ in FRASES_2560 if e}
 # (1.9.28) GENTE: cuanto de cada cuadro es de PERSONAS (CLIP, suave contra cosas sin nadie). MEDIDO en el de 1 min de la
 # boda 14-nov: 43-48 de 60 s eran sillas vacias, el arco, letreros, el vestido colgado (lo quieto y nitido gana al
 # puntaje); un video de evento cuenta lo que hace la GENTE
@@ -509,18 +538,19 @@ def soltar():
         apagar(esperar=False)
 
 
-def _arrancar(log=None):
-    """El motor de CLIP vivo (True) o None si no se puede (se reintenta a los 2 min)."""
+def _arrancar(log=None, solo_acciones=False):
+    """El motor de CLIP vivo (True) o None si no se puede (se reintenta a los 2 min). solo_acciones (22-dic, mejora
+    2567): si hay que encenderlo, sin cargar CLIP ni SigLIP 2 hasta que alguien los pida."""
     p = _m["proc"]
     if p is not None and p.poll() is None:
         return True
     # (30-nov) la vista ligera y la IA de las tomas lo piden a la vez: el segundo ESPERA a que el primero lo cargue
     # (~10 s); antes salia «no se puede» y la toma quedaba sin revisar
     with _candado_arranque:
-        return _arrancar_ya(log)
+        return _arrancar_ya(log, solo_acciones)
 
 
-def _arrancar_ya(log=None):
+def _arrancar_ya(log=None, solo_acciones=False):
     p = _m["proc"]
     if p is not None and p.poll() is None:
         return True
@@ -567,6 +597,7 @@ def _arrancar_ya(log=None):
                              + (["--dino3", dn3] if dn3 else [])
                              # (mejora 2356) las acciones con X-CLIP grande + VideoPrism + SigLIP 2
                              + (["--videoprism", vpr, "--mezcla_acciones"] if vpr else [])
+                             + (["--solo_acciones"] if vpr and solo_acciones and _activa(2567) else [])
                              + (["--xclip_sin_base"] if xg and _activa(2331) else []),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              env=env, text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
@@ -845,12 +876,13 @@ def _textos_siglip():
     """(1.9.28) {"frases", "momentos", "calidad": [(buena, mala)], "escala", "sesgo"} de SigLIP 2 o None."""
     if _m.get("sig_textos") is None and _m.get("siglip"):
         r = _pedir({"textos2": [f for _, f in FRASES] + [f for _, f in MOMENTOS] +
-                    [x for par in CALIDAD for x in par] + [f for _, f in VISTAS]})
+                    [x for par in CALIDAD for x in par] + [f for _, f in VISTAS] + [f for _, f in FRASES_2560]})
         if r:
             v = _vectores(r["emb"])
             a, b = len(FRASES), len(FRASES) + len(MOMENTOS)
             c = b + 2 * len(CALIDAD)
-            _m["sig_textos"] = {"frases": v[:a], "momentos": v[a:b], "calidad": v[b:c], "vistas": v[c:],
+            m = c + len(VISTAS)
+            _m["sig_textos"] = {"frases": v[:a], "momentos": v[a:b], "calidad": v[b:c], "vistas": v[c:m], "mas": v[m:],
                                 "escala": r["escala"], "sesgo": r["sesgo"]}
     return _m.get("sig_textos")
 
@@ -886,7 +918,8 @@ def _clip(imgs, con_sig=None, con_dino=None, con_dino3=None):
             lote.append(base64.b64encode(b.getvalue()).decode("ascii"))
         # (17-dic, auditoría) DINOv3 grande solo cuando se pide su huella (el análisis): el armado pide imágenes con
         # DaVinci abierto y no la usa (1,2 GB de tarjeta de más)
-        r = _pedir({"imgs": lote, "dino": con_dino is not None or con_dino3 is not None})
+        r = _pedir(dict({"imgs": lote, "dino": con_dino is not None or con_dino3 is not None},
+                        **({"lote": 1} if _activa(2564) else {})))       # (mejora 2564) se preparan en la tarjeta
         if not r:
             return None, None
         hs.append(_vectores(r["emb"]))
@@ -956,6 +989,15 @@ def emocion_de(img):
 
 
 # ------------------------------------------------------------------------------------------------- cuadros
+def _derecha(ruta):
+    """(23-dic, mejora 2776) Lo que se añade al «-vf» para ver derecha la toma grabada de cabeza o de lado («» si está bien)."""
+    try:
+        import orientacion
+        return orientacion.filtro(ruta)
+    except Exception:
+        return ""
+
+
 def _cuadros(item):
     """[(t, RGB)] de un video, un cuadro cada `paso` s (solo los cuadros clave: rapido aun en 5,3K HEVC); o la foto."""
     import numpy as np
@@ -967,11 +1009,13 @@ def _cuadros(item):
     if dur <= 0.5:
         return [], PASO
     paso = max(PASO, dur / MAX_CUADROS)
+    # (22-dic, MEDIDO: 12 tomas, 3 a la vez) la tarjeta 3,1-3,4 s; el procesador 6,3 s con 2 hilos y 9,6 con uno;
+    # «-discard nokey» no cambia nada
     for antes in (["-hwaccel", "auto", "-skip_frame", "nokey"], []):
         try:
             r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + antes + [
                 "-i", item["ruta"], "-an", "-vf", "fps=1/%.3f:start_time=0,scale=%d:%d:force_original_aspect_ratio=decrease"
-                % (paso, LADO, LADO), "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
+                % (paso, LADO, LADO) + _derecha(item["ruta"]), "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
                 capture_output=True, timeout=max(120, dur * 2), creationflags=rutas.SIN_VENTANA)
         except (OSError, subprocess.SubprocessError):
             continue
@@ -999,7 +1043,7 @@ def cuadros_tramo(ruta, a, b, fps=4.0, lado=LADO_CLIP):
     try:
         r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", "%.3f" % max(0.0, a), "-t",
                             "%.3f" % max(0.1, b - a), "-i", ruta, "-an", "-vf",
-                            "fps=%g,scale=%d:%d:force_original_aspect_ratio=decrease" % (fps, lado, lado),
+                            "fps=%g,scale=%d:%d:force_original_aspect_ratio=decrease" % (fps, lado, lado) + _derecha(ruta),
                             "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"],
                            capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
     except (OSError, subprocess.SubprocessError):
@@ -1037,6 +1081,14 @@ HUELLA_TOLERA = 4096
 _TOMA_PROPIA = re.compile(r"^((?:VIDEO HORIZONTAL|VIDEO VERTICAL|DRON) \d{3,})\b", re.I)
 
 
+_SIN_HEREDAR = set()         # (23-dic, mejora 2786) videos que se confunden con otro de otro evento (boveda.es_ajeno)
+
+
+def sin_heredar(clave):
+    """Desde ahora ese archivo solo toma huellas guardadas con SU nombre: no las de otro con su mismo número de toma."""
+    _SIN_HEREDAR.add(clave)
+
+
 def clave_parecida(clave, claves):
     """La clave guardada de ese archivo aunque su tamaño haya cambiado unos bytes (ver arriba), o None. `claves`: un
     índice de indice_claves() o cualquier colección de claves (se indexa al vuelo)."""
@@ -1048,7 +1100,7 @@ def clave_parecida(clave, claves):
     except ValueError:
         return None
     idx = claves if isinstance(claves, _IndiceClaves) else indice_claves(claves)
-    for lista in (idx.get(nombre, ()), idx.get(_toma_propia(nombre), ())):
+    for lista in (idx.get(nombre, ()), () if clave in _SIN_HEREDAR else idx.get(_toma_propia(nombre), ())):
         mejor = None
         for t, k in lista:
             d = abs(t - tam)
@@ -1139,11 +1191,11 @@ def _leer_huellas_disco(ruta, largo=768):
     import numpy as np
     try:
         with open(ruta, encoding="utf-8") as f:
-            j = json.load(f)
+            guardadas = dict(json.load(f).get("h") or {})
     except Exception:
         return {}
     out = {}
-    for k, v in (j.get("h") or {}).items():
+    for k, v in guardadas.items():
         try:
             m = np.frombuffer(base64.b64decode(v["q"]), np.int8).astype(np.float32)
             m = m.reshape(len(v["t"]), -1) if largo is None else m.reshape(-1, largo)
@@ -1410,7 +1462,7 @@ def mirar(d, clip=True, emo=True, pre=None):
                 fuera = []
                 res["clave"] = claves_de([t for t, _ in cuadros], hs, det, fuera=fuera, sig=sg_claves)
                 if sg_claves is not None:
-                    res["clave_sig"] = 1                     # (mejora 2359) salieron de SigLIP 2 grande
+                    res["clave_sig"] = 2 if _activa(2560) else 1     # (mejora 2359) de SigLIP 2 grande (2: con la 2560)
                 if fuera:
                     res["clave_fuera"] = fuera
                 _marca(res, "clave_12b", _clave_12b_v(det))
@@ -1485,15 +1537,41 @@ def _nombra_la_12b(tipo):
         return None
 
 
-def claves_de(ts, hs, det=None, tipo=None, fuera=None, sig=None):
+def _por_familia(pr, frases):
+    """(mejora 2560) De las probabilidades por frase (N x frases) a [(clave, p)] por cuadro: cada clave suma sus frases,
+    cada familia (CLAVE_FAMILIA) suma sus claves; gana la familia mayor y dentro de ella la clave mayor. p = la de la
+    familia (con CLAVE_JUNTAS, la de las dos). Las frases sin etiqueta no ganan: solo se llevan su parte."""
+    import numpy as np
+    claves = list(dict.fromkeys(e for e, _ in frases if e))
+    fams = list(dict.fromkeys(CLAVE_FAMILIA.get(c, c) for c in claves))
+    s = np.stack([pr[:, [k for k, (e, _) in enumerate(frases) if e == c]].sum(axis=1) for c in claves], axis=1)
+    sf = np.stack([s[:, [k for k, c in enumerate(claves) if CLAVE_FAMILIA.get(c, c) == f]].sum(axis=1) for f in fams],
+                  axis=1)
+    jun = [k for k, f in enumerate(fams) if f in CLAVE_JUNTAS]
+    out = []
+    for j in range(len(pr)):
+        f = int(np.argmax(sf[j]))
+        p = float(sf[j, jun].sum()) if f in jun else float(sf[j, f])
+        k = max((k for k, c in enumerate(claves) if CLAVE_FAMILIA.get(c, c) == fams[f]), key=lambda k: float(s[j, k]))
+        out.append((claves[k], min(1.0, p)))
+    return out
+
+
+def claves_de(ts, hs, det=None, tipo=None, fuera=None, sig=None, mas=None):
     """[[t, clave, prob]] de los momentos clave de unas huellas de CLIP (las frases de hoy). det: lo que dijo la 12B de
     la toma (mejora 1541: si dijo «ninguno», lo que ella podía nombrar necesita CLAVE_12B_SUBE en ESA toma; lo que ya
     no pasa va a `fuera` como [t, clave, prob, «12b: ninguno»]). sig = (huellas de SigLIP 2 grande, _textos_siglip()):
-    con ellas, en vez de CLIP (mejora 2359, desde CLAVE_MIN_SIG)."""
+    con ellas, en vez de CLIP (mejora 2359, desde CLAVE_MIN_SIG). mas: con FRASES_2560 y por familias (None: si la mejora
+    2560 está encendida; False: como se marcaron las tomas de antes, clave_sig = 1)."""
     import numpy as np
+    juntas = None
     if sig is not None:
         sg, st = sig
-        pr = _suave(sg @ st["frases"].T, float(st.get("escala") or 100.0))
+        if (_activa(2560) if mas is None else mas) and st.get("mas") is not None and len(st["mas"]) == len(FRASES_2560):
+            juntas = _por_familia(_suave(sg @ np.concatenate([st["frases"], st["mas"]]).T,
+                                         float(st.get("escala") or 100.0)), FRASES + FRASES_2560)
+        else:
+            pr = _suave(sg @ st["frases"].T, float(st.get("escala") or 100.0))
         minimo = CLAVE_MIN_SIG
     else:
         txt, _mom = _textos()
@@ -1507,16 +1585,19 @@ def claves_de(ts, hs, det=None, tipo=None, fuera=None, sig=None):
         nombra = _nombra_la_12b(tipo or _tipo_evento())
     out = []
     for j, t in enumerate(ts):
-        k = int(np.argmax(pr[j]))
-        et = FRASES[k][0]
-        if not et:
-            continue
+        if juntas is not None:
+            et, p = juntas[j]
+        else:
+            k = int(np.argmax(pr[j]))
+            et = FRASES[k][0]
+            if not et:
+                continue
+            p = float(pr[j, k])
         base = max(minimo, CLAVE_MIN_POR.get(et, 0.0))
         umbral = base
-        suyos = CLAVE_12B.get(et, ())
+        suyos = CLAVE_12B.get(et, ()) if juntas is None or et not in CLAVE_SIN_12B else ()
         if dice == "ninguno" and suyos and (nombra is None or any(s in nombra for s in suyos)):
             umbral = max(base, CLAVE_12B_SUBE)          # ella podía nombrarlo y dijo que no pasa
-        p = float(pr[j, k])
         if p >= umbral:
             out.append([t, et, round(p, 2)])
         elif p >= base and fuera is not None:
@@ -1657,7 +1738,8 @@ def _poner_12b(x, ts, hs, det, tipo, sig=None):
     if _clave_12b_v(det) is None:
         return x
     fuera = []
-    con = claves_de(ts, hs, det, tipo, fuera, sig=sig)       # (mejora 2359) con SigLIP si de ahí salieron
+    # (mejora 2359) con SigLIP si de ahí salieron, y con las frases con que salieron (mejora 2560: clave_sig = 2)
+    con = claves_de(ts, hs, det, tipo, fuera, sig=sig, mas=x.get("clave_sig") == 2)
     if con is None:
         return None
     sale = {_llave(c) for c in fuera}
@@ -1923,6 +2005,12 @@ def analizar(tomas, log=print):
             if r is not None:
                 d["ia_tomas"] = r[0]
                 hechos += 1
+                if os.environ.get("TRAILER_PAGINA") == "1":      # (23-dic, mejora 2824) sus notas, para la página
+                    try:
+                        import datos_analisis
+                        datos_analisis.anotar_gusto(d, n, len(faltan), log)
+                    except Exception:
+                        pass
                 if r[1] is not None:
                     try:
                         huellas[_clave(d["ruta"])] = r[1]
@@ -1966,6 +2054,12 @@ def analizar(tomas, log=print):
         _guardar_huellas(dinos3, _dino3_ruta())
     if sigs_h:
         _guardar_huellas(sigs_h, _sig_ruta())
+    if clip and _m.get("sig_grande") and _activa(2561) and _activa(2567):
+        try:                                     # (mejora 2567) con SigLIP 2 aún cargado, las frases de las acciones:
+            import acciones                      # así el motor que las mira ya no lo carga solo para leerlas
+            acciones.textos_voz()
+        except Exception:
+            pass
     claves = sum(len((d.get("ia_tomas") or {}).get("clave") or []) for d in faltan)
     log("IA de las tomas lista en %.0f s: %d archivos, %d momentos clave vistos." % (time.time() - t0, hechos, claves))
     if _activa(1595):

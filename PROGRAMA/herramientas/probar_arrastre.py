@@ -35,6 +35,12 @@ def main(args):
     env.update({"TRAILER_BASE": os.path.join(zona, "trabajo"), "TRAILER_DATOS": os.path.join(zona, "datos"),
                 "PYTHONIOENCODING": "utf-8"})
     env.pop("TRAILER_PRUEBA_ARRASTRE", None)
+    # (23-dic) y sin molestar: no cierra DxO ni Retouch4me, no guarda el sitio de la ventana de la persona, no baja las IA
+    # (9,6 GB) a la carpeta de la prueba, no avisa con voz y (VISTO: le mandaba sus tomas al Gemma que otra sesión tenía
+    # encendido en ese puerto, en plena medida) no usa la IA grande de nadie: aquí se prueba el flujo, no lo que ve la IA
+    for k, v in (("TRAILER_LIBERAR", "0"), ("TRAILER_SITIO", "0"), ("TRAILER_IA_DESCARGA", "0"), ("TRAILER_AVISOS", "0"),
+                 ("TRAILER_GEMMA", "0"), ("TRAILER_GEMMA_PUERTO", "11479"), ("TRAILER_OLLAMA_PUERTO", "11478")):
+        env.setdefault(k, v)
     estado = {"renderizar": False}                      # la prueba nunca renderiza
     if "--con-davinci" in args:
         env["TRAILER_PRUEBA_ESPERA"] = "armado"

@@ -33,6 +33,7 @@ import math
 import os
 import subprocess
 import threading
+import time
 
 import rutas
 
@@ -90,11 +91,36 @@ FORMATO = {"type": "object", "properties": {
     "found": {"type": "boolean"}, "label": {"type": "string"},
     "bbox_2d": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}},
     "required": ["found", "label", "bbox_2d"]}
+# (23-dic, mejora 2644; VISTO en el armado real del XV 19-dic: el plano final, el del pastel, enseñaba a las invitadas y a
+# ella no) DÓNDE ESTÁ SU CABEZA. MEDIDO a ojo en las 88 franjas de ese evento donde CLIP la ve: 13 la dejaban fuera o
+# partida y 5 en la orilla. Tres causas: SFace tomaba por ella a la madrina, a un invitado o al papá (cara chica, poca
+# luz) y entonces ya no se preguntaba a nadie; la caja de la IA grande, con el vuelo del vestido, ocupaba medio cuadro y
+# «la cara más grande de arriba» era de otra; y sin la IA, el cuerpo elegido era a veces el de un invitado. Preguntando
+# SOLO POR SU CABEZA, la IA grande acertó las 88, también de espaldas, de perfil y a oscuras: donde se le pregunta, manda
+# ella. MEDIDO también: sin la etiqueta («label») no va más rápido y falla 6 de 88; con el cuadro a 640 px, 10 de 88.
+# Las bodas siguen como estaban (una caja para los dos novios y vertical.pareja): falta medirlo con una.
+CABEZA = {"xv": ("HER HEAD ONLY (hair and crown included, not the dress)", "If she is not"),
+          "bautizo": ("THE BABY'S HEAD ONLY", "If the baby is not"),
+          "graduacion": ("THE GRADUATE'S HEAD ONLY (cap included, not the gown)", "If the graduate is not"),
+          "cumpleanos": ("THAT PERSON'S HEAD ONLY (hair included, not the body)", "If that person is not")}
+PROMPT_CABEZA = ('This frame of a {evento} video will be cropped to a vertical 9:16 video centered on one person. Is '
+                 '{quien} in the frame, even from behind, in profile or partly covered? If so, set "found" to true and '
+                 'give the box of {cabeza}. {si_no} in the frame, set "found" to false and give the box of the main '
+                 'subject instead. Output JSON: {{"found": true or false, "label": "...", "bbox_2d": [x1, y1, x2, y2]}} '
+                 'with coordinates from 0 to 1000.')
+CABEZA_LADO = 960                 # px del lado largo del cuadro que se le manda
+CABEZA_ANCHO_MAX = 0.45           # más ancha que esto no es una cabeza
+CABEZA_CADA = (2.0, 4.0)          # hasta 2 s de plano, una pregunta (a la mitad); hasta 4 s, dos; más, tres
+CABEZA_SALTO = 0.2                # dos respuestas del mismo plano más lejos que esto (parte del ancho): una se equivoca
+CABEZA_CERCA_S = 3.0              # y con lo que se sabe de esa toma a esta distancia se compara la de un plano corto
+CABEZA_IGUAL_S = 0.25             # lo ya preguntado de esa toma a esta distancia o menos vale para otro trozo que lo pise
+CENTRADO_ELLA = 0.9               # lo que pesa que ella quede al centro: a un cuarto de la franja, como una cara grande
 
 _candado = threading.Lock()
+_encendiendo = threading.Lock()
 _cache = {}
 _protas = {}
-_gasto = {"s": 0.0, "lentas": 0, "apagada": False, "preguntas": 0}
+_gasto = {"s": 0.0, "lentas": 0, "apagada": False, "preguntas": 0, "vuelo": 0, "desde": 0.0}
 
 
 def preparar(presupuesto=IA_PRESUPUESTO_S, log=None):
@@ -108,17 +134,67 @@ def preparar(presupuesto=IA_PRESUPUESTO_S, log=None):
 
 def _ia_lista():
     """La IA de vista en la GPU, comprobado una vez por armado y solo cuando hace falta preguntarle."""
-    if not _gasto.pop("por_ver", False):
-        return
+    # (23-dic, 2644) con el candado: los demás hilos preguntaban mientras se encendía, esos 7-15 s contaban como IA lenta,
+    # a la segunda se apagaba y el resto del vertical salía sin ella
+    with _encendiendo:
+        if not _gasto.pop("por_ver", False):
+            return
+        try:
+            import vision_ia
+            if vision_ia.modelo() and not vision_ia.en_gpu():
+                _gasto["apagada"] = True          # en el procesador: 5-10 veces mas lenta; con las caras alcanza
+                if _gasto.get("log"):
+                    _gasto["log"]("  9:16: la IA de vista no cabe en la tarjeta (%s): se encuadra con las caras." %
+                                   vision_ia.quien_ocupa())
+        except Exception:
+            pass
+
+
+def _gastado():
+    """Los segundos de reloj que la IA lleva contestando en este armado (varias preguntas a la vez cuentan una vez)."""
+    return _gasto["s"] + (time.time() - _gasto["desde"] if _gasto["vuelo"] else 0.0)
+
+
+# (22-dic, mejora 2588; VISTO en el VERTICAL de 1 min entregado del XV 19-dic, plano por plano contra su toma: en 9 de 28 la
+# franja enseñaba a la mamá, a unas invitadas o media festejada) CLIP ya sabe en qué segundos sale ella
+# (ia_tomas.festejada), aunque esté de perfil o de espaldas y no se le reconozca la cara
+ELLA_CLIP = 0.8                   # desde aqui, ella esta en ese cuadro...
+ELLA_PARTE = 0.5                  # ...y en al menos esta parte del tramo, hay que saber DONDE
+CUERPO_ANCHO = 0.2                # parte del ancho de la toma que se cuenta como su cuerpo (hombros y brazos)
+
+
+def _activa(n):
     try:
-        import vision_ia
-        if vision_ia.modelo() and not vision_ia.en_gpu():
-            _gasto["apagada"] = True              # en el procesador: 5-10 veces mas lenta; con las caras alcanza
-            if _gasto.get("log"):
-                _gasto["log"]("  9:16: la IA de vista no cabe en la tarjeta (%s): se encuadra con las caras." %
-                               vision_ia.quien_ocupa())
+        import mejoras
+        return mejoras.activa(n)
     except Exception:
-        pass
+        return True
+
+
+def ella_ahi(item, ini, dur):
+    """(mejora 2588) ¿Vio CLIP a la festejada en ese tramo de la toma? (False sin analizar y en el dron)"""
+    it = item.get("ia_tomas") or {}
+    f, paso = it.get("festejada") or [], float(it.get("paso") or 0.0)
+    if not f or paso <= 0 or item.get("tipo") == "dron" or not _activa(2588):
+        return False
+    v = [float(x or 0.0) for i, x in enumerate(f) if ini - paso / 2.0 <= i * paso <= ini + dur + paso / 2.0]
+    return bool(v) and sum(1 for x in v if x >= ELLA_CLIP) >= ELLA_PARTE * len(v)
+
+
+def ella_clip(item, ini, dur):
+    """(mejora 2806) Cuánto ve CLIP a la festejada (en una boda, a la novia) en ese tramo, de 0 a 1; None sin analizar."""
+    it = item.get("ia_tomas") or {}
+    f, paso = it.get("festejada") or [], float(it.get("paso") or 0.0)
+    if not f or paso <= 0:
+        return None
+    v = [float(x or 0.0) for i, x in enumerate(f) if ini - paso / 2.0 <= i * paso <= ini + dur + paso / 2.0]
+    return sum(v) / len(v) if v else None
+
+
+def _sin_buscar(res):
+    """(mejora 2588) ¿Una medida guardada donde nadie la encontró a ella ni se preguntó a la IA?"""
+    return bool(res) and not res.get("ia") and not res.get("buscada") and \
+        not any(c[5] for f in res.get("caras") or [] for c in f)
 
 
 def puede_estar(item):
@@ -142,6 +218,123 @@ def _leer():
             pass
         _cache.setdefault("_", 1)
     return _cache
+
+
+SABIDA_LADO_S = 0.15              # (2805) un cuadro medido a menos de esto del tramo también vale...
+SABIDA_PUNTA_S = 0.45             # ...el primero y el último, a menos de esto de las puntas...
+SABIDA_HUECO_S = 1.0              # ...y sin huecos de más de esto en medio
+_sabidas = {"de": None, "n": 0, "por": {}}
+
+
+def _por_toma():
+    """{nombre del archivo: [(desde, largo, tamaño, firma, tipo, ia, medida)]} de lo guardado."""
+    d = _leer()
+    if _sabidas["de"] is not d or _sabidas["n"] != len(d):
+        por = {}
+        for k, m in list(d.items()):
+            p = k.rsplit("|", 7)
+            if len(p) == 8 and isinstance(m, dict):
+                por.setdefault(p[0], []).append((float(p[2]), float(p[3]), p[1], p[5], p[6], p[7] == "1", m))
+        _sabidas.update({"de": d, "n": len(d), "por": por})
+    return _sabidas["por"]
+
+
+def _de_su_toma(item):
+    """Lo guardado de ese archivo (_por_toma); si el video ya no está en su sitio, por su nombre."""
+    with _candado:
+        los = _por_toma().get(os.path.basename(item.get("ruta") or "")) or []
+    if los:
+        try:
+            tam = str(os.path.getsize(item["ruta"]))
+            los = [x for x in los if x[2] == tam]
+        except OSError:
+            pass
+    return los
+
+
+def sabida(item, ini, dur, firma=None, tipo=None):
+    """(23-dic, mejora 2805; VISTO en el vertical de 1 min de la boda del 14-nov: el plano de los novios bailando se midió y
+    lo miró el juez con la franja en 0,49; al poner la línea el tramo empezaba 0,13 s antes, se midió otra vez —ya sin la IA
+    grande, con DaVinci en la tarjeta— y quedó en 0,61: una señora de perfil; igual la 046, de los dos novios a la novia
+    cortada) Lo medido para un tramo casi igual, o que lo contiene, o entre varios que se pisan, vale para este: la franja
+    que se pone es la que vio el juez, y no se vuelve a leer el video. None si no se sabe. firma y tipo: solo lo medido con
+    la IA y con esas huellas (vertical.medir)."""
+    if dur <= 0 or not item.get("ruta") or not _activa(2805):
+        return None
+    los = [x for x in _de_su_toma(item) if x[0] < ini + dur and x[0] + x[1] > ini
+           and (firma is None or (x[3] == firma and x[4] == tipo and x[5]))]
+    if not los:
+        return None
+    igual = min(los, key=lambda x: (abs(x[0] - ini) + abs(x[1] - dur), not x[5]))
+    if abs(igual[0] - ini) <= 0.02 and abs(igual[1] - dur) <= 0.02:
+        return igual[6]
+    # una sola medida que lo cubra (con la IA grande antes; la que más pise) y, si no, varias; lo que dijo de su cabeza la IA
+    # grande no se mezcla con lo demás
+    los.sort(key=lambda x: (not x[6].get("cabeza"), not x[5], -min(x[0] + x[1], ini + dur) + max(x[0], ini)))
+    for de_cabeza, ms in [(bool(x[6].get("cabeza")), [x[6]]) for x in los] + [
+            (h, [x[6] for x in los if bool(x[6].get("cabeza")) == h]) for h in (True, False)]:
+        filas, cajas = {}, {}
+        for m in ms:
+            filas.update({round(t, 2): (t, f) for t, f in zip(m.get("t") or [], m.get("caras") or [])
+                          if ini - SABIDA_LADO_S <= t <= ini + dur + SABIDA_LADO_S})
+            cajas.update({round(t, 2): [t, c] for t, c in m.get("ia") or [] if ini - 1.0 <= t <= ini + dur + 1.0})
+        ts = sorted(filas)
+        if len(ts) < 2 or ts[0] > ini + SABIDA_PUNTA_S or ts[-1] < ini + dur - SABIDA_PUNTA_S \
+                or max(b - a for a, b in zip(ts, ts[1:])) > SABIDA_HUECO_S:
+            continue
+        out = {"t": [filas[t][0] for t in ts], "caras": [filas[t][1] for t in ts], "ia": [cajas[t] for t in sorted(cajas)]}
+        if de_cabeza:
+            out["cabeza"] = 1
+        if any(m.get("buscada") for m in ms):
+            out["buscada"] = 1
+        return out
+    return None
+
+
+# (23-dic, mejora 2806; VISTO plano por plano en el vertical de 1 min de la boda del 14-nov, 29 planos: la franja enseñaba a
+# otra pareja bailando a oscuras, a los papás, a los familiares con la novia asomando abajo; el juez de cuadros les ponía un
+# 6 o un 8, «una pareja bailando», porque no sabe quiénes son los novios) MEDIDO a ojo en las 71 franjas ya medidas de esa
+# boda: con estas tres reglas caen 21 —17 malas o cortadas abajo, dos del novio solo, una de ella de espaldas y el cantante—
+# y pasan las otras 50, donde solo quedan 5 flojas (de espaldas o muy lejos, que ya mide el juez)
+NADIE_CLIP = 0.4                 # CLIP no la ve en ese tramo...
+NADIE_CARA = 0.9                  # ...y su cara (o la de él) no se reconoce entera en casi todos los cuadros
+CARA_ABAJO = 0.82                 # la barbilla más abajo que esto del cuadro: asoma por abajo y arriba van los de atrás
+SE_CONTRADICE_S = 1.5             # dos medidas de la misma toma a menos de esto...
+SE_CONTRADICE = 0.2               # ...que ponen la franja más lejos que esto una de otra: una se equivoca
+
+
+def quien_falta(item, ini, dur, medida, fr, c):
+    """(mejora 2806) Por qué esa franja (centro c, ancho fr) no enseña a quien importa: "no salen", "abajo", "sin saber
+    dónde"; "" si sale o si no se sabe."""
+    filas = list((medida or {}).get("caras") or [])
+    if not filas or c is None:
+        return ""
+    a, b = c - fr / 2.0, c + fr / 2.0
+    dentro = [[f for f in fila if len(f) > 5 and f[5] and f[1] >= a - 0.05 * (f[2] - f[1]) and f[2] <= b + 0.05 * (f[2] - f[1])]
+              for fila in filas]
+    parte = sum(1 for d in dentro if d) / float(len(filas))
+    if medida.get("cabeza"):                         # la IA grande dijo dónde está su cabeza
+        h = _cabeza_en(medida, ini + dur / 2.0)
+        if h is not None:
+            return "" if a <= (h[0] + h[1]) / 2.0 <= b else "no salen"
+    clip = ella_clip(item, ini, dur)
+    if clip is not None and clip < NADIE_CLIP and parte < NADIE_CARA:
+        return "no salen"
+    if parte >= 0.5:
+        bajas = sorted(min(f[3] + f[4] / 2.0 for f in d) for d in dentro if d)
+        return "abajo" if bajas[len(bajas) // 2] > CARA_ABAJO else ""
+    if clip is None:
+        return ""
+    if not any(x[1] and x[1][0] == 1 for x in medida.get("ia") or [] if len(x) > 1):
+        # (VISTO: la 074, ella sale en la toma, nadie la encontró y la franja se fue a unas invitadas)
+        return "sin saber dónde" if parte < 1 / 3.0 else ""
+    if parte == 0:
+        for x in _de_su_toma(item):                  # solo la IA la encontró: ¿dice lo mismo medio segundo antes?
+            if x[6] is not medida and abs(x[0] + x[1] / 2.0 - ini - dur / 2.0) <= SE_CONTRADICE_S:
+                cam = camino(x[6], fr, x[1], mover=False)
+                if cam and abs(centro_medio(cam) - c) > SE_CONTRADICE:
+                    return "sin saber dónde"
+    return ""
 
 
 def guardar():
@@ -243,13 +436,18 @@ def _cuadros(ruta, ini, dur, n):
     return [(ini + i * dur / float(n), arr[i].copy()) for i in range(min(k, n))]
 
 
-def _ia(img, tipo):
+def _ia(img, tipo, cabeza=False):
     """Donde esta la festejada (o lo principal, si ella no sale) segun la IA de vista: [encontrada 0/1, x0, x1, y0, y1]
-    (de 0 a 1), [0] si no hay nada que ubicar, o None si no hay IA (no se guarda: se mira la proxima vez)."""
-    import time
+    (de 0 a 1), [0] si no hay nada que ubicar, o None si no hay IA (no se guarda: se mira la proxima vez).
+    cabeza=True (mejora 2644): la caja es la de su CABEZA y no la de su cuerpo con el vestido."""
     _ia_lista()
-    if _gasto["apagada"] or _gasto["s"] > _gasto.get("tope", IA_PRESUPUESTO_S):
+    if _gasto["apagada"] or _gastado() > _gasto.get("tope", IA_PRESUPUESTO_S):
         return None
+    with _candado:
+        _gasto["vuelo"] += 1
+        a_la_vez = _gasto["vuelo"]
+        if a_la_vez == 1:
+            _gasto["desde"] = time.time()
     t0 = time.time()
     try:
         import base64
@@ -259,11 +457,13 @@ def _ia(img, tipo):
         if not modelo:
             return None
         im = Image.fromarray(img)
-        im.thumbnail((640, 640))
+        im.thumbnail((CABEZA_LADO, CABEZA_LADO) if cabeza else (640, 640))
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=88)
-        texto = PROMPT.format(evento=EVENTO.get(tipo, "celebration"),
-                              quien=QUIEN.get(tipo, "the person being celebrated"))
+        como, si_no = CABEZA.get(tipo) or ("", "")
+        texto = (PROMPT_CABEZA if cabeza else PROMPT).format(
+            evento=EVENTO.get(tipo, "celebration"), quien=QUIEN.get(tipo, "the person being celebrated"), cabeza=como,
+            si_no=si_no)
         cuerpo = {"model": modelo, "stream": False, "format": FORMATO, "keep_alive": "10m",
                   "options": {"temperature": 0, "num_predict": 90, "num_ctx": 4096},
                   "messages": [{"role": "user", "content": texto,
@@ -274,9 +474,13 @@ def _ia(img, tipo):
     finally:
         dt = time.time() - t0
         with _candado:
-            _gasto["s"] += dt
+            # (23-dic, 2644) con varias a la vez cada una espera a las otras: seis de 0,7 s tardan 4 y no es que vaya lenta
+            a_la_vez = max(a_la_vez, _gasto["vuelo"])
+            _gasto["vuelo"] -= 1
+            if not _gasto["vuelo"]:
+                _gasto["s"] += time.time() - _gasto["desde"]
             _gasto["preguntas"] += 1
-            if dt > IA_LENTA_S and _gasto["preguntas"] > 1:     # (la 1.a carga el modelo: 7 s)
+            if dt > IA_LENTA_S * a_la_vez and _gasto["preguntas"] > 1:     # (la 1.a carga el modelo: 7 s)
                 _gasto["lentas"] += 1
                 if _gasto["lentas"] >= 2:
                     _gasto["apagada"] = True
@@ -288,7 +492,95 @@ def _ia(img, tipo):
     y0, y1 = sorted((max(0.0, min(1.0, y0)), max(0.0, min(1.0, y1))))
     if x1 - x0 < 0.01 or x1 - x0 >= 0.9:           # nada, o todo el cuadro: no hay que correr la franja
         return [0]
+    if cabeza and d.get("found") and x1 - x0 > CABEZA_ANCHO_MAX:
+        return [0]                                 # la caja del cuerpo entero no dice dónde está su cabeza
     return [int(bool(d.get("found"))), round(x0, 4), round(x1, 4), round(y0, 4), round(y1, 4)]
+
+
+def _cabezas(item, cuadros, dur, tipo):
+    """(mejora 2644) [[segundo, caja de _ia()], …]: dónde ve la IA grande la cabeza de la festejada en el tramo (o lo
+    principal, si no sale). Una pregunta a la mitad; en los planos largos, dos o tres repartidas (se mueve). Lo ya
+    preguntado de esa toma casi en el mismo segundo no se repite. None si no hay IA."""
+    n = len(cuadros)
+    k = "cab|%s|%d|%s" % (os.path.basename(item["ruta"]), os.path.getsize(item["ruta"]), tipo)
+    with _candado:
+        sabidas = list(_leer().get(k) or [])
+
+    def pregunta(i):
+        t, img = cuadros[min(n - 1, i)]
+        ya = min((x for x in sabidas if abs(x[0] - t) <= CABEZA_IGUAL_S), key=lambda x: abs(x[0] - t), default=None)
+        caja = ya[1] if ya else _ia(img, tipo, cabeza=True)
+        if caja is None:                           # sin IA (o sin tiempo): lo que se sepa de los otros cuadros
+            return []
+        if not ya:
+            with _candado:
+                _leer().setdefault(k, []).append([round(float(t), 3), caja])
+        return [[round(float(t), 3), caja]]
+
+    def medio(x):
+        return (x[1][1] + x[1][2]) / 2.0
+    cuantas = 1 + sum(1 for s in CABEZA_CADA if dur >= s)
+    out = [x for j in range(cuantas) for x in pregunta(int((j + 0.5) * n / cuantas))]
+    suyas = sorted((x for x in out if len(x[1]) == 5 and x[1][0] == 1), key=medio)
+    if len(suyas) > 1 and medio(suyas[-1]) - medio(suyas[0]) > CABEZA_SALTO:
+        # (VISTO en la bendición: en un cuadro señaló la esquina de abajo y en el otro a ella) decide el cuadro de en
+        # medio —si ella cruzó de verdad, cae entre las dos y se quedan todas—
+        juez = pregunta(n // 2) if cuantas == 2 else [suyas[len(suyas) // 2]]
+        if juez and len(juez[0][1]) == 5 and juez[0][1][0] == 1:
+            suyas = [x for x in suyas if abs(medio(x) - medio(juez[0])) <= CABEZA_SALTO and x[0] != juez[0][0]] + juez
+            out = sorted(suyas, key=lambda x: x[0])
+    elif len(suyas) == 1 and cuantas == 1:
+        # (VISTO en el pastel: una de cada cien señala a otra) una sola respuesta que no casa con lo que se sabe de esa
+        # toma ahí al lado se pregunta otra vez, en el primer cuadro; si tampoco coinciden, la que case con lo sabido
+        cerca = [medio(x) for x in sabidas if len(x[1]) == 5 and x[1][0] == 1
+                 and CABEZA_IGUAL_S < abs(x[0] - suyas[0][0]) <= CABEZA_CERCA_S]
+
+        def rara(x):
+            return min(abs(c - medio(x)) for c in cerca)
+        if cerca and rara(suyas[0]) > CABEZA_SALTO:
+            otra = [x for x in pregunta(0) if len(x[1]) == 5 and x[1][0] == 1 and x[0] != suyas[0][0]]
+            if otra and abs(medio(otra[0]) - medio(suyas[0])) <= CABEZA_SALTO:
+                out = sorted(suyas + otra, key=lambda x: x[0])
+            elif otra:
+                out = [min(suyas + otra, key=rara)]
+    return out or None
+
+
+def _cabeza_en(medida, t):
+    """(mejora 2644) (x0, x1, y0, y1) de su cabeza en el segundo t: entre dos preguntas, la mitad del camino; None si la
+    IA no la vio en el tramo o no se le preguntó por ella."""
+    if not (medida or {}).get("cabeza"):
+        return None
+    cs = sorted([tc, c[1:5]] for tc, c in medida.get("ia") or [] if c and len(c) == 5 and c[0] == 1)
+    if not cs:
+        return None
+    if t <= cs[0][0] or len(cs) == 1:
+        return tuple(cs[0][1])
+    for (t0, a), (t1, b) in zip(cs, cs[1:]):
+        if t <= t1:
+            f = (t - t0) / max(1e-6, t1 - t0)
+            return tuple(x + (y - x) * f for x, y in zip(a, b))
+    return tuple(cs[-1][1])
+
+
+def _marcar_por_cabeza(res):
+    """(mejora 2644) Con su cabeza dicha por la IA grande, «ella» es la cara que cae ahí y ninguna otra: las que SFace
+    había tomado por ella se desmarcan (era la madrina, o el papá)."""
+    if _cabeza_en(res, res["t"][0]) is None:
+        return
+    dichas = [tc for tc, c in res["ia"] if len(c) == 5 and c[0] == 1]
+    for t, fila in zip(res["t"], res["caras"]):
+        x0, x1, y0, y1 = _cabeza_en(res, t)
+        lejos = 0.1 * min(abs(t - tc) for tc in dichas)          # lo que pudo moverse desde que se la vio
+        suya = None
+        for f in fila:
+            f[5] = 0
+            dx, dy = abs(f[0] - (x0 + x1) / 2.0), abs(f[3] - (y0 + y1) / 2.0)
+            if dx <= (x1 - x0) / 2.0 + 0.02 + lejos and dy <= (y1 - y0) / 2.0 + 0.04 + lejos and \
+                    0.35 <= f[4] / max(1e-4, y1 - y0) <= 1.7 and (suya is None or dx + dy < suya[0]):
+                suya = (dx + dy, f)
+        if suya:
+            suya[1][5] = 1
 
 
 # (1-dic, la persona: «aplica todo» de las IAs locales) Sin la IA grande (lo normal con DaVinci abierto) la franja 9:16
@@ -299,7 +591,28 @@ QUIEN_CLIP = {"xv": "a photo of a girl wearing a big ball gown", "boda": "a phot
               "bautizo": "a photo of a baby in white clothes", "graduacion": "a photo of a graduate in a cap and gown",
               "cumpleanos": "a photo of the person being celebrated"}
 QUIEN_OTRO = "a photo of a guest at a party"
+QUIEN_ORILLA = 0.9               # (mejora 2588) lo mismo para quien sale cortada por la orilla del cuadro
 QUIEN_MIN = 0.6                  # CLIP: la persona elegida tiene que parecerse a QUIEN_CLIP al menos esto (contra un invitado)
+
+
+def _quien(gente, pr):
+    """Cuál de las personas ([x0, y0, x1, y1, …], de 0 a 1) es ella, con lo que CLIP dice de cada una; None si ninguna.
+    (22-dic, mejora 2588; MEDIDO a ojo en 28 planos del VERTICAL de 1 min del XV 19-dic: una invitada de vestido, pequeña y
+    al fondo, ganaba por menos de una milésima —0,998 las dos— y se llevaba la franja a la orilla, con ella bailando en medio)
+    De las que se parecen a ella, la que se ve más grande; y quien sale cortada por la orilla solo vale si no hay duda."""
+    if not len(gente):
+        return None
+    if not _activa(2588):
+        k = max(range(len(gente)), key=lambda j: float(pr[j]))
+        return k if float(pr[k]) >= QUIEN_MIN else None
+
+    def vale(j):
+        g, p = gente[j], float(pr[j])
+        if p < QUIEN_MIN or (p < QUIEN_ORILLA and (g[0] <= 0.005 or g[2] >= 0.995)):
+            return 0.0
+        return p * ((g[2] - g[0]) * (g[3] - g[1])) ** 0.5
+    k = max(range(len(gente)), key=vale)
+    return k if vale(k) > 0 else None
 
 
 def _ia_local(cuadros, i, tipo, res):
@@ -336,13 +649,13 @@ def _ia_local(cuadros, i, tipo, res):
                     return None
                 tx = ia_tomas._vectores(r["emb"])
                 pr = ia_tomas._suave(hs @ tx.T)[:, 0]
-                k = int(np.argmax(pr))
-                if float(pr[k]) < QUIEN_MIN:
+                k = _quien(gente, pr)
+                if k is None:
                     return None
                 elegida = gente[k]
             if elegida is None:
                 return None
-            cajas = ia_local.seguir([img for _, img in cuadros], elegida[:4], i)
+            cajas = _su_cuerpo(ia_local.seguir([img for _, img in cuadros], elegida[:4], i), elegida, i)
         finally:
             ia_local.soltar()
         if not cajas:
@@ -351,6 +664,40 @@ def _ia_local(cuadros, i, tipo, res):
         return out or None
     except Exception:
         return None
+
+
+def _su_cuerpo(cajas, elegida, i):
+    """(mejora 2588; VISTO en el XV 19-dic: con la cola del vestido la caja de SAM ocupa medio cuadro y la franja se
+    quedaba en la tela, con ella cortada en el borde) La caja de cada cuadro, estrecha y centrada en su CUERPO: la persona
+    que dio YOLO en el cuadro i (su cabeza, si la dice), que se mueve con la de SAM."""
+    if not cajas or not cajas[i] or not _activa(2588):
+        return cajas
+    x0, _y0, x1, _y1 = cajas[i]
+    ancho = max(1e-3, x1 - x0)
+    cabeza = elegida[6] if len(elegida) > 6 and elegida[6] is not None else (elegida[0] + elegida[2]) / 2.0
+    rel = max(0.0, min(1.0, (float(cabeza) - x0) / ancho))
+    parte = min(1.0, (elegida[2] - elegida[0]) / ancho)
+    if len(elegida) > 6 and elegida[6] is not None:
+        parte = min(parte, CUERPO_ANCHO / ancho)     # los hombros, no el vuelo de la falda
+    out = []
+    for c in cajas:
+        if c:
+            w = c[2] - c[0]
+            m, medio = c[0] + rel * w, parte * w / 2.0
+            c = [round(max(0.0, m - medio), 4), c[1], round(min(1.0, m + medio), 4), c[3]]
+        out.append(c)
+    return out
+
+
+CARA_FUERA = 0.06                 # (mejora 2588) su cara no puede salir más de esto (parte del ancho) de su cuerpo
+
+
+def _en_su_cuerpo(res, t, cara):
+    """(mejora 2588; VISTO en el atrio del XV 19-dic: ella de espaldas y la cuenta de «su» cara saltaba a la de una
+    invitada de atrás, que se llevaba la franja) ¿Cae esa cara en el cuerpo que se siguió en ese mismo cuadro? True si
+    en ese cuadro no hay cuerpo con qué comparar."""
+    c = next((c for tc, c in res.get("ia") or [] if c and len(c) == 5 and c[0] == 1 and abs(tc - t) <= 0.05), None)
+    return c is None or not _activa(2588) or c[1] - CARA_FUERA <= cara[0] <= c[2] + CARA_FUERA
 
 
 def _seguir_prota(res):
@@ -376,7 +723,7 @@ def _seguir_prota(res):
                 if dt > 1.6:                         # perdida mas de 1,6 s (se giro, alguien delante): hasta ahi
                     break
                 cerca = [f for f in filas[k] if abs(f[0] - prev[0]) <= 0.06 + 0.15 * dt
-                         and 0.6 <= f[4] / max(1e-4, prev[4]) <= 1.6]
+                         and 0.6 <= f[4] / max(1e-4, prev[4]) <= 1.6 and _en_su_cuerpo(res, ts[k], f)]
                 if cerca:
                     f = min(cerca, key=lambda g: abs(g[0] - prev[0]))
                     f[5] = 1
@@ -396,16 +743,20 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
                                              n, _firma_protas(ps), tipo, int(bool(ia)))
     except OSError:
         return None
+    ahi = bool(ia) and ella_ahi(item, ini, dur)      # (mejora 2588)
+    por_cabeza = bool(ia) and tipo in CABEZA and _activa(2644)
     with _candado:
-        c = _leer()
-        if k in c:
-            return c[k]
+        vieja = _leer().get(k)
+    if vieja is None and ia:                         # (mejora 2805) lo medido para un tramo casi igual
+        vieja = sabida(item, ini, dur, str(_firma_protas(ps)), tipo)
+    if vieja is not None and not (ahi and (_sin_buscar(vieja) or (por_cabeza and not vieja.get("cabeza")))):
+        return vieja
     try:
         import numpy as np
         import caras
         cuadros = _cuadros(_fuente(item), ini, dur, n)
         if not cuadros:
-            return None
+            return vieja                              # (23-dic) no se pudo leer otra vez: vale lo ya medido (None: al centro)
         con_caras = caras.disponible()
         res = {"t": [], "caras": [], "ia": []}
         for t, img in cuadros:
@@ -428,11 +779,23 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
             res["caras"].append(fila)
         reconocida = sum(1 for f in res["caras"] if any(c[5] for c in f))
         todas = [c for f in res["caras"] for c in f]
-        caben = bool(todas) and max(c[2] for c in todas) - min(c[1] for c in todas) <= ventana_tipica(item)
+        # (mejora 2588; VISTO en el vals: las únicas caras eran las de dos invitadas del fondo, «cabían» en la franja, no se
+        # preguntaba a nadie y se la llevaban ellas) que quepan las que hay no basta si ella está ahí y no es ninguna
+        caben = not ahi and bool(todas) and \
+            max(c[2] for c in todas) - min(c[1] for c in todas) <= ventana_tipica(item)
         sin_ia = False
         # la IA solo si hace falta: ni SFace supo quien es ella ni las caras caben todas en la franja (hay que
         # elegir), o no hay caras (puede que ella este de espaldas, lejos); y solo si ella puede estar en esa toma
-        if ia and reconocida < SFACE_BASTA * len(cuadros) and not caben and puede_estar(item):
+        duda = ia and reconocida < SFACE_BASTA * len(cuadros) and not caben and puede_estar(item)
+        cabezas = _cabezas(item, cuadros, dur, tipo) if por_cabeza and (ahi or duda) else None
+        if cabezas:                                   # (mejora 2644) lo que dice la IA grande de su cabeza manda
+            res["ia"], res["cabeza"], res["buscada"] = cabezas, 1, 1
+            _marcar_por_cabeza(res)
+        # (23-dic; COMPROBADO: en una boda ya medida nunca se llegaba a preguntar por los novios, y se volvía a leer la toma
+        # en cada armado) en una boda, donde nadie los encontró, se sigue y se pregunta
+        elif vieja is not None and (por_cabeza or not _sin_buscar(vieja)):    # sin la IA grande no se cambia por algo peor
+            return vieja
+        elif duda:
             i = len(cuadros) // 2                     # una pregunta, a la mitad; _seguir_prota hace el resto
             caja = _ia(cuadros[i][1], tipo)
             if caja is None:
@@ -446,11 +809,16 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
             else:
                 res["ia"].append([round(cuadros[i][0], 3), caja])
                 _seguir_prota(res)
+            if ahi and not sin_ia:
+                res["buscada"] = 1                    # (mejora 2588) ya se preguntó: esta medida vale para siempre
     except Exception:
-        return None
+        return vieja
+    if sin_ia and vieja is not None:
+        return vieja
     if not sin_ia:
         with _candado:
             _leer()[k] = res
+            _sabidas["n"] = -1
     return res
 
 
@@ -526,6 +894,26 @@ def _puntaje(caras_c, cs, fr, caja=None, foco=None):
     return s
 
 
+def _puntaje_ella(caras_c, cs, fr, cabeza):
+    """(mejora 2644) Lo bien que se ve este cuadro con la franja en cada posición cs cuando se sabe dónde está ella: su
+    cabeza entera y siempre dentro, y ella cerca del centro; las demás caras solo deciden hacia qué lado se corre (la de
+    quien baila con ella entra; la que quedaría a medias, no)."""
+    import numpy as np
+    a, b = cs - fr / 2.0, cs + fr / 2.0
+
+    def entra(x0, x1):
+        return np.clip((np.minimum(b, x1) - np.maximum(a, x0)) / max(1e-4, x1 - x0), 0.0, 1.0)
+    s = np.zeros(len(cs))
+    suya = next((f for f in caras_c if f[5]), None)
+    for f in caras_c:
+        if f is not suya:
+            o = entra(f[1], f[2])
+            s += f[4] * np.where(o >= 0.97, 1.0, np.where(o <= 0.03, 0.0, o - CORTE))
+    x0, x1 = (suya[1], suya[2]) if suya else cabeza[:2]
+    s -= 5.0 * (1.0 - entra(x0, x1))
+    return s - CENTRADO_ELLA * (np.abs(cs - (x0 + x1) / 2.0) / (fr / 2.0)) ** 2
+
+
 def camino(medida, fr, dur_linea, foco=None, mover=True):
     """Donde va la franja (centro, de 0 a 1 del ancho de la toma): {"fija": c} o {"t": [s], "c": [centros]} (se
     mueve), o None si no hay nada que mirar (sin caras, caja ni foco: queda al centro). fr = franja(); dur_linea = lo
@@ -541,7 +929,10 @@ def camino(medida, fr, dur_linea, foco=None, mover=True):
     if not any(filas) and not any(cajas) and foco is None:
         return None
     cs = _rejilla(fr)
-    S = np.stack([_puntaje(f, cs, fr, c, foco) for f, c in zip(filas, cajas)])      # cuadros x posiciones
+    if _cabeza_en(medida, ts[0]) is not None and foco is None and _activa(2644):
+        S = np.stack([_puntaje_ella(f, cs, fr, _cabeza_en(medida, t)) for f, t in zip(filas, ts)])
+    else:
+        S = np.stack([_puntaje(f, cs, fr, c, foco) for f, c in zip(filas, cajas)])  # cuadros x posiciones
     total = S.sum(0)
     fija = float(cs[int(total.argmax())])
     if not (mover and SEGUIR and dur_linea >= MOVER_MIN_S and len(ts) >= 3):

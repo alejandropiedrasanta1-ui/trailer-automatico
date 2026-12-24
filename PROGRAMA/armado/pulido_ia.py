@@ -296,6 +296,9 @@ ENERGIA_MOV = 1.5            # px por cuadro de barrido que dan la mitad de la e
 ENERGIA_ACCION = {"vals": 0.8, "aplausos": 0.9, "entrada": 0.65, "caminar": 0.6, "brindis": 0.6, "pastel": 0.5,
                   "nada": 0.4, "beso": 0.35, "abrazo": 0.35, "posar": 0.25, "maquillaje": 0.2, "discurso": 0.2,
                   "bendicion": 0.15}
+# (22-dic, mejora 2609; MEDIDO por la sesión de acciones y comprobado aquí en los XV 13-dic y 19-dic: la imagen se mueve
+# 0,23 y 0,48 en el baile y 0,08 y 0,12 en el vals, y el baile no estaba en la tabla: contaba 0,4, como una sala vacía)
+ENERGIA_BAILE = {"baile": 0.85, "ninguna": 0.3}      # «ninguna» (2561): gente quieta, sentada, en misa
 ENERGIA_CAMARA = {"siguiendo": 0.8, "caminando": 0.8, "desordenada": 0.6, "suave": 0.45, "fija": 0.2}
 ENERGIA_PESOS = (0.45, 0.3, 0.25)    # movimiento, acción, cámara (lo que se oye suma encima)
 
@@ -317,7 +320,8 @@ def energia(it, ini, dur):
         pesos.append(ENERGIA_PESOS[0])
     ac = it.get("acciones") or {}
     paso = float(ac.get("paso") or 4.0)
-    xs = [ENERGIA_ACCION.get(str(t[1]), 0.4) for t in ac.get("top") or []
+    tabla = dict(ENERGIA_ACCION, **ENERGIA_BAILE) if _mejora_activa(2609) else ENERGIA_ACCION
+    xs = [tabla.get(str(t[1]), 0.4) for t in ac.get("top") or []
           if len(t) >= 2 and float(t[0]) < b and float(t[0]) + paso > a]
     if xs:
         partes.append(sum(xs) / len(xs))

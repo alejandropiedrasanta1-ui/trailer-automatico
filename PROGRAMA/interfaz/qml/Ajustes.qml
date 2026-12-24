@@ -98,6 +98,7 @@ Item {
     // (15-dic, mejora 2202) la ayuda de una ficha que no cabe en una línea va en dos (antes se cortaba con «…»:
     // «Claude Code u otro programa le …», «Google, Photoshop, Spotify y otr…»)
     readonly property bool p2202: typeof pulido !== "undefined" && !!pulido.m2202
+    readonly property bool p2832: typeof pulido !== "undefined" && !!pulido.m2832
     readonly property bool p2342: typeof pulido !== "undefined" && !!pulido.m2342
     // (15-dic, mejora 1105) el gesto del icono al encender su ficha: cuánto gira cada uno (los demás solo crecen y vuelven)
     readonly property bool p1105: typeof pulido !== "undefined" && !!pulido.m1105
@@ -221,6 +222,12 @@ Item {
         property int retraso: 0
         signal clic()
         signal enlaceClic()
+        // (23-dic, mejora 2832) con el teclado: la tarjeta que se pulsa y el «Borrar» de la caché
+        activeFocusOnTab: raiz.p2832 && clicable
+        Keys.onReturnPressed: if (clicable && !ocupado) clic()
+        Keys.onEnterPressed: if (clicable && !ocupado) clic()
+        Keys.onSpacePressed: if (clicable && !ocupado) clic()
+        Anillo { de: md; aire: 0; grosor: px(3) }       // (por dentro: arriba no hay sitio)
         height: px(206); radius: px(30)
         color: clicable && zonaMd.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(14 / 255, 24 / 255, 26 / 255, 0.62)
         Behavior on color { ColorAnimation { duration: 180 } }
@@ -266,6 +273,11 @@ Item {
             text: qsTr(md.enlace); color: zl.containsMouse ? "#E2B04F" : "#FFFFFF"
             font.family: raiz.familia; font.pixelSize: px(25); font.weight: Font.Bold; font.underline: zl.containsMouse
             Behavior on color { ColorAnimation { duration: 150 } }
+            activeFocusOnTab: raiz.p2832
+            Keys.onReturnPressed: md.enlaceClic()
+            Keys.onEnterPressed: md.enlaceClic()
+            Keys.onSpacePressed: md.enlaceClic()
+            Anillo { de: lnk; aire: px(9); grosor: px(3) }
             scale: zl.pressed ? 0.95 : 1
             MouseArea { id: zl; anchors.fill: parent; anchors.margins: -px(12); hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor; onClicked: md.enlaceClic() }

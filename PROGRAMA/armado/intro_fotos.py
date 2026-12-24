@@ -253,6 +253,7 @@ class _Lienzo:
         # (mejora 2323) caras por id de la foto leída / del recorte, con una referencia débil a la imagen (no la retiene:
         # los recortes de paso, como los de Luz antes del velo, son de 36 MB)
         self._caras, self._focos = {}, {}
+        self.focos = {}                             # (mejora 2543) ruta -> las caras que mandan en esa foto (el cierre)
 
     def leer(self, ruta, tope=2600):
         cv2, np = self.cv2, self.np
@@ -265,6 +266,9 @@ class _Lienzo:
             im = cv2.resize(im, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
         out = im.astype(np.float32) / 255.0
         cs = _caras_de(im)
+        foco = self.focos.get(os.path.normcase(str(ruta)))
+        if foco:                                    # (mejora 2543) el cierre: el recorte va hacia la festejada, no
+            cs = [tuple(c) for c in foco]           # hacia la cara más grande de la foto
         if cs:
             self._caras[id(out)] = (weakref.ref(out), cs)
         return out
@@ -1289,7 +1293,7 @@ class _Texto:
         from PIL import Image, ImageDraw, ImageFont
         cv2, np = L.cv2, L.np
         self.cv2, self.np = cv2, np
-        titulo, sub = [" ".join(str(x or "").split()) for x in texto]
+        titulo, sub = [" ".join(str(x or "").split()) for x in texto[:2]]
         dir_f = os.path.join(rutas.RECURSOS, "fuentes")
         self.bloque = clave in _LETRA_TEXTO
         self.parte = clave == "glitch"
@@ -1376,6 +1380,9 @@ class _Texto:
         self.velo_t = float(self.velo.sum())
         self.n = int(n)
         self.j0, self.e, self.sale, self.fin = tiempos_texto(n, fps)
+        self.fin_e = self.fin                        # hasta dónde dura su empuje lento
+        if len(texto) > 2 and texto[2] == "cierre":  # (22-dic, mejora 2543) el clip de CIERRE de un tráiler: el nombre
+            self.fin_e, self.fin = float(n), 1e9     # no sale: se queda hasta el último cuadro (se funde a negro con él)
 
     def _mover(self, capa, cy, escala, dy, dx=0.0):
         if abs(escala - 1) < 1e-4 and abs(dy) < 0.05 and abs(dx) < 0.05:
@@ -1395,7 +1402,7 @@ class _Texto:
         v2 = p2 * fuera
         if v1 <= 0.003 and v2 <= 0.003:
             return img
-        lento = 0.014 * c01((j - self.j0) / max(1.0, self.fin - self.j0))        # el empuje lento de los títulos
+        lento = 0.014 * c01((j - self.j0) / max(1.0, self.fin_e - self.j0))        # el empuje lento de los títulos
         sube = -7.0 * (1 - fuera)                    # al irse, sube un poco
         if self.bloque:                              # las de golpe (ráfaga, glitch): cae de grande, sin subir
             e1, dy1 = 1 + 0.22 * (1 - p1) + lento, sube
@@ -1434,11 +1441,15 @@ class _Texto:
         return img
 
 
-def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas=None, cola=0, texto=None):
+def render_video(clave, rutas_fotos, salida, fps=24, n=None, avance=None, marcas=None, cola=0, texto=None,
+                 focos=None):
     """El clip de la intro `clave` con esas fotos (en su orden), de `n` cuadros a `fps` (sin n, su largo natural).
     marcas: los 9 bordes de las 8 fotos en el clip (_nudos). cola: cuadros de más al final (repiten el último).
-    texto: (título, línea de abajo) del caption de apertura; si no se puede dibujar, la intro sale sin él."""
+    texto: (título, línea de abajo) del caption de apertura; si no se puede dibujar, la intro sale sin él.
+    focos: {ruta: [(x, y, ancho, alto) de 0 a 1]} las caras que mandan en el recorte de esa foto (sin él, las más
+    grandes)."""
     L = _Lienzo()
+    L.focos = {os.path.normcase(str(k)): v for k, v in (focos or {}).items() if v}
     np = L.np
     p = _HACER[clave](L, _fotos8(L, rutas_fotos))
     N = float(p["N"])
@@ -1622,6 +1633,9 @@ def _render_hilos(L, p, n, N, S, obt, sal, ani, letras, fps, tmp, salida, avance
     return n
 
 
+_HACE_DESTELLO = __import__("threading").Lock()
+
+
 def render_destello(salida, fps=24):
     """El destello blanco con que entra el video (va en la pista LUZ, en «Pantalla»: negro = no cambia nada)."""
     import numpy as np
@@ -1745,10 +1759,15 @@ def mezclar_sfx(eventos, n_intro, fps, salida, a_clip=None):
 
 
 # ------------------------------------------------------------------ para el armado
-def _huella(clave, rutas_fotos, fps, n, marcas=None, cola=0, texto=None):
+def _huella(clave, rutas_fotos, fps, n, marcas=None, cola=0, texto=None, focos=None):
     h = hashlib.sha1(("%s|%s|%s|%s|%s|%s" % (VERSION, clave, fps, n, list(marcas or []), cola)).encode("utf-8"))
+    if focos:                                        # (mejora 2543) otro recorte = otro clip
+        h.update(("|focos %s" % sorted((os.path.basename(str(k)), [round(float(x), 2) for c in v for x in c])
+                                       for k, v in focos.items() if v)).encode("utf-8", "replace"))
     if texto and texto[0] and TEXTO:                 # otro nombre u otra línea = otro clip
         h.update(("|texto %s|%s|%s" % (TEXTO_VERSION, texto[0], texto[1])).encode("utf-8", "replace"))
+        if len(texto) > 2:                           # (mejora 2543) el de cierre: el nombre se queda
+            h.update(("|%s" % texto[2]).encode("utf-8", "replace"))
     for r in rutas_fotos:
         h.update(_foto_id(r).encode("utf-8", "replace"))
     if _mejora_2320() and any(_es_vertical(r) for r in rutas_fotos):
@@ -1903,6 +1922,182 @@ def _caras_de(im):
     return [(c[0] / w, c[1] / h, c[2] / w, c[3] / h) for c in cs if c[3] >= 0.5 * mx]
 
 
+IGUAL_CLIP = 0.92               # (mejora 2796) dos fotos con este parecido (CLIP) son la misma, sea de la hora que sea…
+RATO_CLIP, RATO_S = 0.84, 720.0  # …y con este, si se hicieron a menos de 12 minutos
+RANGO = {"MAQUILLAJE": 0, "IGLESIA": 1, "FIESTA": 2}
+
+
+def _origen(f):
+    """De qué video y qué segundo salió una captura (motor.capturas_intro), o {}."""
+    import json
+    d = os.path.dirname(str(f.get("ruta") or ""))
+    if d not in _origen.leidos:
+        try:
+            with open(os.path.join(d, ".capturas_origen.json"), encoding="utf-8") as g:
+                _origen.leidos[d] = json.load(g) or {}
+        except (OSError, ValueError):
+            _origen.leidos[d] = {}
+    return _origen.leidos[d].get(os.path.basename(str(f.get("ruta") or ""))) or {}
+
+
+_origen.leidos = {}
+
+
+def _segundos(texto):
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat(str(texto)).replace(tzinfo=None).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def su_hora(f, items=()):
+    """(mejora 2796) (lugar de su momento en el día, segundos) para ordenar las fotos de la intro. La hora de una captura es
+    la de su video: VISTO en la boda 62, la cámara iba con el reloj en 2018 y el baile de la noche salía el segundo."""
+    o, t, m = _origen(f), None, f.get("momento")
+    if o:
+        suyo = next((v for v in items if v.get("tipo") == "video" and v.get("nombre_original") == o.get("nombre_original")
+                     and abs(float(v.get("dur") or 0.0) - float(o.get("dur") or 0.0)) < 0.1), None)
+        if suyo is not None:
+            m, t = suyo.get("momento") or m, _segundos(suyo.get("hora"))
+            t = None if t is None else t + float(o.get("t") or 0.0)
+    return RANGO.get(m, 1), t if t is not None else _segundos(f.get("hora")) or 0.0
+
+
+CAJAS_YA = {}                   # {foto|tamaño|quién: caras de los novios (la festejada)}; queda en analisis/caras_intro.json
+
+
+def cajas_suyas(ruta, items, tipo):
+    """(mejora 2797) [(x, y, ancho, alto)] las caras de los novios (la festejada) en una foto; None si no se sabe quiénes son.
+    Se mira una vez por foto: lo mirado se guarda (LO ANALIZADO NO SE VUELVE A ANALIZAR)."""
+    import json
+    import caras
+    import vertical as _v
+    ps = _v.protas(list(items or ()), tipo)
+    if ps is None or not len(ps) or not caras.disponible():
+        return None
+    donde = os.path.join(rutas.DATOS, "analisis", "caras_intro.json")
+    if not CAJAS_YA:
+        try:
+            with open(donde, encoding="utf-8") as f:
+                CAJAS_YA.update(json.load(f) or {})
+        except (OSError, ValueError):
+            pass
+    quien = hashlib.sha1(",".join("%.1f" % x for p in ps for x in list(p)[:24]).encode("ascii")).hexdigest()[:8]
+    k = "%s|%d|%s" % (os.path.basename(ruta), os.path.getsize(ruta), quien)
+    if k not in CAJAS_YA:
+        CAJAS_YA[k] = [[float(x) for x in c] for c in caras.cajas_de({"ruta": ruta, "tipo": "foto"}, ps)]
+        _guardar_cajas(donde)
+    return CAJAS_YA[k]
+
+
+CAJAS_MAX = 2000                # fotos que se recuerdan (las más nuevas)
+
+
+def _guardar_cajas(donde):
+    """Junta lo de CAJAS_YA con lo que ya hay en el disco. El plan y la intro que se dibuja en su hilo llevan cada uno su copia de
+    este módulo: escribían el mismo archivo de paso y el último borraba lo del otro (COMPROBADO: de 40 fotos quedaban 20)."""
+    import json
+    import threading
+    tmp = "%s.%d-%d.tmp" % (donde, os.getpid(), threading.get_ident())
+    for _vez in range(5):
+        try:
+            with open(donde, encoding="utf-8") as f:
+                ya = json.load(f) or {}
+        except (OSError, ValueError):
+            ya = {}
+        ya.update(CAJAS_YA)
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(dict(list(ya.items())[-CAJAS_MAX:]), f)
+            os.replace(tmp, donde)
+            return
+        except OSError:                                  # el otro hilo lo tiene abierto en este instante
+            import time
+            time.sleep(0.05)
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+
+
+def hacia_ella(focos):
+    """(mejora 2797) {ruta: caras} (caras.cajas_de), para el recorte: van las dos si caben; si no, la de ella (la primera).
+    VISTO en la boda 62: en la carta del abanico no cabían los dos ante el altar y salía la nuca del novio, la más grande."""
+    out = {}
+    for r, cs in (focos or {}).items():
+        a = float(cs[0][3])
+        out[r] = [tuple(cs[0])] + [(c[0], c[1], c[2], min(float(c[3]), 0.95 * a)) for c in cs[1:]]
+    return out
+
+
+def focos_de(rutas_fotos, items, tipo):
+    """(mejora 2797) {ruta: caras de los novios (la festejada)} para `hacer`, o None si no se la reconoce en ninguna."""
+    try:
+        return hacia_ella({r: cs for r, cs in ((r, cajas_suyas(r, items, tipo)) for r in rutas_fotos) if cs}) or None
+    except Exception:
+        return None
+
+
+def distintas(sel, pool, huella, items=(), usadas=(), favorita=None, suyas=None):
+    """(23-dic, mejora 2796; VISTO en la boda 62, en las tres intros de 8 fotos: el novio de perfil ante el altar dos veces
+    seguidas y el ramo en alto otras dos) Las len(sel) fotos de la intro: momentos distintos, con la cara de los novios (la
+    festejada). Parte de `sel` y solo cambia lo que mejora el conjunto: nada de dos que se ven casi igual (CLIP) o del mismo
+    rato, algo de cada momento del día, caras que se vean. Las que ya salieron en otra intro (`usadas`), solo si hace falta.
+    huella(f) = su vector de CLIP o None; suyas(f) = [(x, y, ancho, alto)] las caras de los novios (la festejada) en ella."""
+    n = len(sel)
+    todas = list(sel) + [f for f in pool if all(f is not g and f.get("ruta") != g.get("ruta") for g in sel)]
+    if n < 2 or len(todas) <= n:
+        return sel
+    hs, cu = [huella(f) for f in todas], [su_hora(f, items) for f in todas]
+    pocas = len(todas) <= 60                         # las capturas: su cara se busca aquí (una foto ya la trae del análisis)
+
+    def cara(f):
+        if pocas and suyas is not None and _origen(f):
+            try:
+                cs = suyas(f)
+                if cs is not None:
+                    return min(1.0, max(c[3] for c in cs) / 0.15) + 0.4 * (len(cs) > 1) if cs else -0.6
+            except Exception:
+                pass
+        alto = max([float(c[3]) for c in f.get("caras") or [] if isinstance(c, (list, tuple)) and len(c) > 3] or [0.0])
+        return min(1.0, alto / 0.15) if alto <= 1.0 else 1.0
+
+    def nota(k):
+        f = todas[k]
+        ia, it = f.get("ia") or {}, f.get("ia_tomas") or {}
+        ella = next((x for x in it.get("festejada") or [] if x is not None), None)
+        r = 0.6 * float(ia.get("belleza") or 5) / 10.0 + 0.8 * cara(f) + 1.4 * (float(ella) if ella is not None else 0.6)
+        r += 3.0 if favorita is not None and favorita(f) else 0.0
+        return r + (0.05 if k < n else 0.0) - (0.4 if f.get("ruta") in usadas else 0.0)
+    vale = [nota(k) for k in range(len(todas))]
+    pares = {}
+
+    def choca(a, b):
+        c = (min(a, b), max(a, b))
+        if c not in pares:
+            p = float(hs[a] @ hs[b]) if hs[a] is not None and hs[b] is not None else 0.0
+            cerca = cu[a][0] == cu[b][0] and abs(cu[a][1] - cu[b][1]) < RATO_S
+            pares[c] = 3.0 if p >= IGUAL_CLIP else 1.6 if cerca and p >= RATO_CLIP else max(0.0, p - 0.8)
+        return pares[c]
+
+    def total(ks):
+        cuantas = {}
+        for k in ks:
+            cuantas[cu[k][0]] = cuantas.get(cu[k][0], 0) + 1
+        return sum(vale[k] for k in ks) - sum(choca(a, b) for i, a in enumerate(ks) for b in ks[i + 1:]) \
+            + sum(0.8 + 0.3 * (c > 1) for c in cuantas.values())
+    ks = list(range(n))
+    ya = total(ks)
+    for _v in range(3 * n):                          # el cambio que más mejora el conjunto, uno a uno
+        mejor = max(((total(ks[:i] + [k] + ks[i + 1:]), i, k) for i in range(n) for k in range(len(todas)) if k not in ks),
+                    default=None)
+        if mejor is None or mejor[0] <= ya + 1e-6:
+            break
+        ya, ks[mejor[1]] = mejor[0], mejor[2]
+    return [todas[k] for k in ks]
+
+
 def _ventana_caras(cs, fw, fh, ax=0.5, ay=0.5):
     """(mejora 2323) La parte de la foto que se ve (fw x fh, en 0-1) para que entren las caras cs con su frente y pelo
     (30 % de su alto arriba) y su barbilla: de las posiciones en que caben, la más cerca de ax/ay (como se recortaba
@@ -1979,7 +2174,48 @@ def _foto_id(r):
         return os.path.normcase(r)
 
 
-def hacer(clave, rutas_fotos, fps=24, n=None, log=print, marcas=None, cola=0, texto=None):
+class EnSuHilo(object):
+    """(22-dic, mejora 2587) Un clip de fotos que se va haciendo en su hilo mientras el armado sigue con lo demás: el archivo
+    es el mismo (cada cuadro lleva su propia semilla), solo cambia cuándo se hace. MEDIDO (28 hilos, 12 tomas y dos clips
+    «Abanico» de 5 y 8 s a 30 c/s): medir el temblor, la intro y el final, 112 s uno tras otro y 64 s a la vez. `hacer(log)`
+    es el trabajo; lo que dice sale al registro al recogerlo, en su sitio de siempre."""
+
+    def __init__(self, hacer):
+        import threading
+        self.dicho, self.da, self.fallo = [], None, None
+
+        def corre():
+            try:
+                self.da = hacer(self.dicho.append)
+            except BaseException as ex:
+                self.fallo = ex
+        self.hilo = threading.Thread(target=corre, name="clip de fotos", daemon=True)
+        self.hilo.start()
+
+    def recoger(self, log=print):
+        """Espera a que acabe y da lo que dio `hacer`, o lanza su mismo error. «Cancelar» corta la espera."""
+        while self.hilo.is_alive():
+            self.hilo.join(0.5)
+            rutas.revisar_parada()
+        for t in self.dicho:
+            log(t)
+        self.dicho = []
+        if self.fallo is not None:
+            raise self.fallo
+        return self.da
+
+
+def a_la_vez():
+    """(mejora 2587) ¿Los clips de fotos se hacen mientras el armado sigue? No en el modo liviano (pocos núcleos)."""
+    try:
+        import mejoras
+        import rendimiento
+        return mejoras.activa(2587) and not rendimiento.liviano()
+    except Exception:
+        return False
+
+
+def hacer(clave, rutas_fotos, fps=24, n=None, log=print, marcas=None, cola=0, texto=None, focos=None):
     """La intro `clave` con las fotos del evento, lista para la línea: {"video", "sfx" (o None), "destello",
     "cuadros", "clave"}. Lo hecho se guarda en DATOS/intros_fotos (misma intro + mismas fotos = no se rehace).
     marcas: los 9 bordes (en cuadros del clip, de 0 a n) de las 8 fotos en la línea: cada foto entra en el suyo.
@@ -1994,14 +2230,14 @@ def hacer(clave, rutas_fotos, fps=24, n=None, log=print, marcas=None, cola=0, te
         n = marcas[-1]
     n = int(n or round(natural * fps / 24.0))
     sal, ani = _nudos(clave, n, marcas)
-    base = os.path.join(carpeta(), "INTRO %s %s" % (clave.upper(), _huella(clave, rutas_fotos, fps, n, marcas, cola, texto)))
+    base = os.path.join(carpeta(), "INTRO %s %s" % (clave.upper(), _huella(clave, rutas_fotos, fps, n, marcas, cola, texto, focos)))
     video, sfx, destello = base + ".mp4", base + ".wav", os.path.join(carpeta(), "DESTELLO ENTRADA %d.mp4" % fps)
     _limpiar_restos(carpeta())
     if not _sirve(video, 64 * 1024):
         import time
         _hay_espacio(carpeta(), n + int(cola))
         t0 = time.time()
-        render_video(clave, rutas_fotos, video, fps, n, marcas=marcas, cola=cola, texto=texto)
+        render_video(clave, rutas_fotos, video, fps, n, marcas=marcas, cola=cola, texto=texto, focos=focos)
         log("Intro «%s»: clip de %d cuadros hecho con las fotos del evento en %.0f s%s." % (
             nombre(clave), n, time.time() - t0, (", con «%s» de apertura" % texto[0]) if texto else ""))
     else:
@@ -2013,11 +2249,14 @@ def hacer(clave, rutas_fotos, fps=24, n=None, log=print, marcas=None, cola=0, te
                 log("Intro «%s»: sin la biblioteca de sonidos; suena la rampa de siempre." % nombre(clave))
         except Exception as ex:
             log("Intro «%s»: no se pudo mezclar su sonido (%s); suena la rampa de siempre." % (nombre(clave), ex))
-    if not _sirve(destello, 1024):
-        try:
-            render_destello(destello, fps)
-        except Exception as ex:
-            log("Intro: no se pudo hacer el destello de entrada (%s)." % ex)
+    # (23-dic; COMPROBADO: la intro y el cierre se hacen a la vez, 2587, y la primera vez los dos escribían el mismo archivo
+    # de paso del destello: WinError 32 y el video sin su destello, o uno a medias que se quedaba guardado) de uno en uno
+    with _HACE_DESTELLO:
+        if not _sirve(destello, 1024):
+            try:
+                render_destello(destello, fps)
+            except Exception as ex:
+                log("Intro: no se pudo hacer el destello de entrada (%s)." % ex)
     return {"clave": clave, "video": video, "sfx": sfx if os.path.isfile(sfx) else None,
             "destello": destello if os.path.isfile(destello) else None, "cuadros": n}
 

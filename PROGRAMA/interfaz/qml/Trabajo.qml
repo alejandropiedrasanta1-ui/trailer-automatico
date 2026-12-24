@@ -39,6 +39,59 @@ Item {
     property var fotosNombres: []     // el archivo de cada miniatura
     property var notasMuro: ({})      // (7-dic) {archivo: nitidez 0-100} de lo ya analizado: la ola enseña la de cada tesela
     property var eventos: ({})        // lo REAL del armado (barra_qml.poner_eventos)
+    // ---- (22-dic, la persona: «mejorar las animaciones de los análisis y armando y de ia y oído y de todos los pasos que
+    // sean animaciones más impactantes y con datos reales») LAS ESCENAS NUEVAS: una por paso y cada una en su archivo,
+    // Analisis*.qml (Analizar, IA y oído) y Armado*.qml (Armar, Revisar, Renderizar, Masterizar y el final). Leen lo suyo de
+    // datosAnalisis / datosArmado (datos_analisis.py, datos_armado.py → barra_qml.Buzon). Cada una dice `ocupa` (tiene
+    // datos: tapa la escena de siempre) y `luz` (la foto que ilumina el fondo y sale en la tarjeta del video). Si no existe,
+    // falla, está apagada o no tiene datos, se ve la de siempre
+    property var datosAnalisis: ({})
+    property var datosArmado: ({})
+    property var datosAnalisisParte: null      // solo las claves que cambian (Buzon, parte=True)
+    property var datosArmadoParte: null
+    // un objeto NUEVO con lo de antes y lo que cambió: con el mismo, QML no avisa a nadie
+    function _mezclar(base, parte) {
+        var d = {}, c
+        for (c in base) d[c] = base[c]
+        for (c in parte) d[c] = parte[c]
+        return d
+    }
+    // (la parte se suelta al usarla: así una igual que llegue después también avisa)
+    onDatosAnalisisParteChanged: if (datosAnalisisParte) { var a = datosAnalisisParte; datosAnalisisParte = null; datosAnalisis = _mezclar(datosAnalisis, a) }
+    onDatosArmadoParteChanged: if (datosArmadoParte) { var b = datosArmadoParte; datosArmadoParte = null; datosArmado = _juntar(datosArmado, b) }
+    // (22-dic, MEDIDO) lo de datos_armado llega como texto y se convierte UNA vez: lo que no cambió sigue siendo EL MISMO
+    // objeto (el dict de Python se envuelve otra vez en cada lectura: todo parecía nuevo y la línea entera se rehacía, 20-25 ms
+    // por entrega). «fotos/<línea>» cambia solo esa línea; «_nuevo» es otro trabajo: lo de antes se suelta
+    function _juntar(base, parte) {
+        var d = {}, c, k, v, i
+        if (parte._nuevo === undefined) for (c in base) d[c] = base[c]
+        for (c in parte) {
+            v = parte[c]
+            if (typeof v === "string") v = JSON.parse(v)
+            i = c.indexOf("/")
+            if (i < 0) { d[c] = v; continue }
+            var de = c.slice(0, i), m = {}
+            for (k in d[de]) m[k] = d[de][k]
+            m[c.slice(i + 1)] = v
+            d[de] = m
+        }
+        return d
+    }
+    // (23-dic, mejora 2825; VISTO en la boda 62) el juez mira ANTES de armar, con el paso todavía en «IA y oído»: su escena va
+    // en la de Armar, y durante 68 minutos la página repetía lo del análisis
+    readonly property bool juezAntes: p2620 && escena === "ia" && !!datosArmado && datosArmado.adelanto === true
+    readonly property bool p2620: typeof pulido !== "undefined" && !!pulido.m2620   // las escenas de Armar al final
+    // la que tapa a la de siempre (o null): mientras tapa, lo de debajo no se anima (un Behavior escondido también pide
+    // cuadros) y el muro solo se llena
+    readonly property var nueva: escAnalisis.cubre ? escAnalisis.item : escArmar.cubre ? escArmar.item : escRevisar.cubre ? escRevisar.item
+                                 : escRender.cubre ? escRender.item : escMaster.cubre ? escMaster.item : escFinal.cubre ? escFinal.item : null
+    readonly property bool tapado: nueva !== null || relevo.running
+    property bool _cubria: false
+    onNuevaChanged: { var c = nueva !== null; if (c) relevo.stop(); else if (_cubria && final === "") relevo.restart(); _cubria = c }
+    Timer { id: relevo; interval: 700 }       // de una escena nueva a la siguiente: la de siempre no asoma en medio
+    readonly property string luzNueva: nueva && nueva.luz ? String(nueva.luz) : ""
+    // (23-dic) cancelado o detenido, el muro se queda quieto detrás del mensaje (empezaba a pasar las tomas que quedaban en fila)
+    onTapadoChanged: if (tapado) _soltarTurno(); else if (_hay && final === "") _despierta()
     property string evento: ""        // (5-dic) «ANA» o «MIS XV» (rutas.titulo_videos): arriba, como en el ejemplo
     property var _urlDe: ({})
     onFotosChanged: {                 // Python pone primero los nombres y después las fotos: aquí ya casan
@@ -62,6 +115,8 @@ Item {
     readonly property bool p2342: typeof pulido !== "undefined" && !!pulido.m2342   // (17-dic) velo de la ficha, tarjeta con aire
     readonly property bool p2343: typeof pulido !== "undefined" && !!pulido.m2343   // (17-dic) «Tu día» y la cámara lenta
     readonly property bool p2344: typeof pulido !== "undefined" && !!pulido.m2344   // (17-dic) «La música» sobre los capítulos
+    readonly property bool p2821: typeof pulido !== "undefined" && !!pulido.m2821   // (23-dic) la barra de abajo, a escala del tiempo
+    readonly property bool p2885: typeof pulido !== "undefined" && !!pulido.m2885   // (23-dic) los avisos, enteros y sin tapar nada
     readonly property bool p2345: typeof pulido !== "undefined" && !!pulido.m2345   // (17-dic) la revisión: el video una vez
     onRepetirNChanged: if (repetirN > 0 && typeof pulido !== "undefined" && !!pulido.m1139 && (final === "ok" || final === "aviso")) repetirFinal()
     signal abrirArchivo(string ruta)  // la hoja REVISAR: la abre Python con el visor de fotos
@@ -164,7 +219,8 @@ Item {
     readonly property var nombreMotivo: ({ "P": "al piso o sin gente", "L": "ladeada", "O": "oscura", "Q": "luces reventadas",
                                            "M": "movida", "S": "grabada sin querer", "D": "desenfocada", "A": "acomodando la cámara",
                                            "E": "ojos cerrados", "F": "cara fuera de foco", "R": "repetida", "C": "muy corta",
-                                           "G": "gente sin cabeza", "N": "no se ve ninguna cara" })
+                                           "G": "de espaldas o sin cabeza", "N": "no se ve ninguna cara",
+                                           "T": "algo delante", "J": "no le gustó al juez", "I": "mala de principio a fin" })
     // «b12.M4.b30» -> [{c: letra, a: dónde empieza (0-1), n: cuánto ocupa (0-1), s: segundos}]
     function tramosDe(mapa, dur) {      // dur: lo que dura la toma (una larga va en casillas de más de medio segundo)
         var out = [], total = 0, p = (mapa || "").split("."), i
@@ -186,6 +242,9 @@ Item {
         if (/sin querer/.test(t)) return "S"
         if (/sin cabeza/.test(t)) return "G"
         if (/ninguna cara|sin cara/.test(t)) return "N"
+        if (/algo delante/.test(t)) return "T"                // (23-dic) los del armado: sin su letra, la fila
+        if (/el juez/.test(t)) return "J"                     // de su motivo salía sin nombre (la «I», en 35 de 78 tomas fuera)
+        if (/principio a fin/.test(t)) return "I"
         if (/piso|techo|sin gente/.test(t)) return "P"
         if (/ladeada|de cabeza|torcida/.test(t)) return "L"
         if (/reventad|quemad/.test(t)) return "Q"
@@ -308,7 +367,8 @@ Item {
     // renderiza usa la tarjeta al máximo: nada se mueve sin parar (el polvo y el arco quietos, el REC parpadea a saltos
     // como una cámara); solo lo que cuenta el avance real (el %, el cruce de tomas) pide cuadros
     readonly property bool rindiendo: escena === "render" && final === ""
-    readonly property bool oyendo: vivo && fase === "muro" && (escena === "ia" || ((mModo === "ia" || mModo === "caras") && (turno !== "muro" || _hay)))
+    readonly property real nitidoL: lienzo.nitido      // (22-dic) a qué tamaño pintar una capa de las escenas Armado*.qml
+    readonly property bool oyendo: vivo && !tapado && fase === "muro" && (escena === "ia" || ((mModo === "ia" || mModo === "caras") && (turno !== "muro" || _hay)))
     property real eqT: 0
     NumberAnimation on eqT { from: 0; to: 600; duration: 600000; loops: Animation.Infinite; running: raiz.oyendo }
     readonly property real golpeMuro: oyendo ? Math.exp(-(eqT % 0.577) * 7) * (1 - microVis) : 0
@@ -317,7 +377,7 @@ Item {
     property int _ocioso: 0           // latidos sin nada nuevo con la ficha a la vista (se deja leer antes de la ola)
     property int olaSerie: 0          // sube cada vez que la ola cruza: las teselas revelan lo nuevo
     // (9-dic, propuesta 89) la toma que se arma o renderiza AHORA (la miniatura de su tarjeta cruza a ella)
-    readonly property string tomaAhora: fase === "caps" ? fotoDe(capas.pqNombre) : fase === "cuadro" ? marco.srcB : ""
+    readonly property string tomaAhora: luzNueva !== "" ? luzNueva : fase === "caps" ? fotoDe(capas.pqNombre) : fase === "cuadro" ? marco.srcB : ""
     property string sigue: ""         // Python (propuesta 90): el evento que sigue en la cola, o ""
     // (propuesta 99) al entrar con pasos ya hechos (un armado que continúa) se marcan en cascada rápida
     property bool pasosVistos: true
@@ -348,7 +408,15 @@ Item {
         _colaA = c.length > 12 ? c.slice(c.length - 12) : c
         _despierta()
     }
-    function _despierta() { if (!latido.running && turno !== "ola" && fase === "muro") { _tic(); latido.restart() } }
+    function _despierta() {
+        if (tapado) {                            // (22-dic) lo enseña la escena nueva: aquí solo se llena el muro
+            var q = _cola
+            _cola = []; if (_colaA.length) _colaA = []
+            for (var i = 0; i < q.length; i++) _alMuro(q[i])
+            return
+        }
+        if (!latido.running && turno !== "ola" && fase === "muro") { _tic(); latido.restart() }
+    }
     Timer { id: latido; repeat: true; interval: 780; onTriggered: raiz._tic() }
     // (5-dic) un veredicto con algo que contar (un pedazo fuera, una descartada) se queda lo que dura su animación;
     // la toma limpia pasa rápido
@@ -426,15 +494,27 @@ Item {
     function _soltarTurno() { latido.stop(); olaA.stop(); ola.f = 1; turno = "muro"; microVis = 0; _enTurno = 0; _ocioso = 0 }
     onEventosChanged: {
         var ev = eventos || {}, i
+        if (ev.analiza) _vistosN = Math.max(_vistosN, ev.analiza.total); else if (!ev.feed) _vistosN = 0
         // «lo que hace ahora»
         var f = ev.feed || []
         if (!f.length) { if (mFeed.count) mFeed.clear(); _ultimoFeed = 0 }
         else {
-            var nuevos = f.filter(function (x) { return x.id > raiz._ultimoFeed })
-            for (i = nuevos.length - 1; i >= 0; i--)
-                mFeed.insert(0, { "fid": nuevos[i].id, "icono": nuevos[i].icono, "texto": nuevos[i].texto, "hora": nuevos[i].hora })
-            if (nuevos.length) _ultimoFeed = nuevos[0].id
-            while (mFeed.count > 7) mFeed.remove(mFeed.count - 1)
+            var estan = {}, tope = _ultimoFeed, k, lugar
+            for (i = 0; i < mFeed.count; i++) estan[mFeed.get(i).fid] = true
+            for (i = f.length - 1; i >= 0; i--) {
+                if (f[i].id <= _ultimoFeed) continue
+                for (k = 0, lugar = 0; k < i; k++) if (estan[f[k].id]) lugar++
+                mFeed.insert(lugar, { "fid": f[i].id, "icono": f[i].icono, "texto": f[i].texto, "hora": f[i].hora })
+                estan[f[i].id] = true
+                tope = Math.max(tope, f[i].id)
+            }
+            _ultimoFeed = tope
+            estan = {}
+            for (i = 0; i < f.length; i++) estan[f[i].id] = true
+            for (k = mFeed.count - 1; k >= 0; k--) if (k > 6 || !estan[mFeed.get(k).fid]) mFeed.remove(k)      // (lo que ya acabó)
+            // (23-dic, mejora 2850) lo que avanza («El juez repasó 45 cuadros») cambia en su renglón, sin entrar otra vez
+            for (i = 0; i < f.length; i++) for (k = 0; k < mFeed.count; k++)
+                if (mFeed.get(k).fid === f[i].id && mFeed.get(k).texto !== f[i].texto) { mFeed.setProperty(k, "texto", f[i].texto); mFeed.setProperty(k, "icono", f[i].icono) }
         }
         // cada archivo que el análisis acaba de medir (con su ficha): a su tesela
         var vs = ev.vistos || []
@@ -526,16 +606,19 @@ Item {
         }
     }
     onPasosChanged: _sync(mPasos, pasos, { "clave": "", "nombre": "", "estado": "pendiente", "detalle": "",
-                                           "tiempo": "", "pct": -1.0, "desde": 0.0, "resta": -1.0 })
+                                           "tiempo": "", "pct": -1.0, "desde": 0.0, "resta": -1.0,
+                                           "est": -1.0, "ancho": 0.0, "tramos": "" })
     onVersionesChanged: _sync(mVers, versiones, { "etq": "", "estado": "cola", "texto": "", "pct": 0.0, "detalle": "",
-                                                  "hora": "", "ruta": false, "nombre": "" })
+                                                  "hora": "", "ruta": false, "nombre": "", "corto": "" })
 
     // el paso que corre y su detalle («37 de 90», «62 %»)
     readonly property var pasoActivo: {
         for (var i = 0; i < pasos.length; i++) if (pasos[i].estado === "activo") return pasos[i]
         return null
     }
-    readonly property string escena: final !== "" ? "final" : (pasoActivo ? pasoActivo.clave : "analizar")
+    // (23-dic, mejora 2820) «Analizar» lleva dentro la IA y el oído: la escena sigue a lo que hace (fase), no al paso
+    readonly property string escena: final !== "" ? "final" : (pasoActivo ? pasoActivo.fase || pasoActivo.clave : "analizar")
+    property string _pasoDicho: ""
     readonly property string detalleActivo: pasoActivo ? (pasoActivo.detalle || "") : ""
     readonly property var versionRender: {
         for (var i = 0; i < versiones.length; i++) if (versiones[i].estado === "render") return versiones[i]
@@ -561,7 +644,7 @@ Item {
     }
     // cuánto le falta al paso que corre: lo calcula progreso.py con lo mismo que el total
     readonly property string faltaPaso: {
-        if (final !== "" || !pasoActivo) return ""
+        if (final !== "" || !pasoActivo || p2821) return ""  // (23-dic) lo de cada paso va en su barra, abajo
         if (pasoActivo.resta === -2) return ""               // pasado lo estimado no se dice nada
         if (!(pasoActivo.resta >= 0)) return ""
         var resta = pasoActivo.resta / 60
@@ -572,6 +655,7 @@ Item {
                                           : (pasoActivo ? (pasoActivo.nombre || "") : "Preparando")
     function nombreVersion(etq) {
         etq = etq || ""
+        for (var i = 0; i < versiones.length; i++) if (versiones[i].etq === etq && versiones[i].corto) return versiones[i].corto      // (23-dic, 2854)
         if (/\dmin$/.test(etq)) return etq.replace("min", " min").replace("VERTICAL", "Vertical")
         etq = etq.replace(/ HORIZONTAL$/, "")
         return etq.charAt(0) + etq.slice(1).toLowerCase()
@@ -613,7 +697,7 @@ Item {
         mModo = ""; mNombre = ""; mFicha = ""; mTexto = ""; mVeredicto = ""; mMapa = ""; mCara = ""; mGemela = ""; mValor = -1; mFin = null; mId++
         marco.srcA = ""; marco.srcB = ""
         capId = -1; caps = []; capVersion = ""; capK = -1; capF = 0; capPuestos = false; capRitmo = null; _tomasDe = ({}); _etqCuadro = ""
-        _verVista = ""; _logro = ""; _escenaVista = escena
+        _verVista = ""; _logro = ""; _escenaVista = escena; _pasoDicho = pasoActivo ? pasoActivo.clave : ""
         pasosVistos = false; recienEntra = true; vePasos.restart(); finEntra.restart()
         fase = faseCalc
         _llenarMuro()
@@ -651,12 +735,21 @@ Item {
     property string _escenaVista: ""
     property string _logro: ""
     function logroDe(esc) {
-        var e = eventos || {}
-        if (esc === "analizar" && e.analiza && e.analiza.total > 0) return e.analiza.total + (e.analiza.total === 1 ? " archivo visto" : " archivos vistos")
-        if (esc === "ia" && e.ia && e.ia.total > 0) return e.ia.total + (e.ia.total === 1 ? " toma mirada por la IA" : " tomas miradas por la IA")
-        if (esc === "armar" && capas.planosTodos > 0) return capas.planosTodos + " planos puestos"
+        // (23-dic; VISTO en la boda 62: «17 tomas miradas por la IA», que eran las capturas de la intro, y «7 planos puestos»,
+        // los del último de sus siete videos)
+        if ((esc === "analizar" || esc === "ia") && _vistosN > 0) return _vistosN + (_vistosN === 1 ? " archivo visto" : " archivos vistos")
+        if (esc === "armar") {
+            var L = datosArmado && datosArmado.lineas ? datosArmado.lineas : {}, n = 0, v = 0
+            for (var c in L) if (L[c] && L[c].clips) { n += L[c].clips.length; v++ }
+            if (v > 1) return n + " planos en " + v + " videos"
+            if (n > 0 || capas.planosTodos > 0) return (n || capas.planosTodos) + " planos puestos"
+        }
         return ""
     }
+    property int _vistosN: 0
+    // ¿la escena de Armar va por ESE video? Mientras se hace el plan de uno, en ella sigue el de antes, ya armado (VISTO: la
+    // tarjeta del vertical con las tomas del de 30 min)
+    function esDe(etq) { var a = datosArmado && datosArmado.fase === "linea" ? String(datosArmado.actual || "") : ""; return a === "" || escena !== "armar" || a === etq }
     // (9-dic, propuesta 51) al empezar OTRO video la escena hace un rebobinado corto
     property real rebo: 1
     property string _verVista: ""
@@ -678,9 +771,12 @@ Item {
     onEscenaChanged: {
         _logro = logroDe(_escenaVista); _escenaVista = escena
         if (turno === "micro" && !(mModo === "juicio" && escena === "armar")) _olear()
+        var otro = final !== "" ? "final" : pasoActivo ? pasoActivo.clave : ""      // de los videos a la IA es el MISMO paso
+        if (otro === _pasoDicho) return
+        _pasoDicho = otro
         if (entradaMs > 0 && Date.now() - entradaMs > 900) Qt.callLater(golpe)
     }
-    onVecesListoChanged: if (vivo && recienListo !== "" && final === "") titular.decir("LISTO", nombreVersion(recienListo))
+    onVecesListoChanged: if (vivo && recienListo !== "" && final === "") titular.decir(escena === "render" ? "YA SALIÓ" : "LISTO", nombreVersion(recienListo))
 
     // ================================================================== ARRIBA: el paso, el % de todo y «Cancelar»
     Item {
@@ -708,12 +804,15 @@ Item {
             x: raiz.u(60); y: raiz.u(104)
             width: raiz.ancha ? parent.width - raiz.u(76) : parent.width / 2 - raiz.u(300)
             texto: raiz.final === "error" ? "" : raiz.final !== "" ? raiz.finalTexto : raiz.ahora
-            tinta: raiz.claro; tam: raiz.u(19); viaje: raiz.u(6); dura: 360
+            tinta: raiz.claro; tam: raiz.u(19); viaje: raiz.u(6); dura: 360; deGolpe: raiz.rindiendo
+            ajusta: true; minimo: raiz.u(13)     // (23-dic) la frase larga se encoge: con «…» se perdía la cuenta
         }
 
         // ---- el % de todo, al centro
         property real visto: raiz.progreso
-        Behavior on visto { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+        // (22-dic, regla 23) mientras DaVinci renderiza el % cambia cada segundo: la barra, la frase y las cifras SALTAN
+        // (animadas pedían 40 c/s y 17 % de procesador todo el render; una pintada por aviso basta)
+        Behavior on visto { enabled: !raiz.rindiendo; NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
         Odo {        // (9-dic, propuesta 7) cada cifra sube en su columna
             x: raiz.ancha ? raiz.u(56) : Math.round((parent.width - width) / 2); y: raiz.u(raiz.ancha ? 150 : 14)
             texto: Math.round((raiz.final === "ok" || raiz.final === "aviso" ? 1 : cabeza.visto) * 100) + "%"
@@ -737,7 +836,7 @@ Item {
             property string _horaAntes: ""
             function _min(h) { var p = h.split(":"); return parseInt(p[0]) * 60 + parseInt(p[1]) }
             onHoraChanged: {
-                if (raiz.vivo && hora !== "" && _horaAntes !== "") {
+                if (raiz.vivo && !raiz.rindiendo && hora !== "" && _horaAntes !== "") {
                     var d = _min(hora) - _min(_horaAntes)
                     if (d < -720) d += 1440; else if (d > 720) d -= 1440
                     if (d !== 0) { tinteHora = d < 0 ? raiz.oro : "#E8935A"; vuelveHora.restart() }
@@ -747,14 +846,15 @@ Item {
             SequentialAnimation { id: vuelveHora
                 PauseAnimation { duration: 260 }
                 ColorAnimation { target: lineaEta; property: "tinteHora"; to: raiz.blanco; duration: 600 } }
-            onFaltaChanged: if (raiz.vivo && falta !== "") lateFalta.restart()
+            onFaltaChanged: if (raiz.vivo && !raiz.rindiendo && falta !== "") lateFalta.restart()
             property real late: 0
             SequentialAnimation { id: lateFalta
                 NumberAnimation { target: lineaEta; property: "late"; to: 1; duration: 110; easing.type: Easing.OutCubic }
                 NumberAnimation { target: lineaEta; property: "late"; to: 0; duration: 420; easing.type: Easing.OutCubic } }
             Text { id: etaUna; visible: !lineaEta.piezas
                 width: Math.min(implicitWidth, raiz.u(raiz.ancha ? 372 : 560)); elide: Text.ElideRight
-                text: raiz.final === "ok" || raiz.final === "aviso" ? "Terminado" : raiz.final === "error" ? ""
+                // (23-dic: la hora y lo que tardó ya venían de Python y no se enseñaban: tres veces «terminado» en la misma esquina)
+                text: raiz.final === "ok" || raiz.final === "aviso" ? (/^Terminado a las/.test(raiz.eta) ? raiz.eta : "Terminado") : raiz.final === "error" ? ""
                       : raiz.eta + (raiz.eta && raiz.faltaPaso ? "  ·  " : "") + raiz.faltaPaso
                 textFormat: Text.RichText
                 color: raiz.claro; font.family: raiz.familia; font.pixelSize: raiz.u(16) }
@@ -763,7 +863,8 @@ Item {
             Odo { id: etaH; visible: lineaEta.piezas; x: etaA.implicitWidth; y: Math.round((etaA.implicitHeight - height) / 2)
                 texto: lineaEta.hora; tinta: lineaEta.tinteHora; tam: raiz.u(16); peso: Font.Bold; dura: 420 }
             Text { id: etaB; visible: lineaEta.piezas; x: etaA.implicitWidth + etaH.width
-                text: "  ·  <font color='" + raiz.tenue + "'>" + lineaEta.falta + "</font>" + (raiz.faltaPaso ? "  ·  " + raiz.faltaPaso : "")
+                // (23-dic) los espacios del principio se los come el texto con formato: salía «11:48· falta 1 h»
+                text: "&nbsp;&nbsp;·&nbsp;&nbsp;<font color='" + raiz.tenue + "'>" + lineaEta.falta + "</font>" + (raiz.faltaPaso ? "  ·  " + raiz.faltaPaso : "")
                 textFormat: Text.StyledText
                 scale: 1 + 0.035 * lineaEta.late; transformOrigin: Item.Left
                 color: raiz.claro; font.family: raiz.familia; font.pixelSize: raiz.u(16) }
@@ -856,13 +957,19 @@ Item {
         Item {
             id: ambi
             x: -raiz.u(30); y: -raiz.u(16); width: escenario.width + raiz.u(60); height: escenario.height + raiz.u(32)
-            readonly property string url: raiz.fase === "muro" ? (raiz.mNombre !== "" ? raiz.fotoDe(raiz.mNombre) : (raiz.fotos.length ? raiz.fotos[0] : ""))
+            readonly property string url: raiz.luzNueva !== "" ? raiz.luzNueva : raiz.fase === "muro" ? (raiz.mNombre !== "" ? raiz.fotoDe(raiz.mNombre) : (raiz.fotos.length ? raiz.fotos[0] : ""))
                 : raiz.fase === "caps" ? (raiz.caps.length ? raiz.fotoDe(raiz.caps[Math.max(0, Math.min(raiz.caps.length - 1, raiz.capK))].portada || "") : "")
                 : marco.srcB
             property bool lado: false
+            property string puesta: ""
+            // (22-dic, regla 23) mientras DaVinci renderiza la toma cambia cada segundo: la luz se queda como estaba (cada
+            // cruce de 700 ms eran 42 cuadros con dos capas desenfocadas) y vuelve a seguirla al salir de ese paso
+            readonly property bool fija: raiz.rindiendo && puesta !== ""
+            onFijaChanged: if (!fija) ambi.poner()
             onUrlChanged: ambi.poner()
             function poner() {                      // (5-dic) con su nombre: suelto daba «not an lvalue» al abrir
-                if (ambi.url === "") return
+                if (ambi.url === "" || ambi.fija || ambi.url === ambi.puesta) return
+                ambi.puesta = ambi.url
                 if (ambi.lado) ambiA.source = ambi.url; else ambiB.source = ambi.url
                 ambi.lado = !ambi.lado
             }
@@ -949,9 +1056,12 @@ Item {
                     Item {
                         id: capaMuro
                         anchors.fill: parent
+                        readonly property bool vivo: raiz.vivo && !raiz.tapado      // (22-dic) debajo de una escena nueva, quieto
                         property real vis: raiz.fase === "muro" ? 1 : 0
                         Behavior on vis { NumberAnimation { duration: 680 } }       // (propuesta 43) lo que tarda el mazo
-                        visible: vis > 0
+                        opacity: raiz.tapado ? 0 : 1
+                        Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+                        visible: vis > 0 && opacity > 0.01
 
                         // ---- el muro: 8 x 4 teselas con las tomas reales (entra girando en 3D)
                         Item {
@@ -960,7 +1070,7 @@ Item {
                             opacity: 1 - 0.82 * raiz.microVis        // (7-dic) tenue detrás de la ficha, como en el ejemplo
                             readonly property int casillas: Math.min(32, mMuro.count + (raiz.eventos.analiza && raiz.eventos.analiza.total > mMuro.count ? 1 : 0))
                             property real y0: 137 + (4 - Math.max(1, Math.ceil(casillas / 8))) * 48
-                            Behavior on y0 { enabled: raiz.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
+                            Behavior on y0 { enabled: capaMuro.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
                             property real e3: 1
                             NumberAnimation { id: entra3d; target: muro; property: "e3"; from: 0; to: 1; duration: 1500; easing.type: Easing.InOutCubic }
                             transform: [
@@ -974,7 +1084,7 @@ Item {
                                 readonly property int sitio: Math.min(mMuro.count, 31)
                                 x: 17 + (sitio % 8) * 140; y: muro.y0 + Math.floor(sitio / 8) * 96; width: 132; height: 88; radius: 6.5
                                 // (9-dic, propuesta 14) la toma nueva nace donde estaba «+N» y la casilla se corre
-                                Behavior on x { enabled: raiz.vivo; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                                Behavior on x { enabled: capaMuro.vivo; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
                                 color: "#121618"; border.color: "#2A3034"
                                 opacity: raiz.fase === "muro" ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 300 } }
@@ -1062,17 +1172,17 @@ Item {
                                     function revelar() {
                                         nitV = nit; juicioV = juicio; iaV = ia; marcaVista = marca; motivoV = model.motivo
                                         tiraV = juicio === "sirve" && raiz._conMalo(model.tira) ? raiz.tramosDe(model.tira) : []
-                                        if (tiraV.length && raiz.vivo) llenaTira.restart()
+                                        if (tiraV.length && capaMuro.vivo) llenaTira.restart()
                                     }
                                     // (9-dic, propuestas 16-22 y 26)
                                     property real tiraF: 1            // 17: la tira se llena de izquierda a derecha
                                     NumberAnimation { id: llenaTira; target: tes; property: "tiraF"; from: 0; to: 1; duration: 420; easing.type: Easing.OutCubic }
                                     property real selloIA: 1          // 16: la marca «IA» cae como sello en el momento
-                                    onIaChanged: if (ia && !iaV && raiz.vivo && nombre !== "") { iaV = true; caeSello.restart() }
+                                    onIaChanged: if (ia && !iaV && capaMuro.vivo && nombre !== "") { iaV = true; caeSello.restart() }
                                     NumberAnimation { id: caeSello; target: tes; property: "selloIA"; from: 1.5; to: 1; duration: 160; easing.type: Easing.OutCubic }
                                     readonly property bool prota: model.prota      // 22: sale la festejada
                                     property real puntoP: 1
-                                    onProtaChanged: if (prota && raiz.vivo) saleP.restart()
+                                    onProtaChanged: if (prota && capaMuro.vivo) saleP.restart()
                                     NumberAnimation { id: saleP; target: tes; property: "puntoP"; from: 0; to: 1; duration: 320; easing.type: Easing.OutBack; easing.overshoot: 2.4 }
                                     readonly property string mom: raiz.momentoDe(nombre)       // 20: su momento del día
                                     readonly property bool mirada: nombre !== "" && nombre === raiz.iaNombre     // 19
@@ -1082,7 +1192,7 @@ Item {
                                     onGyChanged: _avisaMarco()
                                     readonly property bool encima: raiz.sobreTesela === i       // 26: bajo el ratón
                                     property real alza: encima ? 1 : 0
-                                    Behavior on alza { enabled: raiz.vivo; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                    Behavior on alza { enabled: capaMuro.vivo; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                                     onEncimaChanged: if (encima) { pista.px = gx; pista.py = gy; pista.t1 = nombre || ""; pista.t2 = model.dice || ""
                                                                    pista.t3 = motivoV !== "" ? "fuera: " + motivoV : nitV >= 0 ? "nitidez " + nitV + " %" : "" }
                                     property real giro: 0
@@ -1100,14 +1210,14 @@ Item {
                                         revela.stop(); caida.stop(); cae = 0
                                         nitV = -1; juicioV = ""; iaV = false; marcaVista = 0; motivoV = ""; tiraV = []
                                         url = raiz.fotoDe(nombre)
-                                        if (nombre !== "" && raiz.vivo) vuelta.restart()
+                                        if (nombre !== "" && capaMuro.vivo) vuelta.restart()
                                     }
                                     NumberAnimation { id: vuelta; target: tes; property: "giro"; from: 90; to: 0; duration: 380; easing.type: Easing.OutBack }
                                     Connections {
                                         target: raiz
                                         function onOlaSerieChanged() {
                                             if (tes.marca === tes.marcaVista || tes.nombre === "") return
-                                            if (!raiz.vivo) { tes.revelar(); if (tes.juicioV === "fuera") raiz._vaciar(tes.i); return }
+                                            if (!capaMuro.vivo) { tes.revelar(); if (tes.juicioV === "fuera") raiz._vaciar(tes.i); return }
                                             // en cascada, de la esquina de arriba a la de abajo (toda en ~0,4 s)
                                             esperaOla.duration = Math.round(34 * ((tes.i % 8) + Math.floor(tes.i / 8) * 1.5))
                                             revela.restart()
@@ -1171,13 +1281,13 @@ Item {
                                     Rectangle { anchors.fill: parent; radius: 6.5; color: "transparent"
                                         border.width: 2.5
                                         border.color: tes.juicioV === "fuera" ? raiz.rojo : tes.actual ? "#FFFFFF" : tes.juicioV === "sirve" ? "#A98743" : "#262C30"
-                                        Behavior on border.color { enabled: raiz.vivo; ColorAnimation { duration: 200 } } }
+                                        Behavior on border.color { enabled: capaMuro.vivo; ColorAnimation { duration: 200 } } }
                                     // (9-dic, propuesta 20) el filete de su momento del día (maquillaje, iglesia, fiesta)
                                     Rectangle {
                                         readonly property var tono: raiz.coloresMomento[tes.mom]
                                         x: 2; y: 2; width: 4; height: parent.height - 4; color: tono || "transparent"
                                         opacity: tono ? 1 - tes.alMazo : 0; visible: opacity > 0.01
-                                        Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 420 } }
+                                        Behavior on opacity { enabled: capaMuro.vivo; NumberAnimation { duration: 420 } }
                                     }
                                     // (9-dic, propuesta 22) sale la festejada: su punto oro
                                     Rectangle {
@@ -1246,12 +1356,12 @@ Item {
                                 property bool hay: false
                                 readonly property bool ve: hay && raiz.iaNombre !== "" && raiz.escena === "ia" && raiz.fase === "muro"
                                 onVeChanged: if (!ve && raiz.iaNombre === "") hay = false
-                                Behavior on px { enabled: raiz.vivo && marcoIA.opacity > 0.05; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
-                                Behavior on py { enabled: raiz.vivo && marcoIA.opacity > 0.05; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                                Behavior on px { enabled: capaMuro.vivo && marcoIA.opacity > 0.05; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                                Behavior on py { enabled: capaMuro.vivo && marcoIA.opacity > 0.05; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
                                 x: px - 4; y: py - 4; width: 140; height: 96; radius: 10; z: 30
                                 color: "transparent"; border.width: 2.5; border.color: raiz.oro
                                 opacity: ve ? 0.6 + 0.4 * raiz.golpeMuro : 0
-                                Behavior on opacity { enabled: raiz.vivo && !raiz.oyendo; NumberAnimation { duration: 220 } }
+                                Behavior on opacity { enabled: capaMuro.vivo && !raiz.oyendo; NumberAnimation { duration: 220 } }
                                 visible: opacity > 0.01
                             }
                             // (9-dic, propuesta 26) con el ratón encima: el archivo, lo que vio la IA y su medida
@@ -1269,7 +1379,7 @@ Item {
                                 y: py > muro.y0 + 40 ? py - height - 8 : py + 96
                                 z: 60; radius: 9; color: "#F21A1E21"; border.width: 1; border.color: "#33FFFFFF"
                                 opacity: ve ? 1 : 0
-                                Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Behavior on opacity { enabled: capaMuro.vivo; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                                 visible: opacity > 0.01
                                 transform: Translate { y: 5 * (1 - pista.opacity) }
                                 Text { id: pistaA; x: 12; y: 8; width: Math.min(implicitWidth, 306); elide: Text.ElideMiddle; text: pista.t1
@@ -1310,7 +1420,7 @@ Item {
                             property real e: 0
                             onClaveChanged: {
                                 if (clave === "") { creceD.stop(); e = 0 }
-                                else if (raiz.vivo && !raiz.quieto_) creceD.restart()
+                                else if (capaMuro.vivo && !raiz.quieto_) creceD.restart()
                                 else e = 1
                             }
                             NumberAnimation { id: creceD; target: dia; property: "e"; from: 0; to: 1; duration: 1600 }
@@ -1323,7 +1433,7 @@ Item {
                                 Item {
                                     readonly property var it: dia.lista[index]
                                     readonly property real k: raiz.oc(raiz.seg(dia.e, 0.12 + 0.2 * index, 0.5 + 0.2 * index))
-                                    readonly property color tinta: raiz.coloresCap[(index + 1) % 4]
+                                    readonly property color tinta: raiz.coloresMomento[it.n] || raiz.coloresCap[(index + 1) % 4]
                                     x: dia.width * it.x + (index > 0 ? 6 : 0); y: 22
                                     width: dia.width * it.w - (index > 0 ? 6 : 0); height: 56
                                     opacity: Math.min(1, k * 1.6)
@@ -1337,9 +1447,13 @@ Item {
                                     Rectangle { x: parent.width * k - 5; y: 20; width: 10; height: 10; radius: 5; color: raiz.blanco
                                         opacity: Math.sin(Math.PI * k) * 0.9; visible: opacity > 0.02 }
                                     Text { y: 34; width: parent.width; elide: Text.ElideRight
-                                        text: Math.round(it.m.fotos * k) + (it.m.fotos === 1 ? " foto" : " fotos")
-                                              + (it.m.videos > 0 ? "  ·  " + Math.round(it.m.videos * k) + (it.m.videos === 1 ? " video" : " videos") : "")
-                                              + (it.m.hasta && it.m.hasta !== it.m.desde ? "  ·  hasta " + it.m.hasta : "")
+                                        text: {                     // solo lo que hay: sin fotos no dice «0 fotos»
+                                            var q = []
+                                            if (it.m.fotos > 0) q.push(Math.round(it.m.fotos * k) + (it.m.fotos === 1 ? " foto" : " fotos"))
+                                            if (it.m.videos > 0) q.push(Math.round(it.m.videos * k) + (it.m.videos === 1 ? " video" : " videos"))
+                                            if (it.m.hasta && it.m.hasta !== it.m.desde) q.push("hasta " + it.m.hasta)
+                                            return q.join("  ·  ")
+                                        }
                                         color: raiz.gris; font.family: raiz.familia; font.pixelSize: 12 }
                                 }
                             }
@@ -1420,7 +1534,7 @@ Item {
                             property real fxSeg: 0            // los segundos del pedazo que se enseña
                             onBajoChanged: {
                                 if (bajo !== "") { fxLetra = bajo; fxSeg = tramos.length > 0 && enTramo >= 0 ? tramos[enTramo].s : 0 }
-                                if (!raiz.vivo) { fx = bajo !== "" ? 1 : 0; return }
+                                if (!capaMuro.vivo) { fx = bajo !== "" ? 1 : 0; return }
                                 fxA.stop(); fxA.to = bajo !== "" ? 1 : 0; fxA.start()
                             }
                             NumberAnimation { id: fxA; target: micro; property: "fx"; duration: 150; easing.type: Easing.OutCubic }
@@ -1444,7 +1558,7 @@ Item {
                                 tramos = ts; motivos = ms; buenos = b
                                 letra = fuera ? raiz.letraDe(raiz.mTexto) : ""
                                 carasA.stop(); zoomC = 0; lentoA.stop(); lento = 0
-                                if (!raiz.vivo) { llegada.stop(); micro.entra = 1; barrido = 1; mide = 1; aguja = 1; corte = 1; sello = fuera ? 1 : 0; zoomC = caras ? 1 : 0; return }
+                                if (!capaMuro.vivo) { llegada.stop(); micro.entra = 1; barrido = 1; mide = 1; aguja = 1; corte = 1; sello = fuera ? 1 : 0; zoomC = caras ? 1 : 0; return }
                                 llegada.restart(); if (!raiz.liviano) lentoA.restart()
                                 if (fin) { lee = 0; finA.restart() }
                                 if (juicio) { aguja = 0; corte = 0; reloj = 0; relojA.restart(); juicioA.restart() }
@@ -1465,8 +1579,8 @@ Item {
                             NumberAnimation { id: masA; target: micro; property: "masF"; from: 0; to: 1; duration: 1200 }
                             Connections {
                                 target: raiz
-                                function onVivoChanged() { if (!raiz.vivo) { lentoA.stop(); masA.stop(); micro.masF = 1 } }
-                                function onSaltadasIdChanged() { micro.masN = raiz.saltadas; if (raiz.vivo && raiz.turno === "micro") masA.restart() }
+                                function onVivoChanged() { if (!capaMuro.vivo) { lentoA.stop(); masA.stop(); micro.masF = 1 } }
+                                function onSaltadasIdChanged() { micro.masN = raiz.saltadas; if (capaMuro.vivo && raiz.turno === "micro") masA.restart() }
                             }
                             SequentialAnimation {
                                 id: finA
@@ -1562,7 +1676,7 @@ Item {
                                         readonly property bool esVert: imgM.status === Image.Ready && imgM.implicitHeight > imgM.implicitWidth * 1.15
                                                                        && !micro.caras && !cara.hay && !micro.fuera
                                         property real vert: esVert ? 1 : 0
-                                        Behavior on vert { enabled: raiz.vivo; NumberAnimation { duration: 400; easing.type: Easing.InOutCubic } }
+                                        Behavior on vert { enabled: capaMuro.vivo; NumberAnimation { duration: 400; easing.type: Easing.InOutCubic } }
                                         x: tiembla * k * 12 * Math.sin(micro.reloj * 330)
                                         y: tiembla * k * 8 * Math.sin(micro.reloj * 437 + 1) + (l === "P" ? 150 * k : l === "G" ? -70 * k : 0)
                                         rotation: l === "L" ? 13 * k : l === "P" ? -6 * k : 0
@@ -1572,7 +1686,7 @@ Item {
                                             asynchronous: true; sourceSize: Qt.size(960, 640)
                                             // (9-dic, propuestas 27 y 42) se REVELA al cargar y se acerca muy despacio mientras se lee
                                             opacity: status === Image.Ready ? 1 : 0
-                                            Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                                            Behavior on opacity { enabled: capaMuro.vivo; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                                             scale: 1.0 + 0.03 * micro.mide + 0.02 * micro.lento }
                                         Rectangle { anchors.fill: parent; color: "#07090A"; opacity: 0.72 * vista.vert; visible: opacity > 0.01 }
                                         Image { anchors.fill: parent; source: vista.vert > 0 ? micro.url : ""; fillMode: Image.PreserveAspectFit
@@ -1718,11 +1832,11 @@ Item {
                                     anchors.fill: parent
                                     readonly property bool falta: imgM.status !== Image.Ready && micro.rompe === 0
                                     opacity: falta ? 1 : 0
-                                    Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                                    Behavior on opacity { enabled: capaMuro.vivo; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                                     visible: opacity > 0.01
                                     property real t: 0
                                     NumberAnimation on t { from: 0; to: 1; duration: 1200; loops: Animation.Infinite
-                                        running: esperaM.visible && raiz.vivo && micro.visible }
+                                        running: esperaM.visible && capaMuro.vivo && micro.visible }
                                     Repeater {
                                         model: 3
                                         Rectangle {
@@ -2133,11 +2247,12 @@ Item {
                     Item {
                         id: capas
                         anchors.fill: parent
-                        opacity: raiz.fase === "muro" ? 0 : 1
+                        readonly property bool vivo: raiz.vivo && !raiz.tapado      // (22-dic) debajo de una escena nueva, quieto
+                        opacity: raiz.fase === "muro" || raiz.tapado ? 0 : 1
                         Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.InOutCubic } }
                         property real vis: raiz.fase === "caps" ? 1 : 0
                         Behavior on vis { NumberAnimation { duration: 600 } }
-                        visible: vis > 0 && raiz.caps.length > 0
+                        visible: vis > 0 && raiz.caps.length > 0 && opacity > 0.01
                         readonly property int nc: raiz.caps.length
                         readonly property real paso: 122          // de fila a fila, como en el ejemplo
                         readonly property real tilesX: 206
@@ -2147,7 +2262,7 @@ Item {
                             : revisa && raiz.pctActivo >= 0 ? Math.min(nc - 1, Math.floor(raiz.pctActivo * nc))
                             : raiz.capPuestos ? nc - 1 : Math.max(0, raiz.capK)
                         property real corre: Math.max(0, Math.min(nc - 4, foco - 2)) * paso
-                        Behavior on corre { enabled: raiz.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
+                        Behavior on corre { enabled: capas.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
                         function verY(y) { return (musica.hay ? raiz.seg(y, -6, 46) : raiz.seg(y, -50, 16)) * (1 - raiz.seg(y, 424, 474)) }
                         property real fund: raiz.fase === "cuadro" ? 1 : 0       // al renderizar todo se funde en el cuadro
                         Behavior on fund { NumberAnimation { duration: 600; easing.type: Easing.InOutCubic } }
@@ -2182,7 +2297,7 @@ Item {
                         property int pqCap: -1
                         property real pqCambio: 1
                         NumberAnimation { id: pqA; target: capas; property: "pqCambio"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
-                        function cayo(nombre, k) { pqNombre = nombre; pqCap = k; if (raiz.vivo) pqA.restart() }
+                        function cayo(nombre, k) { pqNombre = nombre; pqCap = k; if (capas.vivo) pqA.restart() }
                         // (9-dic, propuestas 58 y 63) dónde cayó: sus vecinas se asientan y una línea la une a su tarjeta
                         property int caeFila: -1
                         property int caeJ: -1
@@ -2197,7 +2312,7 @@ Item {
                             onTriggered: capas.filasListas++ }
 
                         Repeater {
-                            model: raiz.caps
+                            model: raiz.tapado ? [] : raiz.caps
                             Item {
                                 id: fila
                                 readonly property var c: modelData
@@ -2215,19 +2330,19 @@ Item {
                                 property int vuelan: 0
                                 // la fila aparece cuando DaVinci empieza su capítulo
                                 property real nace: est === "espera" ? 0 : 1
-                                Behavior on nace { enabled: raiz.vivo; NumberAnimation { duration: 620; easing.type: Easing.OutCubic } }
+                                Behavior on nace { enabled: capas.vivo; NumberAnimation { duration: 620; easing.type: Easing.OutCubic } }
                                 // un haz revisa la fila (Revisar): con el avance real del paso
                                 readonly property bool revisada: capas.revisa && raiz.pctActivo >= (index + 1) / capas.nc - 0.001
                                 property real haz: 1
                                 property real visto: 0
                                 onRevisadaChanged: {
                                     if (!revisada) { repaso.stop(); haz = 1; visto = 0; return }
-                                    if (!raiz.vivo) { haz = 1; visto = 1; return }
+                                    if (!capas.vivo) { haz = 1; visto = 1; return }
                                     repaso.restart()
                                 }
                                 // (9-dic, propuesta 57) capítulo completo: su check se dibuja y la fila se asienta 4 px
                                 property real hechoF: est === "hecho" ? 1 : 0
-                                Behavior on hechoF { enabled: raiz.vivo; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+                                Behavior on hechoF { enabled: capas.vivo; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
                                 SequentialAnimation { id: repaso
                                     NumberAnimation { target: fila; property: "haz"; from: 0; to: 1; duration: 550; easing.type: Easing.InOutCubic }
                                     ScriptAction { script: capas.chispa(38, fila.ys + 33) }
@@ -2245,7 +2360,7 @@ Item {
                                     Text { x: 62; y: 6; width: capas.tilesX - 70 - (fila.c.vivo ? 18 : 0); elide: Text.ElideRight
                                         text: fila.c.t || ""
                                         color: fila.est === "hecho" ? raiz.blanco : raiz.claro
-                                        Behavior on color { enabled: raiz.vivo; ColorAnimation { duration: 420 } }
+                                        Behavior on color { enabled: capas.vivo; ColorAnimation { duration: 420 } }
                                         font.family: raiz.familia; font.pixelSize: 16; font.weight: Font.DemiBold
                                         font.letterSpacing: 10 * (1 - fila.nace) }
                                     // (9-dic, propuesta 61) momento en vivo: un micrófono chico que late UNA vez al entrar
@@ -2304,7 +2419,7 @@ Item {
                                         Component.onCompleted: { url = urlViva; if (puesta) v = 1 }
                                         onPuestaChanged: {
                                             if (!puesta) { va.stop(); v = 0; return }
-                                            if (!raiz.vivo) { v = 1; return }
+                                            if (!capas.vivo) { v = 1; return }
                                             va.restart()
                                         }
                                         SequentialAnimation { id: va
@@ -2318,7 +2433,7 @@ Item {
                                         Connections {
                                             target: capas
                                             function onCaeIdChanged() {
-                                                if (capas.caeFila !== fila.i || Math.abs(capas.caeJ - tc.j) !== 1 || tc.v < 1 || !raiz.vivo) return
+                                                if (capas.caeFila !== fila.i || Math.abs(capas.caeJ - tc.j) !== 1 || tc.v < 1 || !capas.vivo) return
                                                 empA.stop(); tc.emp = tc.j > capas.caeJ ? 5 : -5; empA.restart()
                                             }
                                         }
@@ -2382,7 +2497,10 @@ Item {
                         Item {
                             id: musica
                             readonly property var r: raiz.p2344 && !raiz.liviano ? raiz.capRitmo : null   // en modo liviano, sin adornos nuevos
-                            readonly property bool hay: !!r && (Number(r.d) || 0) > 0 && !!r.g && r.g.length > 0 && capas.nc > 0
+                            // (22-dic, MEDIDO) tapada por la escena nueva no tiene nada: sus ~600 rayas se rehacían dos veces al llegar
+                            // los capítulos de otro video (29 ms de ventana parada, sin verse)
+                            readonly property bool hay: !raiz.tapado && !!r && (Number(r.d) || 0) > 0 && !!r.g && r.g.length > 0 && capas.nc > 0
+                            onHayChanged: if (!hay) capa = 0
                             x: 62; y: 0; width: 830; height: 36; z: 35
                             opacity: hay ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 300 } }
@@ -2412,14 +2530,14 @@ Item {
                                 return false
                             }
                             readonly property var golpes: {
-                                var g = r && r.g ? r.g : [], o = []
+                                var g = hay ? r.g : [], o = []
                                 for (var i = 0; i < g.length; i++) o.push({ "x": xDe(g[i]), "h": 3 + 8 * fuerza(g[i]) })
                                 return o
                             }
-                            readonly property var compases: { var c = r && r.c ? r.c : [], o = []; for (var i = 0; i < c.length; i++) o.push(xDe(c[i])); return o }
+                            readonly property var compases: { var c = hay && r.c ? r.c : [], o = []; for (var i = 0; i < c.length; i++) o.push(xDe(c[i])); return o }
                             property real e: 1
                             readonly property string clave: r ? r.n + "|" + r.ng + "|" + r.d : ""
-                            onClaveChanged: { capa = 0; if (clave !== "") { if (raiz.vivo && !raiz.quieto_) { e = 0; entraM.restart() } else e = 1 } }
+                            onClaveChanged: { capa = 0; if (clave !== "") { if (capas.vivo && !raiz.quieto_) { e = 0; entraM.restart() } else e = 1 } }
                             // los golpes nacen DESPUÉS de las filas y de a una capa por cuadro (MEDIDO con medir_fluidez armado:
                             // ~430 rayas en el mismo cuadro que las filas subían «capítulos llegan» de 18 a 19,5 ms)
                             property int capa: 0
@@ -2428,7 +2546,7 @@ Item {
                             NumberAnimation { id: entraM; target: musica; property: "e"; from: 0; to: 1; duration: 1500 }
                             property real golpe: 0
                             NumberAnimation { id: golpeM; target: musica; property: "golpe"; from: 1; to: 0; duration: 460; easing.type: Easing.OutCubic }
-                            Connections { target: capas; function onPuestosTodosChanged() { if (musica.hay && raiz.vivo && !raiz.quieto_) golpeM.restart() } }
+                            Connections { target: capas; function onPuestosTodosChanged() { if (musica.hay && capas.vivo && !raiz.quieto_) golpeM.restart() } }
 
                             // la letra: «LA MÚSICA · canción» y, a la derecha, sus golpes por minuto y compases contando
                             Text {
@@ -2469,7 +2587,7 @@ Item {
                                 }
                                 Item {
                                     width: Math.min(musica.ancho * raiz.oc(raiz.seg(musica.e, 0.1, 0.8)), musica.xDe(musica.lleno)); height: parent.height; clip: true
-                                    Behavior on width { enabled: raiz.vivo && musica.e >= 1; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                                    Behavior on width { enabled: capas.vivo && musica.e >= 1; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
                                     Repeater {
                                         model: musica.capa >= 2 ? musica.golpes : []
                                         Rectangle { x: modelData.x; width: 1; height: modelData.h; y: (pistaM.height - height) / 2; color: raiz.oro; opacity: 0.85 }
@@ -2483,7 +2601,7 @@ Item {
                             // los capítulos sobre la canción: su barra de color crece uno tras otro; el que empieza en un compás
                             // lleva su rombo de oro, que se asienta en su sitio cuando DaVinci llega a él
                             Repeater {
-                                model: raiz.caps
+                                model: raiz.tapado ? [] : raiz.caps
                                 Item {
                                     readonly property real a: musica.inicios[index] || 0
                                     readonly property real b: musica.inicios[index + 1] || a
@@ -2500,7 +2618,7 @@ Item {
                                     Rectangle {
                                         visible: parent.compas
                                         property real llega: parent.listo || index === raiz.capK ? 1 : 0
-                                        Behavior on llega { enabled: raiz.vivo; NumberAnimation { duration: 520; easing.type: Easing.OutBack } }
+                                        Behavior on llega { enabled: capas.vivo; NumberAnimation { duration: 520; easing.type: Easing.OutBack } }
                                         x: musica.xDe(parent.a) - 3 + 7 * (1 - llega); y: 31; width: 6; height: 6
                                         rotation: 45; antialiasing: true
                                         color: raiz.oro
@@ -2511,7 +2629,7 @@ Item {
                             // hasta dónde va: una raya fina y su punto, que late con cada plano que DaVinci pone
                             Item {
                                 x: musica.xDe(musica.lleno); y: 12; width: 1; height: 24
-                                Behavior on x { enabled: raiz.vivo && musica.e >= 1; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                                Behavior on x { enabled: capas.vivo && musica.e >= 1; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
                                 opacity: raiz.oc(raiz.seg(musica.e, 0.75, 1)) * (raiz.capK >= 0 || raiz.capPuestos ? 1 : 0)
                                 Rectangle { width: 1; height: parent.height; color: raiz.blanco; opacity: 0.7 }
                                 Rectangle {
@@ -2545,7 +2663,7 @@ Item {
                             Rectangle { y: 21; width: parent.width; height: 2; radius: 1; color: "#1A1E20" }
                             Rectangle { y: 21; height: 2; radius: 1; color: raiz.oro
                                 width: parent.width * (capas.planosTodos > 0 ? Math.min(1, capas.puestosTodos / capas.planosTodos) : 0)
-                                Behavior on width { enabled: raiz.vivo; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } }
+                                Behavior on width { enabled: capas.vivo; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } }
                         }
                         // (9-dic, propuesta 63) una línea fina une la tarjeta «por qué va aquí» con SU toma
                         Rectangle {
@@ -2619,10 +2737,21 @@ Item {
                         }
                     }
 
+                    // ============================================ LAS ESCENAS NUEVAS (22-dic), una por paso
+                    EscenaNueva { id: escAnalisis; source: "AnalisisEscena.qml"
+                        toca: raiz.enPagina && raiz.fase === "muro" && (raiz.escena === "analizar" || raiz.escena === "ia") && !raiz.juezAntes }
+                    EscenaNueva { id: escArmar; source: "ArmadoArmar.qml"; toca: raiz.p2620 && raiz.enPagina && (raiz.escena === "armar" || raiz.juezAntes) }
+                    EscenaNueva { id: escRevisar; source: "ArmadoRevisar.qml"; mejora: 2624; pronto: raiz.p2620 && raiz.enPagina && raiz.escena === "armar"; toca: raiz.p2620 && raiz.enPagina && raiz.escena === "revisar" }
+                    EscenaNueva { id: escRender; source: "ArmadoRender.qml"; mejora: 2625; pronto: escRevisar.toca; toca: raiz.p2620 && raiz.enPagina && raiz.escena === "render" }
+                    EscenaNueva { id: escMaster; source: "ArmadoMaster.qml"; mejora: 2626; pronto: escRender.toca; toca: raiz.p2620 && raiz.enPagina && raiz.escena === "master" }
+                    EscenaNueva { id: escFinal; source: "ArmadoFinal.qml"; mejora: 2627; pronto: escMaster.toca
+                        toca: raiz.p2620 && raiz.enPagina && (raiz.final === "ok" || raiz.final === "aviso") }
+
                     // ============================================ EL CUADRO: renderizar, masterizar y el final
                     Item {
                         id: capaCuadro
                         anchors.fill: parent
+                        readonly property bool vivo: raiz.vivo && !raiz.tapado      // (22-dic) debajo de una escena nueva, quieto
                         readonly property bool activa: raiz.fase === "cuadro"
                         property real nace: activa ? 1 : 0
                         Behavior on nace { NumberAnimation { duration: 600; easing.type: Easing.OutBack } }
@@ -2637,7 +2766,7 @@ Item {
                         property int idx: 0
                         onMetaChanged: {
                             if (meta < 0) return
-                            if (meta < visto || !raiz.vivo) { sube.stop(); visto = meta }
+                            if (meta < visto || !capaCuadro.vivo) { sube.stop(); visto = meta }
                             else { sube.from = visto; sube.to = meta; sube.restart() }
                         }
                         NumberAnimation { id: sube; target: capaCuadro; property: "visto"; duration: 900; easing.type: Easing.OutCubic }
@@ -2649,7 +2778,7 @@ Item {
                         readonly property real durVideo: { var m = /(\d+)\s*min/i.exec(nombreV); return m ? parseInt(m[1]) * 60 : 0 }
                         readonly property bool esVertical: (raiz.versionRender !== null && raiz.versionRender.vertical === true) || /vertical|9:16/i.test(nombreV)
                         property real vertF: esVertical && raiz.final === "" ? 1 : 0
-                        Behavior on vertF { enabled: raiz.vivo; NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+                        Behavior on vertF { enabled: capaCuadro.vivo; NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
                         property string codigo: "00:00:00"
                         function ponerCodigo() {
                             var s = Math.floor(visto * durVideo), d = function (x) { return (x < 10 ? "0" : "") + x }
@@ -2663,16 +2792,22 @@ Item {
                         Connections {
                             target: raiz
                             function onVecesListoChanged() {
-                                if (!raiz.vivo || raiz.quieto_ || !capaCuadro.activa || marco.srcB === "" || raiz.recienListo === "") return
+                                var ult = raiz.luzNueva !== "" ? raiz.luzNueva : marco.srcB
+                                if (!raiz.vivo || raiz.quieto_ || !capaCuadro.activa || ult === "" || raiz.recienListo === "") return
                                 var k = 0
                                 for (var i = 0; i < raiz.versiones.length; i++) if (raiz.versiones[i].etq === raiz.recienListo) k = i
-                                capaCuadro.vuelaFila = k; capaCuadro.vuelaUrl = marco.srcB; vuelaA.restart()
+                                capaCuadro.vuelaFila = k; capaCuadro.vuelaUrl = ult; vuelaA.restart()
                             }
                         }
 
+                        Item {              // (22-dic) la escena de siempre: se apaga debajo de la nueva
+                        anchors.fill: parent
+                        opacity: raiz.tapado ? 0 : 1
+                        Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+                        visible: opacity > 0.01
                         // polvo de oro (solo mientras el cuadro se ve)
                         property real tic: 0
-                        NumberAnimation on tic { running: raiz.vivo && capaCuadro.activa && !raiz.rindiendo && (raiz.final === "" || raiz.ahoraMs - raiz.finalDesde < 20000); from: 0; to: 600; duration: 600000; loops: Animation.Infinite }
+                        NumberAnimation on tic { running: capaCuadro.vivo && capaCuadro.activa && !raiz.rindiendo && (raiz.final === "" || raiz.ahoraMs - raiz.finalDesde < 20000); from: 0; to: 600; duration: 600000; loops: Animation.Infinite }
                         Repeater {
                             model: raiz.quieto_ || raiz.liviano ? 0 : 24
                             Rectangle {
@@ -2696,7 +2831,7 @@ Item {
                             function pasar(x) {
                                 if (!x || x === srcB) return
                                 srcA = srcB; srcB = x
-                                if (raiz.vivo && srcA !== "") cruza.restart(); else mezcla = 1
+                                if (capaCuadro.vivo && srcA !== "") cruza.restart(); else mezcla = 1
                             }
                             Component.onCompleted: pasar(capaCuadro.urlAhora)
                             NumberAnimation { id: cruza; target: marco; property: "mezcla"; from: 0; to: 1; duration: 460; easing.type: Easing.OutCubic }
@@ -2745,7 +2880,7 @@ Item {
                                     opacity: encendido ? 1 : 0.25
                                     // (7-dic) a saltos, como el REC de una cámara: 2 cuadros por segundo y no 60
                                     Timer { interval: 650; repeat: true
-                                        running: raiz.vivo && raiz.versionRender !== null && capaCuadro.activa
+                                        running: capaCuadro.vivo && raiz.versionRender !== null && capaCuadro.activa
                                         onTriggered: { rec.encendido = !rec.encendido; capaCuadro.ponerCodigo() }
                                         onRunningChanged: rec.encendido = true } }
                                 Text { id: recT; x: 22; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15; font.letterSpacing: 2
@@ -2783,7 +2918,7 @@ Item {
                                 property real late: 0
                                 scale: 1 + 0.07 * Math.abs(Math.sin(Math.PI * 3 * late)); transformOrigin: Item.Right
                                 NumberAnimation { id: lateGpu; target: avisoGpu; property: "late"; from: 0; to: 1; duration: 1500 }
-                                onClaveChanged: if (clave !== "" && raiz.vivo) lateGpu.restart()
+                                onClaveChanged: if (clave !== "" && capaCuadro.vivo) lateGpu.restart()
                                 Image { x: 12; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; source: "image://icono/aviso/E2B04F/32" }
                                 Text { id: avisoGpuT; x: 34; anchors.verticalCenter: parent.verticalCenter
                                     text: avisoGpu.g ? String(avisoGpu.g.quien || "Otro programa") + " usa la tarjeta de video" : ""
@@ -2804,9 +2939,9 @@ Item {
                                     // (9-dic, propuesta 70) lo ya renderizado se enciende con un fundido de 200 ms (antes, en seco)
                                     Image { anchors.fill: parent; source: modelData; fillMode: Image.PreserveAspectCrop; asynchronous: true
                                         sourceSize: Qt.size(60, 40); opacity: parent.hecha ? 1 : 0.4
-                                        Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 200 } } }
+                                        Behavior on opacity { enabled: capaCuadro.vivo; NumberAnimation { duration: 200 } } }
                                     Rectangle { anchors.fill: parent; color: raiz.oro; opacity: parent.hecha ? 0.25 : 0
-                                        Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 200 } } }
+                                        Behavior on opacity { enabled: capaCuadro.vivo; NumberAnimation { duration: 200 } } }
                                     Rectangle { anchors.fill: parent; color: "transparent"; border.width: 2
                                         border.color: raiz.versionRender !== null && index === capaCuadro.idx ? raiz.blanco : "transparent" }
                                 }
@@ -2817,17 +2952,6 @@ Item {
                             visible: raiz.versionRender !== null && capaCuadro.tomas.length > 1 && !capaCuadro.alFinal && capaCuadro.nace > 0.9
                             x: 575 - capaCuadro.tomas.length * 16 + capaCuadro.visto * (capaCuadro.tomas.length * 32 - 2) - 1; y: 491
                             width: 2; height: 30; radius: 1; color: raiz.blanco
-                        }
-                        // (9-dic, propuesta 76) el cuadro del video recién listo, volando hacia su tarjeta de la derecha
-                        Item {
-                            visible: capaCuadro.vuela < 1 && capaCuadro.vuelaUrl !== ""
-                            readonly property real k: capaCuadro.vuela
-                            width: 800; height: 450
-                            x: raiz.mix(175, 1150 - 330, k); y: raiz.mix(30, -150 + 92 * capaCuadro.vuelaFila, k)
-                            scale: raiz.mix(1, 0.16, raiz.oc(k)); opacity: 1 - raiz.seg(k, 0.75, 1)
-                            Image { anchors.fill: parent; source: parent.visible ? capaCuadro.vuelaUrl : ""; fillMode: Image.PreserveAspectCrop
-                                sourceSize: Qt.size(800, 450) }
-                            Rectangle { anchors.fill: parent; color: "transparent"; border.width: 8; border.color: raiz.oro }
                         }
                         // (9-dic, propuesta 78) la revisión del video, en pastillas: gris mientras se mira, check al pasar
                         Row {
@@ -2845,7 +2969,7 @@ Item {
                                     readonly property string e: ok ? "ok" : "aviso"
                                     property real f: 1
                                     NumberAnimation { id: revA; target: revP; property: "f"; from: 0; to: 1; duration: 420; easing.type: Easing.OutCubic }
-                                    Component.onCompleted: if (raiz.vivo && index === revisionP.lista.length - 1) revA.start()
+                                    Component.onCompleted: if (capaCuadro.vivo && index === revisionP.lista.length - 1) revA.start()
                                     height: 30; radius: 15; width: revT.width + 44
                                     scale: 0.9 + 0.1 * f
                                     color: e === "aviso" ? "#331A1408" : "#14FFFFFF"
@@ -2877,7 +3001,7 @@ Item {
                             onClaveChanged: {
                                 if (!m) { v = -40; return }
                                 subeLed.stop()
-                                if (!raiz.vivo) { v = m.ahora; return }
+                                if (!capaCuadro.vivo) { v = m.ahora; return }
                                 v = Math.max(-40, Math.min(-6, m.antes)); subeLed.from = v; subeLed.to = Math.max(-40, Math.min(-6, m.ahora)); subeLed.restart()
                             }
                             NumberAnimation { id: subeLed; target: led; property: "v"; duration: 1400; easing.type: Easing.OutCubic }
@@ -2904,7 +3028,7 @@ Item {
                             function cuenta(n, a, b) { return Math.round(n * raiz.oc(raiz.seg(f, a, b))) }
                             opacity: capaCuadro.alFinal ? capaCuadro.crece : 0
                             visible: opacity > 0.01
-                            Connections { target: capaCuadro; function onAlFinalChanged() { if (capaCuadro.alFinal && raiz.vivo) resumenA.restart() } }
+                            Connections { target: capaCuadro; function onAlFinalChanged() { if (capaCuadro.alFinal && capaCuadro.vivo) resumenA.restart() } }
                             Text { anchors.horizontalCenter: parent.horizontalCenter
                                 text: [resumenF.videos > 0 ? resumenF.cuenta(resumenF.videos, 0, 0.3) + (resumenF.videos === 1 ? " video" : " videos") : "",
                                        resumenF.minutos > 0 && resumenF.minutos < 1500 ? "en " + resumenF.cuenta(resumenF.minutos, 0.3, 0.65) + " min" : "",
@@ -2921,10 +3045,22 @@ Item {
                                 text: led.m ? "sonido a " + Number(led.m.ahora).toFixed(1).replace(".", ",") + " LUFS" : ""
                                 color: raiz.claro; font.family: raiz.familia; font.pixelSize: 14; font.weight: Font.DemiBold }
                         }
+                        }
+                        // (9-dic, propuesta 76) el cuadro del video recién listo, volando hacia su tarjeta de la derecha
+                        Item {
+                            visible: capaCuadro.vuela < 1 && capaCuadro.vuelaUrl !== ""
+                            readonly property real k: capaCuadro.vuela
+                            width: 800; height: 450
+                            x: raiz.mix(175, 1150 - 330, k); y: raiz.mix(30, -150 + 92 * capaCuadro.vuelaFila, k)
+                            scale: raiz.mix(1, 0.16, raiz.oc(k)); opacity: 1 - raiz.seg(k, 0.75, 1)
+                            Image { anchors.fill: parent; source: parent.visible ? capaCuadro.vuelaUrl : ""; fillMode: Image.PreserveAspectCrop
+                                sourceSize: Qt.size(800, 450) }
+                            Rectangle { anchors.fill: parent; color: "transparent"; border.width: 8; border.color: raiz.oro }
+                        }
                         // al final: las hojas REVISAR (si hay avisos), «Abrir carpeta» y «Volver al inicio»
                         Row {
                             id: botonesFinal
-                            anchors.horizontalCenter: parent.horizontalCenter; y: 566
+                            anchors.horizontalCenter: parent.horizontalCenter; y: 574
                             spacing: 14
                             scale: Math.min(1, 1110 / Math.max(1, width)); transformOrigin: Item.Top
                             opacity: capaCuadro.alFinal ? capaCuadro.crece : 0
@@ -2937,7 +3073,7 @@ Item {
                                         border.width: 2; border.color: zonaH.containsMouse ? "#F4F5F5" : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.85)
                                         Image { anchors.fill: parent; anchors.margins: 3; fillMode: Image.PreserveAspectFit; source: modelData.url; asynchronous: true; sourceSize.width: 384 } }
                                     Text { id: hojaT; x: 108; anchors.verticalCenter: parent.verticalCenter
-                                        text: modelData.n + (modelData.n === 1 ? " cosa para revisar" : " cosas para revisar")
+                                        text: modelData.texto || modelData.n + (modelData.n === 1 ? " cosa para revisar" : " cosas para revisar")
                                         color: "#F3D58C"; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.DemiBold }
                                     MouseArea { id: zonaH; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onClicked: raiz.abrirArchivo(modelData.ruta) }
@@ -3074,7 +3210,7 @@ Item {
                     }
                 }
             }
-            Text { y: lado.feedRotulo; text: qsTr("LO QUE HACE AHORA"); visible: mFeed.count > 0 && lado.filasFeed > 0
+            Text { y: lado.feedRotulo; text: raiz.final === "" ? qsTr("LO QUE HACE AHORA") : qsTr("LO ÚLTIMO QUE HIZO"); visible: mFeed.count > 0 && lado.filasFeed > 0
                 color: raiz.gris; font.family: raiz.familia; font.pixelSize: raiz.u(12); font.letterSpacing: raiz.u(3) }
             // (9-dic, propuesta 85) la marca de oro viaja del hecho anterior al nuevo
             Rectangle {
@@ -3098,7 +3234,7 @@ Item {
                     Behavior on y { enabled: raiz.vivo; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
                     width: lado.width
                     property real llega: 1
-                    Component.onCompleted: if (index === 0 && raiz.vivo) { entraH.start(); marcaH.viajar() }
+                    Component.onCompleted: if (index < 2 && raiz.vivo) { entraH.start(); if (index === 0) marcaH.viajar() }
                     NumberAnimation { id: entraH; target: hecho; property: "llega"; from: 0; to: 1; duration: 450; easing.type: Easing.OutCubic }
                     opacity: llega * dentro * Math.max(0.25, 1 - index * 0.14)
                     transform: Translate { x: raiz.u(40) * (1 - hecho.llega) }
@@ -3153,9 +3289,13 @@ Item {
                 NumberAnimation { target: avisoP; property: "p2"; from: 0; to: 1; duration: 320; easing.type: Easing.InCubic }
                 ScriptAction { script: avisoP.puesto = false }
             }
-            onClaveChanged: if (clave !== "" && av && av.t && raiz.final === "" && raiz.vivo) avisoA.restart()
+            // (22-dic) con «menos movimiento» sale igual, sin animarse: antes no salía nunca
+            onClaveChanged: if (clave !== "" && av && av.t && raiz.final === "" && !raiz.p2885) {
+                if (raiz.vivo) avisoA.restart(); else { avisoA.stop(); p1 = 1; p2 = 0; puesto = true; avisoQ.restart() } }
+            Timer { id: avisoQ; interval: 8000; onTriggered: if (!avisoA.running) avisoP.puesto = false }
             visible: puesto && av !== null
-            x: Math.max(0, Math.min(abajo.width - width, raiz.u(30) + cual * ((abajo.width - raiz.u(60)) / Math.max(1, mPasos.count))))
+            x: raiz.p2821 ? Math.max(0, Math.min(abajo.width - width, barraT.xActiva))
+               : Math.max(0, Math.min(abajo.width - width, raiz.u(30) + cual * ((abajo.width - raiz.u(60)) / Math.max(1, mPasos.count))))
             y: -height - raiz.u(8) - (raiz.alta ? lado.altoFila : 0)      // en la ventana «alta», sobre la fila de videos
             height: raiz.u(34); radius: height / 2; width: Math.min(raiz.u(680), avisoPT.implicitWidth + raiz.u(52))
             color: "#F01A1408"; border.width: 1; border.color: raiz.oro
@@ -3165,8 +3305,9 @@ Item {
             Text { id: avisoPT; x: raiz.u(36); width: parent.width - raiz.u(48); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
                 text: avisoP.av ? String(avisoP.av.t || "") : ""; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: raiz.u(13) }
         }
+        BarraTrabajo { id: barraT; anchors.fill: parent; pagina: raiz; filas: mPasos; visible: raiz.p2821 }
         Repeater {
-            model: mPasos
+            model: raiz.p2821 ? 0 : mPasos
             Item {
                 id: paso
                 readonly property string e: model.estado
@@ -3174,7 +3315,7 @@ Item {
                 x: raiz.u(30) + index * ancho; y: raiz.u(12); width: ancho - raiz.u(10); height: raiz.u(58)
                 opacity: e === "saltado" ? 0.35 : 1
                 property real lleno: e === "hecho" ? 1 : e === "activo" ? (model.pct >= 0 ? model.pct : 0.05) : 0
-                Behavior on lleno { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
+                Behavior on lleno { enabled: !raiz.rindiendo; NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
                 // (9-dic, propuestas 91, 94 y 99) el círculo se vuelve un check DIBUJADO, el tiempo hace «clic» al quedar
                 // fijo y, al continuar un armado cortado, los pasos ya hechos se marcan en cascada (se ve que no se rehacen)
                 property real hechoP: e === "hecho" && raiz.pasosVistos ? 1 : 0
@@ -3219,7 +3360,72 @@ Item {
         }
     }
 
+    // (23-dic, mejora 2885; VISTO en la boda 62: cortado con «…», encima de la línea del día y de la lista) un aviso que no es
+    // error: entero, en hasta tres renglones, en el hueco que hay entre el % y «Cancelar» (en la ventana «ancha», bajo
+    // «Cancelar»; en la «alta», sobre las tarjetas). Si llegan varios, uno tras otro
+    Rectangle {
+        id: avisoN
+        readonly property var todos: raiz.p2885 && raiz.eventos.avisos ? raiz.eventos.avisos : []
+        property var cola: []
+        property int visto: 0
+        property string texto: ""
+        property real f: 0
+        onTodosChanged: {
+            if (!todos.length) { visto = 0; cola = []; leeN.stop(); pasaN.stop(); entraN.stop(); seVaN.stop(); f = 0; return }
+            var c = cola.slice()
+            for (var i = 0; i < todos.length; i++) if (todos[i].n > visto) { c.push(String(todos[i].t)); visto = todos[i].n }
+            cola = c.slice(-4)
+            if (cola.length && !leeN.running && !pasaN.running) sigue()
+        }
+        function sigue() {
+            if (!cola.length || raiz.final !== "") { if (raiz.vivo) seVaN.restart(); else f = 0; return }
+            if (raiz.vivo && f > 0.01) pasaN.restart(); else pone()
+        }
+        function pone() { seVaN.stop(); texto = cola[0]; cola = cola.slice(1); if (raiz.vivo) entraN.restart(); else f = 1; leeN.restart() }
+        Timer { id: leeN; interval: avisoN.cola.length ? 5500 : 8000; onTriggered: avisoN.sigue() }
+        NumberAnimation { id: entraN; target: avisoN; property: "f"; to: 1; duration: 340; easing.type: Easing.OutCubic }
+        NumberAnimation { id: seVaN; target: avisoN; property: "f"; to: 0; duration: 300; easing.type: Easing.InCubic }
+        SequentialAnimation { id: pasaN
+            NumberAnimation { target: avisoN; property: "f"; to: 0; duration: 200; easing.type: Easing.InCubic }
+            ScriptAction { script: if (avisoN.cola.length) avisoN.pone() } }
+        readonly property real izq: raiz.width / 2 + raiz.u(178)
+        readonly property real tope: raiz.alta ? raiz.u(680) : raiz.ancha ? raiz.u(372) : Math.min(raiz.u(470), botonCancelar.x - izq - raiz.u(22))
+        width: Math.min(tope, avisoNT.implicitWidth + raiz.u(56)); height: Math.max(raiz.u(38), avisoNT.height + raiz.u(20))
+        // («alta»: en el renglón de «VIDEOS», a la derecha: es lo único que queda libre)
+        x: raiz.alta ? centro.x + centro.width - width : raiz.ancha ? raiz.u(58) : izq + (tope - width) / 2
+        y: raiz.alta ? centro.y + centro.height - lado.altoFila + raiz.u(8) - height / 2 : raiz.ancha ? raiz.u(394) : raiz.u(62) - height / 2
+        z: 5; radius: raiz.u(17); color: "#F01A1408"; border.width: 1; border.color: raiz.oro
+        visible: f > 0.01 && raiz.final === ""; opacity: Math.min(1, 1.5 * f)
+        transform: Translate { y: -raiz.u(14) * (1 - avisoN.f) }
+        Image { x: raiz.u(15); anchors.verticalCenter: parent.verticalCenter; width: raiz.u(17); height: width
+            source: "image://icono/aviso/E2B04F/" + Math.max(8, width); sourceSize: Qt.size(width * 4, height * 4) }
+        Text { id: avisoNT; x: raiz.u(41); width: Math.min(implicitWidth, avisoN.tope - raiz.u(56)); anchors.verticalCenter: parent.verticalCenter
+            wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; lineHeight: 1.04
+            text: avisoN.texto; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: raiz.u(14) }
+    }
+
     // ================================================================== PIEZAS
+    // (22-dic) la escena nueva de un paso, en su archivo: se crea cuando le toca y se suelta cuando ya se fue. `cubre` = tiene
+    // datos y tapa a la de siempre; con el archivo ausente o con error, nunca cubre
+    component EscenaNueva: Loader {
+        id: esc
+        property bool toca: false
+        property bool pronto: false          // el paso de antes ya corre: se crea con tiempo, para que entre sin un tirón
+        property bool puesta: false
+        property int mejora: 0               // la suya: apagada en Ajustes, se queda la escena de siempre
+        readonly property bool puede: mejora === 0 || typeof pulido === "undefined" || pulido["m" + mejora] !== false
+        readonly property bool cubre: toca && status === Loader.Ready && item !== null && !!item.ocupa
+        anchors.fill: parent
+        asynchronous: true
+        active: puesta && puede
+        // (23-dic; VISTO: «Armar · 138 archivos vistos» encima de las cifras de la escena) mientras pasa el nombre del paso, solo él
+        opacity: 1 - 0.9 * titular.env
+        onTocaChanged: if (toca) { suelta.stop(); puesta = true } else suelta.restart()
+        onProntoChanged: if (pronto) prepara.restart(); else { prepara.stop(); if (!toca) suelta.restart() }
+        Timer { id: prepara; interval: 2500; onTriggered: { suelta.stop(); esc.puesta = true } }
+        onLoaded: { item.pagina = raiz; item.toca = Qt.binding(function () { return esc.toca }) }
+        Timer { id: suelta; interval: 1200; onTriggered: if (!esc.toca && !esc.pronto) esc.puesta = false }
+    }
     // chispas de oro que saltan desde su sitio (caen con gravedad y se apagan)
     // (9-dic, propuestas 1-3, 29, 30, 82) un texto que CRUZA: el viejo sube y se apaga, el nuevo entra desde abajo
     component Cruce: Item {
@@ -3236,6 +3442,7 @@ Item {
         property int alinea: Text.AlignLeft
         property int corta: Text.ElideRight
         property int dura: 320
+        property bool deGolpe: false         // sin cruce (mientras DaVinci renderiza)
         property string _actual: ""
         property string _viejo: ""
         property real f: 1
@@ -3244,7 +3451,7 @@ Item {
         Component.onCompleted: _actual = texto
         onTextoChanged: {
             if (texto === _actual) return
-            if (!raiz.vivo || _actual === "" || !visible) { cruza.stop(); _viejo = ""; _actual = texto; f = 1; return }
+            if (!raiz.vivo || deGolpe || _actual === "" || !visible) { cruza.stop(); _viejo = ""; _actual = texto; f = 1; return }
             _viejo = _actual; _actual = texto; cruza.restart()
         }
         NumberAnimation { id: cruza; target: cz; property: "f"; from: 0; to: 1; duration: cz.dura; easing.type: Easing.OutCubic }
@@ -3295,7 +3502,7 @@ Item {
                 Component.onCompleted: ahora = c
                 onCChanged: {
                     if (c === ahora) return
-                    if (!raiz.vivo || ahora === "") { gira.stop(); antes = ""; ahora = c; f = 1; return }
+                    if (!raiz.vivo || raiz.rindiendo || ahora === "") { gira.stop(); antes = ""; ahora = c; f = 1; return }
                     antes = ahora; ahora = c; gira.restart()
                 }
                 NumberAnimation { id: gira; target: celda; property: "f"; from: 0; to: 1; duration: od.dura; easing.type: Easing.OutCubic }
@@ -3409,7 +3616,7 @@ Item {
         readonly property bool amplia: alto >= raiz.u(96)
         readonly property real meta: seAbre ? 1.0 : corriendo ? (dato.pct || 0) : 0
         property real visto: meta
-        Behavior on visto { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
+        Behavior on visto { enabled: !raiz.rindiendo; NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
         property string _antes: ""
         property string salio: ""               // la hora a la que quedó listo (la de verdad)
         property real cel: 1                    // 0-1: la celebración
@@ -3481,8 +3688,9 @@ Item {
                 fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(240, 136)
                 opacity: tv.seAbre ? 1 : tv.corriendo ? 0.8 : 0.4
                 Behavior on opacity { NumberAnimation { duration: 300 } } }
-            // (9-dic, propuesta 89) mientras se arma o se renderiza, la miniatura cruza a la toma de AHORA
-            Image { anchors.fill: parent; source: tv.corriendo ? raiz.tomaAhora : ""
+            // (9-dic, propuesta 89) mientras se arma, la miniatura cruza a la toma de AHORA (al renderizar cambia cada
+            // segundo: se queda con la portada de su video, sin cruces)
+            Image { anchors.fill: parent; source: tv.corriendo && !raiz.rindiendo && raiz.esDe(tv.dato.etq) ? raiz.tomaAhora : ""
                 fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(240, 136)
                 opacity: tv.corriendo && status === Image.Ready ? 0.92 : 0
                 Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 300 } } }
@@ -3510,7 +3718,7 @@ Item {
             x: tv.tx; y: tv.amplia ? raiz.u(10) : raiz.u(7)
             width: tv.tw; elide: Text.ElideRight
             wrapMode: Text.WordWrap; maximumLineCount: tv.amplia ? 2 : 1; lineHeight: 0.95
-            text: tv.dato.nombre || raiz.nombreVersion(tv.dato.etq).toUpperCase()
+            text: String(tv.dato.corto || "").toUpperCase() || tv.dato.nombre || raiz.nombreVersion(tv.dato.etq).toUpperCase()
             color: raiz.blanco; font.family: raiz.familia; font.pixelSize: raiz.u(12); font.weight: Font.DemiBold; font.letterSpacing: raiz.u(0.5)
         }
         Image {
@@ -3534,8 +3742,10 @@ Item {
             readonly property string colorEstado: tv.seAbre ? "#F4F5F5" : tv.e === "error" ? "#FF8A80"
                                                   : tv.corriendo ? "#E2B04F" : tv.e === "cola" ? "#6C767A" : "#C9D2D5"
             function contar(s) { return (s || "").replace(/(\d+)(\s*%)/, function (m, n, sp) { return Math.round(tv.visto * 100) + sp }) }
+            // (23-dic; la persona eligió «hora de salida en cada tarjeta») con seis videos o más no cabe su renglón: aquí mismo
+            readonly property string cuando: !tv.amplia && !tv.seAbre && /^sale/.test(tv.dato.hora || "") ? "<font color='#9DB0B6'>&nbsp; ·&nbsp; " + tv.dato.hora + "</font>" : ""
             text: tv.abriendo ? "<font color='#FFFFFF'><b>Abriendo…</b></font>"
-                  : "<font color='" + colorEstado + "'>" + (tv.e === "render" || tv.seAbre ? "<b>" + contar(tv.dato.texto) + "</b>" : (tv.dato.texto || "")) + "</font>"
+                  : "<font color='" + colorEstado + "'>" + (tv.e === "render" || tv.seAbre ? "<b>" + contar(tv.dato.texto) + "</b>" : (tv.dato.texto || "")) + "</font>" + cuando
             font.family: raiz.familia; font.pixelSize: tv.amplia ? raiz.u(14) : raiz.u(13)
         }
         Rectangle {

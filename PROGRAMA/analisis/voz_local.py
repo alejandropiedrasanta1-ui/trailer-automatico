@@ -20,7 +20,23 @@ import rutas
 _m = {"proc": None, "probado": 0.0}
 GPU_TIPO = "float16"     # (30-nov) el modo liviano: "int8_float16" (la mitad de memoria de video) y SOLO_CPU con < 3,5 GB
 SOLO_CPU = False
+# (22-dic, mejora 2572) trozos de 30 s que Whisper escribe a la vez en la tarjeta (motor_whisper.escribir)
+LOTE = 8
+LOTE_LIBRE_GB = 4.0      # memoria de video libre, con Whisper ya cargado, para ir por lotes; con menos, de uno en uno
+SITIO_GB = 5.0           # (22-dic, mejora 2579) Whisper grande (3,2 GB) y quién habla (~1 GB), con margen
 _candado = threading.Lock()
+
+
+def _prioridad():
+    """(23-dic, mejora 2838) ["--prioridad"] para que Whisper se ponga ÉL por encima de lo normal: todo Python que lanza el
+    programa nace por debajo (rendimiento._hijos_abajo) y él apenas usa un núcleo, espera a la tarjeta; con otros programas
+    llenando el procesador cada paso esperaba turno (tarjeta al 4 %). La ventana sigue por delante. No en el modo liviano."""
+    try:
+        import mejoras
+        import rendimiento
+        return ["--prioridad"] if os.name == "nt" and mejoras.activa(2838) and not rendimiento.liviano() else []
+    except Exception:
+        return []
 
 
 # (1-dic) Primero lo PROPIO (DATOS/ia/motor_voz y modelos/whisper, que el programa baja solo: ia_propia) y despues lo
@@ -52,6 +68,29 @@ def disponible():
     return os.environ.get("TRAILER_VOZ_LOCAL") != "0" and bool(_python() and _snapshot())
 
 
+def _hacer_sitio(log=None):
+    """(22-dic, mejora 2579) La IA grande que acaba de usar el juez (8,4 GB) se queda 90 s en la tarjeta por si le
+    preguntan más. Con DaVinci abierto Whisper ya no cabía a su lado y Windows pasaba memoria de un sitio a otro: VISTO
+    en tres armados reales, cargó en 5 s una vez y en 40 y 46 s con la tarjeta llena (el disco lo lee en 0,7 s). Si no
+    cabe, la grande sale ya (Whisper escucha más de 90 s: iba a salir igual); si está contestando, su servidor se la
+    queda y todo va como antes."""
+    if SOLO_CPU:
+        return
+    try:
+        import mejoras
+        import vision_ia
+        if not mejoras.activa(2579):
+            return
+        m = vision_ia.memoria_video()
+        if m is None or m[1] - m[0] >= SITIO_GB:
+            return
+        if vision_ia._pedir_uno("/api/version", timeout=1.0, base=vision_ia.url_gemma()).get("cargado") \
+                and vision_ia.soltar_gpu() and log:
+            log("Voz: la IA grande sale de la tarjeta para que Whisper quepa.")
+    except Exception:
+        pass
+
+
 def _arrancar(log=None):
     p = _m["proc"]
     if p is not None and p.poll() is None:
@@ -59,10 +98,11 @@ def _arrancar(log=None):
     if time.time() - _m["probado"] < 120 or not disponible():
         return False
     _m["probado"] = time.time()
+    _hacer_sitio(log)
     env = dict(os.environ, HF_HUB_OFFLINE="1", PYTHONIOENCODING="utf-8")
     try:
         p = subprocess.Popen([_python(), rutas.codigo("motor_whisper.py"), "--modelo", _snapshot(),
-                              "--padre", str(os.getpid()), "--gpu-tipo", GPU_TIPO] + (["--solo-cpu"] if SOLO_CPU else []),
+                              "--padre", str(os.getpid()), "--gpu-tipo", GPU_TIPO] + (["--solo-cpu"] if SOLO_CPU else []) + _prioridad(),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
                              text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
     except OSError:
@@ -89,9 +129,16 @@ def _arrancar(log=None):
     return True
 
 
-def apagar():
+def apagar(ya=False):
+    """Suelta la tarjeta. ya (mejora 2576): a media toma, sin esperar a que termine (quien la pidió recibe None)."""
     p, _m["proc"] = _m["proc"], None
     if p is None:
+        return
+    if ya:
+        try:
+            p.kill()
+        except OSError:
+            pass
         return
     try:
         p.stdin.write('{"fin": 1}\n')
@@ -111,20 +158,47 @@ def _tc(seg, fps):
     return "%02d:%02d:%02d:%02d" % (s // 3600, (s // 60) % 60, s % 60, f)
 
 
-def transcripcion(ruta, fps, log=None, limite_s=None):
+def transcripcion(ruta, fps, log=None, limite_s=None, habla=None):
     """La transcripcion de la toma como la da Resolve (con tiempos desde 0) o None si no se pudo."""
-    return a_resolve(crudo(ruta, log, limite_s), fps)
+    return a_resolve(crudo(ruta, log, limite_s, habla), fps)
 
 
-def crudo(ruta, log=None, limite_s=None):
+def sacar_audio(ruta, destino):
+    """(23-dic, mejora 2838) El sonido de la toma en «destino» (mono, 16 kHz, float32: lo mismo que sacan motor_whisper y
+    hablantes cada uno por su cuenta). True si salió; sin pista, vacío o con fallo, False y lo mira Whisper como siempre."""
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-threads", "1", "-i", ruta, "-vn", "-ac", "1", "-ar", "16000",
+                            "-f", "f32le", destino], capture_output=True, timeout=600, creationflags=rutas.SIN_VENTANA)
+        return r.returncode == 0 and os.path.getsize(destino) > 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def quien_habla(ruta, segmentos, log=None, audio=None):
+    """Quién dice cada segmento (hablantes.etiquetar) o None. audio (2838): su sonido ya sacado."""
+    if os.environ.get("TRAILER_HABLANTES") == "0":
+        return None
+    try:
+        import hablantes
+        return hablantes.etiquetar(ruta, segmentos, audio) if audio else hablantes.etiquetar(ruta, segmentos)
+    except Exception as ex:
+        if log:
+            log("Aviso: no se pudo separar quién habla en %s (%s)" % (os.path.basename(ruta), str(ex)[:80]))
+    return None
+
+
+def crudo(ruta, log=None, limite_s=None, habla=None, audio=None, voces=True):
     """(4-dic) Lo que oyó Whisper, en segundos ({"segmentos", "voces"}) o None: sin los cuadros del clip, para poder
-    escuchar ANTES de que DaVinci cargue el material (escenas_ia.adelantar_voces)."""
+    escuchar ANTES de que DaVinci cargue el material (escenas_ia.adelantar_voces). habla (mejora 2577): los tramos
+    [[ini, fin]] donde el oído oye hablar; lo que Whisper deje ahí sin escribir, lo vuelve a oír. (mejora 2838) audio: su
+    sonido ya sacado; voces=False: sin mirar quién habla (lo pide aparte escenas_ia, mientras Whisper sigue)."""
     with _candado:
         if not _arrancar(log):
             return None
         p = _m["proc"]
         try:
-            p.stdin.write(json.dumps({"ruta": ruta, "detectar": _detectar()}) + "\n")
+            p.stdin.write(json.dumps(dict({"ruta": ruta, "detectar": _detectar(), "lote": _lote(),
+                                           "habla": habla or []}, **({"audio": audio} if audio else {}))) + "\n")
             p.stdin.flush()
             r = {}
             h = threading.Thread(target=lambda: r.update(linea=p.stdout.readline()), daemon=True)
@@ -139,18 +213,24 @@ def crudo(ruta, log=None, limite_s=None):
     if "segmentos" not in j:
         return None
     # (1.9.28) quien habla en cada frase (hablantes.py, huella de voz WavLM): pasajes_de se queda con UNA voz
-    voces = None
-    if os.environ.get("TRAILER_HABLANTES") != "0":
-        try:
-            import hablantes
-            voces = hablantes.etiquetar(ruta, j["segmentos"])
-        except Exception as ex:
-            if log:
-                log("Aviso: no se pudo separar quién habla en %s (%s)" % (os.path.basename(ruta), str(ex)[:80]))
-    out = {"segmentos": j["segmentos"], "voces": voces}
+    out = {"segmentos": j["segmentos"], "voces": quien_habla(ruta, j["segmentos"], log, audio) if voces else None}
     if j.get("idioma"):                     # (mejora 2451) el idioma en que se transcribió («es», «en»…)
         out["idioma"] = j["idioma"]
     return out
+
+
+def _lote():
+    """(22-dic, mejora 2572) Cuántos trozos a la vez: LOTE si en la tarjeta hay sitio de sobra; 1 (como siempre) en el
+    procesador, sin NVIDIA o con la memoria de video casi llena (Gemma, DaVinci u otro programa)."""
+    try:
+        import mejoras
+        if SOLO_CPU or not mejoras.activa(2572):
+            return 1
+        r = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=5, creationflags=rutas.SIN_VENTANA)
+        return LOTE if float(r.stdout.split()[0]) / 1024.0 >= LOTE_LIBRE_GB else 1
+    except Exception:
+        return 1
 
 
 def _detectar():
@@ -173,6 +253,8 @@ def a_resolve(c, fps):
                "words": [{"start": _tc(a, fps), "end": _tc(b, fps), "text": w} for a, b, w in s["palabras"]]}
         if voces:
             seg["speaker"] = voces[n]
+        if s.get("eco"):                    # (mejora 2577) voz lejana o con eco: el filtro de voz no la oía
+            seg["eco"] = 1
         out.append(seg)
     r = {"segments": out}
     if c.get("idioma"):

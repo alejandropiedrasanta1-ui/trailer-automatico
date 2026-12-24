@@ -187,6 +187,22 @@ def codigo(nombre):
     return os.path.join(PROGRAMA, nombre)
 
 
+_COMPILADO = {}
+
+
+def compilado(ruta):
+    """(22-dic, mejora 2544; MEDIDO: compilar build_trailers.py —16.800 líneas— son 0,16 s y se hacía en CADA plan: 3
+    para los metadatos, el plan previo y uno por plantilla) El código ya compilado de un .py que se corre con exec: se
+    compila UNA vez por proceso y otra vez solo si el archivo cambia (fecha y tamaño)."""
+    st = os.stat(ruta)
+    sello = (st.st_mtime_ns, st.st_size)
+    c = _COMPILADO.get(ruta)
+    if c is None or c[0] != sello:
+        with open(ruta, encoding="utf-8") as f:
+            c = _COMPILADO[ruta] = (sello, compile(f.read(), ruta, "exec"))
+    return c[1]
+
+
 def _escritorio():
     for d in (os.path.join(os.path.expanduser("~"), "Desktop"), os.path.join(os.path.expanduser("~"), "Escritorio"),
               os.path.join(os.environ.get("OneDrive", ""), "Desktop") if os.environ.get("OneDrive") else ""):
@@ -1301,6 +1317,10 @@ def entorno_limpio():
                    or k.upper() in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "TCL_LIBRARY", "TK_LIBRARY", "SSL_CERT_FILE",
                                     # (30-nov) el modo liviano limita los hilos de NUESTRA IA; DaVinci (MKL/OpenMP) no
                                     "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"))}
+    # (22-dic, VISTO) un proceso nuestro que va sin tarjeta (CUDA_VISIBLE_DEVICES=-1) le pasaba eso a DaVinci: sin CUDA,
+    # se cerraba solo al abrir el primer proyecto
+    if env.get("CUDA_VISIBLE_DEVICES", "x").strip() in ("", "-1"):
+        env.pop("CUDA_VISIBLE_DEVICES")
     base = getattr(sys, "_MEIPASS", None)
     if base and "PATH" in env:
         env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)

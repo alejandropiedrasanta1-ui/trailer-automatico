@@ -14,6 +14,9 @@ cuánto tarda y si contesta lo mismo. Sin esto no se sabe si «más rápido» sa
     python PROGRAMA/herramientas/banco_ia.py juzgar [<a> <b> …]  cada corrida (sin nombres: todas) contra la VERDAD:
                                                                  lo que alguien vio mirando las tomas (verdad.json).
                                                                  No usa la tarjeta
+    python PROGRAMA/herramientas/banco_ia.py guardado <nombre> <carpeta del material>
+                                                                 hace una corrida con lo que el análisis del evento
+                                                                 tiene GUARDADO hoy (sin tarjeta), para juzgarla
 
 «comparar» mide si dos respuestas COINCIDEN, y eso no dice cuál acierta (18-dic: la Gemma de hoy coincidía con su
 propia referencia menos que Qwen). «juzgar» mide si ACIERTAN, y sobre todo los dos errores que cuestan: dar por mala
@@ -38,7 +41,6 @@ CAMPOS = ("veredicto", "mala", "fase", "papel", "quien", "plano", "camara")
 
 
 def _carpeta():
-    import rutas
     d = os.path.join(rutas.DATOS, "banco_ia")
     os.makedirs(d, exist_ok=True)
     return d
@@ -143,6 +145,30 @@ def _cambios(it):
         return []
 
 
+def _hallar(tomas):
+    """(22-dic, VISTO: el armado le cambia el nombre a cada archivo y el banco preguntaba por 20 que ya no estaban: «0 de
+    20 tomas en 1 s») t["abre"] = dónde está HOY cada toma del banco: la del material analizado que dura lo mismo. En
+    las respuestas sigue el nombre de cuando se eligió (con él se busca su verdad)."""
+    import analizar_material as am
+    try:
+        with open(am._cache_ruta(), encoding="utf-8") as f:
+            hoy = [i for i in json.load(f).get("items") or [] if i.get("tipo") in ("video", "dron")]
+    except (OSError, ValueError):
+        hoy = []
+    for t in tomas:
+        t["abre"] = t["ruta"]
+        if not os.path.exists(t["ruta"]):
+            iguales = [i for i in hoy if abs(float(i.get("dur") or 0.0) - float(t["dur"])) < 0.02]
+            if len(iguales) > 1:
+                iguales = [i for i in iguales if _clave_toma(i["ruta"]) == _clave_toma(t["ruta"])]
+            if len(iguales) == 1:
+                t["abre"] = iguales[0]["ruta"]
+    faltan = [_clave_toma(t["ruta"]) for t in tomas if not os.path.exists(t["abre"])]
+    if faltan:
+        print("No están (¿el material se movió o se analizó otro evento?): %s" % ", ".join(faltan))
+    return [t for t in tomas if os.path.exists(t["abre"])]
+
+
 def correr(nombre, variables):
     for v in variables:
         if "=" in v:
@@ -150,7 +176,9 @@ def correr(nombre, variables):
             os.environ[k] = x
     import vision_ia
     banco = _leer("banco")
-    tomas, tipo = banco["tomas"], banco.get("tipo", "xv")
+    tomas, tipo = _hallar(banco["tomas"]), banco.get("tipo", "xv")
+    if not tomas:
+        return 1
     acepta = set(inspect.signature(vision_ia.detalle).parameters)
     from concurrent.futures import ThreadPoolExecutor
     t0 = time.time()
@@ -171,7 +199,7 @@ def correr(nombre, variables):
     t_i = time.time()
     inst = []
     with ThreadPoolExecutor(vision_ia.TOMAS_A_LA_VEZ) as ex:      # como el análisis (_instantes_en_pozo)
-        inst = list(ex.map(lambda t: vision_ia.instantes(t["ruta"], t["dur"], None), cortas))
+        inst = list(ex.map(lambda t: vision_ia.instantes(t["abre"], t["dur"], None), cortas))
     total_i = time.time() - t_i
     n_i = sum(len(x or []) for x in inst)
     igual_i = total_c = 0
@@ -206,7 +234,7 @@ def correr(nombre, variables):
             t = tomas[k]
             extra = {c: t.get(c) for c in ("antes", "despues", "cambios") if c in acepta}
             a = time.time()
-            r = vision_ia.detalle(t["ruta"], t["dur"], None, tipo, base=url, nota=t.get("nota", ""),
+            r = vision_ia.detalle(t["abre"], t["dur"], None, tipo, base=url, nota=t.get("nota", ""),
                                   oye=t.get("oye", ""), momento=t.get("momento", ""), **extra)
             seg[k] = time.time() - a
             res[k] = r if isinstance(r, dict) else None
@@ -357,13 +385,48 @@ def juzgar(nombres=()):
     return 0
 
 
+def guardado(nombre, carpeta):
+    """(21-dic) Una «corrida» SIN tarjeta: lo que el análisis del evento tiene GUARDADO hoy de las tomas del banco (las
+    bóvedas `.trailer/analisis.json` que el programa deja junto al material, bajo `carpeta`). Es lo que el programa de
+    verdad contestó, con el código y las preguntas del día en que analizó: se juzga como cualquier otra corrida."""
+    banco = _leer("banco")
+    hay = {}
+    for raiz, dirs, archivos in os.walk(carpeta):
+        if os.path.basename(raiz) == ".trailer" and "analisis.json" in archivos:
+            with open(os.path.join(raiz, "analisis.json"), encoding="utf-8") as f:
+                for it in (json.load(f).get("cache") or {}).values():
+                    if isinstance(it, dict) and it.get("nombre") and it.get("dur"):
+                        hay[(_clave_toma(it["nombre"]), round(float(it["dur"])))] = it
+    tomas, faltan = [], []
+    for t in banco["tomas"]:
+        it = hay.get((_clave_toma(t["ruta"]), round(float(t["dur"]))))
+        ia = (it or {}).get("ia") or {}
+        if not ia.get("detalle"):
+            faltan.append(_clave_toma(t["ruta"]))
+            continue
+        r = dict(ia["detalle"])
+        r.update({"util": ia.get("util"), "belleza": ia.get("belleza"), "escena": ia.get("escena"),
+                  "nombre_hoy": it["nombre"], "ia": ia.get("modelo")})
+        tomas.append({"ruta": t["ruta"], "dur": t["dur"], "s": None, "r": r})
+    if not tomas:
+        print("En %s no hay ninguna bóveda con las tomas del banco." % carpeta)
+        return 1
+    ruta = _guardar("corrida_" + nombre, {"nombre": nombre, "hecho": time.strftime("%Y-%m-%d %H:%M"),
+                                          "variables": ["guardado en " + carpeta], "total_s": None, "tomas": tomas})
+    print("%s: %d tomas de lo guardado%s" % (ruta, len(tomas), (" · faltan: " + ", ".join(faltan)) if faltan else ""))
+    return 0
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if not a or a[0] not in ("elegir", "correr", "comparar", "lista", "juzgar"):
+    if not a or a[0] not in ("elegir", "correr", "comparar", "lista", "juzgar", "guardado") or (
+            a[0] in ("correr", "comparar") and len(a) < 2):
         print(__doc__)
         sys.exit(1)
     if a[0] == "juzgar":
         sys.exit(juzgar(a[1:]))
+    if a[0] == "guardado":
+        sys.exit(guardado(a[1], a[2]) if len(a) > 2 else (print(__doc__) or 1))
     if a[0] == "elegir":
         sys.exit(elegir(int(a[1]) if len(a) > 1 else 20))
     if a[0] == "correr":

@@ -106,6 +106,52 @@ def armado_continuado():
     assert e["activo"] == "master"
 
 
+def analizar_junto():
+    """(23-dic, mejora 2820) «Analizar» con la IA, el oído y el juez dentro: los avances nunca bajan ni se quedan quietos, lo
+    que falta no sube, el juez cuenta, y lo que se guarda sigue partido en «analizar» e «ia» (lo aprendido de antes sirve)."""
+    print("\n=== Analizar: videos, IA, oído y juez en un paso ===")
+    cinco = [x for x in PASOS if x[0] != "ia"]
+    est = {"analizar": 300, "ia": 3000, "armar": 200, "revisar": 30, "render": 400, "master": 200}
+    pg = progreso.Progreso(cinco, ETAPAS + [("El juez mira las tomas", "ia")], est, ["30min", "1min"], 0.0, 100)
+    guion = [(3.0 * k, "  %d/100  V%03d.MP4 | x" % (k, k)) for k in range(1, 101)]
+    guion += [(300, "Viendo cada toma con la IA local (gemma-4-12b): 100 archivos..."), (301, "La IA local vio 100 tomas en 1 s."),
+              (302, "La IA local revisa cada toma cuadro por cuadro (uno cada 3 s)")]
+    guion += [(302 + 7 * k, "  IA revisión %d/100  cuadros" % k) for k in range(1, 101)]
+    guion += [(1003, "La IA local revisó 100 cuadros en 700 s"), (1004, "La IA ve de principio a fin 100 tomas: qué pasa")]
+    guion += [(1004 + 3 * k, "  IA fin %d/100  V.MP4: algo" % k) for k in range(1, 101)]
+    guion += [(1305, "De principio a fin (Gemma 4 12B): 100 tomas vistas en 300 s"), (1310, "  «AUTOMATICO 1» lista: 26 planos al golpe"),
+              (1340, "El juez mira las tomas elegidas mientras DaVinci abre"), (1341, "Voces: Whisper escucha 50 tomas antes de hacer el plan.")]
+    guion += [(1341 + 5 * k, "  %d/50 escuchados (9 s)" % k) for k in range(1, 51)]
+    guion += [(1600, "Voces: 50 de 50 tomas escuchadas en 250 s")]
+    guion += [(1600 + 20 * k, "  el juez lleva %d cuadros." % (30 * k)) for k in range(1, 100)]
+    guion += [(3600, "El juez revisó antes de armar 3000 cuadros nuevos en 2000 s"), (3602, "== Conectando con DaVinci Resolve ==")]
+    antes, k, quieto = None, 0, 0
+    for t in range(0, 3604, 2):
+        while k < len(guion) and guion[k][0] <= t:
+            pg.linea(guion[k][1], guion[k][0])
+            k += 1
+        e = pg.estado(t)
+        a = e["pasos"]["analizar"]
+        if antes and e["activo"] == "analizar":
+            assert a["pct"] >= antes[0] and e["f"] >= antes[1], "un avance volvió atrás en %d s" % t
+            assert a["resta"] < 0 or antes[2] < 0 or a["resta"] <= antes[2], "lo que falta subió en %d s" % t
+            quieto = quieto + 2 if a["pct"] == antes[0] else 0
+            assert quieto < 90 or a["pct"] > 0.9, "el avance lleva %d s quieto en el segundo %d" % (quieto, t)
+        antes = (a["pct"], e["f"], a["resta"])
+        if t in (150, 900, 1500, 2600):
+            ver(pg, t, "%d s" % t)
+        if t == 2600:
+            assert "juez" in e["ahora"] and "Juez" in a["tramos"], e["ahora"]
+            assert not pg.listas, "un plan adelantado contó como video armado"
+    r = pg.tiempos()
+    assert r["analizar"] == 300 and r["ia"] == 3302 and r["ia_juez"] == 2000 and r["ia_voces"] == 259, r
+
+
 editado()
 armado_continuado()
+PASOS = [x for x in PASOS if x[0] != "ia"]          # las dos corridas otra vez, con «Analizar» en un solo paso (2820)
+print("\n########## con «Analizar» en un solo paso")
+armado_continuado()
+PASOS = PASOS[:1] + [("ia", "IA y oído")] + PASOS[1:]
+analizar_junto()
 print("\nOK")

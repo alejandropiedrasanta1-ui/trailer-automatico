@@ -44,6 +44,7 @@ def vram_gb():
 # tarjeta suele estar llena y Gemma se desbordaba a la RAM: 5-10 veces mas lenta y la PC trabada).
 GRANDE_MIN_GB = 12.0
 GRANDE_LIBRE_GB = 10.0
+GRANDE_LIBRE_8BITS_GB = 9.2     # (22-dic, 2557) por llama.cpp con su memoria de trabajo en 8 bits: el motor ocupa 8,4
 # (6-dic, la persona: «optimiza los modelos para que sean más pequeños y no gasten tanto») Gemma 4 E2B, la CHICA, en
 # las tarjetas de menos de GEMMA_CHICA_HASTA_GB: MEDIDO en la RTX 5070 Ti de 16 GB (boda 14-nov, 482 archivos desde
 # cero) el análisis baja de 900 a 644 s y Gemma de ~10,7 a 7,8 GB de video: la tarjeta pasaba el 88 % del rato sobre
@@ -99,6 +100,16 @@ def gemma_chica():
     return False
 
 
+def _grande_en_8bits():
+    """(2557) ¿La IA grande irá por llama.cpp (GGUF) con la memoria de trabajo en 8 bits? (servidor_llama.MEMORIA)"""
+    import sys
+    vi = sys.modules.get("vision_ia")
+    if vi is None or not vi.gemma_gguf():
+        return False
+    import mejoras
+    return mejoras.activa(2557) and os.environ.get("TRAILER_LLAMA_MEMORIA", "q8_0") == "q8_0"
+
+
 def ia_grande():
     """(1.9.28) ¿Se puede cargar la IA grande (Gemma 4)? -> (bool, motivo). TRAILER_IA_GRANDE=1|0 lo fuerza."""
     f = os.environ.get("TRAILER_IA_GRANDE", "").strip()
@@ -116,6 +127,8 @@ def ia_grande():
         import ia_propia
         if ia_propia.gemma_elegida()[0] == "gemma_chica":
             pide = GRANDE_LIBRE_CHICA_GB
+        elif _grande_en_8bits():
+            pide = GRANDE_LIBRE_8BITS_GB
     except Exception:
         pass
     if libre is not None and libre < pide:
@@ -576,7 +589,10 @@ def proveedores_onnx():
     """["DmlExecutionProvider", "CPUExecutionProvider"] si hay DirectML (Windows), si no solo el procesador."""
     if _onnx["provs"] is None:
         p = ["CPUExecutionProvider"]
-        if os.name == "nt" and os.environ.get("TRAILER_DML") != "0":
+        # (22-dic, MEDIDO: 16 de 16 veces, con la tarjeta libre) con CUDA_VISIBLE_DEVICES=-1 (las pruebas en seco) el
+        # controlador de NVIDIA se cae al crear una sesión de DirectML y se lleva el proceso: entonces, el procesador
+        if os.name == "nt" and os.environ.get("TRAILER_DML") != "0" and \
+                os.environ.get("CUDA_VISIBLE_DEVICES", "").strip() != "-1":
             try:
                 import onnxruntime as ort
                 if "DmlExecutionProvider" in ort.get_available_providers():
@@ -622,6 +638,23 @@ def _tiempo_run(s, n=4):
     return (time.perf_counter() - t) / n
 
 
+# (22-dic, mejora 2556; VISTO: con DaVinci, la IA grande y CLIP a la vez —15,4 de 15,9 GB— abrir el buscador de caras con
+# DirectML tumbó el proceso ENTERO: «access violation» dentro de onnxruntime, que ningún `except` atrapa) con menos de
+# esto libre, el modelo chico abre en el procesador: más lento, pero el trabajo sigue
+DML_LIBRE_GB = 1.0
+
+
+def _sin_sitio_en_la_tarjeta():
+    try:
+        import mejoras
+        if not mejoras.activa(2556):
+            return False
+        libre = vram_libre_gb()
+        return libre is not None and libre < DML_LIBRE_GB
+    except Exception:
+        return False
+
+
 def sesion_onnx(ruta, hilos=1, paralelo=1):
     """Una sesion de onnxruntime con DirectML si la hay y rinde (si no, en el procesador). paralelo: cuantos hilos la
     usarian a la vez en el procesador (las caras, 8): con formas fijas se mide una vez y DirectML se queda solo si da al
@@ -636,9 +669,12 @@ def sesion_onnx(ruta, hilos=1, paralelo=1):
         if provs[0] == "DmlExecutionProvider":
             op.enable_mem_pattern = False                  # DirectML lo pide
             op.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        elif hilos and hilos > 1:
+            # (23-dic, MEDIDO en musica_ia) girando en vacío con la cortesía y el tope del 85 %, los hilos se ahogan
+            op.add_session_config_entry("session.intra_op.allow_spinning", "0")
         return ort.InferenceSession(ruta, op, providers=provs)
     provs = proveedores_onnx()
-    if provs[0] != "DmlExecutionProvider":
+    if provs[0] != "DmlExecutionProvider" or _sin_sitio_en_la_tarjeta():
         return nueva(["CPUExecutionProvider"])
     clave = _decision_clave(ruta, hilos, paralelo)
     ya = _decision(clave)

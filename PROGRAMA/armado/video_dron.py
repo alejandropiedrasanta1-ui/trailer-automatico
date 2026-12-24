@@ -61,6 +61,19 @@ ENTRA_S = 0.25                   # la canción cortada a medias entra con este f
 SUBIDA_EN = 0.4                  # la subida de la canción, hacia esta parte del video
 CORTA_HOLGURA_S = 6.0            # una «EPICA CORTA» sirve entera si dura el video ± esto
 PASO_S = 0.5
+# (23-dic, mejora 2817; VISTO en la boda 14-nov: el video de dron abría con un carro gris en medio de un callejón y el
+# fotógrafo con su foco cruzando, y él salía también en los dos últimos planos) lo que la IA ya dijo de cada cuadro: la
+# memoria del juez («un callejón con vehículos», «… y un camarógrafo», su nota) y la belleza de cada rato (derivados)
+CARROS_RE = r"veh[íi]culo|\bautos?\b|autom[óo]vil|carro|camioneta|\bcoches?\b|\bbus\b|estacionad"
+EQUIPO_RE = r"camar[óo]graf|fot[óo]graf|\bdron\b"
+FEO = 0.6                        # un momento que vale menos que esto de lo normal no entra (si queda con qué llegar a 15 s)
+PAISAJE_RE = r"monta[ñn]a|volc[áa]n|\bcielo\b|atardecer|puesta de sol|\bmar\b|\blago\b|bosque|paisaje|\bvalle\b"
+PAISAJE_VALE = 1.4               # ... lo que vale más un momento así, y al elegir con cuál se abre
+FINAL_S = 8.0                    # (mejora 2818) el último momento, si es de los hermosos, dura hasta esto
+CERCA_TXT_S = (3.0, 1.0)         # los carros no se van (el callejón entero); una persona, en un segundo ya cruzó
+BEL_BIEN = 7.5                   # la belleza de una aérea bonita (0 a 10)
+MISMO_ENCUADRE = 0.93            # (mejora 2818, dino) el dron flotando quieto da el mismo cuadro minutos después: solo uno
+ABRE_S = 20.0                    # (mejora 2541) la primera aérea de otro video, si sale antes de esto, es la que lo abre
 VERSION = 3                      # al subirlo se rehace la música (3: momentos al compás con zoom)
 
 
@@ -114,6 +127,84 @@ def _vale_mov(m):
     return QUIETA_VALE + (1.0 - QUIETA_VALE) * min(1.0, (m - QUIETA) / (MUEVE_PLENO - QUIETA))
 
 
+def _sabe(v):
+    """([(segundo, nota, lo que se ve)], [(segundo, belleza)]) de esa toma de dron: lo que las IA ya dejaron escrito."""
+    k = v.get("ruta")
+    if k not in _SABE:
+        cuadros = []
+        try:
+            import juez_plan
+            fr = juez_plan._Fresco(None, True)
+            toma = fr._toma(v)
+            for q, d in juez_plan._memoria().items():
+                de, _s, t = q.rpartition("|")
+                if de == toma and len(d) > 2 and isinstance(d[0], (int, float)):
+                    cuadros.append((float(t), float(d[0]), str(d[2] or "")))
+        except Exception:
+            pass
+        bel = [(float(t), float(b)) for t, b in (v.get("der") or {}).get("bel_t") or ()]
+        _SABE[k] = (sorted(cuadros), sorted(bel))
+    return _SABE[k]
+
+
+_SABE = {}
+
+
+def bonito(v, x, largo):
+    """(mejora 2817) Lo bonito que es ese momento según lo que las IA ya vieron en él: 1 lo normal (o nadie dijo nada),
+    menos con carros delante, con el fotógrafo en el cuadro o con mala nota; hasta 1,15 lo hermoso."""
+    if not _mejora(2817):
+        return 1.0
+    import re
+    cuadros, bel = _sabe(v)
+    r = 1.0
+    aqui = [c for c in cuadros if x - 0.5 <= c[0] <= x + largo + 0.5]
+    if aqui:
+        n = sum(c[1] for c in aqui) / len(aqui)
+        r *= max(0.3, min(1.1, 1.0 + 0.2 * (n - 6.0))) if n < 6.0 else min(1.1, 1.0 + 0.04 * (n - 6.0))
+    for rx, cerca, cuesta in ((CARROS_RE, CERCA_TXT_S[0], 0.4), (EQUIPO_RE, CERCA_TXT_S[1], 0.4)):
+        ts = [c[2] for c in cuadros if x - cerca <= c[0] <= x + largo + cerca]
+        if ts and (4 if rx is CARROS_RE else 6) * sum(1 for q in ts if re.search(rx, q, re.I)) >= len(ts):
+            r *= cuesta
+    if len(aqui) > 1 and 4 * sum(1 for c in aqui if re.search(PAISAJE_RE, c[2], re.I)) >= len(aqui):
+        r *= PAISAJE_VALE
+    if bel:
+        ns = [_entre(bel, x + largo * p) for p in (0.1, 0.5, 0.9)]
+        r *= max(0.5, min(1.15, sum(ns) / 3.0 / BEL_BIEN))
+    return r
+
+
+def _entre(xs, t):
+    """El valor en t de una lista [(segundo, valor)] (recta entre los dos de al lado)."""
+    antes = [q for q in xs if q[0] <= t]
+    luego = [q for q in xs if q[0] > t]
+    if not antes or not luego:
+        return (antes or luego)[-1 if antes else 0][1]
+    (t0, a), (t1, b) = antes[-1], luego[0]
+    return a + (b - a) * (t - t0) / max(1e-6, t1 - t0)
+
+
+def _mismo_encuadre(plan, v, x, largo, elegidos):
+    """(mejora 2818) ¿Se ve igual que otro momento ya elegido? (DINO, en medio y en las puntas)."""
+    if not _mejora(2818) or not hasattr(plan, "dino_en"):
+        return None
+    try:
+        hs = [plan.dino_en(v, x + largo * p) for p in (0.15, 0.5, 0.85)]
+        if hs[1] is None:
+            return None
+        return any(float(a @ b) >= MISMO_ENCUADRE for e in elegidos for a in e.get("_d") or () if a is not None
+                   for b in hs if b is not None)
+    except Exception:
+        return None
+
+
+def _dinos(plan, v, x, largo):
+    try:
+        return [plan.dino_en(v, x + largo * p) for p in (0.15, 0.5, 0.85)]
+    except Exception:
+        return []
+
+
 def _choca(elegidos, ruta, x, largo, separa=MISMA_SEPARA_S):
     return any(e["ruta"] == ruta and x < e["ini"] + e["largo"] + separa and e["ini"] < x + largo + separa
                for e in elegidos)
@@ -137,10 +228,80 @@ def _se_parece(huellas, elegidos):
     return any((a ^ b).bit_count() <= PARECIDO_BITS for e in elegidos for a in e["_h"] for b in huellas)
 
 
-def repartir(plan, drones, log=print):
+def aperturas(drones):
+    """(22-dic, mejora 2541; la persona, al ver el VIDEO DRON del XV 13-dic: «las intros del dron no me gusta que sea
+    la misma intro de los videos horizontales») [(toma, segundo, largo)] la aérea que ABRE cada otro video ya armado
+    con estas tomas: la primera de su línea real (la guarda vista_previa.anotar al terminar cada línea), si sale en
+    sus primeros ABRE_S. [] si no hay ninguna."""
+    out = []
+    try:
+        por = {os.path.normcase(os.path.abspath(v["ruta"])): v for v in drones if v.get("ruta")}
+        donde = os.path.join(rutas.DATOS, "vistas_previas")
+        for n in sorted(os.listdir(donde)):
+            if not n.lower().endswith(".json") or n.lower().endswith(".plan.json"):    # (2623) .plan: aún no es su línea
+                continue
+            try:
+                with open(os.path.join(donde, n), encoding="utf-8") as f:
+                    j = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if es_linea(j.get("nombre") or ""):
+                continue
+            aereas = [c for c in j.get("video") or []
+                      if c.get("ruta") and os.path.normcase(os.path.abspath(c["ruta"])) in por]
+            if not aereas:
+                continue
+            c = min(aereas, key=lambda c: float(c.get("t0") or 0.0))
+            if float(c.get("t0") or 0.0) <= ABRE_S:
+                out.append((por[os.path.normcase(os.path.abspath(c["ruta"]))], float(c.get("src") or 0.0),
+                            max(PASO_S, float(c.get("src_dur") or 0.0))))
+    except Exception:
+        pass
+    return out
+
+
+def repartir(plan, drones, log=print, evitar=None):
     """(dur, [pieza]) en el orden del día: los momentos más bonitos y distintos de las tomas de dron (ver el inicio).
-    pieza = {ruta, ini, largo, lo, hi (el tramo bueno donde está), mov, vale}. (None, motivo) si no llega a DUR_MIN_S."""
+    pieza = {ruta, ini, largo, lo, hi (el tramo bueno donde está), mov, vale}. (None, motivo) si no llega a DUR_MIN_S.
+    evitar (mejora 2541): [(toma, segundo, largo)] los momentos que ABREN los otros videos (aperturas): ni esos ni los
+    que se ven igual (PARECIDO_BITS) entran aquí —el video de dron abre con otra imagen—, mientras siga saliendo."""
+    vistos = []
+    if evitar and _mejora(2541):
+        vistos = [{"ruta": v["ruta"], "ini": float(a), "largo": float(l), "_h": _huellas(v, float(a), float(l))}
+                  for v, a, l in evitar]
+    if vistos:
+        # sin ese momento puede faltar uno para llegar a DUR_MIN_S: antes que meter uno flojo (vale menos de la mitad
+        # del mejor: MEDIDO en el XV 13-dic, entraba el dron casi quieto, movimiento 0,18), se alargan los bonitos
+        for sin_flojos in (True, False):
+            dichos = []
+            dur, r = _repartir(plan, drones, lambda *a: dichos.append(a), vistos, sin_flojos)
+            if dur:
+                for a in dichos:
+                    log(*a)
+                log("Video de dron: su propia apertura: el momento aéreo que abre %s (y los que se ven igual) no "
+                    "entra aquí." % ("otro video" if len(vistos) == 1 else "los otros %d videos" % len(vistos)))
+                return dur, r
+        log("Video de dron: sin el momento que abre los otros videos no llega a %.0f s: entra también." % DUR_MIN_S)
+    return _repartir(plan, drones, log, [])
+
+
+def _repartir(plan, drones, log, vistos, sin_flojos=False):
+    if _mejora(2817):                                    # primero sin nada feo; si así no llega a 15 s, con lo menos feo
+        dichos = []
+        dur, r = _repartir_de(plan, drones, lambda *a: dichos.append(a), vistos, sin_flojos, FEO)
+        if dur:
+            for a in dichos:
+                log(*a)
+            return dur, r
+        log("Video de dron: sin los ratos feos (carros delante, el fotógrafo, mala nota) no llega a %.0f s: entra lo menos "
+            "feo." % DUR_MIN_S)
+    return _repartir_de(plan, drones, log, vistos, sin_flojos, 0.0)
+
+
+def _repartir_de(plan, drones, log, vistos, sin_flojos, piso):
     cands = []
+    por_ruta = {v["ruta"]: v for v in drones}
+    feos = 0
     for v in drones:
         for a, b in plan.utiles(v):
             if b - a < PLANO_MIN_S:
@@ -148,14 +309,23 @@ def repartir(plan, drones, log=print):
             largo = min(PLANO_S, b - a)
             x = a
             while x + largo <= b + 1e-6:
+                if vistos and (_choca(vistos, v["ruta"], x, largo, 0.0) or _se_parece(_huellas(v, x, largo), vistos)):
+                    x += PASO_S                         # (mejora 2541) abre otro video: aquí no
+                    continue
                 sc = plan.puntaje(v, x, largo)
                 if sc is not None:
                     m = _mov(v, x, largo)
                     # (VISTO 17-dic) el puntaje de los tráilers castiga la cámara que se mueve (Planificador: «arranca»,
                     # «cámara quieta»): aquí pesa la mitad (raíz) y manda el movimiento del dron
-                    cands.append((math.sqrt(max(0.0, float(sc))) * _vale_mov(m), v, x, largo, a, b, m))
+                    lindo = bonito(v, x, largo)
+                    if lindo < piso:
+                        feos += 1
+                    else:
+                        cands.append((math.sqrt(max(0.0, float(sc))) * _vale_mov(m) * lindo, v, x, largo, a, b, m))
                 x += PASO_S
     cands.sort(key=lambda c: -c[0])
+    if feos:
+        log("Video de dron: %.0f s de dron no entran: carros delante, el fotógrafo en el cuadro o mala nota." % (feos * PASO_S))
     elegidos, usos = [], {}
     tope_vale = None                                    # (mejora 2371) lo que vale el mejor momento
     while len(elegidos) < MAX_PLANOS and sum(e["largo"] for e in elegidos) < DUR_MAX_S - 1e-6:
@@ -167,7 +337,7 @@ def repartir(plan, drones, log=print):
             if _choca(elegidos, v["ruta"], x, largo):
                 continue
             h = _huellas(v, x, largo)
-            if _se_parece(h, elegidos):
+            if _se_parece(h, elegidos) or _mismo_encuadre(plan, v, x, largo, elegidos):
                 continue
             val = sc * USO_TOMA ** usos.get(v["ruta"], 0)
             if mejor is None or val > mejor[0]:
@@ -181,10 +351,15 @@ def repartir(plan, drones, log=print):
             log("Video de dron: %d momentos bonitos; los que quedan valen menos de la mitad (quietos o feos): no entran."
                 % len(elegidos))
             break
+        elif sin_flojos and len(elegidos) >= 3 and mejor[0] < VALE_MIN_PARTE * tope_vale:
+            log("Video de dron: %d momentos bonitos, que se alargan; los que quedan valen menos de la mitad: no entran."
+                % len(elegidos))
+            break
         sc, v, x, largo, a, b, m = mejor[1]
         elegidos.append({"ruta": v["ruta"], "ini": round(x, 2), "largo": largo, "lo": round(a, 2), "hi": round(b, 2),
                          "mov": None if m is None else round(m, 2), "vale": round(mejor[0], 3),
-                         "hora": v.get("hora") or "", "_h": _huellas(v, x, largo)})
+                         "hora": v.get("hora") or "", "_h": _huellas(v, x, largo),
+                         "_d": _dinos(plan, v, x, largo) if _mejora(2818) else None})
         usos[v["ruta"]] = usos.get(v["ruta"], 0) + 1
     total = sum(e["largo"] for e in elegidos)
     for e in sorted(elegidos, key=lambda e: -e["vale"]):    # poco dron: los momentos se alargan en su tramo bueno
@@ -192,9 +367,11 @@ def repartir(plan, drones, log=print):
             break
         otros = [o for o in elegidos if o is not e]
         while total < DUR_MIN_S and e["largo"] < PLANO_MAX_S:
-            if e["ini"] + e["largo"] + PASO_S <= e["hi"] and not _choca(otros, e["ruta"], e["ini"], e["largo"] + PASO_S):
+            v_e = por_ruta[e["ruta"]]
+            if e["ini"] + e["largo"] + PASO_S <= e["hi"] and bonito(v_e, e["ini"] + e["largo"] - 1.0, 1.0 + PASO_S) >= piso \
+                    and not _choca(otros, e["ruta"], e["ini"], e["largo"] + PASO_S):
                 e["largo"] += PASO_S
-            elif e["ini"] - PASO_S >= e["lo"] and not _choca(otros, e["ruta"], e["ini"] - PASO_S, e["largo"] + PASO_S):
+            elif e["ini"] - PASO_S >= e["lo"] and bonito(v_e, e["ini"] - PASO_S, 1.0 + PASO_S) >= piso and not _choca(otros, e["ruta"], e["ini"] - PASO_S, e["largo"] + PASO_S):
                 e["ini"] -= PASO_S
                 e["largo"] += PASO_S
             else:
@@ -204,9 +381,43 @@ def repartir(plan, drones, log=print):
         return None, ("de %d toma%s de dron solo %.0f s se ven bien (hacen falta %.0f)"
                       % (len(drones), "" if len(drones) == 1 else "s", total, DUR_MIN_S))
     elegidos.sort(key=lambda e: (e["hora"], e["ruta"], e["ini"]))
+    if _mejora(2818) and len(elegidos) > 1:
+        total = _abre_hermoso(elegidos, por_ruta, total, log)
     for e in elegidos:
         e.pop("_h", None)                                  # (no va al info.json)
+        e.pop("_d", None)
     return float(int(min(total, DUR_MAX_S) + 1e-6)), elegidos
+
+
+def _abre_hermoso(elegidos, por_ruta, total, log):
+    """(23-dic, mejora 2818) Lo primero que se ve es lo más hermoso de la primera toma del día (o de todas, si la primera es
+    bastante menos). Los momentos de su toma de antes de él salen si sin ellos sigue llegando a DUR_MIN_S: nunca volver
+    atrás en el vuelo. Cambia elegidos y devuelve cuánto suman."""
+    def luce(e):                                         # lo hermoso pesa el doble al elegir con qué se abre
+        return e["vale"] * bonito(por_ruta[e["ruta"]], e["ini"], e["largo"]) ** 2
+    primera = [e for e in elegidos if e["ruta"] == elegidos[0]["ruta"]]
+    abre = max(primera, key=luce)
+    todas = max(elegidos[:-1], key=luce)
+    if luce(abre) < 0.6 * luce(todas):
+        abre = todas
+    antes = [e for e in elegidos if e["ruta"] == abre["ruta"] and e["ini"] < abre["ini"]]
+    if antes and total - sum(e["largo"] for e in antes) >= DUR_MIN_S - 1e-6:
+        for e in antes:
+            elegidos.remove(e)
+            total -= e["largo"]
+    if elegidos[0] is not abre:
+        elegidos.remove(abre)
+        elegidos.insert(0, abre)
+    # el final —los novios saliendo, casi siempre— respira: sigue un poco más si lo que sigue es igual de bonito
+    fin = elegidos[-1]
+    otros = [e for e in elegidos if e is not fin]
+    v = por_ruta[fin["ruta"]]
+    while fin["largo"] < FINAL_S and total < DUR_MAX_S and fin["ini"] + fin["largo"] + PASO_S <= fin["hi"]             and bonito(v, fin["ini"], fin["largo"]) >= 1.0 and bonito(v, fin["ini"] + fin["largo"] - 1.0, 1.0 + PASO_S) >= 1.0             and not _choca(otros, fin["ruta"], fin["ini"], fin["largo"] + PASO_S):
+        fin["largo"] += PASO_S
+        total += PASO_S
+    log("Video de dron: abre con lo más hermoso (%s, a los %.0f s de su toma)." % (
+        os.path.basename(abre["ruta"])[:8], abre["ini"]))
+    return total
 
 
 def cortes(info, reparto, log=print):
@@ -380,7 +591,9 @@ def preparar(tipo_evento, dur, log=print):
     c = carpeta()
     os.makedirs(c, exist_ok=True)
     st = os.stat(ruta)
-    clave = "%d|%s|%d|%d|%.0f" % (VERSION, os.path.normcase(ruta), st.st_size, int(st.st_mtime), dur)
+    eco = _mejora(2708)                               # (23-dic) su música cierra en un golpe con su cola de eco
+    clave = "%d|%s|%d|%d|%.0f%s" % (VERSION, os.path.normcase(ruta), st.st_size, int(st.st_mtime), dur,
+                                    "|eco" if eco else "")
     musica = os.path.join(c, "musica.m4a")
     try:
         with open(os.path.join(c, "info.json"), encoding="utf-8") as f:
@@ -395,6 +608,9 @@ def preparar(tipo_evento, dur, log=print):
     if not _hacer_musica(ruta, desde, dur, musica, log):
         return None
     golpes, compases, subida = automaticas._ritmo(musica, dur)
+    if eco:                                           # después de medir su ritmo: los cortes son los mismos
+        import musica_cristiana
+        musica_cristiana.cerrar(musica, dur, golpes, FUNDIDO_S, log)
     info = automaticas._info_base(NOMBRE, False, dur, [], None, clave)
     info.update({"solo": "dron", "clave": clave, "seccion": "dron", "cancion": os.path.basename(ruta),
                  "cancion_desde": round(desde, 2), "musica_hasta_de": os.path.getsize(musica),

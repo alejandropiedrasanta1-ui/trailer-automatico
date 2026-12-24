@@ -74,6 +74,200 @@ def _mejora(n):
         return True
 
 
+# ---------------------------------------------------------------------------- un lugar con gente no es «sin sujeto»
+LUGAR_ESTADOS = ("sin_sujeto", "techo")   # lo que la 12B dice de un cuadro donde «no hay a quién mirar»
+LUGAR_GENTE = 0.8           # CLIP «gente» en ese cuadro desde el que sí hay a quién mirar
+LUGAR_BELLEZA = 6.0         # y la primera mirada de la toma: útil y con esta belleza
+LUGAR_MALA_PARTE = 0.66     # = vision_ia.DETALLE_MALA_PARTE (la toma entera es mala con esta parte de cuadros malos)
+
+
+# ------------------------------------------------------------------ para llamar «mala» a una toma, dos testigos (2590)
+TESTIGO_PREGUNTADOS = 4     # con al menos tantos cuadros preguntados uno por uno (lo que las medidas sacaron no cuenta)
+TESTIGO_SIRVE = 0.7         # ...y esta parte de «sí sirve», la toma NO es mala entera
+TESTIGO_SIRVE_NOTA = 0.52   # (22-dic) lo mismo con la pregunta de editor (2555), más dura: un «sí» es un 5 o más. MEDIDO en
+#                             las 8 «malas enteras» del XV 19-dic analizado desde cero: las 4 con trozos que sirven (los
+#                             invitados comiendo con la festejada riendo al final), de 0,54 a 0,62; las malas, 0,50 o menos
+TESTIGO_CERCA = 3.0         # un cuadro toma la respuesta del instante más cercano, a esta distancia como mucho
+TESTIGO_NO_PREGUNTADOS = 6  # y al revés: con tantos preguntados, esta parte de «sin cabeza» y sin el festejado ni los
+TESTIGO_NO = 0.8            # novios a la vista, la toma es mala aunque «de principio a fin» diga «bien»
+TESTIGO_PROTA = 0.3         # CLIP «festejada» (mediana de la toma) desde el que sí está a la vista
+CUADRO_CERCA = 1.6          # (2591) en una toma que no es mala, a esta: es el mismo segundo (se pregunta cada 3 s)
+TAPADA_ENTERA = 0.75          # (2803) parte de sus cuadros con alguien delante desde la que la toma entera queda fuera
+CUADRO_FIRME = ("espaldas", "piso")   # (2591) lo que se queda aunque el otro testigo diga que sirve
+
+
+def segundo_testigo(it, cs):
+    """(22-dic, mejora 2590; en el XV 19-dic había 4 tomas aprovechables con «TOMA MALA, NO USAR» en el nombre.) La
+    pregunta «de principio a fin» contesta por la toma entera: cuando la da por mala REPITE la misma palabra en todos sus
+    cuadros (12 «techo» seguidos, 9 «sin_sujeto», 11 «espaldas»). El otro testigo ya está guardado: la misma IA grande
+    cuadro por cuadro (ia["instantes"]), una pregunta por cuadro. MEDIDO en las 21 tomas «malas» de tres eventos (131
+    tomas), mirándolas una por una: con «sí sirve» en 0,76 o más de los cuadros preguntados, las 10 tenían trozos que
+    sirven; con 0,63 o menos, malas de verdad.
+    -> los cuadros con lo que dijo el instante más cercano (lo que las medidas ya sacan queda a su cargo), o None si el
+    segundo testigo no la salva: no hay bastantes cuadros preguntados, o él también dice que no."""
+    ia = (it or {}).get("ia") or {}
+    if ia.get("instantes_con") != "gemma-4-12b":
+        return None
+    try:
+        ins = [(float(x[0]), x[2]) for x in ia.get("instantes") or () if isinstance(x, (list, tuple)) and len(x) > 2]
+        dichos = [s for _t, s in ins if s is not None]
+        parte = TESTIGO_SIRVE_NOTA if ia.get("instantes_dicho") else TESTIGO_SIRVE
+        if len(dichos) < TESTIGO_PREGUNTADOS or sum(1 for s in dichos if s) < parte * len(dichos):
+            return None
+        out = []
+        for t, estado in cs:
+            q, s = min(ins, key=lambda x: abs(x[0] - float(t)))
+            out.append([t, "bien" if s is not False and abs(q - float(t)) <= TESTIGO_CERCA else estado])
+        return out
+    except (TypeError, ValueError):
+        return None
+
+
+def tapada_entera(it):
+    """(23-dic, mejora 2803; VISTO en la boda 62: 206 s de la ceremonia de los pétalos con un señor de espaldas pegado a la
+    cámara en los 12 cuadros, y salía 7 veces) ¿De principio a fin alguien tapa casi todos sus cuadros (TAPADA_ENTERA)?
+    Cuadro por cuadro la IA contesta que sirve —a los novios se les ve la cara al fondo—, así que ese testigo no la salva."""
+    cs = [c for c in (((it or {}).get("ia") or {}).get("detalle") or {}).get("cuadros") or ()
+          if isinstance(c, (list, tuple)) and len(c) == 2]
+    return len(cs) >= 4 and sum(1 for c in cs if c[1] == "tapada") >= TAPADA_ENTERA * len(cs)
+
+
+def cuadro_desmentido(it, cs):
+    """(22-dic, mejora 2591) Lo mismo, cuadro a cuadro, en una toma que NO es mala: «de principio a fin» también repite
+    la palabra en media toma (9 «techo» en las telas y flores del salón, 9 «borrosa» en una pareja bailando) mientras,
+    preguntada por ese mismo segundo, la IA grande dice que sirve. MIRADOS 48 de los 81 cuadros en que se contradicen
+    (131 tomas de tres eventos): «sin_sujeto» 8 de 8 buenos (la festejada sonriendo bajo el arco), «borrosa» 10 de 14,
+    «barrida», «oscura» y «tapada» 5 de 7, «techo» la mitad; «espaldas» no: 7 de 11 lo estaban de verdad, y es regla
+    de la persona. -> los cuadros con los desmentidos en «bien» (o los mismos)."""
+    ia = (it or {}).get("ia") or {}
+    if ia.get("instantes_con") != "gemma-4-12b":
+        return cs
+    try:
+        ins = [(float(x[0]), x[2]) for x in ia.get("instantes") or () if isinstance(x, (list, tuple)) and len(x) > 2]
+        if not ins:
+            return cs
+        out = []
+        for t, estado in cs:
+            if estado != "bien" and estado not in CUADRO_FIRME:
+                q, s = min(ins, key=lambda x: abs(x[0] - float(t)))
+                if s is True and abs(q - float(t)) <= CUADRO_CERCA:
+                    estado = "bien"
+            out.append([t, estado])
+        return out
+    except (TypeError, ValueError):
+        return cs
+
+
+def lugar_con_gente(it):
+    """(21-dic, mejora 2520; MEDIDO con el banco con verdad —`banco_ia.py juzgar`— en el XV 13-dic: la 034, que se
+    acerca a la carpa iluminada con los invitados en sus mesas, y la 022, que baja del techo de luces a las mesas,
+    quedaban «TOMA MALA» con TODOS sus cuadros «sin_sujeto» / «techo», aunque la primera mirada las daba por útiles
+    —belleza 7 y 6— y CLIP veía gente en cada cuadro —0,93 de media—. En las 427 tomas que la 12B tiene vistas en lo
+    analizado de D:, de las 56 que da por malas la regla solo cambia esas dos, con umbrales 0,8 / 6 o 0,7 / 5.)
+    -> (cuadros, mala, rescatados) del «de principio a fin» de la 12B: un cuadro «sin_sujeto» o «techo» donde CLIP ve
+    gente (LUGAR_GENTE) pasa a «bien» si la primera mirada dio la toma por útil con LUGAR_BELLEZA, y `mala` se
+    recalcula como en vision_ia.detalle. Piso, borrosa, tapada, espaldas, barrida y oscura no se tocan. No escribe en
+    el item: lo guardado queda como lo dijo la IA.
+    (22-dic, mejora 2590) Es la ÚNICA puerta de «toma mala»: si sigue mala, decide el segundo testigo de arriba."""
+    cs, mala, n = _por_el_lugar(it)
+    if mala and n >= 0 and _mejora(2590) and not (_mejora(2803) and tapada_entera(it)):
+        otros = segundo_testigo(it, cs)
+        if otros is not None:
+            return otros, False, sum(1 for a, b in zip(cs, otros) if a[1] != b[1]) + n
+    if not mala and n >= 0 and _mejora(2590) and solo_invitados_sin_cara(it):
+        return cs, True, n
+    if not mala and n >= 0 and _mejora(2591):
+        otros = cuadro_desmentido(it, cs)
+        return otros, False, sum(1 for a, b in zip(cs, otros) if a[1] != b[1]) + n
+    return cs, mala, max(n, 0)
+
+
+def _por_el_lugar(it):
+    """Lo de la 2520. -> (cuadros, mala, rescatados); rescatados = -1 si no hay «de principio a fin» de la 12B."""
+    ia = (it or {}).get("ia") or {}
+    det = ia.get("detalle") or {}
+    crudos = [list(c) for c in det.get("cuadros") or () if isinstance(c, (list, tuple)) and len(c) == 2]
+    mala = bool(det.get("mala"))
+    if not crudos or det.get("ia") != "12B":
+        return crudos, mala, -1
+    if not _mejora(2520):
+        return crudos, mala, 0
+    try:
+        if ia.get("util") is not True or float(ia.get("belleza") or 0) < LUGAR_BELLEZA:
+            return crudos, mala, 0
+        tm = it.get("ia_tomas") or {}
+        gente = [float(x) for x in tm.get("gente") or ()]
+        paso = float(tm.get("paso") or 2.0)
+        if not gente or paso <= 0:
+            return crudos, mala, 0
+        cs = [[c[0], "bien"] if (c[1] in LUGAR_ESTADOS
+                                 and gente[min(int(float(c[0]) / paso), len(gente) - 1)] >= LUGAR_GENTE) else c
+              for c in crudos]
+    except (TypeError, ValueError):
+        return crudos, mala, 0
+    n = sum(1 for a, b in zip(crudos, cs) if a[1] != b[1])
+    if n and mala:
+        mala = sum(1 for c in cs if c[1] != "bien") >= LUGAR_MALA_PARTE * len(cs)
+    return cs, mala, n
+
+
+def solo_invitados_sin_cara(it):
+    """(22-dic, mejora 2590) True si cuadro por cuadro la IA grande dijo «sin cabeza» en casi toda la toma (TESTIGO_NO) y
+    ni la festejada ni los novios están a la vista. VISTO en el XV 19-dic: «19:50:25», un jardín a oscuras con invitados
+    de espaldas, 8 de 9 «sin cabeza», entraba entera porque «de principio a fin» decía «bien». En 131 tomas de tres
+    eventos solo cambia esa; el vals, la misa y la salida —donde sí sale quien importa— siguen como estaban."""
+    ia = (it or {}).get("ia") or {}
+    try:
+        dichos = [x for x in ia.get("instantes") or () if isinstance(x, (list, tuple)) and len(x) > 2 and x[2] is not None]
+        sin = sum(1 for x in dichos if x[2] is False and len(x) > 3 and x[3] == "sin_cabeza")
+        if len(dichos) < TESTIGO_NO_PREGUNTADOS or sin < TESTIGO_NO * len(dichos):
+            return False
+        if (ia.get("detalle") or {}).get("quien") not in ("invitados", "lugar", "nadie", None, ""):
+            return False
+        ve = sorted(float(x) for x in (it.get("ia_tomas") or {}).get("festejada") or ())
+        return not ve or ve[len(ve) // 2] < TESTIGO_PROTA
+    except (TypeError, ValueError):
+        return False
+
+
+def cabeza_falsa(it, t):
+    """(21-dic, mejora 2521; la persona: «quédate con las IA grandes y mejóralas». MEDIDO: de los 443 instantes que la
+    pasada cuadro por cuadro de la 12B da por malos en lo analizado de D:, 377 —el 85 %— son «sin_cabeza», 109 tomas.
+    Mirando 24 al azar de 3 eventos: 1 lo estaba de verdad, 5 eran malos por otra cosa —una espalda que tapa, a
+    oscuras— y 18 eran cuadros BUENOS: el primer baile, la ceremonia, la festejada bailando. Cada uno sacaba ~3 s.)
+    True si el «sin_cabeza» del instante t NO se sostiene: la misma 12B, mirando la toma de principio a fin, dio por
+    «bien» los cuadros que lo rodean (el de antes y el de después; en una punta, el único que tiene). En la muestra
+    eso deja pasar los 18 buenos y sostiene los 3 malos claros (su cuadro vecino dice espaldas, tapada o borrosa).
+    Con la toma mala entera, o sin el «de principio a fin» de la 12B, no desmiente nada."""
+    if not _mejora(2521) or (((it or {}).get("ia") or {}).get("detalle") or {}).get("ia") != "12B":
+        return False
+    cs, mala, _n = lugar_con_gente(it)
+    if mala or len(cs) < 3:
+        return False
+    try:
+        t = float(t)
+        antes = [c[1] for c in cs if float(c[0]) <= t]
+        despues = [c[1] for c in cs if float(c[0]) > t]
+    except (TypeError, ValueError):
+        return False
+    vecinos = antes[-1:] + despues[:1]
+    return bool(vecinos) and all(e == "bien" for e in vecinos)
+
+
+def sin_falsos(it):
+    """(22-dic, mejora 2595) Los instantes «cuadro por cuadro» de la toma con los «sin cabeza» desmentidos (cabeza_falsa) en
+    buenos: lo mismo que cuenta el armado. Con ellos decide analizar_material si la toma queda fuera ENTERA. VISTO en el XV
+    19-dic: «20:06:52», el arco de flores con luces, se llamaba «USAR 0-9 S» y estaba descartada («de cabeza en el 60 %»)
+    por un «sin cabeza» que la toma entera desmiente. -> la lista nueva, o None si nada cambia."""
+    ins = ((it or {}).get("ia") or {}).get("instantes") or []
+    out, n = [], 0
+    for x in ins:
+        if isinstance(x, (list, tuple)) and len(x) > 3 and x[2] is False and x[3] == "sin_cabeza" and cabeza_falsa(it, x[0]):
+            x, n = [x[0], x[1], True, ""] + list(x[4:]), n + 1
+        out.append(x)
+    return out if n else None
+
+
 # ------------------------------------------------------------------------------------------------ lo que trae el item
 def _caras(it):
     c = (it or {}).get("caras")

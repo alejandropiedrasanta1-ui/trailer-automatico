@@ -29,6 +29,7 @@ class Guion:
             ("plantillas", w._plantillas_barra),
             ("canciones", lambda: w._ver_canciones(4)),
             ("intro", lambda: w._ver_intro(0)),
+            ("intros", w._mas_intros), ("finales", w._mas_finales),      # (22-dic, mejora 2546)
         ]
         solo = [s for s in os.environ.get("CAP_POPUPS", "").split(",") if s]
         self.pasos = [(4500, None)]

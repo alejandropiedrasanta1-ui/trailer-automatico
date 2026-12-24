@@ -31,6 +31,12 @@ def _malo_ia(it, x):
     (build_trailers._cuadro_malo): al dron no se le piden caras y desde el aire se mira hacia abajo."""
     if len(x) < 3 or x[2] is not False:
         return False
+    if len(x) > 3 and x[3] == "sin_cabeza":      # (21-dic, mejora 2521) el que la toma entera desmiente no cuenta
+        try:
+            if __import__("derivados_personas").cabeza_falsa(it, x[0]):
+                return False
+        except Exception:
+            pass
     return not (it.get("tipo") == "dron" and len(x) > 3 and x[3] in ("sin_cara", "sin_cabeza", "piso"))
 
 
@@ -51,6 +57,8 @@ def ventana(p, fps=24.0):
 
 
 def _malo(p, fps, es_malo=None):
+    if p.get("juez"):                            # (22-dic, mejora 2522) lo que el juez del plan da por malo y no pudo
+        return True                              # cambiar (juez_plan.repasar) también cuenta en la nota
     it = p.get("item") or {}
     ini, dur = ventana(p, fps)
     inst = [x for x in (it.get("ia") or {}).get("instantes") or [] if ini - 0.5 <= x[0] <= ini + dur + 0.5]
@@ -229,6 +237,7 @@ def medidas(zonas, fps=24.0, es_malo=None):
     durs, rutas_, fotos, malos, prota, cercanos, momentos = [], [], 0, 0, 0, 0, set()
     malos_vivo = 0                               # (21-dic) los malos de un momento en vivo (va entero)
     tapados = []                                 # (mejora 2367) el plano abre tapado con una toma de apoyo
+    fuentes = []                                 # (mejora 2589) (de, a) segundos de la toma que enseña cada plano
     horas, posados, racha, racha_max = [], 0, 0, 0
     claves_vistas = set()
     huellas_p = []                               # (15-dic, mejora 355) la huella de imagen (dHash) de cada plano
@@ -245,6 +254,8 @@ def medidas(zonas, fps=24.0, es_malo=None):
         durs.append(d)
         rutas_.append(it.get("ruta") or "")
         tapados.append(bool(p.get("abre_con_apoyo")))
+        v0, vl = ventana(p, fps) if _activa(2717) else (a_p, d * float(p.get("vel") or 1.0))
+        fuentes.append((v0, v0 + vl))
         # (8-dic noche, mejora 98) la historia en orden y los posados seguidos también se miden en seco
         if it.get("tipo") != "foto" and it.get("hora") and it.get("reloj") != "dudoso":
             horas.append(str(it["hora"]))
@@ -275,7 +286,10 @@ def medidas(zonas, fps=24.0, es_malo=None):
     usos = {}
     for r in rutas_:
         usos[r] = usos.get(r, 0) + 1
-    seguidas = sum(1 for a, b, tb in zip(rutas_, rutas_[1:], tapados[1:]) if a and a == b and not tb)
+    # (22-dic, mejora 2589) si el segundo sigue donde acaba el primero no hay corte a la vista: no cuenta
+    corridos = [False] + [abs(b0 - a1) < 1.5 / float(fps) for (_a0, a1), (b0, _b1) in zip(fuentes, fuentes[1:])]
+    seguidas = sum(1 for a, b, tb, co in zip(rutas_, rutas_[1:], tapados[1:], corridos[1:])
+                   if a and a == b and not tb and not (co and _activa(2589)))
     # (mejora 355 de las 200) lo que SE VE igual cerca en la línea (a menos de VISTO_IGUAL_CERCA planos), aunque sea de
     # otra toma o de otra parte: «la misma imagen dos veces» por huella, no por nombre
     iguales_cerca, nombres_ig = 0, set()
@@ -288,7 +302,8 @@ def medidas(zonas, fps=24.0, es_malo=None):
                 nombres_ig.add(nombre_corto(r2))
                 break
     # (mejora 354) qué tomas: el consejo las nombra para ir a verlas
-    nombres_seg = sorted({nombre_corto(a) for a, b, tb in zip(rutas_, rutas_[1:], tapados[1:]) if a and a == b and not tb})
+    nombres_seg = sorted({nombre_corto(a) for a, b, tb, co in zip(rutas_, rutas_[1:], tapados[1:], corridos[1:])
+                          if a and a == b and not tb and not (co and _activa(2589))})
     mas = max(usos, key=usos.get)
     return {"planos": n, "segundos": round(sum(durs), 1), "plano_medio_s": round(media, 2),
             "ritmo_variacion": round(var, 2), "tomas_distintas": len(usos), "mas_usada": max(usos.values()),

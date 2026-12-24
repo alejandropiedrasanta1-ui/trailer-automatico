@@ -29,6 +29,9 @@ Item {
                                           easing.overshoot: 2.4 } }
     transform: Translate { y: zona.containsMouse && !zona.pressed && !b._quieto ? -b.px(3) : 0
                            Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } } }
+    // (23-dic, mejora 2830) la letra cambia de color a la par que el cristal: al pasar de «En uso» (blanco) a «Usar esta
+    // plantilla» quedaba 0,1 s en blanco sobre blanco
+    readonly property bool p2830: typeof pulido !== "undefined" && !!pulido.m2830
     // teclado: Tab llega aqui, Enter o Espacio lo pulsan
     activeFocusOnTab: true
     Keys.onReturnPressed: if (b.activo && !b.ocupado) { if (b.girar) vuelta.restart(); b.clic() }
@@ -80,6 +83,7 @@ Item {
             minimumPixelSize: b.px(24)
             elide: Text.ElideNone           // (con «…» el corte ganaba al achicado)
             text: b.texto; color: b.principal ? "#04150D" : "#F1F5F6"
+            Behavior on color { enabled: b.p2830 && !b._quieto; ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
             font.family: b.familia; font.pixelSize: b.px(34); font.weight: b.principal ? Font.Bold : Font.DemiBold
         }
     }

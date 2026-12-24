@@ -49,6 +49,10 @@ HORIZONTAL = "TRAILER PLANTILLA 4"
 # de esa canción (2:55), con la intro de 8 fotos de la PLANTILLA 4 y ninguna foto después
 HORIZONTAL_5 = "TRAILER PLANTILLA 5"
 HORIZONTALES = (HORIZONTAL, HORIZONTAL_5)
+# (23-dic, mejora 2779; la persona: «la plantilla horizontal 2 tiene problemas: mete 2 canciones y no debe, solo 1; déjalo
+# hasta que termine esa canción y ahí finalizas». La 2364 le pegaba a los 106 s la canción de fiesta del programa) estas
+# suenan con UNA canción, la suya, de principio a fin: el video acaba donde ella acaba
+UNA_CANCION_H = (HORIZONTAL_5,)
 MUSICA_FIJA_H = {HORIZONTAL_5: "TRAILER PLANTILLA 2"}
 DUR_MIN_H, DUR_MAX_H = 60.0, 300.0
 DUR_VERTICAL = 60.0              # (la persona: «las 3 de 1 min»)
@@ -135,6 +139,11 @@ if PELICULA_H in LARGAS:
 def etiqueta(nombre):
     """«Para XV años» / «Para bodas» de una horizontal automática ('' si no lleva)."""
     return ETIQUETA_H.get(str(nombre or "").strip().upper(), "")
+
+
+def una_cancion(nombre):
+    """(mejora 2779) ¿Esa plantilla suena con una sola canción de principio a fin (sin la de fiesta al final)?"""
+    return str(nombre or "").strip().upper() in UNA_CANCION_H and _mejora(2779)
 
 
 def solo_h():
@@ -831,6 +840,11 @@ def _planos_golpe_suelto(golpes, compases, subida, dur, corte, intro_fotos, rng,
     t = 0.0
     fin_final = dur - FINAL_S[0]
     b = siguiente(t, *APERTURA_S)
+    if dur - b < FINAL_S[0] / 2.0:
+        # (23-dic; COMPROBADO con una mezcla cuya última canción entra a 2 s del final: el último plano salía al revés, de
+        # -0,1 a -2,2 s, y con 3,5 s era un parpadeo de 0,17) en una parte tan corta no caben dos planos: uno solo
+        poner(t, dur, final_fiesta=True)
+        return out
     # (7-dic, la persona viendo la PLANTILLA 4 de la boda del 27-nov: «saltos de tomas del día a la noche, no hay un
     # orden cronológico»: abría una toma del vestido de día, luego las 8 fotos —de noche— y otra vez el día) con intro
     # de fotos, el primer plano ES la primera foto: la intro entera es de fotos y después el día, en orden
@@ -920,6 +934,46 @@ def _ritmo_partes(partes, dur):
                     "compases": [round(float(c), 3) for c in r.get("compases") or [] if 0 <= float(c) <= b - a],
                     "subida": r.get("subida"), "acentos": fuerza if len(fuerza) == len(gs) else []})
     return out
+
+
+def ritmo_de_mezcla(mezcla, partes, dur):
+    """(22-dic, mejora 2580) El «ritmo» de una mezcla ya hecha de canciones (la música cristiana). partes = [(ruta, segundo
+    de la canción en que entra, desde, hasta, velocidad)]. Cada canción pone SUS golpes y compases (los de la canción
+    entera, ya guardados: sin volver a pasar la IA) donde suenan; la fuerza de cada golpe y la subida se miden sobre la
+    mezcla, que es lo que se oye, en una sola lectura. {golpes, compases, subida, acentos, pulso, partes}, como el que
+    guarda _hacer, o None si alguna canción no tiene golpes fiables."""
+    import numpy as np
+    import musica_ia
+    if not partes:
+        return None
+    y = musica_ia._audio(mezcla)
+    if len(y) < 5 * musica_ia.SR:
+        return None
+    esp = musica_ia.espectro(y)
+    flujo = np.r_[0.0, np.maximum(0.0, np.diff(esp, axis=0)).sum(axis=1)]
+    med = float(np.median(flujo)) or 1e-6
+
+    def fuerza(t):                                # la misma cuenta que acentos()
+        i = int(round(t * musica_ia.FPS))
+        xs = flujo[max(0, i - 2):i + 3]
+        return round(float(xs.max()) / med, 2) if len(xs) else 0.0
+    ps = []
+    for ruta, s0, a, b, f in partes:
+        a, b, f = float(a), min(float(b), dur), float(f or 1.0)
+        r = musica_ia.analizar(ruta, 0.0, None) or {}
+        gs, cs = ([round(max(0.0, (float(x) - s0) / f), 3) for x in r.get(k) or [] if s0 - 0.02 <= float(x) < s0 + (b - a) * f]
+                  for k in ("golpes", "compases"))
+        if len(gs) < 8 and b - a >= 8.0:
+            return None
+        _p, sub = musica_ia._partes(esp[int(a * musica_ia.FPS):int(b * musica_ia.FPS)], cs, b - a)
+        ps.append({"desde": round(a, 3), "hasta": round(b, 3), "golpes": gs, "compases": cs, "subida": sub,
+                   "acentos": [fuerza(a + g) for g in gs]})
+    golpes, compases = ([round(p["desde"] + x, 3) for p in ps for x in p[k]] for k in ("golpes", "compases"))
+    if len(golpes) < 8:
+        return None
+    ac = [x for p in ps for x in p["acentos"]]
+    return {"golpes": golpes, "compases": compases, "subida": musica_ia._partes(esp, compases, dur)[1], "acentos": ac,
+            "pulso": pulso(ac), "partes": ps if len(ps) > 1 else None}
 
 
 def replanear(info, n_tomas):
@@ -1053,6 +1107,43 @@ def _portada_al_dia(nombre, vertical, portada, log):
         pass
 
 
+FINAL_ECO_S = 3.0                # donde la imagen empieza a irse a negro (armar_ref.FINAL_NEGRO_S)
+SIN_ECO = os.path.join("_sin_eco", "musica.m4a")     # (en su subcarpeta, como PENDIENTE: ver ahí por qué)
+
+
+def _final_al_dia(nombre, log):
+    """(23-dic, mejora 2708) El final de su música en un golpe y con su cola de eco (musica_cristiana.cerrar), también en las
+    ya hechas: los cortes no cambian (su ritmo se midió antes). La de antes queda al lado (SIN_ECO) y vuelve si se apaga
+    la mejora. La canción fija que pidió la persona acaba como ella acaba."""
+    c = carpeta(nombre)
+    ruta_i, musica, antes = (os.path.join(c, x) for x in ("info.json", "musica.m4a", SIN_ECO))
+    try:
+        with open(ruta_i, encoding="utf-8") as f:
+            d = json.load(f)
+        quiere = _mejora(2708) and not d.get("fija")
+        if not d.get("automatico") or bool(d.get("eco")) == quiere or d.get("musica_hasta_de") != os.path.getsize(musica):
+            return
+        if quiere:
+            os.makedirs(os.path.dirname(antes), exist_ok=True)
+            copia = "%s.%d.tmp" % (antes, os.getpid())
+            shutil.copyfile(musica, copia)
+            if os.path.getsize(copia) != d["musica_hasta_de"]:      # otra preparación a la vez ya la cambió: la de antes
+                os.remove(copia)                                    # (la buena) no se pisa
+                return
+            os.replace(copia, antes)
+            import musica_cristiana
+            if not musica_cristiana.cerrar(musica, float(d["dur"]), (d.get("ritmo") or {}).get("golpes"), FINAL_ECO_S, log):
+                return
+        else:
+            os.replace(antes, musica)
+        d["eco"], d["musica_hasta_de"] = quiere, os.path.getsize(musica)
+        with open(ruta_i + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+        os.replace(ruta_i + ".tmp", ruta_i)
+    except (OSError, ValueError, KeyError, TypeError) as ex:
+        log("Aviso: el final de la música de «%s» se queda como estaba (%s)." % (nombre, ex))
+
+
 PULSOS = os.path.join(rutas.ANALISIS, "pulso_canciones.json")
 _pulsos_mem = {}
 
@@ -1133,11 +1224,13 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
         if pulso_min and _pulso_guardado(nombre) < pulso_min:
             return "flojo"
         _portada_al_dia(nombre, vertical, portada, log)
+        _final_al_dia(nombre, log)
         return "ya"
     if _solo_cortes(nombre, base_de, vertical, intro_fotos, log):
         if pulso_min and _pulso_guardado(nombre) < pulso_min:
             return "flojo"
         _portada_al_dia(nombre, vertical, portada, log)
+        _final_al_dia(nombre, log)
         return "hecha"
     try:                                       # una carpeta de la persona con ese nombre NUNCA se pisa
         with open(os.path.join(c, "info.json"), encoding="utf-8") as f:
@@ -1234,6 +1327,7 @@ def _hacer(nombre, vertical, dur, origen, hasta, base, portada, log, intro_fotos
             nombre, len(planos)))
         return "hecha"
     os.replace(tmp, os.path.join(c, "info.json"))
+    _final_al_dia(nombre, log)
     log("  «%s» lista: %d planos al golpe de su canción%s." % (
         nombre, len(planos), " (%d fotos en la intro)" % intro_fotos if intro_fotos else ""))
     return "hecha"
@@ -1329,7 +1423,7 @@ def _hacer_fija_h(nombre, log, tipo_evento=None):
         return None
     dur = round(min(largo, DUR_MAX_H), 2)
     cambio, hasta, partes = None, dur, None
-    if _mejora(2364):                            # (18-dic) su canción y, al final, la fiesta (como la Horizontal 1)
+    if _mejora(2364) and not una_cancion(nombre):    # (18-dic) su canción y, al final, la fiesta (como la Horizontal 1)
         fiesta = _fiesta_horizontal(tipo_evento)
         if fiesta:
             epica = origen

@@ -27,6 +27,54 @@ def _mejora(n):
         return mejoras.activa(n)
     except Exception:
         return True
+CALENTAR_VISTA_MAX_S = 600.0  # (mejora 2545) lo más que el motor de vista espera encendido a la revisión
+_VISTA = {"evento": None}
+
+
+def _calentar_vista(log):
+    """(22-dic, mejora 2545; MEDIDO en el XV 13-dic: la revisión del video final con la vista ligera, «10 cuadros en
+    27 s», y 14 de esos segundos eran el motor de CLIP arrancando en frío: el primer cuadro 13,7 s, los demás 0,09)
+    Al acabar el render, si la IA grande no va a caber (DaVinci tiene la tarjeta) y la revisión la hará la vista
+    ligera, su motor se enciende YA, mientras se masteriza el sonido (~20 s): la revisión lo encuentra listo. Un solo
+    hilo lo pide y lo suelta: cuando la revisión termina (_soltar_vista) o a los 10 min si el camino se cortó."""
+    if not _mejora(2545) or _VISTA.get("evento") is not None:
+        return
+    try:
+        import revision_ia
+        import vision_ia
+        import ia_tomas
+        if not revision_ia._ligera_lista():
+            return
+        if vision_ia.gemma_instalada():           # con sitio para la IA grande, la revisión es suya: no se le quita
+            m = vision_ia.memoria_video()
+            if not m or m[1] - m[0] >= vision_ia.SEGUNDA_LIBRE_GB:
+                return
+    except Exception:
+        return
+    import threading
+    listo = threading.Event()
+
+    def tener():
+        ia_tomas.usar()
+        try:
+            if not ia_tomas._arrancar(None):
+                ia_tomas._m["probado"] = 0.0      # no pudo ahora: la revisión lo intenta otra vez, como antes
+            listo.wait(CALENTAR_VISTA_MAX_S)
+        except Exception:
+            pass
+        finally:
+            ia_tomas.soltar()
+    _VISTA["evento"] = listo
+    threading.Thread(target=tener, name="calentar_vista", daemon=True).start()
+
+
+def _soltar_vista():
+    e, _VISTA["evento"] = _VISTA.get("evento"), None
+    if e is not None:
+        e.set()
+
+
+DIRECTO_ESPERA_S = 60.0       # (mejora 2635) renderizando él mismo, su ventana se calla a ratos (MEDIDO: hasta 6 s)
 RENDER_MIRAR_S = 1.0          # (2-dic) era 5 s: cada video terminado pasa a masterizarse hasta 4 s antes
 # (7-dic, la persona: «al terminar un proyecto solo los videos terminados dame») en VIDEO TERMINADO solo los videos: sin
 # «- CAPITULOS YOUTUBE.txt» ni «- PORTADA.jpg» al lado (los .drp para editar van por dentro: rutas.plantillas_evento)
@@ -767,7 +815,11 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                 ahora = {j["TimelineName"]: j["JobId"] for j in jobs}
                 cuales = [ahora.get(nombre_de_id.get(x), x) for x in cuales]
             try:
-                return _correr(cuales)
+                if not motor.render_directo(r, log):           # (22-dic, mejora 2635)
+                    return _correr(cuales)
+                import vigia_davinci
+                with vigia_davinci.paciencia("render", DIRECTO_ESPERA_S):
+                    return _correr(cuales)
             except _DavinciCayo as caida:
                 return _tras_caida(caida, cuales)
 
@@ -875,6 +927,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             # se detiene y los trabajos sin terminar van por el reintento y, si siguen, por el reinicio de DaVinci
             visto, t_visto = -1.0, time.time()
             pesos = {}
+            fases = []                               # (mejora 2631) en qué va cada trabajo
             tarjeta = {}                             # (9-dic) quién más usa la tarjeta: _vigilar_tarjeta
             # (2-dic, «si se traba y no responde en 10 o 20 segundos reinicia») además del tope largo, el VIGILANTE: si
             # en RENDER_TRABADO_S no sube el %, no crece el archivo Y DaVinci no usa procesador (< ¼ de núcleo) ni
@@ -892,11 +945,15 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                     raise motor.rutas.Detenido()
                 estado, total, crece = [], 0.0, False
                 en_fondo, corriendo = False, False   # (mejora 2517) trabajos en la cola de render en segundo plano
+                fases, antes = [], fases
                 for j in jobs:
                     s = ver(lambda: p.GetRenderJobStatus(j["JobId"])) or {}
                     if s.get("JobStatus"):
                         estados[j["TimelineName"]] = s.get("JobStatus")
                     st_j = str(s.get("JobStatus") or "")
+                    # (23-dic) sin respuesta no es una fase: DaVinci pegado al 40 % que a ratos contesta y a ratos no
+                    # «cambiaba de fase» a cada paso y no se detenía nunca
+                    fases.append(st_j or (antes[len(fases)] if len(fases) < len(antes) else ""))
                     corriendo = corriendo or st_j == "Rendering"
                     en_fondo = en_fondo or ("background" in st_j.lower() and "cancel" not in st_j.lower()
                                             and "fail" not in st_j.lower() and "complete" not in st_j.lower())
@@ -925,7 +982,10 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                 # (mejora 2517) esperando a que el render en segundo plano tome el siguiente: más plazo
                 trabado_s = (RENDER_COLA_FONDO_S if en_fondo and not corriendo and _mejora(2517)
                              else RENDER_TRABADO_S)
-                if total > visto + 0.01 or crece:
+                # (22-dic, mejora 2631; VISTO en el render del XV 19-dic: 31 s en la cola del segundo plano, el trabajo pasó
+                # a «Rendering 0%» y en ese mismo segundo el plazo bajó de 180 a 20 s: lo cortó justo cuando empezaba y
+                # dijo «falló en 3 de 3») cambiar de fase también es avanzar
+                if total > visto + 0.01 or crece or (fases != antes and _mejora(2631)):
                     visto, t_visto = max(visto, total), time.time()
                 elif time.time() - t_visto > RENDER_QUIETO_S or (
                         mir is not None and time.time() - t_visto > trabado_s
@@ -1035,6 +1095,7 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
                 log("Aviso: no pude reiniciar DaVinci para renderizar (%s). Ciérralo, ábrelo y pulsa «Renderizar lo "
                     "editado»." % ex)
         log("Fin del render en %.0f s" % (time.time() - t0))
+        _calentar_vista(log)                      # (mejora 2545) el motor de la revisión, listo mientras se masteriza
         try:                                      # (4-dic) ya sin render: los proxies a la vez que se termina cada video
             import editable
             editable.adelantar(p, log, ya_sin_render=True)
@@ -1095,6 +1156,8 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
             log("Aviso: no pude girar sola la toma al revés (%s): queda marcada en la línea." % ex)
     post.shutdown(wait=True)
     hechos = [(nombre, ruta) for nombre, ok, ruta in res if ok]
+    if not hechos:
+        _soltar_vista()
     if hechos:
         # (1.5.7) la IA local mira los videos finales. (18-nov, medido en la boda: 4 min 13 s, y despues 4 min 56 s de
         # plantillas .drp, una detras de otra) Ahora va EN SEGUNDO PLANO: la IA usa la GPU y las plantillas DaVinci y
@@ -1116,7 +1179,10 @@ def renderizar(log=print, evento=None, progreso=None, solo=None):
 
         def revisar_ia(lista=list(hechos)):
             import revision_ia
-            malos = revision_ia.revisar_varios([r for _, r in lista], log, vistos)
+            try:
+                malos = revision_ia.revisar_varios([r for _, r in lista], log, vistos)
+            finally:
+                _soltar_vista()                   # (mejora 2545) el motor calentado al acabar el render
             return {nombre: malos[ruta] for nombre, ruta in lista if malos.get(ruta)}
         from concurrent.futures import ThreadPoolExecutor as _TP
         _ia = _TP(1, thread_name_prefix="revision_ia")

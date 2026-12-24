@@ -250,7 +250,18 @@ def preparar():
         import faulthandler
         quien = next((a.lstrip("-") for a in sys.argv[1:3] if a in ("--trabajo", "--tarea", "--mcp")), "ventana")
         _fallo = abrir_fallo_nativo(quien)
-        faulthandler.enable(_fallo, all_threads=True)
+        # (22-dic, mejora 2636; VISTO: el programa se cerraba solo al abrir —26-nov 15:24 y 2-dic 09:47 instalado, hoy en una
+        # prueba—) al salir la ventana Windows lanza un aviso inofensivo (COM 0x8001010d, uno por apertura) y faulthandler
+        # apuntaba la pila de TODOS los hilos mientras corrían: si leía una a medio cambiar, tumbaba el programa. En la
+        # ventana, solo la del hilo que avisa (está parado: no cambia). El armado sigue con todas: ahí no salta ese aviso
+        todos = True
+        if quien == "ventana" and os.name == "nt":
+            try:
+                import mejoras
+                todos = not mejoras.activa(2636)
+            except Exception:
+                todos = False
+        faulthandler.enable(_fallo, all_threads=todos)
     except Exception:
         pass
 
@@ -409,11 +420,48 @@ def anotar_caidas_nuevas():
 # segundo (QTimer); un hilo vigila y, si pasan VENTANA_TRABADA_S sin latido, anota EN QUE estaba la ventana (su pila),
 # la RAM libre y los antivirus que corren; al volver, cuanto duro. Sin consolas ni procesos nuevos.
 VENTANA_TRABADA_S = 1.0      # (3-dic, la persona: «cuando termina el render todo trabado»; nada pasaba de 3 s) desde 1 s, con su pila
-_LATIDO = {"t": None, "desde": None, "vigia": None}
+_LATIDO = {"t": None, "desde": None, "vigia": None, "salto": 0.0, "gasto": None, "cuenta": None}
 
 
 def latido():
-    _LATIDO["t"] = time.monotonic()
+    """La ventana late (cada medio segundo). «salto»: lo más que de verdad estuvo sin latir desde el último aviso, con lo
+    que gastó mientras tanto."""
+    ahora, t, gasto = time.monotonic(), _LATIDO["t"], _gasto()
+    if t is not None and ahora - t > _LATIDO["salto"]:
+        _LATIDO["salto"], _LATIDO["gasto"] = ahora - t, (_LATIDO["cuenta"], gasto)
+    _LATIDO["t"], _LATIDO["cuenta"] = ahora, gasto
+
+
+def _gasto():
+    """(23-dic; VISTO: la ventana trabada 18 y 48 s mientras otro programa copiaba 60 GB al disco C:, y la pila no decía
+    si esperaba al disco, a otro hilo o si calculaba) (segundos de procesador del hilo de la ventana, operaciones de
+    disco y fallos de página del programa) hasta ahora; None si no se puede saber. Tres llamadas: 5 millonésimas."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        k = _LATIDO.get("k32")
+        if k is None:
+            k = _LATIDO["k32"] = ctypes.WinDLL("kernel32")
+            k.GetCurrentThread.restype = k.GetCurrentProcess.restype = ctypes.c_void_p
+        c = (ctypes.c_uint64 * 4)()
+        k.GetThreadTimes(ctypes.c_void_p(k.GetCurrentThread()), *[ctypes.byref(c, 8 * i) for i in range(4)])
+        io = (ctypes.c_uint64 * 6)()
+        k.GetProcessIoCounters(ctypes.c_void_p(k.GetCurrentProcess()), ctypes.byref(io))
+        m = (ctypes.c_size_t * 10)()
+        k.K32GetProcessMemoryInfo(ctypes.c_void_p(k.GetCurrentProcess()), ctypes.byref(m), ctypes.sizeof(m))
+        return (c[2] + c[3]) / 1e7, io[0] + io[1] + io[2], (m[0] >> 32) if ctypes.sizeof(ctypes.c_size_t) == 8 else m[1]
+    except Exception:
+        return None
+
+
+def _en_que(gasto):
+    """«; su hilo usó 0.0 s de procesador, …» de un tirón, o «»."""
+    a, b = gasto or (None, None)
+    if not a or not b:
+        return ""
+    return " Su hilo usó %.1f s de procesador; el programa, %d operaciones de disco y %d fallos de página." % (
+        b[0] - a[0], b[1] - a[1], (b[2] - a[2]) & 0xFFFFFFFF)
 
 
 def dejar_de_vigilar():
@@ -430,6 +478,7 @@ def vigilar_ventana(umbral=VENTANA_TRABADA_S):
     principal = threading.main_thread().ident
 
     def bucle():
+        visto = tarde = 0.0
         while True:
             time.sleep(0.5)
             t = _LATIDO["t"]
@@ -437,7 +486,7 @@ def vigilar_ventana(umbral=VENTANA_TRABADA_S):
                 continue
             lleva = time.monotonic() - t
             if lleva >= umbral and _LATIDO["desde"] is None:
-                _LATIDO["desde"] = t
+                _LATIDO["desde"], _LATIDO["salto"], visto = t, 0.0, time.monotonic()
                 try:
                     marcos = sys._current_frames()
                     marco = marcos.get(principal)
@@ -467,8 +516,14 @@ def vigilar_ventana(umbral=VENTANA_TRABADA_S):
                 except Exception:
                     pass
                 _log.warning("La ventana se trabó (más de %.0f s sin responder).%s Estaba en:\n%s", lleva, extra, pila)
+                tarde = time.monotonic() - visto
             elif lleva < umbral and _LATIDO["desde"] is not None:
-                _log.warning("La ventana volvió a responder tras %.1f s trabada.", max(0.0, t - _LATIDO["desde"]))
+                # (23-dic, VISTO en el registro de la persona: «18,0 s trabada» y el aviso de que se trabó salió en ese
+                # mismo segundo: era el vigía quien había tardado —la pila y los datos del equipo leen el disco—) lo que
+                # cuenta es el salto entre dos latidos; lo que tardó el vigía se dice aparte (toda la PC iba lenta)
+                salto = _LATIDO["salto"] or max(0.0, t - _LATIDO["desde"])
+                _log.warning("La ventana volvió a responder tras %.1f s trabada.%s%s", salto, _en_que(_LATIDO["gasto"]),
+                             "" if tarde < 2.0 else " El vigía tardó %.0f s en anotarlo: la PC entera iba lenta." % tarde)
                 _LATIDO["desde"] = None
     _LATIDO["vigia"] = threading.Thread(target=bucle, daemon=True, name="vigia_ventana")
     _LATIDO["vigia"].start()

@@ -3,10 +3,12 @@ Vista previa de una línea ya armada, antes del render.
 
 anotar(tl, nombre): al terminar de armar una línea (con la línea activa y asentada), SOLO LEE de DaVinci qué toma va en
 cada momento (la de más arriba que se ve) y el audio, y lo guarda en DATOS/vistas_previas/<etiqueta>.json.
+anotar_plan(nombre, …): lo mismo ANTES de poner la línea (mejora 2623), en DATOS/vistas_previas/<etiqueta>.plan.json.
 hacer(etq): con ffmpeg, un MP4 liviano (540 de alto, sin color ni títulos: las tomas, sus tiempos y la música), por
 debajo de lo normal y con pocos hilos para no frenar el armado. Se guarda y se reusa mientras la línea no cambie."""
 import json
 import os
+import re
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -50,7 +52,65 @@ def _num(x, d=0.0):
         return d
 
 
-def _items(tl, tipo, fps, st):
+def _activa(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _encuadre(it):
+    """(23-dic, mejora 2645) [zoom, Pan, Tilt] con que DaVinci enseña ese clip; None si va al centro y sin acercar."""
+    try:
+        p = it.GetProperty() or {}
+        z, pan, tilt = _num(p.get("ZoomX"), 1.0) or 1.0, _num(p.get("Pan")), _num(p.get("Tilt"))
+        return [round(z, 4), round(pan, 2), round(tilt, 2)] if abs(z - 1.0) > 0.002 or abs(pan) >= 1 or abs(tilt) >= 1 \
+            else None
+    except Exception:
+        return None
+
+
+def _recorte(enc, w, h, ancho, alto):
+    """(mejora 2645; VISTO en el vertical del XV 19-dic: la vista rápida enseñaba siempre el centro de cada toma, y en la
+    línea la franja iba en la festejada) El filtro de ffmpeg que llena w x h con el trozo de la toma que se ve en la
+    línea de ancho x alto. El Pan y el Tilt van en la unidad que mide vertical.unidad_pan (en una línea vertical, lo que
+    la toma se agranda para llenarla); Tilt hacia arriba enseña lo de abajo."""
+    z, pan, tilt = enc
+    f = w / float(ancho)                             # de píxeles de la línea a los de la vista
+    un = "max(1\\,%.5f*iw/ih)" % (alto / float(ancho)) if alto > ancho else "1"
+    x = "min(max(0\\,(iw-ow)/2-(%.3f)*%s)\\,iw-ow)" % (pan * f, un)
+    y = "min(max(0\\,(ih-oh)/2+(%.3f)*%s)\\,ih-oh)" % (tilt * f, un)
+    zw, zh = int(round(w * max(1.0, z) / 2.0)) * 2, int(round(h * max(1.0, z) / 2.0)) * 2
+    return "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d:%s:%s" % (zw, zh, w, h, x, y)
+
+
+def segundos_tc(tc, fps):
+    """«07:40:12:18» en segundos; 0 si no hay."""
+    m = re.match(r"\s*(\d+):(\d+):(\d+)[:;.](\d+)", str(tc or ""))
+    if not m:
+        return 0.0
+    h, mi, s, f = (int(x) for x in m.groups())
+    return h * 3600 + mi * 60 + s + f / float(round(_num(fps, 24.0)) or 24)
+
+
+def codigo_de(mpi, s0, fps):
+    """(23-dic, mejora 2809; VISTO en la boda del 14-nov: GetSourceStartTime de DaVinci cuenta desde el código de tiempo del
+    archivo —los de la cámara empiezan en 07:40, no en cero— y el segundo 1,4 de la toma salía como el 27612: la revisión
+    antes del render no encontraba lo que el juez había mirado de esas tomas —«53 de 170 planos sin mirar»—, tampoco avisaba
+    de lo que les vio malo, y la vista rápida las enseñaba en negro) Los segundos que hay que restarle a s0."""
+    if not _activa(2809):
+        return 0.0
+    try:
+        tc = segundos_tc(mpi.GetClipProperty("Start TC"), fps)
+    except Exception:
+        return 0.0
+    return tc if tc > 0 and s0 >= tc - 0.5 else 0.0
+
+
+def _items(tl, tipo, fps, st, sin_archivo=None):
+    """Los clips con archivo de las pistas de ese tipo; en sin_archivo (una lista), los que no lo tienen: títulos, textos y
+    generadores, con su nombre (mejora 2623)."""
     out = []
     for n in range(1, int(tl.GetTrackCount(tipo) or 0) + 1):
         try:
@@ -63,6 +123,9 @@ def _items(tl, tipo, fps, st):
                 mpi = it.GetMediaPoolItem()
                 ruta = mpi.GetClipProperty("File Path") if mpi else ""
                 if not ruta or not os.path.isfile(ruta):
+                    if sin_archivo is not None and not ruta:
+                        sin_archivo.append({"pista": n, "t0": round((it.GetStart() - st) / fps, 3),
+                                            "t1": round((it.GetEnd() - st) / fps, 3), "nombre": str(it.GetName() or "")})
                     continue
                 t0 = (it.GetStart() - st) / fps
                 t1 = (it.GetEnd() - st) / fps
@@ -70,6 +133,7 @@ def _items(tl, tipo, fps, st):
                     continue
                 cfps = _num(mpi.GetClipProperty("FPS"), fps) or fps
                 s0 = _num(it.GetSourceStartTime(), 0.0)
+                s0 -= codigo_de(mpi, s0, cfps)
                 try:
                     sd = (it.GetSourceEndFrame() - it.GetSourceStartFrame()) / cfps
                 except Exception:
@@ -78,22 +142,55 @@ def _items(tl, tipo, fps, st):
                     sd = t1 - t0
                 out.append({"pista": n, "t0": round(t0, 3), "t1": round(t1, 3), "ruta": ruta,
                             "src": round(max(0.0, s0), 3), "src_dur": round(sd, 3)})
+                enc = _encuadre(it) if tipo == "video" else None
+                if enc:
+                    out[-1]["enc"] = enc
             except Exception:
                 continue
     return out
 
 
-def anotar(tl, nombre, log=None):
-    """Lee la línea (sin tocarla) y guarda su vista previa en JSON. Nunca falla hacia afuera."""
+def _sin_reloj(datos, plan):
+    """(23-dic, mejora 2851; MEDIDO en la boda 62: 31 clips del de 30 min y 9 de los 42 del vertical, fuera de su toma: sin imagen en
+    la página y «10 de 29 planos sin que el juez los haya mirado», que eran 4) DaVinci cuenta los segundos de una toma desde el código de tiempo de su cámara (Sony: 07:40:35;
+    el segundo 8 es el 27643). El plan de esta misma línea dice el de verdad: lo que se llevan los dos, por toma, se quita.
+    Devuelve cuántos clips cambió."""
+    de, difs, n = {}, {}, 0
+    for v in plan.get("video") or ():
+        de.setdefault(v["ruta"], []).append(v)
+    for v in datos.get("video") or ():
+        cerca = min(de.get(v["ruta"]) or (), key=lambda p: abs(p["t0"] - v["t0"]), default=None)
+        if cerca is not None:
+            difs.setdefault(v["ruta"], []).append((abs(cerca["t0"] - v["t0"]), v["src"] - cerca["src"]))
+    for v in list(datos.get("video") or ()) + list(datos.get("audio") or ()):
+        d = min(difs.get(v["ruta"]) or [(0.0, 0.0)])[1]
+        if d > 60.0 and v["src"] >= d - 30.0:        # (menos es otro trozo de la misma toma, no el reloj)
+            v["src"], n = round(max(0.0, v["src"] - d), 3), n + 1
+    return n
+
+
+def anotar(tl, nombre, log=None, extra=None):
+    """Lee la línea (sin tocarla) y guarda su vista previa en JSON. Nunca falla hacia afuera. extra: más claves para la
+    pantalla de trabajo (mejora 2623: «transiciones» [[segundo, motivo]]); «titulos» sale de la línea."""
     try:
         fps = _num(tl.GetSetting("timelineFrameRate"), 30.0) or 30.0
         st = int(tl.GetStartFrame() or 0)
         ancho = int(_num(tl.GetSetting("timelineResolutionWidth"), 1920))
         alto = int(_num(tl.GetSetting("timelineResolutionHeight"), 1080))
         total = (int(tl.GetEndFrame() or st) - st) / fps
+        titulos = []
         datos = {"nombre": nombre, "fps": fps, "ancho": ancho, "alto": alto, "dur": round(total, 3),
-                 "video": _items(tl, "video", fps, st), "audio": _items(tl, "audio", fps, st)}
+                 "video": _items(tl, "video", fps, st, titulos), "audio": _items(tl, "audio", fps, st)}
+        datos.update(extra or {}, titulos=titulos)
         etq = rutas.etiqueta_de(nombre)
+        if _activa(2851):
+            try:
+                with open(os.path.join(_carpeta(), _seguro(etq) + ".plan.json"), encoding="utf-8") as f:
+                    plan = json.load(f)
+                if plan.get("nombre") == nombre:
+                    _sin_reloj(datos, plan)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass                                 # sin su plan (retocada a mano): como la da DaVinci
         tmp = ruta_json(etq) + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(datos, f, ensure_ascii=False)
@@ -105,6 +202,35 @@ def anotar(tl, nombre, log=None):
     except Exception as ex:
         if log:
             log("Aviso: no se guardó la vista previa de %s (%s)" % (nombre, ex))
+
+
+def anotar_plan(nombre, fps, st, secuencia, log=None, extra=None):
+    """(22-dic, mejora 2623, la persona quiere ver a DaVinci llenar la línea con los clips reales, a su tamaño y a su hora)
+    La línea que se va a poner, ANTES de ponerla: [(pista, cuadro, pieza)] como los de build_trailers.colocar, con el
+    cuadro donde empieza la línea (st). Va en DATOS/vistas_previas/<etiqueta>.plan.json y se avisa con «plan de <línea> |
+    <etiqueta>». extra: más claves («ritmo» {"g": golpes, "c": compases}). Nunca falla hacia afuera."""
+    try:
+        f, video = float(fps), []
+        for pista, pos, p in secuencia:
+            ruta = (p.get("item") or {}).get("ruta")
+            if not ruta:
+                continue
+            t0, d, vel = (pos - st) / f, float(p.get("dur_f") or 0) / f, float(p.get("vel") or 1.0)
+            src = float(p.get("ini") or 0.0) + (d * (1.0 - vel) / 2.0 if vel < 1.0 else 0.0)    # en lento se ve el medio
+            video.append({"pista": pista, "t0": round(t0, 3), "t1": round(t0 + d, 3), "ruta": ruta, "src": round(src, 3),
+                          "src_dur": round(d * vel, 3), "cap": p.get("_cap"), "vivo": bool(p.get("en_vivo")),
+                          "tipo": p.get("tipo")})
+        etq = rutas.etiqueta_de(nombre)
+        destino = os.path.join(_carpeta(), _seguro(etq) + ".plan.json")
+        datos = {"nombre": nombre, "fps": f, "dur": max([v["t1"] for v in video] or [0]), "video": video}
+        datos.update(extra or {})
+        with open(destino + ".tmp", "w", encoding="utf-8") as g:
+            json.dump(datos, g, ensure_ascii=False)
+        os.replace(destino + ".tmp", destino)
+        if log:
+            log("plan de %s | %s" % (nombre, etq))
+    except Exception:
+        pass
 
 
 def _tramos(video, dur):
@@ -165,10 +291,14 @@ def hacer(etq):
         else:
             vel = (v["src_dur"] / max(0.04, v["t1"] - v["t0"])) or 1.0   # >1 acelerada, <1 cámara lenta
             ini = v["src"] + (a - v["t0"]) * vel
+            vf = llenar
+            if v.get("enc") and _activa(2645):
+                vf = llenar.replace(llenar.split(",setsar=")[0], _recorte(v["enc"], w, h, int(d.get("ancho") or 1920),
+                                                                          int(d.get("alto") or 1080)))
             # si la toma se acaba antes (o el corte cae al final), su último cuadro se queda hasta completar el tramo
             cmd = ["ffmpeg", "-y", "-loglevel", "error", "-hwaccel", "auto", "-ss", "%.3f" % max(0.0, ini),
                    "-t", "%.3f" % (largo * vel), "-i", v["ruta"],
-                   "-vf", "setpts=PTS*%.5f,%s,tpad=stop_mode=clone:stop_duration=%.3f" % (1.0 / vel, llenar, largo),
+                   "-vf", "setpts=PTS*%.5f,%s,tpad=stop_mode=clone:stop_duration=%.3f" % (1.0 / vel, vf, largo),
                    "-t", "%.3f" % largo] + enc + [out]
         _correr(cmd)
         return out

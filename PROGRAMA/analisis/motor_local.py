@@ -8,7 +8,7 @@ lleva licencias de uso no comercial / AGPL: corre aqui, en un Python propio que 
 al instalador, a la actualizacion ni al repositorio (ia_local.py lo arranca solo si existe).
 
 Lineas JSON por stdin / stdout (como motor_clip.py). Cada modelo se carga la primera vez que se le pide:
-  {"personas": [jpg b64]}                 -> {"personas": [[[x0, y0, x1, y1, conf, cabeza 0-1], ...] por imagen]} (0-1)
+  {"personas": [jpg b64]}                 -> {"personas": [[[x0, y0, x1, y1, conf, cabeza 0-1, x de la cabeza o None], ...] por imagen]} (0-1)
         YOLO26 pose (Ultralytics, AGPL-3.0): cuerpos enteros, tambien de espaldas; «cabeza» = nariz u ojos u orejas
   {"seguir": {"cuadros": [jpg b64], "caja": [x0, y0, x1, y1], "desde": i}} -> {"cajas": [[x0, y0, x1, y1] | None]}
         SAM 2.1 tiny (Meta, Apache-2.0): la persona de esa caja, cuadro a cuadro hacia los dos lados
@@ -98,10 +98,20 @@ def main():
                 confs = r.boxes.conf.cpu().numpy()
                 kps = r.keypoints.conf.cpu().numpy() if r.keypoints is not None and r.keypoints.conf is not None \
                     else None
+                pts = r.keypoints.xy.cpu().numpy() if kps is not None else None
+
+                def x_cuerpo(k):
+                    """(22-dic, mejora 2588) Dónde está su cabeza a lo ancho (0-1): nariz, ojos y orejas; de espaldas, los
+                    hombros; None si no se ven (la caja sola lleva la cola del vestido)."""
+                    for js in ((range(5), (5, 6)) if kps is not None else ()):
+                        v = [(float(kps[k][j]), float(pts[k][j][0])) for j in js if kps[k][j] >= 0.3]
+                        if v:
+                            return round(sum(q * x for q, x in v) / sum(q for q, _x in v) / w, 4)
+                    return None
                 for k, (c, p) in enumerate(zip(cajas, confs)):
                     cabeza = float(max(kps[k][:5])) if kps is not None else 0.0   # nariz, ojos, orejas
                     fila.append([round(float(c[0]) / w, 4), round(float(c[1]) / h, 4), round(float(c[2]) / w, 4),
-                                 round(float(c[3]) / h, 4), round(float(p), 3), round(cabeza, 3)])
+                                 round(float(c[3]) / h, 4), round(float(p), 3), round(cabeza, 3), x_cuerpo(k)])
             out.append(fila)
         return out
 

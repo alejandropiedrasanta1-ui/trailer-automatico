@@ -912,6 +912,1035 @@ registrar(2376, "Cualquier intro de fotos también en vertical", True,
           "(18-dic, la persona: «que cualquiera que se escoja se adapte a las plantillas horizontales o verticales») la "
           "intro elegida sale igual en 9:16: las 11 de composición con su diseño vertical y las de Ajustes (Zoom, B/N, "
           "Destello…) a pantalla completa. Apagada, en vertical salía la zoom (videos del programa) o la ráfaga (plantillas)")
+registrar(2537, "El juez de los videos largos parte, corre o tapa con dron el plano malo sin recambio", True,
+          "(22-dic, VISTO en el 30 min del XV 13-dic: a los 16:19 quedaban 15 s con el brazo del fotógrafo delante, "
+          "«se queda: no hay con qué») cuando un plano malo de un video largo no tiene recambio: 1) se CORRE dentro de "
+          "su toma a justo después o antes de lo malo si ahí está libre; 2) si mide 8 s o más se PARTE: se queda con "
+          "su punta limpia más larga (3 s o más) y lo demás vuelve a buscar recambio; 3) lo que aun así queda malo se "
+          "tapa con el DRON de ese mismo momento (un trozo entero, o dos mitades a cada lado de la parte limpia), "
+          "empezando por lo más grave. Además, en los largos el juez usa TODA su memoria de cuadros del trozo (mancha "
+          "seguida, o 3 cuadros malos que cubren el 40 %), no solo la muestra, y no propone de recambio un trozo que "
+          "ya tiene por malo. Dos partes seguidas de una toma vuelven a ser un plano. El tráiler queda como estaba. "
+          "Apagada, el plano malo sin recambio se queda entero")
+registrar(2538, "Las fotos que pone el juez son de la hora del plano que quita", True,
+          "(22-dic, VISTO en el 30 min del XV 13-dic: a los 17:28 el primer plano de la fiesta se cambió por 3 fotos "
+          "repartidas por TODA la fiesta y el pastel salía antes del vals) cuando el juez de los videos largos cambia "
+          "un plano malo por fotos, primero prueba con las fotos libres de ese momento MÁS CERCANAS en el reloj al "
+          "plano que quita (las justas y dos de más), en el orden del día; solo si con esas no llena, usa las de todo "
+          "el momento como antes. Apagada, las fotos se reparten por todo el momento")
+registrar(2539, "El tráiler con música cristiana va sin voz original", True,
+          "(22-dic, la persona, tras oír el tráiler del XV 13-dic: «cuando esté la música cristiana no se escucha "
+          "porque la música tiene voz, además de que es poco tiempo para que un sermón entre o unas palabras: no debe "
+          "tener voz») cuando a una plantilla horizontal automática de 3 min (Horizontal 1) se le cambia la música "
+          "por la cristiana, que es cantada, ya no se le ponen las «voces clave» (las 2 frases del pastor o de los "
+          "votos sobre la música): suena solo la canción con sus efectos. Horizontal 2, que conserva siempre su "
+          "música, sigue con sus voces. Apagada, las voces clave se ponen también sobre la música cristiana")
+registrar(2540, "El cambio de canción del tráiler cristiano, fundido, con fuerza y en un corte que se ve", True,
+          "(22-dic, la persona, tras oír el tráiler del XV 13-dic: «el tráiler tiene un corte a otra música muy brusco "
+          "y no lo difumina con un corte de otra toma». MEDIDO: la canción de fiesta entraba por su principio flojo, "
+          "a -17…-29 dB contra los -13 de la que salía, y a mitad del vals: el corte de la plantilla a los 2:00 unía "
+          "dos tomas que se ven igual) en la pista de «Música cristiana» de una plantilla horizontal: la canción que "
+          "entra arranca donde YA suena con fuerza (no por su entrada suave) y sube 2 s hasta el corte; la que sale "
+          "se apaga en 2,4 s terminando medio segundo después del corte y deja una cola de eco y reverberación debajo "
+          "de la nueva; y el cambio se corre (hasta 9 s) al corte más cercano donde la imagen cambia de verdad (otra "
+          "toma que no se ve igual ni desde el mismo sitio), con el golpe del diseño sonoro en ese mismo corte. "
+          "Apagada, el cambio vuelve al corte de la plantilla con su cruce corto de 1,5 s")
+registrar(2542, "El final del tráiler: la música deja su cola de eco y la imagen se funde a negro", True,
+          "(22-dic, la persona: «mejora el final», «con un eco reverb para que suene calidad, también en los últimos "
+          "segundos». MEDIDO: la música solo bajaba 2 s y la última toma de la Horizontal 1 llegaba al último cuadro "
+          "a plena luz, sin fundirse a negro) con «Música cristiana», la última canción se corta en un golpe a unos "
+          "3 s del final y queda sonando su cola de eco y reverberación hasta el último cuadro; y el último plano de "
+          "una plantilla automática se funde a negro en esos mismos segundos. Apagada, la música se apaga con un "
+          "fundido de 2 s y la última toma acaba al corte")
+registrar(2541, "El video de dron, con su propia apertura", True,
+          "(22-dic, la persona: «las intros del dron no me gusta que sea la misma intro de los videos horizontales») "
+          "el VIDEO DRON ya no abre como los videos horizontales: el momento aéreo que abre los otros videos (y los "
+          "que se ven igual) no entra en él, así que abre con otra imagen; y en vez del nombre, que es como abren los "
+          "horizontales, entra una sola línea sobria (la frase del evento o la fecha y el lugar) con el diseño de las "
+          "frases, sin golpe; el nombre queda para su tarjeta final. Apagada, abre con el nombre, como antes")
+registrar(2543, "El tráiler horizontal cierra con fotos y el nombre", True,
+          "(22-dic, la persona: «un final con fotos y el nombre de la quinceañera o que diga Mis XV») las plantillas "
+          "horizontales automáticas (Horizontal 1 y 2) cierran con un clip de 8 fotos del evento —la misma composición "
+          "de la intro elegida, con fotos que no salieron en ella, primero las de la persona festejada— y encima su "
+          "nombre (o «Mis XV años» si no se escribió) con la fecha, que se queda hasta fundirse a negro; ocupa el "
+          "último plano (4 a 8,5 s) y el golpe final de la música cae donde empieza. Cambia la regla de «fotos solo "
+          "en la intro»: son 8 en la intro y 8 en el cierre. Apagada, cierra una toma de la fiesta, como antes")
+registrar(2546, "El final del tráiler se elige en la página Horizontal", True,
+          "(22-dic, la persona: «mejora el final», «dame propuestas») una pastilla «Final» junto a la de la intro abre "
+          "los finales con su ejemplo en video: como la intro (de fábrica), cualquiera de las 11 composiciones de "
+          "fotos o sin fotos (la última toma de la fiesta). Apagada, no se ve y cierra como la intro")
+registrar(2544, "El plan no relee del disco lo que ya leyó", True,
+          "(22-dic, la persona: «sigue mejorando… su rendimiento de análisis y juez». MEDIDO en el XV 13-dic: en cada "
+          "plan se leía entero caras.json —51 MB— para sacar un diccionario chico, 0,6 s cada vez, y se compilaba "
+          "build_trailers.py, 0,16 s) el alto de las caras se recuerda en el proceso y en un archivo chico aparte "
+          "(caras_altos.json, vale mientras caras.json no cambie) y el código del plan se compila una vez. Apagada, "
+          "el alto de las caras se lee otra vez del archivo grande")
+# (23-dic, la persona: «mejora todas las secciones para que sea más sincronizado con datos reales») 2850-2854, MIRADO minuto a
+# minuto el armado de su boda (09:58 a 12:05): lo que decía el registro y lo que enseñaba la página
+registrar(2850, "«Lo que hace ahora» cuenta lo que pasa en ese momento", True,
+          "(23-dic) mientras el juez miraba tomas la lista se quedó 68 minutos en «Escuché 110 de 118 videos», daba por armados "
+          "tres videos que solo estaban planeados y decía «57 tomas estabilizadas» sin estabilizar ninguna. Ahora dice cuántos "
+          "cuadros lleva el juez, qué video sale del render y de cuál es cada revisión, y lo que avanza cambia en su renglón "
+          "en vez de llenar la lista; y la tarjeta de un video dice «Armando…» solo cuando se arma (lo decía hora y cuarto antes). "
+          "En la sala de espera, lo mismo. Apagada, como antes.")
+registrar(2851, "Las tomas de la cámara con reloj, con su imagen", True,
+          "(23-dic) las cámaras Sony guardan la hora dentro del video y DaVinci la suma: el segundo 8 de una toma quedaba anotado "
+          "como el 27.643. En la página esas tomas salían en negro mientras se armaba, se renderizaba y se masterizaba; en la "
+          "vista previa de un video armado, también; y la última revisión decía que nadie las había mirado. Ahora se anota el "
+          "segundo de verdad. Apagada, como antes.")
+registrar(2852, "El tiempo que falta aprende de tus trabajos parecidos", True,
+          "(23-dic) una boda con el video de 30 minutos se calculaba con lo que tardaron unos vídeos cortos: decía 39 minutos de "
+          "render y fueron 7. Ahora pesan más los trabajos del mismo tamaño y los más nuevos, y en cuanto salen los primeros "
+          "videos manda lo que están tardando. Apagada, la cuenta de antes.")
+registrar(2853, "Renderizar: el plano, el orden y la imagen que de verdad salen", True,
+          "(23-dic) al 20 % del video de 30 minutos la tarjeta decía «plano 32 de 161» y DaVinci iba por el 60; la lista ponía "
+          "el largo el primero cuando sale el último; y las tomas grabadas con el celular acostado se veían de lado en la "
+          "página, aunque en el video van derechas; y las horizontales de un vertical, por el centro y no por donde van. Ahora todo sale de la línea de verdad. Apagada, como antes.")
+registrar(2854, "Cada video se llama igual en toda la página", True,
+          "(23-dic) el mismo video era «TRAILER FINAL MI B…» en su tarjeta, «Plantilla 5» en la escena, «Trailer plantilla 5» en "
+          "la línea y «Horizontal 2» en el plan; y cinco tarjetas seguidas decían lo mismo. Ahora es «Horizontal 2» en todas "
+          "partes, «30 min», «1 min vertical» o «Dron». El archivo se sigue llamando como siempre. Apagada, como antes.")
+registrar(2885, "Los avisos, enteros y sin tapar nada", True,
+          "(23-dic) salían cortados con puntos suspensivos, encima de la escena y seis veces en el mismo trabajo («La IA y la "
+          "hora no cuadran en 12 de las 114 tomas que la IA vio: lo que la IA ve sí va en el orden del día, así q…»). Ahora "
+          "van arriba, entre el porcentaje y «Cancelar», dichos en claro y completos, cada uno una vez, y si llegan varios se "
+          "leen uno tras otro. Apagada, como antes.")
+registrar(2620, "La página del armado, en escenas con lo que de verdad pasa", True,
+          "(22-dic, la persona: «mejorar las animaciones de los análisis y armando… que sean animaciones más "
+          "impactantes y con datos reales») de Armar al final, cada paso tiene su escena propia, hecha con lo que el "
+          "programa está haciendo en ese momento: nada inventado, y lo que falta no se dibuja. Apagada, las de antes")
+registrar(2621, "Escena del juez: cada cuadro que mira, con su nota", True,
+          "(22-dic) mientras el juez de la IA revisa las tomas del plan se ve el cuadro exacto que mira, la nota que le "
+          "pone, lo que ve y, cuando rechaza una, cuál sale y cuál entra en su lugar. Apagada, la escena de antes")
+registrar(2622, "Escena de DaVinci: las carpetas y la toma que escucha", True,
+          "(22-dic) al preparar el proyecto, las tomas entran a sus carpetas y después se ve la toma que se está "
+          "escuchando, con su sonido de verdad y lo que se dice en ella. Apagada, la escena de antes")
+registrar(2623, "Escena de la línea: tu video armándose sobre su canción", True,
+          "(22-dic) la línea de tiempo real: cada toma en su sitio y con su duración sobre la onda de la canción, los "
+          "cortes que caen en el golpe, los sonidos y los títulos, y luego el video pasa entero a su ritmo mientras "
+          "DaVinci sigue. Apagada, la escena de antes")
+registrar(2624, "Escena de la revisión: cada toma comprobada", True,
+          "(22-dic) antes del render, todas las tomas de cada video en una hoja que se va marcando con lo que la "
+          "revisión encuentra, también los huecos que tapa. Apagada, la escena de antes")
+registrar(2625, "Escena del render: el cuadro que sale ahora", True,
+          "(22-dic) mientras DaVinci renderiza se ve la toma del segundo exacto que va saliendo, por dónde va y lo que "
+          "falta. Quieta entre un avance y otro, para no quitarle tarjeta a DaVinci. Apagada, la escena de antes")
+registrar(2626, "Escena del sonido: el volumen de tu video entrando en su punto", True,
+          "(22-dic) al masterizar se ve el volumen de cada momento del video antes y después, la línea de -14 LUFS, el "
+          "pico y lo que se comprobó. Se mide en el mismo paso de siempre. Apagada, la escena de antes")
+registrar(2825, "El juez, a la vista desde que empieza a mirar", True,
+          "(23-dic; VISTO en la boda 62: el juez miró 4.788 cuadros en 68 minutos antes de armar y la página se quedó en lo "
+          "del análisis, casi vacía) su escena sale desde el primer cuadro: el que mira y su nota, de qué video es, cuántos "
+          "lleva, cuántos deja fuera y por qué, y el día entero toma por toma. Apagada, como antes")
+registrar(2826, "Armar: lo que DaVinci hace en ese momento", True,
+          "(23-dic; VISTO en la boda 62: cinco minutos encuadrando a quien habla con la pantalla quieta) mientras la línea no "
+          "está puesta se ve cómo se cuenta el video, capítulo por capítulo con sus tomas, y siempre qué se está haciendo y "
+          "cuánto lleva. Apagada, como antes")
+registrar(2827, "Revisar: los planos que quedan por mirar, con su imagen", True,
+          "(23-dic; VISTO en la boda 62: «11 avisos» en un sello dorado, sin decir cuáles) cada plano por mirar sale en ámbar "
+          "en su hoja y, al acabar, con su imagen, su minuto y su porqué. Apagada, el sello de antes")
+registrar(2828, "Renderizar y masterizar: todos los videos y en qué va cada uno", True,
+          "(23-dic; VISTO en la boda 62, con siete videos: el que se renderizaba no salía en la lista y dos no aparecían al "
+          "masterizar) el que sale ahora siempre está a la vista, y de cada video se ve lo que ya pasó, lo que se le hace y, "
+          "en ámbar, lo que pide mirarse. Apagada, como antes")
+registrar(2829, "El final, con todos tus videos", True,
+          "(23-dic; VISTO en la boda 62: salieron siete y el final enseñaba seis) el principal se estrena con el nombre del "
+          "evento y los demás salen de él hasta su sitio, todos a la vista. Apagada, como antes")
+registrar(2627, "Escena del final: el estreno de tu video", True,
+          "(22-dic) al terminar, el video se estrena con cuadros sacados del archivo que quedó, su duración, su tamaño y "
+          "lo que costó hacerlo, con una celebración corta; después queda quieta. Apagada, la escena de antes")
+registrar(2606, "El juez dice también si se ve la cara y si está de espaldas", True,
+          "Con una nota buena no lo decía, y lo que más se le escapaba era gente de espaldas. MEDIDO en 351 cuadros vistos "
+          "a ojo: caza 114 de 133 malos en vez de 90, y no tarda más. Un plano así solo se cambia si hay otro mejor.")
+registrar(2605, "La revisión del video terminado sabe lo que vio el juez", True,
+          "(22-dic, la persona: «que no se le pasen tomas malas»; VISTO en el XV 19-dic: la revisión dijo «nada fuera de "
+          "lugar» en tres videos con 14 planos malos) antes del render y con el video ya hecho, cada plano, tal como quedó "
+          "en la línea, se cruza con lo que el juez de las tomas vio de él: lo malo que se quedó por no haber recambio "
+          "sale con su segundo exacto (marcador, hoja REVISAR y registro), y la revisión pregunta primero por los planos "
+          "que nadie había mirado. Menos de 1 s por video. Apagada, la muestra de antes, sin ese cruce")
+registrar(2603, "Lo flojo también se cambia, si hay algo mejor", True,
+          "(22-dic, la persona: «si sale gente se le ve la cara») cuando lo malo ya encontró recambio, el juez vuelve por "
+          "los planos que pasan pero no gustan —gente de espaldas en más de la mitad de lo que miró, o ningún cuadro "
+          "con más de un 6— y los cambia por otro trozo de su momento solo si su nota media sube un punto o más. Entre dos "
+          "recambios parecidos gana el de más nota. No obliga: sin nada mejor, se quedan. Apagada, solo cambia lo malo")
+registrar(2604, "En las plantillas, lo flojo también se cambia", True,
+          "(22-dic, la persona: «si sale gente se le ve la cara») lo mismo que la 2603, pero en tus plantillas: cuando lo "
+          "malo ya encontró recambio, el juez vuelve por los planos de espaldas o que no gustan y los cambia si hay otro "
+          "claramente mejor de su momento. VISTO en la Plantilla 4 del XV 19-dic: tres planos más, uno de ellos una pista "
+          "vacía que ahora es el vals con su papá. Sin nada mejor, se quedan. Apagada, solo cambia lo malo")
+registrar(2602, "Con la duda, el juez mira otra vez", True,
+          "(22-dic; MEDIDO en 120 planos ya entregados, con cinco cuadros de cada uno) el juez mira dos cuadros por plano; "
+          "si el peor pasa por poco —un 5 o un 6—, mira también el final, que es donde se le escapaban: caza 12 de 21 "
+          "malos en vez de 10, por un cuadro más en 1 de cada 4 planos. Y en lo que va en lento y en el cierre, un solo "
+          "cuadro malo entre buenos lo mira otra vez antes de tirar la toma: ante el mismo cuadro la IA cambia de «pasa» "
+          "a «malo» 5 de cada 100 veces, y por uno así el 1 min del XV 19-dic perdía su cierre con el pastel. Lo ya mirado "
+          "no se repite. Apagada, solo los dos")
+registrar(2608, "La toma de pie sube hacia la cara en las plantillas horizontales", True,
+          "(22-dic, la persona: «sin cabeza, fuera»; VISTO en las plantillas 2, 4 y 5 del XV 19-dic: una toma grabada de "
+          "pie que llena un video horizontal enseña solo un tercio de su alto, el del medio, y la quinceañera salía sin "
+          "cabeza) la IA busca las cabezas en cada segundo de la toma y se ve el tercio donde está la de la persona "
+          "principal; el juez mira ese mismo trozo. MEDIDO en 44 trozos de las 11 tomas de pie: cambian 30, casi todos de "
+          "cuerpos cortados a gente con su cabeza. Si el centro ya la enseña, si no sale nadie o si el plano va de una "
+          "cosa, queda como siempre; sin la IA grande, por las caras. Apagada, siempre el tercio del medio")
+registrar(2607, "El recambio no repite lo que se acaba de ver", True,
+          "(22-dic; VISTO en el vertical de 1 min del XV 19-dic: en lugar de un plano malo entró la misma caminata por la "
+          "iglesia de dos planos antes) lo que el juez pone en lugar de una toma mala sale, si hay otra, de una toma que no "
+          "se vea en los 3 planos de cada lado: de 55 recambios, 18 repetían; ahora 5. Y que tampoco se vea igual que ellos "
+          "(dos tomas distintas de ella de perfil ante el altar): con el mismo plan, en los de 1 min de 2 a ninguno y en el "
+          "de 15 de 4 a 2. Apagada, solo evita la de al lado")
+registrar(2609, "El baile cuenta como lo más movido de la fiesta", True,
+          "(22-dic; MEDIDO en dos XV: la imagen se mueve entre 3 y 4 veces más en el baile que en el vals) al repartir las "
+          "tomas de una plantilla según la fuerza de la canción, el baile no estaba en la tabla y contaba como una sala "
+          "vacía. Ahora vale lo que se mueve. Apagada, como antes")
+registrar(2601, "Ningún plano se queda sin que el juez lo mire sin decirlo", True,
+          "(22-dic; VISTO en el XV 19-dic: la IA grande dejó de contestar a media revisión y 7 de los 37 planos de la "
+          "Horizontal 1 pasaron sin que nadie los mirara, dos de ellos malos) el juez espera a que la IA vuelva y mira lo "
+          "que faltaba; lo que aun así se quede sin mirar sale en el registro y en el aviso con su segundo exacto y su "
+          "porqué (el video no está en su carpeta, la IA no contestó). Apagada, pasa en silencio")
+registrar(2600, "El juez mira la toma como se va a ver, ya recortada", True,
+          "(22-dic; VISTO corte por corte en el XV 19-dic: 9 de los 30 planos del vertical de 1 min salieron malos —la "
+          "festejada fuera del cuadro, una espalda, la pista vacía— y el juez les tenía un 8 o un 9, porque miraba la "
+          "toma entera y el vertical enseña un tercio de su ancho) en los verticales mira la franja exacta que se va a "
+          "ver, y en las plantillas horizontales, la toma de pie tal como llena el cuadro (sin cabezas cortadas). Cada "
+          "recorte se recuerda aparte: lo ya mirado no se repite. Apagada, mira la toma entera")
+registrar(2589, "Los minutos de los videos largos, donde hay video", True,
+          "(22-dic) en los de 15, 30 y 45 min y en la película cada parte del día recibe los minutos que su video "
+          "aguanta: una sola toma larga de la misa ya no cuenta como 15 minutos, una coreografía cuenta entera y lo que "
+          "sobra del resumen se reparte. Una parte del día sin ningún video dura lo que dan sus fotos. Si aun así quedan "
+          "dos planos seguidos de la misma toma, el segundo sigue donde acaba el primero o va otra toma en medio. MEDIDO en seco con dos XV: cortes seguidos a la misma toma, de 6 a 0 "
+          "en el de 30 min y de 21 a 0 en el de 45 del 19-dic; lo malo a la vista en el de 15, de 107 a 32 s; la nota del "
+          "plan, de 58 a 74 (30 min) y de 56 a 70 (45). Apagada, como antes")
+registrar(2588, "El vertical la sigue a ella", True,
+          "(22-dic) al recortar una toma horizontal para el vertical, la franja sigue la cabeza de la festejada aunque esté "
+          "de perfil o de espaldas y no se le reconozca la cara (antes seguía a las caras que hubiera, o el vuelo del "
+          "vestido). De quienes se le parecen gana la que se ve más grande, y una invitada cortada en la orilla ya no se "
+          "lleva la franja. MEDIDO a ojo en los 28 planos del vertical de 1 min del XV del 19-dic: 14 mejor encuadrados, "
+          "14 iguales y ninguno peor. Apagada, como antes")
+registrar(2587, "Las fotos de la intro y del final se hacen a la vez", True,
+          "(22-dic) los clips de fotos de la intro y del final se preparan mientras se mide lo demás, en vez de uno tras otro. Son los mismos archivos (misma huella). MEDIDO: unos 30 s menos por versión de 1 min y 40-47 s menos por plantilla horizontal. En el modo liviano, como antes.")
+registrar(2586, "Que se le vea la cara", True,
+          "(22-dic) un trozo donde sale la festejada de espaldas, a oscuras o de lejos vale menos (0,7) y uno donde se le ve la cara, más (hasta 1,15). MEDIDO en seco en dos XV, las 7 horizontales y las verticales: planos con ella sin cara de 140 a unos 70; en el de 1 min, del 19 % al 7 % del tiempo. En los de 15, 30 y 45 min pesa menos (0,85), para no repetir tomas.")
+registrar(2585, "Cierra con ella", True,
+          "(22-dic) el último plano elige primero y prefiere un momento donde a ella se la ve bien, aunque el resumen tenga que ceder su toma. VISTO: el 1 min del XV del 13-dic cerraba con niños bailando y el del 19-dic con la pista casi vacía; ahora cierran con ella. En las plantillas automáticas, si el último plano repetiría lo ya visto de su toma, va otro.")
+registrar(2584, "Abre con ella", True,
+          "(22-dic) los primeros planos de los videos del programa enseñan a la festejada en cuanto hay una toma buena de ella (VISTO: el 1 min del 13-dic abría con un hombre que sale de cuadro).")
+registrar(2583, "Cámaras lentas repartidas", True,
+          "(22-dic) ninguna toma va más de 2 veces en cámara lenta, ni dos pegadas, y se prefieren los momentos con ella de cara. MEDIDO: una toma llegaba a 6 lentos; lentos pegados 27 -> 17.")
+registrar(2582, "La fiesta de las plantillas, con más planos y sin final eterno", True,
+          "(22-dic) en las plantillas automáticas la fiesta corta más seguido y el último plano no se alarga. MEDIDO: planos de fiesta 52 -> 60 y 46 -> 50; el final de 14 s pasa a 4 s. Va junto con la 2580. En las verticales AUTOMATICO, un plano largo lleva siempre su toma de apoyo si hay con qué, y a la mitad (AUTOMATICO 2: de 9 fallos a 7).")
+registrar(2581, "El día en orden y sin repetir tras el juez", True,
+          "(22-dic) los cambios de última hora no devuelven la historia a la noche en plena misa ni ponen seguidos dos planos casi iguales, y cuentan todas las veces que ya salió una toma (el cierre también: máximo 2). Tampoco ponen una foto que ya sale (VISTO: la misma dos veces seguidas en el de 15 min del 13-dic).")
+registrar(2580, "Los cortes de las plantillas automáticas, en el golpe", True,
+          "(22-dic) cada corte de la plantilla automática horizontal cae en un golpe de su canción. MEDIDO: cortes en el golpe del 42-50 % al 100 %; en el primer tiempo del compás, del 15 % al 62-86 %.")
+registrar(2573, "Votos, papás y brindis ganan a la charla", True,
+          "(22-dic, pendiente de la boda del 14-nov: el de 30 min prefirió una vez una charla a los votos) cada voz "
+          "se clasifica por lo que DICE: votos, palabras de los papás, brindis, oración, prédica, avisos del "
+          "animador o charla. Las palabras del acta y los discursos sin una palabra de cariño ni un nombre ya no "
+          "cuentan como momento importante, y un anuncio que solo menciona el brindis deja de pasar por brindis. "
+          "MEDIDO con 140 pasajes de los eventos ya oídos: la charla que pasaba por importante baja de 2 de 30 a 0, "
+          "y votos, papás, brindis y oración siguen entrando los mismos. Lo ya transcrito no se rehace. Apagada, "
+          "como antes")
+registrar(2574, "La nota de cada voz sale de lo que dice", True,
+          "(22-dic) en los videos largos las voces se ordenaban por una nota de la IA que ponía una charla por "
+          "encima de unos votos; ahora manda la clase (votos, papás, brindis, oración, prédica, avisos, charla) y "
+          "la IA solo desempata dentro de la misma. MEDIDO en seco: los votos ganan a la charla el 100 % de las "
+          "veces (antes el 73 %); la boda del 14-nov pasa de no llevar ninguna voz en el de 15 y el de 30 min a "
+          "llevar sus votos (35 y 39 s). Apagada, como antes")
+registrar(2560, "Momentos clave: ve el brindis, el baile y el abrazo, y ya no inventa velas", True,
+          "(22-dic, medido a ojo en dos XV y una boda: 463 cuadros de video y 128 fotos) la IA que busca los momentos "
+          "clave marcaba «velas» a la festejada en misa o junto a una fogata y «baile sorpresa» a cualquier pareja "
+          "bailando, y casi nunca veía el brindis de la familia. Con once frases más y juntando lo que es bailar, las "
+          "marcas ciertas pasan de 141 a 226 y las falsas de 114 a 42 (en las fotos que cambian, de 69 a 12). Vale para "
+          "el material nuevo. Apagada, como antes")
+registrar(2561, "Acciones: una segunda opinión y «ninguna de estas»", True,
+          "(22-dic, medido a ojo en 362 trozos de dos XV y una boda) las IA que dicen qué pasa en cada toma (vals, "
+          "entrada, pastel, brindis…) tenían que elegir siempre una de 14, y a la gente sentada, en misa o posando "
+          "le ponían «vals» o «entrada». Ahora cuenta también lo que SigLIP 2 vio del cuadro entero y pueden decir "
+          "«ninguna de estas». Aciertan en 285 de 362 (antes 175) y, de lo que el armado usa, es verdad el 79 % "
+          "(antes el 59 %), sin dejar de ver nada de lo que ya veían. Vale para el material nuevo. Apagada, como "
+          "antes")
+registrar(2562, "Las acciones, ocho trozos por pasada", True,
+          "(22-dic) los cuadros suben una sola vez a la tarjeta y ahí se preparan para cada IA, y se miran ocho "
+          "trozos a la vez en lugar de uno. MEDIDO: de 295 a 187 milésimas por trozo con la misma acción en 252 de "
+          "255, y a 78 con la 2561. En una tarjeta chica, la misma en 98 de 98. Si falta memoria, de uno en uno como "
+          "antes. Apagada, como antes")
+registrar(2563, "Las acciones leen solo los cuadros clave del video", True,
+          "(22-dic) para mirar 2 cuadros por segundo se abrían los 60; ahora solo los que el video guarda completos, "
+          "sin la tarjeta y mientras los modelos cargan, y una toma de hasta 20 min se mira entera (antes, 6 min "
+          "repartidos). MEDIDO: 17 min de video, de 31 a 12 s, y en 4K de 1,3 a 0,3 s por toma, acertando igual (107 "
+          "contra 108 de 140). Con la 2561 y la 2562, las acciones del XV del 19-dic pasan de 336 a 137 s. Un video "
+          "sin cuadros clave bien repartidos se lee como antes. Apagada, como antes")
+registrar(2564, "Momentos clave: los cuadros se preparan en la tarjeta", True,
+          "(22-dic) achicar y preparar cada cuadro para las tres IA que lo miran costaba en el procesador más que "
+          "mirarlo; ahora se hace en la tarjeta. MEDIDO en 12 tomas: de 1,8 a 1,3 s por toma y la etapa de 26,7 a "
+          "24,0 s, con la misma huella (0,998) y los mismos aciertos. Si falla, como antes. Apagada, como antes")
+registrar(2565, "Las caras se leen sin arrancar la tarjeta seis veces por toma", True,
+          "(22-dic) para sacar los 6 cuadros de cada toma se encendía seis veces el lector de la tarjeta; en los "
+          "videos de hasta 1080p ahora los abre el procesador. MEDIDO en 50 videos: de 34,7 a 20,5 s, y exactamente "
+          "las mismas caras. Apagada, como antes")
+registrar(2566, "El protagonista ya no depende del nombre de los archivos", True,
+          "(22-dic) las caras se juntaban por persona en el orden de los nombres, y en un evento casi sin fotos eso "
+          "cambiaba quién salía de protagonista: barajando los nombres, en 16 de 60 veces era la mamá o la hermana, "
+          "y en una boda sin fotos fallaban los novios en 30 de 60. Ahora empieza por las caras que más se repiten: "
+          "siempre la festejada y siempre los novios. En el XV del 19-dic, de 10 videos con ella y 3 de otra persona "
+          "a 14 y ninguno. Con más de 200 fotos con cara queda igual que antes. Apagada, como antes")
+registrar(2567, "La IA de las acciones carga solo lo que usa", True,
+          "(22-dic) para mirar las acciones se volvían a cargar también CLIP y SigLIP 2, que con la 2561 ya no miran "
+          "nada. Con esta solo se cargan si alguien los pide. MEDIDO: enciende en 7 s en vez de 19 (36 si aún no se "
+          "leyeron del disco) y ocupa 4 GB menos de tarjeta, con la misma acción en los 1.218 trozos del XV del "
+          "19-dic. Con las otras tres, la etapa entera de las acciones pasa de 336 a 117 s. Apagada, como antes")
+registrar(2568, "«Ninguna de estas» también quita velas y baile inventados", True,
+          "(22-dic) si las IA de las acciones dicen que en esos 4 segundos no pasa ninguna de las 14 (mejora 2561), "
+          "el momento «velas» o «baile» que CLIP marcó ahí se quita. MEDIDO a ojo en dos XV y una boda: quita 15 "
+          "marcas y solo una era verdad (las nueve «velas» eran luces del salón o una fogata); de 463 cuadros "
+          "revisados, los falsos bajan de 39 a 31 con los mismos 227 aciertos. Vale para el material nuevo. Apagada, "
+          "como antes")
+registrar(2570, "El oído deja de inventar risas y vítores", True,
+          "(22-dic) las dos IA que escuchan cada toma ahora deciden juntas: una dice cuánto se parece al sonido "
+          "menos cuánto se parece a hablar, a música o a ruido, y la otra confirma en el mismo momento. MEDIDO en "
+          "el XV del 19-dic (50 tomas, 81 min), mirando cuadros y espectrograma: vítores inventados de 23 a 1, "
+          "risas inventadas de 30 a 0 y aplausos inventados de 2 a 0; y de los que sí suenan oye 12 de 14 aplausos "
+          "(antes 11) y 14 de 17 vítores, casi todos seguros. Lo ya escuchado no se repite. Apagada, como antes")
+registrar(2571, "El oído lee el audio una vez y escucha por lotes", True,
+          "(22-dic) una sola lectura del video para las dos IA, la siguiente toma se lee mientras se escucha esta, "
+          "32 trozos a la vez en la tarjeta en media precisión (menos si queda poca memoria) y el repaso fino solo "
+          "donde puede haber algo (1 de cada 6 trozos). MEDIDO: las mismas 50 tomas (81 min), de 193 a 31 segundos "
+          "(46 si el motor arranca en frío), con el mismo resultado. Apagada, de 8 en 8 y en precisión entera")
+registrar(2578, "Quién habla: por lo que dice, no por nombrar a Dios", True,
+          "(22-dic) en la ficha de cada toma, los papás, los novios y el maestro de ceremonias salían como "
+          "oficiante por nombrar a Dios en la ceremonia. Medido con 195 frases de los eventos guardados: decía "
+          "quién habla en 49 (76 % bien); ahora en 93 (95 % bien). Distingue oficiante, notario, novios, papás y "
+          "parientes, maestro de ceremonias, quien brinda y quien da la bendición")
+registrar(2590, "Una toma se tira entera solo con dos testigos", True,
+          "(22-dic, medido a ojo en las 50 tomas del XV del 19-dic) «TOMA MALA, NO USAR» salía con una sola pregunta de "
+          "la IA, que contesta por la toma entera. Ahora también cuenta lo que ella misma dijo cuadro por cuadro: si casi "
+          "todos sirven, la toma se recorta en vez de tirarse; y si casi todos son invitados sin cabeza y no sale la "
+          "festejada, no entra. Tomas que sirven y se tiraban enteras: de 8 a 2; malas que entraban: de 1 a 0. En tres "
+          "eventos, tiradas enteras de 21 a 11. Apagada, como antes")
+registrar(2591, "Un trozo bueno no se pierde por una palabra repetida", True,
+          "(22-dic) al ver la toma de principio a fin, la IA repetía «techo» o «borrosa» en media toma aunque, preguntada "
+          "por ese mismo segundo, decía que sí sirve. Ahora ese segundo se queda (lo de espaldas y lo que apunta al "
+          "piso siguen fuera). Con la 2590, lo bueno que se encuentra sube del 85,3 al 86,9 % y lo malo que entra baja del 12,9 al "
+          "12,6 %. Apagada, como antes")
+registrar(2592, "La hora de una toma suelta sale de su nombre original", True,
+          "(22-dic; en el XV del 19-dic, la festejada en la calle y la fachada de la iglesia, grabadas a las 16:07 y las "
+          "16:11 cuando casi nadie grababa, pasaban a la mitad de la misa) si el celular escribió la hora en el nombre del "
+          "archivo y cae dentro del día, se le cree. Apagada, como antes")
+registrar(2593, "Iglesia y fiesta, bien separadas aunque no haya preparativos", True,
+          "(22-dic; en los dos últimos eventos los cortes del día salían corridos: iglesia 18:12 y fiesta 20:05 en vez de "
+          "14:01 y 18:12) sin tomas de preparativos, el día se parte por lo que la IA vio en cada toma, y lo que dice al "
+          "verla entera corrige la primera mirada. Momento bien puesto: de 48 a 50 de 50 tomas; en la boda del 19-dic, 65 "
+          "archivos dejan de estar en la iglesia. Planos en el capítulo equivocado en los videos de 1, 3, 15 y 30 min: de "
+          "3, 2, 4 y 4 a ninguno. Apagada, como antes")
+registrar(2594, "Analizar sin esperas: las medidas van mientras la IA mira", True,
+          "(22-dic) la calidad y el sonido de fondo de cada toma, y si viene de cabeza o de lado, se miden mientras la IA "
+          "grande trabaja (antes la tarjeta esperaba 2 min), y Florence ya no se carga solo para las 9 capturas de la "
+          "intro. El resultado es idéntico. "
+          "Rearmar un evento ya analizado tampoco apaga la IA grande. En un equipo liviano o con disco lento, como antes")
+registrar(2595, "Fuera entera, solo si de verdad no se ven las cabezas", True,
+          "(22-dic) una toma quedaba descartada por «gente sin cabeza» aunque la toma entera lo desmintiera (el arco de "
+          "flores con luces del XV del 19-dic). Descartadas de más: 1 en ese XV, 2 en el del 13-dic y 1 en la boda. "
+          "Apagada, como antes")
+registrar(2596, "Los datos de cada toma dicen la verdad y se encuentran", True,
+          "(22-dic, medido en 50 tomas) el RESUMEN y las palabras clave ya no llevan lo que un cuadro suelto creyó ver: "
+          "un beso, unas lágrimas, un vals o un brindis necesitan otro testigo. Fuera también lo que llevan todas (sirve, "
+          "enfoque normal, música del lugar) y dentro lo que se busca: cámara fija o en movimiento (medida: acierta 46 de "
+          "50, antes 31), toma mala, vertical, buena completa. De 17,9 a 11,6 palabras por toma; ciertas, el 97 % (antes "
+          "69 %). Y el nombre del archivo dice siempre qué se ve (callaba en 72 de 139 tomas); lo ya nombrado no se "
+          "renombra por eso. Una copia sin su carpeta oculta ya no conserva las palabras viejas. Apagada, como antes")
+registrar(2597, "El capítulo de cada toma, con testigos", True,
+          "(22-dic) entrada, vals, brindis, baile… se decidía con dos cuadros sueltos: la misa entera decía «entrada». "
+          "Ahora suma lo que la IA dice de la toma entera, en cuántos cuadros se ve, lo que ve CLIP y lo que se oye. "
+          "Capítulos bien puestos en tres eventos: de 100 a 137 de 139. Apagada, como antes")
+registrar(2598, "Los datos de cada toma, en las columnas de DaVinci", True,
+          "(22-dic) escena, plano, toma, cámara, quién sale, palabras clave, descripción y el mejor trozo de cada toma, "
+          "listos para las columnas del Media Pool y para las carpetas inteligentes. Apagada, como antes")
+registrar(2599, "En las tomas largas, uno de cada dos cuadros", True,
+          "(22-dic) en las tomas de un minuto o más la IA grande mira un cuadro sí y uno no; el de en medio solo se "
+          "pregunta si sus dos vecinos no dicen lo mismo o hay algo breve (un beso, los anillos, el pastel, el brindis). "
+          "MEDIDO en cinco eventos: 20-24 % menos de preguntas, ningún veredicto cambia y se pierden 11 s buenos de "
+          "12.100. Lo ya analizado no se repite. Apagada, todos los cuadros")
+registrar(2575, "Voz limpia con la IA grande (en prueba)", False,
+          "Las voces que suenan en el video se limpian con Mel-Band RoFormer, que separa la voz de la música y del "
+          "ruido, en vez del aislamiento de DaVinci. Medido: la voz sobresale 23 dB en vez de 13, con el lugar "
+          "dejado 18 dB más bajo para que no suene a estudio. Nace apagada: falta que la persona oiga los pares de "
+          "muestra y una prueba en DaVinci. Sin tarjeta o sin el modelo, todo queda como hoy.")
+registrar(2576, "Las voces se escuchan antes de armar", True,
+          "Mientras esperas «Empezar» (o al empezar, si no hubo espera), Whisper escucha ya todas las tomas, antes "
+          "de hacer el plan. En el armado real del XV del 19-dic eso eran 202 segundos con DaVinci abierto, y "
+          "después el plan se rehacía con las voces y el juez volvía a mirar otros 76. MEDIDO con esas mismas 45 "
+          "tomas (79 min): 43 segundos, y al armar no queda ninguna por escuchar. Si empiezas a la mitad, lo "
+          "escuchado queda guardado y el resto se escucha al armar.")
+registrar(2579, "Whisper no espera a la IA grande", True,
+          "Si la IA grande que usó el juez sigue ocupando la tarjeta sin que nadie le pregunte, sale antes de "
+          "cargar Whisper. En tres armados reales Whisper cargó en 5 segundos con la tarjeta libre y en 40 y 46 con "
+          "ella llena.")
+registrar(2572, "Whisper por lotes (no gana)", False,
+          "Whisper escribe 8 trozos de audio a la vez. MEDIDO con la tarjeta libre (45 tomas, 79 min): 49 segundos "
+          "por lotes y 43 de una en una, y además cambia palabras en los discursos emotivos. No compensa: queda "
+          "apagada.")
+registrar(2836, "Las frases, de principio a fin", True,
+          "(23-dic, vistas en el de 30 min de la boda 62: «…le damos que sus hijos», «Y que hoy han llegado…») una frase "
+          "que se pone sobre la música empieza y acaba donde de verdad empieza y acaba la idea, aunque quien habla haga una "
+          "pausa a la mitad. Si no se puede, no se usa. En los videos de 3 minutos se eligen las que más emocionan. "
+          "Apagada, como antes: valía una pausa o una mayúscula")
+registrar(2837, "La canción baja cuando alguien habla en el de 3 minutos", True,
+          "(23-dic, oído en la Horizontal 2 de la boda 62: los votos no se entendían) en los tráileres de 3 minutos la "
+          "canción no bajaba nunca debajo de las voces. Ahora baja suave al empezar y vuelve a subir al terminar, y la voz "
+          "se oye por delante. Apagada, como antes")
+registrar(2838, "Las voces se escuchan en menos tiempo", True,
+          "(23-dic, medido en la boda 62: 118 videos en 310 segundos) el sonido de los videos se prepara por adelantado y "
+          "una sola vez, y donde ya se sabe que no habla nadie no se vuelve a escuchar. El texto es el mismo. Apagada, de "
+          "uno en uno, como antes")
+registrar(2577, "Whisper oye al sacerdote aunque retumbe", True,
+          "Donde el oído oye hablar y Whisper no escribió nada, por el eco de la iglesia o las bocinas, se vuelve a "
+          "escuchar sin su filtro y solo se cree lo seguro. MEDIDO en el XV del 19-dic (45 tomas, 79 min): de 1.116 "
+          "a 1.807 palabras con 17 segundos más; 4 tomas que salían vacías ya tienen texto. Del animador que solo "
+          "se oye lejos en la fiesta no se usa la voz.")
+registrar(2636, "El programa ya no se cierra solo al abrirlo", True,
+          "Muy de vez en cuando (1 o 2 de cada 100 veces) el programa se cerraba al segundo de abrirse: lo tumbaba su propia "
+          "caja negra al anotar un aviso inofensivo de Windows. Ahora lo anota sin tocar lo que está corriendo.")
+registrar(2635, "El render empieza al momento", True,
+          "DaVinci 21 abre un segundo DaVinci para renderizar: tarda en arrancar y ocupa el doble. Mientras arma escondido "
+          "no hace falta: renderiza él mismo (los 3 videos de un XV, 1 min y medio en vez de 2 y medio) y deja más tarjeta.")
+registrar(2634, "Si la tarjeta de video se reinicia, la ventana vuelve a usarla", True,
+          "Windows reinicia la tarjeta cuando un programa la cuelga (pasó al abrirse DaVinci). La ventana se quedaba "
+          "dibujándose con el procesador, lenta y gastando 4 núcleos, hasta cerrarla: ahora se rehace sola en segundos.")
+registrar(2633, "La ventana no espera al disco para saber cómo va todo", True,
+          "La ventana se quedaba trabada un par de segundos abriendo su archivo de estado mientras el antivirus lo "
+          "revisaba (al terminar un armado y al cerrar). Ahora lo tiene en la memoria y solo lo abre si cambió, aparte.")
+registrar(2632, "Un video terminado se abre con sus tomas aunque hayas movido la carpeta", True,
+          "Si pasas el material a otro disco, al abrir un video terminado en DaVinci salía todo en rojo: ahora encuentra "
+          "sus tomas en la carpeta nueva y las vuelve a enlazar solo.")
+registrar(2631, "El render no se corta justo cuando empieza", True,
+          "DaVinci 21 renderiza en otro proceso que tarda medio minuto en arrancar, y el vigilante lo cortaba en el momento "
+          "en que por fin empezaba («falló en 3 de 3») y volvía a empezar. Ahora sabe que ya empezó y mira los dos procesos.")
+registrar(2630, "Encuentra tu carpeta aunque la muevas y le cambies el nombre", True,
+          "Si moviste los videos de un evento a otro disco o a una carpeta con otro nombre, el programa los busca por sus "
+          "archivos y sigue desde ahí, sin volver a analizarlos. No mueve ni toca nada.")
+registrar(2820, "«Analizar» en un solo paso, con su porcentaje y su tiempo de verdad", True,
+          "(23-dic, la persona: «por qué no unes analizar con IA y oído en una barra de progreso») los videos, la IA que "
+          "mira, el oído y el juez son tramos de un solo paso, con un solo porcentaje y un solo tiempo que nunca vuelven "
+          "atrás ni se quedan quietos: en su boda la barra estuvo una hora y cuarto en 75 % y «menos de 1 min». Lo que "
+          "tarda cada tramo queda guardado y el siguiente cálculo lo usa. Apagada, los seis pasos de antes. Vale al abrir "
+          "el programa otra vez")
+registrar(2821, "La barra del trabajo, a escala del tiempo", True,
+          "(23-dic, la persona: «y mejora la barra») cada paso ocupa lo que de verdad tarda: el hecho con su tiempo, el que "
+          "corre con sus tramos, su luz y lo que le falta, y los que vienen con su estimación. Con ella apagada, las "
+          "rayitas sueltas de antes. Vale al abrir el programa otra vez")
+registrar(2700, "El cambio a la canción de la fiesta, sin bajón", True,
+          "En el tráiler de XV, la canción que entra en la fiesta suena casi tan fuerte como acababa la de antes.")
+registrar(2701, "El final de los cortos, en un golpe y con su eco", True,
+          "En 1 y 3 minutos la última canción acaba en un golpe, donde la imagen empieza a irse a negro, y queda sonando su "
+          "eco hasta el último cuadro.")
+registrar(2702, "El plan no se hace dos veces al empezar", True,
+          "Si el juez va a mirar las tomas antes de armar, el plan se hace una vez, con él.")
+registrar(2703, "Los cortes no siguen una canción que ya no suena", True,
+          "Los golpes de la canción de la plantilla que se cambia por otra ya no mueven los cortes.")
+registrar(2704, "El aviso de antes del render, con su segundo", True,
+          "Dice el segundo exacto de cada plano que quedó mal. Un hueco debajo de un destello ya se ve y se tapa, y una pista "
+          "de baile en rojo no se toma por un archivo que falta: lo dudoso se le pide a DaVinci dos veces.")
+registrar(2705, "Ni un cuadro negro suelto en el video terminado", True,
+          "La última revisión encuentra también los huecos de 1 a 3 cuadros, sin confundirlos con un fundido.")
+registrar(2706, "Con fotos del evento, la intro no lleva capturas", True,
+          "Las capturas del video solo entran si faltan fotos del evento para la intro.")
+registrar(2707, "El juez repite hasta que no quede plano sin mirar", True,
+          "Antes de armar, el juez da las vueltas que hagan falta, también en un evento sin fotos.")
+registrar(2708, "El final con eco, también en los AUTOMATICO y el dron", True,
+          "Su música cierra en un golpe, donde la imagen empieza a irse a negro, y queda su eco hasta el último cuadro. Los "
+          "cortes no cambian.")
+registrar(2690, "Pocas verticales: manda lo que el juez ve", True,
+          "Cuando lo que el análisis da por limpio no alcanza para la canción, el juez mira el resto de los clips "
+          "verticales y entra lo que le parece bien. Antes el AUTOMATICO volvía a salir con 5 planos, uno de 18 "
+          "segundos de un jardín a oscuras.")
+registrar(2670, "Un video copiado a medias no entra a ciegas", True,
+          "Si la copia de la memoria se cortó, el video dice su duración completa pero su imagen se acaba antes, o no hay "
+          "ninguna. Antes entraba como bueno y ese plano salía negro. Ahora se usa solo lo que se ve y, si no se ve nada, te "
+          "dice cuál hay que volver a copiar.")
+registrar(2757, "Lo que solo asomó en el resumen también puede tapar un plano malo", True,
+          "En los videos largos, un plano malo o flojo se cambia también por un momento bueno que solo se vio un instante al "
+          "principio, o por dos tomas más cortas en su sitio.")
+registrar(2755, "Un plano flojo prueba más tomas antes de quedarse", True,
+          "En los videos largos, para cambiar un plano flojo se prueban varias tomas y no solo la primera.")
+registrar(2753, "Sin ida y vuelta a la misma toma en los cortos", True,
+          "En 1 y 3 minutos, si una toma sale, entra otra y vuelve la primera un instante después, queda en un solo plano de corrido.")
+registrar(2752, "Una toma que no sale no cuenta como usada", True,
+          "En 1 y 3 minutos, las tomas buenas que otros pasos quitaron vuelven a poder salir.")
+registrar(2751, "En los cortos, el mejor rato de cada toma", True,
+          "En 1 y 3 minutos, cada plano va al trozo de su toma que el juez vio mejor y donde más se la ve a ella.")
+registrar(2750, "Un salto en la misma toma, siempre tapado", True,
+          "Cuando un momento en vivo sigue más adelante en la misma toma, empieza con otra toma encima que tapa el salto.")
+registrar(2725, "La misa de espaldas, si se ve bien, sale", True,
+          "En el video de 45 minutos, una toma larga y quieta de la misa con ella de espaldas ante el altar que el juez de cuadros ya "
+          "vio bien se usa entera, en vez de volver a las fotos con la familia.")
+registrar(2723, "Un capítulo largo sin repetir ni volver atrás", True,
+          "Si al video de 45 minutos le falta material en un capítulo, cada toma sale una vez y de corrido; la más larga (las fotos con "
+          "la familia ante el altar) va en pocos trozos enteros, con un detalle distinto entre uno y otro, sin repetir un segundo.")
+registrar(2726, "Avisa si el evento no da para el largo elegido", True,
+          "Antes de armar un video largo, si las tomas del evento no lo llenan sin repetir (45 minutos con material para 29), lo dice: "
+          "cuántos minutos da y con qué se llena lo demás.")
+registrar(2724, "El resumen del principio no cambia lo bueno por lo flojo", True,
+          "En los videos largos, un plano del resumen se corre a otra parte de su toma para no enseñar lo que sale después; ahora solo si "
+          "esa otra parte se ve igual de bien para el juez de cuadros.")
+registrar(2760, "Un baile no acaba con la pista vacía", True,
+          "Un baile en vivo termina cuando ella sale del cuadro, no cuando se apaga la cámara: antes el vals podía seguir 40 "
+          "segundos con la pista vacía.")
+registrar(2761, "El baile con su papá y su mamá, primero", True,
+          "Si no caben todos los valses, entra el que su papá o su mamá le dedica o baila con ella, según lo que se dice en el "
+          "video, antes que el vals con los demás familiares.")
+registrar(2762, "El baile sorpresa, del primer paso al último", True,
+          "Un baile no pierde su principio porque nadie lo haya mirado ni su final porque ella salga de espaldas: va entero, y "
+          "sus puntas ya no salen después sueltas.")
+registrar(2785, "La cámara sin hora, a su hora de verdad", True,
+          "Si una cámara tenía mal puesta la fecha, el programa busca su hora de verdad: compara lo que grabó y lo que se oye "
+          "con las otras cámaras. Sus tomas quedan en el momento del día en que pasaron, en vez de repartirse parejas.")
+registrar(2786, "Un video no hereda el análisis de otro", True,
+          "Dos videos de dos eventos con el mismo número y casi el mismo tamaño ya no se confunden: el que llevaba el análisis "
+          "del otro se mira de verdad, solo ese.")
+registrar(2787, "Las escenas del día", True,
+          "Cada toma sabe de qué escena es (la entrada, los votos, el primer baile, el brindis, el ramo, el pastel…) y dónde "
+          "empieza y acaba esa escena, con lo que ya estaba analizado.")
+registrar(2844, "Quién sale, con su papel", True,
+          "en el lanzamiento del ramo sale la novia, en el de la liga el novio, y en el baile con su mamá el novio y ella "
+          "(antes decía «los novios»). Se ve en los datos de cada archivo. Apagada, lo que dijo la IA")
+registrar(2843, "El nombre dice lo que pasa de verdad", True,
+          "si la descripción contradice lo que es la toma («una mujer sirve comida a los novios» y son los familiares "
+          "poniéndoles pétalos), el nombre y los datos del archivo dicen lo que pasa. Lo ya nombrado no se renombra solo. "
+          "Apagada, la descripción tal cual")
+registrar(2842, "Sobre una bendición, nada de frases de fiesta", True,
+          "«Que la fiesta nunca termine» ya no sale sobre la familia bendiciendo a los novios, y «Brindemos por el amor» solo "
+          "sale donde se brinda. Apagada, como antes")
+registrar(2841, "Los títulos, de lo que de verdad es la toma", True,
+          "un par de cuadros sueltos ya no le ponen «El brindis» a un baile ni «La salida» a la entrada al salón; y la liga y "
+          "la bendición de la familia ya tienen su momento. Apagada, como antes")
+registrar(2840, "Bendición de la familia, liga, ramo y baile con la mamá", True,
+          "en las bodas reconoce la bendición de los familiares, el lanzamiento del ramo y de la liga, el baile del novio con "
+          "su mamá, la entrada y el pastel, con lo que ya se analizó: no vuelve a mirar los videos (1 segundo por evento). "
+          "Apagada, como antes")
+registrar(2790, "Cada frase, sobre lo que se está viendo", True,
+          "Las frases de fiesta salen solo sobre el baile, el brindis o el ramo; las de la ceremonia, sobre la ceremonia, y la "
+          "bendición en la casa y la entrada a la recepción tienen las suyas. Ninguna empieza en una escena y sigue en otra. "
+          "Apagada, cada frase sale en su momento del día sin mirar qué se ve.")
+registrar(2791, "Ningún título de lo que no se ve", True,
+          "«El pastel», «El brindis», «La salida»… salen solo encima de tomas donde eso se ve; si no se sabe qué se ve, va sin "
+          "título. Apagada, el título sale justo antes de su momento, sobre la toma que haya.")
+registrar(2792, "El nombre, nunca sobre negro ni dos veces", True,
+          "Se quita la tarjeta negra con el nombre que salía a los 15 segundos: si la intro de fotos ya lo dijo, no se repite, "
+          "y si va, va encima de la imagen. Apagada, vuelve la tarjeta.")
+registrar(2800, "Una mala nota suelta no echa una toma buena", True,
+          "En los videos largos, si un cuadro suelto sale con la nota justa de suspenso, pero la IA lo vio bien y lo de alrededor también pasa, ese rato "
+          "puede entrar en el video cuando hace falta, en vez de repetir otra toma.")
+registrar(2801, "En los videos largos, lo bueno que no salía", True,
+          "En los de 15, 30 y 45 minutos y la película, las tomas buenas que se quedaban fuera entran a su hora del día, y el "
+          "tiempo lo ponen las que salían muchas veces.")
+registrar(2802, "Un baile casi todo tapado no va entero", True,
+          "Si en casi la mitad de un baile hay alguien delante o la cámara va de un lado a otro, salen solo sus ratos limpios.")
+registrar(2803, "Alguien delante toda la toma: fuera", True,
+          "Una toma con alguien de espaldas tapando de principio a fin no entra, aunque al fondo se vean caras.")
+registrar(2804, "Lo que la IA puntúa con un 3 no entra", True,
+          "Si la IA grande le pone un 3 o menos a un momento de la toma, ese momento no se usa.")
+registrar(2783, "Antes que repetir, los bailes enteros", True,
+          "En los videos largos, si faltan tomas para llenar un capítulo, entran enteros los bailes, el ramo y las palabras que "
+          "se quedaban fuera, en vez de volver a las mismas tomas.")
+registrar(2782, "Cada toma, pocas veces y de corrido", True,
+          "En los videos largos una toma ya no vuelve una y otra vez en trozos: sale como mucho tres veces, más larga, y lo que "
+          "falta se llena con tomas buenas que no salían, aunque sean cortas.")
+registrar(2781, "Capítulos según el video que hay", True,
+          "En los videos largos, el capítulo con poco video dura menos y su tiempo pasa al que tiene de sobra: ninguno se llena "
+          "repitiendo la misma toma.")
+registrar(2780, "Lo que va en vivo no se tapa consigo mismo", True,
+          "Encima de un baile, la ceremonia o unas palabras solo va otra toma de ese momento; si no la hay, se ve entero, sin "
+          "brincos.")
+registrar(2795, "Un tráiler toca todo el día", True,
+          "Ninguna escena se queda con más de una quinta parte del tráiler, salen todas las que haya en su orden y ningún plano dura "
+          "más de unos 6 segundos.")
+registrar(2797, "En la intro se les ve la cara", True,
+          "Cada foto del principio se recorta hacia los novios (o la festejada), no hacia la cara más grande de la foto.")
+registrar(2796, "La intro, ocho momentos distintos", True,
+          "Las ocho fotos del principio ya no repiten la misma pose: son de momentos distintos, con la cara de los novios (o de la "
+          "festejada) y en el orden en que pasaron.")
+registrar(2779, "Horizontal 2 con una sola canción", True,
+          "Suena entera la canción de su plantilla y el video acaba donde ella acaba: ya no se le pega al final la canción de "
+          "fiesta (la Horizontal 1 sí la sigue llevando).")
+registrar(2778, "El temblor sale del análisis", True,
+          "Para elegir los planos firmes de la cámara lenta vale lo que ya midió el análisis: no se vuelven a leer los videos "
+          "(4 minutos menos por plantilla en una boda de 4K).")
+registrar(2814, "La IA no se va a media revisión", True,
+          "Mientras la revisión de antes de armar está en marcha, la IA grande no sale de la tarjeta entre una pregunta y la "
+          "siguiente (cada vez que volvía a entrar eran unos 40 segundos).")
+registrar(2813, "Primero mira lo elegido, luego busca recambios", True,
+          "Antes de armar, la revisión mira solo los planos elegidos y rehace el video sin los malos hasta que casi no cambia; "
+          "los recambios se buscan al final. Pide bastantes menos cuadros.")
+registrar(2812, "Los recambios, primero los que seguro pasan", True,
+          "Al cambiar un plano malo se prueba antes la toma que la IA ya vio bien al analizar, y no se pregunta por lo que ya "
+          "se sabe que no cabe o que no va a servir.")
+registrar(2810, "El juez mira siempre los mismos segundos", True,
+          "De un plano largo se revisan siempre los mismos segundos de su toma: si el corte se corre un poco, lo ya "
+          "mirado vale y no se pregunta otra vez.")
+registrar(2777, "El juez no repite lo que ya se vio hermoso", True,
+          "Un cuadro que está entre dos con 8 o más (de la misma IA, al analizar o al juzgar) no se vuelve a mirar: la "
+          "revisión antes de armar tarda un tercio menos.")
+registrar(2776, "Las tomas grabadas de cabeza, derechas para la IA", True,
+          "Las que el celular marcó mal (de cabeza o acostadas) se enderezan antes de que la IA las mire: ya no las da por malas "
+          "ni las confunde con otra cosa, y el juez las ve como salen en el video.")
+registrar(2775, "De noche, el enfoque lo decide la IA", True,
+          "Con poca luz la medida de enfoque se equivoca: lo dudoso ya no se tira solo, lo mira la IA grande y vale lo que ella "
+          "ve nítido.")
+registrar(2773, "Gente quieta no es video congelado", True,
+          "Al revisar el video terminado, un rato en el que nadie se mueve ya no se avisa como «congelado»: solo si de verdad se "
+          "repite el mismo cuadro.")
+registrar(2771, "El video cierra con su cara", True,
+          "El último plano se elige entre los más bonitos de la fiesta buscando el que enseña la cara de la festejada (en una "
+          "boda, la de los novios), y no solo el vestido o la cara de quien la abraza.")
+registrar(2763, "Lo que se cambia al final, a su hora del día", True,
+          "Cuando un plano se cambia por otro en el último repaso, el nuevo va a su sitio del día: la fiesta ya no abre con el "
+          "pastel antes de la tarde.")
+registrar(2857, "De pie en un video acostado, la cabeza entera todo el plano", True,
+          "Una toma vertical dentro de un video horizontal se recorta a la altura de la cara: si la cámara o ella se mueven y la "
+          "cabeza se sale, ese trozo ya no vale y entra otro.")
+registrar(2858, "La hora de una cámara, contra los relojes buenos", True,
+          "Una cámara con el reloj sin poner se coloca en su hora comparándola con el teléfono y el dron, que sí la llevan bien, y no con "
+          "otra cámara colocada a ojo. Así los videos cortos salen en el orden en que pasó el día.")
+registrar(2856, "En los largos, antes otra parte de la toma que el mismo trozo", True,
+          "Si en un video largo un trozo sale dos veces, se cambia por una parte de esa toma (o de otra larga) que aún no se ha visto.")
+registrar(2874, "Los tráileres muy cortos, en el orden del día", True,
+          "Un tráiler de plantilla de menos de 40 segundos ya no empieza con un avance de todo el día: cuenta la historia en orden.")
+registrar(2873, "Los detalles, los justos", True,
+          "En los tráileres de plantilla, los zapatos, el ramo, la corona y el pastel sin nadie salen en dos o tres planos: el resto "
+          "es de la gente.")
+registrar(2872, "Antes un plano largo que el mismo dos veces", True,
+          "En un tráiler con pocas tomas, si faltan con qué llenar, una toma buena dura un poco más; ya no sale el mismo trozo dos "
+          "veces seguidas.")
+registrar(2871, "Ningún rato mudo de más de medio minuto", True,
+          "En los videos largos, si una toma sin palabras ni baile dura más de medio minuto, se corta con otras tomas de ese mismo "
+          "rato, como con dos cámaras.")
+registrar(2880, "Lo que el juez recuerda de una toma es de esa toma", True,
+          "La cámara vuelve a empezar en C0001 en cada tarjeta, y dos tomas de dos bodas podían llamarse y durar igual: el programa "
+          "daba por mirada la nueva con lo que vio en la otra (el cambio de anillos de una boda quedaba fuera porque en la otra era "
+          "la novia con su vestido). Ahora mira también el día en que se grabó, y lo que ya miró antes de empezar no se vuelve a "
+          "mirar al armar. Apagada, como antes.")
+registrar(2870, "En los cortos, nada al revés", True,
+          "En los videos de 1 y 3 minutos ya no sale el baile antes de la entrada a la fiesta: la última revisión mantiene cada "
+          "plano en la hora en que pasó.")
+registrar(2815, "El video entero, mirado de corrido antes de armarlo", True,
+          "antes de armar, el programa mira cada video completo como lo verías tú: la misma toma varias veces seguidas, un "
+          "trozo que se repite, dos planos casi iguales, preparativos en medio de la fiesta, una escena que se come el tráiler. "
+          "Lo que quede te lo dice con su minuto en «Revisar». Apagada, cada paso mira solo su parte")
+registrar(2816, "Y lo que se nota, arreglado solo", True,
+          "lo que encuentra al mirar el video entero lo cambia por otra toma buena de ese momento, o reparte ese rato entre varias; "
+          "solo si el video entero queda mejor que antes. Apagada, solo te lo dice")
+registrar(2817, "El video de dron, sin carros ni el fotógrafo", True,
+          "el video de dron elige sus momentos con lo que la IA vio en cada uno: fuera los ratos con carros delante, con el "
+          "fotógrafo en medio o que se ven feos. Si así no llega a 15 segundos, entra lo menos feo")
+registrar(2818, "El video de dron abre con lo más hermoso", True,
+          "el primer plano es el más bonito de tu dron (el cielo, las montañas, la iglesia entera), ningún encuadre sale dos veces y "
+          "el último —casi siempre los novios— dura un poco más")
+registrar(2819, "«Revisar» te dice qué y en qué minuto", True,
+          "en la página «Revisar», debajo de cada video, lo que conviene mirar con su minuto: «1:33 la misma toma 7 veces "
+          "seguidas». Y en DaVinci, un marcador morado en ese punto")
+registrar(2764, "Un rato quieto y callado no se estira", False,
+          "Ella esperando la foto o sentada sin que pase nada dura como mucho 15 segundos, aunque haga falta llenar.")
+registrar(2719, "El juez no deshace lo que ya estaba bien", True,
+          "Por un plano solo flojo ninguna toma sale una tercera vez, lo que nada puede cambiar conserva lo que lo tapaba y, al "
+          "acabar, el juez repasa otra vez el plan entero con todo lo que ya vio.")
+registrar(2717, "De corrido también en lo grabado a 30 cuadros", True,
+          "Dos planos seguidos de la misma toma empalman donde se ve, también con material a 30 cuadros por segundo.")
+registrar(2716, "Un baile o unas palabras enteras no se asoman sueltos", True,
+          "Lo que solo va entero y en vivo no se usa a trozos en otros planos, tampoco en el último repaso.")
+registrar(2718, "La fiesta al ritmo, desde donde sí alcanza el baile", True,
+          "Si el baile no llena todo el final de la fiesta, los cortes al ritmo empiezan más tarde, con lo que sí hay, en vez "
+          "de quitarlos.")
+registrar(2715, "Ningún plano más largo que su toma", True,
+          "Un corte que se mueve al golpe de la música no pide más segundos de los que tiene la toma, y lo que falta en el "
+          "final de la fiesta se reparte entre todos los planos.")
+registrar(2714, "En el de 1 minuto, ni un cuadro flojo", True,
+          "En el tráiler de 1 minuto y el vertical, un plano con un solo cuadro que el juez ya vio flojo (alguien de espaldas "
+          "que la tapa) se cambia por otro: ahí sobra material.")
+registrar(2713, "En el de 1 minuto, el día también en su orden", True,
+          "En el tráiler de 1 minuto y el vertical, cada capítulo cuenta lo que pasó en su orden (no sale de la iglesia antes "
+          "de la misa, ni el pastel antes del brindis), sin mover los cortes ni la música.")
+registrar(2712, "En el de 1 minuto, lo bueno que no salía", True,
+          "En el tráiler de 1 minuto y el vertical, una toma no sale dos veces mientras quede otra buena de ese momento sin "
+          "salir (el arco con su mamá, el baile sorpresa, el pastel).")
+registrar(2722, "Un capítulo dura al menos 20 segundos o no va", True,
+          "En los videos largos, el momento del que casi no hay video (un maquillaje con puras fotos en la película) ya no "
+          "queda como un capítulo de un segundo: dura lo suyo o no sale. Y la película no pierde un baile entero por un segundo "
+          "de redondeo.")
+registrar(2721, "Lo que sigue de corrido no se separa", True,
+          "En los videos largos, dos partes de una toma que van seguidas y sin salto ya no se apartan trayendo en medio algo de "
+          "dos horas antes, y la fiesta también cuenta la noche en su orden.")
+registrar(2720, "La misa mide lo que se dice en ella", True,
+          "En los videos largos, una toma larga en la que alguien habla un rato ya no cuenta entera: a la iglesia del de 30 "
+          "minutos no le tocan 6 minutos de más, que se llenaban con fotos de 10 segundos.")
+registrar(2711, "La toma acercada no cuenta como repetida", True,
+          "Un momento largo con su misma toma acercada encima ya no se cambia por otro trozo peor creyendo que se repite "
+          "(la entrada de la familia no se vuelve un pasillo vacío).")
+registrar(2710, "El resumen de la película no parte un baile", True,
+          "En la película, los 3 segundos de un baile o de unas palabras que asoman en el resumen del principio ya no los parten "
+          "en dos cuando salen enteros en su capítulo.")
+registrar(2669, "El final al ritmo dura lo que sus tomas llenan", True,
+          "En los videos largos, el final de la fiesta en planos cortos empieza más tarde si no hay tomas de sobra: el pastel, los "
+          "abrazos y los músicos van antes, en planos normales, en vez de volver a la misma toma 8 veces.")
+registrar(2668, "El tiempo de más, al capítulo que lo llena sin repetir", True,
+          "En los videos largos, lo que se le quita al resumen del principio va primero al capítulo que tiene con qué llenarlo "
+          "sin volver a las mismas tomas (casi siempre la fiesta, con sus bailes y palabras enteros), no a la misa.")
+registrar(2667, "El día se cuenta en su orden: entrada, ceremonia y salida", True,
+          "En los videos largos, para que dos partes de la misma toma no vayan seguidas se mete otra en medio. Ahora esa otra es "
+          "del mismo rato: la entrada va al principio, la salida y la fachada al final, y no vuelven entre las fotos del altar.")
+registrar(2666, "En la película, una sola toma no llena un capítulo", True,
+          "Si una toma muy larga (las fotos con cada familia ante el altar) ocupa más del 40 % de un capítulo de la película, la "
+          "película sale más corta en vez de volver a ella 30 veces.")
+registrar(2665, "Ningún plano malo se queda si algo lo puede tapar", True,
+          "Cuando el juez ve malo un plano y no hay otra toma, lo cubre el plano de al lado durando más. Si a uno solo no le "
+          "alcanza, ahora lo cubren entre los dos, con el corte en un golpe de la canción; o vuelve antes una toma buena que "
+          "había salido hace poco.")
+registrar(2664, "El final de la fiesta no trocea los valses", True,
+          "Un vals o un baile solo entra entero. El final de la fiesta sacaba planos sueltos de los que no habían cabido y luego "
+          "se cambiaban por las mismas dos tomas de siempre. Ahora el final se reparte entre las tomas que sí puede usar.")
+registrar(2663, "La película no se rellena con lo malo", True,
+          "La película dura lo que alcancen las tomas del evento. Si para llenar su final había que volver más de 3 veces a la "
+          "misma toma, o dejar planos que el juez vio malos, ahora se queda más corta.")
+registrar(2662, "En horizontal, una toma vertical sin gente no entra", True,
+          "Una toma grabada con el celular de pie llena la pantalla horizontal con un tercio de su alto. Si es del techo o "
+          "de un adorno, quedaban unas telas que no se entienden. Con personas sigue entrando, a la altura de su cara.")
+registrar(2661, "En la película, un baile que asomó al principio sale entero después", True,
+          "El resumen con que abre la película gastaba el trozo de video que enseñaba. Si era de un baile, luego ese baile "
+          "entraba cortado en la fiesta. Ahora el resumen puede enseñar un momento y el baile sale completo después.")
+registrar(2660, "El final de la fiesta no vuelve tanto a la misma toma", True,
+          "En los videos largos la última parte de la fiesta va en planos cortos al ritmo de la música. Con pocas tomas "
+          "de baile, la misma salía 5 o 6 veces en minuto y medio. Ahora, si una pasa de 3, los planos duran un poco más y "
+          "se vuelve a armar.")
+registrar(2659, "El resumen del principio dura lo que sus tomas llenan", True,
+          "Los videos largos empiezan con un resumen del día en planos cortos. Si el evento traía pocas tomas, el último plano "
+          "de cada momento se alargaba hasta 17 segundos para llenar el minuto y medio. Ahora el resumen es más corto y "
+          "ese tiempo va a los capítulos.")
+registrar(2658, "Primero lo bueno que aún no salió", True,
+          "En las plantillas horizontales, las tomas con más emoción entraban dos y tres veces y otras buenas se quedaban "
+          "sin salir. Ahora una toma buena que no ha salido entra antes de repetir otra.")
+registrar(2657, "Lo que sobra del resumen, al momento con más video bueno", True,
+          "En los videos largos sin fotos, el tiempo que sobraba del resumen iba al momento más largo aunque ya no tuviera "
+          "con qué llenarlo. Ahora va al que más video bueno le queda sin usar, y una toma vertical ya no cuenta como "
+          "un minuto entero de video en uno horizontal.")
+registrar(2655, "Otra vuelta del plan con lo que vio el juez", True,
+          "Si el juez encuentra planos malos y en ese momento del evento no hay con qué cambiarlos, el programa vuelve a "
+          "planear el video sabiendo ya lo que vio: le da ese tiempo a otro momento con tomas buenas. Se queda el plan "
+          "con menos segundos malos y tarda unos segundos.")
+registrar(2656, "Repetir un instante no echa fuera una toma larga", True,
+          "Si el resumen del principio enseña un segundo de una toma, esa toma larga ya no se cambia por otra en su "
+          "capítulo: por eso a veces faltaba, por ejemplo, la entrada de la familia a la iglesia.")
+registrar(2654, "Lo que el juez ya vio malo no vuelve a entrar", True,
+          "El juez de cuadros recuerda lo que miró de cada toma. Antes el plan volvía a elegir esos trozos y el juez "
+          "tenía que cambiarlos otra vez, si había con qué; ahora ni se eligen, y su tiempo va a los momentos con mejor "
+          "material.")
+registrar(2653, "Fuera quien pasa por delante de la cámara quieta", True,
+          "En las fotos con la familia la cámara se queda fija y la gente entra y sale pegada al lente, tapándola. El "
+          "programa ya sabe en qué momentos pasa alguien por delante y corta antes, sin volver a analizar nada.")
+registrar(2652, "Pocas tomas verticales: lo bueno, troceado y alternado", True,
+          "Si el evento trae pocos clips verticales, los AUTOMATICO salían con planos larguísimos (uno de 26 segundos). "
+          "Ahora corta donde corta la canción y alterna los trozos buenos de cada clip, sin repetir ninguno.")
+registrar(2651, "Lo largo y sin sonido, corto y a la vista del juez", True,
+          "En los videos largos, una toma larga que no dice nada (sin baile ni palabras) entraba 45 segundos seguidos "
+          "desde su principio y nadie la revisaba. Ahora sale su mejor rato, más corto si no cambia nada, y el juez "
+          "también la mira.")
+registrar(2650, "Lo importante manda en el reparto del video largo", True,
+          "Los bailes, el brindis y lo que se dice van enteros o no van. Antes la ceremonia se llevaba minutos de sobra "
+          "con las fotos en el altar y en la fiesta ya no cabía un vals completo. Ahora cede primero lo que no es "
+          "importante.")
+registrar(2649, "El primer vals va antes que los demás", True,
+          "Si hay varios valses y no caben todos, entra primero el primero del día: el que ella baila con su papá, o el "
+          "primer baile de los novios.")
+registrar(2648, "La cámara que gira alrededor de ella no cuenta como movida", True,
+          "Si la cámara gira despacio alrededor de alguien que le sonríe, el fondo corre pero la toma es de las más "
+          "bonitas. Antes se tiraba por «movida»; ahora se usa.")
+registrar(2647, "La fiesta de noche se mide contra la fiesta de noche", True,
+          "En los videos largos, el enfoque de cada toma se compara con el de su misma parte del día. Antes, un baile de "
+          "noche bien enfocado quedaba fuera por no ser tan nítido como la misa de día, y entraba algo peor en su lugar.")
+registrar(2646, "El cierre de las plantillas prueba tomas distintas", True,
+          "Si el juez no quiere el último plano, el programa busca otro. Antes probaba 12 veces casi el mismo trozo y se "
+          "rendía; ahora cada prueba es de otra toma o de otra parte.")
+registrar(2645, "La vista rápida enseña el recorte de verdad", True,
+          "El video de prueba que se ve antes del render enseñaba siempre el centro de cada toma. Ahora enseña lo mismo que "
+          "la línea de DaVinci: en vertical, la franja con la festejada, y también lo que hayas movido o acercado a mano.")
+registrar(2644, "En vertical, la IA busca la cara de la festejada", True,
+          "De un video horizontal, el vertical enseña solo una franja. Para saber cuál, la IA grande busca ahora la cabeza de "
+          "la festejada, también de espaldas o a oscuras, y la deja en el centro. Antes, en el pastel o entre invitados, la "
+          "franja se iba a veces con otra persona.")
+registrar(2643, "Un baile o unas palabras no se recortan para caer en la música", True,
+          "En los videos largos cada corte se mueve al golpe más cercano de la canción. También se movían los de los "
+          "momentos en vivo (un baile, una coreografía, unas palabras) y perdían hasta 0,8 segundos del final. Ahora esos "
+          "momentos duran lo que duran; los demás cortes siguen cayendo en la música.")
+registrar(2642, "Lo que el juez revisa antes de armar es lo que se arma", True,
+          "El plan que se hace antes de abrir DaVinci ya sabe qué canción va debajo (también con Música cristiana) y corta "
+          "a su compás, igual que el armado. Antes se planeaba sin la música: al armar salían otros trozos, y el juez los "
+          "tenía que mirar con DaVinci abierto, más despacio.")
+registrar(2641, "El final con fotos y el nombre, también sin fotos del evento", True,
+          "El tráiler horizontal cierra con 8 fotos de la festejada y su nombre. Si el evento solo trae videos, antes no había "
+          "de dónde y cerraba con una toma suelta: ahora sale de otros 8 cuadros buenos del video, distintos de los de la intro.")
+registrar(2640, "Una captura del video no se congela en medio del video largo", True,
+          "Sin fotos del evento, las capturas que se sacan de los videos para la intro salían también en medio de los de 15, "
+          "30 y 45 minutos, quietas hasta 10 segundos. Ahora solo abren el video: en medio va siempre la toma en movimiento.")
+registrar(2639, "Sin fotos, la intro sale de los mejores cuadros del video", True,
+          "Cuando el evento no trae fotos, la intro se hace con capturas de los videos. Antes se tomaba el cuadro más nítido "
+          "de cada toma, aunque fuera el pasillo vacío o una espalda: ahora, los que la IA grande puntuó mejor y donde a la "
+          "festejada se le ve la cara, y el juez les pone nota antes de usarlas.")
+registrar(2638, "Un momento en vivo empieza donde hay algo que ver", True,
+          "En los videos largos, a un momento con su sonido se le quita la punta en la que la IA grande no vio nada bueno "
+          "(VISTO: 55 segundos del hombro de un señor antes de que entrara la festejada). Los bailes y lo que se dice van "
+          "enteros igual.")
+registrar(2637, "Primero los mejores cuadros", True,
+          "La nota que la IA grande le puso a cada cuadro al analizar inclina la elección de cada plano: un 4 casi no entra "
+          "y un 9 va por delante. MEDIDO en seco con el XV del 19-dic, segundos malos a la vista: 1 min de 5,5 a 1; 3 min de "
+          "6,4 a 3; 45 min de 340 a 194; las plantillas 4 y 5 de 26 a 3. Vale para lo analizado desde esta versión.")
+registrar(2555, "La revisión cuadro por cuadro mira como un editor", True,
+          "Al analizar un evento nuevo, la IA grande dice qué ve en cada cuadro y le pone nota, en vez de contestar siete sí "
+          "o no. MEDIDO en 211 cuadros mirados a ojo: se le pasan 33 malos en vez de 57, y no confunde un abrazo con un "
+          "beso. Tarda lo mismo. Lo ya analizado no se vuelve a mirar.")
+registrar(2559, "La IA grande contesta más rápido", True,
+          "Una IA pequeña le adelanta las palabras y la grande solo las comprueba: contesta lo mismo en menos tiempo. "
+          "MEDIDO: el juez, un 22 % menos por cuadro; la toma entera, un 8 % menos. Si falta su archivo o no cabe en la "
+          "tarjeta de video, va como antes.")
+registrar(2558, "El juez mira todo antes de conectar con DaVinci", True,
+          "Al armar sin pasar por la sala de espera, el juez revisaba cada video con DaVinci ya trabajando, mucho más "
+          "lento. Ahora mira de una vez las tomas de todo lo que se va a armar mientras DaVinci abre; al armar ya no "
+          "tiene nada que mirar.")
+registrar(2557, "La IA grande del juez cabe junto a DaVinci", True,
+          "Con DaVinci abierto, la tarjeta de video se llenaba y el juez iba hasta 15 veces más lento. Ahora la IA grande "
+          "ocupa 1 GB menos y el lector rápido (CLIP, 3,9 GB), que en los planos dudosos no encontraba nada, se apaga "
+          "mientras el juez mira. Además dice por qué cuadro va.")
+registrar(2556, "Con la tarjeta llena, las IA chicas van en el procesador", True,
+          "Abrir el buscador de caras cuando a la tarjeta de video no le queda sitio cerraba el trabajo de golpe. Con "
+          "menos de 1 GB libre, ese modelo abre en el procesador.")
+registrar(2553, "La cámara lenta y el final, revisados solo donde van", True,
+          "El juez mira cada medio segundo de los planos que el video lleva en cámara lenta, y el plano que lo cierra; "
+          "si ve algo delante, a oscuras o a alguien sin cabeza, elige otro. Antes se revisaba el material entero (60 "
+          "minutos en un evento de 81) y el último plano no lo miraba nadie.")
+registrar(2552, "El brindis, entero desde su primera palabra", True,
+          "En los videos largos el brindis crece hasta su primera y su última palabra, como los votos y los discursos: "
+          "el del XV 13-dic entraba en «…brindis vamos a» y perdía el «Para este»")
+registrar(2551, "En unos XV años no hay novios", True,
+          "(22-dic, visto en la XV 13-dic: 15 de 39 tomas y 22 fotos nombradas «la novia», «los novios» o «altar de "
+          "boda») en los nombres nuevos, los metadatos y la pantalla se dice festejada, su acompañante, vals y XV años. "
+          "Los archivos que ya tienen nombre no se renombran. Apagada, como antes")
+registrar(2550, "El juez y la revisión cuadro por cuadro, a su tamaño real", True,
+          "(22-dic, la persona: «mejora el juez, mejora el análisis». MEDIDO con 118 cuadros mirados a ojo) la IA grande "
+          "ve hasta 1072 px por el mismo tiempo y el programa le daba 448 (al juez, 640): miraba borroso. A su tamaño el "
+          "juez tira la mitad de tomas buenas (3 en vez de 6 de 48) y caza las mismas malas o más; la revisión cuadro "
+          "por cuadro, 2 en vez de 5. Lo demás sigue a 448: medido, ahí más grande no es mejor. Apagada, como antes")
+registrar(2547, "El juez revisa las tomas mientras esperas «Empezar»", True,
+          "(22-dic, la persona: «sigue mejorando… su rendimiento de análisis y juez». MEDIDO en el XV 13-dic: con un "
+          "evento nuevo el juez mira de 250 a 400 cuadros por video, de 4 a 6 min de cada armado) con el material ya "
+          "analizado y el plan hecho, el juez mira en la sala de espera las tomas de cada plantilla y video elegido y "
+          "lo guarda: al pulsar «Empezar» ya está casi todo revisado. Se para solo si empiezas, si sueltas otra carpeta "
+          "o si cambias lo elegido (sigue con lo nuevo), y no enciende nada si todo está mirado o si la IA grande no "
+          "cabe en la tarjeta. Apagada, el juez mira todo durante el armado, como antes")
+registrar(2548, "El juez contesta más corto y no espera al disco", True,
+          "(22-dic, MEDIDO en el registro de la IA grande: de los 2,2 s de cada cuadro, 1,5 eran escribir la respuesta y "
+          "casi la mitad no se usa si el cuadro pasa) a un cuadro bueno la IA grande le pone la nota y ahí termina; a uno "
+          "malo le escribe todo, como siempre: la nota es la misma. Y se sacan del video el doble de cuadros a la vez, "
+          "así la tarjeta nunca espera. Apagada, la respuesta entera y de 4 en 4")
+registrar(2549, "Un cuadro pegado a otro ya mirado no se vuelve a mirar", True,
+          "(22-dic, MEDIDO: dos cuadros de la misma toma a 0,1 o 0,2 s dan el mismo veredicto igual de seguido) si el "
+          "corte se corre una o dos décimas de un armado a otro, el juez usa lo que ya dijo del cuadro de al lado en vez "
+          "de mirar otro. Apagada, mira cada décima por separado")
+registrar(2610, "Analizar: cada toma como tira de película", True,
+          "(22-dic, la persona: «mejorar las animaciones de los análisis… más impactantes y con datos reales») los cuadros "
+          "de la toma que se mide, su curva real y los trozos que no sirven. Apagada, esa escena no sale.")
+registrar(2611, "Analizar: la línea del día con las horas reales", True,
+          "(22-dic, la misma petición) cada toma en su hora de grabación y su cámara; se enciende al medirla, y al final las "
+          "cifras del evento. Apagada, esa escena no sale.")
+registrar(2612, "Analizar: las caras se juntan por persona", True,
+          "(22-dic, la misma petición) las caras recortadas de las tomas y en cuántas sale cada persona. Apagada, esa "
+          "escena no sale.")
+registrar(2613, "IA: el mural de los cuadros que mira", True,
+          "(22-dic, la misma petición) los cuadros reales que va mirando la IA. Apagada, esa escena no sale.")
+registrar(2614, "Oído: la onda real con sus voces y su música", True,
+          "(22-dic, la misma petición) la onda del audio por colores y dónde hay risas, aplausos y vítores. Apagada, esa "
+          "escena no sale.")
+registrar(2615, "Analizar: los nombres nuevos, archivo por archivo", True,
+          "(22-dic, la misma petición) el nombre de antes y el nuevo de cada archivo. Apagada, esa escena no sale.")
+registrar(2616, "IA: lo que contesta de cada cuadro", True,
+          "(22-dic, la misma petición) el cuadro que mira la IA grande con su respuesta. Apagada, esa escena no sale.")
+# (23-dic, la persona: «mejora las animaciones», «corrige errores y detalles» y «que sea más sincronizado con datos reales»)
+# 2830-2834, lo que NO es la página de trabajo: MIRADO cuadro a cuadro en la ventana real a 60 por segundo
+registrar(2830, "Cambiar de página sin hueco ni parpadeo", True,
+          "(23-dic) al ir a otra página, la de antes se funde mientras entra la nueva y el mosaico del Inicio se apaga suave "
+          "(antes desaparecía de golpe y quedaba negro hasta 0,2 s); al volver al Inicio ya no parpadea; y la pastilla blanca "
+          "del menú lleva su letra todo el viaje (se quedaba en blanco 0,2 s). Apagada, como antes.")
+registrar(2831, "Los avisos ya no mueven la ventana", True,
+          "(23-dic) la franja de avisos flota debajo del menú, entra y sale suave y no empuja la página: al tocar un "
+          "interruptor de Ajustes todo bajaba y el ratón quedaba sobre el de arriba. Al abrir o cerrar una ventanita, la "
+          "barra del Inicio guarda su sitio y vuelve a la vez que se va la ventanita. Apagada, como antes.")
+registrar(2832, "Todo se puede usar con el teclado", True,
+          "(23-dic) con Tab se llega a los interruptores, a las tarjetas de Ajustes, a la barra del Inicio y a «Intro» y "
+          "«Final» de Horizontal, con un aro que dice dónde estás; Enter o Espacio los pulsan. Apagada, como antes.")
+registrar(2833, "Las plantillas dicen lo que son", True,
+          "(23-dic) «Automático 1» con su tilde y con los mismos segundos que su portada; en la página Horizontal, la Horizontal 2 dice que suena una sola canción, la suya, y que el video dura lo "
+          "que ella; y las pantallas de los lados se pierden en el negro en vez de salir cortadas. Apagada, como antes.")
+registrar(2834, "Soltar la carpeta: directo a la sala, con su tipo y lo que está haciendo", True,
+          "(23-dic) al soltar una carpeta que se usa donde está, ya no pasa por una pantalla de copia que duraba un "
+          "parpadeo; si su nombre dice «boda» o «XV», el evento queda de ese tipo (si no habías puesto el nombre); la tira de "
+          "la espera dice qué está haciendo hasta que llega lo primero medido; la página Vertical dice que está preparando sus "
+          "plantillas (parecía que no había ninguna); y ya no dice «Material analizado» si el "
+          "análisis no llegó a correr. Apagada, como antes.")
+registrar(2617, "La tira de la sala de espera", True,
+          "(22-dic, la misma petición) en el Inicio, mientras se espera «Empezar», lo que se va midiendo del evento soltado; "
+          "solo si al astrolabio le queda sitio. Apagada, el Inicio queda como antes.")
+registrar(2618, "IA: lo que ve en cada cuadro y la nota que le pone", True,
+          "(22-dic, la misma petición) en «La IA mira» y en el mural, la frase y la nota del 1 al 10 de la mejora 2555. Solo "
+          "en lo analizado desde esa mejora. Apagada, esas dos escenas quedan sin frases ni notas.")
+registrar(2822, "Lo que dicen: las voces, escritas mientras se escuchan", True,
+          "(23-dic, la persona: «que sea más sincronizado con datos reales») mientras el programa escucha las voces de tus videos "
+          "—5 minutos en una boda de 118 tomas—, la página enseña la toma que oye en ese segundo y escribe lo que dicen en ella, "
+          "palabra por palabra: los votos, el brindis, las palabras de fe… Apagada, en ese rato salen otra vez las escenas de antes.")
+registrar(2823, "Analizar: solo lo que pasa en ese momento", True,
+          "(23-dic, la misma petición) mientras la IA revisa cuadro por cuadro, la página alterna el mural con la toma que la IA "
+          "acaba de revisar, con sus notas (antes volvía cada tanto a escenas ya terminadas); el mural sale cuando ya tiene algo "
+          "que enseñar y su cuenta es la misma que la de arriba. Apagada, como antes.")
+registrar(2824, "Las tomas más bonitas y las de más emoción, según van saliendo", True,
+          "(23-dic, la misma petición) mientras la IA mide la belleza y la emoción de cada toma, las cinco mejores de cada una se "
+          "van ordenando a la vista. Apagada, en ese rato salen otra vez las escenas de antes.")
+registrar(2619, "IA: lo mejor del día, a lo ancho de la página", True,
+          "(23-dic, la persona: «sigue mejorando más») cuando la IA ya miró todo el evento, y al volver a armarlo, el mejor "
+          "cuadro de cada momento (la entrada, los anillos, el vals, el pastel…) en el orden del día, con lo que vio, su nota y "
+          "su hora. Los cuadros salen del video a tamaño de pantalla. Apagada, esa escena no sale.")
+registrar(2545, "El motor que revisa el video final se enciende al acabar el render", True,
+          "(22-dic, MEDIDO en el XV 13-dic: la revisión final con la vista ligera tardaba 27 s para 10 cuadros, y 14 "
+          "eran el motor arrancando en frío) si la IA grande no va a caber en la tarjeta, el motor de la vista ligera "
+          "se enciende al terminar el render, mientras se masteriza el sonido: la revisión lo encuentra listo y "
+          "termina unos 15 s antes. Apagada, se enciende al empezar la revisión, como antes")
+registrar(2536,"El juez del tráiler busca más lejos el recambio de un plano malo", True,
+          "(22-dic, VISTO en el tráiler del XV 13-dic: «8 se quedan (no hay con qué)», entre ellos alguien cruzando "
+          "delante de la cámara, con una toma de 191 s de la que solo se probaban los trozos de al lado) cuando el juez "
+          "de la segunda revisión no encuentra un trozo limpio junto al malo: prueba hasta 6 trozos LEJANOS de la misma "
+          "toma (sus partes buenas, de mejor a peor) y hasta 4 tomas distintas de su momento si rechaza la primera; "
+          "corre hasta 8 s (antes 3) la punta de una toma partida por un apoyo, y también su trozo de en medio; si el "
+          "malo es el APOYO metido entre dos trozos seguidos de una toma, la toma sigue de corrido (hasta 18 s); da una "
+          "segunda vuelta a los que se quedaron; y si el plano es malo sin vuelta (algo delante, al piso, a oscuras) se "
+          "queda con el trozo MENOS MALO: el que el análisis da por bueno y el juez de cuadros deja justo en la raya "
+          "por algo leve (floja, cortada o de espaldas). Además ningún recambio pisa un cuadro que el juez ya tenía "
+          "anotado como malo en su memoria, aunque no sea de los dos segundos que mira (sin mirar nada nuevo). MEDIDO en "
+          "seco: Horizontal 1, de 8 planos malos sin recambio a 0; Horizontal 2, de 3 a 0. Apagada, como antes")
+registrar(2535, "Ninguna foto fija larga: lo que un capítulo no llena pasa al capítulo siguiente", True,
+          "(22-dic, VISTO en el armado real del XV 13-dic: una foto fija de 67 s en el minuto 27 del video de 45 min y "
+          "fotos de 25 s en plena ceremonia en los de 30 y 45) en los videos largos, cuando a un capítulo se le acaban "
+          "sus fotos y su video, el tiempo que no llena pasa al capítulo siguiente (que empieza antes) en vez de "
+          "quedarse en una sola foto; el video que ya se veía en otro plano sale del capítulo si el siguiente tiene "
+          "fotos sin usar; una foto ya no hereda el hueco de un plano de video largo al ordenar el día, y al final "
+          "cualquier foto de más de 14 s se parte en varias fotos de su momento. Apagada, como antes")
+registrar(2534, "El video de 45 min lleva música hasta el final", True,
+          "(22-dic, VISTO en el armado real del XV 13-dic: el de 45 min se quedó SIN MÚSICA desde el minuto 30, 11 min "
+          "de fotos en silencio) el de 45 min se arma sobre la línea de 30 min y solo se cambiaban las canciones que "
+          "esa línea trae. Ahora, si la música termina antes que el video, se alarga hasta el final con canciones del "
+          "mismo estilo: piano hasta la fiesta y música de fiesta después, al mismo volumen. Apagada, la música acaba "
+          "donde acaba la de la plantilla")
+registrar(2533, "Lo que sale en vivo no se gasta antes como toma de apoyo: nada se ve dos veces", True,
+          "(22-dic, MEDIDO en los planes del XV 13-dic: en el de 30 min, 14 de las 34 tomas de apoyo puestas encima de "
+          "la prédica eran 4 segundos de la bendición y de las palabras de la mamá que minutos después salían ENTERAS en "
+          "vivo; en el de 45, 19 de 36; después: 0 y 0) Las tomas de apoyo de un momento en vivo se eligen DESPUÉS de "
+          "colocar todos los momentos en vivo del capítulo, así no gastan lo que va entero más tarde; nunca salen de "
+          "donde otra persona dice algo importante, ni de una toma principal grabada lejos de ese instante (se vería "
+          "hablar a la mamá mientras se oye al pastor): solo de tomas de apoyo —la gente, el lugar— o de lo que otra "
+          "cámara grabó a la vez, y si no hay, la misma toma acercada en sincronía; la parte de una toma que va "
+          "después de otra de esa misma toma abre tapada y en sincronía; y con el plan ya entero, la que aun así "
+          "repite algo que sale en vivo se cambia por otra, por la misma toma acercada, o se quita. Apagada, las "
+          "tomas de apoyo salen de cualquier trozo libre en ese momento")
+registrar(2532, "La voz no recorta un momento en vivo: la prédica y los discursos largos salen enteros", True,
+          "(22-dic, VISTO en el de 30 min del XV 13-dic ya renderizado: la prédica en vivo, de 3 min y medio, salió en "
+          "9 segundos y en su lugar quedó UNA foto fija de 217 segundos con música) Al colocar una frase de la voz "
+          "original, el armado ponía el plano «de quien habla» en sincronía y lo acortaba al largo de la frase; si ese "
+          "plano era el momento en vivo, lo dejaba en segundos, alargaba la foto de al lado y después quitaba la frase "
+          "por caer encima. Ahora ninguna voz cae sobre un momento en vivo, lo que ya suena en vivo no se repite como "
+          "voz, y un plano en vivo no se acorta, no se parte ni se cambia; una foto de más de 45 s se avisa")
+registrar(2531, "Nunca lo mismo dos veces seguidas: el juez corre el plano que repite lo de hace un momento", True,
+          "(22-dic, la persona: «sin cortes repetidos de la misma toma»; MEDIDO en el de 45 min del XV 13-dic, con 34 "
+          "minutos de video para 45: la única toma de la ceremonia enseñaba los mismos 17 segundos dos veces con "
+          "medio minuto de diferencia) Cuando una toma ya no da para más, algo se repite; lo que se nota es verlo "
+          "dos veces seguidas. Al final de su repaso, el juez corre cada plano que enseña lo mismo que otro a menos "
+          "de 2 minutos a la parte sana de su toma que menos pise lo que se ve cerca, o a otra toma libre de ese "
+          "momento. Apagada, el plan queda como salió.")
+registrar(2530, "La memoria del juez sigue a la toma aunque el programa le reescriba los datos", True,
+          "(22-dic, la persona: «que no vuelva a analizar algo que ya está analizado»; MEDIDO en el armado real del XV "
+          "13-dic: el juez volvió a mirar 571 cuadros, 8 minutos, que ya tenía mirados) Lo que el juez de cuadros mira "
+          "se guardaba por el PESO del archivo, y al armar el programa le reescribe sus datos por dentro: 30 de 39 "
+          "tomas pesaban unos bytes distinto y su memoria se perdía. Ahora la toma es su nombre de cámara y su "
+          "duración, que no cambian nunca; lo guardado con el peso se pasa solo. Apagada, por el peso.")
+registrar(2529, "Lo que se repite en los videos largos: nunca el trozo más visto", True,
+          "(22-dic, la persona: «sin cortes repetidos de la misma toma»; VISTO en el plan de 45 min del XV 13-dic —34 "
+          "min de video para 45—: el mismo trozo de la prédica, de 433 a 458 s, dos veces en un minuto y encima de lo "
+          "que acababa de salir en vivo) Al repartir lo que hay que repetir (Planificador._reusar, mejora 2526) la "
+          "nota de cada trozo se dividía por las veces que ya se vio: con una nota negativa eso la acercaba a cero y "
+          "ganaba justo el trozo MÁS repetido; y lo que ya había salido en vivo no contaba como visto. Ahora la nota "
+          "negativa se multiplica y lo dicho en vivo cuenta. Apagada, como antes.")
+registrar(2528, "El juez corre también el trozo de una toma partida por un inserto", True,
+          "(22-dic, la persona: «sin errores ni tomas malas nunca, jamás»; VISTO en la Horizontal 1 del XV 13-dic: el "
+          "único plano que el juez dejaba malo era el segundo trozo de una toma del baile que sigue tras un plano de "
+          "corte, y empezaba justo cuando alguien cruza por delante) El juez solo corría a otro trozo los planos "
+          "sueltos; al de una toma partida por un inserto no lo tocaba. Ahora el primer o el último trozo de esa "
+          "pieza se corre hasta 3 s hacia fuera (armar_ref._el_juez_mira), sin pisar lo demás de su toma. Apagada, "
+          "ese plano se queda como estaba.")
+registrar(2527, "El juez de cuadros mira de cuatro en cuatro", True,
+          "(22-dic, la persona: «más optimizadas, más rápidas»; MEDIDO en la Horizontal 1 del XV 13-dic: el juez de "
+          "cuadros miró 256 cuadros de uno en uno en 8,5 min, 2 s por cuadro, con el servidor de la IA grande "
+          "atendiendo UNA pregunta de las 4 que puede a la vez) Los cuadros de todo el plan se miran antes de "
+          "recorrerlo y de 4 en 4 (juez_plan._Fresco.mirar_juntos / adelantar), igual que los de cada recambio; cada "
+          "tanda se guarda en analisis/juez_cuadros.json. Y los motores del juez (la IA grande, CLIP, el movimiento "
+          "con ffmpeg) solo se encienden en lo que SÍ se arma: antes de elegir una plantilla se planean las 4 "
+          "duraciones del programa (armar_ref._planes_de) y el juez las repasaba todas con sus motores (27 min en "
+          "seco para una plantilla de 3 min); esos planes usan ahora lo medido y la memoria del juez, que también "
+          "recuerda el movimiento y la vista ligera de cada trozo. Apagada, de uno en uno y en todo plan, como antes.")
+registrar(2526, "Los videos largos no repiten: lo que falta se reparte", True,
+          "(22-dic, la persona: «pule errores… sin errores ni tomas malas nunca»; MEDIDO en el plan de 45 min del XV "
+          "13-dic, 34 min de video para 45: 233 trozos repetidos —el mismo de una toma 13 veces casi seguidas—, el "
+          "brindis entero dos veces y una toma de 144 s anotada como gastada por 16 tomas de apoyo que solo se "
+          "probaban) en 15, 30 y 45 min un momento en vivo no entra dos veces, el capítulo sin videos propios son "
+          "sus fotos y las vistas aéreas (ya no se lleva momentos de otros), las tomas de apoyo solo gastan lo que "
+          "se pone y, si aun así hay que repetir, se reparte entre todos los trozos buenos: el menos visto. "
+          "Apagada, el relleno de antes")
+registrar(2525, "El juez de cuadros: la IA grande con ojo de editor", True,
+          "(22-dic, la persona: «mejora el juez para que ya no pasen esos errores que apuntan al piso… sin errores ni "
+          "tomas malas nunca»; MEDIDO en planos del XV 13-dic etiquetados a mano: la pregunta de siempre solo decía "
+          "«sin cabeza» y no veía la espalda que tapa, la fogata a oscuras ni la cámara yéndose al techo; con una "
+          "pregunta de editor y el cuadro a 896 px, la nota de 4 o menos caza los 9 planos malos) el juez mira CADA "
+          "plano ya puesto en el video en cuadros frescos y le pone nota del 1 al 10; con 4 o menos el plano se "
+          "cambia por otro que el juez también mira. Lo que ya miró lo guarda (analisis/juez_cuadros.json) y no lo "
+          "vuelve a mirar. Apagada, el juez solo mira lo dudoso, como antes")
+registrar(2524, "El juez repasa las plantillas y mira cuadros frescos", True,
+          "(22-dic, la persona: «si es necesario una segunda revisión antes de renderizar hazlo con otras IA de juez "
+          "para que no se le pasen tomas malas»; VISTO en cuadros en las PLANTILLA 4 y 5 del XV 13-dic: dos planos "
+          "malos de verdad —la cámara yéndose al techo y un barrido— entre los «se quedan (no hay otra)») con los "
+          "planos de una plantilla ya definitivos, el juez del plan los mira uno a uno; lo que queda con una duda lo "
+          "decide el movimiento entre cuadros frescos del trozo (un barrido) y, si cabe en la tarjeta, la IA grande "
+          "en dos cuadros frescos. El malo va a otro trozo de su toma, a otra toma de su momento o lo tapa el plano "
+          "de al lado, que dura más (armar_ref.el_juez_repasa, juez_plan._Fresco). Apagada, las plantillas quedan "
+          "como las deja la mejora 2308 y lo dudoso solo lo mira la vista ligera")
+registrar(2523, "La IA grande espera a la tarjeta de video", True,
+          "(22-dic, VISTO en el registro del 21-dic: «Sin IA grande (solo 9.2 GB de video libres)» —le faltaban 0,8 GB "
+          "con otro programa trabajando—, los videos de 30 y 45 min se planearon con las IA chicas y la IA grande vio "
+          "las tomas 20 min después, ya armados) antes de mirar las tomas de principio a fin, si la tarjeta no tiene "
+          "sitio la IA grande espera hasta 10 min (TRAILER_ESPERA_TARJETA_S) diciendo quién la ocupa; si no se libera, "
+          "lo avisa y siguen las IA chicas. Apagada, sigue sin esperar")
+registrar(2522, "El juez del plan: segunda revisión antes de armar", True,
+          "(22-dic, la persona tras el 30 min del XV 13-dic, minuto 28: «mejora las IA de análisis más profundo para que "
+          "no se les pase», «una segunda revisión antes de renderizar con otras IA de juez»; MEDIDO: 252 de 1.204 s en "
+          "lo que la vista marcaba malo y 19 planos seguidos con la mitad o más mala, todos del relleno de la fiesta) "
+          "con el plan hecho, cada plano se juzga otra vez sobre lo que de verdad se ve con cuatro jueces (la vista "
+          "cada medio segundo, la IA grande cuadro a cuadro, la IA grande de principio a fin —dos cuadros malos "
+          "seguidos = todo lo de en medio— y CLIP) y un cuadro fresco para lo dudoso; el malo se cambia por otro trozo "
+          "limpio, lo tapa el plano de al lado o una foto, o queda con AVISO. La fiesta al ritmo deja de usar lo que "
+          "la vista marca malo. Apagada, como antes")
+registrar(2521, "«Sin cabeza» solo si la toma entera no lo desmiente", True,
+          "(21-dic, la persona: «quédate con las IA grandes y mejóralas»; MEDIDO: 377 de los 443 instantes que la 12B "
+          "da por malos cuadro por cuadro son «sin_cabeza», y de 24 mirados al azar 18 eran cuadros buenos —el primer "
+          "baile, la ceremonia—) un instante «sin_cabeza» no cuenta si la misma 12B, mirando la toma de principio a "
+          "fin, dio por «bien» los cuadros que lo rodean: esos ~3 s vuelven a servir. Los que tienen al lado un cuadro "
+          "tapado, de espaldas o borroso siguen fuera. Apagada, todo «sin_cabeza» saca su tramo como antes")
+registrar(2520, "Un lugar con gente no es «sin sujeto»", True,
+          "(21-dic, la persona: «quédate con las IA grandes y mejóralas»; MEDIDO con el banco con verdad, XV 13-dic) la "
+          "12B daba por «TOMA MALA» la 034 (se acerca a la carpa con los invitados) y la 022 (baja del techo de luces a "
+          "las mesas) con todos sus cuadros «sin_sujeto» / «techo», aunque la primera mirada las daba por útiles y CLIP "
+          "veía gente en cada cuadro. Un cuadro así con gente (CLIP ≥ 0,8) en una toma útil y de belleza ≥ 6 cuenta "
+          "como «bien»; el enfoque, la luz y el movimiento siguen decidiendo tramo a tramo. De 56 tomas malas en 427 "
+          "vistas, solo cambia esas dos. Apagada, quedan fuera como antes")
 registrar(2519, "Quién ocupa la RAM cuando se acaba", True,
           "(21-dic, la persona: «mejorar todas las IA… aplica todo»; pendiente del 15-dic) con menos de 2 GB de RAM "
           "libres el registro anota los programas que más memoria tienen pedida (cada 2 min mientras dure) y, al "
@@ -1294,6 +2323,44 @@ registrar(2375, "El vertical de 1 min solo si lo eliges", True,
 registrar(2374, "Quién habla, con la boca y el sonido (LR-ASD)", True,
           "para encuadrar a quien habla (y los acercamientos de los discursos), la IA LR-ASD mira a la vez la boca de "
           "cada cara y el sonido: no confunde a quien sonríe o mastica con quien habla. Solo en esta PC (motor local)")
+registrar(2849, "El final de los videos largos, solo fiesta", True,
+          "(23-dic, la persona: «el final, una toma de la fiesta») en los planos rápidos del cierre ya no entra una bendición ni "
+          "la ceremonia: pasan a baile, brindis, ramo o pastel (orden_escenas.cola_de_fiesta). Apagada, como antes")
+registrar(2848, "Encima de lo que se dice, solo su propia escena", True,
+          "(23-dic, VISTO en el de 30 min de la boda 14-nov: la entrega de la novia y el pasillo vacío encima de los votos) "
+          "lo que se pone encima de un momento en vivo es de esa misma escena y de ese rato; si no hay y debajo se ve bien, "
+          "no se pone nada (orden_escenas.apoyos). Apagada, como antes: cualquier toma del capítulo")
+registrar(2847, "La cámara con la hora dudosa, donde le toca", True,
+          "(23-dic, VISTO en el de 30 min de la boda 14-nov: el baile del novio con su mamá en medio de la bendición de la "
+          "casa) una toma con la hora inventada se pone por lo que se ve: un baile no va en medio de una bendición ni antes de "
+          "entrar a la fiesta, y sigue el orden de su cámara; si el análisis ya dice su escena, manda (orden_escenas.dia). "
+          "Apagada, por la hora que traiga")
+registrar(2846, "El dron, corto y para abrir la escena", True,
+          "(23-dic, VISTO en el de 30 min de la boda 14-nov: la fachada de la iglesia cuatro veces, 8 a 15 s, dos en medio de "
+          "los votos) en los videos largos, un plano de dron por escena y de 8 s como mucho; el tiempo que sobra lo llenan "
+          "tomas de esa parte del día que no salían (orden_escenas.dron_corto). Apagada, como antes")
+registrar(2845, "Cada escena entera y a su hora", True,
+          "(23-dic, VISTO en el de 30 min de la boda 14-nov: el pastel y el ramo, diez veces uno tras otro; la bendición partida "
+          "por el baile; la salida de la iglesia antes de la misa) en los videos largos cada escena se cuenta de principio a fin "
+          "antes de pasar a la otra: las partes de una misma toma van en un plano seguido, y lo que se veía dos veces cede su "
+          "tiempo a lo que falta (orden_escenas). Apagada, como antes")
+registrar(2809, "La revisión final entiende todas las cámaras", True,
+          "(23-dic, VISTO en la boda del 14-nov: «53 de 170 planos sin que el juez los haya mirado», y sí los había mirado) "
+          "antes de renderizar, los planos de las cámaras que no cuentan desde cero se cruzan con lo que la IA vio de ellos: sin "
+          "avisos falsos, con los que faltaban, y se ven en la vista rápida. Apagada, como antes")
+registrar(2808, "En vertical, nada fuera de su hora", True,
+          "(23-dic, VISTO en el vertical de la boda del 14-nov: la novia con su vestido en la cama, en plena fiesta) lo que se ve "
+          "que son preparativos no entra en la ceremonia ni en la fiesta. Apagada, como antes: solo lo hacían las plantillas")
+registrar(2807, "Una toma, dos veces solo si se ve distinta", True,
+          "(23-dic, VISTO en el vertical de la boda del 14-nov: el corte del pastel dos veces con el mismo cuadro) en los videos de "
+          "1 y 3 min, el segundo plano que se ve igual le deja el sitio a otra toma de ese momento. Apagada, como antes")
+registrar(2806, "En vertical se ve a los novios", True,
+          "(23-dic, VISTO en el vertical de la boda del 14-nov: una señora de perfil y los novios fuera) en 1 y 3 min, un plano "
+          "horizontal recortado que no enseña a los novios o a la festejada, o solo le asoma la cara por abajo, se cambia por "
+          "otro trozo u otra toma. Apagada, como antes")
+registrar(2805, "El recorte vertical es el que se revisó", True,
+          "(23-dic, VISTO en esa boda: un plano revisado con los novios en el centro salió corrido hacia una invitada) el recorte "
+          "que se pone en la línea es el mismo que revisó la IA, sin medirlo otra vez. Apagada, como antes")
 registrar(2373, "Coreografías y palabras siempre completas", True,
           "en los videos largos, una coreografía (vals, baile sorpresa, primer baile) va entera con su música, también "
           "si se grabó en varias partes seguidas; completa o nada. Y sus tomas (también las de otra cámara de ese "

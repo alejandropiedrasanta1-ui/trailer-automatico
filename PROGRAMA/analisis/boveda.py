@@ -290,6 +290,56 @@ def _es_de(clave, idx, con_distancia=False):
     return None
 
 
+def _hora_del_archivo(ruta):
+    """La hora de grabación que el propio video lleva dentro (mvhd, lo que ffprobe da como creation_time), leyendo unos
+    cientos de bytes; None si no la trae o no es MP4/MOV."""
+    try:
+        import datetime
+        import analizar_material as am
+        with open(ruta, "rb") as f:
+            c = am._caja_mp4(f, 0, os.path.getsize(ruta), b"moov")
+            c = c and am._caja_mp4(f, c[0], c[1], b"mvhd")
+            if not c:
+                return None
+            f.seek(c[0])
+            b = f.read(12)
+        s = int.from_bytes(b[4:12], "big") if b[0] == 1 else int.from_bytes(b[4:8], "big")
+        return datetime.datetime(1904, 1, 1) + datetime.timedelta(seconds=s) if s else None
+    except (OSError, ValueError, IndexError, OverflowError, ImportError, AttributeError):
+        return None
+
+
+def es_ajeno(ruta, d):
+    """(23-dic, mejora 2786) True si el análisis `d` es de OTRO video. Una Sony graba a caudal fijo: dos tomas de 10,01 s
+    pesan lo mismo (VISTO: 125.839.644 y 125.840.264 bytes, de dos bodas) y, ya renombradas las dos «VIDEO HORIZONTAL
+    027», _es_de las tomaba por la misma. Solo donde la hora salió del propio archivo (origen «camara»): si la que lleva
+    dentro es otra, no es él. Sin hora dentro no se dice nada."""
+    if d.get("origen_hora") != "camara" or not d.get("hora"):
+        return False
+    h = _hora_del_archivo(ruta)
+    if h is None:
+        return False
+    try:
+        import datetime
+        dif = abs((h - datetime.datetime.fromisoformat(str(d["hora"])[:19])).total_seconds())
+    except ValueError:
+        return False
+    return dif > 2.0 and dif % 900 > 2.0 and dif % 900 < 898.0      # (un cambio de zona horaria no es otro video)
+
+
+def _sin_ajenos(cache, claves, raices, antes):
+    """(mejora 2786) Lo recién recuperado que es de otro video se suelta. Devuelve las claves de lo soltado."""
+    nuevos = [k for k in claves if k not in antes and isinstance(cache.get(k), dict)
+              and cache[k].get("origen_hora") == "camara"]
+    if not nuevos:
+        return set()
+    ruta_de = _rutas_de_hoy(None, raices)
+    malos = {k for k in nuevos if ruta_de.get(k) and es_ajeno(ruta_de[k], cache[k])}
+    for k in malos:
+        cache.pop(k, None)
+    return malos
+
+
 def _con_ia(entradas):
     return sum(1 for v in entradas.values() if isinstance(v, dict) and (v.get("ia") or {}).get("v"))
 
@@ -491,10 +541,22 @@ def recuperar(cache, claves, raices, log=None):
         return 0, 0
     n_a = n_c = 0
     alias = {}
+    antes = {k for k in claves if isinstance(cache.get(k), dict) and not cache[k].get("error")}
     try:
         n_a = _recuperar_analisis(cache, claves)
     except Exception:
         pass
+    if n_a and _mejora(2786):                        # (23-dic) mismo número y casi el mismo tamaño no es el mismo video
+        try:
+            malos = _sin_ajenos(cache, claves, raices, antes)
+            if malos:
+                import ia_tomas
+                n_a -= len(malos)
+                for k in malos:
+                    ia_tomas.sin_heredar(k)
+                claves = [k for k in claves if k not in malos]        # ni sus huellas, ni sus cortes, ni sus giros
+        except Exception:
+            pass
     if _mejora(2484):                                # (21-dic) lo que no casa por nombre y tamaño, por su contenido
         try:
             alias, n_h = _recuperar_por_huella(cache, claves, raices)
@@ -1873,7 +1935,8 @@ def que_falta(cache, versiones=None):
                 falta("segunda", k)
             if "mirada" in V and foto and d.get("mirada") and d["mirada"].get("v", 0) < V["mirada"]:
                 falta("mirada", k)
-            if "florence" in V and foto and (d.get("florence") or {}).get("v") != V["florence"]:
+            if "florence" in V and foto and (d.get("florence") or {}).get("v") != V["florence"] and not (
+                    str(d.get("camara") or "").upper() == "CAPTURA DE VIDEO" and ia.get("escena") and _mejora(2594)):
                 falta("florence", k)
             if "ia_tomas" in V and (foto or dur > 0.5) and (d.get("ia_tomas") or {}).get("v") != V["ia_tomas"]:
                 falta("ia_tomas", k)

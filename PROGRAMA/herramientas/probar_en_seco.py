@@ -21,8 +21,11 @@ Qué mira:
   · El VIDEO DRON (si hay tomas de dron): 15-30 s, cada momento en lo que se ve bien de su toma, sin pisarse ni volver
     atrás, ninguno igual al de antes, cortes en golpes de la música y zoom en cada plano (dron()).
 
-Sale con 1 si hay ERRORES (los AVISOS no cuentan). Sin material analizado no hay con qué probar: lo dice y sale con 0.
-TRAILER_COMPILAR_IGUAL=1: dice los errores pero sale con 0 (compilar igual, a sabiendas).
+Con qué evento: el que haya en DATOS y, si no hay (lo normal desde el código), una COPIA del último del programa instalado.
+TRAILER_SECO_DE=<carpeta de datos> lo hace con una copia de ESA (una zona de pruebas): solo se lee, nunca se escribe en ella.
+
+Sale con 1 si hay ERRORES (los AVISOS no cuentan). Sin material analizado, o con sus videos desconectados, no hay con qué
+probar: lo dice y sale con 0. TRAILER_COMPILAR_IGUAL=1: dice los errores pero sale con 0 (compilar igual, a sabiendas).
 """
 import copy
 import io
@@ -32,6 +35,10 @@ os.environ.setdefault("TRAILER_NO_ESCRIBIR_MATERIAL", "1")   # (15-dic) en seco 
 import subprocess
 import sys
 import time
+
+if "--completo" not in sys.argv:      # (23-dic) «sin tarjeta» de verdad: las caras y las huellas se iban a ella si estaba libre
+    for _k, _v in (("CUDA_VISIBLE_DEVICES", "-1"), ("TRAILER_DML", "0"), ("TRAILER_ACEL_CUDA", "0")):
+        os.environ.setdefault(_k, _v)
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PROG = os.path.dirname(AQUI)
@@ -74,6 +81,24 @@ def analisis_guardado():
     return {"items": j.get("items") or [], "fecha": j.get("fecha")}, motor.leer_estado().get("tipo_evento", "xv")
 
 
+def _faltan_sus_videos(analisis):
+    """(23-dic, VISTO: la persona pasó los videos del último evento a otro disco; «el plan no salió» en los siete videos,
+    las 22 plantillas «reventaban» y el compilado paraba por eso) ¿Los videos ya no están donde dice el análisis?"""
+    v = [x.get("ruta") or "" for x in analisis["items"] if x.get("tipo") == "video" and not x.get("descartar")]
+    return sum(os.path.isfile(r) for r in v) < 0.5 * len(v)
+
+
+def _seguir_sus_videos():
+    """En una COPIA de los datos: la carpeta que la persona movió se busca como lo hace el programa al abrir
+    (motor.seguir_mudadas, mejora 2630) y el análisis pasa a su sitio de hoy (lo analizado no se vuelve a analizar)."""
+    import rutas
+    import analizar_material as am
+    import motor
+    if motor.seguir_mudadas(print):
+        am.analizar(rutas.BASE, log=lambda *_a, **_k: None)
+    return analisis_guardado()
+
+
 def _datos_instalado():
     """(21-dic; pendiente del 20-dic: «el candado de pruebas en seco de construir.ps1 no prueba nada») La carpeta de
     datos del programa INSTALADO si tiene un evento analizado: desde el código (al compilar) DATOS es PROGRAMA/datos,
@@ -90,27 +115,53 @@ def _datos_instalado():
     return base if any(x.get("tipo") == "video" and not x.get("descartar") for x in items) else None
 
 
-def _con_copia(base):
+def _copiar(a, b):
+    """Copia un archivo aunque otro proceso lo esté guardando en ese momento (insiste 3 s); un temporal que ya se fue no
+    cuenta."""
+    import shutil
+    for k in range(10):
+        try:
+            return shutil.copy2(a, b)
+        except FileNotFoundError:
+            return b
+        except PermissionError:
+            if k == 9:
+                raise
+            time.sleep(0.3)
+
+
+def _con_copia(base, elegida=False):
     """Las mismas pruebas con una COPIA de su análisis (y sus plantillas) en una carpeta aparte: la prueba nunca
     escribe en los datos de la persona (ni en su material: TRAILER_NO_ESCRIBIR_MATERIAL). Devuelve lo que devuelva."""
     import shutil
     import tempfile
     zona = tempfile.mkdtemp(prefix="seco_")
     try:
-        shutil.copytree(os.path.join(base, "analisis"), os.path.join(zona, "analisis"),
+        shutil.copytree(os.path.join(base, "analisis"), os.path.join(zona, "analisis"), copy_function=_copiar,
                         ignore=shutil.ignore_patterns("cuadros", "planes_anteriores", "*.tmp"))
-        for sub in ("plantillas_ref", "plantillas_ref_huellas", "musica", "musica_automaticas", "video_dron"):
+        # (22-dic, VISTO con el XV del 19-dic, que no trae fotos: sin sus CAPTURAS —las fotos sacadas del video— decía
+        # «el plan no salió» en los siete videos y no dejaba compilar)
+        for sub in ("plantillas_ref", "plantillas_ref_huellas", "musica", "musica_automaticas", "video_dron",
+                    os.path.join("trabajo", "CAPTURAS")):
             if os.path.isdir(os.path.join(base, sub)):
-                shutil.copytree(os.path.join(base, sub), os.path.join(zona, sub))
-        print("Pruebas en seco: el código no tiene evento analizado; se prueba con una COPIA del del programa "
+                shutil.copytree(os.path.join(base, sub), os.path.join(zona, sub), copy_function=_copiar)
+        caras = os.path.join("ia_local", "modelos", "w600k_r50.onnx")      # sin él vuelve a mirar todas las caras
+        if os.path.isfile(os.path.join(base, caras)):
+            os.makedirs(os.path.dirname(os.path.join(zona, caras)), exist_ok=True)
+            try:
+                os.link(os.path.join(base, caras), os.path.join(zona, caras))
+            except OSError:
+                shutil.copyfile(os.path.join(base, caras), os.path.join(zona, caras))
+        print("Pruebas en seco: con una COPIA de los datos de %s (TRAILER_SECO_DE; solo se leen)." % base if elegida else
+              "Pruebas en seco: el código no tiene evento analizado; se prueba con una COPIA del del programa "
               "instalado (%s)." % base, flush=True)
         e = dict(os.environ, TRAILER_DATOS=zona, TRAILER_NO_ESCRIBIR_MATERIAL="1", TRAILER_LIBERAR="0",
                  PYTHONIOENCODING="utf-8")
         return subprocess.run([sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env=e).returncode
     except Exception as ex:
-        print("Pruebas en seco: AVISO: no se pudo copiar el evento del programa instalado (%s): se compila SIN "
-              "probar las plantillas." % ex)
-        return 0
+        print("Pruebas en seco: AVISO: no se pudo copiar el evento de %s (%s): se compila SIN probar las "
+              "plantillas." % (base, ex))
+        return 1 if elegida else 0               # la que se pidió por su nombre tiene que probarse
     finally:
         shutil.rmtree(zona, ignore_errors=True)
 
@@ -256,6 +307,8 @@ def dron(analisis, tipo):
     (en una carpeta aparte, no en DATOS), los cortes y el zoom de cada plano. ERROR si revienta, dura fuera de 15-30 s,
     un tramo se sale de lo que se ve bien de su toma, dos de la misma toma se pisan o vuelven atrás, dos seguidos se ven
     iguales o un plano queda sin zoom. Sin tomas de dron, no sale (bien)."""
+    import atexit
+    import shutil
     import tempfile
     errores, avisos = [], []
     t0 = time.time()
@@ -274,10 +327,11 @@ def dron(analisis, tipo):
             sys.stdout = _out
         drones = [v for v in plan.vids if v.get("tipo") == "dron" and os.path.isfile(v.get("ruta") or "")]
         callado = lambda *a, **k: None                                  # noqa: E731
-        dur, reparto = video_dron.repartir(plan, drones, callado)
+        dur, reparto = video_dron.repartir(plan, drones, callado, video_dron.aperturas(drones))
         if not dur:
             return [], ["no sale: %s" % reparto], ["  no sale (poco dron bueno)"]
         carpeta = tempfile.mkdtemp(prefix="seco_dron_")
+        atexit.register(shutil.rmtree, carpeta, True)                   # (23-dic) quedaba una en TEMP por cada prueba
         video_dron.carpeta = lambda: carpeta                            # la música, fuera de DATOS
         info = video_dron.preparar(tipo, dur, callado)
         if not info:
@@ -331,7 +385,9 @@ def automaticas():
     errores = [ln.strip()[:200] for ln in utiles if ln.strip().upper().startswith("ERROR")]
     if cod != 0 and not errores:
         errores = ["probar_automaticas: sale con %d (%s)" % (cod, (utiles or ["sin salida"])[-1][:160])]
-    avisos = [ln.strip()[:200] for ln in utiles if ln.strip().upper().startswith("AVISO")]
+    # sin su «AVISO»/«ERROR» delante: main ya lo pone (salía «AVISO  AVISO  AUTOMATICO 1: …»)
+    avisos = [ln.strip()[5:].strip(" :")[:200] for ln in utiles if ln.strip().upper().startswith("AVISO")]
+    errores = [e[5:].strip(" :") if e.upper().startswith("ERROR") else e for e in errores]
     return errores, avisos, ["  " + (utiles[-1][:150] if utiles else "sin salida")]
 
 
@@ -343,13 +399,24 @@ def main():
     que = args[0] if args else "todo"
     solo = tuple(args[1:])
     t0 = time.time()
+    de = os.environ.get("TRAILER_SECO_DE", "").strip()
+    if de and not os.environ.get("TRAILER_DATOS"):
+        de = os.path.abspath(de)
+        if not os.path.isfile(os.path.join(de, "analisis", "material.json")):
+            print("Pruebas en seco: ERROR: en %s (TRAILER_SECO_DE) no hay ningún evento analizado." % de)
+            return 1
+        return _con_copia(de, elegida=True)
     analisis, tipo = analisis_guardado()
+    if analisis is not None and _faltan_sus_videos(analisis):
+        analisis, tipo = _seguir_sus_videos() if os.environ.get("TRAILER_DATOS") else (None, None)
+        if analisis is not None and _faltan_sus_videos(analisis):
+            analisis = None
     if analisis is None:
         otro = _datos_instalado()
         if otro and not os.environ.get("TRAILER_DATOS"):
             return _con_copia(otro)
-        print("Pruebas en seco: AVISO: no hay ningún evento analizado en DATOS; no hay con qué probar las plantillas "
-              "(se compila SIN probarlas).")
+        print("Pruebas en seco: AVISO: no hay ningún evento analizado en DATOS con sus videos a mano (¿se movieron o "
+              "están en un disco desconectado?); no hay con qué probar las plantillas (se compila SIN probarlas).")
         return 0
     print("Pruebas en seco con el evento analizado (%s, %d archivos):" % (tipo, len(analisis["items"])))
     errores, avisos = [], []

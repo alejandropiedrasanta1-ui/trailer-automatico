@@ -15,6 +15,12 @@ Que hay en el respaldo (lo arma herramientas/respaldar_pc.ps1) y a donde vuelve:
   datos_programa            -> %LOCALAPPDATA%/TrailerAutomatico        (analisis, plantillas tuyas, musica, trabajo)
   davinci/Fusion_Templates  -> %APPDATA%/Blackmagic Design/DaVinci Resolve/Support/Fusion/Templates (mWedding...)
   davinci/LUT_MCP           -> %PROGRAMDATA%/Blackmagic Design/DaVinci Resolve/Support/LUT/MCP
+  davinci/Biblioteca_de_proyectos -> …/DaVinci Resolve/Support/Resolve Project Library (el molde EVENTOS CINEMA y cada evento
+                                     editable). Con DaVinci instalado y CERRADO
+  davinci/Preferencias, Fusion, LUT, Galeria, Copias_de_proyectos -> cada una a su sitio de DaVinci
+  claves/.trailer_automatico -> %USERPROFILE%/.trailer_automatico       (la licencia)
+  claude/<proyecto>         -> %USERPROFILE%/.claude/projects/<proyecto> (la memoria de Claude y sus chats de este programa)
+  listas/*.txt              -> NO se restauran: qué programas y qué paquetes de Python había
   fuentes/*                 -> se instalan para el usuario (las de los titulos del pack y del programa)
   y la union %LOCALAPPDATA%/TrailerAutomatico/packs -> PROGRAMA/plugins (el pack con licencia).
 
@@ -23,6 +29,7 @@ Uso:  python PROGRAMA/herramientas/restaurar_pc.py            (prueba: lista)
       python PROGRAMA/herramientas/restaurar_pc.py --hacer    (lo copia)
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +39,7 @@ PROGRAMA = os.path.dirname(AQUI)
 RESPALDO = os.path.join(PROGRAMA, "respaldo_pc")
 U, L, A = os.path.expanduser("~"), os.environ.get("LOCALAPPDATA", ""), os.environ.get("APPDATA", "")
 PD = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+CHATS = re.sub(r"[^A-Za-z0-9]", "-", os.path.dirname(PROGRAMA))      # así llama Claude Code a la carpeta de este proyecto
 DESTINOS = [
     ("ia/huggingface/hub", os.path.join(U, ".cache", "huggingface", "hub")),
     ("claves/huggingface", os.path.join(U, ".cache", "huggingface")),
@@ -43,6 +51,14 @@ DESTINOS = [
     ("datos_programa", os.path.join(L, "TrailerAutomatico")),
     ("davinci/Fusion_Templates", os.path.join(A, "Blackmagic Design", "DaVinci Resolve", "Support", "Fusion", "Templates")),
     ("davinci/LUT_MCP", os.path.join(PD, "Blackmagic Design", "DaVinci Resolve", "Support", "LUT", "MCP")),
+    ("davinci/Biblioteca_de_proyectos", os.path.join(A, "Blackmagic Design", "DaVinci Resolve", "Support", "Resolve Project Library")),
+    ("davinci/Preferencias", os.path.join(A, "Blackmagic Design", "DaVinci Resolve", "Preferences")),
+    ("davinci/Fusion", os.path.join(A, "Blackmagic Design", "DaVinci Resolve", "Support", "Fusion")),
+    ("davinci/LUT", os.path.join(PD, "Blackmagic Design", "DaVinci Resolve", "Support", "LUT")),
+    ("davinci/Galeria", os.path.join(U, "Videos", ".gallery")),
+    ("davinci/Copias_de_proyectos", os.path.join(U, "Videos", "Resolve Project Backups")),
+    ("claves/.trailer_automatico", os.path.join(U, ".trailer_automatico")),
+    ("claude/" + CHATS, os.path.join(U, ".claude", "projects", CHATS)),
 ]
 
 

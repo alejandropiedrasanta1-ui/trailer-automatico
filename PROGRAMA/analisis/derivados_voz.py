@@ -107,9 +107,10 @@ RITO = (
 )
 # y lo que solo se oye en la fiesta
 FESTEJO = (
-    (r"\bbrind(emos|is|o por)\b|\blevantemos (las|nuestras) copas\b", "brindis"),
+    # (22-dic) «brindemos otro fuerte aplauso» es el maestro de ceremonias, no un brindis
+    (r"\bbrind(emos(?!(?:[ ,]+\w+){0,4}[ ,]+aplausos?\b)|is|o por)\b|\blevantemos (las|nuestras) copas\b", "brindis"),
     (r"\bbienvenid[oa]s? a (su|la|esta|nuestra) (fiesta|recepcion|celebracion)\b", "bienvenida a la fiesta"),
-    (r"\bdamas y caballeros\b|\brecibamos con un\b|\bun fuerte aplauso\b", "maestro de ceremonias"),
+    (r"\bdamas y caballeros\b|\brecibamos con un\b|\b(un|otro) fuerte aplauso\b", "maestro de ceremonias"),
     (r"\bpista de baile\b|\bprimer baile\b|\bel vals\b|\b(partir|cortar) el pastel\b|\blanzar el ramo\b|\bla liga\b",
      "programa de la fiesta"),
 )
@@ -124,6 +125,23 @@ MAESTRO = (r"\bdamas y caballeros\b|\b(un )?fuerte aplauso\b|\brecibamos\b|\bdem
 GUIA = (r"\bacercate\b|\bvoltea\b|\bmirame\b|\bmira (el|la|a|hacia|para)\b|\bsonrie\b|\bquedate\b|\botra vez\b|"
         r"\buna mas\b|\bperfecto\b|\bcamina\b|\bgira\b|\bdespacio\b|\b(3|tres),? ?(2|dos),? ?(1|uno)\b|"
         r"\b(2|dos),? ?(1|uno),? ya\b|\bbaja (la|el|tu)\b|\bsube (la|el|tu)\b|\bahi esta\b|\basi,? asi\b")
+# (22-dic, mejora 2578; MEDIDO con las 195 frases largas de los eventos guardados, leídas una a una) por nombrar a Dios
+# en la ceremonia, los papás, los novios y el maestro de ceremonias salían «oficiante», y las bendiciones de la familia,
+# sin nadie. Ahora manda la clase de lo que se dice (armado/frases_voz.clase): de 49 frases con quien habla (76 % bien) a
+# 93 (95 % bien)
+PREGUNTA_VOTOS = r"\bacept(a|as) (por|a|como)\b|\b(aceptas|entregas|recibes) est[ae]\b|\btomas a \w+ (\w+ )?como\b"
+NOTARIO = (r"\byo,? (el |la )?notari[oa]\b|\bdoy fe\b|\bcomunidad de gananciales\b|\bdocumento personal de identi|"
+           r"\baltar civil\b|\bmatrimonio civil\b|\bfirmantes?\b|\bratific\w+ la\b")
+LECTURA = r"\bpalabra de(l)? (dios|senor)\b"       # al acabar de leer; «está en la palabra de Dios» lo dice cualquiera
+PARIENTES = (
+    (r"\b(mi|nuestra)( \w+)? (hija|nina|princesa)\b|\b(mi|nuestro)( \w+)? hijo\b|\b(mis|nuestr[ao]s) hij[ao]s\b|"
+     r"\bcomo (mama|papa|madre|padre)\b|\bte (amo|quiero|amamos|queremos)( mucho)?,? (mi )?(hij[ao]|nina|princesa)\b",
+     "padre o madre", "habla de su hija o su hijo"),
+    (r"\bmi niet[ao]\b", "abuelo o abuela", "dice «mi nieta» o «mi nieto»"),
+    (r"\bmi ahijad[ao]\b", "padrino o madrina", "dice «mi ahijada» o «mi ahijado»"),
+    (r"\bmi herman[ao]\b", "hermano o hermana", "dice «mi hermana» o «mi hermano»"),
+    (r"\bcomo (su|tu) ti[ao]\b", "tío o tía", "dice «como su tía» o «como su tío»"),
+)
 SIN_NOMBRE = {"boda", "bodas", "xv", "mis", "nuestra", "nuestro", "anos", "quince", "bautizo", "graduacion",
               "cumpleanos", "evento", "feliz", "los", "las", "del", "con"}
 
@@ -622,10 +640,54 @@ def momento_de_voz(texto, tipo=None):
     return None
 
 
+def _quien_por_clase(n, k, tipo, momento, evento):
+    """(mejora 2578) Como quien_habla, pero la clase de lo que se dice (k = frases_voz.clase) manda sobre las palabras
+    de fe."""
+    if re.search(PREGUNTA_VOTOS, n):
+        return "oficiante", "pregunta los votos"
+    if re.search(NOTARIO, n):
+        return "notario", "lee el acta"
+    if re.search(OFICIANTE.replace(LECTURA, LECTURA + r"\W*($|te alabamos)"), n):
+        return "oficiante", "fórmula del rito"
+    if k == "votos" or tipo in ("VOTOS", "DECLARACION"):
+        if re.search(r"\bcomo mi (\w+ )?esposa\b", n):
+            return "novio", "«como mi esposa»"
+        if re.search(r"\bcomo mi (\w+ )?esposo\b", n):
+            return "novia", "«como mi esposo»"
+        return ("uno de los novios", "votos") if evento != "xv" else None
+    if momento == "MAQUILLAJE":
+        return ("fotógrafo o video", "guía la toma") if len(re.findall(GUIA, n)) >= 2 else None
+    if k == "aviso" or (k in ("discurso", "charla") and re.search(MAESTRO, n)):
+        return "maestro de ceremonias", "presenta o da la bienvenida"
+    suyos = sorted((m.start(), quien, motivo) for p, quien, motivo in PARIENTES for m in [re.search(p, n)] if m)
+    if suyos:                                    # el primero que nombra
+        return suyos[0][1:]
+    if re.search(r"\b(a )?mis (papas|padres|padrinos)\b|\bgracias (mama|papa|mami|papi)\b", n):
+        return ("la quinceañera" if evento == "xv" else "uno de los novios" if evento == "boda" else "la persona "
+                "festejada"), "habla de «mis papás»"
+    if tipo == "BRINDIS":
+        return "quien brinda", "brindis"
+    if k == "familia":
+        return "los festejados o su familia", "agradece o le habla a alguien suyo"
+    if k == "oracion" and momento != "IGLESIA":
+        return "quien da la bendición", "reza o bendice"
+    if tipo == "PASTOR" and momento == "IGLESIA":
+        return "oficiante", "habla de fe en la ceremonia"
+    if k == "oracion":
+        return "quien da la bendición", "reza o bendice"
+    return None
+
+
 def quien_habla(texto, tipo=None, momento=None, evento=None):
     """(quién, motivo) DEDUCIDO de lo que se dice y de cuándo (no de la voz: reconocer timbres pide la IA en la
     tarjeta); None si no se puede decir."""
     n = _normal(texto)
+    if _mejora(2578):
+        try:
+            import frases_voz
+            return _quien_por_clase(n, frases_voz.clase(texto), tipo, momento, evento)
+        except Exception:                        # sin esas fórmulas: por las palabras, como antes
+            pass
     if re.search(OFICIANTE, n):
         return "oficiante", "fórmula del rito"
     if re.search(r"\bcomo (mi )?(legitima |amada )?esposa\b", n):

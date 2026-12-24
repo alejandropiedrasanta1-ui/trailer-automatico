@@ -60,7 +60,10 @@ Item {
         opacity: raiz.enInicio && raiz.fotosListas ? 1 : 0
         visible: opacity > 0.005
         // la primera vez aparece de golpe (encima de la misma foto que ya pinta la ventana: no se nota); luego, fundido
-        Behavior on opacity { enabled: raiz.yaVisto; NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
+        // (23-dic, mejora 2830) al salir del Inicio se apaga en 260 ms (Python esconde la tarjeta después) y al volver, en 460
+        readonly property bool p2830: typeof pulido !== "undefined" && !!pulido.m2830
+        Behavior on opacity { enabled: raiz.yaVisto; NumberAnimation { duration: !mosaico.p2830 ? 700 : raiz.enInicio ? 460 : 260
+                                                                       easing.type: Easing.InOutSine } }
         readonly property int columnas: Math.max(1, raiz.fotos.length)
         readonly property real hueco: Math.max(8, Math.round(width * 0.009))
         // el tiempo del mosaico: quieto en modo liviano (y con «menos movimiento» el reloj ya no corre)

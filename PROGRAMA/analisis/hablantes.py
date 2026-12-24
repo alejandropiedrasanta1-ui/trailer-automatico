@@ -28,8 +28,13 @@ def disponible():
         return False
 
 
-def _audio(ruta):
+def _audio(ruta, sacado=None):
     import numpy as np
+    if sacado:                                   # (23-dic, mejora 2838) el que ya oyó Whisper: no se saca dos veces
+        try:
+            return np.fromfile(sacado, np.float32)
+        except OSError:
+            pass
     r = subprocess.run(["ffmpeg", "-v", "error", "-i", ruta, "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
                        capture_output=True, timeout=600, creationflags=getattr(rutas, "SIN_VENTANA", 0))
     return np.frombuffer(r.stdout, np.float32)
@@ -97,7 +102,7 @@ def _con_pyannote(au, segmentos):
     return out
 
 
-def etiquetar(ruta, segmentos):
+def etiquetar(ruta, segmentos, audio=None):
     if not segmentos:
         return None
     try:
@@ -107,7 +112,7 @@ def etiquetar(ruta, segmentos):
         local = False
     if not local and not disponible():
         return None
-    au = _audio(ruta)
+    au = _audio(ruta, audio)
     if len(au) < SR:
         return None
     if local:                                     # (1-dic) pyannote, si esta en esta PC; si falla, WavLM como antes

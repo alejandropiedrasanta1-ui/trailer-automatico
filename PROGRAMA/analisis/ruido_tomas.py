@@ -52,18 +52,17 @@ def _de_pie():
 
 def _ppm(b):
     """La imagen de un PPM (P6, 8 bits) en RGB float, o None."""
+    import re
     import numpy as np
-    try:
-        partes = b.split(maxsplit=4)
-        if partes[0] != b"P6" or int(partes[3]) != 255:
-            return None
-        w, h = int(partes[1]), int(partes[2])
-        datos = partes[4]
-        if len(datos) < w * h * 3:
-            return None
-        return np.frombuffer(datos[:w * h * 3], np.uint8).reshape(h, w, 3).astype(np.float32) / 255.0
-    except (IndexError, ValueError):
+    # (23-dic, VISTO en el XV 19-dic: una vertical oscura «faltaba» en cada análisis) tras el 255 va UN separador y luego
+    # la imagen: con split() se perdían los primeros píxeles si valían 9-13 o 32, y con ellos el cuadro entero
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", b or b"")
+    if m is None:
         return None
+    w, h = int(m.group(1)), int(m.group(2))
+    if len(b) - m.end() < w * h * 3:
+        return None
+    return np.frombuffer(b, np.uint8, w * h * 3, m.end()).reshape(h, w, 3).astype(np.float32) / 255.0
 
 
 def _cuadro(ruta, t):

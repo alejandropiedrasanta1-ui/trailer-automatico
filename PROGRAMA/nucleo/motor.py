@@ -407,10 +407,56 @@ def _con_turno(que):
     return deco
 
 
+_ESTADO_LEIDO = (None, "")     # (mejora 2633) (la firma del archivo, su texto) de la última vez que se abrió
+
+
+def _texto_estado():
+    """(22-dic, mejora 2633; VISTO en el registro de ese día: la ventana trabada 2,5 s dentro del open() del estado, al
+    terminar un armado y al cerrar, con el antivirus revisando lo recién escrito) El texto del estado sin abrir otra vez
+    el archivo mientras no cambie: mirar su hora y su tamaño son 0,01 ms. La firma se toma ANTES de leer: si otro lo
+    cambia en medio, la próxima vez no coincide y se lee de nuevo."""
+    global _ESTADO_LEIDO
+    import mejoras
+    s = os.stat(ESTADO)
+    firma, leido = (ESTADO, s.st_mtime_ns, s.st_size, s.st_ino), _ESTADO_LEIDO
+    if leido[0] == firma and mejoras.activa(2633):
+        return leido[1]
+    with open(ESTADO, encoding="utf-8") as f:
+        texto = f.read()
+    _ESTADO_LEIDO = (firma, texto)
+    return texto
+
+
+def estado_a_mano(cada=0.3):
+    """(mejora 2633) Para la ventana: un hilo que lee el estado en cuanto otro proceso lo cambia, así cuando ella lo
+    pide ya está en la memoria."""
+    import mejoras
+    if not mejoras.activa(2633):
+        return
+
+    def bucle():
+        while True:
+            try:
+                _texto_estado()
+            except Exception:
+                pass
+            time.sleep(cada)
+    threading.Thread(target=bucle, name="estado", daemon=True).start()
+
+
 def leer_estado():
+    # (22-dic, mejora 2633; MEDIDO con otro proceso guardándolo sin parar: 1 de cada 75 lecturas caía justo en el cambio
+    # del archivo, daba PermissionError y el estado salía VACÍO; quien guardara encima en ese instante borraba lo puesto)
+    # se insiste hasta 0,2 s y, si sigue ocupado, vale lo último leído
+    for _vez in range(40):
+        try:
+            return json.loads(_texto_estado())
+        except PermissionError:
+            time.sleep(0.005)
+        except Exception:
+            return {}
     try:
-        with open(ESTADO, encoding="utf-8") as f:
-            return json.load(f)
+        return json.loads(_ESTADO_LEIDO[1])
     except Exception:
         return {}
 
@@ -978,6 +1024,8 @@ def resumen_carpetas():
 # fotos JPG (1.5.7, la persona: «si no hay fotos para la intro tomas capturas del video»). El dron es opcional.
 MINIMOS = {"foto": 0, "video": 1, "dron": 0}
 FOTOS_INTRO = 9                                   # 8 en la intro y 1 al final
+FOTOS_CIERRE = 8                                  # (mejora 2641) y las del final con el nombre (armar_ref.FINAL_FOTOS_N)
+FOTOS_DE_SOBRA = 12                               # (2706) con estas del evento, la intro sale entera aunque unas no valgan
 NOMBRE_CARPETA = {"foto": "FOTOS", "video": "VIDEOS", "dron": "DRON"}
 
 
@@ -1225,6 +1273,9 @@ NOMBRE_ESCENA_MAX = 70
 NOMBRE_PROXY_COLA = 24        # lo que el proxy le añade al nombre («_1920x1080_proxy.mov»)
 NOMBRE_QUE_PASA_MAX = 110     # lo que la IA vio de principio a fin (ia["detalle"]["que_pasa"])
 NOMBRE_CLAVE_MIN = 0.8        # un momento clave entra al nombre desde esta seguridad
+# (22-dic, mejora 2596; MEDIDO en tres eventos: 72 de 139 videos con un nombre que no decía QUÉ se ve —los valses, el
+# brindis, la misa—: los tramos de USAR y RECORTAR se comían el sitio, y esos van enteros dentro del archivo)
+NOMBRE_VE_MIN = 60            # letras que lo que se ve tiene aseguradas: los cortes se acortan antes, con su «(+N)»
 _NO_VALE_EN_NOMBRE = re.compile(r'[<>:"/\\|?*\x00-\x1f.]+')
 
 
@@ -1240,7 +1291,8 @@ def _para_nombre(texto, tope=None):
 
 
 _COLA_SUELTA = {"DE", "DEL", "LA", "EL", "LOS", "LAS", "UN", "UNA", "UNOS", "UNAS", "CON", "EN", "Y", "O", "A", "AL",
-                "POR", "PARA", "QUE", "SU", "SUS", "MIENTRAS", "SE", "ES", "ESTA", "ESTAN", "SIN", "SOBRE", "ENTRE"}
+                "POR", "PARA", "QUE", "SU", "SUS", "MIENTRAS", "SE", "ES", "ESTA", "ESTAN", "SIN", "SOBRE", "ENTRE",
+                "DURANTE", "BAJO", "HACIA", "FRENTE", "JUNTO"}
 
 
 def _sin_cola_suelta(t):
@@ -1249,6 +1301,25 @@ def _sin_cola_suelta(t):
     while len(p) > 1 and p[-1] in _COLA_SUELTA:
         p.pop()
     return " ".join(p).strip(" -,")
+
+
+def _dice(texto, tipo_evento):
+    """(22-dic, mejora 2551) Lo que la IA dijo de la toma, con las palabras de ESTE evento: en una XV no hay novia, novio
+    ni boda (metadatos.sin_novios). Lo ya nombrado no se renombra por esto (_nombre_vigente)."""
+    try:
+        import metadatos
+        return metadatos.sin_novios(texto, tipo_evento)
+    except Exception:
+        return texto
+
+
+def _que_se_ve(i):
+    """(22-dic, mejora 2596) Lo que se ve en la toma con su capítulo delante («vals, la festejada baila…»), o ""."""
+    try:
+        import metadatos
+        return metadatos.que_se_ve(i) if _mejora_nombre(2596) else ""
+    except Exception:
+        return ""
 
 
 def _partes_nombre(i, nota, tipo_evento):
@@ -1261,7 +1332,8 @@ def _partes_nombre(i, nota, tipo_evento):
     tm = i.get("ia_tomas") or {}
     opc = []
     det = ia.get("detalle") or {}
-    escena = _para_nombre(det.get("que_pasa"), NOMBRE_QUE_PASA_MAX) or _para_nombre(ia.get("escena"), NOMBRE_ESCENA_MAX)
+    escena = _para_nombre(_dice(_que_se_ve(i) or det.get("que_pasa"), tipo_evento), NOMBRE_QUE_PASA_MAX) or \
+        _para_nombre(_dice(ia.get("escena"), tipo_evento), NOMBRE_ESCENA_MAX)
     if escena:
         opc.append(escena)
     plano = {"gran_general": "GRAN PLANO GENERAL", "general": "PLANO GENERAL", "medio": "PLANO MEDIO",
@@ -1285,7 +1357,8 @@ def _partes_nombre(i, nota, tipo_evento):
             a, b = int(min(ts)), int(max(ts))
             return "%d S" % a if a == b else "%d-%d S" % (a, b)
         orden = sorted(claves, key=lambda k: min(claves[k]))[:3]
-        opc.append("MOMENTO CLAVE " + ", ".join("%s %s" % (_para_nombre(k), rango(claves[k])) for k in orden))
+        opc.append("MOMENTO CLAVE " + ", ".join("%s %s" % (
+            _para_nombre(_dice(k.replace("_", " "), tipo_evento)), rango(claves[k])) for k in orden))
     if i.get("tipo") != "foto" and tm.get("festejada"):
         try:
             fest = max(float(x) for x in tm["festejada"] if isinstance(x, (int, float)))
@@ -1412,7 +1485,7 @@ def nombre_corto(base, i, tipo_evento, ext):
     mom = MOMENTO_NOMBRE.get(i.get("momento"))
     ia = i.get("ia") or {}
     det = ia.get("detalle") or {}
-    frase = _para_nombre(det.get("que_pasa")) or _para_nombre(ia.get("escena")) or \
+    frase = _para_nombre(_dice(det.get("que_pasa"), tipo_evento)) or _para_nombre(_dice(ia.get("escena"), tipo_evento)) or \
         _para_nombre((i.get("florence") or {}).get("es"))
     if not frase:                                    # sin lo que ve la IA: su momento clave más seguro, si lo hay
         try:
@@ -1437,6 +1510,9 @@ def nombre_detallado(base, i, nota, tipo_evento, ext, carpeta):
         tope = min(tope, max(60, 259 - len(rutas.carpeta_proxies()) - 1 - NOMBRE_PROXY_COLA))
     except Exception:
         pass
+    if opc and cola and _mejora_nombre(2596):        # lo que se ve tiene su sitio: los cortes se acortan antes que ello
+        ve = opc[0] if len(opc[0]) <= NOMBRE_VE_MIN else _sin_cola_suelta(opc[0][:NOMBRE_VE_MIN + 1].rsplit(" ", 1)[0])
+        cola = _cortes_que_caben(cola, lambda c: len(base + cabeza + "".join(" - " + p for p in [ve] + c)) <= tope)
     while True:
         nombre = base + cabeza + "".join(" - " + p for p in opc + cola)
         if len(nombre) <= tope or not opc:
@@ -1818,6 +1894,16 @@ def _capturas_memoria(guardar=None):
         pass
 
 
+def _fotos_que_quiero():
+    """Cuántas fotos hacen falta entre las del evento y las capturas del video: las de la intro y (22-dic, mejora 2641; la
+    persona: «un final con fotos y el nombre de la quinceañera») las del final, que en un evento sin fotos no salía."""
+    try:
+        import mejoras
+        return FOTOS_INTRO + (FOTOS_CIERRE if mejoras.activa(2641) and mejoras.activa(2543) else 0)
+    except Exception:
+        return FOTOS_INTRO
+
+
 def capturas_intro(analisis, cuantas, log=print):
     """(8-dic, VISTO en BODA-19: cada armado del mismo evento volvía a sacar capturas y a despertar la IA para elegirlas,
     ~35 s, porque las buenas no llegaban a FOTOS_INTRO; y salían repetidas de las mismas tomas) LO ANALIZADO NO SE
@@ -2006,7 +2092,11 @@ def _malo_12b(v):
     de = (v.get("ia") or {}).get("detalle") or {}
     if de.get("ia") != "12B" or v.get("forzada"):
         return False, []
-    if de.get("mala"):
+    try:                                         # (21-dic, mejora 2520) un lugar con gente no es «sin sujeto»
+        cs_vistos, mala, _n = __import__("derivados_personas").lugar_con_gente(v)
+    except Exception:
+        cs_vistos, mala = None, bool(de.get("mala"))
+    if mala:
         return True, []
     dur, tramos = float(v.get("dur") or 0.0), []
     tope = 0.25 * dur
@@ -2015,13 +2105,52 @@ def _malo_12b(v):
             tramos.append((0.0, min(float(de.get("ini_s") or 1.0), tope)))
         if de.get("final") is False:
             tramos.append((dur - min(float(de.get("fin_s") or 1.5), tope), dur))
-        cs = [c for c in de.get("cuadros") or () if isinstance(c, (list, tuple)) and len(c) == 2]
+        cs = cs_vistos if cs_vistos is not None else [
+            c for c in de.get("cuadros") or () if isinstance(c, (list, tuple)) and len(c) == 2]
         if len(cs) >= 6:
             tramos += [(float(c[0]) - DETALLE_CAPTURA_S, float(c[0]) + DETALLE_CAPTURA_S) for c in cs[1:-1]
                        if c[1] != "bien"]
     except (TypeError, ValueError):
         pass
     return False, tramos
+
+
+# (22-dic, mejora 2639; VISTO en el XV 19-dic, que no trae fotos: de las 9 capturas que abren el tráiler una era el pasillo
+# vacío de la iglesia y dos, una espalda tapando a la festejada; entre las apartadas estaba ella riendo bajo el arco de
+# flores. Se elegía lo más NÍTIDO de cada toma y, de ahí, lo que llevara su etiqueta) La nota que la IA grande le puso a
+# cada cuadro al analizar (2555, ia["instantes_dicho"]) y lo que se la ve DE CARA eligen el segundo; después el juez le
+# pone nota a la captura ya hecha, y dos de la misma escena se restan.
+CAPTURA_NOTA_S = 1.0                    # la nota de un cuadro vale para lo que está a esta distancia, como mucho
+CAPTURA_NOTA = {6: 0.45, 7: 0.8, 8: 1.2, 9: 1.7, 10: 2.1}      # con 5 o menos no es una foto
+CAPTURA_POR_TOMA_S = 120.0              # una toma larga da otra captura por cada tanto...
+CAPTURA_POR_TOMA = (3, 40.0)            # ...hasta tantas, separadas al menos esto
+CAPTURA_ESCENA_S = 600.0                # a menos de esto (o del mismo capítulo: vals, pastel…) son de la misma escena
+CAPTURA_ESCENA = 0.72                   # lo que queda de su valor por cada una que ya hay de su escena
+
+
+def _notas_de_cuadros(v):
+    """[(segundo, nota)] de lo que la IA grande dijo de cada cuadro (2555); [] si se analizó antes o está apagada."""
+    try:
+        import mejoras
+        if not mejoras.activa(2639):
+            return []
+        return sorted((float(t), int(x[0])) for t, x in ((v.get("ia") or {}).get("instantes_dicho") or {}).items())
+    except Exception:
+        return []
+
+
+def _captura_vale(v, t, notas):
+    """(mejora 2639) Cuánto vale como FOTO el segundo t: la nota del cuadro de al lado (0 si nadie lo miró o sacó 5 o
+    menos) por lo que se ve de cara a la persona festejada (ia_tomas, como Planificador.ella_en)."""
+    t_n, nota = min(notas, key=lambda x: abs(x[0] - t))
+    peso = CAPTURA_NOTA.get(min(10, nota), 0.0) if abs(t_n - t) <= CAPTURA_NOTA_S else 0.0
+    it = v.get("ia_tomas") or {}
+    fe, em, paso = it.get("festejada") or [], it.get("emo") or [], float(it.get("paso") or 0.0)
+    if not peso or not fe or paso <= 0:
+        return peso
+    ella = max(float(fe[i] or 0.0) * (0.35 + 0.65 * float((em[i] if i < len(em) else 0.0) or 0.0))      # la muestra de
+               for i in {min(len(fe) - 1, int(t / paso)), min(len(fe) - 1, int(t / paso) + 1)})            # antes o la de después
+    return peso * (0.6 + 0.9 * ella)
 
 
 def _sacar_capturas(analisis, cuantas, log, ya, usados):
@@ -2040,7 +2169,7 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
     malo_12b = {id(i): _malo_12b(i) for i in vids} if _mejora_1888() else {}
     vids = [i for i in vids if not (malo_12b.get(id(i)) or (False,))[0]]
     horizontales = [i for i in vids if i.get("horizontal", True)]
-    vids = horizontales if len(horizontales) >= cuantas else vids
+    vids = horizontales if len(horizontales) >= min(cuantas, FOTOS_INTRO) else vids
     if not vids:
         return 0
     refs = defaultdict(list)
@@ -2058,7 +2187,7 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
         et = set((v.get("ia") or {}).get("etiquetas") or [])
         ia_peso = (1.5 if et & {"beso", "anillos", "primer_baile", "pastel", "brindis"} else 1.0) * \
             (1.3 if et & {"novia", "novio", "festejada"} else 1.0)
-        mejor = None
+        mejor, varias, notas = None, [], _notas_de_cuadros(v)
         # (16-nov) donde la IA vio que no sirve (techo, de cabeza, gente sin cara o sin cabeza...), ninguna captura
         malos_ia = [x[0] for x in (v.get("ia") or {}).get("instantes") or [] if len(x) > 2 and x[2] is False]
         malos_12b = (malo_12b.get(id(v)) or (False, []))[1]
@@ -2074,17 +2203,31 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
             if q > 0.06 or p > 2.5 or tb > 3.0 or not 0.18 <= luz <= 0.85:
                 continue
             puntos = min(nit[k] / ref, 2.0) * (1 - 4 * q) * (1 - 0.15 * p) * ia_peso
-            if mejor is None or puntos > mejor[0]:
+            if notas:                          # (mejora 2639) la nitidez desempata; manda lo que se ve
+                puntos *= _captura_vale(v, t, notas) * min(max(nit[k] / ref, 0.6), 1.3) / max(1e-6, min(nit[k] / ref, 2.0)) \
+                    / ia_peso ** 0.5
+                if puntos > 0:
+                    varias.append((puntos, t))
+            elif mejor is None or puntos > mejor[0]:
                 mejor = (puntos, t)
         if mejor:
             cand.append((mejor[0], v, mejor[1]))
+        deja = []
+        for puntos, t in sorted(varias, reverse=True):       # (mejora 2639) una toma larga da más de una, separadas
+            if len(deja) >= min(CAPTURA_POR_TOMA[0], 1 + int(v["dur"] // CAPTURA_POR_TOMA_S)):
+                break
+            if all(abs(t - o) >= CAPTURA_POR_TOMA[1] for o in deja):
+                cand.append((puntos * 0.75 ** len(deja), v, t))
+                deja.append(t)
     if not cand:
         return 0
     por_momento = defaultdict(list)
     for c in sorted(cand, key=lambda c: -c[0]):
         por_momento[c[1].get("momento") or "FIESTA"].append(c)
     elegidas = []
-    objetivo = cuantas * 2                     # el doble: luego la IA local mira cada una y se quedan las mejores
+    objetivo = min(cuantas * 2, cuantas + 9)   # de más: luego la IA local mira cada una y se quedan las mejores
+    if any(_notas_de_cuadros(c[1]) for c in cand):
+        objetivo = cuantas + 9                 # (mejora 2639) ya vienen con la nota de la IA: basta con unas cuantas más
     while len(elegidas) < objetivo and any(por_momento.values()):   # por turnos: maquillaje, ceremonia, fiesta...
         for m in ("MAQUILLAJE", "IGLESIA", "FIESTA") + tuple(k for k in por_momento if k not in MOMENTO_NOMBRE):
             if por_momento.get(m) and len(elegidas) < objetivo:
@@ -2094,7 +2237,7 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
     origenes = _origenes(rutas.CAPTURAS)
     hechas = 0
     previas = len([f for f in os.listdir(rutas.CAPTURAS) if f.lower().endswith(".jpg")])
-    for n, (_, v, t) in enumerate(sorted(elegidas, key=lambda c: (str(c[1]["hora"]), c[2])), previas + 1):
+    for n, (vale, v, t) in enumerate(sorted(elegidas, key=lambda c: (str(c[1]["hora"]), c[2])), previas + 1):
         mom = MOMENTO_NOMBRE.get(v.get("momento"), "FIESTA")
         salida = os.path.join(rutas.CAPTURAS, "CAPTURA %03d (%s).jpg" % (n, mom))
         r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "%.2f" % t, "-i", v["ruta"],
@@ -2120,7 +2263,7 @@ def _sacar_capturas(analisis, cuantas, log, ya, usados):
         except Exception as ex:
             log("Aviso: captura sin hora (%s)" % ex)
         hechas += 1
-        hechas_rutas.append((salida, v))
+        hechas_rutas.append((salida, v, t, vale))
         usados.append(_clave_video(v))
     if origenes:
         _origenes(rutas.CAPTURAS, origenes)
@@ -2142,8 +2285,12 @@ def _quedarse_con_las_mejores(capturas, cuantas, log=print):
             return 0
     except Exception:
         return 0
+    if any(_notas_de_cuadros(v) for _s, v, _t, _p in capturas):
+        quedan = _capturas_con_nota(capturas, cuantas, log)
+        if quedan is not None:
+            return _apartar_capturas([c[0] for c in capturas if c[0] not in quedan])
     puntos = []
-    for salida, v in capturas:
+    for salida, v, _t, _p in capturas:
         ia = vision_ia.describir("foto", salida, 0.0, log) or {}
         et = set(ia.get("etiquetas") or [])
         p = 0.0 if ia.get("util") is False else 1.0 + 1.0 * bool(et & {"novia", "novio", "festejada"}) + \
@@ -2160,18 +2307,63 @@ def _quedarse_con_las_mejores(capturas, cuantas, log=print):
             break
         if x not in quedan:
             quedan.append(x)
-    aparte = os.path.join(rutas.CAPTURAS, ".descartadas")
-    n = 0
-    for x in puntos:
-        if x not in quedan:
-            os.makedirs(aparte, exist_ok=True)
-            try:
-                os.replace(x[1], os.path.join(aparte, os.path.basename(x[1])))
-                n += 1
-            except OSError:
-                pass
+    n = _apartar_capturas([x[1] for x in puntos if x not in quedan])
     log("La IA local eligio las %d mejores capturas para la intro (de %d)." % (len(quedan), len(puntos)))
     return n
+
+
+def _apartar_capturas(sobran):
+    """Las capturas que no se quedan, a CAPTURAS/.descartadas (no se borran). Devuelve cuántas apartó."""
+    aparte, n = os.path.join(rutas.CAPTURAS, ".descartadas"), 0
+    for salida in sobran:
+        os.makedirs(aparte, exist_ok=True)
+        try:
+            os.replace(salida, os.path.join(aparte, os.path.basename(salida)))
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
+def _capturas_con_nota(capturas, cuantas, log=print):
+    """(22-dic, mejora 2639) El JUEZ (la misma pregunta que mira el plan, vision_ia.juez_cuadro) mira cada captura ya hecha:
+    fuera las de 4 o menos y las de alguien tapando o de espaldas. De las demás, las que más valen (_captura_vale) sin
+    amontonarse en la misma escena y con al menos 2 de cada momento si las hay. {rutas que se quedan}, o None si el juez
+    no contestó (se eligen como antes)."""
+    import datetime
+    import vision_ia
+    nombre = vision_ia.modelo(log)
+    vistas, sin = [], 0
+    for salida, v, t, puntos in capturas:
+        img = vision_ia._foto(salida, vision_ia.JUEZ_LADO) if nombre else None
+        d = vision_ia.juez_cuadro(nombre, img, crudo=True) if img else {}
+        nota, _por = vision_ia.leer_juez(d)
+        if nota is None:
+            sin += 1
+            continue
+        mala = nota <= vision_ia.JUEZ_NOTA_MALA or str(d.get("primer_plano")) == "mucho" or d.get("intruso") is True or \
+            (d.get("de_espaldas") is True and d.get("cara_visible") is False)
+        hora = datetime.datetime.fromisoformat(str(v["hora"])) + datetime.timedelta(seconds=float(t))
+        vistas.append({"ruta": salida, "vale": 0.0 if mala else puntos * nota / 9.0, "momento": v.get("momento"),
+                       "hora": hora, "de": v.get("ruta"), "sub": (v.get("der") or {}).get("sub")})
+    if not vistas or sin > len(capturas) // 2:
+        return None
+    libres, quedan = [x for x in vistas if x["vale"] > 0], []
+
+    def misma(a, b):
+        return a["de"] == b["de"] or bool(a["sub"] and a["sub"] == b["sub"]) or \
+            abs((a["hora"] - b["hora"]).total_seconds()) < CAPTURA_ESCENA_S
+
+    def ahora(x):
+        return x["vale"] * CAPTURA_ESCENA ** sum(1 for q in quedan if misma(q, x)) * \
+            (1.4 if sum(1 for q in quedan if q["momento"] == x["momento"]) < 2 else 1.0)
+    while libres and len(quedan) < cuantas:
+        x = max(libres, key=ahora)
+        libres.remove(x)
+        quedan.append(x)
+    log("El juez miró las %d capturas de los videos: %d no sirven; se quedan las %d que más valen para la intro."
+        % (len(vistas), sum(1 for x in vistas if x["vale"] <= 0), len(quedan)))
+    return {x["ruta"] for x in quedan}
 
 
 def _huella_rapida(ruta, tam):
@@ -2262,17 +2454,48 @@ def copiar_material(rutas_origen, avance=None, forzar_tipo=None, cancelado=None,
 
 # ------------------------------------------------------------------ plan sin DaVinci
 class _PlantillaFalsa:
+    """(23-dic, mejora 2642) con su música, leída del .drp con que nace el proyecto (pistas_molde): el plan de antes de
+    armar corta al mismo compás que el armado. Sin ella (apagada, o sin el .drp), como siempre: solo sus marcadores."""
     def __init__(self, nombre, d):
-        self.nombre, self.d = nombre, d
+        self.nombre, self.d, self.p = nombre, d, None
+
+    def _pistas(self):
+        if self.p is None:
+            self.p = {}
+            try:
+                import mejoras
+                import pistas_molde
+                if mejoras.activa(2642):
+                    self.p = pistas_molde.pistas(self.nombre) or {}
+            except Exception:
+                pass
+        return self.p
 
     def GetName(self):
         return self.nombre
 
     def GetSetting(self, clave):
-        return self.d.get("fps", 24.0) if clave == "timelineFrameRate" else None
+        return {"timelineFrameRate": self.d.get("fps", 24.0), "timelineResolutionWidth": 1920,
+                "timelineResolutionHeight": 1080}.get(clave)
 
     def GetMarkers(self):
         return {int(f): m for f, m in (self.d.get("marcadores") or {}).items()}
+
+    def GetStartFrame(self):
+        return self._pistas().get("ini", 0)
+
+    def GetEndFrame(self):
+        return self._pistas().get("fin", 0)
+
+    def GetTrackCount(self, tipo):
+        return len(self._pistas().get("audio") or ()) if tipo == "audio" else 0
+
+    def GetTrackName(self, _tipo, i):
+        return self._pistas()["audio"][i - 1][0]
+
+    def GetItemListInTrack(self, _tipo, i):
+        import pistas_molde
+        return [pistas_molde.Clip(c) for c in self._pistas()["audio"][i - 1][1]]
 
 
 class _ResolveFalso:
@@ -2317,6 +2540,58 @@ def boveda_tras_armar(log=print):
         pass
 
 
+def _sin_capturas_de_mas(analisis):
+    """(23-dic, mejora 2706; VISTO en seco con 12 fotos del evento y 5 capturas: 3 de las 8 de la intro de 1, 3, 15 y 30
+    min eran cuadros del video) Con menos de 17 fotos se sacan capturas (_fotos_que_quiero) para que las plantillas cierren
+    con fotos, y ellas las usan solo si faltan (armar_ref._fotos_buenas). Los videos del programa no las distinguen: con
+    fotos del evento para su intro se arman sin ellas, o con las justas para llegar a FOTOS_DE_SOBRA (unas fotos se caen
+    por oscuras, repetidas o con los ojos cerrados: de 9 quedaban 7 y la intro salía con un hueco)."""
+    try:
+        import mejoras
+        items = analisis.get("items") or []
+        fotos = [i for i in items if i.get("tipo") == "foto" and not i.get("descartar")]
+        captura = [i for i in fotos if str(i.get("camara") or "").upper() == "CAPTURA DE VIDEO"
+                   or os.path.basename(str(i.get("ruta") or "")).upper().startswith("CAPTURA ")]
+        fuera = {id(i) for i in captura}
+        suyas = sum(1 for i in fotos if id(i) not in fuera and (i.get("ia") or {}).get("util") is not False)
+        if not captura or suyas < FOTOS_INTRO or not mejoras.activa(2706):
+            return analisis
+        captura.sort(key=lambda i: str(i.get("hora") or ""))
+        n = min(len(captura), max(0, FOTOS_DE_SOBRA - suyas))
+        fuera -= {id(captura[int((k + 0.5) * len(captura) / n)]) for k in range(n)}      # repartidas por el día
+        return dict(analisis, items=[i for i in items if id(i) not in fuera])
+    except Exception:
+        return analisis
+
+
+def _con_fotos_de_ensayo(analisis):
+    """(23-dic, mejora 2707; COMPROBADO en seco con el XV 19-dic) Un evento SIN fotos no tiene nada para la intro hasta
+    que el armado saca sus capturas: en la sala de espera el plan de los videos del programa salía vacío («Faltan fotos o
+    videos») y el juez no miraba ni una toma de ellos, sin decirlo: toda su revisión caía con la persona ya esperando
+    (5,5 min en su armado). Para planear basta con que las haya: con estas, los videos que salen son los mismos que con
+    las capturas de verdad (1 min 30 de 30, su vertical 32 de 32, 3 min 54 de 54, 15 min 71 de 71). Solo para el juez."""
+    try:
+        import glob
+        import mejoras
+        items = analisis.get("items") or []
+        videos = sorted((i for i in items if i.get("tipo") == "video" and not i.get("descartar")),
+                        key=lambda i: str(i.get("hora") or ""))
+        if not videos or not mejoras.activa(2707) or any(
+                i.get("tipo") == "foto" and not i.get("descartar") for i in items):
+            return analisis
+        jpg = sorted(glob.glob(os.path.join(rutas.RECURSOS, "inicio_fotos", "*.jpg")))
+        ensayo, n = [], min(len(jpg), _fotos_que_quiero())
+        for k in range(n):
+            v = videos[int((k + 0.5) * len(videos) / n)]
+            ensayo.append({"tipo": "foto", "ruta": jpg[k], "nombre": "CAPTURA %03d.jpg" % (k + 1), "hora": v.get("hora"),
+                           "momento": v.get("momento"), "camara": "CAPTURA DE VIDEO", "horizontal": True, "brillo": 0.5,
+                           "ancho_visto": 1920, "alto_visto": 1080, "nitidez": 20.0, "descartar": False,
+                           "dhash": "%016x" % ((k + 1) * 0x9E3779B97F4A7C15 % 2 ** 64)})
+        return dict(analisis, items=items + ensayo)
+    except Exception:
+        return analisis
+
+
 def plan_previo(analisis, log=print, solo=None, tipo_evento="xv", evento="", verticales=True,
                 formato="horizontal", **_):
     """El plan de cada version (cuantos planos por zona, camara lenta, estabilizar) SIN conectar con DaVinci: usa los
@@ -2338,11 +2613,11 @@ def plan_previo(analisis, log=print, solo=None, tipo_evento="xv", evento="", ver
             log(t.replace(" | 0 cortes al ritmo", ""))      # el ritmo se mide despues, ya con la musica en DaVinci
 
     ruta = rutas.codigo("build_trailers.py")
-    g = {"__name__": "build_trailers", "resolve": _ResolveFalso(plantillas), "BASE": BASE, "ANALISIS": analisis,
+    g = {"__name__": "build_trailers", "resolve": _ResolveFalso(plantillas), "BASE": BASE,
+         "ANALISIS": _sin_capturas_de_mas(analisis),
          "EVENTO": evento or None, "SOLO": solo or None, "REHACER": True, "DRY_RUN": True, "SIN_RESOLVE": True,
          "TIPO_EVENTO": tipo_evento, "VERTICALES": bool(verticales), "FORMATO": formato, "print": decir}
-    with open(ruta, encoding="utf-8") as f:
-        exec(compile(f.read(), ruta, "exec"), g)
+    exec(rutas.compilado(ruta), g)                # (mejora 2544) compilado una vez, no en cada plan
     if repiten:
         claves = sorted(repiten, key=lambda v: int(re.sub(r"\D", "", v) or 0))
         vs = [re.sub(r"(\d+)", r"\1 ", v) for v in claves]              # «15min» -> «15 min»
@@ -3189,6 +3464,142 @@ def _conectar_resolve(log, quedarse=False):
     return r
 
 
+MUDADA_NIVELES = 3        # (2630) carpetas hacia adentro que se miran en cada disco
+MUDADA_S = 15.0           # lo más que se busca
+MUDADA_PARTE = 0.6        # parte de los archivos conocidos que tiene que haber en una carpeta para que sea la mudada
+_MUDADAS = set()          # las carpetas ya buscadas en este proceso (la ventana mira el material a cada rato)
+
+
+def _archivos_sabidos(raices):
+    """(mejora 2630) {carpeta: {nombre en minúsculas: tamaño}} de lo que el último análisis tenía en esas carpetas o
+    dentro de ellas (la clave de cada archivo analizado es «nombre|tamaño»)."""
+    out = {}
+    try:
+        with open(os.path.join(rutas.ANALISIS, "material.json"), encoding="utf-8") as f:
+            cache = json.load(f).get("cache") or {}
+    except Exception:
+        return out
+    raices = [os.path.normcase(os.path.abspath(r)).rstrip(os.sep) + os.sep for r in raices]
+    for k, v in cache.items():
+        partes, ruta = str(k).split("|"), (v or {}).get("ruta")
+        if len(partes) < 2 or not ruta or not partes[1].isdigit():
+            continue
+        d = os.path.dirname(os.path.abspath(ruta))
+        if any((os.path.normcase(d) + os.sep).startswith(r) for r in raices):
+            out.setdefault(d, {})[partes[0].lower()] = int(partes[1])
+    return out
+
+
+def _raices_de_busqueda():
+    """(mejora 2630) Dónde pudo dejar la persona una carpeta: [(0 en la PC | 1 en la red, carpeta)]. Del disco del
+    sistema, solo sus carpetas de siempre."""
+    casa = os.path.expanduser("~")
+    out = [(0, rutas._escritorio())] + [(0, os.path.join(casa, x)) for x in (
+        "Downloads", "Videos", "Movies", "Documents", "Pictures")]
+    if rutas.ES_WIN:
+        import ctypes
+        import string
+        sistema = os.path.splitdrive(os.environ.get("SystemRoot") or "C:\\")[0].upper()
+        for u in (x + ":" for x in string.ascii_uppercase):
+            if u != sistema and os.path.isdir(u + "\\"):
+                out.append((1 if ctypes.windll.kernel32.GetDriveTypeW(u + "\\") == 4 else 0, u + "\\"))
+    elif os.path.isdir("/Volumes"):
+        out += [(0, os.path.join("/Volumes", v)) for v in os.listdir("/Volumes")]
+    return [(x, r) for x, r in out if r and os.path.isdir(r)]
+
+
+def _por_sus_archivos(sabidos, plazo=MUDADA_S):
+    """(mejora 2630; VISTO el 22-dic: la persona pasó los videos del XV 19-dic a otro disco y a una carpeta con OTRO
+    nombre, y el programa preguntaba si se había desconectado la memoria USB) {carpeta que ya no está: la de hoy} por
+    el nombre Y el tamaño de sus archivos (sabidos: _archivos_sabidos). Solo lista carpetas: MUDADA_NIVELES hacia
+    adentro, lo de más afuera primero, los discos de la PC antes que los de red y `plazo` segundos como mucho."""
+    import collections
+    mejor, fin = {}, time.time() + plazo
+    todos = {n for s in sabidos.values() for n in s}
+    hay = lambda v, parte: mejor.get(v, (0,))[0] >= max(1, math.ceil(parte * len(sabidos[v])))
+    raices = _raices_de_busqueda() if todos else []
+    for red in (0, 1):
+        if all(hay(v, MUDADA_PARTE) for v in sabidos):
+            break
+        cola, vistas = collections.deque((0, r) for x, r in raices if x == red), set()
+        while cola and time.time() < fin and not all(hay(v, 0.9) for v in sabidos):
+            nivel, d = cola.popleft()
+            if os.path.normcase(d) in vistas:
+                continue
+            vistas.add(os.path.normcase(d))
+            aqui = {}
+            try:
+                with os.scandir(d) as entradas:
+                    for e in entradas:
+                        n = e.name.lower()
+                        if n in todos:
+                            aqui[n] = e.stat().st_size
+                        elif nivel < MUDADA_NIVELES and not n.startswith((".", "$")) and n not in (
+                                "system volume information", "windows", "node_modules", "appdata") and e.is_dir(
+                                follow_symlinks=False):
+                            cola.append((nivel + 1, e.path))
+            except OSError:
+                continue
+            for v, s in sabidos.items() if aqui else ():
+                n = sum(1 for k, tam in s.items() if aqui.get(k) == tam)
+                if n > mejor.get(v, (0,))[0] and os.path.normcase(d) != os.path.normcase(v):
+                    mejor[v] = (n, d)
+    return {v: mejor[v][1] for v in sabidos if v in mejor and hay(v, MUDADA_PARTE)}
+
+
+def seguir_mudadas(log=print):
+    """(mejora 2630) Una carpeta soltada que ya no está, o que se quedó sin sus archivos, se busca por ellos y el evento
+    sigue desde su sitio nuevo: lo analizado vale igual (su clave es nombre y tamaño). Una vez por carpeta en cada
+    apertura. Con el DISCO desconectado no se busca: eso lo sigue diciendo el armado. No mueve ni toca nada. Devuelve
+    {carpeta de antes: carpeta de hoy}."""
+    import mejoras
+    if not mejoras.activa(2630):
+        return {}
+
+    def con_material(c):
+        for _d, dirs, fs in os.walk(c):
+            dirs[:] = [x for x in dirs if not x.startswith((".", "$"))]
+            if any(tipo_de_archivo(os.path.join(_d, f)) for f in fs if not f.startswith((".", "~"))):
+                return True
+        return False
+    faltan = []
+    for c in leer_estado().get("carpetas") or []:
+        if not isinstance(c, str) or os.path.normcase(c) in _MUDADAS or con_material(c):
+            continue
+        a = os.path.abspath(c)
+        disco = "/".join(a.split("/")[:3]) if a.startswith("/Volumes/") else os.path.splitdrive(a)[0] + os.sep
+        if os.path.isdir(disco):
+            faltan.append(c)
+    if not faltan:
+        return {}
+    _MUDADAS.update(os.path.normcase(c) for c in faltan)
+    t0 = time.time()
+    movidas = _por_sus_archivos(_archivos_sabidos(faltan))
+    if not movidas:
+        return {}
+    hechas = {}
+    with _CANDADO_ESTADO:
+        est, nuevas = leer_estado(), []
+        for c in est.get("carpetas") or []:
+            sitios, base = [], os.path.abspath(c).rstrip("\\/") if isinstance(c, str) else ""
+            for vieja, hoy in movidas.items() if c in faltan else ():
+                if not (os.path.normcase(vieja) + os.sep).startswith(os.path.normcase(base) + os.sep):
+                    continue
+                cola = vieja[len(base):]             # «\\Videos» si se soltó la carpeta de arriba
+                arriba = hoy[:len(hoy) - len(cola)] if cola and os.path.normcase(hoy).endswith(os.path.normcase(cola)) else ""
+                sitios.append(arriba if len(arriba) > 3 else hoy)
+            sitios = [x for i, x in enumerate(sitios) if x not in sitios[:i]]
+            if sitios:
+                hechas[c] = sitios[0]
+                log("La carpeta del evento se movió: %s -> %s (encontrada por sus archivos en %.1f s)." % (
+                    c, " y ".join(sitios), time.time() - t0))
+            nuevas += [x for x in sitios or [c] if x not in nuevas]
+        if hechas:
+            est["carpetas"], est["_carpetas_t"] = nuevas, time.time()
+            guardar_estado(est)
+    return hechas
+
+
 def carpetas_movidas(perdidas):
     """{carpeta que ya no esta: donde esta hoy}. (19-nov, XV 8-nov) La persona mueve el evento terminado
     (D:\\XV 8 NOV -> D:\\TERMIANDO\\XV 8 NOV) y su proyecto de DaVinci queda todo en rojo: se busca la misma ruta uno o
@@ -3238,6 +3649,10 @@ def carpetas_movidas(perdidas):
             if b:
                 out[d] = os.path.join(b, resto)
                 break
+    # (2630) movida Y con otro nombre: por sus archivos, si son los del último análisis
+    import mejoras
+    if len(out) < len(perdidas) and mejoras.activa(2630):
+        out.update(_por_sus_archivos(_archivos_sabidos([d for d in perdidas if d not in out])))
     return out
 
 
@@ -3276,18 +3691,34 @@ def reenlazar(project, log=print):
     # evento (plantillas, musica, efectos).
     evento = str(leer_estado().get("evento") or "").strip().upper()
     de_eventos = ("VIDEO", "FOTOS", "DRON", "EVENTOS", "SECUENCIAS")
+    # (22-dic, mejora 2632; VISTO con el XV 19-dic, que la persona pasó a otro disco) el proyecto de UN video no lleva la
+    # carpeta del evento (editable._carpetas_del_pool la salta): su «02 IGLESIA» parecía otro evento, no se buscaba nada
+    # y el video terminado se abría todo en rojo. Si es de otro evento que el de ahora, sus tomas se buscan solo por su
+    # carpeta movida, nunca por el nombre en el material de ahora
+    raiz, suyo, por_carpeta_solo = mp.GetRootFolder(), True, set()
+    es_top = lambda n: re.sub(r"^\d+\s+", "", n or "").upper() in de_eventos
+    segundos = [s.GetName() or "" for f in raiz.GetSubFolderList() or [] if es_top(f.GetName())
+                for s in f.GetSubFolderList() or []]
+    de_un_video = bool(evento and segundos) and all(re.match(r"\d\d ", x) for x in segundos)
+    if de_un_video:
+        import mejoras
+        de_un_video = mejoras.activa(2632)
+        suyo = any((project.GetTimelineByIndex(i).GetName() or "").upper().startswith(evento + " - ")
+                   for i in range(1, int(project.GetTimelineCount() or 0) + 1))
 
     def recorrer(f, camino=()):
-        ajeno = len(camino) >= 2 and re.sub(r"^\d+\s+", "", camino[0]).upper() in de_eventos \
-            and bool(evento) and camino[1].strip().upper() != evento
+        de_evento = len(camino) >= 2 and es_top(camino[0]) and bool(evento)
+        ajeno = de_evento and not de_un_video and camino[1].strip().upper() != evento
         if not ajeno:
             for c in f.GetClipList() or []:
                 r = c.GetClipProperty("File Path") or ""
                 if r and not os.path.exists(r):
                     perdidos.append((c, re.split(r"[\\/]", r)[-1]))
+                    if de_evento and not suyo:
+                        por_carpeta_solo.add(id(c))
         for s in f.GetSubFolderList() or []:
             recorrer(s, camino + (s.GetName() or "",))
-    recorrer(mp.GetRootFolder())
+    recorrer(raiz)
     if not perdidos:
         return 0
     n, total, t0 = 0, len(perdidos), time.time()
@@ -3330,7 +3761,7 @@ def reenlazar(project, log=print):
                 hay.setdefault(x.lower(), d)
     por_carpeta = {}
     for c, nombre in perdidos:
-        if nombre.lower() in hay:
+        if nombre.lower() in hay and id(c) not in por_carpeta_solo:
             por_carpeta.setdefault(hay[nombre.lower()], []).append((c, nombre))
     for d, grupo in por_carpeta.items():
         n += _reenlazar_lote(mp, grupo, d)
@@ -3414,6 +3845,38 @@ def davinci_sin_ventana_abierto():
     try:
         import vigia_davinci
         return rutas.davinci_sin_ventana_marcado() and vigia_davinci.abierto()
+    except Exception:
+        return False
+
+
+_DIRECTO = set()                                 # (mejora 2635) los DaVinci (su PID) que ya renderizan ellos mismos
+
+
+def render_directo(r, log=None):
+    """(22-dic, mejora 2635) DaVinci 21 renderiza en OTRO proceso (`Resolve.exe -bgr`) para que se pueda seguir editando:
+    tarda 10-30 s en arrancar, vuelve a cargar el proyecto (3 GB de RAM y más de 1 GB de tarjeta) y avanza más lento. Con
+    el DaVinci ESCONDIDO del armado nadie edita: se le pide que renderice él mismo, solo en esa sesión (al terminar se
+    cierra y se abre a la vista, con lo suyo de siempre). MEDIDO en los tres videos del XV 19-dic: 22 + 11 + 54 s directo
+    contra 53 + 17 + 84 s del armado de ese día en segundo plano; tarjeta libre como mínimo 0,9 -> 2,4 GB. True si
+    renderiza directo. Así el porcentaje solo cambia cada ~10 s (la API contesta siempre y «Cancelar» lo para en 0,7 s) y
+    su ventana se queda callada a ratos, hasta 6 s: el vigía le tiene paciencia (vigia_davinci.paciencia)."""
+    try:
+        import mejoras
+        if not mejoras.activa(2635) or not davinci_sin_ventana_abierto():
+            return False                         # a la vista: la persona puede querer seguir editando mientras tanto
+        import vigia_davinci
+        pids = set(vigia_davinci._pids() or [])
+        if pids & _DIRECTO:
+            return True
+        quitar = getattr(r, "DisableBackgroundTasksForCurrentResolveSession", None)      # existe desde DaVinci 21
+        if not callable(quitar):
+            return False
+        quitar()
+        _DIRECTO.clear()
+        _DIRECTO.update(pids)
+        if log:
+            log("DaVinci renderiza él mismo (escondido no hace falta su segundo proceso): empieza al momento.")
+        return True
     except Exception:
         return False
 
@@ -4214,7 +4677,11 @@ def estimar_partes(n_videos, gb, versiones=None, verticales=None, render=True, n
         p["master"] = n * 10 + dur * 0.05 + n * 45 + n_videos * 1.5 + gb * 8.0 * parte_nueva
         p["revisar"] = 5.0 + n * 10.0
     if aprendido:                                # lo que de verdad tardaron los ultimos trabajos en esta computadora
-        f = factores_tiempo()
+        f = factores_tiempo(parecido=p)
+        if "ia" not in f and _perfil() == "normal" and _mejora_de(2820):
+            # (23-dic, mejora 2820) sin trabajos anteriores: la cuenta es de noviembre, antes de que la IA grande mirara cada
+            # toma de principio a fin, la cámara lenta y el juez (MEDIDO: 4 y 10 veces más en la boda y el XV de diciembre)
+            f["ia"] = 4.0
         p = {k: v * f.get(k, 1.0) for k, v in p.items()}
     return p
 
@@ -4415,7 +4882,20 @@ def _mejora_parecidos():
         return True
 
 
-def factores_tiempo(lista=None, cerca=None):
+PARECIDO = (2.5, 0.85)         # (mejora 2852) cuánto pesa menos un trabajo de otro tamaño, y cada uno más viejo
+
+
+def _factor_parecido(pares, c):
+    """(23-dic, mejora 2852; MEDIDO con los 35 trabajos de tiempos_historial, cada uno calculado con los de antes: «armar»
+    fallaba por 1,95 veces y ahora por 1,6; «analizar», de 2,2 a 1,8; el render, igual) el factor de un paso que se estima en c
+    segundos: todos cuentan, más los de su tamaño y los más nuevos. La boda del 23-dic, armar: 10:20; la mediana decía 4 min
+    (todo tráileres cortos) y esto, 11. pares = [(real/estimado, estimado)], del más viejo al más nuevo."""
+    w = [math.exp(-PARECIDO[0] * abs(math.log(e / float(c)))) * PARECIDO[1] ** (len(pares) - 1 - i)
+         for i, (_x, e) in enumerate(pares)]
+    return math.exp(sum(k * math.log(max(0.2, min(12.0, x))) for k, (x, _e) in zip(w, pares)) / sum(w))
+
+
+def factores_tiempo(lista=None, cerca=None, parecido=None):
     """{paso: factor}: la mediana de real/estimado de cada paso en los ultimos trabajos (solo donde el paso corrio de
     verdad: estimado >= 20 s y real >= 10 s), dentro de FACTOR_TIEMPO. Sin trabajos anteriores: {}.
     cerca = {paso: estimado de ESTE trabajo} (mejora 2103, la usa _etapas_lentas): el factor de cada paso sale de los
@@ -4436,7 +4916,17 @@ def factores_tiempo(lista=None, cerca=None):
             if e and r and e >= 20 and r >= 10:
                 por.setdefault(k, []).append((r / float(e), float(e)))
     out = {}
+    if parecido:                                 # (mejora 2852) {paso: estimado de ESTE trabajo}, al calcular lo que tardará
+        try:
+            import mejoras
+            if not mejoras.activa(2852):
+                parecido = None
+        except Exception:
+            parecido = None
     for k, pares in por.items():
+        if parecido and (parecido.get(k) or 0.0) >= 20:
+            out[k] = max(FACTOR_TIEMPO[0], min(FACTOR_TIEMPO[1], _factor_parecido(pares, parecido[k])))
+            continue
         c = (cerca or {}).get(k)
         if c:
             mios = [p for p in pares if FACTOR_PARECIDOS[0] <= p[1] / float(c) <= FACTOR_PARECIDOS[1]]
@@ -4446,6 +4936,40 @@ def factores_tiempo(lista=None, cerca=None):
         m = xs[len(xs) // 2] if len(xs) % 2 else (xs[len(xs) // 2 - 1] + xs[len(xs) // 2]) / 2.0
         out[k] = max(FACTOR_TIEMPO[0], min(FACTOR_TIEMPO[1], m))
     return out
+
+
+def tramos_analisis(partes, lista=None):
+    """(23-dic, mejora 2820) Lo estimado de la IA y el oído, por tramos: {"ia": lo que mira, "oido": lo que se dice (Whisper),
+    "juez": las tomas elegidas}. Sale de lo que tardó cada uno en los trabajos de antes (real: ia_mira, ia_voces, ia_juez,
+    que guarda progreso.Progreso.tiempos); sin ninguno, de la boda del 23-dic (de 100 min: 27, 5 y 68)."""
+    ia = float((partes or {}).get("ia") or 0.0)
+    nuevo = ia >= 60.0                           # hay material que mirar; si no, solo se repasa y el juez mira lo que falte
+    suyos = [r for t in (leer_tiempos() if lista is None else lista)
+             for r, e in [(t.get("real") or {}, float((t.get("estimado") or {}).get("ia") or 0.0))]
+             if r.get("ia_mira") or r.get("ia_juez") if (e >= 60.0) == nuevo]
+
+    def medio(v):
+        v = sorted(v)
+        return v[len(v) // 2] if v else None
+    if nuevo:
+        def parte(k, sin):
+            return medio([(r.get(k) or 0.0) / max(1.0, sum(r.get(x) or 0.0 for x in ("ia_mira", "ia_voces", "ia_juez")))
+                          for r in suyos]) if suyos else sin
+        p = {"ia": parte("ia_mira", 0.40), "oido": parte("ia_voces", 0.06), "juez": parte("ia_juez", 0.54)}
+        if not (_juez_de_cuadros() and _mejora_de(2558)):      # sin el juez antes de armar, nada de eso
+            p["juez"] = 0.0
+        total = sum(p.values()) or 1.0
+        return {k: ia * v / total for k, v in p.items()}
+    return {k: medio([r.get(j) or 0.0 for r in suyos]) if suyos else sin
+            for k, j, sin in (("ia", "ia_mira", 15.0), ("oido", "ia_voces", 5.0), ("juez", "ia_juez", 30.0))}
+
+
+def _mejora_de(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
 
 
 def texto_tiempo(segundos):
@@ -4682,6 +5206,7 @@ def preanalizar(log=print):
     try:
         calentar_ia()
         esperar_copias(log)
+        seguir_mudadas(log)                      # (2630)
         traer_de_usb(log)
         # (4-dic) sin los metadatos dentro de los archivos: el armado renombra y los escribe una vez con lo definitivo
         # (MEDIDO en la boda: aquí se escribían 469 archivos que el armado reescribía; si «Empezar» llegaba antes, esperaba)
@@ -4727,6 +5252,7 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
             calentar_ia()                     # (1.8.2) el modelo se carga mientras se mide
         esperar_copias(log)
         if not seco:
+            seguir_mudadas(log)               # (2630) una carpeta que la persona movió, antes de buscar el material
             traer_de_usb(log)
         # (4-dic, la persona: «optimiza todos los pasos para que no pierdan el tiempo»; MEDIDO en la boda de hoy con
         # todo ya analizado: el análisis pasó 3 veces —antes de renombrar, después y con las capturas— y en CADA una
@@ -4773,10 +5299,11 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
                 fotos = sum(1 for i in analisis["items"] if i["tipo"] == "foto" and not i.get("descartar"))
                 # (8-dic) solo plantillas verticales: ninguna lleva fotos (armar_ref.solo_vertical), las capturas
                 # sobran (eran ~35 s por armado: sacarlas y que la IA las mire)
-                if fotos < FOTOS_INTRO and not (solo_analisis and _sin_fotos_en_lo_pedido()):
+                quiero = _fotos_que_quiero()
+                if fotos < quiero and not (solo_analisis and _sin_fotos_en_lo_pedido()):
                     if otra:                  # las capturas se sacan de los videos con su nombre nuevo
                         analisis = am.analizar(BASE, log=log)
-                    if capturas_intro(analisis, FOTOS_INTRO - fotos, log):
+                    if capturas_intro(analisis, quiero - fotos, log):
                         otra = True           # solo se miden las capturas nuevas (en la pasada de abajo)
         except BaseException:
             if florence is not None:                       # (cortado o sin material: la sala de espera vuelve a traducir)
@@ -4830,6 +5357,9 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
                     log("Midiendo en segundo plano el ruido de %d videos (para la reducción de ruido)." % n_r)
             except Exception as ex:
                 log("Aviso: no se pudo adelantar la medida del ruido (%s)" % ex)
+        _tanda_musica(_nombre_evento(evento, None, analisis, tipo_evento), tipo_evento)
+        if not seco:
+            _juez_de_corrido(log)             # (mejora 2558) lo que el juez tenga que mirar, antes de conectar con DaVinci
         previo = None
         try:                                  # el plan se ve ya, antes de abrir DaVinci (y aunque DaVinci falle)
             log("== Plan previo ==")
@@ -4879,14 +5409,13 @@ def armar(log, evento="", solo=None, seco=False, nombre_xv="", fecha_lugar="", f
                 log("Aviso: no se pudieron rescatar tomas movidas (%s)" % ex)
         log("== %s ==" % ("Plan (prueba en seco)" if seco else "Armando timelines"))
         ruta = rutas.codigo("build_trailers.py")
-        g = {"__name__": "build_trailers", "resolve": resolve, "BASE": BASE, "ANALISIS": analisis,
+        g = {"__name__": "build_trailers", "resolve": resolve, "BASE": BASE, "ANALISIS": _sin_capturas_de_mas(analisis),
              "EVENTO": evento or None, "SOLO": solo or None, "REHACER": True, "DRY_RUN": seco,
              "NOMBRE_XV": nombre_xv, "FECHA_LUGAR": fecha_lugar, "FRASE": frase, "TIPO_EVENTO": tipo_evento,
              "RUIDO": ruido, "IGUALAR": bool(igualar), "VOZ": voz if isinstance(voz, dict) else None,
              "VERTICALES": bool(verticales), "FORMATO": "vertical" if vertical else "horizontal",
              "print": lambda *a, **k: log(" ".join(str(x) for x in a))}
-        with open(ruta, encoding="utf-8") as f:
-            exec(compile(f.read(), ruta, "exec"), g)
+        exec(rutas.compilado(ruta), g)            # (mejora 2544) compilado una vez, no en cada plan
         rep = g.get("result") or {}
         rep["material"] = resumen
         rep["seco"] = seco
@@ -5195,9 +5724,15 @@ def titulo_plantilla(nombre):
     """Cómo se llama una plantilla en la ventana y en los avisos (automaticas.titulo: «Horizontal 1»…)."""
     try:
         import automaticas
-        return automaticas.titulo(nombre)
+        t = automaticas.titulo(nombre)
     except Exception:
-        return str(nombre or "").title()
+        t = str(nombre or "").title()
+    # (23-dic, mejora 2854) «Automático 1», con su tilde, en la tarjeta, la barra, el plan y el juez (ya la llevaba en su página);
+    # aquí y no en automaticas.titulo, que da nombre al archivo del video
+    if t.startswith("Automatico"):
+        import mejoras
+        t = t.replace("Automatico", "Automático", 1) if mejoras.activa(2854) else t
+    return t
 
 
 def etiqueta_plantilla(nombre):
@@ -5388,7 +5923,8 @@ def plan_ventana(log=print, avance=None):
 _PLAN_A_LA_VEZ = {"hilo": None, "t0": 0.0}
 
 
-def _plan_a_la_vez(log):
+def _plan_a_la_vez(log, el_juez=False):
+    """el_juez: queda por armar algo que pasa antes por _juez_de_corrido (no solo lo que faltaba de un armado cortado)."""
     try:
         import mejoras
         import trabajo_aparte
@@ -5403,6 +5939,14 @@ def _plan_a_la_vez(log):
 
     if not os.environ.get("TRAILER_PLAN_FICHA"):   # (9-dic, mejora 103) la ficha de ESTE armado: el plan previo que
         os.environ["TRAILER_PLAN_FICHA"] = "%d-%d" % (os.getpid(), int(time.time()))   # hace el ayudante vale aquí
+    # (23-dic, mejora 2702; MEDIDO en el armado real del XV 19-dic: el plan de la Horizontal 1 corrió aquí, 24 s, otra vez
+    # al llegar el juez, 36 s, y otra en su primera vuelta) si el juez va a mirar las tomas antes de armar, el plan lo hace
+    # él, una vez y ya con el análisis completo; aquí, solo cuando no va a correr
+    try:
+        if el_juez and mejoras.activa(2702) and _juez_al_empezar():
+            return
+    except Exception:
+        pass
 
     def hacer():
         try:
@@ -5428,7 +5972,7 @@ def _esperar_plan(log):
             time.time() - t, time.time() - _PLAN_A_LA_VEZ["t0"]))
 
 
-def plan_adelantado(log=print, avance=None):
+def plan_adelantado(log=print, avance=None, juez=False, a_la_vista=False):
     """(8-dic, la persona: «planifica los espacios para que el armado solo se ponga y listo, por eso es una plantilla
     solo de poner y renderizar» y «igual aplica el plan para las verticales, así es más fácil de armar») EL PLAN HECHO
     ANTES: con el material ya analizado y esperando «Empezar», el plan de CADA plantilla marcada (verticales y
@@ -5436,7 +5980,9 @@ def plan_adelantado(log=print, avance=None):
     lenta y el encuadre. Todo lo que eso mide queda guardado (MEDIDO en la boda del 27-nov: el temblor, 3-7 s por
     vertical y 30 s por horizontal la primera vez, 0 s la segunda), así que el armado lo encuentra hecho y solo pone.
     Las LARGAS del programa (Horizontal 3 y 4) se planean en 0,8 s al armar: no hace falta. No analiza nada (lee lo
-    analizado), no renombra ni saca capturas (eso es del armado). Devuelve {plantilla: {planos, tomas, s}} o None."""
+    analizado), no renombra ni saca capturas (eso es del armado). Devuelve {plantilla: {planos, tomas, s}} o None.
+    juez: (22-dic, mejora 2547) en la sala de espera, además, el juez mira las tomas elegidas (_juez_adelantado).
+    a_la_vista: (mejora 2621) la página del armado está delante: cada cuadro que mira el juez se le dice también."""
     import copy
     try:
         with open(am._cache_ruta(), encoding="utf-8") as f:
@@ -5446,11 +5992,13 @@ def plan_adelantado(log=print, avance=None):
     if not j.get("items"):
         return None
     import armar_ref
+    import mejoras
     import plantilla_ref
     analisis = {"items": j.get("items") or [], "fecha": j.get("fecha")}
     est_ = leer_estado()
     tipo = est_.get("tipo_evento", "xv")
     nombres, infos, _fuera = _plantillas_a_armar(est_, tres_como_referencia())
+    _tanda_musica(_nombre_evento(est_.get("evento_manual") or "", None, con_fecha(analisis), tipo), tipo)
     try:
         armar_ref.reiniciar_variedad()           # como el armado: cada plantilla con tomas distintas a las otras
     except Exception:
@@ -5459,6 +6007,60 @@ def plan_adelantado(log=print, avance=None):
     def callado(*_a, **_k):
         return None
     out = {}
+
+    def planear(info):
+        """El plan de una plantilla como lo hace el armado, con lo que mide: (info con sus cortes, tomas elegidas)."""
+        info = copy.deepcopy(info)
+        if mejoras.activa(2642):
+            # (23-dic; VISTO en el armado real del XV 19-dic, con Música cristiana: aquí se planeaba con la canción de la
+            # plantilla —43 planos— y el armado, con la que de verdad suena —47, otros cortes—: 14 de sus 38 planos
+            # llegaron a la línea sin que el juez los hubiera mirado) lo mismo, tal cual, que hace armar_ref.armar
+            info, _falta, elegidas, _final, _g = armar_ref.musica_y_tomas(info, analisis, tipo,
+                                                                          float(info.get("fps") or 30.0), callado)
+        else:
+            try:
+                falta = armar_ref._musica_que_falta(info, tipo, callado)
+                if falta and not falta.get("completa"):
+                    info = armar_ref._cortes_al_golpe(info, falta, float(info.get("fps") or 30.0), callado)
+            except Exception:
+                pass
+            elegidas, _final = armar_ref.elegir_tomas(analisis, info, tipo, callado)
+        _est, medidas = armar_ref._medir_temblor(elegidas, info, callado)
+        lentos = armar_ref._elegir_lentos(elegidas, info, medidas)
+        try:
+            armar_ref._medir_vertical(elegidas, info, lentos, analisis, tipo, callado)
+        except Exception:
+            pass
+        return info, elegidas
+
+    def contar(n, info, elegidas, t0, como):
+        """Lo que salió del plan de una plantilla: para quien lo pidió y, la primera vez, al registro."""
+        nueva = n not in out
+        out[n] = {"planos": len(info.get("planos") or []),
+                  "tomas": len({(e[0] or {}).get("ruta") for e in elegidas}), "s": round(time.time() - t0, 1)}
+        if nueva:
+            log("Plan adelantado de «%s»: %d planos con %d tomas, %s en %.0f s (el armado ya solo pone)." % (
+                titulo_plantilla(n), out[n]["planos"], out[n]["tomas"], como, out[n]["s"]))
+
+    def planear_con_el_juez(info):
+        t0 = time.time()
+        r = planear(info)
+        if del_juez:
+            contar(info.get("nombre"), r[0], r[1], t0, "vistas por el juez")
+        return r
+    # (23-dic, mejora 2702) con la persona esperando el armado, el plan se hace solo en la vuelta del juez, que es el que
+    # vale; en la sala de espera, donde nadie espera, antes también: si pulsa «Empezar» a media revisión, ya está medido
+    del_juez = bool(juez and a_la_vista and mejoras.activa(2702) and _juez_de_cuadros())
+
+    if juez:                                     # (22-dic, mejora 2576) las voces, antes que el plan y el juez: al armar
+        try:                                     # ya no se esperan ni cambian el plan que el juez miró
+            import escenas_ia
+            escenas_ia.escuchar_antes(analisis["items"], log, avance, a_la_vista)
+        except rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("Las voces no se pudieron escuchar antes de armar (%s): se escuchan al armar." % ex)
+    listas = []
     for k, n in enumerate(nombres):
         info = infos.get(n)
         try:
@@ -5466,35 +6068,33 @@ def plan_adelantado(log=print, avance=None):
                 continue                         # sin preparar todavía: el armado la prepara y la planea
         except Exception:
             continue
+        listas.append(n)
+        if del_juez:
+            continue
         if avance:
             avance(int(100 * k / max(1, len(nombres))), "Plan de %s" % titulo_plantilla(n))
         t0 = time.time()
-        info = copy.deepcopy(info)
         try:
-            falta = armar_ref._musica_que_falta(info, tipo, callado)
-            if falta and not falta.get("completa"):
-                info = armar_ref._cortes_al_golpe(info, falta, float(info.get("fps") or 30.0), callado)
-        except Exception:
-            pass
-        try:
-            elegidas, _final = armar_ref.elegir_tomas(analisis, info, tipo, callado)
-            _est, medidas = armar_ref._medir_temblor(elegidas, info, callado)
-            lentos = armar_ref._elegir_lentos(elegidas, info, medidas)
-            try:
-                armar_ref._medir_vertical(elegidas, info, lentos, analisis, tipo, callado)
-            except Exception:
-                pass
+            info, elegidas = planear(info)
         except rutas.Detenido:
             raise
         except Exception as ex:
             log("Plan adelantado de «%s»: no se pudo (%s); lo hace el armado." % (titulo_plantilla(n), ex))
             continue
-        out[n] = {"planos": len(info.get("planos") or []),
-                  "tomas": len({(e[0] or {}).get("ruta") for e in elegidas}), "s": round(time.time() - t0, 1)}
-        log("Plan adelantado de «%s»: %d planos con %d tomas, medido en %.0f s (el armado ya solo pone)." % (
-            titulo_plantilla(n), out[n]["planos"], out[n]["tomas"], out[n]["s"]))
+        contar(n, info, elegidas, t0, "medido")
+    if juez:
+        try:
+            hechos = _juez_adelantado(analisis, est_, tipo, [(n, infos[n]) for n in listas], planear_con_el_juez, log,
+                                      avance, a_la_vista)
+            if hechos is not None:
+                out["juez"] = hechos
+        except rutas.Detenido:
+            raise
+        except Exception as ex:
+            log("El juez no pudo adelantar su revisión (%s): la hace el armado." % ex)
     try:
-        estructuras_del_resto(analisis, tipo, set(nombres), log)
+        estructuras_del_resto(analisis, tipo, set(nombres), log,
+                              ESTRUCTURAS_ARMANDO_S if a_la_vista and mejoras.activa(2702) else ESTRUCTURAS_TOPE_S)
     except rutas.Detenido:
         raise
     except Exception:
@@ -5502,10 +6102,254 @@ def plan_adelantado(log=print, avance=None):
     return out or None
 
 
+JUEZ_VUELTAS = 4               # (2547) las veces que el juez repite el plan en la espera, como mucho
+JUEZ_VUELTAS_MAX = 12          # (2707) …y hasta estas mientras el plan siga eligiendo tomas que no ha mirado
+JUEZ_MIRADAS = 5               # (2813) las veces que solo mira lo elegido y el plan se rehace, antes de buscar recambios…
+JUEZ_MIRADAS_MIN = (25, 12)    # …o hasta que el plan nuevo pide menos cuadros que estos (un video del programa, las plantillas)
+JUEZ_ENTERAS = 3               # (2813) después, las vueltas enteras (con recambios), como mucho: MEDIDO en la boda 62, con 5 se
+#                                miraban 171 cuadros más contando el armado y quedaban los mismos planos malos
+JUEZ_BASTA = 40                # (2813) y una que pide menos que esto es la última: lo que falte lo mira el armado
+JUEZ_DE_MAS_S = 150.0          # (2707) con la persona esperando el armado, lo más que dura lo que pase de JUEZ_VUELTAS
+
+
+def _juez_de_cuadros():
+    """¿Está encendido el juez que mira el plan antes de armar (_juez_adelantado)?"""
+    import mejoras
+    return mejoras.activa(2547) and mejoras.activa(2525) and os.environ.get("TRAILER_JUEZ_CUADROS") != "0"
+
+
+JUEZ_AVIVA_S = 40.0            # (2814) cada cuánto se le dice a la IA grande que no salga de la tarjeta durante la revisión
+
+
+def _aviva_la_grande(seguir):
+    """(23-dic, mejora 2814) Mientras dura la revisión, cada JUEZ_AVIVA_S una pregunta vacía al servidor de la IA grande: cuenta
+    como uso y no gasta tarjeta. Solo si ya está puesta (no la enciende). seguir: threading.Event que la acaba."""
+    import vision_ia
+    while not seguir.wait(JUEZ_AVIVA_S):
+        try:
+            if vision_ia._ya_cargada():
+                vision_ia._pedir_uno("/api/generate", {"model": vision_ia.MODELO_GEMMA, "prompt": ""}, timeout=10.0,
+                                     base=vision_ia.url_gemma())
+        except Exception:
+            pass
+
+
+def _del_programa(version, vertical):
+    """«30min» -> «30 min» (y «1 min vertical»): el video del programa como lo dice la página."""
+    n = re.sub(r"^(\d+)min$", r"\1 min", str(version)).replace("pelicula", "Película")
+    return n + (" vertical" if vertical else "")
+
+
+def _juez_adelantado(analisis, est_, tipo, plantillas, planear, log=print, avance=None, a_la_vista=False):
+    """(22-dic, mejora 2547; la persona: «sigue mejorando… su rendimiento de análisis y juez». MEDIDO en el XV 13-dic: con
+    un evento nuevo el juez de cuadros mira 250-400 cuadros por video, 4-6 min de cada armado) EL JUEZ EN LA SALA DE
+    ESPERA: con el plan ya hecho, repite el plan de lo que se va a armar —los videos del programa pedidos y cada
+    plantilla— con los motores del juez encendidos (TRAILER_JUEZ_CUADROS=1), que si no encuentra nada nuevo que mirar ni
+    se encienden. Todo queda en su memoria (juez_cuadros.json) y el armado lo encuentra mirado. En su proceso aparte
+    (trabajo_aparte, plan_adelantado); si la persona empieza, para y lo mirado queda guardado. Devuelve los cuadros
+    nuevos que miró, o None si está apagado."""
+    if not _juez_de_cuadros():
+        return None
+    import armar_ref
+    import juez_plan
+    import mejoras
+    pedidas, verticales = _versiones_pedidas(est_)
+    t0, cuenta = time.time(), {"hechos": 0, "dicho": 0.0}
+    ensayo = _con_fotos_de_ensayo(analisis)      # (2707) sin fotos ni capturas todavía
+    hasta_el_final = mejoras.activa(2707)
+    quietos = {}                                 # (2707) lo que ya no pide nada: {qué: la memoria con que se planeó}
+
+    def callado(*_a, **_k):
+        return None
+
+    def mirados(n, de):
+        # `de` crece con cada tanda (los recambios de lo que rechaza): se dice lo hecho, no un porcentaje que retrocede
+        cuenta["hechos"] += 1
+        if avance and time.time() - cuenta["dicho"] >= 1.0:
+            cuenta["dicho"] = time.time()
+            avance(int(100 * n / max(1, de)), "juez %d" % cuenta["hechos"])
+
+    def toca(que):
+        """(2707) ¿Puede haber cambiado su plan? No, si no pidió nada y desde entonces nadie ha mirado nada más."""
+        quietos[que + "|va"] = len(juez_plan._memoria())
+        return not hasta_el_final or quietos.get(que) != quietos[que + "|va"]
+
+    def hecho(que):
+        antes_ = quietos.pop(que + "|va")
+        quietos[que] = antes_ if len(juez_plan._memoria()) == antes_ else None
+
+    # (23-dic, mejora 2825; VISTO en la boda 62: 68 minutos y nadie sabía de qué video) qué video se planea y en qué vuelta,
+    # a la página del armado: el orden es este mismo
+    dichos = [_del_programa(v, False) for v in pedidas] + [_del_programa(v, True) for v in verticales] + [
+        titulo_plantilla(n) for n, _i in plantillas]
+    va = {"vuelta": 0}
+
+    def a_la_pagina(k):
+        if a_la_vista and mejoras.activa(2825):
+            log("  @juez videos | " + json.dumps({"todos": dichos, "k": k, "v": va["vuelta"]}, ensure_ascii=False))
+
+    def una_vuelta(partes=("horizontal", "vertical", "plantillas")):
+        va["vuelta"] += 1
+        for formato, versiones in (("horizontal", pedidas), ("vertical", verticales)):
+            if versiones and formato in partes and toca(formato):
+                a_la_pagina(0 if formato == "horizontal" else len(pedidas))
+                rutas.revisar_parada()
+                try:
+                    plan_previo(ensayo, callado, solo=versiones, tipo_evento=tipo, evento=est_.get("evento_manual") or "",
+                                verticales=bool(est_.get("usar_verticales", True)), formato=formato)
+                except Exception as ex:
+                    log("El juez, antes de armar: %s no se pudo planear (%s)." % (" y ".join(versiones), ex))
+                hecho(formato)
+        if not plantillas or "plantillas" not in partes or not toca("plantillas"):
+            return
+        armar_ref.reiniciar_variedad()           # como el armado
+        for j, (n, info) in enumerate(plantillas):
+            a_la_pagina(len(pedidas) + len(verticales) + j)
+            rutas.revisar_parada()
+            try:
+                planear(info)
+            except Exception as ex:
+                log("El juez, antes de armar: %s no se pudo planear (%s)." % (titulo_plantilla(n), ex))
+        hecho("plantillas")
+
+    def mirar_lo_elegido():
+        """(23-dic, mejora 2813; MEDIDO en la boda 62 con un juez que ya sabe la respuesta: de los 1.120 cuadros de la primera
+        vuelta del de 30 min, 497 eran de planos elegidos; los demás, de recambios para un plan que en la vuelta siguiente ya
+        era otro) Primero solo se miran los planos elegidos y el plan se rehace sin lo que salió malo, hasta que casi no pide
+        nada nuevo; los recambios se buscan después, en las vueltas de siempre. De uno en uno —el largo, el vertical, las
+        plantillas—: así el que sigue ya sabe lo que vio el de antes y no cambia con él."""
+        juez_plan.SOLO_MIRA[0] = True
+        try:
+            for parte, hay in (("horizontal", pedidas), ("vertical", verticales), ("plantillas", plantillas)):
+                for vez in range(JUEZ_MIRADAS if hay else 0):
+                    n0 = juez_plan.mirados()
+                    una_vuelta((parte,))
+                    nuevos = juez_plan.mirados() - n0
+                    if not nuevos and not vez:
+                        return                       # todo visto ya (un evento que se rearma): directo a las de siempre
+                    if nuevos < JUEZ_MIRADAS_MIN[parte == "plantillas"]:
+                        break
+        finally:
+            juez_plan.SOLO_MIRA[0] = False
+            quietos.clear()
+
+    sabidos_de_cuadros = juez_plan.mirados       # (en su memoria van también lo que se movió y la vista ligera)
+    al_empezar = sabidos_de_cuadros()
+    juez_plan.FALTAN.clear()                         # lo que diga al final es de esta revisión
+    juez_plan.SIN_MIRAR.clear()
+    antes = os.environ.get("TRAILER_JUEZ_CUADROS")
+    os.environ["TRAILER_JUEZ_CUADROS"] = "1"
+    juez_plan.AVANCE[0], juez_plan.EN_ESPERA[0] = mirados, True
+    import threading
+    acaba = threading.Event()
+    if mejoras.activa(2814):
+        threading.Thread(target=_aviva_la_grande, args=(acaba,), daemon=True).start()
+    dice = getattr(juez_plan, "DICE", None)          # (22-dic, mejora 2621) «juez cuadro | {…}»: lo que mira, a la
+    if dice is not None and a_la_vista:              # página; en la sala de espera no (solo llenaría el registro)
+        dice[0] = log
+    try:
+        # con lo mirado en una vuelta el plan elige otros trozos: otra vuelta, hasta que no pida nada nuevo
+        # (23-dic, mejora 2707; MEDIDO en seco con la parte de cuadros malos del XV 19-dic, 21 %) con 4 vueltas aún no
+        # había acabado: 9 de los 31 planos del 1 min se armaban sin que nadie los hubiera mirado (en su armado de
+        # verdad salieron 3 s de techo). A la séptima, ninguno: tres vueltas y 12 cuadros más
+        t_mas = None
+        if mejoras.activa(2813):
+            mirar_lo_elegido()
+        for vuelta in range(JUEZ_ENTERAS if mejoras.activa(2813) else JUEZ_VUELTAS_MAX if hasta_el_final else JUEZ_VUELTAS):
+            if vuelta >= JUEZ_VUELTAS and a_la_vista:
+                t_mas = t_mas or time.time()
+                if time.time() - t_mas > JUEZ_DE_MAS_S:
+                    break
+            sabidos, n0 = len(juez_plan._memoria()), juez_plan.mirados()
+            una_vuelta()
+            if len(juez_plan._memoria()) == sabidos or (mejoras.activa(2813) and juez_plan.mirados() - n0 < JUEZ_BASTA):
+                break
+    finally:
+        acaba.set()
+        juez_plan.AVANCE[0], juez_plan.EN_ESPERA[0] = None, False
+        if dice is not None:
+            dice[0] = None
+        if antes is None:
+            os.environ.pop("TRAILER_JUEZ_CUADROS", None)
+        else:
+            os.environ["TRAILER_JUEZ_CUADROS"] = antes
+        juez_plan._guardar_memoria()
+    # (22-dic, VISTO en una prueba: la persona había movido la carpeta de los videos y el juez dijo «revisó 1084 cuadros
+    # nuevos» sin haber visto ninguno) se cuenta lo que contestó, no lo que se le pidió; y si faltan archivos, se dice
+    vistos = max(0, sabidos_de_cuadros() - al_empezar)
+    if vistos:
+        log("El juez revisó antes de armar %d cuadros nuevos en %.0f s: el armado ya los encuentra mirados." % (
+            vistos, time.time() - t0))
+    # (2601) el avance ya solo cuenta lo que miró de verdad; lo que pidió y no pudo mirar, y por qué, lo sabe el juez
+    falta = juez_plan.no_miro(vistos)
+    if falta:
+        log("Aviso: al juez le quedaron cuadros sin mirar antes de armar: %s." % falta)
+    return vistos if vistos or not falta else None
+
+
+_JUEZ_ANTES = {"id": None}
+
+
+def _juez_al_empezar():
+    """¿Le toca al juez mirar las tomas de este armado antes de conectar con DaVinci (_juez_de_corrido)? Una vez por
+    armado, con la IA grande instalada y el proceso aparte disponible."""
+    import mejoras
+    import trabajo_aparte
+    import vision_ia
+    este = getattr(rutas, "_armado_id", None)
+    return bool(este is not None and _JUEZ_ANTES["id"] != este and mejoras.activa(2558) and _juez_de_cuadros()
+                and os.environ.get("TRAILER_PLAN_VISTA") != "1" and trabajo_aparte.disponible("plan_adelantado")
+                and vision_ia.gemma_instalada())
+
+
+def _juez_de_corrido(log):
+    """(22-dic, mejora 2558; VISTO en el armado del XV 19-dic, analizado y armado de una vez: sin sala de espera, el juez
+    miró cada video con su línea ya abierta en DaVinci: 1,3 s por cuadro en el de 1 min, 1,6 en el vertical y 7,6 en la
+    plantilla, media hora) Lo mismo que hace la sala de espera (plan_adelantado con el juez, en su proceso aparte), al
+    empezar a armar: las tomas de TODO lo que se va a armar, de una vez, mientras DaVinci abre y antes de conectar con
+    él. MEDIDO en seco con el XV 13-dic (el de 1 min y la Horizontal 1): 290 cuadros aquí y 0 al armar, en vez de 208 al
+    armar; si la espera ya lo había hecho, 9 s, que DaVinci tarda igual en abrir. Una vez por armado (el vertical y las
+    plantillas ya lo encuentran). Devuelve los cuadros nuevos que miró, o None."""
+    try:
+        import juez_plan
+        import trabajo_aparte
+        if not _juez_al_empezar():
+            return None
+        _JUEZ_ANTES["id"] = rutas._armado_id
+    except Exception:
+        return None
+    t0 = time.time()
+    _esperar_plan(log)                           # el de las plantillas, que iba a la vez: lo que midió ya está guardado
+    log("El juez mira las tomas elegidas mientras DaVinci abre (lo ya mirado no se repite).")
+    juez_plan.cerrar_clip()                      # el CLIP de este proceso deja su sitio; la grande, si sigue puesta del
+    #                                              análisis, la usa el ayudante tal cual (vision_ia._ya_cargada)
+    dicho, res = [time.time()], None
+
+    def cuenta(_p, texto):
+        if str(texto).startswith("juez ") and time.time() - dicho[0] >= 20.0:
+            dicho[0] = time.time()
+            log("  el juez lleva %s cuadros." % str(texto)[5:])
+    try:
+        hecho, res = trabajo_aparte.correr_y_esperar("plan_adelantado", {"juez": True, "a_la_vista": True}, log,
+                                                    avance=cuenta)
+        res = res if hecho else None
+    except rutas.Detenido:
+        raise
+    except Exception as ex:
+        log("Aviso: el juez no pudo mirar antes de armar (%s): mira mientras arma, como antes." % ex)
+    if not juez_plan._MEM["nueva"]:              # lo que miró el ayudante está en el disco: aquí se vuelve a leer
+        juez_plan._MEM.update(cuadros=None, pesos=None)
+    nuevos = (res or {}).get("juez")
+    if nuevos == 0:
+        log("El juez ya había revisado las tomas de este armado (%.0f s en comprobarlo)." % (time.time() - t0))
+    return nuevos
+
+
 ESTRUCTURAS_TOPE_S = 120.0         # como mucho, de fondo, en las plantillas que no están marcadas
+ESTRUCTURAS_ARMANDO_S = 15.0       # (2702) y con la persona esperando el armado; las que falten, la próxima vez
 
 
-def estructuras_del_resto(analisis, tipo, ya=(), log=print):
+def estructuras_del_resto(analisis, tipo, ya=(), log=print, tope=ESTRUCTURAS_TOPE_S):
     """(21-dic, mejora 2391; la persona: «dentro de los metadatos puedes hacer la estructura de todas las plantillas
     horizontales y verticales para que ya solo lo lea el programa… ya deben de estar listas») Tras el plan de las
     marcadas, el de las DEMÁS plantillas que le sirven a este evento (las verticales solo si hay tomas verticales; las del
@@ -5543,7 +6387,7 @@ def estructuras_del_resto(analisis, tipo, ya=(), log=print):
                 continue
             if info.get("vertical", True) and not hay_vertical:
                 continue
-            if time.time() - t0 > ESTRUCTURAS_TOPE_S:
+            if time.time() - t0 > tope:
                 break
             try:
                 if not plantilla_ref.esta_al_dia(info):
@@ -5674,6 +6518,34 @@ def _plantillas_a_armar(est_, tres_min=False):
     verticales = set(est_.get("plantillas_ref") or [])
     fuera = _de_otra_categoria(elegidas, verticales, infos, cat)
     return [n for n in elegidas if n not in fuera], infos, fuera
+
+
+def _versiones_pedidas(est_):
+    """Los videos del programa que salen en este armado: ([horizontales], [verticales])."""
+    de_motor = set(plantillas_de_motor(est_).values())
+    return ([v for v in VERSIONES + versiones_largas()
+             if v in (de_motor if base_apagada() else de_motor | set(est_.get("versiones") or []))],
+            [v for v in VERSIONES if v in (est_.get("versiones_vertical") or [])])
+
+
+def _tanda_musica(evento, tipo="xv", adelanto=True):
+    """(23-dic, mejora 2494) Qué videos salen en este armado y en qué orden, para que cada uno estrene canciones igual al
+    planear en la sala de espera que al armar (musica_propia.tanda). adelanto: con las de los videos del programa ya
+    calculadas (sin planearlos: son las de su plantilla), que las plantillas se planean antes y tienen que contarlas."""
+    try:
+        import musica_propia
+        est_ = leer_estado()
+        pedidas, verticales = _versiones_pedidas(est_)
+        musica_propia.tanda(pedidas + verticales + _plantillas_a_armar(est_, tres_como_referencia())[0], evento)
+        if adelanto:
+            with open(os.path.join(rutas.RECURSOS, "plantillas_marcadores.json"), encoding="utf-8") as f:
+                tls = {t.GetName(): t for t in _ResolveFalso(json.load(f)).tls}
+            for v in dict.fromkeys(pedidas + verticales):
+                tl = tls.get("TRAILER XV - %s" % v.replace("45min", "30min"))
+                if tl is not None and tl.GetTrackCount("audio"):          # (la película elige las suyas por capítulo)
+                    musica_propia.tramos_ritmo(tl, float(tl.GetSetting("timelineFrameRate") or 24.0), tipo, [], video=v)
+    except Exception:
+        pass
 
 
 def _sin_fotos_en_lo_pedido():
@@ -5855,7 +6727,7 @@ def armar_video_dron(evento, tipo_evento, log=print, hecha=None):
         return []
     # (la persona, al ver las pruebas: «de 15 a 30 segundos», «no tomas cortadas de la misma toma», «más tomas bonitas
     # y que siga el ritmo de la música») los momentos más bonitos y distintos, al compás (video_dron.repartir)
-    dur, reparto = video_dron.repartir(plan, drones, log)
+    dur, reparto = video_dron.repartir(plan, drones, log, video_dron.aperturas(drones))
     if not dur:
         log("Video de dron: %s: no sale." % reparto)
         return []
@@ -6071,11 +6943,13 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
     with SinDormir():                        # una suspension a media render deja el trabajo colgado
         paso(2, "Preparando las plantillas")
         preparar_plantillas(log, tres_min=tres_min)          # (1.9.33) antes de DaVinci, no en pleno armado
-        _plan_a_la_vez(log)                                  # (9-dic, mejora 102) su plan, mientras DaVinci abre
+        _plan_a_la_vez(log, el_juez=solo_ref or any(         # (9-dic, mejora 102) su plan, mientras DaVinci abre
+            "%s %s" % (f, ",".join(s or []) or "todas") not in pases_hechos for f, s in pases))
         paso(3, "Revisando el material")
         evento, etiquetas, pedidas, avisos = None, [], [], []
         if pases_hechos:                         # (1.9.40) lo armado antes del corte ya esta en el proyecto del evento
             evento = pend.get("evento")
+            _tanda_musica(evento, adelanto=False)        # las canciones de lo ya armado están anotadas (musica_usos)
             etiquetas, pedidas = list(pend.get("etiquetas") or []), list(pend.get("pedidas") or [])
             avisos = list(pend.get("avisos") or [])
         for n, (formato, solo) in enumerate(pases):

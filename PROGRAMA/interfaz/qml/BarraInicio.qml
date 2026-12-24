@@ -34,6 +34,7 @@ Item {
     readonly property bool _p31: typeof pulido !== "undefined" && !!pulido.m1031
     readonly property bool _p34: typeof pulido !== "undefined" && !!pulido.m1034
     readonly property bool _p1036: typeof pulido !== "undefined" && !!pulido.m1036
+    readonly property bool _p2832: typeof pulido !== "undefined" && !!pulido.m2832
     property bool contando: false   // (mejora 1035) Python: la sala aún cuenta lo que trae cada carpeta
     readonly property bool _espera: contando && typeof pulido !== "undefined" && !!pulido.m1035
     property int invitarN: 0        // (mejora 1036) barra_qml.invitar() lo sube al entrar al Inicio
@@ -63,6 +64,12 @@ Item {
         anchors.left: parent.left; anchors.right: botones.left; anchors.rightMargin: raiz.tam
         height: parent.height
         readonly property bool invita: raiz.nombre.indexOf("Pon ") === 0
+        // (23-dic, mejora 2832) la barra entera con el teclado: Tab pasa por el nombre, Vertical, Horizontal y «Empezar»
+        activeFocusOnTab: raiz._p2832
+        Keys.onReturnPressed: raiz.nombreClic()
+        Keys.onEnterPressed: raiz.nombreClic()
+        Keys.onSpacePressed: raiz.nombreClic()
+        Anillo { de: zonaNombre; aire: -Math.round(raiz.height * 0.13); grosor: Math.max(2, raiz.tam * 0.12) }
         Rectangle {
             anchors.fill: parent; anchors.margins: Math.round(raiz.height * 0.13); radius: height / 2
             color: "white"; opacity: zN.containsMouse ? 0.05 : 0
@@ -172,6 +179,11 @@ Item {
             Rectangle {
                 id: empezar
                 implicitWidth: filaE.implicitWidth + raiz.tam * 2.6
+                activeFocusOnTab: raiz._p2832 && raiz.conEmpezar
+                Keys.onReturnPressed: if (!raiz._espera) raiz.empezarClic()
+                Keys.onEnterPressed: if (!raiz._espera) raiz.empezarClic()
+                Keys.onSpacePressed: if (!raiz._espera) raiz.empezarClic()
+                Anillo { de: empezar; aire: -Math.max(3, raiz.tam * 0.24); grosor: Math.max(2, raiz.tam * 0.12); color2: "#0B0D0E" }
                 property real latidoS: 1
                 anchors.right: raiz._p34 ? parent.right : undefined
                 width: raiz._p34 ? hueco.width : implicitWidth; height: parent.height; radius: height / 2
@@ -220,6 +232,11 @@ Item {
         property string detalle: ""
         property bool encendida: false
         signal clic()
+        activeFocusOnTab: raiz._p2832
+        Keys.onReturnPressed: p.clic()
+        Keys.onEnterPressed: p.clic()
+        Keys.onSpacePressed: p.clic()
+        Anillo { de: p; aire: -Math.max(3, raiz.tam * 0.24); grosor: Math.max(2, raiz.tam * 0.12) }
         height: raiz.alto
         width: fila.implicitWidth + raiz.tam * 2.2
         radius: height / 2

@@ -35,8 +35,7 @@ def _planes(analisis, tipo, formato, solo_definir=False, preparar=False, veces=0
          "ANALISIS": analisis, "EVENTO": None, "SOLO": None, "REHACER": True, "DRY_RUN": True, "SIN_RESOLVE": True,
          "TIPO_EVENTO": tipo, "VERTICALES": True, "FORMATO": formato, "print": lambda *a, **k: None,
          "SOLO_DEFINIR": solo_definir, "SOLO_PREPARAR": preparar, "VECES_PLAN": veces}
-    with open(ruta, encoding="utf-8") as f:
-        exec(compile(f.read(), ruta, "exec"), g)
+    exec(rutas.compilado(ruta), g)                # (mejora 2544) compilado una vez, no en cada plan
     return g
 
 
@@ -50,6 +49,15 @@ def _cruce(a, b):
     return sorted(out)
 
 
+def _duda_de_foco():
+    """(mejora 2775) ¿El enfoque dudoso lo decide la IA, y no la medida?"""
+    try:
+        import mejoras
+        return mejoras.activa(2775)
+    except Exception:
+        return True
+
+
 def tramos_fuera(videos, tipo_evento="xv"):
     """({ruta: [(ini, fin)]}, {rutas grabadas por accidente}) los tramos de cada toma que las MEDIDAS ya dejan fuera del
     montaje: desenfocado, luces reventadas, barrido, temblor fuerte, a oscuras o torcido (Planificador.vista, las mismas
@@ -58,15 +66,18 @@ def tramos_fuera(videos, tipo_evento="xv"):
 
     (18-nov, «mejora los analizadores, que hagan más rápido») La revision cuadro por cuadro de la IA no pregunta por esos
     tramos: en la XV del 8-nov eran 30 de 69 min de video. videos: entradas del cache del analisis
-    (con «vista», «temblor», «color», «camara»)."""
-    limpios = []
+    (con «vista», «temblor», «color», «camara»).
+    (23-dic, mejora 2775) El enfoque dudoso NO sale de aquí: de noche la cuenta se equivoca y lo decide la IA al mirarlo."""
+    limpios, duda = [], _duda_de_foco()
     for d in videos:
         if d.get("tipo") == "foto" or not d.get("ruta"):
             continue
         c = dict(d)
         c.pop("descartar", None)
         if c.get("ia"):
-            c["ia"] = {k: v for k, v in c["ia"].items() if k != "instantes"}
+            # (23-dic, mejora 2775) tampoco cuenta lo que dijo «de principio a fin»: para tirar una toma entera hacen falta
+            # dos testigos, y el segundo es justo preguntarle cuadro por cuadro
+            c["ia"] = {k: v for k, v in c["ia"].items() if k != "instantes" and not (duda and k == "detalle")}
         limpios.append(c)
     if not limpios:
         return {}, set()
@@ -76,8 +87,11 @@ def tramos_fuera(videos, tipo_evento="xv"):
     except Exception:
         pass
     formatos =("horizontal", "vertical") if any(not c.get("horizontal", True) for c in limpios) else ("horizontal",)
-    plan = {f: _planes({"items": limpios, "fecha": None}, tipo_evento, f, True)["Planificador"](limpios, FPS)
-            for f in formatos}
+    plan = {}
+    for f in formatos:
+        g = _planes({"items": limpios, "fecha": None}, tipo_evento, f, True)
+        g["FOCO_DE_LA_IA"] = duda
+        plan[f] = g["Planificador"](limpios, FPS)
     out, accidentales = {}, set()
     for c in limpios:
         tramos = plan["horizontal"].vista(c)[0]
@@ -153,6 +167,11 @@ def notas_tecnicas(videos, tipo_evento="xv"):
         pass
     formatos = ("horizontal", "vertical") if any(not c.get("horizontal", True) for c in limpios) else ("horizontal",)
     g = {f: _planes({"items": limpios, "fecha": None}, tipo_evento, f, True) for f in formatos}
+    # (23-dic, mejora 2775; VISTO en la boda 62: con «desenfocada en 0-54 s» en la nota, la IA contestaba «borrosa» en los 12
+    # cuadros de tomas que se ven nítidas, y ella misma, sin la nota, los daba por buenos) el enfoque dudoso no se le dice:
+    # lo ve ella; en la nota queda lo que pasa entre cuadro y cuadro
+    for f in formatos:
+        g[f]["FOCO_DE_LA_IA"] = _duda_de_foco()
     plan = {f: g[f]["Planificador"](limpios, FPS) for f in formatos}
     paso = float(g["horizontal"].get("PASO_CALIDAD", 0.5))
     out = {}
@@ -187,6 +206,10 @@ def cortes(videos, tipo_evento="xv"):
         am = None
     formatos = ("horizontal", "vertical") if any(not c.get("horizontal", True) for c in limpios) else ("horizontal",)
     g = {f: _planes({"items": limpios, "fecha": None}, tipo_evento, f, True) for f in formatos}
+    for f in formatos:
+        # (23-dic) el nombre del archivo sale de lo medido en el análisis, siempre igual: con lo que el juez recuerda de cada
+        # armado, una toma pasaba a «TOMA MALA» de un armado a otro y se renombraba, y los proyectos ya hechos la perdían
+        g[f]["Planificador"].sin_juez = True
     plan = {f: g[f]["Planificador"](limpios, FPS) for f in formatos}
     paso = float(g["horizontal"].get("PASO_CALIDAD", 0.5))
     out = {}
@@ -268,7 +291,8 @@ def _ruido(item, medidas, intensidad):
         return ""
 
 
-MOTIVOS_FUERA = {"sin_cara": "No se ve la cara", "sin_cabeza": "Gente sin cabeza", "piso": "Apunta al piso",
+MOTIVOS_FUERA = {"sin_cara": "No se ve la cara", "sin_cabeza": "De espaldas o sin cabeza",
+                 "piso": "Apunta al piso",
                  "techo": "Apunta al techo", "tapado": "Algo la tapa", "pared": "Apunta a la pared",
                  "de_cabeza": "De cabeza", "equipo": "La cámara tapa", "nada": "No se entiende"}
 MOMENTO_CORTO = 8             # con menos tomas buenas que esto, los videos largos repiten planos de ese momento

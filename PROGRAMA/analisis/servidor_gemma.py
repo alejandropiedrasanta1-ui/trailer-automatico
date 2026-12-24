@@ -242,6 +242,8 @@ def _pista(formato):
         elif p.get("type") == "array":
             it = p.get("items") or {}
             tipo = "lista de " + ("opciones entre " + ", ".join(map(str, it["enum"])) if it.get("enum")
+                                  else "objetos {%s}" % ", ".join('"%s"' % c for c in it["properties"])
+                                  if it.get("properties")
                                   else {"integer": "números enteros", "number": "números"}.get(it.get("type"), "textos"))
             if p.get("minItems") and p.get("minItems") == p.get("maxItems"):
                 tipo += " (exactamente %d)" % p["minItems"]

@@ -476,6 +476,29 @@ def vigilar(nombre, tope=TOPE_S, log=None, espera=None):
         raise error
 
 
+@contextlib.contextmanager
+def paciencia(nombre, espera):
+    """(22-dic, mejora 2635) Un bloque en el que DaVinci puede pasar un rato sin contestar porque trabaja (renderiza él
+    mismo): el vigía le da `espera` segundos en vez de NO_RESPONDE_S. Como vigilar(), pero al salir NO lanza Trabado: el
+    render ya sabe seguir con lo que faltaba si DaVinci se cierra (mejora 2106) y, sin esta sección, el corte quedaba
+    apuntado a «armado» y al final se repetía todo."""
+    _arrancar()
+    with _candado:
+        _vivo["n"] += 1
+        sid = "%d.%d" % (os.getpid(), _vivo["n"])
+        _vivo["secciones"][sid] = [nombre, time.time(), None, espera]
+        _guardar_secciones()
+    try:
+        yield
+    finally:
+        with _candado:
+            _vivo["secciones"].pop(sid, None)
+            _guardar_secciones()
+            matadas = _leer(MATADAS, {}) or {}
+            if matadas.pop(sid, None):
+                _escribir(MATADAS, matadas)
+
+
 _RUIDO_DAVINCI = ("IO.Audio", "DEL_DBG", "| IO ", "BtCommon", "Keyboard identifiers", "device handle",
                   "s_PreCheckWin", "No reply received from file system")
 

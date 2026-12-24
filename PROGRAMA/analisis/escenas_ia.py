@@ -39,7 +39,9 @@ COLOR_MARCADOR = "Lavender"
 # lo que el modelo "oye" en musica o ruido (alucinaciones tipicas de los transcriptores): se descarta
 ALUCINACIONES = ("suscrib", "gracias por ver", "subtitul", "amara.org", "www", ".com", "dale like", "like y",
                  "comparte", "proximo video", "nos vemos en", "musica", "aplausos", "risas", "gracias por su atencion",
-                 "hasta la proxima", "canal", "transcripcion", "♪")
+                 "hasta la proxima", "canal", "transcripcion", "♪", "antarctica films")
+# (22-dic) y frases enteras que Whisper se inventa en una iglesia con eco (solo si son TODO lo que dice)
+ALUCINACION_ENTERA = re.compile(r"\W*la iglesia de \w+( \w+)? de los santos de los ultimos dias\W*")
 PATRONES = {
     # los votos se oyen mal a veces ("en la salud de la febrera" = "en la salud y en la enfermedad"): por eso
     # tambien cuentan los pedazos sueltos de la formula
@@ -88,7 +90,7 @@ def es_alucinacion(texto):
     n = _normal(texto)
     if not n or re.fullmatch(r"[\W_]+", n):
         return True
-    if n.startswith(("[", "(")) and n.endswith(("]", ")")):
+    if n.startswith(("[", "(")) and n.endswith(("]", ")")) or ALUCINACION_ENTERA.fullmatch(n):
         return True
     return any(a in n for a in ALUCINACIONES)
 
@@ -230,7 +232,7 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=P
         for pa_, pb_, pt_ in partes or [(a, b, texto)]:
             pn = len(re.findall(r"\w+", _normal(pt_)))
             if pn:
-                oraciones.append((pa_, pb_, pn, pt_, str(seg.get("speaker") or "")))
+                oraciones.append((pa_, pb_, pn, pt_, str(seg.get("speaker") or ""), bool(seg.get("eco"))))
     grupos = []
     for o in oraciones:
         if grupos and o[0] - grupos[-1][-1][1] <= PAUSA_PASAJE:
@@ -269,10 +271,16 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=P
         pureza = por_voz[hablante] / max(0.1, sum(por_voz.values()))
         if hablante and pureza < 0.55:
             continue
+        # (22-dic, mejora 2577) qué parte del pasaje es voz con eco o lejana (la que el filtro de voz no oía)
+        eco = sum(o[1] - o[0] for o in g if o[5]) / max(0.1, sum(o[1] - o[0] for o in g))
+        if eco >= 0.5:
+            puntaje *= ECO_PESO
         out.append({"ini": round(a, 2), "fin": round(b, 2), "texto": texto[:400], "tipo": tipo, "palabras": len(palabras),
                     "claves": fe + emo, "puntaje": round(puntaje, 3), "hablante": hablante, "pureza": round(pureza, 2),
                     # (1.8.7) con el texto de cada oracion: la IA editora (guion_voz) lee el trozo exacto que sonara
                     "oraciones": [[round(o[0], 2), round(o[1], 2), o[2], o[3][:200]] for o in g]})
+        if eco:
+            out[-1]["eco"] = round(eco, 2)
     return out
 
 
@@ -426,6 +434,36 @@ OIDO_MUSICA = 0.35
 OIDO_MUSICA_PARTE = 0.5       # la mitad de las ventanas con musica = «Music»
 
 
+# (22-dic, mejora 2577) dónde se habla según el oído: desde HABLA_ALTO, y se alarga mientras siga en HABLA_BAJO
+HABLA_ALTO, HABLA_BAJO, HABLA_JUNTA_S = 0.45, 0.30, 8.0
+ECO_PESO = 0.85               # una voz con eco vale un poco menos: si hay otra igual de buena y limpia, gana la limpia
+
+
+def tramos_de_habla(it):
+    """(mejora 2577) [[ini, fin]] en segundos donde el oído del programa oye hablar en la toma; [] si no lo sabe.
+    Con eso Whisper vuelve a oír lo que su filtro de voz se saltó (el sacerdote por las bocinas, la bendición con eco)."""
+    o = it.get("oido") or {}
+    h, paso, ven = o.get("habla") or [], float(o.get("paso") or 0.0), float(o.get("ventana") or 0.0)
+    if not h or paso <= 0 or not _mejora(2577):
+        return []
+    out, k = [], 0
+    while k < len(h):
+        if h[k] < HABLA_BAJO:
+            k += 1
+            continue
+        j = k
+        while j + 1 < len(h) and h[j + 1] >= HABLA_BAJO:
+            j += 1
+        if max(h[k:j + 1]) >= HABLA_ALTO:
+            a, b = k * paso, min(float(it.get("dur") or 1e9), j * paso + ven)
+            if out and a - out[-1][1] <= HABLA_JUNTA_S:
+                out[-1][1] = b
+            elif b > a:
+                out.append([a, b])
+        k = j + 1
+    return out
+
+
 def davinci_sin_ventana():
     try:
         return bool(rutas.davinci_sin_ventana_marcado()) and os.environ.get("TRAILER_DAVINCI_SIN_VENTANA", "1") != "0"
@@ -537,7 +575,8 @@ def _trabajar_previas(log):
             ruta, it = _PREVIA["cola"].pop(0)
             _PREVIA["haciendo"] = ruta
         try:
-            c = voz_local.crudo(ruta, log, limite_s=max(120.0, float(it.get("dur") or 60) * veces))
+            c = voz_local.crudo(ruta, log, limite_s=max(120.0, float(it.get("dur") or 60) * veces),
+                                habla=tramos_de_habla(it))
         except Exception:
             c = None
         with _previa_cv:
@@ -592,10 +631,254 @@ def _voz_local(it, fps, log):
         # (30-nov, revision) en el procesador (modo liviano, tarjeta chica) Whisper va mas lento: 2x lo que dura la toma
         # no alcanzaba y se apagaba y recargaba en cada toma
         veces = 5.0 if getattr(voz_local, "SOLO_CPU", False) else 2.0
-        tr = voz_local.transcripcion(it["ruta"], fps, log, limite_s=max(120.0, float(it.get("dur") or 60) * veces))
+        tr = voz_local.transcripcion(it["ruta"], fps, log, limite_s=max(120.0, float(it.get("dur") or 60) * veces),
+                                     habla=tramos_de_habla(it))
         return tr if tr is not None and "segments" in tr else None
     except Exception:
         return None
+
+
+def _con_voz(datos, tr, ini_tc, fps, it):
+    """Lo que se dice en la toma (tr: como la transcripción de Resolve), a «datos»: lo que se guarda en la caché."""
+    dur = it.get("dur", 0)
+    datos["frases"] = frases_de(tr, ini_tc, fps, dur)
+    datos["pasajes"] = pasajes_de(tr, ini_tc, fps, dur)
+    datos["cortos"] = cortos_de(tr, ini_tc, fps, dur, datos["pasajes"])
+    datos["tr"] = 1
+    if tr.get("idioma"):                         # (mejora 2451) en qué idioma se habla («es», «en»…)
+        datos["idioma"] = tr["idioma"]
+
+
+def _decir_voz(it, datos, log):
+    """Lo que se oyó en la toma, en una línea: el registro la guarda y la página del armado la enseña con su imagen."""
+    if datos["pasajes"]:
+        log("  %s: %s" % (it["nombre"], " | ".join("%s %.0f s «%s»" % (f["tipo"], f["fin"] - f["ini"], f["texto"][:40])
+                                                   for f in datos["pasajes"][:2])))
+    elif datos["frases"]:
+        log("  %s: %s" % (it["nombre"], " | ".join("%s «%s»" % (f["tipo"], f["texto"][:50])
+                                                   for f in datos["frases"][:2])))
+
+
+def _voz_a_la_pagina(it, datos, log):
+    """(23-dic, mejora 2822) Lo que se dijo en la toma, con su segundo, para la escena de las voces (datos_analisis.anotar_voz).
+    Sin una ventana que lo pida (TRAILER_PAGINA), nada; nunca frena ni hace caer el análisis."""
+    if os.environ.get("TRAILER_PAGINA") == "1":
+        try:
+            import datos_analisis
+            datos_analisis.anotar_voz(it, datos, log)
+        except Exception:
+            pass
+
+
+ESCUCHA_CADA_S = 1.0      # (mejora 2622) «escucha n/total | toma», para la página: como mucho una por segundo
+
+
+def _dice_escucha(log, dicha, n, total, it):
+    """(22-dic, mejora 2622) La toma que se escucha, solo para la página del armado: una por segundo como mucho y nunca una
+    muda, que pasa al instante (VISTO: 3 en el mismo segundo; con 200 videos, ráfagas). dicha: [cuándo fue la última]."""
+    try:
+        if _mejora(2622) and time.monotonic() - dicha[0] >= ESCUCHA_CADA_S and not toma_muda(it):
+            dicha[0] = time.monotonic()
+            log("escucha %d/%d | %s" % (n, total, it["nombre"]))
+    except Exception:
+        pass
+
+
+ANTES_LIBRE_GB = 4.0      # (mejora 2576) memoria de video libre para escuchar antes de armar; con menos, al armar
+
+
+SIN_VOZ_MAX = 0.30        # (mejora 2838) si el oído no llega a esto en NINGÚN momento de la toma, ahí no habla nadie
+SONIDO_A_LA_VEZ = 3       # sonidos que se sacan a la vez (3 a la vez: 0,25 s por toma; de uno en uno, 3-4 s)
+ESPERAN = 40              # tomas oídas que pueden esperar a «quién habla»: tarda en cargar y Whisper no debe pararse por él
+SONIDO_DELANTE = 5        # y cuántos esperan listos: son archivos temporales de 4 MB por minuto
+
+
+def sin_voz(it):
+    """(23-dic, mejora 2838) ¿El oído del programa ya sabe que en la toma no habla nadie? MEDIDO en la boda 62: 30 de las
+    122 tomas no llegan a SIN_VOZ_MAX y Whisper no había escrito nada en ninguna. Sin oído, no se sabe: se escucha."""
+    h = [x for x in ((it.get("oido") or {}).get("habla") or []) if isinstance(x, (int, float))]
+    return bool(h) and max(h) < SIN_VOZ_MAX
+
+
+def _escuchar_en_cadena(cola, hecha, log, a_la_vista, dicha):
+    """(23-dic, mejora 2838; MEDIDO en la boda 62: 118 tomas en 310 s, con la tarjeta parada mientras se sacaba el sonido
+    de cada video, y dos veces: para Whisper y para «quién habla») lo mismo, en cadena: el sonido se saca una vez y por
+    delante, SONIDO_A_LA_VEZ a la vez; Whisper va seguido (dos o
+    tres a la vez no ganan: MEDIDO, se turnan la tarjeta y el total sale igual); «quién habla» va a su lado; y donde el oído
+    sabe que no habla nadie no se escucha. hecha(n, k, it, datos) guarda cada una según acaba. Lo que no conteste queda para el armado."""
+    import shutil
+    import tempfile
+    from concurrent.futures import ThreadPoolExecutor
+    import voz_local
+    carpeta = tempfile.mkdtemp(prefix="trailer_voces_")
+    saca = ThreadPoolExecutor(SONIDO_A_LA_VEZ, thread_name_prefix="voces_sonido")
+    quien = ThreadPoolExecutor(1, thread_name_prefix="voces_quien")
+    oye = ThreadPoolExecutor(1, thread_name_prefix="voces_whisper")
+    listos, espera = {}, []
+
+    def sonido(n, it):
+        if rutas.PARAR.is_set():
+            return None
+        f = os.path.join(carpeta, "%d.f32" % n)
+        return f if voz_local.sacar_audio(it["ruta"], f) else None
+
+    def borra(f):
+        try:
+            if f:
+                os.remove(f)
+        except OSError:
+            pass
+
+    def oir(n, it):
+        """(lo oído, quién habla, su sonido) de una toma."""
+        f = listos[n].result()
+        if rutas.PARAR.is_set():
+            return None, None, f
+        c = voz_local.crudo(it["ruta"], None, limite_s=max(120.0, float(it.get("dur") or 60) * 2.0),
+                            habla=tramos_de_habla(it), audio=f, voces=False)
+        return c, c and quien.submit(voz_local.quien_habla, it["ruta"], c["segmentos"], log, f), f
+
+    def cierra(hasta=0):
+        """Guarda en orden lo que ya está; se espera si hay más de «hasta» tomas por delante."""
+        while espera and (len(espera) > hasta or espera[0][-1].done()):
+            n, k, it, datos, oido = espera.pop(0)
+            try:
+                c, voces, f = oido.result()
+            except rutas.Detenido:
+                raise
+            except Exception:                    # (como _voz_local, de una en una) esa queda para el armado; las demás siguen
+                c = voces = f = None
+            rutas.revisar_parada()
+            if c is None:                        # Whisper no contestó: esta queda para el armado
+                borra(f)
+                continue
+            c["voces"] = voces.result()
+            borra(f)
+            fps = float(it.get("fps") or 30)
+            try:                                 # (COMPROBADO: una transcripción rota tumbaba las voces de todas: 6 de 24 guardadas)
+                tr = voz_local.a_resolve(c, fps)
+                _con_voz(datos, tr, 0.0, fps, it)
+            except Exception:
+                continue
+            datos["motor"] = "whisper"
+            hecha(n, k, it, datos)
+    oyen = [n for n, (k, it) in enumerate(cola, 1) if not toma_muda(it) and not sin_voz(it)]
+    try:
+        for n, (k, it) in enumerate(cola, 1):
+            rutas.revisar_parada()
+            datos = {"categoria": "", "subcategoria": "", "frases": [], "pasajes": [], "cat_de": "oido", "tr": 0}
+            datos["categoria"], datos["subcategoria"] = categoria_propia(it)
+            if n not in oyen:
+                if not toma_muda(it):            # como si Whisper la hubiera oído sin escribir nada
+                    datos.update(tr=1, cortos=[], motor="whisper", sin_voz=1)
+                hecha(n, k, it, datos)
+                continue
+            if a_la_vista:
+                _dice_escucha(log, dicha, n, len(cola), it)
+            p = oyen.index(n)
+            for m in oyen[p:p + SONIDO_DELANTE]:
+                if m not in listos:
+                    listos[m] = saca.submit(sonido, m, cola[m - 1][1])
+            espera.append((n, k, it, datos, oye.submit(oir, n, it)))
+            cierra(ESPERAN)
+        cierra()
+        rutas.revisar_parada()
+    finally:
+        oye.shutdown(wait=True, cancel_futures=True)
+        saca.shutdown(wait=True, cancel_futures=True)
+        quien.shutdown(wait=True, cancel_futures=True)
+        shutil.rmtree(carpeta, ignore_errors=True)
+
+
+def escuchar_antes(items, log=print, avance=None, a_la_vista=False):
+    """(22-dic, mejora 2576) Las voces ANTES que el plan, en el proceso aparte de la sala de espera (motor.plan_adelantado):
+    lo mismo que hace `entender` con DaVinci sin ventana y a la misma caché, así que al armar ya no falta nada. MEDIDO en
+    el armado real del XV 19-dic (DaVinci no dio la categoría de ninguna de las 45 tomas y Whisper las escuchó todas):
+    202 s con DaVinci abierto, y después el plan se rehacía con las voces y el juez volvía a mirar otros 76 s; aquí, 43 s.
+    Toma a toma: si la persona empieza, Whisper se corta y lo oído queda guardado. a_la_vista: la página está delante
+    y se le dice qué toma se escucha (2622). Devuelve cuántas tomas quedaron hechas, o None si no toca (apagada, sin
+    Whisper, en el procesador o con la tarjeta ocupada): entonces se escucha al armar."""
+    if not _mejora(2576) or os.environ.get("TRAILER_VOCES_ANTES") == "0":
+        return None
+    import voz_local
+    if voz_local.SOLO_CPU or not voz_local.disponible():
+        return None
+    cache, cola = leer_cache(), []
+    for it in items:
+        if it.get("tipo") != "video" or not it.get("audio_pista", True) or it.get("descartar"):
+            continue
+        try:
+            k = _clave(it["ruta"])
+        except OSError:
+            continue
+        if k not in cache or _falta_transcribir(cache[k], it):
+            cola.append((k, it))
+    if not cola:
+        return 0
+    import vision_ia
+    voz_local._hacer_sitio()
+    m = vision_ia.memoria_video()
+    if m is None or m[1] - m[0] < ANTES_LIBRE_GB:
+        log("Voces: la tarjeta está ocupada; se escuchan al armar.")
+        return None
+    log("Voces: Whisper escucha %d tomas antes de hacer el plan." % len(cola))
+    t0, hechas, acabo, dicha = time.time(), 0, threading.Event(), [-ESCUCHA_CADA_S]
+
+    def corta():                                 # la persona empezó: Whisper no termina la toma, suelta la tarjeta ya
+        while not acabo.wait(0.5):               # (y si aún estaba cargando, en cuanto cargue)
+            if rutas.PARAR.is_set():
+                voz_local.apagar(ya=True)
+    threading.Thread(target=corta, name="voces_corta", daemon=True).start()
+    ia_local = None
+    try:                                         # quién habla: su motor, encendido durante toda la vuelta
+        import ia_local
+        ia_local.usar()
+    except Exception:
+        ia_local = None
+    def hecha(n, k, it, datos):
+        nonlocal hechas
+        cache[k] = datos
+        hechas += 1
+        _voz_a_la_pagina(it, datos, log)
+        _decir_voz(it, datos, log)
+        if avance:
+            avance(int(100 * n / len(cola)), "voces %d/%d" % (n, len(cola)))
+        if hechas % 10 == 0:
+            _guardar_cache(cache)
+            if a_la_vista:
+                log("  %d/%d escuchados (%.0f s)" % (n, len(cola), time.time() - t0))
+    en_cadena = _mejora(2838)
+    try:
+        if en_cadena:
+            _escuchar_en_cadena(cola, hecha, log, a_la_vista, dicha)
+        for n, (k, it) in enumerate([] if en_cadena else cola, 1):
+            rutas.revisar_parada()
+            if a_la_vista:
+                _dice_escucha(log, dicha, n, len(cola), it)
+            datos = {"categoria": "", "subcategoria": "", "frases": [], "pasajes": [], "cat_de": "oido", "tr": 0}
+            datos["categoria"], datos["subcategoria"] = categoria_propia(it)
+            if not toma_muda(it):
+                fps = float(it.get("fps") or 30)
+                tr = _voz_local(it, fps, None)
+                rutas.revisar_parada()
+                if tr is None:                   # Whisper no contestó: esta queda para el armado
+                    continue
+                datos["motor"] = "whisper"
+                _con_voz(datos, tr, 0.0, fps, it)
+            hecha(n, k, it, datos)
+    finally:
+        acabo.set()
+        if hechas:
+            _guardar_cache(cache)
+        if ia_local is not None:
+            try:
+                ia_local.soltar()
+            except Exception:
+                pass
+        voz_local.apagar()
+    log("Voces: %d de %d tomas escuchadas en %.0f s%s." % (hechas, len(cola), time.time() - t0, (
+        ": al armar ya no hay que esperarlas" if hechas == len(cola) else "; las que faltan, al armar")))
+    return hechas
 
 
 def entender(resolve, project, pares, log=print, transcribir=True):
@@ -635,9 +918,10 @@ def entender(resolve, project, pares, log=print, transcribir=True):
             ia_local.usar()
         except Exception:
             ia_local = None
-        sin_voz = 0
+        sin_voz, dicha = 0, [-ESCUCHA_CADA_S]
         try:
             for n, (k, c, it) in enumerate(pendientes, 1):
+                _dice_escucha(log, dicha, n, len(pendientes), it)
                 datos = {"categoria": "", "subcategoria": "", "frases": [], "pasajes": []}
                 try:
                     if sin_ventana:
@@ -671,22 +955,11 @@ def entender(resolve, project, pares, log=print, transcribir=True):
                             if not tr.get("segments") and c.TranscribeAudio():
                                 tr = _esperar_transcripcion(project, c, max(30.0, it.get("dur", 30) * 1.5))
                             ini_tc = _tc_seg(c.GetClipProperty("Start TC"), fps) or 0.0
-                        datos["frases"] = frases_de(tr, ini_tc, fps, it.get("dur", 0))
-                        datos["pasajes"] = pasajes_de(tr, ini_tc, fps, it.get("dur", 0))
-                        datos["cortos"] = cortos_de(tr, ini_tc, fps, it.get("dur", 0), datos["pasajes"])
-                        datos["tr"] = 1
-                        if tr.get("idioma"):     # (mejora 2451) en qué idioma se habla («es», «en»…)
-                            datos["idioma"] = tr["idioma"]
+                        _con_voz(datos, tr, ini_tc, fps, it)
                     except Exception as ex:
                         log("  %s: no se pudo transcribir (%s)" % (it["nombre"], ex))
                 cache[k] = datos
-                if datos["pasajes"]:
-                    log("  %s: %s" % (it["nombre"], " | ".join("%s %.0f s «%s»" % (f["tipo"], f["fin"] - f["ini"],
-                                                                                 f["texto"][:40])
-                                                               for f in datos["pasajes"][:2])))
-                elif datos["frases"]:
-                    log("  %s: %s" % (it["nombre"], " | ".join("%s «%s»" % (f["tipo"], f["texto"][:50])
-                                                               for f in datos["frases"][:2])))
+                _decir_voz(it, datos, log)
                 if n % 10 == 0:
                     _guardar_cache(cache)
                     log("  %d/%d escuchados (%.0f s)" % (n, len(pendientes), time.time() - t0))
@@ -1014,16 +1287,61 @@ CERCANOS = 4           # caras de la gente cercana (las que más salen con la pr
 CERCANO_MIN = 3        # en al menos tantos archivos junto a ella
 
 
+def _clase_de_voz(texto):
+    """(22-dic, mejora 2573) (clase, peso) de lo que se dice (armado/frases_voz.valor), o (None, 1.0) sin ella."""
+    if not _mejora(2573):
+        return None, 1.0
+    try:
+        import frases_voz
+        return frases_voz.valor(texto)
+    except Exception:
+        return None, 1.0
+
+
+VOTOS_PUNTAJE = 1.0    # (22-dic, mejora 2573) unos votos no valen menos por ser cortos («¿aceptas este anillo…?», 10 s)
+FE_MIN = 2             # palabras de fe para que un pasaje sea del pastor
+
+
+def _de_fe(normal):
+    """Cuántas palabras de fe hay de verdad: «señoras y señores», «su señor padre» o «el señor Pérez» no son el Señor."""
+    n = re.sub(r"\b(senoras? y senor(es|as)?|(su|tu|mi|el|la|al|del|los|las) senor(a|es|as)? "
+               r"(?!(jesus|dios|todopoderoso|es|te|nos|les|los|le|me|que|y|en|con|por|para|ha|sea)\b)\w+|senorita\w*)", " ", normal)
+    return sum(1 for w in re.findall(r"\w+", n) if w.startswith(FE))
+
+
 def _retipo(pa):
     """(7-dic) Un pasaje DISCURSO o PASTOR cuyo texto tiene la fórmula de los votos o la declaración es VOTOS (el caché
-    guarda el tipo de cuando se escuchó: los patrones nuevos no lo cambiaban sin volver a transcribir)."""
-    if not isinstance(pa, dict) or pa.get("tipo") not in ("DISCURSO", "PASTOR"):
+    guarda el tipo de cuando se escuchó: los patrones nuevos no lo cambiaban sin volver a transcribir).
+    (22-dic, mejora 2573; MEDIDO con las 140 frases largas de los eventos guardados) además, sin volver a escuchar nada:
+      - los votos con «salud» dentro («en tiempo de enfermedad y salud») salían BRINDIS y los anillos y el «¿acepta por
+        esposo…?», DISCURSO: son VOTOS, y no valen menos por cortos;
+      - el maestro de ceremonias salía PASTOR por decir «señoras y señores» o «su señor padre» y BRINDIS por «brindemos
+        un fuerte aplauso»: DISCURSO (el aviso sigue, pero no como prédica);
+      - el puntaje pesa lo que se dice (frases_voz.VALOR_CLASE): votos, familia y brindis ganan a la charla."""
+    if not isinstance(pa, dict) or "clase" in pa:            # «clase»: ya pasó por aquí
         return pa
-    normal = _normal(pa.get("texto") or "")
-    if any(re.search(p, normal) for p in PATRONES["VOTOS"] + PATRONES["DECLARACION"]) and not any(
-            re.search(p, normal) for p in PATRONES["BRINDIS"]):
-        return dict(pa, tipo="VOTOS")
-    return pa
+    entero = " ".join(str(o[3]) for o in pa.get("oraciones") or [] if len(o) > 3).strip() or str(pa.get("texto") or "")
+    k, peso = _clase_de_voz(entero)
+    if k is None:
+        if pa.get("tipo") not in ("DISCURSO", "PASTOR"):
+            return pa
+        normal = _normal(pa.get("texto") or "")
+        if any(re.search(p, normal) for p in PATRONES["VOTOS"] + PATRONES["DECLARACION"]) and not any(
+                re.search(p, normal) for p in PATRONES["BRINDIS"]):
+            return dict(pa, tipo="VOTOS")
+        return pa
+    normal, tipo = _normal(entero), pa.get("tipo")
+    if tipo in ("DISCURSO", "PASTOR", "BRINDIS"):
+        if k == "votos":
+            tipo = "VOTOS"
+        elif tipo == "BRINDIS" and k != "brindis" and not re.search(r"\bsalud\b|\bcopas?\b|\bbrindis\b", normal):
+            tipo = "DISCURSO"                    # «brindemos otro fuerte aplauso»
+        elif tipo == "PASTOR" and _de_fe(normal) < FE_MIN:
+            tipo = "DISCURSO"
+    puntaje = float(pa.get("puntaje") or 0.0)
+    if tipo == "VOTOS":
+        puntaje, peso = max(puntaje, VOTOS_PUNTAJE), max(peso, 1.7)
+    return dict(pa, tipo=tipo, clase=k, puntaje=round(puntaje * peso, 3))
 
 
 # (15-dic, mejoras 1475 y 1484 de las 1000) lo que se oye pero no va de voz original, decidido al pegar lo escuchado (lo
@@ -1059,9 +1377,12 @@ def _musica_en(it, a, b):
 
 def sirve_de_voz(it, x):
     """(mejoras 1475 y 1484) False si la frase / pasaje / corto x de la toma it es la letra de una canción en la fiesta o
-    trae groserías."""
+    trae groserías; (2577) y fuera de la iglesia, si solo se oye lejos o con eco y es un aviso o una charla: eso se
+    rescata por el sacerdote y los discursos, no por el animador."""
     if not isinstance(x, dict):
         return True
+    if x.get("eco", 0) >= 0.5 and x.get("clase") in ("aviso", "charla") and it.get("momento") != "IGLESIA":
+        return False
     if _mejora(1484) and GROSERIAS.search(_normal(x.get("texto") or "")):
         return False
     if _mejora(1475) and it.get("momento") == "FIESTA" and x.get("tipo") in CANCION_TIPOS:
@@ -1086,7 +1407,9 @@ def aplicar(items, cache=None):
             it["frases"] = [x for x in d.get("frases") or [] if sirve_de_voz(it, x)]
             # (7-dic) lo ya escuchado se vuelve a mirar con los patrones de hoy: un DISCURSO que son votos, VOTOS
             it["pasajes"] = [pa for pa in (_retipo(x) for x in d.get("pasajes") or []) if sirve_de_voz(it, pa)]
-            it["cortos"] = [x for x in d.get("cortos") or [] if sirve_de_voz(it, x)]
+            # (22-dic, mejora 2573) los cortos también: «señoras y señores, vengan» salía PASTOR y entraba en el de 30 min
+            cortos = d.get("cortos") or []
+            it["cortos"] = [x for x in ([_retipo(y) for y in cortos] if _mejora(2573) else cortos) if sirve_de_voz(it, x)]
             it["categoria_audio"] = d.get("categoria", "")
             it["transcrita"] = d.get("tr") == 1     # (2-dic) se escucho (aunque no dijera nada que valga)
             if d.get("idioma"):                     # (mejora 2451) solo si Whisper lo oyó (las de antes no lo traen)

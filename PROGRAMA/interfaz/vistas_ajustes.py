@@ -22,7 +22,8 @@ import threading
 import subprocess
 
 from PySide6.QtCore import Qt, QRectF, QTimer, QSize, QPointF
-from PySide6.QtGui import QColor, QPainter, QPen, QFont, QPainterPath, QImageReader, QLinearGradient, QRadialGradient
+from PySide6.QtGui import QColor, QPainter, QPen, QFont, QFontMetricsF, QPainterPath, QImageReader
+from PySide6.QtGui import QLinearGradient, QRadialGradient
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 
 import rutas
@@ -1396,11 +1397,12 @@ class VistaMasIntros(QWidget):
     El video lo decodifica ffmpeg en su hilo (animacion.Pelicula); la ventana solo pinta mientras algo se mueve."""
     COLS = 5
 
-    def __init__(self, estilos, elegida=None, parent=None, en_uso=None):
+    def __init__(self, estilos, elegida=None, parent=None, en_uso=None, sin_video=None):
         super().__init__(parent)
         from PySide6.QtGui import QImage
         self._est = list(estilos)
-        self.COLS = 6 if len(self._est) > 10 else 5
+        self._sin_video = dict(sin_video or {})      # {clave: lo que dice la que no lleva ejemplo a propósito}
+        self.COLS = 7 if len(self._est) > 12 else 6 if len(self._est) > 10 else 5
         self._en_uso = en_uso or elegida
         self._n = next((i for i, e in enumerate(self._est) if e[0] == elegida), 0)
         self.clave = self._est[self._n][0] if self._est else None
@@ -1408,7 +1410,7 @@ class VistaMasIntros(QWidget):
         self._img, self._encima, self._arranco = None, -1, False
         self._t_entra = self._t_marca = time.monotonic()
         self.setMouseTracking(True)
-        self.setMinimumSize(px(1000), px(730))
+        self.setMinimumSize(px(1000), px(600))       # (lo de siempre, en sizeHint: si no cabe de alto, se achica el ejemplo)
         import animacion
         self._peli = animacion.Pelicula(self._cuadro, self._fin, self)
         self._reloj = QTimer(self, interval=piezas.CUADRO_MS)
@@ -1418,18 +1420,26 @@ class VistaMasIntros(QWidget):
         self._otra.timeout.connect(self._tocar)
 
     # ---- donde va cada cosa
+    def _medidas(self):
+        """Lo que separa las miniaturas, la orilla, sus filas y su ancho."""
+        sep, lado = px(12), px(6)                    # (22-dic, VISTO) la marcada crece: en la orilla salía cortada
+        return sep, lado, max(1, -(-len(self._est) // self.COLS)), \
+            (self.width() - 2 * lado - sep * (self.COLS - 1)) / float(self.COLS)
+
     def _caja(self):
-        w = min(self.width(), px(720))
+        # (23-dic, VISTO con la ventana maximizada: el popup no cabía de alto y los botones quedaban encima de la última
+        # fila) el ejemplo cede: ocupa lo que dejan las miniaturas y sus textos
+        sep, lado, filas, w_mini = self._medidas()
+        queda = self.height() - px(84) - filas * w_mini * 9.0 / 16.0 - (filas - 1) * sep - lado
+        w = max(px(400), min(self.width(), px(720), queda * 16.0 / 9.0))
         return QRectF((self.width() - w) / 2.0, 0, w, w * 9.0 / 16.0)
 
     def _mini(self, i):
-        sep = px(12)
-        filas = max(1, -(-len(self._est) // self.COLS))
+        sep, lado, filas, w = self._medidas()
         arriba = self._caja().bottom() + px(84)
-        w = (self.width() - sep * (self.COLS - 1)) / float(self.COLS)
-        h = min(w * 9.0 / 16.0, (self.height() - arriba - sep * (filas - 1)) / float(filas))
+        h = min(w * 9.0 / 16.0, (self.height() - lado - arriba - sep * (filas - 1)) / float(filas))
         en_fila = min(self.COLS, len(self._est) - (i // self.COLS) * self.COLS)     # la última fila, centrada
-        corre = (self.COLS - en_fila) * (w + sep) / 2.0
+        corre = lado + (self.COLS - en_fila) * (w + sep) / 2.0
         return QRectF(corre + (i % self.COLS) * (w + sep), arriba + (i // self.COLS) * (h + sep), w, h)
 
     def _cual(self, pos):
@@ -1531,7 +1541,7 @@ class VistaMasIntros(QWidget):
             f.setPixelSize(px(24))
             p.setFont(f)
             p.setPen(QColor("#D5DDE0"))
-            p.drawText(caja, Qt.AlignCenter, "El ejemplo en video no está instalado")
+            p.drawText(caja, Qt.AlignCenter, self._sin_video.get(clave) or "El ejemplo en video no está instalado")
         p.restore()
         # su nombre y de que va (entran al cambiar)
         y = caja.bottom() + px(10) + (1 - cambio) * px(8)
@@ -1550,9 +1560,10 @@ class VistaMasIntros(QWidget):
         p.setOpacity(1.0)
         # las 10
         f = QFont(self.font())
-        f.setPixelSize(px(20))
+        f.setPixelSize(px(17 if self.COLS == 7 else 20))
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
+        letra = QFontMetricsF(f)
         for i, e in enumerate(self._est):
             a = suave((ahora - self._t_entra - i * 0.04) / 0.32)
             if a <= 0:
@@ -1577,8 +1588,10 @@ class VistaMasIntros(QWidget):
             g.setColorAt(1, QColor(0, 0, 0, 200))
             p.fillRect(QRectF(r.left(), r.bottom() - px(52), r.width(), px(52)), g)
             p.setPen(QColor("#FFFFFF" if marcada or encima else "#C9D2D5"))
-            p.drawText(QRectF(r.left() + px(12), r.bottom() - px(36), r.width() - px(24), px(30)),
-                       Qt.AlignLeft | Qt.AlignVCenter, e[1])
+            orilla = px(9 if self.COLS == 7 else 12)
+            p.drawText(QRectF(r.left() + orilla, r.bottom() - px(36), r.width() - 2 * orilla, px(30)),
+                       Qt.AlignLeft | Qt.AlignVCenter,
+                       letra.elidedText(e[1], Qt.ElideRight, r.width() - 2 * orilla))
             if e[0] == self._en_uso:                 # la que está elegida hoy
                 et = QRectF(r.left() + px(8), r.top() + px(8), px(74), px(26))
                 p.setPen(Qt.NoPen)
@@ -1601,4 +1614,4 @@ class VistaMasIntros(QWidget):
             p.restore()
 
     def sizeHint(self):
-        return QSize(px(1000), px(730))
+        return QSize(px(1000), px(670 if self.COLS == 7 else 730))      # (22-dic) con 7 por fila son más bajas

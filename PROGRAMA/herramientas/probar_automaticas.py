@@ -187,8 +187,12 @@ def plan():
                 info.get("base"), pedida))
         if nombre in au.MUSICA_FIJA_H and not fija:
             inf.error(nombre, "sin la canción de «%s»" % au.MUSICA_FIJA_H[nombre])
-        if vertical and nombre in au.MUSICA_FIJA and not fija:
-            inf.aviso(nombre, "sin la canción de «%s» (no está esa plantilla): eligió otra" % au.MUSICA_FIJA[nombre])
+        # (23-dic) decía siempre «no está esa plantilla»: con «Música cristiana» ninguna vertical lleva la canción de una
+        # plantilla (así se pidió, 2393) y, si se apagó después de hacerlas, la suya vuelve al armar (automaticas.preparar)
+        if vertical and nombre in au.MUSICA_FIJA and not fija and not au._cristiana():
+            lleva = ([x for x in str(info.get("base_de") or "").split("|")[:2] if x] or ["otra canción"])[0]
+            inf.aviso(nombre, ("hoy lleva «%s»: la canción de «%s» vuelve al armar" % (lleva, pedida))
+                      if au._plantilla(pedida) else "sin la canción de «%s» (no está esa plantilla): eligió otra" % pedida)
         if vertical and not fija and cs is not None and float(cs) < au.CANCION_MIN_V:
             inf.error(nombre, "la canción dura %.1f s: se alarga consigo misma (se nota el bucle)" % float(cs))
         r = info.get("ritmo") or {}

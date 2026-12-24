@@ -31,6 +31,32 @@ def _clave(ruta, t, lado=LADO):
     return hashlib.sha1(firma.encode("utf-8", "replace")).hexdigest()[:20] + ".jpg"
 
 
+_GIRO = {"mt": None, "v": {}}
+GIRO_FF = {90: ",transpose=2", 180: ",hflip,vflip", 270: ",transpose=1"}      # como orientacion.GIRO_FF (antihorario)
+
+
+def _girar(ruta):
+    """(23-dic, mejora 2853; VISTO en la boda 62: al minuto 6 del de 30 min la página enseñaba la ceremonia acostada) los grados
+    que el análisis dijo que hay que girar esa toma para verla derecha, como sale en el video; 0 si no hay que girarla.
+    Se busca por el peso del archivo (al armar se renombra) en orientacion.json, que son unos 20 KB; se relee si cambió."""
+    try:
+        import json
+        import mejoras
+        if not mejoras.activa(2853):
+            return 0
+        f = os.path.join(rutas.ANALISIS, "orientacion.json")
+        mt = os.path.getmtime(f)
+        if mt != _GIRO["mt"]:
+            with open(f, encoding="utf-8") as g:
+                d = json.load(g).get("datos") or {}
+            _GIRO["v"] = {k.rpartition("|")[2]: int(x["girar"]) for k, x in d.items() if isinstance(x, dict) and x.get("girar")}
+            _GIRO["mt"] = mt
+        g = _GIRO["v"].get(str(os.path.getsize(ruta)), 0) if _GIRO["v"] else 0
+        return g if g in GIRO_FF else 0
+    except Exception:
+        return 0
+
+
 def _foto(ruta, salida, lado=LADO):
     """Con QImageReader de Qt (respeta la orientacion EXIF del celular y no frena la ventana: todo en C++, sin el
     candado de Python); si no, Pillow; si no, ffmpeg."""
@@ -66,7 +92,7 @@ def _ffmpeg(ruta, salida, t, lado=LADO):
         # (21-dic, la persona: «en las animaciones de análisis carga el video y deja el espacio en gris») solo se
         # decodifica el cuadro clave: MEDIDO con los 4K del iPhone de la boda 19-dic, 0,29-0,38 s -> 0,12-0,19 s
         cmd += ["-skip_frame", "nokey", "-ss", "%.2f" % max(0.0, t)]
-    cmd += ["-i", ruta, "-frames:v", "1", "-vf", "scale=%d:-2" % lado, "-q:v", "5", salida]
+    cmd += ["-i", ruta, "-frames:v", "1", "-vf", "scale=%d:-2" % lado + GIRO_FF.get(_girar(ruta), ""), "-q:v", "5", salida]
     try:
         r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=60,
                            creationflags=rutas.SIN_VENTANA)
@@ -78,7 +104,8 @@ def _ffmpeg(ruta, salida, t, lado=LADO):
 def hacer(ruta, tipo, t=None, lado=LADO):
     """La miniatura de un medio (tipo foto / video / dron); t = segundo del video (None = 40 % de la duracion).
     (5-dic) lado = su lado mayor (640 para la foto grande del microanálisis de la página de armado)."""
-    nombre = _clave(ruta, t, lado)
+    giro = 0 if tipo == "foto" else _girar(ruta)
+    nombre = _clave(ruta, "%s g%d" % (t, giro) if giro else t, lado)      # (la de antes, de lado, no vale)
     if not nombre:
         return None
     destino = os.path.join(carpeta(), nombre)

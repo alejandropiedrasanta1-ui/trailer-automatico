@@ -73,7 +73,31 @@ def _pozo(nombre, n):
         return p
 
 
-def cuadros(ruta, tiempos, lado=448, sin_tarjeta=False):
+# (22-dic, mejora 2550; la persona: «mejora el juez, mejora el análisis», «entrénate bastante») LO QUE LA IA GRANDE VE DE
+# VERDAD: Gemma 4 gasta 280 casillas por imagen, que son una imagen de ~1070x600, y el programa le mandaba los cuadros
+# a 448 px (el juez, a 640): los estiraba y miraba borroso. Mandárselos a su tamaño no cuesta nada: tarda lo mismo.
+# MEDIDO con 118 cuadros del XV 13-dic etiquetados a ojo (22 malos, 48 buenos): el juez caza 16 malos en vez de 15 y
+# tira 3 buenos en vez de 6; cuadro por cuadro (PROMPT_INSTANTE), los mismos 6 malos y tira 2 buenos en vez de 5. La
+# imagen DELANTE de la pregunta no mejora a ninguno de los dos y tarda 0,1 s más por cuadro (se queda la mejora 104).
+# SOLO en esas dos: en lo demás, más grande no es mejor y sigue a LADO_CHICO. MEDIDO el mismo día: la cámara lenta a
+# 1072 deja de ver las sillas pegadas al lente y a quien sale movido (acierta 448 en 11 de 17); la mirada de las fotos
+# le pone «ojos cerrados» a quien está de espaldas (448 acierta 5 de 9, 1072 una); la toma entera empata (14 de 20 del
+# banco, dos pasadas) y tarda más; la primera vista dice lo mismo (84 de 87) y sube la belleza 0,25, que está calibrada.
+LADO_CHICO = 448             # como siempre: lo que se guarda en disco (_guardar_cuadro) y lo que ven las IA de antes
+LADO_FINO = 1072
+
+
+def lado_ia(fino=False):
+    """El lado de los cuadros que mira la IA de las tomas: LADO_CHICO; en la revisión cuadro por cuadro (fino) con la IA
+    grande, LADO_FINO (con las de antes, más píxeles son más casillas). TRAILER_LADO_IA lo fuerza (para medir)."""
+    try:
+        x = int(os.environ.get("TRAILER_LADO_IA") or 0)
+    except ValueError:
+        x = 0
+    return x or (LADO_FINO if fino and mejoras.activa(2550) and grande() else LADO_CHICO)
+
+
+def cuadros(ruta, tiempos, lado=None, sin_tarjeta=False):
     """Los cuadros de esos segundos, saliendo ya (ffmpeg, EXTRAER a la vez): [futuro -> imagen en base64 o None].
     sin_tarjeta: con el procesador (4-dic: la vista temprana, mientras el decodificador de la tarjeta mide)."""
     return [_pozo("ffmpeg", EXTRAER).submit(_cuadro, ruta, t, lado, sin_tarjeta) for t in tiempos]
@@ -513,6 +537,10 @@ def _env_mejoras():
     for n in (5,):
         if os.environ.get("TRAILER_MEJORA_%d" % n) not in ("0", "1"):
             os.environ["TRAILER_MEJORA_%d" % n] = "1" if mejoras.activa(n) else "0"
+    if not mejoras.activa(2557):                     # sin ella, servidor_llama guarda su memoria de trabajo como antes
+        os.environ.update(TRAILER_LLAMA_MEMORIA="f16", TRAILER_LLAMA_UB="0")
+    if not mejoras.activa(2559):                     # sin ella, la IA grande escribe sin acelerador
+        os.environ["TRAILER_LLAMA_ACELERA"] = "0"
 
 
 def url_gemma():
@@ -685,9 +713,23 @@ def _apagar_gemma():
                 pass
 
 
+def _ya_cargada():
+    """(22-dic, mejora 2557) True si el servidor de Gemma del programa ya tiene la GRANDE puesta en la tarjeta: la abrió otro
+    proceso (el análisis, y la usa el juez de motor._juez_de_corrido)."""
+    try:
+        v = _pedir_uno("/api/version", timeout=1.0, base="http://127.0.0.1:%d" % PUERTO_GEMMA)
+        return bool(str(v.get("version") or "").startswith("gemma") and v.get("grande") and v.get("cargado"))
+    except Exception:
+        return False
+
+
 def _arrancar_gemma(log=None):
     """Enciende el servidor de Gemma 4 (si CineCaptions la tiene) y deja las preguntas yendo ahi. True si quedo."""
     if _gemma["no"]:
+        return False
+    # (23-dic, VISTO con varios planes en seco a la vez: con CUDA_VISIBLE_DEVICES=-1 cada uno encendía la 12B en el procesador:
+    # la PC se ahogaba y cada plan esperaba 11 minutos para nada) sin ninguna tarjeta a la vista, la IA grande no se enciende
+    if os.environ.get("CUDA_VISIBLE_DEVICES", "").strip() == "-1":
         return False
     try:                        # (30-nov, revision) motor.calentar_ia() podia cargar Gemma (~9 GB) en un equipo liviano
         import rendimiento      # antes de que el analisis la apagara
@@ -695,6 +737,8 @@ def _arrancar_gemma(log=None):
             _gemma["no"] = True
             return False
         ok, motivo = rendimiento.ia_grande()     # (1.9.28) IAs chicas por defecto: Gemma solo con tarjeta grande y libre
+        if not ok and "libres" in motivo and mejoras.activa(2557) and _ya_cargada():
+            ok = True                            # los GB que faltan son los de ella misma, que ya está puesta
         if not ok:
             antes, _gemma["motivo"] = _gemma.get("motivo"), motivo
             if log and antes != motivo:
@@ -885,8 +929,9 @@ def _modelo(log):
     return _estado["modelo"]
 
 
-def _foto(ruta, lado=448):
-    """La foto, derecha (EXIF) y chica, en JPEG base64. (Con ffmpeg y -ss, una foto sale vacia.)"""
+def _foto(ruta, lado=None):
+    """La foto, derecha (EXIF) y chica (lado_ia), en JPEG base64. (Con ffmpeg y -ss, una foto sale vacia.)"""
+    lado = lado or lado_ia()
     try:
         import io
         from PIL import Image, ImageOps
@@ -1089,6 +1134,48 @@ def quien_ocupa():
     if not abiertos:
         return "otro programa la ocupa"
     return "%s la %s" % (" y ".join(abiertos), "ocupan" if len(abiertos) > 1 else "ocupa")
+
+
+ESPERA_TARJETA_S = 600           # (mejora 2523) lo más que la IA grande espera a que la tarjeta tenga sitio
+ESPERA_TARJETA_PASO_S = 10       # cada cuánto vuelve a mirar
+
+
+def esperar_tarjeta(log=None, tope_s=None):
+    """(22-dic, mejora 2523; VISTO en el registro del 21-dic, XV 13-dic: 18:03 «Sin IA grande (solo 9.2 GB de video
+    libres…)» —le faltaban 0,8 GB con Retouch4me trabajando—, los videos de 30 y 45 min se planearon con las IA chicas y
+    la IA grande vio las 39 tomas 20 min después, ya armados: el minuto 28 salió con la fogata desenfocada y la cámara al
+    piso) Antes de que la IA grande mire las tomas: si la tarjeta no tiene sitio, ESPERA (mira cada 10 s, hasta
+    ESPERA_TARJETA_S o TRAILER_ESPERA_TARJETA_S) diciendo quién la ocupa; si no se libera, lo avisa bien claro y siguen
+    las IA chicas. True si hay sitio. Nunca en el hilo de la ventana (duerme)."""
+    try:
+        import rendimiento
+        ok, motivo = rendimiento.ia_grande()
+        if ok or _gemma["no"] or "libres" not in motivo or not mejoras.activa(2523):
+            return ok
+        if _gemma.get("url"):
+            return True                          # ya está encendida: buena parte de lo ocupado es ella
+        tope = float(os.environ.get("TRAILER_ESPERA_TARJETA_S") or ESPERA_TARJETA_S) if tope_s is None else float(tope_s)
+    except Exception:
+        return True
+    t0, dicho = time.time(), 0.0
+    while time.time() - t0 < tope:
+        if log and time.time() - dicho >= 120:
+            dicho = time.time()
+            log("La IA grande espera a la tarjeta de video (%s; %s): hasta %d min más. Para que mire las tomas ya, "
+                "cierra ese programa." % (motivo, quien_ocupa(), max(1, int(round((tope - (dicho - t0)) / 60.0)))))
+        rutas.revisar_parada()
+        time.sleep(max(0.2, min(ESPERA_TARJETA_PASO_S, tope - (time.time() - t0))))
+        ok, motivo = rendimiento.ia_grande()
+        if ok:
+            _gemma["motivo"] = None
+            if log:
+                log("La tarjeta de video ya tiene sitio (esperó %d s): la IA grande mira las tomas." % (time.time() - t0))
+            return True
+    if log:
+        log("Aviso: la tarjeta de video no se liberó en %d min (%s; %s): las tomas las ven solo las IA chicas y es más "
+            "fácil que se cuele una toma mala. Para la revisión completa, cierra ese programa y vuelve a armar." % (
+                max(1, int(round(tope / 60.0))), motivo, quien_ocupa()))
+    return False
 
 
 def aviso_memoria(log, s_por_cuadro=None):
@@ -1310,9 +1397,21 @@ _hw = {"fallos": 0}
 # (4-dic) mientras se miden los videos el decodificador de la tarjeta va al 99 %: la primera vista que mira a la vez
 # (analizar_material._VistaTemprana) saca sus cuadros con el procesador (MEDIDO: 0,112 s por cuadro, «auto» 0,118):
 # describir(..., sin_tarjeta=True)
-def _cuadro(ruta, t, lado=448, sin_tarjeta=False, _antes=True):
+def _giro(ruta):
+    """(23-dic, mejora 2776) Los grados que hay que girar esa toma para verla derecha (orientacion.para_mirar); 0 = ninguno."""
+    try:
+        import orientacion
+        return orientacion.para_mirar(ruta)
+    except Exception:
+        return 0
+
+
+def _cuadro(ruta, t, lado=None, sin_tarjeta=False, _antes=True):
+    lado = lado or lado_ia()
+    g = _giro(ruta)                              # (2776) la grabada con el celular de cabeza o acostado, derecha
     base = ["-ss", "%.2f" % max(0.0, t), "-i", ruta, "-frames:v", "1",
-            "-vf", "scale=%d:%d:force_original_aspect_ratio=decrease" % (lado, lado),
+            "-vf", "scale=%d:%d:force_original_aspect_ratio=decrease" % (lado, lado)
+            + (sys.modules["orientacion"].GIRO_FF[g] if g else ""),
             "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]
     if _hw["fallos"] < 3 and not sin_tarjeta:
         # (4-dic, MEDIDO con 6 a la vez como en el análisis: «cuda» reserva 337 MB de la tarjeta POR ffmpeg —2,6 GB con
@@ -1322,7 +1421,7 @@ def _cuadro(ruta, t, lado=448, sin_tarjeta=False, _antes=True):
                            capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
         if r.returncode == 0 and r.stdout:
             _hw["fallos"] = 0
-            _guardar_cuadro(ruta, t, r.stdout)
+            _guardar_cuadro(ruta, t, r.stdout, lado)
             return base64.b64encode(r.stdout).decode()
         if _sin_cuadro(r) and _antes and t >= 0.6:
             # (14-dic, VISTO en la boda 14-nov: el archivo dice 73,11 s y su video acaba a los 72,67) sin cuadro que
@@ -1336,7 +1435,7 @@ def _cuadro(ruta, t, lado=448, sin_tarjeta=False, _antes=True):
     r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "2"] + base,
                        capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
     if r.returncode == 0 and r.stdout:
-        _guardar_cuadro(ruta, t, r.stdout)
+        _guardar_cuadro(ruta, t, r.stdout, lado)
         return base64.b64encode(r.stdout).decode()
     if _sin_cuadro(r) and _antes and t >= 0.6:
         return _cuadro(ruta, t - 0.6, lado, True, _antes=False)
@@ -1363,10 +1462,11 @@ def _dir_cuadros(ruta):
     except OSError:
         return None
     nombre = re.sub(r"[^\w\- ()]", "_", os.path.basename(ruta))
-    return os.path.join(CARPETA_CUADROS, "%s_%d" % (nombre, tam))
+    g = _giro(ruta)                              # (2776) los cuadros enderezados, aparte: no se mezclan con los de antes
+    return os.path.join(CARPETA_CUADROS, "%s_%d%s" % (nombre, tam, "g%d" % g if g else ""))
 
 
-def _guardar_cuadro(ruta, t, jpg):
+def _guardar_cuadro(ruta, t, jpg, lado=LADO_CHICO):
     d = _dir_cuadros(ruta)
     if not d:
         return
@@ -1374,6 +1474,8 @@ def _guardar_cuadro(ruta, t, jpg):
         os.makedirs(d, exist_ok=True)
         p = os.path.join(d, "%07.1f.jpg" % max(0.0, t))
         if not os.path.exists(p):
+            if lado > LADO_CHICO:                 # (2550) al disco sigue yendo el chico (~30 KB): son miles por evento
+                jpg = _achicar(jpg)
             with open(p + ".tmp", "wb") as f:
                 f.write(jpg)
             os.replace(p + ".tmp", p)
@@ -1382,11 +1484,34 @@ def _guardar_cuadro(ruta, t, jpg):
         pass
 
 
-def cuadro_guardado(ruta, t, tolerancia=1.6):
-    """La ruta del cuadro guardado mas cercano a ese segundo (a menos de `tolerancia`), o None."""
+def _achicar(jpg):
+    """El JPEG a LADO_CHICO."""
+    try:
+        import io
+        from PIL import Image
+        with Image.open(io.BytesIO(jpg)) as im0:
+            im0.draft("RGB", (LADO_CHICO, LADO_CHICO))
+            im = im0.convert("RGB")
+        im.thumbnail((LADO_CHICO, LADO_CHICO))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=88)
+        return b.getvalue()
+    except Exception:
+        return jpg
+
+
+def cuadro_guardado(ruta, t, tolerancia=1.6, derecho=False):
+    """La ruta del cuadro guardado mas cercano a ese segundo (a menos de `tolerancia`), o None. derecho (2776): solo si está
+    guardado como se ve en el video; sin él (para el color da igual) vale el que haya."""
     d = _dir_cuadros(ruta)
-    if not d or not os.path.isdir(d):
+    if not d:
         return None
+    if not os.path.isdir(d):
+        crudo = re.sub(r"g(90|180|270)$", "", d)
+        d = None if derecho else next((x for x in (crudo, crudo + "g180", crudo + "g270", crudo + "g90")
+                                       if os.path.isdir(x)), None)
+        if not d:
+            return None
     if d not in _listas:
         try:
             _listas[d] = sorted(float(f[:-4]) for f in os.listdir(d) if f.endswith(".jpg"))
@@ -1415,7 +1540,8 @@ APUNTA = ("personas", "detalle", "techo", "piso", "pared", "tapado", "equipo", "
 APUNTA_BIEN = ("personas", "detalle")
 MOTIVOS = {"techo": "apunta al techo", "piso": "apunta al piso", "pared": "apunta a una pared", "tapado": "algo tapa",
            "equipo": "la camara tapa", "nada": "no se ve nada", "de_cabeza": "de cabeza o ladeada", "al_reves": "TOMA AL REVÉS (girada en el video)",
-           "estorbo": "algo pegado al lente tapa un costado", "sin_cabeza": "gente sin cabeza",
+           "estorbo": "algo pegado al lente tapa un costado",
+           "sin_cabeza": "gente de espaldas o sin cabeza",         # (22-dic) desde la 2555 casi todos son de espaldas
            "sin_cara": "no se ve ninguna cara",
            "texto_encima": "marca de agua, logo o pantalla"}       # (8-dic, mejora 44)
 # en cada cuadro solo interesan los momentos clave (para saber EN QUE SEGUNDO estan): la lista entera de etiquetas hacia
@@ -1485,12 +1611,63 @@ FORMATO_INSTANTE = {"type": "object", "properties": {
     "required": ["apunta", "de_cabeza", "cara", "sin_cabeza", "estorbo", "sonrie", "texto_encima", "etiquetas"]}
 
 
+# (22-dic, mejora 2555; la persona: «mejora las IA de análisis más profundo para que no se les pase») LA PREGUNTA DE
+# EDITOR, cuadro por cuadro: primero escribe qué VE y le pone NOTA; con 4 o menos dice qué lo echa a perder y con 5 o más,
+# los momentos y la sonrisa (la gramática se cierra ahí: tarda lo mismo). MEDIDO en 211 cuadros de la XV 19-dic mirados a
+# ojo (78 buenos y 133 malos), a 1072 px: la de siempre tira 7 buenos y se le pasan 57 malos; esta, 6 y 33. Y acierta más
+# en los momentos: ya no ve «beso» en un abrazo ni «primer_baile» en quien posa bajo un arco. Con la raya en 6 tiraría 11 y
+# se le pasarían 18: esos 5 buenos cuestan más que lo que caza, porque al armar el juez vuelve a mirar cada plano. No
+# compensó leer la nota con decimales (las probabilidades de cada cifra): el doble de lento por 3 puntos.
+# Solo la contesta la grande en GGUF (es con quien se midió) y solo los cuadros de video: ni el dron ni las fotos, que
+# siguen con la de siempre. Lo YA analizado no se vuelve a mirar: INSTANTES_V no cambia y las dos respuestas se guardan igual.
+# No tocar la pregunta sin volver a medirla.
+INSTANTE_NOTA_MALA = 4
+INSTANTE_DEFECTO = {"espaldas": "sin_cabeza", "sin_cabeza": "sin_cabeza", "tapado": "tapado", "oscuro": "nada",
+                    "borroso": "nada", "de_cabeza": "de_cabeza", "texto_encima": "texto_encima", "vacio": "nada"}
+PROMPT_INSTANTE_EDITOR = (
+    "Eres el editor de un video PROFESIONAL de boda o de XV años. Esta imagen es un cuadro del material grabado. Contesta "
+    "lo que VES, sin suponer. Responde SOLO un JSON con estos campos, en este orden:\n"
+    "\"ve\": qué se ve, en 4 a 10 palabras: quién o qué es lo principal y si se le ve la cara, está de espaldas o algo lo "
+    "tapa;\n" + PROMPT_INSTANTE[PROMPT_INSTANTE.index('"apunta":'):PROMPT_INSTANTE.index('"de_cabeza":')] +
+    "\"cara\": true si a la persona principal (o a alguien importante) se le ve la CARA, de frente o de perfil, con la "
+    "cabeza entera dentro del cuadro; false si no hay caras o solo se ven nucas, espaldas o caras tapadas o borrosas;\n"
+    "\"nota\": del 1 al 10, qué tan bueno es el cuadro para el video: 10 = hermoso, se ve la emoción y la cara; 7 = bueno; "
+    "5 = pasa; 4 o menos = un editor lo quitaría. Un lugar, un adorno o un detalle bonito y bien encuadrado, sin gente, "
+    "también es bueno;\n"
+    "Si la nota es 4 o menos, \"defecto\": lo que lo echa a perder: \"espaldas\" (la persona principal da la espalda), "
+    "\"sin_cabeza\" (el cuadro le corta la cabeza o solo se ve su cuerpo o su ropa), \"tapado\" (algo o alguien pegado a la "
+    "cámara tapa), \"oscuro\", \"borroso\" (desenfocado o barrido), \"de_cabeza\" (la imagen está de cabeza o muy ladeada), "
+    "\"texto_encima\" (marca de agua, logo de una app o la pantalla de un aparato) o \"vacio\" (no hay nada que mirar).\n"
+    "Si la nota es 5 o más: \"sonrie\": true si la persona principal se ve con claridad SONRIENDO o riendo; \"etiquetas\": "
+    "SOLO los momentos de esta lista que estén pasando en el cuadro (si ninguno, []): %s." % ", ".join(MOMENTOS_CLAVE))
+_EDITOR_ANTES = {"ve": {"type": "string", "maxLength": 80}, "apunta": {"type": "string", "enum": list(APUNTA)},
+                 "cara": {"type": "boolean"}}
+_EDITOR_PIDE = ["ve", "apunta", "cara", "nota"]
+_EDITOR_ETIQUETAS = {"type": "array", "items": {"type": "string", "enum": list(MOMENTOS_CLAVE)}}
+FORMATO_INSTANTE_EDITOR = {"type": "object", "properties": dict(
+    _EDITOR_ANTES, nota={"type": "integer"}, defecto={"type": "string", "enum": list(INSTANTE_DEFECTO)},
+    sonrie={"type": "boolean"}, etiquetas=_EDITOR_ETIQUETAS), "required": _EDITOR_PIDE}
+FORMATO_INSTANTE_EDITOR_CORTO = {"anyOf": [
+    {"type": "object", "properties": dict(_EDITOR_ANTES, nota={"enum": list(range(INSTANTE_NOTA_MALA + 1, 11))},
+                                          sonrie={"type": "boolean"}, etiquetas=dict(_EDITOR_ETIQUETAS, maxItems=4)),
+     "required": _EDITOR_PIDE + ["sonrie", "etiquetas"]},
+    {"type": "object", "properties": dict(_EDITOR_ANTES, nota={"enum": list(range(1, INSTANTE_NOTA_MALA + 1))},
+                                          defecto={"type": "string", "enum": list(INSTANTE_DEFECTO)}),
+     "required": _EDITOR_PIDE + ["defecto"]}]}
+
+
+def _pregunta_editor():
+    return mejoras.activa(2555) and not mejoras.activa(17) and grande() and bool(gemma_gguf())
+
+
 def motivo_cuadro(d):
     """'' si el cuadro sirve; si no, la razon (una clave de MOTIVOS). La regla de la persona: si sale gente, se le tiene
     que ver la cara; sin cabeza, solo cuerpo, de espaldas o algo raro, fuera."""
     apunta = str(d.get("apunta") or "nada").strip().lower()
     if apunta not in APUNTA_BIEN:
         return apunta if apunta in APUNTA else "nada"
+    if "nota" in d:                          # (22-dic, mejora 2555) contestó la pregunta de editor: manda la nota
+        return "" if int(d["nota"]) > INSTANTE_NOTA_MALA else INSTANTE_DEFECTO.get(str(d.get("defecto")), "nada")
     if _si(d.get("de_cabeza")):
         return "de_cabeza"
     if _si(d.get("texto_encima")):           # (8-dic, mejora 44) marca de agua, logo o pantalla: fuera
@@ -1551,7 +1728,7 @@ def _respuesta_corta():
     return mejoras.activa(17) and grande()
 
 
-def _cuerpo_instante(nombre, img):
+def _cuerpo_instante(nombre, img, editor=False):
     # (9-dic, mejora 104) «texto_primero»: la pregunta es siempre la misma; con el texto antes de la imagen el motor
     # GGUF (servidor_llama) la recuerda y solo lee la imagen. El de 4 bits (servidor_gemma) no mira esa clave.
     primero = mejoras.activa(104)
@@ -1560,6 +1737,11 @@ def _cuerpo_instante(nombre, img):
                 "options": {"temperature": 0, "num_predict": 40, "num_ctx": NUM_CTX},
                 "messages": [{"role": "user", "images": [img], "content": PROMPT_INSTANTE.replace(
                     _INSTANTE_PIDE_JSON, _INSTANTE_PIDE_DATOS) + PROMPT_INSTANTE_CORTO}]}
+    if editor and _pregunta_editor():
+        return {"model": nombre, "stream": False, "format": FORMATO_INSTANTE_EDITOR, "keep_alive": "10m",
+                "gramatica": FORMATO_INSTANTE_EDITOR_CORTO, "texto_primero": primero,
+                "options": {"temperature": 0, "num_predict": 160, "num_ctx": NUM_CTX},
+                "messages": [{"role": "user", "content": PROMPT_INSTANTE_EDITOR, "images": [img]}]}
     return {"model": nombre, "stream": False, "format": FORMATO_INSTANTE, "keep_alive": "10m", "texto_primero": primero,
             "options": {"temperature": 0, "num_predict": 160, "num_ctx": NUM_CTX},
             "messages": [{"role": "user", "content": PROMPT_INSTANTE, "images": [img]}]}
@@ -1582,9 +1764,103 @@ def _json_instante(texto):
     return d
 
 
-def _ver_cuadro(nombre, img):
-    d = _json_instante(_pedir("/api/chat", _cuerpo_instante(nombre, img), timeout=120.0)["message"]["content"])
+def _ver_cuadro(nombre, img, editor=False):
+    """(etiquetas, motivo) de un cuadro. editor: con la pregunta de editor (mejora 2555), si la IA encendida la sabe."""
+    d = _json_instante(_pedir("/api/chat", _cuerpo_instante(nombre, img, editor), timeout=120.0)["message"]["content"])
     return _leer_instante(d, img)
+
+
+class Visto(tuple):
+    """(etiquetas, motivo) de un cuadro, con lo que además dijo la pregunta de editor: .nota (1-10) y .ve (qué se ve)."""
+    nota, ve = None, ""
+
+
+# (22-dic, mejora 2525; la persona: «mejora el juez para que ya no pasen esos errores que apuntan al piso») EL JUEZ DE
+# CUADROS: otra pregunta a la misma IA grande, de EDITOR, sobre un cuadro FRESCO de un plano ya puesto en el video.
+# MEDIDO en 21 planos del XV 13-dic etiquetados a mano (cuadro a 896 px, 1,9 s por cuadro): la pregunta de siempre
+# (PROMPT_INSTANTE) solo decía «sin_cabeza»; una primera pregunta de editor con seis defectos de sí o no acertaba el
+# fotógrafo y nada más; con ESTA, la NOTA de 4 o menos en uno de dos cuadros caza los 9 malos (la espalda que tapa, el
+# fotógrafo, la fogata a oscuras, el barrido, la cámara yéndose al techo). Los sí o no sueltos NO sirven de juez
+# («de_espaldas» sale también en planos buenos): manda la nota y el motivo solo le pone nombre. No tocar la pregunta
+# sin volver a medirla (cambia JUEZ_VERSION: lo guardado con otra versión no vale).
+PROMPT_JUEZ = """Eres el editor que revisa un tráiler PROFESIONAL de boda o de XV años antes de entregarlo. Esta imagen es un cuadro de un plano que ya está en el video. Contesta lo que VES, sin suponer:
+- "que_se_ve": una frase corta.
+- "apunta": "escena" si la cámara apunta a la escena; "piso", "techo", "pared" o "nada" si apunta ahí y no a la gente ni a algo bonito.
+- "sujeto": quién o qué es lo principal: "festejada", "pareja", "familia", "invitados", "lugar", "detalle" o "nadie".
+- "cara_visible": true si a la persona principal (o a alguien importante) se le ve la cara, de frente o de perfil.
+- "primer_plano": cuánto del cuadro ocupa alguien o algo PEGADO a la cámara que no es el sujeto y lo tapa (una espalda, una nuca, un hombro, una cabeza desenfocada, un mueble): "nada", "poco" o "mucho".
+- "de_espaldas": true si la persona más grande del cuadro da la espalda a la cámara.
+- "intruso": true si un fotógrafo, camarógrafo o alguien con cámara, celular en alto, luz o equipo sale en el cuadro y estorba.
+- "oscuro": true si está tan oscuro que no se distingue quién es ni qué pasa.
+- "borroso": true si lo principal está desenfocado o barrido.
+- "cortado": true si a la persona principal le falta la cabeza o el borde del cuadro la parte.
+- "nota": del 1 al 10, qué tan bueno es este cuadro para un tráiler profesional (10 = hermoso, se ve la emoción y la cara; 5 = pasa; 3 o menos = un editor lo quitaría).
+Responde solo con JSON: {"que_se_ve": "", "apunta": "escena", "sujeto": "festejada", "cara_visible": true, "primer_plano": "nada", "de_espaldas": false, "intruso": false, "oscuro": false, "borroso": false, "cortado": false, "nota": 7}"""
+_JUEZ_SI_NO = ("cara_visible", "de_espaldas", "intruso", "oscuro", "borroso", "cortado")
+FORMATO_JUEZ = {"type": "object", "properties": dict(
+    [("que_se_ve", {"type": "string"}),
+     ("apunta", {"type": "string", "enum": ["escena", "piso", "techo", "pared", "nada"]}),
+     ("sujeto", {"type": "string", "enum": ["festejada", "pareja", "familia", "invitados", "lugar", "detalle",
+                                            "nadie"]}),
+     ("primer_plano", {"type": "string", "enum": ["nada", "poco", "mucho"]}), ("nota", {"type": "integer"})]
+    + [(k_, {"type": "boolean"}) for k_ in _JUEZ_SI_NO]),
+    "required": ["que_se_ve", "apunta", "sujeto", "primer_plano", "nota"] + list(_JUEZ_SI_NO)}
+JUEZ_VERSION = 2            # de la pregunta: lo guardado (analisis/juez_cuadros.json) con otra no vale
+JUEZ_LADO = 896             # lado del cuadro que mira el juez (a 448 no distingue una espalda de la escena)
+JUEZ_NOTA_MALA = 4          # del 1 al 10: con esta nota o menos en un cuadro, el plano se cambia
+# (22-dic, mejora 2548; la persona: «sigue mejorando… su rendimiento de análisis y juez». MEDIDO en llama.log, 1.592
+# preguntas del juez: de los 2,2 s de cada cuadro, 1,5 se van en ESCRIBIR ~100 casillas y casi la mitad son los seis sí o
+# no del final, que solo le ponen nombre a lo malo) La MISMA pregunta con otra gramática: con una nota buena la respuesta
+# se cierra ahí; con una mala sigue con sus sí o no, como siempre. La nota va ANTES que ellos y hasta ella se escribe lo
+# mismo casilla por casilla: no cambia. La pista de las claves sigue saliendo de FORMATO_JUEZ («format»)
+_JUEZ_ANTES = {k_: v_ for k_, v_ in FORMATO_JUEZ["properties"].items() if k_ != "nota" and k_ not in _JUEZ_SI_NO}
+# (22-dic, mejora 2606; MEDIDO en 351 cuadros con verdad: la nota sola caza 90 de los 133 malos —68 %—; con «de espaldas
+# y sin cara», 114 —86 %— y tira 7 buenos de 70 en vez de 5. En 60 cuadros, 0,78 s cada uno contra 0,81: no cuesta) con
+# una nota buena también dice si se ve la cara y si está de espaldas: juez_plan._Fresco.flojo cambia ese plano si hay otro
+_JUEZ_CARA = {k_: {"type": "boolean"} for k_ in ("cara_visible", "de_espaldas")} if mejoras.activa(2606) else {}
+FORMATO_JUEZ_CORTO = {"anyOf": [
+    {"type": "object", "properties": dict(_JUEZ_ANTES, nota={"enum": list(range(JUEZ_NOTA_MALA + 1, 11))}, **_JUEZ_CARA),
+     "required": list(_JUEZ_ANTES) + ["nota"] + list(_JUEZ_CARA)},
+    {"type": "object", "properties": dict(_JUEZ_ANTES, nota={"enum": list(range(0, JUEZ_NOTA_MALA + 1))},
+                                          **{k_: {"type": "boolean"} for k_ in _JUEZ_SI_NO}),
+     "required": list(_JUEZ_ANTES) + ["nota"] + list(_JUEZ_SI_NO)}]}
+
+
+def leer_juez(d):
+    """(nota 1-10, motivo en palabras) de la respuesta del juez; (None, «») si no dio nota. El motivo dice lo peor
+    que le ve aunque la nota sea buena: quien decide si el plano es malo es la nota (juez_plan._Fresco.juez)."""
+    try:
+        nota = max(1, min(10, int((d or {}).get("nota"))))
+    except Exception:
+        return None, ""
+    if d.get("intruso") is True or str(d.get("primer_plano")) == "mucho":
+        return nota, "algo delante"
+    if str(d.get("apunta") or "escena") != "escena" or str(d.get("sujeto")) == "nadie":
+        return nota, "al piso o sin gente"
+    if d.get("oscuro") is True:
+        return nota, "a oscuras"
+    if d.get("borroso") is True:
+        return nota, "borrosa"
+    if d.get("cortado") is True or (d.get("de_espaldas") is True and d.get("cara_visible") is False):
+        return nota, "cortada o de espaldas"
+    return nota, "floja"
+
+
+def juez_cuadro(nombre, img, crudo=False):
+    """(mejora 2525) El JUEZ mira un cuadro (JPEG en base64, lado JUEZ_LADO) con la IA grande ya encendida (`nombre`
+    = modelo(log)) → leer_juez; crudo=True: el JSON tal cual (para calibrar). (None, «») o {} si no contestó."""
+    cuerpo = {"model": nombre, "stream": False, "format": FORMATO_JUEZ, "keep_alive": "10m",
+              "texto_primero": mejoras.activa(104),
+              "options": {"temperature": 0, "num_predict": 200, "num_ctx": NUM_CTX},
+              "messages": [{"role": "user", "content": PROMPT_JUEZ, "images": [img]}]}
+    if mejoras.activa(2548):
+        cuerpo["gramatica"] = FORMATO_JUEZ_CORTO     # solo la entiende servidor_llama; los demás, con «format»
+    try:
+        t = str(_pedir("/api/chat", cuerpo, timeout=120.0)["message"]["content"] or "").strip()
+        d = json.loads(t[t.index("{"):t.rindex("}") + 1])
+    except Exception:
+        return {} if crudo else (None, "")
+    return d if crudo else leer_juez(d)
 
 
 def _leer_instante(d, img):
@@ -1595,7 +1871,10 @@ def _leer_instante(d, img):
         motivo = ""
     if not motivo and _si(d.get("sonrie")) and _si(d.get("cara")):
         et.append("sonrisa")                     # (v6) el armado prefiere cortar donde la persona sonrie
-    return et, motivo
+    r = Visto((et, motivo))
+    if "nota" in d:
+        r.nota, r.ve = int(d["nota"]), str(d.get("ve") or "").strip()[:80]
+    return r
 
 
 # (30-nov, la persona: «que incluso con un modelo pequeño haga lo de un grande», «no necesitas un modelo que ocupe toda
@@ -1628,7 +1907,7 @@ def _contar(quien):
         CUENTA_VISTA[quien] += 1
 
 
-def _ver_en_cascada(nombre, ligera, img):
+def _ver_en_cascada(nombre, ligera, img, editor=False):
     """(etiquetas, motivo) de un cuadro. Con la IA grande, la ligera solo decide lo MALO que ve con seguridad (de
     cabeza, techo, piso: no se usa, asi que sus etiquetas no importan); todo lo que puede servir lo mira la grande
     (30-nov, revision: si la ligera daba los «sirve», esos cuadros perdian beso, anillos o sonrisa, que usa el armado).
@@ -1640,7 +1919,7 @@ def _ver_en_cascada(nombre, ligera, img):
             _contar("ligera")
             return v["etiquetas"], v["motivo"]
     if nombre:
-        r = _ver_cuadro(nombre, img)
+        r = _ver_cuadro(nombre, img, editor)
         _contar("grande")
         return r
     return None
@@ -1697,12 +1976,12 @@ def instantes(ruta, dur, log=None, fuera=None, limite=None, dron=False, previos=
     def ver(cuadro):
         rutas.revisar_parada()                    # «Cancelar»: lo que quedaba en fila no se pregunta
         img = cuadro.result()
-        return _ver_en_cascada(nombre, ligera, img) if img else None
+        return _ver_en_cascada(nombre, ligera, img, editor=not dron) if img else None
     def pedir(t):
         n = a_la_vez()                            # (4-dic) un pozo por tamaño: si el servidor pasa a 8, crece
-        return _pozo("modelo%d" % n, n).submit(ver, cuadros(ruta, [t])[0])
+        return _pozo("modelo%d" % n, n).submit(ver, cuadros(ruta, [t], lado_ia(True))[0])
 
-    pedidos, fallos = [0], [0]
+    pedidos, fallos, dicho = [0], [0], {}
 
     def recoger(t, tarea):
         pedidos[0] += 1
@@ -1718,6 +1997,8 @@ def instantes(ruta, dur, log=None, fuera=None, limite=None, dron=False, previos=
             # si fallan muchos, la toma no se guarda: se vuelve a mirar la proxima vez
             fallos[0] += 1
             return [round(t, 1), [], None, FALLO]
+        if getattr(r, "nota", None):
+            dicho["%.1f" % t] = [r.nota, r.ve]
         return [round(t, 1), r[0], not r[1], r[1]]
     # un cuadro «vale» por medio paso a cada lado: se salta solo si TODO ese tramo ya esta fuera (con medio segundo de
     # margen se colaban 2 planos en 750 pegados a un cuadro que la IA habia marcado malo; asi, ninguno, y cuesta 40 s)
@@ -1754,6 +2035,7 @@ def instantes(ruta, dur, log=None, fuera=None, limite=None, dron=False, previos=
                 fallos[0], pedidos[0], os.path.basename(ruta)))
         return None
     out = Instantes(x for x in out if x is not None)
+    out.dicho = dicho
     if not nombre and pedidos[0] and modo_vista() != "ligera":
         out.por = "ligera"
     return out
@@ -1763,8 +2045,11 @@ class Instantes(list):
     """(7-dic, VISTO en la boda 28-nov: la E4B se reinició a las 11:47 con la tarjeta llena y no volvió —«solo 9,4 GB de
     video libres»—; las tomas que se revisaron DESPUÉS las juzgó solo la vista ligera, se guardaron como vistas por la
     grande y dieron «0 momentos clave» en 256 cuadros) La lista de instantes; por = "ligera" si la IA grande no estaba
-    al mirarla: así queda marcada (ia["instantes_por"]) y se repasa con la grande (analizar_material._repasar_con_grande)."""
+    al mirarla: así queda marcada (ia["instantes_por"]) y se repasa con la grande (analizar_material._repasar_con_grande).
+    dicho = (22-dic, mejora 2555) {segundo: [nota, qué se ve]} de los cuadros que contestaron la pregunta de editor
+    (queda en ia["instantes_dicho"])."""
     por = None
+    dicho = None
 
 
 # (6-dic, la persona: «Mejora la IA grande para aprovecharla mejor… ¿Gemma es la mejor opción?»; «sí, haz pruebas» de la
@@ -1822,16 +2107,18 @@ def _libs_12b(py, log=None):
     return libs if listo() else None
 
 
-def _cuadro_de(ruta, t):
-    """El cuadro de ese segundo: el que ya se guardó en la revisión cuadro por cuadro o, si no está, con ffmpeg."""
-    g = cuadro_guardado(ruta, t, tolerancia=0.2)
+def _cuadro_de(ruta, t, lado=None):
+    """El cuadro de ese segundo: el que ya se guardó en la revisión cuadro por cuadro o, si no está (o si la IA mira más
+    grande que lo guardado: 2550), con ffmpeg."""
+    lado = lado or lado_ia()
+    g = cuadro_guardado(ruta, t, tolerancia=0.2, derecho=True) if lado <= LADO_CHICO else None
     if g:
         try:
             with open(g, "rb") as f:
                 return base64.b64encode(f.read()).decode()
         except OSError:
             pass
-    return _cuadro(ruta, t)
+    return _cuadro(ruta, t, lado)
 
 
 class _Servidor12b(object):
@@ -1937,7 +2224,7 @@ def revisar_foto(ruta, log=None):
     nombre, ligera = _vista(log)
     if not (nombre or ligera):
         return None
-    img = _foto(ruta)
+    img = _foto(ruta, lado_ia(True))
     if not img:
         return None
     try:
@@ -2007,7 +2294,8 @@ def describir(tipo, ruta, dur=0.0, log=None, sin_tarjeta=False):
         imgs = [_foto(ruta)]
     else:
         imgs = []
-        for f in cuadros(ruta, [dur * (k + 1) / 4.0 for k in range(3)] if dur > 0 else [0.0],    # los 3 a la vez
+        # los 3 a la vez; (23-dic) de un solo cuadro, ese: pedía después de él, no salía nada y Gemma se encendía otra vez
+        for f in cuadros(ruta, [dur * (k + 1) / 4.0 for k in range(3)] if dur > 0.1 else [0.0],
                          sin_tarjeta=sin_tarjeta):
             try:
                 imgs.append(f.result())
@@ -2043,9 +2331,13 @@ def describir(tipo, ruta, dur=0.0, log=None, sin_tarjeta=False):
         belleza = max(1, min(10, int(round(float(d.get("belleza"))))))
     except (TypeError, ValueError):
         belleza = None
-    return {"v": VERSION, "modelo": nombre_modelo(nombre), "momento": mom, "escena": str(d.get("escena") or "")[:80],
-            "etiquetas": etiquetas, "equipo": equipo, "belleza": belleza,
-            "util": not equipo and util is not False and str(util).lower() != "false"}
+    visto = {"v": VERSION, "modelo": nombre_modelo(nombre), "momento": mom, "escena": str(d.get("escena") or "")[:80],
+             "etiquetas": etiquetas, "equipo": equipo, "belleza": belleza,
+             "util": not equipo and util is not False and str(util).lower() != "false"}
+    g = _giro(ruta) if tipo != "foto" else 0
+    if g:                                        # (2776) la IA ya la vio derecha: lo que dijo vale tal cual
+        visto["giro"] = g
+    return visto
 
 
 # (8-dic tarde, la persona: «casi siempre de los videos me muevo, enfoco al piso o hago paneos malos que no sirven, igual
@@ -2150,6 +2442,23 @@ PROMPT_DETALLE_2 = (
     "el beso o el movimiento más bonito, bien enfocado.")
 
 
+# (22-dic, mejora 2554) CADA imagen, mirada por sí sola: lo que se ve en ella y, después, su estado
+_CUADROS_ANTES = "\"cuadros\": una lista de %(n)d palabras, una por imagen y en el mismo orden: \"bien\" si se ve"
+_CUADROS_VE = (
+    "\"cuadros\": una lista de %(n)d objetos, uno por imagen y en el mismo orden. Mira CADA imagen por sí sola: en una "
+    "misma toma suele haber cuadros buenos y malos, no repitas el estado de la anterior sin mirarla. \"ve\": qué se ve en "
+    "ESA imagen, en 3 a 7 palabras (quién sale y si se le ve la cara o está de espaldas, o qué hay); \"estado\": "
+    "\"bien\" si se ve")
+_EXIGE_ANTES = "sé EXIGENTE, una toma mala no entra al video."
+_EXIGE_JUSTO = "un cuadro malo no entra al video, pero uno bueno tampoco se tira."
+assert _CUADROS_ANTES in PROMPT_DETALLE and _EXIGE_ANTES in PROMPT_DETALLE
+
+
+def forma_detalle():
+    """(para medir la 2554) letras: r = cada imagen con su rótulo, v = «qué se ve» en cada una, j = sin «sé EXIGENTE»."""
+    return os.environ.get("TRAILER_DETALLE_FORMA", "")
+
+
 def claves_de(tipo):
     return tuple(DETALLE_CLAVES.get(str(tipo or "").lower(), DETALLE_CLAVE_OTRA)) + ("ninguno",)
 
@@ -2164,9 +2473,12 @@ def _formato_detalle(n, tipo=None):
         f["properties"] = {k: f["properties"][k] for k in DETALLE_ORDEN_2}
         f["required"] = list(DETALLE_ORDEN_2)
         return f
+    estado = {"type": "string", "enum": list(DETALLE_ESTADOS)}
+    if "v" in forma_detalle():
+        estado = {"type": "object", "properties": {"ve": {"type": "string", "maxLength": DETALLE_VE_LETRAS},
+                                                   "estado": estado}, "required": ["ve", "estado"]}
     return {"type": "object", "properties": {
-        "cuadros": {"type": "array", "items": {"type": "string", "enum": list(DETALLE_ESTADOS)}, "minItems": n,
-                    "maxItems": n},
+        "cuadros": {"type": "array", "items": estado, "minItems": n, "maxItems": n},
         "que_pasa": {"type": "string"},
         "quien": {"type": "string", "enum": list(DETALLE_QUIEN)},
         "plano": {"type": "string", "enum": list(DETALLE_PLANO)},
@@ -2184,6 +2496,7 @@ try:
     DETALLE_CASILLAS = int(os.environ.get("TRAILER_DETALLE_CASILLAS", "0") or 0)
 except ValueError:
     DETALLE_CASILLAS = 0
+DETALLE_VE_LETRAS = 60         # (mejora 2554) lo más que escribe de lo que ve en cada imagen
 DETALLE_CORTA_S = (3.0, 5.0)  # (mejora 1) menos de 3 s: 4 cuadros (2 del arranque y 2 del final); menos de 5 s: 5
 CAMBIO_BITS = 12              # (mejora 9) dos muestras de la toma son «la misma vista» si su huella difiere en menos
 
@@ -2350,8 +2663,12 @@ def detalle(ruta, dur, log=None, tipo="xv", base=None, nota="", oye="", momento=
     if len(imgs) != n or not all(imgs):          # sin todos no se sabe cuál es el arranque y cuál el final
         return False
     evento = DETALLE_EVENTO.get(str(tipo or "").lower()) or "un evento (boda, quinceañera, bautizo o fiesta)"
-    texto = PROMPT_DETALLE % {"evento": evento, "n": n, "dur": _seg_es(dur),
-                              "seg": ", ".join(_seg_es(t) for t in tiempos)}
+    forma, pregunta = forma_detalle(), PROMPT_DETALLE
+    if "v" in forma:
+        pregunta = pregunta.replace(_CUADROS_ANTES, _CUADROS_VE)
+    if "j" in forma:
+        pregunta = pregunta.replace(_EXIGE_ANTES, _EXIGE_JUSTO)
+    texto = pregunta % {"evento": evento, "n": n, "dur": _seg_es(dur), "seg": ", ".join(_seg_es(t) for t in tiempos)}
     if mejoras.activa(4):                        # respuesta más corta: escribir es lo que más tarda (medido)
         texto = texto.replace("una frase en español de 10 a 18 palabras", "una frase en español de 8 a 13 palabras")
     if nuevos:
@@ -2366,8 +2683,11 @@ def detalle(ruta, dur, log=None, tipo="xv", base=None, nota="", oye="", momento=
         texto += PROMPT_NOTA % str(nota)[:400]
     cuerpo = {"model": nombre, "stream": False, "format": _formato_detalle(n, tipo if nuevos else None),
               "keep_alive": "10m",
-              "options": {"temperature": 0, "num_predict": 240 + 8 * n + (40 if nuevos else 0), "num_ctx": NUM_CTX},
+              "options": {"temperature": 0, "num_predict": 240 + (36 if "v" in forma else 8) * n + (40 if nuevos else 0),
+                          "num_ctx": NUM_CTX},
               "messages": [{"role": "user", "content": texto, "images": imgs}]}
+    if "r" in forma:
+        cuerpo["messages"][0]["rotulos"] = ["Imagen %d (segundo %s):" % (k + 1, _seg_es(t)) for k, t in enumerate(tiempos)]
     casillas = DETALLE_CASILLAS or (140 if mejoras.activa(3) else 0)
     if casillas and grande():                    # (mejora 3) solo lo entiende nuestro servidor de la grande
         cuerpo["options"]["image_tokens"] = casillas
@@ -2383,7 +2703,8 @@ def detalle(ruta, dur, log=None, tipo="xv", base=None, nota="", oye="", momento=
         return False if isinstance(ex, (OSError, TimeoutError)) else None
     if not isinstance(d, dict):
         return None
-    est = [str(x).strip().lower() for x in (d.get("cuadros") or [])][:n]
+    ve = [str(x.get("ve") or "") for x in d.get("cuadros") or [] if isinstance(x, dict)]
+    est = [str(x.get("estado") if isinstance(x, dict) else x).strip().lower() for x in (d.get("cuadros") or [])][:n]
     if len(est) != n or any(x not in DETALLE_ESTADOS for x in est):
         return None
 
@@ -2403,8 +2724,10 @@ def detalle(ruta, dur, log=None, tipo="xv", base=None, nota="", oye="", momento=
         emocion = None
     papel = str(d.get("papel") or "").strip().upper()[:1]
     mas = {}
+    if len(ve) == n and os.environ.get("TRAILER_DETALLE_VE"):
+        mas["ve"] = ve
     if nuevos:
-        mas = {"v2": DETALLE_V2, "accion": de("accion", DETALLE_ACCION), "clave": de("clave", claves_de(tipo))}
+        mas = {**mas, "v2": DETALLE_V2, "accion": de("accion", DETALLE_ACCION), "clave": de("clave", claves_de(tipo))}
         try:
             k_m = int(d.get("mejor"))
             # (VISTO en el banco, 8-dic: en 5 de 20 tomas dijo «la imagen 1», casi todas largas: es su respuesta por

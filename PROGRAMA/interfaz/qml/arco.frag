@@ -3,8 +3,8 @@
 // video. Antes eran Shape + PathAngleArc: cada cambio de angulo hacia que QQuickShape rehiciera el trazo al pulir el
 // cuadro y llamara update() ahi mismo, y un QQuickWidget lo toma como OTRO cuadro 5 ms despues: MEDIDO, Trabajo.qml
 // pintaba ~120 c/s mientras avanzaba (62 con los arcos escondidos). Aqui el angulo es solo un numero para la GPU.
-// Se compila a arco.frag.qsb con
-//   pyside6-qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -o arco.frag.qsb arco.frag
+// Se compila con  python PROGRAMA/herramientas/sombreador.py PROGRAMA/interfaz/qml/arco.frag  (con la versión de Windows ya
+// compilada dentro: 23-dic, MEDIDO, su primer pintado baja de 9 ms a 0,6; los mismos píxeles)
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {

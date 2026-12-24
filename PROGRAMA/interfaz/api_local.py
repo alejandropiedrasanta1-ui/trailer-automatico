@@ -475,6 +475,10 @@ def _leer_trabajo(pg):
         dv = {"conectado": bool(pg.davinci or pg.listas or pg.partes or pg.salidos),
               "armando": (pg._armando() or None) if pg.estado_paso.get("armar") == "activo" else None,
               "armadas": sorted(pg.listas)}
+        if getattr(pg, "unido", False) and pg.estado_paso.get("analizar") == "activo":      # (23-dic, mejora 2820)
+            import progreso
+            d["analizar_en"] = {n: {"avance": round(pg.tr[k]["f"], 3), "listo": pg.tr[k]["t1"] is not None}
+                                for k, n in progreso.TRAMOS}
         if pg.estado_paso.get("render") in ("activo", "hecho"):
             dv["render"] = {"avance": round(float(pg.render), 3), "salieron": sorted(pg.salidos),
                             "total": pg.total_render(),

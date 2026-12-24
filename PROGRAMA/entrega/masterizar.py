@@ -54,6 +54,26 @@ def _leer_ebur128(texto):
     return (float(i[-1]) if i else None, float(tp[-1]) if tp else None)
 
 
+def _curva(texto, puntos=240):
+    """(22-dic, mejora 2626) el volumen de cada momento (LUFS momentáneos: ebur128 dice uno cada 100 ms al leer), en
+    `puntos` valores como mucho: con esto la página de armado dibuja la curva real. [] si no hay."""
+    m = [max(-60.0, float(x)) for x in re.findall(r"\bM:\s*(-?[\d.]+)", texto or "")]
+    n = min(puntos, len(m))
+    return [round(max(m[i * len(m) // n:(i + 1) * len(m) // n]), 1) for i in range(n)] if n >= 8 else []
+
+
+def _decir_curva(ruta, j, antes, despues, i, tp, log):
+    """(mejora 2626) una línea para la ventana: «volumen <archivo> | {a, b: curva antes y después; pa, pb: pico; ia, ib:
+    LUFS de todo el video}». Si algo falta, no se dice nada: es solo para el dibujo."""
+    try:
+        d = lambda x: max(-99.0, round(float(x), 1))
+        if antes and despues:
+            log("volumen %s | %s" % (os.path.basename(ruta), json.dumps(
+                {"a": antes, "b": despues, "pa": d(j["input_tp"]), "pb": d(tp), "ia": d(j["input_i"]), "ib": d(i)})))
+    except Exception:
+        pass
+
+
 def medir(ruta):
     """(LUFS integrado, pico verdadero dBTP) del audio."""
     r = _ff(["-i", ruta, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"])
@@ -65,12 +85,16 @@ def masterizar(ruta, log=print, antes_de_reemplazar=None):
     imagen del mismo archivo A LA VEZ que esto (el video se copia tal cual) y aquí espera a que termine de leerlo:
     Windows no deja reemplazar un archivo que otro programa tiene abierto."""
     base ="loudnorm=I=%g:TP=%g:LRA=%g" % (OBJETIVO_LUFS, PICO_MAX, RANGO)
-    r = _ff(["-i", ruta, "-vn", "-af", base + ":print_format=json", "-f", "null", "-"])
+    # (22-dic, mejora 2626) ebur128 delante deja pasar el audio igual y dice el volumen de cada momento: MEDIDO, loudnorm
+    # mide lo mismo a la centésima y la pasada tarda 0,4 s más en un video de 3 min
+    con_curva = _mejora(2626)
+    r = _ff(["-i", ruta, "-vn", "-af", ("ebur128," if con_curva else "") + base + ":print_format=json", "-f", "null", "-"])
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
     if not m:
         log("AVISO: no se pudo medir el audio de %s" % os.path.basename(ruta))
         return False
     j = json.loads(m.group(0))
+    curva = _curva(r.stderr) if con_curva else []
     filtro = (base + ":measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true"
               % (j["input_i"], j["input_tp"], j["input_lra"], j["input_thresh"], j["target_offset"]))
     tmp = ruta + ".master" + os.path.splitext(ruta)[1]
@@ -118,6 +142,8 @@ def masterizar(ruta, log=print, antes_de_reemplazar=None):
     nota = " antes del AAC, que suele subir el pico unas décimas" if i is not None else ""
     if i is None:
         i, tp = medir(ruta)
+    elif curva:
+        _decir_curva(ruta, j, curva, _curva(r.stderr), i, tp, log)
     log("Audio masterizado: %s  (antes %s LUFS / %s dBTP -> ahora %.1f LUFS / %.1f dBTP%s)" % (
         os.path.basename(ruta), j["input_i"], j["input_tp"], i if i is not None else 0, tp if tp is not None else 0,
         nota))
@@ -141,7 +167,7 @@ def _leer_imagen(ruta):
     # del video (0-1023): sin esto la saturacion y la luz salian 4 veces mas altas y avisaba «ALTA» sin motivo
     filtro = ("[0:v]split=2[a][b];[a]fps=1,scale=480:-2,format=yuv420p,signalstats,metadata=mode=print:file=-[s];"
               "[b]scale=320:-2,blackdetect=d=%.2f:pic_th=0.98:pix_th=0.06,freezedetect=n=0.003:d=%.2f[c]"
-              % (NEGRO_MIN_S, CONGELADO_MIN_S))
+              % (0.01 if _mejora(2705) else NEGRO_MIN_S, CONGELADO_MIN_S))
     r = None
     for acel in (["-hwaccel", "auto"], []):
         r = _ff(acel + ["-i", ruta, "-an", "-filter_complex", filtro,
@@ -183,6 +209,60 @@ def verificar_imagen(ruta, log=print):
 NEGRO_MIN_S = 1.0
 CONGELADO_MIN_S = 2.0
 SIN_REVISAR_INICIO_S, SIN_REVISAR_FINAL_S = 3.0, 12.0     # el fundido de la plantilla; la foto final con su tarjeta
+# (23-dic, mejora 2705; PROBADO con un video de 40 s y 3 cuadros negros en el 0:10 y 1 en el 0:15: «sin cuadros negros ni
+# congelados») el hueco de 1 a 3 cuadros es el que de verdad pasa y dura mucho menos de NEGRO_MIN_S. Se distingue del
+# fundido por cómo entra y sale: de golpe, con el cuadro de antes y el de después tan claros como los suyos de al lado
+NEGRO_CORTOS_MAX = 40            # los que se miran de cerca (cada uno, una lectura de medio segundo de video)
+NEGRO_GOLPE = 0.6                # parte de la luz de sus 4 cuadros de al lado que ya tiene el cuadro pegado al negro
+NEGRO_SE_NOTA = 10.0             # y lo que sube la luz (0-255): en una escena casi a oscuras no se nota
+
+
+def _negro_de_golpe(ruta, a, b):
+    """¿El negro [a, b] (segundos) es un hueco —entra y sale de golpe— y no el fundido entre dos momentos?"""
+    try:
+        w, h = 64, 36
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-ss", "%.3f" % max(0.0, a - 0.3), "-i", ruta, "-t",
+                            "%.3f" % (b - a + 0.6), "-an", "-vf", "scale=%d:%d,format=gray" % (w, h), "-f", "rawvideo", "-"],
+                           capture_output=True, timeout=120, creationflags=SIN_VENTANA)
+        luz = [sum(r.stdout[k:k + w * h]) / float(w * h) for k in range(0, len(r.stdout) - w * h + 1, w * h)]
+        fondo = min(luz)
+        k0 = k1 = luz.index(fondo)
+        while k0 > 0 and luz[k0 - 1] <= fondo + 4:
+            k0 -= 1
+        while k1 + 1 < len(luz) and luz[k1 + 1] <= fondo + 4:
+            k1 += 1
+        for lado in (luz[max(0, k0 - 4):k0][::-1], luz[k1 + 1:k1 + 5]):      # el primero de cada lado, el pegado al negro
+            if not lado or lado[0] - fondo < max(NEGRO_SE_NOTA, NEGRO_GOLPE * (max(lado) - fondo)):
+                return False
+        return True
+    except Exception:
+        return False
+
+
+CONGELADO_IGUAL = 0.06           # (mejora 2773) lo que cambia de media (0-255) entre dos cuadros que son el mismo
+CONGELADO_MIRA_S = 4.0           # se miran los primeros segundos de cada uno
+CONGELADOS_MAX = 40
+
+
+def _congelado_de_verdad(ruta, a, b):
+    """(23-dic, mejora 2773; VISTO en el 30 min del XV 19-dic: 3 «congelado» de 2 s y ni un cuadro igual a otro: ella
+    sentada, quieta, ante el altar y la cámara en su trípode) ¿Se repite el MISMO cuadro en [a, b]? Un video trabado da
+    cuadros iguales; la gente quieta siempre cambia algo (0,5-0,9 de media). True si no se pudo mirar."""
+    try:
+        w, h = 480, 270
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-threads", "4", "-ss", "%.3f" % (a + 0.1), "-i", ruta, "-t",
+                            "%.3f" % max(0.3, min(CONGELADO_MIRA_S, b - a - 0.2)), "-an", "-vf",
+                            "scale=%d:%d,format=gray" % (w, h), "-f", "rawvideo", "-"],
+                           capture_output=True, timeout=120, creationflags=SIN_VENTANA)
+        import numpy as np
+        n = len(r.stdout) // (w * h)
+        if n < 4:
+            return True
+        x = np.frombuffer(r.stdout[:n * w * h], np.uint8).reshape(n, h, w).astype(np.int16)
+        d = np.abs(np.diff(x, axis=0)).mean((1, 2))
+        return float((d <= CONGELADO_IGUAL).mean()) >= 0.7
+    except Exception:
+        return True
 
 
 def revisar_cortes(ruta, log=print):
@@ -192,8 +272,10 @@ def revisar_cortes(ruta, log=print):
     r = _leer_imagen(ruta)
     d = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", r.stderr)
     total = int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3)) if d else 0.0
-    malos = [(float(a), "negro", float(b) - float(a))
-             for a, b in re.findall(r"black_start:\s*([\d.]+)\s+black_end:\s*([\d.]+)", r.stderr)]
+    oscuros = [(float(a), "negro", float(b) - float(a))
+               for a, b in re.findall(r"black_start:\s*([\d.]+)\s+black_end:\s*([\d.]+)", r.stderr)]
+    malos = [m for m in oscuros if m[2] >= NEGRO_MIN_S - 0.001]
+    cortos = [m for m in oscuros if m[2] < NEGRO_MIN_S - 0.001 and m[0] >= SIN_REVISAR_INICIO_S][:NEGRO_CORTOS_MAX]
     ini = [float(x) for x in re.findall(r"freeze_start:\s*([\d.]+)", r.stderr)]
     fin = [float(x) for x in re.findall(r"freeze_end:\s*([\d.]+)", r.stderr)]
     negros = list(malos)
@@ -203,9 +285,16 @@ def revisar_cortes(ruta, log=print):
             malos.append((a, "congelado", b - a))
     malos = sorted(m for m in malos if m[0] >= SIN_REVISAR_INICIO_S
                    and (not total or m[0] + m[2] <= total - SIN_REVISAR_FINAL_S))
+    if _mejora(2773):
+        quietos = [m for m in malos if m[1] == "congelado"][:CONGELADOS_MAX]
+        quietos = [m for m in quietos if not _congelado_de_verdad(ruta, m[0], m[0] + m[2])]
+        malos = [m for m in malos if m not in quietos]
+    if _mejora(2705):
+        malos = sorted(malos + [m for m in cortos if _negro_de_golpe(ruta, m[0], m[0] + m[2])])
     if malos:
         log("Imagen %s: %s. Quedan marcadores morados «REVISAR (IMAGEN)» en la línea." % (
-            os.path.basename(ruta), ", ".join("%s %.1f s en %d:%02d" % (t, dur, int(s) // 60, int(s) % 60)
+            os.path.basename(ruta), ", ".join("%s %s s en %d:%02d" % (t, ("%.2f" if dur < 0.1 else "%.1f") % dur,
+                                                                      int(s) // 60, int(s) % 60)
                                               for s, t, dur in malos[:6])))
     else:
         log("Imagen %s: sin cuadros negros ni congelados." % os.path.basename(ruta))

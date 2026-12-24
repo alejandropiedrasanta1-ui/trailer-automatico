@@ -7,16 +7,24 @@ compila desde un worktree limpio en HEAD o el Mac en GitHub (solo lo subido) sal
 
   python PROGRAMA/herramientas/revisar_compilado.py antes [--mac]   antes de compilar (construir.ps1 y el del Mac):
         Windows desde la carpeta principal: entra lo de la carpeta; solo avisa de lo que no está en git (no irá al Mac
-        ni al repo). Windows desde un WORKTREE: si la carpeta principal tiene código, QML o recursos distintos sin
-        commit, PARA y los nombra. --mac: para si hay algo del programa sin commit o sin subir (GitHub no lo ve).
-        TRAILER_COMPILAR_IGUAL=1 compila igual (lo que nombra queda fuera, a sabiendas).
+        ni al repo). Windows desde un WORKTREE: si la carpeta principal tiene código, QML, recursos o recetas de
+        compilar distintos sin commit, o falta lo que git no guarda («traer»), PARA y los nombra. --mac: para si hay
+        algo del programa sin commit o sin subir (GitHub no lo ve) o si lo cifrado (recursos_protegidos) ya no es lo
+        que hay en recursos. TRAILER_COMPILAR_IGUAL=1 compila igual (lo que nombra queda fuera, a sabiendas).
+  python PROGRAMA/herramientas/revisar_compilado.py traer
+        (23-dic) construir.ps1 lo corre antes que nada: en un WORKTREE copia de la carpeta principal lo que el programa
+        lleva y git no guarda (música, SFX, fuentes y plantillas con licencia: 880 archivos, 929 MB; sin eso el
+        instalador salía sin ello y nadie avisaba). En la carpeta principal no hace nada.
   python PROGRAMA/herramientas/revisar_compilado.py despues <carpeta del programa compilado>
         tras PyInstaller: cada .py, QML, recurso, DCTL y archivo de config que la receta (trailer.spec) lleva tiene que
-        estar en el compilado (F = falta) y ser IGUAL al de la carpeta (D = distinto); si no, PARA y dice cuáles.
+        estar en el compilado (F = falta) y ser IGUAL al de la carpeta (D = distinto), y cada módulo tiene que ir también
+        compilado dentro (TrailerAutomatico.pkg); si no, PARA y dice cuáles. Vale igual con la carpeta del INSTALADO.
 Sale con 0 si todo bien, 1 si algo se perdería.
 """
 import hashlib
+import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -27,19 +35,24 @@ FUERA_PY = ("ia_local.py", "motor_local.py", "licencia.py")                  # t
 CONFIG = ("perfiles_evento.json", "version.txt", "LEEME.txt", "ia.json")
 # lo que el programa lleva: código, QML, recursos, DCTL y config (no herramientas, docs, datos, compilar)
 LLEVA = tuple("PROGRAMA/%s/" % g for g in GRUPOS + ("recursos", "dctl")) + tuple("PROGRAMA/config/" + x for x in CONFIG)
+# con lo que se compila: tampoco puede ser viejo
+RECETA = ("PROGRAMA/compilar/", "PROGRAMA/recursos_protegidos/", ".github/") + tuple(
+    "PROGRAMA/herramientas/" + x for x in ("revisar_compilado.py", "probar_en_seco.py", "hacer_portada.py"))
 
 
 def _fuera(rel):
-    """Lo que trailer.spec deja fuera a propósito (rel con «/», desde PROGRAMA)."""
+    """Lo que trailer.spec deja fuera a propósito (rel con «/», desde PROGRAMA). ia_local.py y motor_local.py SÍ cuentan
+    (23-dic): sueltos no van (FUERA_PY), pero el primero va compilado dentro del programa y el segundo lo deja
+    construir.ps1 en DATOS/ia_local: sin commit, un worktree ponía ahí el viejo sin avisar."""
     r = "/" + rel.lower()
     return ("/.cf/" in r or r.endswith("/desktop.ini") or "/__pycache__/" in r or r.endswith(".pyc")
-            or "/musica/xv/" in r or "/musica/_descartadas/" in r
-            or (rel.count("/") == 1 and rel.split("/")[0] in GRUPOS and rel.split("/")[1] in ("ia_local.py", "motor_local.py")))
+            or "/musica/xv/" in r or "/musica/_descartadas/" in r)
 
 
 def _git(carpeta, *args):
-    r = subprocess.run(["git", "-C", carpeta] + list(args), capture_output=True, text=True, encoding="utf-8",
-                       errors="replace")
+    # quotepath: sin él, un nombre con tilde sale en octal («\303\241») y el archivo no se encontraba: se callaba
+    r = subprocess.run(["git", "-C", carpeta, "-c", "core.quotepath=false"] + list(args), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
     return r.stdout if r.returncode == 0 else None
 
 
@@ -51,6 +64,57 @@ def _md5(ruta):
     return h.hexdigest()
 
 
+def _igual(a, b):
+    return os.path.isfile(b) and os.path.getsize(a) == os.path.getsize(b) and _md5(a) == _md5(b)
+
+
+def _principal(raiz):
+    """La carpeta principal del repositorio (ella misma si no es un worktree)."""
+    comun = os.path.abspath(os.path.join(raiz, (_git(raiz, "rev-parse", "--git-common-dir") or ".git").strip()))
+    p = os.path.dirname(comun) if os.path.basename(comun) == ".git" else raiz
+    return raiz if os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(raiz)) else p
+
+
+def _que_no_trae(principal, raiz):
+    """[ruta desde la raíz] de lo que el programa lleva y git ignora (música, SFX, fuentes y plantillas con licencia) y
+    que en el worktree `raiz` falta o es distinto."""
+    out = _git(principal, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--",
+               "PROGRAMA/recursos", "PROGRAMA/dctl") or ""
+    return [x for x in out.split("\0") if x and not _fuera(x[len("PROGRAMA/"):])
+            and not _igual(os.path.join(principal, x), os.path.join(raiz, x))]
+
+
+def traer():
+    raiz = (_git(PROG, "rev-parse", "--show-toplevel") or "").strip()
+    principal = _principal(raiz) if raiz else raiz
+    if principal == raiz:
+        print("revisar_compilado: es la carpeta principal: no hay nada que traer.")
+        return 0
+    faltan = _que_no_trae(principal, raiz)
+    for ruta in faltan:
+        b = os.path.join(raiz, ruta)
+        os.makedirs(os.path.dirname(b), exist_ok=True)
+        shutil.copy2(os.path.join(principal, ruta), b)
+    print("revisar_compilado: %d archivo(s) que git no guarda (música, SFX, fuentes y plantillas con licencia), traídos "
+          "de %s." % (len(faltan), principal))
+    return 0
+
+
+def _cifrado_viejo(principal, raiz):
+    """[paquete] de recursos_protegidos que ya no es lo que hay en recursos: el Mac saldría con lo de antes. Sin clave:
+    solo la huella que deja protegidos.py al cifrar (~5 s: lee los 929 MB)."""
+    sys.path.insert(0, os.path.join(PROG, "compilar"))
+    import protegidos
+    protegidos.RECURSOS = os.path.join(principal, "PROGRAMA", "recursos")
+    try:
+        with open(os.path.join(raiz, "PROGRAMA", "recursos_protegidos", "huellas.json"), encoding="utf-8") as f:
+            huellas = json.load(f)
+    except (OSError, ValueError):
+        huellas = {}
+    listas = {p: lista() for p, lista in protegidos.PAQUETES.items()}
+    return [p for p, archivos in listas.items() if archivos and huellas.get(p) != protegidos._huella(archivos)]
+
+
 def _sin_commit(raiz):
     """[(estado, ruta desde la raíz)] de lo del programa cambiado o nuevo sin commit (lo ignorado por git no sale)."""
     out = _git(raiz, "status", "--porcelain", "--untracked-files=all", "--", "PROGRAMA", ".github") or ""
@@ -59,7 +123,7 @@ def _sin_commit(raiz):
         est, ruta = linea[:2].strip(), linea[3:].strip().strip('"')
         if " -> " in ruta:
             ruta = ruta.split(" -> ", 1)[1]
-        if (ruta.startswith(LLEVA) or ruta.startswith(".github/")) and not _fuera(ruta[len("PROGRAMA/"):]):
+        if ruta.startswith(LLEVA + RECETA) and not _fuera(ruta[len("PROGRAMA/"):]):
             res.append((est, ruta))
     return res
 
@@ -106,8 +170,7 @@ def antes(mac=False):
     if not raiz:
         print("revisar_compilado: no es un repositorio de git; se compila lo que hay.")
         return 0
-    comun = os.path.abspath(os.path.join(raiz, (_git(raiz, "rev-parse", "--git-common-dir") or ".git").strip()))
-    principal = os.path.dirname(comun) if os.path.basename(comun) == ".git" else raiz
+    principal = _principal(raiz)
     igual = os.environ.get("TRAILER_COMPILAR_IGUAL") == "1"
     if mac:
         malos = _sin_commit(raiz)
@@ -117,12 +180,16 @@ def antes(mac=False):
             _nombrar("PARA: %d archivo(s) del programa sin commit: el Mac (GitHub) saldría SIN ellos:" % len(malos), malos)
         if sin_subir not in ("", "0"):
             print("PARA: %s commit(s) sin subir: GitHub compilaría lo de antes." % sin_subir)
-        if (malos or sin_subir not in ("", "0")) and not igual:
+        viejo = _cifrado_viejo(principal, raiz)
+        if viejo:
+            print("PARA: cambió lo que git no guarda y lo cifrado es lo de antes (%s): el Mac saldría sin ello. "
+                  "python PROGRAMA/compilar/protegidos.py cifrar, commit y push." % ", ".join(viejo))
+        if (malos or viejo or sin_subir not in ("", "0")) and not igual:
             print("Haz commit y push de lo terminado (o TRAILER_COMPILAR_IGUAL=1 para compilar sin eso, a sabiendas).")
             return 1
         print("revisar_compilado: el Mac lleva todo lo del programa.")
         return 0
-    if os.path.normcase(os.path.abspath(principal)) == os.path.normcase(os.path.abspath(raiz)):
+    if principal == raiz:
         nuevos = [x for x in _sin_commit(raiz)]
         if nuevos:
             _nombrar("Aviso: %d archivo(s) sin commit ENTRAN en este Windows, pero no en el Mac ni en el repo hasta el "
@@ -146,7 +213,15 @@ def antes(mac=False):
         if not igual:
             print("Revisa cuáles están terminados y haz commit de esos (CLAUDE.md > Compilar), o TRAILER_COMPILAR_IGUAL=1.")
             return 1
-    print("revisar_compilado: el worktree lleva todo lo de la carpeta principal.")
+    faltan = _que_no_trae(principal, raiz)
+    if faltan:
+        _nombrar("PARA: en el worktree faltan %d archivo(s) que git no guarda (música, SFX, fuentes y plantillas con "
+                 "licencia):" % len(faltan), [("I", x) for x in faltan], 10)
+        if not igual:
+            print("Los trae: python PROGRAMA/herramientas/revisar_compilado.py traer (desde el worktree).")
+            return 1
+    if not malos and not faltan:
+        print("revisar_compilado: el worktree lleva todo lo de la carpeta principal.")
     return 0
 
 
@@ -171,6 +246,23 @@ def esperados():
     return res
 
 
+def _sin_compilar(app):
+    """(23-dic) Los módulos del programa que NO van compilados dentro de TrailerAutomatico.pkg (las importaciones ocultas de
+    trailer.spec): el .py suelto puede estar y aun así fallar un «import» dentro del .exe. None si no se pudo mirar."""
+    pkg = os.path.join(app, "TrailerAutomatico.pkg")
+    if not os.path.isfile(pkg):
+        return None
+    try:
+        from PyInstaller.archive.readers import CArchiveReader
+        ar = CArchiveReader(pkg)
+        dentro = set(ar.open_embedded_archive(next(n for n in ar.toc if n.upper().startswith("PYZ"))).toc)
+    except Exception as ex:
+        print("revisar_compilado: AVISO: no se pudieron mirar los módulos compilados (%s: %s)." % (type(ex).__name__, ex))
+        return None
+    mios = {f[:-3] for g in GRUPOS for f in os.listdir(os.path.join(PROG, g)) if f.endswith(".py")}
+    return sorted(mios - dentro - {"motor_local", "trailer_xv"})     # el de DATOS/ia_local y el que arranca (es el guion)
+
+
 def despues(app):
     interno = os.path.join(app, "_internal")
     if not os.path.isdir(interno):
@@ -182,11 +274,14 @@ def despues(app):
             faltan.append(("F", dest))
         elif os.path.getsize(d) != os.path.getsize(origen) or _md5(d) != _md5(origen):
             distintos.append(("D", dest))
+    sin = _sin_compilar(app)
+    faltan += [("F", "%s (compilado: falta en las importaciones ocultas)" % m) for m in sin or []]
     if faltan or distintos:
         _nombrar("PARA: el programa compilado no lleva %d archivo(s) y tiene %d distinto(s) de la carpeta:"
                  % (len(faltan), len(distintos)), faltan + distintos)
         return 1
-    print("revisar_compilado: el compilado lleva los %d archivos del programa, iguales." % len(esperados()))
+    print("revisar_compilado: el compilado lleva los %d archivos del programa, iguales%s." % (
+        len(esperados()), "" if sin is None else ", y todos sus módulos van compilados dentro"))
     return 0
 
 
@@ -198,6 +293,8 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["antes"]:
         sys.exit(antes(mac="--mac" in a))
+    if a[:1] == ["traer"]:
+        sys.exit(traer())
     if a[:1] == ["despues"] and len(a) > 1:
         sys.exit(despues(a[1]))
     print(__doc__)

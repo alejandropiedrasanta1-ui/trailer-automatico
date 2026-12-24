@@ -30,6 +30,8 @@ TROZO, BORDE = 1500, 6                    # = beat_this.inference (chunk_size, b
 NUCLEO_COMPASES = 8                       # partes: nucleo de Foote (compases a cada lado = la mitad)
 PARTE_MIN_COMPASES = 4                    # una parte dura al menos esto
 
+HILOS_MAX = 8                             # más hilos no la hacen más rápida (MEDIDO) y se estorban con lo demás
+
 _ses = {}
 
 
@@ -56,13 +58,16 @@ def _sesion():
             import rendimiento
             hilos = max(1, int(rendimiento.nucleos_usables()))                       # modo liviano: menos nucleos
             # (9-dic, MEDIDO: dentro de la ventana —el ritmo de una canción nueva se mide de fondo— con todos los núcleos
-            # dejaba a la ventana 0,3-1,7 s sin atender) en el proceso de la ventana: la mitad de los núcleos y sin
-            # hilos girando en vacío; en el armado aparte, todos como siempre
+            # dejaba a la ventana 0,3-1,7 s sin atender) en el proceso de la ventana: la mitad de los núcleos
             qw = sys.modules.get("PySide6.QtWidgets")
             if qw is not None and qw.QApplication.instance() is not None:
                 hilos = max(1, hilos // 2)
-                op.add_session_config_entry("session.intra_op.allow_spinning", "0")
-            op.intra_op_num_threads = hilos
+            # (23-dic, VISTO en el registro de la persona: una canción larga y nueva dejó la preparación 4 min parada
+            # aquí; MEDIDO con 58 s de música: 28 hilos girando en vacío 5,2 s; con la cortesía —4 núcleos menos y
+            # prioridad baja— 13,8 s y 154 s de procesador; con 8 hilos y sin girar, 1,4-1,8 s) nunca más de
+            # HILOS_MAX y sin hilos girando en vacío, tampoco en el trabajo aparte
+            op.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            op.intra_op_num_threads = min(HILOS_MAX, hilos)
         except Exception:
             pass
         _ses["s"] = ort.InferenceSession(_ruta_modelo(), op, providers=["CPUExecutionProvider"])

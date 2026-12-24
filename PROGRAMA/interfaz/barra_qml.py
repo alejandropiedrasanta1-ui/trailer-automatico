@@ -44,13 +44,16 @@ def _mejora(n):
 # Octava (17-dic): «m2344» («La música» sobre los capítulos: golpes, compases y hasta dónde llenó DaVinci)
 # Novena (17-dic): «m2345» (las pastillas de la revisión: el video solo en la primera de cada uno)
 # (21-dic): «m2504» (Horizontal: los puntos del carrusel en dos grupos, «TRÁILERS» y «VIDEOS LARGOS»)
+# (22-dic, la persona: «animaciones más impactantes y con datos reales»): 2610-2619, las escenas de «Analizar» e «IA y
+# oído» (AnalisisEscena.qml, datos_analisis.py); 2620-2629, las de Armar al final (Armado*.qml, datos_armado.py)
 PULIDO_QML = (1031, 1034, 1035, 1036, 1088, 1102, 1105, 1113, 1139, 1156, 1157, 1165, 2202, 2203, 2204, 2205, 2342,
-              2343, 2344, 2345, 2504)
+              2343, 2344, 2345, 2504, 2830, 2832, 2833, 2834) + tuple(range(2610, 2630))
 
 
 def pulido():
     """{"m1102": True, …}: la propiedad de contexto «pulido» del motor QML (se lee una vez, al crearlo)."""
-    return {"m%d" % n: bool(_mejora(n)) for n in PULIDO_QML}
+    # (23-dic) 2821: BarraTrabajo.qml, la barra a escala; 2885: los avisos de la página de trabajo, enteros y sin tapar nada
+    return {"m%d" % n: bool(_mejora(n)) for n in PULIDO_QML + (2821, 2885)}
 
 
 def disponible():
@@ -80,6 +83,28 @@ def _proveedor():
                 from PySide6.QtGui import QPixmap
                 return QPixmap()
     return Iconos()
+
+
+def _proveedor_analisis():
+    """(22-dic, mejora 2610) image://analisis/<nombre>: la película y las trazas que dibuja datos_analisis en su hilo, de
+    memoria a la página. SOLO con Image sin «asynchronous» (si no, Qt lo llama desde su hilo: mira Iconos, arriba)."""
+    from PySide6.QtQuick import QQuickImageProvider
+
+    class Imagenes(QQuickImageProvider):
+        def __init__(self):
+            super().__init__(QQuickImageProvider.Pixmap)
+
+        def requestPixmap(self, ident, size, pedido):
+            from PySide6.QtGui import QPixmap
+            try:
+                import datos_analisis
+                import mosaico_dia
+                im = datos_analisis.MEMORIA.get(ident)
+                im = mosaico_dia.IMAGENES.get(ident) if im is None else im
+                return QPixmap.fromImage(im) if im is not None else QPixmap()
+            except Exception:
+                return QPixmap()
+    return Imagenes()
 
 
 _QUIETO = []
@@ -154,8 +179,9 @@ def motor_qml():
         e.rootContext().setContextProperty("quieto", movimiento_reducido())
         e.rootContext().setContextProperty("pulido", pulido())
         e.addImageProvider("icono", _proveedor())
+        e.addImageProvider("analisis", _proveedor_analisis())
         _MOTOR["e"] = e
-        _MOTOR["prov"].add("icono")
+        _MOTOR["prov"].update(("icono", "analisis"))
     return _MOTOR["e"]
 
 
@@ -297,7 +323,12 @@ class PasosQML:
             d = self.detalles.get(c) or {}
             filas.append({"clave": c, "nombre": n, "estado": self.estado[c], "detalle": d.get("detalle", ""),
                           "tiempo": d.get("tiempo", ""), "pct": float(d.get("pct", -1.0)),
-                          "desde": float(d.get("desde", 0.0)), "resta": float(d.get("resta", -1.0))})
+                          "desde": float(d.get("desde", 0.0)), "resta": float(d.get("resta", -1.0)),
+                          "sale": float(d.get("sale", -1.0)),        # (23-dic) lo que le falta al video que sale ahora
+                          # (23-dic, mejoras 2820 y 2821) lo que se calcula que tardará, lo que ocupa en la barra (s), sus
+                          # tramos (texto JSON: se lee una vez) y en qué va por dentro («analizar» o «ia»: qué escena toca)
+                          "est": float(d.get("est", -1.0)), "ancho": float(d.get("ancho", 0.0)),
+                          "tramos": d.get("tramos", ""), "fase": d.get("fase", c)})
         self._v.raiz.setProperty("pasos", filas)
 
     def reiniciar(self):
@@ -390,13 +421,14 @@ class VersionesQML:
     def __init__(self, vista):
         self._v = vista
         self.filas = {}
+        self.cortos = {}                         # (23-dic, mejora 2854) etiqueta -> «30 min», «Horizontal 2»: lo que cabe en su tarjeta
         self.nombres = {}                        # (5-dic) etiqueta -> nombre de entrega («TRAILER FINAL ANA (1 MIN)»)
         self.b_cancelar = _BotonQML(self)
 
     def _enviar(self):
         self._v.raiz.setProperty("versiones", [{"etq": e, "estado": f.estado, "texto": f.texto, "pct": f.pct,
                                                 "detalle": f.detalle, "hora": f.hora, "ruta": bool(f.ruta),
-                                                "nombre": self.nombres.get(e, "")}
+                                                "nombre": self.nombres.get(e, ""), "corto": self.cortos.get(e, "")}
                                                for e, f in self.filas.items()])
 
     def poner_ruta(self, etiqueta, ruta):
@@ -411,11 +443,11 @@ class VersionesQML:
         f = self.filas.get(etiqueta)
         return f.ruta if f is not None else ""
 
-    def poner_nombres(self, nombres):
+    def poner_nombres(self, nombres, cortos=None):
         """(5-dic) {version: «TRAILER FINAL ANA (1 MIN)»}: el nombre con que sale cada video. Solo manda si cambió."""
-        nombres = dict(nombres or {})
-        if nombres != self.nombres:
-            self.nombres = nombres
+        nombres, cortos = dict(nombres or {}), dict(cortos or {})
+        if nombres != self.nombres or cortos != self.cortos:
+            self.nombres, self.cortos = nombres, cortos
             self._enviar()
 
     def poner_horas(self, horas):
@@ -522,8 +554,34 @@ class TrabajoQML:
     def poner_eventos(self, eventos):
         """(1.9.36, la persona: «las animaciones del armado tienen incoherencias y no datos reales») lo que de verdad
         pasa, leido del registro (trailer_xv._evento_trabajo): la toma que mira la IA y lo que vio, las versiones
-        armadas con sus clips, el audio masterizado (LUFS antes y ahora) y cada revision del video terminado."""
-        self.raiz.setProperty("eventos", dict(eventos or {}))
+        armadas con sus clips, el audio masterizado (LUFS antes y ahora) y cada revision del video terminado.
+        (23-dic) Lo que llega en la misma vuelta de la ventana se pone UNA vez, con lo último (`eventos` lleva todo lo de
+        antes): cada uno le cuesta a la página 3-4 ms, y al volver a armar una boda de 137 videos llegaban diez seguidos
+        (MEDIDO: un parón de 56 ms justo al entrar «el día»)."""
+        self._eventos = dict(eventos or {})
+        if not self._eventos:                        # un trabajo nuevo: a cero ya
+            self._eventos_pide = False
+            self.raiz.setProperty("eventos", {})
+        elif not self.__dict__.get("_eventos_pide"):
+            self._eventos_pide = True
+            QTimer.singleShot(0, self._eventos_ya)
+
+    def _eventos_ya(self):
+        if not self.__dict__.get("_eventos_pide"):
+            return
+        self._eventos_pide = False
+        try:
+            self.raiz.setProperty("eventos", self._eventos)
+        except RuntimeError:                         # la ventana se cerró entre medias
+            pass
+
+    def buzon(self, propiedad):
+        """(22-dic) La función entregar(d, parte=False) de esa propiedad de la página («datosAnalisis», «datosArmado»):
+        se llama desde cualquier hilo (Buzon)."""
+        b = self.__dict__.setdefault("_buzones", {})
+        if propiedad not in b:
+            b[propiedad] = Buzon(self.raiz, propiedad, self.widget)
+        return b[propiedad].entregar
 
     def poner_final(self, estado, texto=""):
         """«ok», «aviso», «error» o "" (trabajando)."""
@@ -570,7 +628,7 @@ class TrabajoQML:
 
 
 # ---------------------------------------------------------------- (1.7, parte 3) los popups (qml/Popup.qml)
-from PySide6.QtCore import QObject as _QObject, QEvent as _QEvent
+from PySide6.QtCore import QObject as _QObject, QEvent as _QEvent, Signal as _Senal
 
 
 class _AlVerse(_QObject):
@@ -588,6 +646,73 @@ class _AlVerse(_QObject):
         elif t == _QEvent.Hide:
             self._f(False)
         return False
+
+
+class Buzon(_QObject):
+    """(22-dic) Lo que los módulos de datos (datos_analisis.py, datos_armado.py) le mandan a la página de trabajo.
+    entregar(d) se llama desde cualquier hilo; lo que llega en JUNTA_MS se junta y se pone UNA vez en el hilo de la
+    ventana: el dict entero en `propiedad`, o solo las claves que cambian (parte=True) en «<propiedad>Parte»."""
+    JUNTA_MS = 80
+    _llego = _Senal(object, bool)
+
+    def __init__(self, raiz, propiedad, padre=None):
+        super().__init__(padre)
+        self._raiz, self._prop = raiz, propiedad
+        self._todo, self._parte = None, {}
+        self._t = QTimer(self, singleShot=True, interval=self.JUNTA_MS)
+        self._t.timeout.connect(self._soltar)
+        # (23-dic, VISTO: «Escuchando 10 de 45» con los 45 ya escuchados) todo por la misma cola: lo que manda la ventana
+        # entraba al momento y lo de un hilo, de antes, después: ganaba lo viejo
+        self._llego.connect(self._guardar, Qt.QueuedConnection)
+
+    def entregar(self, d, parte=False):
+        try:
+            self._llego.emit(dict(d or {}), bool(parte))
+        except RuntimeError:                 # la ventana ya se cerró
+            pass
+
+    def _guardar(self, d, parte):
+        if not parte:
+            self._todo, self._parte = d, {}
+        elif self._todo is not None:
+            self._todo.update(d)
+        else:
+            self._parte.update(d)
+        if not self._t.isActive():
+            self._t.start()
+
+    def _soltar(self):
+        todo, parte = self._todo, self._parte
+        self._todo, self._parte = None, {}
+        try:
+            if todo is not None:
+                self._raiz.setProperty(self._prop, todo)
+            elif parte:
+                self._raiz.setProperty(self._prop + "Parte", parte)
+        except RuntimeError:
+            pass
+
+
+class EsperaQML:
+    """(22-dic, mejora 2617) La tira de la sala de espera (qml/AnalisisEspera.qml): lo que el análisis va midiendo, oyendo y
+    viendo mientras la persona escribe el nombre. entregar(d, parte) recibe su parte de datos_analisis (Datos.poner_tira)."""
+    ALTO = 146                               # como en la maqueta (piezas.px)
+
+    def __init__(self, padre):
+        self.widget = _pieza_qml("AnalisisEspera.qml", padre)
+        self.raiz = self.widget.rootObject()
+        self.entregar = Buzon(self.raiz, "datos", self.widget).entregar
+        self._vista = _AlVerse(self.widget, lambda si: self.raiz.setProperty("aVista", bool(si)))
+        self.widget.installEventFilter(self._vista)
+        self.reescalar()
+
+    def decir(self, texto):
+        """(23-dic, mejora 2834) Lo que hace el análisis en este momento, mientras no hay nada medido que enseñar."""
+        self.raiz.setProperty("dice", texto or "")
+
+    def reescalar(self):
+        self.raiz.setProperty("escala", piezas.ESCALA)
+        self.widget.setFixedHeight(piezas.px(self.ALTO))
 
 
 class _Fondo:
@@ -630,11 +755,25 @@ class PopupQML:
         self.widget.hide()
         self.raiz = self.widget.rootObject()
         self.raiz.respuesta.connect(self._respuesta)
+        self.raiz.cerrandoChanged.connect(self._saliendo)
+        self._tapados = []
         self._bucle, self._r, self._n = None, None, 0
         self.botones = []
 
     def abierto(self):
         return self._bucle is not None
+
+    def _tapar(self, n):
+        if self._bucle is not None and n == self._n and not self.raiz.property("cerrando"):
+            self._tapados = piezas.tapar_quick(self.v, menos=self.widget)
+
+    def _saliendo(self):
+        """(23-dic, mejora 2831, VISTO: el aviso se iba y detrás quedaba el Inicio sin su barra —o Ajustes entero en
+        negro— hasta el final) en cuanto empieza a irse, lo de abajo ya está puesto: el aviso, encima, se funde sobre ello."""
+        if self.raiz.property("cerrando") and self._bucle is not None and piezas._mejora(2831):
+            tapados, self._tapados = self._tapados, []
+            piezas.destapar_quick(tapados)
+            self.widget.raise_()
 
     def _respuesta(self, i, js):
         import json
@@ -660,7 +799,10 @@ class PopupQML:
         except Exception:
             self.fondo.pm = None
         foco = piezas.foco_antes()                  # (15-dic, mejora 1151) al cerrar, el foco vuelve a su control
-        tapados = piezas.tapar_quick(v)             # la barra y el trabajo (tambien QML) no se ven encima
+        # la barra y el trabajo (tambien QML) no se ven encima. (23-dic, mejora 2831, VISTO: en Ajustes la página entera se
+        # iba a negro antes de que el aviso la tapara) se esconden cuando el aviso YA la tapa (entra en 240 ms, encima)
+        tarde = piezas._mejora(2831)
+        self._tapados = [] if tarde else piezas.tapar_quick(v)
         detenido = piezas.pausar_debajo(v)          # (7-dic) lo animado de abajo no se ve: ni pinta ni decodifica
         self._n += 1
         r = self.raiz
@@ -676,6 +818,8 @@ class PopupQML:
         r.setProperty("forma", forma or "")
         self.botones = [_BotonPrueba(self, i) for i in range(len(botones))]
         self.widget.setGeometry(v.rect())
+        if tarde:
+            QTimer.singleShot(320, lambda n=self._n: self._tapar(n))
         self.widget.show()
         self.widget.raise_()
         self.widget.setFocus()
@@ -687,6 +831,7 @@ class PopupQML:
         finally:
             self._bucle = None
             self.widget.hide()
+            tapados, self._tapados = self._tapados, []
             piezas.destapar_quick(tapados)
             piezas.seguir_debajo(detenido)
             piezas.foco_volver(foco)

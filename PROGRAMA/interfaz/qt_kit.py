@@ -62,6 +62,31 @@ class _Mensajero(QObject):
 _VIVOS = set()
 
 
+class Avisador(QObject):
+    """(22-dic) Como _Mensajero, pero para MUCHAS veces: lo que un hilo va contando llega a funcion(...) EN EL HILO DE LA
+    VENTANA. Se crea en ese hilo y se llama desde cualquiera; quien lo usa lo guarda mientras dure el trabajo."""
+    dice = Signal(object)
+
+    def __init__(self, funcion):
+        super().__init__()
+        self._funcion = funcion
+        self.dice.connect(self._llega)
+
+    @Slot(object)
+    def _llega(self, datos):
+        try:
+            self._funcion(*datos)
+        except Exception:
+            import logging
+            logging.getLogger("trailer").exception("Error al contar el avance de un hilo")
+
+    def __call__(self, *datos):
+        try:
+            self.dice.emit(datos)
+        except RuntimeError:                         # la ventana ya se cerró
+            pass
+
+
 def correr_en_hilo(contexto, trabajo, al_terminar, baja=False):
     """Corre trabajo() en un hilo y llama al_terminar(resultado, error) en el hilo de la ventana."""
     m = _Mensajero(al_terminar)

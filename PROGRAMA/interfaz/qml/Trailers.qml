@@ -174,6 +174,8 @@ Item {
     // (21-dic, mejora 2504; la persona: «ordena mejor las plantillas») los puntos en dos grupos con su nombre: los
     // tráilers (1-3 min) y los videos largos (15-45 min); el grupo que se mira, más claro
     readonly property bool _p2504: typeof pulido !== "undefined" && !!pulido.m2504
+    readonly property bool _p2832: typeof pulido !== "undefined" && !!pulido.m2832
+    readonly property bool _p2833: typeof pulido !== "undefined" && !!pulido.m2833
     function grupoDe(k) { return k.indexOf("t:") === 0 ? "TRÁILERS" : (k.indexOf("l:") === 0 ? "VIDEOS LARGOS" : "") }
     readonly property var claves: d.solo_auto ? (miniaturas.length || !_p2205 ? miniaturas : ["+t"]) : miniaturas.concat(["+t", "+l"])
     readonly property int indice: Math.max(0, claves.indexOf(focoVivo))
@@ -280,6 +282,19 @@ Item {
     Repeater {
         model: raiz.claves
         Pantalla { clave: modelData; i: index }
+    }
+    // (23-dic, mejora 2833, VISTO: las vecinas acababan en un corte recto a 22 px del borde de la ventana, con el número a
+    // medias) por los lados se pierden en el negro del fondo
+    Repeater {
+        model: raiz._p2833 ? 2 : 0
+        Rectangle {
+            z: 11; width: Math.round(Math.max(0, (raiz.width - raiz.pantW) / 2) * 0.62); height: Math.round(raiz.pantH * 0.62)
+            x: index ? raiz.width - width + 1 : -1; y: raiz.pantY + Math.round(raiz.pantH * 0.19)      // (la vecina mide 0,6)
+            gradient: Gradient { orientation: Gradient.Horizontal
+                GradientStop { position: index ? 1 : 0; color: "#FF080808" }
+                GradientStop { position: index ? 0.55 : 0.45; color: "#90080808" }
+                GradientStop { position: index ? 0 : 1; color: "#00080808" } }
+        }
     }
 
     // ---------------------------------------------------------------- debajo: nombre, para que es y sus botones
@@ -397,47 +412,43 @@ Item {
     // le aplicas la intro; esto aplica para todos los horizontales») Abajo a la derecha, a la altura de los puntos:
     // dice la intro en uso y abre las de composición (accion «mas_intros»: trailer_xv._mas_intros). Si no cabe junto
     // a los puntos, queda solo el icono.
-    Item {
+    // (22-dic, mejora 2546, la persona: «mejora el final», «dame propuestas») debajo de la de la intro, la del FINAL del
+    // tráiler: con qué composición de fotos cierra (accion «mas_finales»: trailer_xv._mas_finales). Las dos del mismo
+    // ancho; si no caben junto a los puntos o a los botones, quedan solo los iconos.
+    readonly property real pastW: Math.max(masIntros.entero, masFinal.entero)
+    readonly property bool pastChica: width - margen - pastW < Math.max(puntos.x + puntos.width,
+                                          (width + botones.width * botones.scale) / 2) + px(24)
+    PastillaVista {
         id: masIntros
         objectName: "verMasIntros"
-        readonly property string enUso: (raiz.d.intros && raiz.d.intro >= 0 && raiz.d.intros[raiz.d.intro]) || "Zoom"
-        readonly property real entero: icoMI.width + txtMI.implicitWidth + masMI.implicitWidth + raiz.px(24) + raiz.px(48)
-        readonly property bool chica: raiz.width - raiz.margen - entero < puntos.x + puntos.width + raiz.px(24)
-        width: chica ? height : entero; height: raiz.px(62)
-        x: raiz.width - width - raiz.margen
+        rotulo: qsTr("Intro"); pide: "mas_intros"
+        enUso: (raiz.d.intros && raiz.d.intro >= 0 && raiz.d.intros[raiz.d.intro]) || "Zoom"
+        y: raiz.pantY + raiz.pantH + raiz.pieBase - raiz.px(69) - (masFinal.visible ? raiz.px(74) : 0)
+        llegaPastilla: raiz.sale(0.6)
+        Grid {                                       // cuatro fotos que se abren al pasar el ratón
+            parent: masIntros.icono; anchors.centerIn: parent; columns: 2
+            spacing: masIntros.encima ? raiz.px(6) : raiz.px(3)
+            Behavior on spacing { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
+            Repeater { model: 4
+                Rectangle { width: raiz.px(10); height: width; radius: raiz.px(3); color: "#E2B04F" } }
+        }
+    }
+    PastillaVista {
+        id: masFinal
+        objectName: "verMasFinales"
+        visible: !!raiz.d.final_nombre
+        rotulo: qsTr("Final"); pide: "mas_finales"
+        enUso: raiz.d.final_nombre || ""
         y: raiz.pantY + raiz.pantH + raiz.pieBase - raiz.px(69)
-        opacity: raiz.sale(0.6); transform: Translate { y: raiz.px(18) * (1 - raiz.sale(0.6)) }
-        Rectangle {
-            anchors.fill: parent; radius: height / 2
-            color: zonaMI.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04)
-            Behavior on color { ColorAnimation { duration: 180 } }
-            border.width: 1; border.color: Qt.rgba(1, 1, 1, zonaMI.containsMouse ? 0.30 : 0.14)
-            scale: zonaMI.pressed ? 0.95 : 1
-            Behavior on scale { NumberAnimation { duration: zonaMI.pressed ? 90 : 260; easing.type: zonaMI.pressed ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.0 } }
+        llegaPastilla: raiz.sale(0.66)
+        Rectangle {                                  // una foto con su margen para el nombre: se ladea al pasar el ratón
+            parent: masFinal.icono; anchors.centerIn: parent
+            width: raiz.px(22); height: raiz.px(26); radius: raiz.px(3); color: "#E2B04F"; antialiasing: true
+            rotation: masFinal.encima ? -10 : 0
+            Behavior on rotation { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
+            Rectangle { x: raiz.px(3); y: raiz.px(3); width: parent.width - raiz.px(6); height: raiz.px(14)
+                radius: raiz.px(1); color: "#14181B"; antialiasing: true }
         }
-        Row {
-            anchors.centerIn: parent; spacing: raiz.px(12)
-            Item {                                   // cuatro fotos que se abren al pasar el ratón
-                id: icoMI
-                anchors.verticalCenter: parent.verticalCenter; width: raiz.px(26); height: width
-                Grid {
-                    anchors.centerIn: parent; columns: 2
-                    spacing: zonaMI.containsMouse ? raiz.px(6) : raiz.px(3)
-                    Behavior on spacing { NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
-                    Repeater { model: 4
-                        Rectangle { width: raiz.px(10); height: width; radius: raiz.px(3); color: "#E2B04F" } }
-                }
-            }
-            Text { id: txtMI; anchors.verticalCenter: parent.verticalCenter; visible: !masIntros.chica
-                text: qsTr("Intro") + " · " + masIntros.enUso; color: "#D5DDE0"
-                font.family: raiz.familia; font.pixelSize: raiz.px(22) }
-            Text { id: masMI; anchors.verticalCenter: parent.verticalCenter; visible: !masIntros.chica
-                text: qsTr("Ver más"); color: zonaMI.containsMouse ? "#FFFFFF" : "#9DB0B6"
-                Behavior on color { ColorAnimation { duration: 160 } }
-                font.family: raiz.familia; font.pixelSize: raiz.px(22); font.weight: Font.DemiBold }
-        }
-        MouseArea { id: zonaMI; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: raiz.accion("mas_intros", 0) }
     }
 
     // (21-dic, mejora 2393, la persona: «en la página horizontal, una opción para cambiar a música cristiana en todas
@@ -634,6 +645,48 @@ Item {
     DropArea {
         anchors.fill: parent
         onDropped: (drop) => { if (drop.hasUrls) { raiz.esperaNueva = true; raiz.soltado(drop.urls); drop.accept() } }
+    }
+
+    // ------------------------------------------------------------------ (9-dic; 22-dic, la misma para la intro y el final)
+    // la pastilla que dice lo que está en uso y abre sus ejemplos al pulsarla
+    component PastillaVista: Item {
+        id: pv
+        property string rotulo: ""
+        property string enUso: ""
+        property string pide: ""
+        property real llegaPastilla: 1
+        property alias icono: icoPV
+        readonly property bool encima: zonaPV.containsMouse || activeFocus
+        activeFocusOnTab: raiz._p2832                // (23-dic, mejora 2832)
+        Keys.onReturnPressed: raiz.accion(pv.pide, 0)
+        Keys.onEnterPressed: raiz.accion(pv.pide, 0)
+        Keys.onSpacePressed: raiz.accion(pv.pide, 0)
+        Anillo { de: pv; aire: raiz.px(5); grosor: raiz.px(3) }
+        readonly property real entero: icoPV.width + txtPV.implicitWidth + masPV.implicitWidth + raiz.px(24) + raiz.px(48)
+        width: raiz.pastChica ? height : raiz.pastW; height: raiz.px(62)
+        x: raiz.width - width - raiz.margen
+        opacity: llegaPastilla; transform: Translate { y: raiz.px(18) * (1 - pv.llegaPastilla) }
+        Rectangle {
+            anchors.fill: parent; radius: height / 2
+            color: pv.encima ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04)
+            Behavior on color { ColorAnimation { duration: 180 } }
+            border.width: 1; border.color: Qt.rgba(1, 1, 1, pv.encima ? 0.30 : 0.14)
+            scale: zonaPV.pressed ? 0.95 : 1
+            Behavior on scale { NumberAnimation { duration: zonaPV.pressed ? 90 : 260; easing.type: zonaPV.pressed ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.0 } }
+        }
+        Item { id: icoPV; anchors.verticalCenter: parent.verticalCenter; width: raiz.px(26); height: width
+            x: raiz.pastChica ? (pv.width - width) / 2 : raiz.px(24) }
+        Text { id: txtPV; anchors.verticalCenter: parent.verticalCenter; visible: !raiz.pastChica
+            x: icoPV.x + icoPV.width + raiz.px(12)
+            text: pv.rotulo + " · " + pv.enUso; color: "#D5DDE0"
+            font.family: raiz.familia; font.pixelSize: raiz.px(22) }
+        Text { id: masPV; anchors.verticalCenter: parent.verticalCenter; visible: !raiz.pastChica
+            x: pv.width - width - raiz.px(24)
+            text: qsTr("Ver más"); color: pv.encima ? "#FFFFFF" : "#9DB0B6"
+            Behavior on color { ColorAnimation { duration: 160 } }
+            font.family: raiz.familia; font.pixelSize: raiz.px(22); font.weight: Font.DemiBold }
+        MouseArea { id: zonaPV; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+            onClicked: raiz.accion(pv.pide, 0) }
     }
 
     // ------------------------------------------------------------------ (6-dic) una pantalla del carrusel

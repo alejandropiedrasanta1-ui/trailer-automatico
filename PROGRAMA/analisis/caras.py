@@ -199,13 +199,22 @@ def _imagenes(item):
     # de los 224 s. Para saber QUIEN sale no importa el cuadro exacto) En tomas de menos de 4 s, el cuadro exacto: su
     # unico cuadro clave puede ser el primero. Si asi no sale nada, como antes.
     rapido = ["-hwaccel", "auto", "-skip_frame", "nokey"] if dur >= 4 else []
+    # (22-dic, mejora 2565) hasta 1080p, ese único cuadro lo abre el procesador con un hilo: arrancar el decodificador de
+    # la tarjeta (hasta 6 veces por toma, con las otras IA en ella) costaba más que el cuadro
+    if rapido and _activa(2565) and 0 < float(item.get("ancho") or 0) * float(item.get("alto") or 0) <= 2.5e6:
+        rapido = ["-threads", "1", "-skip_frame", "nokey"]
+    try:                                         # (23-dic, mejora 2776) de cabeza o de lado no se reconoce a nadie: derecha
+        import orientacion
+        derecha = orientacion.filtro(ruta)
+    except Exception:
+        derecha = ""
     for k in range(n):
         t = dur * (k + 0.5) / n if dur > 0 else 0.0
         for antes in ([rapido, []] if rapido else [[]]):
             try:
                 r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error"] + antes + [
                                     "-ss", "%.2f" % t, "-i", ruta,
-                                    "-frames:v", "1", "-vf", "scale=960:960:force_original_aspect_ratio=decrease",
+                                    "-frames:v", "1", "-vf", "scale=960:960:force_original_aspect_ratio=decrease" + derecha,
                                     "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"],
                                    capture_output=True, timeout=120, creationflags=rutas.SIN_VENTANA)
                 if r.stdout:
@@ -225,9 +234,10 @@ def huellas_de(item):
     return _mirar(item)[0]
 
 
-def _mirar(item):
+def _mirar(item, recortes=None):
     """(8-dic, mejora 37) (huellas, alto): las huellas de huellas_de y el alto de la cara MAS GRANDE (parte del alto
-    de la imagen), la mediana de los cuadros mirados (un cuadro sin cara cuenta 0): >= CERRADO_ALTO es un primer plano."""
+    de la imagen), la mediana de los cuadros mirados (un cuadro sin cara cuenta 0): >= CERRADO_ALTO es un primer plano.
+    recortes (mejora 2612): {} donde la escena de las caras guarda la de cada persona, por su lugar en las huellas."""
     import numpy as np
     juntas, altos = [], []
     for img in _imagenes(item):
@@ -238,20 +248,26 @@ def _mirar(item):
                 v = huella(img, cara[4])
             except Exception:
                 continue
-            for g in juntas:                                     # la misma persona en otro cuadro: se promedia
+            for n, g in enumerate(juntas):                       # la misma persona en otro cuadro: se promedia
                 if float(np.dot(g[0] / np.linalg.norm(g[0]), v)) >= MISMA:
                     g[0] += v
                     break
             else:
+                n = len(juntas)
                 juntas.append([v.copy()])
+            if recortes is not None:
+                _pagina("recorte", recortes, n, img, cara)
     return ([[round(float(x), 4) for x in (g[0] / np.linalg.norm(g[0]))] for g in juntas],
             round(float(np.median(altos)), 3) if altos else 0.0)
 
 
-def agrupar(por_archivo):
+def agrupar(por_archivo, log=None):
     """{clave: [huellas]} -> {clave: ["Persona 1", ...]}: las huellas parecidas son la misma persona en todo el evento.
-    «Persona 1» es la que sale en mas archivos. Siempre da lo mismo con los mismos datos (orden fijo)."""
+    «Persona 1» es la que sale en mas archivos. Siempre da lo mismo con los mismos datos (orden fijo).
+    log: con él, los grupos van también a la escena de las caras (mejora 2612)."""
     todas, de, _centros, nombre = _grupos(por_archivo)
+    if log is not None:
+        _pagina("anotar_personas", por_archivo, todas, de, nombre, log)
     out = {k: [] for k in por_archivo}
     for (k, _v), j in zip(todas, de):
         if j >= 0 and nombre[j] not in out[k]:
@@ -271,11 +287,36 @@ def centros(por_archivo):
     return {nombre[j]: (cs[j] / max(1e-9, float(np.linalg.norm(cs[j]))), len(archivos[j])) for j in archivos}
 
 
+DENSIDAD_FOTOS = 200             # (mejora 2566) hasta tantas fotos con cara; con más, el orden ya no cambia nada
+
+
+def _por_densidad(todas):
+    """(22-dic, mejora 2566) Las caras en otro orden: primero las que más caras parecidas tienen en el evento (la suma de
+    sus parecidos desde MISMA). _grupos abre cada persona con la primera cara que le llega, y le llegaban por el NOMBRE del
+    archivo. MEDIDO con las huellas guardadas y mirando los recortes: en un evento casi sin fotos el protagonista dependía
+    de cómo se llamaran las tomas. XV del 19-dic (50 videos): la festejada en 10 de los 21 videos donde se la ve y 3 de
+    otra gente -> 14 y ninguno ajeno; barajando los nombres, en 16 de 60 veces la protagonista era la mamá o la hermana, y
+    en la boda sin sus fotos los novios fallaban en 30 de 60 -> siempre ellos. Con 160 fotos ya da lo mismo, y con las 417
+    de la boda dejaba fuera 9 perfiles de la novia: por eso solo hasta DENSIDAD_FOTOS."""
+    import numpy as np
+    if len(todas) < 3 or len({k for k, _x in todas if k.rsplit("|", 1)[0].lower().endswith(FOTO_EXT)}) > DENSIDAD_FOTOS:
+        return todas
+    v = np.stack([x for _k, x in todas])
+    v = v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
+    peso = np.zeros(len(v), np.float32)
+    for a in range(0, len(v), 1024):                             # (por trozos: 5.000 caras son 25 millones de parecidos)
+        s = v[a:a + 1024] @ v.T
+        peso[a:a + 1024] = np.where(s >= MISMA, s, 0).sum(axis=1)
+    return [todas[i] for i in np.argsort(-peso, kind="stable")]
+
+
 def _grupos(por_archivo):
     """(todas las huellas [(clave, huella)], grupo de cada una (-1 = ninguno), suma de cada grupo, nombre de cada
     grupo): la cuenta que comparten agrupar() y centros()."""
     import numpy as np
     todas = [(k, np.asarray(v, np.float32)) for k in sorted(por_archivo) for v in por_archivo[k]]
+    if _activa(2566):
+        todas = _por_densidad(todas)
     centros, cuenta, de = [], [], []
     # (23-nov, MEDIDO: 30,6 s con 5.323 caras, 5,7 millones de np.linalg.norm, en CADA pasada del analisis) los centros
     # de largo 1 se guardan en una tabla y solo se rehace la fila del centro que cambia (antes, todos por cada cara).
@@ -335,6 +376,25 @@ UNIR_EN = 2                      # solo se une a los grupos que salen en más ar
 UNIR_JUNTOS = 0.10               # parte de sus fotos en que salen las dos a la vez: más, y son dos personas
 UNIR_MIN = 5                     # archivos del grupo partido: uno de 3 (caras de las fotos impresas de una mesa) no
 FOTO_EXT = (".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff", ".webp")
+
+
+def _activa(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
+def _pagina(que, *a):
+    """(22-dic, mejora 2612) Los recortes y las personas, para la escena de las caras (interfaz/datos_analisis.py). Sin una
+    ventana que lo pida (TRAILER_PAGINA), nada; nunca frena ni hace caer el análisis."""
+    if os.environ.get("TRAILER_PAGINA") == "1":
+        try:
+            import datos_analisis
+            getattr(datos_analisis, que)(*a)
+        except Exception:
+            pass
 
 
 def _con_1469():
@@ -399,14 +459,78 @@ def _clave(ruta):
     return "%s|%d" % (os.path.basename(ruta), os.path.getsize(ruta))
 
 
+_ALTOS = {"de": None, "altos": {}}               # (mejora 2544) lo leído, con la fecha y el tamaño de caras.json
+
+
+def _archivo_altos():
+    return os.path.join(rutas.ANALISIS, "caras_altos.json")
+
+
+def _sello():
+    try:
+        st = os.stat(_archivo())
+        return [st.st_mtime_ns, st.st_size]
+    except OSError:
+        return None
+
+
+def _altos_aparte():
+    try:
+        import mejoras
+        return mejoras.activa(2544)
+    except Exception:
+        return True
+
+
+def _guardar_altos(altos, sello):
+    """(mejora 2544) Los altos, aparte y en chico (caras_altos.json), con el sello del caras.json del que salieron."""
+    if sello is None:
+        return
+    _ALTOS["de"], _ALTOS["altos"] = sello, dict(altos)
+    tmp = "%s.%d.tmp" % (_archivo_altos(), os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"version": VERSION, "de": sello, "altos": altos}, f)
+        os.replace(tmp, _archivo_altos())
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
 def leer_altos():
-    """(8-dic, mejora 37) {clave: alto de la cara mas grande} de lo ya mirado (caras.json); {} si no hay."""
+    """(8-dic, mejora 37) {clave: alto de la cara mas grande} de lo ya mirado (caras.json); {} si no hay.
+
+    (22-dic, mejora 2544; MEDIDO en el XV 13-dic: caras.json pesa 51 MB —las huellas— y se leía ENTERO para sacar este
+    diccionario chico, una vez por plan: 0,6 s cada vez, 1,9 de los 8,9 s de «dónde iría cada toma», y más con el
+    equipo cargado) Los altos se recuerdan en el proceso y en un archivo chico aparte (caras_altos.json), que vale
+    mientras caras.json no cambie (fecha y tamaño); si cambia, se lee el grande una vez y se rehace el chico. Devuelve
+    siempre una copia (reconocer() le agrega)."""
+    sello = _sello()
+    if sello is None:
+        return {}
+    aparte = _altos_aparte()
+    if aparte:
+        if _ALTOS["de"] == sello:
+            return dict(_ALTOS["altos"])
+        try:
+            with open(_archivo_altos(), encoding="utf-8") as f:
+                j = json.load(f)
+            if j.get("version") == VERSION and j.get("de") == sello and isinstance(j.get("altos"), dict):
+                _ALTOS["de"], _ALTOS["altos"] = sello, j["altos"]
+                return dict(j["altos"])
+        except Exception:
+            pass
     try:
         with open(_archivo(), encoding="utf-8") as f:
             j = json.load(f)
-        return j.get("altos", {}) if j.get("version") == VERSION else {}
+        altos = j.get("altos", {}) if j.get("version") == VERSION else {}
     except Exception:
         return {}
+    if aparte:
+        _guardar_altos(altos, sello)
+    return dict(altos)
 
 
 def leer():
@@ -465,7 +589,9 @@ def reconocer(items, log=print):
             continue
         claves[k] = it
         # (8-dic, mejora 37) un video ya mirado antes de guardar el alto de la cara se mira otra vez (una sola vez)
-        if (k not in guardado or (it.get("tipo") != "foto" and k not in altos)) and not it.get("error"):
+        # (23-dic) uno de un solo cuadro no da ninguno y «faltaba» en cada análisis: como en ia_tomas.falta
+        if (k not in guardado or (it.get("tipo") != "foto" and k not in altos)) and not it.get("error") and (
+                it.get("tipo") == "foto" or float(it.get("dur") or 1.0) > 0.5):
             faltan.append((k, it))
     t0 = time.time()
     if faltan:
@@ -475,7 +601,10 @@ def reconocer(items, log=print):
         def uno(par):
             rutas.revisar_parada()
             try:
-                return par[0], _mirar(par[1])
+                recortes = {}
+                r = _mirar(par[1], recortes)
+                _pagina("anotar_caras", r[0], par[1], recortes, log)
+                return par[0], r
             except rutas.Detenido:
                 raise
             except Exception:
@@ -495,14 +624,55 @@ def reconocer(items, log=print):
             with open(_archivo() + ".tmp", "w", encoding="utf-8") as f:
                 json.dump({"version": VERSION, "huellas": guardado, "altos": altos}, f)
             os.replace(_archivo() + ".tmp", _archivo())
+            if _altos_aparte():                  # (mejora 2544) el chico, al día con el grande recién guardado
+                _guardar_altos(altos, _sello())
         except OSError:
             pass
-    personas = agrupar({k: guardado[k] for k in claves if k in guardado})
+    personas = agrupar({k: guardado[k] for k in claves if k in guardado}, log)
     if faltan:
         con = sum(1 for v in personas.values() if v)
         log("Personas reconocidas en %d archivos en %.0f s: %d personas distintas; sale alguien de frente en %d." % (
             len(faltan), time.time() - t0, len({p for v in personas.values() for p in v}), con))
     return personas
+
+
+def cajas_de(item, protas):
+    """(22-dic, mejora 2543) Las caras de la persona festejada (en una boda, de los novios) en UNA foto: [(x, y, ancho,
+    alto)] de 0 a 1 sobre la foto derecha; [] si no sale de frente o no hay IA de caras. protas: sus huellas medias
+    (vertical.protas). El cierre con fotos recorta cada foto hacia ELLA: VISTO en el XV 13-dic, la carta del abanico
+    enseñaba a la mamá (la cara más grande de la foto) y la festejada quedaba tapada. ~0,2 s por foto."""
+    import numpy as np
+    if protas is None or not len(protas) or not disponible():
+        return []
+    try:
+        img = _imagenes(item)[0]
+        cajas = sorted(detectar(img), key=lambda b: -b[3])[:12]
+    except Exception:
+        return []
+    h, w = img.shape[:2]
+    huellas = {}
+    out, usadas = [], set()
+    for p in protas:                                               # la cara que más se le parece a cada protagonista
+        mejor, cual = MISMA, -1
+        for i, b in enumerate(cajas):
+            if i in usadas:
+                continue
+            if i not in huellas:
+                try:
+                    huellas[i] = huella(img, b[4])
+                except Exception:
+                    huellas[i] = None
+            if huellas[i] is None:
+                continue
+            s = float(np.dot(p, huellas[i]))
+            if s >= mejor:
+                mejor, cual = s, i
+        if cual >= 0:
+            usadas.add(cual)
+            b = cajas[cual]
+            out.append((round(min(1.0, max(0.0, float(b[0]) / w)), 4), round(min(1.0, max(0.0, float(b[1]) / h)), 4),
+                        round(min(1.0, float(b[2]) / w), 4), round(min(1.0, float(b[3]) / h), 4)))
+    return out
 
 
 def repaso(items, log=print, quien="la festejada", protas=1, n=3):

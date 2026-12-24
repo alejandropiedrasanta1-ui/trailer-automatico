@@ -174,7 +174,10 @@ def _preguntar(ruta, t):
     """{"estorbo", "espaldas", "nitido", "que_hay_delante"} del cuadro de ese segundo, o None si no se pudo."""
     import vision_ia
     rutas.revisar_parada()                        # «Cancelar»
-    img = vision_ia._cuadro_de(ruta, t)
+    # (22-dic, MEDIDO en 110 cuadros del XV 13-dic, mirados a ojo los 17 en que no coinciden) SIEMPRE a 448 px y con la
+    # imagen delante: a 1072 (2550) se le pasan las sillas pegadas al lente y quien sale movido, y con la pregunta
+    # delante («texto_primero») casi no ve estorbos (coincide en 76 de 110 en vez de 103)
+    img = vision_ia._cuadro_de(ruta, t, vision_ia.LADO_CHICO)
     if not img:
         return None
     cuerpo = {"model": vision_ia.MODELO_GEMMA, "stream": False, "format": FORMATO, "keep_alive": "10m",

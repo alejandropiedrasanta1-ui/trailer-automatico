@@ -43,6 +43,9 @@ APERTURA_MAX_S = 15.0
 # la nota de cada tipo de frase (la IA dice el tipo; el programa pone la nota)
 NOTA_TIPO = {"voto_promesa": 10, "bendicion_familia": 9, "bendicion_oracion": 8, "agradecimiento": 8, "brindis": 8,
              "consejo_deseo": 7, "platica": 3, "otro": 4, "aviso_instruccion": 0, "letra_cancion": 0}
+# (22-dic, mejora 2574; pendiente «Voz del de 30 min de la boda 14-nov») «plática» valía 3 y desde 2 (VOZ_NOTA_LARGO) una
+# frase entra de relleno en los largos: así entró una charla. Con 1 no entra nunca
+NOTA_PLATICA = 1
 RESTA_RARAS = {"ninguna": 0, "pocas": 1, "muchas": 3}          # «casi_todas» = no se entiende
 TIPOS_CIERRE = ("bendicion_familia", "bendicion_oracion", "agradecimiento", "brindis", "consejo_deseo")
 
@@ -75,6 +78,14 @@ NOMBRE_EVENTO = {"boda": "una boda", "xv": "unos quince años", "bautizo": "un b
                  "cumpleanos": "un cumpleaños"}
 QUIEN = {"PASTOR": "lo dijo el pastor o sacerdote en la ceremonia", "VOTOS": "son los votos en la ceremonia",
          "DECLARACION": "en la ceremonia", "BRINDIS": "es un brindis en la fiesta", "AMOR": "en el evento"}
+
+
+def _mejora(n):
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
 
 
 def _leer():
@@ -113,6 +124,8 @@ def nota_de(c):
     if not c or c.get("palabras_raras") == "casi_todas":
         return 0
     base = NOTA_TIPO.get(c.get("tipo"), 4)
+    if c.get("tipo") == "platica" and _mejora(2574):
+        return NOTA_PLATICA
     if base <= 0:
         return 0
     return max(0, min(10, base + (1 if c.get("habla_de_los_novios") else 0) - RESTA_RARAS.get(c.get("palabras_raras"), 1)))
@@ -148,7 +161,8 @@ def _nombre(modelo):
 
 def repartir(trozos, califs, n):
     """Con la calificacion de cada trozo: apertura, historia (de la mejor a la peor, a lo sumo n) y cierre."""
-    notas = [(c["emocion"] if c and c.get("se_entiende") else 0) for c in califs]
+    # la nota sale de las etiquetas (nota_de), no de la guardada: un cambio de NOTA_TIPO vale sin volver a preguntar
+    notas = [(nota_de(c) if c and c.get("se_entiende") else 0) for c in califs]
     total = len(trozos)
     ap = max((i for i in range(total) if notas[i] >= NOTA_APERTURA and trozos[i]["dur"] <= APERTURA_MAX_S),
              key=lambda i: (notas[i], -i), default=None)

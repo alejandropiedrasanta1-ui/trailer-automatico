@@ -1224,14 +1224,22 @@ class _Destello(QWidget):
         p.fillRect(r, luz)
 
 
-def tapar_quick(ventana):
+def tapar_quick(ventana, menos=None):
     """(1.7) Las piezas en QML (barra_qml, QQuickWidget transparente) se pintan encima de todo: mientras hay un popup
     o una hoja encima, se esconden. Devuelve las escondidas (para destapar_quick)."""
     if "PySide6.QtQuickWidgets" not in sys.modules or ventana is None:
         return []
     from PySide6.QtQuickWidgets import QQuickWidget
-    out = [q for q in ventana.findChildren(QQuickWidget) if q.isVisible()]
+    out = [q for q in ventana.findChildren(QQuickWidget) if q.isVisible() and q is not menos]
+    guarda = _mejora(2831)
     for q in out:
+        # (23-dic, mejora 2831, VISTO cuadro a cuadro: al abrir y al cerrar un aviso el título del Inicio bajaba y volvía a
+        # subir, porque la barra escondida soltaba su sitio) escondida, lo guarda; al volver queda como estaba
+        pol = q.sizePolicy()
+        if guarda and not pol.retainSizeWhenHidden():
+            pol.setRetainSizeWhenHidden(True)
+            q.setSizePolicy(pol)
+            q._guarda_sitio = True
         q.hide()
     return out
 
@@ -1282,6 +1290,11 @@ def destapar_quick(escondidas):
     for q in escondidas or []:
         try:
             q.show()
+            if getattr(q, "_guarda_sitio", False):      # (mejora 2831)
+                q._guarda_sitio = False
+                pol = q.sizePolicy()
+                pol.setRetainSizeWhenHidden(False)
+                q.setSizePolicy(pol)
         except RuntimeError:                            # ya borrada
             pass
 
@@ -3183,6 +3196,7 @@ class GotaPestanas(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self._grupo = grupo
+        self._viaja = False                 # (23-dic, mejora 2830) va ENCIMA de las pestañas y pinta ella la letra
         self._anim = QVariantAnimation(self, duration=280, easingCurve=QEasingCurve(QEasingCurve.OutCubic))
         self._anim.valueChanged.connect(lambda r: self.setGeometry(r.toAlignedRect()))
         self._anim.finished.connect(self._llego)
@@ -3215,6 +3229,7 @@ class GotaPestanas(QWidget):
         self.lower()                        # la gota siempre DEBAJO de las pestañas (el texto encima)
 
     def _llego(self):
+        self._viaja = False
         self._marcar(self._destino, True)
 
     def _recolocar(self):
@@ -3271,6 +3286,7 @@ class GotaPestanas(QWidget):
         # (15-dic, mejora 1166) con «menos movimiento» la gota salta a su pestaña sin deslizarse
         if not animar or not self.isVisible() or self.width() < 4 or quieto():
             self._anim.stop()
+            self._viaja = False
             self.setGeometry(meta.toAlignedRect())
             self.show()
             self.lower()
@@ -3279,6 +3295,11 @@ class GotaPestanas(QWidget):
         self._marcar(boton, False)
         self.lower()
         self._anim.stop()
+        # (23-dic, mejora 2830, VISTO cuadro a cuadro: la letra de la pestaña es blanca hasta que la gota LLEGA, y los
+        # últimos 180 ms quedaba una pastilla blanca vacía) de viaje va encima y pinta en oscuro la letra que va tapando
+        self._viaja = _mejora(2830)
+        if self._viaja:
+            self.raise_()
         self._anim.setStartValue(QRectF(self.geometry()))
         self._anim.setEndValue(meta)
         self._anim.start()
@@ -3302,3 +3323,13 @@ class GotaPestanas(QWidget):
         # (1.9.32, la persona eligio la «Pastilla blanca mate»: «elegantes y modernas, no tan IA») plana: sin
         # degradado, sin reflejo y sin filo de luz
         p.fillPath(camino, QColor("#F4F5F5"))
+        if self._viaja:                     # (mejora 2830) la letra de lo que va tapando, cada una en su sitio exacto
+            p.setClipPath(camino)
+            p.setPen(QColor("#0B0D0E"))
+            for b in self._grupo.buttons():
+                r_b = QRectF(b.geometry()).translated(-QPointF(self.pos()))
+                if b.isVisible() and r_b.intersects(r):
+                    f = QFont(b.font())
+                    f.setWeight(QFont.DemiBold if b.isChecked() else QFont.Medium)
+                    p.setFont(f)
+                    p.drawText(r_b, Qt.AlignCenter, b.text())

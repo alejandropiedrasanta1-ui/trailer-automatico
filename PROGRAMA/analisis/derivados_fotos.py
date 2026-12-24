@@ -105,7 +105,10 @@ def _leer_cache():
         mt = os.path.getmtime(ruta)
     except Exception:
         return {}
-    if _cache["mt"] != mt:
+    # (22-dic, VISTO en el armado real del XV 13-dic: «los datos de las fotos no se pudieron sacar: 'mt'») tras
+    # renombrar, rutas.olvidar_guardado VACÍA todo «_cache» del programa: sin sus dos claves aquí fallaba con KeyError
+    # y las 322 fotos del evento se quedaban sin sus datos (ráfagas, luz, recorte) en ese armado
+    if "datos" not in _cache or _cache.get("mt") != mt:
         try:
             with open(ruta, encoding="utf-8") as f:
                 j = json.load(f)
@@ -113,7 +116,7 @@ def _leer_cache():
         except Exception:
             _cache["datos"] = {}
         _cache["mt"] = mt
-    return _cache["datos"]
+    return _cache.get("datos") or {}
 
 
 def _guardar_cache(datos):
