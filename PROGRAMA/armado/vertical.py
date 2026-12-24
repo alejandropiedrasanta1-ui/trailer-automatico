@@ -60,6 +60,10 @@ PESO_CAJA_PROTA = 0.6             # la caja de la festejada que dio la IA (como 
 PESO_CAJA_OTRO = 0.25             # la caja de lo principal cuando ella no esta
 PESO_FOCO = 0.6                   # quien habla / lo que vio la IA en un dron (lo pone quien llama)
 CORTE = 1.5                       # una cara a medias: suma lo que se ve de ella MENOS esto (x su peso)
+# (24-dic, mejora 2891; VISTO en el vertical de 1 min de la boda 62, 0:23: los novios a 0,29 y 0,58 del ancho cabían justos y la
+# cara de ella quedó partida por el borde) la cara de los novios o la festejada va con este aire a cada lado (x su ancho): si
+# los dos no caben así, se ve a uno entero y al otro no, en vez de a los dos a medias
+CARA_AIRE = 0.25
 CENTRADO = 0.5                    # cuanto pesa que lo principal quede al centro (contra que entre: 1)
 # (1.9.1) la franja que SIGUE a la persona va en un Transform de Fusion (aplicar_camino) y no se ha visto todavia en un
 # render de una linea 9:16: si DaVinci le diera al comp la imagen ya recortada al 9:16 (y no la toma entera), correrla
@@ -897,8 +901,11 @@ def _puntaje(caras_c, cs, fr, caja=None, foco=None):
     def entra(x0, x1, base):
         return np.clip((np.minimum(b, x1) - np.maximum(a, x0)) / max(1e-4, base), 0.0, 1.0)
     principal = None
+    aire = CARA_AIRE if _activa(2891) else 0.0
     for cx, x0, x1, _cy, alto, prota in caras_c:
         w = alto * (PESO_PROTA if prota else 1.0)
+        if prota and aire:                           # su cara con el pelo y la oreja: pegada al borde también está cortada
+            x0, x1 = max(0.0, x0 - aire * (x1 - x0)), min(1.0, x1 + aire * (x1 - x0))
         o = entra(x0, x1, x1 - x0)
         s += w * np.where(o >= 0.97, 1.0, np.where(o <= 0.03, 0.0, o - CORTE))
         rango = 3 if prota else 1

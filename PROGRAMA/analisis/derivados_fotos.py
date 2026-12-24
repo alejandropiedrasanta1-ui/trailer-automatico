@@ -262,6 +262,27 @@ def _recorte(cajas, forma, aspecto):
     return [round(x, 3), round(y, 3), round(wf, 3), round(hf, 3)], cabe
 
 
+def ventana_169(it, aspecto=16.0 / 9.0):
+    """(24-dic, mejora 2890) Cuánto se corre la foto dentro del 16:9 que llena, en partes de su alto (negativo: se ve más
+    arriba), para no cortar la cabeza de quien manda en ella; None si al centro ya se ve entera, si es más ancha que el
+    cuadro o si no se le ven caras. Se corre lo justo: una foto de cuerpo entero no pierde los pies por nada."""
+    w, h = _forma(it)
+    hf = (w / h) / aspecto
+    if hf >= 0.995:
+        return None
+    cajas, _por, _total = _cajas(it, _leer_cache().get(_clave(it)))
+    if not cajas or max(c[3] for c in cajas) < CARA_RECORTE_MIN:
+        return None
+    centro = y = (1.0 - hf) / 2.0
+    arriba = min(max(0.0, c[1] - AIRE_ARRIBA * c[3]) for c in cajas)
+    abajo = max(min(1.0, c[1] + 1.2 * c[3]) for c in cajas)
+    if arriba < y:
+        y = arriba
+    elif abajo > y + hf:
+        y = min(arriba, abajo - hf, 1.0 - hf)
+    return round(y - centro, 4) if abs(y - centro) >= 0.004 else None
+
+
 # ------------------------------------------------------------------------------------------------------ datos sueltos
 def _luz(valor):
     try:

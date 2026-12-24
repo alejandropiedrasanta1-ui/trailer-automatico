@@ -3460,8 +3460,20 @@ def en_orden_cronologico(elegidas, huecos, tipo_evento="xv", plan=None, umbral=0
         t = mediana([d[3] for d in fiables if d[0] == m])
         return t if t is not None else origen + RANGO_DIA.get(m, 1) * 4 * 3600.0
 
+    entran = None                                    # (24-dic, mejora 2892) la fachada desde el aire, antes de entrar
+    if _mejora_2892():
+        try:
+            import orden_escenas
+            entran = min((t for t in (_instante(v, 0.0) for v in getattr(plan, "vids", None) or [] if v.get("tipo") == "video"
+                                      and v.get("reloj") != "dudoso" and ((v.get("der") or {}).get("escena") or {}).get(
+                                          "nombre") == "entrada a la iglesia") if t is not None), default=None)
+        except Exception:
+            entran = None
+
     def clave(e):
         m, c, p, h, bruta = datos[id(e)]
+        if entran is not None and orden_escenas.solo_el_lugar(e[0]):
+            return entran - 1.0
         if h is not None:
             return h
         t = estimar(m, c, p, bruta)
@@ -5384,6 +5396,15 @@ def _medir_vertical(elegidas, info, lentos, analisis, tipo_evento, log):
         log("  plantilla: %d tomas horizontales en 9:16 (%.0f s): %s." % (len(horiz), time.time() - t0,
                                                                           vt.resumen(horiz)))
     return vt, cams
+
+
+def _mejora_2892():
+    """(mejora 2892) La fachada de la iglesia desde el aire va antes de que entren (en_orden_cronologico)."""
+    try:
+        import mejoras
+        return mejoras.activa(2892)
+    except Exception:
+        return True
 
 
 def _mejora_2028():

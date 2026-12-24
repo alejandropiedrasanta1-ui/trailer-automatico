@@ -11255,6 +11255,21 @@ def acortar_resumen(zonas, fps, tope_s=RESUMEN_LARGO_S, capacidad=None, fotos=No
 RESUMEN_MIN_S = 30.0          # (2659) el resumen de los largos, nunca menos de esto
 
 
+def _resumen_a_su_hora(ver, zonas, plan, fps, golpes, ritmo):
+    """(24-dic, mejora 2892) El resumen de los largos en el orden del día (orden_escenas.adelanto)."""
+    if not plan.es_largo() or not _mejora(2892):
+        return
+    try:
+        import orden_escenas
+        n = orden_escenas.adelanto(zonas, plan, fps, globals(), golpes,
+                                   (ritmo.ULTIMO.get("compases") if ritmo and golpes else None) or ())
+        if n:
+            print("%s: el resumen del principio, a su hora: %d plano%s cambiado%s de sitio." % (
+                ver["sufijo"], n, "" if n == 1 else "s", "" if n == 1 else "s"))
+    except Exception as ex:
+        aviso("%s: el resumen del principio, como estaba (%s)" % (ver["sufijo"], ex))
+
+
 def momentos_del_resumen(capacidad, fps, es_peli=False):
     """Los momentos que asoman en el resumen del principio: los que tienen con qué; en la película (mejora 2001), donde el
     adelanto gasta usos, solo los capítulos con video de sobra si son dos o más."""
@@ -13867,6 +13882,31 @@ def acercar(puestos):
     return n
 
 
+def fotos_con_cabeza(puestos):
+    """(24-dic, mejora 2890; VISTO en el de 30 min de la boda 62, 28:03: los novios de pie junto al pastel, sin cabezas) Una
+    foto 3:2 llena el 16:9 perdiendo un 8 % arriba y otro 8 % abajo; si ahí está la cabeza de alguien, la foto se baja (o se
+    sube) lo justo para que quede entera. Dónde están las caras ya lo sabe el análisis (derivados_fotos.ventana_169). El Tilt
+    de DaVinci (+ hacia arriba) va en los píxeles de la foto ajustada entera, que mide el alto de la línea: por eso parte de
+    la foto x alto de la línea, como armar_ref._a_la_cara. Devuelve cuántas movió."""
+    if VERTICAL or not _mejora(2890):
+        return 0
+    n = 0
+    try:
+        import derivados_fotos
+    except Exception:
+        return 0
+    for p, x in puestos:
+        if p["tipo"] != "foto" or not p["item"].get("horizontal", True) or p.get("encuadre") or p.get("vestido"):
+            continue
+        try:
+            sube = derivados_fotos.ventana_169(p["item"])
+            if sube is not None:
+                n += bool(x.SetProperty("Tilt", round(sube * 1080.0, 1)))
+        except Exception:                            # (la foto de la intro ya no está suelta en la línea)
+            pass
+    return n
+
+
 # ResolveFX que llena las franjas con la propia imagen ampliada y desenfocada. Su nombre Y su id cambian con el idioma
 # de DaVinci (visto el 2026-11-16: «Resolve FX/ResolveFX – Estilizado/Relleno»); en otro idioma no se encuentra y los
 # verticales siguen recortados + Smart Reframe.
@@ -15460,7 +15500,8 @@ def adaptar_vertical(puestos, fps, items):
         it = p["item"]
         try:
             fr = vt.franja(float(it.get("ancho") or 1920), float(it.get("alto") or 1080), ancho_l, alto_l,
-                           float(p.get("zoom") or 1.0))
+                           float(p.get("zoom") or 1.0) *     # (2891) y lo que acerca el estabilizador, que también recorta
+                           (max(1.0, float(p.get("estab_zoom") or 1.0)) if _mejora(2891) else 1.0))
             cams.append(vt.camino(medidas.get((it["ruta"],) + tramo(p, vel)), fr, p["dur_f"] / float(fps),
                                   mover=not _lento_de_verdad(p) and not p.get("rampa") and not p.get("trozo_id")))
         except Exception:
@@ -19604,6 +19645,7 @@ def main():
                         print("%s %s" % (ver["sufijo"], linea_e))
                 except Exception as ex:
                     aviso("%s: las escenas del día sin repasar (%s)" % (ver["sufijo"], ex))
+            _resumen_a_su_hora(ver, zonas, plan, fps, golpes, ritmo)
             if _mejora(2711):
                 acercadas_en_su_sitio(zonas, fps)
             if plan.es_largo() and _mejora(2782):    # (mejora 2782) y si el juez dejó un salto a la misma toma
@@ -19657,6 +19699,7 @@ def main():
                                 ver["sufijo"], n_sp, "" if n_sp == 1 else "s"))
                     except Exception as ex:
                         aviso("%s: los saltos a la misma toma tras la última mirada, sin quitar (%s)" % (ver["sufijo"], ex))
+                _resumen_a_su_hora(ver, zonas, plan, fps, golpes, ritmo)      # y si la última mirada cambió algún plano
             lentos, estab = plan.marcar_efectos(zonas, fps, LENTOS.get(ver["sufijo"], 2),
                                                 LENTO_NATURAL.get(ver["sufijo"], 0.0),
                                                 (ritmo.ULTIMO.get("partes") if ritmo and golpes else None))
@@ -20255,6 +20298,9 @@ def main():
         if ENFOQUE_CINE:
             info["enfoque_cine"] = enfoque_cine(puestos)
         info["acercados"] = acercar(puestos)
+        info["fotos_con_cabeza"] = fotos_con_cabeza(puestos)
+        if info["fotos_con_cabeza"]:
+            print("   %d fotos corridas arriba o abajo para no cortar cabezas." % info["fotos_con_cabeza"])
         if USAR_VIDEOS_VERTICALES and not VERTICAL:     # en 9:16 los verticales ya entran enteros
             info["reencuadrados"] = reencuadrar(project, puestos)
         info["transiciones"] = transiciones(tl, pv, zonas, ver, puestos)

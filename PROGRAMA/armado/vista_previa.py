@@ -74,11 +74,12 @@ def _encuadre(it):
 def _recorte(enc, w, h, ancho, alto):
     """(mejora 2645; VISTO en el vertical del XV 19-dic: la vista rápida enseñaba siempre el centro de cada toma, y en la
     línea la franja iba en la festejada) El filtro de ffmpeg que llena w x h con el trozo de la toma que se ve en la
-    línea de ancho x alto. El Pan y el Tilt van en la unidad que mide vertical.unidad_pan (en una línea vertical, lo que
-    la toma se agranda para llenarla); Tilt hacia arriba enseña lo de abajo."""
+    línea de ancho x alto. El Pan y el Tilt van en la unidad que mide vertical.unidad_pan (lo que la toma se agranda para
+    llenar la línea); Tilt hacia arriba enseña lo de abajo."""
     z, pan, tilt = enc
     f = w / float(ancho)                             # de píxeles de la línea a los de la vista
-    un = "max(1\\,%.5f*iw/ih)" % (alto / float(ancho)) if alto > ancho else "1"
+    r = alto / float(ancho)                          # (2890) también en la línea horizontal: una foto 3:2 o una toma de pie
+    un = "max(%.5f*iw/ih\\,ih/iw/%.5f)" % (r, r)
     x = "min(max(0\\,(iw-ow)/2-(%.3f)*%s)\\,iw-ow)" % (pan * f, un)
     y = "min(max(0\\,(ih-oh)/2+(%.3f)*%s)\\,ih-oh)" % (tilt * f, un)
     zw, zh = int(round(w * max(1.0, z) / 2.0)) * 2, int(round(h * max(1.0, z) / 2.0)) * 2

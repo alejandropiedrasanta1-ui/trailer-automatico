@@ -2364,6 +2364,18 @@ registrar(2845, "Cada escena entera y a su hora", True,
 registrar(2886, "El recorte vertical no busca dos veces lo que no está", True,
           "(24-dic, MEDIDO en la boda 62: 480 de los 633 s de la revisión eran del vertical de 1 min) si la IA ya buscó a la pareja "
           "o a la festejada en un trozo y no está, se anota y no se vuelve a buscar en cada plan. Apagada, como antes")
+registrar(2892, "El resumen y la fachada, a su hora", True,
+          "(24-dic, VISTO en el de 30 min de la boda 62: la salida de la iglesia en medio de la bendición de la casa y la fachada "
+          "después de que ella ya iba por el pasillo) el resumen del principio de los videos largos también va en el orden del "
+          "día, y la iglesia vista desde el aire sale antes de entrar. Apagada, como antes")
+registrar(2890, "Fotos sin cabezas cortadas", True,
+          "(24-dic, VISTO en el de 30 min de la boda 62: los novios junto al pastel, sin cabezas) una foto llena la pantalla "
+          "perdiendo un poco de arriba y de abajo: si ahí hay una cabeza, se corre lo justo para que se vea entera. Apagada, "
+          "todas van al centro, como antes")
+registrar(2891, "En vertical, ninguna cara partida por el borde", True,
+          "(24-dic, VISTO en el vertical de esa boda, 0:23: media cara de la novia) si los dos novios no caben enteros en el "
+          "recorte, se ve a uno entero en vez de a los dos a medias, y se cuenta lo que acerca el estabilizador. Apagada, "
+          "como antes")
 registrar(2889, "El volumen, medido en la sexta parte del tiempo", True,
           "(24-dic, MEDIDO en el de 30 min de la boda 62: 37 s, ahora 6,6) antes de dejar el audio a -14 LUFS se mide con la misma "
           "norma pero sin pasar por el normalizador; el audio que queda es el mismo. Apagada, como antes")

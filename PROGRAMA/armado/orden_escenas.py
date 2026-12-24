@@ -863,6 +863,84 @@ def _al_golpe(ps, nombre, z0, ver, fps, g, golpes, compases):
     coser()
 
 
+# ------------------------------------------------------------------ el resumen del principio
+ADENTRO = ("ceremonia", "votos y anillos", "lazo", "firma", "entrada a la iglesia")
+GENTE_ETIQUETAS = ("novia", "novio", "pareja", "festejada", "quinceañera", "cortejo", "damas", "familia", "niños", "invitados",
+                   "grupo", "padres", "gente")
+JUNTAS_S = 1200.0                # para no pegar dos planos casi iguales, uno se adelanta a otro de hasta estos segundos antes
+
+
+def llegada_a_la_iglesia(items, hora):
+    """La hora en que empiezan a entrar a la iglesia (s), por las tomas con el reloj bueno; None si no se grabó."""
+    hs = [hora(it).timestamp() for it in items if it.get("tipo") == "video" and it.get("hora") and it.get("reloj") != "dudoso"
+          and ((it.get("der") or {}).get("escena") or {}).get("nombre") == "entrada a la iglesia"]
+    return min(hs) if hs else None
+
+
+def solo_el_lugar(it):
+    """(24-dic, mejora 2892; VISTO en Horizontal 2 y en el resumen del de 30 min de la boda 62: la fachada desde el aire después
+    de que ella ya iba por el pasillo) ¿Una aérea de la iglesia grabada con todos adentro, donde no se ve a nadie? No cuenta lo
+    que pasó a esa hora: dice dónde es, y va antes de entrar."""
+    if it.get("tipo") != "dron" or it.get("momento") != "IGLESIA":
+        return False
+    ets = [str(e).lower() for e in (it.get("ia") or {}).get("etiquetas") or []]
+    return bool(ets) and not any(e in GENTE_ETIQUETAS for e in ets) \
+        and ((it.get("der") or {}).get("escena") or {}).get("nombre") in ADENTRO
+
+
+def adelanto(zonas, plan, fps, g, golpes=None, compases=()):
+    """(24-dic, mejora 2892; VISTO en el de 30 min de la boda 62: la salida de la iglesia en medio de la bendición de la casa, el
+    ramo partiendo el primer baile y el brindis en medio del ramo; lo que el juez y los recambios iban poniendo caía donde había
+    sitio) El resumen del principio de los largos, también a su hora: cada plano con su largo, dos casi iguales nunca seguidos y
+    los cortes otra vez a los golpes de la canción. Devuelve cuántos cambiaron de sitio."""
+    import mejoras
+    import pocas_veces
+    nombre, z0, _z1, ps = next((z for z in zonas if z[0] == "APERTURA"), (None, 0, 0, ()))
+    if nombre is None or len(ps) < 4 or any(p.get("en_vivo") or p.get("cortes_vivo") or not p.get("item") for p in ps):
+        return 0
+    d, hora = dia(plan.vids, g["_hora"], mejoras.activa(2847)), g["_hora"]
+    entran = llegada_a_la_iglesia(plan.vids, hora)
+
+    def cuando(p):
+        it = p["item"]
+        m = p.get("momento") or it.get("momento")
+        k = g["ZONAS"].index(m) if m in g["ZONAS"] else len(g["ZONAS"])
+        if entran is not None and solo_el_lugar(it):
+            return k, entran - 1.0
+        if it.get("ruta") in d:
+            return k, d[it["ruta"]][0] + float(p.get("ini") or 0.0)
+        return k, (hora(it).timestamp() if it.get("hora") else 0.0)
+    if any(cuando(p)[1] <= 0.0 for p in ps):         # alguno sin hora: no se adivina
+        return 0
+    antes, juntos = [(id(p), p["dur_f"]) for p in ps], []
+    for p in ps:                                     # lo que va de corrido no se separa
+        if juntos and g["_de_corrido"](juntos[-1][-1], p, fps):
+            juntos[-1].append(p)
+        else:
+            juntos.append([p])
+    quedan = sorted(juntos, key=lambda u: cuando(u[0]))
+    orden = [quedan.pop(0)]
+    while quedan:
+        (k0, h0), ult = cuando(quedan[0][0]), orden[-1][-1]
+        otras = [i for i, u in enumerate(quedan[:4]) if cuando(u[0])[0] == k0 and not plan._parecidas(ult, u[0])]
+        k = next((i for i in otras if cuando(quedan[i][0])[1] - h0 <= JUNTAS_S), 0)
+        if k == 0 and quedan[0][0]["item"].get("ruta") == ult["item"].get("ruta"):
+            # la misma toma dos veces seguidas es un salto: antes una de más tarde o, si no hay, ésta un plano más atrás
+            if otras:
+                k = otras[0]
+            elif len(orden) > 1 and not any(plan._parecidas(u[0], quedan[0][0]) for u in orden[-3:-1]):
+                orden.insert(len(orden) - 2, quedan.pop(0))
+                continue
+        orden.append(quedan.pop(k))
+    nuevo = [p for u in orden for p in u]
+    n = sum(1 for (i, _l), p in zip(antes, nuevo) if i != id(p))
+    if n:
+        ps[:] = nuevo
+        pocas_veces._al_golpe(ps, antes, z0, g, golpes, fps, 1.0, compases)
+        g["_usos_al_dia"](zonas, plan, fps)
+    return n
+
+
 def repasar(ver, zonas, plan, fps, g, golpes=None, compases=()):
     """Pone cada capítulo del video largo en orden (ver arriba). Cambia `zonas` en su sitio y devuelve lo que hay que decir."""
     import mejoras
