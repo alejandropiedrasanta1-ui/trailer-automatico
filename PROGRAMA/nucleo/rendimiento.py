@@ -295,7 +295,7 @@ def nucleos_usables():
             k.GetCurrentProcess.restype = ctypes.c_void_p
             proc, sis = ctypes.c_size_t(), ctypes.c_size_t()
             if k.GetProcessAffinityMask(ctypes.c_void_p(k.GetCurrentProcess()), ctypes.byref(proc), ctypes.byref(sis)):
-                n = bin(proc.value).count("1")
+                n = proc.value.bit_count()
                 if n:
                     return n
         except Exception:
@@ -801,11 +801,6 @@ def segundos_sin_usar():
         return None
 
 
-def usando_pc(segundos=USANDO_S):
-    s = segundos_sin_usar()
-    return s is not None and s < segundos
-
-
 def _mascara_libre():
     """(mascara de este grupo SIN los núcleos que quedan para la persona, mascara entera) o (0, 0) si no hay que tocar."""
     import ctypes
@@ -958,10 +953,6 @@ def cortesia(segundos=8 * 3600, disco_siempre_bajo=False, log=None):
     _cortesia["hilo"] = threading.Thread(target=correr, name="cortesia", daemon=True)
     _cortesia["hilo"].start()
     return True
-
-
-def parar_cortesia():
-    _cortesia["hasta"] = 0.0
 
 
 # ------------------------------------------------------------------------------- MEMORIA, BATERIA Y DISCO

@@ -468,7 +468,7 @@ def comparar(a, b=None):
         rb = {t["ruta"]: t["ref"] for t in banco["tomas"]}
         nb, tb = "referencia", None
     n = igual = 0
-    por = {c: 0 for c in CAMPOS}
+    por = dict.fromkeys(CAMPOS, 0)
     emo = puntas = malos = 0
     distintas = []
     for t in banco["tomas"]:
@@ -558,7 +558,7 @@ def juzgar(nombres=(), fallos=False):
     print("Verdad: %s (%s), %d tomas." % (verdad.get("quien", "?"), verdad.get("hecho", "?"), len(de)))
     print("%-14s %s  tira buenas  deja basura  segundos" % ("", "  ".join("%-9s" % c for c in campos)))
     for nombre, total, resp in filas:
-        bien, hay, mal = {c: 0 for c in campos}, {c: 0 for c in campos}, {}
+        bien, hay, mal = dict.fromkeys(campos, 0), dict.fromkeys(campos, 0), {}
         tira, deja, n_basura, n_sirven = [], [], 0, 0
         for ruta, (r, dur) in resp.items():
             v = de.get((_clave_toma(ruta), round(float(dur))))

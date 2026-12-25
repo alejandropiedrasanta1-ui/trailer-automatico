@@ -7,7 +7,7 @@ Copia adaptada de CineCaptions (1_codigo/licencia.py). Las claves TA-XXXX-XXXX-X
 pagar (pagos/ de la web, con Recurrente).
 
   - Habla con LIC_API (POST de formulario, sin ninguna clave secreta): accion = activar (ocupa uno de los equipos de la
-    clave), verificar (al abrir y cada LIC_REVALIDAR_HORAS) y desactivar (libera este equipo para usar la clave en otro).
+    clave), verificar (al abrir y cada 12 h: el reloj es de la ventana) y desactivar (libera este equipo para usar la clave en otro).
   - Cada respuesta «activa» va FIRMADA por el servidor (Ed25519, firma_ed25519) sobre {codigo, clave, equipo, nonce, ts}:
     el nonce lo pone esta computadora, así que no sirve ni un servidor falso ni repetir una respuesta vieja. La clave
     privada vive solo en el servidor (pagos/config.php); la copia está en ~/TrailerAutomatico_claves/licencias_servidor.key.
@@ -39,10 +39,8 @@ import rutas
 # Direcciones y clave pública AQUÍ (no en un archivo que se pueda editar: si no, cualquiera pondría su propio servidor).
 LIC_API = "https://cinemaproductions.shop/pagos/licencia.php"
 LIC_URL_COMPRA = "https://cinemaproductions.shop/trailer/#precio"      # (24-dic: la portada ya es de los cuatro programas)
-LIC_WHATSAPP = "https://wa.me/50236573658"
 LIC_PUBLICA = "272c958698d48f8a7dcc519b57c9a5a617648cde67c0d41c7b1cc738011eb89e"   # firma del servidor de licencias
 LIC_DIAS_SIN_INTERNET = 7
-LIC_REVALIDAR_HORAS = 12
 LIC_TOKEN_MAX_S = 600                      # una respuesta firmada más vieja que esto (o del futuro) no vale
 _SAL = b"trailer-automatico-licencia-v1"
 _RX = re.compile(r"^(TA(-[A-Z2-9]{4}){4}|CINEMAPRODUCTIONS)$")   # TA- (alfabeto sin 0/O/1/I) o la de administrador
@@ -388,11 +386,6 @@ def vigente():
         return False
     _anotar_visto(datos)
     return True
-
-
-def toca_revalidar(horas=None):
-    datos = local()
-    return bool(datos) and time.time() - float(datos.get("ultima_ok") or 0) >= (horas or LIC_REVALIDAR_HORAS) * 3600
 
 
 # (24-dic, la persona: «menos texto es mejor») una frase corta por caso: el resto lo cuenta el dibujo del aviso

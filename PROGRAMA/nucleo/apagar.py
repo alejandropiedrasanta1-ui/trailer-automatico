@@ -16,7 +16,6 @@ programa se cae) y matar «ollama serve» dejaba vivo a su hijo, el que tiene el
 - restos(): al abrir. Lo anotado por un programa que ya no existe y sigue vivo, fuera.
 """
 import os
-import sys
 import json
 import time
 import threading

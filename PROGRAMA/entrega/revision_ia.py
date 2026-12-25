@@ -133,7 +133,7 @@ def tramos_vistos(tl, desde_frame=None):
     # (1.8.7, MEDIDO) GetIsTrackEnabled da False en TODAS las pistas de una linea que no es la activa (el de 30 min con el
     # de 15 abierto): la revision no salteaba nada del de 30 y marcaba sus aereas. Solo se cree si alguna dice que si.
     if not any(encendida.values()):
-        encendida = {v: True for v in pistas}
+        encendida = dict.fromkeys(pistas, True)
     out, clips = _Tramos(), []
     for v in pistas:
         if not encendida[v]:                       # (revision) una pista apagada no es lo que se ve
@@ -477,14 +477,14 @@ def revisar_varios(rutas_, log=print, vistos=None):
     if sin_grande:
         maximo = CUADROS_SIN_GPU
         pedidos, cuantos, saltados, todos = repartir(maximo)
-        ligera, pedidos, cuantos = list(pedidos), [], {r: 0 for r in rutas_}
+        ligera, pedidos, cuantos = list(pedidos), [], dict.fromkeys(rutas_, 0)
     elif pedidos and hay_gemma:
         modelo = vision_ia.modelo(log)
         if not modelo:                           # no cabe ahora en la tarjeta: queda lo visto al analizar
             log("Revisión con IA: la IA local no está disponible ahora (%s): queda lo visto al analizar." %
                 vision_ia.quien_ocupa())
             ligera = list(pedidos)
-            modelo, pedidos, cuantos = vision_ia.MODELO_GEMMA, [], {r: 0 for r in rutas_}
+            modelo, pedidos, cuantos = vision_ia.MODELO_GEMMA, [], dict.fromkeys(rutas_, 0)
     if pedidos and not vision_ia.en_gpu():
         # (3-dic, la persona: «analiza cuál IA no sirve y descártala, consume recursos y no hace nada»; MEDIDO en su
         # registro: fuera de la GPU, 13-23 s POR CUADRO en el procesador, todos los núcleos llenos —Windows trabado—
@@ -494,7 +494,7 @@ def revisar_varios(rutas_, log=print, vistos=None):
         maximo = CUADROS_SIN_GPU
         pedidos, cuantos, saltados, todos = repartir(maximo)
         ligera = list(pedidos)
-        pedidos, cuantos = [], {r: 0 for r in rutas_}        # (la búsqueda de tomas al revés, barata, sigue)
+        pedidos, cuantos = [], dict.fromkeys(rutas_, 0)        # (la búsqueda de tomas al revés, barata, sigue)
 
     cuadros = _Cuadros()
 

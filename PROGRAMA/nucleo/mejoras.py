@@ -155,8 +155,6 @@ registrar(291, "Carpeta NO USAR: lo de ahí no entra", True,
           "las carpetas «NO USAR», «DESCARTES» y parecidas dentro del material no se leen (analizar_material._no_usar).")
 registrar(305, "Decoración en Iglesia y Fiesta: menos sitio", True,
           "las tomas de decoración (sin gente) en IGLESIA y FIESTA cuentan con el 35 % de su sitio (Planificador._cap_deco).")
-registrar(327, "En seco: dice por qué no hay cortes al ritmo", True,
-          "sin DaVinci (storyboard) no se mide la canción: el resumen lo dice en vez de «0 cortes al ritmo».")
 registrar(344, "Lo de la apertura pesa menos en su capítulo", True,
           "una toma usada en la APERTURA de 1 y 3 min pesa el 35 % en el resto del video (PESO_EN_APERTURA).")
 registrar(391, "Revisión final con la vista ligera si la IA grande no cabe", True,
@@ -464,9 +462,6 @@ registrar(1034, "«Empezar» nace en su sitio", True,
           "«Empezar» crece como píldora desde su sitio, el texto aparece al caber y da un latido.")
 registrar(1052, "Los números suben al llegar", True,
           "las fichas de la sala cuentan de 0 a lo que trae cada carpeta en 450 ms (solo repinta su ficha).")
-registrar(1088, "La ayuda cruza al cambiar", True,
-          "en Ajustes la ayuda sigue al interruptor al instante y cruza; medidores igual; las fichas no se rehacen en "
-          "cada clic (la perilla ya se desliza).")
 registrar(1102, "Interruptor con resorte", True,
           "la perilla llega con un resorte corto y cambia de color mientras va; con «menos movimiento», sin resorte.")
 registrar(1113, "Clic fuera del aviso", True,
@@ -509,11 +504,6 @@ registrar(2015, "En vivo largo: estabilizado por trozos", False,
           "la toma, sin transición, mismo color y franja; si se puede, bajo un plano de apoyo) y cada trozo lleva su "
           "estabilizador con el acercamiento y la corrección empalmados. Apagado hasta probarlo en DaVinci (boda 5-dic: "
           "15/30 min, 336/514 s de vivo sin estabilizar -> 0).")
-registrar(2202, "Ayuda de Ajustes sin cortar", True,
-          "la ayuda de cada ficha de Ajustes va en 2 líneas en vez de cortarse con «…».")
-registrar(2203, "Iconos de Ajustes sin repetir", True,
-          "4K, API, English, caché de render, rescatar movidas y celular con iconos propios dibujados como los demás; "
-          "el de 4K ya no parece una casilla vacía.")
 registrar(2204, "Empezar sin re-acomodar la fila", True,
           "el hueco de «Empezar» va fuera de la fila del Inicio: se ve igual y la fila no se re-acomoda en cada cuadro.")
 registrar(2205, "Horizontal sin plantillas", True,
@@ -550,8 +540,6 @@ registrar(1030, "Título que respira", True,
           "el oro del título y el rombo de los adornos se encienden en su sitio, sin la luz que cruza.")
 registrar(1036, "El lápiz invita una vez", True,
           "con «Pon el nombre», al entrar al Inicio el lápiz gira 8° y vuelve, una sola vez.")
-registrar(1105, "Gesto del icono al encender", True,
-          "en Ajustes, al encender una ficha su icono crece y vuelve; algunos además giran un poco.")
 registrar(1042, "Logo que responde", True,
           "el logo de arriba se aclara con el ratón encima y se hunde un poco al apretarlo (piezas.BotonLogo).")
 registrar(1156, "Puntos con 24 px de clic", True,
@@ -590,8 +578,6 @@ registrar(1499, "Estabilizador a velocidad real: los cuadros de la toma", True,
           "de 571): la corrección y la franja 9:16 se ponen a 1/fps de la toma por cuadro, en todo el clip y desde su cuadro 0 (no desde el margen que trae el comp ya hecho suyo: -3 a -12 cuadros; al 80 % en un comp nuevo no cambia nada).")
 registrar(1165, "Un clic en la miniatura abre", True,
           "en el final, un clic en la miniatura con play de un video listo lo abre; el doble clic en toda la tarjeta sigue igual.")
-registrar(1157, "No salió con su «×»", True,
-          "la tarjeta del video que no salió lleva una «×» roja junto a «No salió» (no solo el color), como el listo lleva su check.")
 registrar(2020, "Intro con el mismo revelado", True,
           "las 8 fotos de la intro con luz y saturación parecidas: la que se aleja de las demás (saturación > 0,08 o luz > 0,10 de "
           "la mediana) pasa a la parecida más cercana en hora, de la misma forma (no toca el color).")
@@ -755,9 +741,6 @@ registrar(2343, "Micro animaciones de la cámara lenta y del día", True,
           "La revisión de la cámara lenta (hasta 37 min) se ve toma a toma: su tira con lo sucio en rojo (de espaldas, "
           "algo delante, borrosa), el tramo limpio en oro y los segundos limpios contando. Al ordenar el material, "
           "«Tu día» nace sobre el muro: maquillaje, iglesia y fiesta con su hora y sus barras que crecen.")
-registrar(2342, "Interfaz: ficha legible, Ajustes alineado", True,
-          "En el análisis, un velo suave detrás de la ficha (el muro tenue chocaba con sus letras); en Ajustes, los "
-          "títulos de cada fila a la misma altura aunque la ayuda ocupe dos líneas; la tarjeta del capítulo con aire.")
 registrar(2341, "La cámara con su nombre", True,
           "Los Samsung no escriben su modelo y los Xiaomi un código («25080RABDG»): en la XV del 13-dic 26 videos "
           "quedaron sin cámara. Ahora se lee la marca y el nombre comercial del archivo («REDMI Note 15 Pro 5G», "
@@ -1282,6 +1265,25 @@ registrar(2575, "Voz limpia con la IA grande (en prueba)", False,
           "ruido, en vez del aislamiento de DaVinci. Medido: la voz sobresale 23 dB en vez de 13, con el lugar "
           "dejado 18 dB más bajo para que no suene a estudio. Nace apagada: falta que la persona oiga los pares de "
           "muestra y una prueba en DaVinci. Sin tarjeta o sin el modelo, todo queda como hoy.")
+registrar(3051, "La voz, sin la música ni la gente de alrededor", True,
+          "(25-dic) las voces que van sobre la canción se limpian con Voice Isolator 1.5 (Inworld, diciembre de 2026) en "
+          "vez del aislamiento de DaVinci. Medido con voces de texto sabido sobre el sonido real de una boda: con la "
+          "música igual de fuerte la voz queda 13 dB por encima (sin limpiar, 2 por debajo; la IA de antes, 10) y entre "
+          "la gente 13 (antes 6,5). El lugar se queda 18 dB más abajo, para que no suene a estudio. Sin tarjeta, sin el "
+          "modelo o si algo falla, la limpia DaVinci como siempre")
+registrar(3052, "Los discursos en vivo, también limpios", True,
+          "(25-dic) los votos, los discursos y la prédica que suenan con su propio sonido salían tal cual, con el viento, el "
+          "murmullo y la música del salón encima. Ahora pasan por la misma IA; el lugar solo baja 14 dB y, donde la gente "
+          "aplaude, grita o ríe, casi nada: eso es parte del momento. Los bailes no se tocan. Apagada, como antes")
+registrar(3054, "Quién habla, sin confundirse", True,
+          "(25-dic) quién dice cada frase lo oye Nemotron 3 (NVIDIA). Medido en seis diálogos armados con voces de una boda: "
+          "acierta el 99,6 % del tiempo y siempre cuántas personas son (pyannote, 90,6 %); y en la iglesia que retumba separa "
+          "al sacerdote, al novio y a la novia, que antes salían como la misma voz. Va también sin tarjeta gráfica y, a "
+          "diferencia de la de antes, puede ir en el instalador. Apagada o sin el modelo, como antes")
+registrar(3053, "Lo que se dice, mejor escrito", True,
+          "(25-dic) los votos, la misa y los discursos los escribe Cohere Transcribe 2.0 en vez de Whisper. En una iglesia con "
+          "eco Whisper ponía «la voluntad que traen contra el matrimonio» y ella «de contraer matrimonio». Pide una tarjeta con "
+          "6,5 GB libres; sin ella, sin el modelo o si no arranca, escribe Whisper. Lo ya escuchado no se vuelve a escuchar")
 registrar(2576, "Las voces se escuchan antes de armar", True,
           "Mientras esperas «Empezar» (o al empezar, si no hubo espera), Whisper escucha ya todas las tomas, antes "
           "de hacer el plan. En el armado real del XV del 19-dic eso eran 202 segundos con DaVinci abierto, y "
@@ -2519,6 +2521,9 @@ registrar(2935, "Se entra al armado por la esmeralda", True,
           "centro quedaba vacío); al volver al Inicio sus piezas llegan una tras otra. Apagada, de golpe")
 registrar(2936, "El título cambia sin saltos", True,
           "el texto de antes se va y el nuevo entra ya con su ancho (salía un cuadro en chiquito). Apagada, de golpe")
+registrar(2950, "Nunca la misma toma dos veces seguidas", True,
+          "(25-dic, VISTO en la película de la boda 62) lo que cambia la última mirada al plan vuelve a cumplir las reglas del "
+          "resumen (cada toma una vez, a su hora) y al final se quita la misma toma seguida. Apagada, como antes")
 registrar(2805, "El recorte vertical es el que se revisó", True,
           "(23-dic, VISTO en esa boda: un plano revisado con los novios en el centro salió corrido hacia una invitada) el recorte "
           "que se pone en la línea es el mismo que revisó la IA, sin medirlo otra vez. Apagada, como antes")

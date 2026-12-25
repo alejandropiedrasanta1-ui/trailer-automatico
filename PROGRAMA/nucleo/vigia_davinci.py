@@ -36,16 +36,14 @@ import rutas
 # de verdad del 18-nov duro 10 min: a los 40 s se corta igual)
 CONGELADO_S = float(os.environ.get("TRAILER_CONGELADO_S", 40))
 TOPE_S = 60.0
-CPU_QUIETO = 0.25        # menos de un cuarto de nucleo de media = no esta haciendo nada (el cuelgue del 18-nov: 0,16)
 ARRANQUE_S = 60.0        # DaVinci contesta a los 15-37 s de abrir (medido 4 veces el 18-nov)
 MIRAR_S = 1.0
 # (2-dic, MEDIDO dos veces ese día: la ventana de DaVinci «no responde» 20 min armando la línea de 30 min y 10 min armando
 # la Plantilla 2, con procesador y tarjeta trabajando —ese «ocupado» no acababa nunca— y la persona: «se queda pensando
-# y no hace nada») aunque use procesador, OCUPADO_MAX_S seguidos sin contestar = trabado: se cierra y el armado continúa
-# donde iba (lo ya armado queda). Lo de verdad largo (guardar, cargar un proyecto) no pasa de 1-2 min.
-OCUPADO_MAX_S = float(os.environ.get("TRAILER_OCUPADO_MAX_S", 180))   # (2-dic, «forzar el reinicio»: 6 -> 3 min)
+# y no hace nada») aunque use procesador, sin contestar = trabado: se cierra y el armado continúa donde iba (lo ya armado
+# queda). Lo de verdad largo (guardar, cargar un proyecto) no pasa de 1-2 min.
 # (2-dic, la persona: «si pasa 20 segundos y no responde lo corta y lo hace, no hay que esperar un minuto») sin contestar
-# NO_RESPONDE_S seguidos = trabado, use o no el procesador (lo de arriba ya no manda). Lo que congela la ventana de verdad
+# NO_RESPONDE_S seguidos = trabado, use o no el procesador. Lo que congela la ventana de verdad
 # es abrir o guardar un proyecto grande (disco: MEDIDO en 1.9.28 > 15 s con poco procesador): mientras DaVinci lea o
 # escriba más de DISCO_MB_S, hasta DISCO_S. Si se cortó hace poco (RECIENTE_S), el siguiente corte espera más (x3, x9):
 # un paso lento de verdad no gasta los 4 intentos. Cada «no contesta» que se arregla solo deja su medida en el registro

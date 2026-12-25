@@ -1134,7 +1134,7 @@ class Guion:
                         filas.append("   %s#%s pide %d, mide %d" % (type(c).__name__, c.objectName(),
                                                                      c.minimumSizeHint().width(), c.width()))
                 self.fases.append(("ERROR (no es error) " + "  |  ".join(filas[:40]), 0, 0))
-            for i, pq in (getattr(w, "paginas_qml", None) or {}).items():      # ¿la pagina QML mide lo que pide?
+            for pq in (getattr(w, "paginas_qml", None) or {}).values():      # ¿la pagina QML mide lo que pide?
                 if pq.widget.isVisible():
                     # la pagina QML ENTERA (tambien lo que queda bajo la rueda)
                     pq.widget.grab().save(base + "_entera.jpg", "JPG", 90)

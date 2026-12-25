@@ -50,9 +50,7 @@ MEDIDAS = (
 
 def _tiene(d, campo):
     v = d.get(campo)
-    if v is None or v == "" or v == [] or v == {}:
-        return False
-    return True
+    return not (v is None or v == "" or v == [] or v == {})
 
 
 def _tipo(d):

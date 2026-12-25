@@ -18,6 +18,7 @@ cambios.txt (uno o más bloques):
 import ast
 import os
 import sys
+from pathlib import Path
 
 
 def bloques(texto):
@@ -69,7 +70,7 @@ if __name__ == "__main__":
     if len(args) < 2:
         print(__doc__)
         sys.exit(1)
-    texto = sys.stdin.read() if args[1] == "-" else open(args[1], encoding="utf-8").read()
+    texto = sys.stdin.read() if args[1] == "-" else Path(args[1]).read_text(encoding="utf-8")
     cs = bloques(texto)
     if not cs:
         raise SystemExit("No hay bloques <<<< ==== >>>> en los cambios.")

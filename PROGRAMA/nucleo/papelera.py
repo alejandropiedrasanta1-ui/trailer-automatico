@@ -14,7 +14,7 @@ import datetime
 import os
 import struct
 
-_EPOCA = datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc)
+_EPOCA = datetime.datetime(1601, 1, 1, tzinfo=datetime.UTC)
 
 
 def _cuando(filetime):

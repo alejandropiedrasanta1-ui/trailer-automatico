@@ -11,7 +11,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(AQUI), "nucleo"))
 CASA = tempfile.mkdtemp(prefix="probar_mac_")
 os.environ["TRAILER_DATOS"] = os.path.join(CASA, "datos")
-import rutas                                            # noqa: E402
+import rutas                                            # noqa: E402, F401  (pone el código en sys.path)
 import actualizar_fondo as fondo                        # noqa: E402
 
 NUEVA = b"disco nuevo" * 5000
@@ -65,7 +65,7 @@ class Mundo:
         fondo._esperar_cierre = lambda *a, **k: True
         fondo._como_usuario = lambda orden: self.abierto.append("la de antes") if "open" in orden[0] else None
         fondo._log = lambda *a: None
-        fondo._estado = lambda: {}
+        fondo._estado = dict
 
     def corre(self, dmg, reabrir=True):
         fondo._tomar_pedidos = lambda: [{"pid": 0, "dmg": dmg, "reabrir": reabrir}]

@@ -8,6 +8,7 @@ elige mirando la hoja de contacto <carpeta>/hoja.jpg: la letra principal en ~5 %
     python herramientas/medir_titulos_pack.py <carpeta de salida> [--vertical]
 """
 import sys, os, time, json
+from pathlib import Path
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(AQUI, "..", "nucleo")); sys.path.insert(0, AQUI)
 import rutas, davinci_abierto, packs
@@ -124,7 +125,7 @@ for fila in res:
     for k_ in ("caja", "caja15"):
         if fila.get(k_):
             fila[k_] = [float(x) for x in fila[k_]]
-json.dump(res, open(os.path.join(OUT, "medidas.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+Path(OUT, "medidas.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
 # una línea por título para TAMANO_TITULO (la medida más ancha si va en dos papeles; el punto, de las dos escalas)
 def largo(s):
     return max([len(x) for x in str(s or "").splitlines()] or [0])

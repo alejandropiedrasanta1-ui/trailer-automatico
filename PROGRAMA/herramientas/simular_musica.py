@@ -7,6 +7,7 @@ La plantilla de 3 min (molde): MUSICA INTRO 0-14,7; MUSICA 1 «Kollen - Forza» 
 «Yo te extrañaré» 54-117."""
 import os, sys, json, subprocess
 import numpy as np
+from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "nucleo"))
 import rutas  # noqa
 import musica_propia as mp_  # noqa
@@ -76,7 +77,7 @@ class Carpeta:
 
 
 fiesta_min = float(sys.argv[2]) if len(sys.argv) > 2 else 20.0
-tl = TL(json.loads(open(os.environ["LINEA"], encoding="utf-8").read())) if os.environ.get("LINEA") else TL([("MUSICA INTRO", [("01 INTRO.mp3", 0, 15)]),
+tl = TL(json.loads(Path(os.environ["LINEA"]).read_text(encoding="utf-8"))) if os.environ.get("LINEA") else TL([("MUSICA INTRO", [("01 INTRO.mp3", 0, 15)]),
          ("MUSICA 1", [("04 EPICA A.mp3", 15, 300), ("02 ROMANTICA B.mp3", 900, 1400)]),
          ("MUSICA 2", [("02 ROMANTICA A.mp3", 300, 900), ("03 FIESTA A.mp3", 1400, 1800)]),
          ("MUSICA 3", [])])
@@ -122,4 +123,4 @@ for c in cambios:
     res.append((c, float(antes - zona.min()) if len(zona) else 0.0))
 for c, h in res:
     print("cambio %5.1f s (%d:%02d): hueco %.1f dB" % (c, c // 60, c % 60, h))
-json.dump({"cambios": res}, open(sal + ".json", "w"))
+Path(sal + ".json").write_text(json.dumps({"cambios": res}), encoding="utf-8")

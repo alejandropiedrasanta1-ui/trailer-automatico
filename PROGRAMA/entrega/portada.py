@@ -89,7 +89,7 @@ def hacer(ruta, log=None, destino=None, ancho=None):
             (["-vf", "scale=%d:-2" % ancho] if ancho else []) + ["-q:v", "2", tmp])
     if r.returncode or not os.path.isfile(tmp):
         return None
-    os.replace(tmp, destino)
+    rutas.reemplazar(tmp, destino)
     if log:
         log("Portada: %s (segundo %.1f)." % (os.path.basename(destino), mejor[1]))
     return destino

@@ -5,7 +5,6 @@ motor.py - Motor del programa "Trailer XV automatico" (sin interfaz).
   armar(log, ...)        analiza el material y lo arma en las plantillas de DaVinci Resolve
   estado_davinci()       (conectado, proyecto) sin cambiar nada en Resolve
   resumen_carpetas()     cuantos archivos hay en cada carpeta
-  abrir_timeline(nombre) muestra una timeline en Resolve
   huella()               firma del material (cambia al subir o terminar de copiar archivos)
 
 Habla con DaVinci por su API de scripting (la misma que usa el MCP de Resolve), todo en local.
@@ -213,7 +212,6 @@ SIN_VERTICALES = ("El formato vertical no tiene video suficiente en el material 
 # siempre y no se pregunta (igual que VOZ_DEFECTO / VOZ_SIEMPRE de build_trailers.py).
 VOZ_DEFECTO = {"1min": False, "3min": False, "15min": True, "30min": True, "pelicula": True, "45min": True}    # (18-nov) la de 30 tambien se puede apagar
 CARPETAS = am.CARPETAS          # {"foto": .../1 MATERIAL/FOTOS, "video": .../VIDEOS, "dron": .../DRON}
-ESPERA_ESTABLE = 30             # segundos sin cambios antes de armar (copia terminada)
 ESTADO = rutas.ESTADO
 CANDADO = threading.Lock()      # una sola conversacion con Resolve a la vez
 
@@ -1026,7 +1024,7 @@ def huella():
 
 
 def resumen_carpetas():
-    cuenta = {t: 0 for t in CARPETAS}
+    cuenta = dict.fromkeys(CARPETAS, 0)
     for tipo, _ in am.listar(BASE):
         cuenta[tipo] += 1
     return cuenta
@@ -1170,18 +1168,6 @@ def es_evento_nuevo():
     if not any(resumen_carpetas().values()):
         return ""
     return evento_terminado()
-
-
-def es_otro_evento(fecha_nueva, fecha_actual):
-    """True si lo que se suelta es de otro dia (mas de un dia de diferencia: la fiesta pasa de medianoche)."""
-    import datetime
-    if not fecha_nueva or not fecha_actual:
-        return False
-    try:
-        a, b = datetime.date.fromisoformat(fecha_nueva), datetime.date.fromisoformat(fecha_actual)
-    except ValueError:
-        return False
-    return abs((a - b).days) > 1
 
 
 def archivar_material(nombre):
@@ -1486,19 +1472,6 @@ def _corte_limpio(nombre, tope):
     while t.count("(") > t.count(")"):
         t = t[:t.rindex("(")]
     return _sin_cola_suelta(t.rstrip(" -,(")) or nombre[:tope]
-
-
-def nombre_cortado(nombre):
-    """(mejora 2464) True si un nombre del programa quedó cortado por letras: un paréntesis sin cerrar, o lo último de
-    sus cortes no es un tramo entero («… Y 84», «… Y 27-3»). Para medir y para avisar; no renombra nada."""
-    n = os.path.splitext(os.path.basename(str(nombre or "")))[0] if re.search(r"\.\w{2,4}$", str(nombre or "")) \
-        else str(nombre or "")
-    if n.count("(") != n.count(")"):
-        return True
-    cola = n.rsplit(" - ", 1)[-1] if " - " in n else ""
-    if cola.startswith(("USAR ", "RECORTAR ")):
-        return not re.search(r"( S|\)|\(\+\d+\))$", cola)
-    return False
 
 
 def nombre_corto(base, i, tipo_evento, ext):
@@ -2414,7 +2387,7 @@ def copiar_material(rutas_origen, avance=None, forzar_tipo=None, cancelado=None,
     if examen["bytes"] > libre - 500e6:
         raise RuntimeError("No hay espacio en el disco para el material: hacen falta %.1f GB y quedan %.1f GB."
                            % (examen["bytes"] / 1e9, libre / 1e9))
-    hechos = {t: 0 for t in CARPETAS}
+    hechos = dict.fromkeys(CARPETAS, 0)
     ya, hecho_b, copiado_b = 0, 0, 0
     indice = {}                                # tipo -> {tamano: [rutas ya en la carpeta]}
 
@@ -2461,7 +2434,7 @@ def copiar_material(rutas_origen, avance=None, forzar_tipo=None, cancelado=None,
                     if avance:
                         avance(hecho_b, total, nombre, i, len(pares))
             shutil.copystat(a, parcial)        # la fecha del archivo se conserva: el analizador la usa
-            os.replace(parcial, destino)
+            rutas.reemplazar(parcial, destino)
         except BaseException:
             try:
                 os.remove(parcial)
@@ -2701,15 +2674,6 @@ def _resumen(items):
         r["dron"] += it["tipo"] == "dron"
         r["min"] += it.get("dur", 0) / 60.0 if it["tipo"] != "foto" else 0
     return res
-
-
-def resumen_material():
-    """Fotos/videos por momento segun el ultimo analisis guardado (sin volver a analizar)."""
-    try:
-        with open(os.path.join(rutas.ANALISIS, "material.json"), encoding="utf-8") as f:
-            return _resumen(json.load(f).get("items", []))
-    except Exception:
-        return {}
 
 
 def _carpetas_davinci():
@@ -3987,20 +3951,6 @@ def davinci_con_ventana(log, cargar=True):
     return True
 
 
-def abrir_timeline(nombre):
-    with CANDADO:
-        r = _conexion_viva() or _dvr().scriptapp("Resolve")
-        p = r.GetProjectManager().GetCurrentProject() if r else None
-        if p is None:
-            return False
-        for i in range(1, p.GetTimelineCount() + 1):
-            t = p.GetTimelineByIndex(i)
-            if t.GetName() == nombre:
-                r.OpenPage("edit")
-                return bool(p.SetCurrentTimeline(t))
-    return False
-
-
 def cargar_perfiles():
     """{clave: perfil} de perfiles_evento.json (boda, xv, bautizo, graduacion, cumpleanos)."""
     try:
@@ -4011,52 +3961,6 @@ def cargar_perfiles():
     except Exception:
         return {"xv": {"nombre": "XV años", "momentos": {"MAQUILLAJE": "Maquillaje", "IGLESIA": "Iglesia",
                                                         "FIESTA": "Fiesta"}}}
-
-
-def aplicar_ruido(log, intensidad):
-    """Cambia la intensidad de la reduccion de ruido en TODAS las timelines de eventos (no en las plantillas)."""
-    import ruido
-    if ruido.drx_activo(intensidad):                 # el ruido lo quita DaVinci con el ajuste guardado por la persona
-        log("El ruido lo quita DaVinci con tu ajuste guardado: el cambio se aplica al volver a armar.")
-        return {"tipo": "ruido", "clips": 0, "timelines": 0}
-    with CANDADO:
-        ruido.escribir(intensidad, os.path.join(rutas.DATOS, "dctl"))
-        r = conectar_resolve(log)
-        p = r.GetProjectManager().GetCurrentProject()
-        if p.IsRenderingInProgress():
-            log("AVISO: hay un render en curso; aplica la intensidad cuando termine.")
-            return None
-        p.RefreshLUTList()
-        n_tl = n = 0
-        clips = []                                   # (item, ruta del video): primero se juntan, luego se mide lo que falte
-        for i in range(1, p.GetTimelineCount() + 1):
-            t = p.GetTimelineByIndex(i)
-            if t.GetName().startswith(("TRAILER XV", "CC ")):
-                continue
-            n_tl += 1
-            for tr in range(1, t.GetTrackCount("video") + 1):
-                for it in t.GetItemListInTrack("video", tr) or []:
-                    if ruido.es_video(it):
-                        clips.append((it, it.GetMediaPoolItem().GetClipProperty("File Path") or ""))
-        medidas = {}
-        if int(intensidad) > 0:                      # cada toma con el nivel que pide SU ruido (el mismo proceso para todas)
-            try:
-                import ruido_tomas
-                medidas = ruido_tomas.medir_varios(sorted({(ruta, None) for _, ruta in clips if ruta}), log)
-            except Exception as ex:
-                log("Aviso: no pude medir el ruido de los videos (%s); van con el nivel normal." % ex)
-        cuenta = {}
-        for it, ruta in clips:
-            medida = medidas.get(os.path.normcase(ruta))
-            if ruido.aplicar_a_item(it, intensidad, medida):
-                n += 1
-                nv = ruido.nivel_para(medida, intensidad)
-                cuenta[nv] = cuenta.get(nv, 0) + 1
-        rutas.guardar_proyecto(r.GetProjectManager())
-        log("Reduccion de ruido %d (%s) aplicada a %d clips en %d timelines: %s." % (
-            int(intensidad), ruido.nivel(intensidad), n, n_tl,
-            ", ".join("%d %s" % (cuenta[k], ruido.NOMBRES[k]) for k in sorted(cuenta)) or "sin clips"))
-        return {"tipo": "ruido", "clips": n, "timelines": n_tl}
 
 
 def estado_ruido_davinci():
@@ -4396,7 +4300,7 @@ def _exportar_drp(pm, nombre, drp):
         if os.path.exists(tmp):
             os.remove(tmp)
         if pm.ExportProject(nombre, tmp, True) and os.path.exists(tmp):
-            os.replace(tmp, drp)
+            rutas.reemplazar(tmp, drp)
             return True
     except OSError:
         pass
@@ -4761,11 +4665,6 @@ def estimar_render(etiquetas, aprendido=True):
         f = factores_tiempo()
         p = {k: v * f.get(k, 1.0) for k, v in p.items()}
     return p
-
-
-def estimar_segundos(n_videos, gb, versiones=None, verticales=None, render=True, nuevos=None):
-    """Cuanto tarda TODO, aproximado (la suma de estimar_partes)."""
-    return sum(estimar_partes(n_videos, gb, versiones, verticales, render, nuevos).values())
 
 
 # ---------------------------------------------------------------- (23-nov) el tiempo REAL de esta computadora
@@ -5206,7 +5105,7 @@ def traer_de_usb(log=print):
                     os.makedirs(os.path.dirname(dst), exist_ok=True)
                     tmp = dst + ".copiando"
                     shutil.copy2(r, tmp)              # con su fecha: la hora de los celulares sale de ahi
-                    os.replace(tmp, dst)
+                    rutas.reemplazar(tmp, dst)
                 hecho += tam
                 if time.time() - dicho >= 6.0 or k == len(archivos):
                     dicho = time.time()
@@ -5690,14 +5589,11 @@ def plantillas_a_mp4(videos, log=print):
             else:
                 error_mp4 = ""
             listo = p is not None and p.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 1024 * 1024
-            for _i in range(10 if listo else 0):
+            if listo:
                 try:
-                    os.replace(tmp, mp4)
-                    break
+                    rutas.reemplazar(tmp, mp4)
                 except OSError:
-                    time.sleep(1)
-            else:
-                listo = False
+                    listo = False
             if listo:
                 # (9-dic, la persona: «me sacó 2 veces los videos terminados») el .mov lo hizo el programa y queda
                 # solo el MP4, pero la revisión con IA y la nota de calidad lo leen en segundo plano: borrarlo aquí
@@ -5858,9 +5754,6 @@ def base_apagada():
     if est.get("plantilla_base", True) is not False:
         return False
     return bool(est.get("plantillas_trailer") or est.get("plantillas_largas") or est.get("plantillas_ref"))
-
-
-NOMBRE_TRES_MIN = "VIDEO FINAL 3 MIN"     # (1.9.41) ya no: el archivo sale como rutas.nombre_entrega
 
 
 def tres_como_referencia():
@@ -6525,7 +6418,7 @@ def plantillas_al_dia(log=print, avance=None):
 def _verticales_marcadas(est_):
     """(8-dic) Las plantillas verticales marcadas que SÍ salen: sin las escondidas (plantilla_ref.escondida: hoy todas
     menos AUTOMATICO 1-3), aunque sigan marcadas de antes."""
-    marcadas = [n for n in est_.get("plantillas_ref") or []]
+    marcadas = list(est_.get("plantillas_ref") or [])
     if not marcadas:
         return marcadas
     try:
@@ -6958,7 +6851,7 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         elif [v for v in largas_v if v not in VERSIONES]:   # (mejoras 2001 y 2390) «todas» (solo = None) no lleva la
             op["solo"] = list(VERSIONES) + [v for v in largas_v if v not in VERSIONES]   # película ni el de 45: se piden
         if isinstance(op.get("voz"), dict):
-            op["voz"] = dict(op["voz"], **{v: True for v in largas_v})
+            op["voz"] = dict(op["voz"], **dict.fromkeys(largas_v, True))
         for n in sorted(de_motor):
             if de_motor[n] == PELICULA:
                 log("«%s» = la película del programa: dura lo que dé el material (10-20 min), una canción por "

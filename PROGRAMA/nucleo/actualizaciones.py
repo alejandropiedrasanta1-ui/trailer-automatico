@@ -21,7 +21,6 @@ Nada de esto corre en el hilo de la ventana.
 """
 import os
 import re
-import ssl
 import json
 import time
 import base64
@@ -201,10 +200,6 @@ def donde_esta():
     if rutas.CONGELADO and rutas.ES_WIN:
         return ["/dir=" + os.path.dirname(os.path.realpath(sys.executable))]
     return []
-
-
-def servicio_mac_instalado():
-    return rutas.ES_MAC and os.path.exists(SERVICIO_MAC)
 
 
 def instalar(ruta, reabrir=True):

@@ -25,6 +25,7 @@ import random
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -91,7 +92,7 @@ def revisar_plan(inf, donde, planos, ritmo, dur, n_tomas=None):
         inf.aviso(donde, "el final dura %.2f s (largo)" % ult)
     if n_tomas is not None:
         n_fotos = sum(1 for p in planos if p.get("foto_intro"))
-        meta = max(int(n_tomas), au.min_planos(True if dur <= 90 else False, dur))
+        meta = max(int(n_tomas), au.min_planos(dur <= 90, dur))
         if len(planos) - n_fotos > meta + 2:
             inf.aviso(donde, "%d planos para %d tomas (se repetirían)" % (len(planos) - n_fotos, n_tomas))
     cortes = [p["fin"] for p in planos[:-1] if not p.get("foto_intro")]
@@ -255,10 +256,10 @@ def _captions(inf):
     for t in armar_ref.TITULOS_PACK_VERTICAL:
         if t not in (titulos.get("frase") or []):
             inf.error("captions", "el título vertical «%s» no está entre los de frase del pack" % t)
-    src = open(packs.__file__, encoding="utf-8").read()
+    src = Path(packs.__file__).read_text(encoding="utf-8")
     if "VeloSombra" not in src or float(getattr(packs, "VELO_SOMBRA", 0)) <= 0:
         inf.error("captions", "la sombra de los títulos del pack no sigue a las letras (óvalo en el centro)")
-    bt = open(rutas.codigo("build_trailers.py"), encoding="utf-8").read()
+    bt = Path(rutas.codigo("build_trailers.py")).read_text(encoding="utf-8")
     if not re.search(r"^CAPITULOS_EN_VIDEO\s*=\s*False", bt, re.M):
         inf.aviso("captions", "los capítulos vuelven a salir en el video (CAPITULOS_EN_VIDEO)")
 

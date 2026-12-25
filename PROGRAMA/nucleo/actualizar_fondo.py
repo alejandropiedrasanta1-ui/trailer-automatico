@@ -29,7 +29,6 @@ import actualizaciones as act
 NOMBRE_TAREA = "Trailer automatico Actualizaciones"
 ETIQUETA_MAC = "com.cinemaproductions.trailerautomatico.actualizar"
 APP_MAC = "/Applications/TrailerAutomatico.app"
-BIN_MAC = APP_MAC + "/Contents/MacOS/TrailerAutomatico"
 COMPARTIDO_MAC = "/Users/Shared/TrailerAutomatico"
 SIN_ABRIR_MAC = COMPARTIDO_MAC + "/.sin_abrir"      # el postinstall no abre la app ni cierra el Instalador (lo hace este servicio)
 CADA_H = 4
@@ -575,14 +574,3 @@ def _crear_tarea(exe):
         raise RuntimeError((r.stderr or r.stdout).strip()[:200])
     return "programada cada %d h" % CADA_H
 
-
-def quitar_programada():
-    if rutas.ES_MAC:
-        subprocess.run(["/bin/launchctl", "bootout", "gui/%d/%s" % (os.getuid(), ETIQUETA_MAC)], capture_output=True, timeout=30)
-        try:
-            os.remove(plist_usuario())
-        except OSError:
-            pass
-    if rutas.ES_WIN:
-        subprocess.run(["schtasks", "/Delete", "/TN", NOMBRE_TAREA, "/F"], capture_output=True, timeout=30,
-                       creationflags=SIN_VENTANA)

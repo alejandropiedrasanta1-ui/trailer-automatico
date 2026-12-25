@@ -21,7 +21,6 @@ import os
 import re
 import threading
 import time
-import hashlib
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -371,7 +370,7 @@ def arreglar_proxy(proxy, original, start_tc=None, fps=None):
                            ["-movflags", "+faststart", tmp],
                            capture_output=True, text=True, errors="replace", timeout=600, creationflags=rutas.SIN_VENTANA)
         if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
-            os.replace(tmp, proxy)
+            rutas.reemplazar(tmp, proxy, hasta=5.0)      # (corto: son segundos y puede tenerlo abierto DaVinci, clip por clip)
             _REHECHOS.add(proxy)
             return True
     except Exception:
@@ -579,7 +578,7 @@ def _hacer_proxy(original, log=print, codificador=None, start_tc=None, fps=None)
             if r.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
                 if giro and "transpose_cuda" in " ".join(rapida) and not _de_pie(tmp):
                     continue                             # (mejora 1342) no quedó de pie: el camino de siempre
-                os.replace(tmp, destino)
+                rutas.reemplazar(tmp, destino)
                 return destino
         r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
         if r.returncode != 0 and c != "libx264":         # la GPU no pudo (formato raro): con el procesador
@@ -588,7 +587,7 @@ def _hacer_proxy(original, log=print, codificador=None, start_tc=None, fps=None)
         if r.returncode != 0 or not os.path.exists(tmp):
             log("Aviso: no se pudo hacer el proxy de %s (%s)" % (os.path.basename(original), (r.stderr or "")[-120:]))
             return None
-        os.replace(tmp, destino)
+        rutas.reemplazar(tmp, destino)
         return destino
     except Exception as ex:
         log("Aviso: no se pudo hacer el proxy de %s (%s)" % (os.path.basename(original), ex))
@@ -906,7 +905,7 @@ def _exportar_drp(pm, nombre, drp):
         if os.path.exists(tmp):
             os.remove(tmp)
         if pm.ExportProject(nombre, tmp, True) and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
-            os.replace(tmp, drp)
+            rutas.reemplazar(tmp, drp)
             return True
     except OSError:
         pass
@@ -916,50 +915,6 @@ def _exportar_drp(pm, nombre, drp):
     except OSError:
         pass
     return False
-
-
-def _recortar_base(pm, tmp, carpeta, lineas, log):
-    """Una copia del proyecto con SOLO las lineas del evento y sus clips, exportada a otro .drp: cada plantilla por
-    video se importa de esta (mucho mas chica) en vez del proyecto entero. Devuelve su ruta, o None."""
-    import vigia_davinci
-    nombre = "%s - BASE" % carpeta
-    salida = tmp.replace(".drp", "_evento.drp")
-    t0 = time.time()
-    try:
-        with vigia_davinci.vigilar("copia del evento", tope=180):
-            _borrar_proyecto(pm, nombre)
-            if not pm.ImportProject(tmp, nombre):
-                return None
-            p = pm.LoadProject(nombre)
-            if p is None:
-                return None
-            mp = p.GetMediaPool()
-            quedan, otras = [], []
-            for i in range(1, p.GetTimelineCount() + 1):
-                t = p.GetTimelineByIndex(i)
-                (quedan if t.GetName() in lineas else otras).append(t)
-            if otras:
-                mp.DeleteTimelines(otras)
-            usados = set()
-            for t in quedan:
-                usados |= _usados(t)
-            sobran = [c for c in _clips(mp.GetRootFolder()) if c.GetUniqueId() not in usados
-                      and not _es_linea(c, [t.GetName() for t in quedan])]
-            for k in range(0, len(sobran), 200):
-                mp.DeleteClips(sobran[k:k + 200])
-            rutas.guardar_proyecto(pm)
-            ok = pm.ExportProject(nombre, salida, True)
-            pm.CloseProject(p)
-            _borrar_proyecto(pm, nombre)
-        if ok:
-            log("Copia solo con este evento: %d lineas, %d clips fuera, %.1f MB en %.0f s." % (
-                len(quedan), len(sobran), os.path.getsize(salida) / 1e6, time.time() - t0))
-            return salida
-    except vigia_davinci.Trabado:
-        raise
-    except Exception as ex:
-        log("Aviso: no se pudo hacer la copia chica del evento (%s): uso el proyecto entero." % ex)
-    return None
 
 
 def proyecto_por_video(resolve, evento, lineas, log=print, desde=None):
@@ -1313,16 +1268,9 @@ def _proyecto_por_video(resolve, evento, lineas, log=print):
         if carpeta not in (pm.GetFolderListInCurrentFolder() or []):
             pm.CreateFolder(carpeta)
         pm.OpenFolder(carpeta)
-        # (18-nov, probado) la copia chica NO sirvio: pesaba lo mismo (42,6 MB; lo pesado es project.xml, no los clips)
-        # y las lineas se perdian por el camino. Apagada hasta revisar el filtro de tipo de clip.
-        if False and len(lineas) >= 3:
-            chico = _recortar_base(pm, tmp, carpeta, lineas, log)
-            if chico:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
-                tmp = chico
+        # (18-nov, probado) una copia chica del proyecto (solo las lineas del evento y sus clips) para importar de ella
+        # cada video NO sirvio: pesaba lo mismo (42,6 MB; lo pesado es project.xml, no los clips) y las lineas se perdian
+        # por el camino (`_recortar_base`, apagada desde entonces; quitada el 25-dic).
         for linea in lineas:
             video = rutas.nombre_video(linea)
             nombre = "%s - %s" % (carpeta, video)

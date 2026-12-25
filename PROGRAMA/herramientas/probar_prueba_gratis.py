@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(AQUI), "nucleo"))
@@ -209,7 +210,7 @@ def main():
     print("Reiniciarla")
     limpio()
     pg.empezar()
-    vieja_f, vieja_r = open(dat(), encoding="utf-8").read(), registro()
+    vieja_f, vieja_r = Path(dat()).read_text(encoding="utf-8"), registro()
     Reloj.pasa(2 * DIA)
     que()
     os.remove(dat())
@@ -220,7 +221,7 @@ def main():
         f.write(vieja_f)
     registro(poner=vieja_r)
     ver("devolver las dos copias del primer día no da días", quedan(1), pg.estado())
-    c = json.loads(open(dat(), encoding="utf-8").read())
+    c = json.loads(Path(dat()).read_text(encoding="utf-8"))
     c["datos"]["usado"] = 0
     with open(dat(), "w", encoding="utf-8") as f:
         json.dump(c, f)

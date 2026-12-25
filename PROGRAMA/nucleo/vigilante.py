@@ -50,7 +50,7 @@ def actividad(pid):
 class Mirada:
     """Lleva la cuenta de si un proceso avanza. quieto() = segundos seguidos sin procesador ni disco. cpu_por_s: para
     un programa que nunca está del todo quieto (DaVinci con su ventana gasta algo siempre), cuánto procesador por segundo
-    cuenta como trabajar (0,25 = un cuarto de núcleo, como vigia_davinci.CPU_QUIETO); disco_por_s igual, en bytes."""
+    cuenta como trabajar (0,25 = un cuarto de núcleo: el cuelgue de DaVinci del 18-nov gastaba 0,16); disco_por_s igual, en bytes."""
 
     def __init__(self, pid, cpu_por_s=0.0, disco_por_s=0.0):
         self.pid, self.cpu_por_s, self.disco_por_s = pid, cpu_por_s, disco_por_s

@@ -106,7 +106,7 @@ def _todo_en_casa():
         _DEL_EQUIPO.update(json.loads(os.environ.get("TRAILER_ENTORNO_DE_ANTES") or "{}"))
     except ValueError:
         pass
-    valores = {k: temporal for k in ("TEMP", "TMP", "TMPDIR")}
+    valores = dict.fromkeys(("TEMP", "TMP", "TMPDIR"), temporal)
     valores.update({k: os.path.join(DATOS, "cache", sub) for k, sub in CACHES_EN_CASA
                     if k in _DEL_EQUIPO or not os.environ.get(k)})
     oido = os.path.join(DATOS, "ia", "earshot")     # (el oído viejo: si el equipo ya lo tiene bajado y aquí no, se usa el suyo)
@@ -714,7 +714,7 @@ def es_plantilla(nombre_linea):
         return True
     if re.match(r"(VERTICAL )?\d+\s*MIN$", e):
         return False
-    base_e = e[:-len(" HORIZONTAL")] if e.endswith(" HORIZONTAL") else e
+    base_e = e.removesuffix(" HORIZONTAL")
     try:
         return any(os.path.isdir(os.path.join(d, "plantillas_ref", base_e)) for d in (DATOS, RECURSOS))
     except Exception:
@@ -790,7 +790,7 @@ def nombre_entrega(nombre_linea, minutos=None):
     ve = _versiones_entrega()
     pls = [x for x in ve.get("plantillas") or [] if isinstance(x, dict)]
     if plantilla:
-        base_p = e[:-len(" HORIZONTAL")] if e.endswith(" HORIZONTAL") else e
+        base_p = e.removesuffix(" HORIZONTAL")
         vertical = not e.endswith(" HORIZONTAL")
         mio = next((x for x in pls if str(x.get("n", "")).upper() == base_p), None)
         if minutos is None:
@@ -1415,6 +1415,29 @@ def migrar_datos():
         shutil.copy2(os.path.join(viejo, "CLASIFICACION_EVENTO.json"), CLASIFICACION)
         n += 1
     return n
+
+
+def duracion(ruta, intentos=3):
+    """Segundos de un audio o un video (ffprobe); 0.0 si no se puede leer. (25-dic, armado real con el equipo ahogado: ffprobe no
+    contestó una vez, la canción «duraba 0 s» y esa plantilla se quedaba sin hacer) Si el fallo es de ffprobe, se vuelve a probar."""
+    import subprocess
+    import time
+    for k in range(max(1, intentos)):
+        try:
+            r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
+                               capture_output=True, text=True, timeout=60, creationflags=SIN_VENTANA)
+            if r.returncode == 0:
+                try:
+                    return max(0.0, float(r.stdout.strip() or 0))
+                except ValueError:
+                    return 0.0                                # «N/A»: una foto, por ejemplo
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if not os.path.isfile(ruta):
+            return 0.0
+        if k + 1 < intentos:
+            time.sleep(0.5 * (k + 1))
+    return 0.0
 
 
 def reemplazar(tmp, destino, hasta=12.0):

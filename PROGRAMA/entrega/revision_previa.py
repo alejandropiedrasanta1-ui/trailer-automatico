@@ -265,7 +265,7 @@ def tapar_huecos(timeline, log=print, hacer=True):
     recortados = 0
     for a, b, _p, it in _cubren(timeline):
         try:
-            off = float((it.GetRightOffset() or 0))
+            off = float(it.GetRightOffset() or 0)
         except Exception:
             continue
         if off <= -1.0 and (b - a) + off > 2:
@@ -286,7 +286,7 @@ def tapar_huecos(timeline, log=print, hacer=True):
         ok = False
         for _a, _b, _p, it in antes:
             try:
-                if float((it.GetRightOffset() or 0)) >= (g1 - g0) and it.SetEnd(g1):
+                if float(it.GetRightOffset() or 0) >= (g1 - g0) and it.SetEnd(g1):
                     ok = True
                     break
             except Exception:

@@ -419,7 +419,7 @@ class Guion:
             r"^(FOTO|DRON|VIDEO (VERTICAL|HORIZONTAL)) \d{3}( [AB]-ROLL \([^)]*\))? \((MAQUILLAJE|CEREMONIA|FIESTA)\)"
             r"( - .*)?\.\w+$", n)]
         if renombres and len(bien_nombre) == len(renombres):
-            self.ok("renombrados en su carpeta con tipo y momento: %d (p. ej. «%s»)" % (len(renombres), sorted(bien_nombre)[0]))
+            self.ok("renombrados en su carpeta con tipo y momento: %d (p. ej. «%s»)" % (len(renombres), min(bien_nombre)))
         else:
             self.falla("renombrado: %d de %d con el nombre esperado" % (len(bien_nombre), len(renombres)))
         ahora = _contar_archivos(self.carpeta)

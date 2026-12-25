@@ -207,7 +207,7 @@ def elecciones():
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    args = [a for a in sys.argv[1:]]
+    args = sys.argv[1:]
     tipo = "xv"
     if "--tipo" in args:
         i = args.index("--tipo")

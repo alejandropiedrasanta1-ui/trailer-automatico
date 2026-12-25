@@ -164,18 +164,13 @@ def masterizar(ruta, log=print, antes_de_reemplazar=None):
         return False
     # (17-nov) si la persona ya esta VIENDO el video (reproductor abierto), Windows no deja reemplazarlo: se reintenta
     # 20 s y, si sigue abierto, el masterizado queda al lado con otro nombre y el armado sigue (antes se caia aqui).
-    import time
-    for intento in range(10):
-        try:
-            os.replace(tmp, ruta)
-            break
-        except PermissionError:
-            time.sleep(2)
-    else:
+    try:
+        rutas.reemplazar(tmp, ruta, hasta=20.0)
+    except PermissionError:
         base, ext = os.path.splitext(ruta)
         aparte = base + " (AUDIO FINAL)" + ext
         try:
-            os.replace(tmp, aparte)
+            rutas.reemplazar(tmp, aparte)
         except OSError:
             aparte = tmp
         log("AVISO: %s está abierto en un reproductor y no se pudo reemplazar: el audio masterizado quedó en %s. "

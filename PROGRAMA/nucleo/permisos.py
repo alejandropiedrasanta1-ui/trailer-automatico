@@ -20,7 +20,6 @@ deja darlo desde un programa: la persona activa el interruptor). Nada se da sin 
 import os
 import re
 import sys
-import glob
 import shutil
 import subprocess
 

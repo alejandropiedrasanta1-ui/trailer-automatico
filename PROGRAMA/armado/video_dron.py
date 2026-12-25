@@ -818,12 +818,7 @@ def movimiento(info, k, dur_s=None):
 
 # ------------------------------------------------------------------------------------------------- la música
 def _durar(ruta):
-    try:
-        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", ruta],
-                           capture_output=True, text=True, timeout=60, creationflags=rutas.SIN_VENTANA)
-        return float(r.stdout.strip() or 0)
-    except Exception:
-        return 0.0
+    return rutas.duracion(ruta)
 
 
 def cancion(tipo_evento, dur):

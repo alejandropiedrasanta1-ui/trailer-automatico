@@ -20,6 +20,7 @@ import json
 import shutil
 import tempfile
 import subprocess
+from pathlib import Path
 
 PROG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -60,7 +61,7 @@ def main(args):
     evento = os.path.join(material, "Boda Ana y José (prueba)")
     if r.returncode != 0 or not os.path.isdir(evento):
         err = os.path.join(material, "error.txt")
-        print("FALLA  no se pudo crear el material de prueba: %s" % (open(err, encoding="utf-8").read()[:600]
+        print("FALLA  no se pudo crear el material de prueba: %s" % (Path(err).read_text(encoding="utf-8")[:600]
                                                                      if os.path.exists(err) else r.returncode))
         return 1
     if "--dos-eventos" in args:                         # otro evento ya en 1 MATERIAL, YA TERMINADO (con sus videos):
@@ -84,7 +85,7 @@ def main(args):
     r = subprocess.run(orden, env=env)
     res = os.path.join(salida, "resultado.txt")
     if os.path.exists(res):
-        sys.stdout.buffer.write(open(res, "rb").read())
+        sys.stdout.buffer.write(Path(res).read_bytes())
     else:
         print("FALLA  el programa no dejo resultado (codigo %s)" % r.returncode)
     print("capturas y resultado en: %s" % salida)

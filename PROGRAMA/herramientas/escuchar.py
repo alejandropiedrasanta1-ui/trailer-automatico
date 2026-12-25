@@ -78,7 +78,7 @@ def main():
     a = sys.argv[1:]
     es = a[a.index("--es") + 1:] if "--es" in a else []
     a = a[:a.index("--es")] if "--es" in a else a
-    tramos = [x for x in (a[a.index("--tramos") + 1:] if "--tramos" in a else [])]
+    tramos = list(a[a.index("--tramos") + 1:] if "--tramos" in a else [])
     a = a[:a.index("--tramos")] if "--tramos" in a else a
     archivos = []
     for p in a:

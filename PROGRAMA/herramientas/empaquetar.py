@@ -40,11 +40,6 @@ def empaquetar(log=print):
             info.external_attr = ((0o100755 if ejecutable else 0o100644) << 16)
             with open(origen, "rb") as f:
                 z.writestr(info, f.read())
-
-        def carpeta_vacia(nombre):
-            info = zipfile.ZipInfo(RAIZ_ZIP + "/" + nombre.rstrip("/") + "/")
-            info.external_attr = (0o40755 << 16) | 0x10
-            z.writestr(info, b"")
         # (16-nov) los lanzadores viven en PROGRAMA/herramientas y el LEEME en PROGRAMA/config; en el paquete van a la
         # vista, junto a PROGRAMA (los lanzadores sirven en los dos sitios). El material va por dentro (datos/trabajo).
         for f, p in (("ARMAR TRAILERS.command", os.path.join(HERRAMIENTAS, "ARMAR TRAILERS.command")),

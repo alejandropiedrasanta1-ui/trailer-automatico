@@ -64,7 +64,7 @@ def capturar(tams, escalas):
             print("fotos %s ..." % eti, flush=True)
             subprocess.run([sys.executable, os.path.join(AQUI, "medir_fluidez.py"), "capturas"], env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            hechas = [f for f in glob.glob(os.path.join(salida, "cap_*.png"))]
+            hechas = glob.glob(os.path.join(salida, "cap_*.png"))
             for f in hechas:
                 shutil.copy2(f, destino)
             if not hechas:

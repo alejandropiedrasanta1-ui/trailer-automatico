@@ -174,9 +174,9 @@ def la_risa(ayu, oido):
         model, dtype = _Modelo(), "fp32"
 
         def embed_text(self, frases):
-            de = {f: 0 for f in fino["dice"]["risas"]}
-            de.update({f: 1 for f in fino["dice"]["llanto"]})
-            de.update({f: 2 for f in fino["contra"] + (fino["suma"]["risas"].get("contra") or [])})
+            de = dict.fromkeys(fino["dice"]["risas"], 0)
+            de.update(dict.fromkeys(fino["dice"]["llanto"], 1))
+            de.update(dict.fromkeys(fino["contra"] + (fino["suma"]["risas"].get("contra") or []), 2))
             return np.stack([np.eye(4, dtype=np.float32)[de.get(f, 3)] for f in frases])
 
         def embed_audio(self, trozos, batch=8):
@@ -220,7 +220,7 @@ def la_risa(ayu, oido):
         if hay is None:
             vale(que, r is not None, r)
         elif hay:
-            vale(que, bool(r) and len(r) == 1 and 8.0 <= r[0][0] and r[0][1] <= 12.5 and r[0][3] == "strong", r)
+            vale(que, bool(r) and len(r) == 1 and r[0][0] >= 8.0 and r[0][1] <= 12.5 and r[0][3] == "strong", r)
         else:
             vale(que, r == [], r)
 

@@ -22,6 +22,7 @@ Sale 1 si hay textos flojos (para usarlo junto con revisar_compilado.py).
 import os
 import re
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import revisar_qml  # noqa: E402  (el lector de QML: piezas y sus propiedades)
@@ -157,7 +158,7 @@ def _tam(props):
 
 
 def revisar_archivo(ruta, fondo=FONDO):
-    texto = open(ruta, encoding="utf-8").read()
+    texto = Path(ruta).read_text(encoding="utf-8")
     raiz = _arbol(texto)
     pc = _props_color(raiz)
     medidos, sin_saber = [], 0
@@ -208,7 +209,7 @@ def revisar_archivo(ruta, fondo=FONDO):
 def colores_piezas():
     out = {}
     try:
-        texto = open(PIEZAS, encoding="utf-8").read()
+        texto = Path(PIEZAS).read_text(encoding="utf-8")
     except OSError:
         return out
     for m in re.finditer(r'^([A-Z_]+)\s*=\s*"#([0-9A-Fa-f]{6})"', texto, re.M):
