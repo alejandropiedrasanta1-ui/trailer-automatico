@@ -5,6 +5,8 @@ voz_local.py - Transcribir las tomas con faster-whisper large-v3-turbo en la GPU
 faster-whisper (motor_compat); el programa no lleva nada de eso. Devuelve lo mismo que clip.GetTranscription() de
 Resolve (segmentos y palabras con codigo de tiempo desde 0), asi frases_de / pasajes_de / cortos_de no cambian
 (escenas_ia.entender lo usa primero; si falta algo, transcribe DaVinci como antes).
+(25-dic, mejora 3053) Si está Cohere Transcribe 2.0 y cabe en la tarjeta, escribe ella (motor_oye.py, las mismas líneas
+JSON); si no está, no cabe o no carga, Whisper como siempre.
 
     transcripcion(ruta, fps) -> {"segments": [...]} o None;  apagar() suelta la GPU
     TRAILER_VOZ_LOCAL=0 lo apaga
@@ -12,6 +14,7 @@ Resolve (segmentos y palabras con codigo de tiempo desde 0), asi frases_de / pas
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 
@@ -24,6 +27,7 @@ SOLO_CPU = False
 LOTE = 8
 LOTE_LIBRE_GB = 4.0      # memoria de video libre, con Whisper ya cargado, para ir por lotes; con menos, de uno en uno
 SITIO_GB = 5.0           # (22-dic, mejora 2579) Whisper grande (3,2 GB) y quién habla (~1 GB), con margen
+COHERE_GB = 6.5          # (25-dic, mejora 3053) Cohere Transcribe 2.0, con margen; con menos libres escribe Whisper
 _candado = threading.Lock()
 
 
@@ -64,8 +68,31 @@ def _snapshot():
     return __import__("ia_propia").modelo("whisper")
 
 
+def _cohere():
+    """(25-dic, mejora 3053) [python, motor_oye.py, …] para escribir con Cohere Transcribe 2.0, o None: apagada, equipo liviano,
+    sin tarjeta, sin el modelo, con un motor de IA que aún no la conoce (transformers < 5.27) o sin el oído del programa, que
+    es quien sabe qué está cantado (sin_cantar): escribe la letra de las canciones."""
+    try:
+        import ia_propia
+        import mejoras
+        import rendimiento
+        if SOLO_CPU or not mejoras.activa(3053) or rendimiento.liviano() or ia_propia.variante() not in ("win-cuda", "mac-arm64"):
+            return None
+        py, m = ia_propia.python_torch(), ia_propia.modelo("cohere_transcribe_2")
+        if not py or not m or not ia_propia.conoce(py, "cohere_asr_v2") or not __import__("oido").python_earshot():
+            return None
+        return [py, rutas.codigo("motor_oye.py"), "--cohere", m]
+    except Exception:
+        return None
+
+
 def disponible():
-    return os.environ.get("TRAILER_VOZ_LOCAL") != "0" and bool(_python() and _snapshot())
+    return os.environ.get("TRAILER_VOZ_LOCAL") != "0" and bool(_cohere() or _python() and _snapshot())
+
+
+def _sitio_gb():
+    """GB de video que pide quien va a escribir: Whisper, o Cohere (4,3 de pesos y lo que ocupa al escribir)."""
+    return COHERE_GB if _cohere() else SITIO_GB
 
 
 def _hacer_sitio(log=None):
@@ -82,7 +109,7 @@ def _hacer_sitio(log=None):
         if not mejoras.activa(2579):
             return
         m = vision_ia.memoria_video()
-        if m is None or m[1] - m[0] >= SITIO_GB:
+        if m is None or m[1] - m[0] >= _sitio_gb():
             return
         if vision_ia._pedir_uno("/api/version", timeout=1.0, base=vision_ia.url_gemma()).get("cargado") \
                 and vision_ia.soltar_gpu() and log:
@@ -99,11 +126,36 @@ def _arrancar(log=None):
         return False
     _m["probado"] = time.time()
     _hacer_sitio(log)
+    c = _cohere()
+    if c and _cabe(COHERE_GB) and _abrir(c + ["--padre", str(os.getpid())] + _prioridad()):
+        if log:
+            log("Voz: transcribiendo con Cohere Transcribe 2.0 en vez de DaVinci.")
+        return True
+    if not (_python() and _snapshot()):
+        return False
+    if not _abrir([_python(), rutas.codigo("motor_whisper.py"), "--modelo", _snapshot(), "--padre", str(os.getpid()),
+                   "--gpu-tipo", GPU_TIPO] + (["--solo-cpu"] if SOLO_CPU else []) + _prioridad()):
+        return False
+    if log:
+        log("Voz: transcribiendo con Whisper (%s) en vez de DaVinci." % __import__("ia_propia").origen(_python()))
+    return True
+
+
+def _cabe(gb):
+    """¿Quedan `gb` libres en la tarjeta? (sin NVIDIA —Mac— no se sabe: se intenta)"""
+    try:
+        import vision_ia
+        m = vision_ia.memoria_video()
+        return m is None or m[1] - m[0] >= gb
+    except Exception:
+        return True
+
+
+def _abrir(orden):
+    """Arranca al que escribe y espera a que diga que está listo. True si quedó en _m["proc"]."""
     env = dict(os.environ, HF_HUB_OFFLINE="1", PYTHONIOENCODING="utf-8")
     try:
-        p = subprocess.Popen([_python(), rutas.codigo("motor_whisper.py"), "--modelo", _snapshot(),
-                              "--padre", str(os.getpid()), "--gpu-tipo", GPU_TIPO] + (["--solo-cpu"] if SOLO_CPU else []) + _prioridad(),
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+        p = subprocess.Popen(orden, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
                              text=True, encoding="utf-8", bufsize=1, creationflags=rutas.SIN_VENTANA)
     except OSError:
         return False
@@ -121,16 +173,18 @@ def _arrancar(log=None):
         except OSError:
             pass
         return False
-    if log:
-        log("Voz: transcribiendo con Whisper (%s) en vez de DaVinci." % __import__("ia_propia").origen(_python()))
+    if _m["proc"] is None:
+        import atexit
+        atexit.register(apagar)
     _m["proc"] = p
-    import atexit
-    atexit.register(apagar)
     return True
 
 
 def apagar(ya=False):
     """Suelta la tarjeta. ya (mejora 2576): a media toma, sin esperar a que termine (quien la pidió recibe None)."""
+    h = sys.modules.get("hablantes")
+    if h is not None and not ya:                 # (3054) y quién habla también suelta lo suyo, si ya no le preguntan
+        h.apagar_si_quieto()
     p, _m["proc"] = _m["proc"], None
     if p is None:
         return
@@ -158,9 +212,9 @@ def _tc(seg, fps):
     return "%02d:%02d:%02d:%02d" % (s // 3600, (s // 60) % 60, s % 60, f)
 
 
-def transcripcion(ruta, fps, log=None, limite_s=None, habla=None):
+def transcripcion(ruta, fps, log=None, limite_s=None, habla=None, oido=None):
     """La transcripcion de la toma como la da Resolve (con tiempos desde 0) o None si no se pudo."""
-    return a_resolve(crudo(ruta, log, limite_s, habla), fps)
+    return a_resolve(crudo(ruta, log, limite_s, habla, oido=oido), fps)
 
 
 def sacar_audio(ruta, destino):
@@ -187,11 +241,37 @@ def quien_habla(ruta, segmentos, log=None, audio=None):
     return None
 
 
-def crudo(ruta, log=None, limite_s=None, habla=None, audio=None, voces=True):
+# (25-dic, mejora 3053) lo que el oído del programa dice de una frase CANTADA: casi no oye hablar, o la música le gana de largo
+CANTA_HABLA, CANTA_SOBRA = 0.30, 0.30
+
+
+def sin_cantar(segs, oido):
+    """Sin la letra de las canciones. Whisper se la salta casi siempre (su filtro de voz); Cohere la escribe, y bien: «Y cuando
+    el mundo te aplauda de pie, yo estaré llorando de felicidad» era la canción del baile y entraba como un discurso precioso.
+    Se mira lo que oyó el oído en esos segundos (oido: item["oido"]). MEDIDO en la boda 62: en sus 29 tomas de pura música no
+    queda ningún pasaje, y se quedan la misa, los votos y el animador que habla encima de la canción."""
+    o = oido or {}
+    h, m, paso, ven = o.get("habla") or [], o.get("musica") or [], float(o.get("paso") or 0), float(o.get("ventana") or 0)
+    if not h or paso <= 0 or ven <= 0:
+        return segs
+    out = []
+    for s in segs:
+        w = [(min(s["fin"], k * paso + ven) - max(s["ini"], k * paso), k) for k in range(len(h))]
+        w = [(x, k) for x, k in w if x > 0]
+        t = sum(x for x, _k in w)
+        habla = sum(x * h[k] for x, k in w) / t if t else 1.0
+        musica = sum(x * m[k] for x, k in w if k < len(m)) / t if t else 0.0
+        if habla >= CANTA_HABLA and musica - habla <= CANTA_SOBRA:
+            out.append(s)
+    return out
+
+
+def crudo(ruta, log=None, limite_s=None, habla=None, audio=None, voces=True, oido=None):
     """(4-dic) Lo que oyó Whisper, en segundos ({"segmentos", "voces"}) o None: sin los cuadros del clip, para poder
     escuchar ANTES de que DaVinci cargue el material (escenas_ia.adelantar_voces). habla (mejora 2577): los tramos
     [[ini, fin]] donde el oído oye hablar; lo que Whisper deje ahí sin escribir, lo vuelve a oír. (mejora 2838) audio: su
-    sonido ya sacado; voces=False: sin mirar quién habla (lo pide aparte escenas_ia, mientras Whisper sigue)."""
+    sonido ya sacado; voces=False: sin mirar quién habla (lo pide aparte escenas_ia, mientras Whisper sigue). (3053) oido: lo
+    que el oído oyó en la toma, para no escribir la letra de las canciones."""
     with _candado:
         if not _arrancar(log):
             return None
@@ -212,6 +292,8 @@ def crudo(ruta, log=None, limite_s=None, habla=None, audio=None, voces=True):
             return None
     if "segmentos" not in j:
         return None
+    if j.get("motor") == "cohere":
+        j["segmentos"] = sin_cantar(j["segmentos"], oido)
     # (1.9.28) quien habla en cada frase (hablantes.py, huella de voz WavLM): pasajes_de se queda con UNA voz
     out = {"segmentos": j["segmentos"], "voces": quien_habla(ruta, j["segmentos"], log, audio) if voces else None}
     if j.get("idioma"):                     # (mejora 2451) el idioma en que se transcribió («es», «en»…)

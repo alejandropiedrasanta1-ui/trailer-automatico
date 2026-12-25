@@ -1269,7 +1269,7 @@ registrar(3051, "La voz, sin la música ni la gente de alrededor", True,
           "(25-dic) las voces que van sobre la canción se limpian con Voice Isolator 1.5 (Inworld, diciembre de 2026) en "
           "vez del aislamiento de DaVinci. Medido con voces de texto sabido sobre el sonido real de una boda: con la "
           "música igual de fuerte la voz queda 13 dB por encima (sin limpiar, 2 por debajo; la IA de antes, 10) y entre "
-          "la gente 13 (antes 6,5). El lugar se queda 18 dB más abajo, para que no suene a estudio. Sin tarjeta, sin el "
+          "la gente 13 (antes 7). El lugar se queda 18 dB más abajo, para que no suene a estudio. Sin tarjeta, sin el "
           "modelo o si algo falla, la limpia DaVinci como siempre")
 registrar(3052, "Los discursos en vivo, también limpios", True,
           "(25-dic) los votos, los discursos y la prédica que suenan con su propio sonido salían tal cual, con el viento, el "
@@ -2522,8 +2522,20 @@ registrar(2935, "Se entra al armado por la esmeralda", True,
 registrar(2936, "El título cambia sin saltos", True,
           "el texto de antes se va y el nuevo entra ya con su ancho (salía un cuadro en chiquito). Apagada, de golpe")
 registrar(2950, "Nunca la misma toma dos veces seguidas", True,
-          "(25-dic, VISTO en la película de la boda 62) lo que cambia la última mirada al plan vuelve a cumplir las reglas del "
-          "resumen (cada toma una vez, a su hora) y al final se quita la misma toma seguida. Apagada, como antes")
+          "(25-dic, VISTO en la película de la boda 62) tras la última mirada al plan, el resumen se pone a su hora y después se "
+          "quita la misma toma seguida (antes era al revés). Apagada, como antes")
+registrar(2951, "El resumen del principio no repite tomas", True,
+          "(25-dic, VISTO en la película de la boda 62: el pastel tres veces en el resumen) al cambiar un plano flojo del resumen "
+          "de un video largo se busca primero una toma que ahí no salga: cada una, una vez. Apagada, como antes")
+registrar(2952, "El mismo plan en cualquier equipo", True,
+          "(25-dic, VISTO en esa película) la última mirada al plan se cortaba a los 4 segundos: con el equipo cargado quedaba a "
+          "medias y el mismo evento salía distinto. Ahora se cuenta lo que mira, no el tiempo. Apagada, como antes")
+registrar(2953, "El brindis que sí cabía", True,
+          "(25-dic, VISTO en la boda 62) un paso del día (brindis, sorpresa…) entra también si lo bueno de su toma dura lo que se "
+          "ve del plano: lo grabado a 30 cuadros se ve al 80 % en la línea de 24. Apagada, como antes")
+registrar(2954, "El final al ritmo no va y viene", True,
+          "(25-dic, VISTO en esa película: ramo, pastel, ramo, pastel) el final de la fiesta no toma trozos de los bailes que van "
+          "enteros y, si hay con qué, una toma vuelve tras cuatro planos de otras, también en los repasos. Apagada, como antes")
 registrar(2805, "El recorte vertical es el que se revisó", True,
           "(23-dic, VISTO en esa boda: un plano revisado con los novios en el centro salió corrido hacia una invitada) el recorte "
           "que se pone en la línea es el mismo que revisó la IA, sin medirlo otra vez. Apagada, como antes")

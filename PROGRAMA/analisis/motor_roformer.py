@@ -199,13 +199,13 @@ def separar(m, a, disp):
     return (out / peso.clamp(min=1e-4))[:, borde:borde + n].numpy()
 
 
-def leer(ffmpeg, ruta, ini, fin):
+def leer(ffmpeg, ruta, ini, fin, sr=SR):
     # aresample: en muchos videos de celular el sonido empieza 0,08-0,17 s después que la imagen (MEDIDO: 22 de 50 tomas);
     # sin ese silencio delante, la voz del principio de la toma iría adelantada a la boca. atrim en vez de «-ss»: al saltar
     # dentro de un AAC, ffmpeg cae hasta 39 ms antes o después (MEDIDO); leído desde el principio, en su muestra
     corte = "aresample=async=1:first_pts=0,atrim=start=%.3f:end=%.3f" % (ini, fin)
     r = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-t", "%.3f" % (fin + 0.5), "-i", ruta, "-map", "0:a:0",
-                        "-af", corte, "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True,
+                        "-af", corte, "-ac", "2", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True,
                        creationflags=SIN_VENTANA)
     x = np.frombuffer(r.stdout[:len(r.stdout) // 8 * 8], np.float32).reshape(-1, 2).T.copy()
     nivel = np.sqrt((x ** 2).mean(1)) + 1e-9 if x.size else np.ones(2)
@@ -214,10 +214,10 @@ def leer(ffmpeg, ruta, ini, fin):
     return x
 
 
-def guardar(ffmpeg, ruta, x):
+def guardar(ffmpeg, ruta, x, sr=SR):
     """WAV de 48 kHz y 24 bits (como lo quiere DaVinci), entero o nada: se escribe aparte y se cambia de nombre."""
     tmp = ruta + ".tmp.wav"
-    r = subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-",
+    r = subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "-",
                         "-ar", "48000", "-c:a", "pcm_s24le", tmp], input=x.T.astype(np.float32).tobytes(),
                        capture_output=True, creationflags=SIN_VENTANA)
     if r.returncode != 0:

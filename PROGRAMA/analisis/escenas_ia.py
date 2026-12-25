@@ -51,12 +51,16 @@ PATRONES = {
               # (7-dic, VISTO en la boda 27-nov: «Hoy, frente a todos nuestros seres queridos, te digo, te elijo…»
               # —los votos propios, en el celular— salía DISCURSO de 9 s y no iba en vivo)
               r"\bte (elijo|escojo)\b", r"\bfrente a (todos )?nuestr[oa]s (seres queridos|familias)\b",
-              r"\bel resto de mi vida\b"],
+              r"\bel resto de mi vida\b",
+              # (25-dic, VISTO en la boda 62: con Whisper no se entendían y ahora sí) los anillos y las arras
+              r"\brecib[eo] (este anillo|esta alianza|estas arras)\b", r"\b(simbolo|signo|senal) de mi amor\b"],
     "DECLARACION": [r"\blos declaro\b", r"\bmarido y mujer\b", r"\besposo y esposa\b", r"\bpuede besar\b",
                     r"\bbesar a la novia\b", r"\bya pueden\b.*\bbes"],
     "AMOR": [r"\bte amo\b", r"\bte quiero\b", r"\bpara siempre\b", r"\bel amor de mi vida\b"],
     "XV": [r"\bquince\b", r"\bmis xv\b", r"\bfeliz cumpleanos\b", r"\bprincesa\b", r"\bfelicidades\b"],
-    "BRINDIS": [r"(?<!en la )\bsalud\b", r"\bbrindis\b", r"\bbrindemos\b", r"\blevantemos (las|nuestras) copas\b"],
+    # «¡Salud!» es un brindis; «en salud perfecta», «mucha salud» o «la salud y el trabajo», un deseo (25-dic, VISTO: una
+    # oración entera por los novios salía BRINDIS)
+    "BRINDIS": [r"(?<!\ben )(?<!\bla )(?<!\bmucha )(?<!\bbuena )(?<!\bde )(?<!\bcon )(?<!\btengan )\bsalud\b", r"\bbrindis\b", r"\bbrindemos\b", r"\blevantemos (las|nuestras) copas\b"],
 }
 PESO_TIPO = {"VOTOS": 1.0, "DECLARACION": 0.95, "AMOR": 0.85, "XV": 0.8, "BRINDIS": 0.7, "DISCURSO": 0.55}
 EMOCION = ("gracias", "familia", "orgullos", "siempre", "corazon", "felices", "juntos", "amor", "vida", "dios",
@@ -249,6 +253,40 @@ def _por_voz(oraciones):
     return [t[1] for t in tiras]
 
 
+PAUSA_MISMA_VOZ = 12.0      # (mejora 3054) hasta aquí puede callar quien habla (se emociona, le aplauden) sin que acabe su
+PAUSA_CORTA = 3.0           # discurso, si en conjunto habla la mayor parte del rato; una pausa corta no pide nada
+HABLA_MIN_PARTE = 0.55
+
+
+def _sin_partir(grupos):
+    """(25-dic, mejora 3054) Las oraciones de la MISMA persona con una pausa en medio son un solo discurso. Con Cohere cada
+    palabra cae en su sitio y se ve cuánto calla quien habla; Whisper estiraba las palabras sobre el silencio y no se notaba.
+    VISTO en la boda 62: el papá se queda sin voz 11 s, dice «No tengo palabras» y sigue: salía en dos trozos y sin esa frase.
+    Se junta primero lo más cercano. El animador, que habla un poco y calla mucho, no llega a la parte que se pide."""
+    if not _mejora(3054):
+        return grupos
+    grupos = [list(g) for g in grupos]
+
+    def voz(g):
+        n = {}
+        for o in g:
+            n[o[4]] = n.get(o[4], 0) + o[2]
+        return max(n, key=n.get)
+    while True:
+        k_mejor, menor = None, PAUSA_MISMA_VOZ
+        for k in range(len(grupos) - 1):
+            a, b = grupos[k], grupos[k + 1]
+            hueco = b[0][0] - a[-1][1]
+            if hueco > menor or not voz(a) or voz(a) != voz(b):
+                continue
+            dicho = sum(o[1] - o[0] for o in a + b)
+            if hueco <= PAUSA_CORTA or dicho >= HABLA_MIN_PARTE * (b[-1][1] - a[0][0]):
+                k_mejor, menor = k, hueco
+        if k_mejor is None:
+            return grupos
+        grupos[k_mejor:k_mejor + 2] = [grupos[k_mejor] + grupos[k_mejor + 1]]
+
+
 def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=PASAJE_MIN_PALABRAS):
     """Los tramos donde alguien HABLA DE CORRIDO (la palabra del pastor, un brindis, un discurso), no frases sueltas ni
     voces del publico: oraciones seguidas (pausas de hasta PAUSA_PASAJE s) que juntas duran al menos PASAJE_MIN_S y
@@ -283,7 +321,7 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=P
             grupos[-1].append(o)
         else:
             grupos.append([o])
-    grupos = [q for g in grupos for q in _por_voz(g)]
+    grupos = _sin_partir([q for g in grupos for q in _por_voz(g)])
     out = []
     for g in grupos:
         a, b = g[0][0], g[-1][1]
@@ -323,7 +361,8 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=P
         out.append({"ini": round(a, 2), "fin": round(b, 2), "texto": texto[:400], "tipo": tipo, "palabras": len(palabras),
                     "claves": fe + emo, "puntaje": round(puntaje, 3), "hablante": hablante, "pureza": round(pureza, 2),
                     # (1.8.7) con el texto de cada oracion: la IA editora (guion_voz) lee el trozo exacto que sonara
-                    "oraciones": [[round(o[0], 2), round(o[1], 2), o[2], o[3][:200]] for o in g]})
+                    # (25-dic) hasta 400 letras: Cohere no corta las frases largas y con 200 se quedaban sin su final
+                    "oraciones": [[round(o[0], 2), round(o[1], 2), o[2], o[3][:400]] for o in g]})
         if eco:
             out[-1]["eco"] = round(eco, 2)
     return out
@@ -621,7 +660,7 @@ def _trabajar_previas(log):
             _PREVIA["haciendo"] = ruta
         try:
             c = voz_local.crudo(ruta, log, limite_s=max(120.0, float(it.get("dur") or 60) * veces),
-                                habla=tramos_de_habla(it))
+                                habla=tramos_de_habla(it), oido=it.get("oido"))
         except Exception:
             c = None
         with _previa_cv:
@@ -677,7 +716,7 @@ def _voz_local(it, fps, log):
         # no alcanzaba y se apagaba y recargaba en cada toma
         veces = 5.0 if getattr(voz_local, "SOLO_CPU", False) else 2.0
         tr = voz_local.transcripcion(it["ruta"], fps, log, limite_s=max(120.0, float(it.get("dur") or 60) * veces),
-                                     habla=tramos_de_habla(it))
+                                     habla=tramos_de_habla(it), oido=it.get("oido"))
         return tr if tr is not None and "segments" in tr else None
     except Exception:
         return None
@@ -780,7 +819,8 @@ def _escuchar_en_cadena(cola, hecha, log, a_la_vista, dicha):
         if rutas.PARAR.is_set():
             return None, None, f
         c = voz_local.crudo(it["ruta"], None, limite_s=max(120.0, float(it.get("dur") or 60) * 2.0),
-                            habla=tramos_de_habla(it), audio=f, voces=False)
+                            habla=tramos_de_habla(it), audio=f, voces=False,
+                            oido=it.get("oido"))
         return c, c and quien.submit(voz_local.quien_habla, it["ruta"], c["segmentos"], log, f), f
 
     def cierra(hasta=0):

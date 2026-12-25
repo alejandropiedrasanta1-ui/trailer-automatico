@@ -477,6 +477,207 @@
    ]
   },
   {
+   "id": "voz_isolator_v15",
+   "que": "Voice Isolator 1.5 (la voz limpia, sin música ni gente)",
+   "requiere": "motor",
+   "licencia": "Apache-2.0 (Inworld AI; con su NOTICE)",
+   "origen": "https://huggingface.co/inworld/voice-isolator-v1.5 (revision 14391577db79d697cd9128bf04d0cb8ce511c2b9)",
+   "archivos": [
+    {
+     "nombre": "denoiser.safetensors",
+     "tam": 523727752,
+     "sha256": "1cd585365e4a1666c8ea6b016eaabf083bba4bf580ba97ef1f44965e0c890744",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/denoiser.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "LICENSE",
+     "tam": 11358,
+     "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/LICENSE"
+      }
+     ]
+    },
+    {
+     "nombre": "NOTICE",
+     "tam": 904,
+     "sha256": "86e7455d0804e20c3f31a84b10b9b5e39995a526dc9e4f1d210e64513c3f3e9b",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/inworld/voice-isolator-v1.5/resolve/14391577db79d697cd9128bf04d0cb8ce511c2b9/NOTICE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "nemotron3_diarization",
+   "que": "Nemotron 3 Diarization (quién habla y cuándo)",
+   "requiere": "motor",
+   "licencia": "OpenMDW-1.1 (NVIDIA; con su licencia)",
+   "origen": "https://huggingface.co/nvidia/Nemotron-3-Diarization (revision 52a432672732425e4c19765b9fec9b5810e6f4ba)",
+   "archivos": [
+    {
+     "nombre": "model.safetensors",
+     "tam": 396954592,
+     "sha256": "c074d86335b3b794f8fa5edc25594558f128bdb3914d27806a3a5a2e44963cb6",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "config.json",
+     "tam": 1458,
+     "sha256": "dd795ec07ffa09acf18d231aa3fa8642aa5c521760953754e02559a7413b6873",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "processor_config.json",
+     "tam": 623,
+     "sha256": "91726746788a024a2f0f2f699a6c3667f0d74e6a0e9288fc44fe3018e23af68e",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/processor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "README.md",
+     "tam": 44081,
+     "sha256": "111370508eeeb0f397b13cef6c0d5c6cfa55a0f7089c8df7dd54dd2e8e597e86",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/README.md"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cohere_transcribe_2",
+   "que": "Cohere Transcribe 2.0 (escribe lo que se dice)",
+   "requiere": "motor",
+   "licencia": "Apache-2.0",
+   "origen": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0 (revision e7a14c47621a0b2f905fe22e42f601ac0e218201)",
+   "solo": [
+    "win-cuda",
+    "mac-arm64"
+   ],
+   "archivos": [
+    {
+     "nombre": "model.safetensors",
+     "tam": 4294823566,
+     "sha256": "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/model.safetensors"
+      }
+     ]
+    },
+    {
+     "nombre": "config.json",
+     "tam": 1938,
+     "sha256": "ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "generation_config.json",
+     "tam": 250,
+     "sha256": "66f1c7bee7c16a0ec29b660a9c178693aa3aebc527b5b49491eae5485f947bf4",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/generation_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "processor_config.json",
+     "tam": 1187,
+     "sha256": "c6b8badb39b4621af0348edf9c2fca088ff178d8b6e664933c5023ced493b773",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/processor_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "special_tokens_map.json",
+     "tam": 4086,
+     "sha256": "d385b32b139031cd70ae6d5010b6ad47803e4e5e672418a8e2a10353eddb09bf",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/special_tokens_map.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer.json",
+     "tam": 1816684,
+     "sha256": "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "tokenizer_config.json",
+     "tam": 4238,
+     "sha256": "9acb489676f6933e83f121cb0974d1f055b283dca5b7bf7c99cc647c7942abc3",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/tokenizer_config.json"
+      }
+     ]
+    },
+    {
+     "nombre": "chat_template.jinja",
+     "tam": 1921,
+     "sha256": "54a355aeca36937a3152140f93316847497717c68bdcbd534ec0db154812746c",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/chat_template.jinja"
+      }
+     ]
+    },
+    {
+     "nombre": "alignment_tokenizer/tokenizer.json",
+     "tam": 1639617,
+     "sha256": "f8cc0473d6eddf38289a2084c3a12bbf211911ff95819fe5f3ee43c113bb1587",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/alignment_tokenizer/tokenizer.json"
+      }
+     ]
+    },
+    {
+     "nombre": "alignment_tokenizer/tokenizer_config.json",
+     "tam": 269,
+     "sha256": "0c661b8af99274bf302673793b8e85ae90050d330a8be42cf121f61c64c75f68",
+     "fuentes": [
+      {
+       "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/resolve/e7a14c47621a0b2f905fe22e42f601ac0e218201/alignment_tokenizer/tokenizer_config.json"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "gemma",
    "que": "Gemma 4 E4B (la IA que ve las tomas)",
    "requiere": "motor",

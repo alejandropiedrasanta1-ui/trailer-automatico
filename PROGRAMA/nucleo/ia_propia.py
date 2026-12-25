@@ -72,6 +72,17 @@ HF = {"gemma": ("models--google--gemma-4-E4B-it", ("model.safetensors", "config.
       "wavlm": ("models--microsoft--wavlm-base-plus-sv", ("pytorch_model.bin", "config.json")),
       "whisper": ("models--mobiuslabsgmbh--faster-whisper-large-v3-turbo", ("model.bin", "config.json", "tokenizer.json")),
       "whisper_grande": ("models--Systran--faster-whisper-large-v3", ("model.bin", "config.json", "tokenizer.json")),
+      # (25-dic, mejoras 3053 y 3054; la persona: «agrega más IAs locales») las que oyen: quién escribe lo que se dice
+      # (Apache-2.0) y quién habla (OpenMDW-1.1). Se abren con transformers 5.27 o más nuevo: conoce()
+      "cohere_transcribe_2": ("models--CohereLabs--cohere-transcribe-2.0", ("model.safetensors", "config.json",
+                                                                             "tokenizer.json")),
+      "nemotron3_diarization": ("models--nvidia--Nemotron-3-Diarization", ("model.safetensors", "config.json")),
+      # (25-dic, mejora 3061) las personas enteras —de espaldas, de noche, en grupo— para el vertical: D-FINE X las encuentra y
+      # ViTPose++ les pone la cabeza y los hombros. Apache-2.0 las dos: van en el instalador (YOLO26 no podía)
+      "dfine_x": ("models--ustc-community--dfine-xlarge-obj2coco", ("model.safetensors", "config.json",
+                                                                       "preprocessor_config.json")),
+      "vitpose_large": ("models--usyd-community--vitpose-plus-large", ("model.safetensors", "config.json",
+                                                                          "preprocessor_config.json")),
       "florence_grande": ("models--florence-community--Florence-2-large", ("model.safetensors", "config.json",
                                                                              "tokenizer.json")),     # (mejora 2357)
       "florence": ("models--florence-community--Florence-2-base", ("model.safetensors", "config.json", "tokenizer.json"))}
@@ -147,6 +158,15 @@ def python_voz():
     """El Python con faster-whisper: el propio (DATOS/ia/motor_voz) o el de CineCaptions (motor_compat)."""
     _completar_cambios()
     return _python_en(os.path.join(CARPETA, "motor_voz")) or _cinecaptions("motor_compat")
+
+
+def conoce(py, familia):
+    """¿El transformers de ese Python trae esa familia de modelos («cohere_asr_v2», «nemotron3_diarization»…)? Un equipo con
+    el motor de una versión anterior todavía no: entonces se sigue con la IA de antes."""
+    base = os.path.dirname(os.path.abspath(py))
+    sitios = [os.path.join(base, "Lib", "site-packages")] if rutas.ES_WIN else \
+        [os.path.join(os.path.dirname(base), "lib", "python3.14", "site-packages")]
+    return any(os.path.isdir(os.path.join(s, "transformers", "models", familia)) for s in sitios)
 
 
 def es_propio(py):
@@ -259,6 +279,14 @@ def _ya_completo(pid, entrada):
         return False
 
 
+def _liviano():
+    try:
+        import rendimiento
+        return rendimiento.liviano()
+    except Exception:
+        return False
+
+
 def plan(forzar=False):
     """Lo que falta bajar en este equipo: [(paquete, entrada, bytes)] en orden (motores primero, Gemma al final).
     No baja lo que CineCaptions ya trae (salvo forzar o TRAILER_SIN_CINECAPTIONS=1), ni Gemma donde no se usaria
@@ -274,6 +302,8 @@ def plan(forzar=False):
         pid = p["id"]
         if pid in ("gemma", "gemma_chica") and (not _gemma_cabe() or pid != _gemma_que_baja()):
             continue
+        if var not in (p.get("solo") or [var]) or pid == "cohere_transcribe_2" and _liviano():
+            continue                                           # (25-dic) 4,3 GB que ese equipo no usaría: escribe Whisper
         e = _entrada(p, var)
         if not e:
             continue
@@ -498,6 +528,7 @@ def _paquete(p, e, base, av, log):
         for a in e["archivos"]:
             av.texto = "%s · %s" % (p.get("que") or pid, a["nombre"])
             dest, ya = os.path.join(tmp, a["nombre"]), os.path.join(final, a["nombre"])
+            os.makedirs(os.path.dirname(dest), exist_ok=True)      # (25-dic) un modelo con carpetas dentro (Cohere)
             if not os.path.exists(dest) and os.path.exists(ya) and os.path.getsize(ya) == a["tam"]:
                 try:                    # una actualizacion que cambia otro archivo: este no se vuelve a bajar
                     os.link(ya, dest)   # (enlace duro: si no coincide, se baja a .parte y se reemplaza, sin tocarlo)

@@ -31,7 +31,10 @@ ALIAS = {"da3_mono_large": "Depth Anything 3", "lr_asd": "LR-ASD", "pe_core": "P
          "siglip_grande": "SigLIP 2 grande", "siglip": "SigLIP 2", "dinov3_grande": "DINOv3 grande", "dinov3": "DINOv3",
          "florence_grande": "Florence-2 grande", "florence": "Florence-2", "whisper_grande": "Whisper large-v3",
          "gemma_12b": "12B", "gemma_12b_qat": "12B", "gemma": "E4B", "gemma_chica": "E2B", "transnetv2": "TransNetV2",
-         "wavlm": "WavLM", "clip": "CLIP"}
+         "wavlm": "WavLM", "clip": "CLIP",
+         "voz_isolator_v15": "Voice Isolator", "voz_isolator_v1": "Voice Isolator", "cohere_transcribe_2": "Cohere Transcribe",
+         "nemotron3_diarization": "Nemotron 3", "voz_reuse": "RE-USE", "voz_reuse_risa": "RE-USE",
+         "pe_a_frame_large": "PE-A-Frame"}
 
 
 def raices():
