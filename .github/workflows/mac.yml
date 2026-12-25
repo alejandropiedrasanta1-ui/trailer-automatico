@@ -15,6 +15,10 @@ on:
         description: "Version publica para actualizaciones (sin musica)"
         type: boolean
         default: false
+      equipo:
+        description: "En que Mac se compila: macos-15 (la de siempre) | macos-26, si la otra esta atascada. Las librerias son las mismas (requisitos_mac.txt)"
+        type: string
+        default: macos-15
 jobs:
   mac:
     strategy:
@@ -22,7 +26,7 @@ jobs:
       matrix:
         include:
           - nombre: AppleSilicon
-            runner: macos-15
+            runner: ${{ inputs.equipo }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
