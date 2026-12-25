@@ -58,7 +58,14 @@ def leer(linea):
     x["marcas"] = sorted((dict(m) for m in x.get("marcas") or ()), key=lambda m: int(m.get("cuadro") or 0))
     fin = max([c["desde"] + c["dura"] for c in x["clips"]] + [a["desde"] + a["dura"] for a in x["audio"]] + [1])
     x["cuadros"] = int(x.get("cuadros") or fin)
-    return _gestos(_sin_vacias(x))
+    x = _gestos(_sin_vacias(x))
+    fr = [max(0.0, min(0.45, _num(n))) for n in (x.get("franjas") or ())][:2]
+    if len(fr) == 2 and max(fr) > 0.001:               # las franjas negras de TODO el video: una imagen encima, para quitarla si se quiere
+        arriba = max([c["pista"] for c in x["clips"]] + [0]) + 1
+        x["clips"].append(dict(_clip({"id": "franjas", "tipo": "color", "color": "#000000", "nombre": "FRANJAS", "pista": arriba, "desde": 0,
+                                      "dura": x["cuadros"], "efectos": [{"tipo": "franjas", "alto": fr}]}, x["fps"]), _par=True))
+        x["pistas"]["video"] = list(x["pistas"]["video"]) + ["FRANJAS"]
+    return x
 
 
 ACERCA = 0.07                  # «zoom_lento» de motor_propio: lo que se acerca (o se aleja) una foto dentro del video
@@ -400,14 +407,16 @@ def capa_color(color, ancho, alto, destino):
     return destino
 
 
-def capa_barras(color, parte, ancho, alto, destino):
-    """Las barras de cine: arriba y abajo, y el centro transparente."""
+def capa_barras(color, partes, ancho, alto, destino):
+    """Las barras de cine: arriba y abajo (partes del alto), y el centro transparente."""
     from PIL import Image
     os.makedirs(os.path.dirname(destino), exist_ok=True)
-    im, n = Image.new("RGBA", (ancho, alto), _rgb(color) + (0,)), int(round(max(0.0, min(0.45, parte)) * alto))
-    franja = Image.new("RGBA", (ancho, n), _rgb(color) + (255,))
-    im.paste(franja, (0, 0))
-    im.paste(franja, (0, alto - n))
+    im = Image.new("RGBA", (ancho, alto), _rgb(color) + (0,))
+    a, b = (int(round(max(0.0, min(0.45, p)) * alto)) for p in partes)
+    if a:
+        im.paste(_rgb(color) + (255,), (0, 0, ancho, a))
+    if b:
+        im.paste(_rgb(color) + (255,), (0, alto - b, ancho, alto))
     im.save(destino)
     return destino
 
@@ -1064,7 +1073,7 @@ class _Xmeml:
         if m["tipo"] != "foto":
             t += "<pproTicksIn>%d</pproTicksIn><pproTicksOut>%d</pproTicksOut>" % (round(s0 * TICKS), round(s1 * TICKS))
         t += "<alphatype>%s</alphatype>" % ("straight" if c["tipo"] == "titulo" or c["tipo"] == "color" and any(
-            e.get("tipo") in ("velo", "mascara", "barras") for e in c["efectos"]) else "none")
+            e.get("tipo") in ("velo", "mascara", "barras", "franjas") for e in c["efectos"]) else "none")
         t += "<pixelaspectratio>square</pixelaspectratio><anamorphic>FALSE</anamorphic>" + self.archivo(ruta, m, max(dura, 1))
         modo = {"pantalla": "screen", "suma": "add", "multiplica": "multiply"}.get(c["modo"], "normal")
         t += "<compositemode>%s</compositemode>" % modo
@@ -1295,10 +1304,11 @@ def capas_de(x, carpeta, log=None):
     for c in x["clips"]:
         clave = c["id"] or id(c)
         velo = next((e for e in c["efectos"] if e.get("tipo") in ("velo", "mascara")), None)
-        barras = next((e for e in c["efectos"] if e.get("tipo") == "barras"), None)
+        barras = next((e for e in c["efectos"] if e.get("tipo") in ("barras", "franjas")), None)
         if c["tipo"] == "color" and barras:
-            trabajos.append((clave, capa_barras, (c["color"], _num(barras.get("alto"), 0.128), x["ancho"], x["alto"],
-                                                  os.path.join(carpeta, "BARRAS DE CINE %s.png" % _corto(clave)))))
+            alto = barras.get("alto") if isinstance(barras.get("alto"), list) else [_num(barras.get("alto"), 0.128)] * 2
+            trabajos.append((clave, capa_barras, (c["color"], alto, x["ancho"], x["alto"], os.path.join(
+                carpeta, "%s %s.png" % ("FRANJAS" if barras["tipo"] == "franjas" else "BARRAS DE CINE", _corto(clave))))))
         elif c["tipo"] == "color" and velo and velo.get("forma"):
             trabajos.append((clave, capa_quieta, ([], x, os.path.join(carpeta, "VELO %s.png" % _corto(clave)), velo)))
         elif c["tipo"] == "color":
@@ -1483,11 +1493,13 @@ def exportar(linea, carpeta, para=("davinci", "premiere"), usar_proxies=False, l
         sal["premiere"] = xmeml(x, os.path.join(carpeta, nombre + ".xml"), capas, px, avisos)
     if x["textos"]:
         avisos.add("Los textos van dibujados como en el video y, apagados encima, como títulos para cambiarlos.")
-    raros = {str(e.get("tipo")) for c in x["clips"] for e in c["efectos"]} - {"velo", "mascara", "relleno_lados", "fondo_borroso", "zoom_lento", "barras"}
+    raros = {str(e.get("tipo")) for c in x["clips"] for e in c["efectos"]} - {"velo", "mascara", "relleno_lados", "fondo_borroso", "zoom_lento", "barras", "franjas"}
     if raros:
         avisos.add("Esto se pone a mano en el editor: %s." % ", ".join(sorted(raros)))
     if any(c.get("lut") for c in x["clips"]):
         avisos.add("El LUT de entrada de las tomas no viaja: se pone a mano.")
+    if any(a.get("canales") for a in x["audio"]):
+        avisos.add("Hay sonido grabado en un solo canal: en el editor sale por un lado; ponlo en mono.")
     if any(_num(a.get("limpia")) > 0 for a in x["audio"]):
         avisos.add("La limpieza de la voz no viaja (en DaVinci Studio: Voice Isolation).")
     sal["capas"] = dir_capas if os.path.isdir(dir_capas) else ""

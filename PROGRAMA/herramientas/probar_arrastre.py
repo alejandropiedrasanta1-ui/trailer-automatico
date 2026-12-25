@@ -50,6 +50,8 @@ def main(args):
         estado["versiones"] = ["1min"]                  # con DaVinci de verdad: solo la de 1 min
     if "--sin-editor" in args:
         env.update(TRAILER_EDITOR="propio", TRAILER_PRUEBA_ESPERA="armado")
+        if not programa:                                # (25-dic) esta sí llega al final: sus proxies quedaban en los Videos de la persona
+            env["TRAILER_CASA"] = zona                  # (el instalado busca su licencia en la casa: ese, sin casa)
         estado.update(versiones=["1min"], renderizar=True)
     os.makedirs(os.path.join(zona, "datos", "analisis"), exist_ok=True)
     with open(os.path.join(zona, "datos", "analisis", "estado_programa.json"), "w", encoding="utf-8") as f:

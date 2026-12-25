@@ -348,6 +348,7 @@ class Guion:
     def _revisar_copia(self, w):
         """(1.5.7) La carpeta soltada se usa DONDE ESTA: nada se copia a 1 MATERIAL; solo cuentan las fotos JPG."""
         import analizar_material as am
+        import motor
         e = self.esperado
         lista = am.listar(rutas.BASE)
         hay = {t: sum(1 for x, _ in lista if x == t) for t in ("foto", "video", "dron")}
@@ -364,8 +365,14 @@ class Guion:
             self.ok("solo fotos JPG: la PNG y el RAW no se toman en cuenta")
         else:
             self.falla("se tomo en cuenta una foto que no es JPG")
-        if any("💃" in n for n in nombres) and any(t == "dron" and os.path.basename(r) == "toma aerea.mp4" for t, r in lista):
-            self.ok("nombres con acentos y emoji, y el dron reconocido por su carpeta")
+        antes = {}                     # (25-dic) una carpeta ya armada trae los nombres que le puso el programa: valen los de antes
+        for viejo, hoy in motor.nombres_de_hoy().items():
+            antes.setdefault(os.path.normcase(os.path.abspath(hoy)), []).append(os.path.basename(viejo).lower())
+
+        def se_llamaba(r):
+            return [os.path.basename(r).lower()] + antes.get(os.path.normcase(os.path.abspath(r)), [])
+        if any("💃" in n for _, r in lista for n in se_llamaba(r)) and any(t == "dron" and "toma aerea.mp4" in se_llamaba(r) for t, r in lista):
+            self.ok("nombres con acentos y emoji, y el dron reconocido por su carpeta" + (" (ya venían renombrados de un armado)" if antes else ""))
         else:
             self.falla("falta el video con emoji o el dron de la carpeta «Drone tarde»")
 

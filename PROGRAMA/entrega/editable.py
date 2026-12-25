@@ -74,9 +74,23 @@ def _codificador_buscar():
                      ("h264_videotoolbox", ["-b:v", "6M"]),
                      ("h264_amf", ["-quality", "speed", "-b:v", "6M"]),
                      ("h264_qsv", ["-preset", "veryfast", "-b:v", "6M"])):
-        if c in hay:
-            return c, extra
-    return "libx264", ["-preset", "veryfast", "-crf", "24"]
+        if c in hay and _codifica(c, extra):
+            return c, list(extra)
+    return X264[0], list(X264[1])
+
+
+X264 = ("libx264", ["-preset", "veryfast", "-crf", "24"])
+
+
+def _codifica(c, extra):
+    """¿Codifica de verdad en este equipo? (25-dic, VISTO sin tarjeta NVIDIA: ningún proxy) ffmpeg trae «h264_nvenc» en su lista
+    en cualquier PC: se prueba con 3 cuadros."""
+    try:
+        return subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=gray:s=960x540:r=30",
+                               "-frames:v", "3", "-pix_fmt", "yuv420p", "-c:v", c] + list(extra) + ["-f", "null", "-"], capture_output=True,
+                              timeout=40, creationflags=rutas.SIN_VENTANA).returncode == 0
+    except Exception:
+        return False
 
 
 def carpeta_proxies():
@@ -582,7 +596,8 @@ def _hacer_proxy(original, log=print, codificador=None, start_tc=None, fps=None)
                 return destino
         r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
         if r.returncode != 0 and c != "libx264":         # la GPU no pudo (formato raro): con el procesador
-            orden[orden.index(c)] = "libx264"
+            i = orden.index(c)                            # (con las opciones de x264: con las de la GPU tampoco salía)
+            orden[i:i + 1 + len(extra)] = [X264[0]] + X264[1]
             r = subprocess.run(orden, capture_output=True, text=True, errors="replace", timeout=7200, creationflags=rutas.SIN_VENTANA)
         if r.returncode != 0 or not os.path.exists(tmp):
             log("Aviso: no se pudo hacer el proxy de %s (%s)" % (os.path.basename(original), (r.stderr or "")[-120:]))

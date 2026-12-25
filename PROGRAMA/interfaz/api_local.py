@@ -359,7 +359,7 @@ def _procesos(nombres):
             sigue = k.Process32FirstW(foto, ctypes.byref(e))
             while sigue:
                 n = e.szExeFile.lower()
-                if n in quiero:
+                if n in quiero and not rutas.proceso_acabado(e.th32ProcessID):
                     vivos.add(n)
                 sigue = k.Process32NextW(foto, ctypes.byref(e))
         finally:
@@ -507,10 +507,11 @@ def _leer_ventana():
     activo = pg.activo() if pg is not None else None
     resto = getattr(v, "_resto", None) if pg is not None else None
     pop = getattr(v, "popup_abierto", None)
+    from i18n import sin_davinci                     # (25-dic) armando sin DaVinci, tampoco por aquí se nombra
     d = {"trabajando": trabajando,
          "progreso": round(float(getattr(v, "_prog", 0.0) or 0.0), 3) if trabajando else None,
-         "paso": (getattr(pg, "nombres", None) or {}).get(activo, activo) if activo else None,
-         "ahora": (getattr(pg, "ahora", "") or "") if pg is not None else "",
+         "paso": sin_davinci((getattr(pg, "nombres", None) or {}).get(activo, activo)) if activo else None,
+         "ahora": sin_davinci(getattr(pg, "ahora", "") or "") if pg is not None else "",
          "falta_min": int(round(resto / 60.0)) if resto is not None else None,
          "listo_a_las": time.strftime("%H:%M", time.localtime(time.time() + resto)) if resto is not None else None,
          "titulo": v.titulo.text() if hasattr(v, "titulo") else "",
@@ -653,8 +654,16 @@ def armar(versiones=None, vertical=None, render=None, apagar=None):
                 v._avisar("Para apagar la Mac al terminar, dale el permiso: menú del logo > «Apagar la PC al terminar».", "warn")
             else:                                    # (25-dic) sin ese permiso saldría el cuadro de macOS con nadie delante
                 v._poner_apagar(bool(apagar))
-        return {"ok": True, "mensaje": "armado empezado: %s%s" % (
-            v._texto_versiones(), "; la PC se apaga al terminar bien" if getattr(v, "_apagar_al_final", False) else "")}
+        # (25-dic, VISTO: se pidieron 1 y 15 min con una plantilla elegida en «Horizontal», que pone sus propias duraciones, y la
+        # de 15 no salía sin que nada lo dijera) lo pedido que no va a salir se dice
+        fuera = [x for x in (versiones or []) if x not in v._versiones()] + ["%s vertical" % x for x in (vertical or []) if x not in v._versiones_v()]
+        r = {"ok": True, "mensaje": "armado empezado: %s%s%s" % (
+            v._texto_versiones(), "; la PC se apaga al terminar bien" if getattr(v, "_apagar_al_final", False) else "",
+            "; NO sale %s: con plantillas elegidas en «Horizontal», las duraciones las ponen ellas (elegir_plantillas lo cambia)" % ", ".join(fuera)
+            if fuera else "")}
+        if fuera:
+            r["no_salen"] = fuera
+        return r
     return _y_foto(hacer)
 
 

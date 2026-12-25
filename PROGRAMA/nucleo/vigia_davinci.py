@@ -109,8 +109,8 @@ def _pids():
             out = []
             for l in r.stdout.splitlines():
                 p = l.strip().strip('"').split('","')
-                if len(p) > 1 and p[0].lower() == "resolve.exe" and p[1].isdigit():
-                    out.append(int(p[1]))
+                if len(p) > 1 and p[0].lower() == "resolve.exe" and p[1].isdigit() and not rutas.proceso_acabado(p[1]):
+                    out.append(int(p[1]))                  # (25-dic: uno que se cayó y Windows no suelta no es un DaVinci abierto)
             return out
         r = subprocess.run(["pgrep", "-f", "DaVinci Resolve.app/Contents/MacOS/Resolve"], capture_output=True,
                            text=True, errors="replace", timeout=10)

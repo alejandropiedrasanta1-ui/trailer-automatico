@@ -1547,6 +1547,29 @@ def _pid_vivo(pid):
         return False
 
 
+def proceso_acabado(pid):
+    """(25-dic, VISTO: 60 procesos ya terminados que un controlador no soltaba seguían en la lista de Windows hasta reiniciar, y el
+    instalador decía «Hay un armado corriendo») True si ese proceso YA terminó aunque la lista lo siga nombrando. Con la duda, False."""
+    if not ES_WIN:
+        return False
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = ctypes.c_void_p
+        k.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        h = k.OpenProcess(0x1000, False, int(pid))         # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 87           # 87: ya no hay tal proceso; 5: lo hay, y no deja mirarlo
+        try:
+            codigo = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(codigo))) and codigo.value != 259     # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    except Exception:
+        return False
+
+
 def marcar_armando(si):
     """(8-dic, mejora 1) Mientras un armado usa DaVinci (sin ventana), ningún otro proceso del programa lo reabre."""
     try:
