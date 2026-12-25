@@ -22,13 +22,7 @@ CARPETA = os.path.join(rutas.PROGRAMA, "qml") if getattr(sys, "frozen", False) e
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "qml")
 
 
-def _mejora(n):
-    """El interruptor de una mejora (nucleo/mejoras.py); si no se puede leer, la mejora va encendida."""
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 # (15-dic, «pule más las animaciones y la interfaz») las mejoras de pulido que mira el QML: «pulido.m1102» (Interruptor),

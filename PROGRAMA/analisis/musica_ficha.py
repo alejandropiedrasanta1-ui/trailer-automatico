@@ -52,12 +52,7 @@ _fichas = None
 _cerrojo = threading.Lock()
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _clave(ruta):
@@ -412,20 +407,6 @@ def ficha(ruta, medir_si_falta=True):
     return m
 
 
-def fichas(lista, log=None):
-    """Mide de una vez las que falten de `lista` (para hacerlo fuera del armado). Devuelve cuántas midió."""
-    n = 0
-    for r in lista or []:
-        try:
-            if not ficha(r, medir_si_falta=False) and ficha(r):
-                n += 1
-        except Exception:
-            pass
-    if n and log:
-        log("Música: %d canciones medidas por primera vez (volumen, tono, partes, finales)." % n)
-    return n
-
-
 # ------------------------------------------------------------------------------------------------ 87 y 88: volumen y pico
 def lufs(ruta):
     """La sonoridad integrada de la canción (LUFS) o None."""
@@ -462,22 +443,6 @@ def baja_pico(ruta, ganancia_db=None, tope=TOPE_PICO):
 def partes(ruta):
     """[[segundo, nombre]] (entrada, verso, subida, coro, final) o []."""
     return list(ficha(ruta).get("partes") or []) if _mejora(2489) else []
-
-
-def parte_en(ruta, t_s):
-    """El nombre de la parte que suena en el segundo t_s de la canción, o None."""
-    nombre = None
-    for t, n in partes(ruta):
-        if t <= t_s + 1e-6:
-            nombre = n
-    return nombre
-
-
-def cambio_cerca(ruta, t_s, margen_s=4.0):
-    """El segundo del cambio de parte más cercano a t_s (a menos de margen_s) o None: ahí cae bien un cambio de
-    capítulo."""
-    cerca = [t for t, _n in partes(ruta)[1:] if abs(t - t_s) <= margen_s]
-    return min(cerca, key=lambda t: abs(t - t_s)) if cerca else None
 
 
 # ------------------------------------------------------------------------------------------------ 90: tono
@@ -532,40 +497,6 @@ def energia(ruta):
     return list(ficha(ruta).get("energia") or []) if _mejora(2491) else []
 
 
-def energia_en(ruta, desde_s, largo_s):
-    """La energía media (0-1) de ese tramo de la canción o None."""
-    e = energia(ruta)
-    a, b = int(max(0.0, desde_s) / PASO_S), int(max(0.0, desde_s + largo_s) / PASO_S)
-    tramo = e[a:max(a + 1, b)]
-    return round(sum(tramo) / (99.0 * len(tramo)), 3) if tramo else None
-
-
-def _tramo(ruta, largo_s, fuerte):
-    f = ficha(ruta) if _mejora(2491) else {}
-    e = f.get("energia") or []
-    a, b = [int(v / PASO_S) for v in (f.get("suena") or [0.0, len(e) * PASO_S])]
-    n = max(1, int(largo_s / PASO_S))
-    if not e or b - a < n:
-        return None
-    suma = sum(e[a:a + n])
-    mejor, donde = suma, a
-    for k in range(a + 1, b - n + 1):
-        suma += e[k + n - 1] - e[k - 1]
-        if (suma > mejor) if fuerte else (suma < mejor):
-            mejor, donde = suma, k
-    return round(donde * PASO_S, 1), round(mejor / (99.0 * n), 3)
-
-
-def tramo_suave(ruta, largo_s):
-    """(desde_s, energía media 0-1) del tramo de `largo_s` más SUAVE de la canción (para lo emotivo) o None."""
-    return _tramo(ruta, largo_s, False)
-
-
-def tramo_fuerte(ruta, largo_s):
-    """(desde_s, energía media 0-1) del tramo de `largo_s` más FUERTE (para la fiesta) o None."""
-    return _tramo(ruta, largo_s, True)
-
-
 # ------------------------------------------------------------------------------------------------ 92: letra
 def letra(ruta):
     """¿Lleva letra? «no» (instrumental: lo dice su nombre —«(PIANO)», «INSTRUMENTAL», «KARAOKE»…— o suena a piano
@@ -587,12 +518,6 @@ def instrumental(ruta):
 def finales(ruta):
     """Segundos de la canción donde puede terminar (el último, su final de verdad) o []."""
     return list(ficha(ruta).get("finales") or []) if _mejora(2493) else []
-
-
-def final_cerca(ruta, t_s, antes_s=6.0, despues_s=2.0):
-    """El final natural más cercano a t_s entre t_s − antes_s y t_s + despues_s, o None."""
-    cerca = [t for t in finales(ruta) if t_s - antes_s <= t <= t_s + despues_s]
-    return min(cerca, key=lambda t: abs(t - t_s)) if cerca else None
 
 
 # ------------------------------------------------------------------------------------------------ para leer

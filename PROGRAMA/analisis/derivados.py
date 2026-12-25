@@ -77,12 +77,7 @@ AVISOS = []                  # los avisos del último aplicar() (analizar_materi
 _candado = threading.Lock()
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _dt(it, campo="hora"):

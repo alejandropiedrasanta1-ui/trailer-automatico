@@ -5670,12 +5670,7 @@ def _repasar_saltados(cache, lista, log):
 TOMA_MINIMA_S = 0.5
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _pagina(que, *a):

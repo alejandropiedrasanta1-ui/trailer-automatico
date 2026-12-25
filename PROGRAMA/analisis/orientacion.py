@@ -304,12 +304,7 @@ REVISAR_FUERTE = 3.0             # veces FUERZA_CUADRO para que UN solo cuadro g
 REVISAR_HILOS = 3                # (mejora 2102) cuadros que se miran a la vez (2 en el liviano)
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _voto(img):

@@ -506,7 +506,6 @@ def _frase_cierta(item, frase):
 
 
 CAPITULO_FLOJO = ("baile libre", "comida", "lectura")      # los que no se anuncian al principio de la descripción
-TRAMO_TOPE_S = 20.0         # (mejora 2598) lo más largo que se marca con entrada y salida en el clip de DaVinci
 
 
 def _capitulos(item):
@@ -723,24 +722,6 @@ def decidido_por_ti(item):
     return out
 
 
-def decidido_escrito(comentario):
-    """(mejora 2473) Lo decidido a mano que un archivo lleva escrito: {"momento": "FIESTA", "toma": "no" | "si"} (lo que
-    haya). Sirve para recuperar una decisión si el estado o CLASIFICACION se pierden o el archivo cambió de nombre."""
-    import re
-    m = re.search(r"DECIDIDO POR TI: ([^|]*)", str(comentario or ""))
-    out = {}
-    if m:
-        t = m.group(1)
-        mm = re.search(r"el momento \(([A-ZÁÉÍÓÚÑ ]+)\)", t)
-        if mm:
-            out["momento"] = mm.group(1).strip()
-        if "no usar esta toma" in t:
-            out["toma"] = "no"
-        elif "usarla de todos modos" in t:
-            out["toma"] = "si"
-    return out
-
-
 def _nombres_ia(k):
     return {"ia": "IA", "ia_tomas": "IA tomas", "oido": "oído", "mirada": "mirada",
             "florence": "Florence-2", "der": "derivados", "vista": "medidas de imagen"}.get(k, str(k).replace("_", " "))
@@ -777,44 +758,6 @@ def versiones_de(item):
 
 def _version_texto(item):
     return " · ".join("%s %s" % (k, v) for k, v in versiones_de(item).items())
-
-
-def versiones_escritas(comentario):
-    """(mejora 2471) {qué: versión} del grupo VERSIÓN que un archivo lleva escrito (lo inverso de versiones_de; con
-    «programa» = la versión del programa que lo escribió). {} si no lo lleva."""
-    import re
-    m = re.search(r"VERSIÓN: ([^|]*)", str(comentario or ""))
-    out = {}
-    for p in (m.group(1).split(" · ") if m else ()):
-        k, _, v = p.strip().rpartition(" ")
-        if k and v:
-            out[k] = v
-    return out
-
-
-def versiones_viejas(item_o_comentario, vigentes):
-    """(mejora 2471) Qué IA le toca repetir a una toma: los nombres de `vigentes` ({qué: versión de hoy}) que en la toma
-    (item) o en lo escrito en su archivo (comentario) faltan o llevan otra versión."""
-    tiene = versiones_de(item_o_comentario) if isinstance(item_o_comentario, dict) else \
-        versiones_escritas(item_o_comentario)
-    return [k for k, v in vigentes.items() if str(tiene.get(k)) != str(v)]
-
-
-def anotar_cambio(it, que, antes, ahora, por=""):
-    """(21-dic, mejora 2472) Apunta en la toma un cambio de momento o de veredicto: it["historial"] = [{"f": «21-dic-2026»,
-    "que": "momento", "de": "MAQUILLAJE", "a": "IGLESIA", "por": "por lo que vio la IA"}], los últimos HISTORIAL_TOPE.
-    No repite el último ni anota un «cambio» a lo mismo. Devuelve True si anotó. Se guarda con el item (JSON simple)."""
-    try:
-        if not _mejora(2472) or str(antes or "") == str(ahora or "") or not str(ahora or "").strip():
-            return False
-        e = {"f": _hoy(), "que": str(que), "de": str(antes or ""), "a": str(ahora), "por": str(por or "")}
-        h = [x for x in it.get("historial") or [] if isinstance(x, dict)]
-        if h and all(h[-1].get(k) == e[k] for k in ("que", "de", "a")):
-            return False
-        it["historial"] = (h + [e])[-HISTORIAL_TOPE:]
-        return True
-    except Exception:
-        return False
 
 
 def _entrada_historial(e):
@@ -1102,27 +1045,6 @@ def poner_en_davinci(clip, item, campos):
             except Exception:
                 _CAMPOS_MAS[k] = False
     return ok
-
-
-def mejor_tramo(item, buenos, tope=TRAMO_TOPE_S):
-    """(22-dic, mejora 2598) (desde, hasta) en segundos del trozo que se marcaría como entrada y salida del clip: el tramo
-    bueno (`buenos` = receta.cortes()[ruta]["buenos"]) que tiene lo mejor de la toma, o el más largo; de uno muy largo,
-    `tope` segundos alrededor de lo mejor. None si no hay ninguno (toma mala o foto)."""
-    tramos = [(float(a), float(b)) for a, b in buenos or () if b > a]
-    if not tramos or item.get("tipo") == "foto":
-        return None
-    det = (item.get("ia") or {}).get("detalle") or {}
-    der = item.get("der") if isinstance(item.get("der"), dict) else {}
-    for s in (det.get("mejor_s"), der.get("mejor_s")):
-        en = [x for x in tramos if isinstance(s, (int, float)) and x[0] <= s <= x[1]]
-        if en:
-            a, b = en[0]
-            if b - a > tope:
-                a = min(max(a, s - tope / 2.0), b - tope)
-                b = a + tope
-            return round(a, 2), round(b, 2)
-    a, b = max(tramos, key=lambda x: x[1] - x[0])
-    return round(a, 2), round(min(b, a + tope), 2)
 
 
 def _lista(xs):
@@ -1994,11 +1916,6 @@ def _quitar_al_lado(ruta):
 # en un video, que el comentario y el título se lean tal cual. Si no, un aviso en el registro (y en comprobaciones()).
 COMPROBAR_CADA = 20
 _COMPROBADO = {"escritos": 0, "vistos": 0, "fallos": []}
-
-
-def comprobaciones():
-    """{"escritos": n, "vistos": n, "fallos": [(ruta, motivo)]} desde que abrió el programa."""
-    return {"escritos": _COMPROBADO["escritos"], "vistos": _COMPROBADO["vistos"], "fallos": list(_COMPROBADO["fallos"])}
 
 
 def _avisar(msg):

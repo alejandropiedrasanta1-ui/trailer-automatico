@@ -215,12 +215,7 @@ def _guardar_medidas():
 # ---------------------------------------------------------------- (21-dic, mejoras 2487-2494) la ficha de cada canción
 # analisis/musica_ficha.py mide UNA vez cada canción (volumen entero, pico real, tono, partes, energía, finales) y lo
 # guarda en datos/analisis/musica_ficha.json. Aquí, lo que el armado necesita a mano. Nada de esto lanza.
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def ficha(ruta):

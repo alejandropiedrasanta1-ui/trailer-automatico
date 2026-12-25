@@ -30,12 +30,7 @@ FOTOS_POR_MOMENTO = 18        # las mejores fotos de cada momento que salen con 
 MINIS_TOPE = 400              # miniaturas que caben en la hoja (cada una ~12 KB dentro del HTML)
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _reloj(s):

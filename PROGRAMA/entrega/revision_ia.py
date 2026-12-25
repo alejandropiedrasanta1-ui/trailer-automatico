@@ -53,12 +53,7 @@ CONFIRMAR_S = 1.2        # (1.8.7) cada aviso se confirma con otro cuadro de la 
 AL_REVES_FUERZA, AL_REVES_VENTAJA = 6.0, 3.0   # (1.8.7) caras giradas claras antes de preguntarle a la IA de vista
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _codigo(mpi, s0, fps):

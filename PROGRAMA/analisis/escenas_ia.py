@@ -1442,12 +1442,7 @@ GROSERIAS = re.compile(r"\b(put[oa]s?|hijueput\w*|pendej\w*|mierd\w*|cabron(es|a
                        r"culer[oa]s?|maric(a|as|on|ones)|malparid\w*|cerotes?|pinches?)\b")
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _musica_en(it, a, b):

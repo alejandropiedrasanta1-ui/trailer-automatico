@@ -80,12 +80,7 @@ QUIEN = {"PASTOR": "lo dijo el pastor o sacerdote en la ceremonia", "VOTOS": "so
          "DECLARACION": "en la ceremonia", "BRINDIS": "es un brindis en la fiesta", "AMOR": "en el evento"}
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _leer():

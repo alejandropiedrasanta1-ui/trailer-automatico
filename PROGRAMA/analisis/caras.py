@@ -483,12 +483,7 @@ UNIR_MIN = 5                     # archivos del grupo partido: uno de 3 (caras d
 FOTO_EXT = (".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff", ".webp")
 
 
-def _activa(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_activa = rutas.mejora
 
 
 def _pagina(que, *a):

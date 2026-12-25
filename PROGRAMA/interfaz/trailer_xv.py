@@ -405,14 +405,7 @@ def _insignias(ev, linea):
     return cambio
 
 
-def _mejora(n):
-    """(15-dic) El interruptor de una de las 1000 mejoras (nucleo/mejoras.py: TRAILER_MEJORA_<n>=0 la apaga). Si no se
-    puede leer, la mejora va encendida."""
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 import threading as _threading

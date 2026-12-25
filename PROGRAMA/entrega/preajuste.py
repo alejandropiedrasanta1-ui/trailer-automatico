@@ -37,12 +37,7 @@ def _formato_bien(project):
 MAESTRO = "H.265 Master"      # (mejora 2107) el preajuste de DaVinci que la persona quiere SIEMPRE
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _poner_maestro(project, cuatro_k, log):

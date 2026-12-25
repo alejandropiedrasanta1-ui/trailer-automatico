@@ -146,12 +146,7 @@ SIN_NOMBRE = {"boda", "bodas", "xv", "mis", "nuestra", "nuestro", "anos", "quinc
               "cumpleanos", "evento", "feliz", "los", "las", "del", "con"}
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _aviso(log, texto):

@@ -160,6 +160,15 @@ def casa_instalada():
         return None
 
 
+def mejora(n):
+    """El interruptor de una mejora (mejoras.py; TRAILER_MEJORA_<n>=0 la apaga). Si no se puede leer, va encendida."""
+    try:
+        import mejoras
+        return mejoras.activa(n)
+    except Exception:
+        return True
+
+
 def ajustes_ventana():
     """Los ajustes de la ventana (tamaño, idioma, menos movimiento). Con casa, en su archivo (Datos/ventana.ini) y no en el
     registro de Windows; la primera vez trae los que hubiera."""

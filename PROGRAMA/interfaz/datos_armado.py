@@ -159,12 +159,7 @@ def _avisos(texto):
     return out
 
 
-def _con(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_con = rutas.mejora
 
 
 def _json(texto):

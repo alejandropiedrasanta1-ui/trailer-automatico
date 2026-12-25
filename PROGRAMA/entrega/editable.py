@@ -181,12 +181,7 @@ def ruta_proxy(original):
     return p
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _orden_proxies(videos):

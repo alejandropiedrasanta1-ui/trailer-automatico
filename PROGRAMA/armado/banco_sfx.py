@@ -93,12 +93,7 @@ def reiniciar(semilla=None):
 _RNG = random.Random()
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _carpetas():

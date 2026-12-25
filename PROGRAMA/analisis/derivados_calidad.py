@@ -29,7 +29,7 @@ Qué da cada número (claves de it["der"]):
     25  estab                            la cámara ya estabilizó la toma (por el modelo)
     26  cong, saltos                     imagen congelada y saltos de cuadros (tabla de cuadros del archivo)     [medir]
 
-Preguntas por tramo para el armado: belleza_tramo(it, a, b) · movimiento_tramo(it, a, b) · defectos_tramo(it, a, b).
+Pregunta por tramo para el armado: belleza_tramo(it, a, b).
 Nada de aquí lanza nunca: una mejora nueva no puede tumbar el análisis ni el armado.
 """
 import os
@@ -103,12 +103,7 @@ _candado = threading.Lock()
 _memo = {"mtime": None, "datos": {}, "huellas": {}}
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _es_video(it):
@@ -522,30 +517,6 @@ def _ritmo(v):
     return "lento" if v < VEL_LENTA else "medio" if v < VEL_RAPIDA else "rápido"
 
 
-def movimiento_tramo(it, a, b):
-    """(21-dic, mejoras 2421 y 2422) {"tipo", "dir", "vel" (% del ancho por s), "ritmo", "lenta" (True si el tramo
-    entero aguanta cámara lenta: ni barre rápido ni tiembla)} del tramo [a, b] s de la toma, con lo medido cada 0,5 s;
-    None si no hay medida o está apagado."""
-    try:
-        if not _mejora(2421):
-            return None
-        cl, vel, tem = _clases(it)
-        if not cl:
-            return None
-        i0 = _lim(int(max(0.0, float(a)) / PASO), 0, len(cl) - 1)
-        i1 = _lim(int(math.ceil(max(float(a), float(b)) / PASO)), i0 + 1, len(cl))
-        r = _resumen_mov(cl[i0:i1], vel[i0:i1], tem[i0:i1], ((it.get("ia") or {}).get("detalle") or {}).get("camara"))
-        if not r:
-            return None
-        out = {"tipo": r[0], "dir": r[1]}
-        if _mejora(2422):
-            out.update({"vel": r[2], "ritmo": _ritmo(r[2] if r[0] != "quieta" else 0.0),
-                        "lenta": bool(r[0] != "sacudida" and r[3] >= 0.9)})
-        return out
-    except Exception:
-        return None
-
-
 def _movimiento(it, der, medido):
     cl, vel, tem = _clases(it)
     if not cl:
@@ -821,37 +792,6 @@ def aplicar(items, log=None):
                 except Exception:
                     pass
     return cuenta
-
-
-def defectos_tramo(it, a, b):
-    """Lo que estropea el tramo [a, b] s según it["der"] (ya aplicado): lista de textos cortos, [] si nada."""
-    out = []
-    try:
-        der = it.get("der") or {}
-        a, b = float(a), float(b)
-
-        def toca(tramos):
-            return any(x[0] < b and x[1] > a for x in tramos or [])
-        if toca(der.get("foco_va")):
-            out.append("el enfoque va y viene")
-        if toca(der.get("cong")):
-            out.append("imagen congelada")
-        if any(a - 0.2 <= x[0] <= b for x in der.get("saltos") or []):
-            out.append("salto de cuadros")
-        if any(a - 1.0 <= t <= b + 1.0 for t in der.get("foco_t") or []):
-            out.append("la cara fuera de foco")
-        for clave, texto in (("quem_piel", "piel quemada"), ("quem_ropa", "ropa quemada")):
-            if any(a - 1.0 <= t <= b + 1.0 for t in (der.get(clave) or [])[1:]):
-                out.append(texto)
-        if der.get("esquina"):
-            out.append("algo tapa la esquina de %s" % der["esquina"])
-        if der.get("bandas"):
-            out.append("bandas de luz")
-        elif der.get("parpadeo"):
-            out.append("luces que parpadean")
-    except Exception:
-        pass
-    return out
 
 
 # ------------------------------------------------------------------------------------- metadatos legibles

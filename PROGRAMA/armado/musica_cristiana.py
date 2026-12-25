@@ -78,12 +78,7 @@ CAMBIO_SUBE_DB = 5.0             # …y por eso se sube, como mucho, esto sobre 
 SIEMPRE_SU_MUSICA = ("TRAILER PLANTILLA 5",)     # (mejora 2516) Horizontal 2: nunca otra música que la suya
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def aplica(info):

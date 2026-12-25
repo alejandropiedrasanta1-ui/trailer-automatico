@@ -245,12 +245,7 @@ ELLA_PARTE = 0.5                  # ...y en al menos esta parte del tramo, hay q
 CUERPO_ANCHO = 0.2                # parte del ancho de la toma que se cuenta como su cuerpo (hombros y brazos)
 
 
-def _activa(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_activa = rutas.mejora
 
 
 def ella_ahi(item, ini, dur):

@@ -95,13 +95,7 @@ def activa():
         return True
 
 
-def _mejora(n):
-    """El interruptor de cada número de la lista del 21-dic (2477-2485); sin mejoras.py (script suelto), encendido."""
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _limpio(nombre):
@@ -1038,36 +1032,6 @@ def estructuras(raices):
                     out[n] = d
     except Exception:
         pass
-    return out
-
-
-def que_hay():
-    """Para la ventana y las pruebas: [{"evento", "archivos", "con_ia", "guardado", "copias", "bytes"}]."""
-    base = os.path.join(rutas.DATOS, CARPETA)
-    out = []
-    try:
-        eventos = sorted(os.listdir(base))
-    except OSError:
-        return out
-    for ev in eventos:
-        carpeta = os.path.join(base, ev)
-        try:
-            estado = _leer_json(os.path.join(carpeta, "estado.json"))
-        except Exception:
-            continue
-        try:
-            copias = [f for f in os.listdir(os.path.join(carpeta, "copias")) if f.endswith(".json.gz")]
-        except OSError:
-            copias = []
-        b = 0
-        for raiz, _d, fs in os.walk(carpeta):
-            for f in fs:
-                try:
-                    b += os.path.getsize(os.path.join(raiz, f))
-                except OSError:
-                    pass
-        out.append({"evento": ev, "archivos": estado.get("archivos"), "con_ia": estado.get("con_ia"),
-                    "guardado": estado.get("guardado"), "copias": len(copias), "bytes": b})
     return out
 
 

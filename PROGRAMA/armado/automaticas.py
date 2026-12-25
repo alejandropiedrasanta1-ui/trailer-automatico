@@ -94,13 +94,7 @@ except Exception:
     _CON_PELICULA = True
 
 
-def _mejora(n):
-    """mejoras.activa(n); True si no se puede saber."""
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 if _CON_PELICULA:

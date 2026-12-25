@@ -364,12 +364,7 @@ def _relojes(g, inicio):
     return out
 
 
-def _activa(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_activa = rutas.mejora
 
 
 def poner_en_hora(items, grupos, confianza, inicio, clave, log=None):

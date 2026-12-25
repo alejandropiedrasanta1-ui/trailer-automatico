@@ -77,13 +77,7 @@ ABRE_S = 20.0                    # (mejora 2541) la primera aérea de otro video
 VERSION = 3                      # al subirlo se rehace la música (3: momentos al compás con zoom)
 
 
-def _mejora(n):
-    """mejoras.activa(n); True si no se puede saber."""
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def activo():

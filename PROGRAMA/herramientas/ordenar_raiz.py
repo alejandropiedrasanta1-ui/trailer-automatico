@@ -19,7 +19,7 @@ import shutil
 import sys
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-A_LA_VISTA = {"PROGRAMA", "3 INSTALADORES"}
+A_LA_VISTA = {"PROGRAMA", "3 INSTALADORES", "INSTALADORES"}      # (25-dic) apareció con el nombre corto: que no se vaya a SUELTOS
 OCULTOS = {"CLAUDE.md", "desktop.ini", "Icon\r"}          # además, todo lo que empieza con «.»
 DESTINO_REL = "PROGRAMA/datos/SUELTOS DE LA RAIZ"
 DESTINO = os.path.join(RAIZ, *DESTINO_REL.split("/"))

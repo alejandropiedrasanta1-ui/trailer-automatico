@@ -326,12 +326,7 @@ def tapar_huecos(timeline, log=print, hacer=True):
     return tapados, quedan
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _a_la_pagina(etq, cuadro, datos, luz, ok, log, carpetas):

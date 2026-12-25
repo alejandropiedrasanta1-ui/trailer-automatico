@@ -186,12 +186,7 @@ PROMPT_12B = (
     "JSON {\"es\": [...]} con exactamente %(n)d traducciones, en el mismo orden:\n")
 
 
-def _mejora(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora = rutas.mejora
 
 
 def _tipo():

@@ -52,12 +52,7 @@ def _num(x, d=0.0):
         return d
 
 
-def _activa(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_activa = rutas.mejora
 
 
 def _encuadre(it):

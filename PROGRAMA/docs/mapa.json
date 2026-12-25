@@ -3196,7 +3196,8 @@
    "equipo._rosetta",
    "equipo._sysctl",
    "registro.informe_mac",
-   "api_local._claude_cli"
+   "api_local._claude_cli",
+   "i18n.instalar"
   ],
   "notas": [
    "construir_mac.sh: venv -> ffmpeg estatico (martin-riedl) -> PyInstaller BUNDLE -> autoprueba -> «Instalar Trailer automatico.app» (swiftc + la app dentro de Resources) -> dmgbuild -D modo=instalador.",
@@ -3217,7 +3218,8 @@
    "**HTTPS:** actualizaciones e IA bajan con `rutas.contexto_ssl` (certifi o /etc/ssl/cert.pem: el Python compilado de Mac no trae certificados; la licencia ya lo hacía con `licencia._ssl`).",
    "**Registro en Mac:** el equipo con chip (P+E), RAM libre real, GPU Metal, DaVinci (Info.plist, Studio o no), Rosetta y el scripting (`equipo.py`); las caídas con el informe de macOS (`registro.informe_mac`).",
    "**Solo Windows** (en Mac no sale o no hace nada): «Cerrar lo pesado» (`liberar.py`; oculto en Mac), USB, flujo NTFS del análisis, vigía de DaVinci colgado, IA en la tarjeta (DirectML, CUDA) → lo que falta en `mapa id=pendientes`.",
-   "**La Mac lee ojos y sonrisa con las mismas redes que Windows** (25-dic, `analisis/malla_cara.py` en ONNX Runtime): MediaPipe ya no se instala en `construir_mac.sh` ni va en `requisitos_mac.txt`, y con él se fue la librería que pedía macOS 15."
+   "**La Mac lee ojos y sonrisa con las mismas redes que Windows** (25-dic, `analisis/malla_cara.py` en ONNX Runtime): MediaPipe ya no se instala en `construir_mac.sh` ni va en `requisitos_mac.txt`, y con él se fue la librería que pedía macOS 15.",
+   "**En inglés no se queda parado al abrir** (25-dic): Qt pide traducir desde el hilo que lee los QML («No such file or directory», al no haber caché; solo pasa en Mac) y un traductor en Python ahí espera el candado que tiene la ventana. `i18n.instalar` pone delante uno NATIVO (`i18n._qm`: el diccionario entero en formato .qm, en memoria) y el de Python queda solo para lo que lleva números (`_PATRONES`). Un texto nuevo va en `EN`, como siempre. Se prueba con `probar_traductor.py` (`--antes` = con el de antes)."
   ]
  },
  {
@@ -4379,7 +4381,6 @@
    "boveda.CACHES",
    "boveda._es_de",
    "boveda.nombre_evento",
-   "boveda.que_hay",
    "analizar_material._a_la_boveda",
    "analizar_material._carpeta_de",
    "metadatos._carpetas",
@@ -5148,7 +5149,8 @@
    "**CONDICIÓN para publicar la 1.9.148: nada de estadísticas a Google** (25-dic). La página de privacidad ya promete que «desde la versión 1.9.148 esas estadísticas ya no se mandan» (MediaPipe las manda a play.googleapis.com/log desde la 1.9.31). MediaPipe se sustituye por sus redes en ONNX Runtime o, si no llega, sale con esa dirección anulada; nunca con el envío activo, y se comprueba en el programa COMPILADO de Windows y de Mac antes de publicar. Y si `pagos/licencia.php` llega a guardar la prueba gratis (`accion=prueba`), avisar antes a la sesión WEB: el texto dice que esa consulta no se guarda. VERDE en Windows con el compilado de 33fe032 (`herramientas/vigilar_red.py`: 8,3 min, 450 fotos, solo github.com; la 1.9.147, rojo a los 102 s). Falta en Mac.",
    "**Sombra suave alrededor de los títulos, solo sobre algo claro** (25-dic, para la 1.9.149): escrita y apagada en `armado/sombra_titulo.py` (FUERZA 0, sin enganchar: arriba dice cómo): mide la luz detrás de las letras cada medio segundo. Falta verla en DaVinci. La primera no se veía, ni el velo de siempre, por lo que ya se sabía desde la 1.9.0: lo armado por guion en una composición no llega al render hasta exportarla y volverla a importar (`estabilizar._hacer_suyo`); la sombra ya lo hace, el velo (`velos_plantilla`, apagado) no.",
    "**Licencias y privacidad: lo que queda tras la 1.9.148** (25-dic). 1) El OpenCV de Mac carga dentro del programa un FFmpeg GPL (x264, x265, Rubber Band, vid.stab): al cambiarlo, pasar a `True` el último valor de `licencias.GPL_DENTRO` y corregir su párrafo en `LIBRERIAS`. 2) El motor de la voz que se baja hoy (`config/ia.json`) lleva PyAV, que trae x264 y x265; el del paquete nuevo ya no (`preparar_ia.sin_pyav`): al encender `paquete_ia.PUBLICADAS`, quitarlo de `licencias.IAS[\"motor_voz\"]`. 3) Los términos de la web prohíben copiar, descompilar o modificar TODO el programa, también las piezas de otros, y eso choca con la GPL de ffmpeg y la LGPL de Qt: falta la frase que las deja fuera (lo decide la persona). 4) `onnxruntime.disable_telemetry_events()` no se llama: en Windows, esa librería deja datos de uso en el registro de eventos del sistema (no se conecta ella). 5) Al actualizar, `Instalador.DevolverRecursos` devuelve todo lo que la versión nueva no trae: en los clientes quedan sueltos `face_landmarker.task`, `rvm_mobilenetv3_fp32.onnx` y los `LEMONMILK-*.otf`, que ya nadie usa. 6) Si una letra del programa se instala con DaVinci abierto, DaVinci no la ve y el render falla: `renderizar` solo lo reinicia si `instalar_fuentes` puso alguna en ese momento. 7) `config/ia.json` dice que WavLM es MIT; en su sitio es CC-BY-SA-3.0.",
-   "**LO QUE SIGUE, EN ORDEN** (25-dic, 15:00; al cerrar algo, quitarlo). 1.9.148, congelada en 33fe032 y SIN publicar: el instalador con un proceso atascado (`Instalador.cs`, luego `construir.ps1 -SoloInstalador`) · mirar el armado real `datos/pruebas/isla_real148` · Mac parada al abrir con la prueba gratis empezada (sin causa; mirar también la publicada) · vigía verde en Mac · permiso de la persona. 1.9.149: 1) tarjetas NVIDIA anteriores a la serie 16/20: PyTorch cu132 no trae sus núcleos (función aparte, no `vram_gb`) · 2) todas las IAs en el instalador (`paquete_ia.PUBLICADAS`) · 3) sin DaVinci, DaVinci gratis y Premiere (`editores.LISTO`; antes, `probar_motor_propio.py --mini` en AMD, Intel, procesador y Mac) · 4) mudanza: semillas 4100120 (la licencia) y 4100382 · 5) pantallas nuevas de Isla · 6) sombra del título, 2960, 2961, 3057 · 7) OpenCV de Mac sin FFmpeg GPL y plan vertical más rápido · 8) librerías. Parches y notas: `datos/pruebas/parches para la 1.9.149/`."
+   "**LO QUE SIGUE, EN ORDEN** (25-dic, 15:00; al cerrar algo, quitarlo). 1.9.148, congelada en 33fe032 y SIN publicar: el instalador con un proceso atascado (`Instalador.cs`, luego `construir.ps1 -SoloInstalador`) · mirar el armado real `datos/pruebas/isla_real148` · Mac parada al abrir con la prueba gratis empezada (sin causa; mirar también la publicada) · vigía verde en Mac · permiso de la persona. 1.9.149: 1) tarjetas NVIDIA anteriores a la serie 16/20: PyTorch cu132 no trae sus núcleos (función aparte, no `vram_gb`) · 2) todas las IAs en el instalador (`paquete_ia.PUBLICADAS`) · 3) sin DaVinci, DaVinci gratis y Premiere (`editores.LISTO`; antes, `probar_motor_propio.py --mini` en AMD, Intel, procesador y Mac) · 4) mudanza: semillas 4100120 (la licencia) y 4100382 · 5) pantallas nuevas de Isla · 6) sombra del título, 2960, 2961, 3057 · 7) OpenCV de Mac sin FFmpeg GPL y plan vertical más rápido · 8) librerías. Parches y notas: `datos/pruebas/parches para la 1.9.149/`.",
+   "**Mejoras que figuran y no hacen nada** (25-dic, al limpiar): 2452 (el texto de cada discurso: `derivados_voz.texto_del_evento`), 2481 (limpiar eventos viejos, con botón: `boveda.archivar_viejos`) y 2485 (reanalizar solo lo nuevo de una IA: `boveda.que_falta`): su función está hecha y nadie la llama. 2435 (la misma persona con otra ropa) y 2498 (SFX según lo que se ve) no tienen código. Enchufarlas o quitarlas de la lista."
   ]
  }
 ]

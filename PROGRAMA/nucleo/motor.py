@@ -4909,12 +4909,7 @@ def tramos_analisis(partes, lista=None):
             for k, j, sin in (("ia", "ia_mira", 15.0), ("oido", "ia_voces", 5.0), ("juez", "ia_juez", 30.0))}
 
 
-def _mejora_de(n):
-    try:
-        import mejoras
-        return mejoras.activa(n)
-    except Exception:
-        return True
+_mejora_de = rutas.mejora
 
 
 def texto_tiempo(segundos):
