@@ -2558,6 +2558,19 @@ registrar(2953, "El brindis que sí cabía", True,
 registrar(2954, "El final al ritmo no va y viene", True,
           "(25-dic, VISTO en esa película: ramo, pastel, ramo, pastel) el final de la fiesta no toma trozos de los bailes que van "
           "enteros y, si hay con qué, una toma vuelve tras cuatro planos de otras, también en los repasos. Apagada, como antes")
+registrar(2955, "El vals sale aunque solo tenga fotos", True,
+          "(25-dic, VISTO en el de 30 min de la boda 62: se planeaba y el final de la fiesta lo quitaba) un momento importante que "
+          "solo tiene fotos va entero y junto, antes del final al ritmo, primero los novios y sin fotos movidas ni repetidas. "
+          "Apagada, como antes")
+registrar(2956, "La IA del vertical cuenta preguntas, no segundos (en prueba)", False,
+          "(25-dic) dos respuestas lentas apagaban la IA y en un equipo lento el recorte salía sin ella. Encendida, hasta 240 "
+          "preguntas por video, sin alargar el armado más de un 15 %. Apagada, como antes")
+registrar(2957, "Lo que la IA no contestó, otra vez (en prueba)", False,
+          "(25-dic) lo que caía en una pausa de la IA se quedaba sin mirar. Encendida, se pregunta otra vez cuando vuelve, dentro "
+          "del mismo 15 %. Apagada, como antes")
+registrar(2958, "En la fiesta larga, video antes que fotos", True,
+          "(25-dic, MEDIDO en la boda 62: 250 s de video grabado cambiados por fotos) un plano con gente que se parece a otros no "
+          "se cambia por una foto si el capítulo ya lleva un 10 %; un paso del día sin video entra con su foto. Apagada, como antes")
 registrar(2805, "El recorte vertical es el que se revisó", True,
           "(23-dic, VISTO en esa boda: un plano revisado con los novios en el centro salió corrido hacia una invitada) el recorte "
           "que se pone en la línea es el mismo que revisó la IA, sin medirlo otra vez. Apagada, como antes")

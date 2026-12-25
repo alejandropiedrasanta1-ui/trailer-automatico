@@ -296,7 +296,9 @@ def medidas(zonas, fps=24.0, es_malo=None):
     for i, (h1, r1, t1) in enumerate(huellas_p):
         if h1 is None or t1 == "foto":
             continue
-        for h2, r2, t2 in huellas_p[i + 1:i + 1 + VISTO_IGUAL_CERCA]:
+        for k, (h2, r2, t2) in enumerate(huellas_p[i + 1:i + 1 + VISTO_IGUAL_CERCA], i + 1):
+            if k == i + 1 and r1 == r2 and corridos[k] and _activa(2589):
+                continue                         # (25-dic) el que sigue de corrido no es otra imagen: no se ve el corte
             if h2 is not None and t2 != "foto" and bin(int(h1) ^ int(h2)).count("1") <= VISTO_IGUAL_BITS:
                 iguales_cerca += 1
                 nombres_ig.add(nombre_corto(r2))
@@ -388,7 +390,6 @@ def texto_nota(nombre, zonas, fps=24.0, momentos_hay=None, estilo_medio=None, es
 def _momentos_hay():
     try:
         import analizar_material as am
-        import rutas
         with open(am._cache_ruta(), encoding="utf-8") as f:
             items = json.load(f).get("items") or []
         cuenta = {}
@@ -402,7 +403,7 @@ def _momentos_hay():
 
 def _estilo_medio(seg):
     try:
-        import rutas  # noqa: F401
+        __import__("rutas")                      # pone el código en sys.path
         import estilo
         e = estilo.para(seg) or {}
         return e.get("medio")

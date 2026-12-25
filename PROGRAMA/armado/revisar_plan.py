@@ -12,7 +12,7 @@ Aquí se mira el plan YA terminado, sin IA ni cuadros nuevos (lo medido y la mem
   iguales   dos planos casi iguales a menos de IGUALES_S         hora      un plano de otra hora en medio de una escena
   momento   preparativos en la fiesta, fiesta en la ceremonia    come      una escena que se lleva el tráiler
   malo      el juez lo dio por malo (o nadie lo ha mirado)       espaldas  de espaldas más de la mitad del plano
-  largo     un plano demasiado largo para su formato
+  largo     un plano demasiado largo para su formato             vuelve    en el final al ritmo, la que acaba de salir
 Cada fallo pesa (PESO) y para cada uno se prueba UN arreglo con lo que hay: otro trozo bueno, de esa toma o de otra de su
 momento; partirlo en dos; o que la toma siga de corrido. Un arreglo entra solo si el plan ENTERO pesa menos que antes (nunca
 cambia un fallo por otro). Lo que va en vivo, la intro, el héroe y el cierre no se tocan: solo se dicen. Lo que queda se
@@ -29,16 +29,20 @@ import re
 import time
 
 PESO = {"pegada": 10.0, "repite": 8.0, "tapa": 6.0, "momento": 8.0, "malo": 8.0, "sin_mirar": 2.0, "espaldas": 4.0,
-        "flojo": 1.5, "hora": 9.0, "iguales": 3.0, "usos": 2.0, "largo": 3.0, "come": 0.5}
+        "flojo": 1.5, "hora": 9.0, "iguales": 3.0, "usos": 2.0, "largo": 3.0, "come": 0.5, "vuelve": 2.0}
 GANA = 1.4                       # un arreglo entra si el plan entero baja al menos esto (que no se cambie por cambiar)
 USOS = 2                         # la misma toma, en estos sitios como mucho (la regla de la persona)
 TOMA_LARGA_S = 180.0             # en un video largo, una misa de 20 min en una sola toma sale más veces: una más por cada tanto
 USOS_LARGO = 4                   # sin material (30 min de una boda de 78) se busca hasta aquí: lo pesa cada sitio de más
+USOS_RESUMEN = 1                 # (25-dic, mejora 2951) en el resumen del principio de un video largo, cada toma una vez: son asomos
+USOS_CON_RESUMEN = 4             # ...y mejor una que, con él, no salga más que esto en el video entero (pocas_veces.TOPE + 1)
+VUELVE_TRAS = 4                  # (25-dic, mejora 2954) en el final al ritmo, una toma vuelve tras estos planos de otras (FIESTA_VUELVE_TRAS)
 USOS_REPITE = 3                  # (2856) …y para no enseñar el MISMO trozo otra vez, hasta estos más: pesa menos que repetirlo
 MIRA_S = 1.6                     # la IA mira la toma cada 3 s: su cuadro vale por lo que tiene a los lados
 HORA_LEJOS_S = 60 * 60.0         # en un video largo, un recambio no se trae de más lejos que esto en el día
 MISA_LEJOS_S = 12 * 60.0         # ... y la ceremonia tiene su orden: los votos no van antes que la entrada
 SIGUE_S = 32.0                   # hasta esto dura una toma que sigue de corrido en lugar de lo que no iba
+SIGUE_RESUMEN_S = 4.5            # (2951) ...y en el resumen, esto (pocas_veces.RESUMEN_S)
 SEGUIDA_S = 0.35                 # un plano que sigue donde acabó el otro es UN plano
 VUELVE_S = 2.0                   # toma - otra - toma: la toma sigue por debajo (hasta esto de más)
 IGUALES_S = 20.0                 # dos planos casi iguales a menos de esto se notan
@@ -59,7 +63,11 @@ COME_MIN = 4                     # ...y con al menos estos planos
 LARGO_S = {"corto": 7.0, "plantilla": 9.0, "largo": 27.0}     # un plano normal (lo en vivo va entero)
 CANDS = 7                        # recambios que se prueban de verdad por fallo (los de más nota)
 VECES = 3                        # pasadas (un arreglo puede dejar sitio a otro)
-TOPE_S = 4.0                     # y nunca más de esto en total
+# (25-dic, mejora 2952; VISTO en seco en la película de la boda 62: con la PC cargada los 4 s de reloj que había aquí cortaban la
+# revisión a medias —8 planos cambiados en vez de 17— y el mismo evento salía con otro plan cada vez) lo que se mira se cuenta en
+# trozos de toma valorados, igual en cualquier equipo; el reloj queda solo por si algo se atasca
+TOPE_MIRADOS = 150000            # MEDIDO en los cuatro largos de esa boda: de 5.500 a 36.000 (1-3 s)
+TOPE_S = 60.0
 MITAD_S = {"corto": 1.0, "plantilla": 1.0, "largo": 2.4}      # al partir, cada parte al menos esto
 PARTES = 4
 DE_AHI = (0.86, 0.80)            # (clip, dino) una toma sin hora de fiar que se ve así de parecida a lo de al lado es de esa escena
@@ -128,7 +136,7 @@ class Revision(object):
         self.fr.estricto = bool(estricto)
         self._datos, self._pares, self._hue, self._notas, self._libres = {}, {}, {}, {}, {}
         self._textos, self.fin = None, 0.0
-        self.t0 = time.time()
+        self.t0, self.mirados = time.time(), 0           # mirados: trozos de toma que se han valorado (TOPE_MIRADOS)
         try:                                             # el índice del juez, con todas las tomas: se hace UNA vez
             for v in plan.vids:
                 self.fr._de_memoria(v)
@@ -280,11 +288,24 @@ class Revision(object):
                     out.append(("pegada", PESO["pegada"], k, antes))
                 sitios[(p.ruta, largo and p.zona == "APERTURA")].append(k)
                 antes = k
+                # (25-dic, mejora 2954; VISTO en seco en la película de la boda 62: el final al ritmo se armaba sin ida y vuelta y
+                # esta misma revisión lo dejaba 074-089-074 y 076-072-076: «toma - otra - toma» le parecía una sola que sigue) ahí
+                # son cortes de baile, no una toma larga con algo encima
+                if p.baile and largo and _activa(2954):
+                    j = next((j for j in range(k - 1, max(-1, k - 1 - VUELVE_TRAS), -1) if ps[j].ruta == p.ruta
+                              and (ps[j].baile or j == k - 1)), None)
+                    # (y el primero, con otra toma que el de antes aunque siga de corrido: ahí entra la canción y se tiene que ver el corte)
+                    if j is not None and not (j == k - 1 and ps[j].baile and abs(ps[j].a + ps[j].l - p.a) <= SEGUIDA_S):
+                        out.append(("vuelve", PESO["vuelve"], k, j))
             else:
                 antes = None
-        for (_r, _ap), ks in sitios.items():
+        for (_r, ap), ks in sitios.items():
             if len(ks) < 2:
                 continue
+            # (25-dic, mejora 2951; VISTO en seco en la película de la boda 62: a cinco planos flojos del resumen los cambió por la
+            # 089, la 076, la 072 y la 022, que ya salían en él: con USOS, y con «toma - otra - toma» contando como un sitio, tres
+            # veces la 089 no pesaban nada) en el resumen cuenta cada vez que sale
+            una = ap and _activa(2951)
             for i, k in enumerate(ks):                   # el mismo trozo otra vez
                 p = ps[k]
                 for j in ks[:i]:
@@ -296,9 +317,10 @@ class Revision(object):
             n, fin, t_fin = 0, None, 0.0
             for k in ks:                                 # los sitios (una toma que sigue tras un inserto es uno solo)
                 p = ps[k]
-                if fin is None or not -SEGUIDA_S <= p.a - fin <= (p.t - t_fin) + VUELVE_S:
+                sigue = fin is not None and -SEGUIDA_S <= p.a - fin <= (p.t - t_fin) + VUELVE_S
+                if not sigue or (una and p.t - t_fin > 0.1):     # en el resumen, solo lo pegado y de corrido es el mismo asomo
                     n += 1
-                    if n > USOS + (int(float(p.it.get("dur") or 0.0) / TOMA_LARGA_S) if largo else 0):
+                    if n > (USOS_RESUMEN if una else USOS + (int(float(p.it.get("dur") or 0.0) / TOMA_LARGA_S) if largo else 0)):
                         out.append(("usos", PESO["usos"], k, n))
                 fin, t_fin = p.a + p.l, p.t + p.d
         return out
@@ -489,6 +511,14 @@ class Revision(object):
         suya = hs[len(hs) // 2] if hs else p.hora
         mom = p.mom or p.zona
         cerca = {ps[j].ruta for j in range(max(0, k - 2), min(len(ps), k + 3)) if j != k} | set(evitar)
+        # (mejora 2951) en el resumen, primero lo que ahí no sale ni sale ya demasiado en los capítulos (con las siete mejores de la
+        # noche delante, no se llegaba a probar); y (2954) en el final al ritmo, lo que no acaba de salir ni sale enseguida
+        ya = set()
+        if self.formato == "largo" and p.baile and _activa(2954):
+            ya = {ps[j].ruta for j in range(max(0, k - VUELVE_TRAS), min(len(ps), k + VUELVE_TRAS + 1)) if j != k}
+        if self.formato == "largo" and p.zona == "APERTURA" and _activa(2951):
+            en = collections.Counter(q.ruta for q in ps if q.zona != "APERTURA" and q.tipo in ("video", "dron"))
+            ya = {r for r, n in en.items() if n >= USOS_CON_RESUMEN} | {q.ruta for j, q in enumerate(ps) if j != k and q.zona == "APERTURA"}
         veces, puestos = collections.Counter(), collections.defaultdict(list)
         for j, q in enumerate(ps):
             if q.tipo in ("video", "dron"):
@@ -510,6 +540,7 @@ class Revision(object):
                 if b - a < l:
                     continue
                 pasos = max(1, min(40, int(b - a - l) + 1))
+                self.mirados += pasos
                 for i in range(pasos):
                     x = a + (b - a - l) * (i / float(max(1, pasos - 1)) if pasos > 1 else 0.5)
                     if p.tipo == "video":
@@ -539,12 +570,12 @@ class Revision(object):
                         1.5 * HORA_LEJOS_S if self.formato != "largo" else MISA_LEJOS_S if p.zona == "IGLESIA" else HORA_LEJOS_S):
                     continue                             # cada momento a su hora: tampoco en un tráiler
                 out.append((nota - 1.2 * min(3.0, lejos), v, x))
-        out.sort(key=lambda c: -c[0])
+        out.sort(key=lambda c: (c[1]["ruta"] in ya, -c[0]))
         return out[:CANDS]
 
 
 # ------------------------------------------------------------------------------------------------- arreglar
-FUERA = ("flojo",)               # lo que no se dice (pasa, pero hay cosas mejores)
+FUERA = ("flojo", "vuelve")      # lo que no se dice (pasa, pero hay cosas mejores)
 
 
 def peso(fs):
@@ -565,15 +596,16 @@ def _arreglar(rev, ps, hacer, vale, partir, log=None):
         cola = []
         for f in orden:                                  # de una pareja (pegada, iguales, hora…) se prueba también el otro
             ks = [f[2]]
-            if f[0] in ("pegada", "repite", "iguales"):
+            if f[0] in ("pegada", "repite", "iguales", "vuelve"):
                 ks.append(f[3])
-            elif f[0] == "usos":
-                ks += [j for j, q in enumerate(ps) if q.ruta == ps[f[2]].ruta]
+            elif f[0] == "usos":                         # (2951) lo que pasa en el resumen se arregla en el resumen, y al revés
+                ks += [j for j, q in enumerate(ps) if q.ruta == ps[f[2]].ruta and (rev.formato != "largo" or not _activa(2951)
+                       or (q.zona == "APERTURA") == (ps[f[2]].zona == "APERTURA"))]
             elif f[0] == "come":
                 ks = f[3][1]
             cola += [(f[0], ps[k]) for k in ks]
         for clase, p in cola:
-            if time.time() - rev.t0 > TOPE_S:
+            if rev.mirados > TOPE_MIRADOS or time.time() - rev.t0 > (TOPE_S if _activa(2952) else 4.0):
                 return fs, hechos
             if id(p) in vistos or p not in ps or p.fijo or p.vivo or p.tipo not in ("video", "dron"):
                 continue
@@ -608,7 +640,8 @@ def _pruebas(rev, ps, k, hacer, vale, partir, repite=False):
     for j in (k - 1, k + 1):
         q = ps[j] if 0 <= j < len(ps) else None
         if q is None or q.tipo not in ("video", "dron") or q.zona != p.zona or q.vivo \
-                or (q.ruta != p.ruta and (rev.formato != "largo" or q.d + p.d > SIGUE_S)):
+                or (q.ruta != p.ruta and (rev.formato != "largo" or q.d + p.d > (
+                    SIGUE_RESUMEN_S if p.zona == "APERTURA" and _activa(2951) else SIGUE_S))):
             continue
         l = p.d * q.l / max(1e-6, q.d)
         x = q.a + q.l if j < k else q.a - l
@@ -676,6 +709,8 @@ def decir(ps, fs):
         if clase in FUERA:
             continue
         p = ps[k]
+        if clase == "usos" and p.zona == "APERTURA" and det <= USOS:
+            continue                                     # (2951) dos asomos de lo mismo en el resumen se arreglan si se puede; no se dicen
         if clase in ("usos", "sin_mirar"):
             grupos.setdefault((clase, p.ruta if clase == "usos" else ""), []).append((k, det))
         elif clase in ("pegada", "repite"):
@@ -773,7 +808,8 @@ def en_la_linea(etq, avisos=None):
 CLASE_ES = {"pegada": "la misma toma seguida", "repite": "un trozo repetido", "tapa": "una toma tapada con ella misma",
             "usos": "una toma muy usada", "iguales": "planos casi iguales", "hora": "de otra hora",
             "momento": "de otro momento del día", "come": "una escena que se comía el video", "malo": "se veía mal",
-            "sin_mirar": "sin mirar", "espaldas": "de espaldas", "largo": "demasiado largo", "flojo": "flojo"}
+            "sin_mirar": "sin mirar", "espaldas": "de espaldas", "largo": "demasiado largo", "flojo": "flojo",
+            "vuelve": "una toma que iba y venía"}
 
 
 def _cuenta(nombre, antes, fs, hechos, avisos, seg, log):

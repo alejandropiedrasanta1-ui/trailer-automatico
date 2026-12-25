@@ -193,6 +193,11 @@ class IACaida(OSError):
     pass
 
 
+def en_pausa():
+    """(25-dic, mejora 2957) Los segundos que le quedan a la pausa de la IA (CORTE_S); 0 si ya se le puede preguntar."""
+    return max(0.0, _corte["hasta"] - time.time())
+
+
 # (2-dic, la persona: «si se traba y no responde en 10 o 20 segundos reinicia») VIGILANTE de la IA local: con el modelo
 # ya caliente (contestó hace menos de CALIENTE_S) un cuadro tarda ~1-4 s; si una pregunta pasa IA_TRABADA_S sin
 # respuesta, el servidor está trabado: se apaga (Gemma propio u Ollama propio; nunca el Ollama del usuario), se anota

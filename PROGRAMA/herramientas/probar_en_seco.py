@@ -156,7 +156,7 @@ def _con_copia(base, elegida=False):
               "Pruebas en seco: el código no tiene evento analizado; se prueba con una COPIA del del programa "
               "instalado (%s)." % base, flush=True)
         e = dict(os.environ, TRAILER_DATOS=zona, TRAILER_NO_ESCRIBIR_MATERIAL="1", TRAILER_LIBERAR="0",
-                 PYTHONIOENCODING="utf-8")
+                 TRAILER_SECO_COPIA="1", PYTHONIOENCODING="utf-8")
         return subprocess.run([sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env=e).returncode
     except Exception as ex:
         print("Pruebas en seco: AVISO: no se pudo copiar el evento de %s (%s): se compila SIN probar las "
@@ -166,8 +166,56 @@ def _con_copia(base, elegida=False):
         shutil.rmtree(zona, ignore_errors=True)
 
 
+class _DeSerie:
+    """(25-dic; VISTO en la boda 62: la película daba 105 planos detrás de los otros seis videos y 106 sola) Cada plan deja algo en
+    los datos —la memoria del juez, la música medida, el material puesto al día— y el siguiente salía con ello: la nota de un
+    video dependía de lo que se hubiera probado antes. Guarda cómo estaban y los deja así antes de cada video. Solo en la COPIA
+    (_con_copia); si se prueba sobre los datos de verdad, no toca nada."""
+
+    def __init__(self):
+        import rutas
+        import tempfile
+        self.de, self.a, self.eran = rutas.ANALISIS, None, {}
+        if os.environ.get("TRAILER_SECO_COPIA") == "1" and os.path.isdir(self.de):
+            self.a = tempfile.mkdtemp(prefix="seco_serie_")
+            for f in self._sueltos():
+                _copiar(os.path.join(self.de, f), os.path.join(self.a, f))
+                self.eran[f] = self._marca(f)
+
+    def _sueltos(self):
+        return [f for f in os.listdir(self.de) if os.path.isfile(os.path.join(self.de, f))]
+
+    def _marca(self, f):
+        x = os.stat(os.path.join(self.de, f))
+        return x.st_mtime_ns, x.st_size
+
+    def como_estaban(self):
+        if self.a is None:
+            return
+        for f in self._sueltos():
+            if f not in self.eran:
+                os.remove(os.path.join(self.de, f))
+        for f, m in self.eran.items():
+            if not os.path.isfile(os.path.join(self.de, f)) or self._marca(f) != m:
+                _copiar(os.path.join(self.a, f), os.path.join(self.de, f))
+                self.eran[f] = self._marca(f)
+
+    def fuera(self):
+        import shutil
+        if self.a is not None:
+            shutil.rmtree(self.a, ignore_errors=True)
+
+
 # ------------------------------------------------------------------------------------------ los videos del programa
 def largas(tipo):
+    de_serie = _DeSerie()
+    try:
+        return _largas(tipo, de_serie)
+    finally:
+        de_serie.fuera()
+
+
+def _largas(tipo, de_serie):
     errores, avisos, lineas = [], [], []
     try:                                         # (15-dic, mejora 2001) y la película (Horizontal 5)
         import mejoras
@@ -176,6 +224,7 @@ def largas(tipo):
         extra = ()
     for medida, vertical in LARGAS + extra:
         nombre = medida + (" vertical" if vertical else "")
+        de_serie.como_estaban()
         t0 = time.time()
         args = [os.path.join(PROG, "armado", "nota_plan.py"), "nota", medida, "--tipo", tipo, "--tope", "seguidas=0"]
         cod, salida = _correr(args + (["--vertical"] if vertical else []))

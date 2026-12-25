@@ -94,6 +94,11 @@ REC_IGUAL = 0.05              # (2600) dos recortes de una toma con el centro as
 REC_MANDA_S = 0.5             # (2600) a esta distancia de un recorte ya mirado, lo que se supo de la toma entera no cuenta
 _CAMS = {}                    # (2600) {(toma, desde, largo): centro de su franja 9:16} de lo medido en este proceso
 REVIVE_S = 95.0               # (2601) lo más que espera el juez a que acabe la pausa de la IA (vision_ia.CORTE_S)
+# (25-dic, mejora 2957) la pausa dura 90 s de reloj y lo que se pedía en ellos se daba por no contestado: en un equipo rápido eran
+# cientos de cuadros, en uno lento diez, y la segunda vez en el mismo video ya no se volvía a preguntar. Ahora TODO lo que cayó en
+# una pausa se pregunta otra vez cuando acaba, y se espera de nuevo mientras entre una y otra haya contestado algo: si no contesta
+# nada, no va a volver. Lo que se espere de más, si cabe en el 15 % de lo que suele durar un armado (vertical.puede_alargar)
+REVIVE_VECES = 4
 FLOJO_NOTA = 6                # (2603) un plano en el que ningún cuadro pasa de esta nota es flojo: pasa, pero no gusta
 FLOJO_GANA = 1.0              # (2603) lo que tiene que subir la nota media para que valga la pena cambiarlo
 FLOJO_SIN_ELLA = 7.0          # (2603) en el 9:16, una franja que enseña a otra gente con menos de esta media es floja
@@ -136,7 +141,8 @@ def _a_la_pagina(a=None, t=None, d=None, i=0, de=0):
                                              "q": str(d.get("que_se_ve") or "")[:90], "i": i, "de": de}, d.get("_jpg"))
         if _DICHO["cola"] is None or (d is not None and time.time() - _DICHO["t"] < DICE_CADA_S):
             return
-        (_malo, x, jpg), _DICHO["cola"], _DICHO["t"] = _DICHO["cola"], None, time.time()
+        x, jpg = _DICHO["cola"][1:]
+        _DICHO["cola"], _DICHO["t"] = None, time.time()
         if _DICHO["otros"]:
             x["o"], _DICHO["otros"] = _DICHO["otros"][:24], _DICHO["otros"][24:]
         if jpg:
@@ -1199,6 +1205,7 @@ class _Fresco:
         self.ps, self.midio = None, False            # (2600) quién es la festejada, y si se midió algún recorte
         self.pies = None                             # (2608) {toma: [(desde, largo, centro)]} de las tomas de pie
         self.tuvo_grande, self.revivida, self.perdidos = False, False, 0     # (2601)
+        self.revividas, self.al_revivir, self.contestado = 0, 0, 0       # (2957) cuántas veces, y lo que llevaba contestado
         self.estan, self.pedidos = {}, 0             # (2601) {ruta: ¿está el video en su sitio?}; lo preguntado a la IA
         self.sin_mov = set()                         # (2601) los trozos que no dieron medida de movimiento
         self.notas = {}                              # (2777) {ruta: [(segundo, nota, qué se ve)]} de la IA al analizar
@@ -1437,7 +1444,12 @@ class _Fresco:
             return None
         import time
         t0 = time.time()
+        import vision_ia
         d = self._mirar(it["ruta"], t, it.get("_recorte"))
+        for _vez in range(vision_ia.CORTE_FALLOS):       # (2957) la IA no contestó: ese cuadro otra vez, y si está en pausa, cuando acabe
+            if d is None or d or not _activa(2957) or (vision_ia.en_pausa() > 0 and not self._revive(1)):
+                break
+            d = self._mirar(it["ruta"], t, it.get("_recorte"))
         self.t_juez += time.time() - t0
         return self._anota(k, d, it.get("_recorte"))
 
@@ -1469,7 +1481,7 @@ class _Fresco:
         if (it or {}).get("_recorte") or it.get("tipo") != "video" or not _activa(2777):
             return None
         try:
-            ruta, suyas = it["ruta"], self._al_analizar(it)
+            suyas = self._al_analizar(it)
             cerca = [m for m in suyas if abs(m[0] - t) <= YA_VISTO_S]
             cerca += [(x, 0 if m == "cortada o de espaldas" else n, "") for x, n, m in self._de_memoria(it)
                       if abs(x - t) <= YA_VISTO_S]
@@ -1625,6 +1637,7 @@ class _Fresco:
             SIN_MIRAR[k] = "cuadro" if d is None else "ia"
             return None
         SIN_MIRAR.pop(k, None)
+        self.contestado += 1
         self.n_juez += 1
         self.n_grande += 1
         # (2600; VISTO en la PLANTILLA 4 del XV 19-dic: la toma de pie 010 llenando el 16:9 era la quinceañera SIN CABEZA y
@@ -1690,10 +1703,12 @@ class _Fresco:
             for f, d in zip(faltan, res):
                 self._anota(f[0], d, f[3])
             sin = [f for f, d in zip(faltan, res) if d is not None and not d]     # None: no salió del video
-            if sin and self._revive(len(sin)):       # (2601) la IA se cayó a media tanda: lo que falte, otra vez
+            while sin and self._revive(len(sin)):    # (2601) la IA se cayó a media tanda: lo que falte, otra vez
                 with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, hilos))) as ex:
-                    for f, d in zip(sin, ex.map(lambda f: self._mirar(*f[1:]), sin)):
-                        self._anota(f[0], d, f[3])
+                    res = list(ex.map(lambda f: self._mirar(*f[1:]), sin))
+                for f, d in zip(sin, res):
+                    self._anota(f[0], d, f[3])
+                sin = [f for f, d in zip(sin, res) if d is not None and not d]
             self.t_juez += time.time() - t0
             if len(faltan) >= 8:
                 _guardar_memoria()
@@ -1730,16 +1745,22 @@ class _Fresco:
                 if d and DICE[0] is not None:
                     d["_jpg"] = base64.b64decode(img)
                 return d
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(getattr(vision_ia, "PARALELO", 4)))) as ex:
-                for n, ((k, it), d) in enumerate(zip(faltan, ex.map(mira, faltan))):
-                    nota, motivo = vision_ia.leer_juez(d) if d else (None, "")
-                    if nota is None:
-                        continue
-                    _fotos_vistas()[k] = [nota, motivo, str(d.get("que_se_ve") or "")[:90]] + _marcas_foto(d)
-                    _FOTOS["nueva"] = True
-                    _a_la_pagina(it["ruta"], 0.0, d, n + 1, len(faltan))
-                    if AVANCE[0] is not None:
-                        AVANCE[0](n + 1, len(faltan))
+            de = len(faltan)
+            while faltan:
+                sin = []
+                with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(getattr(vision_ia, "PARALELO", 4)))) as ex:
+                    for n, ((k, it), d) in enumerate(zip(faltan, ex.map(mira, faltan))):
+                        nota, motivo = vision_ia.leer_juez(d) if d else (None, "")
+                        if nota is None:
+                            sin += [(k, it)] if d is not None and not d else []      # {}: la IA no contestó
+                            continue
+                        self.contestado += 1
+                        _fotos_vistas()[k] = [nota, motivo, str(d.get("que_se_ve") or "")[:90]] + _marcas_foto(d)
+                        _FOTOS["nueva"] = True
+                        _a_la_pagina(it["ruta"], 0.0, d, n + 1, de)
+                        if AVANCE[0] is not None:
+                            AVANCE[0](n + 1, de)
+                faltan = sin if sin and _activa(2957) and self._revive(len(sin)) else []
             _a_la_pagina()
         except Exception:
             pass
@@ -1748,16 +1769,23 @@ class _Fresco:
     def _revive(self, cuantos):
         """(22-dic, mejora 2601; VISTO en el armado del XV 19-dic: la IA grande dejó de contestar a media revisión y 7 de
         los 37 planos de la Horizontal 1 pasaron sin que NADIE los mirara —uno con una espalda tapando medio cuadro, otro
-        de espaldas a oscuras— y sin una línea que lo dijera) Se espera a que acabe su pausa y se enciende otra vez,
-        UNA vez por versión. True si volvió."""
+        de espaldas a oscuras— y sin una línea que lo dijera) Se espera a que acabe su pausa y se enciende otra vez. Una vez por
+        versión y, con la mejora 2957, otra mientras haya contestado algo entre medias (REVIVE_VECES). True si volvió."""
         import time
         import rutas
-        if self.revivida or not self.tuvo_grande or rutas.PARAR.is_set() or not _activa(2601):
+        if not self.tuvo_grande or rutas.PARAR.is_set() or not _activa(2601):
             return False
-        self.revivida = True
+        # (2957) otra vez en el mismo video, solo si desde la última contestó algo y lo que se espera de más cabe en el 15 %
+        if self.revivida and not (_activa(2957) and self.revividas < REVIVE_VECES and self.contestado > self.al_revivir):
+            return False
         try:
             import vision_ia
-            espera = min(REVIVE_S, max(0.0, vision_ia._corte["hasta"] - time.time()))
+            espera = min(REVIVE_S, vision_ia.en_pausa())
+            if self.revivida:
+                import vertical
+                if not vertical.puede_alargar(espera):
+                    return False
+            self.revivida, self.revividas, self.al_revivir = True, self.revividas + 1, self.contestado
             if self.log:
                 self.log("  el juez: la IA dejó de contestar en %s; %s y los mira otra vez." % (
                     _n(cuantos, "cuadro", "cuadros"), "espero %.0f s" % espera if espera >= 1 else "la enciendo"))
@@ -3763,6 +3791,16 @@ def fotos_al_dia(zonas, plan, g, log=None):
     hora, otro_momento = g["_hora"], g["_foto_de_otro_momento"]
     import nota_plan
     cambiadas, estaban = set(), {q["item"]["ruta"] for q in fotos}
+    # (25-dic, mejora 2955) las de un momento que solo tiene fotos (el vals): {momento: ([planos], lo nítidas que son)}
+    bloques = {}
+    for q in fotos if _activa(2955) else ():
+        if q.get("bloque_clave"):
+            bloques.setdefault(q["bloque_clave"], []).append(q)
+    nitidas = {c: sorted(float(q["item"].get("nitidez") or 0.0) for q in qs)[len(qs) // 2] for c, qs in bloques.items()}
+
+    def movida(q, f):
+        """¿La foto f salió movida para el bloque de q? (VISTO en el vals de la boda 62: tres así entraban por las tapadas)"""
+        return f.get("nitidez") is not None and float(f["nitidez"]) < g["BLOQUE_NITIDEZ"] * nitidas.get(q.get("bloque_clave"), 0.0)
 
     def libres(q, vale=None):
         """[(segundos que las separan, foto)] las buenas de su momento que no salen ya, la más cercana en hora primero."""
@@ -3858,7 +3896,7 @@ def fotos_al_dia(zonas, plan, g, log=None):
             for q in malas:
                 # (2920) la de un bloque (el vals en fotos), solo por otra de ese mismo rato: si no, rompe el momento; y antes que
                 # la más cercana, una que no desordene el día, ni se sepa floja, ni se vea como las de al lado
-                van = [(s, f) for s, f in libres(q) if not q.get("bloque_clave") or s <= FOTO_BLOQUE_S]
+                van = [(s, f) for s, f in libres(q) if not q.get("bloque_clave") or (s <= FOTO_BLOQUE_S and not movida(q, f))]
                 if _activa(2920):
                     repite = igual(q)
                     van.sort(key=lambda x: (not guarda(q, x[1]), not en_orden(q, x[1]),
@@ -3915,6 +3953,27 @@ def fotos_al_dia(zonas, plan, g, log=None):
         if len(cambiadas) > n0:
             sin_malas()
         a_su_hora()
+    for clave, suyos in bloques.items():         # (2955) la mala que no tuvo recambio se va y las de su lado duran lo suyo; y en su orden
+        for q in [q for q in suyos if foto_mala(q["item"], True)]:
+            ps = next((ps for _n, _z0, _z1, ps in zonas if any(p is q for p in ps)), None)
+            k = next((k for k, p in enumerate(ps or ()) if p is q), None)
+            lados = [ps[j] for j in (k - 1, k + 1) if 0 <= j < len(ps) and any(ps[j] is p for p in suyos)] if k is not None else []
+            if not lados or len(suyos) < 3:
+                continue
+            otra = min(lados, key=lambda p: p["dur_f"])
+            otra["dur_f"] += q["dur_f"]
+            if q.get("clave_vivo"):              # el título va en la primera
+                otra["clave_vivo"] = q["clave_vivo"]
+            ps.pop(k)
+            suyos[:] = [p for p in suyos if p is not q]
+            fotos[:] = [p for p in fotos if p is not q]
+        try:
+            van = sorted((p["item"] for p in suyos), key=hora)
+        except Exception:
+            continue
+        for p, f in zip(suyos, van):
+            if p["item"] is not f:
+                pon(p, f, False)
     return len({q["item"]["ruta"] for q in fotos} - estaban), sum(1 for q in fotos if foto_mala(q["item"], True))
 
 

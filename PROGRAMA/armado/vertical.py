@@ -55,6 +55,14 @@ PUEDE_ESTAR = ("festejada", "novia", "novio", "vestido", "baile", "primer_baile"
 IA_LENTA_S = 3.0                  # si la IA tarda mas que esto por cuadro (DaVinci lleno la tarjeta y quedo en el
 #                                   procesador: 5-10 veces mas lenta), se deja y sigue con las caras
 IA_PRESUPUESTO_S = 180.0          # segundos de IA por armado como mucho (lo demas, con las caras)
+# (25-dic, mejora 2956; la misma idea que la 2952) dos respuestas de mas de 3 s —la PC ocupada un momento— apagaban la IA para el
+# resto del video, y los 180 s se acababan antes en un equipo mas lento: el mismo evento salia con otras franjas y, como el juez
+# mira la franja, con otras tomas. Se cuenta lo que se le pregunta, igual en cualquier equipo. El reloj queda para cuando se atasca
+# —seguidas y muy lentas: esta en el procesador— y para que el armado no se alargue por ella mas de esta parte de lo que suele durar
+IA_PREGUNTAS_MAX = 240            # por video: lo que esta PC contesta en esos 180 s (MEDIDO en la boda 62: 290 entre TODOS sus videos)
+IA_ATASCADA = (6, 10.0)           # tantas respuestas seguidas de mas de estos segundos
+IA_ALARGA = 0.15
+ARMADO_CORTO_S = 300.0            # lo que se cuenta que dura un armado si aun no hay ninguno medido
 PESO_PROTA = 3.0                  # la festejada pesa como tres caras de su tamaño
 PESO_CAJA_PROTA = 0.6             # la caja de la festejada que dio la IA (como una cara grande de ella)
 PESO_CAJA_OTRO = 0.25             # la caja de lo principal cuando ella no esta
@@ -144,6 +152,34 @@ _encendiendo = threading.Lock()
 _cache = {}
 _protas = {}
 _gasto = {"s": 0.0, "lentas": 0, "apagada": False, "preguntas": 0, "vuelo": 0, "desde": 0.0}
+_alargado = {"s": 0.0, "dura": None}      # (2956) lo que la IA ya alargo este armado, y lo que suele durar uno
+
+
+def _dura_un_armado():
+    """(mejora 2956) Los segundos que suele durar un armado en ESTE equipo (la mediana de los ultimos medidos, motor.guardar_tiempos)."""
+    if _alargado["dura"] is None:
+        try:
+            with open(os.path.join(rutas.ANALISIS, "tiempos.json"), encoding="utf-8") as f:
+                ds = sorted(sum(float(x) for x in (j.get("real") or {}).values()) for j in json.load(f)[-9:])
+            _alargado["dura"] = max(ARMADO_CORTO_S, ds[len(ds) // 2])
+        except Exception:
+            _alargado["dura"] = ARMADO_CORTO_S
+    return _alargado["dura"]
+
+
+def _de_mas():
+    """(mejora 2956) Los segundos que la IA lleva en este video por encima de donde antes se paraba (dos respuestas lentas, o su
+    presupuesto)."""
+    return max(0.0, _gastado() - _gasto["paraba"]) if _gasto.get("paraba") is not None else 0.0
+
+
+def puede_alargar(s):
+    """(mejora 2956) ¿Cabe alargar este armado s segundos mas por esperar a la IA? Si cabe, los apunta. Entre todo —lo de aqui y lo que
+    espera el juez—, como mucho IA_ALARGA de lo que suele durar un armado en este equipo."""
+    if _alargado["s"] + _de_mas() + s > IA_ALARGA * _dura_un_armado():
+        return False
+    _alargado["s"] += s
+    return True
 
 
 def preparar(presupuesto=IA_PRESUPUESTO_S, log=None):
@@ -151,8 +187,9 @@ def preparar(presupuesto=IA_PRESUPUESTO_S, log=None):
     (vision_ia.en_gpu enciende el servidor propio), y el presupuesto de tiempo de IA de nuevo."""
     # (26-nov) la IA ya NO se carga aqui: en un rearmado todas las franjas estan guardadas y cargar 9 GB en la tarjeta
     # (17 s) no servia de nada. Se comprueba (y se carga) en la PRIMERA pregunta de verdad: _ia_lista().
+    _alargado["s"] += _de_mas()
     _gasto.update({"s": 0.0, "lentas": 0, "apagada": False, "preguntas": 0, "tope": float(presupuesto),
-                   "por_ver": True, "log": log})
+                   "por_ver": True, "paraba": None, "seguidas": 0, "espero": False, "log": log})
 
 
 def _ia_lista():
@@ -178,7 +215,19 @@ def _ia_lista():
 def _sin_la_grande():
     """(mejora 2886) ¿Este armado va sin la IA grande (no cabe en la tarjeta) o ya gastó su tiempo?"""
     _ia_lista()
-    return bool(_gasto["apagada"] or _gastado() > _gasto.get("tope", IA_PRESUPUESTO_S))
+    return _ya_no_mas()
+
+
+def _ya_no_mas():
+    """¿A la IA grande ya no se le pregunta mas en este video? Apagada, con su tiempo gastado o, con la mejora 2956, con sus preguntas
+    hechas o el armado ya alargado lo que se puede."""
+    pasada = _gastado() > _gasto.get("tope", IA_PRESUPUESTO_S)
+    if not _activa(2956):
+        return bool(_gasto["apagada"] or pasada)
+    if pasada and _gasto.get("paraba") is None:
+        _gasto["paraba"] = _gasto.get("tope", IA_PRESUPUESTO_S)
+    return bool(_gasto["apagada"] or _gasto["preguntas"] >= IA_PREGUNTAS_MAX or (_gasto.get("paraba") is not None
+                                                                              and not puede_alargar(0.0)))
 
 
 def _gastado():
@@ -544,11 +593,44 @@ def _marcar_novios(res, dos):
                 min(cerca, key=lambda f: abs(f[0] - (c[0] + c[1]) / 2.0) + abs(f[3] - (c[2] + c[3]) / 2.0))[5] = 1
 
 
+def _espera_la_pausa():
+    """(25-dic, mejora 2957) La IA falló varias veces y está en pausa (vision_ia.CORTE_S): lo que se le pregunte ahora se pierde, y
+    cuánto depende de lo rápido que sea el equipo. Se espera a que acabe, una vez por video y si cabe en IA_ALARGA. True si se esperó."""
+    import vision_ia
+    if vision_ia.en_pausa() <= 0:
+        return False
+    with _encendiendo:                             # espera uno; los demás hilos, detrás de él
+        p = vision_ia.en_pausa()
+        if p <= 0:
+            return True
+        if _gasto.get("espero") or not puede_alargar(p):
+            return False
+        _gasto["espero"] = True
+        fin = time.time() + p + 0.5
+        while time.time() < fin and not rutas.PARAR.is_set():
+            time.sleep(0.25)
+    return not rutas.PARAR.is_set()
+
+
 def _preguntar(img, texto, formato, lado, escribe):
-    """La respuesta (dict) de la IA de vista a esa pregunta sobre el cuadro, o None si no hay IA, no contestó o se acabó el
-    tiempo de IA de este armado. Lleva la cuenta de lo gastado."""
+    """La respuesta (dict) de la IA de vista a esa pregunta sobre el cuadro, o None si no hay IA, no contestó o ya no se le
+    pregunta más en este video. Lo que cae en una pausa de la IA se pregunta otra vez cuando acaba (2957)."""
+    import vision_ia
+    d = _una_pregunta(img, texto, formato, lado, escribe)
+    for _vez in range(vision_ia.CORTE_FALLOS):
+        if d is not _CAYO or not _activa(2957) or (vision_ia.en_pausa() > 0 and not _espera_la_pausa()):
+            break
+        d = _una_pregunta(img, texto, formato, lado, escribe)
+    return None if d is _CAYO else d
+
+
+_CAYO = {}                                     # (2957) lo que devuelve una pregunta que la IA no llegó a contestar
+
+
+def _una_pregunta(img, texto, formato, lado, escribe):
+    """Una vez: la respuesta, _CAYO si la IA falló o está en pausa, None en lo demás. Lleva la cuenta de lo gastado."""
     _ia_lista()
-    if _gasto["apagada"] or _gastado() > _gasto.get("tope", IA_PRESUPUESTO_S):
+    if _ya_no_mas():
         return None
     with _candado:
         _gasto["vuelo"] += 1
@@ -573,6 +655,8 @@ def _preguntar(img, texto, formato, lado, escribe):
             "messages": [{"role": "user", "content": texto, "images": [base64.b64encode(buf.getvalue()).decode("ascii")]}]},
             timeout=120.0)["message"]["content"])
         return d if isinstance(d, dict) else None
+    except (OSError, TimeoutError):
+        return _CAYO
     except Exception:
         return None
     finally:
@@ -584,10 +668,15 @@ def _preguntar(img, texto, formato, lado, escribe):
             if not _gasto["vuelo"]:
                 _gasto["s"] += time.time() - _gasto["desde"]
             _gasto["preguntas"] += 1
+            _gasto["seguidas"] = _gasto.get("seguidas", 0) + 1 if dt > IA_ATASCADA[1] * a_la_vez else 0
             if dt > IA_LENTA_S * a_la_vez and _gasto["preguntas"] > 1:     # (la 1.a carga el modelo: 7 s)
                 _gasto["lentas"] += 1
-                if _gasto["lentas"] >= 2:
+                if _gasto["lentas"] >= 2 and not _activa(2956):
                     _gasto["apagada"] = True
+                elif _gasto["lentas"] >= 2 and _gasto.get("paraba") is None:     # (2956) antes se apagaba aqui; desde aqui, el 15 %
+                    _gasto["paraba"] = _gasto["s"]
+            if _gasto["seguidas"] >= IA_ATASCADA[0] and _activa(2956):
+                _gasto["apagada"] = True         # una lenta suelta no dice nada; tantas seguidas, si: esta en el procesador
 
 
 def _ia(img, tipo, cabeza=False):
@@ -741,7 +830,6 @@ def _ia_local(cuadros, i, tipo, res):
         import ia_local
         if not ia_local.disponible():
             return None
-        import numpy as np
         ia_local.usar()
         try:
             gente = (ia_local.personas([cuadros[i][1]]) or [None])[0]
