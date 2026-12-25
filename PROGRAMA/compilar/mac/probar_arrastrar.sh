@@ -264,9 +264,19 @@ if [ "${PROBAR_ACTUALIZACION:-0}" = 1 ]; then
     V0="$(VER_TXT "$APP")"
     PUBLICADA="$(curl -sL "$PUBLICADA_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["estable"]["version"])' 2>/dev/null)"
     echo "instalada $V0 · publicada $PUBLICADA"
+    # (25-dic) lo de la persona: un evento suyo y un archivo, que la version nueva no puede tocar
+    EST="$DATOS/analisis/estado_programa.json"
+    mkdir -p "$DATOS/analisis" "$DATOS/trabajo"
+    python3 -c 'import json, os, sys
+p = sys.argv[1]
+d = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+d["nombre_xv"] = "Ana y Jose (cliente)"
+json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)' "$EST"
+    echo "no se toca" > "$DATOS/trabajo/de la persona.txt"
+    LINEAS=$(wc -l < "$REG" 2>/dev/null | tr -d ' ')          # el registro sigue: despues se miran solo las lineas nuevas
     launchctl kickstart -k "gui/$(id -u)/$ETQ"
     INI=$(date +%s); V="$V0"
-    for i in $(seq 1 240); do V="$(VER_TXT "$APP")"; [ -n "$V" ] && [ "$V" != "$V0" ] && break; sleep 2; done
+    for i in $(seq 1 240); do V="$(VER_TXT "$APP")"; [ -n "$V" ] && [ "$V" != "$V0" ] && [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && break; sleep 2; done
     sleep 5
     cp "$DATOS/actualizacion/fondo.log" "$SAL/fondo_usuario.log" 2>/dev/null
     if [ "$V" = "$PUBLICADA" ]; then
@@ -276,7 +286,17 @@ if [ "${PROBAR_ACTUALIZACION:-0}" = 1 ]; then
     else
         falla "no se actualizo (sigue en $V, publicada $PUBLICADA): $(tail -1 "$SAL/fondo_usuario.log" 2>/dev/null | cut -c1-140)"
     fi
+    codesign -v --deep "$APP" 2>/dev/null && ok "la firma de la app actualizada verifica" || falla "la firma de la app actualizada no verifica"
+    open "$APP"; sleep 25                                     # y la abre, como la persona
     foto 3_despues_de_actualizar
+    pgrep -f "$BIN" >/dev/null && ok "la $V abre" || falla "la $V no abre"
+    if grep -q "Ana y Jose (cliente)" "$EST" 2>/dev/null && [ -f "$DATOS/trabajo/de la persona.txt" ]; then ok "su evento y sus archivos siguen"
+    else falla "se perdio algo de la persona al actualizar"; fi
+    tail -n "+$(( ${LINEAS:-0} + 1 ))" "$REG" > "$SAL/registro_actualizada.log" 2>/dev/null
+    if grep -qE "Traceback|ERROR " "$SAL/registro_actualizada.log"; then falla "errores en el registro de la $V: $(grep -m1 -E 'Traceback|ERROR ' "$SAL/registro_actualizada.log" | cut -c1-160)"
+    elif grep -q "automatico $V " "$SAL/registro_actualizada.log"; then ok "registro de la $V sin errores"
+    else falla "la $V no dejo nada en el registro"; fi
+    pkill -f "$BIN" 2>/dev/null; sleep 4
 fi
 
 # ---- 6. autoprueba, el servicio lee la version publicada y desinstalar sin dejar nada

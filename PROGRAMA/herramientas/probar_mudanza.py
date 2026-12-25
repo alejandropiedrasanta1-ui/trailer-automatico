@@ -914,6 +914,26 @@ def p30_otra_letra(aqui, _lejos):
             pass
 
 
+def p31_corte_y_otra_letra(aqui, _lejos):
+    """Mismo disco: se corta justo al cambiar de sitio y el disco vuelve con otra letra. Lo que está a medias es lo ÚNICO que hay: no se borra."""
+    for i, k in enumerate((10, 14, 18)):
+        u, d, e = Usuario(aqui, "u%d" % i), os.path.join(aqui, "D%d" % i), os.path.join(aqui, "E%d" % i)
+        una, otra = os.path.join(d, "una"), os.path.join(d, "otra")
+        u.correr(una)
+        c = u.correr(otra, vieja=una, antes=CORTA % k)[0]
+        os.rename(d, e)
+        c2, fin, err = u.correr(os.path.join(e, "otra"))
+        hay = set(huella(e).values()) | set(huella(u.yo).values())
+        faltan = [r for h in u.antes.values() for r, x in h.items() if x not in hay and r not in CON_RUTAS]
+        ver(c in (8, 9) and not faltan, "corte en la %d: reinstalar no borra nada" % k, (c, len(faltan), faltan[:3]))
+        ver(c2 == 1 and "está entero en" in fin and os.path.join(e, "otra", ".mudanza", "cerca") in fin, "y dice dónde está", (c2, fin, err))
+        os.rename(e, d)                                  # con su letra de antes, termina como si nada
+        c3, fin, err = u.correr(otra, vieja=una)
+        ver(c3 == 0 and not os.path.exists(os.path.join(otra, ".mudanza")), "con la letra de antes, la mudanza termina", (c3, fin, err))
+        todo_en(u, otra)
+        rutas_al_dia(u, otra)
+
+
 PRUEBAS = [v for k, v in sorted(((k, v) for k, v in globals().items() if k.startswith("p") and k[1:2].isdigit()), key=lambda x: int(x[0][1:].split("_")[0]))]
 
 

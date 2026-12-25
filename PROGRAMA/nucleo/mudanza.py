@@ -578,6 +578,15 @@ def _gb(b):
     return ("%.1f" % (b / 1e9)).replace(".", ",")
 
 
+def _vaciar(camino):
+    """Quita <casa>/.mudanza, con lo copiado que ya no hace falta. NUNCA si queda algo en «cerca»: lo del mismo disco no es una copia, es lo
+    único que hay (un corte al cambiarlo de sitio, y el disco volvió con otra letra)."""
+    cerca, fallos = os.path.join(camino, "cerca"), []
+    if os.path.isdir(cerca) and (recorrer(cerca, (), fallos) or fallos):
+        return False
+    return _borrar(camino)
+
+
 def _deshacer(camino):
     """El cambio de sitio en el mismo disco no terminó (algo abierto, un corte): cada carpeta vuelve a donde estaba."""
     diario = os.path.join(camino, "cerca.json")
@@ -587,6 +596,10 @@ def _deshacer(camino):
     except (OSError, ValueError):
         return
     for de, en in reversed(pares):
+        en = os.path.join(camino, "cerca", os.path.basename(en))         # donde está AHORA: el disco pudo cambiar de letra
+        if os.path.isdir(en) and not os.path.isdir(os.path.dirname(de)):
+            raise NoCabe("La vez anterior se cortó a mitad y ese disco ahora tiene otra letra. Lo tuyo está entero en %s: no lo borres y "
+                         "escríbenos." % os.path.dirname(en))
         if es_enlace(de) and not os.path.isdir(de):      # su enlace llevaba a .mudanza y eso ya está en la casa: _poner_enlaces lo pone bien
             os.rmdir(de)
         if os.path.isdir(en):
@@ -618,11 +631,11 @@ def mudar(est, vieja=None, programa=None):
     if not casa:
         return "sin carpeta elegida: nada que pasar"
     est.progreso(1, "Mirando lo que ya tenías")
+    camino = os.path.join(casa, EN_CAMINO)
+    _deshacer(camino)                                    # (lo primero: si no puede, para aquí sin haber cambiado ninguna ruta)
     antes = None if vieja else rutas.casa_antes()
     if antes and not os.path.isfile(os.path.join(antes, rutas.MARCA_CASA)):
         casa_movida(antes, lambda _t: None)              # el disco cambió de letra y se instala antes de abrirlo: abajo se apunta la casa de ahora
-    camino = os.path.join(casa, EN_CAMINO)
-    _deshacer(camino)
     _terminar_cortes()
     suyo = {}                                            # lo que otra mudanza dejó apuntado en la casa de antes
     if vieja:
@@ -646,7 +659,7 @@ def mudar(est, vieja=None, programa=None):
         if est.parar():
             raise NoCabe("Cancelado: no se tocó nada.")
     if not piezas and not sigue:
-        _borrar(camino)
+        _vaciar(camino)
         rutas.apuntar_casa()
         return "no había nada de antes"
     aqui = _disco(casa)
@@ -703,7 +716,7 @@ def mudar(est, vieja=None, programa=None):
             if enlazar(p.suya, p.en_casa):
                 _apuntar(enlaces=[x for x in _apuntado().get("enlaces") or [] if x[0] != p.suya] + [[p.suya, p.en_casa]])
     if not any(_dentro(x, camino) for x in _apuntado().get("restos") or {}):
-        _borrar(camino)
+        _vaciar(camino)
     rutas.apuntar_casa()
     _apuntar(en_curso=False)
     b, n = sum(t for p in piezas for t, _f in p.vistos.values()), sum(len(p.vistos) for p in piezas)
@@ -852,7 +865,7 @@ def _mover_cerca(cerca, casa, camino, propia, hay_copias, sigue):
     except OSError:
         _deshacer(camino)
         _poner_fuentes(de, de)
-        _borrar(camino) if not hay_copias else None
+        _vaciar(camino) if not hay_copias else None
         _apuntar(en_curso=sigue or False)
         raise NoCabe("Algo tiene abierto un archivo de «%s» (¿DaVinci?, ¿un video?). Ciérralo y pulsa REINTENTAR: no se tocó nada." % de)
     for (de, en), p in zip(pares, cerca):
@@ -1023,17 +1036,22 @@ def faltan():
         lista = _leer_lista(lista) if lista else None
         if not lista or not os.path.isdir(de) or es_enlace(de) or _en_la_casa(hacia, "").startswith(DEL_PROGRAMA):
             continue
-        for r, t, f in recorrer(de, (), []):
-            if tuple(lista.get(r) or ()) != (t, f) or os.path.lexists(os.path.join(_largo(hacia), r)):
-                continue
-            estan = _EnLaCasa() if estan is None else estan
-            try:
-                if any(True for _p in estan.parecidas(os.path.join(_largo(de), r), t, f)):
-                    continue                             # sigue en la casa con otro nombre: por eso no se pregunta
+        fuera = [(r, t, f) for r, t, f in recorrer(de, (), [])
+                 if tuple(lista.get(r) or ()) == (t, f) and not os.path.lexists(os.path.join(_largo(hacia), r))]
+        if not fuera:
+            continue
+        estan = _EnLaCasa() if estan is None else estan
+
+        def falta(x):
+            try:                                         # (si sigue en la casa con otro nombre, no se pregunta)
+                return not any(True for _p in estan.parecidas(os.path.join(_largo(de), x[0]), x[1], x[2]))
             except OSError:
-                continue                                 # no se deja leer: tampoco se quitará (_rescatar vuelve a mirarlo)
-            b += t
-            cuales.append(os.path.join(os.path.basename(hacia), r))
+                return False                             # no se deja leer: tampoco se quitará (_rescatar vuelve a mirarlo)
+        with ThreadPoolExecutor(8) as ex:                # (abrir cada toma cuesta 10-50 ms con el antivirus: de una en una, un minuto por boda)
+            for (r, t, _f), si in zip(fuera, ex.map(falta, fuera)):
+                if si:
+                    b += t
+                    cuales.append(os.path.join(os.path.basename(hacia), r))
     return len(cuales), b, cuales
 
 

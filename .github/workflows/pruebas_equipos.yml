@@ -5,18 +5,25 @@
 # (25-dic) Y en la Mac, los dos estilos de la ventana («Isla» y el de siempre): que se pinten, se muevan, se estiren, se
 # minimicen, se agranden y se cierren con el raton de verdad, tambien a escala Retina (compilar/mac/probar_estilos.py).
 #   solo = estilos: nada mas eso y con el codigo de la rama, sin compilar ni publicar (unos 8 min).
+# (25-dic) Y un cliente de ANTES: con una version publicada vieja (desde = 1.9.132) y sus cosas, se actualiza a la ultima, sola y con
+# el boton (compilar/windows/probar_actualizar.ps1; en la Mac, el paso 5 de probar_arrastrar.sh).
+#   solo = actualizar: nada mas eso.   solo = windows | mac: lo publicado, solo ahi (instalar, abrir, cerrar y desinstalar).
 # Actions > "Pruebas en varios equipos" > Run workflow. Resultados, registros y capturas en "Artifacts".
 name: Pruebas en varios equipos
 on:
   workflow_dispatch:
     inputs:
       solo:
-        description: "Vacio = todo, con lo publicado · estilos = solo los estilos de la ventana en la Mac, con el codigo"
+        description: "Vacio = todo · estilos · actualizar · windows · mac"
         type: string
         default: ""
+      desde:
+        description: "La version publicada que tiene el cliente de antes"
+        type: string
+        default: "1.9.132"
 jobs:
   windows:
-    if: ${{ inputs.solo == '' }}
+    if: ${{ inputs.solo == '' || inputs.solo == 'windows' }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,7 +42,7 @@ jobs:
           path: prueba/
           retention-days: 5
   mac:
-    if: ${{ inputs.solo == '' }}
+    if: ${{ inputs.solo == '' || inputs.solo == 'mac' }}
     strategy:
       fail-fast: false
       matrix:
@@ -71,7 +78,59 @@ jobs:
           name: prueba-${{ matrix.nombre }}
           path: prueba/
           retention-days: 5
+  actualizar-windows:
+    if: ${{ inputs.solo == '' || inputs.solo == 'actualizar' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Actualizar desde la version vieja
+        shell: pwsh
+        env:
+          DESDE: ${{ inputs.desde }}
+        run: pwsh -NoProfile -File PROGRAMA/compilar/windows/probar_actualizar.ps1 -Desde $env:DESDE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: actualizar-${{ matrix.os }}
+          path: prueba/
+          retention-days: 5
+  actualizar-mac:
+    if: ${{ inputs.solo == '' || inputs.solo == 'actualizar' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Bajar la version vieja
+        env:
+          DESDE: ${{ inputs.desde }}
+        run: |
+          echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · desde la $DESDE"
+          mkdir -p "3 INSTALADORES/Mac"
+          N="Actualizar_Trailer_automatico_Mac_AppleSilicon_$DESDE.dmg"
+          curl -fsSL "https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/download/v$DESDE/$N" -o "3 INSTALADORES/Mac/$N"
+          ls -la "3 INSTALADORES/Mac"
+      - name: Instalarla y actualizar a la ultima
+        env:
+          PROBAR_ACTUALIZACION: '1'
+          PROBAR_EXTRA: '1'
+        run: bash PROGRAMA/compilar/mac/probar_instalacion.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: actualizar-${{ matrix.runner }}
+          path: prueba/
+          retention-days: 5
   estilos-mac:
+    if: ${{ inputs.solo == '' || inputs.solo == 'estilos' }}
     strategy:
       fail-fast: false
       matrix:

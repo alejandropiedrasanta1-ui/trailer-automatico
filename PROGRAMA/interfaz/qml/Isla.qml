@@ -190,9 +190,11 @@ Item {
     Rectangle {
         id: aviso; property bool ver: false
         readonly property real alto: 62 * Math.max(0.72, raiz.k)
-        anchors.horizontalCenter: parent.horizontalCenter; y: ver ? 18 : -height - 12; height: Math.max(alto, ta.height + 24); radius: Math.min(height / 2, alto / 2); color: "black"; antialiasing: true
-        width: Math.min(raiz.width * 0.62, fav.width + 2 * alto * 0.42 + (bav.visible ? 0 : 0)); visible: y > -height - 10
-        Behavior on y { NumberAnimation { duration: aviso.ver ? 520 : 260; easing.type: aviso.ver ? Easing.OutQuint : Easing.InCubic } }
+        anchors.horizontalCenter: parent.horizontalCenter; y: -height - 12 + baja * (height + 30); height: Math.max(alto, ta.height + 24); radius: Math.min(height / 2, alto / 2); color: "black"; antialiasing: true
+        width: Math.min(raiz.width * 0.62, fav.width + 2 * alto * 0.42 + (bav.visible ? 0 : 0)); visible: baja > 0.001
+        // (25-dic) se anima lo que baja, no su sitio: al abrir o estirar la ventana cambiaba su alto y asomaba un hilo negro arriba
+        property real baja: ver ? 1 : 0
+        Behavior on baja { NumberAnimation { duration: aviso.ver ? 520 : 260; easing.type: aviso.ver ? Easing.OutQuint : Easing.InCubic } }
         Row { id: fav; anchors.centerIn: parent; spacing: 14 * Math.max(0.72, raiz.k)
             IslaIcono { anchors.verticalCenter: parent.verticalCenter; nombre: raiz.avisoQ && raiz.avisoQ.tipo === "ok" ? "ok" : raiz.avisoQ && (raiz.avisoQ.tipo === "warn" || raiz.avisoQ.tipo === "error") ? "aviso" : "campana"; tam: 24 * Math.max(0.72, raiz.k); color: raiz.avisoQ && raiz.avisoQ.tipo === "error" ? "#FF7A7F" : "white" }
             Text { id: ta; anchors.verticalCenter: parent.verticalCenter; text: raiz.avisoQ ? raiz.avisoQ.t : ""; color: "white"; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; width: Math.min(implicitWidth, raiz.width * 0.62 - 90 - (bav.visible ? bav.width : 0)); font { family: raiz.familia; pixelSize: Math.round(23 * Math.max(0.72, raiz.k)); weight: Font.Medium } }

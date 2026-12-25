@@ -436,7 +436,9 @@ def comprobar():
         return _sin_conexion(datos, exc)
     fallo = _motivo(r)
     if fallo is None:
-        nuevos = dict(_datos(r), ultima_ok=time.time(), fallo="")
+        # (25-dic, VISTO por un revisor: con el reloj adelantado un rato y luego corregido, quien pagó se quedaba fuera hasta aquella fecha)
+        # la hora la acaba de confirmar el servidor (LIC_TOKEN_MAX_S): lo «visto» de antes, si era del futuro, ya no manda
+        nuevos = dict(_datos(r), ultima_ok=time.time(), fallo="", visto=0.0)
         return Resultado(True, "activa", "Licencia activa.", _guardar(dict(datos, **nuevos)))
     if fallo[0] == "error":                         # el servidor falló sin decir nada de la licencia
         return _sin_conexion(datos, fallo[1])

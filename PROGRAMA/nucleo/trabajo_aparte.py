@@ -405,6 +405,12 @@ def hijo(direccion):
                 m = conn.recv()
             except (EOFError, OSError):
                 rutas.PARAR.set()
+                if nombre in DE_FONDO:
+                    # (25-dic, VISTO: 6 preparaciones 24 min gastando procesador, con su ventana ya muerta) lo de fondo sin ventana no
+                    # le sirve a nadie, y sin escribir en el registro no se enteraba
+                    fin = threading.Timer(15.0, lambda: os._exit(5))
+                    fin.daemon = True
+                    fin.start()
                 return
             if m and m[0] == "parar":
                 rutas.PARAR.set()
@@ -429,6 +435,13 @@ def hijo(direccion):
     def avance(p, t):
         enviar(("avance", int(p), str(t)))
 
+    def despedirse(m):
+        """(25-dic, VISTO en Windows 2025: «Unhandled exception in script… The pipe is being closed») La ventana puede no estar ya."""
+        try:
+            enviar(m)
+        except (OSError, EOFError, ValueError):
+            pass
+
     import traceback
     import motor
     try:
@@ -441,10 +454,10 @@ def hijo(direccion):
             res = getattr(motor, nombre)(log, avance, **op)
         enviar(("fin", res))
     except rutas.Detenido:
-        enviar(("cancelado",))
+        despedirse(("cancelado",))
     except BaseException as ex:                      # (un SystemExit dentro de build_trailers tambien se cuenta)
         texto = str(ex) if isinstance(ex, Exception) else "el armado se detuvo (%s)" % ex.__class__.__name__
-        enviar(("fallo", texto, traceback.format_exc()))
+        despedirse(("fallo", texto, traceback.format_exc()))
     try:
         time.sleep(0.2)                              # que el último mensaje salga antes de cerrar
         conn.close()

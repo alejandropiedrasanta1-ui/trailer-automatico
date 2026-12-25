@@ -33,6 +33,12 @@ IslaPagina {
     // --- qué videos salen: cada duración, y el celular
     IslaLlega {
         pg: s; n: 2; x: i.ex(s.x0); y: i.ey(364); width: 418 * k; height: 150 * k
+        // (en un equipo nuevo, el primer rato: aún no hay cuáles elegir; «Empezar» funciona igual)
+        Row {
+            visible: !!s.e.prepara; y: 78 * k; spacing: 14 * k
+            IslaPuntos { k: s.k; vivo: s.activa && parent.visible; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: qsTr("Preparando tus plantillas"); color: "#8E8E95"; font { family: i.familia; pixelSize: Math.max(1, 23 * k); weight: Font.Medium } anchors.verticalCenter: parent.verticalCenter }
+        }
         Flow {
             anchors.fill: parent; spacing: 9 * k
             Repeater { model: s.e.salidas || []

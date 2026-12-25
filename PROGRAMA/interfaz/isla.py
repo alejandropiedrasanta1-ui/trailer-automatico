@@ -233,7 +233,7 @@ class Isla(QObject):
                 "carpetas": [{"nombre": os.path.basename(c.rstrip("\\/")) or c, "ruta": c} for c in carpetas],
                 "nombre": (v.e_nombre.text().strip() if hasattr(v, "e_nombre") else str(v.est.get("nombre_xv") or "")),
                 "foto": suma["foto"], "video": suma["video"], "dron": suma["dron"], "contando": bool(carpetas and v.sala.contando()),
-                "salidas": salidas, "verticales": verticales, "hecho": hecho, "errores": bool(v.b_registro.marcado()),
+                "salidas": salidas, "verticales": verticales, "prepara": not salidas and bool(getattr(v, "_pl_prepara", "")), "hecho": hecho, "errores": bool(v.b_registro.marcado()),
                 "fotos": self._fotos if (carpetas or en_trabajo) else [], "logo": self._logo()}
 
     @staticmethod

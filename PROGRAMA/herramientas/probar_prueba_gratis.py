@@ -267,6 +267,15 @@ def main():
     Servidor.licencias[CLAVE] = "activa"
     r = licencia.activar(CLAVE)
     ver("comprar durante la prueba activa la clave", r.ok and licencia.vigente(), r)
+    # (25-dic) con el reloj adelantado un rato por accidente y luego corregido, quien pagó no se queda fuera
+    Reloj.pc += 40 * DIA
+    licencia._anotar_visto(licencia.local())
+    Reloj.pc -= 40 * DIA
+    ver("adelantado y corregido, sin internet la licencia espera…", not licencia.vigente())
+    ver("…y en cuanto el servidor contesta, vuelve", licencia.comprobar().ok and licencia.vigente(), licencia.local())
+    Reloj.pc -= 3 * DIA
+    ver("atrasarlo sin internet sigue sin valer", not licencia.vigente())
+    Reloj.pc += 3 * DIA
     Servidor.licencias[CLAVE] = "bloqueada"
     r = licencia.comprobar()
     ver("reembolsada: ni licencia ni prueba", r.codigo == "bloqueada" and not licencia.vigente(), r)
