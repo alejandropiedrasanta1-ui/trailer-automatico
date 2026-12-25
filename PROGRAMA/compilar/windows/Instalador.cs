@@ -12,7 +12,7 @@
 // Lo que sabe hacer el programa (fuentes, color en DaVinci, carpetas, la mudanza) se lo pide al .exe recien instalado con
 // "--tarea <nombre> <estado.txt>". Al terminar abre el programa y se cierra (como CineCaptions). Opciones: /silencioso
 // /desinstalar  /casa=<carpeta>  /dir=<carpeta del programa>  /actualizar  /sinescritorio  /noabrir  ·  para mirarlo sin
-// instalar: /vista [/elegir] [/captura=<png> /en=<segundos>]
+// instalar: /vista [/elegir] [/captura=<png> /en=<segundos>] [/pantalla=1366x768@125] [/raton=x,y] [/detalles]
 // Lo compila construir.ps1 con el csc.exe de .NET Framework 4 (C# 5: nada de $"" ni ?.).
 // ---------------------------------------------------------------------------
 using System;
@@ -195,6 +195,11 @@ static class Instalador
     public static bool Vista = false;
     public static string Captura = null;
     public static double CapturaEn = 3;
+    public static string Pantalla = null;                        // /pantalla=1366x768@125, con /vista: como se vería en esa (tamaño y escala de Windows)
+    public static string Raton = null;                           // /raton=x,y, con /vista: como si el ratón estuviera ahí (otra pantalla)
+    public static bool Detalles = false;                         // /detalles, con /vista: con «Ver detalles» ya abierto
+    /// <summary>Una captura de las pruebas (probar_instalador.py): la ventana se hace entera, pero ni se ve ni quita el teclado a nadie.</summary>
+    public static bool Callado { get { return PRUEBA && Vista && Captura != null; } }
 
     [STAThread]
     static int Main(string[] args)
@@ -215,6 +220,9 @@ static class Instalador
             else if (x == "/vista") { Vista = true; NoAbrir = true; }
             else if (x.StartsWith("/captura=")) Captura = a.Substring(9).Trim('"');
             else if (x.StartsWith("/en=")) { double d; if (double.TryParse(a.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d)) CapturaEn = d; }
+            else if (x.StartsWith("/pantalla=")) Pantalla = x.Substring(10);
+            else if (x.StartsWith("/raton=")) Raton = x.Substring(7);
+            else if (x == "/detalles") Detalles = true;
             else if (x.StartsWith("/dir=")) { Destino = a.Substring(5).Trim('"').TrimEnd('\\'); Casa = CasaDe(Destino); EnSuSitio = true; }
             else if (x.StartsWith("/casa=")) PonerCasa(CarpetaPara(a.Substring(6).Trim('"')));
             else if (x == "/actualizar") Actualizando = true;
@@ -1233,7 +1241,8 @@ class Ventana : Form, IVista
     BotonFino bCambiar;       // (24-dic) «CAMBIAR…», dentro de la caja con la carpeta
     float esc = 1f;
     Thread hilo;              // el que instala
-    const int AnchoBase = 880, AltoBase = 580, ExtraDetalles = 230;
+    const int AnchoBase = 880, AltoBase = 580, ExtraDetalles = 230, Franja = 70;       // Franja: las negras de arriba y de abajo (la de los botones)
+    bool encima;              // «Ver detalles» sobre la película: debajo no cabe en esta pantalla
     bool trabajando, terminado, error, detalles;
     Pelicula banner;          // (1.9.29) «como el inicio de una película» (propuesta 10 de 10)
     BotonCirculo bMin, bCer;
@@ -1249,11 +1258,14 @@ class Ventana : Form, IVista
     {
         this.desinstalar = desinstalar;
         pasos = desinstalar ? Instalador.PasosDesinstalar() : Instalador.PasosInstalar();
-        using (Graphics g = CreateGraphics()) esc = g.DpiX / 96f;
+        string[] otro = (Instalador.Vista && Instalador.Raton != null ? Instalador.Raton : "").Split(',');
+        Point raton = otro.Length == 2 ? new Point(int.Parse(otro[0]), int.Parse(otro[1])) : Cursor.Position;      // sale en la pantalla del ratón
+        Rectangle libre = Libre(raton);
+        Medir(raton);
         Text = (desinstalar ? "Desinstalar " : "Instalar ") + Instalador.NOMBRE;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.CenterScreen;
+        StartPosition = FormStartPosition.Manual;
         BackColor = Tema.Fondo;
         ForeColor = Color.White;
         AutoScaleMode = AutoScaleMode.None;
@@ -1261,22 +1273,25 @@ class Ventana : Form, IVista
         DoubleBuffered = true;
         Opacity = 0;
         Armar();
+        Location = new Point(libre.X + (libre.Width - Width) / 2, libre.Y + (libre.Height - Height) / 2);
         Resize += delegate { Centrar(); };
         Shown += delegate
         {
             Centrar();
             Dibujo.Oscuro(log);
-            Activate();
-            Entrar();
+            if (!Instalador.Callado) { Activate(); Entrar(); }
+            if (Instalador.Vista && Instalador.Detalles) AlternarDetalles();
             if (!desinstalar) { if (Instalador.Elegir) Eleccion(null); else Empezar(); }      // una actualización va sola
             if (Instalador.Captura != null)
             {
+                string donde = Donde();                         // (al nacer: hay programas —un dock, por ejemplo— que recolocan las ventanas nuevas)
                 System.Windows.Forms.Timer tc = new System.Windows.Forms.Timer();
                 tc.Interval = (int)(Instalador.CapturaEn * 1000);
                 tc.Tick += delegate
                 {
                     tc.Stop();
                     try { using (Bitmap bm = new Bitmap(Width, Height)) { DrawToBitmap(bm, new Rectangle(0, 0, Width, Height)); bm.Save(Instalador.Captura); } } catch { }
+                    try { File.WriteAllText(Instalador.Captura + ".txt", donde); } catch { }
                     trabajando = false; Close();
                 };
                 tc.Start();
@@ -1284,7 +1299,55 @@ class Ventana : Form, IVista
         };
     }
 
+    protected override bool ShowWithoutActivation { get { return Instalador.Callado; } }
+
     int E(float v) { return (int)Math.Round(v * esc); }
+
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point p, uint siNo);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int cual, out uint x, out uint y);
+
+    /// <summary>Lo de /pantalla=1366x768@125: {ancho, alto, escala}, o null.</summary>
+    static int[] DeMentira()
+    {
+        string[] m = (Instalador.Vista && Instalador.Pantalla != null ? Instalador.Pantalla : "").Split('x', '@');
+        return m.Length == 3 ? Array.ConvertAll(m, new Converter<string, int>(int.Parse)) : null;
+    }
+
+    /// <summary>El sitio libre de la pantalla donde está ese punto: sin la barra de tareas.</summary>
+    static Rectangle Libre(Point punto)
+    {
+        Rectangle r = Screen.FromPoint(punto).WorkingArea;
+        int[] m = DeMentira();
+        return m == null ? r : new Rectangle(r.X, r.Y, m[0], m[1] - 48 * m[2] / 100);      // (48: la barra de Windows 11)
+    }
+
+    /// <summary>(25-dic, VISTO en GitHub: salía donde Windows quisiera —preguntarle su escala a la ventana la creaba antes de decirle que se
+    /// centrara— y en una laptop INSTALAR quedaba debajo de la barra de tareas) La medida de todo (esc): la escala de la pantalla donde va
+    /// a salir o, si así no cabe entera, la que quepa. Las letras, a juego: Windows las mide con la del sistema, sea cual sea la pantalla.</summary>
+    void Medir(Point punto)
+    {
+        Rectangle libre = Libre(punto);
+        float sistema, suya;
+        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) suya = sistema = g.DpiX / 96f;
+        try { uint x, y; if (GetDpiForMonitor(MonitorFromPoint(punto, 2), 0, out x, out y) == 0 && x > 0) suya = x / 96f; } catch { }
+        int[] m = DeMentira();
+        if (m != null) suya = m[2] / 100f;
+        esc = Math.Min(suya, Math.Min(libre.Width / (AnchoBase + 16f), libre.Height / (AltoBase + 16f)));
+        Tema.Letra = esc / sistema;
+    }
+
+    /// <summary>Para las pruebas: la ventana, el sitio libre y cada botón que se ve, en puntos de la pantalla.</summary>
+    string Donde()
+    {
+        Rectangle libre = Libre(new Point(Left + Width / 2, Top + Height / 2));
+        StringBuilder s = new StringBuilder();
+        s.AppendLine("sitio " + Medida(libre)).AppendLine("ventana " + Medida(Bounds));
+        foreach (Control c in banner.Controls) if (c.Visible) s.AppendLine((c.Text == "" ? c.GetType().Name : c.Text) + " " + Medida(c.RectangleToScreen(c.ClientRectangle)));
+        if (detalles) s.AppendLine("detalles " + Medida(log.RectangleToScreen(log.ClientRectangle)));
+        return s.ToString();
+    }
+
+    static string Medida(Rectangle r) { return r.X + "," + r.Y + "," + r.Right + "," + r.Bottom; }
 
     static Image Recurso(string nombre)
     {
@@ -1325,6 +1388,7 @@ class Ventana : Form, IVista
         cuerpo = new Panel();
         cuerpo.BackColor = Tema.FondoLog;
         cuerpo.Size = new Size(E(AnchoBase), E(ExtraDetalles));
+        cuerpo.Visible = false;
         Controls.Add(cuerpo);
         cuerpo.BringToFront();
 
@@ -1340,7 +1404,7 @@ class Ventana : Form, IVista
         boton = new BotonFino();
         boton.Esc = esc;
         boton.Text = desinstalar ? "DESINSTALAR" : "INSTALAR";
-        boton.SetBounds(E(AnchoBase - 40 - 220), E(AltoBase - 70 + 14), E(220), E(42));
+        boton.SetBounds(E(AnchoBase - 40 - 220), E(AltoBase - Franja + 14), E(220), E(42));
         boton.Click += delegate
         {
             if (!boton.Enabled) return;
@@ -1381,10 +1445,10 @@ class Ventana : Form, IVista
         lnkDetalles.LinkColor = Color.FromArgb(222, 230, 232);
         lnkDetalles.ActiveLinkColor = Color.White;
         lnkDetalles.LinkBehavior = LinkBehavior.AlwaysUnderline;
-        lnkDetalles.Font = new Font("Segoe UI", 10f);
+        lnkDetalles.Font = Tema.F("Segoe UI", 10f);
         lnkDetalles.BackColor = Color.Black;
         lnkDetalles.AutoSize = true;
-        lnkDetalles.Location = new Point(E(40), E(AltoBase - 70 + 24));
+        lnkDetalles.Location = new Point(E(40), E(AltoBase - Franja + 24));
         lnkDetalles.LinkClicked += delegate { AlternarDetalles(); };
         banner.Controls.Add(lnkDetalles);
 
@@ -1393,7 +1457,7 @@ class Ventana : Form, IVista
         log.ReadOnly = true;
         log.BackColor = Tema.FondoLog;
         log.ForeColor = Color.FromArgb(170, 190, 210);
-        log.Font = new Font("Consolas", 8.5f);
+        log.Font = Tema.F("Consolas", 8.5f);
         log.BorderStyle = BorderStyle.None;
         log.Visible = false;
         cuerpo.Controls.Add(log);
@@ -1426,7 +1490,7 @@ class Ventana : Form, IVista
     {
         Label l = new Label();
         l.Text = texto;
-        l.Font = new Font("Segoe UI", tam, negrita ? FontStyle.Bold : FontStyle.Regular);
+        l.Font = Tema.F("Segoe UI", tam, negrita ? FontStyle.Bold : FontStyle.Regular);
         l.ForeColor = color;
         l.BackColor = Tema.Fondo;
         cuerpo.Controls.Add(l);
@@ -1440,7 +1504,7 @@ class Ventana : Form, IVista
         d.LinkColor = Color.FromArgb(110, 150, 200);
         d.ActiveLinkColor = Color.White;
         d.LinkBehavior = LinkBehavior.HoverUnderline;
-        d.Font = new Font("Segoe UI", 9.5f);
+        d.Font = Tema.F("Segoe UI", 9.5f);
         d.BackColor = Tema.Fondo;
         d.Location = new Point(x, y);
         d.AutoSize = true;
@@ -1452,8 +1516,7 @@ class Ventana : Form, IVista
     {
         int x = ClientSize.Width - E(2 * 38 + 16);
         foreach (BotonCirculo b in new BotonCirculo[] { bMin, bCer }) { b.Location = new Point(x, E(20)); x += E(38); }
-        cuerpo.Left = 0;
-        cuerpo.Top = banner.Height;
+        cuerpo.Location = new Point(0, encima ? E(Franja) : banner.Height);
         using (GraphicsPath p = Dibujo.Redondeado(new RectangleF(0, 0, Width, Height), E(18))) Region = new Region(p);
         Invalidate();
     }
@@ -1470,11 +1533,16 @@ class Ventana : Form, IVista
     void AlternarDetalles()
     {
         detalles = !detalles;
-        log.Visible = detalles;
-        ClientSize = new Size(ClientSize.Width, E(AltoBase + (detalles ? ExtraDetalles : 0)));
+        // debajo de la película, hasta donde llegue la pantalla; si ahí ya no queda sitio, encima de ella (los botones, siempre a la vista)
+        Rectangle libre = Libre(new Point(Left + Width / 2, Top + Height / 2));
+        int alto = Math.Min(E(ExtraDetalles), libre.Height - E(AltoBase));
+        encima = alto < E(120);
+        cuerpo.Height = encima ? E(AltoBase - 2 * Franja) : alto;
+        log.Height = cuerpo.Height - E(22);
+        cuerpo.Visible = log.Visible = detalles;
+        ClientSize = new Size(ClientSize.Width, E(AltoBase) + (detalles && !encima ? alto : 0));
         lnkDetalles.Text = detalles ? "Ocultar detalles" : "Ver detalles";
-        Rectangle area = Screen.FromControl(this).WorkingArea;
-        if (Bottom > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
+        if (Bottom > libre.Bottom) Top = Math.Max(libre.Top, libre.Bottom - Height);
         Centrar();
     }
 
@@ -1703,6 +1771,9 @@ static class Tema
     public static readonly Color Ok = Color.FromArgb(98, 209, 150);
     public static readonly Color Aviso = Color.FromArgb(255, 184, 107);
     public static readonly Color Error = Color.FromArgb(255, 107, 107);
+    /// <summary>Lo que se achica (o se agranda) la letra respecto a la que pondría Windows: 1, salvo que la ventana entera no quepa.</summary>
+    public static float Letra = 1f;
+    public static Font F(string nombre, float tam, FontStyle estilo = FontStyle.Regular) { return new Font(nombre, tam * Letra, estilo); }
 }
 
 static class Dibujo
@@ -1763,7 +1834,7 @@ class BotonPildora : Control
         BackColor = Color.Transparent;
         ForeColor = Color.White;
         Cursor = Cursors.Hand;
-        Font = new Font("Segoe UI", 14f, FontStyle.Bold);
+        Font = Tema.F("Segoe UI", 14f, FontStyle.Bold);
         reloj = new System.Windows.Forms.Timer();
         reloj.Interval = 40;
         reloj.Tick += delegate { fase += 0.018f; if (fase > 1.6f) fase = -0.6f; Invalidate(); };
@@ -1874,7 +1945,7 @@ class BotonCirculo : Control
         using (SolidBrush b = new SolidBrush(Color.FromArgb(hover || (Marcable && Marcado) ? 80 : 30, c))) g.FillEllipse(b, r);
         using (Pen p = new Pen(Color.FromArgb(235, c), 1.6f)) g.DrawEllipse(p, r);
         string gl = (Marcable && Marcado && GlifoMarcado != null) ? GlifoMarcado : Glifo;
-        using (Font f = new Font("Segoe MDL2 Assets", 9f))
+        using (Font f = Tema.F("Segoe MDL2 Assets", 9f))
         using (SolidBrush b = new SolidBrush(Color.FromArgb(240, 245, 248)))
         {
             StringFormat sf = new StringFormat();
@@ -1949,7 +2020,7 @@ class Pelicula : Control
         double k = tDisco < 0 ? 1 : Math.Min(1, (Ahora() - tDisco) / 0.9);
         k = 1 - Math.Pow(1 - k, 4);
         RectangleF r = new RectangleF(E(72), E(493), Width - E(72) - E(40) - E(214), E(6));
-        using (Font f = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+        using (Font f = Tema.F("Segoe UI", 9.5f, FontStyle.Bold))
         using (SolidBrush b = new SolidBrush(Color.FromArgb(222, 230, 232))) g.DrawString(disco, f, b, E(38), E(486));
         using (GraphicsPath p = Dibujo.Redondeado(r, E(3)))
         {
@@ -1970,14 +2041,14 @@ class Pelicula : Control
         }
         string t = (sumaGB > 0 ? "+" + Instalador.EnGigas(sumaGB) + "  ·  " : "") + Instalador.EnGigas(libreGB) + " GB libres";
         using (StringFormat sf = new StringFormat())
-        using (Font f = new Font("Segoe UI", 9.5f))
+        using (Font f = Tema.F("Segoe UI", 9.5f))
         using (SolidBrush b = new SolidBrush(Color.FromArgb(200, 210, 214)))
         { sf.Alignment = StringAlignment.Far; g.DrawString(t, f, b, new RectangleF(Width - E(40) - E(204), E(486), E(206), E(20)), sf); }
     }
 
     void PintarEleccion(Graphics g)
     {
-        using (Font f = new Font("Segoe UI", 10.5f, FontStyle.Bold))
+        using (Font f = Tema.F("Segoe UI", 10.5f, FontStyle.Bold))
             g.DrawString("¿Dónde lo instalo?", f, Brushes.White, E(38), E(394));
         RectangleF caja = new RectangleF(E(40), E(421), Width - E(80), E(44));
         using (GraphicsPath p = Dibujo.Redondeado(caja, E(22)))
@@ -1985,13 +2056,13 @@ class Pelicula : Control
         using (Pen pen = new Pen(Color.FromArgb(HayProblema ? 255 : 120, HayProblema ? Tema.Aviso : Color.White), 1f))
         { g.FillPath(b, p); g.DrawPath(pen, p); }
         using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
-        using (Font f = new Font("Segoe UI", 12f))
+        using (Font f = Tema.F("Segoe UI", 12f))
         {
             sf.LineAlignment = StringAlignment.Center;
             sf.Trimming = StringTrimming.EllipsisPath;
             g.DrawString(Ruta, f, Brushes.White, new RectangleF(caja.X + E(16), caja.Y, caja.Width - E(172), caja.Height), sf);
         }
-        using (Font f = new Font("Segoe UI", 9.5f))
+        using (Font f = Tema.F("Segoe UI", 9.5f))
         using (SolidBrush a = new SolidBrush(HayProblema ? Tema.Aviso : Color.FromArgb(222, 230, 232)))
             g.DrawString(Linea1, f, a, E(38), E(467));
         PintarDisco(g);
@@ -2088,10 +2159,10 @@ class Pelicula : Control
             g.FillRectangle(Brushes.Black, 0, H - barraAlta, W, barraAlta);
 
             if (Logo != null) g.DrawImage(Logo, E(26), E(20), E(30), E(30));
-            using (Font f = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            using (Font f = Tema.F("Segoe UI", 9.5f, FontStyle.Bold))
             using (SolidBrush b = new SolidBrush(Color.FromArgb(200, 210, 215)))
                 g.DrawString((Desinstalar ? "Desinstalar " : "Instalar ") + Instalador.NOMBRE, f, b, E(64), E(26));
-            using (Font f1 = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+            using (Font f1 = Tema.F("Segoe UI", 8.5f, FontStyle.Bold))
             using (SolidBrush oro = new SolidBrush(Color.FromArgb(226, 176, 79)))
             {
                 if (Marca != null)
@@ -2108,10 +2179,10 @@ class Pelicula : Control
                 else
                     Espaciado(g, "CINEMA PRODUCTIONS PRESENTA", f1, oro, W / 2, E(116), E(6));
             }
-            using (Font f2 = new Font("Segoe UI Light", 30f))
+            using (Font f2 = Tema.F("Segoe UI Light", 30f))
             using (SolidBrush bl = new SolidBrush(Color.White))
                 Espaciado(g, Desinstalar ? "DESINSTALAR" : "TRÁILER AUTOMÁTICO", f2, bl, W / 2, E(138), E(8));
-            using (Font f3 = new Font("Segoe UI", 9f))
+            using (Font f3 = Tema.F("Segoe UI", 9f))
             using (SolidBrush gr = new SolidBrush(Color.FromArgb(175, 190, 195)))
                 Espaciado(g, Desinstalar ? "TRÁILER AUTOMÁTICO" : "VERSIÓN " + Version, f3, gr, W / 2, E(206), E(3));
 
@@ -2124,7 +2195,7 @@ class Pelicula : Control
                     using (GraphicsPath h1 = Dibujo.Redondeado(new RectangleF(x, tira.Y + E(7), E(10), E(7)), E(2))) g.FillPath(hoyo, h1);
                     using (GraphicsPath h2 = Dibujo.Redondeado(new RectangleF(x, tira.Bottom - E(14), E(10), E(7)), E(2))) g.FillPath(hoyo, h2);
                 }
-            using (Font f = new Font("Segoe UI", 8.5f))
+            using (Font f = Tema.F("Segoe UI", 8.5f))
             using (SolidBrush b = new SolidBrush(Color.FromArgb(140, 155, 160)))
             {
                 StringFormat sf = new StringFormat(); sf.Alignment = StringAlignment.Center; sf.LineAlignment = StringAlignment.Center;
@@ -2198,11 +2269,11 @@ class Pelicula : Control
                 texto = Pasos[PasoActual].Accion.TrimEnd('.', '…') + "  ·  escena " + (PasoActual + 1) + " de " + Pasos.Count;
             else texto = "Preparando…";
             float yTexto = E(410);
-            using (Font f = new Font("Segoe UI", 11.5f, TextoFinal != null ? FontStyle.Bold : FontStyle.Regular))
+            using (Font f = Tema.F("Segoe UI", 11.5f, TextoFinal != null ? FontStyle.Bold : FontStyle.Regular))
             using (SolidBrush b = new SolidBrush(colTexto))
                 g.DrawString(texto, f, b, E(40), yTexto);
             if (TextoError == null)
-                using (Font f = new Font("Segoe UI Light", 15f))
+                using (Font f = Tema.F("Segoe UI Light", 15f))
                 using (SolidBrush b = new SolidBrush(Color.White))
                 {
                     string pc = ((int)Math.Round(mostrado * 100)) + " %";
@@ -2233,7 +2304,7 @@ class BotonFino : Control
                  ControlStyles.ResizeRedraw, true);
         BackColor = Color.Black;
         Cursor = Cursors.Hand;
-        Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        Font = Tema.F("Segoe UI", 9.5f, FontStyle.Bold);
     }
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hover = abajo = false; Invalidate(); base.OnMouseLeave(e); }
@@ -2302,11 +2373,11 @@ class ListaPasos : Control
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-        using (Font fp = new Font("Segoe UI", 9f, FontStyle.Bold))
+        using (Font fp = Tema.F("Segoe UI", 9f, FontStyle.Bold))
             TextRenderer.DrawText(g, "PASOS", fp, new Point((int)(4 * Esc), 0), Tema.Suave, TextFormatFlags.NoPadding);
         if (Pasos == null) return;
-        using (Font f = new Font("Segoe UI", 10.5f))
-        using (Font fb = new Font("Segoe UI", 10.5f, FontStyle.Bold))
+        using (Font f = Tema.F("Segoe UI", 10.5f))
+        using (Font fb = Tema.F("Segoe UI", 10.5f, FontStyle.Bold))
         {
             int y = (int)(26 * Esc), alto = (int)(32 * Esc);
             foreach (Paso p in Pasos)
