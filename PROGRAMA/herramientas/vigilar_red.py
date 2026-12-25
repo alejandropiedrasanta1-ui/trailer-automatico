@@ -58,7 +58,7 @@ DICE = {"siempre": "de la lista", "pedido": "solo cuando la persona lo pide o fa
 
 def grupo(nombre, ip="8.8.8.8"):
     """En qué grupo cae una conexión. Con varios nombres posibles manda Google y luego el de la lista; una pista («?…») nunca da verde."""
-    if not ipaddress.ip_address(ip).is_global:
+    if ip and not ipaddress.ip_address(ip).is_global:
         return "local"
     ns = (nombre or "").lower().split()
 
@@ -106,7 +106,7 @@ def sni(t):
 
 
 def dns(d):
-    """(lo que se preguntó, [IPs]) de una respuesta de DNS; (None, []) si no lo es."""
+    """(lo que se pregunta, [IPs]) de un mensaje de DNS: sin IPs si es la pregunta; (None, []) si no lo es."""
     def nombre(p):
         partes, fin = [], None
         for _ in range(60):
@@ -122,9 +122,11 @@ def dns(d):
         return ".".join(partes).lower(), fin or p + 1
     try:
         _id, banderas, preguntas, respuestas = struct.unpack(">4H", d[:8])
-        if not banderas & 0x8000 or preguntas != 1:
+        if preguntas != 1:
             return None, []
         que, p = nombre(12)
+        if not banderas & 0x8000:
+            return que, []
         p, ips = p + 4, []
         for _ in range(respuestas):
             _n, p = nombre(p)
@@ -139,8 +141,9 @@ def dns(d):
 
 
 class CapturaMac:
-    """tcpdump sobre «pktap», que en Mac dice el proceso de cada paquete: cada conexión que se abre (SYN), cada saludo TLS (el nombre), las
-    respuestas de DNS y lo que vaya por QUIC. No muestrea: lo que sale, se ve."""
+    """tcpdump sobre «pktap», que en Mac dice el proceso de cada paquete: cada conexión que se abre (SYN), cada saludo TLS (el nombre), lo que
+    vaya por QUIC y el DNS, donde dice también por cuenta de quién se pregunta (eproc). No muestrea, y si se le escapa un paquete quedan los
+    otros: para no ver un sitio tendría que perder la pregunta, la apertura y el saludo."""
     TLS = "tcp[((tcp[12:1] & 0xf0) >> 2):1] = 0x16 and tcp[((tcp[12:1] & 0xf0) >> 2) + 5:1] = 0x01"
     FILTRO = "(tcp[tcpflags] & (tcp-syn|tcp-ack) = tcp-syn) or (%s) or udp port 53 or udp port 443 or (ip6 and tcp)" % TLS
     # las opciones de Apple cambian de un macOS a otro: la primera con la que se vea el control
@@ -154,6 +157,7 @@ class CapturaMac:
     def __init__(self, carpeta):
         self.carpeta, self.p, self.candado = carpeta, None, threading.Lock()
         self.vistas, self.dadas, self.de_ip = {}, set(), {}          # (puerto propio, ip, puerto) -> [hora, pid, proceso, nombre]
+        self.preguntas = {}                                          # (pid, nombre) -> (hora, proceso)
         self.cabeza, self.datos, self.ultima, self.paquetes = None, bytearray(), 0.0, 0
 
     def empieza(self):
@@ -172,7 +176,7 @@ class CapturaMac:
         self.crudo = open(os.path.join(self.carpeta, "tcpdump_%d.txt" % i), "w", encoding="utf-8")
         self.crudo.write("tcpdump %s %s\n" % (" ".join(como), filtro))
         self.crudo.flush()
-        self.p = subprocess.Popen(["sudo", "-n", "tcpdump"] + como + ["-n", "-l", "-x", "-s", "0", filtro], stdout=subprocess.PIPE,
+        self.p = subprocess.Popen(["sudo", "-n", "tcpdump"] + como + ["-n", "-l", "-x", "-s", "0", "-B", "65536", filtro], stdout=subprocess.PIPE,
                                   stderr=self.crudo, text=True, errors="replace", bufsize=1)
         threading.Thread(target=self._lee, args=(self.p, self.crudo), daemon=True).start()
         time.sleep(2.0)
@@ -237,6 +241,10 @@ class CapturaMac:
             que, ips = dns(resto[8:])
             for ip in ips:
                 self.de_ip.setdefault(ip, []).append(que)
+        elif proto == 17 and dp == 53:
+            que = dns(resto[8:])[0]
+            if que:
+                self.preguntas.setdefault((int(quien[2]), que), (time.time(), quien[1]))
         elif proto == 6 and len(resto) >= 20:
             if resto[13] & 0x12 == 0x02:
                 self.vistas.setdefault(clave, [time.time(), int(quien[2]), quien[1], None])
@@ -261,10 +269,12 @@ class CapturaMac:
         return r
 
     def acaba(self):
-        """TODAS otra vez, ya con el nombre que llegó tarde."""
+        """TODAS otra vez, ya con el nombre que llegó tarde, y los sitios por los que se preguntó sin que se viera abrir la conexión (sin IP)."""
         time.sleep(1.5)
         self._cierra()
-        r = sorted(self._filas(), key=lambda f: f[0])
+        r = self._filas()
+        con = {(f[1], n) for f in r for n in (f[5] or "").split()}
+        r = sorted(r + [(h, pid, exe, "", 53, n) for (pid, n), (h, exe) in self.preguntas.items() if (pid, n) not in con], key=lambda f: f[0])
         with open(os.path.join(self.carpeta, "conexiones_mac.json"), "w", encoding="utf-8") as f:
             json.dump([list(x) for x in r], f, indent=1, ensure_ascii=False)
         return r
@@ -774,7 +784,7 @@ def main(args):
     for h, pid, exe, ip, puerto, nombre in todas:
         if nuestros.es_suya(pid, h) or MAC and CASA[:15] in exe:         # (en Mac no hay otro: el que nació y murió entre dos miradas)
             x = de.setdefault((grupo(nombre, ip), nombre or ip), {"veces": 0, "quien": set(), "primera": h})
-            x["veces"] += 1
+            x["veces"] += bool(ip)                                   # (0: lo preguntó y no se vio abrir la conexión)
             x["quien"].add(exe)
     con_ias, rojo = "--con-ias" in args, "--rojo" in args
     for (g, nombre), x in sorted(de.items(), key=lambda p: p[1]["primera"]):

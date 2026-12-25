@@ -10,6 +10,8 @@
 #   solo = actualizar: nada mas eso.   solo = windows | mac: lo publicado, solo ahi (instalar, abrir, cerrar y desinstalar).
 #   solo = red: a donde se conecta el programa mientras analiza cientos de fotos y hace un video (herramientas/vigilar_red.py). Mira la version
 #   publicada que diga «desde» o, con «compilacion», ese .dmg sin publicar. Hasta la 1.9.147 se espera ROJO: su MediaPipe avisa a Google.
+#   solo = motor: (para la 1.9.149, con el codigo de la rama) hacer un video sin ningun editor (herramientas/probar_motor_propio.py) y poner un
+#   paquete de IA pequeno, con enlaces y permisos (compilar/ia/empaquetar.py mini + herramientas/probar_paquete_ia.py), en Mac y en Windows.
 #   macs = ["macos-26"]: en que Mac (de fabrica, 15 y 26); vale para mac, actualizar y estilos. macs = [] es ninguna: solo Windows.
 #   compilacion = <numero de una ejecucion de «Instaladores Mac»>: con solo = mac, prueba ESE .dmg, sin publicarlo.
 #   manifiesto = <version.json firmado, en base64>: con solo = actualizar y compilacion, un cliente de antes se actualiza a ESE .dmg, que
@@ -22,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       solo:
-        description: "Vacio = todo · estilos · actualizar · windows · mac · red"
+        description: "Vacio = todo · estilos · actualizar · windows · mac · red · motor"
         type: string
         default: ""
       desde:
@@ -272,6 +274,73 @@ jobs:
         if: always()
         with:
           name: red-windows-2025
+          path: prueba/
+          retention-days: 5
+  motor-mac:
+    if: ${{ inputs.solo == 'motor' && inputs.macs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.macs) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Preparar (las librerias del programa y su ffmpeg)
+        run: |
+          echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(sysctl -n machdep.cpu.brand_string) · $(($(sysctl -n hw.memsize) / 1073741824)) GB"
+          grep -vE '^(pyinstaller|dmgbuild)' PROGRAMA/compilar/mac/requisitos_mac.txt > "$RUNNER_TEMP/librerias.txt"
+          python3 -m pip install -q --disable-pip-version-check -r "$RUNNER_TEMP/librerias.txt"
+          mkdir -p "$RUNNER_TEMP/ff" prueba
+          for B in ffmpeg ffprobe; do
+            curl -fsSL --retry 4 --retry-delay 10 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$B.zip" -o "$RUNNER_TEMP/$B.zip"
+            unzip -o -q "$RUNNER_TEMP/$B.zip" -d "$RUNNER_TEMP/ff"; chmod +x "$RUNNER_TEMP/ff/$B"
+          done
+          echo "$RUNNER_TEMP/ff" >> "$GITHUB_PATH"
+      - name: Un video sin ningun editor
+        run: python3 PROGRAMA/herramientas/probar_motor_propio.py --mini --salida prueba/motor --ffmpeg "$RUNNER_TEMP/ff" 2>&1 | tee prueba/motor.txt; exit "${PIPESTATUS[0]}"
+      - name: Un paquete de IA pequeno, puesto por el programa
+        if: ${{ !cancelled() }}
+        run: |
+          python3 PROGRAMA/compilar/ia/empaquetar.py mini "$RUNNER_TEMP/paquete"
+          export TRAILER_IA_PAQUETE="$RUNNER_TEMP/paquete/IA/indice.json" TRAILER_IA_SOLO_AQUI=1
+          python3 PROGRAMA/herramientas/probar_paquete_ia.py --piezas "$RUNNER_TEMP/paquete/IA" --en "$RUNNER_TEMP/puesto" 2>&1 | tee prueba/paquete.txt; exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: motor-${{ matrix.runner }}
+          path: prueba/
+          retention-days: 5
+  motor-windows:
+    if: ${{ inputs.solo == 'motor' }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Preparar (las librerias del programa y un ffmpeg)
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_VideoController | ForEach-Object { "tarjeta: $($_.Name)" }
+          Get-Content PROGRAMA/compilar/requisitos.txt | Where-Object { $_ -match '^(PySide6|QtAwesome|numpy|pillow|opencv-python-headless|onnxruntime|certifi|pywin32)' } | Set-Content "$env:RUNNER_TEMP\librerias.txt"
+          python -m pip install -q --disable-pip-version-check -r "$env:RUNNER_TEMP\librerias.txt"
+          choco install ffmpeg -y --no-progress | Select-Object -Last 2
+      - name: Un video sin ningun editor, sin tarjeta NVIDIA
+        shell: pwsh
+        run: python PROGRAMA/herramientas/probar_motor_propio.py --mini --salida prueba/motor; exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: motor-windows-2025
           path: prueba/
           retention-days: 5
   estilos-mac:

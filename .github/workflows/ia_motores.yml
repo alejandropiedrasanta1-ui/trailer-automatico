@@ -7,12 +7,14 @@
 #   python PROGRAMA/compilar/ia/preparar_ia.py juntar <ia.json de cada artifact>
 #   python PROGRAMA/compilar/ia/preparar_ia.py publicar --piezas <carpeta con todas las piezas>   (muestra el comando)
 # gh workflow run "Motores de IA" --ref <rama> -f solo=mac
+#   solo = opencv: nada mas el OpenCV propio de la Mac, sin el FFmpeg GPL de la rueda de PyPI (compilar/mac/opencv_mac.sh), comparado con el de
+#   PyPI (comparar_opencv.py). Deja la rueda en "Artifacts".
 name: Motores de IA
 on:
   workflow_dispatch:
     inputs:
       solo:
-        description: "mac | windows; vacio = todo"
+        description: "mac | windows | opencv; vacio = los dos motores"
         required: false
         default: ""
       equipo:
@@ -23,7 +25,7 @@ permissions:
   contents: read
 jobs:
   motor:
-    if: ${{ inputs.solo != 'mac' }}
+    if: ${{ inputs.solo == '' || inputs.solo == 'windows' }}
     strategy:
       fail-fast: false
       matrix:
@@ -52,8 +54,40 @@ jobs:
           path: piezas
           retention-days: 7
           compression-level: 0
+  opencv:
+    if: ${{ inputs.solo == 'opencv' }}
+    runs-on: ${{ inputs.equipo }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Compilar OpenCV sin FFmpeg
+        run: |
+          echo "equipo: $(sw_vers -productVersion) · $(sysctl -n machdep.cpu.brand_string) · $(xcodebuild -version | head -1) · cmake $(cmake --version | head -1 | cut -d' ' -f3)"
+          time bash PROGRAMA/compilar/mac/opencv_mac.sh rueda
+          (cd rueda && shasum -a 256 *.whl | tee huella.sha256)
+      - name: Que da lo mismo que el de PyPI
+        run: |
+          M=PROGRAMA/compilar/mac; NP="$(grep '^numpy==' $M/requisitos_mac.txt)"
+          for q in pypi nuestro; do
+            python3 -m venv "$RUNNER_TEMP/$q"; "$RUNNER_TEMP/$q/bin/python" -m pip install -q --disable-pip-version-check "$NP"
+          done
+          "$RUNNER_TEMP/pypi/bin/python" -m pip install -q --disable-pip-version-check "$(grep '^opencv-python-headless==' $M/requisitos_mac.txt)"
+          "$RUNNER_TEMP/nuestro/bin/python" -m pip install -q --disable-pip-version-check --no-deps rueda/*.whl
+          for q in pypi nuestro; do echo "== $q"; "$RUNNER_TEMP/$q/bin/python" $M/comparar_opencv.py calcula "rueda/$q.npz" 2>&1 | grep -v WARN; done
+          "$RUNNER_TEMP/nuestro/bin/python" $M/comparar_opencv.py compara rueda/pypi.npz rueda/nuestro.npz | tee rueda/comparado.txt
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: opencv-mac-arm64
+          path: rueda
+          retention-days: 7
+          compression-level: 0
   mac:
-    if: ${{ inputs.solo != 'windows' }}
+    if: ${{ inputs.solo == '' || inputs.solo == 'mac' }}
     runs-on: ${{ inputs.equipo }}
     timeout-minutes: 90
     steps:
