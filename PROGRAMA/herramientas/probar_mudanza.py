@@ -3,7 +3,7 @@
 probar_mudanza.py - (24-dic) La prueba de nucleo/mudanza.py con instalaciones de MENTIRA (carpetas temporales y un usuario inventado:
 no toca la de la persona). Lo que mueve son datos de verdad de la gente: aquí se comprueba, archivo por archivo, que nada se pierde.
 
-  python PROGRAMA/herramientas/probar_mudanza.py [--otro-disco E:/algo] [--solo 3,7]        (las corre a la vez: ~1 min)
+  python PROGRAMA/herramientas/probar_mudanza.py [--otro-disco E:/algo] [--solo 3,7] [--a-la-vez 5]        (~1 min; con el equipo cargado, 10)
 
 Cada prueba sale de una manera REAL de perder archivos que encontró la revisión de la primera versión (la que quitaba lo de antes
 sin preguntar). Regla que valen todas: la mudanza no borra nada; lo de antes solo se va con liberar(), y nada de lo que hubiera en
@@ -934,6 +934,67 @@ def p31_corte_y_otra_letra(aqui, _lejos):
         rutas_al_dia(u, otra)
 
 
+COPIADO_Y_CORTADO = "mudanza._juntar = lambda *a, **k: os._exit(9)"      # todo copiado y comprobado, y se corta antes de ponerlo en su sitio
+A_MEDIO_PONER = "j0, k0 = mudanza._juntar, [0]\ndef j(*a, **k):\n    k0[0] += 1\n    if k0[0] == 8:\n        os._exit(9)\n    return j0(*a, **k)\nmudanza._juntar = j"      # o ya poniéndolo
+
+
+def donde_esta(h, *raices):
+    """¿Dónde hay un archivo con ese contenido?"""
+    return [os.path.join(r, k) for r in raices for k, v in huella(r).items() if v == h] if h else []
+
+
+def p32_borro_lo_de_antes(aqui, lejos):
+    """Cancela, borra de C: lo que cree ya pasado y vuelve a instalar AHÍ MISMO: lo de .mudanza es lo único que queda. No se pierde nada."""
+    from concurrent.futures import ThreadPoolExecutor
+    casos = (("todo", lambda u: [limpiar(d) for d in u.partes]), ("solo un evento", lambda u: limpiar(u.evento)), ("un video del evento", lambda u: os.remove(
+        os.path.join(u.evento, "VIDEO TERMINADO", "3 MIN.mp4"))), ("una tarjeta", lambda u: limpiar(os.path.join(u.usb, "tarjeta 2"))), ("los datos, y el programa hizo otros", lambda u: (
+            limpiar(u.datos), poner(os.path.join(u.datos, "config.json"), '{"nuevo": 1}', time.time() + 90))))
+
+    def uno(x):
+        (i, j), out = x, []
+
+        def ver(*a):
+            out.append(a)
+        que, borrar = casos[i]
+        u, casa = Usuario(aqui, "u%d%d" % (i, j)), os.path.join(lejos, "casa %d%d" % (i, j))
+        for d in u.partes:                               # (cada archivo, distinto de todos: así se sabe si falta uno)
+            for r in huella(d):
+                if r not in CON_RUTAS and not r.endswith(".jpg"):
+                    p = os.path.join(d, r)
+                    poner(p, ("%s %s " % (u.yo, r)).encode() * 700, os.stat(_l(p)).st_mtime)
+        poner(os.path.join(u.usb, "tarjeta 2", "C0007.MP4"), b"segunda tarjeta" * 5000, 1_700_000_500)
+        poner(os.path.join(u.evento, "VIDEO TERMINADO", "3 MIN.mp4"), b"tres minutos" * 5000)
+        u.antes = {k: huella(k, ("actualizacion", "temporal", "cache") if v == "Datos" else ()) for k, v in u.partes.items()}
+        ver(u.correr(casa, antes="en(70, lambda: os._exit(9))" if j else COPIADO_Y_CORTADO)[0] == 9, "borró %s (%s)" % (que, "a mitad" if j else "con todo copiado"))
+        copiado = set(huella(casa).values())
+        borrar(u)
+        quedaba = (copiado | set(huella(u.yo).values())) & {h for d in u.partes for h in u.antes[d].values()}
+        suyas = {u.antes[u.datos][r] for r in CON_RUTAS}         # (estos tres cambian de contenido al corregir sus rutas: valen en su sitio, o tal cual)
+
+        def falta():
+            hay = set(huella(casa).values()) | set(huella(u.yo).values())
+            return [h for h in quedaba - hay - suyas] + [r for r in CON_RUTAS if u.antes[u.datos][r] in quedaba and not (
+                u.antes[u.datos][r] in hay or i != 4 and os.path.isfile(os.path.join(casa, "Datos", r)))]
+        c, fin, err = u.correr(casa)
+        ver(c == 0 and not falta(), "   vuelve a instalar: de lo que quedaba (%d), no falta nada" % len(quedaba), (c, fin, err, falta()[:5]))
+        ver(not os.path.exists(os.path.join(casa, ".mudanza")), "   y sin restos a medias", os.path.exists(os.path.join(casa, ".mudanza")) and huella(os.path.join(casa, ".mudanza")))
+        if i < 2 and not j:                              # lo que se borró ENTERO está en su sitio de siempre dentro de la casa, y con sus rutas al día
+            mal = todo_en(u, casa, callado=True) + rutas_mal(u, casa)
+            ver(not mal, "   cada cosa en su sitio, y las rutas al día", mal[:4])
+        if i == 2 and not j:
+            ver(donde_esta(hashlib.md5(b"tres minutos" * 5000).hexdigest(), os.path.join(casa, "Lo de antes")), "   el video suelto, en «Lo de antes»")
+            c, fin, _ = u.correr(casa, "faltan")
+            ver(json.loads(fin.split(" ", 1)[1])[0] == 1, "   y se pregunta solo por él", fin)
+        if i < 4:                                        # (con unos datos nuevos encima, los viejos se quedan en «Lo de antes» hasta que diga que se liberen)
+            c, fin, err = u.correr(casa, "liberar")
+            ver(c == 0 and "[]]" in fin and not falta(), "   liberado, tampoco", (fin, err, falta()[:5]))
+        return out
+    with ThreadPoolExecutor(5) as ex:
+        for out in ex.map(uno, [(i, j) for i in range(len(casos)) for j in (0, 1)]):
+            for a in out:
+                ver(*a)
+
+
 PRUEBAS = [v for k, v in sorted(((k, v) for k, v in globals().items() if k.startswith("p") and k[1:2].isdigit()), key=lambda x: int(x[0][1:].split("_")[0]))]
 
 
@@ -969,12 +1030,13 @@ def main():
         return una(int(a[a.index("--una") + 1]), a[a.index("--aqui") + 1], a[a.index("--lejos") + 1])
     otro = a[a.index("--otro-disco") + 1] if "--otro-disco" in a else os.path.join(AQUI, "..", "datos", "pruebas")
     solo = [int(x) for x in a[a.index("--solo") + 1].split(",")] if "--solo" in a else range(1, len(PRUEBAS) + 1)
+    juntas = int(a[a.index("--a-la-vez") + 1]) if "--a-la-vez" in a else 5
     base, lejos, mal = tempfile.mkdtemp(prefix="mud_"), tempfile.mkdtemp(prefix="mud_", dir=os.path.abspath(otro)), []
     print("lo de antes en", base[:2], "· la casa en", lejos[:2], flush=True)
     try:
         cola, vivos = list(solo), []
         while cola or vivos:
-            while cola and len(vivos) < 5:
+            while cola and len(vivos) < juntas:
                 i = cola.pop(0)
                 d1, d2 = os.path.join(base, str(i)), os.path.join(lejos, str(i))
                 os.makedirs(d1), os.makedirs(d2)

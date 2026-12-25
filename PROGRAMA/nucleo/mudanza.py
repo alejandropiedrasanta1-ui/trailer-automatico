@@ -14,7 +14,9 @@ archivos así —un corte, un archivo nuevo, volver a una carpeta de antes, un d
   · En el MISMO disco cada carpeta cambia de sitio ENTERA, al instante, o no se mueve ninguna; el enlace queda ya.
   · Si en la casa hay un archivo distinto con ese nombre, se quedan los dos: «x (de antes).ext».
 Un corte no pierde nada: la próxima vez sigue donde iba. Lo que quede por terminar va en Datos/mudanza.json. Las carpetas del
-material de la persona no se tocan nunca. Se prueba con herramientas/probar_mudanza.py y probar_instalador.py.
+material de la persona no se tocan nunca. Y .mudanza TAMPOCO se vacía sin mirar (25-dic, DEMOSTRADO: quien cancelaba, borraba de C: lo que creía ya
+pasado y volvía a instalar perdía lo único que quedaba): de ahí solo se va lo que se comprueba byte a byte que está en la casa; lo demás pasa a ella
+(_lo_de_otros_intentos). Se prueba con herramientas/probar_mudanza.py y probar_instalador.py.
 """
 import filecmp
 import gzip
@@ -33,6 +35,7 @@ EN_CAMINO = ".mudanza"                               # <casa>/.mudanza: lo copia
 VIEJO = ".viejo"                                     # lo de antes, ya en la casa, mientras se borra (liberar)
 A_MEDIAS = ".~trailer"                               # un archivo que aún se está copiando
 LLEVO = "llevo.txt"                                  # <casa>/.mudanza/llevo.txt: los bytes que ya llegaron (el instalador lo descuenta de lo que hace falta)
+APARTE = "aparte"                                    # <casa>/.mudanza/aparte: lo copiado en otro intento que ya no está así en su sitio (_recoger mira qué es)
 NO_VIAJA = {"actualizacion", "temporal", "cache"}    # de Datos: se bajan o se rehacen solos
 SE_REHACE = ("proxies\\", "datos\\analisis\\cuadros\\", "datos\\miniaturas\\", "datos\\respaldos\\")    # lo que quita «Borrar caché» (limpieza)
 DEL_PROGRAMA = ("proxies\\", "datos\\")              # si llegó y ya no está, lo quitó el programa: no vuelve (un armado_en_curso.json viejo ofrecería seguirlo)
@@ -578,13 +581,113 @@ def _gb(b):
     return ("%.1f" % (b / 1e9)).replace(".", ",")
 
 
-def _vaciar(camino):
-    """Quita <casa>/.mudanza, con lo copiado que ya no hace falta. NUNCA si queda algo en «cerca»: lo del mismo disco no es una copia, es lo
-    único que hay (un corte al cambiarlo de sitio, y el disco volvió con otra letra)."""
+def _sin_vacias(raiz):
+    """Quita las carpetas vacías de `raiz`, y ella si se queda sin nada. Un archivo, o un enlace, se queda."""
+    for d, _ds, _fs in os.walk(_largo(raiz), topdown=False):
+        try:
+            os.rmdir(d)
+        except OSError:
+            pass
+
+
+def _con_algo_unico(camino):
+    """¿Hay en ese .mudanza algo del MISMO disco a medio cambiar de sitio? Eso no es una copia: es lo único que hay (se cortó, y el disco volvió
+    con otra letra)."""
     cerca, fallos = os.path.join(camino, "cerca"), []
-    if os.path.isdir(cerca) and (recorrer(cerca, (), fallos) or fallos):
+    return os.path.isdir(cerca) and bool(recorrer(cerca, (), fallos) or fallos)
+
+
+def _vaciar(camino):
+    """Quita <casa>/.mudanza si ya no guarda nada: nuestros papeles, las cachés apartadas y las carpetas vacías. (25-dic: antes la borraba entera)"""
+    if not os.path.isdir(camino) or _con_algo_unico(camino):
         return False
-    return _borrar(camino)
+    for x in os.listdir(camino):
+        p = os.path.join(camino, x)
+        if x in (LLEVO, "cerca.json"):
+            try:
+                os.remove(p)
+            except OSError:                              # (el antivirus lo mira un instante: se queda, no es motivo para fallar)
+                pass
+        elif any(x.startswith(y + " (de antes") for y in NO_VIAJA) and os.path.isdir(p):
+            _borrar(p)                                   # cachés, temporales y actualizaciones que _mover_cerca apartó: se rehacen solas
+        elif os.path.isdir(p):
+            _sin_vacias(p)
+    _sin_vacias(camino)
+    return not os.path.isdir(camino)
+
+
+def _aparte(camino, a, r):
+    """Lo de otro intento que ya no está así en su sitio, a <casa>/.mudanza/aparte: ni se pisa ni se borra (_recoger)."""
+    d = os.path.join(_largo(camino), APARTE, a, r)
+    os.makedirs(os.path.dirname(d), exist_ok=True)
+    _mover(os.path.join(_largo(camino), a, r), _libre(d) if os.path.lexists(d) else d)
+
+
+def _recoger(raiz, a, estan):
+    """`raiz`: copias que dejó un intento sin terminar de lo que va en `<casa>/<a>`. Quita SOLO lo que se comprueba, archivo por archivo y byte a byte,
+    que está en la casa (con ese nombre o con otro). Devuelve {relativa: (tamaño, fecha)} de lo demás, que se queda donde está."""
+    def copia(x):
+        r, t, f = x
+        o, d = os.path.join(_largo(raiz), r), os.path.join(_largo(rutas.CASA), a, r)
+        try:
+            if os.path.lexists(d) and _el_mismo(o, d):   # él mismo por otro camino (un enlace): no es una copia
+                return False
+            if r.endswith(A_MEDIAS):                     # se cortó copiándolo: sobra si el entero está
+                entero = d[:-len(A_MEDIAS)]
+                esta = os.path.isfile(entero) and os.path.getsize(entero) >= t
+            else:
+                esta = os.path.isfile(d) and _misma_toma(o, d)
+                if not esta and os.path.isfile(d) and abs(os.stat(d).st_mtime - f) < 2.5 and r.lower().endswith((".json", ".json.bak")):
+                    esta = _sigue_bien(o, d, t, f)       # el mismo, con las rutas ya corregidas
+                esta = esta or estan().sigue(o, t, f) is True
+            if not esta:
+                return False
+            os.chmod(o, stat.S_IWRITE)
+            os.remove(o)
+            return True
+        except OSError:
+            return False                                 # no se deja leer o quitar: se queda
+    todos = recorrer(raiz, (), [])
+    with ThreadPoolExecutor(8) as ex:
+        quedan = {r: (t, f) for (r, t, f), si in zip(todos, ex.map(copia, todos)) if not si}
+    _sin_vacias(raiz)
+    return quedan
+
+
+def _partes_de(raiz):
+    """[Datos, Proxies, Material copiado, EVENTOS TERMINADOS\\EVENTO…] lo que hay dentro de un .mudanza (o de su «aparte»)."""
+    out = [x for x in ("Datos", "Proxies", COPIADO) if os.path.isdir(os.path.join(raiz, x))]
+    ev = os.path.join(raiz, "EVENTOS TERMINADOS")
+    return out + [os.path.join("EVENTOS TERMINADOS", x) for x in (sorted(os.listdir(ev)) if os.path.isdir(ev) else ())]
+
+
+def _lo_de_otros_intentos(camino, pasaron):
+    """Con todo ya en la casa: lo que sigue en su .mudanza es de otro intento y ya no estaba así en su sitio. Lo que es copia de algo de la casa se va; del
+    resto, lo que se quitó ENTERO de su sitio (la persona lo borró creyéndolo ya pasado) pasa a la casa; y lo suelto, a <casa>/Lo de antes, y se
+    pregunta por ello como por lo demás (pendiente). Devuelve lo que se apunta en «quitar»."""
+    casa, out, hecho, turno = rutas.CASA, [], [], threading.Lock()
+    if not os.path.isdir(camino) or _con_algo_unico(camino):
+        return out
+
+    def estan():                                         # (tarda en hacerse y casi nunca hace falta: la primera vez que se pide)
+        with turno:
+            if not hecho:
+                hecho.append(_EnLaCasa())
+            return hecho[0]
+    for a in _partes_de(camino):                         # (de casa a casa, los eventos van en una sola pieza: su carpeta de arriba)
+        if a not in pasaron and os.path.dirname(a) not in pasaron and _recoger(os.path.join(camino, a), a, estan):
+            _juntar(os.path.join(camino, a), os.path.join(casa, a), True)
+    aparte = os.path.join(camino, APARTE)
+    for i, a in enumerate(_partes_de(aparte)):
+        quedan = _recoger(os.path.join(aparte, a), a, estan)
+        if quedan:
+            d = os.path.join(casa, SOBRA, a)
+            d = _libre(d) if os.path.lexists(d) else d
+            _juntar(os.path.join(aparte, a), d)
+            lista = "mudanza_lista_%d_s%d.gz" % (time.time_ns() // 1_000_000, i)
+            _guardar_lista(lista, quedan)
+            out.append([d, os.path.join(casa, a), False, lista, sum(t for t, _f in quedan.values())])
+    return out
 
 
 def _deshacer(camino):
@@ -658,10 +761,18 @@ def mudar(est, vieja=None, programa=None):
         piezas.append(_Pieza(de, a, enlace, suya))
         if est.parar():
             raise NoCabe("Cancelado: no se tocó nada.")
-    if not piezas and not sigue:
+    # (de lo que se borró de su sitio, y aquí se había copiado ya, también se corrigen las rutas)
+    ya_no = [(de, os.path.join(casa, a)) for de, a, _e in _origenes(vieja)] + ([] if vieja else [
+        (os.path.join(rutas._escritorio(), os.path.basename(a)), os.path.join(casa, a)) for a in _partes_de(camino) if os.path.dirname(a)])
+    if not piezas and not sigue:                         # (y si aquí quedó una mudanza a medias, puede ser lo único que hay)
+        habia = bool(_partes_de(camino) or _partes_de(os.path.join(camino, APARTE)))
+        if habia:
+            sobra = _lo_de_otros_intentos(camino, set())
+            corregir_rutas(rutas.DATOS, ya_no)
+            _apuntar(quitar=(_apuntado().get("quitar") or []) + sobra)
         _vaciar(camino)
         rutas.apuntar_casa()
-        return "no había nada de antes"
+        return "lo que se había copiado la otra vez ya está en su sitio" if habia else "no había nada de antes"
     aqui = _disco(casa)
     lejos, cerca = [p for p in piezas if _disco(p.de) != aqui], [p for p in piezas if _disco(p.de) == aqui]
     if lejos:
@@ -697,8 +808,13 @@ def mudar(est, vieja=None, programa=None):
                 enlazar(aqui_, _al_dia(lleva, cambios))
         if p.a == "Datos":
             _poner_fuentes(p.de, p.en_casa)
+    ahora = {p.a for p in piezas}                        # (lo que un corte dejó a medio poner y ya no está en su sitio de antes, también pasa)
+    por_corregir = cambios + ([(programa, os.path.join(casa, "Programa"))] if programa else [])
+    if _partes_de(camino) or _partes_de(os.path.join(camino, APARTE)):
+        sobra += _lo_de_otros_intentos(camino, ahora)
+        por_corregir += [x for x in ya_no if _nc(x[0]) not in {_nc(y[0]) for y in cambios}]
     est.progreso(96, "Corrigiendo las rutas guardadas")
-    n_r = corregir_rutas(rutas.DATOS, cambios + ([(programa, os.path.join(casa, "Programa"))] if programa else []))
+    n_r = corregir_rutas(rutas.DATOS, por_corregir)
     d = _apuntado()
     quitar = [[x[0], _al_dia(x[1], cambios)] + list(x[2:]) for x in d.get("quitar") or [] if x[0] not in [p.de for p in lejos]]
     for i, p in enumerate(lejos):
@@ -716,6 +832,10 @@ def mudar(est, vieja=None, programa=None):
             if enlazar(p.suya, p.en_casa):
                 _apuntar(enlaces=[x for x in _apuntado().get("enlaces") or [] if x[0] != p.suya] + [[p.suya, p.en_casa]])
     if not any(_dentro(x, camino) for x in _apuntado().get("restos") or {}):
+        if _partes_de(camino) or _partes_de(os.path.join(camino, APARTE)):      # (esperaba a que se resolviera algo que no se dejó mover)
+            sobra = _lo_de_otros_intentos(camino, ahora)
+            corregir_rutas(rutas.DATOS, por_corregir + ya_no)
+            _apuntar(quitar=(_apuntado().get("quitar") or []) + sobra)
         _vaciar(camino)
     rutas.apuntar_casa()
     _apuntar(en_curso=False)
@@ -758,6 +878,7 @@ def _copiar_lejos(est, lejos, casa, camino):
     def llego(a, r, t, f):                               # ya copiado, o ya en su sitio de un intento anterior
         return _igual(os.path.join(_largo(camino), a, r), t, f) or _igual(os.path.join(_largo(casa), a, r), t, f)
     faltan = [(p, r, t, f) for p in lejos for r, t, f in p.archivos if not llego(p.a, r, t, f)]
+    habia = {(x[0].a, x[1]) for x in faltan if os.path.lexists(os.path.join(_largo(camino), x[0].a, x[1]))} if os.path.isdir(camino) else set()
     por_copiar = sum(x[2] for x in faltan)
     libre = shutil.disk_usage(casa).free
     if por_copiar + MARGEN_GB * 1e9 > libre:
@@ -796,6 +917,9 @@ def _copiar_lejos(est, lejos, casa, camino):
             if basta.is_set():
                 return
             try:
+                if (p.a, r) in habia:                    # otro contenido, de un intento anterior: ni se pisa (en su sitio puede haber ya otra cosa: _recoger)
+                    _aparte(camino, p.a, r)
+                    habia.discard((p.a, r))
                 s = os.stat(o)                           # como está AHORA: un registro que crece no tumba la mudanza
                 return _copiar(o, os.path.join(_largo(camino), p.a, r), s.st_size, s.st_mtime, avisar)
             except FileNotFoundError as ex:
@@ -843,9 +967,13 @@ def _copiar_lejos(est, lejos, casa, camino):
         otras = tuple(q.a[len(p.a) + 1:] + os.sep for q in lejos if q.a != p.a and _dentro(q.a, p.a))      # (Datos\licencia va aparte)
         suyos = set().union(*(q.vistos for q in lejos if q.a == p.a))      # (la misma carpeta, repartida en dos sitios por un corte)
         for r, _t, _f in recorrer(raiz, (), []) if os.path.isdir(raiz) else ():
-            if r not in suyos and not r.startswith(otras):           # de otro intento: a medias, o de una toma que ya se llama de otra forma
+            if r in suyos or r.startswith(otras):
+                continue
+            if r.endswith(A_MEDIAS) and r[:-len(A_MEDIAS)] in suyos:      # se cortó copiándolo, y ya está entero
                 os.chmod(os.path.join(raiz, r), stat.S_IWRITE)
                 os.remove(os.path.join(raiz, r))
+            else:                                        # de otro intento, y en su sitio ya no está: puede ser lo único que queda
+                _aparte(camino, p.a, r)
 
 
 def _mover_cerca(cerca, casa, camino, propia, hay_copias, sigue):
@@ -962,10 +1090,7 @@ def liberar(log=print, avance=lambda _hechas, _de: None, traer=True):
             quedan.append(x)
         _apuntar(quitar=quedan + todas[i + 1:])
     _apuntar(quitar=quedan, traer=True)
-    try:
-        os.rmdir(os.path.join(rutas.CASA, SOBRA))
-    except OSError:
-        pass
+    _sin_vacias(os.path.join(rutas.CASA, SOBRA))
     avance(len(todas), len(todas))
     return hechos, [x[0] for x in quedan]
 
@@ -1209,7 +1334,7 @@ def casa_movida(antes, log=print):
     d = _apuntado()
     if d:
         c = [(antes, rutas.CASA)]
-        _apuntar(quitar=[[x[0], _al_dia(x[1], c)] + list(x[2:]) for x in d.get("quitar") or []],
+        _apuntar(quitar=[[_al_dia(x[0], c), _al_dia(x[1], c)] + list(x[2:]) for x in d.get("quitar") or []],      # (x[0]: «Lo de antes» va en la casa)
                  enlaces=[[x[0], _al_dia(x[1], c)] for x in d.get("enlaces") or []],
                  restos={_al_dia(k, c): _al_dia(v, c) if v else "" for k, v in (d.get("restos") or {}).items()})
     if not os.path.isfile(os.path.join(antes, rutas.MARCA_CASA)):       # (si la de antes sigue ahí, esta es una copia: lo del equipo es de la otra)
