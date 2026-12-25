@@ -41,8 +41,11 @@ TrailerAutomatico --tarea poner_ias  <estado.txt> [carpeta]     las pone; repeti
 ```
 - `estado.txt`: ruta temporal de la ventana. Cancelar = crear el archivo `<estado.txt>.parar` (como en «mudar»): para en 1-2 s
   y lo puesto se queda; esperar a que salga solo (hasta 20 s) antes de matar el proceso. Matarlo tampoco rompe nada.
-- Cuándo: DESPUÉS de «mudar» (así ve las IA que la persona ya tenía) y antes de «instalar». También al actualizar: si ya
-  están, contesta `OK` en menos de 2 s; si una cambió, solo trae esa.
+- Cuándo: en Windows, lo ÚLTIMO de todo: después de «mudar» (así ve las IA que la persona ya tenía), de los accesos, del registro de
+  Windows y de «instalar». Pueden ser horas: si se corta ahí (la luz, se cierra), el programa ya tiene que estar instalado y registrado.
+  (25-dic: iban antes de registrar; con un corte, la persona seguía días con el programa de antes y al reinstalar se perdía ese trabajo.)
+  En Mac vale también antes de «instalar»: la app ya está en Aplicaciones, y si falta «instalar» lo hace ella al abrirse (`primer_arranque`).
+  También al actualizar: si ya están, contesta `OK` en menos de 2 s; si una cambió, solo trae esa.
 - Tope de espera: ninguno por tiempo total (de un USB lento o de internet pueden ser horas). Hay vida mientras `estado.txt`
   crezca: escribe al menos una línea cada 2 s. Sin líneas nuevas en 3 min y con el proceso vivo = colgado.
 

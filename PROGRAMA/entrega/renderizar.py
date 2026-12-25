@@ -119,6 +119,8 @@ def _vigilar_tarjeta(e, log, ahora=None):
     {"t": hora de la última mirada, "base": lo que había al empezar, "dichos": {programa: GB}}."""
     if e.get("base") is not None and time.time() - e.get("t", 0.0) < TARJETA_MIRAR_S:
         return
+    if os.environ.get("TRAILER_EDITOR") == "propio":  # (25-dic) sin DaVinci: sus propios ffmpeg salían como «otro programa»
+        return
     e["t"] = time.time()
     ahora = _otros_en_tarjeta() if ahora is None else ahora
     if ahora is None:
@@ -591,6 +593,8 @@ def _solo_render(log=print):
     try:                  # lo que no es del programa no se cierra (antivirus, reglas): se dice quién ocupa la tarjeta
         import vision_ia
         otros = [(n, gb) for n, gb in ((vision_ia.memoria_video() and vision_ia._vram.get("ajenos")) or []) if "DaVinci" not in n and gb >= 1.0]
+        if os.environ.get("TRAILER_EDITOR") == "propio":      # (25-dic) sin DaVinci, la tarjeta no manda en lo que tarda
+            otros = []
         quien = " y ".join("%s (%s GB)" % (n, ("%.1f" % gb).replace(".", ",")) for n, gb in otros)
         if otros:
             log("AVISO: para que DaVinci renderice más rápido, cierra lo que también usa la tarjeta: %s." % quien)

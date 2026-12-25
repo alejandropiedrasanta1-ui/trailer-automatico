@@ -7169,6 +7169,14 @@ def app():
                                       lambda d=desde: self._cerrar_davinci_escondido(d))
             qt_kit.correr_en_hilo(self, lambda: motor.abrir_davinci_escondido(registro.info), listo, baja=True)
 
+        def _soltar_davinci(self):
+            """(25-dic, VISTO) Tras cancelar o fallar, el DaVinci del armado sigue ESCONDIDO por si se continúa: 15 GB de memoria
+            y 10 de tarjeta. Si en motor.ESCONDIDO_MIN nadie arma, se cierra, como el que espera «Empezar»."""
+            desde = rutas.davinci_sin_ventana_desde()
+            if desde:
+                self._davinci_escondido = desde
+                QTimer.singleShot(int(motor.ESCONDIDO_MIN * 60 * 1000), lambda d=desde: self._cerrar_davinci_escondido(d))
+
         def _cerrar_davinci_escondido(self, desde):
             """Pasados motor.ESCONDIDO_MIN sin armar: fuera (motor.cerrar_davinci_escondido mira que siga escondido,
             que sea ESE y que nadie arme: uno a la vista o con un armado nunca se cierra)."""
@@ -8407,12 +8415,13 @@ def app():
                 mudanza.terminar_pendiente(registro.info)
                 limpieza.temporales_viejos()
                 b, donde = mudanza.pendiente()
+                falta = bool(donde) and mudanza.sin_pasar()     # (25-dic) algo quedó a medias en otra carpeta: liberar lo pasa primero
                 discos = sorted({os.path.splitdrive(d)[0] for d in donde})
                 lleno = 0.0
                 if discos:
                     u = shutil.disk_usage(discos[0] + "\\")
                     lleno = 1 - u.free / max(1, u.total)
-                return b, donde, " y ".join(discos), lleno
+                return b, donde, " y ".join(discos), lleno, falta
 
             def listo(r, e):
                 registro.info("Carpeta del programa: %s%s" % (rutas.CASA, " · %s" % e if e else ""))
@@ -8421,17 +8430,17 @@ def app():
                     QTimer.singleShot(self.ESPERA_LIBERAR, lambda: self._ofrecer_liberar(*r))
             qt_kit.correr_en_hilo(self, ver, listo, baja=True)
 
-        def _ofrecer_liberar(self, b, donde, disco, lleno):
+        def _ofrecer_liberar(self, b, donde, disco, lleno, falta=False):
             """«¿Libero 112 GB de C:?» con el programa quieto. «Ahora no»: otra vez en una semana."""
             if any(getattr(self, x, None) is not None for x in ("popup_abierto", "trabajo", "copia", "analisis")):
-                QTimer.singleShot(60000, lambda: self._ofrecer_liberar(b, donde, disco, lleno))
+                QTimer.singleShot(60000, lambda: self._ofrecer_liberar(b, donde, disco, lleno, falta))
                 return
             if time.time() - float(motor.leer_estado().get("liberar_despues") or 0) < 7 * 86400:
                 return
             import limpieza
             import mudanza
             tam = "%d GB" % round(b / 1e9) if b >= 1e10 else limpieza.texto_tam(b)
-            if not self._si("Todo está ya en %s." % rutas.CASA, "Liberar", "Ahora no", titulo="¿Libero %s de %s?" % (tam, disco),
+            if not self._si(("Primero paso a %s lo que falta." if falta else "Todo está ya en %s.") % rutas.CASA, "Liberar", "Ahora no", titulo="¿Libero %s de %s?" % (tam, disco),
                             icono="disco", aro=lleno, mas="\n".join(donde)):
                 with motor._CANDADO_ESTADO:
                     est = motor.leer_estado()
@@ -11251,6 +11260,7 @@ def app():
                 QTimer.singleShot(4000, self._continuar_auto)
                 return
             self._cerrar_avance("Cancelado" if texto == CANCELADO else "Se detuvo: %s" % texto)
+            self._soltar_davinci()
             try:                                         # (8-dic, mejora 51) rojo en la barra de tareas (no al cancelar)
                 import barra_tareas
                 if texto == CANCELADO:
@@ -11883,7 +11893,8 @@ def app():
             """(29-nov, la persona: «debería cerrar todo, incluso las IA locales, todo lo relacionado al programa»)
             La IA suelta la memoria de video y se cierra lo del programa: apagar.todo (también al salir a la fuerza)."""
             self._cerrando = True                    # (21-dic) lo que se corta ahora no es un fallo (Qué entra al video)
-            desde = getattr(self, "_davinci_escondido", None)
+            # (25-dic, VISTO) el que esté escondido AHORA: tras un armado cancelado, o si el vigía lo reabrió, su marca es otra
+            desde = rutas.davinci_sin_ventana_desde() or getattr(self, "_davinci_escondido", None)
             if desde and self.trabajo is None:       # (8-dic) el DaVinci escondido que nadie usó: su Quit (hasta 8 s)
                 import threading
                 h = threading.Thread(target=motor.cerrar_davinci_escondido, args=(desde, registro.info, False),

@@ -3319,7 +3319,11 @@ def _guardar_json(ruta, datos, indent=2):
                 break
             except PermissionError:
                 if time.monotonic() >= fin:
-                    raise
+                    # (25-dic, VISTO con el disco ahogado: otro proceso leyó material.json más de 8 s y el armado se cayó aquí) quien
+                    # lo lee no deja reemplazarlo, pero sí escribir en él: mejor eso que perder el armado
+                    with open(ruta, "w", encoding="utf-8") as f:
+                        f.write(texto)
+                    break
                 time.sleep(espera)
                 espera = min(espera * 1.5, 0.25)
         try:
@@ -3335,7 +3339,7 @@ def _guardar_json(ruta, datos, indent=2):
                 pass
 
 
-GUARDAR_ESPERA_S = 8.0          # cuánto se reintenta reemplazar un JSON que Windows tiene abierto (antes 40 × 0,05 s)
+GUARDAR_ESPERA_S = 30.0         # cuánto se reintenta reemplazar un JSON que Windows tiene abierto (antes 40 × 0,05 s)
 
 
 def _leer_json(ruta):

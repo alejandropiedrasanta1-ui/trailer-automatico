@@ -87,6 +87,8 @@ $fin = (Get-Content $prueba -ErrorAction SilentlyContinue | Select-Object -Last 
 Paso "  $fin"
 if (-not $fin -or -not $fin.StartsWith("OK|")) { throw "La autoprueba fallo: $fin" }
 
+# (25-dic) TRAILER_SOLO_PROGRAMA=1: un ensayo, hasta la autoprueba del .exe; no toca los instaladores que ya hay
+if ($env:TRAILER_SOLO_PROGRAMA -eq "1") { Paso "Ensayo: el programa queda en $dist"; return }
 Paso "Comprimiendo el programa"
 $zip = Join-Path $trabajo "programa.zip"
 $zpy = Join-Path $trabajo "zipear.py"

@@ -193,6 +193,7 @@ static class Instalador
     static Process enMarcha = null;                                                   // la tarea del programa que corre ahora (cerrar la ventana la para)
     static string estadoMarcha = null;
     static volatile int porDonde = 0;                                                 // el % de «mudar»: desde 93 ya está moviendo
+    static volatile bool dejarlo = false;                                             // «Más tarde» o la X: vale también para la tarea que aún no ha empezado
     static int salida = 0;                                                            // con qué código salió la última tarea
     public static string AMedias = null;                                              // la carpeta a la que se estaba pasando todo cuando se cerró: se propone esa y sigue
     public static string CarpetaIAs = null;                                           // dónde dijo la persona que están las piezas de las IA
@@ -285,6 +286,7 @@ static class Instalador
     public static bool PararTarea()
     {
         Process p = enMarcha;
+        dejarlo = true;
         try
         {
             if (p == null || p.HasExited) return false;
@@ -302,10 +304,10 @@ static class Instalador
         {
             List<Paso> w = new List<Paso> {
                 new Paso("Cerrar la versión anterior", "Preparando la instalación...", 0.3), new Paso("Copiar el programa", "Copiando el programa...", 6.0),
-                new Paso("Pasar lo que ya tenías", "Pasando lo que ya tenías...", 12.0), new Paso("Poner las IA", "Preparando...", 11.0),
-                new Paso("Accesos directos", "Creando los accesos directos...", 0.4), new Paso("Fuentes, color y carpetas", "Instalando fuentes, color y carpetas...", 1.2) };
+                new Paso("Pasar lo que ya tenías", "Pasando lo que ya tenías...", 12.0), new Paso("Accesos directos", "Creando los accesos directos...", 0.4),
+                new Paso("Fuentes, color y carpetas", "Instalando fuentes, color y carpetas...", 1.2), new Paso("Poner las IA", "Preparando...", 11.0) };
             w[2].Escena = 1;
-            w[3].Escena = 2;
+            w[5].Escena = 2;
             return w;
         }
         List<Paso> l = new List<Paso> {
@@ -313,6 +315,8 @@ static class Instalador
             new Paso("Copiar el programa", "Copiando el programa...", 6.0) };
         if (Casa != null) l.Add(new Paso("Pasar lo que ya tenías", "Pasando lo que ya tenías...", HayQuePasar() ? Math.Max(2.0, Math.Min(40.0, DatosAntes / (double)GB * 0.4)) : 0.3));
         if (Casa != null && HayQuePasar() && DiscoDeAntes() != DiscoDe(Casa)) l[2].Escena = 1;
+        l.Add(new Paso("Accesos directos", "Creando los accesos directos...", 0.4));
+        l.Add(new Paso("Fuentes, color y carpetas", "Instalando fuentes, color y carpetas...", 1.2));
         if (ConIAs)
         {
             double gb = Math.Max(IAsPorPoner(Casa), GB) / (double)GB;
@@ -320,8 +324,6 @@ static class Instalador
             ia.Escena = 2;
             l.Add(ia);
         }
-        l.Add(new Paso("Accesos directos", "Creando los accesos directos...", 0.4));
-        l.Add(new Paso("Fuentes, color y carpetas", "Instalando fuentes, color y carpetas...", 1.2));
         return l;
     }
 
@@ -414,12 +416,16 @@ static class Instalador
     {
         try
         {
-            string d = CasaAntes != null ? Path.Combine(CasaAntes, "Datos") : DatosViejos();
-            string f = d == null ? null : Path.Combine(d, "mudanza_cortada.txt");
-            if (f == null || !File.Exists(f)) return null;
-            string[] l = File.ReadAllLines(f, Encoding.UTF8);
-            for (int i = l.Length - 1; i >= 0; i--)
-                if (l[i].Trim() != "" && Directory.Exists(Path.Combine(l[i].Trim(), ".mudanza"))) return l[i].Trim();
+            string yo = PRUEBA ? Environment.GetEnvironmentVariable("USERPROFILE") : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string[] sitios = CasaAntes != null ? new string[] { Path.Combine(CasaAntes, "Datos"), CasaAntes } : new string[] { DatosViejos(), Path.Combine(yo ?? "", ".trailer_automatico") };
+            foreach (string d in sitios)                         // (se apunta en dos: si la persona borra uno, queda el otro)
+            {
+                string f = d == null ? null : Path.Combine(d, "mudanza_cortada.txt");
+                if (f == null || !File.Exists(f)) continue;
+                string[] l = File.ReadAllLines(f, Encoding.UTF8);
+                for (int i = l.Length - 1; i >= 0; i--)          // a medias, o entera pero sin llegar a registrarse (se fue la luz en ese momento)
+                    if (l[i].Trim() != "" && (Directory.Exists(Path.Combine(l[i].Trim(), ".mudanza")) || File.Exists(Path.Combine(l[i].Trim(), MARCA_CASA)))) return l[i].Trim();
+            }
         }
         catch { }
         return null;
@@ -534,12 +540,19 @@ static class Instalador
         return n + IAsPorPoner(casa);
     }
 
-    /// <summary>Lo que ya copió ahí una vez anterior que no terminó (mudanza.LLEVO): no hace falta otra vez ese sitio.</summary>
+    /// <summary>Lo que ya hay ahí de una vez anterior: no hace falta otra vez ese sitio. A medias (mudanza.LLEVO), o entero (mudanza.LLEGO): se fue la luz antes de
+    /// registrarla, o se vuelve a una que no se ha liberado. (Con un enlace en «Datos», lo de verdad está en otra.)</summary>
     static long YaLlego(string casa)
     {
-        string f = Path.Combine(casa, ".mudanza", "llevo.txt");
         long n = 0;
-        try { if (File.Exists(f)) long.TryParse(File.ReadAllText(f).Trim(), out n); } catch { }
+        string datos = Path.Combine(casa, "Datos");
+        try
+        {
+            string f = Path.Combine(casa, ".mudanza", "llevo.txt");
+            if (!File.Exists(f) && Directory.Exists(datos) && (File.GetAttributes(datos) & FileAttributes.ReparsePoint) == 0) f = Path.Combine(datos, "llego.txt");
+            if (File.Exists(f)) long.TryParse(File.ReadAllText(f).Trim(), out n);
+        }
+        catch { }
         return n;
     }
 
@@ -640,7 +653,7 @@ static class Instalador
         if (SinDisco != null && !yaEsCasa) return "Tu trabajo está en " + SinDisco + ", que no está conectado. Conéctalo y vuelve a abrirme.";
         if (casa == null) return DatosAntes < 0 ? "Midiendo lo que ya tienes…" : "Se actualiza donde está. Con CAMBIAR, todo junto en otra carpeta o disco.";
         if (MismaRuta(casa, CasaAntes)) return "Se actualiza aquí mismo.";
-        if (AMedias != null && MismaRuta(casa, AMedias) && YaLlego(casa) > 0) return "Sigo donde iba: ya hay " + Gigas(YaLlego(casa)) + " GB aquí.";
+        if (AMedias != null && MismaRuta(casa, AMedias)) return YaLlego(casa) > 0 ? "Sigo donde iba: ya hay " + Gigas(YaLlego(casa)) + " GB aquí." : "Sigo donde iba.";
         if (DatosAntes < 0 && Antes != null) return "Midiendo lo que ya tienes…";
         if (DatosAntes <= 0 && yaEsCasa) return "Tu trabajo ya está aquí: sigues donde lo dejaste.";
         long[] ia = ConIAs ? ResumenIAs() : null;
@@ -934,7 +947,7 @@ static class Instalador
     {
         // que la computadora no se duerma a mitad: 112 GB de un disco a otro, o las IA de internet, son muchos minutos sin tocar el ratón
         try { SetThreadExecutionState(0x80000001); } catch { }
-        yaInstalado = false;
+        yaInstalado = dejarlo = false;
         try { string mal = InstalarTodo(v); yaInstalado = mal == null; return mal; }
         finally { try { SetThreadExecutionState(0x80000000); } catch { } }
     }
@@ -946,7 +959,7 @@ static class Instalador
         bool conCasa = Casa != null, estrena = conCasa && !EnSuSitio && !Actualizando && !MismaRuta(Casa, CasaAntes),
              otroSitio = !EnSuSitio && !Actualizando && Antes != null && !MismaRuta(Antes, Destino);
         bool habiaPrograma = false, habiaMarca = conCasa && File.Exists(Path.Combine(Casa, MARCA_CASA));
-        int iPasar = 2, iIA = conCasa ? 3 : 2, iAccesos = iIA + (ConIAs ? 1 : 0), iFin = iAccesos + 1;
+        int iPasar = 2, iAccesos = conCasa ? 3 : 2, iFin = iAccesos + 1, iIA = iFin + 1;
         bool copiado = false;
         try
         {
@@ -1111,7 +1124,6 @@ static class Instalador
                     "No borres este archivo: así sabe el programa que todo va en esta carpeta.\r\n", Encoding.UTF8);
                 P(v, iPasar, EstadoPaso.Hecho, -1);
             }
-            if (ConIAs) { paso = iIA; PonerIAs(v, iIA); }
 
             paso = iAccesos;
             P(v, iAccesos, EstadoPaso.EnCurso, -1);
@@ -1132,6 +1144,8 @@ static class Instalador
             {
                 L(v, "PRUEBA: sin accesos, registro ni tarea.");
                 if (conCasa && otroSitio) { string q = Tarea(exe, "quitar_viejo", 1800, v, iFin); if (q != null) L(v, q.Substring(q.IndexOf('|') + 1)); }
+                yaInstalado = true;
+                if (ConIAs) { paso = iIA; PonerIAs(v, iIA); }
                 return null;
             }
             Acceso(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), NOMBRE + ".lnk"), exe);
@@ -1155,6 +1169,8 @@ static class Instalador
             else { P(v, iFin, EstadoPaso.Hecho, -1); if (res != null) L(v, res.Substring(3)); }
             // sin autoprueba aqui: el paso anterior ya arranco el programa instalado, y al abrirse hace su chequeo
             // de arranque y lo muestra. Eran varios segundos de espera antes de poder usarlo.
+            yaInstalado = true;
+            if (ConIAs) { paso = iIA; PonerIAs(v, iIA); }
             return null;
         }
         catch (Exception ex)
@@ -1190,6 +1206,7 @@ static class Instalador
         string exe = Path.Combine(Destino, EXE), aqui = CarpetaIAs ?? Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         FalloIA = null;
         P(v, paso, EstadoPaso.EnCurso, 0);
+        if (dejarlo) { FalloIA = new string[] { "cancelado", "0", "" }; P(v, paso, EstadoPaso.Omitido, -1); return; }      // (cerró la ventana antes de llegar aquí)
         if (!DeInternetSi)                                       // ¿están todas junto al instalador (o en otro disco)? Bajar decenas de GB no se hace sin preguntar
         {
             string c = Tarea(exe, "cuanto_ias", 120, null, paso, aqui);
@@ -1204,6 +1221,7 @@ static class Instalador
                 return;
             }
         }
+        if (dejarlo) { FalloIA = new string[] { "cancelado", "0", "" }; P(v, paso, EstadoPaso.Omitido, -1); return; }
         string r = Tarea(exe, "poner_ias", 0, v, paso, aqui);
         if (r != null && r.StartsWith("OK|")) { L(v, r.Substring(3)); P(v, paso, EstadoPaso.Hecho, -1); return; }
         if (salida == 2) { FalloIA = null; P(v, paso, EstadoPaso.Omitido, -1); return; }      // un programa que aún no sabe ponerlas
@@ -1215,12 +1233,13 @@ static class Instalador
     public static void OtraVezIAs(IVista v, int paso)
     {
         try { SetThreadExecutionState(0x80000001); } catch { }
+        dejarlo = false;
         PonerIAs(v, paso);
         try { SetThreadExecutionState(0x80000000); } catch { }
     }
 
     /// <summary>«Más tarde»: a las IA se les pide parar; lo puesto se queda y otro día sigue.</summary>
-    public static void DejarIAs() { try { File.WriteAllText(estadoMarcha + ".parar", ""); } catch { } }
+    public static void DejarIAs() { dejarlo = true; try { File.WriteAllText(estadoMarcha + ".parar", ""); } catch { } }
 
     static readonly string VIGILAR = PRUEBA ? Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_PROCESO") : APP;
     static DateTime vigilado = DateTime.MinValue;
@@ -1320,6 +1339,7 @@ static class Instalador
         {
             Thread.Sleep(200);
             bool acabo = p.HasExited;                 // (se mira ANTES de leer: lo último que escribió no se pierde)
+            if (dejarlo && !acabo && !File.Exists(estado + ".parar")) try { File.WriteAllText(estado + ".parar", ""); } catch { }
             if (otroSitio) QueNoSeAbra(p, desde);
             try
             {
@@ -1609,6 +1629,7 @@ class Ventana : Form, IVista
     [StructLayout(LayoutKind.Sequential)] struct DondeVa { public IntPtr h, tras; public int x, y, an, al; public uint como; }
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x8001 && Instalador.Sola) { Pulsar(); return; }      // (la prueba pulsa el botón grande: a una ventana que no se ve, Windows no le da los clics)
         if (quieta && m.Msg == 0x46)                             // WM_WINDOWPOSCHANGING
         {
             DondeVa d = (DondeVa)Marshal.PtrToStructure(m.LParam, typeof(DondeVa));
@@ -2242,7 +2263,7 @@ class Ventana : Form, IVista
         if (trabajando)
         {
             Hide();
-            if (Instalador.PararTarea()) hilo.Join(25000);      // que deje todo como estaba antes de irse
+            hilo.Join(Instalador.PararTarea() ? 25000 : 2000);  // que deje todo como estaba antes de irse (entre dos tareas, un momento: que no empiece otra sola)
         }
         base.OnFormClosing(e);
     }

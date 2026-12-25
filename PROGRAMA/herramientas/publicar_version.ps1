@@ -7,8 +7,11 @@
 # Los instaladores publicos NO traen musica, SFX ni la fuente con licencia: los programas instalados usan la que ya tienen.
 # Uso:  pwsh -File PROGRAMA\herramientas\publicar_version.ps1 -Notas "Lo nuevo en una o dos lineas"
 #       -SinCompilar   reusa lo ya compilado en datos\publicar     -SinMac   publica solo Windows
+#       -SoloMac       la versión YA está publicada con Windows: le añade el .dmg (25-dic: GitHub sin equipos Mac durante horas)
+#       -Ensayo        hace todo menos subir y publicar
 #       -SinCorreo     no avisa por correo a los clientes (25-dic: solo si la persona lo pide; -SoloCorreo lo manda después)
-param([Parameter(Mandatory = $true)][string]$Notas, [switch]$SinCompilar, [switch]$SinMac, [switch]$SinCorreo, [switch]$SoloCorreo)
+param([Parameter(Mandatory = $true)][string]$Notas, [switch]$SinCompilar, [switch]$SinMac, [switch]$SinCorreo, [switch]$SoloCorreo,
+      [switch]$SoloMac, [switch]$Ensayo)
 $ErrorActionPreference = "Stop"
 $herr = $PSScriptRoot
 $prog = Split-Path $herr -Parent
@@ -25,20 +28,24 @@ Paso "Version $ver"
 if (-not $SoloCorreo) {
 # (1.9.34) un BORRADOR (subida cortada) se completa; solo una version ya publicada lo impide
 $borrador = gh release view "v$ver" --repo $REPO_VERSIONES --json isDraft --jq .isDraft 2>$null
-if ($borrador -eq "false") { throw "La version $ver ya esta publicada: sube PROGRAMA\config\version.txt" }
+if ($SoloMac) {
+    if ($borrador -ne "false") { throw "-SoloMac es para una version ya publicada, y la $ver no lo esta" }
+    if ($SinMac) { throw "-SoloMac y -SinMac no van juntos" }
+} elseif ($borrador -eq "false") { throw "La version $ver ya esta publicada: sube PROGRAMA\config\version.txt" }
 if (-not (Test-Path "$HOME\TrailerAutomatico_claves\firma_principal.txt") -and -not $env:TRAILER_CLAVE_FIRMA) {
     throw "Falta la clave de firma en $HOME\TrailerAutomatico_claves: sin ella los programas no aceptan la version"
 }
 if (git -C $base status --porcelain) { throw "Hay cambios sin subir a GitHub: haz commit y push antes de publicar" }
 git -C $base push -q 2>$null
 
-if (-not $SinCompilar) {
+if (-not $SinCompilar -and -not $SoloMac) {
     Paso "Windows (construir.ps1)"
     pwsh -NoProfile -File "$prog\compilar\windows\construir.ps1"
     if ($LASTEXITCODE -ne 0) { throw "La compilacion de Windows fallo" }
 }
 $exe = Join-Path $pub "Actualizar_Trailer_automatico_$ver.exe"
-if (-not (Test-Path $exe)) { throw "No esta $exe" }
+if ($SoloMac) { $exe = $null }               # el de Windows ya está arriba: ni se vuelve a subir ni se mira aquí
+elseif (-not (Test-Path $exe)) { throw "No esta $exe" }
 
 $dmgs = @{}
 if (-not $SinMac) {
@@ -107,7 +114,8 @@ function Entero($ruta) {
         }
     }
 }
-foreach ($x in @($exe) + @($dmgs.Values)) { Entero $x; Paso ("  entero: {0} ({1:N0} bytes)" -f (Split-Path $x -Leaf), (Get-Item $x).Length) }
+$subir = @(@($exe) + @($dmgs.Values) | Where-Object { $_ })
+foreach ($x in $subir) { Entero $x; Paso ("  entero: {0} ({1:N0} bytes)" -f (Split-Path $x -Leaf), (Get-Item $x).Length) }
 
 Paso "version.json firmado"
 $url = "https://github.com/$REPO_VERSIONES/releases/download/v$ver"
@@ -115,7 +123,17 @@ function Archivo($ruta) {
     @{ url = "$url/" + [Uri]::EscapeDataString((Split-Path $ruta -Leaf)); sha256 = (Get-FileHash $ruta -Algorithm SHA256).Hash.ToLower();
        tam = (Get-Item $ruta).Length }
 }
-$archivos = [ordered]@{ windows = (Archivo $exe) }
+if ($SoloMac) {
+    # (25-dic) lo de Windows, tal como está publicado y firmado: si la firma o la versión no cuadran, no se toca nada
+    $antes = Join-Path $pub "publicado_$ver"
+    New-Item -ItemType Directory -Force $antes | Out-Null
+    gh release download "v$ver" --repo $REPO_VERSIONES --pattern version.json --dir $antes --clobber
+    if ($LASTEXITCODE -ne 0) { throw "No pude bajar el version.json publicado" }
+    $win = python "$herr\firmar_manifiesto.py" --windows-de "$antes\version.json" $ver
+    if ($LASTEXITCODE -ne 0) { throw "El version.json publicado no sirve de base: $win" }
+    $w = ($win -join "`n") | ConvertFrom-Json
+    $archivos = [ordered]@{ windows = [ordered]@{ url = $w.url; sha256 = $w.sha256; tam = $w.tam } }
+} else { $archivos = [ordered]@{ windows = (Archivo $exe) } }
 foreach ($k in $dmgs.Keys) {
     $archivos[$k] = (Archivo $dmgs[$k])
     # (25-dic) el macOS que pide de verdad (sale de los binarios, minimo_macos.py): el actualizador no le baja a una Mac lo que no abriría
@@ -126,6 +144,7 @@ $json = Join-Path $pub "version.json"
 $manifiesto | ConvertTo-Json -Depth 6 | Set-Content $json -Encoding utf8NoBOM
 python "$herr\firmar_manifiesto.py" $json
 if ($LASTEXITCODE -ne 0) { throw "No se pudo firmar version.json" }
+if ($Ensayo) { Paso "ENSAYO: no se sube ni se publica nada"; Get-Content $json -Raw; return }
 
 Paso "Release v$ver en $REPO_VERSIONES"
 if (-not (gh repo view $REPO_VERSIONES --json name 2>$null)) {
@@ -136,11 +155,11 @@ if (-not (gh repo view $REPO_VERSIONES --json name 2>$null)) {
 # el release nace como BORRADOR, cada instalador se sube con reintentos (hasta 4) y version.json va AL FINAL; solo
 # entonces se publica (los programas instalados nunca ven un version.json sin su instalador)
 gh release view "v$ver" --repo $REPO_VERSIONES 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) {
+if ($LASTEXITCODE -ne 0 -and -not $SoloMac) {
     gh release create "v$ver" --repo $REPO_VERSIONES --title "Tráiler automático $ver" --notes $Notas --draft
     if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el release (borrador)" }
 }
-foreach ($f in (@($exe) + @($dmgs.Values) + @($json))) {
+foreach ($f in ($subir + @($json))) {
     $ok = $false
     for ($intento = 1; $intento -le 4 -and -not $ok; $intento++) {
         Paso ("  subiendo {0} (intento {1})" -f (Split-Path $f -Leaf), $intento)
@@ -152,7 +171,7 @@ foreach ($f in (@($exe) + @($dmgs.Values) + @($json))) {
 }
 # y lo que quedó ARRIBA, con el mismo tamaño que aquí (los dos, antes de que nadie lo vea)
 $arriba = gh release view "v$ver" --repo $REPO_VERSIONES --json assets --jq '.assets[] | "\(.name)|\(.size)"'
-foreach ($f in (@($exe) + @($dmgs.Values) + @($json))) {
+foreach ($f in ($subir + @($json))) {
     if ($arriba -notcontains ("{0}|{1}" -f (Split-Path $f -Leaf), (Get-Item $f).Length)) { throw "$(Split-Path $f -Leaf) no subió entero (queda el borrador v${ver})" }
 }
 gh release edit "v$ver" --repo $REPO_VERSIONES --draft=false --latest

@@ -3,7 +3,7 @@
 probar_mudanza.py - (24-dic) La prueba de nucleo/mudanza.py con instalaciones de MENTIRA (carpetas temporales y un usuario inventado:
 no toca la de la persona). Lo que mueve son datos de verdad de la gente: aquí se comprueba, archivo por archivo, que nada se pierde.
 
-  python PROGRAMA/herramientas/probar_mudanza.py [--otro-disco E:/algo] [--solo 3,7] [--a-la-vez 5]        (~1 min; con el equipo cargado, 10)
+  python PROGRAMA/herramientas/probar_mudanza.py [--otro-disco E:/algo] [--solo 3,7] [--a-la-vez 5]        (~6 min, casi todo la 37; con el equipo cargado, más)
   python PROGRAMA/herramientas/probar_mudanza.py --discos D:/carpeta [--gb 3]        (una mudanza de verdad de C: a D:, medida)
 
 Cada prueba sale de una manera REAL de perder archivos que encontró la revisión de la primera versión (la que quitaba lo de antes
@@ -32,6 +32,7 @@ rutas._escritorio = lambda: os.path.join(os.path.expanduser("~"), "Desktop")
 import mudanza, tareas
 mudanza._FUENTES = r"Software\TrailerAutomatico_probar_mudanza"
 mudanza._FICHA = r"Software\TrailerAutomatico_probar_mudanza_ficha"
+mudanza._discos = lambda: []                               # (los discos de verdad ni se miran)
 real, n = mudanza._copiar, [0]
 def en(k, hacer):
     def _copiar(*a):
@@ -708,8 +709,21 @@ def p16_fuentes(aqui, lejos):
         c, fin, err = u.correr(z, "liberar")
         ver("[]]" in fin and os.path.isjunction(os.path.join(b, "Datos")), "y lo de antes se libera sin reiniciar", (fin, err))
         todo_en(u, z)
+        # se corta cambiando de carpeta y, al arrancar otra vez, Windows las carga desde donde quedaron (por el enlace)
+        u, c1, d1 = Usuario(aqui, "corte"), os.path.join(aqui, "C"), os.path.join(aqui, "D")
+        u.correr(c1)
+        tras = os.path.join(c1, "Datos", "fuentes_windows", "GreatVibes-Regular.ttf")
+        os.makedirs(os.path.dirname(tras))
+        shutil.copy2(os.path.join(os.path.dirname(NUCLEO), "recursos", "fuentes", "GreatVibes-Regular.ttf"), tras)
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, clave) as k:
+            winreg.SetValueEx(k, "Prueba (TrueType)", 0, winreg.REG_SZ, tras)
+        u.correr(d1, vieja=c1, antes=CORTA % 10)
+        ver(os.path.isdir(os.path.join(d1, ".mudanza", "cerca", "0", "fuentes_windows")) and gdi.AddFontResourceW(tras) > 0, "cortada a medias, y cargadas al arrancar")
+        c, fin, err = u.correr(d1, vieja=c1)
+        ver(c == 0 and os.path.isfile(os.path.join(d1, "Datos", "fuentes_windows", "GreatVibes-Regular.ttf")), "termina igual", (fin, err))
+        todo_en(u, d1)
     finally:
-        for x in (ttf, otra, os.path.join(lejos, "Z", "Datos", "fuentes_windows", "GreatVibes-Regular.ttf")):
+        for x in (ttf, otra, os.path.join(aqui, "C", "Datos", "fuentes_windows", "GreatVibes-Regular.ttf"), os.path.join(aqui, "D", "Datos", "fuentes_windows", "GreatVibes-Regular.ttf"), os.path.join(lejos, "Z", "Datos", "fuentes_windows", "GreatVibes-Regular.ttf")):
             for _ in range(30):
                 if not gdi.RemoveFontResourceW(x):
                     break
@@ -928,8 +942,10 @@ def p30_otra_letra(aqui, _lejos):
 
 
 def p31_corte_y_otra_letra(aqui, _lejos):
-    """Mismo disco: se corta justo al cambiar de sitio y el disco vuelve con otra letra. Lo que está a medias es lo ÚNICO que hay: no se borra."""
-    for i, k in enumerate((10, 14, 18)):
+    """Mismo disco: se corta justo al cambiar de sitio y el disco vuelve con otra letra. Lo que está a medias es lo ÚNICO que hay: no se borra. Si ya se estaba
+    poniendo en su sitio, termina sola; si no, dice dónde está."""
+    como = []
+    for i, k in enumerate((5, 8, 10, 14, 18)):
         u, d, e = Usuario(aqui, "u%d" % i), os.path.join(aqui, "D%d" % i), os.path.join(aqui, "E%d" % i)
         una, otra = os.path.join(d, "una"), os.path.join(d, "otra")
         u.correr(una)
@@ -939,12 +955,17 @@ def p31_corte_y_otra_letra(aqui, _lejos):
         hay = set(huella(e).values()) | set(huella(u.yo).values())
         faltan = [r for h in u.antes.values() for r, x in h.items() if x not in hay and r not in CON_RUTAS]
         ver(c in (8, 9) and not faltan, "corte en la %d: reinstalar no borra nada" % k, (c, len(faltan), faltan[:3]))
-        ver(c2 == 1 and "está entero en" in fin and os.path.join(e, "otra", ".mudanza", "cerca") in fin, "y dice dónde está", (c2, fin, err))
+        como.append(c2)
+        if c2 == 0:
+            ver(not rutas_mal(u, os.path.join(e, "otra")) and not todo_en(u, os.path.join(e, "otra"), callado=True), "y termina, con las rutas de la letra de ahora", (fin, rutas_mal(u, os.path.join(e, "otra"))))
+        else:
+            ver(c2 == 1 and "está entero en" in fin and os.path.join(e, "otra", ".mudanza", "cerca") in fin, "y dice dónde está", (c2, fin, err))
         os.rename(e, d)                                  # con su letra de antes, termina como si nada
         c3, fin, err = u.correr(otra, vieja=una)
         ver(c3 == 0 and not os.path.exists(os.path.join(otra, ".mudanza")), "con la letra de antes, la mudanza termina", (c3, fin, err))
         todo_en(u, otra)
         rutas_al_dia(u, otra)
+    ver(set(como) == {0, 1}, "probado en los dos momentos", como)
 
 
 COPIADO_Y_CORTADO = "mudanza._juntar = lambda *a, **k: os._exit(9)"      # todo copiado y comprobado, y se corta antes de ponerlo en su sitio
@@ -990,7 +1011,7 @@ def p32_huerfanos(aqui, lejos):
     antes = huella(d)
     c, fin, err = u.correr(e, "abrir")
     pend, queda = json.loads(fin.split(" ", 2)[2]), huella(os.path.join(d, ".mudanza"))
-    ver(sorted(os.path.basename(x) for x in queda) == ["EL VALS.mp4", "XV.mp4", "config.json", "llevo.txt"], "en la primera solo queda lo que no está igual aquí", sorted(queda))
+    ver(sorted(os.path.basename(x) for x in queda) == ["EL VALS.mp4", "XV.mp4", "config.json", "de_quien.json", "llevo.txt"], "en la primera solo queda lo que no está igual aquí", sorted(queda))
     ver(len(antes) > 80 and [x for x in pend[1] if x.startswith(d)] and os.path.isfile(os.path.join(d, "mis cosas", "nota.txt")), "se pregunta por ello, y lo de la persona ni se mira", pend)
     os.environ["PRUEBA_TRAER"] = "1"
     c, fin, err = u.correr(e, "liberar")
@@ -1349,6 +1370,14 @@ def entre_discos(donde, gb):
             print("recogido" if not os.path.exists(d) else "queda por recoger:", d)
     print("TODO BIEN" if not MAL else "FALLAN: %s" % MAL)
     return 1 if MAL else 0
+
+
+def p37_al_azar(_aqui, _lejos):
+    """Miles de historias al azar (probar_mudanza_azar.py): cortes en cualquier operación, discos que se sueltan o se llenan, ir y volver sin liberar, trabajar entre medias."""
+    p = subprocess.Popen([sys.executable, os.path.join(AQUI, "probar_mudanza_azar.py")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    for l in p.stdout:
+        print("   " + l.rstrip() if not l.startswith("   ") else l.rstrip(), flush=True)
+    ver(p.wait() == 0, "ninguna pierde nada")
 
 
 PRUEBAS = [v for k, v in sorted(((k, v) for k, v in globals().items() if k.startswith("p") and k[1:2].isdigit()), key=lambda x: int(x[0][1:].split("_")[0]))]

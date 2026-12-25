@@ -7,6 +7,10 @@ sin una firma valida de Cinema Productions, aunque alguien entrara en la cuenta 
   python PROGRAMA/herramientas/firmar_manifiesto.py --claves-nuevas    crea la principal y la de reserva (no pisa las que hay) e
                                                                        imprime sus claves publicas para actualizaciones.CLAVES_FIRMA
 
+  python PROGRAMA/herramientas/firmar_manifiesto.py --windows-de <version.json publicado> <version>
+                                                                       lo de Windows de una version ya publicada, si su firma y su
+                                                                       version cuadran (publicar_version.ps1 -SoloMac)
+
 Las privadas viven FUERA del repositorio, en ~/TrailerAutomatico_claves (o la variable TRAILER_CLAVE_FIRMA = ruta de una). La de
 reserva se guarda aparte (USB o nube): si se pierde la principal se firma con ella; sin ninguna, los programas instalados ya no se
 actualizan. Antes de escribir comprueba la firma con las claves publicas que lleva el programa.
@@ -63,9 +67,24 @@ def firmar(ruta_json):
     print("    firmado con %s (%s)" % (origen.name, id_clave(publica)))
 
 
+def windows_de(ruta_json, version):
+    datos = json.loads(Path(ruta_json).read_text(encoding="utf-8"))
+    if not actualizaciones.firma_valida(datos):
+        raise SystemExit("la firma del version.json publicado no es valida")
+    e = datos.get("estable") or {}
+    w = (e.get("archivos") or {}).get("windows") or {}
+    if e.get("version") != version:
+        raise SystemExit("lo publicado es la %s, no la %s" % (e.get("version"), version))
+    if not (w.get("url") and len(w.get("sha256") or "") == 64 and int(w.get("tam") or 0) > 0):
+        raise SystemExit("lo publicado no trae Windows")
+    print(json.dumps({k: w[k] for k in ("url", "sha256", "tam")}))
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--claves-nuevas"]:
         claves_nuevas()
+    elif len(sys.argv) == 4 and sys.argv[1] == "--windows-de":
+        windows_de(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 2:
         firmar(sys.argv[1])
     else:

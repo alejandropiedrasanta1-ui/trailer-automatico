@@ -6918,6 +6918,9 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         evento, etiquetas, pedidas, avisos = None, [], [], []
         if pases_hechos:                         # (1.9.40) lo armado antes del corte ya esta en el proyecto del evento
             evento = pend.get("evento")
+            # (25-dic, VISTO probando «Continuar») sin plantillas ni dron por armar, nadie abría el proyecto del evento: se quedaba
+            # en el general, sin nada en la cola, y daba «Terminado: 0 de 0 videos»
+            usar_proyecto_evento(evento)
             _tanda_musica(evento, adelanto=False)        # las canciones de lo ya armado están anotadas (musica_usos)
             etiquetas, pedidas = list(pend.get("etiquetas") or []), list(pend.get("pedidas") or [])
             avisos = list(pend.get("avisos") or [])
@@ -7035,6 +7038,8 @@ def _armar_todo(log, avance=None, render=True, vertical=None, horizontal=True, *
         nuevos = renderizar.renderizar(
             log, evento, lambda pct, texto: paso(45 + int(pct * 0.5), texto), faltan) if faltan or not ya else []
         salida["videos"] = ya + list(nuevos or [])
+        if etiquetas and not salida["videos"]:           # (25-dic) armados y ninguno salió: que se diga (y se pueda continuar)
+            raise RuntimeError("Los videos quedaron armados, pero no salió ninguno. Pulsa «Continuar» para sacarlos.")
         _anotar(etapa="terminando (audio, revisión y plantillas para editar)")
         salida["videos"] = plantillas_a_mp4(salida["videos"], log)      # (19-nov) las de plantilla, en MP4
         marcar_terminado(evento, salida["videos"])
