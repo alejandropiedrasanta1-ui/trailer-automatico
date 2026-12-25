@@ -1,5 +1,5 @@
 // (25-dic, estilo «Isla») VERTICAL: la elegida, de pie y en grande, cambiando de foto justo donde corta; las demás esperan a su lado y al
-// pulsarlas toman su sitio. Debajo, todas en pequeño (blancas, las que salen). A la derecha, Boda o XV, si se usa y lo que llevan.
+// pulsarlas toman su sitio. Al llegar, la foto está acostada: un marco 9:16 busca a los novios y lo de los lados se cierra (`rec`). Debajo, todas en pequeño (blancas, las que salen). A la derecha, Boda o XV, si se usa y lo que llevan.
 import QtQuick
 
 IslaPagina {
@@ -43,6 +43,17 @@ IslaPagina {
     readonly property bool conFotos: !hay || automatica(pl) || !pl.portada
     Repeater { model: v.vive && v.conFotos ? 2 : 0       // las dos que siguen, ya leídas: el corte no espera
         Image { required property int index; visible: false; asynchronous: true; autoTransform: true; mipmap: true; sourceSize.width: 1280; source: v.foto(Math.max(0, v.idx), regla.n + 1 + index) } }
+    // ---- al llegar, la acostada se recorta de pie: el marco busca a los novios (0,16-0,62 s) y los lados se cierran sobre él (0,62-1,2 s)
+    property real rec: 1300                      // ms
+    readonly property bool recorta: haceRec.running
+    NumberAnimation { id: haceRec; target: v; property: "rec"; from: 0; to: 1300; duration: 1300 }
+    onActivaChanged: if (activa && i && i.vivo) haceRec.restart(); else { haceRec.stop(); rec = 1300 }      // (al llegar; no al cerrarse un aviso)
+    function _f(a, b) { return Math.max(0, Math.min(1, (rec - a) / (b - a))) }
+    function _pasa(x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(2 - 2 * x, 3) / 2 }
+    readonly property real cierra: recorta ? _pasa(_f(560, 1240)) : 1
+    readonly property real donde: libres.novios(conFotos ? foto(Math.max(0, idx), 0) : pl.portada || "")
+    readonly property real marcoA: Math.max(0, Math.min(558, donde * 898 - 170))          // dónde cae el marco en la acostada (898 de ancho)
+    readonly property real marcoX: marcoA + (marcoA > 279 ? -1 : 1) * 210 * (1 - (1 - Math.pow(1 - _f(150, 640), 4)))
     // ---- dónde va cada una según su turno: 0 = la elegida; 1 y 2 = las que esperan; las demás, escondidas al lado que les toca
     function sitio(turno, n) {
         if (turno === 0) return [180, 100, 340, 604, 64, 1]
@@ -80,33 +91,42 @@ IslaPagina {
             property real val: s[3]; Behavior on val { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
             property real vr: s[4]; Behavior on vr { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
             property real alza: turno === 0 ? 48 : 20; Behavior on alza { enabled: v.vive; NumberAnimation { duration: 700; easing.type: Easing.OutQuint } }
-            x: i.ex(vx); y: i.ey(vy); width: van * k; height: val * k; z: turno === 0 ? 20 : 12 - Math.min(9, turno)
+            readonly property bool abierta: turno === 0 && v.recorta
+            x: i.ex(vx); y: i.ey(vy); width: (abierta ? 898 + (340 - 898) * v.cierra : van) * k; height: val * k; z: turno === 0 ? 20 : 12 - Math.min(9, turno)
             property real asoma: s[5]; Behavior on asoma { enabled: v.vive; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-            opacity: asoma * v.g(Math.min(3, turno)) * (turno === 0 ? v.cabe : 1); visible: opacity > 0.01
+            opacity: asoma * (turno === 0 ? Math.max(v.g(0), v.recorta ? Math.min(1, v.rec / 90) : 0) * v.cabe : v.g(Math.min(3, turno)) * (v.recorta ? v._f(900 + 80 * Math.min(2, turno), 1240) : 1)); visible: opacity > 0.01
             IslaFoto { anchors.fill: parent; lado: 1280; fuente: carta.toma; funde: carta.funde; radio: carta.vr * k
-                viva: v.vive && carta.turno === 0 && !carta.cartel; oscuro: carta.turno === 0 ? 0 : v.hay ? 0.46 : 0.68; pie: v.hay ? 1 : 0.7; base: "#19191C"; Behavior on oscuro { NumberAnimation { duration: 460 } } }
+                foco: Qt.point(libres.novios(carta.toma), 0.42); viva: v.vive && carta.turno === 0 && !carta.cartel && !v.recorta; oscuro: carta.turno === 0 ? 0 : v.hay ? 0.46 : 0.68; pie: v.hay ? 1 : 0.7; base: "#19191C"; Behavior on oscuro { NumberAnimation { duration: 460 } } }
+            // el marco 9:16 que busca a los novios, y lo que se queda fuera
+            Item { visible: carta.abierta && v.rec > 90; anchors.fill: parent; z: 1
+                readonly property real corre: Math.max(0, Math.min(898 - carta.width / k, v.donde * 898 - carta.width / k / 2))
+                readonly property real mx: (v.marcoX * (1 - v.cierra) + v.marcoA * v.cierra - corre) * k
+                Rectangle { width: Math.max(0, parent.mx); height: parent.height; color: "black"; opacity: 0.58 * v._f(150, 420) }
+                Rectangle { x: parent.mx + 340 * k; width: Math.max(0, parent.width - x); height: parent.height; color: "black"; opacity: 0.58 * v._f(150, 420) }
+                Rectangle { x: parent.mx; width: 340 * k; height: parent.height; radius: 70 * k; antialiasing: true; color: "transparent"; border { width: Math.max(1.5, 3.4 * k); color: "white" } opacity: v._f(120, 300) * (1 - v._f(1120, 1290)) } }
             Text { id: tiempo; visible: v.hay; x: 30 * k; y: parent.height - height - carta.alza * k
-                text: v.dur(carta.o.dur); color: "white"; opacity: carta.turno === 0 ? 1 : 0.75; font { family: i.familia; pixelSize: Math.max(1, 34 * k); weight: Font.DemiBold; letterSpacing: -0.6 * k } }
-            Text { x: tiempo.x + tiempo.width + 16 * k; width: 310 * k - x; anchors.baseline: tiempo.baseline; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; text: qsTr(v.titulo(carta.o)); color: "white"; opacity: v.hay && carta.turno === 0 ? 0.8 : 0; visible: opacity > 0.01; Behavior on opacity { NumberAnimation { duration: carta.turno === 0 ? 420 : 120 } }
-                font { family: i.familia; pixelSize: Math.max(1, 21 * k); weight: Font.Medium } }
-            Rectangle { opacity: v.hay && carta.usa ? 1 : 0; visible: opacity > 0.01; scale: 0.7 + 0.3 * opacity; Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } } x: parent.width - width - 20 * k; y: 20 * k; width: 42 * k; height: width; radius: width / 2; color: "white"; antialiasing: true; IslaIcono { anchors.centerIn: parent; nombre: "ok"; tam: 24 * k; color: "black"; grosor: 2.2 } }
+                text: v.dur(carta.o.dur); color: "white"; opacity: (carta.turno === 0 ? v._f(1080, 1290) : 0.8); font { family: i.familia; pixelSize: Math.max(1, 32 * k); weight: Font.DemiBold; letterSpacing: -0.6 * k } }
+            Text { x: tiempo.x + tiempo.width + 16 * k; width: 310 * k - x; anchors.baseline: tiempo.baseline; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; text: qsTr(v.titulo(carta.o)); color: "white"; opacity: v.hay && carta.turno === 0 && !v.recorta ? 0.86 : 0; visible: opacity > 0.01 && !v.recorta; Behavior on opacity { NumberAnimation { duration: carta.turno === 0 ? 420 : 120 } }
+                font { family: i.familia; pixelSize: Math.max(1, 22 * k); weight: Font.Medium } }
+            Rectangle { opacity: v.hay && carta.usa && !carta.abierta ? 1 : 0; visible: opacity > 0.01; scale: 0.7 + 0.3 * opacity; Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } } x: parent.width - width - 20 * k; y: 20 * k; width: 42 * k; height: width; radius: width / 2; color: "white"; antialiasing: true; IslaIcono { anchors.centerIn: parent; nombre: "ok"; tam: 24 * k; color: "black"; grosor: 2.2 } }
             MouseArea { anchors.fill: parent; enabled: v.hay; cursorShape: Qt.PointingHandCursor; onClicked: if (carta.turno === 0) v.usa(); else v.elegida = carta.o.nombre }
-            Accessible.role: Accessible.Button; Accessible.name: v.titulo(o); Accessible.onPressAction: if (v.hay) v.elegida = o.nombre
+            Accessible.role: v.hay ? Accessible.Button : Accessible.Graphic; Accessible.name: v.hay ? v.titulo(o) : ""; Accessible.onPressAction: if (v.hay) v.elegida = o.nombre
         }
     }
     // ---- cómo corta, sobre la elegida
-    IslaLlega { pg: v; n: 1; z: 22; x: i.ex(212); y: i.ey(664); width: 276 * k; height: 22 * k
+    IslaLlega { pg: v; n: 1; z: 22; opacity: f * v._f(1080, 1290); x: i.ex(212); y: i.ey(664); width: 276 * k; height: 22 * k
         IslaPlantillaRegla { id: regla; anchors.fill: parent; k: v.k; baja: 9; alta: 15; bola: 10; vivo: v.vive; plantilla: v.hay ? v.pl : v.muestra } }
-    IslaRedondo { x: i.ex(350) - width / 2; y: i.ey(390) - height / 2; z: 24; k: v.k; lado: 84; blanco: true; icono: "play"; opacity: v.hay && v.conEjemplo(v.pl) ? v.g(2) : 0; visible: opacity > 0.01; onClic: v.mira() }
+    IslaRedondo { x: i.ex(350) - width / 2; y: i.ey(390) - height / 2; z: 24; k: v.k; lado: 84; blanco: true; icono: "play"; opacity: v.hay && v.conEjemplo(v.pl) ? v.g(2) * v._f(1050, 1290) : 0; visible: opacity > 0.01; onClic: v.mira() }
     IslaPlantillaGesto { z: -1; x: i.ex(180); y: i.ey(100); width: 898 * k; height: 530 * k; vivo: v.activa && v.lista.length > 1; onPasa: function (n) { v.mueve(n) } }
     // con una o dos, el sitio que sobra invita a la siguiente
     Repeater { model: v.hay && v.lista.length < 3 ? 1 : 0
         IslaLlega { pg: v; n: 2; x: i.ex(548 + (v.lista.length - 1) * 274); y: i.ey(174); width: 256 * k; height: 455 * k
             Rectangle { anchors.fill: parent; radius: 50 * k; antialiasing: true; color: otra.containsMouse ? "#1E1E21" : "#141416"; Behavior on color { ColorAnimation { duration: 140 } }
-                IslaIcono { anchors.centerIn: parent; nombre: "mas"; tam: 54 * k; color: "#6E6E76"; grosor: 1.5 } }
+                IslaIcono { anchors.centerIn: parent; nombre: "mas"; tam: 54 * k; color: otra.containsMouse ? "white" : "#7A7A82"; grosor: 1.5 } }
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Elegir video"); Accessible.onPressAction: v.sube()
             MouseArea { id: otra; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: v.sube() } } }
     // ---- todas, en pequeño
-    IslaLlega { pg: v; n: 3; x: i.ex(542); y: i.ey(642); width: 536 * k; height: 64 * k; visible: v.hay
+    IslaLlega { pg: v; n: 3; opacity: f * v._f(1000, 1240); x: i.ex(542); y: i.ey(642); width: 536 * k; height: 64 * k; visible: v.hay
         IslaPlantillaTira { id: fila; width: Math.min(largo, parent.width - 72 * k - (juntas.visible ? juntas.width + 12 * k : 0)); height: parent.height; k: v.k; aire: 14; esquina: 12 * k; vivo: v.vive; sobre: telefonos.count > 0 && v.idx >= 0 ? telefonos.itemAt(v.idx) : null
             Repeater { id: telefonos; model: v.lista.length
                 Rectangle { id: telefono; required property int index; readonly property var o: v.lista[index] || ({}); width: 27 * k; height: 48 * k; radius: 7.5 * k; antialiasing: true; color: "#37373D"
@@ -123,13 +143,14 @@ IslaPagina {
         IslaBoton { anchors.fill: parent; k: v.k; familia: i.familia; tam: 32; texto: v.enUso ? qsTr("En uso") : qsTr("Usar"); icono: v.enUso ? "ok" : ""; encendido: v.enUso; gris: "white"; onClic: v.usa() } }
     IslaLlega { pg: v; n: 1; x: i.ex(1112); y: i.ey(206); width: 304 * k; height: 400 * k; visible: !v.hay && v.d.lista !== undefined
         IslaPlantillaInvita { width: parent.width; tam: 48; k: v.k; familia: i.familia; prepara: v.d.prepara || ""; vivo: v.vive; onClic: v.sube() } }
-    IslaLlega { pg: v; n: 2; x: i.ex(1108); y: i.ey(302); width: 312 * k; height: 400 * k
-        Column { visible: v.hay; spacing: 8 * k
+    IslaLlega { pg: v; n: 2; x: i.ex(1108); y: i.ey(298); width: 312 * k; height: 400 * k
+        Column { id: suyas; visible: v.hay; spacing: 6 * k
             IslaPlantillaLlave { k: v.k; familia: i.familia; icono: "captions"; texto: "Captions"; si: !!v.pl.trae_captions || (v.d.captions || []).indexOf(v.pl.nombre) >= 0; fija: !!v.pl.trae_captions; onClic: i.pide("v:captions", v.pl.nombre) }
             Repeater { model: (v.d.opciones || []).length
                 IslaPlantillaLlave { required property int index; readonly property var o: (v.d.opciones || [])[index] || ({}); readonly property string cualEs: o.clave + " " + o.texto
                     readonly property int tipo: /tit|t[ií]t|text/i.test(cualEs) ? 0 : /dest|bril|efec/i.test(cualEs) ? 1 : 2
                     k: v.k; familia: i.familia; icono: ["titulo", "destello", "cruce"][tipo]; texto: [qsTr("Título"), qsTr("Destellos"), qsTr("Transiciones")][tipo]; si: !!o.si; onClic: i.pide("v:opcion", { "clave": o.clave, "si": !o.si }) } } }
-        // (el video de 1 min del programa, de pie: sale aunque no haya plantillas)
-        IslaPlantillaLlave { y: (v.hay ? 4 : 4.7) * 74 * k; visible: v.d.vertical1min !== undefined; k: v.k; familia: i.familia; icono: "reloj"; texto: qsTr("Vertical 1 min"); si: !!v.d.vertical1min; onClic: i.pide("v:vertical1min", !v.d.vertical1min) } }
+        // (el video de 1 min del programa, de pie: no es de esta plantilla y sale aunque no haya ninguna; por eso va aparte)
+        Rectangle { visible: v.hay && v.d.vertical1min !== undefined; x: 18 * k; y: suyas.height + 11 * k; width: 280 * k; height: Math.max(1, 2 * k); radius: height / 2; color: "#1E1E21" }
+        IslaPlantillaLlave { y: v.hay ? suyas.height + 24 * k : 348 * k; visible: v.d.vertical1min !== undefined; k: v.k; familia: i.familia; icono: "reloj"; texto: qsTr("Vertical 1 min"); si: !!v.d.vertical1min; onClic: i.pide("v:vertical1min", !v.d.vertical1min) } }
 }

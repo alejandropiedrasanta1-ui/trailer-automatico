@@ -46,6 +46,6 @@ Item {
     Text {
         readonly property real q: cifra._q(1)
         x: cifra._ancho(cifra.antes) * (1 - q) + cifra._ancho(cifra.ahora) * q + 20 * cifra.k; y: cifra.height / 2 + medida.ascent - medida.height / 2 - baselineOffset
-        text: cifra.unidad; color: "#8E8E95"; opacity: cifra.unidad === "" ? 0 : 1; font { family: cifra.familia; pixelSize: Math.max(1, 38 * cifra.k); weight: Font.Medium }
+        text: cifra.unidad; color: "#9A9AA1"; opacity: cifra.unidad === "" ? 0 : 1; font { family: cifra.familia; pixelSize: Math.max(1, 32 * cifra.k); weight: Font.Medium }
     }
 }

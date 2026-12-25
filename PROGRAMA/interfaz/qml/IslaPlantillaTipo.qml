@@ -18,8 +18,8 @@ Rectangle {
             readonly property var o: tipo.opciones[index] || ({})
             readonly property bool es: index === tipo.cual
             x: 5 * tipo.k + index * tipo.cada + 12 * tipo.k; width: tipo.cada - 24 * tipo.k; height: tipo.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-            text: qsTr(o.texto || ""); elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(1, 15 * tipo.k); color: es ? "black" : "#8E8E95"; Behavior on color { ColorAnimation { duration: 260 } }
-            font { family: tipo.familia; pixelSize: Math.max(1, 25 * tipo.k); weight: Font.DemiBold; letterSpacing: -0.4 * tipo.k }
+            text: qsTr(o.texto || ""); elide: Text.ElideRight; fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.max(1, 15 * tipo.k); color: es ? "black" : "#9A9AA1"; Behavior on color { ColorAnimation { duration: 240 } }
+            font { family: tipo.familia; pixelSize: Math.max(1, 26 * tipo.k); weight: Font.DemiBold; letterSpacing: -0.4 * tipo.k }
             Accessible.role: Accessible.RadioButton; Accessible.name: text; Accessible.checked: es; Accessible.onPressAction: tipo.elige(o.clave)
             MouseArea { x: -12 * tipo.k; width: tipo.cada; height: tipo.height; cursorShape: Qt.PointingHandCursor; onClicked: tipo.elige(rotulo.o.clave) }
         } }

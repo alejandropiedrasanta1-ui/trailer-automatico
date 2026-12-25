@@ -55,6 +55,9 @@ Item {
     readonly property string mas: datos && datos.mas ? String(datos.mas) : ""
     property bool masAbierto: false
     property real aroVisto: 0
+    readonly property bool discoBlanco: isla && tipoVisto === "ok" && icono === ""
+    property real disco: 0
+    NumberAnimation { id: ponDisco; target: raiz; property: "disco"; from: 0.3; to: 1; duration: raiz._quieto ? 0 : 420; easing.type: Easing.OutQuint }
     NumberAnimation { id: llenaAro; target: raiz; property: "aroVisto"; from: 0; to: Math.max(0, raiz.aro); duration: raiz._quieto ? 0 : 900; easing.type: Easing.OutCubic }
 
     // el resultado de la forma (lo llenan los formularios)
@@ -104,14 +107,16 @@ Item {
         masAbierto = false; aroVisto = 0
         if (aro >= 0) llenaAro.restart()
         tarjeta.scale = _quieto ? 1 : 0.96            // (1.8.4) entra creciendo un poco, como los avisos de Apple
-        simbolo.scale = _quieto ? 1 : 0.45
-        sacude.x = 0
+        simbolo.scale = 1
+        disco = 0
+        if (discoBlanco) ponDisco.restart()
+        simbolo.entra(isla ? 240 : 150)                // (cuando la tarjeta ya le hizo sitio)
         sale.stop()                 // (1.7.8) si aun se estaba cerrando, no pelean por las mismas propiedades
         saleIsla.stop()
         respingo.stop()
         tarjeta.abre = 1; contenido.opacity = 1; contenido.scale = 1; pieza.opacity = 1
         if (isla) {                 // (25-dic) la pieza nace chica en el centro y se abre; lo de dentro llega cuando ya le hizo sitio
-            baja.y = 0; tarjeta.scale = 1; simbolo.scale = 1
+            baja.y = 0; tarjeta.scale = 1
             if (!_quieto) { tarjeta.opacity = 1; tarjeta.abre = 0; contenido.opacity = 0; contenido.scale = 0.97; pieza.opacity = 0 }
             entraIsla.restart()
         } else entra.restart()
@@ -197,19 +202,6 @@ Item {
         NumberAnimation { target: tarjeta; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
         NumberAnimation { target: baja; property: "y"; to: 0; duration: 260; easing.type: Easing.OutQuint }
         NumberAnimation { target: tarjeta; property: "scale"; to: 1; duration: 260; easing.type: Easing.OutQuint }
-        // (21-dic) el emblema entra con un salto corto (antes crecía junto con la tarjeta, sin vida)
-        SequentialAnimation {
-            PauseAnimation { duration: 90 }
-            NumberAnimation { target: simbolo; property: "scale"; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.4 }
-        }
-        // (21-dic) un fallo se nota: la tarjeta tiembla una vez, corto (nunca con la ventana quieta de las pruebas)
-        SequentialAnimation {
-            PauseAnimation { duration: 220 }
-            NumberAnimation { target: sacude; property: "x"; to: raiz.tipoVisto === "error" && !raiz._quieto ? px(14) : 0; duration: 55; easing.type: Easing.OutQuad }
-            NumberAnimation { target: sacude; property: "x"; to: raiz.tipoVisto === "error" && !raiz._quieto ? -px(10) : 0; duration: 80; easing.type: Easing.InOutQuad }
-            NumberAnimation { target: sacude; property: "x"; to: raiz.tipoVisto === "error" && !raiz._quieto ? px(5) : 0; duration: 70; easing.type: Easing.InOutQuad }
-            NumberAnimation { target: sacude; property: "x"; to: 0; duration: 90; easing.type: Easing.OutQuad }
-        }
     }
     SequentialAnimation {
         id: sale
@@ -218,7 +210,6 @@ Item {
             NumberAnimation { target: tarjeta; property: "opacity"; to: 0; duration: 140; easing.type: Easing.OutQuad }
             NumberAnimation { target: baja; property: "y"; to: raiz._quieto ? 0 : px(24); duration: 140; easing.type: Easing.OutCubic }
             NumberAnimation { target: tarjeta; property: "scale"; to: raiz._quieto ? 1 : 0.98; duration: 140; easing.type: Easing.OutCubic }
-            NumberAnimation { target: sacude; property: "x"; to: 0; duration: 100 }
         }
         ScriptAction { script: { raiz.abierto = false; raiz.respuesta(raiz.elegido, JSON.stringify(raiz.resultado)) } }
     }
@@ -269,11 +260,10 @@ Item {
         readonly property real encaje: Math.min(1, (raiz.height - px(40)) / Math.max(1, height))
         transform: [
             Translate { id: baja; y: 0 },
-            Translate { id: sacude; x: 0 },
             Scale { origin.x: tarjeta.width / 2; origin.y: tarjeta.height / 2; xScale: tarjeta.encaje; yScale: tarjeta.encaje }
         ]
         width: raiz.forma === "portadas" ? Math.min(raiz.width - px(48), px(1560))
-             : raiz.forma === "preparando" ? Math.min(raiz.width - px(48), px(1260))
+             : raiz.forma === "preparando" ? Math.min(raiz.width - px(48), px(1000))
              : nPl > 0 ? Math.min(raiz.width - px(48), px(140) + Math.max(px(1040), Math.min(nPl, 5) * px(316) - px(16)))
              : raiz.isla ? Math.min(raiz.width - px(48), Math.max(px(raiz.forma === "" ? 900 : 1000), (raiz.partidos ? raiz.botonAncho : raiz.filaAncho) + px(230)))
              : Math.min(raiz.width - px(48), Math.max(px(820), Math.min(px(1180), filaBotones.implicitWidth + px(140))))
@@ -294,7 +284,7 @@ Item {
             }
         }
         QtObject { id: respira; property real v: 1.0
-            SequentialAnimation on v { running: raiz._vivo; loops: Animation.Infinite
+            SequentialAnimation on v { running: raiz._vivo && !raiz.isla; loops: Animation.Infinite
                 NumberAnimation { to: 1.6; duration: 1600; easing.type: Easing.InOutSine }
                 NumberAnimation { to: 0.8; duration: 1600; easing.type: Easing.InOutSine } } }
 
@@ -353,13 +343,16 @@ Item {
             // el emblema: circulo con aro dorado y una luz que lo recorre
             // (25-dic) en Isla, un círculo gris liso y su dibujo; elegir algo no lleva la «i» ni la «?»: lo que se elige ya está ahí
             Item {
-                visible: !raiz.esLic && !raiz.esNombre && !(raiz.isla && raiz.forma !== "" && raiz.icono === "" && (raiz.tipoVisto === "info" || raiz.tipoVisto === "pregunta"))
+                visible: !raiz.esLic && !raiz.esNombre && raiz.forma !== "preparando" && !(raiz.isla && raiz.forma !== "" && raiz.icono === "" && (raiz.tipoVisto === "info" || raiz.tipoVisto === "pregunta"))
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: px(raiz.isla ? 136 : 150); height: width
                 Rectangle {
                     anchors.fill: parent; radius: width / 2
                     color: raiz.isla ? "#1E1E21" : Qt.rgba(0, 0, 0, 0.35)
                     border.width: raiz.isla ? 0 : px(4); border.color: raiz.colorAro
+                    Rectangle {         // (25-dic) en Isla, lo que salió bien: el disco se pone blanco y la palomita se traza en negro
+                        anchors.centerIn: parent; width: parent.width * raiz.disco; height: width; radius: width / 2; antialiasing: true; color: "white"; visible: raiz.disco > 0.01
+                    }
                 }
                 Rectangle {     // (21-dic) un velo del color del aviso dentro del aro: el tipo se lee antes que el texto
                     visible: !raiz.isla
@@ -379,75 +372,14 @@ Item {
                             startAngle: 0; sweepAngle: 70 }
                     }
                 }
-                // el simbolo (como el emblema de siempre): ! en triangulo, ? , i, cruz o palomita; entra creciendo
-                Item {
+                // (25-dic, la persona: «agrega más motion graphics») de qué va, HACIÉNDOLO: el propio trazo, una vez y quieto (antes, un
+                // icono fijo o que latía sin parar)
+                IslaGestoEmblema {
                     id: simbolo
                     anchors.fill: parent
-                    scale: 1
-                    readonly property color col: "#" + raiz.colorEmblema
-                    readonly property real s: width
-                    Image {     // de qué va, con su gesto: cada 2 s, y solo mientras el aviso está vivo
-                        id: dibujo
-                        property real f: 0
-                        visible: raiz.icono !== ""
-                        anchors.centerIn: parent; width: Math.round(simbolo.s * 0.48); height: width
-                        source: raiz.icono === "" ? "" : "image://icono/" + raiz.icono + "/" + raiz.colorEmblema + "/" + Math.max(8, width)
-                        sourceSize: Qt.size(width * 2, height * 2); smooth: true
-                        readonly property bool gira: raiz.icono === "refrescar" || raiz.icono === "reloj" || raiz.icono === "engrane"
-                        readonly property bool vibra: raiz.icono === "celular"
-                        readonly property bool baja: raiz.icono === "descarga"
-                        rotation: gira ? 360 * f : vibra ? 13 * Math.sin(f * Math.PI * 8) * (1 - f) : 0
-                        scale: gira || vibra || baja ? 1 : 1 + 0.11 * Math.sin(f * Math.PI)
-                        transform: Translate { y: dibujo.baja ? simbolo.s * 0.07 * Math.sin(dibujo.f * Math.PI) : 0 }
-                        SequentialAnimation on f { running: raiz._vivo && raiz.icono !== ""; loops: Animation.Infinite
-                            PauseAnimation { duration: 700 }
-                            NumberAnimation { from: 0; to: 1; duration: 850; easing.type: Easing.InOutCubic }
-                            PauseAnimation { duration: 500 } }
-                    }
-                    Text {
-                        anchors.centerIn: parent
-                        visible: raiz.icono === "" && (raiz.tipoVisto === "pregunta" || raiz.tipoVisto === "info")
-                        text: raiz.tipoVisto === "pregunta" ? "?" : "i"
-                        color: simbolo.col
-                        font.family: raiz.familia; font.pixelSize: simbolo.s * (raiz.isla ? 0.46 : 0.56); font.weight: raiz.isla ? Font.DemiBold : Font.Bold
-                    }
-                    Shape {
-                        anchors.fill: parent
-                        visible: raiz.icono === "" && (raiz.tipoVisto === "aviso" || raiz.tipoVisto === "error")
-                        ShapePath {
-                            strokeColor: simbolo.col; strokeWidth: Math.max(2, px(7)); fillColor: "transparent"
-                            capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                            startX: raiz.tipoVisto === "aviso" ? simbolo.s * 0.5 : simbolo.s * 0.35
-                            startY: raiz.tipoVisto === "aviso" ? simbolo.s * 0.26 : simbolo.s * 0.35
-                            PathLine { x: raiz.tipoVisto === "aviso" ? simbolo.s * 0.76 : simbolo.s * 0.65
-                                       y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.69 : simbolo.s * 0.65 }
-                            PathMove { x: raiz.tipoVisto === "aviso" ? simbolo.s * 0.76 : simbolo.s * 0.65
-                                       y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.69 : simbolo.s * 0.35 }
-                            PathLine { x: raiz.tipoVisto === "aviso" ? simbolo.s * 0.24 : simbolo.s * 0.35
-                                       y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.69 : simbolo.s * 0.65 }
-                            PathLine { x: raiz.tipoVisto === "aviso" ? simbolo.s * 0.5 : simbolo.s * 0.35
-                                       y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.26 : simbolo.s * 0.65 }
-                            PathMove { x: simbolo.s * 0.5; y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.42 : simbolo.s * 0.5 }
-                            PathLine { x: simbolo.s * 0.5; y: raiz.tipoVisto === "aviso" ? simbolo.s * 0.54 : simbolo.s * 0.5 }
-                        }
-                    }
-                    Rectangle {     // el punto del !
-                        visible: raiz.icono === "" && raiz.tipoVisto === "aviso"
-                        width: Math.max(3, px(8)); height: width; radius: width / 2
-                        color: simbolo.col
-                        x: simbolo.s * 0.5 - width / 2; y: simbolo.s * 0.62 - height / 2
-                    }
-                    Shape {     // (21-dic) la palomita grande, del trazo del ! y la cruz (antes un icono chico con su aro)
-                        anchors.fill: parent
-                        visible: raiz.icono === "" && raiz.tipoVisto === "ok"
-                        ShapePath {
-                            strokeColor: simbolo.col; strokeWidth: Math.max(2, px(8)); fillColor: "transparent"
-                            capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                            startX: simbolo.s * 0.31; startY: simbolo.s * 0.52
-                            PathLine { x: simbolo.s * 0.45; y: simbolo.s * 0.66 }
-                            PathLine { x: simbolo.s * 0.70; y: simbolo.s * 0.38 }
-                        }
-                    }
+                    cual: de(raiz.tipoVisto, raiz.icono, raiz.titulo)
+                    hex: raiz.discoBlanco ? "0B0B0C" : raiz.colorEmblema
+                    lado: width * (cual === "bien" || cual === "fallo" || cual === "info" || cual === "pregunta" ? 0.56 : 0.5); grosor: raiz.isla ? 1.6 : 1.8
                 }
             }
             Text {
@@ -780,10 +712,11 @@ Item {
     }
 
     // (1-dic, 1.9.28, la persona: «cuando suelto una plantilla de muestra, que tenga animación de que la está
-    // analizando y que queda lista para usar en mi proyecto, ya sea vertical u horizontal») La plantilla en SU formato
-    // (9:16 o 16:9) con sus propios cuadros pasando y un escaner encima; debajo sus cortes van apareciendo en una mini
-    // linea de tiempo; a un lado los pasos (plantilla_ref.PASOS_PREPARAR). Al terminar el marco se pone verde con el
-    // sello «Lista para tu proyecto». datos = {pasos, actual, detalle, fin, error, cuadros: [url], vertical, nombre}
+    // analizando y que queda lista para usar en mi proyecto, ya sea vertical u horizontal») datos = {pasos, actual, detalle, fin, error,
+    // cuadros: [url], vertical, nombre} (plantilla_ref.PASOS_PREPARAR).
+    // (25-dic, la persona: «agrega más motion graphics») sin la lista escrita: su video, grande, y encima lo que se le está haciendo en ESE paso
+    // —se corta, se encuadra a quien sale, se le hallan los textos, se le mide la velocidad, se le toma la huella—; debajo, su línea, que se
+    // parte, gana altura y se enciende con lo que ya se sabe de ella; y los seis pasos, en iconos. Escrito, solo el que va
     Component {
         id: formaPreparando
         Item {
@@ -793,200 +726,111 @@ Item {
             readonly property bool fin: d.fin === true
             readonly property bool mal: (d.error || "") !== ""
             readonly property var cuadros: d.cuadros || []
-            readonly property int nPasos: (d.pasos || []).length
+            readonly property var pasos: d.pasos || []
+            readonly property int nPasos: pasos.length
             readonly property int actual: d.actual || 0
             readonly property bool vivo: raiz.abierto && !raiz._quieto
-            readonly property real altoVista: px(520)
-            readonly property real anchoVista: vertical ? altoVista * 9 / 16 : px(600)
-            readonly property real altoMarco: vertical ? altoVista : anchoVista * 9 / 16
+            readonly property bool anda: vivo && !fin && !mal
+            readonly property color apagado: raiz.isla ? "#7A7A82" : "#8E9A9E"
+            function dibujo(t, n) { return /corte/i.test(t) ? "corte" : /plano \(|c[oó]mo es/i.test(t) ? "enfoque" : /texto/i.test(t) ? "titulo" : /lenta|ramp/i.test(t) ? "velocidad" : /huella/i.test(t) ? "huella" : /lista/i.test(t) ? "ok" : ["corte", "enfoque", "titulo", "velocidad", "huella", "ok"][n] || "ajustes" }
+            readonly property string haciendo: fin || mal ? "" : dibujo(String(pasos[actual] || ""), actual)
+            // cuánto va: los pasos hechos y lo que lleva este (lo que diga «12 de 31 planos»; si no lo dice, poco a poco, sin llegar)
+            readonly property var _de: /(\d+) de (\d+)/.exec(d.detalle || "")
+            property real avance: fin ? 9 : actual + (_de ? Number(_de[1]) / Math.max(1, Number(_de[2])) : 0.9 * (1 - Math.exp(-golpes / 7)))
+            Behavior on avance { enabled: fp.vivo; NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+            function lleva(s, i) { return Math.max(0, Math.min(1, (avance - s) * 17 - i)) }
+            onActualChanged: golpes = 0
             width: parent.width
-            height: Math.max(altoMarco + px(110), columnaPasos.height + px(20))
-            // el cuadro que se ve: pasan uno tras otro
+            height: columna.y + columna.height
+            // cada cuadro, un golpe: cambia la toma y se le hace lo suyo
             property int cual: 0
-            Timer { interval: 650; repeat: true; running: fp.vivo && fp.cuadros.length > 1 && !fp.fin
-                onTriggered: fp.cual = (fp.cual + 1) % fp.cuadros.length }
-            property real barrido: 0
-            NumberAnimation on barrido { running: fp.vivo && !fp.fin; loops: Animation.Infinite; from: 0; to: 1; duration: 1800
-                easing.type: Easing.InOutSine }
+            property int golpes: 0
+            property real golpe: 1
+            NumberAnimation { id: da; target: fp; property: "golpe"; from: 0; to: 1; duration: 820 }
+            Timer { interval: fp.haciendo === "corte" ? 700 : 1150; repeat: true; running: fp.anda; triggeredOnStart: true
+                onTriggered: { if (fp.cuadros.length > 1) fp.cual = (fp.cual + 1) % fp.cuadros.length; fp.golpes++; da.restart() } }
+            function su(a, b) { var x = Math.max(0, Math.min(1, (golpe - a) / (b - a))); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(2 - 2 * x, 3) / 2 }
 
-            // ---- la plantilla en su formato
-            Item {
-                id: vista
-                x: (parent.width - (vista.width + px(56) + columnaPasos.width)) / 2
-                width: fp.anchoVista; height: fp.altoMarco + px(90)
-                Rectangle {
-                    id: marco
-                    width: fp.anchoVista; height: fp.altoMarco
-                    radius: px(26); clip: true
-                    color: "#111213"
-                    border.width: raiz.isla && !fp.mal ? 0 : px(4)
-                    border.color: fp.mal ? raiz.rojo : fp.fin ? "#FFFFFF" : Qt.rgba(raiz.oro.r, raiz.oro.g, raiz.oro.b, 0.8)
-                    Behavior on border.color { ColorAnimation { duration: 400 } }
-                    Repeater {
-                        model: fp.cuadros.length
-                        Image {
-                            anchors.fill: parent; anchors.margins: marco.border.width
-                            source: fp.cuadros[index]
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true
-                            sourceSize.width: px(640)
-                            opacity: index === fp.cual ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-                        }
-                    }
-                    // sin cuadros todavia: el formato
-                    Text {
-                        anchors.centerIn: parent
-                        visible: fp.cuadros.length === 0
-                        text: fp.vertical ? "9:16" : "16:9"
-                        color: Qt.rgba(1, 1, 1, 0.35); font.family: raiz.familia; font.pixelSize: px(60); font.weight: Font.Bold
-                    }
-                    // el escaner baja (vertical) o cruza (horizontal)
-                    Rectangle {
-                        visible: !fp.fin
-                        readonly property bool baja: fp.vertical
-                        width: baja ? parent.width : px(120)
-                        height: baja ? px(120) : parent.height
-                        x: baja ? 0 : fp.barrido * (parent.width + width) - width
-                        y: baja ? fp.barrido * (parent.height + height) - height : 0
-                        gradient: Gradient {
-                            orientation: fp.vertical ? Gradient.Vertical : Gradient.Horizontal
-                            GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
-                            GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.30) }
-                            GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) }
-                        }
-                    }
-                    // al terminar: un velo y el sello
-                    Rectangle {
-                        anchors.fill: parent
-                        color: fp.mal ? Qt.rgba(229 / 255, 83 / 255, 75 / 255, 0.25) : Qt.rgba(1, 1, 1, 0.22)
-                        opacity: fp.fin ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 450 } }
-                    }
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: px(150); height: width; radius: width / 2
-                        color: fp.mal ? "#E5534B" : "#FFFFFF"
-                        scale: fp.fin ? 1 : 0
-                        Behavior on scale { NumberAnimation { duration: 480; easing.type: raiz.isla ? Easing.OutQuint : Easing.OutBack; easing.overshoot: 1.8 } }
-                        Image { anchors.centerIn: parent; width: parent.width * 0.56; height: width
-                            source: fp.mal ? "image://icono/x/FFFFFF/" + Math.round(width) : "image://icono/palomita/0B0D0E/" + Math.round(width)
-                            sourceSize: Qt.size(width * 4, height * 4) }
-                    }
-                }
-                // esquinas doradas del visor
-                Repeater {
-                    model: raiz.isla ? 0 : 4
-                    Item {
-                        readonly property bool der: index % 2 === 1
-                        readonly property bool baj: index > 1
-                        x: der ? marco.width - width + px(10) : -px(10); y: baj ? marco.height - height + px(10) : -px(10)
-                        width: px(40); height: width
-                        opacity: fp.fin ? 0 : 1
-                        Behavior on opacity { NumberAnimation { duration: 300 } }
-                        Rectangle { x: parent.der ? parent.width - width : 0; y: parent.baj ? parent.height - height : 0
-                            width: parent.width; height: px(5); radius: height / 2; color: raiz.oro }
-                        Rectangle { x: parent.der ? parent.width - width : 0; y: parent.baj ? parent.height - height : 0
-                            width: px(5); height: parent.height; radius: width / 2; color: raiz.oro }
-                    }
-                }
-                // la mini linea de tiempo: los cortes van apareciendo
-                Item {
-                    id: cortes
-                    y: marco.height + px(28)
-                    width: marco.width; height: px(36)
-                    readonly property real visto: fp.fin ? 1 : Math.min(1, (fp.actual + fp.barrido) / Math.max(1, fp.nPasos - 1))
-                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: px(8); radius: height / 2
-                        color: Qt.rgba(1, 1, 1, 0.12) }
-                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * cortes.visto; height: px(8); radius: height / 2
-                        color: fp.fin ? "#FFFFFF" : raiz.oro }
-                    Repeater {
-                        model: 16
-                        Rectangle {
-                            readonly property real fx: (index + 0.5) / 16 + 0.018 * Math.sin(index * 2.3)
-                            x: fx * cortes.width - width / 2
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: px(4); height: px(30); radius: width / 2
-                            color: "#F7FAFA"
-                            scale: fx <= cortes.visto ? 1 : 0
-                            Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2 } }
-                        }
-                    }
-                }
-            }
-
-            // ---- los pasos
             Column {
-                id: columnaPasos
-                x: vista.x + vista.width + px(56)
-                width: px(500)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: px(18)
-                Row {
-                    spacing: px(14)
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: textoFormato.implicitWidth + px(34); height: px(50); radius: height / 2
-                        color: raiz.isla ? "#1E1E21" : Qt.rgba(raiz.oro.r, raiz.oro.g, raiz.oro.b, 0.18)
-                        border.width: raiz.isla ? 0 : 1; border.color: Qt.rgba(raiz.oro.r, raiz.oro.g, raiz.oro.b, 0.6)
-                        Text { id: textoFormato; anchors.centerIn: parent
-                            text: fp.vertical ? "Vertical 9:16" : "Horizontal 16:9"
-                            color: (raiz.isla ? "#FFFFFF" : "#F3D58C"); font.family: raiz.familia; font.pixelSize: px(26); font.weight: Font.DemiBold }
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: columnaPasos.width - textoFormato.implicitWidth - px(60); elide: Text.ElideRight
-                        readonly property string n: fp.d.nombre || ""
-                        text: n ? n.charAt(0) + n.slice(1).toLowerCase() : ""
-                        color: raiz.gris("#B9C6C9"); font.family: raiz.familia; font.pixelSize: px(26)
-                    }
+                id: columna
+                y: px(raiz.isla ? 14 : 4); width: parent.width; spacing: px(26)
+                Item {
+                    id: marco
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    height: px(fp.vertical ? 440 : 400); width: fp.vertical ? height * 9 / 16 : height * 16 / 9
+                    readonly property real r: px(raiz.isla ? 40 : 26)
+                    IslaFoto { anchors.fill: parent; radio: marco.r; viva: false; lado: 1000; funde: fp.haciendo === "corte" || !fp.vivo ? 0 : 320; fuente: String(fp.cuadros[fp.cual] || ""); base: raiz.isla ? "#17171A" : "#111213"
+                        oscuro: fp.fin || fp.mal ? 0.42 : fp.haciendo === "velocidad" || fp.haciendo === "huella" ? 0.4 : 0.08; Behavior on oscuro { NumberAnimation { duration: 400 } } }
+                    Rectangle { anchors.fill: parent; radius: marco.r; color: "transparent"; antialiasing: true; visible: !raiz.isla; border { width: px(4); color: fp.mal ? raiz.rojo : fp.fin ? "#FFFFFF" : Qt.rgba(raiz.oro.r, raiz.oro.g, raiz.oro.b, 0.8) } Behavior on border.color { ColorAnimation { duration: 400 } } }
+                    Text { anchors.centerIn: parent; visible: fp.cuadros.length === 0; text: fp.vertical ? "9:16" : "16:9"; color: Qt.rgba(1, 1, 1, 0.35); font { family: raiz.familia; pixelSize: px(60); weight: Font.DemiBold } }
+
+                    // se corta: la cuchilla baja y la toma cambia
+                    Rectangle { visible: fp.haciendo === "corte" && fp.golpe < 1; anchors.horizontalCenter: parent.horizontalCenter; width: Math.max(2, px(4)); radius: width / 2; color: raiz.oro; antialiasing: true
+                        y: parent.height * fp.su(0.35, 0.95); height: parent.height * fp.su(0, 0.5) - y }
+                    // se mira cómo es: el encuadre va a quien sale
+                    Item { id: mira
+                        readonly property var sitios: [[0.30, 0.10, 0.36, 0.62], [0.52, 0.16, 0.30, 0.56], [0.12, 0.14, 0.44, 0.66], [0.38, 0.22, 0.26, 0.50], [0.20, 0.08, 0.58, 0.78]]
+                        readonly property var a: sitios[(fp.golpes + 4) % 5]
+                        readonly property var b: sitios[fp.golpes % 5]
+                        readonly property real f: fp.su(0.05, 0.62)
+                        function m(j) { return a[j] + (b[j] - a[j]) * f }
+                        x: m(0) * marco.width; y: m(1) * marco.height; width: m(2) * marco.width; height: m(3) * marco.height
+                        opacity: fp.haciendo === "enfoque" ? 1 : 0; visible: opacity > 0.01; Behavior on opacity { NumberAnimation { duration: 240 } }
+                        Repeater { model: 4
+                            Item { required property int index; x: index % 2 ? mira.width : 0; y: index > 1 ? mira.height : 0; rotation: [0, 90, 270, 180][index]
+                                Rectangle { width: px(34); height: px(5); radius: height / 2; color: raiz.oro; antialiasing: true } Rectangle { width: px(5); height: px(34); radius: width / 2; color: raiz.oro; antialiasing: true } } } }
+                    // se le hallan los textos: aparecen letra a letra, donde van
+                    Column { visible: fp.haciendo === "titulo"; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: parent.height * 0.13 } spacing: px(14)
+                        Repeater { model: [[34, 16, 26, 0, 30, 22, 14, 28], [18, 24, 0, 16, 20, 18]]
+                            Row { id: ren; required property var modelData; required property int index; anchors.horizontalCenter: parent.horizontalCenter; spacing: px(fp.vertical ? 5 : 8)
+                                Repeater { model: ren.modelData
+                                    Rectangle { required property var modelData; required property int index; readonly property real f: fp.su(0.05 + 0.05 * index + 0.25 * ren.index, 0.3 + 0.05 * index + 0.25 * ren.index); width: px(modelData * (fp.vertical ? 0.6 : 1)); height: px(ren.index ? 12 : 26); radius: height * 0.3; antialiasing: true; color: "white"; opacity: modelData ? f : 0; transform: Translate { y: (1 - f) * px(16) } } } } } }
+                    // se le mide la velocidad, se le toma la huella
+                    IslaIcono { anchors.centerIn: parent; visible: fp.haciendo === "velocidad" || fp.haciendo === "huella"; nombre: visible ? fp.haciendo : ""; tam: Math.min(marco.width, marco.height) * 0.52; grosor: 0.95; color: raiz.oro; g: fp.golpe }
+                    // y queda lista (o no)
+                    Rectangle { anchors.centerIn: parent; width: px(150); height: width; radius: width / 2; antialiasing: true; color: fp.mal ? (raiz.isla ? "#1E1E21" : "#E5534B") : "#FFFFFF"
+                        opacity: fp.fin || fp.mal ? 1 : 0; visible: opacity > 0.01; scale: fp.fin || fp.mal ? 1 : 0.7; Behavior on scale { NumberAnimation { duration: 420; easing.type: Easing.OutQuint } } Behavior on opacity { NumberAnimation { duration: 200 } }
+                        IslaIcono { id: sello; anchors.centerIn: parent; nombre: fp.mal ? "fallo" : "bien"; tam: parent.width * 0.56; color: fp.mal ? (raiz.isla ? raiz.rojo : "#FFFFFF") : "#0B0D0E"; gesto: parent.opacity > 0.5 } }
                 }
-                Repeater {
-                    model: fp.nPasos
-                    Item {
-                        id: filaP
-                        readonly property bool hecho: index < fp.actual || (fp.fin && !fp.mal)
-                        readonly property bool ahora: index === fp.actual && !hecho
-                        width: columnaPasos.width; height: px(56)
-                        opacity: hecho || ahora ? 1 : 0.5
-                        Behavior on opacity { NumberAnimation { duration: 300 } }
-                        onHechoChanged: if (hecho && !raiz._quieto) popBola.restart()
-                        Rectangle {
-                            id: bola
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: px(40); height: width; radius: width / 2
-                            color: filaP.hecho ? "#FFFFFF" : filaP.ahora && fp.mal ? "#5A1E1E" : "transparent"
-                            border.width: filaP.hecho ? 0 : px(4)
-                            border.color: filaP.ahora ? Qt.rgba(raiz.oro.r, raiz.oro.g, raiz.oro.b, 0.35) : Qt.rgba(150 / 255, 165 / 255, 175 / 255, 0.5)
-                            Behavior on color { ColorAnimation { duration: 300 } }
-                            SequentialAnimation on scale { id: popBola; running: false
-                                NumberAnimation { to: 1.25; duration: 140; easing.type: Easing.OutQuad }
-                                NumberAnimation { to: 1.0; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
-                            Image { anchors.centerIn: parent; visible: filaP.hecho; width: parent.width * 0.62; height: width
-                                source: "image://icono/palomita/0B0D0E/" + Math.round(width); sourceSize: Qt.size(width * 4, height * 4) }
-                            Shape {
-                                anchors.fill: parent
-                                visible: filaP.ahora && !fp.mal
-                                RotationAnimation on rotation { running: filaP.ahora && fp.vivo; loops: Animation.Infinite; from: 0; to: 360; duration: 1100 }
-                                ShapePath { strokeColor: raiz.oro; strokeWidth: px(4); fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                                    PathAngleArc { centerX: bola.width / 2; centerY: bola.height / 2; radiusX: bola.width / 2 - px(2); radiusY: bola.width / 2 - px(2)
-                                        startAngle: 0; sweepAngle: 100 } }
-                            }
-                        }
-                        Text {
-                            x: bola.width + px(20); anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - x; elide: Text.ElideRight
-                            text: (fp.d.pasos || [])[index] || ""
-                            color: filaP.ahora ? (raiz.isla ? "#FFFFFF" : "#F3D58C") : filaP.hecho ? (raiz.isla ? "#D6D6DB" : "#E6EEF0") : raiz.gris("#9DB0B6")
-                            font.family: raiz.familia; font.pixelSize: px(30); font.weight: filaP.ahora ? Font.DemiBold : Font.Normal
-                        }
-                    }
+
+                // su línea: se parte, cada trozo toma su altura (qué plano es) y se enciende
+                Item {
+                    id: linea
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(marco.width, px(600)); height: px(44)
+                    readonly property var an: [0.9, 1.4, 0.7, 1.1, 0.6, 1.5, 0.8, 0.8, 1.3, 0.6, 1.0, 1.6, 0.7, 0.9, 1.2, 0.9]
+                    readonly property var sitios: { var t = 0, o = [], j; for (j = 0; j < 16; j++) t += an[j]; var x = 0; for (j = 0; j < 16; j++) { o.push([x / t, an[j] / t]); x += an[j] } return o }
+                    Repeater { model: 16
+                        Rectangle { required property int index
+                            readonly property real k0: fp.lleva(0, index)
+                            readonly property real k1: fp.lleva(1, index)
+                            readonly property real k4: fp.lleva(4, index)
+                            readonly property bool texto: index === 2 || index === 7 || index === 13
+                            readonly property real aire: px(6) * k0
+                            x: linea.sitios[index][0] * linea.width + (index ? aire / 2 : 0); width: linea.sitios[index][1] * linea.width - aire + (k0 < 1 ? 1 : 0)
+                            anchors.verticalCenter: parent.verticalCenter; height: px(12) + px([14, 30, 8, 22, 12, 32, 16, 10, 26, 8, 18, 30, 12, 20, 28, 16][index]) * k1; radius: Math.min(height / 2, px(7) * k0); antialiasing: true
+                            color: Qt.rgba(1, 1, 1, 0.16 + 0.24 * k0 + 0.6 * k4)
+                            Rectangle { visible: parent.texto && opacity > 0.01; opacity: fp.lleva(2, parent.index); anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.top; bottomMargin: px(6) } width: parent.width * 0.8; height: px(4); radius: height / 2; color: raiz.oro; antialiasing: true } } }
+                }
+
+                // los pasos, en iconos: el que va, haciendo lo suyo
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter; spacing: px(20)
+                    Repeater { model: fp.nPasos
+                        Rectangle { id: paso; required property int index
+                            readonly property bool hecho: index < fp.actual || (fp.fin && !fp.mal)
+                            readonly property bool ahora: index === fp.actual && !hecho
+                            width: px(76); height: width; radius: width / 2; antialiasing: true
+                            color: hecho ? "#FFFFFF" : raiz.isla ? "#1E1E21" : Qt.rgba(1, 1, 1, 0.06); Behavior on color { ColorAnimation { duration: 240 } }
+                            Arco { anchors { fill: parent; margins: -px(7) } grosor: px(4); color: fp.mal ? raiz.rojo : raiz.oro; inicio: -90; barrido: 360 * Math.max(0.02, Math.min(1, fp.avance - paso.index)); opacity: paso.ahora ? 1 : 0; visible: opacity > 0.01; Behavior on opacity { NumberAnimation { duration: 240 } } }
+                            IslaIcono { anchors.centerIn: parent; nombre: fp.dibujo(String(fp.pasos[paso.index] || ""), paso.index); tam: px(38); color: paso.hecho ? "#0B0D0E" : paso.ahora ? "#FFFFFF" : fp.apagado; Behavior on color { ColorAnimation { duration: 240 } }
+                                gesto: paso.ahora && fp.anda ? 1 + Math.floor(fp.golpes / 2) : 0 } } }
                 }
                 Text {
-                    width: columnaPasos.width; elide: Text.ElideRight
-                    text: fp.mal ? fp.d.error : fp.fin ? "Lista para tu proyecto " + (fp.vertical ? "vertical" : "horizontal") : (fp.d.detalle || "")
-                    color: fp.mal ? "#FF8A80" : fp.fin ? (raiz.isla ? "#FFFFFF" : "#4ADE9A") : raiz.gris("#B9C6C9")
-                    font.family: raiz.familia; font.pixelSize: px(28); font.weight: fp.fin ? Font.DemiBold : Font.Normal
+                    width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    text: fp.mal ? fp.d.error : fp.fin ? qsTr("Lista para tu proyecto") : String(fp.pasos[fp.actual] || "") + (fp.d.detalle ? "  ·  " + fp.d.detalle : "")
+                    color: fp.mal ? raiz.rojo : fp.fin ? "#FFFFFF" : raiz.gris("#B9C6C9")
+                    font { family: raiz.familia; pixelSize: px(30); weight: fp.fin || fp.mal ? Font.DemiBold : Font.Medium }
                 }
             }
         }

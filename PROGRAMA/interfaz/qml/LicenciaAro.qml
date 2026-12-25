@@ -1,8 +1,9 @@
 // (24-dic, la persona: «3 días de prueba gratis» y «menos texto, motion graphics») EL ANILLO DE LA LICENCIA, en su aviso (Popup.qml,
 // forma «licencia»), sin explicar nada con palabras. `modo`:
-//   ofrecer    tres arcos, uno por día: se encienden uno a uno y el número los cuenta        prueba  lo que queda encendido
-//   terminada  los tres se vacían y queda la llave                                          reloj   las agujas corren hacia atrás
-//   clave      cuatro arcos, uno por grupo de la clave que se escribe; completos, la llave gira y se pone verde
+//   ofrecer    tres arcos, uno por día: se encienden uno a uno y el número los cuenta        prueba  los tres, y se gastan hasta lo que queda
+//   terminada  los tres se vacían y queda la llave                                          reloj   las agujas dan dos vueltas hacia atrás
+//   clave      cuatro arcos, uno por grupo de la clave que se escribe; completos, la llave gira y se pone verde; mala, prueba a girar y no puede
+// (25-dic) cada uno, una vez y quieto.
 // Al pulsar «Empezar», el anillo vuela a la barra de arriba (Popup.vuelo) y ahí se queda (piezas.AroPrueba).
 import QtQuick
 
@@ -32,14 +33,15 @@ Item {
     readonly property int bota_: isla ? Easing.OutQuint : Easing.OutBack
 
     function entra() {
-        entrada.stop(); vacia.stop(); suelta.stop(); corre.stop()
-        lleno = modo === "prueba" || modo === "reloj" ? parte : modo === "clave" ? grupos / 4 : 1
+        entrada.stop(); vacia.stop(); suelta.stop(); corre.stop(); recula.stop()
+        lleno = modo === "prueba" && !_calma ? 1 : modo === "prueba" || modo === "reloj" ? parte : modo === "clave" ? grupos / 4 : 1
         llave = modo === "clave" ? 1 : 0
         if (_calma) { dibuja = 1; if (modo === "terminada") { lleno = 0; llave = 1 } return }
         dibuja = modo === "terminada" || modo === "clave" || modo === "reloj" ? 1 : 0
         if (modo === "terminada") vacia.restart()
         else if (modo === "clave") { dibujoLlave.scale = 0.4; suelta.restart() }
-        else if (modo !== "reloj") entrada.restart()
+        else if (modo === "reloj") recula.restart()
+        else entrada.restart()
     }
     onModoChanged: entra()
     onGruposChanged: if (modo === "clave") { corre.to = grupos / 4; corre.restart() }
@@ -53,6 +55,8 @@ Item {
         NumberAnimation { target: la; property: "dibuja"; to: 2 / 3; duration: 330; easing.type: Easing.InOutCubic }
         PauseAnimation { duration: 60 }
         NumberAnimation { target: la; property: "dibuja"; to: 1; duration: 380; easing.type: Easing.InOutCubic }
+        PauseAnimation { duration: la.modo === "prueba" && la.parte < 1 ? 160 : 0 }
+        NumberAnimation { target: la; property: "lleno"; to: la.modo === "prueba" ? la.parte : 1; duration: la.modo === "prueba" && la.parte < 1 ? 760 : 0; easing.type: Easing.InOutCubic }
     }
     SequentialAnimation {
         id: vacia
@@ -88,7 +92,7 @@ Item {
             id: cifra
             anchors.horizontalCenter: parent.horizontalCenter
             readonly property int va: la.modo === "ofrecer" ? Math.max(1, Math.ceil(la.dibuja * 3 - 0.03))
-                                    : la.modo === "terminada" ? Math.ceil(la.lleno * 3 - 0.03) : la.n
+                                    : la.modo === "terminada" ? Math.ceil(la.lleno * 3 - 0.03) : la.modo === "prueba" && /^d/.test(la.que) ? Math.max(la.n, Math.ceil(la.lleno * 3 - 0.03)) : la.n
             text: va
             onVaChanged: if (la.visible && !la._calma) bota.restart()
             color: "white"; font.family: la.letra; font.pixelSize: Math.round(la.width * 0.40); font.weight: la.isla ? Font.DemiBold : Font.ExtraBold
@@ -111,7 +115,13 @@ Item {
         source: "image://icono/llave/" + (la.mal ? (la.isla ? "FF7A7F" : "E5534B") : la.completa && !la.isla ? "5CD69A" : "FFFFFF") + "/" + Math.max(8, width); sourceSize: Qt.size(width * 2, height * 2); smooth: true
         rotation: la.completa ? 90 : 0                   // (la llave gira en la cerradura)
         Behavior on rotation { NumberAnimation { duration: la._calma ? 0 : 420; easing.type: la.bota_; easing.overshoot: 1.6 } }
+        transform: Rotation { id: terca; origin.x: dibujoLlave.width / 2; origin.y: dibujoLlave.height / 2 }
     }
+    onMalChanged: if (mal && !_calma) noGira.restart()
+    SequentialAnimation { id: noGira                          // la quiere girar y no puede
+        PauseAnimation { duration: 260 }
+        NumberAnimation { target: terca; property: "angle"; to: 17; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { target: terca; property: "angle"; to: 0; duration: 420; easing.type: Easing.InOutCubic } }
     // la fecha mal puesta: las agujas corren hacia atrás
     Item {
         anchors.fill: parent; visible: la.modo === "reloj"
@@ -120,15 +130,15 @@ Item {
             width: la.grosor * 0.8; height: la.width * largo; radius: width / 2; color: "white"; antialiasing: true
             x: la.width / 2 - width / 2; y: la.height / 2 - height + width / 2; transformOrigin: Item.Bottom
         }
-        Aguja { largo: 0.19; color: la.tono; rotation: 60
-            NumberAnimation on rotation { running: la.modo === "reloj" && la.vivo && !la._calma; from: 60; to: -300; duration: 24000; loops: Animation.Infinite } }
-        Aguja { rotation: 0
-            NumberAnimation on rotation { running: la.modo === "reloj" && la.vivo && !la._calma; from: 0; to: -360; duration: 2400; loops: Animation.Infinite } }
+        Aguja { largo: 0.19; color: la.tono; rotation: 120 - 60 * la.atras }
+        Aguja { rotation: -720 * la.atras }
     }
+    property real atras: 1
+    NumberAnimation { id: recula; target: la; property: "atras"; from: 0; to: 1; duration: 2300; easing.type: Easing.InOutCubic }
     // una luz que recorre el anillo mientras el aviso está vivo
     Item {
-        anchors.fill: parent; visible: la.vivo && !la._calma && la.dibuja >= 1 && la.modo !== "terminada" && !la.isla
-        RotationAnimation on rotation { running: la.vivo && !la._calma && la.visible; loops: Animation.Infinite; from: 0; to: 360; duration: 5200 }
+        id: luz; anchors.fill: parent; visible: la.vivo && !la._calma && la.dibuja >= 1 && la.modo !== "terminada" && !la.isla
+        RotationAnimation on rotation { running: luz.visible; loops: Animation.Infinite; from: 0; to: 360; duration: 5200 }
         Rectangle { width: la.grosor * 0.62; height: width; radius: width / 2; color: "white"; opacity: 0.9
             x: la.width / 2 - width / 2; y: la.grosor / 2 - height / 2 }
     }

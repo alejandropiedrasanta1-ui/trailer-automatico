@@ -6,7 +6,7 @@ Item {
     property var i: null                 // Isla.qml: medidas (k, ex, ey), letra y pide()
     property bool activa: false
     property real entra: 0
-    property int espera: 210             // ms: lo que tarda la pieza en hacer sitio
+    property int espera: 160             // ms: lo que tarda la pieza en hacer sitio
     anchors.fill: parent
     opacity: activa ? 1 : 0
     visible: opacity > 0.004

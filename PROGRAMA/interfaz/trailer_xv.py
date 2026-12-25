@@ -7462,6 +7462,8 @@ def app():
             # (7-dic) mientras ARMA: la carpeta de otro evento va a la cola de eventos (_encolar), sin hoja encima
             if e.mimeData().hasUrls() and self.trabajo is not None and self.flujo is None:
                 e.acceptProposedAction()
+                if self._isla_puesta():              # (25-dic) se inclina hacia ella: se ve que la recibe
+                    self.isla.arrastra(True, e.position())
                 return
             # (1.6.0) tambien mientras mira o toma otra carpeta: lo soltado espera su turno (_cola_soltar)
             if e.mimeData().hasUrls() and self.trabajo is None and self.flujo in (None, "mirando", "copiando"):
@@ -7485,7 +7487,7 @@ def app():
                 self.soltar_qml.ocultar()
 
         def dragMoveEvent(self, e):
-            if self._isla_puesta() and self.trabajo is None:
+            if self._isla_puesta():
                 self.isla.arrastra(True, e.position())
             super().dragMoveEvent(e)
 
@@ -7903,16 +7905,27 @@ def app():
                 if self._quedan <= 0:
                     self.t_cuenta.stop()
                     self._armar_flujo()
+                elif isla:
+                    isla.cuenta(self._quedan, ahora_no)
                 else:
                     self.hoja.titulo.setText("Empiezo en %d" % self._quedan)
-            self.hoja.mostrar("cuenta", "Empiezo en 5", "", [("Armar ya", self._armar_flujo, True),
-                                                             ("Ahora no", lambda: self._fin_flujo(""), False)], icono="✓")
+            isla = self.isla if self._isla_puesta() else None        # (25-dic) en su pastilla, con la sala a la vista
+            if isla:
+                def ahora_no():
+                    self._fin_flujo("")
+                    isla.cuenta(0, None)
+                isla.cuenta(5, ahora_no)
+            else:
+                self.hoja.mostrar("cuenta", "Empiezo en 5", "", [("Armar ya", self._armar_flujo, True),
+                                                                 ("Ahora no", lambda: self._fin_flujo(""), False)], icono="✓")
             self.t_cuenta = QTimer(self)
             self.t_cuenta.timeout.connect(tic)
             self.t_cuenta.start(1000)
 
         def _armar_flujo(self):
             self.hoja.ocultar()
+            if self.flujo == "cuenta" and self._isla_puesta():
+                self.isla.cuenta(0, None)
             self.flujo = None
             self.titulo.setText(TITULO_INICIO)
             self._play(auto=True)
@@ -7955,7 +7968,10 @@ def app():
             c = QComboBox()
             for clave, texto in TIPOS:
                 c.addItem(texto, clave)
-            c.setCurrentIndex(self.c_tipo.currentIndex())
+            # (25-dic) el tipo que ya dice el nombre de la carpeta («XV Valeria»); si no lo dice, el del evento de ahora
+            dicen = [t for t, rx in self.TIPO_EN_NOMBRE if rx.search(" ".join(os.path.basename(os.path.normpath(x)) for x in carpetas))]
+            tipo_c = dicen[0] if len(dicen) == 1 else self.c_tipo.currentData()
+            c.setCurrentIndex(max(0, c.findData(tipo_c)))
             e = QLineEdit()
             e.setPlaceholderText("Ej.: Valeria  ·  K & R")
             for i, (etq, wid) in enumerate((("Tipo de evento", c), ("Nombres", e))):
@@ -7966,7 +7982,12 @@ def app():
             g.setColumnStretch(1, 1)
             nombre_c = os.path.basename(os.path.normpath(carpetas[0]))
             cuando = "cuando termine lo que está armando" if self.trabajo is not None else "después del próximo armado"
-            QTimer.singleShot(0, e.setFocus)
+            leer = lambda: (e.text().strip(), c.currentData())
+            if self._isla_puesta():                   # (25-dic) su cuadro
+                import isla
+                w, leer = isla.forma_cola(TIPOS, tipo_c)
+            else:
+                QTimer.singleShot(0, e.setFocus)
             r = piezas.preguntar(self, "Otro evento a la cola",
                                  "«%s» se arma solo %s. ¿De quién es?"
                                  % (nombre_c, cuando), ("Poner en la cola", "Cancelar"), "info", 0, escape=1,
@@ -7974,7 +7995,7 @@ def app():
             if r != 0:
                 return
             try:
-                cola = motor.encolar_evento(carpetas, e.text().strip(), c.currentData())
+                cola = motor.encolar_evento(carpetas, *leer())
             except Exception as ex:
                 self._avisar("No se pudo poner en la cola: %s" % ex, "error")
                 return
@@ -8483,7 +8504,7 @@ def app():
                     try:
                         b, r = qml.preguntar("", motivo if modo == "clave" else "", ("", "", ""),
                                              "error" if modo == "clave" and clave else "info", 0, 2, "licencia",
-                                             dict(v, modo=modo, clave=clave, destino=[int(x) for x in self.aro_prueba.sitio()]))
+                                             dict(v, modo=modo, clave=clave, destino=[int(x) for x in (self.isla.sitio_prueba() if self._isla_puesta() else self.aro_prueba.sitio())]))
                     finally:
                         self.popup_abierto = None
                     modo, clave = r.get("modo") or modo, r.get("clave") or ""
@@ -9056,6 +9077,7 @@ def app():
             t = self.trabajo_qml
             if t is None:
                 return
+            self._trabajo_puesto = bool(si)
             if si and self._flotando:                # (mejora 2831)
                 self.aviso.hide()
             self.hueco_boton.setVisible(not si)
@@ -10597,13 +10619,14 @@ def app():
             self._en_pag_inicio = en_inicio
             # (1.9.29) el mosaico de fotos de bodas y XV, solo en el Inicio; (1.9.33) y NO mientras trabaja (la persona:
             # «se siente muy lagueado y trabado»: el mosaico se movia detras de la pantalla de trabajo)
-            self.cielo.mosaico(en_inicio)
+            # (25-dic: ni al volver de Ajustes mientras arma, que lo encendia otra vez)
+            self.cielo.mosaico(en_inicio and not getattr(self, "_trabajo_puesto", False))
             self.cielo.horizontal(i == 4)            # (1.9.34) Horizontal: su portada de fondo, hasta arriba
             if i == 4:
                 # (6-dic, «Carrusel de pantallas») el teclado, a la página: las flechas pasan de pantalla sin tener que
                 # hacer clic antes (el foco se quedaba en la pestaña). La portada de fondo ya no se manda («mirando»)
                 QTimer.singleShot(0, lambda: self.paginas.currentIndex() == 4 and 4 in (getattr(self, "paginas_qml", None) or {})
-                                  and self.paginas_qml[4].widget.setFocus())
+                                  and not self._isla_puesta() and self.paginas_qml[4].widget.setFocus())
             # (1.6.0, la maqueta) la escena de particulas ya no se ve: el astrolabio es la imagen de Higgsfield
             self.escena.setVisible(False)
             self.escena.activar(False)
@@ -10807,9 +10830,10 @@ def app():
                 self._avisar("Timelines armadas en DaVinci (sin render).")
             for a in (self.resultado.get("avisos") or [])[:3]:        # lo que el formato vertical no pudo armar
                 self._avisar(a, "warn")
-            if not self.resultado.get("editado") and videos:
-                self._avisar("Listo: un proyecto de DaVinci por video. Pulsa «Editar en DaVinci», elige el video y, si retocas algo, "
-                             "«Renderizar lo editado».")
+            if not self.resultado.get("editado") and videos and not self._isla_puesta():
+                # (25-dic) mandaba pulsar «Editar en DaVinci», que ya no se ve: es «Plantillas», en la barra del Inicio (en Isla,
+                # cada video del final lleva su «Editar» a la vista)
+                self._avisar("¿Retocar un video? Pulsa «Plantillas».")
             self._chips_editable()                   # (19-nov) solo si el evento quedo terminado (con sus videos)
             if bien:
                 self._seguir_cola()                  # (7-dic) el siguiente evento de la cola, si hay

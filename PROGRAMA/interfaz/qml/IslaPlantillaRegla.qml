@@ -44,9 +44,13 @@ Item {
         if (vuelve.running) return
         var j = n; if (j > 0 && f < _marcas[j - 1]) j = 0
         while (j < _marcas.length && f >= _marcas[j]) j++
-        if (j !== n) n = j
+        if (j !== n) { n = j; if (j > 0 && vivo) { _ultimo = _marcas[j - 1]; pega.restart() } }
     }
-    onVivoChanged: if (!vivo) { vuelve.stop(); recompone.stop(); p = 1; _de = _a; f = 0; n = 0 }
+    // en cada corte, un golpe que se abre por las rayas de al lado y se apaga
+    property real late: 0
+    property real _ultimo: -1
+    NumberAnimation { id: pega; target: regla; property: "late"; from: 1; to: 0; duration: 460; easing.type: Easing.OutCubic }
+    onVivoChanged: if (!vivo) { vuelve.stop(); recompone.stop(); p = 1; _de = _a; f = 0; n = 0; pega.stop(); late = 0 }
     NumberAnimation { id: recompone; target: regla; property: "p"; from: 0; to: 1; duration: 760; easing.type: Easing.OutQuint; onFinished: regla._de = regla._a }
     NumberAnimation { id: vuelve; target: regla; property: "f"; to: 0; duration: 620; easing.type: Easing.OutQuint }
     // por el reloj y no por los cuadros pintados (MEDIDO: con el equipo a tope, una animación de siempre iba un 15 % más lenta que el video)
@@ -61,8 +65,10 @@ Item {
             required property int index
             readonly property real en: regla._pos(index)
             readonly property bool pasada: regla.f > en
-            x: en * regla.width - width / 2; anchors.verticalCenter: parent.verticalCenter; width: Math.max(1.5, 2.6 * regla.k); height: (pasada ? regla.alta : regla.baja) * regla.k
-            radius: width / 2; antialiasing: true; color: "white"; opacity: pasada ? 1 : 0.4
-            Behavior on height { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } } } }
-    Rectangle { width: regla.bola * regla.k; height: width; radius: width / 2; antialiasing: true; color: "white"; x: regla.f * regla.width - width / 2; anchors.verticalCenter: parent.verticalCenter }
+            property real alza: pasada ? 1 : 0; Behavior on alza { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            readonly property real lejos: (en - regla._ultimo) * regla.width / Math.max(0.01, regla.k) / 15
+            readonly property real golpe: regla.late > 0 && Math.abs(lejos) < 3 ? regla.late * Math.exp(-lejos * lejos) : 0
+            x: en * regla.width - width / 2; anchors.verticalCenter: parent.verticalCenter; width: Math.max(1.5, 2.6 * regla.k); height: (regla.baja + (regla.alta - regla.baja) * alza + regla.alta * 0.62 * golpe) * regla.k
+            radius: width / 2; antialiasing: true; color: "white"; opacity: Math.min(1, 0.4 + 0.6 * alza + golpe * 0.6) } }
+    Rectangle { width: regla.bola * (1 + 0.28 * regla.late) * regla.k; height: width; radius: width / 2; antialiasing: true; color: "white"; x: regla.f * regla.width - width / 2; anchors.verticalCenter: parent.verticalCenter }
 }
