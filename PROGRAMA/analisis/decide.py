@@ -93,7 +93,7 @@ def disponible():
     """¿Hay motor y modelo, y cabe ahora? Sin tarjeta NVIDIA (o Mac) no se enciende: en el procesador son minutos."""
     import mejoras
     import rendimiento
-    return mejoras.activa(3062) and _motor() is not None and (rutas.ES_MAC or rendimiento.vram_gb() >= TARJETA_MIN_GB) \
+    return mejoras.activa(3062) and _motor() is not None and (rutas.ES_MAC or rendimiento.vram_cuda_gb() >= TARJETA_MIN_GB) \
         and _elegida() is not None
 
 
@@ -217,8 +217,10 @@ def _atar(proc):
 # (25-dic, mejora 3062) La IA grande (Gemma 4 12B) pide 9,2 GB libres: en una tarjeta de 8 GB no entra nunca, y en una de 16 con
 # DaVinci abierto, a veces tampoco; entonces los planos iban al video sin que nadie los mirara. d3 contesta SEIS preguntas de cada
 # cuadro y de sus probabilidades sale la misma nota del 1 al 10 (4 o menos, fuera). Los pesos, de 211 cuadros con verdad a ojo del
-# XV 19-dic (133 malos, 78 buenos). MEDIDO ahí, dejando fuera de la cuenta los que se juzgan: caza el 82-86 % de los malos y tira el
-# 6 % de los buenos; la grande, el 68 % y el 6 %.
+# XV 19-dic (133 malos, 78 buenos). MEDIDO ahí, en cinco partes (se ajusta con cuatro y se juzga la otra): caza el 81-85 % de los malos
+# y tira el 6 % de los buenos; la grande, el 68 % y el 6 %. EN OTRO EVENTO NO AGUANTA: en los planos ya terminados de la boda 62 (los
+# malos que a la grande se le pasaron) solo caza 4 de 17 y tira 2 de 93; ahí la única pregunta que separa bien es «cortado» (10 de 17
+# con 3 de 93). Por eso sigue apagada.
 NOMBRE = "d3"
 CONTEXTO = "One frame of a wedding or quinceanera video."
 JUEZ = {"cara": si("Is the face of an important person clearly visible?"),

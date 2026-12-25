@@ -7,8 +7,12 @@ CineCaptions, sin el Python del oído, y con un proxy trampa que apunta (y corta
     python PROGRAMA/herramientas/probar_ias_puestas.py [--nivel w12,w6,w0] [--piezas "D:/TRAILER PAQUETE IA/IA"] [--en D:/prueba_ias]
                                                        [--solo clip,whisper] [--datos <DATOS ya puestos>] [--dejar] [--json <archivo>]
 
-    --nivel   el equipo que se finge (paquete_ia.nivel): w12, w6 y w0 cubren todas las de Windows; en una Mac, m24 o m8
+    --nivel   el equipo que se finge (paquete_ia.nivel): w12, w6 y w0 cubren todas las de Windows (w4 son las de w0 con el motor
+              de w6); en una Mac, m24 o m8
+    --sigue   con --json: las que ya salieron bien ahí no se repiten (el turno de la tarjeta se puede cortar a la mitad)
+    --prisa   con prioridad normal (con turno de tarjeta, para no alargarlo)
     --datos   no pone nada: prueba las que ya hay en esa carpeta (la del programa instalado, para comprobar una instalación)
+    --probar-cierre   comprueba que solo cierra lo que abre ella, con otros motores encendidos al lado (sin tarjeta, medio minuto)
 Con tarjeta, siempre por turno: python PROGRAMA/herramientas/turno_tarjeta.py correr <quién> <minutos> -- python …/probar_ias_puestas.py
 
 Las preguntas usan solo lo que está en el repositorio: siete fotos de boda (compilar/windows/banner) y los avisos hablados del programa.
@@ -35,7 +39,7 @@ CANCION = os.path.join(PROGRAMA, "recursos", "musica", "1 CINE LATINO", "03 FIES
 FRASES = ["a bride and groom at their wedding", "a red sports car on a road", "a plate of food on a table", "a computer screen with code"]
 WIN = os.name == "nt"
 SIN_VENTANA = 0x08000000 if WIN else 0
-VRAM = {"w0": "0", "w6": "8", "w10": "10"}
+VRAM = {"w0": "0", "w4": "4", "w6": "8", "w10": "10"}
 
 
 # ------------------------------------------------------------------------------------------------------- las preguntas
@@ -313,6 +317,20 @@ def p_melbandroformer():
     return _limpia("roformer")
 
 
+def p_voz_reuse():
+    """El aviso dicho en una nave que retumba: va detrás de Voice Isolator y le quita el eco."""
+    import voz_limpia
+    os.environ["TRAILER_MEJORA_3057"] = "1"
+    d = tempfile.gettempdir()
+    nave, sale = os.path.join(d, "nave_%d.wav" % os.getpid()), os.path.join(d, "seca_%d.wav" % os.getpid())
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-stream_loop", "2", "-ss", "0.9", "-i", os.path.join(AVISOS, "AVISO_ERROR.wav"), "-t", "9", "-af",
+                    "aecho=0.7:0.9:47|71|103|149|211|293|401|547:0.7|0.62|0.55|0.48|0.4|0.32|0.24|0.16", "-ar", "48000", nave], check=True, creationflags=SIN_VENTANA)
+    os.makedirs(voz_limpia.CARPETA, exist_ok=True)
+    m, dicho = voz_limpia.MOTORES[0], []
+    hechos, secos = voz_limpia._correr((m[0], m[2], voz_limpia.modelo(m[3]), m[4]), [{"ruta": nave, "ini": 0.0, "fin": 9.0, "sale": sale}], dicho.append)
+    return hechos == 1 and secos == 1, "tramos limpios: %d · sin eco: %d %s" % (hechos, secos, "; ".join(dicho)[:200])
+
+
 def _oido():
     import oido
     d = tempfile.gettempdir()
@@ -355,8 +373,8 @@ def p_dfine_x():
     ia_local.apagar()
     if not r:
         return False, "no contestó"
-    n = [len([p for p in x if p[4] >= 0.5]) for x in r]
-    return n[0] == 2 and n[1] == 1 and n[2] == 2, "personas en tres fotos: %s (son 2, 1 de espaldas y 2)" % n
+    n = [len([p for p in x if p[4] >= 0.5 and p[3] - p[1] >= 0.3]) for x in r]      # las de cerca: en la tercera hay gente al fondo, y también la ve
+    return n == [2, 1, 2], "personas en tres fotos: %s (son 2, 1 de espaldas y 2)" % n
 
 
 def p_vitpose_large():
@@ -481,7 +499,7 @@ def _limpio(datos, nivel, trampa):
     e = {k: v for k, v in os.environ.items() if not k.startswith(("TRAILER_", "HF_", "EARSHOT_", "UV_", "TRANSFORMERS_", "PYTHON"))}
     e.update(USERPROFILE=casa, HOME=casa, APPDATA=casa, LOCALAPPDATA=casa, TEMP=os.path.join(casa, "tmp"), TMP=os.path.join(casa, "tmp"),
              TMPDIR=os.path.join(casa, "tmp"), PYTHONIOENCODING="utf-8", TRAILER_DATOS=datos, TRAILER_IA_NIVEL=nivel, TRAILER_SIN_CINECAPTIONS="1",
-             TRAILER_LIBERAR="0", TRAILER_NO_ESCRIBIR_MATERIAL="1", TRAILER_PERFIL="liviano" if nivel in ("w0", "w6", "m8") else "normal",
+             TRAILER_LIBERAR="0", TRAILER_NO_ESCRIBIR_MATERIAL="1", TRAILER_PERFIL="liviano" if nivel in ("w0", "w4", "w6", "m8") else "normal",
              **trampa.entorno())
     if nivel in VRAM:
         e["TRAILER_VRAM_GB"] = VRAM[nivel]
@@ -490,13 +508,192 @@ def _limpio(datos, nivel, trampa):
     return e
 
 
-def _hijos():
-    """Los procesos de los motores que hay ahora mismo."""
+class Abiertos:
+    """Los procesos que abre una pregunta, y solo esos. En Windows, un «job»: ahí quedan apuntados el que se abre dentro y todos los que ese abra,
+    aunque se queden huérfanos; en Mac, una sesión aparte. (25-dic: se buscaban por el nombre, y la prueba cerró dos motores de otra; en la PC
+    puede estar el de la persona.) Si no se sabe cuáles son suyos, no se cierra ninguno."""
+
+    def __init__(self):
+        self.job = self.sesion = None
+        if WIN:
+            import ctypes
+            self.c, v = ctypes, ctypes.c_void_p
+            self.k, self.nt = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("ntdll")
+            self.k.CreateJobObjectW.restype, self.k.CreateJobObjectW.argtypes = v, [v, v]
+            self.k.AssignProcessToJobObject.argtypes = [v, v]
+            self.k.QueryInformationJobObject.argtypes = [v, ctypes.c_int, v, ctypes.c_uint32, v]
+            self.k.TerminateJobObject.argtypes = [v, ctypes.c_uint32]
+            self.k.CloseHandle.argtypes = self.nt.NtResumeProcess.argtypes = [v]
+            self.job = self.k.CreateJobObjectW(None, None)
+
+    def abre(self, orden, **op):
+        if not WIN:
+            p = subprocess.Popen(orden, start_new_session=True, **op)
+            self.sesion = p.pid
+            return p
+        p = subprocess.Popen(orden, creationflags=SIN_VENTANA | 0x4, **op)         # nace parado: no abre nada antes de estar apuntado
+        if self.job and not self.k.AssignProcessToJobObject(self.job, int(p._handle)):
+            self.job = None
+        self.nt.NtResumeProcess(int(p._handle))
+        return p
+
+    def vivos(self):
+        """Los pid de los suyos que siguen encendidos, o None si no se sabe."""
+        if WIN:
+            if not self.job:
+                return None
+
+            class Lista(self.c.Structure):
+                _fields_ = [("todos", self.c.c_uint32), ("n", self.c.c_uint32), ("pid", self.c.c_size_t * 1024)]
+            x = Lista()
+            return set(x.pid[:x.n]) if self.k.QueryInformationJobObject(self.job, 3, self.c.byref(x), self.c.sizeof(x), None) else None
+        if not self.sesion:
+            return None
+        out = set()
+        for t in subprocess.run(["ps", "-axo", "pid="], capture_output=True, text=True).stdout.split():
+            try:
+                if os.getsid(int(t)) == self.sesion:
+                    out.add(int(t))
+            except OSError:
+                pass
+        return out
+
+    def cierra(self):
+        if WIN and self.job:
+            self.k.TerminateJobObject(self.job, 1)
+        for x in () if WIN else self.vivos() or ():
+            try:
+                os.kill(x, 9)
+            except OSError:
+                pass
+
+    def fin(self):
+        if WIN and self.job:
+            self.k.CloseHandle(self.job)
+            self.job = None
+
+
+def _pregunta(que, e, tope, espera=10.0):
+    """[bien, lo que dijo, segundos] de la pregunta p_<que> en ese equipo de mentira, en otro proceso. Lo que deje encendido se dice y se cierra."""
+    suyos = Abiertos()
     try:
-        import psutil
-        return {p.pid for p in psutil.process_iter(["exe"]) if p.info["exe"] and re.search(r"llama-server|[\\/]ia[\\/]motor", p.info["exe"])}
-    except ImportError:
-        return set()
+        p = suyos.abre([sys.executable, os.path.abspath(__file__), "--dentro", que], env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       encoding="utf-8", errors="replace")
+        try:
+            dijo = p.communicate(timeout=tope)[0]
+        except subprocess.TimeoutExpired:
+            suyos.cierra()
+            p.kill()
+            return [False, "pasó de %.0f s" % tope, tope]
+        linea = next((x for x in dijo.splitlines() if x.startswith("@@")), None)
+        r = json.loads(linea[2:]) if linea else [False, "se cayó: " + " / ".join(dijo.strip().splitlines()[-3:])[-300:], 0]
+        hasta = time.monotonic() + espera             # apagada de verdad: ningún motor suyo sigue vivo
+        while suyos.vivos() and time.monotonic() < hasta:
+            time.sleep(0.5)
+        quedan = suyos.vivos()
+        if quedan:
+            r[0], r[1] = False, r[1] + " · SIGUE ENCENDIDA %s" % sorted(quedan)
+            suyos.cierra()
+        elif quedan is None:
+            r[1] += " · (no sé si se apagó: no cierro nada)"
+        return r
+    finally:
+        suyos.fin()
+
+
+def _parado():
+    """La orden de un «motor» que no hace nada, con el nombre y la carpeta de los de verdad (TRAILER_DATOS)."""
+    return [os.path.join(os.environ["TRAILER_DATOS"], "ia", "motor", "python", "python.exe" if WIN else "python3.14")] + (
+        ["-c", "import time; time.sleep(90)"] if WIN else ["90"])
+
+
+def p__deja_encendida():
+    p = subprocess.Popen(_parado(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA)
+    return True, "abrió %d" % p.pid
+
+
+def p__se_cuelga():
+    p__deja_encendida()
+    time.sleep(90)
+
+
+def probar_cierre():
+    """Con otros motores encendidos al lado, iguales en nombre y carpeta: cierra el que ella dejó y los otros siguen vivos."""
+    d, mal = tempfile.mkdtemp(prefix="probar_cierre_"), 0
+
+    def di(ok, que):
+        nonlocal mal
+        mal += not ok
+        print("  %s %s" % ("bien " if ok else "FALLA", que), flush=True)
+        return ok
+    e = dict(os.environ, TRAILER_DATOS=d, PYTHONIOENCODING="utf-8")
+    if WIN:
+        e["PYTHONHOME"] = sys.base_prefix
+    os.environ["TRAILER_DATOS"] = d
+    motor = _parado()
+    servidor = os.path.join(d, "ia", "llama_cpp", "b13435", "llama-server.exe" if WIN else "llama-server")
+    for x in (motor[0], servidor):
+        os.makedirs(os.path.dirname(x))
+        if WIN:                                       # Python con otro nombre, y sus .dll al lado
+            for n in os.listdir(sys.base_prefix):
+                if re.fullmatch(r"(python3\d*|vcruntime\d+(_1)?)\.dll", n, re.I):
+                    shutil.copy(os.path.join(sys.base_prefix, n), os.path.dirname(x))
+        shutil.copy(os.path.join(sys.base_prefix, "python.exe") if WIN else "/bin/sleep", x)
+    nada = dict(env=e, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=SIN_VENTANA)
+    ajenos = [subprocess.Popen(motor, **nada), subprocess.Popen([servidor] + motor[1:], **nada)]
+    vivos = lambda: [x.poll() is None for x in ajenos] == [True, True]
+    suelto = None
+    try:
+        time.sleep(1.5)
+        di(vivos(), "hay dos motores ajenos encendidos: %s" % [x.pid for x in ajenos])
+        r = _pregunta("_deja_encendida", e, 60, 2.0)
+        suyo = int(re.search(r"abrió (\d+)", r[1]).group(1)) if "abrió" in r[1] else 0
+        di(suyo and not r[0] and str(suyo) in r[1].split("ENCENDIDA")[-1], "la que se deja un motor encendido, falla y lo dice: %s" % r[1])
+        time.sleep(0.5)
+        di(suyo and not _vive(suyo), "ese se cierra")
+        di(vivos(), "y los ajenos siguen vivos")
+        r = _pregunta("_se_cuelga", e, 6)
+        di(not r[0] and "pasó de" in r[1], "la que no contesta se corta: %s" % r[1])
+        di(vivos(), "y los ajenos siguen vivos")
+        de_verdad = Abiertos.__init__
+
+        def sin_job(self):
+            de_verdad(self)
+            self.job = None
+        Abiertos.__init__ = sin_job
+        try:
+            r = _pregunta("_deja_encendida", e, 60, 2.0) if WIN else [True, "abrió 0 · no cierro nada", 0]
+        finally:
+            Abiertos.__init__ = de_verdad
+        suelto = int(re.search(r"abrió (\d+)", r[1]).group(1)) if "abrió" in r[1] else 0
+        di("no cierro nada" in r[1] and (not WIN or _vive(suelto)) and vivos(), "si no sabe cuáles son suyos, no cierra ninguno: %s" % r[1])
+    finally:
+        for x in ajenos:
+            x.kill()
+        if suelto:                                    # (el de la última: es nuestro, por su pid)
+            os.kill(suelto, 9)
+        time.sleep(0.5)
+        shutil.rmtree(d, ignore_errors=True)
+    print("%s" % ("todo bien" if not mal else "%d mal" % mal))
+    return 1 if mal else 0
+
+
+def _vive(pid):
+    if not WIN:
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k = ctypes.WinDLL("kernel32")
+    k.OpenProcess.restype, k.WaitForSingleObject.argtypes, k.CloseHandle.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_uint32], [ctypes.c_void_p]
+    h = k.OpenProcess(0x00100000, False, pid)
+    if not h:
+        return False
+    vivo = k.WaitForSingleObject(h, 0) == 0x102
+    k.CloseHandle(h)
+    return vivo
 
 
 def main():
@@ -509,10 +706,15 @@ def main():
     ap.add_argument("--solo", default="")
     ap.add_argument("--dejar", action="store_true")
     ap.add_argument("--json")
+    ap.add_argument("--sigue", action="store_true")
+    ap.add_argument("--prisa", action="store_true")
     ap.add_argument("--dentro")
+    ap.add_argument("--probar-cierre", action="store_true")
     ap.add_argument("--tope", type=float, default=420.0, help="segundos como mucho por IA")
     a = ap.parse_args()
-    if WIN:                                           # sin ahogar a quien esté usando el equipo (lo heredan los motores)
+    if a.probar_cierre:
+        return probar_cierre()
+    if WIN and not a.prisa:                           # sin ahogar a quien esté usando el equipo (lo heredan los motores)
         import ctypes
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
     sys.path.insert(0, os.path.join(PROGRAMA, "nucleo"))
@@ -529,6 +731,10 @@ def main():
     import paquete_ia
     ind = paquete_ia.indice()
     trampa, mal, todo, vistas = Trampa(), 0, [], set()
+    if a.sigue and a.json and os.path.exists(a.json):
+        with open(a.json, encoding="utf-8") as f:
+            todo = [x for x in json.load(f) if x["bien"]]
+    hechas = {(x["nivel"], x["id"]) for x in todo}
     for nivel in a.nivel.split(","):
         datos = os.path.abspath(a.datos) if a.datos else os.path.join(os.path.abspath(a.en), nivel)
         e = _limpio(datos, nivel, trampa)
@@ -543,30 +749,13 @@ def main():
             print("puestas en %.0f s: %s" % (time.time() - t0, fin), flush=True)
             mal += r.returncode != 0
         for ia in ias:
-            if ia["id"] in vistas:                    # la misma IA y el mismo motor ya se probaron en el nivel de antes
+            if ia["id"] in vistas or (nivel, ia["id"]) in hechas:      # la misma IA y el mismo motor ya se probaron
                 continue
             if "p_" + ia["id"] not in globals():
                 r = [False, "FALTA PREGUNTA (una función p_%s)" % ia["id"], 0]
             else:
-                antes, salio = _hijos(), len(trampa.visto)
-                p = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--dentro", ia["id"]], env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     text=True, encoding="utf-8", errors="replace", creationflags=SIN_VENTANA)
-                try:
-                    dijo = p.communicate(timeout=a.tope)[0]
-                except subprocess.TimeoutExpired:
-                    __import__("apagar").matar_arbol(p.pid)
-                    dijo = "pasó de %.0f s" % a.tope
-                linea = next((x for x in dijo.splitlines() if x.startswith("@@")), None)
-                r = json.loads(linea[2:]) if linea else [False, "se cayó: " + " / ".join(dijo.strip().splitlines()[-3:])[-300:], 0]
-                for _ in range(20):                   # apagada de verdad: ningún motor suyo sigue vivo
-                    quedan = _hijos() - antes
-                    if not quedan:
-                        break
-                    time.sleep(0.5)
-                if quedan:
-                    r[0], r[1] = False, r[1] + " · SIGUE ENCENDIDA %s" % sorted(quedan)
-                    for x in quedan:
-                        __import__("apagar").matar_arbol(x)
+                salio = len(trampa.visto)
+                r = _pregunta(ia["id"], e, a.tope)
                 if len(trampa.visto) > salio:
                     r[0], r[1] = False, r[1] + " · QUISO SALIR A INTERNET: %s" % sorted(set(trampa.visto[salio:]))[:3]
             mal += not r[0]
@@ -574,11 +763,11 @@ def main():
                 vistas.add(ia["id"])
             todo.append(dict(nivel=nivel, id=ia["id"], bien=r[0], dicho=r[1], s=r[2]))
             print("  %s %-22s %6.1f s  %s" % ("bien " if r[0] else "FALLA", ia["id"], r[2], r[1]), flush=True)
+            if a.json:                                # tras cada una: si se corta, lo probado queda
+                with open(a.json, "w", encoding="utf-8") as f:
+                    json.dump(todo, f, ensure_ascii=False, indent=1)
         if not a.datos and not a.dejar:
             shutil.rmtree("\\\\?\\" + datos if WIN else datos, ignore_errors=True)
-    if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump(todo, f, ensure_ascii=False, indent=1)
     print("\n%d preguntas, %d mal · intentos de salir a internet: %d" % (len(todo), mal, len(trampa.visto)))
     return 1 if mal else 0
 

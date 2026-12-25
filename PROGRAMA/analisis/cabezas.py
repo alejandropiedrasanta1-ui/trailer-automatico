@@ -4,8 +4,8 @@ cabezas.py - (25-dic, mejora 3063; la persona: «mejores tomas elegidas y ningun
 le falta la cabeza?
 
 VISTO en los videos terminados de la boda 62, plano a plano: de sus 18 planos malos, 8 eran gente SIN CABEZA —los novios abrazados
-de los hombros para abajo, la novia cortada por los ojos, unos músicos sin cara— y la IA grande les ponía de un 6 a un 9: describe
-lo que ve («la pareja baila») y no echa de menos lo que no está. Aquí se MIDE: D-FINE X encuentra a las personas, ViTPose++ dice a
+de los hombros para abajo, la novia cortada por los ojos, unos músicos sin cara— y la IA grande les ponía casi siempre de un 6 a un 9 (a una un 5, a otra un 4):
+describe lo que ve («la pareja baila») y no echa de menos lo que no está. Aquí se MIDE: D-FINE X encuentra a las personas, ViTPose++ dice a
 qué altura tienen los ojos, las orejas y los hombros (también cuando caen justo en el borde o fuera), y con eso se sabe cuánto de la
 cabeza de quien manda en el cuadro se queda fuera por arriba. No hace falta la IA grande: sirve en cualquier equipo con esas dos.
 
@@ -14,6 +14,9 @@ cabeza de quien manda en el cuadro se queda fuera por arriba. No hace falta la I
 
 La imagen tiene que ser la que se va a VER: ya recortada al 16:9 o a la franja del vertical.
 """
+import threading
+import time
+
 BORDE = 0.02                 # la caja de la persona toca el borde de arriba
 POCO = 0.20                  # los ojos, a menos de esto (en distancias de ojos a hombros) del borde: se le corta la frente
 MANDA, MINIMO = 0.35, 0.06   # mandan los que ocupan esta parte de lo que ocupa el mayor, y al menos esto del cuadro
@@ -21,6 +24,8 @@ SEGURA = 0.5                 # lo segura que tiene que estar la IA de que es una
 OJOS = 0.35                  # …y de sus ojos u orejas
 CARA_GRANDE = 0.28           # una cara así de grande y entera es de quien trata el cuadro: da igual quien la peina o la abraza
 CORTE_MALO = 0.5
+LIBRE_GB = 3.0               # lo que tiene que haber libre en la tarjeta para encenderlas (junto a la IA grande y DaVinci)
+REPOSO_S = 45.0              # sin que nadie pregunte, sueltan la tarjeta
 
 
 def _cabeza(caja, puntos):
@@ -52,19 +57,57 @@ def nota(gente):
     return round(sum((corte_ or 0.0) * a for (corte_, _cara), a in mandan) / sum(a for _c, a in mandan), 3)
 
 
+_uso = {"on": False, "ultimo": 0.0, "hilo": None}
+_candado = threading.Lock()
+
+
 def disponible():
+    """¿Se puede medir ahora? Con la mejora 3063, sus dos IAs, y sitio en la tarjeta (en el procesador son varios segundos por
+    cuadro: ahí no se mide)."""
     import ia_local
     import mejoras
-    return mejoras.activa(3063) and ia_local.disponible() and bool(ia_local._las_de_personas())
+    if not mejoras.activa(3063) or not ia_local.disponible() or not ia_local._las_de_personas():
+        return False
+    if ia_local.encendido():
+        return True
+    import rendimiento
+    return rendimiento.cuda_sirve() and (rendimiento.vram_libre_gb() or 0.0) >= LIBRE_GB
 
 
 def corte(imgs, log=None):
     """Ver arriba. Una imagen (Pillow o array RGB) -> un número o None; una lista -> una lista."""
     import ia_local
     varias = isinstance(imgs, (list, tuple))
-    r = ia_local.puntos(list(imgs) if varias else [imgs], log) if disponible() else None
+    r = None
+    if disponible():
+        _en_uso()
+        r = ia_local.puntos(list(imgs) if varias else [imgs], log)
+        _uso["ultimo"] = time.time()
     out = [nota(g) for g in r] if r else [None] * (len(imgs) if varias else 1)
     return out if varias else out[0]
+
+
+def _en_uso():
+    """El motor queda encendido de un cuadro al siguiente y se suelta solo a los REPOSO_S."""
+    import ia_local
+    with _candado:
+        _uso["ultimo"] = time.time()
+        if not _uso["on"]:
+            _uso["on"] = True
+            ia_local.usar()
+        if _uso["hilo"] is None:
+            _uso["hilo"] = threading.Thread(target=_vigilar, daemon=True, name="cabezas_reposo")
+            _uso["hilo"].start()
+
+
+def _vigilar():
+    while True:
+        time.sleep(5)
+        with _candado:
+            if _uso["on"] and time.time() - _uso["ultimo"] > REPOSO_S:
+                _uso["on"] = False
+                import ia_local
+                ia_local.soltar()
 
 
 def sin_cabeza(img, log=None):

@@ -4,10 +4,14 @@ motor_sineco.py - (25-dic, mejora 3057) Los votos y la prédica con menos eco de
 Python del motor de IA): la voz que él ya separó pasa por RE-USE, que le quita la cola que deja la nave.
 
 RE-USE (NVIDIA, 2026, licencia OpenMDW-1.1; 0,04 GB, su licencia va junto al modelo). La red está escrita aquí, con el Mamba de
-motor_isolator (la de sus autores pide mamba-ssm, que no hay en Windows). MEDIDO en cinco trozos de la ceremonia de la boda 62:
-  - el eco: al callar, la voz cae 5,0-7,6 dB en 0,16 s (con el eco, 2,2-3,1; una voz cercana, 3,5-7);
-  - las palabras: 7 errores en 236 de texto sabido (antes de quitar el eco, 8; la toma cruda, 12);
-  - el tiempo: 0,6 s por segundo de voz y 2,3 GB, trabajando a 24 kHz. A 48 tarda el triple, y a 16 pierde palabras.
+motor_isolator (la de sus autores pide mamba-ssm, que no hay en Windows). MEDIDO en cinco trozos de la ceremonia de la boda 62, con
+lo que guarda el programa:
+  - el eco: 0,15 s después de cada frase (90 finales) queda a -19 dB de la voz; con el eco, a -9;
+  - el timbre: el cuerpo de la voz (200-400 Hz) no cambia, lo grave baja 2,4 dB y de 400 Hz para arriba sube 3 o 4: más clara y más
+    cerca, no hueca (sin huecos: lo que más se aparta un tercio de octava de lo de al lado son 2,8 dB);
+  - las palabras: Cohere falla 31 de 236 de texto sabido; con el eco, 23. Lo que se dice muy bajito, como el final de los votos,
+    queda 2 o 3 dB más bajo;
+  - el tiempo: 0,65 s por segundo de voz y 2,3 GB, trabajando a 24 kHz. A 48 tarda el triple, y a 16 pierde más palabras.
 """
 import os
 import sys
@@ -23,7 +27,9 @@ from motor_isolator import SR, IdaYVuelta, leer_pesos  # noqa: E402
 ANCHO, PASOS, HZ = 64, 30, 24000
 N_FFT, SALTO = HZ // 25, HZ // 200              # cuadros de 40 ms cada 5
 TROZO_S, PISA_S, LOTE = 4.0, 1.0, 2
-QUEDA_DB = -10.0                                # del eco se deja esto: sin nada, una voz en la iglesia suena a estudio
+# del eco y del lugar se deja esto: sin nada, una voz en la iglesia suena a estudio. MEDIDO en los votos: 0,15 s después de cada frase
+# quedaba el eco 5 dB por debajo de la voz; así queda a 14 (con -10 y el lugar a -14, a 9: casi no se nota; sin dejar nada, a 22)
+QUEDA_DB, LUGAR_DB = -18.0, -20.0
 
 
 def _tres(conv):

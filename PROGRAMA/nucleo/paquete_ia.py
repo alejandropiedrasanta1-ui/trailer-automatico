@@ -47,6 +47,7 @@ CARPETA = os.path.join(rutas.DATOS, "ia")
 REGISTRO = os.path.join(CARPETA, "paquete.json")          # lo que ya está puesto (las ventanas miran si existe)
 BAJANDO = os.path.join(CARPETA, "bajando")
 BLOQUE = 4 << 20
+CADA = 256 << 20                                          # cada cuánto se manda al disco de verdad: la barra dice lo que hay, no lo que espera
 MARGEN = 1 << 30                                          # lo que se deja libre además de lo que ocupan
 SIN_RED_S = 600.0                                         # sin que llegue nada de internet en este rato: se deja
 MACOS_MINIMO = 14                                         # torch y PyAV no arrancan en uno anterior
@@ -85,10 +86,11 @@ def sistema():
 def nivel():
     """Qué IA puede mover este equipo, con los mismos topes que mira el programa al usarlas (rendimiento.py): se ponen esas; las demás se
     quedan en la carpeta IA para cuando cambie de equipo.
-      w0   Windows sin tarjeta NVIDIA (o de menos de 6 GB)         m8   Mac de menos de 16 GB
-      w6   NVIDIA de 6 GB o más, o con menos de 24 GB de memoria   m16  Mac de 16 GB o más
-      w10  NVIDIA de 10 GB o más                                   m24  Mac de 24 GB o más
-      w12  NVIDIA de 12 GB o más                                   None: aquí no arrancan
+      w0   Windows sin NVIDIA (o de menos de 2,5 GB, o vieja)      m8   Mac de menos de 16 GB
+      w4   NVIDIA de menos de 6 GB: las de w0, pero en la tarjeta  m16  Mac de 16 GB o más
+      w6   NVIDIA de 6 GB o más, o con menos de 24 GB de memoria   m24  Mac de 24 GB o más
+      w10  NVIDIA de 10 GB o más                                   None: aquí no arrancan
+      w12  NVIDIA de 12 GB o más
     TRAILER_IA_NIVEL lo fuerza (las pruebas)."""
     if os.environ.get("TRAILER_IA_NIVEL"):
         return os.environ["TRAILER_IA_NIVEL"]
@@ -104,9 +106,9 @@ def nivel():
     if s == "mac":
         # (una de 16 o de 24 GB dice un poco menos)
         return "m8" if ram and ram < r.RAM_MIN_MAC_GB - 0.5 else "m24" if ram >= 23.5 else "m16"
-    v = r.vram_gb()
-    if v < 6 - 0.3:
-        return "w0"
+    v = r.vram_cuda_gb()                                   # (una GTX 10xx = w0: PyTorch y llama.cpp ya no la conocen)
+    if v < 6 - 0.3:                                        # (con menos de 2,5, rendimiento.aplicar lleva CLIP al procesador: el motor de CUDA sobra)
+        return "w0" if v < r.CLIP_GPU_MIN_GB else "w4"
     if v < r.VRAM_MIN_GB or ram and ram < r.RAM_MIN_GB:
         return "w6"
     return "w12" if v >= r.GRANDE_MIN_GB else "w10"
@@ -164,12 +166,9 @@ def _escribir_json(ruta, datos):
 
 def puesta(ia, reg=None):
     """¿Está ya en este equipo? Por el paquete, copiada a mano o en la versión sin aligerar que hubiera."""
-    base = ia["carpeta"] + "/"
-    if ia["clase"] == "crudo":
-        if all(_mide(base + a[0], a[1]) for a in ia["archivos"]):
-            return True
-    elif (((_registro() if reg is None else reg).get(ia["id"]) or {}).get("huella") == ia["huella"]
-          and all(_mide(base + a[0], a[1]) for a in ia["testigos"])):
+    base, ella = ia["carpeta"] + "/", ia["archivos"] if ia["clase"] == "crudo" else ia["testigos"]
+    # apuntada con otra huella = la de una versión anterior, aunque mida lo mismo; sin apuntar = la misma, copiada a mano
+    if ((_registro() if reg is None else reg).get(ia["id"]) or ia).get("huella") == ia["huella"] and all(_mide(base + a[0], a[1]) for a in ella):
         return True
     return any(all(_mide(*a) for a in grupo) for grupo in ia.get("tambien") or [])
 
@@ -240,7 +239,7 @@ def _sitios(extra=None):
         yield os.path.join(rutas.CASA, "IA")
     yield from (d, os.path.join(d, "IA"), os.path.join(casa, "Desktop"), os.path.join(casa, "Desktop", "IA"))
     for c in _discos():
-        yield from (c, os.path.join(c, "IA"), os.path.join(c, "3 INSTALADORES", "IA"))
+        yield from (c, os.path.join(c, "IA"), os.path.join(c, "INSTALADORES", "IA"))
 
 
 def buscar(piezas, extra=None, a_fondo=False):
@@ -345,7 +344,7 @@ class _Leyendo:
 # ---------------------------------------------------------------------------------------------------------- una pieza
 def _crudo(origen, tmp, archivos, desde):
     """Los bytes de la pieza, a sus archivos: desde = por dónde va, con todos los archivos puestos uno detrás de otro."""
-    ini, abierto, cual = 0, None, -1
+    ini, abierto, cual, van = 0, None, -1, 0
     lindes = []
     for nombre, tam, _ in archivos:
         lindes.append((ini, ini + tam, nombre))
@@ -360,6 +359,7 @@ def _crudo(origen, tmp, archivos, desde):
                 a, z, nombre = lindes[k]
                 if k != cual:
                     if abierto:
+                        abierto.flush()
                         os.fsync(abierto.fileno())
                         abierto.close()
                     ruta = _largo(os.path.join(tmp, *nombre.split("/")))
@@ -368,7 +368,11 @@ def _crudo(origen, tmp, archivos, desde):
                     abierto.seek(desde - a)
                 n = min(len(b), z - desde)
                 abierto.write(b[:n])
-                b, desde = b[n:], desde + n
+                b, desde, van = b[n:], desde + n, van + n
+                if van >= CADA:
+                    abierto.flush()
+                    os.fsync(abierto.fileno())
+                    van = 0
         if abierto:                                        # en el disco de verdad antes de darla por puesta
             abierto.flush()
             os.fsync(abierto.fileno())
@@ -699,6 +703,28 @@ class _Sitios:
         return False
 
 
+def _estrenar(ia, sitios):
+    """Abre el motor recién puesto una vez. La primera, el antivirus (o macOS) mira sus archivos uno a uno: 45 s MEDIDOS aquí, más en un equipo
+    lento, y el programa solo espera 120. Que sea ahora; y si en este equipo no arranca, que quede dicho."""
+    if not ia.get("arranca"):
+        return
+    final, t0, p = _ruta(ia["carpeta"]), time.monotonic(), None
+    try:
+        p = subprocess.Popen([os.path.join(final, *ia["arranca"][0].split("/"))] + ia["arranca"][1:], cwd=final, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=rutas.SIN_VENTANA)
+        while p.poll() is None and time.monotonic() - t0 < 300:
+            sitios.cuenta.sumar()                          # sigue dando señales de vida, y atiende el «parar»
+            time.sleep(0.25)
+        mal = "no contestó en 5 minutos" if p.poll() is None else "código %d" % p.returncode if p.returncode else ""
+    except OSError as ex:
+        mal = str(ex)[:120]
+    finally:
+        if p and p.poll() is None:
+            p.kill()
+    if mal:
+        sitios.est.linea("AVISO", "%s no arranca en este equipo (%s): las IA que lo usan se quedarán sin contestar" % (ia["nombre"], mal))
+
+
 def _una(ia, sitios):
     """Pone una IA entera. False si alguna de sus piezas no está en ningún sitio (lo ya puesto de ella se queda para la próxima)."""
     final = _ruta(ia["carpeta"])
@@ -721,6 +747,7 @@ def _una(ia, sitios):
     os.remove(os.path.join(tmp, ".va.json"))
     _cambiar(tmp, final)
     _apuntar(ia)
+    _estrenar(ia, sitios)
     return True
 
 
@@ -762,8 +789,9 @@ def poner(est, extra=None):
                 raise Fallo("sin_sitio", _cuentas(falta(ind), donde, base)[5] or MARGEN, _disco(CARPETA),
                             "Se llenó %s mientras se ponían las IA." % _disco(CARPETA))
             raise Fallo("disco", 0, str(ex)[:160], "No se pudo escribir en %s." % _disco(CARPETA))
-        shutil.rmtree(BAJANDO, ignore_errors=True)
-        if pendientes:
+        if not pendientes:                                 # (si se cayó la red, lo bajado a medias sirve para la próxima)
+            shutil.rmtree(BAJANDO, ignore_errors=True)
+        else:
             piezas = [p for ia in pendientes for p in ia["piezas"] if p["n"] not in _hechas(ia) and not donde.get(p["n"])]
             raise Fallo("faltan_piezas", sum(p["tam"] for p in piezas), len(piezas), "Falta%s %d IA por poner: %s." % (
                 "n" if len(pendientes) > 1 else "", len(pendientes), ", ".join(ia["nombre"] for ia in pendientes[:4])))

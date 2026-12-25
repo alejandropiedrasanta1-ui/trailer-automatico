@@ -158,16 +158,16 @@
           10298272
         ]
       ],
-      "cuantos": 11769,
-      "puesto": 914356308,
+      "cuantos": 21914,
+      "puesto": 1168821063,
       "piezas": [
         {
-          "n": "motor_mac.1de1.dc8141.ia",
-          "tam": 153280456,
-          "sha256": "dc8141ce19083fbf7851cc970e402b2fb9e5688fa3cadaf9fd852b0c94868b5b"
+          "n": "motor_mac.1de1.e876c3.ia",
+          "tam": 204212106,
+          "sha256": "e876c39003c4f0a8d3c751e236b3b0fd400ce1222b4ca1117fa88dfbe1fcb613"
         }
       ],
-      "huella": "d9ee4f1be7a3ab807f7fb6b937c61a740dcdf67f12b8eeae1a9ab094a06f06b8"
+      "huella": "aa61a936e06ed2f7bcb356df96b5204d2840545ea14836c658de9784f4c9d917"
     },
     {
       "id": "motor_voz",
@@ -215,16 +215,16 @@
           106208
         ]
       ],
-      "cuantos": 1425,
-      "puesto": 210689289,
+      "cuantos": 2551,
+      "puesto": 233694323,
       "piezas": [
         {
-          "n": "motor_voz.1de1.036ca2.ia",
-          "tam": 52444343,
-          "sha256": "036ca255861e9dc2a8961bc5c9e1d0b95d704a294da033fd3a5dbb7c7ceba1b8"
+          "n": "motor_voz.1de1.eb27f5.ia",
+          "tam": 57913819,
+          "sha256": "eb27f50403103c3c51623714937e5e5b0f79c1d715cc2b6975490917311d8281"
         }
       ],
-      "huella": "cb3ac834725ffa884eb04319eb377b9cc4c78f8c2d704b8e3e534d857d413e75"
+      "huella": "8d39cd395d3052369cc9eb7f775df80643de0ec30c64135c8772ad9b35043958"
     },
     {
       "id": "motor_voz_mac",
@@ -267,16 +267,16 @@
           7732000
         ]
       ],
-      "cuantos": 2464,
-      "puesto": 196565502,
+      "cuantos": 4141,
+      "puesto": 232223729,
       "piezas": [
         {
-          "n": "motor_voz_mac.1de1.dcdb48.ia",
-          "tam": 38954556,
-          "sha256": "dcdb48e6d8dbc7037b6a0b32f0408af609fe886b67cea3fa0681603310664972"
+          "n": "motor_voz_mac.1de1.74b5c2.ia",
+          "tam": 46943208,
+          "sha256": "74b5c25fa965d3c27cd7c040d85513602a4df90daba98d8087fb7ec080863a9d"
         }
       ],
-      "huella": "acc4123fb54f316e2abc66271b7fc208e50079233462401d404c60506274df98"
+      "huella": "df89b723c54ab68ab208fd70b7a40765102c448237cc5b11b584720e29603a18"
     },
     {
       "id": "llama_cpp",
@@ -2956,13 +2956,61 @@
       "huella": "8eaf429202c048ec05f6a010c2bb1d52f0bbb4ce3289db1802a1be63604c1e39"
     },
     {
+      "id": "voz_reuse",
+      "nombre": "RE-USE",
+      "para": "quita el eco de la iglesia",
+      "licencia": "OpenMDW-1.1",
+      "de_quien": "NVIDIA",
+      "origen": "https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE",
+      "cambio": "Sin cambios.",
+      "en": [
+        "w6",
+        "w10",
+        "w12"
+      ],
+      "carpeta": "modelos/voz_reuse",
+      "rev": "31f82f2efad1",
+      "clase": "crudo",
+      "archivos": [
+        [
+          "model.safetensors",
+          38592940,
+          "06badaf4029b297f97f7fe48d62990b48d5482608210df577354e0d4e0ed70e1"
+        ],
+        [
+          "README.md",
+          11941,
+          "6fa6e175b953fdb596d5d1c10feed5ac249f249f65e40c6d9ad981650924a9f2"
+        ],
+        [
+          "LICENSE",
+          3211,
+          "a3d882953f026d3e2fdd57842d9c522c8320d4c0388af2278bcf4d438d255a2c"
+        ],
+        [
+          "config.json",
+          830,
+          "e69986483774f01893d2727503addc49ef201d19e6e1a266b8d4e971e28c478d"
+        ]
+      ],
+      "puesto": 38608922,
+      "piezas": [
+        {
+          "n": "voz_reuse.1de1.cfd743.ia",
+          "tam": 38608922,
+          "sha256": "cfd743497ea44f3a9fc8a70758cb39a025477bc63476b6bb99ed9a78835fbc95"
+        }
+      ],
+      "huella": "2db87da0d20a034b6a31c3d2240b9e2b6fe3a73e10ae2d522f9285474d51017d"
+    },
+    {
       "id": "melbandroformer",
       "nombre": "Mel-Band RoFormer",
       "para": "separa la voz de la música",
       "licencia": "MIT",
       "de_quien": "Kimberley Jensen",
       "origen": "https://huggingface.co/KimberleyJSN/melbandroformer",
-      "cambio": "Sin cambios.",
+      "cambio": "Pesos pasados de 32 a 16 bits por Tráiler automático (MelBandRoformer.ckpt: 684 matrices de 32 a 16 bits).",
       "en": [
         "w10",
         "w12",
@@ -2970,12 +3018,13 @@
         "m24"
       ],
       "carpeta": "modelos/melbandroformer",
+      "rev": "ac9b0614ab3c",
       "clase": "crudo",
       "archivos": [
         [
           "MelBandRoformer.ckpt",
-          913106900,
-          "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e"
+          456672567,
+          "e5708b174406d18e4b7f1a8fc4e9ce340045847a558a47a91bca7f2200ebf5bc"
         ],
         [
           "README.md",
@@ -2983,15 +3032,23 @@
           "5c1b3fd193f37b9dcdd947a12e566189f1c9d2664f4e5e95548e6a4b9fc7adab"
         ]
       ],
-      "puesto": 913106920,
+      "puesto": 456672587,
       "piezas": [
         {
-          "n": "melbandroformer.1de1.ce94bc.ia",
-          "tam": 913106920,
-          "sha256": "ce94bc72a61d67b2687a3c114b33febc8ff0c34209a7fcd6f2b456a87bf03df3"
+          "n": "melbandroformer.1de1.096dcb.ia",
+          "tam": 456672587,
+          "sha256": "096dcb0e1e93fbf9c5d54caa1087d92abcfb1fe02f1575f75b704cc81fbc7ae6"
         }
       ],
-      "huella": "98cbf8a6df79f24a392bf9b1af9f2147e3f5303f4a715c41276d210a5bbae301"
+      "tambien": [
+        [
+          [
+            "modelos/melbandroformer/MelBandRoformer.ckpt",
+            913106900
+          ]
+        ]
+      ],
+      "huella": "b0572634abf4ec39a11fcb33aada147afdaf8b7fbb09cc43d8b38595e5f9cc27"
     },
     {
       "id": "oido_ast",
@@ -3296,6 +3353,6 @@
   "firma": {
     "alg": "ed25519",
     "clave": "d02b9e47",
-    "valor": "cUzQECpa5olMWHLcdCIk8OInOzYKTRHIihbE42SA81zblTQcdOjZPTk+zROdXFANA9ONwssLUlG/Mt5PlPDjDw=="
+    "valor": "aEg4z7sa3BUkjt9VlqOErv/PUXgnksjCHZLlYetY5a8fLCUptZLkYy/udEMNZyactTEc0HBAfN1OND8dxLQBAQ=="
   }
 }

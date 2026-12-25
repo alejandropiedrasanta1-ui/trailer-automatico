@@ -13,7 +13,7 @@ IA\                                      las piezas: las MISMAS para Windows y M
    AVISOS_IA.txt                         de quién es cada IA, su licencia y de dónde sale (va también dentro del programa)
    <ia>.<n>de<m>.<6 letras>.ia           piezas de menos de 1,9 GB; la ventana NUNCA las abre ni mira sus nombres
 ```
-Las hace `compilar/ia/empaquetar.py` en `D:/TRAILER PAQUETE IA/IA` (los instaladores, en `3 INSTALADORES/Windows` y `/Mac`).
+Las hace `compilar/ia/empaquetar.py` en `D:/TRAILER PAQUETE IA/IA` (los instaladores, en `INSTALADORES/Windows` y `/Mac`).
 
 `resumen.txt`, UTF-8 sin BOM, una `clave=valor` por línea (las que no conozcas, sáltalas):
 ```
@@ -21,8 +21,8 @@ formato=1
 ias=23                cuántas IA trae
 windows=36319229472   bytes que ocupan puestas en el Windows más completo, con sus motores
 mac=36319229472       lo mismo en Mac
-windows_w0=…  windows_w6=…  windows_w10=…  windows_w12=…     lo que ocupan las de CADA equipo (en Mac: mac_m8, mac_m16, mac_m24)
-ias_w0=…  ias_w6=…  ias_w10=…  ias_w12=…                     y cuántas son (ias_m8, ias_m16, ias_m24)
+windows_w0=…  windows_w4=…  windows_w6=…  windows_w10=…  windows_w12=…     lo que ocupan las de CADA equipo (en Mac: mac_m8, mac_m16, mac_m24)
+ias_w0=…  ias_w4=…  ias_w6=…  ias_w10=…  ias_w12=…                     y cuántas son (ias_m8, ias_m16, ias_m24)
 piezas_windows=24     cuántas piezas usa cada uno
 piezas_mac=22
 ```
@@ -33,16 +33,34 @@ piezas_mac=22
 
 | Windows | memoria de la NVIDIA (la mayor) | memoria del equipo |
 |---|---|---|
-| `w0` | menos de 5,7 GB, o sin NVIDIA | cualquiera |
+| `w0` | menos de 2,5 GB, sin NVIDIA, o con una anterior a las GTX 16 y RTX 20, tenga la memoria que tenga | cualquiera |
+| `w4` | de 2,5 a 5,7 GB: las mismas IA que `w0`, con el motor de CUDA | cualquiera |
 | `w6` | de 5,7 a 10 GB | cualquiera; y también con más tarjeta si tiene menos de 24 GB |
 | `w10` | de 10 a 12 GB | 24 GB o más (o no se sabe) |
 | `w12` | 12 GB o más | 24 GB o más (o no se sabe) |
+
+**La generación** (25-dic, `rendimiento.cuda_sirve`): PyTorch y llama.cpp van con CUDA 13, que no conoce nada por debajo de sm_75. La dice NVML
+(`System32\nvml.dll`, viene con el controlador): `nvmlInit_v2`, `nvmlDeviceGetCount_v2`, y por cada una `nvmlDeviceGetHandleByIndex_v2` y
+`nvmlDeviceGetCudaComputeCapability(h, out mayor, out menor)`; al salir, `nvmlShutdown`. Vale la más alta de las que haya. Si no está, falla algo o no ve ninguna, está
+«muda» y manda solo la memoria. `TRAILER_CUDA_GEN` la finge en los dos (`6.1`; `muda`). En la ventana:
+```
+NivelDe(video, ram, generacion):          // generacion 0 = muda
+    si generacion > 0 y generacion < 7.5: "w0"
+    si video < 2.5: "w0"        si video < 5.7: "w4"
+    si video < 10, o 0 < ram < 24: "w6"        si video < 12: "w10"        si no: "w12"
+```
+Lo que tiene que dar (tarjeta / memoria, en GB). Las cuatro últimas son los bordes:
+
+| | 0/8 | 0/32 | 2/16 | 4/16 | 6/32 | 8/16 | 8/32 | 10/32 | 11/16 | 11/32 | 12/32 | 16/64 | 24/64 | 2,4/16 | 2,5/16 | 5,6/16 | 5,7/16 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 7.5, 8.6, 12.0 o muda | w0 | w0 | w0 | w4 | w6 | w6 | w6 | w10 | w6 | w10 | w12 | w12 | w12 | w0 | w4 | w4 | w6 |
+| 5.2, 6.1 o 7.0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 | w0 |
 
 Los GB son de 2³⁰ bytes, redondeados a un decimal. Un `resumen.txt` sin los niveles es de antes: vale `windows=` / `mac=`. `TRAILER_IA_NIVEL` lo fuerza en los dos.
 
 ## 2. Dónde se buscan las piezas (lo hace el programa, en este orden)
 1. La carpeta que le pasa la ventana y su `IA` · 2. junto al instalador y su `IA`, y `IA` una carpeta más arriba ·
-3. Descargas y su `IA` · 4. cada disco (USB, externos, `/Volumes/*`): la raíz y `IA`, y `3 INSTALADORES/IA` ·
+3. Descargas y su `IA` · 4. cada disco (USB, externos, `/Volumes/*`): la raíz y `IA`, y `INSTALADORES/IA` ·
 5. lo que falte, de internet AHÍ MISMO, siguiendo si se corta.
 Cada pieza puede estar en un sitio distinto. Una dañada (sha256) se salta y se busca en el siguiente sitio.
 

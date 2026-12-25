@@ -43,7 +43,7 @@
         "m16",
         "m24"
       ],
-      "huella": "8e8e940550cb654b183c392a42ab6c7684e04bf75db4037db8f6e3128423b0f5"
+      "huella": "d090db7a63c92e6ad51396b40173ef8a4c106d07aa4cb26c6c9bbc80a0febfc9"
     },
     {
       "id": "prueba_grande",
@@ -99,7 +99,7 @@
         "m16",
         "m24"
       ],
-      "huella": "a5b497ece3d2c6b00db58515e3fbad7e3f3e0512050f59b3f9198678415b3c15"
+      "huella": "bafb904c085b210eb2e42bd3413ae9f76d1d1a7c32158faee2a94dc1c61d899e"
     },
     {
       "id": "prueba_chica",
@@ -140,12 +140,12 @@
         "m16",
         "m24"
       ],
-      "huella": "3f407bcc26bb19b1f6b56b18869c26d36e866518084525e8eb29cb425b213c53"
+      "huella": "ea83bdfbb7e43e5f792e0993f4538e6cf4a2db55da51207f2b836688a604ca62"
     }
   ],
   "firma": {
     "alg": "ed25519",
     "clave": "d02b9e47",
-    "valor": "l9yRBHFQyGN7mrUdufXt63JgJdCjrlwXk+pBXpKCMq4mfg85OtUfzGJAd5pUdCn+5o4IHttfHJLrNGL4lLo3BA=="
+    "valor": "aUJnY60JE/M60s+8xNqetLvLIFLBXlivrM9BaH7sS4FiE1U4ai5uUDdk5ButhWJkddt3+QfOLLAme/D94skSDA=="
   }
 }

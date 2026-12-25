@@ -1286,9 +1286,10 @@ registrar(3053, "Lo que se dice, mejor escrito", True,
           "6,5 GB libres; sin ella, sin el modelo o si no arranca, escribe Whisper. Lo ya escuchado no se vuelve a escuchar")
 registrar(3057, "Menos eco en la iglesia (en prueba)", False,
           "(25-dic) a los votos, la prédica y la bendición dichos en una nave que retumba se les quita la mayor parte del eco con RE-USE "
-          "(NVIDIA, 40 MB), detrás de la IA que separa la voz. Medido en cinco trozos de una ceremonia: suenan como dichos de cerca "
-          "y no pierden palabras (7 errores en 236; con el eco, 8). Tarda 0,6 segundos por cada uno de voz. Las voces de la fiesta no "
-          "se tocan. Nace apagada: falta que la persona oiga el ejemplo y diga si le gusta")
+          "(NVIDIA, 40 MB), detrás de la IA que separa la voz. Medido en cinco trozos de una ceremonia: detrás de cada frase quedan 10 dB "
+          "menos de eco, y la voz suena más clara y algo menos grave. Lo dicho muy bajito queda un poco más bajo: la IA que escribe se "
+          "equivoca en 31 palabras de 236 (con el eco, 23). Tarda 0,65 segundos por cada uno de voz, una sola vez. Nace apagada: falta "
+          "que la persona oiga el ejemplo y diga si le gusta")
 registrar(3061, "Las personas enteras, también de espaldas", True,
           "(25-dic) sin la IA grande, el vertical busca a la festejada o a la novia con D-FINE y ViTPose++ (Apache-2.0) en vez de "
           "YOLO26, que por su licencia no puede ir en el instalador. Medido en 62 planos de una boda, a ciegas: en 42 sale el "

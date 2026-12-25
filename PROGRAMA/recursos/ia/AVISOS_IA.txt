@@ -56,7 +56,7 @@ DINOv3 · ve si es el mismo sitio y ángulo
 De: Meta · Licencia: DINOv3 License
 Origen: https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m (revisión ea8dc2863c51)
 Cambios: Pesos pasados de 32 a 16 bits por Tráiler automático (415 matrices de 32 a 16 bits).
-Built with DINOv3. Se reparte bajo la DINOv3 License de Meta, cuyo texto completo va abajo: quien la reciba queda sujeto a ella.
+Se reparte bajo la DINOv3 License de Meta, cuyo texto completo va abajo: quien la reciba queda sujeto a ella.
 ======================================================================================================================
 Florence-2 grande · describe las fotos con detalle
 De: Microsoft · Licencia: MIT
@@ -129,10 +129,16 @@ Origen: https://huggingface.co/inworld/voice-isolator-v1.5 (revisión 14391577db
 Cambios: Sin cambios.
 Su aviso (NOTICE) va en su carpeta y abajo.
 ======================================================================================================================
+RE-USE · quita el eco de la iglesia
+De: NVIDIA · Licencia: OpenMDW-1.1
+Origen: https://huggingface.co/nvidia/NVIDIA-NemotronLabs-RE-USE (revisión 31f82f2efad1)
+Cambios: Sin cambios.
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. OpenMDW License Agreement, version 1.1; el texto va en su carpeta y abajo.
+======================================================================================================================
 Mel-Band RoFormer · separa la voz de la música
 De: Kimberley Jensen · Licencia: MIT
 Origen: https://huggingface.co/KimberleyJSN/melbandroformer (revisión ac9b0614ab3c)
-Cambios: Sin cambios.
+Cambios: Pesos pasados de 32 a 16 bits por Tráiler automático (MelBandRoformer.ckpt: 684 matrices de 32 a 16 bits).
 MIT, según su ficha en Hugging Face.
 ======================================================================================================================
 AST · oye aplausos, risas y vítores

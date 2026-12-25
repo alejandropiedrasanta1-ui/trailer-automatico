@@ -34,6 +34,9 @@ import time
 # DINO; el análisis seguía «sin la IA de las tomas» y no decía por qué—) esa versión quiere traer sus núcleos de internet: sin
 # ellos. Se lee al importar transformers, así que va antes que nada; con las versiones de antes no hace nada
 os.environ.setdefault("USE_HUB_KERNELS", "0")
+# (25-dic) el motor que viene con el instalador trae torchvision (lo piden las personas enteras), y con él transformers prepara las imágenes de
+# otra manera: la misma foto daba una huella un poco distinta (parecido 0,9991) de la ya guardada. Sin verlo, la prepara como siempre (1,0000)
+sys.modules.setdefault("torchvision", None)
 
 
 def _vigilar_padre(pid):

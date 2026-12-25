@@ -267,17 +267,17 @@ def separar(m, a, disp):
 
 
 def _menos_eco(ruta, v, disp, red):
-    """(mejora 3057) La misma voz con menos eco, si retumba (None si no, o si algo falla: se queda la separada)."""
+    """(mejora 3057) (la misma voz con menos eco, a cuánto baja entonces el lugar), si retumba. (None, 0): si no, o si algo falla."""
     if not ruta or not disp.startswith("cuda") or not retumba(v):
-        return None
+        return None, 0.0
     try:
         torch.cuda.empty_cache()
         if not red:
             import motor_sineco
             red.extend((motor_sineco, motor_sineco.cargar(ruta, disp)))
-        return red[0].quitar(red[1], v, disp)
+        return red[0].quitar(red[1], v, disp), red[0].LUGAR_DB
     except Exception:
-        return None
+        return None, 0.0
     finally:
         torch.cuda.empty_cache()
 
@@ -299,7 +299,8 @@ def main(tarea):
             if x.shape[1] < SR // 2:
                 raise RuntimeError("sin audio")
             v = separar(m, x.mean(0), disp)
-            seca = _menos_eco(tarea.get("sin_eco"), v, disp, red)
+            seca, baja = _menos_eco(tarea.get("sin_eco"), v, disp, red)
+            t = dict(t, resto_db=min(float(t.get("resto_db", tarea["resto_db"])), baja))
             guardar(tarea["ffmpeg"], t["sale"], limpio(t, x, v, tarea["resto_db"], SR, seca), SR)
             decir(sale=t["sale"], voz_db=db(v), resto_db=db(x - v), eco=int(seca is not None))
         except Exception as ex:

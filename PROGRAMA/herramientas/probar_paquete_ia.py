@@ -450,6 +450,11 @@ def ya_estan(a):
     e.corre("cuanto_ias", a.piezas)
     c = e.lineas("OK")[0][1:]
     di(int(c[5]) - int(c[4]) == (2 if una else 1), "las que ya tenía no cuentan como que faltan", (c, una and una["id"], otra["id"]))
+    with open(os.path.join(e.datos, "ia", "paquete.json"), "w", encoding="utf-8") as f:
+        json.dump({"formato": 1, "puestas": {otra["id"]: {"huella": "la de una versión de antes"}}}, f)
+    e.corre("cuanto_ias", a.piezas)
+    antes, c = int(c[4]), e.lineas("OK")[0][1:]
+    di(int(c[4]) == antes + 1, "y la que puso una versión anterior sí, aunque mida lo mismo", c)
     e.fuera()
 
 

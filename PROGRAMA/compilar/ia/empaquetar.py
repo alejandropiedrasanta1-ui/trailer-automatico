@@ -9,6 +9,8 @@ las ventanas, en compilar/CONTRATO_IAS.md. No sube nada a ningún sitio.
     python PROGRAMA/compilar/ia/empaquetar.py hacer --otra-vez id       esa IA de nuevo, aunque ya esté hecha
     python PROGRAMA/compilar/ia/empaquetar.py comprobar [id ...]        relee cada pieza: su sha256 y el de cada archivo que forman
     python PROGRAMA/compilar/ia/empaquetar.py limpiar                   borra de la carpeta IA las piezas que ya no nombra el índice
+    python PROGRAMA/compilar/ia/empaquetar.py publicar                  qué falta subir a internet y con qué orden; NO sube nada
+    python PROGRAMA/compilar/ia/empaquetar.py publicar --subir          lo sube (solo cuando la persona lo diga en el momento)
     python PROGRAMA/compilar/ia/empaquetar.py mini <carpeta>            un paquete de mentira de 14 MB en <carpeta>/IA, para probar la
                                                                         instalación donde no caben 48 GB (las Mac de GitHub)
     --en <carpeta>   dónde se arma (D:/TRAILER PAQUETE IA; ahí, la carpeta IA lista para poner junto al .exe o al .dmg)
@@ -42,14 +44,18 @@ RAICES = [os.path.join(PROGRAMA, "datos", "ia"), os.path.join(LOCAL, "TrailerAut
 HF = "https://huggingface.co/"
 # En qué equipos se pone cada una (los niveles, en nucleo/paquete_ia.nivel): las piezas van todas en la carpeta IA; se copian solo las que
 # ese equipo puede mover
-WIN, MAC = ["w0", "w6", "w10", "w12"], ["m8", "m16", "m24"]
+WIN, MAC = ["w0", "w4", "w6", "w10", "w12"], ["m8", "m16", "m24"]
 TODOS, TARJETA = WIN + MAC, ["w6", "w10", "w12", "m16", "m24"]
 NORMAL, GRANDE = ["w10", "w12", "m16", "m24"], ["w12", "m24"]
 # el oído (earshot, MIT) va dentro del motor, sin sus muestras de batería ni lo de hacer sonidos, que aquí no se usan
 OIDO_WIN = {"python/Lib/site-packages/earshot": "trabajo/oido/earshot",
             "python/Lib/site-packages/earshot-1.0.0.dist-info": "trabajo/oido/earshot-1.0.0.dist-info"}
+SIN_FFMPEG = "python/Lib/site-packages/cv2/opencv_videoio_ffmpeg"          # los videos los abre el ffmpeg del programa; este no se usa
 SITIO_MAC = "python/lib/python3.14/site-packages"
 PYAV_VACIO = __import__("preparar_ia").PYAV_VACIO
+# con qué se abre cada motor la primera vez, al ponerlo (paquete_ia._estrenar)
+ARRANCA = {"motor": ["-I", "-c", "import torch, transformers, torchvision, scipy; from transformers import CLIPModel, CLIPProcessor"],
+           "motor_voz": ["-I", "-c", "import faster_whisper"], "llama_cpp/b13435": ["--version"]}
 # id · nombre y para qué (los lee la persona en la ventana) · licencia · de_quien · origen (repositorio) · rev (su revisión) · en ·
 # carpeta (dentro de DATOS/ia) · de (de dónde sale en esta PC: dentro de datos/ia del código o del programa instalado, «hf:<repo>» de la caché
 # de Hugging Face, o una ruta; si no, = carpeta) · fp16 = sus pesos a 16 bits · solo = estos archivos y ya · fuera = estos no · mas = otras
@@ -57,13 +63,19 @@ PYAV_VACIO = __import__("preparar_ia").PYAV_VACIO
 RECETA = [
     # los motores: hacen andar a las demás (se arman con preparar_ia.py; los de Mac, en GitHub: .github/workflows/ia_motores.yml)
     dict(id="motor_cuda", nombre="PyTorch", para="hace andar a las demás", licencia="BSD-3-Clause", de_quien="PyTorch, NVIDIA, Hugging Face y otros",
-         origen="https://pytorch.org", en=["w6", "w10", "w12"], carpeta="motor", motor="trabajo/win/cuda", mas=OIDO_WIN),
+         origen="https://pytorch.org", en=["w4", "w6", "w10", "w12"], carpeta="motor", motor="trabajo/win/cuda", mas=OIDO_WIN,
+         # cuSPARSELt no dice en ningún sitio que se pueda repartir (las demás de NVIDIA, sí: su contrato las nombra una a una) y PyTorch solo
+         # la usa para redes a la mitad; cusolverMg es para varias tarjetas. 310 MB menos
+         fuera=["python/Lib/site-packages/nvidia/cusparselt/", "python/Lib/site-packages/nvidia_cusparselt",
+                "python/Lib/site-packages/nvidia/cu13/bin/x86_64/cusolverMg", SIN_FFMPEG]),
     dict(id="motor_cpu", nombre="PyTorch", para="hace andar a las demás", licencia="BSD-3-Clause", de_quien="PyTorch, Hugging Face y otros",
-         origen="https://pytorch.org", en=["w0"], carpeta="motor", motor="trabajo/win/cpu", mas=OIDO_WIN),
+         origen="https://pytorch.org", en=["w0"], carpeta="motor", motor="trabajo/win/cpu", mas=OIDO_WIN, fuera=[SIN_FFMPEG]),
     dict(id="motor_mac", nombre="PyTorch", para="hace andar a las demás", licencia="BSD-3-Clause", de_quien="PyTorch, Hugging Face y otros",
          origen="https://pytorch.org", en=MAC, carpeta="motor", motor="trabajo/mac/motor-mac-arm64.tar.gz.p00",
          mas={SITIO_MAC: "trabajo/mac/sitio", SITIO_MAC + "/earshot": "trabajo/oido/earshot",
-              SITIO_MAC + "/earshot-1.0.0.dist-info": "trabajo/oido/earshot-1.0.0.dist-info"}),
+              SITIO_MAC + "/earshot-1.0.0.dist-info": "trabajo/oido/earshot-1.0.0.dist-info"},
+         # el OpenCV de PyPI para Mac trae dentro x264 y x265 (GPL): el suyo lo arma compilar/mac/opencv_mac.sh. Sin él, en Mac falta LR-ASD
+         fuera=[SITIO_MAC + "/cv2/", SITIO_MAC + "/opencv_"]),
     dict(id="motor_voz", nombre="faster-whisper", para="hace andar a las que oyen", licencia="MIT", de_quien="SYSTRAN y OpenNMT",
          origen="https://github.com/SYSTRAN/faster-whisper", en=WIN, carpeta="motor_voz", motor="trabajo/win/voz"),
     # (el de Mac se armó en GitHub con PyAV, que trae x264 y x265, GPL: aquí se le quita, como a los de Windows)
@@ -106,7 +118,7 @@ RECETA = [
          origen=HF + "facebook/sam2.1-hiera-tiny", rev="de431c404385", en=TARJETA, carpeta="modelos/sam21_tiny", de="hf:facebook/sam2.1-hiera-tiny"),
     dict(id="lr_asd", nombre="LR-ASD", para="ve quién está hablando", licencia="MIT", de_quien="Junhua Liao",
          origen="https://github.com/Junhua-Liao/LR-ASD", en=TODOS, carpeta="modelos/lr_asd", fuera=["lr_asd.zip", "finetuning_TalkSet.model"],
-         mas={"libs": "libs_asd"}),
+         mas={"libs": "libs_asd"}, tambien=[[["modelos/lr_asd/LR-ASD-main/weight/pretrain_AVA.model", 3426337], ["libs_asd/python_speech_features/base.py", 10904]]]),
     # las que oyen
     dict(id="cohere_transcribe_2", nombre="Cohere Transcribe 2", para="escribe lo que se dice", licencia="Apache-2.0", de_quien="Cohere Labs",
          origen=HF + "CohereLabs/cohere-transcribe-2.0", rev="e7a14c47621a", en=NORMAL, carpeta="modelos/cohere_transcribe_2"),
@@ -120,6 +132,9 @@ RECETA = [
          origen=HF + "microsoft/wavlm-base-plus-sv", rev="feb593a6c23c", en=TODOS, carpeta="modelos/wavlm"),
     dict(id="voz_isolator_v15", nombre="Voice Isolator 1.5", para="limpia la voz de música y gente", licencia="Apache-2.0", de_quien="Inworld AI",
          origen=HF + "inworld/voice-isolator-v1.5", rev="14391577db79", en=TARJETA, carpeta="modelos/voz_isolator_v15"),
+    dict(id="voz_reuse", nombre="RE-USE", para="quita el eco de la iglesia", licencia="OpenMDW-1.1", de_quien="NVIDIA",
+         origen=HF + "nvidia/NVIDIA-NemotronLabs-RE-USE", rev="31f82f2efad1", en=["w6", "w10", "w12"], carpeta="modelos/voz_reuse",
+         solo=["model.safetensors", "LICENSE", "README.md", "config.json"]),
     dict(id="melbandroformer", nombre="Mel-Band RoFormer", para="separa la voz de la música", licencia="MIT", de_quien="Kimberley Jensen",
          origen=HF + "KimberleyJSN/melbandroformer", rev="ac9b0614ab3c", en=NORMAL, carpeta="modelos/melbandroformer", fp16=True),
     dict(id="oido_ast", nombre="AST", para="oye aplausos, risas y vítores", licencia="BSD-3-Clause", de_quien="MIT (Yuan Gong)",
@@ -339,11 +354,11 @@ def _miembros(r, en):
     out = []
     if de.endswith((".tar.gz", ".p00")):
         import tarfile
-        t = tarfile.open(os.path.join(en, *de.split("/")))
-        for m in t.getmembers():
-            if m.isreg() or m.issym():
-                out.append((m.name[2:] if m.name.startswith("./") else m.name, m.mode, m.linkname if m.issym() else None,
-                            (lambda m=m: t.extractfile(m).read()), m.size))
+        with tarfile.open(os.path.join(en, *de.split("/")), "r|gz") as t:      # de una pasada: volver atrás en un .gz es leerlo entero otra vez
+            for m in t:
+                if m.isreg() or m.issym():
+                    b = t.extractfile(m).read() if m.isreg() else b""
+                    out.append((m.name[2:] if m.name.startswith("./") else m.name, m.mode, m.linkname if m.issym() else None, (lambda b=b: b), m.size))
     else:
         c = _busca(de[3:]) if de.startswith("de:") else os.path.join(en, *de.split("/"))
         if not c or not os.path.isdir(c):
@@ -449,6 +464,12 @@ def _motor(r, en, destino):
             "piezas": c.nombrar()}
 
 
+def huella(ia):
+    """Qué IA es: por sus archivos (cortarla de otra manera no la cambia) o, un motor, por sus piezas."""
+    x = [a[0] + a[2] for a in sorted(ia["archivos"])] if ia["clase"] == "crudo" else [p["sha256"] for p in ia["piezas"]]
+    return hashlib.sha256("|".join([ia["carpeta"]] + x).encode()).hexdigest()
+
+
 def hacer_una(r, en):
     destino, trabajo = os.path.join(en, "IA"), os.path.join(en, "trabajo", r["id"])
     os.makedirs(destino, exist_ok=True)
@@ -474,7 +495,7 @@ def hacer_una(r, en):
         ia["tambien"] = [[["%s/%s" % (r["carpeta"], a[0]), a[2]]]]
     if r.get("tambien"):
         ia["tambien"] = (ia.get("tambien") or []) + r["tambien"]
-    ia["huella"] = hashlib.sha256("|".join([ia["carpeta"]] + [p["sha256"] for p in ia["piezas"]]).encode()).hexdigest()
+    ia["huella"] = huella(ia)
     print("%-24s %7s GB en %d pieza(s) de %s GB · %.0f s" % (r["id"], _gb(ia["puesto"]), len(ia["piezas"]), _gb(sum(p["tam"] for p in ia["piezas"])),
                                                               time.time() - t0), flush=True)
     return ia
@@ -495,9 +516,10 @@ SUYO = {"motor_cuda": "pytorch.txt", "motor_voz": "voz_mit.txt", "llama_cpp": "l
         "florence": "florence.txt", "lr_asd": "lr_asd.txt", "whisper": "whisper.txt", "oido_ast": "ast.txt", "earshot": "earshot.txt"}
 CITA = {
     "motor_cuda": "Dentro: Python (PSF-2.0); PyTorch y torchvision (BSD-3-Clause); transformers, accelerate, tokenizers, safetensors y huggingface_hub\n"
-                  "(Apache-2.0); OpenCV (Apache-2.0, con un FFmpeg LGPL-2.1 en un archivo suelto que se puede cambiar); SciPy y NumPy (BSD-3-Clause);\n"
+                  "(Apache-2.0); OpenCV (Apache-2.0, sin su FFmpeg); SciPy y NumPy (BSD-3-Clause);\n"
                   "soxr (LGPL-2.1-or-later, suelto); earshot, de Leon Lin (MIT). Las demás, con su texto en su carpeta «.dist-info». Con NVIDIA, sus\n"
-                  "bibliotecas CUDA y cuDNN, que su contrato deja repartir dentro de un programa: https://docs.nvidia.com/cuda/eula/index.html",
+                  "bibliotecas CUDA y cuDNN: su contrato deja repartirlas dentro de un programa que haga algo más que ellas y que sea el único que las\n"
+                  "use (CUDA EULA, 1.1.2 y Attachment A: https://docs.nvidia.com/cuda/eula/index.html; cuDNN, 1.2 y 2). Su texto va con cada una.",
     "motor_voz": "faster-whisper y CTranslate2. Sin PyAV (que trae x264 y x265, GPL): el programa le pasa el sonido ya leído.",
     "llama_cpp": "Con NVIDIA, sus bibliotecas CUDA (mismo contrato). Lleva OpenMP, de LLVM (Apache-2.0 WITH LLVM-exception).",
     "dinov3_grande": "Se reparte bajo la DINOv3 License de Meta, cuyo texto completo va abajo: quien la reciba queda sujeto a ella.",
@@ -505,6 +527,7 @@ CITA = {
              "https://github.com/microsoft/UniSpeech/blob/main/LICENSE (Creative Commons Atribución-CompartirIgual 3.0).",
     "voz_isolator_v15": "Su aviso (NOTICE) va en su carpeta y abajo.",
     "nemotron3_diarization": "Licensed by NVIDIA Corporation under the OpenMDW License Agreement, version 1.1. El texto va en su carpeta y abajo.",
+    "voz_reuse": "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. OpenMDW License Agreement, version 1.1; el texto va en su carpeta y abajo.",
     "melbandroformer": "MIT, según su ficha en Hugging Face.",
     "vitpose_large": "Y. Xu y otros, «ViTPose++: Vision Transformer for Generic Body Pose Estimation», 2022.",
     "lr_asd": "J. Liao y otros, «LR-ASD: Lightweight and Robust Network for Active Speaker Detection», IJCV 2025.",
@@ -576,7 +599,14 @@ def hacer(ids, en, otra_vez):
     ind = leer()
     recetas = {r["id"]: r for r in RECETA}
     for x in ind["ias"]:                              # lo que no cambia las piezas se pone al día sin rehacerlas
+        x["huella"] = huella(x)
         if x["id"] in recetas:
+            if recetas[x["id"]].get("tambien") and not recetas[x["id"]].get("fp16"):
+                x["tambien"] = recetas[x["id"]]["tambien"]
+            if x["clase"] != "crudo":
+                x["arranca"] = [{"motor": "python/%s", "motor_voz": "python/%s"}.get(x["carpeta"], "llama-server%s") % (
+                    ("python.exe" if "w0" in x["en"] or "w6" in x["en"] else "bin/python3.14") if "motor" in x["carpeta"] else
+                    ".exe" if "w6" in x["en"] else "")] + ARRANCA[x["carpeta"]]
             x.update({k: recetas[x["id"]][k] for k in ("nombre", "para", "licencia", "de_quien", "origen", "en", "rev") if k in recetas[x["id"]]})
     sobran = [x for x in ids if x not in [r["id"] for r in RECETA]]
     if sobran:
@@ -627,6 +657,49 @@ def comprobar(ids, en):
         mal += bool(malos)
         print("%-24s %s" % (ia["id"], "MAL: " + "; ".join(malos) if malos else "bien (%d pieza(s), %s GB)" % (len(ia["piezas"]), _gb(ia["puesto"]))), flush=True)
     return mal
+
+
+def publicar(en, subir):
+    """Las piezas del índice al release ia-2 de las descargas (PRE-release: así no pasa a ser la «latest» que leen las actualizaciones). Sin
+    --subir solo lo cuenta. Se puede cortar y repetir: lo que ya esté, con el sha256 que dice GitHub, no se vuelve a subir."""
+    import subprocess
+    repo, tag = BASE.split("github.com/")[1].split("/releases/")[0], BASE.rstrip("/").split("/")[-1]
+
+    def gh(*op):
+        return subprocess.run(["gh"] + list(op), capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    def arriba():
+        r = gh("api", "--paginate", "repos/%s/releases/tags/%s" % (repo, tag), "--jq", ".assets[] | [.name, .size, .digest, .state] | @tsv")
+        return {x.split("\t")[0]: x.split("\t")[1:] for x in r.stdout.splitlines()} if r.returncode == 0 else None
+    piezas = [p for x in leer()["ias"] for p in x["piezas"]]
+    ya = arriba()
+    bien = {p["n"] for p in piezas if ya and ya.get(p["n"], ["", "", ""])[:2] == [str(p["tam"]), "sha256:" + p["sha256"]]}
+    faltan = [p for p in piezas if p["n"] not in bien]
+    print("%s · release %s: %s · %d piezas de %s GB; arriba y bien, %d; por subir, %d (%s GB)" % (
+        repo, tag, "no existe todavía" if ya is None else "existe", len(piezas), _gb(sum(p["tam"] for p in piezas)), len(bien), len(faltan), _gb(sum(p["tam"] for p in faltan))))
+    if not subir:
+        print("No se ha subido nada. Para subirlo, cuando la persona lo diga: python PROGRAMA/compilar/ia/empaquetar.py publicar --subir")
+        return 0
+    if comprobar([], en):
+        raise SystemExit("hay piezas mal: no se sube nada")
+    if ya is None:
+        r = gh("release", "create", tag, "--repo", repo, "--prerelease", "--latest=false", "--title", "IA del programa (%s)" % tag, "--notes",
+               "Las IA de Tráiler automático, en piezas. Las pone el instalador. Licencias: AVISOS_IA.txt.")
+        if r.returncode:
+            raise SystemExit("no se pudo crear el release: " + r.stderr[-300:])
+    for k, p in enumerate(faltan):
+        for vez in range(4):
+            print("%d de %d · %s (%s GB)" % (k + 1, len(faltan), p["n"], _gb(p["tam"])), flush=True)
+            r = gh("release", "upload", tag, os.path.join(en, "IA", p["n"]), "--repo", repo, "--clobber")
+            if r.returncode == 0:
+                break
+            print("   otra vez: " + r.stderr.strip()[-200:], flush=True)
+            time.sleep(20 * (vez + 1))
+    gh("release", "upload", tag, os.path.join(en, "IA", "indice.json"), os.path.join(en, "IA", "AVISOS_IA.txt"), "--repo", repo, "--clobber")
+    ya = arriba() or {}
+    mal = [p["n"] for p in piezas if ya.get(p["n"], ["", "", ""])[:2] != [str(p["tam"]), "sha256:" + p["sha256"]]]
+    print("MAL O SIN SUBIR: %s" % ", ".join(mal) if mal else "Todas arriba y comprobadas. Falta poner paquete_ia.PUBLICADAS = True y compilar.")
+    return 1 if mal else 0
 
 
 # ---------------------------------------------------------------------------------------------------- el paquete de mentira
@@ -688,8 +761,7 @@ def mini(donde, firmar=False):
         ias.insert(0, {"id": "prueba_motor", "nombre": "Motor de prueba", "para": "hace andar a las demás", "carpeta": "prueba_motor", "clase": "tar.zst",
                        "testigos": puestos, "puesto": sum(x[1] for x in puestos), "piezas": [{"n": motor, "tam": len(b.getvalue()), "sha256": sha}]})
         for x in ias:
-            x.update(licencia="-", de_quien="-", origen="-", cambio="-", en=TODOS,
-                     huella=hashlib.sha256("|".join(p["sha256"] for p in x["piezas"]).encode()).hexdigest())
+            x.update(licencia="-", de_quien="-", origen="-", cambio="-", en=TODOS, huella=huella(x))
         with open(os.path.join(MINI, "indice.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump({"formato": 1, "base": "http://127.0.0.1:9/", "ias": ias}, f, ensure_ascii=False, indent=1)
         import firmar_manifiesto
@@ -734,16 +806,19 @@ if __name__ == "__main__":
         import ctypes
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
     ap = argparse.ArgumentParser()
-    ap.add_argument("que", choices=("lista", "hacer", "comprobar", "limpiar", "mini"))
+    ap.add_argument("que", choices=("lista", "hacer", "comprobar", "limpiar", "mini", "publicar"))
     ap.add_argument("ids", nargs="*")
     ap.add_argument("--en", default=EN)
     ap.add_argument("--otra-vez", action="store_true")
+    ap.add_argument("--subir", action="store_true", help="publicar: subirlo de verdad")
     ap.add_argument("--firmar", action="store_true", help="mini: volver a hacer su motor y firmar su índice (pide la llave privada)")
     a = ap.parse_args()
     if a.que == "hacer":
         hacer(a.ids, a.en, a.otra_vez)
     elif a.que == "comprobar":
         sys.exit(1 if comprobar(a.ids, a.en) else 0)
+    elif a.que == "publicar":
+        sys.exit(publicar(a.en, a.subir))
     elif a.que == "mini":
         mini(os.path.abspath(a.ids[0]), a.firmar)
     elif a.que == "limpiar":
