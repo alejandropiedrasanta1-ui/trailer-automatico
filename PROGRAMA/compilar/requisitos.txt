@@ -1,0 +1,24 @@
+# Librerías del programa en Windows, con su versión EXACTA (Python 3.14.11, winget Python.Python.3.14): las que van dentro del instalador
+# y las que hacen falta para probar y compilar. Al día el 25-dic-2026. Se ponen con PROGRAMA/herramientas/actualizar_librerias.ps1 (que
+# guarda lo de antes para volver) o con: python -m pip install -r PROGRAMA/compilar/requisitos.txt
+# Los motores de IA van aparte (compilar/ia/motor.txt, motor_voz.txt, ia_local.txt) y la Mac también (compilar/mac/requisitos_mac.txt).
+# Python 3.15 TODAVÍA NO: onnxruntime no tiene rueda para 3.15 en ninguna de sus variantes (mirado el 25-dic).
+
+# --- van dentro del programa
+PySide6==6.12.1
+QtAwesome==1.4.2
+numpy==2.5.5
+pillow==13.0.0
+opencv-python-headless==5.1.0.95
+onnxruntime-windowsml==1.30.1.202610302006      # el DirectML que Microsoft mantiene hoy (onnxruntime-directml se quedó en la 1.24.4 de marzo)
+certifi==2026.11.20
+
+# --- para probar y compilar
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+cryptography==51.0.1
+psutil==7.2.2
+librosa==1.1.0
+
+# --- sujetas a propósito: ninguna ahora. MediaPipe, nunca más: manda métricas a Google (analisis/malla_cara.py corre sus redes sin él)
+# (sympy y mpmath los pedía onnxruntime-directml; con la de Windows ML ya no los pide nadie: si están, no estorban)

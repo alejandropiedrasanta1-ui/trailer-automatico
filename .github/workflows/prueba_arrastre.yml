@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.14'      # (25-dic) el mismo con que se compila (construir.ps1)
           architecture: x64
       - name: Preparar (ffmpeg y librerias)
         shell: pwsh
