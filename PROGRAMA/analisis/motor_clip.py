@@ -29,6 +29,12 @@ import sys
 import threading
 import time
 
+# (24-dic, VISTO: CineCaptions actualizó a transformers 5.27 el Python que comparten los dos programas y desde entonces NINGÚN
+# from_pretrained cargaba: «Kernels are not available. Please install…» —ni CLIP, ni SigLIP, ni las acciones, ni Florence, ni
+# DINO; el análisis seguía «sin la IA de las tomas» y no decía por qué—) esa versión quiere traer sus núcleos de internet: sin
+# ellos. Se lee al importar transformers, así que va antes que nada; con las versiones de antes no hace nada
+os.environ.setdefault("USE_HUB_KERNELS", "0")
+
 
 def _vigilar_padre(pid):
     import ctypes

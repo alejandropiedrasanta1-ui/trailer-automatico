@@ -1,0 +1,64 @@
+// (25-dic, estilo «Isla») CÓMO CORTA UNA PLANTILLA: cada raya, un corte; el punto las recorre AL PASO DE VERDAD (tarda lo que dura) y `n` dice
+// cuántas lleva: quien enseña fotos cambia justo ahí. Las que no traen cortes (los sacan de cada evento) llevan una raya por minuto (o cada
+// 5 s) y 2,6 s de una a otra. Al cambiar de plantilla, las rayas viajan a su sitio nuevo: ni se borran ni aparecen.
+import QtQuick
+
+Item {
+    id: regla
+    property var plantilla: ({})                 // {nombre, dur, cortes: de 0 a 1}
+    property bool vivo: true
+    property real k: 1
+    property real baja: 15                       // alto de la raya: por pasar y ya pasada
+    property real alta: 26
+    property real bola: 15
+    property int n: 0                            // por qué corte va
+    property real f: 0                           // por dónde va, de 0 a 1
+    property real p: 1                           // de las rayas de antes a las de ahora
+    property var _marcas: []
+    property var _de: []
+    property var _a: []
+    property real _vuelta: 15000
+    property string _es: ""
+    readonly property int _cuantas: Math.max(_de.length, _a.length)
+    function _pos(j) {
+        if (!_de.length || !_a.length || j >= _cuantas) return 0
+        var d = _de[Math.floor(j * _de.length / _cuantas)]
+        return d + (_a[Math.floor(j * _a.length / _cuantas)] - d) * p
+    }
+    function _pon() {
+        var q = plantilla || ({}), c = q.cortes || [], s = Number(q.dur) || 0, es = (q.nombre || "") + "|" + c.length + "|" + s, m = [], j
+        if (es === _es) return                   // (los datos llegan otra vez con cada cosa que se pulsa)
+        var primera = _es === ""
+        if (c.length) for (j = 0; j < c.length; j++) m.push(Number(c[j]))
+        else if (s > 0) { var t = s >= 300 ? Math.round(s / 60) : Math.max(4, Math.round(s / 5)); for (j = 1; j < t; j++) m.push(j / t) }
+        var cada = Math.ceil(m.length / 120), rayas = m.filter(function (x, y) { return y % cada === 0 }), antes = []
+        for (j = 0; j < _cuantas; j++) antes.push(_pos(j))
+        recompone.stop(); vuelve.stop()
+        _es = es; n = 0; _marcas = m; _vuelta = c.length ? s * 1000 : (m.length + 1) * 2600
+        _a = rayas; _de = antes.length ? antes : rayas
+        if (vivo && !primera) { p = 0; vuelve.start(); recompone.start() } else { p = 1; f = 0; _de = rayas }
+    }
+    onPlantillaChanged: _pon()
+    Component.onCompleted: _pon()
+    onFChanged: {
+        if (vuelve.running) return
+        var j = n; if (j > 0 && f < _marcas[j - 1]) j = 0
+        while (j < _marcas.length && f >= _marcas[j]) j++
+        if (j !== n) n = j
+    }
+    onVivoChanged: if (!vivo) { vuelve.stop(); recompone.stop(); p = 1; _de = _a; f = 0; n = 0 }
+    NumberAnimation { id: recompone; target: regla; property: "p"; from: 0; to: 1; duration: 760; easing.type: Easing.OutQuint; onFinished: regla._de = regla._a }
+    NumberAnimation { id: vuelve; target: regla; property: "f"; to: 0; duration: 620; easing.type: Easing.OutQuint }
+    NumberAnimation { id: avanza; target: regla; property: "f"; from: 0; to: 1; duration: Math.max(1000, regla._vuelta); loops: Animation.Infinite; running: regla.vivo && !vuelve.running && regla._marcas.length > 0 }
+
+    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: Math.max(1, 2 * regla.k); radius: height / 2; color: "white"; opacity: 0.24 }
+    Repeater { model: regla._cuantas
+        Rectangle {
+            required property int index
+            readonly property real en: regla._pos(index)
+            readonly property bool pasada: regla.f > en
+            x: en * regla.width - width / 2; anchors.verticalCenter: parent.verticalCenter; width: Math.max(1.5, 2.6 * regla.k); height: (pasada ? regla.alta : regla.baja) * regla.k
+            radius: width / 2; antialiasing: true; color: "white"; opacity: pasada ? 1 : 0.4
+            Behavior on height { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } } } }
+    Rectangle { width: regla.bola * regla.k; height: width; radius: width / 2; antialiasing: true; color: "white"; x: regla.f * regla.width - width / 2; anchors.verticalCenter: parent.verticalCenter }
+}

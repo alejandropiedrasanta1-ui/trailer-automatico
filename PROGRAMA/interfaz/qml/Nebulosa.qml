@@ -31,6 +31,7 @@ Item {
     // (1.9.32) sin la nebulosa: debajo del mosaico, la misma foto desenfocada que pinta la ventana (fondo_app.jpg)
     property bool conNebulosa: false
     property string fondo: ""
+    property alias luz: mosaico.opacity         // Python la mira antes de esconder la tarjeta (Cielo._esconder_mosaico)
 
     Image {
         anchors.fill: parent
@@ -60,9 +61,13 @@ Item {
         opacity: raiz.enInicio && raiz.fotosListas ? 1 : 0
         visible: opacity > 0.005
         // la primera vez aparece de golpe (encima de la misma foto que ya pinta la ventana: no se nota); luego, fundido
-        // (23-dic, mejora 2830) al salir del Inicio se apaga en 260 ms (Python esconde la tarjeta después) y al volver, en 460
+        // (23-dic, mejora 2830) al salir del Inicio se apaga (Python esconde la tarjeta después) y al volver entra fundiéndose.
+        // (24-dic, mejora 2931, MEDIDO: salía en 460 ms y entraba en 260, al revés de lo escrito) el sentido se lee de targetValue:
+        // al dispararse, `enInicio` de la duración aún es el de antes. Sale en 170: las tarjetas llegaban con las fotos detrás
         readonly property bool p2830: typeof pulido !== "undefined" && !!pulido.m2830
-        Behavior on opacity { enabled: raiz.yaVisto; NumberAnimation { duration: !mosaico.p2830 ? 700 : raiz.enInicio ? 460 : 260
+        readonly property int apaga: typeof pulido !== "undefined" && !!pulido.m2931 ? 170 : 260
+        Behavior on opacity { id: fundeFotos; enabled: raiz.yaVisto
+            NumberAnimation { duration: !mosaico.p2830 ? 700 : fundeFotos.targetValue > 0.5 ? 260 : mosaico.apaga
                                                                        easing.type: Easing.InOutSine } }
         readonly property int columnas: Math.max(1, raiz.fotos.length)
         readonly property real hueco: Math.max(8, Math.round(width * 0.009))

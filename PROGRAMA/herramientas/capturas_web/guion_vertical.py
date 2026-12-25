@@ -13,6 +13,14 @@ from PySide6.QtCore import QTimer, Qt, QPoint, QPointF, QObject, SIGNAL
 from PySide6.QtTest import QTest
 
 
+def mover_raton(q, p, botones=Qt.NoButton):
+    """El movimiento, por dentro de la ventana: QTest.mouseMove lleva el ratón DE VERDAD de la persona (24-dic, VISTO)."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+    QApplication.sendEvent(q, QMouseEvent(QEvent.MouseMove, QPointF(p), QPointF(q.mapToGlobal(p)), Qt.NoButton, botones, Qt.NoModifier))
+
+
 def buscar(item, nombre, todos=None):
     """El primer hijo (árbol visual) con ese objectName; con `todos` (una lista), todos."""
     for h in item.childItems():
@@ -108,7 +116,7 @@ class Guion:
         q, p = self.pag().widget, self._centro_mazo()
         self.anota("arrastrar la carta del frente a la izquierda, desde la carta %d" % self.carta())
         QTest.mousePress(q, Qt.LeftButton, Qt.NoModifier, p)
-        QTest.mouseMove(q, p - QPoint(90, 0))
+        mover_raton(q, p - QPoint(90, 0), Qt.LeftButton)
         QTest.mouseRelease(q, Qt.LeftButton, Qt.NoModifier, p - QPoint(180, 0))
 
     def espiar_acciones(self):

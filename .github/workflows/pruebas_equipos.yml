@@ -2,12 +2,21 @@
 # Prueba los instaladores PUBLICADOS (trailer-automatico-releases) en varios equipos de GitHub: Windows Server 2022 y 2025,
 # Windows 11 ARM (el programa x64 emulado) y Mac Apple Silicon (macOS 15 y 26; Intel ya no se compila, 7-dic). En cada
 # uno: instalar, abrir, autoprueba, actualizaciones, instalador con ventana y desinstalar.
+# (25-dic) Y en la Mac, los dos estilos de la ventana («Isla» y el de siempre): que se pinten, se muevan, se estiren, se
+# minimicen, se agranden y se cierren con el raton de verdad, tambien a escala Retina (compilar/mac/probar_estilos.py).
+#   solo = estilos: nada mas eso y con el codigo de la rama, sin compilar ni publicar (unos 8 min).
 # Actions > "Pruebas en varios equipos" > Run workflow. Resultados, registros y capturas en "Artifacts".
 name: Pruebas en varios equipos
 on:
   workflow_dispatch:
+    inputs:
+      solo:
+        description: "Vacio = todo, con lo publicado · estilos = solo los estilos de la ventana en la Mac, con el codigo"
+        type: string
+        default: ""
 jobs:
   windows:
+    if: ${{ inputs.solo == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -26,6 +35,7 @@ jobs:
           path: prueba/
           retention-days: 5
   mac:
+    if: ${{ inputs.solo == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -59,5 +69,48 @@ jobs:
         if: always()
         with:
           name: prueba-${{ matrix.nombre }}
+          path: prueba/
+          retention-days: 5
+  estilos-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Preparar (librerias y ffmpeg)
+        run: |
+          echo "equipo: $(sw_vers -productName) $(sw_vers -productVersion) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string)"
+          python3 -m pip install -q --disable-pip-version-check PySide6 numpy Pillow
+          python3 -c 'import PySide6; print("PySide6", PySide6.__version__)'
+          mkdir -p "$RUNNER_TEMP/ff"
+          for B in ffmpeg ffprobe; do
+            curl -fsSL --retry 4 --retry-delay 10 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/$B.zip" -o "$RUNNER_TEMP/$B.zip" \
+              && unzip -o -q "$RUNNER_TEMP/$B.zip" -d "$RUNNER_TEMP/ff" && chmod +x "$RUNNER_TEMP/ff/$B" || echo "AVISO: no pude bajar $B"
+          done
+          echo "$RUNNER_TEMP/ff" >> "$GITHUB_PATH"
+      - name: Los dos estilos, con el codigo
+        run: python3 PROGRAMA/compilar/mac/probar_estilos.py --salida prueba/codigo
+      - name: Los 3 dias de prueba gratis, con el codigo
+        if: ${{ !cancelled() }}
+        run: python3 PROGRAMA/compilar/mac/probar_dias_gratis.py
+      - name: Los dos estilos, con el programa publicado
+        if: ${{ !cancelled() && inputs.solo == '' }}
+        run: |
+          URL=$(curl -sL https://github.com/alejandropiedrasanta1-ui/trailer-automatico-releases/releases/latest/download/version.json \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["estable"]["archivos"]["mac_arm64"]["url"])')
+          curl -sL "$URL" -o "$RUNNER_TEMP/publicado.dmg"
+          python3 PROGRAMA/compilar/mac/probar_estilos.py --programa "$RUNNER_TEMP/publicado.dmg" --salida prueba/publicado
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: estilos-${{ matrix.runner }}
           path: prueba/
           retention-days: 5

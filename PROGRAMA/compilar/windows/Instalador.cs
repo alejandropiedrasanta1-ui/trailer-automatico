@@ -4,9 +4,15 @@
 // ---------------------------------------------------------------------------
 // El programa compilado (PyInstaller) va PEGADO al final de este .exe como un .zip, seguido de 16 bytes: posicion del zip
 // (Int64) + "TRAILER1". El mismo .exe SIN el zip es el desinstalador (<instalacion>\Desinstalar.exe /desinstalar).
-// Se instala SOLO para el usuario (sin UAC): %LOCALAPPDATA%\Programs\TrailerAutomatico. Lo que sabe hacer el programa (fuentes,
-// color en DaVinci, carpetas, autoprueba) se lo pide al .exe recien instalado con "--tarea <nombre> <estado.txt>".
-// Doble clic = instala solo y al terminar abre el programa y se cierra (como CineCaptions). Opciones: /silencioso  /desinstalar  /dir=<carpeta>  /sinescritorio  /noabrir
+// Se instala SOLO para el usuario (sin UAC). (24-dic, la persona: «necesito que el instalador seleccione dónde se va a instalar
+// todo, sin excepción, que no salga nada de esa carpeta que escoja o disco diferente») Doble clic = pregunta DÓNDE; todo queda
+// en esa carpeta, LA CASA: Programa (el .exe), Datos (ajustes, análisis, IA, trabajo, licencia, temporales), Proxies, Material
+// copiado y EVENTOS TERMINADOS. nucleo/rutas.py la reconoce por la marca TrailerAutomatico.casa. Lo de una instalación anterior
+// pasa solo (nucleo/mudanza.py). Una ACTUALIZACIÓN no pregunta: va donde ya está.
+// Lo que sabe hacer el programa (fuentes, color en DaVinci, carpetas, la mudanza) se lo pide al .exe recien instalado con
+// "--tarea <nombre> <estado.txt>". Al terminar abre el programa y se cierra (como CineCaptions). Opciones: /silencioso
+// /desinstalar  /casa=<carpeta>  /dir=<carpeta del programa>  /actualizar  /sinescritorio  /noabrir  ·  para mirarlo sin
+// instalar: /vista [/elegir] [/captura=<png> /en=<segundos>]
 // Lo compila construir.ps1 con el csc.exe de .NET Framework 4 (C# 5: nada de $"" ni ?.).
 // ---------------------------------------------------------------------------
 using System;
@@ -32,7 +38,88 @@ using Microsoft.Win32;
 interface IVista
 {
     void PasoCambiado(int i, EstadoPaso estado, int progreso);
+    void Decir(int i, string texto);                // lo que va haciendo ese paso, en grande
     void Log(string texto);
+}
+
+// (24-dic) El cuadro de Windows para elegir una carpeta (el de siempre del Explorador, no el arbolito viejo)
+[ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")]
+class DialogoAbrirCom { }
+
+[ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE")]
+interface IShellItem
+{
+    void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+    void GetParent(out IShellItem ppsi);
+    void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
+    void GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+    void Compare(IShellItem psi, uint hint, out int piOrder);
+}
+
+[ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("42F85136-DB7E-439C-85F1-E4075D135FC8")]
+interface IFileDialog
+{
+    [PreserveSig] int Show(IntPtr hwndOwner);
+    void SetFileTypes(uint cFileTypes, IntPtr rgFilterSpec);
+    void SetFileTypeIndex(uint iFileType);
+    void GetFileTypeIndex(out uint piFileType);
+    void Advise(IntPtr pfde, out uint pdwCookie);
+    void Unadvise(uint dwCookie);
+    void SetOptions(uint fos);
+    void GetOptions(out uint pfos);
+    void SetDefaultFolder(IShellItem psi);
+    void SetFolder(IShellItem psi);
+    void GetFolder(out IShellItem ppsi);
+    void GetCurrentSelection(out IShellItem ppsi);
+    void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+    void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);
+    void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+    void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);
+    void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
+    void GetResult(out IShellItem ppsi);
+}
+
+static class ElegirCarpeta
+{
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHCreateItemFromParsingName(string pszPath, IntPtr pbc, ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItem ppv);
+
+    /// <summary>La carpeta elegida, o null si la persona cerró el cuadro.</summary>
+    public static string Preguntar(IntPtr ventana, string empieza)
+    {
+        const string titulo = "¿Dónde instalo Tráiler automático? Todo queda en esa carpeta";
+        IFileDialog d = null;
+        try { d = (IFileDialog)new DialogoAbrirCom(); } catch { }
+        if (d == null)
+            using (FolderBrowserDialog f = new FolderBrowserDialog())
+            {
+                f.Description = titulo;
+                f.SelectedPath = empieza ?? "";
+                return f.ShowDialog() == DialogResult.OK ? f.SelectedPath : null;
+            }
+        uint op;
+        d.GetOptions(out op);
+        d.SetOptions(op | 0x20 | 0x40);                      // elegir carpetas · solo carpetas de verdad
+        d.SetTitle(titulo);
+        d.SetOkButtonLabel("Instalar aquí");
+        string hay = empieza;
+        while (hay != null && !Directory.Exists(hay)) hay = Path.GetDirectoryName(hay);
+        if (hay != null)
+            try
+            {
+                Guid g = new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");
+                IShellItem ini;
+                SHCreateItemFromParsingName(hay, IntPtr.Zero, ref g, out ini);
+                d.SetFolder(ini);
+            }
+            catch { }
+        if (d.Show(ventana) != 0) return null;
+        IShellItem r;
+        d.GetResult(out r);
+        string ruta;
+        r.GetDisplayName(0x80058000, out ruta);
+        return ruta;
+    }
 }
 
 // (1.6.0) COM del acceso directo con propiedades (para el AppUserModelID)
@@ -89,9 +176,20 @@ static class Instalador
     public const string VERSION = "__VERSION__";
     public const string EXE = "TrailerAutomatico.exe";
     const string MARCA = "TRAILER1";
+    public const string MARCA_CASA = "TrailerAutomatico.casa";
+    const long GB = 1000000000L, PROGRAMA_BYTES = 3 * GB;
     public static string Destino = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", APP);
     public static bool Escritorio = true, NoAbrir = false;
+    // Casa: la carpeta elegida (Destino = <casa>\Programa); null = una instalación de antes, repartida en la carpeta del usuario,
+    // que se actualiza donde está. Antes / CasaAntes: el programa que ya había y su casa. DatosAntes: lo que ocupa lo suyo.
+    public static string Casa = null, Antes = null, CasaAntes = null;
+    public static long DatosAntes = -1;
+    public static string SinDisco = null;                        // «E:»: el disco donde está su trabajo, si ahora no está conectado
+    public static bool Actualizando = false, Elegir = false, EnSuSitio = false;     // EnSuSitio: /dir= (la versión nueva sobre la que hay): nunca se muda nada
+    static Process enMarcha = null;                                                   // la tarea del programa que corre ahora (cerrar la ventana la para)
+    static string estadoMarcha = null;
+    static volatile int porDonde = 0;                                                 // el % de «mudar»: desde 93 ya está moviendo
     // (1.9.29) /vista: la ventana con un avance simulado, SIN instalar nada (para probar el diseño);
     // /captura=<png> /en=<segundos>: guarda la ventana en esa imagen a los N segundos y se cierra
     public static bool Vista = false;
@@ -102,6 +200,11 @@ static class Instalador
     static int Main(string[] args)
     {
         bool silencioso = false, desinstalar = false;
+        string yo = Assembly.GetExecutingAssembly().Location;
+        Antes = YaInstalado();
+        if (Antes != null) { Destino = Antes; Casa = CasaAntes = CasaDe(Antes); }
+        // la versión nueva la baja el programa a Datos\actualizacion y la abre desde ahí (los de antes, sin decir nada más)
+        Actualizando = yo.IndexOf("\\actualizacion\\", StringComparison.OrdinalIgnoreCase) >= 0;
         foreach (string a in args)
         {
             string x = a.ToLowerInvariant();
@@ -112,32 +215,302 @@ static class Instalador
             else if (x == "/vista") { Vista = true; NoAbrir = true; }
             else if (x.StartsWith("/captura=")) Captura = a.Substring(9).Trim('"');
             else if (x.StartsWith("/en=")) { double d; if (double.TryParse(a.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d)) CapturaEn = d; }
-            else if (x.StartsWith("/dir=")) Destino = a.Substring(5).Trim('"');
+            else if (x.StartsWith("/dir=")) { Destino = a.Substring(5).Trim('"').TrimEnd('\\'); Casa = CasaDe(Destino); EnSuSitio = true; }
+            else if (x.StartsWith("/casa=")) PonerCasa(CarpetaPara(a.Substring(6).Trim('"')));
+            else if (x == "/actualizar") Actualizando = true;
+            else if (x == "/elegir") Elegir = true;
         }
-        if (desinstalar && Path.GetFileName(Assembly.GetExecutingAssembly().Location).ToLowerInvariant() == "desinstalar.exe")
-            Destino = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        if (desinstalar && Path.GetFileName(yo).ToLowerInvariant() == "desinstalar.exe")
+        {
+            Destino = Path.GetDirectoryName(yo);
+            Casa = CasaDe(Destino);
+        }
+        // (24-dic) con ventana y sin ser una actualización: se pregunta dónde
+        if (!silencioso && !desinstalar && !Vista && !Actualizando) Elegir = true;
+        if (Elegir && Antes == null && Casa == null) PonerCasa(Sugerida());
         if (!Vista)
             Anotar("=== " + (desinstalar ? "Desinstalar" : "Instalar") + " " + VERSION + (silencioso ? " en silencio" : " con ventana") + " en " + Destino);
+        // (24-dic) uno a la vez: dos instaladores abiertos se pisaban los archivos y la carpeta se quedaba sin programa
+        bool solo = true;
+        Mutex turno = Vista ? null : new Mutex(true, "Local\\TrailerAutomatico.Instalador", out solo);
+        if (!solo)
+        {
+            Anotar("Ya hay otro instalador abierto: este se cierra.");
+            if (!silencioso) MessageBox.Show("El instalador ya está abierto.", NOMBRE, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 1;
+        }
         if (silencioso)
         {
             string r = desinstalar ? Desinstalar(null) : Instalar(null);
             Anotar(r == null ? "Terminado bien." : "NO SE PUDO: " + r);
+            GC.KeepAlive(turno);
             return r == null ? 0 : 1;
         }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new Ventana(desinstalar));
+        GC.KeepAlive(turno);
         return 0;
+    }
+
+    /// <summary>La persona cierra la ventana a mitad: a la tarea que corre se le pide parar, y para en un punto bueno (lo ya copiado
+    /// queda y la próxima vez sigue). false = no había ninguna.</summary>
+    public static bool PararTarea()
+    {
+        Process p = enMarcha;
+        try
+        {
+            if (p == null || p.HasExited) return false;
+            File.WriteAllText(estadoMarcha + ".parar", "");
+            // copiando, para enseguida. Si ya está MOVIENDO se la deja acabar: matarla ahí dejaba al programa de antes sin datos ni licencia
+            for (int k = 0; !p.WaitForExit(1000); k++) if (k >= (porDonde >= 93 ? 900 : 20)) { p.Kill(); break; }
+        }
+        catch { }
+        return true;
     }
 
     public static List<Paso> PasosInstalar()
     {
-        return new List<Paso> {
+        List<Paso> l = new List<Paso> {
             new Paso("Cerrar la versión anterior", "Preparando la instalación...", 0.3),
-            new Paso("Copiar el programa", "Copiando el programa...", 6.0),
-            new Paso("Accesos directos", "Creando los accesos directos...", 0.4),
-            new Paso("Fuentes, color y carpetas", "Instalando fuentes, color y carpetas...", 1.2) };
+            new Paso("Copiar el programa", "Copiando el programa...", 6.0) };
+        if (Casa != null) l.Add(new Paso("Pasar lo que ya tenías", "Pasando lo que ya tenías...", HayQuePasar() ? Math.Max(2.0, Math.Min(40.0, DatosAntes / (double)GB * 0.4)) : 0.3));
+        l.Add(new Paso("Accesos directos", "Creando los accesos directos...", 0.4));
+        l.Add(new Paso("Fuentes, color y carpetas", "Instalando fuentes, color y carpetas...", 1.2));
+        return l;
     }
+
+    // ------------------------------------------------------------------ dónde se instala (24-dic)
+    static bool MismaRuta(string a, string b)
+    {
+        if (a == null || b == null) return false;
+        try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
+    static bool Dentro(string ruta, string de)
+    {
+        try { return (Path.GetFullPath(ruta).TrimEnd('\\') + "\\").StartsWith(Path.GetFullPath(de).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
+    /// <summary>La casa de un programa instalado (<casa>\Programa con la marca arriba) o null si es de los de antes.</summary>
+    static string CasaDe(string destino)
+    {
+        try { string p = Path.GetDirectoryName(destino.TrimEnd('\\')); return p != null && File.Exists(Path.Combine(p, MARCA_CASA)) ? p : null; }
+        catch { return null; }
+    }
+
+    /// <summary>Dónde está el programa que ya hay (lo dice el registro; si no, el sitio de siempre), o null.</summary>
+    static string YaInstalado()
+    {
+        if (PRUEBA) { SinDisco = Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_SINDISCO"); return Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_ANTES"); }
+        try
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + APP))
+            {
+                string d = k == null ? null : k.GetValue("InstallLocation") as string;
+                if (!string.IsNullOrEmpty(d) && File.Exists(Path.Combine(d, EXE))) return d.TrimEnd('\\');
+                string raiz = string.IsNullOrEmpty(d) ? null : Path.GetPathRoot(d);
+                if (!string.IsNullOrEmpty(raiz) && !Directory.Exists(raiz)) SinDisco = raiz.TrimEnd('\\');
+            }
+        }
+        catch { }
+        string siempre = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", APP);
+        return File.Exists(Path.Combine(siempre, EXE)) ? siempre : null;
+    }
+
+    public static void PonerCasa(string casa) { Casa = casa.TrimEnd('\\'); Destino = Path.Combine(Casa, "Programa"); }
+
+    /// <summary>La casa para lo que eligió la persona: D:\ -> D:\TrailerAutomatico; si ya es una casa (o se llama así), esa.</summary>
+    public static string CarpetaPara(string elegida)
+    {
+        string e = Path.GetFullPath(elegida);
+        string corta = e.Length > 3 ? e.TrimEnd('\\') : e, nombre = Path.GetFileName(corta);
+        if (File.Exists(Path.Combine(e, MARCA_CASA)) || string.Equals(nombre, APP, StringComparison.OrdinalIgnoreCase)) return corta;
+        string arriba = CasaDe(corta);
+        return arriba ?? Path.Combine(e, APP);
+    }
+
+    /// <summary>La primera vez: el disco de Windows si le sobra sitio; si no, el disco fijo con más espacio.</summary>
+    public static string Sugerida()
+    {
+        string raiz = Path.GetPathRoot(Environment.SystemDirectory);
+        try                                              // (Windows recién formateado: su trabajo sigue en otro disco)
+        {
+            foreach (DriveInfo d in DriveInfo.GetDrives())
+                if (d.DriveType == DriveType.Fixed && d.IsReady && File.Exists(Path.Combine(d.RootDirectory.FullName, APP, MARCA_CASA)))
+                    return Path.Combine(d.RootDirectory.FullName, APP);
+        }
+        catch { }
+        try
+        {
+            long mejor = new DriveInfo(raiz).AvailableFreeSpace;
+            if (mejor < 100 * GB)
+                foreach (DriveInfo d in DriveInfo.GetDrives())
+                    try
+                    {
+                        if (d.DriveType == DriveType.Fixed && d.IsReady && !d.DriveFormat.StartsWith("FAT") && d.AvailableFreeSpace > mejor)
+                        { mejor = d.AvailableFreeSpace; raiz = d.RootDirectory.FullName; }
+                    }
+                    catch { }
+        }
+        catch { }
+        return Path.Combine(raiz, APP);
+    }
+
+    static bool HayQuePasar() { return Casa != null && !MismaRuta(Casa, CasaAntes) && DatosAntes > 0; }
+    public static bool SeQueda() { return Antes != null && MismaRuta(Antes, Destino); }
+
+    /// <summary>Los datos de una instalación de las de antes, en la carpeta del usuario.</summary>
+    static string DatosViejos()
+    {
+        return PRUEBA ? Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_DATOS")
+                      : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), APP);
+    }
+
+    /// <summary>Lo que ocupa lo que pasaría a la casa nueva (en un hilo: pueden ser cientos de miles de archivos).</summary>
+    public static void MedirAntes()
+    {
+        List<string> d = new List<string>();
+        if (PRUEBA) { if (DatosViejos() != null) d.Add(DatosViejos()); }
+        else if (CasaAntes != null)
+            foreach (string s in new string[] { "Datos", "Proxies", "Material copiado", "EVENTOS TERMINADOS" }) d.Add(Path.Combine(CasaAntes, s));
+        else
+        {
+            d.Add(DatosViejos());
+            string v = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+            if (!string.IsNullOrEmpty(v)) { d.Add(Path.Combine(v, "PROXIES TRAILER AUTOMATICO")); d.Add(Path.Combine(v, "MATERIAL TRAILER AUTOMATICO")); }
+            try { d.AddRange(Directory.GetDirectories(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "EVENTO TERMINADO - *")); } catch { }
+        }
+        long b = 0;
+        foreach (string r in d) b += Ocupa(r, true);
+        DatosAntes = b;
+    }
+
+    static long Ocupa(string raiz, bool primero)
+    {
+        try { DirectoryInfo r = new DirectoryInfo(raiz); return r.Exists ? Ocupa(r, primero) : 0; } catch { return 0; }
+    }
+
+    // (de una sola pasada por carpeta: el tamaño y si es un enlace ya vienen con la lista, sin preguntar archivo por archivo)
+    static long Ocupa(DirectoryInfo di, bool primero)
+    {
+        long b = 0;
+        try
+        {
+            if ((di.Attributes & FileAttributes.ReparsePoint) != 0) return 0;                    // un enlace: no es suyo
+            foreach (FileSystemInfo x in di.EnumerateFileSystemInfos())
+            {
+                FileInfo f = x as FileInfo;
+                if (f != null) b += f.Length;
+                else if (!primero || (x.Name != "actualizacion" && x.Name != "temporal" && x.Name != "cache")) b += Ocupa((DirectoryInfo)x, false);
+            }
+        }
+        catch { }
+        return b;
+    }
+
+    static string Gigas(long b) { return (b / (double)GB).ToString(b < 10 * GB ? "0.#" : "0", new System.Globalization.CultureInfo("es-ES")); }
+
+    /// <summary>Lo que hace falta libre en ese disco para instalar ahí y pasar lo de antes (en el mismo disco no se copia).</summary>
+    static long Hace(string casa)
+    {
+        long n = PROGRAMA_BYTES;
+        string de = CasaAntes ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (DatosAntes > 0 && !MismaRuta(casa, CasaAntes) && !MismaRuta(Path.GetPathRoot(de), Path.GetPathRoot(casa)))
+            n += Math.Max(0, DatosAntes - YaLlego(casa)) + 2 * GB;
+        return n;
+    }
+
+    /// <summary>Lo que ya copió ahí una vez anterior que no terminó (mudanza.LLEVO): no hace falta otra vez ese sitio.</summary>
+    static long YaLlego(string casa)
+    {
+        string f = Path.Combine(casa, ".mudanza", "llevo.txt");
+        long n = 0;
+        try { if (File.Exists(f)) long.TryParse(File.ReadAllText(f).Trim(), out n); } catch { }
+        return n;
+    }
+
+    /// <summary>Por qué no se puede instalar en esa carpeta, dicho para la persona; null = sí se puede.</summary>
+    public static string Problema(string casa)
+    {
+        try
+        {
+            string raiz = Path.GetPathRoot(Path.GetFullPath(casa));
+            if (raiz.StartsWith("\\\\")) return "Tiene que ser un disco de esta computadora, no una carpeta de red.";
+            DriveInfo d = new DriveInfo(raiz);
+            if (!d.IsReady) return "El disco " + raiz.TrimEnd('\\') + " no está listo.";
+            if (d.DriveType == DriveType.Network) return "Tiene que ser un disco de esta computadora, no uno de red.";
+            if (d.DriveType == DriveType.CDRom) return "Ahí no se puede guardar nada: elige un disco.";
+            if (d.DriveFormat.StartsWith("FAT", StringComparison.OrdinalIgnoreCase))
+                return "Ese disco (" + d.DriveFormat + ") no admite archivos de más de 4 GB: elige otro.";
+            foreach (string v in new string[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" })
+            {
+                string nube = Environment.GetEnvironmentVariable(v);
+                if (!string.IsNullOrEmpty(nube) && Dentro(casa, nube)) return "Esa carpeta se sube a OneDrive: elige una que no.";
+            }
+            if (Dentro(casa, Environment.GetFolderPath(Environment.SpecialFolder.Windows))) return "En la carpeta de Windows no: elige otra.";
+            // dentro de lo que hay que pasar no: se estaría moviendo a sí misma
+            if (!MismaRuta(casa, CasaAntes) && (Antes != null && Dentro(casa, Antes) || CasaAntes != null && Dentro(casa, CasaAntes) ||
+                DatosViejos() != null && Directory.Exists(DatosViejos()) && Dentro(casa, DatosViejos())))
+                return "Ahí ya está lo que tienes ahora: elige otra carpeta (por ejemplo, otro disco).";
+            // ni pasando por un enlace: donde estaba lo de antes quedan los nuestros, que llevan a la casa de ahora
+            for (string q = casa; !string.IsNullOrEmpty(Path.GetDirectoryName(q)); q = Path.GetDirectoryName(q))
+                if (Directory.Exists(q) && (File.GetAttributes(q) & FileAttributes.ReparsePoint) != 0)
+                    return "Esa carpeta es un enlace o se sube a la nube: elige otra.";
+            if (casa.Length > 90) return "Esa ruta es demasiado larga: elige una carpeta más cerca del disco.";
+            string arriba = casa;
+            while (arriba != null && !Directory.Exists(arriba)) arriba = Path.GetDirectoryName(arriba);
+            bool nueva = !Directory.Exists(casa);
+            try
+            {
+                Directory.CreateDirectory(casa);
+                string p = Path.Combine(casa, "prueba_" + Guid.NewGuid().ToString("N") + ".tmp");
+                File.WriteAllText(p, "x");
+                File.Delete(p);
+            }
+            catch { return "Ahí no puedo guardar (pide permiso de administrador): elige otra carpeta."; }
+            finally
+            {
+                // no se deja nada hasta pulsar INSTALAR: las carpetas vacías que se acaban de hacer se quitan
+                string q = casa;
+                while (nueva && q != null && !MismaRuta(q, arriba)) { try { Directory.Delete(q, false); } catch { break; } q = Path.GetDirectoryName(q); }
+            }
+            long hace = Hace(casa);
+            if (d.AvailableFreeSpace < hace)
+                return "No cabe: hacen falta " + Gigas(hace) + " GB y en " + raiz.TrimEnd('\\') + " hay " + Gigas(d.AvailableFreeSpace) + " GB libres.";
+            return null;
+        }
+        catch (Exception ex) { return "Esa carpeta no sirve: " + ex.Message; }
+    }
+
+    /// <summary>Qué va a pasar con la carpeta que se ve, en una frase corta (lo del sitio lo cuenta la barra del disco).</summary>
+    public static string Explicar(string casa)
+    {
+        if (SinDisco != null) return "Tu trabajo está en " + SinDisco + ", que no está conectado. Conéctalo y vuelve a abrirme.";
+        if (casa == null) return DatosAntes < 0 ? "Midiendo lo que ya tienes…" : "Se actualiza donde está. Con CAMBIAR, todo junto en otra carpeta o disco.";
+        if (MismaRuta(casa, CasaAntes)) return "Se actualiza aquí mismo.";
+        if (DatosAntes < 0 && Antes != null) return "Midiendo lo que ya tienes…";
+        if (DatosAntes <= 0 && File.Exists(Path.Combine(casa, MARCA_CASA))) return "Tu trabajo ya está aquí: sigues donde lo dejaste.";
+        return DatosAntes > 0 ? "Lo que ya tienes pasa aquí, sin perder nada." : "Todo queda en esta carpeta.";
+    }
+
+    /// <summary>El disco de esa carpeta: {nombre, total, ocupado, lo que se le suma, libre} (bytes), o null.</summary>
+    public static double[] Disco(string ruta, out string nombre)
+    {
+        nombre = "";
+        try
+        {
+            DriveInfo d = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(ruta)));
+            nombre = d.Name.TrimEnd('\\');
+            double suma = Casa == null || MismaRuta(Casa, CasaAntes) ? 0 : Hace(Casa);
+            return new double[] { d.TotalSize, d.TotalSize - d.AvailableFreeSpace, suma, d.AvailableFreeSpace };
+        }
+        catch { return null; }
+    }
+
+    public static string EnGigas(double b) { return Gigas((long)b); }
 
     public static List<Paso> PasosDesinstalar()
     {
@@ -153,16 +526,39 @@ static class Instalador
     /// <summary>(20-dic, VISTO: en silencio el instalador salía con 1 sin decir por qué, y con ventana el motivo solo
     /// estaba en «Ver detalles») cada instalación deja su recorrido y su motivo en %TEMP%\trailer_instalador.log
     /// (se empieza de nuevo al pasar de 200 KB). Nunca hace fallar la instalación.</summary>
-    public static readonly string ARCHIVO_LOG = Path.Combine(Path.GetTempPath(), "trailer_instalador.log");
+    // (24-dic) con casa queda en <casa>\Datos\registro\instalador.log; mientras la persona elige, en memoria: si cierra sin
+    // instalar no se escribe nada en ningún lado
+    static readonly List<string> porAnotar = new List<string>();
+    static bool seSabeDonde = false, casaMala = false;       // (hasta ver que la carpeta sirve no se escribe nada en ella)
+    static string RutaLog()
+    {
+        if (Casa == null || casaMala) return Path.Combine(Path.GetTempPath(), "trailer_instalador.log");
+        string d = Path.Combine(Path.Combine(Casa, "Datos"), "registro");
+        Directory.CreateDirectory(d);
+        return Path.Combine(d, "instalador.log");
+    }
     public static void Anotar(string t)
     {
         if (Vista) return;
+        string linea = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + t + "\r\n";
+        if (!seSabeDonde) { porAnotar.Add(linea); return; }
         try
         {
-            if (File.Exists(ARCHIVO_LOG) && new FileInfo(ARCHIVO_LOG).Length > 200 * 1024) File.Delete(ARCHIVO_LOG);
-            File.AppendAllText(ARCHIVO_LOG, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + t + "\r\n", System.Text.Encoding.UTF8);
+            string log = RutaLog();
+            if (File.Exists(log) && new FileInfo(log).Length > 200 * 1024) File.Delete(log);
+            File.AppendAllText(log, string.Join("", porAnotar.ToArray()) + linea, System.Text.Encoding.UTF8);
+            porAnotar.Clear();
         }
         catch { }
+    }
+
+    /// <summary>Donde el instalador deja sus papelitos: en la casa, o en los temporales de Windows si no la hay.</summary>
+    static string Temporal()
+    {
+        if (Casa == null) return Path.GetTempPath();
+        string d = Path.Combine(Path.Combine(Casa, "Datos"), "temporal");
+        Directory.CreateDirectory(d);
+        return d;
     }
 
     // ------------------------------------------------------------------ el zip pegado al final
@@ -382,9 +778,19 @@ static class Instalador
     public static string Instalar(IVista v)
     {
         int paso = 0;
+        // (24-dic) con casa hay un paso más, «Pasar lo que ya tenías» (solo la primera vez que se instala en ella)
+        bool conCasa = Casa != null, estrena = conCasa && !EnSuSitio && !Actualizando && !MismaRuta(Casa, CasaAntes),
+             otroSitio = !EnSuSitio && !Actualizando && Antes != null && !MismaRuta(Antes, Destino);
+        bool habiaPrograma = false, habiaMarca = conCasa && File.Exists(Path.Combine(Casa, MARCA_CASA));
+        int iPasar = 2, iAccesos = conCasa ? 3 : 2, iFin = conCasa ? 4 : 3;
+        bool copiado = false;
         try
         {
             string yo = Assembly.GetExecutingAssembly().Location;
+            string mal = conCasa ? Problema(Casa) : null;
+            casaMala = mal != null;
+            seSabeDonde = true;
+            if (mal != null) return mal;
             if (!BuscarCarga(yo))
                 return "Falta el archivo «" + Path.GetFileNameWithoutExtension(yo) + ".dat»: va en la misma carpeta que este instalador.";
             long[] c = RangoCarga;
@@ -396,6 +802,17 @@ static class Instalador
             P(v, 0, EstadoPaso.EnCurso, -1);
             int cerrados = CerrarPrograma();
             if (cerrados > 0) L(v, "Se cerró el programa abierto (" + cerrados + ").");
+            // (24-dic) volver a una carpeta de antes: ahí quedaron enlaces a la de ahora; se quitan (el enlace, no a dónde lleva) para
+            // que lo de verdad vuelva. Con ellos, el programa abría la otra carpeta creyendo que era esta
+            if (estrena)
+                foreach (string s in new string[] { "Programa", "Datos", "Proxies", "Material copiado", "EVENTOS TERMINADOS" })
+                {
+                    if (s != "Programa" && CasaAntes == null) continue;       // sin casa de antes, un enlace ahí es de la PERSONA (llevó su material a otro disco)
+                    string q = Path.Combine(Casa, s);
+                    try { if ((File.GetAttributes(q) & FileAttributes.ReparsePoint) != 0) Directory.Delete(q, false); }
+                    catch (FileNotFoundException) { } catch (DirectoryNotFoundException) { }
+                }
+            habiaPrograma = File.Exists(Path.Combine(Destino, EXE));
             string interno = Path.Combine(Destino, "_internal");
             // (1.9.44, VISTO el 2-dic: una instalacion fallo a media copia —el programa se abrio mientras tanto— y dejo
             // _internal con 2 archivos: «Failed to import encodings module») la version nueva se copia ENTERA a una
@@ -505,9 +922,32 @@ static class Instalador
             Borrar(vieja);
             Borrar(nueva);
             P(v, 1, EstadoPaso.Hecho, -1);
+            copiado = true;
 
-            paso = 2;
-            P(v, 2, EstadoPaso.EnCurso, -1);
+            string exe = Path.Combine(Destino, EXE);
+            if (conCasa)
+            {
+                paso = iPasar;
+                P(v, iPasar, EstadoPaso.EnCurso, 0);
+                File.WriteAllText(Path.Combine(Casa, MARCA_CASA),
+                    "Aquí vive Tráiler automático: el programa, sus datos, la inteligencia artificial, tu trabajo y los videos terminados.\r\n" +
+                    "No borres este archivo: así sabe el programa que todo va en esta carpeta.\r\n", Encoding.UTF8);
+                if (estrena)
+                {
+                    string pasa = Tarea(exe, "mudar", 48 * 3600, v, iPasar);
+                    if (pasa == null || !pasa.StartsWith("OK|"))
+                    {
+                        string por = pasa == null ? "No se pudo pasar lo que ya tenías; sigue en su sitio, sin tocar." : pasa.Substring(pasa.IndexOf('|') + 1);
+                        int corte = por.IndexOf(" | ");
+                        throw new Exception(corte > 0 ? por.Substring(0, corte) : por);
+                    }
+                    L(v, pasa.Substring(3));
+                }
+                P(v, iPasar, EstadoPaso.Hecho, -1);
+            }
+
+            paso = iAccesos;
+            P(v, iAccesos, EstadoPaso.EnCurso, -1);
             using (FileStream f = File.OpenRead(yo))
             using (FileStream w = File.Create(Path.Combine(Destino, "Desinstalar.exe")))
             {
@@ -521,21 +961,31 @@ static class Instalador
                     falta -= n;
                 }
             }
-            string exe = Path.Combine(Destino, EXE);
-            if (PRUEBA) { L(v, "PRUEBA: sin accesos, registro ni tarea."); return null; }
+            if (PRUEBA)
+            {
+                L(v, "PRUEBA: sin accesos, registro ni tarea.");
+                if (conCasa && otroSitio) { string q = Tarea(exe, "quitar_viejo", 1800, v, iFin); if (q != null) L(v, q.Substring(q.IndexOf('|') + 1)); }
+                return null;
+            }
             Acceso(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), NOMBRE + ".lnk"), exe);
             if (Escritorio)
                 Acceso(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), NOMBRE + ".lnk"), exe);
             Registrar(exe);
             try { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } catch { }   // (1.6.0) Windows relee los iconos
             L(v, "Accesos en el menú Inicio" + (Escritorio ? " y en el Escritorio" : "") + "; aparece en Configuración > Aplicaciones.");
-            P(v, 2, EstadoPaso.Hecho, -1);
+            P(v, iAccesos, EstadoPaso.Hecho, -1);
 
-            paso = 3;
-            P(v, 3, EstadoPaso.EnCurso, 0);
-            string res = Tarea(exe, "instalar", 180, v, 3);
-            if (res != null && res.StartsWith("ERROR")) { P(v, 3, EstadoPaso.Aviso, -1); L(v, res); }
-            else { P(v, 3, EstadoPaso.Hecho, -1); if (res != null) L(v, res.Substring(3)); }
+            paso = iFin;
+            P(v, iFin, EstadoPaso.EnCurso, 0);
+            string res = Tarea(exe, "instalar", 180, v, iFin);
+            if (conCasa && otroSitio)                       // todo está ya en la casa: el programa de antes se va
+            {
+                CerrarPrograma();                           // (Claude pudo abrir su conexión, con el de antes, durante la mudanza)
+                string q = Tarea(exe, "quitar_viejo", 1800, v, iFin);
+                if (q != null) L(v, q.Substring(q.IndexOf('|') + 1));      // (con él se va la marca de su carpeta: mudanza.quitar_programa)
+            }
+            if (res != null && res.StartsWith("ERROR")) { P(v, iFin, EstadoPaso.Aviso, -1); L(v, res); }
+            else { P(v, iFin, EstadoPaso.Hecho, -1); if (res != null) L(v, res.Substring(3)); }
             // sin autoprueba aqui: el paso anterior ya arranco el programa instalado, y al abrirse hace su chequeo
             // de arranque y lo muestra. Eran varios segundos de espera antes de poder usarlo.
             return null;
@@ -544,25 +994,39 @@ static class Instalador
         {
             P(v, paso, EstadoPaso.Error, -1);
             L(v, "ERROR: " + ex.Message);
+            // la mudanza no terminó: lo de antes sigue entero y con sus accesos; el programa a medio estrenar se quita (lo que
+            // ya se copió queda en <casa>\.mudanza y la próxima vez sigue desde ahí)
+            if (copiado && paso == iPasar && estrena && !habiaPrograma && (Antes == null || otroSitio))
+            {
+                Borrar(Destino);
+                if (!habiaMarca) try { File.Delete(Path.Combine(Casa, MARCA_CASA)); } catch { }
+            }
             return ex.Message;
         }
     }
 
     static string Tarea(string exe, string tarea, int segundos, IVista v, int paso)
     {
-        string estado = Path.Combine(Path.GetTempPath(), "trailer_" + tarea + ".txt");
-        try { File.Delete(estado); } catch { }
+        string estado = Path.Combine(Temporal(), "trailer_" + tarea + ".txt");
+        try { File.Delete(estado); File.Delete(estado + ".parar"); } catch { }
+        estadoMarcha = estado;
+        porDonde = 0;
         ProcessStartInfo si = new ProcessStartInfo(exe, "--tarea " + tarea + " \"" + estado + "\"");
         si.WorkingDirectory = Path.GetDirectoryName(exe);
         si.UseShellExecute = false;
         si.CreateNoWindow = true;
-        Process p = Process.Start(si);
+        si.EnvironmentVariables.Remove("TRAILER_CASA_VIEJA");
+        si.EnvironmentVariables.Remove("TRAILER_PROGRAMA_VIEJO");
+        if (Casa != null && CasaAntes != null && !MismaRuta(Casa, CasaAntes)) si.EnvironmentVariables["TRAILER_CASA_VIEJA"] = CasaAntes;
+        if (Casa != null && Antes != null && !MismaRuta(Antes, Destino)) si.EnvironmentVariables["TRAILER_PROGRAMA_VIEJO"] = Antes;
+        Process p = enMarcha = Process.Start(si);
         DateTime fin = DateTime.Now.AddSeconds(segundos);
         string ultima = null;
         int leidas = 0;
         while (DateTime.Now < fin)
         {
             Thread.Sleep(250);
+            bool acabo = p.HasExited;                 // (se mira ANTES de leer: lo último que escribió no se pierde)
             try
             {
                 if (File.Exists(estado))
@@ -585,7 +1049,13 @@ static class Instalador
                         {
                             string[] x = l.Split(new char[] { '|' }, 3);
                             int n;
-                            if (x.Length == 3 && int.TryParse(x[1], out n)) { P(v, paso, EstadoPaso.EnCurso, n); L(v, x[2]); }
+                            if (x.Length == 3 && int.TryParse(x[1], out n))
+                            {
+                                P(v, paso, EstadoPaso.EnCurso, n);
+                                if (tarea == "mudar") porDonde = n;
+                                if (tarea == "mudar") { if (v != null) v.Decir(paso, x[2]); }      // cambia cada segundo: en grande, no en el registro
+                                else L(v, x[2]);
+                            }
                         }
                         else if (l.StartsWith("OK|") || l.StartsWith("ERROR|")) ultima = l;
                     }
@@ -593,10 +1063,17 @@ static class Instalador
                 }
             }
             catch { }
-            if (ultima != null || p.HasExited) break;
+            if (ultima != null || acabo) break;
+        }
+        // (24-dic) ya contestó: solo falta que el proceso salga (15-30 ms). Antes se daba por «tardó demasiado» 1 de cada 10 veces y,
+        // con la mudanza BIEN hecha, se deshacía la instalación
+        if (ultima != null)
+        {
+            if (!p.WaitForExit(20000)) try { p.Kill(); } catch { }
+            return ultima;
         }
         if (!p.HasExited) { try { p.Kill(); } catch { } return "ERROR|tardó demasiado"; }
-        return ultima;
+        return null;
     }
 
     // (1.6.0) El acceso lleva el mismo AppUserModelID que la ventana (trailer_xv.py: SetCurrentProcessExplicit...).
@@ -672,6 +1149,7 @@ static class Instalador
     // ------------------------------------------------------------------ desinstalar
     public static string Desinstalar(IVista v)
     {
+        seSabeDonde = true;
         try
         {
             P(v, 0, EstadoPaso.EnCurso, -1);
@@ -688,6 +1166,7 @@ static class Instalador
                 using (Process q = Process.Start(st)) { q.WaitForExit(15000); }
             }
             catch { }
+            if (Casa != null) QuitarRastros();
             L(v, "Accesos directos y entrada de Aplicaciones quitados.");
             P(v, 1, EstadoPaso.Hecho, -1);
             P(v, 2, EstadoPaso.EnCurso, -1);
@@ -701,7 +1180,8 @@ static class Instalador
             si.UseShellExecute = false;
             si.WorkingDirectory = Path.GetTempPath();
             Process.Start(si);
-            L(v, "Programa borrado. Tus carpetas de trabajo y tus videos siguen intactos.");
+            L(v, Casa != null ? "Programa borrado. Tu trabajo, la inteligencia artificial y tus videos siguen en " + Casa + ": si ya no los quieres, borra esa carpeta."
+                              : "Programa borrado. Tus carpetas de trabajo y tus videos siguen intactos.");
             P(v, 2, EstadoPaso.Hecho, -1);
             return null;
         }
@@ -710,6 +1190,28 @@ static class Instalador
             L(v, "ERROR: " + ex.Message);
             return ex.Message;
         }
+    }
+
+    /// <summary>(24-dic) Con casa, lo poco que queda fuera: las fuentes apuntadas en el registro y los enlaces (0 bytes) de donde
+    /// estaba una instalación anterior. Borrar un enlace no toca lo que hay al otro lado.</summary>
+    static void QuitarRastros()
+    {
+        try
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\Fonts", true))
+                if (k != null)
+                    foreach (string n in k.GetValueNames())
+                    {
+                        string r = k.GetValue(n) as string;
+                        if (r != null && r.IndexOf(':') == 1 && Dentro(r, Casa)) k.DeleteValue(n, false);
+                    }
+        }
+        catch { }
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        foreach (string e in new string[] { Path.Combine(local, APP), Path.Combine(Path.Combine(local, "Programs"), APP),
+                                            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".trailer_automatico"),
+                                            Path.Combine(videos, "PROXIES TRAILER AUTOMATICO"), Path.Combine(videos, "MATERIAL TRAILER AUTOMATICO") })
+            try { if (Directory.Exists(e) && (File.GetAttributes(e) & FileAttributes.ReparsePoint) != 0) Directory.Delete(e, false); } catch { }
     }
 
     public static Process Abrir()
@@ -725,8 +1227,11 @@ static class Instalador
 class Ventana : Form, IVista
 {
     readonly bool desinstalar;
-    readonly List<Paso> pasos;
+    List<Paso> pasos;
+    bool eligiendo;
+    BotonFino bCambiar;       // (24-dic) «CAMBIAR…», dentro de la caja con la carpeta
     float esc = 1f;
+    Thread hilo;              // el que instala
     const int AnchoBase = 880, AltoBase = 580, ExtraDetalles = 230;
     bool trabajando, terminado, error, detalles;
     Pelicula banner;          // (1.9.29) «como el inicio de una película» (propuesta 10 de 10)
@@ -762,7 +1267,7 @@ class Ventana : Form, IVista
             Dibujo.Oscuro(log);
             Activate();
             Entrar();
-            if (!desinstalar) Empezar();          // doble clic = instala solo
+            if (!desinstalar) { if (Instalador.Elegir) Eleccion(null); else Empezar(); }      // una actualización va sola
             if (Instalador.Captura != null)
             {
                 System.Windows.Forms.Timer tc = new System.Windows.Forms.Timer();
@@ -805,7 +1310,7 @@ class Ventana : Form, IVista
         banner.Desinstalar = desinstalar;
         banner.Version = Instalador.VERSION;
         banner.Nota = desinstalar ? "Tus eventos terminados y tu material no se tocan"
-                                  : "Solo para tu usuario · sin administrador · tu material no se toca";
+                                  : "Tu material no se toca";
         banner.Pasos = pasos;
         banner.MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Dibujo.Arrastrar(this); };
         Controls.Add(banner);
@@ -838,11 +1343,37 @@ class Ventana : Form, IVista
         boton.Click += delegate
         {
             if (!boton.Enabled) return;
+            if (eligiendo)
+            {
+                string mal = Instalador.Casa == null ? null : Instalador.Problema(Instalador.Casa);
+                if (mal != null) { Eleccion(mal); return; }
+                eligiendo = banner.Eligiendo = bCambiar.Visible = false;
+                pasos = Instalador.PasosInstalar();              // (con lo que haya que pasar)
+                lista.Pasos = banner.Pasos = pasos;
+                Empezar();
+                return;
+            }
             if (terminado && !error) { if (!desinstalar && !Instalador.Vista) Instalador.Abrir(); Close(); }
             else if (terminado && error) { Empezar(); }
             else Empezar();
         };
         banner.Controls.Add(boton);
+
+        bCambiar = new BotonFino();
+        bCambiar.Esc = esc;
+        bCambiar.Text = "CAMBIAR…";
+        bCambiar.BackColor = Pelicula.FondoCaja;
+        bCambiar.SetBounds(E(AnchoBase - 40 - 136 - 6), E(421 + 6), E(136), E(32));
+        bCambiar.Visible = false;
+        bCambiar.Click += delegate
+        {
+            string d = null;
+            try { d = ElegirCarpeta.Preguntar(Handle, Instalador.Casa ?? Path.GetPathRoot(Environment.SystemDirectory)); } catch { }
+            if (d == null) return;
+            Instalador.PonerCasa(Instalador.CarpetaPara(d));
+            Eleccion(Instalador.Problema(Instalador.Casa));
+        };
+        banner.Controls.Add(bCambiar);
 
         lnkDetalles = new LinkLabel();
         lnkDetalles.Text = "Ver detalles";
@@ -954,6 +1485,37 @@ class Ventana : Form, IVista
         t.Start();
     }
 
+    /// <summary>(24-dic) La pantalla de «¿Dónde lo instalo?»: la carpeta, CAMBIAR y lo que va a pasar. problema: por qué esa no
+    /// sirve (en naranja, y no deja seguir).</summary>
+    void Eleccion(string problema)
+    {
+        bool primera = !eligiendo;
+        eligiendo = true;
+        terminado = error = false;
+        bool aqui = Instalador.Casa == null || Instalador.SeQueda();
+        banner.Ruta = Instalador.Casa ?? Instalador.Destino;
+        banner.Linea1 = problema ?? Instalador.Explicar(Instalador.Casa);
+        string disco;
+        double[] d = Instalador.Disco(banner.Ruta, out disco);
+        banner.PonerDisco(disco, d);
+        banner.HayProblema = problema != null;
+        banner.TextoError = banner.TextoFinal = null;
+        banner.Eligiendo = true;
+        bCambiar.Visible = true;
+        boton.Text = Instalador.Antes == null ? "INSTALAR" : aqui ? "ACTUALIZAR" : "PASAR TODO AQUÍ";
+        boton.Enabled = problema == null;
+        boton.Lleno = problema == null;
+        banner.Invalidate();
+        if (!primera || Instalador.DatosAntes >= 0) return;
+        Thread mide = new Thread(delegate ()                      // cuánto ocupa lo que ya tiene: puede tardar unos segundos
+        {
+            Instalador.MedirAntes();
+            try { BeginInvoke((MethodInvoker)delegate { if (eligiendo && !banner.HayProblema) Eleccion(Instalador.Casa == null ? null : Instalador.Problema(Instalador.Casa)); }); } catch { }
+        });
+        mide.IsBackground = true;
+        mide.Start();
+    }
+
     void Empezar()
     {
         if (trabajando) return;
@@ -965,10 +1527,10 @@ class Ventana : Form, IVista
         boton.Text = desinstalar ? "DESINSTALANDO…" : "INSTALANDO…";
         banner.Estado = 1;
         lblPct.Text = "0 %";
-        Thread hilo = new Thread(delegate ()
+        hilo = new Thread(delegate ()
         {
             string res = Instalador.Vista ? Simular() : desinstalar ? Instalador.Desinstalar(this) : Instalador.Instalar(this);
-            BeginInvoke((MethodInvoker)delegate { Terminar(res); });
+            try { BeginInvoke((MethodInvoker)delegate { Terminar(res); }); } catch (InvalidOperationException) { }      // (ya se cerró la ventana)
         });
         hilo.IsBackground = true;
         hilo.Start();
@@ -1004,6 +1566,13 @@ class Ventana : Form, IVista
         boton.Lleno = !error;
         banner.Fraccion = error ? banner.Fraccion : 1.0;
         banner.TextoError = error ? res : null;
+        if (error && Instalador.Elegir && Instalador.Casa != null && !detalles && res.Length < 220)
+        {
+            Eleccion(res);                       // la misma pantalla de elegir, con el motivo: otra carpeta o reintentar
+            boton.Enabled = true;
+            boton.Text = "REINTENTAR";
+            return;
+        }
         if (error)
         {
             lblEstado.Text = "No se pudo terminar";
@@ -1013,7 +1582,8 @@ class Ventana : Form, IVista
         }
         else if (desinstalar)
         {
-            banner.TextoFinal = "Desinstalado. Tus carpetas de trabajo y tus videos siguen intactos";
+            banner.TextoFinal = Instalador.Casa != null ? "Desinstalado. Tu trabajo y tus videos siguen en " + Instalador.Casa
+                                                        : "Desinstalado. Tus carpetas de trabajo y tus videos siguen intactos";
             lblEstado.Text = "Desinstalado";
             lblInfo.Text = Instalador.NOMBRE + " se quitó. Tus carpetas de trabajo y tus videos siguen intactos.";
             boton.Text = "CERRAR";
@@ -1074,6 +1644,13 @@ class Ventana : Form, IVista
         if (estado == EstadoPaso.EnCurso) banner.PasoActual = i;
     }
 
+    public void Decir(int i, string texto)
+    {
+        if (InvokeRequired) { BeginInvoke((MethodInvoker)delegate { Decir(i, texto); }); return; }
+        if (i < 0 || i >= pasos.Count) return;
+        pasos[i].Accion = texto;                    // la película lo lee sola (repinta el avance dos veces por segundo)
+    }
+
     public void Log(string texto)
     {
         if (InvokeRequired) { BeginInvoke((MethodInvoker)delegate { Log(texto); }); return; }
@@ -1082,11 +1659,16 @@ class Ventana : Form, IVista
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (trabajando && MessageBox.Show("Todavía está trabajando. ¿Cerrar de todos modos?", Instalador.NOMBRE,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        if (trabajando && MessageBox.Show(desinstalar ? "Todavía está trabajando. ¿Cerrar de todos modos?" : "¿Cerrar? La próxima vez sigue donde iba.",
+                Instalador.NOMBRE, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             e.Cancel = true;
             return;
+        }
+        if (trabajando)
+        {
+            Hide();
+            if (Instalador.PararTarea()) hilo.Join(25000);      // que deje todo como estaba antes de irse
         }
         base.OnFormClosing(e);
     }
@@ -1342,6 +1924,78 @@ class Pelicula : Control
         reloj.Start();
     }
 
+    // (24-dic) «¿Dónde lo instalo?»: en el sitio del avance, mientras la persona elige
+    public static readonly Color FondoCaja = Color.FromArgb(14, 14, 15);
+    public bool Eligiendo, HayProblema;
+    public string Ruta = "", Linea1 = "";
+    // la barra del disco: lo ocupado (blanco), lo que se le suma (oro, crece) y lo que queda libre
+    string disco = "";
+    double ocupado, suma, libreGB, sumaGB, tDisco = -1;
+
+    public void PonerDisco(string nombre, double[] d)
+    {
+        disco = d == null ? "" : nombre;
+        if (d == null || d[0] <= 0) return;
+        ocupado = d[1] / d[0]; suma = Math.Min(1 - ocupado, d[2] / d[0]); sumaGB = d[2]; libreGB = d[3];
+        tDisco = Ahora();
+    }
+
+    RectangleF ZonaDisco() { return new RectangleF(E(36), E(484), Width - E(72), E(24)); }
+
+    void PintarDisco(Graphics g)
+    {
+        if (disco == "") return;
+        double k = tDisco < 0 ? 1 : Math.Min(1, (Ahora() - tDisco) / 0.9);
+        k = 1 - Math.Pow(1 - k, 4);
+        RectangleF r = new RectangleF(E(72), E(493), Width - E(72) - E(40) - E(214), E(6));
+        using (Font f = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(222, 230, 232))) g.DrawString(disco, f, b, E(38), E(486));
+        using (GraphicsPath p = Dibujo.Redondeado(r, E(3)))
+        {
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(46, 255, 255, 255))) g.FillPath(b, p);
+            Region antes = g.Clip;
+            g.SetClip(p, CombineMode.Intersect);
+            float x1 = (float)(r.Width * ocupado * k), x2 = (float)(r.Width * suma * k);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(150, 255, 255, 255))) g.FillRectangle(b, r.X, r.Y, x1, r.Height);
+            Color oro = HayProblema ? Tema.Aviso : Color.FromArgb(244, 185, 58);
+            using (SolidBrush b = new SolidBrush(oro)) g.FillRectangle(b, r.X + x1, r.Y, x2, r.Height);
+            if (x2 > 1)                                        // un brillo que recorre lo que se le suma
+            {
+                float bx = r.X + x1 + (float)((Ahora() * 0.45) % 1.0) * (x2 + E(40)) - E(40);
+                using (LinearGradientBrush lg = new LinearGradientBrush(new RectangleF(bx, r.Y, E(40), r.Height), Color.FromArgb(0, 255, 255, 255), Color.FromArgb(170, 255, 255, 255), 0f))
+                    g.FillRectangle(lg, RectangleF.Intersect(new RectangleF(bx, r.Y, E(40), r.Height), new RectangleF(r.X + x1, r.Y, x2, r.Height)));
+            }
+            g.Clip = antes;
+        }
+        string t = (sumaGB > 0 ? "+" + Instalador.EnGigas(sumaGB) + "  ·  " : "") + Instalador.EnGigas(libreGB) + " GB libres";
+        using (StringFormat sf = new StringFormat())
+        using (Font f = new Font("Segoe UI", 9.5f))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(200, 210, 214)))
+        { sf.Alignment = StringAlignment.Far; g.DrawString(t, f, b, new RectangleF(Width - E(40) - E(204), E(486), E(206), E(20)), sf); }
+    }
+
+    void PintarEleccion(Graphics g)
+    {
+        using (Font f = new Font("Segoe UI", 10.5f, FontStyle.Bold))
+            g.DrawString("¿Dónde lo instalo?", f, Brushes.White, E(38), E(394));
+        RectangleF caja = new RectangleF(E(40), E(421), Width - E(80), E(44));
+        using (GraphicsPath p = Dibujo.Redondeado(caja, E(22)))
+        using (SolidBrush b = new SolidBrush(FondoCaja))
+        using (Pen pen = new Pen(Color.FromArgb(HayProblema ? 255 : 120, HayProblema ? Tema.Aviso : Color.White), 1f))
+        { g.FillPath(b, p); g.DrawPath(pen, p); }
+        using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
+        using (Font f = new Font("Segoe UI", 12f))
+        {
+            sf.LineAlignment = StringAlignment.Center;
+            sf.Trimming = StringTrimming.EllipsisPath;
+            g.DrawString(Ruta, f, Brushes.White, new RectangleF(caja.X + E(16), caja.Y, caja.Width - E(172), caja.Height), sf);
+        }
+        using (Font f = new Font("Segoe UI", 9.5f))
+        using (SolidBrush a = new SolidBrush(HayProblema ? Tema.Aviso : Color.FromArgb(222, 230, 232)))
+            g.DrawString(Linea1, f, a, E(38), E(467));
+        PintarDisco(g);
+    }
+
     float E(float v) { return v * Esc; }
     double Ahora() { return reloj_t.Elapsed.TotalSeconds; }
     RectangleF ZonaTira() { return new RectangleF(E(40), E(262), Width - E(80), E(124)); }
@@ -1361,6 +2015,7 @@ class Pelicula : Control
         Rectangle tira = Rectangle.Ceiling(ZonaTira());
         tira.Inflate(4, 4);
         Invalidate(tira);
+        if (Eligiendo) { if (suma > 0 || t - tDisco < 1.2) Invalidate(Rectangle.Ceiling(ZonaDisco())); return; }
         if (Math.Abs(antes - mostrado) > 1e-6 || ((int)(t * 2)) != ((int)((t - dt) * 2))) Invalidate(Rectangle.Ceiling(ZonaAvance()));
     }
 
@@ -1527,6 +2182,8 @@ class Pelicula : Control
                 }
             }
         }
+
+        if (Eligiendo) { PintarEleccion(g); return; }
 
         // el paso que corre, el porcentaje (parejo) y la linea fina de avance
         RectangleF zona = ZonaAvance();

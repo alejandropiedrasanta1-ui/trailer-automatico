@@ -1231,7 +1231,7 @@ def cargar_perfil(tipo):
     except Exception as ex:
         aviso("No se pudo leer perfiles_evento.json (%s); se usan textos de XV." % ex)
         perfiles = {}
-    perfil = perfiles.get(tipo) or perfiles.get("xv") or {}
+    perfil = perfiles.get(tipo) or __import__("otro").perfil(tipo) or perfiles.get("xv") or {}
     perfil.setdefault("prefijo", "XV")
     perfil.setdefault("titulo", "Mis XV años")
     perfil.setdefault("frase", "MIS XV AÑOS")
@@ -2182,6 +2182,11 @@ class Planificador:
         r = self._vistas.get(v["ruta"])
         if r is not None:
             return r
+        if TIPO_EVENTO == "otro":                    # (24-dic) un partido, un viaje: con sus varas, no las de una boda
+            tramos, factor, por = __import__("elegir_otro").vista(v, self._refs.get(self._camara(v)) or 0.0)
+            self._vistas[v["ruta"]] = (tramos, factor)
+            self._mapas[v["ruta"]], self._motivos[v["ruta"]] = por, collections.Counter(m for m in por if m)
+            return self._vistas[v["ruta"]]
         vi = v.get("vista") or {}
         nit = vi.get("nit") or []
         ref = self._refs.get(self._camara(v)) or 0.0
@@ -11877,6 +11882,12 @@ def _es_familia(v):
     novia, el novio o la festejada). Un invitado con su bebé o los novios sentados con la familia al fondo, no."""
     ia = (v or {}).get("ia") or {}
     e = set(ia.get("etiquetas") or [])
+    try:
+        import derivados_personas
+        if derivados_personas.posado_falso(v):       # (2896) la bendición de la familia no es «la familia posando»
+            return False
+    except ImportError:
+        pass
     return (v or {}).get("tipo") == "video" and (ia.get("detalle") or {}).get("accion") == "posan" \
         and "familia" in e and bool(e & set(FAMILIA_CON))
 
@@ -17174,6 +17185,9 @@ def titulos(tl, ver, fps, fecha_txt, perfil, anio, ya_dicho=None):
             p1, p2 = nombre, frase
             if ver["seg"] >= LARGO_DESDE_SEG:
                 _alargar_texto(it, int(TEXTO_PLANTILLA_S * fps), total_f - rel - int(0.5 * fps))
+        elif TIPO_EVENTO == "otro" and (n.startswith("TEXTO ACTO") or (n.startswith("TEXTO FINAL") and not nombre)):
+            it.SetClipEnabled(False)                 # (24-dic) ni «¡A celebrar!» ni una tarjeta sin nombre
+            continue
         elif n.startswith("TEXTO FINAL"):
             p1, p2 = nombre, fmt(FECHA_LUGAR) or fecha_txt
             d = min(int(6 * fps), total_f - rel - int(0.5 * fps),        # tarjeta final de hasta 6 s
@@ -17226,7 +17240,7 @@ def textos_plantilla(tl, perfil, ya_dicho=None):
     ya_dicho: (12-dic, VISTO en el de 15 min con «Polaroids»: «Nuestra boda» en la intro y «NUESTRA BODA» 3 s después)
     el título que ya dijo el caption de la intro de composición: el título grande que diría lo mismo se apaga."""
     reemplazos = perfil.get("plantilla") or {}
-    if not reemplazos:
+    if not reemplazos and TIPO_EVENTO != "otro":
         return 0
     n = 0
     dicho = _junto(ya_dicho)
@@ -17253,6 +17267,9 @@ def textos_plantilla(tl, perfil, ya_dicho=None):
                     for clave_txt, clave in TEXTOS_FIJOS:
                         if clave_txt in actual.upper():
                             nuevo = reemplazos.get(clave)
+                            if not nuevo and TIPO_EVENTO == "otro":      # (24-dic) nunca «MIS XV» en un «Otro»
+                                it.SetClipEnabled(False)
+                                break
                             if nuevo:
                                 herr.SetInput(iid, nuevo.upper() if actual.isupper() else nuevo)
                                 n += 1
@@ -18038,7 +18055,7 @@ def textos_extra(tl, mp, png, zonas, fps, perfil, ver, cortes, evitar=()):
                 n += 1
         # (1.9.34, propuesta 1) cada momento en vivo abre con su titulo («El vals», «El brindis»): un show, sobre sus
         # primeros segundos; un discurso, justo antes (nunca encima de la voz)
-        if largo:
+        if largo and TIPO_EVENTO != "otro":
             ini_p = _inicios(piezas, z0)
             for k_p, p in enumerate(piezas):
                 c = p.get("clave_vivo") if (p.get("en_vivo") or p.get("bloque_clave")) else ""
@@ -18730,6 +18747,8 @@ def main():
             pass
     analisis = globals().get("ANALISIS") or _modulo("analizar_material").analizar(BASE, log=print)
     items = decisiones(analisis.get("items") or [])
+    if TIPO_EVENTO == "otro":                        # (24-dic) sin lo que una IA que busca novios dijo de cada toma
+        items = [__import__("otro").limpia(i) for i in items]
     analisis = dict(analisis, items=items)
     if not any(i["tipo"] == "foto" for i in items) or not any(i["tipo"] != "foto" for i in items):
         aviso("Faltan fotos o videos en las carpetas.")
@@ -19700,6 +19719,15 @@ def main():
                     except Exception as ex:
                         aviso("%s: los saltos a la misma toma tras la última mirada, sin quitar (%s)" % (ver["sufijo"], ex))
                 _resumen_a_su_hora(ver, zonas, plan, fps, golpes, ritmo)      # y si la última mirada cambió algún plano
+            if _mejora(2522) and _mejora(2921):  # (24-dic, mejora 2921) y lo que esos pasos metieron sin que el juez lo viera
+                try:
+                    n_nv = __import__("juez_plan").lo_no_visto(zonas, plan, fps, globals(), print)
+                    if n_nv[0] or n_nv[1] or n_nv[2]:
+                        print("%s: %d plano%s que el juez aún no había visto; %d cambiado%s y %d de apoyo quitado%s%s." % (
+                            (ver["sufijo"],) + sum(((n, "" if n == 1 else "s") for n in n_nv[:3]), ()) + ("; se quedan (no hay con qué): " +
+                             ", ".join("%d:%02d %s" % (s_nv // 60, s_nv % 60, m_nv) for s_nv, _i, m_nv in n_nv[3][:6]) if n_nv[3] else "",)))
+                except Exception as ex:
+                    aviso("%s: lo que el juez no había visto, sin mirar (%s)" % (ver["sufijo"], ex))
             lentos, estab = plan.marcar_efectos(zonas, fps, LENTOS.get(ver["sufijo"], 2),
                                                 LENTO_NATURAL.get(ver["sufijo"], 0.0),
                                                 (ritmo.ULTIMO.get("partes") if ritmo and golpes else None))

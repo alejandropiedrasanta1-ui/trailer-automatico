@@ -763,7 +763,7 @@ def _subs_con_testigos(items, tipo, frases=None):
             if id(it) in mandan:                           # lo demás que se dijo de esa toma lo contradice
                 fuerza = {mandan[id(it)]: FRASE_FUERZA}
                 linea = []
-            elif base == "FIESTA" and det.get("accion") != "posan" and \
+            elif base == "FIESTA" and det.get("accion") not in ("posan", "observan") and \
                     fr["parejas"] + fr["baile"] + fr["hora_loca"] >= FRASE_BAILA:
                 baila = True
         vistos.append([it, fuerza, {p: n / n_clip for p, n in clip.items()}, base, linea, baila])

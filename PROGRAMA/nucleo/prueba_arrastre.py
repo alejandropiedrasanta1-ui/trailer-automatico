@@ -196,6 +196,15 @@ class Guion:
         self.espera = os.environ.get("TRAILER_PRUEBA_ESPERA", "davinci")
         self.reloj = QTimer(ventana)
         self.reloj.timeout.connect(self._tic)
+        if os.environ.get("TRAILER_PRUEBA_VER") != "1":
+            # (24-dic) corre varios minutos: transparente y dejando pasar el ratón, para no estorbar a quien usa el equipo (mandarla
+            # fuera de la pantalla no sirve: Windows la trae de vuelta). TRAILER_PRUEBA_VER=1 la deja a la vista; las fotos, igual
+            try:
+                from PySide6.QtCore import Qt
+                ventana.setWindowOpacity(0.004)
+                ventana.windowHandle().setFlag(Qt.WindowType.WindowTransparentForInput, True)
+            except Exception:
+                pass
         QTimer.singleShot(3500, self._arrastrar)
 
     # ---- utilidades
@@ -238,7 +247,12 @@ class Guion:
         self.pos = self.w.rect().center()
         entra = QDragEnterEvent(self.pos, Qt.CopyAction, self.mime, Qt.LeftButton, Qt.NoModifier)
         QApplication.sendEvent(self.w, entra)
-        if entra.isAccepted() and self.w.hoja.isVisible() and self.w.hoja.modo == "soltar":
+        # (24-dic, mejora 2932) la hoja en QML (barra_qml.SoltarQML); sin ella o apagada, la de widgets
+        nueva = getattr(self.w, "soltar_qml", None)
+        isla = getattr(self.w, "isla", None)        # (25-dic) el estilo Isla no tiene hoja: su pieza se estira hacia la carpeta
+        if entra.isAccepted() and ((nueva is not None and nueva.a_la_vista())
+                                   or (isla is not None and isla.puesta() and bool(isla.raiz.property("arrastra")))
+                                   or (self.w.hoja.isVisible() and self.w.hoja.modo == "soltar")):
             self.ok("al arrastrar la carpeta sobre la ventana aparece «Suelta aquí»")
         else:
             self.falla("la ventana no acepto el arrastre (aceptado=%s, hoja=%s)" % (entra.isAccepted(), self.w.hoja.modo))
@@ -272,6 +286,10 @@ class Guion:
             self._terminar()
 
     def _etapa_copia(self, w):
+        if getattr(self, "_orden_dada", False) and w.trabajo is not None:
+            # (24-dic) ya arma: su análisis tiene su propia etapa y su propio tope (se quedaba aquí hasta que acababa todo, y con
+            # el equipo ocupado salía «tiempo agotado en la etapa copia» con el armado andando bien)
+            return self._pasar("armado")
         if w.flujo == "pregunta" and w.hoja.modo == "pregunta":      # habia material de otro evento
             self.foto("3_evento_nuevo")
             self.ok("pregunta si es un evento nuevo (habia material de otro dia)")
@@ -299,7 +317,7 @@ class Guion:
                 # (1.6.0) sala de espera: no arma solo; muestra la carpeta puesta y espera la orden (el boton)
                 self._en_sala = True
                 self.foto("4_sala_de_espera")
-                if w.trabajo is None and "carpeta" in w.sub.text():
+                if w.trabajo is None and w._en_espera:       # (24-dic) el renglón ya no lo explica con palabras
                     self.ok("sala de espera: no arma solo («%s»)" % w.sub.text()[:70])
                 else:
                     self.falla("al soltar no quedo en espera: sub=«%s»" % w.sub.text())
@@ -311,6 +329,8 @@ class Guion:
                 QTimer.singleShot(0, w._play)
                 return
             else:
+                if getattr(w, "_contando_play", False):      # (24-dic) «Empezar» cuenta los archivos en su hilo, con la
+                    return                                   # ventana viva: este reloj miraba antes de que arrancara
                 if getattr(w, "_no_arranco", None) == "sin licencia activa":
                     # (7-dic) el programa COMPILADO sin clave TA- (licencia.vigente, 1.9.19): «Empezar» pide la
                     # licencia y no arma, como debe; lo que sigue (datos, armado, plan) se prueba con el codigo

@@ -93,8 +93,28 @@ def grabar(nombre, dia, de, a, datos=INSTALADO):
                 n += len(os.listdir(d))
     # el tipo de evento, por el nombre de su carpeta («D:\BODA 62 - 14 NOV 2026\…»)
     tipo = next((m.group(1).lower() for it in items for m in [re.search(r"\b(boda|bautizo|graduaci[oó]n|cumplea[nñ]os|xv)\b", it["ruta"], re.I)] if m), "")
+    ficha = {"dia": dia, "de": de, "a": a, "items": len(items), "tipo": tipo}
+    # (24-dic) un ARMADO grabado, entero: qué videos salían (la cuenta del render los nombra), el plan de cada uno (sin él la
+    # escena de la línea ni aparece y parecía un fallo de la página) y lo que el programa estimaba ese día
+    ren = next((x for x in lineas if " Rendering " in x and re.search(r"^\S+\s+\d+ s  ", x)), "")
+    vers = [re.sub(r" (Ready|Rendering|Complete|Failed|Cancelled).*$", "", x).strip() for x in re.sub(r"^\S+\s+\d+ s  ", "", ren).split(" | ")] if ren else []
+    if vers:
+        ficha["versiones"] = vers
+        for clave, archivo in (("estado", "estado_programa.json"), ("tiempos", "tiempos.json")):
+            try:
+                with open(os.path.join(an, archivo), encoding="utf-8") as f:
+                    ficha[clave] = json.load(f)
+            except (OSError, ValueError):
+                pass
+        ficha["evento"] = str((ficha.get("estado") or {}).get("evento") or "")
+        os.makedirs(os.path.join(destino, "vistas_previas"), exist_ok=True)
+        for x in vers:
+            for fin in (".json", ".plan.json"):
+                o = os.path.join(datos, "vistas_previas", x + fin)
+                if os.path.isfile(o):
+                    shutil.copy2(o, os.path.join(destino, "vistas_previas", x + fin))
     with open(os.path.join(destino, "grabacion.json"), "w", encoding="utf-8") as f:
-        json.dump({"dia": dia, "de": de, "a": a, "items": len(items), "tipo": tipo}, f)
+        json.dump(ficha, f, ensure_ascii=False)
     print("%s: %d líneas, %d archivos del evento, %d cuadros" % (destino, len(lineas), len(items), n))
     _arroba(destino, dia, de, an)
 
@@ -313,12 +333,12 @@ def rearmado(donde, items):
 
 
 # ------------------------------------------------------------------------------------------------ la ventana simulada
-METODOS = ("_evento_trabajo", "_feed_de", "_nombre_version", "_miniatura_de", "_mini_pendientes", "_escenas", "_escena_falla",
+METODOS = ("_evento_trabajo", "_nombre_version", "_miniatura_de", "_mini_pendientes", "_escenas", "_escena_falla",
            "_escenas_linea", "_escenas_empezar", "_escenas_esperar", "_escenas_terminar", "_url_de_ruta", "_refrescar_avance",
            "_versiones_vista", "_poner_eta", "_rutas_vista", "_agregar_version", "_nombres_entrega", "_horas_versiones",
-           "_al_feed", "_dato_de_paso", "_salio_del_render")
+           "_dato_de_paso", "_salio_del_render")
 #           (23-dic) sin «_rutas_vista» ninguna tarjeta pasaba de «Armando…»: _versiones_vista fallaba callada en cada línea
-CONSTANTES = ("FEED", "MINI_ADELANTE")
+CONSTANTES = ("MINI_ADELANTE",)
 
 
 def _ventana_simulada(tx, extra):

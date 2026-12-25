@@ -31,7 +31,7 @@ import sys
 PROG = os.path.abspath(os.environ.get("TRAILER_REVISAR_PROGRAMA") or     # la carpeta PROGRAMA que se compila
                        os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GRUPOS = ("nucleo", "analisis", "armado", "entrega", "interfaz")             # los de trailer.spec
-FUERA_PY = ("ia_local.py", "motor_local.py", "licencia.py")                  # trailer.spec: no van como .py suelto
+FUERA_PY = ("ia_local.py", "motor_local.py", "licencia.py", "prueba_gratis.py")                  # trailer.spec: no van como .py suelto
 CONFIG = ("perfiles_evento.json", "version.txt", "LEEME.txt", "ia.json")
 # lo que el programa lleva: código, QML, recursos, DCTL y config (no herramientas, docs, datos, compilar)
 LLEVA = tuple("PROGRAMA/%s/" % g for g in GRUPOS + ("recursos", "dctl")) + tuple("PROGRAMA/config/" + x for x in CONFIG)

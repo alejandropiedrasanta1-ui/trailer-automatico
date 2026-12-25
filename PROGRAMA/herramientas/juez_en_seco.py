@@ -4,8 +4,9 @@
 
 (22-dic) El juez del TRÁILER (armar_ref.el_juez_repasa) en seco y SIN tarjeta: arma el plan de una plantilla
 (armar_ref.elegir_tomas) con el material ya analizado y dice qué planos da por malos, qué recambios prueba (otro trozo,
-otra toma) y cuáles se quedan. Solo lee: ni escribe material.json ni toca DaVinci. Tarda unos 40 s (a los 280 s se corta
-solo; otro tope, CORTE_S).
+otra toma) y cuáles se quedan. Al final, cuántos recambios se ven como un plano de los 3 de cada lado (2607). Solo lee: ni
+escribe material.json, ni los usos, ni la memoria del juez, ni toca DaVinci. Tarda unos 40 s (a los 280 s se corta solo; otro
+tope, CORTE_S). Para ver recambios en un evento ya juzgado, TRAILER_MEJORA_2654=0: el plan no sabe lo que el juez ya vio.
 
   --datos   carpeta DATOS de la que leer (la del instalado: %LOCALAPPDATA%\\TrailerAutomatico); sin ella, la del código
   --tipo    xv, boda… (sin él, el del análisis guardado)
@@ -60,6 +61,11 @@ import florence; florence.SIN_TRADUCIR['si'] = True
 import plantilla_ref
 sys.stdout = io.TextIOWrapper(open(os.devnull, "wb"), encoding="utf-8", errors="replace")
 import armar_ref, juez_plan, probar_en_seco
+# (24-dic, VISTO: tras medir dos plantillas, usos_plantillas.json y la memoria del juez de esos datos habían cambiado) de verdad
+# solo lee: ni los usos de cada plantilla, ni lo que el juez mide de paso (con --datos pueden ser los de la persona)
+armar_ref.anotar_usos = lambda *a, **k: None
+for _f in ("_guardar_memoria", "_guardar_fotos", "_guardar_duenos"):
+    setattr(juez_plan, _f, lambda *a, **k: None)
 real.write("armar_ref de %s\n" % armar_ref.__file__)
 def corto(it):
     import re
@@ -139,6 +145,15 @@ def _otra(plan, elegidas, i, *a, **k):
         ("%s@%.1f" % (corto(elegidas[i][0]), float(elegidas[i][1] or 0))) if ok else "NINGUNA"))
     return ok
 armar_ref._el_juez_mira, armar_ref._otra_de_su_momento = _mira, _otra
+_repasa0, puestos = armar_ref.el_juez_repasa, {}
+def _repasa(plan, elegidas, *a, **k):
+    antes = [(e[0] or {}).get("ruta") for e in elegidas]
+    out = _repasa0(plan, elegidas, *a, **k)
+    for i, e in enumerate(elegidas):                 # los que el juez cambió por otra toma
+        if (e[0] or {}).get("ruta") != antes[i]:
+            puestos[i] = antes[i]
+    return out
+armar_ref.el_juez_repasa = _repasa
 analisis, _t = probar_en_seco.analisis_guardado()
 tipo = os.environ.get("TIPO") or _t
 info = copy.deepcopy(next(p for p in plantilla_ref.lista(todas=True) if p.get("nombre") == que))
@@ -184,6 +199,21 @@ for k, e in enumerate(elegidas):
             print("  FLOJO       %s  %s, nota media %.1f" % (que_es, fr.flojo(it, ini, dur), fr.media(it, ini, dur)))
     t += dur
 print("  AL FINAL quedan %d planos que el juez da por malos, %d flojos y %d que nadie ha mirado" % (quedan, flojos, sin))
+# (2607) ¿el recambio se ve como un plano de los 3 de cada lado, o sale de una toma que ya está ahí mismo?
+def _medio(e):
+    return armar_ref._huellas_en(plan, e[0], float(e[1] or 0.0) + float(e[2] or 0.0) / 2.0)
+iguales, misma, cambiados = [], [], [i for i in sorted(puestos) if i < len(elegidas) and i not in fotos]
+for i in cambiados:
+    cerca = [j for j in range(max(0, i - 3), min(len(elegidas), i + 4)) if j != i and j not in fotos and (elegidas[j][0] or {}).get("ruta")]
+    ruta_i = (elegidas[i][0] or {}).get("ruta")
+    misma += [i] if any(elegidas[j][0]["ruta"] == ruta_i for j in cerca) else []
+    try:
+        dos = [j for j in cerca if elegidas[j][0]["ruta"] != ruta_i and armar_ref._repite(_medio(elegidas[i]), [_medio(elegidas[j])])]
+    except Exception:
+        dos = []
+    iguales += [(i, j) for j in dos[:1]]
+print("  RECAMBIOS por otra toma: %d · se ven como un plano a 3 o menos: %d %s · de una toma que sale ahí mismo: %d %s" % (
+    len(cambiados), len(iguales), " ".join("%d~%d" % x for x in iguales), len(misma), " ".join(map(str, misma))))
 if os.environ.get("PLANOS_JSON"):
     with open(os.environ["PLANOS_JSON"], "w", encoding="utf-8") as f:
         json.dump([{"ruta": (e[0] or {}).get("ruta"), "ini": float(e[1] or 0), "dur": float(e[2] or 0),

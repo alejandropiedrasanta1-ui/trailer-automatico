@@ -30,7 +30,8 @@ SALIDA = None              # ver_escena.py: dónde dibuja (None = rutas.DATOS/es
 PASO = 0.5                 # s por medida (analizar_material, build_trailers.PASO_CALIDAD)
 # (22-dic, MEDIDO) las dos imágenes de la moviola van DE MEMORIA a la página («image://analisis/<nombre>», barra_qml):
 # guardarlas y volver a leerlas eran 45 de los 60 ms de procesador de cada toma
-MEMORIA = {}               # nombre -> QImage, las últimas ocho (cuatro tomas)
+MEMORIA = {}               # nombre -> QImage; de cada clase (lo de antes del «_») se quedan las últimas, hasta estos MB (la página ya guarda la que enseña)
+GUARDA = {"pelicula": 12, "traza": 9, "oido": 9, "foto": 24, "grande": 14, "mejor": 52, "cara": 20, "mini": 12, "oye": 8, "nombre": 14, "gusto": 5, "lupa": 3}
 
 _B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 _DE62 = {c: i for i, c in enumerate(_B62)}
@@ -44,6 +45,20 @@ LIMITES = {"BARRIDO_MAX": 4.5, "TEMBLOR_MAX": 2.6, "OSCURA_MAX": 0.07, "QUEMADO_
 MOTIVO = {"M": "movida", "O": "oscura", "Q": "luces reventadas", "D": "desenfocada", "A": "acomodando la cámara",
           "S": "un tirón", "P": "al piso o sin gente", "L": "ladeada", "I": "no sirve", "T": "algo delante",
           "J": "no le gustó al juez"}
+# (24-dic, la persona: «menos texto es mejor, en vez de texto motion graphics») cada cosa, con su dibujo (piezas.icono)
+ICONO_MOMENTO = {"M": "pincel", "I": "iglesia", "F": "fiesta"}
+CORONA = {"boda": "anillos", "xv": "tiara"}
+
+
+def _aparato(camara):
+    """Con qué se grabó, en un dibujo: el dron, un celular o una cámara."""
+    c = str(camara or "")
+    if re.search(r"\bdji\b|mavic|dron", c, re.I) and not re.search(r"osmo|pocket|action|ronin", c, re.I):
+        return "dron"
+    if re.search(r"iphone|samsung|galaxy|\bsm-|xiaomi|redmi|\bpoco\b|huawei|honor|motorola|\bmoto\b|pixel|oppo|realme|\bvivo\b|oneplus|infinix|tecno",
+                 c, re.I) or re.match(r"\d{4,}[A-Z]\w*$", c):      # («25080RABDG»: así se llaman los Xiaomi)
+        return "celular"
+    return "video"
 
 
 def _mejora(n):
@@ -218,6 +233,85 @@ _ESPANOL = re.compile(r"\b(el|la|los|las|un|una|del?|con|en|y|al|frente|novi[oa]
 def _en_ingles(f):
     """¿La IA contestó en inglés? (VISTO: una de 1.118 frases de una boda, «Groom and bride at the altar, side view»)"""
     return len(_INGLES.findall(str(f))) >= 2 and not _ESPANOL.search(str(f))
+
+
+# (24-dic, la persona: «menos texto es mejor») lo que la IA vio, como un subtítulo: siete palabras y que se entienda. Con estas no puede
+# acabar («…frente al», «…rodeada de»). Afinado con 1.700 frases de una boda y tres XV
+SUBTITULO = 7
+_COLGADAS = frozenset("""a al ante bajo con contra de del desde durante e el en entre es está están estando frente fue ha hacia hasta junto la las le les lo los más
+    mientras muy ni o para pero por porque que se sin sobre su sus también tras tu tus u un una unas unos y ya luego rodeada rodeado rodeadas rodeados cerca alrededor
+    través sosteniendo mirando usando llevando mostrando tapando haciendo apuntando enfocando observando poniendo cortando cargando lanzando recibiendo tomando
+    levantando tocando viendo dos tres varias varios algunas algunos otra otro otros otras gran parte cada como cuando donde quien ella primer primera junta juntos
+    """.split())
+_ACORTA = ((re.compile(r"\b(?:la |el |una? )?(novia|novio)(?: de blanco)?( de espaldas)? y (?:la |el |una? )?(?!\1\b)(?:novio|novia)\b", re.I), r"los novios\2"),
+           (re.compile(r"\b(\w{4,}) y (?:la |el )?\1\b", re.I), r"\1"),
+           (re.compile(r"\b(festejada|chica|novia|joven) de (?:quince|XV|15) años\b", re.I), r"\1"),
+           (re.compile(r"\bfestejada y (?:la |una )?quinceañera\b|\bquinceañera y (?:la )?festejada\b", re.I), "festejada"),
+           (re.compile(r"^(?:una |la )?pareja de (?=la |los )", re.I), ""),
+           (re.compile(r"^(?:detalles? de(?:l)? (?:los |las |la |el )?|primer plano de(?:l)? |vista (?:aérea |de lejos )?de(?:l)? )", re.I), ""),
+           (re.compile(r"\best(?:á|án) (?:de pie |parad[ao]s )?(?=(?:en|frente|junto|con|de|bajo|entre|sobre|sentad\w+|cerca|rodead\w+)\b)", re.I), ""),
+           (re.compile(r"\bde pie (?=(?:en|frente|junto|bajo|entre)\b)", re.I), ""),
+           (re.compile(r"\bpista de baile\b", re.I), "pista"))
+
+
+def _subtitulo(frase, tope=SUBTITULO):
+    """La frase de la IA en siete palabras como mucho, cortada por su sentido: nunca a media palabra ni en «…de la»."""
+    f = re.sub(r"\s+", " ", str(frase or "")).strip().rstrip(".… ")
+    for que, por in _ACORTA:
+        f = que.sub(por, f).strip()
+    ws = f.split()
+    if len(ws) > tope:                               # lo que va detrás de una coma se queda fuera
+        ws = ws[:next((i + 1 for i, w in enumerate(ws[:tope]) if i >= 2 and w[-1] in ",;:"), tope)]
+        while len(ws) > 2 and (ws[-1].lower().strip(",;:") in _COLGADAS or ws[-1].lower() == "lado" and ws[-2].lower() == "al"):
+            ws.pop()
+    f = " ".join(ws).rstrip(" ,;:")
+    return f[:1].upper() + f[1:]
+
+
+# (24-dic) y de lo que se dijo en una toma, UNA frase: la más sentida, que se entienda sola
+_SENTIDA = re.compile(r"\b(?:am(?:o|or|arte|ar|amos|ad[oa]s?)|te quiero|quiero|siempre|vidas?|dios|señor|jesús|bendi\w*|bendec\w*|felic\w*|feliz|felices|gracias|coraz[oó]n|corazones|"
+                      r"espos[oa]s?|promet\w*|hij[oa]s?|juntos|etern\w*|matrimonio|elijo|elegir|familia|sueñ\w*|hermos\w*|brind\w*|copa|salud|novi[oa]s|quince\w*|orgullos\w*|"
+                      r"alegr[ií]a|respetar\w*|cielo|lado|abrazos|especial|homenaje)\b", re.I)
+_MULETA = re.compile(r"\b(?:pues|entonces|verdad|este|ahí|okay|ok|bueno|digamos|o sea|a la una|a las dos)\b|\d", re.I)
+_ARRASTRA = frozenset("que y porque pero mientras ya pues entonces como donde cuando si sí a de en con por para del al e o ni sea sino".split())
+_TRAS_Y = frozenset("te me nos los les lo yo hoy prometo juro siempre tú nunca".split())
+_DICE_QUE = frozenset("quiero sepas saber sabe dice digo pido espero deseo supe sé aprendí sueño creo decir juro prometo para hasta haz pedir pedimos queremos vez".split())
+_NO_ACABA = _COLGADAS | frozenset("me te nos ahora hoy tan".split())
+
+
+def _cita(pasajes, tope=8, vale=2.4):
+    """De todo lo que se dijo en una toma, la frase que se enseña: de 3 a 8 palabras. -> (qué es, [palabras], desde qué segundo, hasta cuál)
+    o None si nada se entiende solo (Whisper corta por donde respiran, no por donde acaba la frase)."""
+    va = None
+    for p in pasajes:
+        for q0, q1, texto in p[4]:
+            ws = texto.split()
+            pel = [re.sub(r"[^\w]", "", w).lower() for w in ws]
+            corta = lambda i: ws[i - 1][-1] in ".,;:?!…"
+            sale = [i for i in range(len(ws)) if i == 0 or corta(i) or pel[i - 1] in ("porque", "pero") or pel[i - 1] == "que" and (i == 1 or pel[i - 2] in _DICE_QUE)
+                    or pel[i - 1] == "y" and (pel[i] in _TRAS_Y or pel[i][-4:] in ("arte", "erte", "irte"))]
+            for a in sale:
+                nueva = not a and not ws[0][0].islower() or a and ws[a - 1][-1] in ".?!…"      # empieza oración
+                for b in range(a + 3, min(len(ws), a + tope) + 1):
+                    if not (b == len(ws) or corta(b)) or pel[b - 1] in _NO_ACABA or pel[b - 1] == "siempre" and pel[b - 2] in _COLGADAS:
+                        continue
+                    t = " ".join(ws[a:b])
+                    v = (2.0 * min(3, len({x.lower() for x in _SENTIDA.findall(t)})) + (1.2 if nueva else 0.0 if a else -2.0)
+                         + (0.9 if ws[b - 1][-1] in ".?!…" else 0.5 if b == len(ws) else 0.0) + 0.25 * min(b - a, 7) - (1.6 if pel[a] in _ARRASTRA else 0.0)
+                         - (2.0 if _MULETA.search(t) else 0.0) - 0.5 * t.count(",") - (0.5 if a and not corta(a) else 0.0))
+                    if v >= vale and (va is None or v > va[0]) and not _en_ingles(t):
+                        va = (v, ws[a:b], q0 + (q1 - q0) * a / len(ws), q0 + (q1 - q0) * b / len(ws), p[0])
+    if va is None:
+        return None
+    ws = va[1]
+    if ws[0][0] in "¿¡" and ws[-1][-1] not in "?!":
+        ws[0] = ws[0][1:]
+    if ws[-1][-1] in "?!" and ws[0][:1] not in "¿¡":
+        ws[-1] = ws[-1][:-1]
+    k = 1 if ws[0][:1] in "¿¡" else 0
+    ws[0] = ws[0][:k] + ws[0][k:k + 1].upper() + ws[0][k + 1:]
+    ws[-1] = ws[-1].rstrip(".,;:…")
+    return va[4], ws, va[2], va[3]
 
 
 def _linea(que, nombre, dato):
@@ -423,7 +517,7 @@ _ARROBA = re.compile(r"^@(\w+)(?: (.+?))? \| (.*)$", re.S)
 # las demás líneas que mira (las del registro): lo que cuenta cada paso
 _INTERESA = re.compile(r"^(?:@|\d+/\d+ |oído \d|El oído|personas \d|Reconociendo a las personas|Personas reconocidas|IA |La IA|"
                        r"De principio a fin|Cámara lenta revisada|Clasificacion automatica|Renombrados en su carpeta|"
-                       r"Metadatos escritos|Analizando \d|Material YA ANALIZADO|Material NUEVO|Capturas de la intro: \d|(?:MAQUILLAJE|IGLESIA|FIESTA) |"
+                       r"Analizando \d|Material YA ANALIZADO|Material NUEVO|Capturas de la intro: \d|(?:MAQUILLAJE|IGLESIA|FIESTA) |"
                        r"escucha \d+/\d+ \||Voces: |== (?:Conectando con DaVinci|Armando timelines|Plantillas)|"
                        r"[^|]{4,300}?\.\w{3,4}: (?:VOTOS|DECLARACION|AMOR|XV|BRINDIS|PASTOR|DISCURSO)\b)")
 
@@ -788,7 +882,16 @@ class _Obra(threading.Thread):
         self._caras_viejas()
         self.salida = SALIDA or os.path.join(rutas.DATOS, "escenas")
         os.makedirs(self.salida, exist_ok=True)
-        for f in os.listdir(self.salida):            # las películas y trazas del trabajo de antes
+        try:                                         # (24-dic, MEDIDO: el molde de cada icono, 0,6 a 2 ms) aquí, y no en la ventana al salir cada escena
+            import piezas
+            for n in set(self.ICONO.values()) | set(self.ICONO_NO.values()) | set(self.ICONO_ESTADO.values()) | set(ICONO_MOMENTO.values()) | set(CORONA.values()) | {
+                    "pulso", "sol", "altavoz", "mover", "persona", "personas", "ojo", "video", "celular", "corazon_lleno", "corte", "lento", "etiqueta", "check", "x", "palomita"}:
+                piezas._mascara(n)
+        except Exception:
+            pass
+        for n in [n for n in list(MEMORIA) if n.startswith("cara_")]:      # las caras del trabajo de antes
+            MEMORIA.pop(n, None)
+        for f in os.listdir(self.salida):            # y sus películas y trazas
             try:
                 os.remove(os.path.join(self.salida, f))
             except OSError:
@@ -809,19 +912,21 @@ class _Obra(threading.Thread):
         self.juicio, self.juicio_pend, self.tintes, self.dia_sitio = {}, [], {}, {}
         self.lupas_n, self.lupas_ya, self.focos_ya = 0, set(), []
         self.mej_n, self.mej_t, self.mej_s, self.mej_pide, self.mej_ya, self.grandes = 0, 0.0, 0.0, None, set(), {}
+        self.grande_va, self.nitidos = "", {}        # (_pide_grande: el que se saca ahora; y el que espera cada escena)
         self.rectos, self.chicos = {}, {}            # cuadro guardado -> su copia derecha (_recto); -> sus 8x8 colores (_casi_igual)
         self.mejores, self.con_nota, self.mira_s, self.mira_mas, self.mira_lista = 0, 0, self.MIRA_S, False, False
         self.mira_cola, self.mira_t, self.mira_n, self.mira_va, self.vivo_t, self.vivo_n, self.vivo_cola = [], 0.0, 0, None, t, 0, []
         self.vistas = []                             # lo que ya enseñó la IA (para volver a verlo en los ratos largos)
         self.oye, self.oido_cola, self.oido_ya, self.oido_t, self.oido_n, self.oido_k = {}, [], [], 0.0, 0, (0, 0)
-        self.renombra, self.pares, self.nom_n, self.metadatos = 0, [], 0, 0
-        self.cuentas, self.res_v, self.res_de, self.res_t, self.res_cif = {}, None, 0.0, 0.0, None
+        self.renombra, self.pares, self.nom_n = 0, [], 0
+        self.cuentas, self.res_v, self.res_de, self.res_t = {}, None, 0.0, 0.0
         self.cola_t, self.n_mov = [], 0
         self.n_toma, self.mat_n, self.prota, self.centro_t = 0, -1, None, 0.0
         self.carta_t, self.carta_n, self.cartas_de, self.cartas_ya, self.vuelta_n = 0.0, 0, {}, set(), 0
         self.voz_on, self.voz_hay, self.voz_van, self.voz_pide, self.voz_c = False, False, (0, 0), "", False      # (2822)
         self.voz_cola, self.voz_de, self.voz_n, self.voz_t, self.voz_s, self.voz_pal, self.voz_cu, self.voz_con = [], {}, 0, 0.0, 0.0, 0, {}, []
-        self.voz_ult, self.voz_previa = "", False    # la última toma que se enseñó a la izquierda de las voces; si ya salió dónde hablan
+        self.voz_ult, self.voz_previa = "", False    # la última toma que tuvo en el oído; si ya se sabe dónde hablan
+        self.voz_antes_n, self.voz_antes_i = [], []  # donde más se habla (_voz_antes): sus nombres y sus números en el día
         self.gusto, self.gusto_k, self.gusto_v, self.gusto_t = {}, (0, 0), False, 0.0      # (2824)
         self.recien, self.recien_ya = [], set()      # (2823) las tomas que la IA acaba de contestar cuadro a cuadro
         self.escena, self.escena_t, self.salio, self.urge = "", 0.0, {}, ""
@@ -836,8 +941,8 @@ class _Obra(threading.Thread):
         self.hay = set()                             # las escenas que ya tienen qué enseñar
         self.k += 1
         self.entregar({"escena": "", "tomas": [], "dia": None, "caras": None, "personas": None, "mural": None, "muralv": None, "retrato": None,
-                       "muralc": None, "lupa": None, "mira": None, "miraya": None, "mejor": None, "oido": None, "oidoc": None,
-                       "nombres": None, "resumen": None, "carta": None, "vozya": None, "vozp": None, "vozd": None, "vozc": None, "gusto": None})
+                       "muralc": None, "lupa": None, "mira": None, "miraya": None, "mirag": None, "mejor": None, "oido": None, "oidoc": None,
+                       "nombres": None, "resumen": None, "carta": None, "vozya": None, "vozg": None, "vozc": None, "gusto": None})
 
     @staticmethod
     def _caras_viejas(dias=45):
@@ -1003,10 +1108,7 @@ class _Obra(threading.Thread):
                 self.oido_k = (int(m.group(1)), int(m.group(2)))
         elif s.startswith("Renombrados en su carpeta: "):
             self.renombra = int((re.findall(r"\d+", s) or ["0"])[0])
-        elif s.startswith("Metadatos escritos dentro de "):
-            self.metadatos = int((re.findall(r"\d+", s) or ["0"])[0])
-            if self.pares:
-                self._manda_nombres(t)
+
         elif re.match(r"^(?:MAQUILLAJE|IGLESIA|FIESTA) ", s):
             m = re.match(r"^(\w+)\s+(\d+) fotos \|\s*(\d+) videos \(\s*(\d+) dron\) \|\s*([\d.]+) min de video(?: · (.+))?", s)
             if m:
@@ -1035,6 +1137,8 @@ class _Obra(threading.Thread):
             if not self.retrato_ya:
                 self.retrato_ya = True
                 self._retrato()
+            elif MEMORIA and not self.escena:        # (la página ya soltó estas escenas: sus fotos también)
+                MEMORIA.clear()
             if self.escena:
                 self.escena = ""
                 self.entregar({"escena": ""}, parte=True)
@@ -1047,7 +1151,7 @@ class _Obra(threading.Thread):
             self._carta(t)
             return
         # (cada una por su lado: un fallo en una dejaba sin turno a todas, y la página congelada en la última)
-        for parte in (self._moviola, self._caras, self._mural, self._mira, self._mejor, self._oido, self._voz, self._gusto, self._director, self._resumen):
+        for parte in (self._moviola, self._caras, self._mural, self._mira, self._mejor, self._oido, self._voz, self._gusto, self._director, self._resumen, self._nitidos):
             try:
                 parte(t)
             except Exception as ex:
@@ -1247,7 +1351,8 @@ class _Obra(threading.Thread):
         self.dia_t, self.dia_v, self.dia_hay = t, len(self.tomas), True
         # el ancho de cada tanda, según lo que dura y cuántas tomas trae
         tandas, sin_hora = self._tandas(hay)
-        libre = 1.0 - 0.022 * (len(tandas) - 1)
+        aire = 0.058 if sin_hora and len(tandas) > 1 else 0.022      # (24-dic) la hora en que empieza el día va delante de su primera toma: ahí en medio
+        libre = 1.0 - 0.022 * (len(tandas) - 1) - (aire - 0.022)
         peso = [(0.0 if sin_hora and not k else math.sqrt(max(60.0, tn[-1][1] + tn[-1][0]["dur"] - tn[0][1]))) + 9.0 * len(tn)
                 for k, tn in enumerate(tandas)]
         minimo = min(0.02, 0.8 / len(hay))
@@ -1276,11 +1381,12 @@ class _Obra(threading.Thread):
                 f = w / (w + pasa)
                 filas = [(x, x0 + (px - x0) * f, an * f, fl) if px >= x0 else (x, px, an, fl) for x, px, an, fl in filas]
             de_verdad = [q for q in tn if not self._sin_hora(q[0])]
-            horas.append([round(x0, 4), round(w, 4), "sin hora", "sin hora"] if suelta else
+            horas.append([round(x0, 4), round(w, 4), "", ""] if suelta else
                          [round(x0, 4), round(w, 4), time.strftime("%H:%M", time.localtime(a)),
                           time.strftime("%H:%M", time.localtime(max(s + x["dur"] for x, s in de_verdad)))])
-            x0 += w + 0.022
-        cams = [c or ("otra cámara" if any(x["medida"] and not x["cam"] for x in hay) else "") for c in cams]
+            x0 += w + (aire if suelta else 0.022)
+        # (24-dic) cada cámara, su dibujo (el nombre, para el lector de pantalla)
+        cams = [[c or ("Otra cámara" if any(x["medida"] and not x["cam"] for x in hay) else ""), _aparato(c)] for c in cams]
         # los momentos, ya clasificado: de su primera a su última toma (dos que se pisan se parten a la mitad)
         import linea_dia
         moms = {}
@@ -1363,23 +1469,25 @@ class _Obra(threading.Thread):
         self.carta_n += 1
         x = self._x(c.pop("nombre"))
         s = c.pop("s", 0.0)
-        c.setdefault("hora", self._cuando(x, s) if x else "")
+        c["pista"] = " · ".join(p for p in (self._cuando(x, s) if x else "", c.get("pista", "")) if p)
         c.update(id=self.k * 1000 + self.carta_n, i=x.get("i", -1))
         self.entregar({"carta": c}, parte=True)
 
     def _carta_nota(self, nombre, vs, t):
         """(2618) La tarjeta de lo mejor que la IA vio en una toma: ese cuadro, con su frase y su nota; None sin notas."""
         v = max((v for v in vs if v[2] == 1 and _nota(v) >= 7), key=lambda v: (_nota(v), len(self._momentos(v))), default=None)
-        c = self._carta_cuadro(nombre, v[0], t, _frase(v)) if v is not None else None
+        c = self._carta_cuadro(nombre, v[0], t, _frase(v), [[self.ICONO.get(e, "brillo"), "#E2B04F"] for e in self._momentos(v)
+                                                            if self._creible(e, _frase(v))]) if v is not None else None
         return dict(c, nota=_nota(v)) if c else None
 
-    def _carta_cuadro(self, nombre, s, t, dice, tono=""):
+    def _carta_cuadro(self, nombre, s, t, pista, iconos=()):
+        """El cuadro de ese segundo y, a su lado, lo que pasa en él: `iconos` = [[dibujo, color]]. (`pista`: para el lector de pantalla)"""
         cu = self._cu(nombre, t)
         ruta = min(cu, key=lambda c: abs(c[0] - s))[1] if cu else getattr(self, "foto_va", {}).get(nombre)
         if not ruta:
             return None
         return {"nombre": nombre, "s": s, "url": self._marco(ruta, "%s|c%.1f" % (nombre, s), 168.0, 94.5, 13), "r": 168.0 / 94.5,
-                "dice": dice, "tono": tono}
+                "pista": pista, "iconos": list(iconos)[:3]}
 
     def _carta_mide(self, t):
         pend = [n for n in self.cola_m if n not in self.cartas_ya and n in self.tomas]
@@ -1394,10 +1502,9 @@ class _Obra(threading.Thread):
         url, color = self._pelicula(self.k * 1000 + self.carta_n + 1, x, cu, 0.66, "carta", 34)
         if color:
             x["color"], self.dia_v = color, ""
-        b, d = _num(x["j"].get("b")), x["dur"]
-        todo = b >= d - 0.25
-        return {"nombre": n, "url": url, "r": self.ANCHO / float(self.ALTO), "tono": "" if todo else "#E2B04F",
-                "dice": "sirve entera  ·  %s" % _dura(d) if todo else "sirven %s de %s" % (_dura(b), _dura(d))}
+        b, d = _num(x["j"].get("b")), x["dur"]       # (24-dic) cuánto sirve lo dice su aro
+        return {"nombre": n, "url": url, "r": self.ANCHO / float(self.ALTO), "f": round(min(1.0, b / max(0.1, d)), 3), "bien": b >= 0.25,
+                "pista": "Sirve entera: %s" % _dura(d) if b >= d - 0.25 else "Sirven %s de %s" % (_dura(b), _dura(d))}
 
     def _carta_persona(self, t):
         p, self.prota = self.prota, None
@@ -1412,7 +1519,8 @@ class _Obra(threading.Thread):
         j, ks = self.oye[n], self._especial(self.oye[n])
         de = {k: (no, c) for k, no, c, _u in self.SONIDO}
         v = _abre(j.get(ks[0]))
-        return self._carta_cuadro(n, (v.index(max(v)) + 0.5) * _num(j.get("p"), 4.0), t, "  ·  ".join(de[k][0] for k in ks[:3]), de[ks[0]][1])
+        return self._carta_cuadro(n, (v.index(max(v)) + 0.5) * _num(j.get("p"), 4.0), t, "Se oyen " + ", ".join(de[k][0] for k in ks[:3]),
+                                  [[self.ICONO[k], de[k][1]] for k in ks])
 
     def _carta_mira(self, t):
         while self.mira_cola:
@@ -1421,8 +1529,8 @@ class _Obra(threading.Thread):
                 self.mira_cola = []
                 self._pon_mira(d, t)                 # también para la página: al pulsar «Empezar» ya la tiene
                 sirve = [m for m in d["marcas"] if not m[1]] or d["marcas"]
-                dice = "  ·  ".join(p for p in (d["frase"] or ", ".join(d["palabras"]), d["es"]) if p)
-                return self._carta_cuadro(d["nombre"], sirve[len(sirve) // 2][0] * d["dur"], t, dice) if dice else None
+                c = self._carta_cuadro(d["nombre"], sirve[len(sirve) // 2][0] * d["dur"], t, d["frase"]) if d["frase"] else None
+                return dict(c, **({"f": 1.0, "bien": d["ver"] != "mala"} if d["ver"] else {"iconos": [["ojo", "#E2B04F"]]})) if c else None
         return None
 
     def _carta_juzga(self, t):
@@ -1436,8 +1544,8 @@ class _Obra(threading.Thread):
             v = max((v for v in self.juicio[n] if v[2] == 1 and (self._momentos(v) or "sonrisa" in (v[1] or ""))),
                     key=lambda v: len(self._momentos(v)), default=None)
             if v is not None:
-                dice = [self.MOMENTO[e] for e in self._momentos(v)][:2] or ["sonrisas"]
-                c = self._carta_cuadro(n, v[0], t, "  ·  ".join(dice), "#E2B04F")
+                es = self._momentos(v)[:3] or ["sonrisa"]
+                c = self._carta_cuadro(n, v[0], t, ", ".join(self.MOMENTO[e] for e in es).capitalize(), [[self.ICONO.get(e, "brillo"), "#E2B04F"] for e in es])
                 if c:
                     return c
         return None
@@ -1452,8 +1560,9 @@ class _Obra(threading.Thread):
             c = self._carta_nota(x["nombre"], self._juzgado(x["nombre"]), t)
             if c:
                 return c
-            dice = "  ·  ".join(p for p in (linea_dia.NOMBRE.get(x["mom"], "") if x["mom"] else "", _dura(x["dur"])) if p)
-            c = self._carta_cuadro(x["nombre"], x["dur"] / 2.0, t, dice, self.COLOR_MOM.get(x["mom"][:1], ""))
+            le = x["mom"][:1]
+            c = self._carta_cuadro(x["nombre"], x["dur"] / 2.0, t, " · ".join(p for p in (linea_dia.NOMBRE.get(x["mom"], "") if le else "", _dura(x["dur"])) if p),
+                                   [[ICONO_MOMENTO[le], self.COLOR_MOM[le]]] if le in ICONO_MOMENTO else [])
             if c:
                 return c
         return None
@@ -1490,12 +1599,12 @@ class _Obra(threading.Thread):
         pel, color = self._pelicula(ident, x, cu)
         x["color"] = color or x["color"]
         tra = self._traza(ident, x)
-        j = x["j"]
-        dato = {"id": ident, "nombre": n, "pelicula": pel, "traza": tra, "luz": self._luz(ident, x, cu), "dur": x["dur"], "bueno": _num(j.get("b")),
-                "hora": self._cuando(x), "cam": x["cam"],
-                "ficha": " · ".join(p for p in (j.get("f") or "", "%dp" % j["i"] if j.get("i") else "") if p),
-                "malos": self._juntar(j.get("x") or [], x["dur"]), "i": x.get("i", -1), "color": x["color"],
-                "nit": self._corta(j.get("q")), "pul": self._corta(j.get("p")), "son": self._corta(j.get("s"))}
+        j, malos = x["j"], self._juntar(x["j"].get("x") or [], x["dur"])
+        # (24-dic) su nombre, su cámara y por qué se corta cada trozo, solo para el lector de pantalla
+        dato = {"id": ident, "pelicula": pel, "traza": tra, "luz": self._luz(ident, x, cu), "dur": x["dur"], "bueno": _num(j.get("b")),
+                "hora": self._cuando(x, si_no=""), "i": x.get("i", -1), "malos": malos,
+                "pista": " · ".join(p for p in [n, x["cam"], j.get("f") or "", "%dp" % j["i"] if j.get("i") else ""] + ["%s %s s" % (MOTIVO.get(m[2], "no sirve"), m[3]) for m in malos] if p),
+                "nit": self._corta(j.get("q")), "pul": self._corta(j.get("p")), "lum": self._corta(j.get("l")), "son": self._corta(j.get("s"))}
         self.cola_t = (self.cola_t + [dato])[-4:]
         self.entregar({"tomas": list(self.cola_t)}, parte=True)
         self._llega("moviola", t)
@@ -1541,7 +1650,7 @@ class _Obra(threading.Thread):
 
     def _redonda(self, archivo):
         """El recorte, redondo (la página no pone máscaras: 130 en una sola tanda de la tarjeta). «» si no está."""
-        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtCore import QRectF
         from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPen, QTransform
         f = QImage(os.path.join(_carpeta_caras(), archivo))
         if f.isNull():
@@ -1557,9 +1666,8 @@ class _Obra(threading.Thread):
         p.setPen(QPen(QColor(244, 245, 245, 150), 2.6))
         p.drawEllipse(QRectF(2, 2, n - 4, n - 4))
         p.end()
-        ruta = os.path.join(self.salida, "cara_%s.png" % os.path.splitext(archivo)[0])
-        im.save(ruta, "PNG", 70)
-        return self.v._url_de_ruta(ruta)
+        # (24-dic, VISTO con el equipo ocupado: 130 archivos por leer y la nube salía con cinco caras) de memoria: ni se escriben ni se leen
+        return self._en_memoria("cara_" + os.path.splitext(archivo)[0], im)
 
     def _pon_cara(self, archivo):
         """El recorte en la lista de la nube; su sitio en ella (o -1)."""
@@ -1653,14 +1761,18 @@ class _Obra(threading.Thread):
             x = self._x(self.de_cara.get(self.caras[q][2], ""))
             ella.append([q, x.get("i", -1), self._cuando(x, si_no="") if x else ""])
         marcas = sorted({self._x(n)["i"] for p in gente[:protas] for _a, n in p[1] if self._x(n)})
-        quien = {"boda": "Los novios", "xv": "La festejada"}.get(tipo, "La persona festejada")
-        q = self._pon_cara(mejor)
-        self.prota = {"nombre": "", "url": self.caras[q][0], "r": 1.0, "tono": "", "marcas": marcas, "hora": quien,
-                      "dice": "en %s de %d tomas" % (" y ".join(str(p[0]) for p in gente[:protas]), int(_num(j.get("t"))))} if q >= 0 else None
+        quien = {"boda": "Los novios", "xv": "La festejada", "otro": "Quien más sale"}.get(tipo, "La persona festejada")
+        total = max(1, int(_num(j.get("t"))))
+        # (24-dic) quien celebra lleva su tiara o sus anillos; cuánto sale lo dice su aro (`pista`: solo para el lector de pantalla)
+        corona, dice = CORONA.get(tipo, ""), "%s · en %s de %d tomas" % (quien, " y ".join(str(p[0]) for p in gente[:protas]), total)
+        par = max(range(len(juntos[0])), key=lambda i: min(ve(juntos[0][i][0]), ve(juntos[1][i][0]))) if juntos else 0      # (los dos en la misma toma, donde mejor se ven)
+        qs = [q for q in ([self._pon_cara(d[par][0]) for d in juntos] if juntos else [self._pon_cara(mejor)] + [f[1][0] for f in filas[1:protas]]) if q >= 0]
+        self.prota = {"nombre": "", "url": self.caras[qs[0]][0], "url2": self.caras[qs[1]][0] if len(qs) > 1 else "", "r": 1.9 if len(qs) > 1 else 1.0, "marcas": marcas,
+                      "f": round(gente[0][0] / float(total), 3), "f2": round(gente[1][0] / float(total), 3) if len(qs) > 1 else 0, "corona": corona, "pista": dice} if qs else None
         self._manda_caras()
         self.entregar({"personas": {
             "id": self.k * 1000 + len(filas), "n": j.get("n", 0), "t": j.get("t", 0), "protas": min(protas, len(filas)),
-            "quien": quien, "p": filas, "ella": ella, "juntos": bool(juntos), "marcas": marcas}}, parte=True)
+            "corona": corona, "pista": dice, "p": filas, "ella": ella, "marcas": marcas}}, parte=True)
         self._llega("caras", t)
         self.urge = "caras"
 
@@ -1713,16 +1825,24 @@ class _Obra(threading.Thread):
                 * (0.3 + 0.7 * (1 - tramo(lado, 0.13, 0.42))) * (1 - 0.8 * tramo(tinte, 0.55, 0.85)) * (1.0 if piel else 0.35))
 
     # ---------------------------------------------------------------- «El mural»: cada cuadro que la IA mira, volando a su sitio
-    MURAL = (15.0, 94.0, 1120.0, 392.0)      # dónde cae, en el lienzo (AnalisisMural.qml): x, y, ancho y alto
+    MURAL = (15.0, 86.0, 1120.0, 436.0)      # dónde cae, en el lienzo (AnalisisMural.qml): x, y, ancho y alto
     MURAL_MAX = 3600           # cuadros; con más, uno de cada tantos de cada toma
     CADA_S, CUANTOS = 3.0, 200                    # vision_ia.INSTANTES_CADA_S y _MAX (los mira `python datos_analisis.py`)
     MOMENTO = {"entrada": "la entrada", "votos": "los votos", "anillos": "los anillos", "beso": "un beso", "primer_baile": "el vals",
                "baile": "bailan", "brindis": "el brindis", "pastel": "el pastel", "risas": "risas", "lagrimas": "lágrimas",
                "sonrisa": "sonrisas"}
+    # (24-dic, la persona: «menos texto es mejor») el dibujo de cada momento y de cada sonido, y su nombre en una palabra
+    ICONO = {"entrada": "iglesia", "votos": "frase", "anillos": "anillos", "beso": "corazon", "primer_baile": "nota", "baile": "fiesta",
+             "brindis": "copa", "pastel": "pastel", "risas": "risa", "lagrimas": "lagrima", "sonrisa": "risa", "prepara": "pincel", "mejores": "estrella",
+             "aplausos": "aplausos", "vitores": "fiesta", "llanto": "lagrima", "campanas": "campana", "habla": "microfono", "musica": "nota"}
+    PALABRA = {"entrada": "Entrada", "votos": "Votos", "anillos": "Anillos", "beso": "Beso", "primer_baile": "Vals", "baile": "Baile", "brindis": "Brindis",
+               "pastel": "Pastel", "risas": "Risas", "lagrimas": "Lágrimas", "sonrisa": "Sonrisas", "prepara": "Preparativos", "mejores": "Lo mejor"}
     SOLO = {"votos": ("boda",), "anillos": ("boda", "xv"), "primer_baile": ("boda", "xv")}       # vision_ia.INSTANTE_SOLO
     NO_SIRVE = {"techo": "al techo", "piso": "al piso", "pared": "a una pared", "tapado": "algo tapa", "equipo": "la cámara tapa",
                 "nada": "no se ve nada", "de_cabeza": "ladeada", "al_reves": "al revés", "estorbo": "algo delante",
                 "sin_cabeza": "de espaldas o sin cabeza", "sin_cara": "sin caras", "texto_encima": "un logo o una pantalla"}
+    ICONO_NO = {"techo": "al_techo", "piso": "al_piso", "tapado": "sin_ver", "equipo": "sin_ver", "estorbo": "sin_ver", "nada": "sin_ver", "de_cabeza": "refrescar",
+                "al_reves": "refrescar", "sin_cabeza": "sin_cara", "sin_cara": "sin_cara", "texto_encima": "texto"}
 
     def _tipo(self):
         return str((getattr(self.v, "est", None) or {}).get("tipo_evento") or "xv")
@@ -1968,7 +2088,7 @@ class _Obra(threading.Thread):
                 for s, i in cs.items():
                     m.tira[i], m.fila[i] = a[0] + a[1] * min(1.0, s / dur), a[2]
         d = {"que": que, "ms": 2300 if nacen else 1100 if nuevos else 1700, "reparte": 1.4 if nacen else 0.9, "curva": 0.0,
-             "titulo": "", "sub": "", "rot": [], "delante": 0}
+             "icono": "", "palabra": "", "cifras": [], "pista": "", "rot": [], "delante": 0}
         luz, tarda, delante = {i: 1.0 for i in ids}, {i: q / float(len(ids)) for q, i in enumerate(ids)}, ()
         if que == "pared":
             sitios, d["curva"] = m.pared(ids, caja, todos), 1.0
@@ -1976,17 +2096,19 @@ class _Obra(threading.Thread):
             hay = sorted({e[i][1] for i in ids if e[i][1]})
             grupos = [[i for i in dia if e[i][1] == k] for k in hay]
             x0, y0, w, h = caja
-            sitios, topes = m.columnas(grupos, (x0, y0 + 24.0, w, h - 54.0))
+            sitios, topes = m.columnas(grupos, (x0, y0 + 4.0, w, h - 44.0))
             con = [e[i][1] for i in ids if e[i][1]]
-            d["titulo"], d["sub"] = "La nota de cada cuadro", "de media, %s" % _coma(sum(con) / float(len(con)))
-            d["rot"] = [[round(cx, 1), round(y, 1), str(k), self.por_nota.get(k, len(g)), "oro" if k >= self.MEJOR else "rojo" if k <= 4 else ""]
-                        for k, g, (cx, y) in zip(hay, grupos, topes)]
+            # (24-dic) debajo de cada columna, su nota; las que no sirven en rojo y las mejores en oro. Cuántos hay lo dice su alto
+            media = _coma(sum(con) / float(len(con)))
+            d["cifras"], d["pista"] = [["estrella", media, "E2B04F"]], "La nota de cada cuadro: de media, %s" % media
+            d["rot"] = [[round(cx, 1), k, "oro" if k >= self.MEJOR else "rojo" if k <= 4 else ""] for k, (cx, _y) in zip(hay, topes)]
             tarda = {i: 0.55 * c / max(1, len(grupos) - 1) + 0.45 * q / len(g) for c, g in enumerate(grupos) for q, i in enumerate(g)}
         elif que == "horas":                         # abajo lo que no sirve; arriba, lo mejor
             orden = sorted(dia, key=lambda i: (e[i][0] != 4, e[i][1] or 6, e[i][0], e[i][4]))
-            sitios = m.horas(orden, caja[1] + caja[3] + 10.0, caja[3] - 12.0, 1024.0)
+            sitios = m.horas(orden, caja[1] + caja[3] + 12.0, caja[3] - 6.0, 1008.0)
             buenos = sum(1 for i in ids if e[i][0] != 4)
-            d["titulo"], d["sub"] = "Lo bueno, hora por hora", "sirven %d de %d cuadros: abajo lo que no, arriba lo mejor" % (buenos, len(ids))
+            d["cifras"] = [["check", buenos, "5CD69A"], ["x", len(ids) - buenos, "E5534B"]]
+            d["pista"] = "Hora por hora: sirven %d de %d cuadros. Abajo lo que no, arriba lo mejor" % (buenos, len(ids))
             tarda = {i: 0.7 * m.tira[i] + 0.3 * q / len(orden) for q, i in enumerate(orden)}
         else:
             # (los mismos que cuenta arriba «Nota 9 y 10»: los que sirven)
@@ -1998,13 +2120,13 @@ class _Obra(threading.Thread):
             tarda = {i: 0.8 * q / max(1, len(delante)) for q, i in enumerate(delante)}
             horas = [self._cuando(self._x(e[i][3]), e[i][4], "") for i in delante]
             horas = sorted(h for h in horas if h)
-            d["titulo"] = "Nota 9 y 10" if que == "mejores" else self.MOMENTO[que][:1].upper() + self.MOMENTO[que][1:]
-            d["sub"] = "%d cuadros%s" % (self.mejores if que == "mejores" else self.moms.get(que, len(delante)),
-                                         "  ·  de %s a %s" % (horas[0], horas[-1]) if horas and horas[0] != horas[-1] else "")
+            d["icono"], d["palabra"] = self.ICONO[que], self.PALABRA[que]
+            d["pista"] = "%d cuadros%s" % (self.mejores if que == "mejores" else self.moms.get(que, len(delante)),
+                                           " de %s a %s" % (horas[0], horas[-1]) if horas and horas[0] != horas[-1] else "")
             d["curva"], d["delante"] = 0.35, 1
         for i in ids:                                # los que no entran en este orden, se encogen en su sitio
             if i not in sitios:
-                sitios[i], luz[i], tarda[i] = (104.0 + 1040.0 * m.x[i] if m.en_tira else m.x[i], m.y[i], 0.004), 0.0, 0.0
+                sitios[i], luz[i], tarda[i] = (88.0 + 1008.0 * m.x[i] if m.en_tira else m.x[i], m.y[i], 0.004), 0.0, 0.0
         fuera = {i: 0 for i in van if i not in e}    # (la IA los volvió a mirar y ya no cuentan)
         self.mur_viaje += 1
         d["datos"] = m.viaja(sitios, dict({i: e[i][0] for i in ids}, **fuera), luz, tarda, nacen, delante, que == "horas")
@@ -2036,16 +2158,15 @@ class _Obra(threading.Thread):
                         moms[e] = moms.get(e, 0) + 1
                     self.mejores += _nota(v) >= self.MEJOR
         self.moms = moms
-        mejores = sorted(moms, key=lambda e: -moms[e])[:6]
+        mejores = sorted(moms, key=lambda e: -moms[e])[:3]      # (24-dic) pocos y grandes: lo demás ya se ve en la pared
         k = max(vistos, self.mur_k[0] - sin_ver)
         n = max(k, self.mur_k[1] - sin_ver)
         if _mejora(2823) and self.mur_k[1]:          # la misma cuenta que dice el análisis en ese segundo (VISTO: arriba «1461 de
             k, n = self.mur_k                        # 1564» y en el mural «1.211 de 1.315»)
         self.entregar({"muralc": {
-            "k": k, "n": n, "malos": malos,
-            "motivo": self.NO_SIRVE.get(max(mot, key=mot.get), "") if mot else "",
-            "moms": ([["mejores", "nota 9 y 10", self.mejores]] if self.mejores >= 4 else []) +
-                    [[e, self.MOMENTO[e], moms[e]] for e in self.MOMENTO if e in mejores]}}, parte=True)
+            "k": k, "n": n, "malos": malos, "motivo": "No sirven: %s" % self.NO_SIRVE.get(max(mot, key=mot.get), "") if mot else "No sirven",
+            "moms": ([["mejores", "estrella", self.mejores, "Con nota 9 y 10"]] if self.mejores >= 4 else []) +
+                    [[e, self.ICONO[e], moms[e], self.PALABRA[e]] for e in self.MOMENTO if e in mejores]}}, parte=True)
 
     MEJOR = 9                  # (2618) desde esta nota, un cuadro es de los mejores: se vienen juntos al frente
 
@@ -2079,14 +2200,14 @@ class _Obra(threading.Thread):
                 continue
             x = self._x(n)
             # (con frase, solo el momento que ella también dice: VISTO «hombre cantando en un escenario · el brindis»)
-            dice = [self.MOMENTO[e] for e in moms if not nota or self._creible(e, _frase(v))][:2] or (["sonrisas"] if "sonrisa" in (v[1] or "") else [])
+            es = [e for e in moms if not nota or self._creible(e, _frase(v))][:2] or (["sonrisa"] if "sonrisa" in (v[1] or "") else [])
             self.lupas_ya.add(i)
             self.lupas_n += 1
             self.entregar({"lupa": {
-                "nota": nota, "frase": _frase(v),
-                "id": self.lupas_n, "url": self.v._url_de_ruta(c[1]), "x": round(self.mur.x[i], 1), "y": round(self.mur.y[i], 1),
-                "w": round(self.mur.s[i] * 40.0, 2), "hora": self._cuando(x, s, "") if x else "", "i": x.get("i", -1),
-                "dice": self._porque(v) if v[2] == 0 else "  ·  ".join(dice), "bien": v[2] == 1}}, parte=True)
+                "nota": nota, "frase": _subtitulo(_frase(v)), "id": self.lupas_n, "url": self._ya(c[1], "lupa"), "luz": self.v._url_de_ruta(c[1]), "x": round(self.mur.x[i], 1),
+                "y": round(self.mur.y[i], 1), "w": round(self.mur.s[i] * 40.0, 2), "i": x.get("i", -1), "bien": v[2] == 1,
+                "icono": self._icono_no(v) if v[2] == 0 else self.ICONO[es[0]] if es else "",
+                "pista": " · ".join(q for q in [self._cuando(x, s, "") if x else "", _frase(v)] + ([self._porque(v)] if v[2] == 0 else [self.MOMENTO[e] for e in es]) if q)}}, parte=True)
             return
 
     def _porque(self, v):
@@ -2099,13 +2220,19 @@ class _Obra(threading.Thread):
             return "queda fuera"
         return self.NO_SIRVE.get(v[3], "no sirve")
 
+    def _icono_no(self, v):
+        """Lo mismo, en un dibujo («x» si no se sabe por qué)."""
+        return "x" if self._porque(v) in ("queda fuera", "no sirve") else self.ICONO_NO.get(v[3], "x")
+
     # ---------------------------------------------------------------- «La IA mira»: el detalle, de principio a fin y la cámara lenta
     MIRA_S = 6.6               # cada toma, al menos esto en pantalla
     VIAJE_MS, PARA_MS = 1700, 1900               # (2618) la cabeza de punta a punta, y lo que se para en cada frase
     ESTADO = {"bien": "", "borrosa": "borrosa", "barrida": "barrida", "tapada": "algo tapa", "piso": "al piso", "techo": "al techo",
               "espaldas": "de espaldas", "sin_sujeto": "sin nadie", "oscura": "oscura", "delante": "algo delante",
               "estorbo": "algo delante", "sin_ver": "sin ver"}
-    VERDE = {"buena": "sirve entera", "recortar": "se recorta", "mala": "no sirve"}
+    ICONO_ESTADO = {"borrosa": "enfoque", "barrida": "movida", "tapada": "sin_ver", "piso": "al_piso", "techo": "al_techo", "espaldas": "sin_cara", "sin_sujeto": "sin_cara",
+                    "oscura": "luna", "delante": "sin_ver", "estorbo": "sin_ver", "sin_ver": "sin_ver"}
+    VERDE = {"buena": "Sirve entera", "recortar": "Se recorta", "mala": "No sirve"}
 
     def _linea_ia(self, s, t):
         m = re.match(r"^IA (?:(detalle|fin|lenta) )?(\d+)/(\d+)\s+(.+?): (.*?)(?: \| (\{.*\}))?$", s)
@@ -2168,15 +2295,15 @@ class _Obra(threading.Thread):
             if n is None:
                 return
             x = self.tomas[n]
-            self._pon_mira({"tipo": "vivo", "k": 0, "n": 0, "nombre": n, "dur": x["dur"], "marcas": [], "frase": "", "palabras": [],
-                            "a": 0, "b": 0, "emo": 0, "ver": "", "es": "", "datos": [], "notas": self._barras(n, x["dur"])}, t, False)
+            self._pon_mira({"tipo": "vivo", "nombre": n, "dur": x["dur"], "marcas": [], "frase": "", "a": 0, "b": 0, "emo": 0, "ver": "", "seg": "",
+                            "pista": "Mira medio segundo a medio segundo qué puede ir en cámara lenta", "notas": self._barras(n, x["dur"])}, t, False)
             va = self.mira_va
         self.vivo_n += 1
         self._llega("mira", t)
         ruta = self._recto(ruta, self._x(va["nombre"]).get("girar") or 0)
         v = self._al_pasar(va["nombre"], s)
-        self.entregar({"miraya": {"n": self.vivo_n, "id": va["id"], "url": self.v._url_de_ruta(ruta), "u": round(min(1.0, s / max(0.1, va["dur"])), 4),
-                                  "s": _mmss(s), "nota": _nota(v), "dice": _frase(v), "mal": self._porque(v) if v and v[2] == 0 else ""}}, parte=True)
+        self.entregar({"miraya": {"n": self.vivo_n, "id": va["id"], "url": self._ya(ruta), "u": round(min(1.0, s / max(0.1, va["dur"])), 4),
+                                  "nota": _nota(v), "dice": _subtitulo(_frase(v)), "mal": self._icono_no(v) if v and v[2] == 0 else ""}}, parte=True)
 
     # ---------------------------------------------------------------- «Lo mejor»: los momentos del evento, a lo ancho (mejora 2619)
     # cada momento, cómo se llama y qué tiene que decir la frase de la IA para creerlo: con la etiqueta sola se colaba de todo
@@ -2239,6 +2366,37 @@ class _Obra(threading.Thread):
         """¿Ese cuadro guardado se vería acostado? (la toma hay que girarla y se miró antes de la mejora 2776, que ya los endereza)"""
         return bool(self._x(nombre).get("girar")) and not self._girada(ruta) and not os.path.basename(ruta).startswith("recto_")
 
+    def _pide_grande(self, nombre, s, chico):
+        """(24-dic) El cuadro que se queda llenando la escena, del video y nítido: los que guarda la IA miden 448 puntos y a ese tamaño se veían
+        blandos. Uno a la vez y solo con núcleos de sobra. -> su clave en self.grandes, None si aún se saca otro y «» si no se puede."""
+        import rendimiento
+        clave = "%s|%.1f" % (nombre, s)
+        if clave in self.grandes:
+            return clave
+        if self.grande_va in self.grandes:
+            self.grande_va = ""
+        rutas_de = getattr(self.v, "_rutas_mat", None) or {}
+        par = next((rutas_de[q] for q in self._nombres(nombre) if q in rutas_de), None)
+        if not par or (os.cpu_count() or 4) < 12 or rendimiento.liviano_ya() or not os.path.isfile(par[0]):
+            return ""
+        if self.grande_va:
+            return None
+        self.grande_va = clave
+        threading.Thread(target=self._saca_grandes, args=([(clave, par[0], s, self._x(nombre).get("girar") or self._girada(chico))],), name="datos_grande", daemon=True).start()
+        return clave
+
+    def _nitidos(self, _t):
+        """El cuadro nítido de la escena que se ve: se pide y, cuando está, la página lo pone sobre el blando como quien enfoca."""
+        q = self.nitidos.get(self.escena)
+        if not q:
+            return
+        if q[4] is None:
+            q[4] = self._pide_grande(*q[1:4])
+        if q[4] == "" or q[4] in self.grandes:
+            if self.grandes.get(q[4]):
+                self.entregar({self.escena + "g": {"id": q[0], "url": self._ya(self.grandes[q[4]], "grande")}}, parte=True)
+            self.nitidos[self.escena] = None
+
     def _saca_grandes(self, pide):
         """(En su hilo) Esos cuadros, del video y a lo ancho de la pantalla: los que guarda la IA son chicos (448 puntos)."""
         from concurrent.futures import ThreadPoolExecutor
@@ -2263,10 +2421,11 @@ class _Obra(threading.Thread):
                 self.mej_n += 1
                 paso = self.MEJOR_YA_S if self.ya else self.MEJOR_S
                 self.mej_s = paso * len(va) + 0.9
-                self.entregar({"mejor": {"id": self.k * 1000 + self.mej_n, "paso": int(paso * 1000), "n9": self.mejores,
-                                         "f": [{"url": self.v._url_de_ruta(self.grandes.get(c) or chico), "chico": self.v._url_de_ruta(chico), "mom": nombre,
-                                                "hora": self._cuando(self._x(n), v[0], ""), "frase": _frase(v), "nota": _nota(v), "i": self._x(n).get("i", -1)}
-                                               for (_i, _s, _m, nombre, n, v, chico), c in zip(va, claves)]}}, parte=True)
+                self.entregar({"mejor": {"id": self.k * 1000 + self.mej_n, "paso": int(paso * 1000),
+                                         "f": [{"url": self._ya(self.grandes.get(c) or chico, "mejor"), "chico": self.v._url_de_ruta(chico),
+                                                "mom": self.PALABRA[m], "icono": self.ICONO[m], "nota": _nota(v), "i": self._x(n).get("i", -1),
+                                                "pista": " · ".join(q for q in (self._cuando(self._x(n), v[0], ""), _frase(v)) if q)}
+                                               for (_i, _s, m, _nm, n, v, chico), c in zip(va, claves)]}}, parte=True)
                 if self.mej_n == 1:                  # recién terminada la pasada: es lo que toca
                     self._llega("mejor", t)
                 else:                                # las otras vueltas, cuando le toque en los ratos largos
@@ -2329,11 +2488,10 @@ class _Obra(threading.Thread):
         return [("nota", 0, 0, n, "Pasa: " + ", ".join(self.MOMENTO[e] for e in ms), {}) for _p, n, ms in va]
 
     def _cuentas_de(self, nombre):
-        """(2618) De una toma: cuántos cuadros miró la IA, su nota media y cuántos sacaron 9 o 10."""
+        """(2618) De una toma: cuántos cuadros miró la IA, su nota media y cuántos sacaron 9 o 10 (24-dic: para el lector de pantalla)."""
         con = [_nota(v) for v in self._juzgado(nombre) if _nota(v)]
         altos = sum(1 for q in con if q >= self.MEJOR)
-        return [["cuadros mirados", str(len(con))], ["nota media", _coma(sum(con) / float(len(con)))]] + \
-            ([["de 9 y 10", str(altos)]] if altos else []) if len(con) > 1 else []
+        return "%d cuadros mirados, nota media %s%s" % (len(con), _coma(sum(con) / float(len(con))), ", %d de 9 y 10" % altos if altos else "") if len(con) > 1 else ""
 
     BARRAS = 88                # las notas de una toma, a lo largo de su línea (con más cuadros, la media de cada trozo)
 
@@ -2357,8 +2515,7 @@ class _Obra(threading.Thread):
                 vale.append((v, c[1]))
         if not vale:
             return marcas, None
-        pon = lambda v, ruta: [round(min(1.0, v[0] / dur), 4), self._porque(v) if v[2] == 0 else "", self.v._url_de_ruta(ruta), _mmss(v[0]),
-                               _nota(v), _frase(v)]
+        pon = lambda v, ruta: [round(min(1.0, v[0] / dur), 4), self._icono_no(v) if v[2] == 0 else "", ruta, _mmss(v[0]), _nota(v), _subtitulo(_frase(v))]
         mejor = max(vale, key=lambda q: (_nota(q[0]), len(self._momentos(q[0])) + ("sonrisa" in (q[0][1] or "")), len(q[0][5])))[0]
         lejos = lambda a, b, u: abs(a[0] - b[0]) > u * dur and _frase(a).lower() != _frase(b).lower()
         otros = [q for q in vale if q[0] is not mejor and lejos(q[0], mejor, 0.06)]
@@ -2369,7 +2526,8 @@ class _Obra(threading.Thread):
                 va.append((v, ruta))
         va = [pon(v, r) for v, r in va]
         marcas = [m + [0, ""] for m in marcas if all(abs(m[0] - p[0]) * dur > max(0.9, 0.012 * dur) for p in va)]
-        return sorted(marcas + va, key=lambda m: m[0]), pon(mejor, next(r for v, r in vale if v is mejor))
+        self.mira_chico = next(r for v, r in vale if v is mejor)
+        return sorted(marcas + va, key=lambda m: m[0]), pon(mejor, self.mira_chico)
 
     def _pon_mira(self, d, t, guarda=True):
         self.mira_n += 1
@@ -2377,15 +2535,18 @@ class _Obra(threading.Thread):
         # (con frases que leer, la toma se queda lo que tarda su cabeza en pararse en cada una y enseñar la mejor: d["ms"])
         self.mira_s = max(self.MIRA_S, d.get("ms", 0) / 1000.0 + 2.3)
         x = self._x(d["nombre"])
-        d.update(id=self.mira_n, i=x.get("i", -1), cam=x.get("cam") or "", fin=_mmss(d["dur"]) if d["dur"] else "",
-                 hora=self._cuando(x) if x else "")
+        d.update(id=self.mira_n, i=x.get("i", -1), hora=self._cuando(x, si_no="") if x else "")
         self.mira_va = d
+        self.nitidos["mira"] = [d["id"], d["nombre"], d["mejor"][0] * d["dur"], d["chico"], None] if d.get("mejor") else None      # (el mejor es el que se queda)
         if guarda:                                   # (con sus cuadros: una línea sin nada que enseñar no trae la escena)
-            # (para volver a verla: sin su «17 de 17», que ya no es de ahora, y sin las capturas de la intro, que no son tomas)
+            # (para volver a verla, sin las capturas de la intro, que no son tomas)
             if not str(d["nombre"]).startswith("CAPTURA"):
-                self.vistas = (self.vistas + [dict(d, n=0)])[-40:]
+                self.vistas = (self.vistas + [dict(d)])[-40:]
             self._llega("mira", t)
-        self.entregar({"mira": d}, parte=True)
+        ya = lambda m: m[:2] + [self._ya(m[2])] + m[3:]          # (en `vistas` se queda su archivo: de memoria ya se habría ido al volver a verla)
+        ms = d["marcas"]
+        self.entregar({"mira": dict(d, marcas=[ya(m) for m in ms], mejor=ya(d["mejor"]) if d.get("mejor") else None,
+                                    luz=self.v._url_de_ruta(ms[len(ms) // 2][2]) if ms else "")}, parte=True)
 
     # lo que puede decir el detalle de una toma -> los momentos de sus cuadros que lo confirman
     CONFIRMA = {"vals": ("primer_baile", "baile"), "bail": ("baile", "primer_baile"), "brind": ("brindis",), "pastel": ("pastel",),
@@ -2409,15 +2570,15 @@ class _Obra(threading.Thread):
         x = self._x(nombre)
         cu = self._cu(nombre, t)
         dur = _num(j.get("d")) or _num(x.get("dur"))
-        url = lambda s: self.v._url_de_ruta(min(cu, key=lambda c: abs(c[0] - s))[1])
+        url = lambda s: min(cu, key=lambda c: abs(c[0] - s))[1]
         marcas = []
         if cu and dur > 0:
             if j.get("c"):
-                marcas = [[round(min(1.0, _num(c[0]) / dur), 4), self.ESTADO.get(str(c[1]), str(c[1]).replace("_", " ")), url(_num(c[0])),
+                marcas = [[round(min(1.0, _num(c[0]) / dur), 4), "" if str(c[1]) == "bien" else self.ICONO_ESTADO.get(str(c[1]), "x"), url(_num(c[0])),
                            _mmss(_num(c[0]))] for c in j["c"][:16] if isinstance(c, list) and len(c) >= 2]
             else:
                 m = min(8, len(cu))
-                marcas = [[round(min(1.0, c[0] / dur), 4), "", self.v._url_de_ruta(c[1]), _mmss(c[0])]
+                marcas = [[round(min(1.0, c[0] / dur), 4), "", c[1], _mmss(c[0])]
                           for c in (cu[int((i + 0.5) * len(cu) / m)] for i in range(m))]
         elif _es_foto(nombre):
             u = self._foto(nombre)
@@ -2435,33 +2596,25 @@ class _Obra(threading.Thread):
             if not palabras:                         # nada de lo que dijo se vio: lo que más se repite en sus cuadros
                 fs = [_frase(v) for v in self._juzgado(nombre) if _nota(v)]
                 texto = max(set(fs), key=fs.count) if fs else ""
-        # (al rearmar solo repite un par: «1 de 2» no cuenta nada)
-        d = {"tipo": tipo, "k": k, "n": 0 if self.ya else n, "nombre": nombre, "dur": dur, "marcas": marcas, "palabras": palabras,
-             "frase": "" if palabras or tipo == "lenta" else self._en_su_evento(texto.strip()), "a": 0, "b": 0, "emo": 0, "ver": "", "es": "", "datos": []}
+        # (24-dic, la persona: «menos texto es mejor») a la vista, UNA frase corta (la del cuadro que se mira o, si no trae, esta); lo demás
+        # —su archivo, el plano, la cámara, de dónde a dónde sirve— va en `pista`, solo para el lector de pantalla
+        entera = "" if tipo == "lenta" else palabras[0] if palabras else self._en_su_evento(texto.strip())
+        d = {"tipo": tipo, "nombre": nombre, "dur": dur, "marcas": marcas, "frase": _subtitulo(entera), "a": 0, "b": 0, "emo": 0, "ver": "", "seg": ""}
+        dice = [nombre, ", ".join(palabras) if len(palabras) > 1 else entera if entera != d["frase"] else ""]
         if mejor:
             k = sum(1 for m in marcas if m[4])
-            d.update(notas=self._barras(nombre, dur), mejor=mejor, ms=(self.VIAJE_MS if k else 2600) + self.PARA_MS * k,
-                     datos=self._cuentas_de(nombre))
+            d.update(notas=self._barras(nombre, dur), mejor=mejor, ms=(self.VIAJE_MS if k else 2600) + self.PARA_MS * k, chico=self.mira_chico)
         if tipo == "fin" and j:
             a, b = _num(j.get("a")), _num(j.get("b"))
-            d.update(a=round(a / dur, 4), b=round(min(1.0, b / dur), 4), emo=int(_num(j.get("e"))), ver=str(j.get("v") or ""),
-                     es=self.VERDE.get(str(j.get("v")), ""),
-                     tramo="de %s a %s" % (_mmss(a), _mmss(b)) if j.get("v") == "recortar" and b - a > 0.5 else "",
-                     datos=[[q, str(j.get(c) or "").replace("_", " ").replace("recepcion", "recepción")]
-                            for q, c in (("plano", "p"), ("cámara", "k"), ("parte", "f")) if j.get(c)])
-            # (VISTO: «sirve entera» debajo de sus cinco cuadros en rojo. Son dos miradas: la toma vale y la IA vio a la gente de
-            # espaldas en la mitad de sus cuadros o más —10 de 45 en una boda—: se dicen las dos)
-            con = [v for v in self._juzgado(nombre) if _nota(v)]
-            malos = [self._porque(v) for v in con if v[2] == 0]
-            if d["ver"] == "buena" and malos and len(malos) >= 0.5 * len(con):
-                que = max(set(malos), key=malos.count)
-                d.update(es="sirve", tramo="%d de %d %s%s" % (malos.count(que), len(con), "cuadro" if len(con) == 1 else "cuadros",
-                                                              " quedan fuera" if que == "queda fuera" else ", " + que))
+            d.update(a=round(a / dur, 4), b=round(min(1.0, b / dur), 4), emo=int(_num(j.get("e"))), ver=str(j.get("v") or ""))
+            es = self.VERDE.get(str(j.get("v")), "")
+            dice += [("%s: de %s a %s" % (es, _mmss(a), _mmss(b)) if j.get("v") == "recortar" and b - a > 0.5 else es)] + \
+                    ["%s %s" % (q, str(j.get(c) or "").replace("_", " ").replace("recepcion", "recepción")) for q, c in (("plano", "p"), ("cámara", "k")) if j.get(c)]
         elif tipo == "lenta":
             limpios, sucios = _num(j.get("l")), int(_num(j.get("m")))
-            d.update(ver="buena" if limpios >= 0.5 else "mala", limpios=round(limpios, 1), sucios=sucios, a=0, b=0,
-                     es=("%s s limpios" % _coma(limpios)) if limpios >= 0.5 else "no va en lento",
-                     tramo=("%d cuadros fuera" % sucios) if sucios else "")
+            d.update(ver="buena" if limpios >= 0.5 else "mala", seg="%s s" % _coma(limpios) if limpios >= 0.5 else "")
+            dice.append("Cámara lenta: %s limpios%s" % (d["seg"], ", %d cuadros fuera" % sucios if sucios else "") if d["seg"] else "No va en cámara lenta")
+        d["pista"] = " · ".join(q for q in dice + [self._cuentas_de(nombre)] if q)
         return d
 
     def _foto(self, nombre):
@@ -2483,7 +2636,7 @@ class _Obra(threading.Thread):
         ruta = os.path.join(self.salida, "foto_%d_%d.jpg" % (self.k, self.n_foto))
         f.save(ruta, "JPG", 86)
         self.foto_va = {nombre: ruta}
-        return self.v._url_de_ruta(ruta)
+        return ruta
 
     # ---------------------------------------------------------------- «El oído»: la onda de la toma y lo que se oye en ella
     OIDO_S = 9.0
@@ -2491,7 +2644,7 @@ class _Obra(threading.Thread):
     SONIDO = (("aplausos", "aplausos", "#E2B04F", 0.3), ("vitores", "vítores", "#F0914A", 0.25), ("risas", "risas", "#E46FA8", 0.2),
               ("llanto", "llanto", "#6FA8E4", 0.2), ("campanas", "campanas", "#9B7BF2", 0.3), ("habla", "voces", "#F4F5F5", 0.5),
               ("musica", "música", "#2FBF71", 0.5))
-    ONDA, CARRIL = (1000.0, 118.0), 42.0       # la onda en el lienzo y cada carril de debajo (AnalisisOido.qml)
+    ONDA, CARRIL = (1000.0, 126.0), 40.0       # la onda en el lienzo y cada carril de debajo (AnalisisOido.qml)
     FONDO = ("habla", "musica")                # lo de casi todas las tomas: sale, pero manda lo especial
 
     def _a_oye(self, nombre, j, t):
@@ -2546,6 +2699,7 @@ class _Obra(threading.Thread):
             return
         self.oido_n += 1
         carriles = [(k, no, c, u, _abre(j.get(k))) for k, no, c, u in self.SONIDO if max(_abre(j.get(k)) or [0.0]) >= u][:4]
+        # (24-dic) cada sonido, su dibujo: late con su pista y salta de la onda cuando suena
         paso = _num(j.get("p"), 4.0)
         m = min(8, len(cu))
         fotos = [cu[int((i + 0.5) * len(cu) / m)] for i in range(m)]
@@ -2556,11 +2710,11 @@ class _Obra(threading.Thread):
         vol = [((v - lo) / (hi - lo)) ** 1.3 if hi - lo > 0.02 else 0.0 for v in vol]
         self.entregar({"oido": {
             "onda": alta, "vol": _empaca(vol, 1.0, 160),
-            "id": self.oido_n, "nombre": n, "hora": self._cuando(x) if x else "", "i": x.get("i", -1),
+            "id": self.oido_n, "i": x.get("i", -1), "pista": " · ".join(q for q in (self._cuando(x, si_no="") if x else "", n) if q),
             "dur": dur, "img": self._partitura((x.get("j") or {}).get("s") or j.get("s"), dur, carriles, paso,
                                                [(k, no, c, u, _abre(j.get(k))) for k, no, c, u in self.SONIDO[5:]], alta=alta),
-            "de": [[k, no, c, self._donde(v, u, paso, dur), 1 if k in titulo else 0] for k, no, c, u, v in carriles],
-            "fotos": [[round(c[0] / dur, 4), self.v._url_de_ruta(c[1])] for c in fotos]}}, parte=True)
+            "de": [[k, no[:1].upper() + no[1:], c, self._donde(v, u, paso, dur), 1 if k in titulo else 0, self.ICONO[k]] for k, no, c, u, v in carriles],
+            "luz": self.v._url_de_ruta(fotos[len(fotos) // 2][1]) if fotos else "", "fotos": [[round(c[0] / dur, 4), self._ya(c[1], "oye")] for c in fotos]}}, parte=True)
 
     @staticmethod
     def _donde(v, u, paso, dur):
@@ -2633,16 +2787,16 @@ class _Obra(threading.Thread):
             p.setBrush(Qt.NoBrush)
             p.drawPath(camino)
         p.end()
-        ruta = os.path.join(self.salida, "oido_%d_%d.png" % (self.k, self.oido_n))
-        im.save(ruta, "PNG", 70)
-        return self.v._url_de_ruta(ruta)
+        # (24-dic, VISTO con el equipo ocupado: la escena entraba vacía varios segundos, esperando a que se leyera del disco) de memoria,
+        # como la película de la moviola: su `Image`, sin «asynchronous»
+        return self._en_memoria("oido_%d_%d" % (self.k, self.oido_n), im)
 
     # ---------------------------------------------------------------- «Lo que dicen»: Whisper escribe las voces (mejora 2822)
-    # cómo se llama lo que se dijo (escenas_ia.PATRONES, pasajes_de) y su color
-    DICHO = {"VOTOS": ("los votos", "votos", "#E46FA8"), "DECLARACION": ("la declaración", "declaraciones", "#E46FA8"), "AMOR": ("de amor", "de amor", "#E46FA8"),
-             "BRINDIS": ("el brindis", "brindis", "#E2B04F"), "XV": ("de los XV", "de los XV", "#E46FA8"),
-             "PASTOR": ("palabras de fe", "de fe", "#9B7BF2"), "DISCURSO": ("unas palabras", "discursos", "#6FA8E4")}
-    VOZ_LETRAS = 165           # lo que cabe de cada pasaje, por oraciones enteras
+    # qué se dijo (escenas_ia.PATRONES, pasajes_de), en un dibujo con su color y, para el lector de pantalla, su nombre
+    DICHO = {"VOTOS": ("corazon", "#E46FA8", "De amor"), "DECLARACION": ("corazon", "#E46FA8", "De amor"), "AMOR": ("corazon", "#E46FA8", "De amor"),
+             "BRINDIS": ("copa", "#E2B04F", "El brindis"), "XV": ("tiara", "#E46FA8", "De los XV"),
+             "PASTOR": ("iglesia", "#9B7BF2", "De fe"), "DISCURSO": ("frase", "#6FA8E4", "Unas palabras")}
+    VOZ_PASO_S = 3.6           # una toma sin frase que enseñar, al menos esto
 
     def _a_voz(self, nombre, j, t):
         nombre = self.alias.get(nombre, nombre)
@@ -2653,11 +2807,13 @@ class _Obra(threading.Thread):
             self._cuenta_voz(nombre, ps)
 
     def _cuenta_voz(self, nombre, ps):
-        for tipo in {p[0] for p in ps}:              # en cuántas tomas se oye cada cosa
-            self.voz_cu[tipo] = self.voz_cu.get(tipo, 0) + 1
+        for q in {self.DICHO.get(p[0], self.DICHO["DISCURSO"]) for p in ps}:      # en cuántas tomas se oye cada cosa
+            self.voz_cu[q] = self.voz_cu.get(q, 0) + 1
         self.voz_pal += sum(p[3] for p in ps)
         self.voz_con.append(self._x(nombre).get("i", -1))
-        self.voz_cola = (self.voz_cola + [nombre])[-3:]      # (si se juntan, las últimas: lo que acaba de oír)
+        c = _cita(ps)                                # (24-dic) UNA frase; sin ninguna que se entienda sola, solo se cuenta
+        if c:
+            self.voz_cola = (self.voz_cola + [(nombre, c)])[-3:]      # (si se juntan, las últimas: lo que acaba de oír)
         self.voz_c = True
 
     def _texto_voz(self, s, t):
@@ -2719,83 +2875,70 @@ class _Obra(threading.Thread):
             return "", self._que_pasa(nombre)
         c = max(cu, key=vale)
         v = self._juicio_de(vs, c[0])
-        return self.v._url_de_ruta(c[1]), v and _nota(v) and _frase(v) or self._que_pasa(nombre)
+        return c[1], v and _nota(v) and _frase(v) or self._que_pasa(nombre)
 
     def _donde_foto(self, nombre, s, t):
-        """El cuadro de una toma más cerca de ese segundo, para la página («» si no hay)."""
+        """El archivo del cuadro de una toma más cerca de ese segundo («» si no hay)."""
         cu = self._cu(nombre, t)
-        return self.v._url_de_ruta(min(cu, key=lambda c: abs(c[0] - s))[1]) if cu else ""
+        return min(cu, key=lambda c: abs(c[0] - s))[1] if cu else ""
 
     def _voz(self, t):
+        """(24-dic, la persona: «menos texto es mejor») UNA toma a la vez, en grande y con su onda: la que lleva la última frase que escribió
+        Whisper; si no hay ninguna esperando, la que tiene en el oído y, mientras arranca (más de un minuto), por donde más se habla."""
         if not _mejora(2822) or not (self.voz_on or self.escena == "voz"):
             return
-        if self.voz_pide:
-            n, self.voz_pide = self.voz_pide, ""
-            x, j = self._x(n), self.oye.get(self.alias.get(n, n)) or {}
-            dur, paso = _num(x.get("dur")) or _num(j.get("d")), _num(j.get("p"), 4.0)
-            habla = _abre(j.get("habla"))
-            vol = (x.get("j") or {}).get("s") or j.get("s")
-            foto, que = self._hablando(n, habla, paso, t) if x else ("", self._que_pasa(n))
-            self.voz_n += 1
-            self.oido_n += 1                         # (la onda la dibuja _partitura, con el nombre de esa cuenta)
-            self.entregar({"vozya": {
-                "id": self.voz_n, "nombre": self._corto(n)[0], "que": que, "hora": self._cuando(x) if x else "", "i": x.get("i", -1),
-                "dur": _dura(dur) if dur else "",
-                "habla": int(round(min(dur, sum(paso for v in habla if v >= 0.5)))) if habla else -1,
-                "foto": foto,
-                "img": self._partitura(vol, dur, [], paso, [(k, no, c, u, _abre(j.get(k))) for k, no, c, u in self.SONIDO[5:]], "#E2B04F") if vol and dur else ""}}, parte=True)
-            self.voz_hay = True
-        if self.voz_on and not self.voz_previa:      # hasta su primera frase (más de un minuto): dónde se oye hablar, que el oído ya sabe
-            self.voz_previa = True
-            self._voz_antes(t)
+        if self.voz_on and not self.voz_previa:
+            self.voz_previa = self.voz_c = True
+            self._voz_antes()
         if self.voz_c:
             self.voz_c = False
-            self.entregar({"vozc": {"k": self.voz_van[0], "n": self.voz_van[1], "pal": self.voz_pal, "marcas": [i for i in self.voz_con if i >= 0],
-                                    "de": [[self.DICHO[q][1], self.DICHO[q][2], self.voz_cu[q]] for q in self.DICHO if self.voz_cu.get(q)]}}, parte=True)
-        if self.voz_cola and t - self.voz_t >= (self.voz_s if len(self.voz_cola) < 2 else min(self.voz_s, 3.4)):
-            n = self.voz_cola.pop(0)
-            p = max(self.voz_de[n], key=lambda p: p[3] or p[2] - p[1])      # de varios pasajes, el más largo
-            pal, letras, a = [], 0, p[4][0][0]
-            for q0, q1, texto in p[4]:
-                ws = texto.split()
-                if pal and letras + len(texto) > self.VOZ_LETRAS:
-                    break
-                for i, w in enumerate(ws):           # cada palabra, a su segundo dentro de la oración
-                    pal.append([w, q0 + (q1 - q0) * i / max(1, len(ws))])
-                    letras += len(w) + 1
-                    if letras > self.VOZ_LETRAS:
-                        pal[-1][0] += "…"
-                        break
-            if pal:                                  # (Whisper empieza a media frase: «estamos aquí ante el altar…»)
-                pal[0][0] = pal[0][0][:1].upper() + pal[0][0][1:]
-            fin = max(0.1, pal[-1][1] - a) if pal else 1.0
-            x, nom = self._x(n), self.DICHO.get(p[0], self.DICHO["DISCURSO"])
-            self.voz_n += 1
-            self.voz_t, self.voz_s = t, max(3.6, min(8.0, 1.6 + letras / 30.0))
-            self.entregar({"vozd": {
-                "id": self.voz_n, "nombre": n, "hora": self._cuando(x) if x else "", "i": x.get("i", -1), "tipo": nom[0], "color": nom[2],
-                "seg": int(round(p[2] - p[1])), "ms": int(min(3200, 900 + 13 * letras)), "foto": self._donde_foto(n, (p[1] + p[2]) / 2.0, t) if x else "",
-                "pal": [[w, round((s - a) / fin, 3)] for w, s in pal]}}, parte=True)
-            self.voz_hay = True
+            self.entregar({"vozc": {"k": self.voz_van[0], "n": self.voz_van[1], "marcas": [i for i in self.voz_con if i >= 0] or self.voz_antes_i,
+                                    "pista": "%d de %d tomas escuchadas · %d palabras" % (self.voz_van + (self.voz_pal,)),
+                                    "de": [list(q) + [self.voz_cu[q]] for q in dict.fromkeys(self.DICHO.values()) if self.voz_cu.get(q)][:4]}}, parte=True)
+        if t - self.voz_t < self.voz_s:
+            return
+        if self.voz_cola:
+            self._pon_voz(*self.voz_cola.pop(0), t=t)
+        elif self.voz_pide:
+            n, self.voz_pide = self.voz_pide, ""
+            self._pon_voz(n, None, t)
+        elif self.voz_antes_n and self.voz_on:
+            self.voz_antes_n.append(self.voz_antes_n.pop(0))
+            self._pon_voz(self.voz_antes_n[-1], None, t)
 
-    def _voz_antes(self, t):
-        """Lo que Whisper va a escribir: cuánto se habla en el evento, en cuántas tomas y en cuáles más, de cuatro en cuatro (lo que
-        contestó el oído, ventana a ventana)."""
+    def _pon_voz(self, nombre, cita, t):
+        x, j = self._x(nombre), self.oye.get(self.alias.get(nombre, nombre)) or {}
+        dur, paso, habla = _num(x.get("dur")) or _num(j.get("d")), _num(j.get("p"), 4.0), _abre(j.get("habla"))
+        vol, seg = (x.get("j") or {}).get("s") or j.get("s"), min(dur, sum(paso for v in habla if v >= 0.5))
+        foto, que = self._hablando(nombre, habla, paso, t) if x else ("", self._que_pasa(nombre))
+        self.voz_n += 1
+        self.oido_n += 1                             # (la onda la dibuja _partitura, con el nombre de esa cuenta)
+        self.voz_t, self.voz_s, self.voz_hay = t, self.VOZ_PASO_S, True
+        d = {"id": self.voz_n, "i": x.get("i", -1), "foto": self._ya(foto), "luz": self.v._url_de_ruta(foto) if foto else "", "f": round(seg / dur, 3) if dur else 0, "pal": [], "a": 0, "b": 1, "ms": 1500, "icono": "", "color": "#E2B04F",
+             "img": self._partitura(vol, dur, [], paso, [(k, no, c, u, _abre(j.get(k))) for k, no, c, u in self.SONIDO[5:]], "#E2B04F", 78) if vol and dur else "",
+             "pista": " · ".join(q for q in (self._cuando(x, si_no="") if x else "", self._corto(nombre)[0], que, "hablan %s de %s" % (_dura(seg), _dura(dur)) if seg and dur else "") if q)}
+        if cita:
+            tipo, ws, a, b = cita
+            letras = sum(len(w) + 1 for w in ws)
+            self.voz_s = max(4.4, min(7.0, 2.6 + letras / 13.0))      # (lo que tarda en leerse, con un respiro)
+            d.update(pal=ws, a=round(min(1.0, a / max(0.1, dur)), 4), b=round(min(1.0, b / max(0.1, dur)), 4), ms=int(min(3000, 700 + 42 * letras)))
+            d["icono"], d["color"], _nom = self.DICHO.get(tipo, self.DICHO["DISCURSO"])
+            cu = self._cu(nombre, t) if x else []
+            c = min(cu, key=lambda c: abs(c[0] - (a + b) / 2.0)) if cu else None
+            if c:
+                d["foto"], d["luz"], self.nitidos["voz"] = self._ya(c[1]), self.v._url_de_ruta(c[1]), [d["id"], nombre, c[0], c[1], None]
+        self.entregar({"vozya": d}, parte=True)
+
+    def _voz_antes(self):
+        """Las tomas donde más se habla, de más a menos: lo que contestó el oído, ventana a ventana."""
         hablan = []
         for n, j in self.oye.items():
             x, v, paso = self._x(n), _abre(j.get("habla")), _num(j.get("p"), 4.0)
-            dur = _num(x.get("dur")) or _num(j.get("d"))
-            seg = min(dur, sum(paso for q in v if q >= 0.5))
+            seg = min(_num(x.get("dur")) or _num(j.get("d")), sum(paso for q in v if q >= 0.5))
             if x and seg >= 2.0:
-                hablan.append((seg, n, x, dur, v, paso))
-        if len(hablan) < 3:
-            return
-        hablan.sort(key=lambda q: (-q[0], q[1]))
-        filas = []
-        for seg, n, x, dur, v, paso in hablan[:max(4, min(24, len(hablan) // 4 * 4))]:
-            foto, que = self._hablando(n, v, paso, t)
-            filas.append([x["i"], foto, self._cuando(x), que or self._corto(x["nombre"])[0], _dura(seg), _dura(dur), round(seg / max(0.1, dur), 3)])
-        self.entregar({"vozp": {"seg": int(sum(q[0] for q in hablan)), "n": len(hablan), "marcas": sorted(q[2]["i"] for q in hablan), "f": filas}}, parte=True)
+                hablan.append((-seg, n, x["i"]))
+        if len(hablan) >= 3:
+            self.voz_antes_n, self.voz_antes_i = [q[1] for q in sorted(hablan)[:14]], sorted(q[2] for q in hablan)
 
     # ---------------------------------------------------------------- «Las más bonitas»: las notas de la IA de las tomas (mejora 2824)
     GUSTO = 3                  # en cada fila (AnalisisGusto.qml)
@@ -2815,7 +2958,7 @@ class _Obra(threading.Thread):
 
     def _gusto(self, t):
         """La toma recién medida y, al lado, las tres con mejor nota, las tres con más emoción en las caras y el puesto de cada una."""
-        if not self.gusto_v or t - self.gusto_t < 1.3 or not _mejora(2824):
+        if not self.gusto_v or t - self.gusto_t < 2.4 or not _mejora(2824):      # (24-dic: con menos, la foto no llegaba a pararse nunca)
             return
         self.gusto_v, self.gusto_t = False, t
         filas, con_cara = [], {self.alias.get(n, n) for n in self.de_cara.values()}      # (la emoción, solo donde se reconoció una cara)
@@ -2825,8 +2968,7 @@ class _Obra(threading.Thread):
                 x = self._x(n)
                 u = self._donde_foto(n, self.gusto[n][seg], t) if x else ""
                 if u:
-                    v = self.gusto[n][cual]
-                    va.append([x.get("i", -1), u, _coma(v) if cual == 0 else "%d %%" % round(100 * v), self._cuando(x, si_no="")])
+                    va.append([x.get("i", -1), self._ya(u, "gusto")])
                 if len(va) == self.GUSTO:
                     break
             filas.append(va)
@@ -2834,15 +2976,15 @@ class _Obra(threading.Thread):
             return
         n, nota, s, con, e = self.gusto_a            # la que acaba de medir, con su emoción a lo largo
         x = self._x(n)
-        nom, que = self._corto(n)
-        for k, q in enumerate(filas[0]):             # (la nota de belleza va de 3 a 5 y pico: un «5,2» parecía mala nota; el puesto se entiende)
-            q[2] = "%d.ª" % (k + 1)
-        # todas, en el orden en que las midió: cada una, un punto de la menos a la más bonita
+        foto = self._donde_foto(n, s, t) if x else ""
+        # todas, en el orden en que las midió: cada una, un punto de la menos a la más bonita (24-dic: su sitio entre los puntos es su puesto,
+        # y la altura de las barras, su emoción)
         todas = [[self._x(q).get("i", -1), round(g[0], 3)] for q, g in self.gusto.items() if g[0] > 0][:600]
         self.entregar({"gusto": {"k": self.gusto_k[0], "n": self.gusto_k[1], "f": filas, "v": todas, "a": {
-            "id": self.gusto_k[0], "i": x.get("i", -1), "nombre": nom, "hora": self._cuando(x) if x else "", "foto": self._donde_foto(n, s, t) if x else "",
-            "puesto": 1 + sum(1 for g in self.gusto.values() if g[0] > nota), "de": len(todas), "emo": round(con, 3), "e": [round(max(e[i * len(e) // 60:max(i * len(e) // 60 + 1, (i + 1) * len(e) // 60)]), 2)
-                                                             for i in range(60)] if len(e) > 60 else [round(q, 2) for q in e]}}}, parte=True)
+            "id": self.gusto_k[0], "i": x.get("i", -1), "foto": self._ya(foto), "luz": self.v._url_de_ruta(foto) if foto else "", "emo": round(con, 3),
+            "pista": " · ".join(q for q in (self._cuando(x, si_no="") if x else "", self._corto(n)[0], "la %d.ª más bonita de %d" % (1 + sum(1 for g in self.gusto.values() if g[0] > nota), len(todas)),
+                                            "emoción en el %d %% de la toma" % round(100 * con) if con >= 0.005 else "") if q),
+            "e": [round(max(e[i * len(e) // 60:max(i * len(e) // 60 + 1, (i + 1) * len(e) // 60)]), 2) for i in range(60)] if len(e) > 60 else [round(q, 2) for q in e]}}}, parte=True)
         self._llega("gusto", t)
 
     # ---------------------------------------------------------------- «Los nombres»: cada archivo con el nombre que se ganó
@@ -2863,14 +3005,19 @@ class _Obra(threading.Thread):
             x = self._x(nuevo)
             cu = self._cu(nuevo, t)
             ruta = min(cu, key=lambda c: abs(c[0] - x.get("dur", 0) / 2))[1] if cu else ""
-            filas.append([self._marco(ruta, nuevo) if ruta else "", antes, self._partes(nuevo, mom), x.get("i", -1)])
+            # (24-dic, la persona: «menos texto es mejor») de su nombre nuevo se ve lo que dice: su momento, si es de las principales y si no sirve
+            if ruta:
+                filas.append([self._ya(ruta, "nombre"), (mom or "")[:1], 1 if " A-ROLL" in nuevo else 0, 1 if "TOMA MALA" in nuevo else 0, x.get("i", -1),
+                              "%s → %s" % (antes, os.path.splitext(nuevo)[0]), 1 if " VERTICAL " in nuevo else 0, self.v._url_de_ruta(ruta)])
+        if len(filas) < 3:
+            return
         self.nom_n += 1
-        self.entregar({"nombres": {"id": self.nom_n, "n": self.renombra, "meta": self.metadatos, "f": filas}}, parte=True)
+        self.entregar({"nombres": {"id": self.nom_n, "n": self.renombra, "f": filas}}, parte=True)
         self._llega("nombres", t)
 
     def _marco(self, ruta, nombre, w=92.0, h=52.0, radio=6):
         """El cuadro chico con las esquinas redondas (una vez por archivo)."""
-        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtCore import QRectF
         from PySide6.QtGui import QImage, QPainter, QPainterPath
         sale = os.path.join(self.salida, "marco_%d_%d_%d.png" % (self.k, w, abs(hash(nombre)) % 10 ** 9))
         if not os.path.isfile(sale):
@@ -2892,28 +3039,6 @@ class _Obra(threading.Thread):
         return self.v._url_de_ruta(sale)
 
     COLOR_MOM = {"M": "#9B7BF2", "I": "#2FBF71", "F": "#E46FA8"}
-
-    def _partes(self, nombre, mom):
-        """El nombre nuevo en trozos con su color: qué es, su papel, su momento, qué se ve y qué trozo sirve."""
-        base = os.path.splitext(nombre)[0]
-        m = re.match(r"^((?:VIDEO|FOTO|DRON|CAPTURA)[A-Z ]*? \d+)(?: ([AB]-ROLL)(?: \(TOMA [^)]*\))?)?(?: \(([^)]*)\))?(?: - (.*))?$", base)
-        if not m:
-            return [[base, "#F4F5F5"]]
-        out = [[m.group(1), "#F4F5F5"]]
-        if m.group(2):
-            out.append([m.group(2), "#E2B04F"])
-        if m.group(3):
-            out.append([m.group(3), self.COLOR_MOM.get((mom or "")[:1], "#C9D2D5")])
-        for tr in (m.group(4) or "").split(" - ")[:2]:
-            quedan = 80 - sum(len(o[0]) + 2 for o in out)
-            if tr and not tr.startswith("RECORTAR") and quedan > 12:
-                if len(tr) > quedan:
-                    tr = tr[:quedan].rsplit(" ", 1)[0] + "…"
-                out.append([re.sub(r" \(\+\d+\)$", "", tr), "#E0523F" if tr.startswith("TOMA MALA") else "#A4AEB2" if tr.startswith("USAR") else "#C9D2D5"])
-        return out
-
-    UNA = {"tomas": "toma", "fotos": "foto", "minutos grabados": "minuto grabado", "personas distintas": "persona",
-           "cuadros revisados": "cuadro revisado", "momentos clave": "momento clave", "tomas malas": "toma mala"}
     CON = {"risas": "risas", "aplausos": "aplausos", "vitores": "vítores"}
 
     # ---------------------------------------------------------------- «El día» a página entera: el resumen con todo lo que encontró
@@ -2934,26 +3059,30 @@ class _Obra(threading.Thread):
         # (22-dic) de lo que el oído distingue, lo que en más tomas se oye (las risas ya casi nunca: antes sobraban)
         oidas = {k: sum(1 for j in self.oye.values() if k in j["oyen"]) for k in self.CON}
         oye = max(oidas, key=oidas.get)
-        cif = [[len(vids), "tomas"], [fotos, "fotos"], [int(round(grab / 60.0)), "minutos grabados"],
-               [self.personas_n, "personas distintas"], [self.mur_k[0] if self.mur_k[1] and _mejora(2823) else sum(1 for vs in self.juicio.values() for v in vs if v[2] != -1), "cuadros revisados"],
-               [sum(self.moms.values()), "momentos clave"],
-               [oidas[oye], ("toma con " if oidas[oye] == 1 else "tomas con ") + self.CON[oye]],
-               # las que el análisis llamó así en su nombre («… - TOMA MALA, NO USAR (…)»); cuántas deja fuera el montaje
-               # es otra cuenta, la del armado («N videos fuera del montaje»)
-               [sum(1 for x in vids if "TOMA MALA" in x["nombre"]), "tomas malas"]]
-        cif = self.res_cif = [[n, self.UNA.get(q, q) if n == 1 else q, k] for k, (n, q) in enumerate(cif) if n > 0][:7]
+        cuadros = self.mur_k[0] if self.mur_k[1] and _mejora(2823) else sum(1 for vs in self.juicio.values() for v in vs if v[2] != -1)
+        # las que el análisis llamó así en su nombre («… - TOMA MALA, NO USAR (…)»); cuántas deja fuera el montaje es otra cuenta, la del
+        # armado («N videos fuera del montaje»)
+        malas = sum(1 for x in vids if "TOMA MALA" in x["nombre"])
+        # (24-dic, la persona: «menos texto es mejor») cinco como mucho: [cuántos, su dibujo, su sitio en la página, lo que son (para el lector de pantalla)]
+        cif = [[len(vids), "video", "Videos: %d min grabados%s" % (int(round(grab / 60.0)), ", %d no sirven" % malas if malas else "")], [fotos, "foto", "Fotos"],
+               [self.personas_n, "personas", "Personas distintas"], [cuadros, "ojo", "Cuadros que miró la IA"],
+               [sum(self.moms.values()), "estrella", "Momentos clave"], [oidas[oye], self.ICONO[oye], "Videos con " + self.CON[oye]]]
+        cif = [[n, ic, k, q] for k, (n, ic, q) in enumerate(cif) if n > 0]
+        cif = [c for c in cif if len(cif) <= 5 or c[2] != 3]
         moms = {}
         for x in vids:
             if x["mom"] and len(moms.setdefault(x["mom"][:1], [])) < 60:
                 moms[x["mom"][:1]].append(x["nombre"])
         ven = {}
         for m, ns in moms.items():
-            # (hasta tres filas de cuatro: la página, llena; cada uno con su puesto: donde caben tres, los tres mejores y no los primeros)
-            ven[m] = [[self._marco(r, "%s|%.1f" % r_n, 168.0, 94.5), k] for r, r_n, k in self._mejores(ns, t, 12)]
+            # (24-dic) las acostadas primero: una de pie, entre las demás, deja dos franjas oscuras a los lados
+            echadas = [n for n in ns if (self.tomas[n].get("j") or {}).get("v") != 1]
+            ns = echadas if len(echadas) >= 6 else ns
+            # (hasta tres filas de seis: la página, llena; cada uno con su puesto: donde caben tres, los tres mejores y no los primeros)
+            ven[m] = [[self._ya(r, "mini", 336), k] for r, _q, k in self._mejores(ns, t, 18)]
         # (23-dic, mejora 2823) sin clasificar todavía, debajo del día no había nada (VISTO en una boda: media página vacía): sus
         # cuadros, uno por toma y a su hora
-        suelta = [[self._marco(r, "%s|%.1f" % q, 168.0, 94.5), self._cuando(self._x(q[0]), q[1], "")]
-                  for r, q, _k in self._mejores([x["nombre"] for x in vids], t, 18)] if not moms and _mejora(2823) else []
+        suelta = [self._ya(r, "mini", 400) for r, _q, _k in self._mejores([x["nombre"] for x in vids], t, 15)] if not moms and _mejora(2823) else []
         self.entregar({"resumen": {"id": int(t), "cifras": cif, "fotos": ven, "suelta": suelta}}, parte=True)
 
     CASI = 0.098               # (0 a 1, por color y casilla de 8x8) por debajo, dos cuadros se ven iguales. MEDIDO: 14 de 9.180 pares de tomas de una boda
@@ -3025,7 +3154,8 @@ class _Obra(threading.Thread):
 
     @staticmethod
     def _juntar(malos, dur):
-        """Los tramos que se cortan en la película: los cortos pegados a otro se le suman y, como mucho, 4."""
+        """Los tramos que se cortan en la película ([desde, hasta, la letra de su motivo, segundos]): los cortos pegados a otro se le suman y,
+        como mucho, 4."""
         out = []                                     # [desde, hasta, motivo del más largo, segundos malos de verdad, el más largo]
         for a, b, m in malos:
             if out and a - out[-1][1] < max(0.6, dur * 0.012):
@@ -3037,12 +3167,11 @@ class _Obra(threading.Thread):
                 out.append([a, b, m, b - a, b - a])
         out = sorted(sorted(out, key=lambda x: x[0] - x[1])[:4])
         seg = max(0.1, dur)
-        return [[round(a / seg, 4), round(min(1.0, b / seg), 4), MOTIVO.get(m, "no sirve"), _coma(s)] for a, b, m, s, _l in out
-                if (b - a) / seg >= 0.008]
+        return [[round(a / seg, 4), round(min(1.0, b / seg), 4), m, _coma(s)] for a, b, m, s, _l in out if (b - a) / seg >= 0.008]
 
     # ---- las dos imágenes de la moviola se dibujan aquí (QImage en este hilo): la página solo mueve una textura
     K = 1.75                   # puntos de imagen por punto del lienzo
-    ANCHO, ALTO = 1000, 236    # la tira en el lienzo (AnalisisMoviola.qml: tira, alto)
+    ANCHO, ALTO = 1100, 284    # la tira en el lienzo (AnalisisMoviola.qml: tira, alto)
     BORDE = 18                 # alto de cada fila de agujeros
 
     def _pelicula(self, ident, x, cu, k=None, como="pelicula", radio=0):
@@ -3107,10 +3236,38 @@ class _Obra(threading.Thread):
 
     @staticmethod
     def _en_memoria(nombre, im):
+        MEMORIA.pop(nombre, None)                    # (la más nueva, al final)
         MEMORIA[nombre] = im
-        for viejo in list(MEMORIA)[:-8]:
-            MEMORIA.pop(viejo, None)
+        clase = nombre.split("_")[0]
+        pesa, tope = 0, GUARDA.get(clase, 16) * 2 ** 20
+        for n in [n for n in reversed(list(MEMORIA)) if n.split("_")[0] == clase]:
+            pesa += MEMORIA[n].sizeInBytes()
+            if pesa > tope and n != nombre:
+                MEMORIA.pop(n, None)
         return "image://analisis/" + nombre
+
+    def _ya(self, ruta, clase="foto", ancho=0):
+        """Un cuadro para la página, YA leído (ancho: a ese tamaño, si es más grande). (24-dic, VISTO con el equipo ocupado: el hilo con el que Qt
+        lee los archivos va el último de la fila, y la escena entraba vacía varios segundos o con la frase de un cuadro sobre la foto de otro.) De
+        memoria sale en el mismo instante en que se pide. Solo para AnalisisFoto y AnalisisMini: lo que se carga con «asynchronous» (ArmadoMini, la
+        luz de fondo de la página), por su archivo."""
+        import zlib
+        from PySide6.QtCore import QSize, Qt
+        from PySide6.QtGui import QImage, QImageReader
+        if not ruta:
+            return ""
+        nombre = "%s_%08x" % (clase, zlib.crc32(ruta.encode("utf-8", "replace")))
+        im = MEMORIA.get(nombre)
+        if im is None:
+            r = QImageReader(ruta)
+            r.setAutoTransform(True)
+            if ancho and r.size().width() > ancho:
+                r.setScaledSize(r.size().scaled(QSize(ancho, 4096), Qt.KeepAspectRatio))
+            im = r.read()
+            if im.isNull():
+                return self.v._url_de_ruta(ruta)
+            im = im if im.format() == QImage.Format_RGB32 else im.convertToFormat(QImage.Format_RGB32)
+        return self._en_memoria(nombre, im)
 
     def _luz(self, ident, x, cu):
         """La luz de fondo de la página, del cuadro del medio (chica y en un archivo: la página la pide desde otro hilo)."""
@@ -3133,7 +3290,7 @@ class _Obra(threading.Thread):
         r, g, b = colorsys.hls_to_rgb(h, 0.42 + 0.34 * min(1.0, l * 1.5), min(0.85, s * 1.9))
         return "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255))
 
-    PISTAS = ((0, 52), (64, 46), (122, 22), (156, 52))     # y y alto de cada pista: nitidez, pulso, luz y sonido
+    PISTAS = ((0, 44), (58, 38), (110, 16), (140, 46))     # y y alto de cada pista: nitidez, pulso, luz y sonido (AnalisisMoviola.qml: pistas)
 
     def _traza(self, ident, x):
         from PySide6.QtCore import QPointF, QRectF, Qt

@@ -107,6 +107,34 @@ def _con_equipo(texto):
     return "=== REPORTE ===\n%s\n=== REGISTRO ===\n%s%s" % (cabeza, texto, pie)
 
 
+# (25-dic) con el estilo «Isla» de la ventana: blanco donde iba el oro, lo que salió bien en blanco, y el color solo si algo va mal
+A_ISLA = {ROJO: "#FF7A7F", AMBAR: "#F2B84B", TENUE: "#8E8E95", ORO: "#FFFFFF", VERDE: "#FFFFFF", GRIS: "#6E6E75"}
+
+
+def _hoja_isla():
+    h = _hoja()
+    for de, a in (("rgba(226,176,79,", "rgba(255,255,255,"), ("rgba(217,177,92,", "rgba(255,255,255,"), (ORO, "#FFFFFF"), (VERDE, "#FFFFFF"),
+                  (TENUE, "#8E8E95"), ("#1A1407", "#000000"), ("#E8E3DA", "#E4E4E8"), ("#C9C3B8", "#A9A9B0"), ("#D2CCC2", "#C9C9CF"),
+                  ("#F6D27A", "#C9C9CF"), ("#F1CB7A", "#FFFFFF")):
+        h = h.replace(de, a)
+    return h + """
+    QLabel#vreg_titulo { font-weight: 600; }
+    QLabel#vreg_ev { font-weight: 600; }
+    QLabel#vreg_sec { color: #8E8E95; font-weight: 600; letter-spacing: 0px; }
+    QFrame#vregcaja { background: #1E1E21; border: 1px solid #1E1E21; }
+    QFrame#vreg_arm { background: transparent; border: 1px solid transparent; }
+    QFrame#vreg_arm:hover { background: #151517; }
+    QFrame#vreg_arm[sel="true"] { background: #26262A; border: 1px solid #26262A; }
+    QFrame#vreg_card { background: #151517; border: 1px solid #151517; }
+    QFrame#vreg_card[tipo="error"] { border-color: rgba(255,122,127,0.40); }
+    QFrame#vreg_card[tipo="aviso"] { border-color: rgba(242,184,75,0.28); }
+    QPlainTextEdit#vreg_det { background: #000000; border: 1px solid #26262A; }
+    QPushButton#vreg_b { background: #1E1E21; border: 1px solid #1E1E21; }
+    QPushButton#vreg_b:hover { background: #2A2A2E; border-color: #2A2A2E; }
+    QPushButton#vreg_b:pressed { background: #333338; }
+    """
+
+
 def _hoja():
     return """
     QWidget#vreg, QWidget#vreg_lista, QWidget#vreg_vacio, QWidget#vreg_izq {{ background: transparent; }}
@@ -206,8 +234,10 @@ class _Etapas(QWidget):
     """La barra de las etapas del armado (analisis gris, armado dorado, render verde), que crece al elegirlo."""
     COLORES = (("analizar", "#8E99A3"), ("armar", ORO), ("render", VERDE))
 
-    def __init__(self):
+    def __init__(self, isla=False):
         super().__init__()
+        if isla:                                     # (25-dic) tres grises, el render en blanco
+            self.COLORES = (("analizar", "#4E4E54"), ("armar", "#9A9AA1"), ("render", "#FFFFFF"))
         self.setFixedHeight(px(14))
         self.partes, self._k = {}, 1.0
         self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=420,
@@ -267,7 +297,8 @@ class VistaRegistro(QWidget):
     def __init__(self, ventana, pestana=0, visto=""):
         super().__init__()
         self.setObjectName("vreg")
-        self.setStyleSheet(_hoja())
+        self.isla = piezas.con_isla(ventana)         # (25-dic) el estilo «Isla» de la ventana
+        self.setStyleSheet(_hoja_isla() if self.isla else _hoja())
         self.visto = visto or ""
         self.datos = None                            # registro.armados()
         self.sel = 0                                 # el armado elegido (indice en datos)
@@ -291,7 +322,7 @@ class VistaRegistro(QWidget):
         cab = QHBoxLayout()
         cab.setSpacing(px(18))
         ic = QLabel()
-        ic.setPixmap(piezas.icono("registro", ORO, px(52)))
+        ic.setPixmap(piezas.icono("registro", self._tono(ORO), px(52)))
         cab.addWidget(ic)
         cab.addWidget(QLabel("Registro", objectName="vreg_titulo"))
         cab.addSpacing(px(10))
@@ -340,7 +371,7 @@ class VistaRegistro(QWidget):
         self.l_meta = QLabel("", objectName="vreg_t")
         fila_ev.addWidget(self.l_meta, 0, Qt.AlignBottom)
         ld.addLayout(fila_ev)
-        self.etapas = _Etapas()
+        self.etapas = _Etapas(self.isla)
         ld.addWidget(self.etapas)
         self.l_etapas = QLabel("", objectName="vreg_t")
         ld.addWidget(self.l_etapas)
@@ -385,6 +416,9 @@ class VistaRegistro(QWidget):
         self._vigia.start()
         self._pedir()
 
+    def _tono(self, c):
+        return A_ISLA.get(c, c) if self.isla else c
+
     # ---------------------------------------------------------------- leer (en un hilo)
     def _pedir(self):
         if self._leyendo:
@@ -402,7 +436,7 @@ class VistaRegistro(QWidget):
         nuevos = sum(1 for d in self.datos for x in d["errores"] if self._es_nuevo(x))
         self.l_estado.setText(("%d error%s nuevo%s" % (nuevos, "" if nuevos == 1 else "es", "" if nuevos == 1 else "s"))
                               if nuevos else "Leído a las %s" % time.strftime("%H:%M"))
-        self.l_estado.setStyleSheet("color: %s; font-weight: 600;" % ROJO if nuevos else "")
+        self.l_estado.setStyleSheet("color: %s; font-weight: 600;" % self._tono(ROJO) if nuevos else "")
         self._poner_armados()
         self._elegir(0, sin_fundido=True)
 
@@ -429,7 +463,7 @@ class VistaRegistro(QWidget):
             fila = QHBoxLayout()
             fila.setSpacing(px(10))
             punto = QLabel()
-            punto.setPixmap(piezas.icono("punto", self._color(d), px(16)))
+            punto.setPixmap(piezas.icono("punto", self._tono(self._color(d)), px(16)))
             fila.addWidget(punto)
             fecha, hora = d["ini"].split(" ")
             t = QLabel("%s %s" % (dia(fecha), hora[:5]), objectName="vreg_arm_t")
@@ -565,7 +599,7 @@ class VistaRegistro(QWidget):
         l.setSpacing(px(14))
         l.addStretch(1)
         ic = QLabel()
-        ic.setPixmap(piezas.icono("check", VERDE, px(80)))
+        ic.setPixmap(piezas.icono("check", self._tono(VERDE), px(80)))
         l.addWidget(ic, 0, Qt.AlignHCenter)
         l.addWidget(QLabel(("Sin errores" if f == 2 else "Sin avisos" if f == 1 else "Nada anotado") +
                            (" en este armado" if self.datos else " todavía"), objectName="vreg_vacio_t"), 0,
@@ -614,7 +648,7 @@ class VistaRegistro(QWidget):
         l.setContentsMargins(px(22), px(14), px(22), px(14))
         l.setSpacing(px(14))
         punto = QLabel()
-        punto.setPixmap(piezas.icono("punto", VERDE if x["tipo"] == "listo" else ORO, px(14)))
+        punto.setPixmap(piezas.icono("punto", self._tono(VERDE if x["tipo"] == "listo" else GRIS if self.isla else ORO), px(14)))
         l.addWidget(punto, 0, Qt.AlignTop)
         t = QLabel(x["titulo"], objectName="vreg_hito")
         t.setWordWrap(True)
@@ -633,7 +667,7 @@ class VistaRegistro(QWidget):
         cab = QHBoxLayout()
         cab.setSpacing(px(12))
         punto = QLabel()
-        punto.setPixmap(piezas.icono("punto", ROJO if x["tipo"] == "error" else AMBAR, px(16)))
+        punto.setPixmap(piezas.icono("punto", self._tono(ROJO if x["tipo"] == "error" else AMBAR), px(16)))
         cab.addWidget(punto)
         cab.addWidget(QLabel(("Error" if x["tipo"] == "error" else "Aviso") + " · " + x["hora"][:5],
                              objectName="vreg_hora"))
@@ -726,7 +760,7 @@ class VistaRegistro(QWidget):
         QGuiApplication.clipboard().setText(self.texto())
         b = self.b_copiar
         b.setText("Copiado")
-        b.setIcon(piezas.qicono("check", VERDE, px(28)))
+        b.setIcon(piezas.qicono("check", self._tono(VERDE), px(28)))
         QTimer.singleShot(1800, b, lambda: (b.setText("Copiar este armado"),
                                             b.setIcon(piezas.qicono("copiar", "#F2F6F7", px(28)))))
 
@@ -748,7 +782,7 @@ class VistaRegistro(QWidget):
             self.visto = time.strftime("%Y-%m-%d %H:%M:%S")
             self._pedir()
             b.setText("Limpio")
-            b.setIcon(piezas.qicono("check", VERDE, px(28)))
+            b.setIcon(piezas.qicono("check", self._tono(VERDE), px(28)))
             QTimer.singleShot(1800, b, lambda: (b.setText("Limpiar registro"), b.setEnabled(True),
                                                 b.setIcon(piezas.qicono("papelera", "#F2F6F7", px(28)))))
         qt_kit.correr_en_hilo(self, registro.limpiar, listo)

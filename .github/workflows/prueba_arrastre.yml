@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONIOENCODING: utf-8
+      TRAILER_PRUEBA_VER: '1'         # (25-dic) la ventana a la vista: desde el 24-dic la prueba la abre transparente
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -76,6 +77,7 @@ jobs:
     timeout-minutes: 60
     env:
       PYTHONIOENCODING: utf-8
+      TRAILER_PRUEBA_VER: '1'         # (25-dic) la ventana a la vista: desde el 24-dic la prueba la abre transparente
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

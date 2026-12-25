@@ -746,6 +746,8 @@ def capitulos(elegidas, huecos, info=None, perfil=None, fotos=None):
     fotos = fotos or {}
     n = min(len(elegidas), len(huecos))
 
+    de_todo = (perfil or {}).get("prefijo") == "VIDEO"           # (24-dic) un «Otro» no tiene momentos del día: uno solo
+
     def titulo(z):
         x = caps_p.get(z)
         return (x[0] if isinstance(x, (list, tuple)) and x else x if isinstance(x, str) else "") \
@@ -759,6 +761,8 @@ def capitulos(elegidas, huecos, info=None, perfil=None, fotos=None):
                 grupos[-1]["ks"].append(k)
                 continue
             c, t, z = "intro", "La intro", "INTRO"
+        elif de_todo:
+            c, t, z = "video", "Tu video", "FIESTA"
         else:
             z = ar._momento_en(it, elegidas[k][1]) or ""
             f = fase(it)

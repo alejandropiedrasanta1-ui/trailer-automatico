@@ -205,6 +205,50 @@ def _partir_en_frases(seg, inicio_tc, fps, a, b):
     return [(p[0][0], p[-1][1], " ".join(x[2] for x in p)) for p in partes if p[-1][1] > p[0][0]]
 
 
+VARIEDAD_TRAMO = 40         # (mejora 2944) palabras de cada tramo al mirar si un pasaje se repite
+
+
+def _variedad(palabras):
+    """(24-dic, mejora 2944) Qué parte de las palabras son distintas (0-1), mirando de 40 en 40. Contadas todas juntas,
+    cualquier discurso largo «se repite» («Señor Jesús», «Padre Celestial»…) y se tiraba como si fuera un estribillo:
+    MEDIDO en la boda 62, el más largo (193 s de un familiar) no entraba y otro de 73 s quedaba en la raya. Por tramos, los
+    40 discursos de todos los eventos dan de 0,65 a 0,87, y un estribillo, una letanía o un bucle, 0,30 o menos."""
+    n, t = len(palabras), VARIEDAD_TRAMO
+    if n <= t or not _mejora(2944):
+        return len(set(palabras)) / float(n or 1)
+    v = [len(set(palabras[k:k + t])) / float(t) for k in range(0, n - t + 1, 10)]
+    return sum(v) / len(v)
+
+
+VOZ_TRAMO_PAL = 12          # (mejora 2942) otra voz con menos palabras seguidas (un «amén», un «¡eso!») no parte el pasaje
+
+
+def _por_voz(oraciones):
+    """(24-dic, mejora 2942) Las oraciones seguidas de un pasaje, partidas donde de verdad cambia quien habla: [[...], ...].
+    Juntas, el pasaje era «de dos» y se tiraba ENTERO: VISTO en el XV del 19-dic, la carta del papá (87 s) se perdía porque
+    detrás, sin pausa, el animador da las gracias."""
+    if not _mejora(2942):
+        return [oraciones]
+    tiras = []                                   # [voz, oraciones, palabras]
+    for o in oraciones:
+        if tiras and tiras[-1][0] == o[4]:
+            tiras[-1][1].append(o)
+            tiras[-1][2] += o[2]
+        else:
+            tiras.append([o[4], [o], o[2]])
+    while len(tiras) > 1:                        # la más corta, con su vecina más larga
+        k = min(range(len(tiras)), key=lambda i: tiras[i][2])
+        if tiras[k][2] >= VOZ_TRAMO_PAL:
+            break
+        v = max((i for i in (k - 1, k + 1) if 0 <= i < len(tiras)), key=lambda i: tiras[i][2])
+        a, b = min(k, v), max(k, v)
+        tiras[a:b + 1] = [[tiras[v][0], tiras[a][1] + tiras[b][1], tiras[a][2] + tiras[b][2]]]
+        for i in (a, a - 1):                     # y las que quedan juntas de la misma voz son una
+            if 0 <= i < len(tiras) - 1 and tiras[i][0] == tiras[i + 1][0]:
+                tiras[i:i + 2] = [[tiras[i][0], tiras[i][1] + tiras[i + 1][1], tiras[i][2] + tiras[i + 1][2]]]
+    return [t[1] for t in tiras]
+
+
 def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=PASAJE_MIN_PALABRAS):
     """Los tramos donde alguien HABLA DE CORRIDO (la palabra del pastor, un brindis, un discurso), no frases sueltas ni
     voces del publico: oraciones seguidas (pausas de hasta PAUSA_PASAJE s) que juntas duran al menos PASAJE_MIN_S y
@@ -239,6 +283,7 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=P
             grupos[-1].append(o)
         else:
             grupos.append([o])
+    grupos = [q for g in grupos for q in _por_voz(g)]
     out = []
     for g in grupos:
         a, b = g[0][0], g[-1][1]
@@ -248,7 +293,7 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=P
         if b - a < min_s or len(palabras) < min_pal:
             continue
         ritmo = len(palabras) / (b - a)
-        distintas = len(set(palabras)) / float(len(palabras))
+        distintas = _variedad(palabras)
         if not 1.0 <= ritmo <= 4.5 or distintas < 0.45:      # muy lento = palabras sueltas; muy repetido = un coro
             continue
         fe = sum(1 for w in palabras if w.startswith(FE))
@@ -265,8 +310,8 @@ def pasajes_de(transcripcion, inicio_tc, fps, dur, min_s=PASAJE_MIN_S, min_pal=P
         # quien habla (lo dice la transcripcion de Resolve): el pasaje es de quien mas habla en el; "pureza" = que
         # parte del pasaje es suya. Un discurso es de una persona; muchas voces mezcladas es el publico.
         por_voz = {}
-        for o in g:
-            por_voz[o[4]] = por_voz.get(o[4], 0.0) + (o[1] - o[0])
+        for o in g:                              # (2942) por palabras: una frase con un hueco en medio «dura» de más
+            por_voz[o[4]] = por_voz.get(o[4], 0.0) + (o[2] if _mejora(2942) else o[1] - o[0])
         hablante = max(por_voz, key=lambda k: por_voz[k])
         pureza = por_voz[hablante] / max(0.1, sum(por_voz.values()))
         if hablante and pureza < 0.55:

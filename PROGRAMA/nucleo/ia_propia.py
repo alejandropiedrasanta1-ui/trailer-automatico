@@ -20,7 +20,7 @@ Y la ventana: plan() -> lo que falta; bajar(progreso, parar, log) lo baja; resum
 
 Variables: TRAILER_IA_DESCARGA=0 (no baja nada), TRAILER_URL_IA=<base> (las piezas de otro sitio, p. ej. file:///...),
 TRAILER_IA_MANIFIESTO=<ruta> (otro manifiesto), TRAILER_SIN_CINECAPTIONS=1 (hace como si no estuviera CineCaptions),
-TRAILER_IA_GEMMA=1|0 (fuerza bajar o no la grande).
+TRAILER_IA_GEMMA=1|0 (fuerza bajar o no la grande). USE_HUB_KERNELS (la lee transformers) queda en 0: ver abajo.
 """
 import hashlib
 import json
@@ -35,6 +35,12 @@ import urllib.request
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rutas
+
+# (24-dic, VISTO: el motor de CineCaptions pasó a transformers 5.27.1 sin el paquete «kernels», que esa versión usa de
+# fábrica en cada from_pretrained, y NINGÚN modelo cargaba: «Kernels are not available») Son funciones compiladas que
+# transformers baja del hub por su cuenta; el programa no usa ninguna. Aquí, porque quien abre python_torch() o
+# python_voz() pasa por este archivo y su ayudante hereda el entorno. Si la persona la puso a mano, manda la suya.
+os.environ.setdefault("USE_HUB_KERNELS", "0")
 
 CARPETA = os.path.join(rutas.DATOS, "ia")
 BAJANDO = os.path.join(CARPETA, "bajando")
@@ -109,7 +115,10 @@ def _cinecaptions(motor):
         base = os.path.expanduser("~/Library/Application Support/CineCaptions")
     else:
         base = os.path.join(os.environ.get("LOCALAPPDATA", ""), "CineCaptions")
-    return _python_en(os.path.join(base, motor))
+    py = _python_en(os.path.join(base, motor))
+    if py and rutas.CASA:                # (24-dic) con carpeta elegida, el motor de otro programa se usa pero no se le deja nada
+        os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    return py
 
 
 def _instalado():

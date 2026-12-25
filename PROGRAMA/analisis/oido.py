@@ -121,6 +121,7 @@ def espectro_rapido(disp="cpu"):
             importlib.import_module(nombre).spectrogram = spectrogram
         except Exception:
             pass
+    return donde
 
 
 def traer_earshot(pkg):
@@ -188,29 +189,94 @@ def a_tarjeta(t, modelo):
             sys.stderr.write("sin tarjeta: %s" % ex + chr(10))
 
 
-def a_media(modelo):
-    # (22-dic, mejora 2571) media precision (bf16) solo en la tarjeta y solo si la tarjeta la trae de fabrica (RTX 30 en
-    # adelante). Los textos de CLAP se piden ANTES: earshot los guarda en su cache como de precision entera
-    if isinstance(modelo.model, EnTarjeta) and modelo.model.gpu:
-        import torch
-        if torch.cuda.is_bf16_supported(including_emulation=False):
-            modelo.model.m.to(torch.bfloat16)
-            modelo.dtype = torch.bfloat16
-
-
-def lote_de(t):
-    # (22-dic, mejora 2571) cuantas ventanas a la vez: las que quepan en la memoria de video que queda libre con los dos
-    # modelos ya puestos; en el procesador, 8 (de a mas no va mas rapido)
-    if not t.get("tarjeta"):
-        return 8
-    if t.get("lote"):
-        return int(t["lote"])
+def libre_gb():
+    # GB de video libres, sin abrir sesion en la tarjeta (solo abrirla ya ocupa medio GB)
     try:
-        import torch
-        libre = torch.cuda.mem_get_info()[0] / 2.0 ** 30
-        return 32 if libre >= 4.0 else 16 if libre >= 2.5 else 8
+        r = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True,
+                           text=True, timeout=10, stdin=subprocess.DEVNULL, creationflags=SIN_VENTANA)
+        return float(r.stdout.split()[0]) / 1024.0
     except Exception:
-        return 8
+        import torch
+        return torch.cuda.mem_get_info()[0] / 2.0 ** 30
+
+
+class Sitio:
+    """(24-dic, mejora 2940) Los dos modelos entran a la tarjeta YA en media precision y sin lo que no se usa (la parte de
+    CLAP que lee texto, la mitad de su peso: las frases se leen una vez, antes, en el procesador), con un TOPE del que no
+    pueden pasar. Entran cuando de verdad caben: si no hay sitio (la IA grande a media tanda) se espera un poco, esa toma va
+    en el procesador y antes de la siguiente se vuelve a mirar, en vez de quedarse alli todo el evento."""
+    def __init__(self, t, donde, *modelos):
+        self.t, self.modelos, self.dentro, self.lote, self.veces = t, [x for x in modelos if x is not None], False, 8, 0
+        self.donde, self.cabe = donde or ["cpu"], int(t.get("lote") or 16)
+        self.pide, self.paciencia = float(t.get("libre_gb") or 2.0), float(t.get("espera_s") or 0.0)
+
+    def hay(self, espera):
+        # en el procesador un minuto de sonido son uno o dos de reloj, y con el equipo lleno mas: vale la pena esperar un
+        # poco (como mucho `espera_s` en todo el evento; las tomas van de la mas larga a la mas corta)
+        import time
+        t0 = time.time()
+        while True:
+            hay, paso = libre_gb(), time.time() - t0
+            if hay >= self.pide or paso >= min(espera, self.paciencia):
+                self.paciencia = max(0.0, self.paciencia - paso)
+                return hay
+            decir(vivo=1)
+            time.sleep(1.0)
+
+    def entrar(self, dur=0.0):
+        t = self.t
+        if self.dentro and all(x.model.gpu for x in self.modelos):
+            return True
+        if not t.get("tarjeta"):
+            return False
+        try:
+            import torch
+            if self.dentro:                              # uno se quedo sin memoria a media toma: fuera los dos, y otra vez
+                self.salir()                             # con la mitad de ventanas a la vez
+                self.cabe = max(4, self.cabe // 2)
+            if self.veces and not t.get("vuelve"):
+                return False
+            hay = self.hay(min(30.0, dur))
+            if hay < self.pide or not torch.cuda.is_available():
+                t["tarjeta"] = bool(t.get("vuelve")) and hay < self.pide      # («vuelve»: se mira otra vez en cada toma)
+                return False
+            if t.get("tope_gb"):
+                torch.cuda.set_per_process_memory_fraction(
+                    min(1.0, float(t["tope_gb"]) * 2 ** 30 / torch.cuda.get_device_properties(0).total_memory))
+            media = t.get("media", True) and torch.cuda.is_bf16_supported(including_emulation=False)
+            self.donde[0] = "cuda" if t.get("media", True) else "cpu"      # y el espectrograma, donde esten ellos
+            for x in self.modelos:
+                m = x.model.m if isinstance(x.model, EnTarjeta) else x.model
+                x.model = EnTarjeta(m.to(torch.bfloat16) if media else m)
+                x.dtype = torch.bfloat16 if media else torch.float32
+            self.dentro, self.lote = True, self.cabe if hay >= self.pide + 1.0 else min(8, self.cabe)
+            self.veces += 1
+            return True
+        except Exception as ex:
+            sys.stderr.write("sin tarjeta: %s" % ex + chr(10))
+            self.salir()
+            t["tarjeta"] = False
+            return False
+
+    def salir(self):
+        import torch
+        for x in self.modelos:
+            if isinstance(x.model, EnTarjeta):
+                x.model.m.to("cpu", torch.float32)
+                x.model = x.model.m
+            x.dtype = torch.float32
+        if self.dentro or self.veces:
+            torch.cuda.empty_cache()
+        self.donde[0], self.dentro, self.lote = "cpu", False, 8
+
+
+def sin_texto(c):
+    # la parte de CLAP que lee frases (medio GB) no hace falta para oir: ya se leyeron
+    import torch
+    for n in ("text_model", "text_projection"):
+        if hasattr(c.model, n):
+            setattr(c.model, n, torch.nn.Identity())
+
 
 
 def decir(**k):
@@ -422,15 +488,14 @@ def escuchar_fino(t):
     from earshot.models import ast, clap
     fino = t["fino"]
     m = ast.get()
-    a_tarjeta(t, m)
     c, malo = None, None
     try:
         c = con_latido(clap.get)
-        a_tarjeta(t, c)
     except Exception as ex:                              # sin su modelo quedan las series de siempre
         malo = ("%s: %s" % (ex.__class__.__name__, ex))[:200]
+    donde = None
     try:
-        espectro_rapido("cuda" if t.get("tarjeta") and t.get("media", True) else "cpu")
+        donde = espectro_rapido()
     except Exception as ex:
         sys.stderr.write("espectrograma de siempre: %s" % ex + chr(10))
     grupos = {g: [m.index[l] for l in labs if l in m.index] for g, labs in t["grupos"].items()}
@@ -439,14 +504,13 @@ def escuchar_fino(t):
         try:
             dice = {g: c.embed_text(q).T for g, q in fino["dice"].items()}
             contra = c.embed_text(fino["contra"]).T
+            suyo = {g: c.embed_text(f["contra"]).T for g, f in fino["suma"].items() if f.get("contra")}
         except Exception as ex:                          # (23-dic) y si no puede leer sus frases, tambien quedan
             malo = ("%s: %s" % (ex.__class__.__name__, ex))[:200]
-    if t.get("media", True):
-        for x in (m, c):
-            if x is not None:
-                a_media(x)
-    lote = lote_de(t)
-    reloj = {"leer": 0.0, "sonidos": 0.0, "clap": 0.0, "arranque": time.time() - t0}
+    if c is not None:
+        sin_texto(c)
+    sitio = Sitio(t, donde, m, c)
+    reloj = {"leer": 0.0, "sonidos": 0.0, "clap": 0.0, "sitio": 0.0, "arranque": time.time() - t0, "en_tarjeta": 0, "tomas": 0}
     sr, ven, paso, solo = 48000, float(t["ventana"]), float(t["paso"]), set(t.get("solo_clap") or [])
     fv, fp = float(fino["ventana"]), float(fino["paso"])
     cola = queue.Queue(1)                                # mientras se escucha una toma, ffmpeg ya lee la siguiente
@@ -470,10 +534,47 @@ def escuchar_fino(t):
     def por_partes(fn, x, inicios, largo):
         out, h = [], time.time()
         for k in range(0, len(inicios), 64):             # de 64 en 64: una toma de una hora no llena la RAM
-            out.append(np.asarray(fn(trozos(x, inicios[k:k + 64], largo), batch=lote)))
+            out.append(np.asarray(fn(trozos(x, inicios[k:k + 64], largo), batch=sitio.lote)))
             decir(vivo=1)
         reloj["sonidos" if fn == m.probs else "clap"] += time.time() - h
         return np.concatenate(out)
+
+    def contrastes(E):
+        # cuanto se parece cada ventana a cada sonido MENOS cuanto se parece a lo contrario (lo de todos y lo suyo) y, si se
+        # parece mas a otra cosa con la que se confunde («menos»), menos esa diferencia
+        K, M, D = (E @ contra).max(1), {g: (E @ q).mean(1) for g, q in dice.items()}, {}
+        for g, f in fino["suma"].items():
+            k = np.maximum(K, (E @ suyo[g]).max(1)) if g in suyo else K
+            D[g] = M[g] - k - sum(p * np.maximum(0.0, M[o] - M[g]) for o, p in (f.get("menos") or {}).items())
+        return D
+
+    def en_bruto(P):
+        P = np.clip(P, 1e-6, 1 - 1e-6)
+        return np.log(P / (1 - P))
+
+    def de_cerca(x, dur, ini, S, g, f):
+        # (24-dic, mejora 2943) lo que dura un segundo se pierde en una ventana de 5: donde podria haber algo se oye otra vez
+        # de 2 en 2 s, y manda eso
+        q = f["cerca"]
+        v, paso = float(q["ventana"]), float(q["paso"])
+        ks = sorted({k for a in ini[S >= q["desde"]] for k in range(int(np.ceil(a / paso)), int((a + fv - v) / paso + 1e-6) + 1)
+                     if k * paso + v / 2.0 <= dur})
+        if ks and q.get("callado"):
+            # una risa sobresale: lo mas callado de la toma no cuenta (VISTO: el silencio de una iglesia salia «risas»)
+            y = x[::4]
+            h = sr // 80                                 # 50 ms
+            e = y[:max(h, len(y) // h * h)].astype(np.float32)
+            e = 10.0 * np.log10((np.pad(e, (0, -len(e) % h)).reshape(-1, h) ** 2).mean(1) + 1e-3)
+            suena = np.array([np.percentile(e[int(k * paso * 20):int((k * paso + v) * 20) + 1], 90)
+                              for k in range(max(ks[-1] + 1, int((dur - v / 2.0) / paso)))])
+            ks = [k for k in ks if suena[k] >= np.median(suena) + float(q["callado"])]
+        if not ks:
+            return []
+        ini2 = np.array(ks) * paso
+        S2 = np.full(ks[-1] + 1, -99.0)
+        S2[ks] = (en_bruto(por_partes(m.probs, x, ini2, v))[:, grupos[g]].mean(1)
+                  + f["peso"] * contrastes(por_partes(c.embed_audio, x, ini2, v))[g])
+        return tramos_finos(S2, dict(f, **dict(q, top=fino.get("top"))))
     while True:
         h = time.time()
         r = cola.get()
@@ -481,6 +582,10 @@ def escuchar_fino(t):
         if r is None:
             break
         ruta, x = r
+        reloj["tomas"] += 1
+        h = time.time()
+        reloj["en_tarjeta"] += int(sitio.entrar(0.0 if isinstance(x, Exception) else len(x) / float(sr)))
+        reloj["sitio"] += time.time() - h
         # (23-dic) la que ya tiene sus series y solo esperaba a CLAP no las pierde porque hoy no se pueda leer
         Pp, fallo = None, "clap_error" if ruta in solo else "error"
         try:
@@ -518,9 +623,7 @@ def escuchar_fino(t):
             continue
         try:
             ini = np.arange(max(1, int(np.ceil((dur - fv / 2.0) / fp)))) * fp
-            E = por_partes(c.embed_audio, x, ini, fv)
-            K = (E @ contra).max(1)
-            D = {g: (E @ q).mean(1) - K for g, q in dice.items()}
+            D = contrastes(por_partes(c.embed_audio, x, ini, fv))
             # el clasificador solo repasa donde puede salir algo: segun lo que ya dijo de las ventanas de 8 s que tocan esta
             # (con `margen` de sobra; MEDIDO: 1 de cada 6 y no se pierde ninguna de las que cuentan) o, si esas no se
             # oyeron en esta vuelta o no la cubren, segun lo mas que podria llegar a decir (`techo`)
@@ -528,29 +631,33 @@ def escuchar_fino(t):
             cubre = 0.0 if Pp is None else len(Pp) * 2.0 * paso
             for g, d in D.items():
                 p8 = np.full(len(ini), float(fino["techo"]))
+                f = fino["suma"][g]
                 if cubre:
-                    l8 = np.clip(Pp[:, grupos[g]], 1e-6, 1 - 1e-6)
-                    l8 = np.log(l8 / (1 - l8)).mean(1)
+                    l8 = en_bruto(Pp[:, grupos[g]]).mean(1)
                     for k in np.where(ini + fv / 2.0 <= cubre)[0]:
                         p8[k] = l8[int(ini[k] // (2 * paso)):int((ini[k] + fv - 0.01) // (2 * paso)) + 1].max() + fino["margen"]
-                ver |= d * fino["suma"][g]["peso"] + p8 >= fino["suma"][g]["bajo"]
+                ver |= d * f["peso"] + p8 >= (f["cerca"]["desde"] if f.get("cerca") else f["bajo"])
             L = np.full((len(ini), len(m.labels)), 1e-6, np.float32)
             if ver.any():
-                L[ver] = np.clip(por_partes(m.probs, x, ini[ver], fv), 1e-6, 1 - 1e-6)
-            L = np.log(L / (1 - L))
-            decir(ruta=ruta, clap={
-                g: tramos_finos(L[:, grupos[g]].mean(1) + fino["suma"][g]["peso"] * d,
-                                dict(fino["suma"][g], ventana=fv, paso=fp, top=fino.get("top"))) for g, d in D.items()})
+                L[ver] = por_partes(m.probs, x, ini[ver], fv)
+            L, out = en_bruto(L), {}
+            for g, d in D.items():
+                f = fino["suma"][g]
+                S = L[:, grupos[g]].mean(1) + f["peso"] * d
+                out[g] = de_cerca(x, dur, ini, S, g, f) if f.get("cerca") else \
+                    tramos_finos(S, dict(f, ventana=fv, paso=fp, top=fino.get("top")))
+            decir(ruta=ruta, clap=out)
         except Exception as ex:
             decir(ruta=ruta, clap_error=("%s: %s" % (ex.__class__.__name__, ex))[:200])
-    reloj = dict({k: round(v, 1) for k, v in reloj.items()}, lote=lote)
-    if t.get("tarjeta"):
+    reloj = dict({k: round(v, 1) for k, v in reloj.items()}, lote=sitio.lote)
+    if sitio.veces:
         try:
             import torch
             reloj["memoria_gb"] = round(torch.cuda.max_memory_reserved() / 2.0 ** 30, 2)
         except Exception:
             pass
     sys.stderr.write("tiempos: %s" % json.dumps(reloj) + chr(10))
+    decir(tiempos=reloj)
 
 
 if __name__ == "__main__":
@@ -646,21 +753,39 @@ def _python_tarjeta(py):
         return None, None
 
 
+LIBRE_GB = 2.0                # lo libre que pide el oído para entrar en la tarjeta (su proceso ocupa 1,45)
+CRECE_GB = 2.5                # y lo que aún puede crecer la IA que ve las tomas, si no se ajusta sola (la E4B)
+TOPE_GB = 1.5                 # el oído no puede apartar más que esto: torch le da error antes, y sigue en el procesador
+ESPERA_S = 90.0               # lo que espera sitio en la tarjeta, en total, antes de hacer una toma en el procesador
+
+
+def _tarjeta_a_ratos():
+    """(24-dic, mejora 2940) ¿El oído entra en la tarjeta cuando cabe, aunque la IA grande esté cargada?"""
+    try:
+        import mejoras
+        return bool(mejoras.activa(2940))
+    except Exception:
+        return True
+
+
 def _libre_necesario():
-    """(5-dic, VISTO: la PC se trabó hasta reiniciarla con la tarjeta de 16 GB a 15,8 —Gemma, que crece de 9,4 a
-    12,2 GB al revisar, + CLIP + el oído—; con la memoria de video desbordada Windows arrastra TODO, también la
-    pantalla) GB libres que pide el oído para ir en la tarjeta: 2, y 2,5 más si Gemma está cargada en una tarjeta de
-    menos de 20 GB (lo que Gemma aún va a crecer)."""
+    """GB de video libres que pide el oído para ir en la tarjeta. (5-dic, VISTO: la PC se trabó hasta reiniciarla con la
+    tarjeta de 16 GB a 15,8 —Gemma E4B, que crece de 9,4 a 12,2 GB al revisar, + CLIP + el oído, que gastaba 1,9—; con la
+    memoria de video desbordada Windows arrastra TODO, también la pantalla: por eso eran 4,5 con cualquier Gemma
+    cargada.) (24-dic, mejora 2940) La grande (12B) ya no crece así: con llama.cpp aparta lo suyo de una vez al cargar, y
+    con bitsandbytes mira lo libre antes de cada tanda y deja 1 GB sin tocar (servidor_gemma._presupuesto, «filas_max»):
+    con ella basta lo del oído. La E4B no se ajusta: con ella, lo de antes."""
     try:
         import vision_ia
         v = vision_ia._pedir_uno("/api/version", timeout=1.0, base=vision_ia.url_gemma())
-        if v.get("cargado"):
+        quieta = v.get("motor") == "llama.cpp" or v.get("filas_max")
+        if v.get("cargado") and not (quieta and _tarjeta_a_ratos()):
             m = vision_ia.memoria_video()
             if m and m[1] < 20.0:
-                return 4.5
+                return LIBRE_GB + CRECE_GB
     except Exception:
         pass
-    return 2.0
+    return LIBRE_GB
 
 
 def _correr(trabajo, recibir, log, nombre):
@@ -676,8 +801,9 @@ def _correr(trabajo, recibir, log, nombre):
         def recibir_t(m):
             oyo[0] = True
             recibir(m)
-        fin = _correr_con(motor, dict(trabajo, tarjeta=True, earshot_pkg=pkg, libre_gb=_libre_necesario()), recibir_t,
-                          log, nombre)
+        fin = _correr_con(motor, dict(trabajo, tarjeta=True, earshot_pkg=pkg, libre_gb=_libre_necesario(), tope_gb=TOPE_GB,
+                                      vuelve=_tarjeta_a_ratos(), espera_s=ESPERA_S if _tarjeta_a_ratos() else 0.0),
+                          recibir_t, log, nombre)
         if fin or oyo[0] or rutas.PARAR.is_set():
             return fin
         log("  oído: en la tarjeta no arrancó%s; sigue en el procesador." % _motivo_fallo(nombre))
@@ -782,15 +908,28 @@ CLAP_TOP = 3                                         # los mejores momentos de c
 # se parece al sonido MENOS cuánto se parece a hablar, a música o a ruido, y se suma lo que dice el clasificador (AST)
 # en la misma ventana de 5 s. Oye lo mismo o más (aplausos 12 de 14, antes 11; vítores 14 de 17: 13 seguros, antes 5) y se
 # inventa 1 vítor, ningún aplauso y ninguna risa. Con vítores puestos a propósito encima de voz, iglesia, música y
-# baile (48, de -10 a 0 dB) oye 44, antes 25. Risas de verdad no hubo ninguna segura: cuántas se le pasan NO se sabe;
-# con -8,0 entraba como risa una voz que habla llorando, por eso -7,0. Los aplausos, desde -6,4: con -5,4 se callaba los
+# baile (48, de -10 a 0 dB) oye 44, antes 25. (Las risas, el 24-dic: ver abajo.) Los aplausos, desde -6,4: con -5,4 se callaba los
 # que suenan debajo del animador que los pide (dos de verdad: el fondo de 3-8 kHz entre sílabas sube 6-16 dB); la
 # primera falsa (servir bebidas) está en -6,9. Puestos a propósito bajo voz, música, baile e iglesia oye 9 de 16 si
 # suenan igual de fuerte (antes 8) y 6 de 32 si suenan 5-10 dB más bajo (antes 11). Lo ya escuchado no se vuelve a
 # escuchar (VERSION y CLAP_V siguen igual).
+# (24-dic, mejora 2943; la persona: «mejora todas las IAs») UNA RISA NO ES UN LLANTO. MEDIDO en dos eventos (la boda 62 y el
+# XV del 19-dic, 153 min; la verdad, con cuadros y espectrograma): de las 3 risas «seguras» de la boda, una era la madre
+# hablando entre sollozos y otra, un carraspeo. Ahora la risa se busca en dos pasos: donde la ventana de 5 s deja alguna
+# duda («desde») se oye otra vez de 2 en 2 s (una risa dura un segundo), se le resta lo que se parezca mas a un llanto que a
+# una risa y, entre lo contrario, van tambien los rezos, las toses y los carraspeos. En los dos eventos quedan 2 y las dos
+# lo son. Con risas de verdad puestas encima de voz, iglesia, charla, baile y musica (36 por volumen) oye 29 si suenan
+# 5 dB mas que el fondo, 28 a la par, 20 a -5 y 13 a -10; antes 21, 21, 16 y 13; en 61 trozos sin risa, ninguna. No hay
+# risas «dudosas»: las que quedaban entre -5,5 y -5,0 eran un rezo en voz baja y unos novios callados
 FINO = {"ventana": 5.0, "paso": 2.5, "top": 12, "techo": -1.0, "margen": 2.3,
         "suma": {"aplausos": {"peso": 20.0, "alto": -4.6, "bajo": -6.4}, "vitores": {"peso": 10.0, "alto": -6.5, "bajo": -7.6},
-                 "risas": {"peso": 20.0, "alto": -5.5, "bajo": -7.0}},
+                 "risas": {"peso": 20.0, "alto": -5.0, "bajo": -5.0, "menos": {"llanto": 1.0},
+                           "cerca": {"ventana": 2.0, "paso": 1.0, "desde": -9.5, "callado": -6.0},
+                           "contra": ["an old woman praying with a trembling voice", "a woman praying out loud", "a baby crying",
+                                      "a person coughing", "a person breathing heavily", "a person blowing their nose",
+                                      "mouth clicks and breathing", "a chair scraping the floor",
+                                      "wind blowing on the microphone", "a person clearing their throat", "a squeaky door",
+                                      "a sheep bleating"]}},
         "dice": {"aplausos": ["people applauding", "an audience clapping their hands", "a round of applause",
                               "the sound of many people clapping"],
                  "vitores": ["crowd cheering and shouting", "a crowd cheering and whistling at a party",
@@ -798,7 +937,12 @@ FINO = {"ventana": 5.0, "paso": 2.5, "top": 12, "techo": -1.0, "margen": 2.3,
                              "an audience cheering loudly", "people whistling and cheering"],
                  "risas": ["people laughing", "a crowd of people laughing out loud",
                            "a group of people laughing hard at a joke", "the sound of laughter", "a woman laughing",
-                           "a man laughing", "children laughing and giggling"]},
+                           "a man laughing", "children laughing and giggling"],
+                 # (no se busca: es con lo que se compara la risa)
+                 "llanto": ["a person crying", "a woman sobbing", "a woman crying while she speaks", "a man crying",
+                            "sniffling and weeping", "someone sobbing quietly",
+                            "an emotional speech with a voice breaking into tears",
+                            "a mother crying with emotion while talking"]},
         "contra": ["a man speaking", "a woman speaking", "a priest speaking in a church with echo",
                    "a man speaking into a microphone", "a person giving a speech", "people talking and chatting",
                    "a crowd of people talking in a room", "children talking", "a conversation", "music playing",
@@ -813,7 +957,11 @@ def fino():
     """La tarea del oído de las dos IA juntas (mejora 2570), o None para escuchar como antes."""
     try:
         import mejoras
-        return FINO if mejoras.activa(2570) else None
+        if not mejoras.activa(2570):
+            return None
+        if not mejoras.activa(2943):                 # la risa, como el 22-dic: en un paso y sin mirar si es un llanto
+            return dict(FINO, suma=dict(FINO["suma"], risas={"peso": 20.0, "alto": -5.5, "bajo": -7.0}))
+        return FINO
     except Exception:
         return FINO
 
@@ -910,12 +1058,15 @@ def escuchar(tomas, log=print):
     log("El oído (earshot) escucha %d tomas (%.0f min de audio): aplausos, vítores, risas, discursos, música...%s" % (
         len(tomas), sum(d.get("dur", 0.0) for d in tomas) / 60.0,
         " Con el oído nuevo (CLAP) busca cada sonido aunque suene la música." if con_clap else ""))
-    t0, hechas, dicho = time.time(), [0], [time.time()]
+    t0, hechas, dicho, reloj = time.time(), [0], [time.time()], {}
 
     def recibir(m):
         if m.get("listo"):
             if m.get("faltan"):
                 log("  oído: el modelo no trae %s" % ", ".join(m["faltan"]))
+            return
+        if m.get("tiempos"):
+            reloj.update(m["tiempos"])
             return
         d = por_ruta.get(m.get("ruta"))
         if d is None:
@@ -962,6 +1113,12 @@ def escuchar(tomas, log=print):
             "(aplausos, gritos y risas del evento) bajo la música." % (len(tomas), _motivo_fallo("escuchar")))
         return 0
     cuenta = {g: sum(1 for d in tomas if g in _oyo(d)) for g in UMBRAL}
+    if reloj:
+        # (24-dic) dónde escuchó: en la tarjeta son segundos; en el procesador, minutos (y el registro no lo decía)
+        log("  oído: %d de %d tomas en la tarjeta%s, arrancar %.0f s" % (
+            reloj.get("en_tarjeta", 0), reloj.get("tomas", 0),
+            " (%.1f GB)" % reloj["memoria_gb"] if reloj.get("memoria_gb") else "; el resto, en el procesador",
+            reloj.get("arranque", 0)))
     log("El oído escuchó %d de %d tomas en %.0f s: %s." % (
         hechas[0], len(tomas), time.time() - t0,
         ", ".join("%s en %d" % (NOMBRE[g], n) for g, n in cuenta.items() if n) or "nada especial"))

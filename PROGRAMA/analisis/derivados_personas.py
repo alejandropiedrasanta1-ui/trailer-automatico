@@ -254,6 +254,37 @@ def cabeza_falsa(it, t):
     return bool(vecinos) and all(e == "bien" for e in vecinos)
 
 
+# (2896) los capítulos donde la gente está haciendo o mirando algo. Fuera a propósito: «salida» y «pastel» (ahí SÍ se posa
+# para la foto, y mucho) y «entrada»
+NO_POSAN = {"bendición de la familia", "baile con la mamá", "primer baile", "vals", "baile libre", "baile sorpresa",
+            "hora loca", "brindis", "ramo", "liga", "votos", "anillos", "lazo", "lectura", "bendición"}
+NO_POSAN_CLIP = {"baile", "vals", "bendicion"}      # lo que ven las IA de acciones (acciones.ACCIONES)
+NO_POSAN_VENTANAS = 0.4                             # en esta parte de las ventanas de la toma, y en 3 o más
+NO_POSAN_DICE = 0.7                                 # y si la frase de la IA también dice que posan, en casi todas
+
+
+def posado_falso(it):
+    """(24-dic, mejora 2896; la persona: «mejora todas las IAs». VISTO en la boda 62, con hojas de contacto: de 23 tomas que
+    la 12B llamó «posan», 18 no posaban: la familia echándoles pétalos, él bailando con su mamá, los novios oyendo el
+    brindis; y el armado las trataba como «la familia posando», que sale una sola vez) True si ese «posan» NO se sostiene:
+    el capítulo de la toma, que sale de varios testigos, o las IA de acciones dicen que pasa otra cosa. Solo con lo
+    guardado: no usa la tarjeta ni cambia el item."""
+    det = ((it or {}).get("ia") or {}).get("detalle") or {}
+    if det.get("accion") != "posan" or not _mejora(2896):
+        return False
+    top = [x for x in ((it or {}).get("acciones") or {}).get("top") or [] if len(x) > 1]
+    if any(x[1] == "posar" for x in top):            # otra IA también los vio posar
+        return False
+    # (VISTO en la boda 19-dic y el XV 13-dic: «posan en la pista para una foto», un grupo ante la cortina de luces) si la
+    # frase de la 12B también dice que posan, no basta un capítulo sacado de sus vecinas: tiene que ser seguro
+    dice = bool(re.search(r"\bposa(n|ndo)?\b", str(det.get("que_pasa") or "").lower()))
+    der = (it or {}).get("der") or {}
+    if str(der.get("sub") or "") in NO_POSAN and (der.get("sub_firme") or not dice):
+        return True
+    n = sum(1 for x in top if x[1] in NO_POSAN_CLIP)
+    return n >= 3 and n >= (NO_POSAN_DICE if dice else NO_POSAN_VENTANAS) * len(top)
+
+
 def sin_falsos(it):
     """(22-dic, mejora 2595) Los instantes «cuadro por cuadro» de la toma con los «sin cabeza» desmentidos (cabeza_falsa) en
     buenos: lo mismo que cuenta el armado. Con ellos decide analizar_material si la toma queda fuera ENTERA. VISTO en el XV

@@ -44,10 +44,18 @@ Item {
     opacity: 0
     transform: Translate { id: subir; y: 14 }
     Component.onCompleted: entrada.start()
-    ParallelAnimation {
+    // (24-dic, mejora 2930) al volver al Inicio, llega con las demás piezas (trailer_xv._llega_inicio): espera ms escondida
+    function entrar(espera) {
+        if (_quieto) return
+        entrada.stop(); raiz.opacity = 0; subir.y = 14; aguarda.duration = espera; entrada.restart()
+    }
+    SequentialAnimation {
         id: entrada
-        NumberAnimation { target: raiz; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
-        NumberAnimation { target: subir; property: "y"; to: 0; duration: 320; easing.type: Easing.OutQuint }
+        PauseAnimation { id: aguarda; duration: 0 }
+        ParallelAnimation {
+            NumberAnimation { target: raiz; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
+            NumberAnimation { target: subir; property: "y"; to: 0; duration: 320; easing.type: Easing.OutQuint }
+        }
     }
 
     Rectangle {
@@ -231,6 +239,8 @@ Item {
         property string iconoNombre: ""
         property string detalle: ""
         property bool encendida: false
+        // los minutos de cada video (o cuántas plantillas); con otras palabras en medio (el nombre de una plantilla), el texto
+        readonly property var cifras: /^[\d:.,\s]*$/.test(detalle.replace(/\b(min|y|elegidas?|solo|vertical|only|and|chosen)\b|·/gi, "")) ? (detalle.match(/\d+(:\d\d)?/g) || []) : []
         signal clic()
         activeFocusOnTab: raiz._p2832
         Keys.onReturnPressed: p.clic()
@@ -257,9 +267,24 @@ Item {
                 color: p.encendida ? "#FFFFFF" : "#8E9A9E"
                 Behavior on color { ColorAnimation { duration: 200 } }
                 font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.92); font.weight: p.encendida ? Font.DemiBold : Font.Normal }
-            Text { anchors.verticalCenter: parent.verticalCenter; visible: p.encendida && p.detalle !== ""; text: qsTr(p.detalle)
+            Text { anchors.verticalCenter: parent.verticalCenter; visible: p.encendida && p.detalle !== "" && p.cifras.length === 0; text: qsTr(p.detalle)
                 color: "#9DA9AD"; font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.66) }
+            // (24-dic, la persona: «menos texto») lo que sale, en fichas: «1 3 15 30» y no «1 min, 3 min, 15 min y 30 min»
+            Row {
+                anchors.verticalCenter: parent.verticalCenter; spacing: Math.round(raiz.tam * 0.26)
+                visible: p.encendida && p.cifras.length > 0
+                Repeater {
+                    model: p.cifras
+                    Rectangle {
+                        height: Math.round(raiz.tam * 1.18); width: Math.max(height, cf.implicitWidth + raiz.tam * 0.56); radius: height / 2
+                        color: Qt.rgba(1, 1, 1, 0.11)
+                        Text { id: cf; anchors.centerIn: parent; text: modelData; color: "#D5DDDF"; font.features: ({ "tnum": 1 })
+                            font.family: raiz.familia; font.pixelSize: Math.round(raiz.tam * 0.68); font.weight: Font.DemiBold }
+                    }
+                }
+            }
         }
         MouseArea { id: zona; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: p.clic() }
+        Pista { texto: p.encendida && p.cifras.length > 0 ? p.detalle : ""; letra: raiz.familia; tam: Math.round(raiz.tam * 0.78) }
     }
 }

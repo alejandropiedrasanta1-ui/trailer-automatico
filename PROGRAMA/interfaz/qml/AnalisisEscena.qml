@@ -27,17 +27,17 @@ Item {
     property var x_lupa: null
     property var x_mira: null
     property var x_miraya: null
+    property var x_mirag: null
     property var x_mejor: null
     property var x_oido: null
     property var x_oidoc: null
     property var x_nombres: null
     property var x_resumen: null
     property var x_vozya: null         // (23-dic, mejoras 2822 y 2824) lo que dicen y las más bonitas
-    property var x_vozp: null
-    property var x_vozd: null
+    property var x_vozg: null
     property var x_vozc: null
     property var x_gusto: null
-    readonly property var partes: ["dia", "tomas", "caras", "personas", "mural", "muralv", "muralc", "lupa", "mira", "miraya", "mejor", "oido", "oidoc", "nombres", "resumen", "vozya", "vozp", "vozd", "vozc", "gusto"]
+    readonly property var partes: ["dia", "tomas", "caras", "personas", "mural", "muralv", "muralc", "lupa", "mira", "miraya", "mirag", "mejor", "oido", "oidoc", "nombres", "resumen", "vozya", "vozg", "vozc", "gusto"]
     onDChanged: reparte()
     Component.onCompleted: reparte()
     function reparte() {
@@ -77,7 +77,7 @@ Item {
                 NumberAnimation { duration: relevaV.targetValue > 0.5 ? 380 : 240; easing.type: Easing.InOutQuad }
             }
         }
-        width: esc.width; height: 500
+        width: esc.width; height: 556      // (24-dic: sin las horas ni las cámaras escritas, la cinta baja y la escena crece)
         asynchronous: true
         active: puesta || toca
         opacity: vis; visible: vis > 0.01
@@ -117,7 +117,7 @@ Item {
         id: pMira
         nombre: "mira"
         sourceComponent: Component {
-            AnalisisMira { pagina: esc.pagina; familia: esc.familia; quieta: esc.quieta; vivo: esc.vivo && pMira.entra; dia: cinta; mira: esc.x_mira; ya: esc.x_miraya }
+            AnalisisMira { pagina: esc.pagina; familia: esc.familia; quieta: esc.quieta; vivo: esc.vivo && pMira.entra; dia: cinta; mira: esc.x_mira; ya: esc.x_miraya; grande: esc.x_mirag }
         }
     }
 
@@ -141,7 +141,7 @@ Item {
         id: pVoz
         nombre: "voz"
         sourceComponent: Component {
-            AnalisisVoz { pagina: esc.pagina; familia: esc.familia; quieta: esc.quieta; vivo: esc.vivo && pVoz.entra; dia: cinta; oye: esc.x_vozya; previa: esc.x_vozp; dice: esc.x_vozd; cuentas: esc.x_vozc }
+            AnalisisVoz { pagina: esc.pagina; familia: esc.familia; quieta: esc.quieta; vivo: esc.vivo && pVoz.entra; dia: cinta; va: esc.x_vozya; grande: esc.x_vozg; cuentas: esc.x_vozc }
         }
     }
 
@@ -157,7 +157,7 @@ Item {
         id: pNombres
         nombre: "nombres"
         sourceComponent: Component {
-            AnalisisNombres { pagina: esc.pagina; familia: esc.familia; quieta: esc.quieta; vivo: esc.vivo && pNombres.entra; nombres: esc.x_nombres }
+            AnalisisNombres { pagina: esc.pagina; familia: esc.familia; quieta: esc.quieta; vivo: esc.vivo && pNombres.entra; dia: cinta; nombres: esc.x_nombres }
         }
     }
 
@@ -165,7 +165,7 @@ Item {
         id: pDia
         nombre: "dia"
         sourceComponent: Component {
-            AnalisisResumen { pagina: esc.pagina; familia: esc.familia; quieta: esc.quieta; vivo: esc.vivo && pDia.entra; resumen: esc.x_resumen; dia: cinta }
+            AnalisisResumen { pagina: esc.pagina; familia: esc.familia; quieta: esc.quieta; vivo: esc.vivo && pDia.entra; resumen: esc.x_resumen; dia: cinta; baja: cinta.baja }
         }
     }
 
@@ -178,7 +178,11 @@ Item {
         Behavior on grande { enabled: esc.vivo; NumberAnimation { duration: 820; easing.type: Easing.InOutCubic } }
         property real aparta: esc.conAviso ? 28 : 0
         Behavior on aparta { enabled: esc.vivo; NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
-        y: grande * 116 + (1 - grande) * (640 - 23 - filas * paso - (moms.length ? 26 : 8) - aparta)
+        // (24-dic) sin ninguna foto que poner debajo, el día y sus cifras a media página, no arriba del todo con el resto vacío
+        readonly property var res: esc.x_resumen
+        property real baja: res && !(res.suelta || []).length && !Object.keys(res.fotos || {}).some(function (k) { return res.fotos[k].length > 0 }) ? 150 : 0
+        Behavior on baja { enabled: esc.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
+        y: grande * (80 + baja) + (1 - grande) * (640 - y0 - filas * paso - (moms.length ? 15 : 3) - aparta)
         activa: esc.arriba && esc.arriba.item.tomaDe !== undefined ? esc.arriba.item.tomaDe : -1      // la toma que se está mirando
         marcas: pCaras.toca && pCaras.item ? pCaras.item.marcas : pVoz.toca && pVoz.item ? pVoz.item.marcas : []
     }

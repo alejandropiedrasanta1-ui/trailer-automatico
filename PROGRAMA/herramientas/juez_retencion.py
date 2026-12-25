@@ -6,6 +6,15 @@ vea profesional y que tenga coherencia y orden cronológico») El JUEZ de un vid
 estima cuánta gente se queda viéndolo y le pregunta a la IA local (Gemma 4 12B, la de vision_ia) lo que solo se ve.
 
   python PROGRAMA/herramientas/juez_retencion.py <video o carpeta> [...] [--sin-ia] [--json salida.json]
+  python PROGRAMA/herramientas/juez_retencion.py <video> --planos [<línea>]
+
+--planos (24-dic, mejora 2922): la IA grande mira el video YA RENDERIZADO plano a plano, con la pregunta del juez del armado
+(juez_plan.video_terminado): lo que el juez del plan no puede ver —el zoom de una foto, un título encima, el recorte de verdad,
+lo que cambió después de él—. <línea> es la que escribió el armado en DATOS/vistas_previas (30min, VERTICAL 1min…) o su .json: da
+los planos y sus nombres; sin ella, los cortes se buscan en la imagen. Pide la tarjeta (0,8 s por plano: el cuadro del medio y, si
+duda, otros dos) y deja <video>.planos.json, que no se vuelve a preguntar, y <video>.planos.jpg, la hoja con los malos. MEDIDO en
+277 planos de la boda 62: caza 7 de 18 malos y señala 2 de 187 buenos; de lo que se le escapa, a ojo (hoja_planos.py). Lo que va
+encima (una luz, un texto sobre un muro) lo puede tomar por malo: mirar la hoja. Si la IA no contesta lo dice, y no deja nada.
 
 Medido (ffmpeg + numpy, en el procesador):
   · cortes (cambio de imagen entre cuadros a 10 c/s): por minuto, plano medio, el más largo y su VARIEDAD (coeficiente de
@@ -337,9 +346,81 @@ def linea(r):
                 ia.get("coherencia", "—"), ia.get("textos", "—"), r["lufs"], len(r["negros"]), len(r["congelados"])))
 
 
+def _los_planos(ruta, linea=None):
+    """[{"a", "b", "toma"}] de lo que se ve en el video: de su línea armada o, sin ella, por sus cortes."""
+    if linea:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import hoja_planos
+        with open(hoja_planos.la_linea(linea), encoding="utf-8") as f:
+            d = json.load(f)
+        return [{"a": round(a, 2), "b": round(b, 2), "toma": hoja_planos.corto(c["ruta"])} for a, b, c in hoja_planos.se_ven(d) if c]
+    m = medir(ruta)
+    bordes = [0.0] + m["cortes"] + [m["dur"]]
+    return [{"a": a, "b": b, "toma": ""} for a, b in zip(bordes, bordes[1:]) if b > a]
+
+
+def los_planos(ruta, linea=None, log=print, destino=None):
+    """(2922) El video terminado, plano a plano: imprime los malos con su minuto y deja su hoja. La lista, o None sin IA grande."""
+    rutas.codigo("juez_plan.py")                     # (pone su carpeta en el camino)
+    os.environ.setdefault("TRAILER_JUEZ_CUADROS", "1")   # aquí se viene a mirar, también desde una prueba en seco
+    import juez_plan
+    base = destino or os.path.splitext(ruta)[0]
+    firma, visto = [os.path.getsize(ruta), int(os.path.getmtime(ruta))], {}
+    try:
+        with open(base + ".planos.json", encoding="utf-8") as f:
+            viejo = json.load(f)
+        visto = viejo.get("visto") or {} if viejo.get("firma") == firma else {}
+    except (OSError, ValueError):
+        pass
+    antes = len(visto)
+    planos = juez_plan.video_terminado(ruta, _los_planos(ruta, linea), log, visto)
+    if planos is None:
+        log("La IA grande no está, no cabe o no contesta: %s. Nada mirado." % __import__("vision_ia").quien_ocupa())
+        return None
+    with open(base + ".planos.json", "w", encoding="utf-8") as f:
+        json.dump({"firma": firma, "video": os.path.basename(ruta), "planos": planos, "visto": visto}, f, ensure_ascii=False, indent=0)
+    malos, nadie = [p for p in planos if p["malo"]], sum(1 for p in planos if p["nota"] is None)
+    log("%s: %d planos, %d malos%s (%d cuadros nuevos)." % (os.path.basename(ruta), len(planos), len(malos),
+                                                          ", %d sin mirar (muy cortos o sin respuesta)" % nadie if nadie else "",
+                                                          len(visto) - antes))
+    for p in malos:
+        log("  %d:%04.1f  %-8s %4.1f s  nota %s  %s  «%s»" % (p["a"] // 60, p["a"] % 60, p["toma"], p["b"] - p["a"], p["nota"], p["malo"],
+                                                            min(p["notas"], key=lambda n: n[1])[3]))
+    if malos:
+        _hoja_malos(ruta, malos, base + ".planos.jpg")
+    return planos
+
+
+def _hoja_malos(ruta, malos, destino, ancho=300, cols=4):
+    from PIL import Image, ImageDraw
+    ims = []
+    for p in malos[:60]:
+        s = min(p["notas"], key=lambda n: n[1])[0]
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.2f" % s, "-i", ruta, "-frames:v", "1", "-vf", "scale=%d:-2" % ancho, "-f",
+                            "image2pipe", "-vcodec", "mjpeg", "-"], capture_output=True, creationflags=SIN)
+        try:
+            ims.append((p, Image.open(io.BytesIO(r.stdout)).convert("RGB")))
+        except Exception:
+            pass
+    if not ims:
+        return
+    alto = max(im.height for _p, im in ims) + 20
+    hoja = Image.new("RGB", (cols * (ancho + 4), int(math.ceil(len(ims) / float(cols))) * alto), (20, 20, 20))
+    dib = ImageDraw.Draw(hoja)
+    for k, (p, im) in enumerate(ims):
+        x, y = (k % cols) * (ancho + 4), (k // cols) * alto
+        dib.text((x + 3, y + 4), "%d:%04.1f %s  %s: %s" % (p["a"] // 60, p["a"] % 60, p["toma"], p["nota"], p["malo"]), fill=(255, 225, 0))
+        hoja.paste(im, (x, y + 20))
+    hoja.save(destino, quality=85)
+
+
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if "--planos" in sys.argv:
+        _k = sys.argv.index("--planos")
+        los_planos(sys.argv[1], sys.argv[_k + 1] if _k + 1 < len(sys.argv) else None)
+        sys.exit()
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     con_ia = "--sin-ia" not in sys.argv
     videos = []

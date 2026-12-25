@@ -272,11 +272,11 @@ def revisar():
     poner("scripting", "Controlar DaVinci Resolve", "armar, colorear y renderizar en DaVinci (Scripting externo = Local)",
           _scripting())
     ok_esc, _ = _escribir()
-    poner("escribir", "Guardar en tus carpetas", "los videos terminados en el Escritorio, los proxies en Videos y los "
-          "colores en DaVinci", ok_esc)
+    poner("escribir", "Guardar en tus carpetas", "todo en %s (videos, proxies y datos) y los colores en DaVinci" % rutas.CASA
+          if rutas.CASA else "los videos terminados en el Escritorio, los proxies en Videos y los colores en DaVinci", ok_esc)
     if rutas.ES_WIN:
         poner("carpetas", "Carpetas protegidas de Windows", "que Windows Defender no bloquee al programa ni a ffmpeg al "
-              "escribir en el Escritorio y en Videos", _cfa())
+              "escribir en %s" % (rutas.CASA or "el Escritorio y en Videos"), _cfa())
         poner("discos", "Leer todos los discos", "usar el material donde esté (D:, discos externos, memorias)", _discos())
         poner("rutas_largas", "Rutas largas", "carpetas de eventos con nombres largos o muy adentro", _rutas_largas())
     elif sys.platform == "darwin":

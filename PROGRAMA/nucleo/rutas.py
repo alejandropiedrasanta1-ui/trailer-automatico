@@ -16,6 +16,16 @@ sys._MEIPASS); los datos Y el trabajo (1 MATERIAL) van POR DENTRO, en %LOCALAPPD
 ~/Library/Application Support/TrailerAutomatico), en «trabajo/». A la vista solo queda, en el Escritorio, una carpeta por
 evento terminado: «EVENTO TERMINADO - <evento>» con «VIDEO TERMINADO» (VIDEO FINAL 1 MIN.mov...) y «PLANTILLAS DE LOS
 VIDEOS» (un proyecto de DaVinci por video, .drp, por si hay que corregir algo). pasar_adentro() mueve lo de antes.
+
+LA CASA (24-dic, la persona: «necesito que el instalador seleccione dónde se va a instalar todo, sin excepción, que no salga
+nada de esa carpeta que escoja o disco diferente»): en Windows el instalador deja elegir una carpeta y TODO vive ahí:
+  <casa>/
+    TrailerAutomatico.casa                         <- la marca (la pone el instalador)
+    Programa/                                      <- el .exe y lo suyo
+    Datos/                                         <- DATOS: ajustes, análisis, IA, trabajo, licencia, temporales y cachés
+    Proxies/ · Material copiado/                   <- los proxies y lo que se copia de una memoria USB
+    EVENTOS TERMINADOS/                            <- los videos (si no se eligió otra carpeta en Ajustes)
+Sin la marca (instalado antes de esto, Mac o desde el código) todo sigue donde estaba.
 """
 import os
 import sys
@@ -39,10 +49,29 @@ def revisar_parada():
         raise Detenido()
 CONGELADO = bool(getattr(sys, "frozen", False))
 NOMBRE_APP = "TrailerAutomatico"
+MARCA_CASA = NOMBRE_APP + ".casa"
+
+
+def _casa():
+    """La carpeta elegida al instalar, o None. Se reconoce por dónde está el propio programa (<casa>/Programa/….exe con la
+    marca arriba), no por una ruta escrita: si el disco cambia de letra, sigue sirviendo. TRAILER_CASA: las pruebas."""
+    if os.environ.get("TRAILER_CASA"):
+        return os.path.abspath(os.environ["TRAILER_CASA"])
+    if CONGELADO and ES_WIN:
+        # (realpath: abierto por el enlace que queda donde estaba antes —mudanza.quitar_programa— también es esta casa)
+        d = os.path.dirname(os.path.dirname(os.path.realpath(sys.executable)))
+        if os.path.isfile(os.path.join(d, MARCA_CASA)):
+            return d
+    return None
+
+
+CASA = _casa()
 
 if CONGELADO:
     PROGRAMA = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
-    if ES_WIN:
+    if CASA:
+        DATOS = os.path.join(CASA, "Datos")
+    elif ES_WIN:
         DATOS = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), NOMBRE_APP)
     elif ES_MAC:
         DATOS = os.path.expanduser("~/Library/Application Support/" + NOMBRE_APP)
@@ -50,11 +79,102 @@ if CONGELADO:
         DATOS = os.path.expanduser("~/." + NOMBRE_APP.lower())
 else:
     PROGRAMA = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # PROGRAMA/nucleo/rutas.py
-    DATOS = os.path.join(PROGRAMA, "datos")
+    DATOS = os.path.join(CASA, "Datos") if CASA else os.path.join(PROGRAMA, "datos")
 # Pruebas (arrastrar una carpeta de mentira sin tocar el material ni los datos de verdad): TRAILER_DATOS y TRAILER_BASE
 if os.environ.get("TRAILER_DATOS"):
     DATOS = os.path.abspath(os.environ["TRAILER_DATOS"])
 CONFIG = os.path.join(DATOS, "config.json")
+
+# Lo que cada librería guarda por su cuenta fuera del programa, y dónde queda con casa (la variable que lo manda ahí y la heredan
+# todos los procesos que abre el programa). HF_HOME no: ahí solo se LEE lo que otra app ya haya bajado (ia_propia._snapshot_hf).
+CACHES_EN_CASA = (("QML_DISK_CACHE_PATH", "qml"), ("PIP_CACHE_DIR", "pip"), ("TORCH_HOME", "torch"),
+                  ("HF_MODULES_CACHE", "hf_modulos"), ("HF_XET_CACHE", "hf_xet"), ("HF_ASSETS_CACHE", "hf_assets"),
+                  ("MPLCONFIGDIR", "matplotlib"), ("NUMBA_CACHE_DIR", "numba"), ("YOLO_CONFIG_DIR", "yolo"),
+                  ("XDG_CACHE_HOME", "xdg"), ("UV_CACHE_DIR", "uv"))
+_DEL_EQUIPO = {}                                    # lo que valían antes: con eso se abre DaVinci (entorno_limpio)
+
+
+def _todo_en_casa():
+    """Con casa, los temporales y las cachés también se quedan en ella (<casa>/Datos/temporal y /cache)."""
+    import tempfile
+    temporal = os.path.join(DATOS, "temporal")
+    try:
+        os.makedirs(temporal, exist_ok=True)
+    except OSError:                                 # el disco no está o es de solo lectura: los del equipo
+        return
+    try:                                            # un proceso hijo (el armado) ya hereda lo nuestro: lo de antes va aquí
+        _DEL_EQUIPO.update(json.loads(os.environ.get("TRAILER_ENTORNO_DE_ANTES") or "{}"))
+    except ValueError:
+        pass
+    valores = {k: temporal for k in ("TEMP", "TMP", "TMPDIR")}
+    valores.update({k: os.path.join(DATOS, "cache", sub) for k, sub in CACHES_EN_CASA
+                    if k in _DEL_EQUIPO or not os.environ.get(k)})
+    oido = os.path.join(DATOS, "ia", "earshot")     # (el oído viejo: si el equipo ya lo tiene bajado y aquí no, se usa el suyo)
+    if ("EARSHOT_HOME" in _DEL_EQUIPO or not os.environ.get("EARSHOT_HOME")) and (os.path.isdir(oido) or not os.path.isdir(
+            os.path.join(os.path.expanduser("~"), ".cache", "earshot"))):
+        valores["EARSHOT_HOME"] = oido
+    for k, v in valores.items():
+        _DEL_EQUIPO.setdefault(k, os.environ.get(k))
+        os.environ[k] = v
+    os.environ["TRAILER_ENTORNO_DE_ANTES"] = json.dumps(_DEL_EQUIPO)
+    tempfile.tempdir = temporal
+
+
+if CASA:
+    _todo_en_casa()
+
+
+def casa_antes():
+    """(24-dic) La casa que quedó apuntada la última vez que se abrió el programa (Datos/casa.txt), si ya no es esta: el disco cambió de
+    letra o la persona movió la carpeta, y lo guardado aún apunta a la otra (mudanza.casa_movida). None si no hay nada que hacer."""
+    if not CASA:
+        return None
+    try:
+        with open(os.path.join(DATOS, "casa.txt"), encoding="utf-8") as f:
+            d = f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return d if d and os.path.normcase(d) != os.path.normcase(CASA) else None
+
+
+def apuntar_casa():
+    if CASA:
+        try:
+            with open(os.path.join(DATOS, "casa.txt"), "w", encoding="utf-8") as f:
+                f.write(CASA)
+        except OSError:
+            pass
+
+
+def casa_instalada():
+    """La casa del programa INSTALADO en este equipo (también desde el código), o None: el registro dice dónde está."""
+    if CASA or not ES_WIN:
+        return CASA
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Uninstall" + "\\" + NOMBRE_APP) as k:
+            d = os.path.dirname(str(winreg.QueryValueEx(k, "InstallLocation")[0]).rstrip("\\/"))
+        return d if d and os.path.isfile(os.path.join(d, MARCA_CASA)) else None
+    except OSError:
+        return None
+
+
+def ajustes_ventana():
+    """Los ajustes de la ventana (tamaño, idioma, menos movimiento). Con casa, en su archivo (Datos/ventana.ini) y no en el
+    registro de Windows; la primera vez trae los que hubiera."""
+    from PySide6.QtCore import QSettings
+    if not CASA:
+        return QSettings(NOMBRE_APP, "ventana")
+    s = QSettings(os.path.join(DATOS, "ventana.ini"), QSettings.Format.IniFormat)
+    if not s.contains("traido"):
+        if not os.environ.get("TRAILER_CASA"):      # (en una prueba no se leen los de la persona)
+            viejos = QSettings(NOMBRE_APP, "ventana")
+            for k in viejos.allKeys():
+                if not s.contains(k):
+                    s.setValue(k, viejos.value(k))
+        s.setValue("traido", "1")
+    return s
 
 # El codigo va ordenado en carpetas (en el .exe / .app todo queda junto en _MEIPASS). Importar rutas pone las carpetas en
 # sys.path, asi los modulos se importan igual que siempre: `import motor`, `import analizar_material`...
@@ -300,7 +420,7 @@ def _salida():
     elegida = leer_config().get("carpeta_terminados")
     if elegida and os.path.isdir(elegida):
         return elegida
-    return _escritorio()
+    return os.path.join(CASA, "EVENTOS TERMINADOS") if CASA else _escritorio()
 
 
 BASE = _base()
@@ -368,8 +488,8 @@ def cache_activa():
 
 
 def carpeta_proxies():
-    """Videos/PROXIES TRAILER AUTOMATICO: los proxies de todos los eventos y plantillas."""
-    return os.path.join(carpeta_videos(), NOMBRE_PROXIES)
+    """Videos/PROXIES TRAILER AUTOMATICO: los proxies de todos los eventos y plantillas (con casa: <casa>/Proxies)."""
+    return os.path.join(CASA, "Proxies") if CASA else os.path.join(carpeta_videos(), NOMBRE_PROXIES)
 
 
 def _tam(ruta, tam):
@@ -613,7 +733,7 @@ def es_video_plantilla(nombre_archivo):
 
 
 TITULO_TIPO = {"xv": "MIS XV", "boda": "MI BODA", "bautizo": "MI BAUTIZO", "graduacion": "MI GRADUACION",
-               "cumpleanos": "MI CUMPLEAÑOS"}
+               "cumpleanos": "MI CUMPLEAÑOS", "otro": "MI VIDEO"}
 _TITULO = {"mt": None, "v": "MI EVENTO"}
 
 
@@ -1169,7 +1289,7 @@ def fuentes():
 
 
 def crear_carpetas():
-    for d in list(CARPETAS.values()) + [ANALISIS, RESPALDOS]:
+    for d in list(CARPETAS.values()) + [ANALISIS, RESPALDOS] + ([SALIDA] if CASA else []):
         os.makedirs(d, exist_ok=True)
 
 
@@ -1317,6 +1437,11 @@ def entorno_limpio():
                    or k.upper() in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "TCL_LIBRARY", "TK_LIBRARY", "SSL_CERT_FILE",
                                     # (30-nov) el modo liviano limita los hilos de NUESTRA IA; DaVinci (MKL/OpenMP) no
                                     "OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"))}
+    env.pop("TRAILER_ENTORNO_DE_ANTES", None)
+    for k, v in _DEL_EQUIPO.items():         # (24-dic) los temporales y cachés de la casa son del programa, no de DaVinci
+        env.pop(k, None)
+        if v is not None:
+            env[k] = v
     # (22-dic, VISTO) un proceso nuestro que va sin tarjeta (CUDA_VISIBLE_DEVICES=-1) le pasaba eso a DaVinci: sin CUDA,
     # se cerraba solo al abrir el primer proyecto
     if env.get("CUDA_VISIBLE_DEVICES", "x").strip() in ("", "-1"):

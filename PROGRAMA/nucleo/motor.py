@@ -242,8 +242,15 @@ TURNO_AVISO_S = 30.0
 
 
 def _ruta_turno():
+    """El mismo archivo para todos (el instalado, el código, la API, un script): con casa (24-dic), en la del instalado."""
     import tempfile
-    return os.path.join(tempfile.gettempdir(), "TrailerAutomatico_davinci.candado")
+    casa = rutas.casa_instalada()
+    d = os.path.join(casa, "Datos", "temporal") if casa else tempfile.gettempdir()
+    try:
+        os.makedirs(d, exist_ok=True)
+    except OSError:
+        d = tempfile.gettempdir()
+    return os.path.join(d, "TrailerAutomatico_davinci.candado")
 
 
 def _tomar_turno(f):
@@ -1327,6 +1334,12 @@ def _que_se_ve(i):
         return ""
 
 
+def _de_todo(tipo_evento):
+    """(24-dic) ¿El evento es de tipo «Otro» (deporte, viajes, un negocio)? nucleo/otro.py"""
+    import otro
+    return otro.es(tipo_evento)
+
+
 def _partes_nombre(i, nota, tipo_evento):
     """(fijas, opcionales): lo que va siempre tras el número (papel, momento) y al final (los cortes), y lo que entra
     si cabe, en orden: lo que ve la IA, momentos clave, quién sale, belleza."""
@@ -1378,6 +1391,9 @@ def _partes_nombre(i, nota, tipo_evento):
                 opc.append("SIN LOS NOVIOS" if boda else "SIN LA FESTEJADA")
     if ia.get("belleza"):
         opc.append("BELLEZA %s DE 10" % ia["belleza"])
+    if _de_todo(tipo_evento):                        # (24-dic) un «Otro»: ni (FIESTA), ni el vals, ni «sin la festejada»
+        cabeza = " " + papel if papel else ""
+        opc = [x for x in (escena, ", ".join(y for y in (plano, camara) if y)) if x]
     texto = (nota or {}).get("texto") or ""
     cola = [_para_nombre(p.replace(" s", " S")) for p in texto.split(" · ") if p.strip()] if texto else []
     return cabeza, opc, cola
@@ -1487,7 +1503,7 @@ def nombre_corto(base, i, tipo_evento, ext):
     tipo y número, momento y una frase de NOMBRE_FRASE_PALABRAS palabras con lo que se ve —«VIDEO HORIZONTAL 015
     (CEREMONIA) - EL SACERDOTE BENDICE A LOS NOVIOS»—; el papel, los cortes y sus motivos van DENTRO del archivo
     (metadatos.py: TIPO DE TOMA, CORTES, RESUMEN)."""
-    mom = MOMENTO_NOMBRE.get(i.get("momento"))
+    mom = None if _de_todo(tipo_evento) else MOMENTO_NOMBRE.get(i.get("momento"))
     ia = i.get("ia") or {}
     det = ia.get("detalle") or {}
     frase = _para_nombre(_dice(det.get("que_pasa"), tipo_evento)) or _para_nombre(_dice(ia.get("escena"), tipo_evento)) or \
@@ -3820,14 +3836,22 @@ def instalar_fuentes(log=print):
     elif rutas.ES_WIN:
         import winreg
         sistema = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-        destino = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")
+        usuario = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")
+        # (24-dic) con casa, la fuente vive en ella y Windows solo guarda dónde está (el registro admite cualquier carpeta)
+        destino = os.path.join(rutas.DATOS, "fuentes_windows") if rutas.CASA else usuario
         os.makedirs(destino, exist_ok=True)
         clave = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows NT\CurrentVersion\Fonts")
         try:
+            puestas = {str(winreg.EnumValue(clave, i)[1]).lower() for i in range(winreg.QueryInfoKey(clave)[1])}
             for f in archivos:
-                if os.path.exists(os.path.join(sistema, f)) or os.path.exists(os.path.join(destino, f)):
+                en = os.path.join(destino, f)
+                # (24-dic) estar en la carpeta no basta: con casa, Windows la busca donde diga el registro (tras cambiar de casa, o
+                # de letra el disco, el archivo está y Windows no la ve)
+                if os.path.exists(os.path.join(sistema, f)) or os.path.exists(os.path.join(usuario, f)) or \
+                        (os.path.exists(en) and (not rutas.CASA or en.lower() in puestas)):
                     continue
-                shutil.copy2(os.path.join(origen[f], f), os.path.join(destino, f))
+                if not os.path.exists(en):
+                    shutil.copy2(os.path.join(origen[f], f), en)
                 nombre = os.path.splitext(f)[0].replace("-", " ")
                 winreg.SetValueEx(clave, "%s (%s)" % (nombre, "OpenType" if f.lower().endswith(".otf") else "TrueType"),
                                   0, winreg.REG_SZ, os.path.join(destino, f))
@@ -3978,7 +4002,9 @@ def cargar_perfiles():
     """{clave: perfil} de perfiles_evento.json (boda, xv, bautizo, graduacion, cumpleanos)."""
     try:
         with open(rutas.perfiles(), encoding="utf-8") as f:
-            return {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+            import otro                              # (24-dic) el tipo «Otro», también con unos perfiles editados de antes
+            return dict({otro.TIPO: otro.perfil(otro.TIPO)},
+                        **{k: v for k, v in json.load(f).items() if not k.startswith("_")})
     except Exception:
         return {"xv": {"nombre": "XV años", "momentos": {"MAQUILLAJE": "Maquillaje", "IGLESIA": "Iglesia",
                                                         "FIESTA": "Fiesta"}}}
@@ -5116,11 +5142,14 @@ def _destino_usb(carpeta, bytes_):
     con mas espacio. None si no cabe en ninguno."""
     import shutil
     nombre = os.path.basename(os.path.normpath(carpeta)) or "MATERIAL"
-    opciones = [os.path.join(rutas.carpeta_videos(), NOMBRE_COPIAS_USB)]
-    try:
-        opciones += [os.path.join("%s:\\" % x, NOMBRE_COPIAS_USB) for x in rutas._discos()]
-    except Exception:
-        pass
+    if rutas.CASA:                                # (24-dic, la persona: «que no salga nada de esa carpeta») solo en la casa
+        opciones = [os.path.join(rutas.CASA, "Material copiado")]
+    else:
+        opciones = [os.path.join(rutas.carpeta_videos(), NOMBRE_COPIAS_USB)]
+        try:
+            opciones += [os.path.join("%s:\\" % x, NOMBRE_COPIAS_USB) for x in rutas._discos()]
+        except Exception:
+            pass
     for base in opciones:
         try:
             raiz = os.path.splitdrive(base)[0] + "\\"
@@ -5234,7 +5263,7 @@ def _repaso_caras(analisis, log, tipo_evento="xv"):
     def correr():
         try:
             import caras
-            quien = {"boda": "los novios", "xv": "la festejada"}.get(tipo_evento, "la persona festejada")
+            quien = {"boda": "los novios", "xv": "la festejada", "otro": "quien más sale"}.get(tipo_evento, "la persona festejada")
             caras.repaso(analisis.get("items") or [], log, quien=quien, protas=2 if tipo_evento == "boda" else 1)
         except Exception:
             pass
@@ -6510,7 +6539,8 @@ def _de_otra_categoria(elegidas, verticales, infos, cat):
     marcado a mano nunca se quita entero."""
     import plantilla_ref
     # (7-dic) AUTOMATICO 1-3 (automaticas.py) son de los dos tipos: nunca quedan fuera
-    vert = [n for n in elegidas if n in verticales and n in infos and not infos[n].get("automatico")]
+    # (24-dic) ni las referencias que sube la persona: valen para cualquier tema
+    vert = [n for n in elegidas if n in verticales and n in infos and not plantilla_ref.de_las_dos(infos[n])]
     fuera = [n for n in vert if plantilla_ref.categoria(infos[n]) != cat]
     return fuera if len(fuera) < len(vert) else []
 
@@ -6637,8 +6667,10 @@ def armar_plantillas_ref(evento, tipo_evento, log=print, tres_min=False, hechas=
     # (12-dic, VISTO con probar_en_seco en la boda del 27-nov: 87 videos, ninguno vertical) una plantilla vertical solo
     # se arma con tomas verticales (armar_ref.solo_vertical): sin ninguna, se salta con su porqué en vez de reventar en
     # armar_ref y, si eran todas, acabar en «DaVinci se cerró armando las plantillas»
-    try:
-        sin_verticales = not any(armar_ref.solo_vertical(i) for i in (analisis or {}).get("items") or [])
+    try:                                     # (24-dic) en un «Otro» lo acostado entra recortado a lo importante
+        import otro
+        sin_verticales = not otro.es(tipo_evento) and not any(
+            armar_ref.solo_vertical(i) for i in (analisis or {}).get("items") or [])
     except Exception:
         sin_verticales = False
     saltadas = set()

@@ -208,7 +208,8 @@ def _ps(t):
 # ------------------------------------------------------------------ instalar
 def _instalar_windows(ruta):
     """Lanza el instalador en silencio y vuelve: el instalador cierra esta tarea (se llama igual) y reemplaza el programa."""
-    subprocess.Popen([ruta, "/silencioso", "/noabrir"], cwd=os.path.dirname(ruta), close_fds=True,
+    import actualizaciones
+    subprocess.Popen([ruta, "/silencioso", "/noabrir"] + actualizaciones.donde_esta(), cwd=os.path.dirname(ruta), close_fds=True,
                      creationflags=0x00000008 | 0x00000200 | SIN_VENTANA)
 
 

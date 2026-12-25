@@ -1,4 +1,5 @@
 // (22-dic) Un número que cuenta hasta su valor (y de ahí al siguiente). Con cifras del mismo ancho: no tiembla al contar.
+// (24-dic) Los miles, con su punto («4.788»): como los dice el resto del programa (progreso._miles).
 import QtQuick
 
 Text {
@@ -20,7 +21,7 @@ Text {
     }
     function desdeCero() { cuenta.stop(); v = 0; _ir() }
     NumberAnimation { id: cuenta; target: an; property: "v"; duration: an.dura; easing.type: Easing.OutCubic }
-    text: antes + v.toFixed(decimales) + detras
+    text: antes + (decimales > 0 || v < 999.5 ? v.toFixed(decimales) : v.toFixed(0).replace(/\B(?=(\d{3})+$)/g, ".")) + detras
     color: "#F4F5F5"
     font.features: ({ "tnum": 1 })
 }

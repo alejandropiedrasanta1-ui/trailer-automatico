@@ -28,6 +28,7 @@ import base64
 import hashlib
 import platform
 import subprocess
+import sys
 import urllib.request
 
 import rutas
@@ -194,6 +195,14 @@ def descargar(archivo, progreso=None, cancelado=None, timeout=30, carpeta=None):
     return destino
 
 
+def donde_esta():
+    """(24-dic) Para el instalador: la carpeta del programa abierto, que la versión nueva quede en la MISMA (la que eligió la
+    persona al instalar) aunque el registro de Windows diga otra o ya no esté."""
+    if rutas.CONGELADO and rutas.ES_WIN:
+        return ["/dir=" + os.path.dirname(os.path.realpath(sys.executable))]
+    return []
+
+
 def servicio_mac_instalado():
     return rutas.ES_MAC and os.path.exists(SERVICIO_MAC)
 
@@ -201,7 +210,7 @@ def servicio_mac_instalado():
 def instalar(ruta, reabrir=True):
     """Lanza la instalacion y vuelve enseguida: el programa debe cerrarse despues (el instalador lo cierra si sigue abierto)."""
     if rutas.ES_WIN:
-        args = [ruta] if reabrir else [ruta, "/silencioso", "/noabrir"]
+        args = [ruta] + (["/actualizar"] if reabrir else ["/silencioso", "/noabrir"]) + donde_esta()
         subprocess.Popen(args, close_fds=True, cwd=os.path.dirname(ruta),
                          creationflags=0x00000008 | 0x00000200)   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
         return "windows"

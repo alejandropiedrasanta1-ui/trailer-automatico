@@ -1,45 +1,59 @@
-// (23-dic) EL TÍTULO de una escena, el mismo en todas: en grande lo que pasa y, en su mismo renglón, el detalle (de qué video, en
-// qué va). Al cambiar, el de antes sube y se va y después entra el nuevo desde abajo: nunca dos encimados.
+// (24-dic, la persona: «menos texto es mejor, en vez de texto motion graphics») Las escenas ya no llevan título que cuente lo que se
+// está viendo: solo el CAPÍTULO, en una o dos palabras y con su dibujo, sobre la imagen. Al cambiar, el de antes sube y se va y después
+// entra el nuevo desde abajo (nunca dos encimados) y su dibujo da un salto.
+//   EscenaTitulo { texto: "La ceremonia"; icono: "iglesia"; tinte: "9FB7FF"; tam: 40; letra: raiz.familia; vivo: raiz.vivo }
 import QtQuick
 
 Item {
     id: et
     property string texto: ""
-    property string detalle: ""
+    property string icono: ""
+    property string tinte: "E2B04F"          // el color de su dibujo, sin «#»
     property string letra: "Segoe UI"
     property bool vivo: true
     property real tam: 40
-    property bool centro: false
     property color tono: "#F4F5F5"
-    property color tonoDetalle: "#C9D2D5"
     property string nuevo: ""
     property string viejo: ""
-    property string viejoD: ""
-    property string ultimoD: ""
+    property string iconoV: ""               // el dibujo y el color de cada uno
+    property string iconoN: ""
+    property string tinteV: ""
+    property string tinteN: ""
     property real f: 1
-    width: 1150; height: tam * 1.36
+    width: 600; height: tam * 1.36
+    visible: nuevo !== "" || f < 0.26
     function seg(v, a, b) { return Math.max(0, Math.min(1, (v - a) / (b - a))) }
-    onTextoChanged: pon()
-    Component.onCompleted: { nuevo = texto; ultimoD = detalle }
-    onDetalleChanged: if (texto === nuevo) ultimoD = detalle      // (si cambian los dos, el de antes se va con el suyo)
+    onTextoChanged: Qt.callLater(pon)        // (su dibujo y su color cambian en el mismo golpe)
+    onIconoChanged: if (texto === nuevo) iconoN = icono
+    onTinteChanged: if (texto === nuevo) tinteN = tinte
+    Component.onCompleted: { nuevo = texto; iconoN = icono; tinteN = tinte }
     function pon() {
         if (texto === nuevo) return
-        viejo = vivo && visible ? nuevo : ""; viejoD = ultimoD; nuevo = texto; ultimoD = detalle
-        if (vivo && visible) { f = viejo === "" ? 0.26 : 0; cambia.restart() } else { cambia.stop(); f = 1 }
+        viejo = vivo && visible ? nuevo : ""; iconoV = iconoN; tinteV = tinteN
+        nuevo = texto; iconoN = icono; tinteN = tinte
+        if (vivo) { f = viejo === "" ? 0.26 : 0; cambia.restart() } else { cambia.stop(); f = 1 }
     }
-    NumberAnimation { id: cambia; target: et; property: "f"; to: 1; duration: 820 }
+    NumberAnimation { id: cambia; target: et; property: "f"; to: 1; duration: 720 }
     component Renglon: Item {
         id: re
-        property string grande: ""
-        property string chico: ""
-        readonly property real todo: gr.width + (chico !== "" ? et.tam * 0.42 + ch.implicitWidth : 0)
-        x: et.centro ? (et.width - todo) / 2 : 0; width: et.width; height: et.height
-        Text { id: gr; text: re.grande; color: et.tono; elide: Text.ElideRight
-            width: Math.min(implicitWidth, et.width - (re.chico !== "" ? ch.implicitWidth + et.tam * 0.42 : 0))
-            font.family: et.letra; font.pixelSize: et.tam; font.weight: Font.Bold; font.letterSpacing: -et.tam * 0.012 }
-        Text { id: ch; anchors.left: gr.right; anchors.leftMargin: et.tam * 0.42; anchors.baseline: gr.baseline; text: re.chico; color: et.tonoDetalle
-            font.family: et.letra; font.pixelSize: Math.round(Math.max(16, et.tam * 0.45)); font.features: ({ "tnum": 1 }) }
+        property string dice: ""
+        property string dibujo: ""
+        property string color_: ""
+        property real salta: 1
+        readonly property real lado: Math.round(et.tam * 0.86)
+        width: et.width; height: et.height
+        Image {
+            visible: re.dibujo !== ""; anchors.verticalCenter: parent.verticalCenter; width: re.lado; height: width; scale: re.salta; smooth: true
+            source: re.dibujo === "" ? "" : "image://icono/" + re.dibujo + "/" + re.color_ + "/" + Math.max(8, width); sourceSize: Qt.size(width * 2, height * 2)
+        }
+        Text {
+            // (si no cabe se achica entero: que el Text buscara él su tamaño era volver a medirlo varias veces en cada capítulo)
+            x: re.dibujo !== "" ? re.lado + et.tam * 0.34 : 0; anchors.verticalCenter: parent.verticalCenter; transformOrigin: Item.Left
+            scale: Math.min(1, (et.width - x) / Math.max(1, implicitWidth)); text: re.dice === "" ? "" : qsTr(re.dice); color: et.tono
+            font.family: et.letra; font.pixelSize: et.tam; font.weight: Font.Bold; font.letterSpacing: -et.tam * 0.012
+        }
     }
-    Renglon { grande: et.viejo; chico: et.viejoD; visible: et.viejo !== "" && et.f < 0.26; opacity: 1 - et.seg(et.f, 0, 0.24); y: -14 * et.seg(et.f, 0, 0.26) }
-    Renglon { grande: et.nuevo; chico: et.detalle; opacity: et.seg(et.f, 0.26, 0.7); visible: opacity > 0.01; y: 18 * Math.pow(1 - et.seg(et.f, 0.26, 1), 3) }
+    Renglon { dice: et.viejo; dibujo: et.iconoV; color_: et.tinteV; visible: et.viejo !== "" && et.f < 0.26; opacity: 1 - et.seg(et.f, 0, 0.24); y: -14 * et.seg(et.f, 0, 0.26) }
+    Renglon { dice: et.nuevo; dibujo: et.iconoN; color_: et.tinteN; opacity: et.seg(et.f, 0.26, 0.6); visible: opacity > 0.01
+        y: 18 * Math.pow(1 - et.seg(et.f, 0.26, 0.86), 3); salta: 1 + 0.22 * Math.sin(Math.PI * et.seg(et.f, 0.5, 1)) }
 }

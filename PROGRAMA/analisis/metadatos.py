@@ -1136,6 +1136,9 @@ def campos_de(item, voz=None, caras=None, receta=None, ref=None):
     voz: lo que DaVinci entendio al escucharla (escenas_ia: «pasajes»); caras: las personas reconocidas (personas.json).
     (18-nov, la persona: «mejora más los metadatos: nivel de exposición, si hay sonido o voz útil, más metadatos
     útiles aunque crezca el triple») El comentario va por partes: CONTENIDO | IMAGEN | SONIDO | PERSONAS | TÉCNICO."""
+    import otro
+    if otro.activo():                             # (24-dic) un «Otro» (deporte, viajes, un negocio): ni ceremonia, ni vals
+        item = otro.sin_fiesta(item)
     ia = item.get("ia") or {}
     momento = str(item.get("momento") or "").strip()
     escena = str(ia.get("escena") or "").strip()

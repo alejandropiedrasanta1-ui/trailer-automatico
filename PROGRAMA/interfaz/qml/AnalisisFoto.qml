@@ -39,8 +39,11 @@ Item {
         if (!_pide && puesta === u && toma === t) return
         _pide = { u: u, t: t, k: k === undefined ? -1 : k }
         var im = _enB ? imA : imB
-        if (String(im.source) === u && im.status === Image.Ready) _entra(im); else im.source = u
+        if (String(im.source) !== u) _lee(im, u)
+        if (im.status === Image.Ready) _entra(im)            // (de memoria ya está: sale con su frase, en el mismo cuadro)
     }
+    // de memoria (image://analisis), al momento y NUNCA con «asynchronous»; un archivo, en el hilo que los lee
+    function _lee(im, u) { im.asynchronous = u.slice(0, 8) !== "image://"; im.source = u }
     // esa toma no tiene cuadro: el marco a oscuras con sus letras
     function sinFoto(t, k) {
         if (t === toma && !_pide) return
@@ -131,9 +134,9 @@ Item {
         function empieza(u, k) {
             if (k < 0) return
             var c = fo.cinta.mapToItem(fo, fo.cinta.centro(k).x, fo.cinta.centro(k).y)
-            desdeX = c.x; desdeY = c.y; suya = k; v = 1; imC.source = u; seVa.restart()
+            desdeX = c.x; desdeY = c.y; suya = k; v = 1; fo._lee(imC, u); seVa.restart()
         }
-        function debajo(u) { seVa.stop(); v = 1; imC.source = u; espera.restart() }
+        function debajo(u) { seVa.stop(); v = 1; fo._lee(imC, u); espera.restart() }
         Timer { id: espera; interval: 760 }
         SequentialAnimation { id: seVa
             NumberAnimation { target: deja; property: "v"; from: 1; to: 0; duration: 480; easing.type: Easing.InCubic }
@@ -198,7 +201,7 @@ Item {
     }
     Item { id: cima; anchors.fill: parent; opacity: fo.hay ? Math.max(0, Math.min(1, (fo.nace - 0.8) / 0.2)) : 0; visible: opacity > 0.01
         transform: Translate { x: tiembla.x } }
-    Image { id: imA; visible: false; asynchronous: true; mipmap: true; onStatusChanged: { fo._entra(imA); fo._falla(imA) } }
-    Image { id: imB; visible: false; asynchronous: true; mipmap: true; onStatusChanged: { fo._entra(imB); fo._falla(imB) } }
-    Image { id: imC; visible: false; asynchronous: true; mipmap: true }
+    Image { id: imA; visible: false; mipmap: true; onStatusChanged: { fo._entra(imA); fo._falla(imA) } }
+    Image { id: imB; visible: false; mipmap: true; onStatusChanged: { fo._entra(imB); fo._falla(imB) } }
+    Image { id: imC; visible: false; mipmap: true }
 }

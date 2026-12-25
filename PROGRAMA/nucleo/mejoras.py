@@ -2364,6 +2364,60 @@ registrar(2845, "Cada escena entera y a su hora", True,
 registrar(2886, "El recorte vertical no busca dos veces lo que no está", True,
           "(24-dic, MEDIDO en la boda 62: 480 de los 633 s de la revisión eran del vertical de 1 min) si la IA ya buscó a la pareja "
           "o a la festejada en un trozo y no está, se anota y no se vuelve a buscar en cada plan. Apagada, como antes")
+registrar(2915, "Si es la ceremonia, no cuenta como fiesta", True,
+          "(24-dic; MEDIDO en 12 eventos: acierta en 5 de 6) cuando la IA ve ceremonia al mirar la toma de principio a fin y fiesta "
+          "en la primera mirada (la ceremonia en el salón, con las mesas puestas), vale lo que vio entera. No reanaliza nada. "
+          "Apagada, como antes")
+registrar(2907, "En unos XV años no hay novios", True,
+          "(24-dic; MEDIDO en 20 tomas de un XV: a quién enseña la toma, de 18 a 20 bien) la IA que mira cada toma solo puede elegir "
+          "a los protagonistas de ese evento: a la quinceañera, de blanco y con corona, la llamaba a veces «novia». Apagada, como antes")
+registrar(2908, "Lo borroso lo decide lo que se ve, no la medida", True,
+          "(24-dic; MEDIDO en 70 tomas de dos XV: tiraba 5 de 61 buenas; ahora, ninguna) de noche o con luces el programa mide "
+          "desenfoque donde no lo hay y la IA que mira cada toma a veces lo copiaba: un brindis nítido quedaba fuera por «borroso». "
+          "Apagada, como antes")
+
+registrar(2919, "La salida de los novios es de la ceremonia", True,
+          "(24-dic, VISTO en una ceremonia civil en el salón de la fiesta) la salida de los novios, minutos después de los "
+          "anillos o el beso, cuenta como ceremonia aunque alrededor haya mesas, chispas o burbujas. No reanaliza nada. Apagada, "
+          "como antes")
+registrar(2918, "La primera mirada, sin releer la pregunta", True,
+          "(24-dic) la pregunta de la primera mirada es la misma en todas las tomas: la IA grande la recuerda y lee solo los "
+          "cuadros (la mitad que antes). Apagada, la lee entera cada vez")
+registrar(2917, "La IA grande sí cabe con DaVinci abierto", True,
+          "(24-dic, VISTO en el registro del 21, 22 y 23-dic) el programa creía que la IA grande ocupa 11 GB, como la de antes; la de "
+          "hoy, 8,5. Con DaVinci abierto decía «no cabe» y el vertical se encuadraba sin ella. Apagada, como antes")
+registrar(2916, "La pregunta de cada toma, sin releer lo que no cambia", True,
+          "(24-dic; MEDIDO alternando, 20 tomas: un 30 % menos de tiempo por toma) lo que es igual en todas las tomas va en un "
+          "mensaje aparte y la IA grande lo recuerda de una a otra. Apagada, lo lee entero cada vez")
+registrar(2914, "En vertical, los dos novios si caben", True,
+          "(24-dic; MEDIDO a ojo en 52 franjas de una boda: bien, de 38 a 50; mal, de 9 a 1) al recortar una toma acostada a 9:16 en "
+          "una boda, la IA grande busca la cabeza de ella y la de él: la franja lleva a los dos si caben y, si no, a ella entera. "
+          "Apagada, como antes")
+registrar(2913, "La hora loca, la liga y la bendición, por su nombre", True,
+          "(24-dic; MEDIDO: el momento clave, de 134 a 143 bien en 162 tomas de cinco bodas) la IA que mira cada toma ya puede "
+          "decir que es la hora loca, la liga o la bendición de la familia: antes no estaban en su lista y decía «brindis», «pastel» "
+          "o nada. Apagada, como antes")
+registrar(2912, "La fase, también en la ceremonia civil o en el salón", True,
+          "(24-dic; MEDIDO: la parte del evento, de 69 a 104 bien en 110 tomas de cuatro bodas sin iglesia) la IA que mira cada "
+          "toma de principio a fin sabe que la ceremonia puede ser ante un abogado, en una casa o en el salón de la cena. Apagada, "
+          "como antes")
+registrar(2911, "La ceremonia civil no es la fiesta", True,
+          "(24-dic; MEDIDO: el momento, de 22 a 29 bien en 39 tomas de bodas civiles, y de 46 a 50 en 52 de una de iglesia) "
+          "la primera mirada de cada toma reconoce el cortejo y la firma aunque sean en el salón, con las mesas puestas, y no toma "
+          "por ceremonia la bendición de la familia en casa. Apagada, como antes")
+registrar(2910, "Un beso, solo si es un beso", True,
+          "(24-dic; MEDIDO en 126 cuadros de 12 eventos: 10 besos y 110 abrazos, bailes o bendiciones) el «beso» que la IA ve en "
+          "un cuadro suelto solo cuenta si otra IA o lo que se dijo de la toma lo sostiene. No vuelve a analizar nada. Apagada, "
+          "como antes")
+registrar(2896, "Una bendición o un baile no es un posado", True,
+          "(24-dic, VISTO en la boda 62: la familia echando pétalos a los novios contaba como «la familia posando», que sale una "
+          "sola vez) en lo ya analizado, si el momento de la toma o las IA de acciones dicen que bailan, bendicen o brindan, el "
+          "armado no la trata como una foto de grupo. No vuelve a analizar nada. Apagada, como antes")
+registrar(2895, "Posar es mirar a la cámara", True,
+          "(24-dic, la persona: «mejora todas las IAs»; VISTO en la boda 62: de 23 tomas que la IA llamó «posan», 18 no posaban: "
+          "la bendición de la familia, los novios oyendo el brindis, un baile abrazados; MEDIDO en cinco bodas: lo que hacen, de 138 "
+          "a 146 bien en 162 tomas) la IA que mira las tomas ya distingue "
+          "posar para la foto de estar ahí mirando o escuchando, y nombra las bendiciones de familia. Apagada, como antes")
 registrar(2894, "El video del dron entra volando", True,
           "(24-dic, la persona: «mejora su intro»; VISTO en la boda 62: segundo y medio quieto y la fecha tapando la fachada) abre "
           "de negro con el vuelo a toda velocidad, que se frena en un golpe de la canción cuando ya se ve el lugar entero; ahí "
@@ -2389,6 +2443,17 @@ registrar(2891, "En vertical, ninguna cara partida por el borde", True,
 registrar(2889, "El volumen, medido en la sexta parte del tiempo", True,
           "(24-dic, MEDIDO en el de 30 min de la boda 62: 37 s, ahora 6,6) antes de dejar el audio a -14 LUFS se mide con la misma "
           "norma pero sin pasar por el normalizador; el audio que queda es el mismo. Apagada, como antes")
+registrar(2921, "Ningún plano sin que el juez lo vea", True,
+          "(24-dic, VISTO en la boda 62 ya renderizada: el único plano malo del vertical, el novio saliéndose por el borde, era el "
+          "único de sus 29 que nadie había mirado) después del juez, varios pasos cambian planos y lo que él no conocía pasaba por "
+          "bueno. Ahora, lo último de cada plan, mira eso —también las tomas de apoyo de un momento en vivo— y lo malo deja su sitio a "
+          "otro trozo de su hora. Lo ya visto no se vuelve a mirar. Apagada, como antes")
+registrar(2920, "El juez ve la foto como sale en el video", True,
+          "(24-dic, VISTO en el de 30 min de la boda 62: de sus 16 planos malos, 10 eran fotos con buena nota) la miraba entera y el "
+          "video la enseña recortada y empezando más de cerca: la novia salía sin cabeza con un 8. MEDIDO en 130 fotos: de 20 malas "
+          "veía 7 y ahora 17, y las otras 3 quedan como flojas. La floja (de espaldas, algo que tapa, sin cara a la vista) cede su "
+          "sitio a una mejor de su mismo rato y no van más de dos seguidas sin una cara (el pastel solo). Las mira cuando el plan ya "
+          "casi no cambia: casi las mismas preguntas que antes. Apagada, como antes")
 registrar(2888, "El juez también mira las fotos", True,
           "(24-dic, VISTO en el de 30 min de la boda 62: una espalda tapando media foto durante 12 s, unos altavoces, una movida) "
           "las fotos que van a salir las mira la IA una vez, como a los videos: las tapadas, de espaldas, movidas o vacías no "
@@ -2410,6 +2475,50 @@ registrar(2806, "En vertical se ve a los novios", True,
           "(23-dic, VISTO en el vertical de la boda del 14-nov: una señora de perfil y los novios fuera) en 1 y 3 min, un plano "
           "horizontal recortado que no enseña a los novios o a la festejada, o solo le asoma la cara por abajo, se cambia por "
           "otro trozo u otra toma. Apagada, como antes")
+# 2930-2934 (24-dic, la persona: «mejora las animaciones»): la ventana, MIRADA cuadro a cuadro con capturas_web/guion_movimiento.py
+registrar(2945, "Sin frases en bucle", True,
+          "(24-dic, VISTO en la boda 62: «…siempre se han, se han, se han, se han…» pegado a un buen discurso) donde Whisper no "
+          "entiende lo que se dice, a veces repite lo mismo sin parar: esas frases ya no se escriben. Una oración que se repite de "
+          "verdad se oye con confianza y se queda. Solo en lo que se escuche desde ahora. Apagada, como antes")
+registrar(2944, "Un discurso largo no es un estribillo", True,
+          "(24-dic, MEDIDO en la boda 62: el discurso más largo, 193 s de un familiar, se tiraba porque un texto largo siempre "
+          "repite palabras) si un pasaje se repite se mira de 40 en 40 palabras. Los estribillos siguen fuera. Solo en lo que se "
+          "escuche desde ahora. Apagada, como antes")
+registrar(2942, "Un pasaje, una voz", True,
+          "(24-dic, VISTO en el XV del 19-dic: la carta del papá, 87 s, se perdía entera porque detrás, sin pausa, el animador da las "
+          "gracias) si en un pasaje hablan dos por turnos se parte donde cambia la voz, en vez de tirarlo; y una frase con un hueco "
+          "de música en medio son dos. Solo en lo que se escuche desde ahora. Apagada, como antes")
+registrar(2943, "Una risa no es un llanto", True,
+          "(24-dic, «mejora todas las IAs»; MEDIDO en una boda y un XV, 153 min: de las 3 risas «seguras» una era la madre hablando "
+          "entre sollozos y otra un carraspeo) la risa se oye en dos pasos, de cerca, y se compara con un llanto, un rezo y una "
+          "tos. Quedan 2 y las dos lo son. Solo en lo que se escuche desde ahora. Apagada, como antes")
+registrar(2941, "El idioma, solo si de verdad se oye", True,
+          "(24-dic, VISTO en la boda 62: el animador, en español, quedó escrito en inglés por un «What?» de la canción) Whisper "
+          "cambia de idioma solo con 3 s de voz o más y si en ese idioma se entiende mejor que en español. En 348 tomas ya "
+          "escuchadas, las 2 que salieron en otro idioma eran falsas. Solo en lo que se escuche desde ahora. Apagada, como antes")
+registrar(2940, "El oído entra en la tarjeta en cuanto cabe", True,
+          "(24-dic, «mejora todas las IAs»; MEDIDO en la boda 62, 133 tomas: aparta 0,8 GB de video en vez de 2,2 y oye lo mismo) "
+          "con la IA grande cargada pedía 4,5 GB libres y, si no los había, escuchaba TODO en el procesador, decenas de veces más "
+          "lento. Ahora pide 2, espera un poco si no hay sitio y vuelve a mirar en cada toma. Apagada, como antes")
+registrar(2930, "Al cambiar de página, una se va y luego entra la otra", True,
+          "la de antes se va hacia su lado en 0,1 s y la nueva entra después (VISTO: al volver al Inicio, Ajustes quedaba 170 ms "
+          "encimado sobre el astrolabio); las piezas del Inicio llegan una tras otra en 0,35 s. Apagada, el fundido de antes")
+registrar(2931, "Las páginas entran en medio segundo", True,
+          "Horizontal, Vertical y Ajustes salen por partes en 0,4-0,65 s (tardaban de 0,9 a 1,3 y el botón principal salía a los "
+          "0,65). Apagada, a su paso de antes")
+registrar(2932, "Soltar la carpeta: la recibe la esmeralda", True,
+          "«Suelta aquí» sube a su sitio y se retira (salía y se iba de golpe), y al soltar se mete en la esmeralda del astrolabio, que "
+          "la recibe con su onda (qml/Soltar.qml). Apagada, la hoja de siempre")
+registrar(2933, "El astrolabio viaja a la sala", True,
+          "al entrar un evento a la sala de espera, el astrolabio va a su sitio nuevo y el título llega cuando se fue el otro (se veían "
+          "dos astrolabios a la vez). Apagada, un fundido de una imagen a la otra")
+registrar(2934, "La espera, viva desde el principio", True,
+          "la tira de la sala respira mientras no hay ninguna toma medida (eran dos bloques grises quietos). Apagada, quieta")
+registrar(2935, "Se entra al armado por la esmeralda", True,
+          "al pulsar «Empezar» el astrolabio se acerca y se deshace mientras llega la página del armado (desaparecía en un cuadro y el "
+          "centro quedaba vacío); al volver al Inicio sus piezas llegan una tras otra. Apagada, de golpe")
+registrar(2936, "El título cambia sin saltos", True,
+          "el texto de antes se va y el nuevo entra ya con su ancho (salía un cuadro en chiquito). Apagada, de golpe")
 registrar(2805, "El recorte vertical es el que se revisó", True,
           "(23-dic, VISTO en esa boda: un plano revisado con los novios en el centro salió corrido hacia una invitada) el recorte "
           "que se pone en la línea es el mismo que revisó la IA, sin medirlo otra vez. Apagada, como antes")

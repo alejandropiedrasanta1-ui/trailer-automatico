@@ -1,13 +1,15 @@
 // (22-dic, mejora 2611) EL DÍA: cada toma en su hora real y con lo que dura, una fila por cámara. Se enciende con su propio
 // color en cuanto se mide; al clasificar salen los momentos. Abajo en todas las escenas de «Analizar» e «IA y oído»
 // (`grande` 0) o a página entera con sus fotos y sus cifras (`grande` 1). Los datos: datos_analisis._Obra._dia.
+// (24-dic, la persona: «menos texto es mejor, en vez de texto motion graphics») cada cámara es su dibujo, cada momento el suyo, y de las
+// horas solo cuándo empieza y cuándo acaba el día, a los lados. (Los Pista de estas escenas, solo para el lector de pantalla.)
 import QtQuick
 import QtQuick.Effects
 
 Item {
     id: cinta
     property var pagina: null
-    property var dato: null            // {tandas, cams, t: [[x, ancho, fila, medida, color, momento, tipo]], m: momentos, f: fotos}
+    property var dato: null            // {tandas: [[x, ancho, desde, hasta]], cams: [[nombre, dibujo]], t: [[x, ancho, fila, medida, color, momento, tipo]], m: momentos}
     property int activa: -1            // la toma que se está mirando
     property var marcas: []            // las tomas donde sale la festejada (AnalisisCaras): un punto de oro sobre cada una
     property real grande: 0
@@ -18,17 +20,18 @@ Item {
     readonly property var cams: dato && dato.cams ? dato.cams : []
     readonly property var moms: dato && dato.m ? dato.m : []
     readonly property int filas: Math.max(1, cams.length)
-    property real rotulo: 0                              // el nombre de cámara más ancho
-    readonly property real eje: Math.max(92, Math.min(136, rotulo + 14))      // a la izquierda, el nombre de cada cámara
-    readonly property real ancho: width - eje - 6
-    readonly property real alto: mix(filas > 2 ? 12 : 17, filas > 2 ? 26 : 40, grande)
+    readonly property int primera: tandas.length > 1 && tandas[0][2] === "" ? 1 : 0      // delante pueden ir las de una cámara sin reloj: el día empieza en la siguiente
+    readonly property real eje: primera ? 34 : 88        // a la izquierda, con qué se grabó y a qué hora empieza
+    readonly property real ancho: width - eje - 54       // y a la derecha, a qué hora acaba
+    readonly property real alto: mix(filas > 2 ? 12 : 17, filas > 2 ? 30 : 46, grande)
     readonly property real paso: alto + mix(5, 10, grande)
-    readonly property real y0: mix(23, 40, grande)       // donde empieza la primera fila
+    readonly property real y0: 5                         // donde empieza la primera fila
     readonly property real fin: y0 + filas * paso        // donde acaban las filas
+    readonly property real medio: y0 + (filas * paso - mix(5, 10, grande)) / 2
     readonly property color oro: "#E2B04F"
     readonly property color claro: "#C9D2D5"
-    readonly property color gris: "#A4AEB2"
     readonly property var coloresMomento: ({ M: "#9B7BF2", I: "#2FBF71", F: "#E46FA8" })
+    readonly property var dibujoMomento: ({ M: "pincel", I: "iglesia", F: "fiesta" })      // datos_analisis.ICONO_MOMENTO
     // cada toma lleva un número suyo (dato.u) que no cambia; su sitio en la hilera, sí: el día crece mientras se mide
     readonly property var sitio: {
         var d = {}, u = dato && dato.u ? dato.u : [], i
@@ -63,36 +66,36 @@ Item {
     }
     function mix(a, b, f) { return a + (b - a) * f }
 
-    // ---- las cámaras
+    // ---- con qué se grabó cada fila (con una sola cámara no hace falta)
     Repeater {
-        model: cinta.cams.length
-        Text {
+        model: cinta.cams.length > 1 ? cinta.cams.length : 0
+        Image {
             required property int index
-            x: 0; width: cinta.eje - 12; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+            readonly property var q: cinta.cams[index] || ["", "video"]
+            // siempre a la izquierda de la hora, sin pisarla nunca (con una letra más ancha, si no caben los dos, manda la hora)
+            width: cinta.mix(cinta.filas > 2 ? 13 : 16, 24, cinta.grande); height: width; x: (cinta.primera ? cinta.eje : empieza.x) - 9 - width; visible: x >= -2
             y: cinta.y0 + index * cinta.paso + (cinta.alto - height) / 2
-            text: cinta.cams[index] || ""
-            color: cinta.gris; font.family: cinta.familia; font.pixelSize: cinta.mix(12, 14, cinta.grande)
-            Text { id: entero; visible: false; text: parent.text; font.family: cinta.familia; font.pixelSize: 14      // (a su tamaño mayor: al crecer no se corre)
-                onImplicitWidthChanged: if (implicitWidth > cinta.rotulo) cinta.rotulo = implicitWidth; Component.onCompleted: if (implicitWidth > cinta.rotulo) cinta.rotulo = implicitWidth }
+            source: "image://icono/" + q[1] + "/A4AEB2/14"; sourceSize: Qt.size(48, 48); smooth: true; mipmap: true
+            Pista { texto: parent.q[0] }
         }
     }
-    // ---- las tandas del día (seguidas; entre una y otra, el rato en que no se grabó, encogido) y sus horas
+    // ---- a qué hora empieza y a qué hora acaba
+    component Hora: Text {
+        y: cinta.medio - height / 2; color: cinta.claro
+        font.family: cinta.familia; font.pixelSize: cinta.mix(13, 17, cinta.grande); font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
+    }
+    Hora { id: empieza; x: cinta.eje + (cinta.tandas.length ? cinta.tandas[cinta.primera][0] : 0) * cinta.ancho - 9 - width; text: cinta.tandas.length ? cinta.tandas[cinta.primera][2] : "" }
+    Hora { x: cinta.eje + cinta.ancho + 10; text: cinta.tandas.length ? cinta.tandas[cinta.tandas.length - 1][3] : "" }
+    // ---- las tandas del día (seguidas; entre una y otra, el rato en que no se grabó, encogido)
     Repeater {
         model: cinta.tandas.length
-        Item {
-            id: tanda
+        Rectangle {
             required property int index
             readonly property var q: cinta.tandas[index] || [0, 0, "", ""]
-            x: cinta.eje + q[0] * cinta.ancho; width: q[1] * cinta.ancho; height: cinta.fin
+            x: cinta.eje + q[0] * cinta.ancho - 3; width: q[1] * cinta.ancho + 6
+            y: cinta.y0 - 5; height: cinta.filas * cinta.paso + 5; radius: 8; color: "#FFFFFF"; opacity: 0.045
             Behavior on x { enabled: cinta.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
             Behavior on width { enabled: cinta.vivo; NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
-            Rectangle { x: -3; width: parent.width + 6; y: cinta.y0 - 5; height: cinta.filas * cinta.paso + 5; radius: 8; color: "#FFFFFF"; opacity: 0.045 }
-            Text { y: cinta.y0 - 7 - height; x: Math.min(0, parent.width / 2 - width / 2); text: tanda.q[2]
-                visible: tanda.width > 30 || index === 0 || index === cinta.tandas.length - 1
-                color: cinta.claro; font.family: cinta.familia; font.pixelSize: cinta.mix(12, 15, cinta.grande); font.features: { "tnum": 1 } }
-            Text { y: cinta.y0 - 7 - height; x: parent.width - width; text: tanda.q[3]
-                visible: tanda.width > 92 && tanda.q[3] !== tanda.q[2]
-                color: cinta.gris; font.family: cinta.familia; font.pixelSize: cinta.mix(12, 15, cinta.grande); font.features: { "tnum": 1 } }
         }
     }
     // ---- cada toma: hueca hasta que se mide; después, con el color medio de su imagen (la hilera solo crece: con un
@@ -102,7 +105,7 @@ Item {
         if (t.length < hilera.count) hilera.clear()
         while (hilera.count < t.length) hilera.append({ "k": hilera.count })
     }
-    onTChanged: { crece(); if (!t.length) rotulo = 0 }
+    onTChanged: crece()
     Component.onCompleted: crece()
     Repeater {
         id: tomas
@@ -134,25 +137,35 @@ Item {
             }
         }
     }
-    // ---- los momentos (al clasificar): cada uno bajo sus tomas
+    // ---- los momentos (al clasificar): cada uno bajo sus tomas, con su dibujo; a página entera, además, en una palabra
     Repeater {
         model: cinta.moms.length
         Item {
             id: mom
             required property int index
             readonly property var q: cinta.moms[index] || [0, 0, "", "", ""]
+            readonly property color tono: cinta.coloresMomento[q[2]] || cinta.oro
+            readonly property string dibujo: "image://icono/" + (cinta.dibujoMomento[q[2]] || "brillo") + "/" + String(tono).slice(1).toUpperCase() + "/17"
             property real sale: 0
             Component.onCompleted: sale = 1
             Behavior on sale { enabled: cinta.vivo; SequentialAnimation { PauseAnimation { duration: 260 * mom.index } NumberAnimation { duration: 760; easing.type: Easing.OutCubic } } }
-            x: cinta.eje + q[0] * cinta.ancho; y: cinta.fin + cinta.mix(2, 10, cinta.grande)
-            width: q[1] * cinta.ancho
-            Rectangle { width: parent.width * mom.sale; height: cinta.mix(3, 5, cinta.grande); radius: height / 2; color: cinta.coloresMomento[mom.q[2]] || cinta.oro }
-            readonly property real corre: ((q[5] === undefined ? q[0] : q[5]) - q[0]) * cinta.ancho      // si es corto, lo suyo se aparta del de al lado
-            Text { x: mom.corre; y: cinta.mix(6, 13, cinta.grande); opacity: mom.sale; text: mom.q[3]; color: cinta.claro
-                font.family: cinta.familia; font.pixelSize: cinta.mix(12, 20, cinta.grande); font.weight: Font.DemiBold }
-            Text { x: mom.corre; y: 41; opacity: mom.sale * cinta.grande; visible: opacity > 0.01; text: mom.q[4]; color: cinta.gris
-                width: Math.max(150, (mom.q[6] || mom.q[1]) * cinta.ancho); elide: Text.ElideRight
-                font.family: cinta.familia; font.pixelSize: 14; font.features: { "tnum": 1 } }
+            readonly property real llega: { var u = Math.max(0, Math.min(1, (sale - 0.45) / 0.55)) - 1; return 1 + 2.7 * u * u * u + 1.7 * u * u }      // (el dibujo cae cuando su raya ya va a medias)
+            x: cinta.eje + q[0] * cinta.ancho; y: cinta.fin + cinta.mix(2, 8, cinta.grande)
+            width: q[1] * cinta.ancho; height: cinta.mix(12, 58, cinta.grande)
+            Rectangle { width: parent.width * mom.sale; height: cinta.mix(3, 5, cinta.grande); radius: height / 2; color: mom.tono }
+            Rectangle {                 // chico: sobre su raya
+                visible: opacity > 0.01; opacity: 1 - cinta.mix(0, 1, Math.min(1, 2 * cinta.grande)); scale: Math.max(0, mom.llega)
+                width: 28; height: 20; radius: 10; x: (parent.width - width) / 2; y: -8; color: "#0A1315"
+                Image { anchors.centerIn: parent; width: 16; height: 16; source: mom.dibujo; sourceSize: Qt.size(56, 56); smooth: true; mipmap: true }
+            }
+            Item {                      // a página entera: con su nombre
+                visible: opacity > 0.01; opacity: Math.max(0, 2 * cinta.grande - 1) * Math.min(1, 1.6 * mom.sale)
+                x: ((mom.q[5] === undefined ? mom.q[0] : mom.q[5]) - mom.q[0]) * cinta.ancho; y: 15      // si es corto, lo suyo se aparta del de al lado
+                Image { y: 1; width: 28; height: 28; scale: Math.max(0, mom.llega); source: mom.dibujo; sourceSize: Qt.size(56, 56); smooth: true; mipmap: true }
+                Text { x: 38; anchors.verticalCenter: parent.top; anchors.verticalCenterOffset: 15; text: qsTr(mom.q[3]); color: "#F4F5F5"
+                    font.family: cinta.familia; font.pixelSize: 23; font.weight: Font.DemiBold }
+            }
+            Pista { texto: mom.q[3] + (mom.q[4] !== "" ? ": " + mom.q[4] : "") }
         }
     }
 

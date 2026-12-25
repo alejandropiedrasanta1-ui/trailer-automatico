@@ -228,7 +228,7 @@ _FRASES = (
     ("Proxies apagados", None), ("Proxies", "Haciendo proxies para editar"), ("Haciendo proxies", "Haciendo proxies para editar"),
     ("el juez: lo que queda en duda", "El juez repasa lo que quedó en duda"),      # (23-dic) minuto y medio con «La fiesta…»
     ("La fiesta al ritmo", None),                    # (23-dic) salía tres veces por plan y tapaba «Planeando cada versión»
-    ("Haciendo la plantilla", "Guardando las plantillas de DaVinci"), ("Videos en:", "Videos listos"),
+    ("Haciendo la plantilla", "Creando las plantillas de DaVinci"), ("Videos en:", "Videos listos"),
     ("LISTO:", "Video terminado"), ("Listo en", ""),
     ("DaVinci se abre con su ventana", "DaVinci abre su ventana con tu video"),
     ("DaVinci a la vista con", "Tu video ya está abierto en DaVinci"),
@@ -729,7 +729,7 @@ class Progreso:
             return
         if re.match(r"^Plantilla de .+?: .+\.drp en ", m) and self.total_render() > 1 and _con(2850):
             self.drp = getattr(self, "drp", 0) + 1     # la línea sale al ACABAR cada uno: «guardando» el que ya estaba
-            self.ahora = "Guardando los proyectos de DaVinci · %d de %d" % (min(self.drp, self.total_render()), self.total_render())
+            self.ahora = "Plantillas de DaVinci listas · %d de %d" % (min(self.drp, self.total_render()), self.total_render())
             return
         if self.activo() == "armar" and _con(2850):
             if getattr(self, "hace", ""):              # lo dice DaVinci: no lo tapa una línea suelta del registro

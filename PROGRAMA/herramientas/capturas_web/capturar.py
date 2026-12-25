@@ -27,7 +27,13 @@ GUIONES = {"inicio": "guion_inicio", "trabajo": "guion_trabajo", "ajustes": "gui
 # (6-dic) solo si se piden por su nombre (no son para la web): «vertical» prueba la página Vertical («Baraja») con las
 # plantillas de fábrica: pasa cartas, marca, cambia de categoría, mide los cuadros y deja vertical_*.png + medida.txt
 APARTE = {"vertical": "guion_vertical", "popups": "guion_popups",   # (21-dic) popups: cada tipo de popup
-          "horizontal": "guion_horizontal"}                         # (21-dic) la página Horizontal (Tráilers, Videos largos)
+          "horizontal": "guion_horizontal",                         # (21-dic) la página Horizontal (Tráilers, Videos largos)
+          "movimiento": "guion_movimiento",     # (24-dic) cada gesto cuadro a cuadro: mov_<gesto>.jpg (CAP_GESTOS=…)
+          "licencia": "guion_licencia",         # (24-dic) la prueba gratis y la clave: el anillo, su vuelo y la clave
+          "liberar": "guion_liberar",           # (24-dic) «¿Libero 112 GB de C:?»: que pregunte y haga lo que se le contesta
+          "isla_abre": "guion_isla_abre",       # (25-dic) abrir con Isla ya elegida (TRAILER_ESTILO=isla): sin destello de la de siempre
+          "isla": "guion_isla",                 # (25-dic) el estilo «Isla»: se pone, se recorre, se suelta un evento y se vuelve al de siempre
+          "referencia": "guion_referencia"}     # (24-dic) subir un video de referencia: se ve, queda elegido y se arma
 A_LA_WEB = {"inicio": ["app-inicio.webp", "centro/app-trailer.webp"], "analizando": ["app-analizando.webp"],
             "capitulos": ["app-capitulos.webp", "centro/mini-trailer.webp"], "ajustes": ["app-ajustes.webp"]}
 
@@ -37,6 +43,22 @@ sys.path.insert(0, %(aqui)r)
 sys.path.insert(0, os.path.join(%(prog)r, "interfaz"))
 import %(guion)s as g
 sys.modules["medir_fluidez"] = g
+if os.environ.get("CAP_PANTALLA") != "1":
+    # (24-dic, VISTO con un espía de eventos: mandarla fuera de la pantalla NO basta, algo en Windows la devuelve al centro en un
+    # cuarto de segundo, encima de lo que hace la persona; y si su ratón está ahí, ilumina tarjetas) en su sitio, pero transparente
+    # (1 de 255: con 0 Windows dejaría de componerla), sin foco y sin recibir el ratón. Las fotos (grab) salen igual
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+    def _invisible(como):
+        def ver(w):
+            if w.isWindow() and w.windowType() == Qt.WindowType.Window and not w.isVisible():
+                w.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+                w.setWindowFlag(Qt.WindowType.WindowTransparentForInput, True)
+                w.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, True)
+                w.setWindowOpacity(0.004)
+            como(w)
+        return ver
+    QWidget.show, QWidget.showNormal = _invisible(QWidget.show), _invisible(QWidget.showNormal)
 sys.argv = [os.path.join(%(prog)r, "interfaz", "trailer_xv.py")]
 import trailer_xv
 trailer_xv.main()
@@ -46,6 +68,8 @@ trailer_xv.main()
 def material(zona):
     """Un evento de prueba: las 18 fotos de boda de Unsplash con nombre de cámara y 3 videos de 8 s hechos con ellas."""
     m = os.path.join(zona, "material", "Boda Ana y José")
+    if os.path.isfile(os.path.join(m, "C0003.MP4")):     # (24-dic) con CAP_MATERIAL_FIJO ya estaba hecho
+        return m
     os.makedirs(m, exist_ok=True)
     bodas = sorted(f for f in os.listdir(FOTOS) if f.startswith("boda_"))
     for i, f in enumerate(bodas):
@@ -73,8 +97,19 @@ def correr(nombre, zona, salida):
                TRAILER_ADELANTAR_DAVINCI="0", TRAILER_DAVINCI_SIN_VENTANA="0",
                RESOLVE_SCRIPT_LIB=os.path.join(zona, "no_hay", "fusionscript"), RESOLVE_SCRIPT_API=os.path.join(zona, "no_hay"),
                TRAILER_SIN_DAVINCI="1")      # (21-dic) sin esto el programa encuentra el DaVinci de siempre por su cuenta
-    if nombre == "inicio":
-        env["CAP_MATERIAL"] = material(zona)
+    gestos = os.environ.get("CAP_GESTOS", "")
+    if nombre in ("movimiento", "isla") and os.environ.get("CAP_PLANTILLAS") == "1":     # las de la persona (solo su info y su portada)
+        ref = os.path.join(PROG, "datos", "plantillas_ref")
+        for n in (os.listdir(ref) if os.path.isdir(ref) else []):
+            a = os.path.join(datos, "plantillas_ref", n)
+            for f in ("info.json", "portada.jpg"):
+                if os.path.isfile(os.path.join(ref, n, f)):
+                    os.makedirs(a, exist_ok=True)
+                    shutil.copy2(os.path.join(ref, n, f), os.path.join(a, f))
+    if nombre == "movimiento":                  # (24-dic, VISTO: recién encendido el equipo, Windows daba las animaciones por apagadas)
+        env["TRAILER_QUIETO"] = "1" if os.environ.get("CAP_QUIETO") == "1" else "0"
+    if nombre in ("inicio", "isla") or (nombre == "movimiento" and (not gestos or "suelta" in gestos or "arrastra" in gestos or "sala" in gestos)):
+        env["CAP_MATERIAL"] = material(os.environ.get("CAP_MATERIAL_FIJO") or zona)
     if nombre == "vertical":                    # una de XV años (solo info y portada de una de fábrica) para ver «XV 1»
         de = os.path.join(PROG, "recursos", "plantillas_ref", "BODA 1")
         a = os.path.join(datos, "plantillas_ref", "XV 1")
@@ -88,8 +123,42 @@ def correr(nombre, zona, salida):
                 json.dump(info, f, ensure_ascii=False)
             if os.path.isfile(os.path.join(de, "portada.jpg")):
                 shutil.copy2(os.path.join(de, "portada.jpg"), os.path.join(a, "portada.jpg"))
+    if nombre == "referencia":
+        sys.path.insert(0, AQUI)
+        import guion_referencia
+        guion_referencia.preparar_datos(datos)
     codigo = LANZAR % {"aqui": AQUI, "prog": PROG, "guion": dict(GUIONES, **APARTE)[nombre]}
-    subprocess.run([sys.executable, "-c", codigo], env=env, timeout=240)
+    p = subprocess.Popen([sys.executable, "-c", codigo], env=env)
+    apagar = _apagar()
+    nacio = apagar._creado(p.pid) or 0.0
+    try:
+        p.wait(timeout=240)
+    finally:
+        _recoger(apagar, p, nacio)
+
+
+def _apagar():
+    n = os.path.join(PROG, "nucleo")
+    if n not in sys.path:
+        sys.path.insert(0, n)
+    import apagar
+    return apagar
+
+
+def _recoger(apagar, p, nacio):
+    """Lo que abrió esa ventana se va con ella. (24-dic, VISTO: cada captura dejaba un proceso analizando la música de prueba media
+    hora, a tope de procesador, y la terminal esperándolo.) Solo descendientes suyos: nacidos después que ella."""
+    todos, cola, suyos = apagar._procesos(), [p.pid], []
+    while cola:
+        x = cola.pop()
+        for pid, (padre, _exe) in todos.items():
+            if padre == x and pid not in suyos and pid != os.getpid() and (os.name != "nt" or (apagar._creado(pid) or 0.0) >= nacio > 0.0):
+                suyos.append(pid)
+                cola.append(pid)
+    if p.poll() is None:
+        p.kill()
+    for pid in suyos:
+        apagar._terminar(pid)
 
 
 def main(args):

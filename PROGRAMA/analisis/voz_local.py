@@ -197,7 +197,7 @@ def crudo(ruta, log=None, limite_s=None, habla=None, audio=None, voces=True):
             return None
         p = _m["proc"]
         try:
-            p.stdin.write(json.dumps(dict({"ruta": ruta, "detectar": _detectar(), "lote": _lote(),
+            p.stdin.write(json.dumps(dict({"ruta": ruta, "detectar": _detectar(), "lote": _lote(), "sin": _apagadas(),
                                            "habla": habla or []}, **({"audio": audio} if audio else {}))) + "\n")
             p.stdin.flush()
             r = {}
@@ -242,6 +242,36 @@ def _detectar():
         return False
 
 
+def _apagadas():
+    """Las mejoras de motor_whisper que están apagadas en este equipo (él corre con otro Python y no las puede mirar): 2941,
+    el idioma solo si de verdad se oye; 2945, sin frases en bucle."""
+    try:
+        import mejoras
+        return [n for n in (2941, 2945) if not mejoras.activa(n)]
+    except Exception:
+        return []
+
+
+# (mejora 2942) un hueco así entre dos palabras de la misma frase: son dos. MEDIDO en 520 frases: los de canción van de 9 a
+# 51 s; hasta 7 son pausas de quien habla emocionado («Tú… supiste cuánto sufrí por tener este tesoro»), y ésas se quedan
+HUECO_FRASE_S = 8.0
+
+
+def _sin_huecos(s):
+    """(24-dic, mejora 2942) La frase de Whisper, partida donde hay un hueco: su filtro quita la música de en medio y junta en
+    una sola lo de antes y lo de después. VISTO en el XV del 19-dic: «Esta noche» … 52 s de canción … «tan especial»."""
+    pal = s.get("palabras") or []
+    cortes = [k for k in range(1, len(pal)) if pal[k][0] - pal[k - 1][1] > HUECO_FRASE_S]
+    try:
+        import mejoras
+        if not cortes or not mejoras.activa(2942):
+            return [s]
+    except Exception:
+        return [s]
+    return [{"ini": p[0][0], "fin": p[-1][1], "texto": " ".join(w for _a, _b, w in p), "palabras": p}
+            for p in (pal[a:b] for a, b in zip([0] + cortes, cortes + [len(pal)]))]
+
+
 def a_resolve(c, fps):
     """{"segments": [...]} como la transcripcion de Resolve (tiempos en timecode del clip desde 0) o None."""
     if not c:
@@ -249,13 +279,14 @@ def a_resolve(c, fps):
     voces = c.get("voces")
     out = []
     for n, s in enumerate(c["segmentos"]):
-        seg = {"start": _tc(s["ini"], fps), "end": _tc(s["fin"], fps), "text": s["texto"],
-               "words": [{"start": _tc(a, fps), "end": _tc(b, fps), "text": w} for a, b, w in s["palabras"]]}
-        if voces:
-            seg["speaker"] = voces[n]
-        if s.get("eco"):                    # (mejora 2577) voz lejana o con eco: el filtro de voz no la oía
-            seg["eco"] = 1
-        out.append(seg)
+        for p in _sin_huecos(s):
+            seg = {"start": _tc(p["ini"], fps), "end": _tc(p["fin"], fps), "text": p["texto"],
+                   "words": [{"start": _tc(a, fps), "end": _tc(b, fps), "text": w} for a, b, w in p["palabras"]]}
+            if voces:
+                seg["speaker"] = voces[n]
+            if s.get("eco"):                # (mejora 2577) voz lejana o con eco: el filtro de voz no la oía
+                seg["eco"] = 1
+            out.append(seg)
     r = {"segments": out}
     if c.get("idioma"):
         r["idioma"] = c["idioma"]

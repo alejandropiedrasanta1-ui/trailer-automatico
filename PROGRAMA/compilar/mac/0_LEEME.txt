@@ -40,5 +40,10 @@ Archivos:
   probar_instalacion.sh ....... prueba el .dmg en una Mac (si trae la app o el instalador, sigue en probar_arrastrar.sh)
   probar_arrastrar.sh ......... el disco, doble clic (o arrastrar) sin contraseña, primer arranque, Dock, servicio del usuario
   probar_flujo.sh ............. lo que trae el programa instalado y soltar una carpeta (ordenar, organizar y plan)
+  probar_estilos.py ........... los dos estilos de la ventana (Isla y el de siempre), con el código o con el programa compilado:
+                                que se pinten, se muevan, se estiren y se cierren con el ratón de verdad, y una foto de cada cosa
+                                (guion_mac.py es lo que corre dentro de la ventana). En GitHub, sin compilar:
+                                gh workflow run "Pruebas en varios equipos" --ref <rama> -f solo=estilos
+  probar_dias_gratis.py ....... los 3 días de prueba gratis: las dos copias de la Mac, borradas y editadas
 Sin firma de Apple (Developer ID) la primera vez macOS pide permitirlo en Ajustes del Sistema > Privacidad y seguridad >
 Abrir igualmente (lo dice el fondo del .dmg).

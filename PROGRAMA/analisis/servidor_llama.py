@@ -77,7 +77,11 @@ CACHE_RAM = os.environ.get("TRAILER_LLAMA_CACHE_RAM", "0").strip()
 # --swa-full (para releer solo la imagen, 342 casillas): DESCARTADO, 5 veces más lento (5,51 s por cuadro).
 LOTE = int(os.environ.get("TRAILER_LLAMA_LOTE", "0") or 0)          # -b de llama-server (0 = el suyo, 2048)
 EXTRA = os.environ.get("TRAILER_LLAMA_EXTRA", "").split()            # más opciones de llama-server, para medir
-ARRANQUE_S = 180.0                           # carga medida: ~10 s; con el disco frío, más
+ARRANQUE_S = 180.0                           # carga medida: ~10 s; con el disco frío, más. Este rato, SIN dar señales de vida
+# (24-dic, VISTO con el procesador al 100 %: tardó 110 s solo en arrancar, iba cargando el modelo y a los 180 se lo mataba;
+# el puente se iba con «SIN MOTOR» y ninguna de 52 tomas se vio) mientras lea, trabaje o escriba en llama.log, se le espera
+# hasta aquí. Menos que los 600 s que espera la pregunta más larga de vision_ia
+ARRANQUE_TOPE_S = 480.0
 
 _h = {"proc": None, "ultimo": time.time(), "en_vuelo": 0, "args": None, "url": None, "log": None, "job": None}
 _candado = threading.Lock()                  # encender / apagar el motor
@@ -220,6 +224,28 @@ def _acelerador(a, libre):
         return None
 
 
+def _pulso(proc):
+    """Lo que lleva hecho el motor (letras de llama.log, bytes leídos, tiempo de procesador): si cambia, sigue vivo."""
+    hecho = []
+    try:
+        hecho.append(os.fstat(_h["log"].fileno()).st_size)
+    except (AttributeError, OSError, ValueError):
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+            k = ctypes.WinDLL("kernel32")
+            asa = ctypes.c_void_p(int(proc._handle))
+            io, t = (ctypes.c_uint64 * 6)(), (ctypes.c_uint64 * 4)()
+            if k.GetProcessIoCounters(asa, ctypes.byref(io)):
+                hecho.append(io[3])                                   # ReadTransferCount
+            if k.GetProcessTimes(asa, *(ctypes.byref(t, 8 * i) for i in range(4))):
+                hecho.append(t[2] + t[3])                             # núcleo + usuario
+        except Exception:
+            pass
+    return tuple(hecho)
+
+
 def _cargar():
     """Enciende el motor (carga el modelo en la tarjeta) si no lo está. Con _candado tomado."""
     if _listo():
@@ -248,7 +274,11 @@ def _cargar():
                                   cwd=os.path.dirname(a.motor),
                                   creationflags=0x08000000 if os.name == "nt" else 0)      # sin ventana negra
     _atar_al_puente(_h["proc"])
-    while time.time() - t0 < ARRANQUE_S:
+    pulso, visto = None, time.time()
+    while time.time() - visto < ARRANQUE_S and time.time() - t0 < ARRANQUE_TOPE_S:
+        ahora = _pulso(_h["proc"])
+        if ahora != pulso:
+            pulso, visto = ahora, time.time()
         if not _vivo():
             if acel:                             # con él no arrancó (un motor viejo, o no cupo): sin él, como antes
                 print("Llama: el motor no arrancó con el acelerador (%s): va sin él." % (_cola_del_motor() or "sin decir por qué"),
@@ -269,7 +299,7 @@ def _cargar():
             return
         time.sleep(0.5)
     _soltar()
-    raise MotorNoCarga("llama-server no contestó en %.0f s" % ARRANQUE_S)
+    raise MotorNoCarga("llama-server no contestó en %.0f s" % (time.time() - t0))
 
 
 def _soltar():
@@ -345,12 +375,19 @@ def _chat(cuerpo):
                 contenido.append({"type": "text", "text": str(rotulos[i])})
             contenido.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64}})
         texto = msg.get("content") or ""
-        if n == len(todos) - 1:
-            texto += sg._pista(cuerpo.get("format"))
+        pista = sg._pista(cuerpo.get("format")) if n == len(todos) - 1 else ""
+        if msg.get("antes"):
+            # (24-dic, mejora 2916) lo que es igual en todas las preguntas, en un mensaje APARTE y delante: el motor deja una
+            # marca donde empieza cada mensaje y en la siguiente vuelve a ella sin releerlo. PROBADO en su registro: con ese mismo
+            # texto dentro del mensaje de las imágenes no deja marca (la ventana corta de Gemma) y lo lee entero otra vez. La lista
+            # de claves y opciones se queda al FINAL, pegada a la respuesta: sin ella ahí acierta menos (banco del XV 19-dic)
+            mensajes.append({"role": "system", "content": str(msg["antes"])})
+        texto += pista
         if contenido and (TEXTO_PRIMERO == "1" or (TEXTO_PRIMERO != "0" and cuerpo.get("texto_primero"))):
             contenido.insert(0, {"type": "text", "text": texto})
         else:
             contenido.append({"type": "text", "text": texto})
+
         mensajes.append({"role": "assistant" if msg.get("role") == "assistant" else
                          "system" if msg.get("role") == "system" else "user", "content": contenido})
     texto = _preguntar(mensajes, cuerpo.get("options") or {}, cuerpo.get("format"), cuerpo.get("gramatica"))
@@ -405,7 +442,7 @@ class Pedido(BaseHTTPRequestHandler):
                                  lote=PARALELO, solas=c["preguntas"], juntas=0,
                                  ctx=CTX, imagen=IMAGEN, memoria=MEMORIA, lee=LEE,
                                  acelera=ACELERA if _h.get("acelerando") else 0,
-                                 texto_primero=TEXTO_PRIMERO,
+                                 texto_primero=TEXTO_PRIMERO, antes=1,
                                  modelo=os.path.basename(_h["args"].modelo)))
         elif self.path == "/api/tags":
             self._responder({"models": [{"name": NOMBRE, "model": NOMBRE}]})

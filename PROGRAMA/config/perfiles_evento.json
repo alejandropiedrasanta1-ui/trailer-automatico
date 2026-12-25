@@ -1,5 +1,5 @@
 {
-  "_ayuda": "Un perfil por tipo de evento. Cambia aqui los textos sin tocar el codigo. {nombre}, {fecha} y {anio} se reemplazan solos. 'momentos' son los nombres que se ven en el media pool y en la ventana para las zonas MAQUILLAJE / IGLESIA / FIESTA de las plantillas. 'actos' = frase principal y subtitulo para los textos de cada acto (segun el marcador ACTO de la plantilla). 'plantilla' = textos fijos de la plantilla que se reemplazan: titulo ('MIS XV'), titulo_largo ('MIS XV AÑOS' del brillo), frase1 ('Un sueño que empieza') e intro ('Te elijo hoy, mañana y siempre'). La firma 'CINEMA PRODUCTIONS' no se toca. 'capitulos' = titulo y subtitulo al empezar cada momento. 'frases' = frases que se reparten dentro de cada momento (mas frases en las versiones largas). 'gracias' = texto antes de la tarjeta final (3 min o mas).",
+  "_ayuda": "Un perfil por tipo de evento. Cambia aqui los textos sin tocar el codigo. {nombre}, {fecha} y {anio} se reemplazan solos. 'momentos' son los nombres que se ven en el media pool y en la ventana para las zonas MAQUILLAJE / IGLESIA / FIESTA de las plantillas. 'actos' = frase principal y subtitulo para los textos de cada acto (segun el marcador ACTO de la plantilla). 'plantilla' = textos fijos de la plantilla que se reemplazan: titulo ('MIS XV'), titulo_largo ('MIS XV AÑOS' del brillo), frase1 ('Un sueño que empieza') e intro ('Te elijo hoy, mañana y siempre'). La firma 'CINEMA PRODUCTIONS' no se toca. 'capitulos' = titulo y subtitulo al empezar cada momento. 'frases' = frases que se reparten dentro de cada momento (mas frases en las versiones largas). 'gracias' = texto antes de la tarjeta final (3 min o mas). 'otro' = lo que no es una fiesta (deporte, viajes, un negocio): sin textos propios; sale el nombre solo si se escribe.",
   "xv": {
     "nombre": "XV años",
     "prefijo": "XV",
@@ -368,5 +368,21 @@
       ]
     },
     "gracias": "Gracias por celebrar conmigo"
+  },
+  "otro": {
+    "nombre": "Otro",
+    "prefijo": "VIDEO",
+    "titulo": "",
+    "frase": "",
+    "momentos": {
+      "MAQUILLAJE": "Inicio",
+      "IGLESIA": "Medio",
+      "FIESTA": "Final"
+    },
+    "actos": {},
+    "plantilla": {},
+    "capitulos": {},
+    "frases": {},
+    "gracias": ""
   }
 }

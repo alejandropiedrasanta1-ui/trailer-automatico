@@ -125,6 +125,10 @@ set -e
 grep -v '^PROGRESO' "$ESTADO" | sed 's/^/    /'
 [ "$CODIGO_SALIDA" = 0 ] || falla "La autoprueba fallo: no se arma el instalador"
 unset QT_QPA_PLATFORM
+# (25-dic) como en Windows (construir.ps1): cada .py, QML, sombreador, recurso y DCTL de la carpeta, dentro de la app e igual.
+# De momento solo avisa: es la primera vez que se mira en la Mac
+paso "Que la app lleve todo lo de la carpeta"
+"$VPY" "$PROG/herramientas/revisar_compilado.py" despues "$APP" || echo "    AVISO: la app no lleva todo lo de la carpeta (la lista, arriba)"
 fi
 
 [ -d "$APP" ] || falla "No hay app compilada: corre el script sin --solo-instalador"

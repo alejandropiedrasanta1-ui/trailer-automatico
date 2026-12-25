@@ -44,6 +44,20 @@ jobs:
           TRAILER_SIN_MUSICA: ${{ inputs.publico && '1' || '0' }}
           TRAILER_CLAVE: ${{ !inputs.publico && secrets.TRAILER_CLAVE || '' }}
         run: bash PROGRAMA/compilar/mac/construir_mac.sh
+      # (25-dic) el programa RECIEN compilado, con sus dos estilos («Isla» y el de siempre): se pinta, se mueve, se cierra
+      # (compilar/mac/probar_estilos.py). Las fotos van en su propio Artifact; si algo falla no detiene el instalador: se ve ahi
+      - name: Los dos estilos de la ventana
+        id: estilos
+        continue-on-error: true
+        timeout-minutes: 15
+        run: python3 PROGRAMA/compilar/mac/probar_estilos.py --programa trailer_automatico_mac/dist/TrailerAutomatico.app --salida estilos --solo ${{ inputs.publico && 'isla,clasico' || 'isla,clasico,retina,recorrido,primera' }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.estilos.outcome != 'skipped' }}
+        with:
+          name: Estilos-ventana-${{ matrix.nombre }}${{ inputs.publico && '-publico' || '' }}
+          path: estilos
+          if-no-files-found: ignore
+          retention-days: 5
       # la ventana nativa del instalador (1.5.7) en una simulacion, para ver el diseno sin instalar nada
       - name: Capturas de la ventana del instalador
         if: ${{ !inputs.publico }}

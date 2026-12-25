@@ -10,6 +10,7 @@ Los iconos son los mismos de la ventana (piezas.icono) por un proveedor de image
 """
 import os
 import sys
+import time
 
 from PySide6.QtCore import Qt, QUrl, QTimer, QPoint
 from PySide6.QtGui import QDesktopServices
@@ -46,8 +47,10 @@ def _mejora(n):
 # (21-dic): «m2504» (Horizontal: los puntos del carrusel en dos grupos, «TRÁILERS» y «VIDEOS LARGOS»)
 # (22-dic, la persona: «animaciones más impactantes y con datos reales»): 2610-2619, las escenas de «Analizar» e «IA y
 # oído» (AnalisisEscena.qml, datos_analisis.py); 2620-2629, las de Armar al final (Armado*.qml, datos_armado.py)
+# (24-dic, la persona: «mejora las animaciones»): «m2931» (las entradas de las páginas, en medio segundo), «m2934» (la tira de la
+# espera, viva mientras no hay nada medido), «m2935» (se entra al armado por la esmeralda)
 PULIDO_QML = (1031, 1034, 1035, 1036, 1088, 1102, 1105, 1113, 1139, 1156, 1157, 1165, 2202, 2203, 2204, 2205, 2342,
-              2343, 2344, 2345, 2504, 2830, 2832, 2833, 2834) + tuple(range(2610, 2630))
+              2343, 2344, 2345, 2504, 2830, 2832, 2833, 2834, 2931, 2934, 2935) + tuple(range(2610, 2630))
 
 
 def pulido():
@@ -136,8 +139,8 @@ def movimiento_reducido():
 def menos_movimiento_guardado():
     """«1» / «0» si la persona lo eligió en Ajustes; None = como diga Windows. QSettings: liviano, sin el estado."""
     try:
-        from PySide6.QtCore import QSettings
-        v = QSettings("TrailerAutomatico", "ventana").value("menos_movimiento")
+        import rutas
+        v = rutas.ajustes_ventana().value("menos_movimiento")
         return None if v in (None, "") else ("1" if str(v).lower() in ("1", "true") else "0")
     except Exception:
         return None
@@ -147,8 +150,8 @@ def poner_movimiento_reducido(si):
     """(8-dic, mejora 100) Ajustes > «Menos movimiento»: se guarda y las piezas QML lo toman YA (la propiedad
     «quieto» del motor compartido); las de widgets lo toman al volver a abrir."""
     try:
-        from PySide6.QtCore import QSettings
-        QSettings("TrailerAutomatico", "ventana").setValue("menos_movimiento", "1" if si else "0")
+        import rutas
+        rutas.ajustes_ventana().setValue("menos_movimiento", "1" if si else "0")
     except Exception:
         pass
     if _QUIETO:
@@ -220,10 +223,15 @@ def trabajo_en_ventana():
     return os.environ.get("TRAILER_TRABAJO_VENTANA") == "1"
 
 
-def _pieza_qml(archivo, padre, proveedores=None):
+def _pieza_qml(archivo, padre, proveedores=None, suelta=False):
+    """suelta: ¿esta pieza recibe lo que se arrastra? (24-dic, VISTO con los arrastres repartidos como los del sistema: un
+    QQuickWidget acepta de fábrica TODO lo que le pasa por encima y se lo queda sin decir nada: soltar otro evento sobre la
+    página del armado nunca llegaba a la cola, en Ajustes no pasaba nada y entrando por la barra de abajo no salía «Suelta
+    aquí»). Las que no lo usan lo dejan pasar a la ventana."""
     from PySide6.QtQuickWidgets import QQuickWidget
     motor = motor_qml()
     q = QQuickWidget(motor, padre)
+    q.setAcceptDrops(bool(suelta))
     for nombre, prov in (proveedores or {}).items():
         if nombre not in _MOTOR["prov"]:         # (un proveedor por nombre en el motor compartido)
             motor.addImageProvider(nombre, prov)
@@ -289,6 +297,13 @@ class BarraQML:
         """(15-dic, mejora 1036) Al entrar al Inicio con «Pon el nombre»: el lápiz gira 8° y vuelve, UNA vez."""
         try:
             self.raiz.setProperty("invitarN", int(self.raiz.property("invitarN") or 0) + 1)
+        except Exception:
+            pass
+
+    def entrar(self, espera=0):
+        """(24-dic, mejora 2930) Al volver al Inicio la barra llega con lo demás: `espera` ms escondida y sube a su sitio."""
+        try:
+            self.raiz.entrar(int(espera))
         except Exception:
             pass
 
@@ -527,6 +542,22 @@ class TrabajoQML:
         self.raiz.entrar()
         QTimer.singleShot(0, self._alto)
 
+    def entra_ya(self):
+        """(24-dic, mejora 2935) La entrada desde el principio, con el primer cuadro del astrolabio ya pintado: preparar el
+        trabajo para la ventana 0,1 s y la página llegaba antes de que él se moviera."""
+        try:
+            self.raiz.entraYa()
+        except Exception:
+            pass
+
+    def volver(self):
+        """(24-dic, mejora 2930) Se vuelve al Inicio con un trabajo a la vista: la página llega (fundido corto y subida) después
+        de que se va la de antes. Nada de su historia empieza de nuevo."""
+        try:
+            self.raiz.volver()
+        except Exception:
+            pass
+
     def poner_ahora(self, texto):
         """(23-nov) La linea de lo que esta haciendo (bajo los pasos)."""
         if self.raiz.property("ahora") != (texto or ""):
@@ -706,6 +737,13 @@ class EsperaQML:
         self.widget.installEventFilter(self._vista)
         self.reescalar()
 
+    def entrar(self, espera=0):
+        """(24-dic, mejora 2930) Al volver al Inicio, la tira llega con las demás piezas."""
+        try:
+            self.raiz.entrar(int(espera))
+        except Exception:
+            pass
+
     def decir(self, texto):
         """(23-dic, mejora 2834) Lo que hace el análisis en este momento, mientras no hay nada medido que enseñar."""
         self.raiz.setProperty("dice", texto or "")
@@ -713,6 +751,66 @@ class EsperaQML:
     def reescalar(self):
         self.raiz.setProperty("escala", piezas.ESCALA)
         self.widget.setFixedHeight(piezas.px(self.ALTO))
+
+
+class SoltarQML:
+    """(24-dic, mejora 2932) «Suelta aquí la carpeta del evento» (qml/Soltar.qml), sobre toda la ventana mientras se arrastra
+    algo encima. mostrar() · ocultar() (se fue sin soltar) · caer(punto, al_llegar) (se soltó: la tarjeta se mete en la
+    esmeralda). La ventana sigue recibiendo el arrastre: esta pieza no acepta nada."""
+    VUELO_S = 0.75                           # lo más que se espera al viaje (dura 0,43 s)
+
+    def __init__(self, ventana):
+        self.v = ventana
+        self.widget = _pieza_qml("Soltar.qml", ventana)      # (no acepta arrastres: siguen siendo de la ventana)
+        self.widget._de_paso = True                          # piezas.tapar_quick no la guarda: se va sola al salir o soltar
+        self.widget.setFocusPolicy(Qt.NoFocus)
+        self.widget.hide()
+        self.raiz = self.widget.rootObject()
+        self.raiz.fuera.connect(self._fuera)
+        self.raiz.llego.connect(self._llego)
+        self._al_llegar, self._cayo = None, 0.0
+
+    def mostrar(self, titulo, texto=""):
+        self._cayo = 0.0
+        self.raiz.setProperty("escala", piezas.ESCALA)
+        self.raiz.setProperty("titulo", titulo)
+        self.raiz.setProperty("texto", texto)
+        self.widget.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+        self.widget.setGeometry(self.v.rect())
+        self.widget.show()
+        self.widget.raise_()
+        self.raiz.entrar()
+
+    def a_la_vista(self):
+        return self.widget.isVisible()
+
+    def ocultar(self):
+        if self.widget.isVisible() and not self.volando():
+            self.widget.setAttribute(Qt.WA_TransparentForMouseEvents, True)     # yéndose ya no tapa los clics
+            self.raiz.salir()
+
+    def caer(self, punto, al_llegar=None):
+        if not self.widget.isVisible():
+            if al_llegar is not None:
+                al_llegar()
+            return
+        self._al_llegar, self._cayo = al_llegar, time.monotonic()
+        self.widget.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.raiz.caer(float(punto.x()), float(punto.y()))
+
+    def volando(self):
+        """¿La tarjeta aún va de camino a la esmeralda? (lo que sigue la espera: trailer_xv._fin_copia)"""
+        return bool(self._cayo) and time.monotonic() - self._cayo < self.VUELO_S
+
+    def _llego(self):
+        self._cayo = 0.0
+        f, self._al_llegar = self._al_llegar, None
+        if f is not None:
+            f()
+
+    def _fuera(self):
+        self._cayo = 0.0
+        self.widget.hide()
 
 
 class _Fondo:
@@ -750,7 +848,8 @@ class PopupQML:
     def __init__(self, ventana):
         self.v = ventana
         self.fondo = _Fondo()
-        self.widget = _pieza_qml("Popup.qml", ventana, {"fondo": self.fondo.prov})
+        # (suelta: con un aviso abierto, lo que se arrastre encima se queda en él: no cambia el evento por detrás)
+        self.widget = _pieza_qml("Popup.qml", ventana, {"fondo": self.fondo.prov}, suelta=True)
         self.widget.setFocusPolicy(Qt.StrongFocus)
         self.widget.hide()
         self.raiz = self.widget.rootObject()
@@ -806,6 +905,7 @@ class PopupQML:
         detenido = piezas.pausar_debajo(v)          # (7-dic) lo animado de abajo no se ve: ni pinta ni decodifica
         self._n += 1
         r = self.raiz
+        r.setProperty("isla", bool(getattr(v, "_isla_puesta", bool)()))     # (25-dic) también el primer aviso, recién abierto el programa
         r.setProperty("escala", piezas.ESCALA)
         r.setProperty("fondo", "image://fondo/%d" % self._n)
         r.setProperty("titulo", titulo or "")
@@ -847,7 +947,7 @@ class PaginaQML:
     def __init__(self, archivo, padre, leer, acciones, soltar=None):
         import json
         self._json = json
-        self.widget = _pieza_qml(archivo, padre)
+        self.widget = _pieza_qml(archivo, padre, suelta=soltar is not None)
         self.raiz = self.widget.rootObject()
         self.leer, self.acciones = leer, acciones
         self.raiz.accion.connect(self._accion)
@@ -931,15 +1031,27 @@ class PaginaQML:
             if self.encaja:
                 QTimer.singleShot(30, self.encajar)
 
-    def entrar(self, dx=0):
-        """dx: (1.7.8) +1 la pagina entra desde la derecha (pestaña de mas adelante), -1 desde la izquierda."""
+    def entrar(self, dx=0, luego=False):
+        """dx: (1.7.8) +1 la pagina entra desde la derecha (pestaña de mas adelante), -1 desde la izquierda. luego (24-dic,
+        mejora 2930): escondida y con sus datos al día; entra cuando la de antes empieza a irse (entra_ya)."""
         if getattr(self, "_escala_vieja", False):
             self.reescalar(ya=True)
         self.sincronizar(forzar=True)
-        self.raiz.entrar(dx)
+        self._dx = dx if luego else None
+        if luego:
+            self.raiz.setProperty("opacity", 0.0)
+        else:
+            self.raiz.entrar(dx, 0)
         QTimer.singleShot(0, self._alto)
         if self.encaja:
             QTimer.singleShot(0, self.encajar)
+
+    def entra_ya(self):
+        """(24-dic, mejora 2930) Lo que quedó pendiente en entrar(luego=True). Con el primer cuadro de la de antes ya pintado:
+        si las dos arrancaban por su lado, la nueva aparecía encima de la que aún no se iba."""
+        dx, self._dx = getattr(self, "_dx", None), None
+        if dx is not None:
+            self.raiz.entrar(dx, 50)                 # (50 ms: lo que tarda en dejar de verse la de antes)
 
     def _alto_real(self):
         """El alto que la página necesita. (29-nov, MEDIDO en Ajustes con la ventana maximizada en 3440 x 1440: su

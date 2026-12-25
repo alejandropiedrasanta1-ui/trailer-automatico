@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 
 import rutas
 
@@ -101,7 +102,11 @@ def que_hay():
     agregar("actualizaciones", "Actualizaciones ya instaladas", viejas)
     tmp = tempfile.gettempdir()
     try:
-        temporales = [os.path.join(tmp, f) for f in os.listdir(tmp) if f.lower().startswith("trailer_")]
+        # (24-dic) con casa, la carpeta de temporales es solo del programa: entera (menos el turno de DaVinci). Solo si es DE VERDAD la
+        # de la casa: cuando no se pudo crear, los temporales son los de Windows, con cosas de otros programas
+        nuestra = bool(rutas.CASA) and os.path.normcase(os.path.abspath(tmp)) == os.path.normcase(os.path.join(rutas.DATOS, "temporal"))
+        temporales = [os.path.join(tmp, f) for f in os.listdir(tmp)
+                      if f.lower().startswith("trailer_") or nuestra and not f.endswith(".candado")]
     except OSError:
         temporales = []
     agregar("temporales", "Archivos temporales del programa", temporales)
@@ -111,6 +116,31 @@ def que_hay():
     agregar("earshot", "Audio decodificado de earshot (el oído)", [os.path.join(home, "decoded")])
     agregar("miniaturas", "Miniaturas de la ventana", [os.path.join(rutas.DATOS, "miniaturas")])   # (1.6.0)
     return items
+
+
+def temporales_viejos(dias=3):
+    """(24-dic) Los temporales viven en la carpeta que eligió la persona y ahí Windows no los limpia: al abrir el programa se
+    van los de hace más de `dias` (los de un proceso que se cortó). Lo que esté en uso se salta. Devuelve cuántos."""
+    if not rutas.CASA:
+        return 0
+    n, hasta = 0, time.time() - dias * 86400
+    raiz = os.path.join(rutas.DATOS, "temporal")
+    for d, _carpetas, archivos in os.walk(raiz, topdown=False):
+        for f in archivos:
+            p = os.path.join(d, f)
+            try:
+                if not f.endswith(".candado") and os.path.getmtime(p) < hasta:
+                    os.remove(p)
+                    n += 1
+            except OSError:
+                pass
+        if d != raiz:
+            try:
+                if os.path.getmtime(d) < hasta:
+                    os.rmdir(d)
+            except OSError:
+                pass
+    return n
 
 
 def _borrar(ruta):

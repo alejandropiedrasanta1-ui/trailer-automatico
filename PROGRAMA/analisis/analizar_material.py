@@ -2645,6 +2645,10 @@ def es_posado(it):
         except Exception:
             usar = True
         if usar:
+            if det["accion"] == "posan":
+                import derivados_personas
+                if derivados_personas.posado_falso(it):          # (2896) una bendición o un baile no es un posado
+                    return False
             return det["accion"] == "posan" and (
                 det.get("quien") in ("familia", "invitados")
                 or bool(_GRUPO.search(escena + " " + str(det.get("que_pasa") or ""))))
@@ -2839,9 +2843,44 @@ def _momento_por_la_fase(items):
             nuevo = "OTRO"
         elif m in ("", "OTRO") and fase in FASE_MOMENTO:
             nuevo = FASE_MOMENTO[fase]
+        elif m == "FIESTA" and fase == "ceremonia" and _mejora(2915) and not (
+                det.get("accion") in ("posan", "abrazan") and det.get("clave") in (None, "", "ninguno")):
+            # (24-dic, mejora 2915; faltaba el otro sentido) la ceremonia en el salón, con las mesas puestas: la primera mirada
+            # (3 cuadros) dice fiesta y, de principio a fin, ceremonia. MEDIDO en 12 eventos ya analizados: pasa en 6 de 547
+            # tomas y acierta la fase en 5; la otra eran abrazos para la foto: lo posado y los abrazos sueltos no cambian
+            nuevo = "IGLESIA"
         if nuevo != m:
             it["ia"] = dict(ia, momento=nuevo, momento_1=ia.get("momento"))
             n += 1
+    return n + _salida_de_la_ceremonia(items)
+
+
+SALIDA_TRAS_MIN = 10          # la salida de los novios llega, a lo más, estos minutos después de la última toma de la ceremonia
+
+
+def _salida_de_la_ceremonia(items):
+    """(24-dic, mejora 2919; VISTO en una ceremonia civil hecha en el salón de la fiesta: el beso con chispas y la salida por el
+    pasillo, un minuto después de los anillos, eran para la IA «bailando en la recepción») LA SALIDA ES DE LA CEREMONIA: si de
+    una toma que a primera vista parece fiesta la IA grande dice «salida» y hace menos de SALIDA_TRAS_MIN de la última de la
+    ceremonia, ella y las de en medio son de la ceremonia. La despedida al final de la noche no cambia. -> cuántas."""
+    if not _mejora(2919):
+        return 0
+    vs = [(d, i) for d, i in ((_dt(i), i) for i in items if i.get("tipo") != "foto" and i.get("hora")) if d is not None]
+    vs.sort(key=lambda x: x[0])
+
+    def momento(i):
+        return str((i.get("ia") or {}).get("momento") or "").upper()
+    n = 0
+    for k, (d, it) in enumerate(vs):
+        if momento(it) != "FIESTA" or ((it["ia"].get("detalle") or {}).get("clave")) != "salida":
+            continue
+        j = next((j for j in range(k - 1, -1, -1) if momento(vs[j][1]) == "IGLESIA"), None)
+        if j is None or (d - vs[j][0]).total_seconds() > 60.0 * SALIDA_TRAS_MIN:
+            continue
+        for _d, x in vs[j + 1:k + 1]:
+            if momento(x) == "FIESTA":
+                x["ia"] = dict(x["ia"], momento="IGLESIA", momento_1=x["ia"].get("momento_1") or x["ia"].get("momento"))
+                n += 1
     return n
 
 
@@ -3961,7 +4000,9 @@ def clasificar(items, base, log=print):
                       "video > Video HDR apagado)." % (len(hdr), "s" if len(hdr) > 1 else "",
                                                      ", ".join(sorted({it["hdr"] for it in hdr}))))
     _detalles(items)                                 # (1-dic) un detalle no es «gente sin cabeza»
-    inutiles = [(it, _razon(it)) for it in items if it["nombre"].upper() not in excep]
+    import otro                                      # (24-dic) tipo «Otro»: nadie de frente no es un defecto
+    de_todo = otro.activo()
+    inutiles = [(it, _razon(otro.limpia(it) if de_todo else it)) for it in items if it["nombre"].upper() not in excep]
     inutiles = [(it, r) for it, r in inutiles if r is not None]
     if len(inutiles) > PARTE_IA_MAX * len(items):      # si dijera que casi nada sirve: solo las peores
         try:
@@ -3993,6 +4034,9 @@ def clasificar(items, base, log=print):
         avisos += _fotos_vivas(items, excep)             # (mejora 932) los 3 s de las Live Photos del iPhone
     except Exception as ex:
         log("Aviso: no se pudieron buscar las Live Photos (%s)" % ex)
+    if de_todo:                                      # lo de otros días entra (un viaje) y no hay preparativos ni ceremonia
+        otro.ordenar(items)
+        avisos = otro.avisos(avisos)
     avisos = [_marca_una_vez(a) for a in avisos]           # (15-dic) «Canon Canon EOS» -> «Canon EOS» en los avisos
     # (mejora 2022) la cámara sin sonido va PRIMERO: la pantalla de Material enseña solo los 6 primeros avisos
     avisos = [a for a in avisos if "sin sonido" in a or a.startswith("NINGÚN video trae sonido")] + \
@@ -6433,7 +6477,23 @@ def _faltan_desde_el_analisis(cache, vivos):
 
 def _momentos_del_evento(items, log):
     """(mejora 2337) Quita de la LISTA (no de lo guardado en cache) los momentos clave del cuadro por cuadro que no
-    existen en este tipo de evento: «votos» o «anillos» en una XV (vision_ia.instantes_del_evento)."""
+    existen en este tipo de evento: «votos» o «anillos» en una XV (vision_ia.instantes_del_evento). (2910) Y los «beso»
+    que ninguna otra IA sostiene (vision_ia.besos_con_testigo)."""
+    if _mejora(2910):
+        try:
+            import vision_ia
+            solos = 0
+            for d in items:
+                ia = d.get("ia")
+                if isinstance(ia, dict) and ia.get("instantes"):
+                    inst, q = vision_ia.besos_con_testigo(ia["instantes"], d)
+                    if q:
+                        d["ia"] = dict(ia, instantes=inst)
+                        solos += q
+            if solos:
+                log("«Beso» que solo vio la IA en un cuadro suelto y nadie más sostiene, fuera: %d." % solos)
+        except Exception as ex:
+            log("Aviso: no se pudieron repasar los besos (%s)." % str(ex)[:80])
     try:
         import motor
         import vision_ia

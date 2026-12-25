@@ -6,7 +6,8 @@ faster-whisper + ctranslate2 con CUDA).
 
 Lineas JSON (stdin -> stdout):
     {"ruta": "<video>"} -> {"segmentos": [{"ini", "fin", "texto", "palabras": [[ini, fin, texto], ...]}]}
-        y si se quiere: "detectar" (el idioma), "lote" (trozos a la vez), "habla" ([[ini, fin]] donde el oído oye voz)
+        y si se quiere: "detectar" (el idioma), "lote" (trozos a la vez), "habla" ([[ini, fin]] donde el oído oye voz),
+        "sin" (los números de las mejoras apagadas)
     {"fin": 1}          -> se apaga
 Se apaga solo si el programa que lo arranco ya no existe (--padre).
 
@@ -15,11 +16,13 @@ Se apaga solo si el programa que lo arranco ya no existe (--padre).
 import argparse
 import json
 import os
+import re
 import sys
 import threading
 import time
 
 IDIOMA_SEGURO = 0.85     # (mejora 2451) con menos seguridad, la toma se transcribe en español como siempre
+IDIOMA_VOZ_S = 3.0       # (mejora 2941) con menos voz que esto no se puede saber en qué idioma se habla: español
 # (22-dic, mejora 2572) por lotes: los trozos de 30 s de una toma se escriben varios a la vez en la tarjeta
 HUECO_S = 3.0            # voz (Silero) sin ninguna palabra desde aquí: el lote se calló antes de tiempo, se vuelve a oír
 REPITE_CR = 2.4          # un trozo que se comprime más que esto es la misma frase en bucle (lo mismo que mira Whisper)
@@ -33,12 +36,45 @@ ECO_HUECO_S = 6.0        # un tramo hablado (oído) sin ninguna palabra desde aq
 ECO_JUNTA_S = 3.0        # las frases a menos de esto se juzgan juntas
 ECO_LP, ECO_P = -0.6, 0.6       # confianza media, de la frase y de sus palabras, para creerlas
 ECO_PALABRAS = 4         # con menos palabras seguidas, no
+BUCLE_PALABRAS, BUCLE_DISTINTAS, BUCLE_LP = 12, 0.48, -0.35     # (mejora 2945) una frase en bucle: ver _bucle
+
+
+_SIN = set()             # las mejoras apagadas en este equipo: voz_local las manda con cada toma («sin»)
 
 
 def _segmentos(segs, mas=0.0):
     return [{"ini": round(s.start + mas, 2), "fin": round(s.end + mas, 2), "texto": s.text.strip(),
+             "lp": round(s.avg_logprob, 2),               # (mejora 2941) la confianza de Whisper: 0 = segura
              "palabras": [[round(w.start + mas, 2), round(w.end + mas, 2), w.word.strip()] for w in (s.words or [])]}
             for s in segs]
+
+
+def _bucle(s):
+    """(24-dic, mejora 2945) ¿Es la misma frase dando vueltas? Whisper se la inventa donde no entiende lo que se dice, y
+    entraba pegada a un buen discurso («…siempre se han, se han, se han, se han…»). Una oración que se repite de verdad
+    («Cordero de Dios…») se oye con confianza. MEDIDO en la boda 62 (511 frases): caen 3, las 3 inventadas."""
+    p = re.findall(r"\w+", (s.text or "").lower())
+    return 2945 not in _SIN and len(p) >= BUCLE_PALABRAS and len(set(p)) < BUCLE_DISTINTAS * len(p) \
+        and s.avg_logprob < BUCLE_LP
+
+
+def _confianza(segs):
+    """La confianza media de lo escrito, por palabra (0 = segura; -9 si no hay nada)."""
+    n = sum(len(s["palabras"]) for s in segs)
+    return sum(s["lp"] * len(s["palabras"]) for s in segs) / n if n else -9.0
+
+
+def idioma_de(modelo, audio):
+    """(mejoras 2451 y 2941) (idioma, seguridad) en que se habla en la toma, mirando solo lo que es voz y si hay bastante.
+    Antes se decidía con lo que hubiera, un segundo o nada: VISTO en la boda 62, por un «What?» de la canción el animador
+    («…que hoy entrega a su hijo a una nueva etapa de su vida») quedó escrito en inglés, traducido y mal."""
+    import numpy as np
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    voz = [audio[v["start"]:v["end"]] for v in get_speech_timestamps(audio, VadOptions())]
+    if sum(len(v) for v in voz) < (0.1 if 2941 in _SIN else IDIOMA_VOZ_S) * 16000:
+        return "es", None
+    lg, p, _todos = modelo.detect_language(np.concatenate(voz))
+    return lg or "es", float(p or 0)
 
 
 def _vacios(tramos, segs, minimo):
@@ -72,11 +108,19 @@ def rescatar(modelo, audio, idioma, segs, habla):
     mas = []
     for a, b in _vacios([(float(x), float(y)) for x, y in habla], segs, ECO_HUECO_S):
         i0 = max(0, int((a - 0.5) * 16000))
-        otra, _ = modelo.transcribe(audio[i0:int((b + 0.5) * 16000)], language=idioma, word_timestamps=True,
-                                    beam_size=5, condition_on_previous_text=False, vad_filter=False)
+
+        def oir(lengua):
+            s, _ = modelo.transcribe(audio[i0:int((b + 0.5) * 16000)], language=lengua, word_timestamps=True,
+                                     beam_size=5, condition_on_previous_text=False, vad_filter=False)
+            return list(s)
+        otra = oir(idioma)
+        if idioma != "es" and 2941 not in _SIN:  # la canción es en inglés, pero el animador de encima puede hablar español
+            es = oir("es")
+            if _confianza(_segmentos(es)) >= _confianza(_segmentos(otra)):
+                otra = es
         islas = []
         for s in otra:
-            if s.words and s.compression_ratio <= REPITE_CR:
+            if s.words and s.compression_ratio <= REPITE_CR and not _bucle(s):
                 if islas and s.start - islas[-1][-1].end <= ECO_JUNTA_S:
                     islas[-1].append(s)
                 else:
@@ -95,7 +139,7 @@ def escribir(modelo, audio, idioma, lote=1, tubo=None):
     k = dict(language=idioma, word_timestamps=True, vad_filter=True, beam_size=5)
     if lote <= 1 or len(audio) < 16000 * 30:            # un solo trozo: por lotes no gana nada
         segs, _ = modelo.transcribe(audio, condition_on_previous_text=False, **k)
-        return _segmentos(segs)
+        return _segmentos(s for s in segs if not _bucle(s))
     from faster_whisper import BatchedInferencePipeline
     segs, _ = (tubo or BatchedInferencePipeline(model=modelo)).transcribe(audio, batch_size=lote,
                                                                           without_timestamps=False, **k)
@@ -189,6 +233,8 @@ def main():
             continue
         if p.get("fin"):
             break
+        _SIN.clear()
+        _SIN.update(p.get("sin") or [])
         try:
             # (30-nov) el audio lo saca ffmpeg: el PyAV 19 de CineCaptions no se entiende con faster-whisper 1.2.1
             # («open() got an unexpected keyword argument 'metadata_errors'»)
@@ -216,8 +262,8 @@ def main():
             idioma, idioma_p = p.get("idioma") or "es", None
             if p.get("detectar") and not p.get("idioma") and len(audio) > 16000 * 2:
                 try:
-                    lg, idioma_p, _todos = modelo.detect_language(audio, vad_filter=True)
-                    if lg and lg != "es" and float(idioma_p or 0) >= IDIOMA_SEGURO:
+                    lg, idioma_p = idioma_de(modelo, audio)
+                    if lg != "es" and (idioma_p or 0) >= IDIOMA_SEGURO:
                         idioma = lg
                 except Exception:
                     idioma_p = None
@@ -237,6 +283,12 @@ def main():
                     raise
                 modelo, disp = cargar((("cpu", "int8"),))          # la GPU no sirvio: en la CPU desde ahora
                 out = correr()
+            if idioma != "es" and not p.get("idioma") and 2941 not in _SIN:
+                # (mejora 2941) otro idioma solo si de verdad se entiende MEJOR que en español: una canción o el eco del
+                # animador engañan al que mira el idioma, y Whisper «traduce» lo dicho en vez de escribirlo
+                es = escribir(modelo, audio, "es")
+                if _confianza(es) >= _confianza(out):
+                    out, idioma = es, "es"
             if p.get("habla") and disp == "cuda":       # (mejora 2577) en el procesador, no: tardaría demasiado
                 try:
                     out = rescatar(modelo, audio, idioma, out, p["habla"])

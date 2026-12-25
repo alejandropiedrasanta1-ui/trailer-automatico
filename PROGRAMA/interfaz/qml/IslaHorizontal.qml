@@ -1,0 +1,75 @@
+// (25-dic, estilo «Isla») HORIZONTAL: fotos que cambian justo donde corta la plantilla, lo que dura, si se usa y lo que lleva. Las demás, en
+// fila; «+», un video que te guste (su largo decide si es de tráiler o de video largo). La foto la pinta Isla.qml: `portada` y `funde`.
+import QtQuick
+
+IslaPagina {
+    id: h
+    readonly property var d: i ? i.dh || ({}) : ({})
+    readonly property real k: i ? i.k : 1
+    readonly property bool vive: activa && !!i && i.vivo
+    // ---- todas: las del programa y después las tuyas, por lo que duran
+    readonly property var lista: {
+        var r = (d.propias || []).map(function (x) { return Object.assign({ que: "plantilla_propia" }, x) }).concat((d.largas || []).map(function (x) { return Object.assign({ que: "plantilla_larga" }, x) }))
+        r.forEach(function (x, j) { x.orden = (x.auto === false ? 100000 : 0) + (x.dur || 0) + j / 1000 })
+        return r.sort(function (a, b) { return a.orden - b.orden })
+    }
+    readonly property bool hay: lista.length > 0
+    property string elegida: ""
+    readonly property int idx: { for (var j = 0; j < lista.length; j++) if (lista[j].nombre === elegida) return j; for (j = 0; j < lista.length; j++) if (lista[j].marcada) return j; return lista.length ? 0 : -1 }
+    readonly property var pl: idx >= 0 ? lista[idx] : ({})
+    function dur(s) { var m = Math.round(s / 60); return Math.abs(s - 60 * m) <= 3 && m > 0 ? String(m) : Math.floor(s / 60) + ":" + ("0" + Math.round(s) % 60).slice(-2) }
+    function mueve(n) { if (hay) elegida = lista[(idx + n + lista.length) % lista.length].nombre }
+    function usa() { if (hay) { elegida = pl.nombre; i.pide("h:" + pl.que, pl.nombre) } else sube() }
+    function teclaUsa() { if (!hay || !pl.marcada) usa() }      // (Enter la pone; quitarla, solo con su botón)
+    function mira() { if (hay && pl.ejemplo) i.pide("h:ver_propia", pl.nombre) }
+    function sube() { i.pide("h:agregar_plantilla", 0) }
+    property var _nombres: null
+    onListaChanged: {                            // la que acabas de subir, a la vista
+        var antes = _nombres, nuevas = antes ? lista.filter(function (x) { return x.auto === false && antes.indexOf(x.nombre) < 0 }) : []
+        _nombres = d.propias === undefined ? null : lista.map(function (x) { return x.nombre }); if (nuevas.length === 1) elegida = nuevas[0].nombre
+    }
+    // ---- lo que se ve: las fotos del evento (o las libres), una por corte; las que subió la persona, con su portada
+    IslaPlantillaLibres { id: libres }
+    readonly property var muestra: ({ "nombre": "muestra", "dur": 24, "cortes": [0.13, 0.23, 0.31, 0.375, 0.42, 0.455, 0.485, 0.57, 0.67, 0.76, 0.82, 0.88] })
+    readonly property var fotos: i && (i.e.fotos || []).length > 2 ? i.e.fotos : libres.lista
+    readonly property bool suya: pl.auto === false && !!pl.portada
+    function foto(j) { return String(fotos[(Math.max(0, idx) * 3 + j) % fotos.length]) }
+    property string portada: ""
+    property int funde: 520                      // ms: un corte es un corte; al elegir otra, se funde
+    function _pinta() { var x = suya ? String(pl.portada) : foto(regla.n); if (x !== portada) { funde = regla.n > 0 ? 90 : 520; portada = x } }
+    onPlChanged: Qt.callLater(_pinta)
+    onFotosChanged: Qt.callLater(_pinta)
+    Component.onCompleted: _pinta()
+    Connections { target: regla; function onNChanged() { Qt.callLater(h._pinta) } }
+    Repeater { model: h.vive && !h.suya ? 2 : 0      // las dos que siguen, ya leídas: el corte no espera
+        Image { required property int index; visible: false; asynchronous: true; autoTransform: true; mipmap: true; sourceSize.width: 1100; source: h.foto(regla.n + 1 + index) } }
+    IslaPlantillaGesto { z: -1; x: i.ex(180); y: i.ey(100); width: 832 * k; height: 468 * k; vivo: h.activa && h.lista.length > 1; onPasa: function (n) { h.mueve(n) } }
+    IslaRedondo { x: i.ex(596) - width / 2; y: i.ey(334) - height / 2; k: h.k; lado: 92; blanco: true; icono: "play"; opacity: h.hay && h.pl.ejemplo ? h.g(2) : 0; visible: opacity > 0.01; onClic: h.mira() }
+
+    // ---- cuánto dura, cómo se llama y si se usa
+    IslaLlega { pg: h; n: 0; x: i.ex(1050); y: i.ey(86); width: 378 * k; height: 172 * k; visible: h.hay
+        IslaPlantillaCifra { anchors.verticalCenter: parent.verticalCenter; width: parent.width; k: h.k; familia: i.familia; rueda: h.vive; valor: h.hay ? h.dur(h.pl.dur || 0) : ""; unidad: valor.indexOf(":") < 0 ? "min" : "" } }
+    IslaLlega { pg: h; n: 1; x: i.ex(1058); y: i.ey(260); width: 364 * k; height: 36 * k; visible: h.hay
+        Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; text: qsTr(h.pl.titulo || h.pl.nombre || ""); elide: Text.ElideRight; color: "#8E8E95"; font { family: i.familia; pixelSize: Math.max(1, 25 * k); weight: Font.Medium } } }
+    IslaLlega { pg: h; n: 1; x: i.ex(1056); y: i.ey(318); width: 366 * k; height: 88 * k; visible: h.hay
+        IslaBoton { anchors.fill: parent; k: h.k; familia: i.familia; tam: 32; texto: h.pl.marcada ? qsTr("En uso") : qsTr("Usar"); icono: h.pl.marcada ? "ok" : ""; encendido: !!h.pl.marcada; gris: "white"; onClic: h.usa() } }
+    // ---- lo que lleva (los nombres llegan de Python: qsTr(valor) los traduce igual)
+    IslaLlega { pg: h; n: 2; x: i.ex(1056); y: i.ey(426); width: 366 * k; height: 142 * k; visible: h.hay
+        Grid { columns: 2; spacing: 10 * k
+            IslaPlantillaOpcion { width: 178 * k; k: h.k; familia: i.familia; icono: "captions"; texto: "Captions"; fija: !!h.pl.trae_captions; encendido: !fija && !apagado && (h.d.captions || []).indexOf(h.pl.nombre) >= 0; apagado: !fija && h.pl.captions_ok === false; onClic: i.pide("h:captions", h.pl.nombre) }
+            IslaPlantillaOpcion { width: 178 * k; k: h.k; familia: i.familia; icono: "cruz"; texto: qsTr("Cristiana"); encendido: !!h.d.cristiana; onClic: i.pide("h:cristiana", !h.d.cristiana) }
+            IslaPlantillaOpcion { width: 178 * k; k: h.k; familia: i.familia; icono: "foto"; abre: true; texto: qsTr((h.d.intros || [])[h.d.intro] || "Intro"); onClic: i.pide("h:mas_intros", 0) }
+            IslaPlantillaOpcion { width: 178 * k; k: h.k; familia: i.familia; icono: "final"; abre: true; visible: !!h.d.final_nombre; texto: qsTr(h.d.final_nombre || ""); onClic: i.pide("h:mas_finales", 0) } } }
+    IslaLlega { pg: h; n: 1; x: i.ex(1056); y: i.ey(118); width: 366 * k; height: 432 * k; visible: !h.hay && h.d.propias !== undefined
+        IslaPlantillaInvita { anchors.verticalCenter: parent.verticalCenter; width: parent.width; k: h.k; familia: i.familia; prepara: h.d.prepara || ""; vivo: h.vive; onClic: h.sube() } }
+
+    // ---- cómo corta
+    IslaLlega { pg: h; n: 3; x: i.ex(204); y: i.ey(588); width: 784 * k; height: 34 * k
+        IslaPlantillaRegla { id: regla; anchors.fill: parent; k: h.k; vivo: h.vive; plantilla: h.hay ? h.pl : h.muestra } }
+    // ---- todas
+    IslaLlega { pg: h; n: 4; x: i.ex(186); y: i.ey(630); width: 1222 * k; height: 84 * k; visible: h.hay
+        IslaPlantillaTira { id: fila; width: Math.min(largo, parent.width - 80 * k); height: parent.height; k: h.k; vivo: h.vive; sobre: pastillas.count > 0 && h.idx >= 0 ? pastillas.itemAt(h.idx) : null
+            Repeater { id: pastillas; model: h.lista.length
+                IslaPlantillaPastilla { required property int index; readonly property var o: h.lista[index] || ({}); k: h.k; familia: i.familia; texto: h.dur(o.dur || 0); cara: o.auto === false ? o.portada || "" : ""; encendido: !!o.marcada; onClic: h.elegida = o.nombre } } }
+        IslaBoton { x: fila.width + 6 * k; anchors.verticalCenter: parent.verticalCenter; k: h.k; familia: i.familia; icono: "mas"; tam: 28; height: 68 * k; aire: 0; gris: "white"; onClic: h.sube() } }
+}

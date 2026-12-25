@@ -523,10 +523,12 @@ class Guion:
             return t.widget, p.toPoint()
 
         def encima():
-            from PySide6.QtTest import QTest
             q, p = tarjeta(0)
-            if p is not None:
-                QTest.mouseMove(q, p)
+            if p is not None:                # (por dentro: QTest.mouseMove lleva el ratón de verdad de la persona)
+                from PySide6.QtCore import QPointF
+                from PySide6.QtGui import QMouseEvent
+                from PySide6.QtWidgets import QApplication
+                QApplication.sendEvent(q, QMouseEvent(QEvent.MouseMove, QPointF(p), QPointF(q.mapToGlobal(p)), Qt.NoButton, Qt.NoButton, Qt.NoModifier))
 
         def doble_clic():
             from PySide6.QtTest import QTest

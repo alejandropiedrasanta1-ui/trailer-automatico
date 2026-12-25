@@ -7,7 +7,8 @@
 # Los instaladores publicos NO traen musica, SFX ni la fuente con licencia: los programas instalados usan la que ya tienen.
 # Uso:  pwsh -File PROGRAMA\herramientas\publicar_version.ps1 -Notas "Lo nuevo en una o dos lineas"
 #       -SinCompilar   reusa lo ya compilado en datos\publicar     -SinMac   publica solo Windows
-param([Parameter(Mandatory = $true)][string]$Notas, [switch]$SinCompilar, [switch]$SinMac)
+#       -SinCorreo     no avisa por correo a los clientes (25-dic: solo si la persona lo pide; -SoloCorreo lo manda después)
+param([Parameter(Mandatory = $true)][string]$Notas, [switch]$SinCompilar, [switch]$SinMac, [switch]$SinCorreo, [switch]$SoloCorreo)
 $ErrorActionPreference = "Stop"
 $herr = $PSScriptRoot
 $prog = Split-Path $herr -Parent
@@ -21,6 +22,7 @@ $t0 = Get-Date
 function Paso($m) { Write-Host ("[{0:mm\:ss}] {1}" -f ((Get-Date) - $t0), $m) }
 
 Paso "Version $ver"
+if (-not $SoloCorreo) {
 # (1.9.34) un BORRADOR (subida cortada) se completa; solo una version ya publicada lo impide
 $borrador = gh release view "v$ver" --repo $REPO_VERSIONES --json isDraft --jq .isDraft 2>$null
 if ($borrador -eq "false") { throw "La version $ver ya esta publicada: sube PROGRAMA\config\version.txt" }
@@ -124,6 +126,9 @@ foreach ($f in (@($exe) + @($dmgs.Values) + @($json))) {
 gh release edit "v$ver" --repo $REPO_VERSIONES --draft=false --latest
 if ($LASTEXITCODE -ne 0) { throw "No se pudo publicar el release" }
 Paso "Publicada: https://github.com/$REPO_VERSIONES/releases/tag/v$ver (los programas instalados la toman en menos de 4 h)"
+
+}
+if ($SinCorreo) { Paso "Sin correo a los clientes (para mandarlo: -SoloCorreo)"; return }
 
 # (1.9.19) Correo a cada cliente con licencia: «salió la versión X». NUNCA en el repo.
 # (30-nov) La clave es la UNIFICADA de la app de ventas (CineCaptions_claves\admin_ventas.txt: el servidor guarda su huella

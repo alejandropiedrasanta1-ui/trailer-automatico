@@ -1,9 +1,9 @@
 // (23-dic, mejora 2822; la persona: «que sea más sincronizado con datos reales») LO QUE DICEN: mientras Whisper escucha las
-// voces, a la izquierda la toma que tiene AHORA en el oído, con su onda de verdad (en oro, donde alguien habla); a la
-// derecha lo que acaba de escribir, palabra por palabra y con las pausas de quien habla, y qué es: los votos, el brindis,
-// palabras de fe. La frase de antes baja a la lista. Abajo, en el día, las tomas donde alguien habla. Lo que no se dijo, no
-// sale. Hasta la primera frase (Whisper tarda más de un minuto en arrancar), las cuatro tomas donde más se habla, que ya
-// contestó el oído. Los datos: datos_analisis._Obra (_voz, _voz_antes, _a_voz, _texto_voz).
+// voces, la toma que lleva la última frase que acaba de escribir; si no hay ninguna esperando, la que tiene AHORA en el oído y,
+// mientras arranca (más de un minuto), por donde más se habla. Los datos: datos_analisis._Obra (_voz, _pon_voz, _cita).
+// (24-dic, la persona: «menos texto es mejor, en vez de texto motion graphics») UNA frase, la más sentida de esa toma, como un subtítulo
+// sobre la imagen: cada palabra se enciende a su compás mientras la cabeza cruza ese trozo de la onda y el micrófono late. Alrededor del
+// micrófono, cuánto se habla en la toma; al otro lado, lo que va juntando: corazones, brindis, palabras de fe.
 import QtQuick
 import QtQuick.Effects
 
@@ -11,201 +11,123 @@ Item {
     id: vz
     property var pagina: null
     property var dia: null             // AnalisisDia: cada toma sale de su hora y vuelve a ella
-    property var oye: null             // {id, nombre, que, hora, i, dur, habla, foto, img}: la que se escucha ahora
-    property var previa: null          // {seg, n, marcas, f: [[toma, foto, hora, qué, habla, dura, 0-1]]}: dónde se oye hablar
-    property var dice: null            // {id, nombre, hora, i, tipo, color, seg, ms, foto, pal: [[palabra, 0-1]]}: lo último que se escribió
-    property var cuentas: null         // {k, n, pal, de: [[qué, color, tomas]], marcas}
+    property var va: null              // {id, i, foto, luz, img, f: cuánto se habla (0-1), pal: [palabras], a, b: qué trozo de la toma, ms, icono, color, pista}
+    property var grande: null          // {id, url}: ese cuadro, sacado del video a tamaño de pantalla (llega un segundo después)
+    onGrandeChanged: if (grande && va && grande.id === va.id) visor.muestra(grande.url, va.id, va.i)
+    property var cuentas: null         // {k, n, de: [[dibujo, color, qué es, tomas]], marcas, pista}
     property bool vivo: false
     property bool quieta: false
     property string familia: "Segoe UI"
     readonly property color oro: "#E2B04F"
-    readonly property color claro: "#C9D2D5"
-    readonly property color gris: "#A4AEB2"
     readonly property bool anima: vivo && !quieta
-    readonly property int tomaDe: oye ? oye.i : dice ? dice.i : -1
-    readonly property var marcas: cuentas && cuentas.marcas && cuentas.marcas.length ? cuentas.marcas : previa && va === null ? previa.marcas : []
-    readonly property string luz: oye && oye.foto ? oye.foto : dice ? dice.foto : ""
-    readonly property real fw: 500
-    readonly property real fh: 281
+    readonly property int tomaDe: va ? va.i : -1
+    readonly property var marcas: cuentas && cuentas.marcas ? cuentas.marcas : []
+    readonly property string luz: va ? va.luz : ""      // (por su archivo: la página la pide desde otro hilo)
+    readonly property real fw: 811
+    readonly property real fh: 456
+    readonly property var pal: va && va.pal ? va.pal : []
     function seg(t, a, b) { return Math.max(0, Math.min(1, (t - a) / (b - a))) }
     function oc(g) { return 1 - Math.pow(1 - g, 3) }
-    function miles(v) { var s = String(Math.round(v)); return s.length > 3 ? s.slice(0, -3) + "." + s.slice(-3) : s }
+    function ob(g) { var u = g - 1; return 1 + 2.7 * u * u * u + 1.7 * u * u }
 
-    // ================================================================ la toma que se escucha
-    onOyeChanged: ponOye()
-    Component.onCompleted: { ponOye(); ponDice() }
-    function ponOye() {
-        if (!oye) return
-        if (oye.foto) visor.muestra(oye.foto, oye.i, oye.i); else visor.sinFoto(oye.i, oye.i)
-        if (anima) { onda.f = 0; ondea.restart() } else onda.f = 1
+    property real f: 1                 // de la primera a la última palabra (o, sin frase, la onda de punta a punta)
+    property real toque: 0             // el golpe de cada palabra
+    property int van: 0
+    onVaChanged: pon()
+    Component.onCompleted: pon()
+    function pon() {
+        if (!va) return
+        if (va.foto) visor.muestra(va.foto, va.id, va.i); else visor.sinFoto(va.id, va.i)
+        corre.stop(); van = 0
+        if (!anima) { f = 1; return }
+        f = 0; corre.restart()
     }
+    onVivoChanged: if (vivo && va && f === 1 && !corre.running && pal.length) pon()      // (llegó con la escena aún escondida: se dice al salir)
+    SequentialAnimation {
+        id: corre
+        PauseAnimation { duration: vz.pal.length ? 620 : 120 }
+        NumberAnimation { target: vz; property: "f"; from: 0; to: 1; duration: vz.va ? vz.va.ms : 1000 }
+    }
+    onFChanged: {
+        var n = pal.length ? Math.min(pal.length, Math.floor(f * pal.length + 0.999)) : 0
+        if (n !== van) { van = n; if (anima && n > 0) golpea.restart() }
+    }
+    SequentialAnimation { id: golpea
+        NumberAnimation { target: vz; property: "toque"; to: 1; duration: 70; easing.type: Easing.OutQuad }
+        NumberAnimation { target: vz; property: "toque"; to: 0; duration: 420; easing.type: Easing.OutCubic } }
+
     AnalisisFoto {
         id: visor
-        y: 8; z: nace < 1 ? 20 : 0; width: vz.fw; height: vz.fh; radio: 16
-        cinta: vz.dia; vivo: vz.anima; velo: queOye.lineCount > 1 ? 0.46 : 0.36
-        Text { id: cuandoOye; z: 4; x: 20; anchors.verticalCenter: parent.bottom; anchors.verticalCenterOffset: -40; text: vz.oye ? vz.oye.hora : ""; color: "#F4F5F5"
-            font.family: vz.familia; font.pixelSize: /^\d/.test(text) ? 34 : 24; font.weight: Font.Bold; font.features: { "tnum": 1 } }
-        // (23-dic) lo que se ve, en dos renglones si hace falta: salía «…a los novios en la …»
-        Text { z: 4; anchors.left: cuandoOye.right; anchors.leftMargin: 14; y: parent.height - (queOye.lineCount > 1 ? 70 : 59); width: vz.fw - x - 20; elide: Text.ElideRight
-            text: vz.oye ? vz.oye.nombre : ""; color: vz.claro; font.family: vz.familia; font.pixelSize: 14 }
-        Text { id: queOye; z: 4; anchors.left: cuandoOye.right; anchors.leftMargin: 14; y: parent.height - (lineCount > 1 ? 51 : 40); width: vz.fw - x - 20
-            wrapMode: Text.WordWrap; maximumLineCount: 2; lineHeight: 0.92; elide: Text.ElideRight
-            text: vz.oye ? vz.oye.que : ""; color: "#F4F5F5"; font.family: vz.familia; font.pixelSize: 16; font.weight: Font.DemiBold }
-    }
-    // ---- cómo suena: su volumen medido; en oro, donde alguien habla
-    Item {
-        id: onda
-        property real f: 1
-        NumberAnimation { id: ondea; target: onda; property: "f"; from: 0; to: 1; duration: 760; easing.type: Easing.OutCubic }
-        y: visor.y + vz.fh + 20; width: vz.fw; height: 92
-        Image { id: dibujo; visible: false; source: vz.oye ? vz.oye.img : ""; asynchronous: true; mipmap: true }
-        ShaderEffect {
-            width: vz.fw; height: 82; blending: true; visible: dibujo.status === Image.Ready
-            readonly property var hoja: dibujo
-            readonly property real pos: onda.f * 1.02
-            readonly property real corte: 1
-            readonly property real apagada: 0
-            readonly property real salta: onda.f < 1 ? 1 : 0
-            fragmentShader: "analisis_onda.frag.qsb"
-        }
-        Text { y: 92; text: !vz.oye || vz.oye.habla < 0 ? "" : vz.oye.habla === 0 ? "nadie habla" : "hablan " + (vz.oye.habla < 60 ? vz.oye.habla + " s" : Math.floor(vz.oye.habla / 60) + ":" + ("0" + vz.oye.habla % 60).slice(-2))
-            color: "#F4F5F5"; font.family: vz.familia; font.pixelSize: 16; font.weight: Font.DemiBold; font.features: { "tnum": 1 } }
-        Text { anchors.right: parent.right; y: 92; text: vz.oye && vz.oye.dur ? "de " + vz.oye.dur : ""; color: vz.gris; font.family: vz.familia; font.pixelSize: 16; font.features: { "tnum": 1 } }
-    }
-
-    // ================================================================ lo que se dijo
-    readonly property real rx: fw + 52
-    readonly property real rw: width - rx - 8
-    property real f: 1                 // las palabras, de la primera a la última
-    property var pal: []
-    property var va: null              // la que se lee (una copia: al llegar otra, esta baja a la lista)
-    NumberAnimation { id: lee; target: vz; property: "f"; from: 0; to: 1; duration: vz.va ? vz.va.ms + 380 : 1000 }
-    ListModel { id: viejas }
-    onDiceChanged: ponDice()
-    function ponDice() {
-        if (!dice || va && va.id === dice.id) return
-        if (va) {
-            viejas.insert(0, { hora: va.hora, tipo: va.tipo, tono: String(va.color), texto: va.pal.map(function (p) { return p[0] }).join(" ") })
-            if (viejas.count > 3) viejas.remove(3)
-        }
-        lee.stop(); va = dice; pal = dice.pal
-        if (anima) { f = 0; lee.restart() } else f = 1
-    }
-    Item {
-        x: vz.rx; y: 8; width: vz.rw; height: 470
-        Text { id: tipo; visible: vz.va !== null; text: vz.va ? vz.va.tipo : ""; color: vz.va ? vz.va.color : vz.oro; font.family: vz.familia; font.pixelSize: 26; font.weight: Font.Bold
-            opacity: vz.oc(vz.seg(vz.f, 0, 0.12)) }
-        Text { anchors.left: tipo.right; anchors.leftMargin: 14; anchors.baseline: tipo.baseline; visible: vz.va !== null
-            text: vz.va ? (vz.va.seg > 0 ? vz.va.seg + " s seguidos  ·  " : "") + vz.va.hora : ""; color: vz.gris; font.family: vz.familia; font.pixelSize: 16; font.features: { "tnum": 1 } }
-        Text { visible: vz.va === null && vz.previa === null; width: parent.width; wrapMode: Text.WordWrap; text: "Escribo lo que se dice en cada video"; color: "#F4F5F5"
-            font.family: vz.familia; font.pixelSize: 32; font.weight: Font.DemiBold }
-        // ---- mientras no hay frase: donde más se habla
-        Item {
-            id: antes
-            width: parent.width; height: 390
-            property real sale: 0
-            property int hoja: 0       // van pasando de cuatro en cuatro, de donde más se habla a donde menos
-            readonly property int hojas: vz.previa ? Math.max(1, Math.ceil(vz.previa.f.length / 4)) : 1
-            NumberAnimation { id: asomaAntes; target: antes; property: "sale"; from: 0; to: 1; duration: 1500 }
-            Timer { interval: 7000; repeat: true; running: antes.hay && vz.anima && antes.hojas > 1; onTriggered: antes.hoja = (antes.hoja + 1) % antes.hojas }
-            readonly property bool hay: vz.previa !== null && vz.va === null
-            onHayChanged: if (hay) { if (vz.anima) asomaAntes.restart(); else sale = 1 }
-            Component.onCompleted: if (hay) { if (vz.quieta) sale = 1; else asomaAntes.restart() }
-            opacity: hay ? 1 : 0; visible: opacity > 0.01
-            Behavior on opacity { enabled: vz.anima; NumberAnimation { duration: 360 } }
-            Text { id: donde; y: -4; text: "Donde más hablan"; color: "#F4F5F5"; font.family: vz.familia; font.pixelSize: 27; font.weight: Font.Bold; opacity: vz.seg(antes.sale, 0, 0.2) }
-            Text { anchors.right: parent.right; anchors.baseline: donde.baseline; opacity: vz.seg(antes.sale, 0, 0.3)
-                text: !vz.previa ? "" : "en todo el día, " + (vz.previa.seg < 90 ? vz.previa.seg + " s" : Math.round(vz.previa.seg / 60) + " min") + " de voz en " + vz.previa.n + " tomas"
-                color: vz.gris; font.family: vz.familia; font.pixelSize: 16; font.features: { "tnum": 1 } }
-            Repeater {
-                model: vz.previa ? Math.min(4, vz.previa.f.length) : 0
-                Item {
-                    id: fila
-                    required property int index
-                    // cambia una por una, de arriba a abajo: la lista nunca se queda vacía
-                    property int mia: 0
-                    property real pon: 1
-                    Connections { target: antes; function onHojaChanged() { if (vz.anima) cambia.restart(); else fila.mia = antes.hoja } }
-                    SequentialAnimation {
-                        id: cambia
-                        PauseAnimation { duration: 150 * fila.index }
-                        NumberAnimation { target: fila; property: "pon"; to: 0; duration: 190; easing.type: Easing.InCubic }
-                        ScriptAction { script: fila.mia = antes.hoja }
-                        NumberAnimation { target: fila; property: "pon"; to: 1; duration: 420; easing.type: Easing.OutCubic }
-                    }
-                    readonly property var q: vz.previa.f[mia * 4 + index] || [-1, "", "", "", "", "", 0]
-                    readonly property real g: vz.oc(vz.seg(antes.sale, 0.2 + 0.12 * index, 0.56 + 0.12 * index))
-                    readonly property bool ahora: vz.oye !== null && vz.oye.i === q[0]      // la que tiene en el oído
-                    y: 52 + index * 86 + 18 * (1 - g) + 9 * (1 - pon); width: antes.width; height: 72; opacity: g * pon; visible: q[1] !== "" || q[0] >= 0
-                    ArmadoMini { width: 128; height: 72; radio: 10; url: fila.q[1]; borde: fila.ahora ? 2 : 1; colorBorde: fila.ahora ? vz.oro : "#2EFFFFFF" }
-                    Text { id: cuando; x: 146; y: -3; text: fila.q[2]; color: "#F4F5F5"; font.family: vz.familia; font.pixelSize: 21; font.weight: Font.Bold; font.features: { "tnum": 1 } }
-                    Text { id: total; anchors.right: parent.right; anchors.baseline: cuando.baseline; text: "de " + fila.q[5]; color: vz.gris; font.family: vz.familia; font.pixelSize: 15; font.features: { "tnum": 1 } }
-                    Text { anchors.right: total.left; anchors.rightMargin: 6; anchors.baseline: cuando.baseline; text: fila.q[4]; color: vz.oro; font.family: vz.familia; font.pixelSize: 21; font.weight: Font.Bold; font.features: { "tnum": 1 } }
-                    Text { x: 146; y: lineCount > 1 ? 22 : 29; width: parent.width - 146; wrapMode: Text.WordWrap; maximumLineCount: 2; lineHeight: 0.92; elide: Text.ElideRight; text: fila.q[3]; color: vz.claro; font.family: vz.familia; font.pixelSize: 15 }
-                    Rectangle { x: 146; y: 62; width: parent.width - 146; height: 5; radius: 2.5; color: "#26FFFFFF"
-                        Rectangle { width: parent.width * fila.q[6] * fila.pon * vz.oc(vz.seg(antes.sale, 0.3 + 0.13 * fila.index, 0.6 + 0.13 * fila.index)); height: 5; radius: 2.5; color: vz.oro } }
-                }
-            }
-        }
-        // la frase: se acomoda una vez al llegar; después cada palabra solo se enciende, a su segundo
-        Flow {
-            id: flujo
-            y: 46; width: parent.width; spacing: 8
+        x: (vz.width - vz.fw) / 2; y: 2; z: nace < 1 ? 20 : 0; width: vz.fw; height: vz.fh; radio: 18
+        cinta: vz.dia; vivo: vz.anima; velo: vz.pal.length ? 0.5 : 0
+        Behavior on velo { enabled: vz.anima; NumberAnimation { duration: 300 } }
+        Pista { texto: vz.va ? vz.va.pista || "" : "" }
+        // ---- la frase: cada palabra ya tiene su sitio y solo se enciende
+        Row {
+            z: 5; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 84; spacing: 11
+            scale: Math.min(1, (visor.width - 80) / Math.max(1, implicitWidth))
             Repeater {
                 model: vz.pal.length
                 Text {
                     required property int index
-                    readonly property var q: vz.pal[index] || ["", 0]
-                    readonly property real g: vz.oc(vz.seg(vz.f, 0.9 * q[1], 0.9 * q[1] + 0.1))
-                    text: q[0]; opacity: 0.1 + 0.9 * g; color: "#F4F5F5"; height: 32
-                    font.family: vz.familia; font.pixelSize: 29; font.weight: Font.DemiBold
+                    readonly property real g: vz.quieta ? 1 : vz.oc(vz.seg(vz.f * vz.pal.length, index, index + 0.9))
+                    text: vz.pal[index] || ""; color: "#FFFFFF"; opacity: g; transform: Translate { y: 12 * (1 - g) }
+                    font.family: vz.familia; font.pixelSize: 37; font.weight: Font.Bold; font.letterSpacing: -0.4
                 }
             }
         }
-        // ---- las de antes
-        Item {
-            id: lista
-            y: 260; width: parent.width
-            Repeater {
-                model: viejas
-                Item {
-                    id: vieja
-                    required property int index
-                    required property string hora
-                    required property string tono
-                    required property string texto
-                    property real sale: vz.quieta ? 1 : 0
-                    Component.onCompleted: sale = 1
-                    Behavior on sale { enabled: vz.anima; NumberAnimation { duration: 460; easing.type: Easing.OutCubic } }
-                    width: lista.width; height: 40; y: index * 48 - 26 * (1 - sale); opacity: sale * (1 - 0.27 * index)
-                    Behavior on y { enabled: vz.anima && vieja.sale === 1; NumberAnimation { duration: 460; easing.type: Easing.OutCubic } }
-                    Rectangle { width: 3; height: 38; radius: 1.5; color: vieja.tono }
-                    Text { x: 14; y: 1; width: 72; elide: Text.ElideRight; text: vieja.hora; color: vz.gris; font.family: vz.familia; font.pixelSize: 14; font.features: { "tnum": 1 } }
-                    Text { x: 94; width: parent.width - 94; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; text: vieja.texto; color: vz.claro
-                        font.family: vz.familia; font.pixelSize: 15; lineHeight: 1.02 }
-                }
-            }
-        }
-        // ---- cuánto lleva
-        Row {
-            y: 414; spacing: 30
-            Cifra { valor: vz.cuentas ? vz.cuentas.k : 0; que: vz.cuentas ? "de " + vz.cuentas.n + " tomas" : ""; visible: vz.cuentas !== null }
-            Cifra { valor: vz.cuentas ? vz.cuentas.pal : 0; que: "palabras"; visible: vz.cuentas !== null && vz.cuentas.pal > 0 }
-            Repeater {
-                model: vz.cuentas ? Math.min(4, vz.cuentas.de.length) : 0
-                Cifra { required property int index; readonly property var q: vz.cuentas && vz.cuentas.de[index] ? vz.cuentas.de[index] : ["", "#FFFFFF", 0]
-                    valor: q[2]; que: q[0]; tono: q[1] }
-            }
+        // qué es: el corazón, la copa, la iglesia…
+        Image {
+            z: 5; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 136; width: 38; height: 38; visible: vz.pal.length > 0
+            scale: vz.quieta ? 1 : Math.max(0, vz.ob(vz.seg(vz.f, 0, 0.18))) * (1 + 0.16 * vz.toque)
+            source: vz.va && vz.va.icono ? "image://icono/" + vz.va.icono + "/" + String(vz.va.color).slice(1).toUpperCase() + "/23" : ""; sourceSize: Qt.size(76, 76); smooth: true
         }
     }
-    component Cifra: Item {
-        id: ci
-        property real valor: 0
-        property string que: ""
-        property color tono: "#F4F5F5"
-        Behavior on valor { enabled: vz.anima; NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
-        width: Math.max(numero.implicitWidth, letrero.implicitWidth); height: 58
-        Text { id: numero; text: vz.miles(ci.valor); color: ci.tono; font.family: vz.familia; font.pixelSize: 32; font.weight: Font.Bold; font.features: { "tnum": 1 } }
-        Text { id: letrero; y: 40; text: ci.que; color: vz.gris; font.family: vz.familia; font.pixelSize: 14 }
+
+    // ---- cómo suena: su volumen medido; en oro, donde alguien habla. La cabeza cruza el trozo de la frase
+    Item {
+        id: onda
+        x: 75; y: visor.y + vz.fh + 13; width: 1000; height: 78
+        readonly property real pos: !vz.va ? 0 : vz.pal.length ? vz.va.a + (vz.va.b - vz.va.a) * vz.f : vz.f * 1.02
+        Image { id: dibujo; visible: false; cache: false; source: vz.va ? vz.va.img : "" }      // (de memoria, image://analisis: nunca «asynchronous»)
+        ShaderEffect {
+            width: parent.width; height: 78 + 14; blending: true; visible: dibujo.status === Image.Ready
+            readonly property var hoja: dibujo
+            readonly property real pos: onda.pos
+            readonly property real corte: 78 / 92
+            readonly property real apagada: vz.pal.length ? 0.5 : 0.16
+            readonly property real salta: vz.f >= 1 ? 0 : vz.pal.length ? 0.35 + 1.3 * vz.toque : 1
+            fragmentShader: "analisis_onda.frag.qsb"
+        }
+        Rectangle {                     // el trozo que se dice
+            visible: vz.pal.length > 0 && dibujo.status === Image.Ready; x: vz.va ? vz.va.a * onda.width - 4 : 0; width: vz.va ? Math.max(12, (vz.va.b - vz.va.a) * onda.width + 8) : 0
+            y: -3; height: 84; radius: 7; color: "#1AFFFFFF"; border.width: 1.4; border.color: vz.va ? vz.va.color : vz.oro; opacity: vz.oc(vz.seg(vz.f, 0, 0.15))
+        }
+    }
+
+    // ---- cuánto se habla en ella, alrededor del micrófono, que late con cada palabra
+    Item {
+        width: 104; height: 104; x: (visor.x - width) / 2; y: visor.y + (vz.fh - height) / 2; visible: vz.va !== null
+        Rectangle { anchors.centerIn: parent; width: 104 + 26 * vz.toque; height: width; radius: width / 2; color: "transparent"; border.width: 2; border.color: vz.oro; opacity: 0.55 * vz.toque; visible: vz.toque > 0.01 }
+        Arco { anchors.fill: parent; grosor: 6; color: "white"; opacity: 0.15; barrido: 360 }
+        Arco { anchors.fill: parent; grosor: 6; color: vz.oro; barrido: 360 * lleva
+            property real lleva: vz.va ? vz.va.f : 0
+            Behavior on lleva { enabled: vz.anima; NumberAnimation { duration: 700; easing.type: Easing.OutCubic } } }
+        Image { anchors.centerIn: parent; width: 50; height: 50; scale: 1 + 0.18 * vz.toque; source: "image://icono/microfono/F4F5F5/30"; sourceSize: Qt.size(100, 100); smooth: true }
+        Pista { texto: vz.cuentas ? vz.cuentas.pista || "" : "" }
+    }
+    // ---- lo que va juntando
+    Column {
+        id: juntas
+        readonly property var de: vz.cuentas && vz.cuentas.de ? vz.cuentas.de : []
+        x: visor.x + vz.fw + 44; anchors.verticalCenter: visor.verticalCenter; spacing: 30
+        Repeater {
+            model: juntas.de.length
+            Dato {
+                required property int index
+                readonly property var q: juntas.de[index] || ["", "#FFFFFF", "", 0]
+                icono: q[0]; tinte: String(q[1]).slice(1).toUpperCase(); valor: q[3]; pista: q[2]; tam: 40; letra: vz.familia; vivo: vz.anima
+            }
+        }
     }
 }

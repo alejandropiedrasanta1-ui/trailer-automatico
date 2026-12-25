@@ -1,18 +1,19 @@
 // (5-dic, la persona eligió la propuesta 4 de 10 en video: «Mosaico que se ordena»; «elimina la página de armado
 // vieja y aplica este»; «todo con datos reales de análisis, nada ficticio») LA PÁGINA DE ARMADO ENTERA:
-//   arriba   a la izquierda «EVENTO · ARMANDO», el nombre del paso y lo que hace ahora; al centro el % de todo,
-//            «Listo a las · faltan · este paso» y su línea; a la derecha «Cancelar»
-//   centro   la ESCENA (1150 x 650, como el video de la propuesta): el MURO de tomas reales entra girando; cada toma
-//            que llega se ve en GRANDE (microanálisis: su foto con rejilla y escáner, su ficha real y el medidor de
-//            nitidez; la IA: lo que dice de ella; el veredicto del armado: la descartada lleva sello, se rompe y sale)
-//            y después una OLA de luz cruza el muro: cada tesela enseña su nitidez y la descartada CAE. Con los
-//            capítulos, las tomas se juntan en un mazo y vuelan a la fila de su capítulo (en curva, girando, con estela
-//            y chispas) mientras DaVinci pone sus planos; abajo, «por qué va aquí». Revisar: un haz recorre cada fila.
-//            Renderizar: todo se funde en un cuadro 16:9 con el % real y su tira. Masterizar: LEDs con los LUFS
-//            medidos. Final: el cuadro crece con un destello, «Abrir carpeta» y «Volver al inicio»
-//   derecha  los videos en su tarjeta (miniatura, nombre con que sale, estado; doble clic en uno listo: se abre) y
-//            «Lo que hace ahora»
-//   abajo    los pasos con su tiempo
+//   arriba   (24-dic, la persona: «menos texto, motion graphics») el evento, el aro con el % de todo, el paso en una palabra con
+//            su icono vivo (PasoVivo.qml), la línea de ahora a la bandera con la hora de fin y la «x» de cancelar; en la ventana
+//            «ancha», en una columna a la izquierda
+//   centro   la ESCENA (1150 x 650): la nueva de cada paso, en su archivo (Analisis*.qml, Armado*.qml) o, si no tiene datos, la
+//            de siempre, que está aquí: el MURO de tomas reales entra girando; cada toma que llega se ve en GRANDE (su foto
+//            con rejilla y, encima, los niveles de su nitidez y su luz; la IA: una frase; la descartada lleva el sello de su
+//            motivo, se rompe y sale) y después una OLA cruza el muro: cada tesela enseña lo medido y la descartada CAE. Con
+//            los capítulos, las tomas se juntan en un mazo y vuelan a la fila de su capítulo mientras DaVinci pone sus planos.
+//            Renderizar: todo se funde en un cuadro 16:9 con su tira. Masterizar: LEDs con el volumen medido. Final: el cuadro
+//            crece con un destello, «Abrir carpeta» y «Volver al inicio»
+//   derecha  los videos: su imagen, su nombre y el aro de cómo va (doble clic en uno listo: se abre); debajo —o en la columna de
+//            la izquierda— las insignias de lo que va encontrando (Insignias.qml)
+//   abajo    los pasos, a escala del tiempo y sin letras (BarraTrabajo.qml)
+// Nada sale al pasar el ratón (la persona, 1-dic): lo que no se entiende por su dibujo lleva una palabra a la vista.
 // NADA inventado: cada número y cada cartel sale de `eventos` (trailer_xv._evento_trabajo), `pasos`, `versiones` y
 // `progreso`; lo que no tiene dato real no se muestra. Python (barra_qml.TrabajoQML) pone `pasos`, `versiones`, `eta`,
 // `cancelarTexto`, `cancelarActivo`, `ahora`, `inicio`, `progreso`, `fotos`, `eventos`, `final` y `finalTexto`.
@@ -85,7 +86,9 @@ Item {
     // cuadros) y el muro solo se llena
     readonly property var nueva: escAnalisis.cubre ? escAnalisis.item : escArmar.cubre ? escArmar.item : escRevisar.cubre ? escRevisar.item
                                  : escRender.cubre ? escRender.item : escMaster.cubre ? escMaster.item : escFinal.cubre ? escFinal.item : null
-    readonly property bool tapado: nueva !== null || relevo.running
+    // (24-dic; VISTO: al cancelar, los capítulos de la escena de siempre volaban a su sitio por detrás del mensaje) con el trabajo
+    // detenido tampoco asoma: queda el mensaje solo, sobre el cielo
+    readonly property bool tapado: nueva !== null || relevo.running || final === "error"
     property bool _cubria: false
     onNuevaChanged: { var c = nueva !== null; if (c) relevo.stop(); else if (_cubria && final === "") relevo.restart(); _cubria = c }
     Timer { id: relevo; interval: 700 }       // de una escena nueva a la siguiente: la de siempre no asoma en medio
@@ -111,13 +114,10 @@ Item {
     property int repetirN: 0
     signal repetirFinal()
     readonly property bool p1165: typeof pulido !== "undefined" && !!pulido.m1165   // un clic en la miniatura abre
-    readonly property bool p1157: typeof pulido !== "undefined" && !!pulido.m1157   // el que no salió lleva «×»
-    readonly property bool p2342: typeof pulido !== "undefined" && !!pulido.m2342   // (17-dic) velo de la ficha, tarjeta con aire
     readonly property bool p2343: typeof pulido !== "undefined" && !!pulido.m2343   // (17-dic) «Tu día» y la cámara lenta
     readonly property bool p2344: typeof pulido !== "undefined" && !!pulido.m2344   // (17-dic) «La música» sobre los capítulos
     readonly property bool p2821: typeof pulido !== "undefined" && !!pulido.m2821   // (23-dic) la barra de abajo, a escala del tiempo
     readonly property bool p2885: typeof pulido !== "undefined" && !!pulido.m2885   // (23-dic) los avisos, enteros y sin tapar nada
-    readonly property bool p2345: typeof pulido !== "undefined" && !!pulido.m2345   // (17-dic) la revisión: el video una vez
     onRepetirNChanged: if (repetirN > 0 && typeof pulido !== "undefined" && !!pulido.m1139 && (final === "ok" || final === "aviso")) repetirFinal()
     signal abrirArchivo(string ruta)  // la hoja REVISAR: la abre Python con el visor de fotos
     signal abrirVideo(string etq)     // doble clic en la tarjeta de un video listo o armado
@@ -130,10 +130,6 @@ Item {
     readonly property bool quieto_: typeof quieto !== "undefined" && quieto
     property bool enPagina: false     // (5-dic) Python dice si la página de armado está a la vista (TrabajoQML.pagina)
     readonly property bool vivo: raiz.visible && enPagina && ventanaVista && !quieto_
-    function reloj(ms) {
-        var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60
-        return (h > 0 ? h + ":" + (m < 10 ? "0" : "") + m : "" + m) + ":" + (x < 10 ? "0" : "") + x
-    }
     Timer {
         interval: 1000; repeat: true; triggeredOnStart: true
         running: raiz.vivo && (raiz.final === "" || raiz.ahoraMs - raiz.finalDesde < 30000)
@@ -154,9 +150,9 @@ Item {
     readonly property color blanco: "#F4F5F5"
     readonly property color claro: "#C9D2D5"
     readonly property color gris: "#A4AEB2"
-    readonly property color tenue: "#9DB0B6"
+
     readonly property color rojo: "#E0523F"
-    readonly property color verde: "#FFFFFF"
+
     readonly property var coloresCap: ["#E2B04F", "#9FB7FF", "#E58FB5", "#8FD3B6"]     // un color por capítulo
     readonly property var coloresMomento: ({ "MAQUILLAJE": "#9B7BF2", "IGLESIA": "#2FBF71", "FIESTA": "#E46FA8" })
     function seg(t, a, b) { return Math.max(0, Math.min(1, (t - a) / (b - a))) }
@@ -176,11 +172,9 @@ Item {
     // (1.7.8) las filas se ACTUALIZAN en su sitio (ListModel.set): con la lista directa todo se rehacía y nada se animaba
     ListModel { id: mPasos }
     ListModel { id: mVers }
-    ListModel { id: mFeed }           // «Lo que hace ahora»: cada hecho real del armado (trailer_xv.FEED)
     ListModel { id: mMuro }           // el muro: {nombre, nit, marca, juicio, ia, motivo, tira} · hasta 31 tomas reales
     readonly property int nMuro: 31
     property int _turno: 0
-    property int _ultimoFeed: 0
     property int _ultimoVisto: 0
     property int _ultimoJuicio: 0
     property string _iaClave: ""
@@ -203,24 +197,18 @@ Item {
     property int mValor: -1
     property string mGemela: ""
     // (7-dic, la persona: «no es igual al ejemplo») CARAS: las cajas de cada cara de la foto (0-1), cuáles son la
-    // festejada (o los novios), en cuántas fotos sale de cuántas y cómo se le dice (caras.repaso)
+    // festejada (o los novios) y cómo se le dice (caras.repaso)
     property var mCaras: []
     property var mProta: []
-    property int mEn: 0
-    property int mDe: 0
     property string mQuien: ""
     // (8-dic) lo que la IA grande vio de la toma de principio a fin (trailer_xv._evento_trabajo, «IA fin»):
     // {c: [{t, e}] cuadros, d: lo que dura, a-b: de dónde a dónde sirve, e: emoción 1-5, v: veredicto, p, k, f}
     property var mFin: null
-    readonly property var estadoCuadro: ({ "bien": "bien", "borrosa": "borrosa", "barrida": "barrida", "tapada": "tapada",
-        "piso": "al piso", "techo": "al techo", "espaldas": "de espaldas", "sin_sujeto": "sin nadie", "oscura": "oscura",
-        "delante": "algo delante", "sin_ver": "sin ver" })     // (mejora 2343) los de la cámara lenta
     property int _carasId: 0
-    readonly property var nombreMotivo: ({ "P": "al piso o sin gente", "L": "ladeada", "O": "oscura", "Q": "luces reventadas",
-                                           "M": "movida", "S": "grabada sin querer", "D": "desenfocada", "A": "acomodando la cámara",
-                                           "E": "ojos cerrados", "F": "cara fuera de foco", "R": "repetida", "C": "muy corta",
-                                           "G": "de espaldas o sin cabeza", "N": "no se ve ninguna cara",
-                                           "T": "algo delante", "J": "no le gustó al juez", "I": "mala de principio a fin" })
+    // por qué una toma no va, dibujado (24-dic, la persona: «menos texto, motion graphics»): los mismos iconos de las escenas nuevas
+    readonly property var iconoMotivo: ({ "P": "al_piso", "S": "al_piso", "L": "refrescar", "O": "luna", "Q": "sol", "M": "movida", "D": "enfoque", "F": "enfoque",
+                                          "A": "mover", "E": "sin_ver", "R": "repetida", "C": "corte", "G": "sinpersona", "N": "sinpersona", "T": "tapada",
+                                          "J": "mazo", "I": "floja" })
     // «b12.M4.b30» -> [{c: letra, a: dónde empieza (0-1), n: cuánto ocupa (0-1), s: segundos}]
     function tramosDe(mapa, dur) {      // dur: lo que dura la toma (una larga va en casillas de más de medio segundo)
         var out = [], total = 0, p = (mapa || "").split("."), i
@@ -254,10 +242,6 @@ Item {
         if (/corta/.test(t)) return "C"
         return ""
     }
-    function seg1(v) {
-        if (v >= 60) { var r = Math.round(v); return Math.floor(r / 60) + ":" + (r % 60 < 10 ? "0" : "") + (r % 60) }
-        return (Math.round(v * 10) / 10 + " s").replace(".", ",")
-    }
     function _conMalo(mapa) { return /[A-Z]/.test(mapa || "") }
     property var _colaA: []           // (7-dic) lo que mandan el análisis (o su repaso) y la IA: se enseña uno a uno
     // ---- los capítulos del video que se arma (build_trailers.capitulos_de)
@@ -276,7 +260,6 @@ Item {
     property var renombres: ({})      // Python: {nombre de antes: nombre nuevo} cuando el análisis renombra el material
     property bool _renombrando: false
     property bool barajando: false    // las teselas viajan a su sitio nuevo (una sola vez, al ordenarse el día)
-    property int sobreTesela: -1      // la tesela bajo el ratón
     ListModel { id: mHuecos }         // {hid, slot, motivo}: el hueco que deja la descartada, con su motivo
     property int _huecoId: 0
     Timer { id: finBaraja; interval: 760; onTriggered: raiz.barajando = false }
@@ -352,7 +335,7 @@ Item {
         mModo = modo; mNombre = nombre; mFicha = ficha || ""; mTexto = texto || ""; mVeredicto = veredicto || ""
         mTipo = (j && j.tipo) || "toma"; mMapa = (j && j.mapa) || ""; mDur = (j && j.dur) || 0
         mCara = (j && j.cara) || ""; mValor = (j && j.valor !== undefined) ? j.valor : -1; mGemela = (j && j.gemela) || ""
-        mCaras = (j && j.c) || []; mProta = (j && j.p) || []; mEn = (j && j.en) || 0; mDe = (j && j.de) || 0; mQuien = (j && j.q) || ""
+        mCaras = (j && j.c) || []; mProta = (j && j.p) || []; mQuien = (j && j.q) || ""
         mFin = (j && j.fin) || null
         mId++
     }
@@ -379,25 +362,15 @@ Item {
     // (9-dic, propuesta 89) la toma que se arma o renderiza AHORA (la miniatura de su tarjeta cruza a ella)
     readonly property string tomaAhora: luzNueva !== "" ? luzNueva : fase === "caps" ? fotoDe(capas.pqNombre) : fase === "cuadro" ? marco.srcB : ""
     property string sigue: ""         // Python (propuesta 90): el evento que sigue en la cola, o ""
-    // (propuesta 99) al entrar con pasos ya hechos (un armado que continúa) se marcan en cascada rápida
-    property bool pasosVistos: true
-    property bool recienEntra: false
-    Timer { id: vePasos; interval: 380; onTriggered: raiz.pasosVistos = true }
-    Timer { id: finEntra; interval: 1900; onTriggered: raiz.recienEntra = false }
     // (propuesta 95) las tomas distintas que entraron en los videos
     readonly property int tomasUsadas: {
         var v = {}, n = 0
         for (var c in _tomasDe) { var l = _tomasDe[c] || []; for (var i = 0; i < l.length; i++) if (!v[l[i]]) { v[l[i]] = 1; n++ } }
         return n
     }
-    // (propuesta 87) el primer número de un hecho, contado hasta f (0-1); las horas no se tocan
-    function contarHasta(s, f) {
-        return String(s || "").replace(/(^|[^\d:.,])(\d{2,6})(?![\d:.,])/, function (m, antes, n) { return antes + Math.round(parseInt(n) * f) })
-    }
     property int saltadas: 0          // (9-dic, propuesta 54) las tomas limpias que la cola con prisa mandó directo al muro
     property int saltadasId: 0
     readonly property bool _hay: _cola.length > 0 || _colaA.length > 0
-    function invIo(y) { return y < 0.5 ? Math.pow(y / 4, 1 / 3) : 1 - Math.pow(2 * (1 - y), 1 / 3) / 2 }
     // el análisis va más rápido que el ojo: cada archivo entra al muro al instante y el microanálisis enseña los
     // últimos, uno a uno (7-dic: antes solo el último; el repaso del material llega de golpe y se veía uno solo)
     function _pedir(modo, nombre, ficha, texto, j) {
@@ -494,28 +467,6 @@ Item {
     function _soltarTurno() { latido.stop(); olaA.stop(); ola.f = 1; turno = "muro"; microVis = 0; _enTurno = 0; _ocioso = 0 }
     onEventosChanged: {
         var ev = eventos || {}, i
-        if (ev.analiza) _vistosN = Math.max(_vistosN, ev.analiza.total); else if (!ev.feed) _vistosN = 0
-        // «lo que hace ahora»
-        var f = ev.feed || []
-        if (!f.length) { if (mFeed.count) mFeed.clear(); _ultimoFeed = 0 }
-        else {
-            var estan = {}, tope = _ultimoFeed, k, lugar
-            for (i = 0; i < mFeed.count; i++) estan[mFeed.get(i).fid] = true
-            for (i = f.length - 1; i >= 0; i--) {
-                if (f[i].id <= _ultimoFeed) continue
-                for (k = 0, lugar = 0; k < i; k++) if (estan[f[k].id]) lugar++
-                mFeed.insert(lugar, { "fid": f[i].id, "icono": f[i].icono, "texto": f[i].texto, "hora": f[i].hora })
-                estan[f[i].id] = true
-                tope = Math.max(tope, f[i].id)
-            }
-            _ultimoFeed = tope
-            estan = {}
-            for (i = 0; i < f.length; i++) estan[f[i].id] = true
-            for (k = mFeed.count - 1; k >= 0; k--) if (k > 6 || !estan[mFeed.get(k).fid]) mFeed.remove(k)      // (lo que ya acabó)
-            // (23-dic, mejora 2850) lo que avanza («El juez repasó 45 cuadros») cambia en su renglón, sin entrar otra vez
-            for (i = 0; i < f.length; i++) for (k = 0; k < mFeed.count; k++)
-                if (mFeed.get(k).fid === f[i].id && mFeed.get(k).texto !== f[i].texto) { mFeed.setProperty(k, "texto", f[i].texto); mFeed.setProperty(k, "icono", f[i].icono) }
-        }
         // cada archivo que el análisis acaba de medir (con su ficha): a su tesela
         var vs = ev.vistos || []
         if (!vs.length) _ultimoVisto = 0
@@ -619,7 +570,6 @@ Item {
     // (23-dic, mejora 2820) «Analizar» lleva dentro la IA y el oído: la escena sigue a lo que hace (fase), no al paso
     readonly property string escena: final !== "" ? "final" : (pasoActivo ? pasoActivo.fase || pasoActivo.clave : "analizar")
     property string _pasoDicho: ""
-    readonly property string detalleActivo: pasoActivo ? (pasoActivo.detalle || "") : ""
     readonly property var versionRender: {
         for (var i = 0; i < versiones.length; i++) if (versiones[i].estado === "render") return versiones[i]
         return null
@@ -627,32 +577,29 @@ Item {
     readonly property string etqRender: versionRender ? (versionRender.etq || "") : ""
     property string _etqCuadro: ""
     onEtqRenderChanged: if (etqRender !== "") _etqCuadro = etqRender
-    // sin contar los pasos que este trabajo no hace («Renderizar lo editado»: «Paso 2 de 3»)
-    readonly property int numeroPaso: {
-        var n = 0
-        for (var i = 0; i < pasos.length; i++) {
-            if (pasos[i].estado === "saltado") continue
-            n++
-            if (pasos[i].estado === "activo") return n
+    readonly property string tituloAhora: final === "ok" || final === "aviso" ? qsTr("Listo")
+                                          : final === "error" ? (/^Cancelado/.test(finalTexto) ? qsTr("Cancelado") : qsTr("Se detuvo"))    // el detalle va en la escena
+                                          // («Plantilla DaVinci» entero, en su titular: aquí, una palabra)
+                                          : pasoActivo ? (pasoActivo.clave === "master" ? qsTr("Plantilla") : pasoActivo.nombre || "") : qsTr("Preparando")
+    // lo que va encontrando (trailer_xv.INSIGNIAS). Si la escena del análisis cuenta lo mismo («140 personas» en grande), aquí va SU
+    // cifra: el mismo dibujo con dos números a la vez no se entendía
+    readonly property bool yaConCifras: !!datosAnalisis && ["dia", "mural"].indexOf(datosAnalisis.escena) >= 0      // esas escenas ya traen las suyas en grande: las insignias se apagan
+    readonly property var insignias: {
+        var l = eventos.insignias || [], r = datosAnalisis && datosAnalisis.resumen ? datosAnalisis.resumen.cifras || [] : [], sale = [], i, j, x
+        for (i = 0; i < l.length; i++) {
+            x = l[i]
+            for (j = 0; j < r.length; j++) if (r[j] && r[j][1] === x.icono && r[j][0] > 0) { x = { "k": x.k, "icono": x.icono, "n": r[j][0], "texto": x.texto, "id": x.id }; break }
+            sale.push(x)
         }
-        return 0
+        return sale
     }
-    readonly property int cuantosPasos: {
-        var n = 0
-        for (var i = 0; i < pasos.length; i++) if (pasos[i].estado !== "saltado") n++
-        return n
+    // lo que lleva el video que se arma, para el aro de su tarjeta: lo mismo que su tramo en la barra (progreso._tramos_videos)
+    readonly property var tramosPaso: { var j = pasoActivo ? pasoActivo.tramos || "" : ""; if (j === "") return []; try { return JSON.parse(j) } catch (x) { return [] } }
+    function _sinTilde(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") }
+    function armando(nombre) {
+        for (var i = 0; i < tramosPaso.length; i++) if (_sinTilde(tramosPaso[i].n) === _sinTilde(nombre)) return tramosPaso[i].f
+        return versiones.length === 1 && pctActivo >= 0 ? pctActivo : -1
     }
-    // cuánto le falta al paso que corre: lo calcula progreso.py con lo mismo que el total
-    readonly property string faltaPaso: {
-        if (final !== "" || !pasoActivo || p2821) return ""  // (23-dic) lo de cada paso va en su barra, abajo
-        if (pasoActivo.resta === -2) return ""               // pasado lo estimado no se dice nada
-        if (!(pasoActivo.resta >= 0)) return ""
-        var resta = pasoActivo.resta / 60
-        return resta < 1 ? "este paso menos de 1 min" : "este paso ~" + Math.round(resta) + " min"
-    }
-    readonly property string tituloAhora: final === "ok" || final === "aviso" ? "Listo"
-                                          : final === "error" ? (/^Cancelado/.test(finalTexto) ? "Cancelado" : "Se detuvo")    // el detalle va en la escena
-                                          : (pasoActivo ? (pasoActivo.nombre || "") : "Preparando")
     function nombreVersion(etq) {
         etq = etq || ""
         for (var i = 0; i < versiones.length; i++) if (versiones[i].etq === etq && versiones[i].corto) return versiones[i].corto      // (23-dic, 2854)
@@ -686,9 +633,21 @@ Item {
 
     implicitHeight: px(1180)          // lo mínimo con que se ve bien; Python la estira a toda la página
 
+    // (24-dic, mejora 2930) se vuelve al Inicio con esta página ya en marcha: llega entera, sin empezar su historia otra vez
+    function volver() {
+        if (quieto_ || entra.running) return
+        raiz.opacity = 0; baja.y = u(14); vuelve.restart()
+    }
+    SequentialAnimation { id: vuelve
+        PauseAnimation { duration: 50 }
+        ParallelAnimation {
+            NumberAnimation { target: raiz; property: "opacity"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+            NumberAnimation { target: baja; property: "y"; to: 0; duration: 280; easing.type: Easing.OutQuint } } }
+
     // al empezar a trabajar todo aparece por partes y el muro entra girando (Python llama entrar())
     property double entradaMs: 0
     function entrar() {
+        vuelve.stop()
         entradaMs = Date.now()
         enPagina = true
         recienListo = ""
@@ -697,8 +656,7 @@ Item {
         mModo = ""; mNombre = ""; mFicha = ""; mTexto = ""; mVeredicto = ""; mMapa = ""; mCara = ""; mGemela = ""; mValor = -1; mFin = null; mId++
         marco.srcA = ""; marco.srcB = ""
         capId = -1; caps = []; capVersion = ""; capK = -1; capF = 0; capPuestos = false; capRitmo = null; _tomasDe = ({}); _etqCuadro = ""
-        _verVista = ""; _logro = ""; _escenaVista = escena; _pasoDicho = pasoActivo ? pasoActivo.clave : ""
-        pasosVistos = false; recienEntra = true; vePasos.restart(); finEntra.restart()
+        _verVista = ""; _pasoDicho = pasoActivo ? pasoActivo.clave : ""
         fase = faseCalc
         _llenarMuro()
         raiz.opacity = 0; baja.y = quieto_ ? 0 : u(18)
@@ -707,46 +665,55 @@ Item {
         if (!quieto_) { if (!liviano) entra3d.restart(); primerGolpe.restart() }
     }
     transform: Translate { id: baja; y: 0 }
+    // (24-dic, mejora 2935) detrás del astrolabio que se atraviesa (trailer_xv._por_la_esmeralda): las tres partes llegan en
+    // 0,55 s, montadas una en la otra (iban en fila, 0,8 s, con el centro vacío)
+    readonly property bool p2935: typeof pulido !== "undefined" && !!pulido.m2935
+    property bool porLaEsmeralda: false      // Python: esta entrada viene detrás del astrolabio (_entrar_pagina_trabajo)
     SequentialAnimation {
         id: entra
+        // (el astrolabio se deshace entre 40 y 210 ms; sin él —«Continuar» con la página ya puesta— no hay nada que esperar)
+        PauseAnimation { duration: raiz.p2935 && raiz.porLaEsmeralda && !raiz.quieto_ ? 160 : 0 }
         ParallelAnimation {
             NumberAnimation { target: raiz; property: "opacity"; to: 1; duration: 200; easing.type: Easing.OutCubic }
             NumberAnimation { target: baja; property: "y"; to: 0; duration: 320; easing.type: Easing.OutQuint }
             NumberAnimation { target: cabeza; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic }
+            SequentialAnimation { PauseAnimation { duration: raiz.p2935 ? 60 : 320 }
+                NumberAnimation { target: centro; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic } }
+            SequentialAnimation { PauseAnimation { duration: raiz.p2935 ? 140 : 580 }
+                NumberAnimation { target: abajo; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic } }
         }
-        NumberAnimation { target: centro; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic }
-        NumberAnimation { target: abajo; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
+    }
+    function entraYa() {
+        if (!entra.running || quieto_) return
+        raiz.opacity = 0; cabeza.opacity = 0; centro.opacity = 0; abajo.opacity = 0; baja.y = u(18)
+        entra.restart(); primerGolpe.restart()
     }
     // «Volver al inicio»: la pantalla se funde y baja un poco; después Python vuelve al Inicio
     SequentialAnimation {
         id: salida
+        ScriptAction { script: raiz._volvio = false }
         ParallelAnimation {
-            NumberAnimation { target: raiz; property: "opacity"; to: 0; duration: raiz.quieto_ ? 0 : 200; easing.type: Easing.InCubic }
-            NumberAnimation { target: baja; property: "y"; to: raiz.quieto_ ? 0 : raiz.u(14); duration: raiz.quieto_ ? 0 : 220; easing.type: Easing.InCubic }
-        }
-        ScriptAction { script: { raiz.volverClic(); restaurar.restart() } }
-    }
-    Timer { id: restaurar; interval: 400; onTriggered: { raiz.opacity = 1; baja.y = 0 } }
 
-    // cada cambio de paso es un MOMENTO: la escena da una patada, una ola de luz cruza el muro y el nombre del paso
-    // pasa en grande (un segundo)
-    property real patada: 0
-    // (9-dic, propuesta 48) lo que logró el paso que acaba: va debajo del titular del paso nuevo
-    property string _escenaVista: ""
-    property string _logro: ""
-    function logroDe(esc) {
-        // (23-dic; VISTO en la boda 62: «17 tomas miradas por la IA», que eran las capturas de la intro, y «7 planos puestos»,
-        // los del último de sus siete videos)
-        if ((esc === "analizar" || esc === "ia") && _vistosN > 0) return _vistosN + (_vistosN === 1 ? " archivo visto" : " archivos vistos")
-        if (esc === "armar") {
-            var L = datosArmado && datosArmado.lineas ? datosArmado.lineas : {}, n = 0, v = 0
-            for (var c in L) if (L[c] && L[c].clips) { n += L[c].clips.length; v++ }
-            if (v > 1) return n + " planos en " + v + " videos"
-            if (n > 0 || capas.planosTodos > 0) return (n || capas.planosTodos) + " planos puestos"
+            // (24-dic, mejora 2935) responde al clic desde el primer cuadro (con InCubic, a los 0,13 s aún no se notaba nada)
+            NumberAnimation { target: raiz; property: "opacity"; to: 0; duration: raiz.quieto_ ? 0 : (raiz.p2935 ? 160 : 200)
+                easing.type: raiz.p2935 ? Easing.OutCubic : Easing.InCubic }
+            NumberAnimation { target: baja; property: "y"; to: raiz.quieto_ ? 0 : raiz.u(14); duration: raiz.quieto_ ? 0 : (raiz.p2935 ? 160 : 220)
+                easing.type: raiz.p2935 ? Easing.OutCubic : Easing.InCubic }
+            // (la última: con un tirón, el aviso salía antes de que las otras dos pusieran al día la opacidad)
+            SequentialAnimation { PauseAnimation { duration: raiz.p2935 && !raiz.quieto_ ? 105 : 0 }
+                ScriptAction { script: if (raiz.p2935 && !raiz.quieto_) raiz._vuelveYa() } }
         }
-        return ""
+        ScriptAction { script: { raiz._vuelveYa(); restaurar.restart() } }
     }
-    property int _vistosN: 0
+    // (mejora 2935) el Inicio empieza a llegar cuando esta ya casi no se ve, no después (quedaban 0,25 s de negro). Una sola vez
+    property bool _volvio: false
+    function _vuelveYa() { if (!_volvio) { _volvio = true; volverClic() } }
+    Timer { id: restaurar; interval: 400; onTriggered: { raiz.opacity = 1; baja.y = 0 } }
+    function volverAlInicio() { salida.restart() }           // (los botones del final; las pruebas la llaman)
+
+    // cada cambio de paso es un MOMENTO: la escena da una patada, una ola de luz cruza el muro y el paso pasa en grande, con su
+    // icono haciendo su gesto (algo más de un segundo)
+    property real patada: 0
     // ¿la escena de Armar va por ESE video? Mientras se hace el plan de uno, en ella sigue el de antes, ya armado (VISTO: la
     // tarjeta del vertical con las tomas del de 30 min)
     function esDe(etq) { var a = datosArmado && datosArmado.fase === "linea" ? String(datosArmado.actual || "") : ""; return a === "" || escena !== "armar" || a === etq }
@@ -759,84 +726,131 @@ Item {
         if (capVersion !== "") _verVista = capVersion
     }
     NumberAnimation { id: patadaA; target: raiz; property: "patada"; from: 0.035; to: 0; duration: 620; easing.type: Easing.OutCubic }
-    Timer { id: primerGolpe; interval: 520; onTriggered: raiz.golpe() }
+    Timer { id: primerGolpe; interval: raiz.p2935 ? 260 : 520; onTriggered: raiz.golpe() }      // cuando el astrolabio ya se deshizo
     function golpe() {
         if (!vivo) return
         patadaA.restart()
-        var n = function (x) { return (x < 10 ? "0" : "") + x }
-        if (final === "ok" || final === "aviso") titular.decir("TERMINADO", "Listo")
-        else if (final === "" && pasoActivo) titular.decir(numeroPaso > 0 ? n(numeroPaso) + "  /  " + n(cuantosPasos) : "", pasoActivo.nombre || "", _logro)
-        _logro = ""
+        if (final === "ok" || final === "aviso") titular.decir("", qsTr("Listo"))
+        else if (final === "" && pasoActivo) titular.decir(pasoActivo.clave, pasoActivo.nombre || "")
     }
     onEscenaChanged: {
-        _logro = logroDe(_escenaVista); _escenaVista = escena
         if (turno === "micro" && !(mModo === "juicio" && escena === "armar")) _olear()
         var otro = final !== "" ? "final" : pasoActivo ? pasoActivo.clave : ""      // de los videos a la IA es el MISMO paso
         if (otro === _pasoDicho) return
         _pasoDicho = otro
         if (entradaMs > 0 && Date.now() - entradaMs > 900) Qt.callLater(golpe)
     }
-    onVecesListoChanged: if (vivo && recienListo !== "" && final === "") titular.decir(escena === "render" ? "YA SALIÓ" : "LISTO", nombreVersion(recienListo))
+    onVecesListoChanged: if (vivo && recienListo !== "" && final === "") titular.decir("", nombreVersion(recienListo))
 
-    // ================================================================== ARRIBA: el paso, el % de todo y «Cancelar»
+    // ================================================================== ARRIBA: el evento, el paso, el % de todo, el tiempo y «Cancelar»
+    // (24-dic, la persona, por tercera vez: «sin tanto texto que abruma; en vez de texto, motion graphics») Cinco cosas y ninguna frase:
+    // el aro que se llena con su %, el paso en una palabra con su icono vivo (PasoVivo.qml), la línea que va de ahora a la bandera
+    // —encima, lo que falta; al final, la hora— y la «x» que cancela. Lo que hace en ese momento lo enseña la escena. En la ventana
+    // «ancha» van en una columna a la izquierda; en las demás, en una franja arriba
     Item {
         id: cabeza
-        width: raiz.ancha ? raiz.u(440) : parent.width
-        height: raiz.ancha ? abajo.y : raiz.u(150)
+        readonly property bool col: raiz.ancha
+        readonly property bool fin: raiz.final === "ok" || raiz.final === "aviso"
+        readonly property real xT: raiz.u(col ? 58 : 206)          // donde empiezan las letras
+        width: col ? raiz.u(322) : parent.width
+        height: col ? abajo.y : raiz.u(146)
 
         Cruce {      // (9-dic, propuesta 3) cruza y el interletrado se abre un instante
-            x: raiz.u(60); y: raiz.u(28); width: raiz.ancha ? parent.width - raiz.u(76) : parent.width / 2 - raiz.u(300)
-            texto: (raiz.evento !== "" ? raiz.evento.toUpperCase() + "  ·  " : "") + (raiz.final === "error" ? "SE DETUVO" : raiz.final !== "" ? "TERMINADO" : "ARMANDO")
-            tinta: raiz.gris; tam: raiz.u(15); espacio: raiz.u(3); abre: true; viaje: raiz.u(5)
+            x: cabeza.xT; y: raiz.u(cabeza.col ? 26 : 30); width: raiz.u(cabeza.col ? 240 : 320)
+            texto: raiz.evento.toUpperCase()
+            tinta: raiz.gris; tam: raiz.u(15); espacio: raiz.u(3); abre: true; viaje: raiz.u(5); ajusta: true; minimo: raiz.u(11)
+        }
+
+        // ---- el aro: el % de todo (el mismo aro de las tarjetas y de la barra; al terminar se cierra con su palomita)
+        Item {
+            id: dial
+            x: raiz.u(56); y: raiz.u(cabeza.col ? 68 : 18); width: raiz.u(cabeza.col ? 212 : 112); height: width
+            // (9-dic, propuesta 8) al cruzar 25, 50 y 75 % da un latido
+            readonly property int cuarto: Math.floor(Math.min(0.999, raiz.progreso) * 4)
+            onCuartoChanged: if (raiz.vivo && !raiz.rindiendo && cuarto > 0 && raiz.final === "") latidoD.restart()
+            SequentialAnimation { id: latidoD
+                NumberAnimation { target: dial; property: "scale"; to: 1.035; duration: 130; easing.type: Easing.OutCubic }
+                NumberAnimation { target: dial; property: "scale"; to: 1; duration: 340; easing.type: Easing.OutBack } }
+            // (9-dic, propuesta 10) más de 20 s sin avance: respira con el reloj de un segundo (se ve vivo sin fingir avance)
+            property double ultimoAvance: Date.now()
+            readonly property bool parado: raiz.final === "" && raiz.vivo && !raiz.rindiendo && raiz.ahoraMs - ultimoAvance > 20000
+            Aro {
+                id: aroD
+                anchors.fill: parent; grosor: Math.max(3, dial.width * 0.045)
+                // (22-dic, regla 23) mientras DaVinci renderiza el % cambia cada segundo: salta (animado pedía 40 c/s todo el render)
+                vivo: raiz.vivo && !raiz.rindiendo
+                estado: raiz.final === "error" ? "mal" : cabeza.fin ? "listo" : "va"; f: raiz.progreso
+                bien: raiz.final === "aviso" ? raiz.oro : "#5CD69A"           // salieron, pero no todos: de oro
+                opacity: dial.parado ? (Math.floor(raiz.ahoraMs / 1000) % 2 ? 0.66 : 1) : 1
+                Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 1000 } }
+            }
+            // (9-dic, propuesta 9) la punta: brilla cuando el avance se acaba de mover
+            Item {
+                id: puntaD
+                anchors.fill: parent; rotation: 360 * aroD._f
+                visible: raiz.final === "" && aroD._f > 0.004
+                property real brilla: 0
+                NumberAnimation { id: apagaPunta; target: puntaD; property: "brilla"; from: 1; to: 0; duration: 1300; easing.type: Easing.OutCubic }
+                Connections { target: raiz
+                    function onProgresoChanged() { dial.ultimoAvance = Date.now(); if (raiz.vivo && !raiz.rindiendo) apagaPunta.restart() } }
+                RectangularShadow { x: (parent.width - width) / 2; y: aroD.grosor / 2 - height / 2; width: aroD.grosor * 1.4; height: width; radius: width / 2
+                    blur: aroD.grosor * (1.6 + 1.6 * puntaD.brilla); color: Qt.rgba(1, 0.78, 0.36, 0.4 + 0.5 * puntaD.brilla) }
+                Rectangle { x: (parent.width - width) / 2; y: aroD.grosor / 2 - height / 2; width: aroD.grosor * (1.15 + 0.35 * puntaD.brilla); height: width; radius: width / 2; color: "#FFF8E8" }
+            }
+            Row {
+                anchors.centerIn: parent; spacing: dial.width * 0.015
+                visible: raiz.final === ""
+                ArmadoNumero { id: pctN; valor: Math.round(100 * raiz.progreso); vivo: raiz.vivo && !raiz.rindiendo
+                    color: raiz.blanco; font.family: raiz.familia; font.pixelSize: Math.round(dial.width * 0.35); font.weight: Font.Bold }
+                Text { y: pctN.font.pixelSize * 0.27; text: "%"; color: raiz.gris; font.family: raiz.familia; font.pixelSize: Math.round(pctN.font.pixelSize * 0.42); font.weight: Font.DemiBold }
+            }
+        }
+
+        // ---- el paso: su icono, que hace su gesto, y una palabra
+        PasoVivo {
+            id: iconoPaso
+            x: cabeza.xT; y: raiz.u(cabeza.col ? 306 : 60); width: raiz.u(44); height: width
+            paso: raiz.pasoActivo ? raiz.pasoActivo.clave : "analizar"; tono: raiz.oro
+            visible: raiz.final === ""; vivo: raiz.vivo; corre: raiz.rindiendo ? raiz.progreso : -1
+            Pista { texto: raiz.ahora }
         }
         Cruce {      // (9-dic, propuestas 1 y 12) el viejo SALE antes de que entre el nuevo; el rojo llega con fundido
             id: tituloPaso
-            x: raiz.u(58); y: raiz.u(48)
-            width: raiz.ancha ? parent.width - raiz.u(76) : parent.width / 2 - raiz.u(300)
+            x: cabeza.xT + (raiz.final === "" ? raiz.u(56) : 0); y: raiz.u(cabeza.col ? 305 : 55)
+            Behavior on x { enabled: raiz.vivo; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+            width: raiz.u(cabeza.col ? 246 : 330) - (x - cabeza.xT)
             texto: raiz.tituloAhora
             ajusta: true; minimo: raiz.u(24); viaje: raiz.u(10); dura: 380
             tinta: raiz.final === "error" ? "#FF8A80" : raiz.blanco
             Behavior on tinta { enabled: raiz.vivo; ColorAnimation { duration: 300 } }
-            tam: raiz.u(40); peso: Font.Bold
+            tam: raiz.u(cabeza.col ? 34 : 38); peso: Font.Bold
         }
-        Cruce {      // (9-dic, propuesta 2) la frase vieja se apaga mientras entra la nueva
-            id: lineaAhora
-            x: raiz.u(60); y: raiz.u(104)
-            width: raiz.ancha ? parent.width - raiz.u(76) : parent.width / 2 - raiz.u(300)
-            texto: raiz.final === "error" ? "" : raiz.final !== "" ? raiz.finalTexto : raiz.ahora
-            tinta: raiz.claro; tam: raiz.u(19); viaje: raiz.u(6); dura: 360; deGolpe: raiz.rindiendo
-            ajusta: true; minimo: raiz.u(13)     // (23-dic) la frase larga se encoge: con «…» se perdía la cuenta
+        Text {       // el final con algo pendiente («3 de 4 videos salieron») no se queda sin palabras
+            visible: raiz.final === "aviso" && text !== ""
+            x: cabeza.xT; y: raiz.u(cabeza.col ? 352 : 104); width: raiz.u(cabeza.col ? 240 : 330); elide: Text.ElideRight
+            text: raiz.finalTexto; color: raiz.oro; font.family: raiz.familia; font.pixelSize: raiz.u(17); font.weight: Font.DemiBold
         }
 
-        // ---- el % de todo, al centro
-        property real visto: raiz.progreso
-        // (22-dic, regla 23) mientras DaVinci renderiza el % cambia cada segundo: la barra, la frase y las cifras SALTAN
-        // (animadas pedían 40 c/s y 17 % de procesador todo el render; una pintada por aviso basta)
-        Behavior on visto { enabled: !raiz.rindiendo; NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
-        Odo {        // (9-dic, propuesta 7) cada cifra sube en su columna
-            x: raiz.ancha ? raiz.u(56) : Math.round((parent.width - width) / 2); y: raiz.u(raiz.ancha ? 150 : 14)
-            texto: Math.round((raiz.final === "ok" || raiz.final === "aviso" ? 1 : cabeza.visto) * 100) + "%"
-            tinta: raiz.blanco; tam: raiz.u(68); peso: Font.Bold
-        }
-        // (9-dic, propuestas 4-6) «Listo a las 21:05 · faltan 8 min · este paso ~3 min» por piezas: de la hora solo
-        // giran las cifras que cambian y se tiñe 600 ms (oro si se adelanta, ámbar si se atrasa); «faltan N min» late
-        // al bajar. Lo que no trae hora («Terminando…») va en una sola línea, como antes
+        // ---- el tiempo, dibujado: el punto es ahora, la bandera es el final. Encima, lo que falta; junto a la bandera, la hora
         Item {
-            id: lineaEta
-            y: raiz.u(raiz.ancha ? 270 : 102); height: raiz.u(24)
-            readonly property bool fin: raiz.final !== ""
-            readonly property var hm: fin ? null : /<b>(\d{1,2}:\d{2})<\/b>/.exec(raiz.eta)
-            readonly property var fm: fin ? null : /<span[^>]*>([^<]*)<\/span>/.exec(raiz.eta)
-            readonly property bool piezas: hm !== null
+            id: tiempoD
+            // de «Listo a las <b>15:50</b> · <span>falta 1 h 47 min</span>» (trailer_xv._poner_eta) salen la hora y lo que falta
+            readonly property var hm: /<b>(\d{1,2}:\d{2})<\/b>/.exec(raiz.eta)
+            readonly property var fm: /<span[^>]*>([^<]*)<\/span>/.exec(raiz.eta)
             readonly property string hora: hm ? hm[1] : ""
-            readonly property string falta: fm ? fm[1] : ""
-            readonly property real ancho: piezas ? etaA.implicitWidth + etaH.width + etaB.implicitWidth : etaUna.width
-            x: raiz.ancha ? raiz.u(60) : Math.round((parent.width - Math.min(ancho, raiz.u(600))) / 2); width: ancho
+            readonly property string falta: fm ? fm[1].replace(/^\D+/, "").replace(/(\d+ h \d+) min$/, "$1") : /^Terminando/.test(raiz.eta) ? "< 1 min"
+                                             : /tardando más/.test(raiz.eta) ? qsTr("tarda más") : ""
+            x: cabeza.col ? cabeza.xT : Math.max(raiz.u(560), Math.round((parent.width - width) / 2)); y: raiz.u(cabeza.col ? 384 : 42)
+            width: raiz.u(cabeza.col ? 226 : 290); height: raiz.u(66)
+            opacity: raiz.eta !== "" && raiz.final !== "error" ? 1 : 0
+            Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 260 } }
+            visible: opacity > 0.01
+            // (9-dic, propuestas 4-6) la hora se tiñe al moverse: oro si se adelanta, naranja si se atrasa
             property color tinteHora: raiz.blanco
             property string _horaAntes: ""
             function _min(h) { var p = h.split(":"); return parseInt(p[0]) * 60 + parseInt(p[1]) }
             onHoraChanged: {
-                if (raiz.vivo && !raiz.rindiendo && hora !== "" && _horaAntes !== "") {
+                if (raiz.vivo && !raiz.rindiendo && raiz.final === "" && hora !== "" && _horaAntes !== "") {
                     var d = _min(hora) - _min(_horaAntes)
                     if (d < -720) d += 1440; else if (d > 720) d -= 1440
                     if (d !== 0) { tinteHora = d < 0 ? raiz.oro : "#E8935A"; vuelveHora.restart() }
@@ -844,103 +858,91 @@ Item {
                 if (hora !== "") _horaAntes = hora
             }
             SequentialAnimation { id: vuelveHora
-                PauseAnimation { duration: 260 }
-                ColorAnimation { target: lineaEta; property: "tinteHora"; to: raiz.blanco; duration: 600 } }
-            onFaltaChanged: if (raiz.vivo && !raiz.rindiendo && falta !== "") lateFalta.restart()
-            property real late: 0
-            SequentialAnimation { id: lateFalta
-                NumberAnimation { target: lineaEta; property: "late"; to: 1; duration: 110; easing.type: Easing.OutCubic }
-                NumberAnimation { target: lineaEta; property: "late"; to: 0; duration: 420; easing.type: Easing.OutCubic } }
-            Text { id: etaUna; visible: !lineaEta.piezas
-                width: Math.min(implicitWidth, raiz.u(raiz.ancha ? 372 : 560)); elide: Text.ElideRight
-                // (23-dic: la hora y lo que tardó ya venían de Python y no se enseñaban: tres veces «terminado» en la misma esquina)
-                text: raiz.final === "ok" || raiz.final === "aviso" ? (/^Terminado a las/.test(raiz.eta) ? raiz.eta : "Terminado") : raiz.final === "error" ? ""
-                      : raiz.eta + (raiz.eta && raiz.faltaPaso ? "  ·  " : "") + raiz.faltaPaso
-                textFormat: Text.RichText
-                color: raiz.claro; font.family: raiz.familia; font.pixelSize: raiz.u(16) }
-            Text { id: etaA; visible: lineaEta.piezas; text: "Listo a las "
-                color: raiz.claro; font.family: raiz.familia; font.pixelSize: raiz.u(16) }
-            Odo { id: etaH; visible: lineaEta.piezas; x: etaA.implicitWidth; y: Math.round((etaA.implicitHeight - height) / 2)
-                texto: lineaEta.hora; tinta: lineaEta.tinteHora; tam: raiz.u(16); peso: Font.Bold; dura: 420 }
-            Text { id: etaB; visible: lineaEta.piezas; x: etaA.implicitWidth + etaH.width
-                // (23-dic) los espacios del principio se los come el texto con formato: salía «11:48· falta 1 h»
-                text: "&nbsp;&nbsp;·&nbsp;&nbsp;<font color='" + raiz.tenue + "'>" + lineaEta.falta + "</font>" + (raiz.faltaPaso ? "  ·  " + raiz.faltaPaso : "")
-                textFormat: Text.StyledText
-                scale: 1 + 0.035 * lineaEta.late; transformOrigin: Item.Left
-                color: raiz.claro; font.family: raiz.familia; font.pixelSize: raiz.u(16) }
-        }
-        Rectangle {
-            id: carril
-            x: raiz.ancha ? raiz.u(60) : Math.round((parent.width - width) / 2)
-            y: raiz.u(raiz.ancha ? 250 : 132) - (height - raiz.u(3)) / 2
-            // (9-dic, propuesta 8) al cruzar 25, 50 y 75 % el carril engorda un instante
-            property real gordo: 0
-            readonly property int cuarto: Math.floor(Math.min(0.999, cabeza.visto) * 4)
-            onCuartoChanged: if (raiz.vivo && cuarto > 0 && raiz.final === "") pulsoCarril.restart()
-            SequentialAnimation { id: pulsoCarril
-                NumberAnimation { target: carril; property: "gordo"; to: 1; duration: 110; easing.type: Easing.OutCubic }
-                NumberAnimation { target: carril; property: "gordo"; to: 0; duration: 260; easing.type: Easing.OutCubic } }
-            // (9-dic, propuesta 10) más de 20 s sin avance: respira con el reloj de un segundo (se ve vivo sin fingir avance)
-            property double ultimoAvance: Date.now()
-            readonly property bool parado: raiz.final === "" && raiz.vivo && !raiz.rindiendo && raiz.ahoraMs - ultimoAvance > 20000
-            width: raiz.u(320); height: raiz.u(3) + raiz.u(2) * gordo; radius: height / 2; color: "#1FFFFFFF"
-            RectangularShadow { width: carrilLleno.width; height: parent.height; radius: height / 2; blur: raiz.u(10)
-                color: raiz.fase === "cuadro" ? Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.6) : Qt.rgba(1, 1, 1, 0.45) }
-            Rectangle {
-                id: carrilLleno
-                height: parent.height; radius: height / 2
-                width: parent.width * (raiz.final === "ok" || raiz.final === "aviso" ? 1 : cabeza.visto)
-                color: raiz.fase === "cuadro" ? raiz.oro : raiz.blanco
-                Behavior on color { ColorAnimation { duration: 400 } }
-                opacity: carril.parado ? (Math.floor(raiz.ahoraMs / 1000) % 2 ? 0.62 : 1) : 1
-                Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 1000 } }
+                PauseAnimation { duration: 420 }
+                ColorAnimation { target: tiempoD; property: "tinteHora"; to: raiz.blanco; duration: 700 } }
+            property real pasa: 1            // al bajar lo que falta, una chispa corre de ahora a la bandera
+            onFaltaChanged: if (raiz.vivo && !raiz.rindiendo && falta !== "") corrida.restart()
+            NumberAnimation { id: corrida; target: tiempoD; property: "pasa"; from: 0; to: 1; duration: 1100; easing.type: Easing.InOutQuad }
+            readonly property real fin: cabeza.fin ? 1 : 0
+
+            Text { id: faltaT; text: tiempoD.falta; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: raiz.u(26); font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }) }
+            Item {
+                id: via
+                y: raiz.u(50); width: tiempoD.width - (tiempoD.hora !== "" ? horaT.implicitWidth + raiz.u(8) : 0) - raiz.u(28)
+                readonly property int n: Math.max(4, Math.floor((width - raiz.u(16)) / raiz.u(10)))
+                Rectangle { width: raiz.u(10); height: width; radius: width / 2; y: -height / 2; color: raiz.oro }
+                Repeater {
+                    model: via.n
+                    Rectangle {
+                        readonly property real cerca: Math.max(0, 1 - Math.abs((index + 0.5) / via.n - tiempoD.pasa * 1.3) * 6)
+                        x: raiz.u(17) + index * (via.width - raiz.u(20)) / via.n; width: raiz.u(4); height: width; radius: width / 2; y: -height / 2
+                        color: cerca > 0.02 || tiempoD.fin ? raiz.oro : "#F4F5F5"; opacity: tiempoD.fin ? 0.9 : 0.26 + 0.74 * cerca; scale: 1 + 0.5 * cerca
+                    }
+                }
             }
-            // (9-dic, propuesta 9) la punta brilla solo cuando el avance se acaba de mover
-            Rectangle {
-                id: puntaCarril
-                property real brilla: 0
-                x: carrilLleno.width - width / 2; y: (parent.height - height) / 2
-                width: raiz.u(9); height: width; radius: width / 2; color: "#FFFFFF"
-                opacity: brilla; visible: brilla > 0.01 && raiz.final === ""
-                scale: 0.6 + 0.6 * brilla
-                NumberAnimation { id: apagaPunta; target: puntaCarril; property: "brilla"; from: 1; to: 0; duration: 1100; easing.type: Easing.OutCubic }
+            Image {
+                id: banderaT
+                x: via.width + raiz.u(4); y: via.y - height * 0.88; width: raiz.u(23); height: width       // clavada al final de la línea
+                source: "image://icono/bandera/E2B04F/" + Math.max(8, width); sourceSize: Qt.size(width * 2, height * 2); smooth: true
+                transformOrigin: Item.BottomLeft; rotation: 9 * Math.sin(Math.PI * 3 * tiempoD.pasa) * Math.max(0, 1 - Math.abs(tiempoD.pasa - 0.9) * 5)
             }
-            Connections { target: raiz
-                function onProgresoChanged() { carril.ultimoAvance = Date.now(); if (raiz.vivo && !raiz.rindiendo) apagaPunta.restart() } }
+            Text { id: horaT; anchors.right: parent.right; y: via.y - height / 2 - raiz.u(1); text: tiempoD.hora; color: tiempoD.tinteHora
+                font.family: raiz.familia; font.pixelSize: raiz.u(22); font.weight: Font.Bold; font.features: ({ "tnum": 1 }) }
+            Pista { texto: raiz.eta.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() }
         }
 
-        // ---- «Cancelar» (al terminar se va: abajo del cuadro quedan «Abrir carpeta» y «Volver al inicio»)
+        // ---- «Cancelar»: una «x» redonda (al pulsar, Python pregunta con todas sus letras). Al terminar se va: abajo del cuadro quedan
+        //      los dos botones
         Item {
             id: botonCancelar
-            x: raiz.ancha ? raiz.u(58) : parent.width - width - raiz.u(56)
-            y: raiz.u(raiz.ancha ? 322 : 40)
-            width: textoCancelar.implicitWidth + raiz.u(48); height: raiz.u(44)
+            x: cabeza.col ? raiz.u(56) : parent.width - width - raiz.u(56)
+            y: cabeza.col ? cabeza.height - height - raiz.u(16) : raiz.u(50)
+            width: raiz.u(46); height: width
             visible: opacity > 0.01
-            opacity: raiz.final !== "" ? 0 : raiz.cancelarActivo ? 1 : 0.55
+            opacity: raiz.final !== "" ? 0 : raiz.cancelarActivo ? 1 : 0.7
             Behavior on opacity { NumberAnimation { duration: 220 } }
-            scale: zonaC.pressed ? 0.96 : zonaC.containsMouse && raiz.cancelarActivo ? 1.03 : 1
+            scale: zonaC.pressed ? 0.94 : zonaC.containsMouse && raiz.cancelarActivo ? 1.05 : 1
             Behavior on scale { NumberAnimation { duration: zonaC.pressed ? 90 : 300; easing.type: zonaC.pressed || raiz.quieto_ ? Easing.OutQuad : Easing.OutBack; easing.overshoot: 2.2 } }
+            activeFocusOnTab: raiz.cancelarActivo && raiz.final === ""
+            Accessible.role: Accessible.Button; Accessible.name: raiz.cancelarTexto
+            function pulsar() { if (!raiz.cancelarActivo || raiz.final !== "") return; if (!raiz.vivo) raiz.cancelarClic(); else if (!confirmaCancelar.running) confirmaCancelar.restart() }
+            Keys.onReturnPressed: pulsar()
+            Keys.onSpacePressed: pulsar()
+            Anillo { de: botonCancelar }
             Vidrio { anchors.fill: parent; radio: height / 2; tinteA: 0.07
                 encima: zonaC.containsMouse && raiz.cancelarActivo; apretado: zonaC.pressed }
-            // (9-dic, propuesta 11) al apretar, la pastilla se llena de rojo de izquierda a derecha y avisa a Python;
-            // el rojo se va solo (Python pregunta antes de cancelar de verdad)
+            // (9-dic, propuesta 11) al apretar se llena de rojo y avisa a Python; el rojo se va solo (Python pregunta antes de
+            // cancelar de verdad)
             Rectangle {
                 id: llenaCancelar
                 property real f: 0
-                height: parent.height; radius: height / 2; color: raiz.rojo
-                width: height + (parent.width - height) * f; opacity: 0.85 * Math.min(1, f * 4); visible: f > 0.01
+                anchors.centerIn: parent; width: parent.width * f; height: width; radius: width / 2; color: raiz.rojo
+                opacity: 0.85 * Math.min(1, f * 3); visible: f > 0.01
                 SequentialAnimation { id: confirmaCancelar
-                    NumberAnimation { target: llenaCancelar; property: "f"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: llenaCancelar; property: "f"; from: 0; to: 1; duration: 240; easing.type: Easing.OutCubic }
                     ScriptAction { script: raiz.cancelarClic() }
                     PauseAnimation { duration: 500 }
                     NumberAnimation { target: llenaCancelar; property: "f"; to: 0; duration: 380; easing.type: Easing.InCubic } }
             }
-            Text { id: textoCancelar; anchors.centerIn: parent
-                text: raiz.cancelarTexto
-                color: "#F4F5F5"; font.family: raiz.familia; font.pixelSize: raiz.u(16); font.weight: Font.DemiBold }
+            Image { anchors.centerIn: parent; width: raiz.u(20); height: width; visible: raiz.cancelarActivo
+                source: "image://icono/x/F4F5F5/" + Math.max(8, width); sourceSize: Qt.size(width * 2, height * 2); smooth: true }
+            Aro { anchors.centerIn: parent; width: raiz.u(24); height: width; visible: !raiz.cancelarActivo && raiz.final === ""; estado: "va"; f: -1; vivo: raiz.vivo }     // «Cancelando…»
             MouseArea { id: zonaC; anchors.fill: parent; hoverEnabled: true
                 enabled: raiz.cancelarActivo && raiz.final === ""; cursorShape: Qt.PointingHandCursor
-                onClicked: { if (!raiz.vivo) raiz.cancelarClic(); else if (!confirmaCancelar.running) confirmaCancelar.restart() } }
+                onClicked: botonCancelar.pulsar() }
+        }
+
+        // ---- lo que va encontrando, seis como mucho (cifras grandes y pocas): en la «ancha», bajo la hora (en las demás, bajo los
+        //      videos). Un aviso les pide sitio un rato
+        Insignias {
+            visible: cabeza.col
+            opacity: raiz.yaConCifras ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            readonly property real techo: raiz.u(484)
+            x: cabeza.xT; y: techo + (avisoN.visible ? (avisoN.height + raiz.u(16)) * avisoN.f : 0); width: raiz.u(240)
+            lista: cabeza.col ? raiz.insignias : []
+            filas: Math.max(0, Math.min(3, Math.floor((botonCancelar.y - raiz.u(14) - techo - (avisoN.visible ? avisoN.height + raiz.u(16) : 0)) / paso)))
+            tam: raiz.u(28); letra: raiz.familia; vivo: raiz.vivo && !raiz.rindiendo
+            viene: Qt.point(raiz.u(300), -raiz.u(70))
         }
     }
 
@@ -1013,7 +1015,7 @@ Item {
 
         Item {
             id: escenario
-            width: raiz.alta ? parent.width : parent.width - raiz.u(334)
+            width: raiz.alta ? parent.width : lado.x - raiz.u(26)
             height: raiz.alta ? parent.height - lado.altoFila : parent.height
             clip: true
             // (8-dic, mejora 88) si el trabajo se detiene con error, la escena tiembla una vez (6 px, 420 ms) antes
@@ -1099,9 +1101,8 @@ Item {
                                     opacity: 0
                                     readonly property int hid: model.hid
                                     Rectangle { anchors.fill: parent; radius: 6.5; color: "#14E0523F"; border.width: 1.5; border.color: "#66E0523F" }
-                                    Text { anchors.centerIn: parent; width: parent.width - 14; horizontalAlignment: Text.AlignHCenter
-                                        wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                                        text: model.motivo; color: "#FF8A7A"; font.family: raiz.familia; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                    Image { anchors.centerIn: parent; width: 34; height: 34; smooth: true
+                                        source: "image://icono/" + (raiz.iconoMotivo[raiz.letraDe(model.motivo)] || "x") + "/FF8A7A/34"; sourceSize: Qt.size(68, 68) }
                                     SequentialAnimation {
                                         running: true
                                         NumberAnimation { target: huecoT; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic }
@@ -1190,11 +1191,6 @@ Item {
                                     onMiradaChanged: _avisaMarco()
                                     onGxChanged: _avisaMarco()
                                     onGyChanged: _avisaMarco()
-                                    readonly property bool encima: raiz.sobreTesela === i       // 26: bajo el ratón
-                                    property real alza: encima ? 1 : 0
-                                    Behavior on alza { enabled: capaMuro.vivo; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                                    onEncimaChanged: if (encima) { pista.px = gx; pista.py = gy; pista.t1 = nombre || ""; pista.t2 = model.dice || ""
-                                                                   pista.t3 = motivoV !== "" ? "fuera: " + motivoV : nitV >= 0 ? "nitidez " + nitV + " %" : "" }
                                     property real giro: 0
                                     property real destello: 0
                                     property real pastilla: 1
@@ -1251,32 +1247,29 @@ Item {
                                     Behavior on gxA { enabled: raiz.barajando; NumberAnimation { duration: 620; easing.type: Easing.InOutCubic } }
                                     Behavior on gyA { enabled: raiz.barajando; NumberAnimation { duration: 620; easing.type: Easing.InOutCubic } }
                                     x: raiz.mix(gxA, 575 - 44 + (i - 15) * 12, alMazo)
-                                    y: raiz.mix(gyA, 582 - (i % 3) * 5, alMazo) + 760 * cae * cae - 3 * alza
+                                    y: raiz.mix(gyA, 582 - (i % 3) * 5, alMazo) + 760 * cae * cae
                                     width: raiz.mix(132, 88, alMazo); height: raiz.mix(88, 59, alMazo)
                                     rotation: (raiz.ruido(i) > 0.5 ? 55 : -55) * cae + (raiz.ruido(i + 40) - 0.5) * 22 * alMazo
                                     opacity: entro * (1 - cae) * (1 - raiz.seg(alMazo, 0.7, 1))
                                     visible: nombre !== "" && opacity > 0.01
-                                    z: cae > 0 ? 40 : pop > 0.01 || encima ? 20 : 1
+                                    z: cae > 0 ? 40 : pop > 0.01 ? 20 : 1
                                     scale: (0.82 + 0.18 * entro) + 0.07 * pop + 0.05 * raiz.golpeMuro * (0.5 + 0.5 * Math.sin((i % 8) * 0.9 + Math.floor(i / 8) * 0.5 + raiz.eqT * 3))
                                     transform: Rotation { origin.x: tes.width / 2; origin.y: tes.height / 2; axis { x: 0; y: 1; z: 0 } angle: tes.giro }
                                     // (5-dic) esquinas curvas SIN máscara: la imagen va 2 px adentro y el marco opaco, de
                                     // 2,5 px y radio 6,5, tapa sus cuatro esquinas (vale mientras radio de adentro <= 2,4 x marco)
                                     Rectangle { anchors.fill: parent; anchors.margins: -5; radius: 11; color: "#000000"; opacity: 0.4 }
                                     Rectangle { anchors.fill: parent; radius: 6.5; color: "#121618" }
-                                    Text { anchors.centerIn: parent; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
-                                        visible: imgT.status !== Image.Ready
-                                        text: tes.nombre; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 11 }
+                                    Image { anchors.centerIn: parent; width: 26; height: 26; visible: imgT.status !== Image.Ready; opacity: 0.16; smooth: true
+                                        source: "image://icono/" + (/\.(jpe?g|png|heic)$/i.test(tes.nombre) ? "foto" : "video") + "/FFFFFF/26"; sourceSize: Qt.size(52, 52) }
                                     Image { id: imgT; anchors.fill: parent; anchors.margins: 2; source: tes.url; fillMode: Image.PreserveAspectCrop
                                         asynchronous: true; sourceSize: Qt.size(264, 176) }
                                     Rectangle { anchors.fill: parent; anchors.margins: 2; color: "#C40F1113"; visible: tes.juicioV === "fuera" }
-                                    // por qué cae: su motivo real en una banda roja (debajo del marco: sus esquinas quedan curvas)
+                                    // por qué cae: el icono de su motivo, en su medalla roja
                                     Rectangle {
-                                        visible: tes.juicioV === "fuera" && tes.motivoV !== ""
-                                        x: 2; y: parent.height - 2 - height; width: parent.width - 4; height: 21; color: "#F0C23B2A"
-                                        opacity: (1 - tes.alMazo) * Math.min(1, tes.pastilla)
-                                        Text { anchors.centerIn: parent; width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                                            text: tes.motivoV.toUpperCase(); color: "#FFFFFF"
-                                            font.family: raiz.familia; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.6 }
+                                        visible: tes.juicioV === "fuera"; anchors.centerIn: parent; width: 42; height: 42; radius: 21
+                                        color: "#D91A0A08"; border.width: 2; border.color: raiz.rojo; opacity: 1 - tes.alMazo; scale: Math.min(1.1, tes.pastilla)
+                                        Image { anchors.centerIn: parent; width: 22; height: 22; smooth: true; sourceSize: Qt.size(44, 44)
+                                            source: parent.visible ? "image://icono/" + (raiz.iconoMotivo[raiz.letraDe(tes.motivoV)] || "x") + "/FF8A7A/22" : "" }
                                     }
                                     Rectangle { anchors.fill: parent; radius: 6.5; color: "transparent"
                                         border.width: 2.5
@@ -1302,17 +1295,18 @@ Item {
                                         color: "transparent"; border.width: 2; opacity: 0.9 * tes.destello
                                         border.color: tes.juicioV === "fuera" ? raiz.rojo : raiz.oro
                                     }
-                                    // la pastilla: la nitidez medida (en rojo si quedó fuera)
+                                    // lo que se midió de ella: un nivel que sube (24-dic: eran treinta cifras a la vez); la que sirve, su palomita
                                     Rectangle {
-                                        visible: tes.juicioV !== "" || tes.nitV >= 0
-                                        x: parent.width - width - 7; y: 7; height: 22; radius: 11
-                                        width: tes.nitV >= 0 ? 34 : 22
-                                        color: tes.juicioV === "fuera" ? raiz.rojo : raiz.oro
+                                        visible: tes.nitV >= 0 && tes.juicioV !== "fuera"
+                                        x: parent.width - 14; y: 8; width: 6; height: 30; radius: 3; color: "#99080B0C"; opacity: 1 - tes.alMazo
+                                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; radius: 3; color: raiz.oro
+                                            height: Math.max(width, parent.height * Math.min(100, tes.nitV) / 100 * Math.min(1, tes.pastilla)) }
+                                    }
+                                    Rectangle {
+                                        visible: tes.juicioV === "sirve" && tes.nitV < 0
+                                        x: parent.width - width - 7; y: 7; width: 22; height: 22; radius: 11; color: raiz.oro
                                         scale: tes.pastilla; opacity: 1 - tes.alMazo     // en el mazo, sin pastilla
-                                        Text { anchors.centerIn: parent; visible: tes.nitV >= 0; text: Math.round(tes.nitV * Math.min(1, tes.pastilla))
-                                            color: tes.juicioV === "fuera" ? "#FFFFFF" : "#101214"; font.family: raiz.familia; font.pixelSize: 13; font.weight: Font.Bold }
-                                        Image { anchors.centerIn: parent; width: 13; height: 13; visible: tes.nitV < 0
-                                            source: tes.juicioV === "fuera" ? "image://icono/x/FFFFFF/26" : "image://icono/check/101214/26" }
+                                        Image { anchors.centerIn: parent; width: 13; height: 13; source: "image://icono/check/101214/26" }
                                     }
                                     // la que sirve a medias: su tira a escala (oro lo bueno, rojo lo que queda fuera)
                                     Item {
@@ -1336,15 +1330,7 @@ Item {
                                         visible: tes.iaV && tes.juicioV !== "fuera"; opacity: 1 - tes.alMazo
                                         x: 8; y: parent.height - 26; width: 26; height: 18; radius: 9; color: "#E6F4F5F5"
                                         scale: tes.selloIA
-                                        Text { anchors.centerIn: parent; text: qsTr("IA"); color: "#101214"; font.family: raiz.familia; font.pixelSize: 10; font.weight: Font.Bold }
-                                    }
-                                    MouseArea {
-                                        anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton
-                                        enabled: raiz.fase === "muro" && raiz.microVis < 0.05 && tes.cae === 0 && tes.alMazo === 0
-                                        onContainsMouseChanged: {
-                                            if (containsMouse) raiz.sobreTesela = tes.i
-                                            else if (raiz.sobreTesela === tes.i) raiz.sobreTesela = -1
-                                        }
+                                        Image { anchors.centerIn: parent; width: 12; height: 12; source: "image://icono/brillo/101214/24" }
                                     }
                                 }
                             }
@@ -1363,32 +1349,6 @@ Item {
                                 opacity: ve ? 0.6 + 0.4 * raiz.golpeMuro : 0
                                 Behavior on opacity { enabled: capaMuro.vivo && !raiz.oyendo; NumberAnimation { duration: 220 } }
                                 visible: opacity > 0.01
-                            }
-                            // (9-dic, propuesta 26) con el ratón encima: el archivo, lo que vio la IA y su medida
-                            Rectangle {
-                                id: pista
-                                property real px: 0
-                                property real py: 0
-                                property string t1: ""
-                                property string t2: ""
-                                property string t3: ""
-                                readonly property bool ve: raiz.sobreTesela >= 0 && raiz.fase === "muro" && raiz.microVis < 0.05
-                                width: Math.min(330, Math.max(pistaA.implicitWidth, pistaB.implicitWidth, pistaC.implicitWidth) + 24)
-                                height: 16 + pistaA.implicitHeight + (t2 !== "" ? pistaB.height + 3 : 0) + (t3 !== "" ? pistaC.implicitHeight + 3 : 0)
-                                x: Math.max(8, Math.min(1150 - width - 8, px + 66 - width / 2))
-                                y: py > muro.y0 + 40 ? py - height - 8 : py + 96
-                                z: 60; radius: 9; color: "#F21A1E21"; border.width: 1; border.color: "#33FFFFFF"
-                                opacity: ve ? 1 : 0
-                                Behavior on opacity { enabled: capaMuro.vivo; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                visible: opacity > 0.01
-                                transform: Translate { y: 5 * (1 - pista.opacity) }
-                                Text { id: pistaA; x: 12; y: 8; width: Math.min(implicitWidth, 306); elide: Text.ElideMiddle; text: pista.t1
-                                    color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 13; font.weight: Font.DemiBold }
-                                Text { id: pistaB; x: 12; y: pistaA.y + pistaA.implicitHeight + 3; width: Math.min(implicitWidth, 306); visible: pista.t2 !== ""
-                                    wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; text: pista.t2
-                                    color: raiz.claro; font.family: raiz.familia; font.pixelSize: 12 }
-                                Text { id: pistaC; x: 12; y: parent.height - 8 - implicitHeight; visible: pista.t3 !== ""; text: pista.t3
-                                    color: /^fuera/.test(pista.t3) ? "#FF8A7A" : raiz.oro; font.family: raiz.familia; font.pixelSize: 12 }
                             }
                         }
 
@@ -1426,8 +1386,6 @@ Item {
                             NumberAnimation { id: creceD; target: dia; property: "e"; from: 0; to: 1; duration: 1600 }
                             visible: raiz.p2343 && lista.length > 0 && e > 0
                             opacity: raiz.oc(raiz.seg(e, 0, 0.2)) * (1 - 0.55 * raiz.microVis)
-                            Text { text: "TU DÍA"; color: raiz.oro; font.family: raiz.familia; font.pixelSize: 12
-                                font.weight: Font.DemiBold; font.letterSpacing: 3 }
                             Repeater {
                                 model: dia.lista.length
                                 Item {
@@ -1437,56 +1395,44 @@ Item {
                                     x: dia.width * it.x + (index > 0 ? 6 : 0); y: 22
                                     width: dia.width * it.w - (index > 0 ? 6 : 0); height: 56
                                     opacity: Math.min(1, k * 1.6)
-                                    Text { width: parent.width; elide: Text.ElideRight
-                                        text: it.n.charAt(0) + it.n.slice(1).toLowerCase() + (it.m.desde ? "   " + it.m.desde : "")
-                                        color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 14; font.weight: Font.DemiBold
-                                        transform: Translate { y: 6 * (1 - k) } }
+                                    Row { spacing: 8; transform: Translate { y: 6 * (1 - k) }
+                                        Image { width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter; smooth: true; sourceSize: Qt.size(32, 32)
+                                            source: "image://icono/" + ({ "MAQUILLAJE": "pincel", "IGLESIA": "iglesia", "FIESTA": "fiesta" }[it.n] || "reloj") + "/F4F5F5/16" }
+                                        Text { text: it.m.desde || ""; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }) }
+                                    }
                                     Rectangle { y: 22; width: parent.width; height: 6; radius: 3; color: "#1A1E20" }
                                     Rectangle { y: 22; width: parent.width * k; height: 6; radius: 3; color: tinta }
                                     // el punto que corre por la barra mientras crece
                                     Rectangle { x: parent.width * k - 5; y: 20; width: 10; height: 10; radius: 5; color: raiz.blanco
                                         opacity: Math.sin(Math.PI * k) * 0.9; visible: opacity > 0.02 }
-                                    Text { y: 34; width: parent.width; elide: Text.ElideRight
-                                        text: {                     // solo lo que hay: sin fotos no dice «0 fotos»
-                                            var q = []
-                                            if (it.m.fotos > 0) q.push(Math.round(it.m.fotos * k) + (it.m.fotos === 1 ? " foto" : " fotos"))
-                                            if (it.m.videos > 0) q.push(Math.round(it.m.videos * k) + (it.m.videos === 1 ? " video" : " videos"))
-                                            if (it.m.hasta && it.m.hasta !== it.m.desde) q.push("hasta " + it.m.hasta)
-                                            return q.join("  ·  ")
-                                        }
-                                        color: raiz.gris; font.family: raiz.familia; font.pixelSize: 12 }
                                 }
                             }
                         }
-                        // ---- MICROANÁLISIS: la toma de ahora en grande, con lo que se MIDIÓ de ella (980 x 420)
+                        // ---- MICROANÁLISIS: la toma de ahora en grande, y encima lo que se MIDIÓ de ella, dibujado (600 x 400 a 1,3 veces).
+                        //      (24-dic, la persona: «menos texto, motion graphics») sin su ficha —nombre, cámara, diafragma, «archivo 9 de
+                        //      50»—: la nitidez y la luz son dos niveles, el motivo es su icono y lo que dice la IA, una frase corta
                         Item {
                             id: micro
-                            x: 85; y: 110; width: 980; height: 420
+                            x: 185; y: 74; width: 600; height: 400; scale: 1.3; transformOrigin: Item.TopLeft
                             opacity: raiz.microVis
                             visible: opacity > 0.01
                             // (9-dic, propuestas 52 y 53) nace de SU tesela del muro y al cerrarse se encoge hasta ella
                             transform: Scale {
-                                origin.x: micro.casilla >= 0 ? 17 + (micro.casilla % 8) * 140 + 66 - micro.x : 490
-                                origin.y: micro.casilla >= 0 ? muro.y0 + Math.floor(micro.casilla / 8) * 96 + 44 - micro.y : 210
+                                origin.x: micro.casilla >= 0 ? (17 + (micro.casilla % 8) * 140 + 66 - micro.x) / 1.3 : 300
+                                origin.y: micro.casilla >= 0 ? (muro.y0 + Math.floor(micro.casilla / 8) * 96 + 44 - micro.y) / 1.3 : 200
                                 xScale: raiz.mix(micro.casilla >= 0 ? 0.16 : 0.92, 1, raiz.oc(raiz.microVis)); yScale: xScale }
                             // (7-dic) también en el análisis: el repaso dice «fuera: motivo» con las reglas de las fotos
                             readonly property bool fuera: raiz.mVeredicto === "fuera" && (raiz.mModo === "juicio" || raiz.mModo === "analiza")
                             readonly property string url: raiz.fotoDe(raiz.mNombre)
-                            readonly property var partes: raiz.mFicha !== "" ? raiz.mFicha.split(" · ") : []
-                            // (7-dic) como en el ejemplo, tres renglones: tamaño (cuadros, duración) y cámara · la
-                            // exposición de la foto · la hora y su momento
-                            readonly property var datos: partes.filter(function (p) { return !/^n[ií]tida |^m[ií]n \d|^firme$|^tiembla |oscuros$|^no se pudo|^luz \d|^hora |^fuera: |^sirve: |^f\/|^1\/\d+$|^ISO |^\d+ mm$|^\d+(,\d+)? s$|^calidad \d|^(H\.26[45]|ProRes|AV1|VP9|MPEG-4|DNxHR)( \d+ bits)?$|^\d+ bits$|^\d+ Mbps$|^HLG$|^PQ$|^cámara lenta$|^grabada a \d+p$|^sin audio$/.test(p) })
-                            readonly property string linea1: datos.map(function (p) { return p.replace(/^(\d+)x(\d+)$/, "$1 × $2") }).join("  ·  ")
-                            readonly property string linea2: partes.filter(function (p) { return /^f\/|^1\/\d+$|^ISO |^\d+ mm$|^\d+(,\d+)? s$|^(H\.26[45]|ProRes|AV1|VP9|MPEG-4|DNxHR)( \d+ bits)?$|^\d+ bits$|^\d+ Mbps$|^HLG$|^PQ$|^cámara lenta$|^grabada a \d+p$|^sin audio$/.test(p) }).join("  ·  ")
-                            readonly property string linea3: parte(/^hora /)
                             function numero(re) { var m = re.exec(raiz.mFicha); return m ? parseInt(m[1]) : -1 }
                             readonly property int minimo: numero(/(?:^| · )m[ií]n (\d+) %/)
                             readonly property int luz: numero(/(?:^| · )luz (\d+) %/)
-                            readonly property string sirveA: { var m = /(?:^| · )sirve: ([^·]+)$/.exec(raiz.mFicha); return m ? m[1].trim() : "" }
-                            function parte(re) { for (var i = 0; i < partes.length; i++) if (re.test(partes[i])) return partes[i]; return "" }
-                            readonly property string pulso: parte(/^firme$|^tiembla /)
-                            readonly property string oscuro: parte(/oscuros$/)
-                            readonly property string ilegible: parte(/^no se pudo/)
+                            // lo que la IA dice de la toma: una frase de siete palabras como mucho, sin cortar ninguna
+                            readonly property string dicho: {
+                                if (raiz.mModo !== "ia" || (fin && fin.lento)) return ""         // (la cámara lenta la cuenta su tira)
+                                var p = raiz.mTexto.replace(/^Ve: /, "").replace(/[.;:]+$/, "").split(/\s+/)
+                                return p.length <= 7 ? p.join(" ") : p.slice(0, 7).join(" ").replace(/[,.;:]+$/, "").replace(/( (de|del|la|el|los|las|un|una|y|en|a|al|con|por|para|que|su|sus))+$/i, "")
+                            }
                             // la nitidez: la de su ficha o, al juzgarla, la que se le midió antes (la del muro)
                             property int nit: -1
                             property real entra: 1
@@ -1504,17 +1450,14 @@ Item {
                             property string urlAntes: ""      // (propuesta 28) la toma de antes: sale por la izquierda
                             property string _urlVista: ""
                             property int casilla: -1          // (propuestas 52 y 53) la tesela de la toma que se mira
-                            property real masF: 1             // (propuesta 54) «+N tomas limpias, directo al muro»
+                            property real masF: 1             // (propuesta 54) «+N»: las limpias que van directo al muro
                             property int masN: 0
-                            // (propuesta 32) «Ve: festejada, vestido, velo» sale en pastillas, una a una
-                            readonly property var pastillas: raiz.mModo === "ia" && /^Ve: /.test(raiz.mTexto)
-                                ? raiz.mTexto.substring(4).split(/,\s*/).filter(function (x) { return x.trim() !== "" }).slice(0, fin ? 6 : 12) : []
                             // ---- (5-dic) el PORQUÉ del veredicto: la tira de la toma con sus pedazos y la cabeza que la lee
                             readonly property bool juicio: raiz.mModo === "juicio"
                             readonly property bool esFoto: juicio && raiz.mTipo === "foto"
                             property var tramos: []           // los pedazos de la toma, a escala (raiz.tramosDe)
                             property var motivos: []          // [{c, s}] lo que queda fuera, sumado por motivo, de más a menos
-                            property real buenos: 0           // segundos que sirven
+
                             property string letra: ""         // sin mapa (una foto, una toma descartada entera): el motivo
                             property real aguja: 1            // 0-1: la cabeza lectora recorre la tira
                             property real corte: 0            // 0-1: los pedazos malos caen de la tira
@@ -1531,14 +1474,13 @@ Item {
                                                            : (aguja > 0.04 && rompe === 0 ? letra : "")
                             property string fxLetra: ""       // el efecto que se ve en la foto y cuánto (0-1)
                             property real fx: 0
-                            property real fxSeg: 0            // los segundos del pedazo que se enseña
+
                             onBajoChanged: {
-                                if (bajo !== "") { fxLetra = bajo; fxSeg = tramos.length > 0 && enTramo >= 0 ? tramos[enTramo].s : 0 }
+                                if (bajo !== "") fxLetra = bajo
                                 if (!capaMuro.vivo) { fx = bajo !== "" ? 1 : 0; return }
                                 fxA.stop(); fxA.to = bajo !== "" ? 1 : 0; fxA.start()
                             }
                             NumberAnimation { id: fxA; target: micro; property: "fx"; duration: 150; easing.type: Easing.OutCubic }
-                            function tipea(txt, a, b) { return txt.substring(0, Math.round(txt.length * raiz.seg(mide, a, b))) }
                             Connections { target: raiz; function onMIdChanged() { micro.cambiar() } }
                             function cambiar() {
                                 var s = raiz._slotDe(raiz.mNombre)
@@ -1555,7 +1497,7 @@ Item {
                                 }
                                 for (var q in suma) ms.push({ "c": q, "s": suma[q] })
                                 ms.sort(function (x, y) { return y.s - x.s })
-                                tramos = ts; motivos = ms; buenos = b
+                                tramos = ts; motivos = ms
                                 letra = fuera ? raiz.letraDe(raiz.mTexto) : ""
                                 carasA.stop(); zoomC = 0; lentoA.stop(); lento = 0
                                 if (!capaMuro.vivo) { llegada.stop(); micro.entra = 1; barrido = 1; mide = 1; aguja = 1; corte = 1; sello = fuera ? 1 : 0; zoomC = caras ? 1 : 0; return }
@@ -1618,9 +1560,6 @@ Item {
                                 NumberAnimation { target: micro; property: "rompe"; from: 0; to: 1; duration: raiz._cola.length > 8 ? 220 : 320; easing.type: Easing.OutCubic }
                             }
 
-                            // (7-dic, la persona: «no es igual al ejemplo») sin tarjeta: la foto flota con su sombra sobre el
-                            // muro tenue y la ficha va al lado, como en el ejemplo; detrás de la ficha, una sombra suave
-                            RectangularShadow { x: 610; y: -30; width: 400; height: 460; radius: 60; blur: 90; spread: 0; color: "#9A000000" }
                             // (9-dic, propuesta 28) entre toma y toma: la de antes sale por la izquierda (240 ms)
                             Item {
                                 width: 600; height: 400; clip: true
@@ -1738,7 +1677,7 @@ Item {
                                         width: lblF.implicitWidth + 28; height: 30; radius: 15
                                         color: "#E614110A"; border.width: 1; border.color: raiz.oro
                                         opacity: raiz.seg(micro.mide, 0.5, 0.85)
-                                        Text { id: lblF; anchors.centerIn: parent; text: raiz.mQuien + "  ·  " + raiz.mEn + " de " + raiz.mDe + " fotos"
+                                        Text { id: lblF; anchors.centerIn: parent; text: raiz.mQuien
                                             color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 14 }
                                     }
                                     // repetida: detrás asoma la foto que QUEDA en su lugar
@@ -1752,9 +1691,8 @@ Item {
                                         Rectangle { anchors.fill: parent; radius: 9; color: "#101315" }
                                         Image { anchors.fill: parent; anchors.margins: 2.5; source: gemela.url; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(560, 374) }
                                         Rectangle { anchors.fill: parent; radius: 9; color: "transparent"; border.width: 3; border.color: raiz.oro }
-                                        Rectangle { x: 11; y: parent.height - 33; height: 22; radius: 11; width: quedaT.implicitWidth + 20; color: raiz.oro
-                                            Text { id: quedaT; anchors.centerIn: parent; text: qsTr("QUEDA ESTA"); color: "#101214"
-                                                font.family: raiz.familia; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1 } }
+                                        Rectangle { x: 11; y: parent.height - 39; width: 28; height: 28; radius: 14; color: raiz.oro
+                                            Palomita { anchors.centerIn: parent; width: 16; height: 16; tinta: "#101214"; t: gemela.k } }
                                     }
                                     // rejilla de análisis y escáner
                                     // (9-dic, propuesta 34) la rejilla se dibuja desde el centro en 200 ms
@@ -1779,17 +1717,13 @@ Item {
                                         }
                                     }
                                     Rectangle { anchors.fill: parent; color: raiz.rojo; opacity: micro.fuera ? 0.28 * micro.sello : 0 }
-                                    // ---- (5-dic) qué pasa en ESTE pedazo: el motivo y lo que dura, mientras la cabeza lo lee
+                                    // ---- (5-dic) qué pasa en ESTE pedazo: el icono de su motivo, mientras la cabeza lo lee
                                     Rectangle {
                                         visible: micro.juicio && micro.fx > 0.01 && micro.fxLetra !== "" && micro.sello < 0.5
-                                        x: 16; y: 16 - 10 * (1 - micro.fx); height: 34; radius: 17; width: porT.implicitWidth + 46
-                                        color: "#E61A0A08"; border.width: 1.5; border.color: raiz.rojo; opacity: micro.fx
-                                        Rectangle { x: 13; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5; color: raiz.rojo }
-                                        Text { id: porT; x: 32; anchors.verticalCenter: parent.verticalCenter
-                                            text: (raiz.nombreMotivo[micro.fxLetra] || raiz.mTexto).toUpperCase()
-                                                  + (micro.tramos.length > 0 && micro.fxSeg > 0 ? "   ·   " + raiz.seg1(micro.fxSeg)
-                                                     : micro.esFoto && raiz.mValor >= 0 && micro.fxLetra === "E" ? "   ·   " + raiz.mValor + " %" : "")
-                                            color: "#FFFFFF"; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.Bold; font.letterSpacing: 1.5 }
+                                        x: 16; y: 16; width: 44; height: 44; radius: 22; scale: 0.6 + 0.4 * micro.fx
+                                        color: "#E61A0A08"; border.width: 2; border.color: raiz.rojo; opacity: micro.fx
+                                        Image { anchors.centerIn: parent; width: 24; height: 24; smooth: true; sourceSize: Qt.size(48, 48)
+                                            source: parent.visible ? "image://icono/" + (raiz.iconoMotivo[micro.fxLetra] || "x") + "/FF8A7A/24" : "" }
                                     }
                                     // ---- la TIRA de la toma, a escala: oro lo que sirve, rojo lo que queda fuera; la cabeza la
                                     //      recorre y al terminar lo malo CAE de la tira
@@ -1812,10 +1746,6 @@ Item {
                                                 color: malo ? raiz.rojo : raiz.oro
                                             }
                                         }
-                                        Text { y: -20; text: "0:00"; color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: 11 }
-                                        Text { y: -20; anchors.right: parent.right; visible: raiz.mDur > 0
-                                            text: Math.floor(raiz.mDur / 60) + ":" + (Math.floor(raiz.mDur % 60) < 10 ? "0" : "") + Math.floor(raiz.mDur % 60)
-                                            color: "#C9D2D5"; font.family: raiz.familia; font.pixelSize: 11 }
                                         // la cabeza lectora
                                         Item {
                                             visible: micro.aguja < 1 && micro.aguja > 0
@@ -1826,7 +1756,7 @@ Item {
                                     }
                                 }
                                 // (9-dic, la persona: «problemas visuales»: un cuadro negro sin nada) mientras llega la
-                                // imagen de la toma: tres puntos que laten y su nombre (solo mientras se ve)
+                                // imagen de la toma: tres puntos que laten (solo mientras se ve)
                                 Item {
                                     id: esperaM
                                     anchors.fill: parent
@@ -1845,8 +1775,6 @@ Item {
                                             opacity: 0.25 + 0.75 * Math.max(0, 1 - Math.abs(f - 0.3) * 3.2)
                                         }
                                     }
-                                    Text { x: 30; y: 206; width: 540; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
-                                        text: raiz.mNombre; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 17 }
                                 }
                                 // (5-dic) sus esquinas curvas SIN máscara (con máscara la página pintaba 118 cuadros/s: la capa
                                 // pedía otro cuadro en cada uno): un marco de 7 px del color de la tarjeta, por FUERA de la
@@ -1878,186 +1806,63 @@ Item {
                                     color: "transparent"; border.width: 6; border.color: raiz.rojo
                                     visible: micro.rompe > 0 && micro.rompe < 1; opacity: 1 - micro.rompe
                                 }
-                                // el sello de la descartada, con su motivo real
+                                // el sello de la descartada: el icono de su motivo, que cae como un tampón
                                 Rectangle {
                                     visible: micro.fuera && micro.sello > 0 && micro.rompe < 1
-                                    anchors.centerIn: parent; anchors.verticalCenterOffset: 100; anchors.horizontalCenterOffset: 40; rotation: -8
-                                    width: selloT.width + 44; height: 64; radius: 14
-                                    color: "#D01A0A08"; border.width: 3; border.color: raiz.rojo
-                                    scale: raiz.mix(2.2, 1, micro.sello); opacity: micro.sello * (1 - micro.rompe)
-                                    Text { id: selloT; anchors.centerIn: parent
-                                        readonly property bool largo: text.length > 22
-                                        width: Math.min(implicitWidth, 500); elide: Text.ElideRight
-                                        text: "FUERA" + (raiz.mTexto !== "" ? "  ·  " + (raiz.nombreMotivo[micro.letra] || raiz.mTexto).toUpperCase() : ""); color: raiz.rojo
-                                        font.family: raiz.familia; font.pixelSize: largo ? 21 : 28; font.weight: Font.Black; font.letterSpacing: largo ? 2 : 3 }
+                                    anchors.centerIn: parent; width: 132; height: 132; radius: 66; rotation: -10
+                                    color: "#D01A0A08"; border.width: 5; border.color: raiz.rojo
+                                    scale: raiz.mix(2, 1, micro.sello); opacity: micro.sello * (1 - micro.rompe)
+                                    Image { anchors.centerIn: parent; width: 68; height: 68; smooth: true; sourceSize: Qt.size(136, 136)
+                                        source: parent.visible ? "image://icono/" + (raiz.iconoMotivo[micro.letra] || "x") + "/E5534B/68" : "" }
                                 }
                             }
 
-                            // (9-dic, propuesta 54) con prisa, las tomas limpias van directo al muro: aquí se dice cuántas
-                            Text {
-                                x: 0; y: 416 - 8 * raiz.oc(raiz.seg(micro.masF, 0, 0.25)); width: 600; horizontalAlignment: Text.AlignRight
+                            // (9-dic, propuesta 54) con prisa, las tomas limpias van directo al muro: cuántas
+                            Row {
+                                x: 600 - width; y: 412 - 8 * raiz.oc(raiz.seg(micro.masF, 0, 0.25)); spacing: 6
                                 visible: micro.masF < 1 && micro.masN > 0
                                 opacity: raiz.seg(micro.masF, 0, 0.15) * (1 - raiz.seg(micro.masF, 0.72, 1))
-                                text: "+" + micro.masN + (micro.masN === 1 ? " toma limpia, directo al muro" : " tomas limpias, directo al muro")
-                                color: raiz.oro; font.family: raiz.familia; font.pixelSize: 13; font.weight: Font.DemiBold
+                                Palomita { width: 14; height: 14; anchors.verticalCenter: parent.verticalCenter; tinta: raiz.oro }
+                                Text { text: "+" + micro.masN; color: raiz.oro; font.family: raiz.familia; font.pixelSize: 16; font.weight: Font.Bold }
                             }
-                            // (17-dic, mejora 2342, «sigue puliendo la interfaz») VISTO en las capturas: el muro tenue
-                            // (18 %) quedaba justo detrás de las letras de la ficha y sus cifras («94») chocaban con la
-                            // nitidez «94 %». Un velo redondo y suave solo detrás de la ficha (sin bordes: se funde con el
-                            // muro de alrededor y no tapa la foto). Se pinta UNA vez; entra y sale con el microanálisis
-                            Canvas {
-                                visible: raiz.p2342
-                                x: 596; y: -64; width: 540; height: 548
-                                onPaint: {
-                                    var c = getContext("2d"); c.reset(); c.save()
-                                    c.translate(width / 2, height / 2); c.scale(1, height / width)
-                                    var g = c.createRadialGradient(0, 0, 0, 0, 0, width / 2)
-                                    g.addColorStop(0, "rgba(10,11,12,0.9)"); g.addColorStop(0.68, "rgba(10,11,12,0.8)")
-                                    g.addColorStop(1, "rgba(10,11,12,0)")
-                                    c.fillStyle = g; c.beginPath(); c.arc(0, 0, width / 2, 0, 2 * Math.PI); c.fill(); c.restore()
-                                }
-                            }
-                            // ================= la ficha: lo que se midió
+                            // ================= encima de la foto: lo que se midió, lo que dijo la IA y el veredicto
                             Item {
-                                x: 634; width: 346; height: 400
+                                width: 600; height: 400
                                 opacity: micro.rompe > 0 ? 1 - micro.rompe : 1
-                                // (9-dic, propuestas 29 y 30) el título cruza al cambiar de modo y el nombre, de toma a toma
-                                Cruce {
-                                    width: parent.width; dura: 240; viaje: 5
-                                    texto: micro.fin && micro.fin.lento ? "LA IA REVISA  ·  CÁMARA LENTA" : micro.fin ? "LA IA MIRA  ·  DE PRINCIPIO A FIN" : raiz.mModo === "ia" ? "LA IA MIRA ESTA TOMA" : micro.caras ? "CARAS  ·  IA" : micro.fuera ? "MICROANÁLISIS  ·  DESCARTE"
-                                          : micro.juicio && micro.cuenta ? "MICROANÁLISIS  ·  SE RECORTA" : "MICROANÁLISIS"
-                                    tinta: micro.fuera ? raiz.rojo : raiz.oro
-                                    tam: 13; espacio: 3; peso: Font.DemiBold
-                                }
-                                // el nombre ENTERO a la vista («…015 (CEREMONIA)»): la letra baja hasta que quepa
-                                Cruce {
-                                    y: 22; width: parent.width; dura: 170; viaje: 6
-                                    texto: raiz.mNombre; tam: 24; peso: Font.Bold; ajusta: true; minimo: 15; corta: Text.ElideMiddle
-                                }
-                                // lo que se leyó del archivo, renglón por renglón: tamaño, cuadros, duración y cámara;
-                                // la toma (diafragma, obturador, ISO, lente); la hora y el momento del día al que va
+                                Rectangle { y: 270; width: 600; height: 130; radius: 14; visible: medidas.visible || dichoT.visible || finV.visible
+                                    gradient: Gradient { GradientStop { position: 0; color: "#00080B0C" } GradientStop { position: 1; color: "#E6080B0C" } } }
+                                // al analizarla: la nitidez (con la raya de lo que pide el armado) y la luz, dos niveles que suben
                                 Column {
-                                    y: 60; width: parent.width; spacing: 6
-                                    visible: raiz.mModo !== "ia" && !micro.caras
-                                    // al juzgarla: lo que dura y cuántos pedazos quedan fuera (o qué foto queda en su lugar)
-                                    Text { width: parent.width; elide: Text.ElideRight
-                                        readonly property int malos: { var n = 0; for (var i = 0; i < micro.tramos.length; i++) if (micro.tramos[i].c !== "b") n++; return n }
-                                        readonly property string deJuicio: micro.esFoto ? (raiz.mGemela !== "" ? "foto  ·  queda " + raiz.mGemela : "foto")
-                                            : micro.tramos.length > 0 ? raiz.seg1(raiz.mDur) + "   ·   " + (malos === 0 ? "toda sirve" : malos === 1 ? "1 pedazo fuera" : malos + " pedazos fuera")
-                                            : ""
-                                        readonly property string todo: micro.juicio ? deJuicio : micro.linea1
-                                        visible: todo !== ""
-                                        text: micro.tipea(todo, 0.1, 0.45)
-                                        color: raiz.claro; font.family: raiz.familia; font.pixelSize: 16 }
-                                    Text { width: parent.width; elide: Text.ElideRight
-                                        visible: !micro.juicio && micro.linea2 !== ""
-                                        text: micro.tipea(micro.linea2, 0.16, 0.52)
-                                        color: raiz.claro; font.family: raiz.familia; font.pixelSize: 16 }
-                                    Text { width: parent.width; elide: Text.ElideRight
-                                        readonly property string todo: micro.linea3.replace(/^hora /, "").replace(/\s*→\s*/, "   →   ")
-                                        visible: !micro.juicio && todo !== ""
-                                        text: micro.tipea(todo, 0.22, 0.6)
-                                        color: raiz.oro; font.family: raiz.familia; font.pixelSize: 16; font.weight: Font.DemiBold }
+                                    id: medidas
+                                    x: 54; y: 332; spacing: 10; visible: raiz.mModo === "analiza" && micro.nit >= 0
+                                    Nivel { icono: "enfoque"; valor: micro.nit; minimo: micro.minimo; entra: micro.mide
+                                        malo: micro.fuera || (micro.minimo >= 0 && micro.nit < micro.minimo) }
+                                    Nivel { icono: "sol"; valor: micro.luz; entra: micro.mide; visible: micro.luz >= 0; oro: false }
                                 }
-                                // el medidor de nitidez, con lo que se midió y la raya del mínimo que pide el armado
-                                Item {
-                                    id: medidor
-                                    visible: raiz.mModo !== "ia" && !micro.caras && micro.nit >= 0
-                                    y: micro.juicio ? 96 : 150; width: parent.width; height: 60
-                                    readonly property real v: Math.max(0, micro.nit) * raiz.oc(raiz.seg(micro.mide, 0.2, 1))
-                                    // (9-dic, propuesta 36) la barra llega con un rebote corto; el número no baila
-                                    readonly property real vb: Math.min(100, Math.max(0, micro.nit) * raiz.ob(raiz.seg(micro.mide, 0.2, 1)))
-                                    readonly property bool bajo: micro.fuera || (micro.minimo >= 0 && micro.nit >= 0 && micro.nit < micro.minimo)
-                                    // (17-dic, mejora 2335) en un video lo medido es la calidad (nitidez, luz y firmeza), no solo la nitidez
-                                    Text { text: /(?:^| · )calidad \d+ %/.test(raiz.mFicha) ? qsTr("Calidad") : qsTr("Nitidez"); color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
-                                    Text { anchors.right: parent.right; text: Math.round(medidor.v) + " %"
-                                        color: medidor.bajo ? raiz.rojo : raiz.blanco; font.family: raiz.familia; font.pixelSize: 20; font.weight: Font.Bold }
-                                    Rectangle { y: 30; width: parent.width; height: 10; radius: 5; color: "#1A1E20" }
-                                    RectangularShadow { x: 0; y: 30; width: lleno.width; height: 10; radius: 5; blur: 14; spread: 1
-                                        color: medidor.bajo ? Qt.rgba(224 / 255, 82 / 255, 63 / 255, 0.55) : Qt.rgba(226 / 255, 176 / 255, 79 / 255, 0.55) }
-                                    Rectangle { id: lleno; y: 30; width: parent.width * medidor.vb / 100; height: 10; radius: 5
-                                        color: medidor.bajo ? raiz.rojo : raiz.oro }
-                                    // el mínimo: una raya fina sobre la barra y su número debajo
-                                    Item {
-                                        visible: !micro.juicio && micro.minimo >= 0
-                                        x: parent.width * micro.minimo / 100
-                                        opacity: raiz.oc(raiz.seg(micro.mide, 0.35, 0.7))
-                                        Rectangle { x: -1; y: 25; width: 2; height: 20; radius: 1; color: raiz.blanco }
-                                        Text { x: -width / 2; y: 47; text: "mínimo " + micro.minimo
-                                            color: raiz.gris; font.family: raiz.familia; font.pixelSize: 12 }
-                                    }
-                                }
-                                // la luz medida (al analizar): la media de la imagen, en blanco
-                                Item {
-                                    id: luzM
-                                    visible: raiz.mModo === "analiza" && micro.luz >= 0
-                                    y: 222; width: parent.width; height: 44
-                                    readonly property real v: Math.max(0, micro.luz) * raiz.oc(raiz.seg(micro.mide, 0.32, 1))
-                                    readonly property real vb: Math.min(100, Math.max(0, micro.luz) * raiz.ob(raiz.seg(micro.mide, 0.32, 1)))
-                                    Text { text: qsTr("Luz"); color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
-                                    Text { anchors.right: parent.right; text: Math.round(luzM.v) + " %"
-                                        color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 20; font.weight: Font.Bold }
-                                    Rectangle { y: 30; width: parent.width; height: 10; radius: 5; color: "#1A1E20" }
-                                    RectangularShadow { x: 0; y: 30; width: luzLleno.width; height: 10; radius: 5; blur: 14; spread: 1
-                                        color: Qt.rgba(1, 1, 1, 0.30) }
-                                    Rectangle { id: luzLleno; y: 30; width: parent.width * luzM.vb / 100; height: 10; radius: 5
-                                        color: "#E9EEEF" }
-                                }
-                                // el pulso y la luz medidos (videos)
-                                Row {
-                                    y: luzM.visible ? 288 : 236; spacing: 10; visible: raiz.mModo === "analiza"
-                                    scale: raiz.ob(raiz.seg(micro.mide, 0.5, 1)); transformOrigin: Item.Left
-                                    Chip { texto: micro.pulso; tono: micro.pulso === "firme" ? raiz.blanco : raiz.oro }
-                                    Chip { texto: micro.oscuro; tono: raiz.oro }
-                                    Chip { texto: micro.ilegible; tono: raiz.rojo }
-                                }
-                                // (9-dic, propuesta 32) «Ve: festejada, vestido, velo»: una pastilla por cosa, una a una, y la
-                                // festejada (o los novios) en oro. Solo cambian escala y opacidad: el Flow no se re-acomoda
-                                Flow {
-                                    visible: micro.pastillas.length > 0; y: 66; width: parent.width; spacing: 8
-                                    Repeater {
-                                        model: micro.pastillas
-                                        Rectangle {
-                                            readonly property bool prota: /festejad|quincea|novi[ao]|bautizad|graduad|cumplea/i.test(modelData)
-                                            readonly property real ve: raiz.ob(raiz.seg(micro.mide, 0.08 + 0.07 * index, 0.3 + 0.07 * index))
-                                            height: micro.fin ? 30 : 34; radius: height / 2; width: pastT.implicitWidth + 26
-                                            color: prota ? "#30E2B04F" : "#14FFFFFF"
-                                            border.width: prota ? 1.5 : 1; border.color: prota ? raiz.oro : "#40FFFFFF"
-                                            scale: ve; opacity: Math.min(1, ve)
-                                            Text { id: pastT; anchors.centerIn: parent; text: modelData
-                                                color: parent.prota ? raiz.oro : raiz.blanco
-                                                font.family: raiz.familia; font.pixelSize: micro.fin ? 15 : 17; font.weight: Font.DemiBold }
-                                        }
-                                    }
-                                }
-                                // lo que la IA dice de la toma
+                                // lo que la IA dice de ella, como un subtítulo
                                 Text {
-                                    visible: raiz.mModo === "ia" && micro.pastillas.length === 0; y: 66; width: parent.width
-                                    wrapMode: Text.WordWrap; maximumLineCount: micro.fin ? 4 : 9; elide: Text.ElideRight; lineHeight: 1.18
-                                    text: micro.tipea(raiz.mTexto, 0.05, 1)
-                                    color: raiz.blanco; font.family: raiz.familia; font.pixelSize: micro.fin ? 19 : 21; font.weight: Font.DemiBold
+                                    id: dichoT
+                                    x: 30; width: 540; y: finV.visible ? 304 : 344; visible: micro.dicho !== ""
+                                    horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: micro.dicho
+                                    opacity: raiz.seg(micro.mide, 0.1, 0.6); transform: Translate { y: 10 * (1 - raiz.oc(raiz.seg(micro.mide, 0.1, 0.7))) }
+                                    color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 19; font.weight: Font.DemiBold
                                 }
-                                // ---- (8-dic) DE PRINCIPIO A FIN: lo que la IA grande vio cuadro por cuadro, de dónde a
-                                //      dónde sirve la toma, cómo es (fase · plano · cámara), cuánto emociona y su veredicto.
-                                //      Nada se re-acomoda mientras anima: posiciones fijas, solo escala y opacidad
+                                // ---- (8-dic) DE PRINCIPIO A FIN: la tira de la toma con un punto por cada cuadro que la IA grande miró (rojo el
+                                //      que no sirve), los corchetes sobre el tramo que sirve y cuánto emociona, en estrellas
                                 Item {
                                     id: finV
                                     visible: micro.fin !== null
-                                    y: 172; width: parent.width; height: 204
+                                    x: 30; y: 340; width: 540; height: 50
                                     readonly property var f: micro.fin || ({ "c": [], "d": 0, "a": 0, "b": 0, "e": 0, "v": "", "p": "", "k": "", "f": "" })
                                     readonly property int n: f.c.length
                                     readonly property real dur: Math.max(0.1, f.d, n > 0 ? f.c[n - 1].t : 0)
                                     readonly property real lectura: raiz.seg(micro.lee, 0, 0.55)
-                                    readonly property int bajo: n > 0 ? Math.min(n - 1, Math.floor(lectura * n)) : -1
                                     // (17-dic, mejora 2343) la revisión de la cámara lenta usa esta misma tira: los puntos rojos
                                     // son lo sucio (de espaldas, algo delante, borrosa), el oro el tramo limpio más largo
                                     readonly property bool lento: !!f.lento
                                     readonly property bool mala: f.v === "mala" || (lento && (f.l || 0) < 2)
-                                    readonly property bool recorta: !mala && f.b > f.a && (f.v === "recortar" || f.a > 0.3 || f.b < dur - 0.3)
-                                    readonly property string como: [f.f, f.p, f.k !== "" ? "cámara " + f.k : ""].filter(function (x) { return x !== "" }).join("  ·  ")
-                                    // la tira de la toma: lo que sirve en oro y un punto por cada cuadro que la IA miró
-                                    Rectangle { y: 15; width: parent.width; height: 4; radius: 2; color: "#1A1E20" }
-                                    Rectangle { y: 14; height: 6; radius: 3; color: raiz.oro; opacity: 0.55
+                                    Rectangle { y: 15; width: parent.width; height: 4; radius: 2; color: "#40FFFFFF" }
+                                    Rectangle { y: 14; height: 6; radius: 3; color: raiz.oro; opacity: 0.7
                                         visible: finV.f.b > finV.f.a && !finV.mala
                                         x: parent.width * Math.min(1, finV.f.a / finV.dur)
                                         width: parent.width * Math.min(1, (finV.f.b - finV.f.a) / finV.dur)
@@ -2089,156 +1894,24 @@ Item {
                                     Rectangle { width: 2; height: 30; y: 2; color: raiz.blanco
                                         opacity: 1 - raiz.seg(micro.lee, 0.55, 0.68)
                                         transform: Translate { x: (finV.width - 2) * finV.lectura } }
-                                    // lo que ve en ese cuadro; al terminar, de dónde a dónde sirve
-                                    Text { y: 38; width: parent.width; elide: Text.ElideRight
-                                        readonly property var c: finV.bajo >= 0 ? finV.f.c[finV.bajo] : null
-                                        readonly property bool leyendo: micro.lee < 0.6
-                                        text: leyendo ? (c ? "cuadro " + (finV.bajo + 1) + " de " + finV.n + "  ·  " + (raiz.estadoCuadro[c.e] || c.e) : "")
-                                              : finV.lento ? (finV.mala ? "muy poco limpio para ir en lento"
-                                                              : "lo más largo limpio: de " + raiz.seg1(finV.f.a) + " a " + raiz.seg1(finV.f.b))
-                                              : finV.mala ? "ningún pedazo sirve"
-                                              : finV.f.b > finV.f.a ? "sirve de " + raiz.seg1(finV.f.a) + " a " + raiz.seg1(finV.f.b) : ""
-                                        color: (leyendo && c && c.e !== "bien") || (!leyendo && finV.mala) ? raiz.rojo : raiz.claro
-                                        font.family: raiz.familia; font.pixelSize: 15 }
-                                    // cómo es la toma
-                                    // (mejora 2343) en la cámara lenta: los segundos limpios cuentan hasta su cifra
-                                    Text { y: 72; width: parent.width; elide: Text.ElideRight
-                                        readonly property real k: raiz.oc(raiz.seg(micro.lee, 0.62, 0.9))
-                                        text: !finV.lento ? finV.como : raiz.seg1((finV.f.l || 0) * k) + " limpios de " + raiz.seg1(finV.dur)
-                                            + ((finV.f.m || 0) > 0 ? "  ·  " + Math.round(finV.f.m * k) + (finV.f.m === 1 ? " cuadro sucio" : " cuadros sucios") : "")
-                                        readonly property real ve: raiz.oc(raiz.seg(micro.lee, 0.62, 0.78))
-                                        opacity: ve; transform: Translate { x: 22 * (1 - raiz.oc(raiz.seg(micro.lee, 0.62, 0.78))) }
-                                        color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.DemiBold }
-                                    // cuánto emociona (1-5)
-                                    Item { y: 106; width: parent.width; height: 20; visible: finV.f.e > 0
-                                        opacity: raiz.oc(raiz.seg(micro.lee, 0.68, 0.8))
-                                        Text { text: "emoción"; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 13
-                                            anchors.verticalCenter: parent.verticalCenter }
-                                        Repeater {
-                                            model: 5
-                                            Rectangle {
-                                                readonly property bool lleno: index < finV.f.e
-                                                x: 70 + index * 18; y: 5; width: 10; height: 10; radius: 5
-                                                color: lleno ? raiz.oro : "#2A3034"
-                                                scale: lleno ? raiz.ob(raiz.seg(micro.lee, 0.7 + 0.035 * index, 0.82 + 0.035 * index)) : 1
-                                            }
-                                        }
-                                        Text { x: 70 + 5 * 18 + 6; text: finV.f.e + " de 5"; color: raiz.claro
-                                            font.family: raiz.familia; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
-                                    }
-                                    // el veredicto de la IA
-                                    Rectangle {
-                                        y: 158; height: 44; radius: 22; width: Math.min(parent.width, finT.implicitWidth + 60)
-                                        visible: finV.f.v !== "" || finV.lento
-                                        color: finV.mala ? "#331A0A08" : "#14FFFFFF"
-                                        border.width: 1.5; border.color: finV.mala ? raiz.rojo : finV.recorta ? raiz.oro : raiz.blanco
-                                        opacity: raiz.seg(micro.lee, 0.82, 0.88)
-                                        scale: raiz.ob(raiz.seg(micro.lee, 0.82, 1)); transformOrigin: Item.Left
-                                        Image { x: 15; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18
-                                            visible: finV.mala; source: "image://icono/x/E0523F/36" }
-                                        Palomita { x: 15; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18
-                                            visible: !finV.mala; t: raiz.seg(micro.lee, 0.86, 0.99) }
-                                        Text { id: finT; x: 43; anchors.verticalCenter: parent.verticalCenter
-                                            width: Math.min(implicitWidth, 346 - 60); elide: Text.ElideRight
-                                            text: finV.lento ? (finV.mala ? "no va en cámara lenta" : "va en cámara lenta  ·  " + raiz.seg1(finV.f.l || 0))
-                                                  : finV.mala ? "mala  ·  no se usa"
-                                                  : finV.recorta ? "se recorta  ·  " + raiz.seg1(finV.f.a).replace(" s", "") + " a " + raiz.seg1(finV.f.b)
-                                                  : "buena  ·  entra entera"
-                                            color: finV.mala ? raiz.rojo : raiz.blanco
-                                            font.family: raiz.familia; font.pixelSize: 17; font.weight: Font.DemiBold }
-                                    }
                                 }
-                                // ---- (5-dic) POR QUÉ: lo que sirve y cada motivo de lo que queda fuera, con sus segundos reales
-                                Column {
-                                    id: porque2
-                                    visible: micro.juicio && (micro.tramos.length > 0 || micro.letra !== "")
-                                    y: micro.nit >= 0 ? 170 : 100; width: parent.width; spacing: 9
-                                    // lo que sirve
-                                    FilaPor {
-                                        visible: micro.tramos.length > 0 && micro.buenos > 0
-                                        nombre: "sirve"; valor: raiz.seg1(micro.buenos); tono: raiz.oro
-                                        parte: raiz.mDur > 0 ? micro.buenos / raiz.mDur : 0
-                                        ve: raiz.oc(raiz.seg(micro.aguja, 0.05, 0.3))
-                                    }
-                                    // cada motivo de lo que queda fuera (hasta 3, de más a menos)
-                                    Repeater {
-                                        model: Math.min(3, micro.motivos.length)
-                                        FilaPor {
-                                            readonly property var m: micro.motivos[index] || ({ "c": "", "s": 0 })
-                                            nombre: raiz.nombreMotivo[m.c] || ""; valor: raiz.seg1(m.s)
-                                            parte: raiz.mDur > 0 ? m.s / raiz.mDur : 0
-                                            ve: raiz.oc(raiz.seg(micro.aguja, 0.3 + 0.2 * index, 0.55 + 0.2 * index))
-                                        }
-                                    }
-                                    // sin mapa (una foto, una toma que el análisis dejó fuera): su motivo y lo medido
-                                    FilaPor {
-                                        visible: micro.tramos.length === 0 && micro.letra !== ""
-                                        nombre: raiz.nombreMotivo[micro.letra] || raiz.mTexto
-                                        valor: raiz.mValor < 0 ? "" : (micro.letra === "E" ? "cierre " : micro.letra === "O" ? "luz "
-                                               : micro.letra === "Q" ? "reventado " : micro.letra === "F" ? "foco " : "nitidez ") + raiz.mValor + " %"
-                                        parte: raiz.mValor >= 0 ? raiz.mValor / 100 : 1
-                                        ve: raiz.oc(raiz.seg(micro.aguja, 0.25, 0.7))
-                                    }
+                                Row {                            // cuánto emociona (1-5)
+                                    x: 54; y: 26; spacing: 5; visible: finV.visible && finV.f.e > 0
+                                    Repeater { model: finV.f.e
+                                        Image { width: 22; height: 22; smooth: true; source: "image://icono/estrella/E2B04F/22"; sourceSize: Qt.size(44, 44)
+                                            scale: raiz.ob(raiz.seg(micro.lee, 0.7 + 0.035 * index, 0.82 + 0.035 * index)) } }
                                 }
-                                // (7-dic) caras: cuántas hay, la festejada en oro, los demás y en cuántas fotos sale
-                                Column {
-                                    visible: micro.caras; y: 74; width: parent.width; spacing: 12
-                                    readonly property string quienM: raiz.mQuien.charAt(0).toUpperCase() + raiz.mQuien.slice(1)
-                                    Text { text: raiz.mCaras.length + (raiz.mCaras.length === 1 ? " cara en esta foto" : " caras en esta foto")
-                                        opacity: raiz.seg(micro.mide, 0.05, 0.4)
-                                        color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 28; font.weight: Font.Bold }
-                                    Row { spacing: 10; visible: raiz.mProta.length > 0; opacity: raiz.seg(micro.mide, 0.3, 0.7)
-                                        Rectangle { width: 16; height: 16; y: 3; radius: 3; color: "transparent"; border.color: raiz.oro; border.width: 2.5 }
-                                        Text { text: parent.parent.quienM + ", en oro"; color: raiz.oro; font.family: raiz.familia; font.pixelSize: 16; font.weight: Font.DemiBold } }
-                                    Row { spacing: 10; visible: raiz.mCaras.length > raiz.mProta.length; opacity: raiz.seg(micro.mide, 0.4, 0.8)
-                                        Rectangle { width: 16; height: 16; y: 3; radius: 3; color: "transparent"; border.color: "#B3FFFFFF"; border.width: 1.2 }
-                                        Text { text: "los demás: " + (raiz.mCaras.length - raiz.mProta.length); color: raiz.claro; font.family: raiz.familia; font.pixelSize: 16 } }
-                                    Text { visible: raiz.mDe > 0; opacity: raiz.seg(micro.mide, 0.5, 0.9)
-                                        text: parent.quienM + (/^los /.test(raiz.mQuien) ? ": salen en " : ": sale en ") + raiz.mEn + " de " + raiz.mDe + " fotos"
-                                        color: raiz.claro; font.family: raiz.familia; font.pixelSize: 15 }
+                                // el veredicto, en el aro de siempre: la palomita o la cruz
+                                Aro {
+                                    x: 504; y: 28; width: 46; height: 46; vivo: capaMuro.vivo
+                                    readonly property bool hay: finV.visible ? finV.f.v !== "" || finV.lento : raiz.mModo === "juicio" || (raiz.mModo === "analiza" && micro.fuera)
+                                    readonly property bool ya: finV.visible ? micro.lee > 0.82 : micro.juicio ? micro.aguja > 0.9 || !micro.cuenta && micro.mide > 0.5 : micro.fx > 0.5
+                                    visible: hay && micro.sello < 0.5
+                                    estado: !ya ? "va" : (finV.visible ? finV.mala : micro.fuera) ? "mal" : "listo"
+                                    f: finV.visible ? micro.lee : micro.juicio ? micro.aguja : micro.fx
                                 }
-                                // el veredicto del armado
-                                Rectangle {
-                                    readonly property bool deAnalisis: raiz.mModo === "analiza" && (micro.fuera || micro.sirveA !== "")
-                                    visible: raiz.mModo === "juicio" || deAnalisis; y: 330
-                                    height: 44; radius: 22; width: Math.min(parent.width, verT.implicitWidth + 60)
-                                    color: micro.fuera ? "#331A0A08" : "#14FFFFFF"
-                                    border.width: 1.5; border.color: micro.fuera ? raiz.rojo : raiz.blanco
-                                    scale: raiz.ob(raiz.seg(micro.mide, 0.3, 0.9)); transformOrigin: Item.Left
-                                    Image { x: 15; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18
-                                        visible: micro.fuera; source: "image://icono/x/E0523F/36" }
-                                    // (9-dic, propuesta 37) «sirve» DIBUJA su check
-                                    Palomita { x: 15; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18
-                                        visible: !micro.fuera; t: raiz.seg(micro.mide, 0.45, 0.97) }
-                                    Text { id: verT; x: 43; anchors.verticalCenter: parent.verticalCenter
-                                        width: Math.min(implicitWidth, 346 - 60); elide: Text.ElideRight
-                                        // con la tira a la vista, el detalle va en sus filas: aquí solo el veredicto
-                                        text: raiz.mModo === "analiza" ? (micro.fuera ? "fuera  ·  " + raiz.mTexto : "sirve  ·  " + micro.sirveA)
-                                              : (micro.fuera ? "fuera  ·  " : "sirve  ·  ") + (micro.tramos.length > 0 ? raiz.mTexto.replace(/\s*\(fuera:.*\)$/, "") : raiz.mTexto)
-                                        color: micro.fuera ? raiz.rojo : raiz.blanco
-                                        font.family: raiz.familia; font.pixelSize: 17; font.weight: Font.DemiBold }
-                                }
-                                // por cuál va, de cuántas (la cuenta real del paso)
-                                Item {
-                                    id: cuentaM
-                                    y: 384; width: parent.width; height: 18
-                                    readonly property var a: raiz.eventos.analiza || null
-                                    readonly property var q: raiz.eventos.ia || null
-                                    readonly property var j: raiz.eventos.juicio || null
-                                    // (9-dic, propuesta 31) «toma n de N»: solo gira la cifra que cambia
-                                    readonly property var c: raiz.mModo === "analiza" && a ? a : raiz.mModo === "ia" && q ? q : null
-                                    Text { id: cuentaPre; visible: cuentaM.c !== null; text: raiz.mModo === "analiza" ? "archivo " : "toma "
-                                        color: raiz.gris; font.family: raiz.familia; font.pixelSize: 13 }
-                                    Odo { id: cuentaN; visible: cuentaM.c !== null; x: cuentaPre.implicitWidth
-                                        texto: cuentaM.c ? String(cuentaM.c.n) : ""; tinta: raiz.claro; tam: 13 }
-                                    Text { visible: cuentaM.c !== null; x: cuentaPre.implicitWidth + cuentaN.width
-                                        text: cuentaM.c ? " de " + cuentaM.c.total : ""
-                                        color: raiz.gris; font.family: raiz.familia; font.pixelSize: 13 }
-                                    Text { visible: cuentaM.c === null; width: parent.width; elide: Text.ElideRight
-                                        text: raiz.mModo === "juicio" && cuentaM.j ? (micro.esFoto && cuentaM.j.fotos ? "fotos:  " + cuentaM.j.fotos.sirven + " sirven  ·  " + cuentaM.j.fotos.fuera + " fuera"
-                                                                              : "tomas:  " + cuentaM.j.sirve + " sirven  ·  " + cuentaM.j.fuera + " fuera") : ""
-                                        color: raiz.gris; font.family: raiz.familia; font.pixelSize: 13 }
-                                }
+                                // (7-dic) caras: cuántas hay en la foto
+                                Dato { x: 22; y: 18; visible: micro.caras; icono: "personas"; valor: micro.caras ? raiz.mCaras.length : 0; tam: 30; letra: raiz.familia; vivo: capaMuro.vivo }
                             }
                         }
                     }
@@ -2292,18 +1965,13 @@ Item {
                                 s += i < raiz.capK ? (Number(raiz.caps[i].n) || 0) : Math.round(raiz.capF * (Number(raiz.caps[i].n) || 0))
                             return s
                         }
-                        // «por qué va aquí»: la toma que acaba de caer y su capítulo
-                        property string pqNombre: ""
-                        property int pqCap: -1
-                        property real pqCambio: 1
-                        NumberAnimation { id: pqA; target: capas; property: "pqCambio"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
-                        function cayo(nombre, k) { pqNombre = nombre; pqCap = k; if (capas.vivo) pqA.restart() }
-                        // (9-dic, propuestas 58 y 63) dónde cayó: sus vecinas se asientan y una línea la une a su tarjeta
+                        property string pqNombre: ""          // la toma que acaba de caer: la enseña la tarjeta de su video
+                        // (9-dic, propuesta 58) dónde cayó: sus vecinas se asientan
                         property int caeFila: -1
                         property int caeJ: -1
                         property int caeId: 0
                         function cae(k, j) { caeFila = k; caeJ = j; caeId++ }
-                        Connections { target: raiz; function onCapIdChanged() { capas.pqNombre = ""; capas.pqCap = -1; capas.filasListas = 0; capas.caeFila = -1; capas.caeJ = -1 } }
+                        Connections { target: raiz; function onCapIdChanged() { capas.pqNombre = ""; capas.filasListas = 0; capas.caeFila = -1; capas.caeJ = -1 } }
                         // (8-dic) las tomas de cada fila se crean de a una fila por cuadro: crear las de TODOS los capítulos en
                         // el mismo cuadro (hasta 54 teselas con su foto) era un tirón de ~160 ms al llegar la historia (MEDIDO
                         // con una plantilla de 6 capítulos); así el mazo «se reparte» en una décima de segundo
@@ -2357,7 +2025,7 @@ Item {
                                     Palomita { x: 8; y: 24; width: 17; height: 17; tinta: fila.tinte
                                         visible: fila.hechoF > 0.01 && fila.visto < 0.01; t: raiz.seg(fila.hechoF, 0.25, 1) }
                                     // (9-dic, propuesta 56) el título pasa de claro a blanco, con fundido, al completarse
-                                    Text { x: 62; y: 6; width: capas.tilesX - 70 - (fila.c.vivo ? 18 : 0); elide: Text.ElideRight
+                                    Text { x: 62; y: 20; width: capas.tilesX - 70 - (fila.c.vivo ? 18 : 0); elide: Text.ElideRight
                                         text: fila.c.t || ""
                                         color: fila.est === "hecho" ? raiz.blanco : raiz.claro
                                         Behavior on color { enabled: capas.vivo; ColorAnimation { duration: 420 } }
@@ -2365,20 +2033,12 @@ Item {
                                         font.letterSpacing: 10 * (1 - fila.nace) }
                                     // (9-dic, propuesta 61) momento en vivo: un micrófono chico que late UNA vez al entrar
                                     Item {
-                                        visible: !!fila.c.vivo; x: capas.tilesX - 22; y: 8; width: 12; height: 16
+                                        visible: !!fila.c.vivo; x: capas.tilesX - 24; y: 23; width: 12; height: 16
                                         scale: 1 + 0.5 * Math.sin(Math.PI * raiz.seg(fila.nace, 0.35, 1))
                                         Rectangle { x: 3; width: 6; height: 10; radius: 3; color: raiz.oro }
                                         Rectangle { x: 5.25; y: 11; width: 1.5; height: 3; color: raiz.oro }
                                         Rectangle { x: 2; y: 14; width: 8; height: 1.5; radius: 0.75; color: raiz.oro }
                                     }
-                                    Text { x: 62; y: 30; width: capas.tilesX - 70; elide: Text.ElideRight
-                                        text: (fila.c.h ? fila.c.h + "  ·  " : "") + (fila.c.a || "")
-                                        color: fila.c.vivo ? raiz.oro : raiz.gris; font.family: raiz.familia; font.pixelSize: 13 }
-                                    // (8-dic) lo que dice la historia de ese capítulo («aquí sube la canción», «3 que emocionan»)
-                                    Text { x: 62; y: 47; width: capas.tilesX - 70; elide: Text.ElideRight
-                                        visible: !!fila.c.ia && !!fila.c.b
-                                        text: fila.c.b || ""
-                                        color: raiz.oro; opacity: 0.85; font.family: raiz.familia; font.pixelSize: 11 }
                                     // «+N»: los planos que no caben en la fila
                                     Rectangle {
                                         visible: fila.resto > 0
@@ -2426,7 +2086,7 @@ Item {
                                             ScriptAction { script: fila.vuelan++ }
                                             PauseAnimation { duration: 110 * tc.j }
                                             NumberAnimation { target: tc; property: "v"; from: 0; to: 1; duration: 720; easing.type: Easing.InOutCubic }
-                                            ScriptAction { script: { fila.vuelan--; capas.chispa(tc.sx + 49, fila.ys + 32); capas.cayo(tc.nombre, fila.i); capas.cae(fila.i, tc.j) } } }
+                                            ScriptAction { script: { fila.vuelan--; capas.chispa(tc.sx + 49, fila.ys + 32); capas.pqNombre = tc.nombre; capas.cae(fila.i, tc.j) } } }
                                         // (9-dic, propuesta 58) la que aterriza al lado la empuja un poco: se asienta en 120 ms
                                         property real emp: 0
                                         NumberAnimation { id: empA; target: tc; property: "emp"; to: 0; duration: 120; easing.type: Easing.OutCubic }
@@ -2461,9 +2121,6 @@ Item {
                                         }
                                         Rectangle { anchors.fill: parent; anchors.margins: -4; radius: 8; color: "#000000"; opacity: 0.4 }
                                         Rectangle { anchors.fill: parent; radius: 5; color: "#121618" }
-                                        Text { anchors.centerIn: parent; width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
-                                            visible: imgC.status !== Image.Ready
-                                            text: tc.nombre; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 10 }
                                         Image { id: imgC; anchors.fill: parent; anchors.margins: 1.5; source: tc.url; fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(196, 130) }
                                         Rectangle { anchors.fill: parent; radius: 5; color: "transparent"; border.width: 2
                                             border.color: tc.v >= 1 ? fila.tinte : "#4A5459" }
@@ -2514,7 +2171,6 @@ Item {
                             }
                             readonly property real total: Math.max(1, inicios[inicios.length - 1] || 0, r ? Number(r.d) || 0 : 0)
                             function xDe(t) { return Math.max(0, Math.min(1, t / total)) * ancho }
-                            function mmss(t) { var s = Math.max(0, Math.round(t)); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + s % 60 }
                             // hasta dónde llenó DaVinci: los capítulos puestos y lo que va del que llena
                             readonly property real lleno: raiz.capPuestos ? inicios[capas.nc] || total
                                 : raiz.capK < 0 ? 0 : (inicios[raiz.capK] || 0) + raiz.capF * (Number((raiz.caps[raiz.capK] || {}).seg) || 0)
@@ -2548,27 +2204,7 @@ Item {
                             NumberAnimation { id: golpeM; target: musica; property: "golpe"; from: 1; to: 0; duration: 460; easing.type: Easing.OutCubic }
                             Connections { target: capas; function onPuestosTodosChanged() { if (musica.hay && capas.vivo && !raiz.quieto_) golpeM.restart() } }
 
-                            // la letra: «LA MÚSICA · canción» y, a la derecha, sus golpes por minuto y compases contando
-                            Text {
-                                id: tituloM
-                                text: "LA MÚSICA"; color: raiz.oro; font.family: raiz.familia; font.pixelSize: 10; font.bold: true
-                                font.letterSpacing: 2.2; opacity: raiz.oc(raiz.seg(musica.e, 0, 0.25))
-                            }
-                            Text {
-                                x: tituloM.implicitWidth + 10; y: -1; width: musica.ancho - x - 190; elide: Text.ElideRight
-                                text: musica.r ? musica.r.n + ((musica.r.k || 1) > 1 ? "  y " + (musica.r.k - 1) + " más" : "") : ""
-                                color: raiz.claro; font.family: raiz.familia; font.pixelSize: 11; font.weight: Font.DemiBold
-                                opacity: raiz.oc(raiz.seg(musica.e, 0.08, 0.35))
-                                transform: Translate { x: -8 * (1 - raiz.oc(raiz.seg(musica.e, 0.08, 0.35))) }
-                            }
-                            Text {
-                                readonly property real k: raiz.oc(raiz.seg(musica.e, 0.15, 0.75))
-                                x: musica.ancho - implicitWidth; y: -1
-                                text: !musica.r ? "" : ((musica.r.bpm || 0) > 0 ? Math.round(musica.r.bpm * k) + " por minuto  ·  " : "")
-                                      + Math.round((musica.r.nc || 0) * k) + " compases"
-                                color: raiz.gris; font.family: raiz.familia; font.pixelSize: 11
-                                opacity: raiz.oc(raiz.seg(musica.e, 0.15, 0.4))
-                            }
+                            Image { x: -26; y: 13; width: 18; height: 18; smooth: true; source: "image://icono/nota/E2B04F/18"; sourceSize: Qt.size(36, 36); opacity: raiz.oc(raiz.seg(musica.e, 0, 0.25)) }
                             // la pista: las partes (su fuerza, muy tenue), los golpes en gris y, encima, lo ya lleno en oro
                             Item {
                                 id: pistaM
@@ -2641,99 +2277,19 @@ Item {
                                     scale: 1 + 0.6 * musica.golpe
                                 }
                             }
-                            Text {
-                                x: musica.ancho + 12; y: 14
-                                text: musica.mmss(musica.lleno) + " de " + musica.mmss(musica.total)
-                                color: raiz.gris; font.family: raiz.familia; font.pixelSize: 11
-                                opacity: raiz.oc(raiz.seg(musica.e, 0.6, 1))
-                            }
                         }
 
-                        // (9-dic, propuesta 55) «x de y planos»: gira solo la cifra que cambia, con su barrita fina
+                        // (9-dic, propuesta 55) los planos puestos: su icono, la cifra que cuenta y su barrita
                         Item {
-                            id: cuentaP
-                            x: 912; y: 14; width: 200; height: 24; z: 40
+                            x: 1000; y: 6; width: 112; height: 34; z: 40
                             opacity: capas.planosTodos > 0 && raiz.fase === "caps" ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 300 } }
                             visible: opacity > 0.01
-                            Text { id: cuentaPT; anchors.right: parent.right; text: " de " + capas.planosTodos + " planos"
-                                color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
-                            Odo { x: parent.width - cuentaPT.implicitWidth - width; texto: String(capas.puestosTodos)
-                                tinta: raiz.blanco; tam: 14; peso: Font.DemiBold }
-                            Rectangle { y: 21; width: parent.width; height: 2; radius: 1; color: "#1A1E20" }
-                            Rectangle { y: 21; height: 2; radius: 1; color: raiz.oro
+                            Dato { anchors.right: parent.right; icono: "pelicula"; valor: capas.puestosTodos; tam: 22; letra: raiz.familia; vivo: capas.vivo }
+                            Rectangle { y: 31; width: parent.width; height: 3; radius: 1.5; color: "#1A1E20" }
+                            Rectangle { y: 31; height: 3; radius: 1.5; color: raiz.oro
                                 width: parent.width * (capas.planosTodos > 0 ? Math.min(1, capas.puestosTodos / capas.planosTodos) : 0)
                                 Behavior on width { enabled: capas.vivo; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } } }
-                        }
-                        // (9-dic, propuesta 63) una línea fina une la tarjeta «por qué va aquí» con SU toma
-                        Rectangle {
-                            id: hiloP
-                            readonly property bool hay: porque.opacity > 0.5 && capas.caeFila === capas.pqCap && capas.caeJ >= 0
-                            readonly property real x1: porque.x + 43
-                            readonly property real y1: porque.y
-                            readonly property real x2: capas.tilesX + capas.caeJ * 104 + 49
-                            readonly property real y2: 46 + capas.caeFila * capas.paso - capas.corre + 67
-                            visible: hay && y2 < y1 - 8 && y2 > 40; z: 39
-                            x: x1; y: y1; height: 1; transformOrigin: Item.Left
-                            width: Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)) * raiz.oc(capas.pqCambio)
-                            rotation: Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI
-                            color: porque.tinte; opacity: 0.55; antialiasing: true
-                        }
-                        // ---- «por qué va aquí»: la toma que acaba de caer, su capítulo y la cuenta real de planos
-                        Item {
-                            id: porque
-                            // (mejora 2342) 10 px más abajo: con el capítulo en la 4.ª fila quedaba pegada a sus tomas
-                            x: 245; y: raiz.p2342 ? 496 : 486; width: 660; height: 58; z: 40
-                            readonly property var c: capas.pqCap >= 0 && capas.pqCap < capas.nc ? raiz.caps[capas.pqCap] : null
-                            readonly property color tinte: raiz.coloresCap[Math.max(0, capas.pqCap) % 4]
-                            opacity: c !== null && capas.pqNombre !== "" && !capas.revisa && raiz.fase === "caps" ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 300 } }
-                            visible: opacity > 0.01 && c !== null     // sin toma no se queda apagándose con el texto vacío
-                            Rectangle { anchors.fill: parent; radius: 14; color: "#E00C0E10"; border.color: "#2A3034" }
-                            Rectangle { y: 10; width: 3; height: 38; radius: 1.5; color: porque.tinte }
-                            Item {
-                                x: 12; y: 8; width: 63; height: 42
-                                scale: 0.8 + 0.2 * capas.pqCambio
-                                Rectangle { anchors.fill: parent; radius: 5; color: "#121618" }
-                                Image { anchors.fill: parent; anchors.margins: 1.5; source: raiz.fotoDe(capas.pqNombre); fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true; sourceSize: Qt.size(126, 84) }
-                                Rectangle { anchors.fill: parent; radius: 5; color: "transparent"; border.width: 2; border.color: porque.tinte }
-                            }
-                            // (8-dic) con la IA grande: lo que vio en ESA toma («qué pasa») y cuánto emociona (1-5); las
-                            // plantillas lo mandan en «ia» y «em» (pulido_ia.capitulos). Todo en su sitio: solo opacidad y escala
-                            readonly property string vio: c && c.ia && c.ia[capas.pqNombre] ? String(c.ia[capas.pqNombre]) : ""
-                            readonly property int emo: c && c.em && c.em[capas.pqNombre] ? Number(c.em[capas.pqNombre]) : 0
-                            Text { x: 88; y: 8 + 6 * (1 - capas.pqCambio); width: porque.emo > 0 ? 452 : 560; elide: Text.ElideRight
-                                opacity: 0.35 + 0.65 * capas.pqCambio
-                                // (8-dic) primero el capítulo (los nombres nuevos de las tomas son largos: se corta el archivo, no la historia)
-                                text: porque.vio !== ""
-                                      ? "Capítulo " + (capas.pqCap + 1) + " · " + (porque.c ? porque.c.t : "")
-                                        + (porque.c && porque.c.h ? "  ·  " + porque.c.h : "") + "   ←   " + capas.pqNombre
-                                      : capas.pqNombre + (porque.c && porque.c.h ? "  ·  " + porque.c.h : "")
-                                        + "  →  Capítulo " + (capas.pqCap + 1) + " · " + (porque.c ? porque.c.t : "")
-                                color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.DemiBold }
-                            Row {
-                                x: 552; y: 13; spacing: 5; visible: porque.emo > 0
-                                Repeater {
-                                    model: 5
-                                    Rectangle {
-                                        width: 9; height: 9; radius: 4.5
-                                        readonly property bool on: index < porque.emo
-                                        color: on ? raiz.oro : "#2A3034"
-                                        scale: on ? raiz.ob(raiz.seg(capas.pqCambio, index * 0.12, index * 0.12 + 0.5)) : 1
-                                    }
-                                }
-                                Text { text: porque.emo + " de 5"; color: raiz.gris; font.family: raiz.familia; font.pixelSize: 11
-                                    anchors.verticalCenter: parent.verticalCenter; leftPadding: 3 }
-                            }
-                            Text { x: 88; y: 31; width: 560; elide: Text.ElideRight
-                                opacity: 0.35 + 0.65 * capas.pqCambio
-                                text: porque.vio !== ""
-                                      ? capas.puestosTodos + " de " + capas.planosTodos + " planos  ·  la IA vio: " + porque.vio
-                                      : "capítulo " + (capas.pqCap + 1) + " de " + capas.nc
-                                        + (porque.c && porque.c.a ? "  ·  " + porque.c.a : "") + (porque.c && porque.c.b ? "  ·  " + porque.c.b : "")
-                                        + "  ·  " + capas.puestosTodos + " de " + capas.planosTodos + " planos"
-                                color: porque.vio !== "" ? raiz.claro : raiz.gris; font.family: raiz.familia; font.pixelSize: 13 }
                         }
                     }
 
@@ -2773,17 +2329,10 @@ Item {
                         onVistoChanged: if (meta >= 0 && tomas.length) idx = Math.max(0, Math.min(tomas.length - 1, Math.floor(visto * tomas.length)))
                         readonly property string urlAhora: tomas.length ? tomas[Math.min(idx, tomas.length - 1)] : ""
                         onUrlAhoraChanged: marco.pasar(urlAhora)
-                        // (9-dic, propuestas 74 y 80) lo que dura el video que se renderiza (por su nombre: «3 min») y si es vertical
                         readonly property string nombreV: raiz.versionRender ? String(raiz.versionRender.nombre || "") + " " + raiz.etqRender : ""
-                        readonly property real durVideo: { var m = /(\d+)\s*min/i.exec(nombreV); return m ? parseInt(m[1]) * 60 : 0 }
                         readonly property bool esVertical: (raiz.versionRender !== null && raiz.versionRender.vertical === true) || /vertical|9:16/i.test(nombreV)
                         property real vertF: esVertical && raiz.final === "" ? 1 : 0
                         Behavior on vertF { enabled: capaCuadro.vivo; NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
-                        property string codigo: "00:00:00"
-                        function ponerCodigo() {
-                            var s = Math.floor(visto * durVideo), d = function (x) { return (x < 10 ? "0" : "") + x }
-                            codigo = d(Math.floor(s / 3600)) + ":" + d(Math.floor(s / 60) % 60) + ":" + d(s % 60)
-                        }
                         // (9-dic, propuesta 76) al quedar listo un video, su cuadro se encoge y vuela hacia su tarjeta
                         property real vuela: 1
                         property string vuelaUrl: ""
@@ -2872,30 +2421,15 @@ Item {
                                 anchors.fill: parent; anchors.margins: -26 * k; radius: 16 + 26 * k
                                 color: "transparent"; border.width: 2.5; border.color: raiz.oro; opacity: 1 - marco.barre
                             }
-                            // «REC · 3 MIN · 62 %» con lo que dice DaVinci del render
-                            Item {
-                                x: 18; y: 16; visible: raiz.versionRender !== null && raiz.final === ""
-                                Rectangle { id: rec; width: 12; height: 12; radius: 6; y: 4; color: raiz.rojo
-                                    property bool encendido: true
-                                    opacity: encendido ? 1 : 0.25
-                                    // (7-dic) a saltos, como el REC de una cámara: 2 cuadros por segundo y no 60
-                                    Timer { interval: 650; repeat: true
-                                        running: capaCuadro.vivo && raiz.versionRender !== null && capaCuadro.activa
-                                        onTriggered: { rec.encendido = !rec.encendido; capaCuadro.ponerCodigo() }
-                                        onRunningChanged: rec.encendido = true } }
-                                Text { id: recT; x: 22; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15; font.letterSpacing: 2
-                                    style: Text.Outline; styleColor: "#60000000"
-                                    text: ((raiz.versionRender && raiz.versionRender.nombre) || raiz.nombreVersion(raiz.etqRender).toUpperCase())
-                                          + "  ·  " }
-                                // (9-dic, propuesta 69) el % del render: gira solo la cifra que cambia
-                                Odo { id: recN; x: 22 + recT.implicitWidth; texto: String(Math.round(100 * capaCuadro.visto)); tam: 15; peso: Font.DemiBold }
-                                Text { x: recN.x + recN.width + 2; text: "%"; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15
-                                    style: Text.Outline; styleColor: "#60000000" }
-                                // (9-dic, propuesta 74) el código de tiempo de lo ya renderizado, a saltos con el REC
-                                Text { x: 22; y: 22; visible: capaCuadro.durVideo > 0; text: capaCuadro.codigo
-                                    color: "#D9FFFFFF"; font.family: "Consolas"; font.pixelSize: 13; font.letterSpacing: 1
-                                    style: Text.Outline; styleColor: "#60000000" }
-                            }
+                            // el punto rojo del que graba, mientras DaVinci renderiza (su nombre y su %, en su tarjeta)
+                            Rectangle { id: rec; x: 20; y: 20; width: 14; height: 14; radius: 7; color: raiz.rojo; visible: raiz.versionRender !== null && raiz.final === ""
+                                property bool encendido: true
+                                opacity: encendido ? 1 : 0.25
+                                // (7-dic) a saltos, como el REC de una cámara: 2 cuadros por segundo y no 60
+                                Timer { interval: 650; repeat: true
+                                    running: capaCuadro.vivo && raiz.versionRender !== null && capaCuadro.activa
+                                    onTriggered: rec.encendido = !rec.encendido
+                                    onRunningChanged: rec.encendido = true } }
                             // (9-dic, propuesta 80) video vertical 9:16: dos guías marcan su cuadro y la toma se ve entera
                             Repeater {
                                 model: 2
@@ -2953,37 +2487,24 @@ Item {
                             x: 575 - capaCuadro.tomas.length * 16 + capaCuadro.visto * (capaCuadro.tomas.length * 32 - 2) - 1; y: 491
                             width: 2; height: 30; radius: 1; color: raiz.blanco
                         }
-                        // (9-dic, propuesta 78) la revisión del video, en pastillas: gris mientras se mira, check al pasar
+                        // (9-dic, propuesta 78) la revisión del video: una palomita por cada cosa que pasa; la que pide mirarse, con palabras
                         Row {
                             id: revisionP
-                            readonly property var lista: (raiz.eventos.revisiones || []).slice(-3)
-                            anchors.horizontalCenter: parent.horizontalCenter; y: 586; spacing: 10
+                            readonly property var lista: raiz.eventos.revisiones || []
+                            anchors.horizontalCenter: parent.horizontalCenter; y: 584; spacing: 9
                             opacity: lista.length > 0 && raiz.final === "" && raiz.fase === "cuadro" ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 300 } }
                             visible: opacity > 0.01
                             Repeater {
                                 model: revisionP.lista
-                                Rectangle {
-                                    id: revP
+                                Item {
                                     readonly property bool ok: modelData.ok === true
-                                    readonly property string e: ok ? "ok" : "aviso"
-                                    property real f: 1
-                                    NumberAnimation { id: revA; target: revP; property: "f"; from: 0; to: 1; duration: 420; easing.type: Easing.OutCubic }
-                                    Component.onCompleted: if (capaCuadro.vivo && index === revisionP.lista.length - 1) revA.start()
-                                    height: 30; radius: 15; width: revT.width + 44
-                                    scale: 0.9 + 0.1 * f
-                                    color: e === "aviso" ? "#331A1408" : "#14FFFFFF"
-                                    border.width: 1; border.color: e === "aviso" ? raiz.oro : ok ? "#80FFFFFF" : "#30FFFFFF"
-                                    Image { visible: parent.e === "aviso"; x: 11; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14
-                                        source: "image://icono/aviso/E2B04F/28" }
-                                    Palomita { visible: parent.ok; x: 11; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; t: parent.f }
-                                    // (mejora 2345) la del mismo video que la de antes no repite «3 min ·»
-                                    Text { id: revT; x: 32; anchors.verticalCenter: parent.verticalCenter
-                                        text: raiz.p2345 && index > 0 && modelData.corto && modelData.v === (revisionP.lista[index - 1] || {}).v
-                                              ? modelData.corto : modelData.texto || ""
-                                        width: Math.min(implicitWidth, 320); elide: Text.ElideRight
-                                        color: parent.ok ? raiz.blanco : parent.e === "aviso" ? raiz.oro : raiz.gris
-                                        font.family: raiz.familia; font.pixelSize: 13; font.weight: Font.DemiBold }
+                                    width: ok ? 30 : avisoRT.width + 38; height: 30
+                                    Aro { width: 30; height: 30; vivo: capaCuadro.vivo; estado: "va"; f: 1
+                                        icono: parent.ok ? "" : "aviso"; Component.onCompleted: if (parent.ok) estado = "listo" }
+                                    Text { id: avisoRT; visible: !parent.ok; x: 38; anchors.verticalCenter: parent.verticalCenter
+                                        text: parent.ok ? "" : modelData.corto || modelData.texto || ""; width: Math.min(implicitWidth, 300); elide: Text.ElideRight
+                                        color: raiz.oro; font.family: raiz.familia; font.pixelSize: 14; font.weight: Font.DemiBold }
                                 }
                             }
                         }
@@ -3012,38 +2533,25 @@ Item {
                                     color: index < led.lit ? (index >= 24 ? raiz.oro : "#D9DEE0") : "#1A1E20" }
                             }
                             Rectangle { x: 26 * 24 - 3; y: -8; width: 2; height: 30; color: raiz.blanco }
-                            Text { x: 26 * 24 - width / 2; y: -28; text: "-14"; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 14 }
-                            Text { x: 34 * 24 + 14; y: -4; visible: led.m !== null; text: led.v.toFixed(1) + " LUFS"
-                                color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 17; font.weight: Font.DemiBold }
+                            Image { x: -34; y: -5; width: 24; height: 24; smooth: true; source: "image://icono/altavoz/F4F5F5/24"; sourceSize: Qt.size(48, 48) }
                         }
                         // (9-dic, propuesta 95) el resumen del final cuenta uno tras otro: videos, minutos y tomas usadas
                         Item {
                             id: resumenF
-                            anchors.horizontalCenter: parent.horizontalCenter; y: 627; width: 800; height: 20
+                            anchors.horizontalCenter: parent.horizontalCenter; y: 530; width: 800; height: 34
                             property real f: 1
                             NumberAnimation { id: resumenA; target: resumenF; property: "f"; from: 0; to: 1; duration: 2100 }
                             readonly property int videos: { var n = 0; for (var i = 0; i < raiz.versiones.length; i++) if (raiz.versiones[i].estado === "listo") n++; return n }
                             readonly property int minutos: raiz.inicio > 0 && raiz.finalDesde > raiz.inicio ? Math.max(1, Math.round((raiz.finalDesde - raiz.inicio) / 60000)) : 0
                             readonly property int tomas: raiz.tomasUsadas
-                            function cuenta(n, a, b) { return Math.round(n * raiz.oc(raiz.seg(f, a, b))) }
                             opacity: capaCuadro.alFinal ? capaCuadro.crece : 0
                             visible: opacity > 0.01
                             Connections { target: capaCuadro; function onAlFinalChanged() { if (capaCuadro.alFinal && capaCuadro.vivo) resumenA.restart() } }
-                            Text { anchors.horizontalCenter: parent.horizontalCenter
-                                text: [resumenF.videos > 0 ? resumenF.cuenta(resumenF.videos, 0, 0.3) + (resumenF.videos === 1 ? " video" : " videos") : "",
-                                       resumenF.minutos > 0 && resumenF.minutos < 1500 ? "en " + resumenF.cuenta(resumenF.minutos, 0.3, 0.65) + " min" : "",
-                                       resumenF.tomas > 0 ? resumenF.cuenta(resumenF.tomas, 0.65, 1) + " tomas usadas" : ""].filter(function (x) { return x !== "" }).join("   ·   ")
-                                color: raiz.gris; font.family: raiz.familia; font.pixelSize: 14 }
-                        }
-                        // (9-dic, propuesta 47) al terminar, de los LED queda una línea: el sonido final con su check
-                        Item {
-                            anchors.horizontalCenter: parent.horizontalCenter; y: 528; width: lufsT.implicitWidth + 26; height: 24
-                            opacity: capaCuadro.alFinal && led.m !== null ? raiz.seg(capaCuadro.crece, 0.5, 1) : 0
-                            visible: opacity > 0.01
-                            Palomita { y: 4; width: 16; height: 16; tinta: raiz.oro; t: raiz.seg(capaCuadro.crece, 0.62, 1) }
-                            Text { id: lufsT; x: 26; anchors.verticalCenter: parent.verticalCenter
-                                text: led.m ? "sonido a " + Number(led.m.ahora).toFixed(1).replace(".", ",") + " LUFS" : ""
-                                color: raiz.claro; font.family: raiz.familia; font.pixelSize: 14; font.weight: Font.DemiBold }
+                            Row { anchors.centerIn: parent; spacing: 44
+                                Dato { icono: "video"; valor: resumenF.f > 0.02 ? resumenF.videos : 0; tam: 26; letra: raiz.familia; vivo: capaCuadro.vivo; visible: resumenF.videos > 0 }
+                                Dato { icono: "reloj"; valor: resumenF.f > 0.32 ? resumenF.minutos : 0; detras: " min"; tam: 26; letra: raiz.familia; vivo: capaCuadro.vivo; visible: resumenF.minutos > 0 && resumenF.minutos < 1500 }
+                                Dato { icono: "pelicula"; valor: resumenF.f > 0.62 ? resumenF.tomas : 0; tam: 26; letra: raiz.familia; vivo: capaCuadro.vivo; visible: resumenF.tomas > 0 }
+                            }
                         }
                         }
                         // (9-dic, propuesta 76) el cuadro del video recién listo, volando hacia su tarjeta de la derecha
@@ -3051,7 +2559,9 @@ Item {
                             visible: capaCuadro.vuela < 1 && capaCuadro.vuelaUrl !== ""
                             readonly property real k: capaCuadro.vuela
                             width: 800; height: 450
-                            x: raiz.mix(175, 1150 - 330, k); y: raiz.mix(30, -150 + 92 * capaCuadro.vuelaFila, k)
+                            // (24-dic: a la altura de su tarjeta de verdad, sea cual sea la ventana)
+                            readonly property real suya: ((Math.floor(capaCuadro.vuelaFila / lado.cols) + 0.5) * (lado.altoT + lado.hueco) - lado.corre - lienzo.y) / lienzo.ke - 225
+                            x: raiz.mix(175, raiz.alta ? 175 : 790, k); y: raiz.mix(30, raiz.alta ? 420 : suya, k)
                             scale: raiz.mix(1, 0.16, raiz.oc(k)); opacity: 1 - raiz.seg(k, 0.75, 1)
                             Image { anchors.fill: parent; source: parent.visible ? capaCuadro.vuelaUrl : ""; fillMode: Image.PreserveAspectCrop
                                 sourceSize: Qt.size(800, 450) }
@@ -3090,57 +2600,62 @@ Item {
                         }
                         SequentialAnimation {
                             id: fiestaFinal
-                            NumberAnimation { target: destelloFinal; property: "opacity"; from: 0.5; to: 0; duration: 620; easing.type: Easing.OutCubic }
+                            NumberAnimation { target: destelloFinal; property: "opacity"; from: 0; to: 0.34; duration: 70; easing.type: Easing.OutQuad }
+                            NumberAnimation { target: destelloFinal; property: "opacity"; to: 0; duration: 480; easing.type: Easing.OutCubic }
                             ScriptAction { script: chFinal.saltar() }
                             NumberAnimation { target: marco; property: "barre"; from: 0; to: 1; duration: 900; easing.type: Easing.InOutCubic }
                         }
                     }
                 }
 
-                // el nombre del paso, en grande, en cada cambio (tipografía que entra desenfocada y se cierra)
+                // el paso, en grande, en cada cambio (24-dic: su icono hace su gesto y su nombre entra desenfocado y se cierra; antes,
+                // «02 / 05», el nombre y lo que logró el de antes, en letras). Un video que ya salió: su palomita y su nombre
                 Item {
                     id: titular
                     anchors.fill: parent
                     property real f: 1
-                    property string arriba: ""
+                    property string paso: ""         // el que hace su gesto; "" = la palomita
                     property string grande: ""
-                    property string logro: ""
-                    readonly property real env: raiz.seg(f, 0, 0.12) * (1 - raiz.seg(f, 0.7, 1))
+                    readonly property real env: raiz.seg(f, 0, 0.1) * (1 - raiz.seg(f, 0.76, 1))
                     visible: f < 1
-                    function decir(a, g, l) {
+                    function decir(p, g) {
                         if (!raiz.vivo || !g) return
-                        arriba = a; grande = g; logro = l || ""
-                        pasaT.restart()
+                        pasaT.stop(); f = 1
+                        paso = p; grande = g; aroG.estado = "va"
+                        f = 0; pasaT.restart()
+                        if (p !== "") iconoG.gesto(); else aroG.estado = "listo"
                     }
-                    NumberAnimation { id: pasaT; target: titular; property: "f"; from: 0; to: 1; duration: 1050 }
-                    RectangularShadow { anchors.centerIn: parent; width: 900; height: 200; radius: 100; blur: 240; spread: 0
-                        color: "#E6000000"; opacity: titular.env }
-                    Rectangle { anchors.centerIn: parent; anchors.verticalCenterOffset: 62
-                        width: parent.width * 0.75 * raiz.oc(raiz.seg(titular.f, 0.05, 0.6)); height: 2; color: raiz.oro; opacity: titular.env }
+                    NumberAnimation { id: pasaT; target: titular; property: "f"; from: 0; to: 1; duration: 1300 }
+                    // (24-dic) las letras se abren solo lo que cabe: «Plantilla DaVinci» entraba con los extremos cortados a regla
+                    readonly property int cuerpo: grande.length > 12 ? 78 : 104
+                    TextMetrics { id: mideT; text: titular.grande; font.family: raiz.familia; font.weight: Font.Black; font.pixelSize: titular.cuerpo }
+                    readonly property real abre: Math.max(0, Math.min(40, (920 - mideT.advanceWidth) / Math.max(1, grande.length)))
+                    RectangularShadow { anchors.centerIn: parent; width: 900; height: 300; radius: 130; blur: 240; spread: 0
+                        color: "#E6000000"; opacity: raiz.tapado ? 0 : titular.env }       // (la escena nueva ya se apaga ella: no hace falta)
+                    PasoVivo { id: iconoG; anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 150; height: 150; visible: titular.paso !== ""
+                        paso: titular.paso; vivo: raiz.vivo; cada: 0; tono: raiz.oro; opacity: titular.env
+                        scale: raiz.mix(0.82, 1, raiz.ob(raiz.seg(titular.f, 0, 0.26))) + 0.06 * raiz.seg(titular.f, 0.76, 1) }
+                    Aro { id: aroG; anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 150; height: 150; visible: titular.paso === ""; vivo: raiz.vivo
+                        f: 0.7; opacity: titular.env }
                     Item {
                         anchors.fill: parent
                         opacity: titular.env
                         layer.enabled: titular.visible
                         layer.effect: MultiEffect { blurEnabled: true; blurMax: 48
-                            blur: (1 - raiz.oc(raiz.seg(titular.f, 0, 0.32))) * 0.9 + raiz.seg(titular.f, 0.72, 1) * 0.9 }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.verticalCenter: parent.verticalCenter
-                            anchors.verticalCenterOffset: -64
-                            text: titular.arriba; color: raiz.oro; font.family: raiz.familia; font.pixelSize: 18; font.weight: Font.DemiBold
-                            font.letterSpacing: raiz.mix(18, 8, raiz.oc(titular.f)) }
-                        Text { anchors.centerIn: parent
+                            blur: (1 - raiz.oc(raiz.seg(titular.f, 0.04, 0.32))) * 0.9 + raiz.seg(titular.f, 0.78, 1) * 0.9 }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 82
                             text: titular.grande; color: raiz.blanco; font.family: raiz.familia; font.weight: Font.Black
-                            font.pixelSize: titular.grande.length > 12 ? 84 : 130
-                            font.letterSpacing: raiz.mix(46, -2, raiz.oc(raiz.seg(titular.f, 0, 0.55))) + 14 * raiz.seg(titular.f, 0.7, 1)
-                            scale: raiz.mix(1.22, 1.0, raiz.oc(titular.f)) }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.verticalCenter: parent.verticalCenter
-                            anchors.verticalCenterOffset: 98; visible: titular.logro !== ""
-                            text: titular.logro; color: raiz.claro; font.family: raiz.familia; font.pixelSize: 21; font.weight: Font.DemiBold
-                            opacity: raiz.seg(titular.f, 0.2, 0.4) }
+                            font.pixelSize: titular.cuerpo
+                            font.letterSpacing: raiz.mix(titular.abre, -2, raiz.oc(raiz.seg(titular.f, 0.04, 0.5))) + Math.min(14, titular.abre) * raiz.seg(titular.f, 0.76, 1)
+                            scale: raiz.mix(1.16, 1.0, raiz.oc(titular.f)) }
                     }
                 }
-                Rectangle { id: destelloFinal; anchors.fill: parent; color: "#FFF6E0"; opacity: 0; visible: opacity > 0.01 }
+                // el destello del final: un resplandor sin bordes (24-dic; era un rectángulo crema de toda la escena, con sus esquinas a
+                // regla, que salía entero en un cuadro)
+                RectangularShadow { id: destelloFinal; anchors.fill: parent; anchors.margins: 130; radius: 130; blur: 130; spread: 0
+                    color: "#FFF6E0"; opacity: 0; visible: opacity > 0.01 }
 
-                // se detuvo: lo que pasó y la salida
+                // se detuvo o se canceló: lo que pasó, en una frase, y la salida (que se canceló o se detuvo ya lo dice la cabecera)
                 Item {
                     anchors.fill: parent
                     id: errorV
@@ -3151,52 +2666,51 @@ Item {
                     property real ef: 1
                     NumberAnimation { id: errorA; target: errorV; property: "ef"; from: 0; to: 1; duration: 760 }
                     Connections { target: raiz; function onFinalChanged() { if (raiz.final === "error" && raiz.vivo) errorA.restart() } }
-                    RectangularShadow { anchors.centerIn: parent; width: 900; height: 430; radius: 60; blur: 220; spread: 0; color: "#F2050607" }
-                    Image { anchors.horizontalCenter: parent.horizontalCenter; y: 190; width: 64; height: 64; source: "image://icono/aviso/E0523F/128"
+                    readonly property bool cancelado: /^Cancelado/.test(raiz.finalTexto)       // lo pidió la persona: no es un fallo
+                    Image { anchors.horizontalCenter: parent.horizontalCenter; y: 176; width: 84; height: 84; smooth: true; sourceSize: Qt.size(168, 168)
+                        source: errorV.cancelado ? "image://icono/claqueta/8E9A9E/84" : "image://icono/aviso/E5534B/84"
                         scale: raiz.ob(raiz.seg(errorV.ef, 0, 0.42)); opacity: Math.min(1, 4 * errorV.ef) }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 274; width: 860; horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap; maximumLineCount: 4; elide: Text.ElideRight
-                        text: raiz.finalTexto || "Se detuvo"
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 288; width: 760; horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
+                        readonly property string dice: raiz.finalTexto.replace(/^(Cancelado|Se detuvo):\s*/, "")
+                        text: dice.charAt(0).toUpperCase() + dice.slice(1)
                         opacity: raiz.seg(errorV.ef, 0.25, 0.62); transform: Translate { y: 14 * (1 - raiz.oc(raiz.seg(errorV.ef, 0.25, 0.72))) }
-                        color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 24; font.weight: Font.DemiBold }
-                    BotonFinal { anchors.horizontalCenter: parent.horizontalCenter; y: 420; texto: "Volver al inicio"; lleno: true; onClic: salida.restart()
+                        color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 26; font.weight: Font.DemiBold }
+                    BotonFinal { anchors.horizontalCenter: parent.horizontalCenter; y: 414; texto: "Volver al inicio"; lleno: true; onClic: salida.restart()
                         opacity: raiz.seg(errorV.ef, 0.55, 0.92) }
                 }
             }
         }
 
-        // ---- a la derecha: los videos y «Lo que hace ahora»
+        // ---- a la derecha: los videos, cada uno en su tarjeta, y debajo lo que va encontrando (24-dic: sin rótulos)
         Item {
             id: lado
-            x: raiz.alta ? 0 : escenario.width + raiz.u(26); y: raiz.alta ? escenario.height : 0
-            width: raiz.alta ? parent.width : raiz.u(308); height: raiz.alta ? altoFila : parent.height
+            x: raiz.alta ? 0 : centro.width - width; y: raiz.alta ? escenario.height : 0
+            width: raiz.alta ? parent.width : raiz.u(raiz.ancha ? 300 : 220); height: raiz.alta ? altoFila : parent.height
             readonly property int n: mVers.count
             readonly property real hueco: raiz.u(12)
-            // (9-dic) en la ventana «alta» las tarjetas van en FILA bajo la escena (hasta 2 filas; más, corre)
-            readonly property int cols: raiz.alta ? Math.max(1, Math.min(Math.max(1, n), Math.floor((width + hueco) / (raiz.u(250) + hueco)))) : 1
+            // (9-dic) en la ventana «alta» las tarjetas van en FILA bajo la escena (hasta 2 filas; más, corre); en las demás, una
+            // debajo de otra (de dos en dos si ni así caben)
+            readonly property int cols: raiz.alta ? Math.max(1, Math.min(Math.max(1, n), Math.floor((width + hueco) / (raiz.u(250) + hueco)))) : libre / Math.max(1, n) - hueco < raiz.u(56) ? 2 : 1
             readonly property int filasV: Math.ceil(n / cols)
-            readonly property real anchoT: raiz.alta ? Math.floor((width - (cols - 1) * hueco) / cols) : width
-            readonly property real altoFila: n === 0 ? 0 : raiz.u(40) + Math.min(2, filasV) * (raiz.u(filasV > 1 ? 80 : 104) + hueco)
-            // cada tarjeta como en el ejemplo (104 de alto); con muchos videos se encogen para que quepan todas
-            readonly property real libre: height - raiz.u(34) - raiz.u(16 + 26) - raiz.u(2 * 52)
-            readonly property real altoT: raiz.alta ? raiz.u(filasV > 1 ? 80 : 104)
-                : n === 0 ? raiz.u(104) : Math.max(raiz.u(54), Math.min(raiz.u(104), Math.floor(libre / n) - hueco))
+            readonly property real anchoT: Math.floor((width - (cols - 1) * hueco) / cols)
+            readonly property real altoFila: n === 0 ? 0 : raiz.u(10) + Math.min(2, filasV) * (raiz.u(filasV > 1 ? 84 : 118) + hueco)
+            readonly property bool conInsignias: !raiz.ancha
+            readonly property real pie: raiz.sigue !== "" && !raiz.alta ? raiz.u(50) : 0
+            // cada tarjeta, a la forma de su video (16:9); con muchos se bajan para que quepan todas y quede sitio a las insignias
+            readonly property real libre: height - pie - (conInsignias && !raiz.alta ? raiz.u(110) : 0)
+            readonly property real altoT: raiz.alta ? raiz.u(filasV > 1 ? 84 : 118)
+                : Math.max(raiz.u(54), Math.min(Math.round(anchoT * 9 / 16), Math.floor(libre / Math.max(1, filasV)) - hueco))
             // (9-dic, propuesta 81) el alto de las tarjetas cambia con animación (antes saltaba al llegar otro video)
             property real altoA: altoT
             Behavior on altoA { enabled: raiz.vivo; NumberAnimation { duration: 320; easing.type: Easing.InOutCubic } }
             readonly property real totalV: filasV * (altoT + hueco)
-            readonly property real altoLista: Math.min(totalV, height - raiz.u(34))
+            readonly property real altoLista: Math.min(totalV, height - pie)
             property int activa: 0                     // la tarjeta que se arma o renderiza (lo dice ella)
             property real corre: Math.max(0, Math.min(totalV - altoLista, Math.floor(activa / cols) * (altoT + hueco) - (altoLista - altoT) / 2))
             Behavior on corre { enabled: raiz.vivo; NumberAnimation { duration: 500; easing.type: Easing.InOutCubic } }
-            readonly property real feedRotulo: raiz.u(34) + n * (altoA + hueco) + raiz.u(n ? 16 : 0)
-            readonly property real feedY: feedRotulo + raiz.u(26)
-            readonly property int filasFeed: raiz.alta ? 0 : Math.max(0, Math.min(6, Math.floor((height - (raiz.sigue !== "" ? raiz.u(52) : 0)
-                                                                              - (raiz.u(34) + n * (altoT + hueco) + raiz.u(n ? 16 : 0) + raiz.u(26))) / raiz.u(52))))
-            Text { y: raiz.u(10); text: qsTr("VIDEOS"); visible: lado.n > 0
-                color: raiz.gris; font.family: raiz.familia; font.pixelSize: raiz.u(12); font.letterSpacing: raiz.u(3) }
             Item {
-                x: -raiz.u(30); y: raiz.u(28); width: lado.width + raiz.u(60); height: lado.altoLista + raiz.u(6)
+                x: -raiz.u(30); y: raiz.u(raiz.alta ? 4 : -6); width: lado.width + raiz.u(60); height: lado.altoLista + raiz.u(6)
                 clip: lado.totalV > lado.altoLista + 1
                 Repeater {
                     model: mVers
@@ -3210,74 +2724,43 @@ Item {
                     }
                 }
             }
-            Text { y: lado.feedRotulo; text: raiz.final === "" ? qsTr("LO QUE HACE AHORA") : qsTr("LO ÚLTIMO QUE HIZO"); visible: mFeed.count > 0 && lado.filasFeed > 0
-                color: raiz.gris; font.family: raiz.familia; font.pixelSize: raiz.u(12); font.letterSpacing: raiz.u(3) }
-            // (9-dic, propuesta 85) la marca de oro viaja del hecho anterior al nuevo
-            Rectangle {
-                id: marcaH
-                visible: mFeed.count > 0 && lado.filasFeed > 0
-                x: -raiz.u(12); y: lado.feedY + raiz.u(3); width: raiz.u(3); height: raiz.u(16); radius: width / 2; color: raiz.oro
-                property real corrida: 0
-                transform: Translate { y: raiz.u(52) * marcaH.corrida }
-                NumberAnimation { id: marcaA; target: marcaH; property: "corrida"; from: 1; to: 0; duration: 380; easing.type: Easing.OutCubic }
-                function viajar() { if (raiz.vivo && mFeed.count > 1) marcaA.restart() }
+            Insignias {                          // bajo los videos; en la «alta», en una fila entre la escena y ellos (si queda sitio)
+                visible: lado.conInsignias; columnas: raiz.alta ? 7 : 2
+                opacity: raiz.yaConCifras ? 0 : 1; Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                y: raiz.alta ? -height - raiz.u(14) : lado.filasV * (lado.altoA + lado.hueco) + raiz.u(12); width: parent.width
+                lista: lado.conInsignias ? raiz.insignias : []
+                filas: raiz.alta ? Math.min(1, Math.floor((escenario.height - lienzo.y - 650 * lienzo.ke - raiz.u(28)) / paso))
+                                 : Math.max(0, Math.min(3, Math.floor((lado.height - lado.totalV - lado.pie - raiz.u(12)) / paso)))
+                tam: raiz.u(23); letra: raiz.familia; vivo: raiz.vivo && !raiz.rindiendo
+                viene: Qt.point(raiz.alta ? 0 : -raiz.u(260), -raiz.u(60))
             }
-            Repeater {
-                model: mFeed
-                Item {
-                    id: hecho
-                    // (9-dic, propuesta 84) el que ya no cabe se apaga mientras baja (antes desaparecía de golpe)
-                    property real dentro: index < lado.filasFeed ? 1 : 0
-                    Behavior on dentro { enabled: raiz.vivo; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                    visible: dentro > 0.01
-                    y: lado.feedY + index * raiz.u(52)
-                    Behavior on y { enabled: raiz.vivo; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                    width: lado.width
-                    property real llega: 1
-                    Component.onCompleted: if (index < 2 && raiz.vivo) { entraH.start(); if (index === 0) marcaH.viajar() }
-                    NumberAnimation { id: entraH; target: hecho; property: "llega"; from: 0; to: 1; duration: 450; easing.type: Easing.OutCubic }
-                    opacity: llega * dentro * Math.max(0.25, 1 - index * 0.14)
-                    transform: Translate { x: raiz.u(40) * (1 - hecho.llega) }
-                    // (9-dic, propuesta 86) cada hecho con SU icono, que hace un gesto al entrar; sin icono, el punto de siempre
-                    Rectangle { visible: !model.icono; y: raiz.u(7); width: raiz.u(8); height: width; radius: width / 2; color: index === 0 ? raiz.oro : "#3A4246" }
-                    Image { visible: !!model.icono; y: raiz.u(3); width: raiz.u(15); height: width
-                        source: model.icono ? "image://icono/" + model.icono + "/" + (index === 0 ? "E2B04F" : "5C676B") + "/" + Math.max(8, width) : ""
-                        sourceSize: Qt.size(width * 4, height * 4)
-                        scale: 1 + 0.45 * Math.sin(Math.PI * raiz.seg(hecho.llega, 0.2, 1))
-                        rotation: -14 * Math.sin(Math.PI * raiz.seg(hecho.llega, 0.2, 1)) }
-                    // (9-dic, propuesta 87) el número del hecho («Reconocí 158 caras») cuenta hasta él mientras entra
-                    Text { x: raiz.u(24); width: parent.width - raiz.u(24)
-                        text: hecho.llega < 1 ? raiz.contarHasta(model.texto, raiz.oc(hecho.llega)) : model.texto
-                        wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                        color: index === 0 ? raiz.blanco : raiz.gris; font.family: raiz.familia; font.pixelSize: raiz.u(14) }
-                }
-            }
-            // (9-dic, propuesta 90) con otro evento en la cola: una tarjeta tenue dice cuál sigue
-            Rectangle {
-                x: raiz.alta ? lado.width - width : 0; y: raiz.alta ? 0 : lado.height - raiz.u(44)
-                width: raiz.alta ? Math.min(lado.width * 0.55, raiz.u(380)) : lado.width; height: raiz.u(raiz.alta ? 26 : 40); radius: raiz.u(12)
-                color: "#0E1113"; border.width: 1; border.color: "#252A2D"
-                opacity: raiz.sigue !== "" ? 0.8 : 0
+            // (9-dic, propuesta 90) con otro evento en la cola: una flecha y cuál sigue
+            Item {
+                x: raiz.alta ? lado.width - width : 0; y: raiz.alta ? -raiz.u(26) : lado.height - raiz.u(38)
+                width: raiz.alta ? Math.min(lado.width * 0.55, raiz.u(380)) : lado.width; height: raiz.u(raiz.alta ? 26 : 38)
+                opacity: raiz.sigue !== "" ? 0.85 : 0
                 Behavior on opacity { NumberAnimation { duration: 320 } }
                 visible: opacity > 0.01
-                Text { x: raiz.u(14); width: parent.width - raiz.u(28); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
-                    text: "Sigue:  " + raiz.sigue; color: raiz.claro; font.family: raiz.familia; font.pixelSize: raiz.u(13) }
+                Image { id: flechaS; anchors.verticalCenter: parent.verticalCenter; width: raiz.u(18); height: width
+                    source: "image://icono/flecha/E2B04F/" + Math.max(8, width); sourceSize: Qt.size(width * 2, height * 2); smooth: true }
+                Text { x: raiz.u(28); width: parent.width - x; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
+                    text: raiz.sigue; color: raiz.claro; font.family: raiz.familia; font.pixelSize: raiz.u(15); font.weight: Font.DemiBold }
+                Pista { texto: raiz.sigue !== "" ? qsTr("Después sigue") + " " + raiz.sigue : "" }
             }
         }
     }
 
-    // ================================================================== ABAJO: los pasos con su tiempo
+    // ================================================================== ABAJO: los pasos, sin letras (BarraTrabajo.qml)
     Item {
         id: abajo
-        x: raiz.u(40); width: parent.width - raiz.u(80); height: raiz.u(76)
+        x: raiz.u(40); width: parent.width - raiz.u(80); height: raiz.u(46)
         y: parent.height - height - raiz.u(16)
-        Rectangle { anchors.fill: parent; radius: raiz.u(20); color: "#D90B0D0E"; border.color: "#1E2326" }
+        Rectangle { anchors.fill: parent; radius: height / 2; color: "#B80B0D0E"; border.color: "#1E2326" }
         // (9-dic, propuesta 98) un aviso que no es error: una pastilla ámbar nace del paso que corre y se va sola
         Rectangle {
             id: avisoP
             readonly property var av: raiz.eventos.aviso || null
             readonly property string clave: av ? String(av.n || 0) + "|" + String(av.t || "") : ""
-            readonly property int cual: { for (var i = 0; i < mPasos.count; i++) if (mPasos.get(i).estado === "activo") return i; return 0 }
             property real p1: 0
             property real p2: 0
             property bool puesto: false
@@ -3294,8 +2777,7 @@ Item {
                 if (raiz.vivo) avisoA.restart(); else { avisoA.stop(); p1 = 1; p2 = 0; puesto = true; avisoQ.restart() } }
             Timer { id: avisoQ; interval: 8000; onTriggered: if (!avisoA.running) avisoP.puesto = false }
             visible: puesto && av !== null
-            x: raiz.p2821 ? Math.max(0, Math.min(abajo.width - width, barraT.xActiva))
-               : Math.max(0, Math.min(abajo.width - width, raiz.u(30) + cual * ((abajo.width - raiz.u(60)) / Math.max(1, mPasos.count))))
+            x: Math.max(raiz.ancha ? cabeza.width - abajo.x : 0, Math.min(abajo.width - width, barraT.xActiva))
             y: -height - raiz.u(8) - (raiz.alta ? lado.altoFila : 0)      // en la ventana «alta», sobre la fila de videos
             height: raiz.u(34); radius: height / 2; width: Math.min(raiz.u(680), avisoPT.implicitWidth + raiz.u(52))
             color: "#F01A1408"; border.width: 1; border.color: raiz.oro
@@ -3305,64 +2787,12 @@ Item {
             Text { id: avisoPT; x: raiz.u(36); width: parent.width - raiz.u(48); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
                 text: avisoP.av ? String(avisoP.av.t || "") : ""; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: raiz.u(13) }
         }
-        BarraTrabajo { id: barraT; anchors.fill: parent; pagina: raiz; filas: mPasos; visible: raiz.p2821 }
-        Repeater {
-            model: raiz.p2821 ? 0 : mPasos
-            Item {
-                id: paso
-                readonly property string e: model.estado
-                readonly property real ancho: (abajo.width - raiz.u(60)) / Math.max(1, mPasos.count)
-                x: raiz.u(30) + index * ancho; y: raiz.u(12); width: ancho - raiz.u(10); height: raiz.u(58)
-                opacity: e === "saltado" ? 0.35 : 1
-                property real lleno: e === "hecho" ? 1 : e === "activo" ? (model.pct >= 0 ? model.pct : 0.05) : 0
-                Behavior on lleno { enabled: !raiz.rindiendo; NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
-                // (9-dic, propuestas 91, 94 y 99) el círculo se vuelve un check DIBUJADO, el tiempo hace «clic» al quedar
-                // fijo y, al continuar un armado cortado, los pasos ya hechos se marcan en cascada (se ve que no se rehacen)
-                property real hechoP: e === "hecho" && raiz.pasosVistos ? 1 : 0
-                Behavior on hechoP { enabled: raiz.vivo; SequentialAnimation {
-                    PauseAnimation { duration: raiz.recienEntra ? 90 * Math.max(0, index) : 0 }
-                    NumberAnimation { duration: 250; easing.type: Easing.OutCubic } } }
-                property real toque: 0
-                NumberAnimation { id: toqueA; target: paso; property: "toque"; from: 1; to: 0; duration: 240; easing.type: Easing.OutCubic }
-                onEChanged: if (e === "hecho" && raiz.vivo && !raiz.recienEntra) toqueA.restart()
-                Rectangle { width: parent.width; height: raiz.u(4); radius: height / 2; color: "#1FFFFFFF" }
-                Rectangle { width: parent.width * paso.lleno; height: raiz.u(4); radius: height / 2
-                    color: paso.e === "hecho" ? raiz.blanco : paso.e === "error" ? raiz.rojo : raiz.oro }
-                Item {
-                    y: raiz.u(18); width: raiz.u(22); height: width
-                    Rectangle { anchors.fill: parent; radius: width / 2; color: Qt.rgba(244 / 255, 245 / 255, 245 / 255, paso.hechoP)
-                        border.width: paso.hechoP > 0.5 ? 0 : raiz.u(2)
-                        border.color: paso.e === "activo" ? raiz.oro : paso.e === "error" ? raiz.rojo : "#363E42" }
-                    Palomita { anchors.centerIn: parent; width: raiz.u(12); height: width; visible: paso.hechoP > 0.01
-                        tinta: "#101214"; t: raiz.seg(paso.hechoP, 0.15, 1) }
-                    Rectangle { anchors.centerIn: parent; width: raiz.u(8); height: width; radius: width / 2; color: raiz.oro; visible: paso.e === "activo" }
-                    Arco {
-                        anchors.fill: parent; visible: paso.e === "activo"
-                        grosor: raiz.u(2); color: "#FFF1CF"; barrido: 70
-                        NumberAnimation on inicio { running: paso.e === "activo" && raiz.vivo && raiz.final === "" && !raiz.rindiendo; from: 0; to: 360; duration: 1200; loops: Animation.Infinite }
-                    }
-                }
-                Text { x: raiz.u(32); y: raiz.u(11); width: parent.width - raiz.u(34); elide: Text.ElideRight
-                    text: model.nombre
-                    color: paso.e === "hecho" ? raiz.blanco : paso.e === "activo" ? raiz.oro : paso.e === "error" ? "#FF8A80" : "#6C767A"
-                    Behavior on color { enabled: raiz.vivo; ColorAnimation { duration: 260 } }       // (propuesta 92)
-                    font.family: raiz.familia; font.pixelSize: raiz.u(16); font.weight: paso.e === "activo" ? Font.DemiBold : Font.Normal }
-                Text { x: raiz.u(32); y: raiz.u(34); width: parent.width - raiz.u(34); elide: Text.ElideRight
-                    text: (paso.e !== "activo" ? model.tiempo
-                           : model.resta >= 0 ? (model.resta < 60 ? "menos de 1 min" : "~" + Math.round(model.resta / 60) + " min")
-                           : model.desde > 0 ? raiz.reloj(raiz.ahoraMs - model.desde) : model.tiempo)
-                          + (paso.e === "activo" && model.detalle ? "  ·  " + model.detalle : "")
-                    color: paso.e === "activo" ? "#E9D3A2" : paso.e === "hecho" ? raiz.gris : "#4E575B"
-                    Behavior on color { enabled: raiz.vivo; ColorAnimation { duration: 260 } }
-                    scale: 1 + 0.08 * paso.toque; transformOrigin: Item.Left
-                    font.family: raiz.familia; font.pixelSize: raiz.u(14) }
-            }
-        }
+        BarraTrabajo { id: barraT; anchors.fill: parent; pagina: raiz; filas: mPasos; aEscala: raiz.p2821 }
     }
 
     // (23-dic, mejora 2885; VISTO en la boda 62: cortado con «…», encima de la línea del día y de la lista) un aviso que no es
-    // error: entero, en hasta tres renglones, en el hueco que hay entre el % y «Cancelar» (en la ventana «ancha», bajo
-    // «Cancelar»; en la «alta», sobre las tarjetas). Si llegan varios, uno tras otro
+    // error: en una frase corta (trailer_xv.AVISOS), en el hueco que hay entre la hora y «Cancelar» (en la ventana «ancha»,
+    // bajo «Cancelar»; en la «alta», sobre las tarjetas). Si llegan varios, uno tras otro
     Rectangle {
         id: avisoN
         readonly property var todos: raiz.p2885 && raiz.eventos.avisos ? raiz.eventos.avisos : []
@@ -3388,12 +2818,11 @@ Item {
         SequentialAnimation { id: pasaN
             NumberAnimation { target: avisoN; property: "f"; to: 0; duration: 200; easing.type: Easing.InCubic }
             ScriptAction { script: if (avisoN.cola.length) avisoN.pone() } }
-        readonly property real izq: raiz.width / 2 + raiz.u(178)
-        readonly property real tope: raiz.alta ? raiz.u(680) : raiz.ancha ? raiz.u(372) : Math.min(raiz.u(470), botonCancelar.x - izq - raiz.u(22))
+        readonly property real izq: tiempoD.x + tiempoD.width + raiz.u(36)
+        readonly property real tope: raiz.alta ? raiz.u(560) : raiz.ancha ? raiz.u(244) : Math.min(raiz.u(430), raiz.width - raiz.u(212) - izq)
         width: Math.min(tope, avisoNT.implicitWidth + raiz.u(56)); height: Math.max(raiz.u(38), avisoNT.height + raiz.u(20))
-        // («alta»: en el renglón de «VIDEOS», a la derecha: es lo único que queda libre)
-        x: raiz.alta ? centro.x + centro.width - width : raiz.ancha ? raiz.u(58) : izq + (tope - width) / 2
-        y: raiz.alta ? centro.y + centro.height - lado.altoFila + raiz.u(8) - height / 2 : raiz.ancha ? raiz.u(394) : raiz.u(62) - height / 2
+        x: raiz.alta ? centro.x + (centro.width - width) / 2 : raiz.ancha ? raiz.u(56) : izq
+        y: raiz.alta ? centro.y + centro.height - lado.altoFila - height - raiz.u(8) : raiz.ancha ? raiz.u(478) : raiz.u(73) - height / 2
         z: 5; radius: raiz.u(17); color: "#F01A1408"; border.width: 1; border.color: raiz.oro
         visible: f > 0.01 && raiz.final === ""; opacity: Math.min(1, 1.5 * f)
         transform: Translate { y: -raiz.u(14) * (1 - avisoN.f) }
@@ -3401,7 +2830,7 @@ Item {
             source: "image://icono/aviso/E2B04F/" + Math.max(8, width); sourceSize: Qt.size(width * 4, height * 4) }
         Text { id: avisoNT; x: raiz.u(41); width: Math.min(implicitWidth, avisoN.tope - raiz.u(56)); anchors.verticalCenter: parent.verticalCenter
             wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; lineHeight: 1.04
-            text: avisoN.texto; color: raiz.blanco; font.family: raiz.familia; font.pixelSize: raiz.u(14) }
+            text: qsTr(avisoN.texto); color: raiz.blanco; font.family: raiz.familia; font.pixelSize: raiz.u(15); font.weight: Font.DemiBold }
     }
 
     // ================================================================== PIEZAS
@@ -3419,7 +2848,8 @@ Item {
         asynchronous: true
         active: puesta && puede
         // (23-dic; VISTO: «Armar · 138 archivos vistos» encima de las cifras de la escena) mientras pasa el nombre del paso, solo él
-        opacity: 1 - 0.9 * titular.env
+        // (24-dic; VISTO: «Renderizar», ya borroso, encima de los videos que asomaban) la escena entra cuando el nombre ya casi no está
+        opacity: raiz.seg(1 - titular.env, 0.55, 1)
         onTocaChanged: if (toca) { suelta.stop(); puesta = true } else suelta.restart()
         onProntoChanged: if (pronto) prepara.restart(); else { prepara.stop(); if (!toca) suelta.restart() }
         Timer { id: prepara; interval: 2500; onTriggered: { suelta.stop(); esc.puesta = true } }
@@ -3553,34 +2983,22 @@ Item {
         }
     }
 
-    // un dato medido, en su pastilla
-    component Chip: Rectangle {
-        property string texto: ""
-        property color tono: "#F4F5F5"
-        visible: texto !== ""
-        height: 30; width: chipT.implicitWidth + 24; radius: 15
-        color: "#14FFFFFF"; border.width: 1; border.color: Qt.rgba(tono.r, tono.g, tono.b, 0.6)
-        Text { id: chipT; anchors.centerIn: parent; text: parent.texto; color: parent.tono
-            font.family: raiz.familia; font.pixelSize: 14 }
-    }
-
-    // (5-dic) una fila del «por qué» del veredicto: el motivo, lo medido y su barra a escala
-    component FilaPor: Item {
-        id: fp
-        property string nombre: ""
-        property string valor: ""
-        property real parte: 0          // 0-1 de la barra
-        property color tono: raiz.rojo
-        property real ve: 1
-        width: parent ? parent.width : 0; height: 30; opacity: ve
-        transform: Translate { x: 26 * (1 - fp.ve) }
-        Rectangle { y: 5; width: 9; height: 9; radius: 4.5; color: fp.tono }
-        Text { x: 19; width: parent.width - 19 - valT.implicitWidth - 8; elide: Text.ElideRight; text: fp.nombre
-            color: raiz.claro; font.family: raiz.familia; font.pixelSize: 15 }
-        Text { id: valT; anchors.right: parent.right; text: fp.valor
-            color: raiz.blanco; font.family: raiz.familia; font.pixelSize: 15; font.weight: Font.Bold }
-        Rectangle { y: 24; width: parent.width; height: 3; radius: 1.5; color: "#1A1E20" }
-        Rectangle { y: 24; width: parent.width * Math.max(0.015, Math.min(1, fp.parte)) * fp.ve; height: 3; radius: 1.5; color: fp.tono }
+    // un nivel medido (0-100): su icono y la barra que sube con un rebote corto; la raya, el mínimo que pide el armado
+    component Nivel: Item {
+        id: nv
+        property string icono: ""
+        property real valor: 0
+        property real minimo: -1
+        property bool malo: false
+        property bool oro: true
+        property real entra: 1
+        width: 230; height: 20
+        Image { width: 20; height: 20; smooth: true; source: "image://icono/" + nv.icono + "/" + (nv.malo ? "E5534B" : "F4F5F5") + "/20"; sourceSize: Qt.size(40, 40) }
+        Rectangle { x: 34; y: 7; width: 196; height: 7; radius: 3.5; color: "#40FFFFFF"
+            Rectangle { height: parent.height; radius: 3.5; color: nv.malo ? raiz.rojo : nv.oro ? raiz.oro : "#E9EEEF"
+                width: parent.width * Math.min(100, Math.max(0, nv.valor) * raiz.ob(raiz.seg(nv.entra, 0.2, 1))) / 100 }
+            Rectangle { visible: nv.minimo >= 0; x: parent.width * nv.minimo / 100 - 1; y: -5; width: 2; height: 17; radius: 1; color: raiz.blanco; opacity: raiz.oc(raiz.seg(nv.entra, 0.35, 0.7)) }
+        }
     }
 
     // los botones del final (en el lienzo de la escena): blanco el principal, de vidrio el otro
@@ -3600,35 +3018,38 @@ Item {
         MouseArea { id: bfZ; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bf.clic() }
     }
 
-    // un video en su tarjeta, como en el ejemplo: su miniatura, el nombre con que sale, el estado, la barra y cuándo
-    // sale. Al quedar LISTO lo celebra una vez (borde de oro, onda y chispas) y desde ahí se abre con doble clic;
-    // también el ya armado («armada»)
+    // un video en su tarjeta (24-dic, la persona: «menos texto es mejor»): su imagen la llena, y encima solo su nombre y el aro que
+    // dice cómo va —apagado el que espera, el arco de oro el que se arma, la claqueta que se cierra el ya armado, su % el que sale de
+    // DaVinci, la palomita el que salió—. Al quedar LISTO lo celebra una vez (borde de oro, onda y chispas) y se queda con su ▶: se
+    // abre con un clic en él o doble clic en la tarjeta. También el armado («armada»): el ▶ le sale al acercarse
     component TarjetaVersion: Item {
         id: tv
         property var dato: ({})
         property int orden: 0
-        property real alto: raiz.u(104)
+        property real alto: raiz.u(124)
         property bool abriendo: false
         readonly property string e: dato.estado || "cola"
         readonly property bool listo: e === "listo"
         readonly property bool corriendo: e === "render" || e === "armando"
         readonly property bool seAbre: listo || e === "armada"
-        readonly property bool amplia: alto >= raiz.u(96)
-        readonly property real meta: seAbre ? 1.0 : corriendo ? (dato.pct || 0) : 0
-        property real visto: meta
-        Behavior on visto { enabled: !raiz.rindiendo; NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
+        readonly property bool mal: e === "error"
+        // ya armado: con su claqueta de oro hasta que le toca salir de DaVinci (en la fila del render volvía a verse apagado, como si
+        // aún no estuviera hecho)
+        readonly property bool enFila: e === "cola" && (raiz.escena === "revisar" || raiz.escena === "render" || raiz.escena === "master")
+        readonly property bool armado: e === "armada" || enFila
+        readonly property bool chica: alto < raiz.u(100)
+        readonly property string nombre: dato.corto || raiz.nombreVersion(dato.etq)
+        // lo que lleva: al salir de DaVinci, su %; al armarse, lo mismo que su tramo en la barra (-1: aún no se sabe)
+        readonly property real lleva: e === "render" ? (dato.pct || 0) : e === "armando" ? raiz.armando(nombre) : 0
         property string _antes: ""
-        property string salio: ""               // la hora a la que quedó listo (la de verdad)
         property real cel: 1                    // 0-1: la celebración
         readonly property bool encima: zonaT.containsMouse && seAbre
         onEChanged: {
             if (e === "listo" && _antes !== "" && _antes !== "listo" && Date.now() - raiz.entradaMs > 1200) {
-                salio = Qt.formatTime(new Date(), "HH:mm")
                 celebrar(0)
                 raiz.anunciarListo(dato.etq || "")
             }
-            if (e !== "listo") salio = ""
-            if (_antes !== "" && _antes !== e && raiz.vivo) { cambioA.restart(); if (e === "listo") salioA.restart() }
+            if (e === "armada" && _antes === "armando") claquetaT.gesto()
             _antes = e
         }
         function celebrar(espera) {
@@ -3645,62 +3066,53 @@ Item {
             }
             function onRepetirFinal() { if (tv.listo) tv.celebrar(450 + 150 * tv.orden) }      // (mejora 1139)
         }
-        // (9-dic, propuestas 82 y 83) el estado cruza al cambiar y «salió HH:MM» entra deslizando
-        property real cambioE: 1
-        property real salioF: 1
-        NumberAnimation { id: cambioA; target: tv; property: "cambioE"; from: 0; to: 1; duration: 300; easing.type: Easing.OutCubic }
-        NumberAnimation { id: salioA; target: tv; property: "salioF"; from: 0; to: 1; duration: 420; easing.type: Easing.OutCubic }
         SequentialAnimation {
             id: fiesta
             PauseAnimation { id: esperaF; duration: 0 }
             NumberAnimation { target: tv; property: "cel"; from: 0; to: 1; duration: 1300 }
         }
-        height: alto
+        height: alto; z: zonaT.containsMouse ? 5 : cel < 1 ? 3 : 1
         scale: (1 + 0.05 * Math.sin(Math.PI * Math.min(1, cel * 2.5))) * (zonaT.pressed && seAbre ? 0.985 : 1)
         opacity: 0
         Component.onCompleted: { _antes = e; entraT.start() }
         SequentialAnimation { id: entraT
             PauseAnimation { duration: raiz.quieto_ ? 0 : 60 * Math.max(0, tv.orden) }   // (21-dic) index -1 al irse
             NumberAnimation { target: tv; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic } }
+        activeFocusOnTab: seAbre
+        Accessible.role: seAbre ? Accessible.Button : Accessible.StaticText; Accessible.name: [nombre, dato.texto || "", dato.detalle || "", dato.hora || ""].filter(function (x) { return x !== "" }).join(", ")
+        Keys.onReturnPressed: if (seAbre && !abriendo) abrir()
+        Keys.onSpacePressed: if (seAbre && !abriendo) abrir()
 
-        Rectangle {
-            anchors.fill: parent; radius: raiz.u(14)
-            color: tv.encima ? "#1B2023" : tv.e === "render" ? "#15130D" : "#101315"
-            border.width: 1
-            border.color: tv.encima ? "#FFFFFF" : tv.listo ? "#5C4C26" : tv.corriendo ? "#4A3D1E" : tv.e === "error" ? "#7A2E28" : "#252A2D"
-            Behavior on border.color { ColorAnimation { duration: 220 } }
+        ArmadoCuadro {
+            id: cuadroT
+            anchors.fill: parent; radio: raiz.u(tv.chica ? 12 : 16)
+            // (9-dic, propuesta 89) mientras se arma, la imagen cruza a la toma de AHORA (al renderizar cambia cada segundo: se
+            // queda con la portada de su video, sin cruces)
+            url: tv.corriendo && !raiz.rindiendo && raiz.tomaAhora !== "" && raiz.esDe(tv.dato.etq) ? raiz.tomaAhora : raiz.portadaDe(tv.dato.etq, tv.orden * 5)
+            pide: Qt.size(Math.round(tv.width * 1.6), 0); vivo: raiz.vivo && !raiz.rindiendo
+            entera: Math.min(razonA || 2, razonB || 2) < 1 ? 1 : 0       // una toma de pie, entera, con ella misma oscura detrás
+            gris: tv.enFila ? 0.35 : tv.e === "cola" ? 0.85 : tv.mal ? 0.7 : 0
+            luz: tv.enFila ? 0.62 : tv.e === "cola" ? 0.36 : tv.mal ? 0.5 : tv.encima ? 1.08 : 0.94
+            Behavior on gris { enabled: raiz.vivo; NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+            Behavior on luz { enabled: raiz.vivo; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+            borde: tv.encima || tv.corriendo || tv.mal ? 1.5 : 1
+            colorBorde: tv.encima ? "#D9FFFFFF" : tv.mal ? "#99E5534B" : tv.corriendo ? "#B3E2B04F" : "#24FFFFFF"
         }
-        Rectangle { anchors.fill: parent; anchors.margins: -raiz.u(3); radius: raiz.u(17); color: "transparent"
+        Image {                                  // aún sin imagen: qué clase de video es
+            anchors.centerIn: parent; anchors.verticalCenterOffset: -raiz.u(6); width: Math.round(tv.height * 0.3); height: width; visible: !cuadroT.hay; opacity: 0.16
+            source: "image://icono/" + (/dron/i.test(tv.nombre) ? "dron" : /vertical/i.test(tv.nombre) ? "celular" : "pelicula") + "/FFFFFF/" + Math.max(8, width); sourceSize: Qt.size(width * 2, height * 2); smooth: true
+        }
+        Rectangle {                              // la sombra de abajo, para que el nombre se lea sobre cualquier foto
+            anchors.fill: parent; radius: cuadroT.radio
+            gradient: Gradient { GradientStop { position: 0.36; color: "#00060A0B" } GradientStop { position: 1; color: "#D9060A0B" } }
+        }
+        Rectangle { anchors.fill: parent; anchors.margins: -raiz.u(3); radius: cuadroT.radio + raiz.u(3); color: "transparent"
             border.width: raiz.u(2); border.color: raiz.oro; opacity: (1 - tv.cel) * 0.9; visible: tv.cel < 1 }
         Rectangle {                              // la onda al quedar listo
             anchors.centerIn: parent
-            width: tv.width * (1 + 0.22 * raiz.oc(tv.cel)); height: tv.height * (1 + 0.5 * raiz.oc(tv.cel)); radius: raiz.u(18)
+            width: tv.width * (1 + 0.16 * raiz.oc(tv.cel)); height: tv.height * (1 + 0.3 * raiz.oc(tv.cel)); radius: raiz.u(20)
             color: "transparent"; border.width: raiz.u(2); border.color: raiz.oro
             opacity: (1 - tv.cel) * 0.8; visible: tv.cel > 0 && tv.cel < 1
-        }
-        Item {
-            id: mini
-            x: tv.amplia ? raiz.u(12) : raiz.u(8); y: x
-            height: tv.amplia ? raiz.u(68) : tv.alto - 2 * y; width: Math.round(height * 120 / 68)
-            clip: true
-            Rectangle { anchors.fill: parent; color: "#0B0D0E" }
-            Image { anchors.fill: parent; source: raiz.portadaDe(tv.dato.etq, tv.orden * 5)
-                fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(240, 136)
-                opacity: tv.seAbre ? 1 : tv.corriendo ? 0.8 : 0.4
-                Behavior on opacity { NumberAnimation { duration: 300 } } }
-            // (9-dic, propuesta 89) mientras se arma, la miniatura cruza a la toma de AHORA (al renderizar cambia cada
-            // segundo: se queda con la portada de su video, sin cruces)
-            Image { anchors.fill: parent; source: tv.corriendo && !raiz.rindiendo && raiz.esDe(tv.dato.etq) ? raiz.tomaAhora : ""
-                fillMode: Image.PreserveAspectCrop; asynchronous: true; sourceSize: Qt.size(240, 136)
-                opacity: tv.corriendo && status === Image.Ready ? 0.92 : 0
-                Behavior on opacity { enabled: raiz.vivo; NumberAnimation { duration: 300 } } }
-            Rectangle { visible: tv.e === "render"; y: parent.height - height; height: raiz.u(4); width: parent.width * tv.visto; color: raiz.oro }
-            Rectangle { anchors.fill: parent; color: "transparent"; border.color: "#30FFFFFF"; radius: 2 }
-            Rectangle { visible: tv.seAbre; anchors.centerIn: parent; width: Math.min(raiz.u(30), parent.height * 0.6); height: width; radius: width / 2; color: "#E6F4F5F5"
-                scale: tv.encima ? 1.15 : 1
-                Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
-                Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: raiz.u(1); width: parent.width * 0.5; height: width
-                    source: "image://icono/play/101214/" + Math.max(8, Math.round(width)); sourceSize: Qt.size(width * 4, height * 4) } }
         }
         Repeater {                               // chispas de la celebración
             model: tv.cel > 0 && tv.cel < 1 ? 14 : 0
@@ -3708,78 +3120,58 @@ Item {
                 readonly property real a: index * Math.PI * 2 / 14 + 0.3
                 readonly property real d: raiz.u(16 + (index % 2 ? 70 : 115) * raiz.oc(tv.cel))
                 width: raiz.u(index % 3 ? 4 : 6); height: width; radius: width / 2; color: index % 2 ? raiz.oro : "#FFF1CF"
-                x: mini.x + mini.width / 2 + Math.cos(a) * d * 1.3; y: tv.height / 2 + Math.sin(a) * d * 0.8
+                x: tv.width / 2 + Math.cos(a) * d * 1.3; y: tv.height / 2 + Math.sin(a) * d * 0.8
                 opacity: 1 - tv.cel
             }
         }
-        readonly property real tx: mini.x + mini.width + raiz.u(12)
-        readonly property real tw: width - tx - raiz.u(12)
-        Text {
-            x: tv.tx; y: tv.amplia ? raiz.u(10) : raiz.u(7)
-            width: tv.tw; elide: Text.ElideRight
-            wrapMode: Text.WordWrap; maximumLineCount: tv.amplia ? 2 : 1; lineHeight: 0.95
-            text: String(tv.dato.corto || "").toUpperCase() || tv.dato.nombre || raiz.nombreVersion(tv.dato.etq).toUpperCase()
-            color: raiz.blanco; font.family: raiz.familia; font.pixelSize: raiz.u(12); font.weight: Font.DemiBold; font.letterSpacing: raiz.u(0.5)
+        Rectangle {                              // el ▶: siempre en el listo (de vidrio oscuro) y, al acercarse, claro
+            id: playT
+            anchors.centerIn: parent; anchors.verticalCenterOffset: -raiz.u(tv.chica ? 2 : 8)
+            width: Math.min(raiz.u(44), tv.height * 0.42); height: width; radius: width / 2
+            readonly property bool claro: tv.encima || tv.abriendo || tv.activeFocus
+            color: claro ? "#F2F4F5F5" : "#8C080B0C"; border.width: claro ? 0 : 1; border.color: "#66FFFFFF"
+            Behavior on color { enabled: raiz.vivo; ColorAnimation { duration: 160 } }
+            property real ve: claro || tv.listo ? 1 : 0
+            Behavior on ve { enabled: raiz.vivo; NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+            scale: (0.6 + 0.4 * ve) * (claro ? 1.1 : 1); opacity: Math.min(1, 1.4 * ve); visible: ve > 0.01
+            Behavior on scale { enabled: raiz.vivo && tv.cel === 1; NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+            Image { anchors.centerIn: parent; anchors.horizontalCenterOffset: raiz.u(1.5); width: Math.round(parent.width * 0.48); height: width; visible: !tv.abriendo
+                source: "image://icono/play/" + (playT.claro ? "101214" : "F4F5F5") + "/" + Math.max(8, width); sourceSize: Qt.size(width * 4, height * 4) }
+            Aro { anchors.centerIn: parent; width: parent.width * 0.6; height: width; visible: tv.abriendo; estado: "va"; f: -1; oro: "#101214"; vivo: raiz.vivo }
         }
-        Image {
-            visible: tv.seAbre && !tv.abriendo
-            x: tv.tx; y: linea.y + raiz.u(3); width: raiz.u(12); height: width
-            source: "image://icono/check/F4F5F5/" + Math.max(8, Math.round(width)); sourceSize: Qt.size(width * 4, height * 4)
+        Rectangle { anchors.fill: aroV; anchors.margins: -raiz.u(1); radius: width / 2; color: "#8C080B0C" }      // el aro se lee sobre cualquier foto
+        Aro {
+            id: aroV
+            anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: raiz.u(tv.chica ? 8 : 11)
+            width: raiz.u(tv.chica ? 24 : 36); height: width; vivo: raiz.vivo && !raiz.rindiendo
+            estado: tv.mal ? "mal" : tv.listo ? "listo" : tv.corriendo || tv.armado ? "va" : "espera"
+            f: tv.armado ? 1 : tv.lleva; opacity: tv.enFila ? 0.7 : 1
+            PasoVivo { id: claquetaT; anchors.centerIn: parent; width: Math.round(aroV.width * 0.52); height: width; visible: tv.armado; paso: "armar"; cada: 0; tono: raiz.blanco; vivo: aroV.vivo }
+            Text { anchors.centerIn: parent; visible: tv.e === "render"; text: Math.round(100 * tv.lleva)
+                color: raiz.blanco; font.family: raiz.familia; font.pixelSize: Math.round(aroV.width * 0.39); font.weight: Font.Bold; font.features: ({ "tnum": 1 }) }
         }
-        // (15-dic, mejora 1157) no solo color: el que no salió lleva su «×» (como el listo lleva su check)
-        readonly property bool errorConX: raiz.p1157 && tv.e === "error" && !tv.abriendo
-        Image {
-            visible: tv.errorConX
-            x: tv.tx; y: linea.y + raiz.u(3); width: raiz.u(12); height: width
-            source: "image://icono/x/FF8A80/" + Math.max(8, Math.round(width)); sourceSize: Qt.size(width * 4, height * 4)
+        Column {
+            x: raiz.u(tv.chica ? 10 : 14); anchors.bottom: parent.bottom; anchors.bottomMargin: raiz.u(tv.chica ? 8 : 12)
+            width: aroV.x - x - raiz.u(6)
+            Text { width: parent.width; elide: Text.ElideRight; text: tv.nombre
+                color: tv.e === "cola" && !tv.enFila ? raiz.claro : raiz.blanco; font.family: raiz.familia; font.pixelSize: raiz.u(tv.chica ? 13 : 19); font.weight: Font.DemiBold }
+            Text { width: parent.width; elide: Text.ElideRight; visible: tv.mal; text: tv.dato.texto || ""        // lo que no salió se dice con palabras
+                color: "#FF8A80"; font.family: raiz.familia; font.pixelSize: raiz.u(tv.chica ? 11 : 13); font.weight: Font.DemiBold }
         }
-        Text {
-            id: linea
-            x: tv.tx + ((tv.seAbre && !tv.abriendo) || tv.errorConX ? raiz.u(18) : 0); y: tv.amplia ? raiz.u(46) : raiz.u(24)
-            opacity: 0.2 + 0.8 * tv.cambioE; transform: Translate { y: raiz.u(6) * (1 - tv.cambioE) }
-            width: tv.tw - ((tv.seAbre && !tv.abriendo) || tv.errorConX ? raiz.u(18) : 0); elide: Text.ElideRight
-            textFormat: Text.StyledText
-            readonly property string colorEstado: tv.seAbre ? "#F4F5F5" : tv.e === "error" ? "#FF8A80"
-                                                  : tv.corriendo ? "#E2B04F" : tv.e === "cola" ? "#6C767A" : "#C9D2D5"
-            function contar(s) { return (s || "").replace(/(\d+)(\s*%)/, function (m, n, sp) { return Math.round(tv.visto * 100) + sp }) }
-            // (23-dic; la persona eligió «hora de salida en cada tarjeta») con seis videos o más no cabe su renglón: aquí mismo
-            readonly property string cuando: !tv.amplia && !tv.seAbre && /^sale/.test(tv.dato.hora || "") ? "<font color='#9DB0B6'>&nbsp; ·&nbsp; " + tv.dato.hora + "</font>" : ""
-            text: tv.abriendo ? "<font color='#FFFFFF'><b>Abriendo…</b></font>"
-                  : "<font color='" + colorEstado + "'>" + (tv.e === "render" || tv.seAbre ? "<b>" + contar(tv.dato.texto) + "</b>" : (tv.dato.texto || "")) + "</font>" + cuando
-            font.family: raiz.familia; font.pixelSize: tv.amplia ? raiz.u(14) : raiz.u(13)
-        }
-        Rectangle {
-            x: tv.tx; y: tv.amplia ? raiz.u(68) : tv.alto - raiz.u(9)
-            width: tv.tw; height: raiz.u(3); radius: height / 2; color: "#1FFFFFFF"
-            Rectangle { height: parent.height; radius: height / 2; width: parent.width * tv.visto
-                color: tv.seAbre ? raiz.blanco : tv.corriendo ? raiz.oro : raiz.gris }
-        }
-        Text {
-            visible: tv.amplia
-            x: tv.tx; y: raiz.u(78); width: tv.tw; elide: Text.ElideRight
-            opacity: 0.15 + 0.85 * tv.salioF; transform: Translate { x: raiz.u(18) * (1 - tv.salioF) }
-            readonly property string cuando: /^sali/.test(tv.dato.hora || "") ? tv.dato.hora : tv.salio !== "" ? "salió " + tv.salio : ""
-            text: tv.seAbre ? (cuando !== "" ? cuando + "  ·  " : "") + "doble clic"
-                  : tv.e === "render" && tv.dato.detalle ? tv.dato.detalle : (tv.dato.hora || "")
-            color: tv.encima ? raiz.blanco : raiz.gris; font.family: raiz.familia; font.pixelSize: raiz.u(12)
-        }
+        Anillo { de: tv; aire: raiz.u(3) }
         MouseArea {
             id: zonaT
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: tv.seAbre ? Qt.PointingHandCursor : Qt.ArrowCursor
-            // (15-dic, mejora 1165) el doble clic con alternativa: la miniatura con su play es un botón y UN clic en ella
-            // lo abre (en trackpads el doble clic falla); el doble clic en toda la tarjeta sigue igual
+            // (15-dic, mejora 1165) el doble clic con alternativa: el ▶ es un botón y UN clic en él lo abre (en trackpads el doble
+            // clic falla); el doble clic en toda la tarjeta sigue igual
             onClicked: (mouse) => {
-                if (!raiz.p1165 || !tv.seAbre || tv.abriendo) return
-                if (mouse.x < mini.x || mouse.x > mini.x + mini.width || mouse.y < mini.y || mouse.y > mini.y + mini.height) return
-                tv.abrir()
+                if (raiz.p1165 && tv.seAbre && !tv.abriendo && Math.hypot(mouse.x - playT.x - playT.width / 2, mouse.y - playT.y - playT.height / 2) < playT.width * 0.62) tv.abrir()
             }
-            onDoubleClicked: {
-                if (!tv.seAbre || (raiz.p1165 && tv.abriendo)) return
-                tv.abrir()
-            }
+            onDoubleClicked: if (tv.seAbre && !(raiz.p1165 && tv.abriendo)) tv.abrir()
         }
+
         function abrir() {
             tv.abriendo = true
             quitaAbriendo.restart()

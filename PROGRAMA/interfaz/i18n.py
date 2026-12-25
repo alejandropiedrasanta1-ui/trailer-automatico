@@ -21,8 +21,8 @@ def idioma():
         v = (os.environ.get("TRAILER_IDIOMA") or "").strip().lower()
         if v not in ("es", "en"):
             try:
-                from PySide6.QtCore import QSettings
-                v = str(QSettings("TrailerAutomatico", "ventana").value("idioma", "es") or "es")
+                import rutas
+                v = str(rutas.ajustes_ventana().value("idioma", "es") or "es")
             except Exception:
                 v = "es"
         _IDIOMA["v"] = "en" if v == "en" else "es"
@@ -36,8 +36,8 @@ def ingles():
 def poner_idioma(cod):
     """Guarda el idioma (se aplica al volver a abrir)."""
     try:
-        from PySide6.QtCore import QSettings
-        QSettings("TrailerAutomatico", "ventana").setValue("idioma", "en" if cod == "en" else "es")
+        import rutas
+        rutas.ajustes_ventana().setValue("idioma", "en" if cod == "en" else "es")
     except Exception:
         pass
 
@@ -47,7 +47,11 @@ EN = {
     "Inicio": "Home", "Horizontal": "Horizontal", "Vertical": "Vertical", "Ajustes": "Settings",
     "Tráilers": "Trailers", "Plantillas": "Templates", "Material": "Footage", "Textos": "Text",
     "Empezar": "Start", "Pon el nombre": "Add the name", "Cancelar": "Cancel", "Entendido": "Got it",
-    "Sí": "Yes", "No": "No", "Cerrar": "Close", "Listo": "Done", "Copiar": "Copy", "Borrar": "Delete",
+    "Boda": "Wedding", "XV años": "Quinceañera", "Sí": "Yes", "No": "No", "Cerrar": "Close", "Listo": "Done", "Copiar": "Copy", "Borrar": "Delete", "Liberar": "Free up", "Quitarlo": "Remove it", "Traerlo": "Bring it back",
+    # (25-dic) el estilo «Isla»
+    "Suelta tu carpeta": "Drop your folder", "Mirando": "Looking", "Copiando": "Copying", "Videos": "Videos", "Editar en DaVinci": "Edit in DaVinci",
+    "Cristiana": "Christian", "De siempre": "Classic", "Intro": "Intro", "Sube una": "Add one", "Ver más": "See more", "Vertical 1 min": "Vertical 1 min", "Editable": "Editable",
+    "¿Quito también lo que borraste?": "Also remove what you deleted?",
     "Escuchar": "Listen", "Activa": "Active", "En uso": "In use", "Volver al inicio": "Back to home",
     "Abrir carpeta": "Open folder", "Instalar ahora": "Install now", "Ver el detalle": "See details",
     "Borrar caché": "Clear cache", "Quitar": "Remove", "Guardar": "Save", "Continuar": "Continue",
@@ -69,7 +73,7 @@ EN = {
     "Ver lo que va haciendo": "See what it's doing", "Agregar evento…": "Add event…", "Empezar ahora": "Start now",
     "Cambiar el orden": "Change the order",
     # pasos y estados
-    "Analizar": "Analyze", "Armar": "Build", "Renderizar": "Render", "Masterizar": "Master", "Revisar": "Review",
+    "Analizar": "Analyze", "Armar": "Build", "Renderizar": "Render", "Masterizar": "Master", "Plantilla DaVinci": "DaVinci template", "Revisar": "Review",
     "Revisar material": "Review footage", "IA y oído": "AI and listening", "Plan y ritmo": "Plan and rhythm",
     "Armar versiones": "Build versions", "Abrir DaVinci": "Open DaVinci", "Analizando": "Analyzing",
     "Armando timelines": "Building timelines", "Renderizando": "Rendering", "Masterizando": "Mastering",
@@ -119,6 +123,9 @@ EN = {
     "Frase (opcional)": "Phrase (optional)", "Fecha del evento": "Event date",
     "Por ejemplo: Hoy empieza mi historia": "For example: Today my story begins", "Por ejemplo: ": "For example: ",
     "Suelta aquí un video": "Drop a video here", "Suelta para convertirlo en plantilla": "Drop to turn it into a template",
+    "Suelta aquí la carpeta del evento": "Drop the event folder here",
+    "La agrego a la lista y la ordeno en fotos, videos y dron.\nPuedes soltar más: empiezo cuando tú lo digas.":
+        "I add it to the list and sort it into photos, videos and drone.\nYou can drop more: I start when you say so.",
     "Hay más abajo: usa la rueda": "There's more below: scroll down",
     "Marca las plantillas que quieras: cada una sale como un video más.":
         "Tick the templates you want: each one becomes one more video.",
@@ -127,6 +134,97 @@ EN = {
     "Todavía no tienes plantillas de ": "You don't have templates yet for ",
     "Cola vacía.": "Queue is empty.", "Espera a que termine lo que está haciendo.": "Wait until the current job finishes.",
     "Timelines armadas en DaVinci (sin render).": "Timelines built in DaVinci (no render).",
+    # (24-dic) la prueba gratis y la clave (Popup.qml, LicenciaAro.qml, licencia.py)
+    "Prueba gratis": "Free trial", "Tu prueba terminó": "Your trial is over", "Corrige la fecha": "Fix the date", "Tu clave": "Your key",
+    "Empezar": "Start", "Tengo una clave": "I have a key", "Ahora no": "Not now", "Comprar": "Buy", "Cerrar": "Close", "Ya está": "Done",
+    "Activar": "Activate", "día": "day", "días": "days", "hora": "hour", "horas": "hours", "Pegar": "Paste", "Más": "More",
+    "Tu prueba gratis terminó": "Your free trial is over", "Prueba en pausa: corrige la fecha": "Trial paused: fix the date",
+    "Tu prueba gratis terminó. Activa tu clave o compra la tuya.": "Your free trial is over. Activate your key or buy one.",
+    "La fecha de esta computadora se atrasó. Corrígela para seguir con tu prueba.": "This computer's date went back. Fix it to continue your trial.",
+    "Tu licencia no está activa en esta computadora. Actívala o conéctate a internet para verificarla.":
+        "Your license is not active on this computer. Activate it or go online to verify it.",
+    "Esa clave no existe. Cópiala del correo de tu compra.": "That key doesn't exist. Copy it from your purchase email.",
+    "Licencia bloqueada por un reembolso. Escríbenos por WhatsApp.": "License blocked by a refund. Message us on WhatsApp.",
+    "Ya está en todas sus computadoras. Suéltala en otra: Ajustes › Licencia.": "It's already on all its computers. Release one: Settings › License.",
+    "Este equipo se soltó de tu licencia. Actívalo otra vez.": "This computer was released from your license. Activate it again.",
+    "No se pudo verificar la licencia.": "The license could not be verified.",
+    "Conéctate a internet para verificar tu licencia.": "Go online to verify your license.",
+    "Conéctate a internet para activarla.": "Go online to activate it.", "Conéctate a internet para soltar este equipo.": "Go online to release this computer.",
+    "A esa clave le falta algo. Cópiala entera del correo de tu compra.": "That key is incomplete. Copy all of it from your purchase email.",
+    "Escribe tu clave de licencia.": "Type your license key.", "Activando la licencia…": "Activating the license…",
+    "Listo: licencia activada": "Done: license activated", "¡Gracias por tu compra!": "Thanks for your purchase!",
+    "No pude empezar la prueba": "I couldn't start the trial", "Revisa que tu antivirus deje escribir al programa.": "Check that your antivirus lets the program write files.",
+    "Tu licencia": "Your license", "Soltar este equipo": "Release this computer", "¿Soltar este equipo?": "Release this computer?", "Soltar": "Release",
+    "Tu clave queda libre para otra computadora.": "Your key becomes free for another computer.", "Listo: equipo libre": "Done: computer released",
+    "Ya puedes usar tu clave en otra.": "You can use your key on another one.", "No pude soltarlo": "I couldn't release it",
+    # (24-dic) los avisos, ya cortos
+    "Conectar con Claude": "Connect to Claude", "Copiar comando": "Copy command", "API encendida": "API on",
+    "Otros programas de esta computadora ya pueden darle órdenes a este.": "Other programs on this computer can now control this one.",
+    "Bajando la inteligencia artificial": "Downloading the AI", "Volver a armar borra lo que cambiaste a mano en DaVinci.": "Building again erases your manual changes in DaVinci.",
+    "Renderizar lo editado": "Render my edits", "Volver a armar": "Build again", "Lo ya armado se queda en DaVinci.": "What's already built stays in DaVinci.",
+    "Cancelar el trabajo": "Cancel the job", "Seguir": "Keep going", "¿Cancelar el trabajo?": "Cancel the job?", "Seguir trabajando": "Keep working",
+    "Enviar una prueba": "Send a test", "Copiar el código": "Copy the code", "Sale otro video con sus cortes y su música.": "You get another video with its cuts and music.",
+    "Agregar": "Add", "Ir a Vertical": "Go to Vertical", "Agrega un Reel o un TikTok": "Add a Reel or a TikTok",
+    "Salen solas al armar tu primer video.": "They appear when you build your first video.", "Aún no hay plantillas": "No templates yet",
+    "Dar permisos": "Allow", "Falta un permiso": "A permission is missing", "Copiar y abrir": "Copy and open", "Ya lo hice": "I did it", "Después": "Later",
+    "Arrastra aquí la carpeta del evento.": "Drag the event folder here.", "Agregar carpeta": "Add folder", "Hubo un error": "Something went wrong",
+    "Continuar el armado": "Resume", "Ver el registro": "See the log", "Continuar": "Resume", "Abrir en DaVinci": "Open in DaVinci",
+    "Se crea sola la primera vez que armas un evento.": "It's created the first time you build an event.",
+    "Todavía no hay clasificación": "No classification yet", "Se instala sola y se vuelve a abrir.": "It installs itself and reopens.",
+    "Actualizar": "Update", "Más tarde": "Later", "Tu antivirus me está bloqueando": "Your antivirus is blocking me",
+    "Tus archivos y videos no se tocan.": "Your files and videos are not touched.", "¿Otro evento?": "Another event?",
+    "Tus archivos no se borran.": "Your files are not deleted.", "Quitar": "Remove", "Dejarla": "Keep it", "6 GB, una sola vez.": "6 GB, just once.", "Bajar": "Download",
+    "¿Bajar la IA que ve tus tomas?": "Download the AI that watches your shots?", "No se borra ni se mueve nada.": "Nothing is deleted or moved.",
+    "Devolver": "Restore", "¿Los nombres de antes?": "Restore the original names?",
+    "Si cierras ahora, el armado se detiene donde va.": "If you close now, the build stops where it is.", "Todavía está trabajando": "Still working",
+    "Disco lleno": "Disk full", "Armar sin renderizar": "Build without rendering", "Borrar": "Delete",
+    "Tus videos y tu material no se tocan.": "Your videos and footage are not touched.", "Usa sus propias canciones. Revisa que puedas publicarlas.": "It uses its own songs. Check that you can publish them.",
+    "Controlar DaVinci Resolve": "Control DaVinci Resolve", "Guardar en tus carpetas": "Save to your folders", "Leer todos los discos": "Read every disk",
+    "Carpetas protegidas de Windows": "Windows protected folders", "Rutas largas": "Long paths",
+    # (24-dic) el Inicio
+    "Listo para empezar": "Ready to start", "Suelta la carpeta de tu evento": "Drop your event folder", "Suelta aquí": "Drop here", "Analizando…": "Analyzing…",
+    "Un momento…": "One moment…", "Mirando…": "Looking…", "Copiando…": "Copying…", "Cancelando…": "Cancelling…", "Cancelado": "Cancelled", "Cerrando…": "Closing…",
+    "Vacía": "Empty", "Armar ya": "Build now",
+    # (24-dic) Ajustes, Horizontal y Vertical casi sin texto
+    "Al cerrar": "On close", "Nueva": "New", "No se pudo": "Failed", "Prueba": "Trial", "Por verificar": "To verify", "Usar": "Use", "Ver": "Watch",
+    "Elegir": "Choose", "Largos": "Long", "Final": "Ending", "Igual": "Same", "Sin fotos": "No photos", "Como la intro": "Like the intro",
+    "Música cristiana": "Christian music", "Un video que te guste": "A video you like", "Tu video": "Your video", "Tu video largo": "Your long video",
+    "Trae sus captions": "Has its own captions", "Con captions": "With captions", "Poner captions": "Add captions", "Preparando": "Getting ready",
+    "Ninguna": "None", "Todas": "All", "Título": "Title", "Destellos": "Flares", "Transiciones": "Transitions",
+    "Al día: buscar actualizaciones": "Up to date: check for updates", "Caché: no toca tu material": "Cache: it doesn't touch your footage",
+    "Los cortes, al ritmo de su canción": "The cuts, to the beat of its song", "Las fotos de la intro": "The intro photos",
+    "videos verticales": "vertical videos", "en total": "in total", "Rescatar tomas movidas": "Rescue shaky shots",
+    "Caché de render para editar": "Render cache for editing", "Etiquetas y estrellas en los archivos": "Tags and stars in the files",
+    # (24-dic) la página del trabajo casi sin texto
+    "Plantilla": "Template", "Se detuvo": "Stopped", "tarda más": "taking longer", "Después sigue": "Next up", "fotos": "photos", "nuevos": "new",
+    "personas": "people", "aplausos": "claps", "vítores": "cheers", "risas": "laughs", "momentos": "moments", "fuera": "out", "voces": "voices",
+    "frases": "phrases", "canciones": "songs", "planos": "shots", "avisos": "alerts",
+    "Memoria de video llena: irá más lento": "Video memory is full: it will be slower",
+    "Memoria casi llena: irá más lento": "Memory almost full: it will be slower",
+    "Música con derechos: en redes pueden silenciar el video": "Copyrighted music: social networks may mute the video",
+    "DaVinci no respondía: sigo donde iba": "DaVinci stopped responding: picking up where I was",
+    # (24-dic) las escenas del análisis casi sin texto
+    "Maquillaje": "Makeup", "Iglesia": "Church", "Fiesta": "Party", "Entrada": "Entrance", "Votos": "Vows", "Anillos": "Rings", "Beso": "Kiss",
+    "Vals": "Waltz", "Baile": "Dance", "Brindis": "Toast", "Pastel": "Cake", "Risas": "Laughter", "Lágrimas": "Tears", "Sonrisas": "Smiles",
+    "Preparativos": "Getting ready", "Lo mejor": "The best",
+    # (24-dic) las escenas del armado casi sin texto
+    "Repetida": "Duplicate", "Tapada": "Blocked", "Oscura": "Too dark", "Quemada": "Overexposed", "Borrosa": "Blurry", "Movida": "Shaky",
+    "De espaldas": "Facing away", "Sin novios": "No couple", "Sin gente": "No people", "No se ve": "Not visible", "Ladeada": "Tilted",
+    "Cortada": "Cut off", "Había mejor": "Better found", "No gustó": "Rejected", "Floja": "Weak", "por mirar en DaVinci": "to check in DaVinci",
+    "No se pudo revisar": "Couldn't be checked", "Míralo en DaVinci": "Check it in DaVinci", "Imagen": "Picture", "Sonido": "Sound",
+    "Revisado": "Reviewed", "%1 usa la tarjeta de video": "%1 is using the graphics card", "Otro programa": "Another program", "La intro": "Intro",
+    "El resumen": "Highlights", "Los preparativos": "Getting ready", "La ceremonia": "The ceremony", "Los votos": "The vows",
+    "Los anillos": "The rings", "Unas palabras": "A few words", "La entrada": "The entrance", "La salida": "The exit",
+    "La recepción": "The reception", "La celebración": "The celebration", "La fiesta": "The party", "A bailar": "Dancing", "El vals": "The waltz",
+    "El primer baile": "First dance", "El baile sorpresa": "Surprise dance", "El brindis": "The toast", "El pastel": "The cake",
+    "El ramo": "The bouquet", "El final": "The ending", "El evento desde el aire": "From the air", "Sigue la ceremonia": "The ceremony goes on",
+    "Sigue la celebración": "The celebration goes on", "Sigue la recepción": "The reception goes on",
+    "Cuadros que el juez ya miró": "Frames already checked", "Los que quedan fuera": "Left out",
+    "DaVinci escucha tus videos": "DaVinci is listening to your videos", "DaVinci se abre": "DaVinci is opening",
+    "Con su sonido en vivo": "With live sound", "En cámara lenta": "Slow motion", "frases importantes marcadas": "key phrases marked",
+    "tomas en su sitio": "shots in place", "tomas elegidas": "shots chosen", "cortes al ritmo de la canción": "cuts on the beat",
+    "en cámara lenta": "in slow motion", "planos revisados": "shots reviewed", "La nota del plan, de 100": "Plan score out of 100",
+    "El juez repasa lo que quedó en duda": "Re-checking what was unclear", "Todo en su sitio": "Everything in place",
 }
 
 # textos con números o nombres dentro: (patrón, plantilla en inglés)
@@ -149,7 +247,23 @@ _PATRONES = [
     (r"^([\d, ]+) y (\d+) min · (.+)$", "\\1 and \\2 min · \\3"),
     (r"^Sin espacio para renderizar: libera espacio y vuelve a pulsar ▶\.$",
      "Not enough space to render: free some space and press ▶ again."),
-    (r"^Analizando mientras esperas: (\d+) de (\d+)$", "Analyzing while you wait: \\1 of \\2"),
+    (r"^Analizando  ·  ([\d.]+) de ([\d.]+)$", "Analyzing  ·  \\1 of \\2"),
+    (r"^Revisando tus tomas  ·  (\d+)$", "Checking your shots  ·  \\1"),
+    (r"^Empieza tu prueba gratis de (\d+) días o activa tu clave\.$", "Start your \\1-day free trial or activate your key."),
+    (r"^Prueba gratis([:·]| ·) (\d+) días$", "Free trial\\1 \\2 days"), (r"^Prueba gratis([:·]| ·) 1 día$", "Free trial\\1 1 day"),
+    (r"^Prueba gratis([:·]| ·) (\d+) horas$", "Free trial\\1 \\2 hours"), (r"^Prueba gratis([:·]| ·) 1 hora$", "Free trial\\1 1 hour"),
+    (r"^Prueba gratis · terminada$", "Free trial · over"), (r"^Prueba gratis · en pausa$", "Free trial · paused"),
+    (r"^Esa clave es de (.+)\. Las de aquí empiezan con TA-\.$", "That key is for \\1. The ones for this program start with TA-."),
+    (r"^«(.+)» ya está armado$", "«\\1» is already built"), (r"^¿Sigo con «(.+)»\?$", "Resume «\\1»?"), (r"^¿Quitar «(.+)»\?$", "Remove «\\1»?"),
+    (r"^Iba (.+), (.*)\.$", "It was at: \\1, \\2."), (r"^Faltan (\d+) permisos$", "\\1 permissions are missing"),
+    (r"^Quedan ([\d.]+) GB y hacen falta ([\d.]+)\.$", "\\1 GB left and \\2 needed."), (r"^¿Liberar (.+)\?$", "Free up \\1?"),
+    (r"^¿Libero (.+) de (.+)\?$", "Free up \\1 on \\2?"), (r"^Todo está ya en (.+)\.$", "Everything is now in \\1."),
+    (r"^(.+) que ya no están en la carpeta nueva\.$", "\\1 no longer in the new folder."), (r"^Liberando (.+)…$", "Freeing up \\1…"), (r"^(.+) libres en (.+)$", "\\1 freed on \\2"),
+    (r"^No pude liberar (.+): otro día lo intento\.$", "Couldn't free up \\1: I'll try another day."),
+    (r"^Algo sigue abierto en (.+): el resto, otro día\.$", "Something is still open on \\1: the rest, another day."),
+    (r"^(\d+) horas$", "\\1 hours"), (r"^1 hora$", "1 hour"), (r"^(\d+) días$", "\\1 days"), (r"^1 día$", "1 day"),
+    (r"^DaVinci: (\d+) tomas$", "DaVinci: \\1 shots"), (r"^Versión ([\d.]+)$", "Version \\1"), (r"^Empiezo en (\d+)$", "Starting in \\1"), (r"^Falta un video$", "One video is missing"),
+    (r"^Falta 1 video$", "One video is missing"), (r"^(\d+) elegidas?$", "\\1 chosen"),
 ]
 _PATRONES = [(re.compile(a), b) for a, b in _PATRONES]
 

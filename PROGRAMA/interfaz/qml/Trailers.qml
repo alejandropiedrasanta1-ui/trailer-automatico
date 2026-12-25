@@ -8,12 +8,17 @@
 // captions y los puntos del carrusel. El fondo es el negro de la ventana con un resplandor muy suave del color de la
 // portada que se mira (la portada entera de fondo ya no va: la accion «mirando» no se manda). Nada se mueve solo: en
 // reposo la pagina no repinta.
+// (24-dic, la persona: «menos texto es mejor, en vez de texto motion graphics») Las frases ya no están. La de subir ENSEÑA qué es
+// una plantilla (GestoPlantilla.qml: un video entra, se marcan sus cortes y en esos huecos caen tus fotos); debajo de cada una, su
+// nombre, lo que dura y su ritmo dibujado (TiraCortes.qml, si Python manda «cortes»; si no, cuántos son). Nada escrito sale al
+// pasar el ratón (la persona, 1-dic).
 // Python (PaginaQML) pone d = {plantilla, base, plantilla2, vistas, propias, largas, captions, p2_captions,
 // p2_con_captions, estilos, estilo, intros, intro, speed_ramp} y hace accion("plantilla"|"plantilla_propia"|
 // "plantilla_larga"|"ver_plantilla"|"ver_propia"|"captions"|"agregar_plantilla"|"agregar_larga", valor); guardadas sin
 // verse (`guardados`): "estilo"|"oir"|"intro"|"ver_intro"|"speed_ramp".
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 
 Item {
     id: raiz
@@ -53,7 +58,8 @@ Item {
     // Cada pieza entra a su tiempo (`sale(t0)`): las pantallas llegan desde la derecha, de la que se mira hacia afuera,
     // y luego suben el nombre, su texto, los botones y los puntos.
     signal entro()
-    function entrar(dx) {
+    function entrar(dx, espera) {
+        aguarda.duration = espera || 0
         raiz.opacity = 0; baja.x = sinMov ? 0 : (dx || 0) * px(60); baja.y = (sinMov || dx) ? 0 : px(14); entra.restart()
         viaje.stop(); raiz.pos = raiz.indice
         cambioPie.stop(); raiz.pieClave = raiz.focoVivo; pie.opacity = 1; pieMov.y = 0
@@ -63,13 +69,19 @@ Item {
         entro()
     }
     transform: Translate { id: baja }
-    ParallelAnimation { id: entra
-        NumberAnimation { target: raiz; property: "opacity"; to: 1; duration: 200; easing.type: Easing.OutCubic }
-        NumberAnimation { target: baja; property: "y"; to: 0; duration: 280; easing.type: Easing.OutQuint }
-        NumberAnimation { target: baja; property: "x"; to: 0; duration: 300; easing.type: Easing.OutQuint } }
+    // (24-dic, mejora 2930) espera a que se vaya la página de antes, si la hay (barra_qml.PaginaQML.entra_ya)
+    SequentialAnimation { id: entra
+        PauseAnimation { id: aguarda; duration: 0 }
+        ParallelAnimation {
+            NumberAnimation { target: raiz; property: "opacity"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+            NumberAnimation { target: baja; property: "y"; to: 0; duration: 280; easing.type: Easing.OutQuint }
+            NumberAnimation { target: baja; property: "x"; to: 0; duration: 300; easing.type: Easing.OutQuint } } }
     property real ent: 2                 // segundos desde que la pagina entro (2 = todo en su sitio)
     NumberAnimation { id: reloj; target: raiz; property: "ent"; from: 0; to: 1.5; duration: 1500 }
-    function sale(t0) { var u = (ent - t0) / 0.62; return u <= 0 ? 0 : (u >= 1 ? 1 : 1 - Math.pow(1 - u, 4)) }
+    // (24-dic, mejora 2931, VISTO cuadro a cuadro: el botón principal salía a los 0,65 s y lo último a 1,3) la misma entrada por
+    // partes, en 0,6 s: a esta página se viene muchas veces al día
+    readonly property bool _p2931: typeof pulido !== "undefined" && !!pulido.m2931
+    function sale(t0) { var u = (ent - t0 * (_p2931 ? 0.4 : 1)) / (_p2931 ? 0.36 : 0.62); return u <= 0 ? 0 : (u >= 1 ? 1 : 1 - Math.pow(1 - u, 4)) }
 
     implicitHeight: altoZona > 0 ? alto : alto + px(10)
     property int altoZona: 0             // (1.9.32) lo que se ve de la pagina, de Python (PaginaQML._alto)
@@ -130,9 +142,13 @@ Item {
     function buscar(lista, nombre) { for (var i = 0; i < lista.length; i++) if (lista[i].nombre === nombre) return lista[i]; return null }
     // lo que dice la pagina de cada cosa que se puede mirar
     function dato(k) {
-        if (k === "+t") return { titulo: "Subir plantilla de tráiler", hay: true, subir: true, corto: "Un video de 1 a 3 minutos",
+        // (24-dic, la persona quiere anunciar «sube tu video de referencia, de cualquier nicho») con solo las automáticas, UNA de
+        // subir, de cualquier largo: la que dura más de 5 min entra sola con los videos largos (plantilla_ref.preparar)
+        if (k === "+t" && d.solo_auto) return { titulo: "Un video que te guste", hay: true, subir: true,
+                                 detalle: "De cualquier tema: copio sus cortes, su música y su cámara. También puedes soltarlo aquí." }
+        if (k === "+t") return { titulo: "Tu video", hay: true, subir: true, dur: "1–3 min",
                                  detalle: "Un video tuyo de 1 a 3 minutos: los tráilers se arman como él. También puedes soltarlo aquí." }
-        if (k === "+l") return { titulo: "Subir plantilla larga", hay: true, subir: true, corto: "Un video de 15 a 30 minutos",
+        if (k === "+l") return { titulo: "Tu video largo", hay: true, subir: true, dur: "15–30 min",
                                  detalle: "Un video tuyo de 15 a 30 minutos: el video largo se arma como él." }
         var v = d.vistas || {}
         if (k === "p1") return { titulo: "Horizontal 1", hay: true, usada: (d.plantilla || 1) === 1 && d.base !== false, portada: (v["1"] || {}).portada || "", trae_captions: true,
@@ -142,9 +158,15 @@ Item {
             video: !!(v["2"] || {}).video, detalle: d.plantilla2 ? "Como «Denis e Iris»: 2:55 de cine, con su música y sus fundidos." : "Falta importar el video de referencia." }
         var t = k.indexOf("t:") === 0 ? buscar(propiasL, k.slice(2)) : (k.indexOf("l:") === 0 ? buscar(largasL, k.slice(2)) : null)
         if (!t) return {}
+        // lo que se puede decir sin palabras: lo que dura, sus cortes y las fotos de la intro. De Python si llega (dur, cortes); si
+        // no, de su frase
+        var s = t.detalle || "", m, seg = Math.round(+t.dur || 0)
         return { titulo: t.titulo || t.nombre, hay: true, usada: !!t.marcada, portada: t.portada || "", video: t.ejemplo !== false, auto: !!t.auto, captions_ok: t.captions_ok !== false,
-                 trae_captions: !!t.trae_captions, captions: (d.captions || []).indexOf(t.nombre) >= 0,
-                 detalle: (d.solo_auto ? "" : (k[0] === "t" ? "Tu plantilla de tráiler · " : "Tu plantilla larga · ")) + (t.detalle || "") }
+                 trae_captions: !!t.trae_captions, captions: (d.captions || []).indexOf(t.nombre) >= 0, detalle: s, cortes: t.cortes || [],
+                 // (la portada de una automática ya dice lo que dura, en grande)
+                 dur: t.auto && t.portada ? "" : seg ? (seg >= 600 ? Math.round(seg / 60) + " min" : Math.floor(seg / 60) + ":" + ("0" + seg % 60).slice(-2))
+                      : (m = /(\d+:\d\d)/.exec(s)) ? m[1] : (m = /(\d+ min)/.exec(s)) ? m[1] : "",
+                 planos: (m = /(\d+) (?:planos|cortes)/.exec(s)) ? +m[1] : 0, fotos: (m = /intro con (\d+) fotos/.exec(s)) ? +m[1] : 0 }
     }
     function usar(k) {          // (pulsar la que ya esta en uso la apaga: lo hace Python)
         if (k === "p1" || k === "p2") { var n = parseInt(k[1]); if (dato(k).hay) accion("plantilla", n) }
@@ -176,8 +198,9 @@ Item {
     readonly property bool _p2504: typeof pulido !== "undefined" && !!pulido.m2504
     readonly property bool _p2832: typeof pulido !== "undefined" && !!pulido.m2832
     readonly property bool _p2833: typeof pulido !== "undefined" && !!pulido.m2833
-    function grupoDe(k) { return k.indexOf("t:") === 0 ? "TRÁILERS" : (k.indexOf("l:") === 0 ? "VIDEOS LARGOS" : "") }
-    readonly property var claves: d.solo_auto ? (miniaturas.length || !_p2205 ? miniaturas : ["+t"]) : miniaturas.concat(["+t", "+l"])
+    function grupoDe(k) { return k.indexOf("t:") === 0 ? "Tráilers" : (k.indexOf("l:") === 0 ? "Largos" : "") }
+    // (24-dic) hasta que llegan los datos, ninguna: al abrir se hacían cuatro pantallas para tirarlas al momento
+    readonly property var claves: d.propias === undefined ? [] : miniaturas.concat(d.solo_auto ? ["+t"] : ["+t", "+l"])
     readonly property int indice: Math.max(0, claves.indexOf(focoVivo))
     property real pos: 0
     property real tope: 0
@@ -252,24 +275,20 @@ Item {
     // ---------------------------------------------------------------- el resplandor de la portada que se mira
     // La portada reducida a unas decenas de puntos y muy desenfocada, detras de la pantalla: queda como una mancha de su
     // color que asoma alrededor y se pierde en el negro antes de llegar a los bordes (el desenfoque la deja sin orillas).
-    // Se recompone solo al pasar de plantilla.
-    Item {
-        id: luz
-        width: Math.round(raiz.pantW * 1.16); height: Math.round(raiz.pantH * 0.86)
-        x: Math.round((raiz.width - width) / 2); y: raiz.pantY + Math.round(raiz.pantH * 0.30)
-        opacity: 0.42 * raiz.sale(0)
-        layer.enabled: true; layer.smooth: true; layer.textureSize: Qt.size(64, 36)
-        layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 64; blurMultiplier: Math.max(1, raiz.pantH / 180)
-                                    autoPaddingEnabled: true }
-        Repeater {
-            model: raiz.claves
-            Image {
-                readonly property real w: raiz.peso(index)
-                anchors.fill: parent
-                source: modelData.charAt(0) === "+" ? "" : (raiz.dato(modelData).portada || "")
-                asynchronous: true; sourceSize: Qt.size(48, 27); fillMode: Image.Stretch; smooth: true
-                opacity: w; visible: w > 0.001
-            }
+    // (24-dic, MEDIDO: todas dentro de UNA mancha se rehacía en cada cuadro del viaje y pedía otro: 120 por segundo) cada portada tiene
+    // la suya, hecha una vez, y al pasar solo se cruzan.
+    Repeater {
+        model: raiz.claves
+        Item {
+            readonly property real w: raiz.peso(index)
+            width: Math.round(raiz.pantW * 1.16); height: Math.round(raiz.pantH * 0.86)
+            x: Math.round((raiz.width - width) / 2); y: raiz.pantY + Math.round(raiz.pantH * 0.30)
+            opacity: 0.42 * raiz.sale(0) * w; visible: w > 0.001 && modelData.charAt(0) !== "+"
+            layer.enabled: visible; layer.smooth: true; layer.textureSize: Qt.size(64, 36)
+            layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 64; blurMultiplier: Math.max(1, raiz.pantH / 180)
+                                        autoPaddingEnabled: true }
+            Image { anchors.fill: parent; source: modelData.charAt(0) === "+" ? "" : (raiz.dato(modelData).portada || "")
+                asynchronous: true; sourceSize: Qt.size(48, 27); fillMode: Image.Stretch; smooth: true }
         }
     }
 
@@ -309,23 +328,28 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(implicitWidth, raiz.width - raiz.px(160)); elide: Text.ElideRight
             opacity: raiz.sale(0.28); transform: Translate { y: raiz.px(26) * (1 - raiz.sale(0.28)) }
-            text: raiz.actual.titulo || ""; color: "white"
+            text: qsTr(raiz.actual.titulo || ""); color: "white"
             font.family: raiz.familia; font.pixelSize: raiz.px(62); font.weight: Font.Light; font.letterSpacing: raiz.px(1)
         }
-        Text {
-            id: detT
+        // lo que dura, su ritmo y lo demás, en dibujos
+        Row {
+            id: datosP
             anchors.horizontalCenter: parent.horizontalCenter
-            y: raiz.px(84)
-            width: Math.min(raiz.px(1300), raiz.width - raiz.px(160)); horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+            readonly property var a: raiz.actual
+            readonly property bool hay: !!a.dur || tira.hay || a.planos > 0 || a.fotos > 0
+            y: raiz.px(88); height: hay ? raiz.px(48) : 0; spacing: raiz.px(30)
             opacity: raiz.sale(0.36); transform: Translate { y: raiz.px(26) * (1 - raiz.sale(0.36)) }
-            text: raiz.actual.detalle || ""; color: "#B9C4C8"
-            font.family: raiz.familia; font.pixelSize: raiz.px(25)
+            Dato { anchors.verticalCenter: parent.verticalCenter; visible: !!datosP.a.dur; icono: "reloj"; texto: datosP.a.dur || ""; tam: raiz.px(32); letra: raiz.familia; vivo: false; peso: Font.Medium }
+            // (en oro, las fotos de la intro)
+            TiraCortes { id: tira; anchors.verticalCenter: parent.verticalCenter; width: Math.min(raiz.px(620), raiz.width * 0.42); height: raiz.px(30); cortes: datosP.a.cortes || []; enOro: datosP.a.fotos || 0; vivo: raiz.activa }
+            Dato { anchors.verticalCenter: parent.verticalCenter; visible: !tira.hay && (datosP.a.planos || 0) > 0; icono: "corte"; valor: datosP.a.planos || 0; tam: raiz.px(32); letra: raiz.familia; vivo: false; peso: Font.Medium; pista: "Los cortes, al ritmo de su canción" }
+            Dato { anchors.verticalCenter: parent.verticalCenter; visible: !tira.hay && (datosP.a.fotos || 0) > 0; icono: "foto"; valor: datosP.a.fotos || 0; tam: raiz.px(32); letra: raiz.familia; vivo: false; peso: Font.Medium; pista: "Las fotos de la intro" }
         }
+        Item { anchors.fill: nombreT; Pista { texto: raiz.actual.detalle || "" } }
         Row {
             id: botones
             anchors.horizontalCenter: parent.horizontalCenter
-            y: detT.y + detT.height + raiz.px(30)
+            y: datosP.y + datosP.height + raiz.px(datosP.hay ? 28 : 14)
             spacing: raiz.px(16)
             // en una ventana angosta los tres se encogen juntos antes que salirse
             scale: Math.min(1, (raiz.width - raiz.px(60)) / Math.max(1, width)); transformOrigin: Item.Top
@@ -334,10 +358,10 @@ Item {
                 activo: !!raiz.actual.hay
                 principal: !!raiz.actual.usada
                 icono: raiz.actual.usada ? "palomita" : "check"
-                texto: raiz.actual.usada ? "En uso" : "Usar esta plantilla"
+                texto: raiz.actual.usada ? qsTr("En uso") : qsTr("Usar")
                 onClic: raiz.usar(raiz.pieK) }
             Boton { escala: raiz.escala * 0.72; familia: raiz.familia; visible: !pie.sub && !!raiz.actual.video
-                icono: "play"; texto: "Ver ejemplo"; onClic: raiz.ver(raiz.pieK) }
+                icono: "play"; texto: qsTr("Ver"); onClic: raiz.ver(raiz.pieK) }
             // (2-dic, la persona: «coloca abajo poner captions, ya que algunas plantillas no tienen y quisiera poner»)
             // se guarda por plantilla (accion «captions»: estado «captions_plantillas») y el video armado lleva las
             // frases del programa. La que ya trae los suyos lo dice, sin poder pulsarse: no se pondrian dos veces.
@@ -348,9 +372,10 @@ Item {
                 readonly property bool trae: !!raiz.actual.trae_captions
                 activo: !trae
                 principal: !trae && !!raiz.actual.captions
-                icono: trae || raiz.actual.captions ? "palomita" : "texto"
-                texto: trae ? "Trae sus captions" : (raiz.actual.captions ? "Con captions" : "Poner captions")
+                icono: trae || raiz.actual.captions ? "palomita" : "texto"      // (la palomita dice que los lleva)
+                texto: "Captions"
                 onClic: if (!trae) raiz.accion("captions", raiz.pieK === "p2" ? "p2" : raiz.pieK.slice(2))
+                Pista { texto: botonCap.trae ? "Trae sus captions" : raiz.actual.captions ? "Con captions" : "Poner captions" }
             }
             // en las de subir, «Elegir video». Se crea al llegar a ellas, ya con su tamaño: un boton blanco (principal)
             // que cambia de ancho estando blanco —o que nace escondido y luego cambia la escala— deja su resplandor
@@ -359,18 +384,29 @@ Item {
             Loader {
                 active: pie.sub; visible: active
                 sourceComponent: Boton { escala: raiz.escala * 0.72; familia: raiz.familia
-                    principal: true; icono: "carpeta"; texto: "Elegir video"
+                    principal: true; icono: "carpeta"; texto: qsTr("Elegir")
                     onClic: raiz.subirYa(raiz.pieK) }
             }
         }
     }
 
     // ---------------------------------------------------------------- los puntos del carrusel (clic = ir)
-    Row {
+    // (24-dic, MEDIDO: en una Row, el punto que crece obligaba a recolocarla y a otro cuadro en cada cuadro) cada uno sabe su sitio
+    Item {
         id: puntos
         anchors.horizontalCenter: parent.horizontalCenter
-        y: raiz.pantY + raiz.pantH + raiz.pieBase - raiz.px(58)
-        spacing: raiz.px(14)
+        y: raiz.pantY + raiz.pantH + raiz.pieBase - raiz.px(58); height: raiz.px(40)
+        readonly property real spacing: raiz.px(14)
+        readonly property int normales: raiz.claves.filter(function (k) { return k.charAt(0) !== "+" }).length      // (los «+» van al final y no crecen)
+        function abre(i) { var g = raiz.grupoDe(raiz.claves[i]); return raiz._p2504 && g !== "" && raiz.claves.length > 1 && (i === 0 || raiz.grupoDe(raiz.claves[i - 1]) !== g) }
+        function letras(i) { return abre(i) ? (raiz.grupoDe(raiz.claves[i]) === "Largos" ? g2.advanceWidth : g1.advanceWidth) + raiz.px(i ? 34 : 14) : 0 }
+        readonly property var sitios: { var r = [], x = 0
+            for (var i = 0; i < raiz.claves.length; i++) { r.push(x); x += letras(i) + raiz.px(i < normales ? 14 : 22) + spacing }
+            r.push(x); return r }
+        function sitio(i) { return (sitios[i] || 0) + raiz.px(44) * Math.max(0, Math.min(1, Math.min(i, normales) - raiz.pos)) }
+        width: Math.max(0, sitio(raiz.claves.length) - spacing)
+        TextMetrics { id: g1; text: qsTr("Tráilers"); font.family: raiz.familia; font.pixelSize: raiz.px(20) }
+        TextMetrics { id: g2; text: qsTr("Largos"); font.family: raiz.familia; font.pixelSize: raiz.px(20) }
         opacity: raiz.sale(0.56); transform: Translate { y: raiz.px(18) * (1 - raiz.sale(0.56)) }
         visible: !raiz._p2205 || raiz.claves.length > 1         // (mejora 2205) con una sola pantalla no hay qué pasar
         Repeater {
@@ -381,15 +417,13 @@ Item {
                 readonly property bool mas: modelData.charAt(0) === "+"
                 readonly property real enc: zonaPt.containsMouse ? 1 : 0
                 readonly property string grupo: raiz.grupoDe(modelData)
-                readonly property bool abre: raiz._p2504 && grupo !== "" && raiz.claves.length > 1
-                                             && (index === 0 || raiz.grupoDe(raiz.claves[index - 1]) !== grupo)
-                readonly property real extra: abre ? etqG.implicitWidth + raiz.px(index ? 34 : 14) : 0
+                readonly property bool abre: puntos.abre(index)
+                readonly property real extra: puntos.letras(index)
                 readonly property real punto: mas ? raiz.px(22) : raiz.px(14) + raiz.px(44) * w
-                width: punto + extra; height: raiz.px(40)
+                x: puntos.sitio(index); width: punto + extra; height: raiz.px(40)
                 Text { id: etqG; visible: pt.abre; x: index ? raiz.px(20) : 0; anchors.verticalCenter: parent.verticalCenter
-                    text: pt.grupo; color: "white"; font.family: raiz.familia; font.pixelSize: raiz.px(15)
-                    font.letterSpacing: raiz.px(3)
-                    opacity: raiz.grupoDe(raiz.focoVivo) === pt.grupo ? 0.78 : 0.34
+                    text: qsTr(pt.grupo); color: "white"; font.family: raiz.familia; font.pixelSize: raiz.px(20)
+                    opacity: raiz.grupoDe(raiz.focoVivo) === pt.grupo ? 0.85 : 0.38
                     Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } }
                 Rectangle { visible: !pt.mas; anchors.verticalCenter: parent.verticalCenter; x: pt.extra; width: pt.punto; height: Math.max(3, raiz.px(6)); radius: height / 2
                     color: "white"; opacity: Math.min(1, 0.28 + 0.72 * pt.w + 0.3 * pt.enc) }
@@ -411,7 +445,7 @@ Item {
     // (la persona: «en la página de Horizontal abajo deja un icono de ver más y metes estas intros, y la que seleccione
     // le aplicas la intro; esto aplica para todos los horizontales») Abajo a la derecha, a la altura de los puntos:
     // dice la intro en uso y abre las de composición (accion «mas_intros»: trailer_xv._mas_intros). Si no cabe junto
-    // a los puntos, queda solo el icono.
+    // a los puntos, queda solo el icono. (24-dic) «Ver más» es una flecha.
     // (22-dic, mejora 2546, la persona: «mejora el final», «dame propuestas») debajo de la de la intro, la del FINAL del
     // tráiler: con qué composición de fotos cierra (accion «mas_finales»: trailer_xv._mas_finales). Las dos del mismo
     // ancho; si no caben junto a los puntos o a los botones, quedan solo los iconos.
@@ -438,7 +472,7 @@ Item {
         objectName: "verMasFinales"
         visible: !!raiz.d.final_nombre
         rotulo: qsTr("Final"); pide: "mas_finales"
-        enUso: raiz.d.final_nombre || ""
+        enUso: raiz.d.final_nombre === "Como la intro" ? "Igual" : raiz.d.final_nombre || ""
         y: raiz.pantY + raiz.pantH + raiz.pieBase - raiz.px(69)
         llegaPastilla: raiz.sale(0.66)
         Rectangle {                                  // una foto con su margen para el nombre: se ladea al pasar el ratón
@@ -643,6 +677,7 @@ Item {
 
     // (26-nov) soltar un video en la pagina = subirlo como plantilla de tráiler
     DropArea {
+        id: zonaSoltar
         anchors.fill: parent
         onDropped: (drop) => { if (drop.hasUrls) { raiz.esperaNueva = true; raiz.soltado(drop.urls); drop.accept() } }
     }
@@ -662,7 +697,7 @@ Item {
         Keys.onEnterPressed: raiz.accion(pv.pide, 0)
         Keys.onSpacePressed: raiz.accion(pv.pide, 0)
         Anillo { de: pv; aire: raiz.px(5); grosor: raiz.px(3) }
-        readonly property real entero: icoPV.width + txtPV.implicitWidth + masPV.implicitWidth + raiz.px(24) + raiz.px(48)
+        readonly property real entero: icoPV.width + txtPV.implicitWidth + usoPV.implicitWidth + masPV.width + raiz.px(38) + raiz.px(48)
         width: raiz.pastChica ? height : raiz.pastW; height: raiz.px(62)
         x: raiz.width - width - raiz.margen
         opacity: llegaPastilla; transform: Translate { y: raiz.px(18) * (1 - pv.llegaPastilla) }
@@ -678,13 +713,19 @@ Item {
             x: raiz.pastChica ? (pv.width - width) / 2 : raiz.px(24) }
         Text { id: txtPV; anchors.verticalCenter: parent.verticalCenter; visible: !raiz.pastChica
             x: icoPV.x + icoPV.width + raiz.px(12)
-            text: pv.rotulo + " · " + pv.enUso; color: "#D5DDE0"
-            font.family: raiz.familia; font.pixelSize: raiz.px(22) }
-        Text { id: masPV; anchors.verticalCenter: parent.verticalCenter; visible: !raiz.pastChica
-            x: pv.width - width - raiz.px(24)
-            text: qsTr("Ver más"); color: pv.encima ? "#FFFFFF" : "#9DB0B6"
+            text: pv.rotulo; color: "#F4F5F5"
+            font.family: raiz.familia; font.pixelSize: raiz.px(23); font.weight: Font.Medium }
+        Text { id: usoPV; anchors.verticalCenter: parent.verticalCenter; visible: !raiz.pastChica
+            x: masPV.x - width - raiz.px(12)
+            text: qsTr(pv.enUso); color: pv.encima ? "#D5DDE0" : "#8E9A9E"
             Behavior on color { ColorAnimation { duration: 160 } }
-            font.family: raiz.familia; font.pixelSize: raiz.px(22); font.weight: Font.DemiBold }
+            font.family: raiz.familia; font.pixelSize: raiz.px(22) }
+        Image { id: masPV; anchors.verticalCenter: parent.verticalCenter; visible: !raiz.pastChica
+            x: pv.width - width - raiz.px(20) + (pv.encima && !raiz.sinMov ? raiz.px(4) : 0); width: raiz.px(22); height: width; opacity: pv.encima ? 1 : 0.6; mipmap: true
+            Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            source: "image://icono/flecha/F4F5F5/" + Math.max(8, width); sourceSize: Qt.size(width * 4, height * 4) }
+        Accessible.role: Accessible.Button; Accessible.name: rotulo + ": " + enUso
+
         MouseArea { id: zonaPV; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
             onClicked: raiz.accion(pv.pide, 0) }
     }
@@ -724,7 +765,7 @@ Item {
         visible: ad < 3.5 && e > 0 && asoma
         // el marco
         Rectangle { anchors.fill: parent; anchors.margins: -1; radius: raiz.radio + 1; color: "#0B0D0E"
-            border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10 + 0.25 * c.enc) }
+            border.width: c.subir ? 0 : 1; border.color: Qt.rgba(1, 1, 1, 0.10 + 0.25 * c.enc) }
         // la portada, con las esquinas redondas
         Item {
             anchors.fill: parent; visible: !c.subir
@@ -785,43 +826,45 @@ Item {
         // la vecina, mas oscura (se aclara con el raton encima)
         Rectangle { anchors.fill: parent; radius: raiz.radio; color: "#050607"
             opacity: 0.58 * c.a * (1 - 0.5 * c.enc); visible: !c.subir && opacity > 0.001 }
-        // «En uso», sobre la pantalla
+        // en uso: su palomita verde (24-dic: sin letras; el botón de abajo ya lo dice). Al centro, en su esquina; en las vecinas, del
+        // lado que asoma (en la de la derecha la otra esquina la tapa la del centro)
         Rectangle {
             readonly property bool si: !c.subir && !!c.dat.usada
-            // (8-dic noche) en una automática, por dentro del marco dorado de su portada (antes le caía encima)
-            x: c.dat.auto ? Math.round(c.height * 0.06) + raiz.px(22) : raiz.px(34); y: x; height: raiz.px(54); width: filaU.width + raiz.px(42); radius: height / 2
-            color: Qt.rgba(0.03, 0.035, 0.04, 0.72); border.width: 1; border.color: Qt.rgba(43 / 255, 208 / 255, 140 / 255, 0.55)
-            // (en la vecina de la derecha quedaba medio tapada por la del centro: ahi va un punto verde junto al nombre)
+            readonly property real orla: c.dat.auto ? Math.round(c.height * 0.06) + raiz.px(20) : raiz.px(30)      // (por dentro del marco dorado de una automática)
+            width: Math.round(raiz.px(56) * (1 + 0.45 * c.a)); height: width; radius: width / 2; antialiasing: true; color: "#5CD69A"
+            readonly property real tapa: c.width * (0.15 + 0.1 * Math.max(0, Math.min(1, c.ad - 1)))      // (lo que le tapa la de delante)
+            x: c.dd > 0 ? orla + c.a * tapa : orla + c.a * (c.width - tapa - width - 2 * orla); y: orla
             property real k: si ? 1 : 0
-            Behavior on k { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-            opacity: k * (1 - c.a); scale: 0.8 + 0.2 * k; transformOrigin: Item.Left; visible: opacity > 0.001
-            Row { id: filaU; anchors.centerIn: parent; spacing: raiz.px(12)
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: raiz.px(12); height: width; radius: width / 2; color: "#2BD08C" }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("En uso"); color: "#2BD08C"
-                    font.family: raiz.familia; font.pixelSize: raiz.px(24); font.weight: Font.Medium } }
+            Behavior on k { NumberAnimation { duration: raiz.sinMov ? 0 : 340; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
+            scale: 0.4 + 0.6 * k; opacity: Math.min(1, k * 1.6); visible: k > 0.01
+            Image { anchors.centerIn: parent; width: Math.round(parent.width * 0.58); height: width; mipmap: true
+                source: "image://icono/palomita/0B1211/32"; sourceSize: Qt.size(128, 128) }
         }
-        // el nombre, en las vecinas (del lado que asoma), con su punto verde si es la que esta en uso
-        // (8-dic noche) la portada de una automática ya trae su nombre: ahí solo se dice si está en uso, por dentro del marco
-        Row { id: nombreV; visible: !c.subir && c.a > 0.01 && (!c.dat.auto || !!c.dat.usada); opacity: c.a; spacing: Math.round(c.height * 0.022)
+        // el nombre de la vecina, del lado que asoma (la portada de una automática ya trae el suyo)
+        Text { visible: opacity > 0.01 && !c.subir && !c.dat.auto; opacity: c.a
             x: c.dd > 0 ? Math.round(c.width * 0.167) : Math.round(c.width * 0.833) - width
-            anchors.bottom: parent.bottom; anchors.bottomMargin: Math.round(c.height * (c.dat.auto ? 0.092 : 0.05))
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; visible: !!c.dat.usada
-                width: Math.max(6, Math.round(c.height * 0.026)); height: width; radius: width / 2; color: "#2BD08C" }
-            Text { width: Math.min(implicitWidth, c.width * 0.5); elide: Text.ElideRight
-                text: c.dat.auto ? qsTr("En uso") : (c.dat.titulo || ""); color: c.dat.auto ? "#2BD08C" : "white"; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
-                font.family: raiz.familia; font.pixelSize: Math.max(12, Math.round(c.height * 0.062)); font.weight: Font.Light } }
-        // las de subir
-        Item { anchors.fill: parent; visible: c.subir; opacity: 1 - 0.4 * c.a
-            Rectangle { anchors.fill: parent; radius: raiz.radio; color: Qt.rgba(1, 1, 1, 0.03 + 0.05 * c.enc) }
-            Column { anchors.centerIn: parent; spacing: Math.round(c.height * 0.045)
-                Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: Math.round(c.height * 0.18); height: width; radius: width / 2
-                    color: "transparent"; border.width: Math.max(1, raiz.px(3)); border.color: Qt.rgba(1, 1, 1, 0.30 + 0.5 * c.enc)
-                    Rectangle { anchors.centerIn: parent; width: Math.round(parent.width * 0.36); height: Math.max(2, raiz.px(4)); radius: height / 2; color: "#E8EDEE" }
-                    Rectangle { anchors.centerIn: parent; height: Math.round(parent.width * 0.36); width: Math.max(2, raiz.px(4)); radius: width / 2; color: "#E8EDEE" } }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: c.dat.titulo || ""; color: "white"
-                    font.family: raiz.familia; font.pixelSize: Math.max(12, Math.round(c.height * 0.067)); font.weight: Font.Light }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: c.dat.corto || ""; color: "#9FADB2"
-                    font.family: raiz.familia; font.pixelSize: Math.max(10, Math.round(c.height * 0.043)) } }
+            anchors.bottom: parent.bottom; anchors.bottomMargin: Math.round(c.height * 0.05)
+            width: Math.min(implicitWidth, c.width * 0.5); elide: Text.ElideRight
+            text: c.dat.titulo || ""; color: "white"; style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.5)
+            font.family: raiz.familia; font.pixelSize: Math.max(12, Math.round(c.height * 0.068)); font.weight: Font.Normal }
+        // las de subir: el gesto que lo cuenta, en un hueco de borde partido (aquí se suelta un video)
+        Loader { anchors.fill: parent; active: c.subir; asynchronous: true
+            sourceComponent: Item {
+                Rectangle { anchors.fill: parent; radius: raiz.radio; color: Qt.rgba(1, 1, 1, zonaSoltar.containsDrag ? 0.09 : 0.03 + 0.03 * c.enc) }
+                Shape { anchors.fill: parent; preferredRendererType: Shape.CurveRenderer; opacity: zonaSoltar.containsDrag ? 1 : 0.42 + 0.4 * c.enc
+                    ShapePath { strokeColor: zonaSoltar.containsDrag ? "#E2B04F" : "#F4F5F5"; strokeWidth: Math.max(1.4, raiz.px(2.6)); fillColor: "transparent"; strokeStyle: ShapePath.DashLine; dashPattern: [5, 5]; capStyle: ShapePath.RoundCap
+                        PathRectangle { x: 1; y: 1; width: raiz.pantW - 2; height: raiz.pantH - 2; radius: raiz.radio } } }
+                GestoPlantilla { id: gesto; anchors.fill: parent; vivo: raiz.activa; luz: 1 - 0.55 * c.a
+                    // una vez al llegar a ella (cuando ya casi está en su sitio) o al entrar en la página; con el ratón encima, otra
+                    Connections { target: c; function onCentroChanged() { if (!c.centro) gesto.para(); else if (raiz.listo) gesto.juega(300) } }
+                    Connections { target: raiz; function onEntro() { if (c.centro) gesto.juega(380 + aguarda.duration, true) } }
+                    Connections { target: zonaC; function onContainsMouseChanged() { if (zonaC.containsMouse && c.centro && !gesto.jugando) gesto.juega(120) } } }
+                // a un lado, un «+»: la de poner otra
+                Rectangle { anchors.centerIn: parent; width: Math.round(c.height * 0.26); height: width; radius: width / 2; antialiasing: true; opacity: c.a; visible: opacity > 0.01
+                    color: Qt.rgba(8 / 255, 11 / 255, 12 / 255, 0.78); border.width: Math.max(1.5, raiz.px(4)); border.color: Qt.rgba(1, 1, 1, 0.55 + 0.45 * c.enc)
+                    Rectangle { anchors.centerIn: parent; width: Math.round(parent.width * 0.4); height: Math.max(2, raiz.px(6)); radius: height / 2; color: "#F4F5F5"; antialiasing: true }
+                    Rectangle { anchors.centerIn: parent; height: Math.round(parent.width * 0.4); width: Math.max(2, raiz.px(6)); radius: width / 2; color: "#F4F5F5"; antialiasing: true } }
+            }
         }
         MouseArea { id: zonaC; anchors.fill: parent; hoverEnabled: true
             cursorShape: !c.centro || c.subir ? Qt.PointingHandCursor : Qt.ArrowCursor

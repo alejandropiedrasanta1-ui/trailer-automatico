@@ -1,9 +1,11 @@
-// (22-dic, mejora 2616) LA IA MIRA: la toma que la IA grande está viendo, cuadro a cuadro y con los cuadros de verdad; debajo,
-// de dónde a dónde dura, cada cuadro mirado con lo que dijo de él y el trozo que sirve; al lado, lo que contestó, letra a
-// letra: qué pasa, el plano, cómo va la cámara, la emoción de 1 a 5 y si sirve. En la cámara lenta, los cuadros pasan según
-// los va sacando («miraya»). Todo viene de datos_analisis._Obra (_dato_mira, _mira): lo que no contestó, no sale.
-// (mejora 2618) Con las notas que la IA da a cada cuadro (2555): sobre la línea, una barra por nota; la cabeza se para en dos
-// cuadros a que se lea lo que vio, y al final se queda el mejor de la toma. En la cámara lenta, lo que dijo al pasar por ahí.
+// (22-dic, mejora 2616) LA IA MIRA: la toma que la IA grande está viendo, cuadro a cuadro y con los cuadros de verdad. En la cámara
+// lenta, los cuadros pasan según los va sacando («miraya»). Todo viene de datos_analisis._Obra (_dato_mira, _mira): lo que no contestó,
+// no sale. (mejora 2618) Con las notas que la IA da a cada cuadro (2555): la cabeza se para en dos cuadros a que se lea lo que vio, y al
+// final se queda el mejor de la toma.
+// (24-dic, la persona: «menos texto es mejor, en vez de texto motion graphics») Un reproductor: la foto llena la escena y, encima, lo que
+// la IA vio en siete palabras como mucho. Abajo, la toma de principio a fin con la nota de cada cuadro, y en oro lo que sirve; arriba, su
+// nota en su aro y, al acabar, los corazones de la emoción y la palomita (o la cruz). El cuadro que no sirve pierde el color, se sacude y
+// lleva el dibujo de por qué.
 import QtQuick
 import QtQuick.Effects
 
@@ -11,41 +13,37 @@ Item {
     id: mi
     property var pagina: null
     property var dia: null             // AnalisisDia: cada toma sale de su hora y vuelve a ella
-    property var mira: null            // {id, tipo, k, n, nombre, hora, cam, i, dur, fin, frase, palabras, marcas, a, b, emo, ver, es, tramo, datos}
-                                       //  y, con notas: {notas: [[dónde, nota]], mejor: una marca, ms}; una marca es [dónde, qué le pasa, imagen, m:ss, nota, frase]
-    property var ya: null              // {n, id, url, u, s, nota, dice, mal}: el cuadro que mira ahora (tipo «vivo»)
+    property var mira: null            // {id, tipo, i, dur, hora, frase, marcas, a, b, emo, ver, seg, luz, pista}
+                                       //  y, con notas: {notas: [[dónde, nota]], mejor: una marca, ms}; una marca es [dónde, el dibujo de lo que le pasa, imagen, m:ss, nota, frase]
+    property var ya: null              // {n, id, url, u, nota, dice, mal}: el cuadro que mira ahora (tipo «vivo»)
+    property var grande: null          // {id, url}: el mejor de esa toma, sacado del video a tamaño de pantalla (llega un segundo después)
     property bool vivo: false
     property bool quieta: false
     property string familia: "Segoe UI"
+    readonly property bool anima: vivo && !quieta
     readonly property color oro: "#E2B04F"
     readonly property color claro: "#C9D2D5"
-    readonly property color gris: "#A4AEB2"
-    readonly property color rojo: "#E0523F"
+    readonly property color rojo: "#E5534B"
     readonly property bool enVivo: mira !== null && mira.tipo === "vivo"
+    readonly property bool lenta: mira !== null && (mira.tipo === "vivo" || mira.tipo === "lenta")
     readonly property var marcas: mira && mira.marcas ? mira.marcas : []
     readonly property var notas: mira && mira.notas ? mira.notas : []
     readonly property var mejor: mira && mira.mejor ? mira.mejor : null
     readonly property int tomaDe: mira ? mira.i : -1
-    // los cuadros de los que dijo algo, según se para en ellos, y al final el mejor de la toma
-    readonly property var dichos: {
-        var ps = marcas.filter(function (q) { return q[4] > 0 && q[5] !== "" }).slice(0, 3)
-        return mejor !== null && !ps.some(function (q) { return q[0] === mejor[0] }) ? ps.slice(0, 2).concat([mejor]) : ps
-    }
-    readonly property string luz: marcas.length ? marcas[Math.floor(marcas.length / 2)][2] : ""
-    readonly property real fw: 712
-    readonly property real fh: 400
+    readonly property string luz: mira ? mira.luz || "" : ""      // (por su archivo: la página la pide desde otro hilo)
+    readonly property real fw: 972
+    readonly property real fh: 547
     property real pos: 0               // la cabeza, de 0 a 1 de la toma
-    property real letras: 0
-    property real sale: 0              // los datos de abajo y el veredicto
+    property real sale: 0              // lo que se sabe al acabar: la emoción, lo que sirve y el veredicto
     property var vistos: []            // en vivo: por dónde ha pasado (0 a 1)
     readonly property int cual: {      // la última marca por la que pasó la cabeza
         var r = -1
         for (var i = 0; i < marcas.length; i++) if (marcas[i][0] <= pos + 0.0005) r = i
         return r
     }
-    function mix(a, b, g) { return a + (b - a) * g }
     function seg(t, a, b) { return Math.max(0, Math.min(1, (t - a) / (b - a))) }
     function oc(g) { return 1 - Math.pow(1 - g, 3) }
+    function ob(g) { var u = g - 1; return 1 + 2.7 * u * u * u + 1.7 * u * u }
 
     // ---- el cuadro que toca: el visor (AnalisisFoto) no sale vacío ni con el de la toma de antes
     readonly property bool hayCuadro: mira !== null && visor.toma === mira.id
@@ -56,20 +54,33 @@ Item {
     onTocaChanged: ponToca()
     function ponToca() {                                     // (de «mira» mismo: recién cambiada, «mejor» y «marcas» son los de antes)
         var q = !mira ? null : toca === -2 ? mira.mejor || null : toca >= 0 && mira.marcas ? mira.marcas[toca] || null : null
-        lee(q ? q[4] || 0 : 0, q ? q[5] || "" : "", q ? q[1] : "")
-        if (q) { pon(q[2]); if (vivo && !quieta) enfoca.restart() }
+        if (!q) return
+        ve(q[4] || 0, q[5] || "", q[1])
+        pon(toca === -2 && grande && grande.id === mira.id ? grande.url : q[2]); if (anima) enfoca.restart()
     }
+    onGrandeChanged: if (grande && mira && grande.id === mira.id && toca === -2) { pon(grande.url); if (anima) enfoca.restart() }
     onYaChanged: if (ya && enVivo && ya.id === mira.id) {
-        pon(ya.url); pos = ya.u; vistos = vistos.concat([ya.u]).slice(-260); lee(ya.nota || 0, ya.dice || "", ya.mal || "")
-        if (vivo && !quieta) enfoca.restart()
+        pon(ya.url); pos = ya.u; vistos = vistos.concat([ya.u]).slice(-260); ve(ya.nota || 0, ya.dice || "", ya.mal || "")
+        if (anima) enfoca.restart()
     }
-    // lo que vio en ese cuadro: solo cambia si dice otra cosa
-    function lee(nota, texto, mal) {
-        if (!nota) { dicho.hay = false; return }
-        if (dicho.hay && dicho.texto === texto && dicho.nota === nota) return
-        dicho.nota = nota; dicho.texto = texto; dicho.mal = mal; dicho.hay = true
-        if (vivo && !quieta) escribe.restart(); else { escribe.stop(); dicho.va = 1 }
+    // lo que se sabe de ese cuadro: su nota, por qué no sirve y lo que vio. (Uno que no dijo nada no borra la frase de antes: parpadeaba)
+    property int nota: 0
+    property string mal: ""
+    function ve(n, texto, que) {
+        nota = n; mal = que
+        if (n) { if (anima) pone.restart(); else { pone.stop(); notaF = 1 } }
+        if (texto !== "") dice(texto)
     }
+    property real notaF: 1
+    NumberAnimation { id: pone; target: mi; property: "notaF"; from: 0; to: 1; duration: 620 }
+    property string texto: ""
+    property real letras: 1
+    function dice(t) {
+        if (t === texto) return
+        texto = t
+        if (anima && t !== "") escribe.restart(); else { escribe.stop(); letras = 1 }
+    }
+    NumberAnimation { id: escribe; target: mi; property: "letras"; from: 0; to: 1; duration: 640 }
     // el camino de la cabeza: [desde, hasta (0 a 1 del tiempo), de dónde, a dónde]; entre uno y otro está parada en una frase
     property var pasos: []
     property real av: 0
@@ -99,43 +110,43 @@ Item {
         if (!mira) return
         // (todo de «mira»: al cambiar, «marcas» y «enVivo» son aún los de la toma de antes, y salía su cuadro con estas palabras)
         var ms = mira.marcas || [], v = mira.tipo === "vivo"
-        corre.stop(); vistos = []; pasos = []; if (v) lee(0, "", "")
+        corre.stop(); vistos = []; pasos = []; nota = 0; mal = ""; dice(mira.frase || "")
         sinCorrer = !vivo && !quieta && !v
-        if (quieta || !vivo) { pos = v ? 0 : 1; letras = 1; sale = 1; sube = 1; deToma = mira.id; ponToca(); return }
-        pos = -0.01; letras = 0; sale = 0; sube = 0; av = 0; deToma = mira.id
+        if (quieta || !vivo) { pos = v ? 0 : 1; sale = 1; sube = 1; deToma = mira.id; ponToca(); return }
+        pos = -0.01; sale = 0; sube = 0; av = 0; deToma = mira.id
         if (!v && ms.length) pon(ms[0][2])                   // el primero, ya: la toma entra con lo suyo
-        tardaLetras = v ? 200 : 1900; tardaPos = v ? 1 : mira.ms || Math.max(2600, Math.min(4700, 420 * ms.length))
+        tardaPos = v ? 1 : mira.ms || Math.max(2600, Math.min(4700, 420 * ms.length))
         pasos = v ? [] : camino(ms, tardaPos)
         corre.restart()
     }
     property bool sinCorrer: false     // llegó con la escena aún escondida (la cinta bajando): corre al salir
     onVivoChanged: if (vivo && mira && !enVivo && (sale < 1 || sinCorrer)) empieza()
-    property int tardaLetras: 1900
     property int tardaPos: 2600
     property real sube: 0              // las barras de las notas, levantándose de la primera a la última
-    ParallelAnimation {
+    SequentialAnimation {
         id: corre
-        NumberAnimation { target: mi; property: "letras"; to: 1; duration: mi.tardaLetras }
-        NumberAnimation { target: mi; property: "sube"; to: 1; duration: 1500 }
-        SequentialAnimation {
-            PauseAnimation { duration: 120 }
+        PauseAnimation { duration: 120 }
+        ParallelAnimation {
+            NumberAnimation { target: mi; property: "sube"; to: 1; duration: 1400 }
             NumberAnimation { target: mi; property: "av"; from: 0; to: 1; duration: mi.tardaPos }
         }
-        SequentialAnimation {
-            PauseAnimation { duration: 1700 }
-            NumberAnimation { target: mi; property: "sale"; to: 1; duration: 1500 }
-        }
+        NumberAnimation { target: mi; property: "sale"; to: 1; duration: 1400 }
     }
 
-    // ---- el cuadro
     AnalisisFoto {
         id: visor
-        x: 0; y: 4; z: nace < 1 ? 20 : 0; width: mi.fw; height: mi.fh; radio: 16
-        cinta: mi.dia; vivo: mi.vivo && !mi.quieta; seco: mi.enVivo
+        x: (mi.width - mi.fw) / 2; y: 4; z: nace < 1 ? 20 : 0; width: mi.fw; height: mi.fh; radio: 18
+        cinta: mi.dia; vivo: mi.anima; seco: mi.enVivo; velo: 0.44
         opacity: mi.hayCuadro || nace < 1 ? 1 : 0
-        Behavior on opacity { enabled: mi.vivo && !mi.quieta; NumberAnimation { duration: 240 } }
-        velo: dicho.visible ? 0.40 * dicho.opacity : 0
-        fuera: dicho.hay && dicho.nota < 5 && dicho.va > 0.6
+        Behavior on opacity { enabled: mi.anima; NumberAnimation { duration: 240 } }
+        // mientras la recorre, por cada cuadro; al acabar manda la toma: si vale, no se queda en gris porque su mejor cuadro sea flojo
+        readonly property bool vale: mi.mira !== null && (mi.mira.ver === "buena" || mi.mira.ver === "recortar") && mi.sale > 0.3
+        readonly property bool mala: mi.mira !== null && mi.mira.ver === "mala" && mi.sale > 0.3
+        fuera: mala || !vale && (mi.mal !== "" || mi.nota > 0 && mi.nota < 5) && mi.notaF > 0.4
+        colorBorde: mi.toca === -2 && mi.nota >= 8 ? "#E2B04F" : "#38FFFFFF"
+        Rectangle { x: 1; y: 1; width: parent.width - 2; height: 118; topLeftRadius: 17; topRightRadius: 17
+            gradient: Gradient { GradientStop { position: 0; color: "#A8060B0D" } GradientStop { position: 1; color: "#00060B0D" } } }
+        Pista { texto: mi.mira ? mi.mira.pista || "" : "" }
         // las esquinas del visor: se cierran un poco con cada cuadro
         property real cierra: 1
         NumberAnimation { id: enfoca; target: visor; property: "cierra"; from: 0; to: 1; duration: 340; easing.type: Easing.OutCubic }
@@ -143,199 +154,125 @@ Item {
             model: 4
             Item {
                 required property int index
-                readonly property real m: 20 - 8 * (1 - visor.cierra)
+                readonly property real m: 20 - 9 * (1 - visor.cierra)
                 x: index % 2 ? visor.width - m : m; y: index > 1 ? visor.height - m : m; z: 5
                 opacity: 0.55 + 0.45 * visor.cierra
-                Rectangle { width: 26; height: 2.5; radius: 1; color: visor.fuera ? mi.rojo : "#F4F5F5"; x: parent.index % 2 ? -26 : 0; y: parent.index > 1 ? -2.5 : 0 }
-                Rectangle { width: 2.5; height: 26; radius: 1; color: visor.fuera ? mi.rojo : "#F4F5F5"; x: parent.index % 2 ? -2.5 : 0; y: parent.index > 1 ? -26 : 0 }
+                Rectangle { width: 28; height: 2.5; radius: 1; color: visor.fuera ? mi.rojo : "#F4F5F5"; x: parent.index % 2 ? -28 : 0; y: parent.index > 1 ? -2.5 : 0 }
+                Rectangle { width: 2.5; height: 28; radius: 1; color: visor.fuera ? mi.rojo : "#F4F5F5"; x: parent.index % 2 ? -2.5 : 0; y: parent.index > 1 ? -28 : 0 }
             }
         }
-        // lo que vio en ese cuadro, como un subtítulo, con su nota; si no sirve, por qué
-        Item {
-            id: dicho
-            property bool hay: false
-            property int nota: 0
-            property string texto: ""
-            property string mal: ""
-            property real va: 1
-            readonly property real cabe: Math.min(478, todoDicho.implicitWidth)
-            z: 6; x: 5; width: parent.width - 10; height: 132; y: parent.height - height - 5
-            opacity: hay ? 1 : 0; visible: opacity > 0.01
-            Behavior on opacity { enabled: mi.vivo && !mi.quieta; NumberAnimation { duration: 220 } }
-            NumberAnimation { id: escribe; target: dicho; property: "va"; from: 0; to: 1; duration: 720 }
-            Item {
-                x: (parent.width - width) / 2; width: 74 + dicho.cabe; height: 60; y: parent.height - (dicho.mal !== "" ? 81 : 74)
-                AnalisisNota { nota: dicho.nota; va: dicho.va; familia: mi.familia; width: 58 }
-                Text { id: todoDicho; visible: false; text: dicho.texto; font: letrero.font }
-                Text {
-                    id: letrero
-                    readonly property int n: Math.ceil(Math.min(1, dicho.va * 1.15) * dicho.texto.length)
-                    x: 74; width: dicho.cabe + 1; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: dicho.mal !== "" ? -10 : 0
-                    wrapMode: Text.WordWrap; maximumLineCount: 2; lineHeight: 1.04; textFormat: Text.StyledText
-                    text: dicho.texto.slice(0, n).replace(/&/g, "&amp;").replace(/</g, "&lt;") + (n < dicho.texto.length ? "<font color=\"#00000000\">" + dicho.texto.slice(n).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</font>" : "")
-                    color: "#F4F5F5"; font.family: mi.familia; font.pixelSize: 21; font.weight: Font.DemiBold
+
+        // ---- la hora; en la cámara lenta, el caracol y, al acabar, los segundos que valen
+        Text { id: hora; z: 6; x: 40; y: 32; text: mi.mira ? mi.mira.hora : ""; color: "#F4F5F5"; font.family: mi.familia; font.pixelSize: 34; font.weight: Font.Bold; font.features: { "tnum": 1 } }
+        Row {
+            z: 6; x: 40 + (hora.text !== "" ? hora.width + 26 : 0); anchors.verticalCenter: hora.verticalCenter; spacing: 11; visible: mi.lenta
+            Image { width: 36; height: 36; source: mi.lenta ? "image://icono/lento/E2B04F/22" : ""; sourceSize: Qt.size(72, 72); smooth: true }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: mi.mira ? mi.mira.seg || "" : ""; opacity: mi.seg(mi.sale, 0.3, 0.6); color: mi.oro
+                font.family: mi.familia; font.pixelSize: 30; font.weight: Font.Bold; font.features: { "tnum": 1 } }
+        }
+        // ---- cuánta emoción hay: de uno a cinco corazones
+        Row {
+            z: 6; x: hora.x; y: 82; spacing: 7; visible: mi.mira !== null && mi.mira.emo > 0 && mi.sale > 0
+            Repeater {
+                model: 5
+                Image {
+                    required property int index
+                    readonly property bool lleno: mi.mira !== null && index < mi.mira.emo
+                    readonly property real g: mi.seg(mi.sale, 0.08 * index, 0.08 * index + 0.3)
+                    width: 25; height: 25; scale: Math.max(0, mi.ob(g)); opacity: lleno ? 1 : 0.32
+                    source: "image://icono/" + (lleno ? "corazon_lleno/F07FB4" : "corazon/FFFFFF") + "/15"; sourceSize: Qt.size(50, 50); smooth: true
                 }
-                Text { x: 74; anchors.top: letrero.bottom; anchors.topMargin: 1; text: dicho.mal; visible: text !== ""; opacity: mi.seg(dicho.va, 0.7, 1)
-                    color: "#F0806F"; font.family: mi.familia; font.pixelSize: 15; font.weight: Font.DemiBold }
             }
         }
-        // lo que dijo de ESE cuadro (solo lo que está mal; si trae su frase, va con ella)
+        // ---- la nota de ese cuadro y, al acabar, si la toma sirve: palomita, tijeras (se recorta) o cruz
+        Item {
+            z: 6; x: parent.width - 122; y: 30; width: 86; height: 86
+            readonly property bool juzgada: mi.mira !== null && mi.mira.ver !== "" && mi.sale > 0.42 && !mi.enVivo
+            readonly property bool conNota: mi.nota > 0 && !(juzgada && (mi.nota < 5) !== (mi.mira.ver === "mala"))      // (un 4 en rojo con su palomita verde no hay quien lo entienda: manda el veredicto)
+            visible: conNota || juzgada
+            Rectangle { anchors.fill: parent; radius: 43; color: "#B80A1012"; visible: parent.conNota }
+            AnalisisNota { anchors.centerIn: parent; width: 76; nota: mi.nota; va: mi.notaF; familia: mi.familia; visible: parent.conNota }
+            Aro {
+                readonly property bool solo: !parent.conNota
+                visible: parent.juzgada
+                width: solo ? 72 : 38; height: width; x: solo ? 7 : 58; y: solo ? 7 : 56; vivo: mi.anima
+                estado: !parent.juzgada ? "espera" : mi.mira.ver === "mala" ? "mal" : "listo"
+                Rectangle { z: -1; anchors.fill: parent; anchors.margins: -4; radius: width / 2; color: "#E60A1012" }
+            }
+        }
+        // ---- por qué ese cuadro no sirve
         Rectangle {
-            readonly property string dice: mi.cual >= 0 && mi.pos < 1 && !(mi.marcas[mi.cual][4] > 0) ? mi.marcas[mi.cual][1] : ""
-            property string ultimo: ""
-            onDiceChanged: if (dice !== "") ultimo = dice
-            z: 6; x: 30; y: parent.height - 62; height: 32; width: malo.implicitWidth + 26; radius: 16; color: "#E0140A08"; border.width: 1; border.color: mi.rojo
-            opacity: dice !== "" && !dicho.visible ? 1 : 0; visible: opacity > 0.01      // (van en el mismo sitio: espera a que se quite)
-            Behavior on opacity { enabled: mi.vivo; NumberAnimation { duration: 160 } }
-            Text { id: malo; anchors.centerIn: parent; text: parent.ultimo; color: "#F6C9C1"; font.family: mi.familia; font.pixelSize: 16; font.weight: Font.DemiBold }
+            z: 6; width: 92; height: 92; radius: 46; anchors.centerIn: parent; anchors.verticalCenterOffset: -20; color: "#D8140A08"; border.width: 2; border.color: mi.rojo
+            property string que: ""
+            readonly property string pide: visor.vale ? "" : mi.mal
+            onPideChanged: if (pide !== "") que = pide
+            property real g: pide !== "" ? 1 : 0
+            Behavior on g { id: gB; enabled: mi.anima; NumberAnimation { duration: gB.targetValue > 0.5 ? 380 : 140 } }
+            opacity: Math.min(1, 2 * g); scale: pide !== "" ? Math.max(0, mi.ob(g)) : 1; visible: g > 0.01
+            Image { anchors.centerIn: parent; width: 48; height: 48; source: parent.que === "" ? "" : "image://icono/" + parent.que + "/FFC9C2/29"; sourceSize: Qt.size(96, 96); smooth: true }
         }
-    }
-
-    // ---- la nota de cada cuadro de la toma, en su sitio de la línea: se levantan una tras otra y se encienden al pasar la cabeza
-    Item {
-        id: barras
-        readonly property real grueso: Math.max(2.5, Math.min(12, 0.62 * width / Math.max(1, mi.notas.length)))
-        x: 0; y: regla.y - 34; width: mi.fw; height: 40; visible: mi.notas.length > 0
-        Repeater {
-            model: mi.notas.length
-            Rectangle {
-                required property int index
-                readonly property var q: mi.notas[index] || [0, 0]
-                x: Math.max(0, Math.min(barras.width - width, q[0] * barras.width - width / 2)); width: barras.grueso
-                height: Math.max(2, 4 * q[1] * mi.oc(mi.seg(mi.sube, q[0] * 0.62, q[0] * 0.62 + 0.38))); y: 40 - height
-                radius: Math.min(2, width / 2); color: q[1] < 5 ? mi.rojo : q[1] >= 8 ? mi.oro : mi.claro
-                opacity: mi.enVivo || q[0] <= mi.pos + 0.001 ? 1 : 0.42
-            }
-        }
-        Rectangle {                     // el mejor, al final
-            visible: mi.toca === -2; width: 7; height: 7; radius: 3.5; color: mi.mejor && mi.mejor[4] < 5 ? mi.rojo : "#F4F5F5"
-            x: mi.mejor ? mi.mejor[0] * barras.width - 3.5 : 0; y: mi.mejor ? 40 - 4 * mi.mejor[4] - 11 : 0
-        }
-    }
-
-    // ---- de principio a fin: dónde mira, qué dijo y qué trozo sirve
-    Item {
-        id: regla
-        x: 0; y: visor.y + mi.fh + (mi.notas.length ? 48 : 30); width: mi.fw; height: 46
-        visible: mi.mira !== null && mi.mira.dur > 0
-        Rectangle { y: 8; width: parent.width; height: 6; radius: 3; color: "#24FFFFFF" }
-        Rectangle { y: 8; height: 6; radius: 3; color: mi.oro; visible: mi.mira !== null && mi.mira.b > mi.mira.a && mi.mira.ver !== "mala"
-            x: mi.mira ? mi.mira.a * regla.width : 0; width: mi.mira ? Math.max(0, mi.mira.b - mi.mira.a) * regla.width * mi.oc(mi.seg(mi.sale, 0.2, 0.9)) : 0 }
-        Repeater {                      // en vivo: cada cuadro por el que ya pasó
-            model: mi.enVivo ? mi.vistos.length : 0
-            Rectangle { required property int index; width: 2; height: 12; radius: 1; y: 5; color: mi.claro; opacity: 0.55; x: (mi.vistos[index] || 0) * regla.width - 1 }
-        }
-        Repeater {
-            model: mi.marcas.length
-            Rectangle {
-                id: punto
-                required property int index
-                readonly property var q: mi.marcas[index] || [0, "", "", ""]
-                readonly property bool paso: mi.cual >= index
-                width: 13; height: 13; radius: 6.5; y: 4.5; x: Math.max(0, Math.min(regla.width - 13, q[0] * regla.width - 6.5))
-                color: !paso ? "#3A4548" : q[1] !== "" ? mi.rojo : "#F4F5F5"; border.width: 2; border.color: "#0A1012"
-                scale: mi.cual === index && mi.pos < 1 ? 1.5 : 1
-                Behavior on scale { enabled: mi.vivo; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                Behavior on color { enabled: mi.vivo; ColorAnimation { duration: 180 } }
-            }
-        }
-        Rectangle {                     // la cabeza
-            x: Math.max(0, Math.min(1, mi.pos)) * regla.width - 1.25; y: mi.notas.length ? -38 : -6; width: 2.5; height: 28 - y; radius: 1; color: mi.oro
-            opacity: mi.enVivo || mi.pos < 1 ? 1 : 0
-            Behavior on opacity { enabled: mi.vivo; NumberAnimation { duration: 300 } }
-            Behavior on x { enabled: mi.enVivo && mi.vivo && !mi.quieta; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-        }
-        Text { y: 27; text: "0:00"; color: mi.gris; font.family: mi.familia; font.pixelSize: 13; font.features: { "tnum": 1 } }
-        Text { y: 27; anchors.right: parent.right; text: mi.mira ? mi.mira.fin : ""; color: mi.gris; font.family: mi.familia; font.pixelSize: 13; font.features: { "tnum": 1 } }
-    }
-
-    // ---- lo que contestó
-    Item {
-        x: mi.fw + 44; y: 0; width: mi.width - x - 6; height: 470
-        Text { id: hora; text: mi.mira ? mi.mira.hora : ""; color: "#F4F5F5"; font.family: mi.familia; font.pixelSize: 44; font.weight: Font.Bold; font.letterSpacing: -0.6; font.features: { "tnum": 1 } }
-
-        Text { x: 1; y: 54; width: parent.width; elide: Text.ElideMiddle; text: mi.mira ? mi.mira.nombre : ""; color: mi.gris; font.family: mi.familia; font.pixelSize: 14 }
-
-        // la frase, letra a letra (la de abajo, invisible, guarda el sitio: los renglones no brincan)
+        // ---- lo que vio, como un subtítulo (lo que falta por escribir, invisible, guarda el sitio)
         Text {
-            id: frase
-            readonly property string todo: mi.mira ? mi.enVivo ? "Medio segundo a medio segundo: lo que puede ir en cámara lenta" : mi.mira.tipo === "lenta" ? "Cámara lenta" : mi.mira.frase : ""
-            readonly property int n: Math.ceil(mi.letras * todo.length)
-            y: 92; width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.12; textFormat: Text.StyledText
-            text: todo.slice(0, n).replace(/&/g, "&amp;").replace(/</g, "&lt;") + (n < todo.length ? "<font color=\"#00000000\">" + todo.slice(n).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</font>" : "")
-            color: "#F4F5F5"; font.family: mi.familia; font.pixelSize: mi.enVivo ? 24 : 29; font.weight: Font.DemiBold; maximumLineCount: 5
-        }
-        Repeater {                      // lo que pasa o lo que se ve, una cosa tras otra
-            model: mi.mira ? mi.mira.palabras.length : 0
-            Text {
-                required property int index
-                readonly property real g: mi.oc(mi.seg(mi.letras * 1.25 * mi.mira.palabras.length, index, index + 1))
-                y: 92 + index * 46 + 14 * (1 - g); opacity: g
-                text: mi.mira.palabras[index] || ""; color: index === 0 ? "#F4F5F5" : mi.claro
-                font.family: mi.familia; font.pixelSize: 32 - Math.min(2, index) * 3; font.weight: Font.DemiBold
-            }
+            readonly property int n: Math.ceil(Math.min(1, mi.letras * 1.1) * mi.texto.length)
+            z: 6; anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - (mi.notas.length ? 122 : 104); textFormat: Text.StyledText
+            text: mi.texto.slice(0, n).replace(/&/g, "&amp;").replace(/</g, "&lt;") + (n < mi.texto.length ? "<font color=\"#00000000\">" + mi.texto.slice(n).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</font>" : "")
+            color: "#FFFFFF"; font.family: mi.familia; font.pixelSize: 33; font.weight: Font.DemiBold; font.letterSpacing: -0.3
+            scale: Math.min(1, (visor.width - 90) / Math.max(1, implicitWidth))
         }
 
-        // el plano, la cámara, la parte y la emoción; o cuántos cuadros miró, su nota media y cuántos de 9 y 10
+        // ---- la toma, de principio a fin: la nota de cada cuadro, por dónde va y, al acabar, en oro lo que sirve
         Item {
-            y: mi.mira !== null && mi.mira.emo > 0 ? 268 : Math.max(268, 116 + (mi.mira !== null && mi.mira.palabras.length ? mi.mira.palabras.length * 46 : frase.implicitHeight))
-            width: parent.width; visible: mi.mira !== null && mi.mira.datos.length > 0
-            Row {
-                spacing: 24
-                Repeater {
-                    model: mi.mira ? mi.mira.datos.length : 0
-                    Item {
-                        required property int index
-                        readonly property var q: mi.mira.datos[index] || ["", ""]
-                        readonly property real g: mi.oc(mi.seg(mi.sale, index * 0.12, index * 0.12 + 0.4))
-                        width: Math.max(104, rotuloD.implicitWidth, valorD.implicitWidth); height: 46; opacity: g      // (el ancho, el de su palabra: «desordenada» tocaba la de al lado)
-                        Text { id: rotuloD; y: 10 * (1 - parent.g); text: parent.q[0]; color: mi.gris; font.family: mi.familia; font.pixelSize: 14 }
-                        Text { id: valorD; y: 19 + 10 * (1 - parent.g); text: parent.q[1]; color: "#F4F5F5"; font.family: mi.familia; font.pixelSize: 20; font.weight: Font.DemiBold }
-                    }
+            id: regla
+            z: 6; x: 40; y: parent.height - 34; width: parent.width - 80; height: 4; visible: mi.mira !== null && mi.mira.dur > 0
+            readonly property real grueso: Math.max(3, Math.min(13, 0.62 * width / Math.max(1, mi.notas.length)))
+            Rectangle { width: parent.width; height: 4; radius: 2; color: "#50FFFFFF" }
+            Repeater {
+                model: mi.notas.length
+                Rectangle {
+                    required property int index
+                    readonly property var q: mi.notas[index] || [0, 0]
+                    x: Math.max(0, Math.min(regla.width - width, q[0] * regla.width - width / 2)); width: regla.grueso
+                    height: Math.max(2, 3.7 * q[1] * mi.oc(mi.seg(mi.sube, q[0] * 0.62, q[0] * 0.62 + 0.38))); y: -3 - height
+                    radius: Math.min(2, width / 2); color: q[1] < 5 ? mi.rojo : q[1] >= 8 ? mi.oro : "#F4F5F5"
+                    opacity: mi.enVivo || q[0] <= mi.pos + 0.001 ? 1 : 0.42
                 }
             }
-            Item {
-                y: 66; visible: mi.mira !== null && mi.mira.emo > 0; opacity: mi.seg(mi.sale, 0.35, 0.6)
-                Text { text: "emoción"; color: mi.gris; font.family: mi.familia; font.pixelSize: 14 }
-                Repeater {
-                    model: 5
-                    Rectangle {
-                        required property int index
-                        readonly property bool lleno: mi.mira !== null && index < mi.mira.emo && mi.sale > 0.42 + index * 0.09
-                        x: index * 30; y: 25; width: 22; height: 22; radius: 11
-                        color: lleno ? mi.oro : "transparent"; border.width: 1.5; border.color: lleno ? mi.oro : "#4A575B"
-                        scale: lleno ? 1 : 0.8
-                        Behavior on scale { enabled: mi.vivo && !mi.quieta; NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
-                    }
+            Rectangle { height: 4; radius: 2; color: mi.oro; visible: mi.mira !== null && mi.mira.b > mi.mira.a && mi.mira.ver !== "mala"
+                x: mi.mira ? mi.mira.a * regla.width : 0; width: mi.mira ? Math.max(0, mi.mira.b - mi.mira.a) * regla.width * mi.oc(mi.seg(mi.sale, 0.1, 0.7)) : 0 }
+            Repeater {                      // en vivo: cada cuadro por el que ya pasó
+                model: mi.enVivo ? mi.vistos.length : 0
+                Rectangle { required property int index; width: 2; height: 10; radius: 1; y: -3; color: mi.claro; opacity: 0.55; x: (mi.vistos[index] || 0) * regla.width - 1 }
+            }
+            Repeater {                      // cada cuadro que miró: en rojo el que no sirve
+                model: mi.notas.length ? 0 : mi.marcas.length
+                Rectangle {
+                    required property int index
+                    readonly property var q: mi.marcas[index] || [0, "", "", ""]
+                    readonly property bool paso: mi.cual >= index
+                    width: 12; height: 12; radius: 6; y: -4; x: Math.max(0, Math.min(regla.width - 12, q[0] * regla.width - 6))
+                    color: !paso ? "#8A9599" : q[1] !== "" ? mi.rojo : "#FFFFFF"; border.width: 2; border.color: "#0A1012"
+                    scale: mi.cual === index && mi.pos < 1 ? 1.5 : 1
+                    Behavior on scale { enabled: mi.anima; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                    Behavior on color { enabled: mi.vivo; ColorAnimation { duration: 180 } }
                 }
             }
-        }
-        // lo que fue diciendo de cada cuadro en que se paró: al dejarlo, su frase baja aquí; al final, la del mejor
-        Repeater {
-            model: mi.mira !== null && !(mi.mira.emo > 0) && mi.mira.es === "" ? mi.dichos.length : 0
-            Item {
-                id: di
-                required property int index
-                readonly property var q: mi.dichos[index] || [2, "", "", "", 0, ""]
-                readonly property bool gana: mi.mejor !== null && q[0] === mi.mejor[0]
-                readonly property bool ya: mi.mira !== null && mi.deToma === mi.mira.id && (gana ? mi.toca === -2 : mi.pos > q[0] + 0.0008 || mi.toca === -2)
-                property real sale: ya ? 1 : 0
-                Behavior on sale { id: saleB; enabled: mi.vivo && !mi.quieta; NumberAnimation { duration: saleB.targetValue > 0.5 ? 560 : 1; easing.type: Easing.OutCubic } }      // (con otra toma, las de antes se van de una vez)
-                x: -60 * (1 - sale); y: 332 + index * 57; width: parent.width; height: 50; opacity: sale; visible: sale > 0.01
-                ArmadoMini { width: 88; height: 50; radio: 8; url: di.q[2]; gris: di.q[4] < 5 ? 0.85 : 0; borde: di.gana ? 2 : 1; colorBorde: di.gana ? mi.oro : di.q[4] < 5 ? "#A0E0523F" : "#2EFFFFFF" }
-                Text { x: 100; width: 34; horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter; text: di.q[4]
-                    color: di.q[4] < 5 ? mi.rojo : di.q[4] >= 8 ? mi.oro : "#F4F5F5"; font.family: mi.familia; font.pixelSize: 25; font.weight: Font.Bold; font.features: { "tnum": 1 } }
-                Text { x: 144; width: parent.width - 144 - 42; anchors.verticalCenter: parent.verticalCenter; text: di.q[5]; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; lineHeight: 1.0
-                    color: di.gana ? "#F4F5F5" : mi.claro; font.family: mi.familia; font.pixelSize: 16; font.weight: di.gana ? Font.DemiBold : Font.Normal }
-                Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: di.q[3]; color: mi.gris; font.family: mi.familia; font.pixelSize: 14; font.features: { "tnum": 1 } }
+            Repeater {                      // se recorta: las tijeras, donde empieza y donde acaba lo bueno
+                model: mi.mira !== null && mi.mira.ver === "recortar" && mi.mira.b > mi.mira.a ? 2 : 0
+                Rectangle {
+                    required property int index
+                    readonly property real g: mi.seg(mi.sale, 0.35 + 0.15 * index, 0.7 + 0.15 * index)
+                    readonly property real u: index ? mi.mira.b : mi.mira.a
+                    width: 30; height: 30; radius: 15; color: "#F00A1012"; border.width: 1.4; border.color: mi.oro; x: u * regla.width - 15; y: -13
+                    visible: g > 0 && u > 0.004 && u < 0.996; scale: Math.max(0, mi.ob(g))
+                    Image { anchors.centerIn: parent; width: 16; height: 16; source: "image://icono/corte/E2B04F/10"; sourceSize: Qt.size(32, 32); smooth: true; mirror: parent.index === 1 }
+                }
             }
-        }
-        // si sirve
-        Item {
-            y: 398; width: parent.width; opacity: mi.seg(mi.sale, 0.62, 0.9); visible: mi.mira !== null && mi.mira.es !== "" && opacity > 0.01
-            transform: Translate { y: 12 * (1 - mi.oc(mi.seg(mi.sale, 0.62, 1))) }
-            Text { id: es; text: mi.mira ? mi.mira.es : ""; color: mi.mira && mi.mira.ver === "mala" ? mi.rojo : mi.oro; font.family: mi.familia; font.pixelSize: 34; font.weight: Font.Bold; font.features: { "tnum": 1 } }
-            Text { y: 45; text: mi.mira && mi.mira.tramo ? mi.mira.tramo : ""; color: mi.claro; font.family: mi.familia; font.pixelSize: 17; font.features: { "tnum": 1 } }
+            Rectangle {                     // la cabeza
+                x: Math.max(0, Math.min(1, mi.pos)) * regla.width - 1.5; y: -42; width: 3; height: 52; radius: 1.5; color: mi.oro
+                opacity: mi.enVivo || mi.pos < 1 ? 1 : 0
+                Behavior on opacity { enabled: mi.vivo; NumberAnimation { duration: 300 } }
+                Behavior on x { enabled: mi.enVivo && mi.anima; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            }
         }
     }
 }

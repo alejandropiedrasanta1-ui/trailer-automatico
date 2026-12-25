@@ -84,13 +84,14 @@ QUIEN = {"xv": "the quinceañera (the birthday girl wearing the big ball gown, s
          "boda": "the bride and the groom (one box around both; if only one of them is in the frame, that one)",
          "bautizo": "the baby being baptized (with whoever is holding the baby)",
          "graduacion": "the graduate (wearing the cap and gown)",
-         "cumpleanos": "the birthday person (the one being celebrated)"}
+         "cumpleanos": "the birthday person (the one being celebrated)",
+         "otro": "what the shot is about (the athlete or person doing something, the animal, the vehicle, the product, the food)"}
 PROMPT = ('This frame of a {evento} video will be cropped to a vertical 9:16 video. Is {quien} in the frame? If so, set '
           '"found" to true and locate them. If not, set "found" to false and locate the main subject instead (a '
           'person speaking, people dancing, the cake, a decoration). Output JSON: {{"found": true or false, "label": '
           '"...", "bbox_2d": [x1, y1, x2, y2]}} with coordinates from 0 to 1000.')
 EVENTO = {"xv": "quinceañera party", "boda": "wedding", "bautizo": "baptism", "graduacion": "graduation",
-          "cumpleanos": "birthday party"}
+          "cumpleanos": "birthday party", "otro": "sports, travel or commercial"}
 FORMATO = {"type": "object", "properties": {
     "found": {"type": "boolean"}, "label": {"type": "string"},
     "bbox_2d": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}},
@@ -112,6 +113,24 @@ PROMPT_CABEZA = ('This frame of a {evento} video will be cropped to a vertical 9
                  'give the box of {cabeza}. {si_no} in the frame, set "found" to false and give the box of the main '
                  'subject instead. Output JSON: {{"found": true or false, "label": "...", "bbox_2d": [x1, y1, x2, y2]}} '
                  'with coordinates from 0 to 1000.')
+# (24-dic, mejora 2914; «Las bodas siguen como estaban: falta medirlo con una») EN UNA BODA, LAS DOS CABEZAS: una sola pregunta
+# por la de ella y la de él. La franja lleva a los dos si caben; si no, a ella entera y hacia él lo que quepa; si sale uno, a
+# ése. Lo que se guarda es una caja como las demás ([1, x0, x1, y0, y1]: lo que la franja tiene que enseñar) y las dos cabezas
+# aparte, para marcar sus caras (`pareja`, que abre el plano del final, las necesita a las dos). MEDIDO a ojo en 52 franjas de la
+# boda 62: bien, de 38 a 50; mal, de 9 a 1 (sin la IA grande, 34 y 13). Las cajas, SIEMPRE con el alto primero (box_2d): leídas al
+# revés la franja se iba a la pared
+PROMPT_NOVIOS = (
+    'This frame of a wedding video will be cropped to a vertical 9:16 video. Look for the BRIDE (white wedding dress, veil or '
+    'bridal crown) and the GROOM (the man marrying her), even from behind, in profile or partly covered. In "bride" give the '
+    'box_2d of HER HEAD ONLY (hair and the veil on her head included, not the dress), or [] if she is not in the frame. In '
+    '"groom" give the box_2d of HIS HEAD ONLY, or [] if he is not in the frame; do not take a guest, a father or a priest for '
+    'him. If neither of them is in the frame, give in "main" the box_2d of the main subject; otherwise []. Output JSON: '
+    '{"bride": [y1, x1, y2, x2], "groom": [y1, x1, y2, x2], "main": [y1, x1, y2, x2]} with coordinates from 0 to 1000.')
+_CAJA_O_NADA = {"type": "array", "items": {"type": "integer"}, "minItems": 0, "maxItems": 4}
+FORMATO_NOVIOS = {"type": "object", "properties": {"bride": _CAJA_O_NADA, "groom": _CAJA_O_NADA, "main": _CAJA_O_NADA},
+                  "required": ["bride", "groom", "main"]}
+NOVIOS_AIRE = 0.35                # a cada lado de una cabeza, esta parte de su ancho (el pelo, el velo)
+NOVIOS_LLENA = 0.92               # los dos «caben» si ocupan hasta esta parte de la franja
 CABEZA_LADO = 960                 # px del lado largo del cuadro que se le manda
 CABEZA_ANCHO_MAX = 0.45           # más ancha que esto no es una cabeza
 CABEZA_CADA = (2.0, 4.0)          # hasta 2 s de plano, una pregunta (a la mitad); hasta 4 s, dos; más, tres
@@ -460,10 +479,70 @@ def _cuadros(ruta, ini, dur, n):
     return [(ini + i * dur / float(n), arr[i].copy()) for i in range(min(k, n))]
 
 
-def _ia(img, tipo, cabeza=False):
-    """Donde esta la festejada (o lo principal, si ella no sale) segun la IA de vista: [encontrada 0/1, x0, x1, y0, y1]
-    (de 0 a 1), [0] si no hay nada que ubicar, o None si no hay IA (no se guarda: se mira la proxima vez).
-    cabeza=True (mejora 2644): la caja es la de su CABEZA y no la de su cuerpo con el vestido."""
+def _por_cabeza(tipo):
+    """¿A la IA grande se le pregunta por la cabeza de quien se celebra? (2644; en una boda, por las dos: 2914)"""
+    return _activa(2914) and _activa(2644) if tipo == "boda" else tipo in CABEZA and _activa(2644)
+
+
+def _caja_novios(ella, el, fr=None):
+    """[x0, x1, y0, y1]: lo que la franja (parte `fr` del ancho; None: la de una toma 16:9) tiene que enseñar de los novios
+    ([x0, x1, y0, y1] de cada cabeza, o None)."""
+    cs = [c for c in (ella, el) if c]
+    if not cs:
+        return None
+    aire = [(c[0] - NOVIOS_AIRE * (c[1] - c[0]), c[1] + NOVIOS_AIRE * (c[1] - c[0])) for c in cs]
+    tope = NOVIOS_LLENA * (fr or franja(16.0, 9.0))
+    a, b = min(x[0] for x in aire), max(x[1] for x in aire)
+    if b - a > tope:                               # no caben: ella (o el que esté) entera y hacia el otro lo que quepa
+        a, b = aire[0]
+        if len(cs) > 1 and b - a < tope:
+            a, b = (a, a + tope) if cs[1][0] + cs[1][1] > cs[0][0] + cs[0][1] else (b - tope, b)
+    return [round(max(0.0, a), 4), round(min(1.0, b), 4), min(c[2] for c in cs), max(c[3] for c in cs)]
+
+
+def _ia_novios(img):
+    """(caja de _ia, cabeza de ella, cabeza de él) en un cuadro de una boda; None si no hay IA."""
+    d = _preguntar(img, PROMPT_NOVIOS, FORMATO_NOVIOS, CABEZA_LADO, 120)
+    if d is None:
+        return None
+
+    def caja(x, tope):
+        try:                                       # el alto primero: con varias cajas, Gemma las da así aunque se pidan al revés
+            y0, x0, y1, x1 = [max(0.0, min(1.0, float(v) / 1000.0)) for v in x]
+        except (TypeError, ValueError):
+            return None
+        x0, x1, y0, y1 = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+        return [round(x0, 4), round(x1, 4), round(y0, 4), round(y1, 4)] if 0.005 < x1 - x0 <= tope else None
+    ella, el = caja(d.get("bride"), CABEZA_ANCHO_MAX), caja(d.get("groom"), CABEZA_ANCHO_MAX)
+    suya = _caja_novios(ella, el)
+    if suya:
+        return [1] + suya, ella, el
+    otro = caja(d.get("main"), 0.9)
+    return ([0] + otro if otro else [0]), None, None
+
+
+def _marcar_novios(res, dos):
+    """(mejora 2914) Las caras de los novios son las que caen en las cabezas que dijo la IA grande, y ninguna otra."""
+    if not dos:
+        return
+    for t, fila in zip(res["t"], res["caras"]):
+        tc, ella, el = min(dos, key=lambda x: abs(x[0] - t))
+        lejos = 0.1 * abs(t - tc)
+        for f in fila:
+            f[5] = 0
+        for c in (ella, el):
+            if not c:
+                continue
+            cerca = [f for f in fila if abs(f[0] - (c[0] + c[1]) / 2.0) <= (c[1] - c[0]) / 2.0 + 0.02 + lejos
+                     and abs(f[3] - (c[2] + c[3]) / 2.0) <= (c[3] - c[2]) / 2.0 + 0.04 + lejos
+                     and 0.35 <= f[4] / max(1e-4, c[3] - c[2]) <= 1.7]
+            if cerca:
+                min(cerca, key=lambda f: abs(f[0] - (c[0] + c[1]) / 2.0) + abs(f[3] - (c[2] + c[3]) / 2.0))[5] = 1
+
+
+def _preguntar(img, texto, formato, lado, escribe):
+    """La respuesta (dict) de la IA de vista a esa pregunta sobre el cuadro, o None si no hay IA, no contestó o se acabó el
+    tiempo de IA de este armado. Lleva la cuenta de lo gastado."""
     _ia_lista()
     if _gasto["apagada"] or _gastado() > _gasto.get("tope", IA_PRESUPUESTO_S):
         return None
@@ -481,18 +560,15 @@ def _ia(img, tipo, cabeza=False):
         if not modelo:
             return None
         im = Image.fromarray(img)
-        im.thumbnail((CABEZA_LADO, CABEZA_LADO) if cabeza else (640, 640))
+        im.thumbnail((lado, lado))
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=88)
-        como, si_no = CABEZA.get(tipo) or ("", "")
-        texto = (PROMPT_CABEZA if cabeza else PROMPT).format(
-            evento=EVENTO.get(tipo, "celebration"), quien=QUIEN.get(tipo, "the person being celebrated"), cabeza=como,
-            si_no=si_no)
-        cuerpo = {"model": modelo, "stream": False, "format": FORMATO, "keep_alive": "10m",
-                  "options": {"temperature": 0, "num_predict": 90, "num_ctx": 4096},
-                  "messages": [{"role": "user", "content": texto,
-                                "images": [base64.b64encode(buf.getvalue()).decode("ascii")]}]}
-        d = json.loads(vision_ia._pedir("/api/chat", cuerpo, timeout=120.0)["message"]["content"])
+        d = json.loads(vision_ia._pedir("/api/chat", {
+            "model": modelo, "stream": False, "format": formato, "keep_alive": "10m",
+            "options": {"temperature": 0, "num_predict": escribe, "num_ctx": 4096},
+            "messages": [{"role": "user", "content": texto, "images": [base64.b64encode(buf.getvalue()).decode("ascii")]}]},
+            timeout=120.0)["message"]["content"])
+        return d if isinstance(d, dict) else None
     except Exception:
         return None
     finally:
@@ -508,6 +584,18 @@ def _ia(img, tipo, cabeza=False):
                 _gasto["lentas"] += 1
                 if _gasto["lentas"] >= 2:
                     _gasto["apagada"] = True
+
+
+def _ia(img, tipo, cabeza=False):
+    """Donde esta la festejada (o lo principal, si ella no sale) segun la IA de vista: [encontrada 0/1, x0, x1, y0, y1]
+    (de 0 a 1), [0] si no hay nada que ubicar, o None si no hay IA (no se guarda: se mira la proxima vez).
+    cabeza=True (mejora 2644): la caja es la de su CABEZA y no la de su cuerpo con el vestido."""
+    como, si_no = CABEZA.get(tipo) or ("", "")
+    d = _preguntar(img, (PROMPT_CABEZA if cabeza else PROMPT).format(
+        evento=EVENTO.get(tipo, "celebration"), quien=QUIEN.get(tipo, "the person being celebrated"), cabeza=como,
+        si_no=si_no), FORMATO, CABEZA_LADO if cabeza else 640, 90)
+    if d is None:
+        return None
     caja = [float(x) / 1000.0 for x in (d.get("bbox_2d") or [])][:4]
     if len(caja) != 4:
         return [0]
@@ -529,17 +617,19 @@ def _cabezas(item, cuadros, dur, tipo):
     k = "cab|%s|%d|%s" % (os.path.basename(item["ruta"]), os.path.getsize(item["ruta"]), tipo)
     with _candado:
         sabidas = list(_leer().get(k) or [])
+    dos = tipo == "boda"                           # (2914) [segundo, caja, cabeza de ella, cabeza de él]
 
     def pregunta(i):
         t, img = cuadros[min(n - 1, i)]
         ya = min((x for x in sabidas if abs(x[0] - t) <= CABEZA_IGUAL_S), key=lambda x: abs(x[0] - t), default=None)
-        caja = ya[1] if ya else _ia(img, tipo, cabeza=True)
-        if caja is None:                           # sin IA (o sin tiempo): lo que se sepa de los otros cuadros
+        r = list(ya[1:]) if ya else _ia_novios(img) if dos else _ia(img, tipo, cabeza=True)
+        if r is None:                              # sin IA (o sin tiempo): lo que se sepa de los otros cuadros
             return []
+        r = list(r) if dos or ya else [r]
         if not ya:
             with _candado:
-                _leer().setdefault(k, []).append([round(float(t), 3), caja])
-        return [[round(float(t), 3), caja]]
+                _leer().setdefault(k, []).append([round(float(t), 3)] + r)
+        return [[round(float(t), 3)] + r]
 
     def medio(x):
         return (x[1][1] + x[1][2]) / 2.0
@@ -613,7 +703,7 @@ def _marcar_por_cabeza(res):
 # cuadro queda como una caja de la IA ([1, x0, x1, y0, y1]) y lo demas sigue igual (_caja_en, camino).
 QUIEN_CLIP = {"xv": "a photo of a girl wearing a big ball gown", "boda": "a photo of a bride in a white wedding dress",
               "bautizo": "a photo of a baby in white clothes", "graduacion": "a photo of a graduate in a cap and gown",
-              "cumpleanos": "a photo of the person being celebrated"}
+              "cumpleanos": "a photo of the person being celebrated", "otro": "a photo of the main subject"}
 QUIEN_OTRO = "a photo of a guest at a party"
 QUIEN_ORILLA = 0.9               # (mejora 2588) lo mismo para quien sale cortada por la orilla del cuadro
 QUIEN_MIN = 0.6                  # CLIP: la persona elegida tiene que parecerse a QUIEN_CLIP al menos esto (contra un invitado)
@@ -774,7 +864,7 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
         if sin_ella is not None and _sin_la_grande():
             return igual or sabida(item, ini, dur, str(_firma_protas(ps)), tipo) or sin_ella
     ahi = bool(ia) and ella_ahi(item, ini, dur)      # (mejora 2588)
-    por_cabeza = bool(ia) and tipo in CABEZA and _activa(2644)
+    por_cabeza = bool(ia) and _por_cabeza(tipo)
     with _candado:
         vieja = _leer().get(k)
     if vieja is None and ia:                         # (mejora 2805) lo medido para un tramo casi igual
@@ -819,8 +909,12 @@ def medir(item, ini, dur, ps=(), tipo="xv", ia=True):
         duda = ia and reconocida < SFACE_BASTA * len(cuadros) and not caben and puede_estar(item)
         cabezas = _cabezas(item, cuadros, dur, tipo) if por_cabeza and (ahi or duda) else None
         if cabezas:                                   # (mejora 2644) lo que dice la IA grande de su cabeza manda
-            res["ia"], res["cabeza"], res["buscada"] = cabezas, 1, 1
-            _marcar_por_cabeza(res)
+            res["ia"], res["cabeza"], res["buscada"] = [x[:2] for x in cabezas], 1, 1
+            if tipo == "boda":
+                res["novios"] = 1                 # (2914) la caja es lo que hay que enseñar de los dos, no una cara
+                _marcar_novios(res, [[x[0], x[2], x[3]] for x in cabezas if len(x) > 3 and (x[2] or x[3])])
+            else:
+                _marcar_por_cabeza(res)
         # (23-dic; COMPROBADO: en una boda ya medida nunca se llegaba a preguntar por los novios, y se volvía a leer la toma
         # en cada armado) en una boda, donde nadie los encontró, se sigue y se pregunta
         elif vieja is not None and (por_cabeza or not _sin_buscar(vieja)):    # sin la IA grande no se cambia por algo peor
@@ -930,17 +1024,17 @@ def _puntaje(caras_c, cs, fr, caja=None, foco=None):
     return s
 
 
-def _puntaje_ella(caras_c, cs, fr, cabeza):
+def _puntaje_ella(caras_c, cs, fr, cabeza, novios=False):
     """(mejora 2644) Lo bien que se ve este cuadro con la franja en cada posición cs cuando se sabe dónde está ella: su
     cabeza entera y siempre dentro, y ella cerca del centro; las demás caras solo deciden hacia qué lado se corre (la de
-    quien baila con ella entra; la que quedaría a medias, no)."""
+    quien baila con ella entra; la que quedaría a medias, no). novios (2914): la caja, que es de los dos, manda."""
     import numpy as np
     a, b = cs - fr / 2.0, cs + fr / 2.0
 
     def entra(x0, x1):
         return np.clip((np.minimum(b, x1) - np.maximum(a, x0)) / max(1e-4, x1 - x0), 0.0, 1.0)
     s = np.zeros(len(cs))
-    suya = next((f for f in caras_c if f[5]), None)
+    suya = None if novios else next((f for f in caras_c if f[5]), None)
     for f in caras_c:
         if f is not suya:
             o = entra(f[1], f[2])
@@ -966,7 +1060,7 @@ def camino(medida, fr, dur_linea, foco=None, mover=True):
         return None
     cs = _rejilla(fr)
     if _cabeza_en(medida, ts[0]) is not None and foco is None and _activa(2644):
-        S = np.stack([_puntaje_ella(f, cs, fr, _cabeza_en(medida, t)) for f, t in zip(filas, ts)])
+        S = np.stack([_puntaje_ella(f, cs, fr, _cabeza_en(medida, t), bool(medida.get("novios"))) for f, t in zip(filas, ts)])
     else:
         S = np.stack([_puntaje(f, cs, fr, c, foco) for f, c in zip(filas, cajas)])  # cuadros x posiciones
     total = S.sum(0)

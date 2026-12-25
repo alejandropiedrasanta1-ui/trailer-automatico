@@ -48,6 +48,10 @@ class Estado:
     def fin(self, ok, texto):
         self._escribir("%s|%s" % ("OK" if ok else "ERROR", texto))
 
+    def parar(self):
+        """(24-dic) ¿Cerró la persona la ventana del instalador? (deja un archivo: así la mudanza para en un punto bueno)"""
+        return bool(self.ruta) and os.path.exists(self.ruta + ".parar")
+
 
 def instalar(est):
     import motor
@@ -245,7 +249,26 @@ def correr(nombre, archivo):
             return 1
     est = Estado(archivo)
     try:
-        if nombre == "instalar":
+        if nombre == "mudar":                       # (24-dic) lo de la instalación anterior, a la carpeta elegida
+            import mudanza
+            try:
+                aqui = os.path.join(rutas.CASA or "", "Programa")
+                n = mudanza.traer_recursos(os.environ.get("TRAILER_PROGRAMA_VIEJO"), aqui) if rutas.CASA else 0
+                est.fin(True, "Listo: %s%s" % (mudanza.mudar(est, os.environ.get("TRAILER_CASA_VIEJA") or None,
+                                                             os.environ.get("TRAILER_PROGRAMA_VIEJO") or None),
+                                               " · %d archivos de música, efectos y plantillas que ya tenías" % n if n else ""))
+            except mudanza.NoCabe as ex:
+                est.fin(False, str(ex))
+                return 1
+        elif nombre == "quitar_viejo":              # con todo ya en su sitio: el programa de antes
+            import mudanza
+            viejo = os.environ.get("TRAILER_PROGRAMA_VIEJO") or ""
+            hecho = bool(rutas.CASA) and mudanza.quitar_programa(viejo, os.path.join(rutas.CASA, "Programa"))
+            est.fin(True, ("Listo: se quitó el programa de %s" if hecho else "Listo: lo de %s se queda (ocupado o no hacía falta)") % viejo)
+        elif nombre == "cuanto":                    # cuánto ocupa lo que pasaría (lo pregunta el instalador antes de empezar)
+            import mudanza
+            est.fin(True, "%d|%d" % mudanza.cuanto(os.environ.get("TRAILER_CASA_VIEJA") or None))
+        elif nombre == "instalar":
             instalar(est)
         elif nombre == "verificar":
             return 0 if verificar(est) else 1

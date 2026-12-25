@@ -31,6 +31,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import rutas
 import mejoras
+import otro
+import vision_otro
 
 VERSION = 5                 # 5 (6-dic): la ceremonia donde sea (jardín, playa, salón: antes solo «iglesia o capilla» y la boda al
 #                             aire libre caía en FIESTA) y un cuadro «sin cabeza» con una cara grande a la vista sirve (_cara_clara).
@@ -153,6 +155,26 @@ _UTIL_CHICA = """"util": true si la toma se puede usar en el video final (se ve 
         casi toda la imagen, o no se ve a nadie ni nada del evento. Casi todas las tomas son true; ante la duda, true."""
 PROMPT_CHICA = PROMPT.replace(_UTIL, _UTIL_CHICA)
 assert PROMPT_CHICA != PROMPT
+
+# (24-dic, mejora 2911; quedaba pendiente «la ceremonia civil, que la vista toma por recepción») LA CEREMONIA QUE NO PARECE
+# IGLESIA: ante un abogado o un pastor, en el salón donde luego se cena o en la sala de una casa. La pregunta de arriba
+# nombra el altar y las sillas en filas, y con las mesas puestas alrededor la IA contestaba «recepción» en el cortejo de los
+# niños, la firma de los testigos o la entrada de la novia. Solo la oye la grande (la 12B); lo ya visto no se vuelve a mirar.
+_CEREMONIA_ANTES = PROMPT[PROMPT.index('  "IGLESIA" = '):PROMPT.index('  "OTRO" = ')]
+_CEREMONIA_NUEVA = """  "IGLESIA" = la CEREMONIA, religiosa o CIVIL, sea en una iglesia, una capilla, un jardín, la playa, una casa o un
+              salón (aunque alrededor haya mesas puestas para la cena): los novios o la festejada frente al sacerdote,
+              pastor, abogado, notario u oficiante; altar, arco o mesa con papeles, sillas o bancas en filas, invitados
+              SENTADOS mirando al frente; la ENTRADA o el cortejo por el pasillo (el novio, la novia con su papá, los
+              padrinos, los niños con pétalos, anillos o biblia); lecturas, votos, anillos, lazo, beso; la FIRMA del acta
+              (los novios o los testigos firmando papeles en una mesa); la salida o las fotos con la familia o en grupos al
+              terminar; también la fachada de la iglesia o el lugar de la ceremonia ya preparado (arco, sillas en filas);
+  "FIESTA" = la recepción DESPUÉS de la ceremonia: baile, gente comiendo o brindando, pastel, DJ, luces de colores,
+             juegos, la decoración de las mesas o del salón, los novios posando con invitados ya de noche o en el baile, y
+             la FAMILIA bendiciendo a los novios EN CASA, sin sacerdote ni oficiante (sentados a la mesa o de pie, les ponen
+             pétalos, agua, humo o las manos en la cabeza mientras los demás miran);
+"""
+PROMPT_CEREMONIA = PROMPT.replace(_CEREMONIA_ANTES, _CEREMONIA_NUEVA)
+assert PROMPT_CEREMONIA != PROMPT
 
 _estado = {"modelo": None, "probado": 0.0}
 MODELO_RECOMENDADO = "qwen3-vl:8b-instruct"
@@ -283,6 +305,17 @@ def _fallo_seguido():
             _corte["seguidos"], _corte["hasta"] = 0, time.time() + CORTE_S
 
 
+def _para_la_que_volvio(cuerpo):
+    """(24-dic, mejora 2916) La misma pregunta para la IA que volvió: si es otra (la de 4 bits, porque el motor GGUF no cargó) no
+    sabe recibir aparte lo que no cambia y contestaría sin la pregunta: se le manda entera."""
+    m = ((cuerpo or {}).get("messages") or [{}])[0]
+    if not m.get("antes") or _partida(_propio["url"]):
+        return cuerpo
+    entera = dict(m, content=m["antes"] + (m.get("content") or ""))
+    del entera["antes"]
+    return dict(cuerpo, messages=[entera] + cuerpo["messages"][1:])
+
+
 def _pedir(camino, cuerpo=None, timeout=5.0, base=None):
     if camino != "/api/chat":
         return _pedir_uno(camino, cuerpo, timeout, base)
@@ -297,7 +330,7 @@ def _pedir(camino, cuerpo=None, timeout=5.0, base=None):
                 _fallo_seguido()
             raise
     try:                                          # (6-dic) la IA volvió: la misma pregunta UNA vez más
-        return _pedir_chat(camino, cuerpo, timeout, base)
+        return _pedir_chat(camino, _para_la_que_volvio(cuerpo), timeout, base)
     except (OSError, TimeoutError) as ex:
         if not isinstance(ex, IACaida):
             _fallo_seguido()
@@ -810,6 +843,7 @@ def _arrancar_gemma(log=None):
                 return False
         _gemma["url"] = _propio["url"] = url
         _gemma["grande"] = None                      # se le pregunta al servidor (puede venir encendido de antes)
+        _sabe_partida["base"] = None                 # (2916) y si sabe recibir la pregunta partida
         return True
 
 
@@ -1219,6 +1253,22 @@ def aviso_dwm(log):
 
 TARJETA_LLENA = 0.92             # parte de la memoria de video ocupada desde la que Gemma ya no «cabe»
 GEMMA_GB = 11.0                  # (4-dic, MEDIDO) Gemma trabajando: 9,4 GB al cargar, 11 revisando (12,2 con 8 juntas)
+# (24-dic, mejora 2917; VISTO en el registro de la persona, 21, 22 y 23-dic: «9:16: la IA de vista no cabe en la tarjeta (DaVinci
+# Resolve (5,2 GB) la ocupa): se encuadra con las caras», y su vertical salía sin que nadie buscara la cabeza de la festejada)
+# los 11 GB son de la de antes (bitsandbytes). La de hoy, por llama.cpp con su memoria en 8 bits, reserva TODO al cargar y no
+# crece: 8,51 GB con el acelerador (contador de Windows, contestando de a 4). Con DaVinci en 5,2 GB caben los dos
+GEMMA_GGUF_GB = 8.6
+
+
+def _gemma_gb():
+    """Lo que ocupa trabajando la IA grande que está encendida."""
+    try:
+        import rendimiento
+        if mejoras.activa(2917) and rendimiento._grande_en_8bits() and grande():
+            return GEMMA_GGUF_GB
+    except Exception:
+        pass
+    return GEMMA_GB
 
 
 def en_gpu(minimo=0.8):
@@ -1262,7 +1312,7 @@ def en_gpu(minimo=0.8):
             if m and m[1]:
                 ajenos = _vram.get("ajenos")
                 if ajenos is not None:
-                    lleno = sum(gb for _n, gb in ajenos) + GEMMA_GB > m[1] * TARJETA_LLENA
+                    lleno = sum(gb for _n, gb in ajenos) + _gemma_gb() > m[1] * TARJETA_LLENA
                 else:
                     lleno = m[0] / m[1] > TARJETA_LLENA
                 if lleno:
@@ -1577,6 +1627,46 @@ def instantes_del_evento(inst, tipo):
                 x = [x[0], et] + list(x[2:])
         out.append(x)
     return out, quitados
+
+
+# (24-dic, mejora 2910; quedaba pendiente «el beso de un cuadro suelto en una boda») La 12B llama «beso» a casi cualquier
+# abrazo. MEDIDO a ojo: de los 126 cuadros con «beso» de 12 eventos, 10 lo eran, 6 casi, y 110 no (el baile pegado de la
+# mamá, los abuelos bendiciendo, la familia posando junta), y con él el armado los tomaba por el momento más tierno. Solo
+# cuenta si otro lo sostiene: el momento clave de la toma o lo que se dijo de ella, CLIP / SigLIP o X-CLIP a esa hora.
+# Quedan 14: 7 de los 10 de verdad, 2 casi y 5 falsos. «lagrimas» NO se toca: medida igual, acierta la mitad de las veces
+# (26 cuadros) y ninguna otra IA las ve: con testigo se perderían las de verdad.
+BESO_DICHO = re.compile(r"\bbes(o|a|á|e|ó)", re.I)
+BESO_CERCA_S = 4.0            # el testigo, a lo más a estos segundos del cuadro
+BESO_SEGURO = 0.5
+
+
+def beso_con_testigo(it, seg):
+    """¿Alguien más que la 12B vio un beso en esa toma, cerca de ese segundo?"""
+    ia, t, acc = it.get("ia") or {}, it.get("ia_tomas") or {}, it.get("acciones")
+    det = ia.get("detalle") if isinstance(ia.get("detalle"), dict) else {}
+    if det.get("clave") == "beso" or BESO_DICHO.search("%s %s" % (det.get("que_pasa") or "", ia.get("escena") or "")):
+        return True
+    for c in list(t.get("clave") or ()) + list((acc if isinstance(acc, dict) else {}).get("top") or ()):
+        try:                                     # (len 4 = lo marcó la 12B con este mismo cuadro: no es otro testigo)
+            if len(c) == 3 and str(c[1]) == "beso" and float(c[2]) >= BESO_SEGURO \
+                    and abs(float(c[0]) - float(seg)) <= BESO_CERCA_S:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def besos_con_testigo(inst, it):
+    """(copia de ia["instantes"] sin los «beso» que nadie más sostiene, cuántos quitó). Lo guardado no se toca."""
+    out, quitados = [], 0
+    for x in inst or []:
+        if isinstance(x, (list, tuple)) and len(x) > 1 and x[1] and "beso" in x[1] and not beso_con_testigo(it, x[0]):
+            x = [x[0], [e for e in x[1] if e != "beso"]] + list(x[2:])
+            quitados += 1
+        out.append(x)
+    return out, quitados
+
+
 PROMPT_INSTANTE = (
     "Cuadro de un video de un evento (boda, quinceañera o bautizo). Mira hacia DÓNDE apunta la cámara y a la gente. "
     "Responde SOLO un JSON con:\n"
@@ -1732,7 +1822,10 @@ def _cuerpo_instante(nombre, img, editor=False):
     # (9-dic, mejora 104) «texto_primero»: la pregunta es siempre la misma; con el texto antes de la imagen el motor
     # GGUF (servidor_llama) la recuerda y solo lee la imagen. El de 4 bits (servidor_gemma) no mira esa clave.
     primero = mejoras.activa(104)
-    if _respuesta_corta():
+    de_editor, de_siempre = PROMPT_INSTANTE_EDITOR, PROMPT_INSTANTE
+    if otro.activo():                            # (24-dic) lo mismo, sin una fiesta (vision_otro)
+        de_editor, de_siempre = vision_otro.PROMPT_INSTANTE_EDITOR, vision_otro.PROMPT_INSTANTE
+    elif _respuesta_corta():
         return {"model": nombre, "stream": False, "keep_alive": "10m", "texto_primero": primero,
                 "options": {"temperature": 0, "num_predict": 40, "num_ctx": NUM_CTX},
                 "messages": [{"role": "user", "images": [img], "content": PROMPT_INSTANTE.replace(
@@ -1741,10 +1834,10 @@ def _cuerpo_instante(nombre, img, editor=False):
         return {"model": nombre, "stream": False, "format": FORMATO_INSTANTE_EDITOR, "keep_alive": "10m",
                 "gramatica": FORMATO_INSTANTE_EDITOR_CORTO, "texto_primero": primero,
                 "options": {"temperature": 0, "num_predict": 160, "num_ctx": NUM_CTX},
-                "messages": [{"role": "user", "content": PROMPT_INSTANTE_EDITOR, "images": [img]}]}
+                "messages": [{"role": "user", "content": de_editor, "images": [img]}]}
     return {"model": nombre, "stream": False, "format": FORMATO_INSTANTE, "keep_alive": "10m", "texto_primero": primero,
             "options": {"temperature": 0, "num_predict": 160, "num_ctx": NUM_CTX},
-            "messages": [{"role": "user", "content": PROMPT_INSTANTE, "images": [img]}]}
+            "messages": [{"role": "user", "content": de_siempre, "images": [img]}]}
 
 
 def _json_instante(texto):
@@ -1852,7 +1945,7 @@ def juez_cuadro(nombre, img, crudo=False):
     cuerpo = {"model": nombre, "stream": False, "format": FORMATO_JUEZ, "keep_alive": "10m",
               "texto_primero": mejoras.activa(104),
               "options": {"temperature": 0, "num_predict": 200, "num_ctx": NUM_CTX},
-              "messages": [{"role": "user", "content": PROMPT_JUEZ, "images": [img]}]}
+              "messages": [{"role": "user", "content": vision_otro.PROMPT_JUEZ if otro.activo() else PROMPT_JUEZ, "images": [img]}]}
     if mejoras.activa(2548):
         cuerpo["gramatica"] = FORMATO_JUEZ_CORTO     # solo la entiende servidor_llama; los demás, con «format»
     try:
@@ -2282,6 +2375,11 @@ FORMATO_TOMA = {"type": "object", "properties": {
     "required": ["momento", "escena", "etiquetas", "equipo", "util", "belleza"]}
 
 
+# (24-dic, mejora 2918; MEDIDO: con la pregunta aparte daba medio punto más de belleza —las de 8 o más, de 1 a 7 en 50 tomas—, y
+# con esa nota se afloja lo que se le pide de nitidez a una toma) la escala, repetida junto a las imágenes
+BELLEZA_OJO = "Recuerda: en \"belleza\" la mayoría de las tomas son 4-6."
+
+
 def describir(tipo, ruta, dur=0.0, log=None, sin_tarjeta=False):
     """Lo que la IA ve en esa toma (3 cuadros de un video, o la foto), o None si no se pudo (False: la IA no está)."""
     nombre = modelo(log)
@@ -2306,8 +2404,14 @@ def describir(tipo, ruta, dur=0.0, log=None, sin_tarjeta=False):
         return None
     cuerpo = {"model": nombre, "stream": False, "format": FORMATO_TOMA, "keep_alive": "10m",
               "options": {"temperature": 0, "num_predict": 200, "num_ctx": NUM_CTX},
-              "messages": [{"role": "user", "content": PROMPT_CHICA if nombre == MODELO_GEMMA and gemma_chica() else PROMPT,
-                            "images": imgs}]}
+              "messages": [{"role": "user", "content": PROMPT_CHICA if nombre == MODELO_GEMMA and gemma_chica() else
+                            PROMPT_CEREMONIA if mejoras.activa(2911) and grande() else PROMPT, "images": imgs}]}
+    de_todo = otro.activo()                      # (24-dic) un «Otro» (deporte, viajes, un negocio): sin buscar novios
+    if de_todo:
+        cuerpo["messages"][0]["content"] = vision_otro.PROMPT_TOMA
+    if mejoras.activa(2918) and _partida(_propio["url"]):    # la pregunta es siempre la misma: aparte, y el motor no la relee
+        m = cuerpo["messages"][0]
+        m["antes"], m["content"] = m["content"], BELLEZA_OJO
     try:
         try:
             resp = _pedir("/api/chat", cuerpo, timeout=300.0)
@@ -2334,6 +2438,8 @@ def describir(tipo, ruta, dur=0.0, log=None, sin_tarjeta=False):
     visto = {"v": VERSION, "modelo": nombre_modelo(nombre), "momento": mom, "escena": str(d.get("escena") or "")[:80],
              "etiquetas": etiquetas, "equipo": equipo, "belleza": belleza,
              "util": not equipo and util is not False and str(util).lower() != "false"}
+    if de_todo:                                  # preguntada sin fiesta: vale tal cual (otro.limpia)
+        visto.update(tema=otro.TIPO, momento="OTRO")
     g = _giro(ruta) if tipo != "foto" else 0
     if g:                                        # (2776) la IA ya la vio derecha: lo que dijo vale tal cual
         visto["giro"] = g
@@ -2440,6 +2546,84 @@ PROMPT_DETALLE_2 = (
     "\"clave\": si en la toma pasa uno de estos momentos del evento, cuál: %(claves)s; si ninguno, \"ninguno\".\n"
     "\"mejor\": el NÚMERO de la imagen (de 1 a %(n)d) con el mejor instante de la toma: el gesto, la risa, la mirada, "
     "el beso o el movimiento más bonito, bien enfocado.")
+# (24-dic, mejora 2895, la persona: «mejora todas las IAs»; VISTO en la boda 62 con hojas de contacto: de 23 tomas
+# «posan», 18 no posaban: la bendición de la familia, los novios de pie escuchando el brindis, un baile abrazados) a la
+# lista le faltaba «están ahí, sin posar» y la IA caía en «posan», que para el armado es «la familia junta una vez» y
+# una sonrisa que no cuenta. «observan» es eso; «posan» pide mirar a la cámara; «ritual» nombra también lo de familia.
+ACCION_OBSERVAN = "observan"
+_ACCION_ANTES = PROMPT_DETALLE_2[PROMPT_DETALLE_2.index("\"accion\": lo que HACE"):PROMPT_DETALLE_2.index("\"clave\": si en")]
+_ACCION_NUEVA = (
+    "\"accion\": lo que HACE la gente la mayor parte de la toma, por lo que se VE y no por el lugar: \"bailan\" (se "
+    "mueven al ritmo, sueltos o abrazados: vals, primer baile, pista, hora loca), \"posan\" (SOLO si están quietos y "
+    "MIRANDO A LA CÁMARA para la foto, solos, con la familia o con invitados, también en el altar o bajo un arco; si miran "
+    "a otro lado NO posan), \"hablan\" (alguien "
+    "habla o canta al micrófono, lee, da un discurso o le habla a la cámara), \"comen\" (sentados a la mesa: comen, "
+    "beben o platican), \"caminan\" (entran, salen, desfilan o van de un lado a otro), \"ritual\" (un acto del evento, "
+    "de iglesia o de familia, que está pasando: votos, anillos, firma, rezar, la misa o estar ante quien la oficia, una "
+    "bendición —alguien les pone las manos, agua, pétalos o algo en la cabeza—, partir el pastel, lanzar el ramo o la "
+    "liga, brindar), "
+    "\"se_arreglan\" (maquillaje, peinado, vestirse), \"abrazan\" (abrazos, besos, saludos, felicitaciones, entregar "
+    "un regalo), \"observan\" (de pie o sentados SIN posar y sin hacer nada de lo anterior: esperan, escuchan o miran "
+    "lo que pasa) o \"nada\" (no hay gente).\n")
+
+
+# (24-dic, mejora 2912) lo mismo en la «fase» de la toma vista de principio a fin
+_FASE_ANTES = ("\"ceremonia\" (altar, votos, anillos, firma, bendición, salida de la ceremonia)",
+               "\"recepcion\" (entrada al salón, primer baile o vals, brindis, discursos, pastel, mesas, cena)")
+_FASE_NUEVA = ("\"ceremonia\" (religiosa o CIVIL, en iglesia, jardín, casa o salón, aunque se vean mesas puestas: entrada o "
+               "cortejo por el pasillo, altar o mesa con el oficiante o el abogado, lecturas, votos, anillos, firma del acta, "
+               "bendición del oficiante, beso, salida de la ceremonia)",
+               "\"recepcion\" (ya DESPUÉS de la ceremonia: la familia bendiciendo a los novios en casa, entrada al salón a "
+               "festejar, primer baile o vals, brindis, discursos, pastel, mesas, cena)")
+assert all(x in PROMPT_DETALLE for x in _FASE_ANTES)
+# (MEDIDO en 110 tomas de cuatro bodas: con solo lo de arriba seguía diciendo «en la recepción» del cortejo entre las mesas ya
+# servidas —lo escribe en «que_pasa» y la fase la sigue—) si la hora dice que es la ceremonia, las mesas no la desmienten
+FASE_MESAS = (
+    "\nOJO: la ceremonia (religiosa o civil) a veces se hace en el MISMO salón o jardín de la cena, con las mesas ya puestas. "
+    "Ver mesas, copas o manteles NO quiere decir que sea la recepción: sigue siendo la ceremonia si entran el novio, la novia, "
+    "los padrinos o los niños por el pasillo, si alguien oficia, lee, bendice o firma, o si los novios escuchan ante una mesa. "
+    "Es la recepción cuando ya comen, brindan, bailan o parten el pastel. No escribas «recepción» en \"que_pasa\" si no lo es.")
+FASE_DE_CLAVE = ("votos", "anillos", "firma")  # con uno de estos momentos en la toma, la fase es la ceremonia
+# (VISTO en la boda 62: la familia bendiciendo a los novios en casa, de noche, ya casados —13 tomas con «ceremonia»— corría el
+# comienzo de la fiesta de las 17:49 a las 18:08) la bendición se da antes de salir de casa, en la ceremonia o al volver: no dice
+# qué parte es, así que la fase es la de su hora
+FASE_DE_LA_HORA = {"fiesta": "recepcion", "recepcion": "recepcion", "maquillaje": "preparativos", "preparativos": "preparativos"}
+
+
+
+# (24-dic, mejora 2916) LA PREGUNTA PARTIDA: lo que es igual en todas las tomas del evento (~2.000 casillas de texto) va en un
+# mensaje APARTE, delante, y el motor GGUF lo recuerda de una pregunta a la otra (servidor_llama._chat, «antes») y ya no lo lee;
+# con las imágenes, solo lo de esta toma: cuántas son, sus segundos, la hora, las vecinas, lo que se oye y la nota técnica. (Poner
+# TODO el texto delante no servía —9-dic, mejora 104: 97 → 100 s—: cambia en cada toma y no había nada que recordar)
+_PARTIDA = (
+    ("Las %(n)d imágenes son cuadros de UNA misma toma grabada a mano, EN ORDEN de tiempo, en los segundos %(seg)s (la toma "
+     "dura %(dur)s s): las 2 primeras",
+     "Las imágenes son cuadros de UNA misma toma grabada a mano, EN ORDEN de tiempo (cuántas son y en qué segundos se dice al "
+     "final): las 2 primeras"),
+    ("una lista de %(n)d palabras", "una lista de palabras"), ("una lista de %(n)d objetos", "una lista de objetos"),
+    ("(de 1 a %(n)d)", "(1 = la primera)"))
+PROMPT_ESTA_TOMA = ("\nESTA TOMA: son %(n)d imágenes, en los segundos %(seg)s; la toma dura %(dur)s s. \"cuadros\" lleva %(n)d "
+                    "valores, uno por imagen y en su orden.")
+_sabe_partida = {"base": None, "hasta": 0.0, "si": False}
+
+
+def _partida(base):
+    """¿El servidor que va a contestar sabe recibir aparte lo que no cambia de la pregunta? (solo servidor_llama desde el 24-dic:
+    uno de una versión anterior, abierto por otro programa, lo ignoraría y contestaría sin la pregunta)."""
+    if not base:
+        return False
+    if _sabe_partida["base"] != base or time.time() > _sabe_partida["hasta"]:
+        try:
+            si = bool(_pedir_uno("/api/version", timeout=3.0, base=base).get("antes"))
+        except Exception:
+            si = False
+        _sabe_partida.update(base=base, hasta=time.time() + 60.0, si=si)
+    return _sabe_partida["si"]
+
+
+def acciones_validas():
+    """Lo que la IA puede contestar en «accion»: con la 2895, también «observan»."""
+    return DETALLE_ACCION + ((ACCION_OBSERVAN,) if mejoras.activa(2895) else ())
 
 
 # (22-dic, mejora 2554) CADA imagen, mirada por sí sola: lo que se ve en ella y, después, su estado
@@ -2459,15 +2643,49 @@ def forma_detalle():
     return os.environ.get("TRAILER_DETALLE_FORMA", "")
 
 
+# (24-dic, mejora 2913; VISTO en los bancos «xv19» y «boda62») MOMENTOS QUE LE FALTABAN A LA LISTA: la 12B tiene que elegir una
+# palabra de ella, y a la hora loca le ponía «ninguno», a la liga «brindis» y a los abuelos bendiciendo en casa, «pastel» o
+# «votos». Quien lee «clave» ya las conocía (derivados.CLAVE_SUB, escenas_dia, escena_texto).
+DETALLE_CLAVES_MAS = {"boda": ("bendicion", "liga", "hora_loca"), "xv": ("hora_loca",), "graduacion": ("hora_loca",),
+                      "cumpleanos": ("hora_loca",)}
+CLAVE_QUE_ES = {"bendicion": "la familia o el oficiante les ponen las manos, agua, pétalos o algo en la cabeza",
+                "liga": "el novio le quita la liga a la novia o la lanza a los solteros",
+                "hora_loca": "la pista llena con sombreros, antifaces, globos, espuma o animadores"}
+
+
 def claves_de(tipo):
-    return tuple(DETALLE_CLAVES.get(str(tipo or "").lower(), DETALLE_CLAVE_OTRA)) + ("ninguno",)
+    t = str(tipo or "").lower()
+    return tuple(DETALLE_CLAVES.get(t, DETALLE_CLAVE_OTRA)) + (
+        DETALLE_CLAVES_MAS.get(t, ()) if mejoras.activa(2913) else ()) + ("ninguno",)
+
+
+def _claves_dichas(tipo):
+    """La lista de claves como va en la pregunta; las de la 2913, con lo que son."""
+    mas = DETALLE_CLAVES_MAS.get(str(tipo or "").lower(), ()) if mejoras.activa(2913) else ()
+    return ", ".join('"%s"%s' % (c, " (%s)" % CLAVE_QUE_ES[c] if c in mas else "") for c in claves_de(tipo)[:-1])
+
+
+# (24-dic, mejora 2907; VISTO en el banco del XV 13-dic: en 3 a 5 de 20 tomas la quinceañera, de blanco y con corona, era «novia» o
+# «novios») CADA EVENTO, CON SUS PROTAGONISTAS: en lo que no es una boda no hay novios, y en una boda no hay «festejada»
+_QUIEN_ANTES = "\"quien\": el sujeto principal: \"novios\", \"novia\", \"novio\", \"festejada\", "
+assert _QUIEN_ANTES in PROMPT_DETALLE
+NO_ES_BODA = " (aunque vaya de blanco, con velo o corona, no es una novia: esto no es una boda)"
+
+
+def quien_de(tipo):
+    """Los protagonistas que la IA puede elegir en ese tipo de evento (sin tipo conocido, todos)."""
+    t = str(tipo or "").lower()
+    if t not in DETALLE_EVENTO or not mejoras.activa(2907):
+        return DETALLE_QUIEN
+    return tuple(q for q in DETALLE_QUIEN if q not in (("festejada",) if t == "boda" else ("novios", "novia", "novio")))
 
 
 def _formato_detalle(n, tipo=None):
     if tipo is not None:                          # con los campos nuevos (mejora 19)
         f = _formato_detalle(n)
         f["properties"].update({
-            "accion": {"type": "string", "enum": list(DETALLE_ACCION)},
+            "quien": {"type": "string", "enum": list(quien_de(tipo))},
+            "accion": {"type": "string", "enum": list(acciones_validas())},
             "clave": {"type": "string", "enum": list(claves_de(tipo))},
             "mejor": {"type": "integer", "minimum": 1, "maximum": n}})
         f["properties"] = {k: f["properties"][k] for k in DETALLE_ORDEN_2}
@@ -2611,6 +2829,37 @@ PROMPT_NOTA = (
     "un cuadro cae en uno de esos tramos y se ve mal, márcalo; y cuenta esos tramos en el veredicto.")
 
 
+# (24-dic, mejora 2908) EL ENFOQUE MEDIDO NO ES DE FIAR, EL MOVIMIENTO SÍ: el programa mide «desenfocada» de noche, con luces o contra
+# un fondo claro, y la IA a veces lo COPIABA: VISTO en el banco del XV 13-dic, el brindis de la festejada con sus papás y el paneo
+# al pastel, nítidos, «borrosa» en sus 12 cuadros y la toma, mala entera (fuera del armado). Ya probado: decirle que TODA la nota
+# es solo una pista la vuelve blanda (deja pasar 9 de 25 tomas con basura en vez de 4)
+PROMPT_NOTA_FOCO = (
+    "\nNOTA TÉCNICA (medido por el programa en cada medio segundo de la toma ENTERA, también entre un cuadro y otro): %s. Lo "
+    "«movida», «acomodando la cámara» y «grabada sin querer» es de fiar: cuéntalo en el veredicto aunque el cuadro se vea bien. Lo "
+    "«desenfocada» se equivoca de noche, con luces o con un fondo claro: marca \"borrosa\" solo el cuadro que TÚ ves borroso.")
+NOTA_FOCO_PARTE = 0.5         # si lo «desenfocada» tapa al menos esta parte de la toma, no se le dice: o es la medida la que se
+#                               equivoca (la carpa de noche, un vestido blanco), o la IA lo ve ella misma en cada cuadro
+
+
+def _nota_sin_foco(nota, dur):
+    """(mejora 2908) La nota técnica sin lo «desenfocada» cuando tapa media toma o más; lo movido se queda."""
+    partes, seg = [], 0.0
+    for p in str(nota or "").split(";"):
+        m = re.match(r"\s*(.+?) en ([\d.,]+)-([\d.,]+) s", p)
+        if m and "desenfocada" in m.group(1):
+            seg += float(m.group(3).replace(",", ".")) - float(m.group(2).replace(",", "."))
+        partes.append(p.strip())
+    if not dur or seg < NOTA_FOCO_PARTE * float(dur):
+        return nota
+    out = []
+    for p in partes:
+        que, en, resto = p.partition(" en ")
+        que = " y ".join(x for x in que.split(" y ") if x != "desenfocada")
+        if que:
+            out.append(que + en + resto)
+    return "; ".join(out)
+
+
 PROMPT_OYE = (
     "\nLO QUE SE OYE en la toma (transcrito por el programa; sirve para saber qué pasa, la fase y la emoción, pero "
     "los cuadros y el veredicto se juzgan por la IMAGEN): %s.")
@@ -2664,28 +2913,61 @@ def detalle(ruta, dur, log=None, tipo="xv", base=None, nota="", oye="", momento=
         return False
     evento = DETALLE_EVENTO.get(str(tipo or "").lower()) or "un evento (boda, quinceañera, bautizo o fiesta)"
     forma, pregunta = forma_detalle(), PROMPT_DETALLE
+    de_todo = otro.es(tipo)                      # (24-dic) un «Otro»: la misma mirada, sin una fiesta (vision_otro)
+    if de_todo:
+        evento, pregunta, momento = vision_otro.EVENTO, vision_otro.PROMPT_DETALLE, ""
+    if nuevos and quien_de(tipo) != DETALLE_QUIEN:
+        pregunta = pregunta.replace(_QUIEN_ANTES, "\"quien\": el sujeto principal: " + "".join(
+            "\"%s\", " % q for q in quien_de(tipo) if q in ("novios", "novia", "novio", "festejada")))
+        if str(tipo or "").lower() == "xv":
+            evento += NO_ES_BODA
+    if mejoras.activa(2912):
+        for viejo, nuevo in zip(_FASE_ANTES, _FASE_NUEVA):
+            pregunta = pregunta.replace(viejo, nuevo)
+
     if "v" in forma:
         pregunta = pregunta.replace(_CUADROS_ANTES, _CUADROS_VE)
     if "j" in forma:
         pregunta = pregunta.replace(_EXIGE_ANTES, _EXIGE_JUSTO)
-    texto = pregunta % {"evento": evento, "n": n, "dur": _seg_es(dur), "seg": ", ".join(_seg_es(t) for t in tiempos)}
+    de_esta = {"evento": evento, "n": n, "dur": _seg_es(dur), "seg": ", ".join(_seg_es(t) for t in tiempos)}
+    # (2916) lo fijo, aparte y delante; con las imágenes, lo de esta toma
+    partida = mejoras.activa(2916) and _partida(base or _propio["url"])
+    if partida:
+        for viejo, nuevo in _PARTIDA:
+            pregunta = pregunta.replace(viejo, nuevo)
+    texto = pregunta % de_esta
     if mejoras.activa(4):                        # respuesta más corta: escribir es lo que más tarda (medido)
         texto = texto.replace("una frase en español de 10 a 18 palabras", "una frase en español de 8 a 13 palabras")
     if nuevos:
-        texto += PROMPT_DETALLE_2 % {"n": n, "claves": ", ".join('"%s"' % c for c in claves_de(tipo)[:-1])}
+        mas_campos = PROMPT_DETALLE_2.replace(_ACCION_ANTES, _ACCION_NUEVA) if mejoras.activa(2895) else PROMPT_DETALLE_2
+        if de_todo:
+            mas_campos = vision_otro.PROMPT_DETALLE_2
+        if partida:
+            for viejo, nuevo in _PARTIDA:
+                mas_campos = mas_campos.replace(viejo, nuevo)
+        texto += mas_campos % {"n": n, "claves": _claves_dichas(tipo)}
+    fijo = ""
+    if partida:
+        fijo, texto = texto, PROMPT_ESTA_TOMA % de_esta
     if momento:
         texto += PROMPT_MOMENTO % str(momento)[:40]
+        if mejoras.activa(2912) and str(momento).strip().lower() in ("ceremonia", "iglesia"):
+            texto += FASE_MESAS
     if (antes or despues) and mejoras.activa(28):
         texto += PROMPT_VECINAS % (str(antes or "no se sabe")[:70], str(despues or "no se sabe")[:70])
     if oye:
         texto += PROMPT_OYE % str(oye)[:500]
+    if nota and mejoras.activa(2908):
+        nota = _nota_sin_foco(nota, dur)
     if nota:
-        texto += PROMPT_NOTA % str(nota)[:400]
+        texto += (PROMPT_NOTA_FOCO if mejoras.activa(2908) else PROMPT_NOTA) % str(nota)[:400]
     cuerpo = {"model": nombre, "stream": False, "format": _formato_detalle(n, tipo if nuevos else None),
               "keep_alive": "10m",
               "options": {"temperature": 0, "num_predict": 240 + (36 if "v" in forma else 8) * n + (40 if nuevos else 0),
                           "num_ctx": NUM_CTX},
               "messages": [{"role": "user", "content": texto, "images": imgs}]}
+    if fijo:
+        cuerpo["messages"][0]["antes"] = fijo
     if "r" in forma:
         cuerpo["messages"][0]["rotulos"] = ["Imagen %d (segundo %s):" % (k + 1, _seg_es(t)) for k, t in enumerate(tiempos)]
     casillas = DETALLE_CASILLAS or (140 if mejoras.activa(3) else 0)
@@ -2727,7 +3009,12 @@ def detalle(ruta, dur, log=None, tipo="xv", base=None, nota="", oye="", momento=
     if len(ve) == n and os.environ.get("TRAILER_DETALLE_VE"):
         mas["ve"] = ve
     if nuevos:
-        mas = {**mas, "v2": DETALLE_V2, "accion": de("accion", DETALLE_ACCION), "clave": de("clave", claves_de(tipo))}
+        mas = {**mas, "v2": DETALLE_V2, "accion": de("accion", acciones_validas()), "clave": de("clave", claves_de(tipo))}
+        if mejoras.activa(2912) and mas["clave"] in FASE_DE_CLAVE and de("fase", DETALLE_FASE) in ("recepcion", "fiesta"):
+            d["fase"] = "ceremonia"              # se contradice: nadie firma el acta ni se pone los anillos en la cena
+        elif mas["clave"] == "bendicion" and "bendicion" in DETALLE_CLAVES_MAS.get(str(tipo or "").lower(), ()) and \
+                de("fase", DETALLE_FASE) == "ceremonia":
+            d["fase"] = FASE_DE_LA_HORA.get(str(momento or "").strip().lower(), "ceremonia")
         try:
             k_m = int(d.get("mejor"))
             # (VISTO en el banco, 8-dic: en 5 de 20 tomas dijo «la imagen 1», casi todas largas: es su respuesta por

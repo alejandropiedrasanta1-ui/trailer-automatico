@@ -2,15 +2,29 @@ TRAILER AUTOMATICO - CINEMA PRODUCTIONS
 =======================================
 
 INSTALAR (Windows)
-Doble clic en  3 INSTALADORES\Windows\Instalar Trailer automatico <version>.exe : abre al instante,
-se instala y abre el programa solo. El archivo .dat que está a su lado es el programa: van siempre juntos
+Doble clic en  3 INSTALADORES\Windows\Instalar Trailer automatico <version>.exe : abre al instante y te
+pregunta DÓNDE instalarlo. El archivo .dat que está a su lado es el programa: van siempre juntos
 (si pasas el instalador a otra PC, copia los dos).
+Elige la carpeta o el disco que quieras: TODO queda en esa carpeta (TrailerAutomatico), sin repartir nada:
+  Programa ............. el programa
+  Datos ................ tus ajustes, el análisis, la inteligencia artificial, el trabajo y la licencia
+  Proxies .............. los proxies para editar
+  Material copiado ..... lo que se copia de una memoria USB
+  EVENTOS TERMINADOS ... tus videos (se puede cambiar en Ajustes)
+Si ya tenías el programa, lo que había pasa solo a la carpeta nueva, comprobado archivo por archivo. Si es otro
+disco, lo de antes se queda donde estaba: el programa te pregunta «¿Libero 112 GB de C:?» y solo se quita si dices
+que sí. Si cierras el instalador a la mitad no se pierde nada: la próxima vez sigue donde iba. Para
+cambiarlo de disco otro día: abre otra vez el instalador y pulsa CAMBIAR.
 No pide permisos de administrador. Crea "Tráiler automático" en el Escritorio y en el menú Inicio,
-instala las fuentes de los títulos y lo que usa en DaVinci. Trae su propio ffmpeg, las
-plantillas, la música y los SFX. Para quitarlo: Configuración > Aplicaciones > Tráiler automático.
-El material y el trabajo van por dentro del programa: a la vista solo queda, en el Escritorio, una
-carpeta por evento terminado (se puede cambiar en Ajustes). Si algo falla, el registro está en %LOCALAPPDATA%\TrailerAutomatico\registro\registro.log
+instala las fuentes de los títulos y lo que usa en DaVinci (unos archivos de color, en la carpeta de DaVinci:
+solo ahí los lee). Trae su propio ffmpeg, las plantillas, la música y los SFX. Para quitarlo: Configuración >
+Aplicaciones > Tráiler automático; tus datos y videos se quedan en su carpeta: si ya no los quieres, bórrala.
+Si algo falla, el registro está en Datos\registro\registro.log, en la carpeta que elegiste
 (Mac: ~/Library/Application Support/TrailerAutomatico/registro/registro.log).
+
+3 DIAS GRATIS
+La primera vez pulsa "Empezar" y úsalo completo 3 días (una vez por computadora). El anillo de arriba dice
+cuánto queda. Después pide tu clave; se compra en cinemaproductions.shop/trailer.
 
 COMO SE USA (3 pasos)
 1. Abre "Tráiler automático" (o, sin instalar, doble clic en PROGRAMA\herramientas\ARMAR TRAILERS).
@@ -37,7 +51,7 @@ Para un evento nuevo: arrastra su carpeta y listo. Si todavia esta armando otro,
 cola y se arma solo al terminar.
 
 
-LO QUE SALE (en el Escritorio, una carpeta por evento)
+LO QUE SALE (en EVENTOS TERMINADOS, dentro de la carpeta que elegiste; en Mac, en el Escritorio)
   EVENTO TERMINADO - <evento>
     VIDEO TERMINADO
       1 TRAILERS ........ los de 1 y 3 minutos y los de plantilla
@@ -67,6 +81,18 @@ Sin instalar (desde esta carpeta):
 5. La primera vez que armes, el programa instala en DaVinci las plantillas (proyecto EVENTOS CINEMA: es
    el molde, no lo borres), la musica, los SFX y las fuentes de los titulos. Si DaVinci estaba abierto
    mientras se instalaban las fuentes, cierralo y vuelve a Empezar.
+
+
+UN VIDEO TUYO DE REFERENCIA
+En "Horizontal" (la última tarjeta, "Un video que te guste") o en "Vertical" ("Agregar") sube uno de
+cualquier tema: el tuyo sale con sus cortes, su música y su cámara, con las tomas que más se le parecen.
+Suena todo su audio (si alguien habla en él, también). Sus textos, logotipos y color no se copian.
+Si no es una fiesta (deporte, viajes, un negocio), toca el nombre del evento y elige "Otro".
+
+
+EL ESTILO DE LA VENTANA
+Hay dos: el de siempre e "Isla" (fondo claro y una sola pieza negra que cambia de forma). Se cambia cuando quieras en
+"Ajustes", arriba, tocando su muestra. Es solo cómo se ve: hace exactamente lo mismo.
 
 
 AJUSTES (si hace falta)

@@ -1,5 +1,5 @@
-// (22-dic) Una frase que entra palabra por palabra (cada una sube y se enciende): se acomoda UNA vez, al llegar; después solo
-// cambian su opacidad y su sitio, así que ninguna palabra salta de renglón a media frase.
+// (22-dic) Una frase que entra palabra por palabra (cada una sube y se enciende). (24-dic, la persona: «menos texto es mejor») Es el
+// subtítulo de lo que alguien dice en la fiesta, sobre su imagen: UN renglón y siete palabras como mucho, sin cortar ninguna.
 import QtQuick
 
 Item {
@@ -8,42 +8,39 @@ Item {
     property bool vivo: true
     property string letra: "Segoe UI"
     property color tinta: "#F4F5F5"
-    property int tam: 24
-    property int peso: Font.Normal
-    property int renglones: 3
-    property bool centro: false
-    property int dura: 260 + 55 * palabras.length      // ms de toda la frase
+    property int tam: 34
+    property int cuantas: 7
     property var palabras: []
     property real f: 1
-    readonly property int hueco: Math.round(tam * 0.26)
-    height: Math.min(flujo.height + hueco, renglones * Math.round(tam * 1.36))
-    clip: flujo.height > height + 2
-    onTextoChanged: {
+    height: tam * 1.4
+    visible: palabras.length > 0
+    onTextoChanged: _pon()
+    Component.onCompleted: _pon()
+    function _pon() {
         entra.stop()
-        palabras = texto === "" ? [] : texto.split(" ").filter(function (p) { return p !== "" }).slice(0, 26)
-        if (vivo && palabras.length) { f = 0; entra.restart() } else f = 1
+        var p = texto.split(" ").filter(function (x) { return x !== "" })
+        if (p.length > cuantas) { p = p.slice(0, cuantas); p[cuantas - 1] = p[cuantas - 1].replace(/[.,;:…]+$/, "") + "…" }
+        if (p.length) { p[0] = "«" + p[0]; p[p.length - 1] += "»" }
+        palabras = p
+        if (vivo && p.length) { f = 0; entra.restart() } else f = 1
     }
-    NumberAnimation { id: entra; target: af; property: "f"; from: 0; to: 1; duration: af.dura }
-    Flow {
-        id: flujo
-        width: af.centro ? Math.min(af.width, implicitWidth) : af.width
-        x: af.centro ? (af.width - width) / 2 : 0
-        spacing: af.hueco
+    NumberAnimation { id: entra; target: af; property: "f"; from: 0; to: 1; duration: 300 + 70 * af.palabras.length }
+    Row {
+        id: fila
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: Math.round(af.tam * 0.26)
+        scale: Math.min(1, af.width / Math.max(1, width)); transformOrigin: Item.Top
         Repeater {
-            model: af.palabras
+            model: af.palabras.length
             Text {
                 required property int index
-                required property string modelData
                 readonly property real v: {
-                    var n = Math.max(1, af.palabras.length), a = 0.7 * index / n
-                    var x = Math.max(0, Math.min(1, (af.f - a) / 0.3))
-                    return 1 - Math.pow(1 - x, 3)
+                    var a = 0.7 * index / Math.max(1, af.palabras.length)
+                    return 1 - Math.pow(1 - Math.max(0, Math.min(1, (af.f - a) / 0.3)), 3)
                 }
-                text: modelData
-                height: Math.round(af.tam * 1.36) - af.hueco       // el Flow pone el mismo hueco entre renglones
-                opacity: v
-                transform: Translate { y: 10 * (1 - v) }
-                color: af.tinta; font.family: af.letra; font.pixelSize: af.tam; font.weight: af.peso
+                text: af.palabras[index] || ""
+                opacity: v; transform: Translate { y: 10 * (1 - v) }
+                color: af.tinta; font.family: af.letra; font.pixelSize: af.tam; font.weight: Font.DemiBold
             }
         }
     }

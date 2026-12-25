@@ -1,7 +1,9 @@
-// (22-dic, mejora 2624) REVISAR: la hoja de contactos de cada video. Cada plano es un cuadro; cuando DaVinci lo enseña (o da
-// por buena la línea entera) se enciende, los huecos que se taparon se dicen con su número y, si todo quedó en orden, cae el
-// sello. De `datosArmado`: revisar {videos, seg, bien}, vistos {etiqueta: {plano: [bien, imagen]}}, lineas y fotos.
-// Fluidez: las hojas se crean de fila en fila (una por cuadro de pantalla); al encenderse solo cambia su opacidad.
+// (22-dic, mejora 2624) REVISAR: cada video, en su tira de planos. Cada plano es un cuadro; cuando DaVinci lo enseña (o da por buena la
+// línea entera) se enciende. (24-dic, la persona: «menos texto es mejor, en vez de texto motion graphics») Sin títulos ni sellos: la luz
+// corre por cada tira y al acabar se traza su palomita; con todas, una grande. Lo que queda por mirar sí se dice, corto: cuántos y dónde, con
+// la foto de cada uno, el dibujo de su motivo y su minuto.
+// De `datosArmado`: revisar {videos, bien}, vistos {etiqueta: {plano: [bien, imagen]}}, lineas y fotos.
+// Fluidez: las tiras se crean de fila en fila (una por cuadro de pantalla); al encenderse solo cambia su opacidad.
 import QtQuick
 
 Item {
@@ -18,15 +20,12 @@ Item {
     readonly property var r: datos.revisar ? datos.revisar : ({})
     readonly property color oro: "#E2B04F"
     readonly property color blanco: "#F4F5F5"
-    readonly property color gris: "#A4AEB2"
-    readonly property color claro: "#C9D2D5"
-    readonly property color rojo: "#E0523F"
+    readonly property color rojo: "#E5534B"
     readonly property color ambar: "#F2A541"
-    // (23-dic, mejora 2827; VISTO en la boda 62: 10 planos malos y encima un sello dorado, «11 AVISOS», sin decir cuáles) lo que
-    // queda por mirar, plano a plano, con su imagen, su minuto y su porqué
-    readonly property bool m27: !!datos.con && datos.con.m2827 === true
+    // (23-dic, mejoras 2819 y 2827; VISTO en la boda 62: 10 planos malos y encima un sello dorado, sin decir cuáles) lo que queda por mirar,
+    // plano a plano, con su imagen, su minuto y su porqué
     readonly property var porMirar: {
-        var out = [], vs = m27 && r.videos ? r.videos : []
+        var out = [], vs = r.videos ? r.videos : []
         for (var i = 0; i < vs.length; i++) for (var k = 0; k < (vs[i].avisos || []).length; k++) out.push({ "e": vs[i].e, "v": vs[i].x, "a": vs[i].avisos[k] })
         return out
     }
@@ -44,12 +43,15 @@ Item {
     readonly property bool ocupado: false
     property string luz: ""
     property int filas: 0                      // cuántas filas de cuadros ya existen
-    property int _filasMax: 0
     property string _clave: ""
-    property int listos: 0                     // planos con su imagen comprobada
-    property int total: 0
     readonly property string bien: r.bien ? String(r.bien) : ""
-    property bool _sellado: false
+    // con todo en su sitio, la palomita grande (un momento después de la última tira)
+    property bool cierra: false
+    readonly property bool todoBien: ocupa && bien === "todo bien" && porMirar.length === 0 && !(r.videos || []).some(function (v) { return v.malos > 0 || v.s === "sin" })
+    onTodoBienChanged: { if (!todoBien) { pausaC.stop(); cierra = false } else if (vivo) pausaC.restart(); else cierra = true }
+    Timer { id: pausaC; interval: 1000; onTriggered: rv.cierra = true }
+    property real cierraF: cierra ? 1 : 0
+    Behavior on cierraF { enabled: rv.vivo; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
 
     function seg(v, a, b) { return Math.max(0, Math.min(1, (v - a) / (b - a))) }
     function oc(v) { return 1 - Math.pow(1 - v, 3) }
@@ -58,8 +60,8 @@ Item {
     onDatosChanged: _mira()
     onTocaChanged: if (toca) Qt.callLater(_mira); else nace.stop()           // («vivo» se entera después que «toca»)
     function _mira() {
-        var R = datos.revisar || {}, vs = R.videos || [], L = datos.lineas || {}, i, n = 0, tot = 0, bien = R.bien ? String(R.bien) : ""
-        if (!vs.length) { if (videos.length) { videos = []; _clave = ""; filas = 0; listos = 0; _sellado = false; sello.quitar() } return }
+        var R = datos.revisar || {}, vs = R.videos || [], L = datos.lineas || {}, i
+        if (!vs.length) { if (videos.length) { videos = []; _clave = ""; filas = 0 } return }
         if (!toca) return
         var con = []
         for (i = 0; i < vs.length; i++) if (L[vs[i].e] && L[vs[i].e].clips && L[vs[i].e].clips.length) con.push(vs[i])
@@ -67,45 +69,24 @@ Item {
         var va = 0
         for (i = 0; i < con.length; i++) if (con[i].s === "mira") va = i; else if (con[i].s === "bien" && i === con.length - 1) va = i
         var desde = Math.max(0, Math.min(con.length - 4, va - 1)), aLaVista = con.slice(desde, desde + 4)
-        for (i = 0; i < con.length; i++) {
-            var l = L[con[i].e]
-            tot += l.clips.length
-            n += con[i].s === "bien" ? l.clips.length : Object.keys((datos.vistos || {})[con[i].e] || {}).length
-        }
-        total = tot; listos = n
         var clave = aLaVista.map(function (v) { return v.e }).join("|")
-        if (clave !== _clave) { _clave = clave; filas = 0; _filasMax = 0; videos = aLaVista; if (vivo) nace.restart(); else filas = 99 }
+        if (clave !== _clave) { _clave = clave; filas = 0; videos = aLaVista; if (vivo) nace.restart(); else filas = 99 }
         else videos = aLaVista
         if (aLaVista.length && datos.fotos) {
             var m = con[va], f = datos.fotos[m.e] || []
             for (i = 0; i < f.length; i++) if (f[Math.floor(f.length / 2 + i) % f.length]) { luz = f[Math.floor(f.length / 2 + i) % f.length]; break }
         }
-        if (m27 && vs.some(function (v) { return (v.avisos || []).length > 0 || v.malos > 0 || v.s === "sin" })) { if (_sellado) { _sellado = false; pausaSello.stop(); sello.quitar() } return }
-        if (bien !== "" && !_sellado) { _sellado = true; if (vivo) pausaSello.restart(); else sello.poner() }
-        else if (bien === "" && _sellado) { _sellado = false; pausaSello.stop(); sello.quitar() }
     }
     Timer { id: nace; interval: 24; repeat: true; triggeredOnStart: true; onTriggered: { rv.filas++; if (rv.filas > 40) stop() } }
-    Timer { id: pausaSello; interval: 900; onTriggered: sello.poner() }
 
-    component Dato: Text { color: rv.gris; font.family: rv.letra; font.pixelSize: 16 }
-
-    // ================================================================ LA CABECERA
-    // (23-dic) «todo en su sitio», solo cuando ya se sabe: lo decía con diez planos en ámbar debajo
-    EscenaTitulo { y: 32; width: 860; letra: rv.letra; vivo: rv.vivo
-        texto: rv.conAvisos ? "Todo revisado: esto queda por mirar" : rv.m27 && rv.bien !== "todo bien" ? "Antes de renderizar, plano a plano" : "Antes de renderizar, todo en su sitio" }
-    Row {
-        x: 1150 - width; y: 34; spacing: 10
-        ArmadoNumero { id: cuantos; valor: rv.listos; vivo: rv.vivo; dura: 700; font.family: rv.letra; font.pixelSize: 58; font.weight: Font.Bold; color: rv.listos >= rv.total && rv.total > 0 ? rv.oro : rv.blanco }
-        Dato { y: 38; text: "de " + rv.total + " planos"; font.pixelSize: 18; color: rv.claro }
-    }
-
-    // ================================================================ LAS HOJAS
+    // ================================================================ LAS TIRAS
     Item {
         id: hojas
-        y: 124; width: 1150; height: 452
-        opacity: Math.max(0, 1 - (rv.bien !== "" && rv.bien !== "todo bien" ? 0.12 : 0.62) * sello.f - 0.80 * rv.oc(rv.seg(rv.cartaF, 0, 0.35)))
+        y: 14; width: 1150; height: 622
+        opacity: Math.max(0, 1 - 0.72 * rv.cierraF - rv.seg(rv.cartaF, 0, 0.24))      // (se van y luego entra lo que queda por mirar)
         readonly property int n: Math.max(1, rv.videos.length)
-        readonly property real cada: (1150 - 34 * (n - 1)) / n
+        readonly property real cada: Math.min(250, (height - 26 * (n - 1)) / n)
+        readonly property real y0: (height - n * cada - 26 * (n - 1)) / 2
         Repeater {
             model: rv.videos.length
             Item {
@@ -120,21 +101,25 @@ Item {
                     for (var i = 0; i < planos; i++) o.push(i)
                     return o.sort(function (a, b) { return l.clips[a].a - l.clips[b].a || a - b })
                 }
-                readonly property int cuadros: Math.min(planos, 60)             // un video largo: sesenta, repartidos
                 readonly property real alAncho: l && l.vertical ? 0.5625 : 1.7778
                 readonly property var visto: (rv.datos.vistos || {})[v.e] || ({})      // los planos que DaVinci ya enseñó
-                // las columnas que hacen los cuadros más grandes en su hueco
-                readonly property int cols: {
-                    var mejor = 1, w = 0
-                    for (var c = 1; c <= 20; c++) {
-                        var a = Math.min((width - 6 * (c - 1)) / c, ((altoG + 6) / Math.ceil(Math.max(1, cuadros) / c) - 6) * alAncho)
-                        if (a > w) { w = a; mejor = c }
+                readonly property real anG: 1030
+                // cuántas filas y columnas: la tira va llena de lado a lado y con unos veinte cuadros, que se vean (de un video largo, los
+                // repartidos; los que hay que mirar entran siempre). Con menos planos que eso, todos los suyos, más anchos
+                readonly property var forma: {
+                    var mejor = [1, Math.max(1, planos)], d = 1e9
+                    for (var f_ = 1; f_ <= 5; f_++) {
+                        var h_ = (hojas.cada - 6 * (f_ - 1)) / f_, c_ = Math.max(1, Math.round((anG + 6) / (h_ * alAncho + 6)))
+                        if (f_ * c_ > planos) { if (f_ === 1) return [1, Math.max(1, planos)]; break }
+                        if (Math.abs(f_ * c_ - 22) < d) { d = Math.abs(f_ * c_ - 22); mejor = [f_, c_] }
                     }
                     return mejor
                 }
-                readonly property real altoG: rv.m27 ? 340 : 356
-                // el lugar de cada plano por mirar: aunque la hoja no los enseñe todos (un video largo), esos sí van
-                readonly property var malos: { var o = {}, a = v.avisos || []; if (rv.m27) for (var i = 0; i < a.length; i++) if (a[i].k >= 0) o[a[i].k] = true; return o }
+                readonly property int filasG: forma[0]
+                readonly property int cols: forma[1]
+                readonly property int cuadros: Math.min(planos, filasG * cols)
+                // el lugar de cada plano por mirar: aunque la tira no los enseñe todos (un video largo), esos sí van
+                readonly property var malos: { var o = {}, a = v.avisos || []; for (var i = 0; i < a.length; i++) if (a[i].k >= 0) o[a[i].k] = String(a[i].x || "por mirar"); return o }
                 readonly property var enHoja: {
                     var o = [], i, c, usado = {}
                     for (i = 0; i < cuadros; i++) o.push(orden[cuadros < planos ? Math.floor((i + 0.5) * planos / cuadros) : i])
@@ -145,9 +130,10 @@ Item {
                     }
                     return o
                 }
-                readonly property real aw: Math.min((width - 6 * (cols - 1)) / cols, ((altoG + 6) / Math.max(1, Math.ceil(cuadros / cols)) - 6) * alAncho)
-                readonly property real ah: aw / alAncho
+                readonly property real aw: (anG - 6 * (cols - 1)) / cols
+                readonly property real ah: Math.min(aw / alAncho * 1.15, (hojas.cada - 6 * (filasG - 1)) / filasG)
                 readonly property bool esBien: v.s === "bien"
+                readonly property int nMalos: v.malos || 0       // (los que DaVinci no enseñó bien: marcados en la línea)
                 property real f: 0                       // se da por buena: sus planos se encienden en cascada
                 onEsBienChanged: _f()
                 Component.onCompleted: _f()
@@ -158,35 +144,23 @@ Item {
                 property bool quieta: false
                 readonly property int nVistos: Object.keys(visto).length
                 onNVistosChanged: _mueve()
+                onFotosChanged: _mueve()
                 readonly property bool naciendo: nace.running
                 onNaciendoChanged: _mueve()
                 function _mueve() { quieta = false; if (rv.vivo) aquieta.restart(); else aquieta.stop() }
-                Timer { id: aquieta; interval: 450; running: rv.vivo; onTriggered: if (fA.running || nace.running) restart(); else { capa.cuadra(); hoja.quieta = true } }
+                Timer { id: aquieta; interval: 450; running: rv.vivo; onTriggered: if (fA.running || nace.running) restart(); else { lamina.cuadra(); hoja.quieta = true } }
                 readonly property real nitH: rv.nit
                 onNitHChanged: _mueve()                  // (cambió el tamaño de la ventana)
-                x: index * (hojas.cada + 34); width: hojas.cada; height: parent.height
+                y: hojas.y0 + index * (hojas.cada + 26); width: 1150; height: hojas.cada
 
-                Text { id: nombre; text: hoja.v.x || ""; width: rv.m27 ? hoja.width : Math.min(implicitWidth, hoja.width - estado.width - 14); elide: Text.ElideRight
-                    color: rv.blanco; font.family: rv.letra; font.pixelSize: 22; font.weight: Font.DemiBold
-                    opacity: hoja.v.s === "espera" ? 0.55 : 1 }
-                Row {
-                    id: estado
-                    x: rv.m27 ? 0 : hoja.width - width; y: rv.m27 ? 27 : 4; spacing: 8
-                    readonly property int malos: hoja.v.malos || 0       // (los que DaVinci no enseñó bien: marcados en la línea)
-                    ArmadoTilde { y: 1; f: hoja.f; visible: hoja.f > 0 && estado.malos === 0; tono: rv.oro }
-                    Rectangle { y: 7; width: 9; height: 9; radius: 4.5; color: rv.m27 ? rv.ambar : rv.rojo; visible: hoja.v.s === "sin" || hoja.esBien && estado.malos > 0 }
-                    Dato { text: hoja.v.s === "sin" ? "no se pudo revisar" : hoja.esBien ? (estado.malos ? estado.malos + (estado.malos === 1 ? " plano por mirar" : " planos por mirar")
-                                                             : hoja.planos + " planos bien") : hoja.v.s === "mira" ? "DaVinci lo enseña" : "espera"
-                        color: hoja.v.s === "sin" || rv.m27 && hoja.esBien && estado.malos ? rv.ambar : hoja.esBien ? rv.blanco : hoja.v.s === "mira" ? rv.oro : rv.gris }
-                }
                 Item {
                     id: sitio
-                    y: rv.m27 ? 58 : 40; width: hoja.cols * (hoja.aw + 6) - 6; x: (hoja.width - width) / 2; height: hoja.altoG
+                    width: hoja.cols * (hoja.aw + 6) - 6; height: hoja.filasG * (hoja.ah + 6) - 6; y: (hoja.height - height) / 2
                 }
-                // la hoja como imagen única, IDÉNTICA a sus miniaturas: un envoltorio en la esquina de un píxel y sin escala (Qt
+                // la tira como imagen única, IDÉNTICA a sus miniaturas: un envoltorio en la esquina de un píxel y sin escala (Qt
                 // redondea una capa según su sitio en su padre y, con escala, la estira hasta 1 px) y dentro la escala de vuelta
                 Item {
-                    id: capa
+                    id: lamina
                     readonly property real escala: Screen.devicePixelRatio
                     readonly property real ke: rv.nit / escala
                     property real dx: 0                  // el trozo de píxel que hay hasta su sitio
@@ -200,12 +174,12 @@ Item {
                     }
                     x: sitio.x - dx; y: sitio.y - dy; scale: 1 / ke; transformOrigin: Item.TopLeft
                     Item {
-                        width: capa.nx / capa.escala; height: capa.ny / capa.escala
-                        layer.enabled: hoja.quieta; layer.smooth: true; layer.textureSize: Qt.size(capa.nx, capa.ny)
+                        width: lamina.nx / lamina.escala; height: lamina.ny / lamina.escala
+                        layer.enabled: hoja.quieta; layer.smooth: true; layer.textureSize: Qt.size(lamina.nx, lamina.ny)
                         Item {
-                            x: capa.dx * capa.ke; y: capa.dy * capa.ke; scale: capa.ke; transformOrigin: Item.TopLeft
+                            x: lamina.dx * lamina.ke; y: lamina.dy * lamina.ke; scale: lamina.ke; transformOrigin: Item.TopLeft
                             Repeater {
-                                model: hoja.cols > 0 ? Math.ceil(hoja.cuadros / hoja.cols) : 0
+                                model: hoja.filasG
                                 Loader {                          // una fila
                                     id: fila
                                     required property int index
@@ -214,27 +188,27 @@ Item {
                                     sourceComponent: Component {
                                         Item {
                                             Repeater {
-                                                model: Math.min(hoja.cols, hoja.cuadros - fila.index * hoja.cols)
+                                                model: Math.max(0, Math.min(hoja.cols, hoja.cuadros - fila.index * hoja.cols))
                                                 ArmadoMini {
                                                     id: cu
                                                     required property int index
                                                     readonly property int cual: fila.index * hoja.cols + index
                                                     readonly property int plano: hoja.enHoja[cual]
-                                                    readonly property bool mira: hoja.malos[plano] === true
+                                                    readonly property bool mira: hoja.malos[plano] !== undefined
                                                     readonly property var vio: hoja.visto[plano]
                                                     readonly property real k: hoja.f >= 1 ? 1 : rv.oc(rv.seg(hoja.f, 0.62 * cual / Math.max(1, hoja.cuadros), 0.62 * cual / Math.max(1, hoja.cuadros) + 0.38))
-                                                    readonly property bool mal: vio !== undefined && !vio[0]
-                                                    x: index * (hoja.aw + 6); width: hoja.aw; height: hoja.ah; radio: Math.min(7, hoja.ah * 0.13)
-                                                    pide: hoja.aw > 150 ? 320 : 220; entera: 1
+                                                    // (en rojo mientras tanto; si su video acabó bien, ya se arregló: 24-dic, VISTO un cuadro rojo al lado de su palomita)
+                                                    readonly property bool mal: vio !== undefined && !vio[0] && !(hoja.esBien && hoja.nMalos === 0 && k >= 1)
+                                                    x: index * (hoja.aw + 6); width: hoja.aw; height: hoja.ah; radio: Math.min(9, hoja.ah * 0.13)
+                                                    pide: hoja.aw > 150 ? 420 : 240; entera: hoja.aw > 2 * hoja.ah ? 0 : 1
                                                     url: vio !== undefined && vio[1] ? vio[1] : hoja.fotos[plano] || ""
-                                                    opacity: 0
+                                                    opacity: asomaV * (0.30 + 0.70 * enciende)
                                                     Component.onCompleted: { if (rv.vivo) asoma.start(); else asomaV = 1 }
                                                     property real asomaV: 0
                                                     NumberAnimation { id: asoma; target: cu; property: "asomaV"; to: 1; duration: 320; easing.type: Easing.OutCubic }
-                                                    readonly property real enciende: Math.max(k, vio !== undefined ? 1 : hoja.v.s === "mira" ? 0.3 : 0)
-                                                    Binding on opacity { value: cu.asomaV * (0.34 + 0.66 * cu.enciende) }
-                                                    scale: 1 + 0.10 * Math.sin(Math.PI * k)
-                                                    borde: mira ? 3 : mal ? 2.5 : 1 + 1.2 * Math.sin(Math.PI * k)
+                                                    readonly property real enciende: Math.max(k, vio !== undefined ? 1 : hoja.v.s === "mira" ? 0.24 : 0)
+                                                    scale: 1 + 0.12 * Math.sin(Math.PI * k)
+                                                    borde: mira ? 3 : mal ? 2.5 : 1 + 1.6 * Math.sin(Math.PI * k)
                                                     colorBorde: mira ? rv.ambar : mal ? rv.rojo : k > 0 && k < 1 ? rv.oro : "#26FFFFFF"
                                                 }
                                             }
@@ -245,24 +219,20 @@ Item {
                         }
                     }
                 }
-                Column {                                 // (mejora 2819) lo que se nota al verlo de corrido, con su minuto
-                    y: 412 + ((hoja.v.huecos || 0) > 0 ? 26 : 0); width: hoja.width; spacing: 5
-                    opacity: hoja.f; visible: hoja.esBien && !rv.conAvisos && opacity > 0.01
-                    Repeater {
-                        model: hoja.v.dice || []
-                        Row {
-                            required property string modelData
-                            x: (hoja.width - width) / 2; spacing: 9
-                            Rectangle { y: 7; width: 9; height: 9; radius: 4.5; color: rv.rojo }
-                            Dato { width: Math.min(implicitWidth, hoja.width - 18); elide: Text.ElideRight; color: rv.blanco; text: modelData }
-                        }
-                    }
-                }
-                Row {
-                    y: 412; spacing: 9; visible: (hoja.v.huecos || 0) > 0
-                    x: (hoja.width - width) / 2
-                    Rectangle { y: 7; width: 9; height: 9; radius: 4.5; color: rv.oro }
-                    Dato { color: rv.blanco; text: hoja.v.huecos + (hoja.v.huecos === 1 ? " hueco sin imagen, tapado" : " huecos sin imagen, tapados") }
+                // el que no se pudo mirar no pasa por bueno: eso sí se dice
+                Rectangle { visible: hoja.v.s === "sin"; x: sitio.x + (sitio.width - width) / 2; y: (hoja.height - height) / 2; width: noSe.implicitWidth + 44; height: 48; radius: 24; color: "#F0140F08"; border.width: 1.5; border.color: rv.ambar
+                    Text { id: noSe; anchors.centerIn: parent; text: qsTr("No se pudo revisar"); color: rv.blanco; font.family: rv.letra; font.pixelSize: 22; font.weight: Font.DemiBold } }
+                // cómo va: la palomita se traza cuando la luz llega al final. Lo que no quedó bien, en ámbar
+                Item {
+                    x: 1066; y: (parent.height - height) / 2; width: Math.min(76, hojas.cada); height: width
+                    readonly property bool ambar_: hoja.esBien && hoja.nMalos > 0 || hoja.v.s === "sin"
+                    Aro { anchors.fill: parent; vivo: rv.vivo; visible: !parent.ambar_
+                        estado: hoja.esBien && hoja.f > 0.85 ? "listo" : hoja.v.s === "mira" || hoja.esBien ? "va" : "espera"
+                        f: !hoja.esBien && hoja.nVistos > 0 && hoja.planos > 0 ? Math.min(1, hoja.nVistos / hoja.planos) : -1 }
+                    Rectangle { anchors.fill: parent; radius: width / 2; color: "#33F2A541"; border.width: width * 0.095; border.color: rv.ambar; visible: parent.ambar_
+                        Image { anchors.centerIn: parent; width: Math.round(parent.width * 0.5); height: width; source: parent.visible ? "image://icono/" + (hoja.v.s === "sin" ? "atencion" : "bandera") + "/F2A541/" + width : ""; sourceSize: Qt.size(width * 2, height * 2); smooth: true } }
+                    Pista { texto: (hoja.v.x || "") + ": " + (hoja.v.s === "sin" ? "no se pudo revisar" : !hoja.esBien ? (hoja.v.s === "mira" ? "DaVinci lo enseña plano a plano" : "espera su turno")
+                        : hoja.nMalos ? hoja.nMalos + (hoja.nMalos === 1 ? " plano por mirar" : " planos por mirar") : hoja.planos + " planos bien") + ((hoja.v.huecos || 0) > 0 ? " · " + hoja.v.huecos + (hoja.v.huecos === 1 ? " hueco sin imagen, tapado" : " huecos sin imagen, tapados") : "") }
                 }
             }
         }
@@ -271,21 +241,25 @@ Item {
     // ================================================================ LO QUE QUEDA POR MIRAR (2827)
     Item {
         id: carta
-        readonly property int n: Math.min(5, rv.porMirar.length)
-        readonly property real f: rv.oc(rv.seg(rv.cartaF, 0.1, 0.55))
+        readonly property int n: Math.min(4, rv.porMirar.length)
+        readonly property real f: rv.oc(rv.seg(rv.cartaF, 0.2, 0.62))
         // del que más tiene, los primeros; y al menos uno de cada video que tenga alguno
         readonly property var suyos: {
             var q = rv.porMirar, o = [], visto = {}, i
-            for (i = 0; i < q.length && o.length < 5; i++) if (!visto[q[i].e]) { visto[q[i].e] = true; o.push(i) }
-            for (i = 0; i < q.length && o.length < 5; i++) if (o.indexOf(i) < 0) o.push(i)
+            for (i = 0; i < q.length && o.length < 4; i++) if (!visto[q[i].e]) { visto[q[i].e] = true; o.push(i) }
+            for (i = 0; i < q.length && o.length < 4; i++) if (o.indexOf(i) < 0) o.push(i)
             return o.sort(function (a, b) { return a - b }).map(function (k) { return q[k] })
         }
-        x: 0; y: 128 + 40 * (1 - f); width: 1150; height: 404; opacity: f; visible: f > 0.01
-        Rectangle { anchors.fill: parent; radius: 24; color: "#F2140F08"; border.width: 1.5; border.color: "#99F2A541" }
-        Text { id: cuantosM; x: 34; y: 12; text: rv.porMirar.length; color: rv.ambar; font.family: rv.letra; font.pixelSize: 92; font.weight: Font.Bold; font.features: ({ "tnum": 1 }) }
-        Text { x: 52 + cuantosM.width; y: 34; color: rv.blanco; font.family: rv.letra; font.pixelSize: 32; font.weight: Font.Bold; text: rv.porMirar.length === 1 ? "plano por mirar" : "planos por mirar" }
-        Dato { x: 54 + cuantosM.width; y: 78; font.pixelSize: 18; color: rv.claro
-            text: "de " + rv.total + ". No había otra toma mejor: quedan con un marcador morado en DaVinci" }
+        readonly property int cols: n <= 3 ? Math.max(1, n) : 2
+        readonly property real an: n === 1 ? 700 : n === 3 ? 368 : 430
+        anchors.fill: parent; opacity: f; visible: f > 0.01
+        // cuántos, y qué se hace con ellos: lo único que se dice con palabras
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter; y: 8 + 24 * (1 - carta.f); spacing: 18
+            Image { width: 52; height: 52; anchors.verticalCenter: parent.verticalCenter; source: "image://icono/bandera/B98CFF/52"; sourceSize: Qt.size(104, 104); smooth: true }
+            Text { text: rv.porMirar.length; color: rv.ambar; font.family: rv.letra; font.pixelSize: 76; font.weight: Font.Bold; font.features: ({ "tnum": 1 }) }
+            Text { anchors.verticalCenter: parent.verticalCenter; color: rv.blanco; font.family: rv.letra; font.pixelSize: 32; font.weight: Font.DemiBold; text: qsTr("por mirar en DaVinci") }
+        }
         Repeater {
             model: carta.n
             Item {
@@ -293,34 +267,23 @@ Item {
                 required property int index
                 readonly property var q: carta.suyos[index] || ({ "a": { "s": 0, "x": "", "k": -1 }, "v": "", "e": "" })
                 readonly property real v: rv.oc(rv.seg(rv.cartaF, 0.30 + 0.09 * index, 0.62 + 0.09 * index))
-                readonly property real an: (1150 - 68 - 16 * 4) / 5
-                x: 34 + index * (an + 16) + (5 - carta.n) * 0; y: 142 + 26 * (1 - v); width: an; opacity: v
-                ArmadoMini { width: uno.an; height: uno.an * 0.5625; radio: 11; pide: 480; entera: 1; url: rv.fotoDe(uno.q); borde: 2.5; colorBorde: rv.ambar }
-                Rectangle { x: 8; y: uno.an * 0.5625 - 34; width: hora.implicitWidth + 18; height: 26; radius: 8; color: "#CC080B0C"
-                    Text { id: hora; anchors.centerIn: parent; text: rv.mmss(uno.q.a.s); color: rv.blanco; font.family: rv.letra; font.pixelSize: 15; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }) } }
-                Text { y: uno.an * 0.5625 + 12; width: uno.an; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; color: rv.blanco; font.family: rv.letra; font.pixelSize: 18; font.weight: Font.DemiBold
-                    text: { var s = String(uno.q.a.x || ""); return s.charAt(0).toUpperCase() + s.slice(1) } }
-                Dato { y: uno.an * 0.5625 + 62; width: uno.an; elide: Text.ElideRight; text: uno.q.v; font.pixelSize: 15 }
+                readonly property int fila_: Math.floor(index / carta.cols)
+                readonly property int enFila: Math.min(carta.cols, carta.n - fila_ * carta.cols)
+                x: 575 - (enFila * carta.an + (enFila - 1) * 26) / 2 + (index % carta.cols) * (carta.an + 26)
+                y: (carta.n > 3 ? 126 + fila_ * (carta.an * 0.5625 + 26) : 140 + (carta.n === 3 ? 90 : 0)) + 30 * (1 - v); width: carta.an; height: carta.an * 0.5625; opacity: v
+                ArmadoMini { anchors.fill: parent; radio: 15; pide: 640; entera: 1; url: rv.fotoDe(uno.q); borde: 3; colorBorde: rv.ambar }
+                ArmadoSello { x: parent.width - width - 12; y: 12; tam: 42; chapa: true; tono: rv.ambar; f: rv.seg(rv.cartaF, 0.55 + 0.09 * uno.index, 0.7 + 0.09 * uno.index); motivo: String(uno.q.a.x || ""); letra: rv.letra }
+                Rectangle { x: 12; y: parent.height - 46; width: hora.implicitWidth + 24; height: 34; radius: 10; color: "#D9080B0C"
+                    Text { id: hora; anchors.centerIn: parent; text: rv.mmss(uno.q.a.s); color: rv.blanco; font.family: rv.letra; font.pixelSize: 21; font.weight: Font.Bold; font.features: ({ "tnum": 1 }) }
+                    Pista { texto: uno.q.v } }
             }
         }
-        Dato { x: 34; y: 362; width: 1080; elide: Text.ElideRight; visible: rv.porMirar.length > carta.n; opacity: rv.seg(rv.cartaF, 0.8, 1)
-            text: "y " + (rv.porMirar.length - carta.n) + " más, marcado" + (rv.porMirar.length - carta.n === 1 ? "" : "s") + " en su minuto" }
     }
 
-    // ================================================================ EL SELLO
-    ArmadoSello {
-        id: sello
-        x: 575 - width / 2; y: 270 - height / 2
-        texto: rv.bien === "todo bien" ? "TODO BIEN" : rv.bien.toUpperCase()
-        tono: rv.oro; letra: rv.letra; tam: 74; vivo: rv.vivo
-    }
-    Text {
-        width: 1150; y: 352; horizontalAlignment: Text.AlignHCenter; opacity: sello.f; visible: opacity > 0.01
-        color: rv.blanco; font.family: rv.letra; font.pixelSize: 22; font.weight: Font.DemiBold
-        text: {
-            var t = [rv.total + " planos comprobados en " + (rv.r.seg || 1) + " s"]
-            if (rv.r.titulos) t.push(rv.r.titulos + (rv.r.titulos === 1 ? " título con su animación" : " títulos con su animación"))
-            return t.join("  ·  ")
-        }
+    // ================================================================ TODO EN SU SITIO
+    Aro {
+        x: 575 - width / 2; y: 325 - height / 2; width: 230; height: 230; grosor: 15; vivo: rv.vivo
+        estado: rv.cierra ? "listo" : "espera"; opacity: rv.cierraF; visible: opacity > 0.01
+        Pista { texto: "Todo en su sitio" }
     }
 }

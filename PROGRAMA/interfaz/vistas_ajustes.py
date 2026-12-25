@@ -226,7 +226,14 @@ class CancionesEstilo(QWidget):
         self._nueva = None
         self._abiertos = set()
         self.setObjectName("canciones")
-        self.setStyleSheet(self._hoja())
+        self.isla = piezas.con_isla(ventana)         # (25-dic) el estilo «Isla»: lo mismo, sin oro ni verde
+        self.setStyleSheet(piezas.hoja_isla(self._hoja()) + (
+            "QFrame#fila { background: #151517; border: 1px solid #151517; } QFrame#fila:hover { background: #1B1B1E; }"
+            "QPushButton#accion, QPushButton#chip { background: #26262A; border: 1px solid #26262A; }"
+            "QPushButton#accion:hover, QPushButton#chip:hover { background: #333338; border-color: #333338; }"
+            "QPushButton#oir { background: #26262A; border: 1px solid #26262A; } QPushButton#oir:hover { background: #333338; }"
+            "QPushButton#grupo { background: #151517; border: 1px solid #151517; } QPushButton#grupo:hover { background: #1B1B1E; }"
+            ) if self.isla else self._hoja())
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(px(16))
@@ -249,11 +256,9 @@ class CancionesEstilo(QWidget):
         self.b_cancelar.setCursor(Qt.PointingHandCursor)
         self.b_cancelar.clicked.connect(lambda: self._modo_cambio(None))
         self.b_cancelar.hide()
-        nota = QLabel("Clic en el botón verde para oír un trozo. Lo que cambies se guarda solo.", objectName="nota")
-        nota.setWordWrap(True)
         pie.addWidget(self.b_pc)
         pie.addWidget(self.b_cancelar)
-        pie.addWidget(nota, 1)
+        pie.addStretch(1)
         v.addLayout(pie)
         # alto FIJO: el popup no crece despues de abrirse; al salir el aviso de «Cambiar» la lista le cede su sitio
         # (con un minimo para la lista el pie quedaba encima de la ultima fila)
@@ -374,7 +379,7 @@ class CancionesEstilo(QWidget):
             QTimer.singleShot(320, cuerpo, gotear)     # (cuando el cuadro ya entró: 240 ms)
         bib = self.mp.biblioteca()
         if bib:
-            lay.addWidget(QLabel("Tu música  ·  tus carpetas, ya dentro del programa", objectName="seccion"))
+            lay.addWidget(QLabel("Tu música", objectName="seccion"))
             for grupo, rutas_g in bib:
                 lay.addWidget(self._grupo(grupo, rutas_g))
         lay.addStretch(1)
@@ -392,7 +397,7 @@ class CancionesEstilo(QWidget):
         if ruta:
             oir = QPushButton(objectName="oir", checkable=True)
             oir.setCursor(Qt.PointingHandCursor)
-            oir.setIcon(_icono_play())
+            oir.setIcon(_icono_play(self.isla))
             oir.setIconSize(QSize(px(26), px(26)))
             oir.setFixedSize(px(58), px(58))          # (el estilo general de los botones lo estiraba a lo ancho)
             oir.setToolTip("Oír un trozo")
@@ -436,7 +441,7 @@ class CancionesEstilo(QWidget):
         nombre = GRUPO_TXT.get(grupo, grupo.capitalize())
         b = QPushButton(objectName="grupo")
         b.setCursor(Qt.PointingHandCursor)
-        b.setIcon(piezas.qicono("nota", "#E2B04F", px(30)))
+        b.setIcon(piezas.qicono("nota", "#FFFFFF" if self.isla else "#E2B04F", px(30)))
         b.setIconSize(QSize(px(30), px(30)))
         v.addWidget(b)
         cont = QWidget()
@@ -548,9 +553,7 @@ class CancionesEstilo(QWidget):
         """«Cambiar»: arriba el aviso de cual se cambia; en «Tu música» cada una dice «Usar esta» (y la de la PC)."""
         self._cambiando = pista
         if pista is not None:
-            self.aviso.setText("Elige la canción que va en lugar de «%s» (%s): en «Tu música» pulsa «Usar esta» o "
-                               "elige otra de la PC." % (titulo_cancion(pista["nombre"]),
-                                                        PAPEL_TXT.get(pista["papel"], "").lower()))
+            self.aviso.setText("¿Cuál va en lugar de «%s»?" % titulo_cancion(pista["nombre"]))
             _abrir_alto(self.aviso, px(160))
             self.b_cancelar.show()
             if not self._abiertos and self.mp.biblioteca():
@@ -614,10 +617,11 @@ class CancionesEstilo(QWidget):
 _PLAY = {}
 
 
-def _icono_play():
-    if "i" not in _PLAY:
-        _PLAY["i"] = piezas.qicono("play", "#7CF5C0", px(26))
-    return _PLAY["i"]
+def _icono_play(isla=False):
+    c = "#FFFFFF" if isla else "#7CF5C0"
+    if c not in _PLAY:
+        _PLAY[c] = piezas.qicono("play", c, px(26))
+    return _PLAY[c]
 
 
 def _abrir_alto(w, hasta=None):
@@ -1101,7 +1105,15 @@ class VistaCine(QWidget):
         r_usa = QRectF(m, y_bot - h_b + dy, r_cer.left() - px(20) - m, h_b)
         self._zonas["usar"], self._zonas["cerrar"] = r_usa, r_cer
         oro = QLinearGradient(0, r_usa.top(), 0, r_usa.bottom())
-        if self._en_uso:
+        isla = piezas.con_isla(self)                 # (25-dic) el estilo «Isla»: blanco lo principal, gris lo demás
+        if isla:
+            c_usa = "#1E1E21" if self._en_uso else "#FFFFFF"
+            if self._encima == "usar":
+                c_usa = "#2A2A2E" if self._en_uso else "#E6E6EA"
+            oro.setColorAt(0, QColor(c_usa))
+            oro.setColorAt(1, QColor(c_usa))
+            p.setPen(Qt.NoPen)
+        elif self._en_uso:
             oro.setColorAt(0, QColor(255, 255, 255, 30))
             oro.setColorAt(1, QColor(255, 255, 255, 18))
             p.setPen(QPen(QColor("#E2B04F"), max(1.5, px(3))))
@@ -1115,7 +1127,7 @@ class VistaCine(QWidget):
         fb.setPixelSize(px(30))
         fb.setWeight(QFont.Bold)
         p.setFont(fb)
-        color_t = "#F2EEE6" if self._en_uso else "#1A1407"
+        color_t = ("#FFFFFF" if self._en_uso else "#000000") if isla else "#F2EEE6" if self._en_uso else "#1A1407"
         texto_u = "En uso · Quitar" if self._en_uso else "Usar esta plantilla"
         lado = px(30)                                # la palomita dibujada (el «✓» no se pide a la fuente)
         ancho_t = p.fontMetrics().horizontalAdvance(texto_u)
@@ -1126,6 +1138,9 @@ class VistaCine(QWidget):
                    Qt.AlignVCenter | Qt.AlignLeft, texto_u)
         p.setPen(QPen(QColor(226, 176, 79, 200 if self._encima == "cerrar" else 140), max(1.0, px(2))))
         p.setBrush(QColor(255, 255, 255, 26 if self._encima == "cerrar" else 8))
+        if isla:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#2A2A2E" if self._encima == "cerrar" else "#1E1E21"))
         p.drawRoundedRect(r_cer, h_b / 2, h_b / 2)
         p.setPen(QColor("#FFFFFF"))
         p.drawText(r_cer, Qt.AlignCenter, "Cerrar")
@@ -1158,7 +1173,7 @@ class VistaCine(QWidget):
         p.setBrush(QColor(255, 255, 255, 64))
         p.drawRoundedRect(QRectF(x0, cy - px(4), x1 - x0, px(8)), px(4), px(4))
         xa = x0 + (x1 - x0) * (pos / self._dur if self._dur else 0)
-        p.setBrush(QColor("#E2B04F"))
+        p.setBrush(QColor("#FFFFFF" if isla else "#E2B04F"))
         p.drawRoundedRect(QRectF(x0, cy - px(4), xa - x0, px(8)), px(4), px(4))
         p.setBrush(QColor("#FFFFFF"))
         p.drawEllipse(QPointF(xa, cy), px(11), px(11))
@@ -1188,8 +1203,9 @@ class VistaCine(QWidget):
         fe.setLetterSpacing(QFont.AbsoluteSpacing, px(7))
         p.setFont(fe)
         p.setPen(QColor("#E2B04F"))
-        p.drawText(QRectF(m, y_n - px(96) - px(34) + dy, W - 2 * m, px(30)), Qt.AlignLeft | Qt.AlignVCenter,
-                   "PLANTILLA")
+        if not isla:                                 # (en Isla sobra: se está viendo)
+            p.drawText(QRectF(m, y_n - px(96) - px(34) + dy, W - 2 * m, px(30)), Qt.AlignLeft | Qt.AlignVCenter,
+                       "PLANTILLA")
         p.setOpacity(1.0)
 
 
@@ -1287,15 +1303,16 @@ class VistaIntro(QWidget):
             ini += self.cortes[k]
             k += 1
         en_video = k >= len(self.cortes)
+        isla = piezas.con_isla(self)                 # (25-dic) el estilo «Isla»: blanco donde iban el oro y el verde, y sin marco
         u = 0.0 if en_video else (f - ini) / float(self.cortes[k])        # avance dentro de esta foto
         n = len(self._fotos)
         if not self._listo:                          # (1.9.0) las fotos cargando: un brillo dorado que pasa
             a = ((time.monotonic() - self._espera0) % 1.3) / 1.3
             x = cuadro.left() - px(320) + a * (cuadro.width() + px(320))
             luz = QLinearGradient(x, 0, x + px(320), 0)
-            luz.setColorAt(0.0, QColor(226, 176, 79, 0))
-            luz.setColorAt(0.5, QColor(226, 176, 79, 46))
-            luz.setColorAt(1.0, QColor(226, 176, 79, 0))
+            luz.setColorAt(0.0, QColor(255, 255, 255, 0) if isla else QColor(226, 176, 79, 0))
+            luz.setColorAt(0.5, QColor(255, 255, 255, 26) if isla else QColor(226, 176, 79, 46))
+            luz.setColorAt(1.0, QColor(255, 255, 255, 0) if isla else QColor(226, 176, 79, 0))
             p.fillRect(cuadro, luz)
         elif n:
             pm = self._fotos[min(k, n - 1) if n > len(self.cortes) else k % n]
@@ -1362,7 +1379,8 @@ class VistaIntro(QWidget):
         p.setClipping(False)
         p.setPen(QPen(QColor(217, 177, 92, 200), max(1.0, px(3))))
         p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(cuadro, px(18), px(18))
+        if not isla:
+            p.drawRoundedRect(cuadro, px(18), px(18))
         # la tira del ritmo: una marca por foto, del ancho de lo que dura
         total = float(sum(self.cortes))
         x, y, alto = cuadro.left(), cuadro.bottom() + px(18), px(16)
@@ -1371,10 +1389,11 @@ class VistaIntro(QWidget):
                 ancho = cuadro.width() * 0.72 * c / total
                 activo = (i == k) and not en_video
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor("#22C47E") if activo else QColor(255, 255, 255, 60 if i < k or en_video else 28))
+                p.setBrush(QColor("#FFFFFF" if isla else "#22C47E") if activo else QColor(255, 255, 255, 60 if i < k or en_video else 28))
                 p.drawRoundedRect(QRectF(x, y, max(2.0, ancho - px(6)), alto), alto / 2, alto / 2)
                 x += ancho
-            p.setBrush(QColor("#E2B04F") if en_video else QColor(226, 176, 79, 70))
+            p.setBrush((QColor("#FFFFFF") if en_video else QColor(255, 255, 255, 28)) if isla else
+                       QColor("#E2B04F") if en_video else QColor(226, 176, 79, 70))
             p.drawRoundedRect(QRectF(x, y, cuadro.right() - x, alto), alto / 2, alto / 2)
             f2 = QFont(self.font())
             f2.setPixelSize(max(9, px(24)))
@@ -1552,12 +1571,7 @@ class VistaMasIntros(QWidget):
         p.setFont(f)
         p.setPen(QColor("#F4F6F7"))
         p.drawText(QRectF(0, y, self.width(), px(36)), Qt.AlignHCenter | Qt.AlignVCenter, nombre)
-        f = QFont(self.font())
-        f.setPixelSize(px(21))
-        p.setFont(f)
-        p.setPen(QColor("#9DB0B6"))
-        p.drawText(QRectF(0, y + px(36), self.width(), px(30)), Qt.AlignHCenter | Qt.AlignVCenter, texto)
-        p.setOpacity(1.0)
+        p.setOpacity(1.0)                                       # (24-dic: «menos texto») de qué va se ve arriba, moviéndose
         # las 10
         f = QFont(self.font())
         f.setPixelSize(px(17 if self.COLS == 7 else 20))
@@ -1595,7 +1609,7 @@ class VistaMasIntros(QWidget):
             if e[0] == self._en_uso:                 # la que está elegida hoy
                 et = QRectF(r.left() + px(8), r.top() + px(8), px(74), px(26))
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor("#E2B04F"))
+                p.setBrush(QColor("#FFFFFF" if piezas.con_isla(self) else "#E2B04F"))
                 p.drawRoundedRect(et, px(13), px(13))
                 fe = QFont(f)
                 fe.setPixelSize(px(15))

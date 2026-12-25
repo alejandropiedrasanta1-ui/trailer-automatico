@@ -89,7 +89,11 @@ def _carpeta_toma(mp, root, evento, it, top):
     except Exception:
         pass
     mom = "DESCARTADOS" if it.get("descartar") else str(it.get("momento") or "").upper()
-    f = _carpeta(mp, _carpeta(mp, raiz, str(evento or "EVENTO")), _MOMENTO_POOL.get(mom, "00 SIN MOMENTO"))
+    nombre = _MOMENTO_POOL.get(mom, "00 SIN MOMENTO")
+    if it.get("por") == "orden (otro)":              # (24-dic) un «Otro»: 01 INICIO, 02 MEDIO y 03 FINAL
+        import otro
+        nombre = nombre[:3] + otro.PERFIL["momentos"].get(mom, nombre[3:]).upper()
+    f = _carpeta(mp, _carpeta(mp, raiz, str(evento or "EVENTO")), nombre)
     if top == "03 VIDEO":
         fu = "DRON" if it.get("tipo") == "dron" or it.get("origen_hora") == "dji" else \
             ("CELULAR" if it.get("origen_hora") == "iphone" else "CAMARA")
@@ -263,6 +267,12 @@ def _final_guardado(clave, items):
         return None
 
 
+def _de_todo(tipo_evento):
+    """(24-dic) ¿El evento es de tipo «Otro» (deporte, viajes, un negocio)? nucleo/otro.py"""
+    import otro
+    return otro.es(tipo_evento)
+
+
 def planificador(analisis, tipo_evento, vertical=False):
     """(mejora 2350) El planificador de los tráilers con el material del evento (como en elegir_tomas): para medir
     cuánto de una toma se ve bien (Planificador.utiles) antes de armar."""
@@ -282,6 +292,10 @@ def elegir_tomas(analisis, info, tipo_evento, log=print, con_g=False):
     (19-nov, visto en la Plantilla 3) Antes se tomaban planos de ~1 s del plan de 1 / 3 min y se ALARGABAN al hueco
     (hasta 3,8 s): el alargue se metia en lo que el planificador habia evitado (el piso, torcidas). Ahora el
     planificador elige, para CADA hueco, un tramo bueno de ESE largo (Planificador.zona con corte = su duracion)."""
+    if _de_todo(tipo_evento) and info.get("solo") != "dron":     # (24-dic) un «Otro»: por parecido a la referencia
+        import sys
+        import elegir_otro
+        return elegir_otro.elegir_tomas(sys.modules[__name__], analisis, info, log, con_g)
     import importlib.util
     import random
     s = importlib.util.spec_from_file_location("receta", rutas.codigo("receta.py"))
@@ -6478,6 +6492,8 @@ def _entrada_y_final(tl, mp, root, g, info, fps, st, final_desde, con_texto, nom
         dur_t = fin_f - final_desde - int(0.3 * fps)
         if dur_t >= int(2.0 * fps):
             p1, p2 = _textos(g, tipo_evento, nombre_xv, frase, analisis)
+            if not (nombre_xv or p1):                # (24-dic) un «Otro» sin nombre: sin tarjeta
+                return
             tl.AddTrack("video")
             pt = tl.GetTrackCount("video")
             tl.SetTrackName("video", pt, "TARJETA FINAL")
@@ -8250,6 +8266,13 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
                     not item.get("horizontal", True) and item.get("tipo") != "foto" else None
                 if pm:
                     a_mover_ref.append((x, pm))
+            elif alto < ancho and not lento and _de_todo(tipo_evento) and MOV_REF and item.get("tipo") == "video" and \
+                    item.get("horizontal", True):
+                # (24-dic) «su cámara»: en un «Otro» acostado, la toma quieta también se mueve como su plano de la referencia
+                # (en una vertical ya lo hacía; en horizontal, el mismo Transform que el VIDEO DRON)
+                pm = plan_movimiento(item, ini, hueco, False)
+                if pm:
+                    a_mover_ref.append((x, pm))
         pos_f += largo_f
     n_huecos = len(info.get("planos") or [])
     if n_huecos >= 3 and len(puestos) < 0.5 * n_huecos:
@@ -8391,6 +8414,14 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         # (1-dic, 1.9.29, la persona: «analiza los captions y las transiciones para replicarlas igual») con sus
         # captions medidos línea por línea (edicion_ref): ELLOS, en su sitio, su color, su franja, su letra y su tiempo,
         # en vez del título del programa; si una línea es un nombre, va el del evento
+        de_otro = _de_todo(tipo_evento)
+        if de_otro and info.get("captions"):
+            # (24-dic) los textos de una referencia cualquiera son de quien la hizo (su marca, su nombre): no se copian. Donde
+            # ella pone su nombre va el de la persona, si lo escribió
+            suyos = [c_ for c_ in info["captions"] if c_.get("nombre")] if nombre_xv else []
+            log("  plantilla: los textos de la referencia no se copian%s." % (
+                "; tu nombre va donde ella pone el suyo" if suyos else ""))
+            info = dict(info, captions=suyos)
         if info.get("captions") and con_texto:
             import edicion_ref
             efe_c = _carpeta(mp, root, "06 EFECTOS")
@@ -8982,7 +9013,8 @@ def armar(resolve, project, info, evento, analisis, salida, tipo_evento="xv", lo
         log("  plantilla: color sin grupo (%s)" % ex)
     # 5a2) (21-dic, mejora 2385) voces clave en las horizontales automáticas de ~3 min, con la línea ya armada
     try:
-        voces_clave(tl, mp, por_ruta, analisis.get("items") or [], info, g, fps, log)
+        if not _de_todo(tipo_evento):                # (24-dic) votos y discursos: en un «Otro» no hay
+            voces_clave(tl, mp, por_ruta, analisis.get("items") or [], info, g, fps, log)
     except Exception as ex:
         log("  plantilla: sin voces clave (%s)" % ex)
     # 5a3) (21-dic, mejora 2394) diseño sonoro de las automáticas: subida y golpe donde entra la fiesta, aire en cada

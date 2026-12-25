@@ -19,12 +19,11 @@ Item {
     property bool ocupado: false        // (1.8.4) trabajando: cristal esmerilado con una luz que lo recorre despacio
     readonly property bool _quieto: typeof quieto !== "undefined" && quieto
 
-    // resplandor de color (debajo del cristal)
-    Rectangle { id: halo; anchors.fill: parent; radius: v.radio; color: v.brillo; visible: false }
-    MultiEffect {
-        anchors.fill: parent; source: halo
+    // resplandor de color (debajo del cristal). (24-dic, VISTO en «Captions» y en los interruptores al encenderlos: con MultiEffect la
+    // textura se quedaba con el tamaño de antes y el brillo salía corrido a la derecha, con su borde) sin textura: siempre en su sitio
+    RectangularShadow {
+        anchors.fill: parent; radius: v.radio; blur: 36; spread: 1; color: v.brillo
         visible: opacity > 0.001                  // (1.8.4) se apaga fundiendose, no de golpe
-        blurEnabled: true; blur: 1.0; blurMax: 40; autoPaddingEnabled: true
         opacity: Math.min(1, 0.25 * v.brilloA * (v.encima ? 1.35 : 1) * (v.apretado ? 0.7 : 1))   // (1.9.32) blanco y suave
         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     }

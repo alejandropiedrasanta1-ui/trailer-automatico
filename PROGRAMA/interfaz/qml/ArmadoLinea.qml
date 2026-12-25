@@ -1,12 +1,14 @@
-// (22-dic, mejora 2623) LA LÍNEA: el video armándose en DaVinci sobre la onda de SU canción. Cada toma cae en su sitio, con
-// su duración y su imagen (la de donde empieza), nunca más rápido de lo que DaVinci va poniendo (`puestos`); el corte
-// que cae en un golpe de la canción lleva su marca de oro. Cuando está entera se aleja, y mientras DaVinci pone la intro,
-// los sonidos y los títulos, el video PASA a su velocidad real: el monitor cambia de toma cuando cambia el video. En las
-// plantillas el plan se sabe minuto y medio antes de que DaVinci lo ponga: ese rato se ve el PLAN (sus tomas, tenues).
-// Todo de `datosArmado` (datos_armado.py): lineas[actual], fotos[actual], puestos, hechos.
+// (22-dic, mejora 2623) LA LÍNEA: el video armándose en DaVinci sobre la onda de SU canción. Cada toma cae en su sitio, con su duración y
+// su imagen, nunca más rápido de lo que DaVinci va poniendo (`puestos`). Cuando está entera se aleja, y mientras DaVinci pone la intro, los
+// sonidos y los títulos, el video PASA a su velocidad real en la pantalla. En las plantillas el plan se sabe minuto y medio antes de que
+// DaVinci lo ponga: ese rato se ve el PLAN (sus tomas, tenues).
+// (24-dic, la persona: «menos texto es mejor, en vez de texto motion graphics») La pantalla, el doble de grande y con el capítulo en una o
+// dos palabras; a la derecha tres cuentas (tomas, cortes al ritmo, en cámara lenta); a la izquierda la canción, una nota que late a SU compás,
+// y debajo lo que DaVinci va poniendo encima, cada cosa con su dibujo (la que está poniendo ahora, dando vueltas). El corte que cae en un
+// golpe de la canción baja su rayo de oro hasta la onda. (Las Pistas son para el lector de pantalla: nada sale al pasar el ratón.)
+// Todo de `datosArmado` (datos_armado.py): lineas[actual], fotos[actual], puestos, hechos, haciendo.
 // Fluidez: la cámara mueve UN solo item; las tomas (64 como mucho, las que se ven) solo cambian de ancho al acercarse.
 import QtQuick
-import QtQuick.Effects
 
 Item {
     id: ln
@@ -17,16 +19,10 @@ Item {
     readonly property var datos: pagina && pagina.datosArmado ? pagina.datosArmado : ({})
     readonly property color oro: "#E2B04F"
     readonly property color blanco: "#F4F5F5"
-    readonly property color gris: "#A4AEB2"
-    readonly property var tonos: ["#E2B04F", "#9FB7FF", "#E58FB5", "#8FD3B6", "#C9B6F2", "#F2A97E"]
+    readonly property var tonos: ["E2B04F", "9FB7FF", "E58FB5", "8FD3B6", "C9B6F2", "F2A97E"]
 
     // (23-dic, mejora 2826) lo que DaVinci hace en ESTE momento con la línea, dicho por el armado al empezarlo
-    readonly property var hace: datos.con && datos.con.m2826 === true && datos.haciendo && datos.haciendo.x ? datos.haciendo : null
-    property int lleva: 0
-    property double _hd: 0                     // cuándo empezó: con la ventana minimizada también cuenta
-    onHaceChanged: { lleva = hace ? hace.s || 0 : 0; _hd = Date.now() - 1000 * lleva; reloj.restart() }
-    Timer { id: reloj; interval: 1000; repeat: true; running: ln.vivo && ln.hace !== null; onTriggered: ln.lleva = Math.max(ln.lleva, Math.round((Date.now() - ln._hd) / 1000)) }
-    readonly property string sigue: datos.planea ? String(datos.planea).replace(/^(\d)/, "del de $1").replace(/^Dron$/, "del de dron").replace(/^(?!del )/, "de ") : ""
+    readonly property string hace: datos.con && datos.con.m2826 === true && datos.haciendo && datos.haciendo.x ? String(datos.haciendo.x) : ""
     property string etq: ""
     property var l: null                        // la línea
     property var fotos: []
@@ -53,19 +49,18 @@ Item {
     property double _luzT: 0
 
     readonly property real an: 1150             // el ancho a la vista
+    // los segundos que se ven mientras se llena: una docena de tomas (24-dic; VISTO en el de 30 min: con 14 s fijos cabía UNA toma)
+    readonly property real ventana: Math.min(Math.max(6, dur), Math.max(14, Math.min(200, 12 * dur / Math.max(1, clips.length))))
     property int van: 0
     property int nGolpe: 0
     property int nLenta: 0
     property real t: 0
     property real cam: 0
     property real pps: 82                       // puntos por segundo
-    property int ahoraC: -1                     // la toma del monitor
+    property int ahoraC: -1                     // la toma de la pantalla
     property int capK: -1
-    property real capA: 0                       // dónde está escrito el capítulo de ahora: los de al lado no lo pisan
-    property real capAn: 0
     property real pulso: 0
 
-    function mmss(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) }
     function seg(v, a, b) { return Math.max(0, Math.min(1, (v - a) / (b - a))) }
     function oc(v) { return 1 - Math.pow(1 - v, 3) }
     // el plano que se ve antes (-1) o después (1) de ese: por la vista, no por su lugar en la lista
@@ -97,7 +92,11 @@ Item {
                 if (toda) { van = L.clips.length; _kv = -1; if (fase === "entera") ahoraC = -1 }
                 _reparte(true)
             }
-            if (f && f !== fotos) { fotos = f; if (ahoraC >= 0) mon.url = fotoDe(ahoraC) }
+            if (f && f !== fotos) {                    // llegaron imágenes
+                fotos = f
+                if (fase === "pasa" || van < 1) { if (ahoraC >= 0) mon.url = fotoDe(ahoraC) }
+                else if (mon.url === "" || fase !== "llena") _monitor(Math.min(van, clips.length) - 1, false)
+            }
         }
         puestos = datos.puestos || 0
         if (puestos > 0 && !puesta && (fase === "plan" || fase === "pasa") && toca) _yaPone()
@@ -108,10 +107,10 @@ Item {
     function _para() { paso.stop(); tA.stop(); zoomA.stop(); camA.stop(); descansa.stop(); planA.stop() }
     function _empieza(e, L, f) {
         _para()
-        etq = e; van = 0; conPlan = false; planF = 0; _nada = 0; nGolpe = 0; nLenta = 0; t = 0; ahoraC = -1; capK = -1; fotos = f; hechosV = [null, null, null, null]; hechoN = 0
-        pps = an / Math.min(14, Math.max(6, L.dur)); cam = 0
+        etq = e; van = 0; conPlan = false; planF = 0; _nada = 0; nGolpe = 0; nLenta = 0; t = 0; ahoraC = -1; capK = -1; fotos = f; capas = []; cayo_ = ({ "a": -1, "k": 0 })
         _enc = false
         l = L; fase = "llena"
+        pps = an / ventana; cam = 0
         _reparte(true)
         if (toca) paso.restart()
     }
@@ -126,7 +125,8 @@ Item {
             van = hasta
             var u = clips[van - 1]
             _capitulo(u.c)
-            if (van === 1 || van % 3 === 0 || van === clips.length || clips[van - 1].b - clips[van - 1].a > 3) _monitor(van - 1, false)
+            // (la pantalla, dos por segundo: que se alcancen a ver. A ocho por segundo era un parpadeo, y leerlas costaba más que la línea)
+            if (van === 1 || van === clips.length || Date.now() - _monT > 460) { _monT = Date.now(); _monitor(van - 1, false) }
             var meta = Math.max(0, Math.min(Math.max(0, dur - an / pps), u.b - 0.74 * an / pps))
             if (Math.abs(meta - cam) > 0.02) {
                 if (vivo) { camA.to = meta; camA.restart() } else cam = meta
@@ -136,6 +136,7 @@ Item {
         if (puesta) { paso.stop(); _entera() }
     }
     property int _nada: 0
+    property double _monT: 0
 
     // ---- el plan, antes de que DaVinci lo ponga: entero, tenue, y pasa como va a quedar
     function _plan() {
@@ -155,7 +156,7 @@ Item {
         _para()
         planF = 1; van = 0; nGolpe = 0; nLenta = 0
         fase = "llena"
-        _zoom(an / Math.min(14, Math.max(6, dur)), 0)
+        _zoom(an / ventana, 0)
         paso.restart()
     }
     NumberAnimation { id: camA; target: ln; property: "cam"; duration: 420; easing.type: Easing.OutCubic }
@@ -197,17 +198,23 @@ Item {
         if (k !== _kv) { _kv = k; if (k >= 0) { _capitulo(clips[v[k][2]] ? clips[v[k][2]].c : -1); _monitor(v[k][2], true) } }
         var g = l.golpes || [], j = _kg
         while (j + 1 < g.length && g[j + 1] <= t) j++
-        if (j !== _kg) { _kg = j; if (j >= 0) late.restart() }
+        if (j !== _kg) { _kg = j; if (j >= 0) { late.from = fuerte(g[j]) ? 1 : 0.6; late.restart() } }
         if (!zoomA.running) cam = Math.max(0, Math.min(Math.max(0, dur - an / pps), t - 0.36 * an / pps))
     }
     NumberAnimation { id: late; target: ln; property: "pulso"; from: 1; to: 0; duration: 420; easing.type: Easing.OutCubic }
+    // el primer golpe de cada compás late más
+    function fuerte(s) { var c = l && l.compases ? l.compases : []; for (var i = 0; i < c.length; i++) if (Math.abs(c[i] - s) < 0.06) return true; return c.length === 0 }
+    // mientras no pasa, la canción late igual: a sus golpes por minuto
+    Timer { interval: ln.l && ln.l.bpm ? Math.max(250, 60000 / ln.l.bpm) : 1000; repeat: true; running: ln.vivo && ln.fase !== "pasa" && !!ln.l && ln.l.bpm > 0; onTriggered: late.restart() }
 
     function _capitulo(c) {
         for (var i = 0; i < caps.length; i++) if (caps[i].k === c) { if (i !== capK) capK = i; return }
     }
     function _monitor(i, corte) {
+        // si la suya aún no se ha sacado (las de un video largo tardan más en salir que en ponerse), la última de ese capítulo que sí
+        if (fase !== "pasa") for (var k = i; k >= 0 && clips[k] && clips[k].c === clips[i].c; k--) if (fotoDe(k)) { i = k; break }
         ahoraC = i
-        mon.funde = corte ? (_funde(clips[i] ? clips[i].a : 0) ? 420 : 0) : 160
+        mon.cuadro.funde = corte ? (_funde(clips[i] ? clips[i].a : 0) ? 420 : 0) : 160
         mon.url = fotoDe(i)
         var d = Date.now()
         if (d - _luzT > 4200 && mon.url) { _luzT = d; _luz = mon.url }
@@ -219,15 +226,24 @@ Item {
         return false
     }
 
-    // ---- lo que se pone encima, con su nombre
+    // ---- lo que se pone encima, cada cosa con su dibujo: se van apilando bajo la nota; un sonido cae además en su minuto
     property int _hechoId: 0
-    property var hechosV: [null, null, null, null]
-    property int hechoN: 0
-    property real hechoF: 1
-    NumberAnimation { id: hechoA; target: ln; property: "hechoF"; from: 0; to: 1; duration: 420; easing.type: Easing.OutCubic }
+    property var capas: []                      // [{k: su dibujo, x: [lo que se puso], n: cuántas veces}]
+    property var cayo_: ({ "a": -1, "k": 0 })
+    property real cae_: 1
+    NumberAnimation { id: caeS; target: ln; property: "cae_"; from: 0; to: 1; duration: 760; easing.type: Easing.InOutCubic }
+    function dibujoDe(x, k) {
+        x = String(x || "").toLowerCase()
+        return k === "momento" || k === "sonido" || /sonido|whoosh/.test(x) ? "altavoz" : k === "intro" || /intro/.test(x) ? "foto" : /texto|título|nombre/.test(x) ? "texto"
+             : /encuadr/.test(x) ? "encuadre" : /voces|voz|mezcla/.test(x) ? "microfono" : /pistas|capítulos$/.test(x) ? "capas" : /luces|luz|quemado/.test(x) ? "brillo" : /renderizar/.test(x) ? "claqueta" : ""
+    }
     function _dice(h) {
-        var v = hechosV.slice(); v[hechoN % 4] = h; hechosV = v; hechoN++
-        if (vivo) hechoA.restart(); else hechoF = 1
+        var k = dibujoDe(h.x, h.k), v = [], esta = false, x = h.k === "momento" ? "sonido para " + h.x : h.x
+        if (k === "") return                    // (el fundido del final o el blanco y negro no tienen un dibujo que se entienda solo)
+        for (var i = 0; i < capas.length; i++) { if (capas[i].k === k) { esta = true; v.push({ "k": k, "x": capas[i].x.concat([x]).slice(-6), "n": capas[i].n + 1 }) } else v.push(capas[i]) }
+        if (!esta) v.push({ "k": k, "x": [x], "n": 1 })
+        capas = v.slice(-5)
+        if (h.a >= 0) { cayo_ = ({ "a": h.a, "k": cayo_.k + 1 }); if (vivo) caeS.restart(); else cae_ = 1 }
     }
 
     // ---- las tomas a la vista (64 sitios): con más, cada sitio se queda con la suya mientras se vea
@@ -246,153 +262,79 @@ Item {
         if (cambio) sitios = s2
     }
 
-    component Dato: Text { color: ln.gris; font.family: ln.letra; font.pixelSize: 15 }
-
-    // ================================================================ EL MONITOR
-    Item {
-        id: monitor
-        x: ln.parado ? 184 : 0; y: 14; width: ln.parado ? 184 : 576; height: ln.parado ? 327 : 324
-        // sin el cuadro de esa toma (su archivo ya no está), a los 0,6 s se retira: ni un hueco negro ni la toma de antes
-        property bool falta: false
-        opacity: falta ? 0 : 1
-        Behavior on opacity { enabled: ln.vivo; NumberAnimation { duration: 240 } }
-        Timer { interval: 600; running: ln.toca && mon.url === ""; onTriggered: monitor.falta = true }
-        Connections { target: mon; function onUrlChanged() { if (mon.url !== "") monitor.falta = false } }
-        RectangularShadow {
-            anchors.fill: parent; radius: 18; blur: 46; spread: 2; color: ln.oro
-            opacity: 0.10 + 0.34 * ln.pulso; visible: ln.fase === "pasa"
-        }
-        ArmadoCuadro {
-            id: mon
-            anchors.fill: parent; radio: 16; entera: ln.parado ? 0 : 1
-            vivo: ln.vivo; funde: 160; acerca: ln.fase === "llena" ? 0 : 5200; cuanto: 1.09
-            borde: 1.5 + ln.pulso; colorBorde: Qt.rgba(0.95 - 0.06 * ln.pulso, 0.96 - 0.27 * ln.pulso, 0.96 - 0.65 * ln.pulso, 0.22 + 0.6 * ln.pulso)
-        }
-        // el segundo del video
-        Rectangle {
-            x: 12; y: parent.height - 42; height: 30; radius: 9; color: "#B3080B0C"
-            visible: ln.fase === "pasa" || ln.ahoraC >= 0         // (23-dic; VISTO con menos movimiento: «0:00» en el cuadro del final)
-            width: horaM.implicitWidth + 22
-            Text { id: horaM; anchors.centerIn: parent; color: ln.blanco; font.family: ln.letra; font.pixelSize: 16; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
-                text: ln.fase === "pasa" ? ln.mmss(ln.t) : ln.ahoraC >= 0 && ln.clips[ln.ahoraC] ? ln.mmss(ln.clips[ln.ahoraC].a) : "0:00" }
-        }
-        Rectangle {
-            readonly property var c: ln.clips[ln.ahoraC]
-            readonly property string que: !c ? "" : c.v ? "en vivo" : c.l ? "cámara lenta" : ""
-            x: ln.parado ? 12 : parent.width - width - 12; y: parent.height - (ln.parado ? 78 : 42)      // (de pie no caben los dos en un renglón)
-            height: 30; radius: 9; color: "#B3080B0C"; visible: que !== "" && ln.fase !== "llena"
-            width: queM.implicitWidth + 22
-            Text { id: queM; anchors.centerIn: parent; text: parent.que; color: ln.oro; font.family: ln.letra; font.pixelSize: 15; font.weight: Font.DemiBold }
-        }
+    // ================================================================ LA PANTALLA
+    ArmadoVisor {
+        id: mon
+        readonly property var c: ln.clips[ln.ahoraC]
+        vivo: ln.vivo; letra: ln.letra; parado: ln.parado; pulso: ln.fase === "pasa" ? ln.pulso : 0
+        cuadro.acerca: ln.fase === "llena" ? 0 : 5200; cuadro.cuanto: 1.09
+        antes: ln.parado ? ln.fotoDe(ln.vecina(ln.ahoraC, -1)) : ""; sigue: ln.parado && ln.fase !== "llena" ? ln.fotoDe(ln.vecina(ln.ahoraC, 1)) : ""
+        titulo: c && c.i ? "" : ln.caps[ln.capK] ? String(ln.caps[ln.capK].t) : ""; tinte: ln.tonoCap(ln.capK)      // (la intro ya trae el suyo)
+        insignia: ln.fase === "llena" || !c ? "" : c.v ? "microfono" : c.l ? "lenta" : ""; insigniaDice: c && c.v ? "Con su sonido en vivo" : "En cámara lenta"
     }
-    // el vertical, con la toma de antes y la que sigue a los lados
+
+    // ================================================================ LA CANCIÓN, y lo que va encima
+    Item {
+        id: nota
+        x: 20; y: 26; width: 96; height: 96
+        readonly property bool hay: !!ln.l && (ln.l.bpm > 0 || !!ln.l.cancion || !!ln.l.onda)
+        visible: hay
+        Rectangle { anchors.centerIn: parent; width: 84 + 44 * (1 - ln.pulso); height: width; radius: width / 2; color: "transparent"; border.width: 2; border.color: ln.oro; opacity: 0.7 * ln.pulso; visible: opacity > 0.01 }
+        Rectangle { anchors.centerIn: parent; width: 84; height: 84; radius: 42; color: "#E60E1416"; border.width: 2.5; border.color: ln.oro; scale: 1 + 0.10 * ln.pulso
+            Image { anchors.centerIn: parent; width: 42; height: 42; source: "image://icono/nota/E2B04F/42"; sourceSize: Qt.size(84, 84); smooth: true } }
+        Pista { texto: !ln.l ? "" : (ln.l.cancion ? ln.l.cancion : "Su canción") + (ln.l.bpm ? " · " + ln.l.bpm + " golpes por minuto" : "") }
+    }
     Repeater {
-        model: ln.parado ? 2 : 0
-        ArmadoCuadro {
+        model: ln.capas.length
+        Rectangle {
+            id: capa_
             required property int index
-            readonly property int cual: ln.vecina(ln.ahoraC, index ? 1 : -1)
-            x: index ? 384 : 18; y: 44; width: 150; height: 267; radio: 13; vivo: ln.vivo; funde: 200; luz: 0.38
-            url: ln.fase === "llena" && index ? "" : ln.fotos.length ? ln.fotoDe(cual) : ""
-            opacity: hay && (cual >= 0 && cual < ln.clips.length) ? 1 : 0
-            Behavior on opacity { enabled: ln.vivo; NumberAnimation { duration: 200 } }
+            readonly property var q: ln.capas[index] || ({ "k": "", "x": [], "n": 0 })
+            x: 44; y: 146 + 58 * index; width: 48; height: 48; radius: 24; color: "#D90E1416"; border.width: 1.5; border.color: "#59FFFFFF"
+            property real llega: 0
+            Component.onCompleted: if (ln.vivo) llegaA.start(); else llega = 1
+            NumberAnimation { id: llegaA; target: capa_; property: "llega"; from: 0; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.6 }
+            readonly property int veces: q.n
+            onVecesChanged: if (ln.vivo && llega >= 1) otraVez.restart()
+            SequentialAnimation { id: otraVez
+                NumberAnimation { target: capa_; property: "llega"; to: 1.18; duration: 110; easing.type: Easing.OutQuad }
+                NumberAnimation { target: capa_; property: "llega"; to: 1; duration: 300; easing.type: Easing.OutBack } }
+            scale: 0.4 + 0.6 * llega; opacity: Math.min(1, llega * 1.6)
+            Image { anchors.centerIn: parent; width: 24; height: 24; source: capa_.q.k ? "image://icono/" + capa_.q.k + "/F4F5F5/24" : ""; sourceSize: Qt.size(48, 48); smooth: true }
+            Pista { texto: { var s = capa_.q.x.join(" · "); return s.charAt(0).toUpperCase() + s.slice(1) } }
         }
     }
+    // lo que está poniendo en este momento: su dibujo, dando vueltas
+    Aro {
+        id: poniendo
+        property string que: ""
+        x: 44; y: 146 + 58 * Math.min(5, ln.capas.length); width: 48; height: 48; grosor: 3.5; estado: "va"; f: -1; vivo: ln.vivo && opacity > 0.01
+        Connections { target: ln; function onHaceChanged() { if (ln.hace !== "") poniendo.que = ln.hace } }
+        Component.onCompleted: que = ln.hace
+        icono: ln.dibujoDe(que, "") || "engrane"; opacity: ln.hace !== "" ? 1 : 0; visible: opacity > 0.01
+        Behavior on opacity { enabled: ln.vivo; NumberAnimation { duration: 260 } }
+        Behavior on y { enabled: ln.vivo; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+        Pista { texto: poniendo.que }
+    }
 
-    // ================================================================ QUÉ ES
-    Item {
-        x: 612; y: 14; width: 538; height: 330
-        Dato { y: -4; text: ln.l ? String(ln.l.nombre) : ""; color: ln.blanco; font.pixelSize: 18; font.weight: Font.DemiBold; width: ln.hace || ln.sigue !== "" ? 150 : 330; elide: Text.ElideRight }
-        Dato { x: 538 - width; y: -2; color: ln.hace ? ln.oro : "#C9D2D5"; width: Math.min(implicitWidth, ln.hace || ln.sigue !== "" ? 376 : 538); elide: Text.ElideRight
-            text: ln.hace ? ln.hace.x + (ln.lleva >= 5 ? "  ·  " + ln.mmss(ln.lleva) : "") : ln.fase === "llena" ? "DaVinci pone cada toma" : ln.conPlan && !ln.puesta ? "el plan: así va a quedar"
-                : ln.encima !== null ? (ln.sigue !== "" ? "así quedó  ·  ahora elige las tomas " + ln.sigue : "así quedó") : "así va quedando" }
-        // el capítulo: el de antes sube y se apaga, el nuevo entra
-        Item {
-            id: titulo
-            y: 22; width: 538; height: 62; clip: true
-            readonly property string cual: ln.caps[ln.capK] ? String(ln.caps[ln.capK].t) : ""
-            property string viejo: ""
-            property string nuevo: ""
-            property real f: 1
-            onCualChanged: { if (cual === nuevo) return; viejo = nuevo; nuevo = cual; if (ln.vivo && viejo !== "") { tituloA.restart() } else f = 1 }
-            NumberAnimation { id: tituloA; target: titulo; property: "f"; from: 0; to: 1; duration: 420; easing.type: Easing.OutCubic }
-            Text { x: 18; y: -34 * titulo.f; opacity: 1 - titulo.f; visible: opacity > 0.01; text: titulo.viejo; width: 520; elide: Text.ElideRight
-                color: ln.blanco; font.family: ln.letra; font.pixelSize: 46; font.weight: Font.Bold }
-            Text { x: 18; y: 34 * (1 - titulo.f); opacity: titulo.f; text: titulo.nuevo; width: 520; elide: Text.ElideRight
-                color: ln.blanco; font.family: ln.letra; font.pixelSize: 46; font.weight: Font.Bold }
-            Rectangle { y: 10; width: 5; height: 44; radius: 2.5; color: ln.tonoCap(ln.capK)
-                Behavior on color { enabled: ln.vivo; ColorAnimation { duration: 320 } } }
-        }
-        Dato {
-            x: 18; y: 84; width: 520; height: 54; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; font.pixelSize: 18; color: "#C9D2D5"
-            readonly property var c: ln.clips[ln.ahoraC]
-            text: ln.fase !== "llena" && c && c.x ? c.x : ln.caps[ln.capK] ? ln.caps[ln.capK].x : ""
-        }
-        Row {
-            id: tresN
-            y: 146; spacing: 0
-            readonly property var datosN: [{ "n": ln.fase === "llena" ? Math.min(ln.van, ln.nTomas) : ln.nTomas, "t": ln.fase === "llena" ? "de " + ln.nTomas + " tomas" : ln.conPlan && !ln.puesta ? "tomas elegidas" : "tomas en su sitio", "ve": true },
-                // (la cuenta del armado: de una canción larga aquí solo llegan sus primeros golpes, y con ellos salían 7 de 104)
-                { "n": ln.fase === "llena" ? ln.nGolpe : ln.l ? ln.l.alGolpe : 0, "t": ln.l && ln.l.alGolpe === 1 ? "corte al ritmo" : "cortes al ritmo",
-                  "ve": !!ln.l && ln.l.alGolpe > 0 && (ln.fase !== "llena" || ln.l.alGolpe === ln.l.marcas) },
-                { "n": ln.nLenta, "t": "en cámara lenta", "ve": ln.nLenta > 0 }]
-            Repeater {
-                model: 3                      // (la cuenta, no la lista: con cada toma se rehacían los tres)
-                Item {
-                    required property int index
-                    readonly property var modelData: tresN.datosN[index]
-                    width: 180; height: 84; visible: modelData.ve
-                    Text { text: modelData.n; color: index === 1 ? ln.oro : ln.blanco; font.family: ln.letra; font.pixelSize: 50; font.weight: Font.Bold; font.features: ({ "tnum": 1 }) }
-                    Dato { x: 2; y: 60; text: modelData.t }
-                }
-            }
-        }
-        Dato {
-            x: 2; y: 246; width: 536; elide: Text.ElideRight; color: ln.blanco; font.pixelSize: 16; font.weight: Font.DemiBold; visible: text !== ""
-            text: !ln.l ? "" : (ln.l.cancion ? ln.l.cancion : "") + (ln.l.bpm ? (ln.l.cancion ? "  ·  " : "") + ln.l.bpm + " golpes por minuto" : "")
-        }
-        Item {
-            x: 2; y: 276; width: 536; height: 58; clip: true
-            Repeater {
-                model: 4
-                Item {
-                    required property int index
-                    readonly property int edad: ((ln.hechoN - 1 - index) % 4 + 4) % 4
-                    readonly property var h: ln.hechosV[index]
-                    y: 28 * edad - 28 * (1 - ln.hechoF); width: 536; height: 28; visible: !!h && edad < 3
-                    opacity: edad === 0 ? ln.hechoF : edad === 1 ? 1 - 0.45 * ln.hechoF : 0.55 * (1 - ln.hechoF)
-                    Rectangle { y: 7; width: 9; height: 9; radius: 4.5; color: ln.oro }
-                    Dato { x: 20; width: 510; elide: Text.ElideRight; font.pixelSize: 16; color: ln.blanco
-                        text: !parent.h ? "" : (parent.h.k === "momento" ? "Sonido para " : "") + parent.h.x + (parent.h.a > 0 ? "  ·  " + ln.mmss(parent.h.a) : "") }
-                }
-            }
-        }
+    // ================================================================ LAS TRES CUENTAS
+    Column {
+        x: 1018; y: 237 - height / 2; spacing: 34
+        Dato { icono: "pelicula"; tam: 46; valor: ln.fase === "llena" ? Math.min(ln.van, ln.nTomas) : ln.nTomas; letra: ln.letra; vivo: ln.vivo && ln.fase !== "llena"
+            pista: ln.conPlan && !ln.puesta ? "tomas elegidas" : ln.fase === "llena" ? "tomas puestas, de " + ln.nTomas : "tomas en su sitio" }
+        // (la cuenta del armado: de una canción larga aquí solo llegan sus primeros golpes, y con ellos salían 7 de 104)
+        Dato { icono: "corte"; tam: 46; valor: ln.fase === "llena" ? ln.nGolpe : ln.l ? ln.l.alGolpe : 0; letra: ln.letra; vivo: ln.vivo && ln.fase !== "llena"; pista: "cortes al ritmo de la canción"
+            visible: !!ln.l && ln.l.alGolpe > 0 && (ln.fase !== "llena" || ln.l.alGolpe === ln.l.marcas) }
+        Dato { icono: "lenta"; tam: 46; valor: ln.nLenta; letra: ln.letra; vivo: ln.vivo && ln.fase !== "llena"; pista: "en cámara lenta"; visible: ln.nLenta > 0 }
     }
 
     // ================================================================ LAS PISTAS
     Item {
         id: pistas
-        y: 364; width: 1150; height: 206; clip: true
+        y: 488; width: 1150; height: 148; clip: true
         Item {
             id: rollo
             x: -ln.cam * ln.pps; width: ln.dur * ln.pps; height: parent.height
-
-            // la regla: una marca cada 2, 5, 10, 30 o 60 s, según lo cerca que esté
-            readonly property real cada: ln.pps > 60 ? 2 : ln.pps > 26 ? 5 : ln.pps > 11 ? 10 : ln.pps > 5 ? 30 : 60
-            readonly property int base: Math.floor(ln.cam / cada)
-            readonly property int ult: Math.floor((ln.cam + ln.an / ln.pps) / cada)
-            Repeater {
-                model: 26
-                Item {
-                    required property int index
-                    readonly property int n: rollo.base + ((index - rollo.base) % 26 + 26) % 26
-                    readonly property real s: n * rollo.cada
-                    x: s * ln.pps; visible: s < ln.dur - 0.2 * rollo.cada
-                    Rectangle { y: 3; width: 1; height: 12; color: "#40FFFFFF" }
-                    // (23-dic: el primero y el último, enteros o nada: salía «:00» y «0:2» en las orillas)
-                    Text { x: 5; y: -1; text: ln.mmss(parent.s); color: "#8C979B"; font.family: ln.letra; font.pixelSize: 12; font.features: ({ "tnum": 1 })
-                        visible: (parent.n !== rollo.base || (ln.cam - parent.s) * ln.pps < 5) && (parent.n !== rollo.ult || (ln.cam - parent.s) * ln.pps + ln.an > 5 + width) }
-                }
-            }
 
             // ---- las tomas (22-dic, MEDIDO: los 64 sitios, las marcas y los sonidos se crean con la escena, antes de que le toque;
             // al llegar cada línea costaban 20 ms de golpe)
@@ -419,32 +361,36 @@ Item {
                     }
                     NumberAnimation { id: caeA; target: cl; property: "cae"; from: 0; to: 1; duration: 380; easing.type: Easing.OutCubic }
                     readonly property bool arriba: !!c && c.p > 1
+                    readonly property bool ahora: i === ln.ahoraC && ln.fase === "pasa"
                     readonly property real plana: ln.conPlan && !!c && !puesta ? ln.oc(ln.seg(ln.planF, 0.6 * i / Math.max(1, ln.clips.length), 0.6 * i / Math.max(1, ln.clips.length) + 0.4)) : 0
-                    x: c ? c.a * ln.pps : 0; y: 24 + (arriba ? 0 : 8) - (ln.conPlan ? (puesta ? 0 : 16 * (1 - plana)) : 54 * (1 - cae))
-                    width: c ? Math.max(1.5, (c.b - c.a) * ln.pps - (ln.pps > 12 ? 2 : 0.6)) : 0; height: arriba ? 60 : 74
-                    z: arriba ? 2 : 1
+                    x: c ? c.a * ln.pps : 0; y: 4 + (arriba ? 0 : 4) - (ln.conPlan ? (puesta ? 0 : 16 * (1 - plana)) : 54 * (1 - cae))
+                    width: c ? Math.max(1.5, (c.b - c.a) * ln.pps - (ln.pps > 12 ? 2 : 0.6)) : 0; height: arriba ? 58 : 70
+                    z: ahora ? 3 : arriba ? 2 : 1
                     visible: cae > 0.01 || plana > 0.01; opacity: puesta ? (ln.conPlan ? 0.5 + 0.5 * cae : Math.min(1, cae * 1.5)) : 0.5 * plana
                     scale: ln.conPlan && puesta ? 1 + 0.14 * (1 - cae) : 1
                     ArmadoMini {
-                        anchors.fill: parent; radio: Math.min(7, parent.width / 2.2)
+                        anchors.fill: parent; radio: Math.min(8, parent.width / 2.2)
+                        fondo: Qt.tint("#12181A", "#47" + ln.tonoCap(cl.c ? cl.c.c : 0))      // (mientras llega su imagen, el color de su capítulo: era un hueco negro)
                         url: cl.pide ? ln.fotos[cl.i] || (ln.pagina ? ln.pagina.fotoDe(cl.c.n) : "") : ""
-                        borde: cl.i === ln.ahoraC && ln.fase === "pasa" ? 2.5 : 1
-                        colorBorde: cl.i === ln.ahoraC && ln.fase === "pasa" ? "#FFFFFFFF" : "#26FFFFFF"
-                        luz: ln.fase === "pasa" && cl.i !== ln.ahoraC ? 0.62 : 0.96
+                        borde: cl.ahora ? 2.5 : 1; colorBorde: cl.ahora ? "#FFFFFFFF" : "#26FFFFFF"
+                        luz: ln.fase === "pasa" && !cl.ahora ? 0.6 : 0.96
                     }
-                    Rectangle { x: 3; y: parent.height - 6; width: Math.max(0, parent.width - 6); height: 3; radius: 1.5; color: ln.tonoCap(cl.c ? cl.c.c : 0) }
-                    // el corte que cae en el golpe de la canción
-                    Rectangle { visible: !!cl.c && !!cl.c.g; x: -5; y: (cl.arriba ? 92 : 84) - 4 + 0; width: 9; height: 9; rotation: 45; radius: 2; color: ln.oro
-                        scale: ln.pps > 12 ? 1 + 1.3 * (1 - cl.cae) : 0.62 }
+                    Rectangle { x: 3; y: parent.height - 6; width: Math.max(0, parent.width - 6); height: 3; radius: 1.5; color: "#" + ln.tonoCap(cl.c ? cl.c.c : 0) }
+                    // el corte que cae en el golpe de la canción: su rayo baja hasta la onda y brilla al caer
+                    Item {
+                        visible: !!cl.c && !!cl.c.g && cl.cae > 0.5 || !!cl.c && !!cl.c.g && cl.plana > 0.5
+                        x: -1; y: cl.arriba ? 66 : 62
+                        Rectangle { x: -1; width: 2; height: 78; color: ln.oro; opacity: ln.pps > 12 ? 0.32 + 0.68 * (1 - ln.seg(cl.cae, 0.5, 1)) * (cl.puesta ? 1 : 0) : 0 }
+                        Rectangle { x: -4.5; y: 9; width: 9; height: 9; rotation: 45; radius: 2; color: ln.oro; scale: ln.pps > 12 ? 1 + 1.3 * (cl.puesta ? 1 - cl.cae : 0) : 0.62 }
+                    }
                 }
             }
 
             // ---- la canción
             Item {
                 id: cancion
-                y: 118; width: parent.width; height: 62
+                y: 84; width: parent.width; height: 56
                 readonly property var o: ln.l && ln.l.onda ? ln.l.onda : null
-                readonly property var compases: ln.l && ln.l.compases ? ln.l.compases : []
                 // de cerca, la onda de un video largo (un píxel por segundo) no se lee: sus primeros minutos tienen la suya
                 readonly property var cerca: o && o.cerca ? o.cerca : []
                 readonly property bool deCerca: cerca.length > 0 && ln.pps > 12 && ln.cam + ln.an / ln.pps <= cerca[cerca.length - 1].b
@@ -455,9 +401,9 @@ Item {
                     width: cancion.width; height: cancion.height
                     Image { id: toda; anchors.fill: parent; visible: !cancion.deCerca; source: cancion.o ? cancion.o[on.cual] : ""; asynchronous: true; mipmap: true }
                     Repeater {
-                        model: cancion.cerca
-                        Image { required property var modelData; visible: cancion.deCerca; asynchronous: true; mipmap: true; source: modelData[on.cual]
-                            x: modelData.a * ln.pps; width: (modelData.b - modelData.a) * ln.pps; height: on.height }
+                        model: cancion.cerca.length
+                        Image { required property int index; readonly property var q: cancion.cerca[index] || ({ "a": 0, "b": 0 }); visible: cancion.deCerca; asynchronous: true; mipmap: true; source: q[on.cual] || ""
+                            x: q.a * ln.pps; width: (q.b - q.a) * ln.pps; height: on.height }
                     }
                 }
                 Onda { opacity: lista ? 0.5 : 0; Behavior on opacity { enabled: ln.vivo; NumberAnimation { duration: 500 } } }
@@ -466,12 +412,6 @@ Item {
                     width: Math.max(0, Math.min(parent.width, (ln.fase === "pasa" ? ln.t : ln.van > 0 && ln.clips[ln.van - 1] ? ln.clips[ln.van - 1].b : 0) * ln.pps))
                     Behavior on width { enabled: ln.vivo && ln.fase === "llena"; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
                     Onda { cual: "oro" }
-                }
-                // los compases
-                Repeater {
-                    model: 140
-                    Rectangle { required property int index; readonly property bool hay: index < cancion.compases.length
-                        x: hay ? cancion.compases[index] * ln.pps : 0; y: 0; width: 1; height: 62; color: "#26FFFFFF"; visible: hay && ln.pps > 3 }
                 }
             }
 
@@ -483,49 +423,49 @@ Item {
                     readonly property var s: ln.encima && index < ln.encima.sfx.length ? ln.encima.sfx[index] : null
                     readonly property real f: s ? ln.oc(ln.seg(ln.encT, 40 * index, 40 * index + 360)) : 0
                     visible: f > 0.004
-                    x: s ? s.a * ln.pps : 0; y: 188 + 14 * (1 - f); height: 10; radius: 5; opacity: f * 0.95
-                    width: s ? Math.max(5, (Math.min(ln.dur, s.b) - s.a) * ln.pps - 2) : 0
+                    x: s ? s.a * ln.pps : 0; y: 142 + 6 * (1 - f); height: 6; radius: 3; opacity: f * 0.95
+                    width: s ? Math.max(4, (Math.min(ln.dur, s.b) - s.a) * ln.pps - 2) : 0
                     color: !s || s.k === "golpe" ? "#F4F5F5" : s.k === "whoosh" || s.k === "riser" ? "#9FB7FF" : s.k === "ambiente" ? "#5B676C" : "#E58FB5"
                 }
             }
             Repeater {
                 model: 20
                 Rectangle { required property int index; readonly property var s: ln.encima && index < ln.encima.voces.length ? ln.encima.voces[index] : null
-                    visible: !!s; x: s ? s.a * ln.pps : 0; y: 188; height: 10; radius: 5; width: s ? Math.max(5, (s.b - s.a) * ln.pps - 2) : 0; color: ln.oro }
+                    visible: !!s; x: s ? s.a * ln.pps : 0; y: 142; height: 6; radius: 3; width: s ? Math.max(4, (s.b - s.a) * ln.pps - 2) : 0; color: ln.oro }
             }
         }
         // por dónde va
         Rectangle {
             visible: ln.fase === "pasa"
-            x: (ln.t - ln.cam) * ln.pps - 1; y: 6; width: 2; height: 196; color: "#FFFFFF"
+            x: (ln.t - ln.cam) * ln.pps - 1; y: 4; width: 2; height: 142; color: "#FFFFFF"
             Rectangle { x: -5; y: -4; width: 12; height: 12; radius: 6; color: ln.oro; scale: 1 + 0.7 * ln.pulso }
         }
     }
 
-    // ================================================================ TODO EL VIDEO, por capítulos
+    // ================================================================ TODO EL VIDEO, por capítulos (solo sus colores: el de ahora, encendido)
     Item {
-        y: 586; width: 1150; height: 40
+        y: 642; width: 1150; height: 8
         Repeater {
             model: Math.max(16, ln.caps.length)
-            Item {
+            Rectangle {
                 required property int index
-                readonly property var modelData: index < ln.caps.length ? ln.caps[index] : ({ "a": 0, "b": 0, "k": 0, "t": "" })
+                readonly property var q: index < ln.caps.length ? ln.caps[index] : ({ "a": 0, "b": 0, "k": 0, "t": "" })
                 visible: index < ln.caps.length
-                x: modelData.a / ln.dur * 1150; width: Math.max(3, (modelData.b - modelData.a) / ln.dur * 1150 - 3); height: 40
-                readonly property bool lleno: ln.fase !== "llena" || (ln.van > 0 && !!ln.clips[ln.van - 1] && ln.clips[ln.van - 1].b > modelData.a + 0.05)
-                Rectangle { width: parent.width; height: 6; radius: 3; color: ln.tonoCap(modelData.k); opacity: parent.lleno ? (index === ln.capK ? 1 : 0.5) : 0.16
-                    Behavior on opacity { enabled: ln.vivo; NumberAnimation { duration: 300 } } }
-                Text {                           // (23-dic) entero o nada («El resu…», «Los prepa…»); el de ahora siempre, y tapa al que pise
-                    id: capT
-                    readonly property bool es: index === ln.capK
-                    y: 12; text: modelData.t; x: es ? Math.max(-parent.x, Math.min(0, 1150 - parent.x - implicitWidth)) : 0
-                    visible: es || (implicitWidth <= parent.width + 2 && !(parent.x < ln.capA + ln.capAn + 14 && parent.x + implicitWidth > ln.capA - 10))
-                    color: es ? ln.blanco : "#8C979B"; font.family: ln.letra; font.pixelSize: 13; font.weight: es ? Font.DemiBold : Font.Normal
-                    onEsChanged: _dice(); onImplicitWidthChanged: _dice(); Component.onCompleted: _dice()
-                    function _dice() { if (es) { ln.capA = parent.x + x; ln.capAn = implicitWidth } }
-                }
+                readonly property bool es: index === ln.capK
+                readonly property bool lleno: ln.fase !== "llena" || (ln.van > 0 && !!ln.clips[ln.van - 1] && ln.clips[ln.van - 1].b > q.a + 0.05)
+                x: q.a / ln.dur * 1150; width: Math.max(3, (q.b - q.a) / ln.dur * 1150 - 3); height: es ? 8 : 5; y: (8 - height) / 2; radius: height / 2
+                color: "#" + ln.tonoCap(q.k); opacity: lleno ? (es ? 1 : 0.42) : 0.14
+                Behavior on opacity { enabled: ln.vivo; NumberAnimation { duration: 300 } }
+                Behavior on height { enabled: ln.vivo; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+
             }
         }
-        Rectangle { visible: ln.fase === "pasa"; x: ln.t / ln.dur * 1150 - 6; y: -3; width: 12; height: 12; radius: 6; color: "#FFFFFF" }
+        Rectangle { visible: ln.fase === "pasa"; x: ln.t / ln.dur * 1150 - 6; y: -2; width: 12; height: 12; radius: 6; color: "#FFFFFF" }
+    }
+    // el sonido de un momento (los votos, el beso…): sale de su dibujo y cae en su minuto
+    Rectangle {
+        readonly property real e: ln.cae_
+        visible: ln.cayo_.a >= 0 && e < 1
+        x: 68 + (ln.cayo_.a / ln.dur * 1150 - 68) * e - width / 2; y: 170 + (646 - 170) * e * e - width / 2; width: 34 - 20 * e; height: width; radius: width / 2; color: ln.oro; opacity: 1 - ln.seg(e, 0.9, 1)
     }
 }

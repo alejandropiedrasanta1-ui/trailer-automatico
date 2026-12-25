@@ -464,6 +464,40 @@ def _en_que(gasto):
         b[0] - a[0], b[1] - a[1], (b[2] - a[2]) & 0xFFFFFFFF)
 
 
+def pilas():
+    """{hilo: [(archivo, línea, función), …]}, de la más vieja a donde está ahora, sin quedarse con NADA de esos hilos.
+    (24-dic, VISTO: «access violation» del programa en el propio vigía, al segundo congelón) sys._current_frames() da los
+    marcos VIVOS: mientras el vigía los tenía (hasta el congelón siguiente), el QPainter de un paintEvent sobrevivía a su
+    función y se destruía aquí, en otro hilo, y Qt se caía. faulthandler lo escribe desde C con el candado de Python puesto y
+    sin crear marcos. OJO: dump_traceback_later no (escribe SIN el candado: tumbó un armado, vigia_davinci.py)."""
+    import faulthandler
+    import tempfile
+    with tempfile.TemporaryFile("w+b") as f:
+        faulthandler.dump_traceback(f, all_threads=True)
+        f.seek(0)
+        texto = f.read().decode("utf-8", "replace")
+    salen, pila = {}, None
+    for linea in texto.splitlines():
+        m = re.match(r"(?:Current t|T)hread 0x([0-9a-fA-F]+)", linea)
+        if m:
+            pila = salen.setdefault(int(m.group(1), 16), [])
+            continue
+        m = re.match(r'\s+File "(.*)", line (\d+) in (.*)$', linea)
+        if m and pila is not None:
+            pila.insert(0, (m.group(1), int(m.group(2)), m.group(3)))
+    return salen
+
+
+def _escrita(pila, cuantos):
+    """Los últimos `cuantos` de una pila de pilas(), como los escribe traceback.format_stack."""
+    import linecache
+    salen = []
+    for ruta, n, funcion in pila[-cuantos:]:
+        codigo = linecache.getline(ruta, n).strip()
+        salen.append('  File "%s", line %d, in %s\n%s' % (ruta, n, funcion, "    %s\n" % codigo if codigo else ""))
+    return salen
+
+
 def dejar_de_vigilar():
     """(4-dic, VISTO en el registro de la persona: los 3 «La ventana se trabó» del día eran al CERRAR, con la ventana ya
     escondida, mientras apagar.soltar_ia esperaba a la IA) al cerrar el vigía deja de mirar: no hay ventana que trabar."""
@@ -488,9 +522,9 @@ def vigilar_ventana(umbral=VENTANA_TRABADA_S):
             if lleva >= umbral and _LATIDO["desde"] is None:
                 _LATIDO["desde"], _LATIDO["salto"], visto = t, 0.0, time.monotonic()
                 try:
-                    marcos = sys._current_frames()
+                    marcos = pilas()                 # (24-dic) copias, nunca los marcos vivos
                     marco = marcos.get(principal)
-                    pila = "".join(traceback.format_stack(marco)[-14:]) if marco is not None else "(sin pila)"
+                    pila = "".join(_escrita(marco, 14)) if marco else "(sin pila)"
                     # (3-dic, MEDIDO en el registro de la persona: 9 trabones de 1.5-2.2 s con la ventana «en
                     # qapp.exec()», o sea sin código suyo: otro hilo tenía el candado de Python) lo que hacía cada
                     # hilo de trabajo en ese momento; los que solo esperan (sleep, wait, recibir) no se anotan
@@ -499,7 +533,7 @@ def vigilar_ventana(umbral=VENTANA_TRABADA_S):
                     for ident, m in marcos.items():
                         if ident in (principal, yo):
                             continue
-                        cola = traceback.format_stack(m)[-5:]
+                        cola = _escrita(m, 5)
                         ultimo = cola[-1] if cola else ""
                         if any(x in ultimo for x in ("wait(", "sleep(", ".get(", "select(", "recv", "poll(", "accept(",
                                                       "_wait_for_tstate_lock", "readline(", "acquire(")):
