@@ -308,24 +308,44 @@ json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False)' "$EST"
     else falla "la $V no dejo nada en el registro"; fi
     pkill -f "$BIN" 2>/dev/null; sleep 4
 
-    # ---- 5b. otra vez la vieja y, ahora, con el boton de su ventana: el programa deja un pedido con el .dmg ya bajado y se cierra; el
-    #      servicio lo instala y lo vuelve a abrir
-    "$BIN" --tarea instalar_dmg "$DMG" > "$SAL/volver_a_la_vieja.txt" 2>&1
-    [ "$(VER_TXT "$APP")" = "$V0" ] && ok "de vuelta en la $V0" || falla "no volvi a la $V0: $(tail -1 "$SAL/volver_a_la_vieja.txt" | cut -c1-160)"
-    URL_N="$(curl -sL "$PUBLICADA_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["estable"]["archivos"]["mac_arm64"]["url"])' 2>/dev/null)"
-    curl -fsSL "$URL_N" -o "$DATOS/actualizacion/$(basename "$URL_N")"
+    # ---- 5b. y el boton «Actualizar» de la PUBLICADA, que la proxima vez es la que manda. La misma app que acaba de quedar puesta, con su
+    #      numero rebajado: para su propio codigo, la publicada vuelve a ser una version nueva, de verdad y con su firma. Un guion dentro de
+    #      ella (guion_actualizar.py) contesta «Actualizar» al aviso; lo demas lo hace el programa: la baja, se cierra, el servicio la
+    #      instala y lo vuelve a abrir. (25-dic: en la 1.9.132 y en la 1.9.145 se cerraba y no instalaba nada)
+    BAJA="$(python3 -c 'import sys
+p = [int(x) for x in sys.argv[1].split(".")]
+print("%d.%d.%d" % ((p[0], p[1], p[2] - 1) if p[2] else (p[0], p[1] - 1, 999)))' "$PUBLICADA")"
+    printf '%s' "$BAJA" > "$(find "$APP" -name version.txt 2>/dev/null | head -1)"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $BAJA" "$APP/Contents/Info.plist"
+    cp "$(dirname "$0")/guion_actualizar.py" "$APP/Contents/Frameworks/medir_fluidez.py"
+    codesign --force --deep --sign - "$APP" >/dev/null 2>&1
+    [ "$(VER_TXT "$APP")" = "$BAJA" ] && codesign -v --deep "$APP" 2>/dev/null && ok "la $PUBLICADA, con el numero rebajado a la $BAJA" || falla "no pude rebajarle el numero"
     INI=$(date +%s)
-    python3 -c 'import json, sys; json.dump({"dmg": sys.argv[1], "reabrir": True, "pid": 0}, open(sys.argv[2], "w"))' \
-        "$DATOS/actualizacion/$(basename "$URL_N")" "$DATOS/actualizacion/pedidos/pedido_boton.json"
-    for i in $(seq 1 120); do [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && pgrep -f "$BIN" >/dev/null && break; sleep 2; done
+    TRAILER_MEDIR_FLUIDEZ="$SAL/boton" "$BIN" > "$SAL/boton_salida.txt" 2>&1 &
+    P=$!
+    for i in $(seq 1 150); do [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && [ ! -e "$APP.nuevo" ] && [ ! -e "$APP.viejo" ] && ! kill -0 $P 2>/dev/null && pgrep -f "$BIN" >/dev/null && break; sleep 2; done
     T=$(( $(date +%s) - INI ))
     cp "$DATOS/actualizacion/fondo.log" "$SAL/fondo_boton.log" 2>/dev/null
-    [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && ok "con el boton: actualizada a la $PUBLICADA (en $T s, sin contrasena)" \
+    grep -q "Actualizar" "$SAL/boton/avisos.txt" 2>/dev/null && ok "con el boton: el programa avisa de la $PUBLICADA y se pulsa «Actualizar»" \
+        || falla "con el boton: el programa no aviso de la version nueva: $(tail -1 "$SAL/boton/avisos.txt" 2>/dev/null | cut -c1-140)"
+    kill -0 $P 2>/dev/null && falla "con el boton: el programa sigue abierto, no se cerro para actualizarse" || ok "con el boton: el programa se cierra solo"
+    [ "$(VER_TXT "$APP")" = "$PUBLICADA" ] && ok "con el boton: actualizada de la $BAJA a la $PUBLICADA (en $T s desde que se abre, sin contrasena)" \
         || falla "con el boton no se actualizo (sigue en $(VER_TXT "$APP")): $(tail -1 "$SAL/fondo_boton.log" 2>/dev/null | cut -c1-140)"
+    codesign -v --deep "$APP" 2>/dev/null && ok "con el boton: la firma de la app verifica" || falla "con el boton: la firma de la app no verifica"
     sleep 15; foto 4_con_el_boton
     pgrep -f "$BIN" >/dev/null && ok "con el boton: el programa se volvio a abrir solo" || falla "con el boton: el programa no se volvio a abrir"
     grep -q "Ana y Jose (cliente)" "$EST" 2>/dev/null && grep -q "no se borra" "$CAN" 2>/dev/null && ok "con el boton: siguen su evento y su cancion" || falla "con el boton: se perdio algo de la persona"
     pkill -f "$BIN" 2>/dev/null; sleep 4
+fi
+
+# ---- 5c. los dos estilos de la ventana con el programa instalado: abrirlo tal cual y, sobre una copia con el guion dentro, con el raton
+if [ "${PROBAR_EXTRA:-0}" = 1 ] && [ "${PROBAR_ACTUALIZACION:-0}" != 1 ]; then
+    pkill -f "$BIN" 2>/dev/null; sleep 3
+    python3 "$(dirname "$0")/probar_estilos.py" --programa "$APP" --solo primera,isla,clasico --salida "$SAL/estilos" > "$SAL/estilos.txt" 2>&1
+    [ -s "$SAL/estilos/resultado.txt" ] || falla "los dos estilos: la prueba no llego a empezar: $(tail -1 "$SAL/estilos.txt" | cut -c1-160)"
+    while read -r QUE RESTO; do
+        case "$QUE" in OK) ok "estilos · $RESTO" ;; FALLA) falla "estilos · $RESTO" ;; NOTA) nota "estilos · $RESTO" ;; esac
+    done < "$SAL/estilos/resultado.txt"
 fi
 
 # ---- 6. autoprueba, el servicio lee la version publicada y desinstalar sin dejar nada

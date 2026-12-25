@@ -42,6 +42,15 @@ else {
 # 4. abrir el programa (ventana real) y cerrarlo como la persona. (25-dic) Antes se terminaba a la fuerza y el proceso que prepara las
 # plantillas se quedaba solo, con su cuadro de error en la pantalla: tapaba lo que venía y contaba como «el programa se abrió»
 Mirar-Programa "abrir" "$DIR\TrailerAutomatico.exe" $DAT
+# (25-dic) y con cada estilo de la ventana, elegido como en Ajustes; si Isla no cargara, el registro lo dice y quedaría el de siempre
+foreach ($estilo in "isla", "clasico") {
+    $env:TRAILER_ESTILO = $estilo
+    $antes = @(Get-Content "$DAT\registro\registro.log" -ErrorAction SilentlyContinue).Count
+    Mirar-Programa "estilo_$estilo" "$DIR\TrailerAutomatico.exe" $DAT
+    $mal = Get-Content "$DAT\registro\registro.log" -ErrorAction SilentlyContinue | Select-Object -Skip $antes | Where-Object { $_ -match "no cargó|Isla: «" } | Select-Object -First 1
+    Ver (-not $mal) "estilo_$estilo`: carga entero" $mal
+}
+Remove-Item Env:TRAILER_ESTILO
 # (7-dic) desde el 4-dic el archivo de caidas lleva una cabecera por proceso («=== fecha · version · quien · pid») y
 # «--- fin normal» al salir: ya nunca esta vacio. Caida = una pila de faulthandler que no es de las excepciones que
 # Windows o Qt atrapan y siguen (registro.NO_FATALES). El archivo va a los resultados.

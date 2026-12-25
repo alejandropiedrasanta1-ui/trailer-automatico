@@ -56,6 +56,20 @@ print(json.dumps(r))
 '''
 
 
+# torchvision, torchaudio y torchcodec con ESTE torch: las piden las IA que siguen a personas, separan voces y miden la profundidad
+JUNTAS = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+import torch, torchaudio, torchvision
+from torchvision.transforms.v2 import functional as F
+cajas = torch.tensor([[0., 0, 10, 10], [1, 1, 10, 10], [20, 20, 30, 30]])
+assert torchvision.ops.nms(cajas, torch.tensor([.9, .8, .7]), .5).tolist() == [0, 2]
+assert F.resize(torch.rand(3, 64, 64), [32, 32], antialias=True).shape == (3, 32, 32)
+assert torchaudio.functional.resample(torch.rand(1, 16000), 16000, 8000).shape == (1, 8000)
+print("torch", torch.__version__, "torchvision", torchvision.__version__, "torchaudio", torchaudio.__version__)
+'''
+
+
 class Prueba:
     def __init__(self, salida):
         self.malas = 0
@@ -338,7 +352,15 @@ def main():
         t.di(bien >= 4, "Whisper: escribe lo que oye (%.1f s)" % s, "«%s»" % dicho if dicho else r.get("error") or cola(err))
         m.fin()
 
-    # 5. la IA grande
+    # 5. las librerias que piden las demas IA (seguir a una persona, separar voces, la profundidad)
+    libs = os.path.join(datos, "libs_juntas")
+    x = subprocess.run([py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-deps", "--target", libs, "torchvision", "torchaudio",
+                        "torchcodec"], capture_output=True, text=True, timeout=900)
+    if x.returncode == 0:
+        x = subprocess.run([py, "-c", JUNTAS, libs], capture_output=True, text=True, timeout=300)
+    t.di(x.returncode == 0, "torchvision y torchaudio van con este torch", x.stdout.strip() if x.returncode == 0 else x.stderr.strip()[-300:])
+
+    # 6. la IA grande
     try:
         grande(t, ia_propia, py, salida)
     except Exception as ex:
