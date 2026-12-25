@@ -10,9 +10,9 @@
 // copiado y EVENTOS TERMINADOS. nucleo/rutas.py la reconoce por la marca TrailerAutomatico.casa. Lo de una instalación anterior
 // pasa solo (nucleo/mudanza.py). Una ACTUALIZACIÓN no pregunta: va donde ya está.
 // Lo que sabe hacer el programa (fuentes, color en DaVinci, carpetas, la mudanza) se lo pide al .exe recien instalado con
-// "--tarea <nombre> <estado.txt>". Al terminar abre el programa y se cierra (como CineCaptions). Opciones: /silencioso
+// "--tarea <nombre> <estado.txt>": también las IA (25-dic, la persona: «que el instalador traiga todas»; compilar/CONTRATO_IAS.md). Al terminar abre el programa y se cierra (como CineCaptions). Opciones: /silencioso
 // /desinstalar  /casa=<carpeta>  /dir=<carpeta del programa>  /actualizar  /sinescritorio  /noabrir  ·  para mirarlo sin
-// instalar: /vista [/elegir] [/captura=<png> /en=<segundos>] [/pantalla=1366x768@125] [/raton=x,y] [/detalles]
+// instalar: /vista [/elegir] [/captura=<png> /en=<segundos>] [/pantalla=1366x768@125] [/raton=x,y] [/detalles] [/escena=mudanza@0.4 | ias@0.4]
 // Lo compila construir.ps1 con el csc.exe de .NET Framework 4 (C# 5: nada de $"" ni ?.).
 // ---------------------------------------------------------------------------
 using System;
@@ -39,6 +39,9 @@ interface IVista
 {
     void PasoCambiado(int i, EstadoPaso estado, int progreso);
     void Decir(int i, string texto);                // lo que va haciendo ese paso, en grande
+    void Queda(string texto);                       // y en pequeño, lo que falta
+    void Parte(int i, double parte);                // cuánto va ese paso, fino (0 a 1)
+    void IA(int va, int de, string nombre, string para);      // la que se está poniendo
     void Log(string texto);
 }
 
@@ -190,6 +193,15 @@ static class Instalador
     static Process enMarcha = null;                                                   // la tarea del programa que corre ahora (cerrar la ventana la para)
     static string estadoMarcha = null;
     static volatile int porDonde = 0;                                                 // el % de «mudar»: desde 93 ya está moviendo
+    static int salida = 0;                                                            // con qué código salió la última tarea
+    public static string AMedias = null;                                              // la carpeta a la que se estaba pasando todo cuando se cerró: se propone esa y sigue
+    public static string CarpetaIAs = null;                                           // dónde dijo la persona que están las piezas de las IA
+    // {código, número, dato} si las IA no se terminaron de poner (CONTRATO_IAS.md); «bajar» es nuestro: no están junto al instalador y hay que preguntar
+    public static string[] FalloIA = null;
+    public static bool DeInternetSi = false;                                          // la persona dijo «Traer de internet»
+    static bool deInternet = false;
+    public static string Velocidad = "";                                              // «24 MB/s» cuando las IA vienen de internet
+    static long iasAntes = 0;                                                         // lo que ya ocupan las que tiene
     // (1.9.29) /vista: la ventana con un avance simulado, SIN instalar nada (para probar el diseño);
     // /captura=<png> /en=<segundos>: guarda la ventana en esa imagen a los N segundos y se cierra
     public static bool Vista = false;
@@ -197,14 +209,18 @@ static class Instalador
     public static double CapturaEn = 3;
     public static string Pantalla = null;                        // /pantalla=1366x768@125, con /vista: como se vería en esa (tamaño y escala de Windows)
     public static string Raton = null;                           // /raton=x,y, con /vista: como si el ratón estuviera ahí (otra pantalla)
+    public static string Escena = null;                          // /escena=mudanza@0.4 o /escena=ias@0.4, con /vista: empieza ahí
     public static bool Detalles = false;                         // /detalles, con /vista: con «Ver detalles» ya abierto
     /// <summary>Una captura de las pruebas (probar_instalador.py): la ventana se hace entera, pero ni se ve ni quita el teclado a nadie.</summary>
-    public static bool Callado { get { return PRUEBA && Vista && Captura != null; } }
+    public static bool Callado { get { return PRUEBA && Vista && Captura != null || Sola; } }
+    /// <summary>Otra de las pruebas: la ventana de verdad, sin verse, pulsa ella sola lo que pulsaría la persona y se cierra al terminar.</summary>
+    public static bool Sola { get { return PRUEBA && Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_SOLA") == "1"; } }
+    public static string Resultado = null;                       // por qué no se pudo, o null
 
     [STAThread]
     static int Main(string[] args)
     {
-        bool silencioso = false, desinstalar = false;
+        bool silencioso = false, desinstalar = false, dicha = false;                 // dicha: la carpeta viene en las opciones
         string yo = Assembly.GetExecutingAssembly().Location;
         Antes = YaInstalado();
         if (Antes != null) { Destino = Antes; Casa = CasaAntes = CasaDe(Antes); }
@@ -222,9 +238,10 @@ static class Instalador
             else if (x.StartsWith("/en=")) { double d; if (double.TryParse(a.Substring(4), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d)) CapturaEn = d; }
             else if (x.StartsWith("/pantalla=")) Pantalla = x.Substring(10);
             else if (x.StartsWith("/raton=")) Raton = x.Substring(7);
+            else if (x.StartsWith("/escena=")) Escena = x.Substring(8);
             else if (x == "/detalles") Detalles = true;
-            else if (x.StartsWith("/dir=")) { Destino = a.Substring(5).Trim('"').TrimEnd('\\'); Casa = CasaDe(Destino); EnSuSitio = true; }
-            else if (x.StartsWith("/casa=")) PonerCasa(CarpetaPara(a.Substring(6).Trim('"')));
+            else if (x.StartsWith("/dir=")) { Destino = a.Substring(5).Trim('"').TrimEnd('\\'); Casa = CasaDe(Destino); EnSuSitio = dicha = true; }
+            else if (x.StartsWith("/casa=")) { PonerCasa(CarpetaPara(a.Substring(6).Trim('"'))); dicha = true; }
             else if (x == "/actualizar") Actualizando = true;
             else if (x == "/elegir") Elegir = true;
         }
@@ -235,6 +252,7 @@ static class Instalador
         }
         // (24-dic) con ventana y sin ser una actualización: se pregunta dónde
         if (!silencioso && !desinstalar && !Vista && !Actualizando) Elegir = true;
+        if (Elegir && !dicha && !Vista) { AMedias = QuedoAMedias(); if (AMedias != null) PonerCasa(AMedias); }
         if (Elegir && Antes == null && Casa == null) PonerCasa(Sugerida());
         if (!Vista)
             Anotar("=== " + (desinstalar ? "Desinstalar" : "Instalar") + " " + VERSION + (silencioso ? " en silencio" : " con ventana") + " en " + Destino);
@@ -258,7 +276,7 @@ static class Instalador
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new Ventana(desinstalar));
         GC.KeepAlive(turno);
-        return 0;
+        return Sola && Resultado != null ? 1 : 0;
     }
 
     /// <summary>La persona cierra la ventana a mitad: a la tarea que corre se le pide parar, y para en un punto bueno (lo ya copiado
@@ -279,10 +297,28 @@ static class Instalador
 
     public static List<Paso> PasosInstalar()
     {
+        if (Vista)                                               // (la película entera, sin mirar el equipo)
+        {
+            List<Paso> w = new List<Paso> {
+                new Paso("Cerrar la versión anterior", "Preparando la instalación...", 0.3), new Paso("Copiar el programa", "Copiando el programa...", 6.0),
+                new Paso("Pasar lo que ya tenías", "Pasando lo que ya tenías...", 12.0), new Paso("Poner las IA", "Preparando...", 11.0),
+                new Paso("Accesos directos", "Creando los accesos directos...", 0.4), new Paso("Fuentes, color y carpetas", "Instalando fuentes, color y carpetas...", 1.2) };
+            w[2].Escena = 1;
+            w[3].Escena = 2;
+            return w;
+        }
         List<Paso> l = new List<Paso> {
             new Paso("Cerrar la versión anterior", "Preparando la instalación...", 0.3),
             new Paso("Copiar el programa", "Copiando el programa...", 6.0) };
         if (Casa != null) l.Add(new Paso("Pasar lo que ya tenías", "Pasando lo que ya tenías...", HayQuePasar() ? Math.Max(2.0, Math.Min(40.0, DatosAntes / (double)GB * 0.4)) : 0.3));
+        if (Casa != null && HayQuePasar() && DiscoDeAntes() != DiscoDe(Casa)) l[2].Escena = 1;
+        if (ConIAs)
+        {
+            double gb = Math.Max(IAsPorPoner(), GB) / (double)GB;
+            Paso ia = new Paso("Poner las IA", "Preparando...", ResumenIAs() == null ? 20.0 : Math.Max(1.0, Math.Min(30.0, gb * 0.4)));
+            ia.Escena = 2;
+            l.Add(ia);
+        }
         l.Add(new Paso("Accesos directos", "Creando los accesos directos...", 0.4));
         l.Add(new Paso("Fuentes, color y carpetas", "Instalando fuentes, color y carpetas...", 1.2));
         return l;
@@ -367,6 +403,70 @@ static class Instalador
         return Path.Combine(raiz, APP);
     }
 
+    /// <summary>La letra del disco de una carpeta: «D:».</summary>
+    public static string DiscoDe(string ruta) { try { return Path.GetPathRoot(Path.GetFullPath(ruta)).TrimEnd('\\').ToUpperInvariant(); } catch { return ""; } }
+    public static string DiscoDeAntes() { return DiscoDe(CasaAntes ?? DatosViejos() ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)); }
+
+    /// <summary>La carpeta que se quedó a medias la última vez (la apunta la mudanza donde está lo de antes: mudanza.CORTADA), o null. Cerrar dice
+    /// «la próxima vez sigue donde iba»: para que sea verdad, se propone esa.</summary>
+    static string QuedoAMedias()
+    {
+        try
+        {
+            string d = CasaAntes != null ? Path.Combine(CasaAntes, "Datos") : DatosViejos();
+            string f = d == null ? null : Path.Combine(d, "mudanza_cortada.txt");
+            if (f == null || !File.Exists(f)) return null;
+            string[] l = File.ReadAllLines(f, Encoding.UTF8);
+            for (int i = l.Length - 1; i >= 0; i--)
+                if (l[i].Trim() != "" && Directory.Exists(Path.Combine(l[i].Trim(), ".mudanza"))) return l[i].Trim();
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>«Dejarlo donde estaba»: se actualiza en su carpeta de siempre y no se pasa nada.</summary>
+    public static void DondeEstaba() { Destino = Antes; Casa = CasaAntes; }
+
+    // ------------------------------------------------------------------ las IA (compilar/CONTRATO_IAS.md)
+    public static bool ConIAs { get { return !PRUEBA || Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_IAS") == "1"; } }
+
+    /// <summary>{cuántas IA, bytes} de IA\resumen.txt, si las piezas están junto a este instalador; null = se traen de internet.</summary>
+    static long[] resumenIAs = null;
+    static bool resumenVisto = false;
+    public static long[] ResumenIAs()
+    {
+        if (resumenVisto) return resumenIAs;
+        resumenVisto = true;
+        try
+        {
+            string yo = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), arriba = Path.GetDirectoryName(yo);
+            foreach (string d in new string[] { Path.Combine(yo, "IA"), yo, arriba == null ? null : Path.Combine(arriba, "IA") })
+            {
+                string f = d == null ? null : Path.Combine(d, "resumen.txt");
+                if (f == null || !File.Exists(f)) continue;
+                long n = 0, b = 0;
+                foreach (string l in File.ReadAllLines(f, Encoding.UTF8))
+                {
+                    if (l.StartsWith("ias=")) long.TryParse(l.Substring(4).Trim(), out n);
+                    if (l.StartsWith("windows=")) long.TryParse(l.Substring(8).Trim(), out b);
+                }
+                if (b > 0) return resumenIAs = new long[] { n, b };
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>Lo que ocuparán las IA que falten (0 si ya están, o si no se sabe porque se traen de internet).</summary>
+    static long IAsPorPoner()
+    {
+        long[] r = ConIAs ? ResumenIAs() : null;
+        if (r == null) return 0;
+        foreach (string d in new string[] { Casa == null ? null : Path.Combine(Casa, "Datos"), CasaAntes == null ? null : Path.Combine(CasaAntes, "Datos"), DatosViejos() })
+            if (d != null && File.Exists(Path.Combine(d, "ia", "paquete.json"))) return 0;
+        return Math.Max(0, r[1] - iasAntes) + 3 * GB;
+    }
+
     static bool HayQuePasar() { return Casa != null && !MismaRuta(Casa, CasaAntes) && DatosAntes > 0; }
     public static bool SeQueda() { return Antes != null && MismaRuta(Antes, Destino); }
 
@@ -393,6 +493,8 @@ static class Instalador
         }
         long b = 0;
         foreach (string r in d) b += Ocupa(r, true);
+        string datos = CasaAntes != null ? Path.Combine(CasaAntes, "Datos") : DatosViejos();
+        if (datos != null) iasAntes = Ocupa(Path.Combine(datos, "ia"), false);
         DatosAntes = b;
     }
 
@@ -428,7 +530,7 @@ static class Instalador
         string de = CasaAntes ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (DatosAntes > 0 && !MismaRuta(casa, CasaAntes) && !MismaRuta(Path.GetPathRoot(de), Path.GetPathRoot(casa)))
             n += Math.Max(0, DatosAntes - YaLlego(casa)) + 2 * GB;
-        return n;
+        return n + IAsPorPoner();
     }
 
     /// <summary>Lo que ya copió ahí una vez anterior que no terminó (mudanza.LLEVO): no hace falta otra vez ese sitio.</summary>
@@ -493,6 +595,27 @@ static class Instalador
         catch (Exception ex) { return "Esa carpeta no sirve: " + ex.Message; }
     }
 
+    /// <summary>Si en esa carpeta no cabe: la misma en el disco con más sitio donde sí cabe, o null.</summary>
+    public static string OtroDisco(string casa)
+    {
+        string mejor = null;
+        long sitio = 0;
+        string era = Casa, eraDestino = Destino;
+        try
+        {
+            foreach (DriveInfo d in DriveInfo.GetDrives())
+                try
+                {
+                    if (d.DriveType != DriveType.Fixed || !d.IsReady || d.AvailableFreeSpace <= sitio || DiscoDe(d.Name) == DiscoDe(casa)) continue;
+                    PonerCasa(CarpetaPara(d.RootDirectory.FullName));
+                    if (Problema(Casa) == null) { mejor = Casa; sitio = d.AvailableFreeSpace; }
+                }
+                catch { }
+        }
+        finally { Casa = era; Destino = eraDestino; }
+        return mejor;
+    }
+
     /// <summary>Qué va a pasar con la carpeta que se ve, en una frase corta (lo del sitio lo cuenta la barra del disco).</summary>
     public static string Explicar(string casa)
     {
@@ -500,9 +623,12 @@ static class Instalador
         if (SinDisco != null && !yaEsCasa) return "Tu trabajo está en " + SinDisco + ", que no está conectado. Conéctalo y vuelve a abrirme.";
         if (casa == null) return DatosAntes < 0 ? "Midiendo lo que ya tienes…" : "Se actualiza donde está. Con CAMBIAR, todo junto en otra carpeta o disco.";
         if (MismaRuta(casa, CasaAntes)) return "Se actualiza aquí mismo.";
+        if (AMedias != null && MismaRuta(casa, AMedias) && YaLlego(casa) > 0) return "Sigo donde iba: ya hay " + Gigas(YaLlego(casa)) + " GB aquí.";
         if (DatosAntes < 0 && Antes != null) return "Midiendo lo que ya tienes…";
         if (DatosAntes <= 0 && yaEsCasa) return "Tu trabajo ya está aquí: sigues donde lo dejaste.";
-        return DatosAntes > 0 ? "Lo que ya tienes pasa aquí, sin perder nada." : "Todo queda en esta carpeta.";
+        long[] ia = ConIAs ? ResumenIAs() : null;
+        string y = !ConIAs || ia != null && IAsPorPoner() == 0 ? "" : ia == null ? " Las IA se bajan durante la instalación." : " Con sus " + ia[0] + " IA.";
+        return (DatosAntes > 0 ? "Lo que ya tienes pasa aquí, sin perder nada." : "Todo queda en esta carpeta.") + y;
     }
 
     /// <summary>El disco de esa carpeta: {nombre, total, ocupado, lo que se le suma, libre} (bytes), o null.</summary>
@@ -697,6 +823,7 @@ static class Instalador
     // (2-dic) ¿Hay un armado en marcha? (el proceso del armado es el mismo .exe con «--trabajo»)
     static bool ArmadoCorriendo()
     {
+        if (PRUEBA) return Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_ARMANDO") == "1";      // (la persona puede estar armando mientras se prueba)
         try
         {
             using (System.Management.ManagementObjectSearcher s = new System.Management.ManagementObjectSearcher(
@@ -784,14 +911,25 @@ static class Instalador
         return n;
     }
 
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint como);
+
     public static string Instalar(IVista v)
+    {
+        // que la computadora no se duerma a mitad: 112 GB de un disco a otro, o las IA de internet, son muchos minutos sin tocar el ratón
+        try { SetThreadExecutionState(0x80000001); } catch { }
+        yaInstalado = false;
+        try { string mal = InstalarTodo(v); yaInstalado = mal == null; return mal; }
+        finally { try { SetThreadExecutionState(0x80000000); } catch { } }
+    }
+
+    static string InstalarTodo(IVista v)
     {
         int paso = 0;
         // (24-dic) con casa hay un paso más, «Pasar lo que ya tenías» (solo la primera vez que se instala en ella)
         bool conCasa = Casa != null, estrena = conCasa && !EnSuSitio && !Actualizando && !MismaRuta(Casa, CasaAntes),
              otroSitio = !EnSuSitio && !Actualizando && Antes != null && !MismaRuta(Antes, Destino);
         bool habiaPrograma = false, habiaMarca = conCasa && File.Exists(Path.Combine(Casa, MARCA_CASA));
-        int iPasar = 2, iAccesos = conCasa ? 3 : 2, iFin = conCasa ? 4 : 3;
+        int iPasar = 2, iIA = conCasa ? 3 : 2, iAccesos = iIA + (ConIAs ? 1 : 0), iFin = iAccesos + 1;
         bool copiado = false;
         try
         {
@@ -938,9 +1076,6 @@ static class Instalador
             {
                 paso = iPasar;
                 P(v, iPasar, EstadoPaso.EnCurso, 0);
-                File.WriteAllText(Path.Combine(Casa, MARCA_CASA),
-                    "Aquí vive Tráiler automático: el programa, sus datos, la inteligencia artificial, tu trabajo y los videos terminados.\r\n" +
-                    "No borres este archivo: así sabe el programa que todo va en esta carpeta.\r\n", Encoding.UTF8);
                 if (estrena)
                 {
                     string pasa = Tarea(exe, "mudar", 48 * 3600, v, iPasar);
@@ -952,8 +1087,14 @@ static class Instalador
                     }
                     L(v, pasa.Substring(3));
                 }
+                // la marca, con todo ya pasado: si se corta antes y alguien abre el programa de esa carpeta, sin ella trabaja con lo de siempre, que
+                // sigue entero (con ella se abría vacío y empezaba otra vida)
+                File.WriteAllText(Path.Combine(Casa, MARCA_CASA),
+                    "Aquí vive Tráiler automático: el programa, sus datos, la inteligencia artificial, tu trabajo y los videos terminados.\r\n" +
+                    "No borres este archivo: así sabe el programa que todo va en esta carpeta.\r\n", Encoding.UTF8);
                 P(v, iPasar, EstadoPaso.Hecho, -1);
             }
+            if (ConIAs) { paso = iIA; PonerIAs(v, iIA); }
 
             paso = iAccesos;
             P(v, iAccesos, EstadoPaso.EnCurso, -1);
@@ -1014,75 +1155,182 @@ static class Instalador
         }
     }
 
-    static string Tarea(string exe, string tarea, int segundos, IVista v, int paso)
+    /// <summary>Las IA: las pone el programa recién copiado, de las piezas que vienen con el instalador o de internet. Nunca deshace la instalación: si no se
+    /// terminan, el programa ya funciona, y FalloIA dice qué pasó para que la ventana ofrezca lo que toca.</summary>
+    public static void PonerIAs(IVista v, int paso)
+    {
+        try { PonerlasDeVerdad(v, paso); }
+        catch (Exception ex)
+        {
+            FalloIA = new string[] { "otro", "0", "" };
+            L(v, "Las IA no se pudieron poner: " + ex.Message);
+            P(v, paso, EstadoPaso.Aviso, -1);
+        }
+    }
+
+    static void PonerlasDeVerdad(IVista v, int paso)
+    {
+        string exe = Path.Combine(Destino, EXE), aqui = CarpetaIAs ?? Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        FalloIA = null;
+        P(v, paso, EstadoPaso.EnCurso, 0);
+        if (!DeInternetSi)                                       // ¿están todas junto al instalador (o en otro disco)? Bajar decenas de GB no se hace sin preguntar
+        {
+            string c = Tarea(exe, "cuanto_ias", 120, null, paso, aqui);
+            if (salida == 2) { P(v, paso, EstadoPaso.Omitido, -1); return; }                  // un programa que aún no sabe ponerlas
+            string[] x = (c ?? "").Split('|');
+            long bajar;
+            if (x[0] == "OK" && x.Length >= 5 && long.TryParse(x[4], out bajar) && bajar > 0)
+            {
+                L(v, "Faltan IA por bajar: " + Gigas(bajar) + " GB.");
+                if (v != null) FalloIA = new string[] { "bajar", x[4], x.Length > 5 ? x[5] : "" };      // (en silencio, actualizándose solo, no se deja a nadie horas sin programa)
+                P(v, paso, EstadoPaso.Omitido, -1);
+                return;
+            }
+        }
+        string r = Tarea(exe, "poner_ias", 0, v, paso, aqui);
+        if (r != null && r.StartsWith("OK|")) { L(v, r.Substring(3)); P(v, paso, EstadoPaso.Hecho, -1); return; }
+        if (salida == 2) { FalloIA = null; P(v, paso, EstadoPaso.Omitido, -1); return; }      // un programa que aún no sabe ponerlas
+        if (FalloIA == null) FalloIA = new string[] { "otro", "0", "" };
+        L(v, "Las IA no se terminaron de poner (" + FalloIA[0] + "): " + (r == null ? "sin respuesta" : r.Substring(r.IndexOf('|') + 1)));
+        P(v, paso, FalloIA[0] == "cancelado" ? EstadoPaso.Omitido : EstadoPaso.Aviso, -1);
+    }
+
+    public static void OtraVezIAs(IVista v, int paso)
+    {
+        try { SetThreadExecutionState(0x80000001); } catch { }
+        PonerIAs(v, paso);
+        try { SetThreadExecutionState(0x80000000); } catch { }
+    }
+
+    /// <summary>«Más tarde»: a las IA se les pide parar; lo puesto se queda y otro día sigue.</summary>
+    public static void DejarIAs() { try { File.WriteAllText(estadoMarcha + ".parar", ""); } catch { } }
+
+    static readonly string VIGILAR = PRUEBA ? Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_PROCESO") : APP;
+    static DateTime vigilado = DateTime.MinValue;
+    static bool yaInstalado = false;                             // con todo en su sitio, el programa se puede abrir aunque las IA sigan bajando
+
+    /// <summary>Mientras se pasa lo de antes, el programa no se abre: lo que se hiciera en él se quedaría atrás. Si alguien lo abre, se cierra (se abre
+    /// solo al terminar). La conexión con Claude, sin ventana, no estorba.</summary>
+    static void QueNoSeAbra(Process tarea, DateTime desde)
+    {
+        if (yaInstalado || VIGILAR == null || (DateTime.Now - vigilado).TotalSeconds < 1) return;
+        vigilado = DateTime.Now;
+        foreach (Process q in Process.GetProcessesByName(VIGILAR))
+            using (q)
+                try
+                {
+                    if (q.Id == tarea.Id || q.MainWindowHandle == IntPtr.Zero || q.StartTime < desde) continue;
+                    q.CloseMainWindow();
+                    if (!q.WaitForExit(3000)) q.Kill();
+                    Anotar("Se abrió el programa a mitad: se cerró. Se abre solo al terminar.");
+                }
+                catch { }
+    }
+
+    static string Tiempo(long s)
+    {
+        long m = Math.Max(1, (s + 30) / 60);
+        return m >= 60 ? m / 60 + " h " + (m % 60).ToString("00") + " min" : m + " min";
+    }
+
+    /// <summary>Una línea de lo que va diciendo la tarea. Devuelve true si es la última (OK o ERROR).</summary>
+    static bool Linea(string l, string tarea, IVista v, int paso)
+    {
+        string[] x = l.Split(new char[] { '|' }, 3);
+        int n;
+        if (x[0] == "OK" || x[0] == "ERROR") return true;
+        if (x[0] == "PROGRESO" && x.Length == 3 && int.TryParse(x[1], out n))
+        {
+            P(v, paso, EstadoPaso.EnCurso, n);
+            if (tarea == "mudar") porDonde = n;
+            if (tarea != "mudar" && tarea != "poner_ias") { L(v, x[2]); return false; }
+            if (v == null) return false;
+            if (tarea == "mudar")                                // «58,3 de 112,0 GB · faltan 9.000 archivos · quedan 3 min»: a la izquierda lo que va; a la derecha, lo que falta
+            {
+                string[] y = x[2].Split(new string[] { " · " }, StringSplitOptions.None);
+                string falta_ = y[y.Length - 1].StartsWith("queda") ? y[y.Length - 1].Substring(y[y.Length - 1].IndexOf(' ') + 1) : "";
+                v.Decir(paso, y[0]);
+                v.Queda(falta_);
+            }
+        }
+        if (tarea != "poner_ias") return false;
+        x = l.Split('|');
+        int va, de;
+        long puestos, total, porS, falta;
+        if (x[0] == "IA" && x.Length >= 6 && int.TryParse(x[1], out va) && int.TryParse(x[2], out de)) { Anotar("IA " + va + " de " + de + ": " + x[4] + " (" + x[5] + ")"); if (v != null) v.IA(va, de, x[4], x[5]); }
+        else if (x[0] == "BYTES" && x.Length >= 5 && long.TryParse(x[1], out puestos) && long.TryParse(x[2], out total) && long.TryParse(x[3], out porS) && long.TryParse(x[4], out falta))
+        {
+            if (v == null) return false;
+            if (total > 0) v.Parte(paso, puestos / (double)total);
+            v.Queda(falta > 45 ? Tiempo(falta) : "");
+            Velocidad = deInternet && porS > 0 ? (porS / 1e6).ToString(porS < 1e7 ? "0.#" : "0", new System.Globalization.CultureInfo("es-ES")) + " MB/s" : "";
+        }
+        else if (x[0] == "FUENTE" && x.Length > 1) { deInternet = x[1] == "internet"; Anotar(deInternet ? "Las IA salen de internet" : "Las IA salen de " + x[x.Length - 1]); }
+        else if (x[0] == "AVISO" && x.Length > 1) L(v, x[1]);
+        else if (x[0] == "FALLO" && x.Length > 3) FalloIA = new string[] { x[1], x[2], x[3] };
+        return false;
+    }
+
+    /// <summary>Una tarea del programa recién copiado, leyendo lo que va diciendo. segundos: lo más que puede tardar; 0 = lo que haga falta mientras siga
+    /// diciendo algo (4 minutos callada = colgada).</summary>
+    static string Tarea(string exe, string tarea, int segundos, IVista v, int paso, string extra = null)
     {
         string estado = Path.Combine(Temporal(), "trailer_" + tarea + ".txt");
         try { File.Delete(estado); File.Delete(estado + ".parar"); } catch { }
         estadoMarcha = estado;
         porDonde = 0;
-        ProcessStartInfo si = new ProcessStartInfo(exe, "--tarea " + tarea + " \"" + estado + "\"");
+        deInternet = false;
+        Velocidad = "";
+        ProcessStartInfo si = new ProcessStartInfo(exe, "--tarea " + tarea + " \"" + estado + "\"" + (extra == null ? "" : " \"" + (extra.EndsWith("\\") ? extra + "." : extra) + "\""));
         si.WorkingDirectory = Path.GetDirectoryName(exe);
         si.UseShellExecute = false;
         si.CreateNoWindow = true;
         si.EnvironmentVariables.Remove("TRAILER_CASA_VIEJA");
         si.EnvironmentVariables.Remove("TRAILER_PROGRAMA_VIEJO");
+        si.EnvironmentVariables.Remove("TRAILER_CASA");
+        if (tarea == "mudar" && Casa != null) si.EnvironmentVariables["TRAILER_CASA"] = Casa;      // (la marca de la carpeta se pone al terminar)
         if (Casa != null && CasaAntes != null && !MismaRuta(Casa, CasaAntes)) si.EnvironmentVariables["TRAILER_CASA_VIEJA"] = CasaAntes;
         if (Casa != null && Antes != null && !MismaRuta(Antes, Destino)) si.EnvironmentVariables["TRAILER_PROGRAMA_VIEJO"] = Antes;
+        DateTime desde = DateTime.Now, vida = desde;
         Process p = enMarcha = Process.Start(si);
-        DateTime fin = DateTime.Now.AddSeconds(segundos);
-        string ultima = null;
-        int leidas = 0;
-        while (DateTime.Now < fin)
+        bool otroSitio = Antes != null && !MismaRuta(Antes, Destino);
+        string ultima = null, resto = "";
+        long leido = 0;
+        Decoder letras = Encoding.UTF8.GetDecoder();
+        byte[] b = new byte[1 << 16];
+        char[] c = new char[(1 << 16) + 8];
+        while (segundos > 0 ? (DateTime.Now - desde).TotalSeconds < segundos : (DateTime.Now - vida).TotalSeconds < 240)
         {
-            Thread.Sleep(250);
+            Thread.Sleep(200);
             bool acabo = p.HasExited;                 // (se mira ANTES de leer: lo último que escribió no se pierde)
+            if (otroSitio) QueNoSeAbra(p, desde);
             try
             {
                 if (File.Exists(estado))
-                {
                     // (1.6.0) leerlo DEJANDO escribir: con File.ReadAllLines el programa no podia anotar mientras se
-                    // leia («Permission denied: trailer_instalar.txt», 13-nov) y la tarea se caia
-                    List<string> l0 = new List<string>();
-                    using (FileStream fs = new FileStream(estado, FileMode.Open, FileAccess.Read,
-                                                          FileShare.ReadWrite | FileShare.Delete))
-                    using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
+                    // leia («Permission denied: trailer_instalar.txt», 13-nov) y la tarea se caia. (25-dic) Y solo lo nuevo: con horas de IA son miles de líneas
+                    using (FileStream fs = new FileStream(estado, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     {
-                        string s;
-                        while ((s = sr.ReadLine()) != null) l0.Add(s);
+                        if (fs.Length < leido) { leido = 0; resto = ""; }
+                        fs.Position = leido;
+                        for (int n; (n = fs.Read(b, 0, b.Length)) > 0; ) { leido += n; vida = DateTime.Now; resto += new string(c, 0, letras.GetChars(b, 0, n, c, 0)); }
                     }
-                    string[] lineas = l0.ToArray();
-                    for (int i = leidas; i < lineas.Length; i++)
-                    {
-                        string l = lineas[i];
-                        if (l.StartsWith("PROGRESO|"))
-                        {
-                            string[] x = l.Split(new char[] { '|' }, 3);
-                            int n;
-                            if (x.Length == 3 && int.TryParse(x[1], out n))
-                            {
-                                P(v, paso, EstadoPaso.EnCurso, n);
-                                if (tarea == "mudar") porDonde = n;
-                                if (tarea == "mudar") { if (v != null) v.Decir(paso, x[2]); }      // cambia cada segundo: en grande, no en el registro
-                                else L(v, x[2]);
-                            }
-                        }
-                        else if (l.StartsWith("OK|") || l.StartsWith("ERROR|")) ultima = l;
-                    }
-                    leidas = lineas.Length;
-                }
             }
             catch { }
+            for (int corte; ultima == null && (corte = resto.IndexOf('\n')) >= 0; )
+            {
+                string l = resto.Substring(0, corte).TrimEnd('\r');
+                resto = resto.Substring(corte + 1);
+                if (Linea(l, tarea, v, paso)) ultima = l;
+            }
             if (ultima != null || acabo) break;
         }
         // (24-dic) ya contestó: solo falta que el proceso salga (15-30 ms). Antes se daba por «tardó demasiado» 1 de cada 10 veces y,
         // con la mudanza BIEN hecha, se deshacía la instalación
-        if (ultima != null)
-        {
-            if (!p.WaitForExit(20000)) try { p.Kill(); } catch { }
-            return ultima;
-        }
-        if (!p.HasExited) { try { p.Kill(); } catch { } return "ERROR|tardó demasiado"; }
-        return null;
+        bool salio = p.WaitForExit(ultima != null ? 20000 : 0);
+        if (!salio) try { p.Kill(); } catch { }
+        salida = salio ? p.ExitCode : -1;
+        return ultima ?? (salio ? null : "ERROR|tardó demasiado");
     }
 
     // (1.6.0) El acceso lleva el mismo AppUserModelID que la ventana (trailer_xv.py: SetCurrentProcessExplicit...).
@@ -1232,6 +1480,40 @@ static class Instalador
     }
 }
 
+// (25-dic) El avance también en el icono de la barra de tareas: con la ventana minimizada, una hora de copia se sigue viendo
+[ComImport, Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ITaskbarList3
+{
+    void HrInit();
+    void AddTab(IntPtr h);
+    void DeleteTab(IntPtr h);
+    void ActivateTab(IntPtr h);
+    void SetActiveAlt(IntPtr h);
+    void MarkFullscreenWindow(IntPtr h, [MarshalAs(UnmanagedType.Bool)] bool si);
+    void SetProgressValue(IntPtr h, ulong va, ulong de);
+    void SetProgressState(IntPtr h, int estado);
+}
+[ComImport, Guid("56fdf344-fd6d-11d0-958a-006097c9a090"), ClassInterface(ClassInterfaceType.None)]
+class TaskbarCom { }
+
+static class BarraDeTareas
+{
+    static ITaskbarList3 b;
+    static bool falla = Instalador.Callado;
+    /// <summary>va: 0 a 1; estado: 2 avanzando, 4 error, 8 en pausa, 0 nada.</summary>
+    public static void Poner(IntPtr h, double va, int estado)
+    {
+        if (falla) return;
+        try
+        {
+            if (b == null) { b = (ITaskbarList3)new TaskbarCom(); b.HrInit(); }
+            b.SetProgressState(h, estado);
+            if (estado != 0) b.SetProgressValue(h, (ulong)(1000 * va), 1000);
+        }
+        catch { falla = true; }
+    }
+}
+
 // ---------------------------------------------------------------------- la ventana (como la de CineCaptions)
 class Ventana : Form, IVista
 {
@@ -1251,7 +1533,9 @@ class Ventana : Form, IVista
     Label lblEstado, lblPct, lblInfo, lblFirma;
     BarraModerna barra;
     BotonFino boton;          // (1.9.29) pastilla de contorno blanco (la persona: «en vez de verde, blanco; más elegante»)
-    LinkLabel lnkDetalles;
+    LinkLabel lnkDetalles, lnkAntes, lnkLuego;      // «Dejarlo donde estaba» (al elegir) y «Más tarde» (si faltan las IA)
+    bool enIAs, faltanIAs;                          // poniendo las IA: el botón es «MÁS TARDE» · instalado, pero sin todas las IA
+    string notaDeSiempre, otroDisco;                // otroDisco: en la carpeta elegida no cabe y en esta sí
     RichTextBox log;
 
     public Ventana(bool desinstalar)
@@ -1373,8 +1657,8 @@ class Ventana : Form, IVista
         banner.Cuadros = cuadros.ToArray();
         banner.Desinstalar = desinstalar;
         banner.Version = Instalador.VERSION;
-        banner.Nota = desinstalar ? "Tus eventos terminados y tu material no se tocan"
-                                  : "Tu material no se toca";
+        banner.Nota = notaDeSiempre = desinstalar ? "Tus eventos terminados y tu material no se tocan"
+                                                  : "Tu material no se toca";
         banner.Pasos = pasos;
         banner.MouseDown += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Dibujo.Arrastrar(this); };
         Controls.Add(banner);
@@ -1405,23 +1689,7 @@ class Ventana : Form, IVista
         boton.Esc = esc;
         boton.Text = desinstalar ? "DESINSTALAR" : "INSTALAR";
         boton.SetBounds(E(AnchoBase - 40 - 220), E(AltoBase - Franja + 14), E(220), E(42));
-        boton.Click += delegate
-        {
-            if (!boton.Enabled) return;
-            if (eligiendo)
-            {
-                string mal = Instalador.Casa == null ? null : Instalador.Problema(Instalador.Casa);
-                if (mal != null) { Eleccion(mal); return; }
-                eligiendo = banner.Eligiendo = bCambiar.Visible = false;
-                pasos = Instalador.PasosInstalar();              // (con lo que haya que pasar)
-                lista.Pasos = banner.Pasos = pasos;
-                Empezar();
-                return;
-            }
-            if (terminado && !error) { if (!desinstalar && !Instalador.Vista) Instalador.Abrir(); Close(); }
-            else if (terminado && error) { Empezar(); }
-            else Empezar();
-        };
+        boton.Click += delegate { Pulsar(); };
         banner.Controls.Add(boton);
 
         bCambiar = new BotonFino();
@@ -1440,17 +1708,14 @@ class Ventana : Form, IVista
         };
         banner.Controls.Add(bCambiar);
 
-        lnkDetalles = new LinkLabel();
-        lnkDetalles.Text = "Ver detalles";
-        lnkDetalles.LinkColor = Color.FromArgb(222, 230, 232);
-        lnkDetalles.ActiveLinkColor = Color.White;
-        lnkDetalles.LinkBehavior = LinkBehavior.AlwaysUnderline;
-        lnkDetalles.Font = Tema.F("Segoe UI", 10f);
-        lnkDetalles.BackColor = Color.Black;
-        lnkDetalles.AutoSize = true;
-        lnkDetalles.Location = new Point(E(40), E(AltoBase - Franja + 24));
+        lnkDetalles = EnLaFranja("Ver detalles", 40);
         lnkDetalles.LinkClicked += delegate { AlternarDetalles(); };
-        banner.Controls.Add(lnkDetalles);
+        lnkAntes = EnLaFranja("Dejarlo donde estaba", 138);
+        lnkAntes.Visible = false;
+        lnkAntes.LinkClicked += delegate { Instalador.DondeEstaba(); Eleccion(null); };
+        lnkLuego = EnLaFranja("Más tarde", 528);
+        lnkLuego.Visible = false;
+        lnkLuego.LinkClicked += delegate { lnkLuego.Visible = false; faltanIAs = false; boton.Enabled = false; if (Instalador.NoAbrir) Close(); else AbrirPrograma(false); };
 
         log = new RichTextBox();
         log.SetBounds(E(24), E(10), E(AnchoBase - 48), E(ExtraDetalles - 22));
@@ -1461,6 +1726,66 @@ class Ventana : Form, IVista
         log.BorderStyle = BorderStyle.None;
         log.Visible = false;
         cuerpo.Controls.Add(log);
+    }
+
+    /// <summary>El botón grande: hace lo que dice en cada momento.</summary>
+    void Pulsar()
+    {
+        if (!boton.Enabled) return;
+        if (enIAs)                                       // lo puesto se queda: al volver a abrir el instalador sigue
+        {
+            boton.Enabled = false;
+            boton.Text = "UN MOMENTO…";
+            Instalador.DejarIAs();
+            return;
+        }
+        if (faltanIAs)
+        {
+            if (Instalador.FalloIA != null && Instalador.FalloIA[0] == "bajar") Instalador.DeInternetSi = true;
+            if (Instalador.FalloIA != null && Instalador.FalloIA[0] == "faltan_piezas")
+            {
+                string d = null;
+                try { d = ElegirCarpeta.Preguntar(Handle, Path.GetDirectoryName(Application.ExecutablePath)); } catch { }
+                if (d == null) return;
+                Instalador.CarpetaIAs = d;
+            }
+            OtraVezIAs();
+            return;
+        }
+        if (eligiendo && otroDisco != null)
+        {
+            Instalador.PonerCasa(otroDisco);
+            Eleccion(Instalador.Problema(Instalador.Casa));
+            return;
+        }
+        if (eligiendo)
+        {
+            string mal = Instalador.Casa == null ? null : Instalador.Problema(Instalador.Casa);
+            if (mal != null) { Eleccion(mal); return; }
+            eligiendo = banner.Eligiendo = bCambiar.Visible = lnkAntes.Visible = false;
+            pasos = Instalador.PasosInstalar();              // (con lo que haya que pasar)
+            lista.Pasos = banner.Pasos = pasos;
+            Empezar();
+            return;
+        }
+        if (terminado && !error) { if (!desinstalar && !Instalador.Vista) Instalador.Abrir(); Close(); }
+        else if (terminado && error) { Empezar(); }
+        else Empezar();
+    }
+
+    LinkLabel EnLaFranja(string texto, float x)
+    {
+        LinkLabel l = new LinkLabel();
+        l.Text = texto;
+        l.LinkColor = Color.FromArgb(222, 230, 232);
+        l.ActiveLinkColor = Color.White;
+        l.LinkBehavior = LinkBehavior.AlwaysUnderline;
+        l.Font = Tema.F("Segoe UI", 10f);
+        l.BackColor = Color.Black;
+        l.AutoSize = true;
+        l.Location = new Point(E(x), E(AltoBase - Franja + 24));
+        banner.Controls.Add(l);
+        return l;
     }
 
     string TextoInfo()
@@ -1571,10 +1896,14 @@ class Ventana : Form, IVista
         banner.TextoError = banner.TextoFinal = null;
         banner.Eligiendo = true;
         bCambiar.Visible = true;
+        lnkAntes.Visible = Instalador.Antes != null && !aqui;    // (con CAMBIAR no había manera de volver a «donde está»)
         boton.Text = Instalador.Antes == null ? "INSTALAR" : aqui ? "ACTUALIZAR" : "PASAR TODO AQUÍ";
-        boton.Enabled = problema == null;
-        boton.Lleno = problema == null;
+        otroDisco = problema != null && problema.StartsWith("No cabe") ? Instalador.OtroDisco(Instalador.Casa) : null;
+        if (otroDisco != null) boton.Text = "USAR " + Instalador.DiscoDe(otroDisco);
+        boton.Enabled = boton.Lleno = problema == null || otroDisco != null;
         banner.Invalidate();
+        if (Instalador.Sola && Instalador.DatosAntes >= 0 && boton.Enabled && !trabajando && Instalador.Resultado == null)
+            BeginInvoke((MethodInvoker)delegate { if (eligiendo) Pulsar(); });
         if (!primera || Instalador.DatosAntes >= 0) return;
         Thread mide = new Thread(delegate ()                      // cuánto ocupa lo que ya tiene: puede tardar unos segundos
         {
@@ -1590,7 +1919,9 @@ class Ventana : Form, IVista
         if (trabajando) return;
         trabajando = true;
         terminado = error = false;
-        foreach (Paso p in pasos) { p.Estado = EstadoPaso.Pendiente; p.Progreso = -1; }
+        foreach (Paso p in pasos) { p.Estado = EstadoPaso.Pendiente; p.Progreso = -1; p.Fino = -1; }
+        banner.De = Instalador.Vista ? "C:" : Instalador.DiscoDeAntes();
+        banner.A = Instalador.Vista ? "D:" : Instalador.DiscoDe(Instalador.Destino);
         boton.Enabled = false;
         boton.Lleno = false;
         boton.Text = desinstalar ? "DESINSTALANDO…" : "INSTALANDO…";
@@ -1606,14 +1937,43 @@ class Ventana : Form, IVista
     }
 
     // (1.9.29) /vista: el mismo recorrido de pasos con pausas, sin tocar nada del equipo
+    static readonly string[][] IAS_DE_MENTIRA = {
+        new string[] { "Gemma 4", "ve y describe cada toma" }, new string[] { "Caras", "reconoce a cada persona" }, new string[] { "Whisper", "oye lo que se dice" },
+        new string[] { "Recorte", "separa a la persona del fondo" }, new string[] { "Movimiento", "sigue cada movimiento" }, new string[] { "Ritmo", "encuentra el pulso de la música" },
+        new string[] { "Limpieza", "quita el ruido de la imagen" }, new string[] { "Títulos", "escribe los textos" } };
+
     string Simular()
     {
         Log("Vista del instalador: no se instala nada.");
+        if ((Instalador.Escena ?? "").StartsWith("falta=")) { Instalador.FalloIA = (Instalador.Escena.Substring(6) + ",,").Split(','); return null; }      // /escena=falta=bajar,27600000000
+        string[] esc = (Instalador.Escena ?? "").Split('@');
+        int empieza = esc[0] == "mudanza" ? 2 : esc[0] == "ias" ? 3 : 0;
+        double desde = 0;
+        if (esc.Length == 2) double.TryParse(esc[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out desde);
         for (int i = 0; i < pasos.Count; i++)
         {
+            if (i < empieza) { PasoCambiado(i, EstadoPaso.Hecho, 100); continue; }
             PasoCambiado(i, EstadoPaso.EnCurso, 0);
-            int n = (int)Math.Max(4, pasos[i].Peso * 6);
-            for (int k = 1; k <= n; k++) { Thread.Sleep(250); PasoCambiado(i, EstadoPaso.EnCurso, k * 100 / n); }
+            int n = pasos[i].Escena == 2 ? 31 * 8 : (int)Math.Max(4, pasos[i].Peso * 6), ia = 0;      // (2 s por IA)
+            for (int k = i == empieza ? (int)(desde * n) + 1 : 1; k <= n; k++)
+            {
+                double f = k / (double)n;
+                int falta = (int)Math.Ceiling((1 - f) * 9);
+                if (pasos[i].Escena == 1)
+                {
+                    Decir(i, (112 * f).ToString("0.0", new System.Globalization.CultureInfo("es-ES")) + " de 112,0 GB");
+                    Queda(falta > 0 ? falta + " min" : "");
+                }
+                if (pasos[i].Escena == 2)
+                {
+                    int va = 1 + (k - 1) / 8;
+                    if (va != ia) { ia = va; string[] x = IAS_DE_MENTIRA[va % IAS_DE_MENTIRA.Length]; IA(va, 31, x[0], x[1]); }
+                    Queda(falta > 0 ? falta + " min" : "");
+                }
+                Thread.Sleep(250);
+                PasoCambiado(i, EstadoPaso.EnCurso, k * 100 / n);
+                Parte(i, f);
+            }
             PasoCambiado(i, EstadoPaso.Hecho, 100);
             Log(pasos[i].Titulo + ": listo.");
         }
@@ -1626,6 +1986,12 @@ class Ventana : Form, IVista
         terminado = true;
         error = res != null;
         Instalador.Anotar(error ? "NO SE PUDO: " + res : "Terminado bien.");
+        Instalador.Resultado = res;
+        if (Instalador.Sola)
+        {
+            bool pide = res == null && Instalador.FalloIA != null && Instalador.FalloIA[0] == "bajar" && Environment.GetEnvironmentVariable("TRAILER_INSTALADOR_BAJAR") == "1";
+            BeginInvoke((MethodInvoker)delegate { if (pide) Pulsar(); else Close(); });      // («TRAER DE INTERNET», si la prueba lo pide)
+        }
         bool avisos = false;
         foreach (Paso p in pasos) if (p.Estado == EstadoPaso.Aviso) avisos = true;
         banner.Estado = error ? 3 : 2;
@@ -1635,9 +2001,15 @@ class Ventana : Form, IVista
         boton.Lleno = !error;
         banner.Fraccion = error ? banner.Fraccion : 1.0;
         banner.TextoError = error ? res : null;
+        banner.Queda = "";
+        banner.Nota = notaDeSiempre;
+        enIAs = false;
+        faltanIAs = !error && !desinstalar && Instalador.FalloIA != null && Instalador.FalloIA[0] != "cancelado";
+        BarraDeTareas.Poner(Handle, 1, error ? 4 : faltanIAs ? 8 : 0);
         if (error && Instalador.Elegir && Instalador.Casa != null && !detalles && res.Length < 220)
         {
             Eleccion(res);                       // la misma pantalla de elegir, con el motivo: otra carpeta o reintentar
+            otroDisco = null;
             boton.Enabled = true;
             boton.Text = "REINTENTAR";
             return;
@@ -1657,6 +2029,16 @@ class Ventana : Form, IVista
             lblInfo.Text = Instalador.NOMBRE + " se quitó. Tus carpetas de trabajo y tus videos siguen intactos.";
             boton.Text = "CERRAR";
         }
+        else if (faltanIAs)                          // el programa ya funciona; las IA, no todas: qué pasó y qué se puede hacer
+        {
+            string[] f = Instalador.FalloIA;
+            double b;
+            double.TryParse(f[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out b);
+            banner.TextoFinal = f[0] == "bajar" ? "Instalado. Las IA pesan " + Instalador.EnGigas(b) + " GB" : f[0] == "sin_sitio" ? "Instalado. A las IA les faltan " + Instalador.EnGigas(b) + " GB libres en " + f[2].TrimEnd('\\')
+                              : f[0] == "faltan_piezas" ? "Instalado. Faltan las IA: ¿dónde está su carpeta?" : "Instalado. Las IA se quedaron a medias";
+            boton.Text = f[0] == "bajar" ? "TRAER DE INTERNET" : f[0] == "faltan_piezas" ? "BUSCAR CARPETA" : "REINTENTAR";
+            lnkLuego.Visible = true;
+        }
         else
         {
             lblEstado.Text = avisos ? "¡Listo, con avisos!" : "¡Listo!";
@@ -1670,47 +2052,110 @@ class Ventana : Form, IVista
                 lblInfo.Text = (avisos ? "Se instaló con avisos (el programa te los muestra). " : "") +
                                "Abriendo " + Instalador.NOMBRE + "...";
                 banner.TextoFinal = "¡Listo! Abriendo " + Instalador.NOMBRE + "…";
-                // sin esperas: el programa se abre YA y esta ventana se queda hasta que la suya se ve (asi no hay un
-                // momento con la pantalla vacia); con avisos, un instante mas para poder leerlos
-                bool conAvisos = avisos;
-                Thread abre = new Thread(delegate ()
-                {
-                    Process p = null;
-                    try { p = Instalador.Abrir(); } catch { }
-                    DateTime fin = DateTime.Now.AddSeconds(25);
-                    while (p != null && DateTime.Now < fin)
-                    {
-                        try { p.Refresh(); if (p.HasExited || p.MainWindowHandle != IntPtr.Zero) break; } catch { break; }
-                        Thread.Sleep(100);
-                    }
-                    if (conAvisos) Thread.Sleep(2500);
-                    try { BeginInvoke((MethodInvoker)delegate { Close(); }); } catch { }
-                });
-                abre.IsBackground = true;
-                abre.Start();
+                AbrirPrograma(avisos);
             }
         }
+    }
+
+    /// <summary>Otra vez solo las IA (el programa ya está instalado).</summary>
+    void OtraVezIAs()
+    {
+        int i = pasos.FindIndex(delegate (Paso p) { return p.Escena == 2; });
+        if (trabajando || i < 0) return;
+        trabajando = true;
+        terminado = faltanIAs = lnkLuego.Visible = false;
+        pasos[i].Fino = -1;
+        boton.Lleno = false;
+        banner.Estado = 1;
+        hilo = new Thread(delegate ()
+        {
+            Instalador.OtraVezIAs(this, i);
+            try { BeginInvoke((MethodInvoker)delegate { Terminar(null); }); } catch (InvalidOperationException) { }
+        });
+        hilo.IsBackground = true;
+        hilo.Start();
+    }
+
+    // sin esperas: el programa se abre YA y esta ventana se queda hasta que la suya se ve (asi no hay un momento con la pantalla
+    // vacia); con avisos, un instante mas para poder leerlos
+    void AbrirPrograma(bool conAvisos)
+    {
+        Thread abre = new Thread(delegate ()
+        {
+            Process p = null;
+            try { p = Instalador.Abrir(); } catch { }
+            DateTime fin = DateTime.Now.AddSeconds(25);
+            while (p != null && DateTime.Now < fin)
+            {
+                try { p.Refresh(); if (p.HasExited || p.MainWindowHandle != IntPtr.Zero) break; } catch { break; }
+                Thread.Sleep(100);
+            }
+            if (conAvisos) Thread.Sleep(2500);
+            try { BeginInvoke((MethodInvoker)delegate { Close(); }); } catch { }
+        });
+        abre.IsBackground = true;
+        abre.Start();
     }
 
     public void PasoCambiado(int i, EstadoPaso estado, int progreso)
     {
         if (InvokeRequired) { BeginInvoke((MethodInvoker)delegate { PasoCambiado(i, estado, progreso); }); return; }
         if (i < 0 || i >= pasos.Count) return;
+        bool empieza = estado == EstadoPaso.EnCurso && pasos[i].Estado != EstadoPaso.EnCurso;
         pasos[i].Estado = estado;
         pasos[i].Progreso = progreso;
-        if (estado == EstadoPaso.EnCurso) lblEstado.Text = pasos[i].Accion;
+        if (empieza)
+        {
+            lblEstado.Text = pasos[i].Accion;
+            pasos[i].Fino = -1;
+            banner.Queda = "";
+            banner.PasoActual = i;
+            if (!desinstalar)
+            {
+                enIAs = pasos[i].Escena == 2;
+                boton.Enabled = enIAs;
+                boton.Text = enIAs ? "MÁS TARDE" : "INSTALANDO…";
+                banner.Nota = pasos[i].Escena > 0 ? "Puedes cerrar: luego sigue donde iba" : notaDeSiempre;
+            }
+        }
+        Sumar();
+    }
+
+    /// <summary>La barra de todo: lo que pesa cada paso y cuánto va el que corre.</summary>
+    void Sumar()
+    {
         double total = 0, hecho = 0;
         foreach (Paso p in pasos)
         {
             total += p.Peso;
             if (p.Estado == EstadoPaso.Hecho || p.Estado == EstadoPaso.Aviso || p.Estado == EstadoPaso.Omitido) hecho += p.Peso;
-            else if (p.Estado == EstadoPaso.EnCurso && p.Progreso > 0) hecho += p.Peso * p.Progreso / 100.0;
+            else if (p.Estado == EstadoPaso.EnCurso) hecho += p.Peso * (p.Fino >= 0 ? Math.Min(1, p.Fino) : Math.Max(0, p.Progreso) / 100.0);
         }
         double f = total > 0 ? hecho / total : 0;
         barra.Valor = f;
         lblPct.Text = ((int)Math.Round(f * 100)) + " %";
         banner.Fraccion = f;                       // la pelicula lo sigue sola, pareja (su reloj repinta solo lo que cambia)
-        if (estado == EstadoPaso.EnCurso) banner.PasoActual = i;
+        if (trabajando) BarraDeTareas.Poner(Handle, f, 2);
+    }
+
+    public void Parte(int i, double parte)
+    {
+        if (InvokeRequired) { BeginInvoke((MethodInvoker)delegate { Parte(i, parte); }); return; }
+        if (i < 0 || i >= pasos.Count) return;
+        pasos[i].Fino = parte;
+        Sumar();
+    }
+
+    public void Queda(string texto)
+    {
+        if (InvokeRequired) { BeginInvoke((MethodInvoker)delegate { Queda(texto); }); return; }
+        banner.Queda = texto;
+    }
+
+    public void IA(int va, int de, string nombre, string para)
+    {
+        if (InvokeRequired) { BeginInvoke((MethodInvoker)delegate { IA(va, de, nombre, para); }); return; }
+        banner.PonerIA(va, de, nombre, para);
     }
 
     public void Decir(int i, string texto)
@@ -1728,7 +2173,8 @@ class Ventana : Form, IVista
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (trabajando && MessageBox.Show(desinstalar ? "Todavía está trabajando. ¿Cerrar de todos modos?" : "¿Cerrar? La próxima vez sigue donde iba.",
+        // (con Windows apagándose no se pregunta nada: se para en un punto bueno y ya)
+        if (trabajando && !Instalador.Sola && e.CloseReason != CloseReason.WindowsShutDown && MessageBox.Show(desinstalar ? "Todavía está trabajando. ¿Cerrar de todos modos?" : "¿Cerrar? La próxima vez sigue donde iba.",
                 Instalador.NOMBRE, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             e.Cancel = true;
@@ -1755,6 +2201,8 @@ class Paso
     public EstadoPaso Estado = EstadoPaso.Pendiente;
     public int Progreso = -1;          // 0-100 dentro del paso, -1 = sin dato
     public double Peso = 1;            // cuanto pesa en la barra general
+    public double Fino = -1;           // cuánto va, con decimales (0 a 1); -1 = lo que diga Progreso
+    public int Escena = 0;             // lo que se dibuja mientras corre: 0 la tira · 1 de un disco a otro · 2 las IA
     public Paso(string t, string accion, double peso) { Titulo = t; Accion = accion; Peso = peso; }
 }
 
@@ -1964,6 +2412,9 @@ class BotonCirculo : Control
 /// FLUIDEZ (la persona: «se ve trabada»): lo quieto (foto, velo, titulos, la tira vacia, las franjas) se pinta UNA vez en
 /// una imagen; cada cuadro (30 por segundo) solo repinta la tira y la linea de avance. La foto ya no se acerca: en GDI+ el
 /// acercamiento lento saltaba de pixel en pixel. Las fotos y el fondo van en el .exe (banner/peli_*.jpg; Unsplash).
+/// (25-dic, la persona: «agrega más motion graphics», «menos texto, más movimiento», «nada retro») En una pieza negra, como la de Isla, se cuenta lo que se
+/// está haciendo: copiar el programa = las fotos toman color; pasar lo de antes = vuelan de un disco al otro, que se llena; poner las IA = cada una, con su
+/// icono de trazo y una palabra, hace lo suyo sobre una foto (la mira, encuentra la cara, oye, escribe…) y enciende su punto. Una se funde en la otra.
 class Pelicula : Control
 {
     public Image Fondo, Logo, Marca;               // Marca: el logo «CINEMA PRODUCTIONS» en blanco (1.9.42)
@@ -1971,7 +2422,9 @@ class Pelicula : Control
     Image[] grises;
     public float Esc = 1f;
     public bool Desinstalar;
-    public string Version = "", Nota = "", TextoFinal = null, TextoError = null;
+    public string Version = "", Queda = "", TextoFinal = null, TextoError = null;
+    string nota = "";
+    public string Nota { get { return nota; } set { if (nota == value) return; nota = value; if (fijo != null) { fijo.Dispose(); fijo = null; } Invalidate(); } }
     public List<Paso> Pasos;
     public int PasoActual = 0;
     int estado;
@@ -2073,6 +2526,386 @@ class Pelicula : Control
     RectangleF ZonaTira() { return new RectangleF(E(40), E(262), Width - E(80), E(124)); }
     RectangleF ZonaAvance() { return new RectangleF(0, E(400), Width, E(56)); }
 
+    // ------------------------------------------------------------------ las escenas
+    static readonly Color GRIS = Color.FromArgb(118, 118, 124);
+    public string De = "", A = "";                 // «C:» y «D:»
+    int pintada = -1, vaIA, deIA;
+    string palabra = "Las IA", haceIA = "motor", palabraAntes = "", haceAntes = "";      // (mientras el programa mira cuáles faltan)
+    Bitmap dejada;                                 // la escena que se va, mientras se funde
+    double tCambio = -9, tIA = -9, parte;
+    static readonly Random AZAR = new Random(4);
+    static readonly PointF[] GRANO = Array.ConvertAll(new float[220], new Converter<float, PointF>(delegate (float _) { return new PointF((float)AZAR.NextDouble(), (float)AZAR.NextDouble()); }));
+
+    // qué hace cada IA: {lo que se dibuja, la palabra, y cómo empieza lo que dice de ella el programa}. La primera que encaje; «cara » con espacio =
+    // la palabra entera («características» no es una cara, y «describe» no es escribir)
+    static readonly string[][] OFICIOS = {
+        new string[] { "voz", "Limpia la voz", "limpia la voz", "limpia el audio", "ruido de la voz", "mejora la voz", "separa la voz", "voces", "quita el eco" },
+        new string[] { "cara", "Reconoce caras", "cara ", "caras ", "rostro", "reconoce a", "ojos ", "sonris", "gesto" },
+        new string[] { "oye", "Oye", "oye ", "oído", "oido", "voz ", "habla", "dice ", "dicen ", "escucha", "audio ", "sonido", "vítor", "aplauso" },
+        new string[] { "ritmo", "Siente el ritmo", "músic", "music", "ritmo", "pulso", "canci", "beat" },
+        new string[] { "escribe", "Escribe", "escrib", "texto", "título", "letra", "traduc", "guion", "redacta" },
+        new string[] { "recorta", "Recorta", "recort", "separa", "fondo ", "silueta", "máscara", "profundidad" },
+        new string[] { "mueve", "Sigue el movimiento", "movimiento", "mueve", "estabil", "sigue ", "cámara lenta", "fluid" },
+        new string[] { "limpia", "Limpia", "ruido", "limpi", "nitid", "nítid", "restaur", "resoluci", "borros", "agranda" },
+        new string[] { "motor", "Se prepara", "motor", "librer", "acelera", "tarjeta" },
+        new string[] { "ve", "Ve" } };
+
+    public static string[] Oficio(string nombre, string para)
+    {
+        char[] c = (" " + para + " " + nombre + " ").ToLowerInvariant().ToCharArray();
+        for (int i = 0; i < c.Length; i++) if (!char.IsLetterOrDigit(c[i])) c[i] = ' ';
+        string dice = new string(c);
+        foreach (string[] o in OFICIOS)
+            for (int j = 2; j < o.Length; j++) if (dice.IndexOf(" " + o[j], StringComparison.Ordinal) >= 0) return o;
+        return OFICIOS[OFICIOS.Length - 1];
+    }
+
+    public void PonerIA(int va, int de, string nombre, string para)
+    {
+        string[] o = Oficio(nombre, para);
+        para = para.Trim();
+        string corta = para.Length > 0 && para.Length <= 22 ? char.ToUpper(para[0]) + para.Substring(1) : o[1];      // si ya viene en dos palabras, esas
+        if (va != vaIA) { tIA = Ahora(); palabraAntes = palabra; haceAntes = haceIA; }
+        vaIA = va; deIA = de; palabra = corta; haceIA = o[0];
+        Invalidate(Rectangle.Ceiling(ZonaAvance()));
+    }
+
+    int EscenaAhora()
+    {
+        return Desinstalar || Eligiendo || TextoFinal != null || TextoError != null || Pasos == null || PasoActual >= Pasos.Count ? 0 : Pasos[PasoActual].Escena;
+    }
+
+    static double Suave(double x) { x = Math.Max(0, Math.Min(1, x)); return x * x * (3 - 2 * x); }
+    static double Frena(double x) { x = Math.Max(0, Math.Min(1, x)); return 1 - Math.Pow(1 - x, 4); }
+    static Color Con(double alfa, Color c) { return Color.FromArgb((int)Math.Max(0, Math.Min(255, alfa)), c); }
+
+    void PintarEscena(Graphics g, int cual, RectangleF z, double t)
+    {
+        using (GraphicsPath p = Dibujo.Redondeado(z, E(30)))      // la pieza negra: todo pasa dentro
+        {
+            using (SolidBrush b = new SolidBrush(Color.Black)) g.FillPath(b, p);
+            GraphicsState antes = g.Save();
+            g.SetClip(p, CombineMode.Intersect);
+            if (cual == 1) PintarDiscos(g, z, t);
+            else if (cual == 2) PintarIAs(g, z, t);
+            else PintarTira(g, z, t);
+            g.Restore(antes);
+        }
+    }
+
+    /// <summary>Una foto en su marco redondeado, con esa opacidad.</summary>
+    void Foto(Graphics g, Image im, RectangleF r, double alfa)
+    {
+        if (alfa <= 0.004 || r.Width < 1 || r.Height < 1) return;
+        using (GraphicsPath p = Dibujo.Redondeado(r, E(10)))
+        {
+            Region antes = g.Clip;
+            g.SetClip(p, CombineMode.Intersect);
+            if (alfa >= 0.995) Cubrir(g, im, r, null);
+            else using (ImageAttributes ia = new ImageAttributes())
+            {
+                ColorMatrix cm = new ColorMatrix(); cm.Matrix33 = (float)alfa; ia.SetColorMatrix(cm);
+                Cubrir(g, im, r, ia);
+            }
+            g.Clip = antes;
+            antes.Dispose();
+        }
+    }
+
+    // ------------------------------------------------------------------ iconos de trazo, en una rejilla de 24 (M L H V C Z, como los de Isla)
+    static readonly Dictionary<string, string> TRAZOS = new Dictionary<string, string> {
+        { "ve", "M2 12 C5 5.4 19 5.4 22 12 C19 18.6 5 18.6 2 12 Z M15 12 C15 13.66 13.66 15 12 15 C10.34 15 9 13.66 9 12 C9 10.34 10.34 9 12 9 C13.66 9 15 10.34 15 12 Z" },
+        { "cara", "M3 7 V5.5 C3 4.1 4.1 3 5.5 3 H7 M17 3 H18.5 C19.9 3 21 4.1 21 5.5 V7 M21 17 V18.5 C21 19.9 19.9 21 18.5 21 H17 M7 21 H5.5 C4.1 21 3 19.9 3 18.5 V17 M8 14 C9 16.4 15 16.4 16 14 M9 8.6 V9.6 M15 8.6 V9.6" },
+        { "oye", "M6 8.5 C6 4.9 8.9 2 12.5 2 C16.1 2 19 4.9 19 8.5 C19 14.5 13 14.5 13 18.5 C13 20.4 11.4 22 9.5 22 C7.6 22 6 20.4 6 18.5 M15 8.5 C15 7.1 13.9 6 12.5 6 C11.1 6 10 7.1 10 8.5 V9.5 C11.1 9.5 12 10.4 12 11.5 C12 12.6 11.1 13.5 10 13.5" },
+        { "ritmo", "M9 18 V5 L21 3 V16 M9 18 C9 19.66 7.66 21 6 21 C4.34 21 3 19.66 3 18 C3 16.34 4.34 15 6 15 C7.66 15 9 16.34 9 18 Z M21 16 C21 17.66 19.66 19 18 19 C16.34 19 15 17.66 15 16 C15 14.34 16.34 13 18 13 C19.66 13 21 14.34 21 16 Z" },
+        { "escribe", "M4 7.5 V4 H20 V7.5 M12 4 V20 M8.5 20 H15.5" },
+        { "recorta", "M16 8 C16 10.2 14.2 12 12 12 C9.8 12 8 10.2 8 8 C8 5.8 9.8 4 12 4 C14.2 4 16 5.8 16 8 Z M4 21 C4 17.4 7.6 15 12 15 C16.4 15 20 17.4 20 21" },
+        { "mueve", "M9 19 H17.5 C19.4 19 21 17.4 21 15.5 C21 13.6 19.4 12 17.5 12 H6.5 C4.6 12 3 10.4 3 8.5 C3 6.6 4.6 5 6.5 5 H15 M12.4 2.4 L15 5 L12.4 7.6" },
+        { "voz", "M12 2 C10.3 2 9 3.3 9 5 V12 C9 13.7 10.3 15 12 15 C13.7 15 15 13.7 15 12 V5 C15 3.3 13.7 2 12 2 Z M19 10.5 V12 C19 15.9 15.9 19 12 19 C8.1 19 5 15.9 5 12 V10.5 M12 19 V22" },
+        { "limpia", "M12 3 C12.8 8.2 15.8 11.2 21 12 C15.8 12.8 12.8 15.8 12 21 C11.2 15.8 8.2 12.8 3 12 C8.2 11.2 11.2 8.2 12 3 Z M19.5 3 V6 M21 4.5 H18" },
+        { "motor", "M7 5 H17 C18.1 5 19 5.9 19 7 V17 C19 18.1 18.1 19 17 19 H7 C5.9 19 5 18.1 5 17 V7 C5 5.9 5.9 5 7 5 Z M10 10 H14 V14 H10 Z M9 2 V5 M15 2 V5 M9 19 V22 M15 19 V22 M2 9 H5 M2 15 H5 M19 9 H22 M19 15 H22" } };
+    static readonly Dictionary<string, List<PointF[]>> hechos = new Dictionary<string, List<PointF[]>>();
+
+    static List<PointF[]> Trazo(string cual)
+    {
+        List<PointF[]> r;
+        if (hechos.TryGetValue(cual, out r)) return r;
+        string d;
+        r = new List<PointF[]>();
+        if (!TRAZOS.TryGetValue(cual, out d)) d = TRAZOS["ve"];
+        string[] x = d.Split(' ');
+        PointF q = PointF.Empty, ini = PointF.Empty;
+        using (GraphicsPath p = new GraphicsPath())
+        {
+            for (int i = 0; i < x.Length; )
+            {
+                char c = x[i][0];
+                if (c == 'Z') { p.CloseFigure(); q = ini; i++; continue; }
+                float a = Num(x[i].Substring(1));
+                if (c == 'H' || c == 'V') { PointF n = c == 'H' ? new PointF(a, q.Y) : new PointF(q.X, a); p.AddLine(q, n); q = n; i++; continue; }
+                float b = Num(x[i + 1]);
+                if (c == 'M') { p.StartFigure(); q = ini = new PointF(a, b); i += 2; continue; }
+                if (c == 'L') { p.AddLine(q, new PointF(a, b)); q = new PointF(a, b); i += 2; continue; }
+                PointF n3 = new PointF(Num(x[i + 4]), Num(x[i + 5]));                                             // C
+                p.AddBezier(q, new PointF(a, b), new PointF(Num(x[i + 2]), Num(x[i + 3])), n3);
+                q = n3; i += 6;
+            }
+            p.Flatten(null, 0.05f);
+            using (GraphicsPathIterator it = new GraphicsPathIterator(p))
+            using (GraphicsPath s = new GraphicsPath())
+            {
+                bool cerrada;
+                it.Rewind();
+                while (it.NextSubpath(s, out cerrada) > 0)
+                {
+                    List<PointF> l = new List<PointF>(s.PathPoints);
+                    if (cerrada) l.Add(l[0]);
+                    r.Add(l.ToArray());
+                }
+            }
+        }
+        return hechos[cual] = r;
+    }
+    static float Num(string s) { return float.Parse(s, System.Globalization.CultureInfo.InvariantCulture); }
+
+    /// <summary>El icono, dibujándose: hecho va de 0 a 1.</summary>
+    void Icono(Graphics g, string cual, float x, float y, float lado, double hecho, double alfa)
+    {
+        if (alfa <= 0.004 || hecho <= 0) return;
+        GraphicsState antes = g.Save();
+        g.TranslateTransform(x, y);
+        g.ScaleTransform(lado / 24f, lado / 24f);
+        using (Pen pen = new Pen(Con(255 * alfa, Color.White), 1.7f))
+        {
+            pen.StartCap = pen.EndCap = LineCap.Round;
+            pen.LineJoin = LineJoin.Round;
+            foreach (PointF[] l in Trazo(cual))
+            {
+                if (hecho >= 1) { g.DrawLines(pen, l); continue; }
+                double largo = 0;
+                for (int i = 1; i < l.Length; i++) largo += Lejos(l[i - 1], l[i]);
+                double queda = largo * hecho;
+                List<PointF> va = new List<PointF>(); va.Add(l[0]);
+                for (int i = 1; i < l.Length && queda > 0; i++)
+                {
+                    double d = Lejos(l[i - 1], l[i]);
+                    float k = d <= 0 ? 1 : (float)Math.Min(1, queda / d);
+                    va.Add(new PointF(l[i - 1].X + (l[i].X - l[i - 1].X) * k, l[i - 1].Y + (l[i].Y - l[i - 1].Y) * k));
+                    queda -= d;
+                }
+                if (va.Count > 1) g.DrawLines(pen, va.ToArray());
+            }
+        }
+        g.Restore(antes);
+    }
+    static double Lejos(PointF a, PointF b) { return Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y)); }
+
+    // ---- de un disco al otro: las fotos salen de uno, que sigue lleno, y llenan el otro
+    void PintarDiscos(Graphics g, RectangleF z, double t)
+    {
+        float cy = z.Y + z.Height * 0.56f, an = E(104), al = E(54);
+        RectangleF a = new RectangleF(z.X + E(34), cy - al / 2, an, al), b = new RectangleF(z.Right - E(34) - an, cy - al / 2, an, al);
+        double entra = Frena((t - tCambio) / 0.8);
+        a.X -= (float)((1 - entra) * E(50)); b.X += (float)((1 - entra) * E(50));
+        PointF p0 = new PointF(a.Right - E(6), cy), p1 = new PointF(b.X + E(6), cy);
+        const int N = 5;
+        const double CRUZA = 3.4;
+        double llega = 0;
+        for (int i = 0; i < N && Cuadros.Length > 0; i++)
+        {
+            double v = t / CRUZA + i / (double)N, u = v - Math.Floor(v), e = Suave(u);
+            PointF q = new PointF((float)(p0.X + (p1.X - p0.X) * e), (float)(cy - 4 * E(24) * e * (1 - e)));      // un arco bajito
+            float s = (float)(0.55 + 0.45 * Math.Sin(Math.PI * u)), w = E(72) * s, h = E(48) * s;
+            if (u > 0.94) llega = Math.Max(llega, Math.Sin(Math.PI * (u - 0.94) / 0.06));
+            GraphicsState antes = g.Save();
+            g.TranslateTransform(q.X, q.Y);
+            g.RotateTransform((float)(Math.Sin(u * Math.PI * 2 + i) * 4));
+            Foto(g, Cuadros[((int)Math.Floor(v) + i * 3) % Cuadros.Length], new RectangleF(-w / 2, -h / 2, w, h), entra);
+            g.Restore(antes);
+        }
+        Disco(g, a, De, 1, GRIS, 0);                             // (el de antes no se vacía: nada se borra)
+        Disco(g, b, A, parte, Color.White, llega);
+    }
+
+    void Disco(Graphics g, RectangleF r, string letra, double lleno, Color c, double late)
+    {
+        r.Inflate((float)(late * E(2)), (float)(late * E(2)));
+        RectangleF va = new RectangleF(r.X, r.Y, (float)(r.Width * Math.Max(0, Math.Min(1, lleno))), r.Height);
+        using (GraphicsPath p = Dibujo.Redondeado(r, E(15)))
+        using (StringFormat sf = new StringFormat())
+        using (Font f = Tema.F("Segoe UI Semibold", 15f))
+        {
+            sf.Alignment = sf.LineAlignment = StringAlignment.Center;
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(24, 24, 26))) g.FillPath(b, p);
+            g.DrawString(letra, f, Brushes.White, r, sf);
+            GraphicsState antes = g.Save();
+            g.SetClip(p, CombineMode.Intersect);
+            g.SetClip(va, CombineMode.Intersect);
+            using (SolidBrush b = new SolidBrush(c == GRIS ? Color.FromArgb(58, 58, 62) : c)) g.FillRectangle(b, va);
+            g.DrawString(letra, f, c == GRIS ? Brushes.White : Brushes.Black, r, sf);      // la letra cambia de color por donde ya se llenó
+            g.Restore(antes);
+        }
+    }
+
+    // ---- las IA: una foto, lo que hace con ella, su icono y una palabra; y un punto por IA
+    void PintarIAs(Graphics g, RectangleF z, double t)
+    {
+        if (Cuadros.Length == 0) return;
+        double u = t - tIA, e = Frena(u / 0.55), entra = Frena((t - tCambio) / 0.8);
+        float m = E(17), al = z.Height - 2 * m, an = al * 1.5f;
+        RectangleF r = new RectangleF(z.X + m, z.Y + m, an, al);
+        int i = (vaIA % Cuadros.Length + Cuadros.Length) % Cuadros.Length, antes = (i + Cuadros.Length - 1) % Cuadros.Length;
+        float baja = (al + m) * (float)(1 - e);                  // la foto que llega empuja a la que se va
+        if (e < 1 && vaIA > 1) Foto(g, Cuadros[antes], new RectangleF(r.X, r.Y - (al + m) + baja, an, al), entra);
+        Hace(g, new RectangleF(r.X, r.Y + (vaIA > 1 ? baja : 0), an, al), i, u, t, entra);
+        // el icono se dibuja, y la palabra
+        float lado = E(32), x = r.Right + E(30), y = z.Y + z.Height / 2;
+        double sale = Frena(u / 0.25), llega = Frena((u - 0.12) / 0.5);
+        using (Font f = Tema.F("Segoe UI Semibold", 21f))
+        using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
+        {
+            sf.LineAlignment = StringAlignment.Center;
+            if (sale < 1 && palabraAntes != "")
+            {
+                Icono(g, haceAntes, x, y - lado / 2 - (float)(sale * E(14)), lado, 1, 1 - sale);
+                using (SolidBrush b = new SolidBrush(Con(255 * (1 - sale), Color.White))) g.DrawString(palabraAntes, f, b, new RectangleF(x + lado + E(14), y - E(30) - (float)(sale * E(14)), z.Width, E(60)), sf);
+            }
+            Icono(g, haceIA, x, y - lado / 2, lado, Suave((u - 0.12) / 0.7), entra);
+            using (SolidBrush b = new SolidBrush(Con(255 * llega * entra, Color.White)))
+                g.DrawString(palabra, f, b, new RectangleF(x + lado + E(14), y - E(30) + (float)((1 - llega) * E(14)), z.Width, E(60)), sf);
+        }
+        // la rejilla: un punto por IA
+        int n = deIA, filas = n > 24 ? 4 : n > 10 ? 3 : n > 5 ? 2 : 1, cols = Math.Max(1, (n + filas - 1) / filas);
+        float paso = E(13), x0 = z.Right - E(34) - (cols - 1) * paso, y0 = z.Y + z.Height / 2 - (filas - 1) * paso / 2;
+        for (int k = 0; k < n; k++)
+        {
+            bool hecho = k < vaIA - 1, esta = k == vaIA - 1;
+            double salta = k == vaIA - 2 ? Math.Sin(Math.PI * Math.Min(1, u / 0.45)) : 0;      // la que acaba de quedar puesta
+            float ra = E((float)(hecho ? 2.7 + 2.0 * salta : esta ? 3.0 + 1.1 * Math.Sin(t * 4.4) : 2.7));
+            Color c = hecho ? Color.White : esta ? Con(170 + 85 * Math.Sin(t * 4.4), Color.White) : Color.FromArgb(52, 52, 56);
+            using (SolidBrush b = new SolidBrush(Con(c.A * entra, c))) g.FillEllipse(b, x0 + (k % cols) * paso - ra, y0 + (k / cols) * paso - ra, 2 * ra, 2 * ra);
+        }
+    }
+
+    /// <summary>Lo que hace la IA que va, encima de su foto. u: segundos desde que empezó; t: el reloj.</summary>
+    void Hace(Graphics g, RectangleF r, int i, double u, double t, double alfa)
+    {
+        double k = Frena((u - 0.12) / 0.6);
+        GraphicsState antes = g.Save();
+        if (haceIA == "ve" || haceIA == "limpia" || haceIA == "recorta" || haceIA == "motor")
+        {
+            Foto(g, grises[i], r, alfa);
+            float x = r.X + r.Width * (float)(0.5 - 0.5 * Math.Cos(Math.Max(0, u - 0.12) * 1.7));
+            if (haceIA == "recorta")                             // la persona, separada del fondo
+            {
+                RectangleF q = new RectangleF(r.X + r.Width * 0.33f, r.Y + r.Height * (float)(1 - 0.94 * k), r.Width * 0.36f, r.Height * 1.3f);
+                using (GraphicsPath marco = Dibujo.Redondeado(r, E(10)))
+                using (GraphicsPath p = Dibujo.Redondeado(q, q.Width / 2))
+                {
+                    g.SetClip(p, CombineMode.Intersect);
+                    Foto(g, Cuadros[i], r, alfa);
+                    g.Restore(antes); antes = g.Save();
+                    g.SetClip(marco, CombineMode.Intersect);
+                    using (Pen pen = new Pen(Color.White, E(1.7f))) { pen.DashPattern = new float[] { 4, 3 }; pen.DashOffset = (float)(-t * 9); g.DrawPath(pen, p); }
+                }
+            }
+            else
+            {
+                g.SetClip(new RectangleF(r.X, r.Y, Math.Max(0.1f, x - r.X), r.Height), CombineMode.Intersect);
+                Foto(g, Cuadros[i], r, alfa);
+                g.Restore(antes); antes = g.Save();
+                if (haceIA == "limpia")
+                {
+                    g.SetClip(new RectangleF(x, r.Y, Math.Max(0.1f, r.Right - x), r.Height), CombineMode.Intersect);
+                    for (int n = 0; n < GRANO.Length; n++)
+                        using (SolidBrush b = new SolidBrush(Con(alfa * (n % 2 == 0 ? 170 : 100), n % 3 == 0 ? Color.Black : Color.White)))
+                            g.FillRectangle(b, r.X + r.Width * ((GRANO[n].X + (float)(Math.Floor(t * 12) * 0.37)) % 1f), r.Y + r.Height * GRANO[n].Y, E(1.4f), E(1.4f));
+                    g.Restore(antes); antes = g.Save();
+                }
+                if (k > 0) using (Pen pen = new Pen(Con(255 * k * alfa, Color.White), E(2f))) { pen.StartCap = pen.EndCap = LineCap.Round; g.DrawLine(pen, x, r.Y - E(5), x, r.Bottom + E(5)); }
+            }
+        }
+        else if (haceIA == "cara")
+        {
+            Foto(g, Cuadros[5 % Cuadros.Length], r, alfa);       // (la de la quinceañera: su cara está a 0,53 · 0,25 de la foto)
+            PointF q = new PointF(r.X + r.Width * 0.53f, r.Y + r.Height * 0.27f);
+            float ra = (float)(r.Height * (0.62 - 0.40 * k) + E(1.2f) * Math.Sin(t * 3) * k);
+            using (GraphicsPath p = Dibujo.Redondeado(r, E(10)))
+            {
+                g.SetClip(p, CombineMode.Intersect);
+                using (GraphicsPath fuera = new GraphicsPath())
+                {
+                    fuera.AddRectangle(RectangleF.Inflate(r, 2, 2));
+                    fuera.AddEllipse(q.X - ra, q.Y - ra, 2 * ra, 2 * ra);
+                    using (SolidBrush b = new SolidBrush(Con(150 * k, Color.Black))) g.FillPath(b, fuera);
+                }
+                using (Pen pen = new Pen(Color.White, E(2f))) g.DrawEllipse(pen, q.X - ra, q.Y - ra, 2 * ra, 2 * ra);
+            }
+        }
+        else
+        {
+            Foto(g, Cuadros[i], r, alfa * (1 - 0.62 * k));       // (se apaga un poco: lo que importa va encima)
+            using (GraphicsPath p = Dibujo.Redondeado(r, E(10))) g.SetClip(p, CombineMode.Intersect);
+            if (haceIA == "oye" || haceIA == "ritmo" || haceIA == "voz")      // la onda de la voz, o las barras de la música
+            {
+                int n = haceIA == "ritmo" ? 11 : 19;
+                float w = r.Width * 0.82f / n;
+                for (int j = 0; j < n; j++)
+                {
+                    double limpio = Math.Abs(Math.Sin(j * 0.61 + t * 5.3) * Math.Sin(j * 0.23 - t * 2.1)) * Math.Sin(Math.PI * (j + 0.5) / n);
+                    double sucio = GRANO[(j * 7 + (int)(t * 14)) % GRANO.Length].X * 0.8;
+                    double h = haceIA == "ritmo" ? 0.22 + 0.78 * Math.Pow(Math.Abs(Math.Sin(t * 3.1 + j * j * 0.37)), 2)
+                             : haceIA == "voz" ? (j / (double)n < (0.5 - 0.5 * Math.Cos(Math.Max(0, u - 0.12) * 1.7)) ? limpio : sucio) : limpio;      // (por donde pasa, el ruido se va)
+                    float al = Math.Max(E(3), (float)(r.Height * 0.66 * h * k)), x = r.X + r.Width * 0.09f + j * w;
+                    using (GraphicsPath p = Dibujo.Redondeado(new RectangleF(x + w * 0.2f, haceIA == "ritmo" ? r.Bottom - r.Height * 0.15f - al : r.Y + (r.Height - al) / 2, w * 0.6f, al), w * 0.3f)) g.FillPath(Brushes.White, p);
+                }
+            }
+            else if (haceIA == "escribe")                        // tres renglones que se van escribiendo
+            {
+                double v = (Math.Max(0, u - 0.15) % 3.0) / 1.9;
+                float[] largo = { 0.70f, 0.56f, 0.36f };
+                for (int j = 0; j < 3; j++)
+                {
+                    double q = Math.Max(0, Math.Min(1, v * 3 - j));
+                    if (q <= 0) continue;
+                    RectangleF l = new RectangleF(r.X + r.Width * 0.15f, r.Y + r.Height * (0.28f + 0.19f * j), Math.Max(E(5), (float)(r.Width * largo[j] * q)), E(5));
+                    using (GraphicsPath p = Dibujo.Redondeado(l, E(2.5f))) g.FillPath(Brushes.White, p);
+                    if (q < 1) g.FillRectangle(Brushes.White, l.Right + E(3), l.Y - E(4), E(1.8f), E(13));
+                }
+            }
+            else                                                 // sigue lo que se mueve
+                for (int j = 26; j >= 0; j--)
+                {
+                    double v = u * 1.9 - j * 0.035;
+                    float ra = E((float)(j == 0 ? 5 : 2.8 * (1 - j / 27.0)));
+                    PointF q = new PointF(r.X + r.Width * (float)(0.5 + 0.33 * Math.Sin(v)), r.Y + r.Height * (float)(0.5 + 0.27 * Math.Sin(v * 2 + 0.6)));
+                    using (SolidBrush b = new SolidBrush(Con(j == 0 ? 255 : k * 200 * (1 - j / 27.0), Color.White))) g.FillEllipse(b, q.X - ra, q.Y - ra, 2 * ra, 2 * ra);
+                }
+        }
+        g.Restore(antes);
+    }
+
+    // ---- las siete fotos, que toman color con el avance (cada una con un fundido de medio segundo; la que sigue late)
+    void PintarTira(Graphics g, RectangleF z, double t)
+    {
+        int n = Math.Max(1, Cuadros.Length);
+        bool listo = TextoFinal != null && TextoError == null;
+        int llenos = listo ? n : (int)Math.Floor(mostrado * n + 1e-6);
+        float m = E(17), hueco = E(8), cw = (z.Width - 2 * m - hueco * (n - 1)) / n, ch = z.Height - 2 * m;
+        for (int i = 0; i < Cuadros.Length; i++)
+        {
+            RectangleF r = new RectangleF(z.X + m + i * (cw + hueco), z.Y + m, cw, ch);
+            if (i < llenos && llenoDesde[i] < 0) llenoDesde[i] = t + (listo ? i * 0.05 : 0);
+            if (i >= llenos) llenoDesde[i] = -1;
+            double a = llenoDesde[i] < 0 ? 0 : Suave((t - llenoDesde[i]) / 0.5);
+            if (a < 1) Foto(g, grises[i], r, 1);
+            if (a > 0) Foto(g, Cuadros[i], r, a);
+            if (i == llenos && !listo && !Eligiendo && TextoError == null)
+                using (GraphicsPath p = Dibujo.Redondeado(r, E(10)))
+                using (Pen pen = new Pen(Con(120 + 120 * (0.5 + 0.5 * Math.Sin(t * 3.2)), Color.White), E(1.7f))) g.DrawPath(pen, p);
+        }
+    }
+
     void Tic()
     {
         Form f = FindForm();
@@ -2083,6 +2916,11 @@ class Pelicula : Control
         double antes = mostrado;
         mostrado += (meta - mostrado) * Math.Min(1, dt * 4.0);
         if (Math.Abs(meta - mostrado) < 0.0004) mostrado = meta;
+        if (Pasos != null && PasoActual < Pasos.Count)
+        {
+            double va = Pasos[PasoActual].Fino >= 0 ? Pasos[PasoActual].Fino : Math.Max(0, Pasos[PasoActual].Progreso) / 100.0;
+            parte = va < parte - 0.2 ? va : parte + (va - parte) * Math.Min(1, dt * 4.0);
+        }
         // solo lo que se mueve: la tira (late el fotograma que sigue y se funden los que se llenan) y el avance
         Rectangle tira = Rectangle.Ceiling(ZonaTira());
         tira.Inflate(4, 4);
@@ -2186,15 +3024,6 @@ class Pelicula : Control
             using (SolidBrush gr = new SolidBrush(Color.FromArgb(175, 190, 195)))
                 Espaciado(g, Desinstalar ? "TRÁILER AUTOMÁTICO" : "VERSIÓN " + Version, f3, gr, W / 2, E(206), E(3));
 
-            RectangleF tira = ZonaTira();
-            using (GraphicsPath p = Dibujo.Redondeado(tira, E(8)))
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(20, 20, 20))) g.FillPath(b, p);
-            using (SolidBrush hoyo = new SolidBrush(Color.FromArgb(4, 4, 4)))
-                for (float x = tira.X + E(14); x < tira.Right - E(14); x += E(21))
-                {
-                    using (GraphicsPath h1 = Dibujo.Redondeado(new RectangleF(x, tira.Y + E(7), E(10), E(7)), E(2))) g.FillPath(hoyo, h1);
-                    using (GraphicsPath h2 = Dibujo.Redondeado(new RectangleF(x, tira.Bottom - E(14), E(10), E(7)), E(2))) g.FillPath(hoyo, h2);
-                }
             using (Font f = Tema.F("Segoe UI", 8.5f))
             using (SolidBrush b = new SolidBrush(Color.FromArgb(140, 155, 160)))
             {
@@ -2215,44 +3044,39 @@ class Pelicula : Control
         float W = Width;
         double t = Ahora();
 
-        // los fotogramas: se llenan de color con el avance (fundido de medio segundo); el que sigue late en blanco
+        // la escena de lo que se está haciendo; al cambiar, una se funde en la otra
         RectangleF tira = ZonaTira();
-        if (e.ClipRectangle.IntersectsWith(Rectangle.Ceiling(tira)))
+        Rectangle marco = Rectangle.Ceiling(tira);
+        marco.Inflate(4, 4);
+        if (e.ClipRectangle.IntersectsWith(marco))
         {
-            int n = Math.Max(1, Cuadros.Length);
             if (grises == null && Cuadros.Length > 0) { grises = new Image[Cuadros.Length]; for (int i = 0; i < Cuadros.Length; i++) grises[i] = Gris(Cuadros[i]); }
-            bool listo = TextoFinal != null && TextoError == null;
-            int llenos = listo ? n : (int)Math.Floor(mostrado * n + 1e-6);
-            float hueco = E(8), cw = (tira.Width - E(36) - hueco * (n - 1)) / n, ch = E(78);
-            for (int i = 0; i < Cuadros.Length; i++)
+            int cual = EscenaAhora();
+            if (pintada >= 0 && cual != pintada)
             {
-                RectangleF r = new RectangleF(tira.X + E(18) + i * (cw + hueco), tira.Y + (tira.Height - ch) / 2, cw, ch);
-                if (i < llenos && llenoDesde[i] < 0) llenoDesde[i] = t;
-                if (i >= llenos) llenoDesde[i] = -1;
-                double a = llenoDesde[i] < 0 ? 0 : Math.Min(1, (t - llenoDesde[i]) / 0.5);
-                a = a * a * (3 - 2 * a);
-                using (GraphicsPath p = Dibujo.Redondeado(r, E(5)))
+                if (dejada != null) dejada.Dispose();
+                dejada = new Bitmap(marco.Width, marco.Height);
+                using (Graphics h = Graphics.FromImage(dejada))
                 {
-                    Region antes = g.Clip;
-                    g.SetClip(p, CombineMode.Intersect);
-                    Cubrir(g, grises[i], r, null);
-                    if (a > 0)
-                    {
-                        if (a >= 1) Cubrir(g, Cuadros[i], r, null);
-                        else using (ImageAttributes ia = new ImageAttributes())
-                        {
-                            ColorMatrix cm = new ColorMatrix(); cm.Matrix33 = (float)a; ia.SetColorMatrix(cm);
-                            Cubrir(g, Cuadros[i], r, ia);
-                        }
-                    }
-                    g.Clip = antes;
-                    if (i == llenos && !listo && TextoError == null)
-                    {
-                        int al = (int)(120 + 120 * (0.5 + 0.5 * Math.Sin(t * 3.2)));
-                        using (Pen pen = new Pen(Color.FromArgb(al, 255, 255, 255), E(1.6f))) g.DrawPath(pen, p);
-                    }
+                    h.TranslateTransform(-marco.X, -marco.Y);
+                    h.SmoothingMode = SmoothingMode.AntiAlias;
+                    h.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    h.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    h.DrawImage(fijo, marco, marco, GraphicsUnit.Pixel);
+                    PintarEscena(h, pintada, tira, t);
                 }
+                tCambio = t;
             }
+            pintada = cual;
+            PintarEscena(g, cual, tira, t);
+            double k = (t - tCambio) / 0.5;
+            if (dejada != null && k < 1)
+                using (ImageAttributes ia = new ImageAttributes())
+                {
+                    ColorMatrix cm = new ColorMatrix(); cm.Matrix33 = (float)(1 - Suave(k)); ia.SetColorMatrix(cm);
+                    g.DrawImage(dejada, marco, 0, 0, marco.Width, marco.Height, GraphicsUnit.Pixel, ia);
+                }
+            else if (dejada != null) { dejada.Dispose(); dejada = null; }
         }
 
         if (Eligiendo) { PintarEleccion(g); return; }
@@ -2265,9 +3089,9 @@ class Pelicula : Control
             Color colTexto = Color.White;
             if (TextoError != null) { texto = "No se pudo terminar: mira «Ver detalles» y pulsa REINTENTAR"; colTexto = Tema.Error; }
             else if (TextoFinal != null) texto = TextoFinal;
-            else if (Pasos != null && PasoActual < Pasos.Count)
-                texto = Pasos[PasoActual].Accion.TrimEnd('.', '…') + "  ·  escena " + (PasoActual + 1) + " de " + Pasos.Count;
-            else texto = "Preparando…";
+            else if (EscenaAhora() == 2 && deIA > 0) texto = vaIA + " de " + deIA + (Instalador.Velocidad == "" ? "" : "  ·  " + Instalador.Velocidad);
+            else if (Pasos != null && PasoActual < Pasos.Count) texto = Pasos[PasoActual].Accion.TrimEnd('.', '…');
+            else texto = "Preparando";
             float yTexto = E(410);
             using (Font f = Tema.F("Segoe UI", 11.5f, TextoFinal != null ? FontStyle.Bold : FontStyle.Regular))
             using (SolidBrush b = new SolidBrush(colTexto))
@@ -2276,7 +3100,7 @@ class Pelicula : Control
                 using (Font f = Tema.F("Segoe UI Light", 15f))
                 using (SolidBrush b = new SolidBrush(Color.White))
                 {
-                    string pc = ((int)Math.Round(mostrado * 100)) + " %";
+                    string pc = Queda != "" && TextoFinal == null && EscenaAhora() > 0 ? Queda : ((int)Math.Round(mostrado * 100)) + " %";      // lo que falta; si no se sabe, el %
                     SizeF sz = g.MeasureString(pc, f);
                     g.DrawString(pc, f, b, W - E(40) - sz.Width, yTexto - E(4));
                 }

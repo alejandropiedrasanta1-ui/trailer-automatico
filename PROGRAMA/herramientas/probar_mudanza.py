@@ -4,6 +4,7 @@ probar_mudanza.py - (24-dic) La prueba de nucleo/mudanza.py con instalaciones de
 no toca la de la persona). Lo que mueve son datos de verdad de la gente: aquí se comprueba, archivo por archivo, que nada se pierde.
 
   python PROGRAMA/herramientas/probar_mudanza.py [--otro-disco E:/algo] [--solo 3,7] [--a-la-vez 5]        (~1 min; con el equipo cargado, 10)
+  python PROGRAMA/herramientas/probar_mudanza.py --discos D:/carpeta [--gb 3]        (una mudanza de verdad de C: a D:, medida)
 
 Cada prueba sale de una manera REAL de perder archivos que encontró la revisión de la primera versión (la que quitaba lo de antes
 sin preguntar). Regla que valen todas: la mudanza no borra nada; lo de antes solo se va con liberar(), y nada de lo que hubiera en
@@ -110,20 +111,25 @@ class Usuario:
                        self.evento: os.path.join("EVENTOS TERMINADOS", "EVENTO TERMINADO - BODA ANA")}
         self.antes = {k: huella(k, ("actualizacion", "temporal", "cache") if v == "Datos" else ()) for k, v in self.partes.items()}
 
-    def correr(self, casa, orden="mudar", antes="", vieja=None, estado=None):
-        """(código, última línea, errores)"""
+    def lanzar(self, casa, orden="mudar", antes="", vieja=None, estado=None):
+        """(proceso ya en marcha, su archivo de estado)"""
         os.makedirs(casa, exist_ok=True)
         archivo = estado or os.path.join(self.yo, "estado %d.txt" % time.time_ns())
         env = dict(os.environ, USERPROFILE=self.yo, LOCALAPPDATA=os.path.join(self.yo, "AppData", "Local"), TRAILER_CASA=casa, PYTHONIOENCODING="utf-8",
                    TRAILER_CASA_VIEJA=vieja or "", TRAILER_PROGRAMA_VIEJO="")
         env.pop("TRAILER_ENTORNO_DE_ANTES", None)
-        r = subprocess.run([sys.executable, "-c", HIJO % {"nucleo": NUCLEO, "antes": antes, "orden": orden, "estado": archivo}], env=env,
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        return subprocess.Popen([sys.executable, "-c", HIJO % {"nucleo": NUCLEO, "antes": antes, "orden": orden, "estado": archivo}], env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace"), archivo
+
+    def correr(self, casa, orden="mudar", antes="", vieja=None, estado=None):
+        """(código, última línea, errores)"""
+        p, archivo = self.lanzar(casa, orden, antes, vieja, estado)
+        sale, err = p.communicate()
         fin = ""
         if orden == "mudar" and os.path.exists(archivo):
             with open(archivo, encoding="utf-8") as f:
                 fin = (f.read().strip().splitlines() or [""])[-1]
-        return r.returncode, fin or r.stdout.strip()[-6000:], r.stderr.strip()[-900:]
+        return p.returncode, fin or sale.strip()[-6000:], err.strip()[-900:]
 
 
 MAL = []
@@ -155,6 +161,9 @@ def todo_en(u, casa, que="todo está en la casa, igual byte a byte", callado=Fal
 
 
 def rutas_mal(u, casa):
+    faltan = [r for r in CON_RUTAS if not os.path.isfile(os.path.join(casa, "Datos", r))]
+    if faltan:
+        return ["no están: %s" % ", ".join(faltan)]
     with open(os.path.join(casa, "Datos", "analisis", "estado_programa.json"), encoding="utf-8") as f:
         e = json.load(f)
     with open(os.path.join(casa, "Datos", "analisis", "claves.json"), encoding="utf-8") as f:
@@ -172,8 +181,12 @@ def rutas_al_dia(u, casa):
     ver(not mal, "las rutas del programa al día y las de la persona sin tocar", mal)
 
 
+CORTADA = "mudanza_cortada.txt"                         # el apunte de la carpeta que quedó a medias (mudanza.CORTADA): es nuestro, no de la persona
+
+
 def intacto(u, que="lo de antes sigue entero y en su sitio"):
-    mal = [d for d in u.partes if os.path.isjunction(d) or huella(d, ("actualizacion", "temporal", "cache") if d == u.datos else ()) != u.antes[d]]
+    mal = [d for d in u.partes if os.path.isjunction(d) or {k: v for k, v in huella(
+        d, ("actualizacion", "temporal", "cache") if d == u.datos else ()).items() if k != CORTADA} != u.antes[d]]
     ver(not mal, que, mal)
 
 
@@ -935,7 +948,7 @@ def p31_corte_y_otra_letra(aqui, _lejos):
 
 
 COPIADO_Y_CORTADO = "mudanza._juntar = lambda *a, **k: os._exit(9)"      # todo copiado y comprobado, y se corta antes de ponerlo en su sitio
-A_MEDIO_PONER = "j0, k0 = mudanza._juntar, [0]\ndef j(*a, **k):\n    k0[0] += 1\n    if k0[0] == 8:\n        os._exit(9)\n    return j0(*a, **k)\nmudanza._juntar = j"      # o ya poniéndolo
+A_MEDIO_PONER = "j0, k0 = mudanza._juntar, [0]\ndef j(*a, **k):\n    k0[0] += 1\n    if k0[0] == 3:\n        os._exit(9)\n    return j0(*a, **k)\nmudanza._juntar = j"      # o ya poniéndolo
 
 
 def donde_esta(h, *raices):
@@ -943,7 +956,77 @@ def donde_esta(h, *raices):
     return [os.path.join(r, k) for r in raices for k, v in huella(r).items() if v == h] if h else []
 
 
-def p32_borro_lo_de_antes(aqui, lejos):
+def p32_huerfanos(aqui, lejos):
+    """Se cancela hacia una carpeta y luego se instala en OTRA: lo que quedó copiado en la primera se quita si está comprobado aquí, y si no, se dice y se pregunta."""
+    for i, (corte, donde) in enumerate(((COPIADO_Y_CORTADO, lejos), ("en(40, lambda: os._exit(9))", lejos), (COPIADO_Y_CORTADO, aqui), (A_MEDIO_PONER, lejos))):
+        u, d, e = Usuario(aqui, "sin tocar %d" % i), os.path.join(lejos, "D%d" % i, "TrailerAutomatico"), os.path.join(donde, "E%d" % i, "TrailerAutomatico")
+        poner(os.path.join(u.evento, "VIDEO TERMINADO", "3 MIN.mp4"), b"tres minutos" * 5000)
+        u.antes[u.evento] = huella(u.evento)
+        poner(os.path.join(d, "Datos", "registro", "instalador.log"), "lo que deja el instalador")
+        ver(u.correr(d, antes=corte)[0] == 9 and len(huella(d)) > 30, "cancelada con cosas ya copiadas")
+        intacto(u)
+        c, fin, err = u.correr(e)
+        ver(c == 0, "y luego en otra carpeta%s" % (" del disco de antes" if donde == aqui else ""), (fin, err))
+        c, fin, err = u.correr(e, "abrir")
+        ver(c == 0 and not os.path.exists(d) and os.path.isdir(os.path.dirname(d)), "de la primera no queda nada, y su carpeta de arriba sigue", (os.path.exists(d) and huella(d), err))
+        todo_en(u, e)
+        rutas_al_dia(u, e)
+        ver(not os.path.exists(os.path.join(u.datos, CORTADA)) and not os.path.exists(os.path.join(e, "Datos", CORTADA)), "sin apuntes sueltos")
+        if donde == lejos:
+            intacto(u)
+    # entre un intento y otro la persona siguió trabajando con el programa de antes
+    u, d, e = Usuario(aqui, "trabajó"), os.path.join(lejos, "D", "TrailerAutomatico"), os.path.join(lejos, "E", "TrailerAutomatico")
+    unico = b"el unico que queda" * 3000
+    poner(os.path.join(u.evento, "VIDEO TERMINADO", "EL VALS.mp4"), unico)
+    otro = os.path.join(u.esc, "EVENTO TERMINADO - XV LUZ")
+    poner(os.path.join(otro, "VIDEO TERMINADO", "XV.mp4"), b"xv de luz" * 3000)
+    u.correr(d, antes=COPIADO_Y_CORTADO)
+    os.remove(os.path.join(u.evento, "VIDEO TERMINADO", "EL VALS.mp4"))      # borrados creyéndolos ya pasados: uno suelto y un evento entero
+    limpiar(otro)
+    os.rename(os.path.join(u.usb, "tarjeta 1", "C0001.MP4"), os.path.join(u.usb, "tarjeta 1", "VIDEO 001.MP4"))      # al armar, las tomas se renombran
+    poner(os.path.join(u.datos, "config.json"), '{"mio": "lo de ahora"}', time.time() + 60)
+    poner(os.path.join(d, "mis cosas", "nota.txt"), b"de la persona")
+    ver(u.correr(e)[0] == 0, "otro día, en otra carpeta")
+    antes = huella(d)
+    c, fin, err = u.correr(e, "abrir")
+    pend, queda = json.loads(fin.split(" ", 2)[2]), huella(os.path.join(d, ".mudanza"))
+    ver(sorted(os.path.basename(x) for x in queda) == ["EL VALS.mp4", "XV.mp4", "config.json", "llevo.txt"], "en la primera solo queda lo que no está igual aquí", sorted(queda))
+    ver(len(antes) > 80 and [x for x in pend[1] if x.startswith(d)] and os.path.isfile(os.path.join(d, "mis cosas", "nota.txt")), "se pregunta por ello, y lo de la persona ni se mira", pend)
+    os.environ["PRUEBA_TRAER"] = "1"
+    c, fin, err = u.correr(e, "liberar")
+    os.environ.pop("PRUEBA_TRAER")
+    ver("[]]" in fin and not os.path.exists(os.path.join(d, ".mudanza")) and os.path.isfile(os.path.join(d, "mis cosas", "nota.txt")), "liberar la deja limpia", (fin, err))
+    ver(all(donde_esta(hashlib.md5(x).hexdigest(), os.path.join(e, "EVENTOS TERMINADOS")) for x in (unico, b"xv de luz" * 3000)), "y lo que solo estaba allí pasó a la casa")
+    ver(os.listdir(os.path.join(e, "Material copiado", "tarjeta 1")) == ["VIDEO 001.MP4"], "la toma renombrada, una sola vez")
+    with open(os.path.join(e, "Datos", "config.json"), encoding="utf-8") as f:
+        ver("lo de ahora" in f.read() and not [x for x in huella(os.path.join(e, "Datos")) if "(de antes" in x], "mandan los ajustes de ahora, sin dobles")
+
+
+def p33_no_se_toca(aqui, lejos):
+    """En la carpeta cancelada puede haber lo ÚNICO que hay (algo del mismo disco a medio mover), o su disco no está conectado: no se toca."""
+    for i, resto in enumerate(("cerca", "cerca.json")):
+        u, d, e = Usuario(aqui, "u%d" % i), os.path.join(lejos, "D%d" % i), os.path.join(lejos, "E%d" % i)
+        u.correr(d, antes=COPIADO_Y_CORTADO)
+        if i:
+            poner(os.path.join(d, ".mudanza", "cerca.json"), "[]")
+        else:
+            poner(os.path.join(d, ".mudanza", "cerca", "0", "boda.mp4"), b"lo unico")
+        antes = huella(os.path.join(d, ".mudanza"))
+        ver(u.correr(e)[0] == 0 and u.correr(e, "abrir")[0] == 0 and huella(os.path.join(d, ".mudanza")) == antes, "con «%s» dentro, ni un byte" % resto)
+        todo_en(u, e)
+    u, d, e = Usuario(aqui, "sin disco"), os.path.join(lejos, "D"), os.path.join(lejos, "E")
+    u.correr(d, antes=COPIADO_Y_CORTADO)
+    u.correr(e)
+    sin = "d0 = os.path.isdir\nos.path.isdir = lambda p: False if str(p) in (%r, %r) else d0(p)" % (os.path.splitdrive(d)[0] + "\\", os.path.join(d, ".mudanza"))
+    antes = huella(os.path.join(d, ".mudanza"))
+    u.correr(e, "abrir", antes=sin)
+    ver(huella(os.path.join(d, ".mudanza")) == antes, "sin conectar: se deja para otro día")
+    u.correr(e, "abrir")
+    ver(not os.path.exists(d), "y al conectarlo se recoge", os.path.exists(d) and huella(d))
+    todo_en(u, e)
+
+
+def p34_borro_lo_de_antes(aqui, lejos):
     """Cancela, borra de C: lo que cree ya pasado y vuelve a instalar AHÍ MISMO: lo de .mudanza es lo único que queda. No se pierde nada."""
     from concurrent.futures import ThreadPoolExecutor
     casos = (("todo", lambda u: [limpiar(d) for d in u.partes]), ("solo un evento", lambda u: limpiar(u.evento)), ("un video del evento", lambda u: os.remove(
@@ -995,6 +1078,279 @@ def p32_borro_lo_de_antes(aqui, lejos):
                 ver(*a)
 
 
+def p35_ceros(aqui, lejos):
+    """Se fue la luz copiando: un video quedó con su nombre, su tamaño y su fecha, y dentro ceros. Al seguir no se da por bueno."""
+    u, casa = Usuario(aqui), os.path.join(lejos, "casa")
+    u.correr(casa, antes=COPIADO_Y_CORTADO)
+    malos = [os.path.join(casa, ".mudanza", *x) for x in (("Material copiado", "tarjeta 1", "C0001.MP4"), ("Datos", "ia", "modelos", "model.safetensors"))]
+    for p in malos:
+        s = os.stat(p)
+        with open(p, "r+b") as f:
+            f.write(b"\0" * s.st_size)
+        os.utime(p, (s.st_mtime, s.st_mtime))
+    c, fin, err = u.correr(casa, antes="mudanza._desde_el_corte = lambda _c: time.time() - 3600")      # (el equipo se apagó después de copiarlos)
+    ver(c == 0, "sigue", (fin, err))
+    todo_en(u, casa)
+    ver(not os.path.exists(os.path.join(casa, "Lo de antes")), "y los estropeados no se guardan", os.listdir(casa))
+
+
+def p36_letras_retenidas(aqui, lejos):
+    """Windows (u otro programa) sigue mirando una letra de los títulos más de lo normal: la mudanza y liberar esperan; un video abierto, no."""
+    import threading
+    for que in ("mudar", "liberar"):
+        u, casa = Usuario(aqui, "u " + que), os.path.join(aqui if que == "mudar" else lejos, "casa " + que)
+        letra = os.path.join(u.datos, "fuentes_windows", "Letra.ttf")
+        poner(letra, b"letra" * 500)
+        u.antes[u.datos] = huella(u.datos, ("actualizacion", "temporal", "cache"))
+        if que == "liberar":
+            u.correr(casa)
+        f = open(letra, "rb")
+        threading.Timer(9, f.close).start()
+        t = time.time()
+        c, fin, err = u.correr(casa, que)
+        ver(c == 0 and (que == "mudar" or "[]]" in fin) and time.time() - t > 6, "%s: espera a que la suelten y termina" % que, (c, fin, err))
+        todo_en(u, casa)
+        enlazado(u, casa)
+    u, casa = Usuario(aqui, "video"), os.path.join(aqui, "casa video")
+    poner(os.path.join(u.datos, "fuentes_windows", "Letra.ttf"), b"letra" * 500)
+    u.antes[u.datos] = huella(u.datos, ("actualizacion", "temporal", "cache"))
+    with open(os.path.join(u.datos, "miniaturas", "archivo 0001.jpg"), "rb"):
+        c, fin, err = u.correr(casa, antes="import atexit\nt0 = time.time()\natexit.register(lambda: print('TARDO', time.time() - t0))")
+    ver(c == 1 and "no se tocó nada" in fin, "otra cosa abierta: lo dice sin esperar de más", (c, fin, err))
+    intacto(u)
+
+
+# ---------------------------------------------------------------- entre dos discos DE VERDAD: --discos D:/carpeta [--gb 3]
+def _firma(p):
+    """Contenido, tamaño, fecha, si es oculto o de solo lectura, y el análisis que lleva pegado (:trailer)."""
+    h = hashlib.blake2b(digest_size=16)
+    with open(p, "rb", buffering=0) as f:
+        for b in iter(lambda: f.read(8 << 20), b""):
+            h.update(b)
+    s = os.stat(p)
+    try:
+        with open(p + ":trailer", "rb") as f:
+            pegado = hashlib.md5(f.read()).hexdigest()
+    except OSError:
+        pegado = ""
+    return h.hexdigest(), s.st_size, round(s.st_mtime, 3), s.st_file_attributes & 3, pegado
+
+
+def inventario(raiz, saltar=()):
+    """({relativa: _firma}, {carpetas}) sin entrar en enlaces."""
+    from concurrent.futures import ThreadPoolExecutor
+    base, todos, carpetas = _l(raiz), [], set()
+    for d, ds, fs in os.walk(base):
+        ds[:] = [x for x in ds if not os.path.isjunction(os.path.join(d, x)) and not (d == base and x in saltar)]
+        carpetas |= {os.path.relpath(os.path.join(d, x), base) for x in ds}
+        todos += [os.path.join(d, x) for x in fs]
+    with ThreadPoolExecutor(8) as ex:
+        return dict(zip((os.path.relpath(x, base) for x in todos), ex.map(_firma, todos))), carpetas
+
+
+def _frio(raiz):
+    """Saca de la memoria lo recién escrito (abrirlo sin caché la vacía): si no, se mediría la memoria y no el disco."""
+    import _winapi
+    for d, _ds, fs in os.walk(_l(raiz)):
+        for x in fs:
+            _winapi.CloseHandle(_winapi.CreateFile(os.path.join(d, x), 0x80000000, 7, 0, 3, 0x20000000, 0))
+
+
+CRONO = r"""
+import atexit, threading
+marcas, c0 = [], mudanza._copiar
+def _copiar(o, d, t, *a):
+    i = time.perf_counter()
+    c0(o, d, t, *a)
+    marcas.append((i, time.perf_counter(), t))
+mudanza._copiar = _copiar
+nace = time.perf_counter()
+def al_salir():
+    with open(%r, "w") as f:
+        json.dump({"nace": nace, "sale": time.perf_counter(), "marcas": marcas}, f)
+atexit.register(al_salir)
+"""
+LLENO = r"""
+queda, o0 = [%d], open
+class Lleno:                                            # el disco se llena de verdad: a mitad de un archivo, no antes de empezarlo
+    def __init__(self, f): self.f = f
+    def write(self, b):
+        queda[0] -= len(b)
+        if queda[0] < 0:
+            self.f.write(bytes(b)[:len(b) // 2])
+            raise OSError(28, "No space left on device")
+        return self.f.write(b)
+    def __getattr__(self, x): return getattr(self.f, x)
+    def __enter__(self): return self
+    def __exit__(self, *a): self.f.close()
+mudanza.open = lambda p, m="r", *a, **k: Lleno(o0(p, m, *a, **k)) if str(p).endswith(mudanza.A_MEDIAS) and "w" in m else o0(p, m, *a, **k)
+"""
+FUERA = r"""
+fuera, disco = [0], os.path.normcase(%r)
+def sin(f):
+    def g(p, *a, **k):
+        if fuera[0] and os.path.normcase(str(p)).replace("\\\\?\\", "").startswith(disco):
+            raise OSError(22, "El dispositivo no está conectado", str(p), 1167)
+        return f(p, *a, **k)
+    return g
+mudanza.open = sin(open)
+for x in ("makedirs", "replace", "stat", "utime"):
+    setattr(os, x, sin(getattr(os, x)))
+os.path.isdir = lambda p, f=os.path.isdir: not (fuera[0] and os.path.normcase(str(p)).replace("\\\\?\\", "").startswith(disco)) and f(p)
+en(%d, lambda: fuera.__setitem__(0, 1))
+"""
+
+
+def _mucho(u, gb):
+    """Un usuario con la forma de uno de verdad (medido: 132 grandes, 99 GB, y 129.000 chicos de 116 KB): grandes, miles de chicos y nombres raros."""
+    rnd = random.Random(7)
+    ruido = [rnd.randbytes(1 << 20) for _ in range(9)]
+
+    def grande(ruta, mb, fecha=None):
+        os.makedirs(os.path.dirname(_l(ruta)), exist_ok=True)
+        with open(_l(ruta), "wb") as f:
+            for k in range(mb):
+                f.write(k.to_bytes(8, "big") + rnd.choice(ruido)[8:])
+        if fecha:
+            os.utime(_l(ruta), (fecha, fecha))
+    grande(os.path.join(u.datos, "ia", "modelos", "grande.safetensors"), int(gb * 300))
+    for i in range(int(gb * 4)):
+        toma = os.path.join(u.usb, "Boda de Íñigo y Zoë 💍", "cámara %d" % (i % 3), "C%04d.MP4" % i)
+        grande(toma, 125, 1_700_000_000 + i * 37)
+        with open(_l(toma) + ":trailer", "wb") as f:
+            f.write(b"analisis %d" % i)
+        os.utime(_l(toma), (1_700_000_000 + i * 37,) * 2)
+    for i in range(int(gb * 1700)):
+        n = min(900_000, int(rnd.expovariate(1 / 112_000)) + 200)
+        poner(os.path.join(u.datos, "analisis", "cuadros", "toma ñandú %03d 🎞️" % (i // 90), "cuadro %05d.jpg" % i), i.to_bytes(8, "big") + ruido[i % 9][:n], 1_710_000_000 + i)
+    for i in range(300):
+        poner(os.path.join(u.datos, "analisis", "tomas", "toma %d.json" % i), json.dumps({"de": os.path.join(u.usb, "x%d.mp4" % i), "n": list(range(i * 9))}))
+    otro = os.path.join(u.esc, "EVENTO TERMINADO - XV DE LUCÍA 👑 (Ñ, 24·12) 祝")
+    grande(os.path.join(otro, "VIDEO TERMINADO", "1 TRAILERS", "TRÁILER 1 MIN — «la fiesta».mp4"), 90)
+    poner(os.path.join(otro, "VIDEO TERMINADO", "vacío.txt"), b"")
+    poner(os.path.join(otro, "VIDEO TERMINADO", "acaba en punto."), b"punto")
+    poner(os.path.join(otro, *("carpeta larguísima %d " % i + "ñ" * 60 for i in range(4)), "y al fondo.txt"), b"hondo")       # más de 260 letras
+    os.makedirs(_l(os.path.join(otro, "sin nada", "ni dentro")))
+    poner(os.path.join(otro, "oculto.db"), b"oculto")
+    subprocess.run(["attrib", "+h", "+r", os.path.join(otro, "oculto.db")], check=True)
+    u.partes[otro] = os.path.join("EVENTOS TERMINADOS", os.path.basename(otro))
+
+
+def _todo_llego(u, antes, casa, que):
+    mal = []
+    for de, a in u.partes.items():
+        (fs, ds), (hay, hay_ds) = antes[de], inventario(os.path.join(casa, a))
+        for r, x in fs.items():
+            y = hay.get(r)
+            if r.endswith(".json") and a == "Datos":      # (sus rutas se corrigen: mismo archivo, misma fecha)
+                x, y = x[2:], y and y[2:]
+            if x != y:
+                mal.append("%s: %s" % (os.path.join(a, r), "falta" if y is None else "distinto"))
+        mal += ["carpeta %s" % os.path.join(a, d) for d in ds - hay_ds if a != "Datos" or not d.startswith(("actualizacion", "temporal", "cache"))]
+    ver(not mal, "%s (%d archivos: contenido, tamaño, fecha, atributos y lo pegado)" % (que, sum(len(x[0]) for x in antes.values())), mal[:5])
+
+
+def _sigue_igual(u, antes, que):
+    mal = []
+    for de, a in u.partes.items():
+        fs, _ds = inventario(de, ("actualizacion", "temporal", "cache") if a == "Datos" else ())
+        fs.pop(CORTADA, None)
+        mal += [os.path.join(de, r) for r in set(fs) ^ set(antes[de][0])] + [r for r in fs if fs[r] != antes[de][0].get(r)]
+    ver(not mal, que, mal[:4])
+
+
+def entre_discos(donde, gb):
+    """Una mudanza de verdad de un disco a otro, con datos inventados: medirla, cortarla tres veces, cerrarla, llenar el disco, desconectarlo y liberar."""
+    os.makedirs(donde, exist_ok=True)
+    base, lejos = tempfile.mkdtemp(prefix="discos_"), tempfile.mkdtemp(prefix="discos_", dir=os.path.abspath(donde))
+    reloj = time.perf_counter
+    try:
+        ver(os.stat(base).st_dev != os.stat(lejos).st_dev, "son dos discos distintos (%s y %s)" % (base[:2], lejos[:2]))
+        t, u = reloj(), Usuario(base, "José Ñandú 🎬")
+        _mucho(u, gb)
+        antes = {d: inventario(d, ("actualizacion", "temporal", "cache") if a == "Datos" else ()) for d, a in u.partes.items()}
+        n, b = sum(len(x[0]) for x in antes.values()), sum(y[1] for x in antes.values() for y in x[0].values())
+        print("   %.2f GB en %d archivos (hechos y apuntados en %.0f s)" % (b / 1e9, n, reloj() - t), flush=True)
+        for d in u.partes:
+            _frio(d)
+
+        print("A. DE UN TIRÓN", flush=True)
+        casa, medida = os.path.join(lejos, "Tráiler ñ"), os.path.join(base, "medida.json")
+        t = reloj()
+        c, fin, err = u.correr(casa, antes=CRONO % medida)
+        todo = reloj() - t
+        ver(c == 0, "termina en %.1f s" % todo, (fin, err))
+        with open(medida, encoding="utf-8") as f:
+            m = json.load(f)
+        g, ch = [x for x in m["marcas"] if x[2] >= 64 << 20], [x for x in m["marcas"] if x[2] < 64 << 20]
+        mbs = sum(x[2] for x in g) / 1e6 / max(0.01, sum(x[1] - x[0] for x in g))
+        aps = len(ch) / max(0.01, max(x[1] for x in ch) - min(x[0] for x in ch))
+        print("   grandes: %d, %.0f MB/s · chicos: %d (media %.0f KB), %.0f archivos/s · lo demás: %.1f s" % (len(g), mbs, len(ch), sum(x[2] for x in ch) / len(ch) / 1024, aps,
+              todo - sum(x[1] - x[0] for x in g) - (max(x[1] for x in ch) - min(x[0] for x in ch))), flush=True)
+        print("   >> 112 GB (99,4 en 132 grandes y 129.089 chicos): %.0f min copiando" % ((99.4e3 / mbs + 129089 / aps) / 60), flush=True)
+        _todo_llego(u, antes, casa, "todo llegó igual")
+        _sigue_igual(u, antes, "y lo de antes no se tocó")
+        t = reloj()
+        c, fin, err = u.correr(casa, "liberar")
+        ver(c == 0 and "[]]" in fin, "liberar, comparándolo todo: %.1f s" % (reloj() - t), (fin, err))
+        _todo_llego(u, antes, casa, "liberado: sigue todo")
+        enlazado(u, casa)
+
+        print("B. CORTADA TRES VECES, CERRADA, SIN SITIO Y SIN DISCO", flush=True)
+        u2 = u
+        for d, a in u2.partes.items():                       # lo mismo otra vez en el primer disco: se devuelve desde la casa
+            if os.path.isjunction(d):
+                os.rmdir(d)
+            shutil.copytree(_l(os.path.join(casa, a)), _l(d), ignore=(lambda _d, xs: [x for x in xs if x in (
+                "licencia", "temporal", "mudanza.json", "casa.txt")]) if a == "Datos" else None)
+        limpiar(casa)
+        antes = {d: inventario(d, ("actualizacion", "temporal", "cache") if a == "Datos" else ()) for d, a in u.partes.items()}
+        casa = os.path.join(lejos, "Otra ñ")
+
+        def llevaba():
+            return sum(os.path.getsize(os.path.join(d, x)) for r in (os.path.join(casa, ".mudanza"),) for d, _ds, fs in os.walk(_l(r)) for x in fs) / 1e9
+        for hasta in (18, 55, 90):
+            p, estado = u.lanzar(casa)
+            while p.poll() is None:
+                try:
+                    with open(estado, encoding="utf-8") as f:
+                        va = int((f.read().strip().splitlines() or ["|0"])[-1].split("|")[1])
+                except (OSError, ValueError, IndexError):
+                    va = 0
+                if va >= hasta:
+                    p.kill()                                 # de golpe, como un corte de luz o el Administrador de tareas
+                    break
+                time.sleep(0.02)
+            p.communicate()
+            ver(p.returncode != 0, "cortada al %d %% (llevaba %.2f GB)" % (va, llevaba()))
+            _sigue_igual(u, antes, "   lo de antes, entero")
+            if hasta == 18:
+                c, fin, err = u.correr(casa, antes=LLENO % (400 << 20))
+                ver(c == 1 and "se llenó" in fin, "   el disco se llena a mitad de un archivo: para y lo dice (llevaba %.2f GB)" % llevaba(), (c, fin, err))
+                _sigue_igual(u, antes, "   lo de antes, entero")
+            if hasta == 55:
+                c, fin, err = u.correr(casa, antes=FUERA % (os.path.abspath(lejos), 25))
+                ver(c == 1 and "se desconectó" in fin, "   se desconecta el disco: para y lo dice", (c, fin, err))
+                print("      «%s»" % fin[:230])
+                _sigue_igual(u, antes, "   lo de antes, entero")
+                p, estado = u.lanzar(casa, antes="c0 = mudanza._copiar\nmudanza._copiar = lambda *a: (time.sleep(0.01), c0(*a))[1]")
+                time.sleep(4)
+                open(estado + ".parar", "w").close()
+                t = reloj()
+                p.communicate()
+                ver(p.returncode == 1 and reloj() - t < 15, "   se cierra la ventana: para en %.1f s" % (reloj() - t), p.returncode)
+        c, fin, err = u.correr(casa)
+        ver(c == 0 and not os.path.exists(os.path.join(casa, ".mudanza")) and not os.path.exists(os.path.join(casa, "Lo de antes")), "y termina, sin restos", (fin, err, os.listdir(casa)))
+        _todo_llego(u, antes, casa, "después de todo eso no falta nada")
+        _sigue_igual(u, antes, "y lo de antes sigue entero")
+    finally:
+        for d in (base, lejos):
+            limpiar(d)
+            print("recogido" if not os.path.exists(d) else "queda por recoger:", d)
+    print("TODO BIEN" if not MAL else "FALLAN: %s" % MAL)
+    return 1 if MAL else 0
+
+
 PRUEBAS = [v for k, v in sorted(((k, v) for k, v in globals().items() if k.startswith("p") and k[1:2].isdigit()), key=lambda x: int(x[0][1:].split("_")[0]))]
 
 
@@ -1028,6 +1384,8 @@ def main():
     a = sys.argv
     if "--una" in a:
         return una(int(a[a.index("--una") + 1]), a[a.index("--aqui") + 1], a[a.index("--lejos") + 1])
+    if "--discos" in a:
+        return entre_discos(a[a.index("--discos") + 1], float(a[a.index("--gb") + 1]) if "--gb" in a else 3)
     otro = a[a.index("--otro-disco") + 1] if "--otro-disco" in a else os.path.join(AQUI, "..", "datos", "pruebas")
     solo = [int(x) for x in a[a.index("--solo") + 1].split(",")] if "--solo" in a else range(1, len(PRUEBAS) + 1)
     juntas = int(a[a.index("--a-la-vez") + 1]) if "--a-la-vez" in a else 5
