@@ -75,7 +75,8 @@ if (-not $SinMac) {
         $tmp = Join-Path $pub "dmg_$ver"
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
         gh run download $id --repo $REPO_CODIGO -D $tmp
-        Get-ChildItem $tmp -Recurse -Filter "Actualizar_*_$ver.dmg" | Move-Item -Destination $pub -Force
+        Get-ChildItem $tmp -Recurse -File | Where-Object { $_.Name -like "Actualizar_*_$ver.dmg" -or $_.Name -like "Actualizar_*_$ver.dmg.sha256" } |
+            Move-Item -Destination $pub -Force
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
     # (1.9.32) SOLO Apple Silicon (nada de Intel: CLAUDE.md); antes pedia tambien el de Intel y fallaba sin el
@@ -99,6 +100,12 @@ function Entero($ruta) {
             throw "$(Split-Path $ruta -Leaf) NO está entero ({0:N0} bytes, no acaba en «$quiero»): vuelve a bajarlo o a compilarlo" -f $f.Length
         }
     } finally { $f.Close() }
+    if ($ruta -like "*.dmg") {              # y la misma huella que calculó GitHub al compilarlo, con el disco ya montado (mac.yml la deja al lado)
+        if (-not (Test-Path "$ruta.sha256")) { throw "Falta $(Split-Path $ruta -Leaf).sha256 (va en el mismo artefacto de GitHub que el .dmg)" }
+        if ((Get-Content "$ruta.sha256" -Raw).Trim().Substring(0, 64) -ne (Get-FileHash $ruta -Algorithm SHA256).Hash.ToLower()) {
+            throw "$(Split-Path $ruta -Leaf) no es el que compiló GitHub: la huella no coincide"
+        }
+    }
 }
 foreach ($x in @($exe) + @($dmgs.Values)) { Entero $x; Paso ("  entero: {0} ({1:N0} bytes)" -f (Split-Path $x -Leaf), (Get-Item $x).Length) }
 

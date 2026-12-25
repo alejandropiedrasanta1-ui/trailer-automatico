@@ -44,6 +44,17 @@ jobs:
           TRAILER_SIN_MUSICA: ${{ inputs.publico && '1' || '0' }}
           TRAILER_CLAVE: ${{ !inputs.publico && secrets.TRAILER_CLAVE || '' }}
         run: bash PROGRAMA/compilar/mac/construir_mac.sh
+      # (25-dic, PASO con la 1.9.146: la descarga del .dmg se corto y se publico el trozo, con SU huella) la huella y el tamano de lo que
+      # salio de aqui, junto al .dmg y en la hoja de la ejecucion: lo bajado se compara con esto antes de publicarlo. Y que se monta
+      - name: La huella del .dmg
+        run: |
+          cd "3 INSTALADORES/Mac"
+          for f in *.dmg; do
+            hdiutil attach "$f" -nobrowse -noverify -readonly -mountpoint "$RUNNER_TEMP/mira" >/dev/null
+            hdiutil detach "$RUNNER_TEMP/mira" -force -quiet
+            shasum -a 256 "$f" | tee "$f.sha256"
+            echo "$f · $(stat -f%z "$f") bytes · sha256 $(cut -c1-64 "$f.sha256")" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       # (25-dic) el programa RECIEN compilado, con sus dos estilos («Isla» y el de siempre): se pinta, se mueve, se cierra
       # (compilar/mac/probar_estilos.py). Las fotos van en su propio Artifact; si algo falla no detiene el instalador: se ve ahi
       - name: Los dos estilos de la ventana
@@ -83,6 +94,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: Trailer-automatico-Mac-${{ matrix.nombre }}${{ inputs.publico && '-publico' || '' }}
-          path: "3 INSTALADORES/Mac/*.dmg"
+          path: |
+            3 INSTALADORES/Mac/*.dmg
+            3 INSTALADORES/Mac/*.sha256
           if-no-files-found: error
           retention-days: 3
